@@ -190,8 +190,8 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
   const named = modelName(model), modelWords = modelDefault ? (named ? named + " (default)" : "default (model unknown)") : named;
   const modelLabel = [modelWords, modelWords && effort, connection].filter(Boolean).join(" · ");
   // The second of two models stands behind the lead.
-  const second = frame?.marshal?.second, beside = second ? "+ " + [engineName(second.provider), modelName(second.model)].filter(Boolean).join(" ") + (second.effort ? " · " + second.effort : "") : "";
-  const engineText = [engineName(provider), modelLabel, beside].filter(Boolean).join(" ");
+  const second = frame?.marshal?.second, besides = second ? [modelName(second.model), second.effort].filter(Boolean).join(" · ") : "", beside = second ? "+ " + engineName(second.provider) : "";
+  const engineText = [engineName(provider), modelLabel, beside, besides].filter(Boolean).join(" ");
 
   const dirty = count(repository?.dirty) && repository.dirty > 0 ? repository.dirty : 0;
   const figure = n => count(n) ? n : 0;
@@ -221,7 +221,7 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
   }
 
   return {
-    engine: engineText ? { provider: engineName(provider), model: modelLabel, ...(second && { second: beside, both: engineName(provider) + " + " + engineName(second.provider) }), text: engineText } : null,
+    engine: engineText ? { provider: engineName(provider), model: modelLabel, ...(second && { second: beside, besides, both: engineName(provider) + " + " + engineName(second.provider) }), text: engineText } : null,
     path: repository?.path || "",
     branch: branchText ? { name: repository.branch, dirty, added, removed, pull, text: branchText } : null,
     plan: account?.plan || sessionPlan || "",
@@ -512,7 +512,11 @@ export function renderStatus(root, options) {
       const chip = node("span", "cs-chip");
       if (val.provider) chip.append(node("span", "cs-provider", val.provider));
       if (val.model) chip.append(node("span", val.provider ? "cs-model" : "cs-provider", val.model));
-      if (val.second) chip.append(node("span", "cs-second", val.second));
+      if (val.second) {
+        const second = node("span", "cs-second", val.second);
+        if (val.besides) second.append(node("span", "cs-besides", " " + val.besides));
+        chip.append(second);
+      }
       if (callbacks.engine) {
         chip.append(svgIcon("cs-chevron", "0 0 12 12", [
           ["path", { d: "M2 4l4 4 4-4", fill: "none", stroke: "currentColor", "stroke-width": "1.5" }]

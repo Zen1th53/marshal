@@ -91,7 +91,8 @@ type Needs struct {
 	// window holds its own, and KeptWaiting and KeepWaiting count. With it they do
 	// not, and Follow has to be set: what goes out is seen through it.
 	Queue *Queue
-	// SendAgain sends the message of a turn that has CutOff once more, and Leave
+	// SendAgain sends the message of a turn that has CutOff once more, with two models
+	// only to those whose reply was cut off, and Leave
 	// lets it be. Nil: nothing is offered for such a turn.
 	SendAgain func(conversation, turn string) error
 	Leave     func(conversation, turn string) error
@@ -456,7 +457,7 @@ type Turn struct {
 	Who Who
 	// Second is the reply of the second model, with its Engine, Model, Effort, Reply,
 	// State, Failure, Button, SignIn, Steps, Facts and EndedByMarshal; the rest counts
-	// for nothing. Nil: it was not asked.
+	// for nothing. Nil: it was not asked. While it runs, Engine and Model are known already.
 	Second *Turn
 }
 

@@ -109,11 +109,11 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	from := max(0, len(t.turns)-turnsShown)
 	turns := c.drawTurns(t.turns[from:])
 	if n := len(turns); n > 0 {
-		// Only the last failure is worth a sign-in; the message is sent again after it.
+		// Only the last failure is worth a sign-in.
 		last := t.turns[len(t.turns)-1]
-		c.addSignIn(last, turns[n-1])
+		c.addSignIn(last, turns[n-1], last.second != nil && last.second.state != "failed")
 		if last.second != nil {
-			c.addSignIn(last.second, turns[n-1]["second"].(map[string]any))
+			c.addSignIn(last.second, turns[n-1]["second"].(map[string]any), !last.absent && last.state != "failed")
 		}
 	}
 	c.drawPresses(t, turns)
@@ -176,9 +176,12 @@ func (r *turn) ended() time.Time {
 	return r.finished
 }
 
-func (c *Chat) addSignIn(r *turn, drawn map[string]any) {
+func (c *Chat) addSignIn(r *turn, drawn map[string]any, beside bool) {
 	if in := c.drawSignIn(r); in != nil {
 		drawn["signIn"] = in
+		if beside {
+			in["beside"] = true // the other model has the message already
+		}
 		if in["state"] != "failed" {
 			delete(drawn, "button")
 		}

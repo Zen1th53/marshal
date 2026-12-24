@@ -102,13 +102,17 @@ func (c *Chat) askSecond(t *talk, r *turn, m Message) {
 
 // takeSecond adds one event to the reply of the second. Nothing of it concerns the
 // conversation itself: its question, its mode and its fill are those of the lead.
-func (c *Chat) takeSecond(r *turn, event Event) {
+func (c *Chat) takeSecond(t *talk, r *turn, event Event) {
 	switch event.Kind {
 	case Asked, Answered, ModeChanged, ContextFigure, CommandsTold:
 		return
 	}
 	if r.second == nil {
-		r.second = &turn{id: c.number("turn"), engine: event.Facts.Engine, state: "running", started: time.Now()}
+		// Another window sent the message, and the kept turn did not say who answers.
+		r.second = &turn{id: c.number("turn"), engine: event.Facts.Engine, model: event.Facts.Model, state: "running", started: time.Now()}
+		if _, v := c.voices(t); v != nil && r.second.engine == "" {
+			r.second.engine, r.second.model = v.Engine, v.Model
+		}
 	}
 	c.take(&talk{}, r.second, event)
 }

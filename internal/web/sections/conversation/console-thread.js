@@ -282,7 +282,7 @@ function createConsoleThread() {
     return {row, text: () => row.textContent, render(text, state, grows, data) {
       of = data;
       const name = globalThis.consoleNames?.engineName(of.engine) || of.engine;
-      label(said, {running: "Finish the sign-in in the browser page that has opened.", done: "You are signed in to " + name + ". Send your message again.", failed: of.why}[of.state] || "");
+      label(said, {running: "Finish the sign-in in the browser page that has opened.", done: "You are signed in to " + name + (of.beside ? ". It answers again from your next message on." : ". Send your message again."), failed: of.why}[of.state] || "");
       said.hidden = !said.textContent;
       label(press, of.state === "running" ? "Stop the sign-in" : of.state === "failed" ? "Try the sign-in again" : "Sign in to " + name);
       press.hidden = of.state === "done" || !createConsoleThread.signIn;

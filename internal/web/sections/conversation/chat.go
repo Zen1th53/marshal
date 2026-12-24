@@ -577,7 +577,7 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 			r.kept = event.Turn
 		}
 		if event.Second || r.absent {
-			c.takeSecond(r, event)
+			c.takeSecond(t, r, event)
 		} else {
 			c.take(t, r, event)
 		}

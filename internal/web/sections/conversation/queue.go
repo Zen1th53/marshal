@@ -41,6 +41,7 @@ type keptMessage struct {
 	Name         string `json:"name,omitempty"`
 	Files        bool   `json:"files,omitempty"`
 	Who          Who    `json:"who,omitempty"`
+	Passed       bool   `json:"passed,omitempty"`
 }
 
 // mustWait reports whether a new message of t has to wait. It needs mu.
@@ -324,7 +325,7 @@ func (c *Chat) keepWaiting() {
 	for t := range c.waiting {
 		for _, m := range t.waits.All() {
 			if t.kept != "" {
-				all = append(all, keptMessage{Conversation: t.kept, Text: m.Text, About: m.With.about, Name: m.With.name, Files: m.With.lost || len(m.With.files) > 0, Who: m.With.who})
+				all = append(all, keptMessage{Conversation: t.kept, Text: m.Text, About: m.With.about, Name: m.With.name, Files: m.With.lost || len(m.With.files) > 0, Who: m.With.who, Passed: m.With.passed})
 			}
 		}
 	}
@@ -386,7 +387,7 @@ func (c *Chat) readWaiting() {
 // takeLeft gives t what waited in it before the start. It needs mu.
 func (c *Chat) takeLeft(t *talk) {
 	for _, m := range c.left[t.kept] {
-		t.waits.Add(m.Text, goods{about: m.About, name: m.Name, lost: m.Files, who: m.Who}).Held = true
+		t.waits.Add(m.Text, goods{about: m.About, name: m.Name, lost: m.Files, who: m.Who, passed: m.Passed}).Held = true
 		c.waiting[t] = true
 	}
 	delete(c.left, t.kept)

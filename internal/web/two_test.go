@@ -398,6 +398,58 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	b.calm()
 }
 
+// A sign-in helps the one that failed. The other one has the message, so it is not sent again.
+func TestSignInOfOneOfTwo(t *testing.T) {
+	t.Parallel()
+	o := &pairs{}
+	needs := o.needs()
+	needs.Team = web.TeamNeeds{SignInTo: func(context.Context, string, string) error { return nil }}
+	_, p := openWith(t, needs)
+	p.shows("conversation.facts.can.two", true)
+	p.says(p.press(fields{"action": "second", "value": "add"}), "done")
+	in := &web.SignIn{Engine: "codex", Account: "two"}
+	p.sendTo(o, "Do it")
+	o.say(finished(false), web.Event{Kind: web.Failed, Second: true, Text: "Signed out", SignIn: in})
+	o.end()
+	p.shows("thread.turns.0.second.signIn.beside", true)
+	p.shows("console.run", "ready")
+	p.says(p.do("team", "signinto", fields{"engine": "codex", "account": "two"}), "done")
+	p.shows("thread.turns.0.second.signIn.state", "done")
+	if len(o.got) != 1 {
+		t.Errorf("the message went out %d times", len(o.got))
+	}
+	p.sendTo(o, "Again")
+	in = &web.SignIn{Engine: "claude", Account: "one"}
+	o.say(web.Event{Kind: web.Failed, Text: "Signed out", SignIn: in}, finished(true))
+	o.end()
+	p.shows("thread.turns.1.signIn.beside", true)
+}
+
+// Another window sent the message, and the kept turn names no second yet.
+func TestSecondOfAnotherWindowHasItsName(t *testing.T) {
+	t.Parallel()
+	o := &pairs{lead: web.Voice{Engine: "claude", Model: "opus"}, second: &web.Voice{Engine: "codex", Model: "gpt"}, known: true}
+	needs := o.needs()
+	needs.Open = func(string) ([]web.Turn, error) {
+		return []web.Turn{{ID: "1", Text: "Now", Engine: "claude", Model: "opus", State: web.TurnRunning}}, nil
+	}
+	follow := make(chan web.Event)
+	var once sync.Once
+	needs.Conversation.Follow = func(context.Context, string) (out <-chan web.Event, runs bool) {
+		once.Do(func() { out, runs = follow, true })
+		return out, runs
+	}
+	_, p := openWith(t, needs)
+	p.tell(map[string]any{"action": "resume", "target": "kept-1"})
+	p.shows("conversation.facts.second.provider", "codex")
+	follow <- words("Hm", true)
+	p.shows("thread.turns.0.second.engine", "codex")
+	follow <- finished(false)
+	follow <- finished(true)
+	close(follow)
+	p.shows("console.run", "ready")
+}
+
 func TestStatusLineWithTwoModels(t *testing.T) {
 	b := newBrowser(t)
 	b.module("line", "console-status.js")
