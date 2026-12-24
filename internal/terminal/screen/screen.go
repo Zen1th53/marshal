@@ -35,6 +35,9 @@ type Screen struct {
 type known struct {
 	rev, width int
 	lines      []line
+	mark       int       // the row of lines that a step stands on
+	state      StepState // of a step
+	ended      int       // the beat at which its end was seen here, -1 when it was not
 }
 
 // Frame is a painted screen.

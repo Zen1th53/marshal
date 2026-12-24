@@ -75,6 +75,7 @@ type Moving struct {
 	Beat    int
 	For     time.Duration
 	Still   bool // a sign that does not move stands in its place
+	Reply   bool // a reply is coming, so the steps after the last message move too
 }
 
 // Writing is the message box.

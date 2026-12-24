@@ -3,10 +3,12 @@ package screen
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen/canvas"
+	"github.com/Zen1th53/marshal/internal/terminal/screen/motion"
 	"github.com/Zen1th53/marshal/internal/terminal/screen/prose"
 )
 
@@ -34,13 +36,20 @@ func (s *Screen) conversation(v View) []line {
 	var lines []line
 	seen := make(map[int]known, len(v.Entries))
 	s.starts = make(map[int]int, len(v.Entries))
-	for _, e := range v.Entries {
+	last := len(v.Entries) - 1
+	for last > 0 && v.Entries[last].Kind != You {
+		last--
+	}
+	for i, e := range v.Entries {
 		k, ok := s.known[e.Key]
 		if !ok || k.rev != e.Rev || k.width != width {
-			k = known{e.Rev, width, entryLines(e, width)}
+			k = s.know(e, width, v.Moving.Beat)
 		}
 		seen[e.Key] = k
 		s.starts[e.Key] = len(lines)
+		if i >= last { // a step that an earlier reply never ended stands still
+			k.lines = k.moved(e, v.Moving)
+		}
 		lines = append(lines, k.lines...)
 	}
 	s.known = seen
@@ -57,7 +66,7 @@ func (s *Screen) conversation(v View) []line {
 		}
 	}
 	for _, e := range v.ToDo {
-		lines = append(lines, entryLines(e, width)...)
+		lines = append(lines, known{lines: entryLines(e, width), mark: 0, ended: -1}.moved(e, v.Moving)...)
 	}
 	if v.Moving.Word != "" {
 		lines = append(lines, nil, movingLine(v.Moving, width))
@@ -72,6 +81,49 @@ func (s *Screen) conversation(v View) []line {
 		lines = append(append(lines, nil), buttonLines(v.Chips, nil, width)...)
 	}
 	return append(lines, nil) // a free line over the message box
+}
+
+// know breaks an entry into rows. The end of a step counts only when it was seen running.
+func (s *Screen) know(e Entry, width, beat int) known {
+	before, ok := s.known[e.Key]
+	k := known{rev: e.Rev, width: width, lines: entryLines(e, width), state: e.State, ended: -1}
+	if e.Kind != Step {
+		return k
+	}
+	if ok {
+		k.ended = before.ended
+		if before.state == Started && (e.State == Done || e.State == Failed) {
+			k.ended = beat
+		}
+	}
+	for k.mark < len(k.lines)-1 && !k.lines[k.mark].ofStep() {
+		k.mark++ // the name and the time stand above the first one
+	}
+	return k
+}
+
+// ofStep reports whether a row is the one with the sign and the title of a step.
+func (l line) ofStep() bool { return len(l) == 2 && canvas.Width(l[0].text) == 2 }
+
+// moved are the rows of an entry at this beat: the sign of a running step breathes, and
+// one that has just ended stands out for a moment. Only looks change. Where nothing is at
+// work, or nothing is to move, the rows are as they were made.
+func (k known) moved(e Entry, m Moving) []line {
+	if e.Kind != Step || !m.Reply || m.Still || k.mark >= len(k.lines) || !k.lines[k.mark].ofStep() {
+		return k.lines
+	}
+	row := slices.Clone(k.lines[k.mark])
+	switch {
+	case e.State == Started:
+		row[0].style = map[motion.Level]canvas.Style{motion.Usual: canvas.Accent, motion.Bright: canvas.Press, motion.Quiet: canvas.Dim}[motion.Breath(m.Beat)]
+	case k.ended >= 0 && motion.JustEnded(k.ended, m.Beat):
+		row[1].style = canvas.Strong
+	default:
+		return k.lines
+	}
+	lines := slices.Clone(k.lines)
+	lines[k.mark] = row
+	return lines
 }
 
 func entryLines(e Entry, width int) []line {
@@ -351,7 +403,11 @@ func movingLine(m Moving, width int) line {
 	}
 	head := " " + canvas.Cut(m.Word, width-len(l)-10) // room for the time
 	used := len(l) + canvas.Width(head)
-	l = append(l, piece{text: head, style: canvas.Accent})
+	if m.Still {
+		l = append(l, piece{text: head, style: canvas.Accent})
+	} else {
+		l = append(l, litWord(head, m.Beat)...)
+	}
 	if m.For >= time.Second {
 		took := fmt.Sprintf("  %d s", int(m.For.Seconds()))
 		l = append(l, piece{text: took, style: canvas.Dim})
@@ -362,6 +418,24 @@ func movingLine(m Moving, width int) line {
 		l = append(l, piece{text: "  " + canvas.Cut(prose.Words(thought), width-used-2), style: canvas.Dim})
 	}
 	return l
+}
+
+// litWord is a word with a light that passes over it.
+func litWord(word string, beat int) line {
+	from, to := motion.Lit(beat, canvas.Width(word))
+	parts := line{{style: canvas.Accent}, {style: canvas.Press}, {style: canvas.Accent}}
+	at := 0
+	for _, char := range canvas.Chars(word) {
+		i := 0
+		if at >= to {
+			i = 2
+		} else if at >= from {
+			i = 1
+		}
+		parts[i].text += char
+		at += canvas.Width(char)
+	}
+	return parts
 }
 
 var looks = map[prose.Look]canvas.Style{prose.Strong: canvas.Strong, prose.Code: canvas.Name,

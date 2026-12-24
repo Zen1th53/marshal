@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -290,7 +291,7 @@ func (w *window) watch(r Run) {
 // worker says in a job which engine works there.
 func (w *window) worker(j *job, r Run) {
 	engine, model := w.named(r.Engine, r.Model)
-	j.name, j.permission = inWords(engine, model, r.Effort), r.Mode.ID
+	j.name, j.permission = inWords(engine, model, r.Effort), cmp.Or(r.Mode.ID, j.permission)
 	for _, e := range w.engines {
 		if e.Name == engine {
 			j.with.EngineID = e.ID

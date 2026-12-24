@@ -72,6 +72,7 @@ type questionOnCard struct {
 	entry   int // its key
 	id      string
 	choices []QuestionChoice
+	at      time.Time // when it was asked, or zero
 }
 
 func (t *turn) word() string {
@@ -442,7 +443,7 @@ func (w *window) question(k *talk, t *turn, e Event) {
 			}
 		}
 		at = len(t.asked)
-		t.asked, t.no = append(t.asked, questionOnCard{card.Key, e.QuestionID, e.Choices}), false
+		t.asked, t.no = append(t.asked, questionOnCard{card.Key, e.QuestionID, e.Choices, e.At}), false
 		if w.at == k && e.Answer == "" {
 			if w.covers() && !w.page.written() && w.page != w.quitting {
 				w.closePage() // an open list would hide the question

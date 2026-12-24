@@ -151,6 +151,17 @@ func (c *Canvas) Painted(colours Colours) []string {
 // Width is how many cells text takes.
 func Width(text string) int { return uniseg.StringWidth(Clean(text)) }
 
+// Chars are the characters of a text as a reader sees them, each with its marks.
+func Chars(text string) []string {
+	var all []string
+	for rest, state := Clean(text), -1; rest != ""; {
+		var char string
+		char, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
+		all = append(all, char)
+	}
+	return all
+}
+
 // Cut shortens text to a width and marks the cut.
 func Cut(text string, width int) string {
 	text = strings.ReplaceAll(Clean(text), "\n", " ")

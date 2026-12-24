@@ -93,6 +93,7 @@ func (c SavedCopy) about() string {
 func (w *window) openCopy(c SavedCopy) {
 	n := w.needs.Copies
 	sure, fine := false, false
+	back, anew := false, false // it is asked whether to bring it back; Marshal starts anew
 	var p *page
 	do := func(act func() error, then func()) func() {
 		return func() {
@@ -116,9 +117,19 @@ func (w *window) openCopy(c SavedCopy) {
 			w.openCopies()
 		}
 	})
+	restore := do(func() error { return n.Restore(c.ID) }, func() { back, anew = false, true })
 	p = w.openSheet(&sheet{title: "A saved copy", wide: true, back: w.openCopies, rows: func(width int) []row {
 		rows := words(c.name(w), screen.Normal, 0, width)
 		rows = append(rows, words(strings.TrimPrefix(c.about()+between+size(c.Size), between), screen.Quiet, 0, width)...)
+		if anew {
+			return append(append(rows, gap()), words("Marshal starts anew now, and then tells whether the copy was brought back.", screen.Normal, 0, width)...)
+		}
+		if back {
+			return append(append(append(append(rows, gap()),
+				words("What Marshal keeps now is saved as a copy first. Your own files stay as they are. Marshal starts anew for this.", screen.Normal, 0, width)...),
+				words(w.lostByAStart(), screen.Wrong, 0, width)...),
+				push("Leave it", func() { back = false; w.moved = w.now() }), push("Yes, bring it back", restore))
+		}
 		if sure {
 			return append(append(append(rows, gap()), words("This copy goes, and cannot be brought back.", screen.Normal, 0, width)...),
 				push("Keep it", func() { sure = false; w.moved = w.now() }), push("Yes, remove it", remove))
@@ -127,6 +138,9 @@ func (w *window) openCopy(c SavedCopy) {
 			rows = append(rows, words("It is whole.", screen.Fine, 0, width)...)
 		}
 		rows = append(rows, gap())
+		if n.Restore != nil {
+			rows = append(rows, push("Bring it back", func() { back = true; w.moved = w.now() }))
+		}
 		if n.Check != nil {
 			rows = append(rows, push("Is it whole?", do(func() error { return n.Check(c.ID) }, func() { fine = true })))
 		}
@@ -138,6 +152,21 @@ func (w *window) openCopy(c SavedCopy) {
 		}
 		return rows
 	}})
+}
+
+// lostByAStart says what only this window has and what goes when Marshal starts anew.
+func (w *window) lostByAStart() string {
+	written := w.written() != "" || len(w.files) > 0 || len(w.aside) > 0
+	waits := w.queue.Len() > 0 // what somebody else keeps is not in it
+	switch {
+	case written && waits:
+		return "What you have written and not sent, and the messages that wait, would be lost."
+	case written:
+		return "What you have written and not sent would be lost."
+	case waits:
+		return "The messages that wait would be lost."
+	}
+	return ""
 }
 
 func (w *window) saveCopy(c SavedCopy) {

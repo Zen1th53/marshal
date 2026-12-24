@@ -758,12 +758,28 @@ func (w *window) state(k *talk) string {
 	case t.stopped:
 		return "Stopping"
 	case k.asking() != nil:
-		return "Waiting for your answer"
+		return "Waiting for your answer" + w.waited(k)
 	case k.progress != "" || k == w.main && w.setup != "":
 		return "Getting ready"
 	default:
 		return t.word()
 	}
+}
+
+// waited is how long the oldest open question of a talk has waited, from a minute on.
+func (w *window) waited(k *talk) string {
+	open := k.openCards()
+	if len(open) == 0 || open[0].at.IsZero() {
+		return ""
+	}
+	minutes := int(w.now().Sub(open[0].at).Minutes())
+	switch {
+	case minutes < 1:
+		return ""
+	case minutes < 60:
+		return ", " + strconv.Itoa(minutes) + " min"
+	}
+	return ", " + strconv.Itoa(minutes/60) + " h " + strconv.Itoa(minutes%60) + " min"
 }
 
 func (w *window) moving() screen.Moving {
@@ -774,7 +790,7 @@ func (w *window) moving() screen.Moving {
 	if t == nil || !t.stopped && w.at.asking() != nil {
 		return screen.Moving{}
 	}
-	m := screen.Moving{Word: w.state(w.at), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since)}
+	m := screen.Moving{Reply: true, Word: w.state(w.at), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since)}
 	if line != "" {
 		m.Word = line
 	} else if t.hint != "" && !t.stopped {
