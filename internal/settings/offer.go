@@ -147,6 +147,10 @@ type Values struct {
 	// Permissions is the mode a new conversation starts with, by the id of the
 	// engine. An engine that is not here starts in its own start mode.
 	Permissions map[string]string
+	// PermissionsUnknown says that a mode may have been chosen, but the choice could
+	// not be read; Permissions is then empty. Do not start a conversation without
+	// asking for its mode. It stays false when only other settings are unreadable.
+	PermissionsUnknown bool
 	// FileChanges is replaced by Permissions and is no longer on the page. It stays
 	// until the root has stopped reading it.
 	FileChanges string

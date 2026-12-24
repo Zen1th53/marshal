@@ -372,3 +372,47 @@ func TestTakeEarlierLeavesTheUsersStart(t *testing.T) {
 		t.Fatalf("%v %+v", names, p.values().Start)
 	}
 }
+
+// Only an unreadable choice of permissions makes the permissions unknown.
+func TestPermissionsUnknown(t *testing.T) {
+	p := newPage(t)
+	p.must(p.click("start", "Engine", "Claude"))
+	p.user["permissions"] = []byte(`{"claude":{"mode":"auto"}}`)
+	for _, x := range []struct {
+		unreadable    string
+		user, project bool // where it cannot be read
+		own           bool // this project has its own permissions
+		unknown       bool
+		mode          string
+	}{
+		{mode: "auto"},
+		{unreadable: "appearance", user: true, mode: "auto"},
+		{unreadable: "start", user: true, project: true, mode: "auto"},
+		{unreadable: "permissions", user: true, unknown: true},
+		{unreadable: "permissions", project: true, unknown: true},
+		{unreadable: "permissions", user: true, own: true, mode: "ask"}, // the project's counts anyway
+	} {
+		delete(p.project, "permissions")
+		if x.own {
+			p.project["permissions"] = []byte(`{"claude":{"mode":"ask"}}`)
+		}
+		get := func(f fakeStore, broken bool) func(string) ([]byte, error) {
+			return func(id string) ([]byte, error) {
+				if broken && id == x.unreadable {
+					return nil, errors.New("unreadable")
+				}
+				return f[id], nil
+			}
+		}
+		n := p.needs
+		n.User.Get, n.Project.Get = get(p.user, x.user), get(p.project, x.project)
+		p.h.Connect(n)
+		v, err := p.h.Values()
+		if v.PermissionsUnknown != x.unknown || v.Permissions["claude"] != x.mode {
+			t.Errorf("%+v gave unknown %v, %v", x, v.PermissionsUnknown, v.Permissions)
+		}
+		if wantErr := x.unreadable != "" && !x.own; (err != nil) != wantErr {
+			t.Errorf("%+v gave the error %v", x, err)
+		}
+	}
+}
