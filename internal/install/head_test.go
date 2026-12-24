@@ -36,7 +36,9 @@ func connected(t *testing.T, choice *string) (*Head, Needs, *[]received) {
 	t.Cleanup(server.Close)
 	n := Needs{
 		Folder: t.TempDir(), ReportAddress: server.URL,
-		Engines:     func(context.Context) []Engine { return []Engine{{"claude", false}, {"codex", true}} },
+		Engines: func(context.Context) []Engine {
+			return []Engine{{Name: "Claude Code"}, {Name: "Codex", Usable: true, Found: true}}
+		},
 		LastLines:   func() []string { return []string{"opened " + home(t) + "/project", "a \x1bturn failed\r"} },
 		CrashChoice: func() (string, error) { return *choice, nil },
 		KeepCrashChoice: func(c string) error {
@@ -245,10 +247,42 @@ func TestFirstUse(t *testing.T) {
 			t.Errorf("%+v", c)
 		}
 	}
-	h.engines = func(context.Context) []Engine { return nil }
+	h.engines = func(context.Context) []Engine {
+		return []Engine{{Name: "Claude Code"}, {Name: "Codex", Found: true}, {Name: "Antigravity"}, {Name: "Another"}}
+	}
 	for _, c := range h.FirstUse(t.Context(), filepath.Join(folder, "gone"))[1:] {
 		if c.Ready || c.Sentence == "" || c.Button == nil || (c.Button.Web == "") == (c.Button.Step == "") {
 			t.Errorf("%+v", c)
 		}
+	}
+}
+
+func TestEveryMissingEngineHasItsButton(t *testing.T) {
+	h := New()
+	h.engines = func(context.Context) []Engine {
+		return []Engine{{Name: "Claude Code"}, {Name: "Codex", Found: true}, {Name: "Antigravity"}, {Name: "Another"}}
+	}
+	c := h.FirstUse(t.Context(), t.TempDir())[2]
+	t.Log(c.Sentence)
+	var got []string
+	for _, w := range c.Ways {
+		line := w.Name + ": " + w.Sentence
+		if w.Button != nil {
+			line += " [" + w.Button.Label + "] " + w.Button.Web
+		}
+		got = append(got, line)
+	}
+	want := []string{
+		"Codex: Installed, but not signed in. One engine is enough. [Sign in to Codex] https://developers.openai.com/codex/auth",
+		"Claude Code: Not installed on this computer. One engine is enough. [Get Claude Code] https://code.claude.com/docs/en/setup",
+		"Antigravity: Not installed on this computer. One engine is enough. [Get Antigravity] https://antigravity.google/download",
+		"Another: Not installed on this computer. One engine is enough.",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got:\n%s", strings.Join(got, "\n"))
+	}
+	h.engines = func(context.Context) []Engine { return nil }
+	if c := h.FirstUse(t.Context(), t.TempDir())[2]; c.Ready || c.Sentence == "" || c.Button != nil {
+		t.Errorf("without any engine: %+v", c)
 	}
 }

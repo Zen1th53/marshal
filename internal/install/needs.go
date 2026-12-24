@@ -35,6 +35,10 @@ type Releases struct {
 
 // Engine is what this branch has to know of an engine.
 type Engine struct {
-	Name   string
+	Name   string // as the user knows it: "Claude Code", "Codex", "Antigravity"
 	Usable bool
+	// Found says that its program is on this computer. An engine that is found and
+	// not usable is one the user has to sign in to; without it the user is told to
+	// get the engine.
+	Found bool
 }

@@ -11,10 +11,11 @@ import (
 type Check struct {
 	Name     string
 	Ready    bool
-	Sentence string // what is missing; empty when Ready
-	Label    string // the text of the one button; empty when Ready
-	Web      string // the address the button opens, or ""
-	Step     string // the step the button starts, or ""
+	Sentence string  // what is missing; empty when Ready
+	Label    string  // the text of the one button; empty when Ready
+	Web      string  // the address the button opens, or ""
+	Step     string  // the step the button starts, or ""
+	Ways     []Check // see Engines
 }
 
 // ChooseFolder is the step "let the user choose another project folder".
@@ -70,15 +71,5 @@ func Folder(folder string) Check {
 	}
 	c.Sentence = "Marshal cannot write files in this folder."
 	c.Label, c.Step = "Choose another folder", ChooseFolder
-	return c
-}
-
-// Engine tells whether at least one engine can be used.
-func Engine(usable bool) Check {
-	c := Check{Name: "Engine", Ready: usable}
-	if !usable {
-		c.Sentence = "No engine is ready yet: Marshal needs Claude Code or Codex, signed in."
-		c.Label, c.Web = "Get Claude Code", "https://code.claude.com/docs/en/setup"
-	}
 	return c
 }
