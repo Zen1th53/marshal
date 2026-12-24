@@ -60,7 +60,7 @@ type tool struct {
 	refused      bool      // the user said no to it
 	asked        bool      // the engine asked before it
 	approval     bool      // and said that it is for a tool of a server
-	began, runs  time.Time // when it was shown, and when it got its yes
+	began, runs  time.Time // when it was told, and when it got its yes
 	label        string    // as it was shown
 	of           string    // the call of the helper that uses it
 	helper       bool      // it is such a call
@@ -137,7 +137,9 @@ func (s *Session) show(t *turn) {
 	held := t.held
 	t.held = nil
 	for _, one := range held {
-		one.began = time.Now()
+		if one.began.IsZero() {
+			one.began = time.Now()
+		}
 		one.shown, one.label = true, s.words(one)
 		t.order, t.apart = append(t.order, one), true
 		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: Started, Helper: one.helper, Of: one.of})

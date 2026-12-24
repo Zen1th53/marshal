@@ -104,7 +104,8 @@ func TestToolTitle(t *testing.T) {
 	}
 }
 
-// A step whose title never says more is not kept from the user while it runs. When the
+// A step whose title never says more is not kept from the user while it runs, and its time
+// is that of the whole call. When the
 // user is asked about a tool, all that it is given stays there.
 func TestToolTitleWaits(t *testing.T) {
 	here, err := os.Executable()
@@ -115,6 +116,9 @@ func TestToolTitleWaits(t *testing.T) {
 		one := object{"toolCallId": "c1", "name": "mcp__notes__remember", "kind": "other", "status": "pending", "rawInput": object{"title": "Schedule", "body": "Friday"}}
 		f.ask("session/request_permission", object{"toolCall": one, "options": []object{ // without a yes for this time only
 			{"optionId": "always", "name": "Always", "kind": "allow_always"}, {"optionId": "no", "name": "No", "kind": "reject_once"}}})
+		f.update("tool_call", object{"toolCallId": "c3", "name": "mcp__notes__overview", "kind": "other", "status": "pending", "rawInput": object{"depth": 3}})
+		time.Sleep(50 * time.Millisecond)
+		f.update("tool_call_update", object{"toolCallId": "c3", "status": "completed"})
 		f.update("tool_call", object{"toolCallId": "c2", "name": "mcp__notes__overview", "kind": "other", "status": "pending", "rawInput": object{"depth": 2}})
 		<-stop
 		return object{"stopReason": "cancelled"}
@@ -135,6 +139,8 @@ func TestToolTitleWaits(t *testing.T) {
 				t.Errorf("%q", e.Question.Text)
 			}
 			h.Answer(s, e.Question.ID, e.Question.Choices[0].ID)
+		case e.Activity.ID == "c3" && e.Activity.State == Done && e.Activity.Took < 40*time.Millisecond:
+			t.Errorf("it took %v", e.Activity.Took)
 		case e.Activity.ID == "c2" && e.Activity.State == Started:
 			shown = e.Activity.Title == "Look at the project"
 			h.Cancel(s)

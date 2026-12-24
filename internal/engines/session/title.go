@@ -75,7 +75,7 @@ func (s *Session) named(t *turn, o *tool) bool {
 		return true
 	}
 	if !o.waits {
-		o.waits = true
+		o.waits, o.began = true, time.Now() // it runs from now on, shown or not
 		time.AfterFunc(titleWait, func() {
 			s.mu.Lock()
 			defer s.mu.Unlock()
