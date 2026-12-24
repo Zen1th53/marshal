@@ -11,7 +11,9 @@ import (
 var nodes embed.FS
 
 // Head is the head of this branch.
-type Head struct{}
+type Head struct {
+	dir string // where everything is kept; empty means the user's state folder
+}
 
 // Info is what this branch tells its father about itself.
 type Info struct {
