@@ -62,6 +62,7 @@ type tool struct {
 	approval     bool      // and said that it is for a tool of a server
 	began, runs  time.Time // when it was told, and when it got its yes
 	label        string    // as it was shown
+	said         bool      // the label tells what the call does
 	of           string    // the call of the helper that uses it
 	helper       bool      // it is such a call
 	out          output.Output
@@ -111,13 +112,24 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 	}
 	one.helper = slices.Contains(s.kind.helpers, one.name) || one.name == "" && slices.Contains(s.kind.helpers, one.title)
 	if !one.shown && !slices.Contains(t.held, one) {
-		s.show(t)
 		s.thought(t, false, "")
 		t.refused = false // the engine goes on
 		t.held = append(t.held, one)
+		if s.kind.late {
+			s.showSoon(t, one) // some calls never say more
+		}
 	}
 	if final || !s.kind.late || one.says() && s.named(t, one) {
-		s.show(t)
+		s.showTo(t, one)
+	}
+	if one.shown && !one.ended && !one.said && one.says() {
+		// It had to be shown before the engine said what it does.
+		one.said = true
+		if label := s.words(one); label != one.label {
+			one.label, one.began = label, time.Now() // until now it was only being written
+			t.tell(Event{Kind: Activity, ID: one.id, Text: label, State: Started, Helper: one.helper, Of: one.of})
+			s.watch(t, one)
+		}
 	}
 	if final && !one.ended {
 		one.ended = true
@@ -131,16 +143,29 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 	return one
 }
 
-// show puts the held calls on the stream as they are known now. It comes before
-// anything else that the engine says, so the order stays.
+// show puts the held calls on the stream as they are known now. It comes before the
+// words and the questions of the engine, so the order stays.
 func (s *Session) show(t *turn) {
 	held := t.held
 	t.held = nil
+	s.tellOf(t, held)
+}
+
+// showTo shows one call. Others stay held: several are on their way at once, and what one
+// of them does says nothing about the rest.
+func (s *Session) showTo(t *turn, one *tool) {
+	if i := slices.Index(t.held, one); i >= 0 {
+		t.held = slices.Delete(t.held, i, i+1)
+		s.tellOf(t, []*tool{one})
+	}
+}
+
+func (s *Session) tellOf(t *turn, held []*tool) {
 	for _, one := range held {
 		if one.began.IsZero() {
 			one.began = time.Now()
 		}
-		one.shown, one.label = true, s.words(one)
+		one.shown, one.said, one.label = true, one.says(), s.words(one)
 		t.order, t.apart = append(t.order, one), true
 		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: Started, Helper: one.helper, Of: one.of})
 		s.watch(t, one)
@@ -285,7 +310,7 @@ func tidy(name string) string {
 }
 
 // words is the short title of a call: what it does and with what.
-func (o *tool) words(folder string) string {
+func (o *tool) words(folder string, easy func(tool, title string) string) string {
 	const limit = 160
 	files := strings.Join(o.files(folder), ", ")
 	_, team := o.input["receiverThreadIds"] // Codex: for or about its helpers
@@ -315,12 +340,15 @@ func (o *tool) words(folder string) string {
 	if title == "" {
 		title = plain(o.text("description"), limit)
 	}
+	if easy != nil {
+		title = easy(o.name, title)
+	}
 	return first(title, name, "Use a tool")
 }
 
 // request says what the user is asked to allow: the whole command, or every
 // change of the files. title is Marshal's own name for the tool, or "".
-func (o *tool) request(engine, folder, title string) string {
+func (o *tool) request(engine, folder, title string, easy func(tool, title string) string) string {
 	files := strings.Join(o.files(folder), ", ")
 	changes := o.changes
 	if len(changes) == 0 && o.path() != "" { // from the input, when nothing is shown
@@ -350,6 +378,9 @@ func (o *tool) request(engine, folder, title string) string {
 	}
 	text := engine + " wants to use " + first(plain(tidy(o.name), 120), plain(tidy(o.title), 160), "a tool")
 	input := o.input
+	if easy != nil && o.name != "" && !strings.HasPrefix(o.name, "mcp__") {
+		text = engine + " wants to do this: " + o.words(folder, easy)
+	}
 	if given, ok := input["arguments"].(map[string]any); ok { // of a server's tool
 		text, input = engine+" wants to use "+first(plain(o.title, 160), "a tool"), given
 	}
@@ -361,11 +392,11 @@ func (o *tool) request(engine, folder, title string) string {
 		switch value.(type) {
 		case string, bool, float64:
 			if shown := plain(fmt.Sprint(value), 300); shown != "" {
-				details = append(details, oneLine(name, 40)+": "+shown)
+				details = append(details, oneLine(spaced(name), 40)+": "+shown)
 				continue
 			}
 		}
-		details = append(details, oneLine(name, 40)+": more than fits here")
+		details = append(details, oneLine(spaced(name), 40)+": more than fits here")
 	}
 	slices.Sort(details)
 	if len(details) == 0 {

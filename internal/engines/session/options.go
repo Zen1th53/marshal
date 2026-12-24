@@ -32,6 +32,12 @@ type Choice struct {
 // adopt takes over the options in a reply or an update, which are always the
 // whole set. It reports false when there are none.
 func (s *Session) adopt(raw json.RawMessage) bool {
+	before := s.optionLocked(Model).current
+	defer func() {
+		if s.optionLocked(Model).current != before {
+			s.ran = "" // another one answers from now on
+		}
+	}()
 	var in struct {
 		Options []json.RawMessage `json:"configOptions"`
 		Modes   *struct {

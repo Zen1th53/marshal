@@ -17,6 +17,7 @@ type ask struct {
 	id      json.RawMessage
 	about   *tool // what a permission is for
 	reason  string
+	plan    string // what it asks a yes for, as Markdown
 	choices []Choice
 	replies []any // what goes back for each choice; nil goes on to the next question
 	no      []bool
@@ -128,7 +129,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 		return nil
 	}
 	one := s.used(t, about.Call, true)
-	s.show(t)
+	s.showTo(t, one)
 	a.about, one.asked = one, true
 	options := about.Options
 	if s.kind.planTool == "" || one.name != s.kind.planTool {
@@ -153,7 +154,12 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 		a.add("No", cancelled(), true)
 	}
 	a.reason = one.reason(about.Meta.JetBrains.Air.Permission.Why)
-	s.put(t, a, one.request(s.kind.title, s.order.Folder, s.titled(one, false)))
+	if s.kind.planTool != "" && one.name == s.kind.planTool {
+		a.plan = one.plan(about.Call.Content)
+		s.put(t, a, planRequest(s.kind.title, a.plan))
+		return nil
+	}
+	s.put(t, a, one.request(s.kind.title, s.order.Folder, s.titled(one, false), s.kind.plain))
 	return nil
 }
 
@@ -189,7 +195,7 @@ func (s *Session) put(t *turn, a *ask, question string) {
 	id := "question-" + strconv.Itoa(s.asked)
 	s.asks[id] = a
 	t.apart = true
-	t.tell(Event{Kind: Question, ID: id, Text: question, Reason: a.reason, Choices: slices.Clone(a.choices)})
+	t.tell(Event{Kind: Question, ID: id, Text: question, Reason: a.reason, Plan: a.plan, Choices: slices.Clone(a.choices)})
 }
 
 // withdraw answers the open requests that match, because nobody will choose.

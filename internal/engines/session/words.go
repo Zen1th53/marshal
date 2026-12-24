@@ -190,3 +190,21 @@ func (s *Session) failure(err error) reason {
 	}
 	return reason{text: s.kind.title + " did not take the message."}
 }
+
+// spaced makes words of the name of a field, such as "file_path" or "filePath".
+func spaced(name string) string {
+	var out strings.Builder
+	before := ' '
+	for _, r := range name {
+		switch {
+		case r == '_':
+			r = ' '
+		case unicode.IsUpper(r) && unicode.IsLower(before):
+			out.WriteRune(' ')
+			r = unicode.ToLower(r)
+		}
+		out.WriteRune(r)
+		before = r
+	}
+	return out.String()
+}

@@ -10,13 +10,13 @@ import (
 // Limit is how much of one window of an account's allowance is used.
 type Limit struct {
 	Engine, Title string        // as in Engine
-	Name          string        // the window in the engine's words, such as "5h limit"
+	Name          string        // the window in the engine's words, such as "5h limit" or "Fable weekly"; it says all, so Pool is not put beside it
 	Used          float64       // percent
 	Window        time.Duration // 0 is not known
 	Resets        time.Time     // zero is not known
 
 	Account string    // ID of the Account; empty for the usual one
-	Pool    string    // what the window is for when it is not for all, such as a model
+	Pool    string    // what the window is for when it is not for all, such as "Fable" or "Extra usage"
 	Source  string    // who told the figure, for the screen
 	Asked   time.Time // when
 }

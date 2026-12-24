@@ -112,6 +112,10 @@ type kind struct {
 	family     func(model string) string
 	reserved   func(model string) bool
 	call       func(meta json.RawMessage) (tool, helper string)
+	plain      func(tool, title string) string      // nil, or a title without the engine's own names of tools
+	ownPlan    func(env []string, path string) bool // nil, or whether a file is one in which the engine keeps its plans
+	answered   func(meta json.RawMessage) string    // nil, or the name of the model that has answered
+	standsFor  func(id, about string) string        // nil, or the name of the model that a choice stands for
 	ownWords   string
 	asks       string
 	late       bool // it reports a call before it knows what the call does
@@ -130,6 +134,7 @@ var kinds = map[string]kind{
 		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
 		own: claudeTool, uses: claudeUse, helpers: claude.Helpers, services: claude.Services,
+		plain: claude.Plain, ownPlan: claude.OwnPlan, answered: claude.Answered, standsFor: claude.StandsFor,
 	},
 	"codex": {
 		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, env: codex.Env, family: nothing,
@@ -173,6 +178,7 @@ type Session struct {
 	usable   []Function
 	turn     *turn
 	context  Room
+	ran      string // the model that answered last, when it is not certain that it is the chosen one
 	asks     map[string]*ask
 	asked    int
 	ready    bool // it is open, so another mode is a change

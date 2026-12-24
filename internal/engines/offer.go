@@ -44,8 +44,13 @@ type Engine struct {
 	// Leads marks the one engine that a new conversation starts with, when the
 	// user chose none.
 	Leads bool
+	// Doing is what Marshal does at this moment to get the engine ready or to read its
+	// models, in one plain line, such as "Installing what Claude Code needs. This can
+	// take some minutes."; "" when it does nothing. While it is set, an empty list of
+	// Models does not say that the engine offers none.
+	Doing string
 	// Models is what Head.Models read last, with the usual model and the usual
-	// effort of each. It is empty until then.
+	// effort of each. It is empty until then; see Models.Read.
 	Models Models
 	// Modes are its permission modes: those that a session told last, and before that
 	// the ones that its adapter is known to have. Now is empty here.
@@ -245,7 +250,11 @@ type Question struct {
 	Text string
 	// Reason is why the engine asks, or what it says that a command does: one line in
 	// the engine's own words, so not a fact. Text does not repeat it. Mostly it is empty.
-	Reason  string
+	Reason string
+	// Plan is the engine's plan when the question asks for a yes to it, as Markdown with
+	// headings and lists; otherwise it is empty. Text has the whole plan too, as plain
+	// lines under its first line, so a window shows one of the two.
+	Plan    string
 	Choices []Choice
 }
 
@@ -257,9 +266,9 @@ type Choice struct {
 
 // Finished are the facts of a reply. A count of 0 is not known.
 type Finished struct {
-	Engine, Model string // for the screen; Model is the Name of the Model with ModelID
-	ModelID       string
-	TokensIn      int64 // with what came from the engine's cache
+	Engine, Model string // for the screen; Model is the one that has answered, never "Default"
+	ModelID       string // of that model, or of the chosen one where it has none of its own
+	TokensIn      int64  // with what came from the engine's cache
 	TokensOut     int64
 	Duration      time.Duration
 	Context       Context
@@ -280,14 +289,19 @@ type Failed struct {
 type Models struct {
 	List  []Model
 	Usual string // ID of the one that is used when the user chooses none
+	// Read says that the engine has told its list. Only then an empty List means that it
+	// offers no choice.
+	Read bool
 }
 
-// Model is one model. Name is what its adapter calls it, and the only name that
-// this branch gives it anywhere.
+// Model is one model. Name is what its adapter calls it.
 type Model struct {
 	ID, Name, About string
-	Efforts         []Effort // empty when it has no levels
-	UsualEffort     string
+	// Runs is the name of the model that does the work when this one is chosen: "Opus
+	// 5.6" for Claude Code's "Default (recommended)". For every other one it is Name.
+	Runs        string
+	Efforts     []Effort // empty when it has no levels
+	UsualEffort string
 }
 
 // Modes are the permission modes of an engine, in its own words and order.
