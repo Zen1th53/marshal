@@ -191,7 +191,11 @@ func (h *Head) keepSteps(j *job) {
 			}
 			lists[e.Kind] = one
 		case Asked:
-			all = append(all, steps.Step{Kind: string(ActivityStep), ID: "asked-" + e.Question.ID, Text: "Asked you: " + oneLine(e.Question.Text, 300), State: string(ActivityDone)})
+			asked := e.Question.Text
+			if e.Question.Plan != "" { // it would stand there as one long line
+				asked, _, _ = strings.Cut(strings.TrimSpace(asked), "\n")
+			}
+			all = append(all, steps.Step{Kind: string(ActivityStep), ID: "asked-" + e.Question.ID, Text: "Asked you: " + oneLine(asked, 300), State: string(ActivityDone)})
 		}
 	}
 	for _, kind := range []EventKind{ToDo, Helpers} { // at the end, because the start of a long run is left out

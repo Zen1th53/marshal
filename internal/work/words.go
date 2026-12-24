@@ -261,9 +261,12 @@ type Activity struct {
 
 // Question waits for one click.
 type Question struct {
-	ID      string
-	Text    string
-	Reason  string // why the engine asks, in its own words, so not a fact; mostly empty
+	ID     string
+	Text   string
+	Reason string // why the engine asks, in its own words, so not a fact; mostly empty
+	// Plan is what the question asks a yes to, as Markdown to be read before the answer,
+	// or empty. Text may have the same as plain lines under its first one.
+	Plan    string
 	Choices []Choice
 	At      time.Time // when it was asked; filled in here
 }
