@@ -60,22 +60,27 @@ func (r Reader) state() saved {
 
 const stateLeftOut = "The mode or the runs saved by an earlier Marshal could not be read and were left out."
 
-type settings struct {
+type savedMode struct {
 	WorkMode string `json:"work_mode"`
 }
 
-func (s *saved) readMode(db *sql.DB) error {
-	var data string
+// settingsOf returns the saved settings of the project, "" when there are none.
+func settingsOf(db *sql.DB) (data string, err error) {
 	// Every released version uses this one name; another one can only be older.
-	err := db.QueryRow(`SELECT data_json FROM marshal_settings
+	err = db.QueryRow(`SELECT data_json FROM marshal_settings
 		ORDER BY project_id = 'PROJECT-local' DESC, rowid DESC LIMIT 1`).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return "", nil
 	}
-	if err != nil {
+	return data, err
+}
+
+func (s *saved) readMode(db *sql.DB) error {
+	data, err := settingsOf(db)
+	if err != nil || data == "" {
 		return err
 	}
-	var set settings
+	var set savedMode
 	if json.Unmarshal([]byte(data), &set) != nil || !slices.Contains([]string{"", "manual", "auto"}, set.WorkMode) {
 		s.notes = append(s.notes, "The mode saved by an earlier Marshal could not be understood and was left out.")
 		return nil
@@ -97,7 +102,7 @@ func (s *saved) readRuns(db *sql.DB) error {
 		}
 		var run struct {
 			State            string
-			Settings         settings
+			Settings         savedMode
 			PlanID           string
 			PlanVersion      int64
 			ArtifactRevision int64
