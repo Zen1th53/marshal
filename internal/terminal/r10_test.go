@@ -71,12 +71,13 @@ func TestPlanButtons(t *testing.T) {
 func TestOwnFilesOfEngines(t *testing.T) {
 	notes := "../../.gemini/antigravity-cli/brain/0000-aa/walkthrough.md"
 	for in, want := range map[string]string{
-		"Change " + brainPlan:                      "Write down its plan",
-		"Read " + brainPlan:                        "Read its plan",
-		"Change " + notes:                          "Write down its notes",
-		"Read /home/me/.claude/plans/x-y.md":       "Read its plan",
-		"Change /home/me/brain/walkthrough.md":     "Change /home/me/brain/walkthrough.md",
-		"Change a.md, /home/me/.claude/plans/x.md": "Change a.md, /home/me/.claude/plans/x.md",
+		"Change " + brainPlan: "Write down its plan",
+		"Read " + brainPlan:   "Read its plan",
+		"Change " + notes:     "Write down its notes",
+		"Read " + strings.Replace(notes, "walkthrough", "explanation", 1): "Read its notes",
+		"Read /home/me/.claude/plans/x-y.md":                              "Read its plan",
+		"Change /home/me/brain/walkthrough.md":                            "Change /home/me/brain/walkthrough.md",
+		"Change a.md, /home/me/.claude/plans/x.md":                        "Change a.md, /home/me/.claude/plans/x.md",
 	} {
 		if got := stepWords(in); got != want {
 			t.Errorf("%q: %q", in, got)

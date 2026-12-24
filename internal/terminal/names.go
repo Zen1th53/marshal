@@ -148,7 +148,7 @@ const brain = `\.gemini/antigravity-cli/brain/[^/,]+`
 
 // ownWords says which of its own files an engine means. Where they lie is nothing to a user.
 func ownWords(path, name string) string {
-	if strings.Contains(path, "/.claude/plans/") || strings.Contains(name, "plan") {
+	if strings.Contains(path, "/.claude/plans/") || strings.HasSuffix(name, "plan.md") {
 		return "plan"
 	}
 	return "notes"
