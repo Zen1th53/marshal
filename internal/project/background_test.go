@@ -150,8 +150,12 @@ func TestBackground(t *testing.T) {
 	}
 	guest.Leave()
 	must(<-last.over)
-	busy <- true
-	must(<-idle)
+	select { // it is asked, unless its time is over already
+	case busy <- true:
+		must(<-idle)
+	case err := <-idle:
+		must(err)
+	}
 	if _, there, err := user.Background(); there || err != nil {
 		t.Errorf("found after its end: %v", err)
 	}
@@ -173,5 +177,52 @@ func TestBackgroundThatDoesNotStart(t *testing.T) {
 	})
 	if tried != 1 || !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("%d, %v", tried, err)
+	}
+}
+
+// One start is enough, and what is found is the one that was started.
+func TestStartedOnce(t *testing.T) {
+	dir, folder := t.TempDir(), t.TempDir()
+	p := openIn(t, dir, folder)
+	started := 0
+	begin := func() (*background.Begun, error) {
+		started++
+		go func() { // as the program in the background does
+			h := New()
+			h.KeepIn(dir)
+			door, err := h.OpenDoor("3")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			t.Cleanup(door.Close)
+			if err := door.Claim(t.Context(), folder); err != nil {
+				t.Error(err)
+				return
+			}
+			served, err := h.Open(folder)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			in, err := served.Enter()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			t.Cleanup(in.Leave)
+			if err := door.Tell(in); err != nil {
+				t.Error(err)
+			}
+		}()
+		return &background.Begun{Ended: make(chan struct{})}, nil
+	}
+	for range 2 {
+		if b, err := p.startBackground(t.Context(), begin); err != nil || b.Version != "3" || b.door == "" {
+			t.Errorf("%+v, %v", b, err)
+		}
+	}
+	if started != 1 {
+		t.Errorf("started %d times", started)
 	}
 }
