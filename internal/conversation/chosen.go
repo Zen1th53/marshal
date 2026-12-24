@@ -228,6 +228,9 @@ func (h *Head) LetLeadAct(conversation, turn string) (id string, err error) {
 	}
 	for _, i := range waits {
 		if read(i.Body).ActsOn == turn && turn != "" {
+			if i.Held && live == nil { // it waits for a click, and this is one
+				return i.ID, h.SendNow(conversation, i.ID)
+			}
 			return i.ID, nil
 		}
 	}
