@@ -551,8 +551,8 @@
     },
     {
       "path": "docs/console.md",
-      "sha256": "abdde8fe86e016c67c50bc0ca9ac90f54a805eab904d0b414e9efc1be67d4a44",
-      "bytes": 20653
+      "sha256": "c7629bda879bf09fdd2874ee1bc475309ee82442693e36805d88dd638e1a0273",
+      "bytes": 20914
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -28291,8 +28291,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-functions-mount.cjs",
-      "sha256": "d9ac51ff8ca79290a9c85f8b055b8f33ab31c85305b6760a5d5ae77fae51807d",
-      "bytes": 19391
+      "sha256": "067bafe326f1c0f7eafbe8e9579b6f070c6dbf0966e070735545292a6a532c98",
+      "bytes": 19219
     },
     {
       "path": "internal/webboard/testdata/console-functions.cjs",
@@ -28351,8 +28351,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-runs-mount.cjs",
-      "sha256": "50800c4f52ce4bf7e674e27d57c5e4457d2e70b1a2a0547b8eee0193aab13154",
-      "bytes": 8004
+      "sha256": "3b11b4242a9147b552b7dba8f9225fde2847416dc014525524f6736040abd560",
+      "bytes": 8028
     },
     {
       "path": "internal/webboard/testdata/console-runs.cjs",
@@ -28451,13 +28451,13 @@
     },
     {
       "path": "internal/webboard/testdata/send-edges.cjs",
-      "sha256": "6386043540798d13e92fe43132afaa5df2a083ec4bbecd72c029ccd4dabfc4e9",
-      "bytes": 5923
+      "sha256": "4736363b8091b7bcb095ef0de1b56683f7247992f77930e9b2787515b0097f48",
+      "bytes": 5954
     },
     {
       "path": "internal/webboard/testdata/sessions-edges.cjs",
-      "sha256": "c01160fb91aea8d1227bdfb9d27b3853c9a1f6940ab97ab8e8a702c40255baef",
-      "bytes": 10647
+      "sha256": "3f7811b39b07c4fdb53316aef64e12255758a7de9f64de5831b9cf9bd86c6982",
+      "bytes": 10683
     },
     {
       "path": "internal/webboard/testdata/settings-order.cjs",
