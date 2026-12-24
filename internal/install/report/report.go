@@ -23,6 +23,7 @@ type Reporter struct {
 	Choice                func() (string, error)
 	KeepChoice            func(string) error
 
+	looking sync.Mutex // held while the folder is searched for traces
 	mu      sync.Mutex
 	drafts  []draft
 	crashes []pending

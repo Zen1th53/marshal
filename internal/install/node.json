@@ -6,6 +6,7 @@
     "update",
     "report",
     "standing",
-    "inventory"
+    "inventory",
+    "changed"
   ]
 }

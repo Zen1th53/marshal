@@ -2,6 +2,7 @@ package report
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -63,15 +64,19 @@ func (r *Reporter) open(id string) (*draft, error) {
 }
 
 // Earlier returns what became of the last reports, the newest first. The File of
-// one that is no longer there is empty.
+// one that is no longer there is empty, and its Sentence does not lead to it.
 func (r *Reporter) Earlier() []history.Entry {
 	if !filepath.IsAbs(r.Folder) {
 		return nil
 	}
 	all := history.Last(r.Folder)
 	for i, e := range all {
-		if _, err := os.Stat(e.File); err != nil {
+		if e.File == "" {
+			continue
+		}
+		if _, err := os.Stat(e.File); errors.Is(err, fs.ErrNotExist) {
 			all[i].File = ""
+			all[i].Sentence = "The report was kept in a file that is no longer there."
 		}
 	}
 	return all
