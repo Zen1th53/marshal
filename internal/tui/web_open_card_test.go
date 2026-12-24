@@ -49,11 +49,11 @@ func TestClickWebInTheStatusLine(t *testing.T) {
 	}
 }
 
-func TestClickWebInFunctions(t *testing.T) {
+func TestClickWebInActions(t *testing.T) {
 	opened := webWindow(t)
 	w := consoleStatusWorkspace(t)
 	mountPanelConsole(t, w, "owner")
-	pressCell(t, w, "Functions", 0)
+	pressCell(t, w, "Actions", 0)
 	pressCell(t, w, "Open the Web page", 0)
 	openedOnce(t, w, opened)
 }
@@ -66,7 +66,8 @@ func TestClickOpensTheWebPageCard(t *testing.T) {
 	waitingManual(w, marshal.HandedIn)
 	waitingFrame(w, 120, 40)
 	w.offerWebPage()
-	if text := waitingFrame(w, 120, 40); !strings.Contains(text, "The Web page of this project") || !strings.Contains(text, "1 of 2") {
+	if text := waitingFrame(w, 120, 40); !strings.Contains(text, "The Web page of this project") || !strings.Contains(text, "1 of 2") ||
+		strings.Contains(text, "[Open the Web page]") {
 		t.Fatalf("the card is not in front:\n%s", text)
 	}
 	if b := w.webBoardFrame(); b.Decision != nil && b.Decision.Kind == waitsWeb {

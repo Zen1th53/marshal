@@ -38,6 +38,9 @@ func (w *Workspace) consolePointer(ctx context.Context, event KeyEvent, hover bo
 			return false
 		}
 		w.completionIndex = h.index
+		if !hover && w.takeLineAction(ctx) {
+			return true
+		}
 		if !hover {
 			w.acceptCompletion()
 			if strings.HasPrefix(h.id, "/") && strings.TrimSpace(w.composer.Text()) == h.id {
@@ -86,10 +89,13 @@ func (w *Workspace) consolePointer(ctx context.Context, event KeyEvent, hover bo
 		}
 		menu := s.menu
 		s.selected = h.index
+		act := s.rows[h.index].act != ""
 		insert := s.rows[h.index].insert
 		s.mu.Unlock()
 		if !hover {
-			if menu.picker() {
+			if act {
+				w.takeSlashAction(ctx)
+			} else if menu.picker() {
 				w.pick(ctx, w.composerChat())
 			} else if w.acceptRow(false) && menu == menuCommands {
 				// A click chooses only this command. Never submit arguments
@@ -120,7 +126,7 @@ func (w *Workspace) consolePointer(ctx context.Context, event KeyEvent, hover bo
 			w.openSettingValues(ctx, settingscatalog.Row{Key: "work-mode", Effective: w.boardV2().Top.WorkMode, Applies: "next goal"}, "Work mode")
 		case "engine":
 			w.openMarshalPicker(ctx)
-		case "Functions":
+		case "Actions":
 			w.palette.Open()
 		case "Web":
 			w.openWebBoardKey()
@@ -139,7 +145,7 @@ func (w *Workspace) consolePointer(ctx context.Context, event KeyEvent, hover bo
 		case "limits", "resets", "plan", "host":
 			w.openConsolePanel(ctx, c, 'l')
 		default:
-			w.setOutput("There is nothing to open here. Functions has Edit the status line.", false)
+			w.setOutput("There is nothing to open here. Actions, More, Edit the status line changes this line.", false)
 		}
 		return true
 	}

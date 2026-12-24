@@ -87,6 +87,7 @@ func TestConsoleOwnerTypedAttachment(t *testing.T) {
 	}
 
 	statusPress(t, w, "\x0b")
+	w.openMoreActions()
 	var rows []string
 	for _, action := range w.palette.filtered {
 		rows = append(rows, strings.TrimSpace(action.Shortcut+" "+action.Title))

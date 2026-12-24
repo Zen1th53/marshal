@@ -46,7 +46,7 @@ func TestExtremeProtocolHasNoStalePopupInstructions(t *testing.T) {
 		}
 	}
 	// The real controls the Marshal may tell the person about.
-	for _, want := range []string{"use Stop to stop running work while keeping its worktrees, branches and hand-ins, and Continue to resume it", "Continue is the owner's action: direct them to Ctrl+K Continue or the Web Continue button when offered."} {
+	for _, want := range []string{"use Stop to stop running work while keeping its worktrees, branches and hand-ins, and Continue to resume it", "Continue is the owner's action: direct them to [Continue] or the Web Continue button when offered."} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("shipped protocol lacks the real control wording %q", want)
 		}

@@ -145,19 +145,19 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		}
 	}
 	refit(vm.StatusFull)
-	// Leave the owner a way to open the Web page, Functions and conversations
+	// Leave the owner a way to open the Web page, Actions and conversations
 	// even when optional metrics would otherwise fill the line. The buttons never
 	// cost the model its name: Conversations shortens to Chats, then goes,
-	// then Web. Functions, which also has the Web page, goes last.
+	// then Web. Actions, which also has the Web page, goes last.
 	reserve := 0
 	if v.Cells != nil && room >= 40 {
 		model := extra - 1
 		for _, id := range []string{"host", "mode", "engine"} {
 			model += widths[id]
 		}
-		steps := []string{" Functions  Chats  Web  tab keys ", " Functions  Web  tab keys ", " Functions  tab keys "}
+		steps := []string{" Actions  Chats  Web  tab keys ", " Actions  Web  tab keys ", " Actions  tab keys "}
 		if room >= 64 {
-			steps = append([]string{" Functions  Conversations  Web  tab keys "}, steps...)
+			steps = append([]string{" Actions  Conversations  Web  tab keys "}, steps...)
 		}
 		for _, step := range steps {
 			if model+len(step) <= room {
@@ -277,9 +277,9 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 			v.Cells(label, end-len(button), end)
 			hint = button + hint
 		}
-		// Conversations and the Web page are also reached from Functions, so
+		// Conversations and the Web page are also reached from Actions, so
 		// their buttons never stand without it.
-		if spare := left - len(" Functions ") - len(hint); spare >= 0 {
+		if spare := left - len(" Actions ") - len(hint); spare >= 0 {
 			if web := " Web "; len(web) <= spare {
 				add("Web", web)
 				spare -= len(web)
@@ -290,7 +290,7 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 					}
 				}
 			}
-			add("Functions", " Functions ")
+			add("Actions", " Actions ")
 		}
 	}
 	line.WriteString(v.paintStatus(statusSpaces(left-len(hint))+hint, statusMuted, true))

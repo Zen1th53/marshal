@@ -12,7 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
 
-// consoleListOwner is the Console while Functions (Ctrl+K) and Keys (?) belong
+// consoleListOwner is the Console while Actions (Ctrl+K) and Keys (?) belong
 // in its own frame, a waiting card or not; nil leaves them to the Board.
 func (w *Workspace) consoleListOwner() *consoleStatus {
 	c := w.mountedConsole()
@@ -31,13 +31,18 @@ func (w *Workspace) consoleListOpen() bool {
 	return w.palette.IsOpen() && w.palette.list == nil || !w.palette.IsOpen() && w.boardHelp.Load()
 }
 
-// consoleFunctions are the rows of Ctrl+K before anything is typed: only what
-// can run now. Typing searches every action.
+// consoleFunctions are all actions of the Console in plain words: only what can
+// run now, in the groups of action_menu.go. Typing searches every other action
+// too.
 func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []PaletteAction {
-	b := w.boardV2()
+	return w.boardFunctions(c, w.boardV2(), all)
+}
+
+func (w *Workspace) boardFunctions(c *consoleStatus, b vm.Board, all []PaletteAction) []PaletteAction {
 	var rows []PaletteAction
+	group := groupChange
 	add := func(a PaletteAction, title, hint string) {
-		a.Title, a.Shortcut, a.Core = title, hint, false
+		a.Title, a.Shortcut, a.Core, a.group = title, hint, false, group
 		rows = append(rows, a)
 	}
 	find := func(id string) (PaletteAction, bool) {
@@ -49,31 +54,35 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 	}
 	if c.actor == "owner" {
 		add(PaletteAction{ID: "console.settings", Command: "/marshal settings"}, "Settings", "")
+		group = groupOpen
 		add(PaletteAction{ID: "console.sessions", Command: "/sessions"}, "Conversations", "")
+		add(PaletteAction{ID: "console.new", Command: "/sessions new"}, "Start a new conversation", "")
 	}
+	group = groupNow
 	if task := consoleStepTask(all); task != "" {
 		for _, step := range []struct{ id, title string }{
-			{"build", "Build task "}, {"review", "Review task "}, {"merge", "Merge task "}, {"return", "Return task "},
+			{"build", "Build "}, {"review", "Review "}, {"merge", "Merge "}, {"return", "Return "},
 		} {
 			if a, ok := find("manual." + step.id + "/" + task); ok {
 				title := step.title + task
 				if step.id == "return" {
 					title += " with a note"
 				}
-				add(a, title, strings.TrimSpace(a.Command))
+				add(a, title, a.Description)
 			}
 		}
 	}
 	auto := b.Top.WorkMode == "auto"
 	if b.Paused != nil {
 		if a, ok := find("run.resume"); ok {
-			add(a, "Continue", a.Command)
+			add(a, "Continue", "")
 		}
 	} else if b.ManualAttemptRunning || b.Top.Workers+b.Top.Reviewing > 0 || oneOf(b.Top.State, "RUNNING", "PLANNING") {
 		if a, ok := find("workers.stop"); ok {
 			add(a, "Stop", "Ctrl+X twice")
 		}
 	}
+	group = groupChange
 	if w.boardWorkModeChosen() && c.actor == "owner" {
 		mode := "Auto"
 		if auto {
@@ -85,6 +94,7 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		}
 		add(PaletteAction{ID: "console.mode", Run: func(w *Workspace, ctx context.Context) { w.consoleSwitchMode(ctx) }}, title, "m")
 	}
+	group = groupOpen
 	panel := func(id, title, key string) {
 		if c.panels == nil || id != "advanced" && !c.panelsBeside() {
 			return // a page would cover the decision that waits
@@ -116,9 +126,10 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 	} else if a, ok := find("task.diff"); ok {
 		add(a, "Open diff", "d")
 	}
+	group = groupChange
 	if w.boardWorkModeChosen() {
 		add(PaletteAction{ID: "console.engine", Run: func(w *Workspace, ctx context.Context) { w.openMarshalPicker(ctx) }},
-			"Switch engine", cmp.Or(b.Marshal.Provider, "p"))
+			changeEngine, cmp.Or(b.Marshal.Provider, "p"))
 	}
 	add(PaletteAction{ID: "console.status", Run: func(w *Workspace, ctx context.Context) {
 		w.consoleTakeKeys(ctx, c)
@@ -138,26 +149,44 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 			}
 		}
 	}
-	add(PaletteAction{ID: "console.keys", Run: func(w *Workspace, _ context.Context) { w.openBoardHelp() }}, "Keys and commands", "?")
+	group = groupHelp
+	add(PaletteAction{ID: "console.keys", Run: func(w *Workspace, _ context.Context) { w.openBoardHelp() }}, "Help and keys", "?")
 	if c.actor != "owner" {
+		slices.SortStableFunc(rows, func(x, y PaletteAction) int { return cmp.Compare(x.group, y.group) })
 		return rows
 	}
+	for _, extra := range []struct{ id, title string }{{"app.doctor", "Check the setup again"}, {"fkey.update", "Check for updates"}, {"report.problem", "Report a problem"}} {
+		if a, ok := find(extra.id); ok {
+			add(a, extra.title, "")
+		}
+	}
+	group = groupOpen
 	for _, a := range all {
 		if strings.HasPrefix(a.ID, "worker.pane/") && !a.Disabled {
 			add(a, a.Title, a.Description)
 		}
 	}
-	if p := w.marshalPanel(); p != nil && p.finalCheckOpen() {
-		add(PaletteAction{ID: finalCheckRow, Command: "/marshal check"}, "Run the final check", "/marshal check")
+	if a, ok := find("architecture.browse"); ok {
+		add(a, "Architecture of the project", "")
 	}
 	panel("limits", "Limits and host", "l")
-	add(PaletteAction{ID: "console.web", Command: "/marshal web"}, "Open the Web page", "w")
+	add(PaletteAction{ID: "console.web", Command: "/marshal web"}, webPageTitle, "w")
+	group = groupNow
+	if p := w.marshalPanel(); p != nil && p.finalCheckOpen() {
+		add(PaletteAction{ID: finalCheckRow, Command: "/marshal check"}, "Run the final check", "")
+		add(PaletteAction{ID: finishRunRow, Command: "/marshal close"}, "Finish the run", "to your branch")
+	}
+	group = groupHelp
 	add(PaletteAction{ID: "console.quit", Run: func(w *Workspace, ctx context.Context) { w.requestQuit(ctx) }}, "Leave this terminal", "q")
+	slices.SortStableFunc(rows, func(x, y PaletteAction) int { return cmp.Compare(x.group, y.group) })
 	return rows
 }
 
-// finalCheckRow asks before the check starts, as the other steps of Manual do.
-const finalCheckRow = "manual.check"
+// finalCheckRow and finishRunRow ask before they start, as the other steps of Manual do.
+const (
+	finalCheckRow = "manual.check"
+	finishRunRow  = "manual.close"
+)
 
 // finalCheckOpen reports whether /marshal check would be taken now: every task
 // is merged into the run and the run is not delivered.
@@ -233,7 +262,7 @@ func (w *Workspace) consoleKeyRows(c *consoleStatus, b vm.Board) []console.ListR
 		mode = "mode: manual · " + lockedAutoLabel
 	}
 	add(owner, "m", mode)
-	add(true, "ctrl k", "functions")
+	add(true, "ctrl k", "actions: what you can do now")
 	add(true, "left/right", "previous or next waiting card")
 	add(true, "1-9", "answer what waits on you")
 	add(true, "y enter", "approve what waits")
@@ -243,7 +272,6 @@ func (w *Workspace) consoleKeyRows(c *consoleStatus, b vm.Board) []console.ListR
 	add(true, "esc", "close what is open")
 	add(true, "w", "open the Web Board")
 	add(true, "q", "leave the terminal")
-	add(b.Top.WorkMode != "auto", "/marshal", "build, review, merge, return <task>")
 	add(owner, "A", "advanced on or off")
 	add(owner && advanced, "L t h", "logs, lanes, host")
 	add(owner && advanced && c.panels.last.OpenArchitectureWeb != nil, "o", "architecture, in the Web")
@@ -268,13 +296,17 @@ func (c *consoleStatus) listPanel(v console.StatusView, b vm.Board, cols, height
 		return lines
 	}
 	cp := w.palette
-	p := console.ListPanel{Title: "Functions", Query: string(cp.query), Selected: cp.selected, Empty: "no function matches",
+	p := console.ListPanel{Title: "Actions", Query: string(cp.query), Selected: cp.selected, Empty: "nothing matches; try another word",
 		Foot: []string{"j/k", " move  ", "enter", " run  ", "esc", " close  ", "type", " to search"}}
 	if p.Query != "" {
 		p.Foot[0] = v.Arrows()
 	}
 	for i, a := range cp.filtered {
-		row := console.ListRow{Text: a.Title, Hint: cmp.Or(a.Shortcut, a.Command), Off: a.Disabled}
+		// A command is never the way to an action, so its name is not shown.
+		row := console.ListRow{Text: upperFirst(a.Title), Hint: a.Shortcut, Off: a.Disabled}
+		if p.Query == "" && (i == 0 || cp.filtered[i-1].group != a.group) {
+			row.Group = a.group.name()
+		}
 		if i == cp.selected && a.Disabled {
 			p.Note = a.Reason
 		}
@@ -289,8 +321,8 @@ func (c *consoleStatus) listPanel(v console.StatusView, b vm.Board, cols, height
 	lines, place := p.Render(v, cols, height)
 	cp.firstVisible = place.First
 	x := cols - place.Width
-	for i := range place.Shown {
-		c.listHits = append(c.listHits, boardHit{row: height - len(lines) + place.Top + i, x0: x, x1: cols,
+	for i, line := range place.Lines {
+		c.listHits = append(c.listHits, boardHit{row: height - len(lines) + line, x0: x, x1: cols,
 			kind: hitPaletteRow, id: strconv.Itoa(place.First + i)})
 	}
 	return lines

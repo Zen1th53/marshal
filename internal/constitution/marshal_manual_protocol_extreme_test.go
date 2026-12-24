@@ -18,7 +18,7 @@ func TestManualProtocolRoutesProjectChangesThroughTasks(t *testing.T) {
 		"as free here as the provider's own CLI",
 		"Use Marshal tasks for project code changes by default",
 		"Further orders add tasks to that goal's run",
-		"/marshal return <task> <reason>",
+		"[Return <task>]; it asks him for the reason",
 		"stop a task's running build, use stage stop with its task_id",
 		"use stage stop without task_id",
 		"when the owner expressly asks you to make the edit directly",
@@ -38,7 +38,7 @@ func TestManualProtocolRoutesProjectChangesThroughTasks(t *testing.T) {
 		"never for your own edit",
 		"is a worker\norder for that change",
 		"If marshal_proposal_submit is not among your tools",
-		"press / there",
+		"its button in Actions",
 		`"value":"again"`,
 		"call task_get",
 		"use stage web",
@@ -52,7 +52,7 @@ func TestManualProtocolRoutesProjectChangesThroughTasks(t *testing.T) {
 			t.Errorf("default Manual protocol still forces %q", forced)
 		}
 	}
-	if manualPlanningProtocolDigest != "sha256:f81a12e01fb812d8ae9879cff7eb15ca5c83ad48e67a3c986fd68a50aec16211" {
+	if manualPlanningProtocolDigest != "sha256:4626236194936ec2ea3555cc48c5dc4bbb911e353cd789746b0d6b12890a1f55" {
 		t.Fatalf("default Manual protocol digest = %s", manualPlanningProtocolDigest)
 	}
 }

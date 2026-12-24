@@ -67,7 +67,7 @@ func (w *Workspace) manualChatApply(payload manualChatProposal) (func(context.Co
 		}
 	case payload.Stage == "edit":
 		if payload.TaskID == "" {
-			return nil, errors.New(textForSource(commandSourceChat, "stage edit needs task_id. On the Board use /marshal files <task> <file>..., /marshal criteria <task> <c1; c2>, /marshal note <task> <text> or /marshal edit <task> check <command>"))
+			return nil, errors.New(textForSource(commandSourceChat, "stage edit needs task_id. If the owner did not say which task, ask him"))
 		}
 		edit := app.ManualTaskEdit{Instructions: payload.Instructions, Note: payload.Value, Check: payload.Check, Title: payload.Title}
 		for _, f := range payload.Files {

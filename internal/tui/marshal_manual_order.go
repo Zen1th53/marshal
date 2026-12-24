@@ -164,8 +164,7 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 const manualCheckFormNote = " A task's check is one runnable shell command line (run with sh -c in the task's worktree); Marshal runs it when the task is handed in and again at merge. If the owner gave the check as prose, write the command form for it (for example `python3 -B app.py | grep -qx 5`) and keep the owner's own words as the task's goal text. Prefer forms without |, ; and &&, which a worker cannot run (a ; inside a quoted -c string counts too): `python3 -B -m unittest` or `python3 -B -c \"assert __import__('calc').add(2, 3) == 5\"`."
 
 // manualStageCall names one Manual step for the Marshal and the owner: the
-// Marshal runs it with marshal_proposal_submit, the owner can also type it
-// on the Board.
+// Marshal runs it with marshal_proposal_submit, the owner clicks its button.
 func manualStageCall(stage, task string) string {
 	call := fmt.Sprintf(`{"action":"stage","stage":%s`, manualJSONString(stage))
 	cmd := "/marshal " + stage
@@ -173,11 +172,8 @@ func manualStageCall(stage, task string) string {
 		call += fmt.Sprintf(`,"task_id":%s`, manualJSONString(task))
 		cmd += " " + task
 	}
-	if marshal.ManualSafeguardsOptional {
-		// A /marshal line typed in the chat runs as the Board command.
-		return call + "}, or the owner types " + cmd + " in this chat or on the Board"
-	}
-	return call + "}, or the owner types " + cmd + " on the Board"
+	button, _ := plainWays(cmd)
+	return call + "}, or the owner clicks " + button
 }
 
 func manualJSONString(s string) string {
@@ -186,7 +182,7 @@ func manualJSONString(s string) string {
 }
 
 // manualStageCallRE matches manualStageCall's text.
-var manualStageCallRE = regexp.MustCompile(`\{"action":"stage","stage":"(?:[^"\\]|\\.)*"(?:,"task_id":"(?:[^"\\]|\\.)*")?\}, or the owner types (/marshal [^ ]+(?: [^ ]+)?)(?: in this chat or)? on the Board`)
+var manualStageCallRE = regexp.MustCompile(`\{"action":"stage","stage":"((?:[^"\\]|\\.)*)"(?:,"task_id":"((?:[^"\\]|\\.)*)")?\}, or the owner clicks \[[^\]]*\]`)
 
 // manualChatOnlyNote is the part of a chat stage reply written for the
 // Marshal alone; Activity never shows it. For a task the owner ordered in the
@@ -209,14 +205,17 @@ const manualChatDeferNote = " MARSHAL applies it by itself, in the order given, 
 
 // manualOwnerWords is a chat stage reply as the owner reads it in Activity:
 // the note for the Marshal is dropped and the tool call written for it is
-// replaced by the command the owner can type.
+// replaced by the command, which the screen shows as its button (plainWays).
 func manualOwnerWords(text string) string {
 	text = strings.ReplaceAll(text, manualChatOnlyNote, "")
 	text = strings.ReplaceAll(text, manualChatNoLineNote, "")
 	text = strings.ReplaceAll(text, manualChatDeferNote, "")
 	text = strings.ReplaceAll(text, manualCheckFormNote, "")
 	text = strings.ReplaceAll(text, webOfferNote, "")
-	return manualStageCallRE.ReplaceAllString(text, "tell the Marshal, or type $1")
+	return manualStageCallRE.ReplaceAllStringFunc(text, func(call string) string {
+		part := manualStageCallRE.FindStringSubmatch(call)
+		return strings.TrimSpace("tell the Marshal, or type /marshal " + part[1] + " " + part[2])
+	})
 }
 
 // manualOrderContext is the owner context a default-edition order runs in

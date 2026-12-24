@@ -46,7 +46,6 @@ var handWords = []struct {
 	text string
 	key  KeyEvent
 }{
-	{"/ commands", KeyEvent{Type: KeyRune, Rune: '/'}},
 	{"@ files", KeyEvent{Type: KeyRune, Rune: '@'}},
 	{"F11 Marshal", KeyEvent{Type: KeyF11}},
 	{"Ctrl+Y copy", KeyEvent{Type: KeyCtrlY}},

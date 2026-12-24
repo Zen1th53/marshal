@@ -125,7 +125,7 @@ func TestFunctionsListWorkersLimitsWebAndLeave(t *testing.T) {
 	for _, a := range w.consoleFunctions(c, all) {
 		got = append(got, a.Title)
 	}
-	for _, want := range []string{"Open worker claude-1", "Limits and host", "Open the Web page", "Leave this terminal"} {
+	for _, want := range []string{"Open worker claude-1", "Limits and host", webPageTitle, "Leave this terminal"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%q is not in %q", want, got)
 		}
@@ -139,12 +139,14 @@ func TestFunctionsListWorkersLimitsWebAndLeave(t *testing.T) {
 		t.Error("the check is offered after the delivery")
 	}
 	statusPress(t, w, "\x0b")
+	clickLowest(t, w, moreActions, time.Second)
 	clickLowest(t, w, "Limits and host", time.Second)
 	if !c.panels.Open() || !strings.Contains(waitingFrame(w, 120, 40), "Limits and host") {
 		t.Fatal("a click did not open the limits")
 	}
 	w.consolePanelInput(context.Background(), KeyEvent{Type: KeyEsc})
 	statusPress(t, w, "\x0b")
+	clickLowest(t, w, moreActions, time.Second)
 	clickLowest(t, w, "Leave this terminal", time.Second)
 	if kind, _ := w.quitAsking(); kind == quitAskNone {
 		t.Fatal("a click did not ask")
@@ -393,6 +395,7 @@ func TestClickAPageWhileACardWaits(t *testing.T) {
 	c := mountPanelConsole(t, w, "owner")
 	chatWaitFor(t, "the card", func() bool { return w.boardV2().Decision != nil })
 	statusPress(t, w, "\x0b")
+	clickLowest(t, w, moreActions, time.Second)
 	clickLowest(t, w, "Limits and host", time.Second)
 	if frame := waitingFrame(w, 120, 40); c.panels.Open() || !strings.Contains(frame, "Answer what waits on you first.") {
 		t.Fatalf("no reason:\n%s", frame)
