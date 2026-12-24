@@ -17,12 +17,15 @@ const (
 	Note
 	ModeChanged
 	Added
+	StepsTold
+	TriesAgain
+	CommandQuiet
 )
 
 // Event is one event of the engine's stream.
 type Event struct {
 	Kind     Kind
-	Text     string // Text: the piece; Thinking: its text; Failed: the sentence; Progress: the line; Note: the sentence
+	Text     string // Text: the piece; Thinking: its text; Failed: the sentence; Progress: the line; Note: the sentence; TriesAgain: why
 	On       bool   // Thinking
 	Activity Activity
 	Question Question
@@ -32,6 +35,28 @@ type Event struct {
 	Mode     string  // ModeChanged: the id of the permission mode
 	Limit    *Limit  // Failed; set when a usage limit is reached
 	Addition Addition
+	SignIn   *SignIn // Failed; nil when a sign-in is not what helps
+	Steps    []Step  // StepsTold: the whole list
+	Quiet    Quiet   // CommandQuiet
+}
+
+// SignIn says where a sign-in helps after a failure.
+type SignIn struct {
+	Engine  string
+	Account string
+}
+
+// Step is one line of the engine's own list of what there is to do.
+type Step struct {
+	Text  string
+	State State
+}
+
+// Quiet is a command that runs and has written nothing for some time.
+type Quiet struct {
+	Activity string
+	Title    string
+	For      time.Duration
 }
 
 // Limit is a usage limit that is reached. Until is zero when the reset is not known.
@@ -68,6 +93,8 @@ type Activity struct {
 	State State
 	// Output is the end of what it wrote, such as the last lines of a command.
 	Output string
+	Cut    bool          // the beginning of Output is missing
+	Took   time.Duration // 0 is not known
 }
 
 // State is how far an activity is.
@@ -77,12 +104,14 @@ const (
 	Started State = iota
 	Done
 	Broken
+	Waiting // only of a Step
 )
 
 // Question is asked by the engine inside the turn.
 type Question struct {
 	ID      string
 	Text    string
+	Reason  string
 	Choices []Choice
 }
 

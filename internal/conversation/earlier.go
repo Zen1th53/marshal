@@ -44,26 +44,37 @@ func contextSize(earlier []Turn, m Message) int {
 }
 
 // resumable is the engine's own session that knows everything said so far, or "".
-func resumable(earlier []Turn, engine string) string {
-	if n := len(earlier); n > 0 && earlier[n-1].Engine == engine {
+// It belongs to one account.
+func resumable(earlier []Turn, engine, account string) string {
+	if n := len(earlier); n > 0 && earlier[n-1].Engine == engine && earlier[n-1].Account == account {
 		return earlier[n-1].EngineSession
 	}
 	return ""
 }
 
-// tookOver is the sentence where another engine takes over, or where one is not
-// told everything. from is the engine that was left in the middle of the turn.
-func tookOver(from string, earlier []Turn, engine string, whole bool) string {
-	if n := len(earlier); from == "" && n > 0 && earlier[n-1].Engine != "" && earlier[n-1].Engine != engine {
-		from = earlier[n-1].Facts.Engine
+// left is the engine that goes on no more.
+type left struct {
+	name    string // for the screen
+	account bool   // only its account was left
+}
+
+// tookOver is the sentence where another engine or account takes over, or where
+// one is not told everything. from is what was left in the middle of the turn.
+func tookOver(from left, earlier []Turn, m Message, whole bool) string {
+	if n := len(earlier); from.name == "" && n > 0 && earlier[n-1].Engine != "" {
+		if last := earlier[n-1]; last.Engine != m.Engine || last.Account != m.Account {
+			from = left{name: last.Facts.Engine, account: last.Engine == m.Engine}
+		}
 	}
 	told := "what was said so far"
 	if !whole {
 		told += ", without the middle, which is too long"
 	}
 	switch {
-	case from != "":
-		return fmt.Sprintf("Another engine goes on here after %s. It was told %s.", from, told)
+	case from.name != "" && from.account:
+		return fmt.Sprintf("Another account of %s goes on here. The engine was told %s.", from.name, told)
+	case from.name != "":
+		return fmt.Sprintf("Another engine goes on here after %s. It was told %s.", from.name, told)
 	case !whole:
 		return "The engine was told anew " + told + "."
 	}

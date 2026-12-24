@@ -42,7 +42,7 @@ type running struct {
 	cutOff bool // the window or Marshal closed while the message waited for a limit
 
 	arrived string // what a limit left of the reply, for the engine
-	from    string // the engine that a limit made the user leave
+	from    left   // what a limit made the user leave
 	over    string // the sentence that was told where another engine took over
 	key     string // see Engine.Key
 
@@ -226,8 +226,8 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		return Event{Kind: Failed, Text: err.Error()}
 	}
 	turn := Turn{
-		ID: live.turn, Text: m.Text, About: m.About, Before: m.Before, Files: m.Files,
-		Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
+		ID: live.turn, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Files: m.Files,
+		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, CutOff: true, // what it is if Marshal itself ends before the turn does
 		Again: live.again,
@@ -257,8 +257,8 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	case result.Stopped:
 		last.Stopped = true
 	case result.Failure != "":
-		turn.State, turn.Failure, turn.Button = TurnFailed, result.Failure, (*Button)(result.Button)
-		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button}
+		turn.State, turn.Failure, turn.Button, turn.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
+		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn}
 	default:
 		turn.State = TurnFinished
 	}
@@ -271,12 +271,12 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 // reply gets the engine's reply over the conversation's session.
 func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool) reply.Result {
 	live.key = "" // of the engine before, after a limit
-	choice := session.Choice{Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
+	choice := session.Choice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
 	earlier, err := h.earlier(m.Conversation, live.turn, isNew)
 	if err != nil {
 		return reply.Result{Failure: err.Error()}
 	}
-	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, resumable(earlier, m.Engine), func(line string) {
+	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, resumable(earlier, m.Engine, m.Account), func(line string) {
 		if line != "" {
 			live.tell(Event{Kind: Progress, Text: line})
 		}
@@ -288,7 +288,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		result := reply.Result{Failure: err.Error()}
 		var failure *Failure
 		if errors.As(err, &failure) {
-			result.Button, result.Limit = (*reply.Button)(failure.Button), (*reply.Limit)(failure.Limit)
+			result.Button, result.SignIn, result.Limit = (*reply.Button)(failure.Button), (*reply.SignIn)(failure.SignIn), (*reply.Limit)(failure.Limit)
 		}
 		return result
 	}
@@ -298,14 +298,18 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	}
 	introducing := !s.Introduced
 	known, before := "", ""
-	if introducing && h.needs.Known != nil {
+	switch {
+	case !introducing:
+	case h.needs.KnownFor != nil:
+		known = h.needs.KnownFor(m.Conversation, m.Engine)
+	case h.needs.Known != nil:
 		known = h.needs.Known()
 	}
 	var notes []string
 	if introducing {
 		whole := true
 		before, whole = reply.Before(append(convert(m.Before, toReplySaid), said(earlier)...), contextSize(earlier, m))
-		if sentence := tookOver(live.from, earlier, m.Engine, whole); sentence != "" && sentence != live.over { // once in a turn, also after a second try
+		if sentence := tookOver(live.from, earlier, m, whole); sentence != "" && sentence != live.over { // once in a turn, also after a second try
 			live.over = sentence
 			notes = append(notes, sentence)
 			live.tell(Event{Kind: Note, Text: sentence})

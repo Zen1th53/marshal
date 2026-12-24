@@ -15,6 +15,7 @@ const (
 	NewsAsked    NewsKind = "asked"    // Question waits for its answer; again when an answer did not reach the engine
 	NewsAnswered NewsKind = "answered" // Question has got its answer, Question.Answer
 	NewsWaiting  NewsKind = "waiting"  // what Head.Waiting returns for Conversation has changed; Turn is empty
+	NewsMode     NewsKind = "mode"     // the engine is in another permission mode, PermissionMode; Turn is the last one, which is over; see Head.ModeMoved
 )
 
 // News is one thing that happened in a conversation, whichever window began it.
@@ -23,11 +24,13 @@ type News struct {
 	Conversation string
 	Turn         string   // Turn.ID, and Event.Turn of the reply
 	Question     Question // with its text and choices, also with NewsAnswered
+
+	PermissionMode string // as in Turn; only with NewsMode
 }
 
 var fromWatchKind = map[watch.Kind]NewsKind{
 	watch.Started: NewsStarted, watch.Ended: NewsEnded, watch.Asked: NewsAsked, watch.Answered: NewsAnswered,
-	watch.Waiting: NewsWaiting,
+	watch.Waiting: NewsWaiting, watch.Moved: NewsMode,
 }
 
 // Watch tells a window what happens in all conversations: first the turns that
@@ -40,7 +43,7 @@ func (h *Head) Watch(ctx context.Context) <-chan News {
 	go func() {
 		defer close(out)
 		for n := range in {
-			news := News{Kind: fromWatchKind[n.Kind], Conversation: n.Conversation, Turn: n.Turn, Question: n.Question}
+			news := News{Kind: fromWatchKind[n.Kind], Conversation: n.Conversation, Turn: n.Turn, Question: n.Question, PermissionMode: n.Mode}
 			news.Question.Answer = n.Answer
 			select {
 			case out <- news:

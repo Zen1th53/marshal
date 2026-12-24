@@ -6,7 +6,8 @@ import (
 	"time"
 )
 
-// The ids of the choices. The one of another engine is engine and its id.
+// The ids of the choices. The one of another engine is engine and its id, and the
+// account when there is one.
 const (
 	Wait   = "wait"
 	Now    = "now"
@@ -17,10 +18,18 @@ const (
 // Spare is added to a reset. A message that comes a moment too early is refused again.
 const Spare = 10 * time.Second
 
-// Engine is another engine that can take the message.
+// Engine is another engine, or another account of one, that can take the message.
 type Engine struct {
-	ID    string
-	Title string
+	ID      string
+	Title   string
+	Account string // another account of an engine, or empty
+}
+
+func (e Engine) choice() string {
+	if e.Account == "" {
+		return engine + e.ID
+	}
+	return engine + e.ID + "/" + e.Account
 }
 
 // Choice is one possible answer.
@@ -35,7 +44,7 @@ type Choice struct {
 func Ask(sentence string, until, now time.Time, others []Engine) (text string, choices []Choice) {
 	text = strings.TrimSpace(sentence + "\nWhat should happen with your message?")
 	for _, e := range others {
-		choices = append(choices, Choice{ID: engine + e.ID, Label: "Go on with " + e.Title})
+		choices = append(choices, Choice{ID: e.choice(), Label: "Go on with " + e.Title})
 	}
 	if until.After(now) {
 		choices = append(choices, Choice{ID: Wait, Label: "Wait until " + Clock(until, now)})
@@ -45,8 +54,15 @@ func Ask(sentence string, until, now time.Time, others []Engine) (text string, c
 	return text, append(choices, Choice{ID: Now, Label: "Try again now"}, Choice{ID: Stop, Label: "Stop", No: true})
 }
 
-// Chosen returns the engine a choice names.
-func Chosen(choice string) (id string, ok bool) { return strings.CutPrefix(choice, engine) }
+// Chosen returns which of the offered engines a choice names.
+func Chosen(choice string, others []Engine) (chosen Engine, ok bool) {
+	for _, e := range others {
+		if e.choice() == choice {
+			return e, true
+		}
+	}
+	return Engine{}, false
+}
 
 // Waiting is the line that is shown while the message waits.
 func Waiting(until, now time.Time) string {

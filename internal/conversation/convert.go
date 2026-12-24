@@ -16,18 +16,22 @@ var (
 		Asked: reply.Asked, Finished: reply.Finished, Failed: reply.Failed,
 		Progress: reply.Progress, ContextFilled: reply.ContextFilled, Note: reply.Note,
 		ModeChanged: reply.ModeChanged, AddedToTurn: reply.Added,
+		StepsTold: reply.StepsTold, TriesAgain: reply.TriesAgain, CommandQuiet: reply.CommandQuiet,
 	}
 	fromReplyKind = map[reply.Kind]EventKind{
 		reply.Text: TextPiece, reply.Thinking: Thinking, reply.ActivityStep: ActivityStep,
 		reply.Asked: Asked, reply.Finished: Finished, reply.Failed: Failed,
 		reply.Progress: Progress, reply.ContextFilled: ContextFilled, reply.Note: Note,
 		reply.ModeChanged: ModeChanged, reply.Added: AddedToTurn,
+		reply.StepsTold: StepsTold, reply.TriesAgain: TriesAgain, reply.CommandQuiet: CommandQuiet,
 	}
 	toReplyState = map[ActivityState]reply.State{
 		ActivityStarted: reply.Started, ActivityDone: reply.Done, ActivityFailed: reply.Broken,
+		StepWaiting: reply.Waiting,
 	}
 	fromReplyState = map[reply.State]ActivityState{
 		reply.Started: ActivityStarted, reply.Done: ActivityDone, reply.Broken: ActivityFailed,
+		reply.Waiting: StepWaiting,
 	}
 )
 
@@ -61,14 +65,20 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 			select {
 			case out <- reply.Event{
 				Kind: kind, Text: ev.Text, On: ev.On,
-				Activity: reply.Activity{ID: ev.Activity.ID, Title: ev.Activity.Title, State: toReplyState[ev.Activity.State], Output: ev.Activity.Output},
-				Question: reply.Question{ID: ev.Question.ID, Text: ev.Question.Text, Choices: convert(ev.Question.Choices, toReplyChoice)},
+				Activity: reply.Activity{
+					ID: ev.Activity.ID, Title: ev.Activity.Title, State: toReplyState[ev.Activity.State],
+					Output: ev.Activity.Output, Cut: ev.Activity.Cut, Took: ev.Activity.Took,
+				},
+				Question: reply.Question{ID: ev.Question.ID, Text: ev.Question.Text, Reason: ev.Question.Reason, Choices: convert(ev.Question.Choices, toReplyChoice)},
 				Facts: reply.Facts{
 					Engine: ev.Facts.Engine, Model: ev.Facts.Model,
 					TokensIn: ev.Facts.TokensIn, TokensOut: ev.Facts.TokensOut, Duration: ev.Facts.Duration,
 				},
 				Context: reply.Context(ev.Context),
 				Button:  (*reply.Button)(ev.Button),
+				SignIn:  (*reply.SignIn)(ev.SignIn),
+				Steps:   convert(ev.Steps, func(s Step) reply.Step { return reply.Step{Text: s.Text, State: toReplyState[s.State]} }),
+				Quiet:   reply.Quiet(ev.Quiet),
 				Mode:    ev.PermissionMode,
 				Limit:   (*reply.Limit)(ev.Limit),
 			}:
@@ -84,6 +94,7 @@ func fromReply(ev reply.Event) Event {
 		Kind: fromReplyKind[ev.Kind], Text: ev.Text, On: ev.On,
 		Activity: activity(ev.Activity), Question: question(ev.Question),
 		Context: Context(ev.Context), PermissionMode: ev.Mode,
+		Steps: steps(ev.Steps), Quiet: Quiet(ev.Quiet),
 	}
 	if ev.Kind == reply.Added {
 		out.Added = added(ev.Addition)
@@ -92,7 +103,11 @@ func fromReply(ev reply.Event) Event {
 }
 
 func activity(a reply.Activity) Activity {
-	return Activity{ID: a.ID, Title: a.Title, State: fromReplyState[a.State], Output: a.Output}
+	return Activity{ID: a.ID, Title: a.Title, State: fromReplyState[a.State], Output: a.Output, Cut: a.Cut, Took: a.Took}
+}
+
+func steps(all []reply.Step) []Step {
+	return convert(all, func(s reply.Step) Step { return Step{Text: s.Text, State: fromReplyState[s.State]} })
 }
 
 func added(a reply.Addition) *Added {
@@ -100,7 +115,7 @@ func added(a reply.Addition) *Added {
 }
 
 func question(q reply.Question) Question {
-	return Question{ID: q.ID, Text: q.Text, Choices: convert(q.Choices, fromReplyChoice)}
+	return Question{ID: q.ID, Text: q.Text, Reason: q.Reason, Choices: convert(q.Choices, fromReplyChoice)}
 }
 
 func convertParts(parts []reply.Part, given func(question string) (answer, words string)) []Part {

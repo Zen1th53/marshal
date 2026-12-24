@@ -69,6 +69,7 @@ type Found struct {
 	Turn         string
 	Excerpt      string
 	Last         time.Time // when the conversation was last used
+	Pinned       bool
 }
 
 // Book is the history of all conversations of a project.
@@ -156,6 +157,19 @@ func (b *Book) Open(conversation string) (Heading, [][]byte, error) {
 	return h, bodies, nil
 }
 
+// Last returns the body of a conversation's last turn, or nil when there is none.
+func (b *Book) Last(conversation string) ([]byte, error) {
+	h, err := b.heading(conversation)
+	if err != nil || len(h.Turns) == 0 {
+		return nil, err
+	}
+	r, _, err := b.store.Load(kindTurn, turnKey(conversation, h.Turns[len(h.Turns)-1]))
+	if err != nil {
+		return nil, errRead
+	}
+	return r.Data, nil
+}
+
 // Find returns every title and turn that holds the text, in any letter case.
 func (b *Book) Find(text string) ([]Found, error) {
 	text = strings.TrimSpace(text)
@@ -169,7 +183,7 @@ func (b *Book) Find(text string) ([]Found, error) {
 	var found []Found
 	for _, h := range all {
 		if excerpt, ok := search(h.Title, text); ok {
-			found = append(found, Found{Conversation: h.ID, Title: h.Title, Excerpt: excerpt, Last: h.Last})
+			found = append(found, Found{Conversation: h.ID, Title: h.Title, Excerpt: excerpt, Last: h.Last, Pinned: h.Pinned})
 		}
 		for _, id := range h.Turns {
 			r, ok, err := b.store.Load(kindTurn, turnKey(h.ID, id))
@@ -180,7 +194,7 @@ func (b *Book) Find(text string) ([]Found, error) {
 				continue
 			}
 			if excerpt, ok := search(b.words(r.Data), text); ok {
-				found = append(found, Found{Conversation: h.ID, Title: h.Title, Turn: id, Excerpt: excerpt, Last: h.Last})
+				found = append(found, Found{Conversation: h.ID, Title: h.Title, Turn: id, Excerpt: excerpt, Last: h.Last, Pinned: h.Pinned})
 			}
 		}
 	}

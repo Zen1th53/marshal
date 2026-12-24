@@ -26,7 +26,7 @@ func (h *Head) SendAgain(conversation, turn string) error {
 		return err
 	}
 	id, err := h.wait(Message{
-		Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, Engine: t.Engine, Model: t.Model,
+		Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Engine: t.Engine, Account: t.Account, Model: t.Model,
 		Effort: t.Effort, PermissionMode: t.PermissionMode, FileChanges: t.FileChanges,
 	}, true, true)
 	if err != nil {
@@ -63,8 +63,32 @@ func (h *Head) cutOff(conversation, turn string) (Turn, error) {
 	return Turn{}, errNotCut
 }
 
-func (h *Head) settled(conversation string, t Turn) error {
-	t.CutOff = false
+func (h *Head) settled(conversation string, cut Turn) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.changeLast(conversation, func(t *Turn) error {
+		if t.ID != cut.ID {
+			return errNotCut
+		}
+		t.CutOff = false
+		return nil
+	})
+}
+
+// changeLast changes the last saved turn of a conversation. The caller holds h.mu,
+// so that two changes do not undo each other.
+func (h *Head) changeLast(conversation string, change func(*Turn) error) error {
+	body, err := h.book.Last(conversation)
+	if err != nil {
+		return err
+	}
+	var t Turn
+	if json.Unmarshal(body, &t) != nil {
+		return errNotCut
+	}
+	if err := change(&t); err != nil {
+		return err
+	}
 	return h.keep(conversation, t)
 }
 

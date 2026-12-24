@@ -36,7 +36,7 @@ type Waiting struct {
 	Held bool
 
 	// As in Message.
-	Engine, Model, Effort, PermissionMode, About string
+	Engine, Account, Model, Effort, PermissionMode, About, AboutName string
 }
 
 // written is what is kept of a waiting message.
@@ -49,6 +49,8 @@ type written struct {
 	PermissionMode string      `json:"permissionMode,omitempty"`
 	FileChanges    FileChanges `json:"fileChanges,omitempty"`
 	About          string      `json:"about,omitempty"`
+	AboutName      string      `json:"aboutName,omitempty"`
+	Account        string      `json:"account,omitempty"`
 	Again          bool        `json:"again,omitempty"`
 	Written        time.Time   `json:"written"`
 }
@@ -101,7 +103,7 @@ func (h *Head) Queue(m Message) (id string, err error) {
 func (h *Head) wait(m Message, first, again bool) (id string, err error) {
 	body, err := json.Marshal(written{
 		Text: m.Text, Files: m.Files, Engine: m.Engine, Model: m.Model, Effort: m.Effort,
-		PermissionMode: m.PermissionMode, FileChanges: m.FileChanges, About: m.About, Again: again, Written: time.Now(),
+		PermissionMode: m.PermissionMode, FileChanges: m.FileChanges, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: again, Written: time.Now(),
 	})
 	if err != nil {
 		return "", err
@@ -117,7 +119,7 @@ func (h *Head) Waiting(conversation string) ([]Waiting, error) {
 	return convert(items, func(i waiting.Item) Waiting {
 		w := read(i.Body)
 		return Waiting{ID: i.ID, Held: i.Held, Text: w.Text, Files: w.Files, Written: w.Written,
-			Engine: w.Engine, Model: w.Model, Effort: w.Effort, PermissionMode: w.PermissionMode, About: w.About}
+			Engine: w.Engine, Model: w.Model, Effort: w.Effort, PermissionMode: w.PermissionMode, About: w.About, AboutName: w.AboutName, Account: w.Account}
 	}), err
 }
 
@@ -252,7 +254,7 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 	}
 	go h.run(stop, live, Message{
 		Conversation: conversation, Text: w.Text, Files: w.Files, Engine: w.Engine, Model: w.Model, Effort: w.Effort,
-		PermissionMode: w.PermissionMode, FileChanges: w.FileChanges, About: w.About,
+		PermissionMode: w.PermissionMode, FileChanges: w.FileChanges, About: w.About, AboutName: w.AboutName, Account: w.Account,
 	}, false)
 	return true, nil
 }
