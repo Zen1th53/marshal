@@ -272,3 +272,101 @@ func TestMessageBoxLists(t *testing.T) {
 	b.says("input.value", "see @go.mod ")
 	b.calm()
 }
+
+func TestWaitingMessagesOutliveAListThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+	o := newOutside()
+	needs := o.needs()
+	needs.Conversations = func() ([]web.Summary, error) { return nil, errors.New("The conversations could not be read.") }
+	var kept string
+	var mu sync.Mutex
+	needs.Conversation.KeptWaiting = func() ([]byte, error) { return []byte(`[{"conversation":"kept-1","text":"later"}]`), nil }
+	needs.Conversation.KeepWaiting = func(data []byte) error { mu.Lock(); kept = string(data); mu.Unlock(); return nil }
+	_, p := openWith(t, needs)
+	p.shows("notices.0", "Messages that you wrote before Marshal was closed still wait in “an earlier conversation”. Open it to send or remove them.")
+	p.tell(map[string]any{"action": "resume", "target": "kept-1"})
+	p.waitFor("the kept message", func() bool { return p.waits() == "(later)" })
+	mu.Lock()
+	defer mu.Unlock()
+	if kept != "" && !strings.Contains(kept, "later") {
+		t.Errorf("the message was dropped from the record: %s", kept)
+	}
+}
+
+func TestTheListThatEveryWindowSees(t *testing.T) {
+	t.Parallel()
+	o := newOutside()
+	needs := o.needs()
+	var mu sync.Mutex
+	var all []web.Queued
+	var did []string
+	note := func(words ...string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		did = append(did, strings.Join(words, " "))
+		return nil
+	}
+	needs.Conversation.Follow = func(context.Context, string) (<-chan web.Event, bool) { return nil, false }
+	needs.Conversation.Queue = &web.Queue{
+		Add: func(m web.Message) error {
+			mu.Lock()
+			defer mu.Unlock()
+			all = append(all, web.Queued{ID: "m" + m.Text, Text: m.Text})
+			return nil
+		},
+		List:    func(string) ([]web.Queued, error) { mu.Lock(); defer mu.Unlock(); return slices.Clone(all), nil },
+		Edit:    func(c, id, text string) error { return note("edit", c, id, text) },
+		Move:    func(c, id, before string) error { return note("move", c, id, before) },
+		Remove:  func(c, id string) error { return note("remove", c, id) },
+		GoOn:    func(c string) error { return note("go on", c) },
+		SendNow: func(c, id string) error { return note("now", c, id) },
+	}
+	_, p := openWith(t, needs)
+	p.tell(map[string]any{"action": "send", "text": "wait"})
+	p.tell(map[string]any{"action": "send", "text": "a"})
+	p.tell(map[string]any{"action": "send", "text": "b"})
+	p.waitFor("both messages", func() bool { return p.waits() == "a | b" })
+	f := p.json("GET", "/api/board", nil)
+	ra, rb := at(f, "conversation.queue.0.revision"), at(f, "conversation.queue.1.revision")
+	p.tell(map[string]any{"action": "move", "message": "ma", "revision": ra, "next": "mb", "nextRevision": rb})
+	p.tell(map[string]any{"action": "edit", "message": "ma", "revision": ra, "text": "c"})
+	p.tell(map[string]any{"action": "send-now", "message": "mb", "revision": rb})
+	p.tell(map[string]any{"action": "continue", "held": []any{"ma"}})
+	p.tell(map[string]any{"action": "remove", "message": "ma", "revision": ra})
+	mu.Lock()
+	if got := strings.Join(did, "; "); got != "move kept-1 mb ma; edit kept-1 ma c; now kept-1 mb; go on kept-1; remove kept-1 ma" {
+		t.Errorf("did: %s", got)
+	}
+	mu.Unlock()
+	if o.texts() != "wait" {
+		t.Errorf("this window sent a message of the shared list itself: %s", o.texts())
+	}
+	o.stopped <- ""
+}
+
+func TestAReplyThatWasCutOff(t *testing.T) {
+	t.Parallel()
+	o := newOutside()
+	needs := o.needs()
+	var mu sync.Mutex
+	cut, again := true, ""
+	needs.Open = func(string) ([]web.Turn, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return []web.Turn{{ID: "t1", Text: "Build it", Engine: "claude", State: web.TurnStopped, CutOff: cut}}, nil
+	}
+	needs.Conversation.SendAgain = func(c, turn string) error { mu.Lock(); defer mu.Unlock(); cut, again = false, c+" "+turn; return nil }
+	needs.Conversation.Leave = func(string, string) error { return nil }
+	_, p := openWith(t, needs)
+	p.tell(map[string]any{"action": "resume", "target": "kept-1"})
+	p.shows("conversation.queue.0.state", "uncertain")
+	p.tell(map[string]any{"action": "send-again", "message": "t1"})
+	mu.Lock()
+	if again != "kept-1 t1" {
+		t.Errorf("sent again: %q", again)
+	}
+	mu.Unlock()
+	if p.waits() != "" {
+		t.Errorf("the question is still there: %s", p.waits())
+	}
+}

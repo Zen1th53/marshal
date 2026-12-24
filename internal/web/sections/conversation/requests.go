@@ -179,7 +179,8 @@ func (c *Chat) carryOut(part string, q request) reply {
 		return outcome(c.steer(t, q.Text))
 	case "provider files":
 		return c.find(q.Text)
-	case "conversation text", "conversation edit", "conversation move", "conversation remove", "conversation send-now", "conversation continue":
+	case "conversation text", "conversation edit", "conversation move", "conversation remove", "conversation send-now", "conversation continue",
+		"conversation arrived", "conversation send-again":
 		return c.queue(t, q)
 	case "provider stop":
 		return outcome(c.stop(t))

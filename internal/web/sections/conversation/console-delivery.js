@@ -220,16 +220,16 @@ function createConsoleDelivery(thread, host) {
     if (lost) {
       const box = make("div", "command-confirm");
       box.setAttribute("role", "group");
-      box.setAttribute("aria-label", "Did this message arrive?");
-      box.append(make("strong", "", "Did this message arrive?"), make("p", "", lost.text),
-        make("p", "cc-reason", "Marshal lost the provider before it confirmed the message. Later messages wait for your answer."));
+      box.setAttribute("aria-label", "Send this message again?");
+      box.append(make("strong", "", "Send this message again?"), make("p", "", lost.text),
+        make("p", "cc-reason", "Marshal was closed before the reply was done. The engine can have done a part of it already."));
       if (owner) {
         const answer = (what, body) => {
           const el = button(what, () => act({message: lost.id, ...body}));
           el.setAttribute("aria-label", what);
           box.append(el);
         };
-        answer("It arrived", {action: "arrived"});
+        answer("Leave it", {action: "arrived"});
         answer("Send again", {action: "send-again", newId: host.id()});
       }
       face.push(box);

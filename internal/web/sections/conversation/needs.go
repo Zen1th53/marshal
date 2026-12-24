@@ -74,6 +74,36 @@ type Needs struct {
 	// Pin keeps a conversation at the top of the list, or no longer. Nil: it is not
 	// offered.
 	Pin func(conversation string, on bool) error
+	// Queue holds the messages that wait where every window sees them. Nil: this
+	// window holds its own, and KeptWaiting and KeepWaiting count. With it they do
+	// not, and Follow has to be set: what goes out is seen through it.
+	Queue *Queue
+	// SendAgain sends the message of a turn that has CutOff once more, and Leave
+	// lets it be. Nil: nothing is offered for such a turn.
+	SendAgain func(conversation, turn string) error
+	Leave     func(conversation, turn string) error
+}
+
+// Queue are the messages that wait in a conversation. Every function has to be set.
+type Queue struct {
+	// Add puts a message behind the others. It goes out after the running reply.
+	Add func(Message) error
+	// List is asked once a second and answers at once.
+	List   func(conversation string) ([]Queued, error)
+	Edit   func(conversation, id, text string) error
+	Move   func(conversation, id, before string) error // before is the ID of another one
+	Remove func(conversation, id string) error
+	GoOn   func(conversation string) error // lets the held ones go
+	// SendNow sends one before all others, or adds it to the running reply.
+	SendNow func(conversation, id string) error
+}
+
+// Queued is one message that waits.
+type Queued struct {
+	ID    string
+	Text  string
+	Files []File
+	Held  bool // it goes only after GoOn or SendNow
 }
 
 // Message is what the user says to the Marshal.
@@ -245,6 +275,7 @@ type Turn struct {
 	Failure string // one plain sentence
 	Button  Button // helps against the failure
 	Facts   Facts
+	CutOff  bool // Marshal closed before the reply came, and nobody has decided about it yet
 }
 
 // Part is a piece of a kept reply. One field is set.

@@ -31,6 +31,8 @@ type (
 	Button    = sections.Button
 	Waiting   = sections.Waiting
 	Command   = sections.Command
+	Queue     = sections.Queue
+	Queued    = sections.Queued
 )
 
 // The kinds of events.

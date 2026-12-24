@@ -116,6 +116,10 @@ func (c *Chat) settleWaiting(t *talk) {
 
 // afterEnd decides what a reply that has ended means for what waits. It needs mu.
 func (c *Chat) afterEnd(t *talk, r *turn) {
+	if c.needs.Queue != nil {
+		c.nudge()
+		return
+	}
 	if r.state == "failed" && r.until.After(time.Now()) {
 		c.limits[r.engine] = r.until.Add(afterReset)
 		// Nothing has come back, so nothing was done with it yet.
@@ -136,26 +140,39 @@ func (c *Chat) afterEnd(t *talk, r *turn) {
 // drawWaiting are the messages as the page lists them. It needs mu.
 func (t *talk) drawWaiting() []fields {
 	out := []fields{}
+	if last := t.last(); t.cutOff != "" && last != nil {
+		out = append(out, fields{"id": t.cutOff, "text": last.prompt, "revision": 1, "state": "uncertain", "held": false, "fromMarshal": false})
+	}
+	for _, m := range t.shared {
+		out = append(out, fields{"id": m.ID, "text": m.Text + with(m.Files), "revision": m.revision(), "state": "intent", "held": m.Held, "fromMarshal": false})
+	}
 	for _, m := range t.waits.All() {
 		text := m.Text
 		if m.With.lost {
 			text += " · The files that went with it are gone."
-		} else if len(m.With.files) > 0 {
-			names := make([]string, len(m.With.files))
-			for i, f := range m.With.files {
-				names[i] = f.Name
-			}
-			text += " · With " + strings.Join(names, ", ")
+		} else {
+			text += with(m.With.files)
 		}
 		out = append(out, fields{"id": m.ID, "text": text, "revision": m.Revision, "state": "intent", "held": m.Held, "fromMarshal": false})
 	}
 	return out
 }
 
+func with(files []File) string {
+	if len(files) == 0 {
+		return ""
+	}
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = f.Name
+	}
+	return " · With " + strings.Join(names, ", ")
+}
+
 // sendNow names what the button beside a waiting message does. It needs mu.
 func (c *Chat) sendNow(t *talk) string {
 	switch {
-	case t.running() == nil:
+	case t.running() == nil || c.needs.Queue != nil:
 		return "Send now"
 	case c.needs.Steer != nil:
 		return "Add to this reply"
@@ -165,6 +182,12 @@ func (c *Chat) sendNow(t *talk) string {
 
 // queue answers what the user does with messages that wait.
 func (c *Chat) queue(t *talk, q request) reply {
+	if q.Action == "arrived" || q.Action == "send-again" {
+		return c.decide(t, q)
+	}
+	if c.needs.Queue != nil {
+		return c.queueShared(t, q)
+	}
 	c.mu.Lock()
 	var why string
 	out := done()
@@ -195,15 +218,16 @@ func (c *Chat) queue(t *talk, q request) reply {
 			break
 		}
 		if t.running() != nil && c.needs.Steer != nil {
+			text, id, files := m.Text, m.ID, len(m.With.files)
 			c.mu.Unlock()
-			if len(m.With.files) > 0 {
+			if files > 0 {
 				return refused("A message with files cannot join a running reply. It goes out after it.")
 			}
-			if why := c.steer(t, m.Text); why != "" {
+			if why := c.steer(t, text); why != "" {
 				return refused(why)
 			}
 			c.mu.Lock()
-			t.waits.Remove(m.ID)
+			t.waits.Remove(id)
 			c.settleWaiting(t)
 			break
 		}
@@ -252,7 +276,7 @@ func (c *Chat) steer(t *talk, text string) string {
 // keepWaiting hands out what waits, so that it is there after a restart. A
 // conversation that is not kept yet has nothing to come back to.
 func (c *Chat) keepWaiting() {
-	if c.needs.KeepWaiting == nil {
+	if c.needs.KeepWaiting == nil || c.needs.Queue != nil {
 		return
 	}
 	c.keeping.Lock()
@@ -291,7 +315,8 @@ func (c *Chat) readWaiting() {
 		return
 	}
 	titles := map[string]string{}
-	if known, err := c.needs.Conversations(); err == nil {
+	known, unread := c.needs.Conversations()
+	if unread == nil {
 		for _, s := range known {
 			titles[s.ID] = s.Title
 		}
@@ -304,8 +329,11 @@ func (c *Chat) readWaiting() {
 	var in []string
 	for _, m := range all {
 		title, there := titles[m.Conversation]
-		if !there {
-			continue
+		if !there && unread == nil {
+			continue // it was deleted
+		}
+		if title == "" {
+			title = "an earlier conversation"
 		}
 		if len(c.left[m.Conversation]) == 0 {
 			in = append(in, "“"+title+"”")

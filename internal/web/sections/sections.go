@@ -48,6 +48,8 @@ type (
 	Button    = conversation.Button
 	Waiting   = conversation.Waiting
 	Command   = conversation.Command
+	Queue     = conversation.Queue
+	Queued    = conversation.Queued
 )
 
 // The kinds of events.

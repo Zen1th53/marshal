@@ -80,6 +80,8 @@ type talk struct {
 	was                   *question // the one that was asked last
 	lately                time.Time // when it was last used, as far as it was read
 	waits                 waiting.List[goods]
+	shared                []Queued // what waits in Needs.Queue
+	cutOff                string   // the kept ID of the last turn, when it was cut off
 }
 
 // mode is a permission mode of an engine in one conversation. An empty id is the
@@ -172,9 +174,14 @@ func (c *Chat) Begin(changed func()) {
 	}
 	c.begin(c.open)
 	c.look()
-	c.readWaiting()
-	c.running.Add(1)
-	go c.sender()
+	if c.needs.Queue == nil {
+		c.readWaiting()
+		c.running.Add(1)
+		go c.sender()
+	} else {
+		c.running.Add(1)
+		go c.watchQueue()
+	}
 	if c.needs.Follow != nil {
 		c.running.Add(1)
 		go c.watch()
@@ -439,6 +446,9 @@ func (c *Chat) send(t *talk, text string, attached []File) (why string, waits bo
 	if c.pointed != nil {
 		with.about, c.pointed = c.pointed.text, nil
 	}
+	if c.needs.Queue != nil && (c.busy(t) || len(t.shared) > 0) {
+		return c.share(t, text, with)
+	}
 	if c.mustWait(t) {
 		c.wait(t, text, with)
 		c.changed()
@@ -462,6 +472,7 @@ func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model,
 		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with, tries: tries}
 	t.turns = append(t.turns, r)
+	t.cutOff = ""
 	c.replying[t] = true
 	c.running.Add(1)
 	events := func() <-chan Event { return c.needs.Send(ctx, message) }
@@ -865,6 +876,10 @@ func (c *Chat) read(id string) (*talk, error) {
 		t.chosen, t.leveled = k.Model != "", k.Effort != ""
 		t.heard(k.Engine, k.Mode)
 		t.fill(k.Facts)
+		t.cutOff = ""
+		if k.CutOff && c.needs.SendAgain != nil && c.needs.Leave != nil {
+			t.cutOff = k.ID
+		}
 	}
 	c.takeLeft(t)
 	return t, nil
