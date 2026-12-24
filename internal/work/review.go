@@ -34,7 +34,7 @@ func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, e
 // Marshal was closed or killed, with the merge that was ordered to follow, and says how
 // many. Call it once after Connect, when the engines can be used. Each goes on by itself
 // only once; a review that the user stopped stays stopped, and so does one of work that
-// has been decided since.
+// has been decided since. No window has its stream, so its Job has Chat set.
 func (h *Head) ResumeReviews() (n int) {
 	runs, _ := h.Runs() // it also ends the reviews that were cut off
 	for _, r := range runs {
@@ -42,15 +42,15 @@ func (h *Head) ResumeReviews() (n int) {
 			continue
 		}
 		var o ReviewOrder
-		tries, mine, chat := 0, false, false
+		tries, mine := 0, false
 		if h.change(r.ID, func(k *kept) {
 			mine = k.ReviewAgain && !k.Reviewing
 			k.ReviewAgain = false // so that no other Marshal takes it too
-			o, tries, chat = k.Reviewed, k.ReviewTries+1, k.ReviewChat
+			o, tries = k.Reviewed, k.ReviewTries+1
 		}) != nil || !mine {
 			continue
 		}
-		if _, err := h.reviewRun(context.Background(), o, chat, tries); err != nil {
+		if _, err := h.reviewRun(context.Background(), o, true, tries); err != nil {
 			_ = h.change(r.ID, func(k *kept) { k.ReviewAgain = true }) // Marshal is closing; the next start tries it
 			continue
 		}
@@ -72,7 +72,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 		}
 		_ = h.change(k.ID, func(k *kept) { // only the list would not show it
 			k.Reviewing, k.ReviewWhy, k.ReviewLock = true, "", lock
-			k.Reviewed, k.ReviewChat, k.ReviewAgain, k.ReviewTries = o, j.chat, false, tries
+			k.Reviewed, k.ReviewAgain, k.ReviewTries = o, false, tries
 			k.Reviewed.Run = k.ID
 		})
 		r, last := h.review(ctx, j, k, o.Engine)

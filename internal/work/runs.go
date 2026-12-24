@@ -37,7 +37,6 @@ type kept struct {
 	AfterRun string            // as it was ordered
 
 	Reviewed    ReviewOrder // the last review as it was ordered
-	ReviewChat  bool        // it was ordered in the chat
 	ReviewAgain bool        // it was cut off by the end of Marshal
 	ReviewTries int         // how often it has gone on by itself
 

@@ -85,7 +85,7 @@ type Happening struct {
 	Run   string // the run it is about, or empty
 	Title string // the name of the task; empty when there is none
 	Text  string // how it is: "started", "finished", "stopped", or "failed: " and a sentence
-	Chat  bool   // it was ordered in the chat, not by a click in a window
+	Chat  bool   // it was ordered in the chat, or goes on by itself after a restart, so no click in a window began it
 }
 
 // Session is an open engine session. This branch only hands it back.
