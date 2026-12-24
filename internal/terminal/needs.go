@@ -112,6 +112,9 @@ type Message struct {
 	// nobody chose is "": then the conversation goes on as in its last message, and
 	// a new one begins with what is usual.
 	Engine, Model, Effort string
+	// Permission is the ID of the engine's permission mode. It is "" when nobody
+	// chose one for this conversation; otherwise Engine is set too.
+	Permission string
 }
 
 // File is a file that goes with a message.
@@ -121,16 +124,17 @@ type File struct{ Path, Name string }
 type EventKind int
 
 const (
-	TextPiece EventKind = iota + 1 // Text is to be appended to the answer
-	Thinking                       // On, and Text when the engine shows its thinking
-	Activity                       // Title and State of one use of a tool
-	Question                       // QuestionID, Text and Choices
-	Finished                       // Facts; the last event
-	Failed                         // Text is one plain sentence, and Button can be set; the last event
-	Progress                       // Text says what is done before the reply can begin; "" takes it away
-	Context                        // Used and Size: how full the engine's memory of the conversation is
-	Answered                       // QuestionID and Answer: somebody answered it; without Answer it is open again
-	Note                           // Text is one plain sentence about the engine that stays with the reply
+	TextPiece         EventKind = iota + 1 // Text is to be appended to the answer
+	Thinking                               // On, and Text when the engine shows its thinking
+	Activity                               // Title and State of one use of a tool
+	Question                               // QuestionID, Text and Choices
+	Finished                               // Facts; the last event
+	Failed                                 // Text is one plain sentence, and Button can be set; the last event
+	Progress                               // Text says what is done before the reply can begin; "" takes it away
+	Context                                // Used and Size: how full the engine's memory of the conversation is
+	Answered                               // QuestionID and Answer: somebody answered it; without Answer it is open again
+	Note                                   // Text is one plain sentence about the engine that stays with the reply
+	PermissionChanged                      // Permission: the engine itself went into another of its permission modes
 )
 
 // ActivityState is how far the use of a tool is.
@@ -160,6 +164,7 @@ type Event struct {
 	Stopped      bool    // with Finished: somebody stopped the turn
 	Used, Size   int     // tokens
 	Button       *Button // nil when no click helps
+	Permission   string  // ID of the permission mode the engine is in now
 }
 
 // Button is the one thing to click under a failure. Does says what the click
@@ -210,7 +215,9 @@ type Past struct {
 	// are not read.
 	Pieces []PastPiece
 	// Choice, on the user's message: what it was sent with. The last one is what
-	// the next message goes to. When it is empty, that is left to Send.
+	// the next message goes to. When it is empty, that is left to Send. Its
+	// Permission is the mode the conversation is in now, if the engine has changed
+	// it since.
 	Choice Choice
 	// Running, on the user's message: its reply is still coming. The window asks
 	// Follow for it.
@@ -242,7 +249,15 @@ type Engine struct {
 	ID, Name string
 	Models   []Model
 	Usual    string // ID of the model that is used when none is chosen; "" when not known
+	// Permissions are the engine's own permission modes, in its order and with its
+	// words. None means that they are not known: then nothing about them is shown.
+	Permissions     []Permission
+	UsualPermission string // ID of the one a new conversation begins in; "" when not known
 }
+
+// Permission is a permission mode of an engine: it decides what the engine asks
+// about. About is the engine's one line on it, or "".
+type Permission struct{ ID, Name, About string }
 
 // Model is a model with the efforts it knows, the lowest first; none when there
 // is nothing to choose.
@@ -258,7 +273,12 @@ type Effort struct{ ID, Name string }
 
 // Choice is an engine with a model and an effort, by their IDs. "" leaves it to
 // the engine.
-type Choice struct{ EngineID, ModelID, Effort string }
+type Choice struct {
+	EngineID, ModelID, Effort string
+	// Permission is the ID of a permission mode. Only Past.Choice carries it: it
+	// belongs to one conversation, so neither Engines, Choose nor Work use it.
+	Permission string
+}
 
 // Project is the project's name and folder.
 type Project struct{ Name, Folder string }

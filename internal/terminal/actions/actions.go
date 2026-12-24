@@ -1,6 +1,9 @@
 package actions
 
-import "github.com/Zen1th53/marshal/internal/terminal/actions/security"
+import (
+	"github.com/Zen1th53/marshal/internal/terminal/actions/auto"
+	"github.com/Zen1th53/marshal/internal/terminal/actions/security"
+)
 
 // What an entry does.
 const (
@@ -14,10 +17,14 @@ const (
 	Web           = "web"
 	Quit          = "quit"
 	Security      = security.ID
+	Auto          = auto.ID
 )
 
 // SecurityLine is what a click on the locked Security entry says.
 const SecurityLine = security.Line
+
+// AutoLine is what a click on the locked entry of Marshal's own Auto says.
+const AutoLine = auto.Line
 
 // Entry is one thing to do, done by one click.
 type Entry struct {
@@ -59,7 +66,8 @@ func Menu(now Now) []Entry {
 		}
 		entries = append(entries, e)
 	}
-	entries = append(entries, Get(Functions), Get(Settings),
+	entries = append(entries, Get(Functions),
+		Entry{ID: Auto, Label: auto.Label, Note: auto.Note, Locked: true}, Get(Settings),
 		Entry{ID: Security, Label: security.Label, Note: security.Note, Locked: true}, Get(Help))
 	if now.Web {
 		entries = append(entries, Get(Web))

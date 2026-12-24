@@ -204,6 +204,7 @@ func (w *window) catchUp() {
 				if w.before != nil || w.picks == 0 { // nobody has chosen an engine here since
 					w.lend(s.past)
 				}
+				w.permissionFrom(s.past)
 				w.put(id, s.past)
 				w.goOn(s)
 			}
@@ -252,5 +253,6 @@ func (w *window) giveBack(past []Past) {
 	}
 	w.draft.Set(k.last.Text)
 	w.files = k.last.Files
+	w.allowed.unsent = k.last.Permission != "" // it goes with that message again
 	w.notice = "Another window was first. Your message is in the box again."
 }
