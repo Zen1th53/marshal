@@ -27916,8 +27916,8 @@
     },
     {
       "path": "internal/workerenv/claude_launches_test.go",
-      "sha256": "a76dc10652ae88ca758e97afe23f3d16afd1cedc23dfda906ad8e5833bf37e55",
-      "bytes": 2582
+      "sha256": "49fa96b91ee5c3d2d27d296220eab3a994ba6d1dbc1e503ea1f1eefdcffe72d4",
+      "bytes": 2774
     },
     {
       "path": "internal/workerenv/host_default.go",
