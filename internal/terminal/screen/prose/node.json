@@ -1,0 +1,5 @@
+{
+  "address": "terminal/screen/prose",
+  "does": "Turns the marks of markdown into words with a look, so that no raw mark is shown.",
+  "children": []
+}

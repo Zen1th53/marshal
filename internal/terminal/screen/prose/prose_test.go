@@ -1,0 +1,24 @@
+package prose
+
+import "testing"
+
+func TestWords(t *testing.T) {
+	for in, want := range map[string]string{
+		"Created [hello.txt](/home/me/p/hello.txt) with hi.":           "Created hello.txt with hi.",
+		"See [`run.go`](/p/run.go:12), [the start](/p/my dir/main.go)": "See run.go, the start (main.go)",
+		"[docs](https://example.org/a_(b)) and [x](<a b.md> \"t\")":    "docs (https://example.org/a_(b)) and x (a b.md)",
+		"[example.org](https://example.org/).":                         "example.org.",
+		"It is [hello.txt](/home/me":                                   "It is hello.txt",
+		"`[a](b)` stays, a[0](x) and [ ] too":                          "[a](b) stays, a0 (x) and [ ] too",
+		"**a** **b**, *c*, *.go and __init__.py, 2*3*4":                "a b, c, *.go and __init__.py, 2*3*4",
+		"**see [hello.txt](hello.txt)**":                               "see hello.txt",
+	} {
+		if got := Words(in); got != want {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+	lines := Lines("# Title\n\n\n\n```go\n[a](b)\n```\nend")
+	if len(lines) != 4 || lines[0].Spans[0] != (Span{Text: "Title", Look: Strong}) || !lines[2].Code || lines[2].Spans[0].Text != "[a](b)" {
+		t.Errorf("lines %+v", lines)
+	}
+}

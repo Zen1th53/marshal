@@ -1,0 +1,170 @@
+package prose
+
+import (
+	"path"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Look is how words are to look.
+type Look int
+
+const (
+	Plain Look = iota
+	Strong
+	Code
+	File // the name of a file that was linked
+	Web  // an address in the Web, or words that stand for it
+)
+
+// Span is words with one look.
+type Span struct {
+	Text    string
+	Look    Look
+	Address string // of Web: where a click leads
+}
+
+// Line is one line of the text.
+type Line struct {
+	Spans []Span
+	Code  bool // in a block of code
+}
+
+var (
+	heading = regexp.MustCompile(`^ {0,3}#{1,6} +(.+?)(?: +#+)?$`)
+	fence   = regexp.MustCompile("^\\s*(?:```|~~~)")
+	// A target may hold spaces and one pair of brackets, and a title behind it.
+	link     = regexp.MustCompile(`^!?\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(\s*<?((?:[^()<>\n]|\([^()\n]*\))*?)>?(?:\s+"[^"\n]*")?\s*\)`)
+	halfLink = regexp.MustCompile(`^!?\[([^\[\]\n]+)\]\([^()\n]*$`) // while it is still being written
+	address  = regexp.MustCompile("^https?://[^\\s<>\"`]+")
+	place    = regexp.MustCompile(`(#.*|(:\d+)+)$`) // a line in a file
+)
+
+// Lines breaks a text into its lines. Several empty lines become one.
+func Lines(text string) []Line {
+	var lines []Line
+	code := false
+	for _, row := range strings.Split(strings.TrimSpace(text), "\n") {
+		switch {
+		case fence.MatchString(row):
+			code = !code
+		case code:
+			lines = append(lines, Line{Spans: []Span{{Text: row}}, Code: true})
+		case strings.TrimSpace(row) == "":
+			if n := len(lines); n > 0 && lines[n-1].Spans != nil {
+				lines = append(lines, Line{})
+			}
+		default:
+			look := Plain
+			if m := heading.FindStringSubmatch(row); m != nil {
+				look, row = Strong, m[1]
+			}
+			lines = append(lines, Line{Spans: spans(row, look)})
+		}
+	}
+	return lines
+}
+
+// Words is one line of text without any marks.
+func Words(text string) string {
+	var b strings.Builder
+	for _, s := range spans(text, Plain) {
+		b.WriteString(s.Text)
+	}
+	return b.String()
+}
+
+func spans(row string, look Look) []Span {
+	var all []Span
+	from := 0
+	flush := func(to int) {
+		if to > from {
+			all = append(all, Span{Text: row[from:to], Look: look})
+		}
+	}
+	for i := 0; i < len(row); {
+		found, size := marked(row, i, look)
+		if size == 0 {
+			_, size = utf8.DecodeRuneInString(row[i:])
+			i += size
+			continue
+		}
+		flush(i)
+		all = append(all, found...)
+		i += size
+		from = i
+	}
+	flush(len(row))
+	return all
+}
+
+// marked reads what is marked at place i of a row, and tells its length there;
+// 0 when nothing is.
+func marked(row string, i int, look Look) ([]Span, int) {
+	rest := row[i:]
+	switch rest[0] {
+	case '`':
+		marks := len(rest) - len(strings.TrimLeft(rest, "`"))
+		if end := strings.Index(rest[marks:], rest[:marks]); end > 0 {
+			return []Span{{Text: rest[marks : marks+end], Look: Code}}, end + 2*marks
+		}
+		return []Span{{Text: rest[:marks], Look: look}}, marks
+	case '[', '!':
+		if m := link.FindStringSubmatch(rest); m != nil {
+			return linked(Words(m[1]), strings.TrimSpace(m[2])), len(m[0])
+		}
+		if m := halfLink.FindStringSubmatch(rest); m != nil {
+			return []Span{{Text: Words(m[1]), Look: look}}, len(m[0])
+		}
+	case 'h':
+		if before, _ := utf8.DecodeLastRuneInString(row[:i]); i > 0 && (unicode.IsLetter(before) || unicode.IsDigit(before)) {
+			return nil, 0
+		}
+		if a := strings.TrimRight(address.FindString(rest), ".,;:!?)*'"); a != "" {
+			return []Span{{Text: a, Look: Web, Address: a}}, len(a)
+		}
+	case '*':
+		// Only marks in pairs around words count, so names like *.go stay.
+		if before, _ := utf8.DecodeLastRuneInString(row[:i]); i > 0 && !unicode.IsSpace(before) && before != '(' {
+			return nil, 0
+		}
+		marks := "*"
+		if strings.HasPrefix(rest, "**") {
+			marks = "**"
+		}
+		inner := rest[len(marks):]
+		end := strings.Index(inner, marks)
+		if end <= 0 || strings.TrimSpace(inner[:end]) != inner[:end] || marks == "*" && strings.Contains(inner[:end], "*") {
+			return nil, 0
+		}
+		size := end + 2*len(marks)
+		if after, _ := utf8.DecodeRuneInString(rest[size:]); size < len(rest) && !unicode.IsSpace(after) && !strings.ContainsRune(").,;:!?", after) {
+			return nil, 0
+		}
+		if marks == "**" {
+			look = Strong
+		}
+		return spans(inner[:end], look), size
+	}
+	return nil, 0
+}
+
+// linked is a link as it is read: a file by its name, a page with its address,
+// so that nobody is led elsewhere than the words say.
+func linked(words, target string) []Span {
+	if a := address.FindString(target); a != "" {
+		shown := []Span{{Text: words, Look: Web, Address: a}}
+		_, short, _ := strings.Cut(strings.TrimSuffix(a, "/"), "://")
+		if !strings.Contains(words, short) {
+			shown = append(shown, Span{Text: " (" + a + ")", Look: Web, Address: a})
+		}
+		return shown
+	}
+	shown := []Span{{Text: words, Look: File}}
+	if name := path.Base(place.ReplaceAllString(target, "")); name != "." && name != "/" && !strings.Contains(words, name) {
+		shown = append(shown, Span{Text: " (" + name + ")"})
+	}
+	return shown
+}

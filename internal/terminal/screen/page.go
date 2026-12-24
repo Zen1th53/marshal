@@ -4,29 +4,55 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen/canvas"
+	"github.com/Zen1th53/marshal/internal/terminal/screen/prose"
 )
 
-// paintPage paints a list over the conversation, under the Actions button. A
-// click beside it closes it; the top line keeps its own buttons.
-func paintPage(c *canvas.Canvas, p Page, f *Frame) {
-	width := min(pageMost, c.Cols-2)
+// PageText is the width that words have on a page.
+func PageText(cols int, wide bool) int { return max(pageWidth(cols, wide)-4, 2) }
+
+func pageWidth(cols int, wide bool) int {
+	if wide {
+		return min(wideMost, cols-2)
+	}
+	return min(pageMost, cols-2)
+}
+
+// paintPage paints a list over the conversation, under the Actions button and,
+// where there is room, above the message box, which begins at bottom. A click
+// beside it closes it; the top line keeps its own buttons.
+func paintPage(c *canvas.Canvas, p Page, bottom int, f *Frame) {
+	width := pageWidth(c.Cols, p.Wide)
 	x, y := c.Cols-width-1, 1
 	inner := width - 4
 	fixed := 3 // the two borders and the line with the title
 	if p.Find {
 		fixed++
 	}
+	var field []string
+	if p.Field != nil {
+		field = p.Field.Rows
+		f.fieldFirst = max(p.Field.Row-fieldMost+1, 0)
+		field = field[f.fieldFirst:min(f.fieldFirst+fieldMost, len(field))]
+		fixed += len(field) + 2 // its label and a free line
+	}
 	remark := []string{}
 	if p.Remark != "" {
 		remark = canvas.Wrap(p.Remark, inner)
 	}
-	room := max(c.Rows-1-y-fixed-len(remark), 1)
-	first, count := 0, len(p.Rows)
-	if count > room {
-		count = max(room-2, 1) // two rows say that there is more
-		first = min(max(p.Selected-count/2, 0), len(p.Rows)-count)
+	if bottom < 12 {
+		bottom = c.Rows - 1
 	}
-	more := len(p.Rows) > room
+	room := max(bottom-y-fixed-len(remark), 1)
+	first, count := 0, len(p.Rows)
+	more := count > room
+	if more {
+		count = max(room-2, 1) // two rows say that there is more
+		first = min(max(p.First, 0), len(p.Rows)-count)
+		if p.Show >= 0 {
+			first = max(min(first, p.Show), p.Show-count+1)
+		}
+	}
+	f.PageFirst, f.PageRoom = first, count
 	height := fixed + count + len(remark)
 	if more {
 		height += 2
@@ -64,6 +90,19 @@ func paintPage(c *canvas.Canvas, p Page, f *Frame) {
 		c.Put(at, y, canvas.Cut(text, inner-6), canvas.Plain, "")
 		f.CursorX, f.CursorY = at+col, y
 	}
+	if p.Field != nil {
+		y++
+		c.Put(x+2, y, canvas.Cut(p.Field.Label, inner), canvas.Dim, "")
+		f.fieldX, f.fieldY = x+4, y+1
+		for _, row := range field {
+			y++
+			c.Put(x+2, y, "▌ ", canvas.Accent, "")
+			c.Clear(x+4, y, inner-2, 1, Field)
+			c.Put(x+4, y, row, canvas.Plain, Field)
+		}
+		y++
+		f.CursorX, f.CursorY = x+4+p.Field.Col, f.fieldY+p.Field.Row-f.fieldFirst
+	}
 	if more {
 		y++
 		if first > 0 {
@@ -72,7 +111,10 @@ func paintPage(c *canvas.Canvas, p Page, f *Frame) {
 	}
 	for i := first; i < first+count; i++ {
 		y++
-		paintRow(c, p.Rows[i], x+2, y, inner, i == p.Selected)
+		paintRow(c, p.Rows[i], x+2, y, inner)
+		if i == p.Pointer {
+			c.Put(x+1, y, "›", canvas.Press, "")
+		}
 	}
 	if more {
 		y++
@@ -90,26 +132,33 @@ func paintPage(c *canvas.Canvas, p Page, f *Frame) {
 	}
 }
 
-func paintRow(c *canvas.Canvas, r Row, x, y, width int, selected bool) {
+var tones = [...]canvas.Style{Normal: canvas.Plain, Quiet: canvas.Dim, Fine: canvas.Good, Wrong: canvas.Bad}
+
+func paintRow(c *canvas.Canvas, r Row, x, y, width int) {
+	indent := min(r.Indent, width/3)
 	style, id, lead := canvas.Plain, r.ID, "  "
 	switch {
+	case r.Words:
+		c.Put(x+indent, y, canvas.Cut(r.Label, width-indent), tones[r.Tone], "")
+		return
+	case r.Push && r.Off:
+		c.Put(x+indent, y, "[ "+canvas.Cut(r.Label, width-indent-4)+" ]", canvas.Dim, "")
+		return
+	case r.Push:
+		c.Put(x+indent, y, "[ "+canvas.Cut(r.Label, width-indent-4)+" ]", canvas.Press, id)
+		return
 	case r.Head:
 		style, id, lead = canvas.Strong, "", ""
 	case r.Off:
 		style, id = canvas.Dim, ""
-	case selected:
-		style = canvas.Chosen
 	}
-	if r.Mark {
-		lead = "● "
+	if r.Mark { // the one mark for what is chosen
+		lead, style = "● ", canvas.Press
 	}
-	c.Put(x, y, strings.Repeat(" ", width), style, id)
+	c.Put(x, y, strings.Repeat(" ", width), canvas.Plain, id)
 	note := canvas.Cut(r.Note, width/2)
-	c.Put(x, y, lead+canvas.Cut(r.Label, width-len(note)-4), style, id)
-	if style == canvas.Plain {
-		style = canvas.Dim
-	}
-	c.Put(x+width-canvas.Width(note), y, note, style, id)
+	c.Put(x+indent, y, lead+canvas.Cut(r.Label, width-indent-canvas.Width(note)-4), style, id)
+	c.Put(x+width-canvas.Width(note), y, note, canvas.Dim, id)
 }
 
 func firstChar(text string) (string, int) {
@@ -119,4 +168,20 @@ func firstChar(text string) (string, int) {
 		}
 	}
 	return text, len(text)
+}
+
+// Wrap breaks plain words into rows of a width, as they are painted.
+func Wrap(text string, width int) []string { return canvas.Wrap(text, width) }
+
+// Words is text without the marks of markdown.
+func Words(text string) string {
+	var rows []string
+	for _, l := range prose.Lines(canvas.Clean(text)) {
+		row := ""
+		for _, s := range l.Spans {
+			row += s.Text
+		}
+		rows = append(rows, row)
+	}
+	return strings.Join(rows, "\n")
 }

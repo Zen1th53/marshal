@@ -16,6 +16,7 @@ import (
 	"github.com/rivo/uniseg"
 
 	"github.com/Zen1th53/marshal/internal/terminal/device"
+	"github.com/Zen1th53/marshal/internal/terminal/editor"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
@@ -196,8 +197,8 @@ func newWorld(folder string) (*world, Needs) {
 		Conversations: func(_ context.Context, find string) ([]Conversation, error) {
 			var fit []Conversation
 			for _, c := range []Conversation{
-				{"c1", "Name the project's parts", time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)},
-				{"c2", "Fix the date in the report", time.Date(2025, 12, 30, 9, 41, 0, 0, time.Local)},
+				{ID: "c1", Title: "Name the project's parts", At: time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)},
+				{ID: "c2", Title: "Fix the date in the report", Note: "earlier version", At: time.Date(2025, 12, 30, 9, 41, 0, 0, time.Local)},
 			} {
 				if strings.Contains(strings.ToLower(c.Title), strings.ToLower(find)) {
 					fit = append(fit, c)
@@ -261,7 +262,7 @@ func TestFirstPath(t *testing.T) {
 	s.sees("There are three parts: beds, paths and a pond.")
 
 	w.stream <- Event{Kind: Question, QuestionID: "q7", Text: "Write the list into README.md?",
-		Choices: []QuestionChoice{{"y", "Yes, write it"}, {"n", "No"}}}
+		Choices: []QuestionChoice{{ID: "y", Label: "Yes, write it"}, {ID: "n", Label: "No"}}}
 	s.sees("Waiting for your answer")
 	s.show("QUESTION")
 	s.pass(time.Second)
@@ -295,6 +296,7 @@ func TestFirstPath(t *testing.T) {
 	}
 	s.show("AN EARLIER CONVERSATION")
 
+	s.pass(time.Second)
 	s.click("[ Model and effort ]")
 	s.sees("Swift")
 	s.pass(time.Second)
@@ -409,18 +411,21 @@ func TestSizes(t *testing.T) {
 			w.ctx = context.Background()
 			w.draft.Insert("宽字 👩‍👩‍👧 e\u0301 " + strings.Repeat("long ", 80))
 			w.files = []File{{"a", strings.Repeat("name", 30)}, {"b", "宽"}}
-			w.turn = &turn{}
-			w.add(screen.Entry{Kind: screen.You, Text: "宽 question", Files: []string{"a"}})
-			w.take(w.turn, Event{Kind: TextPiece, Text: "# 标题\n```\ncode\there\n```\n" + strings.Repeat("宽字", 90)})
-			w.take(w.turn, Event{Kind: Question, Text: "Which?", Choices: []QuestionChoice{
-				{"1", strings.Repeat("a long choice ", 20)}, {"2", "b"}, {"3", "c"}}})
+			k, t := w.main, &turn{cancel: func() {}}
+			k.turn = t
+			w.add(k, screen.Entry{Kind: screen.You, Text: "宽 question", Files: []string{"a"}})
+			w.take(k, t, Event{Kind: TextPiece, Text: "# 标题\n```\ncode\there\n```\n[宽 " + strings.Repeat("宽字", 90) + "](https://example.org/" + strings.Repeat("x", 90) + ")"})
+			w.take(k, t, Event{Kind: Question, Text: "Which?", Choices: []QuestionChoice{
+				{ID: "1", Label: strings.Repeat("a long choice ", 20)}, {ID: "2", Label: "b"}, {ID: "3", Label: "c"}}})
 			w.paint()
 			w.needs.Press = func(context.Context, Button) string { return "" }
-			w.fail(w.turn, "It failed.", &Button{Title: strings.Repeat("宽 button ", 20)})
-			q := w.asking() // while it is open nothing moves
+			w.fail(k, "It failed.", &Button{Title: strings.Repeat("宽 button ", 20)})
+			q := k.asking() // while it is open nothing moves
 			q.Answer = "b"
 			q.Rev++
-			w.turn.began, w.progress = false, strings.Repeat("宽 installing ", 20)
+			t.began, w.setup = false, strings.Repeat("宽 installing ", 20)
+			w.style, w.styled = Look{"light", []string{"clock", "turn", "engine", "project", "context", "limits"}}, true
+			w.full, w.limits = "context 12%", strings.Repeat("宽", 60)
 			w.paint()
 			w.screen.Scroll(5)
 			for _, kind := range []pageKind{menuPage, conversationsPage, enginesPage, filesPage} {
@@ -428,6 +433,27 @@ func TestSizes(t *testing.T) {
 				w.page.find.Insert(strings.Repeat("宽find", 20))
 				w.paint()
 			}
+			long := strings.Repeat("宽 words ", 30)
+			field := &editor.Text{}
+			field.Set(strings.Repeat(long+"\n", 8))
+			for _, f := range []*editor.Text{nil, field} {
+				w.openSheet(&sheet{title: long, wide: f != nil, field: f, label: long, rows: func(width int) []row {
+					deep := push(long, func() {})
+					deep.Indent = 40
+					rows := append(words(long, screen.Wrong, 4, width), item(long, long, nil), push(long, nil), title(long), deep, gap())
+					return append(rows, lineRows(Changed{Lines: []DiffLine{{"added", 0, 1, long}, {"same", 1, 2, "\tx"}}}, width)...)
+				}})
+				w.paint()
+				w.page.move(1)
+				w.page.scroll(3)
+				w.paint()
+			}
+			w.page, k.turn = nil, nil
+			w.waiting = []Candidate{{ID: "m", Title: long, Body: long, Kind: long, Choices: []QuestionChoice{{ID: "k", Label: long}}}}
+			w.paint()
+			w.jobs = []*talk{{job: &job{title: long}, turn: t}, {job: &job{title: long}, turn: t}}
+			w.at = w.jobs[0]
+			w.paint()
 			w.device.Close()
 		}
 	}
@@ -479,8 +505,8 @@ func TestMessageSaysWhereItGoes(t *testing.T) {
 	w, needs := joined()
 	s := sit(t, needs)
 	s.sees("Engine One Large Thorough")
-	s.sent(s.say(w, "first"), "", "one", "", "")
-	w.stream <- Event{Kind: Question, Conversation: "c9", QuestionID: "q1", Text: "Go on?", Choices: []QuestionChoice{{"y", "Yes"}}}
+	s.sent(s.say(w, "first"), "", "", "", "")
+	w.stream <- Event{Kind: Question, Conversation: "c9", QuestionID: "q1", Text: "Go on?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}}
 	s.sees("[ Yes ]")
 	s.pass(time.Second)
 	s.click("[ Yes ]")
@@ -498,6 +524,7 @@ func TestMessageSaysWhereItGoes(t *testing.T) {
 	s.click("Quick")
 	s.sees("Engine One Large Quick")
 	s.click("[ Close ]")
+	s.until("close the list", func() bool { return !strings.Contains(s.glass.text(), "● Quick") })
 	s.pass(time.Second)
 	s.click("[ Model and effort ]") // the list comes again, with nothing chosen
 	s.sees("● Quick")
@@ -546,7 +573,7 @@ func TestAddressAndStoppedReply(t *testing.T) {
 	s.click("Fix the date in the report")
 	s.sees("Which date is wrong?")
 	s.sees("Stopped")
-	s.sent(s.say(w, "next"), "c2", "one", "", "")
+	s.sent(s.say(w, "next"), "c2", "", "", "")
 	close(w.stream)
 	s.sees("Ready")
 }

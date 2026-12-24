@@ -1,12 +1,13 @@
 package screen
 
 import (
+	"cmp"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen/canvas"
+	"github.com/Zen1th53/marshal/internal/terminal/screen/prose"
 )
 
 // line is one row of the conversation.
@@ -52,6 +53,9 @@ func (s *Screen) conversation(v View) []line {
 	if v.Moving.Word != "" {
 		lines = append(lines, nil, movingLine(v.Moving, width))
 	}
+	if v.Card != nil {
+		lines = append(lines, entryLines(*v.Card, width)...)
+	}
 	if len(v.Chips) > 0 {
 		lines = append(append(lines, nil), buttonLines(v.Chips, nil, width)...)
 	}
@@ -91,11 +95,17 @@ func entryLines(e Entry, width int) []line {
 			mark, style = "✓ ", canvas.Good
 		} else if e.State == Failed {
 			mark, style = "✗ ", canvas.Bad
+		} else if e.State == Refused {
+			mark, style = "– ", canvas.Dim
 		}
 		lines = append(lines, line{{text: mark, style: style}, {text: canvas.Cut(e.Text, width-2), style: canvas.Dim}})
 	case Question:
-		lines = append(lines, plain("┌ Question "+strings.Repeat("─", max(width-11, 0)), canvas.Accent))
+		head := "┌ " + canvas.Cut(cmp.Or(e.Title, "Question"), width-3) + " "
+		lines = append(lines, plain(head+strings.Repeat("─", max(width-canvas.Width(head), 0)), canvas.Accent))
 		wrapped("│ ", "│ ", e.Text, canvas.Accent, canvas.Strong)
+		if e.More != "" {
+			wrapped("│ ", "│ ", e.More, canvas.Accent, canvas.Plain)
+		}
 		if e.Answer != "" {
 			wrapped("│ ✓ ", "│   ", e.Answer, canvas.Accent, canvas.Plain)
 		} else {
@@ -152,12 +162,32 @@ func buttonLines(buttons []Button, lead line, width int) []line {
 	return lines
 }
 
-var beats = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+// wave is a small light that runs to and fro while something is at work.
+func wave(beat int) line {
+	const cells = 7
+	at := beat % (2*cells - 2)
+	if at >= cells {
+		at = 2*cells - 2 - at
+	}
+	var l line
+	for i := range cells {
+		switch max(at-i, i-at) {
+		case 0:
+			l = append(l, piece{text: "●", style: canvas.Press})
+		case 1:
+			l = append(l, piece{text: "•", style: canvas.Accent})
+		default:
+			l = append(l, piece{text: "·", style: canvas.Dim})
+		}
+	}
+	return l
+}
 
 func movingLine(m Moving, width int) line {
-	head := string(beats[m.Beat%len(beats)]) + " " + canvas.Cut(m.Word, width-10) // room for the time
-	l := line{{text: head, style: canvas.Accent}}
-	used := canvas.Width(head)
+	l := wave(m.Beat)
+	head := " " + canvas.Cut(m.Word, width-len(l)-10) // room for the time
+	used := len(l) + canvas.Width(head)
+	l = append(l, piece{text: head, style: canvas.Accent})
 	if m.For >= time.Second {
 		took := fmt.Sprintf("  %d s", int(m.For.Seconds()))
 		l = append(l, piece{text: took, style: canvas.Dim})
@@ -165,47 +195,59 @@ func movingLine(m Moving, width int) line {
 	}
 	rows := strings.Split(strings.TrimSpace(m.Thought), "\n")
 	if thought := rows[len(rows)-1]; thought != "" && width-used > 10 {
-		l = append(l, piece{text: "  " + canvas.Cut(plainWords(thought), width-used-2), style: canvas.Dim})
+		l = append(l, piece{text: "  " + canvas.Cut(prose.Words(thought), width-used-2), style: canvas.Dim})
 	}
 	return l
 }
 
-// The marks of markdown that a terminal would show as they are. Only marks in
-// pairs around words go, so names like *.go and __init__.py stay.
-var (
-	strongMarks = regexp.MustCompile(`(^|[\s(])\*\*([^*\s](?:[^*\n]*[^*\s])?)\*\*($|[\s).,;:!?])`)
-	starMarks   = regexp.MustCompile(`(^|[\s(])\*([^*\s](?:[^*\n]*[^*\s])?)\*($|[\s).,;:!?])`)
-	codeMarks   = regexp.MustCompile("`+([^`\n]+)`+")
-	heading     = regexp.MustCompile(`^#{1,6} +(.+)$`)
-)
-
-func plainWords(text string) string {
-	for range 2 { // two marked words can share the space between them
-		text = strongMarks.ReplaceAllString(text, "$1$2$3")
-		text = starMarks.ReplaceAllString(text, "$1$2$3")
-	}
-	return codeMarks.ReplaceAllString(text, "$1")
-}
+var looks = map[prose.Look]canvas.Style{prose.Strong: canvas.Strong, prose.Code: canvas.Name,
+	prose.File: canvas.Name, prose.Web: canvas.Link}
 
 func replyLines(text string, width int) []line {
 	var lines []line
-	code := false
-	for _, row := range strings.Split(strings.TrimSpace(canvas.Clean(text)), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(row), "```") {
-			code = !code
+	for _, l := range prose.Lines(canvas.Clean(text)) {
+		if l.Code {
+			for _, row := range canvas.Wrap(l.Spans[0].Text, width-2) {
+				lines = append(lines, plain("  "+row, canvas.Name))
+			}
 			continue
 		}
-		style, indent := canvas.Plain, ""
-		if code {
-			style, indent = canvas.Accent, "  "
-		} else if m := heading.FindStringSubmatch(row); m != nil {
-			style, row = canvas.Strong, plainWords(m[1])
-		} else {
-			row = plainWords(row)
+		var pieces line
+		for _, s := range l.Spans {
+			p := piece{text: s.Text, style: looks[s.Look]}
+			if s.Address != "" {
+				p.click = Open + s.Address
+			}
+			pieces = append(pieces, p)
 		}
-		for _, part := range canvas.Wrap(row, width-len(indent)) {
-			lines = append(lines, plain(indent+part, style))
+		lines = append(lines, wrapPieces(pieces, width)...)
+	}
+	return lines
+}
+
+// wrapPieces breaks a line into rows; every word keeps its look and its click.
+func wrapPieces(pieces line, width int) []line {
+	var whole strings.Builder
+	for _, p := range pieces {
+		whole.WriteString(p.text)
+	}
+	text, at := whole.String(), 0
+	var lines []line
+	for _, row := range canvas.Wrap(text, width) {
+		for !strings.HasPrefix(text[at:], row) {
+			at++ // a space the break has swallowed
 		}
+		from, to := at, at+len(row)
+		var l line
+		start := 0
+		for _, p := range pieces {
+			end := start + len(p.text)
+			if a, b := max(from, start), min(to, end); a < b {
+				l = append(l, piece{p.text[a-start : b-start], p.style, p.click})
+			}
+			start = end
+		}
+		lines, at = append(lines, l), to
 	}
 	return lines
 }

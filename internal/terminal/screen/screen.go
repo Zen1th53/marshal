@@ -12,6 +12,8 @@ const (
 	boxMost    = 6  // rows
 	textMost   = 100
 	pageMost   = 64
+	wideMost   = 110
+	fieldMost  = 5 // rows
 	topRows    = 2
 	leastBody  = 3
 	leastTotal = 10
@@ -38,6 +40,10 @@ type Frame struct {
 	canvas           *canvas.Canvas
 	boxX, boxY       int
 	boxFirst         int
+	fieldX, fieldY   int
+	fieldFirst       int
+
+	PageFirst, PageRoom int // the page's top row, and how many fit
 }
 
 // At returns what a click on a cell means, "" for nothing.
@@ -50,6 +56,11 @@ func (f Frame) At(x, y int) string {
 
 // Place turns a cell of the message box into a row and column of its text.
 func (f Frame) Place(x, y int) (row, col int) { return y - f.boxY + f.boxFirst, max(x-f.boxX, 0) }
+
+// FieldPlace does the same for the text written on a page.
+func (f Frame) FieldPlace(x, y int) (row, col int) {
+	return y - f.fieldY + f.fieldFirst, max(x-f.fieldX, 0)
+}
 
 // BoxWidth is the width the text being written has on a screen of cols cells.
 func BoxWidth(cols int) int { return max(cols-boxLeft-boxRight, 2) }
@@ -67,10 +78,21 @@ func (s *Screen) Follow() { s.scroll = 0 }
 func (s *Screen) Paint(v View) Frame {
 	c := canvas.New(v.Cols, v.Rows)
 	f := Frame{CursorX: -1, canvas: c}
+	colours := canvas.None
+	if v.Colour {
+		switch v.Appearance {
+		case "dark":
+			colours = canvas.Dark
+		case "light":
+			colours = canvas.Light
+		default:
+			colours = canvas.System
+		}
+	}
 	if v.Rows < leastTotal || v.Cols < 30 {
 		c.Put(0, 0, canvas.Cut("Marshal needs more room", v.Cols), canvas.Strong, "")
 		c.Put(0, 1, "[ "+v.Quit.Label+" ]", canvas.Press, v.Quit.ID)
-		f.Painted = c.Painted(v.Colour)
+		f.Painted = c.Painted(colours)
 		return f
 	}
 	s.paintTop(c, v)
@@ -78,9 +100,12 @@ func (s *Screen) Paint(v View) Frame {
 	bodyEnd := s.paintBox(c, v, &f)
 	s.paintBody(c, v, topRows, bodyEnd)
 	if v.Page != nil {
-		paintPage(c, *v.Page, &f)
+		paintPage(c, *v.Page, bodyEnd, &f)
+		if v.Writing.Stop.ID != "" { // nothing may lie over Stop
+			paintSend(c, v)
+		}
 	}
-	f.Painted = c.Painted(v.Colour)
+	f.Painted = c.Painted(colours)
 	return f
 }
 
@@ -89,7 +114,17 @@ func (s *Screen) paintTop(c *canvas.Canvas, v View) {
 	quit := "[ " + v.Quit.Label + " ]"
 	x := v.Cols - canvas.Width(quit) - 1
 	c.Put(x, 0, quit, canvas.Press, v.Quit.ID)
-	c.Put(x-13, 0, "[ Actions ]", canvas.Press, Actions)
+	x = c.Put(x-13, 0, "[ Actions ]", canvas.Press, Actions) - 11
+	if v.Calls.ID != "" {
+		label := "[ " + v.Calls.Label + " ]"
+		if at := x - canvas.Width(label) - 2; at > 8 {
+			c.Put(at, 0, label, canvas.Press, v.Calls.ID)
+			x = at
+		}
+	}
+	if room := x - 14; v.Place != "" && room > 0 {
+		c.Put(8, 0, " · "+canvas.Cut(v.Place, room), canvas.Dim, "")
+	}
 	c.Put(0, 1, strings.Repeat("─", v.Cols), canvas.Dim, "")
 }
 
@@ -100,20 +135,44 @@ func paintStatus(c *canvas.Canvas, v View) {
 		c.Put(x, y, v.Status.Web.Label, canvas.Press, v.Status.Web.ID)
 		end = x - 2
 	}
-	// The state counts most, so a narrow line cuts what stands before it.
-	state := canvas.Cut(v.Status.State, max(end-1, 1))
-	room := end - 1 - canvas.Width(state) - 3
-	var before []string
-	for _, part := range []string{v.Status.Project, v.Status.Engine} {
-		if part != "" {
-			before = append(before, part)
+	const between = " · "
+	room := end - 1
+	for _, p := range v.Status.Parts {
+		if p.Main {
+			room -= canvas.Width(p.Text) + 3
 		}
 	}
 	x := 1
-	if text := canvas.Cut(strings.Join(before, " · "), room); text != "" {
-		x = c.Put(x, y, text+" · ", canvas.Dim, "")
+	for _, p := range v.Status.Parts {
+		text, style := p.Text, canvas.Accent
+		if !p.Main {
+			if text = canvas.Cut(p.Text, room); canvas.Width(text) < min(4, canvas.Width(p.Text)) {
+				continue
+			}
+			room -= canvas.Width(text) + 3
+			style = canvas.Dim
+		}
+		if text == "" {
+			continue
+		}
+		if x > 1 {
+			x = c.Put(x, y, between, canvas.Dim, "")
+		}
+		x = c.Put(x, y, canvas.Cut(text, max(end-x, 1)), style, "")
 	}
-	c.Put(x, y, state, canvas.Accent, "")
+}
+
+// paintSend paints the button at the end of the message box.
+func paintSend(c *canvas.Canvas, v View) {
+	y, w := v.Rows-2, v.Writing
+	switch {
+	case w.Stop.ID != "":
+		c.Put(v.Cols-9, y, "[ "+w.Stop.Label+" ]", canvas.Press, w.Stop.ID)
+	case w.Ready:
+		c.Put(v.Cols-9, y, "[ Send ]", canvas.Press, Send)
+	default:
+		c.Put(v.Cols-9, y, "[ Send ]", canvas.Dim, Send)
+	}
 }
 
 // paintBox paints the message box and returns the row it begins on.
@@ -159,14 +218,7 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 	c.Clear(0, last, boxLeft, 1, "")
 	c.Clear(v.Cols-boxRight, last, boxRight, 1, "")
 	c.Put(1, last, "[ + ]", canvas.Press, Attach)
-	switch {
-	case w.Stop.ID != "":
-		c.Put(v.Cols-9, last, "[ "+w.Stop.Label+" ]", canvas.Press, w.Stop.ID)
-	case w.Ready:
-		c.Put(v.Cols-9, last, "[ Send ]", canvas.Press, Send)
-	default:
-		c.Put(v.Cols-9, last, "[ Send ]", canvas.Dim, Send)
-	}
+	paintSend(c, v)
 	f.boxX, f.boxY, f.boxFirst = boxLeft, y, first
 	f.CursorX, f.CursorY = boxLeft+w.Col, y+w.Row-first
 	return top
