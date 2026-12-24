@@ -175,3 +175,31 @@ func TestQuiet(t *testing.T) {
 	}
 	t.Error("it was not told")
 }
+
+// A message goes into a running reply, and is refused when none runs.
+func TestAdd(t *testing.T) {
+	finish := make(chan struct{})
+	h, f := headWith(t, "claude", func(f *fake, _ <-chan struct{}) object {
+		<-finish
+		return object{"stopReason": "end_turn"}
+	})
+	f.steers = "injected"
+	s := start(t, h, "claude")
+	if failed := h.Add(context.Background(), s, Message{Text: "Also b."}); failed == nil {
+		t.Error("it was taken although nothing runs")
+	}
+	reply := h.Send(context.Background(), s, Message{Text: "Do a."})
+	if failed := h.Add(context.Background(), s, Message{Text: "Also b."}); failed != nil {
+		t.Error(failed.Text)
+	}
+	f.mu.Lock()
+	f.steers = "promptRequired"
+	f.mu.Unlock()
+	if failed := h.Add(context.Background(), s, Message{Text: "And c."}); failed == nil {
+		t.Error("it counts as taken although the engine had ended")
+	}
+	close(finish)
+	for range reply {
+	}
+	same(t, f.told, "Do a.", "added: Also b.", "added: And c.")
+}

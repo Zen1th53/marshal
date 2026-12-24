@@ -38,6 +38,7 @@ type fake struct {
 	noPromptCap bool              // omit sessionCapabilities.systemPrompt
 	instead     string            // the mode that it takes whatever is chosen
 	who         object            // the answer to auth/status; nil when it has none
+	steers      string            // what comes of a message to a running answer
 	pools       []object          // instead of the usual limits
 	methods     []string          // every method that Marshal called, in order
 	legacyOpts  bool              // report modes/models instead of configOptions for mode/model
@@ -175,7 +176,7 @@ func (f *fake) serve() {
 			if !f.noPromptCap {
 				caps["systemPrompt"] = object{}
 			}
-			reply(object{"protocolVersion": 1, "authMethods": []object{{"id": "api-key"}, {"id": "chat-gpt"}},
+			reply(object{"protocolVersion": 1, "_meta": object{"steering": object{"supported": true}}, "authMethods": []object{{"id": "api-key"}, {"id": "chat-gpt"}},
 				"agentCapabilities": object{"auth": object{"status": object{}}, "quota": object{}, "promptCapabilities": object{"image": true, "embeddedContext": true},
 					"sessionCapabilities": caps}})
 			if f.who == nil {
@@ -242,6 +243,10 @@ func (f *fake) serve() {
 			f.told = append(f.told, text)
 			f.cancel = make(chan struct{})
 			go func(stop chan struct{}) { reply(f.play(f, stop)) }(f.cancel)
+		case "_session/steering":
+			text, _ := m.Params["prompt"].([]any)[0].(object)["text"].(string)
+			f.told = append(f.told, "added: "+text)
+			reply(object{"outcome": f.steers})
 		case "session/cancel":
 			close(f.cancel)
 		case "quota/status":

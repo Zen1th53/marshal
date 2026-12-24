@@ -172,6 +172,7 @@ type Session struct {
 type abilities struct {
 	pictures, texts, closes, quota  bool
 	account, resumes, copies, lists bool
+	adds                            bool // a message to a running answer
 	prompt                          bool // it takes instructions in the protocol's own form
 	ways                            []string
 }
@@ -273,6 +274,11 @@ func (s *Session) greet(ctx context.Context) error {
 				Status json.RawMessage `json:"status"`
 			} `json:"auth"`
 		} `json:"agentCapabilities"`
+		Meta struct {
+			Steering struct {
+				Supported bool `json:"supported"`
+			} `json:"steering"`
+		} `json:"_meta"`
 		Ways []struct {
 			ID string `json:"id"`
 		} `json:"authMethods"`
@@ -284,7 +290,7 @@ func (s *Session) greet(ctx context.Context) error {
 	agent := hello.Agent
 	can := abilities{pictures: agent.Prompt.Image, texts: agent.Prompt.Embedded, closes: offers(agent.Sessions.Close), quota: offers(agent.Quota),
 		account: offers(agent.Auth.Status), resumes: offers(agent.Sessions.Resume), copies: offers(agent.Sessions.Fork), lists: offers(agent.Sessions.List),
-		prompt: offers(agent.Sessions.Prompt)}
+		prompt: offers(agent.Sessions.Prompt), adds: hello.Meta.Steering.Supported}
 	for _, way := range hello.Ways {
 		can.ways = append(can.ways, way.ID)
 	}

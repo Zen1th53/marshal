@@ -52,13 +52,16 @@ func (h *Head) Limits(ctx context.Context) (all []Limit) {
 }
 
 // askLimits asks one open engine for its limits and keeps the answer. An answer
-// without any window says that the engine does not know them yet.
+// without any window, or none, says that the engine does not know them yet.
 func (h *Head) askLimits(ctx context.Context, one *open) {
 	raw, err := one.talk.Quota(ctx)
-	if err != nil {
+	if ctx.Err() != nil {
 		return
 	}
-	found, _ := limits.Read(raw)
+	var found []limits.Limit
+	if err == nil {
+		found, _ = limits.Read(raw)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	f := h.factsOf(one.who)

@@ -314,10 +314,30 @@ func (h *Head) Send(ctx context.Context, s Session, m Message) <-chan Event {
 			}
 		case session.Failed:
 			h.usedUp(one.who, e.Limit)
+		case session.Finished: // so there was room
+			h.answers(one.who)
 		}
 		q.put(event(e, one.who))
 	})
 	return out
+}
+
+// Add gives the engine a message while it answers another one; it takes it into account
+// at its next step, and what it says to it comes in the same reply. A failure means that
+// the engine surely did not get it. Antigravity does not take one.
+func (h *Head) Add(ctx context.Context, s Session, m Message) *Failure {
+	one := h.find(s)
+	if one == nil {
+		return &Failure{Text: notOpen}
+	}
+	var files []session.File
+	for _, f := range m.Files {
+		files = append(files, session.File(f))
+	}
+	if err := one.talk.Add(ctx, m.Text, files); err != nil {
+		return failure(err, one.who)
+	}
+	return nil
 }
 
 func event(e session.Event, who key) Event {

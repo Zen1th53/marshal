@@ -116,6 +116,13 @@ func (h *Head) usedUp(who key, l session.Limit) {
 	f.full, f.fullAt, f.free = true, time.Now(), l.Resets
 }
 
+// answers keeps that an engine has answered, whatever it refused before.
+func (h *Head) answers(who key) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.factsOf(who).full = false
+}
+
 // whose finds the account of an order, and the variables with which the engine uses
 // it. An account that is not there is never replaced by another one.
 func (h *Head) whose(engine, account string) (key, []string, error) {

@@ -132,6 +132,14 @@ func TestWhyItFailed(t *testing.T) {
 	if a := of(h, "codex")[0]; !a.Full || a.Free.Year() != 2099 {
 		t.Errorf("%+v", a)
 	}
+	f.mu.Lock()
+	f.refuse, f.play = nil, func(*fake, <-chan struct{}) object { return object{"stopReason": "end_turn"} }
+	f.mu.Unlock()
+	for range h.Send(context.Background(), s, Message{Text: "Go."}) {
+	}
+	if of(h, "codex")[0].Full {
+		t.Error("an account that answers is still called full")
+	}
 	if out = last(-32000, "Authentication required", nil); out.Button == nil || out.Button.SignIn != "codex" || out.Limit.Reached {
 		t.Errorf("%+v", out)
 	}
