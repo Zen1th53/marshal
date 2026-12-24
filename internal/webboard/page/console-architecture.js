@@ -1546,7 +1546,6 @@ export function architecture(root, actions = {}) {
       // The whole page goes along, so that answers and questions stay on the screen.
       document.documentElement?.requestFullscreen?.().catch(() => { if (wide === "screen") widen("window"); });
     } else if (had === "screen" && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-    if (!calm()) graph.animate?.([{ opacity: 0.2, transform: next ? "scale(.985)" : "scale(1.01)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(.16,1,.3,1)" });
   }
   // The browser itself ends the full screen, with Escape too.
   const screenChanged = () => { if (wide === "screen" && !document.fullscreenElement) widen(wideBefore); };

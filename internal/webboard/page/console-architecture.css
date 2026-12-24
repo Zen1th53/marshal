@@ -386,6 +386,7 @@
 @media (prefers-reduced-motion:no-preference) {
   #console-shell :is(.ca-node,.ca-edge,.ca-small,.ca-peek) { transition:opacity var(--motion-base) var(--motion-ease); }
   #console-shell .ca-grid[data-side="over"] aside { animation:ca-slide var(--motion-panel) var(--motion-arrive); }
+  #console-shell .ca-root[data-wide] .ca-graph { animation:ca-room var(--motion-panel) var(--motion-arrive); }
   #console-shell .ca-hint { transition:opacity var(--motion-base) var(--motion-ease); }
   #console-shell .ca-fresh .ca-body { animation:ca-arrive var(--motion-panel) var(--motion-ease) calc(var(--at) * 70ms) backwards; }
   #console-shell .ca-fresh .ca-edge :is(path:first-child,.ca-access-pill,.ca-guard) { animation:ca-map-appear var(--motion-panel) var(--motion-ease) calc(var(--at) * 70ms) backwards; }
@@ -400,6 +401,7 @@
   #console-shell .ca-spark { display:none; }
 }
 @keyframes ca-arrive { from { opacity:0; transform:translateY(8px); } }
+@keyframes ca-room { from { opacity:.2; transform:scale(.985); } }
 @keyframes ca-slide { from { transform:translateX(105%); } }
 @keyframes ca-map-appear { from { opacity:0; } }
 @keyframes ca-breathe { 50% { opacity:.45; } }
