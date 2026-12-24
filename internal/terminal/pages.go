@@ -264,11 +264,7 @@ func (w *window) put(conversation string, past []Past) {
 	for _, m := range past {
 		at := w.clock(m.At)
 		if m.FromUser {
-			e := screen.Entry{Kind: screen.You, At: at, Text: m.Text}
-			for _, f := range m.Files {
-				e.Files = append(e.Files, f.Name)
-			}
-			w.add(k, e)
+			w.addYou(k, m.Text, m.Files, at)
 			continue
 		}
 		// The same steps as for a reply that is coming, at another time.
@@ -288,6 +284,8 @@ func (w *window) put(conversation string, past []Past) {
 				w.step(k, t, p.Activity.Title, p.Activity.Output, stepState(p.Activity.State))
 			case p.Question != nil:
 				w.askedBefore(k, t, *p.Question, first)
+			case p.Added != nil:
+				w.addYou(k, p.Added.Text, p.Added.Files, "")
 			case strings.TrimSpace(p.Text) != "":
 				t.no = false
 				w.add(k, screen.Entry{Kind: screen.Reply, Text: p.Text})

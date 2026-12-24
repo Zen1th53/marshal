@@ -58,6 +58,9 @@ func (w *window) hear(n News) {
 		}
 		return
 	}
+	if n.Kind < ReplyBegan || n.Kind > ReplyEnded {
+		return // not known here
+	}
 	before := w.calls()
 	at := slices.IndexFunc(w.others, func(o other) bool { return o.id == n.Conversation })
 	if n.Kind == ReplyEnded {

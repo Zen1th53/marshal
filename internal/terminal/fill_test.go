@@ -142,6 +142,7 @@ func TestQueueElsewhere(t *testing.T) {
 		},
 		SendNow: func(_ context.Context, c, id string) error { <-kept; kept <- nil; did <- c + "!" + id; return nil },
 	}
+	needs.StopReply = func(_ context.Context, id string) error { did <- "stop " + id; return nil }
 	s := sit(t, needs)
 	s.say(w, "first")
 	s.press("early")
@@ -150,9 +151,15 @@ func TestQueueElsewhere(t *testing.T) {
 	s.sees("Waits for the end")
 	w.stream <- Event{Kind: TextPiece, Conversation: "c5", Text: "Hm."}
 	s.did(did, "c5+early") // as soon as the conversation has a name
-	s.tap("[ Send now, end this reply ]")
+	s.tap("[ Send now ]")
 	s.did(did, "c5!early")
 	s.loses("Waits for the end")
+	w.stream <- Event{Kind: AddedMessage, Text: "early"}
+	w.stream <- Event{Kind: TextPiece, Text: "Seen."}
+	s.sees("▌ early")
+	s.sees("Seen.")
+	s.tap("[ Stop ]") // it is said, and not only the context ended
+	s.did(did, "stop c5")
 	close(w.stream)
 }
 

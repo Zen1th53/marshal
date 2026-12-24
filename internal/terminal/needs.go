@@ -34,8 +34,9 @@ type Needs struct {
 	// runs any more. The end of ctx ends only the following. Without it a turn
 	// that runs elsewhere is named, but not shown.
 	Follow func(ctx context.Context, conversation string) (<-chan Event, bool)
-	// StopReply stops the running turn of a conversation, for a turn that this
-	// window only follows. Without it such a turn has no Stop here.
+	// StopReply stops the running turn of a conversation. For a turn that this
+	// window sent itself the context of Send ends right after it; one that it only
+	// follows has no Stop here without it.
 	StopReply func(ctx context.Context, conversation string) error
 	// ProgressInReply says that the replies carry their own Progress events. What
 	// comes through Head.Progress is then shown only for the list of engines.
@@ -251,6 +252,7 @@ const (
 	Answered                               // QuestionID and Answer: somebody answered it; without Answer it is open again
 	Note                                   // Text is one plain sentence about the engine that stays with the reply
 	PermissionChanged                      // Permission: the engine itself went into another of its permission modes
+	AddedMessage                           // Text and Files: a message of the user that went into the reply that is coming
 )
 
 // ActivityState is how far the use of a tool is.
@@ -282,6 +284,7 @@ type Event struct {
 	Used, Size   int     // tokens
 	Button       *Button // nil when no click helps
 	Permission   string  // ID of the permission mode the engine is in now
+	Files        []File
 }
 
 // Button is the one thing to click under a failure. Does says what the click
@@ -348,6 +351,7 @@ type PastPiece struct {
 	Text     string
 	Activity *PastActivity
 	Question *PastQuestion
+	Added    *Message // what the user said while the reply was coming; only its Text and Files count
 }
 
 // PastQuestion is a question that was asked, with the words of the answer, ""

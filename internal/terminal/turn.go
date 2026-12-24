@@ -124,11 +124,7 @@ func (w *window) dispatch(m Message) {
 	k := w.main
 	m = w.withChoice(m)
 	w.allowed = allowed{engine: w.present().EngineID, id: m.Permission}
-	entry := screen.Entry{Kind: screen.You, At: w.clock(w.now()), Text: m.Text}
-	for _, f := range m.Files {
-		entry.Files = append(entry.Files, f.Name)
-	}
-	w.add(k, entry)
+	w.addYou(k, m.Text, m.Files, w.clock(w.now()))
 	k.last = m
 	w.look(k)
 	ctx, cancel := context.WithCancel(w.ctx)
@@ -179,7 +175,16 @@ func (w *window) stop(k *talk) {
 		w.setup = ""
 	}
 	if tell == nil {
-		t.cancel()
+		if k.job != nil || conversation == "" || w.needs.StopReply == nil {
+			t.cancel()
+			return
+		}
+		// Said first, so that it is not taken for a window that was closed.
+		w.later(func() func() {
+			w.needs.StopReply(w.ctx, conversation) // the end of the context stops it in any case
+			t.cancel()
+			return func() {}
+		})
 		return
 	}
 	w.later(func() func() {
@@ -211,6 +216,15 @@ func (w *window) add(k *talk, e screen.Entry) *screen.Entry {
 	e.Key = w.lastKey
 	k.entries = append(k.entries, e)
 	return &k.entries[len(k.entries)-1]
+}
+
+// addYou adds what the user has said.
+func (w *window) addYou(k *talk, text string, files []File, at string) {
+	entry := screen.Entry{Kind: screen.You, At: at, Text: text}
+	for _, f := range files {
+		entry.Files = append(entry.Files, f.Name)
+	}
+	w.add(k, entry)
 }
 
 // say adds an entry of the reply; the first one carries the time.
@@ -255,6 +269,10 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		if k == w.main {
 			w.permissionChanged(e.Permission)
 		}
+		return
+	case AddedMessage:
+		t.writing = false
+		w.addYou(k, e.Text, e.Files, w.clock(w.now()))
 		return
 	case Context:
 		if k == w.main {

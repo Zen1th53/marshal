@@ -52,9 +52,9 @@ func (w *window) waitingEntries() []screen.Entry {
 		button := func(what int, label string) {
 			e.Choices = append(e.Choices, screen.Button{ID: fmt.Sprintf("%s%d.%d", pressQueue, i, what), Label: label})
 		}
-		if w.main.turn == nil {
+		if w.main.turn == nil || w.keptElsewhere(q.ID) { // whoever keeps it knows how
 			button(sendQueued, "Send now")
-		} else if w.stoppable(w.main) || w.keptElsewhere(q.ID) {
+		} else if w.stoppable(w.main) {
 			button(sendQueued, "Send now, end this reply")
 		}
 		button(changeQueued, "Change")
