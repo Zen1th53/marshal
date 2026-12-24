@@ -21,6 +21,10 @@ Upgrading from 1.0.x? Read "What works differently" and "Upgrade" below first.
 - **Another provider can take over.** When you change the Marshal, the new one gets the earlier turns.
 - **Your own conversations.** `/claude`, `/codex`, `/agy` and `/opencode` open one inside Marshal; `F11` leaves it running.
 
+**Adapters for Claude Code and Codex**
+
+- In the default edition your own conversations, the Marshal chat in Manual and the workers of both run over the published ACP adapters. They need Node.js 22 or newer; Marshal downloads them into its own folder. Without them everything runs on Marshal's own connection, and a card says why.
+
 **While work runs**
 
 - **Leaving stops nothing.** Close the terminal and open `marshal` again later: the workers went on.
@@ -30,6 +34,7 @@ Upgrading from 1.0.x? Read "What works differently" and "Upgrade" below first.
 
 **Deciding and delivering**
 
+- **The mouse works in the terminal.** Cards, questions, lists and settings take one click.
 - **Cards** show the choice, the reason and the answers in both places. One answer is enough.
 - **Changes** open beside the conversation with `d`. The delivery card on the Web opens each merged task's changes and takes **Ask for changes**.
 - **A finished task** says how long it took, what it changed and how many tokens the model wrote.
@@ -39,6 +44,8 @@ The full list is in the [changelog](https://github.com/Zen1th53/marshal/blob/mai
 
 ## What works differently
 
+- **Auto is locked in this version and comes back soon.** You still see it, with a lock and "Soon", in the terminal and on the Web. In Manual you order each step of the same work.
+- **A project that was in Auto opens in Manual** with its conversation, tasks, results and branches kept. An Auto run that had not finished is stopped, and nothing of it is delivered or merged. If you want an Auto run delivered, deliver it before you upgrade.
 - The terminal starts in the message line. Press `Tab` before single keys such as `w`.
 - Workers have no window of their own. **Ctrl+K**, then **Open worker**, shows what a running worker prints.
 - `q` only leaves the terminal. To stop work, use **Stop**.
@@ -67,12 +74,12 @@ Most of this version was tested with stand-ins that play the provider. What ran 
 
 | Provider | What was tried |
 |---|---|
-| Codex | One full session on Linux with an earlier build of this version: orders in Manual and a goal in Auto, built, tested, reviewed and delivered. The faults it found were corrected afterwards. |
-| Claude Code | Not yet with a real account in this version. |
+| Codex | Full sessions on Linux with earlier builds of this version: orders in Manual, and goals in Auto (now locked), built, tested, reviewed and delivered. The faults they found were corrected afterwards. |
+| Claude Code | Full sessions on Linux with earlier builds of this version: orders in Manual and a goal in Auto (now locked), built, tested, reviewed and delivered. The corrections made afterwards were tried with stand-ins only. |
 | Antigravity | One short check of its connection as the Marshal, not a full session. |
 | OpenCode | Not with a real account in this version. |
 
-Also tried with stand-ins only: another provider taking over a conversation or a build, waiting for a limit to reset, `/takeover`, and every run on macOS.
+Also tried with stand-ins only: another provider taking over a conversation or a build, waiting for a limit to reset, `/takeover`, choosing by the mouse in this last form, and every run on macOS.
 
 If something behaves differently with your provider, please [tell us](https://github.com/Zen1th53/marshal/issues).
 

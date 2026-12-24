@@ -6,6 +6,7 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 
 ### Changed
 
+- Auto is locked in 1.1.0 and marked "Soon" in the terminal and on the Web. A project saved in Auto opens in Manual and says so once. An unfinished Auto run is closed without delivery, and Marshal names the branches and folders that hold its work. If you want such a run delivered, deliver it before you upgrade.
 - Marshal opens in the new Console, in the terminal and on the Web. `/view board`, or **More → Back to Board** on the Web, shows the Board. The terminal opens the Console again at the next start.
 - Workers have no window of their own. **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints, inside the Board.
 - `q` and `/quit` only leave the terminal. The question names the work that keeps running, and nothing stops.
@@ -52,7 +53,7 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - **Advanced** adds pages for architecture, logs, tasks, reviews, limits, the computer and settings to the Console.
 - On a project with no work yet, the Console names a missing program and gives the install command or link. Marshal does not install these programs itself.
 - Your own conversations with Claude Code and Codex run over the ACP adapters that the Agent Client Protocol organisation publishes. Marshal downloads an adapter at its first use into its own folder (`~/Library/Application Support/Marshal/adapters` on macOS, `~/.local/share/marshal/adapters` on Linux), never into a project and never with `sudo`, and takes newer versions from the ACP registry. The governed edition asks for one click before the first download.
-- The adapters need Node.js 22 or newer. Without it, or when a download fails, the conversation runs on Marshal's own connection and says why; a card offers the next step. Without a network Marshal starts at once and looks for it again later. A mistake in your own Claude Code or Codex settings does not turn the adapter off: Marshal names the file or folder when it can. Marshal does not run install scripts of the adapters' packages. In this version the Marshal chat, workers, planning and reviews use Marshal's own connection.
+- The adapters need Node.js 22 or newer. Without it, or when a download fails, the conversation runs on Marshal's own connection and says why; a card offers the next step. Without a network Marshal starts at once and looks for it again later. A mistake in your own Claude Code or Codex settings does not turn the adapter off: Marshal names the file or folder when it can. Marshal does not run install scripts of the adapters' packages. In the default edition the Marshal chat in Manual and the Claude Code and Codex workers use the adapters too; planning, reviews and the final check use Marshal's own connection.
 - **Settings** shows the version of each adapter, updates or removes it, turns it off and can hold it on the version tested with this Marshal. The line at the message box says whether a conversation runs over ACP or directly. The adapters are not made by Anthropic or OpenAI, and Marshal is not affiliated with them; costs and terms are between you and the provider. See [ACP adapters](providers.md#acp-adapters), also for what such a conversation does not have.
 - The terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
 - A second terminal runs your commands and orders in the same Marshal and shows the results. It shows every card the Web Board shows, and an answer on one closes it on the other.
@@ -114,9 +115,15 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - What the Marshal tells you by itself during a run, such as that the run is paused or its closing report, is shown in the conversation, in the terminal and on the Web, and stays after a reload and a restart.
 - Orders that Marshal carries out itself stand in the conversation with their answers, also after a restart. A message added to a running answer, and the report of a helper that worked in the background, are shown under that answer.
 - In Manual, the card of a stopped build has a **Build** button.
+- In the terminal a click answers what a key answers: the first set-up question, the cards (also with a reason or a note you write), the questions before a build, a merge, a stop or leaving, the lists of models, levels, modes and settings, waiting messages, the rows of the panels and the full-screen diff. A click counts half a second after an answer appears, so that it never hits a card you have not seen. To select text in the full-screen diff, hold Shift.
+- The card of a finished order offers a review and a return with your note, and the card of a new goal in Manual offers the next steps.
+- When several cards wait, one that holds up running work stands first. The card says how many wait, and a click shows the next.
 
 ### Fixed
 
+- A double-click on **Open diff** on the Web no longer delivers.
+- In the terminal, a click beside **Deny with a reason** no longer throws the written reason away, and a click on "model" in the engine list no longer saves a model you have not seen.
+- **Return** on the card of a Manual order works also when the background Marshal was started again after the order was built.
 - The Web says that a review is running while it runs and offers no merge until it ends. A run whose tasks were all reviewed no longer reads "accepted without a separate review", and its heading says "Done and reviewed, no final check."
 - When the engine you chose cannot work at a later start, for example because it is out of limit, Marshal no longer switches to another one by itself. The terminal Console says why and asks who goes on.
 - An engine that you install and choose at once is no longer called missing for half a minute.

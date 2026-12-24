@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "b1373770b9c98f436d8b9b7f451dd0938ef7d1e42069d9f49a30b7304069e512",
-      "bytes": 266480
+      "sha256": "85f805283d8f30f1acc974af0aff6851b327824f5e241b5406f49ab3234bdb84",
+      "bytes": 267979
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -28771,8 +28771,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_1.1.0.md",
-      "sha256": "c8601af1c48066ad3b3a44b1a90e70f8dafe19fced92a108ac6f11036d644eaa",
-      "bytes": 7221
+      "sha256": "2908861326b1a3f6a5e29b1e2c3b9657a2689357fe6143f6f4f07fcd5a0e9471",
+      "bytes": 8304
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
