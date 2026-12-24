@@ -255,14 +255,14 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 		start = func(ctx context.Context) (string, error) { return w.manualRunCommand(ctx, name, args) }
 	case "drop":
 		if taskID == "" {
-			return nil, errors.New(textForSource(commandSourceChat, "stage drop needs task_id. On the Board use /marshal drop <task>"))
+			return nil, errors.New(textForSource(commandSourceChat, "stage drop needs task_id. If the owner did not say which task, ask him"))
 		}
 		start = func(ctx context.Context) (string, error) {
 			return w.manualRunCommand(app.WithMarshalChatOrder(ctx), "drop", []string{taskID})
 		}
 	case "return":
 		if taskID == "" || strings.TrimSpace(value) == "" {
-			return nil, errors.New(textForSource(commandSourceChat, "stage return needs task_id and a reason in value. On the Board use /marshal return <task> <reason>"))
+			return nil, errors.New(textForSource(commandSourceChat, "stage return needs task_id and a reason in value. If the owner gave no reason, ask him, or name [Return <task>], which asks him for it"))
 		}
 		start = func(ctx context.Context) (string, error) { return w.marshalReturn(ctx, []string{taskID, value}) }
 	case "stop":

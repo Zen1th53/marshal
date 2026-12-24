@@ -708,7 +708,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		runAuthority.egress+
 		runAuthority.workerModes+
 		workerList+
-		"- "+ownerContinueGuidance+" The Ctrl+K palette also offers the Ctrl+X Stop row. In the default edition it also lists close the paused run without delivering, Open the Board in the browser, and check the setup again. Name only actions present in the owner’s edition. A run that stopped on its own is ended without delivery by /marshal close (or that palette entry); its merged work stays on its integration branch.\n"+
+		"- "+ownerContinueGuidance+" Actions in the bottom line (Ctrl+K) also has [Stop], [Open the Web page] and [Check the setup again]; in the default edition a search there finds close the paused run without delivering. Name only actions present in the owner’s edition. A run that stopped on its own is ended without delivery by that action; its merged work stays on its integration branch.\n"+
 		"- Governed work also needs a matching canonical Process 04 route and assignment. The runtime checks the worker and route when it imports the draft. Wait for canonical plan acceptance before saying a task can run.\n"+
 		"- Give each task exactly one success criterion and executable checks that prove that criterion. Process 05 binds checks to that exact criterion.\n"+
 		runAuthority.settings+

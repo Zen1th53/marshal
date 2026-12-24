@@ -774,7 +774,7 @@ func handChoices(provider, command, what string, c control.Choices) string {
 
 func (s *handSession) help(facts *control.SessionFacts) string {
 	var b strings.Builder
-	b.WriteString("Enter sends, Esc stops the answer, Ctrl+G opens your message in your editor, Ctrl+Y copies the last answer, the up arrow brings back an earlier message, @ names a project file, F11 returns to Marshal.\nA click answers a question. A click on the model, the thinking level or the mode in the first line shows what else there is, and so do /model, /effort and /mode.\n/end closes this conversation. It stays in /sessions.")
+	b.WriteString("Enter sends, Esc stops the answer, Ctrl+G opens your message in your editor, Ctrl+Y copies the last answer, the up arrow brings back an earlier message, @ names a project file, F11 returns to Marshal.\nA click answers a question. A click on the model, the thinking level or the mode in the first line shows what else there is.\nThe conversation stays in Conversations when you leave it.")
 	if len(facts.Commands) > 0 {
 		b.WriteString("\n" + s.name + "'s own commands:")
 		for _, c := range facts.Commands {

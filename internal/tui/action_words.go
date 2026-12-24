@@ -24,96 +24,104 @@ type way struct{ label, command, find string }
 // wayNames are the plain words of Marshal's commands, the longest name first in
 // a match. "%" is the command's argument; without one it is left out.
 var wayNames = map[string]string{
-	"/marshal":                    "Actions",
-	"/marshal accept":             "Accept %",
-	"/marshal accept-unreviewed":  "Accept % without a review",
-	"/marshal amend":              "Change the plan",
-	"/marshal amend approve":      "Approve the change of the plan",
-	"/marshal amend deny":         "Refuse the change of the plan",
-	"/marshal approve":            "Approve the plan",
-	"/marshal approve-task":       "Approve %",
-	"/marshal architecture":       "Architecture of the project",
-	"/marshal architecture draft": "Architecture of the project",
-	"/marshal build":              "Build %",
-	"/marshal cancel":             "Cancel %",
-	"/marshal chat":               "Open the Marshal's conversation",
-	"/marshal check":              "Run the final check",
-	"/marshal close":              "Finish the run",
-	"/marshal criteria":           "Change %",
-	"/marshal deliver":            "Finish the run",
-	"/marshal draft discard":      "Discard the draft",
-	"/marshal drop":               "Drop %",
-	"/marshal edit":               "Change %",
-	"/marshal files":              "Change %",
-	"/marshal goal":               "Set the goal",
-	"/marshal help":               "Actions",
-	"/marshal instructions":       "Change %",
-	"/marshal merge":              "Merge %",
-	"/marshal model":              changeEngine,
-	"/marshal models":             "Show the models",
-	"/marshal note":               "Change %",
-	"/marshal plan":               "Plan the work",
-	"/marshal reassign":           "Give % to another worker",
-	"/marshal retry":              "Try % again",
-	"/marshal return":             "Return %",
-	"/marshal review":             "Review %",
-	"/marshal settings":           "Settings",
-	"/marshal status":             "Show the run",
-	"/marshal stop":               "Stop %",
-	"/marshal tasks":              "Draft the tasks",
-	"/marshal use-plan":           "Use the approved plan",
-	"/marshal web":                webPageTitle,
-	"/marshal web copy":           "Copy a link to the Web page",
-	"/approvals history":          "Earlier approvals",
-	"/continue":                   "Continue",
-	"/diff":                       "Open the diff",
-	"/doctor":                     "Check the setup again",
-	"/effort":                     changeEngine,
-	"/end":                        "Close this conversation",
-	"/goal":                       "Set the goal",
-	"/goal cancel":                "Cancel the goal",
-	"/goal cancel confirm":        "Yes, cancel the goal",
-	"/goal edit":                  "Change the goal",
-	"/harness verify":             "Check %",
-	"/help":                       "Actions",
-	"/help all":                   "Actions",
-	"/login":                      "Sign in to %",
-	"/model":                      changeEngine,
-	"/model select":               changeEngine,
-	"/models":                     "Show the models",
-	"/plan":                       "Plan the work",
-	"/provider check":             "Check %",
-	"/provider status":            "Check the engines",
-	"/provider use":               changeEngine,
-	"/quit":                       "Leave this terminal",
-	"/report":                     "Report a problem",
-	"/review":                     "Review the changes",
-	"/rollback":                   "Go back to %",
-	"/sessions":                   "Conversations",
-	"/sessions back":              "Go back to an earlier message",
-	"/sessions copy":              "Copy the conversation",
-	"/sessions earlier":           "Go on with the earlier conversation",
-	"/sessions new":               "Start a new conversation",
-	"/status":                     "Show the run",
-	"/stop":                       "Stop",
-	"/store":                      "Check the saved data",
-	"/takeover":                   "Take over %",
-	"/task-model":                 "Change the model of %",
-	"/update":                     "Check for updates",
-	"/update install":             "Install the update",
-	"/view board":                 "Open the Board",
-	"/view chat closed":           "The other conversation is closed",
-	"/view chat new":              "Start a new conversation",
-	"/view chat pending":          "Show the message that was not sent",
-	"/view chat resolve":          "Close message %",
-	"/view classic":               "Open the classic transcript",
-	"/view console":               "Open the Console",
+	"/marshal":                       "Actions",
+	"/marshal accept":                "Accept %",
+	"/marshal accept-unreviewed":     "Accept % without a review",
+	"/marshal amend":                 "Change the plan",
+	"/marshal amend approve":         "Approve the change of the plan",
+	"/marshal amend deny":            "Refuse the change of the plan",
+	"/marshal approve":               "Approve the plan",
+	"/marshal approve-task":          "Approve %",
+	"/marshal architecture":          "Architecture of the project",
+	"/marshal architecture draft":    "Architecture of the project",
+	"/marshal build":                 "Build %",
+	"/marshal cancel":                "Cancel %",
+	"/marshal chat":                  "Open the Marshal's conversation",
+	"/marshal check":                 "Run the final check",
+	"/marshal close":                 "Finish the run",
+	"/marshal criteria":              "Change %",
+	"/marshal deliver":               "Finish the run",
+	"/marshal draft discard":         "Discard the draft",
+	"/marshal drop":                  "Drop %",
+	"/marshal edit":                  "Change %",
+	"/marshal files":                 "Change %",
+	"/marshal goal":                  "Set the goal",
+	"/marshal help":                  "Actions",
+	"/marshal instructions":          "Change %",
+	"/marshal merge":                 "Merge %",
+	"/marshal model":                 changeEngine,
+	"/marshal models":                "Show the models",
+	"/marshal note":                  "Change %",
+	"/marshal plan":                  "Plan the work",
+	"/marshal reassign":              "Give % to another worker",
+	"/marshal retry":                 "Try % again",
+	"/marshal return":                "Return %",
+	"/marshal review":                "Review %",
+	"/marshal settings":              "Settings",
+	"/marshal status":                "Show the run",
+	"/marshal stop":                  "Stop %",
+	"/marshal tasks":                 "Draft the tasks",
+	"/marshal use-plan":              "Use the approved plan",
+	"/marshal web":                   webPageTitle,
+	"/marshal web copy":              "Copy a link to the Web page",
+	"/approvals history":             "Earlier approvals",
+	"/codex sandbox":                 "Open Codex with %",
+	"/continue":                      "Continue",
+	"/diff":                          "Open the diff",
+	"/doctor":                        "Check the setup again",
+	"/effort":                        changeEngine,
+	"/egress":                        "Network access",
+	"/egress allow":                  "Allow network for %",
+	"/egress revoke":                 "End network access of %",
+	"/end":                           "Close this conversation",
+	"/goal":                          "Set the goal",
+	"/goal cancel":                   "Cancel the goal",
+	"/goal cancel confirm":           "Yes, cancel the goal",
+	"/goal edit":                     "Change the goal",
+	"/harness verify":                "Check %",
+	"/help":                          "Actions",
+	"/help all":                      "Actions",
+	"/login":                         "Sign in to %",
+	"/model":                         changeEngine,
+	"/model select":                  changeEngine,
+	"/models":                        "Show the models",
+	"/permission":                    "Permissions",
+	"/permission credential request": "Ask for the sign-in of %",
+	"/permission credential status":  "Show the sign-in of %",
+	"/permission read allow":         "Allow reading %",
+	"/plan":                          "Plan the work",
+	"/provider check":                "Check %",
+	"/provider status":               "Check the engines",
+	"/provider use":                  changeEngine,
+	"/quit":                          "Leave this terminal",
+	"/report":                        "Report a problem",
+	"/review":                        "Review the changes",
+	"/rollback":                      "Go back to %",
+	"/sessions":                      "Conversations",
+	"/sessions back":                 "Go back to an earlier message",
+	"/sessions copy":                 "Copy the conversation",
+	"/sessions earlier":              "Go on with the earlier conversation",
+	"/sessions new":                  "Start a new conversation",
+	"/status":                        "Show the run",
+	"/stop":                          "Stop",
+	"/store":                         "Check the saved data",
+	"/takeover":                      "Take over %",
+	"/task-model":                    "Change the model of %",
+	"/update":                        "Check for updates",
+	"/update install":                "Install the update",
+	"/view board":                    "Open the Board",
+	"/view chat closed":              "The other conversation is closed",
+	"/view chat new":                 "Start a new conversation",
+	"/view chat pending":             "Show the message that was not sent",
+	"/view chat resolve":             "Close message %",
+	"/view classic":                  "Open the classic transcript",
+	"/view console":                  "Open the Console",
 }
 
 // wayOpens are the commands that only show something or open a place where the
 // owner still chooses: their button acts without a question.
 var wayOpens = []string{"/marshal architecture", "/marshal chat", "/marshal help", "/marshal model", "/marshal models", "/marshal settings",
-	"/marshal status", "/marshal web", "/approvals", "/diff", "/doctor", "/goal cancel", "/help", "/models", "/provider check", "/provider status", "/report",
+	"/marshal status", "/marshal web", "/approvals", "/diff", "/doctor", "/goal cancel", "/help", "/models", "/permission credential status", "/provider check", "/provider status", "/report",
 	"/sessions", "/status", "/store", "/update", "/view"}
 
 // wayFind is what is searched in Actions for a command that is not complete.
@@ -127,8 +135,8 @@ var (
 	wayCommand = regexp.MustCompile("(?:\\b(?i:(type|run|use|press|choose))\\s+)?([`\"“]?)(/[a-z?][a-z?-]*)((?: [^\\s\\[\\]`\"“”·|]+)*)")
 	wayArg     = regexp.MustCompile(`^(?:<[^<>]*>|\[[^\[\]]*\]|[A-Za-z0-9][A-Za-z0-9._/#@:-]*)(?:\.\.\.)?$`)
 	wayPlace   = regexp.MustCompile(` (?:on the (?:MARSHAL )?Board|in (?:this chat|the chat|the terminal))\b`)
-	// ctrlKWord is an action the older texts named by the key of the palette.
-	ctrlKWord = regexp.MustCompile(`(?:(?i:\bchoose) )?Ctrl\+K Continue\b`)
+	// wayKeyWord is an action the older texts named by its key.
+	wayKeyWord = regexp.MustCompile(`(?:(?i:\bchoose) )?Ctrl\+K Continue\b|\b[Pp]ress [aw] on the Board(?: to open (?:Architecture|the Web Board)\b)?`)
 )
 
 // wayFirst are the first words of all of Marshal's commands.
@@ -156,7 +164,7 @@ var waySubcommands = []string{"allow", "apply", "cli", "copy", "create", "creden
 // a message of Marshal's own. The lines of a list of commands, and "usage:", are
 // answers about commands and stay.
 func plainWays(text string) (string, []way) {
-	if !strings.Contains(text, "/") && !strings.Contains(text, "Ctrl+K Continue") {
+	if !strings.Contains(text, "/") && !wayKeyWord.MatchString(text) {
 		return text, nil
 	}
 	var ways []way
@@ -166,9 +174,18 @@ func plainWays(text string) (string, []way) {
 		if strings.HasPrefix(bare, "/") && strings.Contains(bare, "  ") || strings.HasPrefix(strings.ToLower(bare), "usage") {
 			continue
 		}
-		line = ctrlKWord.ReplaceAllStringFunc(line, func(string) string {
-			ways = append(ways, way{label: "Continue", command: "/continue"})
-			return "choose [Continue]"
+		line = wayKeyWord.ReplaceAllStringFunc(line, func(key string) string {
+			w := way{label: "Continue", command: "/continue"}
+			if strings.HasPrefix(key[1:], "ress a ") {
+				w = way{label: wayNames["/marshal architecture"], command: "/marshal architecture"}
+			} else if strings.HasPrefix(key[1:], "ress w ") {
+				w = way{label: webPageTitle, command: "/marshal web"}
+			}
+			ways = append(ways, w)
+			if key[0] == 'P' {
+				return "Choose [" + w.label + "]"
+			}
+			return "choose [" + w.label + "]"
 		})
 		if strings.Contains(line, "/") {
 			line, ways = plainLine(line, ways)
@@ -274,7 +291,7 @@ func wayOf(name string, rest []string) (way, int) {
 			continue
 		}
 		command += " " + word
-		if arg == "" || !named {
+		if arg == "" || !named || oneOf(key, "/marshal settings", "/egress allow", "/egress revoke") {
 			arg = strings.TrimSpace(arg + " " + word)
 		}
 	}

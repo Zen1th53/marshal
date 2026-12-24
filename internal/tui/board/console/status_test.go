@@ -317,7 +317,7 @@ func TestStatusCells(t *testing.T) {
 	}
 }
 
-// In a narrowing window the Conversations button yields first, then Functions,
+// In a narrowing window the Conversations button yields first, then Actions,
 // and only then the model's name.
 func TestStatusButtonsYieldBeforeModel(t *testing.T) {
 	for _, tc := range []struct {
@@ -326,13 +326,13 @@ func TestStatusButtonsYieldBeforeModel(t *testing.T) {
 		model   string
 		buttons []string
 	}{
-		{80, []string{"mode", "engine"}, "codex gpt-fifteen-chr", []string{"Conversations", "Functions"}},
-		{60, []string{"mode", "engine"}, "codex gpt-fifteen-chr", []string{"Functions"}},
+		{80, []string{"mode", "engine"}, "codex gpt-fifteen-chr", []string{"Conversations", "Actions"}},
+		{60, []string{"mode", "engine"}, "codex gpt-fifteen-chr", []string{"Actions"}},
 		{48, []string{"mode", "engine"}, "codex gpt-fifteen-chr", nil},
 		{40, []string{"mode", "engine"}, "codex gpt-fifteen-chr", nil},
 		{36, []string{"mode", "engine"}, "codex", nil},
-		{80, nil, "codex gpt-fifteen-chr", []string{"Conversations", "Functions"}},
-		{60, nil, "codex gpt-fifteen-chr", []string{"Functions"}},
+		{80, nil, "codex gpt-fifteen-chr", []string{"Conversations", "Actions"}},
+		{60, nil, "codex gpt-fifteen-chr", []string{"Actions"}},
 		{48, nil, "codex", nil},
 	} {
 		v, b := statusFixture()
@@ -348,7 +348,7 @@ func TestStatusButtonsYieldBeforeModel(t *testing.T) {
 			t.Errorf("%d columns, %v: want %q in %q", tc.cols, tc.layout, tc.model, line)
 		}
 		var shown []string
-		for _, label := range []string{"Conversations", "Functions"} {
+		for _, label := range []string{"Conversations", "Actions"} {
 			at, ok := cells[label]
 			if !ok {
 				continue

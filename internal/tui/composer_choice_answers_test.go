@@ -260,12 +260,12 @@ func TestMessageHelpOfEachProvider(t *testing.T) {
 	}{
 		{"claude", control.SessionFacts{Commands: []control.ProviderCommand{{Name: "compact"}, {Name: "review"}},
 			Can: control.Abilities{Stop: &yes, Pictures: &yes, Question: &yes}},
-			map[string]string{"/ commands": "2 of Claude Code", "paste a picture file": "attaches it", "questions with choices": "offered", "choose an agent": "Claude Code does not offer it here", "add to the running turn": "not known yet"}},
+			map[string]string{"/ and a word": "2 of Claude Code", "paste a picture file": "attaches it", "questions with choices": "offered", "choose an agent": "Claude Code does not offer it here", "add to the running turn": "not known yet"}},
 		{"codex", control.SessionFacts{Can: control.Abilities{Steer: &yes, Copy: &yes},
 			Level: control.Choices{Current: "high", Options: []control.Choice{{ID: "low"}, {ID: "high"}}}},
-			map[string]string{"/ commands": "not known yet", "add to the running turn": "offered", "copy the conversation": "offered", "Shift+Tab thinking level": "high (2 to choose from)"}},
+			map[string]string{"/ and a word": "not known yet", "add to the running turn": "offered", "copy the conversation": "offered", "Shift+Tab thinking level": "high (2 to choose from)"}},
 		{"opencode", control.SessionFacts{Commands: []control.ProviderCommand{}, Mode: control.Choices{Current: "build", Options: []control.Choice{{ID: "build"}, {ID: "plan"}}}},
-			map[string]string{"/ commands": "OpenCode does not offer it here", "choose an agent": "its agents are its modes: Alt+M", "Alt+M mode": "build (2 to choose from)"}},
+			map[string]string{"/ and a word": "OpenCode does not offer it here", "choose an agent": "its agents are its modes: Alt+M", "Alt+M mode": "build (2 to choose from)"}},
 		{"agy", control.SessionFacts{Can: control.Abilities{Pictures: &no}, Level: control.Choices{Options: []control.Choice{}}},
 			map[string]string{"paste a picture file": "does not offer it here", "Shift+Tab thinking level": "does not offer it here", "to-do list": "not known yet"}},
 	} {

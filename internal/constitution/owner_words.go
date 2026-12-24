@@ -6,10 +6,10 @@ import "strings"
 // told to say to the owner. On their own they are ordinary messages; only the
 // instructions around them are private.
 var ownerWords = []string{
-	"The architecture is ready. Press w on the Board to open the Web Board, then select Accept under Architecture.",
+	"The architecture is ready. Choose [Open the Web page], then select Accept under Architecture.",
 	"card under From you on the Board.",
 	"Done: 4 tasks verified and merged. go test ./... passed. Not done: nothing.",
-	"On the terminal Board, press Ctrl+X twice or type /stop for Stop.",
+	"On the terminal Board, press Ctrl+X twice or choose Stop in Actions.",
 	"Board's Ctrl+K, then decide entry",
 }
 

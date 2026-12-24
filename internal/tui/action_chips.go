@@ -20,7 +20,8 @@ const mostChips = 3
 // [brackets] in its last answer comes first, when Marshal itself offers that
 // action now: what a model writes only chooses among the owner's own actions.
 func (w *Workspace) actionChips(c *consoleStatus, b vm.Board) []PaletteAction {
-	rows := w.boardFunctions(c, b, w.allActions())
+	all := w.allActions()
+	rows := w.boardFunctions(c, b, all)
 	var chips []PaletteAction
 	add := func(more ...PaletteAction) {
 		for _, a := range more {
@@ -38,7 +39,7 @@ func (w *Workspace) actionChips(c *consoleStatus, b vm.Board) []PaletteAction {
 		}
 		return found
 	}
-	add(namedActions(c.lastAnswer(), rows)...)
+	add(namedActions(c.lastAnswer(), offeredActions(rows, all))...)
 	steps := nextSteps(rows)
 	add(steps[:min(len(steps), 2)]...)
 	if w.limitIsLow() {
@@ -53,12 +54,31 @@ func (w *Workspace) actionChips(c *consoleStatus, b vm.Board) []PaletteAction {
 
 var bracketed = regexp.MustCompile(`\[([^\[\]\n]{2,60})\]`)
 
+// offeredActions are the Console's rows and the steps of every other task that
+// can be done now; the rows have those of one task only.
+func offeredActions(rows, all []PaletteAction) []PaletteAction {
+	offered := slices.Clone(rows)
+	for _, a := range all {
+		if strings.HasPrefix(a.ID, "manual.") && strings.Contains(a.ID, "/") && !a.Disabled && !namedAgain(rows, a) {
+			a.group, a.Shortcut = groupNow, ""
+			offered = append(offered, a)
+		}
+	}
+	return offered
+}
+
 // namedActions are the actions whose names stand in [brackets] in text.
 func namedActions(text string, rows []PaletteAction) []PaletteAction {
 	var named []PaletteAction
 	for _, m := range bracketed.FindAllStringSubmatch(text, -1) {
 		name := strings.Join(strings.Fields(m[1]), " ")
-		if i := slices.IndexFunc(rows, func(a PaletteAction) bool { return a.ID != "console.quit" && strings.EqualFold(a.Title, name) }); i >= 0 {
+		if i := slices.IndexFunc(rows, func(a PaletteAction) bool {
+			if a.ID == "console.quit" {
+				return false
+			}
+			w, _ := wayOf("/marshal", strings.Fields(strings.TrimPrefix(a.Command, "/marshal")))
+			return strings.EqualFold(a.Title, name) || strings.HasPrefix(a.ID, "manual.") && strings.EqualFold(w.label, name)
+		}); i >= 0 {
 			named = append(named, rows[i])
 		}
 	}
@@ -113,7 +133,8 @@ func (w *Workspace) pressAction(ctx context.Context, c *consoleStatus, a Palette
 	if w.mountedConsole() != c || c.actor != "owner" {
 		return
 	}
-	rows := w.consoleFunctions(c, w.allActions())
+	all := w.allActions()
+	rows := offeredActions(w.consoleFunctions(c, all), all)
 	i := slices.IndexFunc(rows, func(now PaletteAction) bool { return now.ID == a.ID && now.Command == a.Command })
 	if i < 0 {
 		w.setOutput(upperFirst(a.Title)+" is not possible now: the work has moved on.", false)

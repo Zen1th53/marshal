@@ -99,8 +99,8 @@ func TestNextStepsFollowTheWork(t *testing.T) {
 
 // What a model writes chooses only among the actions Marshal offers.
 func TestAnswerNamesOnlyOfferedActions(t *testing.T) {
-	rows := []PaletteAction{{ID: "console.web", Title: webPageTitle}, {ID: "manual.merge/order-1", Title: "Merge task order-1"}}
-	got := namedActions("Click [open the web page], [Merge task order-2], [/marshal drop order-1] or [Merge task order-1].", rows)
+	rows := []PaletteAction{{ID: "console.web", Title: webPageTitle}, {ID: "manual.merge/order-1", Title: "Merge order-1", Command: "/marshal merge order-1"}}
+	got := namedActions("Click [open the web page], [Merge order-2], [/marshal drop order-1] or [Merge order-1].", rows)
 	if len(got) != 2 || got[0].ID != "console.web" || got[1].ID != "manual.merge/order-1" {
 		t.Fatalf("named %v", got)
 	}

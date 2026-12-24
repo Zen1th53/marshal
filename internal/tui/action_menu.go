@@ -153,7 +153,7 @@ func otherWord(a PaletteAction, word string) bool {
 	}
 	id, _, _ := strings.Cut(a.ID, "/")
 	return slices.ContainsFunc(strings.Fields(otherWords[id]), func(other string) bool {
-		return strings.HasPrefix(other, word) || len([]rune(other)) >= 4 && strings.HasPrefix(word, other)
+		return strings.HasPrefix(other, word) || len([]rune(other)) >= 5 && strings.HasPrefix(word, other)
 	})
 }
 

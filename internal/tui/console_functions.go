@@ -61,7 +61,7 @@ func (w *Workspace) boardFunctions(c *consoleStatus, b vm.Board, all []PaletteAc
 	group = groupNow
 	if task := consoleStepTask(all); task != "" {
 		for _, step := range []struct{ id, title string }{
-			{"build", "Build task "}, {"review", "Review task "}, {"merge", "Merge task "}, {"return", "Return task "},
+			{"build", "Build "}, {"review", "Review "}, {"merge", "Merge "}, {"return", "Return "},
 		} {
 			if a, ok := find("manual." + step.id + "/" + task); ok {
 				title := step.title + task

@@ -188,11 +188,9 @@ func TestBareCommandOpensTheList(t *testing.T) {
 func TestClickTheLastLineOfAnOwnConversation(t *testing.T) {
 	s, client := clickSession(t)
 	s.view.SetFocused(true)
-	clickOn(t, s, 120, "/ commands", 0)
-	if s.view.Text() != "/" {
-		t.Fatalf("draft %q", s.view.Text())
+	if got := strings.Join(s.screen(120), "\n"); strings.Contains(got, "/ commands") {
+		t.Fatalf("the hint names commands:\n%s", got)
 	}
-	s.view.Clear()
 	clickOn(t, s, 120, "@ files", 0)
 	if s.view.Text() != "@" {
 		t.Fatalf("draft %q", s.view.Text())
