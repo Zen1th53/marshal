@@ -1,6 +1,6 @@
 // How the words of an engine are read, the same in every view: a tree of {text}
 // and {tag, cls, text | children, to, copy}, from the Markdown such words use:
-// code, bold, links, lists and tables. Anything else stays as written. It is
+// code, bold, links, headings, lists and tables. Anything else stays as written. It is
 // loaded as console-marks.js is: as a plain script, and by import from modules.
 globalThis.consoleReading = (() => {
   "use strict";
@@ -48,6 +48,8 @@ globalThis.consoleReading = (() => {
   const item = /^([ \t]*)(?:[-+*]|(\d{1,9})[.)])[ \t]+(\S.*)$/;
   const rule = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
+  const heading = /^ {0,3}(#{1,6})[ \t]+(\S.*?)(?:[ \t]+#+)?[ \t]*$/;
+
   // The opening line of a code block: its indent and its marks.
   const fence = /^([ \t]*)(`{3,}(?!.*`)|~{3,})/;
 
@@ -76,6 +78,12 @@ globalThis.consoleReading = (() => {
           code.push(lines[i].slice(cut));
         }
         out.push({tag: "pre", cls: "ct-block", text: code.join("\n")});
+        continue;
+      }
+      const head = heading.exec(line);
+      if (head) {
+        flush();
+        out.push({tag: head[1].length < 3 ? "h3" : "h4", cls: "ct-head", children: inline(head[2])});
         continue;
       }
       const found = item.exec(line);
@@ -113,8 +121,8 @@ globalThis.consoleReading = (() => {
     flush(true);
     // CSS cannot see that text stands before or after a block.
     const first = out[0], last = out[out.length - 1];
-    if (/^ct-(items|table|block)/.test(first?.cls)) first.cls += " ct-first";
-    if (/^ct-(items|table|block)/.test(last?.cls)) last.cls += " ct-last";
+    if (/^ct-(items|table|block|head)/.test(first?.cls)) first.cls += " ct-first";
+    if (/^ct-(items|table|block|head)/.test(last?.cls)) last.cls += " ct-last";
     return out;
   }
 

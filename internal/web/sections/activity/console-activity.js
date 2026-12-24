@@ -22,7 +22,8 @@ export function plain(text) {
     return "The Marshal asked about " + (asked[1] || "a decision").replace(/[-_]/g, " ") + (about ? ": " + about : "");
   }
   return text.replace(/\bdecision-[0-9a-f]{6,}\b/gi, "a decision").replace(hex, "…")
-    .replace(/\b(claude|codex|agy|antigravity|opencode)-(\d+)\b/g, (_, engine, n) => engineName(engine) + " " + n);
+    .replace(/\b(claude|codex|agy|antigravity|opencode)-(\d+)\b/g, (_, engine, n) => engineName(engine) + " " + n)
+    .replace(/\b(turn with) (claude|codex|agy|antigravity|opencode)\b/g, (_, said, engine) => said + " " + engineName(engine));
 }
 
 // Who did it, as far as the Board says so; nothing is guessed.

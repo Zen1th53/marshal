@@ -58,7 +58,11 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 			choices = append(choices, fields{"id": "card.choose", "value": value, "key": key, "label": choice.Label, "local": false, "no": choice.No})
 			tokens["choice:card.choose/"+value] = sign(card, "choice:card.choose/"+value)
 		}
-		lines := []fields{{"text": t.asked.Text}}
+		first := fields{"text": t.asked.Text}
+		if plan := strings.TrimSpace(t.asked.Plan); plan != "" {
+			first["plan"] = plan
+		}
+		lines := []fields{first}
 		if why := strings.TrimSpace(t.asked.Reason); why != "" {
 			lines = append(lines, fields{"label": reasonLabel, "text": why})
 		}
@@ -68,13 +72,14 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 			"actions": actions, "links": []any{}, "revision": card, "choices": choices,
 			// Whether a No can say why.
 			"words": c.needs.AnswerWith != nil,
+			"since": stamp(t.asked.since),
 		}
 	}
 
 	facts := fields{
 		"generation": 1, "provider": e.ID,
 		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
-		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": effortOptions(m)},
+		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": levelsOf(e, m)},
 		"mode":  c.drawMode(t, e),
 		"can":   fields{"stop": true, "steer": c.needs.Steer != nil, "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
 	}
@@ -93,9 +98,12 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	for _, other := range c.engines {
 		first := modelOf(other, "")
 		engines[other.ID] = fields{
-			"model": fields{"options": modelOptions(other)},
-			"level": fields{"options": effortOptions(first)},
+			"model": fields{"options": modelOptions(other)}, "coming": c.coming(other),
+			"level": fields{"options": levelsOf(other, first)},
 		}
+	}
+	if coming := c.coming(e); coming != "" {
+		facts["coming"] = coming
 	}
 	from := max(0, len(t.turns)-turnsShown)
 	turns := drawTurns(t.turns[from:])
@@ -119,7 +127,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	if p := c.project; p.Branch != "" {
 		status["repository"] = fields{"path": p.Folder, "branch": p.Branch, "dirty": p.Dirty, "added": p.Added, "removed": p.Removed, "pullRequest": p.PullRequest}
 	}
-	if last := t.last(); last != nil && !last.started.IsZero() {
+	if last := t.last(); last != nil && !last.started.IsZero() && (r != nil || !last.untimed) {
 		turn := fields{"startedAt": stamp(last.started)}
 		if r == nil && !last.finished.IsZero() {
 			turn["endedAt"] = stamp(last.finished)
@@ -207,7 +215,31 @@ func (c *Chat) drawMode(t *talk, e Engine) fields {
 	return fields{"current": current, "chosenBy": chosenBy(t.modes[e.ID].next), "options": options}
 }
 
+// coming says why the models of an engine are not known yet; empty when they are, or
+// when nobody asks for them now. It needs mu.
+func (c *Chat) coming(e Engine) string {
+	if e.Models != nil {
+		return ""
+	}
+	if e.Coming != "" || !c.looking {
+		return e.Coming
+	}
+	return "Marshal is asking the engine for them. The first time this can take a minute."
+}
+
+// levelsOf are the thinking levels of a model; nil while the models are not known.
+func levelsOf(e Engine, m Model) []fields {
+	if e.Models == nil && m.Efforts == nil {
+		return nil
+	}
+	return effortOptions(m)
+}
+
+// modelOptions is nil while the models are not known.
 func modelOptions(e Engine) []fields {
+	if e.Models == nil {
+		return nil
+	}
 	out := []fields{}
 	for _, m := range e.Models {
 		one := fields{"id": m.ID, "name": m.Name, "meaning": m.Meaning}
@@ -304,10 +336,17 @@ func drawTurns(turns []*turn) []map[string]any {
 		if r.facts.Model != "" {
 			t["model"] = r.facts.Model
 		}
+		// The engine's word for its default does not say which model answered.
+		if r.real != "" && (r.facts.Model == "" || r.facts.Model == r.model || strings.HasPrefix(strings.ToLower(r.facts.Model), "default")) {
+			t["model"] = r.real
+		}
+		if r.thinking {
+			t["thinking"] = true
+		}
 		if !r.started.IsZero() {
 			t["startedAt"] = stamp(r.started)
 		}
-		if !r.finished.IsZero() {
+		if !r.finished.IsZero() && !r.untimed {
 			t["finishedAt"] = stamp(r.finished)
 		}
 		if r.facts.TokensIn > 0 {

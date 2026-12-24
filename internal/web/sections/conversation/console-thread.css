@@ -85,6 +85,7 @@
   overflow-x: auto;
 }
 .console-thread .ct-body strong { font-weight: 650; }
+.console-thread .ct-head { margin: 14px 0 4px; font: 650 1em/1.45 var(--sans); }
 .console-thread .ct-items { margin: 10px 0; padding: 0; list-style: none; }
 .console-thread .ct-items li { display: flex; gap: 9px; }
 .console-thread .ct-items li + li { margin-top: 5px; }

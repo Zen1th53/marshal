@@ -49,6 +49,7 @@
 #console-shell .pl-read strong { font-weight:650; }
 #console-shell .pl-read .rd-code { padding:1px 5px; border-radius:4px; background:color-mix(in oklab,var(--text) 8%,transparent); font:.88em/1.5 var(--mono); }
 #console-shell .pl-read .rd-block { margin:10px 0; padding:10px 12px; border-radius:6px; background:color-mix(in oklab,var(--text) 6%,transparent); font:13px/1.55 var(--mono); white-space:pre; overflow-x:auto; }
+#console-shell .pl-read .rd-head { margin:14px 0 4px; padding:0; border:0; color:inherit; font:650 1em/1.45 var(--sans); letter-spacing:0; text-transform:none; }
 #console-shell .pl-read .rd-items { margin:10px 0; padding:0; list-style:none; }
 #console-shell .pl-read .rd-items li { display:flex; gap:9px; margin:0; padding:0; border:0; }
 #console-shell .pl-read .rd-items li + li { margin-top:5px; }

@@ -11,7 +11,8 @@
 //   pane.dispose();      // on leaving the view
 //
 // One timer moves the countdowns, second by second, on the page's own clock. The
-// engines are asked for their limits only by a press here. This computer is
+// engines are asked for their limits by a press here, and once when the page is
+// opened with a reading that is over a minute old. This computer is
 // measured every five seconds while its page is open.
 import { renderHealth } from "./console-health.js";
 
@@ -51,6 +52,8 @@ export function mountConsoleHealth(slot, view, controller = {}) {
     const first = !source;
     source = frame;
     if (first && view === "host") measure();
+    const place = frame.places?.limits, newest = Math.max(0, ...(frame.limits || []).map(q => Date.parse(q.readAt) || 0));
+    if (first && view === "limits" && place?.ready && !place.reading && now - newest > 60000) controller.press?.(null, "limits", "refresh");
   }
 
   function tick(now = Date.now()) {

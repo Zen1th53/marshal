@@ -204,7 +204,7 @@ func (j *job) draw() map[string]any {
 		out["ended"] = j.ended
 	}
 	if j.question != nil {
-		out["question"] = map[string]any{"id": j.card, "text": j.question.Text, "reason": strings.TrimSpace(j.question.Reason), "choices": j.question.Choices}
+		out["question"] = map[string]any{"id": j.card, "text": j.question.Text, "plan": strings.TrimSpace(j.question.Plan), "reason": strings.TrimSpace(j.question.Reason), "choices": j.question.Choices}
 	}
 	return out
 }

@@ -291,6 +291,7 @@ type Question struct {
 	ID      string
 	Text    string
 	Reason  string // why the engine asks, in its own words; mostly empty
+	Plan    string // the plan it wants approved, whole, as Markdown; or empty
 	Choices []Choice
 }
 

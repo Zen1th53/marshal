@@ -960,7 +960,7 @@ export function architecture(root, actions = {}) {
     if (!job) return;
     if (job.state === "running") {
       const last = consoleAsk.title((job.steps || []).at(-1)?.title);
-      if (small) bandIn(host, "note", [job.part ? "Reading what happens in " + job.part : "The next revision is being drawn", job.progress || (job.thinking ? "Thinking" : last)].filter(Boolean).join(" · "), button("Stop", event => actions.stop(event.currentTarget), { "aria-label": job.part ? "Stop reading" : "Stop drawing" }));
+      if (small) bandIn(host, "note", [job.part ? "Reading what happens in " + job.part : "The next revision is being drawn", live.draws, job.progress || (job.thinking ? "Thinking" : last)].filter(Boolean).join(" · "), button("Stop", event => actions.stop(event.currentTarget), { "aria-label": job.part ? "Stop reading" : "Stop drawing" }));
       const q = job.question;
       if (q) bandIn(host, "stop", consoleAsk.read(q.text).lead, ...consoleAsk.show(q.text), ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
     } else if (job.state === "failed") {
@@ -989,7 +989,7 @@ export function architecture(root, actions = {}) {
     if (live.phase === "loading") say("Reading the architecture", "One moment.");
     else if (live.phase === "drawing") {
       const job = live.job || {};
-      say(job.progress || (job.thinking ? "Thinking" : "The architecture is being drawn"), "The Marshal reads the project and draws its parts. You accept the map before it counts.");
+      say(job.progress || (job.thinking ? "Thinking" : "The architecture is being drawn"), (live.draws || "The Marshal") + " reads the project and draws its parts. You accept the map before it counts.");
       const steps = element("ol", null, { class: "ca-steps", "aria-label": "What the Marshal did last" });
       for (const step of (job.steps || []).slice(-4).reverse()) steps.append(element("li", consoleAsk.title(step.title)));
       if (steps.children.length) scene.append(steps);
@@ -1003,6 +1003,7 @@ export function architecture(root, actions = {}) {
       say("No architecture yet", live.indexed === false ? "First the code is read, on this computer. Then the Marshal draws the parts and how they talk to each other." : "The Marshal draws the parts and how they talk to each other here, and waits for your Accept.");
       if (live.indexed === false && actions.index) scene.append(button("Read the code", event => actions.index(event.currentTarget), { "aria-label": "Read the code", class: "ca-accept" }));
       else if (actions.draft) scene.append(button("Draw it from the code", event => actions.draft(event.currentTarget), { "aria-label": "Draw it from the code", class: "ca-accept" }));
+      if (actions.draft && live.draws && live.indexed !== false) scene.append(element("p", live.draws + " draws it, as in the open conversation.", { class: "ca-muted" }));
       drawJob(scene, false);
     }
     graph.append(scene);
@@ -2376,7 +2377,7 @@ export function architecture(root, actions = {}) {
   }
 
   function drawReturn(host) {
-    host.append(element("h2", "What should be different"), element("p", "The Marshal reads it and draws the next revision. You accept it before it counts."));
+    host.append(element("h2", "What should be different"), element("p", (live.draws ? live.draws + ", as in the open conversation," : "The Marshal") + " reads it and draws the next revision. You accept it before it counts."));
     const text = element("textarea", null, { "aria-label": "What should be different", maxlength: 8000, rows: 5, placeholder: "What should be different?" });
     const send = button("Draw it anew", event => actions.comment(text.value.trim(), event.currentTarget), { "aria-label": "Draw it anew", class: "ca-accept" });
     const ready = () => { returnText = text.value; send.disabled = !text.value.trim(); };
@@ -2526,7 +2527,7 @@ export function architecture(root, actions = {}) {
     if (snapshot.selected || !(actions.readPart || actions.inside)) return;
     const said = element("p", "", { class: "ca-muted", role: "status" }), again = actions.readPart && button("Read what happens in it", event => actions.readPart(id, nameOf(id), event.currentTarget), { "aria-label": "Read what happens in " + nameOf(id), class: "ca-quiet ca-small-btn" });
     if (again) again.disabled = live.job?.state === "running";
-    host.append(said, ...(again ? [again] : []));
+    host.append(said, ...(again ? [again] : []), ...(again && live.reads ? [element("p", live.reads + " reads it, as in the open conversation.", { class: "ca-muted" })] : []));
     actions.inside?.(id).then(d => {
       if (d?.status !== "done") return;
       said.textContent = !d.read ? "No engine has read yet what happens in it." :

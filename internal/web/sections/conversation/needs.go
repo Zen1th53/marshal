@@ -94,6 +94,9 @@ type Needs struct {
 	// with the ID of a kept turn, with what was said before that turn. The other one
 	// stays as it is. Nil: neither is offered.
 	Copy func(conversation, before string) (Copied, error)
+	// GoesOn tells that of a kept conversation when it is opened; false when it is not
+	// known. Nil: the last turn says it, and in one without a turn nothing does.
+	GoesOn func(conversation string) (GoesOn, bool)
 	// Elsewhere looks for the talks that the user had with the engines themselves in
 	// this folder, the newest first, with a sentence for each thing that is missing.
 	// It is asked only on a press and can take a while. Nil: it is not offered.
@@ -113,6 +116,16 @@ type Copied struct {
 	ID    string // for Open
 	Text  string
 	Files []File
+	// GoesOn is what the new conversation goes on with. The page needs it when the
+	// first one is not open; of the open one it keeps what stands in the message box.
+	GoesOn GoesOn
+}
+
+// GoesOn is what the next message of a conversation goes out with. An empty Engine
+// says that nothing is known.
+type GoesOn struct {
+	Engine, Model, Effort string // their IDs
+	Mode                  string // the ID of the permission mode
 }
 
 // Talk is a conversation with an engine outside Marshal.
@@ -221,9 +234,11 @@ type Event struct {
 	Question     Question
 	Facts        Facts
 	Stopped      bool
-	Button       Button
-	Mode         string // the ID of a permission mode
-	Commands     []Command
+	// EndedByMarshal is with Stopped, as in Turn: Marshal, or the window that sent the message, ended.
+	EndedByMarshal bool
+	Button         Button
+	Mode           string // the ID of a permission mode
+	Commands       []Command
 	// Until comes with Failed and FailedWithButton when a limit of the engine was
 	// reached: then it is over. The message goes out again after it by itself.
 	Until time.Time
@@ -296,9 +311,15 @@ type Activity struct {
 
 // Question is answered with one press on one of its choices.
 type Question struct {
-	ID      string
-	Text    string
-	Reason  string // why the engine asks, in its own words; mostly empty
+	ID     string
+	Text   string
+	Reason string // why the engine asks, in its own words; mostly empty
+	// Plan is the plan that the question wants approved, whole and with its line
+	// breaks, as Markdown; Text is then only its first line. Empty: it is no plan, or
+	// it stands in Text.
+	Plan string
+	// At is when the engine asked. Zero: when the event came here.
+	At      time.Time
 	Choices []Choice
 	Answer  string // in a kept turn: the ID of the pressed choice
 	Words   string // in a kept turn: what the user wrote with it
@@ -369,6 +390,9 @@ type Turn struct {
 	Steps   []Step  // as they were told last
 	Facts   Facts
 	CutOff  bool // Marshal closed before the reply came, and nobody has decided about it yet
+	// EndedByMarshal says that Marshal ended before the reply did. Unlike CutOff it stays so
+	// after the user has decided. Without it such a turn reads as stopped by the user.
+	EndedByMarshal bool
 }
 
 // Part is a piece of a kept reply. One field is set.
@@ -384,8 +408,11 @@ type Part struct {
 // "antigravity" (also as "agy") and "opencode" with their own names.
 type Engine struct {
 	ID     string
-	Model  string // the model it uses when none is chosen, when known
-	Models []Model
+	Model  string  // the model it uses when none is chosen, when known
+	Models []Model // nil while they are not known
+	// Coming says in one sentence what is done before the engine can tell its models,
+	// such as that its connection is being installed. Empty when nothing is.
+	Coming string
 	// Modes are its own permission modes, in its order and in its own words. Nil
 	// while they are not known: then none is shown.
 	Modes []Mode

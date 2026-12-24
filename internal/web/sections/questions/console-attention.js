@@ -17,6 +17,7 @@
 // mountNotify(menu) adds the "Notify me" switch. Optional
 // controller.reveal() brings the card's view to the front.
 import "./console-ask.js";
+import "./console-reading.js";
 import {diffView} from "./console-diff.js";
 import {engineName} from "./console-engines.js";
 
@@ -150,7 +151,9 @@ export function createAttention(root, controller) {
     const merge = attention.kind === "decision" && frame.decision?.kind === "adapter" && rows.slice(1).find(line =>
       line !== unmatched && !observed.has(line) && mergeOffer(frame, line, "", controller).cap);
     for (const key of observed.keys()) if (!rows.includes(key)) observed.delete(key);
-    for (const key of rows) if (key && !observed.has(key)) observed.set(key, performance.now());
+    // A question that Marshal dates has waited since then, not since the page opened.
+    const waited = attention.kind === "decision" && Date.parse(frame.now) - Date.parse(frame.decision?.since);
+    for (const key of rows) if (key && !observed.has(key)) observed.set(key, performance.now() - (key === primary.key && waited > 0 ? waited : 0));
     if (ticker == null && typeof setInterval === "function") {
       ticker = setInterval(() => current?.tick(), 1000);
       watch = setInterval(() => { if (!doc.hidden) current?.steady(); }, 100);
@@ -589,7 +592,7 @@ export function createAttention(root, controller) {
       }
       const row = element("div", "ca-send");
       note.append(row);
-      const submit = button(row, (action.why || (reason ? "Deny with this reason" : confirm?.label)) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
+      const submit = button(row, (action.why && action.why + ", with these words" || (reason ? "Deny with this reason" : confirm?.label)) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
         const text = input?.value || "";
         if ((action.changes || action.why) && !text.trim()) {
           message(prompt);
@@ -599,6 +602,12 @@ export function createAttention(root, controller) {
         submitAction(action, b, confirm ? {confirmed: true, text} :
           edit ? {line: chosen, text} : back ? {reason: text} : {text});
       }, true);
+      // As in the message box: Enter sends, and with Shift it is a new line.
+      if (action.why) input.onkeydown = e => {
+        if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.repeat) return;
+        e.preventDefault();
+        submit.click();
+      };
       button(row, "Cancel", cancel);
       (input || submit).focus();
     }
@@ -623,6 +632,8 @@ export function createAttention(root, controller) {
       if (performance.now() < readyAt) return;
       if (action.open) action.open();
       else if (action.edit) openEditor(action);
+      // A No beside the written words means them too.
+      else if (action.choice?.no && editor?.action.why && editor.input.value.trim()) submitAction(action, action.button, {text: editor.input.value});
       else submitAction(action, action.button);
     }
     // The way to the changes is no answer: it stands apart, at the end of the
@@ -1101,7 +1112,7 @@ function selection(f, kind, review, controller) {
     const inTitle = question?.text && !question.label && !question.key && !question.note;
     if (inTitle) {
       // The title says what is asked. The command or the changed lines stand under it.
-      const ask = consoleAsk.read(question.text);
+      const ask = consoleAsk.read(question.text, question.plan);
       title = ask.lead;
       if (title !== question.text) asked = ask;
     }

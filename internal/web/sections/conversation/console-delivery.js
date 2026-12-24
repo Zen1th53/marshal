@@ -59,6 +59,14 @@ function createConsoleDelivery(thread, host) {
     }
   }
 
+  // What a press came to is read once, and then it goes by itself. Words that can
+  // be copied stay.
+  let fading;
+  function fade() {
+    clearTimeout(fading);
+    fading = setTimeout(() => { if (!busy && !going && !editing?.gone && !said.firstElementChild) said.textContent = ""; }, 12000);
+  }
+
   async function act(body) {
     if (busy || !online) return null;
     busy = true;
@@ -69,6 +77,7 @@ function createConsoleDelivery(thread, host) {
     busy = false;
     if (disposed) return null;
     if (from === conversation) said.textContent = answer.text || "";
+    fade();
     draw(true);
     return from === conversation ? answer : null;
   }
@@ -141,6 +150,7 @@ function createConsoleDelivery(thread, host) {
       copy.value = read.message;
       said.append(copy);
     }
+    fade();
   }
 
   function move(first, second) {
@@ -158,11 +168,16 @@ function createConsoleDelivery(thread, host) {
     editing.input.addEventListener("keydown", e => {
       if (e.key !== "Escape" || e.isComposing) return;
       e.preventDefault();
-      editing = null;
-      draw(true);
+      stopEditing();
     });
     draw(true);
     editing.input.focus();
+  }
+
+  function stopEditing() {
+    if (editing?.gone) said.textContent = "";
+    editing = null;
+    draw(true);
   }
 
   async function save() {
@@ -283,7 +298,7 @@ function createConsoleDelivery(thread, host) {
     }
     if (editing) {
       const box = make("div", "cc-row");
-      const keep = button("Save", save), leave = button("Cancel", () => { editing = null; draw(true); });
+      const keep = button("Save", save), leave = button("Cancel", stopEditing);
       keep.disabled = !!editing.gone;
       box.append(editing.input, keep, leave);
       rows.push(box);
@@ -382,6 +397,7 @@ function createConsoleDelivery(thread, host) {
 
   return {update, lost, goBack, openSessions, hasSessions: () => owner && online, dispose() {
     disposed = true;
+    clearTimeout(fading);
     observer?.disconnect();
     sessions?.close();
     above.remove();

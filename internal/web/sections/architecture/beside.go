@@ -16,6 +16,8 @@ type Around struct {
 	Said func() any
 	// Order gives work at a place to a worker. Nil: it is not offered.
 	Order func(title, do string, who Builder) any
+	// Leads is who answers in the open conversation; that one draws the map too.
+	Leads func() Builder
 }
 
 // place names what was chosen, as the page knows it.
@@ -38,6 +40,14 @@ func (p *Page) hand(q request, order bool) any {
 		return refused(errors.New(why))
 	}
 	return fields{"status": "done"}
+}
+
+// leads needs mu not to be held.
+func (p *Page) leads() Builder {
+	if p.around.Leads == nil {
+		return Builder{}
+	}
+	return p.around.Leads()
 }
 
 // builder is whom the user named for this work, or else for the part.
