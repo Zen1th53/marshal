@@ -18,18 +18,19 @@ type state struct {
 type entry struct {
 	data []byte
 	from choices.From
-	lost bool // it could not be read, so data is only the safe value
+	lost bool   // it could not be read, so data is only the safe value
+	note string // says that and what counts instead; also for a damaged record
 }
 
 func (h *Head) look() (state, error) {
 	var problem error
 	now := state{h.line, map[string]entry{}}
 	for _, id := range choices.IDs() {
-		data, from, err := h.box.Value(id)
+		data, from, note, err := h.box.Look(id)
 		if err != nil {
 			problem = err
 		}
-		now.of[id] = entry{data, from, err != nil}
+		now.of[id] = entry{data, from, err != nil, note}
 	}
 	return now, problem
 }
@@ -67,6 +68,11 @@ func (s state) values() Values {
 	}
 	for engine, chosen := range choices.ReadAllowed(s.of[choices.Permissions].data) {
 		put(&v.Permissions, engine, chosen.Mode)
+	}
+	for _, id := range choices.IDs() {
+		if note := s.of[id].note; note != "" {
+			v.Unread = append(v.Unread, Unread{id, note})
+		}
 	}
 	v.PermissionsUnknown = s.of[choices.Permissions].lost
 	if accounts := each(choices.Accounts); len(accounts) > 0 {
