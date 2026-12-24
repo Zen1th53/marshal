@@ -153,6 +153,10 @@ func TestEveryLaunchIsKeptFromRoot(t *testing.T) {
 						if !slices.Contains(MarshalProviders(), provider) {
 							return // this edition has no such reviewer
 						}
+						if !directConnections && (provider == "claude" || provider == "codex") {
+							check(t, key, adapterReviewerLaunch(t, provider))
+							return
+						}
 						check(t, key, reviewerLaunch(t, provider))
 						return
 					}
@@ -171,6 +175,13 @@ func TestEveryLaunchIsKeptFromRoot(t *testing.T) {
 					l := HostLaunch{Provider: provider, Role: role, Args: preparedArgs(provider, root, role, e == hostEditionGoverned, false), root: root, dir: root}
 					if err := cell.prepare(&l); err != nil {
 						t.Fatal(err)
+					}
+					if !directConnections && (provider == "claude" || provider == "codex") {
+						if e == edition { // this build has no way to start the other one
+							l.Args = preparedArgs(provider, root, role, false, false)
+							check(t, key, adapterRootLaunch(t, l, func() bool { return held }))
+						}
+						return
 					}
 					started := false
 					runner := &startRunner{look: func(dir string, args, env []string) {

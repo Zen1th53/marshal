@@ -28,8 +28,12 @@ func overAdapters(provider string, base adapter.ProcessRunner, tell func(line st
 	return adapterRunner{base, &workerRoutes{provider: provider, tell: tell}}
 }
 
-// asksModel reports whether a command line of the provider starts a model.
+// asksModel reports whether a command line of the provider starts a model. The
+// help of a subcommand does not.
 func asksModel(provider string, args []string) bool {
+	if len(args) > 0 && args[len(args)-1] == "--help" {
+		return false
+	}
 	if provider == "codex" {
 		return len(args) > 0 && args[0] == "exec"
 	}

@@ -51,24 +51,9 @@ func claudeOverACP(l HostLaunch) (bridgedLaunch, error) {
 		// Without its name the adapter would use a Claude Code of its own.
 		return bridgedLaunch{}, errors.New("the installed Claude Code was not found")
 	}
-	if len(l.Settings) > 0 {
-		return bridgedLaunch{}, notCarried("the launch setting " + chattransport.OneLine(l.Settings[0], 80))
-	}
-	o := acp.ClaudeOptions{Version: buildversion.Version, Model: l.Model, Instructions: l.Instructions, MCPServers: l.servers(),
-		Folders: slices.Clone(l.Folders), Deny: slices.Concat(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules())}
-	args := l.Args
-	if l.Role == HostRoleMarshal {
-		var err error
-		if args, err = claudeMarshalArgsOverACP(&o, args); err != nil {
-			return bridgedLaunch{}, err
-		}
-	}
-	if err := claudeArgsOverACP(&o, args); err != nil {
+	o, err := claudeOptionsFor(l)
+	if err != nil {
 		return bridgedLaunch{}, err
-	}
-	if o.Model == "" {
-		// Claude Code's own default can be Fable, which only the owner names.
-		o.Model = roleDefaultModel(string(HostRoleSession), "claude", providers.Catalog{})
 	}
 	made := bridgedLaunch{Env: claudeEnvOverACP(l), Open: func(d chattransport.DriverOptions) (chattransport.SessionDriver, error) {
 		return acp.NewClaude(o, d)
@@ -82,6 +67,30 @@ func claudeOverACP(l HostLaunch) (bridgedLaunch, error) {
 		}
 	}
 	return made, nil
+}
+
+// claudeOptionsFor is what the session of a launch is opened with.
+func claudeOptionsFor(l HostLaunch) (acp.ClaudeOptions, error) {
+	if len(l.Settings) > 0 {
+		return acp.ClaudeOptions{}, notCarried("the launch setting " + chattransport.OneLine(l.Settings[0], 80))
+	}
+	o := acp.ClaudeOptions{Version: buildversion.Version, Model: l.Model, Instructions: l.Instructions, MCPServers: l.servers(),
+		Folders: slices.Clone(l.Folders), Deny: slices.Concat(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules())}
+	args := l.Args
+	if l.Role == HostRoleMarshal {
+		var err error
+		if args, err = claudeMarshalArgsOverACP(&o, args); err != nil {
+			return acp.ClaudeOptions{}, err
+		}
+	}
+	if err := claudeArgsOverACP(&o, args); err != nil {
+		return acp.ClaudeOptions{}, err
+	}
+	if o.Model == "" {
+		// Claude Code's own default can be Fable, which only the owner names.
+		o.Model = roleDefaultModel(string(HostRoleSession), "claude", providers.Catalog{})
+	}
+	return o, nil
 }
 
 // claudeMarshalArgsOverACP takes from the Marshal's launch what only that has:

@@ -128,6 +128,9 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 					if wall := edition == hostEditionGoverned && role == HostRoleMarshal && provider == "agy"; cell.wall != wall {
 						t.Errorf("behind the wall: %v", cell.wall)
 					}
+					if !directConnections && (provider == "claude" || provider == "codex") {
+						return // what its adapter gets is tested in host_acp_claude_test.go and host_acp_codex_test.go
+					}
 					l := HostLaunch{Provider: provider, Role: role, Args: preparedArgs(provider, root, role, edition == hostEditionGoverned, false), root: root, dir: root}
 					got, dir := launchOptions(t, cell, l)
 					if cell.confined != nil {
@@ -218,13 +221,17 @@ func TestFreeMarshalKeepsTheOwnersRules(t *testing.T) {
 	t.Setenv("MARSHAL_CODEX_TRUST_PROFILE", "")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	root := t.TempDir()
-	got, _ := launchOptions(t, cell, HostLaunch{Provider: "codex", Role: HostRoleMarshal, Free: true, root: root, dir: root, Args: []string{"-m", "some-model", "-a", "untrusted", "-p", "marshal-trust-1"}})
+	l := HostLaunch{Provider: "codex", Role: HostRoleMarshal, Free: true, root: root, dir: root, Args: []string{"-m", "some-model", "-a", "untrusted", "-p", "marshal-trust-1"}}
 	want := []string{"app-server", "-c", `model="some-model"`, "-c", `approval_policy="untrusted"`}
 	if trusted := trustedByThisBuild(root); trusted != nil {
 		want = slices.Concat(want, codexSandboxOptions("workspace-write", false, "[]", false), trusted)
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("%q", got)
+	if directConnections {
+		if got, _ := launchOptions(t, cell, l); !slices.Equal(got, want) {
+			t.Errorf("%q", got)
+		}
+	} else if err := cell.prepare(&l); err != nil || !slices.Equal(l.Args, want[1:]) {
+		t.Errorf("%q, %v", l.Args, err)
 	}
 	// Codex reads Marshal's rule against commands as root only in a trusted project.
 	if trust := codexTrust("/a/b.c \"d"); !strings.HasPrefix(trust, `projects={"/a/b.c \"d"={trust_level="trusted"}`) {

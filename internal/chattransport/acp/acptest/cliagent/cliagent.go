@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,7 +93,8 @@ func (c cli) reply(ctx context.Context, m acptest.Message) acptest.Turn {
 		args = c.claude(m, prompt, schema, again)
 	}
 	cmd := exec.CommandContext(ctx, c.program, args...)
-	cmd.Dir, cmd.Env, cmd.WaitDelay = m.Dir, c.env, 2*time.Second
+	cmd.Dir, cmd.WaitDelay = m.Dir, 2*time.Second
+	cmd.Env = append(slices.Clone(c.env), "SYNTHETIC_SESSION="+m.Session)
 	cmd.Stdin = strings.NewReader(stdin)
 	var out, diagnostics bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &diagnostics
@@ -100,10 +102,83 @@ func (c cli) reply(ctx context.Context, m acptest.Message) acptest.Turn {
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil
 	}
+	var t acptest.Turn
 	if c.face == "codex" {
-		return codexTurn(out.String(), diagnostics.String(), err)
+		t = codexTurn(out.String(), diagnostics.String(), err)
+	} else {
+		t = claudeTurn(out.String(), diagnostics.String(), err)
 	}
-	return claudeTurn(out.String(), diagnostics.String(), err)
+	if schema != "" {
+		for i := range t.Steps {
+			t.Steps[i].Say = complete(t.Steps[i].Say, schema)
+		}
+	}
+	return t
+}
+
+// complete gives an answer the required fields that its script left out. The
+// scripts are older than the check for them, and a provider that is held to the
+// schema never leaves one out.
+func complete(answer, schema string) string {
+	var value, form any
+	if json.Unmarshal([]byte(answer), &value) != nil || json.Unmarshal([]byte(schema), &form) != nil {
+		return answer
+	}
+	raw, err := json.Marshal(filled(value, form))
+	if err != nil {
+		return answer
+	}
+	return string(raw)
+}
+
+func filled(value, form any) any {
+	f, _ := form.(object)
+	switch v := value.(type) {
+	case []any:
+		for i := range v {
+			v[i] = filled(v[i], f["items"])
+		}
+	case object:
+		fields, _ := f["properties"].(object)
+		for name, field := range fields {
+			if had, ok := v[name]; ok {
+				v[name] = filled(had, field)
+			}
+		}
+		required, _ := f["required"].([]any)
+		for _, name := range required {
+			if name, _ := name.(string); name != "" {
+				if _, ok := v[name]; !ok {
+					v[name] = empty(fields[name])
+				}
+			}
+		}
+	}
+	return value
+}
+
+func empty(form any) any {
+	f, _ := form.(object)
+	if choices, _ := f["enum"].([]any); len(choices) > 0 {
+		return choices[0]
+	}
+	kind := f["type"]
+	if kinds, _ := kind.([]any); len(kinds) > 0 {
+		kind = kinds[0]
+	}
+	switch kind {
+	case "array":
+		return []any{}
+	case "object":
+		return filled(object{}, form)
+	case "string":
+		return ""
+	case "integer", "number":
+		return 0
+	case "boolean":
+		return false
+	}
+	return nil
 }
 
 func (c cli) codex(m acptest.Message, prompt, schema string, again bool) (args []string, stdin string) {

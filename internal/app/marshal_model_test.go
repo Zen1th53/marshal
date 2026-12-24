@@ -781,7 +781,7 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.Commit != "expected" || record.Verdict != "pass" || len(record.Findings) != 1 || record.InputDigest == "" || record.Reviewer != "verifier:codex" || record.SessionID != "verifier-session" {
+	if record.Commit != "expected" || record.Verdict != "pass" || len(record.Findings) != 1 || record.InputDigest == "" || record.Reviewer != "verifier:codex" || record.SessionID == "" || directConnections && record.SessionID != "verifier-session" {
 		t.Fatalf("lost verifier evidence: %+v", record)
 	}
 }

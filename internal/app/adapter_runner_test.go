@@ -123,3 +123,19 @@ func TestProviderClientsAskOverTheAdapter(t *testing.T) {
 		})
 	}
 }
+
+// Reading the help of the installed program starts no model, so it is not a
+// matter of the adapter.
+func TestHelpIsReadFromTheProgramItself(t *testing.T) {
+	for _, c := range []struct {
+		provider, line string
+		asks           bool
+	}{
+		{"codex", "exec --help", false}, {"codex", "exec resume --help", false}, {"codex", "--version", false}, {"codex", "exec --json -", true},
+		{"claude", "--help", false}, {"claude", "-p hello", true},
+	} {
+		if got := asksModel(c.provider, strings.Fields(c.line)); got != c.asks {
+			t.Errorf("%s %s: %v", c.provider, c.line, got)
+		}
+	}
+}

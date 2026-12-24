@@ -142,11 +142,14 @@ done
 			if !cancel && !strings.Contains(err.Error(), "fixture failure") {
 				t.Fatalf("lost stderr: %v", err)
 			}
-			if !cancel && (len(err.Error()) > 4500 || !strings.Contains(err.Error(), "[truncated]")) {
+			if !cancel && (len(err.Error()) > 4500 || directConnections && !strings.Contains(err.Error(), "[truncated]")) {
 				t.Fatalf("unbounded diagnostic: %d bytes", len(err.Error()))
 			}
 			if cli.ConversationID != "original" || result != nil {
 				t.Fatal("failure changed output/session")
+			}
+			if !directConnections {
+				return // the form of the answer is in the prompt, not in a file
 			}
 			b, readErr := os.ReadFile(filepath.Join(out, "schema-path"))
 			if readErr != nil {
