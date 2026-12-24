@@ -86,7 +86,8 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 	one.of, one.news = first(of, one.of), time.Now()
 	var texts []string
 	for _, c := range u.Content {
-		if text := c.text(); text != "" {
+		// Before the end a text is what the call is about, such as the work of a helper.
+		if text := c.text(); final && text != "" {
 			texts = append(texts, text)
 		}
 	}

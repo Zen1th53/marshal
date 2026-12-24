@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/engines/session"
 )
 
 // twoAccounts gives the user a second Codex account beside the usual one.
@@ -95,6 +97,15 @@ func TestSignIn(t *testing.T) {
 	if now, failed := h.Check(context.Background(), "codex", "", nil); failed != nil || now.SignIn != SignedOut || now.Checked.IsZero() {
 		t.Fatalf("%+v, %+v", now, failed)
 	}
+	if _, failed := h.SignIn(context.Background(), "claude", ""); failed == nil || failed.Button == nil || failed.Button.SignIn != "" {
+		t.Errorf("Claude Code has no sign-in without a terminal: %+v", failed)
+	}
+	if !session.SignsIn("codex") {
+		if _, failed := h.SignIn(context.Background(), "codex", ""); failed == nil || failed.Button == nil {
+			t.Errorf("no way to sign in is shown: %+v", failed)
+		}
+		return
+	}
 	now, failed := h.SignIn(context.Background(), "codex", "")
 	if failed != nil || now.SignIn != SignedIn || now.Plan != "Plus" || !slices.Contains(last.chosen, "sign-in=chat-gpt") {
 		t.Errorf("%+v, %+v, %q", now, failed, last.chosen)
@@ -105,9 +116,6 @@ func TestSignIn(t *testing.T) {
 	time.AfterFunc(50*time.Millisecond, cancel)
 	if _, failed := h.SignIn(ctx, "codex", ""); failed == nil || failed.Text != "You stopped the sign-in." || last.stops.Load() == 0 {
 		t.Errorf("%+v", failed)
-	}
-	if _, failed := h.SignIn(context.Background(), "claude", ""); failed == nil || failed.Button == nil || failed.Button.SignIn != "" {
-		t.Errorf("Claude Code has no sign-in without a terminal: %+v", failed)
 	}
 }
 
@@ -140,7 +148,10 @@ func TestWhyItFailed(t *testing.T) {
 	if of(h, "codex")[0].Full {
 		t.Error("an account that answers is still called full")
 	}
-	if out = last(-32000, "Authentication required", nil); out.Button == nil || out.Button.SignIn != "codex" || out.Limit.Reached {
+	if out = last(-32003, "Quota exceeded", object{"poolId": "a_model"}); !out.Limit.Reached || !out.Limit.Model || of(h, "codex")[0].Full {
+		t.Errorf("the limit of one model counts for the account: %+v", out)
+	}
+	if out = last(-32000, "Authentication required", nil); out.Button == nil || (out.Button.SignIn == "codex") != session.SignsIn("codex") || out.Limit.Reached {
 		t.Errorf("%+v", out)
 	}
 	if out = last(-32603, "Internal error", object{"details": "bad key sk-proj-abcdefghij0123456789 given"}); strings.Contains(out.Text, "abcdef") || !strings.Contains(out.Text, "bad key") {

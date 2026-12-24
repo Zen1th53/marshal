@@ -81,6 +81,27 @@ func TestHelper(t *testing.T) {
 	}
 }
 
+// What a call is about is not what it printed, nor why it ended.
+func TestSilentCall(t *testing.T) {
+	h, _ := headWith(t, "claude", func(f *fake, stop <-chan struct{}) object {
+		about := []object{{"type": "content", "content": object{"type": "text", "text": "Tidy up"}}}
+		f.update("tool_call", object{"toolCallId": "c1", "title": "true", "kind": "execute", "status": "pending", "rawInput": object{"command": "true"}, "content": about})
+		f.update("tool_call_update", object{"toolCallId": "c1", "status": "completed"})
+		f.update("tool_call", object{"toolCallId": "h1", "title": "Look", "status": "pending", "rawInput": object{"prompt": "Tidy up"}, "content": about, "_meta": object{"claudeCode": object{"toolName": "Agent"}}})
+		<-stop
+		return object{"stopReason": "cancelled"}
+	})
+	s := start(t, h, "claude")
+	for e := range h.Send(context.Background(), s, Message{Text: "Go."}) {
+		if e.Activity.Output != "" || e.Activity.Why != "" {
+			t.Errorf("%+v", e.Activity)
+		}
+		if e.Activity.ID == "h1" && e.Activity.State == Started {
+			h.Cancel(s)
+		}
+	}
+}
+
 // The user's words go with a no, also where the engine goes on by itself, and answer a
 // question that has nothing to choose from.
 func TestAnswerWith(t *testing.T) {
@@ -89,21 +110,32 @@ func TestAnswerWith(t *testing.T) {
 			f.ask("session/request_permission", object{"toolCall": object{"toolCallId": "c1", "kind": "execute", "rawInput": object{"command": "rm a"}}, "options": []object{
 				{"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "no", "name": "No", "kind": "reject_once"}}})
 			f.text("agent_message_chunk", "m1", "Fine.")
+			pick := func(title string) object {
+				return object{"type": "string", "title": title, "oneOf": []object{{"const": "a", "title": "A"}}}
+			}
+			f.ask("elicitation/create", object{"mode": "form", "message": "Choose.", "requestedSchema": object{"properties": object{"q1": pick("First"), "q2": pick("Second")}}})
 			f.ask("elicitation/create", object{"mode": "form", "message": "Which name?", "requestedSchema": object{"properties": object{"name": object{"type": "string"}}}})
 		}
 		return object{"stopReason": "end_turn"}
 	})
 	s := start(t, h, "claude")
-	words := []string{"Keep that file.", "Call it b."}
+	words := []string{"Keep that file.", "But not today.", "", "Call it b."}
 	for e := range h.Send(context.Background(), s, Message{Text: "Go."}) {
 		if e.Kind == KindQuestion {
-			if failed := h.AnswerWith(s, e.Question.ID, e.Question.Choices[len(e.Question.Choices)-1].ID, words[0]); failed != nil {
+			choice := e.Question.Choices[len(e.Question.Choices)-1]
+			if e.Question.Choices[0].Label == "A" {
+				choice = e.Question.Choices[0]
+			}
+			if failed := h.AnswerWith(s, e.Question.ID, choice.ID, words[0]); failed != nil {
 				t.Fatal(failed.Text)
 			}
 			words = words[1:]
 		}
 	}
-	if len(f.told) != 2 || !strings.Contains(f.told[1], `about "Run rm a": Keep that file.`) || !strings.Contains(f.told[1], "about your question: Call it b.") {
+	if len(words) != 0 || !strings.Contains(f.told[len(f.told)-1], "First\": But not today.") {
+		t.Errorf("words to one question of several: %q, %q", words, f.told)
+	}
+	if len(f.told) != 2 || !strings.Contains(f.told[1], `about "Run rm a": Keep that file.`) || !strings.Contains(f.told[1], `about "Which name?": Call it b.`) {
 		t.Errorf("%q", f.told)
 	}
 }

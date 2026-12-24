@@ -105,9 +105,10 @@ func (h *Head) signed(who key, in bool, a *session.Account) {
 	}
 }
 
-// usedUp keeps that an engine refused a message because of a limit.
+// usedUp keeps that an engine refused a message because of a limit of the account. That
+// of one model leaves room for the others.
 func (h *Head) usedUp(who key, l session.Limit) {
-	if !l.Reached {
+	if !l.Reached || !limits.Whole(l.Pool) {
 		return
 	}
 	h.mu.Lock()

@@ -2,6 +2,7 @@ package limits
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,12 @@ type Limit struct {
 	Used   float64       // percent
 	Window time.Duration // 0 is not known
 	Resets time.Time     // zero is not known
+}
+
+// Whole reports whether a pool, by the engine's own code, is for everything that the
+// account does, and not for one model. An engine that names none means the account.
+func Whole(pool string) bool {
+	return slices.Contains([]string{"", "codex", "plan", "credits", "extra_usage"}, pool)
 }
 
 // Read reads the answer to quota/status. Windows whose use the engine does not tell

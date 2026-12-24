@@ -136,7 +136,7 @@ func spokenLimit(said string, now time.Time) (resets time.Time, ok bool) {
 	wait := time.Duration(0)
 	for _, part := range oneSpan.FindAllStringSubmatch(found[1], -1) {
 		n, err := strconv.Atoi(part[1])
-		if err != nil || n > 100_000 {
+		if err != nil || n > 10_000 {
 			return time.Time{}, true
 		}
 		wait += time.Duration(n) * map[string]time.Duration{"d": 24 * time.Hour, "h": time.Hour, "m": time.Minute, "s": time.Second}[strings.ToLower(part[2])]

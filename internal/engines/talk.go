@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines/adapters"
+	"github.com/Zen1th53/marshal/internal/engines/limits"
 	"github.com/Zen1th53/marshal/internal/engines/process"
 	"github.com/Zen1th53/marshal/internal/engines/session"
 )
@@ -235,7 +236,7 @@ func reached(l session.Limit, who key) LimitReached {
 	if !l.Reached {
 		return LimitReached{}
 	}
-	return LimitReached{Reached: true, Engine: who.engine, Account: who.account, Resets: l.Resets}
+	return LimitReached{Reached: true, Engine: who.engine, Account: who.account, Model: !limits.Whole(l.Pool), Resets: l.Resets}
 }
 
 func failure(err error, who key) *Failure {

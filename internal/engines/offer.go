@@ -31,7 +31,7 @@ type Engine struct {
 	Adapter string // the version of its installed adapter, "built-in", or ""; Open installs it
 	Tested  string // the version that this Marshal installs, or "built-in"
 	SignIn  SignIn // of the usual account; for the others see Head.Accounts
-	// SignsIn says that Head.SignIn can start its sign-in by one click.
+	// SignsIn says that Head.SignIn can start its sign-in by one click. On Linux none can.
 	SignsIn bool
 	// Leads marks the one engine that a new conversation starts with, when the
 	// user chose none.
@@ -114,6 +114,7 @@ type LimitReached struct {
 	Reached bool
 	Engine  string    // whose limit it is
 	Account string    // ID of an Account; empty for the usual one
+	Model   bool      // only a model or a group of models is used up, so another model can go on
 	Resets  time.Time // when it is free again; zero when the engine does not tell
 }
 

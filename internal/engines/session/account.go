@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"runtime"
 	"slices"
 	"time"
 
@@ -89,17 +90,21 @@ func (s *Session) TellsLimits() bool {
 // so that Order.Look is enough for them.
 func Early(engine string) bool { return kinds[engine].early }
 
+// browser says that a program can hand an address to the browser of the user and end.
+// On Linux the browser can become a child of the adapter: it would end with it, and it
+// does not find the screen in the few variables that the adapter gets.
+const browser = runtime.GOOS == "darwin"
+
 // SignsIn reports whether the adapter of an engine has a sign-in that it does by
-// itself, without a terminal.
-func SignsIn(engine string) bool { return len(kinds[engine].ways) > 0 }
+// itself on this computer, without a terminal.
+func SignsIn(engine string) bool { return browser && len(kinds[engine].ways) > 0 }
 
 // NoSignIn is what to tell instead when SignsIn is false, and nil when it is true.
 func NoSignIn(engine string) error {
-	k := kinds[engine]
-	if len(k.ways) > 0 {
+	if SignsIn(engine) {
 		return nil
 	}
-	return k.noSignIn()
+	return kinds[engine].noSignIn()
 }
 
 func (k kind) noSignIn() *Problem {

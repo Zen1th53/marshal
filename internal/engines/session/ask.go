@@ -207,7 +207,16 @@ func (s *Session) Answer(question, choice, words string) error {
 		return &Problem{Text: "This is not one of the answers to the question."}
 	}
 	delete(s.asks, question)
-	words = strings.TrimSpace(words)
+	if words = strings.TrimSpace(words); words != "" { // the protocol has no place for them in an answer
+		about := ""
+		if a.about != nil {
+			about = a.about.words(s.order.Folder)
+		} else {
+			about = oneLine(a.form.Questions[len(a.chosen)].Text, 200)
+		}
+		t.words = true
+		defer func() { t.noes = append(t.noes, "The user says about \""+about+"\": "+words) }()
+	}
 	reply := a.replies[i]
 	if a.form != nil && !a.no[i] {
 		if a.chosen = append(a.chosen, i); len(a.chosen) < len(a.form.Questions) {
@@ -231,14 +240,6 @@ func (s *Session) Answer(question, choice, words string) error {
 			t.left = true
 			t.noes = append(t.noes, "The user skipped your question.")
 		}
-	}
-	if words != "" { // the protocol has no place for them in an answer
-		t.words = true
-		about := "your question"
-		if a.about != nil {
-			about = "\"" + a.about.words(s.order.Folder) + "\""
-		}
-		t.noes = append(t.noes, "The user says about "+about+": "+words)
 	}
 	if a.about != nil && !t.refused {
 		a.about.runs = time.Now()
