@@ -175,6 +175,15 @@ func TestWorkerIsToldWhy(t *testing.T) {
 	s.did(did, "r1qn")
 	s.did(did, "r1: It rains.")
 	s.sees("▌ It rains.")
+	s.sees("[ Write to the worker ]")
+	s.post(func(w *window) { // the next question was faster than the words
+		k := w.at
+		w.question(k, k.turn, ask("early"))
+		w.add(k, screen.Entry{Kind: screen.You, Text: "And then"})
+	})
+	s.lastHas("Waiting for your answer")
+	s.tap("[ Yes ]")
+	s.did(did, "r1earlyy")
 	s.sees("→ No")
 	fails <- errors.New("this worker has ended")
 	stream <- ask("p")

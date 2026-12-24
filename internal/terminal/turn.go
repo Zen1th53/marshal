@@ -726,9 +726,13 @@ func (k *talk) saidInCard(sentence string) bool {
 
 // asking returns the card of a question that is still open, or nil.
 func (k *talk) asking() *screen.Entry {
-	for i := len(k.entries) - 1; i >= 0 && k.entries[i].Kind != screen.You; i-- {
-		if e := &k.entries[i]; e.Kind == screen.Question && e.Answer == "" {
+	for i := len(k.entries) - 1; i >= 0; i-- {
+		e := &k.entries[i]
+		if e.Kind == screen.Question && e.Answer == "" {
 			return e
+		}
+		if e.Kind == screen.You && (k.turn == nil || e.Key == k.turn.you) {
+			break // what the user has said since then, to the reply or to a worker, takes no question away
 		}
 	}
 	return nil
