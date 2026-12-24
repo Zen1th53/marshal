@@ -5,6 +5,7 @@ package project
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -127,5 +128,65 @@ func TestFolderThatCannotBeOpened(t *testing.T) {
 	}
 	if all, err := h.Recent(); err != nil || len(all) != 0 {
 		t.Errorf("remembered: %+v, %v", all, err)
+	}
+}
+
+// The journal says that a Marshal was killed, once, and nothing of one that closed.
+func TestKilledIsInTheJournal(t *testing.T) {
+	dir, folder := t.TempDir(), t.TempDir()
+	killed, other := openIn(t, dir, folder), openIn(t, dir, t.TempDir())
+	lines := func(p *Project) (texts []string) {
+		t.Helper()
+		all, err := p.LastLines(9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range all {
+			texts = append(texts, l.Text)
+		}
+		return texts
+	}
+	kill := func() {
+		t.Helper()
+		in, err := killed.Enter()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(in.entry.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Leave()
+		if err := os.WriteFile(in.entry.File, data, 0o600); err != nil { // there, and nobody holds it
+			t.Fatal(err)
+		}
+	}
+	if err := killed.Log(Line{Text: "A turn started."}); err != nil {
+		t.Fatal(err)
+	}
+	kill()
+	if got := lines(killed); len(got) != 1 {
+		t.Fatalf("before anybody looked: %q", got)
+	}
+	in, err := openIn(t, dir, folder).Enter() // the next start
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(killed); len(got) != 2 || !strings.Contains(got[1], "ended without closing") {
+		t.Fatalf("after the next start: %q", got)
+	}
+	in.Leave()
+
+	kill()
+	for range 2 { // a Marshal in another folder looks first
+		if _, err := other.Running(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := lines(killed); len(got) != 3 || !strings.Contains(got[2], "ended without closing") {
+		t.Errorf("found from another folder: %q", got)
+	}
+	if got := lines(other); len(got) != 0 {
+		t.Errorf("in the wrong journal: %q", got)
 	}
 }

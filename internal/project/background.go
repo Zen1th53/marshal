@@ -163,7 +163,7 @@ type Background struct {
 
 // Background finds the one that runs for this folder, and starts none.
 func (p *Project) Background() (b Background, found bool, err error) {
-	all, err := running.List(p.running)
+	all, err := running.List(p.running, p.cutOff)
 	for _, m := range all {
 		if m.Project == p.ID && m.Door != "" {
 			b, found = Background{Started: m.Started, Version: m.Version, Web: m.Web, door: m.Door}, true
