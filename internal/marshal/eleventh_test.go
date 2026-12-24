@@ -61,8 +61,13 @@ func TestModelsComeLate(t *testing.T) {
 func TestLateAnswerIsKept(t *testing.T) {
 	alone(t)
 	e := slow{&playedEngine{Head: engines.New()}, make(chan struct{}), new(atomic.Int32)}
-	r := beginWith(t, e, t.TempDir(), t.TempDir())
-	defer r.close()
+	whole := beginWith(t, e, t.TempDir(), t.TempDir())
+	defer whole.close()
+	// The page of a whole Marshal asks beside the test, so this one has no page and counts alone.
+	h := *whole.heads
+	e.asks = new(atomic.Int32)
+	h.engines = e
+	r := &root{heads: &h, opened: whole.opened, life: t.Context()}
 	if all, coming, err := r.offersSoon(t.Context()); err != nil || !coming || len(all) != 1 || all[0].models.Read {
 		t.Fatalf("not one that is asked: %+v %v %v", all, coming, err)
 	}
@@ -71,12 +76,11 @@ func TestLateAnswerIsKept(t *testing.T) {
 	r.asked.mu.Unlock()
 	close(e.may)
 	<-done
-	before := e.asks.Load()
 	if all, coming, err := r.offersSoon(t.Context()); err != nil || coming || len(all) != 1 || all[0].models.Usual != "opus" {
 		t.Fatalf("the answer is lost: %+v %v %v", all, coming, err)
 	}
-	if now := e.asks.Load(); now != before {
-		t.Fatalf("asked anew: %d times, then %d", before, now)
+	if n := e.asks.Load(); n != 1 {
+		t.Fatalf("asked %d times", n)
 	}
 }
 
