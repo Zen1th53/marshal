@@ -79,7 +79,7 @@ func (p *Project) TakeEarlier(ctx context.Context, m EarlierMap) (taken bool, er
 	if !m.Accepted.IsZero() {
 		why += ", accepted on " + m.Accepted.Format("2 January 2006")
 	}
-	r, err := p.book.Save(out, 0, why)
+	r, err := p.book.Save(out, 0, why, revisions.By{})
 	if errors.Is(err, ErrMapChanged) {
 		return false, nil // another window was faster
 	}

@@ -27,7 +27,9 @@ import (
 // Project is one opened project. It is safe for several goroutines.
 type Project struct {
 	folder, keep string
-	converse     func(context.Context, string) (<-chan Event, func(question, choice string) error) // or nil
+	converse     asking                                                                                    // or nil
+	converseWith func(context.Context, Worker, string) (<-chan Event, func(question, choice string) error) // or nil
+	who          func() Worker                                                                             // or nil
 	index        *lookup.Index
 	book         *revisions.Book
 
@@ -65,7 +67,7 @@ func (h *Head) Open(n Needs) (*Project, error) {
 
 // project puts a project together. of is where the map is; keep has the rest.
 func project(folder, keep, of string, n Needs) *Project {
-	p := &Project{folder: folder, keep: keep, converse: n.Converse, book: revisions.In(filepath.Join(of, "map")),
+	p := &Project{folder: folder, keep: keep, converse: n.Converse, converseWith: n.ConverseWith, who: n.Who, book: revisions.In(filepath.Join(of, "map")),
 		compared: problems.In(keep), looked: inside.In(filepath.Join(of, "inside")), builders: builders.In(of)}
 	if p.converse == nil && n.Ask != nil {
 		p.converse = func(ctx context.Context, text string) (<-chan Event, func(string, string) error) {

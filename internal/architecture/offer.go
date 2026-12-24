@@ -16,9 +16,24 @@ type Needs struct {
 	// the reply. What happens before the reply can come in it as KindProgress. It may
 	// be nil: then no map can be drawn and no part be read.
 	Converse func(ctx context.Context, text string) (events <-chan Event, answer func(question, choice string) error)
+	// ConverseWith is Converse with the engine that has to do it; it gets no other one
+	// for the whole of one map or one part. It is used instead of Converse when it is
+	// there. Without it nobody can be named to CreateWith and ReadPartWith. A Worker
+	// without an engine leaves the choice to the root.
+	ConverseWith func(ctx context.Context, who Worker, text string) (events <-chan Event, answer func(question, choice string) error)
+	// Who tells which engine and model draw a map or read a part when none is named:
+	// those that the user chose. It is asked once for each piece of work, and whenever
+	// a window wants to say it before the start, so it must not wait long. It may be nil.
+	Who func() Worker
 	// Ask is the older form, without a way back for answers. It is used only when
 	// Converse is nil.
 	Ask func(ctx context.Context, text string) <-chan Event
+}
+
+// Worker is the engine that draws a map or reads a part.
+type Worker struct {
+	Engine, Model, Effort string // ids; an empty Model or Effort is the engine's usual one
+	EngineName, ModelName string // as the user reads them; empty when not known
 }
 
 // Progress is one line while the index is built. The last one has Finished or
@@ -67,10 +82,16 @@ type Map struct {
 	Why      string // the user's sentence, or what it was made for
 	Accepted bool
 	Title    string
+	DrawnBy  DrawnBy
 	Parts    []Part
 	Lines    []Line
 	Areas    []Area
 }
+
+// DrawnBy is the engine and the model that drew a map or read a part, as the engine
+// itself told it afterwards, for the screen. It is empty for a map made by hand, one
+// of an earlier Marshal, and one from before this was kept.
+type DrawnBy struct{ Engine, Model string }
 
 // Part is a piece of the project.
 type Part struct {
@@ -98,6 +119,7 @@ type Revision struct {
 	Made     time.Time
 	Why      string
 	Accepted bool
+	DrawnBy  DrawnBy
 	Parts    int
 	Lines    int
 }
@@ -122,6 +144,7 @@ type Drawing struct {
 	Digest   string
 	Title    string
 	Accepted bool
+	DrawnBy  DrawnBy
 	Inside   string
 	Path     []Step // from the top to Inside
 	Layers   []Layer
@@ -257,7 +280,8 @@ const (
 	KindFailed   Kind = "failed"
 	// KindProgress is one plain line, in Text, about what happens before the reply,
 	// such as an adapter that is being installed. It takes the place of the line
-	// before and is no part of the answer; an empty one takes the line away.
+	// before and is no part of the answer; an empty one of the engine's brings back
+	// the line of this branch.
 	KindProgress Kind = "progress"
 )
 
