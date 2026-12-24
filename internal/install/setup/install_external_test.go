@@ -35,22 +35,93 @@ case "$address" in
 esac
 `
 
-func TestInstallScript(t *testing.T) {
-	for _, bad := range []string{"", "1"} {
-		tools, play, home := t.TempDir(), t.TempDir(), t.TempDir()
-		if err := os.WriteFile(filepath.Join(tools, "curl"), []byte(playedCurl), 0o755); err != nil {
+// needed are the only real programs that the script and the played curl get.
+var needed = strings.Fields("sh uname tar gzip sha256sum shasum perl mktemp cat cp chmod mv mkdir rm sed awk head grep id")
+
+// installed runs install.sh in a home folder of its own. The programs it looks for
+// are played too, so the outcome does not depend on this computer.
+func installed(t *testing.T, home string, played []string, more ...string) (string, error) {
+	t.Helper()
+	tools, play := t.TempDir(), t.TempDir()
+	programs := map[string]string{"curl": playedCurl}
+	for _, name := range played {
+		programs[name] = "#!/bin/sh\necho v22.1.0\n"
+	}
+	for name, script := range programs {
+		if err := os.WriteFile(filepath.Join(tools, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		run := exec.Command("sh", "install.sh")
-		run.Env = []string{"PATH=" + tools + ":" + os.Getenv("PATH"), "HOME=" + home, "PLAY=" + play, "BAD=" + bad}
-		out, err := run.CombinedOutput()
-		t.Logf("%s", out)
-		got, _ := os.ReadFile(filepath.Join(home, ".local/bin/marshal"))
-		if bad == "" && (err != nil || string(got) != "the new program" || !strings.Contains(string(out), "not on your PATH")) {
-			t.Errorf("error %v, installed %q", err, got)
+	}
+	for _, name := range needed {
+		if real, err := exec.LookPath(name); err == nil {
+			if err := os.Symlink(real, filepath.Join(tools, name)); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if bad != "" && (err == nil || len(got) != 0) {
-			t.Errorf("a wrong checksum: error %v, installed %q", err, got)
+	}
+	run := exec.Command("/bin/sh", "install.sh")
+	run.Env = append([]string{"PATH=" + tools, "HOME=" + home, "PLAY=" + play}, more...)
+	out, err := run.CombinedOutput()
+	t.Logf("%s", out)
+	return string(out), err
+}
+
+func content(home, name string) string {
+	data, _ := os.ReadFile(filepath.Join(home, name))
+	return string(data)
+}
+
+func TestInstallScript(t *testing.T) {
+	home := t.TempDir()
+	all := []string{"git", "claude", "node", "npm"}
+	for range 2 { // the second time the line is there already
+		out, err := installed(t, home, all)
+		if err != nil || content(home, ".local/bin/marshal") != "the new program" || strings.Contains(out, "Still to do") {
+			t.Errorf("error %v", err)
 		}
+	}
+	want := "\n# Added by the Marshal installer\nexport PATH=\"" + home + "/.local/bin:$PATH\"\n"
+	if got := content(home, ".profile"); got != want {
+		t.Errorf(".profile holds %q", got)
+	}
+}
+
+func TestInstallScriptRefusesAWrongChecksum(t *testing.T) {
+	home := t.TempDir()
+	if _, err := installed(t, home, []string{"git"}, "BAD=1"); err == nil {
+		t.Error("no error")
+	}
+	if left, _ := os.ReadDir(home); len(left) != 0 {
+		t.Errorf("it left %v", left)
+	}
+}
+
+func TestInstallScriptStartFiles(t *testing.T) {
+	for shell, file := range map[string]string{"/bin/zsh": ".zshrc", "/usr/bin/fish": ".config/fish/conf.d/marshal.fish"} {
+		home := t.TempDir()
+		installed(t, home, []string{"git"}, "SHELL="+shell)
+		if !strings.Contains(content(home, file), home+"/.local/bin") {
+			t.Errorf("%s: %s holds %q", shell, file, content(home, file))
+		}
+	}
+	home := t.TempDir()
+	out, _ := installed(t, home, []string{"git"}, "SHELL=/bin/zsh", "MARSHAL_NO_MODIFY_PATH=1")
+	if content(home, ".zshrc") != "" || !strings.Contains(out, "is not on your PATH") {
+		t.Error("the start file was not left alone")
+	}
+}
+
+func TestInstallScriptNamesWhatIsMissing(t *testing.T) {
+	out, err := installed(t, t.TempDir(), []string{"git"})
+	if err != nil || !strings.Contains(out, "one is enough") {
+		t.Errorf("without an engine: error %v", err)
+	}
+	out, err = installed(t, t.TempDir(), []string{"git", "codex", "node"})
+	if err != nil || !strings.Contains(out, "Node.js 22") {
+		t.Errorf("without npm: error %v", err)
+	}
+	out, err = installed(t, t.TempDir(), nil)
+	if err == nil || !strings.Contains(out, "Git is missing") {
+		t.Errorf("without git: error %v", err)
 	}
 }
