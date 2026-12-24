@@ -28,7 +28,7 @@ func TestPlanCard(t *testing.T) {
 	s.pass(time.Second)
 	s.tap("more lines ]")
 	s.sees("No water is lost.")
-	s.tap("[ Yes ]")
+	s.tap("[ Approve ]")
 	s.loses("No water is lost.")
 	s.tap("[ Show the plan ]")
 	s.sees("No water is lost.")

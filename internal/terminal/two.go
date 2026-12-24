@@ -346,7 +346,11 @@ func (w *window) takePair(lead, second Choice) {
 // every window sends to the same. The next message carries them too, so nothing waits for it.
 func (w *window) tellPair() {
 	id := w.main.conversation
-	if w.needs.Two.Choose == nil || id == "" {
+	if w.needs.Two.Choose == nil {
+		return
+	}
+	if id == "" { // the first message has said another one already when its reply is coming
+		w.untold = w.main.turn != nil
 		return
 	}
 	lead, second := w.shown(), w.second
