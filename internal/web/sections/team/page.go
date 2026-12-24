@@ -25,6 +25,49 @@ type Page struct {
 	again   bool // another look was asked for meanwhile
 	trouble string
 	busy    map[string]*busy
+	signed  map[account]Signing
+}
+
+// account is one account of an engine; an empty id is the usual one.
+type account struct{ engine, id string }
+
+// Signing is how a sign-in stands that was begun from a reply. State is "running",
+// "done", "failed" or empty, Since when it came to that.
+type Signing struct {
+	State, Why string
+	Since      time.Time
+}
+
+// Signing tells that of one account, and whether one can be begun at all.
+func (p *Page) Signing(engine, id string) (s Signing, offered bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.signed[account{engine, id}], p.needs.SignInTo != nil
+}
+
+// signTo signs in to one account and keeps how that goes.
+func (p *Page) signTo(engine, id string) any {
+	who := account{engine, id}
+	stands := func(s Signing) {
+		s.Since = time.Now()
+		p.mu.Lock()
+		p.signed[who] = s
+		p.mu.Unlock()
+	}
+	return p.begin(engine, true, func(ctx context.Context) error {
+		stands(Signing{State: "running"})
+		p.changed()
+		err := p.needs.SignInTo(ctx, engine, id)
+		switch {
+		case ctx.Err() != nil:
+			stands(Signing{})
+		case err != nil:
+			stands(Signing{State: "failed", Why: line(err)})
+		default:
+			stands(Signing{State: "done"})
+		}
+		return err
+	})
 }
 
 // busy is what is being done with one engine.
@@ -35,7 +78,7 @@ type busy struct {
 
 // New makes the page.
 func New(needs Needs) *Page {
-	return &Page{needs: needs, changed: func() {}, changes: func() {}, busy: map[string]*busy{}}
+	return &Page{needs: needs, changed: func() {}, changes: func() {}, busy: map[string]*busy{}, signed: map[account]Signing{}}
 }
 
 // AfterChange is called when a user has signed in to an engine.
@@ -137,7 +180,7 @@ func (p *Page) Read(ask func(string) string) any {
 
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {
-	var q struct{ Engine, Way string }
+	var q struct{ Engine, Way, Account string }
 	if json.Unmarshal(body, &q) != nil {
 		return refused("The request could not be read.")
 	}
@@ -152,6 +195,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return p.begin(q.Engine, false, func(context.Context) error { return nil })
 	case action == "signin" && p.needs.SignIn != nil && ways:
 		return p.begin(q.Engine, true, func(ctx context.Context) error { return p.needs.SignIn(ctx, q.Engine, q.Way) })
+	case action == "signinto" && p.needs.SignInTo != nil && q.Engine != "":
+		return p.signTo(q.Engine, q.Account)
 	case action == "stop" && b != nil:
 		b.cancel()
 		return fields{"status": "done"}

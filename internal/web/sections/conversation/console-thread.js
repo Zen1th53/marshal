@@ -261,6 +261,58 @@ function createConsoleThread() {
     }};
   }
 
+  // A sign-in that helps against the failure: started here, finished in the page of
+  // the engine that opens in the browser.
+  function signing() {
+    const row = node("li", "ct-time ct-help ct-signin"), said = node("span", "ct-said"), press = node("button", "ct-open");
+    let of;
+    press.type = "button";
+    said.setAttribute("role", "status");
+    press.addEventListener("click", event => {
+      if (!(event?.detail > 1)) createConsoleThread.signIn?.(press, of.state === "running" ? "stop" : "signinto", {engine: of.engine, account: of.account});
+    });
+    row.append(said, press);
+    return {row, text: () => row.textContent, render(text, state, grows, data) {
+      of = data;
+      const name = globalThis.consoleNames?.engineName(of.engine) || of.engine;
+      label(said, {running: "Finish the sign-in in the browser page that has opened.", done: "You are signed in to " + name + ". Send your message again.", failed: of.why}[of.state] || "");
+      said.hidden = !said.textContent;
+      label(press, of.state === "running" ? "Stop the sign-in" : of.state === "failed" ? "Try the sign-in again" : "Sign in to " + name);
+      press.hidden = of.state === "done" || !createConsoleThread.signIn;
+    }};
+  }
+
+  // The engine's own list of what it wants to do. It is open while the reply runs and
+  // folds at its end, unless the reader has pressed it.
+  function plan() {
+    const row = node("li", "ct-tool ct-plan"), top = node("button", "ct-toggle"), name = node("span", "ct-name"), done = node("span", "ct-result"), list = node("ul", "ct-plan-list");
+    let pressed = null, runs = false, drawn = "";
+    top.type = "button";
+    const fold = () => {
+      list.hidden = !(pressed ?? runs);
+      top.setAttribute("aria-expanded", String(!list.hidden));
+    };
+    top.addEventListener("click", () => { pressed = list.hidden; fold(); onResize(); });
+    top.append(name, done);
+    row.append(top, list);
+    return {row, text: () => row.textContent, render(text, state, grows, data) {
+      const {steps, live} = data, now = steps.find(s => s.state === "started");
+      runs = live;
+      label(name, now ? "To do · " + now.text : "To do");
+      label(done, text);
+      fold();
+      const key = JSON.stringify(steps);
+      if (key === drawn) return;
+      drawn = key;
+      list.replaceChildren(...steps.map(s => {
+        const li = node("li", "ct-plan-" + s.state), mark = node("span", "ct-plan-mark", {done: "✓", started: "●"}[s.state] || "○");
+        mark.setAttribute("aria-hidden", "true");
+        li.append(mark, node("span", "", s.text), node("span", "ct-hidden", {done: ", done", started: ", under way"}[s.state] || ", not done"));
+        return li;
+      }));
+    }};
+  }
+
   // The way from what went wrong to a report of it.
   function telling() {
     const row = node("li", "ct-time ct-help");
@@ -584,6 +636,7 @@ function createConsoleThread() {
           if (turnsUI && ["note", "tool_group", "tool_use"].includes(block.kind)) {
             const data = past && block.hasOutput ? {...block, earlierTurn: turn.id} : block;
             add(turn, block.id, block.kind, turnsUI.summary(block), block.state, past, data);
+            if (block.quiet) add(turn, block.id + "/quiet", "note", block.quiet, "complete", past, {kind: "note"});
           } else if (block.kind === "added") {
             // The user's own words, as those that began the turn.
             add(turn, block.id, "prompt", block.text, "complete", past, {startedAt: block.at, added: true});
@@ -591,11 +644,19 @@ function createConsoleThread() {
             add(turn, block.id, block.kind, block.text, block.state, past, block);
           }
         }
+        if (turn.steps?.length) {
+          const key = JSON.stringify([turn.id, null, "plan"]), done = turn.steps.filter(s => s.state === "done").length;
+          next.set(key, {view: rows.get(key) || plan(), kind: "plan", text: done + " of " + turn.steps.length + " done", state: "", past, data: {steps: turn.steps, live: replying(turn)}});
+        }
         // Why a reply ended early, and what helps, in the server's own words.
         const advice = turn.advice || turn.state === "failed" && !turn.fromMarshal && "The engine stopped before it was done.";
         if (advice) {
           const key = JSON.stringify([turn.id, null, "cut"]);
           next.set(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});
+        }
+        if (turn.signIn) {
+          const key = JSON.stringify([turn.id, null, "signin"]);
+          next.set(key, {view: rows.get(key) || signing(), kind: "time", text: turn.signIn.state || "", state: "", data: turn.signIn});
         }
         if (turn.button) {
           const key = JSON.stringify([turn.id, null, "help"]);

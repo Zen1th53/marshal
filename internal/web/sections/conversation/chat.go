@@ -47,7 +47,8 @@ type Chat struct {
 	beside   []*beside
 	pointed  *pointed // what goes with the next message
 	about    []*aboutSent
-	ended    func()   // called after every reply
+	ended    func() // called after every reply
+	signs    func(SignIn) (Signing, bool)
 	start    start    // what a new conversation starts with, as it was told last
 	notices  []string // sentences that belong to no reply, until they are closed
 	waits    []Waiting
@@ -117,6 +118,8 @@ type turn struct {
 	state    string // running, streaming, complete, interrupted, failed
 	failure  string
 	button   Button // helps against the failure
+	signIn   *SignIn
+	steps    []Step // what the engine wants to do, as it was told last
 	cut      string // why an interrupted turn ended
 	started  time.Time
 	finished time.Time
@@ -135,19 +138,20 @@ type turn struct {
 
 type block struct {
 	id       string
-	kind     string // text, tool_use, note, progress, added
+	kind     string // text, tool_use, note, progress, retry, added
 	state    string
 	text     string
 	tool     string // what tells a tool apart
 	asked    string // the question that a note answers
 	started  time.Time
 	took     time.Duration
-	output   string // what a command wrote, the end of it
-	cut      bool   // the output was longer
-	refused  bool   // it was under way when the user said No
-	command  string // the command in the text of a note
-	question bool   // a kept note with a question
-	own      bool   // words added in this window, which the reply has not told yet
+	output   string        // what a command wrote, the end of it
+	cut      bool          // the output was longer
+	refused  bool          // it was under way when the user said No
+	command  string        // the command in the text of a note
+	question bool          // a kept note with a question
+	quiet    time.Duration // a running command has printed nothing for so long
+	own      bool          // words added in this window, which the reply has not told yet
 }
 
 // New begins with an empty conversation.
@@ -181,6 +185,10 @@ func (c *Chat) Begin(changed func()) {
 	if c.needs.News != nil {
 		c.running.Add(1)
 		go c.hear(c.needs.News(c.ctx))
+	}
+	if c.needs.ModesMoved != nil {
+		c.running.Add(1)
+		go c.hearModes(c.needs.ModesMoved(c.ctx))
 	}
 	c.begin(c.open)
 	c.look()
@@ -558,6 +566,9 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 		if event.Conversation != "" {
 			t.kept = event.Conversation
 		}
+		if event.Turn != "" && r.kept == "" {
+			r.kept = event.Turn
+		}
 		c.take(t, r, event)
 		c.mu.Unlock()
 		c.changed()
@@ -589,7 +600,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		return
 	}
 	no := r.refused
-	if event.Text != "" || event.Kind == ActivityStep || event.Kind == Asked {
+	if event.Text != "" && event.Kind != TriesAgain || event.Kind == ActivityStep || event.Kind == Asked {
 		// What fails right after a No is what was refused.
 		if event.Kind != Failed && event.Kind != FailedWithButton && !(event.Kind == ActivityStep && event.Activity.State == ActivityFailed) {
 			r.refused = false
@@ -618,6 +629,14 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 		r.dropProgress()
 		r.blocks = append(r.blocks, &block{id: "progress", kind: "progress", state: "running", text: event.Text})
+	case TriesAgain:
+		r.dropProgress()
+		r.blocks = append(r.blocks, &block{id: "progress", kind: "retry", state: "running", text: event.Text})
+	case CommandQuiet:
+		r.isQuiet(event.Quiet)
+	case StepsTold:
+		r.dropProgress()
+		r.steps = event.Steps
 	case ActivityStep:
 		r.dropProgress()
 		r.settleText()
@@ -695,6 +714,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		if event.Kind == FailedWithButton && event.Button.opens() {
 			r.button = event.Button
 		}
+		r.signIn = event.SignIn
 		// A No is an answer, not a failure of the message.
 		state := "failed"
 		if r.refused {
@@ -778,7 +798,7 @@ func (b Button) opens() bool {
 
 // dropProgress takes the line away that is no longer true.
 func (r *turn) dropProgress() {
-	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.kind == "progress" })
+	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.kind == "progress" || b.kind == "retry" })
 }
 
 func (r *turn) settleText() {
@@ -806,6 +826,7 @@ func (r *turn) step(a Activity, id string, now time.Time) (fresh *block) {
 		r.blocks = append(r.blocks, at)
 		fresh = at
 	}
+	at.quiet = 0
 	if a.Title != "" {
 		at.text = a.Title
 	}
@@ -1044,7 +1065,7 @@ func (t *talk) last() *turn {
 // join shows a reply that another window started. The stream tells it from its
 // beginning, so what was kept of it makes room. It needs mu.
 func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *turn, events <-chan Event) {
-	r.state, r.cut, r.live, r.finished, r.cancel, r.followed = "running", "", false, time.Time{}, cancel, true
+	r.state, r.cut, r.live, r.finished, r.cancel, r.followed, r.steps = "running", "", false, time.Time{}, cancel, true, nil
 	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
 	c.replying[t] = true
 	c.running.Add(1)
@@ -1068,7 +1089,7 @@ func (r *turn) refuse() bool {
 
 func (c *Chat) keptTurn(k Turn) *turn {
 	r := &turn{id: c.number("turn"), kept: k.ID, prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
-		failure: k.Failure, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
+		failure: k.Failure, signIn: k.SignIn, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished = k.Facts.Sent.Add(k.Facts.Duration)
 	}

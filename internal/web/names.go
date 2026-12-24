@@ -35,6 +35,7 @@ type (
 	OwnChanges        = sections.OwnChanges
 	WorkStep          = sections.WorkStep
 	WorkMode          = sections.WorkMode
+	WorkLimit         = sections.WorkLimit
 	WorkJob           = sections.WorkJob
 	WorkCheck         = sections.WorkCheck
 	WorkGoal          = sections.WorkGoal
@@ -88,6 +89,8 @@ type (
 	InstallChoice     = sections.InstallChoice
 	Outcome           = sections.Outcome
 	SentReport        = sections.SentReport
+	Folder            = sections.Folder
+	FoldersInside     = sections.FoldersInside
 	LogsNeeds         = sections.LogsNeeds
 	LogLine           = sections.LogLine
 	LimitsNeeds       = sections.LimitsNeeds
@@ -126,6 +129,8 @@ const (
 	CheckPassed      = sections.CheckPassed
 	CheckFailed      = sections.CheckFailed
 	CheckNotRun      = sections.CheckNotRun
+	StepFolder       = sections.StepFolder
+	StepIdentity     = sections.StepIdentity
 	RunRunning       = sections.RunRunning
 	RunFinished      = sections.RunFinished
 	RunStopped       = sections.RunStopped

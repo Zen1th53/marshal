@@ -284,6 +284,16 @@ func (p *Page) Frame() any {
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID],
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk}
+		if l := r.Limit; l != nil {
+			limit := map[string]any{"engine": l.Engine, "model": l.Model}
+			if limit["engine"] == "" {
+				limit["engine"] = r.Engine
+			}
+			if !l.Until.IsZero() {
+				limit["until"] = l.Until
+			}
+			row["limit"] = limit
+		}
 		if r.Check != nil {
 			row["check"] = r.Check.State
 		}
@@ -307,7 +317,7 @@ func (p *Page) Frame() any {
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
 			"accept": n.Accept != nil, "decline": n.Decline != nil, "prepare": n.Prepare != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
-			"goon": n.GoOn != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
+			"goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
 			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil,
 			"notes": n.SaveNotes != nil, "forget": n.ForgetGoal != nil, "design": n.Design != nil, "reviewplan": n.ReviewPlan != nil,
 			"leftovers": n.Leftovers != nil && n.RemoveLeftovers != nil, "bring": n.Branches != nil && n.Bring != nil},
@@ -528,6 +538,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 			func(ctx context.Context) <-chan Event { return n.Build(ctx, run.Task, with) })
 	case action == "goon" && n.GoOn != nil:
 		return p.goOn(q)
+	case action == "goonafter" && n.GoOnAfter != nil:
+		return p.goOnAfter(q)
 	case action == "reviewown" && n.ReviewOwn != nil:
 		if p.underway("review", q.ID) {
 			return refused(errors.New("This is being reviewed already."))

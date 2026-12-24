@@ -55,6 +55,10 @@ type (
 	Copied     = conversation.Copied
 	Talk       = conversation.Talk
 	AddedWords = conversation.AddedWords
+	SignIn     = conversation.SignIn
+	Step       = conversation.Step
+	Quiet      = conversation.Quiet
+	ModeMoved  = conversation.ModeMoved
 )
 
 // The kinds of events.
@@ -74,6 +78,9 @@ const (
 	ModeChanged      = conversation.ModeChanged
 	CommandsTold     = conversation.CommandsTold
 	Added            = conversation.Added
+	StepsTold        = conversation.StepsTold
+	TriesAgain       = conversation.TriesAgain
+	CommandQuiet     = conversation.CommandQuiet
 )
 
 // The states of an Activity and of a kept Turn.
@@ -81,6 +88,7 @@ const (
 	ActivityStarted = conversation.ActivityStarted
 	ActivityDone    = conversation.ActivityDone
 	ActivityFailed  = conversation.ActivityFailed
+	StepWaiting     = conversation.StepWaiting
 
 	TurnRunning  = conversation.TurnRunning
 	TurnFinished = conversation.TurnFinished
@@ -211,6 +219,10 @@ func New(needs Needs) *Pages {
 	})
 	p.work.Paths(needs.Conversation.Files)
 	p.work.Conversation(p.chat.Kept)
+	p.chat.SignsIn(func(in conversation.SignIn) (conversation.Signing, bool) {
+		s, offered := p.team.Signing(in.Engine, in.Account)
+		return conversation.Signing(s), offered
+	})
 	around := architecture.Around{Pointed: p.chat.About, Say: p.chat.SayBeside, Said: func() any { return p.chat.Besides() }}
 	if needs.Work.Build != nil {
 		around.Order = func(title, do string, who architecture.Builder) any {
@@ -218,10 +230,12 @@ func New(needs Needs) *Pages {
 		}
 	}
 	p.plan = architecture.New(needs.Map, around)
-	p.copies = copies.New(needs.Copies, func() bool {
+	runs := func() bool {
 		jobs, _ := p.work.Running()
 		return jobs > 0 || p.chat.Replies()
-	})
+	}
+	p.copies = copies.New(needs.Copies, runs)
+	p.install.Busy(runs)
 	p.places = map[string]page{"settings": p.settings, "work": p.work, "map": p.plan, "memory": p.memory, "install": p.install, "logs": p.logs,
 		"limits": p.limits, "team": p.team, "computer": p.computer, "copies": p.copies}
 	p.ctx, p.end = context.WithCancel(context.Background())

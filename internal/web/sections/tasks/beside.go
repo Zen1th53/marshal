@@ -114,10 +114,13 @@ func told(events []Event) []map[string]any {
 				out = append(out, map[string]any{"text": e.Text})
 			}
 		case ActivityStep:
-			one := map[string]any{"title": e.Activity.Title, "state": e.Activity.State, "output": ending(e.Activity.Output)}
+			one := e.Activity.draw()
 			if i, there := at[e.Activity.ID]; there && e.Activity.ID != "" {
 				if one["title"] == "" {
 					one["title"] = out[i]["title"]
+				}
+				if one["output"] == "" && out[i]["output"] != "" {
+					one["output"], one["cut"] = out[i]["output"], one["cut"] == true || out[i]["cut"] == true
 				}
 				out[i] = one
 				continue

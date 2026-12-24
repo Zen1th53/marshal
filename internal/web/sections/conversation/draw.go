@@ -9,6 +9,10 @@ import (
 
 type fields = map[string]any
 
+// reasonLabel stands before what an engine says about its question: its own words
+// are no fact.
+const reasonLabel = "The engine says"
+
 // Card names what the buttons on the page belong to: the question, or the page.
 func (c *Chat) Card() string {
 	c.mu.Lock()
@@ -54,9 +58,13 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 			choices = append(choices, fields{"id": "card.choose", "value": value, "key": key, "label": choice.Label, "local": false, "no": choice.No})
 			tokens["choice:card.choose/"+value] = sign(card, "choice:card.choose/"+value)
 		}
+		lines := []fields{{"text": t.asked.Text}}
+		if why := strings.TrimSpace(t.asked.Reason); why != "" {
+			lines = append(lines, fields{"label": reasonLabel, "text": why})
+		}
 		decision = fields{
 			"kind": "ask", "title": title, "summary": "One press sends your answer.", "nodes": []any{},
-			"lines":   []fields{{"text": t.asked.Text}},
+			"lines":   lines,
 			"actions": actions, "links": []any{}, "revision": card, "choices": choices,
 			// Whether a No can say why.
 			"words": c.needs.AnswerWith != nil,
@@ -90,7 +98,17 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		}
 	}
 	from := max(0, len(t.turns)-turnsShown)
-	thread := fields{"available": true, "resync": false, "truncated": false, "turns": drawTurns(t.turns[from:])}
+	turns := drawTurns(t.turns[from:])
+	if n := len(turns); n > 0 {
+		// Only the last failure is worth a sign-in; the message is sent again after it.
+		if in := c.drawSignIn(t.turns[len(t.turns)-1]); in != nil {
+			turns[n-1]["signIn"] = in
+			if in["state"] != "failed" {
+				delete(turns[n-1], "button")
+			}
+		}
+	}
+	thread := fields{"available": true, "resync": false, "truncated": false, "turns": turns}
 	if len(t.turns) == 0 && c.trouble != "" {
 		thread["note"] = c.trouble
 	}
@@ -253,8 +271,11 @@ func drawTurns(turns []*turn) []map[string]any {
 		blocks := []fields{}
 		for _, b := range r.blocks {
 			at := fields{"id": b.id, "kind": b.kind, "state": b.state, "text": b.text}
-			if b.kind == "progress" {
-				at["kind"], at["note"] = "note", "progress"
+			if b.kind == "progress" || b.kind == "retry" {
+				at["kind"], at["note"] = "note", b.kind
+			}
+			if b.quiet > 0 && b.state == "running" {
+				at["quiet"] = quietWords(b.quiet)
 			}
 			if b.command != "" {
 				at["command"] = b.command
@@ -271,6 +292,9 @@ func drawTurns(turns []*turn) []map[string]any {
 			blocks = append(blocks, at)
 		}
 		t := fields{"id": r.id, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
+		if len(r.steps) > 0 {
+			t["steps"] = r.drawSteps()
+		}
 		if name := r.with.shownName(); name != "" {
 			t["about"] = name
 		}

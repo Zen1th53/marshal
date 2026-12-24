@@ -248,7 +248,7 @@ export function mountConsoleView(slot, board) {
       const quiet = running && !q && job.heard ? (at - Date.parse(job.heard)) / 1000 : 0, sign = {waits: "○ ", started: "● ", done: "✓ ", failed: "▲ ", declined: "– "};
       const mark = waits ? "wait" : running ? q ? "you" : job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
       return {mark, name: job.title || kinds[job.kind], result: waits ? "Waits" : running ? now[job.kind] || "Working" : words(kinds[job.kind], ends[job.state]?.[0].toLowerCase()),
-        asked: q && consoleAsk.read(q.text), why: q ? consoleAsk.read(q.text).lead : waits || job.failure || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : ""), acts, link: web,
+        asked: q && consoleAsk.read(q.text), reason: q?.reason, why: q ? consoleAsk.read(q.text).lead : waits || job.failure || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : ""), acts, link: web,
         live: running && !waits && [job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || consoleAsk.title(steps.at(-1)?.title)), span((at - Date.parse(job.started)) / 1000)],
         engine: job.engine, who: words(engineName(job.engine), modelName(job.model), levelName(job.effort), job.mode),
         more: [todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + consoleAsk.title(s.title)))), steps.length && part("Steps", stepList(steps, sign)), job.text && part("What it wrote", reading(job.text))].filter(Boolean)};
@@ -261,7 +261,9 @@ export function mountConsoleView(slot, board) {
       // What another run goes on from is not gone on from twice.
       const goes = can("goon") && !run.next, clash = run.conflict?.length && ["finished", "stopped", "failed"].includes(run.state);
       if ((run.refused || clash) && goes) acts.push({text: "Let a worker repair it" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, repair: true, ...chosen()})});
-      if (["stopped", "failed"].includes(run.state) && goes) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
+      const limit = run.state === "failed" && goes && run.limit, until = Date.parse(limit?.until), holds = limit && !(until <= at);
+      if (holds) acts.push(...afterLimit(run, limit, until, busy));
+      if (["stopped", "failed"].includes(run.state) && goes && !(holds && until)) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
       if (run.state === "finished") {
         if (can("accept") && !run.empty) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: !run.refused && !clash, off: busy, run: b => deliver(b, "accept", run)});
         if (goes) acts.push({text: "Send it back" + other, off: busy, run: () => write({id: "run:" + run.id, action: "goon", fields: () => ({...chosen(), id: run.id, findings: !!run.findings}), hint: run.findings ? "What the reviewer found goes with it. You can add words." : "What should be different?", empty: !!run.findings, go: "Send it back"})});
@@ -282,6 +284,21 @@ export function mountConsoleView(slot, board) {
         run: run.id};
     }
   };
+
+  const clock = until => new Date(until).toLocaleString([], {...(new Date(until).toDateString() === new Date(at).toDateString() ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+
+  // A limit stopped the run: it goes on when the limit is over, or at once with
+  // somebody else.
+  function afterLimit(run, limit, until, busy) {
+    const out = [], go = with_ => b => send(b, "goon", {id: run.id, ...with_});
+    if (until && can("goonafter")) out.push({text: "Wait until " + clock(until) + ", then go on", first: true, off: busy, run: b => send(b, "goonafter", {id: run.id})});
+    const model = limit.model && (engines[limit.engine]?.model?.options || []).find(m => m.id !== run.model);
+    if (model) out.push({text: "Go on now with " + (model.name || modelName(model.id)), off: busy, run: go({engine: limit.engine, model: model.id, effort: ""})});
+    for (const id of Object.keys(engines)) {
+      if (id !== limit.engine) out.push({text: "Go on now with " + engineName(id), off: busy, run: go(mind.engine === id ? chosen() : {engine: id, model: "", effort: ""})});
+    }
+    return out;
+  }
 
   // What takes a while to find out is only looked up for a press.
   function lookUp(b, what) {
@@ -309,10 +326,10 @@ export function mountConsoleView(slot, board) {
   function stepList(steps, sign) {
     const ul = make("ul", "ct-steps");
     for (const s of steps) {
-      const li = make("li", "", (sign[s.state] || "") + consoleAsk.title(s.title));
-      if (s.output) {
+      const li = make("li", "", (sign[s.state] || "") + consoleAsk.title(s.title) + (s.tookMs >= 1000 ? " · " + span(s.tookMs / 1000) : ""));
+      if (s.output || s.cut) {
         const more = make("details");
-        more.append(make("summary", "", "What it wrote"), make("pre", "", s.output));
+        more.append(make("summary", "", "What it wrote"), ...(s.cut ? [make("p", "ct-muted", s.output ? "The beginning is missing." : "It printed so much that nothing of it was kept.")] : []), ...(s.output ? [make("pre", "", s.output)] : []));
         li.append(more);
       }
       ul.append(li);
@@ -360,7 +377,7 @@ export function mountConsoleView(slot, board) {
         line.append(b);
       });
       if (f.link) line.append(make("a", "cv-act", f.link.title, {href: f.link.address, target: "_blank", rel: "noreferrer noopener"}));
-      acts.replaceChildren(...(f.asked ? consoleAsk.show(f.asked) : []), ...(line.children.length ? [line] : []));
+      acts.replaceChildren(...(f.asked ? consoleAsk.show(f.asked) : []), ...(f.reason ? [make("p", "ct-muted", "The engine says: " + f.reason)] : []), ...(line.children.length ? [line] : []));
     }
     paintNote(noteBox, item);
     const shown = folds && open === item.id;
