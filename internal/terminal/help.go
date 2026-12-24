@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
@@ -27,7 +28,7 @@ func (w *window) openHelp() {
 			rows = append(rows, item("Look for a newer Marshal", "", w.openUpdate))
 		}
 		if n.PrepareReport != nil && n.SendReport != nil {
-			rows = append(rows, item("Report a problem", "", w.openReport))
+			rows = append(rows, item("Report a problem", "", func() { w.openReport("", w.openHelp) }))
 		}
 		return rows
 	}})
@@ -57,10 +58,15 @@ func (w *window) openChecks() {
 			}
 			rows = append(rows, words("! "+c.Name, screen.Wrong, 0, width)...)
 			rows = append(rows, words(c.Sentence, screen.Normal, 2, width)...)
-			if label, do := w.checkButton(c); do != nil {
-				r := push(label, do)
-				r.Indent = 2
-				rows = append(rows, r)
+			for _, one := range c.ways() {
+				if len(c.Ways) > 0 {
+					rows = append(rows, words(strings.TrimSpace(one.Name+": "+one.Sentence), screen.Normal, 2, width)...)
+				}
+				if label, do := w.checkButton(one); do != nil {
+					r := push(label, do)
+					r.Indent = 2
+					rows = append(rows, r)
+				}
 			}
 		}
 		if len(checks) > 0 {
@@ -133,8 +139,10 @@ func (w *window) openUpdate() {
 	})
 }
 
-func (w *window) openReport() {
+// openReport begins with what went wrong, when that is known.
+func (w *window) openReport(wrong string, back func()) {
 	text := &editor.Text{}
+	text.Set(wrong)
 	var p *page
 	var form func()
 	show := func() {
@@ -155,7 +163,7 @@ func (w *window) openReport() {
 		})
 	}
 	form = func() {
-		p = w.openSheet(&sheet{title: "Report a problem", wide: true, back: w.openHelp,
+		p = w.openSheet(&sheet{title: "Report a problem", wide: true, back: back,
 			field: text, label: "What went wrong?", enter: func() { show() },
 			rows: func(width int) []row {
 				return append(words("Next you see exactly what would be sent.", screen.Quiet, 0, width), push("Next", show))

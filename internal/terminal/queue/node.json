@@ -1,0 +1,5 @@
+{
+  "address": "terminal/queue",
+  "does": "Messages that wait in this window, in their order, while nobody else keeps them.",
+  "children": []
+}

@@ -179,7 +179,7 @@ func (w *window) followLook() {
 	w.stream(func(ctx context.Context) {
 		if looks := look(ctx); looks != nil {
 			for l := range looks {
-				w.post(func() { w.style, w.styled = l, true })
+				w.post(func() { w.style, w.styled = l, true; w.askItems() })
 			}
 		}
 	})

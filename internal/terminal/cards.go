@@ -84,25 +84,27 @@ func (w *window) memoryNote(waiting []Candidate) *note {
 		n.entry.Title += " 1 of " + strconv.Itoa(len(waiting))
 	}
 	for _, choice := range c.Choices {
-		n.button(choice.Label, func() {
-			w.decided[c.ID] = true
-			w.waiting = slices.DeleteFunc(slices.Clone(w.waiting), func(o Candidate) bool { return o.ID == c.ID })
-			if w.needs.Memory.Choose == nil {
-				return
-			}
-			w.later(func() func() {
-				err := w.needs.Memory.Choose(c.ID, choice.ID)
-				return func() {
-					if err != nil {
-						delete(w.decided, c.ID)
-						w.notice = "This memory could not be kept or dropped. It waits again."
-						w.askMemories()
-					}
-				}
-			})
-		})
+		n.button(choice.Label, func() { w.decideMemory(c, choice.ID) })
 	}
 	return n
+}
+
+func (w *window) decideMemory(c Candidate, choice string) {
+	w.decided[c.ID] = true
+	w.waiting = slices.DeleteFunc(slices.Clone(w.waiting), func(o Candidate) bool { return o.ID == c.ID })
+	if w.needs.Memory.Choose == nil {
+		return
+	}
+	w.later(func() func() {
+		err := w.needs.Memory.Choose(c.ID, choice)
+		return func() {
+			if err != nil {
+				delete(w.decided, c.ID)
+				w.notice = "This memory could not be kept or dropped. It waits again."
+				w.askMemories()
+			}
+		}
+	})
 }
 
 // askMemories asks which memories wait for the user.
@@ -132,18 +134,37 @@ func (w *window) askMemories() {
 	})
 }
 
+// checkNote shows everything that is missing at once, with every button that helps.
 func (w *window) checkNote(missing []Check) *note {
-	c := missing[0]
-	n := &note{entry: screen.Entry{Kind: screen.Question, Title: "Before the first message", Text: c.Name, More: c.Sentence}}
-	if len(missing) > 1 {
-		n.entry.Title += " · 1 of " + strconv.Itoa(len(missing))
+	n := &note{entry: screen.Entry{Kind: screen.Question, Title: "Before the first message"}}
+	var lines []string
+	for _, c := range missing {
+		lines = append(lines, strings.TrimSpace(c.Name+": "+c.Sentence))
+		for _, one := range c.ways() {
+			if len(c.Ways) > 0 {
+				lines = append(lines, "  "+strings.TrimSpace(one.Name+": "+one.Sentence))
+			}
+			if label, do := w.checkButton(one); do != nil {
+				n.button(label, do)
+			}
+		}
 	}
-	if label, do := w.checkButton(c); do != nil {
-		n.button(label, do)
+	n.entry.Text = strings.Join(lines, "\n")
+	if len(missing) == 1 && len(missing[0].Ways) == 0 {
+		n.entry.Text, n.entry.More = missing[0].Name, missing[0].Sentence
 	}
 	n.button("Look again", w.askFirstUse)
 	n.button("Later", func() { w.checks = nil })
 	return n
+}
+
+// ways are the checks with a button: the check itself, or those of which one is
+// enough.
+func (c Check) ways() []Check {
+	if len(c.Ways) > 0 {
+		return slices.DeleteFunc(slices.Clone(c.Ways), func(o Check) bool { return o.Ready })
+	}
+	return []Check{c}
 }
 
 // checkButton is the click that helps with a check, nil when there is none here.
@@ -190,7 +211,9 @@ func (w *window) goOnIn(folder string) {
 		err := w.needs.Install.OpenFolder(w.ctx, folder)
 		return func() {
 			w.show("", nil)
-			w.web, w.waiting, w.jobs = "", nil, nil
+			w.web, w.waiting, w.jobs, w.results = "", nil, nil, nil
+			w.askLast()
+			w.askResults()
 			w.refresh()
 			w.loadEngines()
 			w.askLimits()

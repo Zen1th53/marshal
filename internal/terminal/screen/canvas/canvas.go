@@ -291,6 +291,22 @@ func (c *Canvas) Fade(from, to int) {
 	}
 }
 
+// ascii are signs that a terminal without UTF-8 can show in the place of
+// Marshal's own.
+var ascii = map[string]string{"─": "-", "│": "|", "┌": "+", "┐": "+", "└": "+", "┘": "+", "├": "+", "┤": "+",
+	"●": "*", "•": "*", "·": ".", "◦": "o", "✓": "+", "✗": "x", "–": "-", "−": "-", "→": ">", "▌": "|", "…": "~",
+	"↑": "^", "↓": "v", "×": "x", "›": ">", "█": "#", "░": "-", "’": "'"}
+
+// ToASCII puts plain signs in the place of Marshal's own. Each takes one cell,
+// so nothing moves. Letters of the user stay as they are.
+func (c *Canvas) ToASCII() {
+	for i := range c.cells {
+		if sign, ok := ascii[c.cells[i].text]; ok {
+			c.cells[i].text = sign
+		}
+	}
+}
+
 // Reclick makes a click on width cells of a row mean click, whatever is painted.
 func (c *Canvas) Reclick(x, y, width int, click string) {
 	for col := x; col < min(x+width, c.Cols); col++ {

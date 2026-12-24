@@ -72,7 +72,7 @@ func (w *window) permissionRows(e Engine) []screen.Row {
 		return nil
 	}
 	rows := []screen.Row{{Words: true}, {Button: screen.Button{Label: "Permissions"}, Head: true}}
-	present, width := w.permission(), screen.PageText(w.cols, false)
+	present, width := w.permission(), screen.PageText(w.cols, false, w.placed())
 	for i, p := range e.Permissions {
 		id := numbered(choosePermission, i)
 		rows = append(rows, screen.Row{Button: screen.Button{ID: id, Label: p.Name}, Mark: p.ID == present.ID})

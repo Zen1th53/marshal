@@ -8,7 +8,12 @@ import (
 )
 
 // PageText is the width that words have on a page.
-func PageText(cols int, wide bool) int { return max(pageWidth(cols, wide)-4, 2) }
+func PageText(cols int, wide bool, at Place) int {
+	if at == Beside {
+		cols = besideWidth(cols)
+	}
+	return max(pageWidth(cols, wide)-4, 2)
+}
 
 func pageWidth(cols int, wide bool) int {
 	if wide {
@@ -17,12 +22,32 @@ func pageWidth(cols int, wide bool) int {
 	return min(pageMost, cols-2)
 }
 
+// besideLeast is the width a window needs for a page beside the conversation, and
+// belowLeast the height for one under it.
+const (
+	besideLeast = 110
+	belowLeast  = 32
+)
+
+// Fits returns the place itself, or Over when the window is too small for it.
+func Fits(p Place, cols, rows int) Place {
+	if p == Beside && cols < besideLeast || p == Below && rows < belowLeast {
+		return Over
+	}
+	return p
+}
+
+func besideWidth(cols int) int { return cols / 2 }
+
+// place is a part of the window: its corner, its width, and the row under it.
+type place struct{ x, y, width, bottom int }
+
 // paintPage paints a list over the conversation, under the Actions button and,
 // where there is room, above the message box, which begins at bottom. A click
 // beside it closes it; the top line keeps its own buttons.
-func paintPage(c *canvas.Canvas, p Page, bottom int, f *Frame) {
-	width := pageWidth(c.Cols, p.Wide)
-	x, y := c.Cols-width-1, 1
+func paintPage(c *canvas.Canvas, p Page, at place, f *Frame) {
+	width := pageWidth(at.width, p.Wide)
+	x, y, bottom := at.x+at.width-width-1, at.y, at.bottom
 	inner := width - 4
 	fixed := 3 // the two borders and the line with the title
 	airy := c.Rows >= 24
@@ -61,11 +86,20 @@ func paintPage(c *canvas.Canvas, p Page, bottom int, f *Frame) {
 	if more {
 		height += 2
 	}
+	f.page, f.pageRows = place{x: x, y: y, width: width}, height
+	boxX, boxY := f.CursorX, f.CursorY
+	defer func() {
+		if p.Asleep {
+			f.CursorX, f.CursorY = boxX, boxY
+		}
+	}()
 
-	for row := 1; row < c.Rows; row++ {
-		c.Reclick(0, row, c.Cols, Close)
+	if p.Place == Over {
+		for row := 1; row < c.Rows; row++ {
+			c.Reclick(0, row, c.Cols, Close)
+		}
+		c.Clear(x-1, y+1, 1, height-1, Close) // a little air beside the words behind it
 	}
-	c.Clear(x-1, y+1, 1, height-1, Close) // a little air beside the words behind it
 	c.Clear(x, y, width, height, inside)
 	c.Put(x, y, "┌"+strings.Repeat("─", width-2)+"┐", canvas.Dim, "")
 	for row := y + 1; row < y+height-1; row++ {
@@ -76,11 +110,17 @@ func paintPage(c *canvas.Canvas, p Page, bottom int, f *Frame) {
 
 	y++
 	end := x + width - 2
-	c.Put(x+2, y, canvas.Cut(p.Title, inner-20), canvas.Strong, "")
-	c.Put(end-9, y, "[ Close ]", canvas.Press, Close)
+	left := end - 9
+	c.Put(left, y, "[ Close ]", canvas.Press, Close)
 	if p.Back {
-		c.Put(end-19, y, "[ Back ]", canvas.Press, Back)
+		left -= 10
+		c.Put(left, y, "[ Back ]", canvas.Press, Back)
 	}
+	if label := "[ " + p.Turn.Label + " ]"; p.Turn.ID != "" && left-x-2 > canvas.Width(label)+20 {
+		left -= canvas.Width(label) + 2
+		c.Put(left, y, label, canvas.Press, p.Turn.ID)
+	}
+	c.Put(x+2, y, canvas.Cut(p.Title, max(left-x-3, 1)), canvas.Strong, "")
 	if airy {
 		y++
 		c.Put(x, y, "├"+strings.Repeat("─", width-2)+"┤", canvas.Dim, "")
@@ -144,6 +184,10 @@ func paintPage(c *canvas.Canvas, p Page, bottom int, f *Frame) {
 var tones = [...]canvas.Style{Normal: canvas.Plain, Quiet: canvas.Dim, Fine: canvas.Good, Wrong: canvas.Bad}
 
 func paintRow(c *canvas.Canvas, r Row, x, y, width int) {
+	if side := "[ " + r.Side.Label + " ]"; r.Side.ID != "" && canvas.Width(side) < width/2 {
+		width -= canvas.Width(side) + 2
+		defer c.Put(x+width+2, y, side, canvas.Press, r.Side.ID)
+	}
 	indent := min(r.Indent, width/3)
 	style, id, lead := canvas.Plain, r.ID, "  "
 	switch {

@@ -73,6 +73,12 @@ func (w *window) openFunctions() {
 				rows = append(rows, item(k.job.title, state, func() { w.page = nil; w.look(k) }))
 			}
 		}
+		if n.Sources != nil {
+			rows = append(rows, gap(), item("What has changed", "", w.openSources))
+		}
+		if len(w.running()) > 1 {
+			rows = append(rows, gap(), push("Stop all work", func() { w.stopAll(nil) }))
+		}
 		if n.Runs != nil {
 			rows = append(rows, gap(), item("All workers", "", func() { w.openRuns("All workers", nil) }))
 		}
@@ -111,7 +117,7 @@ func (w *window) function(id string) func() {
 // taken over.
 func (w *window) openPlan() {
 	text := &editor.Text{}
-	draft, taken := w.draft.String(), w.files
+	draft, taken, with := w.written(), w.files, w.pickFor("plan")
 	text.Set(strings.TrimSpace(draft))
 	start := func() {
 		order := strings.TrimSpace(text.String())
@@ -119,11 +125,10 @@ func (w *window) openPlan() {
 			w.notice = "Write first what is to be done."
 			return
 		}
-		if w.startJob(job{what: "plan", title: "Plan"}, order, taken, func(ctx context.Context, c Choice) <-chan Event {
+		if w.startJob(job{what: "plan", title: "Plan"}, order, taken, with.now(w), func(ctx context.Context, c Choice) <-chan Event {
 			return w.needs.Work.Plan(ctx, order, taken, c)
-		}) && draft != "" && w.draft.String() == draft {
-			w.draft.Set("")
-			w.files = nil
+		}) && draft != "" && w.written() == draft {
+			w.emptyBox()
 		}
 	}
 	w.openSheet(&sheet{title: "Plan", wide: true, back: w.openFunctions, field: text, label: "What is to be done?", enter: start,
@@ -132,17 +137,18 @@ func (w *window) openPlan() {
 			for _, f := range taken {
 				rows = append(rows, words("+ "+f.Name, screen.Quiet, 0, width)...)
 			}
+			rows = append(rows, with.rows(w)...)
 			return append(rows, push("Split it into tasks", start))
 		}})
 }
 
-func (w *window) build(t Task) {
+func (w *window) build(t Task, with *pick) {
 	name := t.Title
 	if name == "" {
 		name = t.Do
 	}
 	text := strings.Join(slices.DeleteFunc([]string{t.Title, t.Do}, func(s string) bool { return strings.TrimSpace(s) == "" }), "\n")
-	w.startJob(job{what: "build", title: "Build: " + name}, text, nil, func(ctx context.Context, c Choice) <-chan Event {
+	w.startJob(job{what: "build", title: "Build: " + name}, text, nil, with.now(w), func(ctx context.Context, c Choice) <-chan Event {
 		return w.needs.Work.Build(ctx, t, c)
 	})
 }
@@ -151,24 +157,51 @@ func (w *window) build(t Task) {
 // work can be written down.
 func (w *window) openBuild() {
 	n := w.needs.Work
-	text := &editor.Text{}
+	text, with := &editor.Text{}, w.pickFor("build")
+	w.askComputer()
 	var tasks []Task
+	var p *page
 	start := func() {
 		if do := strings.TrimSpace(text.String()); do != "" {
-			w.build(Task{Do: do})
+			w.build(Task{Do: do}, with)
 		} else {
 			w.notice = "Write first what is to be built, or click a task."
 		}
 	}
-	p := w.openSheet(&sheet{title: "Build", wide: true, back: w.openFunctions, field: text, label: "What is to be built?", enter: start,
+	remove := func(t Task) func() {
+		if n.RemoveTask == nil {
+			return nil
+		}
+		return func() {
+			if p.waiting {
+				return
+			}
+			w.load(p, "", func() (func(), error) {
+				err := n.RemoveTask(t.ID)
+				if err != nil || n.Tasks == nil {
+					return nil, err
+				}
+				got, err := n.Tasks()
+				return func() { tasks = got }, err
+			})
+		}
+	}
+	p = w.openSheet(&sheet{title: "Build", wide: true, back: w.openFunctions, field: text, label: "What is to be built?", enter: start,
 		rows: func(width int) []row {
-			rows := []row{push("Give it to a worker", start)}
+			var rows []row
+			for _, warning := range w.warnings {
+				rows = append(rows, words(warning, screen.Wrong, 0, width)...)
+			}
+			rows = append(append(rows, with.rows(w)...), push("Give it to a worker", start))
 			// Above the tasks, which come later and would push it away.
 			if slices.ContainsFunc(w.jobs, func(k *talk) bool { return k.turn != nil && k.job.what == "plan" }) {
 				// Saving the text would drop what the plan is about to add.
 				rows = append(rows, words("The tasks can be changed when the plan is ready.", screen.Quiet, 0, width)...)
 			} else if n.TasksText != nil && n.SaveTasks != nil {
 				rows = append(rows, push("Change the tasks", w.openTasks))
+			}
+			if len(tasks) > 0 && n.Replan != nil {
+				rows = append(rows, push("Split it differently", w.openReplan))
 			}
 			if len(tasks) > 0 {
 				rows = append(rows, gap(), title("Or one of the tasks"))
@@ -180,7 +213,11 @@ func (w *window) openBuild() {
 				} else if t.Do != "" && t.Do != t.Title {
 					name += " – " + strings.Join(strings.Fields(t.Do), " ")
 				}
-				rows = append(rows, item(name, "", func() { w.build(t) }))
+				r := item(name, "", func() { w.build(t, with) })
+				if r.side = remove(t); r.side != nil {
+					r.Side.Label = "Remove"
+				}
+				rows = append(rows, r)
 			}
 			return rows
 		}})
@@ -229,8 +266,7 @@ func (w *window) openTasks() {
 
 // startJob begins a job and shows it. It reports whether there was an engine for
 // it: the functions have to be told which one.
-func (w *window) startJob(j job, order string, files []File, stream func(context.Context, Choice) <-chan Event) bool {
-	c := Choice{EngineID: w.present().EngineID, ModelID: w.choice.ModelID, Effort: w.choice.Effort}
+func (w *window) startJob(j job, order string, files []File, c Choice, stream func(context.Context, Choice) <-chan Event) bool {
 	if c.EngineID == "" {
 		w.notice = "No engine is ready for this yet."
 		return false
@@ -248,13 +284,16 @@ func (w *window) follow(j job, order string, files []File, t *turn, stream func(
 		e.Files = append(e.Files, f.Name)
 	}
 	w.add(k, e)
-	w.jobs, w.page = append(w.jobs, k), nil
+	w.jobs = append(w.jobs, k)
+	w.closePage()
 	w.look(k)
 	w.begin(k, t, stream)
 }
 
 // jobEnded tells the end of a job to a user who looks at something else.
 func (w *window) jobEnded(k *talk, t *turn) {
+	w.askResults()
+	w.askItems()
 	if w.at == k {
 		return
 	}
@@ -270,7 +309,7 @@ func (w *window) jobEnded(k *talk, t *turn) {
 // calls is the button in the top line for what goes on out of sight: a question
 // first, else the jobs at work.
 func (w *window) calls() screen.Button {
-	covered := w.at != w.main || w.page != nil && w.page.written()
+	covered := w.at != w.main || w.covers() && w.page.written()
 	if covered && w.main.turn != nil && w.main.asking() != nil {
 		return screen.Button{ID: numbered(pressJob, backToMain), Label: "Marshal asks"}
 	}
@@ -294,6 +333,11 @@ func (w *window) calls() screen.Button {
 		if more {
 			return screen.Button{ID: elsewhereID, Label: "At work in another conversation"}
 		}
+		if n := len(w.results); n == 1 {
+			return screen.Button{ID: pressResult, Label: "A result waits for you"}
+		} else if n > 1 {
+			return screen.Button{ID: pressResult, Label: numbered("", n) + " results wait for you"}
+		}
 		return screen.Button{}
 	case 1:
 		return screen.Button{ID: numbered(openJob, at), Label: "1 at work"}
@@ -306,6 +350,8 @@ const (
 	backToMain = iota
 	stopJob
 	jobResult
+	tellJob
+	reportJob
 )
 
 func (w *window) jobChips(k *talk) []screen.Button {
@@ -313,10 +359,15 @@ func (w *window) jobChips(k *talk) []screen.Button {
 	switch {
 	case k.turn != nil && w.stoppable(k) && !k.turn.stopped:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, stopJob), Label: "Stop this work"})
+		if k.job.what == "build" && k.job.id != "" && w.needs.Work.Tell != nil {
+			chips = append(chips, screen.Button{ID: numbered(pressJob, tellJob), Label: "Write to the worker"})
+		}
+	case k.turn == nil && k.trouble && w.possible().Report:
+		chips = append(chips, screen.Button{ID: numbered(pressJob, reportJob), Label: "Report this"})
 	case k.turn != nil || k.trouble:
 	case k.job.what == "plan" && w.needs.Work.Build != nil:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Show the tasks"})
-	case k.job.what != "plan" && w.needs.Work.Runs != nil:
+	case k.job.what != "plan" && k.job.what != "look" && w.needs.Work.Runs != nil:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Show the result"})
 	}
 	return chips
@@ -326,9 +377,13 @@ func (w *window) pressOnJob(i int) {
 	k := w.at
 	switch {
 	case i == backToMain:
-		w.page = nil
+		w.closePage()
 		w.look(w.main)
 	case k.job == nil:
+	case i == tellJob:
+		w.openTell(k.job.id, w.closePage)
+	case i == reportJob:
+		w.openReport(k.failure(), w.closePage)
 	case i == stopJob:
 		w.stop(k)
 	case k.job.what == "plan":

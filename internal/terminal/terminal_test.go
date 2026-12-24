@@ -48,6 +48,14 @@ func (g *glass) Write(b []byte) (int, error) {
 	defer g.mu.Unlock()
 	g.all.Write(b)
 	for s := string(b); s != ""; {
+		if s[0] == '\a' {
+			s = s[1:]
+			continue
+		}
+		if strings.HasPrefix(s, "\x1b]") { // told to the terminal, not painted
+			s = s[strings.IndexByte(s, '\a')+1:]
+			continue
+		}
 		if !strings.HasPrefix(s, "\x1b[") {
 			char, rest, cells, _ := uniseg.FirstGraphemeClusterInString(s, -1)
 			for i := range cells {
@@ -211,7 +219,7 @@ func newWorld(folder string) (*world, Needs) {
 			return []Past{
 				{FromUser: true, At: time.Date(2025, 12, 30, 9, 40, 0, 0, time.Local), Text: "Which date is wrong?"},
 				{At: time.Date(2025, 12, 30, 9, 41, 0, 0, time.Local), Text: "The one in the title.",
-					Activities: []PastActivity{{"Read report.md", ActivityDone}}, Facts: Facts{Engine: "Engine One", Model: "Large"}},
+					Activities: []PastActivity{{Title: "Read report.md", State: ActivityDone}}, Facts: Facts{Engine: "Engine One", Model: "Large"}},
 			}, nil
 		},
 		NewConversation: func(context.Context) error { w.opened <- ""; return nil },
@@ -424,7 +432,7 @@ func TestSizes(t *testing.T) {
 			q.Answer = "b"
 			q.Rev++
 			t.began, w.setup = false, strings.Repeat("宽 installing ", 20)
-			w.style, w.styled = Look{"light", []string{"clock", "turn", "engine", "project", "context", "limits"}}, true
+			w.style, w.styled = Look{Appearance: "light", StatusLine: []string{"clock", "turn", "engine", "project", "context", "limits"}}, true
 			w.full, w.limits = "context 12%", strings.Repeat("宽", 60)
 			w.paint()
 			w.screen.Scroll(5)
