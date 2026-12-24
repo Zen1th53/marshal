@@ -29,6 +29,9 @@ func (h *Head) Digest() (string, error) {
 	words := map[TaskState]string{TaskOpen: "open", TaskRunning: "a worker is at it", TaskWaits: "built, waits for the user's word", TaskDone: "merged"}
 	for _, t := range tasks {
 		say("- task %s: %s (%s)", t.Task.ID, t.Task.Title, words[t.State])
+		if t.Claimed && t.State == TaskOpen {
+			say("  claimed: you do it yourself; drop it from the list when it is done, or release it")
+		}
 		if len(t.After) > 0 && t.State != TaskDone {
 			say("  waits for: %s", strings.Join(t.After, ", "))
 		}
@@ -92,6 +95,15 @@ func (h *Head) Digest() (string, error) {
 			say("  the %s asks the user, who answers with a click; you cannot, so tell the user and do not wait: %s", j.What, oneLine(j.Question.Text, 300))
 		}
 	}
+	if own, err := h.ReviewsOfChanges(); err == nil && len(own) > 0 {
+		say("\nReviews of the user's own changes, the newest first:")
+		for _, one := range own[:min(3, len(own))] {
+			say("- %s, %s, by %s, found: %d", one.Source.Title, clock(one.Review.At), one.Review.Engine, len(one.Review.Findings))
+			for _, f := range one.Review.Findings[:min(10, len(one.Review.Findings))] {
+				say("    %s %s: %s", f.Serious, f.Place, oneLine(f.Wrong, 300))
+			}
+		}
+	}
 	if g, err := h.Goal(); err == nil {
 		if g.Design != "" {
 			say("\nThere is a design:\n%s", oneLine(g.Design, 1500))
@@ -112,6 +124,9 @@ func stateWords(r Run) string {
 	}
 	switch r.State {
 	case Running:
+		if r.Paused {
+			return "paused by the user"
+		}
 		if r.Waits != "" {
 			return "has not started yet"
 		}

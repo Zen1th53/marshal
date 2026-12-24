@@ -1,6 +1,7 @@
 package work
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,22 +33,27 @@ func (h *Head) rules() Rules {
 // also change where this Marshal is not told.
 const again = 10 * time.Second
 
-// waitTurn waits until the worker may start, and takes a place for it. It is
-// false when the job was stopped before.
-func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string) bool {
+// waitTurn waits until the worker may start, and takes a place for it. It is false when
+// the job was stopped before; never says why it will not start at all.
+func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string) (turn bool, never string) {
 	said := ""
 	for {
 		h.mu.Lock()
 		moved := h.moved
 		h.mu.Unlock()
 		why, look := "", again
-		if left := time.Until(o.NotBefore); left > 0 {
+		if j.isPaused() {
+			why = pausedWords
+		} else if left := time.Until(o.NotBefore); left > 0 {
 			why, look = "Waits until "+o.NotBefore.Local().Format("Monday 15:04")+".", min(left, again)
 		} else if !o.Now {
-			why = h.before(o.Task.ID)
+			if why, never = h.beforeRun(o.AfterRun); never != "" {
+				return false, never
+			}
+			why = cmp.Or(why, h.before(o.Task.ID))
 		}
 		if ctx.Err() != nil {
-			return false
+			return false, ""
 		}
 		if why == "" {
 			rules := h.rules()
@@ -68,7 +74,7 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 		j.waits = why
 		j.mu.Unlock()
 		if why == "" {
-			return true
+			return true, ""
 		}
 		if why != said {
 			said = why
@@ -78,9 +84,41 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 		case <-moved:
 		case <-time.After(look):
 		case <-ctx.Done():
-			return false
+			return false, ""
 		}
 	}
+}
+
+// beforeRun says what a worker waits for that comes after the work of a run, or why that
+// will not come. Both are empty when the work is merged.
+func (h *Head) beforeRun(run string) (why, never string) {
+	if run == "" {
+		return "", ""
+	}
+	runs, err := h.Runs()
+	if err != nil {
+		return "Waits until the list of runs can be read.", ""
+	}
+	at := func(id string) int { return slices.IndexFunc(runs, func(r Run) bool { return r.ID == id }) }
+	i := at(run)
+	if i >= 0 && runs[i].State != RunAccepted && runs[i].Newer != "" {
+		i = at(runs[i].Newer)
+	}
+	switch {
+	case i < 0:
+		return "", "It did not start, because the work before it is not there any more."
+	case runs[i].State == RunAccepted:
+		return "", ""
+	case runs[i].State == RunDeclined:
+		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” was put aside."
+	case runs[i].State == RunFinished && runs[i].Empty && !runs[i].Reviewing:
+		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” changed nothing, so there is nothing to merge."
+	}
+	why = "Waits until the work on “" + runs[i].Task.Title + "” is merged."
+	if runs[i].State != Running && !runs[i].Reviewing { // then it waits for the user
+		why = strings.TrimSpace(why + " " + runs[i].Follow)
+	}
+	return why, ""
 }
 
 func (h *Head) leave(run string) {
@@ -137,7 +175,7 @@ func (h *Head) mind(j *job) (ended func()) {
 			passed := min(now.Sub(last), 10*beat) // a computer that slept has not worked
 			last = now
 			j.mu.Lock()
-			waits := len(j.asked) > 0 || j.idle
+			waits := len(j.asked) > 0 || j.idle || j.paused
 			if waits {
 				j.heard = now
 			} else {
@@ -147,6 +185,7 @@ func (h *Head) mind(j *job) (ended func()) {
 			j.silent = j.silent || quiet
 			over := j.over == "" && rules.Minutes > 0 && worked > time.Duration(rules.Minutes)*minute
 			if over {
+				j.cutAt = rules.Minutes
 				j.over = fmt.Sprintf("The worker was ended after %d minutes, the longest time you let one work. Its work is kept, and another one can go on with it.", rules.Minutes)
 			}
 			grown := len(j.events)
@@ -251,10 +290,11 @@ type Job struct {
 	What     string // "plan", "build", "review", "design" or "check"
 	Run      string // the run it is about, or empty
 	Title    string
-	Chat     bool // it was ordered in the chat, so no window has its stream yet
+	Chat     bool // it was ordered in the chat, or goes on by itself, so no window has its stream yet
 	Started  time.Time
 	Question *Question    // what it asks the user, or nil
 	Mode     Mode         // as Run.Mode
+	Paused   bool         // as Run.Paused
 	With     EngineChoice // who does it, as in an order; a model that is empty is the engine's usual one; empty for "check"
 }
 
@@ -265,7 +305,7 @@ func (h *Head) Jobs() []Job {
 	for _, j := range h.running() {
 		mode := h.modeOf(j)
 		j.mu.Lock()
-		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode, With: j.with}
+		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode, With: j.with, Paused: j.paused}
 		if len(j.asked) > 0 {
 			q := j.asked[0]
 			one.Question = &q

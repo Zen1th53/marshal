@@ -44,7 +44,7 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 		return nil, errors.New("This task has no text yet.")
 	}
 	o.Task = task
-	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat}, func(ctx context.Context, j *job) Event {
+	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk}, func(ctx context.Context, j *job) Event {
 		return h.build(ctx, j, o, from, told, solve)
 	})
 }
@@ -62,6 +62,9 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return fail(err)
 	}
 	j.does(choice)
+	if task.ID != "" {
+		_ = h.claim(task.ID, false) // whoever has claimed it, now a worker has it
+	}
 	lock, err := h.hold()
 	if err != nil {
 		return fail(err)
@@ -69,7 +72,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	k := kept{
 		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
-		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice,
+		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, AfterRun: o.AfterRun,
 		Language: h.languageOf(task),
 	}
 	if from != nil {
@@ -87,7 +90,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	if err := h.save(k); err != nil {
 		return fail(err)
 	}
-	if !h.waitTurn(ctx, j, o, choice.Engine) {
+	turn, never := h.waitTurn(ctx, j, o, choice.Engine)
+	if never != "" {
+		return h.endRun(k, Event{Kind: Failed, Text: never})
+	}
+	if !turn {
 		k.Why = "It was stopped before it started."
 		if j.why() != "" {
 			k.Why = "Marshal was closed before this worker started."
@@ -115,7 +122,14 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	j.step("folder", "Makes a folder and a branch for the worker", ActivityStarted)
 	h.folders.Lock()
-	folder, err := h.workers.Start(whole, workers.Place{Top: k.Top, Sub: k.Sub, Base: start}, j.id, task.Title)
+	place = workers.Place{Top: k.Top, Sub: k.Sub, Base: start}
+	folder, key := workers.Folder{}, ""
+	if o.same && from != nil && !told.Merged {
+		folder, key = h.reopen(whole, j, from.ID, place, choice.Engine, task.Title)
+	}
+	if key == "" {
+		folder, err = h.workers.Start(whole, place, j.id, task.Title)
+	}
 	h.folders.Unlock()
 	if err != nil {
 		j.step("folder", "Makes a folder and a branch for the worker", ActivityFailed)
@@ -125,7 +139,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	if from == nil && h.workers.Unsaved(whole, place) {
 		j.step("unsaved", "Starts from your last commit; changes you have not committed are not in it", ActivityDone)
 	}
-	k.Branch, k.Path = folder.Branch, folder.Path
+	k.Branch, k.Path, k.Key = folder.Branch, folder.Path, key
 	if from != nil {
 		_ = h.change(from.ID, func(old *kept) { old.Next = k.ID }) // else the older one only does not name it
 	}
@@ -156,13 +170,13 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		text += rework.Brief(told)
 	}
 	ended := h.mind(j)
-	report, last := h.converse(ctx, j, Worker, folder.Work, choice, k.Language, Message{Text: text}, env...)
+	report, last := h.converseFrom(ctx, j, earlier{key, rework.Again(told)}, Worker, folder.Work, choice, k.Language, Message{Text: text}, env...)
 	ended()
 	if k.Caches {
 		caches.Drop(folder.Work)
 	}
 	j.mu.Lock()
-	k.Mode = j.mode
+	k.Mode, k.Key, k.CutAt = j.mode, j.key, j.cutAt
 	j.mu.Unlock()
 	k.Report = shortened(plain.Text(report, h.named(folder.Path, k.Sub)))
 	if last.Facts.Engine != "" {
@@ -253,7 +267,7 @@ func (h *Head) endRun(k kept, last Event) Event {
 		k.State = RunStopped
 		k.Empty = false // it only has not got far
 	default:
-		k.State = RunFinished
+		k.State, k.Through = RunFinished, true
 	}
 	if j := h.job(k.ID); j != nil {
 		h.keepSteps(j)

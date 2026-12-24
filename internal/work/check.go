@@ -133,7 +133,9 @@ func (h *Head) check(ctx context.Context, j *job, place workers.Place, commit, c
 	defer cancel()
 	j.step("tests", command, ActivityStarted)
 	out := &printed{tell: func(text string) { j.tell(Event{Kind: TextPiece, Text: text}) }}
+	h.awake.Works(j.id, true)
 	code := h.runTests(running, folder.Work, command, out)
+	h.awake.Works(j.id, false)
 	c.Took, c.Output = time.Since(c.At), out.end()
 	switch {
 	case ctx.Err() != nil:

@@ -16,6 +16,7 @@ const besideKey = "beside"
 // beside is what is kept of a task beside its text, by its ID.
 type beside struct {
 	After, Files []string
+	Claimed      bool              // the Marshal in the chat does it itself
 	Language     language.Language // of the order it was planned from; the task may be in another one
 }
 
@@ -112,7 +113,7 @@ func (h *Head) Arrange(task string, after, files []string) error {
 			delete(all, id)
 		}
 	}
-	all[task] = beside{After: slices.Compact(slices.Sorted(slices.Values(after))), Files: order.Files(files), Language: all[task].Language}
+	all[task] = beside{After: slices.Compact(slices.Sorted(slices.Values(after))), Files: order.Files(files), Claimed: all[task].Claimed, Language: all[task].Language}
 	if h.saveJSON(planKind, besideKey, all) != nil {
 		return errors.New("This could not be saved.")
 	}
@@ -149,7 +150,7 @@ func (h *Head) arranged(list []Planned) {
 	all, _ := h.besides()
 	for i := range list {
 		one := all[list[i].Task.ID]
-		list[i].Files = one.Files
+		list[i].Files, list[i].Claimed = one.Files, one.Claimed
 		for _, id := range one.After {
 			if slices.ContainsFunc(list, func(p Planned) bool { return p.Task.ID == id }) {
 				list[i].After = append(list[i].After, id)
@@ -178,12 +179,32 @@ func (h *Head) besideText(task string) string {
 
 func (h *Head) testCommand() string { return strings.TrimSpace(h.rules().TestCommand) }
 
+// claim notes that the Marshal in the chat does a task itself in the user's folder, or
+// that it does not any more.
+func (h *Head) claim(task string, claimed bool) error {
+	defer h.wake()
+	h.records.Lock()
+	defer h.records.Unlock()
+	all, err := h.besides()
+	if err != nil {
+		return err
+	}
+	if one := all[task]; one.Claimed != claimed {
+		one.Claimed = claimed
+		all[task] = one
+		if h.saveJSON(planKind, besideKey, all) != nil {
+			return errors.New("This could not be saved.")
+		}
+	}
+	return nil
+}
+
 // openTasks are the tasks that nobody works on and that brought nothing yet.
 func (h *Head) openTasks() ([]Task, error) {
 	list, err := h.TaskList()
 	var open []Task
 	for _, p := range list {
-		if p.State == TaskOpen {
+		if p.State == TaskOpen && !p.Claimed {
 			open = append(open, p.Task)
 		}
 	}

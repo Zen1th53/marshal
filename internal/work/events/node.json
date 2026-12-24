@@ -1,0 +1,5 @@
+{
+  "address": "work/events",
+  "does": "Keeps the last things that happened with the work, so that they can be told in order.",
+  "children": []
+}

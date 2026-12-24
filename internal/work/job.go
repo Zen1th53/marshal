@@ -25,6 +25,7 @@ const patience = 5 * time.Second
 type job struct {
 	about
 	id     string
+	ctx    context.Context // ended when it was stopped
 	cancel context.CancelFunc
 	began  time.Time
 
@@ -44,9 +45,11 @@ type job struct {
 
 	mode   Mode         // the permission mode that its session was in last
 	over   string       // why Marshal itself ended it
+	cutAt  int          // after how many minutes it was ended for its time, or 0
 	closed bool         // that was the end of Marshal
 	with   EngineChoice // who does it, as it is settled
 	then   func()       // what follows once it has ended
+	key    string       // names its session for the engine
 	mailbox
 }
 
@@ -57,21 +60,13 @@ type about struct {
 	title string
 	chat  bool // ordered in the chat
 	keep  bool // its events are kept for Watch after its end
+	stays bool // it waits for words from its start
 }
 
 func newID() string {
 	b := make([]byte, 4)
 	rand.Read(b)
 	return hex.EncodeToString(b)
-}
-
-// start runs do as a job and returns its stream; see begin.
-func (h *Head) start(ctx context.Context, a about, do func(context.Context, *job) Event) <-chan Event {
-	j, err := h.begin(ctx, a, do)
-	if err != nil {
-		return refuse(err.Error())
-	}
-	return j.watch(ctx, true)
 }
 
 // begin runs do as a job. What do returns is the last event. Ending ctx stops the
@@ -83,7 +78,8 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		return nil, errors.New("Marshal is closing.")
 	}
 	inner, cancel := context.WithCancel(ctx)
-	j := &job{about: a, id: newID(), cancel: cancel, began: time.Now(), done: make(chan struct{}), grown: make(chan struct{}), heard: time.Now()}
+	j := &job{about: a, id: newID(), ctx: inner, cancel: cancel, began: time.Now(), done: make(chan struct{}), grown: make(chan struct{}), heard: time.Now()}
+	j.talk = a.stays
 	j.poke, j.hurry = make(chan struct{}, 1), make(chan struct{}, 1)
 	if a.what == "build" {
 		j.run = j.id
@@ -93,7 +89,8 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 	go func() {
 		defer h.wait.Done()
 		defer cancel()
-		h.happened(j.about, "started")
+		h.note(j.id, j.about, "started")
+		h.tell(j.about, "started")
 		last := do(inner, j)
 		if last.Stopped {
 			last.Text = cmp.Or(last.Text, j.why())
@@ -101,6 +98,14 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 			last.Closed = j.closed
 			j.mu.Unlock()
 		}
+		how := "finished"
+		switch {
+		case last.Kind == Failed:
+			how = "failed: " + last.Text
+		case last.Stopped:
+			how = "stopped"
+		}
+		h.note(j.id, j.about, how) // before it counts as ended, so that its receipt is never without its end
 		j.end(last)
 		if !a.keep {
 			h.mu.Lock()
@@ -108,25 +113,12 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 			h.mu.Unlock()
 		}
 		h.wake()
-		switch {
-		case last.Kind == Failed:
-			h.happened(j.about, "failed: "+last.Text)
-		case last.Stopped:
-			h.happened(j.about, "stopped")
-		default:
-			h.happened(j.about, "finished")
-		}
+		h.tell(j.about, how)
 		if j.then != nil {
 			j.then()
 		}
 	}()
 	return j, nil
-}
-
-func (h *Head) happened(a about, text string) {
-	if h.needs.Happened != nil {
-		h.needs.Happened(Happening{What: a.what, Run: a.run, Title: a.title, Text: text, Chat: a.chat})
-	}
 }
 
 // wake lets the runs that wait look again whether they can start.
@@ -317,6 +309,9 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	j.mu.Lock()
 	j.asked = slices.DeleteFunc(j.asked, func(q Question) bool { return q.ID == question })
 	j.heard = time.Now()
+	if len(j.asked) == 0 && j.session != nil { // it may have ended meanwhile
+		h.awake.Works(j.id, true)
+	}
 	j.mu.Unlock()
 	return nil
 }
@@ -356,7 +351,7 @@ func (h *Head) settled(c EngineChoice) (EngineChoice, error) {
 }
 
 // open opens a session. What the engine says until it is open goes to the reader.
-func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choice EngineChoice, env []string) (Session, error) {
+func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choice EngineChoice, env []string, resume string) (Session, error) {
 	engine := h.needs.Engine
 	if engine.OpenFor == nil && engine.OpenTelling == nil {
 		return engine.Open(ctx, folder, choice)
@@ -373,7 +368,7 @@ func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choic
 		}
 	}
 	if engine.OpenFor != nil {
-		return engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Say: say, Env: env})
+		return engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Say: say, Env: env, Resume: resume})
 	}
 	return engine.OpenTelling(ctx, folder, choice, say)
 }
@@ -401,6 +396,18 @@ func (h *Head) modeOf(j *job) Mode {
 	return now
 }
 
+// keyOf is the name of a job's session for the engine, or the last one it had.
+func (h *Head) keyOf(j *job, s Session) string {
+	key := ""
+	if h.needs.Engine.Key != nil {
+		key = h.needs.Engine.Key(s)
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.key = cmp.Or(key, j.key)
+	return j.key
+}
+
 // mostText is how much of a reply is kept, in bytes. The stream has all of it.
 const mostText = 1 << 20
 
@@ -410,6 +417,15 @@ const mostText = 1 << 20
 // be in another one. env is for the commands of the engine. It returns the whole text
 // and the last event, which it does not pass on.
 func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, choice EngineChoice, spoken language.Language, m Message, env ...string) (string, Event) {
+	return h.converseFrom(ctx, j, earlier{}, role, folder, choice, spoken, m, env...)
+}
+
+// earlier is a session to go on with. text is the message for it; when the engine does
+// not have it any more, a new one gets the other message.
+type earlier struct{ key, text string }
+
+// converseFrom is converse in an earlier session, when there is one.
+func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role, folder string, choice EngineChoice, spoken language.Language, m Message, env ...string) (string, Event) {
 	stopped := Event{Kind: Finished, Stopped: true, Facts: Facts{Engine: choice.Engine, Model: choice.Model}}
 	j.does(choice)
 	if ctx.Err() != nil {
@@ -420,9 +436,21 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 			m.Text += "\n\nWhat Marshal remembers of this project:\n" + known
 		}
 	}
-	m.Text += "\n\n" + spoken.Remind()
 	j.hear()
-	s, err := h.open(ctx, j, role, folder, choice, env)
+	s, err := h.open(ctx, j, role, folder, choice, env, old.key)
+	if failure := (*Failure)(nil); old.key != "" && errors.As(err, &failure) && failure.Gone {
+		j.step("reopen", "The engine does not have the worker's own session any more, so a new one gets its report", ActivityDone)
+		old = earlier{}
+		j.mu.Lock()
+		j.key = ""
+		j.mu.Unlock()
+		_ = h.change(j.run, func(k *kept) { k.Key = "" })
+		s, err = h.open(ctx, j, role, folder, choice, env, "")
+	}
+	if old.key != "" {
+		m.Text = old.text
+	}
+	m.Text += "\n\n" + spoken.Remind()
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", stopped
@@ -437,14 +465,17 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 	j.mu.Lock()
 	j.session = s
 	j.mu.Unlock()
-	if mode := h.modeOf(j); mode != (Mode{}) && j.what == "build" {
-		_ = h.change(j.run, func(k *kept) { k.Mode = mode }) // for another Marshal, and for after a crash
+	if mode, key := h.modeOf(j), h.keyOf(j, s); (mode != (Mode{}) || key != "") && j.what == "build" {
+		_ = h.change(j.run, func(k *kept) { k.Mode, k.Key = mode, key }) // for another Marshal, and for after a crash
 	}
+	h.awake.Works(j.id, true)
 	defer func() {
 		h.modeOf(j)
+		h.keyOf(j, s) // some engines name it only with the first answer
 		j.mu.Lock()
 		j.session, j.asked = nil, nil
 		j.mu.Unlock()
+		h.awake.Works(j.id, false)
 		h.needs.Engine.Close(s)
 	}()
 
@@ -454,7 +485,11 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 	if role == Reviewer {
 		plainly = &review.Reader{}
 	}
-	for {
+	for h.rest(ctx, j); ; {
+		if ctx.Err() != nil {
+			j.shutBox()
+			return text.String(), stopped
+		}
 		last, cutOff := h.reply(ctx, j, s, m, &text, plainly, stopped)
 		j.tellRest(plainly, "")
 		last.Limit = limitOf(last.Limit, choice.Engine)
@@ -466,15 +501,12 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 			j.shutBox()
 			return text.String(), last
 		}
-		words, more := j.next(ctx, last)
+		words, more := h.next(ctx, j, last, cutOff)
 		if !more {
 			if ctx.Err() != nil {
 				last = Event{Kind: Finished, Stopped: true, Facts: last.Facts}
 			}
 			return text.String(), last
-		}
-		if cutOff {
-			words = "The user interrupts you with this:\n" + words + "\n\nAnswer it, or take it into account. Then go on where you were and bring your task to its end, unless the user has just told you otherwise."
 		}
 		m = Message{Text: words}
 	}
@@ -545,6 +577,7 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 					e.Question.At = time.Now()
 					j.mu.Lock()
 					j.asked = append(j.asked, e.Question)
+					h.awake.Works(j.id, false) // it waits for the user
 					j.mu.Unlock()
 				}
 			}
