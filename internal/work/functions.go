@@ -1,16 +1,24 @@
 package work
 
-import "context"
+import (
+	"context"
+
+	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/prepare"
+)
 
 // Functions is the list a window shows under Functions. Each stands alone: none
 // waits for another one, only for what it works on.
 func (h *Head) Functions(ctx context.Context) []Function {
-	plan := Function{ID: "plan", Name: "Plan", Does: "Splits an order into a short list of tasks.", Ready: true}
+	plan := Function{ID: "plan", Name: "Plan", Does: "Splits an order into short tasks and adds them to your task list.", Ready: true}
 	build := Function{ID: "build", Name: "Build", Does: "Gives a task to a worker, who works beside you on its own branch.", Ready: true}
 	review := Function{ID: "review", Name: "Review", Does: "Lets a fresh pair of eyes look at a worker's changes."}
 	deliver := Function{ID: "deliver", Name: "Deliver", Does: "Shows a worker's changes and merges them into your branch."}
 	if _, err := h.workers.Look(ctx, h.needs.Folder); err != nil {
 		build.Ready, build.Why = false, err.Error()
+		if offer := prepare.Look(ctx, git.Run, h.needs.Folder); offer != nil {
+			build.Prepare = &Preparation{Button: offer.Button, Does: offer.Does}
+		}
 	}
 	why := "No worker has finished yet."
 	open := false
@@ -40,4 +48,16 @@ func (h *Head) Functions(ctx context.Context) []Function {
 		}
 	}
 	return []Function{plan, build, review, deliver}
+}
+
+// Prepare is the click on Function.Prepare: it makes a Git repository in the
+// project's folder where there is none, and a first commit of every file there.
+// Where nothing is to be prepared any more it does nothing.
+func (h *Head) Prepare(ctx context.Context) error {
+	h.folders.Lock()
+	defer h.folders.Unlock()
+	if _, err := h.workers.Look(ctx, h.needs.Folder); err == nil {
+		return nil
+	}
+	return prepare.Do(ctx, git.Run, h.needs.Folder)
 }

@@ -14,12 +14,17 @@ type Needs struct {
 	// WorkersFolder is an absolute path outside every project, where the workers'
 	// folders are made. Empty means .marshal-worktrees in the user's home.
 	WorkersFolder string
+	// Start says which engine, model and effort are used where an order leaves
+	// them empty. It is asked at each such order and may take a moment. It may be
+	// nil; then an order without an engine ends with a plain sentence.
+	Start func() EngineChoice
 }
 
 // Session is an open engine session. This branch only hands it back.
 type Session any
 
-// EngineChoice is the engine the user chose. Model and Effort may be empty.
+// EngineChoice is the engine the user chose. What is empty is taken from
+// Needs.Start; a Model or Effort that is empty there too is the engine's own default.
 type EngineChoice struct {
 	Engine string
 	Model  string
@@ -38,12 +43,31 @@ type File struct {
 	Name string
 }
 
+// Button is the one click that helps after a failure: it opens a web address.
+type Button struct {
+	Title   string
+	Address string
+}
+
+// Failure is an error of Open or OpenTelling that one click can repair. Text is
+// one plain sentence.
+type Failure struct {
+	Text   string
+	Button *Button
+}
+
+func (f *Failure) Error() string { return f.Text }
+
 // Engine reaches an engine. The text of an error from Open and of a Failed event
-// is shown to the user, so it is one plain sentence.
+// is shown to the user, so it is one plain sentence. The error may be a *Failure.
 type Engine struct {
 	// Open opens a session that works in the given folder. The context may end
 	// after Open has returned; the session lives until Close.
 	Open func(ctx context.Context, folder string, c EngineChoice) (Session, error)
+	// OpenTelling is Open, and says plain lines while it takes long, for example
+	// during an installation. They become Progress events. say never waits, and it
+	// can be called from any goroutine. When OpenTelling is set, Open is not used.
+	OpenTelling func(ctx context.Context, folder string, c EngineChoice, say func(line string)) (Session, error)
 	// Send starts one reply. The stream ends with one Finished or Failed and is
 	// then closed, also after Cancel and when the context ends.
 	Send func(ctx context.Context, s Session, m Message) <-chan Event
@@ -79,7 +103,12 @@ const (
 	ActivityStep EventKind = "activity" // Activity; the same ID again means a new state
 	Asked        EventKind = "question" // Question, answered through Head.Answer
 	Finished     EventKind = "finished" // Facts; Stopped when the user stopped it
-	Failed       EventKind = "failed"   // Text is one plain sentence
+	Failed       EventKind = "failed"   // Text is one plain sentence; Button when one click helps
+
+	// Progress is a plain line, in Text, about what happens before the reply can
+	// come, such as an installation. A new line replaces the one before it, and
+	// any other event ends it. It is not saved.
+	Progress EventKind = "progress"
 )
 
 // Event is one event of a reply. The engine leaves Job empty.
@@ -92,6 +121,7 @@ type Event struct {
 	Question Question
 	Facts    Facts
 	Stopped  bool
+	Button   *Button // only with Failed; nil when no click helps
 }
 
 // ActivityState is how far an activity is.
@@ -139,6 +169,16 @@ type Function struct {
 	Does  string
 	Ready bool   // it can be pressed now
 	Why   string // one sentence when it cannot
+	// Prepare is the button that makes it ready, or nil. It is pressed with
+	// Head.Prepare.
+	Prepare *Preparation
+}
+
+// Preparation is what one click does to the user's folder so that a worker can
+// start. Show Does beside the button.
+type Preparation struct {
+	Button string
+	Does   string
 }
 
 // Task is one piece of work for one worker. A task that was not planned needs
@@ -188,7 +228,8 @@ type Run struct {
 	Engine  string
 	Model   string
 	State   RunState
-	Why     string // one sentence for a run that failed or was cut off
+	Why     string  // one sentence for a run that failed or was cut off
+	Button  *Button // the click that helps after a failure, or nil
 	Started time.Time
 	Ended   time.Time // zero while it runs
 	Branch  string    // the worker's branch

@@ -15,13 +15,18 @@ const (
 )
 
 // Plan lets an engine split an order into tasks. When the stream ends with
-// Finished and was not stopped, the new list has taken the place of the old one.
+// Finished and was not stopped, the new tasks stand after those that were there,
+// which stay as they are.
 func (h *Head) Plan(ctx context.Context, o PlanOrder) <-chan Event {
 	if strings.TrimSpace(o.Text) == "" && len(o.Files) == 0 {
 		return refuse("There is no order to plan yet.")
 	}
 	return h.start(ctx, false, func(ctx context.Context, j *job) Event {
-		answer, last := h.converse(ctx, j, h.needs.Folder, o.Engine, Message{Text: plan.Brief(o.Text), Files: o.Files})
+		choice, err := h.settled(o.Engine)
+		if err != nil {
+			return Event{Kind: Failed, Text: err.Error()}
+		}
+		answer, last := h.converse(ctx, j, h.needs.Folder, choice, Message{Text: plan.Brief(o.Text), Files: o.Files})
 		if last.Kind == Failed || last.Stopped {
 			return last
 		}
@@ -29,7 +34,7 @@ func (h *Head) Plan(ctx context.Context, o PlanOrder) <-chan Event {
 		if len(tasks) == 0 {
 			return Event{Kind: Failed, Text: "The answer has no tasks in it, so your task list stays as it was."}
 		}
-		if _, err := h.keepTasks(tasks); err != nil {
+		if err := h.addTasks(tasks); err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		return last
@@ -74,7 +79,22 @@ func (h *Head) SaveTasksText(text string) ([]Task, error) {
 	return h.keepTasks(tasks)
 }
 
-// keepTasks saves a list. A task whose title stayed keeps its ID.
+// addTasks puts tasks after those that are there. When those cannot be read,
+// nothing is saved, so they are never lost to a new plan.
+func (h *Head) addTasks(list []plan.Task) error {
+	h.records.Lock()
+	defer h.records.Unlock()
+	tasks, err := h.Tasks()
+	if err != nil {
+		return errors.New(err.Error() + " The new tasks were not added.")
+	}
+	for _, t := range list {
+		tasks = append(tasks, Task{ID: newID(), Title: t.Title, Do: t.Do, Done: t.Done})
+	}
+	return h.storeTasks(tasks)
+}
+
+// keepTasks saves a list in the place of the old one. A task whose title stayed keeps its ID.
 func (h *Head) keepTasks(list []plan.Task) ([]Task, error) {
 	h.records.Lock()
 	defer h.records.Unlock()
@@ -91,12 +111,19 @@ func (h *Head) keepTasks(list []plan.Task) ([]Task, error) {
 		}
 		tasks = append(tasks, Task{ID: id, Title: t.Title, Do: t.Do, Done: t.Done})
 	}
+	if err := h.storeTasks(tasks); err != nil {
+		return nil, err
+	}
+	return tasks, nil
+}
+
+func (h *Head) storeTasks(tasks []Task) error {
 	data, err := json.Marshal(tasks)
 	if err == nil {
 		err = h.needs.Store.Save(Record{Kind: planKind, Key: planKey, Data: data})
 	}
 	if err != nil {
-		return nil, errors.New("The task list could not be saved.")
+		return errors.New("The task list could not be saved.")
 	}
-	return tasks, nil
+	return nil
 }
