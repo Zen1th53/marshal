@@ -32,6 +32,7 @@ const (
 	pressJob         = "work."   // a button under a job
 	showWhole        = "whole."  // all rows of a long question
 	elsewhereID      = "other.0" // the conversation that wants a look
+	answerWords      = "why."    // as for answer, with words of the user
 )
 
 func numbered(what string, i int) string { return what + strconv.Itoa(i) }
@@ -42,6 +43,7 @@ const (
 	menuPage pageKind = iota
 	conversationsPage
 	enginesPage
+	permissionsPage
 	filesPage
 	sheetPage
 )
@@ -64,9 +66,11 @@ type page struct {
 	folder        string
 	items         []files.Item
 	choosing      bool // a folder is looked for, not a file
+	mention       bool // it came with an @ in the message, and shows the whole project
 
 	sheet *sheet
 	do    []func() // of the shown rows of a sheet
+	side  []func() // of their second buttons
 }
 
 // back goes to the page before this one.
@@ -81,19 +85,20 @@ func (w *window) back() {
 func (w *window) toggleMenu() {
 	w.toggled = w.now()
 	if w.page != nil {
-		w.page = nil
+		w.closePage()
 		return
 	}
 	w.openMenu()
 }
 
 func (w *window) openMenu() {
-	w.page, w.moved = &page{kind: menuPage, show: -1}, w.now()
+	w.page, w.boxed, w.moved = &page{kind: menuPage, show: -1}, false, w.now()
 	w.refresh()
+	w.askResults()
 }
 
 func (w *window) openConversations() {
-	w.page, w.moved = &page{kind: conversationsPage, show: -1}, w.now()
+	w.page, w.boxed, w.moved = &page{kind: conversationsPage, show: -1}, false, w.now()
 	w.search()
 }
 
@@ -108,6 +113,7 @@ func (w *window) search() {
 	find := strings.TrimSpace(p.find.String())
 	w.later(func() func() {
 		list, err := w.needs.Conversations(ctx, find)
+		list = pinnedFirst(list)
 		return func() {
 			if ctx.Err() != nil {
 				return
@@ -125,18 +131,24 @@ func (w *window) search() {
 }
 
 func (w *window) openEngines() {
-	w.page, w.moved = &page{kind: enginesPage}, w.now()
+	w.page, w.boxed, w.moved = &page{kind: enginesPage}, false, w.now()
 	w.page.show = w.page.marked(w)
 	w.loadEngines()
+	w.askStates()
 }
 
 // loadEngines asks for the engines, also at the start: the last line names the
 // present one.
 func (w *window) loadEngines() {
 	p := w.page
+	if p != nil && !p.ofEngines() {
+		p = nil // it is about something else
+	}
 	if p != nil {
 		p.waiting = true
 	}
+	w.lists++
+	list := w.lists
 	if w.listing++; w.listing == 1 {
 		w.listingFrom = w.now()
 	}
@@ -149,8 +161,12 @@ func (w *window) loadEngines() {
 			if p != nil {
 				p.waiting = false
 			}
+			if err == nil && list < w.listed {
+				return // a newer list was faster
+			}
 			if err == nil {
-				if w.page != nil && w.page.kind == enginesPage && !reflect.DeepEqual(engines, w.engines) {
+				w.listed = list
+				if w.page != nil && (w.page.ofEngines() || w.page.kind == menuPage) && !reflect.DeepEqual(engines, w.engines) {
 					w.moved = w.now() // a click must not press what has just come there
 				}
 				w.engines = engines
@@ -158,6 +174,7 @@ func (w *window) loadEngines() {
 					w.choice = choice
 				}
 				w.rename()
+				w.beginsIn()
 				if p != nil {
 					p.show = p.marked(w)
 				}
@@ -168,10 +185,66 @@ func (w *window) loadEngines() {
 	})
 }
 
+// ofEngines reports whether the page shows what the list of engines says.
+func (p *page) ofEngines() bool { return p.kind == enginesPage || p.kind == permissionsPage }
+
+// settingsChanged brings a conversation in which nothing was said yet up to date
+// with what a new one now begins with.
+func (w *window) settingsChanged() {
+	if w.main.conversation == "" && len(w.main.entries) == 0 && w.main.turn == nil {
+		w.loadEngines()
+	}
+}
+
+// askStates asks how the engines stand, for those that cannot be chosen.
+func (w *window) askStates() {
+	if w.needs.EngineStates == nil {
+		return
+	}
+	w.later(func() func() {
+		states, err := w.needs.EngineStates(w.ctx)
+		return func() {
+			if err == nil || len(states) > 0 { // what is known counts also with an error
+				w.states = states
+				if w.page != nil && w.page.kind == enginesPage {
+					w.moved = w.now()
+				}
+			}
+		}
+	})
+}
+
+// missingRows are the engines that cannot be chosen now, dimmed, each with how it
+// stands. They come last, so that they push nothing away.
+func (w *window) missingRows() []screen.Row {
+	var rows []screen.Row
+	width := screen.PageText(w.cols, false, w.placed())
+	for _, s := range w.states {
+		if slices.ContainsFunc(w.engines, func(e Engine) bool { return e.ID == s.ID || strings.EqualFold(e.Name, s.Name) }) {
+			continue
+		}
+		if rows == nil {
+			rows = []screen.Row{{Words: true}, {Button: screen.Button{Label: "Not ready to use"}, Head: true}}
+		}
+		sentence := s.Sentence
+		if s.Usable || sentence == "" { // its own sentence would say that all is well
+			sentence = "Its models could not be read."
+		}
+		rows = append(rows, screen.Row{Button: screen.Button{Label: s.Name}, Off: true})
+		for _, r := range words(sentence, screen.Quiet, 2, width) {
+			rows = append(rows, r.Row)
+		}
+	}
+	if rows != nil { // the buttons that help are there
+		rows = append(rows, screen.Row{Button: screen.Button{ID: actions.States, Label: actions.Get(actions.States).Label}, Push: true})
+	}
+	return rows
+}
+
 // openFiles lists a folder, to choose a file in it, or the folder itself.
 func (w *window) openFiles(folder string, choosing bool) {
 	p := &page{kind: filesPage, show: -1, folder: folder, choosing: choosing, waiting: true}
-	w.page, w.moved = p, w.now()
+	w.page, w.boxed, w.moved = p, false, w.now()
 	w.later(func() func() {
 		items, err := files.List(folder)
 		return func() {
@@ -194,6 +267,7 @@ func (w *window) newConversation() {
 		}
 		return func() {
 			w.show("", nil)
+			w.askLast()
 			w.loadEngines() // what a new one begins with may have changed
 		}, err
 	})
@@ -242,6 +316,8 @@ func (w *window) show(conversation string, past []Past) {
 	w.permissionFrom(past)
 	w.put(conversation, past)
 	w.look(w.main)
+	w.queued, w.tokens = nil, Facts{}
+	w.askQueue()
 }
 
 // put makes the rows of the conversation anew.
@@ -256,11 +332,7 @@ func (w *window) put(conversation string, past []Past) {
 	for _, m := range past {
 		at := w.clock(m.At)
 		if m.FromUser {
-			e := screen.Entry{Kind: screen.You, At: at, Text: m.Text}
-			for _, f := range m.Files {
-				e.Files = append(e.Files, f.Name)
-			}
-			w.add(k, e)
+			w.addYou(k, m.Text, m.Files, at)
 			continue
 		}
 		// The same steps as for a reply that is coming, at another time.
@@ -277,9 +349,11 @@ func (w *window) put(conversation string, past []Past) {
 		for _, p := range pieces {
 			switch {
 			case p.Activity != nil:
-				w.step(k, t, p.Activity.Title, stepState(p.Activity.State))
+				w.step(k, t, p.Activity.Title, p.Activity.Output, stepState(p.Activity.State))
 			case p.Question != nil:
 				w.askedBefore(k, t, *p.Question, first)
+			case p.Added != nil:
+				w.addYou(k, p.Added.Text, p.Added.Files, "")
 			case strings.TrimSpace(p.Text) != "":
 				t.no = false
 				w.add(k, screen.Entry{Kind: screen.Reply, Text: p.Text})
@@ -353,7 +427,29 @@ func (w *window) actOn(id string) {
 	j, _ := strconv.Atoi(second)
 	switch what + "." {
 	case answer:
-		w.answerQuestion(i, j)
+		w.answerQuestion(i, j, "")
+	case answerWords:
+		w.openWhy(i, j)
+	case copyReply:
+		if _, all := w.at.reply(i); all != nil {
+			w.copy("The reply", replyText(all))
+		}
+	case replyDetails:
+		w.openDetails(w.at, i)
+	case pressQueue:
+		w.pressQueued(i, j)
+	case openPaste:
+		w.openPasted(i)
+	case extra:
+		w.pressExtra(i)
+	case aboutConversation:
+		if w.page != nil && i < len(w.page.conversations) {
+			w.openAbout(w.page.conversations[i])
+		}
+	case pressSide:
+		if w.page != nil && i < len(w.page.side) && w.page.side[i] != nil {
+			w.page.side[i]()
+		}
 	case removeFile:
 		if i < len(w.files) {
 			w.files = slices.Concat(w.files[:i], w.files[i+1:])
@@ -430,8 +526,11 @@ func (w *window) choose(c Choice) {
 			if c.EngineID != engine {
 				// Its modes are others, also when they are called the same. The one that
 				// is shown now is sent too: the conversation may know this engine in
-				// another mode.
-				w.allowed = allowed{engine: c.EngineID, id: w.engine(c.EngineID).UsualPermission, unsent: true}
+				// another mode. A new conversation begins in it anyway.
+				w.allowed = allowed{}
+				if w.main.conversation != "" {
+					w.allowed = allowed{engine: c.EngineID, id: w.engine(c.EngineID).UsualPermission, unsent: true}
+				}
 			}
 		}, err
 	})
@@ -455,10 +554,12 @@ func (w *window) pick(i int) {
 		w.openFiles(item.Path, p.choosing)
 		return
 	}
-	w.page = nil
-	if !slices.ContainsFunc(w.files, func(f File) bool { return f.Path == item.Path }) {
-		w.files = append(slices.Clone(w.files), File{Path: item.Path, Name: item.Name})
+	if p.mention { // the text names the file, and the file goes along
+		p.find.Set("")
+		w.draft.Insert(item.Name + " ")
 	}
+	w.closePage()
+	w.attach(item.Path, filepath.Base(item.Name))
 }
 
 // present is the choice with what is usual in the place of what was not chosen:
@@ -548,7 +649,7 @@ func (w *window) pageKey(e device.Event) {
 	}
 	switch e.Kind {
 	case device.Escape:
-		w.page = nil
+		w.closePage()
 	case device.Up:
 		p.move(-1)
 	case device.Down:
@@ -564,7 +665,12 @@ func (w *window) pageKey(e device.Event) {
 			w.act(p.shown[p.selected].ID)
 		}
 	default:
-		if p.kind != conversationsPage && p.kind != filesPage {
+		if p.ofEngines() || p.kind == sheetPage && p.sheet.look == nil {
+			return
+		}
+		if p.mention && e.Kind == device.Backspace && p.find.String() == "" { // the @ itself goes
+			w.closePage()
+			w.draft.Backspace()
 			return
 		}
 		before := p.find.String()
@@ -574,8 +680,13 @@ func (w *window) pageKey(e device.Event) {
 			return
 		}
 		p.selected, p.first, p.keys = 0, 0, true
-		if p.kind == conversationsPage {
+		switch p.kind {
+		case conversationsPage:
 			w.search()
+		case filesPage:
+			w.mentioned()
+		case sheetPage:
+			p.sheet.look(p.find.String())
 		}
 	}
 }
@@ -584,7 +695,7 @@ func (w *window) pageKey(e device.Event) {
 func (p *page) written() bool { return p.sheet != nil && p.sheet.field != nil }
 
 func (p *page) fieldWidth(w *window) int {
-	return max(screen.PageText(w.cols, p.sheet.wide)-3, 2) // its mark and the cursor
+	return max(screen.PageText(w.cols, p.sheet.wide, w.placed())-3, 2) // its mark and the cursor
 }
 
 // scroll moves what is seen of the rows.
@@ -632,8 +743,8 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 	none := ""
 	switch p.kind {
 	case menuPage:
-		v.Title, v.Back = "Actions", false
-		for _, a := range actions.Menu(now) {
+		v.Title, v.Back, v.Find, none = "Actions", false, true, "Nothing found. Try another word."
+		for _, a := range actions.Search(actions.Menu(now), p.find.String()) {
 			v.Rows = append(v.Rows, screen.Row{Button: screen.Button{ID: a.ID, Label: a.Label}, Note: a.Note, Off: a.Off, Locked: a.Locked})
 		}
 	case conversationsPage:
@@ -647,8 +758,12 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 				title = "Untitled"
 			}
 			note := cmp.Or(w.noteOf(c.ID), c.Note)
+			if c.Pinned {
+				note = strings.TrimSpace(note + "  kept at the top")
+			}
 			row(numbered(openConversation, i), title, strings.TrimSpace(note+"  "+w.clock(c.At)))
 			v.Rows[len(v.Rows)-1].Mark = c.ID != "" && c.ID == w.main.conversation
+			v.Rows[len(v.Rows)-1].Side = w.aboutButton(i, c)
 		}
 	case enginesPage:
 		v.Title, none = "Model and effort", "No engine is ready."
@@ -670,14 +785,24 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 				v.Rows[len(v.Rows)-1].Mark = effort == present
 			}
 		}
-		v.Rows = append(v.Rows, w.permissionRows(engine)...)
+		if !p.waiting || len(w.engines) > 0 { // else all of them would be missing
+			v.Rows = append(v.Rows, w.missingRows()...)
+		}
+	case permissionsPage:
+		v.Title, none = "Permissions", "The permissions are not known yet."
+		v.Rows = w.permissionRows(w.engine(w.present().EngineID))
 	case filesPage:
 		v.Title, v.Back, v.Find = "Files in "+filepath.Base(p.folder), false, true
 		if p.choosing {
 			v.Title = "Folder " + filepath.Base(p.folder)
+		} else if p.mention {
+			v.Title = "A file of this project"
 		}
-		find := strings.ToLower(strings.TrimSpace(p.find.String()))
-		if find == "" {
+		find := strings.TrimSpace(p.find.String())
+		if find == "" && !p.mention {
+			if !p.choosing {
+				v.Rows = append(v.Rows, w.extras()...)
+			}
 			if p.choosing {
 				row(numbered(pickFile, len(p.items)+1), "Work in this folder", "")
 				v.Rows[0].Push = true
@@ -685,14 +810,16 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 			row(numbered(pickFile, 0), "..", "the folder above")
 		}
 		none = "Nothing found."
-		for i, item := range p.items {
-			if strings.Contains(strings.ToLower(item.Name), find) {
-				note := ""
-				if item.Folder {
-					note = "folder"
-				}
-				row(numbered(pickFile, i+1), item.Name, note)
+		for n, i := range p.fitting(find) {
+			if n == filesMost && p.mention {
+				v.Remark = "There are more. Write a part of the name."
+				break
 			}
+			note := ""
+			if p.items[i].Folder {
+				note = "folder"
+			}
+			row(numbered(pickFile, i+1), p.items[i].Name, note)
 		}
 	case sheetPage:
 		p.viewSheet(w, v)
@@ -706,7 +833,7 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 		v.Remark, v.RemarkBad = p.failed, true
 	case p.waiting && len(v.Rows) <= 1:
 		v.Remark = "One moment…"
-		if p.kind == enginesPage && w.setup != "" {
+		if p.ofEngines() && w.setup != "" {
 			v.Remark = w.setup
 		}
 	case len(v.Rows) == 0:

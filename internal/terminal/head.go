@@ -47,7 +47,8 @@ func (h *Head) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	w := newWindow(h.needs, d, os.Getenv("NO_COLOR") == "")
+	w := newWindow(h.needs, d, true)
+	w.able = device.Abilities()
 	h.window.Store(w)
 	defer h.window.Store(nil)
 	w.run(ctx)

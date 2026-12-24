@@ -17,6 +17,9 @@ type Text struct {
 
 func (t *Text) String() string { return t.text }
 
+// Before is the text in front of the cursor.
+func (t *Text) Before() string { return t.text[:t.at] }
+
 // Set replaces the text and puts the cursor behind it.
 func (t *Text) Set(text string) { t.text, t.at = text, len(text) }
 

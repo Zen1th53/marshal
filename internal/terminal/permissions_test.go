@@ -36,10 +36,14 @@ func (s *seat) gone(what string) {
 func (s *seat) pick(what, then string) {
 	s.t.Helper()
 	s.pass(time.Second)
-	s.click("[ Model and effort ]")
-	s.sees("It counts for this conversation only.")
-	s.pass(time.Second)
-	s.click(what)
+	if what == "Swift" || what == "Large" {
+		s.click("[ Model and effort ]")
+	} else {
+		s.menu("Permissions")
+		s.sees("It counts for this conversation only.")
+	}
+	s.sees("[ Back ]")
+	s.tap(what)
 	s.sees(then)
 	s.show("chosen: " + what)
 	s.click("[ Close ]")
@@ -82,7 +86,7 @@ func TestPermissions(t *testing.T) {
 
 	// Another engine has its own modes, also where one has the same ID.
 	s.pick("Manual", "● Manual")
-	s.pick("Swift", "● Read Only")
+	s.pick("Swift", "● Swift")
 	s.sees("Engine Two Swift · Read Only")
 	s.allowed(s.say(w, "fourth"), "c9", "two", "read")
 	s.ends(w, Event{Kind: Finished})
@@ -104,8 +108,8 @@ func TestPermissionAfterThereAndBack(t *testing.T) {
 	s.pick("Plan Mode", "● Plan Mode")
 	s.allowed(s.say(w, "first"), "", "one", "plan")
 	s.ends(w, Event{Kind: Finished, Conversation: "c9"})
-	s.pick("Swift", "● Read Only")
-	s.pick("Large", "● Manual")
+	s.pick("Swift", "● Swift")
+	s.pick("Large", "● Large")
 	s.allowed(s.say(w, "second"), "c9", "one", "ask")
 	s.ends(w, Event{Kind: Finished})
 }
@@ -140,7 +144,11 @@ func TestPermissionsNotKnown(t *testing.T) {
 	s.pass(time.Second)
 	s.click("[ Model and effort ]")
 	s.sees("● Thorough")
-	if text := s.glass.text(); strings.Contains(text, "Permissions") || strings.Contains(text, "It counts") {
+	s.tap("[ Close ]")
+	s.gone("[ Close ]")
+	s.tap("[ Actions ]")
+	s.sees("Help and updates")
+	if text := s.glass.text(); strings.Contains(text, "Permissions") {
 		t.Fatalf("permissions without modes:\n%s", text)
 	}
 }
@@ -164,9 +172,8 @@ func TestAutoIsLocked(t *testing.T) {
 	if len(w.sent)+len(w.chosen)+len(w.opened) > 0 {
 		t.Fatal("the locked entry did something")
 	}
-	s.pass(time.Second)
-	s.click("[ Model and effort ]")
-	s.sees("Permissions")
+	s.menu("Permissions")
+	s.sees("It counts for this conversation only.")
 	if strings.Contains(s.glass.text(), "Marshal's Auto") {
 		t.Fatal("Marshal's Auto is among the permissions")
 	}

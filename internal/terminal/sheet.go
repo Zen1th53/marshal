@@ -20,17 +20,23 @@ type sheet struct {
 	field *editor.Text // a text to write, or nil
 	label string       // what it is for
 	enter func()       // what Enter does there; a row does the same by a click
+
+	look func(text string) // there is Find on the page, and this hears every change of it
 }
 
 type row struct {
 	screen.Row
-	do func()
+	do   func()
+	side func() // the click on Row.Side
 }
+
+const pressSide = "side." // the second button of a row
 
 // openSheet puts a sheet on the screen in the place of the page before it.
 func (w *window) openSheet(s *sheet) *page {
+	w.leaveMention()
 	p := &page{kind: sheetPage, show: -1, sheet: s}
-	w.page, w.moved = p, w.now()
+	w.page, w.boxed, w.moved = p, false, w.now()
 	return p
 }
 
@@ -72,21 +78,25 @@ func (p *page) viewSheet(w *window, v *screen.Page) {
 		l := s.field.Lines(p.fieldWidth(w))
 		v.Field = &screen.Writable{Label: s.label, Rows: l.Rows, Row: l.Row, Col: l.Col}
 	}
-	p.do = nil
-	for i, r := range s.rows(screen.PageText(w.cols, s.wide)) {
+	v.Find = s.look != nil
+	p.do, p.side = nil, nil
+	for i, r := range s.rows(screen.PageText(w.cols, s.wide, w.placed())) {
 		if r.do != nil {
 			r.ID = numbered(pressRow, i)
 		}
-		v.Rows, p.do = append(v.Rows, r.Row), append(p.do, r.do)
+		if r.side != nil {
+			r.Side.ID = numbered(pressSide, i)
+		}
+		v.Rows, p.do, p.side = append(v.Rows, r.Row), append(p.do, r.do), append(p.side, r.side)
 	}
 }
 
 func item(label, note string, do func()) row {
-	return row{screen.Row{Button: screen.Button{Label: label}, Note: note, Off: do == nil}, do}
+	return row{screen.Row{Button: screen.Button{Label: label}, Note: note, Off: do == nil}, do, nil}
 }
 
 func push(label string, do func()) row {
-	return row{screen.Row{Button: screen.Button{Label: label}, Push: true, Off: do == nil}, do}
+	return row{screen.Row{Button: screen.Button{Label: label}, Push: true, Off: do == nil}, do, nil}
 }
 
 func title(label string) row {

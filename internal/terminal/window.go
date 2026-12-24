@@ -3,13 +3,17 @@ package terminal
 import (
 	"cmp"
 	"context"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/actions"
+	"github.com/Zen1th53/marshal/internal/terminal/attention"
 	"github.com/Zen1th53/marshal/internal/terminal/device"
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
+	"github.com/Zen1th53/marshal/internal/terminal/queue"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
@@ -27,6 +31,7 @@ type window struct {
 	screen *screen.Screen
 	now    func() time.Time
 	colour bool
+	able   device.Ability
 
 	ctx   context.Context
 	posts chan func()
@@ -40,7 +45,8 @@ type window struct {
 	project Project
 	web     string
 	engines []Engine
-	choice  Choice // as the user made it, or as it was given; see present
+	states  []EngineState // how all engines stand, also those that cannot be chosen
+	choice  Choice        // as the user made it, or as it was given; see present
 
 	main *talk   // the conversation
 	at   *talk   // what is on the screen: main or one of jobs
@@ -49,6 +55,8 @@ type window struct {
 	setup       string    // what Head.Progress says is being done
 	listing     int       // how often the engines are being asked for now
 	listingFrom time.Time // since when
+	lists       int       // how often they were asked for at all
+	listed      int       // which of these is shown
 	lastKey     int
 	busy        bool // the conversation or the engine is being changed
 
@@ -69,13 +77,36 @@ type window struct {
 	updating bool         // Marshal is being updated
 	updated  []UpdateLine // what that has said
 
+	queue    queue.Line[Message] // messages that wait and that this window keeps
+	queued   []Queued            // those of the conversation on the screen that somebody else keeps
+	queueing []func()            // clicks on those, on their way
+	first    string              // the one to send when the reply has ended
+
+	presence attention.Watch
+	ended    attention.Now // only what has ended is counted here
+	quitting *page         // the question before leaving
+	counting bool          // the workers are being counted for it
+
+	last     Conversation      // the newest one
+	results  []Run             // finished work that waits for the user
+	newer    string            // a newer Marshal
+	warnings []string          // what is too much on this computer
+	items    map[string]string // texts of the status line that come from outside
+	tokens   Facts             // of the last reply
+
+	place screen.Place // where a page is to stand
+	boxed bool         // the keys go to the message box beside it
+
 	draft   editor.Text
+	pasted  []string // long pastes, sent behind the text
+	aside   []draft
 	files   []File
 	notice  string
 	page    *page
 	picks   int       // how often an engine was chosen
 	before  *picked   // the choice from before a conversation was opened
 	allowed allowed   // the permission mode of the conversation on the screen
+	freed   time.Time // when Send last came back in the place of Stop
 	moved   time.Time // when buttons last came to where others were
 	toggled time.Time // when Actions was last pressed
 }
@@ -99,15 +130,21 @@ func (w *window) run(ctx context.Context) {
 	w.askFirstUse()
 	w.askCrashed()
 	w.askMemories()
+	w.askLast()
+	w.askResults()
+	w.askVersion()
+	w.askItems()
+	w.watchComputer()
 	ticker := time.NewTicker(beat)
 	defer ticker.Stop()
 	clock := time.NewTicker(time.Second)
 	defer clock.Stop()
 	for !w.leaving {
 		var ticks, seconds <-chan time.Time
-		if w.at.turn != nil || w.progress() != "" || w.page != nil && w.page.waiting {
+		still := w.still()
+		if !still && (w.at.turn != nil || w.progress() != "" || w.page != nil && w.page.waiting) {
 			ticks = ticker.C
-		} else if slices.Contains(w.style.StatusLine, "clock") {
+		} else if still && w.at.turn != nil || slices.Contains(w.style.StatusLine, "clock") {
 			seconds = clock.C
 		}
 		select {
@@ -123,6 +160,7 @@ func (w *window) run(ctx context.Context) {
 		}
 		w.takeWaiting()
 		if !w.leaving {
+			w.call()
 			w.paint()
 		}
 	}
@@ -209,12 +247,18 @@ func (w *window) happened(e device.Event, open bool) {
 		return
 	}
 	switch e.Kind {
+	case device.LookedAt, device.LookedAway:
+		w.presence.Looks(e.Kind == device.LookedAt)
+		return
 	case device.Resized:
 		w.cols, w.rows = e.Cols, e.Rows
 		return
 	case device.Ended:
 		w.leaving = true
 		return
+	}
+	w.presence.Pressed(w.now())
+	switch e.Kind {
 	case device.Click:
 		w.click(w.frame.At(e.X, e.Y), e)
 		return
@@ -223,19 +267,21 @@ func (w *window) happened(e device.Event, open bool) {
 		if e.Kind == device.WheelDown {
 			by = -3
 		}
-		if w.page != nil {
+		if w.page != nil && (w.covers() || w.frame.OnPage(e.X, e.Y)) {
 			w.page.scroll(-by)
 		} else {
 			w.screen.Scroll(by)
 		}
 		return
 	case device.Interrupt:
-		if t := w.at.turn; t != nil && !t.stopped && w.stoppable(w.at) {
+		if w.quitting != nil && w.page == w.quitting {
+			w.leaving = true // asked for twice
+		} else if t := w.at.turn; t != nil && !t.stopped && w.stoppable(w.at) {
 			w.stop(w.at)
 		} else if t := w.main.turn; t != nil && !t.stopped && w.stoppable(w.main) {
 			w.stop(w.main)
 		} else {
-			w.leaving = true
+			w.quit()
 		}
 		return
 	case device.Menu:
@@ -243,16 +289,20 @@ func (w *window) happened(e device.Event, open bool) {
 		return
 	}
 	w.notice = ""
-	if w.page != nil {
-		w.pageKey(e)
-	} else {
+	if w.toBox() {
 		w.writeKey(e)
+	} else {
+		w.pageKey(e)
 	}
 }
 
 func (w *window) writeKey(e device.Event) {
 	width := screen.BoxWidth(w.cols)
 	switch e.Kind {
+	case device.Escape:
+		w.closePage()
+	case device.Pasted:
+		w.paste(e.Text)
 	case device.Enter:
 		w.send()
 	case device.NewLine:
@@ -267,6 +317,9 @@ func (w *window) writeKey(e device.Event) {
 		w.screen.ScrollPage(-1)
 	default:
 		edit(&w.draft, e, width)
+		if e.Kind == device.Typed && e.Text == "@" && w.page == nil {
+			w.mention()
+		}
 	}
 }
 
@@ -298,13 +351,17 @@ func edit(t *editor.Text, e device.Event, width int) {
 
 // click does what the clicked thing means. The second half of a double click
 // must not press what has just come under the pointer, so for a moment only what
-// can do no harm is taken. Stop and Actions always have their place: Stop is held
-// back only right after the click on Send, which stood there before, and Actions
-// only right after a click on itself.
+// can do no harm is taken. Some buttons always have their place: Stop is
+// held back only right after the click on Send, which stood there before, Send only
+// right after the end of the reply, and Actions only right after a click on itself.
 func (w *window) click(id string, e device.Event) {
 	last := w.moved
 	if id == actions.Stop && w.main.turn != nil {
 		last = w.main.turn.shown
+	} else if id == screen.Send {
+		last = w.freed
+	} else if id == screen.Attach || id == actions.Web && w.page == nil {
+		last = time.Time{}
 	} else if id == screen.Actions {
 		last = w.toggled
 	}
@@ -312,8 +369,14 @@ func (w *window) click(id string, e device.Event) {
 		return
 	}
 	w.notice = "" // only by a click that counts
+	if !w.frame.OnPage(e.X, e.Y) {
+		w.leaveMention()
+	}
 	if w.page != nil {
 		w.page.keys = false
+		if w.boxed = id == screen.Box || w.boxed && !w.frame.OnPage(e.X, e.Y); id == screen.Box && w.covers() {
+			w.boxed = false
+		}
 	}
 	switch id {
 	case "":
@@ -333,8 +396,10 @@ func (w *window) click(id string, e device.Event) {
 			row, col := w.frame.FieldPlace(e.X, e.Y)
 			w.page.sheet.field.Place(w.page.fieldWidth(w), row, col)
 		}
+	case turnPage:
+		w.place, w.moved = w.nextPlace(), w.now()
 	case screen.Close:
-		w.page = nil
+		w.closePage()
 	case screen.Back:
 		w.back()
 	case screen.Earlier:
@@ -350,7 +415,7 @@ func (w *window) click(id string, e device.Event) {
 func (w *window) act(id string) {
 	switch id {
 	case actions.Quit:
-		w.leaving = true
+		w.quit()
 	case actions.Stop:
 		w.page = nil
 		w.stop(w.main)
@@ -363,13 +428,31 @@ func (w *window) act(id string) {
 		w.openSettings()
 	case actions.Help:
 		w.openHelp()
+	case actions.Memory:
+		w.openMemories()
+	case actions.States:
+		w.openStates()
+	case actions.Activity:
+		w.openActivity()
+	case actions.Find:
+		w.openFind()
+	case actions.Folder:
+		w.openFiles(w.project.Folder, true)
+	case actions.Report:
+		w.openReport(w.main.failure(), w.closePage)
+	case newVersion:
+		w.openUpdate()
+	case goOnWithLast:
+		w.open(w.last.ID)
+	case pressResult:
+		w.openResults()
 	case actions.Security, actions.Auto:
 		// The menu goes, so a second click must not press what lay behind it.
 		w.page, w.moved, w.notice = nil, w.now(), actions.SecurityLine
 		if id == actions.Auto {
 			w.notice = actions.AutoLine
 		}
-	case actions.New, actions.Conversations, actions.Engines:
+	case actions.New, actions.Conversations, actions.Engines, actions.Permissions:
 		if w.bound() {
 			w.notice = "The reply is still coming."
 			return
@@ -380,6 +463,8 @@ func (w *window) act(id string) {
 			w.newConversation()
 		case actions.Conversations:
 			w.openConversations()
+		case actions.Permissions:
+			w.openPermissions()
 		default:
 			w.openEngines()
 		}
@@ -471,14 +556,13 @@ func (w *window) paint() {
 	if w.cols == 0 {
 		return // the size is the first event
 	}
-	now := actions.Now{Running: w.stoppable(w.main), Bound: w.bound(), Web: w.web != "", Functions: w.needs.Work.Functions != nil,
-		Empty: len(w.main.entries) == 0, Trouble: w.main.trouble}
+	now := w.possible()
 	button := func(id string) screen.Button {
 		e := actions.Get(id)
 		return screen.Button{ID: e.ID, Label: e.Label}
 	}
 	v := screen.View{
-		Cols: w.cols, Rows: w.rows, Colour: w.colour, Appearance: w.style.Appearance,
+		Cols: w.cols, Rows: w.rows, Colour: w.colour && !w.able.None, Few: w.able.Few, Plain: w.able.Plain, Appearance: w.style.Appearance,
 		Quit:    button(actions.Quit),
 		Calls:   w.calls(),
 		Entries: w.at.entries,
@@ -496,9 +580,17 @@ func (w *window) paint() {
 		v.Place, v.Chips = w.at.job.title, w.jobChips(w.at)
 	case w.busy:
 	default:
+		v.Waiting = w.waitingEntries()
 		v.Card = w.card()
 		for _, a := range actions.Chips(now) {
 			v.Chips = append(v.Chips, screen.Button{ID: a.ID, Label: a.Label})
+		}
+		// These come a moment later, so they stand behind what is there already.
+		if b, ok := w.lastButton(); ok {
+			v.Chips = append(v.Chips, b)
+		}
+		if w.newer != "" && now.Empty {
+			v.Chips = append(v.Chips, screen.Button{ID: newVersion, Label: "Marshal " + w.newer + " is out"})
 		}
 	}
 	if w.web != "" {
@@ -513,11 +605,18 @@ func (w *window) paint() {
 	for i, file := range w.files {
 		v.Writing.Files = append(v.Writing.Files, screen.Button{ID: numbered(removeFile, i), Label: file.Name})
 	}
+	for i, text := range w.pasted {
+		v.Writing.Folded = append(v.Writing.Folded, screen.Button{ID: numbered(openPaste, i), Label: pasteName(text)})
+	}
 	if now.Running {
 		v.Writing.Stop = button(actions.Stop)
 	}
+	if w.main.turn != nil {
+		v.Writing.Later = true
+	}
 	if w.page != nil {
 		v.Page = w.page.view(w, now)
+		v.Page.Place, v.Page.Turn, v.Page.Asleep = w.placed(), w.turnButton(), w.toBox()
 	}
 	w.frame = w.screen.Paint(v)
 	if w.page != nil {
@@ -526,13 +625,31 @@ func (w *window) paint() {
 	w.device.Paint(w.frame.Painted, w.cols, w.frame.CursorX, w.frame.CursorY)
 }
 
-// ready reports whether there is a message to send now.
-func (w *window) ready() bool {
-	return w.main.turn == nil && !w.busy && (strings.TrimSpace(w.draft.String()) != "" || len(w.files) > 0)
+// possible is what decides about the entries of the menu and the next steps.
+func (w *window) possible() actions.Now {
+	n := w.needs
+	return actions.Now{Running: w.stoppable(w.main), Bound: w.bound(), Web: w.web != "", Functions: n.Work.Functions != nil,
+		Empty: len(w.main.entries) == 0, Trouble: w.main.trouble, Said: len(w.at.entries) > 0,
+		Memory: n.Memory.Search != nil, States: n.EngineStates != nil || n.LimitList != nil || n.Computer != nil,
+		Permitted: len(w.engine(w.present().EngineID).Permissions) > 0, Activity: n.Journal != nil, Folder: n.Install.OpenFolder != nil,
+		Report: n.Install.PrepareReport != nil && n.Install.SendReport != nil}
 }
+
+// still reports whether nothing is to move.
+func (w *window) still() bool { return w.able.Still || w.style.Still }
+
+// newVersion is the button that a newer Marshal gets.
+const newVersion = "newer.0"
+
+// ready reports whether there is a message to send now, or to let wait.
+func (w *window) ready() bool { return !w.busy && (w.written() != "" || len(w.files) > 0) }
 
 // usualLine is what the last line shows until the settings say something else.
 var usualLine = []string{"project", "engine", "context", "turn"}
+
+// ofConversation is what the last line leaves out while a worker is shown: it is
+// about the conversation.
+var ofConversation = []string{"context", "tokens", "speed"}
 
 // status is the last line. What is not known is left out.
 func (w *window) status() []screen.Part {
@@ -541,30 +658,86 @@ func (w *window) status() []screen.Part {
 		line = w.style.StatusLine
 	}
 	var parts []screen.Part
+	engine, permission := w.atWork()
 	for _, item := range line {
+		if w.at.job != nil && slices.Contains(ofConversation, item) {
+			continue
+		}
 		text := ""
+		var shorter []string
 		switch item {
 		case "project":
 			text = w.project.Name
 		case "engine":
-			text = w.engineName()
+			text = engine
 		case "turn":
 			text = w.state(w.at)
 		case "context":
 			text = w.full
 		case "limits":
-			text = w.limits
+			text, shorter = w.limits, shorterLimits(w.limits)
 		case "clock":
 			text = w.now().Local().Format("15:04")
+		case "workers":
+			if n := len(w.running()); n > 0 {
+				text = numbered("", n) + " at work"
+			}
+		case "tokens":
+			if n := w.tokens.TokensIn + w.tokens.TokensOut; n > 0 {
+				text = grouped(n) + " tokens"
+			}
+		case "speed":
+			if s := w.tokens.Took.Seconds(); s >= 1 && w.tokens.TokensOut > 0 {
+				text = grouped(int(float64(w.tokens.TokensOut)/s+0.5)) + " tokens/s"
+			}
+		default:
+			text = w.items[item]
 		}
 		if text != "" {
-			parts = append(parts, screen.Part{Text: text, Main: item == "turn", Calm: item == "turn" && text == "Ready"})
+			parts = append(parts, screen.Part{Text: text, Shorter: shorter, Main: item == "turn", Keep: item == "engine", Calm: item == "turn" && text == "Ready"})
 		}
-		if name := w.permission().Name; item == "engine" && name != "" {
-			parts = append(parts, screen.Part{Text: name})
+		if item == "engine" && permission.Name != "" {
+			parts = append(parts, screen.Part{Text: permission.Name})
 		}
 	}
 	return parts
+}
+
+var leftOf = regexp.MustCompile(`^(.*?)(?: limit)? (\d+)% left$`)
+
+// shorterLimits are shorter ways to say what is left of the limits, the longest
+// first. What runs out first stands first, so that it is the last to go.
+func shorterLimits(limits string) []string {
+	type limit struct {
+		name []string
+		left int
+	}
+	var all []limit
+	for _, one := range strings.Split(limits, between) {
+		m := leftOf.FindStringSubmatch(one)
+		if m == nil {
+			return []string{} // other words: whole or not at all
+		}
+		left, _ := strconv.Atoi(m[2])
+		all = append(all, limit{strings.Fields(m[1]), left})
+	}
+	slices.SortStableFunc(all, func(a, b limit) int { return cmp.Compare(a.left, b.left) })
+	var ways []string
+	said, before := "", []string(nil)
+	for _, l := range all {
+		// The name of the engine is said once.
+		same := 0
+		for same < len(l.name)-1 && same < len(before)-1 && l.name[same] == before[same] {
+			same++
+		}
+		if said != "" {
+			said += between
+		}
+		said += strings.Join(append(slices.Clone(l.name[same:]), strconv.Itoa(l.left)+"% left"), " ")
+		ways, before = append(ways, said), l.name
+	}
+	slices.Reverse(ways)
+	return ways
 }
 
 func (w *window) state(k *talk) string {
@@ -587,12 +760,12 @@ func (w *window) state(k *talk) string {
 func (w *window) moving() screen.Moving {
 	t, line := w.at.turn, w.progress()
 	if t == nil && line != "" {
-		return screen.Moving{Word: line, Beat: w.beat, For: w.now().Sub(w.listingFrom)}
+		return screen.Moving{Word: line, Beat: w.beat, Still: w.still(), For: w.now().Sub(w.listingFrom)}
 	}
 	if t == nil || !t.stopped && w.at.asking() != nil {
 		return screen.Moving{}
 	}
-	m := screen.Moving{Word: w.state(w.at), Beat: w.beat, For: w.now().Sub(t.since)}
+	m := screen.Moving{Word: w.state(w.at), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since)}
 	if line != "" {
 		m.Word = line
 	} else if t.thinking {

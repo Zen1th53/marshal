@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"fmt"
+	"reflect"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
@@ -40,6 +41,9 @@ func (w *window) openSettings() {
 					next()
 				} else {
 					list()
+					if n.Look == nil { // else that tells of it
+						w.settingsChanged()
+					}
 				}
 			}
 		})
@@ -179,7 +183,15 @@ func (w *window) followLook() {
 	w.stream(func(ctx context.Context) {
 		if looks := look(ctx); looks != nil {
 			for l := range looks {
-				w.post(func() { w.style, w.styled = l, true })
+				w.post(func() {
+					// The same look again says that another setting was changed, here or in
+					// the Web window.
+					if w.styled && reflect.DeepEqual(l, w.style) {
+						w.settingsChanged()
+					}
+					w.style, w.styled = l, true
+					w.askItems()
+				})
 			}
 		}
 	})

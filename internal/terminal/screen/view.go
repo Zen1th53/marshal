@@ -31,8 +31,9 @@ const (
 	Reply
 	Step
 	Question
-	Facts
+	Facts // with Choices: what can be done with the reply above
 	Trouble
+	Waits // a message that waits for the end of the reply, with what can be done with it
 )
 
 // StepState is how far a step of the engine's work is.
@@ -60,6 +61,7 @@ type Entry struct {
 	No       bool     // the answer said no, or there was none
 	Whole    bool     // all rows of an open question, however many
 	All      Button   // the click that sets Whole
+	Output   string   // of a step: what it printed; its last rows are shown until Whole
 }
 
 // Moving is the line that moves while the engine is at work.
@@ -68,6 +70,7 @@ type Moving struct {
 	Thought string
 	Beat    int
 	For     time.Duration
+	Still   bool // a sign that does not move stands in its place
 }
 
 // Writing is the message box.
@@ -75,6 +78,8 @@ type Writing struct {
 	Rows     []string
 	Row, Col int
 	Files    []Button // a click takes the file out again
+	Folded   []Button // long texts that go along; a click opens one
+	Later    bool     // what is sent now waits for the end of the reply
 	Stop     Button   // stands in the place of Send while it has an ID
 	Ready    bool     // there is something to send
 	Label    string   // over the box
@@ -91,7 +96,11 @@ type Status struct {
 type Part struct {
 	Text string
 	Main bool // it stands out, and it is cut last when there is no room
+	Keep bool // it is cut only when the others have given way
 	Calm bool // with Main: nothing is going on
+	// Shorter are other ways to say it, the longest first. Unless it is nil, the part
+	// is never cut: the first way that fits is shown, or none.
+	Shorter []string
 }
 
 // Tone is how a row of plain words looks.
@@ -116,6 +125,7 @@ type Row struct {
 	Words  bool // plain words in the given tone, from the left edge of the page; the keys pass them by
 	Tone   Tone
 	Indent int
+	Side   Button // a second button, at the right end; "" ID for none
 }
 
 // Writable is a text that is written on a page.
@@ -125,8 +135,20 @@ type Writable struct {
 	Row, Col int
 }
 
-// Page is the list that lies over the conversation.
+// Place is where a page stands.
+type Place int
+
+const (
+	Over   Place = iota // over the conversation
+	Beside              // at its right, where the window is wide enough
+	Below               // under it, where the window is high enough
+)
+
+// Page is the list that lies over the conversation, or stands beside or below it.
 type Page struct {
+	Place     Place
+	Asleep    bool   // the keys go to the message box, so the cursor stays there
+	Turn      Button // puts the page somewhere else; "" ID for none
 	Title     string
 	Back      bool
 	Wide      bool
@@ -147,13 +169,16 @@ type View struct {
 	Cols, Rows int
 	Colour     bool
 	Appearance string // "dark" or "light"; anything else leaves it to the terminal
+	Few        bool   // the terminal has only its own few colours
+	Plain      bool   // the terminal shows only the signs of ASCII
 	Place      string // what is shown when it is not the conversation
 	Calls      Button // something elsewhere that wants a look; "" ID for nothing
 	Quit       Button
 	Entries    []Entry
 	Greeting   []string // while there are no entries
 	Moving     Moving
-	Card       *Entry // a question of Marshal itself, under the conversation
+	Waiting    []Entry // messages that wait, in their order
+	Card       *Entry  // a question of Marshal itself, under the conversation
 	Chips      []Button
 	Notice     string
 	Writing    Writing

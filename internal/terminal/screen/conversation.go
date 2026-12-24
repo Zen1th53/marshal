@@ -33,12 +33,14 @@ func (s *Screen) conversation(v View) []line {
 	width := min(v.Cols-4, textMost)
 	var lines []line
 	seen := make(map[int]known, len(v.Entries))
+	s.starts = make(map[int]int, len(v.Entries))
 	for _, e := range v.Entries {
 		k, ok := s.known[e.Key]
 		if !ok || k.rev != e.Rev || k.width != width {
 			k = known{e.Rev, width, entryLines(e, width)}
 		}
 		seen[e.Key] = k
+		s.starts[e.Key] = len(lines)
 		lines = append(lines, k.lines...)
 	}
 	s.known = seen
@@ -56,6 +58,9 @@ func (s *Screen) conversation(v View) []line {
 	}
 	if v.Moving.Word != "" {
 		lines = append(lines, nil, movingLine(v.Moving, width))
+	}
+	for _, e := range v.Waiting {
+		lines = append(lines, entryLines(e, width)...)
 	}
 	if v.Card != nil {
 		lines = append(lines, entryLines(*v.Card, width)...)
@@ -103,13 +108,54 @@ func entryLines(e Entry, width int) []line {
 			mark, style = "– ", canvas.Dim
 		}
 		lines = append(lines, line{{text: mark, style: style}, {text: canvas.Cut(e.Text, width-2), style: canvas.Dim}})
+		lines = append(lines, outputLines(e, width)...)
 	case Question:
 		lines = append(lines, questionLines(e, width)...)
 	case Facts:
 		wrapped("", "", e.Text, canvas.Dim, canvas.Dim)
+		lines = append(lines, buttonLines(e.Choices, nil, width)...)
+	case Waits:
+		wrapped("◦ ", "  ", e.Title, canvas.Accent, canvas.Dim)
+		wrapped("  ", "  ", e.Text, canvas.Plain, canvas.Plain)
+		for _, name := range e.Files {
+			lines = append(lines, plain("  "+canvas.Cut("+ "+name, width-2), canvas.Dim))
+		}
+		lines = append(lines, buttonLines(e.Choices, line{{text: "  "}}, width)...)
 	case Trouble:
 		wrapped("! ", "  ", e.Text, canvas.Bad, canvas.Plain)
 		lines = append(lines, buttonLines(e.Choices, line{{text: "  "}}, width)...)
+	}
+	return lines
+}
+
+// Rows of what a step printed: the last ones at once, more by a click.
+const (
+	printed     = 3
+	printedMost = 400
+)
+
+// outputLines are what a step printed, quietly under its title.
+func outputLines(e Entry, width int) []line {
+	text := strings.TrimRight(canvas.Clean(e.Output), " \n")
+	if text == "" {
+		return nil
+	}
+	rows := canvas.Wrap(text, max(width-4, 2))
+	most := printed
+	if e.Whole {
+		most = printedMost
+	}
+	var lines []line
+	if hidden := len(rows) - most; hidden > 0 {
+		rows = rows[hidden:]
+		if label := fmt.Sprintf("%d more lines", hidden); e.Whole || e.All.ID == "" {
+			lines = append(lines, plain("    … "+label+" before", canvas.Dim))
+		} else {
+			lines = append(lines, line{{text: "    "}, {"[ Show " + label + " ]", canvas.Press, e.All.ID}})
+		}
+	}
+	for _, row := range rows {
+		lines = append(lines, plain("    "+row, canvas.Dim))
 	}
 	return lines
 }
@@ -250,6 +296,9 @@ func wave(beat int) line {
 
 func movingLine(m Moving, width int) line {
 	l := wave(m.Beat)
+	if m.Still {
+		l = line{{text: "●", style: canvas.Accent}}
+	}
 	head := " " + canvas.Cut(m.Word, width-len(l)-10) // room for the time
 	used := len(l) + canvas.Width(head)
 	l = append(l, piece{text: head, style: canvas.Accent})

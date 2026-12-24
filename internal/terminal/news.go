@@ -52,11 +52,23 @@ func (w *window) hear(n News) {
 	if n.Conversation == "" {
 		return
 	}
+	if n.Kind == QueueChanged {
+		if n.Conversation == w.main.conversation {
+			w.askQueue()
+		}
+		return
+	}
+	if n.Kind < ReplyBegan || n.Kind > ReplyEnded {
+		return // not known here
+	}
 	before := w.calls()
 	at := slices.IndexFunc(w.others, func(o other) bool { return o.id == n.Conversation })
 	if n.Kind == ReplyEnded {
 		if at >= 0 {
 			w.others = slices.Delete(w.others, at, at+1)
+			if n.Conversation != w.main.conversation { // that one is counted by its turn
+				w.ended.Ended++
+			}
 		}
 	} else {
 		if at < 0 {

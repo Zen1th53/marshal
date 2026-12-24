@@ -25,10 +25,15 @@ func (w *window) openRuns(name string, fits func(Run) bool) {
 	read := false
 	p := w.openSheet(&sheet{title: name, wide: true, back: w.openFunctions, rows: func(width int) []row {
 		var rows []row
+		if n := len(slices.DeleteFunc(slices.Clone(runs), func(r Run) bool { return r.State != RunRunning })); n > 1 && w.needs.Work.StopJob != nil {
+			rows = append(rows, push("Stop all work", func() { w.stopAll(runs) }), gap())
+		}
 		for _, r := range runs {
 			rows = append(rows, item(r.name(), runWords[r.State]+"  "+w.clock(r.Started), func() {
 				w.openRun(r.ID, func() { w.openRuns(name, fits) })
 			}))
+			rows = append(rows, words(w.figures(r), screen.Quiet, 2, width)...)
+			rows = append(rows, words(r.Warning, screen.Wrong, 2, width)...)
 		}
 		if read && len(runs) == 0 {
 			rows = words("There is no such work yet.", screen.Quiet, 0, width)
@@ -50,6 +55,7 @@ func (w *window) openRun(id string, back func()) {
 	n := w.needs.Work
 	var run *Run
 	var p *page
+	with := w.pickFor("review")
 	merged := false // also when only something after the merge has failed
 	list := func() {
 		w.load(p, "", func() (func(), error) {
@@ -76,6 +82,7 @@ func (w *window) openRun(id string, back func()) {
 					if err == nil {
 						w.notice = say(d)
 						list()
+						w.askResults()
 					}
 				}, err
 			})
@@ -88,9 +95,17 @@ func (w *window) openRun(id string, back func()) {
 		r := *run
 		engine, model := w.named(r.Engine, r.Model)
 		rows := words(r.name(), screen.Normal, 0, width)
-		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{runWords[r.State], engine, model, w.clock(r.Started)},
+		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{runWords[r.State], engine, model, r.Effort, w.clock(r.Started)},
 			func(s string) bool { return s == "" }), " · "), screen.Quiet, 0, width)...)
+		rows = append(rows, words(w.figures(r), screen.Quiet, 0, width)...)
 		rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
+		rows = append(rows, words(r.Warning, screen.Wrong, 0, width)...)
+		if r.Empty {
+			rows = append(rows, words("It has changed nothing.", screen.Quiet, 0, width)...)
+		}
+		if r.GoneOn {
+			rows = append(rows, words("Another worker goes on from this work.", screen.Quiet, 0, width)...)
+		}
 		if b := r.Button; b != nil && w.needs.Press != nil {
 			rows = append(rows, push(b.Title, func() { w.press(*b) }))
 		}
@@ -115,13 +130,18 @@ func (w *window) openRun(id string, back func()) {
 		if ended && n.Diff != nil {
 			rows = append(rows, push("Show the changes", func() { w.openDiff(id, func() { w.openRun(id, back) }) }))
 		}
+		again := w.rework(r, with, func() { w.openRun(id, back) })
+		if ended && (n.Review != nil || len(again) > 0) {
+			rows = append(rows, with.rows(w)...)
+		}
+		rows = append(rows, again...)
 		if ended && n.Review != nil {
 			rows = append(rows, push("Let fresh eyes look at it", func() {
-				w.startJob(job{what: "review", run: id, title: "Review: " + r.name()}, "Review: "+r.name(), nil,
+				w.startJob(job{what: "review", run: id, title: "Review: " + r.name()}, "Review: "+r.name(), nil, with.now(w),
 					func(ctx context.Context, c Choice) <-chan Event { return n.Review(ctx, id, c) })
 			}))
 		}
-		if ended && !merged && r.State != RunAccepted && n.Accept != nil {
+		if ended && !merged && !r.Empty && r.State != RunAccepted && n.Accept != nil {
 			into := "your branch"
 			if r.Into != "" {
 				into = r.Into
@@ -161,7 +181,14 @@ func (w *window) watch(r Run) {
 				w.notice = "This work has ended or runs in another Marshal."
 				return
 			}
-			w.follow(job{id: r.ID, what: "build", title: "Build: " + r.name()}, r.name(), nil,
+			engine, model := w.named(r.Engine, r.Model)
+			j := job{id: r.ID, what: "build", title: "Build: " + r.name(), name: inWords(engine, model, r.Effort)}
+			for _, e := range w.engines {
+				if e.Name == engine {
+					j.with.EngineID = e.ID
+				}
+			}
+			w.follow(j, r.name(), nil,
 				&turn{cancel: cancel, followed: true, since: r.Started}, func() <-chan Event { return events })
 		}
 	})
@@ -173,16 +200,24 @@ const linesMost = 1000
 
 // openDiff shows the changed files; a click opens the lines of one in its place.
 func (w *window) openDiff(id string, back func()) {
+	w.openChanges("Changes", back, func(ctx context.Context) (Diff, error) { return w.needs.Work.Diff(ctx, id) }, nil)
+}
+
+// openChanges shows changes from anywhere, under the rows that above gives.
+func (w *window) openChanges(name string, back func(), get func(context.Context) (Diff, error), above func() []row) {
 	var diff *Diff
 	open := -1
-	p := w.openSheet(&sheet{title: "Changes", wide: true, back: back, rows: func(width int) []row {
+	p := w.openSheet(&sheet{title: name, wide: true, back: back, rows: func(width int) []row {
 		if diff == nil {
 			return nil
 		}
 		if len(diff.Files) == 0 {
-			return words("This work has changed nothing.", screen.Quiet, 0, width)
+			return words("Nothing was changed here.", screen.Quiet, 0, width)
 		}
 		var rows []row
+		if above != nil {
+			rows = above()
+		}
 		for i, f := range diff.Files {
 			name := f.Path
 			if f.Was != "" && f.Was != f.Path {
@@ -203,7 +238,7 @@ func (w *window) openDiff(id string, back func()) {
 		return rows
 	}})
 	w.load(p, "", func() (func(), error) {
-		d, err := w.needs.Work.Diff(w.ctx, id)
+		d, err := get(w.ctx)
 		if err != nil {
 			return nil, err
 		}

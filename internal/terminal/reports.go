@@ -1,0 +1,312 @@
+package terminal
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/terminal/screen"
+)
+
+// Pages that only tell something: how the engines stand and what is left of their
+// limits, this computer, and what Marshal has done.
+
+func (w *window) openStates() {
+	n := w.needs
+	var states []EngineState
+	var limits []Limit
+	var computer []Reading
+	var p *page
+	look := func() {
+		if p.waiting {
+			return
+		}
+		w.load(p, "Not everything could be found out.", func() (func(), error) {
+			var got []EngineState
+			var left []Limit
+			var here []Reading
+			var err, err2, err3 error
+			if n.EngineStates != nil {
+				got, err = n.EngineStates(w.ctx)
+			}
+			if n.LimitList != nil {
+				left, err2 = n.LimitList(w.ctx)
+			}
+			if n.Computer != nil {
+				here, err3 = n.Computer(w.ctx)
+			}
+			for _, e := range []error{err2, err3} {
+				if err == nil {
+					err = e
+				}
+			}
+			return func() { states, limits, computer = got, left, here }, err
+		})
+	}
+	p = w.openSheet(&sheet{title: "Engines and limits", wide: true, rows: func(width int) []row {
+		var rows []row
+		told := map[string]bool{}
+		of := func(name string) {
+			told[name] = true
+			for _, l := range limits {
+				if l.Engine == name {
+					rows = append(rows, words(w.limitLine(l), screen.Normal, 2, width)...)
+				}
+			}
+		}
+		for _, s := range states {
+			if len(rows) > 0 {
+				rows = append(rows, gap())
+			}
+			tone := screen.Fine
+			if !s.Usable {
+				tone = screen.Wrong
+			}
+			rows = append(rows, title(s.Name))
+			rows = append(rows, words(s.Sentence, tone, 2, width)...)
+			rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{s.Account, s.Version}, func(s string) bool { return s == "" }), between), screen.Quiet, 2, width)...)
+			of(s.Name)
+			if s.SignedOut && n.SignIn != nil {
+				r := push("Sign in to "+s.Name, func() { w.openSignIn(s) })
+				r.Indent = 2
+				rows = append(rows, r)
+			} else if label, do := w.checkButton(Check{Button: s.Button}); do != nil {
+				r := push(label, do)
+				r.Indent = 2
+				rows = append(rows, r)
+			}
+		}
+		for _, l := range limits {
+			if !told[l.Engine] {
+				if len(rows) > 0 {
+					rows = append(rows, gap())
+				}
+				rows = append(rows, title(l.Engine))
+				of(l.Engine)
+			}
+		}
+		if p.loads > 0 && !p.waiting && n.LimitList != nil && len(limits) == 0 {
+			rows = append(append(rows, gap()), words("No engine has told its limits yet. An engine tells them once a conversation with it is open.", screen.Quiet, 0, width)...)
+		}
+		if len(computer) > 0 {
+			rows = append(rows, gap(), title("This computer"))
+		}
+		for _, r := range computer {
+			rows = append(rows, words(r.Name+": "+r.Value, screen.Normal, 2, width)...)
+			rows = append(rows, words(r.Warning, screen.Wrong, 2, width)...)
+			if r.From != "" {
+				rows = append(rows, words("from "+r.From, screen.Quiet, 4, width)...)
+			}
+		}
+		if !p.waiting {
+			rows = append(rows, gap(), push("Look again", look))
+		}
+		return rows
+	}})
+	look()
+}
+
+// limitLine is a limit with a bar of what is left.
+func (w *window) limitLine(l Limit) string {
+	const cells = 10
+	left := min(max(100-l.Used, 0), 100)
+	full := int(left/100*cells + 0.5)
+	text := fmt.Sprintf("%s%s  %.0f%% left of the %s", strings.Repeat("█", full), strings.Repeat("░", cells-full), left, l.Name)
+	if d := l.Resets.Sub(w.now()); !l.Resets.IsZero() && d > 0 {
+		text += ", full again in " + span(d) + " (" + w.clock(l.Resets) + ")"
+	}
+	if !l.Asked.IsZero() && w.now().Sub(l.Asked) > time.Minute {
+		text += ", as of " + w.clock(l.Asked)
+	}
+	return text
+}
+
+func span(d time.Duration) string {
+	switch {
+	case d >= 48*time.Hour:
+		return fmt.Sprintf("%d days", int(d.Hours())/24)
+	case d >= time.Hour:
+		return fmt.Sprintf("%d h %d min", int(d.Hours()), int(d.Minutes())%60)
+	}
+	return fmt.Sprintf("%d min", max(int(d.Minutes()), 1))
+}
+
+// openSignIn signs in to an engine and shows what goes on.
+func (w *window) openSignIn(s EngineState) {
+	var lines []StepLine
+	over := false
+	p := w.openSheet(&sheet{title: "Sign in to " + s.Name, wide: true, back: w.openStates, rows: func(width int) []row {
+		var rows []row
+		for _, l := range lines {
+			tone := screen.Normal
+			if l.Done {
+				tone = screen.Fine
+			} else if l.Failed {
+				tone = screen.Wrong
+			}
+			rows = append(rows, words(l.Line, tone, 0, width)...)
+			if l.Web != "" {
+				rows = append(rows, push("Open the page", func() { w.browse(l.Web) }))
+			}
+		}
+		if over {
+			rows = append(rows, gap(), push("Back to the engines", w.openStates))
+		}
+		return rows
+	}})
+	p.waiting = true
+	w.later(func() func() {
+		stream := w.needs.SignIn(w.ctx, s.ID)
+		if stream != nil {
+			for l := range stream {
+				w.post(func() {
+					lines, w.moved = append(lines, l), w.now()
+					over = l.Done || l.Failed
+				})
+			}
+		}
+		return func() {
+			p.waiting = false
+			if !over {
+				lines, over = append(lines, StepLine{Line: "The sign-in broke off.", Failed: true}), true
+			}
+			if last := lines[len(lines)-1]; w.page != p {
+				w.notice = last.Line
+			}
+			w.loadEngines()
+			w.askFirstUse()
+		}
+	})
+}
+
+// journalMost is how many lines of the journal are shown.
+const journalMost = 300
+
+// openActivity shows what is at work and what Marshal has done, the newest first.
+func (w *window) openActivity() {
+	var done []JournalLine
+	read := false
+	var p *page
+	look := func() {
+		w.load(p, "What was done could not be read.", func() (func(), error) {
+			got, err := w.needs.Journal(w.ctx, journalMost)
+			return func() {
+				if err == nil || len(got) > 0 {
+					done, read = got, true
+				}
+			}, err
+		})
+	}
+	p = w.openSheet(&sheet{title: "Activity", wide: true, rows: func(width int) []row {
+		rows := []row{push("Look again", look)}
+		var at []row
+		if w.main.turn != nil {
+			at = append(at, item("The conversation on the screen", strings.ToLower(w.state(w.main)), func() { w.closePage(); w.look(w.main) }))
+		}
+		for _, k := range w.jobs {
+			if k.turn != nil {
+				at = append(at, item(k.job.title, strings.ToLower(w.state(k)), func() { w.closePage(); w.look(k) }))
+			}
+		}
+		if len(at) > 0 {
+			rows = append(append(rows, gap(), title("At work now")), at...)
+		}
+		rows = append(rows, gap(), title("What was done"))
+		if read && len(done) == 0 {
+			rows = append(rows, words("Nothing yet.", screen.Quiet, 0, width)...)
+		}
+		for _, l := range slices.Backward(done) {
+			rows = append(rows, words(w.clock(l.At)+"  "+strings.Join(strings.Fields(l.Text), " "), screen.Normal, 0, width)...)
+		}
+		return rows
+	}})
+	look()
+}
+
+// watchComputer measures this computer once a minute while workers are at work,
+// and says once what is too much.
+func (w *window) watchComputer() {
+	if w.needs.Computer == nil {
+		return
+	}
+	w.stream(func(ctx context.Context) {
+		every := time.NewTicker(time.Minute)
+		defer every.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-every.C:
+			}
+			w.post(func() {
+				if len(w.running()) > 0 {
+					w.askComputer()
+				}
+			})
+		}
+	})
+}
+
+func (w *window) askComputer() {
+	if w.needs.Computer == nil {
+		return
+	}
+	w.later(func() func() {
+		all, _ := w.needs.Computer(w.ctx)
+		return func() {
+			var now []string
+			for _, r := range all {
+				if r.Warning != "" {
+					now = append(now, r.Warning)
+					if !slices.Contains(w.warnings, r.Warning) {
+						w.notice = r.Warning
+					}
+				}
+			}
+			w.warnings = now
+		}
+	})
+}
+
+// askVersion asks quietly for a newer Marshal.
+func (w *window) askVersion() {
+	if w.needs.Install.NewVersion == nil {
+		return
+	}
+	w.later(func() func() {
+		u := w.needs.Install.NewVersion(w.ctx)
+		return func() {
+			if u.Newer && u.Version != "" {
+				w.newer, w.moved = u.Version, w.now()
+			}
+		}
+	})
+}
+
+// askItems asks for the items of the status line that the window does not know.
+func (w *window) askItems() {
+	if w.needs.StatusItem == nil {
+		return
+	}
+	var ask []string
+	for _, i := range w.style.StatusLine {
+		if !ownItems[i] {
+			ask = append(ask, i)
+		}
+	}
+	if len(ask) == 0 {
+		return
+	}
+	w.later(func() func() {
+		got := map[string]string{}
+		for _, i := range ask {
+			got[i] = strings.TrimSpace(w.needs.StatusItem(w.ctx, i))
+		}
+		return func() { w.items = got }
+	})
+}
+
+var ownItems = map[string]bool{"project": true, "engine": true, "turn": true, "context": true, "limits": true, "clock": true,
+	"workers": true, "tokens": true, "speed": true}

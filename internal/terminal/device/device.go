@@ -16,14 +16,17 @@ import (
 
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
+
+	"github.com/Zen1th53/marshal/internal/terminal/device/ability"
+	"github.com/Zen1th53/marshal/internal/terminal/device/signals"
 )
 
 // ErrNoTerminal says that input or output is not an interactive terminal.
 var ErrNoTerminal = errors.New("the terminal window needs an interactive terminal")
 
 const (
-	modesOn  = "\x1b[?1049h\x1b[?2004h\x1b[?1000h\x1b[?1006h"
-	modesOff = "\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[0m\x1b[?25h\x1b[?1049l"
+	modesOn  = "\x1b[?1049h\x1b[?2004h\x1b[?1000h\x1b[?1006h\x1b[?1004h"
+	modesOff = "\x1b[?1004l\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[0m\x1b[?25h\x1b[?1049l"
 )
 
 // Device is a terminal that was taken over.
@@ -39,7 +42,16 @@ type Device struct {
 	cols, rows int
 	painted    []string
 	cursor     [2]int
+
+	knows signals.Knows
+	title string // as it was set last
 }
+
+// Ability is what a terminal can show.
+type Ability = ability.Ability
+
+// Abilities reads from the environment what the terminal can show.
+func Abilities() Ability { return ability.Of(os.Getenv) }
 
 // Open takes over a real terminal. Close gives it back as it was.
 func Open(in, out *os.File) (*Device, error) {
@@ -56,6 +68,7 @@ func Open(in, out *os.File) (*Device, error) {
 		return nil, ErrNoTerminal
 	}
 	d := newDevice(out)
+	d.knows = signals.Of(os.Getenv)
 	d.giveBack = func() {
 		d.reader.Wait() // one reader at a time
 		dropLateReports(fd)
@@ -113,6 +126,9 @@ func (d *Device) Resize(cols, rows int) {
 func (d *Device) Close() {
 	d.once.Do(func() {
 		d.stop()
+		if d.title != "" {
+			fmt.Fprint(d.out, signals.TitleBack)
+		}
 		fmt.Fprint(d.out, modesOff)
 		d.giveBack()
 	})
@@ -151,6 +167,34 @@ func (d *Device) Paint(rows []string, cols, cursorX, cursorY int) {
 	}
 	d.painted, d.cursor = slices.Clone(rows), cursor
 }
+
+// Title sets the title of the terminal's tab. Close brings the old one back.
+func (d *Device) Title(text string) {
+	if !d.knows.Titles || text == "" || text == d.title {
+		return
+	}
+	out := signals.Title(text)
+	if d.title == "" {
+		out = signals.KeepTitle + out
+	}
+	d.title = text
+	fmt.Fprint(d.out, out)
+}
+
+// Notice makes the terminal show a notice; false when it knows none.
+func (d *Device) Notice(text string) bool {
+	if d.knows.Notices {
+		fmt.Fprint(d.out, signals.Notice(text))
+	}
+	return d.knows.Notices
+}
+
+// Bell rings the terminal, which most of them also show on their icon.
+func (d *Device) Bell() { fmt.Fprint(d.out, signals.Bell) }
+
+// Copy asks the terminal to put a text on the clipboard. It does not tell
+// whether it has.
+func (d *Device) Copy(text string) { fmt.Fprint(d.out, signals.Copy(text)) }
 
 // pump turns the bytes that arrive into events.
 func (d *Device) pump(chunks <-chan []byte) {

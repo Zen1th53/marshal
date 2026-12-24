@@ -22,6 +22,9 @@ type Needs struct {
 	// Answer does the same without the conversation. It is used only while
 	// AnswerIn is nil; one of the two is needed.
 	Answer func(ctx context.Context, questionID, choiceID string) error
+	// AnswerWith does what AnswerIn does and gives words of the user along with a
+	// no. Without it a no has no button for words.
+	AnswerWith func(ctx context.Context, conversationID, questionID, choiceID, words string) error
 	// Press passes on the click on the button of a failure and returns one plain
 	// sentence to show, "" for none. While it is nil no such button is shown.
 	Press func(ctx context.Context, b Button) string
@@ -31,8 +34,9 @@ type Needs struct {
 	// runs any more. The end of ctx ends only the following. Without it a turn
 	// that runs elsewhere is named, but not shown.
 	Follow func(ctx context.Context, conversation string) (<-chan Event, bool)
-	// StopReply stops the running turn of a conversation, for a turn that this
-	// window only follows. Without it such a turn has no Stop here.
+	// StopReply stops the running turn of a conversation. For a turn that this
+	// window sent itself the context of Send ends right after it; one that it only
+	// follows has no Stop here without it.
 	StopReply func(ctx context.Context, conversation string) error
 	// ProgressInReply says that the replies carry their own Progress events. What
 	// comes through Head.Progress is then shown only for the list of engines.
@@ -48,6 +52,16 @@ type Needs struct {
 	// Notices are sentences of Marshal that belong to no reply. They are asked for
 	// once, at the start, and shown on a card until a click. It may be nil.
 	Notices func(ctx context.Context) []string
+	// Notify calls the user who looks elsewhere, with a notice of this computer. It
+	// is used when the terminal has no notices of its own. When it is nil or fails,
+	// the terminal's bell rings.
+	Notify func(ctx context.Context, text string) error
+	// Copy puts a text on the clipboard of this computer. When it is nil or fails,
+	// the terminal is asked to do it, which not every terminal can.
+	Copy func(ctx context.Context, text string) error
+	// WorkGoesOn says that replies and workers go on after this window was left.
+	// Else a click on Quit asks first when something is at work.
+	WorkGoesOn bool
 
 	// Conversations lists the newest first; find is "" for all of them.
 	Conversations func(ctx context.Context, find string) ([]Conversation, error)
@@ -57,6 +71,15 @@ type Needs struct {
 	// NewConversation makes the next message begin a new conversation. It can be
 	// nil, since the message says so itself.
 	NewConversation func(ctx context.Context) error
+	// RenameConversation, DeleteConversation and PinConversation change one that is
+	// not ReadOnly. Each may be nil: then its button is not there.
+	RenameConversation func(ctx context.Context, id, title string) error
+	DeleteConversation func(ctx context.Context, id string) error
+	PinConversation    func(ctx context.Context, id string, on bool) error
+
+	// Queue is the messages that wait for the end of a reply. Without its Add the
+	// window keeps them itself for as long as it is open, and sends them.
+	Queue Queue
 
 	// Engines returns the engines to choose from and the choice to begin with,
 	// which can be empty: then it is the first engine with what is usual there.
@@ -77,6 +100,31 @@ type Needs struct {
 	// Limits says in a few words what is left of the engine's limits, "" when it
 	// is not known. It is asked at the start and after every reply. It may be nil.
 	Limits func(ctx context.Context) string
+	// LimitList tells the same for the page "Engines and limits", one by one. What
+	// is known counts also when there is an error. It may be nil.
+	LimitList func(ctx context.Context) ([]Limit, error)
+	// EngineStates tells how each engine stands on this computer, also those that
+	// cannot be used. It is asked when the page is opened, at each "Look again", and
+	// for the page of the models, which then names the engines that Engines leaves
+	// out. It may be nil.
+	EngineStates func(ctx context.Context) ([]EngineState, error)
+	// SignIn signs in to an engine: lines of what goes on, the last one Done or
+	// Failed, then the channel is closed. Without it a signed-out engine has only
+	// the Button of its state.
+	SignIn func(ctx context.Context, engine string) <-chan StepLine
+	// EngineFunctions lists what an engine itself offers beside the conversation,
+	// such as making its memory shorter. It may be nil.
+	EngineFunctions func(ctx context.Context, engine string) ([]EngineFunction, error)
+	// Computer measures this computer. It is asked on the page and, while workers
+	// are at work, once a minute for the Warnings. It may be nil.
+	Computer func(ctx context.Context) ([]Reading, error)
+	// Journal returns the last lines of what Marshal has done in this project, the
+	// newest at the end. It may be nil.
+	Journal func(ctx context.Context, most int) ([]JournalLine, error)
+	// StatusItem gives the text of an item of the status line that the window does
+	// not know itself, such as the branch, "" when it is not known. It is asked at
+	// the start, after every reply and when the settings change. It may be nil.
+	StatusItem func(ctx context.Context, item string) string
 
 	// Each of these may be left empty, as a whole or in parts. What is missing is
 	// then said on its page.
@@ -86,14 +134,83 @@ type Needs struct {
 	Install  Install
 }
 
+// Limit is how much of one window of an engine's allowance is used.
+type Limit struct {
+	Engine string  // its name for the user
+	Name   string  // of the window, such as "5h limit"
+	Used   float64 // percent
+	Resets time.Time
+	Asked  time.Time // when the figure was given; zero for now
+}
+
+// EngineState is how an engine stands on this computer.
+type EngineState struct {
+	ID, Name  string
+	Usable    bool
+	Sentence  string // how it stands, in one plain sentence
+	Account   string // who is signed in and with which plan, or ""
+	Version   string // of what connects Marshal with it, or ""
+	SignedOut bool   // a click on "Sign in" helps, when SignIn is there
+	Button    *CheckButton
+}
+
+// StepLine is one line of something that is being done; the last one is Done or
+// Failed. Web is a page the user has to look at for it, or "".
+type StepLine struct {
+	Line, Web    string
+	Done, Failed bool
+}
+
+// EngineFunction is something an engine offers. Text is the message that calls
+// it; with More the user still has something to write behind it.
+type EngineFunction struct {
+	Name, About, Text string
+	More              bool
+}
+
+// Reading is one thing that was measured on this computer.
+type Reading struct {
+	Name, Value string
+	From        string // where the figure comes from, or ""
+	Warning     string // one plain sentence when it is too much, else ""
+}
+
+// JournalLine is one thing Marshal has done.
+type JournalLine struct {
+	At   time.Time
+	Text string
+}
+
+// Queue is the messages that wait, kept by somebody who also sends each one when
+// its turn has come; the window hears of that through News. Either all of it is
+// there, or nothing.
+type Queue struct {
+	List func(ctx context.Context, conversation string) ([]Queued, error)
+	Add  func(ctx context.Context, m Message) error // at the end of m.Conversation, which is never ""
+	// Change gives one another text. Move puts one in front of another, or at the
+	// end when before is "". SendNow sends one at once, whatever is under way.
+	Change  func(ctx context.Context, conversation, id, text string) error
+	Move    func(ctx context.Context, conversation, id, before string) error
+	Remove  func(ctx context.Context, conversation, id string) error
+	SendNow func(ctx context.Context, conversation, id string) error
+}
+
+// Queued is a message that waits. One that is Held goes out only after a click.
+type Queued struct {
+	ID, Text string
+	Files    []File
+	Held     bool
+}
+
 // NewsKind is what has happened in a conversation.
 type NewsKind int
 
 const (
-	ReplyBegan  NewsKind = iota + 1 // a message was sent, its reply is coming
-	ReplyAsks                       // a question waits for the user
-	ReplyGoesOn                     // no question waits there any more
-	ReplyEnded                      // the reply is finished, failed or stopped, and saved
+	ReplyBegan   NewsKind = iota + 1 // a message was sent, its reply is coming
+	ReplyAsks                        // a question waits for the user
+	ReplyGoesOn                      // no question waits there any more
+	ReplyEnded                       // the reply is finished, failed or stopped, and saved
+	QueueChanged                     // what waits there is not the same any more
 )
 
 // News is one thing that has happened in a conversation.
@@ -135,7 +252,8 @@ const (
 	Context                                // Used and Size: how full the engine's memory of the conversation is
 	Answered                               // QuestionID and Answer: somebody answered it; without Answer it is open again
 	Note                                   // Text is one plain sentence about the engine that stays with the reply
-	PermissionChanged                      // Permission: the engine itself went into another of its permission modes
+	PermissionChanged                      // Permission: the engine itself went into another of its permission modes; also in the streams of Work
+	AddedMessage                           // Text and Files: a message of the user that went into the reply that is coming
 )
 
 // ActivityState is how far the use of a tool is.
@@ -158,6 +276,7 @@ type Event struct {
 	On           bool
 	Title        string
 	State        ActivityState
+	Output       string // of an activity: what it has printed so far, or ""
 	QuestionID   string
 	Choices      []QuestionChoice
 	Answer       string // ID of the choice that was given, also with a Question that is answered already
@@ -166,6 +285,7 @@ type Event struct {
 	Used, Size   int     // tokens
 	Button       *Button // nil when no click helps
 	Permission   string  // ID of the permission mode the engine is in now
+	Files        []File
 }
 
 // Button is the one thing to click under a failure. Does says what the click
@@ -198,6 +318,8 @@ type Conversation struct {
 	ID, Title string
 	At        time.Time // of the last message
 	Note      string    // a word or two beside it, such as "earlier version"; mostly ""
+	ReadOnly  bool      // it can be opened, but not renamed, pinned or deleted
+	Pinned    bool      // the user keeps it at the top
 }
 
 // Past is one message of a conversation that was opened again.
@@ -230,6 +352,7 @@ type PastPiece struct {
 	Text     string
 	Activity *PastActivity
 	Question *PastQuestion
+	Added    *Message // what the user said while the reply was coming; only its Text and Files count
 }
 
 // PastQuestion is a question that was asked, with the words of the answer, ""
@@ -241,8 +364,9 @@ type PastQuestion struct {
 
 // PastActivity is one use of a tool in an earlier reply.
 type PastActivity struct {
-	Title string
-	State ActivityState
+	Title  string
+	State  ActivityState
+	Output string
 }
 
 // Engine is an engine with its models.
@@ -254,6 +378,10 @@ type Engine struct {
 	// words. None means that they are not known: then nothing about them is shown.
 	Permissions     []Permission
 	UsualPermission string // ID of the one a new conversation begins in; "" when not known
+	// WorkPermission is the ID of the one that its workers, plans and reviews begin
+	// in, which the settings for conversations do not change. While it is "", nothing
+	// is said about their permissions.
+	WorkPermission string
 }
 
 // Permission is a permission mode of an engine: it decides what the engine asks
@@ -296,8 +424,11 @@ type Settings struct {
 	OnlyHere func(id string, own bool) error
 	// Reset goes back to the default; "" does so for all settings.
 	Reset func(id string) error
-	// Look tells how the window is to look: first as it is now, then each change,
-	// until ctx ends. Without it the terminal's own colours count.
+	// Look tells how the window is to look: first as it is now, then after each change
+	// of any setting, until ctx ends. The same look again says that a setting was
+	// changed that is not about the look: then a conversation in which nothing was
+	// said yet asks anew what it begins with. Without it the terminal's own colours
+	// count.
 	Look func(ctx context.Context) <-chan Look
 }
 
@@ -305,8 +436,11 @@ type Settings struct {
 type Look struct {
 	Appearance string // "dark", "light" or anything else for the terminal's own colours
 	// StatusLine is what the last line shows, in order, of "project", "engine",
-	// "turn", "context", "limits" and "clock". What is not known is left out.
+	// "turn", "context", "limits", "clock", "workers", "tokens" and "speed"; the
+	// text of any other comes from Needs.StatusItem. What is not known is left out.
 	StatusLine []string
+	Still      bool // nothing is to move
+	NoNotices  bool // nobody is to be called who looks elsewhere
 }
 
 // SettingGroup is a heading with its settings.
@@ -378,7 +512,33 @@ type Work struct {
 	Decline   func(ctx context.Context, run string) (Delivery, error)
 	StopJob   func(job string)
 	AnswerJob func(job, question, choice string) error
+
+	// All that follows may be nil: then its button is not there.
+
+	// Usual is the engine, model and effort that "plan", "build" or "review" begins
+	// with. Without an engine in it the conversation's count.
+	Usual func(what string) Choice
+	// Return gives finished work back to a worker, with what is to be different.
+	Return func(ctx context.Context, run, words string, c Choice) <-chan Event
+	// GoOn lets a worker go on from what a stopped or failed run has done already.
+	GoOn func(ctx context.Context, run string, c Choice) <-chan Event
+	// Mend lets a worker bring together what a merge could not (Run.Conflict).
+	Mend func(ctx context.Context, run string, c Choice) <-chan Event
+	// Tell writes to a worker that is at work.
+	Tell func(ctx context.Context, run, words string) error
+	// Replan changes the tasks after what the user says about them.
+	Replan     func(ctx context.Context, words string, c Choice) <-chan Event
+	RemoveTask func(id string) error
+	// Sources are the changes that can be looked at beside those of the workers,
+	// such as what has changed in the folder. Changes and ReviewChanges take the ID
+	// of one.
+	Sources       func(ctx context.Context) ([]Source, error)
+	Changes       func(ctx context.Context, source string) (Diff, error)
+	ReviewChanges func(ctx context.Context, source string, c Choice) <-chan Event
 }
+
+// Source is a set of changes that can be looked at.
+type Source struct{ ID, Name, Note string }
 
 // Function is one entry of the page Functions. ID is "plan", "build", "review"
 // or "deliver".
@@ -420,6 +580,15 @@ type Run struct {
 	Button         *Button // the click that helps after a failure, or nil; given back through Press
 	Report         string  // what the worker wrote
 	Review         *Review // the last one, or nil
+
+	Effort              string // its name
+	TokensIn, TokensOut int    // 0 is not known
+	Files               int    // how many it has changed, 0 also when that is not known
+	Added, Removed      int    // lines
+	Conflict            bool   // the last merge met other changes at the same places
+	Empty               bool   // it has ended and changed nothing, so there is nothing to merge
+	GoneOn              bool   // a later run goes on from this one, so this one waits for nobody
+	Warning             string // one sentence, such as that it has said nothing for long
 }
 
 // Review is what a reviewer found; no findings means that nothing is wrong.
@@ -458,12 +627,29 @@ type DiffLine struct {
 // be set together with an error: then the work is merged and something else failed.
 type Delivery struct{ Branch, Into string }
 
-// Memory is the memories that wait for the user's yes or no.
+// Memory is what Marshal remembers of this project, and what waits for the user's
+// yes or no. Without Search there is no page of the memories.
 type Memory struct {
 	// Waiting is asked at the start and after every reply. The list counts also
 	// when there is an error.
 	Waiting func() ([]Candidate, error)
 	Choose  func(id, choice string) error
+
+	// Search returns the memories that are kept and fit the text, all for "".
+	Search func(text string) ([]Remembered, error)
+	// Add keeps a memory that the user has written; it does not wait.
+	Add    func(title, body, kind string) error
+	Edit   func(id, title, body, kind string) error
+	Delete func(id string) error
+}
+
+// Remembered is a memory that is kept. Its kind is "decision", "fact",
+// "preference" or "warning".
+type Remembered struct {
+	ID, Title, Body string
+	Kind            string
+	By              string // who proposed it, in a word for the user, or ""
+	Made, Changed   time.Time
 }
 
 // Candidate is one memory that waits. The window shows them one after the other.
@@ -483,6 +669,9 @@ type Install struct {
 	// a check with a Step has no button.
 	OpenFolder    func(ctx context.Context, folder string) error
 	LookForUpdate func(ctx context.Context) Update
+	// NewVersion is asked once, in the background at the start. A newer one gets a
+	// button on the empty first screen, and nothing else is said. It may be nil.
+	NewVersion    func(ctx context.Context) Update
 	InstallUpdate func(ctx context.Context, version string) <-chan UpdateLine
 	PrepareReport func(words string) (Report, error)
 	SendReport    func(ctx context.Context, id string) Outcome
@@ -497,6 +686,9 @@ type Check struct {
 	Ready    bool
 	Sentence string       // what is missing
 	Button   *CheckButton // nil when Ready
+	// Ways are checks of which one is enough, each with its own button. They are
+	// shown under the check, whose own button is left out then.
+	Ways []Check
 }
 
 // CheckButton is the one click that helps. Web is a page for the browser; Step,
@@ -545,6 +737,9 @@ func (n Needs) check() error {
 	if n.Send == nil || n.Answer == nil && n.AnswerIn == nil || n.Conversations == nil || n.OpenConversation == nil ||
 		n.Engines == nil || n.Project == nil || n.WebAddress == nil {
 		return errors.New("the terminal window is not connected to the rest of Marshal")
+	}
+	if q := n.Queue; q.Add != nil && (q.List == nil || q.Change == nil || q.Move == nil || q.Remove == nil || q.SendNow == nil) {
+		return errors.New("the terminal window is connected with a part of the waiting messages only")
 	}
 	return nil
 }

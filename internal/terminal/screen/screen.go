@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen/canvas"
@@ -27,6 +28,8 @@ type Screen struct {
 	total  int // rows of the conversation at the last painting
 	scroll int // rows below the window, 0 at the end
 	height int
+	starts map[int]int // the row each entry of the conversation begins on
+	goal   int         // the key of the entry to bring into view, or 0
 }
 
 type known struct {
@@ -43,6 +46,8 @@ type Frame struct {
 	boxFirst         int
 	fieldX, fieldY   int
 	fieldFirst       int
+	page             place // where the page is, no width for none
+	pageRows         int
 
 	PageFirst, PageRoom int // the page's top row, and how many fit
 }
@@ -53,6 +58,11 @@ func (f Frame) At(x, y int) string {
 		return ""
 	}
 	return f.canvas.At(x, y)
+}
+
+// OnPage reports whether a cell belongs to the open page.
+func (f Frame) OnPage(x, y int) bool {
+	return x >= f.page.x && x < f.page.x+f.page.width && y >= f.page.y && y < f.page.y+f.pageRows
 }
 
 // Place turns a cell of the message box into a row and column of its text.
@@ -72,6 +82,9 @@ func (s *Screen) Scroll(rows int) { s.scroll = max(s.scroll+rows, 0) }
 // ScrollPage moves it by most of what is visible.
 func (s *Screen) ScrollPage(pages int) { s.Scroll(pages * max(s.height-2, 1)) }
 
+// Show brings an entry of the conversation into view at the next painting.
+func (s *Screen) Show(key int) { s.goal = key }
+
 // Follow goes to the end of the conversation and stays there.
 func (s *Screen) Follow() { s.scroll = 0 }
 
@@ -81,33 +94,54 @@ func (s *Screen) Paint(v View) Frame {
 	f := Frame{CursorX: -1, canvas: c}
 	colours := canvas.None
 	if v.Colour {
-		switch v.Appearance {
-		case "dark":
+		switch {
+		case v.Appearance == "dark" && !v.Few:
 			colours = canvas.Dark
-		case "light":
+		case v.Appearance == "light" && !v.Few:
 			colours = canvas.Light
 		default:
 			colours = canvas.System
 		}
 	}
+	painted := func() []string {
+		if v.Plain {
+			c.ToASCII()
+		}
+		return c.Painted(colours)
+	}
 	if v.Rows < leastTotal || v.Cols < 30 {
 		c.Put(0, 0, canvas.Cut("Marshal needs more room", v.Cols), canvas.Strong, "")
 		c.Put(0, 1, "[ "+v.Quit.Label+" ]", canvas.Press, v.Quit.ID)
-		f.Painted = c.Painted(colours)
+		f.Painted = painted()
 		return f
 	}
 	s.paintTop(c, v)
 	paintStatus(c, v)
 	bodyEnd := s.paintBox(c, v, &f)
-	s.paintBody(c, v, topRows, bodyEnd)
+	room := place{0, 1, v.Cols, bodyEnd} // of the page
+	talk := v
+	talkEnd := bodyEnd
 	if v.Page != nil {
-		c.Fade(1, bodyEnd) // what lies behind the page is not for reading now
-		paintPage(c, *v.Page, bodyEnd, &f)
+		switch v.Page.Place = Fits(v.Page.Place, v.Cols, v.Rows); v.Page.Place {
+		case Beside:
+			talk.Cols = v.Cols - besideWidth(v.Cols) - 1
+			room.x, room.width = talk.Cols+1, besideWidth(v.Cols)
+		case Below:
+			talkEnd = topRows + max((bodyEnd-topRows)/3, leastBody)
+			room.y = talkEnd
+		}
+	}
+	s.paintBody(c, talk, topRows, talkEnd)
+	if v.Page != nil {
+		if v.Page.Place == Over {
+			c.Fade(1, bodyEnd) // what lies behind the page is not for reading now
+		}
+		paintPage(c, *v.Page, room, &f)
 		if v.Writing.Stop.ID != "" { // nothing may lie over Stop
 			paintSend(c, v)
 		}
 	}
-	f.Painted = c.Painted(colours)
+	f.Painted = painted()
 	return f
 }
 
@@ -131,30 +165,44 @@ func (s *Screen) paintTop(c *canvas.Canvas, v View) {
 }
 
 func paintStatus(c *canvas.Canvas, v View) {
-	y, end := v.Rows-1, v.Cols-1
-	if v.Status.Web.ID != "" {
-		x := end - canvas.Width(v.Status.Web.Label)
-		c.Put(x, y, v.Status.Web.Label, canvas.Press, v.Status.Web.ID)
-		end = x - 2
-	}
 	const between = " · "
-	room := end - 1
+	y, end := v.Rows-1, v.Cols-1
+	kept := 0 // what the parts need that give way last
 	for _, p := range v.Status.Parts {
-		if p.Main {
-			room -= canvas.Width(p.Text) + 3
+		if p.Main || p.Keep {
+			kept += canvas.Width(p.Text) + 3
 		}
 	}
+	// The button gives way before the name of the model does: it is in Actions too.
+	if web := canvas.Width(v.Status.Web.Label); v.Status.Web.ID != "" && kept+web <= end {
+		c.Put(end-web, y, v.Status.Web.Label, canvas.Press, v.Status.Web.ID)
+		end -= web + 2
+	}
+	room := max(end-1-kept, 0)        // for the others
+	missing := max(kept-3-(end-1), 0) // of what is kept
 	x := 1
 	for _, p := range v.Status.Parts {
-		text, style := p.Text, canvas.Accent
-		if !p.Main {
-			if text = canvas.Cut(p.Text, room); canvas.Width(text) < min(4, canvas.Width(p.Text)) {
+		text, style := p.Text, canvas.Dim
+		switch {
+		case p.Main && p.Calm:
+			style = canvas.Good
+		case p.Main:
+			style = canvas.Accent
+		case p.Keep:
+			text = canvas.Cut(text, max(canvas.Width(text)-missing, 0))
+		case p.Shorter != nil:
+			ways := append([]string{text}, p.Shorter...)
+			i := slices.IndexFunc(ways, func(way string) bool { return canvas.Width(way) <= room })
+			if i < 0 {
+				continue
+			}
+			text = ways[i]
+			room -= canvas.Width(text) + 3
+		default:
+			if text = canvas.Cut(text, room); canvas.Width(text) < min(4, canvas.Width(p.Text)) {
 				continue
 			}
 			room -= canvas.Width(text) + 3
-			style = canvas.Dim
-		} else if p.Calm {
-			style = canvas.Good
 		}
 		if text == "" {
 			continue
@@ -172,6 +220,9 @@ func paintSend(c *canvas.Canvas, v View) {
 	switch {
 	case w.Stop.ID != "":
 		c.Put(v.Cols-9, y, "[ "+w.Stop.Label+" ]", canvas.Press, w.Stop.ID)
+		if above := y - 1; w.Later && w.Ready && len(w.Rows) > 0 {
+			c.Put(v.Cols-10, above, "[ Later ]", canvas.Press, Send)
+		}
 	case w.Ready:
 		c.Put(v.Cols-9, y, "[ Send ]", canvas.Press, Send)
 	default:
@@ -184,9 +235,12 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 	w := v.Writing
 	var fileRows [][]Button
 	used := v.Cols
-	for _, file := range w.Files {
+	for i, file := range slices.Concat(w.Files, w.Folded) {
 		file.Label = canvas.Cut(file.Label, max(v.Cols-14, 8))
-		width := canvas.Width(file.Label) + 8
+		if i < len(w.Files) {
+			file.Label += " ×" // a click takes it out
+		}
+		width := canvas.Width(file.Label) + 6
 		if used+width > v.Cols-2 {
 			fileRows, used = append(fileRows, nil), 0
 		}
@@ -210,7 +264,7 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 	for i, row := range fileRows {
 		x := 1
 		for _, file := range row {
-			x = c.Put(x, top+1+i, "[ "+file.Label+" × ]", canvas.Press, file.ID) + 1
+			x = c.Put(x, top+1+i, "[ "+file.Label+" ]", canvas.Press, file.ID) + 1
 		}
 	}
 	y := top + 1 + len(fileRows)
@@ -240,6 +294,10 @@ func (s *Screen) paintBody(c *canvas.Canvas, v View, top, bottom int) {
 		s.scroll += len(lines) - s.total // hold still what is being read
 	}
 	s.total = len(lines)
+	if start, ok := s.starts[s.goal]; ok && s.goal != 0 {
+		s.scroll = max(len(lines)-s.height-start, 0)
+	}
+	s.goal = 0
 	s.scroll = min(s.scroll, max(len(lines)-s.height, 0))
 	first := max(len(lines)-s.height-s.scroll, 0)
 	for i, l := range lines[first:min(first+s.height, len(lines))] {
