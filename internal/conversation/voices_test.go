@@ -96,6 +96,9 @@ func TestAnotherEngineAnswersWhereOneIsNotThere(t *testing.T) {
 	rest(t, events)
 	c, err := h.Open(id)
 	must(t, err)
+	if len(c.Turns[1].Notes) != 0 { // Engine B answered before, so nobody took over
+		t.Fatalf("notes: %q", c.Turns[1].Notes)
+	}
 	if last := c.Turns[1]; last.State != TurnFinished || last.Engine != "b" || last.Model != "b2" || !slices.Equal(opened, []string{"b/b2", "gone/", "b/b2"}) {
 		t.Fatalf("opened %v, saved %+v", opened, last)
 	}
@@ -145,5 +148,69 @@ func TestNobodyThinksWhileTheLimitIsWaitedFor(t *testing.T) {
 	}
 	s.ends <- Event{Kind: Finished}
 	rest(t, events)
+	h.Close()
+}
+
+// The engine that takes over comes in the mode that new conversations begin in, not in the
+// one that the user had left with it.
+func TestAnEngineThatTakesOverGetsNoOldPermissions(t *testing.T) {
+	d := newDuo()
+	d.StartMode = func(string) (string, error) { return "ask", nil }
+	d.OtherEngines = func(string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }
+	h := connected(d.Needs)
+	events := h.Take(context.Background(), Message{Text: "one", Engine: "b", Model: "b2", PermissionMode: "auto"})
+	_, s := d.got(t, "lead b", 1)
+	s.reply("Yes.")
+	id := rest(t, events)[0].Conversation
+	events = h.Take(context.Background(), Message{Conversation: id, Text: "two", Engine: "a", PermissionMode: "ask"})
+	_, s = d.got(t, "lead a", 1)
+	s.says <- Event{Kind: Failed, Text: "Limit.", Limit: &Limit{}}
+	all := until(t, events, Asked)
+	must(t, h.Answer(id, all[len(all)-1].Question.ID, "engine:b"))
+	text, s := d.got(t, "lead b", 2)
+	s.reply("Yes.")
+	rest(t, events)
+	if c, err := h.Open(id); err != nil || !strings.HasPrefix(text, "lead b in ask:") || c.Turns[1].Model != "b2" || c.Turns[1].PermissionMode != "ask" {
+		t.Fatalf("it was sent %.40q, saved %+v %v", text, c.Turns[1], err)
+	}
+	h.Close()
+}
+
+func TestAWaitingMessageKeepsItsPermissions(t *testing.T) {
+	d := newDuo()
+	h := connected(d.Needs)
+	events := h.Take(context.Background(), Message{Text: "one", Engine: "a", Model: "a1", PermissionMode: "auto"})
+	first, _ := next(t, events)
+	_, s := d.got(t, "lead a", 1)
+	_, err := h.Queue(Message{Conversation: first.Conversation, Text: "two", Engine: "a", Model: "a1", PermissionMode: "ask"})
+	must(t, err)
+	must(t, h.SetVoices(first.Conversation, Voice{Engine: "a", Model: "a2", Effort: "low"}, nil))
+	s.reply("Yes.")
+	rest(t, events)
+	text, s := d.got(t, "lead a", 2)
+	s.reply("Yes.")
+	if !strings.HasPrefix(text, "lead a in ask:") || s.Model != "a2" {
+		t.Fatalf("it was sent to %s: %.40q", s.Model, text)
+	}
+	h.Close()
+}
+
+func TestAnEngineThatWasNeverThereIsNotGoneOnFrom(t *testing.T) {
+	s := newStage()
+	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+		if c.Engine == "gone" {
+			return nil, &Failure{Text: "Gone is not installed.", Missing: true}
+		}
+		return c.Engine, nil
+	}
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), OtherEngines: func(string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }})
+	events := h.Take(context.Background(), Message{Text: "one", Engine: "gone"})
+	all := until(t, events, Asked)
+	must(t, h.Answer(all[0].Conversation, all[len(all)-1].Question.ID, "engine:b"))
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	if c, err := h.Open(all[0].Conversation); err != nil || len(c.Turns[0].Notes) != 0 || c.Turns[0].Engine != "b" {
+		t.Fatalf("saved: %+v %v", c.Turns, err)
+	}
 	h.Close()
 }

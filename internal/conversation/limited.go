@@ -62,10 +62,13 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		goOn := false
 		if other, chosen := limit.Chosen(choice, others); chosen {
 			from := m
-			live.from = left{name: cmp.Or(result.Facts.Engine, turn.Facts.Engine), account: other.ID == from.Engine}
+			if !result.Missing { // one that is not there has done nothing to go on from
+				live.from = left{name: cmp.Or(result.Facts.Engine, turn.Facts.Engine), account: other.ID == from.Engine}
+			}
 			m.Engine, m.Account = other.ID, other.Account
-			if !live.from.account {
-				m.Model, m.Effort, m.PermissionMode = h.lastWith(m, isNew)
+			if other.ID != from.Engine {
+				m.Model, m.Effort = h.lastWith(m, isNew)
+				m.PermissionMode = "" // the one of Needs.StartMode: an old one may allow more than the user wants now
 			}
 			var noMode, problem error
 			if m, noMode, problem = h.settle(m, isNew); problem == nil {
@@ -108,24 +111,24 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 	}
 }
 
-// lastWith is what the conversation went on with when the engine of a message answered in it
-// last, or else what the user starts new conversations with, so that they do not get a model
-// that they never chose. All is empty when neither is known.
-func (h *Head) lastWith(m Message, isNew bool) (model, effort, mode string) {
+// lastWith is the model and the effort with which the engine of a message answered last in
+// the conversation, or else those that the user starts new conversations with, so that they do
+// not get a model that they never chose. Both are empty when neither is known.
+func (h *Head) lastWith(m Message, isNew bool) (model, effort string) {
 	if !isNew {
 		c, _ := h.Open(m.Conversation)
 		for _, t := range slices.Backward(c.Turns) {
-			if t.Engine == m.Engine && !t.ModeUnknown {
-				return t.Model, t.Effort, t.PermissionMode
+			if t.Engine == m.Engine {
+				return t.Model, t.Effort
 			}
 		}
 	}
 	if h.needs.Start != nil {
 		if start := h.needs.Start(); start.Engine == m.Engine {
-			return start.Model, start.Effort, ""
+			return start.Model, start.Effort
 		}
 	}
-	return "", "", ""
+	return "", ""
 }
 
 // takeOver returns what could go on with a message instead of its engine and account.

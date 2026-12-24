@@ -189,7 +189,7 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 	if err != nil {
 		return err
 	}
-	otherLead := next.Lead != nil
+	lead := next.Lead // nil when it stays
 	err = h.book.ChangeGoesOn(conversation, func(kept json.RawMessage) (json.RawMessage, error) {
 		var with carried
 		if len(kept) > 0 && json.Unmarshal(kept, &with) != nil {
@@ -207,7 +207,7 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 	if err != nil {
 		return err
 	}
-	h.leaveOpen(conversation, c.GoesOn, otherLead)
+	h.leaveOpen(conversation, c.GoesOn, lead)
 	h.board.Chosen(conversation)
 	h.mu.Lock()
 	runs := h.running[conversation] != nil
@@ -219,13 +219,17 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 }
 
 // leaveOpen lets the messages that wait go to who was chosen last: a window names the
-// models with each message, and named those from before.
-func (h *Head) leaveOpen(conversation string, before Settings, otherLead bool) {
+// models with each message, and named those from before. With the same engine a message keeps
+// the permission mode that it was written with.
+func (h *Head) leaveOpen(conversation string, before Settings, lead *Settings) {
 	_ = h.line.EditAll(conversation, func(body json.RawMessage) json.RawMessage {
 		w := read(body)
 		w.Second = nil
-		if otherLead && w.Engine == before.Engine && (w.Model == "" || w.Model == before.Model) {
-			w.Engine, w.Account, w.Model, w.Effort, w.PermissionMode = "", "", "", "", ""
+		if lead != nil && w.Engine == before.Engine && (w.Model == "" || w.Model == before.Model) {
+			w.Account, w.Model, w.Effort = "", "", ""
+			if lead.Engine != before.Engine {
+				w.Engine, w.PermissionMode = "", ""
+			}
 		}
 		changed, err := json.Marshal(w)
 		if err != nil {
