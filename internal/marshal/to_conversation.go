@@ -14,13 +14,20 @@ import (
 
 func (r *root) engineOfConversation() conversation.Engine {
 	return conversation.Engine{
-		Open: func(ctx context.Context, c conversation.EngineChoice) (conversation.Session, error) {
-			s, failure := r.engines.Open(ctx, engines.Order{Engine: c.Engine, Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort})
+		OpenTelling: func(ctx context.Context, c conversation.EngineChoice, say func(line string)) (conversation.Session, error) {
+			s, failure := r.engines.OpenTelling(ctx, engines.Order{
+				Engine: c.Engine, Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Tools: r.toolServers(),
+			}, say)
+			r.terminal.Progress("") // the engines branch does not say when it is ready
 			if failure != nil {
-				return nil, failed(failure)
+				return nil, &conversation.Failure{Text: failure.Text, Button: toButton(failure.Button)}
+			}
+			for _, sentence := range r.engines.Notes(s) {
+				r.note("engine", sentence)
 			}
 			return s, nil
 		},
+		Alive: func(s conversation.Session) bool { return r.engines.Alive(s.(engines.Session)) },
 		Send: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) <-chan conversation.Event {
 			return relay(r.engines.Send(ctx, s.(engines.Session), engines.Message{
 				Text:  m.Text,
@@ -67,6 +74,13 @@ func failed(f *engines.Failure) error {
 	return errors.New(f.Text)
 }
 
+func toButton(b *engines.Button) *conversation.Button {
+	if b == nil {
+		return nil
+	}
+	return &conversation.Button{Title: b.Label, Address: b.Page}
+}
+
 func fromEngine(e engines.Event) conversation.Event {
 	switch e.Kind {
 	case engines.KindText:
@@ -87,7 +101,7 @@ func fromEngine(e engines.Event) conversation.Event {
 			Engine: e.Finished.Engine, Model: e.Finished.Model,
 			TokensIn: int(e.Finished.TokensIn), TokensOut: int(e.Finished.TokensOut), Duration: e.Finished.Duration}}
 	}
-	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text}
+	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text, Button: toButton(e.Failed.Button)}
 }
 
 var activityFromEngine = map[engines.State]conversation.ActivityState{

@@ -65,6 +65,7 @@ var (
 		conversation.Asked:        web.Asked,
 		conversation.Finished:     web.Finished,
 		conversation.Failed:       web.Failed,
+		conversation.Progress:     web.Progress,
 	}
 	toWebActivityState = map[conversation.ActivityState]string{
 		conversation.ActivityStarted: web.ActivityStarted,
@@ -80,11 +81,15 @@ var (
 )
 
 func toWebEvent(e conversation.Event) web.Event {
-	return web.Event{
+	out := web.Event{
 		Kind: toWebKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On,
 		Activity: toWebActivity(e.Activity), Question: toWebQuestion(e.Question),
 		Facts: toWebFacts(e.Facts), Stopped: e.Stopped,
 	}
+	if e.Kind == conversation.Failed && e.Button != nil {
+		out.Kind, out.Button = web.FailedWithButton, web.Button{Title: e.Button.Title, Address: e.Button.Address}
+	}
+	return out
 }
 
 func toWebActivity(a conversation.Activity) web.Activity {

@@ -1,7 +1,6 @@
 package marshal
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,13 +9,23 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime/debug"
 	"strconv"
+	"strings"
 	"syscall"
+
+	"github.com/Zen1th53/marshal/internal/install"
 )
 
 // Run carries out one command line and returns the exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
+	// An engine starts this program for its tools; stdout is theirs alone then.
+	if asked, err := serveTools(args, os.Stdin, stdout); asked {
+		if err != nil {
+			fmt.Fprintln(stderr, "marshal:", err)
+			return 1
+		}
+		return 0
+	}
 	switch {
 	case len(args) == 0:
 		if err := start(stdout); err != nil {
@@ -51,12 +60,10 @@ func showTree(address []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// version is what the go command wrote into the program.
+// version is what the build says about itself.
 func version() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "(devel)" {
-		return cmp.Or(info.Main.Version, "development build")
-	}
-	return "development build"
+	v := install.New().Version()
+	return strings.TrimSpace(strings.Join([]string{v.Number, v.Commit, v.Date}, " "))
 }
 
 // start opens the project in the current folder and shows its windows until the
@@ -66,7 +73,7 @@ func start(stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	state := os.Getenv("MARSHAL_STATE_DIR")
+	state := os.Getenv(stateVariable)
 	if state != "" {
 		if state, err = filepath.Abs(state); err != nil {
 			return err
@@ -79,13 +86,18 @@ func start(stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if stopWatching, err := r.install.WatchCrashes(); err == nil { // without it Marshal works all the same
+		defer stopWatching()
+	}
 	defer r.close()
 
 	var browse func(string) error
 	if os.Getenv("MARSHAL_WEB_OPEN") != "0" {
 		browse = openBrowser
-		if link, err := r.window.Link(); err == nil {
-			_ = browse(link) // without a browser Marshal works all the same
+		if now, _ := r.settings.Values(); now.OpenWeb { // the values are good also with an error
+			if link, err := r.window.Link(); err == nil {
+				_ = browse(link) // without a browser Marshal works all the same
+			}
 		}
 	}
 	r.terminal.Connect(r.needsOfTerminal(browse))

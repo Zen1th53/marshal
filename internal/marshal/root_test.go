@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/settings"
 	"github.com/Zen1th53/marshal/internal/terminal"
 )
 
@@ -26,7 +27,7 @@ type playedEngine struct {
 }
 
 func (p *playedEngine) Engines() []engines.Engine {
-	return []engines.Engine{{Name: "codex", Title: "Codex"}, {Name: "claude", Title: "Claude Code", Found: true}}
+	return []engines.Engine{{Name: "codex", Title: "Codex"}, {Name: "claude", Title: "Claude Code", Found: true, Leads: true}}
 }
 
 func (p *playedEngine) Models(_ context.Context, engine string) (engines.Models, *engines.Failure) {
@@ -41,6 +42,13 @@ func (p *playedEngine) Open(_ context.Context, o engines.Order) (engines.Session
 	p.opened <- o
 	return "session-1", nil
 }
+
+// Nothing of the real branch may start here, so all ways to an engine are played.
+func (p *playedEngine) OpenTelling(ctx context.Context, o engines.Order, _ func(string)) (engines.Session, *engines.Failure) {
+	return p.Open(ctx, o)
+}
+
+func (p *playedEngine) Alive(engines.Session) bool { return true }
 
 func (p *playedEngine) Send(_ context.Context, _ engines.Session, m engines.Message) <-chan engines.Event {
 	p.got <- m
@@ -295,14 +303,14 @@ func TestTerminalGoesOnInItsConversation(t *testing.T) {
 	r, engine := begin(t, t.TempDir(), t.TempDir())
 	defer r.close()
 	ctx, needs := t.Context(), r.needsOfTerminal(nil)
-	send := func(text string) (reply string) {
+	send := func(m terminal.Message) (reply, conversation string) {
 		var last terminal.Event
-		for e := range needs.Send(ctx, terminal.Message{Text: text}) {
+		for e := range needs.Send(ctx, m) {
 			switch last = e; e.Kind {
 			case terminal.TextPiece:
 				reply += e.Text
 			case terminal.Question:
-				if err := needs.Answer(ctx, e.QuestionID, e.Choices[0].ID); err != nil {
+				if err := needs.AnswerIn(ctx, e.Conversation, e.QuestionID, e.Choices[0].ID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -310,30 +318,25 @@ func TestTerminalGoesOnInItsConversation(t *testing.T) {
 		if last.Kind != terminal.Finished || last.Facts.TokensIn != 900 {
 			t.Fatalf("not finished: %+v", last)
 		}
-		return reply
+		return reply, last.Conversation
 	}
-	// Before the list of engines was read, the first engine on this computer leads.
-	if got := send("Please ask"); got != "You chose y.All done." {
+	// Before the list of engines was read, the leading engine takes the message.
+	got, id := send(terminal.Message{Text: "Please ask"})
+	if got != "You chose y.All done." {
 		t.Fatalf("not the reply: %q", got)
 	}
 	if o := <-engine.opened; o.Engine != "claude" {
 		t.Fatalf("not the engine: %+v", o)
 	}
-	list, choice, err := needs.Engines(ctx)
-	if err != nil || len(list) != 1 || list[0].Name != "Claude Code" || choice.EngineID != "claude" {
-		t.Fatalf("not the engines: %+v %+v %v", list, choice, err)
+	list, _, err := needs.Engines(ctx)
+	if err != nil || len(list) != 1 || list[0].Name != "Claude Code" || list[0].Usual != "opus" || list[0].Models[0].UsualEffort != "low" {
+		t.Fatalf("not the engines: %+v %v", list, err)
 	}
-	if err := needs.Choose(ctx, terminal.Choice{EngineID: "claude", ModelID: "opus", Effort: list[0].Models[0].Efforts[1]}); err != nil {
-		t.Fatal(err)
-	}
-	send("Go on")
+	send(terminal.Message{Text: "Go on", Conversation: id, Engine: "claude", Model: "opus", Effort: list[0].Models[0].Levels[1].ID})
 	if o := <-engine.opened; o.Model != "opus" || o.Effort != "high" {
 		t.Fatalf("not the choice: %+v", o)
 	}
-	if err := needs.NewConversation(ctx); err != nil {
-		t.Fatal(err)
-	}
-	send("Another matter")
+	send(terminal.Message{Text: "Another matter"})
 	all, err := needs.Conversations(ctx, "")
 	found, err2 := needs.Conversations(ctx, "go on")
 	if err != nil || err2 != nil || len(all) != 2 || len(found) != 1 || found[0].Title != "Please ask" {
@@ -343,4 +346,87 @@ func TestTerminalGoesOnInItsConversation(t *testing.T) {
 	if err != nil || len(past) != 4 || past[2].Text != "Go on" || past[3].Text != "All done." || len(past[3].Activities) != 1 {
 		t.Fatalf("not the earlier conversation: %+v %v", past, err)
 	}
+}
+
+// What was set is what a new conversation starts with, and the engine gets the
+// two tool servers, which work on what this Marshal keeps.
+func TestSettingsAndToolsReachTheEngine(t *testing.T) {
+	folder, state := t.TempDir(), t.TempDir()
+	r, engine := begin(t, folder, state)
+	defer r.close()
+	ctx := t.Context()
+	for _, name := range []string{"Claude Code", "Opus", "High"} {
+		groups, err := r.settings.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.settings.Set(ctx, "start", optionNamed(groups, name)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+
+	p := visit(t, r)
+	f := p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
+	for i, text := range []string{"Begin", "Go on"} {
+		p.act(f, "say", map[string]any{"action": "say", "text": text})
+		f = p.until("the end of the reply", func(f frame) bool {
+			return len(f.Thread.Turns) == i+1 && f.Thread.Turns[i].State == "complete"
+		})
+	}
+	o := <-engine.opened
+	if o.Engine != "claude" || o.Model != "opus" || o.Effort != "high" {
+		t.Fatalf("not what was set: %+v", o)
+	}
+	if len(engine.opened) != 0 {
+		t.Fatalf("the second message opened another session: %+v", <-engine.opened)
+	}
+	if _, choice, err := r.needsOfTerminal(nil).Engines(ctx); err != nil || choice != (terminal.Choice{EngineID: "claude", ModelID: "opus", Effort: "high"}) {
+		t.Fatalf("not what the terminal window begins with: %+v %v", choice, err)
+	}
+
+	if len(o.Tools) != 2 || o.Tools[0].Name != "marshal-memory" || o.Tools[1].Name != "marshal-lookup" {
+		t.Fatalf("not the tool servers: %+v", o.Tools)
+	}
+	for _, variable := range o.Tools[0].Env {
+		name, value, _ := strings.Cut(variable, "=")
+		t.Setenv(name, value)
+	}
+	ask := func(server engines.ToolServer, method, params string) string {
+		t.Helper()
+		var out bytes.Buffer
+		asked, err := serveTools(server.Args, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+"}\n"), &out)
+		if !asked || err != nil || strings.Contains(out.String(), `"error"`) {
+			t.Fatalf("%s: %v %v %s", server.Name, asked, err, out.String())
+		}
+		return out.String()
+	}
+	ask(o.Tools[0], "tools/call", `{"name":"memory_remember","arguments":{"title":"Deploy on Mondays","body":"The user wants it so.","kind":"decision"}}`)
+	waiting, err := r.memory.Waiting()
+	if err != nil || len(waiting) != 1 || waiting[0].Title != "Deploy on Mondays" {
+		t.Fatalf("the proposal does not wait here: %+v %v", waiting, err)
+	}
+	if err := r.memory.Keep(waiting[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(o.Tools[0], "tools/call", `{"name":"memory_recall","arguments":{"question":"When do we deploy?"}}`); !strings.Contains(got, "Deploy on Mondays") {
+		t.Fatalf("not recalled: %s", got)
+	}
+	if got := ask(o.Tools[1], "tools/list", `{}`); !strings.Contains(got, "find_symbol") {
+		t.Fatalf("not the lookup tools: %s", got)
+	}
+}
+
+func optionNamed(groups []settings.Group, name string) string {
+	for _, g := range groups {
+		for _, s := range g.Settings {
+			for _, part := range s.Parts {
+				for _, o := range part.Options {
+					if s.ID == "start" && o.Name == name {
+						return o.ID
+					}
+				}
+			}
+		}
+	}
+	return ""
 }

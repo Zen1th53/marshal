@@ -1,13 +1,16 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -17,11 +20,10 @@ import (
 // root is the running program: the heads, the open project and the Web window.
 type root struct {
 	*heads
+	place  string // where everything of this user is kept
 	opened *project.Project
+	mapped *architecture.Project // nil when this folder cannot have a map
 	window *web.Window
-
-	listing sync.RWMutex // read-held while an engine is asked for its models
-	closed  bool
 }
 
 // open opens the project in folder, connects the branches and serves the Web
@@ -31,14 +33,25 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	r := &root{heads: h}
 	if state != "" {
 		h.project.KeepIn(state)
-		// Without state only the project branch knows the place, and it does not
-		// tell it yet. The engines branch then says that it has no folder.
-		h.engines.Connect(engines.Needs{AdapterFolder: filepath.Join(state, "adapters")})
 	}
 	var err error
+	if r.place, err = h.project.Place(); err != nil {
+		return nil, err
+	}
 	if r.opened, err = h.project.Open(folder); err != nil {
 		return nil, err
 	}
+	h.engines.Connect(engines.Needs{
+		AdapterFolder: filepath.Join(r.place, "adapters"),
+		Progress:      func(_, line string) { h.terminal.Progress(line) },
+	})
+	h.settings.Connect(r.needsOfSettings())
+	h.memory.Connect(needsOfMemory(r.opened))
+	if r.mapped, err = r.openMap(); err != nil { // everything else works without a map
+		r.note("map", "The map of this project is not available: "+err.Error())
+	}
+	h.work.Connect(r.needsOfWork(state))
+	h.install.Connect(r.needsOfInstall())
 	h.conversation.Connect(conversation.Needs{Engine: r.engineOfConversation(), Store: r.storeOfConversation()})
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {
 		r.close()
@@ -47,24 +60,23 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	return r, nil
 }
 
-// close stops the windows first, then the turns, then the engines.
+// close stops the windows first, then the workers and the turns, then the engines.
 func (r *root) close() {
 	if r.window != nil {
 		r.window.Close()
 	}
+	r.work.Close()
 	r.conversation.Close()
-	r.listing.Lock() // the engines branch does not end a list that is being read
-	r.closed = true
-	r.listing.Unlock()
 	r.engines.Stop()
+	if r.mapped != nil {
+		_ = r.mapped.Close()
+	}
 }
 
 // take gives a message of either window to the conversation branch and notes in
 // the journal how the turn went.
 func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversation.Event {
-	if m.Engine == "" {
-		m.Engine = r.leading()
-	}
+	m = r.settled(m)
 	in, out := r.conversation.Take(ctx, m), make(chan conversation.Event)
 	go func() {
 		defer close(out)
@@ -72,15 +84,15 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 		for e := range in {
 			if !started {
 				started = true
-				r.note("A turn with " + m.Engine + " started.")
+				r.note("turn", "A turn with "+m.Engine+" started.")
 			}
 			switch {
 			case e.Kind == conversation.Finished && e.Stopped:
-				r.note("The turn was stopped.")
+				r.note("turn", "The turn was stopped.")
 			case e.Kind == conversation.Finished:
-				r.note(fmt.Sprintf("The turn finished after %s.", e.Facts.Duration.Round(time.Second)))
+				r.note("turn", fmt.Sprintf("The turn finished after %s.", e.Facts.Duration.Round(time.Second)))
 			case e.Kind == conversation.Failed:
-				r.note("The turn failed: " + e.Text)
+				r.note("turn", "The turn failed: "+e.Text)
 			}
 			out <- e
 		}
@@ -88,23 +100,34 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 	return out
 }
 
-// note writes a line into the journal. A journal that cannot be written does not
-// stop a turn.
-func (r *root) note(text string) { _ = r.opened.Log(project.Line{Kind: "turn", Text: text}) }
+// note writes a line into the journal. A journal that cannot be written stops
+// nothing.
+func (r *root) note(kind, text string) { _ = r.opened.Log(project.Line{Kind: kind, Text: text}) }
 
-// leading is the engine of a message for which none was chosen: the first one on
-// this computer, else the first one there is, whose failure then says why.
+// leading is the engine for a message when nobody chose one.
 func (r *root) leading() string {
-	all := r.engines.Engines()
-	for _, e := range all {
-		if e.Found {
+	for _, e := range r.engines.Engines() {
+		if e.Leads {
 			return e.Name
 		}
 	}
-	if len(all) > 0 {
-		return all[0].Name
-	}
 	return ""
+}
+
+// settled fills in what a window left open. The windows are told these same
+// defaults by offers, so what goes out is what they show.
+func (r *root) settled(m conversation.Message) conversation.Message {
+	start := r.start()
+	if m.Engine == "" {
+		m.Engine = cmp.Or(start.Engine, r.leading())
+	}
+	if m.Engine == start.Engine {
+		m.Model = cmp.Or(m.Model, start.Model)
+		if m.Model == start.Model {
+			m.Effort = cmp.Or(m.Effort, start.Effort)
+		}
+	}
+	return m
 }
 
 // offer is an engine that can be used, with its models.
@@ -114,13 +137,10 @@ type offer struct {
 }
 
 // offers asks every engine on this computer for its models. One that does not
-// answer is left out; the error is the first failure when none answers.
+// answer is left out; the error is the first failure when none answers. The
+// engine a new conversation starts with comes first, and what the settings say
+// about its model and effort takes the place of what is usual there.
 func (r *root) offers(ctx context.Context) ([]offer, error) {
-	r.listing.RLock()
-	defer r.listing.RUnlock()
-	if r.closed {
-		return nil, errors.New("Marshal is closing.")
-	}
 	var found []engines.Engine
 	for _, e := range r.engines.Engines() {
 		if e.Found {
@@ -134,19 +154,43 @@ func (r *root) offers(ctx context.Context) ([]offer, error) {
 	}
 	asked.Wait()
 	var all []offer
-	err := errors.New("No engine that Marshal can use is installed on this computer.")
 	for i, e := range found {
 		if failures[i] == nil {
 			all = append(all, offer{e, models[i]})
 		}
 	}
-	if len(all) > 0 {
-		return all, nil
+	if len(all) == 0 {
+		if len(failures) > 0 {
+			return nil, failed(failures[0])
+		}
+		return nil, errors.New("No engine that Marshal can use is installed on this computer.")
 	}
-	if len(failures) > 0 {
-		err = failed(failures[0])
+	start := r.start()
+	first(all, r.leading()) // asked only now: the lists have told who is signed in
+	first(all, start.Engine)
+	if one := &all[0]; one.engine.Name == start.Engine {
+		one.models.Usual = cmp.Or(start.Model, one.models.Usual)
+		one.models.List = slices.Clone(one.models.List)
+		for i := range one.models.List {
+			if m := &one.models.List[i]; m.ID == start.Model {
+				m.UsualEffort = cmp.Or(start.Effort, m.UsualEffort)
+			}
+		}
 	}
-	return nil, err
+	return all, nil
+}
+
+// first moves the engine of that name to the front, if it is there.
+func first(all []offer, name string) {
+	slices.SortStableFunc(all, func(a, b offer) int {
+		switch {
+		case a.engine.Name == name && b.engine.Name != name:
+			return -1
+		case b.engine.Name == name && a.engine.Name != name:
+			return 1
+		}
+		return 0
+	})
 }
 
 // convert converts a list one by one.

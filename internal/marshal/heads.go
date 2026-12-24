@@ -31,6 +31,9 @@ type engineBranch interface {
 	Engines() []engines.Engine
 	Models(ctx context.Context, engine string) (engines.Models, *engines.Failure)
 	Open(ctx context.Context, o engines.Order) (engines.Session, *engines.Failure)
+	OpenTelling(ctx context.Context, o engines.Order, say func(line string)) (engines.Session, *engines.Failure)
+	Alive(s engines.Session) bool
+	Notes(s engines.Session) []string
 	Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event
 	Answer(s engines.Session, question, choice string) *engines.Failure
 	Cancel(s engines.Session)
