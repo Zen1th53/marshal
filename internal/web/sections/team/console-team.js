@@ -129,7 +129,7 @@ export function mountConsoleView(slot, board) {
     meter(box, known(m.contextPct) ? m.contextPct : null, m.contextPct + "% of its memory for this talk is used", m.contextPct >= 85 ? "bad" : m.contextPct >= 65 ? "warn" : "");
     say(box.querySelector(".tv-note"), [m.doing && capital(plain(m.doing)) + ".", m.inputKnown && !m.inputClear ? "Its own message box holds words you have not sent; what you send here waits for them." : "", bound ? "" : "It connects with your next message."].filter(Boolean).join(" "));
     const acts = box.querySelector(".tv-acts");
-    if (!acts.firstChild) acts.append(press("Change its model", () => board.show("settings"), "pl-edge"), press("Talk to it", () => board.show("chat")));
+    if (!acts.firstChild) acts.append(press("Talk to it", () => board.show("chat")));
   }
 
   function facts(w, q) {

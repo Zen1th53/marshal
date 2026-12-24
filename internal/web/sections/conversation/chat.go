@@ -5,6 +5,7 @@ import (
 	"embed"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -390,16 +391,25 @@ func (c *Chat) answer(card, value string) string {
 	choice := asked.Choices[at]
 	kept := t.kept
 	r := t.running()
+	// The reply can go on before Answer returns, and the answer stands before
+	// what follows it.
+	note := &block{id: c.number("part"), kind: "note", state: "complete", text: answered(asked.Question, choice)}
+	if r != nil {
+		r.blocks = append(r.blocks, note)
+	}
 	c.mu.Unlock()
 	if err := c.needs.Answer(kept, asked.ID, choice.ID); err != nil {
+		c.mu.Lock()
+		if r != nil {
+			r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b == note })
+		}
+		c.mu.Unlock()
+		c.changed()
 		return err.Error()
 	}
 	c.mu.Lock()
 	if t.asked == asked {
 		t.asked = nil
-	}
-	if r != nil {
-		r.blocks = append(r.blocks, &block{id: c.number("part"), kind: "note", state: "complete", text: answered(asked.Question, choice)})
 	}
 	c.mu.Unlock()
 	c.changed()

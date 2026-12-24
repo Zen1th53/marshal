@@ -1190,10 +1190,11 @@
           return doNow(newWorkRequest(cap, teamPayload(cap)), button);
         },
         answered: () => feedback("", ""), // The view shows this answer in its own row.
-        postBoardStatus(body) {
+        // Without a reading there is nothing to read again.
+        postBoardStatus: f.limits?.length ? function (body) {
           if (pane !== consoleHealth || architectureOffline) return;
           return postBoardStatus(body);
-        }
+        } : undefined
       } : {});
       consoleHealth = pane;
     }

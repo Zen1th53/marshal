@@ -344,8 +344,16 @@ func TestFirstPath(t *testing.T) {
 	if len(f.Thread.Turns) != 1 || f.Thread.Turns[0].Prompt != "Old words" || f.Conversation.Facts.Provider != "codex" {
 		t.Fatalf("not the kept conversation: %+v", f)
 	}
-	p.talk("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": "delete", "target": f.Conversation.ID})
-	p.until("an empty page", func(f frame) bool { return len(f.Thread.Turns) == 0 })
+	kept := f.Conversation.ID
+	p.talk("/api/conversation", map[string]any{"conversation": kept, "action": "delete", "target": kept})
+	f = p.until("an empty page", func(f frame) bool { return len(f.Thread.Turns) == 0 })
+
+	// A new conversation begins without a word.
+	p.talk("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": "resume", "target": "kept-2"})
+	f = p.until("it again", func(f frame) bool { return len(f.Thread.Turns) == 1 })
+	p.talk("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": "new"})
+	last := f.Conversation.ID
+	p.until("a new conversation", func(f frame) bool { return f.Conversation.ID != last && len(f.Thread.Turns) == 0 })
 }
 
 func TestOnlyItsOwnPage(t *testing.T) {

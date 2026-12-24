@@ -389,7 +389,7 @@ function limitsPanel(root, act, refreshLimits, answered) {
     setText(absent, missing.length ? "Not installed: " + missing.join(", ") + "." : "");
     none.hidden = names.length > 0;
     setText(ruleText, atLimit(frame));
-    rule.hidden = !shown.length || !ruleText.textContent;
+    rule.hidden = !(frame.limits || []).length || !ruleText.textContent;
   }
   // Every second only the countdowns move. A reset that passes changes what is
   // known, and a reading grows old: then everything is drawn again.
@@ -502,6 +502,7 @@ function hostPanel(root, act) {
     while (samples.length > 1 && now - samples[1].at > windowMs) samples.shift();
     const any = metrics.some(m => m.valid(current[m.key]));
     setText(says, hostSay(current, top, any));
+    list.hidden = !any; // Without a reading there is nothing to draw.
     root.setAttribute("data-state", current.thermalGuard || current.lowDisk || current.mcpFailed ? "low" : "ok");
     setText(fault, current.mcpFailed && current.mcpFailure || "");
     fault.hidden = !fault.textContent;
