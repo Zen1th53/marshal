@@ -43,6 +43,7 @@ type running struct {
 
 	arrived string // what a limit left of the reply, for the engine
 	from    string // the engine that a limit made the user leave
+	over    string // the sentence that was told where another engine took over
 	key     string // see Engine.Key
 
 	mu     sync.Mutex
@@ -303,7 +304,8 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	if introducing {
 		whole := true
 		before, whole = reply.Before(append(convert(m.Before, toReplySaid), said(earlier)...), contextSize(earlier, m))
-		if sentence := tookOver(live.from, earlier, m.Engine, whole); sentence != "" {
+		if sentence := tookOver(live.from, earlier, m.Engine, whole); sentence != "" && sentence != live.over { // once in a turn, also after a second try
+			live.over = sentence
 			notes = append(notes, sentence)
 			live.tell(Event{Kind: Note, Text: sentence})
 		}
@@ -371,6 +373,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		live.key = h.needs.Engine.Key(s.Handle)
 	}
 	if result.Broken || s.Failures > 1 {
+		live.key = "" // nor is it worth opening again
 		h.sessions.Drop(m.Conversation)
 	}
 	return result
