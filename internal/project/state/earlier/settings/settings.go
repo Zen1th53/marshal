@@ -59,7 +59,8 @@ func ReadStart(data []byte) (Start, error) {
 		Effort string `json:"marshal_effort"`
 		Engine string `json:"marshal_model_provider"`
 	}
-	if err := json.Unmarshal(data, &s); err != nil || s.Engine == "" { // a choice without its engine counted for none
+	if err := json.Unmarshal(data, &s); err != nil || s.Engine == "" || s.Model == "" && s.Effort == "" {
+		// A choice counted only for its engine, and the engine alone was no choice.
 		return Start{}, err
 	}
 	return Start{Engine: s.Engine, Model: s.Model, Effort: s.Effort}, nil

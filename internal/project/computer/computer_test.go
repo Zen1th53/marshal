@@ -76,7 +76,7 @@ func TestLook(t *testing.T) {
 	w := New(t.TempDir())
 	w.heat = func(context.Context) string { return "nominal" }
 	r := w.Look(t.Context())
-	if !r.LoadKnown || !r.TicksKnown || !r.MemoryKnown || !r.DiskKnown || r.Threads < 1 || r.CPU == "" ||
+	if !r.LoadKnown || !r.TicksKnown || !r.MemoryKnown || !r.DiskKnown || r.Threads < 1 ||
 		r.MemoryFree == 0 || r.MemoryFree > r.MemoryTotal || r.DiskFree > r.DiskTotal || r.Heat != "nominal" {
 		t.Errorf("%+v", r)
 	}

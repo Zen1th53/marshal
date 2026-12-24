@@ -18,7 +18,7 @@ func TestEarlierKnown(t *testing.T) {
 		t.Errorf("never used, and yet %+v", k)
 	}
 
-	o.base(o.state("state.db"), o.sample("state.sql")+o.sample("known.sql"))
+	db := o.base(o.state("state.db"), o.sample("state.sql")+o.sample("known.sql"))
 	before := o.files()
 	k := p.EarlierKnown()
 	at := func(day int) time.Time { return time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC) }
@@ -42,6 +42,10 @@ func TestEarlierKnown(t *testing.T) {
 	})
 	same(t, "start", k.Start, EarlierStart{"codex", "best", "high"})
 	same(t, "files", o.files(), before)
+	if _, err := db.Exec(`UPDATE marshal_settings SET data_json = '{"marshal_model_provider":"codex"}'`); err != nil {
+		t.Fatal(err)
+	}
+	same(t, "start without a choice", p.EarlierKnown().Start, EarlierStart{})
 	if lines, err := p.LastLines(9); err != nil || len(lines) != 0 {
 		t.Errorf("journal: %v, %v", lines, err)
 	}
