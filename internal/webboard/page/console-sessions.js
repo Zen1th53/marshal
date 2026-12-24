@@ -2,7 +2,8 @@ import {engineName} from "./console-engines.js";
 
 // The host supplies the order and the masked titles. A late answer from a
 // closed picker must not redraw one opened on another conversation.
-export function createConsoleSessions(parent, make, button, ask) {
+// begin() is the press for a new conversation, or nothing while there is none.
+export function createConsoleSessions(parent, make, button, ask, begin) {
   "use strict";
   const dialog = make("dialog", "cp-dialog");
   dialog.setAttribute("aria-label", "Conversations");
@@ -13,7 +14,7 @@ export function createConsoleSessions(parent, make, button, ask) {
   dialog.append(header, status, list);
   parent.append(dialog);
 
-  let current, generation = 0, busy = false;
+  let current, here, generation = 0, busy = false;
   function close() {
     generation++;
     if (dialog.open) dialog.close();
@@ -63,7 +64,15 @@ export function createConsoleSessions(parent, make, button, ask) {
     const entries = answer.sessions || [];
     status.textContent = [...(answer.notes || []), ...(entries.length ? [] : ["No conversations yet."]),
       ...(answer.more ? ["Older conversations are not shown."] : [])].join(" ");
+    const fresh = begin?.();
+    here = entries.find(entry => entry.id === current)?.provider;
     list.replaceChildren(...entries.map(row));
+    if (fresh) {
+      const box = make("div", "cc-talk"), press = button("New conversation", () => { close(); fresh(); });
+      press.className = "cc-talk-open";
+      box.append(words(make("span", "cc-talk-name", "Begin a new conversation"), make("span", "", "The earlier ones stay here.")), press);
+      list.append(box);
+    }
     if (body.target) [...list.children].find(el => el.dataset.id === body.target)?.focus();
   }
 
@@ -90,7 +99,10 @@ export function createConsoleSessions(parent, make, button, ask) {
     }
     else if (!entry.own) {
       // The whole row opens it.
-      const open = button("Open", () => request({action: "resume", target}));
+      // One of another engine makes that engine the Marshal in the same press.
+      const other = here && entry.provider !== here;
+      const open = button(other ? "Open with " + engineName(entry.provider) : "Open", () => request({action: "resume", target}));
+      if (other) open.title = engineName(entry.provider) + " becomes your Marshal.";
       open.className = "cc-talk-open";
       box.append(open);
     }

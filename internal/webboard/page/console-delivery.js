@@ -5,7 +5,8 @@
 //
 // host.post(body) sends to the Board's server and resolves with its answer.
 // host.id() gives a new ID, host.again() waits before a lost answer is asked
-// for again, and host.redraw() paints the last frame anew.
+// for again, and host.redraw() paints the last frame anew. host.begin() is the
+// press for a new conversation, where the Board offers one now.
 //
 // update(frame) draws and returns the frame whose thread has the earlier turns
 // that were loaded; lost() is for a dropped connection.
@@ -79,7 +80,7 @@ function createConsoleDelivery(thread, host) {
     try {
       const {createConsoleSessions} = await import("./console-sessions.js");
       if (disposed || !online || !owner || from !== conversation) return;
-      sessions ||= createConsoleSessions(above, make, button, ask);
+      sessions ||= createConsoleSessions(above, make, button, ask, host.begin);
       sessions.open(from);
     } catch {
       start.textContent = "Conversations could not be loaded. Try again.";

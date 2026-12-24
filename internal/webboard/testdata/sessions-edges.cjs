@@ -26,11 +26,11 @@ class El {
   close() { this.open = false; }
 }
 
-function sessions(answers) {
+function sessions(answers, begin) {
   const create = new Function(read("page/console-sessions.js").replace("export function", "function").replace(/^import .*$/m, "const engineName = id => ({claude: 'Claude', codex: 'Codex'})[id] || id || '';") + "\nreturn createConsoleSessions;")();
   const asked = [], parent = new El("main"), make = (tag, cls, text) => new El(tag, cls, text);
   const button = (label, click) => Object.assign(new El("button", "", label), {click});
-  const view = create(parent, make, button, body => { asked.push(body); return answers(body); });
+  const view = create(parent, make, button, body => { asked.push(body); return answers(body); }, begin);
   const dialog = parent.children[0];
   return {view, asked, dialog, status: () => dialog.children[1].textContent, names: () => dialog.children[2].all("button").map(b => b.textContent),
     press: name => dialog.children[2].all("button").find(b => b.textContent === name).click()};
@@ -46,6 +46,17 @@ test("only the conversation on screen offers to go back, and an own one opens in
   assert.match(p.dialog.textContent, /Pinned · Shed/);
   assert.match(p.dialog.textContent, /Without a titleClaudeMarshal’s own\. It opens in Marshal’s window on the computer\./);
   assert.equal(p.status(), "Older conversations are not shown.");
+});
+
+test("one of another engine says so on its button, and a new conversation begins with one press", async () => {
+  let begun = 0;
+  const p = sessions(async () => ({status: "done", sessions: [{id: "a", title: "Garden", provider: "codex"}, {id: "b", title: "Shed", provider: "claude"}]}), () => () => { begun++; });
+  p.view.open("a");
+  await tick();
+  assert.deepEqual(p.names(), ["Pin", "Rename", "Open with Claude", "Pin", "Rename", "New conversation"]);
+  p.press("New conversation");
+  assert.equal(begun, 1);
+  assert.equal(p.dialog.open, false);
 });
 
 test("going back names the message, and closes the list only when it was done", async () => {

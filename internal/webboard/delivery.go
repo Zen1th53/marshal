@@ -28,8 +28,12 @@ const (
 // must name the conversation it shows. Only the project list can name a
 // different conversation to label or resume.
 type ConversationControl struct {
-	// Resume checks the current binding before opening a listed conversation.
-	Resume func(ctx context.Context, shown, target, request string) (control.SessionReply, error)
+	// Resume checks the current binding before opening a listed conversation. One
+	// of another provider makes that provider the Marshal first. The same request
+	// has one effect; Resuming reports that it was made from shown, so the page
+	// can ask for its answer when the Board shows the opened conversation.
+	Resume   func(ctx context.Context, shown, target, provider, request string) (control.SessionReply, error)
+	Resuming func(shown, request string) bool
 	// Messages are the owner's messages of a conversation, the newest first, and
 	// Back goes on from before one of them, in a new conversation.
 	Messages func(ctx context.Context, conversation string) ([]PastMessage, error)
@@ -115,7 +119,8 @@ func (s *Server) serveConversation(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	src, ok := s.conversationShown()
-	if !ok || req.Conversation == "" || src.Conversation != req.Conversation {
+	shown := ok && req.Conversation != "" && src.Conversation == req.Conversation
+	if !shown && (req.Action != "resume" || host.Resuming == nil || !host.Resuming(req.Conversation, req.Request)) {
 		refuse(w, http.StatusConflict, "The Board shows another conversation now.")
 		return
 	}

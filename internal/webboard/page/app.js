@@ -172,6 +172,10 @@
       },
       id: conversationRequestID,
       again: conversationPause,
+      begin: function () {
+        var cap = frame && frame.act && teamCapabilities(frame).find(function (c) { return c.op === "team/chat.new" && c.token; });
+        return cap && function () { return doNow(newWorkRequest(cap, {})); };
+      },
       redraw: function () { if ($("offline").hidden && frame) updateConsoleConversation(frame); }
     });
     // What waits is next to the box it was written in.
@@ -2830,6 +2834,7 @@
       "team/provider.verify": "Recheck " + id, "team/provider.route-around": "Move pending tasks away from " + id,
       "team/provider.signin.start": "Show the command that signs in to " + id,
       "team/session.import.request": "Request access to this earlier session",
+      "team/chat.retry": "Open the conversation again", "team/chat.new": "Begin a new conversation",
       "team/architecture.open": "Show the accepted architecture map",
       "team/architecture.sync": p.value === "allow" ? "Draft an architecture revision that allows the new dependencies" :
         "Draft an architecture revision for review",

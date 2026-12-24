@@ -731,6 +731,34 @@ async function planner() {
   v.destroy();
 }
 
+// A conversation that did not open has two ways on, and a saved goal has the
+// steps that come next. Each is one press, and no command is named.
+async function waysOn() {
+  const work = [];
+  const v = mount({work: c => { work.push(c.op); return {status: "applied", result: "Done."}; }});
+  const cap = (op, kind) => ({op, token: "t" + op, target: {kind, id: "x"}});
+  const error = "The Marshal chat could not start: the earlier conversation was not continued; it stays readable. Try again, or begin a new conversation.";
+  const f = {console: {mode: "manual", attention: {kind: "owner", remaining: 0}}, act: {card: "a", tokens: {}}, inbox: {lines: [], open: []},
+    chat: {stage: "failed", error}, nowLine: {fromYou: error}, settingsActions: {capabilities: [cap("team/chat.new", "team"), cap("team/chat.retry", "team")]}};
+  v.update(f);
+  assert.match(v.root.textContent, /The conversation did not open/);
+  now += 1000;
+  v.button("Begin a new conversation");
+  v.button("Try again").click();
+  await settle();
+  assert.deepEqual(work, ["team/chat.retry"]);
+  v.update({...f, act: {card: "b", tokens: {}}, chat: {}, nowLine: {fromYou: "the next step is yours"},
+    settingsActions: {capabilities: [cap("manual/plan", "goal"), cap("manual/tasks", "goal"), cap("manual/architecture", "goal")]}});
+  assert.match(v.root.textContent, /What comes next\?/);
+  now += 1000;
+  v.button("Draw the architecture");
+  v.button("Draft requirements and design");
+  v.button("Prepare tasks").click();
+  await settle();
+  assert.deepEqual(work, ["team/chat.retry", "manual/tasks"]);
+  v.destroy();
+}
+
 // A question in words stands in the conversation: a card would only repeat
 // that there is one. With something to press it stays.
 function askedInWords() {
@@ -789,6 +817,7 @@ function savedAnswer() {
   await rise();
   await signin();
   await planner();
+  await waysOn();
   savedAnswer();
   askedInWords();
 })().catch(err => { console.error(err); process.exitCode = 1; });

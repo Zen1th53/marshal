@@ -34,6 +34,9 @@ import (
 //	                             owner types it in a terminal of their own
 //	team/session.import.request  an earlier-session candidate by opaque id,
 //	                             read only under the operator's read grant
+//	team/chat.retry              opens the Marshal's conversation that did not
+//	                             start, as Enter in the terminal does
+//	team/chat.new                begins a new one, as /view chat new
 //	team/architecture.open       the accepted architecture on its read-only
 //	                             review, never the review that can Accept
 //	team/architecture.sync       the next revision Marshal writes from the
@@ -280,6 +283,7 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 	if binding := w.webReconnectBinding(); binding != "" {
 		add("team/tools.reconnect", "marshal-tools", binding, 0)
 	}
+	caps = append(caps, w.webChatCapabilities(ctx)...)
 	if tag := w.webUpdateOffered(); tag != "" {
 		add("team/update.install", "marshal", teamDigest("update", w.buildVersion(), tag), 0, tag)
 	}
@@ -492,6 +496,12 @@ func (w *Workspace) webTeamEffect(ctx context.Context, i store.WebIntent, p webb
 			return refused(webSentence(err)), ""
 		}
 		return webboard.Result{Status: "done", Text: text}, "update-installed"
+	case webChatRetry, webChatNew:
+		text, err := w.webOpenChat(ctx, i.Op)
+		if err != nil {
+			return refused(webSentence(err)), ""
+		}
+		return webboard.Result{Status: "done", Text: text}, "conversation-opened"
 	case "team/architecture.open":
 		if err := webTeamParts.openReview(ctx, w, i.AttemptID); err != nil {
 			return refused("The accepted architecture could not be opened: " + RedactContent(err.Error(), nil)), ""

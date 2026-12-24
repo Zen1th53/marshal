@@ -35,6 +35,7 @@ type webEngineState struct {
 	reading bool
 
 	switches []*webEngineSwitch
+	openings []*webOpening
 }
 
 // webEngineCatalog asks an installed engine what it offers. No session starts,
@@ -253,7 +254,7 @@ func (w *Workspace) webMarshalEngine(a webboard.Action, i store.WebIntent) webbo
 
 // webSentence is an error as the page shows it.
 func webSentence(err error) string {
-	text := strings.TrimSuffix(textForSource(commandSourceWeb, RedactContent(err.Error(), nil)), ".")
+	text := strings.TrimSuffix(webWords(textForSource(commandSourceWeb, RedactContent(err.Error(), nil))), ".")
 	if text == "" {
 		return "Marshal could not do this."
 	}

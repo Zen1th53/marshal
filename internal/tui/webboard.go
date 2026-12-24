@@ -334,7 +334,10 @@ func (w *Workspace) webBoardFrame() vm.Board {
 	w.webGauges(&b)
 	w.webEngineRows(&b)
 	failure := w.boardCommandFailure()
-	b.CommandFailure, b.CommandFailureSequence = failure.text, failure.sequence
+	b.CommandFailure, b.CommandFailureSequence = webWords(failure.text), failure.sequence
+	for _, text := range []*string{&b.Chat.Error, &b.NowLine.FromYou, &b.NowLine.Marshal, &b.NowLine.Work, &b.Marshal.Doing} {
+		*text = webWords(*text)
+	}
 	if snap := w.archSnapshotNow(); snap.Loaded && snap.Status.Exists {
 		// The revision the header, the inbox and the review page name.
 		rev := snap.Status.ProposedRevision()

@@ -300,7 +300,7 @@ func (w *Workspace) webSay(text string) webboard.Result {
 				w.marshalStartWhy.Store(&why)
 				return refused("Not sent. Check your engine to find a working model, then press Enter. Your message is still here.")
 			}
-			return refused("Marshal chat could not open: " + w.webSecret(err.Error()))
+			return refused(webWords(w.webSecret(err.Error())))
 		}
 	}
 	i, ok, refusal := w.webLegacyIntent(text)

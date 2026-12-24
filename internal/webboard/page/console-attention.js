@@ -1191,10 +1191,29 @@ function selection(f, kind, review, controller) {
         if (controller.go) actions.push({label: "See the engines", open: () => controller.go("team")});
       }
     }
+    // A conversation that did not open: try again, or begin a new one.
+    const stuck = f.chat?.stage === "failed" && f.chat.error && words.includes(f.chat.error);
+    if (stuck) {
+      title = "The conversation did not open";
+      for (const [op, label] of [["team/chat.retry", "Try again"], ["team/chat.new", "Begin a new conversation"]]) {
+        const cap = caps.find(c => c.op === op);
+        if (cap) work(cap, label, false);
+      }
+    }
+    // The goal is saved and nothing runs: the owner says what comes next.
+    const next = /^the next step is yours\b/i.test(words);
+    if (next) {
+      title = "What comes next?";
+      for (const [op, label] of [["manual/plan", "Draft requirements and design"], ["manual/architecture", "Draw the architecture"], ["manual/tasks", "Prepare tasks"]]) {
+        const cap = caps.find(c => c.op === op && c.target.kind === "goal");
+        if (cap) work(cap, label, false);
+      }
+      lines.push(actions.length ? "The goal is saved. Choose a step, or write to the Marshal." : "The goal is saved. Write to the Marshal what to do.");
+    }
     const offer = mergeOffer(f, words, f.console.attention.runId, controller);
     const step = runOffer(f, words, f.console.attention.runId, controller);
     // The card says what waits. The button is there, so nothing is typed.
-    if (!planner) offerHandIn(offer, upper(step ? words.replace(/ · type \/marshal .+$/, "") : offer.line));
+    if (!planner && !next) offerHandIn(offer, upper(step ? words.replace(/ · type \/marshal .+$/, "") : offer.line));
     if (step) {
       title = step.label + "?";
       work(step.cap, step.label, false);

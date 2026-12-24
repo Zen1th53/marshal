@@ -34,8 +34,8 @@ func (h *listedConversations) control() *ConversationControl {
 			h.did, h.calls = append(h.did, op), append(h.calls, "do "+conversation)
 			return control.SessionReply{State: h.state}, nil
 		},
-		Resume: func(_ context.Context, shown, target, _ string) (control.SessionReply, error) {
-			h.calls = append(h.calls, "resume "+shown+" "+target)
+		Resume: func(_ context.Context, shown, target, provider, _ string) (control.SessionReply, error) {
+			h.calls = append(h.calls, "resume "+shown+" "+target+" "+provider)
 			return control.SessionReply{State: h.state}, nil
 		},
 		Messages: func(_ context.Context, conversation string) ([]PastMessage, error) {
@@ -117,7 +117,7 @@ func TestConversationActionsReachTheHost(t *testing.T) {
 		call string
 		op   control.SessionOperation
 	}{
-		{conversationRequest{Action: "resume", Target: "earlier"}, "resume open earlier", nil},
+		{conversationRequest{Conversation: "open", Action: "resume", Target: "earlier"}, "resume open earlier codex", nil},
 		{conversationRequest{Action: "back", Target: "open", Message: "t1"}, "back open t1", nil},
 		{conversationRequest{Action: "pin", Target: "beside"}, "do beside", control.LabelSession{Pinned: &yes}},
 		{conversationRequest{Action: "unpin", Target: "open"}, "do open", control.LabelSession{Pinned: &no}},
