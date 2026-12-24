@@ -39,6 +39,9 @@ func TestAtACommit(t *testing.T) {
 	if r, err := p.Conform(t.Context(), ""); err != nil || r.Matches {
 		t.Errorf("%+v %v", r, err)
 	}
+	if r, err := p.ConformSince(t.Context(), "HEAD", "HEAD"); err != nil || len(r.Findings) != 0 {
+		t.Errorf("%+v %v", r, err)
+	}
 	if _, err := p.Conform(t.Context(), "--output=x"); err == nil {
 		t.Error("took an option for a commit")
 	}

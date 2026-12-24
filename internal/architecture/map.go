@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Zen1th53/marshal/internal/architecture/conform"
 	"github.com/Zen1th53/marshal/internal/architecture/create"
 	"github.com/Zen1th53/marshal/internal/architecture/files"
 	"github.com/Zen1th53/marshal/internal/architecture/point"
@@ -41,6 +40,22 @@ func (p *Project) History() ([]Revision, error) {
 		out = append(out, Revision{Number: r.Number, Digest: r.Digest, Made: r.Made, Why: r.Why, Accepted: r.Accepted, Parts: len(r.Map.Parts), Lines: len(r.Map.Lines)})
 	}
 	return out, nil
+}
+
+// MapAt returns one revision, for example an earlier one from History.
+func (p *Project) MapAt(revision int) (Map, error) {
+	r, err := p.book.At(revision)
+	if err != nil {
+		return Map{}, err
+	}
+	return outward(r), nil
+}
+
+// Restore makes an earlier revision the newest one again, as a new revision that
+// waits for Accept. Where the project has changed since then, Conform says so.
+func (p *Project) Restore(revision int) error {
+	_, err := p.book.Return(revision)
+	return err
 }
 
 // Accept marks the newest revision as the one that the code must match.
@@ -101,6 +116,19 @@ func (p *Project) Show(l Look) (Drawing, error) {
 	if err != nil {
 		return Drawing{}, err
 	}
+	return p.draw(m, l)
+}
+
+// ShowAt is Show for one revision, for example an earlier one.
+func (p *Project) ShowAt(revision int, l Look) (Drawing, error) {
+	m, err := p.MapAt(revision)
+	if err != nil {
+		return Drawing{}, err
+	}
+	return p.draw(m, l)
+}
+
+func (p *Project) draw(m Map, l Look) (Drawing, error) {
 	var in show.Map
 	for _, x := range m.Parts {
 		in.Parts = append(in.Parts, show.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: len(x.Files)})
@@ -111,15 +139,14 @@ func (p *Project) Show(l Look) (Drawing, error) {
 	for _, x := range m.Areas {
 		in.Areas = append(in.Areas, show.Area(x))
 	}
-	p.mu.Lock()
-	if p.digest == m.Digest {
-		for _, f := range p.last {
+	// Without the marks the map can still be drawn.
+	if last, _ := p.compared.Last(); last != nil && last.Digest == m.Digest {
+		for _, f := range last.Findings {
 			if !f.Unknown {
 				in.Problems = append(in.Problems, show.Problem{Part: f.Part, Line: f.Line})
 			}
 		}
 	}
-	p.mu.Unlock()
 	d, err := show.Draw(in, show.Options(l))
 	if err != nil {
 		return Drawing{}, err
@@ -201,10 +228,27 @@ func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Poin
 // kept but not accepted. A question in the stream waits for Answer. Only one map is
 // drawn at a time.
 func (p *Project) Create(ctx context.Context, wish string) <-chan Event {
+	return p.stream(ctx, func(tell func(Event)) (Finished, error) { return p.create(ctx, wish, tell) })
+}
+
+// stream runs one piece of work with an engine. It refuses a second one, for example
+// after a second press.
+func (p *Project) stream(ctx context.Context, work func(tell func(Event)) (Finished, error)) <-chan Event {
 	out := make(chan Event, 16)
 	go func() {
 		defer close(out)
-		done, err := p.createAlone(ctx, wish, func(e Event) { send(ctx, out, e) })
+		p.mu.Lock()
+		if p.busy {
+			p.mu.Unlock()
+			end(out, Event{Kind: KindFailed, Text: "a map of this project is being drawn already, or a part of it is being read"})
+			return
+		}
+		p.busy = true
+		p.mu.Unlock()
+		done, err := work(func(e Event) { send(ctx, out, e) })
+		p.mu.Lock()
+		p.busy = false
+		p.mu.Unlock()
 		if err != nil {
 			end(out, Event{Kind: KindFailed, Text: plain(ctx, err)})
 			return
@@ -212,23 +256,6 @@ func (p *Project) Create(ctx context.Context, wish string) <-chan Event {
 		end(out, Event{Kind: KindFinished, Finished: done})
 	}()
 	return out
-}
-
-// createAlone refuses a second press while a map is being drawn.
-func (p *Project) createAlone(ctx context.Context, wish string, tell func(Event)) (Finished, error) {
-	p.mu.Lock()
-	if p.busy {
-		p.mu.Unlock()
-		return Finished{}, errors.New("a map of this project is being drawn already")
-	}
-	p.busy = true
-	p.mu.Unlock()
-	defer func() {
-		p.mu.Lock()
-		p.busy = false
-		p.mu.Unlock()
-	}()
-	return p.create(ctx, wish, tell)
 }
 
 func (p *Project) create(ctx context.Context, wish string, tell func(Event)) (Finished, error) {
@@ -330,47 +357,4 @@ func (p *Project) askInward(ctx context.Context, text string) <-chan create.Even
 		}
 	}()
 	return out
-}
-
-// Conform holds the code at a commit against the newest accepted map; "" means
-// the files as they are now.
-func (p *Project) Conform(ctx context.Context, commit string) (Report, error) {
-	r, err := p.book.Newest(true)
-	if errors.Is(err, ErrNoMap) {
-		return Report{}, errors.New("no map was accepted yet, so there is nothing to compare the code with")
-	}
-	if err != nil {
-		return Report{}, err
-	}
-	list, uses, problems, err := p.code(ctx, commit)
-	if err != nil {
-		return Report{}, err
-	}
-	var in conform.Input
-	for _, x := range r.Map.Parts {
-		in.Parts = append(in.Parts, conform.Part{ID: x.ID, Name: x.Name, Parent: x.Parent, Files: x.Files})
-	}
-	for _, x := range r.Map.Lines {
-		in.Lines = append(in.Lines, conform.Line{ID: x.ID, From: x.From, To: x.To, Stated: x.Stated})
-	}
-	for _, f := range list {
-		in.Files = append(in.Files, conform.File{Path: f.Path, Source: f.Source})
-	}
-	for _, u := range uses {
-		in.Uses = append(in.Uses, conform.Use(u))
-	}
-	for _, x := range problems {
-		in.Unread = append(in.Unread, conform.Finding{File: x.File, Text: x.Text})
-	}
-	out := Report{Revision: r.Number, Commit: commit, Matches: true}
-	for _, f := range conform.Compare(in) {
-		out.Findings = append(out.Findings, Finding(f))
-		out.Matches = out.Matches && f.Unknown
-	}
-	if commit == "" {
-		p.mu.Lock()
-		p.digest, p.last = r.Digest, out.Findings
-		p.mu.Unlock()
-	}
-	return out, nil
 }

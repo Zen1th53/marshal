@@ -16,8 +16,8 @@ type asked struct {
 	taken  bool // an answer is on its way
 }
 
-// Answer gives the user's click on a question that came out of Create. question is
-// the ID in that event, choice the ID of one of its choices. An answer that the
+// Answer gives the user's click on a question that came out of Create or ReadPart.
+// question is the ID in that event, choice the ID of one of its choices. An answer that the
 // engine did not take may be given again.
 func (p *Project) Answer(question, choice string) error {
 	p.mu.Lock()

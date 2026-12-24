@@ -1,0 +1,152 @@
+package architecture
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// ask calls a tool over stdio, as an engine starts it.
+func ask(t *testing.T, l Launch, tool, arguments string) string {
+	t.Helper()
+	var out bytes.Buffer
+	in := strings.NewReader(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tool, arguments))
+	if ok, err := New().ServeTools(t.Context(), l.Args, in, &out); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	var answer struct {
+		Result struct{ Content []struct{ Text string } }
+	}
+	if err := json.Unmarshal(out.Bytes(), &answer); err != nil || len(answer.Result.Content) != 1 {
+		t.Fatalf("%s %v", out.String(), err)
+	}
+	return answer.Result.Content[0].Text
+}
+
+func TestMapTools(t *testing.T) {
+	p := open(t, nil)
+	l := p.Tools("marshal")
+	has := func(answer string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(answer, w) {
+				t.Errorf("no %q in\n%s", w, answer)
+			}
+		}
+	}
+	has(ask(t, l, "project_map", `{}`), "there is no map of this project yet")
+	m := handMap(t, p)
+	has(ask(t, l, "project_map", `{}`), "a draft that the user did not accept")
+	if err := p.Accept(m.Revision, m.Digest); err != nil {
+		t.Fatal(err)
+	}
+	next := m
+	next.Parts = append([]Part(nil), m.Parts...)
+	for i := range next.Parts {
+		if next.Parts[i].ID == "program" {
+			next.Parts[i].Name = "Shop program"
+		}
+	}
+	next.Lines = m.Lines[:1]
+	if _, err := p.Save(t.Context(), next, "Shorter"); err != nil {
+		t.Fatal(err)
+	}
+	// The accepted map counts, not the newer draft.
+	has(ask(t, l, "project_map", `{}`), "revision 1, accepted by the user", "  Prices (price): Adds up. 3 files", "Program (program) uses Store (store): loads the basket")
+	has(ask(t, l, "project_map", `{"path":"internal/price/tax.go"}`), "Prices (price): Adds up.", "It lies in Inside (inside).", "Program (program) uses Prices (price)", "file internal/price/tax.go")
+	if err := p.ChooseBuilder("price", Builder{Engine: "codex", Effort: "high"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ChooseBuilder("nowhere", Builder{Engine: "codex"}); err == nil || len(must(p.Builders())) != 1 {
+		t.Error(err)
+	}
+	has(ask(t, l, "project_map", `{"part":"price"}`), "the user wants it built by codex high")
+	if err := p.ChooseBuilder("price", Builder{}); err != nil || len(must(p.Builders())) != 0 {
+		t.Error(err)
+	}
+	has(ask(t, l, "project_map", `{"part":"prices","max_records":1}`), "6 lines in all; the next page has offset 1.")
+	has(ask(t, l, "project_map", `{"part":"pric"}`), "did you mean Prices (price)?")
+	has(ask(t, l, "project_map", `{"revision":2,"part":"program"}`), "Shop program (program)")
+	has(ask(t, l, "project_map_history", `{}`), "Shorter\n  Shop program (program): it was called \"Program\"\n  the line went: Program (program) uses Store (store)", "by hand")
+	has(ask(t, l, "project_map_check", `{}`), "of the map")
+
+	// The first question builds the index.
+	if p.Indexed() {
+		t.Error("the map's tools made an index")
+	}
+	has(ask(t, l, "find_symbol", `{"query":"withTax"}`), "internal/price/tax.go:5-7")
+
+	// An engine in a copy finds the lines of the copy, on the same map.
+	folder := filepath.Join(t.TempDir(), "copy")
+	if err := os.CopyFS(folder, os.DirFS(p.folder)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "internal/price/new.go"), []byte("package price\n\nfunc fresh() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	there, err := p.ToolsIn("marshal", folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has(ask(t, there, "find_symbol", `{"query":"fresh"}`), "internal/price/new.go:3-3")
+	has(ask(t, l, "find_symbol", `{"query":"fresh"}`), "Nothing found.")
+	has(ask(t, there, "project_map_check", `{}`), "internal/price/new.go")
+	if _, found, _ := p.LastReport(t.Context()); !found {
+		t.Error("the check of the project was not kept")
+	}
+	for _, x := range must(p.Problems()) {
+		if x.Finding.File == "internal/price/new.go" {
+			t.Error("the check of a copy counts for the project")
+		}
+	}
+	if err := os.RemoveAll(folder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.ToolsIn("marshal", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(p.keep, "copies")); len(left) != 1 {
+		t.Errorf("%d copies are kept", len(left))
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func TestTakeEarlier(t *testing.T) {
+	p := open(t, nil)
+	old := EarlierMap{Purpose: "Sells things", Parts: []EarlierPart{
+		{ID: "shop_program", Does: "Starts.", Paths: []string{"cmd"}},
+		{ID: "Inside", Paths: []string{"internal"}},
+		{ID: "price", Does: "Adds up.", Parent: "Inside", Paths: []string{"internal/price/*"}},
+		{ID: "tax", Parent: "price", Paths: []string{"internal/price/tax.go"}},
+		{ID: "gone", Parent: "nowhere", Paths: []string{"old"}},
+	}, Lines: []EarlierLine{{From: "shop_program", To: "price", Label: "asks"}, {From: "price", To: "gone"}, {From: "tax", To: "Inside", Planned: true}}}
+	if taken, err := p.TakeEarlier(t.Context(), old); !taken || err != nil {
+		t.Fatal(taken, err)
+	}
+	m := must(p.Map())
+	got := ""
+	for _, x := range m.Parts {
+		got += fmt.Sprintln(x.ID, x.Name, x.Parent, x.Files)
+	}
+	const want = "inside Inside  [internal/store/store.go]\nprice Price inside [internal/price/price.go internal/price/price_test.go]\n" +
+		"shop-program Shop program  [cmd/shop/main.go]\ntax Tax price [internal/price/tax.go]\n"
+	if got != want || !m.Accepted || m.Title != "Sells things" || len(m.Lines) != 2 || !m.Lines[1].Stated {
+		t.Errorf("%s%+v", got, m)
+	}
+	if r := must(p.Conform(t.Context(), "")); r.Matches { // the page is in no part
+		t.Errorf("%+v", r)
+	}
+	if taken, err := p.TakeEarlier(t.Context(), old); taken || err != nil {
+		t.Error(taken, err)
+	}
+}

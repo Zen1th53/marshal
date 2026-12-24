@@ -2,12 +2,51 @@ package lookup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture/lookup/server"
 )
+
+// The father describes its own tools with these.
+type (
+	Tool     = server.Tool
+	Argument = server.Argument
+	Call     = server.Call
+)
+
+// patience is how long an agent waits for the first index. What is read by then
+// stays, and the next question goes on from there.
+var patience = 45 * time.Second
+
+// begin builds the index at an agent's first question.
+func (x *Index) begin(ctx context.Context) error {
+	if x.Ready() {
+		return nil
+	}
+	short, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	_, err := x.Refresh(short, nil)
+	if err != nil && ctx.Err() == nil && short.Err() != nil {
+		return errors.New("the project is being read for the first time and this takes longer; ask again")
+	}
+	return err
+}
+
+// indexed lets a tool wait for the index.
+func (x *Index) indexed(t Tool) Tool {
+	run := t.Run
+	t.Run = func(ctx context.Context, c Call) (string, error) {
+		if err := x.begin(ctx); err != nil {
+			return "", err
+		}
+		return run(ctx, c)
+	}
+	return t
+}
 
 // Handle answers one MCP message; nil means that it gets no answer.
 func (x *Index) Handle(ctx context.Context, message []byte) []byte {
@@ -24,7 +63,7 @@ func (x *Index) server() *server.Server {
 	paged := []server.Argument{{Name: "offset", About: "Where the page begins", Number: true}, {Name: "max_records", About: "Places on a page, at most 200", Number: true}}
 	with := func(own ...server.Argument) []server.Argument { return append(own, paged...) }
 	page := func(c server.Call) Page { return Page{Offset: c.Number("offset"), Limit: c.Number("max_records")} }
-	return &server.Server{Name: "marshal-lookup", Tools: []server.Tool{
+	tools := []Tool{
 		{Name: "project_overview", About: "The project's folders with code: package, size, what it is for.", Arguments: with(),
 			Run: func(ctx context.Context, c server.Call) (string, error) { return write(x.Overview(ctx, page(c))) }},
 		{Name: "find_symbol", About: "Where a function, type, method, constant or variable is defined, with its code.", Arguments: with(name),
@@ -46,15 +85,20 @@ func (x *Index) server() *server.Server {
 				return write(x.Search(ctx, c.Text("query"), page(c)))
 			}},
 		{Name: "code_context", About: "A name's code and the first lines that use it, in one answer.", Arguments: []server.Argument{name}, Run: x.context},
-		{Name: "code_expand", About: "Exactly these lines of a file.", Arguments: []server.Argument{
+	}
+	for i := range tools {
+		tools[i] = x.indexed(tools[i])
+	}
+	tools = append(tools,
+		Tool{Name: "code_expand", About: "Exactly these lines of a file.", Arguments: []server.Argument{
 			{Name: "path", About: "Relative to the project folder", Needed: true},
 			{Name: "from", About: "The first line, counted from 1", Number: true, Needed: true},
 			{Name: "to", About: "The last line; without it, to the end", Number: true}},
 			Run: func(_ context.Context, c server.Call) (string, error) {
 				p, err := x.Lines(c.Text("path"), c.Number("from"), c.Number("to"))
 				return write(Answer{Places: []Place{p}, Total: 1}, err)
-			}},
-	}}
+			}})
+	return &server.Server{Name: "marshal-lookup", Tools: append(tools, x.needs.Tools...)}
 }
 
 func (x *Index) context(ctx context.Context, c server.Call) (string, error) {
