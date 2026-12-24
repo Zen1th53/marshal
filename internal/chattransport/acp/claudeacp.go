@@ -402,6 +402,39 @@ func claudeParent(meta json.RawMessage) string {
 	return in.Claude.Parent
 }
 
+// claudeStoppedCall is the end of a call that the owner's Stop reached. Claude
+// Code does not hand over what the command had printed by then.
+const claudeStoppedCall = "stopped; Claude Code does not pass on what it had printed"
+
+// claudeStopped recognizes the sentence that Claude Code writes to its model in
+// place of the output of a call that was stopped.
+func claudeStopped(meta json.RawMessage, text string) bool {
+	var in struct {
+		Claude struct {
+			Why string `json:"nonExecutionKind"`
+		} `json:"claudeCode"`
+	}
+	_ = json.Unmarshal(meta, &in)
+	return in.Claude.Why == "interrupted" || in.Claude.Why == "cancelled" || strings.HasPrefix(text, "The user doesn't want to proceed with this tool use")
+}
+
+// unfenced takes away the marks of a code block that the adapter puts around a
+// whole output. A block inside the output keeps its own: the outer marks are
+// always longer.
+func unfenced(text string) string {
+	marks := len(text) - len(strings.TrimLeft(text, "`"))
+	if marks < 3 {
+		return text
+	}
+	fence := text[:marks]
+	first, rest, ok := strings.Cut(text, "\n")
+	inside, closed := strings.CutSuffix(strings.TrimRight(rest, "\n"), fence)
+	if !ok || !closed || strings.Contains(first[marks:], "`") || inside != "" && !strings.HasSuffix(inside, "\n") || strings.Contains(inside, fence) {
+		return text
+	}
+	return strings.TrimSuffix(inside, "\n")
+}
+
 // claudeLimit keeps the second weekly limit of the plan apart from the first,
 // which has the same length.
 func claudeLimit(pool, meter string, w usage.Window) (usage.Window, bool) {
