@@ -164,20 +164,21 @@ func TestClickAButtonInAMessage(t *testing.T) {
 func TestActionsHideNoWaitingCard(t *testing.T) {
 	w, _ := waitingConsole(t, true)
 	waitingManual(w, marshal.HandedIn)
-	const asks = "waits on you"
+	// The answers belong to the card itself: the summary of the Board has none.
+	const asks, answer = "waits on you", "n Return with a note"
 	for _, size := range [][2]int{{150, 46}, {120, 40}} {
-		if text := screenText(w, size[0], size[1]); !strings.Contains(text, asks) {
+		if text := screenText(w, size[0], size[1]); !strings.Contains(text, asks) || !strings.Contains(text, answer) {
 			t.Fatalf("no card:\n%s", text)
 		}
 		w.palette.Open()
-		if text := screenText(w, size[0], size[1]); !strings.Contains(text, asks) || !strings.Contains(text, moreActions) {
+		if text := screenText(w, size[0], size[1]); !strings.Contains(text, asks) || !strings.Contains(text, answer) || !strings.Contains(text, moreActions) {
 			t.Errorf("%v: Actions hide the card:\n%s", size, text)
 		}
 		w.palette.Close()
 		w.composer.SetText("/")
 		w.refreshCompletion()
 		text := screenText(w, size[0], size[1])
-		if !strings.Contains(text, asks) || !strings.Contains(text, moreActions) || strings.Index(text, moreActions) < strings.Index(text, asks) {
+		if !strings.Contains(text, asks) || !strings.Contains(text, answer) || !strings.Contains(text, moreActions) || strings.Index(text, moreActions) < strings.Index(text, asks) {
 			t.Errorf("%v: the list of / hides the card:\n%s", size, text)
 		}
 		w.composer.SetText("")
