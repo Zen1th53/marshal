@@ -3,8 +3,13 @@ package tui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/cloud"
+	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -59,7 +64,7 @@ var settingSentences = map[string]string{
 	"notifications":                         "Tells you when something waits for you or has finished.",
 	"memory-channel":                        "How project memory reaches the Marshal chat.",
 	"session-import":                        "Reads your earlier conversations with providers.",
-	"telemetry":                             "Usage counts sent to Marshal's cloud; marshal telemetry enable|disable.",
+	"telemetry":                             "Usage counts sent to Marshal's cloud.",
 	"current-theme":                         "The colours in use since this start.",
 	"current-animation":                     "Movement in use since this start.",
 	"current-provider":                      "The provider of the open conversation.",
@@ -127,7 +132,7 @@ func settingRows(rows []settingscatalog.Row, changes []store.SettingChange) []Pa
 		for _, change := range changes[:min(len(changes), 4)] {
 			c.detail = append(c.detail, fmt.Sprintf("%s  %s: %s → %s, by %s", change.At.Local().Format("2 Jan 15:04"), change.Key, settingValue(change.Old, ""), settingValue(change.New, ""), change.Actor))
 		}
-		out = append(out, PaletteAction{ID: "settings.changes", Title: c.name, Disabled: true, cells: &c})
+		out = append(out, PaletteAction{ID: "settings.changes", Title: c.name, Disabled: true, Reason: "Only shown here: the last changes stand under the list.", cells: &c})
 	}
 	return out
 }
@@ -174,9 +179,88 @@ func settingRow(r settingscatalog.Row, note string) PaletteAction {
 		c.detail = append(c.detail, "Marshal may choose it. Choose Keep current value to pin it.")
 	}
 	command := settingCommand(r)
-	return adapterSettingRow(r, PaletteAction{ID: "settings/" + r.Key, Title: c.name, Description: r.Key + " " + c.value + " " + c.text, Command: command,
+	row := PaletteAction{ID: "settings/" + r.Key, Title: c.name, Description: r.Key + " " + c.value + " " + c.text, Command: command,
 		Disabled: command == "", cells: &c,
-		Run: func(w *Workspace, ctx context.Context) { w.openSettingValues(ctx, r, c.name) }})
+		Run: func(w *Workspace, ctx context.Context) { w.settingValues(ctx, r, c.name, true) }}
+	if r.Key == telemetryRow {
+		row.Disabled, row.Run = false, func(w *Workspace, _ context.Context) { w.openTelemetryValues(r) }
+	}
+	if row.Disabled {
+		row.Reason = "Only shown here: it cannot be changed in this list."
+		if r.LockedReason != "" {
+			row.Reason = "Locked: " + strings.TrimSuffix(r.LockedReason, ".") + "."
+		}
+	}
+	return adapterSettingRow(r, row)
+}
+
+const telemetryRow = "telemetry"
+
+// setTelemetry is marshal telemetry enable|disable; tests replace it.
+var setTelemetry = func(ctx context.Context, root string, on bool) error {
+	dir, err := cloud.MachineStateDir(filepath.Join(root, projectid.StateDirName))
+	if err != nil {
+		return err
+	}
+	_, _, err = cloud.SetTelemetry(ctx, dir, on, BuildVersion)
+	return err
+}
+
+// openTelemetryValues offers the two answers of the usage counts. The choice is
+// saved off the input loop, because the cloud may be told of it.
+func (w *Workspace) openTelemetryValues(r settingscatalog.Row) {
+	choose := func(on bool, word string) PaletteAction {
+		a := PaletteAction{ID: "value/telemetry/" + word, Title: word}
+		if r.Effective == fmt.Sprint(on) {
+			a.Shortcut = "current"
+		}
+		a.Run = func(w *Workspace, ctx context.Context) {
+			save := func(ctx context.Context) {
+				err := setTelemetry(ctx, w.providerRoot(), on)
+				w.v2m.mu.Lock()
+				w.v2m.at = time.Time{} // the Board reads the choice again
+				w.v2m.mu.Unlock()
+				w.postUI(ctx, func() {
+					if err != nil {
+						w.memoryAnswer("Could not save the usage counts choice: "+RedactContent(err.Error(), nil), true)
+						return
+					}
+					w.setOutput("Usage counts are "+word+".", false)
+					w.settingsAgain(ctx, r.Key, "Usage counts are "+word+".")
+				})
+			}
+			if w.uiEvents == nil || !w.startBackground(w.workers.context(), save) {
+				save(ctx)
+			}
+		}
+		return a
+	}
+	w.palette.OpenList(paletteList{title: "telemetry · " + r.Applies, hint: "Click or Enter to save", empty: "no matching value"},
+		[]PaletteAction{choose(true, "on"), choose(false, "off")})
+	w.requestRepaint()
+}
+
+// settingsAgain shows the list of the settings again after a choice made from it,
+// at the same row, with what the choice came to.
+func (w *Workspace) settingsAgain(ctx context.Context, key, said string) {
+	if w.runtime == nil || w.runtime.Marshal() == nil || w.palette.IsOpen() || w.composing() || w.commandExitRequested() {
+		return
+	}
+	service := w.runtime.Marshal()
+	view, err := readSettingsView(ctx, service.Store, service.ProjectID, w.providerRoot())
+	if err != nil {
+		return // the answer in the last line stands
+	}
+	w.addSessionSettings(&view)
+	w.describeMarshalOwnRows(ctx, &view, false)
+	list := settingsList
+	list.said = strings.Join(strings.Fields(said), " ")
+	w.palette.OpenList(list, settingRows(view.Rows, view.Changes))
+	if at := slices.IndexFunc(w.palette.filtered, func(a PaletteAction) bool { return a.ID == "settings/"+key }); at >= 0 {
+		w.palette.selected = at
+	}
+	w.syncMouseMode()
+	w.requestRepaint()
 }
 
 // rowPinKey is a setting that stands for the row: one of the two for a model and

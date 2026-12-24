@@ -146,9 +146,7 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		add(PaletteAction{ID: finalCheckRow, Command: "/marshal check"}, "Run the final check", "/marshal check")
 	}
 	panel("limits", "Limits and host", "l")
-	if a, ok := find("home.web"); ok {
-		add(a, "Open the Web Board", "w")
-	}
+	add(PaletteAction{ID: "console.web", Command: "/marshal web"}, "Open the Web Board", "w")
 	add(PaletteAction{ID: "console.quit", Run: func(w *Workspace, ctx context.Context) { w.requestQuit(ctx) }}, "Leave this terminal", "q")
 	return rows
 }

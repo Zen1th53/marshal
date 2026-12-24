@@ -113,6 +113,7 @@ type paletteList struct {
 	// to the chosen row under the list (settings_list.go).
 	columns bool
 	custom  func(string) PaletteAction // a free-form setting value
+	said    string                     // what the last choice came to, until the next key or click
 }
 
 // OpenList shows rows to choose from in place of the actions.
@@ -328,6 +329,9 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 	}
 
 	cp.hovering = false
+	if cp.list != nil {
+		cp.list.said = ""
+	}
 	switch consoleStatusKey(k) {
 	case "shift+up":
 		k.Type = KeyUp
@@ -348,6 +352,10 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 			if !action.Disabled {
 				cp.Close()
 				return &action, true
+			}
+			if cp.list != nil {
+				// A row that cannot be chosen says why.
+				cp.list.said = action.Reason
 			}
 		}
 		return nil, false
@@ -848,6 +856,10 @@ func (cp *CommandPalette) Render(width, height int) []string {
 	if cp.selected >= 0 && cp.selected < len(cp.filtered) && (cp.filtered[cp.selected].Disabled || cp.list != nil) && cp.filtered[cp.selected].Reason != "" {
 		footerText = " " + cp.cleanText(cp.filtered[cp.selected].Reason) + " "
 	}
+	footerTone := cp.theme.Muted
+	if cp.list != nil && cp.list.said != "" {
+		footerText, footerTone = " "+cp.cleanText(cp.list.said)+" ", cp.theme.Marshal
+	}
 	if maxFooter := boxWidth - 3; maxFooter > 0 && VisibleLen(footerText) > maxFooter {
 		footerText = cp.padCell(footerText, maxFooter)
 	}
@@ -858,7 +870,7 @@ func (cp *CommandPalette) Render(width, height int) []string {
 	footer := fmt.Sprintf("%s%s%s%s%s",
 		cp.theme.BoxBottomLeft,
 		cp.theme.BoxHoriz,
-		cp.theme.Colorize(cp.theme.Muted, footerText),
+		cp.theme.Colorize(footerTone, footerText),
 		strings.Repeat(cp.theme.BoxHoriz, footerPad),
 		cp.theme.BoxBottomRight,
 	)

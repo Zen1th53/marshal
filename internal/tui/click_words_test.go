@@ -153,25 +153,35 @@ func TestFunctionsListWorkersLimitsWebAndLeave(t *testing.T) {
 
 // The note of a returned task is sent, or given up, by a click.
 func TestClickSendsTheNoteOfAReturn(t *testing.T) {
-	w := mountThreadChat(t, newFakeChatTransport())
+	inChat := mountThreadChat(t, newFakeChatTransport())
+	chooseWorkModeForTest(t, inChat)
+	inChat.refreshBoardSettings(t.Context())
+	inChat.endOpening()
+	alone := consoleStatusWorkspace(t)
+	mountPanelConsole(t, alone, "owner")
 	ran := recordCommands(t)
-	open := func() {
-		w.runPaletteAction(t.Context(), PaletteAction{ID: "manual.return/order-1", Command: "/marshal return order-1 "})
-	}
-	open()
-	clickLowest(t, w, sendWord, time.Second)
-	if len(*ran) != 0 || w.composer.Text() == "" {
-		t.Fatal("an empty note was sent")
-	}
-	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyPaste, Paste: "use the other name"})
-	clickLowest(t, w, sendWord, time.Second)
-	if !slices.Equal(*ran, []string{"/marshal return order-1 use the other name"}) {
-		t.Fatalf("ran %q", *ran)
-	}
-	open()
-	clickLowest(t, w, cancelWord, time.Second)
-	if w.composer.Text() != "" || w.composing() || len(*ran) != 1 {
-		t.Fatalf("draft %q, ran %q", w.composer.Text(), *ran)
+	for name, w := range map[string]*Workspace{"with a conversation": inChat, "without one": alone} {
+		t.Run(name, func(t *testing.T) {
+			*ran = nil
+			open := func() {
+				w.runPaletteAction(t.Context(), PaletteAction{ID: "manual.return/order-1", Command: "/marshal return order-1 "})
+			}
+			open()
+			clickLowest(t, w, sendWord, time.Second)
+			if len(*ran) != 0 || w.composer.Text() == "" {
+				t.Fatal("an empty note was sent")
+			}
+			w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyPaste, Paste: "use the other name"})
+			clickLowest(t, w, sendWord, time.Second)
+			if !slices.Equal(*ran, []string{"/marshal return order-1 use the other name"}) {
+				t.Fatalf("ran %q", *ran)
+			}
+			open()
+			clickLowest(t, w, cancelWord, time.Second)
+			if w.composer.Text() != "" || w.composing() || len(*ran) != 1 {
+				t.Fatalf("draft %q, ran %q", w.composer.Text(), *ran)
+			}
+		})
 	}
 }
 

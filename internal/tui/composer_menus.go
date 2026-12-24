@@ -1428,6 +1428,7 @@ func (c composerChat) choiceLine(w *Workspace, row, cols int, sep string) (strin
 			}
 			s.mu.Unlock()
 			if !open {
+				w.focusNativeChat(true) // a list closes when the box has no focus
 				w.openChoices(w.composerChat(), choice.menu)
 			}
 		}})
