@@ -110,7 +110,7 @@ func TestBrowserSettingsReceiptConfirmsNextManualBuild(t *testing.T) {
 	action := webboard.Action{Kind: "cmd", Command: &i, Commit: func(effect func() webboard.Result) webboard.Result { return effect() }}
 	result := w.webSetting(action)
 	receipt := runReceipt(t, w, action)
-	want := "Saved; applies at the next admission or run."
+	want := settingscatalog.SavedSentence("manual-build-minutes")
 	if marshal.ManualSafeguardsOptional {
 		want = "Saved. It applies to the next build of the current Manual run."
 	}

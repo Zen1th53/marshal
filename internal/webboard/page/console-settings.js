@@ -551,6 +551,8 @@ export function mountConsoleSettings(root, host) {
     if (facts.pick) {
       const why = facts.why || facts.reason || item.sentence || "";
       const picked = offer.groups.flatMap(g => g.choices.filter(o => o.pick && !o.checked).map(o => o.name));
+      // A reason that begins with the number it chose needs no number before it.
+      if (picked.length === 1 && why.split(" ", 1)[0] === picked[0]) return why;
       return [picked.join(" · "), why].filter(Boolean).join(" — ");
     }
     if (item.claude) return "Marshal reads your Claude sign-in token only to show limits. Access is read-only.";
@@ -635,7 +637,7 @@ export function mountConsoleSettings(root, host) {
     });
     const reason = lead(item, offer);
     const longHelp = !item.lock && !item.claude && reason.length > 90;
-    setText(c.lead, [standing(row), longHelp ? "" : reason].filter(Boolean).join(" "));
+    setText(c.lead, [item.facts.pick ? "" : standing(row), longHelp ? "" : reason].filter(Boolean).join(" "));
     c.lead.hidden = !c.lead.textContent;
 
     const note = notes.get(key), noteKey = JSON.stringify([note, !!item.restart, item.outside, item.cap?.warning]);

@@ -332,7 +332,7 @@ func (s *Store) ApplyWebSettingForManualBuild(ctx context.Context, i WebIntent) 
 // ApplyWebSettingChanges returns the committed audit facts to the publisher.
 // A work-mode restart must not depend on a later bounded history read.
 func (s *Store) ApplyWebSettingChanges(ctx context.Context, i WebIntent, nextBuild bool) (WebReceipt, []SettingChange, error) {
-	result := "Saved; applies at the next admission or run."
+	result := settingscatalog.SavedSentence(i.Key)
 	if nextBuild {
 		result = "Saved. It applies to the next build of the current Manual run."
 	}
