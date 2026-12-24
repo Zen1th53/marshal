@@ -1,0 +1,306 @@
+package session
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// toolUpdate is a tool call or a change to one. Fields left out keep what was
+// said before.
+type toolUpdate struct {
+	ID      string          `json:"toolCallId"`
+	Name    string          `json:"name"`
+	Title   string          `json:"title"`
+	Kind    string          `json:"kind"`
+	Status  string          `json:"status"`
+	Input   json.RawMessage `json:"rawInput"`
+	Content []change        `json:"content"`
+	Places  []struct {
+		Path string `json:"path"`
+	} `json:"locations"`
+	Meta json.RawMessage `json:"_meta"`
+}
+
+// change is one part of what a call shows. Only the changes of files are read.
+type change struct {
+	Type string `json:"type"`
+	Path string `json:"path"`
+	Old  string `json:"oldText"`
+	New  string `json:"newText"`
+}
+
+// tool is what the engine has said about one call.
+type tool struct {
+	id, name, title, kind string
+	input                 map[string]any
+	changes               []change
+	places                []string
+
+	shown, ended bool
+	label        string // as it was shown
+}
+
+// used takes in a report about a call, and shows its beginning and its end once.
+func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
+	final := u.Status == "completed" || u.Status == "failed"
+	one := t.tools[u.ID]
+	if one == nil {
+		one = &tool{id: u.ID}
+		t.tools[u.ID] = one
+		if final && !begins {
+			one.shown, one.ended = true, true // the end of a call that nobody saw
+		}
+	}
+	if name, _ := s.kind.call(u.Meta); name != "" {
+		u.Name = name
+	}
+	one.name, one.title, one.kind = first(u.Name, one.name), first(u.Title, one.title), first(u.Kind, one.kind)
+	var input map[string]any
+	if json.Unmarshal(u.Input, &input) == nil && len(input) > 0 {
+		one.input = input
+	}
+	if changes := slices.DeleteFunc(slices.Clone(u.Content), func(c change) bool { return c.Type != "diff" || c.Path == "" }); len(changes) > 0 {
+		one.changes = changes
+	}
+	if len(u.Places) > 0 {
+		one.places = nil
+		for _, place := range u.Places {
+			if place.Path != "" && !slices.Contains(one.places, place.Path) {
+				one.places = append(one.places, place.Path)
+			}
+		}
+	}
+	if !one.shown && !slices.Contains(t.held, one) {
+		s.show(t)
+		s.thought(t, false, "")
+		t.refused = false // the engine goes on
+		t.held = append(t.held, one)
+	}
+	if final || !s.kind.late || one.says() {
+		s.show(t)
+	}
+	if final && !one.ended {
+		one.ended = true
+		state := Done
+		if u.Status == "failed" {
+			state = Broken
+		}
+		t.apart = true
+		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: state})
+	}
+	return one
+}
+
+// show puts the held calls on the stream as they are known now. It comes before
+// anything else that the engine says, so the order stays.
+func (s *Session) show(t *turn) {
+	held := t.held
+	t.held = nil
+	for _, one := range held {
+		one.shown, one.label = true, one.words(s.order.Folder)
+		t.order, t.apart = append(t.order, one), true
+		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: Started})
+	}
+}
+
+// says reports whether the input tells what the call does. Claude Code reports a
+// call when the model begins to write it; the input comes field by field.
+func (o *tool) says() bool {
+	switch o.kind {
+	case "execute":
+		return o.input["command"] != nil
+	case "edit", "read":
+		return o.path() != ""
+	}
+	return len(o.input) > 0
+}
+
+func (o *tool) text(names ...string) string {
+	for _, name := range names {
+		if text, ok := o.input[name].(string); ok && strings.TrimSpace(text) != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+func (o *tool) path() string { return o.text("file_path", "path", "notebook_path") }
+
+// command is what a call runs, or "" when the engine does not tell.
+func (o *tool) command() string {
+	if command := o.text("command", "cmd"); command != "" {
+		return command
+	}
+	if list, ok := o.input["command"].([]any); ok {
+		var words []string
+		for _, word := range list {
+			words = append(words, fmt.Sprint(word))
+		}
+		return strings.Join(words, " ")
+	}
+	return ""
+}
+
+// files are the files that a call changes or reads, as seen from the folder.
+func (o *tool) files(folder string) (names []string) {
+	paths := slices.Clone(o.places)
+	for _, c := range o.changes {
+		paths = append(paths, c.Path)
+	}
+	if path := o.path(); path != "" {
+		paths = append(paths, path)
+	}
+	for _, path := range paths {
+		if near, err := filepath.Rel(folder, path); err == nil && filepath.IsLocal(near) {
+			path = near
+		}
+		if !slices.Contains(names, path) {
+			names = append(names, path)
+		}
+	}
+	return names
+}
+
+// tidy is the name of a tool of a server in the form that people read.
+func tidy(name string) string {
+	if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
+		if server, tool, ok := strings.Cut(rest, "__"); ok {
+			return server + ": " + tool
+		}
+	}
+	return name
+}
+
+// words is the short title of a call: what it does and with what.
+func (o *tool) words(folder string) string {
+	const limit = 160
+	files := strings.Join(o.files(folder), ", ")
+	switch {
+	case o.command() != "":
+		return "Run " + first(plain(o.command(), limit), "a command")
+	case o.kind == "edit" && files != "":
+		return oneLine("Change "+files, limit)
+	case o.kind == "delete" && files != "":
+		return oneLine("Delete "+files, limit)
+	case o.kind == "move" && files != "":
+		return oneLine("Move "+files, limit)
+	case o.kind == "read" && files != "":
+		return oneLine("Read "+files, limit)
+	case o.kind == "search" && o.text("pattern", "query") != "":
+		return oneLine("Search for "+o.text("pattern", "query"), limit)
+	case o.kind == "fetch" && o.text("url", "query") != "":
+		return oneLine("Look at "+o.text("url", "query"), limit)
+	}
+	name, title := plain(tidy(o.name), 80), plain(tidy(o.title), limit)
+	if title == "" {
+		title = plain(o.text("description"), limit)
+	}
+	return first(title, name, "Use a tool")
+}
+
+// request says what the user is asked to allow: the whole command, or every
+// change of the files.
+func (o *tool) request(engine, folder string) string {
+	files := strings.Join(o.files(folder), ", ")
+	changes := o.changes
+	if len(changes) == 0 && o.path() != "" { // from the input, when nothing is shown
+		c := change{Path: o.path(), Old: o.text("old_string"), New: o.text("new_string", "content")}
+		if c.Old+c.New != "" {
+			changes = []change{c}
+		}
+	}
+	switch {
+	case o.command() != "":
+		return engine + " wants to run this command:\n" + visible(o.command())
+	case o.kind == "execute" && o.input["server"] == nil && !strings.HasPrefix(o.name, "mcp__"):
+		// The words can leave out a part of what runs, so they are named as such.
+		return engine + " wants to run a command. It describes it as: " + first(visible(o.title), "no description")
+	case len(changes) > 0:
+		text := engine + " wants to change " + oneLine(files, 400) + ":"
+		for _, c := range changes {
+			if len(changes) > 1 {
+				text += "\n" + oneLine(c.Path, 300)
+			}
+			text += "\n" + c.lines()
+		}
+		return text
+	case files != "":
+		verb := map[string]string{"edit": "change ", "delete": "delete ", "move": "move ", "read": "read "}[o.kind]
+		return engine + " wants to " + first(verb, "use ") + oneLine(files, 400) + "."
+	}
+	text := engine + " wants to use " + first(plain(tidy(o.name), 120), plain(tidy(o.title), 160), "a tool")
+	input := o.input
+	if given, ok := input["arguments"].(map[string]any); ok { // of a server's tool
+		text, input = engine+" wants to use "+first(plain(o.title, 160), "a tool"), given
+	}
+	var details []string
+	for name, value := range input {
+		switch value.(type) {
+		case string, bool, float64:
+			if shown := plain(fmt.Sprint(value), 300); shown != "" {
+				details = append(details, oneLine(name, 40)+": "+shown)
+				continue
+			}
+		}
+		details = append(details, oneLine(name, 40)+": more than fits here")
+	}
+	slices.Sort(details)
+	if len(details) == 0 {
+		return text + "."
+	}
+	return text + ":\n" + strings.Join(details, "\n")
+}
+
+// visible keeps the lines of a text and takes out what a screen would not show.
+func visible(text string) string {
+	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = strings.Map(func(r rune) rune {
+			if r == '\t' {
+				return ' '
+			}
+			if r < ' ' || r == 0x7f || r >= 0x80 && r < 0xa0 || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
+				return '·'
+			}
+			return r
+		}, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// lines shows a change with "-" before the old lines and "+" before the new.
+func (c change) lines() string {
+	const around, most = 2, 200
+	split := func(text string) []string {
+		if text == "" {
+			return nil
+		}
+		return strings.Split(visible(text), "\n")
+	}
+	old, now := split(c.Old), split(c.New)
+	head := 0
+	for head < min(len(old), len(now)) && old[head] == now[head] {
+		head++
+	}
+	tail := 0
+	for tail < min(len(old), len(now))-head && old[len(old)-1-tail] == now[len(now)-1-tail] {
+		tail++
+	}
+	var out []string
+	add := func(sign string, lines []string) {
+		for _, line := range lines {
+			out = append(out, sign+line)
+		}
+	}
+	add("  ", old[max(0, head-around):head])
+	add("- ", old[head:len(old)-tail])
+	add("+ ", now[head:len(now)-tail])
+	add("  ", old[len(old)-tail:len(old)-tail+min(tail, around)])
+	if len(out) > most {
+		out = append(out[:most], fmt.Sprintf("… and %d more lines", len(out)-most))
+	}
+	return strings.Join(out, "\n")
+}

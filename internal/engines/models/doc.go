@@ -1,4 +1,4 @@
-// Choice of model and effort; the window stays open after choosing.
+// Models and effort levels of an engine, as its adapter reports them.
 //
 // Address: engines/models
 package models

@@ -1,0 +1,5 @@
+{
+  "address": "engines/session/wire",
+  "does": "JSON-RPC over the pipes of an adapter, one message per line.",
+  "children": []
+}

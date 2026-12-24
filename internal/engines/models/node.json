@@ -1,5 +1,5 @@
 {
   "address": "engines/models",
-  "does": "Choice of model and effort; the window stays open after choosing.",
+  "does": "Models and effort levels of an engine, as its adapter reports them.",
   "children": []
 }

@@ -1,0 +1,110 @@
+package session
+
+import (
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/Zen1th53/marshal/internal/engines/session/wire"
+)
+
+const stoppedText = "You stopped this answer."
+
+func first(texts ...string) string {
+	for _, text := range texts {
+		if strings.TrimSpace(text) != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+// plain makes words of the engine fit for one line on a screen. Data that is not
+// for people is cut off.
+func plain(text string, limit int) string {
+	text = strings.TrimSpace(text)
+	if json.Valid([]byte(text)) && strings.ContainsAny(text[:1], `{["`) {
+		return ""
+	}
+	for _, data := range []string{`{"`, `[{`, `{ "`, "{\n"} {
+		if i := strings.Index(text, data); i >= 0 {
+			text = text[:i] + "…"
+		}
+	}
+	return oneLine(text, limit)
+}
+
+func oneLine(text string, limit int) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, text)
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	if len(runes) > limit {
+		return string(runes[:limit-1]) + "…"
+	}
+	return string(runes)
+}
+
+func (s *Session) signInText() string { return s.kind.title + " is not signed in on this computer." }
+
+var (
+	missingFolder  = regexp.MustCompile(`([A-Z][A-Z0-9_]+) points to "([^"]+)", but that path does not exist`)
+	brokenSettings = regexp.MustCompile(`invalid settings file (/.+?) \(([^()]+)\)`)
+	stackLine      = regexp.MustCompile(`(?m)^\s*at .+$`)
+)
+
+// refusal says in one sentence what the engine refused. signedOut means that it
+// wants a sign-in.
+func (s *Session) refusal(e *wire.Error) (text string, signedOut bool) {
+	name := s.kind.title
+	var data struct {
+		Details  string    `json:"details"`
+		ResetsAt time.Time `json:"resetsAt"`
+	}
+	_ = json.Unmarshal(e.Data, &data)
+	switch e.Code {
+	case wire.NotSignedIn:
+		return s.signInText(), true
+	case wire.LimitReached:
+		text = "The usage limit of your " + name + " account is reached."
+		if at := data.ResetsAt.Local(); !data.ResetsAt.IsZero() {
+			layout := "2 January, 15:04"
+			if at.Format(time.DateOnly) == time.Now().Format(time.DateOnly) {
+				layout = "15:04"
+			}
+			text += " It is free again at " + at.Format(layout) + "."
+		}
+		return text, false
+	}
+	said := first(data.Details, e.Message)
+	if found := missingFolder.FindStringSubmatch(said); found != nil {
+		return "The folder " + oneLine(found[2], 200) + ", which " + found[1] + " names, does not exist.", false
+	}
+	if found := brokenSettings.FindStringSubmatch(said); found != nil {
+		return name + " cannot read its settings file " + oneLine(found[1], 200) + ".", false
+	}
+	said = plain(stackLine.ReplaceAllString(said, ""), 300)
+	said = strings.TrimRight(strings.TrimSpace(strings.TrimPrefix(said, "Internal error")), ".:; ")
+	if said = strings.TrimLeft(said, ":; "); said == "" {
+		return name + " could not do this because of a problem of its own.", false
+	}
+	return name + " reports a problem: " + said + ".", false
+}
+
+// failure is refusal for any error of a turn.
+func (s *Session) failure(err error) (text string, signedOut bool) {
+	var refused *wire.Error
+	if errors.As(err, &refused) {
+		return s.refusal(refused)
+	}
+	return s.kind.title + " did not take the message.", false
+}

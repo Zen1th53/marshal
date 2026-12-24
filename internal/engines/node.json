@@ -5,6 +5,8 @@
     "adapters",
     "session",
     "models",
-    "limits"
-  ]
+    "limits",
+    "process"
+  ],
+  "imports": ["golang.org/x/sys"]
 }
