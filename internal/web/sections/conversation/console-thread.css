@@ -341,7 +341,8 @@
 }
 .console-thread .ct-match { outline: 2px solid var(--ct-accent); border-radius: 4px; }
 .console-thread .ct-symbol { flex: none; }
-.console-thread .ct-output:not(:empty) { display: block; margin-top: 4px; }
+.console-thread .ct-start, .console-thread .ct-output:not(:empty) { display: block; margin-top: 4px; }
 .console-thread .ct-copied { color: var(--ct-accent); }
 @media (max-width: 640px) {
+  .console-thread .ct-start { display: inline; margin-left: 8px; }
 }
