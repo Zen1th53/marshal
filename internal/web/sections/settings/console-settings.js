@@ -25,10 +25,11 @@ export function mountConsoleView(slot, board) {
     const row = button.closest(".cs-cell");
     if (row) row.dataset.busy = "true";
     past = null; // it would lack this change
-    return board.press(button, "settings", action, fields).then(() => {
+    return board.press(button, "settings", action, fields).then(d => {
       if (row) delete row.dataset.busy;
       drawn = "";
       draw();
+      return d;
     });
   }
 
@@ -90,7 +91,7 @@ export function mountConsoleView(slot, board) {
   function written(one) {
     const box = make("div", "cs-own"), field = make("input", "cv-find", null, {type: "text", "aria-label": "Your own command", placeholder: "Your own command", autocomplete: "off", spellcheck: "false", "data-focus": one.id + "/own"});
     field.value = own;
-    const use = press("Use this command", b => send(b, "command", {text: own}).then(() => { own = ""; drawn = ""; draw(); }), "cs-quiet", {"data-focus": one.id + "/use"});
+    const use = press("Use this command", b => send(b, "command", {text: own}).then(d => { if (d) { own = ""; drawn = ""; draw(); } }), "cs-quiet", {"data-focus": one.id + "/use"});
     const ready = () => { use.disabled = !own.trim(); };
     field.oninput = () => { own = field.value; ready(); };
     ready();

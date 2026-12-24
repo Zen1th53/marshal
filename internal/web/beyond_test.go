@@ -137,8 +137,14 @@ func TestSkillsChangesAndOwnCommand(t *testing.T) {
 	b.run(`answers["/api/places/settings"] = {status: "done", past: [{at: "2026-01-02T09:00:00Z", title: "Appearance", was: "Light", is: "Dark", by: "Web window", onlyHere: false}]};
 	  show({settings: {ready: true, trouble: "", can: {set: true, command: true, history: true}, groups: [{heading: "Tests", settings: [
 	    {id: "test-command", title: "Test command", kind: "choice", ownText: true, default: true, parts: [{title: "", options: [{id: "", name: "Marshal finds it", chosen: true}]}]}]}]}});
-	  const field = slot.querySelector('[aria-label="Your own command"]'); field.value = "make test"; field.oninput(); press(slot, "Use this command")`)
+	  replies.command = null; const field = slot.querySelector('[aria-label="Your own command"]'); field.value = "make test"; field.oninput(); press(slot, "Use this command")`)
 	b.last(`"command",{"text":"make test"}`)
+	// What was refused stays in the field.
+	b.says(`slot.querySelector('[aria-label="Your own command"]').value`, "make test")
+	b.run(`delete replies.command; press(slot, "Use this command")`)
+	if got := b.run(`slot.querySelector('[aria-label="Your own command"]').value`).String(); got != "" {
+		t.Errorf("the kept command is still in the field: %q", got)
+	}
 	b.run(`press(slot, "Last changes")`)
 	b.says(`slot.textContent`, "Appearance", "Light → Dark", "Web window")
 	b.calm()
