@@ -1293,6 +1293,8 @@
 
   // goSection opens a section of the Console, from the rail, a link or a view.
   function goSection(id, detail) {
+    var locked = frame?.places?.[id];
+    if (locked?.locked) { feedback("wait soon", locked.says); return; }
     if (consoleSections.indexOf(id) < 0) return;
     if (id === consoleViewNow()) { viewAsked = null; openDetail(id, detail); updateConsoleNav(frame); return; }
     if (consoleArchitecture && (!architectureOffline || id === "chat")) {
@@ -2582,17 +2584,17 @@
     fb.hidden = !text;
     fb.className = "feedback " + kind;
     fb.textContent = text || "";
-    if (text && kind === "ok") {
+    if (text && (kind === "ok" || kind === "wait soon")) {
       fb.fadeTimer = setTimeout(function () {
         fb.fadeTimer = null;
-        if (fb.textContent !== text || fb.className !== "feedback ok") return;
+        if (fb.textContent !== text || fb.className !== "feedback " + kind) return;
         if (!fb.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
           feedback("", "");
           return;
         }
         var fade = fb.animate({opacity: [1, 0]}, 120);
         fade.onfinish = function () {
-          if (fb.textContent === text && fb.className === "feedback ok" && !fb.fadeTimer) feedback("", "");
+          if (fb.textContent === text && fb.className === "feedback " + kind && !fb.fadeTimer) feedback("", "");
         };
       }, 4000);
     }

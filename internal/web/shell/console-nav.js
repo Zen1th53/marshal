@@ -23,6 +23,8 @@ const paths = {
   host: "M7 7h10v10H7zM10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z",
   report: "M5.5 21V4M5.5 5h11l-2 3.8 2 3.7h-11",
+  security: "M12 3.5l7 2.8v5.2c0 4.400-2.900 7.600-7 9-4.100-1.400-7-4.600-7-9V6.300z",
+  lock: "M6.500 11h11v8.500h-11zM8.500 11V8.500a3.500 3.500 0 017 0V11",
   conversations: "M3.5 5h12v8.5H8L4.800 16.300v-2.800H3.500zM18.500 9h2v8.500h-1.300V20l-2.700-2.500H10",
   find: "M10.500 4.500a6 6 0 100 12 6 6 0 000-12zM15 15l4.500 4.500"
 };
@@ -35,6 +37,7 @@ export const sections = [
   {id: "reviews", name: "Reviews", group: "Work", says: "What the reviewers found in every hand-in."},
   {id: "architecture", name: "Architecture", group: "Work", says: "The map of this project and what is about to change in it."},
   {id: "memory", name: "Memory", group: "Work", says: "What Marshal remembers about this project."},
+  {id: "security", name: "Security", group: "Work", says: "Soon"},
   {id: "team", name: "Team", group: "Marshal", says: "Who works for you, and what each one is ready for."},
   {id: "limits", name: "Limits", group: "Marshal", says: "How much each provider has left, and when it starts again."},
   {id: "activity", name: "Activity", group: "Marshal", says: "Everything that happened, newest first."},
@@ -80,6 +83,7 @@ export function marks(frame) {
   else if (places.map?.drawing?.state === "running") out.architecture = {words: "is being drawn"};
   const kept = places.memory?.waiting?.length;
   if (kept) out.memory = {needs: true, text: String(kept), words: kept + (kept === 1 ? " waits" : " wait") + " for your word"};
+  for (const [id, place] of Object.entries(places)) if (place?.locked) out[id] = {locked: true, text: "Soon", words: "soon"};
   if (places.install?.update?.newer) out.report = {text: places.install.update.version, words: "a newer Marshal is available"};
   const low = (f.workers || []).filter(w => w.installed && w.leftPct >= 0 && w.leftPct <= 15);
   if (low.length) out.limits = {warn: true, text: Math.min(...low.map(w => w.leftPct)) + "%", words: "one provider has little left"};
@@ -150,7 +154,8 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
     item.append(icon, make("span", "cn-name", section.name), note);
     item.onclick = () => {
       if (item.getAttribute("aria-disabled") === "true") return;
-      close(false);
+      // A locked one only says a word: the sheet makes way for it, and the focus goes back.
+      close("locked" in item.dataset);
       open(section.id);
     };
     items.set(section.id, {item, note, section});
@@ -295,6 +300,12 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
     for (const [id, {item, note, section}] of items) {
       const mark = say[id];
       note.textContent = mark?.text || "";
+      if (mark?.locked && !("locked" in item.dataset)) {
+        item.dataset.locked = "";
+        const lock = make("span", "cn-lock");
+        lock.append(sectionIcon("lock"));
+        item.insertBefore(lock, note);
+      }
       note.className = "cn-note" + (mark?.needs ? " cn-needs" : mark?.warn ? " cn-warn" : "") + (mark && !mark.text ? " cn-point" : "");
       item.setAttribute("aria-label", section.name + (mark ? ", " + mark.words : ""));
       const shut = offline && id !== "chat" && id !== current;

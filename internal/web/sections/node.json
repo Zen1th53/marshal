@@ -12,6 +12,7 @@
     "logs",
     "limits",
     "settings",
-    "report"
+    "report",
+    "security"
   ]
 }

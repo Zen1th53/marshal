@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/memory"
 	"github.com/Zen1th53/marshal/internal/web/sections/questions"
 	"github.com/Zen1th53/marshal/internal/web/sections/report"
+	"github.com/Zen1th53/marshal/internal/web/sections/security"
 	"github.com/Zen1th53/marshal/internal/web/sections/settings"
 	"github.com/Zen1th53/marshal/internal/web/sections/tasks"
 	"github.com/Zen1th53/marshal/internal/web/sections/team"
@@ -255,6 +256,8 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	for name, one := range p.places {
 		places[name] = one.Frame()
 	}
+	// Locked: the frame only names it, so there is nothing to read or to press.
+	places["security"] = security.Frame()
 	none := []any{}
 	actions := fields{"projectId": folder, "capabilities": none}
 	look := p.settings.Look()

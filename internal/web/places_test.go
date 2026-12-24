@@ -120,6 +120,15 @@ func TestSectionsWithoutNeeds(t *testing.T) {
 	p.says(p.do("nowhere", "look", nil), "refused")
 }
 
+func TestSecurityIsLocked(t *testing.T) {
+	_, p := open(t, newOutside())
+	board := p.json("GET", "/api/board", nil)
+	if at(board, "places.security.locked") != true || at(board, "places.security.says") != "Security is coming soon." {
+		t.Errorf("the frame does not list Security as locked: %v", at(board, "places.security"))
+	}
+	p.says(p.do("security", "look", nil), "refused")
+}
+
 func TestNewConversationStartsAsSet(t *testing.T) {
 	t.Parallel()
 	o := newOutside()
