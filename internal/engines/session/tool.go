@@ -42,11 +42,9 @@ type tool struct {
 	places                []string
 
 	shown, ended bool
-	worked       bool      // it ended well
 	refused      bool      // the user said no to it
 	asked        bool      // the engine asked before it
 	approval     bool      // and said that it is for a tool of a server
-	root         bool      // it was seen to be a command as root that nobody asked for
 	began, runs  time.Time // when it was shown, and when it got its yes
 	label        string    // as it was shown
 }
@@ -93,14 +91,12 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 	if final && !one.ended {
 		one.ended = true
 		state := Done
-		one.worked = u.Status == "completed"
 		if u.Status == "failed" {
 			state = Broken
 		}
 		t.apart = true
 		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: state, Took: one.took(state)})
 	}
-	s.watch(t, one)
 	return one
 }
 

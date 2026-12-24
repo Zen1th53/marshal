@@ -65,7 +65,6 @@ type turn struct {
 	stopped  bool     // the user ended it
 	refused  bool     // the engine got a no, and has said nothing since
 	noes     []string // what was refused since the engine got its last message
-	alone    int      // how often Marshal let the engine go on since the user's last click
 	waits    bool     // the user will answer in the next message
 	over     bool
 	thinking bool
@@ -126,18 +125,10 @@ func (s *Session) deliver(t *turn, prompt []any) {
 	}()
 }
 
-// mostAlone is how often in a row Marshal lets an engine go on after refusals of
-// its own, before the user is asked anything.
-const mostAlone = 3
-
 // goOn lets an engine go on that ended its turn at a no, so that a no does not end
 // the answer. The engine is told what was refused and why. It reports false when the answer ends here all the same.
 func (s *Session) goOn(t *turn) bool {
 	if t.waits {
-		return false
-	}
-	if t.alone++; t.alone > mostAlone {
-		s.say(t, "", s.kind.title+" kept asking for what Marshal refuses, so the answer ends here.")
 		return false
 	}
 	s.settle(t, Broken)

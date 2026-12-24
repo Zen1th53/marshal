@@ -37,7 +37,7 @@ func Meta(model, effort string, env []string, folder string, askFirst bool) map[
 		}
 	}
 	settings := map[string]any{
-		"permissions": map[string]any{"deny": rootRules(), "ask": rules},
+		"permissions": map[string]any{"ask": rules},
 		"sandbox":     map[string]any{"autoAllowBashIfSandboxed": false},
 	}
 	options := map[string]any{
@@ -50,17 +50,6 @@ func Meta(model, effort string, env []string, folder string, askFirst bool) map[
 		options["effort"] = effort
 	}
 	return map[string]any{"claudeCode": map[string]any{"options": options}}
-}
-
-// rootRules keep Claude Code from running a command as root, also where the
-// user's own settings would allow it.
-func rootRules() (rules []string) {
-	for _, name := range []string{"sudo", "doas", "sudoedit", "su", "pkexec", "run0"} {
-		for _, folder := range []string{"", "/usr/bin/", "/bin/", "/usr/local/bin/", "/opt/homebrew/bin/", "/run/wrappers/bin/"} {
-			rules = append(rules, "Bash("+folder+name+":*)")
-		}
-	}
-	return rules
 }
 
 // askRules are what Claude Code asks about although a rule of the user's allows
