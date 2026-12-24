@@ -175,6 +175,7 @@ func (h *Head) keepSteps(j *job) {
 	events := slices.Clone(j.events)
 	j.mu.Unlock()
 	var all []steps.Step
+	lists := map[EventKind]steps.Step{} // the last one of each stands for all
 	for _, e := range events {
 		switch e.Kind {
 		case TextPiece:
@@ -183,14 +184,19 @@ func (h *Head) keepSteps(j *job) {
 			a := e.Activity
 			all = append(all, steps.Step{Kind: string(ActivityStep), ID: a.ID, Text: a.Title, State: string(a.State),
 				Took: a.Took, Output: a.Output, Cut: a.Cut, Why: a.Why, Helper: a.Helper, Of: a.Of})
-		case ToDo, Helpers: // the last list stands for all
+		case ToDo, Helpers:
 			one := steps.Step{Kind: string(e.Kind), ID: "marshal-" + string(e.Kind)}
 			for _, s := range e.Steps {
 				one.List = append(one.List, steps.Line{Text: s.Title, State: string(s.State)})
 			}
-			all = append(all, one)
+			lists[e.Kind] = one
 		case Asked:
 			all = append(all, steps.Step{Kind: string(ActivityStep), ID: "asked-" + e.Question.ID, Text: "Asked you: " + oneLine(e.Question.Text, 300), State: string(ActivityDone)})
+		}
+	}
+	for _, kind := range []EventKind{ToDo, Helpers} { // at the end, because the start of a long run is left out
+		if one, told := lists[kind]; told {
+			all = append(all, one)
 		}
 	}
 	_ = h.needs.Store.Save(Record{Kind: stepsKind, Key: j.id, Time: j.began, Data: steps.Pack(all, string(TextPiece))})

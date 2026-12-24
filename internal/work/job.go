@@ -482,7 +482,9 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 			cutOff = true
 			go h.needs.Engine.Cancel(s)
 		case e, open := <-stream:
-			j.hear()
+			if e.Kind != Progress { // that can say that nothing is heard
+				j.hear()
+			}
 			switch {
 			case ctx.Err() != nil && (!open || e.Kind == Finished || e.Kind == Failed):
 				if open && e.Facts.Engine != "" {
@@ -501,6 +503,7 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 					text.WriteString(e.Text)
 				}
 				apart = false
+			case e.Kind == ToDo || e.Kind == Progress: // it can come in the middle of a sentence
 			default:
 				apart = true
 				h.modeOf(j) // what the engine does or asks can change it

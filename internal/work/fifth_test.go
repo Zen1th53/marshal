@@ -281,3 +281,44 @@ func TestAnotherProject(t *testing.T) {
 		t.Errorf("%+v", run)
 	}
 }
+
+// A new to-do list does not break a sentence, the lists of a very long run are kept,
+// and the word that a command is silent is no sign of life.
+func TestListsBesideTheText(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	todo := []Step{{"Write", ActivityStarted}}
+	b.says(func(string, EngineChoice) []Event {
+		all := []Event{{Kind: ToDo, Steps: todo}, {Kind: TextPiece, Text: "All is "}, {Kind: ToDo, Steps: todo}, {Kind: Progress, Text: "It is silent."}, {Kind: TextPiece, Text: "done."}}
+		for i := range 60 {
+			all = append(all, Event{Kind: ActivityStep, Activity: Activity{ID: string(rune('A' + i)), Title: strings.Repeat("x", 8<<10), State: ActivityDone}})
+		}
+		return append(all, Event{Kind: Finished})
+	})
+	run := b.run(b.read(b.Build(ctx, BuildOrder{Task: Task{Title: "Do"}})).Job)
+	kept, err := b.Steps(run.ID)
+	if run.Report != "All is done." || err != nil || kept[0].Activity.ID != "marshal-cut" ||
+		!slices.ContainsFunc(kept, func(e Event) bool { return e.Kind == ToDo && reflect.DeepEqual(e.Steps, todo) }) {
+		t.Errorf("%q, %d steps, %v", run.Report, len(kept), err)
+	}
+
+	quiet, asked := make(chan Event), make(chan struct{})
+	b.needs.Engine.Send = func(context.Context, Session, Message) <-chan Event { close(asked); return quiet }
+	events := b.Build(ctx, BuildOrder{Task: Task{Title: "Do"}})
+	id := (<-events).Job
+	go b.replay(events)
+	<-asked
+	j := b.job(id)
+	long := time.Now().Add(-time.Hour)
+	j.mu.Lock()
+	j.heard = long
+	j.mu.Unlock()
+	quiet <- Event{Kind: Progress, Text: "It is silent."}
+	quiet <- Event{Kind: Progress, Text: "It is silent."} // the first one is through then
+	j.mu.Lock()
+	if !j.heard.Equal(long) {
+		t.Error("it counts as a sign of life")
+	}
+	j.mu.Unlock()
+	quiet <- Event{Kind: Finished}
+	until(t, "the end", func() bool { return b.run(id).State == RunFinished })
+}
