@@ -162,7 +162,8 @@ func (r *root) engineStates(ctx context.Context) ([]terminal.EngineState, error)
 
 func (r *root) toTerminalState(s install.EngineState) terminal.EngineState {
 	out := terminal.EngineState{ID: s.ID, Name: s.Name, Usable: s.Usable, Sentence: s.Sentence,
-		Account: s.Account, Version: s.Adapter, SignedOut: s.SignedOut}
+		Account: s.Account, Version: s.Adapter, SignedOut: s.SignedOut,
+		NoLimits: r.accountOf(s.ID).NoLimits}
 	if s.Button != nil {
 		out.Button = &terminal.CheckButton{Label: s.Button.Label, Web: s.Button.Web}
 	}
