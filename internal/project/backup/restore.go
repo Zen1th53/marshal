@@ -8,12 +8,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 )
 
 // Restore puts a copy in the place of what home has now. The whole copy is
 // checked before anything is touched. What is there now is first saved as a copy
 // of its own, which is returned, so that the way back is the same click. When
-// something fails, home is as it was.
+// something fails, home is as it was. A named place that was not there when the
+// copy was made is not there afterwards either.
 //
 // The journal is brought back only when there is none: what happened since then
 // did happen. now says which project home belongs to.
@@ -41,13 +43,14 @@ func (s Shelf) Restore(id, home string, now Manifest) (before Copy, err error) {
 	}); err != nil {
 		return Copy{}, fmt.Errorf("the copy cannot be unpacked: %w", err)
 	}
-	now.Places, now.Safety = m.Places, true
+	named := slices.Concat(m.Places, m.Absent)
+	now.Places, now.Safety = named, true
 	if before, err = s.Save(home, now); err != nil {
 		return Copy{}, err
 	}
 
 	parts := []string{records}
-	for _, p := range m.Places {
+	for _, p := range named {
 		parts = append(parts, path.Join(places, p))
 	}
 	if _, err := os.Lstat(filepath.Join(home, journal)); errors.Is(err, fs.ErrNotExist) {

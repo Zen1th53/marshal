@@ -22,12 +22,13 @@ type Project struct {
 	Folder string // absolute, symbolic links resolved
 	Name   string // for a title: the folder's own name
 
-	records state.Store
-	journal logs.Journal
-	copies  backup.Shelf
-	home    string                 // the project's own state place
-	running string                 // where the running Marshals of this user are listed
-	self    atomic.Pointer[string] // this program's own entry there
+	records  state.Store
+	sessions state.Store // which sessions of the engines are Marshal's own
+	journal  logs.Journal
+	copies   backup.Shelf
+	home     string                 // the project's own state place
+	running  string                 // where the running Marshals of this user are listed
+	self     atomic.Pointer[string] // this program's own entry there
 
 	earlier earlierState
 }
@@ -85,11 +86,12 @@ func (h *Head) Open(folder string) (*Project, error) {
 	home := filepath.Join(dir, p.ID)
 	return &Project{
 		ID: p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder),
-		records: state.Store{Dir: filepath.Join(home, "records")},
-		journal: logs.Journal{File: filepath.Join(home, "journal.jsonl")},
-		copies:  backup.Shelf{Dir: filepath.Join(filepath.Dir(dir), "copies")},
-		home:    home,
-		running: filepath.Join(filepath.Dir(dir), "running"),
+		records:  state.Store{Dir: filepath.Join(home, "records")},
+		sessions: state.Store{Dir: filepath.Join(home, "sessions")},
+		journal:  logs.Journal{File: filepath.Join(home, "journal.jsonl")},
+		copies:   backup.Shelf{Dir: filepath.Join(filepath.Dir(dir), "copies")},
+		home:     home,
+		running:  filepath.Join(filepath.Dir(dir), "running"),
 	}, nil
 }
 

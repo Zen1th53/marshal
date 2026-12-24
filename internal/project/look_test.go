@@ -3,6 +3,8 @@ package project
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -40,6 +42,36 @@ func TestLookForConversations(t *testing.T) {
 			t.Errorf("%q was read", id)
 		}
 	}
+
+	// What OwnSession was told of is left out by itself: after a restart, and after
+	// a copy from before was brought back.
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	first := openIn(t, dir, o.folder)
+	before, err := first.SaveCopy()
+	must(err)
+	must(first.OwnSession("claude", "new"))
+	must(first.OwnSession("codex", "old")) // of another engine
+	must(first.OwnSession("claude", ""))
+	_, err = first.RestoreCopy(before.ID)
+	must(err)
+	titles := func(p *Project, known func(engine, session string) bool) string {
+		found, _ := p.LookForConversations(known)
+		var all []string
+		for _, c := range found {
+			all = append(all, c.Title)
+		}
+		slices.Sort(all)
+		return strings.Join(all, ", ")
+	}
+	again := openIn(t, dir, o.folder)
+	same(t, "without its own", titles(again, nil), "Said here, Said long ago")
+	same(t, "and without the known ones", titles(again, ours), "Said long ago")
 
 	// With an earlier Marshal, what its list has is not found again, and what the
 	// user forbade it to read stays unread.
