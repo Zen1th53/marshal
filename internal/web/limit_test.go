@@ -30,6 +30,7 @@ func TestWorkAfterALimit(t *testing.T) {
 		},
 	}
 	_, p := openWith(t, needs)
+	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
 	p.shows("places.work.runs.0.limit.engine", "codex")
 	p.says(p.do("work", "goonafter", fields{"id": "r2"}), "refused", "not known")
 	p.says(p.do("work", "goonafter", fields{"id": "r1"}), "done")

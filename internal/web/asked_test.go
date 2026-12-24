@@ -72,7 +72,7 @@ func TestQuestionShowsWhatIsAsked(t *testing.T) {
 	events := told(&needs)
 	_, p := openWith(t, needs)
 	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
-	p.act(p.now(f), "say", map[string]any{"action": "say", "text": "Change it"})
+	p.act(p.now(), "say", map[string]any{"action": "say", "text": "Change it"})
 	events <- step("1", "Change a.go", web.ActivityStarted)
 	events <- wants("q1", change)
 	asked := p.until("the question", func(f frame) bool { return f.Decision != nil })
@@ -265,9 +265,9 @@ func TestSentPartIsShown(t *testing.T) {
 	if got := at(p.json("GET", "/api/architecture", nil), "connections.l.carries"); got != "uses store.Product, store.Open" {
 		t.Errorf("the line says %v", got)
 	}
-	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
+	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
 	p.says(p.do("map", "point", fields{"kind": "part", "id": "shop", "name": "Shop"}), "done")
-	p.act(p.now(f), "say", map[string]any{"action": "say", "text": "Why?"})
+	p.act(p.now(), "say", map[string]any{"action": "say", "text": "Why?"})
 	if m := <-sent; m.About != "the code of shop" || m.AboutName != "Shop" || m.Text != "Why?" {
 		t.Errorf("sent %+v", m)
 	}
@@ -354,10 +354,11 @@ func TestWorkerAsks(t *testing.T) {
 	needs.Work.Build = func(context.Context, web.Task, web.WorkWith) <-chan web.WorkEvent { return events }
 	needs.Work.AnswerJob = func(string, string, string) error { return nil }
 	_, p := openWith(t, needs)
-	p.shows("places.work.can.build", true)
+	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
 	p.says(p.do("work", "build", fields{"text": "Change it"}), "done")
 	events <- web.WorkEvent{Kind: web.WorkActivityStep, Job: "r1", Activity: web.WorkActivity{ID: "1", Title: "Change a.go", State: "started"}}
 	events <- web.WorkEvent{Kind: web.WorkAsked, Job: "r1", Question: web.WorkQuestion{ID: "q", Text: change, Choices: []web.WorkChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No"}}}}
+	p.shows("places.work.loaded", true)
 	board := p.shows("places.work.jobs.0.question.text", change)
 	data, _ := json.Marshal(at(board, "places.work"))
 	b := newBrowser(t)
@@ -383,7 +384,7 @@ func TestLaterYesKeepsTheNo(t *testing.T) {
 	needs.Work.AnswerJob = func(string, string, string) error { return nil }
 	_, p := openWith(t, needs)
 	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
-	p.act(p.now(f), "say", map[string]any{"action": "say", "text": "Do both"})
+	p.act(p.now(), "say", map[string]any{"action": "say", "text": "Do both"})
 	events <- step("a", "Change a.go", web.ActivityStarted)
 	question := func(card string) frame {
 		return p.until("the next question", func(f frame) bool { return f.Decision != nil && f.Decision.Revision != card })

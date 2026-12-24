@@ -118,7 +118,8 @@ func TestWholePage(t *testing.T) {
 		},
 	}
 	_, p := openWith(t, needs)
-	p.shows("places.settings.ready", true)
+	p.shows("places.settings.groups.0.settings.0.id", "permissions")
+	p.shows("look.appearance", "dark")
 	p.shows("places.work.loaded", true)
 	p.shows("places.map.state", "map")
 	p.shows("places.install.checked", true)

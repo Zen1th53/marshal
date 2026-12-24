@@ -51,8 +51,9 @@ func TestAMapThatCameOutTheSame(t *testing.T) {
 
 	// What the drawing itself says of it goes before the words of the page.
 	p.says(p.do("map", "create", fields{"words": "told"}), "done")
-	f := p.shows("places.map.drawing.said", "Played drew the same map again. Revision 1 stays accepted.")
-	b = mountMap(t, p.json("GET", "/api/architecture", nil), f)
+	// The words come with the end of the drawing, that it is the same map after a look at it.
+	p.shows("places.map.drawing.said", "Played drew the same map again. Revision 1 stays accepted.")
+	b = mountMap(t, p.json("GET", "/api/architecture", nil), p.shows("places.map.drawing.state", "same"))
 	b.says(`slot.textContent`, "Played drew the same map again. Revision 1 stays accepted.")
 	b.calm()
 

@@ -91,7 +91,7 @@ func TestPermissionModes(t *testing.T) {
 		o.mu.Lock()
 		before := len(o.got)
 		o.mu.Unlock()
-		if code, r := p.act(p.now(f), "say", map[string]any{"action": "say", "text": text}); code != 200 || r.Status != "done" {
+		if code, r := p.act(p.now(), "say", map[string]any{"action": "say", "text": text}); code != 200 || r.Status != "done" {
 			t.Fatalf("not sent: %d %+v", code, r)
 		}
 		p.until("the reply", func(f frame) bool { return f.Conversation.Facts.Turn != nil })
@@ -102,20 +102,26 @@ func TestPermissionModes(t *testing.T) {
 		}
 	}
 
+	end := func() {
+		t.Helper()
+		report <- web.Event{Kind: web.Finished}
+		p.shows("conversation.facts.turn", nil)
+	}
+
 	// Nobody chose: the engine's own start mode is left to the engine.
 	say("one", "")
 	report <- web.Event{Kind: web.ModeChanged, Mode: "plan"}
-	report <- web.Event{Kind: web.Finished}
+	end()
 	f = p.until("the engine's change", modeIs("plan"))
 	say("two", "plan")
 
 	// What is picked meanwhile is for the next message, whatever the engine tells.
 	p.says(ask("mode", "claude", "auto"), "done")
 	report <- web.Event{Kind: web.ModeChanged, Mode: "default"}
-	report <- web.Event{Kind: web.Finished}
+	end()
 	f = p.until("the pick", modeIs("auto"))
 	say("three", "auto")
-	report <- web.Event{Kind: web.Finished}
+	end()
 
 	// Another engine has its own modes, also where an ID is the same. A saved mode
 	// that it does not have is not used.
@@ -124,7 +130,7 @@ func TestPermissionModes(t *testing.T) {
 	p.says(p.json("POST", "/api/conversation/provider", fields{"conversation": chat, "request": "ask-shared-id", "action": "mode", "provider": "claude", "value": "auto"}), "refused", "not offered now")
 	p.says(ask("mode", "codex", "plan"), "refused", "not offered now")
 	say("four", "read-only")
-	report <- web.Event{Kind: web.Finished}
+	end()
 	p.until("its end", modeIs("read-only"))
 	p.says(ask("model", "agy", "neon"), "done")
 	p.until("no mode", modeIs(""))
@@ -140,13 +146,13 @@ func TestPermissionModes(t *testing.T) {
 	f = p.until("the setting", modeIs("plan"))
 	chat = f.Conversation.ID
 	say("five", "plan")
-	report <- web.Event{Kind: web.Finished}
+	end()
 	p.until("its end", modeIs("plan"))
 	p.talk("/api/conversation", map[string]any{"action": "resume", "target": "kept-7"})
 	f = p.until("the kept mode", modeIs("auto"))
 	chat = f.Conversation.ID
 	say("six", "auto")
-	report <- web.Event{Kind: web.Finished}
+	end()
 
 	// A changed setting leaves a conversation as it is, until its engine changes.
 	to := func(engine, model string) {
@@ -156,7 +162,7 @@ func TestPermissionModes(t *testing.T) {
 	to("codex", "gpt")
 	f = p.until("the other engine", modeIs("read-only"))
 	say("seven", "")
-	report <- web.Event{Kind: web.Finished}
+	end()
 	p.until("its end", modeIs("read-only"))
 	p.says(p.do("settings", "set", fields{"id": "codex", "option": "auto"}), "done")
 	if got := at(p.json("GET", "/api/board", nil), "conversation.facts.mode.current"); got != "read-only" {

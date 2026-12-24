@@ -163,6 +163,65 @@ func TestMessageWaitsForTheLimit(t *testing.T) {
 	o.answered <- "y"
 }
 
+// What an engine tells of itself counts also when the message went out before the
+// engines were known.
+func TestSentBeforeTheEnginesAreKnown(t *testing.T) {
+	t.Parallel()
+	needs := modesOutside(newOutside())
+	engines, known := needs.Engines, make(chan struct{})
+	needs.Engines = func(ctx context.Context) ([]web.Engine, error) {
+		select {
+		case <-known:
+		case <-ctx.Done():
+		}
+		return engines(ctx)
+	}
+	needs.Send = func(context.Context, web.Message) <-chan web.Event {
+		out := make(chan web.Event, 3)
+		out <- web.Event{Kind: web.CommandsTold, Conversation: "kept-1", Commands: []web.Command{{Name: "review"}}}
+		out <- web.Event{Kind: web.ModeChanged, Mode: "plan"}
+		out <- web.Event{Kind: web.Failed, Text: "The limit of Claude is reached.", Until: time.Now().Add(time.Hour)}
+		close(out)
+		return out
+	}
+	_, p := openWith(t, needs)
+	p.tell(map[string]any{"action": "send", "text": "hello"})
+	p.waitFor("the message back in the list", func() bool { return p.waits() == "hello" })
+	close(known)
+	p.shows("conversation.facts.provider", "claude")
+	board := p.json("GET", "/api/board", nil)
+	if at(board, "conversation.limit.until") == nil || at(board, "conversation.facts.commands.0.name") != "review" || at(board, "conversation.facts.mode.current") != "plan" {
+		t.Errorf("it is forgotten: %v", at(board, "conversation"))
+	}
+}
+
+// A message that is sent when the page shows a failure goes out, also while the stream
+// of that reply is still open. One that waited before is held back.
+func TestSentRightAfterAFailure(t *testing.T) {
+	t.Parallel()
+	o := newOutside()
+	needs := o.needs()
+	send, first := needs.Send, make(chan web.Event)
+	needs.Send = func(ctx context.Context, m web.Message) <-chan web.Event {
+		if m.Text == "one" {
+			return first
+		}
+		return send(ctx, m)
+	}
+	_, p := openWith(t, needs)
+	p.tell(map[string]any{"action": "send", "text": "one"})
+	p.tell(map[string]any{"action": "send", "text": "before"})
+	first <- web.Event{Conversation: "kept-1", Kind: web.Failed, Text: "It broke."}
+	p.shows("thread.turns.0.state", "failed")
+	p.tell(map[string]any{"action": "send", "text": "wait"})
+	if got := p.waits(); got != "(before) | wait" {
+		t.Errorf("waiting: %s", got)
+	}
+	close(first)
+	p.waitFor("the message after the failure", func() bool { return o.texts() == "wait" && p.waits() == "(before)" })
+	o.stopped <- ""
+}
+
 func TestWordsForARunningReply(t *testing.T) {
 	t.Parallel()
 	o := newOutside()
@@ -323,6 +382,7 @@ func TestTheListThatEveryWindowSees(t *testing.T) {
 	}
 	_, p := openWith(t, needs)
 	p.tell(map[string]any{"action": "send", "text": "wait"})
+	p.shows("thread.turns.0.thinking", true) // from its first word on the conversation has its number
 	p.tell(map[string]any{"action": "send", "text": "a"})
 	p.tell(map[string]any{"action": "send", "text": "b"})
 	p.waitFor("both messages", func() bool { return p.waits() == "a | b" })

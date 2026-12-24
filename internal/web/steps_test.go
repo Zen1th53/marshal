@@ -50,11 +50,13 @@ func TestAReplyThatWaitsSaysSo(t *testing.T) {
 	if now := at(p.json("GET", "/api/board", nil), "thread.turns.0.blocks.0.tookMs"); stands == nil || now != stands {
 		t.Errorf("the clock of the step went from %v to %v", stands, now)
 	}
+	answered := time.Now()
 	events <- web.Event{Kind: web.Answered, Question: web.Question{ID: "q", Answer: "y"}}
 	events <- web.Event{Kind: web.ActivityStep, Activity: web.Activity{ID: "1", State: web.ActivityDone}}
 	board = p.shows("thread.turns.0.blocks.0.state", "complete")
-	if took, _ := at(board, "thread.turns.0.blocks.0.tookMs").(float64); took >= 400 {
-		t.Errorf("the wait for the answer counts as work: %v ms", took)
+	before, _ := stands.(float64)
+	if took, _ := at(board, "thread.turns.0.blocks.0.tookMs").(float64); took > before+float64(time.Since(answered).Milliseconds())+1 {
+		t.Errorf("the wait for the answer counts as work: %v ms, and %v before it", took, before)
 	}
 	if at(board, "thread.turns.0.waits") != nil {
 		t.Error("it still waits")
