@@ -327,14 +327,17 @@ func TestOnlyTheSecondIsAskedAgain(t *testing.T) {
 		all := drawn(f).Thread.Turns
 		return len(all) == 1 && all[0].State == "complete" && all[0].Second != nil && all[0].Second.text() != ""
 	})
-	// What came is saved a moment later. The copy is taken when it stands on the disk.
+	// What came is saved a moment later. The copy is taken when the end of the lead and the
+	// beginning of the second stand on the disk.
 	saved := func() bool {
 		all, err := killed.needsOfConversation().Store.List("turn")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return slices.ContainsFunc(all, func(c conversation.Record) bool {
-			return strings.Contains(string(c.Data), "claude says ") && strings.Contains(string(c.Data), "codex says ")
+			var t conversation.Turn
+			_ = json.Unmarshal(c.Data, &t)
+			return !t.CutOff && t.State == conversation.TurnFinished && t.SecondReply != nil && t.SecondReply.CutOff && len(t.SecondReply.Reply) > 0
 		})
 	}
 	for end := time.Now().Add(10 * time.Second); !saved(); time.Sleep(20 * time.Millisecond) {
