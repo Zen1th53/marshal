@@ -6,9 +6,12 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/work/language"
 )
 
 // patience is how long an engine may take to end its reply after a stop, and how
@@ -18,14 +21,35 @@ const patience = 5 * time.Second
 // job is one plan, build or review that runs. It keeps its events, so it never
 // waits for a reader, and a run can be watched again from its start.
 type job struct {
+	about
 	id     string
 	cancel context.CancelFunc
+	began  time.Time
 
 	mu      sync.Mutex
 	events  []Event
 	ended   bool
+	done    chan struct{} // closed when ended
 	grown   chan struct{} // closed and replaced when events or ended change
 	session Session       // nil when none is open
+
+	waits  string     // why it has not started yet
+	asked  []Question // what the engine waits for
+	heard  time.Time  // the last sign of life
+	silent bool
+	mode   Mode   // the permission mode that its session was in last
+	over   string // why Marshal itself ended it
+	then   func() // what follows once it has ended
+	mailbox
+}
+
+// about says what a job is.
+type about struct {
+	what  string // as in Happening
+	run   string // the run it is about; a build is a run itself
+	title string
+	chat  bool // ordered in the chat
+	keep  bool // its events are kept for Watch after its end
 }
 
 func newID() string {
@@ -34,29 +58,70 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// start runs do as a job and returns its stream. What do returns is the last
-// event. Ending ctx stops the job. keep keeps its events for Watch after its end.
-func (h *Head) start(ctx context.Context, keep bool, do func(context.Context, *job) Event) <-chan Event {
+// start runs do as a job and returns its stream; see begin.
+func (h *Head) start(ctx context.Context, a about, do func(context.Context, *job) Event) <-chan Event {
+	j, err := h.begin(ctx, a, do)
+	if err != nil {
+		return refuse(err.Error())
+	}
+	return j.watch(ctx, true)
+}
+
+// begin runs do as a job. What do returns is the last event. Ending ctx stops the
+// job.
+func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job) Event) (*job, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return refuse("Marshal is closing.")
+		return nil, errors.New("Marshal is closing.")
 	}
 	inner, cancel := context.WithCancel(ctx)
-	j := &job{id: newID(), cancel: cancel, grown: make(chan struct{})}
+	j := &job{about: a, id: newID(), cancel: cancel, began: time.Now(), done: make(chan struct{}), grown: make(chan struct{}), heard: time.Now()}
+	j.poke, j.hurry = make(chan struct{}, 1), make(chan struct{}, 1)
+	if a.what == "build" {
+		j.run = j.id
+	}
 	h.jobs[j.id] = j
 	h.wait.Add(1)
 	go func() {
 		defer h.wait.Done()
 		defer cancel()
-		j.end(do(inner, j))
-		if !keep {
+		h.happened(j.about, "started")
+		last := do(inner, j)
+		j.end(last)
+		if !a.keep {
 			h.mu.Lock()
 			delete(h.jobs, j.id)
 			h.mu.Unlock()
 		}
+		h.wake()
+		switch {
+		case last.Kind == Failed:
+			h.happened(j.about, "failed: "+last.Text)
+		case last.Stopped:
+			h.happened(j.about, "stopped")
+		default:
+			h.happened(j.about, "finished")
+		}
+		if j.then != nil {
+			j.then()
+		}
 	}()
-	return j.watch(ctx, true)
+	return j, nil
+}
+
+func (h *Head) happened(a about, text string) {
+	if h.needs.Happened != nil {
+		h.needs.Happened(Happening{What: a.what, Run: a.run, Title: a.title, Text: text, Chat: a.chat})
+	}
+}
+
+// wake lets the runs that wait look again whether they can start.
+func (h *Head) wake() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	close(h.moved)
+	h.moved = make(chan struct{})
 }
 
 // refuse is the stream of something that could not start.
@@ -79,6 +144,9 @@ func (j *job) add(e Event, last bool) {
 	e.Job = j.id
 	j.events = append(j.events, e)
 	j.ended = last
+	if last {
+		close(j.done)
+	}
 	close(j.grown)
 	j.grown = make(chan struct{})
 }
@@ -143,6 +211,32 @@ func (h *Head) Stop(jobID string) {
 	}
 }
 
+// StopAll ends every plan, build, review and check that runs here, and says how
+// many there were. What the workers made so far is kept in their branches.
+func (h *Head) StopAll() int {
+	jobs := h.running()
+	for _, j := range jobs {
+		j.cancel()
+	}
+	return len(jobs)
+}
+
+// running are the jobs that have not ended, the oldest first.
+func (h *Head) running() []*job {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var jobs []*job
+	for _, j := range h.jobs {
+		j.mu.Lock()
+		if !j.ended {
+			jobs = append(jobs, j)
+		}
+		j.mu.Unlock()
+	}
+	slices.SortFunc(jobs, func(a, b *job) int { return a.began.Compare(b.began) })
+	return jobs
+}
+
 // Answer passes the clicked choice of a question on. The text of an error is a
 // sentence for the user.
 func (h *Head) Answer(jobID, question, choice string) error {
@@ -156,7 +250,29 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	if s == nil {
 		return errors.New("This question is not open any more.")
 	}
-	return h.needs.Engine.Answer(s, question, choice)
+	if err := h.needs.Engine.Answer(s, question, choice); err != nil {
+		return err
+	}
+	j.mu.Lock()
+	j.asked = slices.DeleteFunc(j.asked, func(q Question) bool { return q.ID == question })
+	j.heard = time.Now()
+	j.mu.Unlock()
+	return nil
+}
+
+// settledFor is settled with the user's own choice for workers before the rest.
+func (h *Head) settledFor(role Role, c EngineChoice) (EngineChoice, error) {
+	if role == Worker && h.needs.Worker != nil {
+		usual := h.needs.Worker(c.Engine)
+		c.Engine = cmp.Or(c.Engine, usual.Engine)
+		if usual.Engine == "" || c.Engine == usual.Engine {
+			c.Model = cmp.Or(c.Model, usual.Model)
+			if c.Model == usual.Model {
+				c.Effort = cmp.Or(c.Effort, usual.Effort)
+			}
+		}
+	}
+	return h.settled(c)
 }
 
 // settled fills in what an order leaves open, from Needs.Start. A model belongs
@@ -179,31 +295,72 @@ func (h *Head) settled(c EngineChoice) (EngineChoice, error) {
 }
 
 // open opens a session. What the engine says until it is open goes to the reader.
-func (h *Head) open(ctx context.Context, j *job, folder string, choice EngineChoice) (Session, error) {
-	if h.needs.Engine.OpenTelling == nil {
-		return h.needs.Engine.Open(ctx, folder, choice)
+func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choice EngineChoice, env []string) (Session, error) {
+	engine := h.needs.Engine
+	if engine.OpenFor == nil && engine.OpenTelling == nil {
+		return engine.Open(ctx, folder, choice)
 	}
 	var mu sync.Mutex
 	opened := false
 	defer func() { mu.Lock(); opened = true; mu.Unlock() }()
-	return h.needs.Engine.OpenTelling(ctx, folder, choice, func(line string) {
+	say := func(line string) {
 		mu.Lock()
 		defer mu.Unlock()
 		if line != "" && !opened { // a late line would stand in the reply
+			j.hear()
 			j.tell(Event{Kind: Progress, Text: line})
 		}
-	})
+	}
+	if engine.OpenFor != nil {
+		return engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Say: say, Env: env})
+	}
+	return engine.OpenTelling(ctx, folder, choice, say)
 }
 
+// modeOf is the permission mode of a job's session, or the last one it was in. A
+// change is told in the job's stream.
+func (h *Head) modeOf(j *job) Mode {
+	j.mu.Lock()
+	s, last := j.session, j.mode
+	j.mu.Unlock()
+	if s == nil || h.needs.Engine.Mode == nil {
+		return last
+	}
+	now := h.needs.Engine.Mode(s)
+	if now == (Mode{}) {
+		return last
+	}
+	j.mu.Lock()
+	changed := j.mode != now
+	j.mode = now
+	j.mu.Unlock()
+	if changed {
+		j.tell(Event{Kind: ModeIs, Mode: now})
+	}
+	return now
+}
+
+// mostText is how much of a reply is kept, in bytes. The stream has all of it.
+const mostText = 1 << 20
+
 // converse opens a new session in folder, sends one message, passes the reply
-// on, and closes the session. It returns the whole text and the last event,
-// which it does not pass on.
-func (h *Head) converse(ctx context.Context, j *job, folder string, choice EngineChoice, m Message) (string, Event) {
+// on, and closes the session. What the user says to a worker meanwhile is sent
+// after it. The message ends with the language to write in, after everything that may
+// be in another one. env is for the commands of the engine. It returns the whole text
+// and the last event, which it does not pass on.
+func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, choice EngineChoice, spoken language.Language, m Message, env ...string) (string, Event) {
 	stopped := Event{Kind: Finished, Stopped: true, Facts: Facts{Engine: choice.Engine, Model: choice.Model}}
 	if ctx.Err() != nil {
 		return "", stopped
 	}
-	s, err := h.open(ctx, j, folder, choice)
+	if h.needs.Known != nil {
+		if known := strings.TrimSpace(h.needs.Known(role, m.Text)); known != "" {
+			m.Text += "\n\nWhat Marshal remembers of this project:\n" + known
+		}
+	}
+	m.Text += "\n\n" + spoken.Remind()
+	j.hear()
+	s, err := h.open(ctx, j, role, folder, choice, env)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", stopped
@@ -218,19 +375,51 @@ func (h *Head) converse(ctx context.Context, j *job, folder string, choice Engin
 	j.mu.Lock()
 	j.session = s
 	j.mu.Unlock()
+	if mode := h.modeOf(j); mode != (Mode{}) && j.what == "build" {
+		_ = h.change(j.run, func(k *kept) { k.Mode = mode }) // for another Marshal, and for after a crash
+	}
 	defer func() {
+		h.modeOf(j)
 		j.mu.Lock()
-		j.session = nil
+		j.session, j.asked = nil, nil
 		j.mu.Unlock()
 		h.needs.Engine.Close(s)
 	}()
 
+	var text strings.Builder
+	var sum Facts
+	for {
+		last, cutOff := h.reply(ctx, j, s, m, &text, stopped)
+		sum.TokensIn += last.Facts.TokensIn
+		sum.TokensOut += last.Facts.TokensOut
+		sum.Duration += last.Facts.Duration
+		last.Facts.TokensIn, last.Facts.TokensOut, last.Facts.Duration = sum.TokensIn, sum.TokensOut, sum.Duration
+		if ctx.Err() != nil {
+			j.shutBox()
+			return text.String(), last
+		}
+		words, more := j.next(ctx, last)
+		if !more {
+			if ctx.Err() != nil {
+				last = Event{Kind: Finished, Stopped: true, Facts: last.Facts}
+			}
+			return text.String(), last
+		}
+		if cutOff {
+			words = "The user interrupts you with this:\n" + words + "\n\nAnswer it, or take it into account. Then go on where you were and bring your task to its end, unless the user has just told you otherwise."
+		}
+		m = Message{Text: words}
+	}
+}
+
+// reply sends one message and passes the reply on. It returns its last event, and
+// whether the user's words have cut it off.
+func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *strings.Builder, stopped Event) (last Event, cutOff bool) {
 	// The engine is first asked to stop, and cut off only when it does not.
 	sending, cut := context.WithCancel(context.WithoutCancel(ctx))
 	defer cut()
 	stream := h.needs.Engine.Send(sending, s, m)
-	var text strings.Builder
-	apart := false // something else came since the last piece of text
+	apart := true // something else came since the last piece of text
 	stop, late := ctx.Done(), (<-chan time.Time)(nil)
 	for {
 		select {
@@ -238,28 +427,51 @@ func (h *Head) converse(ctx context.Context, j *job, folder string, choice Engin
 			stop, late = nil, time.After(patience)
 			go h.needs.Engine.Cancel(s)
 		case <-late:
-			return text.String(), stopped
+			return stopped, false
+		case <-j.hurry:
+			cutOff = true
+			go h.needs.Engine.Cancel(s)
 		case e, open := <-stream:
+			j.hear()
 			switch {
 			case ctx.Err() != nil && (!open || e.Kind == Finished || e.Kind == Failed):
 				if open && e.Facts.Engine != "" {
 					stopped.Facts = e.Facts
 				}
-				return text.String(), stopped
+				return stopped, false
 			case !open:
-				return text.String(), Event{Kind: Failed, Text: "The engine ended before its answer was complete."}
+				return Event{Kind: Failed, Text: "The engine ended before its answer was complete."}, false
 			case e.Kind == Finished || e.Kind == Failed:
-				return text.String(), e
+				return e, cutOff
 			case e.Kind == TextPiece:
-				if apart && text.Len() > 0 {
-					text.WriteString("\n")
+				if text.Len() < mostText {
+					if apart && text.Len() > 0 {
+						text.WriteString("\n")
+					}
+					text.WriteString(e.Text)
 				}
-				text.WriteString(e.Text)
 				apart = false
 			default:
 				apart = true
+				h.modeOf(j) // what the engine does or asks can change it
+				if e.Kind == Asked {
+					j.mu.Lock()
+					j.asked = append(j.asked, e.Question)
+					j.mu.Unlock()
+				}
 			}
 			j.tell(e)
 		}
+	}
+}
+
+// hear notes a sign of life.
+func (j *job) hear() {
+	j.mu.Lock()
+	was := j.silent
+	j.heard, j.silent = time.Now(), false
+	j.mu.Unlock()
+	if was {
+		j.step("silent", "The worker is heard again", ActivityDone)
 	}
 }

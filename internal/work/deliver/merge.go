@@ -38,7 +38,7 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string) (strin
 	parts := strings.Split(strings.TrimRight(out, "\x00\n"), "\x00")
 	switch {
 	case code == 1:
-		return "", fmt.Errorf("Nothing was merged, because this work and your branch %s both changed the same places in %s.", into, strings.Join(parts[1:], ", "))
+		return "", &Conflict{Into: into, Files: parts[1:]}
 	case code == 129:
 		return "", errors.New("Nothing was merged, because the Git on this computer is too old; version 2.38 or newer is needed.")
 	case code != 0:
@@ -78,6 +78,22 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string) (strin
 		return "", refused(says)
 	}
 	return into, nil
+}
+
+// Conflict is the error of Merge when both sides changed the same places.
+type Conflict struct {
+	Into  string
+	Files []string
+}
+
+func (c *Conflict) Error() string {
+	return fmt.Sprintf("Nothing was merged, because this work and your branch %s both changed the same places in %s.", c.Into, strings.Join(c.Files, ", "))
+}
+
+// Has reports whether a commit is in the history of another one.
+func Has(ctx context.Context, git Git, top, commit, in string) bool {
+	_, _, code := git(ctx, top, "merge-base", "--is-ancestor", commit, in)
+	return code == 0
 }
 
 // Tip is the last commit of a branch.

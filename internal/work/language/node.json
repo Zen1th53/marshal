@@ -1,0 +1,5 @@
+{
+  "address": "work/language",
+  "does": "Tells an engine in which language the user reads: by name when that is sure, else by the user's own words.",
+  "children": []
+}

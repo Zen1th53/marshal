@@ -7,6 +7,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/rework"
 )
 
 // Diff returns what a run that has ended changed.
@@ -23,6 +24,10 @@ func (h *Head) Diff(ctx context.Context, run string) (Diff, error) {
 	if err != nil {
 		return Diff{}, err
 	}
+	return toDiff(files), nil
+}
+
+func toDiff(files []deliver.File) Diff {
 	d := Diff{Files: []Changed{}}
 	for _, f := range files {
 		c := Changed{Path: f.Path, Was: f.Was, Change: f.Change, Added: f.Added, Removed: f.Removed, Binary: f.Binary}
@@ -33,26 +38,49 @@ func (h *Head) Diff(ctx context.Context, run string) (Diff, error) {
 		d.Added += f.Added
 		d.Removed += f.Removed
 	}
-	return d, nil
+	return d
 }
 
 // Accept merges a run's branch into the user's branch, with its history. An
 // error says in one sentence why not, with the files of a conflict. Nothing was
 // merged then, except when Delivery.Into is set: only the note about it failed. A run that was declined can still be accepted.
 func (h *Head) Accept(ctx context.Context, run string) (Delivery, error) {
+	return h.accept(ctx, run, false)
+}
+
+func (h *Head) accept(ctx context.Context, run string, chat bool) (_ Delivery, err error) {
+	title := ""
+	defer func() {
+		if err != nil {
+			h.happened(about{what: "merge", run: run, title: title, chat: chat}, "failed: "+err.Error())
+		}
+	}()
 	k, err := h.ended(run)
 	if err != nil {
 		return Delivery{}, err
 	}
+	title = k.Task.Title
 	ctx = context.WithoutCancel(ctx) // a merge is not left half way
+	if k.State != RunAccepted {
+		if err := h.mergeable(ctx, k); err != nil {
+			return Delivery{}, err
+		}
+	}
 	h.folders.Lock()
 	defer h.folders.Unlock()
 	into, err := deliver.Merge(ctx, git.Run, k.Top, k.Branch, k.Into, k.Task.Title)
 	if err != nil {
+		var conflict *deliver.Conflict
+		if errors.As(err, &conflict) {
+			_ = h.change(run, func(k *kept) { k.Conflict = conflict.Files }) // the sentence has them too
+		}
 		return Delivery{}, err
 	}
-	h.workers.Clear(ctx, k.Top, k.Path)
-	err = h.change(run, func(k *kept) { k.State, k.Into = RunAccepted, into })
+	h.clear(ctx, k)
+	err = h.change(run, func(k *kept) { k.State, k.Into, k.Conflict = RunAccepted, into, nil })
+	h.acceptEarlier(ctx, k, into)
+	h.wake() // work that waits for this one can start
+	h.happened(about{what: "merge", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
 		err = fmt.Errorf("The work is in your branch %s now, but the list of runs could not be saved and does not show it.", into)
 	}
@@ -61,6 +89,10 @@ func (h *Head) Accept(ctx context.Context, run string) (Delivery, error) {
 
 // Decline leaves the user's branch as it is. The run's branch is kept and named.
 func (h *Head) Decline(ctx context.Context, run string) (Delivery, error) {
+	return h.decline(ctx, run, false)
+}
+
+func (h *Head) decline(ctx context.Context, run string, chat bool) (Delivery, error) {
 	k, err := h.ended(run)
 	if err != nil {
 		return Delivery{}, err
@@ -70,10 +102,52 @@ func (h *Head) Decline(ctx context.Context, run string) (Delivery, error) {
 	}
 	h.folders.Lock()
 	defer h.folders.Unlock()
-	h.workers.Clear(context.WithoutCancel(ctx), k.Top, k.Path)
+	h.clear(context.WithoutCancel(ctx), k)
 	err = h.change(run, func(k *kept) { k.State = RunDeclined })
+	h.happened(about{what: "decline", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
 		err = fmt.Errorf("The work is kept on the branch %s, but the list of runs could not be saved and does not show it.", k.Branch)
 	}
 	return Delivery{Branch: k.Branch}, err
+}
+
+// mergeable says why the work of a run is not to be merged as it is, or nothing.
+func (h *Head) mergeable(ctx context.Context, k kept) error {
+	tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
+	if err != nil {
+		return err
+	}
+	if marked := rework.Marked(ctx, git.Run, k.Top, tip, k.Solve); len(marked) > 0 {
+		return errors.New("Nothing was merged. " + marksLeft(marked))
+	}
+	if files, _, _, err := deliver.Count(ctx, git.Run, k.Top, k.Base, tip); err == nil && files == 0 {
+		return errors.New("This worker changed nothing, so there is nothing to merge.")
+	}
+	return nil
+}
+
+// clear removes the folder of a run; its branch stays.
+func (h *Head) clear(ctx context.Context, k kept) {
+	if k.Path != "" {
+		h.workers.Clear(ctx, k.Top, k.Path)
+	}
+}
+
+// acceptEarlier marks the runs that the merged one went on from: their work is in
+// the user's branch with it.
+func (h *Head) acceptEarlier(ctx context.Context, k kept, into string) {
+	tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
+	for seen := map[string]bool{k.ID: true}; err == nil && k.From != "" && !seen[k.From]; {
+		seen[k.From] = true
+		var old kept
+		if old, err = h.load(k.From); err != nil || old.State == RunAccepted || old.State == Running || old.Branch == "" {
+			return
+		}
+		if at, err := deliver.Tip(ctx, git.Run, old.Top, old.Branch); err != nil || !deliver.Has(ctx, git.Run, old.Top, at, tip) {
+			return
+		}
+		h.clear(ctx, old)
+		_ = h.change(old.ID, func(k *kept) { k.State, k.Into, k.Conflict = RunAccepted, into, nil })
+		k = old
+	}
 }

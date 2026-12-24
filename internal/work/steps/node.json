@@ -1,0 +1,5 @@
+{
+  "address": "work/steps",
+  "does": "Keeps what a worker did, short enough to be read again after a restart.",
+  "children": []
+}

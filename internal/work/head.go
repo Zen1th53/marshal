@@ -1,13 +1,16 @@
 package work
 
 import (
+	"context"
 	"embed"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/work/auto"
+	"github.com/Zen1th53/marshal/internal/work/check"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
@@ -24,10 +27,18 @@ type Head struct {
 
 	mu      sync.Mutex
 	jobs    map[string]*job
+	taken   map[string]string // the engine of each run that has a place
+	moved   chan struct{}     // closed and replaced when something changed that a run may wait for
 	closed  bool
 	wait    sync.WaitGroup
 	lock    string // the file held while this Marshal has runs, or empty
 	release func()
+
+	chat     sync.Mutex // guards the door
+	door     string     // where the tools of the chat reach this Marshal, or empty
+	shutDoor func()
+
+	runTests func(ctx context.Context, folder, command string, out io.Writer) int
 
 	records sync.Mutex // held while a record is read and written back
 	folders sync.Mutex // held while git makes or removes a folder, or merges
@@ -40,7 +51,9 @@ type Info struct {
 }
 
 // New returns the head of this branch.
-func New() *Head { return &Head{jobs: map[string]*job{}} }
+func New() *Head {
+	return &Head{jobs: map[string]*job{}, taken: map[string]string{}, moved: make(chan struct{}), runTests: check.Run}
+}
 
 // Describe returns this branch's address and its node files.
 func (h *Head) Describe() Info { return Info{Address: "work", Nodes: nodes} }
@@ -61,6 +74,7 @@ func (h *Head) Connect(n Needs) {
 // Close stops every job, waits until their work is saved and their engines have
 // ended, and takes no new ones.
 func (h *Head) Close() {
+	h.closeChat()
 	h.mu.Lock()
 	h.closed = true
 	for _, j := range h.jobs {
