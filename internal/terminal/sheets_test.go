@@ -102,7 +102,7 @@ func TestNothingConnected(t *testing.T) {
 func TestFunctions(t *testing.T) {
 	_, needs := joined()
 	streams := map[string]chan Event{"p": make(chan Event), "b": make(chan Event), "r": make(chan Event)}
-	did := make(chan string, 8)
+	did, saving := make(chan string, 8), make(chan bool)
 	run := Run{ID: "b", Task: Task{Title: "Water the beds"}, Engine: "one", Model: "large", State: RunRunning, Started: time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)}
 	runs := make(chan Run, 1)
 	runs <- run
@@ -120,7 +120,7 @@ func TestFunctions(t *testing.T) {
 		},
 		Tasks:     func() ([]Task, error) { return []Task{{ID: "1", Title: "Water the beds", Do: "Every evening"}}, nil },
 		TasksText: func() (string, error) { return "Water the beds\n", nil },
-		SaveTasks: func(text string) ([]Task, error) { did <- text; return nil, nil },
+		SaveTasks: func(text string) ([]Task, error) { saving <- true; did <- text; return nil, nil },
 		Build:     func(_ context.Context, t Task, _ Choice) <-chan Event { did <- t.ID; return streams["b"] },
 		Review:    func(_ context.Context, run string, _ Choice) <-chan Event { did <- run; return streams["r"] },
 		Runs:      func() ([]Run, error) { r := <-runs; runs <- r; return []Run{r}, nil },
@@ -137,7 +137,10 @@ func TestFunctions(t *testing.T) {
 					r.State = RunAccepted
 				}
 			})
-			return Delivery{Into: "main"}, err
+			if err != nil {
+				return Delivery{}, err
+			}
+			return Delivery{Into: "main"}, nil
 		},
 		AnswerJob: func(job, question, choice string) error { did <- job + question + choice; return nil },
 	}
@@ -170,6 +173,9 @@ func TestFunctions(t *testing.T) {
 	s.press("\rWeed")
 	s.sees("▌ Weed")
 	click("[ Save the tasks ]")
+	s.press("!") // too late for this saving, and no harm to it
+	s.sees("▌ Weed!")
+	<-saving
 	expect("Water the beds\nWeed")
 	click("Water the beds – Every evening")
 	expect("1")

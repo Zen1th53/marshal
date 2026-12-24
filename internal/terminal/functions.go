@@ -183,8 +183,9 @@ func (w *window) openTasks() {
 		if !read || p.waiting {
 			return
 		}
+		written := text.String() // it can still be written on
 		w.load(p, "", func() (func(), error) {
-			_, err := n.SaveTasks(text.String())
+			_, err := n.SaveTasks(written)
 			return func() {
 				if err == nil && w.page == p {
 					w.openBuild()

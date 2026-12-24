@@ -61,6 +61,9 @@ type window struct {
 	waiting []Candidate
 	decided map[string]bool // memories the user has decided about here
 
+	updating bool         // Marshal is being updated
+	updated  []UpdateLine // what that has said
+
 	draft  editor.Text
 	files  []File
 	notice string
@@ -82,6 +85,7 @@ func (w *window) run(ctx context.Context) {
 	w.refresh()
 	w.loadEngines()
 	w.followLook()
+	w.askLimits()
 	w.askFirstUse()
 	w.askCrashed()
 	w.askMemories()
@@ -174,11 +178,18 @@ func (w *window) refresh() {
 		if web == "" { // later only a click asks: every asking may make a new address
 			web = w.needs.WebAddress(w.ctx)
 		}
-		limits := ""
-		if w.needs.Limits != nil {
-			limits = strings.TrimSpace(w.needs.Limits(w.ctx))
-		}
-		return func() { w.project, w.web, w.limits = project, web, limits }
+		return func() { w.project, w.web = project, web }
+	})
+}
+
+// askLimits asks what is left of the limits. That may take longer than the rest.
+func (w *window) askLimits() {
+	if w.needs.Limits == nil {
+		return
+	}
+	w.later(func() func() {
+		limits := strings.TrimSpace(w.needs.Limits(w.ctx))
+		return func() { w.limits = limits }
 	})
 }
 

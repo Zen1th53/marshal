@@ -74,30 +74,28 @@ func (w *window) openChecks() {
 func (w *window) openUpdate() {
 	n := w.needs.Install
 	var found *Update
-	var lines []UpdateLine
 	var p *page
-	installing := false
 	install := func() {
-		if installing {
+		if w.updating {
 			return
 		}
-		installing, w.moved = true, w.now()
+		w.updating, w.updated, w.moved = true, nil, w.now()
 		version := found.Version
 		w.stream(func(ctx context.Context) {
 			ended := false
 			if all := n.InstallUpdate(ctx, version); all != nil {
 				for l := range all {
 					ended = ended || l.Done || l.Failed
-					w.post(func() { lines = append(lines, l) })
+					w.post(func() { w.updated = append(w.updated, l) })
 				}
 			}
 			if !ended {
-				w.post(func() { lines = append(lines, UpdateLine{Line: "The update broke off.", Failed: true}) })
+				w.post(func() { w.updated = append(w.updated, UpdateLine{Line: "The update broke off.", Failed: true}) })
 			}
 			w.post(func() {
-				installing = false
+				w.updating = false
 				if w.page != p { // the page was closed in the meantime
-					w.notice = lines[len(lines)-1].Line
+					w.notice = w.updated[len(w.updated)-1].Line
 				}
 			})
 		})
@@ -112,7 +110,7 @@ func (w *window) openUpdate() {
 		}
 		rows := words(found.Sentence, tone, 0, width)
 		over := false
-		for _, l := range lines {
+		for _, l := range w.updated {
 			tone := screen.Quiet
 			if l.Done {
 				tone, over = screen.Fine, true
@@ -121,7 +119,7 @@ func (w *window) openUpdate() {
 			}
 			rows = append(rows, words(l.Line, tone, 0, width)...)
 		}
-		if found.Newer && n.InstallUpdate != nil && !installing && !over {
+		if found.Newer && n.InstallUpdate != nil && !w.updating && !over {
 			rows = append(rows, gap(), push("Install "+found.Version, install))
 		}
 		if found.Newer && found.Page != "" {
@@ -143,8 +141,9 @@ func (w *window) openReport() {
 		if p.waiting {
 			return
 		}
+		written := text.String() // it can still be written on
 		w.load(p, "", func() (func(), error) {
-			r, err := w.needs.Install.PrepareReport(text.String())
+			r, err := w.needs.Install.PrepareReport(written)
 			if err != nil {
 				return nil, err
 			}

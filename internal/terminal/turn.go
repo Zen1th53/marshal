@@ -116,13 +116,15 @@ func (w *window) stop(k *talk) {
 		return
 	}
 	var tell func() error
+	conversation := k.conversation
 	if t.followed && k.job == nil {
 		if w.needs.StopReply == nil {
 			return
 		}
-		tell = func() error { return w.needs.StopReply(w.ctx, k.conversation) }
+		tell = func() error { return w.needs.StopReply(w.ctx, conversation) }
 	} else if k.job != nil && k.job.id != "" && w.needs.Work.StopJob != nil {
-		tell = func() error { w.needs.Work.StopJob(k.job.id); return nil }
+		id := k.job.id
+		tell = func() error { w.needs.Work.StopJob(id); return nil }
 	} else if t.followed {
 		return
 	}
@@ -403,6 +405,7 @@ func (w *window) end(k *talk, t *turn) {
 	}
 	w.setup = ""
 	w.refresh()
+	w.askLimits()
 	w.askMemories()
 	if lost && k == w.main { // the end was missed: it is saved by now
 		w.openFollowing(k.conversation, nil)
@@ -434,12 +437,15 @@ func (w *window) answerQuestion(key, choice int) {
 	}
 	q := t.asked[asked]
 	w.answered(k, t, q, choice)
-	conversation, id := k.conversation, q.choices[choice].ID
+	conversation, id, job := k.conversation, q.choices[choice].ID, ""
+	if k.job != nil {
+		job = k.job.id
+	}
 	w.later(func() func() {
 		var err error
 		switch {
 		case k.job != nil && w.needs.Work.AnswerJob != nil:
-			err = w.needs.Work.AnswerJob(k.job.id, q.id, id)
+			err = w.needs.Work.AnswerJob(job, q.id, id)
 		case k.job != nil:
 			err = context.Canceled // nobody takes it
 		case w.needs.AnswerIn != nil:

@@ -95,7 +95,13 @@ func (w *window) askMemories() {
 			}
 			// The answer may be older than the last click.
 			all = slices.DeleteFunc(slices.Clone(all), func(c Candidate) bool { return w.decided[c.ID] })
-			if len(all) == 0 != (len(w.waiting) == 0) {
+			first := func(c []Candidate) string {
+				if len(c) == 0 {
+					return ""
+				}
+				return c[0].ID
+			}
+			if first(all) != first(w.waiting) { // another card, or none
 				w.moved = w.now()
 			}
 			w.waiting = all
@@ -137,9 +143,9 @@ func (w *window) askFirstUse() {
 	w.later(func() func() {
 		all := w.needs.Install.FirstUse(w.ctx)
 		return func() {
-			had := len(w.checks)
+			before := w.checks
 			w.checks = slices.DeleteFunc(slices.Clone(all), func(c Check) bool { return c.Ready })
-			if len(w.checks) != had {
+			if !slices.EqualFunc(before, w.checks, func(a, b Check) bool { return a.Name == b.Name }) {
 				w.moved = w.now()
 			}
 		}
@@ -151,14 +157,20 @@ func (w *window) goOnIn(folder string) {
 	if w.needs.Install.OpenFolder == nil {
 		return
 	}
+	// What is under way belongs to the folder it was begun in.
+	if w.main.turn != nil || slices.ContainsFunc(w.jobs, func(k *talk) bool { return k.turn != nil }) {
+		w.notice = "Something is still at work here. Change the folder when it has ended."
+		return
+	}
 	w.page = nil
 	w.change("Marshal cannot work in this folder.", func() (func(), error) {
 		err := w.needs.Install.OpenFolder(w.ctx, folder)
 		return func() {
 			w.show("", nil)
-			w.web, w.waiting = "", nil
+			w.web, w.waiting, w.jobs = "", nil, nil
 			w.refresh()
 			w.loadEngines()
+			w.askLimits()
 			w.askFirstUse()
 			w.askMemories()
 		}, err

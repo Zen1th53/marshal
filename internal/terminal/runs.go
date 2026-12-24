@@ -50,6 +50,7 @@ func (w *window) openRun(id string, back func()) {
 	n := w.needs.Work
 	var run *Run
 	var p *page
+	merged := false // also when only something after the merge has failed
 	list := func() {
 		w.load(p, "", func() (func(), error) {
 			all, err := n.Runs()
@@ -71,6 +72,7 @@ func (w *window) openRun(id string, back func()) {
 			w.load(p, "", func() (func(), error) {
 				d, err := do(w.ctx, id)
 				return func() {
+					merged = merged || d.Into != ""
 					if err == nil {
 						w.notice = say(d)
 						list()
@@ -116,7 +118,7 @@ func (w *window) openRun(id string, back func()) {
 					func(ctx context.Context, c Choice) <-chan Event { return n.Review(ctx, id, c) })
 			}))
 		}
-		if ended && r.State != RunAccepted && n.Accept != nil {
+		if ended && !merged && r.State != RunAccepted && n.Accept != nil {
 			into := "your branch"
 			if r.Into != "" {
 				into = r.Into
