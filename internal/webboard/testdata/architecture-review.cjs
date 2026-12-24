@@ -301,7 +301,7 @@ test('a read-only review says so', async () => {
 test('a spent link explains how to get a new one without connecting', async () => {
   const p = page({ search: '?t=fresh', refusal: {
     code: 'link-already-used',
-    text: 'For safety the page opened with this link was signed out. To get a new link, choose “open the Web Board” under Functions in Marshal’s own window.',
+    text: 'For safety the page opened with this link was signed out. To get a new link, choose “Open the Web page” under Actions in Marshal’s own window.',
   } });
   assert.equal(await p.spend(), false);
   assert.equal(p.offline.hidden, false);

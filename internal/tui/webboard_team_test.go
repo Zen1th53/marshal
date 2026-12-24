@@ -353,7 +353,7 @@ func TestBoardLinkRecoveryRequiresOwner(t *testing.T) {
 	// A new link comes from one choice in Marshal's own window, never from a
 	// typed command, and a link /api/session does not accept is 410 Gone
 	// (internal/webboard link_test.go).
-	recovery := regexp.MustCompile(`(?i)new link, choose “open the Web Board” under Functions`)
+	recovery := regexp.MustCompile(`(?i)new link, choose “Open the Web page” under Actions`)
 	try := func(method, path, bearer string, status int) string {
 		t.Helper()
 		q, _ := http.NewRequest(method, base+path, strings.NewReader("{}"))

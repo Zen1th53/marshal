@@ -26,7 +26,7 @@
   }
   function auth() { return { "Authorization": "Bearer " + token }; }
 
-  var newLinkMessage = "To get a new link, choose “open the Web Board” under Functions in Marshal’s own window.";
+  var newLinkMessage = "To get a new link, choose “Open the Web page” under Actions in Marshal’s own window.";
 
   function loseSession() {
     token = null;
@@ -1130,7 +1130,7 @@
       if (logs) consoleLogs = logs[1].mountConsoleLogsView({logs: $("console-logs"), nav}, logs[0]);
       var instance = architectureModules[1].mountConsoleArchitecture({nav: nav, map: map}, architectureModules[0], {
         get: evGet, newSettingRequest,
-        // One operation on the open review, at the Board's address for it. TEMP WEBARCH3
+        // One operation on the open review, at the Board's address for it.
         reviewAct: (path, body) => boardFetch(path, {method: "POST", headers: Object.assign(auth(), {"Content-Type": "application/json"}), credentials: "omit", cache: "no-store",
           body: JSON.stringify(body)}).then(r => r.json().catch(() => ({})).then(d => ({ok: r.ok, code: r.status, d}))),
         // One press, and the open review's Accept.

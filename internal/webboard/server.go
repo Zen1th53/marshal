@@ -355,7 +355,7 @@ func (s *Server) LinkReused() bool {
 }
 
 const (
-	newLinkText   = "To get a new link, choose “open the Web Board” under Functions in Marshal’s own window."
+	newLinkText   = "To get a new link, choose “Open the Web page” under Actions in Marshal’s own window."
 	spentLinkText = "For safety the page opened with this link was signed out. " + newLinkText
 	goneLinkText  = "This link is no longer available. " + newLinkText
 	openLinkText  = "Open the link Marshal gave you. " + newLinkText
@@ -515,7 +515,7 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-architecture.js":         {"page/console-architecture.js", "text/javascript; charset=utf-8"},
 	"/console-architecture.css":        {"page/console-architecture.css", "text/css; charset=utf-8"},
 	"/console-architecture-adapter.js": {"page/console-architecture-adapter.js", "text/javascript; charset=utf-8"},
-	"/console-architecture-review.js":  {"page/console-architecture-review.js", "text/javascript; charset=utf-8"}, // TEMP WEBARCH3
+	"/console-architecture-review.js":  {"page/console-architecture-review.js", "text/javascript; charset=utf-8"},
 
 	"/console-logs.js":         {"page/console-logs.js", "text/javascript; charset=utf-8"},
 	"/console-logs.css":        {"page/console-logs.css", "text/css; charset=utf-8"},
@@ -590,6 +590,13 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			s.serveProblem(w, q)
+			return
+		}
+		if strings.HasPrefix(q.URL.Path, reviewDoorPath) {
+			if !s.allowRead(w, q) {
+				return
+			}
+			s.serveReviewDoor(w, q)
 			return
 		}
 		if q.URL.Path == "/api/act" {

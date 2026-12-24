@@ -246,7 +246,7 @@
     return review.state;
   }
   // One request on the review, as the review keeps it. The answer is of the
-  // showroom and says so. TEMP WEBARCH3
+  // showroom and says so.
   let requests = 0;
   function reviewAsked(state, asked) {
     const find = id => state.comments.find(c => c.id === id);
@@ -275,7 +275,7 @@
     }, 2600);
     return json(state);
   }
-  // The Board's own address of the review. TEMP WEBARCH3
+  // The Board's own address of the review.
   const doorPath = "/api/architecture/review/";
   function reviewDoor(at, options) {
     if (!frame.review?.key || !scene.review) return soon({error: "No architecture review is open."}, 404);
@@ -477,7 +477,7 @@
       return soon({status: "done", text: "Done."});
     }
     if (body.action !== "cmd") return soon({status: "done", text: "Done."});
-    if (body.op === "team/architecture.open" && scene.review) { // TEMP WEBARCH3
+    if (body.op === "team/architecture.open" && scene.review) {
       frame.review = {key: scene.reads["/api/architecture/review"].body.key, readOnly: true};
       setTimeout(send, 120);
       return soon({requestId: body.requestId, status: "applied", text: "Opened."});
@@ -592,7 +592,7 @@
     if (!at.pathname.startsWith("/api/")) return network(path, options);
     if (at.pathname === "/api/events") return Promise.resolve().then(() => events(options.signal));
     if (down) return Promise.reject(new TypeError("offline"));
-    if (at.pathname.startsWith(doorPath)) return reviewDoor(at, options); // TEMP WEBARCH3
+    if (at.pathname.startsWith(doorPath)) return reviewDoor(at, options);
     const body = typeof options.body === "string" ? JSON.parse(options.body) : null;
     const kept = !body && read(at); 
     if (kept) return kept;
