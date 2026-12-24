@@ -18,6 +18,7 @@ type state struct {
 type entry struct {
 	data []byte
 	from choices.From
+	lost bool // it could not be read, so data is only the safe value
 }
 
 func (h *Head) look() (state, error) {
@@ -28,7 +29,7 @@ func (h *Head) look() (state, error) {
 		if err != nil {
 			problem = err
 		}
-		now.of[id] = entry{data, from}
+		now.of[id] = entry{data, from, err != nil}
 	}
 	return now, problem
 }
@@ -67,6 +68,7 @@ func (s state) values() Values {
 	for engine, chosen := range choices.ReadAllowed(s.of[choices.Permissions].data) {
 		put(&v.Permissions, engine, chosen.Mode)
 	}
+	v.PermissionsUnknown = s.of[choices.Permissions].lost
 	if accounts := each(choices.Accounts); len(accounts) > 0 {
 		v.Accounts = accounts
 	}

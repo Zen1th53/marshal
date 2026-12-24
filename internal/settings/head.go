@@ -235,9 +235,10 @@ func (h *Head) ResetAll() error { return h.As("").ResetAll() }
 
 // Values returns what counts now. With an error, what could not be read has its
 // default, except FileChanges, which is then "ask". No mode of an engine is safe
-// for all of them, so Permissions is then empty although one may have been chosen:
-// do not start a conversation on it without saying so. Memory, ClaudeServices and
-// Updates are then off, and the limits of workers are the usual ones.
+// for all of them, so when the choice of modes is what could not be read,
+// Permissions is empty and PermissionsUnknown is true: do not start a conversation
+// on it without saying so. Memory, ClaudeServices and Updates that could not be read
+// are off, and such limits of workers are the usual ones.
 func (h *Head) Values() (Values, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
