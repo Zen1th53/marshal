@@ -28,11 +28,11 @@ func (w *window) openStates() {
 			var left []Limit
 			var here []Reading
 			var err, err2, err3 error
+			if n.LimitList != nil { // first: only an engine that was asked says that it tells none
+				left, err2 = n.LimitList(w.ctx)
+			}
 			if n.EngineStates != nil {
 				got, err = n.EngineStates(w.ctx)
-			}
-			if n.LimitList != nil {
-				left, err2 = n.LimitList(w.ctx)
 			}
 			if n.Computer != nil {
 				here, err3 = n.Computer(w.ctx)
@@ -69,7 +69,7 @@ func (w *window) openStates() {
 	}
 	p = w.openSheet(&sheet{title: "Engines and limits", wide: true, rows: func(width int) []row {
 		var rows []row
-		told := map[string]bool{}
+		told, why := map[string]bool{}, false
 		of := func(name string) {
 			told[name] = true
 			for _, l := range limits {
@@ -90,6 +90,9 @@ func (w *window) openStates() {
 			rows = append(rows, words(s.Sentence, tone, 2, width)...)
 			rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{s.Account, s.Version}, func(s string) bool { return s == "" }), between), screen.Quiet, 2, width)...)
 			of(s.Name)
+			if none := strings.TrimSpace(s.NoLimits); none != "" && s.Usable && n.LimitList != nil && !tells(limits, s.Name) {
+				rows, why = append(rows, words(none, screen.Quiet, 2, width)...), true
+			}
 			if s.SignedOut && n.SignIn != nil {
 				r := push("Sign in to "+s.Name, func() {
 					w.openSignIn(s.Name, w.openStates, "Back to the engines", w.openStates, func() <-chan StepLine { return n.SignIn(w.ctx, s.ID) })
@@ -116,8 +119,8 @@ func (w *window) openStates() {
 				of(l.Engine)
 			}
 		}
-		if p.loads > 0 && !p.waiting && n.LimitList != nil && len(limits) == 0 {
-			rows = append(append(rows, gap()), words("No engine has told its limits yet. An engine tells them once a conversation with it is open.", screen.Quiet, 0, width)...)
+		if p.loads > 0 && !p.waiting && n.LimitList != nil && len(limits) == 0 && !why {
+			rows = append(append(rows, gap()), words("No engine has told its limits. Some tell them once a conversation with them is open, others never do.", screen.Quiet, 0, width)...)
 		}
 		if len(computer) > 0 {
 			rows = append(rows, gap(), title("This computer"))
@@ -135,6 +138,12 @@ func (w *window) openStates() {
 		return rows
 	}})
 	look()
+}
+
+// tells reports whether there is a limit of that engine. With several accounts the name of
+// the account stands behind that of the engine.
+func tells(limits []Limit, engine string) bool {
+	return slices.ContainsFunc(limits, func(l Limit) bool { return l.Engine == engine || strings.HasPrefix(l.Engine, engine+" ") })
 }
 
 // once takes away the second half of a name that says the same twice.

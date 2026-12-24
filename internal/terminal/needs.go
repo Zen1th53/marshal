@@ -209,6 +209,9 @@ type EngineState struct {
 	Version   string // of what connects Marshal with it, or ""
 	SignedOut bool   // a click on "Sign in" helps, when SignIn is there
 	Button    *CheckButton
+	// NoLimits is one plain sentence that says why LimitList has no figure of it, such as
+	// that it does not tell its limits; "" when that is not known.
+	NoLimits string
 }
 
 // SignInPlace is where a sign-in helps: the engine and, unless it is the engine's usual

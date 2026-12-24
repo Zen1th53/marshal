@@ -337,6 +337,7 @@ func (w *window) show(conversation string, past []Past) {
 	w.allowed = allowed{}
 	w.permissionFrom(past)
 	w.second, w.who, w.modes, w.heard = w.secondOf(past), Both, nil, nil
+	w.untold = false
 	w.put(conversation, past)
 	w.look(w.main)
 	w.queued, w.tokens = nil, Facts{}

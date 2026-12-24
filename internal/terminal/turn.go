@@ -294,6 +294,10 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	if e.Conversation != "" && k.job == nil {
 		k.conversation = e.Conversation
 		w.nameQueue(e.Conversation)
+		if k == w.main && w.untold {
+			w.untold = false
+			w.tellPair()
+		}
 	}
 	if e.Job != "" && k.job != nil {
 		k.job.id, k.job.told = e.Job, true
@@ -485,14 +489,11 @@ func (w *window) question(k *talk, t *turn, e Event) {
 		text, plan := askWords(e.Text, e.Plan)
 		card := w.say(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, Changes: showsChange(text), More: reasonWords(e.Reason)})
 		card.All.ID = numbered(showWhole, card.Key)
-		for i, c := range e.Choices {
-			card.Choices = append(card.Choices, screen.Button{ID: numbered(answer+strconv.Itoa(card.Key)+".", i), Label: c.Label})
-		}
-		for i, c := range e.Choices {
-			if c.saysNo() && w.takesWords(k) {
-				card.Choices = append(card.Choices, screen.Button{ID: numbered(answerWords+strconv.Itoa(card.Key)+".", i), Label: c.no() + ", and say why"})
-				break
-			}
+		if strings.TrimSpace(plan) != "" {
+			e.Choices = planChoices(e.Choices)
+			card.Choices = planButtons(card.Key, e.Choices, w.takesWords(k))
+		} else {
+			card.Choices = answerButtons(card.Key, e.Choices, w.takesWords(k))
 		}
 		at = len(t.asked)
 		t.asked, t.no = append(t.asked, questionOnCard{card.Key, e.QuestionID, e.Choices, e.At}), false
@@ -826,6 +827,10 @@ func (w *window) openWhy(key, choice int) {
 	if no == "No" {
 		button = "Say no"
 	}
+	title, label := no+", and say why", "What is it to know?"
+	if card := k.entry(key); card != nil && strings.TrimSpace(card.Plan) != "" {
+		title, label, button = "Change the plan", "What is to be different?", "Send"
+	}
 	text := t.why[key]
 	if text == nil {
 		if text = (&editor.Text{}); t.why == nil {
@@ -845,7 +850,7 @@ func (w *window) openWhy(key, choice int) {
 			w.answerQuestion(key, choice, written)
 		}
 	}
-	w.openSheet(&sheet{why: key, title: no + ", and say why", wide: true, back: w.closePage, field: text, label: "What is it to know?", enter: send,
+	w.openSheet(&sheet{why: key, title: title, wide: true, back: w.closePage, field: text, label: label, enter: send,
 		rows: func(int) []row { return []row{push(button, send)} }})
 }
 

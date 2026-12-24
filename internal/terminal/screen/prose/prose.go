@@ -3,6 +3,7 @@ package prose
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -46,6 +47,8 @@ var (
 	// What a reviewer writes for Marshal to read, also while it is still being written.
 	finding = regexp.MustCompile(`^[\s\-*]*Finding:\s*(high|medium|low)\s*(?:\|\s*([^|]*?)\s*(?:\|\s*(.*))?)?$`)
 	place   = regexp.MustCompile(`(#.*|(:\d+)+)$`) // a line in a file
+	rows    = regexp.MustCompile(`(?:#L?(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?|:(\d+)(?::\d+)?)$`)
+	number  = regexp.MustCompile(`\d+`)
 )
 
 // Lines breaks a text into its lines. Several empty lines become one.
@@ -184,8 +187,29 @@ func linked(words, target string) []Span {
 		return shown
 	}
 	shown := []Span{{Text: words, Look: File}}
+	at := lineWords(words, target)
 	if name := path.Base(place.ReplaceAllString(target, "")); name != "." && name != "/" && !strings.Contains(words, name) {
-		shown = append(shown, Span{Text: " (" + name + ")"})
+		return append(shown, Span{Text: " (" + name + at + ")"})
+	}
+	if at != "" {
+		shown = append(shown, Span{Text: at})
 	}
 	return shown
+}
+
+// lineWords says which lines of a file a link means, "" when it does not say so or its words
+// name the first one already.
+func lineWords(words, target string) string {
+	m := rows.FindStringSubmatch(target)
+	if m == nil {
+		return ""
+	}
+	first := m[1] + m[3]
+	if slices.Contains(number.FindAllString(words, -1), first) {
+		return ""
+	}
+	if m[2] == "" || m[2] == first {
+		return ", line " + first
+	}
+	return ", lines " + first + " to " + m[2]
 }

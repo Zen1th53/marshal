@@ -135,12 +135,24 @@ var toolWords = map[string]string{
 var (
 	humps    = regexp.MustCompile(`^[A-Z][a-z]+(?:[A-Z][a-z]+)+$`)
 	hump     = regexp.MustCompile(`([a-z])([A-Z])`)
-	ownPlan  = regexp.MustCompile(`^(Change|Write|Edit|Read) \S*/\.claude/plans/[^/,]+$`)
+	ownFile  = regexp.MustCompile(`^(Change|Write|Edit|Read) [^,]*/(?:\.claude/plans|` + brain + `)/([^/,]+)$`)
+	wantsOwn = regexp.MustCompile(`^(.+? wants to (?:change|write|edit|read)) [^,]*/(?:\.claude/plans|` + brain + `)/([^/,]+?)([.:]?)$`)
 	changes  = regexp.MustCompile(`^.+? wants to change .+:$`)
 	wantsUse = regexp.MustCompile(`^(.+? wants to )use "?([A-Za-z]+)"?([.:]?)$`)
 	planPart = regexp.MustCompile(`(?m)^plan: (.*)$`)
 	marks    = regexp.MustCompile(`(?:^| )#{1,6} `)
 )
+
+// brain is where Antigravity keeps the files of a conversation: its plan and its notes.
+const brain = `\.gemini/antigravity-cli/brain/[^/,]+`
+
+// ownWords says which of its own files an engine means. Where they lie is nothing to a user.
+func ownWords(path, name string) string {
+	if strings.Contains(path, "/.claude/plans/") || strings.Contains(name, "plan") {
+		return "plan"
+	}
+	return "notes"
+}
 
 // toolName is a tool in words, "" when the name is not one that an engine made up.
 func toolName(name string) string {
@@ -169,6 +181,13 @@ func askWords(text, plan string) (string, string) {
 	if strings.TrimSpace(plan) != "" { // under its first line the text can have the plan again
 		text, rest = first, ""
 	}
+	if m := wantsOwn.FindStringSubmatch(strings.TrimSpace(first)); m != nil {
+		text = m[1] + " its own " + ownWords(first, m[2]) + m[3]
+		if rest != "" {
+			text += "\n" + rest
+		}
+		return text, plan
+	}
 	m := wantsUse.FindStringSubmatch(strings.TrimSpace(first))
 	if m == nil || toolName(m[2]) == "" {
 		return text, plan
@@ -194,11 +213,11 @@ func stepWords(title string) string {
 	if words := toolName(title); words != "" {
 		return words
 	}
-	if m := ownPlan.FindStringSubmatch(title); m != nil {
+	if m := ownFile.FindStringSubmatch(title); m != nil {
 		if m[1] == "Read" {
-			return "Read its plan"
+			return "Read its " + ownWords(title, m[2])
 		}
-		return "Write down its plan"
+		return "Write down its " + ownWords(title, m[2])
 	}
 	m := shell.FindStringSubmatch(title)
 	if m == nil {

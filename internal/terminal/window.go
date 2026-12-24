@@ -121,6 +121,7 @@ type window struct {
 	modes   map[string]string // the permission modes of engines that have led it before
 	pairs   int               // how often the two models were changed here
 	telling []func() error    // those changes, on their way
+	untold  bool              // the last one was made before the conversation had an ID
 	heard   *News             // what another window chose in the meantime
 	offers  []int             // the entries with buttons that go when the two models change
 	freed   time.Time         // when Send last came back in the place of Stop

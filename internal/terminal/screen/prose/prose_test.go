@@ -4,14 +4,16 @@ import "testing"
 
 func TestWords(t *testing.T) {
 	for in, want := range map[string]string{
-		"Created [hello.txt](/home/me/p/hello.txt) with hi.":           "Created hello.txt with hi.",
-		"See [`run.go`](/p/run.go:12), [the start](/p/my dir/main.go)": "See run.go, the start (main.go)",
-		"[docs](https://example.org/a_(b)) and [x](<a b.md> \"t\")":    "docs (https://example.org/a_(b)) and x (a b.md)",
-		"[example.org](https://example.org/).":                         "example.org.",
-		"It is [hello.txt](/home/me":                                   "It is hello.txt",
-		"`[a](b)` stays, a[0](x) and [ ] too":                          "[a](b) stays, a0 (x) and [ ] too",
-		"**a** **b**, *c*, *.go and __init__.py, 2*3*4":                "a b, c, *.go and __init__.py, 2*3*4",
-		"**see [hello.txt](hello.txt)**":                               "see hello.txt",
+		"Created [hello.txt](/home/me/p/hello.txt) with hi.":            "Created hello.txt with hi.",
+		"See [`run.go`](/p/run.go:12), [the start](/p/my dir/main.go)":  "See run.go, line 12, the start (main.go)",
+		"[p/price.go](file:///p/price.go#L9-L10), [a.go:7](/p/a.go#L7)": "p/price.go, lines 9 to 10, a.go:7",
+		"[the sum](/p/price.go#L4) and [b.md](b.md#why)":                "the sum (price.go, line 4) and b.md",
+		"[docs](https://example.org/a_(b)) and [x](<a b.md> \"t\")":     "docs (https://example.org/a_(b)) and x (a b.md)",
+		"[example.org](https://example.org/).":                          "example.org.",
+		"It is [hello.txt](/home/me":                                    "It is hello.txt",
+		"`[a](b)` stays, a[0](x) and [ ] too":                           "[a](b) stays, a0 (x) and [ ] too",
+		"**a** **b**, *c*, *.go and __init__.py, 2*3*4":                 "a b, c, *.go and __init__.py, 2*3*4",
+		"**see [hello.txt](hello.txt)**":                                "see hello.txt",
 	} {
 		if got := Words(in); got != want {
 			t.Errorf("%q\n got %q\nwant %q", in, got, want)
