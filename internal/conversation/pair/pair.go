@@ -2,6 +2,7 @@ package pair
 
 import (
 	"github.com/Zen1th53/marshal/internal/conversation/pair/quiet"
+	"github.com/Zen1th53/marshal/internal/conversation/pair/refused"
 	"github.com/Zen1th53/marshal/internal/conversation/pair/told"
 )
 
@@ -16,6 +17,9 @@ func Least(modes []Mode) (id string, ok bool) {
 	}
 	return quiet.Least(all)
 }
+
+// Steps follows which steps of the second were refused; see the node refused.
+type Steps struct{ refused.Steps }
 
 // Model is one of the two, by its titles for the screen.
 type Model struct{ Engine, Name string }
@@ -57,6 +61,22 @@ func Role(lead Model) string { return told.Role(lead.Whole()) }
 
 // Reminder goes with each later message to the second.
 func Reminder() string { return told.Reminder }
+
+// NotSure is what the user is told before a model of an engine is added as the second, where
+// nothing surely keeps the engine from changing something.
+func NotSure(engine string) string { return told.NotSure(engine) }
+
+// Unfit is why a model of an engine cannot be the second.
+func Unfit(engine string) string { return told.Unfit(engine) }
+
+// Wrote is why the reply of a second that changed something was ended.
+const Wrote = told.Wrote
+
+// Again goes with a message that the second had before Marshal ended by accident.
+const Again = told.Again
+
+// InMessage stands in the place of a reply that the message itself holds.
+const InMessage = told.InMessage
 
 // ActOn asks the lead to act on a reply of the second.
 func ActOn(second Model, reply string) string { return told.ActOn(second.Whole(), reply) }

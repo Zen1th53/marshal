@@ -273,7 +273,7 @@ func (r *run) addActivity(a Activity) Activity {
 			if a.Took != 0 {
 				p.Activity.Took = a.Took
 			}
-			p.Activity.State = a.State
+			p.Activity.State, p.Activity.Declined = a.State, a.Declined
 			return *p.Activity
 		}
 	}

@@ -336,6 +336,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 	if err != nil {
 		return reply.Result{Failure: err.Error()}
 	}
+	earlier = toldOnce(earlier, m)
 	origin := originOf(m, earlier)
 	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, h.resume(earlier, origin, m), func(line string) {
 		if line != "" {
@@ -400,7 +401,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 	}
 	missed := ""
 	if !introducing {
-		missed = h.missed(SeatLead, earlier, m.actsOn)
+		missed = h.missed(SeatLead, earlier)
 	}
 	front := inFront(compose.State(s.Told, work), missed, live.repeats(), m.About)
 	if !s.Noted && h.needs.Engine.Notes != nil {

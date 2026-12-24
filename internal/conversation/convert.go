@@ -68,7 +68,7 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 				Kind: kind, Text: ev.Text, On: ev.On,
 				Activity: reply.Activity{
 					ID: ev.Activity.ID, Title: ev.Activity.Title, State: toReplyState[ev.Activity.State],
-					Output: ev.Activity.Output, Cut: ev.Activity.Cut, Change: ev.Activity.Change, Took: ev.Activity.Took,
+					Output: ev.Activity.Output, Cut: ev.Activity.Cut, Change: ev.Activity.Change, Took: ev.Activity.Took, Declined: ev.Activity.Declined,
 				},
 				Question: reply.Question{ID: ev.Question.ID, Text: ev.Question.Text, Reason: ev.Question.Reason, Plan: ev.Question.Plan, At: time.Now(), Choices: convert(ev.Question.Choices, toReplyChoice)},
 				Facts: reply.Facts{
@@ -105,7 +105,7 @@ func fromReply(ev reply.Event) Event {
 }
 
 func activity(a reply.Activity) Activity {
-	return Activity{ID: a.ID, Title: a.Title, State: fromReplyState[a.State], Output: a.Output, Cut: a.Cut, Change: a.Change, Took: a.Took}
+	return Activity{ID: a.ID, Title: a.Title, State: fromReplyState[a.State], Output: a.Output, Cut: a.Cut, Change: a.Change, Took: a.Took, Declined: a.Declined}
 }
 
 func steps(all []reply.Step) []Step {

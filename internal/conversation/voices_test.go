@@ -126,8 +126,9 @@ func TestAnotherEngineAnswersWhereOneIsNotThere(t *testing.T) {
 func TestNobodyThinksWhileTheLimitIsWaitedFor(t *testing.T) {
 	s := newStage()
 	h := quick(Needs{Engine: s.Engine, Store: memoryStore()})
+	h.spare = -time.Hour // waiting is offered, however slow this computer is, and is over at once
 	events := h.Take(context.Background(), Message{Text: "one"})
-	s.ends <- Event{Kind: Failed, Text: "Limit.", Limit: &Limit{Until: time.Now().Add(200 * time.Millisecond)}}
+	s.ends <- Event{Kind: Failed, Text: "Limit.", Limit: &Limit{Until: time.Now().Add(time.Hour)}}
 	thinking := false
 	read := func(end EventKind) (last Event) {
 		for last.Kind != end {

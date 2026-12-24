@@ -87,7 +87,7 @@ func TestModeThatMovesBetweenRepliesIsToldAndStays(t *testing.T) {
 	}
 	s.ends <- Event{Kind: Finished}
 	rest(t, events)
-	eventually(t, "the turn is over", func() bool { _, runs := h.Follow(context.Background(), id); return !runs })
+	free(t, h, id)
 
 	ctx, leave := context.WithCancel(context.Background())
 	defer leave()
@@ -100,7 +100,7 @@ func TestModeThatMovesBetweenRepliesIsToldAndStays(t *testing.T) {
 	events = h.Take(context.Background(), Message{Conversation: id, Text: "still"})
 	s.ends <- Event{Kind: Finished}
 	still := rest(t, events)[0].Turn
-	eventually(t, "the turn is over", func() bool { _, runs := h.Follow(context.Background(), id); return !runs })
+	free(t, h, id)
 	if len(set) != 0 || last(t, h, id).PermissionMode != "default" {
 		t.Fatalf("after a move that was not saved: set %q", set)
 	}
@@ -229,7 +229,7 @@ func TestAnotherAccountTakesOver(t *testing.T) {
 	}
 	s.ends <- Event{Kind: Finished}
 	eventually(t, "what waited goes out", func() bool { g := last(t, h, id); return g.Text == "two" && g.State == TurnFinished })
-	eventually(t, "it is free", func() bool { _, runs := h.Follow(context.Background(), id); return !runs })
+	free(t, h, id)
 	c, err := h.Open(id)
 	must(t, err)
 	one, two := c.Turns[0], c.Turns[1]

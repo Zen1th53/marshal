@@ -277,6 +277,10 @@ type Activity struct {
 	// Change is what the activity changed in files, also when nobody was asked about it:
 	// lines that begin with "- ", "+ " or two spaces, as in Question.Text. Mostly empty.
 	Change string `json:"change,omitempty"`
+	// Declined is with ActivityFailed: it did not go wrong, but was refused. It is told of
+	// the steps of the second of two models, whose requests Marshal answers with no, and of
+	// others where the engine says so. A no of the user stands in Question.Answer.
+	Declined bool `json:"declined,omitempty"`
 	// Took is how long an ended activity ran, in nanoseconds. 0 is not known.
 	Took time.Duration `json:"took,omitempty"`
 }
@@ -414,14 +418,18 @@ type SecondReply struct {
 	Steps          []Step    `json:"steps,omitempty"`
 	Reply          []Part    `json:"reply,omitempty"`
 	State          TurnState `json:"state"`
-	CutOff         bool      `json:"cutOff,omitempty"` // Marshal itself ended before the reply did
-	EndedByMarshal bool      `json:"endedByMarshal,omitempty"`
-	EngineSession  string    `json:"engineSession,omitempty"`
-	Failure        string    `json:"failure,omitempty"`
-	Missing        bool      `json:"missing,omitempty"`
-	Button         *Button   `json:"button,omitempty"`
-	SignIn         *SignIn   `json:"signIn,omitempty"`
-	Facts          Facts     `json:"facts"`
+	// CutOff says that Marshal itself ended before the reply did. Where the lead was done,
+	// Turn.CutOff is false and this one is true, and Head.SendAgain and Head.Leave are
+	// offered all the same: the message then goes to the second alone. It is false again
+	// after one of them, and when another model or none is the second now.
+	CutOff         bool    `json:"cutOff,omitempty"`
+	EndedByMarshal bool    `json:"endedByMarshal,omitempty"`
+	EngineSession  string  `json:"engineSession,omitempty"`
+	Failure        string  `json:"failure,omitempty"`
+	Missing        bool    `json:"missing,omitempty"`
+	Button         *Button `json:"button,omitempty"`
+	SignIn         *SignIn `json:"signIn,omitempty"`
+	Facts          Facts   `json:"facts"`
 }
 
 // Summary is one line in the list of conversations.

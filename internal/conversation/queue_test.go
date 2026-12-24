@@ -60,6 +60,17 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	}
 }
 
+// free waits until no turn runs. A turn is saved a moment before that.
+func free(t *testing.T, h *Head, conversation string) {
+	t.Helper()
+	eventually(t, "it is free", func() bool {
+		ctx, leave := context.WithCancel(context.Background())
+		defer leave()
+		_, runs := h.Follow(ctx, conversation)
+		return !runs
+	})
+}
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {

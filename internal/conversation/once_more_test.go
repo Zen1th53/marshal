@@ -175,6 +175,7 @@ func TestOldestConversationsMakeRoom(t *testing.T) {
 		id := ""
 		for range 3 {
 			id = rest(t, h.Take(context.Background(), Message{Conversation: id, Text: name}))[0].Conversation
+			h.tidying.Wait() // while room is still made after one reply, the next one makes none
 		}
 		ids = append(ids, id)
 	}

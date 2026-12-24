@@ -17,7 +17,7 @@ var errNotCut = errors.New("This message was sent again or left as it is already
 
 // SendAgain sends the message of a turn with CutOff once more, before all that
 // waits. The turn has to be the last one. The engine is told that it may have
-// done a part already.
+// done a part already. Of two models only those get it whose reply was cut off.
 func (h *Head) SendAgain(conversation, turn string) error {
 	h.sending.Lock()
 	defer h.sending.Unlock()
@@ -25,10 +25,11 @@ func (h *Head) SendAgain(conversation, turn string) error {
 	if err != nil {
 		return err
 	}
-	id, err := h.wait(Message{
-		Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Engine: t.Engine, Account: t.Account, Model: t.Model,
-		Effort: t.Effort, PermissionMode: t.PermissionMode, FileChanges: t.FileChanges, Who: t.unanswered(), actsOn: t.ActsOn,
-	}, true, true)
+	m := Message{Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Who: t.unanswered(), actsOn: t.ActsOn}
+	if m.Who != SeatSecond { // otherwise the lead stays who it is now
+		m.Engine, m.Account, m.Model, m.Effort, m.PermissionMode, m.FileChanges = t.Engine, t.Account, t.Model, t.Effort, t.PermissionMode, t.FileChanges
+	}
+	id, err := h.wait(m, true, true)
 	if err != nil {
 		return err
 	}
@@ -62,8 +63,10 @@ func (h *Head) cutOff(conversation, turn string) (Turn, error) {
 	if err != nil {
 		return Turn{}, err
 	}
-	if n := len(c.Turns); n > 0 && c.Turns[n-1].ID == turn && c.Turns[n-1].CutOff {
-		return c.Turns[n-1], nil
+	if n := len(c.Turns); n > 0 && c.Turns[n-1].ID == turn {
+		if t := c.Turns[n-1]; t.CutOff || t.secondCutOff() {
+			return t, nil
+		}
 	}
 	return Turn{}, errNotCut
 }
@@ -76,6 +79,9 @@ func (h *Head) settled(conversation string, cut Turn) error {
 			return errNotCut
 		}
 		t.EndedByMarshal, t.CutOff = t.EndedByMarshal || t.CutOff, false
+		if t.SecondReply != nil {
+			t.SecondReply.CutOff = false
+		}
 		return nil
 	})
 	if err == nil {

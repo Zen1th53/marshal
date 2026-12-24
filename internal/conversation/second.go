@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -37,9 +38,9 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 	stop, end := context.WithCancelCause(stop)
 	defer end(nil)
 	result, key := h.consult(stop, end, a, m, isNew, lead)
-	var why *leftRole
-	if result.Stopped && errors.As(context.Cause(stop), &why) {
+	if why := leftIn(stop, result); why != nil {
 		result.Stopped, result.Failure = false, why.sentence
+		result.Button, result.SignIn, result.Limit, result.Missing = nil, nil, nil, false
 	}
 	if a.thinking {
 		a.tell(Event{Kind: Thinking})
@@ -94,6 +95,10 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 		work = h.needs.Work()
 	}
 	state, text := compose.State(s.Told, work), ""
+	again := ""
+	if a.live.again {
+		again = pair.Again
+	}
 	if introducing {
 		told := append(convert(m.Before, toReplySaid), said(earlier)...)
 		if origin := originOf(m, earlier); origin != nil {
@@ -106,14 +111,16 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 		}
 		known := ""
 		switch {
+		case h.needs.KnownForSecond != nil:
+			known = h.needs.KnownForSecond(m.Conversation, m.Second.Engine)
 		case h.needs.KnownFor != nil:
 			known = h.needs.KnownFor(m.Conversation, m.Second.Engine)
 		case h.needs.Known != nil:
 			known = h.needs.Known()
 		}
-		text = voice.IntroduceAs(pair.Role(leads), known, before, inFront(state, m.About), m.Text)
+		text = voice.IntroduceAs(pair.Role(leads), known, before, inFront(state, again, m.About), m.Text)
 	} else {
-		text = voice.Say(inFront(state, h.missed(SeatSecond, earlier, ""), m.About, pair.Reminder()), m.Text)
+		text = voice.Say(inFront(state, h.missed(SeatSecond, earlier), again, m.About, pair.Reminder()), m.Text)
 	}
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
@@ -133,7 +140,7 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 	}, func(ev reply.Event) { a.tell(fromReply(ev)) })
 	result.Notes = append(notes, result.Notes...)
 	key = h.used(h.seconds, m.Conversation, s, result, introducing)
-	if result.Stopped && errors.As(context.Cause(stop), new(*leftRole)) { // it is not in the mode that it was put in
+	if leftIn(stop, result) != nil { // it does not keep to what it may do
 		h.seconds.Drop(m.Conversation)
 		key = ""
 	}
@@ -141,8 +148,9 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 }
 
 // quietSession returns the session of the second model, in the mode of its engine that
-// only reads and plans. An engine that names no such mode, or does not go into it, gets no
-// message: nothing else keeps it from changing something.
+// only reads and plans. It is opened in that mode where the mode is known before. An engine
+// that names no such mode, or does not go into it, gets no message: nothing else keeps it
+// from changing something.
 func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from session.Resume) (*session.Session, error) {
 	if h.needs.Engine.Modes == nil {
 		return nil, errNoTwo
@@ -154,15 +162,25 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 			a.tell(Event{Kind: Progress, Text: line})
 		}
 	}
-	s, err := h.seconds.Get(stop, m.Conversation, choice, "", from, say)
+	first := "" // the mode to open it in
+	if h.needs.Engine.Reads != nil {
+		known := h.needs.Engine.Reads(v.Engine).Modes
+		reads, ok := least(known)
+		if len(known) > 0 && !ok {
+			h.seconds.Drop(m.Conversation)
+			return nil, errors.New(pair.Unfit(a.facts.Engine))
+		}
+		first = reads
+	}
+	s, err := h.seconds.Get(stop, m.Conversation, choice, first, from, say)
 	if err != nil {
 		return nil, err
 	}
 	now := h.needs.Engine.Modes(s.Handle)
-	mode, ok := pair.Least(convert(now.List, func(m Mode) pair.Mode { return pair.Mode(m) }))
+	mode, ok := least(now.List)
 	if !ok {
 		h.seconds.Drop(m.Conversation)
-		return nil, errors.New(a.facts.Engine + " names no permission mode in which it only reads and plans, so it cannot be the second model and was not asked.")
+		return nil, errors.New(pair.Unfit(a.facts.Engine))
 	}
 	if now.Now != mode {
 		s.Mode = "" // so that it is set, whatever was known before
@@ -179,20 +197,39 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 }
 
 // leftRole is why Marshal itself ends a reply of the second model.
-type leftRole struct{ sentence string }
+type leftRole struct {
+	sentence string
+	sure     bool // it counts also when the engine ended its reply before it could be stopped
+}
 
 func (l *leftRole) Error() string { return l.sentence }
 
+// leftIn is why a reply of the second does not count as one, or nil.
+func leftIn(stop context.Context, result reply.Result) *leftRole {
+	var why *leftRole
+	if errors.As(context.Cause(stop), &why) && (result.Stopped || why.sure) {
+		return why
+	}
+	return nil
+}
+
 // guarded lets the second model only advise. Whatever it asks is answered no without a
-// question to the user, and the reply goes on. When that is not possible, or when it leaves
-// its mode, the reply is ended. A no to a plan can make the engine write the next plan, and so on
-// without an end, so the first one is its advice and at a second one the reply is over.
+// question to the user, and the reply goes on. When that is not possible, when it leaves
+// its mode, or when a step has changed a file without asking, the reply is ended. A no to a
+// plan can make the engine write the next plan, and so on without an end, so the first one is
+// its advice and at a second one the reply is over.
 func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc, in <-chan Event) <-chan Event {
 	out := make(chan Event)
 	go func() {
 		defer close(out)
 		planned, enough := false, false
+		var steps pair.Steps
 		for ev := range in {
+			if ev.Kind == ActivityStep && ev.Activity.State == ActivityDone && ev.Activity.Change != "" {
+				out <- ev // the user sees what it did
+				end(&leftRole{sentence: pair.Wrote, sure: true})
+				continue
+			}
 			if enough {
 				if ev.Kind == Finished || ev.Kind == Failed {
 					out <- Event{Kind: Finished, Facts: ev.Facts}
@@ -202,13 +239,19 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 			switch ev.Kind {
 			case ModeChanged:
 				if ev.PermissionMode != "" && ev.PermissionMode != mode {
-					end(&leftRole{"The second model left the permission mode in which it only reads and plans, so Marshal stopped its reply."})
+					end(&leftRole{sentence: "The second model left the permission mode in which it only reads and plans, so Marshal stopped its reply.", sure: true})
 				}
 				continue
+			case ActivityStep:
+				ended := ev.Activity.State == ActivityDone || ev.Activity.State == ActivityFailed
+				declined := steps.Told(cmp.Or(ev.Activity.ID, ev.Activity.Title), ended, ev.Activity.State == ActivityFailed)
+				ev.Activity.Declined = ev.Activity.State == ActivityFailed && (ev.Activity.Declined || declined)
+			case TextPiece:
+				steps.Said()
 			case Asked:
 				if ev.Question.Plan != "" && planned {
 					enough = true
-					deaf := &leftRole{"The second model did not end its reply, so Marshal stopped it."}
+					deaf := &leftRole{sentence: "The second model did not end its reply, so Marshal stopped it."}
 					late := time.AfterFunc(h.patience, func() { end(deaf) })
 					defer late.Stop()
 					go func() { // the engine withdraws the question itself
@@ -218,6 +261,7 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 					}()
 					continue
 				}
+				steps.No()
 				no := ""
 				for _, c := range ev.Question.Choices {
 					if c.No {
@@ -230,7 +274,7 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 				}
 				go func() { // the engine may tell more before it takes the answer
 					if no == "" || h.needs.Engine.Answer == nil || h.needs.Engine.Answer(handle, ev.Question.ID, no) != nil {
-						end(&leftRole{"The second model asked for something that it may not do and could not be told no, so Marshal stopped its reply."})
+						end(&leftRole{sentence: "The second model asked for something that it may not do and could not be told no, so Marshal stopped its reply."})
 					}
 				}()
 				continue
