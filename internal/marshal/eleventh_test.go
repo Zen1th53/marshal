@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/work"
@@ -22,11 +24,13 @@ import (
 // slow is the played engine with a list of models that comes late.
 type slow struct {
 	*playedEngine
-	may chan struct{} // closed when the list may come
+	may  chan struct{} // closed when the list may come
+	asks *atomic.Int32
 }
 
 func (s slow) ModelsOf(ctx context.Context, engine, account string) (engines.Models, *engines.Failure) {
 	if engine == "claude" {
+		s.asks.Add(1)
 		select {
 		case <-s.may:
 		case <-ctx.Done():
@@ -39,7 +43,7 @@ func (s slow) ModelsOf(ctx context.Context, engine, account string) (engines.Mod
 // The page says that an engine is still asked, and its models come by themselves.
 func TestModelsComeLate(t *testing.T) {
 	alone(t)
-	e := slow{&playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9)}, make(chan struct{})}
+	e := slow{&playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9)}, make(chan struct{}), new(atomic.Int32)}
 	r := beginWith(t, e, t.TempDir(), t.TempDir())
 	defer r.close()
 	p := visit(t, r)
@@ -56,7 +60,7 @@ func TestModelsComeLate(t *testing.T) {
 // An answer of the engines that came between two looks of a window is not lost.
 func TestLateAnswerIsKept(t *testing.T) {
 	alone(t)
-	e := slow{&playedEngine{Head: engines.New()}, make(chan struct{})}
+	e := slow{&playedEngine{Head: engines.New()}, make(chan struct{}), new(atomic.Int32)}
 	r := beginWith(t, e, t.TempDir(), t.TempDir())
 	defer r.close()
 	if all, coming, err := r.offersSoon(t.Context()); err != nil || !coming || len(all) != 1 || all[0].models.Read {
@@ -67,12 +71,13 @@ func TestLateAnswerIsKept(t *testing.T) {
 	r.asked.mu.Unlock()
 	close(e.may)
 	<-done
-	e.may = nil
-	r.engines = slow{e.playedEngine, make(chan struct{})} // who asks anew waits again
+	before := e.asks.Load()
 	if all, coming, err := r.offersSoon(t.Context()); err != nil || coming || len(all) != 1 || all[0].models.Usual != "opus" {
 		t.Fatalf("the answer is lost: %+v %v %v", all, coming, err)
 	}
-	r.engines = e.playedEngine
+	if now := e.asks.Load(); now != before {
+		t.Fatalf("asked anew: %d times, then %d", before, now)
+	}
 }
 
 // builder asks before it does a task, and its reviewer waits until it is let go on.
@@ -180,6 +185,55 @@ func (p *page) workAsks(title string) (job, question string) {
 		return question != ""
 	})
 	return job, question
+}
+
+// Work that is sent back goes to the model that did it, by its ID, although the page
+// knows it by its name.
+func TestSentBackToItsModel(t *testing.T) {
+	git, folder := gitHere(t), t.TempDir()
+	r, e := beginBuilder(t, folder, t.TempDir())
+	defer r.close()
+	repository(t, git, folder)
+	p, _ := startPage(t, r)
+	order := func() engines.Order { // of a worker; other sessions name no model
+		t.Helper()
+		for {
+			if o := next(t, e.opened); o.Model != "" {
+				return o
+			}
+		}
+	}
+	for _, with := range []map[string]any{{"engine": "claude", "model": "opus"}, {"engine": "claude", "model": "haiku"}} {
+		with["text"] = "Greet with " + with["model"].(string)
+		p.do("work", "build", with)
+		if o := order(); o.Model != with["model"] {
+			t.Fatalf("built with %q", o.Model)
+		}
+		var run string
+		p.until("the finished work", func(frame) bool {
+			all, _ := r.work.Runs()
+			run = all[0].ID
+			return len(r.work.Jobs()) == 0 && all[0].State != work.Running && all[0].Model == "Opus"
+		})
+		p.do("work", "goon", map[string]any{"id": run, "text": "Greet louder"})
+		if o := order(); o.Model != with["model"] {
+			t.Fatalf("sent back to %q instead of %q", o.Model, with["model"])
+		}
+		p.until("the end", func(frame) bool { return len(r.work.Jobs()) == 0 })
+	}
+}
+
+// An old conversation says the permission mode it is in, not the one that the settings
+// have for a new conversation.
+func TestOldConversationKeepsItsMode(t *testing.T) {
+	r, _ := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	mode := func(m string) string {
+		return r.toTerminalPast(conversation.Turn{Engine: "claude", PermissionMode: m})[0].Choice.Permission
+	}
+	if mode("") != "asks" || mode("plans") != "plans" {
+		t.Fatalf("the mode is %q and %q", mode(""), mode("plans"))
+	}
 }
 
 // Stop on the page ends a reply that was sent from the terminal window and writes already.

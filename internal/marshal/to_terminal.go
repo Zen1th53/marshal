@@ -137,7 +137,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				if isEarlier(id) { // it can only be read
 					t.ID, t.CutOff = "", false
 				}
-				past = append(past, toTerminalPast(t)...)
+				past = append(past, r.toTerminalPast(t)...)
 			}
 			return past, err
 		},
@@ -305,12 +305,13 @@ func toTerminalFacts(f conversation.Facts) terminal.Facts {
 	return terminal.Facts{Engine: f.Engine, Model: f.Model, TokensIn: f.TokensIn, TokensOut: f.TokensOut, Took: f.Duration}
 }
 
-// toTerminalPast makes the message and the reply of a turn two entries.
-func toTerminalPast(t conversation.Turn) []terminal.Past {
+// toTerminalPast makes the message and the reply of a turn two entries. A turn without a
+// permission mode was held in the one its engine starts in, whatever the settings say now.
+func (r *root) toTerminalPast(t conversation.Turn) []terminal.Past {
 	running := t.State == conversation.TurnRunning
 	asked := terminal.Past{FromUser: true, Turn: t.ID, At: t.Facts.Sent, Text: t.Text, Running: running,
 		Files:  convert(t.Files, toTerminalFile),
-		Choice: terminal.Choice{EngineID: t.Engine, ModelID: t.Model, Effort: t.Effort, Permission: t.PermissionMode}}
+		Choice: terminal.Choice{EngineID: t.Engine, ModelID: t.Model, Effort: t.Effort, Permission: cmp.Or(t.PermissionMode, r.modesOf(t.Engine).Usual)}}
 	if running {
 		return []terminal.Past{asked}
 	}

@@ -64,10 +64,10 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return web.Delivery(d), err
 		},
 		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Solve: r.conflicts(run)}), toWebWorkEvent)
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: r.fromWebAgain(run, with), Solve: r.conflicts(run)}), toWebWorkEvent)
 		},
 		GoOnAfter: func(ctx context.Context, run, note string, with web.WorkWith, at time.Time) <-chan web.WorkEvent {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Solve: r.conflicts(run), NotBefore: at}), toWebWorkEvent)
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: r.fromWebAgain(run, with), Solve: r.conflicts(run), NotBefore: at}), toWebWorkEvent)
 		},
 		TellJob: func(job, text string) error { return r.work.Say(job, text, true) }, // the windows say that the worker has it
 		ChangePlan: func(ctx context.Context, comment string, with web.WorkWith) <-chan web.WorkEvent {
@@ -215,6 +215,19 @@ func toWebReview(v *work.Review) *web.Review {
 
 func fromWebWith(w web.WorkWith) work.EngineChoice {
 	return work.EngineChoice{Engine: fromWebEngineID(w.Engine), Model: w.Model, Effort: w.Effort}
+}
+
+// fromWebAgain is who goes on with a run. The page names the one that worked on it by
+// what the run shows, and the model stands there by its name: it is ordered by its ID.
+func (r *root) fromWebAgain(run string, w web.WorkWith) work.EngineChoice {
+	out := fromWebWith(w)
+	all, _ := r.work.Runs()
+	for _, k := range all {
+		if k.ID == run && w.Engine == toWebRun(k).Engine && w.Model == k.Model {
+			out.Model = k.Ordered.Model
+		}
+	}
+	return out
 }
 
 func fromWebTask(t web.Task) work.Task {
