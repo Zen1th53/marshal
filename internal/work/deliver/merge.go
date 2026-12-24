@@ -96,6 +96,15 @@ func Has(ctx context.Context, git Git, top, commit, in string) bool {
 	return code == 0
 }
 
+// Parted is the last commit that two have in common, or empty.
+func Parted(ctx context.Context, git Git, top, one, other string) string {
+	out, _, code := git(ctx, top, "merge-base", one, other)
+	if code != 0 {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
 // Tip is the last commit of a branch.
 func Tip(ctx context.Context, git Git, top, branch string) (string, error) {
 	out, _, code := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")

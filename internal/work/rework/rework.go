@@ -20,6 +20,8 @@ type Told struct {
 	Findings []string // what a reviewer or the tests found
 	Met      bool     // the user's branch was brought in
 	Conflict []string // the files with conflicts from that
+	Own      bool     // the user's branch is in this work, now or since an earlier worker
+	Missing  []string // what an earlier worker took out of it
 }
 
 // mostReport is how much of the earlier report is passed on, in bytes.
@@ -54,6 +56,12 @@ func Brief(t Told) string {
 		say("The user's branch has moved on, and a merge of it into this branch has been begun in this folder. Both sides changed the same places in these files:\n- %s\nSolve every conflict so that both changes keep their meaning, take all conflict marks out, and see that the project still works. Do not abort the merge. You may commit it; otherwise it is committed for you.", strings.Join(t.Conflict, "\n- "))
 	} else if t.Met {
 		say("The user's branch has moved on, and its new commits have been brought into this folder.")
+	}
+	if t.Own {
+		say("What stands in the user's branch is the user's own word and newer than the task, so it counts more than the task. Every line that came from there stays as it is, also where the task asks for something else at the same place; put the work of the task beside it. Only words of the user in this message about that very place count more. Where both cannot stand, keep the user's lines and leave that part of the task out. Say at the end in plain words which lines of the user you changed or took out, and what of the task is not done because of the user's lines.")
+	}
+	if len(t.Missing) > 0 {
+		say("These lines are in the user's branch and are missing in this folder or were rewritten here. Put them back as they were, unless the user's words above say otherwise:\n- %s", strings.Join(t.Missing, "\n- "))
 	}
 	return b.String()
 }

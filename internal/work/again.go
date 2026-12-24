@@ -120,6 +120,8 @@ func (h *Head) mergeAfter(run string, r *Review, chat bool) {
 		h.followed(run, "It was not merged, because the review did not come to its end.")
 	case len(r.Findings) > 0:
 		h.followed(run, fmt.Sprintf("It was not merged, because the review found something (%d).", len(r.Findings)))
+	case h.takesOut(run):
+		h.followed(run, "It was not merged by itself, because it would take out lines that are in your branch.")
 	default:
 		if _, err := h.accept(context.Background(), run, chat); err != nil {
 			h.followed(run, err.Error())
@@ -127,6 +129,11 @@ func (h *Head) mergeAfter(run string, r *Review, chat bool) {
 		}
 		h.followed(run, "It was merged by itself, as you ordered.")
 	}
+}
+
+func (h *Head) takesOut(run string) bool {
+	k, err := h.load(run)
+	return err == nil && len(k.Dropped) > 0
 }
 
 func (h *Head) followed(run, sentence string) {

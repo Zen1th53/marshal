@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/alive"
@@ -32,6 +33,10 @@ type kept struct {
 
 	Language language.Language // of the user's order
 	Caches   bool              // its folder has caches that are to go
+
+	// The user's branch as it was brought into this work, and the commit where the two
+	// had parted; both empty when it never was.
+	Met, Since string
 }
 
 // Runs returns every run, the newest first. A run whose Marshal was cut off is
@@ -41,7 +46,7 @@ func (h *Head) Runs() ([]Run, error) {
 	if err != nil {
 		return nil, errors.New("The list of runs could not be read.")
 	}
-	runs := []Run{}
+	var all []kept
 	for _, r := range records {
 		var k kept
 		if json.Unmarshal(r.Data, &k) != nil {
@@ -53,7 +58,15 @@ func (h *Head) Runs() ([]Run, error) {
 		if k.Reviewing && h.lostReview(k) {
 			k = h.settleReview(k)
 		}
+		all = append(all, k)
+	}
+	runs, later := []Run{}, newer(all)
+	for _, k := range all {
 		h.live(&k.Run)
+		k.Ordered, k.Newer = k.Choice, later[k.ID]
+		if k.Newer == "" && (k.State == RunFinished || k.State == RunStopped || k.State == RunFailed) {
+			k.Why = strings.TrimSpace(k.Why + " " + droppedWords(k.Dropped, k.Into))
+		}
 		runs = append(runs, k.Run)
 	}
 	sort.SliceStable(runs, func(a, b int) bool { return runs[a].Started.After(runs[b].Started) })
@@ -213,6 +226,7 @@ func (h *Head) settleLost(k kept) kept {
 			k.Why += " " + err.Error()
 		}
 		h.measure(context.Background(), &k)
+		k.Dropped = h.missing(context.Background(), k)
 		k.Empty = false
 	}
 	h.save(k)

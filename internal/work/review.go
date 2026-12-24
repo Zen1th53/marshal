@@ -44,7 +44,7 @@ func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, e
 			case r != nil:
 				k.Review = r
 			case last.Stopped:
-				k.ReviewWhy = "The review was stopped."
+				k.ReviewWhy = cmp.Or(last.Text, "The review was stopped.")
 			default:
 				k.ReviewWhy = last.Text
 			}
@@ -55,6 +55,7 @@ func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, e
 		if o.Merge {
 			j.then = func() { h.mergeAfter(k.ID, r, j.chat) }
 		}
+		last.Review = r
 		return last
 	})
 }
@@ -68,7 +69,11 @@ func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice) 
 	if spoken == (language.Language{}) && !k.Brought { // a run of an earlier version
 		spoken = h.languageOf(k.Task)
 	}
-	return h.look(ctx, j, k.Top, k.Sub, k.Base, tip, k.Task, spoken, choice)
+	task := k.Task
+	if len(k.Dropped) > 0 {
+		task.Do += "\n(Beside the task: this work also takes out or rewrites these lines, which are in the user's branch. Say whether something of the user's is lost by that.\n- " + strings.Join(droppedLines(k.Dropped), "\n- ") + ")"
+	}
+	return h.look(ctx, j, k.Top, k.Sub, k.Base, tip, task, spoken, choice)
 }
 
 // look lets a new session look at what is between two commits. The review is nil
@@ -119,7 +124,7 @@ func (h *Head) look(ctx context.Context, j *job, top, sub, from, to string, t Ta
 
 // found reads a reviewer's answer.
 func (h *Head) found(answer string, choice EngineChoice, last Event, named []plain.Folder) *Review {
-	r := &Review{Engine: cmp.Or(last.Facts.Engine, choice.Engine), Model: cmp.Or(last.Facts.Model, choice.Model), At: time.Now(), Findings: []Finding{}}
+	r := &Review{EngineID: choice.Engine, Engine: cmp.Or(last.Facts.Engine, choice.Engine), Model: cmp.Or(last.Facts.Model, choice.Model), At: time.Now(), Findings: []Finding{}}
 	for _, f := range review.Read(answer) {
 		r.Findings = append(r.Findings, Finding{Place: plain.Text(f.Place, named), Wrong: plain.Text(f.Wrong, named), Serious: f.Serious})
 	}

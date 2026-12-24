@@ -159,6 +159,7 @@ func (h *Head) ReviewChanges(ctx context.Context, s Source, order string, engine
 		if h.saveJSON(lookKind, j.id, ReviewedChanges{Source: s, Review: *r}) != nil {
 			return Event{Kind: Failed, Text: "The review could not be saved."}
 		}
+		last.Review = r
 		return last
 	})
 }

@@ -92,8 +92,13 @@ func TestWhatAnEngineTells(t *testing.T) {
 			lists = append(lists, e.Steps)
 		case e.Kind == ActivityStep && e.Activity.ID == "c":
 			got = e.Activity
-		case e.Kind == Asked && !reflect.DeepEqual(e.Question, question):
-			t.Errorf("%+v", e.Question)
+		case e.Kind == Asked:
+			if time.Since(e.Question.At) > time.Minute {
+				t.Errorf("asked at %v", e.Question.At)
+			}
+			if e.Question.At = question.At; !reflect.DeepEqual(e.Question, question) {
+				t.Errorf("%+v", e.Question)
+			}
 		}
 	}
 	want := [][]Step{{{"Look for tests", ActivityStarted}}, {{"Look for tests", ActivityDone}}}

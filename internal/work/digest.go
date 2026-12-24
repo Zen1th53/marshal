@@ -107,6 +107,9 @@ func (h *Head) Digest() (string, error) {
 }
 
 func stateWords(r Run) string {
+	if r.Newer != "" {
+		return "an earlier version; its work is in run " + r.Newer
+	}
 	switch r.State {
 	case Running:
 		if r.Waits != "" {
