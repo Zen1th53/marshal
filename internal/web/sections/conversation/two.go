@@ -136,10 +136,16 @@ func (c *Chat) keptSecond(r *turn, k Turn) {
 // has said what becomes of its message.
 func (k Turn) undecided() bool { return k.CutOff || k.Second != nil && k.Second.CutOff }
 
-// cutsSecond reports whether only the reply of the second is undecided. It needs mu.
-func (t *talk) cutsSecond() bool {
-	r := t.last()
-	return r != nil && t.cutOff == r.kept && !r.absent && r.state == "complete" && r.second != nil && r.second.state == "interrupted"
+// cutsLead reports whether the reply of the lead is undecided. CutOff can stand for either
+// of the two; then a lead that Marshal did not end came to its own end.
+func (k Turn) cutsLead() bool {
+	return k.CutOff && (k.EndedByMarshal || k.Second == nil || !k.Second.CutOff)
+}
+
+// cutsSecond reports whether only the reply of the second is undecided, so that the
+// message goes to it alone when it is sent again.
+func (k Turn) cutsSecond() bool {
+	return k.Who == Both && k.Second != nil && k.Second.CutOff && !k.cutsLead()
 }
 
 // secondOfTurn takes over who answered beside the lead in a kept turn.

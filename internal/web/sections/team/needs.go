@@ -12,6 +12,11 @@ type Needs struct {
 	// are not on this computer. It is asked when the window opens and after a
 	// sign-in, so it may take seconds but must not start work.
 	Engines func(ctx context.Context) ([]Engine, error)
+	// Changed tells when something else than this window has changed how an engine stands
+	// or what an account has left: a sign-in in the terminal, or a reply that ended there.
+	// It must not tell of what this window asks for. Nil: the page hears that with the
+	// next reply, sign-in or change of a setting.
+	Changed func(ctx context.Context) <-chan struct{}
 	// Check looks at one engine again, for a press.
 	Check func(ctx context.Context, engine string) (Engine, error)
 	// SignIn carries out one of the Ways of an engine and returns when the user is

@@ -89,6 +89,19 @@ func TestTheSecondWasCutOff(t *testing.T) {
 		t.Errorf("it is told as if the lead had been cut off: %s", text)
 	}
 	b.calm()
+
+	// The user had stopped the lead, also when the flag of the turn stands for either.
+	c.set(func() { c.turn.State, c.turn.CutOff = web.TurnStopped, true })
+	_, p = openWith(t, needs)
+	p.tell(map[string]any{"action": "resume", "target": "kept-1"})
+	p.shows("conversation.queue.0.onlySecond", true)
+	p.shows("thread.turns.0.cut", "Stopped by you")
+	// Marshal ended both.
+	c.set(func() { c.turn.EndedByMarshal = true })
+	_, p = openWith(t, needs)
+	p.tell(map[string]any{"action": "resume", "target": "kept-1"})
+	p.shows("conversation.queue.0.onlySecond", false)
+	p.shows("thread.turns.0.cut", "Marshal was closed before the reply was done")
 }
 
 func TestAnEngineWithoutANameIsWrittenLikeOne(t *testing.T) {

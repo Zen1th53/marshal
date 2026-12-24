@@ -31,6 +31,19 @@ func TestTheOtherWindowIsHeard(t *testing.T) {
 	var drawn kept[web.Drawing]
 	needs := newOutside().needs()
 	needs.Memory.Waiting = func() ([]web.Candidate, error) { return waiting.get(), nil }
+	var reports kept[[]web.SentReport]
+	needs.Install.Sent = func(context.Context) ([]web.SentReport, error) { return reports.get(), nil }
+	// How an engine stands costs a question to it: the other window tells when to ask.
+	var account kept[string]
+	var left kept[float64]
+	told := make(chan struct{})
+	needs.Team.Engines = func(context.Context) ([]web.TeamEngine, error) {
+		return []web.TeamEngine{{ID: "claude", Installed: web.Yes, SignedIn: web.Yes, Account: account.get()}}, nil
+	}
+	needs.Team.Changed = func(context.Context) <-chan struct{} { return told }
+	needs.Limits.Limits = func(context.Context) ([]web.Account, error) {
+		return []web.Account{{Engine: "claude", Name: "a", Spans: []web.LimitSpan{{Name: "5h", Used: left.get()}}}}, nil
+	}
 	needs.Copies.List = func() ([]web.ProjectCopy, int, error) { return copies.get(), 0, nil }
 	needs.Work = web.WorkNeeds{
 		Runs:    func() ([]web.Run, error) { return runs.get(), nil },
@@ -52,6 +65,14 @@ func TestTheOtherWindowIsHeard(t *testing.T) {
 	one.State = web.RunDeclined
 	runs.set([]web.Run{one})
 	tasks.set([]web.Task{{ID: "t1", Title: "Prices"}})
+	reports.set([]web.SentReport{{At: time.Now(), About: "It stopped"}})
+	p.shows("places.install.sent.0.about", "It stopped")
+	p.shows("workers.0.leftPct", 100)
+	account.set("b…@example.org")
+	left.set(40)
+	told <- struct{}{}
+	p.shows("workers.0.leftPct", 60)
+	p.waitFor("the sign-in of the other window", func() bool { return strings.Contains(p.text("/api/board"), "b…@example.org") })
 	p.shows("places.memory.waiting.0.id", "m1")
 	p.shows("places.copies.copies.0.id", "c1")
 	p.shows("places.work.runs.0.yours", false)

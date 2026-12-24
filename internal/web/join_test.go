@@ -172,6 +172,10 @@ func TestMoreOfTheWorkOnThePage(t *testing.T) {
 	      {...run, id: "b", title: "Nothing", state: "finished", empty: true}, {...run, id: "c", title: "Older", state: "stopped", next: "a"}]}; show({work});
 	  globalThis.rowOf = name => slot.querySelectorAll(".ct-row").find(n => n.querySelector(".ct-name")?.textContent === name)`)
 	b.says(`rowOf("Waiter").textContent`, "Waits", "It waits for a free place.")
+	b.says(`slot.textContent`, "Let an engine review the plan")
+	b.run(`show({work: {...work, version: 2, usual: {...work.usual, review: {engine: "claude"}}}})`)
+	b.says(`slot.textContent`, "Let Claude review the plan", "While you choose nothing: Claude plans, Codex builds, Claude reviews.")
+	b.run(`show({work: {...work, version: 3}})`)
 	b.says(`rowOf("Clash").textContent`, "Let a worker repair it", "same places in a.go", "Tests failed", "Always Ask", "A review follows.")
 	if got := b.says(`rowOf("Nothing").textContent`, "Nothing was changed"); strings.Contains(got, "Accept") {
 		t.Errorf("work without a change can be accepted: %s", got)

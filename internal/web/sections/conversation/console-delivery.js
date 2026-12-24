@@ -273,7 +273,7 @@ function createConsoleDelivery(thread, host) {
       box.setAttribute("role", "group");
       box.setAttribute("aria-label", "Send this message again?");
       box.append(make("strong", "", "Send this message again?"), make("p", "", lost.text),
-        make("p", "cc-reason", lost.onlySecond ? "Marshal was closed before the second model was done. The lead has answered. Sent again, the message goes only to the second." :
+        make("p", "cc-reason", lost.onlySecond ? "Marshal was closed before the second model was done. Sent again, the message goes only to the second." :
           "Marshal was closed before the reply was done. The engine can have done a part of it already."));
       if (owner) {
         const answer = (what, body) => {

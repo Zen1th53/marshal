@@ -750,7 +750,7 @@ function createConsoleProvider(composer, board, sent) {
     row("Folder", known(place?.folder));
     row("Branch", known(place?.branch));
     for (const kind of Object.keys(kinds)) row(kinds[kind], pickable(kind));
-    if (f.second) row("Second model", [nameOf(f.second.provider), chosen("model", f.second), chosen("level", f.second)].filter(Boolean).join(" · ") + (engines[f.second.provider]?.advises ? ". It only advises. " + engines[f.second.provider].advises : ". It advises and changes nothing."));
+    if (f.second) row("Second model", [nameOf(f.second.provider), chosen("model", f.second), chosen("level", f.second)].filter(Boolean).join(" · ") + (!engines[f.second.provider] ? ". It only advises." : engines[f.second.provider].advises ? ". It only advises. " + engines[f.second.provider].advises : ". It advises and changes nothing."));
     const c = f.context;
     row("Context", c && c.used != null ? c.used.toLocaleString("en-US") + (c.size ? " of " + c.size.toLocaleString("en-US") : "") + " tokens" : "Not known yet.");
     const u = f.usage;

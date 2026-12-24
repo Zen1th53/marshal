@@ -93,6 +93,7 @@ type talk struct {
 	waits                 waiting.List[goods]
 	shared                []Queued // what waits in Needs.Queue
 	cutOff                string   // the kept ID of the last turn, when it was cut off
+	onlySecond            bool     // with cutOff: the lead had come to its end
 
 	second  *second // advises beside the lead; nil: one model. It is never changed, only replaced
 	who     Who     // which of the two the next message goes to; empty is both
@@ -1191,7 +1192,7 @@ func (c *Chat) read(id string) (*talk, error) {
 		c.secondOfTurn(t, k)
 		t.cutOff = ""
 		if k.undecided() && c.needs.SendAgain != nil && c.needs.Leave != nil {
-			t.cutOff = k.ID
+			t.cutOff, t.onlySecond = k.ID, k.cutsSecond()
 		}
 	}
 	t.goOn(next)
@@ -1253,7 +1254,7 @@ func (c *Chat) keptTurn(k Turn) *turn {
 	switch k.State {
 	case TurnStopped:
 		r.state, r.cut = "interrupted", "Stopped by you"
-		if k.CutOff || k.EndedByMarshal {
+		if k.cutsLead() || k.EndedByMarshal {
 			// What it took is not known: it ended with Marshal.
 			r.cut, r.untimed = endedByMarshal, true
 		}

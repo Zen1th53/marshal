@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,7 +54,8 @@ type Needs struct {
 	ReportFile func(id string) (name string, content []byte, err error)
 	SendReport func(ctx context.Context, id string) Outcome
 	// Sent are the reports that were sent, the newest first, and what became of
-	// them. Nil: they are not listed.
+	// them. It is asked every few seconds, so that a report of the terminal is seen, and
+	// has to be quick. Nil: they are not listed.
 	Sent func(ctx context.Context) ([]Sent, error)
 
 	// Crashed asks about an earlier crash, or says what became of its report, or
@@ -180,6 +182,7 @@ type Page struct {
 	changed func()
 	running sync.WaitGroup
 
+	reading           sync.Mutex // one reading of the reports at a time, so that the last one counts
 	mu                sync.Mutex
 	version           string
 	checks            []Check
@@ -219,6 +222,10 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 		p.running.Add(1)
 		go p.watchVersion()
 	}
+	if p.needs.Sent != nil {
+		p.running.Add(1)
+		go p.watchSent()
+	}
 }
 
 // watchVersion looks for a newer version without a press.
@@ -241,21 +248,51 @@ func (p *Page) watchVersion() {
 	}
 }
 
-func (p *Page) askSent() {
-	if p.needs.Sent == nil {
-		return
-	}
-	p.beside(nil, func() {
-		sent, err := p.needs.Sent(p.ctx)
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		p.sentTrouble = ""
-		if err != nil {
-			p.sentTrouble = err.Error()
+// every is how often the page looks for a report that another window has sent or kept.
+const every = 3 * time.Second
+
+func (p *Page) watchSent() {
+	defer p.running.Done()
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-p.ctx.Done():
 			return
+		case <-tick.C:
 		}
-		p.sent = sent
+		if p.readSent() {
+			p.changed()
+		}
+	}
+}
+
+func (p *Page) askSent() {
+	if p.needs.Sent != nil {
+		p.beside(nil, func() { p.readSent() })
+	}
+}
+
+// readSent reads the reports of this computer, and reports whether something is new.
+func (p *Page) readSent() bool {
+	p.reading.Lock()
+	defer p.reading.Unlock()
+	sent, err := p.needs.Sent(p.ctx)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	was := p.sentTrouble
+	p.sentTrouble = ""
+	if err != nil {
+		p.sentTrouble = err.Error()
+		return p.sentTrouble != was
+	}
+	same := was == "" && slices.EqualFunc(p.sent, sent, func(a, b Sent) bool {
+		when := a.At.Equal(b.At)
+		a.At = b.At
+		return when && a == b
 	})
+	p.sent = sent
+	return !same
 }
 
 // Wait returns when nothing of the page runs any more.

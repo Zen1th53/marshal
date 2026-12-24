@@ -130,6 +130,11 @@ export function mountConsoleView(slot, board) {
     usually.hidden = !!mind.engine || !different || ask.hidden;
     text(usually, usually.hidden ? "" : "While you choose nothing: " + of.map(([k, does]) => words(engineName(u[k].engine), modelName(u[k].model)) + " " + does).join(", ") + ".");
   }
+  // Who does a kind of work when its button is pressed now.
+  function named(kind) {
+    const w = mind.engine ? chosen() : state?.usual?.[kind];
+    return w?.engine ? words(engineName(w.engine), modelName(w.model)).replace(" · ", ", ") : "an engine";
+  }
   // Who works. Nothing chosen means the engine of the open conversation.
   function paintWho(host) {
     const ids = Object.keys(engines);
@@ -207,7 +212,7 @@ export function mountConsoleView(slot, board) {
       return {mark: found.length ? "you" : "none", name: goal.orders?.at(-1) || (any ? "The goal" : "Nothing is written down yet"), result: goal.review ? found.length ? plural(found.length, "finding") : "Plan reviewed" : "",
         why: goal.requirements ? "Always holds: " + goal.requirements : any ? "" : "What always holds, and the design, are told to everybody who plans or builds.",
         acts: [can("notes") && {text: "Write it down", quiet: true, run: () => write({id: "goal", form: "notes", action: "notes", go: "Save", empty: true, rows: [["requirements", "What always holds", goal.requirements, 4], ["design", "The design", goal.design, 8]]})},
-          can("reviewplan") && tasks && {text: reviewing ? "Reviewing the plan…" : "Let an engine review the plan", quiet: true, off: reviewing, run: b => send(b, "reviewplan", chosen())},
+          can("reviewplan") && tasks && {text: reviewing ? "Reviewing the plan…" : "Let " + named("review") + " review the plan", quiet: true, off: reviewing, run: b => send(b, "reviewplan", chosen())},
           can("forget") && any && {text: "Forget this goal", quiet: true, run: b => send(b, "forget")}].filter(Boolean),
         more: any && [goal.orders?.length && part("What was asked for", list("ct-steps", goal.orders)), goal.requirements && part("What always holds", reading(goal.requirements)), goal.design && part("The design", reading(goal.design)), goal.review && part(words("What a review of the plan found", engineName(goal.review.engine), moment(goal.review.at)), findings(found))].filter(Boolean)};
     },

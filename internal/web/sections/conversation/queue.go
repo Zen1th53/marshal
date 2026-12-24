@@ -169,7 +169,7 @@ func (c *Chat) afterEnd(t *talk, r *turn) {
 func (c *Chat) drawWaiting(t *talk) []fields {
 	out := []fields{}
 	if last := t.last(); t.cutOff != "" && last != nil {
-		out = append(out, fields{"id": t.cutOff, "text": last.prompt, "revision": 1, "state": "uncertain", "held": false, "fromMarshal": false, "onlySecond": t.cutsSecond()})
+		out = append(out, fields{"id": t.cutOff, "text": last.prompt, "revision": 1, "state": "uncertain", "held": false, "fromMarshal": false, "onlySecond": t.onlySecond})
 	}
 	for _, m := range t.shared {
 		out = append(out, fields{"id": m.ID, "text": m.Text + c.sharedAbout(t, m) + with(m.Files) + c.onlyTo(t, m.Who), "revision": m.revision(), "state": "intent", "held": m.Held, "fromMarshal": false})
