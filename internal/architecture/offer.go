@@ -288,8 +288,11 @@ const (
 // Event is one event of a reply, both of the engine's to this branch and of
 // Create's and ReadPart's to the user. The field named after the kind is set.
 type Event struct {
-	Kind     Kind
-	Text     string // KindText: a piece to append. KindFailed and KindProgress: one plain sentence
+	Kind Kind
+	// Text is a piece to append for KindText, and one plain sentence for KindFailed and
+	// KindProgress. For KindFinished it is mostly empty; it is a sentence for the user
+	// when Create ended without a new revision, because the same map was drawn again.
+	Text     string
 	Thinking Thinking
 	Activity Activity
 	Question Question
