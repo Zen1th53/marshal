@@ -1759,9 +1759,11 @@ export function architecture(root, actions = {}) {
     for (const area of areasHere()) {
       const mine = layout.nodes.filter(n => area.parts.includes(n.id));
       const pick = () => gather(area.parts, null, area);
-      for (const [i, { x, y, width, height }] of framesOf(mine, layout.nodes).entries()) {
+      const frames = framesOf(mine, layout.nodes);
+      for (const [i, { x, y, width, height }] of frames.entries()) {
         const g = shape("g", { class: "ca-group", role: "button", tabindex: i ? -1 : 0, "aria-label": "Area " + area.name });
-        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + 20 }, area.name));
+        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + 20 }, area.name + (frames.length > 1 ? " " + (i + 1) + "/" + frames.length : "")));
+        if (frames.length > 1) g.append(shape("title", {}, area.name + " is one area. It is drawn in " + frames.length + " places, because other parts stand between its own."));
         g.onclick = pick;
         g.onkeydown = event => { if (event.key !== "Enter" && event.key !== " ") return; event.preventDefault(); event.stopPropagation(); pick(); };
         svg.append(g);

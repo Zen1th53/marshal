@@ -184,8 +184,8 @@ export function mountConsoleView(slot, board) {
 
   function paintReport() {
     below.replaceChildren();
-    if (outcome) below.append(told(outcome));
-    if (!ready) return;
+    // The report is long: what came of a press is told where it was pressed.
+    if (!ready) return outcome && below.append(told(outcome));
     below.append(make("p", "cv-says", "This is all that is sent:"), fields(ready.fields), press(ready.button || "Send", b => act(b, "send", {id: ready.id}).then(d => {
       if (!d?.outcome) return;
       outcome = d.outcome;
@@ -203,6 +203,11 @@ export function mountConsoleView(slot, board) {
     // What stands on a public page is only what the user writes there.
     if (web(report.issue)) other.append(outside("Tell it in public", report.issue, "cv-act quiet"));
     below.append(other);
+    if (words.value.trim()) return outcome && below.append(told(outcome));
+    const first = make("div", "ct-acts");
+    first.append(make("p", "rp-told", "Your own words are missing. It can be sent, kept or saved when you have written what went wrong.", {role: "status"}),
+      press("Write it", () => words.focus(), "cv-act"));
+    below.append(first);
   }
 
   function paintTop() {
@@ -263,7 +268,7 @@ export function mountConsoleView(slot, board) {
     show.disabled = offline;
     sent.replaceChildren();
     if (s.sent?.length || s.sentTrouble) {
-      sent.append(make("h2", "", "What you sent"));
+      sent.append(make("h2", "", !s.sent?.length || s.sent.every(one => !one.file) ? "What you sent" : s.sent.every(one => one.file) ? "Reports kept on this computer" : "Your reports"));
       if (s.sentTrouble) sent.append(make("p", "rp-bad", s.sentTrouble));
       for (const one of s.sent || []) {
         const line = make("div", "rp-check"), said = make("div");

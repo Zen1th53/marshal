@@ -164,8 +164,8 @@
   // The Console's sections. Most are modules of their own: see
   // "the Console's sections" below.
   var consoleSections = ["chat", "architecture", "logs", "tasks", "reviews", "limits", "host", "settings",
-    "memory", "team", "activity", "report"];
-  var ownSections = ["tasks", "reviews", "settings", "memory", "team", "activity", "report"];
+    "memory", "team", "activity", "report", "guide"];
+  var ownSections = ["tasks", "reviews", "settings", "memory", "team", "activity", "report", "guide"];
   var route = {};
   function readRoute() {
     // Every section of the Console has an address, and a thing in it another:
@@ -870,10 +870,7 @@
           .then(function () { feedback("ok", "The link is copied." + says); }, function () { feedback("ok", r.d.link + says); });
       }, function () { feedback("bad", "Marshal is not answering."); });
     });
-    var docs = link("https://marshal.blackhat.uz/docs/", "Documentation");
-    docs.target = "_blank";
-    docs.rel = "noopener noreferrer";
-    menu.appendChild(docs);
+    menuButton(menu, "Documentation", function () { goSection("guide"); });
   }
   // One line when a newer Marshal is there, until it is closed.
   function updateNews(f) {

@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/computer"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
 	"github.com/Zen1th53/marshal/internal/web/sections/copies"
+	"github.com/Zen1th53/marshal/internal/web/sections/guide"
 	"github.com/Zen1th53/marshal/internal/web/sections/limits"
 	"github.com/Zen1th53/marshal/internal/web/sections/logs"
 	"github.com/Zen1th53/marshal/internal/web/sections/memory"
@@ -304,7 +305,7 @@ func (p *Pages) Close() {
 func (p *Pages) Files() []fs.FS {
 	return []fs.FS{
 		conversation.Files(), conversation.PairFiles(), box.Files(), questions.Files(), tasks.Files(), architecture.Files(),
-		memory.Files(), team.Files(), activity.Files(), logs.Files(), limits.Files(), settings.Files(), copies.Files(), report.Files(),
+		memory.Files(), team.Files(), activity.Files(), logs.Files(), limits.Files(), settings.Files(), copies.Files(), report.Files(), guide.Files(),
 	}
 }
 

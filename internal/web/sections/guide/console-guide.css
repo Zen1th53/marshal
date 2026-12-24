@@ -1,0 +1,10 @@
+/* Documentation. Headings, words and buttons are the working views' own (cv-, pl-). */
+#console-shell .gd-part { display:flex; align-items:flex-start; gap:8px 14px; padding:16px 0; border-top:1px solid var(--line); }
+#console-shell .pl-head + .pl-tools + .gd-part { margin-top:22px; }
+#console-shell .gd-part > div { flex:1; min-width:0; }
+#console-shell .cv .gd-part h2 { margin:0 0 4px; color:var(--text); font:600 15px/1.4 var(--sans); letter-spacing:-.01em; text-transform:none; }
+#console-shell .cv .gd-part p { max-width:66ch; color:var(--muted); font-size:14px; line-height:1.55; text-wrap:pretty; }
+#console-shell .gd-icon { flex:none; width:20px; height:20px; color:var(--muted); }
+#console-shell .gd-icon svg { display:block; width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+#console-shell .gd-part button[hidden] { display:none; }
+@media (max-width:719px) { #console-shell .gd-part { flex-wrap:wrap; } #console-shell .gd-part > div { flex-basis:calc(100% - 34px); } #console-shell .gd-part > button { margin-left:34px; } }
