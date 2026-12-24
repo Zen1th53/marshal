@@ -590,7 +590,7 @@ The top row shows what each provider reports, never a guess:
 
 ### Limits and resets per account
 
-In the terminal Console, press `l` in **KEYS**. On the Web, turn on **More → Advanced** and choose **Limits**. Look for the provider, plan and each reported window. For example, `5h 42% used` means you have used 42% of the five-hour allowance. `Resets 14:05 (in 1h05m)` gives the local time and countdown. The weekly window has its own reset.
+In the terminal Console, press `l` in **KEYS**. On the Web, choose **Limits** in the list of sections. Look for the provider, plan and each reported window. For example, `5h 42% used` means you have used 42% of the five-hour allowance. `Resets 14:05 (in 1h05m)` gives the local time and countdown. The weekly window has its own reset.
 
 **Updated** gives the age of the newest reading. A reading becomes stale after 30 minutes, or when the last refresh failed. A stale reading cannot confirm room to work. When a reset passes, the window says **Reset passed** and Limits says **awaiting new reading**: Marshal needs a fresh report from the provider before it can show the new balance. If several windows are exhausted, the account can come back only after the last of those windows resets. Marshal shows a return time when all those reset times are known.
 

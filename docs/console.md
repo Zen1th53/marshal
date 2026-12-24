@@ -185,7 +185,7 @@ The terminal and the Web share one saved arrangement, and it applies to all your
 
 ## Advanced
 
-Advanced adds the detailed pages to the Console. It is off by default, and the terminal and the Web share the switch. On the Web, choose **More → Advanced** and confirm. In the terminal, press `A` (capital) in KEYS.
+The Web always shows the detailed pages in its list of sections. In the terminal, Advanced adds them. It is off by default: press `A` (capital) in KEYS.
 
 | Page | On the Web | In the terminal |
 |---|---|---|
@@ -203,7 +203,7 @@ Log times are local times, and secrets are masked. You cannot switch provider ac
 
 ### Settings in the Console
 
-On the Web, with Advanced on, **Settings** shows the same settings as the Web Board's Settings page, with the current value, where it came from and when a change applies. Choosing a value applies it at once, with no separate confirmation. Text values have an **Apply** button. A locked setting says why. **Pin this value** keeps a value as yours, so that Marshal does not change it. A value that was changed outside Marshal is marked; set it again to confirm it.
+On the Web, **Settings** shows the same settings as the Web Board's Settings page, with the current value, where it came from and when a change applies. Choosing a value applies it at once, with no separate confirmation. Text values have an **Apply** button. A locked setting says why. **Pin this value** keeps a value as yours, so that Marshal does not change it. A value that was changed outside Marshal is marked; set it again to confirm it.
 
 **Backdrop** turns the dotted background of the Web Console on or off. **All settings** opens the Web Board's full page. Every setting is described in [Configuration](configuration.md#settings-reference).
 

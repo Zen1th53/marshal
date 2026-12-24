@@ -283,19 +283,7 @@
   font-size:0; background:var(--text);
   clip-path:polygon(0 100%,0 0,12% 0,50% 49%,88% 0,100% 0,100% 100%,86% 100%,86% 27%,50% 74%,14% 27%,14% 100%);
 }
-#console-shell #console-advanced {
-  flex:none; min-width:44px; background:none; border:0; font:12.5px var(--mono);
-}
-#console-shell #console-advanced:not([hidden]) { display:flex; align-items:center; justify-content:center; }
-#console-shell #console-advanced::before { width:24px; height:12px; border-radius:7px; }
-/* Once the extra views are present the switch belongs beside them. */
-#console-shell:has(#console-advanced:not([hidden])[aria-checked="true"]) #console-views .ca-nav { padding-right:130px; }
-#console-shell:has(#console-views:not([hidden]) .ca-nav:not([hidden])) #console-advanced[aria-checked="true"] {
-  position:fixed; top:0; right:4px;
-}
 @media (max-width:640px) {
   #console-shell .console-mark { display:none; }
-  #console-shell #console-advanced[aria-checked="false"] { padding-inline:4px; }
-  #console-shell #console-advanced[aria-checked="false"]::before { margin-right:5px; }
 }
 .console-compose .cp-preview { flex: none; max-width: 48px; max-height: 36px; margin-right: 8px; border-radius: 3px; }

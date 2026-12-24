@@ -285,7 +285,7 @@ function createConsoleFunctions(composer) {
       // With Auto locked nothing is left to choose, once a mode is chosen.
       if (!modeButton.hidden && !(autoLocked && mode)) item("Work mode", modeButton.textContent, () => open("mode"));
       const tools = catalog.tools?.() || [];
-      const primary = ["Runs", "Tasks", "Open diff", "Status line", "Advanced"];
+      const primary = ["Runs", "Tasks", "Open diff", "Status line"];
       function tool([label, hint, run, extra]) {
         item(label, hint, () => { dismiss(); run(); }, extra);
       }

@@ -804,10 +804,6 @@
       run: () => inConversation(() => threadSearch().open())}
   ];
 
-  // Advanced is part of the shared Console preference, so the terminal and
-  // every open Board follow one switch. The server decides; the switch shows
-  // only what a frame reports.
-  var advancedRevision;
   function consolePreferenceAction(f) {
     var settings = f && f.settingsActions;
     if (!token || !settings || !settings.console || !settings.console.preference) return;
@@ -816,45 +812,8 @@
     });
   }
 
-  // A Board without settings has nothing to save the choice in. Its viewer
-  // turns Advanced on for this page alone.
-  var advancedHere = false;
-  function hasNoSettings(f) { return !!(token && f && !f.settingsActions); }
   function consoleDisplay(f) {
-    return hasNoSettings(f) ? {preference: {advanced: advancedHere}} : f && f.settingsActions && f.settingsActions.console;
-  }
-
-  function updateConsoleAdvanced(f) {
-    var button = $("console-advanced"), connected = $("offline").hidden;
-    var capability = consolePreferenceAction(f), display = capability && f.settingsActions.console;
-    // The edit carries the preference's own revision, which can move while
-    // the action's revision stays.
-    if (commandPreview?.trigger === button && (!connected || !capability || display.revision !== advancedRevision)) {
-      closeCommandPreview();
-      if (connected) feedback("bad", "This action changed. Look it over and preview it again.");
-      else feedback("", "");
-    }
-    button.hidden = !capability && !hasNoSettings(f);
-    button.disabled = !connected;
-    if (hasNoSettings(f)) display = consoleDisplay(f);
-    button.setAttribute("aria-checked", String(!!display && display.preference.advanced === true));
-  }
-
-  function toggleConsoleAdvanced() {
-    var button = $("console-advanced"), capability = consolePreferenceAction(frame);
-    if (hasNoSettings(frame) && !button.disabled) {
-      advancedHere = !advancedHere;
-      renderConsole(frame);
-      return;
-    }
-    if (!capability || button.disabled) return;
-    var display = frame.settingsActions.console, preference = display.preference;
-    advancedRevision = display.revision;
-    var value = JSON.stringify({revision: display.revision, preference: {...preference, advanced: !preference.advanced}});
-    return previewSetting(newSettingRequest(capability, value), button, null, function (state) {
-      if (state === "submitted") button.focus();
-      previewNotRefreshed(state);
-    });
+    return f && f.settingsActions && f.settingsActions.console;
   }
 
   // These classic scripts only declare factories. Load them once, then use
@@ -979,13 +938,6 @@
     }
     else items.push(["Settings", "All settings", () => openSetting("")]);
     if (advanced && !consoleNav) items.push(["Backdrop", "Show dots", () => openSetting("console-display")]);
-    var advancedButton = $("console-advanced");
-    if (advancedButton && !consoleNav && !advancedButton.hidden && !advancedButton.disabled) {
-      items.push(["Advanced", "Show more views", function () {
-        closeConsoleMenu();
-        advancedButton.focus();
-      }]);
-    }
     for (const row of mergeChoiceRows(f.settings?.rows || [])) {
       if (row.key === "console-display") continue;
       const meta = settingMeta(row);
@@ -1260,7 +1212,7 @@
 
   function updateConsoleViews(f, current) {
     // The navigation must mark the destination before Logs returns focus.
-    var advanced = viewHere || (hasNoSettings(f) ? advancedHere : undefined);
+    var advanced = viewHere || undefined;
     consoleArchitecture.update(f, {current, advanced, accept: arvAccept && Object.assign({}, arvAccept, {pending: arvAcceptPending})});
     consoleLogs?.update(f, {current, advanced});
     if (healthView && !architectureOffline) updateConsoleHealth(f);
@@ -2118,7 +2070,6 @@
       !f.decision && !f.paused && !f.lastRun && !f.nowLine.chatPrompt && !f.nowLine.chatStartup &&
       !f.nowLine.chatQueued && !(f.marshalSays && f.marshalSays.text);
     var display = consoleDisplay(f);
-    updateConsoleAdvanced(f);
     updateConsoleStatus(f);
     updateConsoleRuns(f);
     updateConsoleConversation(offline.hidden ? f : null);
@@ -2798,9 +2749,6 @@
   }
   function commandQuestion(body) {
     if (body.op === "settings/set" && body.target.id === "console-display") {
-      var saved = frame.settingsActions?.console?.preference, next;
-      try { next = JSON.parse(body.payload.value).preference; } catch (e) { /* The server refuses a damaged edit. */ }
-      if (saved && next && next.advanced !== saved.advanced) return "Turn Advanced " + (next.advanced ? "on" : "off") + " in the Console?";
       return "Save this Console layout?";
     }
     var p = body.payload, id = body.target.id, capability = commandCapability(body);
@@ -2883,8 +2831,7 @@
     if ($("feedback")?.textContent === "Preparing confirmation…") feedback("", "");
   }
   function placeCommandPreview(preview) {
-    if ((preview.trigger && preview.trigger === $("console-advanced")) ||
-        (preview.anchor && preview.anchor === $("console-auto-dock"))) {
+    if (preview.anchor && preview.anchor === $("console-auto-dock")) {
       $("console-feedback").appendChild(preview.panel);
     } else if (preview.anchor && preview.anchor === $("console-auto") && preview.anchor.isConnected) {
       // Auto draws its buttons anew with each frame. Beside one of them the
@@ -3689,7 +3636,6 @@
     });
     watchPresses();
     setupConsoleMenu();
-    $("console-advanced").onclick = toggleConsoleAdvanced;
     rehome();
     applyRoute(false);
     // A reload keeps the view that an address opened.

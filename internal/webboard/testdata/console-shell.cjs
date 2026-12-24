@@ -144,9 +144,10 @@ test('The browser tab names what waits, else whether Marshal works', () => {
 test('The menu of the sections holds what the footer row held; the column, Settings and Save layout keep their place', () => {
   assert.doesNotMatch(html, /console-dock/);
   const row = html.slice(html.indexOf('class="console-status-row"'), html.indexOf('</main>', html.indexOf('class="console-status-row"')));
-  for (const id of ['console-status', 'console-open-runs', 'console-menu', 'console-project', 'console-advanced', 'console-edit-status']) {
+  for (const id of ['console-status', 'console-open-runs', 'console-menu', 'console-project', 'console-edit-status']) {
     assert.ok(row.includes('id="' + id + '"'), id);
   }
+  assert.doesNotMatch(html, /console-advanced/, 'the sections are always there');
   // The row itself is the mark, the mode, the limit, the theme and Runs.
   assert.doesNotMatch(html, /console-more/);
   assert.match(html, /id="console-menu" [^>]*hidden>/);

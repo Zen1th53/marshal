@@ -354,13 +354,7 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-open-runs { padding-inline:12px; }
 @media (max-width:640px) { #console-look b { display:none; } #console-look:not([hidden]), #console-open-runs { padding-inline:8px; } }
 #console-menu .command-confirm { margin:4px 10px 8px; }
-#console-advanced::before {
-  content:""; display:inline-block; width:20px; height:10px; margin-right:8px;
-  border:1px solid currentColor; border-radius:4px; box-shadow:inset 9px 0 currentColor;
-}
-#console-advanced[aria-checked="false"] { color:var(--muted); }
-#console-advanced[aria-checked="true"]::before { box-shadow:inset -9px 0 currentColor; }
-#console-edit-status, #console-advanced, #console-shell .cs-editor .cs-save button {
+#console-edit-status, #console-shell .cs-editor .cs-save button {
   min-height:44px; padding-inline:8px; color:var(--accent); font:inherit;
 }
 #console-shell .cs-save { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
