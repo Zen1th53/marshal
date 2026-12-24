@@ -165,7 +165,8 @@ const (
 // Event is one event of a reply. The engine's stream and the stream Take
 // returns both use it; an engine leaves Conversation, Turn, Stopped, EndedByMarshal,
 // Question.At and Facts.Sent empty and never sends Answered. A Failed of an engine
-// may name engine and model in Facts.
+// may name engine and model in Facts, and then the tokens and the duration too: a stopped
+// reply has used some.
 type Event struct {
 	Kind           EventKind
 	Conversation   string // set on every event of Take

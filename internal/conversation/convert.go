@@ -178,12 +178,45 @@ func toSaid(t Turn) reply.Said {
 	return reply.Said{User: strings.Join(asked, "\n"), Reply: strings.Join(answered, "\n\n")}
 }
 
-// spoken is the text of a reply, with what the user added to it.
+// planSaid is a plan that the user was asked to approve, with the answer, for an engine that
+// was not there. It is "" for any other question.
+func planSaid(q *Question) string {
+	if q == nil || q.Plan == "" {
+		return ""
+	}
+	answer := "gave no answer"
+	for _, c := range q.Choices {
+		if q.Answer != "" && c.ID == q.Answer {
+			answer = "chose \"" + c.Label + "\""
+		}
+	}
+	return "[The user was asked to approve the plan below and " + answer + ".]\n" + pair.Shorten(q.Plan)
+}
+
+// withPlans puts the plans of a reply among its texts, for an engine that goes on with it.
+func withPlans(parts []reply.Part, given func(question string) (answer, words string)) []reply.Part {
+	return convert(parts, func(p reply.Part) reply.Part {
+		if p.Question != nil {
+			q := question(*p.Question)
+			q.Answer, _ = given(q.ID)
+			if said := planSaid(&q); said != "" {
+				return reply.Part{Text: said}
+			}
+		}
+		return p
+	})
+}
+
+// spoken is the text of a reply, with what the user added to it and the plans that they were
+// asked about.
 func spoken(parts []Part) string {
 	var all []string
 	for _, p := range parts {
 		if p.Text != "" {
 			all = append(all, p.Text)
+		}
+		if said := planSaid(p.Question); said != "" {
+			all = append(all, said)
 		}
 		if p.Added != nil {
 			all = append(all, "[the user added meanwhile: "+p.Added.Text+"]")
@@ -202,6 +235,9 @@ func spokenText(body []byte) string {
 	for _, p := range t.Reply {
 		if p.Text != "" {
 			said = append(said, p.Text)
+		}
+		if p.Question != nil && p.Question.Plan != "" {
+			said = append(said, p.Question.Plan)
 		}
 		if p.Added != nil {
 			said = append(said, p.Added.Text)

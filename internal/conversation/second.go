@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/compose"
 	"github.com/Zen1th53/marshal/internal/conversation/pair"
@@ -184,13 +185,20 @@ func (l *leftRole) Error() string { return l.sentence }
 
 // guarded lets the second model only advise. Whatever it asks is answered no without a
 // question to the user, and the reply goes on. When that is not possible, or when it leaves
-// its mode, the reply is ended.
+// its mode, the reply is ended. A no to a plan can make the engine write the next plan, and so on
+// without an end, so the first one is its advice and at a second one the reply is over.
 func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc, in <-chan Event) <-chan Event {
 	out := make(chan Event)
 	go func() {
 		defer close(out)
-		plan := ""
+		planned, enough := false, false
 		for ev := range in {
+			if enough {
+				if ev.Kind == Finished || ev.Kind == Failed {
+					out <- Event{Kind: Finished, Facts: ev.Facts}
+				}
+				continue
+			}
 			switch ev.Kind {
 			case ModeChanged:
 				if ev.PermissionMode != "" && ev.PermissionMode != mode {
@@ -198,15 +206,27 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 				}
 				continue
 			case Asked:
+				if ev.Question.Plan != "" && planned {
+					enough = true
+					deaf := &leftRole{"The second model did not end its reply, so Marshal stopped it."}
+					late := time.AfterFunc(h.patience, func() { end(deaf) })
+					defer late.Stop()
+					go func() { // the engine withdraws the question itself
+						if h.needs.Engine.Cancel(handle) != nil {
+							end(deaf)
+						}
+					}()
+					continue
+				}
 				no := ""
 				for _, c := range ev.Question.Choices {
 					if c.No {
 						no = c.ID
 					}
 				}
-				if ev.Question.Plan != "" && ev.Question.Plan != plan { // its advice stands there
-					plan = ev.Question.Plan
-					out <- Event{Kind: TextPiece, Text: "\n\n" + plan + "\n\n"}
+				if ev.Question.Plan != "" { // its advice stands there
+					planned = true
+					out <- Event{Kind: TextPiece, Text: "\n\n" + ev.Question.Plan + "\n\n"}
 				}
 				go func() { // the engine may tell more before it takes the answer
 					if no == "" || h.needs.Engine.Answer == nil || h.needs.Engine.Answer(handle, ev.Question.ID, no) != nil {

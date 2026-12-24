@@ -49,6 +49,35 @@ func (v Voice) is(m Message) bool {
 	return v.Engine == m.Engine && v.Account == m.Account && v.Model == m.Model
 }
 
+// voicesOf returns what is called whenever a turn was saved. It tells every window when other
+// models answer than before: a message named them, or another engine took over in the middle.
+// Without it a window would go on naming the ones from before with its next message. No two
+// calls may run at once.
+func (h *Head) voicesOf(conversation string, isNew bool, t Turn) func(Turn) {
+	type voices struct{ lead, second Voice }
+	of := func(engine, account, model, effort string, second *Voice) (v voices) {
+		v.lead = Voice{Engine: engine, Account: account, Model: model, Effort: effort}
+		if second != nil {
+			v.second = *second
+			v.second.PermissionMode = ""
+		}
+		return v
+	}
+	told := of(t.Engine, t.Account, t.Model, t.Effort, t.Second)
+	if !isNew {
+		if c, err := h.Open(conversation); err == nil {
+			now := c.GoesOn
+			told = of(now.Engine, now.Account, now.Model, now.Effort, now.Second)
+		}
+	}
+	return func(t Turn) {
+		if now := of(t.Engine, t.Account, t.Model, t.Effort, t.Second); now != told {
+			told = now
+			h.board.Chosen(conversation)
+		}
+	}
+}
+
 // voice is the lead as a second.
 func (s Settings) voice() Voice {
 	return Voice{Engine: s.Engine, Account: s.Account, Model: s.Model, Effort: s.Effort, PermissionMode: s.PermissionMode}

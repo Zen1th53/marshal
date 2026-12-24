@@ -270,16 +270,18 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		turn.SecondReply = &SecondReply{State: TurnStopped, CutOff: true, EndedByMarshal: true, Facts: h.factsOfSecond(m.Second, live)}
 	}
 	turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Model)
+	moved := h.voicesOf(m.Conversation, isNew, turn)
 	// The message is saved before it is sent. If that fails, saving the whole
 	// turn below fails as well and the user is told there.
 	_ = h.keep(m.Conversation, turn)
-	live.saved = h.saves(m.Conversation, turn)
+	live.saved = h.saves(m.Conversation, turn, moved)
 	begun()
 	live.kept = true
 	if live.queued {
 		h.line.Gone(m.Conversation)
 	}
 	h.board.Start(m.Conversation, live.turn) // not earlier: a window that hears it opens the conversation
+	moved(turn)
 
 	var last Event
 	if m.Second != nil {
@@ -291,6 +293,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	if h.keep(m.Conversation, turn) != nil && last.Kind == Finished {
 		last = Event{Kind: Failed, Text: unsavedSentence}
 	}
+	moved(turn)
 	return last
 }
 

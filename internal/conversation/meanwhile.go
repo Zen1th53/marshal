@@ -18,12 +18,14 @@ type meanwhile struct {
 	turn Turn
 }
 
-// saves begins with a turn as it was saved first.
-func (h *Head) saves(conversation string, t Turn) *meanwhile {
+// saves begins with a turn as it was saved first. then gets each state after it was saved.
+func (h *Head) saves(conversation string, t Turn, then func(Turn)) *meanwhile {
 	return &meanwhile{turn: t, saver: reply.NewSaver(func(t Turn) {
 		if body, err := json.Marshal(t); err == nil {
 			// An error is told at the end, when the whole turn cannot be saved either.
-			_ = h.book.Renew(conversation, history.Turn{ID: t.ID, Sent: t.Facts.Sent, Body: body})
+			if h.book.Renew(conversation, history.Turn{ID: t.ID, Sent: t.Facts.Sent, Body: body}) == nil {
+				then(t)
+			}
 		}
 	})}
 }
