@@ -215,7 +215,6 @@ func (w *window) happened(e device.Event, open bool) {
 		w.leaving = true
 		return
 	case device.Click:
-		w.notice = ""
 		w.click(w.frame.At(e.X, e.Y), e)
 		return
 	case device.WheelUp, device.WheelDown:
@@ -311,6 +310,7 @@ func (w *window) click(id string, e device.Event) {
 	if w.now().Sub(last) < settles && id != actions.Quit && id != screen.Box && id != screen.Newest && id != screen.Field {
 		return
 	}
+	w.notice = "" // only by a click that counts
 	if w.page != nil {
 		w.page.keys = false
 	}
@@ -362,6 +362,9 @@ func (w *window) act(id string) {
 		w.openSettings()
 	case actions.Help:
 		w.openHelp()
+	case actions.Security:
+		// The menu goes, so a second click must not press what lay behind it.
+		w.page, w.moved, w.notice = nil, w.now(), actions.SecurityLine
 	case actions.New, actions.Conversations, actions.Engines:
 		if w.bound() {
 			w.notice = "The reply is still coming."

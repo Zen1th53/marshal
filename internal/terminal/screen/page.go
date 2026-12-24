@@ -160,6 +160,8 @@ func paintRow(c *canvas.Canvas, r Row, x, y, width int) {
 		style, id, lead = canvas.Accent, "", ""
 	case r.Off:
 		style, id = canvas.Dim, ""
+	case r.Locked:
+		style = canvas.Dim
 	}
 	if r.Mark { // the one mark for what is chosen
 		lead, style = "● ", canvas.Press

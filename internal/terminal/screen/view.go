@@ -109,6 +109,7 @@ type Row struct {
 	Button
 	Note   string
 	Off    bool // shown, but not possible now
+	Locked bool // not there yet: dimmed, and a click still arrives
 	Head   bool // a heading
 	Mark   bool // the present choice
 	Push   bool // drawn as a button

@@ -1,5 +1,5 @@
 {
   "address": "terminal/actions",
   "does": "Actions menu and next-step chips instead of slash commands.",
-  "children": []
+  "children": ["security"]
 }
