@@ -118,10 +118,10 @@
 @media (max-width:640px), (pointer:coarse) {
   #console-shell .cv :is(.cv-act,.cv-filter,.ct-copylink), #console-shell .cv .ct-diff button, .cv .ct-diff select, .cv .ct-ask .ct-field { min-height:44px; min-width:44px; }
 }
+/* Which groups there are is seen without pushing the row aside. */
+@media (max-width:719px) { #console-shell .ct-panel .pl-choices[aria-label="Show"] { flex-wrap:wrap; overflow:visible; } }
 @media (max-width:640px) {
   #console-shell .cv { padding:18px 14px 32px; }
-  /* Which groups there are is seen without pushing the row aside. */
-  #console-shell .ct-panel .pl-choices[aria-label="Show"] { flex-wrap:wrap; overflow:visible; }
   .ct-panel .ct-row::before { left:-9px; }
   #console-shell .cv .ct-toggle { column-gap:12px; }
   .cv .ct-result { grid-column:2 / -1; order:4; margin-top:3px; text-align:left; white-space:normal; }
