@@ -11,6 +11,7 @@ import (
 // by the memory branch.
 func (r *root) memoryOfTerminal() terminal.Memory {
 	return terminal.Memory{
+		WaitingChanged: r.memory.WaitingChanged,
 		Waiting: func() ([]terminal.Candidate, error) {
 			all, err := r.memory.Waiting()
 			return convert(all, func(c memory.Candidate) terminal.Candidate {

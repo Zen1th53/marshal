@@ -148,7 +148,7 @@ func (r *root) withFunctions(in <-chan conversation.Event) <-chan toldEvent {
 	go func() {
 		defer close(out)
 		for e := range in {
-			if e.Kind == conversation.Finished {
+			if e.Kind == conversation.Finished && e.Voice != conversation.SeatSecond {
 				r.talks.mu.Lock()
 				t, is := r.talks.ofConversation[e.Conversation]
 				r.talks.mu.Unlock()

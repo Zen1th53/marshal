@@ -59,6 +59,9 @@ func (r *root) engineOfConversation() conversation.Engine {
 				Engine: c.Engine, Account: r.accountHere(c.Engine, c.Account), Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume, Copy: c.ResumeCopy,
 				Tools: r.chatTools(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake,
 			}
+			if c.Advises {
+				order.Tools = r.lookupTools()
+			}
 			s, failure := r.openSession(ctx, order, true, say)
 			if failure != nil && failure.Gone { // the engine has forgotten it, so it is told again what was said
 				order.Resume, order.Copy = "", false
@@ -69,7 +72,9 @@ func (r *root) engineOfConversation() conversation.Engine {
 			}
 			t.session, t.resumed = s, order.Resume != ""
 			t.knows(cmp.Or(c.PermissionMode, r.engines.Modes(s).Now))
-			r.talks.opened(c.Conversation, c.Engine, t)
+			if !c.Advises { // the conversation's talk is the lead's, and so is its mode
+				r.talks.opened(c.Conversation, c.Engine, t)
+			}
 			return t, nil
 		},
 		SetMode: func(ctx context.Context, s conversation.Session, mode string) error {
@@ -79,6 +84,10 @@ func (r *root) engineOfConversation() conversation.Engine {
 			}
 			t.knows(mode) // when the engine took another one, the reply tells it
 			return nil
+		},
+		Modes: func(s conversation.Session) conversation.Modes {
+			now := r.engines.Modes(s.(*talk).session)
+			return conversation.Modes{Now: now.Now, List: convert(now.List, func(m engines.Mode) conversation.Mode { return conversation.Mode(m) })}
 		},
 		Notes: func(s conversation.Session) []string {
 			notes := slices.Clone(r.engines.Notes(s.(*talk).session))
@@ -149,7 +158,7 @@ func failed(f *engines.Failure) error {
 }
 
 func toFailure(f *engines.Failure) *conversation.Failure {
-	return &conversation.Failure{Text: f.Text, Button: toButton(f.Button), SignIn: toSignIn(f.Button), Limit: toLimit(f.Limit)}
+	return &conversation.Failure{Text: f.Text, Button: toButton(f.Button), SignIn: toSignIn(f.Button), Limit: toLimit(f.Limit), Missing: f.Missing}
 }
 
 func toLimit(l engines.LimitReached) *conversation.Limit {
@@ -182,7 +191,7 @@ func fromEngine(e engines.Event) conversation.Event {
 	case engines.KindActivity:
 		return conversation.Event{Kind: conversation.ActivityStep, Activity: conversation.Activity{
 			ID: e.Activity.ID, Title: e.Activity.Title, State: activityFromEngine[e.Activity.State],
-			Output: e.Activity.Output, Cut: e.Activity.Cut, Took: e.Activity.Took}}
+			Output: cmp.Or(e.Activity.Output, e.Activity.Why), Cut: e.Activity.Cut, Change: e.Activity.Change, Took: e.Activity.Took}}
 	case engines.KindQuestion:
 		return conversation.Event{Kind: conversation.Asked, Question: conversation.Question{
 			ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason, Plan: e.Question.Plan,

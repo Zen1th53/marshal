@@ -144,14 +144,20 @@ func TestKilledIsNoStop(t *testing.T) {
 	p.say(f, "Go on for ever")
 	next(t, e.begun)
 
-	// Another one finds what a killed one leaves: a reply that never came to its end.
-	r, _ := beginPlanning(t, folder, state)
+	// Another one finds what a killed one leaves: a reply that never came to its end. It gets
+	// a copy, because the first one still lives here and goes on saving its reply.
+	left := t.TempDir()
+	if err := os.CopyFS(left, os.DirFS(state)); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := beginPlanning(t, folder, left)
 	defer r.close()
 	p, f = startPage(t, r)
 	id := p.conversation(f, "sessions", "").Sessions[0].ID
 	p.conversation(f, "resume", id)
 	const ended, stopped = "Marshal was closed before the reply was done", "Stopped by you"
-	f = p.until("what ended it", rawHas(ended))
+	here := func(f frame) bool { return len(f.Thread.Turns) == 1 && rawHas(ended)(f) } // the first page says it too
+	f = p.until("what ended it", here)
 	turns, err := r.turns(id)
 	if err != nil || len(turns) != 1 || !turns[0].CutOff || strings.Contains(f.raw, stopped) {
 		t.Fatalf("not cut off: %+v %v", turns, err)
@@ -159,7 +165,7 @@ func TestKilledIsNoStop(t *testing.T) {
 	p.post("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": "arrived", "message": turns[0].ID, "request": "arrived"})
 	p, f = startPage(t, r)
 	p.conversation(f, "resume", id)
-	f = p.until("the same after the decision", rawHas(ended))
+	f = p.until("the same after the decision", here)
 	if turns, _ = r.turns(id); turns[0].CutOff || strings.Contains(f.raw, stopped) {
 		t.Fatalf("called stopped by the user, or not decided: %+v", turns)
 	}

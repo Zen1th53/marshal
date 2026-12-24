@@ -55,7 +55,8 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 	}
 	needs := web.ConversationNeeds{
 		Send: func(ctx context.Context, m web.Message) <-chan web.Event {
-			return relay(r.withFunctions(r.take(ctx, fromWebMessage(m))), one)
+			said := fromWebMessage(m)
+			return relay(r.withFunctions(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said))), one)
 		},
 		Answer:     r.conversation.Answer,
 		AnswerWith: r.conversation.AnswerWith,
@@ -65,7 +66,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			List: func(id string) ([]web.Queued, error) {
 				all, err := r.waitingIn(id)
 				return convert(all, func(w conversation.Waiting) web.Queued {
-					return web.Queued{ID: w.ID, Text: w.Text, Files: convert(w.Files, toWebFile), Held: w.Held, About: w.AboutName}
+					return web.Queued{ID: w.ID, Text: w.Text, Files: convert(w.Files, toWebFile), Held: w.Held, About: w.AboutName, Who: toWebWho[w.Who]}
 				}), err
 			},
 			Edit:    r.conversation.EditWaiting,
@@ -73,6 +74,19 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			Remove:  r.conversation.RemoveWaiting,
 			GoOn:    r.conversation.GoOn,
 			SendNow: r.conversation.SendNow,
+		},
+		Two: &web.Two{
+			Keep: func(id string, lead web.Voice, second *web.Voice) error {
+				return r.keepVoices(id, fromWebVoice(lead), fromWebSecond(second))
+			},
+			Kept: func(id string) (web.Voice, *web.Voice, bool) {
+				now, known := r.goesOn(id)
+				return web.Voice{Engine: toWebEngineID(now.Engine), Model: now.Model, Effort: now.Effort}, toWebSecond(now.Second), known
+			},
+			Stop: func(id string, who web.Who) error {
+				r.conversation.StopOne(id, fromWebWho[who])
+				return nil
+			},
 		},
 		SendAgain: r.sendAgain,
 		Leave:     r.conversation.Leave,
@@ -86,7 +100,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			if !runs {
 				return nil, false
 			}
-			return relayUntil(ctx, r.withFunctions(events), one), true
+			return relayUntil(ctx, r.withFunctions(r.eachEnd(ctx, events, false)), one), true
 		},
 		Start: func() (engine, model, effort string) {
 			start := r.start()
@@ -161,11 +175,8 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			return web.Copied{ID: c.ID, Text: c.Text, Files: convert(c.Files, toWebFile), GoesOn: toWebGoesOn(c.GoesOn)}, err
 		},
 		GoesOn: func(id string) (web.GoesOn, bool) {
-			if isEarlier(id) {
-				return web.GoesOn{}, false
-			}
-			c, err := r.conversation.Open(id)
-			return toWebGoesOn(c.GoesOn), err == nil && c.GoesOn.Engine != ""
+			now, known := r.goesOn(id)
+			return toWebGoesOn(now), known
 		},
 		Elsewhere: func(context.Context) ([]web.Talk, []string, error) {
 			all, notes := r.elsewhere()
@@ -193,6 +204,7 @@ func fromWebMessage(m web.Message) conversation.Message {
 		Conversation: m.Conversation, Text: m.Text, About: m.About, AboutName: m.AboutName,
 		Files:  convert(m.Files, func(f web.File) conversation.File { return conversation.File{Path: f.Path, Name: f.Name} }),
 		Engine: fromWebEngineID(m.Engine), Model: m.Model, Effort: m.Effort, PermissionMode: m.Mode,
+		Second: fromWebSecond(m.Second), Who: fromWebWho[m.Who],
 	}
 }
 
@@ -224,6 +236,32 @@ func fromWebEngineID(id string) string {
 		return "antigravity"
 	}
 	return id
+}
+
+var (
+	toWebWho   = map[conversation.Seat]web.Who{"": web.Both, conversation.SeatLead: web.OnlyLead, conversation.SeatSecond: web.OnlySecond}
+	fromWebWho = map[web.Who]conversation.Seat{web.Both: "", web.OnlyLead: conversation.SeatLead, web.OnlySecond: conversation.SeatSecond}
+)
+
+func fromWebVoice(v web.Voice) conversation.Voice {
+	return conversation.Voice{Engine: fromWebEngineID(v.Engine), Model: v.Model, Effort: v.Effort}
+}
+
+// fromWebSecond keeps nil. In a message it leaves the second that a conversation has: a
+// press on the page is kept at once, so the page has none only when it has not heard of it.
+func fromWebSecond(v *web.Voice) *conversation.Voice {
+	if v == nil {
+		return nil
+	}
+	second := fromWebVoice(*v)
+	return &second
+}
+
+func toWebSecond(v *conversation.Voice) *web.Voice {
+	if v == nil {
+		return nil
+	}
+	return &web.Voice{Engine: toWebEngineID(v.Engine), Model: v.Model, Effort: v.Effort}
 }
 
 func toWebGoesOn(s conversation.Settings) web.GoesOn {
@@ -279,7 +317,7 @@ func toWebEvent(e conversation.Event) web.Event {
 		Kind: toWebKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On, Mode: e.PermissionMode,
 		Activity: toWebActivity(e.Activity), Question: toWebQuestion(e.Question),
 		Facts: toWebFacts(e.Facts), Stopped: e.Stopped, EndedByMarshal: e.EndedByMarshal, Turn: e.Turn, Steps: convert(e.Steps, toWebStep), Quiet: web.Quiet(e.Quiet),
-		SignIn: toWebSignIn(e.SignIn),
+		SignIn: toWebSignIn(e.SignIn), Missing: e.Missing, Second: e.Voice == conversation.SeatSecond,
 	}
 	switch {
 	case e.Kind == conversation.AddedToTurn && e.Added != nil:
@@ -317,7 +355,7 @@ func toWebButton(b *conversation.Button) web.Button {
 }
 
 func toWebActivity(a conversation.Activity) web.Activity {
-	return web.Activity{ID: a.ID, Title: a.Title, State: toWebActivityState[a.State], Output: a.Output, Cut: a.Cut, Took: a.Took}
+	return web.Activity{ID: a.ID, Title: a.Title, State: toWebActivityState[a.State], Output: a.Output, Cut: a.Cut, Change: a.Change, Took: a.Took}
 }
 
 func toWebQuestion(q conversation.Question) web.Question {
@@ -331,14 +369,27 @@ func toWebFacts(f conversation.Facts) web.Facts {
 }
 
 func toWebTurn(t conversation.Turn) web.Turn {
-	return web.Turn{
+	out := web.Turn{
 		ID: t.ID, Text: t.Text, About: t.AboutName,
 		Files:  convert(t.Files, toWebFile),
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
-		Reply: append(convert(t.Notes, func(note string) web.Part { return web.Part{Note: note} }), convert(t.Reply, toWebPart)...),
+		Reply: toWebReply(t.Notes, t.Reply),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff, EndedByMarshal: t.EndedByMarshal,
-		SignIn: toWebSignIn(t.SignIn), Steps: convert(t.Steps, toWebStep),
+		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing, Steps: convert(t.Steps, toWebStep),
 	}
+	if t.Second != nil {
+		out.Who = toWebWho[t.Who]
+	}
+	if by, s := t.Second, t.SecondReply; by != nil && s != nil {
+		out.Second = &web.Turn{Engine: toWebEngineID(by.Engine), Model: by.Model, Effort: by.Effort,
+			Reply: toWebReply(s.Notes, s.Reply), State: toWebTurnState[s.State], Failure: s.Failure, Button: toWebButton(s.Button), SignIn: toWebSignIn(s.SignIn),
+			Missing: s.Missing, Steps: convert(s.Steps, toWebStep), Facts: toWebFacts(s.Facts), EndedByMarshal: s.EndedByMarshal}
+	}
+	return out
+}
+
+func toWebReply(notes []string, reply []conversation.Part) []web.Part {
+	return append(convert(notes, func(note string) web.Part { return web.Part{Note: note} }), convert(reply, toWebPart)...)
 }
 
 func toWebAdded(a conversation.Added) *web.AddedWords {

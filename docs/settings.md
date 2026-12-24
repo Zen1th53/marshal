@@ -10,8 +10,8 @@ history of the changes, and a way back to the default for each setting and for a
 | Setting | What it does | At first |
 |---|---|---|
 | A new conversation starts with | The engine, its model and how hard it thinks. | Marshal decides |
-| Permissions a new conversation starts with | The permission mode of each engine: what it may do without asking. **Workers, plans, reviews and the drawing of the map begin in it too.** With a mode that only reads, a worker asks at its first change. | The engine's own |
-| Tell a new conversation what the project remembers | Whether the engine gets what was kept in the memory. | Yes |
+| Permissions for new conversations and workers | The permission mode of each engine: what it may do without asking. **Workers, plans, reviews and the drawing of the map begin in it too.** With a mode that only reads, a worker asks at its first change. | The engine's own |
+| Tell a new conversation what the project remembers | Whether the engine gets what was kept in the memory. With No, new workers do not get it either. | Yes |
 | Services of your Claude account | Whether a conversation with Claude has the mail, drive and other services of your account. They can use many tokens. Workers never get them. It counts from the next conversation on. | No |
 
 ## Workers

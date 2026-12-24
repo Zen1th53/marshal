@@ -284,6 +284,9 @@ func (r *root) elsewhere() ([]project.EngineConversation, []string) {
 		c, _ := r.conversation.Open(s.ID)
 		for _, t := range c.Turns {
 			ours[toWebEngineID(t.Engine)+" "+t.EngineSession] = true // the project branch says "agy" as well
+			if t.Second != nil && t.SecondReply != nil {
+				ours[toWebEngineID(t.Second.Engine)+" "+t.SecondReply.EngineSession] = true
+			}
 		}
 	}
 	return r.opened.LookForConversations(func(engine, session string) bool { return ours[engine+" "+session] })

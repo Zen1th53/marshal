@@ -45,6 +45,17 @@ func (r *root) chatTools(conversation string) []engines.ToolServer {
 	return append(all, engines.ToolServer{Name: start.Name, Command: start.Command, Args: start.Args})
 }
 
+// lookupTools are the toolServers of the second of two models in a conversation. It only
+// advises, and an engine never asks about the tools it is given, so it gets none that
+// orders work or keeps something.
+func (r *root) lookupTools() []engines.ToolServer {
+	program, err := os.Executable()
+	if err != nil || r.mapped == nil {
+		return nil
+	}
+	return []engines.ToolServer{engines.ToolServer(r.mapped.Tools(program))}
+}
+
 // workTools are the toolServers for a session of the work branch. Its folder is mostly a copy
 // of the project, and the lookup tools read the copy.
 func (r *root) workTools(folder string) []engines.ToolServer {
