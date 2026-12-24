@@ -69,6 +69,7 @@ type window struct {
 	notice string
 	page   *page
 	picks  int       // how often an engine was chosen
+	before *picked   // the choice from before a conversation was opened
 	moved  time.Time // when buttons last came to where others were
 }
 

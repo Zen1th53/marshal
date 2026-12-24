@@ -73,10 +73,12 @@ func (w *window) send() {
 		return
 	}
 	k := w.main
-	// The model and the effort go along only as chosen. Naming the usual ones as
-	// soon as they are known would look like another choice than before.
-	m := Message{Text: strings.TrimRight(w.draft.String(), " \n"), Files: w.files, Conversation: k.conversation,
-		Engine: w.present().EngineID, Model: w.choice.ModelID, Effort: w.choice.Effort}
+	m := Message{Text: strings.TrimRight(w.draft.String(), " \n"), Files: w.files, Conversation: k.conversation}
+	// Only what was chosen goes along. Naming what is usual would look like a
+	// choice, and would move a conversation when the usual changes.
+	if w.picks > 0 {
+		m.Engine, m.Model, m.Effort = w.choice.EngineID, w.choice.ModelID, w.choice.Effort
+	}
 	entry := screen.Entry{Kind: screen.You, At: w.clock(w.now()), Text: m.Text}
 	for _, f := range m.Files {
 		entry.Files = append(entry.Files, f.Name)
@@ -196,9 +198,16 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			k.progress = strings.Join(strings.Fields(e.Text), " ")
 		}
 		return
+	case Answered:
+		at := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.id == e.QuestionID })
+		if at >= 0 && e.Answer == "" {
+			w.reopen(k, t, t.asked[at].entry)
+		} else if at >= 0 {
+			w.answered(k, t, t.asked[at], e.Answer)
+		}
+		return
 	case Context:
 		if k == w.main {
-			w.full = ""
 			if e.Used > 0 && e.Size > 0 {
 				w.full = fmt.Sprintf("context %d%%", min(max(100*e.Used/e.Size, 1), 100))
 			}
@@ -236,6 +245,10 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	case Question:
 		t.thinking = false
 		w.question(k, t, e)
+	case Note:
+		if e.Text != "" {
+			w.say(k, screen.Entry{Kind: screen.Facts, Text: e.Text})
+		}
 	case Finished:
 		t.ended, t.halted = true, e.Stopped
 		w.sayFacts(k, e.Facts)
@@ -294,13 +307,24 @@ func (w *window) question(k *talk, t *turn, e Event) {
 		}
 	}
 	if e.Answer != "" {
-		w.answered(k, t, t.asked[at], slices.IndexFunc(t.asked[at].choices, func(c QuestionChoice) bool { return c.ID == e.Answer }))
+		w.answered(k, t, t.asked[at], e.Answer)
 	}
 }
 
-// answered closes a card. choice is the place of the given one, -1 when it is not
-// among those that were offered.
-func (w *window) answered(k *talk, t *turn, q questionOnCard, choice int) {
+// reopen opens a card again, because its answer did not reach the engine.
+func (w *window) reopen(k *talk, t *turn, key int) {
+	card := k.entry(key)
+	if card == nil || card.Answer == "" {
+		return
+	}
+	w.notice = "Your answer did not arrive. The question is open again."
+	card.Answer = ""
+	card.Rev++
+	t.no, t.refused, w.moved = false, nil, w.now()
+}
+
+// answered closes a card with the choice of that ID.
+func (w *window) answered(k *talk, t *turn, q questionOnCard, given string) {
 	card := k.entry(q.entry)
 	if card == nil || card.Answer != "" {
 		return
@@ -308,11 +332,12 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, choice int) {
 	card.Answer = "Answered"
 	card.Rev++
 	w.moved = w.now()
+	choice := slices.IndexFunc(q.choices, func(c QuestionChoice) bool { return c.ID == given })
 	if choice < 0 {
 		return
 	}
 	card.Answer = cmp.Or(strings.TrimSpace(q.choices[choice].Label), card.Answer)
-	if !q.choices[choice].No {
+	if !q.choices[choice].saysNo() {
 		return
 	}
 	t.no, t.refused = true, map[int]bool{}
@@ -362,7 +387,7 @@ func (w *window) fail(k *talk, sentence string, b *Button) {
 }
 
 // press passes the click on a button that somebody else has offered on.
-func (w *window) press(b Button, then func()) {
+func (w *window) press(b Button) {
 	if w.needs.Press == nil {
 		return
 	}
@@ -371,9 +396,6 @@ func (w *window) press(b Button, then func()) {
 		return func() {
 			if say != "" {
 				w.notice = say
-			}
-			if then != nil {
-				then()
 			}
 		}
 	})
@@ -436,7 +458,7 @@ func (w *window) answerQuestion(key, choice int) {
 		return
 	}
 	q := t.asked[asked]
-	w.answered(k, t, q, choice)
+	w.answered(k, t, q, q.choices[choice].ID)
 	conversation, id, job := k.conversation, q.choices[choice].ID, ""
 	if k.job != nil {
 		job = k.job.id
@@ -454,14 +476,9 @@ func (w *window) answerQuestion(key, choice int) {
 			err = w.needs.Answer(w.ctx, q.id, id)
 		}
 		return func() {
-			card := k.entry(key)
-			if err == nil || k.turn != t || card == nil {
-				return
+			if err != nil && k.turn == t {
+				w.reopen(k, t, key)
 			}
-			w.notice = "Your answer did not arrive. The question is open again."
-			card.Answer = ""
-			card.Rev++
-			t.no, t.refused, w.moved = false, nil, w.now()
 		}
 	})
 }

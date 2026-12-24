@@ -102,6 +102,7 @@ func TestNothingConnected(t *testing.T) {
 func TestFunctions(t *testing.T) {
 	_, needs := joined()
 	streams := map[string]chan Event{"p": make(chan Event), "b": make(chan Event), "r": make(chan Event)}
+	prepared := make(chan bool, 2)
 	did, saving := make(chan string, 8), make(chan bool)
 	run := Run{ID: "b", Task: Task{Title: "Water the beds"}, Engine: "one", Model: "large", State: RunRunning, Started: time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)}
 	runs := make(chan Run, 1)
@@ -110,7 +111,8 @@ func TestFunctions(t *testing.T) {
 	needs.Work = Work{
 		Functions: func(context.Context) []Function {
 			return []Function{{ID: "plan", Name: "Plan", Does: "Splits an order into tasks.", Ready: true},
-				{ID: "build", Name: "Build", Does: "Gives a task to a worker.", Ready: true},
+				{ID: "build", Name: "Build", Does: "Gives a task to a worker.", Ready: len(prepared) > 0, Why: "There is no Git repository.",
+					Prepare: &Preparation{"Prepare this folder", "Makes a repository and a first commit."}},
 				{ID: "review", Name: "Review", Why: "No worker has finished yet."},
 				{ID: "deliver", Name: "Deliver", Does: "Merges.", Ready: true}}
 		},
@@ -120,6 +122,7 @@ func TestFunctions(t *testing.T) {
 		},
 		Tasks:     func() ([]Task, error) { return []Task{{ID: "1", Title: "Water the beds", Do: "Every evening"}}, nil },
 		TasksText: func() (string, error) { return "Water the beds\n", nil },
+		Prepare:   func(context.Context) error { prepared <- true; return nil },
 		SaveTasks: func(text string) ([]Task, error) { saving <- true; did <- text; return nil, nil },
 		Build:     func(_ context.Context, t Task, _ Choice) <-chan Event { did <- t.ID; return streams["b"] },
 		Review:    func(_ context.Context, run string, _ Choice) <-chan Event { did <- run; return streams["r"] },
@@ -159,6 +162,8 @@ func TestFunctions(t *testing.T) {
 	s.menu("Functions")
 	s.sees("No worker has finished yet.")
 	s.show("FUNCTIONS")
+	click("[ Prepare this folder ]")
+	s.loses("no Git repository")
 	click("  Plan")
 	s.sees("▌ Make the garden green") // what was written is taken over
 	click("[ Split it into tasks ]")

@@ -197,8 +197,8 @@ func newWorld(folder string) (*world, Needs) {
 		Conversations: func(_ context.Context, find string) ([]Conversation, error) {
 			var fit []Conversation
 			for _, c := range []Conversation{
-				{"c1", "Name the project's parts", time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)},
-				{"c2", "Fix the date in the report", time.Date(2025, 12, 30, 9, 41, 0, 0, time.Local)},
+				{ID: "c1", Title: "Name the project's parts", At: time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)},
+				{ID: "c2", Title: "Fix the date in the report", Note: "earlier version", At: time.Date(2025, 12, 30, 9, 41, 0, 0, time.Local)},
 			} {
 				if strings.Contains(strings.ToLower(c.Title), strings.ToLower(find)) {
 					fit = append(fit, c)
@@ -505,7 +505,7 @@ func TestMessageSaysWhereItGoes(t *testing.T) {
 	w, needs := joined()
 	s := sit(t, needs)
 	s.sees("Engine One Large Thorough")
-	s.sent(s.say(w, "first"), "", "one", "", "")
+	s.sent(s.say(w, "first"), "", "", "", "")
 	w.stream <- Event{Kind: Question, Conversation: "c9", QuestionID: "q1", Text: "Go on?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}}
 	s.sees("[ Yes ]")
 	s.pass(time.Second)
@@ -573,7 +573,7 @@ func TestAddressAndStoppedReply(t *testing.T) {
 	s.click("Fix the date in the report")
 	s.sees("Which date is wrong?")
 	s.sees("Stopped")
-	s.sent(s.say(w, "next"), "c2", "one", "", "")
+	s.sent(s.say(w, "next"), "c2", "", "", "")
 	close(w.stream)
 	s.sees("Ready")
 }

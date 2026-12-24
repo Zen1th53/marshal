@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -79,9 +80,11 @@ type Message struct {
 	Text  string
 	Files []File
 
-	Conversation  string // "" begins a new one
-	Engine        string // ID of the engine on the screen; "" while none is known
-	Model, Effort string // IDs the user has chosen; "" is what is usual
+	Conversation string // "" begins a new one
+	// IDs the user has chosen, or that the opened conversation was held with. What
+	// nobody chose is "": then the conversation goes on as in its last message, and
+	// a new one begins with what is usual.
+	Engine, Model, Effort string
 }
 
 // File is a file that goes with a message.
@@ -99,6 +102,8 @@ const (
 	Failed                         // Text is one plain sentence, and Button can be set; the last event
 	Progress                       // Text says what is done before the reply can begin; "" takes it away
 	Context                        // Used and Size: how full the engine's memory of the conversation is
+	Answered                       // QuestionID and Answer: somebody answered it; without Answer it is open again
+	Note                           // Text is one plain sentence about the engine that stays with the reply
 )
 
 // ActivityState is how far the use of a tool is.
@@ -123,7 +128,7 @@ type Event struct {
 	State        ActivityState
 	QuestionID   string
 	Choices      []QuestionChoice
-	Answer       string // ID of the choice that was given; the event can come again to tell it
+	Answer       string // ID of the choice that was given, also with a Question that is answered already
 	Facts        Facts
 	Stopped      bool    // with Finished: somebody stopped the turn
 	Used, Size   int     // tokens
@@ -141,6 +146,13 @@ type QuestionChoice struct {
 	No        bool // it says no: what the engine then leaves out is not shown as failed
 }
 
+// saysNo also takes a label that begins with the word No, for as long as nobody
+// sets No.
+func (c QuestionChoice) saysNo() bool {
+	word, _, _ := strings.Cut(strings.TrimSpace(c.Label), " ")
+	return c.No || strings.TrimRight(word, ",.;:") == "No"
+}
+
 // Facts stand under a finished reply. 0 tokens or time means not known.
 type Facts struct {
 	Engine, Model       string
@@ -152,6 +164,7 @@ type Facts struct {
 type Conversation struct {
 	ID, Title string
 	At        time.Time // of the last message
+	Note      string    // a word or two beside it, such as "earlier version"; mostly ""
 }
 
 // Past is one message of a conversation that was opened again.
@@ -163,10 +176,15 @@ type Past struct {
 	Activities []PastActivity // of a reply
 	Facts      Facts          // of a finished reply
 	Failure    string         // of a failed reply: one plain sentence
+	Button     *Button        // of a failed reply, or nil
+	Notes      []string       // of a reply: the sentences of its Note events
 	Stopped    bool           // the user stopped this reply
 	// Pieces are the reply in the order it came. With them Text and Activities
 	// are not read.
 	Pieces []PastPiece
+	// Choice, on the user's message: what it was sent with. The last one is what
+	// the next message goes to. When it is empty, that is left to Send.
+	Choice Choice
 	// Running, on the user's message: its reply is still coming. The window asks
 	// Follow for it.
 	Running bool
@@ -298,6 +316,7 @@ type SettingItem struct {
 // job, except with Watch, where only the watching ends.
 type Work struct {
 	Functions func(ctx context.Context) []Function
+	Prepare   func(ctx context.Context) error // the click on Function.Prepare
 	Plan      func(ctx context.Context, text string, files []File, c Choice) <-chan Event
 	Tasks     func() ([]Task, error)
 	TasksText func() (string, error)
@@ -318,9 +337,13 @@ type Work struct {
 type Function struct {
 	ID, Name, Does string
 	Ready          bool
-	Why            string  // one sentence when it is not ready
-	Button         *Button // the one click that makes it ready, or nil; given back through Press
+	Why            string       // one sentence when it is not ready
+	Prepare        *Preparation // the one click that makes it ready, or nil; it calls Work.Prepare
 }
+
+// Preparation is a click that makes a function ready, with what it does to the
+// user's folder in one sentence.
+type Preparation struct{ Button, Does string }
 
 // Task is one piece of work. Do is what is to be done, Done how one sees it.
 type Task struct{ ID, Title, Do, Done string }
@@ -346,6 +369,7 @@ type Run struct {
 	Why            string // one sentence for a run that failed or was cut off
 	Started, Ended time.Time
 	Branch, Into   string  // the worker's branch, and the one it is merged into, "" for the present one
+	Button         *Button // the click that helps after a failure, or nil; given back through Press
 	Report         string  // what the worker wrote
 	Review         *Review // the last one, or nil
 }

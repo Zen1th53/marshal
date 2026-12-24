@@ -91,6 +91,9 @@ func (w *window) openRun(id string, back func()) {
 		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{runWords[r.State], engine, model, w.clock(r.Started)},
 			func(s string) bool { return s == "" }), " · "), screen.Quiet, 0, width)...)
 		rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
+		if b := r.Button; b != nil && w.needs.Press != nil {
+			rows = append(rows, push(b.Title, func() { w.press(*b) }))
+		}
 		rows = append(rows, gap())
 
 		at := slices.IndexFunc(w.jobs, func(k *talk) bool { return k.job.what == "build" && k.job.id == id })

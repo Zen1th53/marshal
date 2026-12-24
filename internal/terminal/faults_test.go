@@ -154,7 +154,7 @@ func TestFollowAndPieces(t *testing.T) {
 		return []Past{{FromUser: true, Text: "Before"}, {Pieces: []PastPiece{
 			{Text: "First words."}, {Activity: &PastActivity{"Change two.txt", ActivityFailed}},
 			{Question: &PastQuestion{"May I?", "No, leave it", true}}, {Text: "Last words."}}},
-			{FromUser: true, Text: "Now", Running: true}}, nil
+			{FromUser: true, Text: "Now", Running: true, Choice: Choice{"two", "swift", "h"}}}, nil
 	}
 	s := sit(t, needs)
 	open := func(title string) {
@@ -176,6 +176,7 @@ func TestFollowAndPieces(t *testing.T) {
 		at += i
 	}
 	s.show("AN EARLIER REPLY IN ITS ORDER")
+	s.sees("Engine Two Swift Thorough") // what it was held with
 	events <- Event{Kind: Progress, Text: "Installing the adapter…"}
 	s.sees("Installing the adapter…")
 	s.head.Progress("Another window installs")
@@ -186,6 +187,10 @@ func TestFollowAndPieces(t *testing.T) {
 	}
 	ask := Event{Kind: Question, QuestionID: "q", Text: "Which one?", Choices: []QuestionChoice{{ID: "a", Label: "Red"}, {ID: "b", Label: "Blue"}}}
 	events <- ask
+	s.sees("[ Red ]")
+	events <- Event{Kind: Answered, QuestionID: "q", Answer: "a"}
+	s.sees("✓ Red")
+	events <- Event{Kind: Answered, QuestionID: "q"} // it did not arrive
 	s.sees("[ Red ]")
 	ask.Answer = "b"
 	events <- ask
@@ -211,6 +216,7 @@ func TestFollowAndPieces(t *testing.T) {
 	open("Name the project")
 	s.sees("Something else")
 	<-ctx.Done() // it is left, not stopped
+	s.sees("Engine One Large Thorough")
 	if len(stopped) > 0 {
 		t.Fatal("leaving stopped the reply")
 	}

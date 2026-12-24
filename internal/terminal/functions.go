@@ -31,6 +31,18 @@ func (w *window) openFunctions() {
 			return func() { all = got }, nil
 		})
 	}
+	prepare := func() {
+		if p.waiting {
+			return
+		}
+		w.load(p, "", func() (func(), error) {
+			if err := n.Prepare(w.ctx); err != nil {
+				return nil, err
+			}
+			got := n.Functions(w.ctx)
+			return func() { all = got }, nil
+		})
+	}
 	p = w.openSheet(&sheet{title: "Functions", rows: func(width int) []row {
 		var rows []row
 		for _, f := range all {
@@ -41,10 +53,10 @@ func (w *window) openFunctions() {
 				does = f.Why
 			}
 			rows = append(append(rows, r), words(does, screen.Quiet, 2, width)...)
-			if b := f.Button; !f.Ready && b != nil && w.needs.Press != nil {
-				r := push(b.Title, func() { w.press(*b, list) })
+			if b := f.Prepare; !f.Ready && b != nil && n.Prepare != nil {
+				r := push(b.Button, prepare)
 				r.Indent = 2
-				rows = append(rows, r)
+				rows = append(append(rows, words(b.Does, screen.Normal, 2, width)...), r)
 			}
 		}
 		if len(w.jobs) > 0 {
@@ -160,7 +172,10 @@ func (w *window) openBuild() {
 				}
 				rows = append(rows, item(name, "", func() { w.build(t) }))
 			}
-			if n.TasksText != nil && n.SaveTasks != nil {
+			if slices.ContainsFunc(w.jobs, func(k *talk) bool { return k.turn != nil && k.job.what == "plan" }) {
+				// Saving the text would drop what the plan is about to add.
+				rows = append(append(rows, gap()), words("The tasks can be changed when the plan is ready.", screen.Quiet, 0, width)...)
+			} else if n.TasksText != nil && n.SaveTasks != nil {
 				rows = append(rows, gap(), push("Change the tasks", w.openTasks))
 			}
 			return rows

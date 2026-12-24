@@ -149,7 +149,7 @@ func (w *window) loadEngines() {
 			}
 			if err == nil {
 				w.engines = engines
-				if w.picks == 0 { // else the user's own choice counts
+				if w.picks == 0 && w.main.conversation == "" { // else what is on the screen stays
 					w.choice = choice
 				}
 				w.rename()
@@ -187,7 +187,10 @@ func (w *window) newConversation() {
 		if w.needs.NewConversation != nil {
 			err = w.needs.NewConversation(w.ctx)
 		}
-		return func() { w.show("", nil) }, err
+		return func() {
+			w.show("", nil)
+			w.loadEngines() // what a new one begins with may have changed
+		}, err
 	})
 }
 
@@ -255,6 +258,7 @@ func (w *window) show(conversation string, past []Past) {
 	k := w.main
 	*k = talk{conversation: conversation}
 	w.full = ""
+	w.lend(past)
 	w.look(k)
 	w.moved = w.now()
 	for _, m := range past {
@@ -293,7 +297,10 @@ func (w *window) show(conversation string, past []Past) {
 		if m.Failure != "" && t.no {
 			w.add(k, screen.Entry{Kind: screen.Reply, Text: m.Failure})
 		} else if m.Failure != "" {
-			w.add(k, screen.Entry{Kind: screen.Trouble, Text: m.Failure})
+			w.fail(k, m.Failure, m.Button)
+		}
+		for _, n := range m.Notes {
+			w.add(k, screen.Entry{Kind: screen.Facts, Text: n})
 		}
 		if m.Stopped {
 			w.add(k, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
@@ -301,8 +308,29 @@ func (w *window) show(conversation string, past []Past) {
 		if first < len(k.entries) { // only the first piece carries the time
 			k.entries[first].At = at
 		}
-		k.turn = nil
+		k.turn, k.trouble = nil, false
 	}
+}
+
+// lend shows and uses the engine an opened conversation was held with, until the
+// user chooses another one or leaves the conversation: then the choice from
+// before counts again.
+func (w *window) lend(past []Past) {
+	if w.before != nil {
+		w.choice, w.picks, w.before = w.before.choice, w.before.picks, nil
+	}
+	for i := len(past) - 1; i >= 0; i-- {
+		if c := past[i].Choice; past[i].FromUser && c.EngineID != "" {
+			w.before = &picked{w.choice, w.picks}
+			w.choice, w.picks = c, 1
+			return
+		}
+	}
+}
+
+type picked struct {
+	choice Choice
+	picks  int
 }
 
 // askedBefore shows a question of an earlier reply, with its answer. The step
@@ -346,7 +374,7 @@ func (w *window) actOn(id string) {
 		w.open(id)
 	case pressButton:
 		if b, ok := w.at.buttons[i]; ok {
-			w.press(b, nil)
+			w.press(b)
 		}
 	case pressCard:
 		w.pressOnCard(i)
@@ -386,6 +414,7 @@ func (w *window) actOn(id string) {
 func (w *window) choose(c Choice) {
 	if !w.busy {
 		w.picks++
+		w.before = nil
 	}
 	w.change("The engine could not be changed.", func() (func(), error) {
 		var err error
@@ -605,7 +634,7 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 			if strings.TrimSpace(title) == "" {
 				title = "Untitled"
 			}
-			row(numbered(openConversation, i), title, w.clock(c.At))
+			row(numbered(openConversation, i), title, strings.TrimSpace(c.Note+"  "+w.clock(c.At)))
 		}
 	case enginesPage:
 		v.Title, none = "Model and effort", "No engine is ready."
