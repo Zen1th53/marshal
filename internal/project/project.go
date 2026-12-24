@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/project/logs"
@@ -22,7 +23,9 @@ type Project struct {
 
 	records state.Store
 	journal logs.Journal
-	home    string // the project's own state place
+	home    string                 // the project's own state place
+	running string                 // where the running Marshals of this user are listed
+	self    atomic.Pointer[string] // this program's own entry there
 
 	earlier earlierState
 }
@@ -76,6 +79,7 @@ func (h *Head) Open(folder string) (*Project, error) {
 		records: state.Store{Dir: filepath.Join(home, "records")},
 		journal: logs.Journal{File: filepath.Join(home, "journal.jsonl")},
 		home:    home,
+		running: filepath.Join(filepath.Dir(dir), "running"),
 	}, nil
 }
 

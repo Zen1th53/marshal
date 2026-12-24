@@ -6,7 +6,8 @@
     "state",
     "logs",
     "places",
-    "computer"
+    "computer",
+    "running"
   ],
   "imports": ["modernc.org/sqlite", "golang.org/x/sys"]
 }
