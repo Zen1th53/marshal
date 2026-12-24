@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -68,7 +69,15 @@ func TestModeThatMovesBetweenRepliesIsToldAndStays(t *testing.T) {
 		return "s", nil
 	}
 	s.SetMode = func(_ context.Context, _ Session, mode string) error { set = append(set, mode); return nil }
-	needs := Needs{Engine: s.Engine, Store: memoryStore()}
+	store, full := memoryStore(), false
+	save := store.Save
+	store.Save = func(r Record) error {
+		if full {
+			return errors.New("no room")
+		}
+		return save(r)
+	}
+	needs := Needs{Engine: s.Engine, Store: store}
 	h := connected(needs)
 	events := h.Take(context.Background(), Message{Text: "one", Engine: "a", PermissionMode: "default"})
 	first, _ := next(t, events)
@@ -83,10 +92,25 @@ func TestModeThatMovesBetweenRepliesIsToldAndStays(t *testing.T) {
 	ctx, leave := context.WithCancel(context.Background())
 	defer leave()
 	news := h.Watch(ctx)
+	full = true
+	if h.ModeMoved(id, "plan") {
+		t.Fatal("it was taken and not saved")
+	}
+	full = false
+	events = h.Take(context.Background(), Message{Conversation: id, Text: "still"})
+	s.ends <- Event{Kind: Finished}
+	still := rest(t, events)[0].Turn
+	eventually(t, "the turn is over", func() bool { _, runs := h.Follow(context.Background(), id); return !runs })
+	if len(set) != 0 || last(t, h, id).PermissionMode != "default" {
+		t.Fatalf("after a move that was not saved: set %q", set)
+	}
+	for range 2 { // started and ended
+		<-news
+	}
 	if !h.ModeMoved(id, "plan") || h.ModeMoved("unknown", "plan") {
 		t.Fatal("taken wrongly")
 	}
-	if n := <-news; n.Kind != NewsMode || n.Conversation != id || n.Turn != first.Turn || n.PermissionMode != "plan" {
+	if n := <-news; n.Kind != NewsMode || n.Conversation != id || n.Turn != still || n.PermissionMode != "plan" {
 		t.Fatalf("news: %+v", n)
 	}
 	if got := last(t, h, id); got.PermissionMode != "plan" || got.State != TurnFinished {

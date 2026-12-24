@@ -159,7 +159,7 @@ type Button struct {
 // it with one click. Button, when there is one, is for where that is not possible.
 type SignIn struct {
 	Engine  string `json:"engine"`
-	Account string `json:"account,omitempty"` // empty as in Message.Account
+	Account string `json:"account,omitempty"` // empty is the engine's usual one, also when Marshal uses another
 }
 
 // Step is one line of the engine's own list of what there is to do.
