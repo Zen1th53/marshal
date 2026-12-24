@@ -203,7 +203,11 @@ func (w *window) goOn(s standing) {
 		asked := s.past[s.running]
 		t := &turn{cancel: s.cancel, followed: true, since: asked.At, you: w.main.lastYou()}
 		w.begin(w.main, t, func() <-chan Event { return s.events })
-		w.asks(w.main, t, asked.Choice, asked.Second, asked.To)
+		lead, second := asked.Choice, asked.Second
+		if asked.Asked.EngineID != "" {
+			lead, second = asked.Asked, asked.AskedSecond
+		}
+		w.asks(w.main, t, lead, second, asked.To)
 	case s.running >= 0:
 		w.add(w.main, screen.Entry{Kind: screen.Facts, Text: "The reply to this is still coming, in another window."})
 	}

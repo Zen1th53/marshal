@@ -38,6 +38,7 @@ func TestMissingEngines(t *testing.T) {
 	s.sees("Engine One")
 	s.tap("[ Model and effort ]")
 	s.sees("Not installed on this computer.")
+	s.sees("Its models could not be read.") // until then they are still being asked for
 	s.show("MODELS")
 	text := s.glass.text()
 	if !strings.Contains(text, "Its models could not be read.") || strings.Contains(text, "The Second") || strings.Contains(text, "Ready.") {

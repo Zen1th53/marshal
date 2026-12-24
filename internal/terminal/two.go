@@ -131,6 +131,9 @@ func (w *window) asks(k *talk, t *turn, lead, second Choice, to Who) {
 		return
 	}
 	first, other := to.Asks()
+	if lead.EngineID == "" { // nobody has said it
+		lead = w.present()
+	}
 	at := w.clock(t.since)
 	t.by = w.headOf(lead, false)
 	if first {
@@ -323,6 +326,7 @@ func (w *window) takePair(lead, second Choice) {
 			}
 			w.modes[now.EngineID] = w.permission().ID
 		}
+		w.who = Both // "only the lead" would be another one now
 		allowed := w.allowed
 		lead.Permission = mode
 		w.goesOn(lead)

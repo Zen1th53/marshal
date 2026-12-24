@@ -327,7 +327,7 @@ func TestSwap(t *testing.T) {
 
 // The effort is chosen for each, and the two are never the same model.
 func TestEffortOfEach(t *testing.T) {
-	_, needs, _, _ := two()
+	w, needs, _, _ := two()
 	s := sit(t, needs)
 	s.sees("Engine One Large")
 	s.menu("Model and effort")
@@ -337,7 +337,20 @@ func TestEffortOfEach(t *testing.T) {
 	s.sees("choose it below")
 	s.tap("  Small")
 	s.sees("The second: Engine One Small")
+	s.tap("The second: ")
+	s.sees("Below you choose the second.")
+	s.tap("  Swift", "  Quick")
+	s.sees("The second: Engine Two Swift Quick")
 	s.tap("The lead: ")
+	s.sees("Below you choose the lead.")
+	s.tap("  Quick")
+	s.sees("The lead: Engine One Large Quick")
+	s.sees("The second: Engine Two Swift Quick")
+	s.tap("  Thorough")
+	s.sees("The lead: Engine One Large Thorough")
+	s.tap("The second: ")
+	s.sees("Below you choose the second.")
+	s.tap("  Small", "The lead: ")
 	s.sees("Below you choose the lead.")
 	s.show("THE LEAD ON THE PAGE")
 	s.tap("  Small") // it is the second already
@@ -345,6 +358,65 @@ func TestEffortOfEach(t *testing.T) {
 	s.tap("  Swift")
 	s.sees("The lead: Engine Two Swift")
 	s.sees("The second: Engine One Small")
+	s.tap("  Quick", "The second: ", "  Large")
+	s.sees("The second: Engine One Large Thorough")
+	s.tap("[ Close ]")
+	s.gone("[ Close ]")
+	m := s.say(w, "first")
+	if m.Engine != "two" || m.Effort != "l" || m.Second != (Choice{EngineID: "one", ModelID: "large", Effort: "h"}) {
+		t.Fatalf("sent %+v", m)
+	}
+	s.ends(w, Event{Kind: Finished}, Event{Kind: Finished, Second: true})
+}
+
+// What waits stays when one has failed and the other was stopped: nobody has answered.
+func TestNobodyHasAnswered(t *testing.T) {
+	for _, second := range []bool{true, false} {
+		w, needs, _, _ := two()
+		s := sit(t, needs)
+		s.sees("Engine One Large")
+		s.add()
+		s.say(w, "first")
+		w.stream <- Event{Kind: TextPiece, Second: true, Conversation: "c9", Text: "Hm."}
+		s.press("next")
+		s.tap("[ Later ]")
+		s.sees("Waits for the end")
+		s.ends(w, Event{Kind: Failed, Second: second, Text: "It broke."}, Event{Kind: Finished, Second: !second, Stopped: true})
+		s.sees("Not sent yet")
+		time.Sleep(20 * time.Millisecond)
+		select {
+		case m := <-w.sent:
+			t.Fatalf("sent %+v", m)
+		default:
+		}
+	}
+}
+
+// A window that comes later names those who answer, also when others are chosen by now,
+// and a change of the lead takes back "only" for the message in the box.
+func TestWhoAnswersARunningReply(t *testing.T) {
+	_, needs, _, _ := two()
+	lead := Choice{EngineID: "one", ModelID: "large"}
+	past := []Past{{FromUser: true, Text: "Before", Choice: swift, Running: true, Asked: lead, AskedSecond: swift}}
+	text := frame(needs, 100, 30, func(w *window) {
+		w.engines, _, _ = needs.Engines(context.Background())
+		w.show("c2", past)
+		events := make(chan Event)
+		close(events)
+		w.goOn(standing{past: past, events: events, cancel: func() {}})
+		w.take(w.main, w.main.turn, Event{Kind: TextPiece, Second: true, Text: "I go on."})
+	})
+	if !strings.Contains(text, "Engine One Large · the lead") || !strings.Contains(text, "Engine Two Swift · the second") || strings.Contains(text, "Who answers") {
+		t.Fatal(text)
+	}
+	frame(needs, 100, 30, func(w *window) {
+		w.engines, w.choice, _ = needs.Engines(context.Background())
+		w.second, w.who = swift, OnlyLead
+		w.swap()
+		if w.present().EngineID != "two" || w.who != Both {
+			t.Fatalf("%+v answers, %q", w.present(), w.who)
+		}
+	})
 }
 
 func pastOfTwo() []Past {

@@ -133,6 +133,10 @@ func (w *window) withChoice(m Message) Message {
 	if w.picks > 0 {
 		m.Engine, m.Model, m.Effort = w.choice.EngineID, w.choice.ModelID, w.choice.Effort
 	}
+	if w.paired() { // the pair was chosen, so both have their names in it
+		c := w.present()
+		m.Engine, m.Model, m.Effort = c.EngineID, c.ModelID, c.Effort
+	}
 	if id := w.permissionID(); id != "" { // it means nothing without its engine
 		m.Engine, m.Permission = w.allowed.engine, id
 	}
@@ -627,11 +631,12 @@ func (w *window) end(k *talk, t *turn) {
 		return
 	}
 	lost := w.endOf(k, t)
-	halted := t.halted
+	good := !t.halted && !k.trouble
 	if b := k.beside; b != nil {
 		lost = w.endOf(b, b.turn) || lost
-		halted = (halted || t.unasked) && b.turn.halted
-		k.trouble = (k.trouble || t.unasked) && b.trouble
+		// What waits goes on when one of the two has answered.
+		good = good && t.ended && !t.unasked || b.turn.ended && !b.turn.halted && !b.trouble
+		k.trouble = !good && (k.trouble || b.trouble)
 		k.join(b)
 	}
 	k.progress = ""
@@ -660,7 +665,7 @@ func (w *window) end(k *talk, t *turn) {
 		w.openFollowing(k.conversation, nil)
 	}
 	w.catchUp()
-	w.sendNext(!t.stopped && !halted && !k.trouble && !lost)
+	w.sendNext(!t.stopped && good && !lost)
 }
 
 // endOf closes one reply when its stream is closed. It returns true when this window has

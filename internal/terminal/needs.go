@@ -485,6 +485,9 @@ type Past struct {
 	// was to answer.
 	Second Choice
 	To     Who
+	// Asked and AskedSecond, with Running: the two that answer this message, when others
+	// have been chosen since. Empty: Choice and Second.
+	Asked, AskedSecond Choice
 	// By, on a reply: the model that wrote it, while two were chosen; else empty. BySecond:
 	// it was the second. Both replies to a message come behind it as two of these.
 	By       Choice
