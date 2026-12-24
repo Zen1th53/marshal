@@ -724,5 +724,8 @@ func (n Needs) check() error {
 		n.Engines == nil || n.Project == nil || n.WebAddress == nil {
 		return errors.New("the terminal window is not connected to the rest of Marshal")
 	}
+	if q := n.Queue; q.Add != nil && (q.List == nil || q.Change == nil || q.Move == nil || q.Remove == nil || q.SendNow == nil) {
+		return errors.New("the terminal window is connected with a part of the waiting messages only")
+	}
 	return nil
 }

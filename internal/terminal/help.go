@@ -3,7 +3,6 @@ package terminal
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
@@ -60,7 +59,7 @@ func (w *window) openChecks() {
 			rows = append(rows, words(c.Sentence, screen.Normal, 2, width)...)
 			for _, one := range c.ways() {
 				if len(c.Ways) > 0 {
-					rows = append(rows, words(strings.TrimSpace(one.Name+": "+one.Sentence), screen.Normal, 2, width)...)
+					rows = append(rows, words(one.line(), screen.Normal, 2, width)...)
 				}
 				if label, do := w.checkButton(one); do != nil {
 					r := push(label, do)

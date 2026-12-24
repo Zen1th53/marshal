@@ -131,7 +131,10 @@ func TestQueueElsewhere(t *testing.T) {
 	kept := make(chan []Queued, 1)
 	kept <- nil
 	needs.Queue = Queue{
-		List: func(context.Context, string) ([]Queued, error) { k := <-kept; kept <- k; return k, nil },
+		Change: func(context.Context, string, string, string) error { return nil },
+		Move:   func(context.Context, string, string, string) error { return nil },
+		Remove: func(context.Context, string, string) error { return nil },
+		List:   func(context.Context, string) ([]Queued, error) { k := <-kept; kept <- k; return k, nil },
 		Add: func(_ context.Context, m Message) error {
 			kept <- append(<-kept, Queued{ID: m.Text, Text: m.Text})
 			did <- m.Conversation + "+" + m.Text
@@ -488,7 +491,7 @@ func TestCalled(t *testing.T) {
 	w.stream <- Event{Kind: Question, QuestionID: "q", Text: "May I?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}}
 	s.sees("[ Yes ]")
 	s.press("\x1b[O")
-	time.Sleep(40 * time.Millisecond) // nothing on the screen tells that this has come
+	time.Sleep(40 * time.Millisecond)                               // nothing on the screen tells that this has come
 	w.stream <- Event{Kind: Answered, QuestionID: "q", Answer: "y"} // in another window
 	w.stream <- Event{Kind: Finished}
 	close(w.stream)
