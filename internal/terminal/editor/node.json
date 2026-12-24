@@ -1,0 +1,5 @@
+{
+  "address": "terminal/editor",
+  "does": "The text being written, its cursor and its line breaks.",
+  "children": []
+}

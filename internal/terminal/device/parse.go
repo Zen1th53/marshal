@@ -1,0 +1,162 @@
+package device
+
+import (
+	"bytes"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// Kind says what happened at the terminal.
+type Kind int
+
+const (
+	Ignored Kind = iota
+	Typed        // Text: one character
+	Pasted       // Text: everything pasted at once
+	Enter
+	NewLine
+	Backspace
+	Delete
+	DeleteWord
+	Left
+	Right
+	Up
+	Down
+	WordLeft
+	WordRight
+	Home
+	End
+	PageUp
+	PageDown
+	Escape
+	Interrupt // Ctrl+C
+	Menu      // Ctrl+K
+	Click     // X, Y: the left button went down on this cell, counted from 0
+	WheelUp
+	WheelDown
+	Resized // Cols, Rows
+	Ended   // the terminal is gone or the program was told to end
+)
+
+// Event is one thing that happened at the terminal.
+type Event struct {
+	Kind       Kind
+	Text       string
+	X, Y       int
+	Cols, Rows int
+}
+
+const (
+	pasteStart = "\x1b[200~"
+	pasteEnd   = "\x1b[201~"
+	pasteMost  = 1 << 20
+)
+
+var controls = map[byte]Kind{
+	0x01: Home, 0x03: Interrupt, 0x05: End, 0x08: Backspace, 0x0a: NewLine,
+	0x0b: Menu, 0x0d: Enter, 0x17: DeleteWord, 0x7f: Backspace,
+}
+
+var sequences = map[string]Kind{
+	"A": Up, "B": Down, "C": Right, "D": Left,
+	"H": Home, "1~": Home, "F": End, "4~": End,
+	"5~": PageUp, "6~": PageDown, "3~": Delete,
+	"1;5D": WordLeft, "1;3D": WordLeft, "1;5C": WordRight, "1;3C": WordRight,
+	"13;2u": NewLine, "27;2;13~": NewLine,
+}
+
+// parse reads the first event of b and says how many bytes it took: none when
+// the rest of it has not arrived yet.
+func parse(b []byte) (Event, int) {
+	if b[0] == 0x1b {
+		return parseEscape(b)
+	}
+	if kind, ok := controls[b[0]]; ok {
+		return Event{Kind: kind}, 1
+	}
+	if b[0] < 0x20 {
+		return Event{}, 1
+	}
+	if !utf8.FullRune(b) {
+		return Event{}, 0
+	}
+	r, n := utf8.DecodeRune(b)
+	if r == utf8.RuneError {
+		return Event{}, n
+	}
+	return Event{Kind: Typed, Text: string(r)}, n
+}
+
+func parseEscape(b []byte) (Event, int) {
+	if len(b) == 1 {
+		return Event{}, 0
+	}
+	if bytes.HasPrefix(b, []byte(pasteStart)) {
+		body := b[len(pasteStart):]
+		if i := bytes.Index(body, []byte(pasteEnd)); i >= 0 {
+			return Event{Kind: Pasted, Text: string(body[:i])}, len(pasteStart) + i + len(pasteEnd)
+		}
+		if len(body) > pasteMost {
+			return Event{Kind: Pasted, Text: strings.ToValidUTF8(string(body), "")}, len(b)
+		}
+		return Event{}, 0
+	}
+	switch b[1] {
+	case '\r', '\n': // Alt+Enter
+		return Event{Kind: NewLine}, 2
+	case 'b':
+		return Event{Kind: WordLeft}, 2
+	case 'f':
+		return Event{Kind: WordRight}, 2
+	case 0x7f:
+		return Event{Kind: DeleteWord}, 2
+	case '[', 'O':
+	default:
+		return Event{Kind: Escape}, 1
+	}
+	for i := 2; i < len(b); i++ {
+		c := b[i]
+		switch {
+		case c >= 0x40 && c <= 0x7e:
+			seq := string(b[2 : i+1])
+			if strings.HasPrefix(seq, "<") {
+				return mouse(seq), i + 1
+			}
+			return Event{Kind: sequences[seq]}, i + 1
+		case c < 0x20 || c > 0x7e: // not a sequence: Escape, then something else
+			return Event{Kind: Escape}, 1
+		}
+	}
+	return Event{}, 0
+}
+
+// mouse reads an SGR report, "<button;column;row" and M for down or m for up.
+// Only the left button going down is a click; motion and releases are nothing.
+func mouse(seq string) Event {
+	parts := strings.Split(seq[1:len(seq)-1], ";")
+	if len(parts) != 3 || !strings.HasSuffix(seq, "M") {
+		return Event{}
+	}
+	button, err1 := strconv.Atoi(parts[0])
+	column, err2 := strconv.Atoi(parts[1])
+	row, err3 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil || column < 1 || row < 1 {
+		return Event{}
+	}
+	const held = 4 | 8 | 16 // Shift, Alt and Ctrl do not matter
+	kinds := map[int]Kind{0: Click, 64: WheelUp, 65: WheelDown}
+	return Event{Kind: kinds[button&^held], X: column - 1, Y: row - 1}
+}
+
+// giveUp decides bytes that nothing has followed: a lone ESC is the Escape key,
+// a paste without its end is what arrived of it, the rest means nothing.
+func giveUp(b []byte) (Event, int) {
+	if bytes.HasPrefix(b, []byte(pasteStart)) {
+		return Event{Kind: Pasted, Text: strings.ToValidUTF8(string(b[len(pasteStart):]), "")}, len(b)
+	}
+	if b[0] == 0x1b && len(b) <= 2 {
+		return Event{Kind: Escape}, 1
+	}
+	return Event{}, len(b)
+}

@@ -1,0 +1,66 @@
+package actions
+
+// What an entry does.
+const (
+	New           = "new"
+	Conversations = "conversations"
+	Engines       = "engines"
+	Stop          = "stop"
+	Web           = "web"
+	Quit          = "quit"
+)
+
+// Entry is one thing to do, done by one click.
+type Entry struct {
+	ID, Label string
+	Note      string // why it is not possible now
+	Off       bool
+}
+
+// Now is what decides which entries there are.
+type Now struct {
+	Running bool // a reply is coming
+	Web     bool // there is a Web window
+	Empty   bool // nothing was said yet
+	Trouble bool // the last reply failed
+}
+
+var labels = map[string]string{
+	New: "New conversation", Conversations: "Conversations", Engines: "Model and effort",
+	Stop: "Stop", Web: "Open in browser", Quit: "Quit",
+}
+
+// Get returns the entry with its label.
+func Get(id string) Entry { return Entry{ID: id, Label: labels[id]} }
+
+// Menu returns the entries of the Actions menu.
+func Menu(now Now) []Entry {
+	var entries []Entry
+	if now.Running {
+		entries = append(entries, Get(Stop))
+	}
+	for _, id := range []string{New, Conversations, Engines} {
+		e := Get(id)
+		if now.Running {
+			e.Off, e.Note = true, "after this reply"
+		}
+		entries = append(entries, e)
+	}
+	if now.Web {
+		entries = append(entries, Get(Web))
+	}
+	return append(entries, Get(Quit))
+}
+
+// Chips returns the likeliest next steps, for under a reply.
+func Chips(now Now) []Entry {
+	switch {
+	case now.Running:
+		return nil
+	case now.Empty:
+		return []Entry{Get(Conversations), Get(Engines)}
+	case now.Trouble:
+		return []Entry{Get(Engines), Get(New)}
+	}
+	return []Entry{Get(New), Get(Conversations), Get(Engines)}
+}
