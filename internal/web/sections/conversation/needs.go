@@ -62,7 +62,7 @@ const (
 	Failed       EventKind = "failed"   // Text
 
 	// Progress is a line about what has to be done before the reply can go on.
-	// Text takes the place of the line before; the line goes when the reply does.
+	// Text takes the place of the line before; the line goes when the reply comes.
 	Progress EventKind = "progress"
 	// FailedWithButton is Failed with one Button that helps.
 	FailedWithButton EventKind = "failed-button"

@@ -298,11 +298,15 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			return
 		}
 		r.blocks = append(r.blocks, &block{id: c.number("part"), kind: "text", state: "streaming", text: event.Text})
+	case Thinking:
+		// The engine is at work, so what had to be done first is done.
+		if event.On || event.Text != "" {
+			r.dropProgress()
+		}
 	case Progress:
 		if event.Text == "" {
 			return
 		}
-		r.settleText()
 		r.dropProgress()
 		r.blocks = append(r.blocks, &block{id: "progress", kind: "progress", state: "running", text: event.Text})
 	case ActivityStep:

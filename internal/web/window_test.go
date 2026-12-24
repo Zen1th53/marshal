@@ -44,6 +44,8 @@ func (o *outside) needs() web.Needs {
 						say(web.Event{Kind: web.Progress, Text: line})
 						<-o.answered
 					}
+					say(web.Event{Kind: web.Thinking, On: true})
+					<-o.answered
 					say(web.Event{Kind: web.TextPiece, Text: "Ready."})
 					<-o.answered
 					say(web.Event{Kind: web.FailedWithButton, Text: "Codex needs Node.js.",
@@ -536,6 +538,8 @@ func TestProgressAndButton(t *testing.T) {
 	}
 	only("note", "Installing what Codex needs…")
 	only("note", "Almost there…")
+	p.until("no line while the engine thinks", func(f frame) bool { return len(f.Thread.Turns[0].Blocks) == 0 })
+	o.answered <- ""
 	only("text", "Ready.")
 	turn := p.until("the failure", func(f frame) bool { return f.Thread.Turns[0].State == "failed" }).Thread.Turns[0]
 	if turn.Advice != "Codex needs Node.js." || turn.Button == nil || turn.Button.Title != "Get Node.js" || turn.Button.Address != "https://nodejs.org/" {
