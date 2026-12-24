@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -51,6 +52,17 @@ func (p *Project) Copies() (all []Copy, unreadable int, err error) {
 		all = append(all, p.outwardCopy(c))
 	}
 	return all, unreadable, err
+}
+
+// lookAgain is how often CopiesChanged looks.
+const lookAgain = 2 * time.Second
+
+// CopiesChanged sends a signal each time when Copies has another answer than before: a
+// copy was saved, added or removed, also in another window or by another Marshal. Each
+// window takes a channel of its own, and calls Copies after that, so that it misses
+// none. Signals that are not taken become one. It is closed when ctx ends.
+func (p *Project) CopiesChanged(ctx context.Context) <-chan struct{} {
+	return p.copies.Changed(ctx, lookAgain)
 }
 
 // CheckCopy reads a copy through. ErrCopyDamaged says that it is not whole.
