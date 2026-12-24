@@ -214,7 +214,8 @@ func fromEngine(e engines.Event) conversation.Event {
 			TokensIn: int(e.Finished.TokensIn), TokensOut: int(e.Finished.TokensOut), Duration: e.Finished.Duration}}
 	}
 	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text, Button: toButton(e.Failed.Button), SignIn: toSignIn(e.Failed.Button), Limit: toLimit(e.Failed.Limit),
-		Facts: conversation.Facts{Engine: e.Failed.Engine, Model: e.Failed.Model}}
+		Facts: conversation.Facts{Engine: e.Failed.Engine, Model: e.Failed.Model,
+			TokensIn: int(e.Failed.TokensIn), TokensOut: int(e.Failed.TokensOut), Duration: e.Failed.Duration}}
 }
 
 var activityFromEngine = map[engines.State]conversation.ActivityState{
