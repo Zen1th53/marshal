@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// Reader reads what an earlier Marshal left for one folder. It never writes,
-// locks or removes anything there, nor in the histories of the engines.
+// Reader reads what an earlier Marshal left for one folder. It never writes or
+// removes anything there, nor in the histories of the engines, and holds no lock.
 type Reader struct {
 	Folder string // absolute, symbolic links resolved
 
