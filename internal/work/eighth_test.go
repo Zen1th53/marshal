@@ -2,9 +2,13 @@ package work
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/work/tools"
 )
 
 // start begins a build that nobody watches.
@@ -212,4 +216,126 @@ func TestReviewGoesOnAfterARestart(t *testing.T) {
 	defer last.Close()
 	last.ResumeReviews()
 	until(t, "the merge", func() bool { k, _ := last.load(run.ID); return k.State == RunAccepted })
+}
+
+// The computer stays awake while an engine works, not while a worker is paused.
+func TestAwake(t *testing.T) {
+	b := newBench(t)
+	var on atomic.Bool
+	b.awake.Start = func() func() { on.Store(true); return func() { on.Store(false) } }
+	b.scripted(func(_, _ string, stop <-chan struct{}) string { <-stop; return "" })
+	id := b.start(BuildOrder{Task: Task{Title: "Long"}})
+	until(t, "the work", on.Load)
+	b.Pause(id)
+	until(t, "the rest", func() bool { return !on.Load() })
+	b.Resume(id)
+	until(t, "the work again", on.Load)
+	b.Stop(id)
+	until(t, "the end", func() bool { return b.run(id).State == RunStopped && !on.Load() })
+}
+
+// The advice goes by the runs of this project and changes nothing.
+func TestAdviceOfRuns(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	b.says(func(folder string, _ EngineChoice) []Event {
+		put(t, folder, "a.txt", "two\n")
+		return []Event{{Kind: Finished, Facts: Facts{Engine: "Played", Duration: 20 * time.Minute}}}
+	})
+	for range 5 {
+		b.read(b.Build(ctx, BuildOrder{Task: Task{Title: "One"}}))
+	}
+	a, err := b.Advice()
+	if err != nil || a.Minutes != 30 || a.Engine != "" || a.EngineWhy == "" || !strings.Contains(a.MinutesWhy, "last 5 workers") {
+		t.Errorf("%+v %v", a, err)
+	}
+}
+
+// The chat reads what waits and what happened, gets a receipt for every order, claims a
+// task, and finds the review of the user's own changes, also after a restart.
+func TestChatLooksThingsUp(t *testing.T) {
+	b := newBench(t)
+	ctx := context.Background()
+	b.scripted(func(folder, text string, stop <-chan struct{}) string {
+		switch {
+		case strings.HasPrefix(text, "You review"):
+			return "Finding: low | a.txt:1 | short"
+		case strings.HasPrefix(text, "You plan"):
+			return "Task: Alpha\nDo: a"
+		case strings.Contains(text, "Endless"):
+			<-stop
+		}
+		put(t, folder, "a.txt", "two\n")
+		return strings.Repeat("word ", 300) + "the very end"
+	})
+	b.needs.Engines = func() []Named { return []Named{{"played", "Played"}} }
+	h := b.Head
+	tool := func(name string, args map[string]any) string {
+		t.Helper()
+		call := tools.Call{}
+		for k, v := range args {
+			call[k], _ = json.Marshal(v)
+		}
+		for _, one := range h.tools() {
+			if one.Name == name {
+				text, err := one.Run(ctx, call)
+				if err != nil {
+					return "error: " + err.Error()
+				}
+				return text
+			}
+		}
+		t.Fatalf("no tool %s", name)
+		return ""
+	}
+	id := func(answer string) string {
+		_, after, _ := strings.Cut(answer, "Its id is ")
+		return strings.TrimSuffix(after, ".")
+	}
+	has := func(got string, wants ...string) {
+		t.Helper()
+		for _, want := range wants {
+			if !strings.Contains(got, want) {
+				t.Errorf("%q is not in %s", want, got)
+			}
+		}
+	}
+	has(tool("work_status", map[string]any{"only": "waiting"}), "Nothing waits")
+	plan := id(tool("work_plan", map[string]any{"order": "Do a"}))
+	until(t, "the plan", func() bool { all, _ := b.Tasks(); return len(all) == 1 && len(b.Jobs()) == 0 })
+	has(tool("work_receipt", map[string]any{"id": plan}), "the plan “Do a” started", "the plan “Do a” finished")
+	has(tool("work_receipt", map[string]any{"id": "nothing"}), "error: There is no order")
+
+	tasks, _ := b.Tasks()
+	task := tasks[0].ID
+	tool("work_task", map[string]any{"do": "claim", "task": task})
+	b.Arrange(task, nil, []string{"a.txt"})
+	has(tool("work_build", map[string]any{"task": task}), "error: You have claimed")
+	has(tool("work_status", nil), "you do it yourself")
+	if open, _ := b.openTasks(); len(open) != 0 {
+		t.Error("a claimed task is given to a planner")
+	}
+	tool("work_task", map[string]any{"do": "release", "task": task})
+	run := id(tool("work_build", map[string]any{"task": task}))
+	until(t, "the build", func() bool { return b.run(run).State == RunFinished })
+	has(tool("work_result", nil), "the very end", "It has no review")
+	has(tool("work_status", map[string]any{"only": "waiting"}), "“Alpha” (run "+run+")")
+	has(tool("work_task", map[string]any{"do": "claim", "task": task}), "error: A worker")
+
+	long := id(tool("work_build", map[string]any{"order": "Endless"}))
+	has(tool("work_status", map[string]any{"only": "engines"}), "- played: Played", "Endless")
+	has(tool("work_pause", map[string]any{"run": long}), "is paused")
+	has(tool("work_wait", map[string]any{"run": long}), "paused by the user")
+	has(tool("work_status", map[string]any{"only": "waiting"}), "is paused by the user")
+	has(tool("work_pause", map[string]any{"go_on": true}), "goes on")
+	has(tool("work_status", map[string]any{"only": "advice"}), "no advice on the time")
+
+	put(t, b.repo, "a.txt", "mine\n")
+	own := id(tool("work_review", map[string]any{"own": true}))
+	until(t, "the review", func() bool { all, _ := b.ReviewsOfChanges(); return len(all) == 1 && all[0].ID == own })
+	b.Close()
+	h = New()
+	h.Connect(b.needs)
+	defer h.Close()
+	has(tool("work_status", nil), "Reviews of the user's own changes", "low a.txt:1: short")
+	has(tool("work_status", map[string]any{"only": "events"}), "plan “Do a” finished", "review “Changes in no commit yet” started")
 }

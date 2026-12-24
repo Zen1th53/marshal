@@ -129,10 +129,12 @@ func (h *Head) next(ctx context.Context, j *job, last Event, cutOff bool) (messa
 			waiting = true
 			j.step("talk", "The worker waits for your words", ActivityStarted)
 		}
+		h.awake.Works(j.id, false)
 		select {
 		case <-j.poke:
 		case <-ctx.Done():
 		}
+		h.awake.Works(j.id, true)
 	}
 }
 

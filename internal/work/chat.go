@@ -116,8 +116,14 @@ func (h *Head) tools() []tools.Tool {
 		return append(append(own, engine, model, effort), more...)
 	}
 	return []tools.Tool{
-		{Name: "work_status", Title: "Look at the work", Reads: true, Run: h.toolStatus,
+		{Name: "work_status", Title: "Look at the work", Reads: true, Run: h.toolStatus, Arguments: []tools.Argument{
+			{Name: "only", OneOf: []string{"waiting", "events", "engines", "advice"}, About: "Only one part: what waits for the user's word or click; the last things that happened, in order; the engines and who works now; or which time limit and engine earlier work suggests, which you only tell and never apply by yourself."}},
 			About: "Shows the task list and all pieces of work with their ids: what runs, what waits for the user, what was found, tested and merged. Call it before you answer a question about the work."},
+		{Name: "work_receipt", Title: "Look up an order", Reads: true, Run: h.toolReceipt, Arguments: []tools.Argument{
+			{Name: "id", Needed: true, About: "The id that the order was answered with."}},
+			About: "Says what became of one order: when it started, whether it has ended and how. It also knows plans, designs, reviews and tests."},
+		{Name: "work_result", Title: "Read the result", Reads: true, Run: h.toolResult, Arguments: []tools.Argument{run},
+			About: "Shows all that a finished piece of work has left: the whole report, the review, what the tests printed, its branch and commit."},
 		{Name: "work_plan", Title: "Plan the work", Run: h.toolPlan, Arguments: with([]tools.Argument{what,
 			{Name: "change", Kind: tools.Yes, About: "The order says how the open tasks of the plan are to be changed, instead of what is to be added."}}),
 			About: "Splits an order into tasks and adds them to the task list. It builds nothing."},
@@ -126,8 +132,8 @@ func (h *Head) tools() []tools.Tool {
 		{Name: "work_check_plan", Title: "Look at the plan with fresh eyes", Run: h.toolPlanReview, Arguments: with(nil),
 			About: "Lets another engine look for what is wrong in the plan before it is built."},
 		{Name: "work_task", Title: "Change the task list", Run: h.toolTask, Arguments: []tools.Argument{
-			{Name: "do", OneOf: []string{"add", "change", "drop"}, Needed: true, About: "What to do with the task."},
-			{Name: "task", About: "The id of the task, for change and drop."},
+			{Name: "do", OneOf: []string{"add", "change", "drop", "claim", "release"}, Needed: true, About: "What to do with the task. Claim it when the user wants you to do it yourself in this conversation, and drop it when it is done: tasks that wait for it can start then. Release it when you do not do it after all."},
+			{Name: "task", About: "The id of the task, for all but add."},
 			{Name: "title", About: "Its short title."}, {Name: "what", About: "What is to be done."}, {Name: "done", About: "How one sees that it is done."},
 			{Name: "after", Kind: tools.Texts, About: "The ids of the tasks that have to be merged before this one starts; an empty list for none."},
 			{Name: "files", Kind: tools.Texts, About: "The files it keeps to, relative to the project; an empty list for no limit."}},
@@ -140,6 +146,7 @@ func (h *Head) tools() []tools.Tool {
 		{Name: "work_again", Title: "Send work back", Run: h.toolAgain, Arguments: with([]tools.Argument{run,
 			{Name: "note", About: "What the user wants changed or added, in the user's words."},
 			{Name: "findings", Kind: tools.Yes, About: "Also pass on what the review and the tests found."},
+			{Name: "same", Kind: tools.Yes, About: "Open the worker's own ended session again instead of a new one. Only when the user wants to go on with that very worker."},
 			{Name: "conflicts", Kind: tools.Yes, About: "Bring in the user's branch and solve the conflicts, after a merge was refused for them."}}, then...),
 			About: "Lets a worker go on with work that is there: after a review, after a stop or a failure, or with another engine."},
 		{Name: "work_say", Title: "Talk to a worker", Run: h.toolSay, Arguments: []tools.Argument{run,
@@ -147,8 +154,9 @@ func (h *Head) tools() []tools.Tool {
 			{Name: "now", Kind: tools.Yes, About: "Interrupt it at once instead of after its present answer."}},
 			About: "Gives a running worker the user's words. Its answer stands in the worker's own window; work_wait and work_status show what it wrote at its end."},
 		{Name: "work_review", Title: "Let work be reviewed", Run: h.toolReview, Arguments: with([]tools.Argument{run,
+			{Name: "own", Kind: tools.Yes, About: "Review what is changed in the user's own folder and in no commit yet, instead of a piece of work."},
 			{Name: "then_merge", Kind: tools.Yes, About: "Merge the work by itself when nothing was found. Only when the user ordered the merge too."}}),
-			About: "Lets a fresh engine session look at finished work."},
+			About: "Lets a fresh engine session look at finished work, or at the user's own changes."},
 		{Name: "work_test", Title: "Run the project's tests", Run: h.toolCheck, Arguments: []tools.Argument{run,
 			{Name: "branch", Kind: tools.Yes, About: "Test the user's own branch as it is committed, instead of a piece of work."}},
 			About: "Runs the project's tests on finished work, or on the user's branch after a merge."},
@@ -158,10 +166,14 @@ func (h *Head) tools() []tools.Tool {
 			About: "Merges finished work into the user's branch. Only when the user ordered it."},
 		{Name: "work_put_aside", Title: "Put the work aside", Run: h.toolDecline, Arguments: []tools.Argument{run},
 			About: "Leaves finished work out of the user's branch; its own branch stays. Only when the user ordered it."},
+		{Name: "work_pause", Title: "Pause a worker", Run: h.toolPause, Arguments: []tools.Argument{run,
+			{Name: "all", Kind: tools.Yes, About: "All workers."},
+			{Name: "go_on", Kind: tools.Yes, About: "Let the paused worker go on instead."}},
+			About: "Holds a worker without ending it, or lets it go on; it keeps its session. Only when the user ordered it."},
 		{Name: "work_stop", Title: "Stop work", Run: h.toolStop, Arguments: []tools.Argument{run,
 			{Name: "all", Kind: tools.Yes, About: "Stop everything that runs."}},
 			About: "Stops work that runs; what it made so far is kept. Only when the user ordered it."},
-		{Name: "work_wait", Title: "Wait for the work", Reads: true, Run: h.toolWait, Arguments: []tools.Argument{run},
+		{Name: "work_wait", Title: "Wait for the work", Reads: true, Run: h.toolWait, Arguments: []tools.Argument{{Name: "run", About: "The id of a piece of work, or the one that an order was answered with."}},
 			About: "Waits up to 40 seconds until nothing runs any more on the work, or it asks the user something, and says how it is. Without a run it waits for everything."},
 	}
 }
@@ -190,13 +202,53 @@ func begun(ctx context.Context, j *job, err error, sentence string) (string, err
 	case <-time.After(2 * time.Second):
 	case <-ctx.Done():
 	}
-	if j.what == "build" {
-		sentence += " Its id is " + j.id + "."
-	}
-	return sentence, nil
+	return sentence + " Its id is " + j.id + ".", nil
 }
 
-func (h *Head) toolStatus(context.Context, tools.Call) (string, error) { return h.Digest() }
+func (h *Head) toolStatus(_ context.Context, c tools.Call) (string, error) {
+	switch c.Text("only") {
+	case "waiting":
+		return h.waiting()
+	case "events":
+		return h.happenings()
+	case "engines":
+		return h.hands(), nil
+	case "advice":
+		a, err := h.Advice()
+		return a.MinutesWhy + "\n" + a.EngineWhy, err
+	}
+	return h.Digest()
+}
+
+func (h *Head) toolReceipt(_ context.Context, c tools.Call) (string, error) {
+	return h.receipt(c.Text("id"))
+}
+
+func (h *Head) toolResult(_ context.Context, c tools.Call) (string, error) {
+	r, err := h.pick(c, waitsForWord)
+	if err != nil {
+		return "", err
+	}
+	return result(r), nil
+}
+
+func (h *Head) toolPause(_ context.Context, c tools.Call) (string, error) {
+	pause := !c.Yes("go_on")
+	if c.Yes("all") {
+		if pause {
+			return fmt.Sprintf("Paused: %d.", h.PauseAll()), nil
+		}
+		return fmt.Sprintf("Go on: %d.", h.ResumeAll()), nil
+	}
+	r, err := h.pick(c, func(r Run) bool { return r.State == Running && r.Paused != pause })
+	if err != nil {
+		return "", err
+	}
+	if pause {
+		return "The worker is paused.", h.Pause(r.ID)
+	}
+	return "The worker goes on.", h.Resume(r.ID)
+}
 
 func (h *Head) toolPlan(ctx context.Context, c tools.Call) (string, error) {
 	j, err := h.newPlan(context.Background(), PlanOrder{Text: c.Text("order"), Engine: choiceOf(c)}, c.Yes("change"), true)
@@ -228,6 +280,12 @@ func (h *Head) toolTask(_ context.Context, c tools.Call) (string, error) {
 		return "", errors.New("There is no task with this id. Call work_status for the list.")
 	case do == "drop":
 		return "The task is out of the list.", h.DropTask(id)
+	case do == "claim" && list[at].State != TaskOpen:
+		return "", errors.New("A worker is at this task or has done it already, so it cannot be claimed.")
+	case do == "claim":
+		return "The task is yours. Drop it from the list when it is done.", h.claim(id, true)
+	case do == "release":
+		return "The task is open for a worker again.", h.claim(id, false)
 	default:
 		one = list[at]
 		for _, part := range []struct {
@@ -283,6 +341,9 @@ func (h *Head) toolBuild(ctx context.Context, c tools.Call) (string, error) {
 		case TaskDone:
 			return "", errors.New("This task is merged already. For more work on it use work_again.")
 		}
+		if list[at].Claimed {
+			return "", errors.New("You have claimed this task yourself. Release it first with work_task when a worker shall do it.")
+		}
 		o.Task = list[at].Task
 	}
 	j, err := h.newBuild(context.Background(), o, true)
@@ -294,7 +355,7 @@ func (h *Head) toolAgain(ctx context.Context, c tools.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	j, err := h.newRework(context.Background(), ReworkOrder{Run: r.ID, Note: c.Text("note"), Findings: c.Yes("findings"), Solve: c.Yes("conflicts"),
+	j, err := h.newRework(context.Background(), ReworkOrder{Run: r.ID, Note: c.Text("note"), Findings: c.Yes("findings"), Solve: c.Yes("conflicts"), Same: c.Yes("same"),
 		Engine: choiceOf(c), Then: h.thenOf(c)}, true)
 	return begun(ctx, j, err, "A worker goes on with the work on “"+r.Task.Title+"”.")
 }
@@ -308,6 +369,10 @@ func (h *Head) toolSay(_ context.Context, c tools.Call) (string, error) {
 }
 
 func (h *Head) toolReview(ctx context.Context, c tools.Call) (string, error) {
+	if c.Yes("own") {
+		j, err := h.newLook(context.Background(), Source{Kind: "folder", Title: "Changes in no commit yet"}, "", choiceOf(c), true)
+		return begun(ctx, j, err, "The review of the user's own changes has started.")
+	}
 	r, err := h.pick(c, waitsForWord)
 	if err != nil {
 		return "", err
@@ -399,9 +464,9 @@ func (h *Head) toolWait(ctx context.Context, c tools.Call) (string, error) {
 		var next *job
 		for _, j := range h.running() {
 			j.mu.Lock()
-			asks := len(j.asked) > 0
+			asks := len(j.asked) > 0 || j.paused // both need the user
 			j.mu.Unlock()
-			if id != "" && j.run != id {
+			if id != "" && j.run != id && j.id != id {
 				continue
 			}
 			if asks {

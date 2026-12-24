@@ -36,6 +36,9 @@ type Needs struct {
 	// Happened is told of every start and end of work here, and of every merge. It
 	// is called from any goroutine and must not wait.
 	Happened func(Happening)
+	// Awake keeps a Mac from falling asleep by itself while an engine or a test works
+	// here. It starts a program of the system, so leave it false in a trial or a test.
+	Awake bool
 }
 
 // Rules are limits for workers. In each of them 0 means: no limit.
@@ -343,9 +346,10 @@ type Planned struct {
 	Run   string // the run that State speaks of, or the last one that brought nothing; empty when there was none
 	Into  string // the branch that has the work; only with TaskDone
 
-	After  []string // the IDs of the tasks whose work has to be merged before this one starts
-	Files  []string // the files it should keep to; empty when nobody said
-	Shares []string // the IDs of other tasks that are not done and name one of its Files
+	After   []string // the IDs of the tasks whose work has to be merged before this one starts
+	Files   []string // the files it should keep to; empty when nobody said
+	Claimed bool     // the Marshal in the chat does it itself; a worker can still be started and then has it
+	Shares  []string // the IDs of other tasks that are not done and name one of its Files
 }
 
 // PlanOrder is an order to split into tasks.
@@ -444,6 +448,7 @@ type Run struct {
 	Took                time.Duration // the time the engine needed; 0 when not known
 	Files               int           // how many files it changed
 	Added, Removed      int           // lines
+	CutAt               int           // it was ended after so many minutes, the longest the user lets one work; else 0
 	Empty               bool          // it ended and changed nothing, so there is nothing to merge
 	Commit              string        // the last commit of its branch when it ended; empty when it never got one; for other branches, not for a screen
 	// Base is the commit that its work began from: what is between Base and Commit is

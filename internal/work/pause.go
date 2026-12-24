@@ -82,6 +82,8 @@ func (h *Head) rest(ctx context.Context, j *job) {
 	delete(h.taken, j.id)
 	h.mu.Unlock()
 	h.wake()
+	h.awake.Works(j.id, false)
+	defer h.awake.Works(j.id, true)
 	for j.isPaused() && ctx.Err() == nil {
 		select {
 		case <-j.poke:

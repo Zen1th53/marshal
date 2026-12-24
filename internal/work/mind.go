@@ -183,6 +183,7 @@ func (h *Head) mind(j *job) (ended func()) {
 			j.silent = j.silent || quiet
 			over := j.over == "" && rules.Minutes > 0 && worked > time.Duration(rules.Minutes)*minute
 			if over {
+				j.cutAt = rules.Minutes
 				j.over = fmt.Sprintf("The worker was ended after %d minutes, the longest time you let one work. Its work is kept, and another one can go on with it.", rules.Minutes)
 			}
 			grown := len(j.events)

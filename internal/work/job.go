@@ -44,6 +44,7 @@ type job struct {
 
 	mode   Mode         // the permission mode that its session was in last
 	over   string       // why Marshal itself ended it
+	cutAt  int          // after how many minutes it was ended for its time, or 0
 	closed bool         // that was the end of Marshal
 	with   EngineChoice // who does it, as it is settled
 	then   func()       // what follows once it has ended
@@ -67,15 +68,6 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// start runs do as a job and returns its stream; see begin.
-func (h *Head) start(ctx context.Context, a about, do func(context.Context, *job) Event) <-chan Event {
-	j, err := h.begin(ctx, a, do)
-	if err != nil {
-		return refuse(err.Error())
-	}
-	return j.watch(ctx, true)
-}
-
 // begin runs do as a job. What do returns is the last event. Ending ctx stops the
 // job.
 func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job) Event) (*job, error) {
@@ -96,7 +88,7 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 	go func() {
 		defer h.wait.Done()
 		defer cancel()
-		h.happened(j.about, "started")
+		h.happened(j.id, j.about, "started")
 		last := do(inner, j)
 		if last.Stopped {
 			last.Text = cmp.Or(last.Text, j.why())
@@ -113,23 +105,17 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		h.wake()
 		switch {
 		case last.Kind == Failed:
-			h.happened(j.about, "failed: "+last.Text)
+			h.happened(j.id, j.about, "failed: "+last.Text)
 		case last.Stopped:
-			h.happened(j.about, "stopped")
+			h.happened(j.id, j.about, "stopped")
 		default:
-			h.happened(j.about, "finished")
+			h.happened(j.id, j.about, "finished")
 		}
 		if j.then != nil {
 			j.then()
 		}
 	}()
 	return j, nil
-}
-
-func (h *Head) happened(a about, text string) {
-	if h.needs.Happened != nil {
-		h.needs.Happened(Happening{What: a.what, Run: a.run, Title: a.title, Text: text, Chat: a.chat})
-	}
 }
 
 // wake lets the runs that wait look again whether they can start.
@@ -320,6 +306,9 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	j.mu.Lock()
 	j.asked = slices.DeleteFunc(j.asked, func(q Question) bool { return q.ID == question })
 	j.heard = time.Now()
+	if len(j.asked) == 0 && j.session != nil { // it may have ended meanwhile
+		h.awake.Works(j.id, true)
+	}
 	j.mu.Unlock()
 	return nil
 }
@@ -472,12 +461,14 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 	if mode, key := h.modeOf(j), h.keyOf(j, s); (mode != (Mode{}) || key != "") && j.what == "build" {
 		_ = h.change(j.run, func(k *kept) { k.Mode, k.Key = mode, key }) // for another Marshal, and for after a crash
 	}
+	h.awake.Works(j.id, true)
 	defer func() {
 		h.modeOf(j)
 		h.keyOf(j, s) // some engines name it only with the first answer
 		j.mu.Lock()
 		j.session, j.asked = nil, nil
 		j.mu.Unlock()
+		h.awake.Works(j.id, false)
 		h.needs.Engine.Close(s)
 	}()
 
@@ -579,6 +570,7 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 					e.Question.At = time.Now()
 					j.mu.Lock()
 					j.asked = append(j.asked, e.Question)
+					h.awake.Works(j.id, false) // it waits for the user
 					j.mu.Unlock()
 				}
 			}

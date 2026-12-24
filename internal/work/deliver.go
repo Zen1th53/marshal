@@ -52,7 +52,7 @@ func (h *Head) accept(ctx context.Context, run string, chat bool) (_ Delivery, e
 	title := ""
 	defer func() {
 		if err != nil {
-			h.happened(about{what: "merge", run: run, title: title, chat: chat}, "failed: "+err.Error())
+			h.happened("", about{what: "merge", run: run, title: title, chat: chat}, "failed: "+err.Error())
 		}
 	}()
 	k, err := h.ended(run)
@@ -80,7 +80,7 @@ func (h *Head) accept(ctx context.Context, run string, chat bool) (_ Delivery, e
 	err = h.change(run, func(k *kept) { k.State, k.Into, k.Conflict = RunAccepted, into, nil })
 	h.acceptEarlier(ctx, k, into)
 	h.wake() // work that waits for this one can start
-	h.happened(about{what: "merge", run: run, title: k.Task.Title, chat: chat}, "finished")
+	h.happened("", about{what: "merge", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
 		err = fmt.Errorf("The work is in your branch %s now, but the list of runs could not be saved and does not show it.", into)
 	}
@@ -104,7 +104,7 @@ func (h *Head) decline(ctx context.Context, run string, chat bool) (Delivery, er
 	defer h.folders.Unlock()
 	h.clear(context.WithoutCancel(ctx), k)
 	err = h.change(run, func(k *kept) { k.State = RunDeclined })
-	h.happened(about{what: "decline", run: run, title: k.Task.Title, chat: chat}, "finished")
+	h.happened("", about{what: "decline", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
 		err = fmt.Errorf("The work is kept on the branch %s, but the list of runs could not be saved and does not show it.", k.Branch)
 	}

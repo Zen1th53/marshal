@@ -7,9 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/work/auto"
+	"github.com/Zen1th53/marshal/internal/work/awake"
 	"github.com/Zen1th53/marshal/internal/work/check"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/repository"
@@ -45,6 +47,9 @@ type Head struct {
 	pull    sync.Mutex // held while GitHub is asked
 	pulls   map[string]pullRequest
 
+	awake awake.Keeper
+
+	noting  sync.Mutex // held while the list of events is read and written back
 	records sync.Mutex // held while a record is read and written back
 	folders sync.Mutex // held while git makes or removes a folder, or merges
 }
@@ -74,6 +79,9 @@ func (h *Head) Connect(n Needs) {
 		n.WorkersFolder = filepath.Join(home, ".marshal-worktrees")
 	}
 	h.needs = n
+	if n.Awake && runtime.GOOS == "darwin" {
+		h.awake.Start = awake.Mac
+	}
 	h.workers = workers.Workers{Git: git.Run, Root: n.WorkersFolder}
 }
 

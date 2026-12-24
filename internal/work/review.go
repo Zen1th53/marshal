@@ -50,9 +50,11 @@ func (h *Head) ResumeReviews() (n int) {
 		}) != nil || !mine {
 			continue
 		}
-		if _, err := h.reviewRun(context.Background(), o, chat, tries); err == nil {
-			n++
+		if _, err := h.reviewRun(context.Background(), o, chat, tries); err != nil {
+			_ = h.change(r.ID, func(k *kept) { k.ReviewAgain = true }) // Marshal is closing; the next start tries it
+			continue
 		}
+		n++
 	}
 	return n
 }

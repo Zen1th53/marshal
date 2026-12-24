@@ -62,6 +62,9 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return fail(err)
 	}
 	j.does(choice)
+	if task.ID != "" {
+		_ = h.claim(task.ID, false) // whoever has claimed it, now a worker has it
+	}
 	lock, err := h.hold()
 	if err != nil {
 		return fail(err)
@@ -176,7 +179,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		caches.Drop(folder.Work)
 	}
 	j.mu.Lock()
-	k.Mode, k.Key = j.mode, j.key
+	k.Mode, k.Key, k.CutAt = j.mode, j.key, j.cutAt
 	j.mu.Unlock()
 	k.Report = shortened(plain.Text(report, h.named(folder.Path, k.Sub)))
 	if last.Facts.Engine != "" {
