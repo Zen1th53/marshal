@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -59,8 +60,14 @@ func installed(t *testing.T, home string, played []string, more ...string) (stri
 			}
 		}
 	}
-	run := exec.Command("/bin/sh", "install.sh")
-	run.Env = append([]string{"PATH=" + tools, "HOME=" + home, "PLAY=" + play}, more...)
+	script, err := filepath.Abs("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := exec.Command("/bin/sh", script)
+	run.Dir = home
+	// Without SHELL a bash that runs as sh would name the shell of whoever runs the test.
+	run.Env = append([]string{"PATH=" + tools, "HOME=" + home, "PLAY=" + play, "SHELL=/bin/sh"}, more...)
 	out, err := run.CombinedOutput()
 	t.Logf("%s", out)
 	return string(out), err
@@ -104,10 +111,45 @@ func TestInstallScriptStartFiles(t *testing.T) {
 			t.Errorf("%s: %s holds %q", shell, file, content(home, file))
 		}
 	}
+}
+
+func TestInstallScriptLeavesTheStartFileAlone(t *testing.T) {
 	home := t.TempDir()
-	out, _ := installed(t, home, []string{"git"}, "SHELL=/bin/zsh", "MARSHAL_NO_MODIFY_PATH=1")
-	if content(home, ".zshrc") != "" || !strings.Contains(out, "is not on your PATH") {
-		t.Error("the start file was not left alone")
+	out, err := installed(t, home, []string{"git"}, "SHELL=/bin/zsh", "MARSHAL_NO_MODIFY_PATH=1")
+	if err != nil || content(home, ".zshrc") != "" {
+		t.Errorf("the start file was not left alone, error %v", err)
+	}
+	if !strings.Contains(out, "add this line to "+home+"/.zshrc: export PATH=\""+home+"/.local/bin:$PATH\"") {
+		t.Error("the line to add is not named")
+	}
+	if !strings.Contains(out, "cd your-project && '"+home+"/.local/bin/marshal'") {
+		t.Error("the start command does not work without the PATH")
+	}
+}
+
+// The folder has a $, so no line can be written for it, and it is relative.
+func TestInstallScriptOddFolder(t *testing.T) {
+	home := t.TempDir()
+	out, err := installed(t, home, []string{"git"}, "MARSHAL_INSTALL_DIR=a $b")
+	if err != nil || content(home, "a $b/marshal") != "the new program" || content(home, ".profile") != "" {
+		t.Errorf("error %v", err)
+	}
+	if !strings.Contains(out, "/a $b/marshal'") || strings.Contains(out, "&& 'a $b") {
+		t.Error("the start command is not the whole path")
+	}
+}
+
+func TestInstallScriptBashOnMacOS(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only macOS")
+	}
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".profile"), []byte("# mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	installed(t, home, []string{"git"}, "SHELL=/bin/bash")
+	if !strings.Contains(content(home, ".profile"), home+"/.local/bin") || content(home, ".bash_profile") != "" {
+		t.Error("a new .bash_profile would hide .profile")
 	}
 }
 

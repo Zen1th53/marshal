@@ -86,6 +86,8 @@ tar -xzf "$tmp/$archive" -C "$tmp" marshal || die "$archive could not be unpacke
 
 # The new file is made beside the old one and then takes its name in one step.
 mkdir -p "$dir" || die "the folder $dir could not be made"
+# The whole path, since a relative one means something else in another folder.
+dir=$(CDPATH="" cd -- "$dir" && pwd) || die "the folder for Marshal could not be opened"
 new=$(mktemp "$dir/.marshal-install.XXXXXX") || die "files cannot be written in $dir"
 cat "$tmp/marshal" >"$new" && chmod 755 "$new" && mv -f "$new" "$dir/marshal" ||
     die "Marshal could not be put into $dir"
@@ -101,8 +103,9 @@ later() {
 }
 
 # A shell that is already open does not read its start file again. now is what
-# makes marshal known in this one.
+# makes marshal known in this one, and run is what starts it.
 now=""
+run="marshal"
 case ":$PATH:" in
     *":$dir:"*) ;;
     *)
@@ -110,19 +113,25 @@ case ":$PATH:" in
         shell="${SHELL:-}"
         case "${shell##*/}" in
             zsh) start="${ZDOTDIR:-$HOME}/.zshrc" ;;
-            bash) if [ "$os" = darwin ]; then start="$HOME/.bash_profile"; else start="$HOME/.bashrc"; fi ;;
+            bash)
+                start="$HOME/.bashrc"
+                if [ "$os" = darwin ]; then
+                    # bash reads only the first of these three, so a new
+                    # .bash_profile would hide the others.
+                    start="$HOME/.bash_profile"
+                    for file in .profile .bash_login .bash_profile; do
+                        [ ! -f "$HOME/$file" ] || start="$HOME/$file"
+                    done
+                fi
+                ;;
             fish)
                 start="$HOME/.config/fish/conf.d/marshal.fish"
                 line="fish_add_path \"$dir\""
                 ;;
             *) start="$HOME/.profile" ;;
         esac
-        # In a relative folder, or in one with these signs, the line would mean
-        # something else.
-        case "$dir" in
-            /*) plain=yes ;;
-            *) plain="" ;;
-        esac
+        # In a folder with these signs the line would mean something else.
+        plain=yes
         case "$dir" in *[\"\$\`\\:]*) plain="" ;; esac
         if [ -n "$plain" ] && [ -f "$start" ] && grep -F "$line" "$start" >/dev/null 2>&1; then
             now="$line"
@@ -131,7 +140,15 @@ case ":$PATH:" in
             say "$dir was added to your PATH in $start, so new terminals know marshal."
             now="$line"
         else
-            later "$dir is not on your PATH; add it to start Marshal by its name."
+            case "$dir" in
+                *\'*) run="\"$dir/marshal\"" ;;
+                *) run="'$dir/marshal'" ;;
+            esac
+            if [ -n "$plain" ]; then
+                later "$dir is not on your PATH. To start Marshal by its name, add this line to $start: $line"
+            else
+                later "$dir is not on your PATH, so Marshal starts only by its whole path."
+            fi
         fi
         ;;
 esac
@@ -190,4 +207,4 @@ if [ -z "$git" ]; then
 fi
 say "To start it, go to the folder of your project:"
 [ -z "$now" ] || say "  $now   # only in this terminal"
-say "  cd your-project && marshal"
+say "  cd your-project && $run"
