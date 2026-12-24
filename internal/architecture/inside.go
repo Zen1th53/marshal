@@ -219,7 +219,7 @@ func (p *Project) readPart(ctx context.Context, part string, tell func(Event)) (
 	x := m.Parts[i]
 	list := filesOf(m, part)
 	state := p.partState(list) // before the engine reads
-	tell(Event{Kind: KindText, Text: fmt.Sprintf("The engine reads the %d files of %s.\n", len(list), x.Name)})
+	tell(Event{Kind: KindProgress, Text: fmt.Sprintf("The engine reads the %d files of %s.", len(list), x.Name)})
 	var facts Finished
 	a, err := inside.Read(ctx, inside.Part{ID: x.ID, Name: x.Name, Does: x.Does, Files: list}, func(ctx context.Context, text string) (string, error) {
 		return p.wholeReply(ctx, text, &facts, tell)

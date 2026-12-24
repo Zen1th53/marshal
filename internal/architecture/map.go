@@ -266,7 +266,7 @@ func (p *Project) create(ctx context.Context, wish string, tell func(Event)) (Fi
 	if err != nil && !errors.Is(err, ErrNoMap) {
 		return Finished{}, err
 	}
-	say := func(line string) { tell(Event{Kind: KindText, Text: line + "\n"}) }
+	say := func(line string) { tell(Event{Kind: KindProgress, Text: line}) }
 	say("Reading the project's files.")
 	list, uses, _, err := p.code(ctx, "")
 	if err != nil {
