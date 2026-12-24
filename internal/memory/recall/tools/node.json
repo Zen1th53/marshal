@@ -1,0 +1,5 @@
+{
+  "address": "memory/recall/tools",
+  "does": "The MCP server with memory_recall and memory_remember for an engine.",
+  "children": []
+}

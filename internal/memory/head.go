@@ -3,6 +3,8 @@ package memory
 import (
 	"embed"
 	"io/fs"
+
+	"github.com/Zen1th53/marshal/internal/memory/remember"
 )
 
 // nodes is this branch's folder, so a new node below appears without an edit here.
@@ -11,7 +13,9 @@ import (
 var nodes embed.FS
 
 // Head is the head of this branch.
-type Head struct{}
+type Head struct {
+	book *remember.Book // nil until Connect
+}
 
 // Info is what this branch tells its father about itself.
 type Info struct {
