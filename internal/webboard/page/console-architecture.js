@@ -3,7 +3,11 @@
 function element(tag, text, attrs = {}, svg = false) {
   const node = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
   if (text != null) node.textContent = text;
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  for (const [key, value] of Object.entries(attrs)) {
+    // The page's policy refuses a style attribute; the style object it allows.
+    if (key === "style" && node.style) node.style.cssText = value;
+    else node.setAttribute(key, value);
+  }
   return node;
 }
 const shape = (tag, attrs, text) => element(tag, text, attrs, true);
@@ -81,17 +85,23 @@ export function advancedNavigation(root, open) {
 const calm = () => typeof matchMedia !== "function" || typeof requestAnimationFrame !== "function" ||
   matchMedia("(prefers-reduced-motion:reduce)").matches;
 
-function camera(canvas, layout, moved) {
+function camera(canvas, layout, moved, how = {}) {
   const pad = 28;
   const width = layout.width + pad, height = layout.height + pad;
-  let x, y, zoom, drag, glide = 0;
+  let x, y, zoom, drag, pinch, frame, swallow = false, glide = 0;
+  // How the drawing came to stand as it does: "open", "fit" or, once the
+  // reader moved it, "".
+  let settled = "";
+  const fingers = new Map();
   const bound = (n, extent) => Math.max(0, Math.min(extent, n));
+  const clamp = z => Math.max(0.5, Math.min(16, z));
   function paint(cx, cy, z) {
-    const w = width / z, h = height / z;
+    const w = width / z, h = height / z, box = canvas.getBoundingClientRect();
     canvas.setAttribute("viewBox", [cx - w / 2, cy - h / 2, w, h].join(" "));
-    moved?.({ x: cx - w / 2, y: cy - h / 2, width: w, height: h, zoom: z });
+    moved?.({ x: cx - w / 2, y: cy - h / 2, width: w, height: h, zoom: z, scale: Math.min(box.width / w, box.height / h) });
   }
   function move(cx, cy, z = zoom, soft = false) {
+    settled = "";
     const from = { x, y, zoom };
     x = bound(cx, layout.width);
     y = bound(cy, layout.height);
@@ -106,41 +116,115 @@ function camera(canvas, layout, moved) {
       if (t < 1) requestAnimationFrame(step);
     })(start);
   }
-  const fit = soft => move(layout.width / 2, layout.height / 2, 1, soft);
+  function fit(soft) {
+    move(layout.width / 2, layout.height / 2, 1, soft);
+    settled = "fit";
+  }
   function actual(soft = false) {
     const box = canvas.getBoundingClientRect();
     if (!box.width || !box.height) return fit(soft);
-    const next = Math.max(0.5, Math.min(16, Math.max(width / box.width, height / box.height)));
-    move(x, y, next, soft);
+    move(x, y, clamp(Math.max(width / box.width, height / box.height)), soft);
   }
   function scale(factor, dx = 0, dy = 0, soft = false) {
-    const next = Math.max(0.5, Math.min(16, zoom * factor));
+    const next = clamp(zoom * factor);
     move(x + dx * (1 - zoom / next), y + dy * (1 - zoom / next), next, soft);
   }
-  const units = box => Math.max(width / box.width, height / box.height) / zoom;
-  // The wheel scrolls the page. A pinch, or the wheel with Ctrl or Command, zooms.
+  const whole = box => Math.max(width / box.width, height / box.height);
+  const units = box => whole(box) / zoom;
+  // Where the pointer stands in the drawing, and how far from its middle.
+  const off = (at, box) => [at.clientX - box.left - box.width / 2, at.clientY - box.top - box.height / 2];
+  const point = (at, box) => { const [dx, dy] = off(at, box); return [x + dx * units(box), y + dy * units(box)]; };
+  // The wheel scrolls the page, sideways it moves the map. A pinch, or the
+  // wheel with Ctrl or Command, zooms. Where the page itself cannot scroll,
+  // the wheel moves the map.
   canvas.onwheel = event => {
     const box = canvas.getBoundingClientRect();
-    if (!(event.ctrlKey || event.metaKey) || !box.width || !box.height || !event.deltaY) return;
+    if (!box.width || !box.height) return;
+    if (event.ctrlKey || event.metaKey) {
+      if (!event.deltaY) return;
+      event.preventDefault();
+      const [dx, dy] = off(event, box);
+      scale(Math.exp(-Math.max(-60, Math.min(60, event.deltaY)) / 200), dx * units(box), dy * units(box));
+      return;
+    }
+    const unit = (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1) * units(box);
+    const turned = event.shiftKey && !event.deltaX;
+    const across = turned ? event.deltaY || 0 : event.deltaX || 0, down = turned ? 0 : event.deltaY || 0;
+    if (!how.wide?.() && Math.abs(across) <= Math.abs(down) || !across && !down) return;
     event.preventDefault();
-    scale(Math.exp(-Math.max(-60, Math.min(60, event.deltaY)) / 200),
-      (event.clientX - box.left - box.width / 2) * units(box),
-      (event.clientY - box.top - box.height / 2) * units(box));
+    move(x + across * unit, y + (how.wide?.() ? down * unit : 0));
   };
   canvas.onpointerdown = event => {
-    if (event.button || event.target !== canvas) return;
+    if (event.button) return;
     const box = canvas.getBoundingClientRect();
     if (!box.width || !box.height) return;
-    canvas.setPointerCapture(event.pointerId);
-    drag = { id: event.pointerId, x, y, left: event.clientX, top: event.clientY, units: units(box) };
+    fingers.set(event.pointerId, event);
+    if (fingers.size === 1) swallow = false;
+    if (fingers.size === 2) {
+      const [a, b] = [...fingers.values()], middle = { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 };
+      pinch = { far: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, zoom, at: point(middle, box) };
+      drag = null;
+      if (frame) { frame = null; how.frame?.(null); }
+      swallow = true;
+      for (const id of fingers.keys()) canvas.setPointerCapture(id);
+    } else if (fingers.size > 2) return;
+    else if (how.framing?.()) {
+      canvas.setPointerCapture(event.pointerId);
+      frame = { id: event.pointerId, from: point(event, box) };
+    } else {
+      // On a part the press may still become a click; it is taken once it moves.
+      const free = event.target === canvas;
+      if (free) canvas.setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, x, y, left: event.clientX, top: event.clientY, units: units(box), free, moved: false };
+    }
   };
+  const rect = ([ax, ay], [bx, by]) => ({ x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(ax - bx), height: Math.abs(ay - by) });
   canvas.onpointermove = event => {
+    if (!fingers.has(event.pointerId)) return;
+    fingers.set(event.pointerId, event);
+    const box = canvas.getBoundingClientRect();
+    if (pinch && fingers.size === 2) {
+      const [a, b] = [...fingers.values()], next = clamp(pinch.zoom * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.far);
+      const [dx, dy] = off({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 }, box), u = whole(box) / next;
+      move(pinch.at[0] - dx * u, pinch.at[1] - dy * u, next);
+      return;
+    }
+    if (frame?.id === event.pointerId) {
+      frame.rect = rect(frame.from, point(event, box));
+      how.frame?.(frame.rect);
+      return;
+    }
     if (!drag || event.pointerId !== drag.id) return;
+    if (!drag.moved) {
+      if (Math.hypot(event.clientX - drag.left, event.clientY - drag.top) < 4) return;
+      drag.moved = swallow = true;
+      canvas.setAttribute("data-moving", "true");
+      if (!drag.free) canvas.setPointerCapture(event.pointerId);
+      how.moving?.();
+    }
     move(drag.x - (event.clientX - drag.left) * drag.units, drag.y - (event.clientY - drag.top) * drag.units);
   };
   canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = event => {
-    if (drag?.id === event.pointerId) drag = null;
+    fingers.delete(event.pointerId);
+    if (fingers.size < 2) pinch = null;
+    if (frame?.id === event.pointerId) {
+      const done = event.type !== "pointercancel" && frame.rect;
+      frame = null;
+      swallow = true;
+      how.frame?.(null, done || undefined);
+    }
+    if (drag?.id !== event.pointerId) return;
+    drag = null;
+    canvas.setAttribute("data-moving", "false");
   };
+  // The click that ends a drag selects nothing and clears nothing.
+  canvas.addEventListener?.("click", event => {
+    if (!swallow) return;
+    swallow = false;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }, true);
+  canvas.onclick = event => { if (event.target === canvas) how.empty?.(); };
   canvas.onkeydown = event => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     switch (event.key) {
@@ -149,7 +233,7 @@ function camera(canvas, layout, moved) {
       case "ArrowUp": move(x, y - height / zoom / 8); break;
       case "ArrowDown": move(x, y + height / zoom / 8); break;
       case "+": case "=": scale(1.25); break;
-      case "-": scale(0.8); break;
+      case "-": case "_": scale(0.8); break;
       case "Home": case "0": fit(); break;
       case "1": actual(); break;
       default: return;
@@ -157,16 +241,27 @@ function camera(canvas, layout, moved) {
     event.preventDefault();
     event.stopPropagation();
   };
-  fit();
-  return { fit, actual, scale, layout, move, position: () => ({ x, y, zoom }),
-    restore(position) { move(position.x, position.y, position.zoom); },
-    // Opens a drawing no smaller than can be read: from its first part when
-    // the whole of it would not fit.
-    open(least) {
-      const box = canvas.getBoundingClientRect(), whole = Math.min(box.width / width, box.height / height);
-      if (!(whole > 0) || whole >= least || !layout.nodes.length) return;
-      const z = Math.min(16, least / whole), first = layout.nodes.reduce((a, b) => b.x < a.x ? b : a);
+  // Opens a drawing no smaller than can be read: from its first part when
+  // the whole of it would not fit.
+  function open(least) {
+    const box = canvas.getBoundingClientRect(), all = Math.min(box.width / width, box.height / height);
+    if (all > 0 && all < least && layout.nodes.length) {
+      const z = Math.min(16, least / all), first = layout.nodes.reduce((a, b) => b.x < a.x ? b : a);
       move(first.x - pad / 2 + box.width / least / 2, first.y + first.height / 2, z);
+    }
+    settled = "open";
+  }
+  fit();
+  return { fit, actual, scale, layout, move, open, position: () => ({ x, y, zoom, settled }),
+    restore(position) { move(position.x, position.y, position.zoom); settled = position.settled || ""; },
+    // The room changed. What nobody moved is laid out anew, the rest keeps its place.
+    resized(least) {
+      if (settled === "open") { fit(); open(least); } else paint(x, y, zoom);
+    },
+    // Where a box of the drawing stands, in pixels from the canvas' corner.
+    place(at) {
+      const box = canvas.getBoundingClientRect(), k = 1 / units(box);
+      return { left: box.width / 2 + (at.x - x) * k, top: box.height / 2 + (at.y - y) * k, width: (at.width || 0) * k, height: (at.height || 0) * k };
     },
     // side is how much of the right edge is covered, in pixels.
     reveal(node, soft, side = 0) {
@@ -331,10 +426,31 @@ export function proposalSnapshot(state) {
 
 let diagramNumber = 0;
 
+// The marks a map can carry. A mark that is switched off is still seen on what
+// the pointer is on and on what is chosen.
+const layerNames = { // the word on the button, its full name, what it marks
+  edges: ["Connections", "Show all connections", "every line; off, only the lines of a part"],
+  access: ["Access", "Show access letters", "who reads, writes or runs what"],
+  logic: ["Logic tags", "Show logic tags", "the parts whose steps are drawn"],
+  problems: ["Problems", "Show problems", "where something is wrong"],
+  changes: ["Changes", "Show changes", "what is new or changed"],
+  functions: ["Functions", "Show functions", "how far the functions of a part are"]
+};
+const layerDefaults = { edges: true, access: false, logic: false, problems: true, changes: true, functions: false };
+// kept is what the page remembers of an earlier choice, if anything.
+const layersFrom = kept => Object.fromEntries(Object.entries(layerDefaults).map(([id, on]) => [id, typeof kept?.[id] === "boolean" ? kept[id] : on]));
+
+// Where the reader stood in a project's map when the view closed.
+const stood = new Map();
+
 // One instance per project. Call update(frame, snapshot, live) after each
 // read; snapshot is null for a missing workspace. live is what the page knows
-// beside it: {phase, review: {state, rules}, accept, refreshing, compare}. The
-// page's embedded review stays mounted in reviewHost and opens on demand.
+// beside it: {phase, review: {state, rules}, accept, refreshing, compare, canAsk}.
+// The page's embedded review stays mounted in reviewHost and opens on demand.
+// Call leave() when the view closes and dispose() when the instance goes. The
+// owner of the instance hands on the page's keys, with keys(event), and the
+// change of the browser's full screen. actions.layers is what was kept of the
+// marks, actions.keepLayers(layers) keeps them.
 export function architecture(root, actions = {}) {
   const panel = element("section", null, { class: "ca-panel", "aria-label": "Architecture" });
   const reviewHost = element("div", null, { class: "ca-review" });
@@ -359,12 +475,22 @@ export function architecture(root, actions = {}) {
   let snapshot, caps, readOnly, view, selected, inspector, lens, canvas, lastFrame, live = {};
   let past = []; // a past revision comes without the list of the others
   let nodes = new Map(), elements = new Map(), diagrams = new Map(), lines = [];
-  let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", returnAbout = "", drawn, full = false, finder, slides = false;
-  let picked = "", logic = "", mode = "parts"; // mode: "parts" | "logic" | "hybrid"
-  let severity = "", kindFilter = "", statusFilter = "", allConnections = true;
-  let sideTab = ""; // "" | "info" | "compare" | "area:<id>"
+  let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", returnAbout = "", drawn, drawnAs = "", full = false, finder, slides = false;
+  let picked = "", logic = "", mode = "parts"; // mode: "parts" | "logic"
+  let severity = "", kindFilter = "", statusFilter = "";
+  let sideTab = ""; // "" | "info" | "compare" | "region" | "area:<id>"
+  const layers = layersFrom(actions.layers);
+  let draftChanges = true; // what a draft changes is shown each time anew
+  let pointed = "";        // the layer whose button is under the pointer
+  let region = new Set(), framing = false; // parts chosen together, by a frame or with Shift
+  let stage, peek, peekTimer, foot, level, watcher;
+  let wide = "", wideBefore = ""; // "" | "window" | "screen"
+  const places = new Map();       // by drawing, where the reader left it
   let lastCompareRef = "", compareDiff = null;
 
+  const comparing = () => !!(compareDiff || snapshot?.proposal);
+  const layerOn = id => id === "changes" && comparing() ? draftChanges : layers[id];
+  const drawing = () => logic ? "logic:" + logic : "map:" + view;
   const layouts = () => Object.keys(snapshot?.layouts || {}).filter(id => snapshot.layouts[id].nodes?.length).sort();
   const logicViews = () => Object.keys(snapshot?.logic?.layouts || {}).filter(id => snapshot.logic.layouts[id].nodes?.length).sort();
   // A step or a connection by the name a person reads.
@@ -435,8 +561,12 @@ export function architecture(root, actions = {}) {
   const hasFunctions = () => Object.values(snapshot?.functions || {}).some(list => list?.length > 0);
   const hasConnections = () => Object.keys(snapshot?.connections || {}).length > 0;
   const hasAccessLetters = () => Object.values(snapshot?.connections || {}).some(c => c?.access);
-  const hasFilterable = () => hasFindings() || hasFunctions() || hasConnections();
-  const activeFilterCount = () => (severity ? 1 : 0) + (kindFilter ? 1 : 0) + (statusFilter ? 1 : 0) + (focusOn === "problems" ? 1 : 0) + (!allConnections ? 1 : 0);
+  const isInside = (id, area) => {
+    for (let up = id, n = 0; up && n < 12; up = snapshot.parts?.[up]?.parent, n++) if (up === area) return true;
+    return false;
+  };
+  const hasFilterable = () => hasFindings() || hasFunctions() || changedParts().length > 0;
+  const activeFilterCount = () => (severity ? 1 : 0) + (kindFilter ? 1 : 0) + (statusFilter ? 1 : 0) + (focusOn ? 1 : 0);
   const hasRevisionInfo = () => !!(snapshot && (snapshot.baseline || snapshot.coverage?.length || snapshot.evidence_refs?.length ||
     snapshot.drift || Object.keys(snapshot.members || {}).length || hasFunctions() || live.review?.rules?.length || reviewComments().length || snapshot.notice));
   const worstSeverity = list => list.some(f => f.severity === "error") ? "bad" : list.some(f => f.severity === "warning") ? "warn" : "info";
@@ -470,17 +600,29 @@ export function architecture(root, actions = {}) {
     drawHead();
     drawBands();
     controls.replaceChildren();
-    const old = graph.children[0];
+    if (lens && drawnAs) places.set(drawnAs, lens.position());
+    hidePeek();
+    watcher?.disconnect();
+    pointed = "";
     graph.replaceChildren();
     if (!layouts().length) {
       drawn = null;
+      widen("");
       drawEmpty();
     } else {
+      const last = !drawn && stood.get(projectOf(frame));
+      if (last) {
+        stood.delete(projectOf(frame));
+        if (layouts().includes(last.view)) {
+          ({ view, mode, logic, selected, picked, region } = last);
+          for (const [name, at] of last.places) places.set(name, at);
+        }
+      }
       if (!layouts().includes(view)) view = layouts().includes("architecture") ? "architecture" : layouts()[0];
       if (!logicViews().length) { logic = ""; mode = "parts"; }
       else if (mode === "logic" && !logicViews().includes(logic)) { logic = ""; mode = "parts"; }
       drawControls();
-      draw(logic ? snapshot.logic.layouts[logic] : snapshot.layouts[view], old);
+      draw(logic ? snapshot.logic.layouts[logic] : snapshot.layouts[view]);
     }
     showReview();
     if (focusKey) [...head.querySelectorAll("[aria-label]"), ...bands.querySelectorAll("[aria-label]"), ...panel.querySelectorAll("[aria-label]")].find(
@@ -488,6 +630,7 @@ export function architecture(root, actions = {}) {
     )?.focus();
   }
   const redraw = () => update(lastFrame, snapshot, live);
+  const projectOf = frame => frame?.settingsActions?.projectId || "";
   // An open list closes with the next click anywhere else.
   root.onclick = event => {
     if (!opened || event.target.closest?.(".ca-menu")) return;
@@ -624,7 +767,7 @@ export function architecture(root, actions = {}) {
     // Over the full review the same row drives its drawing.
     const tell = (what, value) => actions.review?.(what, value);
     const crumbs = element("nav", null, { class: "ca-crumbs", "aria-label": "Where you are in the map" });
-    const top = layouts().includes("architecture") ? "architecture" : layouts()[0];
+    const tops = layouts().filter(id => !id.startsWith("sub:")), top = tops.includes(view) ? view : tops.includes("architecture") ? "architecture" : layouts()[0];
     const chain = [];
     for (let id = view.replace(/^sub:/, ""), n = 0; view.startsWith("sub:") && id && n < 12; id = snapshot.parts?.[id]?.parent, n++) chain.unshift(id);
     if (chain.length && !full) {
@@ -635,6 +778,12 @@ export function architecture(root, actions = {}) {
         crumbs.append(item);
       }
       controls.append(crumbs);
+    }
+    // A project can be drawn from more than one side.
+    if (tops.length > 1 && !full && mode !== "logic") {
+      const which = element("div", null, { class: "ca-filters", role: "group", "aria-label": "Which drawing" });
+      for (const id of tops) which.append(button(cap1(id), () => go(id), { "aria-label": "Drawing " + id, "aria-pressed": String(view === id), class: "ca-choice" }));
+      controls.append(which);
     }
     finder = element("input", null, { type: "search", class: "cv-find", "aria-label": "Find a part", placeholder: "Find a part", autocomplete: "off", spellcheck: "false" });
     finder.value = query;
@@ -657,8 +806,7 @@ export function architecture(root, actions = {}) {
       const which = element("div", null, { class: "ca-filters", role: "group", "aria-label": "What is drawn" });
       which.append(
         button("Parts", () => showParts(), { "aria-label": "Parts", "aria-pressed": String(mode === "parts"), class: "ca-choice" }),
-        button("Logic", () => showLogic(logic || kinds[0]), { "aria-label": "Logic", "aria-pressed": String(mode === "logic"), class: "ca-choice" }),
-        button("Hybrid", () => showHybrid(), { "aria-label": "Hybrid", "aria-pressed": String(mode === "hybrid"), class: "ca-choice" })
+        button("Logic", () => showLogic(logic || kinds[0]), { "aria-label": "Logic", "aria-pressed": String(mode === "logic"), class: "ca-choice" })
       );
       controls.append(which);
       if (mode === "logic" && kinds.length > 1) menu(controls, "logic", logic, box => {
@@ -671,18 +819,12 @@ export function architecture(root, actions = {}) {
     }
 
     const filters = element("div", null, { class: "ca-filters" });
-    const problems = allProblems(), changes = changedParts();
-    const filter = (id, text, tone) => filters.append(button(text, () => { focusOn = focusOn === id ? "" : id; selected = null; returning = false; redraw(); },
-      { "aria-label": text, "aria-pressed": String(focusOn === id), class: "ca-filter ca-" + tone }));
-    if (focusOn === "problems" && !allRawFindings().length || focusOn === "changes" && !changes.length) focusOn = "";
-    // Keep Filters first so toggling options inside it never shifts the popover under the pointer.
+    if (focusOn === "problems" && !allRawFindings().length || focusOn === "changes" && !changedParts().length) focusOn = "";
     if (!full && mode !== "logic" && hasFilterable()) {
       const n = activeFilterCount();
       menu(filters, "filters", n ? "Filters · " + n : "Filters", box => drawFilterMenu(box), "Filters", n > 0 ? "ca-choice ca-active" : "ca-choice");
+      controls.append(filters);
     }
-    if (problems.length) filter("problems", count(problems.length, "problem"), "bad");
-    if (changes.length) filter("changes", count(changes.length, "change"), "new");
-    if (filters.children.length && !full && mode !== "logic") controls.append(filters);
 
     const right = element("div", null, { class: "ca-right" });
     if (full) for (const [text, what, label] of [["History", "history", "History"], ["More", "more", "More about the drawing"], ["?", "help", "How to use the map"]]) {
@@ -733,12 +875,16 @@ export function architecture(root, actions = {}) {
     }
     if (!full) menu(right, "help", "?", box => {
       for (const [a, b] of [
-        ["Press a part", "what it does, files, tests, functions and problems"],
-        ["Press an area", "go inside it"],
+        ["Point at a part or a line", "what it does, and its connections light up"],
+        ["Press a part", "files, tests, functions and problems; an area opens"],
         ["Press a line", "what goes over it and its access"],
-        ["Drag, or arrow keys", "move the map"],
-        ["Ctrl or ⌘ with the wheel, + and −", "zoom"],
-        ["Home or 0 · 1", "fit the whole map · 100% size"]
+        ["Shift and a press, or Pick an area", "choose several parts together"],
+        ...(live.canAsk && actions.ask ? [["Ask the Marshal about this", "puts what you chose into the message box"]] : []),
+        ["Show, under the map", "switch a mark on everywhere; off, you see it where you point"],
+        ["Drag, or arrow keys", "move the map; sideways also with the wheel"],
+        ["Ctrl or ⌘ with the wheel, a pinch, + and −", "zoom"],
+        ["Home or 0 · 1", "fit the whole map · 100% size"],
+        ["/ · F · Esc", "find a part · full window · one step back"]
       ]) {
         const row = element("p");
         row.append(element("b", a), element("span", b));
@@ -752,10 +898,23 @@ export function architecture(root, actions = {}) {
       box.append(accessHead);
     }, "How to use the map");
     const zoom = element("div", null, { class: "ca-zoom", role: "group", "aria-label": "Zoom" });
+    level = full ? null : button("100%", () => lens.actual(true), { "aria-label": "Actual size", title: "Actual size (1)", class: "ca-level" });
     zoom.append(button("−", () => full ? tell("zoom-out") : lens.scale(0.8, 0, 0, true), { "aria-label": "Zoom out" }),
+      ...(level ? [level] : []),
       button("Fit", () => full ? tell("fit") : lens.fit(true), { "aria-label": "Fit" }),
       button("+", () => full ? tell("zoom-in") : lens.scale(1.25, 0, 0, true), { "aria-label": "Zoom in" }));
     right.append(zoom);
+    const room = element("div", null, { class: "ca-zoom", role: "group", "aria-label": "Room for the map" });
+    const roomButton = (what, name, hint, d) => {
+      const item = button(null, () => widen(wide === what ? "" : what), { "aria-label": name, title: hint, "aria-pressed": String(wide === what), "data-wide-to": what, class: "ca-icon-btn" });
+      const icon = shape("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", class: "ca-icon" });
+      icon.append(shape("path", { d }));
+      item.append(icon);
+      room.append(item);
+    };
+    roomButton("window", "Full window", "Full window (F)", "M2.500 3.500h11v9h-11zM2.500 6h11");
+    if (document.fullscreenEnabled) roomButton("screen", "Full screen", "Full screen", "M2.500 6V2.500H6M10 2.500h3.500V6M13.500 10v3.500H10M6 13.500H2.500V10");
+    right.append(room);
     controls.append(right);
   }
 
@@ -800,6 +959,8 @@ export function architecture(root, actions = {}) {
         }
       });
     }
+    // What is chosen would hide what the filter lights.
+    const only = id => { focusOn = focusOn === id ? "" : id; selected = null; picked = ""; returning = false; drop(); };
     const switches = element("div", null, { class: "ca-fswitches" });
     const makeSwitch = (text, checked, click) => {
       const sw = button(null, () => { click(); redraw(); }, { role: "switch", "aria-checked": String(checked), "aria-label": text, class: "cv-switch ca-fswitch" });
@@ -807,17 +968,16 @@ export function architecture(root, actions = {}) {
       switches.append(sw);
     };
     if (hasFindings()) {
-      makeSwitch("Only problem places", focusOn === "problems", () => { focusOn = focusOn === "problems" ? "" : "problems"; });
+      makeSwitch("Only problem places", focusOn === "problems", () => only("problems"));
     }
-    if (hasConnections()) {
-      makeSwitch("Show all connections", allConnections, () => { allConnections = !allConnections; });
+    if (changedParts().length) {
+      makeSwitch("Only changed places", focusOn === "changes", () => only("changes"));
     }
     if (switches.children.length) box.append(switches);
     if (activeFilterCount() > 0) {
       box.append(button("Reset filters", () => {
         severity = kindFilter = statusFilter = "";
-        if (focusOn === "problems") focusOn = "";
-        allConnections = true;
+        focusOn = "";
         redraw();
       }, { "aria-label": "Reset filters", class: "ca-freset" }));
     }
@@ -915,14 +1075,7 @@ export function architecture(root, actions = {}) {
     selected = null;
     picked = "";
     returning = false;
-    redraw();
-  }
-  function showHybrid() {
-    mode = "hybrid";
-    logic = "";
-    selected = null;
-    picked = "";
-    returning = false;
+    drop();
     redraw();
   }
   function go(name, from) {
@@ -932,6 +1085,7 @@ export function architecture(root, actions = {}) {
     picked = logic = "";
     if (mode === "logic") mode = "parts";
     sideTab = "";
+    drop();
     redraw();
     if (from) canvas.focus();
   }
@@ -939,6 +1093,7 @@ export function architecture(root, actions = {}) {
     mode = "logic";
     logic = name;
     focusOn = ""; // a filter speaks of parts; its button is not here to undo it
+    drop();
     selected = null;
     picked = "";
     returning = false;
@@ -970,39 +1125,56 @@ export function architecture(root, actions = {}) {
   }
 
   function draw(layout) {
-    const fresh = drawn !== layout;
+    const fresh = drawn !== layout, position = places.get(drawing());
     drawn = layout;
+    drawnAs = drawing();
     const svg = canvas = shape("svg", {
       class: "ca-canvas" + (fresh ? " ca-fresh" : ""),
       role: "group", tabindex: 0,
-      "data-edges": !logic && !allConnections ? "linked" : "all",
       "aria-label": "Architecture diagram. Arrow keys pan, plus and minus zoom, Home fits."
     });
     const small = shape("svg", { class: "ca-small", "aria-hidden": "true", viewBox: "0 0 " + layout.width + " " + layout.height });
     for (const n of layout.nodes) small.append(shape("rect", { x: n.x, y: n.y, width: n.width, height: n.height, rx: 6 }));
     const seen = shape("rect", { class: "ca-window" });
     small.append(seen);
-    const position = lens?.layout === layout && lens.position();
     lens = camera(svg, layout, at => {
       for (const key of ["x", "y", "width", "height"]) seen.setAttribute(key, at[key]);
       small.setAttribute("data-shown", String(at.zoom > 1.04));
+      if (level && at.scale > 0) level.textContent = Math.round(at.scale * 100) + "%";
+    }, {
+      wide: () => !!wide,
+      framing: () => framing,
+      frame: drawFrame,
+      moving: hidePeek,
+      empty: () => { if (selected || picked || region.size || sideTab) clear(); }
     });
-    small.onclick = event => {
+    const toSmall = soft => event => {
       const box = small.getBoundingClientRect(), by = Math.max(layout.width / box.width, layout.height / box.height);
-      lens.move(layout.width / 2 + (event.clientX - box.left - box.width / 2) * by, layout.height / 2 + (event.clientY - box.top - box.height / 2) * by, undefined, true);
+      lens.move(layout.width / 2 + (event.clientX - box.left - box.width / 2) * by, layout.height / 2 + (event.clientY - box.top - box.height / 2) * by, undefined, soft);
     };
+    small.onclick = toSmall(true);
+    small.onpointermove = event => { if (event.buttons & 1) toSmall(false)(event); };
     if (position) lens.restore(position);
     const grid = element("div", null, { class: "ca-grid" });
     const field = element("div", null, { class: "ca-field" });
-    const hintText = logic
-      ? "Select a step to see where it leads."
-      : mode === "hybrid"
-        ? "Select a part for details, or press its logic tag to open how it works."
-        : "Select a component to see what it does and what it talks to.";
-    const hint = element("p", hintText, { class: "ca-hint" });
-    if (snapshot.baseline?.commit && !logic) hint.append(element("span", " Read from the code at " + snapshot.baseline.commit.slice(0, 7) + "."));
-    field.append(svg, small, hint);
+    stage = element("div", null, { class: "ca-stage" });
+    peek = element("div", null, { class: "ca-peek", role: "tooltip", "data-shown": "false" });
+    foot = element("div", null, { class: "ca-foot" });
+    stage.append(svg, small, peek);
+    field.append(stage, foot);
+    drawFoot();
     inspector = element("aside", null, { "aria-label": "Component details", "aria-live": "polite" });
+    if (typeof ResizeObserver === "function") {
+      let size = "";
+      watcher = new ResizeObserver(() => {
+        const box = svg.getBoundingClientRect(), now = Math.round(box.width) + "x" + Math.round(box.height);
+        if (!svg.isConnected || svg !== canvas || now === size) return;
+        size = now;
+        hidePeek();
+        lens.resized(0.58);
+      });
+      watcher.observe(svg);
+    }
     const list = element("div", null, { class: "ca-list", role: "group", "aria-label": "Components" });
     grid.append(field, inspector);
     graph.append(grid, list);
@@ -1014,7 +1186,7 @@ export function architecture(root, actions = {}) {
     for (const edge of layout.edges || []) {
       const d = softPath(edge.points), connection = ends(edge.id);
       const wire = shape("path", { d, "marker-end": "url(#" + arrow + ")" });
-      wire.append(shape("title", {}, edge.caption || (connection?.access ? edge.id + " · " + connection.access : edge.id)));
+      if (!connection) wire.append(shape("title", {}, edge.caption || edge.id));
       const edgeProblems = !logic && connection ? problemsOf(edge.id) : [];
       const g = shape("g", {
         class: "ca-edge", style: "--at:" + (edge.points[0][0] / later * 8 + 2).toFixed(1),
@@ -1048,8 +1220,12 @@ export function architecture(root, actions = {}) {
       if (!connection) continue;
       g.setAttribute("role", "button");
       g.onclick = () => choose(null, picked === edge.id ? "" : edge.id);
-      g.onpointerenter = () => light(null, edge.id);
-      g.onpointerleave = () => light(selected, picked);
+      const middle = edge.label_at || edgeMidpoint(edge.points) || edge.points[0];
+      const at = { x: middle[0], y: middle[1] - 10, width: 0, height: 20 };
+      g.onpointerenter = event => { light(null, edge.id); if (event?.pointerType !== "touch") showPeek(edge.id, at, peekLine); };
+      g.onpointerleave = () => { light(selected, picked); hidePeek(); };
+      g.onfocus = () => { if (picked !== edge.id) showPeek(edge.id, at, peekLine); };
+      g.onblur = hidePeek;
       g.onkeydown = event => {
         if (event.key === "Escape" && picked) choose(null);
         else if (event.key === "Enter" || event.key === " ") g.onclick();
@@ -1075,8 +1251,8 @@ export function architecture(root, actions = {}) {
         change,
         area ? count(snapshot.layouts[area].nodes.length, "part") + " inside" : "",
         bad ? count(bad, "problem") : "",
-        fns.length && (kindFilter === "functions" || functionStatuses.includes(statusFilter)) ? count(fns.length, "function") : "",
-        mode === "hybrid" && partLogic.length ? count(partLogic.length, "logic diagram") : "",
+        fns.length ? count(fns.length, "function") : "",
+        partLogic.length ? count(partLogic.length, "logic diagram") : "",
         partComments.length ? count(partComments.length, "comment") : ""
       ].filter(Boolean).join(", ");
       const group = shape("g", { role: "button", tabindex: 0, "aria-label": title, "aria-description": about, class: "ca-node", "data-change": change, transform: "translate(" + x + " " + y + ")" });
@@ -1085,27 +1261,22 @@ export function architecture(root, actions = {}) {
       const short = (words, n) => words.length > n ? words.slice(0, n - 1) + "…" : words;
       const under = logic ? snapshot.logic.kinds?.[id] || "" : area ? count(snapshot.layouts[area].nodes.length, "part") : part?.kind && !["component", "area", "module"].includes(part.kind) ? part.kind : "";
       if (area) body.append(shape("rect", { class: "ca-under", x: 6, y: 6, width, height, rx: 12 }));
-      body.append(shape("rect", { class: "ca-box", width, height, rx: 12 }), shape("title", {}, title),
+      body.append(shape("rect", { class: "ca-box", width, height, rx: 12 }),
         shape("text", { x: width / 2, y: height / 2 + (under ? 1 : text / 3), "text-anchor": "middle" }, short(title, limit)));
       if (under) body.append(shape("text", { class: "ca-kind", x: width / 2, y: height / 2 + 21, "text-anchor": "middle" }, short(under, Math.floor(limit * 1.4))));
       if (change) body.append(shape("text", { class: "ca-tag", x: 10, y: -7 }, change));
-      if (bad) {
-        const tone = worstSeverity(foundProblems);
-        body.append(
-          shape("circle", { class: "ca-dot ca-dot-" + tone, cx: width - 1, cy: 1, r: 12 }),
-          shape("text", { class: "ca-dot-n", x: width - 1, y: 6, "text-anchor": "middle" }, String(bad))
-        );
-      } else if (!logic && fns.length && (kindFilter === "functions" || functionStatuses.includes(statusFilter))) {
-        const tone = worstFuncStatus(fns);
-        body.append(
-          shape("circle", { class: "ca-dot ca-dot-fn-" + tone, cx: width - 1, cy: 1, r: 12 }),
-          shape("text", { class: "ca-dot-n", x: width - 1, y: 6, "text-anchor": "middle" }, String(fns.length))
-        );
-      }
+      // Every mark is drawn; which ones are seen is the matter of the layers.
+      const mark = (name, cls, x, y, n) => {
+        const g = shape("g", { class: name });
+        g.append(shape("circle", { class: "ca-dot " + cls, cx: x, cy: y, r: 12 }), shape("text", { class: "ca-dot-n", x, y: y + 5, "text-anchor": "middle" }, String(n)));
+        body.append(g);
+      };
+      if (bad) mark("ca-problem-mark", "ca-dot-" + worstSeverity(foundProblems), width - 1, 1, bad);
+      if (fns.length) mark("ca-fn-mark", "ca-dot-fn-" + worstFuncStatus(fns), 1, height - 1, fns.length);
       if (!logic && partComments.length) {
         body.append(shape("circle", { class: "ca-comment-dot", cx: 4, cy: 4, r: 6 }));
       }
-      if (mode === "hybrid" && partLogic.length) {
+      if (partLogic.length) {
         const badge = shape("g", { class: "ca-logic-badge", role: "button", tabindex: 0, "aria-label": "Open logic for " + title, transform: "translate(" + (width - 52) + " " + (height - 11) + ")" });
         badge.append(
           shape("rect", { width: 48, height: 20, rx: 6, class: "ca-logic-badge-bg" }),
@@ -1121,21 +1292,29 @@ export function architecture(root, actions = {}) {
         body.append(badge);
       }
       group.append(body);
-      const toggle = () => {
+      const toggle = event => {
+        hidePeek();
+        if (event?.shiftKey) return together(id);
         if (area && selected !== id) return go(area, true);
         choose(selected === id ? null : id);
         if (selected && slides) lens.reveal(node, true, 330);
       };
       group.onclick = toggle;
-      group.onfocus = () => lens.reveal(node, false, slides && selected ? 330 : 0);
-      group.onpointerenter = () => light(id);
-      group.onpointerleave = () => light(selected, picked);
+      group.onfocus = () => {
+        // A press finds its part where it is; the keyboard may come from afar.
+        lens.reveal(node, false, slides && selected ? 330 : 0);
+        if (selected !== id) showPeek(id, node, peekPart);
+      };
+      group.onblur = hidePeek;
+      // A finger has no pointer to rest: its tap opens the details at once.
+      group.onpointerenter = event => { light(id); if (event?.pointerType !== "touch") showPeek(id, node, peekPart); };
+      group.onpointerleave = () => { light(selected, picked); hidePeek(); };
       group.onkeydown = event => {
         if (event.key === "Escape" && selected) { choose(null); event.stopPropagation(); return; }
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
         event.stopPropagation();
-        toggle();
+        toggle(event);
       };
       const chip = button(null, toggle, { "aria-label": "Select " + title, "data-change": change });
       chip.append(element("b", title), element("span", under || part?.purpose || ""));
@@ -1145,8 +1324,11 @@ export function architecture(root, actions = {}) {
       list.append(chip);
     }
     const chosen = nodes.has(selected) ? selected : null, line = lines.some(l => l.id === picked) ? picked : "";
-    choose(null);
+    region = new Set([...region].filter(id => nodes.has(id)));
+    if (!region.size && sideTab === "region") sideTab = "";
+    choose(null, "", true);
     if (chosen || line) choose(chosen, line);
+    frameMode();
     // No name on the map is smaller than eleven pixels when it opens.
     if (!position) lens.open?.(0.58);
     find();
@@ -1154,27 +1336,36 @@ export function architecture(root, actions = {}) {
 
   // What is lit: a part with its neighbours, or everything the filter means.
   function light(id, line = "") {
-    const near = new Set([id]), one = line && ends(line);
+    const together = !id && !line && region.size > 0;
+    const near = new Set(together ? region : [id]), one = line && ends(line);
     if (one) near.add(one.from).add(one.to);
     for (const { connection: c } of lines) {
       if (!id) break;
       if (c?.from === id) near.add(c.to);
       if (c?.to === id) near.add(c.from);
     }
-    const dimming = filtersDimming();
+    const close = !!(id || one || together);
+    const dimming = !close && (filtersDimming() || ["problems", "changes", "logic", "functions"].includes(pointed));
     const meant = key => {
-      if (focusOn === "problems") return problemsOf(key).length > 0;
-      if (focusOn === "changes") return !!changeOf(key) || holds(key);
+      // The button of a layer under the pointer shows where its marks are.
+      if (pointed === "problems" || !pointed && focusOn === "problems") return problemsOf(key).length > 0;
+      if (pointed === "changes" || !pointed && focusOn === "changes") return !!changeOf(key) || holds(key);
+      if (pointed === "logic") return logicLinksOf(key).length > 0;
+      if (pointed === "functions") return functionsOf(key).length > 0;
       if (kindFilter === "problems" || severity || (statusFilter && statuses.includes(statusFilter))) return problemsOf(key).length > 0;
       if (kindFilter === "functions" || (statusFilter && functionStatuses.includes(statusFilter))) return functionsOf(key).length > 0;
       return true;
     };
-    for (const [key, { group }] of nodes) group.setAttribute("class", "ca-node" + ((id || one ? near.has(key) : meant(key)) ? "" : " ca-dim"));
+    for (const [key, { group }] of nodes) {
+      group.setAttribute("class", "ca-node" + ((close ? near.has(key) : meant(key)) ? "" : " ca-dim"));
+      group.setAttribute("data-lit", String(close && near.has(key)));
+      group.setAttribute("data-chosen", String(region.has(key)));
+    }
     for (const { id: name, g, d, connection: c, own } of lines) {
-      const linked = one ? name === line : !!id && !!c && (c.from === id || c.to === id);
-      const edgeMatchesFilter = !id && !one && dimming && (
-        (focusOn === "changes" && !!changeOf(name)) ||
-        ((focusOn === "problems" || kindFilter === "problems" || severity || (statusFilter && statuses.includes(statusFilter))) && problemsOf(name).length > 0)
+      const linked = one ? name === line : together ? !!c && region.has(c.from) && region.has(c.to) : !!id && !!c && (c.from === id || c.to === id);
+      const edgeMatchesFilter = dimming && (
+        ((pointed === "changes" || !pointed && focusOn === "changes") && !!changeOf(name)) ||
+        ((pointed === "problems" || !pointed && (focusOn === "problems" || kindFilter === "problems" || severity || (statusFilter && statuses.includes(statusFilter)))) && problemsOf(name).length > 0)
       );
       // The lines of what is open can be reached with the keyboard as well.
       if (c) g.setAttribute("tabindex", linked ? "0" : "-1");
@@ -1183,16 +1374,221 @@ export function architecture(root, actions = {}) {
         for (const dot of [...g.children].slice(own)) dot.remove();
         if (linked) stream(g, d, 3, 2.6);
       }
-      g.setAttribute("class", "ca-edge" + (linked ? " ca-linked" : (id || one) && c || !id && dimming && !edgeMatchesFilter ? " ca-dim" : ""));
+      g.setAttribute("class", "ca-edge" + (linked ? " ca-linked" : close && c || dimming && !edgeMatchesFilter ? " ca-dim" : ""));
     }
   }
+
+  // ---- the row under the map: which marks are shown, and choosing an area
+  function paintLayers() {
+    const on = Object.keys(layerNames).filter(id => layerOn(id) || pointed === id || id === "functions" && (kindFilter === "functions" || functionStatuses.includes(statusFilter)));
+    canvas.setAttribute("data-layers", logic ? "edges" : on.join(" "));
+    canvas.setAttribute("data-edges", logic || on.includes("edges") ? "all" : "linked");
+  }
+  function drawFoot() {
+    paintLayers();
+    const row = element("div", null, { class: "ca-layers", role: "group", "aria-label": "Shown on the map" });
+    const there = {
+      edges: hasConnections(), access: hasAccessLetters(), logic: logicViews().length > 0 && [...diagrams.keys()].some(id => logicLinksOf(id).length),
+      problems: allProblems().length, changes: changedParts().length, functions: hasFunctions()
+    };
+    const offered = logic ? [] : Object.keys(layerNames).filter(id => there[id]);
+    if (offered.length) row.append(element("span", "Show", { class: "ca-layers-name", "aria-hidden": "true" }));
+    for (const id of offered) {
+      const [text, name, about] = layerNames[id], n = there[id];
+      const item = button(null, () => {
+        if (id === "changes" && comparing()) draftChanges = !draftChanges;
+        else { layers[id] = !layers[id]; actions.keepLayers?.({ ...layers }); }
+        // What was pressed shows its result at once, not the look ahead.
+        pointed = "";
+        item.setAttribute("aria-pressed", String(layerOn(id)));
+        paintLayers();
+        light(selected, picked);
+      }, { "aria-label": name, title: name + ": " + about, "aria-pressed": String(layerOn(id)), class: "ca-layer ca-layer-" + id });
+      item.append(element("i"), element("span", text));
+      if (typeof n === "number") item.append(element("b", String(n)));
+      const look = on => { pointed = on; paintLayers(); light(selected, picked); };
+      item.onpointerenter = event => { if (event?.pointerType !== "touch" && !selected && !picked && !region.size) look(id); };
+      item.onpointerleave = () => { if (pointed) look(""); };
+      row.append(item);
+    }
+    const area = button("Pick an area", () => { framing = !framing; frameMode(); }, { "aria-label": "Pick an area", title: "Draw a frame around the parts you mean", "aria-pressed": String(framing), class: "ca-layer ca-area" });
+    const hint = element("p", null, { class: "ca-hint" });
+    foot.append(row, hint, area);
+  }
+  function frameMode() {
+    canvas.setAttribute("data-framing", String(framing));
+    for (const item of foot.querySelectorAll("button")) if (item.getAttribute("aria-label") === "Pick an area") item.setAttribute("aria-pressed", String(framing));
+    const hint = foot.querySelectorAll("p")[0], read = snapshot.baseline?.commit;
+    hint.textContent = framing ? "Drag over the parts."
+      : logic ? "Select a step to see where it leads."
+        : "Point at a part to see what it does. Press it for more." + (read ? " Read from the code at " + read.slice(0, 7) + "." : "");
+    hint.setAttribute("data-shown", String(framing || !selected && !picked && !region.size));
+  }
+  let frameBox = null;
+  function drawFrame(rect, done) {
+    frameBox?.remove();
+    frameBox = null;
+    if (rect) {
+      frameBox = shape("rect", { ...rect, class: "ca-frame", rx: 6 });
+      canvas.append(frameBox);
+    }
+    const area = rect || done;
+    if (!area) return;
+    const touched = [...nodes].filter(([, { node: n }]) => n.x <= area.x + area.width && n.x + n.width >= area.x && n.y <= area.y + area.height && n.y + n.height >= area.y).map(([id]) => id);
+    if (rect) { for (const [id, { group }] of nodes) group.setAttribute("data-chosen", String(touched.includes(id))); return; }
+    framing = false;
+    if (touched.length) gather(touched); else { choose(selected, picked, true); frameMode(); }
+  }
+  function gather(ids) {
+    region = new Set(ids);
+    returning = false;
+    sideTab = region.size ? "region" : "";
+    choose(null, "", true);
+  }
+  // Shift and a press takes one part in or out.
+  function together(id) {
+    const next = new Set(region.size ? region : selected ? [selected] : []);
+    if (!next.delete(id)) next.add(id);
+    gather(next);
+  }
+  function drop() {
+    region = new Set();
+    framing = false;
+    if (sideTab === "region") sideTab = "";
+  }
+  function clear() {
+    drop();
+    sideTab = "";
+    returning = false;
+    choose(null);
+  }
+
+  // ---- what the pointer is on, told beside it. Nothing on the map moves.
+  function hidePeek() {
+    clearTimeout(peekTimer);
+    peek?.setAttribute("data-shown", "false");
+  }
+  function showPeek(id, at, fill) {
+    hidePeek();
+    if (framing || id === selected || id === picked) return;
+    const card = peek, eye = lens;
+    peekTimer = setTimeout(() => {
+      if (card !== peek || eye !== lens) return;
+      card.replaceChildren();
+      fill(card, id);
+      placePeek(card, eye.place(at), id);
+      card.setAttribute("data-shown", "true");
+    }, 130);
+  }
+  // Beside the part, where it covers least of the others.
+  function placePeek(card, at, id) {
+    const box = canvas.getBoundingClientRect(), covered = slides && inspector.parentNode?.getAttribute("data-side") === "over" ? 320 : 0;
+    const room = box.width - covered, w = card.offsetWidth || 270, h = card.offsetHeight || 90, gap = 12;
+    const inX = x => Math.max(8, Math.min(room - w - 8, x)), inY = y => Math.max(8, Math.min(box.height - h - 8, y));
+    const mid = at.left + at.width / 2 - w / 2, level = at.top + at.height / 2 - h / 2;
+    const spots = [[inX(mid), at.top + at.height + gap], [inX(mid), at.top - h - gap], [at.left + at.width + gap, inY(level)], [at.left - w - gap, inY(level)]];
+    const others = nodes.size > 120 ? [] : [...nodes].filter(([key]) => key !== id).map(([key, { node, group }]) => [lens.place(node), group.getAttribute("data-lit") === "true" ? 3 : 1]);
+    const over = (x, y, o) => Math.max(0, Math.min(x + w, o.left + o.width) - Math.max(x, o.left)) * Math.max(0, Math.min(y + h, o.top + o.height) - Math.max(y, o.top));
+    let best = null, least = Infinity;
+    for (const [x, y] of spots) {
+      const out = Math.max(0, 8 - x) + Math.max(0, x + w + 8 - room) + Math.max(0, 8 - y) + Math.max(0, y + h + 8 - box.height);
+      const cost = out * 1e4 + over(x, y, at) * 20 + others.reduce((sum, [o, weight]) => sum + over(x, y, o) * weight, 0);
+      if (cost < least) { least = cost; best = [inX(x), inY(y)]; }
+    }
+    if (card.style) { card.style.left = best[0] + "px"; card.style.top = best[1] + "px"; }
+  }
+  const cutTo = (text, most) => { const one = String(text || "").replace(/\s+/g, " ").trim(); return one.length > most ? one.slice(0, most - 1).trimEnd() + "…" : one; };
+  function peekPart(card, id) {
+    card.append(element("b", nameOf(id)));
+    if (logic) {
+      const says = [snapshot.logic.actors?.[id], snapshot.logic.kinds?.[id]].filter(Boolean).join(" · ");
+      if (says) card.append(element("p", says));
+      const out = lines.filter(l => l.connection?.from === id).map(l => nameOf(l.connection.to));
+      if (out.length) card.append(element("small", "leads to " + out.join(", ")));
+      return;
+    }
+    const purpose = snapshot.parts?.[id]?.purpose, all = Object.values(snapshot.connections || {});
+    if (purpose) card.append(element("p", cutTo(purpose, 170)));
+    const bad = problemsOf(id).length, fns = functionsOf(id).length, steps = logicLinksOf(id).length, change = changeOf(id);
+    card.append(element("small", [
+      areaView(id) && count(snapshot.layouts[areaView(id)].nodes.length, "part") + " inside",
+      all.filter(c => c.to === id).length + " in, " + all.filter(c => c.from === id).length + " out",
+      change && (change === "new" ? "new" : change), bad && count(bad, "problem"), fns && count(fns, "function"), steps && "logic drawn"
+    ].filter(Boolean).join(" · ")));
+  }
+  function peekLine(card, id) {
+    const c = ends(id);
+    card.append(element("b", nameOf(c.from) + " → " + nameOf(c.to)));
+    if (logic) {
+      const when = drawn.edges.find(e => e.id === id)?.caption;
+      if (when && !when.includes(" → ")) card.append(element("p", when));
+      return;
+    }
+    const over = [c.carries || c.imports, c.protocol].filter(Boolean).join(" · "), bad = problemsOf(id).length;
+    if (over) card.append(element("p", cutTo(over, 170)));
+    const more = [c.access && c.access + ": " + accessLong(c.access), c.origin === "planned" && "planned, not in the code yet", changeOf(id), bad && count(bad, "problem")].filter(Boolean).join(" · ");
+    if (more) card.append(element("small", more));
+  }
+
+  // ---- room for the map: the whole window, or the whole screen
+  function widen(next) {
+    if (next === wide) return;
+    const had = wide;
+    if (next === "screen") wideBefore = had;
+    wide = next;
+    if (next) root.setAttribute("data-wide", next); else root.removeAttribute?.("data-wide");
+    for (const item of controls.querySelectorAll("button")) {
+      const what = item.getAttribute("data-wide-to");
+      if (what) item.setAttribute("aria-pressed", String(what === next));
+    }
+    hidePeek();
+    if (next === "screen") {
+      // The whole page goes along, so that answers and questions stay on the screen.
+      document.documentElement?.requestFullscreen?.().catch(() => { if (wide === "screen") widen("window"); });
+    } else if (had === "screen" && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    if (!calm()) graph.animate?.([{ opacity: 0.2, transform: next ? "scale(.985)" : "scale(1.01)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(.16,1,.3,1)" });
+  }
+  // The browser itself ends the full screen, with Escape too.
+  const screenChanged = () => { if (wide === "screen" && !document.fullscreenElement) widen(wideBefore); };
+  // One Escape is one step back: an open list, what was typed to find, the
+  // frame, what is chosen, then the room.
+  function back() {
+    if (opened) { opened = ""; redraw(); return true; }
+    if (query) { query = finder.value = ""; find(); return true; }
+    if (framing) { framing = false; drawFrame(null); frameMode(); return true; }
+    if (returning || selected || picked || region.size || sideTab) {
+      const from = selected ? nodes.get(selected)?.group : null;
+      clear();
+      from?.focus();
+      return true;
+    }
+    if (wide) { widen(""); return true; }
+    return false;
+  }
+  function keys(event) {
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || !lastFrame || !layouts().length) return;
+    const inside = root.contains(event.target), typing = /^(?:input|textarea|select)$/i.test(event.target?.tagName || "");
+    // Outside the view these keys belong to the page, unless the map fills it all.
+    if (!inside && !(wide && (!event.target || event.target === document.body))) return;
+    if (event.key === "Escape") { if (!full && !back() || full && !wideOff()) return; }
+    else if (typing || full) return;
+    else if (event.key === "/") finder?.focus();
+    else if (event.key === "f" || event.key === "F") widen(wide ? "" : "window");
+    else if (event.key === "?") { opened = opened === "help" ? "" : "help"; redraw(); }
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const wideOff = () => { if (!wide) return false; widen(""); return true; };
   const holds = area => !!areaView(area) && changedParts().some(id => {
     for (let up = snapshot.parts?.[id]?.parent, n = 0; up && n < 12; up = snapshot.parts?.[up]?.parent, n++) if (up === area) return true;
     return false;
   });
 
   // ---- what stands beside the map
-  function choose(id, line = "") {
+  function choose(id, line = "", keep = false) {
+    if (!keep) drop();
+    hidePeek();
     selected = id;
     picked = line;
     if (id || line) sideTab = "";
@@ -1201,6 +1597,7 @@ export function architecture(root, actions = {}) {
       chip.setAttribute("aria-pressed", String(key === id));
     }
     light(id, line);
+    frameMode();
     inspector.replaceChildren();
     const inside = element("div", null, { class: "ca-inside" });
     inspector.append(inside);
@@ -1209,6 +1606,7 @@ export function architecture(root, actions = {}) {
     if (returning && snapshot.proposal) drawReturn(inside);
     else if (sideTab === "info") drawRevisionInfo(inside);
     else if (sideTab === "compare") drawCompare(inside);
+    else if (sideTab === "region") drawRegion(inside);
     else if (sideTab.startsWith("area:")) drawArea(inside, sideTab.slice(5));
     else if (line) drawLine(inside, line);
     else if (id) (logic ? drawStep : drawPart)(inside, id);
@@ -1224,6 +1622,74 @@ export function architecture(root, actions = {}) {
     item.append(element("b", name), element("span", about));
     host.append(item);
   }
+
+  // ---- a place of the map, said so exactly that the Marshal finds it
+  const list = (items, most, sep = ", ") => items.slice(0, most).join(sep) + (items.length > most ? " and " + (items.length - most) + " more" : "");
+  function tellPart(id, short) {
+    const p = snapshot.parts?.[id], files = p?.files || [], open = problemsOf(id);
+    const out = ["part " + id + (areaView(id) ? " (an area with " + count(snapshot.layouts[areaView(id)].nodes.length, "part") + ")" : p?.parent ? " (in " + p.parent + ")" : "") + (p?.purpose ? ": " + cutTo(p.purpose, short ? 100 : 240) : "")];
+    if (files.length) out.push("files: " + list(files, short ? 3 : 8));
+    if (open.length && !short) out.push("open problems: " + list(open.map(f => cutTo(f.title, 120)), 4, "; "));
+    return out.join("\n  ");
+  }
+  function tellLine(id, short) {
+    const c = ends(id), over = c.carries || c.imports;
+    if (logic) return "transition " + nameOf(c.from) + " → " + nameOf(c.to) + " (id " + id + ") of the logic " + logic;
+    const facts = [over && "carries " + cutTo(over, 120), c.protocol && "over " + c.protocol, c.access && "access " + c.access + " (" + accessLong(c.access) + ")",
+      c.origin === "planned" && "planned, not in the code yet"].filter(Boolean);
+    const out = ["connection " + c.from + " → " + c.to + " (id " + id + ")" + (facts.length ? ": " + facts.join("; ") : "")];
+    if (!short) for (const end of [c.from, c.to]) if (snapshot.parts?.[end]?.files?.length) out.push("files of " + end + ": " + list(snapshot.parts[end].files, 4));
+    return out.join("\n  ");
+  }
+  function tellStep(id) {
+    const to = lines.filter(l => l.connection?.from === id).map(l => nameOf(l.connection.to));
+    return "step “" + nameOf(id) + "” (id " + id + ") of the logic " + logic + (snapshot.logic.actors?.[id] ? ", done by " + snapshot.logic.actors[id] : "") +
+      (to.length ? "; leads to " + list(to, 6) : "") + (snapshot.logic.sources?.[logic] ? "\n  read from " + snapshot.logic.sources[logic] : "");
+  }
+  function tellProblem(f, place) {
+    const c = snapshot.connections?.[place], where = c ? "the connection " + c.from + " → " + c.to : place ? "the part " + place : "";
+    return "problem “" + cutTo(f.title, 200) + "” (" + [f.id && "id " + f.id, f.severity, f.status].filter(Boolean).join(", ") + ")" + (where ? " at " + where : "") +
+      (f.evidence ? "\n  evidence: " + cutTo(f.evidence, 240) : "") + (f.source ? "\n  found by: " + cutTo(f.source, 120) : "");
+  }
+  function whichMap() {
+    if (snapshot.selected) return "revision " + snapshot.selected.revision + ", an earlier one";
+    if (snapshot.proposal && !live.accept?.accepted) return "the draft of revision " + snapshot.proposal.revision + ", not accepted yet";
+    const revision = snapshot.proposal?.revision || lastFrame.architecture?.revision || snapshot.records?.revision;
+    return revision ? "revision " + revision : "the accepted map";
+  }
+  // label names the place in few words, tell gives it line by line. The message
+  // box has room for more than this; the words of the owner come after it.
+  function askButton(host, label, tell, text = "Ask the Marshal about this", cls = "ca-ask") {
+    if (!live.canAsk || !actions.ask) return;
+    const item = button(null, () => {
+      const places = tell(), said = [];
+      let room = 3000;
+      for (const one of places) {
+        if (room < one.length) { said.push("- and " + (places.length - said.length) + " more on the same map"); break; }
+        room -= one.length;
+        said.push("- " + one);
+      }
+      actions.ask({ label, text: (places.length > 1 ? "These places" : "This place") + " in the architecture (" + whichMap() + "):\n" + said.join("\n") + "\n" });
+    }, { "aria-label": text + ": " + label, title: "Puts it into the message box; you add your words", class: cls });
+    const icon = shape("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", class: "ca-icon" });
+    icon.append(shape("path", { d: "M2.500 3.500h11v7.500H7L4 13.500V11H2.500z" }));
+    item.append(icon, element("span", text));
+    host.append(item);
+  }
+  function drawRegion(host) {
+    const ids = [...region], inner = lines.filter(l => l.connection && region.has(l.connection.from) && region.has(l.connection.to));
+    const what = logic ? "step" : "part", title = count(ids.length, what) + " chosen";
+    topic(host, title, () => canvas);
+    askButton(host, ids.length === 1 ? nameOf(ids[0]) : count(ids.length, what) + ": " + list(ids.map(nameOf), 3),
+      () => [...ids.map(id => logic ? tellStep(id) : tellPart(id, ids.length > 3)), ...inner.map(l => tellLine(l.id, true))]);
+    host.append(element("p", "Shift and a press on the map takes a " + what + " in or out.", { class: "ca-muted" }));
+    heading(host, logic ? "Steps" : "Parts");
+    for (const id of ids) row(host, nameOf(id), logic ? snapshot.logic.actors?.[id] || "" : cutTo(snapshot.parts?.[id]?.purpose, 90), () => nodes.has(id) ? choose(id) : reveal(id));
+    if (inner.length) {
+      heading(host, "Connections between them");
+      for (const l of inner) row(host, nameOf(l.connection.from) + " → " + nameOf(l.connection.to), logic ? "" : [l.connection.carries || l.connection.imports, l.connection.access].filter(Boolean).join(" · "), () => choose(null, l.id));
+    }
+  }
   function heading(host, text) { host.append(element("h3", text)); }
 
   function drawSummary(host) {
@@ -1238,6 +1704,16 @@ export function architecture(root, actions = {}) {
       if (purpose) host.append(element("p", purpose));
       if (snapshot.members?.[inside]?.length || snapshot.areas?.[inside]?.length) {
         host.append(button("Area details", () => openArea(inside), { "aria-label": "Area details for " + inside, class: "ca-quiet" }));
+      }
+      askButton(host, inside, () => [tellPart(inside)]);
+      const crossing = Object.entries(snapshot.connections || {}).filter(([id, c]) => !drawnHere(id) && isInside(c.from, inside) !== isInside(c.to, inside));
+      if (crossing.length) {
+        heading(host, "Outside this area");
+        for (const [id, c] of crossing.slice(0, 12)) {
+          const far = isInside(c.from, inside) ? c.to : c.from;
+          row(host, c.from + " → " + c.to, [c.carries || c.imports, c.access].filter(Boolean).join(" · "), () => diagrams.has(far) ? reveal(far) : revealLine(id));
+        }
+        if (crossing.length > 12) host.append(element("p", crossing.length - 12 + " more in the parts themselves", { class: "ca-muted" }));
       }
     } else if (snapshot.purpose) {
       host.append(element("p", snapshot.purpose));
@@ -1442,6 +1918,7 @@ export function architecture(root, actions = {}) {
   function drawArea(host, areaId) {
     const label = areaId || "Whole contract";
     topic(host, label, () => controls.querySelector?.('[aria-label="Revision details"]') || canvas);
+    askButton(host, areaId || "the whole map", () => [areaId ? tellPart(areaId) : "the whole map: " + count(diagrams.size, "part")]);
     const detail = areaId ? snapshot.parts?.[areaId] : null;
     if (detail?.purpose) host.append(element("p", detail.purpose));
     if (areaId && areaView(areaId)) {
@@ -1450,7 +1927,7 @@ export function architecture(root, actions = {}) {
     const areaFindings = (snapshot.areas?.[areaId] || []).filter(matchesFinding);
     if (areaFindings.length) {
       heading(host, "Findings");
-      for (const f of areaFindings) problem(host, f);
+      for (const f of areaFindings) problem(host, f, areaId);
     }
     const members = snapshot.members?.[areaId] || [];
     if (members.length) {
@@ -1485,6 +1962,7 @@ export function architecture(root, actions = {}) {
   function drawPart(host, id) {
     const detail = snapshot.parts?.[id], record = elements.get(id);
     topic(host, id, () => nodes.get(id)?.group);
+    askButton(host, id, () => [tellPart(id)]);
     if (changeOf(id)) host.append(element("p", changeOf(id) === "new" ? "New in this map" : cap1(changeOf(id)) + " in this map", { class: "ca-badge" }));
     if (detail?.purpose) {
       host.append(element("p", detail.purpose));
@@ -1499,13 +1977,13 @@ export function architecture(root, actions = {}) {
       host.append(areaActs);
     }
     const steps = logicLinksOf(id);
-    if (mode === "hybrid" && steps.length) {
-      heading(host, "Logic diagrams");
-      for (const name of steps) row(host, name, "Open logic diagram", () => showLogic(name), "ca-row-new");
-    }
+    if (layerOn("logic") && steps.length) {
+      heading(host, "How it works");
+      for (const name of steps) row(host, name, "", () => showLogic(name), "ca-row-new");
+    } else if (layerOn("logic") && logicViews().length) host.append(element("p", "No logic drawing covers this part.", { class: "ca-muted" }));
     const allPartFindings = rawFindingsOf(id);
     const shownFindings = showClosedFindings.has(id) ? allPartFindings : problemsOf(id);
-    for (const f of shownFindings) problem(host, f);
+    for (const f of shownFindings) problem(host, f, id);
     if (allPartFindings.length > shownFindings.length) {
       const hiddenCount = allPartFindings.length - shownFindings.length;
       host.append(button("Show " + count(hiddenCount, "more finding") + " (filtered or closed)", () => { showClosedFindings.add(id); choose(id); }, { "aria-label": "Show all findings for " + id, class: "ca-quiet ca-small-btn" }));
@@ -1574,7 +2052,7 @@ export function architecture(root, actions = {}) {
       }, { "aria-label": all ? "Show fewer files" : "Show all files", class: "ca-quiet ca-small-btn" }));
     }
 
-    if (mode !== "hybrid" && steps.length) {
+    if (!layerOn("logic") && steps.length) {
       heading(host, "How it works");
       for (const name of steps) row(host, name, "", () => showLogic(name));
     }
@@ -1631,6 +2109,7 @@ export function architecture(root, actions = {}) {
   function drawLine(host, id) {
     const c = ends(id), other = key => nodes.has(key) ? () => choose(key) : () => reveal(key);
     topic(host, nameOf(c.from) + " → " + nameOf(c.to), () => lines.find(l => l.id === id)?.g);
+    askButton(host, nameOf(c.from) + " → " + nameOf(c.to), () => [tellLine(id)]);
     const facts = element("dl");
     const fact = (name, value) => { if (value) facts.append(element("dt", name), element("dd", value)); };
     if (logic) {
@@ -1638,7 +2117,7 @@ export function architecture(root, actions = {}) {
     } else {
       const change = changeOf(id);
       if (change) host.append(element("p", change === "new" ? "New in this map" : cap1(change) + " in this map", { class: "ca-badge" }));
-      for (const f of problemsOf(id)) problem(host, f);
+      for (const f of problemsOf(id)) problem(host, f, id);
       fact(c.stated ? "Carries · stated by a model" : "Carries", c.carries);
       fact("How", c.protocol);
       fact("Access", c.access ? c.access + " · " + accessLong(c.access) : "");
@@ -1656,6 +2135,7 @@ export function architecture(root, actions = {}) {
   // One step of a logic drawing, and where it leads.
   function drawStep(host, id) {
     topic(host, nameOf(id), () => nodes.get(id)?.group);
+    askButton(host, nameOf(id), () => [tellStep(id)]);
     const facts = element("dl");
     for (const [name, value] of [["Kind", snapshot.logic.kinds?.[id]], ["Who", snapshot.logic.actors?.[id]]]) if (value) facts.append(element("dt", name), element("dd", value));
     host.append(facts);
@@ -1664,6 +2144,7 @@ export function architecture(root, actions = {}) {
       if (found.length) heading(host, name);
       for (const l of found) row(host, nameOf(l.connection[far]), drawn.edges.find(e => e.id === l.id)?.caption || "", () => choose(null, l.id));
     }
+    drawNotes(host, elements.get(id));
   }
 
   function drawNotes(host, record) {
@@ -1694,7 +2175,7 @@ export function architecture(root, actions = {}) {
   const cap1 = text => text.charAt(0).toUpperCase() + text.slice(1);
   const fnTone = st => ({ works: "ok", partial: "warn", stub: "warn", dead: "bad", unknown: "muted" }[st] || "muted");
 
-  function problem(host, f) {
+  function problem(host, f, place) {
     const sevTone = f.severity === "error" ? "bad" : f.severity === "warning" ? "warn" : "info";
     const box = element("article", null, { class: "ca-problem ca-problem-" + sevTone });
     const meta = element("div", null, { class: "ca-problem-meta" });
@@ -1747,6 +2228,7 @@ export function architecture(root, actions = {}) {
       }
       box.append(steps, whyWrap);
     }
+    askButton(box, cutTo(f.title, 60), () => [tellProblem(f, place)], "Ask about this problem", "ca-ask ca-ask-small");
     host.append(box);
   }
 
@@ -1757,6 +2239,7 @@ export function architecture(root, actions = {}) {
     if (logic || !nodes.has(id)) {
       logic = "";
       if (mode === "logic") mode = "parts";
+      drop();
       view = diagrams.get(id);
       selected = id;
       redraw();
@@ -1767,6 +2250,7 @@ export function architecture(root, actions = {}) {
     return true;
   }
 
+  const drawnHere = id => lines.some(l => l.id === id);
   const drawnIn = id => layouts().find(name => (snapshot.layouts[name].edges || []).some(e => e.id === id)) || "";
   function revealLine(id) {
     const name = drawnIn(id);
@@ -1787,10 +2271,20 @@ export function architecture(root, actions = {}) {
 
   function select(anchor) {
     const entry = [...elements].find(([, record]) => record.id === anchor);
-    if (!entry) return false;
-    const key = entry[0];
-    if (key.startsWith("area:")) { openArea(key.slice(5)); return true; }
-    return reveal(key) || revealLine(key);
+    const key = entry ? entry[0] : anchor;
+    if (entry && key.startsWith("area:")) { openArea(key.slice(5)); return true; }
+    // A step or a transition of a logic drawing has no record of its own.
+    if (!entry && !snapshot?.logic?.kinds?.[key] && !snapshot?.logic?.ends?.[key]) return false;
+    return reveal(key) || revealLine(key) || revealStep(key);
+  }
+  function revealStep(key) {
+    const has = (name, what) => (snapshot.logic.layouts[name][what] || []).some(x => x.id === key);
+    const name = logicViews().find(name => has(name, "nodes") || has(name, "edges"));
+    if (!name) return false;
+    if (logic !== name) showLogic(name);
+    if (nodes.has(key)) choose(key); else choose(null, key);
+    (nodes.get(key)?.group || lines.find(l => l.id === key)?.g)?.focus();
+    return true;
   }
 
   // ---- the full review, on demand
@@ -1816,5 +2310,19 @@ export function architecture(root, actions = {}) {
   }
   function returned() { returning = false; returnText = ""; returnAbout = ""; if (lastFrame) redraw(); }
 
-  return { update, reviewHost, select, clearDraft, returned };
+  // The view closes: the map gives the window back and remembers its place.
+  function leave() {
+    widen("");
+    hidePeek();
+    const project = projectOf(lastFrame);
+    if (!project || !drawnAs || !lens) return;
+    places.set(drawnAs, lens.position());
+    stood.set(project, { view, mode, logic, selected, picked, region, places });
+  }
+  function dispose() {
+    leave();
+    watcher?.disconnect();
+  }
+
+  return { update, reviewHost, select, clearDraft, returned, leave, dispose, keys, screenChanged };
 }

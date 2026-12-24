@@ -540,6 +540,18 @@ test('hidden views defer reads; dispose detaches and ignores late replies', asyn
 });
 
 test('the adapter keeps to its slots and the page\'s own transport', () => {
-  assert.doesNotMatch(source, /innerHTML|fetch\(|location\.|window\.|addEventListener|setTimeout|setInterval|Storage|console\.|import |\?t=|dispatchEvent/);
+  // What it may do outside them, word for word and once each: keep how the map
+  // looks, pass the page's keys on, and put words into the message box.
+  let rest = source;
+  for (const allowed of [
+    'localStorage.getItem("marshal-board-architecture-layers")',
+    'localStorage.setItem("marshal-board-architecture-layers", JSON.stringify(layers))',
+    'page.addEventListener?.("keydown", onKey)', 'page.addEventListener?.("fullscreenchange", onScreen)',
+    'note.dispatchEvent(new Event("input", {bubbles: true}))', 'box.dispatchEvent(new CustomEvent("marshal-draft"'
+  ]) {
+    assert.equal(rest.split(allowed).length, 2, allowed);
+    rest = rest.replace(allowed, '');
+  }
+  assert.doesNotMatch(rest, /innerHTML|fetch\(|location\.|window\.|addEventListener|setTimeout|setInterval|Storage|console\.|import |\?t=|dispatchEvent/);
   assert.doesNotMatch(source, /#security|"security"/);
 });

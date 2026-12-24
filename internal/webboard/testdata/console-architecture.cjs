@@ -328,7 +328,8 @@ test('the logic of the project is one press away, and only where there is one', 
   const first = () => buttons(root).map(n => n.attrs['aria-label']).slice(0, buttons(root).findIndex(n => n.textContent === 'Logic'));
   const standing = first();
   assert.ok(standing.includes('All parts'));
-  buttons(root).find(n => /changes?$/.test(n.textContent)).click();
+  label(root, 'Filters').click();
+  label(root, 'Only changed places').click();
   assert.ok(root.querySelectorAll('g').some(n => /ca-dim/.test(n.attrs.class)));
   label(root, 'Logic').click();
   assert.ok(label(root, 'Take the card'));
@@ -341,11 +342,14 @@ test('the logic of the project is one press away, and only where there is one', 
   assert.ok(label(root, 'Take the card'));
   assert.equal(page.select('p'), true);
   assert.equal(label(root, 'payments').attrs['aria-pressed'], 'true');
-  // Hybrid mode exposes per-part logic badges directly on the map.
-  label(root, 'Hybrid').click();
-  assert.equal(label(root, 'Hybrid').attrs['aria-pressed'], 'true');
+  // The logic tags are a mark of the same map, and lead to the drawing.
+  const canvas = () => label(root, 'Architecture diagram. Arrow keys pan, plus and minus zoom, Home fits.');
+  assert.doesNotMatch(canvas().attrs['data-layers'], /logic/, 'the first view stays calm');
+  label(root, 'Show logic tags').click();
+  assert.equal(label(root, 'Show logic tags').attrs['aria-pressed'], 'true');
+  assert.match(canvas().attrs['data-layers'], /logic/);
   const badge = label(root, 'Open logic for payments');
-  assert.ok(badge, 'hybrid mode renders logic badge on linked part');
+  assert.ok(badge, 'a part with a logic drawing has its tag');
   badge.click();
   assert.equal(label(root, 'Logic').attrs['aria-pressed'], 'true');
   assert.ok(label(root, 'Take the card'));
@@ -415,10 +419,8 @@ test('filters, access letters, revision info, comparison, refresh, tests and rev
   assert.equal(label(root, 'payments').attrs['aria-description'].includes('1 problem'), true);
   label(root, 'Kind: Functions').click();
   assert.equal(label(root, 'payments').attrs['aria-description'].includes('1 function'), true);
-  label(root, 'Show all connections').click();
-  assert.equal(root.querySelectorAll('svg')[0].attrs['data-edges'], 'linked');
   label(root, 'Reset filters').click();
-  assert.equal(root.querySelectorAll('svg')[0].attrs['data-edges'], 'all');
+  assert.equal(label(root, 'Reset filters'), undefined);
   // Part details separate files vs tests, show functions, provenance, access and closure.
   page.select('p');
   const details = () => label(root, 'Component details').textContent;
@@ -478,7 +480,7 @@ test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden vi
   const {architecture} = await ready;
   const root = new Node('div');
   architecture(root).update({}, snapshot);
-  const svg = root.querySelectorAll('svg')[0];
+  const svg = root.querySelectorAll('svg').find(n => n.attrs.class?.includes('ca-canvas'));
   const box = () => svg.attrs.viewBox.split(' ').map(Number);
   assert.ok(Math.abs(390 / box()[2] - 0.58) < 0.001, 'names can be read when the map opens');
   label(root, 'Fit').click();

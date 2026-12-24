@@ -2,7 +2,9 @@
 // frame and to the page's existing controller. The page keeps routes, the
 // live review (including its private handoff), confirmations and receipts;
 // this module only reads the authenticated architecture endpoint through the
-// page's own reader and calls the page's own preview flow.
+// page's own reader and calls the page's own preview flow. Beside that it does
+// three things: it puts a chosen place into the message box, passes the page's
+// keys to the map, and keeps which marks are shown.
 
 // The Advanced views, in their approved order. Security is not one of them.
 export const ADVANCED_VIEWS = Object.freeze(["chat", "architecture", "logs", "tasks", "reviews", "limits", "host", "settings"]);
@@ -35,6 +37,14 @@ const notices = {
 const shownOps = ["architecture/note.add", "architecture/finding.status", "team/architecture.open", "team/architecture.sync", "run/architecture.comment", "manual/architecture"];
 const capabilities = frame => frame?.settingsActions?.capabilities || [];
 const acceptedCapability = frame => capabilities(frame).find(c => c.target?.kind === "team" && c.op === "team/architecture.open");
+
+// Which marks the map shows, kept in this browser. It is only how the page looks.
+function keptLayers() {
+  try { return JSON.parse(localStorage.getItem("marshal-board-architecture-layers")); } catch (_) { return null; }
+}
+function keepLayers(layers) {
+  try { localStorage.setItem("marshal-board-architecture-layers", JSON.stringify(layers)); } catch (_) { /* It holds for this page. */ }
+}
 
 const shownRevision = snapshot => snapshot?.selected ? snapshot.selected.kind + ":" + snapshot.selected.revision : "";
 
@@ -70,6 +80,8 @@ export function mountConsoleArchitecture(slots, component, controller) {
   for (const id of ADVANCED_VIEWS) {
     if (typeof controller.open?.[id] === "function") open[id] = () => controller.open[id]();
   }
+  const takeWords = open.chat;
+  const dock = () => slots.map.ownerDocument.getElementById?.("console-composer");
   const nav = component.advancedNavigation(slots.nav, open);
   const reviewHost = slots.map.ownerDocument.createElement("div");
   const notice = slots.map.ownerDocument.createElement("p");
@@ -88,6 +100,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
   // One component instance per project: drafts are keyed by durable element
   // IDs, which can repeat across projects.
   function remount() {
+    map?.dispose?.();
     const root = slots.map.ownerDocument.createElement("div");
     const instance = component.architecture(root, actions(() => map === instance));
     map = instance;
@@ -98,6 +111,8 @@ export function mountConsoleArchitecture(slots, component, controller) {
 
   function actions(current) {
     const out = {
+      layers: keptLayers(),
+      keepLayers,
       revision(value) {
         if (!current()) return;
         selected = value || "";
@@ -159,6 +174,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
       }
     };
     out.reload = () => current() && load(true);
+    if (takeWords) out.ask = place => current() && ask(place);
     const now = (body, button, applied) => controller.sendNow(body, button, () => { if (current() && !disposed) applied?.(); });
     if (controller.sendNow && controller.newWorkRequest) {
       out.comment = (capability, text, button) => current() && now(controller.newWorkRequest(capability, { text }), button, () => map.returned());
@@ -186,6 +202,32 @@ export function mountConsoleArchitecture(slots, component, controller) {
     return out;
   }
 
+  // Whether the page can take words for the Marshal now: the message box says it.
+  function takesWords() {
+    return !!takeWords && !!frame?.act && dock()?.getAttribute("data-takes-draft") === "true";
+  }
+  // Puts a place of the map into the message box and goes there. The owner adds
+  // the words and sends it. text is the whole of it, label its short name.
+  function ask({label, text}) {
+    const doc = slots.map.ownerDocument, box = dock();
+    if (!takesWords()) return;
+    map.leave?.();
+    // The box is hidden under this view. Opening the conversation can end this
+    // instance, so nothing of it is used from here on.
+    takeWords();
+    if (box.hidden) return;
+    const seen = field => !!field && !field.disabled && (typeof field.getClientRects !== "function" || field.getClientRects().length > 0);
+    const note = doc.getElementById("console-auto-dock")?.querySelector("textarea");
+    if (!seen(box.querySelector("textarea")) && seen(note)) {
+      // During a goal in Auto this field stands in for the message box.
+      note.value = note.value.trim() ? note.value.trimEnd() + "\n\n" + text : text;
+      note.dispatchEvent(new Event("input", {bubbles: true}));
+      note.focus();
+      return;
+    }
+    box.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text, label: "Architecture: " + label}}));
+  }
+
   // The review's drawing listens to the page that shows it, never to Accept.
   function tellReview(what, value) {
     const view = reviewHost.querySelector?.("iframe");
@@ -210,7 +252,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
 
   function render() {
     if (!visible) return;
-    const key = [viewDigest(frame), snapshotVersion, draftKey, draftDigest, draftOnly, phase, refreshing, compareRef, comparePhase, compareVersion, JSON.stringify(accept)].join("|");
+    const key = [viewDigest(frame), snapshotVersion, draftKey, draftDigest, draftOnly, phase, refreshing, compareRef, comparePhase, compareVersion, JSON.stringify(accept), takesWords()].join("|");
     if (key === renderKey) return;
     renderKey = key;
     // A draft that waits is what the owner came for. A revision picked in the
@@ -219,7 +261,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
     const shown = draft && !snapshot?.selected ? draft.snapshot : drawing && !snapshot?.selected ? null : snapshot;
     const compare = compareRef ? { ref: compareRef, phase: comparePhase, snapshot: compareSnapshot } : null;
     map.update(frame, shown, { phase: drawing ? "drawing" : phase, note: drawing, accept, reviewOnly: draftOnly,
-      refreshing, compare, review: draft && { state: draft.state, rules: draft.rules } });
+      refreshing, compare, canAsk: takesWords(), review: draft && { state: draft.state, rules: draft.rules } });
   }
 
   // Reads what the review shows, again when its Accept speaks of another
@@ -380,6 +422,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
       nav.update({ advanced, current, filter: view.filter || "" });
     }
     if (!visible) {
+      if (wasVisible) map.leave?.();
       if (leaving) slots.nav.querySelector('[aria-current="page"]')?.focus();
       return;
     }
@@ -421,6 +464,9 @@ export function mountConsoleArchitecture(slots, component, controller) {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    map.dispose?.();
+    page.removeEventListener?.("keydown", onKey);
+    page.removeEventListener?.("fullscreenchange", onScreen);
     sequence++;
     compareSequence++;
     compareRef = "";
@@ -432,6 +478,13 @@ export function mountConsoleArchitecture(slots, component, controller) {
     slots.nav.replaceChildren();
     slots.map.replaceChildren();
   }
+
+  // Escape and the few keys of the map also work while nothing has the focus.
+  const page = slots.map.ownerDocument;
+  const onKey = event => { if (visible) map.keys?.(event); };
+  const onScreen = () => map.screenChanged?.();
+  page.addEventListener?.("keydown", onKey);
+  page.addEventListener?.("fullscreenchange", onScreen);
 
   remount();
   return { update, activate, deepLink, reload, reviewHost, dispose };
