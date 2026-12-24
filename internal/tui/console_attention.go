@@ -329,7 +329,8 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 	if err != nil {
 		return console.AttentionResult{Feedback: w.redactedLabel(err.Error())}
 	}
-	return console.AttentionResult{Sent: true, Feedback: w.redactedLabel(feedback)}
+	// The page about Node.js answers nothing: the card stays, and so do its answers.
+	return console.AttentionResult{Sent: ans.Choice.ID != adapterNode, Feedback: w.redactedLabel(feedback)}
 }
 
 // attentionEvidence is collected off the paint path. Use the same retained

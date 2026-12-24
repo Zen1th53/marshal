@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -228,5 +229,25 @@ func TestClickLockedAuto(t *testing.T) {
 	pressCell(t, w, lockedAutoLabel, 0)
 	if s := cardFrame(w); !strings.Contains(s, "Auto is locked") {
 		t.Fatal(s)
+	}
+}
+
+// The page about Node.js answers nothing: the card can still be closed.
+func TestClickNodeHelpKeepsTheCard(t *testing.T) {
+	desk := useDesk(t, needNode)
+	before, env := openHelpPage, v2Getenv
+	t.Cleanup(func() { openHelpPage, v2Getenv = before, env })
+	v2Getenv = func(name string) string { return map[string]string{"DISPLAY": ":1"}[name] }
+	opened := 0
+	openHelpPage = func(context.Context, string) error { opened++; return nil }
+	w := consoleStatusWorkspace(t)
+	mountPanelConsole(t, w, "owner")
+	pressCell(t, w, "How to get Node.js", 0)
+	if s := cardFrame(w); opened != 1 || !strings.Contains(s, "is open in your browser") || !strings.Contains(s, "How to get Node.js") {
+		t.Fatalf("opened %d\n%s", opened, s)
+	}
+	pressCell(t, w, "2 close", 0)
+	if got := strings.Join(desk.asked, ", "); got != "close codex" {
+		t.Fatalf("asked %q\n%s", got, cardFrame(w))
 	}
 }
