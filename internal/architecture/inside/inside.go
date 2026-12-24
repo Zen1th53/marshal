@@ -45,11 +45,11 @@ type Flow struct {
 
 // Step is one step, or a state that something can be in.
 type Step struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Who   string `json:"who"`
-	State bool   `json:"state"`
-	File  string `json:"file"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Who  string `json:"who"`
+	Kind string `json:"kind"` // "step", "state" that something can be in, or "decision"
+	File string `json:"file"`
 }
 
 // Move leads from one step to the next.
@@ -63,12 +63,12 @@ const rules = `Look into one part of this software project and say what happens 
 
 Answer with one JSON object and nothing else:
 {"functions": [{"name": "...", "status": "works", "why": "one short sentence", "file": "folder/file.go"}],
- "flows": [{"name": "...", "steps": [{"id": "small-letters-and-hyphens", "name": "...", "who": "who or what does it", "state": false, "file": "folder/file.go"}], "moves": [{"from": "id", "to": "id", "when": "the condition, or empty"}]}]}
+ "flows": [{"name": "...", "steps": [{"id": "small-letters-and-hyphens", "name": "...", "who": "who or what does it", "kind": "step", "file": "folder/file.go"}], "moves": [{"from": "id", "to": "id", "when": "the condition, or empty"}]}]}
 
 Rules:
 - "functions" are what the part does for a user or for the other parts: at most 30, not every function in the code.
 - "status" is "works" when the code does all of it, "partial" when something of it is missing in the code, "stub" when there is only a beginning that does nothing, "dead" when nothing uses it.
-- "flows" are the most important things that happen there step by step: at most 4, with at most 20 steps each. Set "state" to true when the steps are states that something can be in. Leave "flows" empty when nothing happens in steps.
+- "flows" are the most important things that happen there step by step: at most 4, with at most 20 steps each. "kind" is "step", "decision" where the way divides, or "state" when it is a state that something can be in. Leave "flows" empty when nothing happens in steps.
 - "file" is one of the files below, exactly as written there.
 - Write "name", "why", "who" and "when" for a person who does not know the code.
 `
@@ -138,6 +138,9 @@ func parse(p Part, reply string) (Answer, []string) {
 			if s.ID == "" || ids[s.ID] || strings.TrimSpace(s.Name) == "" {
 				say("the step %q of %q needs its own id and a name", s.ID, f.Name)
 				continue
+			}
+			if !slices.Contains([]string{"step", "state", "decision"}, s.Kind) {
+				s.Kind = "step"
 			}
 			ids[s.ID] = true
 			there(&s.File)

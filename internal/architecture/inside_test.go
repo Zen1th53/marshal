@@ -12,7 +12,7 @@ func TestInside(t *testing.T) {
 	answers := []string{
 		`{"functions":[{"name":"Add up","status":"great","file":"internal/price/price.go"}]}`,
 		`{"functions":[{"name":"Add up","status":"works","file":"internal/price/price.go"},{"name":"Discount","status":"stub","file":"gone.go"}],
-		 "flows":[{"name":"A sum","steps":[{"id":"add","name":"Add","who":"Prices"},{"id":"tax","name":"Add the tax","file":"internal/price/tax.go"}],
+		 "flows":[{"name":"A sum","steps":[{"id":"add","name":"Add","who":"Prices","kind":"decision"},{"id":"tax","name":"Add the tax","file":"internal/price/tax.go"}],
 		 "moves":[{"from":"add","to":"tax"},{"from":"tax","to":"nowhere"}]}]}`,
 	}
 	var asked []string
@@ -60,7 +60,13 @@ func TestInside(t *testing.T) {
 		all["store"][0].Title != "Load" || all[""][0] != (Function{"c", "c", "unknown"}) {
 		t.Errorf("%+v %v", all, err)
 	}
+	if flows := must(p.Logic()); len(flows) != 1 || flows[0].Part != "price" || flows[0].Steps[0].Kind != "decision" || flows[0].Steps[1].Kind != "step" {
+		t.Errorf("%+v", flows)
+	}
 	change(t, p, "internal/price/tax.go", "12", "120")
+	if flows := must(p.Logic()); len(flows) != 0 {
+		t.Errorf("%+v", flows)
+	}
 	if in, _, _ = p.Inside("price"); !in.Old {
 		t.Error("the part changed, and the answer still counts as new")
 	}

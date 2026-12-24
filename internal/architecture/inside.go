@@ -37,11 +37,17 @@ type Flow struct {
 	Moves []Move
 }
 
-// FlowStep is one step of a Flow, or a state that something can be in.
+// PartFlow is a Flow with the id of the part it happens in.
+type PartFlow struct {
+	Part string
+	Flow
+}
+
+// FlowStep is one step of a Flow.
 type FlowStep struct {
 	ID, Name string
 	Who      string // who or what does it
-	State    bool
+	Kind     string // "step", "state" that something can be in, or "decision"
 	File     string // where it is in the code, or ""
 }
 
@@ -112,6 +118,28 @@ func (p *Project) Inside(part string) (in Inside, found bool, err error) {
 	return p.insideOf(m, part)
 }
 
+// Logic returns the flows of all parts that ReadPart has read, in the order of the
+// newest map's parts. Those of a part that has changed since are left out.
+func (p *Project) Logic() ([]PartFlow, error) {
+	m, err := p.Map()
+	if err != nil {
+		return nil, err
+	}
+	var out []PartFlow
+	for _, x := range m.Parts {
+		in, _, err := p.insideOf(m, x.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range in.Flows {
+			if !in.Old {
+				out = append(out, PartFlow{Part: x.ID, Flow: f})
+			}
+		}
+	}
+	return out, nil
+}
+
 func (p *Project) insideOf(m Map, part string) (Inside, bool, error) {
 	if !slices.ContainsFunc(m.Parts, func(x Part) bool { return x.ID == part }) {
 		return Inside{}, false, errors.New("this part is not on the map")
@@ -127,7 +155,7 @@ func (p *Project) insideOf(m Map, part string) (Inside, bool, error) {
 	for _, f := range a.Flows {
 		flow := Flow{Name: f.Name}
 		for _, s := range f.Steps {
-			flow.Steps = append(flow.Steps, FlowStep{ID: s.ID, Name: s.Name, Who: s.Who, State: s.State, File: s.File})
+			flow.Steps = append(flow.Steps, FlowStep{ID: s.ID, Name: s.Name, Who: s.Who, Kind: s.Kind, File: s.File})
 		}
 		for _, x := range f.Moves {
 			flow.Moves = append(flow.Moves, Move(x))
