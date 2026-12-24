@@ -46,6 +46,11 @@ type Line struct {
 	Time time.Time // left empty: now
 	Text string    // a short plain sentence
 	Kind string    // may stay empty
+
+	// Here is the same with names: the task, the worker, what a review found. It
+	// is for this computer's windows, which show it instead of Text when it is
+	// there. It never goes into a report; Text does, and so names nothing.
+	Here string
 }
 
 // Recent is a folder that was opened before.

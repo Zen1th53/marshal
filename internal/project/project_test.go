@@ -124,3 +124,18 @@ func TestTwoHandlesAtOnce(t *testing.T) {
 		t.Errorf("%d journal lines, %v", len(lines), err)
 	}
 }
+
+// What names something stays apart from what may go into a report.
+func TestLineWithNames(t *testing.T) {
+	p := openIn(t, t.TempDir(), t.TempDir())
+	if err := p.Log(Line{Text: "Review finished.", Kind: "review", Here: "Review of \"Paint the\nfence\" finished: 2 findings."}); err != nil {
+		t.Fatal(err)
+	}
+	lines, err := p.LastLines(1)
+	if err != nil || len(lines) != 1 || lines[0].Text != "Review finished." || lines[0].Here != "Review of \"Paint the fence\" finished: 2 findings." {
+		t.Errorf("%+v, %v", lines, err)
+	}
+	if err := p.Log(Line{Here: "Only names"}); err == nil {
+		t.Error("a line without a text was taken")
+	}
+}
