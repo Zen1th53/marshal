@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/engines/session/mask"
 	"github.com/Zen1th53/marshal/internal/engines/session/wire"
 )
 
@@ -71,7 +73,7 @@ func withoutTyping(text string) string {
 }
 
 func (s *Session) signInProblem() *Problem {
-	return &Problem{Text: s.signInText(), Label: "How to sign in to " + s.kind.title, Page: s.kind.signInPage}
+	return &Problem{Text: s.signInText(), SignIn: true, Label: "How to sign in to " + s.kind.title, Page: s.kind.signInPage}
 }
 
 func (s *Session) signInText() string { return s.kind.title + " is not signed in on this computer." }
@@ -88,52 +90,103 @@ var (
 	stackLine   = regexp.MustCompile(`(?m)^\s*at .+$`)
 )
 
-// refusal says in one sentence what the engine refused. signedOut means that it
+// Limit says that a limit of the account is used up. Its zero value says that it is
+// not.
+type Limit struct {
+	Reached bool
+	Pool    string    // which one, in the engine's own code; can be empty
+	Resets  time.Time // when it is free again; zero when the engine does not tell
+}
+
+// reason is why the engine refused something: one sentence. signedOut means that it
 // wants a sign-in.
-func (s *Session) refusal(e *wire.Error) (text string, signedOut bool) {
+type reason struct {
+	text      string
+	signedOut bool
+	limit     Limit
+}
+
+func (s *Session) limited(pool string, resets time.Time) reason {
+	text := "The usage limit of your " + s.kind.title + " account is reached."
+	if !resets.IsZero() {
+		at, layout := resets.Local(), "2 January, 15:04"
+		if at.Format(time.DateOnly) == time.Now().Format(time.DateOnly) {
+			layout = "15:04"
+		}
+		text += " It is free again at " + at.Format(layout) + "."
+	}
+	return reason{text: text, limit: Limit{Reached: true, Pool: pool, Resets: resets}}
+}
+
+var (
+	usedUp    = regexp.MustCompile(`(?i)RESOURCE_EXHAUSTED|\b(quota|usage limit|rate limit)\b.{0,60}\b(reached|exceeded|exhausted|used up)\b|\b(reached|exceeded|exhausted|hit)\b.{0,40}\b(quota|usage limit|rate limit)\b`)
+	freeAgain = regexp.MustCompile(`(?i)\bresets? (?:in|after) ((?:[0-9]+ ?[dhms] ?)+)`)
+	oneSpan   = regexp.MustCompile(`(?i)([0-9]+) ?([dhms])`)
+)
+
+// spokenLimit reads a used-up limit from words, for an engine that has no code for it.
+func spokenLimit(said string, now time.Time) (resets time.Time, ok bool) {
+	if !usedUp.MatchString(said) {
+		return time.Time{}, false
+	}
+	found := freeAgain.FindStringSubmatch(said)
+	if found == nil {
+		return time.Time{}, true
+	}
+	wait := time.Duration(0)
+	for _, part := range oneSpan.FindAllStringSubmatch(found[1], -1) {
+		n, err := strconv.Atoi(part[1])
+		if err != nil || n > 10_000 {
+			return time.Time{}, true
+		}
+		wait += time.Duration(n) * map[string]time.Duration{"d": 24 * time.Hour, "h": time.Hour, "m": time.Minute, "s": time.Second}[strings.ToLower(part[2])]
+	}
+	return now.Add(wait), true
+}
+
+// refusal says why the engine refused something.
+func (s *Session) refusal(e *wire.Error) reason {
 	name := s.kind.title
 	var data struct {
 		Details  string    `json:"details"`
+		Pool     string    `json:"poolId"`
 		ResetsAt time.Time `json:"resetsAt"`
 	}
 	_ = json.Unmarshal(e.Data, &data)
 	switch e.Code {
 	case wire.NotSignedIn:
-		return s.signInText(), true
+		return reason{text: s.signInText(), signedOut: true}
 	case wire.LimitReached:
-		text = "The usage limit of your " + name + " account is reached."
-		if at := data.ResetsAt.Local(); !data.ResetsAt.IsZero() {
-			layout := "2 January, 15:04"
-			if at.Format(time.DateOnly) == time.Now().Format(time.DateOnly) {
-				layout = "15:04"
-			}
-			text += " It is free again at " + at.Format(layout) + "."
-		}
-		return text, false
+		return s.limited(data.Pool, data.ResetsAt)
 	}
-	said := first(data.Details, e.Message)
+	said := mask.Secrets(first(data.Details, e.Message))
 	if wantsSignIn.MatchString(said) {
-		return s.signInText(), true
+		return reason{text: s.signInText(), signedOut: true}
+	}
+	if s.kind.limitWords {
+		if resets, ok := spokenLimit(said, time.Now()); ok {
+			return s.limited("", resets)
+		}
 	}
 	if found := missingFolder.FindStringSubmatch(said); found != nil {
-		return "The folder " + oneLine(found[2], 200) + ", which " + found[1] + " names, does not exist.", false
+		return reason{text: "The folder " + oneLine(found[2], 200) + ", which " + found[1] + " names, does not exist."}
 	}
 	if found := brokenSettings.FindStringSubmatch(said); found != nil {
-		return name + " cannot read its settings file " + oneLine(found[1], 200) + ".", false
+		return reason{text: name + " cannot read its settings file " + oneLine(found[1], 200) + "."}
 	}
 	said = plain(withoutTyping(stackLine.ReplaceAllString(said, "")), 300)
 	said = strings.TrimRight(strings.TrimSpace(strings.TrimPrefix(said, "Internal error")), ".:; ")
 	if said = strings.TrimLeft(said, ":; "); said == "" {
-		return name + " could not do this because of a problem of its own.", false
+		return reason{text: name + " could not do this because of a problem of its own."}
 	}
-	return name + " reports a problem: " + said + ".", false
+	return reason{text: name + " reports a problem: " + said + "."}
 }
 
 // failure is refusal for any error of a turn.
-func (s *Session) failure(err error) (text string, signedOut bool) {
+func (s *Session) failure(err error) reason {
 	var refused *wire.Error
 	if errors.As(err, &refused) {
 		return s.refusal(refused)
 	}
-	return s.kind.title + " did not take the message.", false
+	return reason{text: s.kind.title + " did not take the message."}
 }

@@ -1,0 +1,379 @@
+package engines
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"os"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/engines/accounts"
+	"github.com/Zen1th53/marshal/internal/engines/limits"
+	"github.com/Zen1th53/marshal/internal/engines/session"
+)
+
+// signInWait is how long the user may take in the browser.
+const signInWait = 10 * time.Minute
+
+// Account is an account of an engine on this computer, with what the engine told last
+// about it. Codex can have several; the other engines have one.
+type Account struct {
+	Engine, Title string // as in Engine
+	ID            string // for Order.Account, Check and SignIn; it says nothing about its owner
+	Name          string // for the screen, such as "~/.codex-2"; for an engine with one account its Title
+	Usual         bool   // the one that is used when an order names none
+
+	SignIn  SignIn
+	Email   string    // with most of the name hidden; empty when it is not known
+	Plan    string    // in the engine's words, such as "ChatGPT Plus"; empty when it is not known
+	Checked time.Time // when SignIn was told; zero when it never was
+
+	Limits []Limit // those that have not been reset since they were told
+	// NoLimits is one sentence that says why Limits is empty, and "" when it is not.
+	NoLimits string
+	// Full says that a limit of the whole account is used up. Free is when it is free
+	// again; zero when that is not known.
+	Full bool
+	Free time.Time
+}
+
+func (a Account) key() string {
+	if a.Usual {
+		return ""
+	}
+	return a.ID
+}
+
+// key is one account of one engine. account is empty for the usual one.
+type key struct{ engine, account string }
+
+func (k key) String() string {
+	if k.account == "" {
+		return k.engine
+	}
+	return k.engine + "/" + k.account
+}
+
+// facts are what an engine told about an account. Head.mu guards them.
+type facts struct {
+	signIn      SignIn
+	email, plan string
+	checked     time.Time
+	limits      []limits.Limit
+	limitsAt    time.Time
+	mute        bool // the engine has no way to tell its limits
+	silent      bool // it was asked for them and had none
+	full        bool // it refused a message because of a limit
+	fullAt      time.Time
+	free        time.Time
+}
+
+// factsOf needs Head.mu.
+func (h *Head) factsOf(who key) *facts {
+	if h.known == nil {
+		h.known = map[key]*facts{}
+	}
+	if h.known[who] == nil {
+		h.known[who] = &facts{signIn: SignInUnknown}
+	}
+	return h.known[who]
+}
+
+func (h *Head) signed(who key, in bool, a *session.Account) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f := h.factsOf(who)
+	was := f.signIn
+	f.signIn, f.checked = SignedOut, time.Now()
+	if in {
+		f.signIn = SignedIn
+	}
+	if a != nil {
+		email, plan := accounts.Masked(a.Email), accounts.Masked(a.Plan)
+		if f.email != "" && f.email != email { // another account, with limits of its own
+			f.limits, f.full = nil, false
+		}
+		f.email, f.plan = email, plan
+	}
+	if !in || was == SignedOut {
+		if !in {
+			f.email, f.plan = "", ""
+		}
+		f.limits, f.full = nil, false
+	}
+}
+
+// usedUp keeps that an engine refused a message because of a limit of the account. That
+// of one model leaves room for the others.
+func (h *Head) usedUp(who key, l session.Limit) {
+	if !l.Reached || !limits.Whole(l.Pool) {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f := h.factsOf(who)
+	f.full, f.fullAt, f.free = true, time.Now(), l.Resets
+}
+
+// answers keeps that an engine has answered, whatever it refused before.
+func (h *Head) answers(who key) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.factsOf(who).full = false
+}
+
+// whose finds the account of an order, and the variables with which the engine uses
+// it. An account that is not there is never replaced by another one.
+func (h *Head) whose(engine, account string) (key, []string, error) {
+	if account == "" {
+		return key{engine: engine}, nil, nil
+	}
+	if engine != codex {
+		if account == engine {
+			return key{engine: engine}, nil, nil
+		}
+	} else {
+		for _, a := range accounts.List(os.Environ()) {
+			switch {
+			case a.ID != account:
+			case a.Usual:
+				return key{engine: engine}, nil, nil
+			default:
+				return key{engine, account}, []string{accounts.Variable + "=" + a.Folder}, nil
+			}
+		}
+	}
+	return key{}, nil, &session.Problem{Text: "The account that was chosen is not on this computer any more. Choose another one."}
+}
+
+const codex = "codex"
+
+// Accounts lists the accounts of every engine, in the order of Engines, the usual one of
+// an engine first. It looks at the names of folders and at what was told before, starts
+// nothing and never waits for an engine.
+func (h *Head) Accounts() (all []Account) {
+	for _, e := range h.keeper().List() {
+		list := []accounts.Account{{ID: e.Engine, Name: e.Title, Usual: true}}
+		if e.Engine == codex {
+			if found := accounts.List(os.Environ()); len(found) > 0 {
+				list = found
+			}
+		}
+		for _, a := range list {
+			one := Account{Engine: e.Engine, Title: e.Title, ID: a.ID, Name: a.Name, Usual: a.Usual, SignIn: SignInUnknown}
+			h.mu.Lock()
+			if f := h.known[key{e.Engine, one.key()}]; f != nil {
+				one.fill(*f, time.Now())
+			}
+			h.mu.Unlock()
+			if len(one.Limits) == 0 && one.NoLimits == "" {
+				one.NoLimits = "Not asked yet."
+			}
+			all = append(all, one)
+		}
+	}
+	return all
+}
+
+func (a *Account) fill(f facts, now time.Time) {
+	a.SignIn, a.Email, a.Plan, a.Checked = f.signIn, f.email, f.plan, f.checked
+	past := func(at time.Time) bool { return !at.IsZero() && !at.After(now) }
+	for _, l := range f.limits {
+		if past(l.Resets) || l.Window > 0 && now.Sub(f.limitsAt) >= l.Window {
+			continue // the window that was told is over
+		}
+		a.Limits = append(a.Limits, Limit{Engine: a.Engine, Title: a.Title, Name: l.Name, Used: l.Used, Window: l.Window, Resets: l.Resets,
+			Account: a.key(), Pool: l.Pool, Source: "Told by " + a.Title, Asked: f.limitsAt})
+		if l.Pool == "" && l.Used >= 100 {
+			if !a.Full || l.Resets.IsZero() || !a.Free.IsZero() && l.Resets.After(a.Free) {
+				a.Free = l.Resets
+			}
+			a.Full = true
+		}
+	}
+	// A refusal counts until its time has come, or until later figures show room.
+	if f.full && !past(f.free) && !a.Full && !f.limitsAt.After(f.fullAt) {
+		a.Full, a.Free = true, f.free
+	}
+	switch {
+	case len(a.Limits) > 0:
+	case f.mute:
+		a.NoLimits = a.Title + " does not tell its limits."
+	case f.signIn == SignedOut:
+		a.NoLimits = a.Title + " is not signed in with this account."
+	case f.silent:
+		a.NoLimits = a.Title + " has not told its limits yet."
+	case len(f.limits) > 0:
+		a.NoLimits = "The limits that were told last are over. Ask again for the new ones."
+	}
+}
+
+// WithRoom lists the other accounts of an engine that can take over from one: they are
+// signed in and none of their limits is known to be used up. What was told can be old;
+// see Account.Checked and Limit.Asked. Nothing changes the account by itself: the user
+// chooses, and the next session is opened with Order.Account.
+func (h *Head) WithRoom(engine, account string) []Account {
+	who, _, _ := h.whose(engine, account)
+	return slices.DeleteFunc(h.Accounts(), func(a Account) bool {
+		return a.Engine != engine || a.key() == who.account || a.SignIn != SignedIn || a.Full
+	})
+}
+
+// look is one Check at a time for an account.
+type look struct {
+	mu   sync.Mutex
+	over time.Time // when the last one ended
+}
+
+func (h *Head) lookAt(who key) *look {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.looks == nil {
+		h.looks = map[key]*look{}
+	}
+	if h.looks[who] == nil {
+		h.looks[who] = &look{}
+	}
+	return h.looks[who]
+}
+
+func (h *Head) account(who key) Account {
+	for _, a := range h.Accounts() {
+		if a.Engine == who.engine && a.key() == who.account {
+			return a
+		}
+	}
+	return Account{Engine: who.engine, ID: who.account, SignIn: SignInUnknown}
+}
+
+// Check asks an engine about one account now: whether it is signed in, as whom, and
+// its limits. It sends no message. Where no session is open it starts the engine for
+// it, which can install the adapter as OpenTelling does, and ends it again. To be
+// signed out is an answer, not a failure. account is the ID of an Account, or empty for
+// the usual one; say can be nil.
+func (h *Head) Check(ctx context.Context, engine, account string, say func(line string)) (Account, *Failure) {
+	ctx, leave, ok := h.enter(ctx)
+	if !ok {
+		return Account{}, closing()
+	}
+	defer leave()
+	who, _, err := h.whose(engine, account)
+	if err != nil {
+		return Account{}, h.failure(err, key{engine: engine})
+	}
+	began, at := time.Now(), h.lookAt(who)
+	at.mu.Lock()
+	defer at.mu.Unlock()
+	if at.over.After(began) { // another one has just asked
+		return h.account(who), nil
+	}
+	if one := h.openOf(who); one != nil {
+		h.learn(ctx, one)
+	} else if err := h.checkApart(ctx, who, say); err != nil {
+		if now := h.account(who); now.SignIn == SignedOut && wantsSignIn(err) {
+			at.over = time.Now()
+			return now, nil
+		}
+		return h.account(who), h.failure(err, who)
+	}
+	if ctx.Err() != nil {
+		return h.account(who), h.failure(ctx.Err(), who)
+	}
+	at.over = time.Now()
+	return h.account(who), nil
+}
+
+func wantsSignIn(err error) bool {
+	var problem *session.Problem
+	return errors.As(err, &problem) && problem.SignIn
+}
+
+func (h *Head) checkApart(ctx context.Context, who key, say func(string)) error {
+	if say != nil {
+		calm := &pace{say: say}
+		defer calm.end()
+		say = calm.line
+	}
+	one, err := h.apart(ctx, who, session.Early(who.engine), say)
+	if err != nil {
+		return err
+	}
+	h.learn(ctx, one)
+	return one.end()
+}
+
+// openOf is an open session with an account.
+func (h *Head) openOf(who key) *open {
+	for _, one := range h.alive() {
+		if one.who == who {
+			return one
+		}
+	}
+	return nil
+}
+
+// alive are the open sessions that still take messages. A session is asked without
+// Head.mu, because it can hold its own lock while it tells the head something.
+func (h *Head) alive() []*open {
+	h.mu.Lock()
+	all := slices.Collect(maps.Values(h.sessions))
+	h.mu.Unlock()
+	return slices.DeleteFunc(all, func(one *open) bool { return !one.talk.Alive() })
+}
+
+// SignIn starts the sign-in of an engine for one account, which opens the user's
+// browser, and returns when it is done there. The end of ctx gives it up. It is for
+// engines with Engine.SignsIn; for another one the Failure has a button to the page
+// that explains it. Sessions that are open stay as they are. Afterwards the account is
+// as Check tells it.
+func (h *Head) SignIn(ctx context.Context, engine, account string) (Account, *Failure) {
+	ctx, leave, ok := h.enter(ctx)
+	if !ok {
+		return Account{}, closing()
+	}
+	defer leave()
+	who, _, err := h.whose(engine, account)
+	if err != nil {
+		return Account{}, h.failure(err, key{engine: engine})
+	}
+	if none := session.NoSignIn(engine); none != nil {
+		return h.account(who), h.failure(none, who)
+	}
+	limited, cancel := context.WithTimeout(ctx, signInWait)
+	defer cancel()
+	if err := h.signInApart(limited, who); err != nil {
+		switch {
+		case h.life.Err() != nil:
+			return Account{}, closing()
+		case ctx.Err() != nil:
+			return h.account(who), &Failure{Text: "You stopped the sign-in."}
+		case limited.Err() != nil:
+			return h.account(who), &Failure{Text: "The sign-in was not finished in time."}
+		}
+		return h.account(who), h.failure(err, who)
+	}
+	return h.account(who), nil
+}
+
+func (h *Head) signInApart(ctx context.Context, who key) error {
+	one, err := h.apart(ctx, who, true, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = one.end() }()
+	if err := one.talk.SignIn(ctx); err != nil {
+		return err
+	}
+	// The models and modes of who was signed in before do not count any more.
+	h.mu.Lock()
+	book := h.book
+	delete(h.modes, who)
+	h.mu.Unlock()
+	if book != nil {
+		book.Forget(who.String())
+	}
+	h.learn(ctx, one)
+	return nil
+}

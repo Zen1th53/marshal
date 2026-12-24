@@ -16,18 +16,18 @@ func modes(from session.Modes, told bool) Modes {
 
 // offers keeps the modes that a session told when it opened, for Engines. What was
 // told in a project counts more than what was told in the folder of the adapters.
-func (h *Head) offers(o Order, from session.Modes) {
+func (h *Head) offers(who key, folder string, from session.Modes) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if _, known := h.modes[o.Engine]; len(from.List) == 0 || known && o.Folder == h.needs.AdapterFolder {
+	if _, known := h.modes[who]; len(from.List) == 0 || known && folder == h.needs.AdapterFolder {
 		return
 	}
 	if h.modes == nil {
-		h.modes = map[string]Modes{}
+		h.modes = map[key]Modes{}
 	}
 	m := modes(from, true)
 	m.Now = ""
-	h.modes[o.Engine] = m
+	h.modes[who] = m
 }
 
 // Modes are the permission modes of an open session, and the one that it is in.
@@ -48,7 +48,7 @@ func (h *Head) SetMode(ctx context.Context, s Session, mode string) (Modes, *Fai
 	}
 	now, err := one.talk.SetMode(ctx, mode)
 	if err != nil {
-		return modes(now, true), failure(err)
+		return modes(now, true), failure(err, one.who)
 	}
 	return modes(now, true), nil
 }

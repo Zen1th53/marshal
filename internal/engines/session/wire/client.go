@@ -22,6 +22,7 @@ const (
 	InvalidParams  = -32602
 	MethodNotFound = -32601
 	NotSignedIn    = -32000
+	NotThere       = -32002
 	LimitReached   = -32003
 )
 

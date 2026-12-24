@@ -233,8 +233,16 @@ func TestLimits(t *testing.T) {
 		t.Errorf("without a session: %+v", all)
 	}
 	start(t, h, "codex")
-	want := []Limit{{"codex", "Codex", "5h limit", 42, 5 * time.Hour, time.Date(2026, 10, 6, 18, 0, 0, 0, time.UTC)}, {"codex", "Codex", "Plan", 7.5, 7 * 24 * time.Hour, time.Time{}}}
-	if all := h.Limits(context.Background()); !slices.Equal(all, want) {
+	want := []Limit{{Engine: "codex", Title: "Codex", Name: "5h limit", Used: 42, Window: 5 * time.Hour, Resets: time.Date(2099, 10, 6, 18, 0, 0, 0, time.UTC), Source: "Told by Codex"},
+		{Engine: "codex", Title: "Codex", Name: "Plan", Used: 7.5, Window: 7 * 24 * time.Hour, Source: "Told by Codex"}}
+	all := h.Limits(context.Background())
+	for i := range all {
+		if time.Since(all[i].Asked) > time.Minute {
+			t.Error("the time of a figure is not told")
+		}
+		all[i].Asked = time.Time{}
+	}
+	if !slices.Equal(all, want) {
 		t.Errorf("%+v", all)
 	}
 }

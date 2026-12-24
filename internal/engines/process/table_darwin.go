@@ -17,6 +17,9 @@ func started(info *unix.KinfoProc) string {
 	return fmt.Sprintf("%d:%d", info.Proc.P_starttime.Sec, info.Proc.P_starttime.Usec)
 }
 
+// bootID is empty, because here the start of a process is a time of the calendar.
+func bootID() string { return "" }
+
 // identify pins a live process; alive is false when it is gone.
 func identify(pid int) (id identity, alive bool, err error) {
 	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)

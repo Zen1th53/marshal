@@ -2,6 +2,7 @@ package limits
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -9,10 +10,17 @@ import (
 
 // Limit is one window of an account's allowance.
 type Limit struct {
+	Pool   string        // whose window it is, such as the name of a model; empty for the plan's own
 	Name   string        // in the engine's words, such as "5h limit"
 	Used   float64       // percent
 	Window time.Duration // 0 is not known
 	Resets time.Time     // zero is not known
+}
+
+// Whole reports whether a pool, by the engine's own code, is for everything that the
+// account does, and not for one model. An engine that names none means the account.
+func Whole(pool string) bool {
+	return slices.Contains([]string{"", "codex", "plan", "credits", "extra_usage"}, pool)
 }
 
 // Read reads the answer to quota/status. Windows whose use the engine does not tell
@@ -20,19 +28,28 @@ type Limit struct {
 func Read(raw json.RawMessage) (all []Limit, ok bool) {
 	var in struct {
 		Pools []struct {
+			ID     string `json:"poolId"`
 			Label  string `json:"label"`
 			Meters []struct {
-				Label  string    `json:"label"`
-				Used   *float64  `json:"usedPercent"`
-				Window string    `json:"window"`
-				Resets time.Time `json:"resetsAt"`
+				Label  string   `json:"label"`
+				Used   *float64 `json:"usedPercent"`
+				Window string   `json:"window"`
+				Resets string   `json:"resetsAt"`
 			} `json:"meters"`
 		} `json:"pools"`
 	}
 	if json.Unmarshal(raw, &in) != nil || in.Pools == nil {
 		return nil, false
 	}
-	for _, pool := range in.Pools {
+	// The plan's own pool has a name of its own at both adapters. The order says nothing;
+	// only where no pool has that name the first one is taken for it.
+	plan := 0
+	for i, pool := range in.Pools {
+		if pool.ID == "codex" || pool.ID == "plan" {
+			plan = i
+		}
+	}
+	for i, pool := range in.Pools {
 		for _, m := range pool.Meters {
 			if m.Used == nil {
 				continue
@@ -41,7 +58,21 @@ func Read(raw json.RawMessage) (all []Limit, ok bool) {
 			if name == "" {
 				name = pool.Label
 			}
-			all = append(all, Limit{Name: name, Used: *m.Used, Window: span(m.Window), Resets: m.Resets})
+			// The windows of the other pools have the same names as those of the plan, so
+			// theirs comes before; the weekly pool of a model says it all by itself.
+			of := ""
+			if i != plan {
+				if of = pool.Label; of == "" {
+					of = "Another limit"
+				}
+				if strings.HasPrefix(pool.ID, "seven_day_") {
+					name = of
+				} else if of != name {
+					name = of + ": " + name
+				}
+			}
+			resets, _ := time.Parse(time.RFC3339, m.Resets)
+			all = append(all, Limit{Pool: of, Name: name, Used: *m.Used, Window: span(m.Window), Resets: resets})
 		}
 	}
 	return all, true

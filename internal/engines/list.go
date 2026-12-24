@@ -4,12 +4,15 @@ import (
 	"context"
 	"os"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines/models"
 	"github.com/Zen1th53/marshal/internal/engines/session"
 )
 
-// Engines lists the engines in the order in which Marshal prefers them. It reads
+// Engines lists every engine that Marshal knows, also one that is not installed or not
+// signed in, in the order in which Marshal prefers them; see Engine.Line. It reads
 // the disk only, starts nothing and never waits for an engine.
 func (h *Head) Engines() []Engine {
 	list := h.keeper().List()
@@ -17,18 +20,20 @@ func (h *Head) Engines() []Engine {
 	defer h.mu.Unlock()
 	var all []Engine
 	for _, s := range list {
-		signIn := h.signIn[s.Engine]
-		if signIn == "" {
-			signIn = SignInUnknown
+		usual := key{engine: s.Engine}
+		one := Engine{Name: s.Engine, Title: s.Title, Found: s.Found, Adapter: s.Version, Tested: s.Tested,
+			SignIn: SignInUnknown, SignsIn: session.SignsIn(s.Engine)}
+		if f := h.known[usual]; f != nil {
+			one.SignIn = f.signIn
 		}
-		one := Engine{Name: s.Engine, Title: s.Title, Found: s.Found, Adapter: s.Version, SignIn: signIn}
+		one.stands(s.Page)
 		var told bool
-		if one.Modes, told = h.modes[s.Engine]; !told {
+		if one.Modes, told = h.modes[usual]; !told {
 			one.Modes = modes(session.Documented(s.Engine), false)
 		}
 		one.Modes.List = slices.Clone(one.Modes.List)
 		if h.book != nil {
-			one.Models = offered(h.book.Last(s.Engine))
+			one.Models = offered(h.book.Last(usual.String()))
 		}
 		all = append(all, one)
 	}
@@ -36,6 +41,23 @@ func (h *Head) Engines() []Engine {
 		all[leading(all)].Leads = true
 	}
 	return all
+}
+
+// stands says how it stands with an engine, and what one click does about it. page is
+// where its program is downloaded.
+func (e *Engine) stands(page string) {
+	who := key{engine: e.Name}
+	switch {
+	case !e.Found:
+		e.Line, e.Button = "Not installed on this computer.", button("Get "+e.Title, page, false, who)
+	case e.SignIn == SignedOut:
+		label, page := session.SignInPage(e.Name)
+		e.Line, e.Button = "Installed, but not signed in.", button(label, page, true, who)
+	case e.SignIn == SignedIn:
+		e.Line = "Installed and signed in."
+	default:
+		e.Line = "Installed. Its first use shows whether it is signed in."
+	}
 }
 
 // leading is the first engine that is installed and signed in. Until an engine
@@ -57,20 +79,29 @@ func leading(all []Engine) int {
 // sending a message, and can install the adapter as Open does; then it answers at
 // once for an hour. Stop ends it.
 func (h *Head) Models(ctx context.Context, engine string) (Models, *Failure) {
+	return h.ModelsOf(ctx, engine, "")
+}
+
+// ModelsOf is Models for one account, by the ID of an Account.
+func (h *Head) ModelsOf(ctx context.Context, engine, account string) (Models, *Failure) {
 	ctx, leave, ok := h.enter(ctx)
 	if !ok {
 		return Models{}, closing()
 	}
 	defer leave()
+	who, _, err := h.whose(engine, account)
+	if err != nil {
+		return Models{}, h.failure(err, key{engine: engine})
+	}
 	h.mu.Lock()
 	if h.book == nil {
 		h.book = &models.Book{Open: h.source}
 	}
 	book := h.book
 	h.mu.Unlock()
-	list, err := book.Read(ctx, engine)
+	list, err := book.Read(ctx, who.String())
 	if err != nil {
-		return Models{}, h.failure(err)
+		return Models{}, h.failure(err, who)
 	}
 	return offered(list), nil
 }
@@ -89,18 +120,34 @@ func offered(list models.List) Models {
 
 // source opens a session to read the models from. It works in the folder of the
 // adapters, so no project is touched.
-func (h *Head) source(ctx context.Context, engine string) (models.Source, error) {
-	if h.needs.AdapterFolder != "" {
-		_ = os.MkdirAll(h.needs.AdapterFolder, 0o700)
-	}
-	one, err := h.open(ctx, Order{Engine: engine, Folder: h.needs.AdapterFolder}, nil)
+func (h *Head) source(ctx context.Context, page string) (models.Source, error) {
+	engine, account, _ := strings.Cut(page, "/")
+	one, err := h.apart(ctx, key{engine, account}, false, nil)
 	if err != nil {
 		return nil, err
 	}
-	return source{one}, nil
+	// The session is there, so the account and its limits are asked for as well.
+	s := source{one, make(chan struct{})}
+	go func() {
+		defer close(s.learned)
+		h.learn(ctx, one)
+	}()
+	return s, nil
 }
 
-type source struct{ *open }
+// apart opens an engine beside every conversation, in the folder of the adapters.
+// With bare only its adapter is started, without a session.
+func (h *Head) apart(ctx context.Context, who key, bare bool, say func(string)) (*open, error) {
+	if h.needs.AdapterFolder != "" {
+		_ = os.MkdirAll(h.needs.AdapterFolder, 0o700)
+	}
+	return h.open(ctx, Order{Engine: who.engine, Account: who.account, Folder: h.needs.AdapterFolder}, bare, say)
+}
+
+type source struct {
+	*open
+	learned chan struct{}
+}
 
 func (s source) read(category string) (all []models.Item, current string) {
 	for _, c := range s.talk.Offered(category) {
@@ -111,7 +158,14 @@ func (s source) read(category string) (all []models.Item, current string) {
 
 func (s source) Models() ([]models.Item, string)  { return s.read(session.Model) }
 func (s source) Efforts() ([]models.Item, string) { return s.read(session.Effort) }
-func (s source) Close()                           { _ = s.end() }
+
+func (s source) Close() {
+	select {
+	case <-s.learned:
+	case <-time.After(learnMore):
+	}
+	_ = s.end()
+}
 
 func (s source) Choose(ctx context.Context, model string) error {
 	return s.talk.Choose(ctx, session.Model, model)

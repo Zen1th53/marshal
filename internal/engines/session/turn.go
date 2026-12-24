@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/engines/session/mask"
 )
 
 // Kind tells the events of an answer apart.
@@ -18,6 +20,9 @@ const (
 	Finished
 	Failed
 	Context // Facts.Context has changed
+	Todo    // Todos is the engine's own list of what there is to do, always the whole one
+	Retry   // the engine tries again by itself; Text says why
+	Quiet   // the command ID runs and has printed nothing for some time; Took says for how long
 )
 
 // Event is one step of an answer. The last one is Finished or Failed.
@@ -30,14 +35,28 @@ type Event struct {
 	ID      string
 	State   string        // of an activity: Started, Done or Broken
 	Took    time.Duration // of an activity that has ended; 0 is not known
+	Helper  bool          // the activity is a helper that the engine gave work to
+	Of      string        // the ID of the helper whose activity it is
+	Printed string        // the end of what an ended command printed, as lines
+	Cut     bool          // and its beginning is missing
+	Why     string        // an activity failed, as far as the engine tells
+	Reason  string        // why the engine asks, in its own words; see tool.reason
 	Choices []Choice
+	Todos   []Step
 	Facts   Facts
 	Stopped bool // the user ended the answer
+	SignIn  bool // of a failure: a sign-in helps
+	Limit   Limit
 
 	Label, Page string // of a failure, as in Problem
 }
 
+// Step is one line of the engine's list of what there is to do. State is Waiting,
+// Started or Done.
+type Step struct{ Text, State string }
+
 const (
+	Waiting = "waiting"
 	Started = "started"
 	Done    = "done"
 	Broken  = "failed"
@@ -66,6 +85,8 @@ type turn struct {
 	refused  bool     // the engine got a no, and has said nothing since
 	noes     []string // what was refused since the engine got its last message
 	waits    bool     // the user will answer in the next message
+	left     bool     // something among noes was not done
+	words    bool     // noes has words of the user that the engine has to get in any case
 	over     bool
 	thinking bool
 	message  string // the engine's ID of the message whose text comes
@@ -133,9 +154,12 @@ func (s *Session) goOn(t *turn) bool {
 	}
 	s.settle(t, Broken)
 	text := "This message is from Marshal, not typed by the user.\n" + strings.Join(t.noes, "\n") +
-		"\nGo on with the rest of the task without it for now. " +
-		"When nothing is left to do, say in one sentence what was not done, and ask the user what to do instead."
-	t.noes, t.refused, t.apart = nil, false, true
+		"\nGo on with the task."
+	if t.left {
+		text = strings.TrimSuffix(text, "the task.") + "the rest of the task without it for now. " +
+			"When nothing is left to do, say in one sentence what was not done, and ask the user what to do instead."
+	}
+	t.noes, t.left, t.refused, t.words, t.apart = nil, false, false, false, true
 	s.deliver(t, []any{map[string]any{"type": "text", "text": text}})
 	return true
 }
@@ -202,19 +226,21 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 		} `json:"usage"`
 	}
 	name := s.kind.title
-	fail := func(text string) { s.end(t, Event{Kind: Failed, Text: text, Stopped: t.stopped}) }
+	limit := Limit{}
+	fail := func(text string) { s.end(t, Event{Kind: Failed, Text: text, Stopped: t.stopped, Limit: limit}) }
 	if err != nil {
-		text, signedOut := s.failure(err)
-		if signedOut {
+		why := s.failure(err)
+		if why.signedOut {
 			s.signed(false)
 		}
-		if signedOut && !t.stopped {
+		if why.signedOut && !t.stopped {
 			help := s.signInProblem()
-			s.end(t, Event{Kind: Failed, Text: help.Text, Label: help.Label, Page: help.Page})
+			s.end(t, Event{Kind: Failed, Text: help.Text, Label: help.Label, Page: help.Page, SignIn: true})
 			return
 		}
-		if t.stopped {
-			text = stoppedText
+		text := why.text
+		if limit = why.limit; t.stopped {
+			text, limit = stoppedText, Limit{}
 		}
 		fail(text)
 		return
@@ -222,7 +248,7 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 	_ = json.Unmarshal(raw, &reply)
 	t.in += max(0, reply.Usage.In) + max(0, reply.Usage.Read) + max(0, reply.Usage.Write)
 	t.out += max(0, reply.Usage.Out)
-	refused := reply.Reason == "cancelled" && (len(t.noes) > 0 || t.waits) || reply.Reason == "end_turn" && t.refused
+	refused := reply.Reason == "cancelled" && (len(t.noes) > 0 || t.waits) || reply.Reason == "end_turn" && (t.refused || t.words)
 	switch {
 	case t.stopped:
 		fail(stoppedText)
@@ -285,7 +311,7 @@ func (s *Session) settle(t *turn, state string) {
 			if one.refused {
 				as = Broken
 			}
-			t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: as, Took: one.took(as)})
+			t.tell(one.end(as))
 		}
 	}
 	t.order = nil
@@ -306,11 +332,9 @@ func (s *Session) Notification(method string, params json.RawMessage) {
 	defer s.mu.Unlock()
 	switch method {
 	case "auth/status_update":
-		var in struct {
-			State string `json:"state"`
-		}
-		if json.Unmarshal(params, &in) == nil && (in.State == "authenticated" || in.State == "unauthenticated") {
-			s.signed(in.State == "authenticated")
+		var in accountStatus
+		if json.Unmarshal(params, &in) == nil {
+			s.accountIs(in)
 		}
 	case "$/cancel_request":
 		var in struct {
@@ -333,7 +357,11 @@ func (s *Session) Notification(method string, params json.RawMessage) {
 func (s *Session) signed(in bool) {
 	s.signedIn = &in
 	if s.order.SignedIn != nil {
-		s.order.SignedIn(in)
+		who := &s.account
+		if *who == (Account{}) {
+			who = nil
+		}
+		s.order.SignedIn(in, who)
 	}
 }
 
@@ -363,6 +391,9 @@ func (s *Session) update(raw json.RawMessage) {
 			}
 		}
 		s.moved()
+		return
+	case "available_commands_update":
+		s.offersFunctions(raw)
 		return
 	case "usage_update": // it can also come between two answers
 		if in.Used == nil || *in.Used < 0 || in.Size <= 0 {
@@ -402,6 +433,15 @@ func (s *Session) update(raw json.RawMessage) {
 		}
 		if part.Text != "" {
 			s.say(t, in.Message, part.Text)
+		}
+	case "plan":
+		s.plan(t, raw)
+	case "session_info_update":
+		if s.kind.retry == nil {
+			return
+		}
+		if why := s.kind.retry(in.Meta); why != "" {
+			t.tell(Event{Kind: Retry, Text: first(plain(withoutTyping(mask.Secrets(why)), 300), s.kind.title+" has a problem and tries again.")})
 		}
 	case "tool_call", "tool_call_update":
 		var u toolUpdate

@@ -229,8 +229,7 @@ func (s *Session) Choose(ctx context.Context, category, value string) error {
 // can have a reason of its own.
 func (s *Session) unwilling(o Option, value string, no *wire.Error, refused *Problem) *Problem {
 	if o.category == Mode && nameIn(o.choices, value) != "" {
-		text, _ := s.refusal(no)
-		return &Problem{Text: text}
+		return &Problem{Text: s.refusal(no).text}
 	}
 	return refused
 }

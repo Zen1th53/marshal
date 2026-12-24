@@ -5,11 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines/adapters"
+	"github.com/Zen1th53/marshal/internal/engines/limits"
 	"github.com/Zen1th53/marshal/internal/engines/process"
 	"github.com/Zen1th53/marshal/internal/engines/session"
 )
@@ -19,13 +22,14 @@ type reach struct {
 	prepare func(ctx context.Context, engine, without string, say func(line string)) (*adapters.Launch, error)
 	worked  func(engine, version string)
 	start   session.Starter
+	quiet   time.Duration // 0 for the usual one
 }
 
 // open is one open conversation.
 type open struct {
-	talk   *session.Session
-	end    func() error
-	engine string
+	talk *session.Session
+	end  func() error
+	who  key
 }
 
 // Connect gives this branch what it needs. It is called once, before the rest.
@@ -33,7 +37,7 @@ func (h *Head) Connect(n Needs) {
 	h.needs = n
 	if h.reach.start == nil {
 		k := h.keeper()
-		h.reach = reach{prepare: k.Prepare, worked: k.Worked, start: startProcess}
+		h.reach = reach{prepare: k.Prepare, worked: k.Worked, start: h.startProcess}
 	}
 }
 
@@ -44,12 +48,30 @@ func (h *Head) keeper() *adapters.Keeper {
 		}}
 }
 
-func startProcess(program string, args []string, folder string, env []string) (session.Process, error) {
-	p, err := process.Start(process.Order{Program: program, Args: args, Folder: folder, Env: env})
+func (h *Head) startProcess(program string, args []string, folder string, env []string) (session.Process, error) {
+	p, err := process.Start(process.Order{Program: program, Args: args, Folder: folder, Env: env, Book: h.running()})
 	if err != nil {
 		return nil, err
 	}
 	return p, nil
+}
+
+// running is the folder in which is written which programs of the engines run.
+func (h *Head) running() string {
+	if h.needs.AdapterFolder == "" {
+		return ""
+	}
+	return filepath.Join(h.needs.AdapterFolder, ".running")
+}
+
+// EndLeftovers ends the programs of engines that a Marshal left behind which crashed or
+// was killed, and returns how many there were. Those of another Marshal that runs are
+// left alone. It can take some seconds; it is called once at the start, after Connect.
+func (h *Head) EndLeftovers() int {
+	if h.needs.AdapterFolder == "" {
+		return 0
+	}
+	return process.EndLeft(h.running())
 }
 
 // Open starts an engine in a folder. The first time it installs the adapter,
@@ -75,9 +97,9 @@ func (h *Head) OpenTelling(ctx context.Context, o Order, say func(line string)) 
 		defer calm.end()
 		say = calm.line
 	}
-	one, err := h.open(ctx, o, say)
+	one, err := h.open(ctx, o, false, say)
 	if err != nil {
-		return "", h.failure(err)
+		return "", h.failure(err, key{o.Engine, o.Account})
 	}
 	h.mu.Lock()
 	if h.stopped {
@@ -113,7 +135,9 @@ func (h *Head) enter(ctx context.Context) (_ context.Context, leave func(), ok b
 	}, true
 }
 
-func (h *Head) open(ctx context.Context, o Order, say func(string)) (*open, error) {
+// open opens the engine of an order. With bare only its adapter is started, without a
+// session.
+func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (*open, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -122,6 +146,19 @@ func (h *Head) open(ctx context.Context, o Order, say func(string)) (*open, erro
 	}
 	if info, err := os.Stat(o.Folder); err != nil || !info.IsDir() || !filepath.IsAbs(o.Folder) {
 		return nil, &session.Problem{Text: "The project folder is not there."}
+	}
+	who, extra, err := h.whose(o.Engine, o.Account)
+	if err != nil {
+		return nil, err
+	}
+	order := session.Order{Engine: o.Engine, Env: os.Environ(), Extra: extra, Commands: o.Env, Folder: o.Folder, Model: o.Model, Effort: o.Effort,
+		Instructions: o.Instructions, Mode: o.Mode, Resume: o.Resume, Copy: o.Copy, Services: o.Services, Look: bare, Quiet: h.reach.quiet,
+		SignedIn: func(in bool, a *session.Account) { h.signed(who, in, a) }}
+	for _, tool := range o.Tools {
+		order.Servers = append(order.Servers, session.Server(tool))
+	}
+	if o.ModesChanged != nil {
+		order.ModesChanged = func(m session.Modes) { o.ModesChanged(modes(m, true)) }
 	}
 	var told atomic.Bool
 	tell := func(line string) {
@@ -138,11 +175,11 @@ func (h *Head) open(ctx context.Context, o Order, say func(string)) (*open, erro
 			h.needs.Progress(o.Engine, "")
 		}
 	}()
-	one, version, err := h.try(ctx, o, "", tell)
+	one, version, err := h.try(ctx, who, order, "", tell)
 	var problem *session.Problem
 	if errors.As(err, &problem) && problem.Adapter {
 		// The version before it may still be there.
-		if older, _, again := h.try(ctx, o, version, tell); again == nil {
+		if older, _, again := h.try(ctx, who, order, version, tell); again == nil {
 			return older, nil
 		}
 	}
@@ -150,74 +187,66 @@ func (h *Head) open(ctx context.Context, o Order, say func(string)) (*open, erro
 }
 
 // try opens a session with one version of the adapter, another one than without.
-func (h *Head) try(ctx context.Context, o Order, without string, tell func(string)) (_ *open, version string, err error) {
+func (h *Head) try(ctx context.Context, who key, o session.Order, without string, tell func(string)) (_ *open, version string, err error) {
 	launch, err := h.reach.prepare(ctx, o.Engine, without, tell)
 	if err != nil {
 		return nil, "", err
 	}
-	var servers []session.Server
-	for _, tool := range o.Tools {
-		servers = append(servers, session.Server(tool))
-	}
-	var changed func(session.Modes)
-	if o.ModesChanged != nil {
-		changed = func(m session.Modes) { o.ModesChanged(modes(m, true)) }
-	}
-	talk, err := session.Open(ctx, session.Order{
-		Engine: o.Engine, Program: launch.Program, Args: launch.Args, Env: os.Environ(), Extra: launch.Env,
-		Folder: o.Folder, Model: o.Model, Effort: o.Effort, Instructions: o.Instructions, Servers: servers, Mode: o.Mode,
-		SignedIn: func(in bool) { h.signed(o.Engine, in) }, ModesChanged: changed,
-	}, h.reach.start)
+	o.Program, o.Args, o.Extra = launch.Program, launch.Args, slices.Concat(o.Extra, launch.Env)
+	talk, err := session.Open(ctx, o, h.reach.start)
 	if err != nil {
 		launch.Release()
 		return nil, launch.Version, err
 	}
-	h.reach.worked(o.Engine, launch.Version)
-	h.offers(o, talk.Modes())
+	if !o.Look {
+		h.reach.worked(o.Engine, launch.Version)
+		h.offers(who, o.Folder, talk.Modes())
+	}
 	release := sync.OnceFunc(launch.Release)
-	return &open{engine: o.Engine, talk: talk, end: func() error {
+	return &open{who: who, talk: talk, end: func() error {
 		defer release()
 		return talk.Close()
 	}}, launch.Version, nil
 }
 
-func (h *Head) signed(engine string, in bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.signIn == nil {
-		h.signIn = map[string]SignIn{}
-	}
-	h.signIn[engine] = SignedOut
-	if in {
-		h.signIn[engine] = SignedIn
-	}
-}
-
 func closing() *Failure { return &Failure{Text: "Marshal is closing."} }
 
 // failure puts why an opening failed into words.
-func (h *Head) failure(err error) *Failure {
+func (h *Head) failure(err error, who key) *Failure {
 	if errors.Is(err, context.Canceled) && h.life.Err() != nil {
 		return closing()
 	}
-	return failure(err)
+	return failure(err, who)
 }
 
-func button(label, page string) *Button {
+// button is nil without a page. With signIn it can also start the sign-in, where the
+// engine has one that needs no terminal.
+func button(label, page string, signIn bool, who key) *Button {
 	if page == "" {
 		return nil
 	}
-	return &Button{Label: label, Page: page}
+	b := &Button{Label: label, Page: page}
+	if signIn && session.SignsIn(who.engine) {
+		b.SignIn, b.Account = who.engine, who.account
+	}
+	return b
 }
 
-func failure(err error) *Failure {
+func reached(l session.Limit, who key) LimitReached {
+	if !l.Reached {
+		return LimitReached{}
+	}
+	return LimitReached{Reached: true, Engine: who.engine, Account: who.account, Model: !limits.Whole(l.Pool), Resets: l.Resets}
+}
+
+func failure(err error, who key) *Failure {
 	var setup *adapters.Problem
 	var problem *session.Problem
 	switch {
 	case errors.As(err, &setup):
-		return &Failure{Text: setup.Text, Button: button(setup.Label, setup.Page)}
+		return &Failure{Text: setup.Text, Button: button(setup.Label, setup.Page, false, who)}
 	case errors.As(err, &problem):
-		return &Failure{Text: problem.Text, Button: button(problem.Label, problem.Page)}
+		return &Failure{Text: problem.Text, Button: button(problem.Label, problem.Page, problem.SignIn, who), Gone: problem.Gone, Limit: reached(problem.Limit, who)}
 	case errors.Is(err, context.Canceled):
 		return &Failure{Text: "You stopped the opening of the engine."}
 	}
@@ -275,46 +304,94 @@ func (h *Head) Send(ctx context.Context, s Session, m Message) <-chan Event {
 		files = append(files, session.File(f))
 	}
 	one.talk.Send(ctx, m.Text, files, func(e session.Event) {
-		if e.Kind != session.Context || m.Context {
-			q.put(event(e))
+		switch e.Kind {
+		case session.Context:
+			if !m.Context {
+				return
+			}
+		case session.Todo, session.Retry, session.Quiet:
+			if !m.Steps {
+				return
+			}
+		case session.Failed:
+			h.usedUp(one.who, e.Limit)
+		case session.Finished: // so there was room
+			h.answers(one.who)
 		}
+		q.put(event(e, one.who))
 	})
 	return out
 }
 
-func event(e session.Event) Event {
+// Add gives the engine a message while it answers another one; it takes it into account
+// at its next step, and what it says to it comes in the same reply. A failure means that
+// the engine surely did not get it. Antigravity does not take one.
+func (h *Head) Add(ctx context.Context, s Session, m Message) *Failure {
+	one := h.find(s)
+	if one == nil {
+		return &Failure{Text: notOpen}
+	}
+	var files []session.File
+	for _, f := range m.Files {
+		files = append(files, session.File(f))
+	}
+	if err := one.talk.Add(ctx, m.Text, files); err != nil {
+		return failure(err, one.who)
+	}
+	return nil
+}
+
+func event(e session.Event, who key) Event {
 	switch e.Kind {
 	case session.Text:
 		return Event{Kind: KindText, Text: e.Text}
 	case session.Thinking:
 		return Event{Kind: KindThinking, Thinking: Thinking{On: e.On, Text: e.Text}}
 	case session.Activity:
-		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Title: e.Text, State: State(e.State), Took: e.Took}}
+		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Title: e.Text, State: State(e.State), Took: e.Took,
+			Output: e.Printed, Cut: e.Cut, Why: e.Why, Helper: e.Helper, Of: e.Of}}
 	case session.Question:
-		q := Question{ID: e.ID, Text: e.Text}
+		q := Question{ID: e.ID, Text: e.Text, Reason: e.Reason}
 		for _, c := range e.Choices {
 			q.Choices = append(q.Choices, Choice{ID: c.ID, Label: c.Name, No: c.No})
 		}
 		return Event{Kind: KindQuestion, Question: q}
 	case session.Context:
 		return Event{Kind: KindContext, Context: Context(e.Facts.Context)}
+	case session.Todo:
+		var steps []TodoStep
+		for _, step := range e.Todos {
+			steps = append(steps, TodoStep{Text: step.Text, State: State(step.State)})
+		}
+		return Event{Kind: KindTodo, Todo: steps}
+	case session.Retry:
+		return Event{Kind: KindRetry, Retry: e.Text}
+	case session.Quiet:
+		return Event{Kind: KindQuiet, Quiet: Quiet{Activity: e.ID, Title: e.Text, For: e.Took}}
 	case session.Finished:
 		return Event{Kind: KindFinished, Finished: Finished{Context: Context(e.Facts.Context),
 			Engine: e.Facts.Engine, Model: e.Facts.Model, ModelID: e.Facts.ModelID, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
 	}
-	return Event{Kind: KindFailed, Failed: Failed{Text: e.Text, Stopped: e.Stopped, Button: button(e.Label, e.Page),
+	return Event{Kind: KindFailed, Failed: Failed{Text: e.Text, Stopped: e.Stopped, Button: button(e.Label, e.Page, e.SignIn, who), Limit: reached(e.Limit, who),
 		Engine: e.Facts.Engine, Model: e.Facts.Model, ModelID: e.Facts.ModelID}}
 }
 
 // Answer gives the engine the user's choice. question and choice are the IDs of
 // an event KindQuestion.
 func (h *Head) Answer(s Session, question, choice string) *Failure {
+	return h.AnswerWith(s, question, choice, "")
+}
+
+// AnswerWith is Answer with words of the user, such as why it is a no or what to do
+// instead. The engine gets them at the latest when it would end its reply, and goes
+// on. words can be empty.
+func (h *Head) AnswerWith(s Session, question, choice, words string) *Failure {
 	one := h.find(s)
 	if one == nil {
 		return &Failure{Text: notOpen}
 	}
-	if err := one.talk.Answer(question, choice); err != nil {
-		return failure(err)
+	if err := one.talk.Answer(question, choice, words); err != nil {
+		return failure(err, one.who)
 	}
 	return nil
 }

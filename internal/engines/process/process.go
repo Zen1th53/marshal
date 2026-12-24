@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/engines/process/left"
 )
 
 const (
@@ -36,6 +38,9 @@ type Order struct {
 	// Errors adds what the program writes as errors to its output. Without it
 	// that is thrown away.
 	Errors bool
+	// Book is a folder in which is written what runs, for EndLeft after a crash. It can
+	// be empty.
+	Book string
 }
 
 // Process is a program in a terminal session of its own, together with
@@ -48,6 +53,7 @@ type Process struct {
 
 	mu     sync.Mutex
 	family *family
+	page   *left.Page // nil without a book
 
 	stop    sync.Once
 	stopErr error
@@ -82,12 +88,17 @@ func Start(o Order) (*Process, error) {
 	// Read before the program is waited for: until then its number is its own.
 	first, _, _ := identify(cmd.Process.Pid)
 	p := &Process{input: input, output: output, ended: make(chan struct{}), family: newFamily(first)}
+	if o.Book != "" {
+		p.page = bookIn(o.Book).Open(first.mark())
+	}
 	exited := make(chan struct{})
 	go p.watch(exited)
 	go func() {
 		p.exit = cmd.Wait()
 		close(exited)
-		_ = p.clear(insist) // what it left behind
+		if p.clear(insist) == nil { // what it left behind
+			p.page.Close()
+		}
 		close(p.ended)
 	}()
 	return p, nil
@@ -117,10 +128,17 @@ func (p *Process) watch(exited <-chan struct{}) {
 	}
 }
 
-func (p *Process) look() (left int, err error) {
+func (p *Process) look() (living int, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	err = p.family.refresh()
+	if err == nil && p.page != nil {
+		marks := make([]left.Mark, 0, len(p.family.live))
+		for _, e := range p.family.live {
+			marks = append(marks, e.id.mark())
+		}
+		p.page.Now(marks)
+	}
 	return len(p.family.live), err
 }
 

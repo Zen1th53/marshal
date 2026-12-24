@@ -25,6 +25,10 @@ var Modes = [][3]string{
 // UsualMode is the one that a session starts in.
 const UsualMode = "default"
 
+// SignInWays are the sign-ins that the server does by itself: it opens the user's
+// browser and waits.
+var SignInWays = []string{"oauth-personal"}
+
 // SignedIn reports that the reply to an opening names the plan of an account.
 func SignedIn(meta json.RawMessage) bool {
 	var in struct {

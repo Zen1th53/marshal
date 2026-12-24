@@ -1,0 +1,170 @@
+package engines
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/engines/session"
+)
+
+// twoAccounts gives the user a second Codex account beside the usual one.
+func twoAccounts(t *testing.T) (second string) {
+	t.Helper()
+	home := t.TempDir()
+	second = filepath.Join(home, ".codex-2")
+	for _, folder := range []string{filepath.Join(home, ".codex"), second} {
+		if err := os.MkdirAll(filepath.Join(folder, "sessions"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	return second
+}
+
+func of(h *Head, engine string) []Account {
+	return slices.DeleteFunc(h.Accounts(), func(a Account) bool { return a.Engine != engine })
+}
+
+// Each account is asked by itself, without a session, and what is told stays its own.
+func TestAccounts(t *testing.T) {
+	h, _ := headWith(t, "codex", nil)
+	second := twoAccounts(t)
+	var last *fake
+	anew(h, "codex", func(f *fake) {
+		last = f
+		name, used := "first@example.org", 100
+		if slices.Contains(f.env, "CODEX_HOME="+second) {
+			name, used = "second@example.org", 12
+		}
+		f.who = object{"state": "authenticated", "accounts": []object{{"label": "ChatGPT Plus", "email": name}}}
+		f.pools = []object{{"poolId": "codex", "meters": []object{{"label": "5h limit", "usedPercent": used, "window": "PT5H", "resetsAt": "2099-10-06T18:00:00Z"}}},
+			{"poolId": "spark", "label": "Spark", "meters": []object{{"label": "5h limit", "usedPercent": 100, "window": "PT5H"}}}}
+	})
+	all := of(h, "codex")
+	if len(all) != 2 || !all[0].Usual || all[1].Name != "~/.codex-2" || all[1].SignIn != SignInUnknown || all[1].NoLimits == "" {
+		t.Fatalf("%+v", all)
+	}
+	usual, failed := h.Check(context.Background(), "codex", "", nil)
+	if failed != nil || usual.Email != "fir…@example.org" || usual.Plan != "ChatGPT Plus" || !usual.Full || usual.Free.Year() != 2099 || len(h.WithRoom("codex", "")) != 0 {
+		t.Fatalf("%+v, %+v", usual, failed)
+	}
+	if slices.Contains(last.methods, "session/new") || last.stops.Load() == 0 {
+		t.Errorf("the check left something behind: %q", last.methods)
+	}
+	other, failed := h.Check(context.Background(), "codex", all[1].ID, nil)
+	if failed != nil || other.Email != "sec…@example.org" || other.Full || len(other.Limits) != 2 || other.Limits[1].Name != "Spark: 5h limit" || other.Limits[1].Pool != "Spark" {
+		t.Fatalf("%+v, %+v", other, failed)
+	}
+	if room := h.WithRoom("codex", ""); len(room) != 1 || room[0].ID != all[1].ID {
+		t.Errorf("%+v", room)
+	}
+	if limits := h.Limits(context.Background()); len(limits) != 2 || limits[0].Used != 100 {
+		t.Errorf("without a session, the limits of the usual account were expected: %+v", limits)
+	}
+
+	s, failed := h.Open(context.Background(), Order{Engine: "codex", Account: all[1].ID, Folder: t.TempDir()})
+	if failed != nil || !slices.Contains(last.env, "CODEX_HOME="+second) {
+		t.Fatal("the session does not use the chosen account")
+	}
+	if limits := h.Limits(context.Background()); len(limits) != 2 || limits[0].Account != all[1].ID {
+		t.Errorf("%+v", limits)
+	}
+	h.Close(s)
+	if err := os.RemoveAll(second); err != nil {
+		t.Fatal(err)
+	}
+	if _, failed = h.Open(context.Background(), Order{Engine: "codex", Account: all[1].ID, Folder: t.TempDir()}); failed == nil {
+		t.Error("another account was used in place of the one that is gone")
+	}
+}
+
+// One click signs in; to be signed out is an answer of a check.
+func TestSignIn(t *testing.T) {
+	h, _ := headWith(t, "codex", nil)
+	in := false
+	var last *fake
+	anew(h, "codex", func(f *fake) {
+		if last = f; !in {
+			f.who = object{"state": "unauthenticated"}
+		}
+	})
+	if now, failed := h.Check(context.Background(), "codex", "", nil); failed != nil || now.SignIn != SignedOut || now.Checked.IsZero() {
+		t.Fatalf("%+v, %+v", now, failed)
+	}
+	if _, failed := h.SignIn(context.Background(), "claude", ""); failed == nil || failed.Button == nil || failed.Button.SignIn != "" {
+		t.Errorf("Claude Code has no sign-in without a terminal: %+v", failed)
+	}
+	if !session.SignsIn("codex") {
+		if _, failed := h.SignIn(context.Background(), "codex", ""); failed == nil || failed.Button == nil {
+			t.Errorf("no way to sign in is shown: %+v", failed)
+		}
+		return
+	}
+	now, failed := h.SignIn(context.Background(), "codex", "")
+	if failed != nil || now.SignIn != SignedIn || now.Plan != "Plus" || !slices.Contains(last.chosen, "sign-in=chat-gpt") {
+		t.Errorf("%+v, %+v, %q", now, failed, last.chosen)
+	}
+
+	anew(h, "codex", func(f *fake) { f.silent, f.reached, last = "authenticate", make(chan struct{}), f })
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	if _, failed := h.SignIn(ctx, "codex", ""); failed == nil || failed.Text != "You stopped the sign-in." || last.stops.Load() == 0 {
+		t.Errorf("%+v", failed)
+	}
+}
+
+// A signed-out engine and a used-up limit are told with what a click can do.
+func TestWhyItFailed(t *testing.T) {
+	h, f := headWith(t, "codex", nil)
+	s := start(t, h, "codex")
+	last := func(code int, message string, data object) Failed {
+		t.Helper()
+		f.mu.Lock()
+		f.refuse = map[string]object{"session/prompt": {"code": code, "message": message, "data": data}}
+		f.mu.Unlock()
+		var e Event
+		for e = range h.Send(context.Background(), s, Message{Text: "Go."}) {
+		}
+		return e.Failed
+	}
+	out := last(-32003, "Quota exceeded", object{"poolId": "codex", "resetsAt": "2099-10-06T18:00:00Z"})
+	if !out.Limit.Reached || out.Limit.Engine != "codex" || out.Limit.Resets.Year() != 2099 {
+		t.Errorf("%+v", out)
+	}
+	if a := of(h, "codex")[0]; !a.Full || a.Free.Year() != 2099 {
+		t.Errorf("%+v", a)
+	}
+	f.mu.Lock()
+	f.refuse, f.play = nil, func(*fake, <-chan struct{}) object { return object{"stopReason": "end_turn"} }
+	f.mu.Unlock()
+	for range h.Send(context.Background(), s, Message{Text: "Go."}) {
+	}
+	if of(h, "codex")[0].Full {
+		t.Error("an account that answers is still called full")
+	}
+	if out = last(-32003, "Quota exceeded", object{"poolId": "a_model"}); !out.Limit.Reached || !out.Limit.Model || of(h, "codex")[0].Full {
+		t.Errorf("the limit of one model counts for the account: %+v", out)
+	}
+	if out = last(-32000, "Authentication required", nil); out.Button == nil || (out.Button.SignIn == "codex") != session.SignsIn("codex") || out.Limit.Reached {
+		t.Errorf("%+v", out)
+	}
+	if out = last(-32603, "Internal error", object{"details": "bad key sk-proj-abcdefghij0123456789 given"}); strings.Contains(out.Text, "abcdef") || !strings.Contains(out.Text, "bad key") {
+		t.Errorf("%+v", out)
+	}
+
+	h, f = headWith(t, "antigravity", nil)
+	s = start(t, h, "antigravity")
+	out = last(-32603, "Quota reached. Resets in 1h30m0s.", nil)
+	if wait := time.Until(out.Limit.Resets); !out.Limit.Reached || wait < 89*time.Minute || wait > 91*time.Minute {
+		t.Errorf("%+v", out)
+	}
+	if out = last(-32603, "RESOURCE_EXHAUSTED", nil); !out.Limit.Reached || !out.Limit.Resets.IsZero() {
+		t.Errorf("%+v", out)
+	}
+}

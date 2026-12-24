@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines/session/form"
@@ -15,6 +16,7 @@ import (
 type ask struct {
 	id      json.RawMessage
 	about   *tool // what a permission is for
+	reason  string
 	choices []Choice
 	replies []any // what goes back for each choice; nil goes on to the next question
 	no      []bool
@@ -88,7 +90,14 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 		Call    toolUpdate `json:"toolCall"`
 		Options []option   `json:"options"`
 		Meta    struct {
-			Server bool `json:"is_mcp_tool_approval"` // Codex: for a tool of a server
+			Server    bool `json:"is_mcp_tool_approval"` // Codex: for a tool of a server
+			JetBrains struct {
+				Air struct {
+					Permission struct {
+						Why string `json:"description"`
+					} `json:"permission"`
+				} `json:"air"`
+			} `json:"jetbrains"` // where the adapters of Claude Code and Codex put the reason, see tool.reason
 		} `json:"_meta"`
 	}
 	unreadable := &wire.Error{Code: wire.InvalidParams, Message: "unreadable request"}
@@ -143,6 +152,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 	if !slices.ContainsFunc(options, option.no) {
 		a.add("No", cancelled(), true)
 	}
+	a.reason = one.reason(about.Meta.JetBrains.Air.Permission.Why)
 	s.put(t, a, one.request(s.kind.title, s.order.Folder))
 	return nil
 }
@@ -179,7 +189,7 @@ func (s *Session) put(t *turn, a *ask, question string) {
 	id := "question-" + strconv.Itoa(s.asked)
 	s.asks[id] = a
 	t.apart = true
-	t.tell(Event{Kind: Question, ID: id, Text: question, Choices: slices.Clone(a.choices)})
+	t.tell(Event{Kind: Question, ID: id, Text: question, Reason: a.reason, Choices: slices.Clone(a.choices)})
 }
 
 // withdraw answers the open requests that match, because nobody will choose.
@@ -192,8 +202,9 @@ func (s *Session) withdraw(match func(*ask) bool) {
 	}
 }
 
-// Answer gives the user's choice to the engine. The error is a *Problem.
-func (s *Session) Answer(question, choice string) error {
+// Answer gives the user's choice to the engine, and words that the user adds to it, if
+// there are any. The error is a *Problem.
+func (s *Session) Answer(question, choice, words string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, t := s.asks[question], s.turn
@@ -205,6 +216,16 @@ func (s *Session) Answer(question, choice string) error {
 		return &Problem{Text: "This is not one of the answers to the question."}
 	}
 	delete(s.asks, question)
+	if words = strings.TrimSpace(words); words != "" { // the protocol has no place for them in an answer
+		about := ""
+		if a.about != nil {
+			about = a.about.words(s.order.Folder)
+		} else {
+			about = oneLine(a.form.Questions[len(a.chosen)].Text, 200)
+		}
+		t.words = true
+		defer func() { t.noes = append(t.noes, "The user says about \""+about+"\": "+words) }()
+	}
 	reply := a.replies[i]
 	if a.form != nil && !a.no[i] {
 		if a.chosen = append(a.chosen, i); len(a.chosen) < len(a.form.Questions) {
@@ -218,11 +239,14 @@ func (s *Session) Answer(question, choice string) error {
 		switch {
 		case a.about != nil:
 			a.about.refused = true
+			t.left = true
 			t.noes = append(t.noes, "The user said no to this for now: "+a.about.words(s.order.Folder)+
 				". It was not done. The user can change their mind: when they want it later, ask for it again.")
+		case len(a.form.Questions[len(a.chosen)].Choices) == 0 && words != "":
 		case len(a.form.Questions[len(a.chosen)].Choices) == 0:
 			t.waits = true
 		default:
+			t.left = true
 			t.noes = append(t.noes, "The user skipped your question.")
 		}
 	}
