@@ -15,13 +15,13 @@ var (
 		TextPiece: reply.Text, Thinking: reply.Thinking, ActivityStep: reply.ActivityStep,
 		Asked: reply.Asked, Finished: reply.Finished, Failed: reply.Failed,
 		Progress: reply.Progress, ContextFilled: reply.ContextFilled, Note: reply.Note,
-		ModeChanged: reply.ModeChanged,
+		ModeChanged: reply.ModeChanged, AddedToTurn: reply.Added,
 	}
 	fromReplyKind = map[reply.Kind]EventKind{
 		reply.Text: TextPiece, reply.Thinking: Thinking, reply.ActivityStep: ActivityStep,
 		reply.Asked: Asked, reply.Finished: Finished, reply.Failed: Failed,
 		reply.Progress: Progress, reply.ContextFilled: ContextFilled, reply.Note: Note,
-		reply.ModeChanged: ModeChanged,
+		reply.ModeChanged: ModeChanged, reply.Added: AddedToTurn,
 	}
 	toReplyState = map[ActivityState]reply.State{
 		ActivityStarted: reply.Started, ActivityDone: reply.Done, ActivityFailed: reply.Broken,
@@ -55,13 +55,13 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 		defer close(out)
 		for ev := range events {
 			kind, known := toReplyKind[ev.Kind]
-			if !known {
+			if !known || kind == reply.Added { // that one is this branch's own
 				continue
 			}
 			select {
 			case out <- reply.Event{
 				Kind: kind, Text: ev.Text, On: ev.On,
-				Activity: reply.Activity{ID: ev.Activity.ID, Title: ev.Activity.Title, State: toReplyState[ev.Activity.State]},
+				Activity: reply.Activity{ID: ev.Activity.ID, Title: ev.Activity.Title, State: toReplyState[ev.Activity.State], Output: ev.Activity.Output},
 				Question: reply.Question{ID: ev.Question.ID, Text: ev.Question.Text, Choices: convert(ev.Question.Choices, toReplyChoice)},
 				Facts: reply.Facts{
 					Engine: ev.Facts.Engine, Model: ev.Facts.Model,
@@ -70,6 +70,7 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 				Context: reply.Context(ev.Context),
 				Button:  (*reply.Button)(ev.Button),
 				Mode:    ev.PermissionMode,
+				Limit:   (*reply.Limit)(ev.Limit),
 			}:
 			case <-ctx.Done():
 			}
@@ -79,22 +80,30 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 }
 
 func fromReply(ev reply.Event) Event {
-	return Event{
+	out := Event{
 		Kind: fromReplyKind[ev.Kind], Text: ev.Text, On: ev.On,
 		Activity: activity(ev.Activity), Question: question(ev.Question),
 		Context: Context(ev.Context), PermissionMode: ev.Mode,
 	}
+	if ev.Kind == reply.Added {
+		out.Added = added(ev.Addition)
+	}
+	return out
 }
 
 func activity(a reply.Activity) Activity {
-	return Activity{ID: a.ID, Title: a.Title, State: fromReplyState[a.State]}
+	return Activity{ID: a.ID, Title: a.Title, State: fromReplyState[a.State], Output: a.Output}
+}
+
+func added(a reply.Addition) *Added {
+	return &Added{Text: a.Text, Files: convert(a.Files, func(f reply.File) File { return File(f) })}
 }
 
 func question(q reply.Question) Question {
 	return Question{ID: q.ID, Text: q.Text, Choices: convert(q.Choices, fromReplyChoice)}
 }
 
-func convertParts(parts []reply.Part, answers map[string]string) []Part {
+func convertParts(parts []reply.Part, given func(question string) (answer, words string)) []Part {
 	return convert(parts, func(p reply.Part) Part {
 		out := Part{Text: p.Text}
 		if p.Activity != nil {
@@ -103,8 +112,11 @@ func convertParts(parts []reply.Part, answers map[string]string) []Part {
 		}
 		if p.Question != nil {
 			q := question(*p.Question)
-			q.Answer = answers[q.ID]
+			q.Answer, q.Words = given(q.ID)
 			out.Question = &q
+		}
+		if p.Added != nil {
+			out.Added = added(*p.Added)
 		}
 		return out
 	})
@@ -142,6 +154,9 @@ func toSaid(t Turn) reply.Said {
 		if p.Text != "" {
 			answered = append(answered, p.Text)
 		}
+		if p.Added != nil {
+			answered = append(answered, "[the user added meanwhile: "+p.Added.Text+"]")
+		}
 	}
 	return reply.Said{User: strings.Join(asked, "\n"), Reply: strings.Join(answered, "\n\n")}
 }
@@ -156,6 +171,9 @@ func spokenText(body []byte) string {
 	for _, p := range t.Reply {
 		if p.Text != "" {
 			said = append(said, p.Text)
+		}
+		if p.Added != nil {
+			said = append(said, p.Added.Text)
 		}
 	}
 	return strings.Join(said, "\n")

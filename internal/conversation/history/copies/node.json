@@ -1,0 +1,5 @@
+{
+  "address": "conversation/history/copies",
+  "does": "A conversation copied, whole or up to a message.",
+  "children": []
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/ask"
@@ -30,10 +31,40 @@ type running struct {
 	stop         context.CancelFunc
 	sent         time.Time // the moment the user sent the message
 	desk         *ask.Desk
-	done         chan struct{} // closed when the turn is saved
-	pass         func(question, choice string) error
+	done         chan struct{}       // closed when the turn is saved
 	told         *follow.Told[Event] // what the windows read, each at its own pace
 	thinking     bool                // what they were told last
+
+	queued bool // the message waited; see Head.Queue
+	kept   bool // the turn is saved, so the message waits no more
+	again  bool // the message was sent before; see Head.SendAgain
+	free   bool // the turn failed, and what waits goes on nevertheless
+	cutOff bool // the window or Marshal closed while the message waited for a limit
+
+	arrived string // what a limit left of the reply, for the engine
+	from    string // the engine that a limit made the user leave
+	over    string // the sentence that was told where another engine took over
+	key     string // see Engine.Key
+
+	mu     sync.Mutex
+	held   bool                                // Stop has held what waits
+	pass   func(question, choice string) error // to the engine
+	asking map[string]chan string              // the questions of Marshal itself
+	asked  map[string]Question                 // those of the engine
+	words  map[string]string                   // what the user wrote with an answer
+
+	adding sync.Mutex // held while something is added, and while the reply begins and ends
+	handle Session    // while the engine replies
+	added  chan reply.Addition
+}
+
+func newRunning(turn, conversation string, stop context.CancelFunc) *running {
+	return &running{
+		turn: turn, conversation: conversation, sent: time.Now(), stop: stop,
+		desk: ask.New(), done: make(chan struct{}), told: follow.New[Event](),
+		asking: map[string]chan string{}, asked: map[string]Question{}, words: map[string]string{},
+		added: make(chan reply.Addition, 64),
+	}
 }
 
 // tell tells an event to all who follow the turn. It never waits for them.
@@ -57,7 +88,6 @@ func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 		close(events)
 		return events
 	}
-	sent := time.Now()
 	isNew := m.Conversation == ""
 	if isNew {
 		m.Conversation = newID()
@@ -67,27 +97,36 @@ func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 	m.Text, m.Files = ready.Text, convert(ready.Files, fromComposeFile)
 
 	stop, end := context.WithCancel(ctx)
-	live := &running{
-		turn: newID(), conversation: m.Conversation, sent: sent, stop: end,
-		desk: ask.New(), done: make(chan struct{}), told: follow.New[Event](),
-	}
+	live := newRunning(newID(), m.Conversation, end)
 	live.tell(Event{Kind: Thinking, On: true})
-	refusal := h.begin(m.Conversation, live)
-	go func() {
-		defer end()
-		last := Event{Kind: Failed, Text: refusal}
-		if refusal == "" {
-			last = h.carry(stop, live, m, isNew)
-			h.finish(m.Conversation, live)
-		}
-		if live.thinking {
-			live.tell(Event{Kind: Thinking})
-		}
-		last.Conversation, last.Turn = live.conversation, live.turn
-		live.told.End(last)
-	}()
+	if refusal := h.begin(m.Conversation, live); refusal != "" {
+		end()
+		live.end(Event{Kind: Failed, Text: refusal})
+	} else {
+		go h.run(stop, live, m, isNew)
+	}
 	go live.deliver(ctx, events)
 	return events
+}
+
+// run carries a turn that has begun to its end, and then sends what waits.
+func (h *Head) run(stop context.Context, live *running, m Message, isNew bool) {
+	defer h.tidying.Done()
+	defer live.stop()
+	last := h.carry(stop, live, m, isNew)
+	h.holdAfter(live, last)
+	h.finish(m.Conversation, live)
+	live.end(last)
+	h.next(m.Conversation)
+	h.makeRoom()
+}
+
+func (live *running) end(last Event) {
+	if live.thinking {
+		live.tell(Event{Kind: Thinking})
+	}
+	last.Conversation, last.Turn = live.conversation, live.turn
+	live.told.End(last)
 }
 
 // Answer answers an open question of the running turn. A question takes exactly
@@ -95,6 +134,10 @@ func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 // answer like any other: the turn goes on. The error is a sentence the user can
 // read.
 func (h *Head) Answer(conversation, question, choice string) error {
+	return h.answer(conversation, question, choice, "")
+}
+
+func (h *Head) answer(conversation, question, choice, words string) error {
 	h.mu.Lock()
 	live := h.running[conversation]
 	h.mu.Unlock()
@@ -103,19 +146,27 @@ func (h *Head) Answer(conversation, question, choice string) error {
 	}
 	return live.desk.Answer(question, choice,
 		func(answer string) {
-			live.tell(Event{Kind: Answered, Question: Question{ID: question, Answer: answer}})
+			if answer == "" {
+				words = ""
+			}
+			live.wrote(question, words)
+			live.tell(Event{Kind: Answered, Question: Question{ID: question, Answer: answer, Words: words}})
 			h.board.Answer(live.turn, question, answer)
 		},
-		func() error { return live.pass(question, choice) })
+		func() error { return live.passOn(question, choice) })
 }
 
 // Stop stops the running turn of a conversation, if there is one. Its stream
-// then ends with Finished and Stopped.
+// then ends with Finished and Stopped. What waits in the conversation is held.
 func (h *Head) Stop(conversation string) {
 	h.mu.Lock()
 	live := h.running[conversation]
 	h.mu.Unlock()
 	if live != nil {
+		live.mu.Lock()
+		live.held = true
+		live.mu.Unlock()
+		_ = h.line.Hold(conversation, true)
 		live.stop()
 	}
 }
@@ -135,6 +186,7 @@ func (h *Head) Close() {
 	for _, live := range all {
 		<-live.done
 	}
+	h.tidying.Wait()
 	h.sessions.DropAll()
 	h.board.Close()
 }
@@ -150,6 +202,7 @@ func (h *Head) begin(conversation string, live *running) (refusal string) {
 		return busySentence
 	}
 	h.running[conversation] = live
+	h.tidying.Add(1)
 	return ""
 }
 
@@ -176,25 +229,28 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		ID: live.turn, Text: m.Text, About: m.About, Before: m.Before, Files: m.Files,
 		Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
-		State: TurnStopped, // what it is if Marshal itself ends before the turn does
+		State: TurnStopped, CutOff: true, // what it is if Marshal itself ends before the turn does
+		Again: live.again,
 		Facts: Facts{Engine: m.Engine, Model: m.Model, Sent: live.sent},
 	}
 	// The message is saved before it is sent. If that fails, saving the whole
 	// turn below fails as well and the user is told there.
 	_ = h.keep(m.Conversation, turn)
+	live.kept = true
+	if live.queued {
+		h.line.Gone(m.Conversation)
+	}
 	h.board.Start(m.Conversation, live.turn) // not earlier: a window that hears it opens the conversation
 
 	var result reply.Result
 	if noMode != nil {
 		result.Failure = noMode.Error()
 	} else {
-		result = h.reply(stop, live, m, isNew)
+		result = h.replies(stop, live, m, isNew, &turn)
 	}
-	turn.Reply = convertParts(result.Parts, live.desk.Close())
-	turn.Notes = result.Notes
-	if result.Mode != "" {
-		turn.PermissionMode = result.Mode
-	}
+	live.desk.Close()
+	turn.Reply = append(turn.Reply, convertParts(result.Parts, live.given)...)
+	turn.CutOff, turn.EngineSession = live.cutOff, live.key
 	turn.Facts = facts(result, turn.Facts)
 	last := Event{Kind: Finished, Facts: turn.Facts}
 	switch {
@@ -214,8 +270,13 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 
 // reply gets the engine's reply over the conversation's session.
 func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool) reply.Result {
+	live.key = "" // of the engine before, after a limit
 	choice := session.Choice{Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
-	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, func(line string) {
+	earlier, err := h.earlier(m.Conversation, live.turn, isNew)
+	if err != nil {
+		return reply.Result{Failure: err.Error()}
+	}
+	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, resumable(earlier, m.Engine), func(line string) {
 		if line != "" {
 			live.tell(Event{Kind: Progress, Text: line})
 		}
@@ -227,22 +288,34 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		result := reply.Result{Failure: err.Error()}
 		var failure *Failure
 		if errors.As(err, &failure) {
-			result.Button = (*reply.Button)(failure.Button)
+			result.Button, result.Limit = (*reply.Button)(failure.Button), (*reply.Limit)(failure.Limit)
 		}
 		return result
 	}
-	live.pass = func(question, choice string) error { return h.needs.Engine.Answer(s.Handle, question, choice) }
+	live.reach(func(question, choice string) error { return h.needs.Engine.Answer(s.Handle, question, choice) })
+	if !s.Noted && h.needs.Engine.Resumed != nil && h.needs.Engine.Resumed(s.Handle) {
+		s.Introduced = true
+	}
 	introducing := !s.Introduced
 	known, before := "", ""
 	if introducing && h.needs.Known != nil {
 		known = h.needs.Known()
 	}
+	var notes []string
 	if introducing {
-		if before, err = h.before(m, live.turn, isNew); err != nil {
-			return reply.Result{Failure: err.Error()}
+		whole := true
+		before, whole = reply.Before(append(convert(m.Before, toReplySaid), said(earlier)...), contextSize(earlier, m))
+		if sentence := tookOver(live.from, earlier, m.Engine, whole); sentence != "" && sentence != live.over { // once in a turn, also after a second try
+			live.over = sentence
+			notes = append(notes, sentence)
+			live.tell(Event{Kind: Note, Text: sentence})
 		}
 	}
-	var notes []string
+	work := ""
+	if h.needs.Work != nil {
+		work = h.needs.Work()
+	}
+	front := inFront(compose.State(s.Told, work), live.repeats(), m.About)
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
 			if sentence != "" {
@@ -254,17 +327,21 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	s.Noted = true
 	engine := reply.Engine{
 		Send: func(ctx context.Context) <-chan reply.Event {
-			text := voice.Say(m.About, m.Text)
+			text := voice.Say(front, m.Text)
 			if introducing {
-				text = voice.Introduce(known, before, m.About, m.Text)
+				text = voice.Introduce(known, before, front, m.Text)
 				s.Introduced = true
 			}
+			s.Told = work
+			live.replies(s.Handle)
 			return incoming(ctx, h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files}))
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
+		Added:  live.added,
 	}
 	result := reply.Run(stop, engine, func(ev reply.Event) {
 		if ev.Kind == reply.Asked { // open before it is shown, so that no click is too early
+			live.noteAsked(question(ev.Question))
 			live.desk.Open(ev.Question.ID, convert(ev.Question.Choices, func(c reply.Choice) string { return c.ID }), func() {
 				live.tell(fromReply(ev))
 				h.board.Ask(live.turn, ev.Question.ID, question(ev.Question))
@@ -273,6 +350,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		}
 		live.tell(fromReply(ev))
 	})
+	result.Parts = append(result.Parts, live.replied()...)
 	result.Notes = append(notes, result.Notes...)
 	if result.Mode != "" {
 		s.Mode = result.Mode
@@ -283,34 +361,22 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	if result.Failure == "" {
 		s.Failures = 0
 	} else {
-		s.Failures++
+		if result.Limit == nil { // a limit is no fault of the session
+			s.Failures++
+		}
+		s.Told = ""
 		if introducing { // the engine may never have read it
 			s.Introduced = false
 		}
 	}
+	if s.Introduced && h.needs.Engine.Key != nil {
+		live.key = h.needs.Engine.Key(s.Handle)
+	}
 	if result.Broken || s.Failures > 1 {
+		live.key = "" // nor is it worth opening again
 		h.sessions.Drop(m.Conversation)
 	}
 	return result
-}
-
-// before tells what was said before the message of the given turn, for an engine
-// session that does not know it.
-func (h *Head) before(m Message, turn string, isNew bool) (string, error) {
-	said := convert(m.Before, toReplySaid)
-	if !isNew {
-		c, err := h.Open(m.Conversation)
-		if err != nil {
-			return "", err
-		}
-		for _, t := range c.Turns {
-			if t.ID != turn {
-				said = append(said, convert(t.Before, toReplySaid)...)
-				said = append(said, toSaid(t))
-			}
-		}
-	}
-	return reply.Before(said), nil
 }
 
 func (h *Head) keep(conversation string, t Turn) error {

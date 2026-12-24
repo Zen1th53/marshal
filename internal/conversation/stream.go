@@ -69,7 +69,7 @@ func (live *running) deliver(caller context.Context, events chan<- Event) {
 // current adds to a question the answer it has got in the meantime.
 func (live *running) current(ev Event) Event {
 	if ev.Kind == Asked {
-		ev.Question.Answer = live.desk.Given(ev.Question.ID)
+		ev.Question.Answer, ev.Question.Words = live.given(ev.Question.ID)
 	}
 	return ev
 }

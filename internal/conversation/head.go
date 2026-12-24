@@ -4,9 +4,11 @@ import (
 	"embed"
 	"io/fs"
 	"sync"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/history"
 	"github.com/Zen1th53/marshal/internal/conversation/session"
+	"github.com/Zen1th53/marshal/internal/conversation/waiting"
 	"github.com/Zen1th53/marshal/internal/conversation/watch"
 )
 
@@ -25,6 +27,14 @@ type Head struct {
 	mu      sync.Mutex
 	running map[string]*running // by conversation
 	closed  bool
+
+	line     *waiting.Line
+	sending  sync.Mutex     // held while a waiting message is taken to be sent
+	making   sync.Mutex     // held while room is made
+	spare    time.Duration  // added to the reset of a limit
+	look     time.Duration  // how often a question about a limit looks whether the reset has come
+	patience time.Duration  // how long an engine may take to accept an addition
+	tidying  sync.WaitGroup // what still writes after a turn has ended
 }
 
 // Info is what this branch tells its father about itself.

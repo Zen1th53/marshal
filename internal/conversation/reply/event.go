@@ -16,6 +16,7 @@ const (
 	ContextFilled
 	Note
 	ModeChanged
+	Added
 )
 
 // Event is one event of the engine's stream.
@@ -29,6 +30,23 @@ type Event struct {
 	Context  Context // ContextFilled
 	Button   *Button // Failed; nil when no click helps
 	Mode     string  // ModeChanged: the id of the permission mode
+	Limit    *Limit  // Failed; set when a usage limit is reached
+	Addition Addition
+}
+
+// Limit is a usage limit that is reached. Until is zero when the reset is not known.
+type Limit struct{ Until time.Time }
+
+// Addition is what the user added to the running turn.
+type Addition struct {
+	Text  string
+	Files []File
+}
+
+// File is one attached file.
+type File struct {
+	Path string
+	Name string
 }
 
 // Button is the one click that helps after a failure.
@@ -48,6 +66,8 @@ type Activity struct {
 	ID    string
 	Title string
 	State State
+	// Output is the end of what it wrote, such as the last lines of a command.
+	Output string
 }
 
 // State is how far an activity is.

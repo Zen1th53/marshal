@@ -1,0 +1,5 @@
+{
+  "address": "conversation/limit",
+  "does": "What to do with a message when the engine's limit is reached: the question and the wait.",
+  "children": []
+}

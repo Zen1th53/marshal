@@ -17,8 +17,8 @@ type Choice struct {
 // Engine opens and closes sessions. A handle is opaque here.
 type Engine struct {
 	// Open passes a line to say while the opening takes long. An empty mode is
-	// the engine's own.
-	Open func(ctx context.Context, conversation string, c Choice, mode string, say func(line string)) (any, error)
+	// the engine's own. resume is an earlier session of the engine to go on with, or empty.
+	Open func(ctx context.Context, conversation string, c Choice, mode, resume string, say func(line string)) (any, error)
 	// SetMode changes the permission mode of an open session. It may be nil: then
 	// another mode needs another session.
 	SetMode func(ctx context.Context, handle any, mode string) error
@@ -35,6 +35,7 @@ type Session struct {
 	Noted      bool   // the notes about it were told
 	Failures   int    // turns that failed in a row
 	Mode       string // the permission mode it is in; empty when that is not known
+	Told       string // what the engine was told last about the project's work
 
 	choice Choice
 	end    context.CancelFunc
@@ -58,7 +59,7 @@ func New(engine Engine) *Keeper {
 // in the given permission mode; an empty mode leaves it as it is. Cancelling
 // stop ends the opening and the change of the mode; it does not close a session
 // that is open. What the opening has to say goes to say.
-func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, mode string, say func(line string)) (*Session, error) {
+func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, mode, resume string, say func(line string)) (*Session, error) {
 	k.mu.Lock()
 	s := k.kept[conversation]
 	k.mu.Unlock()
@@ -74,7 +75,7 @@ func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, m
 
 	life, end := context.WithCancel(context.WithoutCancel(stop))
 	release := context.AfterFunc(stop, end)
-	handle, err := k.engine.Open(life, conversation, choice, mode, say)
+	handle, err := k.engine.Open(life, conversation, choice, mode, resume, say)
 	stoppedMeanwhile := !release()
 	if err != nil {
 		end()

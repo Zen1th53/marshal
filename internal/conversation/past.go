@@ -8,10 +8,11 @@ import (
 
 // The errors of these functions are sentences the user can read.
 
-// Conversations lists all conversations, the last used first.
+// Conversations lists all conversations: the pinned ones, then the others, each
+// the last used first.
 func (h *Head) Conversations() ([]Summary, error) {
 	all, err := h.book.List()
-	return convert(all, summary), err
+	return convert(all, h.summary), err
 }
 
 // Open returns one conversation with all its turns. A turn that is still
@@ -24,14 +25,14 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 	if err != nil {
 		return Conversation{}, err
 	}
-	c := Conversation{Summary: summary(heading)}
+	c := Conversation{Summary: h.summary(heading)}
 	for _, body := range bodies {
 		var t Turn
 		if json.Unmarshal(body, &t) != nil {
 			continue // one damaged turn does not hide the others
 		}
-		if live != nil && live.turn == t.ID && len(t.Reply) == 0 {
-			t.State = TurnRunning
+		if live != nil && live.turn == t.ID && t.CutOff {
+			t.State, t.CutOff, t.Reply, t.Notes = TurnRunning, false, nil, nil
 		}
 		c.Turns = append(c.Turns, t)
 	}
@@ -47,8 +48,14 @@ func (h *Head) Find(text string) ([]Found, error) {
 // Rename gives a conversation another title.
 func (h *Head) Rename(conversation, title string) error { return h.book.Rename(conversation, title) }
 
+// Pin puts a conversation before the others in Conversations, or back among them.
+func (h *Head) Pin(conversation string, pinned bool) error { return h.book.Pin(conversation, pinned) }
+
 // Delete stops the conversation's running turn, closes its session and removes it.
 func (h *Head) Delete(conversation string) error {
+	if err := h.line.Drop(conversation); err != nil { // first, or the next one would go out
+		return err
+	}
 	h.mu.Lock()
 	live := h.running[conversation]
 	h.mu.Unlock()
@@ -60,6 +67,6 @@ func (h *Head) Delete(conversation string) error {
 	return h.book.Delete(conversation)
 }
 
-func summary(h history.Heading) Summary {
-	return Summary{ID: h.ID, Title: h.Title, Last: h.Last}
+func (h *Head) summary(of history.Heading) Summary {
+	return Summary{ID: of.ID, Title: of.Title, Last: of.Last, Pinned: of.Pinned, Cleared: of.Cleared, Waiting: h.line.Count(of.ID)}
 }
