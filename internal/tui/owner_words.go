@@ -45,7 +45,7 @@ func returnedTaskText(task string, manual bool) string {
 	if !manual {
 		return runActionResultText("return", "")
 	}
-	return task + " is sent back with your note. Nothing builds it yet: open Tasks and press Build again."
+	return task + " is sent back. To build it, press Build again in Tasks."
 }
 
 var (

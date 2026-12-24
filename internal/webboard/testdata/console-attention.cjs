@@ -203,7 +203,7 @@ async function toolWords() {
   await settle();
   assert.match(v.root.textContent, /Why not\?/);
   assert.doesNotMatch(v.root.textContent, /then Enter|Confirm Deny/);
-  assert.ok(v.button("Deny"));
+  assert.ok(v.button("Deny with this reason"));
   f.decision.title = "Allow marshal-tool mcp__notes__add?";
   const other = mount({});
   other.update(f);

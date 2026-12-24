@@ -587,7 +587,7 @@ export function createAttention(root, controller) {
       }
       const row = element("div", "ca-send");
       note.append(row);
-      const submit = button(row, (reason ? "Deny" : confirm?.label) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
+      const submit = button(row, (reason ? "Deny with this reason" : confirm?.label) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
         const text = input?.value || "";
         if (action.changes && !text.trim()) {
           message(prompt);
