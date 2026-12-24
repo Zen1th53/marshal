@@ -1,0 +1,178 @@
+package conform
+
+import (
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+)
+
+// Input is the accepted map and the code to hold against it.
+type Input struct {
+	Parts  []Part
+	Lines  []Line
+	Files  []File
+	Uses   []Use
+	Unread []Finding // Go files whose uses are not known: File and Text
+}
+
+// Part names its own files.
+type Part struct {
+	ID, Name, Parent string
+	Files            []string
+}
+
+// Line says that one part may use another.
+type Line struct {
+	ID, From, To string
+	Stated       bool // never visible in the code
+}
+
+// File is a file of the project.
+type File struct {
+	Path   string
+	Source bool
+}
+
+// Use is one use between two files.
+type Use struct {
+	From string
+	Line int
+	Name string
+	To   []string
+}
+
+// Finding is one plain sentence about a place.
+type Finding struct {
+	Part, Line string // ids; one of them may be set
+	File       string
+	At         int // a line of the file, or 0
+	Text       string
+	Unknown    bool // this could not be checked; it is no difference
+}
+
+// Compare says where the code and the map differ.
+func Compare(in Input) []Finding {
+	var out []Finding
+	parent, names, owner := map[string]string{}, map[string]string{}, map[string]string{}
+	exists := map[string]bool{}
+	for _, f := range in.Files {
+		exists[f.Path] = true
+	}
+	full := map[string]bool{}
+	for _, p := range in.Parts {
+		parent[p.ID], names[p.ID] = p.Parent, p.Name
+	}
+	within := func(id string) []string { // the part and everything it lies in
+		var chain []string
+		for ; id != ""; id = parent[id] {
+			chain = append(chain, id)
+		}
+		return chain
+	}
+	for _, p := range in.Parts {
+		for _, f := range p.Files {
+			owner[f] = p.ID
+			if exists[f] {
+				for _, id := range within(p.ID) {
+					full[id] = true
+				}
+			}
+		}
+	}
+	for _, p := range in.Parts {
+		if !full[p.ID] {
+			out = append(out, Finding{Part: p.ID, Text: fmt.Sprintf("The part %q has no files any more.", p.Name)})
+			continue
+		}
+		for _, f := range p.Files {
+			if !exists[f] {
+				out = append(out, Finding{Part: p.ID, File: f, Text: fmt.Sprintf("%s is on the map in %q, but it is no longer in the project.", f, p.Name)})
+			}
+		}
+	}
+	others := map[string]int{}
+	otherIn := map[string]bool{}
+	for _, f := range in.Files {
+		if !f.Source {
+			continue
+		}
+		id := owner[f.Path]
+		if id == "" {
+			out = append(out, Finding{File: f.Path, Text: f.Path + " is in no part of the map."})
+		}
+		if !strings.HasSuffix(f.Path, ".go") {
+			others[strings.TrimPrefix(strings.ToLower(path.Ext(f.Path)), ".")]++
+			for _, up := range within(id) {
+				otherIn[up] = true
+			}
+		}
+	}
+
+	drawn := map[[2]string]string{}
+	for _, l := range in.Lines {
+		drawn[[2]string{l.From, l.To}] = l.ID
+	}
+	// allowed names the lines that let one part use another: drawn between them or
+	// between parts that they lie in.
+	allowed := func(from, to string) ([]string, bool) {
+		if slices.Contains(within(from), to) || slices.Contains(within(to), from) {
+			return nil, true
+		}
+		var ids []string
+		for _, a := range within(from) {
+			for _, b := range within(to) {
+				if id := drawn[[2]string{a, b}]; id != "" {
+					ids = append(ids, id)
+				}
+			}
+		}
+		return ids, len(ids) > 0
+	}
+	used, said := map[string]bool{}, map[[2]string]bool{}
+	for _, u := range in.Uses {
+		from, to, fine := owner[u.From], "", false
+		for _, f := range u.To {
+			id := owner[f]
+			if from == "" || id == "" {
+				fine = true // said above: this file is in no part
+				continue
+			}
+			lines, ok := allowed(from, id)
+			for _, l := range lines {
+				used[l] = true
+			}
+			fine = fine || ok
+			to = id
+		}
+		if key := [2]string{u.From, to}; !fine && !said[key] {
+			said[key] = true
+			out = append(out, Finding{Part: from, File: u.From, At: u.Line,
+				Text: fmt.Sprintf("%q uses %q (%s, line %d: %s), but the map has no such line.", names[from], names[to], u.From, u.Line, u.Name)})
+		}
+	}
+	unreadIn := map[string]bool{}
+	for _, f := range in.Unread {
+		for _, id := range within(owner[f.File]) {
+			unreadIn[id] = true
+		}
+	}
+	for _, l := range in.Lines {
+		if !l.Stated && !used[l.ID] && full[l.From] && full[l.To] && !otherIn[l.From] && !unreadIn[l.From] {
+			out = append(out, Finding{Line: l.ID, Text: fmt.Sprintf("The map says that %q uses %q, but the code no longer does.", names[l.From], names[l.To])})
+		}
+	}
+	for _, f := range in.Unread {
+		out = append(out, Finding{Part: owner[f.File], File: f.File, Text: f.Text, Unknown: true})
+	}
+	if len(others) > 0 {
+		var kinds []string
+		total := 0
+		for kind, n := range others {
+			kinds, total = append(kinds, kind), total+n
+		}
+		slices.Sort(kinds)
+		out = append(out, Finding{Unknown: true, Text: fmt.Sprintf("What %d files in other languages use was not checked (%s); only Go is read for that.", total, strings.Join(kinds, ", "))})
+	}
+	return out
+}

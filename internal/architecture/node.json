@@ -6,6 +6,12 @@
     "show",
     "point",
     "lookup",
-    "conform"
+    "conform",
+    "files",
+    "links",
+    "revisions"
+  ],
+  "imports": [
+    "modernc.org/sqlite"
   ]
 }

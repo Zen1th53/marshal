@@ -1,5 +1,5 @@
 {
   "address": "architecture/show",
-  "does": "Layers, hover, full window, full screen.",
+  "does": "The map as data for a window to draw: levels, layers, what lights up.",
   "children": []
 }
