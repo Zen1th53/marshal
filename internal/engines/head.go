@@ -1,6 +1,7 @@
 package engines
 
 import (
+	"context"
 	"embed"
 	"io/fs"
 	"sync"
@@ -24,6 +25,9 @@ type Head struct {
 	signIn   map[string]SignIn
 	book     *models.Book
 	stopped  bool
+	life     context.Context // of everything that is being opened; ended by Stop
+	endLife  context.CancelFunc
+	opening  sync.WaitGroup
 }
 
 // Info is what this branch tells its father about itself.
@@ -33,7 +37,11 @@ type Info struct {
 }
 
 // New returns the head of this branch.
-func New() *Head { return &Head{} }
+func New() *Head {
+	h := &Head{}
+	h.life, h.endLife = context.WithCancel(context.Background())
+	return h
+}
 
 // Describe returns this branch's address and its node files.
 func (h *Head) Describe() Info { return Info{Address: "engines", Nodes: nodes} }

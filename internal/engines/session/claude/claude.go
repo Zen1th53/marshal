@@ -10,6 +10,8 @@ import (
 
 const (
 	Title = "Claude Code"
+	// SignInPage explains how to sign in.
+	SignInPage = "https://code.claude.com/docs/en/authentication"
 	// asks is the mode in which Claude Code asks the user for what its own rules
 	// do not decide. Its adapter would start in one where a model decides.
 	asks = "default"

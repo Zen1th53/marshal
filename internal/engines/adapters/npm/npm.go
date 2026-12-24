@@ -2,18 +2,13 @@ package npm
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 )
 
-const (
-	installLimit = 10 * time.Minute
-	sayEvery     = 5 * time.Second
-)
+const installLimit = 10 * time.Minute
 
 // Run starts a program without input in a folder and hands on what it prints,
 // errors too, line by line until it has ended.
@@ -26,7 +21,6 @@ type Order struct {
 	Version string
 	Folder  string // where it goes; npm is started there, never in a project
 	Env     []string
-	Say     func(line string) // told that the download goes on; can be nil
 }
 
 // Failure says why a download failed, as the end of a sentence.
@@ -46,9 +40,7 @@ func Install(ctx context.Context, run Run, o Order) error {
 		"--fetch-retries=2", "--fetch-retry-mintimeout=1000", "--fetch-retry-maxtimeout=2000",
 		o.Package + "@" + o.Version}
 	var said output
-	quiet := sayOn(o.Say)
 	err := run(limited, o.NPM, args, o.Folder, o.Env, said.add)
-	quiet()
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -58,29 +50,6 @@ func Install(ctx context.Context, run Run, o Order) error {
 		return &Failure{said.why()}
 	}
 	return nil
-}
-
-// sayOn shows, while npm works, that something still happens. What npm prints is
-// not for a screen: adverts, checksums, places of log files.
-func sayOn(say func(string)) (stop func()) {
-	if say == nil {
-		return func() {}
-	}
-	started, done := time.Now(), make(chan struct{})
-	var ticking sync.WaitGroup
-	ticking.Go(func() {
-		ticker := time.NewTicker(sayEvery)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-ticker.C:
-				say(fmt.Sprintf("Downloading, %d seconds so far", int(time.Since(started).Seconds())))
-			}
-		}
-	})
-	return func() { close(done); ticking.Wait() }
 }
 
 // failures are the failures of npm in plain words. The first one whose code is

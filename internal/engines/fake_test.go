@@ -30,6 +30,10 @@ type fake struct {
 	say    *io.PipeWriter
 	env    []string
 
+	silent  string            // a method that gets no reply
+	reached chan struct{}     // closed when silent was called
+	refuse  map[string]object // errors instead of replies, by method
+
 	mu      sync.Mutex
 	model   string
 	mode    string
@@ -102,7 +106,16 @@ func (f *fake) serve() {
 			continue
 		}
 		reply := func(result object) { f.write(object{"id": m.ID, "result": result}) }
+		if m.Method != "" && m.Method == f.silent {
+			close(f.reached)
+			continue
+		}
 		f.mu.Lock()
+		if no := f.refuse[m.Method]; no != nil {
+			f.write(object{"id": m.ID, "error": no})
+			f.mu.Unlock()
+			continue
+		}
 		switch m.Method {
 		case "":
 			var id string
@@ -151,7 +164,7 @@ func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) obj
 	f.out, f.say = io.Pipe()
 	h := New()
 	h.reach = reach{
-		prepare: func(context.Context, string, string) (*adapters.Launch, error) {
+		prepare: func(context.Context, string, string, func(string)) (*adapters.Launch, error) {
 			return &adapters.Launch{Version: "1.0.0", Program: "fake", Release: func() {}}, nil
 		},
 		worked: func(string, string) {},

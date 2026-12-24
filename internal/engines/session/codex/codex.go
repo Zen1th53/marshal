@@ -11,6 +11,8 @@ import (
 
 const (
 	Title = "Codex"
+	// SignInPage explains how to sign in.
+	SignInPage = "https://developers.openai.com/codex/auth"
 	// OwnWords is the end of the name of a form field for the user's own words.
 	OwnWords = "_note"
 	// Asks stands over every form with questions of Codex itself.

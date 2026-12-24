@@ -15,7 +15,7 @@ import (
 
 // reach is how the head gets an adapter and starts it.
 type reach struct {
-	prepare func(ctx context.Context, engine, without string) (*adapters.Launch, error)
+	prepare func(ctx context.Context, engine, without string, say func(line string)) (*adapters.Launch, error)
 	worked  func(engine, version string)
 	start   session.Starter
 }
@@ -36,7 +36,7 @@ func (h *Head) Connect(n Needs) {
 }
 
 func (h *Head) keeper() *adapters.Keeper {
-	return &adapters.Keeper{Folder: h.needs.AdapterFolder, Env: os.Environ(), Say: h.needs.Progress,
+	return &adapters.Keeper{Folder: h.needs.AdapterFolder, Env: os.Environ(),
 		Run: func(ctx context.Context, program string, args []string, folder string, env []string, line func(string)) error {
 			return process.Run(ctx, process.Order{Program: program, Args: args, Folder: folder, Env: env, Errors: true}, line)
 		}}
@@ -54,15 +54,34 @@ func startProcess(program string, args []string, folder string, env []string) (s
 // which can take minutes; see Needs.Progress. The end of ctx gives up the
 // opening; an open session does not depend on it.
 func (h *Head) Open(ctx context.Context, o Order) (Session, *Failure) {
-	one, err := h.open(ctx, o)
+	return h.OpenTelling(ctx, o, nil)
+}
+
+// OpenTelling is Open, and tells say what happens while an adapter is being
+// installed or upgraded: one plain sentence at a time, each instead of the one
+// before, and never two within two seconds. When nothing is installed it says
+// nothing. say must return at once. It is called from other goroutines, but not
+// any more once OpenTelling has returned.
+func (h *Head) OpenTelling(ctx context.Context, o Order, say func(line string)) (Session, *Failure) {
+	ctx, leave, ok := h.enter(ctx)
+	if !ok {
+		return "", closing()
+	}
+	defer leave()
+	if say != nil {
+		calm := &pace{say: say}
+		defer calm.end()
+		say = calm.line
+	}
+	one, err := h.open(ctx, o, say)
 	if err != nil {
-		return "", failure(err)
+		return "", h.failure(err)
 	}
 	h.mu.Lock()
 	if h.stopped {
 		h.mu.Unlock()
 		_ = one.end()
-		return "", &Failure{Text: "Marshal is closing."}
+		return "", closing()
 	}
 	h.last++
 	id := Session("session-" + strconv.Itoa(h.last))
@@ -74,18 +93,39 @@ func (h *Head) Open(ctx context.Context, o Order) (Session, *Failure) {
 	return id, nil
 }
 
-func (h *Head) open(ctx context.Context, o Order) (*open, error) {
+// enter lets something be opened that Stop ends and waits for. It reports false
+// when Marshal is closing.
+func (h *Head) enter(ctx context.Context) (_ context.Context, leave func(), ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stopped {
+		return nil, nil, false
+	}
+	h.opening.Add(1)
+	ctx, cancel := context.WithCancel(ctx)
+	apart := context.AfterFunc(h.life, cancel)
+	return ctx, func() {
+		apart()
+		cancel()
+		h.opening.Done()
+	}, true
+}
+
+func (h *Head) open(ctx context.Context, o Order, say func(string)) (*open, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if h.reach.start == nil {
 		return nil, &session.Problem{Text: "Marshal has no folder for its adapters."}
 	}
 	if info, err := os.Stat(o.Folder); err != nil || !info.IsDir() || !filepath.IsAbs(o.Folder) {
 		return nil, &session.Problem{Text: "The project folder is not there."}
 	}
-	one, version, err := h.try(ctx, o, "")
+	one, version, err := h.try(ctx, o, "", say)
 	var problem *session.Problem
 	if errors.As(err, &problem) && problem.Adapter {
 		// The version before it may still be there.
-		if older, _, again := h.try(ctx, o, version); again == nil {
+		if older, _, again := h.try(ctx, o, version, say); again == nil {
 			return older, nil
 		}
 	}
@@ -93,8 +133,15 @@ func (h *Head) open(ctx context.Context, o Order) (*open, error) {
 }
 
 // try opens a session with one version of the adapter, another one than without.
-func (h *Head) try(ctx context.Context, o Order, without string) (_ *open, version string, err error) {
-	launch, err := h.reach.prepare(ctx, o.Engine, without)
+func (h *Head) try(ctx context.Context, o Order, without string, say func(string)) (_ *open, version string, err error) {
+	launch, err := h.reach.prepare(ctx, o.Engine, without, func(line string) {
+		if h.needs.Progress != nil {
+			h.needs.Progress(o.Engine, line)
+		}
+		if say != nil {
+			say(line)
+		}
+	})
 	if err != nil {
 		return nil, "", err
 	}
@@ -131,18 +178,31 @@ func (h *Head) signed(engine string, in bool) {
 	}
 }
 
+func closing() *Failure { return &Failure{Text: "Marshal is closing."} }
+
+// failure puts why an opening failed into words.
+func (h *Head) failure(err error) *Failure {
+	if errors.Is(err, context.Canceled) && h.life.Err() != nil {
+		return closing()
+	}
+	return failure(err)
+}
+
+func button(label, page string) *Button {
+	if page == "" {
+		return nil
+	}
+	return &Button{Label: label, Page: page}
+}
+
 func failure(err error) *Failure {
 	var setup *adapters.Problem
 	var problem *session.Problem
 	switch {
 	case errors.As(err, &setup):
-		f := &Failure{Text: setup.Text}
-		if setup.Page != "" {
-			f.Button = &Button{Label: setup.Label, Page: setup.Page}
-		}
-		return f
+		return &Failure{Text: setup.Text, Button: button(setup.Label, setup.Page)}
 	case errors.As(err, &problem):
-		return &Failure{Text: problem.Text}
+		return &Failure{Text: problem.Text, Button: button(problem.Label, problem.Page)}
 	case errors.Is(err, context.Canceled):
 		return &Failure{Text: "You stopped the opening of the engine."}
 	}
@@ -210,7 +270,7 @@ func event(e session.Event) Event {
 		return Event{Kind: KindFinished, Finished: Finished{
 			Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
 	}
-	return Event{Kind: KindFailed, Failed: Failed{Text: e.Text, Stopped: e.Stopped}}
+	return Event{Kind: KindFailed, Failed: Failed{Text: e.Text, Stopped: e.Stopped, Button: button(e.Label, e.Page)}}
 }
 
 // Answer gives the engine the user's choice. question and choice are the IDs of
@@ -246,16 +306,20 @@ func (h *Head) Close(s Session) *Failure {
 	return nil
 }
 
-// Stop closes every session. It is called once, when Marshal ends.
+// Stop closes every session, and ends what is still being opened, a list of models
+// too, and waits for the end of their processes. It is called once, when
+// Marshal ends.
 func (h *Head) Stop() {
 	h.mu.Lock()
 	h.stopped = true
 	sessions := h.sessions
 	h.sessions = nil
 	h.mu.Unlock()
+	h.endLife()
 	var all sync.WaitGroup
 	for _, one := range sessions {
 		all.Go(func() { _ = one.end() })
 	}
 	all.Wait()
+	h.opening.Wait()
 }
