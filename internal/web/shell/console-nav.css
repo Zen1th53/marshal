@@ -45,6 +45,14 @@
 #console-nav .cn-glow { border-radius:var(--radius); background:color-mix(in oklab,var(--accent) 11%,transparent); }
 #console-nav .cn-bar { width:2px; border-radius:2px; background:var(--accent); transform-origin:top; }
 
+/* A section that is not open yet: a small lock beside its name, on the icon in the rail. */
+#console-nav .cn-item[data-locked] .cn-name { flex:0 1 auto; }
+#console-nav .cn-item[data-locked] .cn-note { margin-left:auto; }
+#console-nav .cn-lock { flex:none; display:grid; margin-left:-5px; }
+#console-nav .cn-lock svg { width:12px; height:12px; stroke-width:2; }
+#console-nav[data-mode="rail"] .cn-lock { position:absolute; right:4px; bottom:4px; margin:0; }
+#console-nav[data-mode="rail"] .cn-lock svg { width:10px; height:10px; }
+
 /* The rail: the icons alone. A name shows as the button's hint. The M above
    them opens what the page itself offers. */
 #console-nav[data-mode="rail"] .cn-list :is(.cn-name,.cn-label), #console-nav[data-mode="rail"] :is(.cn-shade,.cn-opener .cn-dot) { display:none; }

@@ -140,6 +140,12 @@ func TestWholePage(t *testing.T) {
 		b.says(`document.body.querySelectorAll("#console-map, #console-section, #console-logs, #console-health").filter(n => !n.hidden).map(n => n.textContent).join(" ")`, words)
 		b.calm()
 	}
+	// Security is there, locked: a press says one line and opens nothing.
+	b.run(`location.hash = ""; document.querySelector('[data-section="security"]').click()`)
+	b.says(`document.querySelector("#feedback").textContent + "|" + location.hash + "|" + document.querySelector("#console-section").hidden`, "Security is coming soon.||true")
+	b.says(`document.querySelector('[data-section="security"]').textContent + "|" + document.querySelector('[data-section="security"]').getAttribute("aria-label") + "|" + document.querySelectorAll(".cn-lock").length`, "SecuritySoon|Security, soon|1")
+	b.calm()
+
 	open("settings", "File changes")
 	b.run(`press(document.querySelector("#console-section"), "Ask first")`)
 	select {
