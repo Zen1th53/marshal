@@ -74,7 +74,7 @@ func TestOrdersStandInTheConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u, err := readUntold(records); err != nil || len(u.turns) != 1 || u.turns[0].message == "merge order-1" {
+	if u, err := readUntold(records, false); err != nil || len(u.turns) != 1 || u.turns[0].message == "merge order-1" {
 		t.Errorf("%+v %v", u, err)
 	}
 }

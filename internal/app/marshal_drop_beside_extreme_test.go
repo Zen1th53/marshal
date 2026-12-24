@@ -88,6 +88,13 @@ func TestAdviceSaysThatBothReviewsRanOnOneModel(t *testing.T) {
 		if err := s.saveManualReviewReturn(t.Context(), "run", run, rev, "T01", 1, review, data); err != nil {
 			t.Fatal(err)
 		}
+		history, err := s.Store.MarshalDecisions(t.Context(), "run")
+		if err != nil || len(history) == 0 {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.Join(AcceptedReviewNotes(history[len(history)-1]), " "), note) != (len(notes) > 0 && notes[0] == note) {
+			t.Errorf("Activity notes %v", history)
+		}
 		row, err := s.Store.GetMarshalReview(t.Context(), "run", "T01", 1)
 		if err != nil {
 			t.Fatal(err)

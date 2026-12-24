@@ -36,6 +36,7 @@ type consoleStatus struct {
 	drawn     bool   // in the frame that is being made
 
 	firstTargets []console.FirstUseTarget
+	plannerHits  []boardHit
 
 	actor, path string
 	revision    int64
@@ -171,7 +172,7 @@ func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
 func (c *consoleStatus) blurAttention() {
 	c.focused = false
 	c.attention.arm = keyArm{}
-	c.attention.dock.Handle(console.AttentionKey{Legacy: true})
+	c.attention.dock.Blur()
 }
 
 // consoleEvidenceRetry is the pause between two looks for a missing diff.
@@ -195,7 +196,7 @@ func (c *consoleStatus) evidenceDue(id console.AttentionID) bool {
 // its diff is there. Attaching new files would invalidate an in-progress answer.
 func (w *Workspace) sampleConsoleEvidence(ctx context.Context) bool {
 	c := w.consoleMount
-	if c == nil || c != w.palette.consoleStatus || c.attention.arm.armed {
+	if c == nil || c != w.palette.consoleStatus || c.attention.arm.armed || c.attention.dock.Editing() {
 		return false
 	}
 	id := c.attention.dock.Target()
@@ -381,6 +382,10 @@ func afterConversation(lines, card []string) []string {
 	if len(card) == 0 || len(lines) < 3 {
 		return lines
 	}
+	return slices.Insert(lines, conversationEnd(lines), card...)
+}
+
+func conversationEnd(lines []string) int {
 	end := len(lines) - 3
 	at := end
 	for at > 0 && strings.TrimSpace(StripANSI(lines[at-1])) == "" {
@@ -389,7 +394,7 @@ func afterConversation(lines, card []string) []string {
 	if at < end && at > 0 {
 		at++
 	}
-	return slices.Insert(lines, at, card...)
+	return at
 }
 
 func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
@@ -464,19 +469,35 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	var typing []string
 	listing := w != nil && w.consoleListOpen()
 	if thread != nil && !home.Asking && !listing {
-		typing = thread.workspace().composerRows(v, cols, min(12, home.Rows-6))
+		var menuHits []boardHit
+		menuView := v
+		menuView.hits = &menuHits
+		typing = thread.workspace().composerRows(menuView, cols, min(12, home.Rows-6))
+		for _, h := range menuHits {
+			h.row += rows - 3 - len(typing)
+			v.hit(h)
+		}
 		home.Rows -= len(typing)
 	}
 	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
 		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
 	status.Open = status.Open && home.Keys
+	if !asking && !status.Open && !listing && c.actor == "owner" {
+		v.hit(boardHit{kind: hitConsoleStatus, row: rows - 1, x0: 0, x1: 6, id: "focus"})
+		status.Cells = func(id string, start, end int) {
+			v.hit(boardHit{kind: hitConsoleStatus, row: rows - 1, x0: 6 + start, x1: 6 + end, id: id})
+		}
+	}
 	// The colored line owns the entire last row, including the focus
 	// badge. Use the home callback directly for unstyled output.
 	if home.Plain {
 		home.Status = status.Line
 	}
+	var statusSpots []console.StatusSpot
+	status.Spots = func(s console.StatusSpot) { statusSpots = append(statusSpots, s) }
 	panel := status.Panel(b, cols, home.Rows-3)
 	c.listHits = nil
+	c.plannerHits = nil
 	if listing {
 		panel = c.listPanel(status, b, cols, home.Rows-3)
 	} else if p := c.panels; p != nil && p.Open() {
@@ -508,7 +529,6 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			card = a.render(view, c.focused, b)
 		}
 		home.Cols -= side
-		b.Top.Inbox += a.dock.Count(quietCard)
 		if thread != nil {
 			thread.mu.Lock()
 			thread.carded = len(card) > 0
@@ -518,6 +538,9 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		home.Rows -= len(a.warning)
 		if !c.focused || before != a.dock.Target() {
 			a.arm = keyArm{}
+		} else if a.dock.Editing() && !a.arm.armed {
+			// The keys are back at a reason that was left half written.
+			a.arm = w.armKey(KeyEvent{})
 		}
 		if len(card) == 0 {
 			if thread != nil && !thread.quiet() {
@@ -568,6 +591,44 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
 			}
 			lines = renderConsoleBody(home, body, thread)
+			target := a.dock.Target()
+			if !asking && c.actor == "owner" && len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				if pager := a.dock.Pager(); pager != "" {
+					v.hit(boardHit{kind: hitConsoleNext, row: start, x0: 5, x1: min(view.Cols-2, 5+len(pager)), id: target.Revision})
+				}
+				a.dock.OptionRows(func(row, width int, key string) {
+					if width <= view.Cols-6 && len(key) == 1 {
+						v.hit(boardHit{kind: hitConsoleAnswer, row: start + row, x0: 4, x1: 4 + width, id: target.Revision, action: rune(key[0])})
+					}
+				})
+				w.cardSpots(v, target, a.dock.Spots(), start, 0)
+			}
+			if row := a.dock.ReasonRow; row > 0 && !home.Asking && a.dock.Target().Kind == decisionInbox {
+				v.hit(boardHit{kind: hitToolReason, id: a.dock.Target().Revision,
+					row: conversationEnd(lines) + len(a.warning) + row - 1, x0: 4, x1: home.Cols - 2})
+			}
+			if len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				for row, key := range a.dock.PlannerRows() {
+					c.plannerHits = append(c.plannerHits, boardHit{kind: hitPlanner, row: start + row, x0: 2, x1: cols - 2, id: key, planner: a.dock.Target().Revision})
+				}
+			}
+			if !status.Open && !asking && len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				for _, hit := range a.dock.ReworkRows() {
+					v.hit(boardHit{row: start + hit.Row, x0: 4, x1: 4 + hit.Width, kind: hitRework, id: a.drawn.Revision + ":" + hit.Key})
+				}
+			}
+			if !home.Asking && len(lines) >= 3 && c.actor == "owner" {
+				top := conversationEnd(lines) + len(a.warning)
+				a.dock.ReviewButtons(func(row, width int, answer console.AttentionAnswer) {
+					hit := answer
+					if width <= view.Cols-6 {
+						v.hit(boardHit{kind: hitReviewChoice, row: top + row, x0: 4, x1: 4 + width, review: &hit})
+					}
+				})
+			}
 			lines = afterConversation(lines, card)
 		}
 		if len(card) == 0 {
@@ -577,6 +638,9 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			view.Cols, view.Rows = side, len(lines)-3
 			for i, line := range a.dock.Diff(view) {
 				lines[i] += a.w.redactedLabel(line)
+			}
+			if !asking && c.actor == "owner" {
+				w.cardSpots(v, a.dock.Target(), a.dock.DiffSpots(), 0, home.Cols)
 			}
 			full.Rows = 3
 			copy(lines[len(lines)-3:], full.Render(b))
@@ -596,24 +660,35 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			for i, line := range panel {
 				lines[i] += line
 			}
+			c.statusPanelSpots(v, statusSpots, 0, left)
 			copy(lines[home.Rows-3:], footer.Render(b))
 		} else {
 			home.Rows -= len(panel)
 			lines = renderConsoleBody(home, b, thread)
+			c.statusPanelSpots(v, statusSpots, len(lines)-3, 0)
 			lines = slices.Insert(lines, len(lines)-3, panel...)
 		}
 	}
 	// The question keeps its place above the prompt when an answer comes.
 	if feedback = append(feedback, question...); len(feedback) > 0 {
+		if c.actor == "owner" && !listing {
+			for i, line := range question {
+				plain := StripANSI(line)
+				// The locked Auto answers too: it says why it is locked.
+				for label, key := range map[string]rune{"[a/A] Auto": 'a', lockedAutoLabel: 'a', "[m/M] Manual": 'm'} {
+					if at := strings.Index(plain, label); at >= 0 {
+						x := VisibleLen(plain[:at])
+						v.hit(boardHit{kind: hitConsoleStatus, row: rows - 3 - len(question) + i, x0: x, x1: x + VisibleLen(label), id: "first", action: key})
+					}
+				}
+			}
+		}
 		lines = slices.Insert(lines, len(lines)-3, feedback...)
 	}
 	if len(typing) > 0 {
 		lines = slices.Insert(lines, len(lines)-3, typing...)
 	}
 	if len(lines) > 0 && !home.Plain {
-		if len(panel) > 0 {
-			b.Top.Inbox += c.attention.dock.Count(quietCard)
-		}
 		lines[rows-1] = status.RenderLine(b, cols)
 	}
 	if rows >= 3 && status.Open && c.notice != "" {

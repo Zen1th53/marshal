@@ -43,7 +43,9 @@ const (
 
 // quietCard reports a card that keeps nothing waiting: it comes after every
 // other one and leaves the panel keys and the chat's Enter alone.
-func quietCard(kind string) bool { return kind == decisionLimitLow || kind == decisionFinished }
+func quietCard(kind string) bool {
+	return kind == decisionLimitLow || kind == decisionFinished || kind == decisionAdapter
+}
 
 var errStateCardGone = errors.New("the card changed; look at it again")
 
@@ -288,7 +290,7 @@ func finishedOf(run marshal.Run, runID string) finishedCard {
 
 // decideStateCard runs the owner's choice on the card shown as key.
 func (w *Workspace) decideStateCard(key, choice, value string) (string, error) {
-	if w.followsHost() && choice != limitLowContinue {
+	if w.followsHost() && choice != limitLowContinue && choice != adapterNode {
 		return w.pressInHost(hostCardPress{Kind: pressStateCard, Key: key, Choice: choice + "=" + value})
 	}
 	d, ok := w.hostCard(key)
@@ -303,6 +305,10 @@ func (w *Workspace) decideStateCard(key, choice, value string) (string, error) {
 		// its answer is said here.
 		w.pickMarshal(w.workers.context(), value)
 		return "", nil
+	case adapterNode:
+		return w.openNodeHelp(w.workers.context()), nil
+	case adapterFetch, adapterClose:
+		return "", answerAdapterCard(key, choice, value)
 	case limitLowWait:
 		s.mu.Lock()
 		defer s.mu.Unlock()

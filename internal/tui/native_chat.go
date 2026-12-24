@@ -231,6 +231,9 @@ func chatVersionRefusal(provider string, err error) error {
 		}
 		return marshalNotStarted(provider, &chatRefusal{text})
 	}
+	if errors.Is(err, acp.ErrSignIn) {
+		return marshalNotStarted(provider, &chatRefusal{providerNotSignedInMessage(provider)})
+	}
 	if !errors.Is(err, chattransport.ErrUnqualified) {
 		if errors.Is(err, app.ErrNotContinued) {
 			_, reason, _ := strings.Cut(err.Error(), " The reason: ")
@@ -910,6 +913,10 @@ func (w *Workspace) setChatTurn(id string, owner, native bool, dropTarget string
 		w.chat.turnRunning = true
 	}
 	w.chat.mu.Unlock()
+	// A message answers the invitation to start again, even without a new goal.
+	if owner && w.currentNext() != nil {
+		w.clearNext()
+	}
 	return func() {
 		w.chat.mu.Lock()
 		if w.chat.turnID == id {

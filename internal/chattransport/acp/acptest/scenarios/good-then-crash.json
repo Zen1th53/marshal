@@ -1,0 +1,4 @@
+{
+  "about": "A version that starts well, answers once and ends in every later turn.",
+  "turns": [{"steps": [{"say": "The first answer is fine."}]}, {"steps": [{"say": "The second is"}, {"crash": "TypeError: x is not a function"}]}]
+}

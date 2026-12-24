@@ -58,6 +58,14 @@ func (a *Attention) waitLabel() string {
 	return ""
 }
 
+// Pager is the clickable part of the card heading.
+func (a *Attention) Pager() string {
+	if len(a.items) < 2 {
+		return ""
+	}
+	return fmt.Sprintf("%d wait for you  %d of %d", len(a.items), a.index+1, len(a.items))
+}
+
 // Render returns the dock's natural height, bounded by v.Rows. Reserve
 // these rows above the composer and give the remainder to ThreadView.
 // The caller applies its known-secret policy before supplying snapshots.
@@ -65,9 +73,14 @@ func (a *Attention) Render(v ThreadView) []string {
 	wait := a.waitLabel()
 	a.shown = false
 	a.painted = nil
+	a.optionRow = -1
+	a.ReasonRow = 0
+	a.plannerRow = 0
+	a.reworkRows = nil
+	a.spots, a.diffSpots = nil, nil
 	defer func() {
-		if !a.shown && !a.input.WantsText() {
-			a.cancel()
+		if !a.shown {
+			a.Blur()
 		}
 	}()
 	if v.Cols <= 0 || v.Rows <= 0 {
@@ -100,8 +113,15 @@ func (a *Attention) Render(v ThreadView) []string {
 		return out
 	}
 	head := "waits on you"
-	if len(a.items) > 1 {
-		head += fmt.Sprintf("  %d of %d", a.index+1, len(a.items))
+	if it := a.current().Card; it.Kind == "adapter" {
+		if len(it.Choices) == 0 {
+			head, wait = "under way", ""
+		}
+		if len(a.items) > 1 {
+			head += fmt.Sprintf("  %d of %d", a.index+1, len(a.items))
+		}
+	} else if len(a.items) > 1 {
+		head = a.Pager()
 	}
 	if uniseg.StringWidth(head+wait) <= width-1 {
 		head += wait
@@ -113,9 +133,19 @@ func (a *Attention) Render(v ThreadView) []string {
 		if a.Aside && left >= 0 || left >= attentionDiffLeast {
 			// The whole card stays in sight, and the diff has a frame of its own.
 			a.shown = a.current().Card.Title != ""
-			out = append(out, v.frame("  ", title, append(append(body, threadRow{}), foot...), width, false)...)
+			if a.optionRow >= 0 {
+				a.optionRow += len(out) + len(body) + 2
+			}
+			a.moveSpots(len(out)+len(body)+2, cardIndent)
+			out = append(out, v.frame("  ", title, append(append(body, threadRow{}), foot...), width, false, false)...)
 			if !a.Aside {
-				out = append(out, a.diffFrame(v, left)...)
+				frame := a.diffFrame(v, left)
+				for _, s := range a.diffSpots {
+					s.Row += len(out)
+					a.spots = append(a.spots, s)
+				}
+				a.diffSpots = nil
+				out = append(out, frame...)
 			}
 			return out
 		}
@@ -136,9 +166,31 @@ func (a *Attention) Render(v ThreadView) []string {
 		if len(rows)+len(foot) < room {
 			rows = append(rows, threadRow{})
 		}
+		if a.optionRow >= 0 {
+			a.optionRow += len(out) + 1 + len(rows)
+		}
+		a.moveSpots(len(out)+1+len(rows), cardIndent)
+		for i, r := range foot {
+			if (r.text == "r" || r.text == "tab r") && a.Offers("r") {
+				a.ReasonRow = len(out) + 2 + len(rows) + i
+			}
+		}
+		if a.current().Card.Kind == PlannerCard && len(foot) >= len(a.painted) && len(a.painted) > 0 && !v.Asking {
+			a.plannerRow = len(out) + 1 + len(rows)
+			if a.feedback != "" {
+				a.plannerRow++
+			}
+		}
+		for i := range a.reworkRows {
+			a.reworkRows[i].Row += len(out) + 1 + len(rows)
+		}
 		rows = append(rows, foot...)
 	}
-	return append(out, v.frame("  ", title, rows, width, a.limit > 0)...)
+	if a.shown && a.limit > 0 {
+		// The lower edge says that there is more to read.
+		a.spots = append(a.spots, Spot{Row: len(out) + 1 + len(rows), From: 3, To: cardIndent + width + 1, Key: SpotMore})
+	}
+	return append(out, v.frame("  ", title, rows, width, a.limit > 0, len(a.reworkRows) > 0)...)
 }
 
 // attentionDiffLeast is the least height of the diff's own frame: its border,
@@ -166,6 +218,10 @@ func (a *Attention) Diff(v ThreadView) []string {
 		rows = append(rows, threadRow{})
 	}
 	rows = append(rows, a.diffKeys(a.limit > 0))
+	a.diffSpots = nil
+	if width > 0 {
+		a.diffSpots = append(a.nameSpot(0, 2, width), a.keySpots(rows[len(rows)-1], len(rows)-1, 2, width)...)
+	}
 	out := make([]string, len(rows))
 	for i, r := range rows {
 		out[i] = v.tinted(v.glyph("│", "|")+" ", threadDim) + v.cells(r, width) + v.tinted(" ", threadDim)
@@ -178,14 +234,18 @@ func (a *Attention) diffFrame(v ThreadView, rows int) []string {
 	body := a.diffBody(v, width, false)
 	a.scroll(len(body), rows-3)
 	lines := append(slices.Clone(body[a.offset:min(len(body), a.offset+a.page)]), a.diffKeys(false))
-	return v.frame("", threadRow{text: a.diffName(v, width), tone: threadPrompt}, lines, width, a.limit > 0)
+	a.diffSpots = append(a.nameSpot(0, 3, width), a.keySpots(lines[len(lines)-1], len(lines), 2, width)...)
+	if a.limit > 0 {
+		a.diffSpots = append(a.diffSpots, Spot{Row: len(lines) + 1, From: 1, To: width + 3, Key: SpotMore})
+	}
+	return v.frame("", threadRow{text: a.diffName(v, width), tone: threadPrompt}, lines, width, a.limit > 0, false)
 }
 
 // diffKeys are the keys that work on the open diff now. While a note or an
 // answer waits for its Enter, they are those of the card.
 func (a *Attention) diffKeys(more bool) threadRow {
 	switch {
-	case a.input.WantsText() || a.choice.ID != "":
+	case a.Answering():
 		return threadRow{}
 	case !a.keys:
 		return threadRow{text: "tab d", tone: threadAccent, suffix: " close diff"}
@@ -218,7 +278,7 @@ func (v ThreadView) cells(r threadRow, width int) string {
 }
 
 // frame is a box around rows of width cells, with margin at its left.
-func (v ThreadView) frame(margin string, title threadRow, rows []threadRow, width int, more bool) []string {
+func (v ThreadView) frame(margin string, title threadRow, rows []threadRow, width int, more, rework bool) []string {
 	bar, side := v.glyph("─", "-"), v.glyph("│", "|")
 	head := v.fit(title.text, width-1)
 	out := []string{v.tinted(margin+v.glyph("┌", "+")+bar+" ", threadDim) + v.tinted(head, title.tone) +
@@ -229,6 +289,9 @@ func (v ThreadView) frame(margin string, title threadRow, rows []threadRow, widt
 	scroll := ""
 	if more {
 		scroll = " j/k more "
+		if rework {
+			scroll = " up/down "
+		}
 	}
 	return append(out, v.tinted(margin+v.glyph("└", "+")+strings.Repeat(bar, width+2-len(scroll))+scroll+v.glyph("┘", "+"), threadDim))
 }
@@ -339,15 +402,30 @@ func (a *Attention) body(v ThreadView, width int) []threadRow {
 // footer lists the keys of the card, and those of a diff that is shown inside it.
 func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 	var rows []threadRow
+	a.spots = nil
+	spot := func(key string, from, to int) {
+		if to = min(to, width); from < to {
+			a.spots = append(a.spots, Spot{Row: len(rows), From: from, To: to, Key: key})
+		}
+	}
 	add := func(s string, t threadTone) { rows = append(rows, threadRow{text: s, tone: t}) }
+	record := func(k string, text string) {
+		if uniseg.StringWidth(text) <= width {
+			a.reworkRows = append(a.reworkRows, ReworkRow{Row: len(rows), Width: uniseg.StringWidth(text), Key: k})
+		}
+	}
 	key := func(k, does string) {
 		rows = append(rows, threadRow{text: k, tone: threadAccent, suffix: " " + does})
 	}
 	if a.feedback != "" {
 		add(attentionText(a.feedback), threadWarn)
 	}
-	if a.input.WantsText() {
-		prompt := attentionText(a.input.Prompt())
+	if a.Editing() {
+		prompt := a.input.Prompt()
+		if a.noting {
+			prompt = "What to change, then Enter: " + a.note
+		}
+		prompt = attentionText(prompt)
 		if size := uniseg.StringWidth(prompt); size >= width {
 			g := uniseg.NewGraphemes(prompt)
 			end := 0
@@ -358,28 +436,62 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 			prompt = prompt[end:]
 			prompt = v.glyph("…", "~") + prompt
 		}
+		spot(SpotEdit, 0, width)
 		add(prompt+v.glyph("▍", "|"), threadAccent)
+		spot(SpotConfirm, 0, len("enter confirm"))
+		spot(SpotCancel, len("enter confirm  "), len("enter confirm  esc cancel"))
 		add("enter confirm  esc cancel", threadDim)
 		return rows
 	}
 	if a.choice.ID != "" {
-		add("enter "+attentionText(a.choice.Label)+"  esc cancel", threadAccent)
+		if a.choice.ID == "pause.rework" {
+			record("enter", "enter "+attentionText(a.choice.Label))
+		}
+		yes, no := "enter "+attentionText(a.choice.Label), "esc cancel"
+		size := uniseg.StringWidth(yes)
+		spot(SpotConfirm, 0, size)
+		if size+2+len(no) <= width {
+			spot(SpotCancel, size+2, size+2+len(no))
+			add(yes+"  "+no, threadAccent)
+			return rows
+		}
+		add(yes, threadAccent)
+		spot(SpotCancel, 0, len(no))
+		add(no, threadAccent)
 		return rows
 	}
 	options := a.options()
-	a.painted = options
+	a.painted = nil
 	if !a.keys && v.Asking {
 		return rows
 	}
+	a.painted = options
+	a.optionRow = len(rows)
 	where := attentionText(a.current().Where)
+	option := func(o attentionOption, tab string) {
+		// The adapter card shows Enter on the confirmation after a number.
+		if a.current().Card.Kind == "adapter" {
+			key(tab+o.key, attentionText(o.choice.Label))
+			return
+		}
+		k, label := o.words(tab)
+		if o.choice.ID == "pause.rework" {
+			record(o.key, k+" "+label)
+		}
+		key(k, label)
+	}
 	if !a.keys {
 		if where != "" {
-			l := ThreadLayout{view: ThreadView{Cols: width + 2}}
-			l.wrap(ThreadScroll{}, where, "", threadDim)
-			rows = append(rows, l.rows...)
+			a.where(where, width, &rows, spot)
 		}
 		diff := func() {
-			if len(a.current().Files) > 0 && !a.diff {
+			switch {
+			case len(a.current().Files) == 0:
+			case inside:
+				spot(SpotDiff, 0, len("tab d close diff"))
+				key("tab d", "close diff")
+			case !a.diff:
+				spot(SpotDiff, 0, len("tab d open diff"))
 				key("tab d", "open diff")
 			}
 		}
@@ -388,28 +500,32 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 		if done {
 			diff()
 		}
+		a.optionRow = len(rows)
 		for _, o := range options {
 			tab := "tab "
 			if o.numbered() {
 				tab = ""
 			}
-			key(o.words(tab))
+			option(o, tab)
 		}
 		if slices.ContainsFunc(options, attentionOption.numbered) {
-			add("type the number, then enter", threadDim)
+			if a.current().Card.Kind == PlannerCard {
+				add("Click an engine or press Tab, its number, then Enter.", threadDim)
+			} else {
+				add("click an answer, or type its number, then enter", threadDim)
+			}
 		}
 		if !done {
 			diff()
 		}
 		return rows
 	}
+	a.optionRow = len(rows)
 	for _, o := range options {
-		key(o.words(""))
+		option(o, "")
 	}
 	if where != "" {
-		l := ThreadLayout{view: ThreadView{Cols: width + 2}}
-		l.wrap(ThreadScroll{}, where, "", threadDim)
-		rows = append(rows, l.rows...)
+		a.where(where, width, &rows, spot)
 	}
 	var nav []string
 	if len(a.items) > 1 {
@@ -418,9 +534,11 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 	if inside {
 		nav = append(nav, a.diffKeys(false).text)
 	} else if len(a.current().Files) > 0 && !a.diff {
+		spot(SpotDiff, 0, len("d open diff"))
 		key("d", "open diff")
 	}
 	if len(nav) > 0 {
+		a.spots = append(a.spots, a.keySpots(threadRow{text: strings.Join(nav, "  ")}, len(rows), 0, width)...)
 		add(strings.Join(nav, "  "), threadAccent)
 	}
 	return rows
@@ -430,7 +548,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 // comes before a key that works only in KEYS.
 func (o attentionOption) words(tab string) (key, does string) {
 	does = attentionText(o.choice.Label)
-	if o.now || o.key >= "1" && o.key <= "9" {
+	if o.action == 'r' && o.key == "r" || o.now || o.note || o.numbered() {
 		return tab + o.key, does
 	}
 	return tab + o.key + " enter", does
@@ -487,4 +605,18 @@ func diffHunkLine(hunk string) (line int) {
 		fmt.Sscanf(at, "%d", &line)
 	}
 	return line
+}
+
+// PlannerRows gives each visible engine button its row inside the card.
+func (a *Attention) PlannerRows() map[int]string {
+	if !a.shown || a.plannerRow == 0 {
+		return nil
+	}
+	rows := map[int]string{}
+	for i, o := range a.painted {
+		if o.choice.ID == PlannerChoice {
+			rows[a.plannerRow+i] = o.key
+		}
+	}
+	return rows
 }

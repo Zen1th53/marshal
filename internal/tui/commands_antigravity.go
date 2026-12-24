@@ -46,7 +46,7 @@ func (h *CommandHandler) handleAntigravity(ctx context.Context, args []string, l
 		if err != nil {
 			return "", err
 		}
-		return h.ws.runNativeAgent(ctx, "antigravity", argv)
+		return h.ws.runNativeAgent(askForNew(ctx, args[0]), "antigravity", argv)
 	case "cli":
 		argv, err := openCodeCLIArgs(line)
 		if err != nil {

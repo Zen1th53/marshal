@@ -1,0 +1,4 @@
+{
+  "about": "The first try to open a session asks for a sign-in, the next one works.",
+  "on": {"session/new": {"times": 1, "error": {"code": -32000, "message": "Authentication required"}}}
+}

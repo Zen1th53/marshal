@@ -13,8 +13,8 @@ const (
 	extremeNetworkReason        = "Marshal: network egress applies automatically"
 	extremeNetworkClosedReason  = "Marshal: the run ended or the operator revoked this destination; nothing to grant"
 	extremeReadReason           = "Marshal: reads outside the project apply automatically"
-	extremeAwaitMarshalActivity = "Waiting for the Marshal to decide (no operator popup in Marshal): "
-	extremeRunActionReason      = "Marshal: plan approval applies automatically under Marshal authority; no operator popup"
+	extremeAwaitMarshalActivity = "Waiting for the Marshal to decide: "
+	extremeRunActionReason      = "Marshal: plan approval applies automatically under Marshal authority"
 )
 
 // automaticRunActions are run actions MARSHAL raises itself (an operator's

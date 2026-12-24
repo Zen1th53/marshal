@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -86,6 +87,9 @@ func decisionChoices(d v2Decision) []vm.Choice {
 		if len(d.card.Actions) > 1 {
 			choices = append(choices, vm.Choice{ID: id, Value: deny, Key: d.card.Actions[1].Key, Label: d.card.Actions[1].Label})
 		}
+		if d.request.Kind == app.MarshalToolPermissionKind {
+			choices = append(choices, vm.Choice{ID: "inbox.return", Key: "r", Label: "Deny with a reason"})
+		}
 		return choices
 	}
 	out := []vm.Choice{}
@@ -113,7 +117,7 @@ func decisionChoices(d v2Decision) []vm.Choice {
 			}
 		case decisionOldWorkers:
 			c.ID = oldWorkersChoice(k.Key)
-		case decisionLimitLow, decisionFinished:
+		case decisionLimitLow, decisionFinished, decisionAdapter:
 			c.ID, c.Value = stateChoice(ref)
 		case decisionWorkerLimit:
 			c.ID = workerLimitChoice(k.Key)
@@ -295,7 +299,7 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		}
 		done.Text = text
 		return done
-	case limitLowContinue, limitLowWait, finishedSeen:
+	case limitLowContinue, limitLowWait, finishedSeen, adapterFetch, adapterNode, adapterClose:
 		text, err := w.decideStateCard(cur.key, c.ID, c.Value)
 		if errors.Is(err, errStateCardGone) {
 			return staleCard("The card changed since this page showed it; look again.")
@@ -318,7 +322,7 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 			done.Status = "started"
 		}
 		return done
-	case workerLimitMove, workerLimitWait, workerLimitStop:
+	case workerLimitRetry, workerLimitMove, workerLimitWait, workerLimitStop:
 		text, err := w.decideWorkerLimit(d.Revision, c.ID)
 		if errors.Is(err, errWorkerLimitChanged) {
 			return staleCard("The question about the limit changed. Look at the card again.")
@@ -347,6 +351,25 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		done.Text = cleanBoard(strings.Join(parts, " · "))
 		return done
 	case "inbox.decide", "inbox.return":
+		if c.ID == "inbox.return" && cur.fromYou() && cur.request.Kind == app.MarshalToolPermissionKind {
+			// The Web host has no terminal inbox. Bind the reason to the
+			// same request as Allow and Deny, independently of terminal focus.
+			var editor inbox.View
+			editor.Update([]boardmodel.InboxItem{boardmodel.NewInboxItem(cur.request)})
+			editor.Begin('r')
+			if !a.Confirmed {
+				return webboard.Result{Status: "done", Confirm: &webboard.Confirm{Label: "Confirm " + c.Label, Prompt: editor.Prompt(), Text: true}}
+			}
+			editor.Input(w.redactedLabel(a.Text))
+			decision, ok := editor.Confirm()
+			if !ok {
+				return refused("Write a reason before you deny this request.")
+			}
+			if err := w.decideBoundInbox(w.workers.context(), decision, &cur.request); err != nil {
+				return refused(err.Error())
+			}
+			return webboard.Result{Status: "done", Text: "Request denied."}
+		}
 		return w.webInboxChoice(d, c, a)
 	case "card.choose":
 		if cur.kind == decisionAsk {

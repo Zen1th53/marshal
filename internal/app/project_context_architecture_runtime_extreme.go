@@ -311,9 +311,12 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 		*completion = &requiredArchitectureCompletionProof{runtime: r, receipt: receipt, capture: capture, target: target}
 		return receipt, nil
 	}
-	// A non-passing review carries diagnostics to the pause without
-	// minting a completion proof. UNKNOWN from missing identity metadata
-	// may have no shortfalls and follows the binding error path.
+	// The UNKNOWN receipt stays recorded. Never turn it into a proof.
+	if receipt.Outcome == "UNKNOWN" {
+		if err := missingCheckerIdentity("architecture check", cli, capture); err != nil {
+			return receipt, err
+		}
+	}
 	if shortfalls := architectureShortfalls(accepted.Contract, verdict.Assessments); len(shortfalls) > 0 {
 		return receipt, &architectureNotAcceptedError{Head: head, Outcome: receipt.Outcome, ReceiptID: receipt.ID, Shortfalls: shortfalls, ChecksSkipped: session.HasSkippedChecks()}
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -336,5 +337,34 @@ func TestDelayedRefusalExpiresAtRebuild(t *testing.T) {
 	run.Tasks[0].ResultCommit = "A"
 	if !line.obsolete(run) {
 		t.Fatal("old refusal reached later attempt of same commit")
+	}
+}
+
+func TestUnreviewedHandInChoices(t *testing.T) {
+	w := &Workspace{}
+	in, run := manualIdleFlow(w, marshal.HandedIn)
+	task := &run.Tasks[0]
+	task.ReviewWait = &marshal.ReviewWait{Provider: "codex", Commit: task.ResultCommit, Attempt: app.MarshalReviewAttempt(*task), Reason: "could not run: marshal model JSON: invalid character 'r'"}
+	in.manualTurn = w.manualTurnNow("R-1", run, in.v)
+	q := attentionQueue{decisions: map[console.AttentionID]v2Decision{}}
+	w.addWaiting(&q, in, vm.Board{})
+	card := q.items[0].Card
+	if !strings.HasPrefix(card.Title, "Not reviewed:") || strings.Contains(card.Title, "invalid character") || !strings.Contains(card.Title, "Codex") {
+		t.Errorf("card %q", card.Title)
+	}
+	want := []string{"Review again", "Merge without a review", "Return with a note"}
+	if !marshal.ManualSafeguardsOptional {
+		want = []string{"Review again", "Return with a note"}
+	}
+	var labels []string
+	for _, c := range card.Choices {
+		labels = append(labels, c.Label)
+	}
+	if !slices.Equal(labels, want) {
+		t.Errorf("actions %q", labels)
+	}
+	task.ReviewWait.Commit = "old"
+	if strings.Contains(w.manualTurnNow("R-1", run, in.v).ask(), "Not reviewed") {
+		t.Fatal("stale failure")
 	}
 }

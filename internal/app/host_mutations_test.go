@@ -8,6 +8,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -158,5 +159,43 @@ func TestExecutionHostChatDecisionAuthorityReplayAndRevocation(t *testing.T) {
 	}
 	if len(tr.asks) != 1 {
 		t.Fatal("refused answer reached provider")
+	}
+}
+
+// The owner sends the hand-in of a Manual order back from a window that is
+// joined to a host in which the order never ran.
+func TestExecutionHostReturnsAManualHandIn(t *testing.T) {
+	ctx, r, s := manualOrderRuntime(t)
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	order, err := r.ManualOrder(ctx, s, CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-host", IdempotencyKey: "host"}, "", "host", manualOrderFor("order-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ManualRunStage(ctx, s, order.RunID, order.Revision, "build", order.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewExecutionHost(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Shutdown(context.Background())
+	c := control.Command{RequestID: "return-host", IdempotencyKey: "return-host", ProjectID: r.ProjectIdentity(), SessionID: order.RunID, TargetID: order.TaskID, Operation: control.MarshalRunAction{Action: "return", TaskID: order.TaskID, Reason: "lowercase the rest"}}
+	if _, err := h.Submit(context.Background(), c); !errors.Is(err, authz.ErrDenied) {
+		t.Fatalf("anonymous return: %v", err)
+	}
+	local, err := r.OpenLocalControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := h.Submit(local.Context(ctx), c)
+	if err != nil || receipt.State != control.Completed {
+		t.Fatalf("return: %+v %v", receipt, err)
+	}
+	if run, err := s.Snapshot(ctx, order.RunID); err != nil || run.Tasks[0].State != marshal.Returned {
+		t.Fatalf("returned run = %+v, %v", run, err)
 	}
 }

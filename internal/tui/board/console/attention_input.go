@@ -2,6 +2,7 @@ package console
 
 import (
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -18,7 +19,7 @@ func (a *Attention) Handle(k AttentionKey) bool {
 		a.cancel()
 		return true
 	}
-	if a.input.WantsText() {
+	if a.Editing() {
 		if !a.shown && k.Key != "esc" && k.Key != "tab" {
 			return true
 		}
@@ -78,7 +79,7 @@ func (a *Attention) Handle(k AttentionKey) bool {
 			}
 		}
 		a.feedback = ""
-		a.choice = o.choice
+		a.choice, a.noting = o.choice, o.note
 		if o.now {
 			a.submit()
 			return true
@@ -93,10 +94,7 @@ func (a *Attention) Handle(k AttentionKey) bool {
 		}
 		a.feedback = "Nothing was done: " + k.Key + " is not a key of this card."
 	case "left", "right":
-		if len(a.items) < 2 {
-			return false
-		}
-		a.selectItem(attentionStep(a.index, len(a.items), k.Key == "right"))
+		return a.Page(k.Target.Revision, k.Key == "right")
 	case "d", "esc":
 		if it := a.current(); k.Key == "d" && len(it.Files) == 0 && it.Tree != "" {
 			a.feedback = "The changes are still being read. Press d again in a moment."
@@ -154,19 +152,36 @@ func (a *Attention) edit(k AttentionKey) bool {
 		a.cancel()
 		return false
 	case "backspace":
+		if r := []rune(a.note); a.noting && len(r) > 0 {
+			a.note = string(r[:len(r)-1])
+		}
 		a.input.Backspace()
 	case "paste":
-		a.input.Input(k.Paste)
+		a.write(k.Paste)
 	case "enter":
+		if a.noting {
+			if !k.Burst && (a.note != "" || k.Deliberate) {
+				a.submit()
+			}
+			break
+		}
 		if !k.Burst && (!a.input.RequiresDeliberateEnter() || k.Deliberate) {
 			a.submit()
 		}
 	default:
 		if utf8.RuneCountInString(k.Key) == 1 {
-			a.input.Input(k.Key)
+			a.write(k.Key)
 		}
 	}
 	return true
+}
+
+func (a *Attention) write(text string) {
+	if a.noting {
+		a.note += text
+		return
+	}
+	a.input.Input(text)
 }
 
 func (a *Attention) submit() {
@@ -184,9 +199,14 @@ func (a *Attention) submit() {
 		d.Reason = attentionText(d.Reason)
 		answer.Inbox, answer.Expected = &d, &expected
 	}
+	noting, note := a.noting, a.note
+	answer.Note = strings.TrimSpace(attentionText(note))
 	a.cancel()
 	result := a.controller.Submit(answer)
 	a.feedback = result.Feedback
+	if noting && result.Feedback != "" && !result.Sent && !result.Stale {
+		a.choice, a.noting, a.note = answer.Choice, true, note // it can be sent again
+	}
 	if result.Sent || result.Stale {
 		if a.sent == nil {
 			a.sent = make(map[AttentionID]bool)
@@ -195,5 +215,40 @@ func (a *Attention) submit() {
 	}
 	if result.Stale {
 		a.feedback = "Request changed or closed."
+	}
+}
+
+// ReworkRow is a complete action label in the last rendered card.
+type ReworkRow struct {
+	Row, Width int
+	Key        string
+}
+
+func (a *Attention) ReworkRows() []ReworkRow {
+	if !a.shown {
+		return nil
+	}
+	return a.reworkRows
+}
+
+// ClickRework uses the painted choice. Submit checks the live revision too.
+func (a *Attention) ClickRework(target AttentionID, key string) {
+	if target != a.Target() || !slices.ContainsFunc(a.ReworkRows(), func(r ReworkRow) bool { return r.Key == key }) {
+		return
+	}
+	if key == "enter" && a.choice.ID == "pause.rework" {
+		a.submit()
+		return
+	}
+	for _, o := range a.painted {
+		if o.choice.ID == "pause.rework" && o.key == key {
+			a.choice = o.choice
+			if key == "k" || key == "x" {
+				a.controller.Arm()
+				return
+			}
+			a.submit()
+			return
+		}
 	}
 }

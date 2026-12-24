@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/rivo/uniseg"
 )
 
@@ -96,7 +97,8 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	ids := preview.Enabled
 	if preview.CompactMode {
 		ids = append([]string{"mode"}, ids...)
-		if mode := values["mode"]; mode != "" {
+		// The arrows say that the mode can be switched.
+		if mode := values["mode"]; mode != "" && !marshal.AutoLocked() {
 			values["mode"] = mode + v.glyph(" ⇄", " <>")
 		}
 	}
@@ -143,8 +145,32 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		}
 	}
 	refit(vm.StatusFull)
-	fits := func() bool { return max(0, width)+extra <= room }
+	// Leave the owner a way to open Functions and conversations even when
+	// optional metrics would otherwise fill the line. The buttons never cost
+	// the model its name: Conversations shortens to Chats, then goes, and
+	// Functions goes after it.
+	reserve := 0
+	if v.Cells != nil && room >= 40 {
+		model := extra - 1
+		for _, id := range []string{"host", "mode", "engine"} {
+			model += widths[id]
+		}
+		steps := []string{" Functions  Chats  tab keys ", " Functions  tab keys "}
+		if room >= 64 {
+			steps = append([]string{" Functions  Conversations  tab keys "}, steps...)
+		}
+		for _, step := range steps {
+			if model+len(step) <= room {
+				reserve = len(step)
+				break
+			}
+		}
+	}
+	fits := func() bool { return max(0, width)+extra+reserve <= room }
 	for _, id := range vm.TerminalStatusDropOrder(preview.CompactMode) {
+		if id == "engine" || id == "mode" {
+			reserve = 0 // keep the engine and mode before the extra buttons
+		}
 		if fits() {
 			break
 		}
@@ -172,7 +198,8 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 			if !fits() {
 				refit(vm.StatusMedium)
 			}
-			if !fits() && widths["engine"] > 0 && b.Marshal.Provider != "" {
+			// While room is held for buttons, the lower segments make it.
+			if !fits() && reserve == 0 && widths["engine"] > 0 && b.Marshal.Provider != "" {
 				set("engine", v.label(b.Marshal.Provider))
 			}
 			if !fits() {
@@ -199,9 +226,13 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if len(mode) > room {
 			mode = mode[:room]
 		}
+		if v.Cells != nil && mode == b.Top.WorkMode {
+			v.Cells("mode", 0, len(mode))
+		}
 		return v.paintStatus(v.field(mode, room), statusAccent, true)
 	}
 	var line strings.Builder
+	offset := 0
 	for _, id := range ids {
 		if widths[id] == 0 {
 			continue
@@ -209,10 +240,23 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if line.Len() > 0 {
 			line.WriteString(v.paintStatus(v.glyph("›", ">"), statusMuted, true))
 		}
+		if v.Cells != nil {
+			v.Cells(id, offset, offset+widths[id]-1)
+		}
+		offset += widths[id]
 		line.WriteString(v.renderSegment(id, values[id], b.Marshal, r, resetTone))
 	}
 	left := room - max(0, width)
 	if extra <= left {
+		if v.Cells != nil {
+			at := max(0, width)
+			if advanced != "" {
+				v.Cells("advanced", at, at+len(advanced))
+			}
+			if waits != "" {
+				v.Cells("waits", at+len(advanced), at+extra)
+			}
+		}
 		line.WriteString(v.paintStatus(advanced, statusNormal, true))
 		line.WriteString(v.paintStatus(waits, statusAccent, true))
 		left -= extra
@@ -223,6 +267,27 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	}
 	if len(hint) > left {
 		hint = ""
+	}
+	if v.Cells != nil {
+		if hint != "" {
+			v.Cells("keys", room-len(hint), room)
+		}
+		// Conversations are also reached from Functions, so their button never
+		// stands without it.
+		if spare := left - len(" Functions ") - len(hint); spare >= 0 {
+			add := func(label, button string) {
+				end := room - len(hint)
+				v.Cells(label, end-len(button), end)
+				hint = button + hint
+			}
+			for _, button := range []string{" Conversations ", " Chats "} {
+				if len(button) <= spare {
+					add("Conversations", button)
+					break
+				}
+			}
+			add("Functions", " Functions ")
+		}
 	}
 	line.WriteString(v.paintStatus(statusSpaces(left-len(hint))+hint, statusMuted, true))
 	return line.String()

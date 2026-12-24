@@ -79,7 +79,7 @@ func leaveRefusal(h quitHold) string {
 // wrap.
 func quitAskStatus(kind quitAskKind, h quitHold) string {
 	if kind == quitAskStop {
-		return "Esc stays. " + leaveRefusal(h)
+		return "Esc stays. " + stayWord + " " + leaveRefusal(h)
 	}
 	var note string
 	switch {
@@ -109,9 +109,9 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 		note = "The message you did not send is lost. " + note
 	}
 	if h.early {
-		return "That Enter came too soon. Press it once more to leave · Esc stays. " + note
+		return "That Enter came too soon. Press it once more to leave · Esc stays. " + leaveWord + " " + stayWord + " " + note
 	}
-	return "Leave this terminal? ⏎ leaves (ready in a moment) · Esc stays. " + note
+	return "Leave this terminal? " + leaveWord + " " + stayWord + " ⏎ leaves (ready in a moment) · Esc stays. " + note
 }
 
 func upperFirst(s string) string {

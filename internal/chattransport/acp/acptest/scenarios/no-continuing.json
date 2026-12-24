@@ -1,0 +1,4 @@
+{
+  "about": "A saved session cannot be continued or copied.",
+  "without": ["resume", "load", "fork"]
+}

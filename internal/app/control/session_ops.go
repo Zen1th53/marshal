@@ -821,6 +821,10 @@ type SessionFacts struct {
 
 	Provider   Ref
 	CLIVersion string
+	// Connection is how Marshal talks to the provider in this conversation:
+	// "ACP 2.17.0" over the provider's ACP adapter, "direct" over Marshal's own
+	// connection. It is empty where there is no choice between the two.
+	Connection string `json:",omitempty"`
 	Account    string // masked
 	Plan       string
 	SignedIn   *bool
@@ -833,6 +837,9 @@ type SessionFacts struct {
 	Model    Choices
 	Level    Choices // for the current model
 	Mode     Choices
+	// KeptMode is a mode the owner chose that is in force since the start of the
+	// process, although this connection does not have it among its modes.
+	KeptMode Ref `json:",omitempty"`
 	// RunsModel and RunsLevel are what every surface names as the model and the
 	// level of the conversation: what the provider last said, the model by its
 	// full name, and until it has said it, what the conversation was started

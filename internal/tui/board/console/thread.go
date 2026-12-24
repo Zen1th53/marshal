@@ -106,6 +106,9 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 					l.space(key)
 				}
 				l.message(key, b.Text, false, b.State == vm.ThreadStreaming)
+				if b.ReplyCut {
+					l.wrap(key, vm.ReplyCutNotice, "  ", threadWarn)
+				}
 				if b.State != vm.ThreadStreaming && b.State != vm.ThreadComplete && turn.Cut == "" {
 					l.state(key, b.State)
 				}

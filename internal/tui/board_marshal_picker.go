@@ -260,6 +260,9 @@ func (w *Workspace) handleMarshalPickerKey(ctx context.Context, ev KeyEvent) boo
 	case ev.Type == KeyEsc, ev.Type == KeyRune && ev.Rune == 'm':
 		w.keepPicker(ctx)
 		return true
+	case own && isRune(ev, 'r') && !ev.Burst:
+		w.saveAndRestartPicker(ctx)
+		return true
 	case ev.Type == KeyEnter:
 		w.applyPickerChoice(ctx, cur)
 		return true
@@ -352,8 +355,33 @@ func (w *Workspace) marshalPickerNote() string {
 	return w.marshalPicker.note
 }
 
+const restartPickerRow = "save-and-restart"
+
+func (w *Workspace) saveAndRestartPicker(ctx context.Context) {
+	w.marshalPicker.mu.Lock()
+	cfg, i := w.marshalPicker.cfg, w.marshalPicker.cursor
+	if !w.marshalPicker.open || cfg.own == nil || cfg.own.restartTarget == "" || i < 0 || i >= len(cfg.cands) || cfg.cands[i].provider != cfg.current {
+		w.marshalPicker.mu.Unlock()
+		return
+	}
+	if !cfg.own.changed() {
+		provider, target := cfg.current, cfg.own.restartTarget
+		w.marshalPicker.mu.Unlock()
+		w.closeMarshalPicker()
+		w.setOutput(w.restartForModel(ctx, provider, target), false)
+		return
+	}
+	cfg.own.restart = true
+	w.marshalPicker.mu.Unlock()
+	w.applyPickerChoice(ctx, i)
+}
+
 // clickMarshalPicker applies the row a click reached, named by its provider.
 func (w *Workspace) clickMarshalPicker(ctx context.Context, provider string) {
+	if provider == restartPickerRow {
+		w.saveAndRestartPicker(ctx)
+		return
+	}
 	w.marshalPicker.mu.Lock()
 	idx := -1
 	for i, c := range w.marshalPicker.cfg.cands {
@@ -513,7 +541,24 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 		body = append(body, "", v.fg("failed", view.note))
 	}
 	if view.own != nil {
-		body = append(body, view.own.lines(view.onCurrent())...)
+		lines := view.own.lines(view.onCurrent())
+		if view.own.own.blocked() == "" {
+			for i, key := range "oe" {
+				y := 3 + len(body) + i
+				if y < r.H {
+					v.hit(boardHit{row: r.Y + y, x0: r.X + 1 + in, x1: r.X + w - 1, kind: hitPicker, id: view.current, action: key})
+				}
+			}
+		}
+		body = append(body, lines...)
+		if view.onCurrent() && view.own.own.blocked() == "" && view.own.restartTarget != "" && len(body) < h-2 {
+			v.hit(boardHit{row: r.Y + 1 + len(body), x0: r.X + 1 + in, x1: r.X + 1 + in + inner, kind: hitPicker, id: restartPickerRow})
+			label := "  [r] Restart chat now with saved settings"
+			if view.own.changed() {
+				label = "  [r] Save and restart chat now"
+			}
+			body = append(body, label)
+		}
 	}
 	return v.box(title, body, nil, view.hint(arrows), w, h)
 }
@@ -546,4 +591,68 @@ func (view marshalPickerView) hint(arrows string) string {
 		return rest
 	}
 	return "Enter keep · " + rest
+}
+
+// A click on the model or the effort shows the values first: a second click there
+// saves one. Keyboard changes still stage both fields until Enter.
+func (w *Workspace) clickPickerSetting(ctx context.Context, h boardHit) {
+	if h.id == "" || w.currentMarshalProvider() != h.id {
+		return
+	}
+	effort := h.action == 'e'
+	provider := marshalOwnProvider(h.id)
+	own := w.marshalOwn(ctx, provider)
+	if why := own.blocked(); why != "" {
+		w.recordBoardCommandFailure("The Marshal's model and effort are unavailable: " + why)
+		return
+	}
+	w.closeMarshalPicker()
+	what := "model"
+	if effort {
+		what = "effort"
+	}
+	list := paletteList{title: own.name + " as the Marshal · " + what + " · next chat start", hint: "Click or Enter to save", empty: "no matching " + what}
+	w.palette.OpenList(list, []PaletteAction{{Title: "Looking up models…", Disabled: true}})
+	w.syncMouseMode()
+	loading := w.palette.list
+	load := func(ctx context.Context) {
+		offer, err := askMarshalOffer(ctx, provider)
+		values, now, def := offer.models, own.model, own.modelDefault
+		if effort {
+			values, now, def = offer.effortsFor(firstNonEmpty(own.model, own.prefModel)), own.effort, own.effortDefault
+		}
+		row := func(value, title string) PaletteAction {
+			a := PaletteAction{ID: "own/" + what + "/" + value, Title: title}
+			if value == now {
+				a.Shortcut = "current"
+			}
+			a.Run = func(w *Workspace, ctx context.Context) {
+				change := marshalOwnChange{model: &value, offer: &offer, bindProvider: true}
+				if effort {
+					change = marshalOwnChange{effort: &value, offer: &offer, bindProvider: true}
+				}
+				reply, _, err := w.commitMarshalOwn(ctx, provider, change)
+				w.recordCommandResult("/marshal model", reply, err)
+			}
+			return a
+		}
+		rows := []PaletteAction{row("", "default: "+def)}
+		for _, value := range values {
+			rows = append(rows, row(value, value))
+		}
+		if err != nil {
+			rows = []PaletteAction{{Title: err.Error(), Disabled: true}}
+		}
+		w.postUI(ctx, func() {
+			if w.palette.list == loading {
+				w.palette.SetActions(rows)
+				w.requestRepaint()
+			}
+		})
+	}
+	if w.uiEvents == nil {
+		load(ctx)
+	} else {
+		w.startBackground(ctx, load)
+	}
 }

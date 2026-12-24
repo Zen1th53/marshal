@@ -441,6 +441,13 @@ type turnForker interface {
 func goesBack(d chattransport.SessionDriver) (turnForker, bool) {
 	if hosted, ok := d.(*hostedDriver); ok {
 		d = hosted.SessionDriver
+		if b := hosted.bridged(); b != nil {
+			run, err := b.opened()
+			if err != nil {
+				return nil, false
+			}
+			d = run.SessionDriver
+		}
 	}
 	back, ok := d.(turnForker)
 	return back, ok
@@ -534,7 +541,7 @@ func (s *HostSessions) fork(ctx context.Context, id, made string, before control
 		title += " (copy)"
 	}
 	// Last, so that a copy in the list is a whole one.
-	if err := s.note(ctx, HostConversation{ID: made, Provider: conversation.Provider, ProviderSession: ref.ID, Generation: conversation.Generation, Title: title, Role: as.Role}); err != nil {
+	if err := s.note(ctx, HostConversation{ID: made, Provider: conversation.Provider, ProviderSession: ref.ID, Generation: conversation.Generation, Title: title, Role: as.Role, Connection: conversation.Connection}); err != nil {
 		return err
 	}
 	return s.mark(ctx, made, max(conversation.Generation, 1), hostlog.CheckpointEnded, "")

@@ -251,6 +251,32 @@ const cases = {
     assert.equal(s.card(), undefined);
   },
 
+  // The card about an ACP adapter: a click for the Board, a page that only the
+  // owner's browser can open, and progress that asks nothing.
+  async adapter() {
+    const card = (summary, ...choices) => mint(base("decision", {decision: {title: "Codex adapter", kind: "adapter", revision: "adapter:codex:7",
+      summary, nodes: [], lines: [], actions: [], choices}}), ...choices.map(c => c.id + "/" + c.value));
+    const page = "https://marshal.blackhat.uz/docs/installation/#nodejs-for-the-acp-adapters";
+    let b = board(), s = shell(b, card("Not downloaded.", {id: "adapter.fetch", value: "codex", label: "Try again"}, {id: "adapter.close", value: "codex", label: "close"}));
+    b.context.reply = () => b.response(200, {status: "done", text: ""});
+    s.button("Try again").click();
+    await flush();
+    assert.deepEqual(b.posts.map(p => [p.action, p.choice, p.value, p.cardRevision]), [["decide", "adapter.fetch", "codex", "adapter:codex:7"]]);
+
+    b = board();
+    s = shell(b, card("Node.js 22 or newer is needed.", {id: "adapter.node", value: page, label: "How to get Node.js"}));
+    const opened = [];
+    s.slot.ownerDocument.defaultView = {open: (...args) => { opened.push(args); }};
+    s.button("How to get Node.js").click();
+    assert.deepEqual(opened, [[page, "_blank", "noopener"]], "within the click, or the browser blocks it");
+    await flush();
+    assert.equal(b.posts.length, 0);
+
+    b = board();
+    s = shell(b, card("Installing @agentclientprotocol/codex-acp 2.17.0."));
+    assert.match(s.text(), /Installing @agentclientprotocol\/codex-acp 2\.17\.0/);
+  },
+
   // The server's second step opens in the card and carries the note.
   async confirmStep() {
     const f = mint(base("decision", {decision: {title: "Request", kind: "inbox", revision: "in:1", summary: "Read a file",
@@ -409,7 +435,7 @@ const cases = {
       b.context.details = () => reply(b);
       const s = shell(b, approvalFrame());
       await flush();
-      assert.deepEqual(s.buttons(), ["Approve"]);
+      assert.deepEqual(s.buttons(), ["2 wait for you", "Approve"]);
       b.context.deliver();
       await flush();
       assert.equal(b.reads.length, 1);
@@ -420,7 +446,7 @@ const cases = {
     const s = shell(b, f);
     await flush();
     assert.equal(b.reads.length, 0);
-    assert.deepEqual(s.buttons(), []);
+    assert.deepEqual(s.buttons(), ["2 wait for you"]);
     assert.match(s.text(), /Review T1/);
     // A late read for a replaced approval is dropped.
     const c = board();
@@ -520,6 +546,36 @@ const cases = {
     assert.equal(b.posts[0].choice, "pause/continue");
     assert.equal(b.posts[0].cardRevision, "final-binding");
     assert.equal(b.posts[0].confirmed, undefined);
+
+    const keep = pauseFrame("final_check", [{key: "b", label: "Keep branch and close run"}], "pause/keep/");
+    b = board();
+    s = shell(b, keep);
+    b.context.reply = () => b.response(200, {status: "done", text: "Closed without delivery."});
+    s.button("Keep branch and close run").click();
+    await flush();
+    assert.equal(b.posts[0].choice, "pause/keep");
+    assert.equal(b.posts[0].cardRevision, keep.act.card);
+
+    for (const [label, choice] of [["Approve amended plan and resume", "continue"], ["Tell the Marshal what to change", "change"], ["Full reason", "details"]]) {
+      b = board();
+      s = shell(b, pauseFrame("rework", [{key: "y", label: "Approve amended plan and resume"},
+        {key: "t", label: "Tell the Marshal what to change"}, {key: "k", label: "Drop task"},
+        {key: "d", label: "Full reason"}, {key: "x", label: "Stop"}],
+        "pause/continue/", "pause/change/", "pause/drop-task/", "pause/details/", "pause/stop/"));
+      b.context.reply = () => b.response(200, {status: "done", text: "Missing examples."});
+      s.button("Drop task");
+      s.button("Stop");
+      s.button(label).click();
+      await flush();
+      assert.deepEqual(b.posts.map(p => [p.choice, p.cardRevision]), [["pause/" + choice, "card-1"]]);
+      assert.equal(b.context.composed || 0, choice === "change" ? 1 : 0);
+    }
+    b = board();
+    s = shell(b, pauseFrame("final_check", [{key: "1", label: "Check with Claude"}], "pause/check-1/"));
+    b.context.reply = () => b.response(200, {status: "done"});
+    s.button("Check with Claude").click();
+    await flush();
+    assert.equal(b.posts[0].choice, "pause/check-1");
 
     // A refused final check has two ways out: its own choice and the run's Stop,
     // which asks first and carries the revision that was shown.
@@ -623,7 +679,7 @@ const cases = {
     assert.equal(s.text(), "");
     const c = board(), t = shell(c, approvalFrame(), ["newWorkRequest"]);
     await flush();
-    assert.deepEqual(t.buttons(), [], "no command flow, no command");
+    assert.deepEqual(t.buttons(), ["2 wait for you"], "no command flow, no command");
     assert.match(t.text(), /Needs the network/);
   },
 

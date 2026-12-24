@@ -1,0 +1,7 @@
+{
+  "about": "The agent asks the owner: one choice, then a choice of several.",
+  "turns": [
+    {"steps": [{"question": {"header": "Database", "text": "Which database?", "options": ["SQLite", "Postgres"]}}]},
+    {"steps": [{"question": {"header": "Checks", "text": "Which checks?", "options": ["Tests", "Lint"], "multiple": true}}]}
+  ]
+}

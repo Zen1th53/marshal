@@ -115,6 +115,8 @@ var excluded = map[string]bool{
 	"Board.ManualAttemptRunning": true,
 	// The original Marshal wire type omits this. Console maps it separately.
 	"Marshal.LimitsStale": true,
+	// The browser gets the notice as the last words of the block's text.
+	"ThreadBlock.ReplyCut": true,
 	// Home selection and row provenance only inform the projection.
 	// These two sources project into the selected Attention only.
 	"Board.OwnerTurn":           true,
@@ -505,6 +507,7 @@ var retained = map[string]string{
 	"Attention.taskId":             "task named by the primary item",
 	"Attention.attemptId":          "discard late evidence for a previous attempt",
 	"Attention.resultId":           "match the reviewed hand-in in run details",
+	"Inbox.beside":                 "drawn by console-attention.js: the waiting cards that have no inbox line",
 	"Attention.remaining":          "other pending items when the count is known",
 	"ConsoleStatus.coreCopyNotice": "nonblocking changed project copy notice for Console",
 	"ConsoleStatus.limitsStale":    "freshness of the Marshal's limits for Console",
@@ -765,6 +768,13 @@ func TestFramePlannerResets(t *testing.T) {
 		if !strings.Contains(string(body), field) {
 			t.Errorf("missing %s", field)
 		}
+	}
+}
+
+func TestFrameNamesTheConnection(t *testing.T) {
+	f := FromBoard(vm.Board{Marshal: vm.Marshal{Provider: "codex", Connection: "direct"}})
+	if f.Marshal.Connection != "direct" {
+		t.Fatalf("%+v", f.Marshal)
 	}
 }
 

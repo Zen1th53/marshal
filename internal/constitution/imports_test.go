@@ -80,6 +80,7 @@ var ringTable = []ringRow{
 
 	{path: "autolayer/*", ring: ringAI, only: []string{"@core", "autolayer/*"}},
 
+	{path: "acpadapter", ring: ringHarness, only: []string{"processgroup", "workerenv"}},
 	{path: "adapter", ring: ringHarness},
 	{path: "adapter/antigravity", ring: ringHarness},
 	{path: "adapter/claude", ring: ringHarness},
@@ -129,6 +130,7 @@ var ringTable = []ringRow{
 	{path: "legal", ring: ringHarness},
 	{path: "marshal", ring: ringHarness},
 	{path: "marshal/driver", ring: ringHarness},
+	{path: "marshal/driver/acpworker", ring: ringHarness, only: []string{"chattransport", "chattransport/acp"}},
 	{path: "marshal/driver/openacp", ring: ringHarness, only: []string{
 		"@core", "chattransport/*", "execution", "marshal", "marshal/driver", "opencodecli", "worker", "workerenv", "workerlaunch"}},
 	{path: "marshalsteps", ring: ringHarness},
@@ -190,6 +192,7 @@ var ringTable = []ringRow{
 	{path: "webboard", ring: ringSurface},
 	{path: "whatsnew", ring: ringSurface, only: []string{}},
 
+	{path: "chattransport/acp/acptest", ring: ringTestOnly},
 	{path: "chattransport/sessiontest", ring: ringTestOnly},
 	{path: "integration", ring: ringTestOnly},
 	{path: "testutil/processcheck", ring: ringTestOnly},

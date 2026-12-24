@@ -7,6 +7,8 @@ Marshal coordinates multiple AI coding agents to complete software engineering g
 ```
 
 Each project runs in one of two work modes, chosen once before the first goal.
+Auto is locked in 1.1.0 and comes back soon; what this page says about Auto
+describes it when it is open.
 **Auto** drives these stages and runs the checks required by the approved plan. In **Manual**
 nothing starts on its own and, in the default edition, nothing is forced: each
 stage waits for your command or your order in the Marshal chat, and the chat

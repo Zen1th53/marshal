@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
@@ -25,6 +26,9 @@ type LimitAskError struct {
 }
 
 func (e *LimitAskError) Error() string {
+	if e.Ask.Unreadable {
+		return LimitAskCause(e.Ask) + ". Choose Go on now, Wait longer or Stop."
+	}
 	text := LimitAskCause(e.Ask) + ". Nothing was moved: the " + e.Ask.Step(e.Task) + " waits for the owner, who can "
 	if e.Ask.To != "" {
 		text += "move it to " + LimitMoveTarget(e.Ask) + ", "
@@ -34,6 +38,9 @@ func (e *LimitAskError) Error() string {
 
 // LimitAskCause is "Codex has no limit left" or, for one model, "… for <model>".
 func LimitAskCause(a marshal.LimitAsk) string {
+	if a.Unreadable {
+		return "Marshal could not read the usage limit after the reset"
+	}
 	text := ProviderDisplayName(a.From) + " has no limit left"
 	if a.FromModel != "" {
 		text += " for " + a.FromModel
@@ -186,6 +193,22 @@ func (s *MarshalService) recordLimitAsk(ctx context.Context, runID, taskID, stag
 // ErrLimitAskChanged refuses an answer to a question that is no longer open.
 var ErrLimitAskChanged = errors.New("this question is no longer open")
 
+type retryLimitKey struct{}
+type retryLimit struct {
+	run, task, provider string
+	used                atomic.Bool
+}
+
+// RetryUnreadableLimit consumes the owner's answer and scopes the retry to
+// the stopped build. All capacity, cooldown and pacing checks still apply.
+func (r *Runtime) RetryUnreadableLimit(ctx context.Context, s *MarshalService, runID, taskID, id string) (context.Context, error) {
+	ask, err := r.AnswerLimitAsk(ctx, s, runID, taskID, id, "retry")
+	if err != nil {
+		return nil, err
+	}
+	return context.WithValue(ctx, retryLimitKey{}, &retryLimit{run: runID, task: taskID, provider: ask.From}), nil
+}
+
 // AnswerLimitAsk records the owner's answer. The Marshal's own chat orders
 // carry the owner's session and are refused here: a move is never an agent's.
 // The caller starts the step again after LimitMove.
@@ -203,10 +226,17 @@ func (r *Runtime) AnswerLimitAsk(ctx context.Context, s *MarshalService, runID, 
 		case answer == marshal.LimitMove && ask.To != "":
 			ask.Answer = answer
 			return ask, "You moved the " + step + " to " + LimitMoveTarget(*ask) + ": " + LimitAskCause(*ask) + ".", nil
+		case answer == "retry" && ask.Unreadable && manualBuildStageName(ask.Stage):
+			return nil, "You chose to retry the " + step + " without a usage reading.", nil
 		case answer == marshal.LimitWait:
+			if ask.Unreadable {
+				ask.ResetAt = s.clock().Add(5 * time.Minute)
+			}
 			ask.Answer = answer
 			line := "The " + step + " waits for " + ProviderDisplayName(ask.From) + "."
-			if !ask.ResetAt.IsZero() {
+			if ask.Unreadable {
+				line = "Marshal will try the " + step + " again in about six minutes."
+			} else if !ask.ResetAt.IsZero() {
 				line = "The " + step + " waits for " + ProviderDisplayName(ask.From) + " and starts after the reset at " + LimitResetTime(ask.ResetAt, s.clock()) + "."
 			}
 			return ask, line, nil
@@ -416,6 +446,10 @@ func (s *MarshalService) changeLimitAsk(ctx context.Context, runID, taskID, id, 
 // settleLimitAsk ends a Manual step: a step stopped by a limit leaves its
 // question, and a final check that got past the limit closes an older one.
 func (s *MarshalService) settleLimitAsk(ctx context.Context, runID, taskID, stage string, stageErr error) error {
+	var admission *DispatchAdmissionError
+	if IsWaitedStep(ctx) && manualBuildStageName(stage) && errors.As(stageErr, &admission) && admission.Admission.Code == AdmissionQuotaUnknown {
+		stageErr = &LimitAskError{Task: taskID, Ask: marshal.LimitAsk{From: admission.Admission.Provider, Stage: stage, Unreadable: true}}
+	}
 	var stopped *LimitAskError
 	if errors.As(stageErr, &stopped) {
 		if err := s.recordLimitAsk(ctx, runID, taskID, stage, stopped.Ask); err != nil {

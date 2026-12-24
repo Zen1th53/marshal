@@ -126,6 +126,7 @@ type transcriptPayload struct {
 	Pictures  int                 `json:"pictures,omitempty"` // of a carried turn
 	Left      int                 `json:"left,omitempty"`     // of a hand-over: turns the provider was not told
 	Gone      bool                `json:"gone,omitempty"`     // of a hand-over: older turns could not be repeated here at all
+	Afresh    bool                `json:"afresh,omitempty"`   // of a hand-over: the provider's session began anew and knows no turn before it
 	Event     string              `json:"event,omitempty"`
 	Message   string              `json:"message,omitempty"`
 	Tool      string              `json:"tool,omitempty"`
@@ -168,8 +169,11 @@ type SessionTranscript struct {
 	secrets func() []string
 	engine  string // the provider that answers here; set before the first record
 
+	answeredStart uint64 // journal position of the latest answered ordinary message on reopen
+
 	mu         sync.Mutex
 	generation uint64 // the newest one seen
+	afresh     bool   // the provider's session began anew and has answered nothing yet
 	model      string // the last one a provider process named, masked
 	open       int    // queued and running turns
 	running    int
@@ -224,6 +228,7 @@ func (d *transcriptDraft) due(now time.Time) bool {
 // history was removed, it goes on after that: every turn in it was over.
 func OpenSessionTranscript(ctx context.Context, journal *hostlog.Store, session string, secrets func() []string) (*SessionTranscript, error) {
 	s := &SessionTranscript{journal: journal, session: session, secrets: secrets, turns: map[string]*transcriptTurn{}}
+	starts := map[string]uint64{}
 	cursor := hostlog.TranscriptCursor{Session: session}
 	for {
 		page, err := journal.ReadTranscript(ctx, cursor, 1000)
@@ -239,6 +244,15 @@ func OpenSessionTranscript(ctx context.Context, journal *hostlog.Store, session 
 				return nil, err
 			}
 			s.apply(p, r.Generation)
+			// Use the start, not the answer. A No during this very turn
+			// still waits for the next ordinary message.
+			if p.State == TranscriptRunning && !p.Own && !p.Carried && !p.Notice && !providerCommandText(p.Text) {
+				starts[p.Turn] = r.Seq
+			}
+			if answers(p.Event, p.Failed) {
+				s.answeredStart = max(s.answeredStart, starts[p.Turn])
+				delete(starts, p.Turn)
+			}
 		}
 		if cursor = page.Next; cursor.Seq >= page.Head {
 			return s, nil
@@ -288,6 +302,14 @@ func (s *SessionTranscript) said() bool {
 		}
 	}
 	return false
+}
+
+// startsAfresh reports whether the provider still has to be told what was said
+// in this conversation; see transcriptPayload.Afresh.
+func (s *SessionTranscript) startsAfresh() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.afresh
 }
 
 func (s *SessionTranscript) recordTurn(ctx context.Context, generation uint64, turn chattransport.Turn, state TranscriptTurnState, cutBy string) ([]SessionTranscriptRecord, error) {
@@ -563,9 +585,15 @@ func (s *SessionTranscript) apply(p transcriptPayload, generation uint64) {
 	if p.Event == string(chattransport.EventSession) && p.Model != "" && !p.Carried {
 		s.model = p.Model
 	}
+	if p.Afresh && !p.Carried {
+		s.afresh = true
+	}
 	t := s.turns[p.Turn]
 	if t == nil {
 		return // the session or an idle exit
+	}
+	if !p.Carried && answers(p.Event, p.Failed) {
+		s.afresh = false
 	}
 	switch chattransport.EventKind(p.Event) {
 	case chattransport.EventResult:

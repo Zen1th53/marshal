@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -171,6 +172,9 @@ func (w *Workspace) consoleBoxKey(event KeyEvent) bool {
 	}
 	a := &c.attention
 	switch event.Type {
+	case KeyLeft, KeyRight:
+		// Keep cursor movement in drafts and searches.
+		return !w.composer.IsSearchMode() && w.consoleBoxText() == "" && a.dock.Page(a.drawn.Revision, event.Type == KeyRight)
 	case KeyRune:
 		a.number = nil
 		if key := string(event.Rune); event.Rune >= '1' && event.Rune <= '9' && w.consoleBoxText() == "" {
@@ -210,6 +214,65 @@ func (w *Workspace) consoleBoxKey(event KeyEvent) bool {
 	}
 	w.clearConsoleBox()
 	return true
+}
+
+// clickConsoleCard is a click on the Console's card: the sign that shows the
+// next waiting card, or one of the answers. An answer counts only on a card
+// that has been on screen for a moment, so the second click of a double-click
+// never answers the card that took the first one's place.
+func (w *Workspace) clickConsoleCard(h boardHit, event KeyEvent) {
+	c := w.homeConsoleStatus()
+	if c == nil || c != w.consoleMount || c.actor != "owner" || !w.consoleShownFree() || w.inboxView.Confirming() {
+		return
+	}
+	a := &c.attention
+	if h.kind == hitConsoleNext {
+		if a.dock.Page(h.id, true) {
+			a.arm, a.number = keyArm{}, nil
+		}
+	} else if event.At.IsZero() || a.dock.Target() == a.drawn && event.At.Sub(a.drawnAt) >= handCardSettles && event.At.Sub(h.since) >= handCardSettles {
+		a.event = KeyEvent{} // a click waits no further
+		if a.dock.Click(h.id, string(h.action)) {
+			w.consoleTakeKeys(w.workers.context(), c)
+			c.focused = true
+		}
+	}
+	w.requestRepaint()
+}
+
+// cardSpots records the clickable words of the card, or of the diff beside it,
+// whose first cell is at row, col.
+func (w *Workspace) cardSpots(v boardVisual, card console.AttentionID, spots []console.Spot, row, col int) {
+	for _, s := range spots {
+		v.hit(boardHit{kind: hitKey, row: row + s.Row, x0: col + s.From, x1: col + s.To, id: card.Revision + ":" + s.Key, free: !s.Decides(),
+			to: func(ctx context.Context, _ KeyEvent) { w.pressCardSpot(ctx, card, s.Key) }})
+	}
+}
+
+func (w *Workspace) pressCardSpot(ctx context.Context, card console.AttentionID, key string) {
+	c := w.homeConsoleStatus()
+	if c == nil || c != w.consoleMount || c.actor != "owner" || !w.consoleShownFree() || w.inboxView.Confirming() {
+		return
+	}
+	a := &c.attention
+	switch key {
+	case console.SpotEdit:
+		if a.dock.Editing() {
+			w.consoleTakeKeys(ctx, c)
+			c.focused = true
+		}
+	case console.SpotCorrect:
+		if c.keys {
+			w.consoleType(c)
+		}
+		if !w.composing() {
+			w.focusNativeChat(true)
+		}
+		w.setOutput("Type the correction in the message box, then press Enter.", false)
+	default:
+		a.event = KeyEvent{}
+		a.dock.Press(card, key)
+	}
 }
 
 func (w *Workspace) clearConsoleBox() {

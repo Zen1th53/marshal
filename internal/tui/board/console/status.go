@@ -71,6 +71,8 @@ func (e StatusEditor) Update(keys bool, key string) (next StatusEditor, handled,
 }
 
 type StatusView struct {
+	Cells func(id string, start, end int) // relative to the body after the focus badge
+	Spots func(StatusSpot)                // relative to the rows of Panel
 	StatusEditor
 	Keys, ASCII, Light, Plain bool
 	// Checkout facts that replace those of the Board, when given. The delivery
@@ -351,6 +353,9 @@ func (v StatusView) values(b vm.Board) statusReadings {
 	engine := statusText(m.Provider) + " " + statusText(m.Model)
 	if strings.TrimSpace(m.Model) != "" && strings.TrimSpace(m.Effort) != "" {
 		engine += v.glyph(" · ", " - ") + statusText(m.Effort)
+	}
+	if connection := statusText(m.Connection); strings.TrimSpace(connection) != "" {
+		engine += v.glyph(" · ", " - ") + connection
 	}
 	v.checkout(&r)
 	out := map[string]string{

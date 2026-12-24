@@ -129,6 +129,7 @@ test('The heading is one sentence on what waits, else on what Marshal does', () 
   assert.equal(lead({ run: 'limit-paused' }), 'A limit has paused the run.');
   for (const run of ['planning', 'paused', 'blocked', 'failed', 'cancelled', 'not-delivered', 'done-checked', 'done-unchecked']) lead({ run });
   assert.equal(lead({ run: 'needs-you', attention: { kind: 'decision' } }, { decision: { kind: 'architecture' } }), 'The architecture waits on you.');
+  assert.equal(lead({ run: 'needs-you', attention: { kind: 'decision', remaining: 1 } }, { decision: { kind: 'inbox' } }), 'More than one thing waits on you.');
   assert.equal(lead({ run: 'needs-you', attention: { kind: 'chat' } }, { nowLine: { chatPrompt: 'Keep it?' } }), 'One question waits on you.');
   // The frame still names the owner, but nothing waits.
   assert.equal(lead({ run: 'needs-you', attention: { kind: 'owner' } }, { nowLine: { fromYou: 'nothing' } }), 'Nothing waits on you.');

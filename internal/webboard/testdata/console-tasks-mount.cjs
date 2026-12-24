@@ -203,7 +203,7 @@ test("pending review controls retire with the request even when the setting rema
     {op: "manual/merge", target: {kind: "run", id: "RUN-1"}, taskId: "T1", runId: "RUN-1", revision: 4, token: "merge"});
   await open(p);
   p.all("ct-toggle").find(n => n.textContent.startsWith("T1 ")).click();
-  assert.ok(p.button("Merge on your own checks"));
+  assert.ok(p.button("Merge without a review"));
   const change = p.button("Switch to codex");
   change.click();
   await settle();

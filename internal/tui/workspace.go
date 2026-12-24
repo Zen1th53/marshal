@@ -148,6 +148,7 @@ type Workspace struct {
 	mouseOn         bool
 	completions     []string
 	completionIndex int
+	completionFirst int
 	// completionCycled records that Tab has already put a candidate on the
 	// line, so the first press takes the highlighted one instead of the next.
 	completionCycled bool
@@ -266,6 +267,8 @@ type Workspace struct {
 	reviewRecoveryOwed atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
 	v2m v2MarshalState
+	// adapterStatus is the last reading of the installed ACP adapters.
+	adapterStatus adapterStatusCache
 	// crashAsk is the one-time automatic crash report question
 	// (crash_reports.go).
 	crashAsk crashAskState
@@ -1162,7 +1165,7 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 }
 
 // stopAskNote is the question the Board's first Ctrl+X asks.
-const stopAskNote = "Stop running work? Press Ctrl+X again in a moment. Worktrees, branches and hand-ins stay."
+const stopAskNote = "Stop running work? " + yesNoWords + " Press Ctrl+X again in a moment. Worktrees, branches and hand-ins stay."
 
 // stopAskWindow is how long the Ctrl+X question waits for its answer; after
 // it a Ctrl+X asks again.
@@ -1223,6 +1226,18 @@ func (w *Workspace) confirmStopKey(ctx context.Context, event KeyEvent, key stri
 // asked the workspace to exit. Tests drive the Board through it so they
 // take exactly the branches the loop takes.
 func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit bool) {
+	// Motion never dismisses a question or sends input to a conversation.
+	if event.Type == KeyMouse && event.MouseButton&32 != 0 {
+		if event.MouseButton == 35 && !event.MouseRelease && w.consolePointer(ctx, event, true) {
+			w.renderFullView()
+		}
+		return false
+	}
+	// A painted place that stands for a key answers before anything that would
+	// take the click itself, such as an open question.
+	if h, ok := w.keyHit(event); ok {
+		return w.pressKeyHit(ctx, h, event)
+	}
 	// Every key counts, the ones the chat or Ctrl+C take too: a key that
 	// waits out keySettle, or a question a key asked, sees that another
 	// key came (board_typing.go).
@@ -1399,8 +1414,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
-	// A click answers it with "keep" too, and then does what it clicks.
-	if event.Type == KeyMouse && !event.MouseRelease && event.MouseButton&32 == 0 {
+	// A click elsewhere answers it with "keep" too, and then does what it clicks.
+	// One on the text of the question, or the second of a double-click that asked,
+	// does not.
+	if event.Type == KeyMouse && !event.MouseRelease && event.MouseButton&32 == 0 &&
+		!w.boardHits.beside("stop:", event.MouseRow-1) && (event.At.IsZero() || event.At.Sub(w.stopAskArm.at) >= handCardSettles) {
 		w.stopAsk.Store(false)
 	}
 
@@ -1428,7 +1446,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return w.commandExitRequested()
 	}
 	attention := w.focusedConsoleAttention(event)
-	if attention != nil && attention.arm.armed && attention.dock.Target().Kind == decisionInbox {
+	if attention != nil && attention.arm.armed && (attention.dock.Target().Kind == decisionInbox || attention.dock.Editing()) {
 		if attention.handleFocused(event) {
 			w.renderFullView()
 			return false
@@ -1820,7 +1838,7 @@ func (w *Workspace) handleShortcut(ctx context.Context, event KeyEvent) bool {
 				return false
 			}
 			if !w.boardWorkModeChosen() {
-				w.setOutput("Choose a work mode on Home: a/A for Auto or m/M for Manual.", true)
+				w.setOutput(chooseModeFirst("Choose a work mode on Home"), true)
 				return true
 			}
 			// In a typed word it does nothing (board_typing.go): the
@@ -2362,7 +2380,7 @@ func (w *Workspace) refreshCompletion() {
 		selected = w.completions[w.completionIndex]
 	}
 	w.completions = matches
-	w.completionIndex = 0
+	w.completionIndex, w.completionFirst = 0, 0
 	for i, m := range matches {
 		if m == selected {
 			w.completionIndex = i
@@ -2528,7 +2546,7 @@ func (w *Workspace) closeCompletion() {
 	w.completionSelected = false
 	w.completionText = ""
 	w.completions = nil
-	w.completionIndex = 0
+	w.completionIndex, w.completionFirst = 0, 0
 	w.completionCycled = false
 	w.completer.Reset()
 }
@@ -3029,6 +3047,7 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 		if vitals != "" {
 			lines = append([]string{vitals}, lines...)
 		}
+		w.boardHits.set(diffHits(lines))
 		return lines, rows, 1
 	}
 
@@ -3038,7 +3057,11 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	} else if w.palette.IsOpen() {
 		popup = w.palette.Render(cols, rows)
 	} else if w.completionOpen && len(w.completions) > 0 {
-		popup = renderCompletionPopup(w.completions, w.completionIndex, th, cols, w.completionDescriptions())
+		// Hovering within the current window must leave the rows in place.
+		if w.completionIndex < w.completionFirst || w.completionIndex >= w.completionFirst+maxPopupRows {
+			w.completionFirst = max(0, w.completionIndex-maxPopupRows+1)
+		}
+		popup = completionWindow(w.completions, w.completionIndex, w.completionFirst, th, cols, w.completionDescriptions())
 	}
 
 	// The Board is the screen, a run or not, unless /view classic chose

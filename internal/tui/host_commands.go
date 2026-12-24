@@ -199,6 +199,12 @@ func (w *Workspace) runOwnerCommand(ctx context.Context, request string, op cont
 	if c.Session != w.sessionID {
 		return refusedCommand("This window shows another session than the Marshal host. Nothing was run."), nil
 	}
+	if op.Command == hostRestartModel {
+		if c.Restart == nil || c.Restart.Target == "" || c.Restart.Provider != w.currentMarshalProvider() {
+			return refusedCommand("The chat changed. The saved choice applies at the next start."), nil
+		}
+		return doneCommand(w.restartForModel(ctx, c.Restart.Provider, c.Restart.Target)), nil
+	}
 	name, place, known := commandPlaceOf(c.Line)
 	if !known || place != runsInHost || name != string(op.Command) {
 		return refusedCommand("This command does not run in the Marshal host. Nothing was run."), nil
@@ -240,6 +246,7 @@ const (
 	pressOldWorkers   = "old-workers"
 	pressStateCard    = "state-card"
 	pressWorkerLimit  = "worker-limit"
+	pressAdapter      = "adapter" // of the settings; Key is the provider
 )
 
 var errCardGone = plainSentence("The card changed since this window showed it. Nothing was done; look at it again.", nil)
@@ -253,7 +260,7 @@ func (w *Workspace) pressForClient(ctx context.Context, p hostCardPress) (text s
 		recheckSignIns(w.runtime)
 		return "", nil
 	}
-	if p.Kind == pressPause && p.Choice == "pause/continue" {
+	if p.Kind == pressPause && (p.Choice == "pause/continue" || strings.HasPrefix(p.Choice, "pause/check-")) {
 		return w.continuePauseForClient(ctx, p)
 	}
 	done := make(chan struct{})
@@ -338,6 +345,8 @@ func (w *Workspace) pressNow(ctx context.Context, p hostCardPress) (string, erro
 			return "", errCardGone
 		}
 		return text, err
+	case pressAdapter:
+		return w.actOnAdapter(ctx, p.Key, p.Choice)
 	case pressWorkerLimit:
 		text, err := w.decideWorkerLimit(p.Revision, p.Choice)
 		if errors.Is(err, errWorkerLimitChanged) {
@@ -407,9 +416,17 @@ func (w *Workspace) continuePauseForClient(ctx context.Context, p hostCardPress)
 	if !ok || pauseRevision(z) != p.Revision {
 		return "", errCardGone
 	}
+	if strings.HasPrefix(p.Choice, "pause/check-") {
+		if err := w.choosePauseChecker(ctx, z, p.Choice); err != nil {
+			return "", err
+		}
+	}
 	if z.wait {
 		w.armQuotaResume(context.Background(), z.until)
 		return "No provider has limit left yet: the run resumes as soon as one has, the work stays saved.", nil
+	}
+	if z.needsReworkPlan() {
+		return w.continueRework(ctx, z)
 	}
 	stop := z.enter
 	if stop.action == marshal.PauseUsePlan && stop.amendment.PlanID == "" {

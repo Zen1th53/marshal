@@ -295,6 +295,11 @@ func (w *Workspace) webSay(text string) webboard.Result {
 			return refused("No Marshal chat is open. Start Marshal in an initialized project to send this message.")
 		}
 		if err := w.ensureMarshalChat(byOwner(w.workers.context())); err != nil {
+			if strings.Contains(err.Error(), app.NoStrongModel+"planner") {
+				why := w.webSecret(err.Error())
+				w.marshalStartWhy.Store(&why)
+				return refused("Not sent. Check your engine to find a working model, then press Enter. Your message is still here.")
+			}
 			return refused("Marshal chat could not open: " + w.webSecret(err.Error()))
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
 
@@ -46,6 +47,10 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		}
 		return all[i], true
 	}
+	if c.actor == "owner" {
+		add(PaletteAction{ID: "console.settings", Command: "/marshal settings"}, "Settings", "")
+		add(PaletteAction{ID: "console.sessions", Command: "/sessions"}, "Conversations", "")
+	}
 	if task := consoleStepTask(all); task != "" {
 		for _, step := range []struct{ id, title string }{
 			{"build", "Build task "}, {"review", "Review task "}, {"merge", "Merge task "}, {"return", "Return task "},
@@ -74,7 +79,11 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		if auto {
 			mode = "Manual"
 		}
-		add(PaletteAction{ID: "console.mode", Run: func(w *Workspace, ctx context.Context) { w.consoleSwitchMode(ctx) }}, "Switch to "+mode, "m")
+		title := "Switch to " + mode
+		if !auto && marshal.AutoLocked() {
+			title = lockedAutoLabel
+		}
+		add(PaletteAction{ID: "console.mode", Run: func(w *Workspace, ctx context.Context) { w.consoleSwitchMode(ctx) }}, title, "m")
 	}
 	panel := func(id, title, key string) {
 		if c.panels == nil || id != "advanced" && !c.panelsBeside() {
@@ -85,6 +94,11 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 				return
 			}
 			w.consoleTakeKeys(ctx, c)
+			if b := w.boardV2(); id != "advanced" && (b.Decision != nil || b.Paused != nil) {
+				// The painter keeps the card in sight and closes a page at once.
+				w.setOutput(panelWaits, false)
+				return
+			}
 			_, hint := c.panels.Key(ctx, true, KeyEvent{Type: KeyRune, Rune: []rune(key)[0]})
 			c.panelHint = hint
 		}}, title, key)
@@ -125,7 +139,32 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		}
 	}
 	add(PaletteAction{ID: "console.keys", Run: func(w *Workspace, _ context.Context) { w.openBoardHelp() }}, "Keys and commands", "?")
+	if c.actor != "owner" {
+		return rows
+	}
+	for _, a := range all {
+		if strings.HasPrefix(a.ID, "worker.pane/") && !a.Disabled {
+			add(a, a.Title, a.Description)
+		}
+	}
+	if p := w.marshalPanel(); p != nil && p.finalCheckOpen() {
+		add(PaletteAction{ID: finalCheckRow, Command: "/marshal check"}, "Run the final check", "/marshal check")
+	}
+	panel("limits", "Limits and host", "l")
+	add(PaletteAction{ID: "console.web", Command: "/marshal web"}, "Open the Web Board", "w")
+	add(PaletteAction{ID: "console.quit", Run: func(w *Workspace, ctx context.Context) { w.requestQuit(ctx) }}, "Leave this terminal", "q")
 	return rows
+}
+
+// finalCheckRow asks before the check starts, as the other steps of Manual do.
+const finalCheckRow = "manual.check"
+
+// finalCheckOpen reports whether /marshal check would be taken now: every task
+// is merged into the run and the run is not delivered.
+func (p *MarshalPanel) finalCheckOpen() bool {
+	run := p.run
+	return run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && run.Operation == nil &&
+		(run.State == marshal.Verifying || run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.ResumeState == marshal.Verifying)
 }
 
 // consoleStepTask is the task whose steps the short list names: the one handed
@@ -151,7 +190,7 @@ func (w *Workspace) consoleSwitchMode(ctx context.Context) {
 	if w.boardV2().Top.WorkMode == "auto" {
 		mode = "manual"
 	}
-	w.chooseWorkMode(ctx, mode)
+	w.saveWorkMode(ctx, mode, false)
 }
 
 // consoleTakeKeys leaves TYPE, as Tab does, for a function that works in KEYS.
@@ -189,8 +228,13 @@ func (w *Workspace) consoleKeyRows(c *consoleStatus, b vm.Board) []console.ListR
 	add(owner, "t", "tasks")
 	add(owner && !(advanced && c.panels.last.OpenArchitectureWeb != nil), "o", "open the tool output")
 	add(owner, "p", "engine: claude, codex, agy")
-	add(owner, "m", "mode: auto or manual")
+	mode := "mode: auto or manual"
+	if marshal.AutoLocked() {
+		mode = "mode: manual · " + lockedAutoLabel
+	}
+	add(owner, "m", mode)
 	add(true, "ctrl k", "functions")
+	add(true, "left/right", "previous or next waiting card")
 	add(true, "1-9", "answer what waits on you")
 	add(true, "y enter", "approve what waits")
 	add(owner && b.Top.WorkMode == "auto" && c.attention.dock.Target().Kind != decisionRequirements, "s", "stop or continue")
@@ -239,7 +283,11 @@ func (c *consoleStatus) listPanel(v console.StatusView, b vm.Board, cols, height
 	if cp.panelNotice != nil {
 		p.Note = cp.panelNotice.Label
 	}
+	if cp.hovering {
+		p.Scroll = cp.firstVisible
+	}
 	lines, place := p.Render(v, cols, height)
+	cp.firstVisible = place.First
 	x := cols - place.Width
 	for i := range place.Shown {
 		c.listHits = append(c.listHits, boardHit{row: height - len(lines) + place.Top + i, x0: x, x1: cols,

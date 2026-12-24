@@ -28,6 +28,12 @@ func (c *consoleStatus) answerRows(v boardVisual, home console.View) []string {
 	if v.status != "" && !v.statusInput && !v.failureSaid() && v.status != consoleViewNote {
 		rows = append(rows, v.wrapRows(cleanBoard(StripANSI(v.status)), v.statusTone, home.Cols, home.Rows)...)
 	}
+	if c.thread != nil && c.thread.workspace() != nil {
+		// With a conversation open its message box says it.
+		if note := c.thread.workspace().noteLine(); note != "" {
+			rows = append(rows, v.wrapRows(note, "accent", home.Cols, home.Rows)...)
+		}
+	}
 	return rows[:min(len(rows), max(0, home.Rows-4))]
 }
 
@@ -49,7 +55,7 @@ func (c *consoleStatus) workModeQuestion(v boardVisual, b vm.Board, home console
 	if c.focus == nil || !b.Top.ChooseWorkMode || c.attention.arm.armed {
 		return nil
 	}
-	prompt := workModeKeys
+	prompt := workModeKeys()
 	if !c.keys || thread && v.chatKeys {
 		prompt = "Tab, then " + prompt
 	}

@@ -71,6 +71,9 @@ type v2MarshalState struct {
 	triedByAsking bool
 	plannerFailed string
 	plannerAsked  string
+	// onlyTried is the only installed engine, once Marshal has looked whether
+	// to take it since it became ready (console_planner.go).
+	onlyTried string
 	// question is open while the owner chooses the Marshal (planner_choice.go).
 	question plannerQuestion
 	// signedOut is each provider a verify found not signed in, with the

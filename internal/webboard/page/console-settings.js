@@ -72,8 +72,10 @@ function settingsRows(frame, host) {
       reason = row.lockedReason?.trim() || facts.reason?.trim() ||
         (hasValue(value) ? "No reason provided." : "No value reported.");
     }
-    return {row, cap, pin, outside, lock, facts, values, dots, claude, current, reason, label: meta?.label || row.key,
-      help: facts.reason || row.help || meta?.help, project: actions.projectId,
+    const restart = row.key === "marshal-choice" && actions.capabilities?.find(c =>
+      c.op === "settings/set" && c.target.kind === "setting" && c.target.id === "marshal-choice-restart" && c.token);
+    return {row, cap, restart, pin, outside, lock, facts, values, dots, claude, current, reason, label: meta?.label || row.key,
+      help: (row.key === "marshal-choice" || row.key === "global-cap" || /^(claude|codex|agy|opencode)-limit$/.test(row.key)) && meta?.help || facts.reason || row.help || meta?.help, project: actions.projectId,
       display: dots ? display : null};
   });
 }
@@ -109,7 +111,7 @@ export function mountConsoleSettings(root, host) {
     root.querySelector('[role="status"]').textContent = visible(message);
   }
 
-  async function submit(item, value, pin) {
+  async function submit(item, value, pin, restart) {
     if (disposed || !items.includes(item) || !pin && item.lock || item.row.key !== selected) return;
     if (pending) {
       notify("Wait for the previous change to finish.");
@@ -122,7 +124,7 @@ export function mountConsoleSettings(root, host) {
     const request = pending = {key: selected, draft};
     notify("Checking change…");
     try {
-      const receipt = await host.submit(pin ? item.pin : item.cap, value, item.project);
+      const receipt = await host.submit(pin ? item.pin : restart ? item.restart : item.cap, value, item.project);
       if (disposed || pending !== request) return;
       if (receipt?.status === "applied" && selected === request.key && draft === request.draft) draft = null;
       feedback = {key: request.key, message: receipt?.result || receipt?.text ||
@@ -237,6 +239,7 @@ export function mountConsoleSettings(root, host) {
       button(form, "Reload", "reload", () => { draft = null; render("value"); });
     } else {
       button(form, "Apply", "apply").type = "submit";
+      if (item.restart) button(form, "Save and restart chat now", "restart", () => submit(item, field.value, false, true));
     }
     form.onsubmit = event => {
       event.preventDefault();
@@ -338,9 +341,9 @@ export function mountConsoleSettings(root, host) {
       const updated = settingsRows(frame, host);
       // Passive frames can rotate the command token during typing. Refresh
       // authority without replacing the input, caret or keyboard preview.
-      const layout = JSON.stringify(updated.map(({cap, pin, ...rest}) => [rest, cap?.revision, cap?.warning, pin?.revision]));
+      const layout = JSON.stringify(updated.map(({cap, pin, restart, ...rest}) => [rest, restart?.attemptId, cap?.revision, cap?.warning, pin?.revision]));
       if (layout === signature) {
-        updated.forEach((entry, i) => { items[i].cap = entry.cap; items[i].pin = entry.pin; });
+        updated.forEach((entry, i) => { items[i].cap = entry.cap; items[i].restart = entry.restart; items[i].pin = entry.pin; });
         return;
       }
       signature = layout;

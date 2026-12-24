@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +66,9 @@ func terminalLaunch(t *testing.T, dir, key string, cols uint16) []string {
 	}
 }
 
+// terminalOrder is a control sequence, which takes no room on the screen.
+var terminalOrder = regexp.MustCompile("\x1b\\[[0-9;?]*[a-zA-Z]")
+
 // At the terminal's edge the setup prompt wraps between words, never inside one.
 func TestSetupPromptWrapsBetweenWords(t *testing.T) {
 	for _, cols := range []uint16{48, 80} {
@@ -73,7 +77,7 @@ func TestSetupPromptWrapsBetweenWords(t *testing.T) {
 			text := strings.Join(lines, "\n")
 			for _, line := range lines {
 				// The refused host has its own error line.
-				if len(line) > int(cols) && !strings.HasPrefix(line, errHostSilent.Error()) {
+				if len(terminalOrder.ReplaceAllString(line, "")) > int(cols) && !strings.HasPrefix(line, errHostSilent.Error()) {
 					t.Errorf("the terminal would break a word at %d columns: %q", cols, line)
 				}
 			}

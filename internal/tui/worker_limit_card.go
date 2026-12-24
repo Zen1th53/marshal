@@ -19,9 +19,10 @@ const decisionWorkerLimit = "worker-limit"
 
 // Its choices have their own ids: there are three, and no yes or no.
 const (
-	workerLimitMove = "worker-limit.move"
-	workerLimitWait = "worker-limit.wait"
-	workerLimitStop = "worker-limit.stop"
+	workerLimitRetry = "worker-limit.retry"
+	workerLimitMove  = "worker-limit.move"
+	workerLimitWait  = "worker-limit.wait"
+	workerLimitStop  = "worker-limit.stop"
 )
 
 // limitWaitGrace lets a provider's own clock pass its reset before the step
@@ -73,25 +74,33 @@ func workerLimitDecision(q limitQuestion, now time.Time) v2Decision {
 		Summary: "The " + step + " stopped. Marshal moved nothing.",
 	}
 	wait, waits := "Wait", "Wait: "+from+" named no reset time, so start the "+step+" again when you want."
-	if !ask.ResetAt.IsZero() {
+	if ask.Unreadable {
+		c.Summary = "The " + step + " on " + from + " did not start."
+		c.ChangedNote = "Go on now retries without a usage reading. Wait longer checks again in about six minutes. Stop keeps your work and cancels the retry."
+		c.Actions = []vm.Key{{Key: "r", Label: "Go on now"}, {Key: "w", Label: "Wait longer"}, {Key: "x", Label: "Stop"}}
+	} else if !ask.ResetAt.IsZero() {
 		at := app.LimitResetTime(ask.ResetAt, now)
 		c.Lines = append(c.Lines, vm.CardLine{Label: "Reset", Text: at})
 		wait, waits = "Wait for the reset at "+at, "Wait: the "+step+" starts again on "+from+" after the reset."
 	}
-	if ask.To != "" {
-		to := cleanBoard(app.LimitMoveTarget(ask))
-		c.Actions = append(c.Actions, vm.Key{Key: "y", Label: "Move to " + to})
-		waits = "Move: only the " + step + " goes to " + to + ". " + waits
-	} else {
-		c.Lines = append(c.Lines, vm.CardLine{Text: "No other provider that is turned on can take it now.", Tone: vm.ToneMuted})
+	if !ask.Unreadable {
+		if ask.To != "" {
+			to := cleanBoard(app.LimitMoveTarget(ask))
+			c.Actions = append(c.Actions, vm.Key{Key: "y", Label: "Move to " + to})
+			waits = "Move: only the " + step + " goes to " + to + ". " + waits
+		} else {
+			c.Lines = append(c.Lines, vm.CardLine{Text: "No other provider that is turned on can take it now.", Tone: vm.ToneMuted})
+		}
+		c.ChangedNote = waits + " Stop: it does not start again by itself. Work done so far is kept."
+		c.Actions = append(c.Actions, vm.Key{Key: "w", Label: wait}, vm.Key{Key: "x", Label: "Stop"})
 	}
-	c.ChangedNote = waits + " Stop: it does not start again by itself. Work done so far is kept."
-	c.Actions = append(c.Actions, vm.Key{Key: "w", Label: wait}, vm.Key{Key: "x", Label: "Stop"})
 	return v2Decision{kind: decisionWorkerLimit, key: decisionWorkerLimit + ":" + q.run + "/" + q.task + "/" + ask.ID, card: c, limit: &q}
 }
 
 func workerLimitChoice(key string) string {
 	switch key {
+	case "r":
+		return workerLimitRetry
 	case "y":
 		return workerLimitMove
 	case "w":
@@ -159,7 +168,7 @@ func (w *Workspace) decideWorkerLimit(revision, choice string) (string, error) {
 		}
 	}
 	answer, known := map[string]string{workerLimitMove: marshal.LimitMove, workerLimitWait: marshal.LimitWait, workerLimitStop: marshal.LimitStop}[choice]
-	if q == nil || !known {
+	if q == nil || (!known && choice != workerLimitRetry) {
 		return "", errWorkerLimitChanged
 	}
 	ctx := w.workers.context()
@@ -170,6 +179,15 @@ func (w *Workspace) decideWorkerLimit(revision, choice string) (string, error) {
 	owner, err := w.manualOwner(ctx)
 	if err != nil {
 		return "", err
+	}
+	if choice == workerLimitRetry {
+		retry, err := w.runtime.RetryUnreadableLimit(owner, service, q.run, q.task, q.ask.ID)
+		if err != nil {
+			return "", err
+		}
+		w.refreshLimitRun(ctx, q.run)
+		w.startLimitStep(retry, *q, "")
+		return "Retrying the " + q.ask.Step(q.task) + " without a usage reading.", nil
 	}
 	ask, err := w.runtime.AnswerLimitAsk(owner, service, q.run, q.task, q.ask.ID, answer)
 	if errors.Is(err, app.ErrLimitAskChanged) {
@@ -185,6 +203,9 @@ func (w *Workspace) decideWorkerLimit(revision, choice string) (string, error) {
 		w.startLimitStep(w.workers.context(), *q, ask.To)
 		return "The " + step + " goes to " + app.LimitMoveTarget(ask) + ".", nil
 	case workerLimitWait:
+		if ask.Unreadable {
+			return "Marshal will try again in about six minutes.", nil
+		}
 		if ask.ResetAt.IsZero() {
 			return "The " + step + " waits. Start it again when you want.", nil
 		}

@@ -27,8 +27,9 @@ type consoleAttention struct {
 	early    time.Time // the last Enter that came too soon
 	number   *typedNumber
 	// drawn is the card of the last paint and drawnAt when it first came there.
-	drawn   console.AttentionID
-	drawnAt time.Time
+	drawn      console.AttentionID
+	drawnAt    time.Time
+	fullReason console.AttentionID
 	// warning is the machine warning of the last paint. It is not a card: it
 	// has nothing to press and hides nothing.
 	warning []string
@@ -43,6 +44,8 @@ type attentionQueue struct {
 	decisions map[console.AttentionID]v2Decision
 	pause     v2Pause
 	turn      manualTurn
+	// turnDigest is the hand-in that a Return on that card sends back.
+	turnDigest string
 }
 
 // hostedPermissionDecision follows the Board copy back to the original ask.
@@ -78,13 +81,10 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		if d.key == selected.key {
 			return -1
 		}
-		if d.card.Resume {
-			return fromYouPause
-		}
 		if set[d.key] {
 			return fromYouIdle
 		}
-		return decisionUrgency(d.kind, d.card.AnswerPending, blocks)
+		return d.urgency(blocks)
 	}
 	// A card set aside still waits, so it stays in the queue, last.
 	state := w.v2CardState()
@@ -110,6 +110,9 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		if !ok {
 			continue
 		}
+		if d.kind == decisionInbox {
+			it.Where = "Click a button or use the key shown. Typing yes or no does not answer."
+		}
 		if d.kind == decisionRequirements {
 			it.Where = "s to type a correction"
 		}
@@ -121,6 +124,7 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 				}
 			}
 		}
+		it.Offer = set[d.key] || d.urgency(blocks) > fromYouDecision
 		it.Urgent = d.kind == decisionInbox && (d.request.Kind == "credential" || d.request.Kind == "credential-bound")
 		if d.kind == decisionDelivery {
 			it.Call = d.request.SourceOccurrence
@@ -140,6 +144,12 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		q.items = append(q.items, it)
 	}
 	w.addWaiting(&q, in, b)
+	for i, it := range q.items {
+		// Every answer takes one click. The choice of the Marshal's engine and the
+		// rework card have a click of their own: the rework card asks before it
+		// drops a task or stops the run.
+		q.items[i].Clickable = it.Card.Kind != console.PlannerCard && !(it.Card.Kind == waitsPause && q.pause.card.Kind == pauseRework)
+	}
 	return q
 }
 
@@ -193,7 +203,9 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 	switch c.ID {
 	case fromYouChoice, settingRaiseChoice:
 		return d.fromYou()
-	case "inbox.decide", "inbox.return":
+	case "inbox.return":
+		return d.kind == decisionInbox && (!d.fromYou() || d.request.Kind == app.MarshalToolPermissionKind)
+	case "inbox.decide":
 		return d.kind == decisionInbox && !d.fromYou()
 	case showDeliveryChoice:
 		return d.deliveryDeferred
@@ -201,11 +213,11 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionAsk || d.kind == decisionGuard || d.kind == decisionNext
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		return d.kind == decisionOldWorkers
-	case limitLowContinue, limitLowWait, finishedSeen:
+	case limitLowContinue, limitLowWait, finishedSeen, adapterFetch, adapterNode, adapterClose:
 		return quietCard(d.kind)
 	case console.PlannerChoice:
 		return d.kind == console.PlannerCard
-	case workerLimitMove, workerLimitWait, workerLimitStop:
+	case workerLimitRetry, workerLimitMove, workerLimitWait, workerLimitStop:
 		return d.kind == decisionWorkerLimit
 	case "requirements.confirm":
 		return d.kind == decisionRequirements
@@ -213,7 +225,9 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionChange
 	case "architecture.open":
 		return d.kind == decisionArchitecture
-	case manualTurnChoice, pauseContinueChoice:
+	case pauseKeepChoice, "pause.rework":
+		return d.kind == waitsPause
+	case manualTurnChoice, manualStepChoice, pauseContinueChoice:
 		return d.kind == waitsManual || d.kind == waitsPause
 	}
 	return false
@@ -251,7 +265,7 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 		return stale
 	}
 	d := q.decisions[id]
-	if result, done := a.submitWaiting(q, id, d, ans.Choice); done {
+	if result, done := a.submitWaiting(q, id, d, ans.Choice, ans.Note); done {
 		return result
 	}
 	ctx := w.workers.context()
@@ -282,7 +296,7 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 			return console.AttentionResult{Sent: true, Feedback: askAnswerWaiting}
 		}
 		err = result.Err
-	case limitLowContinue, limitLowWait, finishedSeen:
+	case limitLowContinue, limitLowWait, finishedSeen, adapterFetch, adapterNode, adapterClose:
 		feedback, err = w.decideStateCard(d.key, ans.Choice.ID, ans.Choice.Value)
 		if errors.Is(err, errStateCardGone) {
 			return stale
@@ -292,7 +306,7 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 		if errors.Is(err, errOldWorkersChanged) {
 			return stale
 		}
-	case workerLimitMove, workerLimitWait, workerLimitStop:
+	case workerLimitRetry, workerLimitMove, workerLimitWait, workerLimitStop:
 		feedback, err = w.decideWorkerLimit(id.Revision, ans.Choice.ID)
 		if errors.Is(err, errWorkerLimitChanged) {
 			return stale
@@ -315,7 +329,8 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 	if err != nil {
 		return console.AttentionResult{Feedback: w.redactedLabel(err.Error())}
 	}
-	return console.AttentionResult{Sent: true, Feedback: w.redactedLabel(feedback)}
+	// The page about Node.js answers nothing: the card stays, and so do its answers.
+	return console.AttentionResult{Sent: ans.Choice.ID != adapterNode, Feedback: w.redactedLabel(feedback)}
 }
 
 // attentionEvidence is collected off the paint path. Use the same retained
@@ -355,6 +370,9 @@ func (a *consoleAttention) sync(keys bool, event KeyEvent, boards ...vm.Board) {
 	a.settleLate()
 	q := w.attentionQueue(boards...)
 	for i, it := range q.items {
+		if it.Card.Kind == waitsPause && it.ID() == a.fullReason && q.pause.card.Kind == pauseRework {
+			q.items[i].Card.Summary = w.redactedLabel(q.pause.detail)
+		}
 		if it.Tree != "" && it.Tree == a.evidence.tree && it.Card.Revision == a.evidence.revision {
 			q.items[i].Files = a.evidence.files
 		}

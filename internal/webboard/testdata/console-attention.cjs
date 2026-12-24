@@ -145,7 +145,8 @@ async function keyboard() {
   assert.equal(sent.length, 2);
   assert.doesNotMatch(v.root.textContent, /1 of/);
   v.update({...plan, act: null, inbox: {lines: []}});
-  assert.equal(v.root.all("BUTTON").length, 0);
+  // Without authority there is no answer. What else waits is still counted.
+  assert.deepEqual(v.root.all("BUTTON").map(b => b.textContent), ["2 wait for you"]);
   v.destroy();
 }
 
@@ -594,6 +595,21 @@ function styles() {
 
 (async () => {
   styles();
+  const pager = mount({});
+  const f = decision("inbox", [], {title: "Allow Write note?"});
+  f.inbox = {selected: "write", open: ["other", "write"], lines: ["choose what is next", "permission to write"]};
+  pager.update(f);
+  assert.match(pager.root.textContent, /Allow Write note/);
+  pager.button("2 wait for you · 1 of 2").click();
+  assert.match(pager.root.textContent, /choose what is next/);
+  pager.button("2 wait for you · 2 of 2").click();
+  assert.match(pager.root.textContent, /Allow Write note/);
+  // A finished run has no line in the inbox. It is still one click away.
+  f.inbox = {selected: "write", open: ["write"], lines: ["permission to write"], beside: ["The note is done"]};
+  pager.update(f);
+  pager.button("2 wait for you · 1 of 2").click();
+  assert.match(pager.root.textContent, /The note is done/);
+  pager.destroy();
   await keyboard();
   await race();
   await edits();

@@ -63,8 +63,11 @@ const (
 	// around one, needs the owner's own confirmation.
 	InvNoAutomaticOverspend InvariantID = "CI-024-NO-AUTOMATIC-OVERSPEND"
 	// Article XV — deleting or sending data needs the owner's own
-	// confirmation. Marshal never installs programs and never uses sudo; no
-	// confirmation allows it. It shows the command for the owner to run.
+	// confirmation. Marshal never uses sudo and installs nothing except the two
+	// ACP adapters, those of Claude Code and Codex, into its own folder and never
+	// into a project; no confirmation allows more. The governed edition asks for
+	// one click before it downloads an adapter for the first time. For everything
+	// else Marshal shows the command for the owner to run.
 	InvOwnerConfirmsOutsideEffects InvariantID = "CI-025-OWNER-CONFIRMS-OUTSIDE-EFFECTS"
 )
 
@@ -372,7 +375,7 @@ func builtinInvariants() []Invariant {
 		{
 			ID: InvOwnerConfirmsOutsideEffects, Article: "XV", Severity: SeverityApproval,
 			Reason:      ReasonApprovalRequired,
-			Explanation: "Deleting or sending data needs the owner's confirmation. Marshal never installs programs and never uses sudo.",
+			Explanation: "Deleting or sending data needs the owner's confirmation. Marshal installs nothing except the ACP adapters of Claude Code and Codex, into its own folder and never into a project, and never uses sudo.",
 		},
 	}
 }

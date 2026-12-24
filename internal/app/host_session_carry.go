@@ -205,14 +205,27 @@ type untold struct {
 // readUntold finds the repeated turns after which the provider has said nothing.
 // It is read from the journal, so that a host that ends in between changes
 // nothing.
-func readUntold(records []hostlog.TranscriptRecord) (untold, error) {
+//
+// afresh says that the provider's session has just begun anew: nothing in the
+// records was said to it.
+func readUntold(records []hostlog.TranscriptRecord, afresh bool) (untold, error) {
 	var u untold
-	commands := map[string]bool{} // of the provider; they go out alone
+	said := make([]transcriptPayload, 0, len(records)+1)
 	for _, r := range records {
 		p, err := decodeTranscript(r)
 		if err != nil {
 			return u, err
 		}
+		if p.Afresh && !p.Carried {
+			said = allUntold(said)
+		}
+		said = append(said, p)
+	}
+	if afresh {
+		said = allUntold(said)
+	}
+	commands := map[string]bool{} // of the provider; they go out alone
+	for _, p := range said {
 		if p.Own {
 			continue // an order to Marshal is nothing for a provider
 		}
@@ -257,6 +270,22 @@ func readUntold(records []hostlog.TranscriptRecord) (untold, error) {
 		}
 	}
 	return u, nil
+}
+
+// allUntold makes repeated turns of what was said to a session that is gone.
+func allUntold(said []transcriptPayload) []transcriptPayload {
+	var turns []transcriptPayload
+	gone := false
+	for _, p := range said {
+		gone = gone || p.Gone
+		if p.Carried = true; p.Event != string(chattransport.EventHandOver) {
+			turns = append(turns, p)
+		}
+	}
+	if gone {
+		turns = append(turns, transcriptPayload{Event: string(chattransport.EventHandOver), Carried: true, Gone: true})
+	}
+	return turns
 }
 
 // answers reports whether an event shows that the provider has the message.
@@ -364,10 +393,10 @@ func (s *SessionTranscript) Carry(ctx context.Context, generation uint64, record
 	return nil
 }
 
-func (s *SessionTranscript) handOver(ctx context.Context, generation uint64, line string, left int, gone bool) error {
+func (s *SessionTranscript) handOver(ctx context.Context, generation uint64, line string, left int, gone, afresh bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.append(ctx, []hostlog.TranscriptEntry{transcriptEntry(transcriptPayload{Event: string(chattransport.EventHandOver), Text: line, Left: left, Gone: gone}, generation, true)})
+	_, err := s.append(ctx, []hostlog.TranscriptEntry{transcriptEntry(transcriptPayload{Event: string(chattransport.EventHandOver), Text: line, Left: left, Gone: gone, Afresh: afresh}, generation, true)})
 	return err
 }
 
@@ -385,6 +414,7 @@ func (s *SessionTranscript) hasCarried() bool {
 
 // goOnFrom repeats here what was said in another conversation, and gets ready
 // what the provider has to be told. from is empty when there is no other one.
+// A provider whose own session began anew is told this conversation itself.
 // Nothing is sent to the provider yet.
 func (c *HostSession) goOnFrom(ctx context.Context, from string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), earlierTime)
@@ -393,12 +423,17 @@ func (c *HostSession) goOnFrom(ctx context.Context, from string) {
 	if spec, ok := providerspec.Lookup(name); ok {
 		name = spec.Name
 	}
-	generation := c.State().Conversation.Generation
+	conversation := c.State().Conversation
+	generation, begins := conversation.Generation, conversation.Afresh
+	afresh := begins || c.transcript.startsAfresh()
+	if begins {
+		defer c.begun() // the transcript says it from now on
+	}
 	lost := func(err error) {
 		ctx, cancel := saveContext(ctx) // the time above may be what ran out
 		defer cancel()
 		c.fail(err)
-		c.fail(c.transcript.handOver(ctx, generation, "continued with "+name+" · earlier turns not given: Marshal could not read or save them", 1<<30, false))
+		c.fail(c.transcript.handOver(ctx, generation, "continued with "+name+" · earlier turns not given: Marshal could not read or save them", 1<<30, false, false))
 	}
 	gone := false
 	if from != "" {
@@ -408,16 +443,16 @@ func (c *HostSession) goOnFrom(ctx context.Context, from string) {
 			return
 		}
 	}
-	if !gone && !c.transcript.hasCarried() {
+	if !gone && !afresh && !c.transcript.hasCarried() {
 		return
 	}
 	records, cut, err := c.sessions.kept(ctx, c.id)
 	var u untold
 	if err == nil {
-		u, err = readUntold(records)
+		u, err = readUntold(records, begins)
 	}
 	if err != nil {
-		if from != "" {
+		if from != "" || begins {
 			lost(err)
 		} else {
 			c.fail(err)
@@ -425,11 +460,11 @@ func (c *HostSession) goOnFrom(ctx context.Context, from string) {
 		return
 	}
 	// Only a conversation that the provider has too can lose its text.
-	u.own = u.own || cut
-	gone = gone || u.gone && !u.own
+	u.own = u.own || cut && !afresh
+	gone = gone || u.gone && !u.own || cut && begins
 	if len(u.turns) == 0 {
 		if gone {
-			c.fail(c.transcript.handOver(ctx, generation, handOverLine(name, 0, 0, u.own, true), 0, true))
+			c.fail(c.transcript.handOver(ctx, generation, handOverLine(name, 0, 0, u.own, true), 0, true, begins))
 		}
 		return
 	}
@@ -443,13 +478,23 @@ func (c *HostSession) goOnFrom(ctx context.Context, from string) {
 	if u.mark == nil {
 		left := earlierFits(u.turns, budget)
 		u.mark = &transcriptPayload{Text: handOverLine(name, len(u.turns)-left, left, u.own, gone), Left: left, Gone: gone}
-		if err := c.transcript.handOver(ctx, generation, u.mark.Text, left, gone); err != nil {
+		if err := c.transcript.handOver(ctx, generation, u.mark.Text, left, gone, begins); err != nil {
 			c.fail(err) // the provider is told all the same
 		}
 	}
 	if ok {
 		driver.tellFirst(tellEarlier(u.turns, u.mark.Left, budget, u.own, u.mark.Gone))
 	}
+}
+
+// begun ends the time in which only the index knows that the provider's session
+// began anew.
+func (c *HostSession) begun() {
+	c.mu.Lock()
+	c.conversation.Afresh = false
+	conversation := c.conversation
+	c.mu.Unlock()
+	c.save(func(ctx context.Context) error { return c.sessions.note(ctx, conversation) })
 }
 
 // handOverLine is what the owner reads where another provider goes on. gone says

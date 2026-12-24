@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
@@ -8,9 +9,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // What waits for the owner without being a decision card: a pause, the next
@@ -22,8 +27,10 @@ const (
 	waitsManual = "manual"
 	waitsNotice = "notice"
 
+	pauseKeepChoice     = "pause.keep"
 	pauseContinueChoice = "pause.continue"
 	manualTurnChoice    = "manual.turn"
+	manualStepChoice    = "manual.step"
 )
 
 const (
@@ -34,7 +41,7 @@ const (
 )
 
 func whereReturn(task string) string {
-	return "No key here: Ctrl+K, then Return " + task + " for rework, or tell the Marshal to drop it."
+	return "Return " + task + " for rework here or from Ctrl+K, or tell the Marshal to drop it."
 }
 
 // waitingIdentity binds a card to the exact words and revision it shows.
@@ -50,7 +57,8 @@ func (q *attentionQueue) add(w *Workspace, card vm.Decision, where string) {
 // addTree adds a card about the hand-in tree, whose diff the card can open.
 func (q *attentionQueue) addTree(w *Workspace, card vm.Decision, where, tree string) {
 	w.cleanAttentionCard(&card)
-	it := console.AttentionItem{Card: card, Where: w.redactedLabel(where), Tree: tree}
+	it := console.AttentionItem{Card: card, Where: w.redactedLabel(where), Tree: tree,
+		Offer: card.Kind == waitsManual || card.Kind == waitsNotice}
 	if q.has(it.ID()) {
 		return
 	}
@@ -88,13 +96,35 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 				card.Revision += ":" + w.manualTurnIdentity(in, turn)
 				card.Lines = append(card.Lines, vm.CardLine{Text: turn.ask()})
 				card.Choices = []vm.Choice{{ID: manualTurnChoice, Key: "y", Label: turn.label()}}
+			} else if b.Paused.Kind == pauseRework {
+				for _, k := range b.Paused.Actions {
+					card.Choices = append(card.Choices, vm.Choice{ID: "pause.rework", Key: k.Key, Label: k.Label})
+				}
 			} else if label := pausePrimaryLabel(b.Paused.Actions); label != "" {
-				card.Choices = []vm.Choice{{ID: pauseContinueChoice, Key: "y", Label: label}}
+				for _, action := range z.card.Actions {
+					if z.checkers[action.Key] != "" {
+						card.Choices = append(card.Choices, vm.Choice{ID: pauseContinueChoice, Value: "pause/check-" + action.Key, Key: action.Key, Label: action.Label})
+					}
+				}
+				primary := vm.Choice{ID: pauseContinueChoice, Key: "y", Label: label}
+				if z.checkers != nil {
+					primary.Value = "pause/continue"
+				}
+				card.Choices = append(card.Choices, primary)
+			}
+			for _, action := range z.card.Actions {
+				if action.Key == "b" {
+					card.Choices = append(card.Choices, vm.Choice{ID: pauseKeepChoice, Key: "b", Label: action.Label})
+				}
 			}
 			if b.Decision == nil {
 				first = len(q.items)
 			}
-			q.add(w, card, wherePause)
+			where := wherePause
+			if b.Paused.Kind == pauseRework || z.checkers != nil {
+				where = ""
+			}
+			q.add(w, card, where)
 			// The inbox repeats the pause in one line when nothing else waits.
 			said[in.pauseAsk()] = true
 		}
@@ -116,10 +146,26 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			if first < 0 && b.Decision == nil && said[b.NowLine.FromYou] {
 				first = len(q.items)
 			}
+			if turn.cut && turn.refused == "" && len(card.Choices) == 1 {
+				card.Choices[0].Label = "Continue"
+				card.Summary = "Restart the interrupted build of " + turn.task + "."
+			}
 			if turn.cut && turn.refused == "" {
 				for _, line := range turn.cutOff.Lines() {
 					card.Lines = append(card.Lines, vm.CardLine{Text: line, Tone: vm.ToneMuted})
 				}
+			}
+			if turn.unreviewed != "" && turn.broken == "" && turn.checkFailed == "" {
+				card.Choices = []vm.Choice{{ID: manualTurnChoice, Value: "review", Key: "r", Label: "Review again"}}
+				if turn.step == "merge" {
+					card.Choices = append(card.Choices, vm.Choice{ID: manualTurnChoice, Key: "m", Label: turn.label()})
+				}
+			} else if turn.built && len(card.Choices) == 1 {
+				card.Choices = append(card.Choices, vm.Choice{ID: manualTurnChoice, Value: "review", Key: "r", Label: "review " + turn.task})
+			}
+			if digest := returnableDigest(in, turn); digest != "" {
+				q.turnDigest = digest
+				card.Choices = append(card.Choices, vm.Choice{ID: manualTurnChoice, Value: "return", Key: "n", Label: "Return with a note"})
 			}
 			q.addTree(w, card, where, in.manualTree(turn))
 		}
@@ -153,6 +199,11 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 		q.addTree(w, vm.Decision{Kind: waitsNotice, Revision: waitsNotice + ":" + waitingIdentity(line, tree), Title: line}, where, tree)
 	}
 	choosing := false
+	step, stepping := manualStepCard(in)
+	if stepping = stepping && b.Decision == nil && b.Paused == nil; stepping {
+		// The card asks what this line says, and it has the answers.
+		said[in.milestone.Now], said[homeAskLine(in.milestone.Now)] = true, true
+	}
 	for i, line := range b.Inbox.Lines {
 		ref := ""
 		if i < len(b.Inbox.Refs) {
@@ -182,11 +233,17 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			notice(line, where)
 		}
 	}
-	if !choosing && w.plannerAsked().over != "" {
+	if !choosing && (w.plannerAsked().asked || w.marshalStartWhy.Load() != nil) {
 		// The saved Marshal cannot work now; the inbox has no line for that.
 		if card, ok := w.plannerCard(in.now); ok {
 			q.add(w, card, "")
 		}
+	}
+	if stepping {
+		if first < 0 {
+			first = len(q.items)
+		}
+		q.add(w, step, "")
 	}
 	if from := strings.TrimSpace(b.NowLine.FromYou); from != "" && !b.NowLine.FromYouOK && b.Decision == nil && b.Paused == nil && !said[from] {
 		where := ""
@@ -199,6 +256,41 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 		it := q.items[first]
 		q.items = slices.Insert(slices.Delete(q.items, first, first+1), 0, it)
 	}
+}
+
+// manualStepCard asks which stage of a Manual goal comes next. The words of the
+// Now line name commands; the card has an answer for each.
+func manualStepCard(in flowIn) (vm.Decision, bool) {
+	m := in.milestone
+	if !in.manual || in.hasRun || m == nil || !m.OwnerTurn || m.Now != manualNextStep && m.Now != manualSavedStep {
+		return vm.Decision{}, false
+	}
+	card := vm.Decision{Kind: waitsManual, Title: "What comes next for your goal?", Summary: cleanBoard(in.goalText)}
+	stages := []struct{ stage, label string }{
+		{"plan", "Draft the requirements and design"}, {"architecture", "Draft the architecture"}, {"tasks", "Plan the tasks"},
+	}
+	if m.Now == manualSavedStep {
+		card.Title = "Requirements and design are saved. What comes next?"
+		stages = stages[1:]
+	}
+	for i, s := range stages {
+		card.Choices = append(card.Choices, vm.Choice{ID: manualStepChoice, Value: s.stage, Key: strconv.Itoa(i + 1), Label: s.label})
+	}
+	card.Revision = waitsManual + ":" + waitingIdentity(in.goal.ID, strconv.FormatInt(int64(in.goal.Revision), 10), m.Now)
+	return card, true
+}
+
+// returnableDigest binds a Return to the hand-in on the card, "" when there is
+// none to send back.
+func returnableDigest(in flowIn, turn *manualTurn) string {
+	i := manualTaskIndex(in.run, turn.task)
+	if i < 0 || turn.step != "merge" && turn.step != "review" {
+		return ""
+	}
+	if s := in.run.Tasks[i].State; s != marshal.HandedIn && s != marshal.Accepted {
+		return ""
+	}
+	return app.TaskCommandDigest(in.run.Tasks[i])
 }
 
 // manualTurnIdentity changes with the hand-in, the checked merge or the words
@@ -227,10 +319,10 @@ func deferredCard(d v2Decision) v2Decision {
 // submitWaiting runs the choices that share the Board's own handlers. Their
 // outcome is the Board's answer, shown above the prompt, and the card stays
 // until the Board says the step is settled.
-func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionID, d v2Decision, choice vm.Choice) (console.AttentionResult, bool) {
+func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionID, d v2Decision, choice vm.Choice, note string) (console.AttentionResult, bool) {
 	w := a.w
 	switch choice.ID {
-	case manualTurnChoice, pauseContinueChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm", console.PlannerChoice:
+	case "pause.rework", manualTurnChoice, manualStepChoice, pauseContinueChoice, pauseKeepChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm", console.PlannerChoice:
 		if w.commandBusy.Load() {
 			return console.AttentionResult{Feedback: "A command is still running on the Board; try again when it finishes."}, true
 		}
@@ -238,10 +330,59 @@ func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionI
 	switch choice.ID {
 	case manualTurnChoice:
 		turn := q.turn
+		switch choice.Value {
+		case "review":
+			turn.step = "review"
+		case "return":
+			target, digest := turn.runID+"/"+turn.task, q.turnDigest
+			if note == "" {
+				note = "Please revise this hand-in before another review."
+			}
+			w.runCommandFunc(w.workers.context(), "/marshal return "+target, func(ctx context.Context) (string, error) {
+				record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), turn.runID)
+				if err != nil {
+					return "", err
+				}
+				idx := manualTaskIndex(record.Value, turn.task)
+				if idx < 0 || app.TaskCommandDigest(record.Value.Tasks[idx]) != digest {
+					return "", errCardGone
+				}
+				ctx = context.WithValue(ctx, marshalRunRequestKey{}, marshalRunRequest{ID: uuid.NewString(), Revision: record.Revision, TaskDigest: digest})
+				return w.marshalReturn(ctx, []string{target, note})
+			})
+			return console.AttentionResult{}, true
+		}
 		w.runManualTurn(w.workers.context(), &turn)
+	case manualStepChoice:
+		w.runCommand(w.workers.context(), "/marshal "+choice.Value)
+	case pauseKeepChoice:
+		w.runPauseAction("pause/keep", q.pause)
+	case "pause.rework":
+		if choice.Key == "d" {
+			if a.fullReason == id {
+				a.fullReason = console.AttentionID{}
+			} else {
+				a.fullReason = id
+			}
+		} else if choice.Key == "t" && w.homeConsoleStatus() != nil {
+			if c := w.homeConsoleStatus(); c.keys {
+				w.consoleType(c)
+			}
+		} else if choice.Key == "k" {
+			text, err := w.dropPausedTask(w.workers.context(), q.pause)
+			if err != nil {
+				return console.AttentionResult{Feedback: err.Error()}, true
+			}
+			w.setOutput(text, false)
+		} else {
+			w.runPauseAction(webboard.PauseOp(choice.Key), q.pause)
+		}
 	case pauseContinueChoice:
-		w.runPauseAction("pause/continue", q.pause)
+		w.runPauseAction(firstSet(choice.Value, "pause/continue"), q.pause)
 	case console.PlannerChoice:
+		if c := w.homeConsoleStatus(); c != nil && c.focus != nil && c.focus.keys {
+			w.consoleType(c)
+		}
 		w.choosePlanner(choice.Value)
 	case "change.apply", "change.keep", "change.release":
 		if w.changeApplying() {

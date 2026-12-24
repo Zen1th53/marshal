@@ -43,6 +43,8 @@ type consolePanels struct {
 	// runID is the run whose tasks the open panel shows. A task opens only
 	// while that run is still the workspace's run.
 	runID string
+	// block is the panel painted last with the places a click takes.
+	block paintedBlock
 }
 
 // newConsolePanels returns the adapter for the Console session of actor. capture,
@@ -276,7 +278,28 @@ func (cp *consolePanels) View(v console.StatusView, cols, height int) []string {
 		return nil
 	}
 	cp.Sync()
-	return cp.panels.Panel(cp.last, v, cols, height)
+	cp.block = paintedBlock{lines: cp.panels.Panel(cp.last, v, cols, height)}
+	for _, place := range cp.panels.Places() {
+		cp.block.hits = append(cp.block.hits, boardHit{kind: hitKey, row: place.Row, x0: place.X0, x1: place.X1,
+			id: "panel:" + place.Name(), free: true, to: func(ctx context.Context, _ KeyEvent) { clickCall.panel(cp, ctx, place) }})
+	}
+	return cp.block.lines
+}
+
+// click is a click on a place of the open panel: it chooses the row and sends its
+// key the way the keyboard does.
+func (cp *consolePanels) click(ctx context.Context, place console.PanelPlace) {
+	if c := cp.w.consoleMount; c == nil || c.panels != cp || !cp.panels.Point(place) {
+		return
+	}
+	switch place.Key {
+	case "esc":
+		cp.w.consoleMount.closePanels()
+	case "enter":
+		cp.w.consolePanelInput(ctx, KeyEvent{Type: KeyEnter})
+	default:
+		cp.w.consolePanelInput(ctx, KeyEvent{Type: KeyRune, Rune: rune(place.Key[0])})
+	}
 }
 
 // Open reports whether a panel holds the Console keys.

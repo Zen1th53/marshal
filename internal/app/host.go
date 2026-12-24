@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"testing"
 
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -105,6 +106,9 @@ func ServeHost(ctx context.Context, root string, adapters HostAdapters) (result 
 	runtime.startPollingService(serveCtx, host.hub)
 	if err := host.StartRecovery("default-session"); err != nil {
 		return err
+	}
+	if !testing.Testing() { // a test never downloads an adapter
+		defer openAdapterDesk(serveCtx, runtime.tellOwner)()
 	}
 	started, err := adapters.StartBoard(serveCtx, runtime, host)
 	if err != nil {

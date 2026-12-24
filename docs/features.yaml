@@ -308,7 +308,7 @@ features:
         kind: view
     tui:
       - routeOrCommand: Home
-        anchor: 'rank := decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)'
+        anchor: 'rank := d.urgency(architectureBlocks)'
         kind: view
 
   - id: authenticated-settings-actions
@@ -2826,11 +2826,14 @@ features:
 
   - id: setting-work-mode
     status: partial
-    name: Owner-selectable Auto and Manual work modes, asked once per project on the first-run screen, with an active-goal lock
+    name: Owner-selectable Auto and Manual work modes, asked once per project on the first-run screen, with an active-goal lock; Auto is locked in 1.1.0
     editions: [default, governed]
     sources:
       - internal/app/runtime.go
       - internal/marshal/domain.go
+      - internal/marshal/auto_lock.go
+      - internal/app/auto_lock.go
+      - internal/store/auto_lock.go
       - internal/settingscatalog/catalog.go
       - internal/store/work_mode.go
       - internal/store/web_settings.go
@@ -2854,6 +2857,19 @@ features:
       - internal/tui.TestHomeFirstStartWorkModeChoice
       - internal/tui.TestBoardWorkModeKeysBeforeChoice
       - internal/tui.TestBoardWorkModeKeysAfterChoice
+      - internal/settingscatalog.TestAutoIsLockedInTheCatalogue
+      - internal/store.TestAutoIsLockedInTheStore
+      - internal/store.TestMoveAutoProjectToManualOnce
+      - internal/app.TestSavedAutoProjectOpensInManual
+      - internal/app.TestLockSetsAsideAnAutoDraft
+      - internal/app.TestLockStopsAnApprovedAutoRun
+      - internal/app.TestLockKeepsTheWorkOfAnUndeliveredAutoRun
+      - internal/app.TestAutoRunCannotContinueWhileLocked
+      - internal/tui.TestAutoLockedInTheConsole
+      - internal/tui.TestAutoLockedOnTheClassicBoard
+      - internal/tui.TestTypedAutoIsRefusedWhileLocked
+      - internal/tui.TestAutoLockedOnTheWebBoard
+      - internal/tui.TestAutoLockNoticeIsShownOnce
     docs:
       - docs/configuration.md#changing-settings
       - docs/getting-started.md#choose-auto-or-manual
@@ -4521,6 +4537,40 @@ features:
     tui:
       - routeOrCommand: Home → From you (Always send / Never send); /marshal settings crash-reports
         anchor: 'func (w *Workspace) chooseCrashReports('
+        kind: control
+
+  - id: acp-adapters
+    status: partial
+    name: ACP adapters of Claude Code and Codex, set up by Marshal with a card, their settings and the name of a conversation's connection
+    editions: [default, governed]
+    sources:
+      - internal/app/host_acp_adapters.go
+      - internal/acpadapter/launch.go
+      - internal/settingscatalog/adapters.go
+      - internal/tui/adapter_card.go
+      - internal/tui/adapter_settings.go
+      - internal/tui/board/console/status.go
+      - internal/webboard/page/console-attention-adapter.js
+    tests:
+      - internal/app.TestFirstConversationSetsUpItsAdapter
+      - internal/app.TestDownloadWaitsForTheClick
+      - internal/app.TestConversationTakesTheAdapterIntoUse
+      - internal/settingscatalog.TestAdapterSettings
+      - internal/tui.TestAdapterCardInTheConsole
+      - internal/tui.TestAdapterCardOnTheWeb
+      - internal/tui.TestAdapterVersionRow
+      - internal/tui.TestAdapterSettingsOnTheWeb
+    docs:
+      - docs/providers.md
+      - docs/installation.md
+      - docs/configuration.md
+    web:
+      - routeOrCommand: "#settings"
+        anchor: '"codex-adapter-version"'
+        kind: control
+    tui:
+      - routeOrCommand: the card on the Console; /marshal settings, then the row of the adapter
+        anchor: 'func adapterDecision('
         kind: control
 
   - id: update-check

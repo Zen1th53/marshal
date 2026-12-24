@@ -196,7 +196,7 @@ func (h *ExecutionHost) sessionFacts(session *HostSession, driver *hostedDriver)
 	driver.mu.Unlock()
 
 	out := &control.SessionFacts{
-		Generation: generation, Provider: shownRef(conversation.Provider), CLIVersion: facts.CLIVersion, Account: facts.Account, Plan: facts.Plan,
+		Generation: generation, Provider: shownRef(conversation.Provider), CLIVersion: facts.CLIVersion, Connection: conversation.Connection, Account: facts.Account, Plan: facts.Plan,
 		Title: control.Text(facts.Title), ConversationID: shownRef(conversation.ProviderSession), Usage: usage,
 		Can: control.Abilities{Steer: &can.Steer, Stop: &can.Interrupt, Permission: &can.Permissions, Question: &can.Questions, Resume: &can.Resume,
 			Copy: &can.Fork, Compact: &can.Compact, Pictures: &can.Pictures, EmbeddedFiles: &can.EmbeddedFiles},
@@ -235,6 +235,10 @@ func (h *ExecutionHost) sessionFacts(session *HostSession, driver *hostedDriver)
 	out.Mode = shownChoices(facts.Mode.Current, chosen[chattransport.OptionMode], facts.Mode.List, func(m chattransport.ModeOption) control.Choice {
 		return control.Choice{ID: control.Ref(m.ID), Name: m.Name, Meaning: control.Text(m.Meaning), Forbidden: m.Forbidden}
 	})
+
+	if kept := chosen[optionSandbox]; kept != "" && conversation.Connection == connectionDirect {
+		out.KeptMode = shownRef(kept)
+	}
 
 	model, level := cmp.Or(facts.Model.Exact, facts.Model.Current), facts.Level.Current
 	if chosen[chattransport.OptionModel] == "" {

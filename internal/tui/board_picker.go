@@ -18,11 +18,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
-// The launch check chooses the Marshal's provider by itself (protocol v2 step
-// 1): once it is ready and before the Marshal chat starts, the saved or
-// startup choice stays while it can plan. With no choice yet, the only provider
-// that can plan is taken and named; between several, and before another one
-// replaces the owner's, the Console asks (planner_choice.go). A provider can
+// The launch check keeps a saved or explicit choice. A sole working engine
+// can start immediately. Between installed planners, or with an unchecked
+// engine, the Console asks the owner (planner_choice.go). A provider can
 // plan when it is installed, switched on in the project's settings, signed in
 // and not out of limit. Only when none can does the launch screen open; it is
 // then the first-run sign-in screen (firstRunLines) with nothing to choose.
@@ -48,6 +46,7 @@ type pickerState struct {
 // age is the reading's age as vitals shows it ("read 2h ago", readAgo), empty
 // while the reading is not over 30 minutes old.
 type pickerCand struct {
+	confirmed bool // current evidence that this engine works
 	provider  string
 	readiness string
 	left      int
@@ -365,6 +364,7 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 		in.Probe.Lead = cands[i].provider
 		in.Chat = v2Chat{}
 		cands[i].readiness = pickerReadiness(in)
+		cands[i].confirmed = in.marshalSide(cands[i].provider).SignedIn || cands[i].known && !quotas[cands[i].provider].Stale
 	}
 	return cands
 }
@@ -441,6 +441,10 @@ func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, 
 	for i := range cands {
 		cands[i].disabled = !settings.ProviderEnabled(cands[i].provider)
 	}
+	// Choosing between installed engines needs no model call or permission prompt.
+	if len(cands) > 1 && project.SavedPlanner(w.providerRoot()) == "" && w.nativeStartupProvider == "" {
+		return cands, nil
+	}
 	if w.runtime != nil {
 		selectModel := w.runtime.RoleModelSweep("planner")
 		if quotas, ok := w.usageQuotas(); ok {
@@ -459,6 +463,7 @@ func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, 
 				modelWaits = append(modelWaits, err.Error())
 			} else {
 				candidate.model = id
+				candidate.confirmed = true
 			}
 		}
 	}
@@ -504,13 +509,14 @@ func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []p
 		w.noteSavedPlanner(root)
 		return false
 	}
+	if needsPlannerChoice(cands) {
+		w.noteOnlyPlannerLooked(cands)
+		w.askPlanner(plannerQuestion{asked: true})
+		return true
+	}
 	p := autoPlanner(cands, "")
 	if p == "" {
 		return false
-	}
-	if len(readyPlanners(cands)) > 1 {
-		w.askPlanner(plannerQuestion{asked: true})
-		return true
 	}
 	if err := w.savePlannerProvider(root, p); err != nil {
 		w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
@@ -573,6 +579,12 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 		return false
 	}
 	w.askPlanner(plannerQuestion{})
+	if preferred == "" && needsPlannerChoice(cands) {
+		w.noteOnlyPlannerLooked(cands)
+		w.askPlanner(plannerQuestion{asked: true})
+		w.closePicker()
+		return false
+	}
 	if p := autoPlanner(cands, preferred); p != "" {
 		switch {
 		case p == saved:
@@ -584,9 +596,6 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 			why := plannerWhyNot(preferred, cands)
 			w.RecordActivity(why + " Choose who is your Marshal now.")
 			w.askPlanner(plannerQuestion{asked: true, over: saved, why: why})
-		case preferred == "" && len(readyPlanners(cands)) > 1:
-			// The Console's card asks; nothing is chosen until then.
-			w.askPlanner(plannerQuestion{asked: true})
 		default:
 			if err := w.savePlannerProvider(root, p); err != nil {
 				w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
@@ -597,8 +606,17 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 		w.closePicker()
 		return false
 	}
-	// Nobody can plan: no provider is named, whatever the saved or startup
-	// one was; the screen says what each one needs.
+	// A failed model check is not proof that the owner needs to sign in.
+	// Keep the conversation and its input available for an installed choice.
+	for _, c := range cands {
+		if c.provider == saved && !c.disabled && !c.out {
+			if c.readiness != "" {
+				w.RecordActivity(c.readiness)
+			}
+			w.closePicker()
+			return false
+		}
+	}
 	for _, reason := range modelWaits {
 		w.RecordActivity(reason)
 	}

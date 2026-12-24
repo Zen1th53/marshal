@@ -620,7 +620,8 @@ func (w *Workspace) readHostPermissions(ctx context.Context) {
 	}
 	var tools []permission.Request
 	for _, r := range reply.Permissions.Requests {
-		object := strings.TrimSpace(r.Tool + " " + string(r.Summary))
+		what, _, _ := strings.Cut(string(r.Summary), "\n") // the changes below it need a card with lines
+		object := strings.TrimSpace(r.Tool + " " + what)
 		reason := "An agent asked to run " + r.Tool + "."
 		if r.NeedsAnswers {
 			reason = "The agent asks you something. Answer in the conversation; here you can only refuse."
@@ -758,7 +759,7 @@ func (w *Workspace) pressPauseInHost(op string, z v2Pause) (text string, err err
 	if op == "pause/details" {
 		return "", nil, false
 	}
-	if op == "pause/continue" && !z.wait && z.enter.action == marshal.PauseUsePlan && z.enter.amendment.PlanID == "" && z.enter.code != marshal.CodePlanCheckFix {
+	if op == "pause/continue" && z.card.Kind != pauseRework && !z.wait && z.enter.action == marshal.PauseUsePlan && z.enter.amendment.PlanID == "" && z.enter.code != marshal.CodePlanCheckFix {
 		return "", nil, false // opens the line to the Marshal
 	}
 	text, err = w.pressInHost(hostCardPress{Kind: pressPause, Choice: op, Revision: pauseRevision(z)})

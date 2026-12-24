@@ -187,6 +187,10 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 }
 
 func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string) ([]v2Decision, string) {
+	if _, paused := w.v2PauseNow(now); !paused && !w.followsHost() {
+		// First of its rank: it is about what the owner has just started.
+		found = append(adapterDecisions(), found...)
+	}
 	if d, ok := providerHomeDecision(w.providerHomeState()); ok {
 		found = append([]v2Decision{d}, found...)
 	}
@@ -320,10 +324,7 @@ func (w *Workspace) selectV2Decision(found []v2Decision, p *MarshalPanel, prefer
 	}
 	best, bestRank := v2Decision{}, fromYouIdle
 	for _, d := range found {
-		rank := decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)
-		if d.card.Resume {
-			rank = fromYouPause
-		}
+		rank := d.urgency(architectureBlocks)
 		if (!s.dismissed[d.key] || d.card.Resume) && rank < bestRank {
 			best, bestRank = d, rank
 		}

@@ -1,0 +1,4 @@
+{
+  "about": "The agent ends in the middle of its first answer.",
+  "turns": [{"steps": [{"say": "I have begun and"}, {"crash": "Error: read ECONNRESET"}]}]
+}

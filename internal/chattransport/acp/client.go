@@ -26,6 +26,7 @@ const (
 	codeInvalidParams  = -32602
 	codeMethodNotFound = -32601
 	codeSignIn         = -32000
+	codeQuota          = -32003
 )
 
 var (
@@ -39,6 +40,8 @@ var (
 type rpcError struct {
 	Code    int64  `json:"code"`
 	Message string `json:"message"`
+	// Data is what the agent adds to its refusal. Marshal's own have none.
+	Data json.RawMessage `json:"data,omitempty"`
 }
 
 func (e *rpcError) Error() string {

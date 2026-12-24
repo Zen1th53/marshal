@@ -62,6 +62,7 @@ func (s *MarshalService) pauseVerificationFailure(ctx context.Context, runID str
 		data["summary"] = pause.Reason
 	} else if reason, next, code, ok := s.verificationVerdictStop(ctx, cause); ok {
 		pause.Reason, pause.Resolutions, pause.Detail, pause.Code = reason, []string{next}, machine, code
+		bindCheckerFailure(&pause, cause)
 		var verdict *architectureNotAcceptedError
 		if errors.As(cause, &verdict) {
 			verdict.bindPause(&pause)
@@ -104,6 +105,10 @@ const memoryContractStaleNext = "Accept the updated architecture on the Web Boar
 // result (with the obligations and reasons), or a refusal because a memory
 // change left the accepted contract out of date.
 func (s *MarshalService) verificationVerdictStop(ctx context.Context, cause error) (reason, next, code string, ok bool) {
+	var missing *checkerIdentityError
+	if errors.As(cause, &missing) {
+		return missing.reason, "Choose another ready checker, or fix the checker before running it again.", marshal.CodeVerificationStopped, true
+	}
 	var notAccepted *architectureNotAcceptedError
 	if errors.As(cause, &notAccepted) {
 		reason, next = notAccepted.StopReason()
@@ -145,6 +150,7 @@ func pauseMarshal(run *marshal.Run, p marshal.Pause) {
 		}
 		p.Resolutions = []string{next}
 	}
+	run.RetryChecker = ""
 	run.OwnerDeliveryException = ""
 	run.State = marshal.AwaitingUser
 	p.Resolutions = p.DisplayResolutions()

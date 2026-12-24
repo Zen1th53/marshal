@@ -106,8 +106,9 @@ func signInOnce(t *testing.T, w *Workspace, dir string) {
 	})
 }
 
+// boardOnScreen reports Marshal's own screen, also with a card that waits.
 func boardOnScreen(screen string) bool {
-	return strings.Contains(screen, "MARSHAL") && !strings.Contains(screen, "own program")
+	return (strings.Contains(screen, "MARSHAL") || strings.Contains(screen, "waits on you")) && !strings.Contains(screen, "own program")
 }
 
 // leaveBoard presses Ctrl+C twice.

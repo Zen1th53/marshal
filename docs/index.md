@@ -30,9 +30,9 @@ repository unchanged; setup without a terminal needs explicit consent.
    can be the Marshal (in the governed edition Antigravity's chat does not start
    yet). OpenCode can run worker tasks. To switch later, choose
    **Change the Marshal** from **Ctrl+K**.
-2. Choose the work mode once for the project: `a` or `A` for Auto or `m` or `M`
-   for Manual on the Board, or the Auto and Manual buttons on the Web Board's
-   Home. Auto runs the stages and checks in the approved plan. In Manual,
+2. Choose the work mode once for the project: `m` or `M` for Manual
+   on the Board, or the Manual button on the Web Board's Home. Auto is locked in
+   1.1.0 and comes back soon. When it is open, Auto runs the stages and checks in the approved plan. In Manual,
    each stage runs when you ask.
 3. Marshal opens in the [Console](console.md): write to the Marshal in the line
    at the bottom. `/view board` shows the Board.

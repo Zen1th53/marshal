@@ -67,7 +67,7 @@ func (h *CommandHandler) handleOpenCode(ctx context.Context, args []string, line
 		if err != nil {
 			return "", err
 		}
-		return h.ws.runNativeAgent(ctx, "opencode", argv)
+		return h.ws.runNativeAgent(askForNew(ctx, sub), "opencode", argv)
 	case "cli":
 		argv, err := openCodeCLIArgs(line)
 		if err != nil {

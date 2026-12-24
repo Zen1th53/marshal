@@ -404,6 +404,8 @@ func explicitWorkerModel(t marshal.Task, settings marshal.Settings, c *marshal.W
 	return ""
 }
 
+type architectureCheckerKey struct{}
+
 // architectureReviewCLI prefers a fresh provider that performed none of the
 // approved run's work. A completion review cannot change the accepted drawing.
 func (r *Runtime) architectureReviewCLI(ctx context.Context, executionRunID string) (*MarshalCLI, error) {
@@ -414,6 +416,9 @@ func (r *Runtime) architectureReviewCLI(ctx context.Context, executionRunID stri
 	settings, err := s.reviewSettings(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if chosen, _ := ctx.Value(architectureCheckerKey{}).(string); chosen != "" {
+		return s.strongRoleCLI(ctx, settings, "architecture reviewer", []string{chosen})
 	}
 	var workers []string
 	if run, err := r.Execution().Engine().GetRun(ctx, executionRunID); err == nil {

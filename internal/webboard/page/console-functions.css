@@ -81,6 +81,8 @@
   gap:12px;
   text-align:left;
 }
+#console-shell .console-functions .cf-locked { color:var(--cf-muted); cursor:default; }
+#console-shell .console-functions .cf-locked code { margin-left:auto; }
 #console-shell button.cf-mode { color:var(--cf-accent); box-shadow:inset 0 -2px var(--cf-accent); }
 #console-shell button.cf-engine { background:color-mix(in srgb,var(--cf-text) 7%,transparent); }
 #console-shell :is(button.cf-engine,button.cf-mode,.console-functions code) { font:13px/1.4 var(--mono); }

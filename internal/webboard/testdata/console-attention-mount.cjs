@@ -317,7 +317,7 @@ test("a row's action names its own task and request", async () => {
   assert.deepEqual([choice, value, token], ["card/open", "ask-1", "open-token"]);
 });
 
-test("a count that cannot be stepped through is not shown", async () => {
+test("a count that cannot be stepped through still shows and opens the rest", async () => {
   for (const [lines, remaining] of [[["Review plan"], 3], [[], 1], [["a", "b"], 1], [["Review plan", "b", "b"], 2], [["Review plan", "b"], undefined]]) {
     const p = page();
     p.frame.inbox = {lines};
@@ -326,6 +326,14 @@ test("a count that cannot be stepped through is not shown", async () => {
     await p.ready();
     assert.doesNotMatch(p.slot.textContent, /\d of \d/);
     assert.ok(!p.slot.all("button").some(b => b.getAttribute("aria-label") === "Next"));
+    assert.ok(p.button("Approve"));
+    const sign = p.slot.all("button").find(b => /wait for you$/.test(b.textContent));
+    assert.equal(sign?.textContent, remaining && remaining + 1 + " wait for you");
+    if (!sign) continue;
+    sign.click();
+    for (const line of lines) assert.ok(p.slot.textContent.includes(line));
+    assert.ok(!p.button("Approve"));
+    p.button("Back to the first card").click();
     assert.ok(p.button("Approve"));
   }
   // The card's own row is not counted twice.
@@ -594,6 +602,35 @@ test("the delivery card opens what it delivers, task by task and file by file", 
   p.button("Deliver").click();
   await settle();
   assert.deepEqual([p.posts[0].choice, p.posts[0].value, p.posts[0].cardRevision], ["from-you.decide", "allow", "d1"]);
+});
+
+test("a press on an answer counts only where its button stood still, and once", async () => {
+  const p = delivery([merged("T1")]);
+  p.env.post = () => reply({status: "started", text: "Delivering."});
+  p.show();
+  await p.ready();
+  const press = (label, detail) => {
+    const b = p.button(label);
+    b.dispatchEvent({type: "pointerdown", timeStamp: p.env.now});
+    b.onclick({detail});
+  };
+  press("Open diff", 1);
+  await settle();
+  assert.equal(p.labels(), "Close diff,Deliver,Not now,Ask for changes");
+  press("Deliver", 2);
+  press("Deliver", 1);
+  p.env.now += 499;
+  press("Deliver", 1);
+  p.env.now += 2;
+  press("Deliver", 2);
+  press("Close diff", 1);
+  press("Deliver", 1);
+  p.env.now += 501;
+  assert.deepEqual(p.posts, []);
+  press("Deliver", 1);
+  await settle();
+  assert.equal(p.posts.length, 1);
+  assert.equal(p.posts[0].value, "allow");
 });
 
 test("a set-aside delivery shows the same, and evidence of another run is not used", async () => {
@@ -987,4 +1024,22 @@ test("a finished run opens its retained diff and spends only the seen choice", a
   assert.equal(p.posts.length, 1);
   assert.equal(p.posts[0].choice, "finished.seen");
   assert.ok(!p.card());
+});
+
+test("an unsuccessful review offers only the actions for this hand-in", async () => {
+  const p = page();
+  p.frame.decision = null;
+  p.frame.console = {mode: "manual", run: "needs-you", attention: {kind: "owner", runId: "R1", taskId: "docs", resultId: "result", attemptId: "attempt"}};
+  p.frame.nowLine.fromYou = "Not reviewed: the reviewer stopped · docs";
+  const review = {op: "manual/review", target: {kind: "run", id: "R1"}, runId: "R1", taskId: "docs",
+    attemptId: "attempt", revision: 3, token: "review-token"};
+  p.frame.settingsActions.capabilities = [review, {...review, op: "manual/merge", token: "merge-token"},
+    {...review, op: "task/return", target: {kind: "task", id: "docs"}, token: "return-token"}];
+  p.show();
+  await p.ready();
+  for (const label of ["Review again", "Merge without a review", "Return"]) assert.ok(p.button(label), p.slot.textContent);
+  review.attemptId = "old";
+  p.show();
+  await p.ready();
+  assert.ok(!p.button("Review again"));
 });

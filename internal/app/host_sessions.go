@@ -89,8 +89,15 @@ type HostConversation struct {
 	Title string `json:"title,omitempty"`
 	// Role is what it was opened for. It is empty for one of an earlier version,
 	// which was the Marshal's.
-	Role HostRole  `json:"role,omitempty"`
-	At   time.Time `json:"-"` // of the newest record
+	Role HostRole `json:"role,omitempty"`
+	// Connection is how its last provider process was reached: "direct", or "ACP"
+	// and the version of the adapter. It is empty for one of an earlier version,
+	// which was direct.
+	Connection string `json:"connection,omitempty"`
+	// Afresh: the provider's session began anew, and the transcript does not say
+	// so yet; see goOnFrom.
+	Afresh bool      `json:"afresh,omitempty"`
+	At     time.Time `json:"-"` // of the newest record
 	// Limit is the provider's limit that its messages wait for, if there is one.
 	Limit *HostLimit `json:"limit,omitempty"`
 	// Recovery says what a crash or a refused start left to decide.
@@ -399,7 +406,7 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	err = s.note(ctx, conversation)
 	switch {
 	case err != nil:
-	case !continued && c.transcript.said():
+	case !continued && !conversation.Afresh && !c.transcript.startsAfresh() && c.transcript.said():
 		// A fresh session would know nothing of what the owner can read here.
 		err = c.notStarted(conversation.Generation, true, errors.New("the provider never named its own session, so there is nothing to continue"))
 	default:
@@ -834,6 +841,22 @@ func newHostSession(ctx context.Context, s *HostSessions, journal *hostlog.Store
 	}
 	if c.driver, err = start.Driver(chattransport.DriverOptions{Generation: conversation.Generation}); err != nil {
 		return nil, err
+	}
+	if d, ok := c.driver.(*hostedDriver); ok && d.bridged() != nil {
+		d.bridged().host = c
+	}
+	if d, ok := c.driver.(*hostedDriver); ok && conversation.Generation > 1 && (d.Capabilities().NoWithoutWords || overACP(conversation.Connection)) {
+		decisions := s.Decisions()
+		pending, err := decisions.log.ProviderMessages(ctx, c.id, decisions.owner, SessionDecisionDeny, c.transcript.answeredStart, saidMost)
+		if err != nil {
+			_ = c.driver.Close()
+			return nil, err
+		}
+		for _, answer := range pending {
+			if message := string(answer.Message); message != marshal.RootCommandRefusal {
+				d.keepSaid(chattransport.PermissionAsk{Summary: string(answer.Question)}, chattransport.OwnerWords(message))
+			}
+		}
 	}
 	c.ctx, c.cancel = context.WithCancel(s.ctx)
 	return c, nil
@@ -1278,8 +1301,14 @@ func (c *HostSession) ensureRunning() (uint64, error) {
 		return c.sessions.mark(ctx, c.id, next.Generation, hostlog.CheckpointRunning, "")
 	})
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.conversation.Generation = max(c.conversation.Generation, next.Generation)
+	afresh := c.conversation.Afresh
+	c.mu.Unlock()
+	if afresh {
+		c.goOnFrom(c.ctx, "") // before the message that waits
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.trouble = ""
 	if generation = c.runningLocked(); generation == 0 {
 		return 0, fmt.Errorf("%w: the provider ended right after its start", model.ErrUnavailable)

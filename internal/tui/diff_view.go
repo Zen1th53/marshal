@@ -419,7 +419,7 @@ func (dv *DiffViewer) Render(width, height int) []string {
 	}
 
 	// Footer: ╰─ [n/p] Next/Prev Hunk  [←/→] File  [Esc] Close ───╯
-	footerText := " [n/p] Hunk  [←/→] File  [s/S] Source  [Esc/q] Close "
+	footerText := " " + diffFoot + " "
 	footerPad := boxWidth - VisibleLen(footerText) - 2
 	if footerPad < 0 {
 		footerPad = 0
@@ -434,4 +434,33 @@ func (dv *DiffViewer) Render(width, height int) []string {
 	lines = append(lines, footer)
 
 	return lines
+}
+
+// diffFoot names the keys of the viewer.
+const diffFoot = "[n/p] Hunk  [←/→] File  [s/S] Source  [Esc/q] Close"
+
+// diffHits are the places of diffFoot in the finished frame. Of a pair of keys the
+// second is its own place, and the word does what the first of "next" does.
+func diffHits(lines []string) []boardHit {
+	letter := func(r rune) KeyEvent { return KeyEvent{Type: KeyRune, Rune: r} }
+	var words []clickWord
+	for _, foot := range wordHits(lines, []clickWord{{text: diffFoot, id: "diff"}}) {
+		for _, part := range []struct {
+			text string
+			key  KeyEvent
+		}{
+			{"[n", letter('n')}, {"/p]", letter('p')}, {" Hunk", letter('n')},
+			{"[←", KeyEvent{Type: KeyLeft}}, {"/→]", KeyEvent{Type: KeyRight}}, {" File", KeyEvent{Type: KeyRight}},
+			{"[s", letter('s')}, {"/S]", letter('S')}, {" Source", letter('s')},
+			{"[Esc/q] Close", KeyEvent{Type: KeyEsc}},
+		} {
+			words = append(words, clickWord{text: part.text, id: "diff:" + part.text, key: part.key, free: true})
+		}
+		hits := wordHits([]string{diffFoot}, words)
+		for i := range hits {
+			hits[i].row, hits[i].x0, hits[i].x1 = foot.row, hits[i].x0+foot.x0, hits[i].x1+foot.x0
+		}
+		return hits
+	}
+	return nil
 }

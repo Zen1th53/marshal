@@ -226,3 +226,16 @@ func TestLongPasteIsFolded(t *testing.T) {
 		t.Errorf("%d characters went out, want %d", len(got), len(paste)+7)
 	}
 }
+
+func TestFinalAlreadyInHistory(t *testing.T) {
+	var v View
+	v.Append(Entry{Role: Marshal, MessageID: "one", Text: "done"})
+	v.Final(time.Time{}, "one", "done")
+	v.Final(time.Time{}, "one", "second block")
+	v.Final(time.Time{}, "two", "done")
+	v.Final(time.Time{}, "", "done")
+	v.Final(time.Time{}, "", "done")
+	if got := v.Entries(); len(got) != 5 || got[1].Text != "second block" {
+		t.Fatalf("entries = %+v", got)
+	}
+}

@@ -272,6 +272,7 @@ type Marshal struct {
 	Model         string // as the provider names it
 	ModelDefault  bool   // the live chat uses the provider's default model
 	Effort        string // low, medium, high ... empty when the provider has none
+	Connection    string // "ACP 2.17.0" or "direct"; empty where there is no choice
 	InUse         bool
 	Doing         string
 	ContextPct    int // -1 unknown
@@ -788,6 +789,8 @@ func limitResetClock(at, now time.Time) string {
 
 // Inbox is the Inbox pane.
 type Inbox struct {
+	Selected   string   // Web ID of the row shown as the decision
+	Beside     []string // titles of the waiting cards that have no line here
 	Fallback   bool     `json:"-"` // synthetic row for the current owner turn
 	Open       []string // Web decision IDs aligned with Lines
 	Inspecting bool

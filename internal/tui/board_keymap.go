@@ -139,7 +139,7 @@ var boardKeymap = []boardKey{
 	{Group: "MANUAL", Keys: "/marshal build <task>", What: "Rebuild carries the last hand-in. Hand-in stages resolved conflicts.", Listed: true, HelpOnly: true},
 	{Group: "MANUAL", Keys: "--from-scratch", What: "Add to build to start fresh", Listed: true, HelpOnly: true},
 	{Group: "BOARD", What: "Open the working-tree diff", Command: "/diff", Class: KeyOpen, ID: "task.diff", Hint: "diff"},
-	{Group: "BOARD", What: "open the architecture summary or browser review", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
+	{Group: "BOARD", What: "open the architecture summary or browser review", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", When: (*Workspace).boardWorkModeChosen, Why: workModeFirstReason},
 
 	{Group: "IN A VIEW", Keys: "a  r  i", What: "memory: a keep/confirm, r reject candidates only, i evidence", Class: KeyConfirm, Except: map[string]KeyClass{"i": KeyOpen}, ID: "memory.decide", When: func(w *Workspace) bool { return w.memView.Load() }, Why: reason("Open the Memory view first.")},
 	{Group: "IN A VIEW", Keys: "PgUp PgDn", What: "memory: scroll", Class: KeyMove, ID: "memory.scroll", When: func(w *Workspace) bool { return w.memView.Load() }, Why: reason("Open the Memory view first.")},
@@ -147,7 +147,7 @@ var boardKeymap = []boardKey{
 	{Group: "IN A VIEW", Keys: "r", What: "providers: route around, then Enter", Class: KeyConfirm, ID: "providers.route", When: func(w *Workspace) bool { return w.provView.Load() }, Why: reason("Open the Providers view first.")},
 	{Group: "IN A VIEW", Keys: "o", What: "architecture: open in the browser", Press: pressRune('o'), Class: KeyOpen, ID: "arch.open", Hint: "open in browser", When: func(w *Workspace) bool { return w.archView.Load() }, Why: reason("Open the Architecture view first.")},
 
-	{Group: "MARSHAL", What: "change the Marshal", Hint: "Marshal", Press: pressRune('m'), Class: KeyOpen, ID: "marshal.pick", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
+	{Group: "MARSHAL", What: "change the Marshal", Hint: "Marshal", Press: pressRune('m'), Class: KeyOpen, ID: "marshal.pick", When: (*Workspace).boardWorkModeChosen, Why: workModeFirstReason},
 	{Group: "MARSHAL", Keys: "F11", What: f11Help, Hint: "chat", Press: &KeyEvent{Type: KeyF11}, Class: KeyOpen, ID: "marshal.chat"},
 	{Group: "MARSHAL", Keys: "/", What: "Open command completion", Class: KeyOpen, ID: "command.line", Hint: "command"},
 	{ID: "palette", Group: "MARSHAL", Keys: "space  Ctrl+K", What: "all actions; type to filter", Hint: "actions", Class: KeyOpen},
@@ -704,6 +704,9 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 		// at most) instead of being cut.
 		keys := PadRight(k.Keys, 11)
 		label := k.What
+		if k.ID == "home.workmode" && marshal.AutoLocked() {
+			label = "when asked: Manual (" + lockedAutoLabel + ")"
+		}
 		if k.Keys == "" {
 			keys = PadRight("Ctrl+K", 11)
 			label = k.action().Title
@@ -944,10 +947,19 @@ func (w *Workspace) focusedConsoleAttention(event KeyEvent) *consoleAttention {
 }
 
 func (a *consoleAttention) handleFocused(event KeyEvent) bool {
+	// Releasing the button that opened the reason editor is part of
+	// the same click. It must not cancel the pending answer.
+	if event.Type == KeyMouse && event.MouseRelease && a.dock.Target().Kind == decisionInbox && a.dock.Answering() {
+		return true
+	}
+	// A click beside the reason, or the wheel, does not throw it away.
+	if event.Type == KeyMouse && a.dock.Editing() {
+		return false
+	}
 	target := a.dock.Target()
 	// Stop, status editing, Tab, chords and function keys stay with
 	// the shell. A reserved key cancels any pending card answer.
-	reserved := event.Type == KeyCtrlX || event.Type == KeyTab || isRune(event, 'X') || isRune(event, 'S') ||
+	reserved := event.Type == KeyCtrlX || event.Type == KeyTab || !a.dock.Editing() && (isRune(event, 'X') || isRune(event, 'S')) ||
 		event.Type != KeyRune && attentionKeys[event.Type] == ""
 	if !a.arm.armed && (reserved || event.Type == KeyRune && !strings.ContainsRune("yn123456789d[]jk", event.Rune) && !a.dock.Offers(string(event.Rune))) {
 		return false

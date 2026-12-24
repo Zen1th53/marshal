@@ -97,6 +97,11 @@ type hostCell struct {
 	// ownTools: the provider asks before each of Marshal's own tools, and
 	// Marshal says yes to them by their exact names.
 	ownTools bool
+	// bridge: a conversation runs over the provider's ACP adapter when there is a
+	// converter for it and the adapter starts; see hostBridge.
+	bridge bool
+	// bridgeFree is bridge for a Marshal in the default edition's Manual mode.
+	bridgeFree bool
 	// wall: the process runs behind the operating system's read-only wall.
 	wall bool
 	// folders hands more folders to the provider; nil means that it takes none
@@ -123,9 +128,9 @@ var hostCells = func() map[hostCellKey]hostCell {
 		governed := edition == hostEditionGoverned
 		put := func(role HostRole, provider string, c hostCell) { cells[hostCellKey{edition, role, provider}] = c }
 
-		claude := hostCell{prepare: claudeDeniesRoot, open: openClaude, folders: claudeFolders,
+		claude := hostCell{bridge: true, prepare: claudeDeniesRoot, open: openClaude, folders: claudeFolders,
 			asks: "the owner, for what Claude Code's own settings do not decide", sandbox: "none"}
-		codex := hostCell{prepare: codexAsksOwner, open: openOwnCodex, folders: foldersWithTheSandbox, settings: codexOwnSettings,
+		codex := hostCell{bridge: true, prepare: codexAsksOwner, open: openOwnCodex, folders: foldersWithTheSandbox, settings: codexOwnSettings,
 			asks: "the owner, for what the sandbox does not allow", sandbox: "the project folder and the folders the owner named, or read-only where the owner's own Codex configuration says so"}
 		if governed {
 			codex.prepare, codex.folders = codexKeepsOwnRules, codexFolders
@@ -141,12 +146,14 @@ var hostCells = func() map[hostCellKey]hostCell {
 		put(HostRoleSession, "opencode", openCode)
 
 		claude.folders, codex.folders, agy.folders, codex.settings = nil, nil, nil, nil
+		claude.bridge, codex.bridge = claudeMarshalOverACP && !governed, codexMarshalOverACP && !governed
+		claude.bridgeFree, codex.bridgeFree = claudeManualOverACP && !governed, codexManualOverACP && !governed
 		// The Marshal's launch brings these rules along.
 		claude.prepare, codex.open = noExtraPreparation, openCodex
 		claude.confined, claude.safeModes = claudeArgsConfined, []string{"default", "plan", "dontAsk"}
 		claude.sandbox = "no shell; only Marshal's planning folders can be written"
 		claude.free = "Claude Code's own permission modes, as when the owner runs it"
-		codex.confined, codex.safeModes = codexSandboxConfined, []string{"default", "plan"}
+		codex.confined, codex.safeModes = codexSandboxConfined, []string{"default", "plan", acp.CodexReadOnly, acp.CodexWorkspaceWrite}
 		codex.sandbox = "only Marshal's planning folders can be written"
 		codex.free = "the owner's own Codex configuration decides"
 		agy.safeModes, agy.startMode = []string{"default", "plan"}, "default"
@@ -517,6 +524,8 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			return HostSessionStart{}, fmt.Errorf("%w: Marshal does not start an agent that asks nobody (%s)", model.ErrPolicyDenied, chattransport.OneLine(arg, 80))
 		}
 	}
+	given := l // before the table changes it for Marshal's own connection
+	given.Args, given.Env = slices.Clone(l.Args), slices.Clone(l.Env)
 	if l.Model != "" && (l.Provider == "claude" || l.Provider == "codex") {
 		l.Args = append([]string{"--model", l.Model}, l.Args...)
 	}
@@ -573,17 +582,26 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			if cell.wall {
 				o.Runner = walledRunner{Runner: hostRunner(o.Runner), root: root}
 			}
-			open := func() (chattransport.SessionDriver, error) { return cell.open(l, o) }
+			open := func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) { return cell.open(l, o) }
 			if stand := hostDriver.Load(); stand != nil && *stand != nil {
-				open = func() (chattransport.SessionDriver, error) { return (*stand)(l.Provider)(o) }
+				open = (*stand)(l.Provider)
 			}
-			inner, err := open()
+			if bridge, ok := hostBridges[l.Provider]; ok && (cell.bridge && !l.Free || cell.bridgeFree && l.Free) {
+				if adapters := acpAdapters.Load(); adapters != nil && *adapters != nil {
+					direct := open
+					given.server = l.server
+					open = func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
+						return newBridgedDriver(given, bridge, *adapters, direct, o), nil
+					}
+				}
+			}
+			inner, err := open(o)
 			if err != nil {
 				return nil, err
 			}
 			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules, tell: s.tell, files: files, saved: choices, launch: launchChoices(l), started: launchNames(l),
-				restartLevel: l.restartLevel,
-				session:      func() *HostSession { c, _ := s.Session(id); return c }}), nil
+				restartLevel: l.restartLevel, modes: hostLaunchModes[l.Provider],
+				session: func() *HostSession { c, _ := s.Session(id); return c }}), nil
 		}}, nil
 }
 

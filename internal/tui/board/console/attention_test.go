@@ -395,3 +395,73 @@ func TestAttentionUrgentCardComesToTheFrontOnce(t *testing.T) {
 		t.Fatal("the card changed under an answer")
 	}
 }
+
+func TestRecoveryChoiceClickBoundToVisibleCard(t *testing.T) {
+	item := AttentionItem{Clickable: true, Card: vm.Decision{Kind: "pause", Revision: "current", Title: "Interrupted build", Choices: []vm.Choice{
+		{ID: "pause.continue", Key: "y", Label: "Continue"},
+		{ID: "pause.keep", Key: "b", Label: "Keep branch and close run"},
+	}}}
+	for _, keys := range []bool{false, true} {
+		dock := newAttentionHarness()
+		dock.Sync([]AttentionItem{item}, time.Now(), keys, AttentionWarning{}, dock.hooks)
+		lines := dock.Render(ThreadView{Rows: 12, Cols: 80, Plain: true})
+		count := 0
+		dock.OptionRows(func(row, width int, key string) {
+			label := map[string]string{"y": "Continue", "b": "Keep branch and close run"}[key]
+			count++
+			if label == "" || !strings.Contains(lines[row], label) || width < len(label) {
+				t.Fatalf("wrong button row %q", lines[row])
+			}
+		})
+		if count != 2 {
+			t.Fatalf("buttons: %d", count)
+		}
+		dock.Click("old", "b")
+		dock.Click("current", "b")
+		if len(dock.answers) != 1 || dock.answers[0].Choice.ID != "pause.keep" {
+			t.Fatalf("answers: %+v", dock.answers)
+		}
+
+	}
+}
+
+func TestUnreviewedChoiceKeys(t *testing.T) {
+	for _, c := range []vm.Choice{{ID: "manual.turn", Key: "r", Value: "review", Label: "Review again"}, {ID: "manual.turn", Key: "m", Label: "Merge without a review"}, {ID: "manual.turn", Key: "n", Value: "return", Label: "Return"}, {ID: "pause.continue", Key: "1", Value: "pause/check-1", Label: "Check with Claude"}} {
+		h := newAttentionHarness()
+		h.show(AttentionItem{Card: vm.Decision{Kind: "manual", Revision: "review", Title: "Not reviewed", Choices: []vm.Choice{c}}})
+		if !h.Offers(c.Key) {
+			t.Fatal(c)
+		}
+		h.press(c.Key, "enter")
+		if len(h.answers) != 1 || h.answers[0].Choice != c {
+			t.Fatal(h.answers)
+		}
+	}
+}
+
+// The work goes on without an adapter, so the owner sees the finished order
+// before the card about the adapter, and can still page back to that card.
+func TestFinishedOrderIsNotBehindTheAdapterCard(t *testing.T) {
+	h := newAttentionHarness()
+	adapter := AttentionItem{Card: vm.Decision{Kind: "adapter", Revision: "adapter:claude:1", Title: "The adapter needs Node.js"}}
+	low := AttentionItem{Card: vm.Decision{Kind: "limit-low", Revision: "low", Title: "A limit is low"}, Offer: true}
+	step := AttentionItem{Card: vm.Decision{Kind: "manual", Revision: "order-1", Title: "order-1 is built"}, Offer: true}
+	h.show(adapter)
+	h.show(adapter, low)
+	if got := h.current().Card.Kind; got != "adapter" {
+		t.Fatalf("a card that can wait as long took the place of the adapter's: %q", got)
+	}
+	h.show(adapter, low, step)
+	if got := h.current().Card.Kind; got != "manual" {
+		t.Fatalf("the finished order waits behind %q", got)
+	}
+	h.show(adapter, low, step)
+	if got := h.current().Card.Kind; got != "manual" {
+		t.Fatalf("the finished order did not stay in front: %q", got)
+	}
+	h.selectItem(0)
+	h.show(adapter, low, step)
+	if got := h.current().Card.Kind; got != "adapter" {
+		t.Fatalf("paging back to the adapter's card did not hold: %q", got)
+	}
+}
