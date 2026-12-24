@@ -5,7 +5,8 @@
     "open",
     "state",
     "logs",
-    "places"
+    "places",
+    "computer"
   ],
-  "imports": ["modernc.org/sqlite"]
+  "imports": ["modernc.org/sqlite", "golang.org/x/sys"]
 }
