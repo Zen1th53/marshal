@@ -41,8 +41,8 @@ var (
 
 // Body returns the report of a crash, ready to be sent.
 func Body(id, version, commit, date string, t Trace) ([]byte, error) {
-	if len(version) > 32 || !plainWord.MatchString(version) {
-		version = ""
+	if version == "" || len(version) > 32 || !plainWord.MatchString(version) {
+		version = "unknown" // the server refuses an empty one
 	}
 	if !commitID.MatchString(commit) {
 		commit = ""

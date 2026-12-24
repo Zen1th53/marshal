@@ -37,7 +37,7 @@ func connected(t *testing.T, choice *string) (*Head, Needs, *[]received) {
 	n := Needs{
 		Folder: t.TempDir(), ReportAddress: server.URL,
 		Engines:     func(context.Context) []Engine { return []Engine{{"claude", false}, {"codex", true}} },
-		LastLines:   func() []string { return []string{"opened " + home(t) + "/project", "a turn failed"} },
+		LastLines:   func() []string { return []string{"opened " + home(t) + "/project", "a \x1bturn failed\r"} },
 		CrashChoice: func() (string, error) { return *choice, nil },
 		KeepCrashChoice: func(c string) error {
 			*choice = c
@@ -185,7 +185,7 @@ func TestSwitchedOff(t *testing.T) {
 func TestBugReportIsSentAsShown(t *testing.T) {
 	choice := ""
 	h, _, got := connected(t, &choice)
-	words := "It stops at " + home(t) + "/project.\nAPI_KEY=0123456789abcdef"
+	words := "It stops at " + home(t) + "/project.\r\nAPI_KEY=0123456789abcdef"
 	draft, err := h.PrepareBugReport(words)
 	if err != nil {
 		t.Fatal(err)

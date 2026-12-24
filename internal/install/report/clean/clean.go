@@ -6,13 +6,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 const removed = "[removed]"
 
 // Text returns the text with the user's home folder written as "~" and with
-// what looks like a secret taken out.
+// what looks like a secret taken out. Signs that nobody can see are left out
+// too: they would hide a part of the text, and the server refuses them.
 func Text(text string) string {
+	text = strings.Map(visible, strings.ReplaceAll(text, "\r\n", "\n"))
 	for _, home := range homes() {
 		text = withoutHome(text, home)
 	}
@@ -20,6 +23,18 @@ func Text(text string) string {
 		text = s.pattern.ReplaceAllString(text, s.with)
 	}
 	return text
+}
+
+func visible(r rune) rune {
+	switch {
+	case r == '\n' || r == '\t':
+		return r
+	case r == '\r' || r == '\u2028' || r == '\u2029':
+		return '\n'
+	case unicode.IsControl(r), r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
+		return -1
+	}
+	return r
 }
 
 // homes returns the home folder in every way it can be written.
