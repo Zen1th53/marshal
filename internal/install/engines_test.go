@@ -96,7 +96,7 @@ func TestInventoryHasTheEngines(t *testing.T) {
 }
 
 func TestNameInGit(t *testing.T) {
-	if c := setup.Identity("A Name", "a@example.org"); !c.Ready || c.Sentence != "" {
+	if c := setup.Identity("A Name", "a@example.org"); !c.Ready || c.Sentence != "" || c.Label != "" || c.Step != "" {
 		t.Errorf("%+v", c)
 	}
 	if !setup.Git().Ready {
@@ -105,7 +105,7 @@ func TestNameInGit(t *testing.T) {
 	h := New()
 	h.identity = func(context.Context) (string, string) { return "A Name", "" }
 	checks := h.FirstUse(t.Context(), t.TempDir())
-	if c := checks[len(checks)-1]; c.Ready || !c.CanWait || c.Button != nil || c.Sentence == "" {
+	if c := checks[len(checks)-1]; c.Ready || !c.CanWait || c.Sentence == "" || c.Button == nil || *c.Button != (Button{Label: "Tell Git your name", Step: StepGitName}) {
 		t.Errorf("%+v", c)
 	}
 }

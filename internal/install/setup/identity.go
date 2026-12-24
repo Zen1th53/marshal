@@ -14,5 +14,6 @@ func Identity(name, email string) Check {
 		missing = "name"
 	}
 	c.Sentence = "Git does not know your " + missing + " yet, so commits made here can carry the name Marshal in place of yours."
+	c.Label, c.Step = "Tell Git your name", GitName
 	return c
 }

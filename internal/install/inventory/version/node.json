@@ -1,0 +1,5 @@
+{
+  "address": "install/inventory/version",
+  "does": "Reads from the disk which version of an engine is installed.",
+  "children": []
+}
