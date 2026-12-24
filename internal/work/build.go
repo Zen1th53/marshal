@@ -31,15 +31,21 @@ func (h *Head) newBuild(ctx context.Context, o BuildOrder, chat bool) (*job, err
 	return h.newWorker(ctx, o, nil, rework.Told{}, false, chat)
 }
 
+// TitleOf is the name that the work on a task gets: its title, or the beginning of what
+// is to be done. It is empty for a task without a text, which is not built.
+func TitleOf(t Task) string {
+	if title := strings.TrimSpace(t.Title); title != "" {
+		return title
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(t.Do), "\n")
+	return oneLine(first, 72)
+}
+
 // newWorker starts a worker. With from it goes on with the work of that run, and
 // is told what told says of it.
 func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rework.Told, solve, chat bool) (*job, error) {
 	task := o.Task
-	task.Title, task.Do = strings.TrimSpace(task.Title), strings.TrimSpace(task.Do)
-	if task.Title == "" {
-		first, _, _ := strings.Cut(task.Do, "\n")
-		task.Title = oneLine(first, 72)
-	}
+	task.Title, task.Do = TitleOf(task), strings.TrimSpace(task.Do)
 	if task.Title == "" {
 		return nil, errors.New("This task has no text yet.")
 	}
@@ -120,6 +126,9 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 			k.Met, k.Since, told.Missing = from.Met, from.Since, droppedLines(from.Dropped)
 		}
 	}
+	if from == nil && h.workers.Unsaved(whole, workers.Place{Top: k.Top, Sub: k.Sub, Base: start}) {
+		j.step("unsaved", "Starts from your last commit; changes you have not committed are not in it", ActivityDone)
+	}
 	j.step("folder", "Makes a folder and a branch for the worker", ActivityStarted)
 	h.folders.Lock()
 	place = workers.Place{Top: k.Top, Sub: k.Sub, Base: start}
@@ -136,9 +145,6 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return h.endRun(k, fail(err))
 	}
 	j.step("folder", "Makes a folder and a branch for the worker", ActivityDone)
-	if from == nil && h.workers.Unsaved(whole, place) {
-		j.step("unsaved", "Starts from your last commit; changes you have not committed are not in it", ActivityDone)
-	}
 	k.Branch, k.Path, k.Key = folder.Branch, folder.Path, key
 	if from != nil {
 		_ = h.change(from.ID, func(old *kept) { old.Next = k.ID }) // else the older one only does not name it

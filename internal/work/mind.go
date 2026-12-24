@@ -71,8 +71,12 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 			h.mu.Unlock()
 		}
 		j.mu.Lock()
+		fresh := j.waits != why
 		j.waits = why
 		j.mu.Unlock()
+		if fresh {
+			h.changed()
+		}
 		if why == "" {
 			return true, ""
 		}
@@ -191,6 +195,7 @@ func (h *Head) mind(j *job) (ended func()) {
 			grown := len(j.events)
 			j.mu.Unlock()
 			if quiet {
+				h.changed()
 				j.step("silent", fmt.Sprintf("Nothing was heard from the worker for %d minutes. You can wait, ask it, or stop it", minutes), ActivityStarted)
 			}
 			if over {
@@ -332,5 +337,5 @@ func (h *Head) saveJSON(kind, key string, what any) error {
 	if err != nil {
 		return err
 	}
-	return h.needs.Store.Save(Record{Kind: kind, Key: key, Time: time.Now(), Data: data})
+	return h.put(Record{Kind: kind, Key: key, Time: time.Now(), Data: data})
 }

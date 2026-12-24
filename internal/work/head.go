@@ -49,6 +49,9 @@ type Head struct {
 
 	awake awake.Keeper
 
+	listening sync.Mutex // guards bells; nothing else is locked under it
+	bells     map[chan struct{}]bool
+
 	noting  sync.Mutex // held while the list of events is read and written back
 	records sync.Mutex // held while a record is read and written back
 	folders sync.Mutex // held while git makes or removes a folder, or merges
@@ -63,7 +66,7 @@ type Info struct {
 // New returns the head of this branch.
 func New() *Head {
 	return &Head{jobs: map[string]*job{}, taken: map[string]string{}, moved: make(chan struct{}), runTests: check.Run,
-		askPull: repository.PullRequest, pulls: map[string]pullRequest{}}
+		askPull: repository.PullRequest, pulls: map[string]pullRequest{}, bells: map[chan struct{}]bool{}}
 }
 
 // Describe returns this branch's address and its node files.

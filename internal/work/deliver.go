@@ -106,7 +106,7 @@ func (h *Head) decline(ctx context.Context, run string, chat bool) (Delivery, er
 	err = h.change(run, func(k *kept) { k.State = RunDeclined })
 	h.happened(about{what: "decline", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
-		err = fmt.Errorf("The work is kept on the branch %s, but the list of runs could not be saved and does not show it.", k.Branch)
+		err = errors.New("The work is put aside and kept, but the list of runs could not be saved and does not show it.")
 	}
 	return Delivery{Branch: k.Branch}, err
 }

@@ -65,6 +65,7 @@ func (h *Head) Talk(run string, on bool) error {
 	}
 	j.talk = on
 	j.mu.Unlock()
+	h.changed()
 	ring(j.poke)
 	return nil
 }

@@ -79,6 +79,7 @@ func (h *Head) Runs() ([]Run, error) {
 		if k.State == RunStopped && k.Commit != "" && k.Files == 0 {
 			k.Empty = true // one of an earlier version does not say so
 		}
+		k.Wants = wanted(all, k)
 		k.Reopens = k.State != Running && k.State != RunAccepted && k.reopens()
 		runs = append(runs, k.Run)
 	}
@@ -182,7 +183,7 @@ func (h *Head) load(id string) (kept, error) {
 func (h *Head) save(k kept) error {
 	data, err := json.Marshal(k)
 	if err == nil {
-		err = h.needs.Store.Save(Record{Kind: runKind, Key: k.ID, Time: k.Started, Data: data})
+		err = h.put(Record{Kind: runKind, Key: k.ID, Time: k.Started, Data: data})
 	}
 	if err != nil {
 		return errors.New("The run could not be saved.")

@@ -132,6 +132,7 @@ func (h *Head) wake() {
 	defer h.mu.Unlock()
 	close(h.moved)
 	h.moved = make(chan struct{})
+	h.changed()
 }
 
 // refuse is the stream of something that could not start.
@@ -318,6 +319,7 @@ func (h *Head) Answer(jobID, question, choice string) error {
 		h.awake.Works(j.id, true)
 	}
 	j.mu.Unlock()
+	h.changed()
 	return nil
 }
 
@@ -474,6 +476,9 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 		_ = h.change(j.run, func(k *kept) { k.Mode, k.Key = mode, key }) // for another Marshal, and for after a crash
 	}
 	h.awake.Works(j.id, true)
+	if j.what == "build" { // else the last step still speaks of the folder while it writes
+		j.step("begun", "The worker has begun", ActivityDone)
+	}
 	defer func() {
 		h.modeOf(j)
 		h.keyOf(j, s) // some engines name it only with the first answer
@@ -587,6 +592,7 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 					j.asked = append(j.asked, e.Question)
 					h.awake.Works(j.id, false) // it waits for the user
 					j.mu.Unlock()
+					h.changed()
 				}
 			}
 			j.tell(e)
