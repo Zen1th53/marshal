@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,6 +53,11 @@ type Needs struct {
 	// conversation gets a button. When the stream closes earlier it is asked for
 	// again. It may be nil.
 	News func(ctx context.Context) <-chan News
+	// Changed signals that something was changed that every window shows and News does not
+	// tell: a result was accepted or declined, a worker has ended or met a limit, a copy, a
+	// task or a memory came or went. It does not say what, and one signal can stand for
+	// several. Without it the window looks every few seconds. It may be nil.
+	Changed func(ctx context.Context) <-chan struct{}
 	// Notices are sentences of Marshal that belong to no reply. They are asked for
 	// once, at the start, and shown on a card until a click. It may be nil.
 	Notices func(ctx context.Context) []string
@@ -377,7 +383,7 @@ const (
 	ActivityStarted ActivityState = iota + 1
 	ActivityDone
 	ActivityFailed
-	ActivityRefused // the user said no to it
+	ActivityRefused // the user said no to it or, to the second of two models, Marshal
 )
 
 // Event is one event of a reply; its kind says which fields count. An activity
@@ -434,11 +440,24 @@ type QuestionChoice struct {
 	No        bool // it says no: what the engine then leaves out is not shown as failed
 }
 
-// saysNo also takes a label that begins with the word No, for as long as nobody
-// sets No.
-func (c QuestionChoice) saysNo() bool {
-	word, _, _ := strings.Cut(strings.TrimSpace(c.Label), " ")
-	return c.No || strings.TrimRight(word, ",.;:") == "No"
+// saysNo reports whether a choice says no to the question. Where nobody has set No, a label
+// that begins with the word does; not "No — …", which is one of the answers and what it means.
+func saysNo(choices []QuestionChoice, i int) bool {
+	if slices.ContainsFunc(choices, func(c QuestionChoice) bool { return c.No }) {
+		return choices[i].No
+	}
+	word, rest, _ := strings.Cut(strings.TrimSpace(choices[i].Label), " ")
+	return strings.TrimRight(word, ",.;:") == "No" && !strings.HasPrefix(rest, "—") && !strings.HasPrefix(rest, "–")
+}
+
+// firstNo is the place of the first one that does, -1 for none.
+func firstNo(choices []QuestionChoice) int {
+	for i := range choices {
+		if saysNo(choices, i) {
+			return i
+		}
+	}
+	return -1
 }
 
 // Facts stand under a finished reply. 0 tokens or time means not known.
@@ -547,6 +566,10 @@ type Engine struct {
 	// in, which the settings for conversations do not change. While it is "", nothing
 	// is said about their permissions.
 	WorkPermission string
+	// AsSecond is one plain sentence that the user has to know before this engine becomes
+	// the second of two models, such as that nothing keeps it from changing files, or that it
+	// cannot be the second; "" when it has a mode in which it cannot change anything.
+	AsSecond string
 }
 
 // Permission is a permission mode of an engine: it decides what the engine asks
@@ -854,6 +877,8 @@ type Run struct {
 	Empty               bool   // it has ended and changed nothing, so there is nothing to merge
 	GoneOn              bool   // a later run goes on from this one, so this one waits for nobody
 	Next                string // ID of the newest version, "" when it is not known
+	From                string // ID of the run it goes on from, or "": while it runs, that one does not wait for the user
+	takenUp             bool   // such a one runs now
 	// Dropped is what is in the user's branch and would go with a merge of this work, after
 	// a worker had brought the two together.
 	Dropped []Dropped

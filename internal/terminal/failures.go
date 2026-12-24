@@ -49,7 +49,7 @@ const afterLimit = 5 * time.Second
 // limitRows say that a run met a limit, with the two ways on.
 func (w *window) limitRows(r Run, width int) []row {
 	n, l := w.needs.Work, r.Limit
-	if l == nil || r.State != RunFailed && r.State != RunStopped || r.GoneOn {
+	if l == nil || r.State != RunFailed && r.State != RunStopped || r.GoneOn || r.takenUp {
 		return nil
 	}
 	name := w.engineTitle(l.Engine)

@@ -1,0 +1,192 @@
+package terminal
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/terminal/screen"
+)
+
+// What was changed without this window: a result that was accepted or declined on the page,
+// a worker that met a limit, a copy that was saved, a memory. What waits is counted anew,
+// and the open page is read again in its place.
+
+// changesEvery is how often that is looked for where nobody signals it.
+const changesEvery = 3 * time.Second
+
+func (w *window) followChanges(each time.Duration) {
+	w.stream(func(ctx context.Context) {
+		if w.needs.Changed != nil {
+			if changed := w.needs.Changed(ctx); changed != nil {
+				for range changed {
+					w.post(w.lookAround)
+				}
+			}
+		}
+		every := time.NewTicker(each) // also when the signals have broken off
+		defer every.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-every.C:
+			}
+			w.post(w.lookAround)
+		}
+	})
+}
+
+func (w *window) lookAround() {
+	w.askResults()
+	w.readAgain()
+}
+
+// readAgain reads what the open page shows once more. Nothing of it is said: neither that
+// it is being read nor that it could not be. What the user does there comes first.
+func (w *window) readAgain() {
+	p := w.page
+	if p == nil || p.waiting || p.rereading {
+		return
+	}
+	var get func() (func(), error)
+	switch {
+	case p.kind == conversationsPage && p.find.String() == "":
+		get = func() (func(), error) {
+			list, err := w.needs.Conversations(w.ctx, "")
+			list = pinnedFirst(list)
+			return func() { p.conversations = list }, err
+		}
+	case p.sheet != nil && p.sheet.again != nil:
+		get = p.sheet.again()
+	}
+	if get == nil {
+		return
+	}
+	p.rereading = true
+	loads, find := p.loads, p.find.String()
+	w.later(func() func() {
+		put, err := get()
+		return func() {
+			p.rereading = false
+			if err != nil || put == nil || w.page != p || p.waiting || p.loads != loads || p.find.String() != find {
+				return
+			}
+			before := p.shown
+			put()
+			if !slices.EqualFunc(before, p.view(w, w.possible()).Rows, func(a, b screen.Row) bool { return a.Label == b.Label && a.Note == b.Note }) {
+				w.moved = w.now()
+			}
+		}
+	})
+}
+
+// runs are the workers. One is taken up again while a later one goes on from it: then
+// there is nothing to decide about it, until that one has ended.
+func (w *window) runs() ([]Run, error) {
+	all, err := w.needs.Work.Runs()
+	all = slices.Clone(all)
+	for i := range all {
+		all[i].takenUp = slices.ContainsFunc(all, func(r Run) bool { return r.State == RunRunning && r.From != "" && r.From == all[i].ID })
+	}
+	return all, err
+}
+
+// met reports whether a limit has ended a run, which waits for the user to say how it goes
+// on.
+func (r Run) met() bool {
+	return r.Limit != nil && (r.State == RunFailed || r.State == RunStopped) && r.Branch != "" && !r.GoneOn && !r.takenUp
+}
+
+// word is how a run stands.
+func (r Run) word() string {
+	switch {
+	case r.GoneOn:
+		return "earlier version"
+	case r.takenUp:
+		return "being gone on with"
+	case r.met():
+		return "met a limit"
+	}
+	return runWords[r.State]
+}
+
+// resultsButton is what waits for the user's word among the work.
+func (w *window) resultsButton() screen.Button {
+	met := w.limited()
+	b := screen.Button{ID: pressResult}
+	switch n := len(w.results); {
+	case n == 0:
+		return screen.Button{}
+	case met == 1 && n == 1:
+		b.Label = "A worker met a limit"
+	case met == n:
+		b.Label = numbered("", n) + " workers met a limit"
+	case met > 0:
+		b.Label = numbered("", n) + " pieces of work wait for you"
+	case n == 1:
+		b.Label = "A result waits for you"
+	default:
+		b.Label = numbered("", n) + " results wait for you"
+	}
+	return b
+}
+
+func (w *window) limited() int {
+	n := 0
+	for _, r := range w.results {
+		if r.met() {
+			n++
+		}
+	}
+	return n
+}
+
+// usedUpNow reports whether the last line says that a limit is used up.
+func (w *window) usedUpNow() bool { return strings.Contains(" "+w.limits, " 0% left") }
+
+const (
+	afterReset = time.Second // how much later than the end of a limit it is asked again
+	oldFigure  = time.Second // and how soon where the list knows better already
+)
+
+// watchReset asks for the limits again as soon as the one that is used up is free, and not
+// only at the next minute. The list knows when that is. When nothing in it is used up, the
+// figure in the last line is an old one.
+func (w *window) watchReset() {
+	if w.resetting || !w.usedUpNow() || w.needs.LimitList == nil {
+		return
+	}
+	w.resetting = true
+	w.later(func() func() {
+		all, err := w.needs.LimitList(w.ctx)
+		return func() {
+			next, found := w.now().Add(oldFigure), false
+			for _, l := range all {
+				if l.Used < 99.5 {
+					continue
+				}
+				if l.Resets.IsZero() {
+					w.resetting = false // nobody knows; the next minute tells
+					return
+				}
+				if at := l.Resets.Add(afterReset); !found || at.Before(next) {
+					next, found = at, true
+				}
+			}
+			if err != nil || len(all) == 0 {
+				w.resetting = false
+				return
+			}
+			wait := max(next.Sub(w.now()), oldFigure)
+			w.stream(func(ctx context.Context) {
+				select {
+				case <-ctx.Done():
+				case <-time.After(wait):
+				}
+				w.post(func() { w.resetting = false; w.askLimits() })
+			})
+		}
+	})
+}

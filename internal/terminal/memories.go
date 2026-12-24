@@ -70,6 +70,13 @@ func (w *window) openMemories() {
 	}})
 	w.askMemories()
 	search("")
+	p.sheet.again = func() func() (func(), error) {
+		text := strings.TrimSpace(p.find.String())
+		return func() (func(), error) {
+			got, err := n.Search(text)
+			return func() { all, read = got, true }, err
+		}
+	}
 }
 
 // openCandidate shows one that waits, with its choices.

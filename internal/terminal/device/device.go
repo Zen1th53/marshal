@@ -75,6 +75,9 @@ func Open(in, out *os.File) (*Device, error) {
 		_ = term.Restore(fd, before)
 	}
 	fmt.Fprint(out, modesOn)
+	if able := Abilities(); d.knows.Titles && !able.None {
+		fmt.Fprint(out, signals.AskGround)
+	}
 	d.start(cols, rows, func(chunks chan<- []byte) { readTerminal(d.ctx, fd, chunks) })
 	go d.watch(int(out.Fd()), cols, rows)
 	return d, nil
@@ -240,7 +243,7 @@ func (d *Device) pump(chunks <-chan []byte) {
 		var undecided <-chan time.Time
 		if len(buf) > 0 {
 			wait := quiet
-			if bytes.HasPrefix(buf, []byte(pasteStart)) {
+			if bytes.HasPrefix(buf, []byte(pasteStart)) || bytes.HasPrefix(buf, []byte(groundStart)) {
 				wait = time.Second
 			}
 			undecided = time.After(wait)

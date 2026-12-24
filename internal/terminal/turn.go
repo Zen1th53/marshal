@@ -46,6 +46,7 @@ type talk struct {
 
 // turn is a reply that is coming.
 type turn struct {
+	cut      bool // Marshal ended before the reply was complete
 	cancel   context.CancelFunc
 	closed   chan struct{} // the stream has ended
 	since    time.Time
@@ -408,11 +409,12 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		if k == w.main {
 			w.tokens = e.Facts
 		}
-		e.Facts.Model = w.stoodFor(e.Facts)
+		e.Facts.Model, t.cut = w.stoodFor(e.Facts), e.EndedByMarshal
 		w.sayFacts(k, e.Facts, t.stopped || t.halted && !e.EndedByMarshal)
 		if e.EndedByMarshal && !t.stopped {
 			w.sayEndedByMarshal(k)
 		}
+		w.tellSilence()
 	case Failed:
 		w.keepToDo(k, t)
 		t.ended, t.itself = true, !t.stopped && !t.ending
@@ -430,8 +432,9 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			if k.job != nil {
 				k.job.limited = e.Limit != nil
 			}
-			w.fellSilent(k, t)
+			w.fellSilent(k, t, w.silenceOf(t))
 		}
+		w.tellSilence()
 	}
 }
 
@@ -440,6 +443,9 @@ func (w *window) step(k *talk, t *turn, id string, a PastActivity) {
 	title, output, state, note := stepWords(a.Title), a.Output, stepState(a.State), ""
 	if a.Took >= time.Second { // less is not worth reading
 		note = took(a.Took)
+	}
+	if state == screen.Refused {
+		note = "declined"
 	}
 	goesOn := func(s *screen.Entry) {
 		if state == screen.Failed && t.refused[s.Key] {
@@ -539,7 +545,7 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given string) {
 		return
 	}
 	card.Answer = cmp.Or(strings.TrimSpace(q.choices[choice].Label), card.Answer)
-	if !q.choices[choice].saysNo() {
+	if !saysNo(q.choices, choice) {
 		return
 	}
 	card.No = true
@@ -578,7 +584,7 @@ func (w *window) sayFacts(k *talk, f Facts, stopped bool) {
 	k.facts[e.Key] = f
 	e.Choices = replyButtons(e.Key)
 	if t := k.turn; t.by != nil && t.by.second && k == w.main.beside {
-		w.offerAdvice(e.Key)
+		w.offerAdvice(e.Key, !t.cut)
 	}
 }
 
@@ -644,6 +650,8 @@ func (w *window) end(k *talk, t *turn) {
 	good := !t.halted && !k.trouble
 	if b := k.beside; b != nil {
 		lost = w.endOf(b, b.turn) || lost
+		w.tellSilence()
+		w.silent = nil
 		// What waits goes on when one of the two has answered.
 		good = good && t.ended && !t.unasked || b.turn.ended && !b.turn.halted && !b.trouble
 		k.trouble = !good && (k.trouble || b.trouble)
@@ -693,7 +701,7 @@ func (w *window) endOf(k *talk, t *turn) bool {
 		}
 	} else if !t.ended && !lost {
 		w.fail(k, "", nil, nil)
-		w.fellSilent(k, t)
+		w.fellSilent(k, t, w.silenceOf(t))
 	}
 	for i := range k.entries {
 		if e := &k.entries[i]; e.Kind == screen.Question && e.Answer == "" {
@@ -805,7 +813,7 @@ func (w *window) takesWords(k *talk) bool {
 // a whole sentence is only a no there.
 func (c QuestionChoice) no() string {
 	label := oneLine(c.Label)
-	if word, _, _ := strings.Cut(label, " "); label == "" || strings.TrimRight(word, ",.;:") == "No" || len(label) > 12 {
+	if word, _, _ := strings.Cut(label, " "); label == "" || strings.TrimRight(word, ",.;:") == "No" || len(label) > 24 {
 		return "No"
 	}
 	return strings.TrimRight(label, ",.;:")
@@ -863,7 +871,7 @@ func (w *window) clickAnswer(key, choice int) {
 	words := ""
 	if t := w.at.turn; t != nil && t.why[key] != nil {
 		for _, q := range t.asked {
-			if q.entry == key && choice < len(q.choices) && q.choices[choice].saysNo() {
+			if q.entry == key && choice < len(q.choices) && saysNo(q.choices, choice) {
 				words = strings.TrimSpace(t.why[key].String())
 			}
 		}

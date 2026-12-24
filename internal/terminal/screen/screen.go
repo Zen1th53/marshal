@@ -102,6 +102,10 @@ func (s *Screen) Paint(v View) Frame {
 			colours = canvas.Dark
 		case v.Appearance == "light" && !v.Few:
 			colours = canvas.Light
+		case v.OnLight && v.Few:
+			colours = canvas.FewOnLight
+		case v.OnLight:
+			colours = canvas.OnLight
 		default:
 			colours = canvas.System
 		}

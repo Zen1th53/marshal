@@ -52,17 +52,18 @@ const (
 
 // page is the list that is open over the conversation.
 type page struct {
-	kind     pageKind
-	find     editor.Text
-	selected int          // the row the keys stand on
-	keys     bool         // a key has moved it, so it is shown
-	first    int          // the row at the top
-	show     int          // a row to bring into view, or -1
-	shown    []screen.Row // as last painted
-	waiting  bool
-	loads    int // how often a sheet was loaded
-	failed   string
-	cancel   context.CancelFunc // of the search under way
+	kind      pageKind
+	find      editor.Text
+	selected  int          // the row the keys stand on
+	keys      bool         // a key has moved it, so it is shown
+	first     int          // the row at the top
+	show      int          // a row to bring into view, or -1
+	shown     []screen.Row // as last painted
+	waiting   bool
+	loads     int  // how often a sheet was loaded
+	rereading bool // it is being read again quietly
+	failed    string
+	cancel    context.CancelFunc // of the search under way
 
 	conversations []Conversation
 	folder        string
@@ -352,7 +353,7 @@ func (w *window) put(conversation string, past []Past) {
 	}
 	k := w.main
 	*k = talk{conversation: conversation}
-	w.moved, w.offers = w.now(), nil
+	w.moved, w.offers, w.silent = w.now(), nil, nil
 	past = leadFirst(past)
 	for i, m := range past {
 		at := w.clock(m.At)
@@ -401,7 +402,7 @@ func (w *window) put(conversation string, past []Past) {
 		m.Stopped = m.Stopped && !m.CutOff && !m.EndedByMarshal
 		w.sayFacts(k, m.Facts, m.Stopped)
 		if m.BySecond && !later && m.Facts != (Facts{}) {
-			w.offerAdvice(w.lastKey)
+			w.offerAdvice(w.lastKey, m.Failure == "" && !m.CutOff && !m.EndedByMarshal)
 		}
 		if m.Failure != "" && t.no {
 			if !k.saidInCard(m.Failure) {
@@ -414,7 +415,7 @@ func (w *window) put(conversation string, past []Past) {
 			}
 			w.fail(k, m.Failure, m.Button, at)
 			if !later {
-				w.fellSilent(k, t)
+				w.fellSilent(k, t, w.silenceBefore(t, past))
 			}
 		}
 		for _, n := range m.Notes {
@@ -461,7 +462,7 @@ type picked struct {
 // before it that a no has ended is not shown as failed.
 func (w *window) askedBefore(k *talk, t *turn, q PastQuestion, first int) {
 	answer := strings.TrimSpace(q.Answer)
-	t.no = q.No || QuestionChoice{Label: answer}.saysNo()
+	t.no = q.No || saysNo([]QuestionChoice{{Label: answer}}, 0)
 	text, plan := askWords(q.Text, q.Plan)
 	card := w.add(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, Changes: showsChange(text), More: reasonWords(q.Reason), Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
 	card.All.ID = numbered(showWhole, card.Key)
@@ -898,6 +899,11 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 				v.Rows = append(v.Rows, screen.Row{Words: true})
 			}
 			v.Rows = append(v.Rows, screen.Row{Button: screen.Button{Label: e.Name}, Head: true})
+			if p.ofSecond && e.AsSecond != "" {
+				for _, r := range words(oneLine(e.AsSecond), screen.Normal, 2, screen.PageText(w.cols, false, w.placed())) {
+					v.Rows = append(v.Rows, r.Row)
+				}
+			}
 			for j, m := range e.Models {
 				row(numbered(numbered(chooseModel, i)+".", j), m.Name, "")
 				v.Rows[len(v.Rows)-1].Mark = e.ID == engine.ID && m.ID == model.ID

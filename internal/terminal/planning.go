@@ -17,7 +17,7 @@ const approve, changeIt = "Approve", "Change it"
 // no with the reason.
 func answerButtons(key int, choices []QuestionChoice, words bool) []screen.Button {
 	buttons := plainButtons(key, choices)
-	if i := slices.IndexFunc(choices, QuestionChoice.saysNo); i >= 0 && words {
+	if i := firstNo(choices); i >= 0 && words {
 		buttons = append(buttons, screen.Button{ID: withWords(key, i), Label: choices[i].no() + ", and say why"})
 	}
 	return buttons
@@ -39,8 +39,8 @@ func withWords(key, choice int) string {
 // for it. Several ways to say yes keep their own names.
 func planChoices(choices []QuestionChoice) []QuestionChoice {
 	yes := -1
-	for i, c := range choices {
-		if c.saysNo() {
+	for i := range choices {
+		if saysNo(choices, i) {
 			continue
 		}
 		if yes >= 0 {
@@ -63,7 +63,7 @@ func planChoices(choices []QuestionChoice) []QuestionChoice {
 // engine's own no without words stays beside it.
 func planButtons(key int, choices []QuestionChoice, words bool) []screen.Button {
 	buttons := plainButtons(key, choices)
-	no := slices.IndexFunc(choices, QuestionChoice.saysNo)
+	no := firstNo(choices)
 	if no < 0 || !words {
 		return buttons
 	}

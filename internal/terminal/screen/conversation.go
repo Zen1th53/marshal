@@ -343,8 +343,11 @@ func questionLines(e Entry, width int) []line {
 			body = append(body, plain(row, canvas.Plain))
 		}
 	}
+	if e.More != "" && e.Answer == "" { // before what can be long, so that folding does not hide it
+		add(e.More)
+	}
 	if rest = strings.TrimRight(rest, " \n"); rest != "" && e.Changes {
-		body = changeLines(rest, inner)
+		body = append(body, changeLines(rest, inner)...)
 	} else if rest != "" {
 		add(rest)
 	}
@@ -354,10 +357,7 @@ func questionLines(e Entry, width int) []line {
 		plan = append(append(plan, nil), replyLines(e.Plan, inner)...)
 		body = append(body, plan...)
 	}
-	if e.More != "" {
-		if plan != nil {
-			body = append(body, nil)
-		}
+	if e.More != "" && e.Answer != "" {
 		add(e.More)
 	}
 	var lines []line
