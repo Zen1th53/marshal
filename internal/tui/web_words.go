@@ -46,9 +46,35 @@ var (
 	webOpenArch     = ": press a on the Board to open Architecture, then select Accept in the Web Board."
 )
 
+// webClosedLine is the end of a run as the terminal writes it: "run closed · to
+// main 3d3c84f · final check not run".
+var webClosedLine = regexp.MustCompile(`^run closed(?: · to (\S+))?(?: (?:· )?([0-9a-f]{7,40})\b)?`)
+
+func webClosedWords(text string) string {
+	m := webClosedLine.FindStringSubmatch(text)
+	if m == nil {
+		return text
+	}
+	rest := text[len(m[0]):]
+	if rest != "" && !strings.HasPrefix(rest, " · ") {
+		return text
+	}
+	out := "The run is finished"
+	if m[1] != "" {
+		out += ", and its work is on " + m[1]
+	}
+	if m[2] != "" {
+		out += " (commit " + m[2] + ")"
+	}
+	if rest == "" {
+		return out + "."
+	}
+	return out + strings.Replace(rest, " · previous tip ", " · the commit before it was ", 1)
+}
+
 // webEventWords is one such line in plain words, without a key or a command.
 func webEventWords(text string) string {
-	text = webWords(text)
+	text = webClosedWords(webWords(text))
 	text = webSaidLine.ReplaceAllString(text, "You wrote to the Marshal ($1).")
 	text = webStepLine.ReplaceAllString(text, "You gave a step in the conversation ($1).")
 	text = webPressLine.ReplaceAllString(text, "You pressed ")

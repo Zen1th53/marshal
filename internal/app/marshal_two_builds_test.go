@@ -130,7 +130,7 @@ func TestHeldBuildLeavesTheNeighboursResult(t *testing.T) {
 // engine and model, and a model's own answer cannot name that model.
 func TestSameReviewModelIsSaid(t *testing.T) {
 	review := func(reviewer, model string) marshal.Review { return marshal.Review{Reviewer: reviewer, Model: model} }
-	want := "Both reviews ran on the same engine and model (Codex, gpt-6.3-astra), each in a new session."
+	want := "Both reviews ran on the same engine and model (Codex, GPT-6.3-Astra), each in a new session."
 	if got := sameReviewModelNote(review("marshal:codex", "gpt-6.3-astra"), review("cross-review:codex", "gpt-6.3-astra")); got != want {
 		t.Fatalf("note = %q", got)
 	}

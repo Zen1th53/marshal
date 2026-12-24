@@ -28,7 +28,12 @@ func TestWebEventsArePlainWords(t *testing.T) {
 		"From the web: Close (The Claude Code adapter needs Node.js).":                                                                                         "You pressed Close (The Claude Code adapter needs Node.js).",
 		"From the web: a message to the Marshal (sent).":                                                                                                       "You wrote to the Marshal (sent).",
 		"Task order-1 was merged on the owner's command.":                                                                                                      "Task order-1 was merged on your command.",
-		"order-1 accepted · your check passed":                                                                                                                 "order-1 accepted · your check passed",
+		"run closed · to main 3d3c84f":                                                                                                                         "The run is finished, and its work is on main (commit 3d3c84f).",
+		"run closed":                                                                                                                                           "The run is finished.",
+		"run closed · to main 3d3c84f · previous tip 1234567 · final check not accepted":                                                                       "The run is finished, and its work is on main (commit 3d3c84f) · the commit before it was 1234567 · final check not accepted",
+		"run closed · 3d3c84f":                 "The run is finished (commit 3d3c84f).",
+		"run closed without delivery":          "run closed without delivery",
+		"order-1 accepted · your check passed": "order-1 accepted · your check passed",
 	} {
 		if got := webEventWords(line); got != want || typedOrKey.MatchString(got) {
 			t.Errorf("%q\n got %q\nwant %q", line, got, want)

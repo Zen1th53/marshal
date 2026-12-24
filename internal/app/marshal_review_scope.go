@@ -246,7 +246,7 @@ func sameReviewModelNote(first, second marshal.Review) string {
 	if one == "" || one != two || first.Model == "" || first.Model != second.Model {
 		return ""
 	}
-	return sameReviewModelStart + ProviderDisplayName(one) + ", " + first.Model + "), each in a new session."
+	return sameReviewModelStart + ProviderDisplayName(one) + ", " + ModelDisplayName(first.Model) + "), each in a new session."
 }
 
 // storedSameReviewModelNote is that sentence on a review already recorded.
