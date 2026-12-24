@@ -501,3 +501,29 @@ func TestOneModelIsKnownInEveryWindow(t *testing.T) {
 	o.say(finished(false))
 	o.end()
 }
+
+// A model picked during the very first reply is kept as soon as the conversation is.
+func TestOneModelPickedInTheFirstReply(t *testing.T) {
+	t.Parallel()
+	for name, trouble := range map[string]error{"kept": nil, "not kept": errors.New("The disk is full.")} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := &pairs{trouble: trouble}
+			_, p := openWith(t, o.needs())
+			p.sendTo(o, "Hello")
+			p.says(p.press(fields{"action": "model", "provider": "claude", "value": "sonnet"}), "done")
+			o.say(words("Hello.", false), finished(false))
+			o.end()
+			p.shows("console.run", "ready")
+			p.shows("marshal.model", "sonnet")
+			o.mu.Lock()
+			if trouble == nil && (o.keeps != 1 || o.lead.Model != "sonnet" || o.second != nil) {
+				t.Errorf("kept %d times: %+v %+v", o.keeps, o.lead, o.second)
+			}
+			// The window still hears of a choice made in another one.
+			o.lead = web.Voice{Engine: "codex", Model: "gpt"}
+			o.mu.Unlock()
+			p.shows("marshal.model", "gpt")
+		})
+	}
+}
