@@ -106,7 +106,7 @@ func newOutside() *outside {
 func TestSectionsWithoutNeeds(t *testing.T) {
 	_, p := open(t, newOutside())
 	board := p.json("GET", "/api/board", nil)
-	for _, name := range []string{"settings", "work", "map", "memory", "logs"} {
+	for _, name := range []string{"settings", "work", "map", "memory", "logs", "limits", "team", "computer"} {
 		if at(board, "places."+name+".ready") != false {
 			t.Errorf("%s is ready without its needs", name)
 		}

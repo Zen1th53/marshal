@@ -65,6 +65,17 @@ type (
 	Outcome           = sections.Outcome
 	LogsNeeds         = sections.LogsNeeds
 	LogLine           = sections.LogLine
+	LimitsNeeds       = sections.LimitsNeeds
+	Account           = sections.Account
+	LimitSpan         = sections.LimitSpan
+	TeamNeeds         = sections.TeamNeeds
+	TeamEngine        = sections.TeamEngine
+	SignInWay         = sections.SignInWay
+	TeamButton        = sections.TeamButton
+	Known             = sections.Known
+	ComputerNeeds     = sections.ComputerNeeds
+	Reading           = sections.Reading
+	Space             = sections.Space
 	Browsers          = sections.Browsers
 )
 
@@ -100,6 +111,9 @@ const (
 	MemoryFact       = sections.MemoryFact
 	MemoryPreference = sections.MemoryPreference
 	MemoryWarning    = sections.MemoryWarning
+	NotKnown         = sections.NotKnown
+	Yes              = sections.Yes
+	No               = sections.No
 )
 
 // ErrNoMap says that nobody has drawn a map yet, ErrMapChanged that the user chose

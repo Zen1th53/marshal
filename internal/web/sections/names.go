@@ -2,12 +2,15 @@ package sections
 
 import (
 	"github.com/Zen1th53/marshal/internal/web/sections/architecture"
+	"github.com/Zen1th53/marshal/internal/web/sections/computer"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
+	"github.com/Zen1th53/marshal/internal/web/sections/limits"
 	"github.com/Zen1th53/marshal/internal/web/sections/logs"
 	"github.com/Zen1th53/marshal/internal/web/sections/memory"
 	"github.com/Zen1th53/marshal/internal/web/sections/report"
 	"github.com/Zen1th53/marshal/internal/web/sections/settings"
 	"github.com/Zen1th53/marshal/internal/web/sections/tasks"
+	"github.com/Zen1th53/marshal/internal/web/sections/team"
 )
 
 // What the sections beside the conversation need and speak, under the names the
@@ -74,6 +77,17 @@ type (
 	Outcome           = report.Outcome
 	LogsNeeds         = logs.Needs
 	LogLine           = logs.Line
+	LimitsNeeds       = limits.Needs
+	Account           = limits.Account
+	LimitSpan         = limits.Span
+	TeamNeeds         = team.Needs
+	TeamEngine        = team.Engine
+	SignInWay         = team.Way
+	TeamButton        = team.Button
+	Known             = team.Known
+	ComputerNeeds     = computer.Needs
+	Reading           = computer.Reading
+	Space             = computer.Space
 )
 
 // The kinds and states of these sections.
@@ -108,6 +122,9 @@ const (
 	MemoryFact       = memory.Fact
 	MemoryPreference = memory.Preference
 	MemoryWarning    = memory.Warning
+	NotKnown         = team.Unknown
+	Yes              = team.Yes
+	No               = team.No
 )
 
 // ErrNoMap and ErrMapChanged are told apart from a failure. Return them, also

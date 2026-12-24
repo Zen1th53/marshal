@@ -1,0 +1,57 @@
+package team
+
+import (
+	"context"
+	"time"
+)
+
+// Needs is what the Team page needs from outside. Each may be nil: then that part
+// is not offered. The contexts end with the window.
+type Needs struct {
+	// Engines looks at every engine that Marshal can work with, also at those that
+	// are not on this computer. It is asked when the window opens and after a
+	// sign-in, so it may take seconds but must not start work.
+	Engines func(ctx context.Context) ([]Engine, error)
+	// Check looks at one engine again, for a press.
+	Check func(ctx context.Context, engine string) (Engine, error)
+	// SignIn carries out one of the Ways of an engine and returns when the user is
+	// signed in, or with why not. The end of ctx gives it up.
+	SignIn func(ctx context.Context, engine, way string) error
+}
+
+// Known is an answer that may be missing.
+type Known int
+
+// The answers.
+const (
+	Unknown Known = iota
+	Yes
+	No
+)
+
+// Engine is how one engine stands on this computer.
+type Engine struct {
+	ID        string // "claude", "codex", "agy"
+	Installed Known
+	SignedIn  Known
+	Version   string    // of its program
+	Adapter   string    // the version of what connects it to Marshal
+	Account   string    // half hidden, like "abc…@example.org"; may be empty
+	Checked   time.Time // when this was found out; zero is now
+	Why       string    // one sentence when it cannot be used
+	Ways      []Way     // to sign in, by its own words
+	Button    Button    // opens a page that helps when nothing else does
+}
+
+// Way is one way to sign in to an engine.
+type Way struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	About string `json:"about"`
+}
+
+// Button opens a web address. Without a Title it is not shown.
+type Button struct {
+	Title   string `json:"title"`
+	Address string `json:"address"`
+}

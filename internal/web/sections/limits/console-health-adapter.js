@@ -1,44 +1,40 @@
-// Binds the Console Limits and Host panes to the Board page's own frame,
-// clock and actions. The shell mounts one adapter per Advanced view and feeds
-// it from the calls it already makes:
+// Binds the Limits page and the page of this computer to the frame, the clock
+// and the presses of the page:
 //
 //   const pane = mountConsoleHealth(slot, "limits" | "host", {
-//     act(capability, button),  // carries an action out with this one press
-//     answered(),               // the view shows the last answer itself
-//     postBoardStatus           // the page's explicit limits read
+//     press(button, place, action, fields),  // one press, as in every section
+//     get(path),                             // reads a place on its own
+//     show(section, detail)                  // opens another section
 //   });
-//   pane.update(frame);  // on every render: a new frame, a vitals event, the clock
-//   pane.tick(now);      // from the page's clock while the Board is not answering
+//   pane.update(frame);  // on every render: a new frame, or the clock
+//   pane.tick(now);      // from the page's clock while Marshal is not answering
 //   pane.dispose();      // on leaving the view
 //
-// The adapter adds no transport or listener. Its one timer moves the countdowns
-// on the screen, second by second, on the page's own clock. A provider is asked
-// for its limits only when the owner presses Refresh limits: opening the pane, a
-// frame, the clock and a passed reset ask for nothing.
+// One timer moves the countdowns, second by second, on the page's own clock. The
+// engines are asked for their limits only by a press here. This computer is
+// measured every five seconds while its page is open.
 import { renderHealth } from "./console-health.js";
+
+const often = 5;
 
 export function mountConsoleHealth(slot, view, controller = {}) {
   const doc = slot.ownerDocument;
   // Leaving the view gives focus back to whatever opened it.
   const opener = doc.activeElement;
-  const { act, answered, postBoardStatus } = controller;
-  let pane, source, system, disposed = false, ahead = 0;
+  let pane, source, disposed = false, ahead = 0, asking = false, ticks = 0;
 
-  const refreshLimits = postBoardStatus && (async (button, status) => {
-    status.textContent = "Asking…";
-    let text;
-    try {
-      const reply = await postBoardStatus({action: "refresh-limits"});
-      const result = await reply.json();
-      text = result.text || (reply.ok ? "Limits refresh requested." : "The refresh was refused.");
-    } catch {
-      text = "Marshal is not answering. Try again in a moment.";
-    }
-    if (!disposed) status.textContent = text;
-  });
+  function measure() {
+    if (asking || !controller.get || !source?.places?.computer?.ready) return;
+    asking = true;
+    controller.get("/api/places/computer").then(r => {
+      if (!disposed && r.ok && r.d?.at) pane.vitals(r.d, Date.now() + ahead);
+    }).catch(() => { /* The page says itself when Marshal is not answering. */ }).finally(() => { asking = false; });
+  }
 
   const seconds = setInterval(() => {
-    if (pane && !doc.hidden) pane.tick(Date.now() + ahead);
+    if (!pane || doc.hidden) return;
+    pane.tick(Date.now() + ahead);
+    if (view === "host" && ++ticks % often === 0) measure();
   }, 1000);
   seconds?.unref?.();
 
@@ -46,18 +42,15 @@ export function mountConsoleHealth(slot, view, controller = {}) {
     if (disposed || !frame) return;
     ahead = now - Date.now();
     if (!pane) {
-      pane = renderHealth(slot, {view, frame, now, act, answered, refreshLimits});
+      pane = renderHealth(slot, {view, frame, now, press: controller.press, show: controller.show});
     } else if (frame !== source) {
       pane.update(frame, now);
-    } else if (frame.system !== system) {
-      // A vitals event replaces the gauges of the frame on screen and draws
-      // it at once, so now is when the reading arrived.
-      pane.vitals(frame.system, now);
     } else {
       pane.tick(now);
     }
+    const first = !source;
     source = frame;
-    system = frame.system;
+    if (first && view === "host") measure();
   }
 
   function tick(now = Date.now()) {
@@ -70,7 +63,7 @@ export function mountConsoleHealth(slot, view, controller = {}) {
     disposed = true;
     clearInterval(seconds);
     if (pane) pane.destroy();
-    pane = source = system = undefined;
+    pane = source = undefined;
     if (focused && opener && opener !== doc.body && opener.isConnected !== false && typeof opener.focus === "function") {
       opener.focus({ preventScroll: true });
     }

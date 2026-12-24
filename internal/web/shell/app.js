@@ -1135,19 +1135,13 @@
     if (!consoleHealth) {
       slot.hidden = false;
       slot.scrollTop = 0;
-      var pane = architectureModules[4].mountConsoleHealth(slot, healthView, f.act ? {
-        // Every action of an engine is one press.
-        act(cap, button) {
-          if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
-          return doNow(newWorkRequest(cap, teamPayload(cap)), button);
+      var pane = architectureModules[4].mountConsoleHealth(slot, healthView, {
+        press: function (button, place, action, fields) {
+          return pane !== consoleHealth || architectureOffline || !slot.contains(button) ? Promise.resolve(null) : pressPlace(button, place, action, fields);
         },
-        answered: () => feedback("", ""), // The view shows this answer in its own row.
-        // Without a reading there is nothing to read again.
-        postBoardStatus: f.limits?.length ? function (body) {
-          if (pane !== consoleHealth || architectureOffline) return;
-          return postBoardStatus(body);
-        } : undefined
-      } : {});
+        get: evGet,
+        show: goSection
+      });
       consoleHealth = pane;
     }
     // Skip hidden clock renders without delaying a new authority frame or
@@ -1155,16 +1149,7 @@
     if (document.hidden && f === healthFrame && f.system === healthSystem) return;
     healthFrame = f;
     healthSystem = f.system;
-    var caps = f.settingsActions?.capabilities;
-    if (healthView === "limits" && caps?.some(c => !c.token)) {
-      f = {...f, settingsActions: {...f.settingsActions, capabilities: caps.filter(c => c.token)}};
-    }
     consoleHealth.update(f, boardNow());
-    if (commandPreview?.anchor === slot &&
-        (!slot.contains(commandPreview.trigger) || !commandCapability(commandPreview.body)?.token)) {
-      closeCommandPreview();
-      feedback("bad", "This action changed. Look it over and preview it again.");
-    }
   }
 
   // Every frame reaches the pane, in a hidden tab too: a change looks up its
@@ -1185,7 +1170,7 @@
   //   workRequest(cap, payload), settingRequest(cap, value), teamPayload(cap, value)
   //   act(body, button)                    carries it out with this one press
   //   preview(body, button, notify)        asks first, for what cannot be undone
-  //   openAccepted(cap, button), refreshLimits(), refresh(), feedback(kind, text)
+  //   openAccepted(cap, button), refresh(), feedback(kind, text)
   //   frame(), now(), show(section, detail)
   var consoleNav, navModule, navLoading, navView = "chat";
   var sectionOpen = "", section = null, sectionModules = {}, sectionAsked = 0;
@@ -1241,7 +1226,6 @@
       act: function (body, button) { return here(button) ? doNow(body, button) : Promise.resolve(); },
       preview: function (body, button, notify) { if (here(button)) return previewSetting(body, button, null, notify || previewNotRefreshed); },
       openAccepted: function (cap, button) { if (here(button)) return openAccepted(cap, button, here); },
-      refreshLimits: function () { return refreshLimits(); },
       show: goSection
     };
   }
@@ -2437,9 +2421,6 @@
 
   // ---- render ------------------------------------------------------------------
   var settingsRecovered = false;
-  // refreshLimits asks the providers for an explicit limits read: Codex's
-  // app-server, which runs at most every five minutes per Codex home however
-  // often this is pressed. The new figures arrive with a later frame.
   function postBoardStatus(body) {
     var headers = auth(); headers["Content-Type"] = "application/json";
     return boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
@@ -2448,15 +2429,6 @@
 
   function reportCardRefusal(reason) {
     feedback("bad", reason);
-  }
-
-  function refreshLimits() {
-    return postBoardStatus({action: "refresh-limits"}).then(function (r) {
-      return r.json().then(function (res) {
-        var text = res.text || (r.ok ? "Limits refresh requested." : "The refresh was refused.");
-        if (!r.ok) feedback("bad", text, res.commandFailureSequence);
-      });
-    }).catch(function () { /* The next frame tells what is known. */ });
   }
 
   // byItself: the owner did nothing that this drawing answers, so it can wait

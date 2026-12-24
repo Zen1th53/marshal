@@ -85,11 +85,10 @@ export function marks(frame) {
   if (kept) out.memory = {needs: true, text: String(kept), words: kept + (kept === 1 ? " waits" : " wait") + " for your word"};
   for (const [id, place] of Object.entries(places)) if (place?.locked) out[id] = {locked: true, text: "Soon", words: "soon"};
   if (places.install?.update?.newer) out.report = {text: places.install.update.version, words: "a newer Marshal is available"};
-  const low = (f.workers || []).filter(w => w.installed && w.leftPct >= 0 && w.leftPct <= 15);
-  if (low.length) out.limits = {warn: true, text: Math.min(...low.map(w => w.leftPct)) + "%", words: "one provider has little left"};
-  if (f.system?.updateAvailable) out.host = {text: f.system.updateAvailable.replace(/^v/, ""), words: "a newer Marshal is available"};
-  if (f.system?.mcpFailed) out.host = {warn: true, words: "a connection failed"};
-  if (f.system?.thermalGuard || f.system?.lowDisk) out.host = {warn: true, words: f.system.lowDisk ? "little disk space left" : "the host is warm"};
+  const low = (f.workers || []).filter(w => w.installed !== false && w.leftPct >= 0 && w.leftPct <= 15);
+  if (low.length) out.limits = {warn: true, text: Math.min(...low.map(w => w.leftPct)) + "%", words: "one engine has little left"};
+  const s = f.system || {};
+  if (s.thermalGuard || s.lowMemory || s.lowDisk) out.host = {warn: true, words: s.lowDisk ? "little disk space left" : s.lowMemory ? "little memory is free" : "this computer is hot"};
   return out;
 }
 

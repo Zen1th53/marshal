@@ -1,0 +1,5 @@
+{
+  "address": "web/sections/computer",
+  "does": "Keeps the last readings of this computer for its page, and what is wrong with it.",
+  "children": []
+}

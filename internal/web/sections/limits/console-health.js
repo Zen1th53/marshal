@@ -1,12 +1,9 @@
 // Limits and "This computer" of the Console. Mount in a dedicated slot under
-// #console-shell with renderHealth(slot, {view, frame, now, act, refreshLimits}).
-// Pass update(frame, now) on snapshot changes, vitals(eventData, receivedAt) on
-// existing parsed vitals events and tick(now) from the shared clock. Times are
-// epoch ms. Destroy on leaving the view. Only supply callbacks the controller
-// supports: act(capability, button) carries an action out with one press and
-// resolves with its receipt, and
-// refreshLimits(button, status) asks the engines for their limits. Both can
-// return promises.
+// #console-shell with renderHealth(slot, {view, frame, now, press, show}).
+// Pass update(frame, now) on snapshot changes, vitals(reading, now) on a new
+// reading of this computer and tick(now) from the shared clock. Times are epoch
+// ms. Destroy on leaving the view. press(button, place, action, fields) carries a
+// button out, show(section, detail) opens another section; both may be missing.
 import { engineName, modelName, engineMark } from "./console-engines.js";
 
 const percent = value => Number.isFinite(value) && value >= 0 && value <= 100;
@@ -146,32 +143,22 @@ function providerData(frame, provider, now) {
   quotas.sort((a, b) => Number(!!b.dispatch) - Number(!!a.dispatch));
   const worker = frame.workers?.find(w => w.provider === provider), facts = worker?.facts || {};
   const accounts = quotas.map(q => account(q, quotas.length > 1, now)), main = frame.marshal;
-  // The Marshal projection is provider-level. Never lend it to a missing
-  // account window or use another home's readings for dispatch.
-  if (!accounts.length && main?.provider === provider) {
-    const quota = {provider, asOf: new Date(now).toISOString(), stale: frame.console?.status?.limitsStale, rows: []};
-    for (const [name, pct, resets] of [["5h", main.limit5hPct, main.limit5hResets], ["weekly", main.weeklyPct, main.weeklyResets]]) {
-      if (!percent(pct)) continue;
-      const next = resets?.find(r => Date.parse(r.at) > now) || resets?.[0];
-      quota.rows.push({label: name, percentLeft: pct, resetsAt: next?.at, source: "Marshal"});
-    }
-    if (quota.rows.length) accounts.push(account(quota, false, now));
-  }
-  const till = Date.parse(facts.verifiedTill), at = Date.parse(facts.verifiedAt);
+  const at = Date.parse(facts.verifiedAt);
   // An engine with a reading is here, whatever the last look for its program said.
   const told = accounts.some(a => a.rows.length);
   const missing = accounts.length > 0 && accounts.every(a => a.kind === "absent") || worker?.installed === false && !told;
-  const signedOut = !missing && worker?.signedIn === false && !told;
+  const signedOut = !missing && worker?.signedIn === false && facts.signIn !== "unknown" && !told;
   if (signedOut) for (const a of accounts) [a.kind, a.says] = ["signin", "Not signed in"];
   return {
     provider, missing, accounts, active: main?.provider === provider && !!main.inUse,
     kind: signedOut ? "signin" : accounts.find(a => ["room", "low"].includes(a.kind))?.kind || accounts[0]?.kind || "unknown",
     facts: [
-      join("Program", label(facts.installation) || (worker?.installed ? "installed" : "unknown"), label(facts.version)),
-      join("Sign-in", label(facts.signIn) || (worker?.signedIn ? "signed in" : "unknown"), label(facts.authSource)),
-      join("Checked by Marshal", Number.isFinite(at) && clock(at, now), Number.isFinite(till) ? (till > now ? "holds until " + clock(till, now) : "too old, check it again") : !Number.isFinite(at) && "not yet"),
+      join("Program", label(facts.installation) || "not known", label(facts.version)),
+      facts.adapter && join("Connection", label(facts.adapter)),
+      join("Sign-in", /^unknown$/.test(facts.signIn || "unknown") ? "not known" : label(facts.signIn)),
+      join("Checked by Marshal", Number.isFinite(at) ? clock(at, now) : "not yet"),
       ...accounts.flatMap(a => a.rows.map(r => r.source))
-    ]
+    ].filter(Boolean)
   };
 }
 
@@ -223,47 +210,29 @@ function press(text, run, className = "cv-act") {
   return button;
 }
 
-const actions = new Map([
-  ["team/provider.signin.start", "Show how to sign in"],
-  ["team/provider.verify", "Check it again"],
-  ["team/provider.route-around", "Give its tasks to others"]
-]);
-
-function engineRow(provider, act, answered) {
+function engineRow(provider, act, show) {
   const el = node("section", "ch-engine"), head = node("div", "ch-head"), mark = node("i"), name = node("h2", "ch-name", engineName(label(provider)) || "Engine");
   const badge = node("span", "ch-badge"), says = node("span", "ch-says"), word = node("span"), back = node("span", "ch-time");
-  const body = node("div", "ch-accounts"), acts = node("div", "ch-acts"), how = node("div", "ch-how"), more = node("div", "ch-more");
+  const body = node("div", "ch-accounts"), acts = node("div", "ch-acts"), more = node("div", "ch-more");
   el.setAttribute("aria-label", name.textContent);
   says.append(word, back);
   head.append(mark, name, badge, says);
-  more.hidden = how.hidden = true;
-  how.setAttribute("role", "status");
-  el.append(head, body, acts, how, more);
-  const controls = new Map();
+  more.hidden = true;
+  el.append(head, body, acts, more);
   const open = press("Details", button => {
     more.hidden = !more.hidden;
     button.setAttribute("aria-expanded", String(!more.hidden));
   }, "cv-act quiet");
   open.setAttribute("aria-expanded", "false");
+  const check = act && press("Check it again", button => act(button, "team", "check", {engine: provider}));
+  const team = show && press("Sign in under Team", () => show("team", provider), "cv-act first");
+  if (team) acts.append(team);
+  if (check) {
+    check.setAttribute("aria-label", "Check it again: " + name.textContent);
+    acts.append(check);
+  }
   acts.append(open);
   let groups = [], data, look = null;
-
-  // How to sign in is answered here, under the button, and stays until the
-  // engine is signed in or the button is pressed again. The words are the
-  // server's.
-  async function signIn(cap, button) {
-    if (!how.hidden) return answer("");
-    const receipt = await act(cap, button);
-    if (receipt?.status === "applied" && typeof receipt.result === "string") {
-      answer(receipt.result);
-      answered?.(); // Not said a second time under the page.
-    }
-  }
-  function answer(text) {
-    how.hidden = !text;
-    controls.get("team/provider.signin.start")?.button.setAttribute("aria-expanded", String(!!text));
-    how.replaceChildren(...text ? [node("p", "", text)] : []);
-  }
 
   function tick(now) {
     const first = data.accounts.length === 1 && data.accounts[0];
@@ -306,29 +275,15 @@ function engineRow(provider, act, answered) {
       setText(g.note, a.kind === "signin" ? "It gets no task until you sign in to it once." :
         join(a.next && "The next one to be full again.", a.credits, !a.rows.length && a.kind !== "absent" && "It has not said what is left."));
     });
-    if (data.kind !== "signin" && !how.hidden) answer("");
     const facts = data.facts;
     if (more.children.length !== facts.length) more.replaceChildren(...facts.map(() => node("p")));
     facts.forEach((text, i) => setText(more.children[i], text));
-    if (act) {
-      const caps = frame.settingsActions?.capabilities || [];
-      for (const [op, text] of actions) {
-        const cap = caps.find(c => c.op === op && c.target?.kind === "team" && c.target.id === provider), old = controls.get(op);
-        if (old && cap) old.cap = cap;
-        else if (old) {
-          old.button.remove();
-          controls.delete(op);
-        } else if (cap) {
-          const control = {cap};
-          control.button = press(text, button => op.endsWith("signin.start") ? signIn(control.cap, button) : act(control.cap, button), op.endsWith("signin.start") ? "cv-act first" : "cv-act");
-          if (op.endsWith("signin.start")) control.button.setAttribute("aria-expanded", String(!how.hidden));
-          control.button.setAttribute("aria-label", join(text, name.textContent));
-          controls.set(op, control);
-        }
-      }
-      // Details stays last, whichever action came late.
-      const wanted = [...[...actions.keys()].map(op => controls.get(op)?.button).filter(Boolean), open];
-      if (wanted.length !== acts.children.length || wanted.some((b, i) => acts.children[i] !== b)) acts.replaceChildren(...wanted);
+    if (team) team.hidden = data.kind !== "signin";
+    if (check) {
+      const worker = frame.workers?.find(w => w.provider === provider);
+      check.hidden = !worker || !frame.places?.team?.can?.check;
+      check.disabled = !!(worker?.checking || worker?.signing);
+      setText(check, worker?.checking ? "Looking…" : "Check it again");
     }
     tick(now);
     return data;
@@ -350,18 +305,19 @@ function limitsSay(all) {
 
 // What Marshal does at a limit.
 function atLimit(frame) {
-  return "Marshal starts nothing on an engine that is at its limit and moves no task by itself. The task waits, and you give it to another engine with one press in Tasks.";
+  return "Marshal moves no work by itself. An engine at its limit says so in its answer; choose another one under the message box or in Tasks.";
 }
 
-function limitsPanel(root, act, refreshLimits, answered) {
+function limitsPanel(root, act, show) {
   const top = node("div", "ch-top"), title = node("h1", "", "Limits"), read = node("div", "ch-read"), status = node("span", "ch-feedback"), updated = node("span");
   const says = node("p", "cv-says"), engines = node("div", "ch-engines"), absent = node("p", "ch-absent");
   const none = node("div", "cv-none"), rule = node("section", "ch-rule"), ruleText = node("p");
   status.setAttribute("role", "status");
   read.append(updated);
-  if (refreshLimits) read.append(press("Refresh limits", button => refreshLimits(button, status)));
+  const again = act && press("Refresh limits", button => act(button, "limits", "refresh"));
+  if (again) read.append(again);
   top.append(title, read);
-  none.append(node("b", "", "No engine reported yet."), node("p", "", "As soon as Marshal finds Claude, Codex, Antigravity or OpenCode on this computer, what is left of each stands here."));
+  none.append(node("b", "", "No engine reported yet."), node("p", "", "As soon as Marshal finds Claude, Codex or Antigravity on this computer, what is left of each stands here."));
   rule.append(node("h2", "", "At a limit"), ruleText);
   root.append(top, says, status, none, engines, rule, absent);
   const rows = new Map();
@@ -369,6 +325,12 @@ function limitsPanel(root, act, refreshLimits, answered) {
   function update(frame, now) {
     last = frame;
     lastAt = now;
+    const place = frame.places?.limits || {};
+    if (again) {
+      again.hidden = !place.ready;
+      again.disabled = !!place.reading;
+    }
+    setText(status, place.reading ? "Asking the engines…" : place.trouble || "");
     let newest = -Infinity;
     for (const quota of frame.limits || []) {
       const at = Date.parse(quota.readAt);
@@ -378,7 +340,7 @@ function limitsPanel(root, act, refreshLimits, answered) {
     const names = [...new Set([frame.marshal?.provider, ...(frame.workers || []).map(w => w.provider), ...(frame.limits || []).map(q => q.provider)].filter(Boolean))];
     const all = names.map(provider => {
       const data = providerData(frame, provider, now);
-      return data.missing ? data : (rows.get(provider) || rows.set(provider, engineRow(provider, act, answered)).get(provider)).update(frame, now);
+      return data.missing ? data : (rows.get(provider) || rows.set(provider, engineRow(provider, act, show)).get(provider)).update(frame, now);
     });
     const shown = all.filter(d => !d.missing).map(d => d.provider);
     for (const [name] of rows) if (!shown.includes(name)) rows.delete(name);
@@ -425,7 +387,7 @@ function gauge(metric) {
     el,
     draw(current, samples, now) {
       const at = current[metric.key], is = metric.valid(at);
-      const hot = metric.key === "tempC" && !!current.thermalGuard || metric.key === "diskPct" && !!current.lowDisk;
+      const hot = metric.key === "tempC" && !!current.thermalGuard || metric.key === "memPct" && !!current.lowMemory || metric.key === "diskPct" && !!current.lowDisk;
       el.setAttribute("data-state", !is ? "unknown" : hot ? "low" : "ok");
       setText(value, is ? at + metric.unit : "Unknown");
       const size = metric.size && space(current[metric.size]);
@@ -464,99 +426,60 @@ function gauge(metric) {
   };
 }
 
-function hostSay(current, top, any) {
-  if (!any && !current.mcpFailed) return "Marshal has no reading of this computer yet.";
-  const cap = known(current.thermalCap) && current.thermalCap > 0 && current.thermalCap;
+function hostSay(current, any) {
+  if (!any) return current.trouble || "Marshal has no reading of this computer yet.";
   return [
-    current.thermalGuard && "It runs hot. " + (cap ? "Marshal starts no more than " + cap + (cap === 1 ? " worker" : " workers") + " until it cools." : "Marshal may start fewer workers until it cools."),
+    current.thermalGuard && "It runs hot. Give it a pause before the next worker starts.",
+    current.lowMemory && "Little memory is free. Another worker would slow everything down.",
     current.lowDisk && "The disk is nearly full. Free some space before the next build.",
-    current.mcpFailed && "Marshal lost the connection to its own tools.",
-    !current.thermalGuard && !current.lowDisk && !current.mcpFailed && "Nothing here holds the work back."
+    !current.thermalGuard && !current.lowMemory && !current.lowDisk && "Nothing here holds the work back."
   ].filter(Boolean).join(" ");
 }
 
-function hostPanel(root, act) {
+function hostPanel(root, act, show) {
   const says = node("p", "cv-says"), work = node("p", "ch-work"), list = node("ul", "ch-gauges"), source = node("p", "ch-source");
-  const about = node("p", "ch-source"), fault = node("p", "ch-work");
-  const news = node("div", "ch-news"), mend = node("div", "ch-news");
-  const buttons = {}, offered = {};
-  // A button of the server's own offer: there while it is offered, and in the
-  // same place with every new frame.
-  function offerButton(op, holder, wanted, words) {
-    const cap = offered[op] = act && wanted && offers.find(c => c.op === op && c.token);
-    if (!cap) {
-      buttons[op]?.remove();
-      delete buttons[op];
-      return;
-    }
-    if (!buttons[op]) holder.append(buttons[op] = press("", button => act(offered[op], button), "cv-act first"));
-    setText(buttons[op], words(cap));
-  }
+  const about = node("p", "ch-source"), news = node("div", "ch-news");
+  const more = show && press("See what is new", () => show("report"), "cv-act first");
   const gauges = metrics.map(gauge);
   list.append(...gauges.map(g => g.el));
-  root.append(node("h1", "", "This computer"), says, fault, mend, work, list, source, news);
+  root.append(node("h1", "", "This computer"), says, work, list, source, news);
   news.append(about);
-  let samples = [], current = {}, top = {}, offers = [], lastAt = -Infinity;
+  if (more) news.append(more);
+  let samples = [], current = {}, frame = {}, lastAt = -Infinity;
   function draw(now) {
     // The point just before the two minutes stays, so the line enters from the edge.
     while (samples.length > 1 && now - samples[1].at > windowMs) samples.shift();
     const any = metrics.some(m => m.valid(current[m.key]));
-    setText(says, hostSay(current, top, any));
+    setText(says, hostSay(current, any));
     list.hidden = !any; // Without a reading there is nothing to draw.
-    root.setAttribute("data-state", current.thermalGuard || current.lowDisk || current.mcpFailed ? "low" : "ok");
-    setText(fault, current.mcpFailed && current.mcpFailure || "");
-    fault.hidden = !fault.textContent;
-    const own = top.version && "Marshal " + top.version;
-    setText(about, current.updateAvailable ? "Marshal " + current.updateAvailable.replace(/^v/, "") + " is available." + (own ? " You have " + top.version + "." : "") : own ? own + "." : "");
-    // The offer holds the release it was made for; its button goes with it.
-    offerButton("team/update.install", news, current.updateAvailable, cap => "Install " + (cap.values?.[0] || current.updateAvailable).replace(/^v/, ""));
-    offerButton("team/tools.reconnect", mend, current.mcpFailed, () => "Connect again");
-    mend.hidden = !mend.firstChild;
-    const jobs = [known(top.workers) && top.workers + (top.workers === 1 ? " worker" : " workers") + " building",
-      known(top.reviewing) && top.reviewing > 0 && top.reviewing + " reviewing"].filter(Boolean).join(", ");
-    setText(work, jobs && jobs + ".");
+    root.setAttribute("data-state", current.thermalGuard || current.lowMemory || current.lowDisk ? "low" : "ok");
+    const {version, update} = frame.places?.install || {};
+    setText(about, update?.newer ? "Marshal " + update.version + " is available." + (version ? " You have " + version + "." : "") : version ? "Marshal " + version + "." : "");
+    if (more) more.hidden = !update?.newer;
+    const jobs = (frame.places?.work?.jobs || []).filter(j => j.state === "running"), builds = jobs.filter(j => j.kind === "build").length, reviews = jobs.filter(j => j.kind === "review").length;
+    setText(work, [builds && builds + (builds === 1 ? " worker builds" : " workers build"), reviews && reviews + (reviews === 1 ? " reviews" : " review")].filter(Boolean).join(", ") + (builds || reviews ? "." : ""));
     for (const g of gauges) g.draw(current, samples, now);
-    setText(source, any && Number.isFinite(lastAt) ? "Measured " + new Date(lastAt).toTimeString().slice(0, 8) : "");
+    setText(source, any && Number.isFinite(lastAt) ? join("Measured " + new Date(lastAt).toTimeString().slice(0, 8), label(current.source)) : "");
   }
-  function record(data, at, now) {
-    if (Number.isFinite(at) && at <= now && at > lastAt) {
-      lastAt = at;
-      samples.push({at, cpuPct: data.cpuPct, memPct: data.memPct, tempC: data.tempC});
-      samples = samples.slice(-120);
-    }
+  // Every reading brings those of the last two minutes with it.
+  function take(system, now) {
+    const at = Date.parse(system?.at);
+    if (at < lastAt) return draw(now); // The open page has asked since.
+    current = system || {};
+    lastAt = Number.isFinite(at) ? at : -Infinity;
+    samples = (current.history || []).map(s => ({...s, at: Date.parse(s.at)}));
     draw(now);
   }
   return {
-    update(frame, now) {
-      const at = Date.parse(frame.now);
-      top = frame.top || {};
-      offers = frame.settingsActions?.capabilities || [];
-      // What the server watched before this view was open comes first.
-      const first = samples.length ? samples[0].at : at;
-      samples = (frame.system?.history || []).map(s => ({...s, at: Date.parse(s.at)})).filter(s => s.at < first).concat(samples);
-      if (at < lastAt) {
-        // Frame timestamps have second precision. Retain a newer event's
-        // gauges but still accept guard and disk flags from the frame.
-        const {cpuPct, memPct, diskPct, tempC, memory, disk} = current;
-        current = {...frame.system, cpuPct, memPct, diskPct, tempC, memory, disk};
-        return draw(now);
-      }
-      current = frame.system || {};
-      record(current, at, now);
-    },
-    vitals(data, at) {
-      if (!Number.isFinite(at) || at <= lastAt) return;
-      const {cpuPct, memPct, tempC, diskPct, memory, disk} = data;
-      current = {...current, cpuPct, memPct, tempC, diskPct, memory, disk};
-      record(current, at, at);
-    },
+    update(next, now) { frame = next; take(next.system, now); },
+    vitals(reading, now) { take(reading, now); },
     tick(now) { if (samples.length > 1) draw(now); }
   };
 }
 
-export function renderHealth(slot, {view, frame, now = Date.now(), act, answered, refreshLimits}) {
+export function renderHealth(slot, {view, frame, now = Date.now(), press: act, show}) {
   const root = node("div", "cv ch-view");
-  const panel = view === "host" ? hostPanel(root, act) : limitsPanel(root, act, refreshLimits, answered);
+  const panel = view === "host" ? hostPanel(root, act, show) : limitsPanel(root, act, show);
   let closed = false;
   slot.replaceChildren(root);
   panel.update(frame, now);

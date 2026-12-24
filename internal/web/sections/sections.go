@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/web/sections/activity"
 	"github.com/Zen1th53/marshal/internal/web/sections/architecture"
 	"github.com/Zen1th53/marshal/internal/web/sections/auto"
+	"github.com/Zen1th53/marshal/internal/web/sections/computer"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
 	"github.com/Zen1th53/marshal/internal/web/sections/limits"
 	"github.com/Zen1th53/marshal/internal/web/sections/logs"
@@ -84,6 +86,9 @@ type Needs struct {
 	Memory       memory.Needs
 	Install      report.Needs
 	Logs         logs.Needs
+	Limits       limits.Needs
+	Team         team.Needs
+	Computer     computer.Needs
 	Browsers     Browsers
 
 	// The needs of the conversation under their earlier names. One that is set
@@ -172,6 +177,9 @@ type Pages struct {
 	memory   *memory.Page
 	install  *report.Page
 	logs     *logs.Page
+	limits   *limits.Page
+	team     *team.Page
+	computer *computer.Page
 	places   map[string]page
 
 	ctx context.Context
@@ -181,13 +189,15 @@ type Pages struct {
 // New makes the pages.
 func New(needs Needs) *Pages {
 	p := &Pages{chat: conversation.New(needs.joined()), settings: settings.New(needs.Settings), memory: memory.New(needs.Memory),
-		install: report.New(needs.Install), logs: logs.New(needs.Logs)}
+		install: report.New(needs.Install), logs: logs.New(needs.Logs),
+		limits: limits.New(needs.Limits), team: team.New(needs.Team), computer: computer.New(needs.Computer)}
 	p.work = tasks.New(needs.Work, func() tasks.With {
 		engine, model, effort := p.chat.Leads()
 		return tasks.With{Engine: engine, Model: model, Effort: effort}
 	})
 	p.plan = architecture.New(needs.Map, p.chat.About)
-	p.places = map[string]page{"settings": p.settings, "work": p.work, "map": p.plan, "memory": p.memory, "install": p.install, "logs": p.logs}
+	p.places = map[string]page{"settings": p.settings, "work": p.work, "map": p.plan, "memory": p.memory, "install": p.install, "logs": p.logs,
+		"limits": p.limits, "team": p.team, "computer": p.computer}
 	p.ctx, p.end = context.WithCancel(context.Background())
 	return p
 }
@@ -198,11 +208,25 @@ func (p *Pages) Begin(changed func()) {
 	p.chat.AfterReply(func() {
 		p.memory.Again()
 		p.logs.Look()
+		p.limits.Again()
+	})
+	// A reply or a job spends from the limits; a sign-in brings models and limits.
+	p.work.AfterJob(p.limits.Again)
+	p.team.AfterChange(func() {
+		p.chat.Again()
+		p.limits.Again()
 	})
 	p.settings.AfterChange(p.chat.Again)
+	// What a reply calls has to be there before the first reply.
+	first := []string{"limits", "memory", "logs"}
+	for _, name := range first {
+		p.places[name].Begin(p.ctx, changed)
+	}
 	p.chat.Begin(changed)
-	for _, one := range p.places {
-		one.Begin(p.ctx, changed)
+	for name, one := range p.places {
+		if !slices.Contains(first, name) {
+			one.Begin(p.ctx, changed)
+		}
 	}
 }
 
@@ -267,16 +291,22 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	if look != nil {
 		actions["console"] = p.settings.StatusLine()
 	}
+	now := time.Now()
+	console := frame["console"].(fields)
+	if leads, _ := frame["marshal"].(fields)["provider"].(string); leads != "" {
+		console["status"].(fields)["limits"] = p.limits.Line(leads, now)
+	}
 	rest := fields{
-		"v": 1, "now": time.Now().UTC().Format(time.RFC3339Nano), "screen": "ready",
+		"v": 1, "now": now.UTC().Format(time.RFC3339Nano), "screen": "ready",
 		"places": places, "look": look,
 		"settings":        fields{"revision": 0, "rows": none, "changes": none, "engines": engines},
 		"settingsActions": actions,
 		"plan":            fields{"stages": none, "total": 0, "done": 0},
-		"lanes":           fields{"items": none},
+		"lanes":           fields{"items": p.work.Lanes(now)},
 		"steps":           fields{"items": none},
-		"system":          fields{},
-		"tasks":           none, "limits": none, "workers": none, "approvals": none,
+		"system":          p.computer.System(),
+		"tasks":           none, "limits": p.limits.Accounts(now), "approvals": none,
+		"workers":  p.team.Workers(func(engine string) int { return p.limits.Left(engine, now) }),
 		"requests": none, "activity": p.logs.Activity(), "keys": none,
 		"paused": nil, "waiting": nil,
 	}

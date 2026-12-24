@@ -1,0 +1,274 @@
+package limits
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+const freshFor = 30 * time.Minute // after that a reading is called old
+
+type fields = map[string]any
+
+// Page keeps what was read last. An engine that is not in a later answer keeps
+// its last reading, with its age.
+type Page struct {
+	needs   Needs
+	ctx     context.Context
+	changed func()
+	running sync.WaitGroup
+
+	mu             sync.Mutex
+	accounts       []Account
+	reading, again bool
+	trouble        string
+}
+
+// New makes the page.
+func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}} }
+
+// Begin reads the limits once.
+func (p *Page) Begin(ctx context.Context, changed func()) {
+	p.ctx, p.changed = ctx, changed
+	p.Again()
+}
+
+// Wait returns when nothing of the page runs any more.
+func (p *Page) Wait() { p.running.Wait() }
+
+// Again reads the limits beside the page, once at a time.
+func (p *Page) Again() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.needs.Limits == nil || p.ctx.Err() != nil {
+		return
+	}
+	if p.reading {
+		p.again = true
+		return
+	}
+	p.reading = true
+	p.running.Add(1)
+	go func() {
+		defer p.running.Done()
+		for more := true; more; {
+			accounts, err := p.needs.Limits(p.ctx)
+			p.mu.Lock()
+			p.take(accounts, err, time.Now())
+			more = p.again && p.ctx.Err() == nil
+			p.again, p.reading = false, more
+			p.mu.Unlock()
+			p.changed()
+		}
+	}()
+	go p.changed()
+}
+
+// take needs mu.
+func (p *Page) take(accounts []Account, err error, now time.Time) {
+	p.trouble = ""
+	if err != nil {
+		p.trouble = strings.ReplaceAll(err.Error(), "\n", " ")
+	}
+	for _, a := range accounts {
+		if a.Read.IsZero() {
+			a.Read = now
+		}
+		at := slices.IndexFunc(p.accounts, func(b Account) bool { return b.Engine == a.Engine && b.Name == a.Name })
+		switch {
+		case at < 0:
+			p.accounts = append(p.accounts, a)
+		case len(a.Spans) == 0 && a.Why != "":
+			// It could not be read now: the last figures stay, with their age.
+			p.accounts[at].Why = a.Why
+		default:
+			p.accounts[at] = a
+		}
+	}
+}
+
+// span names the two usual windows as the page knows them.
+func (s Span) label() string {
+	name := strings.ToLower(s.Name)
+	switch {
+	case s.Length == 5*time.Hour, s.Length == 0 && strings.HasPrefix(name, "5h"):
+		return "5h"
+	case s.Length == 7*24*time.Hour, s.Length == 0 && strings.HasPrefix(name, "week"):
+		return "weekly"
+	}
+	return s.Name
+}
+
+func (s Span) left() float64 { return min(max(100-s.Used, 0), 100) }
+
+// state is whether the account has room, and when it has room again.
+func (a Account) state(now time.Time) fields {
+	room := fields{"state": "room", "name": a.Name}
+	var back time.Time
+	known, out := false, false
+	for _, s := range a.Spans {
+		if s.Model != "" || !s.Resets.IsZero() && !s.Resets.After(now) {
+			continue
+		}
+		known = true
+		if s.left() == 0 {
+			out = true
+			if s.Resets.After(back) {
+				back = s.Resets
+			}
+		}
+	}
+	if !known {
+		return fields{"state": "unknown", "name": a.Name}
+	}
+	if out {
+		room["state"] = "limited"
+		if !back.IsZero() {
+			room["returnsAt"] = back.UTC().Format(time.RFC3339)
+		}
+	}
+	return room
+}
+
+// Accounts are the readings in the form the page draws.
+func (p *Page) Accounts(now time.Time) []any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := []any{}
+	for _, a := range p.accounts {
+		read := a.Read.UTC().Format(time.RFC3339)
+		one := fields{"provider": a.Engine, "plan": a.Plan, "dispatch": a.InUse, "asOf": read, "readAt": read,
+			"freshForSec": int(freshFor.Seconds()), "from": a.Source, "room": a.state(now)}
+		if strings.Contains(a.Name, "@") {
+			one["email"] = a.Name
+		} else {
+			one["label"] = a.Name
+		}
+		if a.Why != "" {
+			one["err"] = a.Why
+		}
+		tight, rows := -1, []fields{}
+		for i, s := range a.Spans {
+			if s.Model == "" && (tight < 0 || s.left() < a.Spans[tight].left()) {
+				tight = i
+			}
+		}
+		for i, s := range a.Spans {
+			row := fields{"label": s.label(), "percentLeft": s.left(), "source": a.Source, "drives": i == tight}
+			if s.Model != "" {
+				row["family"], row["otherModel"] = s.Model, true
+			}
+			if !s.Resets.IsZero() {
+				row["resetsAt"] = s.Resets.UTC().Format(time.RFC3339)
+			}
+			rows = append(rows, row)
+		}
+		one["rows"] = rows
+		out = append(out, one)
+	}
+	return out
+}
+
+// Line is what the status line says of an engine's limits; nil when nothing is
+// known. It is the account in use, or the only one.
+func (p *Page) Line(engine string, now time.Time) any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	at := slices.IndexFunc(p.accounts, func(a Account) bool { return a.Engine == engine && a.InUse })
+	if at < 0 {
+		at = slices.IndexFunc(p.accounts, func(a Account) bool { return a.Engine == engine })
+	}
+	if at < 0 {
+		return nil
+	}
+	a := p.accounts[at]
+	out, full, brief := fields{"stale": a.Why != "" || now.Sub(a.Read) >= freshFor}, []string{}, []string{}
+	most, tight := -1.0, ""
+	for _, name := range []struct{ label, short, reset string }{{"5h", "5h", "reset5h"}, {"weekly", "wk", "resetWk"}} {
+		i := slices.IndexFunc(a.Spans, func(s Span) bool { return s.label() == name.label && s.Model == "" })
+		if i < 0 {
+			continue
+		}
+		s := a.Spans[i]
+		text := fmt.Sprintf("%s %d%% used", name.short, int(math.Floor(100-s.left())))
+		brief = append(brief, text)
+		if s.Used > most {
+			most, tight = s.Used, text
+		}
+		if !s.Resets.IsZero() {
+			out[name.reset] = s.Resets.UTC().Format(time.RFC3339)
+			text += " (" + until(s.Resets, now) + ")"
+		}
+		full = append(full, text)
+	}
+	if len(full) == 0 {
+		return nil
+	}
+	out["full"], out["medium"], out["short"] = strings.Join(full, " · "), strings.Join(brief, " · "), tight
+	return out
+}
+
+// until is a countdown as the status line moves it on: whole units, rounded down.
+func until(end, now time.Time) string {
+	left := end.Unix() - now.Unix()
+	days, hours, minutes := left/86400, left%86400/3600, left%3600/60
+	switch {
+	case left <= 0:
+		return "now"
+	case days > 0 && hours > 0:
+		return fmt.Sprintf("%dd%dh", days, hours)
+	case days > 0:
+		return fmt.Sprintf("%dd", days)
+	case hours > 0 && minutes > 0:
+		return fmt.Sprintf("%dh%02dm", hours, minutes)
+	case hours > 0:
+		return fmt.Sprintf("%dh", hours)
+	case minutes > 0:
+		return fmt.Sprintf("%dm", minutes)
+	}
+	return "<1m"
+}
+
+// Left is the least percentage that an engine has left; -1 is not known.
+func (p *Page) Left(engine string, now time.Time) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	best := -1.0
+	for _, a := range p.accounts {
+		if a.Engine != engine || now.Sub(a.Read) >= freshFor {
+			continue
+		}
+		least := -1.0
+		for _, s := range a.Spans {
+			if s.Model == "" && (s.Resets.IsZero() || s.Resets.After(now)) && (least < 0 || s.left() < least) {
+				least = s.left()
+			}
+		}
+		best = max(best, least)
+	}
+	return int(math.Floor(best))
+}
+
+// Frame says whether the page is connected and what is being done.
+func (p *Page) Frame() any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return fields{"ready": p.needs.Limits != nil, "reading": p.reading, "trouble": p.trouble}
+}
+
+// Read has nothing more to tell than the frame.
+func (p *Page) Read(func(string) string) any { return nil }
+
+// Do carries out the one press of the page.
+func (p *Page) Do(action string, _ json.RawMessage) any {
+	if action != "refresh" || p.needs.Limits == nil {
+		return fields{"status": "refused", "text": "This is not offered here."}
+	}
+	p.Again()
+	return fields{"status": "done"}
+}

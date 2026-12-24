@@ -18,6 +18,7 @@ type Page struct {
 	ctx     context.Context
 	changed func()
 	leads   func() With // the engine of the open conversation
+	after   func()
 	running sync.WaitGroup
 
 	mu             sync.Mutex
@@ -35,8 +36,11 @@ type Page struct {
 
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
-	return &Page{needs: needs, leads: leads, changed: func() {}, busy: map[string]bool{}}
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, busy: map[string]bool{}}
 }
+
+// AfterJob is called at the end of every job.
+func (p *Page) AfterJob(call func()) { p.after = call }
 
 // Begin reads what there is.
 func (p *Page) Begin(ctx context.Context, changed func()) {
@@ -186,6 +190,7 @@ func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
 		p.mu.Unlock()
 		p.changed()
 		p.Again()
+		p.after()
 	}()
 	p.changed()
 }
@@ -201,6 +206,20 @@ func (p *Page) Running() (jobs int, asks bool) {
 		}
 	}
 	return jobs, asks
+}
+
+// Lanes are the engines that build or review now, and what.
+func (p *Page) Lanes(now time.Time) []any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := []any{}
+	for _, j := range p.jobs {
+		if j.state == "running" && j.kind != "plan" {
+			out = append(out, map[string]any{"name": j.id, "provider": j.with.Engine, "model": j.with.Model, "effort": j.with.Effort, "task": j.title,
+				"run": j.run, "reviewing": j.kind == "review", "elapsedSec": int(now.Sub(j.started).Seconds())})
+		}
+	}
+	return out
 }
 
 // Frame is what the page draws. Reports, reviews and changes are read on their own.
