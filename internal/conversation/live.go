@@ -22,6 +22,14 @@ func (live *running) wrote(question, words string) {
 	live.words[question] = words
 }
 
+// byUser reports whether the user pressed Stop. A turn also ends when Marshal or the
+// window that sent the message is closed.
+func (live *running) byUser() bool {
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	return live.held
+}
+
 func (live *running) noteAsked(q Question) {
 	live.mu.Lock()
 	defer live.mu.Unlock()

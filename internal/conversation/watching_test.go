@@ -73,7 +73,9 @@ func TestWatchTellsWhatTheOtherWindowStarted(t *testing.T) {
 			t.Fatal("the started turn cannot be followed")
 		}
 		waits := News{Kind: NewsAsked, Conversation: id, Turn: turn, Question: asked}
-		if n := news(window); !reflect.DeepEqual(n, waits) {
+		n := news(window)
+		waits.Question.At = n.Question.At // the same from now on
+		if n.Question.At.IsZero() || !reflect.DeepEqual(n, waits) {
 			t.Fatalf("asked: %+v", n)
 		}
 		// A refused message is no news, and a window opened now learns what waits.

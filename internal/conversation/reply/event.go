@@ -112,6 +112,7 @@ type Question struct {
 	ID      string
 	Text    string
 	Reason  string
+	At      time.Time // when it came
 	Choices []Choice
 }
 

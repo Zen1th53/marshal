@@ -265,10 +265,7 @@ func (h *Head) holdAfter(live *running, last Event) {
 	if live.queued && !live.kept {
 		h.line.Back(live.conversation, true)
 	}
-	live.mu.Lock()
-	held := live.held
-	live.mu.Unlock()
-	if last.Kind == Failed && !live.free || last.Stopped && !held {
+	if last.Kind == Failed && !live.free || last.Stopped && !live.byUser() {
 		_ = h.line.Hold(live.conversation, true)
 	}
 }

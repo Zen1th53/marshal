@@ -69,7 +69,7 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 					ID: ev.Activity.ID, Title: ev.Activity.Title, State: toReplyState[ev.Activity.State],
 					Output: ev.Activity.Output, Cut: ev.Activity.Cut, Took: ev.Activity.Took,
 				},
-				Question: reply.Question{ID: ev.Question.ID, Text: ev.Question.Text, Reason: ev.Question.Reason, Choices: convert(ev.Question.Choices, toReplyChoice)},
+				Question: reply.Question{ID: ev.Question.ID, Text: ev.Question.Text, Reason: ev.Question.Reason, At: time.Now(), Choices: convert(ev.Question.Choices, toReplyChoice)},
 				Facts: reply.Facts{
 					Engine: ev.Facts.Engine, Model: ev.Facts.Model,
 					TokensIn: ev.Facts.TokensIn, TokensOut: ev.Facts.TokensOut, Duration: ev.Facts.Duration,
@@ -115,7 +115,7 @@ func added(a reply.Addition) *Added {
 }
 
 func question(q reply.Question) Question {
-	return Question{ID: q.ID, Text: q.Text, Reason: q.Reason, Choices: convert(q.Choices, fromReplyChoice)}
+	return Question{ID: q.ID, Text: q.Text, Reason: q.Reason, At: q.At, Choices: convert(q.Choices, fromReplyChoice)}
 }
 
 func convertParts(parts []reply.Part, given func(question string) (answer, words string)) []Part {

@@ -273,3 +273,55 @@ func TestSignInIsToldWithTheFailure(t *testing.T) {
 		}
 	}
 }
+
+// Every window hears when a question was asked, however late it looks, and the
+// engine and the model have their titles before the engine names itself.
+func TestTimeOfAQuestionAndTitles(t *testing.T) {
+	for _, question := range []Event{
+		{Kind: Asked, Question: Question{ID: "q", Text: "Go on?", Choices: []Choice{{ID: "stop", Label: "No"}}}},
+		{Kind: Failed, Text: "Limit.", Limit: &Limit{}},
+	} {
+		engine, cancelled := scripted(), make(chan struct{})
+		engine.Cancel = func(Session) error { close(cancelled); return nil }
+		engine.Send = func(context.Context, Session, EngineMessage) <-chan Event {
+			out := make(chan Event, 2)
+			out <- question
+			go func() {
+				defer close(out)
+				<-cancelled
+				out <- Event{Kind: Finished}
+			}()
+			return out
+		}
+		h := connected(Needs{Engine: engine, Store: memoryStore(), Titles: func(engine, model string) (string, string) {
+			return map[string]string{"claude": "Claude Code"}[engine], map[string]string{"haiku": "Haiku 5.5"}[model]
+		}})
+		before := time.Now()
+		events := h.Take(context.Background(), Message{Text: "one", Engine: "claude", Model: "haiku"})
+		all := until(t, events, Asked)
+		first := all[len(all)-1]
+		id, asked := first.Conversation, first.Question.At
+		if asked.Before(before) || asked.After(time.Now()) {
+			t.Fatalf("asked at %v", asked)
+		}
+		ctx, end := context.WithCancel(context.Background())
+		follow, _ := h.Follow(ctx, id)
+		late := until(t, follow, Asked)
+		if at := late[len(late)-1].Question.At; !at.Equal(asked) {
+			t.Fatalf("a late window hears %v, not %v", at, asked)
+		}
+		for n := range h.Watch(ctx) {
+			if n.Kind == NewsAsked {
+				if !n.Question.At.Equal(asked) {
+					t.Fatalf("the news says %v, not %v", n.Question.At, asked)
+				}
+				break
+			}
+		}
+		if got := last(t, h, id); got.Facts.Engine != "Claude Code" || got.Facts.Model != "Haiku 5.5" || got.Engine != "claude" || got.Model != "haiku" {
+			t.Fatalf("while it runs: %+v", got)
+		}
+		end()
+		h.Close()
+	}
+}

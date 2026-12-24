@@ -110,24 +110,25 @@ const (
 )
 
 // Event is one event of a reply. The engine's stream and the stream Take
-// returns both use it; an engine leaves Conversation, Turn, Stopped and Facts.Sent
-// empty and never sends Answered. A Failed of an engine may name engine and
-// model in Facts.
+// returns both use it; an engine leaves Conversation, Turn, Stopped, EndedByMarshal,
+// Question.At and Facts.Sent empty and never sends Answered. A Failed of an engine
+// may name engine and model in Facts.
 type Event struct {
-	Kind         EventKind
-	Conversation string // set on every event of Take
-	Turn         string // the id of the turn, as in Turn.ID and News.Turn; set on every event of Take
-	Text         string
-	On           bool
-	Activity     Activity
-	Question     Question
-	Facts        Facts
-	Context      Context
-	Stopped      bool
-	Button       *Button // only with Failed; nil when no click helps
-	SignIn       *SignIn // only with Failed; nil when a sign-in is not what helps
-	Steps        []Step  // only with StepsTold
-	Quiet        Quiet   // only with CommandQuiet
+	Kind           EventKind
+	Conversation   string // set on every event of Take
+	Turn           string // the id of the turn, as in Turn.ID and News.Turn; set on every event of Take
+	Text           string
+	On             bool
+	Activity       Activity
+	Question       Question
+	Facts          Facts
+	Context        Context
+	Stopped        bool
+	EndedByMarshal bool    // only with Stopped; as in Turn
+	Button         *Button // only with Failed; nil when no click helps
+	SignIn         *SignIn // only with Failed; nil when a sign-in is not what helps
+	Steps          []Step  // only with StepsTold
+	Quiet          Quiet   // only with CommandQuiet
 
 	PermissionMode string // the id of the engine's permission mode; only with ModeChanged
 
@@ -211,8 +212,11 @@ type Question struct {
 	Text    string   `json:"text"`
 	Reason  string   `json:"reason,omitempty"` // why the engine asks, in its own words, so it is no fact; mostly empty
 	Choices []Choice `json:"choices"`
-	Answer  string   `json:"answer,omitempty"` // the ID of the chosen choice: in a saved turn, and when it was answered before this window was told
-	Words   string   `json:"words,omitempty"`  // what the user wrote with the answer, see Head.AnswerWith; in a saved turn and with Answered
+	// At is when it was asked, the same for every window, however late it looks. It
+	// is not saved: a saved question waits for nobody.
+	At     time.Time `json:"-"`
+	Answer string    `json:"answer,omitempty"` // the ID of the chosen choice: in a saved turn, and when it was answered before this window was told
+	Words  string    `json:"words,omitempty"`  // what the user wrote with the answer, see Head.AnswerWith; in a saved turn and with Answered
 }
 
 // Choice is one possible answer, given with one click.
@@ -287,6 +291,11 @@ type Turn struct {
 	// when its window or Marshal closed. State is then TurnStopped. While such a turn is the
 	// last one, a window offers two clicks: Head.SendAgain and Head.Leave.
 	CutOff bool `json:"cutOff,omitempty"`
+	// EndedByMarshal says of a turn with TurnStopped that the user did not stop it:
+	// Marshal ended, by accident or because it was closed, or the window that sent
+	// the message was closed. Unlike CutOff it stays after Head.SendAgain and
+	// Head.Leave, and in a copy. Without a known end Facts.Duration is 0.
+	EndedByMarshal bool `json:"endedByMarshal,omitempty"`
 	// Again says that the message had been sent before; see Head.SendAgain.
 	Again bool `json:"again,omitempty"`
 	// EngineSession is the engine's own name of the session, see Engine.Key.
@@ -313,6 +322,21 @@ type Summary struct {
 type Conversation struct {
 	Summary
 	Turns []Turn
+	// GoesOn is what the next message goes out with where it leaves that open.
+	GoesOn Settings
+}
+
+// Settings is what a conversation goes on with: what its last turn was sent with,
+// or, in a copy in which nothing was said yet, what the first conversation went on
+// with when it was copied. The fields are as in Turn, and empty where nothing is known.
+type Settings struct {
+	Engine         string      `json:"engine,omitempty"`
+	Account        string      `json:"account,omitempty"`
+	Model          string      `json:"model,omitempty"`
+	Effort         string      `json:"effort,omitempty"`
+	PermissionMode string      `json:"permissionMode,omitempty"`
+	ModeUnknown    bool        `json:"modeUnknown,omitempty"` // Needs.StartMode is asked again
+	FileChanges    FileChanges `json:"fileChanges,omitempty"`
 }
 
 // Found is one place where a searched text stands. Turn is empty when it
