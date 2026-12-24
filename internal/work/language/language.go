@@ -136,8 +136,8 @@ func byScript(words string) string {
 	return ""
 }
 
-// isRussian wants letters that the nearest languages do not have, a small word of
-// Russian, and no letter from outside its alphabet.
+// isRussian wants a letter that Ukrainian and Bulgarian do not have, a small word
+// that Belarusian writes in another way, and no letter from outside its alphabet.
 func isRussian(words string) bool {
 	small := false
 	for _, w := range word.FindAllString(strings.ToLower(words), -1) {
@@ -148,11 +148,11 @@ func isRussian(words string) bool {
 		}
 		small = small || russian[w]
 	}
-	return small && strings.ContainsAny(strings.ToLower(words), "ыэщ")
+	return small && strings.ContainsAny(strings.ToLower(words), "ыэ")
 }
 
 var (
-	russian = set("и в на не что для из это чтобы как по при или если")
+	russian = set("и что чтобы это если или как при из")
 	// english has no word that another widely used language in Latin letters has too.
 	english = set("the and with that this these those should from which when does must every its it you your into before after only then there where what would could they them their without between")
 	// weak are words that show English only beside the others.
