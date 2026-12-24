@@ -417,6 +417,9 @@ func TestSizes(t *testing.T) {
 			w.paint()
 			w.needs.Press = func(context.Context, Button) string { return "" }
 			w.fail(w.turn, "It failed.", &Button{Title: strings.Repeat("宽 button ", 20)})
+			q := w.asking() // while it is open nothing moves
+			q.Answer = "b"
+			q.Rev++
 			w.turn.began, w.progress = false, strings.Repeat("宽 installing ", 20)
 			w.paint()
 			w.screen.Scroll(5)
@@ -544,6 +547,29 @@ func TestAddressAndStoppedReply(t *testing.T) {
 	s.sees("Which date is wrong?")
 	s.sees("Stopped")
 	s.sent(s.say(w, "next"), "c2", "one", "", "")
+	close(w.stream)
+	s.sees("Ready")
+}
+
+// A line that came with the list of engines does not outlive it, also when a
+// message was sent in the meantime.
+func TestProgressOfTheListEndsWithIt(t *testing.T) {
+	w, needs := joined()
+	engines, listed := needs.Engines, make(chan struct{})
+	needs.Engines = func(ctx context.Context) ([]Engine, Choice, error) { <-listed; return engines(ctx) }
+	s := sit(t, needs)
+	s.sent(s.say(w, "early"), "", "", "", "")
+	s.head.Progress("Setting up Engine Two…")
+	s.sees("Setting up Engine Two…")
+	w.stream <- Event{Kind: Thinking, On: true}
+	s.press("x")
+	s.sees(" x")
+	s.sees("Setting up Engine Two…")
+	close(listed)
+	s.sees("· Thinking")
+	if strings.Contains(s.glass.text(), "Setting up") {
+		t.Fatal("the line outlived the list")
+	}
 	close(w.stream)
 	s.sees("Ready")
 }

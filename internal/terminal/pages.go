@@ -115,7 +115,7 @@ func (w *window) loadEngines() {
 	w.later(func() func() {
 		engines, choice, err := w.needs.Engines(w.ctx)
 		return func() {
-			if w.listing--; w.listing == 0 && w.turn == nil {
+			if w.listing--; w.listing == 0 { // what a reply still waits for says so again
 				w.progressed("")
 			}
 			if p != nil {
