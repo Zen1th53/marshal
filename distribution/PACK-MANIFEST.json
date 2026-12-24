@@ -5116,8 +5116,8 @@
     },
     {
       "path": "internal/app/marshal_model.go",
-      "sha256": "9691aec0dbe9ecacadb6e6c8ed1d58716ae93cb7d13863991593e298494dd461",
-      "bytes": 65701
+      "sha256": "df9225220f482018dd12d89e0f2714625885a9fdeddf9bcf1d94ca1298626ff1",
+      "bytes": 66608
     },
     {
       "path": "internal/app/marshal_model_session_linux_test.go",
@@ -7023,6 +7023,21 @@
       "path": "internal/app/role_model_plain.go",
       "sha256": "4b042e3f0840bc695a263b52f26f6bbd40d2c118eba78f5ca7f4ba1149109393",
       "bytes": 2020
+    },
+    {
+      "path": "internal/app/role_turn_acp.go",
+      "sha256": "942fa14d05bcc5eb1a37ec69eab6533e60d9ebd27c7de551d734a5e551601c15",
+      "bytes": 7126
+    },
+    {
+      "path": "internal/app/role_turn_acp_test.go",
+      "sha256": "01429b583479ec598c7c18db38391d21dd4c330ee79341f0c017e93abb828986",
+      "bytes": 12316
+    },
+    {
+      "path": "internal/app/role_turn_answer.go",
+      "sha256": "871d8a51839d0f60dd066e295e7a0ef3215415512458e7dc0564fd0be1f02e27",
+      "bytes": 5839
     },
     {
       "path": "internal/app/root_rule_table_test.go",
@@ -12945,6 +12960,11 @@
       "bytes": 6729
     },
     {
+      "path": "internal/marshal/driver/acpworker/answer.go",
+      "sha256": "d4720da9747efc088c2021bfc378aac00dd73e770721e58377abf6123d72e979",
+      "bytes": 7463
+    },
+    {
       "path": "internal/marshal/driver/acpworker/become_other.go",
       "sha256": "7f688b18a782afc3f7e8671e220dc6df3f81a79969179ddc95fbccd1af547e23",
       "bytes": 145
@@ -12956,18 +12976,18 @@
     },
     {
       "path": "internal/marshal/driver/acpworker/claude.go",
-      "sha256": "5f68cc326cf43028f2fab330375fcd31c34ac6a69d2a37411d2c579188d4b5e0",
-      "bytes": 8865
+      "sha256": "3ecd07579fa82e07af8eb55a5d785b9e96e7c4cf3f067e9160c75888f6ae0348",
+      "bytes": 8985
     },
     {
       "path": "internal/marshal/driver/acpworker/codex.go",
-      "sha256": "6874c31cfd2d7bd9f9536b9284ac80b5189aec78356034f0b2cafb712816c950",
-      "bytes": 12383
+      "sha256": "2756c76f5a24fda360cccc2c64fed0ec875e6339c16a7b8ab54ee1271999bdc3",
+      "bytes": 12204
     },
     {
       "path": "internal/marshal/driver/acpworker/worker.go",
-      "sha256": "2ca3461fc3b1375f9cfe11aea31ff312e4a27364ddb746d26feca7cc28258c95",
-      "bytes": 7601
+      "sha256": "af247c9911e3ed023dcfda7e083633444cadc4ae2dcef5c3eb006b7f7cfd80c7",
+      "bytes": 7899
     },
     {
       "path": "internal/marshal/driver/acpworker/worker_test.go",
@@ -16211,8 +16231,8 @@
     },
     {
       "path": "internal/sessionmcp/marshal.go",
-      "sha256": "5342a8c59a609e426a0ac359582cbb100bd94c06b28227d4bdb0b0f9830c68d8",
-      "bytes": 4626
+      "sha256": "ec8ddc606bf751dd781ca9fa6b0ae360799a23d649d1d24529f4fb49025f2e72",
+      "bytes": 4796
     },
     {
       "path": "internal/sessionmcp/marshal_test.go",
