@@ -22,10 +22,16 @@ func TestEveryClaudeLaunchNamesItsServers(t *testing.T) {
 	// The arguments of a conversation; its launch adds the servers.
 	conversation := filepath.Join("chattransport", "claude.go")
 
+	// The adapter of the tests starts their scripts, never Claude Code.
+	standIn := filepath.Join("..", "chattransport", "acp", "acptest")
+
 	launches := map[string]int{}
 	root := ".."
 	services := map[string]bool{} // folders that name the switch for the services
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if path == standIn {
+			return filepath.SkipDir
+		}
 		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
