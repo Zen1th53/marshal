@@ -40,8 +40,9 @@ func (c *Chat) look() {
 			fresh, trouble := false, ""
 			if err == nil {
 				fresh, c.engines = !reflect.DeepEqual(c.engines, engines), engines
-			} else if len(c.engines) == 0 {
-				trouble = err.Error()
+			} else if !slices.ContainsFunc(c.engines, func(e Engine) bool { return e.Models != nil }) {
+				// None of them came to its models: the reason counts, not that they are coming.
+				trouble, c.engines = err.Error(), nil
 			}
 			told := trouble != c.trouble || fresh
 			c.trouble = trouble

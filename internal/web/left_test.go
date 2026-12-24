@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -17,8 +18,11 @@ import (
 func TestModelsComeByThemselves(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	var here atomic.Bool
+	var here, gone atomic.Bool
 	needs.Engines = func(context.Context) ([]web.Engine, error) {
+		if gone.Load() {
+			return nil, errors.New("Claude does not start.")
+		}
 		if here.Load() {
 			return []web.Engine{{ID: "claude", Models: []web.Model{{ID: "opus", Name: "Opus"}}}}, nil
 		}
@@ -30,6 +34,16 @@ func TestModelsComeByThemselves(t *testing.T) {
 	board := p.shows("conversation.facts.coming", nil)
 	if at(board, "conversation.facts.model.options.0") == nil {
 		t.Errorf("the page has no models: %v", at(board, "conversation.facts"))
+	}
+
+	// When it fails instead, the reason takes the place of what was coming.
+	here.Store(false)
+	_, p = openWith(t, needs)
+	p.shows("conversation.facts.coming", "Its connection is being installed.")
+	gone.Store(true)
+	board = p.shows("conversation.facts.coming", nil)
+	if said := fmt.Sprint(board); !strings.Contains(said, "Claude does not start.") {
+		t.Errorf("the page does not say why: %v", said)
 	}
 }
 
