@@ -57,7 +57,11 @@ func (c *Chat) limited(t *talk) time.Time {
 	if t.second != nil {
 		return time.Time{}
 	}
-	return c.limits[c.engineOf(t).ID]
+	until := c.limits[c.engineOf(t).ID]
+	if first := c.limits[""]; t.early() && first.After(until) {
+		return first
+	}
+	return until
 }
 
 // wait puts a message behind the others. It needs mu.
@@ -143,8 +147,9 @@ func (c *Chat) afterEnd(t *talk, r *turn) {
 		c.nudge()
 		return
 	}
-	if r.state == "failed" && r.until.After(time.Now()) {
-		c.limits[r.engine] = r.until.Add(afterReset)
+	// A limit can end while its message is on the way here.
+	if over := r.until.Add(afterReset); r.state == "failed" && over.After(time.Now()) {
+		c.limits[r.engine] = over
 		// Nothing has come back, so nothing was done with it yet.
 		if len(r.blocks) == 0 || len(r.blocks) == 1 && r.blocks[0].id == "files" {
 			m := t.waits.Return(r.prompt, r.with, r.tries+1)

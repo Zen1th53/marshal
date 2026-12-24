@@ -392,6 +392,9 @@ func (c *Chat) modeOf(t *talk, e Engine) string {
 	if m, known := t.modes[e.ID]; known {
 		return m.id
 	}
+	if m := t.modes[""]; t.early() && m.id != "" {
+		return m.id
+	}
 	id := c.start.modes[e.ID]
 	if id == "" || e.Modes == nil || e.offers(id) {
 		return id
@@ -400,6 +403,10 @@ func (c *Chat) modeOf(t *talk, e Engine) string {
 	// would ask for the saved one again.
 	return e.startMode()
 }
+
+// early reports whether what was sent in t went out before the engines were known. What
+// was told of its engine then stands under an empty name. It needs mu.
+func (t *talk) early() bool { return t.engine == "" && len(t.turns) > 0 }
 
 func (e Engine) offers(mode string) bool {
 	return slices.ContainsFunc(e.Modes, func(m Mode) bool { return m.ID == mode })
@@ -492,6 +499,11 @@ func (t *talk) running() *turn {
 
 func (r *turn) goes() bool { return r.state == "running" || r.state == "streaming" }
 
+// over reports whether everyone who was to answer in t has ended. It needs mu.
+func (r *turn) over(t *talk) bool {
+	return !r.goes() && (r.second != nil || t.second == nil) && (r.second == nil || !r.second.goes())
+}
+
 // send lets a message go, or wait when the engine cannot take it now. why says
 // why neither happened.
 func (c *Chat) send(t *talk, text string, attached []File) (why string, waits bool) {
@@ -577,6 +589,7 @@ func attachedNote(attached []File) []*block {
 func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-chan Event) {
 	defer c.running.Done()
 	defer r.cancel()
+	settled := false // what waits: a message sent after the page showed the end is not held back by it
 	for event := range events() {
 		c.mu.Lock()
 		if event.Conversation != "" {
@@ -589,6 +602,10 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 			c.takeSecond(t, r, event)
 		} else {
 			c.take(t, r, event)
+		}
+		if !settled && r.over(t) {
+			settled = true
+			c.afterEnd(t, r)
 		}
 		late := t.unkept && t.kept != ""
 		c.mu.Unlock()
@@ -606,7 +623,10 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	}
 	delete(c.replying, t)
 	c.keepEnd(t, r)
-	c.afterEnd(t, r)
+	if !settled {
+		c.afterEnd(t, r)
+	}
+	c.nudge()
 	c.mu.Unlock()
 	c.keepWaiting()
 	c.askProject()
