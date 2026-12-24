@@ -5,6 +5,7 @@ import (
 	"embed"
 	"io/fs"
 	"os"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/terminal/device"
 )
@@ -15,7 +16,10 @@ import (
 var nodes embed.FS
 
 // Head is the head of this branch.
-type Head struct{ needs Needs }
+type Head struct {
+	needs  Needs
+	window atomic.Pointer[window] // while it is open
+}
 
 // Info is what this branch tells its father about itself.
 type Info struct {
@@ -43,6 +47,19 @@ func (h *Head) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	newWindow(h.needs, d, os.Getenv("NO_COLOR") == "").run(ctx)
+	w := newWindow(h.needs, d, os.Getenv("NO_COLOR") == "")
+	h.window.Store(w)
+	defer h.window.Store(nil)
+	w.run(ctx)
 	return nil
+}
+
+// Progress shows what is being done before a reply can begin, such as an
+// installation: one plain line, which takes the place of the one before. "" takes
+// it away; the reply does so too. It is shown only while the window waits for a
+// reply or for the engines. Any goroutine may call it at any time.
+func (h *Head) Progress(line string) {
+	if w := h.window.Load(); w != nil {
+		w.post(func() { w.progressed(line) })
+	}
 }

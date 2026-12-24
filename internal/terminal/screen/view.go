@@ -50,7 +50,7 @@ type Entry struct {
 	Text     string
 	Files    []string // names of the files that went with a message
 	State    StepState
-	Choices  []Button // of an open question
+	Choices  []Button // of an open question; of trouble the one that helps
 	Answer   string   // of a closed one
 }
 

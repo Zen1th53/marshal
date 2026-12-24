@@ -38,13 +38,19 @@ type window struct {
 	project Project
 	web     string
 	engines []Engine
-	choice  Choice
+	choice  Choice // as the user made it, or as it was given; see present
+
+	conversation string    // where the next message goes, "" for a new one
+	progress     string    // what is being done before a reply can begin
+	listing      int       // how often the engines are being asked for now
+	listingFrom  time.Time // since when
 
 	entries []screen.Entry
 	lastKey int
-	turn    *turn // nil while no reply is coming
-	trouble bool  // the last reply failed
-	busy    bool  // the conversation or the engine is being changed
+	turn    *turn          // nil while no reply is coming
+	trouble bool           // the last reply failed
+	buttons map[int]Button // of failures, by the key of their entry
+	busy    bool           // the conversation or the engine is being changed
 
 	draft  editor.Text
 	files  []File
@@ -69,7 +75,7 @@ func (w *window) run(ctx context.Context) {
 	defer ticker.Stop()
 	for !w.leaving {
 		var ticks <-chan time.Time
-		if w.turn != nil {
+		if w.turn != nil || w.progress != "" {
 			ticks = ticker.C
 		}
 		select {
@@ -139,8 +145,12 @@ func (w *window) post(do func()) {
 
 // refresh asks again for what can change while the window is open.
 func (w *window) refresh() {
+	web := w.web
 	w.later(func() func() {
-		project, web := w.needs.Project(w.ctx), w.needs.WebAddress(w.ctx)
+		project := w.needs.Project(w.ctx)
+		if web == "" { // later only a click asks: every asking may make a new address
+			web = w.needs.WebAddress(w.ctx)
+		}
 		return func() { w.project, w.web = project, web }
 	})
 }
@@ -300,24 +310,39 @@ func (w *window) act(id string) {
 	}
 }
 
+// openBrowser asks for the address now, since an earlier one may be too old.
 func (w *window) openBrowser() {
-	address := w.web
-	if address == "" {
-		return
-	}
-	shown := "The Web window is at " + address
-	if w.needs.OpenBrowser == nil {
-		w.notice = shown
-		return
-	}
 	w.later(func() func() {
-		err := w.needs.OpenBrowser(w.ctx, address)
+		address := w.needs.WebAddress(w.ctx)
+		opened := address != "" && w.needs.OpenBrowser != nil && w.needs.OpenBrowser(w.ctx, address) == nil
 		return func() {
-			if err != nil {
+			switch shown := "The Web window is at " + address; {
+			case opened:
+			case address == "":
+				w.notice = "The Web window cannot be reached now."
+			case len(shown) > w.cols-4: // half an address is of no use
+				w.notice = address
+			default:
 				w.notice = shown
 			}
 		}
 	})
+}
+
+// progressed takes a line of what is being done before a reply can begin.
+func (w *window) progressed(line string) {
+	waiting := w.listing > 0
+	if w.turn != nil {
+		waiting = !w.turn.began && !w.turn.ended && !w.turn.stopped
+	}
+	if !waiting {
+		line = ""
+	}
+	line = strings.Join(strings.Fields(line), " ")
+	if w.turn == nil && (line == "") != (w.progress == "") {
+		w.moved = w.now() // the buttons below it move
+	}
+	w.progress = line
 }
 
 func (w *window) add(e screen.Entry) *screen.Entry {
@@ -384,6 +409,8 @@ func (w *window) state() string {
 		return "Stopping"
 	case w.asking() != nil:
 		return "Waiting for your answer"
+	case w.progress != "":
+		return "Getting ready"
 	default:
 		return t.word()
 	}
@@ -391,11 +418,16 @@ func (w *window) state() string {
 
 func (w *window) moving() screen.Moving {
 	t := w.turn
+	if t == nil && w.progress != "" {
+		return screen.Moving{Word: w.progress, Beat: w.beat, For: w.now().Sub(w.listingFrom)}
+	}
 	if t == nil || !t.stopped && w.asking() != nil {
 		return screen.Moving{}
 	}
 	m := screen.Moving{Word: w.state(), Beat: w.beat, For: w.now().Sub(t.since)}
-	if t.thinking {
+	if w.progress != "" {
+		m.Word = w.progress
+	} else if t.thinking {
 		m.Thought = t.thought
 	}
 	return m

@@ -97,6 +97,7 @@ func (g *glass) find(label string) (column, row int, ok bool) {
 // seat is a user in front of a window whose other side is made up.
 type seat struct {
 	t      *testing.T
+	head   *Head
 	glass  *glass
 	keys   *io.PipeWriter
 	device *device.Device
@@ -119,6 +120,8 @@ func sit(t *testing.T, needs Needs) *seat {
 		defer s.late.Unlock()
 		return s.clock
 	}
+	s.head = New()
+	s.head.window.Store(w)
 	go func() {
 		defer close(s.left)
 		w.run(context.Background())
@@ -213,8 +216,9 @@ func newWorld(folder string) (*world, Needs) {
 		NewConversation: func(context.Context) error { w.opened <- ""; return nil },
 		Engines: func(context.Context) ([]Engine, Choice, error) {
 			return []Engine{
-				{"one", "Engine One", []Model{{"large", "Large", []string{"low", "high"}}, {"small", "Small", nil}}},
-				{"two", "Engine Two", []Model{{"swift", "Swift", []string{"low", "high"}}}},
+				{ID: "one", Name: "Engine One", Models: []Model{
+					{ID: "large", Name: "Large", Efforts: []string{"low", "high"}}, {ID: "small", Name: "Small"}}},
+				{ID: "two", Name: "Engine Two", Models: []Model{{ID: "swift", Name: "Swift", Efforts: []string{"low", "high"}}}},
 			}, choice, nil
 		},
 		Choose:      func(_ context.Context, c Choice) error { choice = c; w.chosen <- c; return nil },
@@ -411,6 +415,13 @@ func TestSizes(t *testing.T) {
 			w.take(w.turn, Event{Kind: Question, Text: "Which?", Choices: []QuestionChoice{
 				{"1", strings.Repeat("a long choice ", 20)}, {"2", "b"}, {"3", "c"}}})
 			w.paint()
+			w.needs.Press = func(context.Context, Button) string { return "" }
+			w.fail(w.turn, "It failed.", &Button{Title: strings.Repeat("宽 button ", 20)})
+			q := w.asking() // while it is open nothing moves
+			q.Answer = "b"
+			q.Rev++
+			w.turn.began, w.progress = false, strings.Repeat("宽 installing ", 20)
+			w.paint()
 			w.screen.Scroll(5)
 			for _, kind := range []pageKind{menuPage, conversationsPage, enginesPage, filesPage} {
 				w.page = &page{kind: kind, conversations: make([]Conversation, 60)}
@@ -420,4 +431,197 @@ func TestSizes(t *testing.T) {
 			w.device.Close()
 		}
 	}
+}
+
+// joined is a needs whose messages alone say where they go, as the root is to
+// connect it: nothing outside remembers the window's place.
+func joined() (*world, Needs) {
+	w, needs := newWorld("garden")
+	needs.NewConversation, needs.Choose, needs.Answer = nil, nil, nil
+	needs.AnswerIn = func(_ context.Context, conversation, question, choice string) error {
+		w.answers <- [2]string{conversation, question + "=" + choice}
+		return nil
+	}
+	levels := []Effort{{"l", "Quick"}, {"h", "Thorough"}}
+	needs.Engines = func(context.Context) ([]Engine, Choice, error) {
+		return []Engine{
+			{ID: "one", Name: "Engine One", Usual: "large", Models: []Model{
+				{ID: "large", Name: "Large", Levels: levels, UsualEffort: "h"}, {ID: "small", Name: "Small"}}},
+			{ID: "two", Name: "Engine Two", Models: []Model{{ID: "swift", Name: "Swift", Levels: levels}}},
+		}, Choice{}, nil
+	}
+	return w, needs
+}
+
+func (s *seat) say(w *world, text string) Message {
+	s.t.Helper()
+	s.sees("Ready")
+	s.press(text)
+	s.sees(text)
+	s.pass(time.Second)
+	s.click("[ Send ]")
+	m := <-w.sent
+	<-w.turn
+	s.sees("[ Stop ]")
+	return m
+}
+
+func (s *seat) sent(m Message, conversation, engine, model, effort string) {
+	s.t.Helper()
+	if got := [4]string{m.Conversation, m.Engine, m.Model, m.Effort}; got != [4]string{conversation, engine, model, effort} {
+		s.t.Fatalf("the message went to %q", got)
+	}
+}
+
+// Every message says where it goes, an answer names its conversation, and what
+// is usual is shown by name but not sent as if it had been chosen.
+func TestMessageSaysWhereItGoes(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	s.sees("Engine One Large Thorough")
+	s.sent(s.say(w, "first"), "", "one", "", "")
+	w.stream <- Event{Kind: Question, Conversation: "c9", QuestionID: "q1", Text: "Go on?", Choices: []QuestionChoice{{"y", "Yes"}}}
+	s.sees("[ Yes ]")
+	s.pass(time.Second)
+	s.click("[ Yes ]")
+	if a := <-w.answers; a != [2]string{"c9", "q1=y"} {
+		t.Fatalf("answered %q", a)
+	}
+	w.stream <- Event{Kind: Finished, Conversation: "c9"}
+	close(w.stream)
+	s.sees("Ready")
+
+	s.pass(time.Second)
+	s.click("[ Model and effort ]")
+	s.sees("● Thorough")
+	s.pass(time.Second)
+	s.click("Quick")
+	s.sees("Engine One Large Quick")
+	s.click("[ Close ]")
+	s.pass(time.Second)
+	s.click("[ Model and effort ]") // the list comes again, with nothing chosen
+	s.sees("● Quick")
+	s.pass(time.Second)
+	s.click("[ Close ]")
+	w.stream = make(chan Event)
+	s.sent(s.say(w, "second"), "c9", "one", "large", "l")
+	close(w.stream)
+	s.sees("Ready")
+
+	s.pass(time.Second)
+	s.click("[ New conversation ]")
+	s.sees("A new conversation in garden")
+	w.stream = make(chan Event)
+	s.sent(s.say(w, "third"), "", "one", "large", "l")
+	close(w.stream)
+	s.sees("Ready")
+}
+
+// The address is asked for at the click. A reply that was stopped is marked when
+// its conversation is opened again, and the next message goes there.
+func TestAddressAndStoppedReply(t *testing.T) {
+	w, needs := joined()
+	asked := make(chan int, 1)
+	asked <- 0
+	needs.WebAddress = func(context.Context) string {
+		n := <-asked + 1
+		asked <- n
+		return fmt.Sprintf("http://127.0.0.1:4100/%d", n)
+	}
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
+		return []Past{{FromUser: true, Text: "Which date is wrong?"}, {Stopped: true}}, nil
+	}
+	s := sit(t, needs)
+	for _, want := range []string{"/2", "/3"} { // the first told that there is a Web window
+		s.click("Open in browser")
+		if a := <-w.browser; !strings.HasSuffix(a, want) {
+			t.Fatalf("browser %q", a)
+		}
+		s.sees("The Web window is at http://127.0.0.1:4100" + want)
+	}
+	s.pass(time.Second)
+	s.click("[ Conversations ]")
+	s.sees("Fix the date in the report")
+	s.pass(time.Second)
+	s.click("Fix the date in the report")
+	s.sees("Which date is wrong?")
+	s.sees("Stopped")
+	s.sent(s.say(w, "next"), "c2", "one", "", "")
+	close(w.stream)
+	s.sees("Ready")
+}
+
+// A line that came with the list of engines does not outlive it, also when a
+// message was sent in the meantime.
+func TestProgressOfTheListEndsWithIt(t *testing.T) {
+	w, needs := joined()
+	engines, listed := needs.Engines, make(chan struct{})
+	needs.Engines = func(ctx context.Context) ([]Engine, Choice, error) { <-listed; return engines(ctx) }
+	s := sit(t, needs)
+	s.sent(s.say(w, "early"), "", "", "", "")
+	s.head.Progress("Setting up Engine Two…")
+	s.sees("Setting up Engine Two…")
+	w.stream <- Event{Kind: Thinking, On: true}
+	s.press("x")
+	s.sees(" x")
+	s.sees("Setting up Engine Two…")
+	close(listed)
+	s.sees("· Thinking")
+	if strings.Contains(s.glass.text(), "Setting up") {
+		t.Fatal("the line outlived the list")
+	}
+	close(w.stream)
+	s.sees("Ready")
+}
+
+// What is done before a reply is shown until the reply begins, also while only
+// the engines are asked for; the button of a failure gives its click back.
+func TestProgressAndButton(t *testing.T) {
+	w, needs := joined()
+	engines, listed := needs.Engines, make(chan struct{})
+	needs.Engines = func(ctx context.Context) ([]Engine, Choice, error) { <-listed; return engines(ctx) }
+	pressed := make(chan Button, 1)
+	needs.Press = func(_ context.Context, b Button) string { pressed <- b; return "The page is open." }
+	s := sit(t, needs)
+	gone := func(what string) {
+		t.Helper()
+		s.until("lose "+what, func() bool { return !strings.Contains(s.glass.text(), what) })
+	}
+	s.sees("Ready")
+	s.head.Progress("Setting up Engine One…")
+	s.sees("Setting up Engine One…")
+	close(listed)
+	gone("Setting up")
+	s.head.Progress("Nobody waits for this")
+
+	s.say(w, "hello")
+	s.head.Progress("Installing what Engine One needs…")
+	s.sees("Getting ready")
+	w.stream <- Event{Kind: Thinking, On: true}
+	s.pass(90 * time.Second)
+	s.sees("Installing what Engine One needs…  90 s")
+	if strings.Contains(s.glass.text(), "Nobody") {
+		t.Fatal("a line was shown while nothing was waited for")
+	}
+	s.show("PROGRESS")
+	w.stream <- Event{Kind: Thinking, On: true, Text: "Hm"}
+	gone("Installing")
+	s.head.Progress("Installing once more")
+	s.sees("Installing once more")
+	s.head.Progress("")
+	gone("Installing")
+	help := Button{"Get Node.js", "page https://example.org"}
+	w.stream <- Event{Kind: Failed, Text: "Engine One needs Node.js.", Button: &help}
+	close(w.stream)
+	s.sees("Ready")
+	s.show("FAILURE WITH A BUTTON")
+	if strings.Contains(s.glass.text(), help.Does) {
+		t.Fatal("what the click does was shown")
+	}
+	s.pass(time.Second)
+	s.click("[ Get Node.js ]")
+	if b := <-pressed; b != help {
+		t.Fatalf("pressed %+v", b)
+	}
+	s.sees("The page is open.")
 }
