@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
-	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/chattransport/sessiontest"
 	"github.com/Zen1th53/marshal/internal/hostlog"
 )
@@ -217,60 +215,6 @@ func (c *carriedChat) over(connection string) {
 	}
 }
 
-// Each reason of the order of choice, for a new conversation.
-func TestConnectionOfANewConversation(t *testing.T) {
-	const own = "Claude Code is running on Marshal's own connection: "
-	refused := errors.New("no such model")
-	for name, c := range map[string]struct {
-		set        func(*bridgeBench)
-		connection string
-		notes      []string
-		did        string
-		fails      error
-	}{
-		"the adapter":               {connection: "ACP 2.18.0", did: "opened 2.18.0"},
-		"the owner chose the other": {set: func(b *bridgeBench) { b.wanted = false }, connection: "direct"},
-		"a setting is not carried": {set: func(b *bridgeBench) { b.convert = notCarried("the option --chrome") }, connection: "direct",
-			notes: []string{own + "the option --chrome cannot be used over the ACP adapter."}},
-		"no adapter": {set: func(b *bridgeBench) { b.problem = &ACPAdapterProblem{Line: own + "this machine has no Node.js."} }, connection: "direct",
-			notes: []string{own + "this machine has no Node.js."}},
-		"the only version fails": {set: func(b *bridgeBench) { b.versions, b.open = []string{"2.17.0"}, refused }, connection: "direct",
-			notes: []string{own + "the ACP adapter 2.17.0 did not open the conversation (no such model)."}, did: "failed 2.17.0, closed 2.17.0"},
-		"a rule of the company": {set: func(b *bridgeBench) { b.open = errCompany }, connection: "direct",
-			notes: []string{own + "the ACP adapter 2.18.0 did not open the conversation (the company decides)."}, did: "closed 2.18.0"},
-		"the launch does not fit": {set: func(b *bridgeBench) { b.build = refused }, connection: "direct",
-			notes: []string{own + "the ACP adapter 2.18.0 did not open the conversation (this launch does not fit the adapter: no such model)."}, did: "closed 2.18.0"},
-		"the version before works": {set: func(b *bridgeBench) { b.open = refused }, connection: "ACP 2.17.0",
-			notes: []string{"Claude Code adapter 2.18.0 did not start. Marshal went back to 2.17.0."}, did: "failed 2.18.0, closed 2.18.0, opened 2.17.0"},
-		"signed out": {set: func(b *bridgeBench) { b.open = fmt.Errorf("claude: %w", acp.ErrSignIn) }, fails: acp.ErrSignIn, did: "closed 2.18.0"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			b := newBridgeBench(t)
-			if c.set != nil {
-				c.set(b)
-			}
-			chat, err := b.launch(serveTestHost(t, diffTestRepo(t)), HostLaunch{ID: "own"})
-			if c.fails != nil {
-				if !errors.Is(err, c.fails) || len(b.direct.Launches()) != 0 {
-					t.Errorf("%v; Marshal's own connection started %d times", err, len(b.direct.Launches()))
-				}
-			} else if err != nil {
-				t.Fatal(err)
-			} else {
-				chat.over(c.connection)
-				chat.talk("one", "question one", "answer one")
-				chat.notes(c.notes...)
-				if g := chat.State().Conversation.Generation; g != 1 {
-					t.Errorf("the first process has the number %d", g)
-				}
-			}
-			if did := strings.TrimSuffix(b.done(), ", done 2.17.0"); strings.TrimSuffix(did, ", done 2.18.0") != c.did {
-				t.Errorf("the source was told %q, want %q", b.done(), c.did)
-			}
-		})
-	}
-}
-
 // An adapter that never answers is given up, and the owner's own stop is not.
 func TestAdapterThatHangs(t *testing.T) {
 	newDriver := func(b *bridgeBench) *bridgedDriver {
@@ -282,7 +226,8 @@ func TestAdapterThatHangs(t *testing.T) {
 		b := newBridgeBench(t)
 		d := newDriver(b)
 		d.openTime = 50 * time.Millisecond
-		if err := d.Start(t.Context(), chattransport.Session{}); err != nil || len(b.direct.Launches()) != 1 {
+		direct := map[bool]int{true: 1}[directConnections]
+		if err := d.Start(t.Context(), chattransport.Session{}); (err == nil) != directConnections || len(b.direct.Launches()) != direct {
 			t.Errorf("%v; Marshal's own connection started %d times", err, len(b.direct.Launches()))
 		}
 		_ = d.Close()
@@ -353,33 +298,10 @@ func TestWhereABridgeIs(t *testing.T) {
 	b := newBridgeBench(t)
 	delete(hostBridges, "claude")
 	plain(b)
-	b = newBridgeBench(t)
-	defer SetACPAdapters(nil)()
-	plain(b)
-}
-
-// A conversation of an earlier version, or one that began on Marshal's own
-// connection, stays there without a word.
-func TestConversationStaysOnItsConnection(t *testing.T) {
-	b := newBridgeBench(t)
-	root := diffTestRepo(t)
-	first := serveTestHost(t, root)
-	b.wanted = false
-	b.chat(first, HostLaunch{ID: "own"}).talk("one", "question one", "answer one")
-	b.chat(first, HostLaunch{ID: "earlier", ProviderSession: "of-1.0"}).over("direct")
-	first.end()
-
-	b.wanted = true
-	second := serveTestHost(t, root)
-	chat := b.chat(second, HostLaunch{ID: "own"})
-	chat.over("direct")
-	if got := chat.talk("two", "question two", "answer two"); got != "question two" {
-		t.Errorf("the provider was told %q", got)
-	}
-	chat.notes()
-	b.chat(second, HostLaunch{ID: "theirs", ProviderSession: "a-session"}).over("direct")
-	if len(b.adapter.Launches()) != 0 {
-		t.Error("the adapter was started for a session it does not know")
+	if directConnections {
+		b = newBridgeBench(t)
+		defer SetACPAdapters(nil)()
+		plain(b)
 	}
 }
 
@@ -412,115 +334,6 @@ func TestResumeOverTheAdapter(t *testing.T) {
 	}
 	if got, want := b.done(), "opened 2.18.0, done 2.18.0, crashed 2.18.0, closed 2.18.0, opened 2.18.0, done 2.18.0"; got != want {
 		t.Errorf("the source was told\n%s\nwant\n%s", got, want)
-	}
-}
-
-// When the adapter cannot go on, Marshal's own connection does, and is told the
-// conversation from Marshal's record. A host that ends in between loses nothing.
-func TestOwnConnectionTakesOver(t *testing.T) {
-	for _, shares := range []bool{false, true} {
-		t.Run(fmt.Sprintf("shares sessions %v", shares), func(t *testing.T) {
-			b := newBridgeBench(t)
-			b.shares = shares
-			b.register()
-			root := diffTestRepo(t)
-			first := serveTestHost(t, root)
-			b.chat(first, HostLaunch{ID: "own"}).talk("one", "question one", "answer one")
-			first.end()
-
-			why := "Claude Code is running on Marshal's own connection: this machine has no Node.js."
-			b.problem = &ACPAdapterProblem{Line: why}
-			second := serveTestHost(t, root)
-			chat := b.chat(second, HostLaunch{ID: "own"})
-			chat.over("direct")
-			chat.notes(why)
-			second.end()
-
-			third := serveTestHost(t, root)
-			chat = b.chat(third, HostLaunch{ID: "own"})
-			got := chat.talk("two", "question two", "answer two")
-			if told := strings.Count(got, "answer one") == 1 && strings.Contains(got, "question one"); told == shares {
-				t.Errorf("the provider was told %q", got)
-			}
-			if got := chat.talk("three", "question three", "answer three"); got != "question three" {
-				t.Errorf("after its answer the provider was told %q", got)
-			}
-			chat.notes(why)
-			start, shown := "fake-session-1", "one|two|three"
-			if !shares {
-				start, shown = "", "one|continued with Claude · 1 earlier turn given to it|two|three"
-			}
-			if got := b.direct.Launches(); got[0] != start || got[1] != "fake-session-1" {
-				t.Errorf("Marshal's own connection started as %q", got)
-			}
-			if got := strings.Join(chat.shownTurns(), "|"); got != shown {
-				t.Errorf("the owner reads\n%s\nwant\n%s", got, shown)
-			}
-		})
-	}
-}
-
-// The same in a host that goes on: the message that wakes the conversation takes
-// the earlier turns along, and later processes stay where they are.
-func TestOwnConnectionTakesOverForAMessage(t *testing.T) {
-	b := newBridgeBench(t)
-	chat := b.chat(serveTestHost(t, diffTestRepo(t)), HostLaunch{ID: "own"})
-	chat.talk("one", "question one", "answer one")
-	crash := func(id string) {
-		chat.send(id, "question "+id)
-		chat.received(id)
-		chat.driver.Say("part of answer " + id)
-		chat.driver.script.Fail(sessiontest.StepOutput, sessiontest.Crash)
-		chat.driver.Say("lost")
-		chat.until("the end of the process", func() bool { return !chat.State().Running })
-		chat.arrived(id)
-	}
-	crash("two")
-	b.versions, b.open = []string{"2.17.0"}, errors.New("no such session")
-	chat.send("three", "question three")
-	chat.driver = &hostChatDriver{script: b.direct}
-	chat.received("three")
-	chat.driver = b.current()
-	got := chat.answered("three", "answer three")
-	for _, text := range []string{"question one", "answer one", "question two", "question three"} {
-		if strings.Count(got, text) != 1 {
-			t.Errorf("%q is not there once:\n%s", text, got)
-		}
-	}
-	chat.over("direct")
-	crash("four")
-	chat.send("five", "question five")
-	chat.received("five")
-	if got := chat.answered("five", "answer five"); got != "question five" {
-		t.Errorf("the provider was told %q", got)
-	}
-	if got := b.direct.Launches(); !slices.Equal(got, []string{"", "fake-session-1"}) {
-		t.Errorf("Marshal's own connection started as %q", got)
-	}
-	if g := chat.State().Conversation.Generation; g != 3 {
-		t.Errorf("the newest process has the number %d", g)
-	}
-}
-
-// A provider that names its session only with the first message can lose its host
-// before that. The conversation still opens and is told what was said.
-func TestTakeOverBeforeTheSessionHasAName(t *testing.T) {
-	b := newBridgeBench(t)
-	root := diffTestRepo(t)
-	first := serveTestHost(t, root)
-	b.chat(first, HostLaunch{ID: "own"}).talk("one", "question one", "answer one")
-	c := first.Sessions().known["own"]
-	c.ProviderSession, c.Connection, c.Afresh = "", "direct", true
-	if err := first.Sessions().note(t.Context(), c); err != nil {
-		t.Fatal(err)
-	}
-	first.end()
-	second := serveTestHost(t, root)
-	if got := b.chat(second, HostLaunch{ID: "own"}).talk("two", "question two", "answer two"); !strings.Contains(got, "answer one") {
-		t.Errorf("the provider was told %q", got)
-	}
-	if len(b.adapter.Launches()) != 1 {
-		t.Error("the adapter was started again")
 	}
 }
 
@@ -570,6 +383,9 @@ func (c bridgeControl) Received() []string           { return hostedControl{nil,
 
 func TestBridgedDriverConforms(t *testing.T) {
 	for _, over := range []string{connectionDirect, connectionACP} {
+		if over == connectionDirect && !directConnections {
+			continue
+		}
 		t.Run(over, func(t *testing.T) {
 			sessiontest.Run(t, func(t *testing.T, generation uint64) sessiontest.Subject {
 				b := newBridgeBench(t)

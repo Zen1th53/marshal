@@ -65,10 +65,10 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 				var result struct {
 					OK bool `json:"ok"`
 				}
-				if err := cli.turn(ctx, prompt, marshalDraftSchema, &result); err != nil {
+				if err := cli.turn(ctx, prompt, okSchema, &result); err != nil {
 					t.Fatal(err)
 				}
-				if !result.OK || cli.ConversationID != "new-thread" {
+				if !result.OK || cli.ConversationID == "" || directConnections && cli.ConversationID != "new-thread" {
 					t.Fatalf("output/session: %+v %q", result, cli.ConversationID)
 				}
 				read := func(name string) string {
@@ -80,8 +80,11 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 					return string(b)
 				}
 				assertTransportPrompt(t, read("stdin"), prompt, knowledge)
+				if !directConnections {
+					return // the form went with the prompt; the session: role_turn_acp_test.go
+				}
 				schemaPath := read("schema-path")
-				if got := read("schema-copy"); got != marshalDraftSchema {
+				if got := read("schema-copy"); got != okSchema {
 					t.Fatal("schema changed")
 				}
 				if _, err := os.Stat(schemaPath); !os.IsNotExist(err) {
@@ -142,11 +145,14 @@ done
 			if !cancel && !strings.Contains(err.Error(), "fixture failure") {
 				t.Fatalf("lost stderr: %v", err)
 			}
-			if !cancel && (len(err.Error()) > 4500 || !strings.Contains(err.Error(), "[truncated]")) {
+			if !cancel && (len(err.Error()) > 4500 || directConnections && !strings.Contains(err.Error(), "[truncated]")) {
 				t.Fatalf("unbounded diagnostic: %d bytes", len(err.Error()))
 			}
 			if cli.ConversationID != "original" || result != nil {
 				t.Fatal("failure changed output/session")
+			}
+			if !directConnections {
+				return // the form of the answer is in the prompt, not in a file
 			}
 			b, readErr := os.ReadFile(filepath.Join(out, "schema-path"))
 			if readErr != nil {
@@ -172,7 +178,7 @@ printf '%s\n' '{"status":"SUCCESS","session_id":"session","conversation_id":"ses
 			var result struct {
 				OK bool `json:"ok"`
 			}
-			if err := cli.turn(ctx, "exact prompt", marshalDraftSchema, &result); err != nil {
+			if err := cli.turn(ctx, "exact prompt", okSchema, &result); err != nil {
 				t.Fatal(err)
 			}
 			b, err := os.ReadFile(filepath.Join(out, "stdin"))
@@ -181,6 +187,12 @@ printf '%s\n' '{"status":"SUCCESS","session_id":"session","conversation_id":"ses
 			}
 			if len(b) != 0 {
 				t.Fatal("invented stdin transport")
+			}
+			if provider == "claude" && !directConnections { // what its session is opened with: role_turn_acp_test.go
+				if !result.OK || cli.ConversationID == "" {
+					t.Fatalf("%+v, %q", result, cli.ConversationID)
+				}
+				return
 			}
 			b, err = os.ReadFile(filepath.Join(out, "args"))
 			if err != nil {
@@ -202,7 +214,7 @@ printf '%s\n' '{"status":"SUCCESS","session_id":"session","conversation_id":"ses
 				wantSuffix = append(wantSuffix, driver.AgyRootDenyArgs()...)
 			}
 
-			if len(args) != 6+len(wantSuffix) || args[0] != "-p" || !strings.Contains(args[1], "exact prompt") || args[2] != "--output-format" || args[3] != "json" || args[4] != "--json-schema" || args[5] != marshalDraftSchema {
+			if len(args) != 6+len(wantSuffix) || args[0] != "-p" || !strings.Contains(args[1], "exact prompt") || args[2] != "--output-format" || args[3] != "json" || args[4] != "--json-schema" || args[5] != okSchema {
 				t.Fatalf("provider contract changed: %q", args)
 			}
 			if !reflect.DeepEqual(args[6:], wantSuffix) {

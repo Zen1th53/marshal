@@ -80,11 +80,13 @@ func TestAdapterSettingsAreChosenFromAList(t *testing.T) {
 	before := commandSeen
 	t.Cleanup(func() { commandSeen = before })
 	commandSeen = func(command string) { ran = append(ran, command) }
-	for _, c := range []struct{ key, shows, choice string }{
-		{settingscatalog.ClaudeAdapterKey, "Marshal's own connection", "off"},
-		{settingscatalog.CodexAdapterKey, "Conversations run over the ACP adapter", "off"},
-		{settingscatalog.CodexAdapterUpdatesKey, "Follow the ACP registry", settingscatalog.AdapterUpdatesTested},
-	} {
+	type choice struct{ key, shows, choice string }
+	choices := []choice{{settingscatalog.CodexAdapterUpdatesKey, "Follow the ACP registry", settingscatalog.AdapterUpdatesTested}}
+	if !settingscatalog.AdapterRequired {
+		choices = append(choices, choice{settingscatalog.ClaudeAdapterKey, "Marshal's own connection", "off"},
+			choice{settingscatalog.CodexAdapterKey, "Conversations run over the ACP adapter", "off"})
+	}
+	for _, c := range choices {
 		ran = nil
 		if shown := openSetting(t, w, rows, c.key); !strings.Contains(shown, c.shows) {
 			t.Errorf("%s shows:\n%s", c.key, shown)
@@ -94,8 +96,12 @@ func TestAdapterSettingsAreChosenFromAList(t *testing.T) {
 			t.Errorf("%s: %q", c.key, ran)
 		}
 	}
-	if text, err := w.applyUserSetting(settingscatalog.CodexAdapterKey, "off", "owner"); err != nil || !strings.Contains(text, settingscatalog.AdapterApplies) {
+	if text, err := w.applyUserSetting(settingscatalog.CodexAdapterUpdatesKey, settingscatalog.AdapterUpdatesTested, "owner"); err != nil || !strings.Contains(text, settingscatalog.AdapterApplies) {
 		t.Errorf("%q %v", text, err)
+	}
+	_, err := w.applyUserSetting(settingscatalog.CodexAdapterKey, "off", "owner")
+	if required := err != nil; required != settingscatalog.AdapterRequired {
+		t.Errorf("turning the adapter off: %v", err)
 	}
 	if usage, _ := userSettingUsage(settingscatalog.CodexAdapterUpdatesKey); !strings.Contains(usage, "<registry|tested>") {
 		t.Errorf("usage: %s", usage)
@@ -175,13 +181,17 @@ func TestAdapterSettingsOnTheWeb(t *testing.T) {
 		t.Fatalf("%s is not offered", key)
 		return webboard.Result{}
 	}
-	for _, c := range [][2]string{{settingscatalog.ClaudeAdapterKey, "off"}, {settingscatalog.CodexAdapterKey, "on"}, {settingscatalog.CodexAdapterUpdatesKey, settingscatalog.AdapterUpdatesTested},
-		{"codex" + adapterVersionRow, adapterUpdate}, {"codex" + adapterVersionRow, adapterRemove}, {"claude" + adapterVersionRow, adapterDownload}} {
+	choices := [][2]string{{settingscatalog.CodexAdapterUpdatesKey, settingscatalog.AdapterUpdatesTested},
+		{"codex" + adapterVersionRow, adapterUpdate}, {"codex" + adapterVersionRow, adapterRemove}, {"claude" + adapterVersionRow, adapterDownload}}
+	if !settingscatalog.AdapterRequired {
+		choices = append(choices, [2]string{settingscatalog.ClaudeAdapterKey, "off"}, [2]string{settingscatalog.CodexAdapterKey, "on"})
+	}
+	for _, c := range choices {
 		if got := act(c[0], c[1]); got.Status != "done" {
 			t.Errorf("%v: %+v", c, got)
 		}
 	}
-	if settingscatalog.AdapterWanted("claude") || !settingscatalog.AdapterWanted("codex") || settingscatalog.AdapterFollowsRegistry("codex") {
+	if settingscatalog.AdapterWanted("claude") != settingscatalog.AdapterRequired || !settingscatalog.AdapterWanted("codex") || settingscatalog.AdapterFollowsRegistry("codex") {
 		t.Error("the choices were not saved")
 	}
 	if got := strings.Join(desk.asked, ", "); got != "fetch codex, remove codex, fetch claude" {

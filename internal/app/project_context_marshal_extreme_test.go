@@ -123,7 +123,7 @@ func TestMarshalModelRequiredContextActualTurnBoundary(t *testing.T) {
 			select {
 			case err := <-result:
 				if scenario == "complete" {
-					if err != nil || !output.OK || m.ConversationID != "host-test-session" {
+					if err != nil || !output.OK || m.ConversationID == "" {
 						t.Fatal("complete required turn refused", err)
 					}
 					prompt, err := os.ReadFile(capture)
@@ -134,7 +134,7 @@ func TestMarshalModelRequiredContextActualTurnBoundary(t *testing.T) {
 						t.Fatal("foreign runtime consumed turn proof")
 					}
 					proof, err := m.takeRequiredMarshalTurnCapture(m.runtime)
-					if err != nil || proof.preparation.receipt.Binding.TaskID != "" || proof.inputDigest == "" || proof.outputDigest == "" || proof.session != "host-test-session" || !strings.HasPrefix(proof.binaryDigest, "sha256:") || proof.observedModel != "" {
+					if err != nil || proof.preparation.receipt.Binding.TaskID != "" || proof.inputDigest == "" || proof.outputDigest == "" || proof.session != m.ConversationID || !strings.HasPrefix(proof.binaryDigest, "sha256:") || proof.observedModel != "" {
 						t.Fatal("actual successful turn did not retain provenance", err)
 					}
 					wire, err := json.Marshal(proof)

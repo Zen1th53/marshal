@@ -276,9 +276,9 @@ func TestClaudeWorkerWaitsForItsBackground(t *testing.T) {
 	}
 }
 
-// Without a session the worker is the command line. Once the task was sent, it
-// is not done a second time.
-func TestWorkerFallsBackOnlyBeforeTheTask(t *testing.T) {
+// Without a session, and after a crash during the task, nothing takes the place of
+// the adapter: the provider's command line never runs the task.
+func TestNothingTakesThePlaceOfTheAdapter(t *testing.T) {
 	for _, face := range []string{acptest.Claude, acptest.Codex} {
 		t.Run(face, func(t *testing.T) {
 			b := newBench(t, face, `{}`)
@@ -287,8 +287,8 @@ func TestWorkerFallsBackOnlyBeforeTheTask(t *testing.T) {
 			if c, ok := acpworker.ReadConnection([]byte(b.lines[0])); !ok || c.Adapter != "" || c.Reason == "" {
 				t.Errorf("the first line is %s", b.lines[0])
 			}
-			if got := b.read("cli-ran"); got != "ran\n" || !strings.Contains(strings.Join(b.lines, "\n"), "from the command line") {
-				t.Errorf("the command line ran %q: %q", got, b.lines)
+			if got := b.read("cli-ran"); got != "" || !slices.Equal(b.ended, []int{acpworker.NotOpened}) {
+				t.Errorf("the command line ran %q, ended %v: %q", got, b.ended, b.lines)
 			}
 
 			b = newBench(t, face, `{"turns":[{"steps":[{"say":"I begin."},{"crash":"lost"}]}]}`)

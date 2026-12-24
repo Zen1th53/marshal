@@ -53,11 +53,11 @@ func useDesk(t *testing.T, cards ...app.AdapterCard) *scriptedDesk {
 
 var (
 	askDownload = app.AdapterCard{Provider: "codex", Number: 7, Kind: app.AdapterDownload, Title: "Download the Codex adapter?",
-		Line: "Codex is running on Marshal's own connection: the ACP adapter is not downloaded yet.", Detail: "Marshal installs it into its own folder."}
+		Line: "Codex did not start: the ACP adapter is not downloaded yet.", Detail: "Marshal installs it into its own folder."}
 	tryAgain = app.AdapterCard{Provider: "codex", Number: 7, Kind: app.AdapterRetry, Title: "The Codex adapter was not downloaded",
-		Line: "Codex is running on Marshal's own connection: the adapter could not be downloaded (no network)."}
+		Line: "Codex did not start: the adapter could not be downloaded (no network)."}
 	needNode = app.AdapterCard{Provider: "codex", Number: 7, Kind: app.AdapterNeedNode, Title: "The Codex adapter needs Node.js",
-		Line: "Codex is running on Marshal's own connection: the ACP adapter needs Node.js 22 or newer, and this machine has none."}
+		Line: "Codex did not start: the ACP adapter needs Node.js 22 or newer, and this machine has none."}
 	settingUp = app.AdapterCard{Provider: "codex", Number: 7, Kind: app.AdapterWorking, Title: "Setting up Codex…",
 		Line: "Installing @agentclientprotocol/codex-acp 2.17.0.", Detail: "added 41 packages"}
 )

@@ -22,7 +22,8 @@ const maxContinues = 10
 // Codex is the task of a Codex worker. Its settings are in the environment of
 // the adapter.
 type Codex struct {
-	Brief   string   `json:"brief"`
+	// Brief is the task; empty means that it comes on the standard input.
+	Brief   string   `json:"brief,omitempty"`
 	Mode    string   `json:"mode"`
 	Model   string   `json:"model,omitempty"`
 	Level   string   `json:"level,omitempty"`
@@ -33,27 +34,23 @@ type Codex struct {
 func runCodex(a Adapter, _ []string, stdout, stderr io.Writer) (code int, direct error) {
 	record := &codexRecord{tools: map[string]*codexCall{}}
 	record.out = stdout
-	tap := &tap{read: record.line}
+	tap := &tap{Runner: chattransport.ExecRunner{}, read: record.line}
 	d, err := acp.NewCodex(acp.CodexOptions{Version: a.Marshal, Mode: a.Codex.Mode, Folders: a.Codex.Folders}, chattransport.DriverOptions{Runner: tap})
 	if err != nil {
 		return 0, notCarried(err.Error())
 	}
-	// A model or level that Codex does not take here is not left out: the
-	// command line then decides about it.
-	var choices []chattransport.Choice
-	if a.Codex.Model != "" {
-		choices = append(choices, chattransport.Choice{Option: chattransport.OptionModel, Value: a.Codex.Model})
-	}
-	if a.Codex.Level != "" {
-		choices = append(choices, chattransport.Choice{Option: chattransport.OptionLevel, Value: a.Codex.Level})
-	}
-	if err := a.start(d, choices...); err != nil {
+	// A model or level that Codex does not take here is not left out without a
+	// word: the worker does not start.
+	if err := a.start(d, a.Codex.choices()...); err != nil {
 		return 0, err
 	}
 	connected(stdout, Connection{Adapter: a.Version})
 	record.open()
 	record.event("turn.started", nil)
-	err = record.work(d, a.Codex.Brief)
+	brief, err := givenBrief(a.Codex.Brief)
+	if err == nil {
+		err = record.work(d, "task", brief)
+	}
 	closed := d.Close()
 	tap.end()
 	record.text()
@@ -74,11 +71,11 @@ type codexUsage struct {
 
 // work sends the task and follows it to its end. Nobody sits at a worker, so
 // what goes past its sandbox is refused.
-func (r *codexRecord) work(d chattransport.SessionDriver, brief string) error {
+func (r *codexRecord) work(d chattransport.SessionDriver, turn, brief string) error {
 	ctx := context.Background()
 	text := brief
 	for n := 0; ; n++ {
-		if err := d.Send(ctx, chattransport.Turn{ID: "task-" + strconv.Itoa(n), Text: text}, chattransport.Delivery{}); err != nil {
+		if err := d.Send(ctx, chattransport.Turn{ID: turn + "-" + strconv.Itoa(n), Text: text}, chattransport.Delivery{}); err != nil {
 			return err
 		}
 		refused, err := r.follow(ctx, d)
@@ -152,6 +149,7 @@ type codexRecord struct {
 	session string
 	items   int
 	message string // the ID of the open text
+	last    string // the newest text that has ended
 	words   strings.Builder
 	tools   map[string]*codexCall
 }
@@ -210,6 +208,7 @@ func (r *codexRecord) textLocked() {
 	r.words.Reset()
 	r.message = ""
 	if text != "" {
+		r.last = text
 		r.item("completed", r.nextLocked(), map[string]any{"type": "agent_message", "text": text})
 	}
 }

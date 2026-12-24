@@ -759,6 +759,11 @@ func failedCheckError(provider string, err error) error {
 	if at := strings.LastIndex(cause, "OpenCode "); at >= 0 && strings.HasSuffix(cause, opencode.UpdateAdvice) {
 		return plainSentence(redaction.Private(cause[at:])+"."+again, err)
 	}
+	const noAdapter = " did not start: the ACP adapter "
+	if _, missing, found := strings.Cut(cause, noAdapter); found { // the provider's program is not at fault
+		missing = strings.TrimRight(Truncate(redaction.Private(RedactContent(missing, nil)), 300), ".")
+		return plainSentence(name+noAdapter+missing+". Marshal's card about the adapter has the next step."+again, err)
+	}
 	cause = strings.TrimRight(Truncate(redaction.Private(RedactContent(cause, nil)), 200), ".")
 	return plainSentence(name+" did not pass Marshal's check: "+cause+". See that it starts in your own terminal, and update or reinstall it if it does not."+again, err)
 }

@@ -3,6 +3,7 @@ package settingscatalog
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -29,9 +30,26 @@ func TestAdapterSettings(t *testing.T) {
 		}
 		revision = p.Revision
 	}
-	set(CodexAdapterKey, "off")
+	if AdapterRequired {
+		if _, err := ApplyPreference(path, CodexAdapterKey, "off", "owner", revision); err == nil {
+			t.Error("the adapter can still be turned off")
+		}
+		// An earlier version saved it. It is read without an error and does nothing.
+		if err := os.WriteFile(path, []byte(`{"revision":1,"values":{"codex-adapter":"off"},"changes":[]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		revision = 1
+		if p, err := ReadPreferences(path); err != nil || Preference(p, CodexAdapterKey) != "off" {
+			t.Errorf("the saved value: %v", err)
+		}
+		if slices.ContainsFunc(UserRows(Preferences{}, func(string) string { return "" }), func(r Row) bool { return r.Key == CodexAdapterKey }) {
+			t.Error("the switch is still shown")
+		}
+	} else {
+		set(CodexAdapterKey, "off")
+	}
 	set(ClaudeAdapterUpdatesKey, AdapterUpdatesTested)
-	if AdapterWanted("codex") || !AdapterWanted("claude") || AdapterFollowsRegistry("claude") || !AdapterFollowsRegistry("codex") {
+	if AdapterWanted("codex") != AdapterRequired || !AdapterWanted("claude") || AdapterFollowsRegistry("claude") || !AdapterFollowsRegistry("codex") {
 		t.Error("a saved choice counts for its own provider only")
 	}
 	for _, key := range AdapterKeys() {
@@ -45,7 +63,7 @@ func TestAdapterSettings(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if AdapterWanted("claude") || AdapterFollowsRegistry("codex") {
+	if AdapterWanted("claude") != AdapterRequired || AdapterFollowsRegistry("codex") {
 		t.Error("a choice that cannot be read must not download anything")
 	}
 }

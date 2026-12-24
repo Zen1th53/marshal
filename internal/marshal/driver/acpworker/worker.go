@@ -3,9 +3,8 @@
 // talks with the adapter and prints the record that the provider's command line
 // would print. So all that reads a worker's output reads the same as before.
 //
-// When the adapter opens no session, the process becomes the command line that
-// Marshal would have started without an adapter. Once the task has been sent,
-// that never happens: the task must not be done twice.
+// When the adapter opens no session, the process ends with NotOpened and has done
+// nothing.
 package acpworker
 
 import (
@@ -28,8 +27,11 @@ import (
 
 const role = "__marshal_acp_worker"
 
-// AdapterEnded is the exit code when the adapter ended during the task.
-const AdapterEnded = 70
+// The exit codes for what happened to the adapter.
+const (
+	AdapterEnded = 70 // it ended during the task
+	NotOpened    = 71 // it opened no session, so the task was not begun
+)
 
 // openWait bounds the time until a session is open.
 const openWait = 60 * time.Second
@@ -68,9 +70,9 @@ func Args(a Adapter, cli []string) ([]string, error) {
 type Connection struct {
 	Type    string `json:"type"`
 	Subtype string `json:"subtype"`
-	// Adapter is its version, or empty for the provider's command line.
+	// Adapter is its version, or empty when it opened no session.
 	Adapter string `json:"adapter,omitempty"`
-	// Reason says why the adapter was not used.
+	// Reason says why not.
 	Reason string `json:"reason,omitempty"`
 	// NotAdapter: the reason is not the version of the adapter.
 	NotAdapter bool `json:"not_adapter,omitempty"`
@@ -122,24 +124,30 @@ func run(about string, cli []string, stdout, stderr io.Writer) int {
 	var fit notCarried
 	c.NotAdapter = errors.As(why, &fit) || errors.Is(why, acp.ErrSignIn) || errors.Is(why, chattransport.ErrNotOffered) || errors.Is(why, acp.ErrNotOwnersMode)
 	connected(stdout, c)
-	err := become(cli, os.Environ())
-	_, _ = fmt.Fprintf(stderr, "start %s: %v\n", cli[0], err)
-	return 1
+	_, _ = fmt.Fprintf(stderr, "the ACP adapter %s opened no session: %s\n", a.Version, c.Reason)
+	return NotOpened
 }
 
-// start opens the session. After an error nothing of the adapter runs any more.
+// start opens the session of a worker's process.
 func (a Adapter) start(d chattransport.SessionDriver, choices ...chattransport.Choice) error {
 	dir, err := os.Getwd()
 	if err != nil {
 		return errors.Join(err, d.Close())
 	}
-	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
+	return a.open(context.Background(), d, chattransport.Session{Dir: dir, Env: os.Environ()}, choices...)
+}
+
+// open opens the session in the folder and the environment of s. After an error
+// nothing of the adapter runs any more.
+func (a Adapter) open(ctx context.Context, d chattransport.SessionDriver, s chattransport.Session, choices ...chattransport.Choice) error {
+	env := slices.DeleteFunc(slices.Clone(s.Env), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
 		return slices.Contains(a.Without, name)
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), openWait)
+	s.Binary, s.Args, s.Env = a.Command[0], a.Command[1:], append(env, a.Env...)
+	ctx, cancel := context.WithTimeout(ctx, openWait)
 	defer cancel()
-	err = d.Start(ctx, chattransport.Session{Binary: a.Command[0], Args: a.Command[1:], Dir: dir, Env: append(env, a.Env...)})
+	err := d.Start(ctx, s)
 	for _, c := range choices {
 		if err == nil {
 			err = chattransport.Configure(ctx, d, c)
@@ -149,6 +157,22 @@ func (a Adapter) start(d chattransport.SessionDriver, choices ...chattransport.C
 		_ = d.Close()
 	}
 	return err
+}
+
+// givenBrief is the task, from the standard input when the launch has none. It
+// is read when the session is open, so that nothing is taken from it in vain.
+func givenBrief(brief string) (string, error) {
+	if brief == "" {
+		given, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return "", err
+		}
+		brief = strings.TrimSuffix(string(given), "\n")
+	}
+	if strings.TrimSpace(brief) == "" {
+		return "", errors.New("the worker was given no task")
+	}
+	return brief, nil
 }
 
 // failed tells why the adapter did not finish the task, and the exit code.
@@ -198,7 +222,7 @@ func (p *printer) write(line []byte) {
 // tap stands between the adapter and Marshal's protocol and shows each line of
 // the adapter to read. A line that read takes goes no further.
 type tap struct {
-	chattransport.ExecRunner
+	chattransport.Runner
 	read func(line []byte) (taken bool)
 
 	rest  *io.PipeReader // what goes on to the protocol
@@ -206,7 +230,7 @@ type tap struct {
 }
 
 func (t *tap) Start(ctx context.Context, binary, dir string, args, env []string) (chattransport.Process, error) {
-	p, err := t.ExecRunner.Start(ctx, binary, dir, args, env)
+	p, err := t.Runner.Start(ctx, binary, dir, args, env)
 	if err != nil {
 		return nil, err
 	}

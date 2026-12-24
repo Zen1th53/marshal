@@ -70,6 +70,25 @@ type Agent struct {
 	// Child starts the program below the adapter and returns how to close its
 	// input. nil: there is none.
 	Child func(kind string) (closeInput func(), err error)
+
+	// Reply makes the turn of a message, in place of those of the scenario.
+	Reply func(context.Context, Message) Turn
+	// Knows lets every session be continued, also one that nobody opened here.
+	Knows bool
+	// Mark makes the names of new sessions differ from those of other processes.
+	Mark string
+	// Models are offered besides those of the face.
+	Models []string
+}
+
+// Message is what a turn begins with.
+type Message struct {
+	Session, Text, Dir string
+	Continued          bool // the session is older than this process
+	Turn               int  // its number in this process, from 1
+	Model, Level, Mode string
+	Chosen             bool // Marshal named the model
+	Restricted         bool // Claude Code without the settings of the owner
 }
 
 // Run speaks the protocol until the input ends, ctx ends or the scenario ends
@@ -93,6 +112,11 @@ func (o Agent) Run(ctx context.Context, in io.Reader, out, diagnostics io.Writer
 	for _, entry := range o.Env {
 		if name, value, ok := strings.Cut(entry, "="); ok && slices.Contains(Variables, name) {
 			a.env[name] = value
+		}
+	}
+	for _, name := range o.Models {
+		if !has(a.face.models, name) {
+			a.face.models = append(slices.Clone(a.face.models), choice{name, name, ""})
 		}
 	}
 	a.account, a.quota = f.account, f.quota
@@ -180,6 +204,9 @@ type session struct {
 	cancel             context.CancelFunc // ends the running turn; nil when none runs
 	cancelled          bool
 	added              chan string
+
+	dir                           string
+	continued, chosen, restricted bool
 }
 
 type spoken struct{ You, Agent string }
@@ -386,13 +413,20 @@ type request struct {
 		} `json:"steering"`
 		Claude struct {
 			Options struct {
-				Model string `json:"model"`
-				Mode  string `json:"permissionMode"`
-				toolList
+				claudeOptions
 			} `json:"options"`
 		} `json:"claudeCode"`
 	} `json:"_meta"`
 }
+
+type claudeOptions struct {
+	Model string                     `json:"model"`
+	Mode  string                     `json:"permissionMode"`
+	Extra map[string]json.RawMessage `json:"extraArgs"`
+	toolList
+}
+
+func (o claudeOptions) restricted() bool { _, ok := o.Extra["restricted"]; return ok }
 
 // toolList says which of its own tools Claude Code has: all of them without a
 // list, none with an empty one. The tools of MCP servers are only taken away by
@@ -512,7 +546,7 @@ func (a *agent) newID() string {
 	raw, _ := a.Store.Get("sessions")
 	raw = append(bytes.Clone(raw), '.')
 	a.Store.Put("sessions", raw)
-	return fmt.Sprintf("%s-session-%d", a.Face, len(raw))
+	return fmt.Sprintf("%s-session-%s%d", a.Face, a.Mark, len(raw))
 }
 
 func (a *agent) signedOut(reply func(any, *Error)) bool {
@@ -542,7 +576,7 @@ func (a *agent) openNew(in request, reply func(any, *Error)) {
 	if a.Face == Codex {
 		asked = a.env["INITIAL_AGENT_MODE"]
 	} else if model := in.Meta.Claude.Options.Model; model != "" {
-		s.Model = model
+		s.Model, s.chosen = model, true
 	}
 	if has(a.face.modes, asked) && !a.Scenario.Mode.Stuck {
 		s.Mode = asked
@@ -550,7 +584,7 @@ func (a *agent) openNew(in request, reply func(any, *Error)) {
 	if s.Model == a.face.noLevels {
 		s.Level = ""
 	}
-	s.tools = in.Meta.Claude.Options.toolList
+	s.tools, s.dir, s.restricted = in.Meta.Claude.Options.toolList, in.Dir, in.Meta.Claude.Options.restricted()
 	a.keep(s)
 	out := a.opened(s)
 	out["sessionId"] = s.ID
@@ -580,6 +614,12 @@ func (a *agent) openSaved(in request, repeat bool, reply func(any, *Error)) {
 		return
 	}
 	s := a.saved(in.Session)
+	if s == nil && a.Knows {
+		s = &session{ID: in.Session, Model: a.face.models[0].value, Level: a.face.firstLevel, Mode: a.face.firstMode}
+		if model := in.Meta.Claude.Options.Model; model != "" {
+			s.Model, s.chosen = model, true
+		}
+	}
 	if s == nil {
 		reply(nil, &Error{Code: -32002, Message: "Session not found: " + in.Session, Data: object{"sessionId": in.Session}})
 		return
@@ -590,7 +630,7 @@ func (a *agent) openSaved(in request, repeat bool, reply func(any, *Error)) {
 	if mode := a.Scenario.Mode.OnResume; mode != "" {
 		s.Mode = mode
 	}
-	s.tools = in.Meta.Claude.Options.toolList
+	s.tools, s.dir, s.restricted, s.continued = in.Meta.Claude.Options.toolList, in.Dir, in.Meta.Claude.Options.restricted(), true
 	a.keep(s)
 	if repeat {
 		for _, turn := range s.History {
@@ -647,7 +687,7 @@ func (a *agent) choose(method string, in request, reply func(any, *Error)) {
 	switch id {
 	case "model":
 		if ok = has(a.face.models, value); ok {
-			s.Model = value
+			s.Model, s.chosen = value, true
 			switch {
 			case value == a.face.noLevels:
 				s.Level = ""
@@ -733,11 +773,15 @@ func (a *agent) prompt(in request, reply func(any, *Error)) {
 		turn = a.Scenario.Turns[a.played]
 	}
 	a.played++
+	about := Message{Session: s.ID, Text: in.text(), Dir: s.dir, Continued: s.continued, Turn: a.played, Model: s.Model, Level: s.Level, Mode: s.Mode, Chosen: s.chosen, Restricted: s.restricted}
 	a.log("turn", object{"session": s.ID, "number": a.played, "model": s.Model, "level": s.Level, "mode": s.Mode, "home": a.home, "prompt": in.text()})
 	a.mu.Unlock()
 	go func() {
 		defer cancel()
 		p := &play{a: a, s: s, prompt: in.text()}
+		if a.Reply != nil {
+			turn = a.Reply(ctx, about)
+		}
 		stop, failed := p.steps(ctx, "", turn.Steps)
 		if a.ctx.Err() != nil || a.isOver() {
 			return

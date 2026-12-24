@@ -29,6 +29,8 @@ var infraFailureKinds = []struct {
 	// The worker's stdio connection to Marshal's own MCP server broke. Like
 	// a lease expiry it is not the provider's fault.
 	{marshalToolsLost, []string{marshalToolsLostMarker}},
+	// The ACP adapter of the provider opened no session, so the task was not begun.
+	{adapterNotOpened, []string{"opened no session"}},
 	// Versions before 1.1.0 showed workers in tmux. Their stored failures name
 	// a tmux command that ran past its deadline on a slow host, which is not
 	// the provider crashing or its network failing.
@@ -75,6 +77,10 @@ const (
 // Marshal's MCP tools broke.
 const marshalToolsLost = "connection to Marshal's tools lost"
 
+// adapterNotOpened is the failure kind of a worker whose ACP adapter did not
+// open. It says nothing about the provider's limits.
+const adapterNotOpened = "ACP adapter did not open"
+
 // terminalHostSlow is the failure kind of an attempt that a version before
 // 1.1.0 cut short because its own terminal host was slow.
 const terminalHostSlow = "Marshal's terminal was slow"
@@ -86,7 +92,7 @@ const terminalHostSlow = "Marshal's terminal was slow"
 // "quota" it still has.
 func infraKindCoolsProvider(kind string) bool {
 	switch kind {
-	case workerLeaseExpired, workerInterruptedByStop, marshalToolsLost, terminalHostSlow, "worker process failure", platformUnsupported, providerAuthFailure:
+	case workerLeaseExpired, workerInterruptedByStop, marshalToolsLost, adapterNotOpened, terminalHostSlow, "worker process failure", platformUnsupported, providerAuthFailure:
 		return false
 	}
 	return true
@@ -99,6 +105,8 @@ func infraFailurePhrase(provider, kind string) string {
 		return "the task's time ran out on " + provider
 	case marshalToolsLost:
 		return provider + " lost its connection to Marshal's tools"
+	case adapterNotOpened:
+		return "the ACP adapter of " + provider + " did not open"
 	case terminalHostSlow:
 		return "Marshal's terminal was too slow to start " + provider
 	}
@@ -132,6 +140,8 @@ func plainInfraKind(kind string) string {
 		return "interruption"
 	case marshalToolsLost:
 		return "lost connection to Marshal's tools"
+	case adapterNotOpened:
+		return "problem with the ACP adapter"
 	case terminalHostSlow:
 		return "slow terminal"
 	default:

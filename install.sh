@@ -253,6 +253,19 @@ else
     add_todo "install a coding agent: Claude Code, Codex or Antigravity"
 fi
 
+# Claude Code and Codex run over adapters that need Node.js. It is only named
+# here: how to install it is the choice of the user.
+case "$agents" in
+    *" claude"*|*" codex"*)
+        node=$(node --version 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')
+        if [ "${node:-0}" -ge 22 ] && command -v npm >/dev/null 2>&1; then
+            ok "Node.js $node"
+        else
+            warn "Claude Code and Codex need Node.js 22 or newer with npm"
+            add_todo "install Node.js 22 or newer: https://nodejs.org/en/download"
+        fi ;;
+esac
+
 # Check the binary and persist an explicit opt-out locally. The installer
 # leaves registration to the setup consent prompt.
 if "$bin" version >/dev/null 2>&1; then

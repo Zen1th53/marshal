@@ -216,6 +216,7 @@ if [ "$last" = --help ]; then
 fi
 printf 'HOME:<%s>\nDIR:<%s>\n' "$CODEX_HOME" "$PWD"
 for arg do printf 'ARG:<%s>\n' "$arg"; done
+if [ "$last" = - ]; then printf 'ARG:<'; /bin/cat; printf '>\n'; fi
 `
 	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "codex"), []byte(script), 0700); err != nil {
 		t.Fatal(err)

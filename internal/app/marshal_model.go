@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/marshal/driver/acpworker"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -260,23 +262,20 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	defer finishContext()
 
 	var args []string
-	switch m.Provider {
-	case "claude":
-		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--restricted", "--strict-mcp-config"}
-		if reviewDir != "" {
-			readPages := "Read(/" + filepath.ToSlash(reviewDir) + "/*.txt)"
-			args = append(args, "--add-dir="+reviewDir, "--allowedTools", readPages)
+	const adapter = "its ACP adapter"
+	over, way := roleTurnOverACP(m.Provider), m.Provider
+	if over {
+		way = adapter
+	}
+	switch way {
+	case adapter: // its options go with the session, see roleTurn
+	case "claude", "codex":
+		var cleanup func()
+		var err error
+		if args, cleanup, err = m.directRoleArgs(prompt, schema, modelID, reviewDir, outsideArgs); err != nil {
+			return err
 		}
-		if modelID != "" {
-			args = append(args, "--model", modelID)
-		}
-		if m.ConversationID != "" {
-			args = append(args, "--resume", m.ConversationID)
-		}
-		// A reviewer or verifier judging "copy the first line of <outside
-		// file>" must be able to read that file; Claude's print mode refuses
-		// reads outside its directory unless it is added.
-		args = append(args, outsideArgs...)
+		defer cleanup()
 	case "agy":
 		prompt = agyRolePrompt(prompt, schema, shortenedArchitecture, reviewDir != "")
 		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--mode", "plan"}
@@ -295,28 +294,6 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		args = append(args, driver.AgyRootDenyArgs()...)
 		if reviewDir != "" {
 			args = append(args, "--add-dir", reviewDir)
-		}
-	case "codex":
-		file, err := os.CreateTemp("", "marshal-model-schema-*.json")
-		if err != nil {
-			return err
-		}
-		defer os.Remove(file.Name())
-		if _, err = file.WriteString(schema); err != nil {
-			file.Close()
-			return err
-		}
-		if err = file.Close(); err != nil {
-			return err
-		}
-		var modelFlag []string
-		if modelID != "" {
-			modelFlag = []string{"-m", modelID}
-		}
-		if m.ConversationID == "" {
-			args = append(append([]string{"exec"}, modelFlag...), "--json", "-s", "read-only", "--output-schema", file.Name(), "-")
-		} else {
-			args = append(append([]string{"exec", "resume"}, modelFlag...), "--json", "-c", `sandbox_mode="read-only"`, "--output-schema", file.Name(), m.ConversationID, "-")
 		}
 	default:
 		var ok bool
@@ -395,11 +372,13 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 			cmd.Env = append(cmd.Env, "TZ=UTC")
 		}
 	}
-	cleanup, err := workerlaunch.Prepare(cmd)
-	if err != nil {
-		return err
+	if !over { // the adapter's own start does this
+		cleanup, err := workerlaunch.Prepare(cmd)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
 	}
-	defer cleanup()
 	if m.beforeReviewLaunch != nil {
 		if err := m.beforeReviewLaunch(ctx); err != nil {
 			return err
@@ -414,8 +393,17 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 			return &ProviderDisabledError{Provider: m.Provider}
 		}
 	}
-	// A session of its own keeps the provider away from the Board's terminal.
-	data, err := processgroup.SessionOutput(cmd)
+	var data []byte
+	var answer json.RawMessage
+	if over {
+		data, answer, err = m.overACP(cmdCtx, cmd, roleTurn{model: modelID, prompt: prompt, schema: schema, servers: args, folders: outsideArgs, pages: reviewDir,
+			check: func(payload json.RawMessage) error { // out is filled only after everything below has agreed
+				return m.decodeRequiredMarshalResult(payload, reflect.New(reflect.TypeOf(out).Elem()).Interface())
+			}})
+	} else {
+		// A session of its own keeps the provider away from the Board's terminal.
+		data, err = processgroup.SessionOutput(cmd)
+	}
 	m.boundary = ""
 	if m.Provider == "codex" {
 		own, commands := codexDiagnostics(data)
@@ -440,6 +428,10 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	if timedOut {
 		return marshalTurnTimeoutError(timeout, err)
 	}
+	var wrongForm *acpworker.WrongFormError
+	if errors.As(err, &wrongForm) {
+		return fmt.Errorf("Marshal model JSON: %w", wrongForm)
+	}
 	if err != nil {
 		if m.boundary != "" {
 			return &cliLaunchFailure{cause: err, text: m.boundary}
@@ -463,7 +455,9 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	if err != nil {
 		return err
 	}
-	payload, _ = marshalDraftFence(payload)
+	if payload, _ = marshalDraftFence(payload); over {
+		payload = answer
+	}
 	if err = m.decodeRequiredMarshalResult(payload, out); err != nil {
 		return fmt.Errorf("Marshal model JSON: %w", err)
 	}
@@ -473,6 +467,9 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	}
 	return nil
 }
+
+// claudePagesRule lets Claude Code read the pages of a hand-in.
+func claudePagesRule(dir string) string { return "Read(/" + filepath.ToSlash(dir) + "/*.txt)" }
 
 // claudeResultEvent returns Claude's final result object. With verbose on
 // (for example "verbose": true in the user's settings) --output-format json

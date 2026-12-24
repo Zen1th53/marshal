@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -44,8 +45,17 @@ type rpcError struct {
 	Data json.RawMessage `json:"data,omitempty"`
 }
 
+// Error adds the reason that an adapter puts beside a bare "Internal error":
+// without it the screen could not say what is wrong.
 func (e *rpcError) Error() string {
-	return fmt.Sprintf("%s (%d)", chattransport.OneLine(e.Message, 240), e.Code)
+	text := fmt.Sprintf("%s (%d)", chattransport.OneLine(e.Message, 240), e.Code)
+	var more struct {
+		Details string `json:"details"`
+	}
+	if json.Unmarshal(e.Data, &more) == nil && strings.TrimSpace(more.Details) != "" {
+		text += ": " + chattransport.OneLine(more.Details, 400)
+	}
+	return text
 }
 
 // handler gets what the agent sends. Its methods, and the function given to

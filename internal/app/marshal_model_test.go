@@ -19,6 +19,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/worker"
 )
 
+// okSchema is the form of an answer for tests that look at something else.
+const okSchema = `{"type":"object","additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"]}`
+
 func TestMarshalCLIDefaultBinaryRunsSelectedProvider(t *testing.T) {
 	root := t.TempDir()
 	stub := `#!/bin/sh
@@ -33,10 +36,10 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 	var output struct {
 		OK bool `json:"ok"`
 	}
-	if err := cli.turn(requiredMarshalTestContext(t, cli), "test", marshalDraftSchema, &output); err != nil {
+	if err := cli.turn(requiredMarshalTestContext(t, cli), "test", okSchema, &output); err != nil {
 		t.Fatal(err)
 	}
-	if !output.OK || cli.ConversationID != "thread-test" {
+	if !output.OK || cli.ConversationID == "" || directConnections && cli.ConversationID != "thread-test" {
 		t.Fatalf("default provider binary did not return a model turn: %+v session=%q", output, cli.ConversationID)
 	}
 }
@@ -187,9 +190,9 @@ func TestMarshalCLIDraftReplyAcceptsOnlySingleJSONCodeFence(t *testing.T) {
 		{"bare JSON", proposal, true},
 		{"fenced json", "```json\n" + proposal + "\n```", true},
 		{"fenced without tag", "```\n" + proposal + "\n```", true},
-		{"prose plus fence", "Here is the plan:\n```json\n" + proposal + "\n```", false},
+		{"prose plus fence", "Here is the plan:\n```json\n" + proposal + "\n```", !directConnections}, // over the adapter the words around it do no harm,
 		{"two fences", "```json\n" + proposal + "\n```\n```json\n" + proposal + "\n```", false},
-		{"unterminated fence", "```json\n" + proposal, false},
+		{"unterminated fence", "```json\n" + proposal, !directConnections},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -781,7 +784,7 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.Commit != "expected" || record.Verdict != "pass" || len(record.Findings) != 1 || record.InputDigest == "" || record.Reviewer != "verifier:codex" || record.SessionID != "verifier-session" {
+	if record.Commit != "expected" || record.Verdict != "pass" || len(record.Findings) != 1 || record.InputDigest == "" || record.Reviewer != "verifier:codex" || record.SessionID == "" || directConnections && record.SessionID != "verifier-session" {
 		t.Fatalf("lost verifier evidence: %+v", record)
 	}
 }
@@ -823,7 +826,7 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 	var output struct {
 		OK bool `json:"ok"`
 	}
-	if err := cli.turn(requiredMarshalTestContext(t, cli), "isolated prompt", marshalDraftSchema, &output); err != nil {
+	if err := cli.turn(requiredMarshalTestContext(t, cli), "isolated prompt", okSchema, &output); err != nil {
 		t.Fatal(err)
 	}
 	if !output.OK {

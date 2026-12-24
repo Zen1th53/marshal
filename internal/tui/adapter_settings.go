@@ -12,8 +12,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
-// The rows of the ACP adapters in the settings: the switch and the update
-// policy of each, and the version in use with what can be done about it. Every
+// The rows of the ACP adapters in the settings: the update policy of each, in the
+// governed edition also its switch, and the version in use with what can be done about it. Every
 // value is chosen from a list.
 
 const (
@@ -27,7 +27,7 @@ const (
 // adapterVersionProvider is the provider of a version row, or "".
 func adapterVersionProvider(key string) string {
 	provider, ok := strings.CutSuffix(key, adapterVersionRow)
-	if !ok || !slices.Contains(settingscatalog.AdapterKeys(), provider+"-adapter") {
+	if !ok || !slices.Contains(settingscatalog.AdapterKeys(), provider+"-adapter-updates") {
 		return ""
 	}
 	return provider

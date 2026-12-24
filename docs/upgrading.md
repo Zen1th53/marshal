@@ -8,6 +8,7 @@ These things work differently:
 - **Single keys** such as `w` or `y` need `Tab` first in the Console, because it starts in the line to the Marshal.
 - **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once.
 - **`/claude`, `/codex`, `/agy` and `/opencode` open no provider window.** Marshal draws the [conversation](providers.md#conversations-of-your-own). It does not get the briefing or Marshal's MCP tools. `/view side-by-side`, `/view follow` and `/view readonly` are gone.
+- **Claude Code and Codex need Node.js 22 or newer with npm.** Marshal now runs them only over their [ACP adapters](providers.md#acp-adapters), which it downloads at the first use. Without Node.js they do not start, and a card shows [how to get it](installation.md#nodejs-for-the-acp-adapters). Earlier conversations go on, and Marshal tells the provider their text again.
 - **Workers have no window of their own.** **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
 - **`q` only leaves the terminal.** The question names the work that keeps running, and nothing stops.
 - **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.

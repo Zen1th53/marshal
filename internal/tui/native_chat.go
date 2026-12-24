@@ -222,6 +222,9 @@ func chatVersionRefusal(provider string, err error) error {
 	var refused *app.HostRefusal
 	if errors.As(err, &refused) {
 		text := strings.TrimSuffix(refused.Reason, ".")
+		if name, why, given := strings.Cut(text, " did not start: "); given && !strings.Contains(name, " did") && len(name) < 20 {
+			text = why // the line of the chat already says what did not start
+		}
 		var others []string
 		for _, id := range refused.SwitchTo {
 			others = append(others, providerDisplayName(id))

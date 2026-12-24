@@ -341,6 +341,7 @@ isolation test passes. Work continues while the host runs, even with both Boards
 | --- | --- |
 | Platform | Linux or macOS on amd64 or arm64. On Windows, install and run inside WSL2. |
 | Tools | Git. The governed edition runs on Linux only and also needs `bubblewrap` and `socat` for its workers. |
+| Node.js | Version 22 or newer with npm, for Claude Code and Codex: Marshal runs both over their [ACP adapters](docs/providers.md#acp-adapters). Antigravity and OpenCode do not need it. |
 | Coding agent | At least one installed CLI with a usable model. Antigravity workers require Linux and the default edition. |
 
 Marshal is free and uses your own provider accounts where required. It keeps project state
