@@ -33,6 +33,9 @@ func (h *Head) build(ctx context.Context, j *job, task Task, choice EngineChoice
 	if err != nil {
 		return Event{Kind: Failed, Text: err.Error()}
 	}
+	if choice, err = h.settled(choice); err != nil {
+		return Event{Kind: Failed, Text: err.Error()}
+	}
 	lock, err := h.hold()
 	if err != nil {
 		return Event{Kind: Failed, Text: err.Error()}
@@ -80,7 +83,7 @@ func (h *Head) endRun(k kept, last Event) Event {
 	k.Ended = time.Now()
 	switch {
 	case last.Kind == Failed:
-		k.State, k.Why = RunFailed, last.Text
+		k.State, k.Why, k.Button = RunFailed, last.Text, last.Button
 	case last.Stopped:
 		k.State = RunStopped
 	default:

@@ -27,6 +27,10 @@ func (h *Head) Review(ctx context.Context, o ReviewOrder) <-chan Event {
 func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice) Event {
 	whole := context.WithoutCancel(ctx)
 	fail := func(err error) Event { return Event{Kind: Failed, Text: err.Error()} }
+	choice, err := h.settled(choice)
+	if err != nil {
+		return fail(err)
+	}
 	tip, err := deliver.Tip(whole, git.Run, k.Top, k.Branch)
 	if err != nil {
 		return fail(err)

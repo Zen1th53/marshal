@@ -119,7 +119,8 @@ func newBench(t *testing.T) *bench {
 	b := &bench{Head: New(), t: t, repo: filepath.Join(base, "repo")}
 	b.play = &played{write: func(folder string) { put(t, folder, "hello.txt", "hello\n") }}
 	os.Mkdir(b.repo, 0o700)
-	b.Connect(Needs{Engine: b.play.engine(), Store: memory(), Folder: b.repo, WorkersFolder: filepath.Join(base, "workers")})
+	b.Connect(Needs{Engine: b.play.engine(), Store: memory(), Folder: b.repo, WorkersFolder: filepath.Join(base, "workers"),
+		Start: func() EngineChoice { return EngineChoice{Engine: "played", Model: "usual", Effort: "high"} }})
 	t.Cleanup(b.Close)
 	if f := b.Functions(context.Background()); f[1].Ready || f[1].Why == "" || !f[0].Ready {
 		t.Errorf("without a repository: %+v", f)

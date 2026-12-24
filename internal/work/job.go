@@ -1,6 +1,7 @@
 package work
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -72,6 +73,9 @@ func (j *job) end(e Event)  { j.add(e, true) }
 func (j *job) add(e Event, last bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if j.ended {
+		return // nothing comes after the last event
+	}
 	e.Job = j.id
 	j.events = append(j.events, e)
 	j.ended = last
@@ -155,6 +159,42 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	return h.needs.Engine.Answer(s, question, choice)
 }
 
+// settled fills in what an order leaves open, from Needs.Start. A model belongs
+// to its engine and an effort to its model, so they are taken only together.
+func (h *Head) settled(c EngineChoice) (EngineChoice, error) {
+	if h.needs.Start != nil && (c.Engine == "" || c.Model == "" || c.Effort == "") {
+		start := h.needs.Start()
+		c.Engine = cmp.Or(c.Engine, start.Engine)
+		if c.Engine == start.Engine {
+			c.Model = cmp.Or(c.Model, start.Model)
+			if c.Model == start.Model {
+				c.Effort = cmp.Or(c.Effort, start.Effort)
+			}
+		}
+	}
+	if c.Engine == "" {
+		return c, errors.New("No engine is chosen for this work yet.")
+	}
+	return c, nil
+}
+
+// open opens a session. What the engine says until it is open goes to the reader.
+func (h *Head) open(ctx context.Context, j *job, folder string, choice EngineChoice) (Session, error) {
+	if h.needs.Engine.OpenTelling == nil {
+		return h.needs.Engine.Open(ctx, folder, choice)
+	}
+	var mu sync.Mutex
+	opened := false
+	defer func() { mu.Lock(); opened = true; mu.Unlock() }()
+	return h.needs.Engine.OpenTelling(ctx, folder, choice, func(line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if line != "" && !opened { // a late line would stand in the reply
+			j.tell(Event{Kind: Progress, Text: line})
+		}
+	})
+}
+
 // converse opens a new session in folder, sends one message, passes the reply
 // on, and closes the session. It returns the whole text and the last event,
 // which it does not pass on.
@@ -163,12 +203,17 @@ func (h *Head) converse(ctx context.Context, j *job, folder string, choice Engin
 	if ctx.Err() != nil {
 		return "", stopped
 	}
-	s, err := h.needs.Engine.Open(ctx, folder, choice)
+	s, err := h.open(ctx, j, folder, choice)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", stopped
 		}
-		return "", Event{Kind: Failed, Text: err.Error()}
+		last := Event{Kind: Failed, Text: err.Error()}
+		var failure *Failure
+		if errors.As(err, &failure) {
+			last.Button = failure.Button
+		}
+		return "", last
 	}
 	j.mu.Lock()
 	j.session = s
