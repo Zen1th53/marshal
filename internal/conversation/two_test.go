@@ -446,3 +446,33 @@ func TestTheSecondOnlyAdvises(t *testing.T) {
 		h.Close()
 	}
 }
+
+// Two models of one engine: who leads changes, and what the user allowed does not.
+func TestModeStaysWhenTheSameEngineLeads(t *testing.T) {
+	d := newDuo() // new conversations begin in auto
+	h := connected(d.Needs)
+	id := ""
+	n := 0
+	leads := func(m Message, model, mode string) {
+		t.Helper()
+		m.Conversation, m.Text, m.Who = id, "Go", SeatLead
+		events := h.Take(context.Background(), m)
+		n++
+		text, lead := d.got(t, "lead a", n)
+		if contains(t, text, "in "+mode+": "); lead.Model != model {
+			t.Fatalf("%s leads and not %s", lead.Model, model)
+		}
+		lead.reply("ok")
+		id = rest(t, events)[0].Conversation
+	}
+	leads(Message{Engine: "a", Model: "a1", PermissionMode: "ask", Second: &Voice{Engine: "a", Model: "a2"}}, "a1", "ask")
+	must(t, h.Swap(id))
+	leads(Message{}, "a2", "ask")
+	leads(Message{PermissionMode: "plan"}, "a2", "plan")
+	must(t, h.Swap(id))
+	leads(Message{}, "a1", "plan") // not in the one it had before
+	leads(Message{PermissionMode: "ask"}, "a1", "ask")
+	must(t, h.GoOnWithOne(id, SeatSecond))
+	leads(Message{}, "a2", "ask")
+	h.Close()
+}

@@ -51,10 +51,16 @@ func (v *Voice) keepMode(before *Voice) {
 	}
 }
 
-// lead is a second as the lead. Without a mode from before it begins as in a new conversation.
+// lead is a second as the lead. With the same engine the permission mode stays as the user
+// chose it. Another engine gets the one from when it led before, or begins as in a new
+// conversation.
 func (v Voice) lead(from Settings) Settings {
-	return Settings{Engine: v.Engine, Account: v.Account, Model: v.Model, Effort: v.Effort,
+	to := Settings{Engine: v.Engine, Account: v.Account, Model: v.Model, Effort: v.Effort,
 		PermissionMode: v.PermissionMode, ModeUnknown: v.PermissionMode == "", FileChanges: from.FileChanges}
+	if v.Engine == from.Engine {
+		to.PermissionMode, to.ModeUnknown = from.PermissionMode, from.ModeUnknown
+	}
+	return to
 }
 
 // SetSecond lets a second model answer beside the present one, which is the lead then, or
@@ -80,9 +86,9 @@ func (h *Head) RemoveSecond(conversation string) error {
 	return h.choose(conversation, func(Settings) (chosen, error) { return chosen{}, nil })
 }
 
-// Swap makes the second the lead and the lead the second. The new lead works in the
-// permission mode that it had when it led before, or in the one that new conversations
-// begin in with its engine.
+// Swap makes the second the lead and the lead the second. The permission
+// mode stays with the same engine. Another one works in the mode that it had when it led
+// before, or in the one that new conversations begin in with it.
 func (h *Head) Swap(conversation string) error {
 	return h.choose(conversation, func(now Settings) (chosen, error) {
 		if now.Second == nil {
