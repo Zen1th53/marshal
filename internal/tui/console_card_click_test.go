@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
@@ -153,24 +154,21 @@ func TestClickReturnWithANote(t *testing.T) {
 
 // The next step of a Manual goal is an answer on the card, not a command to type.
 func TestClickNextStepOfAGoal(t *testing.T) {
-	in := flowIn{manual: true, goalGiven: true, goalText: "build a report", milestone: &planningMark{PlanningMilestone: app.PlanningMilestone{Now: manualNextStep, OwnerTurn: true}}}
-	card, ok := manualStepCard(in)
-	if !ok || len(card.Choices) != 3 {
-		t.Fatalf("%+v", card)
-	}
-	w, _ := waitingConsole(t, true)
-	c := w.homeConsoleStatus()
-	for _, choice := range card.Choices {
-		id := console.AttentionID{Kind: card.Kind, Revision: card.Revision}
-		q := attentionQueue{decisions: map[console.AttentionID]v2Decision{id: {kind: card.Kind, key: card.Revision, card: card}}}
-		if !q.supports(id, choice) {
-			t.Fatalf("not offered: %+v", choice)
+	for _, stage := range []struct{ label, command string }{
+		{"Draft the requirements and design", "/marshal plan"}, {"Draft the architecture", "/marshal architecture"}, {"Plan the tasks", "/marshal tasks"},
+	} {
+		w, _ := waitingConsole(t, true)
+		w.manualModeSeen.Store(true)
+		w.mu.Lock()
+		w.state.Goal = model.GoalContract{ID: "goal", DesiredOutcome: "Build a report"}
+		w.mu.Unlock()
+		text := waitingFrame(w, 120, 40)
+		if !strings.Contains(text, "What comes next for your goal?") || strings.Contains(text, manualNextStep[:20]) || strings.Contains(text, "wait for you") {
+			t.Fatalf("one card with the answers is wanted\n%s", text)
 		}
-		if _, done := c.attention.submitWaiting(q, id, q.decisions[id], choice, ""); !done {
-			t.Fatal("nothing ran")
-		}
-		want := "/marshal " + choice.Value
-		pumpUntil(t, w, want, func() bool { return w.GetUIState().LastCommand == want && !w.commandBusy.Load() })
+		row, col := cellOf(t, w, 120, 40, stage.label, 0)
+		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: row, MouseColumn: col})
+		pumpUntil(t, w, stage.command, func() bool { return w.GetUIState().LastCommand == stage.command })
 	}
 }
 

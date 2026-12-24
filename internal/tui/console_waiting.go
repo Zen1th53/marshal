@@ -199,6 +199,11 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 		q.addTree(w, vm.Decision{Kind: waitsNotice, Revision: waitsNotice + ":" + waitingIdentity(line, tree), Title: line}, where, tree)
 	}
 	choosing := false
+	step, stepping := manualStepCard(in)
+	if stepping = stepping && b.Decision == nil && b.Paused == nil; stepping {
+		// The card asks what this line says, and it has the answers.
+		said[in.milestone.Now], said[homeAskLine(in.milestone.Now)] = true, true
+	}
 	for i, line := range b.Inbox.Lines {
 		ref := ""
 		if i < len(b.Inbox.Refs) {
@@ -234,12 +239,11 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			q.add(w, card, "")
 		}
 	}
-	if card, ok := manualStepCard(in); ok && b.Decision == nil && b.Paused == nil {
+	if stepping {
 		if first < 0 {
 			first = len(q.items)
 		}
-		said[strings.TrimSpace(b.NowLine.FromYou)] = true
-		q.add(w, card, "")
+		q.add(w, step, "")
 	}
 	if from := strings.TrimSpace(b.NowLine.FromYou); from != "" && !b.NowLine.FromYouOK && b.Decision == nil && b.Paused == nil && !said[from] {
 		where := ""
