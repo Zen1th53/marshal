@@ -22,12 +22,12 @@ func (h *Head) Plan(ctx context.Context, o PlanOrder) <-chan Event {
 	if strings.TrimSpace(o.Text) == "" && len(o.Files) == 0 {
 		return refuse("There is no order to plan yet.")
 	}
-	return h.start(ctx, false, func(ctx context.Context, j *job) Event {
+	return h.start(ctx, about{what: "plan", title: oneLine(o.Text, 80)}, func(ctx context.Context, j *job) Event {
 		choice, err := h.settled(o.Engine)
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
-		answer, last := h.converse(ctx, j, h.needs.Folder, choice, Message{Text: plan.Brief(o.Text), Files: o.Files})
+		answer, last := h.converse(ctx, j, Planner, h.needs.Folder, choice, Message{Text: plan.Brief(o.Text), Files: o.Files})
 		if last.Kind == Failed || last.Stopped {
 			return last
 		}

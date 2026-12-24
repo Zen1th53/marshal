@@ -10,6 +10,9 @@
     "git",
     "prepare",
     "plain",
-    "alive"
+    "alive",
+    "rework",
+    "pace",
+    "steps"
   ]
 }

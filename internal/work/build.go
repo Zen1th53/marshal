@@ -2,82 +2,211 @@ package work
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/work/deliver"
+	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/plain"
+	"github.com/Zen1th53/marshal/internal/work/rework"
+	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
 // Build gives a task to a new worker: a new engine session in a folder and on a
-// branch of its own. Several can run at once. The Job of the events is the ID of
-// the run. Nobody has to read the stream; the run goes on.
+// branch of its own. Several can run at once, as many as Rules allow. The Job of
+// the events is the ID of the run. Nobody has to read the stream; the run goes on.
 func (h *Head) Build(ctx context.Context, o BuildOrder) <-chan Event {
+	j, err := h.newBuild(ctx, o, false)
+	if err != nil {
+		return refuse(err.Error())
+	}
+	return j.watch(ctx, true)
+}
+
+func (h *Head) newBuild(ctx context.Context, o BuildOrder, chat bool) (*job, error) {
+	return h.newWorker(ctx, o, nil, rework.Told{}, false, chat)
+}
+
+// newWorker starts a worker. With from it goes on with the work of that run, and
+// is told what told says of it.
+func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rework.Told, solve, chat bool) (*job, error) {
 	task := o.Task
 	task.Title, task.Do = strings.TrimSpace(task.Title), strings.TrimSpace(task.Do)
 	if task.Title == "" {
-		task.Title, _, _ = strings.Cut(task.Do, "\n")
-		if r := []rune(task.Title); len(r) > 72 {
-			task.Title = string(r[:71]) + "…"
-		}
+		first, _, _ := strings.Cut(task.Do, "\n")
+		task.Title = oneLine(first, 72)
 	}
 	if task.Title == "" {
-		return refuse("This task has no text yet.")
+		return nil, errors.New("This task has no text yet.")
 	}
-	return h.start(ctx, true, func(ctx context.Context, j *job) Event {
-		return h.build(ctx, j, task, o.Engine)
+	o.Task = task
+	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat}, func(ctx context.Context, j *job) Event {
+		return h.build(ctx, j, o, from, told, solve)
 	})
 }
 
-func (h *Head) build(ctx context.Context, j *job, task Task, choice EngineChoice) Event {
+func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told rework.Told, solve bool) Event {
 	// What has begun is ended and saved also after a stop.
 	whole := context.WithoutCancel(ctx)
+	task, choice := o.Task, o.Engine
+	fail := func(err error) Event { return Event{Kind: Failed, Text: err.Error()} }
 	place, err := h.workers.Look(whole, h.needs.Folder)
 	if err != nil {
-		return Event{Kind: Failed, Text: err.Error()}
+		return fail(err)
 	}
-	if choice, err = h.settled(choice); err != nil {
-		return Event{Kind: Failed, Text: err.Error()}
+	if choice, err = h.settledFor(Worker, choice); err != nil {
+		return fail(err)
 	}
 	lock, err := h.hold()
 	if err != nil {
-		return Event{Kind: Failed, Text: err.Error()}
+		return fail(err)
 	}
 	k := kept{
-		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, State: Running, Started: time.Now(), Into: place.Branch},
-		Top: place.Top, Sub: place.Sub, Base: place.Base, Lock: lock,
+		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, State: Running,
+			Started: time.Now(), Into: place.Branch, Note: told.Note},
+		Top: place.Top, Sub: place.Sub, Base: place.Base, Lock: lock, Choice: choice,
+	}
+	if from != nil {
+		k.From, k.Top, k.Sub = from.ID, from.Top, from.Sub
+		if from.Into != "" {
+			k.Into = from.Into
+		}
 	}
 	if err := h.save(k); err != nil {
-		return Event{Kind: Failed, Text: err.Error()}
+		return fail(err)
+	}
+	if from != nil {
+		_ = h.change(from.ID, func(old *kept) { old.Next = k.ID }) // else the older one only does not name it
+	}
+	if !h.waitTurn(ctx, j, o, choice.Engine) {
+		k.Why = "It was stopped before it started."
+		return h.endRun(k, Event{Kind: Finished, Stopped: true, Facts: Facts{Engine: choice.Engine, Model: choice.Model}})
+	}
+	defer h.leave(j.id)
+
+	// The user's branch can have moved on during the wait.
+	mine, err := h.tipOf(whole, k.Top, k.Into)
+	if err != nil {
+		return h.endRun(k, fail(err))
+	}
+	start := mine
+	k.Base = mine
+	if from != nil && !told.Merged {
+		if start, err = deliver.Tip(whole, git.Run, k.Top, from.Branch); err != nil {
+			return h.endRun(k, fail(err))
+		}
+		k.Base = from.Base
+		k.Solve = from.Solve // marks that are left there are still to be solved
 	}
 	j.step("folder", "Makes a folder and a branch for the worker", ActivityStarted)
 	h.folders.Lock()
-	folder, err := h.workers.Start(whole, place, j.id, task.Title)
+	folder, err := h.workers.Start(whole, workers.Place{Top: k.Top, Sub: k.Sub, Base: start}, j.id, task.Title)
 	h.folders.Unlock()
 	if err != nil {
 		j.step("folder", "Makes a folder and a branch for the worker", ActivityFailed)
-		return h.endRun(k, Event{Kind: Failed, Text: err.Error()})
+		return h.endRun(k, fail(err))
 	}
 	j.step("folder", "Makes a folder and a branch for the worker", ActivityDone)
-	if h.workers.Unsaved(whole, place) {
+	if from == nil && h.workers.Unsaved(whole, place) {
 		j.step("unsaved", "Starts from your last commit; changes you have not committed are not in it", ActivityDone)
 	}
 	k.Branch, k.Path = folder.Branch, folder.Path
+	if solve && !told.Merged {
+		if told.Conflict, err = rework.Meet(whole, git.Run, folder.Path, mine); err != nil {
+			_ = h.workers.Settle(whole, folder, task.Title)
+			return h.endRun(k, fail(err))
+		}
+		told.Met = true
+		k.Solve = append(slices.Clone(k.Solve), told.Conflict...)
+	}
 	if err := h.save(k); err != nil {
-		return h.endRun(k, Event{Kind: Failed, Text: err.Error()})
+		return h.endRun(k, fail(err))
 	}
 
-	report, last := h.converse(ctx, j, folder.Work, choice, Message{Text: brief(task)})
-	k.Report = plain.Text(report, h.named(folder.Path, place.Sub))
+	text := brief(task) + h.beside(task.ID)
+	if from != nil {
+		text += rework.Brief(told)
+	}
+	ended := h.mind(j)
+	report, last := h.converse(ctx, j, Worker, folder.Work, choice, Message{Text: text})
+	ended()
+	k.Report = shortened(plain.Text(report, h.named(folder.Path, k.Sub)))
 	if last.Facts.Engine != "" {
 		k.Engine = last.Facts.Engine
 	}
 	if last.Facts.Model != "" {
 		k.Model = last.Facts.Model
 	}
-	if err := h.workers.Settle(whole, folder, task.Title); err != nil {
-		last = Event{Kind: Failed, Text: err.Error()}
+	k.TokensIn, k.TokensOut, k.Took = last.Facts.TokensIn, last.Facts.TokensOut, last.Facts.Duration
+	if last.Stopped {
+		j.mu.Lock()
+		k.Why = j.over
+		j.mu.Unlock()
+		last.Text = k.Why
+	}
+	err = rework.Close(whole, git.Run, folder.Path)
+	if err == nil {
+		err = h.workers.Settle(whole, folder, task.Title)
+	}
+	if err != nil {
+		last = fail(err)
+	}
+	h.measure(whole, &k)
+	if told.Met && k.Commit != "" && deliver.Has(whole, git.Run, k.Top, mine, k.Commit) {
+		k.Base = mine // what came in from the user is not this worker's change
+		h.measure(whole, &k)
+	}
+	if marked := rework.Marked(whole, git.Run, k.Top, k.Commit, k.Solve); len(marked) > 0 && last.Kind == Finished && !last.Stopped {
+		last = Event{Kind: Failed, Text: marksLeft(marked), Facts: last.Facts}
+	}
+	well := last.Kind == Finished && !last.Stopped
+	if o.Then.Review || o.Then.Merge {
+		if well {
+			j.then = func() { h.follow(k.ID, o.Then, j.chat) }
+		} else {
+			k.Follow = "What was to follow was left out, because the worker did not finish."
+		}
 	}
 	return h.endRun(k, last)
+}
+
+func marksLeft(files []string) string {
+	return "The conflicts are not solved: there are still conflict marks in " + strings.Join(files, ", ") + "."
+}
+
+// tipOf is the last commit of the user's branch, or of what is open when that is
+// on no branch.
+func (h *Head) tipOf(ctx context.Context, top, branch string) (string, error) {
+	if branch != "" {
+		return deliver.Tip(ctx, git.Run, top, branch)
+	}
+	place, err := h.workers.Look(ctx, h.needs.Folder)
+	return place.Base, err
+}
+
+// measure notes what the worker's branch has now.
+func (h *Head) measure(ctx context.Context, k *kept) {
+	tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
+	if err != nil {
+		return
+	}
+	k.Commit = tip
+	files, added, removed, err := deliver.Count(ctx, git.Run, k.Top, k.Base, tip)
+	if err == nil {
+		k.Files, k.Added, k.Removed, k.Empty = files, added, removed, files == 0
+	}
+}
+
+// mostReport is how much of a worker's report is kept, in bytes.
+const mostReport = 64 << 10
+
+func shortened(report string) string {
+	if len(report) <= mostReport {
+		return report
+	}
+	return strings.ToValidUTF8(report[:mostReport], "") + "\n…\n(The rest of this report was left out, because it is very long.)"
 }
 
 // endRun saves how a run ended and returns the last event of its stream.
@@ -88,11 +217,18 @@ func (h *Head) endRun(k kept, last Event) Event {
 		k.State, k.Why, k.Button = RunFailed, last.Text, last.Button
 	case last.Stopped:
 		k.State = RunStopped
+		k.Empty = false // it only has not got far
 	default:
 		k.State = RunFinished
 	}
+	if j := h.job(k.ID); j != nil {
+		h.keepSteps(j)
+	}
 	h.records.Lock()
 	defer h.records.Unlock()
+	if now, err := h.load(k.ID); err == nil {
+		k.Next = now.Next
+	}
 	if err := h.save(k); err != nil {
 		return Event{Kind: Failed, Text: err.Error()}
 	}

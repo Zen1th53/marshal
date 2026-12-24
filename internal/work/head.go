@@ -24,6 +24,8 @@ type Head struct {
 
 	mu      sync.Mutex
 	jobs    map[string]*job
+	taken   map[string]string // the engine of each run that has a place
+	moved   chan struct{}     // closed and replaced when something changed that a run may wait for
 	closed  bool
 	wait    sync.WaitGroup
 	lock    string // the file held while this Marshal has runs, or empty
@@ -40,7 +42,9 @@ type Info struct {
 }
 
 // New returns the head of this branch.
-func New() *Head { return &Head{jobs: map[string]*job{}} }
+func New() *Head {
+	return &Head{jobs: map[string]*job{}, taken: map[string]string{}, moved: make(chan struct{})}
+}
 
 // Describe returns this branch's address and its node files.
 func (h *Head) Describe() Info { return Info{Address: "work", Nodes: nodes} }

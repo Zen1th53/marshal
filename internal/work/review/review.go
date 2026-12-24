@@ -12,13 +12,13 @@ type Finding struct {
 	Serious string // "high", "medium", "low", or empty when the reviewer did not say
 }
 
-// tooLong is the size in bytes from which a diff is not put into the message.
-const tooLong = 200_000
+// TooLong is the size in bytes from which a diff is not put into the message.
+const TooLong = 200_000
 
 // Brief is what the reviewer is told. files and compare stand in for a diff that
 // is too long: the changed files, and the command that shows it.
 func Brief(title, do, done, diff string, files []string, compare string) string {
-	if len(diff) > tooLong {
+	if len(diff) > TooLong {
 		diff = "The diff is long. Read it yourself with: " + compare + "\nThe changed files:\n" + strings.Join(files, "\n")
 	}
 	return `You review the work of somebody else. Write in the language of the user's order; the task below is written in it. Name files relative to the project's folder, and use no Markdown.

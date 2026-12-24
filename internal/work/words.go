@@ -18,6 +18,63 @@ type Needs struct {
 	// them empty. It is asked at each such order and may take a moment. It may be
 	// nil; then an order without an engine ends with a plain sentence.
 	Start func() EngineChoice
+
+	// Everything below may be nil.
+
+	// Worker says which model and effort a worker gets where the order leaves them
+	// empty; engine is the ordered one, or empty. What it leaves empty comes from
+	// Start.
+	Worker func(engine string) EngineChoice
+	// Rules are the user's limits for workers. It is asked at every build. Without
+	// it UsualRules count.
+	Rules func() Rules
+	// Known is what an engine should know before it starts, for example the kept
+	// memories that fit the task. It is put into the message as it is.
+	Known func(role Role, task string) string
+	// Engines names the engines that an order in the chat can name.
+	Engines func() []Named
+	// Happened is told of every start and end of work here, and of every merge. It
+	// is called from any goroutine and must not wait.
+	Happened func(Happening)
+}
+
+// Rules are limits for workers. In each of them 0 means: no limit.
+type Rules struct {
+	AtOnce      int            // how many workers run at the same time; the others wait for a place
+	PerEngine   map[string]int // the same for one engine, by the name an order has; one that is not in it has no limit of its own
+	Minutes     int            // how long a worker may work; the time it waits for the user does not count
+	Silent      int            // after how many minutes without a sign of life the user is told
+	TestCommand string         // how the project's tests are run; empty: not said
+}
+
+// Named is an engine: the name that an order has, and the one for the screen.
+type Named struct{ ID, Name string }
+
+// Role says what a session is opened for.
+type Role string
+
+const (
+	Planner  Role = "plan"
+	Worker   Role = "build"
+	Reviewer Role = "review"
+	Designer Role = "design"
+)
+
+// Opening is an engine session to open.
+type Opening struct {
+	Role   Role
+	Folder string // where it works; mostly not the project's own folder
+	Engine EngineChoice
+	Say    func(line string) // as in OpenTelling; never nil
+}
+
+// Happening is one thing that happened here.
+type Happening struct {
+	What  string // "plan", "build", "review", "design", "check", "merge" or "decline"
+	Run   string // the run it is about, or empty
+	Title string // the name of the task; empty when there is none
+	Text  string // how it is: "started", "finished", "stopped", or "failed: " and a sentence
+	Chat  bool   // it was ordered in the chat, not by a click in a window
 }
 
 // Session is an open engine session. This branch only hands it back.
@@ -68,6 +125,10 @@ type Engine struct {
 	// during an installation. They become Progress events. say never waits, and it
 	// can be called from any goroutine. When OpenTelling is set, Open is not used.
 	OpenTelling func(ctx context.Context, folder string, c EngineChoice, say func(line string)) (Session, error)
+	// OpenFor is OpenTelling that also says what the session is for, so that each
+	// role can get its own tools and permission mode. It may be nil. When it is
+	// set, the other two are not used.
+	OpenFor func(ctx context.Context, o Opening) (Session, error)
 	// Send starts one reply. The stream ends with one Finished or Failed and is
 	// then closed, also after Cancel and when the context ends.
 	Send func(ctx context.Context, s Session, m Message) <-chan Event
@@ -81,7 +142,7 @@ type Engine struct {
 
 // Record is what the store keeps for this branch. Only this branch reads Data.
 type Record struct {
-	Kind string // "work-plan", "work-run" or "work-earlier"
+	Kind string // starts with "work-"
 	Key  string // a-z, 0-9 and "-"
 	Time time.Time
 	Data []byte
@@ -207,6 +268,10 @@ type Planned struct {
 	State TaskState
 	Run   string // the run that State speaks of, or the last one that brought nothing; empty when there was none
 	Into  string // the branch that has the work; only with TaskDone
+
+	After  []string // the IDs of the tasks whose work has to be merged before this one starts
+	Files  []string // the files it should keep to; empty when nobody said
+	Shares []string // the IDs of other tasks that are not done and name one of its Files
 }
 
 // PlanOrder is an order to split into tasks.
@@ -220,12 +285,39 @@ type PlanOrder struct {
 type BuildOrder struct {
 	Task   Task
 	Engine EngineChoice
+	// Now starts it without a wait for a free place or for the tasks before it.
+	Now bool
+	// NotBefore lets it wait until then, for example until a limit is free again.
+	NotBefore time.Time
+	Then      Then
+}
+
+// Then is what follows by itself when a worker has finished well.
+type Then struct {
+	Review   bool
+	Reviewer EngineChoice
+	Merge    bool // after a review only when it found nothing
+}
+
+// ReworkOrder lets a new worker go on with the work of a run that has ended. It
+// starts from what is there. After a merge it starts from the user's branch.
+type ReworkOrder struct {
+	Run      string
+	Note     string // what the user wants changed; may be empty
+	Findings bool   // give it what the last review and the last check found
+	Solve    bool   // bring in the user's branch and let the worker solve the conflicts
+	// Engine may be another one than before. Left empty, it is the one of the run.
+	Engine    EngineChoice
+	Now       bool
+	NotBefore time.Time
+	Then      Then
 }
 
 // ReviewOrder gives the work of a run to a new reviewer.
 type ReviewOrder struct {
 	Run    string
 	Engine EngineChoice
+	Merge  bool // merge the work afterwards when nothing was found
 }
 
 // RunState is how far a run is.
@@ -255,6 +347,51 @@ type Run struct {
 	Into    string    // the user's branch it is merged into; empty: the one open then
 	Report  string    // what the worker wrote, as plain text; files are named relative to the project
 	Review  *Review   // the last review, or nil
+
+	Effort              string        // as it was ordered
+	TokensIn, TokensOut int64         // 0 when not known
+	Took                time.Duration // the time the engine needed; 0 when not known
+	Files               int           // how many files it changed
+	Added, Removed      int           // lines
+	Empty               bool          // it ended and changed nothing, so there is nothing to merge
+	Commit              string        // the last commit of its branch when it ended; for other branches, not for a screen
+
+	From     string   // the run it goes on from, or empty
+	Next     string   // the last run that goes on from this one, or empty
+	Note     string   // what the user wrote for it when it was sent back
+	Conflict []string // the files in which the last merge was refused; a ReworkOrder with Solve helps
+	Follow   string   // one sentence about what was to follow by itself: a review or a merge
+	Brought  bool     // no worker made it: the user brought in the branch
+
+	Reviewing bool   // a review of it runs now
+	ReviewWhy string // why the last review did not come to its end, or empty
+	Check     *Check // the last run of the tests on it, or nil
+
+	// Only while it runs here:
+	Waits    string    // why it has not started yet, or empty
+	Question *Question // what the worker asks the user; the first one when there are several
+	Heard    time.Time // the last sign of life; zero for a run of another Marshal
+	Silent   bool      // longer without a sign of life than Rules.Silent
+	Talk     bool      // it waits for the user's words after each answer; see Head.Talk
+}
+
+// CheckState is how the tests ended.
+type CheckState string
+
+const (
+	CheckPassed CheckState = "passed"
+	CheckFailed CheckState = "failed"
+	CheckNotRun CheckState = "not run" // nothing was tested; never to be read as passed
+)
+
+// Check is one run of the project's tests. It holds back no merge.
+type Check struct {
+	Command string
+	State   CheckState
+	Why     string // one sentence; empty when they passed
+	Output  string // the end of what they printed
+	At      time.Time
+	Took    time.Duration
 }
 
 // Review is what a reviewer found. No findings means that nothing is wrong.

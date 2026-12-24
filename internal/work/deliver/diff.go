@@ -33,7 +33,10 @@ var compare = []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "
 
 // Patch is the difference between two commits as git prints it.
 func Patch(ctx context.Context, git Git, top, from, to string) (string, error) {
-	out, _, code := git(ctx, top, append(append([]string{}, compare...), "--patch", from, to, "--")...)
+	out, says, code := git(ctx, top, append(append([]string{}, compare...), "--patch", from, to, "--")...)
+	if code < 0 && ctx.Err() == nil {
+		return "", errors.New("The changes cannot be shown. " + says)
+	}
 	if code != 0 {
 		return "", errors.New("Git could not compare this work with where it started.")
 	}
@@ -145,4 +148,36 @@ func hunk(line string) (oldStart, oldLength, newStart, newLength int) {
 	oldStart, oldLength = one(parts[1])
 	newStart, newLength = one(parts[2])
 	return
+}
+
+// Names are the changed files between two commits, also when their lines are too
+// many to read.
+func Names(ctx context.Context, git Git, top, from, to string) ([]string, error) {
+	out, _, code := git(ctx, top, append(append([]string{}, compare...), "--name-only", "-z", from, to, "--")...)
+	if code != 0 {
+		return nil, errors.New("Git could not list the changed files.")
+	}
+	if out = strings.TrimSuffix(out, "\x00"); out == "" {
+		return nil, nil
+	}
+	return strings.Split(out, "\x00"), nil
+}
+
+// Count says how many files and lines differ between two commits.
+func Count(ctx context.Context, git Git, top, from, to string) (files, added, removed int, err error) {
+	out, _, code := git(ctx, top, append(append([]string{}, compare...), "--numstat", from, to, "--")...)
+	if code != 0 {
+		return 0, 0, 0, errors.New("Git could not count what was changed.")
+	}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if line == "" {
+			continue
+		}
+		files++
+		var more, less int
+		if n, _ := fmt.Sscanf(line, "%d %d", &more, &less); n == 2 { // "-" for a binary file
+			added, removed = added+more, removed+less
+		}
+	}
+	return files, added, removed, nil
 }

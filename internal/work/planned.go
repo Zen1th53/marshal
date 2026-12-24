@@ -21,7 +21,11 @@ func (h *Head) TaskList() ([]Planned, error) {
 			if r.Task.ID != t.ID || !same(r.Task.Do, t.Do) || !same(r.Task.Done, t.Done) {
 				continue
 			}
-			if state := stateOf(r.State); p.Run == "" || rank[state] > rank[p.State] {
+			state := stateOf(r.State)
+			if state == TaskWaits && r.Empty {
+				state = TaskOpen // it brought nothing
+			}
+			if p.Run == "" || rank[state] > rank[p.State] {
 				p.State, p.Run = state, r.ID
 				if state == TaskDone {
 					p.Into = r.Into

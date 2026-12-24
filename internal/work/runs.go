@@ -22,6 +22,10 @@ type kept struct {
 	Base string // the commit the worker started from
 	Path string // the worker's folder
 	Lock string // the file that the Marshal it runs in holds
+
+	Choice     EngineChoice // as it was ordered; Run has the engine's name for the screen
+	Solve      []string     // files that had conflicts, which must have no marks when they are merged
+	ReviewLock string       // as Lock, for the review that runs
 }
 
 // Runs returns every run, the newest first. A run whose Marshal was cut off is
@@ -40,6 +44,10 @@ func (h *Head) Runs() ([]Run, error) {
 		if h.lost(k) {
 			k = h.settleLost(k)
 		}
+		if k.Reviewing && h.lostReview(k) {
+			k = h.settleReview(k)
+		}
+		h.live(&k.Run)
 		runs = append(runs, k.Run)
 	}
 	sort.SliceStable(runs, func(a, b int) bool { return runs[a].Started.After(runs[b].Started) })
@@ -55,6 +63,47 @@ func (h *Head) Watch(ctx context.Context, run string) (events <-chan Event, ok b
 		return nil, false
 	}
 	return j.watch(ctx, false), true
+}
+
+// live fills in what is known of a run only while it runs here.
+func (h *Head) live(r *Run) {
+	j := h.job(r.ID)
+	if j == nil || r.State != Running {
+		return
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	r.Waits, r.Heard, r.Silent, r.Talk = j.waits, j.heard, j.silent, j.talk
+	if len(j.asked) > 0 {
+		q := j.asked[0]
+		r.Question = &q
+	}
+}
+
+// lostReview reports whether a run is saved as being reviewed and nobody does it.
+func (h *Head) lostReview(k kept) bool {
+	h.mu.Lock()
+	mine := k.ReviewLock == h.lock
+	h.mu.Unlock()
+	if !mine {
+		return !alive.Held(k.ReviewLock)
+	}
+	for _, j := range h.running() {
+		if j.what == "review" && j.run == k.ID {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *Head) settleReview(k kept) kept {
+	_ = h.change(k.ID, func(now *kept) {
+		if now.Reviewing && now.ReviewLock == k.ReviewLock && h.lostReview(*now) {
+			now.Reviewing, now.ReviewWhy = false, "Marshal was closed while the review was running."
+		}
+		k = *now
+	})
+	return k
 }
 
 func (h *Head) load(id string) (kept, error) {
@@ -153,6 +202,8 @@ func (h *Head) settleLost(k kept) kept {
 		if err := h.workers.Settle(context.Background(), k.folder(), k.Task.Title); err != nil {
 			k.Why += " " + err.Error()
 		}
+		h.measure(context.Background(), &k)
+		k.Empty = false
 	}
 	h.save(k)
 	return k

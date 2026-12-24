@@ -14,30 +14,61 @@ import (
 // Run runs git in dir. out is what it printed, unchanged; says is what it
 // complained about. code is its exit code, or -1 when it did not run to its end.
 func Run(ctx context.Context, dir string, args ...string) (out, says string, code int) {
+	return start(ctx, dir, nil, args)
+}
+
+// With is Run with a list of files of its own, kept in the file index, so that the
+// user's own list is not touched.
+func With(index string) func(ctx context.Context, dir string, args ...string) (out, says string, code int) {
+	return func(ctx context.Context, dir string, args ...string) (string, string, int) {
+		return start(ctx, dir, []string{"GIT_INDEX_FILE=" + index}, args)
+	}
+}
+
+func start(ctx context.Context, dir string, more, args []string) (out, says string, code int) {
 	// Hooks are left out: a worker shares the repository with the user and could
 	// have written one, and a hook may wait for somebody at a keyboard.
 	flags := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false"}
 	if len(args) > 0 && (args[0] == "commit" || args[0] == "commit-tree") && !hasIdentity(ctx, dir) {
 		flags = append(flags, "-c", "user.name=Marshal", "-c", "user.email=marshal@localhost")
 	}
-	return run(ctx, dir, append(flags, args...))
+	return run(ctx, dir, more, append(flags, args...))
 }
 
 // hasIdentity reports whether git knows whose name a commit gets.
 func hasIdentity(ctx context.Context, dir string) bool {
 	for _, who := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
-		if _, _, code := run(ctx, dir, []string{"var", who}); code != 0 {
+		if _, _, code := run(ctx, dir, nil, []string{"var", who}); code != 0 {
 			return false
 		}
 	}
 	return true
 }
 
-func run(ctx context.Context, dir string, args []string) (string, string, int) {
+// Most is how much of what git prints is read, in bytes. More of it ends git.
+const Most = 16 << 20
+
+// TooMuch is what Run says then, with the code -1.
+const TooMuch = "This is more than Marshal reads at once (16 MB)."
+
+type limited struct {
+	bytes.Buffer
+	full bool
+}
+
+func (l *limited) Write(p []byte) (int, error) {
+	if l.Len()+len(p) > Most {
+		l.full = true
+		return 0, errors.New(TooMuch)
+	}
+	return l.Buffer.Write(p)
+}
+
+func run(ctx context.Context, dir string, more, args []string) (string, string, int) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = surroundings()
-	var out, says bytes.Buffer
+	cmd.Env = append(surroundings(), more...)
+	var out, says limited
 	cmd.Stdout, cmd.Stderr = &out, &says
 	// A git that is asked to end removes its lock files. A killed one leaves them.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
@@ -45,6 +76,8 @@ func run(ctx context.Context, dir string, args []string) (string, string, int) {
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
+	case out.full || says.full:
+		return "", TooMuch, -1
 	case err == nil:
 		return out.String(), says.String(), 0
 	case errors.Is(err, exec.ErrNotFound):
