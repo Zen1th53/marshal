@@ -59,7 +59,7 @@ type talk struct {
 	engine, model, effort string
 	chosen                bool            // the user picked the model
 	leveled               bool            // the user picked the effort
-	picked                bool            // one of the two was picked in this conversation
+	picked                bool            // one of them, or a permission mode, was picked in this conversation
 	modes                 map[string]mode // by engine, the permission mode it works in here
 	turns                 []*turn
 	used, size            int
@@ -269,14 +269,26 @@ func (c *Chat) modeOf(t *talk, e Engine) string {
 		return m.id
 	}
 	id := c.start.modes[e.ID]
-	if e.Modes != nil && !e.offers(id) {
-		return ""
+	if id == "" || e.Modes == nil || e.offers(id) {
+		return id
 	}
-	return id
+	// The saved one is gone. The start mode goes by its name, because an empty one
+	// would ask for the saved one again.
+	return e.startMode()
 }
 
 func (e Engine) offers(mode string) bool {
 	return slices.ContainsFunc(e.Modes, func(m Mode) bool { return m.ID == mode })
+}
+
+// startMode is the mode the engine starts in, when it says so.
+func (e Engine) startMode() string {
+	for _, m := range e.Modes {
+		if m.Start {
+			return m.ID
+		}
+	}
+	return ""
 }
 
 func (t *talk) setMode(engine string, m mode) {

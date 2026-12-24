@@ -146,10 +146,10 @@ func (c *Chat) drawMode(t *talk, e Engine) fields {
 	if e.Modes != nil {
 		options = []fields{}
 	}
+	if current == "" {
+		current = e.startMode()
+	}
 	for _, m := range e.Modes {
-		if current == "" && m.Start {
-			current = m.ID
-		}
 		options = append(options, fields{"id": m.ID, "name": m.Name, "meaning": m.About})
 	}
 	return fields{"current": current, "chosenBy": chosenBy(t.modes[e.ID].next), "options": options}

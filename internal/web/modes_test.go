@@ -115,7 +115,7 @@ func TestPermissionModes(t *testing.T) {
 	f = p.until("the other engine", modeIs("read-only"))
 	p.says(p.json("POST", "/api/conversation/provider", fields{"conversation": chat, "request": "ask-shared-id", "action": "mode", "provider": "claude", "value": "auto"}), "refused", "not offered now")
 	p.says(ask("mode", "codex", "plan"), "refused", "not offered now")
-	say("four", "")
+	say("four", "read-only")
 	report <- web.Event{Kind: web.Finished}
 	p.until("its end", modeIs("read-only"))
 	p.says(ask("model", "agy", "neon"), "done")
@@ -158,6 +158,31 @@ func TestPermissionModes(t *testing.T) {
 	to("codex", "gpt")
 	p.shows("conversation.facts.provider", "codex")
 	p.shows("conversation.facts.mode.current", "auto")
+}
+
+// A mode that was picked in an empty conversation keeps its engine there, whatever
+// new conversations start with from now on.
+func TestAPickedModeKeepsItsEngine(t *testing.T) {
+	t.Parallel()
+	needs := modesOutside(newOutside())
+	var mu sync.Mutex
+	engine := "claude"
+	needs.Conversation.Start = func() (string, string, string) { mu.Lock(); defer mu.Unlock(); return engine, "", "" }
+	needs.Settings.Settings = func(context.Context) ([]web.SettingGroup, error) { return nil, nil }
+	needs.Settings.Set = func(_ context.Context, _, option string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		engine = option
+		return nil
+	}
+	_, p := openWith(t, needs)
+	f := p.until("the start mode", modeIs("default"))
+	p.talk("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "mode", "provider": "claude", "value": "plan"})
+	p.says(p.do("settings", "set", fields{"id": "engine", "option": "codex"}), "done")
+	board := p.json("GET", "/api/board", nil)
+	if at(board, "conversation.facts.provider") != "claude" || at(board, "conversation.facts.mode.current") != "plan" {
+		t.Errorf("the pick is gone: %v", at(board, "conversation.facts"))
+	}
 }
 
 // The menu shows the engine's words and nothing else; Marshal's own Auto stands

@@ -319,6 +319,7 @@ func (c *Chat) pickMode(t *talk, engine, id string) reply {
 		return refused("This permission mode is not offered now.")
 	}
 	t.setMode(engine, mode{id: id, next: true})
+	t.picked = true
 	c.mu.Unlock()
 	c.changed()
 	return reply{Status: "done", Current: id}
