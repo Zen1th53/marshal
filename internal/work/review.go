@@ -27,6 +27,38 @@ func (h *Head) Review(ctx context.Context, o ReviewOrder) <-chan Event {
 }
 
 func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, error) {
+	return h.reviewRun(ctx, o, chat, 0)
+}
+
+// ResumeReviews starts the reviews of workers' work again that were cut off because
+// Marshal was closed or killed, with the merge that was ordered to follow, and says how
+// many. Call it once after Connect, when the engines can be used. Each goes on by itself
+// only once; a review that the user stopped stays stopped, and so does one of work that
+// has been decided since.
+func (h *Head) ResumeReviews() (n int) {
+	runs, _ := h.Runs() // it also ends the reviews that were cut off
+	for _, r := range runs {
+		if !waitsForWord(r) || r.Reviewing {
+			continue
+		}
+		var o ReviewOrder
+		tries, mine, chat := 0, false, false
+		if h.change(r.ID, func(k *kept) {
+			mine = k.ReviewAgain && !k.Reviewing
+			k.ReviewAgain = false // so that no other Marshal takes it too
+			o, tries, chat = k.Reviewed, k.ReviewTries+1, k.ReviewChat
+		}) != nil || !mine {
+			continue
+		}
+		if _, err := h.reviewRun(context.Background(), o, chat, tries); err == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// reviewRun starts a review. tries is how often it has gone on by itself.
+func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries int) (*job, error) {
 	k, err := h.ended(o.Run)
 	if err != nil {
 		return nil, err
@@ -36,7 +68,11 @@ func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, e
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
-		_ = h.change(k.ID, func(k *kept) { k.Reviewing, k.ReviewWhy, k.ReviewLock = true, "", lock }) // only the list would not show it
+		_ = h.change(k.ID, func(k *kept) { // only the list would not show it
+			k.Reviewing, k.ReviewWhy, k.ReviewLock = true, "", lock
+			k.Reviewed, k.ReviewChat, k.ReviewAgain, k.ReviewTries = o, j.chat, false, tries
+			k.Reviewed.Run = k.ID
+		})
 		r, last := h.review(ctx, j, k, o.Engine)
 		err = h.change(k.ID, func(k *kept) {
 			k.Reviewing = false
@@ -45,6 +81,7 @@ func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, e
 				k.Review = r
 			case last.Stopped:
 				k.ReviewWhy = cmp.Or(j.why(), "The review was stopped.")
+				k.ReviewAgain = j.why() != "" && tries == 0 // only the end of Marshal gives a review a why
 			default:
 				k.ReviewWhy = last.Text
 			}

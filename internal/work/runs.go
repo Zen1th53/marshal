@@ -34,6 +34,12 @@ type kept struct {
 	Language language.Language // of the user's order
 	Caches   bool              // its folder has caches that are to go
 	Key      string            // names its session for the engine
+	AfterRun string            // as it was ordered
+
+	Reviewed    ReviewOrder // the last review as it was ordered
+	ReviewChat  bool        // it was ordered in the chat
+	ReviewAgain bool        // it was cut off by the end of Marshal
+	ReviewTries int         // how often it has gone on by itself
 
 	// The user's branch as it was brought into this work, and the commit where the two
 	// had parted; both empty when it never was.
@@ -125,6 +131,7 @@ func (h *Head) settleReview(k kept) kept {
 	_ = h.change(k.ID, func(now *kept) {
 		if now.Reviewing && now.ReviewLock == k.ReviewLock && h.lostReview(*now) {
 			now.Reviewing, now.ReviewWhy = false, "Marshal was closed while the review was running."
+			now.ReviewAgain = now.ReviewTries == 0
 		}
 		k = *now
 	})

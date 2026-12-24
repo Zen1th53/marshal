@@ -90,6 +90,7 @@ const guide = "With these tools you order work in this project for the user: oth
 	"Use them when the user asks for such work, or asks how it is going; for small things do the work yourself. " +
 	"Do exactly what the user ordered and nothing beyond it: never merge, put aside, stop or drop anything that the user did not ask for. " +
 	"Work takes minutes or hours. Starting it returns at once; the user sees it in Marshal's own window. When the user orders several steps, such as build, review and then merge, give them all with the start by its arguments, and do not wait. " +
+	"Work that is to begin after another piece is merged gets that piece's id as after_run and can be ordered at once: for “review it, merge it, then build the next” call work_review with then_merge, and work_build with after_run. " +
 	"Use work_wait only when you have to know the result to go on. The ids are for these tools; do not tell them to the user, name the task instead. " +
 	"Questions of workers are answered by the user with a click, not by you."
 
@@ -133,7 +134,8 @@ func (h *Head) tools() []tools.Tool {
 			About: "Adds a task to the list, changes one, or takes one out. What is left out stays as it is."},
 		{Name: "work_build", Title: "Start a worker", Run: h.toolBuild, Arguments: with([]tools.Argument{
 			{Name: "task", About: "The id of a task from the list."},
-			{Name: "order", About: "Or, for work that is not in the list: what is to be done, complete and in the user's language. The worker does not see this conversation."}}, then...),
+			{Name: "order", About: "Or, for work that is not in the list: what is to be done, complete and in the user's language. The worker does not see this conversation."},
+			{Name: "after_run", About: "The id of a piece of work that has to be merged first; this one then starts by itself. Only when the user ordered it so."}}, then...),
 			About: "Starts a new worker for one piece of work. For several pieces call it once for each."},
 		{Name: "work_again", Title: "Send work back", Run: h.toolAgain, Arguments: with([]tools.Argument{run,
 			{Name: "note", About: "What the user wants changed or added, in the user's words."},
@@ -260,7 +262,12 @@ func (h *Head) toolTask(_ context.Context, c tools.Call) (string, error) {
 }
 
 func (h *Head) toolBuild(ctx context.Context, c tools.Call) (string, error) {
-	o := BuildOrder{Task: Task{Do: c.Text("order")}, Engine: choiceOf(c), Then: h.thenOf(c)}
+	o := BuildOrder{Task: Task{Do: c.Text("order")}, Engine: choiceOf(c), Then: h.thenOf(c), AfterRun: c.Text("after_run")}
+	if o.AfterRun != "" {
+		if _, never := h.beforeRun(o.AfterRun); never != "" {
+			return "", errors.New(never)
+		}
+	}
 	if id := c.Text("task"); id != "" {
 		list, err := h.TaskList()
 		if err != nil {

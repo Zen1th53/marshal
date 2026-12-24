@@ -367,6 +367,9 @@ type BuildOrder struct {
 	// Talk lets the worker wait for the user's words after each answer, from its start;
 	// see Head.Talk.
 	Talk bool
+	// AfterRun lets it wait until the work of that run, or a later version of it, is
+	// merged. When that work is put aside, this one does not start.
+	AfterRun string
 
 	same bool // see ReworkOrder.Same
 }

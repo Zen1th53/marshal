@@ -69,7 +69,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	k := kept{
 		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
-		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice,
+		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, AfterRun: o.AfterRun,
 		Language: h.languageOf(task),
 	}
 	if from != nil {
@@ -87,7 +87,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	if err := h.save(k); err != nil {
 		return fail(err)
 	}
-	if !h.waitTurn(ctx, j, o, choice.Engine) {
+	turn, never := h.waitTurn(ctx, j, o, choice.Engine)
+	if never != "" {
+		return h.endRun(k, Event{Kind: Failed, Text: never})
+	}
+	if !turn {
 		k.Why = "It was stopped before it started."
 		if j.why() != "" {
 			k.Why = "Marshal was closed before this worker started."

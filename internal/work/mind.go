@@ -1,6 +1,7 @@
 package work
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,9 +33,9 @@ func (h *Head) rules() Rules {
 // also change where this Marshal is not told.
 const again = 10 * time.Second
 
-// waitTurn waits until the worker may start, and takes a place for it. It is
-// false when the job was stopped before.
-func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string) bool {
+// waitTurn waits until the worker may start, and takes a place for it. It is false when
+// the job was stopped before; never says why it will not start at all.
+func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string) (turn bool, never string) {
 	said := ""
 	for {
 		h.mu.Lock()
@@ -46,10 +47,13 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 		} else if left := time.Until(o.NotBefore); left > 0 {
 			why, look = "Waits until "+o.NotBefore.Local().Format("Monday 15:04")+".", min(left, again)
 		} else if !o.Now {
-			why = h.before(o.Task.ID)
+			if why, never = h.beforeRun(o.AfterRun); never != "" {
+				return false, never
+			}
+			why = cmp.Or(why, h.before(o.Task.ID))
 		}
 		if ctx.Err() != nil {
-			return false
+			return false, ""
 		}
 		if why == "" {
 			rules := h.rules()
@@ -70,7 +74,7 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 		j.waits = why
 		j.mu.Unlock()
 		if why == "" {
-			return true
+			return true, ""
 		}
 		if why != said {
 			said = why
@@ -80,9 +84,39 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 		case <-moved:
 		case <-time.After(look):
 		case <-ctx.Done():
-			return false
+			return false, ""
 		}
 	}
+}
+
+// beforeRun says what a worker waits for that comes after the work of a run, or why that
+// will not come. Both are empty when the work is merged.
+func (h *Head) beforeRun(run string) (why, never string) {
+	if run == "" {
+		return "", ""
+	}
+	runs, err := h.Runs()
+	if err != nil {
+		return "Waits until the list of runs can be read.", ""
+	}
+	at := func(id string) int { return slices.IndexFunc(runs, func(r Run) bool { return r.ID == id }) }
+	i := at(run)
+	if i >= 0 && runs[i].State != RunAccepted && runs[i].Newer != "" {
+		i = at(runs[i].Newer)
+	}
+	switch {
+	case i < 0:
+		return "", "It did not start, because the work before it is not there any more."
+	case runs[i].State == RunAccepted:
+		return "", ""
+	case runs[i].State == RunDeclined:
+		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” was put aside."
+	}
+	why = "Waits until the work on “" + runs[i].Task.Title + "” is merged."
+	if runs[i].State != Running && !runs[i].Reviewing { // then it waits for the user
+		why = strings.TrimSpace(why + " " + runs[i].Follow)
+	}
+	return why, ""
 }
 
 func (h *Head) leave(run string) {
