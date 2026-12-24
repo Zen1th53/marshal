@@ -1,9 +1,11 @@
 package architecture
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -91,5 +93,17 @@ func TestIndexed(t *testing.T) {
 	other, err := New().Open(Needs{Folder: p.folder, Keep: p.keep})
 	if err != nil || !other.Indexed() {
 		t.Errorf("after a restart: %v", err)
+	}
+	// A damaged index is offered to be made again.
+	p.Close()
+	other.Close()
+	if err := os.WriteFile(filepath.Join(p.keep, "index", "index.db"), bytes.Repeat([]byte("broken "), 1000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p.Indexed() {
+		t.Error("a damaged index counts as one")
+	}
+	if index(t, p); !p.Indexed() {
+		t.Error("not indexed after the repair")
 	}
 }
