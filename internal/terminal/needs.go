@@ -121,7 +121,8 @@ type Needs struct {
 	// fails, the window shows the address instead.
 	OpenBrowser func(ctx context.Context, address string) error
 	// Limits says in a few words what is left of the engine's limits, "" when it
-	// is not known. It is asked at the start and after every reply. It may be nil.
+	// is not known. It is asked at the start, after every reply and piece of work, and
+	// once a minute while there is something to show. It may be nil.
 	Limits func(ctx context.Context) string
 	// LimitList tells the same for the page "Engines and limits", one by one. What
 	// is known counts also when there is an error. It may be nil.
@@ -171,7 +172,8 @@ type Needs struct {
 // context of Send, and StopReply, stop both. ReplyEnded is told when both have ended.
 type Two struct {
 	// Choose keeps with a conversation which two models answer from the next message on.
-	// Without an engine in second there is only one. The lead carries its Permission. It
+	// Without an engine in second there is only one; it is told so too, that every window
+	// knows it. The lead carries its Permission; "" says that it stays as it is. It
 	// is also called while a reply is coming. A conversation that has no ID yet is not
 	// told: its first Message says it. Without Choose there is nothing to choose.
 	Choose func(ctx context.Context, conversation string, lead, second Choice) error
@@ -301,9 +303,11 @@ const (
 	// PermissionMoved: the engine itself went into another permission mode while no reply
 	// is coming, Permission. The next message goes on in it.
 	PermissionMoved
-	// PairChanged: a window has chosen other models for the conversation. Lead and Second
-	// say which; without an engine in Second there is only the lead.
+	// PairChanged: a window has chosen another model or effort for the conversation, or
+	// other two. Lead and Second say which; without an engine in Second there is only the lead.
 	PairChanged
+	// Settled: the user has decided about a reply with Past.CutOff, in whichever window.
+	Settled
 )
 
 // News is one thing that has happened in a conversation.
@@ -386,6 +390,7 @@ type Event struct {
 	Title        string
 	State        ActivityState
 	Output       string        // of an activity: what it has printed so far, or ""
+	Change       string        // of an activity: what it changed in files, in lines that begin with "- ", "+ " or two spaces; or ""
 	Took         time.Duration // of an activity that has ended, and with Quiet; 0 is not known
 	Steps        []ToDoStep
 	Turn         string // the reply it belongs to, for SendAgain, Leave and CopyConversation; "" when not known
@@ -472,6 +477,8 @@ type Past struct {
 	// Turn names the message and its reply for SendAgain, Leave and CopyConversation. It
 	// stands on both, or is "" when that cannot be done with them.
 	Turn string
+	// Steps, on a reply: the engine's own list of what there was to do, as it was told last.
+	Steps []ToDoStep
 	// Pieces are the reply in the order it came. With them Text and Activities
 	// are not read.
 	Pieces []PastPiece
@@ -520,6 +527,7 @@ type PastActivity struct {
 	Title  string
 	State  ActivityState
 	Output string
+	Change string        // as in Event
 	Took   time.Duration // 0 is not known
 }
 
@@ -685,7 +693,8 @@ type Work struct {
 	GoOnAt func(ctx context.Context, run string, at time.Time) <-chan Event
 	// Mend lets a worker bring together what a merge could not (Run.Conflict).
 	Mend func(ctx context.Context, run string, c Choice) <-chan Event
-	// Tell writes to a worker that is at work.
+	// Tell writes to a worker that is at work. Words that the user gives with a no to one of
+	// its questions go this way too, right after AnswerJob.
 	Tell func(ctx context.Context, run, words string) error
 	// Replan changes the tasks after what the user says about them.
 	Replan     func(ctx context.Context, words string, c Choice) <-chan Event
@@ -908,10 +917,15 @@ type Delivery struct{ Branch, Into string }
 // Memory is what Marshal remembers of this project, and what waits for the user's
 // yes or no. Without Search there is no page of the memories.
 type Memory struct {
-	// Waiting is asked at the start and after every reply. The list counts also
+	// Waiting is asked at the start, after every reply and, while a memory waits here,
+	// every few seconds: it can be decided in another window. The list counts also
 	// when there is an error.
 	Waiting func() ([]Candidate, error)
-	Choose  func(id, choice string) error
+	// WaitingChanged signals that Waiting has another answer now, until ctx ends. With it
+	// nothing is asked every few seconds, and what is proposed elsewhere comes at once. It
+	// may be nil.
+	WaitingChanged func(ctx context.Context) <-chan struct{}
+	Choose         func(id, choice string) error
 
 	// Search returns the memories that are kept and fit the text, all for "".
 	Search func(text string) ([]Remembered, error)

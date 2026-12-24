@@ -43,7 +43,7 @@ func (w *window) askJobs() {
 	w.asking = true
 	open := map[*talk][]questionOnCard{}
 	for _, k := range w.jobs {
-		if k.turn != nil && k.job.told {
+		if k.turn != nil && !k.turn.stopped && k.job.told { // the questions of a stopped one just end
 			open[k] = k.openCards()
 		}
 	}
@@ -55,7 +55,7 @@ func (w *window) askJobs() {
 				k := w.withID(j.ID)
 				if k == nil {
 					w.join(j)
-				} else if k.turn != nil {
+				} else if k.turn != nil && !k.turn.stopped {
 					w.answeredElsewhere(k, open[k], j.Asks)
 					k.job.asks = j.Asks
 				}

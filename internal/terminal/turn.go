@@ -118,6 +118,7 @@ func (w *window) sendMessage(m Message) {
 	m.Conversation = k.conversation
 	if k.turn != nil {
 		m = w.withChoice(m) // as it is chosen now
+		w.unsent = false
 		w.enqueue(m)
 		w.look(k)
 		return
@@ -147,6 +148,7 @@ func (w *window) withChoice(m Message) Message {
 func (w *window) dispatch(m Message) {
 	k := w.main
 	m = w.withChoice(m)
+	w.unsent = false
 	begins := w.allowed.begins
 	if m.Conversation == "" {
 		begins = ""
@@ -384,7 +386,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		t.thought += e.Text
 	case Activity:
 		t.thinking = false
-		w.step(k, t, e.StepID, PastActivity{Title: e.Title, Output: e.Output, State: e.State, Took: e.Took})
+		w.step(k, t, e.StepID, PastActivity{Title: e.Title, Output: e.Output, Change: e.Change, State: e.State, Took: e.Took})
 	case Question:
 		t.thinking = false
 		w.question(k, t, e)
@@ -393,6 +395,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			w.say(k, screen.Entry{Kind: screen.Facts, Text: e.Text})
 		}
 	case Finished:
+		w.keepToDo(k, t)
 		t.ended, t.halted, t.itself = true, e.Stopped, !t.stopped && !e.Stopped
 		if t.by != nil {
 			e.Facts = t.by.facts(e.Facts)
@@ -407,6 +410,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			w.sayEndedByMarshal(k)
 		}
 	case Failed:
+		w.keepToDo(k, t)
 		t.ended, t.itself = true, !t.stopped && !t.ending
 		switch {
 		case t.stopped:
@@ -414,7 +418,9 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			t.halted = true
 		case t.no && e.Button == nil && e.SignIn == nil && strings.TrimSpace(e.Text) != "":
 			// The engine left off because of the no. That is no failure.
-			w.say(k, screen.Entry{Kind: screen.Reply, Text: e.Text})
+			if !k.saidInCard(e.Text) {
+				w.say(k, screen.Entry{Kind: screen.Reply, Text: e.Text})
+			}
 		default:
 			w.fail(k, e.Text, e.Button, e.SignIn)
 			if k.job != nil {
@@ -439,6 +445,9 @@ func (w *window) step(k *talk, t *turn, id string, a PastActivity) {
 		if output != "" {
 			s.Output = output
 		}
+		if a.Change != "" {
+			s.Change = a.Change
+		}
 		s.Rev++
 	}
 	if s := k.entry(t.steps[id]); id != "" && s != nil && s.Kind == screen.Step {
@@ -458,7 +467,7 @@ func (w *window) step(k *talk, t *turn, id string, a PastActivity) {
 	} else {
 		t.no = false
 	}
-	s := w.say(k, screen.Entry{Kind: screen.Step, Text: title, Note: note, State: state, Output: output})
+	s := w.say(k, screen.Entry{Kind: screen.Step, Text: title, Note: note, State: state, Output: output, Change: a.Change})
 	s.All.ID = numbered(showWhole, s.Key)
 	if id != "" {
 		if t.steps == nil {
@@ -474,14 +483,14 @@ func (w *window) question(k *talk, t *turn, e Event) {
 	at := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.id == e.QuestionID })
 	if at < 0 {
 		text, plan := askWords(e.Text, e.Plan)
-		card := w.say(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, More: reasonWords(e.Reason)})
+		card := w.say(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, Changes: showsChange(text), More: reasonWords(e.Reason)})
 		card.All.ID = numbered(showWhole, card.Key)
 		for i, c := range e.Choices {
 			card.Choices = append(card.Choices, screen.Button{ID: numbered(answer+strconv.Itoa(card.Key)+".", i), Label: c.Label})
 		}
 		for i, c := range e.Choices {
-			if c.saysNo() && k.job == nil && w.needs.AnswerWith != nil {
-				card.Choices = append(card.Choices, screen.Button{ID: numbered(answerWords+strconv.Itoa(card.Key)+".", i), Label: "No, and say why"})
+			if c.saysNo() && w.takesWords(k) {
+				card.Choices = append(card.Choices, screen.Button{ID: numbered(answerWords+strconv.Itoa(card.Key)+".", i), Label: c.no() + ", and say why"})
 				break
 			}
 		}
@@ -675,6 +684,7 @@ func (w *window) endOf(k *talk, t *turn) bool {
 		return false
 	}
 	w.keepThought(k, t)
+	w.keepToDo(k, t)
 	lost := t.followed && !t.ended && !t.stopped
 	if t.stopped && (t.by == nil || !t.itself) || t.halted {
 		if last := len(k.entries) - 1; last < 0 || !stoppedFacts(k.entries[last]) && !(k.entries[last].Kind == screen.Trouble && k.entries[last].Text == endedByMarshal) {
@@ -701,6 +711,17 @@ func (k *talk) failure() string {
 		}
 	}
 	return ""
+}
+
+// saidInCard reports whether the last card says a sentence already, as that of a used-up
+// limit does.
+func (k *talk) saidInCard(sentence string) bool {
+	for _, e := range slices.Backward(k.entries) {
+		if e.Kind == screen.Question {
+			return strings.HasPrefix(oneLine(e.Text)+" ", oneLine(sentence)+" ")
+		}
+	}
+	return false
 }
 
 // asking returns the card of a question that is still open, or nil.
@@ -731,12 +752,17 @@ func (w *window) answerQuestion(key, choice int, with string) {
 	conversation, id, job := k.conversation, q.choices[choice].ID, ""
 	if k.job != nil {
 		job = k.job.id
+		if !w.takesWords(k) {
+			with = ""
+		}
 	}
 	w.later(func() func() {
-		var err error
+		var err, untold error
 		switch {
 		case k.job != nil && w.needs.Work.AnswerJob != nil:
-			err = w.needs.Work.AnswerJob(job, q.id, id)
+			if err = w.needs.Work.AnswerJob(job, q.id, id); err == nil && with != "" {
+				untold = w.needs.Work.Tell(w.ctx, job, with)
+			}
 		case k.job != nil:
 			err = context.Canceled // nobody takes it
 		case with != "" && w.needs.AnswerWith != nil:
@@ -747,11 +773,37 @@ func (w *window) answerQuestion(key, choice int, with string) {
 			err = w.needs.Answer(w.ctx, q.id, id)
 		}
 		return func() {
-			if err != nil && k.turn == t {
+			switch {
+			case err != nil && k.turn == t:
 				w.reopen(k, t, key)
+			case err != nil || with == "" || k.job == nil:
+			case untold != nil:
+				w.again(with)
+				w.notice = "The worker has your answer, but not your words. They are in the box."
+			case k.turn == t:
+				w.add(k, screen.Entry{Kind: screen.You, At: w.clock(w.now()), Text: with})
 			}
 		}
 	})
+}
+
+// takesWords reports whether a no can carry words in a talk. A worker gets them as a
+// message right after the no; what else is at work takes none.
+func (w *window) takesWords(k *talk) bool {
+	if k.job != nil {
+		return k.job.what == "build" && w.needs.Work.AnswerJob != nil && w.needs.Work.Tell != nil
+	}
+	return w.needs.AnswerWith != nil
+}
+
+// no is the choice in the words of the button that also takes the reason. A label that is
+// a whole sentence is only a no there.
+func (c QuestionChoice) no() string {
+	label := oneLine(c.Label)
+	if word, _, _ := strings.Cut(label, " "); label == "" || strings.TrimRight(word, ",.;:") == "No" || len(label) > 12 {
+		return "No"
+	}
+	return strings.TrimRight(label, ",.;:")
 }
 
 // openWhy asks for the words that go with a no.
@@ -760,6 +812,15 @@ func (w *window) openWhy(key, choice int) {
 	t := k.turn
 	if t == nil {
 		return
+	}
+	at := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.entry == key })
+	if at < 0 || choice >= len(t.asked[at].choices) {
+		return
+	}
+	no := t.asked[at].choices[choice].no()
+	button := no + " with these words"
+	if no == "No" {
+		button = "Say no"
 	}
 	text := t.why[key]
 	if text == nil {
@@ -780,8 +841,8 @@ func (w *window) openWhy(key, choice int) {
 			w.answerQuestion(key, choice, written)
 		}
 	}
-	w.openSheet(&sheet{why: key, title: "No, and say why", wide: true, back: w.closePage, field: text, label: "What is it to know?", enter: send,
-		rows: func(int) []row { return []row{push("Say no", send)} }})
+	w.openSheet(&sheet{why: key, title: no + ", and say why", wide: true, back: w.closePage, field: text, label: "What is it to know?", enter: send,
+		rows: func(int) []row { return []row{push(button, send)} }})
 }
 
 // clickAnswer is a click on a choice of a card. Words that the user has written for a no

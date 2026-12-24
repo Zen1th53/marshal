@@ -342,14 +342,17 @@ func (w *window) takePair(lead, second Choice) {
 	w.dropOffers()
 }
 
-// tellPair keeps the two models with the conversation, one change after the other. The
-// next message carries them too, so nothing waits for it.
+// tellPair keeps the models with the conversation, one change after the other, so that
+// every window sends to the same. The next message carries them too, so nothing waits for it.
 func (w *window) tellPair() {
 	id := w.main.conversation
 	if w.needs.Two.Choose == nil || id == "" {
 		return
 	}
 	lead, second := w.shown(), w.second
+	if !w.paired() { // a mode that nobody chose here is not named: it stays as it is
+		lead.Permission = w.permissionID()
+	}
 	w.telling = append(w.telling, func() error { return w.needs.Two.Choose(w.ctx, id, lead, second) })
 	if len(w.telling) == 1 {
 		w.tellNext()
@@ -375,8 +378,11 @@ func (w *window) tellNext() {
 // hearPair takes over what was chosen for this conversation. While a choice made here is
 // on its way, the last word is awaited.
 func (w *window) hearPair(n News) {
-	if n.Conversation != w.main.conversation || w.needs.Two.Choose == nil {
+	if n.Conversation != w.main.conversation {
 		return
+	}
+	if w.needs.Two.Choose == nil { // two are not known here, but the lead is
+		n.Second = Choice{}
 	}
 	if len(w.telling) > 0 || w.busy {
 		w.heard = &n

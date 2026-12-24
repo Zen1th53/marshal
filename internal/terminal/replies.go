@@ -140,9 +140,32 @@ func (w *window) openDetails(k *talk, key int) {
 				printed = printed[len(printed)-linesMost:]
 			}
 			rows = append(rows, printed...)
+			rows = append(rows, changeRows(e, width)...)
 		}
 		return rows
 	}})
+}
+
+// changeRows are the lines that a step changed.
+func changeRows(e screen.Entry, width int) []row {
+	text := strings.TrimRight(e.Change, " \n")
+	if text == "" || e.State == screen.Refused {
+		return nil
+	}
+	var rows []row
+	for _, l := range strings.Split(text, "\n") {
+		tone := screen.Normal
+		if strings.HasPrefix(l, "+") {
+			tone = screen.Fine
+		} else if strings.HasPrefix(l, "-") {
+			tone = screen.Wrong
+		}
+		rows = append(rows, words(l, tone, 4, width)...)
+	}
+	if n := len(rows) - linesMost; n > 0 {
+		return append(rows[:linesMost], words(numbered("… ", n)+" more lines", screen.Quiet, 4, width)...)
+	}
+	return rows
 }
 
 // openFind looks for words in what is on the screen. A click leads to the place.
@@ -167,7 +190,11 @@ func (w *window) openFind() {
 				writes = e.Text
 				continue
 			}
-			snippet, ok := around(e.Text+"\n"+e.Output, find)
+			said := e.Text + "\n" + e.Output + "\n" + e.Change
+			for _, s := range e.Steps {
+				said += "\n" + s.Text
+			}
+			snippet, ok := around(said, find)
 			if !ok || e.Kind == screen.Facts {
 				continue
 			}

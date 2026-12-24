@@ -36,6 +36,7 @@ const (
 	Waits   // a message that waits for the end of the reply, with what can be done with it
 	Thought // what the engine thought: folded until Whole
 	Named   // who writes what follows, while two models answer
+	List    // what the engine wanted to do, after its reply: Text says how far it came
 )
 
 // StepState is how far a step of the engine's work is.
@@ -58,6 +59,7 @@ type Entry struct {
 	Text     string
 	More     string   // plain words under the text of a card
 	Plan     string   // of a card: a plan in Markdown, between Text and More
+	Changes  bool     // of a card: under its first line Text shows changed lines, as Change does
 	Files    []string // names of the files that went with a message
 	State    StepState
 	Choices  []Button // of an open question; of trouble the one that helps
@@ -67,6 +69,8 @@ type Entry struct {
 	All      Button   // the click that sets Whole
 	Note     string   // of a step: a word or two behind it
 	Output   string   // of a step: what it printed; its last rows are shown until Whole
+	Change   string   // of a step: what it changed, in lines that begin with "- ", "+ " or two spaces; shown when Whole
+	Steps    []Entry  // of a list: its lines, shown when Whole
 }
 
 // Moving is the line that moves while the engine is at work.

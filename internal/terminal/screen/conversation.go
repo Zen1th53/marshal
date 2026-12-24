@@ -196,7 +196,7 @@ func entryLines(e Entry, width int) []line {
 			note = "  " + canvas.Cut(e.Note, width/3)
 		}
 		lines = append(lines, line{{text: mark, style: style}, {text: canvas.Cut(e.Text, width-2-canvas.Width(note)) + note, style: canvas.Dim}})
-		lines = append(lines, outputLines(e, width)...)
+		lines = append(append(lines, outputLines(e, width)...), stepChange(e, width)...)
 	case Thought:
 		if !e.Whole {
 			lines = append(lines, line{{text: "◦ Thought  ", style: canvas.Dim}, {"[ Show it ]", canvas.Press, e.All.ID}})
@@ -211,6 +211,20 @@ func entryLines(e Entry, width int) []line {
 		}
 	case Question:
 		lines = append(lines, questionLines(e, width)...)
+	case List:
+		wrapped("", "", e.Text, canvas.Dim, canvas.Dim)
+		if e.Whole {
+			for _, s := range e.Steps {
+				lines = append(lines, entryLines(s, width)...)
+			}
+		}
+		if e.All.ID != "" {
+			label := "[ Show the list ]"
+			if e.Whole {
+				label = "[ Hide the list ]"
+			}
+			lines = append(lines, line{{label, canvas.Press, e.All.ID}})
+		}
 	case Facts:
 		wrapped("", "", e.Text, canvas.Dim, canvas.Dim)
 		lines = append(lines, buttonLines(e.Choices, nil, width)...)
@@ -260,6 +274,63 @@ func outputLines(e Entry, width int) []line {
 	return lines
 }
 
+// stepChange is what a step changed, behind a click.
+func stepChange(e Entry, width int) []line {
+	text := strings.TrimRight(e.Change, " \n")
+	if text == "" || e.State == Refused || e.All.ID == "" {
+		return nil
+	}
+	if !e.Whole {
+		added, removed := 0, 0
+		for _, l := range strings.Split(text, "\n") {
+			switch changeStyle(l) {
+			case canvas.Good:
+				added++
+			case canvas.Bad:
+				removed++
+			}
+		}
+		return []line{{{text: "    "}, {fmt.Sprintf("[ Show the change, +%d −%d ]", added, removed), canvas.Press, e.All.ID}}}
+	}
+	lines := []line{{{text: "    "}, {"[ Hide the change ]", canvas.Press, e.All.ID}}}
+	rows := changeLines(text, max(width-4, 2))
+	for i, l := range rows {
+		if i == printedMost {
+			return append(lines, plain(fmt.Sprintf("    … %d more lines", len(rows)-i), canvas.Dim))
+		}
+		lines = append(lines, append(line{{text: "    "}}, l...))
+	}
+	return lines
+}
+
+// changeStyle is the look of a changed line: what goes is red, what comes is green.
+func changeStyle(l string) canvas.Style {
+	switch {
+	case l == "-" || strings.HasPrefix(l, "- "):
+		return canvas.Bad
+	case l == "+" || strings.HasPrefix(l, "+ "):
+		return canvas.Good
+	case l == "" || strings.HasPrefix(l, " "):
+		return canvas.Plain
+	}
+	return canvas.Strong // the path of a file, where there are several
+}
+
+// changeLines breaks changed lines into rows, each in one piece. The rows of a long line
+// keep its colour and begin under its first word.
+func changeLines(text string, width int) []line {
+	var lines []line
+	for _, l := range strings.Split(canvas.Clean(text), "\n") {
+		for i, row := range canvas.WrapHanging(l, width, 2) {
+			if i > 0 && width > 4 {
+				row = "  " + row
+			}
+			lines = append(lines, plain(row, changeStyle(l)))
+		}
+	}
+	return lines
+}
+
 // questionLines are a card with a frame and its buttons while the question is
 // open, and a few quiet rows when it is not.
 func questionLines(e Entry, width int) []line {
@@ -272,7 +343,9 @@ func questionLines(e Entry, width int) []line {
 			body = append(body, plain(row, canvas.Plain))
 		}
 	}
-	if rest = strings.TrimRight(rest, " \n"); rest != "" {
+	if rest = strings.TrimRight(rest, " \n"); rest != "" && e.Changes {
+		body = changeLines(rest, inner)
+	} else if rest != "" {
 		add(rest)
 	}
 	// Only a plan is Markdown: in other cards "#" and "-" are part of what is asked.

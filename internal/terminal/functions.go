@@ -322,6 +322,7 @@ func (w *window) follow(j job, order string, files []File, t *turn, stream func(
 func (w *window) jobEnded(k *talk, t *turn) {
 	w.askResults()
 	w.askItems()
+	w.askLimits()
 	if w.at == k {
 		return
 	}

@@ -53,14 +53,18 @@ func (w *window) limitRows(r Run, width int) []row {
 		return nil
 	}
 	name := w.engineTitle(l.Engine)
-	said := "A limit is used up."
+	free := !l.Until.IsZero() && !l.Until.After(w.now())
+	is := "is"
+	if free {
+		is = "was"
+	}
+	said := "A limit " + is + " used up."
 	if name != "" {
-		said = "A limit of " + name + " is used up."
+		said = "A limit of " + name + " " + is + " used up."
 	}
 	if l.Model {
 		said += " It is that of this model only, so another model of the same engine can go on, too."
 	}
-	free := !l.Until.IsZero() && !l.Until.After(w.now())
 	switch {
 	case l.Until.IsZero():
 		said += " It is not known when it is free again."

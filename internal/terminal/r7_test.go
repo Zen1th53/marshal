@@ -231,7 +231,7 @@ func TestWordsOfANoAreKept(t *testing.T) {
 		w.stream <- Event{Kind: Activity, Conversation: "c", Title: "Look", State: ActivityDone}
 	}
 	w.stream <- ask("q")
-	s.tap("[ No, and say why ]")
+	s.tap("[ Not now, and say why ]")
 	s.press("It rains.")
 	s.sees("It rains.")
 	s.tap("[ Not now ]") // beside the page: it closes
@@ -240,14 +240,14 @@ func TestWordsOfANoAreKept(t *testing.T) {
 	s.did(did, "qnIt rains.")
 	w.stream <- ask("r")
 	s.sees("May I r?")
-	s.tap("[ No, and say why ]")
+	s.tap("[ Not now, and say why ]")
 	s.press("Too deep.")
 	s.sees("Too deep.")
-	s.tap("[ Close ]", "[ No, and say why ]")
+	s.tap("[ Close ]", "[ Not now, and say why ]")
 	s.sees("Too deep.")
 	w.stream <- Event{Kind: Answered, QuestionID: "r", Answer: "y"}
 	s.sees("✓ Yes")
-	s.tap("[ Say no ]")
+	s.press("\r")
 	s.sees("[ + ] Too deep.")
 	close(w.stream)
 }

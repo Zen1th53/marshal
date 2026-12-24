@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
@@ -159,6 +160,42 @@ func (w *window) askMemories() {
 				w.moved = w.now()
 			}
 			w.waiting = all
+		}
+	})
+}
+
+// memoriesEvery is how often it is looked whether a memory on the card still waits.
+const memoriesEvery = 2 * time.Second
+
+// followMemories keeps the card right when a memory is kept, dropped or proposed in
+// another window.
+func (w *window) followMemories(each time.Duration) {
+	n := w.needs.Memory
+	if n.Waiting == nil {
+		return
+	}
+	w.stream(func(ctx context.Context) {
+		if n.WaitingChanged != nil {
+			if changed := n.WaitingChanged(ctx); changed != nil {
+				for range changed {
+					w.post(w.askMemories)
+				}
+				return
+			}
+		}
+		every := time.NewTicker(each)
+		defer every.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-every.C:
+			}
+			w.post(func() {
+				if len(w.waiting) > 0 {
+					w.askMemories()
+				}
+			})
 		}
 	})
 }

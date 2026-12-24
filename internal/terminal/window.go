@@ -23,6 +23,9 @@ const (
 	leaveWait = 5 * time.Second // for a stopped turn to end, on leaving
 )
 
+// limitsEvery is how often the limits in the last line are asked for again.
+const limitsEvery = time.Minute
+
 // window is the state of the terminal window. Only run's goroutine touches it;
 // what takes time runs in goroutines of its own and posts its result.
 type window struct {
@@ -61,6 +64,8 @@ type window struct {
 	busy        bool // the conversation or the engine is being changed
 
 	full, limits string // how full the context is, and what is left of the limits
+	limiting     bool   // the limits are being asked for
+	limitsAgain  bool   // and are to be asked for once more
 	style        Look
 	styled       bool // the settings have told the look
 
@@ -108,6 +113,7 @@ type window struct {
 	notice  string
 	page    *page
 	picks   int               // how often an engine was chosen
+	unsent  bool              // no message has gone out with the last choice made here
 	before  *picked           // the choice from before a conversation was opened
 	allowed allowed           // the permission mode of the conversation on the screen
 	second  Choice            // the model that advises in it; without an engine there is none
@@ -146,6 +152,8 @@ func (w *window) run(ctx context.Context) {
 	w.askVersion()
 	w.askItems()
 	w.watchComputer()
+	w.watchLimits(limitsEvery)
+	w.followMemories(memoriesEvery)
 	w.followJobs()
 	ticker := time.NewTicker(beat)
 	defer ticker.Stop()
@@ -242,14 +250,50 @@ func (w *window) refresh() {
 	})
 }
 
-// askLimits asks what is left of the limits. That may take longer than the rest.
+// askLimits asks what is left of the limits. That may take longer than the rest, so when
+// it is asked for in the meantime, it is asked once more afterwards.
 func (w *window) askLimits() {
 	if w.needs.Limits == nil {
 		return
 	}
+	if w.limiting {
+		w.limitsAgain = true
+		return
+	}
+	w.limiting = true
 	w.later(func() func() {
 		limits := strings.TrimSpace(w.needs.Limits(w.ctx))
-		return func() { w.limits = limits }
+		return func() {
+			w.limits, w.limiting = limits, false
+			if w.limitsAgain {
+				w.limitsAgain = false
+				w.askLimits()
+			}
+		}
+	})
+}
+
+// watchLimits asks again once a minute while a limit is shown: it can be free by now, or
+// be used somewhere else.
+func (w *window) watchLimits(each time.Duration) {
+	if w.needs.Limits == nil {
+		return
+	}
+	w.stream(func(ctx context.Context) {
+		every := time.NewTicker(each)
+		defer every.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-every.C:
+			}
+			w.post(func() {
+				if w.limits != "" && !w.limiting {
+					w.askLimits()
+				}
+			})
+		}
 	})
 }
 
@@ -777,6 +821,8 @@ func (w *window) state(k *talk) string {
 		return "Stopping"
 	case k.asking() != nil:
 		return "Waiting for your answer" + w.waited(k)
+	case strings.HasPrefix(k.progress, "Waiting "): // for a limit, says the moving line
+		return "Waiting"
 	case k.progress != "" || k == w.main && w.setup != "":
 		return "Getting ready"
 	default:

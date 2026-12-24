@@ -73,6 +73,18 @@ func (w *window) hear(n News) {
 		}
 		return
 	}
+	if n.Kind == Settled {
+		// What is being read just now may be older than this.
+		if k := w.main; n.Conversation == k.conversation && (k.cut.key != 0 || w.catching || w.busy) {
+			if k.cut.key != 0 {
+				k.settle()
+				w.moved = w.now()
+			}
+			w.behind, w.stale = true, true
+			w.catchUp()
+		}
+		return
+	}
 	if n.Kind < ReplyBegan || n.Kind > ReplyEnded {
 		return // not known here
 	}
@@ -241,7 +253,7 @@ func (w *window) catchUp() {
 			case s.events != nil || stale || k.misses(s.past):
 				w.giveBack(s.past)
 				if w.pairs == pairs && len(w.telling) == 0 { // else what was read is older than the choice
-					if w.before != nil || w.picks == 0 { // nobody has chosen an engine here since
+					if w.before != nil || w.picks == 0 || !w.unsent { // nobody has chosen an engine here since
 						w.lend(s.past)
 					}
 					w.second = w.secondOf(s.past)

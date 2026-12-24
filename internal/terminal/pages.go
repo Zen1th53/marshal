@@ -395,13 +395,17 @@ func (w *window) put(conversation string, past []Past) {
 				w.add(k, screen.Entry{Kind: screen.Reply, Text: p.Text})
 			}
 		}
+		t.todo = m.Steps
+		w.keepToDo(k, t)
 		m.Stopped = m.Stopped && !m.CutOff && !m.EndedByMarshal
 		w.sayFacts(k, m.Facts, m.Stopped)
 		if m.BySecond && !later && m.Facts != (Facts{}) {
 			w.offerAdvice(w.lastKey)
 		}
 		if m.Failure != "" && t.no {
-			w.add(k, screen.Entry{Kind: screen.Reply, Text: m.Failure})
+			if !k.saidInCard(m.Failure) {
+				w.add(k, screen.Entry{Kind: screen.Reply, Text: m.Failure})
+			}
 		} else if m.Failure != "" {
 			at := m.SignIn
 			if later { // it is an old story
@@ -458,7 +462,7 @@ func (w *window) askedBefore(k *talk, t *turn, q PastQuestion, first int) {
 	answer := strings.TrimSpace(q.Answer)
 	t.no = q.No || QuestionChoice{Label: answer}.saysNo()
 	text, plan := askWords(q.Text, q.Plan)
-	card := w.add(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, More: reasonWords(q.Reason), Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
+	card := w.add(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, Changes: showsChange(text), More: reasonWords(q.Reason), Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
 	card.All.ID = numbered(showWhole, card.Key)
 	if !t.no {
 		return
@@ -596,7 +600,7 @@ func (w *window) actOn(id string) {
 func (w *window) choose(c Choice) {
 	if !w.busy {
 		w.picks++
-		w.before = nil
+		w.before, w.unsent = nil, true
 	}
 	w.change("The engine could not be changed.", func() (func(), error) {
 		var err error
@@ -606,7 +610,7 @@ func (w *window) choose(c Choice) {
 		return func() {
 			engine := w.present().EngineID
 			w.choice = c
-			if w.paired() {
+			if w.needs.Two.Choose != nil {
 				w.pairs++
 				defer w.tellPair() // with the mode that is decided here
 			}

@@ -575,9 +575,10 @@ func TestNoWithWords(t *testing.T) {
 	s := sit(t, needs)
 	s.say(w, "dig")
 	w.stream <- Event{Kind: Question, Conversation: "c", QuestionID: "q", Text: "May I?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "Not now", No: true}}}
-	s.tap("[ No, and say why ]")
+	s.tap("[ Not now, and say why ]")
 	s.press("It rains.")
-	s.tap("[ Say no ]")
+	s.sees("It rains.")
+	s.press("\r")
 	s.did(did, "cqnIt rains.")
 	s.sees("→ Not now")
 	close(w.stream)
