@@ -310,6 +310,7 @@ func (w *window) change(failed string, work func() (func(), error)) {
 			} else {
 				done()
 			}
+			w.hearAgain()
 			w.catchUp()
 		}
 	})

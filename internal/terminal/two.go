@@ -362,10 +362,8 @@ func (w *window) tellNext() {
 			}
 			if len(w.telling) > 0 {
 				w.tellNext()
-			} else if n := w.heard; n != nil {
-				w.heard = nil
-				w.hearPair(*n)
 			}
+			w.hearAgain()
 		}
 	})
 }
@@ -391,6 +389,14 @@ func (w *window) hearPair(n News) {
 	}
 	lead.Permission = cmp.Or(mode, w.modeFor(lead.EngineID))
 	w.takePair(lead, second)
+}
+
+// hearAgain takes over what was heard while a choice was on its way here.
+func (w *window) hearAgain() {
+	if n := w.heard; n != nil && len(w.telling) == 0 && !w.busy {
+		w.heard = nil
+		w.hearPair(*n)
+	}
 }
 
 // swap makes the second the lead from the next message on.

@@ -444,6 +444,25 @@ func TestPairThatCannotBeKept(t *testing.T) {
 	s.ends(w, Event{Kind: Finished}, Event{Kind: Finished, Second: true})
 }
 
+// What another window chooses while a choice of this one is on its way counts after it.
+func TestLastWordOfTwoWindows(t *testing.T) {
+	w, needs, _, _ := two()
+	news, hold := make(chan News), make(chan struct{})
+	defer close(news)
+	needs.News = func(context.Context) <-chan News { return news }
+	needs.Two.Choose = func(context.Context, string, Choice, Choice) error { <-hold; return nil }
+	s := sit(t, needs)
+	s.sees("Engine One Large")
+	s.say(w, "first")
+	s.ends(w, Event{Kind: Finished, Conversation: "c9"})
+	s.add()
+	news <- News{Conversation: "c9", Kind: PairChanged, Lead: Choice{EngineID: "one", ModelID: "large"}, Second: Choice{EngineID: "one", ModelID: "small"}}
+	time.Sleep(20 * time.Millisecond)
+	s.lastHas("+ Engine Two Swift")
+	close(hold)
+	s.lastHas("+ Engine One Small")
+}
+
 // With one model there is no new word but the button on the page of the models, and
 // without the need not even that.
 func TestOneModelStaysAsItWas(t *testing.T) {
