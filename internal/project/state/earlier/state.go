@@ -1,0 +1,194 @@
+package earlier
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+const stateName = "state.db"
+
+// saved is what the old state file says.
+type saved struct {
+	mode  string
+	runs  []Run
+	reads []read
+	notes []string
+
+	failed error // which folders the user forbade to read is not known
+}
+
+// read is a decision of the user whether Marshal may read a folder.
+type read struct {
+	folder  string
+	allowed bool
+}
+
+// state reads the old state file. Without one everything is empty.
+func (r Reader) state() saved {
+	var s saved
+	err := readBase(r.path(stateName), func(db *sql.DB) error {
+		s = saved{}
+		part := func(table string, read func(*sql.DB) error) error {
+			there, err := hasTable(db, table)
+			if err == nil && there {
+				err = read(db)
+			}
+			return err
+		}
+		// What can be read counts, also when another part is damaged.
+		mode, runs := part("marshal_settings", s.readMode), part("marshal_runs", s.readRuns)
+		if mode != nil || runs != nil {
+			s.notes = append(s.notes, stateLeftOut)
+		}
+		s.failed = part("operator_read_grants", s.readReads)
+		return nil
+	})
+	if missing(err) {
+		return saved{}
+	}
+	if err != nil {
+		return saved{failed: err, notes: []string{stateLeftOut}}
+	}
+	return s
+}
+
+const stateLeftOut = "The mode or the runs saved by an earlier Marshal could not be read and were left out."
+
+type settings struct {
+	WorkMode string `json:"work_mode"`
+}
+
+func (s *saved) readMode(db *sql.DB) error {
+	var data string
+	// Every released version uses this one name; another one can only be older.
+	err := db.QueryRow(`SELECT data_json FROM marshal_settings
+		ORDER BY project_id = 'PROJECT-local' DESC, rowid DESC LIMIT 1`).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var set settings
+	if json.Unmarshal([]byte(data), &set) != nil || !slices.Contains([]string{"", "manual", "auto"}, set.WorkMode) {
+		s.notes = append(s.notes, "The mode saved by an earlier Marshal could not be understood and was left out.")
+		return nil
+	}
+	s.mode = set.WorkMode
+	return nil
+}
+
+func (s *saved) readRuns(db *sql.DB) error {
+	ready, err := readyPlans(db)
+	if err != nil {
+		return err
+	}
+	unclear := false
+	err = each(db, func(scan func(...any) error) error {
+		var id, data string
+		if err := scan(&id, &data); err != nil {
+			return err
+		}
+		var run struct {
+			State            string
+			Settings         settings
+			PlanID           string
+			PlanVersion      int64
+			ArtifactRevision int64
+			Tasks            []struct{ Branch string }
+		}
+		if json.Unmarshal([]byte(data), &run) != nil || run.State == "" {
+			unclear = true
+			return nil
+		}
+		// A run without a mode is from before there were two: it was Auto. A draft
+		// whose plan was replaced was never going to run.
+		if run.State == "closed" || run.Settings.WorkMode == "manual" ||
+			run.State == "drafting" && !ready[plan{run.PlanID, run.PlanVersion}] {
+			return nil
+		}
+		found := Run{ID: id}
+		prefix := "marshal/"
+		for _, t := range run.Tasks {
+			if t.Branch != "" && !slices.Contains(found.Branches, t.Branch) {
+				found.Branches = append(found.Branches, t.Branch)
+			}
+			if strings.HasPrefix(t.Branch, "marshal-extreme/") { // what the first versions wrote
+				prefix = "marshal-extreme/"
+			}
+		}
+		// Where the finished tasks were put together. The name is not saved.
+		joined := prefix + id + "/integration"
+		if run.ArtifactRevision > 0 {
+			joined = fmt.Sprintf("%s%s/r%d/integration", prefix, id, run.ArtifactRevision)
+		}
+		found.Branches = append(found.Branches, joined)
+		s.runs = append(s.runs, found)
+		return nil
+	}, "SELECT run_id, data_json FROM marshal_runs ORDER BY rowid")
+	if unclear {
+		s.notes = append(s.notes, "A run saved by an earlier Marshal could not be understood and was left out.")
+	}
+	return err
+}
+
+type plan struct {
+	id      string
+	version int64
+}
+
+// readyPlans are the plans that a draft can still be started from.
+func readyPlans(db *sql.DB) (map[plan]bool, error) {
+	ready := map[plan]bool{}
+	for _, table := range []string{"execution_plans", "execution_plan_active"} {
+		if there, err := hasTable(db, table); err != nil || !there {
+			return ready, err
+		}
+	}
+	return ready, each(db, func(scan func(...any) error) error {
+		var p plan
+		err := scan(&p.id, &p.version)
+		ready[p] = true
+		return err
+	}, `SELECT p.plan_id, p.version FROM execution_plans p JOIN execution_plan_active a
+		ON a.project_id = p.project_id AND a.plan_id = p.plan_id AND a.version = p.version
+		WHERE p.state = 'READY'`)
+}
+
+func (s *saved) readReads(db *sql.DB) error {
+	return each(db, func(scan func(...any) error) error {
+		var one read
+		err := scan(&one.folder, &one.allowed)
+		s.reads = append(s.reads, one)
+		return err
+	}, "SELECT folder, allowed FROM operator_read_grants")
+}
+
+// refused reports whether the user forbade the earlier Marshal to read a path.
+// The decision about the nearest folder counts, and without one it did read.
+func (s saved) refused(path string) bool {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	no, nearest := false, -1
+	for _, d := range s.reads {
+		if within(d.folder, path) && (len(d.folder) > nearest || len(d.folder) == nearest && !d.allowed) {
+			no, nearest = !d.allowed, len(d.folder)
+		}
+	}
+	return no
+}
+
+func within(folder, path string) bool {
+	if runtime.GOOS == "darwin" {
+		folder, path = strings.ToLower(folder), strings.ToLower(path)
+	}
+	rel, err := filepath.Rel(folder, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}

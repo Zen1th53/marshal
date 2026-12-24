@@ -1,0 +1,5 @@
+{
+  "address": "project/state/earlier",
+  "does": "Reads what an earlier Marshal left for a folder: mode, unfinished runs, conversations.",
+  "children": []
+}
