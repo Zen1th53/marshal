@@ -10,17 +10,21 @@ Marshal's code is one tree. Read this page before you change anything. The rules
 5. The place to change is found by its address, not by reading all the code.
 6. Each builder has one branch head and writes everything below it alone.
    You own your branch head's folder and everything below it. You never edit
-   another branch, the root, `tools/` or the files at the repository root. If you
-   need something from there, write it in your hand-in.
+   another branch, the root, `tools/` or the files at the repository root. The one
+   exception is `go.mod` and `go.sum`, changed only by `go get` for a module listed
+   in your head's `node.json`. If you need anything else from there, write it in
+   your hand-in.
 
 ## Folder = address
 
 The node `architecture/point` lives in `internal/architecture/point/`. The root
 has the address `""` and lives in `internal/marshal/`. Every folder below
-`internal/` is a node, also one that only holds assets or `testdata`. It has:
+`internal/` is a node, also one that only holds assets. It has:
 
 - `node.json`: `address`, `does` (one line) and `children` (names of its sub-folders);
 - `doc.go`: the package comment, with the same line and the address; then its own code.
+
+`testdata` folders are not nodes and are not checked.
 
 The package is named after the folder. If that name is a Go keyword or reads like
 something from the standard library, add `node`: `project/open` is `package opennode`.
@@ -32,7 +36,9 @@ To find a place: `go run ./cmd/marshal tree`, then `... tree architecture/point`
 A father imports its own children. The root imports the branch heads. Nothing else
 in this repository is imported. The Go standard library is free for everyone. A
 third-party module is listed by its branch: `"imports": ["example.org/module"]` in
-the head's `node.json` (`go.mod` is a root file, so ask for the module in your hand-in).
+the head's `node.json`. List the module in `imports` of your head's `node.json`, then run
+`go get <module>` in your worktree: `go.mod` and `go.sum` are the only root files a
+builder may change, and only by `go get` for a module he listed.
 
 A node declares what it needs as its own small types. Its father passes the values
 in and gets values or a stream back. When two branches meet, each has its own types

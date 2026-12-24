@@ -9,7 +9,8 @@ func TestCheck(t *testing.T) {
 	const onlyChildren = "; only a father imports, and only its own children"
 	const bud = "internal/oak/bud/bud.go:3: "
 	tests := map[string][]string{
-		"clean": nil,
+		"clean":               nil,
+		"testdata-is-no-node": nil,
 
 		"a-branch-imports-branch": {bud + "branch oak references branch elm (elm)"},
 

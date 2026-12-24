@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	treeDir = "internal"         // every folder below it is a node
+	treeDir = "internal"         // every folder below it is a node, except testdata
 	rootDir = "internal/marshal" // the root node's own folder
 	cmdDir  = "cmd/marshal"      // the program, which only calls the root
 )
@@ -84,7 +84,8 @@ func (c *checker) readModule() error {
 	return fmt.Errorf("go.mod names no module")
 }
 
-// findFolders returns every folder below internal/.
+// findFolders returns every folder below internal/ that is a node: testdata
+// folders and what lies in them are left out.
 func (c *checker) findFolders() ([]string, error) {
 	var folders []string
 	err := fs.WalkDir(c.files, treeDir, func(p string, d fs.DirEntry, err error) error {
@@ -93,6 +94,9 @@ func (c *checker) findFolders() ([]string, error) {
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
 			c.report(p, 1, "a symbolic link makes a second path into the tree")
+		}
+		if d.IsDir() && d.Name() == "testdata" {
+			return fs.SkipDir
 		}
 		if d.IsDir() && p != treeDir {
 			folders = append(folders, p)
@@ -110,9 +114,10 @@ func (c *checker) checkPackages() error {
 		}
 		inTree := within(p, treeDir)
 		if d.IsDir() {
-			// Outside the tree, leave out what the go command leaves out.
+			// testdata is never judged. Outside the tree, also leave out the rest
+			// of what the go command leaves out.
 			name := d.Name()
-			if p != "." && !inTree && (name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+			if p != "." && (name == "testdata" || !inTree && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_"))) {
 				return fs.SkipDir
 			}
 			return nil

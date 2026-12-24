@@ -1,5 +1,5 @@
 {
   "address": "project/state",
-  "does": "Save and restore; 1.0.x projects keep opening.",
+  "does": "Save and restore; projects saved by earlier versions keep opening.",
   "children": []
 }

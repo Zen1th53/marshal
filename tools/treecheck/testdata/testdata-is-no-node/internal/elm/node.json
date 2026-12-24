@@ -1,0 +1,8 @@
+{
+  "address": "elm",
+  "does": "Does one thing.",
+  "children": [],
+  "imports": [
+    "example.org/listed"
+  ]
+}
