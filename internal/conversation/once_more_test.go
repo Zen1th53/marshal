@@ -76,6 +76,33 @@ func TestCopyGoBackAndPin(t *testing.T) {
 	}
 }
 
+// A copy leads to what it was made from, also when nothing stood before the message
+// it went back to, and past a conversation that was deleted.
+func TestCopySaysWhereItComesFrom(t *testing.T) {
+	h := connected(Needs{Engine: scripted(Event{Kind: Finished}), Store: memoryStore()})
+	from := func(conversation, want string) {
+		t.Helper()
+		if got := h.CopiedFrom(conversation); got != want {
+			t.Fatalf("copied from %q, not %q", got, want)
+		}
+	}
+	first := rest(t, h.Take(context.Background(), Message{Text: "one"}))[0]
+	back, err := h.Copy(first.Conversation, first.Turn)
+	must(t, err)
+	rest(t, h.Take(context.Background(), Message{Conversation: back.ID, Text: "another"}))
+	again, err := h.Copy(back.ID, "")
+	must(t, err)
+	must(t, h.Rename(again.ID, "The third"))
+	from(first.Conversation, "")
+	from(back.ID, first.Conversation)
+	from(again.ID, back.ID)
+	must(t, h.Delete(back.ID))
+	from(again.ID, first.Conversation)
+	must(t, h.Delete(first.Conversation))
+	from(again.ID, "")
+	from("nowhere", "")
+}
+
 func TestEngineIsToldWorkOnlyWhenItChanged(t *testing.T) {
 	var received []string
 	engine := scripted(Event{Kind: Finished})
