@@ -87,7 +87,7 @@ func TestInventoryHasTheEngines(t *testing.T) {
 	}
 	lines := h.inventory(t.Context(), c, false)
 	last := lines[len(lines)-1]
-	if last.Name != "Connection to Antigravity" || last.Value != "built-in" || last.From != "part of the engine" {
+	if last.Name != "Connection to Antigravity" || last.Value != "built-in" || last.From != "the engine itself" {
 		t.Errorf("%+v", last)
 	}
 	if git := lines[2]; git.Name != "Git" || git.Problem == "" || git.Button == nil {
