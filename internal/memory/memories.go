@@ -2,6 +2,8 @@ package memory
 
 import (
 	"errors"
+	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/memory/recall"
 	"github.com/Zen1th53/marshal/internal/memory/remember"
@@ -11,6 +13,7 @@ var errNotConnected = errors.New("the memory of this project is not open")
 
 // Connect gives this branch the store of the open project.
 func (h *Head) Connect(n Needs) {
+	h.needs = n
 	put, get, list := n.Store.Put, n.Store.Get, n.Store.List
 	h.book = &remember.Book{Store: remember.Store{
 		Put: func(r remember.Record) error { return put(Record(r)) },
@@ -36,7 +39,7 @@ func (h *Head) Propose(t Text, by Proposer, conversation string) (Memory, error)
 	if h.book == nil {
 		return Memory{}, errNotConnected
 	}
-	m, err := h.book.Propose(t.Title, t.Body, string(t.Kind), string(by), conversation)
+	m, err := h.book.Propose(t.Title, t.Body, string(t.Kind), string(by), conversation, "")
 	return shown(m), err
 }
 
@@ -52,30 +55,58 @@ func (h *Head) Waiting() ([]Candidate, error) {
 		return nil, errNotConnected
 	}
 	list, err := h.book.All(false)
+	var kept map[string]Memory
 	var waiting []Candidate
 	for _, m := range list {
-		waiting = append(waiting, Candidate{shown(m), []Choice{{keep, "Keep"}, {drop, "Drop"}}})
+		c := Candidate{Memory: shown(m), Choices: []Choice{{keep, "Keep"}, {drop, "Drop"}}}
+		if m.Replaces != "" {
+			if kept == nil {
+				_, kept, _ = h.kept() // one that cannot be read is not shown beside it
+			}
+			if old, ok := kept[m.Replaces]; ok {
+				c.Replaces = &old
+				// Not every window shows Replaces, and the user must know it before the click.
+				c.Choices[0].Label = "Keep instead of “" + short(old.Title) + "”"
+			}
+		}
+		waiting = append(waiting, c)
 	}
 	return waiting, err
 }
 
 // Choose carries out the choice that the user clicked for a candidate.
-func (h *Head) Choose(id, choice string) error {
+func (h *Head) Choose(id, choice string) error { return h.ChooseSeen(id, choice, time.Time{}) }
+
+// short makes a title fit on a button.
+func short(title string) string {
+	if letters := []rune(title); len(letters) > 40 {
+		return strings.TrimSpace(string(letters[:39])) + "…"
+	}
+	return title
+}
+
+// ChooseSeen is Choose for the candidate as the user saw it: seen is its Changed.
+// When it was changed since then, nothing happens and the error says so.
+func (h *Head) ChooseSeen(id, choice string, seen time.Time) error {
+	if h.book == nil {
+		return errNotConnected
+	}
 	switch choice {
 	case keep:
-		return h.Keep(id)
+		return h.book.Keep(id, seen)
 	case drop:
-		return h.Drop(id)
+		return h.book.Drop(id, seen)
 	}
 	return errors.New("this choice is not offered")
 }
 
-// Keep makes a candidate a memory. Only a click of the user may lead here.
+// Keep makes a candidate a memory. When it takes the place of a kept one, that one
+// gets its text and the candidate goes. Only a click of the user may lead here.
 func (h *Head) Keep(id string) error {
 	if h.book == nil {
 		return errNotConnected
 	}
-	return h.book.Keep(id)
+	return h.book.Keep(id, time.Time{})
 }
 
 // Drop removes a candidate.
@@ -83,23 +114,32 @@ func (h *Head) Drop(id string) error {
 	if h.book == nil {
 		return errNotConnected
 	}
-	return h.book.Drop(id)
+	return h.book.Drop(id, time.Time{})
 }
 
 // Edit changes a candidate, which then still waits, or a kept memory.
-func (h *Head) Edit(id string, t Text) error {
+// The text it had stays in its History.
+func (h *Head) Edit(id string, t Text) error { return h.EditSeen(id, t, time.Time{}) }
+
+// EditSeen is Edit for the memory as the user saw it, as ChooseSeen.
+func (h *Head) EditSeen(id string, t Text, seen time.Time) error {
 	if h.book == nil {
 		return errNotConnected
 	}
-	return h.book.Edit(id, t.Title, t.Body, string(t.Kind))
+	return h.book.Edit(id, t.Title, t.Body, string(t.Kind), seen)
 }
 
-// Delete removes a candidate or a kept memory.
-func (h *Head) Delete(id string) error {
+// Delete removes a candidate or a kept memory with all its earlier texts. Its
+// title stays in Gone.
+func (h *Head) Delete(id string) error { return h.Forget(id, "", time.Time{}) }
+
+// Forget is Delete with the user's reason, which may be empty, for the memory as
+// the user saw it, as ChooseSeen.
+func (h *Head) Forget(id, why string, seen time.Time) error {
 	if h.book == nil {
 		return errNotConnected
 	}
-	return h.book.Delete(id)
+	return h.book.Delete(id, why, seen)
 }
 
 // Search returns the kept memories that have all words of the text, the newest

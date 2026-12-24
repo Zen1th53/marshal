@@ -17,7 +17,8 @@ const toolLimit = 6000
 type Engine struct {
 	Kept func() ([]Memory, error)
 	// Propose leaves a candidate for the user and returns the sentence for the engine.
-	Propose func(title, body, kind string) (string, error)
+	// It gets the title of the memory that this one takes the place of, or "".
+	Propose func(title, body, kind, replaces string) (string, error)
 }
 
 // Answer answers one MCP message; nil when it needs no answer.

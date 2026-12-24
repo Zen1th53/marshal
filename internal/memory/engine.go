@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/memory/recall"
 )
@@ -56,15 +57,42 @@ func (h *Head) engine(conversation string) recall.Engine {
 			kept, _, err := h.kept()
 			return kept, err
 		},
-		Propose: func(title, body, kind string) (string, error) {
-			m, err := h.Propose(Text{title, body, Kind(kind)}, Agent, conversation)
-			if err != nil {
-				return "", err
-			}
-			if m.Kept {
-				return "The project already remembers this.", nil
-			}
-			return "Proposed. It is not remembered yet: it waits for the user to keep or drop it. Tell them so in a few words.", nil
+		Propose: func(title, body, kind, replaces string) (string, error) {
+			return h.proposeForEngine(Text{title, body, Kind(kind)}, conversation, replaces)
 		},
 	}
+}
+
+// proposeForEngine adds a candidate and says to the engine what became of it. An
+// engine knows a kept memory only by its title.
+func (h *Head) proposeForEngine(t Text, conversation, replaces string) (string, error) {
+	if h.book == nil {
+		return "", errNotConnected
+	}
+	var old []Memory
+	if replaces = strings.Join(strings.Fields(replaces), " "); replaces != "" {
+		_, kept, _ := h.kept() // one that cannot be read cannot be replaced
+		for _, m := range kept {
+			if strings.EqualFold(m.Title, replaces) {
+				old = append(old, m)
+			}
+		}
+	}
+	id, note := "", ""
+	switch {
+	case len(old) == 1:
+		id, note = old[0].ID, " When they keep it, it takes the place of the older note."
+	case len(old) > 1:
+		note = " It replaces nothing, because several kept notes have the title you gave."
+	case replaces != "":
+		note = " It replaces nothing, because no kept note has the title you gave."
+	}
+	m, err := h.book.Propose(t.Title, t.Body, string(t.Kind), string(Agent), conversation, id)
+	if err != nil {
+		return "", err
+	}
+	if m.Kept {
+		return "The project already remembers this.", nil
+	}
+	return "Proposed. It is not remembered yet: it waits for the user to keep or drop it." + note + " Tell them so in a few words.", nil
 }

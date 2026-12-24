@@ -3,7 +3,25 @@ package memory
 import "time"
 
 // Needs is what this branch gets from outside.
-type Needs struct{ Store Store }
+type Needs struct {
+	Store Store
+	// Conversations returns the last conversations, at most so many. It is asked
+	// for every LastConversations and may be nil: then there is nothing to tell. A
+	// list can be good also with an error.
+	Conversations func(most int) ([]Talk, error)
+}
+
+// Talk is one conversation, for LastConversations.
+type Talk struct {
+	ID    string // as in ToolsStart
+	Title string
+	Last  time.Time
+	Turns []TalkTurn // the oldest first
+}
+
+// TalkTurn is one message with its answer, as plain text. Answered is empty while
+// there is none.
+type TalkTurn struct{ Engine, Asked, Answered string }
 
 // Store keeps this branch's records in the project. What another process put
 // must be there at the next List, because an engine's tools run beside the window.
@@ -54,13 +72,14 @@ type Memory struct {
 	Conversation string // where it was proposed; may be empty
 	Kept         bool
 	Made         time.Time
-	Changed      time.Time // the last time it was kept or edited
+	Changed      time.Time // the last time it was kept or edited; another one each time
 }
 
 // Candidate waits for one click of the user.
 type Candidate struct {
 	Memory
-	Choices []Choice
+	Choices  []Choice
+	Replaces *Memory // the kept memory whose place it takes when it is kept; nil when there is none
 }
 
 // Choice is one answer to a candidate.
