@@ -1,7 +1,6 @@
 package history
 
 import (
-	"errors"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/history/copies"
@@ -49,16 +48,8 @@ func (b *Book) Copy(from, to, before string, now time.Time, change func(body []b
 	return made, b.save(made)
 }
 
-// CopiedFrom returns the nearest conversation behind a copy that is still there, or "".
-func (b *Book) CopiedFrom(conversation string) string {
-	h, err := b.heading(conversation)
-	if err != nil {
-		return ""
-	}
-	for _, id := range h.CopyOf {
-		if !errors.Is(b.Has(id), ErrUnknown) {
-			return id
-		}
-	}
-	return ""
+// CopiedFrom returns Heading.CopyOf, or nothing when it cannot be read.
+func (b *Book) CopiedFrom(conversation string) []string {
+	h, _ := b.heading(conversation)
+	return h.CopyOf
 }

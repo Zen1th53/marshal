@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -76,13 +77,13 @@ func TestCopyGoBackAndPin(t *testing.T) {
 	}
 }
 
-// A copy leads to what it was made from, also when nothing stood before the message
-// it went back to, and past a conversation that was deleted.
+// A copy names all that it goes back to, also when nothing stood before the message
+// it went back to, and when one of them was deleted.
 func TestCopySaysWhereItComesFrom(t *testing.T) {
 	h := connected(Needs{Engine: scripted(Event{Kind: Finished}), Store: memoryStore()})
-	from := func(conversation, want string) {
+	from := func(conversation string, want ...string) {
 		t.Helper()
-		if got := h.CopiedFrom(conversation); got != want {
+		if got := h.CopiedFrom(conversation); !slices.Equal(got, want) {
 			t.Fatalf("copied from %q, not %q", got, want)
 		}
 	}
@@ -93,14 +94,12 @@ func TestCopySaysWhereItComesFrom(t *testing.T) {
 	again, err := h.Copy(back.ID, "")
 	must(t, err)
 	must(t, h.Rename(again.ID, "The third"))
-	from(first.Conversation, "")
+	must(t, h.Pin(again.ID, true))
+	from(first.Conversation)
 	from(back.ID, first.Conversation)
-	from(again.ID, back.ID)
 	must(t, h.Delete(back.ID))
-	from(again.ID, first.Conversation)
-	must(t, h.Delete(first.Conversation))
-	from(again.ID, "")
-	from("nowhere", "")
+	from(again.ID, back.ID, first.Conversation)
+	from("nowhere")
 }
 
 func TestEngineIsToldWorkOnlyWhenItChanged(t *testing.T) {
