@@ -38,6 +38,15 @@ func (w *window) permission() Permission {
 	return e.permission(cmp.Or(id, e.UsualPermission))
 }
 
+// beginsIn remembers the mode of a conversation that was begun while the list of
+// engines was on its way.
+func (w *window) beginsIn() {
+	a := &w.allowed
+	if w.listing == 0 && len(w.main.entries) > 0 && a.engine != "" && a.engine == w.present().EngineID && a.id == "" && a.begins == "" {
+		a.begins = w.engine(a.engine).UsualPermission
+	}
+}
+
 // permission is the mode of that ID, empty when the engine does not list it.
 func (e Engine) permission(id string) Permission {
 	for _, p := range e.Permissions {

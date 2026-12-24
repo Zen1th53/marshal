@@ -424,8 +424,11 @@ type Settings struct {
 	OnlyHere func(id string, own bool) error
 	// Reset goes back to the default; "" does so for all settings.
 	Reset func(id string) error
-	// Look tells how the window is to look: first as it is now, then each change,
-	// until ctx ends. Without it the terminal's own colours count.
+	// Look tells how the window is to look: first as it is now, then after each change
+	// of any setting, until ctx ends. The same look again says that a setting was
+	// changed that is not about the look: then a conversation in which nothing was
+	// said yet asks anew what it begins with. Without it the terminal's own colours
+	// count.
 	Look func(ctx context.Context) <-chan Look
 }
 

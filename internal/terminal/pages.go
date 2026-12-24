@@ -174,6 +174,7 @@ func (w *window) loadEngines() {
 					w.choice = choice
 				}
 				w.rename()
+				w.beginsIn()
 				if p != nil {
 					p.show = p.marked(w)
 				}

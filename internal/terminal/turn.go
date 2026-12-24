@@ -125,7 +125,10 @@ func (w *window) dispatch(m Message) {
 	m = w.withChoice(m)
 	begins := w.allowed.begins
 	if m.Conversation == "" {
-		begins = w.permission().ID
+		begins = ""
+		if w.listing == 0 { // else what it begins in may be changing; see beginsIn
+			begins = w.permission().ID
+		}
 	}
 	w.allowed = allowed{engine: w.present().EngineID, id: m.Permission, begins: begins}
 	w.addYou(k, m.Text, m.Files, w.clock(w.now()))

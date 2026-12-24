@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -153,6 +154,80 @@ func TestSettingsReachTheEmptyConversation(t *testing.T) {
 	set("To Auto", "Plan Mode")
 	time.Sleep(40 * time.Millisecond)
 	s.lastHas("Plan Mode")
+}
+
+// Only a setting that is not about the look asks for the engines again, once, also
+// when it was changed in the Web window. A message that is sent meanwhile begins in
+// the new mode, and that one stays.
+func TestSettingsChangedElsewhere(t *testing.T) {
+	w, needs := permitted()
+	engines, looks := needs.Engines, make(chan Look)
+	var mu sync.Mutex
+	usual, calls := "ask", 0
+	hold := make(chan struct{})
+	close(hold)
+	needs.Engines = func(ctx context.Context) ([]Engine, Choice, error) {
+		all, choice, err := engines(ctx)
+		mu.Lock()
+		calls++
+		all[0].UsualPermission = usual
+		wait := hold
+		mu.Unlock()
+		<-wait
+		return all, choice, err
+	}
+	asked := func(want int) {
+		t.Helper()
+		time.Sleep(40 * time.Millisecond)
+		mu.Lock()
+		defer mu.Unlock()
+		if calls != want {
+			t.Fatalf("the engines were asked for %d times, not %d", calls, want)
+		}
+	}
+	change := func(to string, wait chan struct{}) {
+		mu.Lock()
+		usual, hold = to, wait
+		mu.Unlock()
+		looks <- Look{Appearance: "light", StatusLine: usualLine}
+	}
+	free := hold
+	needs.Settings.Look = func(context.Context) <-chan Look { return looks }
+	needs.Settings.List = func(context.Context) ([]SettingGroup, error) {
+		return []SettingGroup{{Heading: "Conversations", Settings: []Setting{{ID: "p", Title: "Start with", Kind: SettingChoice, Default: true,
+			Parts: []SettingPart{{Options: []SettingOption{{ID: "plan", Name: "To Plan"}}}}}}}}, nil
+	}
+	needs.Settings.Set = func(context.Context, string, string) error {
+		change("plan", free)
+		return nil
+	}
+	s := sit(t, needs)
+	defer close(looks)
+	looks <- Look{Appearance: "dark", StatusLine: usualLine}
+	s.lastHas("Manual")
+	looks <- Look{Appearance: "light", StatusLine: usualLine}
+	asked(1)
+	s.menu("Settings")
+	s.tap("  Start with", "  To Plan")
+	s.lastHas("Plan Mode")
+	asked(2)
+	s.tap("[ Close ]")
+	s.gone("[ Close ]")
+
+	slow := make(chan struct{})
+	change("auto", slow)
+	asked(3)
+	s.allowed(s.say(w, "first"), "", "", "")
+	w.stream <- Event{Kind: TextPiece, Conversation: "c9", Text: "Hm."}
+	s.sees("Hm.")
+	close(slow)
+	s.lastHas("· Auto ·")
+	s.ends(w, Event{Kind: Finished})
+	change("ask", free)
+	s.menu("Permissions") // asks for them again
+	asked(4)
+	s.sees("● Auto")
+	s.lastHas("· Auto ·")
 }
 
 // A limit is never cut in the middle, and the one that runs out first goes last.
