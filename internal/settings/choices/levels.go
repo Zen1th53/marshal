@@ -227,19 +227,24 @@ func (b *Box) put(inProject bool, id string, data []byte) error {
 }
 
 // Take saves a value of an earlier Marshal, unless something was ever set here,
-// also if it was taken back since. It reports whether it was taken.
+// for this level or for all projects, also if it was taken back since. It reports
+// whether it was taken.
 func (b *Box) Take(inProject bool, id string, data []byte) (bool, error) {
 	c, ok := find(id)
-	s := b.level(inProject)
-	if !ok || s.Get == nil || !b.fits(c, data) {
+	if !ok || !b.fits(c, data) {
 		return false, nil
 	}
-	there, err := s.Get(id)
-	if err != nil {
-		return false, unkept(err)
-	}
-	if there != nil {
-		return false, nil
+	for _, s := range []Store{b.user, b.level(inProject)} {
+		if s.Get == nil {
+			continue
+		}
+		there, err := s.Get(id)
+		if err != nil {
+			return false, unkept(err)
+		}
+		if there != nil {
+			return false, nil
+		}
 	}
 	return true, b.put(inProject, id, data)
 }

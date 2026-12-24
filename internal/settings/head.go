@@ -167,7 +167,7 @@ func (h *Head) arrangements(line choices.Setting) Setting {
 	part := Part{About: map[string]string{}}
 	for _, r := range h.line.Arrangements(line.Value) {
 		part.Options = append(part.Options, Option{r.ID, r.Name, r.Chosen})
-		part.About[r.ID] = r.About
+		part.About[r.ID] = r.Shows
 		if r.Chosen {
 			s.Words = r.Name
 		}

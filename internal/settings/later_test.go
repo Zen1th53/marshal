@@ -264,6 +264,23 @@ func TestStatusArrangements(t *testing.T) {
 	}
 }
 
+// An arrangement names only what it will show here.
+func TestArrangementsNameTheirItems(t *testing.T) {
+	p := newPage(t)
+	shows := func() string {
+		s, _ := p.find("status-arrangement")
+		return s.Parts[0].About["little"]
+	}
+	if got := shows(); got != "Engine and model, Branch, changes and pull request, Context used" {
+		t.Fatal(got)
+	}
+	p.needs.LineItems = nil
+	p.h.Connect(p.needs)
+	if got := shows(); got != "Engine and model, Context used" {
+		t.Fatal(got)
+	}
+}
+
 func TestHistoryAndOutsideChanges(t *testing.T) {
 	p := newPage(t)
 	p.user["navigation"] = []byte(`"icons"`) // saved before there was a history
@@ -342,5 +359,16 @@ func TestTakeEarlier(t *testing.T) {
 	p.must(p.h.Reset("start"))
 	if names, err := p.h.TakeEarlier(t.Context(), old); err != nil || names != nil || p.values().Start != (Start{}) {
 		t.Fatalf("taken twice: %v %v", names, err)
+	}
+}
+
+// A start chosen for all projects is not overruled in an old project.
+func TestTakeEarlierLeavesTheUsersStart(t *testing.T) {
+	p := newPage(t)
+	p.must(p.click("start", "Engine", "Codex"))
+	names, err := p.h.TakeEarlier(t.Context(), Earlier{Start: Start{Engine: "claude"}})
+	p.must(err)
+	if names != nil || p.values().Start.Engine != "codex" || p.project["taken-from-earlier"] == nil {
+		t.Fatalf("%v %+v", names, p.values().Start)
 	}
 }

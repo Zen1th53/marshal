@@ -4,28 +4,33 @@ import "slices"
 
 // Ready is an arrangement that is taken with one click.
 type Ready struct {
-	ID, Name, About string
-	Chosen          bool // the line shows exactly this now
+	ID, Name string
+	Shows    string // the names of its items, in order
+	Chosen   bool   // the line shows exactly this now
 }
 
 // arrangements are the ready ones after the first layout. An empty list of items
 // stands for all.
 var arrangements = []struct {
-	id, name, about string
-	items           []string
+	id, name string
+	items    []string
 }{
-	{"little", "Little", "Only the engine, the branch and how full the context is", []string{"engine", "branch", "context"}},
-	{"repository", "Repository", "The project and its branch first", []string{"project", "branch", "engine", "context", "tokens"}},
-	{"everything", "Everything", "All there is", nil},
+	{"little", "Little", []string{"engine", "branch", "context"}},
+	{"repository", "Repository", []string{"project", "branch", "engine", "context", "tokens"}},
+	{"everything", "Everything", nil},
 }
 
 // Arrangements returns the ready arrangements.
 func (l Line) Arrangements(data []byte) []Ready {
 	now := l.Shown(data)
-	all := []Ready{{ID: "usual", Name: "Usual", About: "What Marshal shows at first", Chosen: slices.Equal(now, l.Shown(l.Default()))}}
+	ready := func(id, name string) Ready {
+		layout, _ := l.Arrange(id)
+		items, _ := l.Read(layout)
+		return Ready{id, name, Words(items), slices.Equal(now, l.Shown(layout))}
+	}
+	all := []Ready{ready("usual", "Usual")}
 	for _, a := range arrangements {
-		ready, _ := l.Arrange(a.id)
-		all = append(all, Ready{a.id, a.name, a.about, slices.Equal(now, l.Shown(ready))})
+		all = append(all, ready(a.id, a.name))
 	}
 	return all
 }
