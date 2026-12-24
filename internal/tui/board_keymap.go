@@ -952,6 +952,10 @@ func (a *consoleAttention) handleFocused(event KeyEvent) bool {
 	if event.Type == KeyMouse && event.MouseRelease && a.dock.Target().Kind == decisionInbox && a.dock.Answering() {
 		return true
 	}
+	// A click beside the reason, or the wheel, does not throw it away.
+	if event.Type == KeyMouse && a.dock.Editing() {
+		return false
+	}
 	target := a.dock.Target()
 	// Stop, status editing, Tab, chords and function keys stay with
 	// the shell. A reserved key cancels any pending card answer.

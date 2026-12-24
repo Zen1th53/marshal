@@ -36,7 +36,8 @@ type AttentionItem struct {
 	Files      []AttentionFile
 	// Offer marks a card that holds up no work: it gives its place to one that does.
 	Offer bool
-	// Clickable permits a single click on a visible answer.
+	// Clickable permits a single click on a visible answer. A card with buttons
+	// of its own leaves it out.
 	Clickable bool
 	// Where says how to answer what this card has no key for.
 	Where string
@@ -129,6 +130,7 @@ type Attention struct {
 	optionRow                 int // the first answer's row in the painted card, -1 for none
 	plannerRow                int
 	reworkRows                []ReworkRow
+	spots, diffSpots          []Spot
 	diffRows                  []threadRow
 	diffWidth                 int
 	diffNamed                 bool
@@ -157,6 +159,17 @@ func (a *Attention) current() AttentionItem {
 
 // Answering reports an answer that the owner has begun and not sent.
 func (a *Attention) Answering() bool { return a.choice.ID != "" || a.input.WantsText() }
+
+// Editing reports that the owner writes a reason or an id in the card.
+func (a *Attention) Editing() bool { return a.input.WantsText() }
+
+// Blur takes the keys off the card. A question goes; what the owner has written
+// stays in the card and can be finished later.
+func (a *Attention) Blur() {
+	if !a.Editing() {
+		a.cancel()
+	}
+}
 
 func (a *Attention) cancel() {
 	a.choice = vm.Choice{}
@@ -214,7 +227,7 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 	}
 	if keys != a.keys {
 		a.shown = false
-		a.cancel()
+		a.Blur()
 	}
 	if a.choice.ID != "" && !a.available(a.choice) {
 		a.cancel()
@@ -331,13 +344,10 @@ func (a *Attention) Page(revision string, forward bool) bool {
 
 // OptionRows reports the complete, visible answer rows of the painted card.
 func (a *Attention) OptionRows(visit func(row, width int, key string)) {
-	if !a.shown || !a.current().Clickable || a.diff || a.optionRow < 0 {
+	if !a.shown || !a.current().Clickable || a.optionRow < 0 {
 		return
 	}
 	for i, o := range a.painted {
-		if o.action != 0 {
-			continue // it asks first, so it has a click of its own or none
-		}
 		k, label := o.words("")
 		if !a.keys && !o.numbered() {
 			k = "tab " + k
@@ -346,19 +356,33 @@ func (a *Attention) OptionRows(visit func(row, width int, key string)) {
 	}
 }
 
-// Click submits only an answer still offered by the same card.
-func (a *Attention) Click(revision, key string) {
-	if !a.shown || !a.current().Clickable || a.current().Card.Revision != revision || a.choice.ID != "" || a.input.WantsText() {
-		return
+// Click submits only an answer still offered by the same card. An answer that
+// needs a text opens its editor instead and reports true: the card then wants
+// the keys.
+func (a *Attention) Click(revision, key string) (editing bool) {
+	if !a.shown || !a.current().Clickable || a.current().Card.Revision != revision || a.choice.ID != "" || a.Editing() {
+		return false
 	}
 	for _, o := range a.painted {
-		// An answer with an action of its own goes through the inbox's questions.
-		if o.key == key && o.action == 0 && a.available(o.choice) {
-			a.choice = o.choice
-			a.submit()
-			return
+		if o.key != key || !a.available(o.choice) {
+			continue
 		}
+		if o.action != 0 {
+			a.input.Update([]model.InboxItem{*a.current().request})
+			if !a.input.Begin(o.action) {
+				return false
+			}
+		}
+		a.feedback, a.choice = "", o.choice
+		if a.Editing() {
+			a.keys = true
+			a.controller.Arm()
+			return true
+		}
+		a.submit()
+		return false
 	}
+	return false
 }
 
 // ReviewButtons reports only the visible footer of a review recovery card.

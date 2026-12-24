@@ -77,9 +77,10 @@ func (a *Attention) Render(v ThreadView) []string {
 	a.ReasonRow = 0
 	a.plannerRow = 0
 	a.reworkRows = nil
+	a.spots, a.diffSpots = nil, nil
 	defer func() {
-		if !a.shown && !a.input.WantsText() {
-			a.cancel()
+		if !a.shown {
+			a.Blur()
 		}
 	}()
 	if v.Cols <= 0 || v.Rows <= 0 {
@@ -135,9 +136,16 @@ func (a *Attention) Render(v ThreadView) []string {
 			if a.optionRow >= 0 {
 				a.optionRow += len(out) + len(body) + 2
 			}
+			a.moveSpots(len(out)+len(body)+2, cardIndent)
 			out = append(out, v.frame("  ", title, append(append(body, threadRow{}), foot...), width, false, false)...)
 			if !a.Aside {
-				out = append(out, a.diffFrame(v, left)...)
+				frame := a.diffFrame(v, left)
+				for _, s := range a.diffSpots {
+					s.Row += len(out)
+					a.spots = append(a.spots, s)
+				}
+				a.diffSpots = nil
+				out = append(out, frame...)
 			}
 			return out
 		}
@@ -161,6 +169,7 @@ func (a *Attention) Render(v ThreadView) []string {
 		if a.optionRow >= 0 {
 			a.optionRow += len(out) + 1 + len(rows)
 		}
+		a.moveSpots(len(out)+1+len(rows), cardIndent)
 		for i, r := range foot {
 			if (r.text == "r" || r.text == "tab r") && a.Offers("r") {
 				a.ReasonRow = len(out) + 2 + len(rows) + i
@@ -176,6 +185,10 @@ func (a *Attention) Render(v ThreadView) []string {
 			a.reworkRows[i].Row += len(out) + 1 + len(rows)
 		}
 		rows = append(rows, foot...)
+	}
+	if a.shown && a.limit > 0 {
+		// The lower edge says that there is more to read.
+		a.spots = append(a.spots, Spot{Row: len(out) + 1 + len(rows), From: 3, To: cardIndent + width + 1, Key: SpotMore})
 	}
 	return append(out, v.frame("  ", title, rows, width, a.limit > 0, len(a.reworkRows) > 0)...)
 }
@@ -205,6 +218,10 @@ func (a *Attention) Diff(v ThreadView) []string {
 		rows = append(rows, threadRow{})
 	}
 	rows = append(rows, a.diffKeys(a.limit > 0))
+	a.diffSpots = nil
+	if width > 0 {
+		a.diffSpots = append(a.nameSpot(0, 2, width), a.keySpots(rows[len(rows)-1], len(rows)-1, 2, width)...)
+	}
 	out := make([]string, len(rows))
 	for i, r := range rows {
 		out[i] = v.tinted(v.glyph("│", "|")+" ", threadDim) + v.cells(r, width) + v.tinted(" ", threadDim)
@@ -217,6 +234,10 @@ func (a *Attention) diffFrame(v ThreadView, rows int) []string {
 	body := a.diffBody(v, width, false)
 	a.scroll(len(body), rows-3)
 	lines := append(slices.Clone(body[a.offset:min(len(body), a.offset+a.page)]), a.diffKeys(false))
+	a.diffSpots = append(a.nameSpot(0, 3, width), a.keySpots(lines[len(lines)-1], len(lines), 2, width)...)
+	if a.limit > 0 {
+		a.diffSpots = append(a.diffSpots, Spot{Row: len(lines) + 1, From: 1, To: width + 3, Key: SpotMore})
+	}
 	return v.frame("", threadRow{text: a.diffName(v, width), tone: threadPrompt}, lines, width, a.limit > 0, false)
 }
 
@@ -381,6 +402,12 @@ func (a *Attention) body(v ThreadView, width int) []threadRow {
 // footer lists the keys of the card, and those of a diff that is shown inside it.
 func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 	var rows []threadRow
+	a.spots = nil
+	spot := func(key string, from, to int) {
+		if to = min(to, width); from < to {
+			a.spots = append(a.spots, Spot{Row: len(rows), From: from, To: to, Key: key})
+		}
+	}
 	add := func(s string, t threadTone) { rows = append(rows, threadRow{text: s, tone: t}) }
 	record := func(k string, text string) {
 		if uniseg.StringWidth(text) <= width {
@@ -405,7 +432,10 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 			prompt = prompt[end:]
 			prompt = v.glyph("…", "~") + prompt
 		}
+		spot(SpotEdit, 0, width)
 		add(prompt+v.glyph("▍", "|"), threadAccent)
+		spot(SpotConfirm, 0, len("enter confirm"))
+		spot(SpotCancel, len("enter confirm  "), len("enter confirm  esc cancel"))
 		add("enter confirm  esc cancel", threadDim)
 		return rows
 	}
@@ -413,7 +443,17 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 		if a.choice.ID == "pause.rework" {
 			record("enter", "enter "+attentionText(a.choice.Label))
 		}
-		add("enter "+attentionText(a.choice.Label)+"  esc cancel", threadAccent)
+		yes, no := "enter "+attentionText(a.choice.Label), "esc cancel"
+		size := uniseg.StringWidth(yes)
+		spot(SpotConfirm, 0, size)
+		if size+2+len(no) <= width {
+			spot(SpotCancel, size+2, size+2+len(no))
+			add(yes+"  "+no, threadAccent)
+			return rows
+		}
+		add(yes, threadAccent)
+		spot(SpotCancel, 0, len(no))
+		add(no, threadAccent)
 		return rows
 	}
 	options := a.options()
@@ -438,12 +478,16 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 	}
 	if !a.keys {
 		if where != "" {
-			l := ThreadLayout{view: ThreadView{Cols: width + 2}}
-			l.wrap(ThreadScroll{}, where, "", threadDim)
-			rows = append(rows, l.rows...)
+			a.where(where, width, &rows, spot)
 		}
 		diff := func() {
-			if len(a.current().Files) > 0 && !a.diff {
+			switch {
+			case len(a.current().Files) == 0:
+			case inside:
+				spot(SpotDiff, 0, len("tab d close diff"))
+				key("tab d", "close diff")
+			case !a.diff:
+				spot(SpotDiff, 0, len("tab d open diff"))
 				key("tab d", "open diff")
 			}
 		}
@@ -464,7 +508,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 			if a.current().Card.Kind == PlannerCard {
 				add("Click an engine or press Tab, its number, then Enter.", threadDim)
 			} else {
-				add("type the number, then enter", threadDim)
+				add("click an answer, or type its number, then enter", threadDim)
 			}
 		}
 		if !done {
@@ -477,9 +521,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 		option(o, "")
 	}
 	if where != "" {
-		l := ThreadLayout{view: ThreadView{Cols: width + 2}}
-		l.wrap(ThreadScroll{}, where, "", threadDim)
-		rows = append(rows, l.rows...)
+		a.where(where, width, &rows, spot)
 	}
 	var nav []string
 	if len(a.items) > 1 {
@@ -488,9 +530,11 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 	if inside {
 		nav = append(nav, a.diffKeys(false).text)
 	} else if len(a.current().Files) > 0 && !a.diff {
+		spot(SpotDiff, 0, len("d open diff"))
 		key("d", "open diff")
 	}
 	if len(nav) > 0 {
+		a.spots = append(a.spots, a.keySpots(threadRow{text: strings.Join(nav, "  ")}, len(rows), 0, width)...)
 		add(strings.Join(nav, "  "), threadAccent)
 	}
 	return rows

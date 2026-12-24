@@ -125,25 +125,27 @@ func (m *boardHitMap) set(hits []boardHit) {
 	defer m.mu.Unlock()
 	now := time.Now()
 	for i := range hits {
-		if hits[i].kind == hitKey && !hits[i].free {
-			hits[i].since = m.shownSince(hits[i], now)
+		switch h := &hits[i]; {
+		case h.kind == hitKey && !h.free:
+			h.since = m.shownSince(*h, now, now)
+		case h.kind == hitConsoleAnswer:
+			// The card itself has waited (consoleAttention.drawnAt).
+			h.since = m.shownSince(*h, time.Time{}, now)
 		}
 	}
 	m.hits = hits
 }
 
-// shownSince is when h came on screen. It begins again when h takes the place
-// of another answer.
-func (m *boardHitMap) shownSince(h boardHit, now time.Time) time.Time {
-	since := now
+// shownSince is when h came on screen, first if this is its first frame. It
+// begins again when h takes the place of another answer or word.
+func (m *boardHitMap) shownSince(h boardHit, first, now time.Time) time.Time {
+	since := first
 	for _, old := range m.hits {
-		if old.kind != hitKey {
+		if old.kind != hitKey && old.kind != hitConsoleAnswer {
 			continue
 		}
-		if old.id == h.id {
-			if !old.since.IsZero() && old.since.Before(since) {
-				since = old.since
-			}
+		if old.kind == h.kind && old.id == h.id && old.action == h.action {
+			since = old.since
 		} else if old.row == h.row && old.x0 < h.x1 && h.x0 < old.x1 {
 			return now
 		}

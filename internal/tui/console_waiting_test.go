@@ -82,6 +82,19 @@ func waitingPress(w *Workspace, keys string) {
 	}
 }
 
+// clickAnswer clicks the answer of the card on screen that has this key.
+func clickAnswer(t *testing.T, w *Workspace, key rune) {
+	t.Helper()
+	w.frameLines(120, 40)
+	for _, h := range w.boardHits.hits {
+		if h.kind == hitConsoleAnswer && h.action == key {
+			w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: h.row + 1, MouseColumn: h.x0 + 1})
+			return
+		}
+	}
+	t.Fatalf("nothing to click for %q:\n%s", key, waitingFrame(w, 120, 40))
+}
+
 func waitingManual(w *Workspace, states ...marshal.TaskState) *MarshalPanel {
 	run := marshal.Run{State: marshal.Reviewing, PlanID: "PLAN-1", PlanVersion: 1, Settings: marshal.DefaultSettings()}
 	run.Settings.WorkMode = marshal.WorkModeManual
@@ -253,6 +266,19 @@ func TestConsoleCardKindsAnswerKeys(t *testing.T) {
 			}},
 	} {
 		for _, structured := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s structured=%t clicked=true", tc.name, structured), func(t *testing.T) {
+				w, tr := waitingConsole(t, structured)
+				tc.set(t, w)
+				for _, key := range strings.ReplaceAll(tc.keys, "\n", "") {
+					clickAnswer(t, w, key)
+				}
+				pumpUntil(t, w, "the click on "+tc.keys, func() bool {
+					return strings.Contains(last(w), "The Board changed") || tc.done(w, tr)
+				})
+				if strings.Contains(last(w), "The Board changed") {
+					t.Fatal(last(w))
+				}
+			})
 			t.Run(fmt.Sprintf("%s structured=%t", tc.name, structured), func(t *testing.T) {
 				w, tr := waitingConsole(t, structured)
 				tc.set(t, w)
@@ -309,6 +335,10 @@ func TestConsoleManualCardRunsTheNextStep(t *testing.T) {
 		waitingPress(w, "y\n")
 		want := "/marshal " + step + " order-1"
 		pumpUntil(t, w, want, func() bool { return w.GetUIState().LastCommand == want })
+		w, _ = waitingConsole(t, true)
+		waitingManual(w, state)
+		clickAnswer(t, w, 'y')
+		pumpUntil(t, w, "a click on "+want, func() bool { return w.GetUIState().LastCommand == want })
 	}
 }
 

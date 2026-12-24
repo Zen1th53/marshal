@@ -172,7 +172,7 @@ func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
 func (c *consoleStatus) blurAttention() {
 	c.focused = false
 	c.attention.arm = keyArm{}
-	c.attention.dock.Handle(console.AttentionKey{Legacy: true})
+	c.attention.dock.Blur()
 }
 
 // consoleEvidenceRetry is the pause between two looks for a missing diff.
@@ -196,7 +196,7 @@ func (c *consoleStatus) evidenceDue(id console.AttentionID) bool {
 // its diff is there. Attaching new files would invalidate an in-progress answer.
 func (w *Workspace) sampleConsoleEvidence(ctx context.Context) bool {
 	c := w.consoleMount
-	if c == nil || c != w.palette.consoleStatus || c.attention.arm.armed {
+	if c == nil || c != w.palette.consoleStatus || c.attention.arm.armed || c.attention.dock.Editing() {
 		return false
 	}
 	id := c.attention.dock.Target()
@@ -536,6 +536,9 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		home.Rows -= len(a.warning)
 		if !c.focused || before != a.dock.Target() {
 			a.arm = keyArm{}
+		} else if a.dock.Editing() && !a.arm.armed {
+			// The keys are back at a reason that was left half written.
+			a.arm = w.armKey(KeyEvent{})
 		}
 		if len(card) == 0 {
 			if thread != nil && !thread.quiet() {
@@ -597,6 +600,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 						v.hit(boardHit{kind: hitConsoleAnswer, row: start + row, x0: 4, x1: 4 + width, id: target.Revision, action: rune(key[0])})
 					}
 				})
+				w.cardSpots(v, target, a.dock.Spots(), start, 0)
 			}
 			if row := a.dock.ReasonRow; row > 0 && !home.Asking && a.dock.Target().Kind == decisionInbox {
 				v.hit(boardHit{kind: hitToolReason, id: a.dock.Target().Revision,
@@ -632,6 +636,9 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			view.Cols, view.Rows = side, len(lines)-3
 			for i, line := range a.dock.Diff(view) {
 				lines[i] += a.w.redactedLabel(line)
+			}
+			if !asking && c.actor == "owner" {
+				w.cardSpots(v, a.dock.Target(), a.dock.DiffSpots(), 0, home.Cols)
 			}
 			full.Rows = 3
 			copy(lines[len(lines)-3:], full.Render(b))
