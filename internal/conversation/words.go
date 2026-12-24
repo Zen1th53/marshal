@@ -211,8 +211,9 @@ type Question struct {
 	ID     string `json:"id"`
 	Text   string `json:"text"`
 	Reason string `json:"reason,omitempty"` // why the engine asks, in its own words, so it is no fact; mostly empty
-	// Plan is the plan that the engine wants approved, whole, as Markdown; Text is
-	// then only what is asked about it. Empty where it is no plan, or stands in Text.
+	// Plan is the plan that the engine wants approved, whole, as Markdown. Text can
+	// hold it too, as plain lines under its first one, so a window shows one of the
+	// two. Empty where the question is about no plan.
 	Plan    string   `json:"plan,omitempty"`
 	Choices []Choice `json:"choices"`
 	// At is when it was asked, the same for every window, however late it looks. It
