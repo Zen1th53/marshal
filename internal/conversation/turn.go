@@ -67,7 +67,7 @@ func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 		if out.thinking {
 			out.put(Event{Kind: Thinking})
 		}
-		out.put(last)
+		out.end(ctx, last)
 	}()
 	return events
 }
@@ -180,10 +180,11 @@ func (h *Head) reply(stop context.Context, live *running, m Message, out *outlet
 		return reply.Result{Failure: err.Error()}
 	}
 	live.pass = func(question, choice string) error { return h.needs.Engine.Answer(s.Handle, question, choice) }
+	introducing := !s.Introduced
 	engine := reply.Engine{
 		Send: func(ctx context.Context) <-chan reply.Event {
 			text := m.Text
-			if !s.Introduced {
+			if introducing {
 				text = voice.Introduce(text)
 				s.Introduced = true
 			}
@@ -204,6 +205,9 @@ func (h *Head) reply(stop context.Context, live *running, m Message, out *outlet
 		s.Failures = 0
 	} else {
 		s.Failures++
+		if introducing { // the engine may never have read it
+			s.Introduced = false
+		}
 	}
 	if result.Broken || s.Failures > 1 {
 		h.sessions.Drop(m.Conversation)
@@ -252,6 +256,23 @@ func (o *outlet) put(ev Event) {
 	case o.events <- ev:
 	case <-wait.C:
 		o.left = true
+	}
+}
+
+// end writes the last event. A caller that used Stop is still reading, however
+// slowly; only one whose own context has ended may be gone.
+func (o *outlet) end(caller context.Context, last Event) {
+	last.Conversation = o.conversation
+	select {
+	case o.events <- last:
+		return
+	case <-caller.Done():
+	}
+	wait := time.NewTimer(time.Second)
+	defer wait.Stop()
+	select {
+	case o.events <- last:
+	case <-wait.C:
 	}
 }
 

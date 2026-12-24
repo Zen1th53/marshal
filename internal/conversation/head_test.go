@@ -99,6 +99,10 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 			t.Fatal("an event without the conversation's id")
 		}
 		switch ev.Kind {
+		case ActivityStep:
+			if ev.Activity.Title != "Read main.go" {
+				t.Fatalf("an activity without its title: %+v", ev.Activity)
+			}
 		case Asked:
 			busy := h.Take(context.Background(), Message{Conversation: id, Text: "and?"})
 			var last Event
@@ -192,11 +196,12 @@ func TestStopKeepsWhatArrived(t *testing.T) {
 	events := h.Take(context.Background(), Message{Text: "Go"})
 	for ev, open := next(t, events); open; ev, open = next(t, events) {
 		id, last = ev.Conversation, ev
-		if ev.Kind == ActivityStep {
+		if ev.Kind == ActivityStep && ev.Activity.State == ActivityStarted {
 			if c, err := h.Open(id); err != nil || c.Turns[0].State != TurnRunning {
 				t.Fatalf("while it runs: %+v %v", c, err)
 			}
 			h.Stop(id)
+			time.Sleep(1200 * time.Millisecond) // a slow reader still gets the last event
 		}
 	}
 	if last.Kind != Finished || !last.Stopped {

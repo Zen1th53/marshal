@@ -126,7 +126,7 @@ func (r *run) take(ev Event) bool {
 		r.thinking = true
 	case ActivityStep:
 		r.stopThinking()
-		r.addActivity(ev.Activity)
+		ev.Activity = r.addActivity(ev.Activity)
 	case Asked:
 		if r.Stopped { // nobody will answer it
 			return false
@@ -164,8 +164,9 @@ func (r *run) addText(piece string) {
 }
 
 // addActivity adds an activity, or brings the same one up to date. Without an id
-// it is the same when it has the same title and is not over.
-func (r *run) addActivity(a Activity) {
+// it is the same when it has the same title and is not over. It returns the
+// whole activity, since an update may come without the title.
+func (r *run) addActivity(a Activity) Activity {
 	for _, p := range r.Parts {
 		if p.Activity == nil || p.Activity.ID != a.ID {
 			continue
@@ -175,16 +176,18 @@ func (r *run) addActivity(a Activity) {
 				p.Activity.Title = a.Title
 			}
 			p.Activity.State = a.State
-			return
+			return *p.Activity
 		}
 	}
 	r.Parts = append(r.Parts, Part{Activity: &a})
+	return a
 }
 
 func (r *run) breakOpenActivities() {
 	for _, p := range r.Parts {
 		if p.Activity != nil && p.Activity.State == Started {
 			p.Activity.State = Broken
+			r.emit(Event{Kind: ActivityStep, Activity: *p.Activity})
 		}
 	}
 }
