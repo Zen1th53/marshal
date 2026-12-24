@@ -1273,7 +1273,7 @@ export function architecture(root, actions = {}) {
     }
     const rules = live.review?.rules || [];
     if (snapshot.proposal && rules.length) {
-      heading(host, "Rules you accept with it");
+      heading(host, live.accept?.accepted ? "Rules you accepted with it" : "Rules you accept with it");
       for (const r of rules) {
         const p = element("p", r.text, { class: "ca-rule" });
         if (r.status !== "binding") p.append(element("small", r.status === "confirmed" ? "confirmed by you" : "suggested, not binding until you confirm it in Memory"));

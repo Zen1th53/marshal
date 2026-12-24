@@ -134,6 +134,21 @@ test("a chat that could not open is no news once another one is open", async () 
   assert.equal(failure.hidden, false);
 });
 
+test("a chat that could not start is no news once another one is open", async () => {
+  const p = board();
+  p.enter();
+  await p.ready();
+  const failure = p.get("command-failure");
+  Object.assign(p.frame, {commandFailureSequence: 7, conversation: {id: "chat-1", queue: []},
+    commandFailure: "The Marshal chat could not start: the earlier conversation was not continued. Try again, or begin a new conversation."});
+  p.show();
+  p.show();
+  assert.equal(failure.hidden, false, "it stays while the same conversation is shown");
+  p.frame.conversation = {id: "chat-2", queue: []};
+  p.show();
+  assert.equal(failure.hidden, true);
+});
+
 test("inline preview retains keyboard focus after redraw and Cancel returns to its trigger", async () => {
   const p = board();
   p.enter();

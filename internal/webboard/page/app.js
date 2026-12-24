@@ -2772,6 +2772,8 @@
       if (waiting) scheduleSettingReceipt(true);
       else forgetSetting();
     }
+    // The conversation is open now: why it did not open before is no news.
+    if (r.status === "applied" && /^team\/chat\.(?:new|retry)$/.test(body.op)) dismissCommandFailure();
     if (r.status === "applied" && plannerAction(body) && conversationProject === body.projectId) {
       if (body.op === "team/provider.check" && $("command-failure").textContent.startsWith("Not sent. Check your engine")) {
         dismissCommandFailure();
@@ -3223,7 +3225,7 @@
     }
     var text = requestFailureText || boardFailureText;
     // A chat that could not open is no news once another one is open.
-    if (!/chat could not open/i.test(text)) failedOver = null;
+    if (!/chat could not (?:open|start)/i.test(text)) failedOver = null;
     else if (failedOver === null) failedOver = f?.conversation?.id || "";
     else if (f?.conversation?.id && f.conversation.id !== failedOver) {
       text = requestFailureText = boardFailureText = "";
