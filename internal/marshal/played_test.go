@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -66,5 +67,41 @@ func TestPlayedEngineIsHidden(t *testing.T) {
 		if e.ID == "played" || e.Name == "Played" {
 			t.Fatalf("in the terminal window: %+v", e)
 		}
+	}
+}
+
+// Two models of the played engine answer side by side through real ACP sessions. Its
+// scripts name no permission mode that only reads, so the second is refused with a
+// sentence, until the script has one.
+func TestPlayedEngineAnswersTwice(t *testing.T) {
+	const mode = "mode: look | Read only | Only reads and plans | asks for everything\n"
+	plain, err := os.ReadFile("../engines/played/walk.play")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := strings.Index(string(plain), "mode: careful")
+	for _, c := range []struct{ script, second, says string }{
+		{string(plain), "failed", "names no permission mode in which it only reads and plans"},
+		{string(plain[:at]) + mode + string(plain[at:]), "complete", ""},
+	} {
+		script := filepath.Join(t.TempDir(), "two.play")
+		if err := os.WriteFile(script, []byte(c.script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		func() {
+			r, p := playedHere(t, script)
+			defer r.close()
+			f := p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "large" })
+			p.press(f, map[string]any{"action": "second", "value": "add"})
+			f = p.until("the second", func(f frame) bool {
+				s := drawn(f).Conversation.Facts.Second
+				return s != nil && s.Model.Current == "middle"
+			})
+			p.say(f, "Hello there")
+			_, turn := p.both("both ends", 1)
+			if turn.State != "complete" || turn.text() == "" || turn.Second == nil || turn.Second.State != c.second || !strings.Contains(turn.Second.Advice, c.says) || c.says == "" && turn.Second.text() == "" {
+				t.Fatalf("not as expected: %+v %+v", turn, turn.Second)
+			}
+		}()
 	}
 }

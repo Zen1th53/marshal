@@ -68,7 +68,9 @@ func (f frame) find(setting, name string) string {
 func startPage(t *testing.T, r *root) (*page, frame) {
 	t.Helper()
 	p := visit(t, r)
-	return p, p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
+	return p, p.until("the engines and the settings", func(f frame) bool {
+		return f.Conversation.Facts.Model.Current == "opus" && len(f.Places.Settings.Groups) > 0
+	})
 }
 
 // Settings has its controls. The permission mode chosen there is for new conversations,
