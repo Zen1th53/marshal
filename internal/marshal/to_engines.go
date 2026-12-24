@@ -162,10 +162,12 @@ func (r *root) engineStates(ctx context.Context) ([]terminal.EngineState, error)
 
 func (r *root) toTerminalState(s install.EngineState) terminal.EngineState {
 	out := terminal.EngineState{ID: s.ID, Name: s.Name, Usable: s.Usable, Sentence: s.Sentence,
-		Account: s.Account, Version: s.Adapter, SignedOut: s.SignedOut,
-		NoLimits: r.accountOf(s.ID).NoLimits}
+		Account: s.Account, Version: s.Adapter, SignedOut: s.SignedOut}
 	if s.Button != nil {
 		out.Button = &terminal.CheckButton{Label: s.Button.Label, Web: s.Button.Web}
+	}
+	if a := r.accountOf(s.ID); a.TellsNone { // any other reason does not say that it is about limits
+		out.NoLimits = a.NoLimits
 	}
 	if r.off(s.ID) {
 		out.Usable, out.Sentence = false, "It is switched off in Settings."

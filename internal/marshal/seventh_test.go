@@ -112,7 +112,7 @@ func TestPlanComesAsItWasWritten(t *testing.T) {
 	if at, err := time.Parse(time.RFC3339Nano, since); err != nil || asked.Sub(at).Abs() > time.Microsecond {
 		t.Fatalf("asked at %v, and the page counts from %q", asked, since)
 	}
-	p.decide(f, "Yes", "")
+	p.decide(f, "Approve", "")
 	p.until("the end", ended(1))
 	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), all[0].ID)
 	if err != nil || !slices.ContainsFunc(past, func(b terminal.Past) bool {

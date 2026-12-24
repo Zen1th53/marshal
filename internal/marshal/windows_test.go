@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/install"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
 )
@@ -215,5 +216,25 @@ func TestLimitIsNamedOnce(t *testing.T) {
 	all, err := r.limitsOfTerminal(t.Context())
 	if err != nil || len(all) != 3 || all[0].Name != "5h limit" || all[1].Name != "Opus weekly" || all[2].Name != "Extra usage: Monthly spend limit" {
 		t.Fatalf("not the names: %+v %v", all, err)
+	}
+}
+
+// silent is the played engine with one that was asked and tells no limits.
+type silent struct{ *playedEngine }
+
+func (s silent) Accounts() []engines.Account {
+	return append(s.playedEngine.Accounts(), engines.Account{Engine: "antigravity", Usual: true, NoLimits: "Antigravity does not tell its limits.", TellsNone: true})
+}
+
+// The terminal window hears it only of an engine that was asked; "Not asked yet." alone
+// would not say that it is about limits.
+func TestOnlyAnAskedEngineTellsNoLimits(t *testing.T) {
+	alone(t)
+	r := beginWith(t, silent{&playedEngine{Head: engines.New(), opened: make(chan engines.Order, 9)}}, t.TempDir(), t.TempDir())
+	defer r.close()
+	for id, want := range map[string]string{"codex": "", "antigravity": "Antigravity does not tell its limits."} {
+		if got := r.toTerminalState(install.EngineState{ID: id}).NoLimits; got != want {
+			t.Errorf("%s: %q", id, got)
+		}
 	}
 }
