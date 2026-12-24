@@ -72,6 +72,16 @@ func (d *Desk) take(id, choice string) (*question, error) {
 	return nil, ErrNoChoice
 }
 
+// Given returns the answer a question has got, or nothing.
+func (d *Desk) Given(id string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if q := d.questions[id]; q != nil {
+		return q.answer
+	}
+	return ""
+}
+
 // Close ends all questions and returns the answers given, by question id.
 func (d *Desk) Close() map[string]string {
 	d.mu.Lock()

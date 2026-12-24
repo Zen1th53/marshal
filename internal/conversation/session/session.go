@@ -14,7 +14,9 @@ type Choice struct {
 
 // Engine opens and closes sessions. A handle is opaque here.
 type Engine struct {
-	Open  func(context.Context, Choice) (any, error)
+	// Open passes a line to say while the opening takes long.
+	Open  func(ctx context.Context, c Choice, say func(line string)) (any, error)
+	Alive func(handle any) bool // whether the session still takes messages
 	Close func(handle any)
 }
 
@@ -42,21 +44,22 @@ func New(engine Engine) *Keeper {
 	return &Keeper{engine: engine, kept: map[string]*Session{}}
 }
 
-// Get returns the conversation's session, or opens one when there is none or
-// when another engine, model or effort was chosen. Cancelling stop ends the
-// opening; it does not touch a session that is open.
-func (k *Keeper) Get(stop context.Context, conversation string, choice Choice) (*Session, error) {
+// Get returns the conversation's session, or opens one when there is none,
+// when it is not alive any more or when another engine, model or effort was
+// chosen. Cancelling stop ends the opening; it does not touch a session that is
+// open. What the opening has to say goes to say.
+func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, say func(line string)) (*Session, error) {
 	k.mu.Lock()
 	s := k.kept[conversation]
 	k.mu.Unlock()
-	if s != nil && s.choice == choice {
+	if s != nil && s.choice == choice && k.engine.Alive(s.Handle) {
 		return s, nil
 	}
 	k.Drop(conversation)
 
 	life, end := context.WithCancel(context.WithoutCancel(stop))
 	release := context.AfterFunc(stop, end)
-	handle, err := k.engine.Open(life, choice)
+	handle, err := k.engine.Open(life, choice, say)
 	stoppedMeanwhile := !release()
 	if err != nil {
 		end()

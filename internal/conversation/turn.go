@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/conversation/ask"
 	"github.com/Zen1th53/marshal/internal/conversation/compose"
+	"github.com/Zen1th53/marshal/internal/conversation/follow"
 	"github.com/Zen1th53/marshal/internal/conversation/history"
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
 	"github.com/Zen1th53/marshal/internal/conversation/session"
@@ -24,11 +25,23 @@ const (
 
 // running is a turn that has not ended.
 type running struct {
-	turn string
-	stop context.CancelFunc
-	desk *ask.Desk
-	done chan struct{} // closed when the turn is saved
-	pass func(question, choice string) error
+	turn         string
+	conversation string
+	stop         context.CancelFunc
+	desk         *ask.Desk
+	done         chan struct{} // closed when the turn is saved
+	pass         func(question, choice string) error
+	told         *follow.Told[Event] // what the windows read, each at its own pace
+	thinking     bool                // what they were told last
+}
+
+// tell tells an event to all who follow the turn. It never waits for them.
+func (live *running) tell(ev Event) {
+	if ev.Kind == Thinking {
+		live.thinking = ev.On
+	}
+	ev.Conversation = live.conversation
+	live.told.Add(ev)
 }
 
 // Take takes the user's message and returns the reply as a stream. The first
@@ -50,25 +63,26 @@ func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 	m.Text, m.Files = ready.Text, convert(ready.Files, fromComposeFile)
 
 	stop, end := context.WithCancel(ctx)
-	out := &outlet{events: events, stop: stop, conversation: m.Conversation}
-	live := &running{turn: newID(), stop: end, desk: ask.New(), done: make(chan struct{})}
+	live := &running{
+		turn: newID(), conversation: m.Conversation, stop: end,
+		desk: ask.New(), done: make(chan struct{}), told: follow.New[Event](),
+	}
+	live.tell(Event{Kind: Thinking, On: true})
 	refusal := h.begin(m.Conversation, live)
 	go func() {
-		defer close(events)
 		defer end()
-		out.put(Event{Kind: Thinking, On: true})
-		var last Event
-		if refusal != "" {
-			last = Event{Kind: Failed, Text: refusal}
-		} else {
-			last = h.carry(stop, live, m, isNew, out)
+		last := Event{Kind: Failed, Text: refusal}
+		if refusal == "" {
+			last = h.carry(stop, live, m, isNew)
 			h.finish(m.Conversation, live)
 		}
-		if out.thinking {
-			out.put(Event{Kind: Thinking})
+		if live.thinking {
+			live.tell(Event{Kind: Thinking})
 		}
-		out.end(ctx, last)
+		live.tell(last)
+		live.told.End()
 	}()
+	go live.deliver(ctx, events)
 	return events
 }
 
@@ -135,7 +149,7 @@ func (h *Head) finish(conversation string, live *running) {
 }
 
 // carry runs the turn, saves it and returns its last event.
-func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool, out *outlet) Event {
+func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool) Event {
 	if !isNew {
 		if err := h.book.Has(m.Conversation); err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
@@ -151,7 +165,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool,
 	// turn below fails as well and the user is told there.
 	_ = h.keep(m.Conversation, turn)
 
-	result := h.reply(stop, live, m, isNew, out)
+	result := h.reply(stop, live, m, isNew)
 	turn.Reply = convertParts(result.Parts, live.desk.Close())
 	turn.Facts = facts(result.Facts, turn.Facts)
 	last := Event{Kind: Finished, Facts: turn.Facts}
@@ -160,7 +174,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool,
 		last.Stopped = true
 	case result.Failure != "":
 		turn.State, turn.Failure = TurnFailed, result.Failure
-		last = Event{Kind: Failed, Text: result.Failure}
+		last = Event{Kind: Failed, Text: result.Failure, Button: (*Button)(result.Button)}
 	default:
 		turn.State = TurnFinished
 	}
@@ -171,13 +185,22 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool,
 }
 
 // reply gets the engine's reply over the conversation's session.
-func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool, out *outlet) reply.Result {
-	s, err := h.sessions.Get(stop, m.Conversation, session.Choice{Engine: m.Engine, Model: m.Model, Effort: m.Effort})
+func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool) reply.Result {
+	s, err := h.sessions.Get(stop, m.Conversation, session.Choice{Engine: m.Engine, Model: m.Model, Effort: m.Effort}, func(line string) {
+		if line != "" {
+			live.tell(Event{Kind: Progress, Text: line})
+		}
+	})
 	if stop.Err() != nil {
 		return reply.Result{Stopped: true}
 	}
 	if err != nil {
-		return reply.Result{Failure: err.Error()}
+		result := reply.Result{Failure: err.Error()}
+		var failure *Failure
+		if errors.As(err, &failure) {
+			result.Button = (*reply.Button)(failure.Button)
+		}
+		return result
 	}
 	live.pass = func(question, choice string) error { return h.needs.Engine.Answer(s.Handle, question, choice) }
 	introducing := !s.Introduced
@@ -202,7 +225,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 		if ev.Kind == reply.Asked { // open before it is shown, so that no click is too early
 			live.desk.Open(ev.Question.ID, convert(ev.Question.Choices, func(c reply.Choice) string { return c.ID }))
 		}
-		out.put(fromReply(ev))
+		live.tell(fromReply(ev))
 	})
 
 	// One failed turn may be a passing fault, and a new session would not know
@@ -247,55 +270,6 @@ func (h *Head) keep(conversation string, t Turn) error {
 		title = t.Files[0].Name
 	}
 	return h.book.Keep(conversation, history.Turn{ID: t.ID, Sent: t.Facts.Sent, Title: title, Body: body})
-}
-
-// outlet writes to the caller of Take without ever hanging on one that has left.
-type outlet struct {
-	events       chan<- Event
-	stop         context.Context
-	conversation string
-	thinking     bool // what the caller was told last
-	left         bool
-}
-
-func (o *outlet) put(ev Event) {
-	if o.left {
-		return
-	}
-	if ev.Kind == Thinking {
-		o.thinking = ev.On
-	}
-	ev.Conversation = o.conversation
-	select {
-	case o.events <- ev:
-		return
-	case <-o.stop.Done():
-	}
-	// Stopped: the caller may still read to the end, or may be gone.
-	wait := time.NewTimer(time.Second)
-	defer wait.Stop()
-	select {
-	case o.events <- ev:
-	case <-wait.C:
-		o.left = true
-	}
-}
-
-// end writes the last event. A caller that used Stop is still reading, however
-// slowly; only one whose own context has ended may be gone.
-func (o *outlet) end(caller context.Context, last Event) {
-	last.Conversation = o.conversation
-	select {
-	case o.events <- last:
-		return
-	case <-caller.Done():
-	}
-	wait := time.NewTimer(time.Second)
-	defer wait.Stop()
-	select {
-	case o.events <- last:
-	case <-wait.C:
-	}
 }
 
 // newID returns an id that sorts by time and is safe as a file name.

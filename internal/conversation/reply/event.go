@@ -12,16 +12,24 @@ const (
 	Asked
 	Finished
 	Failed
+	Progress
 )
 
 // Event is one event of the engine's stream.
 type Event struct {
 	Kind     Kind
-	Text     string // Text: the piece; Thinking: its text; Failed: the sentence
+	Text     string // Text: the piece; Thinking: its text; Failed: the sentence; Progress: the line
 	On       bool   // Thinking
 	Activity Activity
 	Question Question
-	Facts    Facts // Finished
+	Facts    Facts   // Finished
+	Button   *Button // Failed; nil when no click helps
+}
+
+// Button is the one click that helps after a failure.
+type Button struct {
+	Title   string
+	Address string
 }
 
 // Activity is one use of a tool by the engine.
