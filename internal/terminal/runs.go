@@ -281,22 +281,18 @@ func (w *window) watch(r Run) {
 				return
 			}
 			j := job{id: r.ID, told: true, what: "build", title: "Build: " + r.name()}
-			w.worker(&j, r)
+			j.worker(r)
 			w.follow(j, r.name(), nil,
 				&turn{cancel: cancel, followed: true, since: r.Started}, func() <-chan Event { return events })
 		}
 	})
 }
 
-// worker says in a job which engine works there.
-func (w *window) worker(j *job, r Run) {
-	engine, model := w.named(r.Engine, r.Model)
-	j.name, j.permission = inWords(engine, model, r.Effort), cmp.Or(r.Mode.ID, j.permission)
-	for _, e := range w.engines {
-		if e.Name == engine {
-			j.with.EngineID = e.ID
-		}
-	}
+// worker says in a job which engine works there. Its names are not kept in words: the
+// list of the engines may come only after it; see atWork.
+func (j *job) worker(r Run) {
+	j.ran, j.permission = r, cmp.Or(r.Mode.ID, j.permission)
+	j.with.EngineID = cmp.Or(r.Engine, j.with.EngineID)
 }
 
 // linesMost is how many lines of one file are shown: enough to read, and few

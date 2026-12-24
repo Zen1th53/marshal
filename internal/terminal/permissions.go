@@ -64,8 +64,17 @@ func (w *window) atWork() (string, Permission) {
 	if j == nil {
 		return w.engineName(), w.permission()
 	}
-	e := w.engine(j.with.EngineID)
-	return cmp.Or(j.name, w.nameOf(j.with)), e.permission(cmp.Or(j.permission, e.WorkPermission))
+	e, name := w.engine(j.with.EngineID), w.nameOf(j.with)
+	if j.ran.ID != "" {
+		with := w.runWith(j.ran)
+		name = cmp.Or(inWords(with...), name)
+		for _, one := range w.engines {
+			if one.Name == with[0] && j.with.EngineID != "" { // a run may call its engine by the name
+				e = one
+			}
+		}
+	}
+	return name, e.permission(cmp.Or(j.permission, e.WorkPermission))
 }
 
 func (w *window) choosePermission(i int) {

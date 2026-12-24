@@ -113,6 +113,7 @@ type seat struct {
 	left   chan struct{}
 	late   sync.Mutex // guards the clock
 	clock  time.Time
+	looked bool // time has passed since the last click
 }
 
 func sit(t *testing.T, needs Needs) *seat {
@@ -142,7 +143,7 @@ func sit(t *testing.T, needs Needs) *seat {
 func (s *seat) pass(d time.Duration) {
 	s.late.Lock()
 	defer s.late.Unlock()
-	s.clock = s.clock.Add(d)
+	s.clock, s.looked = s.clock.Add(d), true
 }
 
 func (s *seat) press(keys string) {
@@ -166,13 +167,66 @@ func (s *seat) until(what string, is func() bool) {
 	}
 }
 
-// click sends the bytes a terminal sends for one click on the middle of label.
+// click sends the bytes a terminal sends for one click on the middle of label. After
+// pass the user has looked at what is there now, whatever came since; without it the
+// click is as fast as a second one.
 func (s *seat) click(label string) {
 	s.t.Helper()
 	s.sees(label)
-	column, row, _ := s.glass.find(label)
-	column += uniseg.StringWidth(label) / 2
-	s.press(fmt.Sprintf("\x1b[<0;%d;%dM\x1b[<0;%d;%dm", column, row, column, row))
+	s.until("click "+label, func() bool {
+		return s.within(func(w *window) bool {
+			if s.looked && w.page != nil && w.page.waiting {
+				return false // the label may still be that of something else
+			}
+			column, row, ok := s.glass.find(label)
+			if !ok {
+				return false
+			}
+			if s.looked {
+				s.pass(settles)
+				s.looked = false
+			}
+			column += uniseg.StringWidth(label) / 2
+			s.take(w, fmt.Sprintf("\x1b[<0;%d;%dM\x1b[<0;%d;%dm", column, row, column, row))
+			return true
+		})
+	})
+}
+
+// taken waits until the window has done all that was pressed.
+func (s *seat) taken() {
+	s.t.Helper()
+	s.until("take what was pressed", func() bool {
+		return s.within(func(w *window) bool { s.take(w, ""); return true })
+	})
+}
+
+// within does something on the window's own goroutine, between two paintings, so that
+// nothing from outside comes in the middle of it. It is false when the window is gone.
+func (s *seat) within(do func(*window) bool) bool {
+	w, did := s.head.window.Load(), make(chan bool, 1)
+	w.post(func() { did <- do(w) })
+	select {
+	case is := <-did:
+		return is
+	case <-s.left:
+		return false
+	}
+}
+
+// take lets the window do what was pressed before, and then keys. The window takes keys
+// and what comes from outside in any order; so without this what a test sends after a
+// click could come first, and a click on a screen that has just changed does not count.
+func (s *seat) take(w *window, keys string) {
+	for _, bytes := range []string{keys, "\x1b[0n", "\x1b[0n"} { // the last two mean nothing: when the second is read, all before the first are events
+		if bytes != "" {
+			_, _ = io.WriteString(s.keys, bytes)
+		}
+	}
+	for len(w.device.Events()) > 0 {
+		e, open := <-w.device.Events()
+		w.happened(e, open)
+	}
 }
 
 func (s *seat) show(title string) { s.t.Logf("%s\n%s\n", title, s.glass.text()) }

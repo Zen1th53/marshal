@@ -20,7 +20,7 @@ type job struct {
 	title string
 
 	with       Choice // what it was given to
-	name       string // the same in words, when only those are known
+	ran        Run    // or the run that it follows, when that alone says what it was given to
 	permission string // the mode its engine went into since
 	told       bool   // its events have told the ID, so it is not that of an earlier one
 	mends      bool   // it brings changes together after a refused merge

@@ -104,6 +104,41 @@ func TestWhoDoesWorkOfTheChat(t *testing.T) {
 	s.until("name no engine", func() bool { return !strings.Contains(s.last(), "Engine") })
 }
 
+// A worker that is found before the engines are listed has its names, and the mode it
+// works in, as soon as they are; also one that waited for a limit.
+func TestWorkerBeforeTheEngines(t *testing.T) {
+	_, needs := permitted()
+	engines, listed := needs.Engines, make(chan struct{})
+	needs.Engines = func(ctx context.Context) ([]Engine, Choice, error) { <-listed; return engines(ctx) }
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return nil },
+		Jobs:      func() []WorkJob { return []WorkJob{{ID: "r7", What: "build", Run: "r7", Title: "Dig a pond"}} },
+		Runs: func() ([]Run, error) {
+			return []Run{{ID: "r7", Engine: "two", Model: "swift", State: RunRunning, Mode: Permission{ID: "read"}}}, nil
+		},
+		Watch: func(ctx context.Context, _ string) (<-chan Event, bool) {
+			events := make(chan Event)
+			context.AfterFunc(ctx, func() { close(events) })
+			return events, true
+		},
+	}
+	s := sit(t, needs)
+	s.tap("[ 1 at work ]")
+	s.lastHas("two Swift")
+	close(listed)
+	s.lastHas("Engine Two Swift · Read Only")
+
+	frame(needs, 100, 30, func(w *window) {
+		j := &job{ran: Run{ID: "r1", Engine: "two", Model: "swift"}}
+		w.at = &talk{job: j}
+		before, _ := w.atWork()
+		w.engines, _, _ = engines(context.Background())
+		if after, _ := w.atWork(); before != "two Swift" || after != "Engine Two Swift" {
+			t.Errorf("%q, then %q", before, after)
+		}
+	})
+}
+
 // painted is the row with a text, with its looks, at a beat.
 func painted(w *window, beat int, text string) string {
 	w.beat = beat
