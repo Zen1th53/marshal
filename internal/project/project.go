@@ -51,6 +51,11 @@ type Recent struct {
 // state folder. Call it before the first Open.
 func (h *Head) KeepIn(dir string) { h.dir = dir }
 
+// Place is the folder where everything of this user is kept: the one given to
+// KeepIn, or else the user's own state folder. It writes nothing, so the folder
+// may not be there yet.
+func (h *Head) Place() (string, error) { return h.kept() }
+
 // Open opens any folder. It scans nothing and writes nothing into the folder.
 func (h *Head) Open(folder string) (*Project, error) {
 	dir, err := h.projects()
