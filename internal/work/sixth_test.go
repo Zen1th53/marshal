@@ -7,15 +7,17 @@ import (
 	"time"
 )
 
-func (b *bench) currentIDs() string {
+func (b *bench) lastVersions() string {
 	b.t.Helper()
-	runs, err := b.Current()
+	runs, err := b.Runs()
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	var ids []string
 	for _, r := range runs {
-		ids = append(ids, r.ID)
+		if r.Newer == "" {
+			ids = append(ids, r.ID)
+		}
 	}
 	return strings.Join(ids, " ")
 }
@@ -93,12 +95,12 @@ func TestOneWorkIsThereOnce(t *testing.T) {
 	_, first := b.last(b.Build(ctx, BuildOrder{Task: Task{Title: "New"}}))
 	_, second := b.last(b.Rework(ctx, ReworkOrder{Run: first.ID, Note: "More"}))
 	_, third := b.last(b.Rework(ctx, ReworkOrder{Run: second.ID, Note: "More"}))
-	if b.currentIDs() != third.ID || b.run(first.ID).Newer != third.ID || b.run(second.ID).Newer != third.ID {
-		t.Errorf("%s", b.currentIDs())
+	if b.lastVersions() != third.ID || b.run(first.ID).Newer != third.ID || b.run(second.ID).Newer != third.ID {
+		t.Errorf("%s", b.lastVersions())
 	}
 	b.Decline(ctx, third.ID)
-	if b.currentIDs() != third.ID+" "+second.ID || b.run(first.ID).Newer != second.ID {
-		t.Errorf("after the decline %s", b.currentIDs())
+	if b.lastVersions() != third.ID+" "+second.ID || b.run(first.ID).Newer != second.ID {
+		t.Errorf("after the decline %s", b.lastVersions())
 	}
 	if _, err := b.Accept(ctx, second.ID); err != nil {
 		t.Fatal(err)
@@ -144,7 +146,15 @@ func TestReviewIsReadable(t *testing.T) {
 // The end of Marshal is not a stop by the user, and who works is known from the start.
 func TestClosingIsNoStop(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
-	b.scripted(func(_, _ string, stop <-chan struct{}) string { <-stop; return "" })
+	b.scripted(func(folder, text string, stop <-chan struct{}) string {
+		if strings.Contains(text, "The task: Done") && !strings.HasPrefix(text, "You review") {
+			put(t, folder, "new.txt", "new\n")
+			return "Done."
+		}
+		<-stop
+		return ""
+	})
+	_, done := b.last(b.Build(ctx, BuildOrder{Task: Task{Title: "Done"}, Engine: EngineChoice{Engine: "script"}}))
 	choice := EngineChoice{Engine: "script", Model: "one", Effort: "low"}
 	read := func(events <-chan Event) (last Event) {
 		for e := range events {
@@ -156,19 +166,23 @@ func TestClosingIsNoStop(t *testing.T) {
 	until(t, "the worker", func() bool { all := b.Jobs(); return len(all) == 1 && all[0].With == choice })
 	time.Sleep(50 * time.Millisecond)
 	b.StopAll()
-	if last := read(mine); !last.Stopped || last.Text != "" || b.run(last.Job).Why != "" {
+	if last := read(mine); !last.Stopped || last.Closed || last.Text != "" || b.run(last.Job).Why != "" {
 		t.Errorf("%+v", last)
 	}
 	inner, cancel := context.WithCancel(ctx)
 	build := b.Build(inner, BuildOrder{Task: Task{Title: "Closed"}, Engine: choice})
 	plan := b.Plan(inner, PlanOrder{Text: "Closed", Engine: choice})
-	until(t, "both", func() bool { return len(b.Jobs()) == 2 })
+	review := b.Review(inner, ReviewOrder{Run: done.ID, Engine: choice})
+	until(t, "all three", func() bool { return len(b.Jobs()) == 3 })
 	b.Closing()
 	cancel() // as a window does that is closed before the head
-	for _, events := range []<-chan Event{plan, build} {
-		if last := read(events); !last.Stopped || !strings.HasPrefix(last.Text, "Marshal was closed") {
+	for _, events := range []<-chan Event{plan, build, review} {
+		if last := read(events); !last.Closed || !last.Stopped || !strings.HasPrefix(last.Text, "Marshal was closed") {
 			t.Errorf("%+v", last)
 		}
+	}
+	if why := b.run(done.ID).ReviewWhy; !strings.HasPrefix(why, "Marshal was closed") {
+		t.Errorf("the review: %s", why)
 	}
 	runs, _ := b.Runs()
 	if !strings.HasPrefix(runs[0].Why, "Marshal was closed") || runs[0].Ordered != choice {

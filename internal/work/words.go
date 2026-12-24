@@ -223,6 +223,7 @@ type Event struct {
 	Limit    *Limit  // only with Failed; nil when no limit is the reason
 	Steps    []Step  // only with ToDo and Helpers; an empty list takes the one before away
 	Review   *Review // only with Finished of a review: what it found
+	Closed   bool    // with Stopped: the user did not stop it, Marshal was closed
 }
 
 // Step is one line of ToDo or Helpers.
@@ -433,7 +434,7 @@ type Run struct {
 	Conflict []string // the files in which the last merge was refused; a ReworkOrder with Solve helps
 	// Newer is the run that has this work in a later version, or empty. Then this one is
 	// history: it waits for no word of the user, and when it is accepted, it was merged
-	// as a part of that one. See Head.Current.
+	// as a part of that one. Next can name one that came to nothing.
 	Newer string
 	// Dropped is what is in the user's branch and this work would take out of it, after a
 	// worker had brought the two together. Why says it in one sentence as long as the

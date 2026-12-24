@@ -2,13 +2,6 @@ package work
 
 import "slices"
 
-// Current are the runs without those that a later version stands for (Run.Newer), so
-// that one piece of work is there once however often it was sent back.
-func (h *Head) Current() ([]Run, error) {
-	runs, err := h.Runs()
-	return slices.DeleteFunc(runs, func(r Run) bool { return r.Newer != "" }), err
-}
-
 // newer finds for each run the last one that has its work in a later version. A
 // version that was stopped, failed, changed nothing or was declined stands for none:
 // then the one before it counts again. A merged run is only stood for by a merged one.

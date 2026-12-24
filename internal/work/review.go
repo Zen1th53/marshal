@@ -44,7 +44,7 @@ func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, e
 			case r != nil:
 				k.Review = r
 			case last.Stopped:
-				k.ReviewWhy = cmp.Or(last.Text, "The review was stopped.")
+				k.ReviewWhy = cmp.Or(j.why(), "The review was stopped.")
 			default:
 				k.ReviewWhy = last.Text
 			}

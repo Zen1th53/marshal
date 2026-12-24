@@ -80,7 +80,7 @@ func (h *Head) Digest() (string, error) {
 		if c := r.Check; c != nil {
 			say("  the tests: %s. %s", c.State, c.Why)
 		}
-		if r.Report != "" && r.State != RunAccepted && r.Next == "" {
+		if r.Report != "" && r.State != RunAccepted && r.Newer == "" {
 			say("  it wrote: %s", oneLine(r.Report, 600))
 		}
 	}

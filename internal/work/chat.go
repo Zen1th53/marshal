@@ -283,7 +283,7 @@ func (h *Head) toolBuild(ctx context.Context, c tools.Call) (string, error) {
 }
 
 func (h *Head) toolAgain(ctx context.Context, c tools.Call) (string, error) {
-	r, err := h.pick(c, func(r Run) bool { return r.State != Running && r.Next == "" })
+	r, err := h.pick(c, func(r Run) bool { return r.State != Running && r.Newer == "" })
 	if err != nil {
 		return "", err
 	}
@@ -420,7 +420,7 @@ func (h *Head) toolWait(ctx context.Context, c tools.Call) (string, error) {
 
 // waitsForWord is a run about which the user has not decided yet.
 func waitsForWord(r Run) bool {
-	return r.Branch != "" && r.Next == "" && (r.State == RunFinished || r.State == RunStopped || r.State == RunFailed)
+	return r.Branch != "" && r.Newer == "" && (r.State == RunFinished || r.State == RunStopped || r.State == RunFailed)
 }
 
 // pick finds the run a call means. Without an id it must be the only one that fits.

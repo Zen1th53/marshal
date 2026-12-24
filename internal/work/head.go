@@ -1,7 +1,6 @@
 package work
 
 import (
-	"cmp"
 	"context"
 	"embed"
 	"io"
@@ -85,7 +84,9 @@ func (h *Head) Connect(n Needs) {
 func (h *Head) Closing() {
 	for _, j := range h.running() {
 		j.mu.Lock()
-		j.over = cmp.Or(j.over, "Marshal was closed while this was running.")
+		if j.over == "" {
+			j.over, j.closed = "Marshal was closed while this was running.", true
+		}
 		j.mu.Unlock()
 	}
 }

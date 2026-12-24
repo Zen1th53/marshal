@@ -42,10 +42,11 @@ type job struct {
 	helpers []Activity // those that the engine gave work to
 	printed int        // how much Output its events have, in bytes
 
-	mode Mode         // the permission mode that its session was in last
-	over string       // why Marshal itself ended it
-	with EngineChoice // who does it, as it is settled
-	then func()       // what follows once it has ended
+	mode   Mode         // the permission mode that its session was in last
+	over   string       // why Marshal itself ended it
+	closed bool         // that was the end of Marshal
+	with   EngineChoice // who does it, as it is settled
+	then   func()       // what follows once it has ended
 	mailbox
 }
 
@@ -94,8 +95,11 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		defer cancel()
 		h.happened(j.about, "started")
 		last := do(inner, j)
-		if last.Stopped && last.Text == "" {
-			last.Text = j.why()
+		if last.Stopped {
+			last.Text = cmp.Or(last.Text, j.why())
+			j.mu.Lock()
+			last.Closed = j.closed
+			j.mu.Unlock()
 		}
 		j.end(last)
 		if !a.keep {
