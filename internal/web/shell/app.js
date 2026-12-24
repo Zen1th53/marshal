@@ -65,7 +65,16 @@
     disposeConsoleArchitecture();
     cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
+    // Marshal said that it starts anew, and is back: that is no sign-out.
+    if (startsAnew() && againKey()) { openAgain(); return; }
     disconnected("This page is signed out.", false, true);
+  }
+
+  // Another folder was opened or a saved copy brought back in this window. Marshal
+  // then starts anew and does not know the open pages; each opens itself again.
+  function startsAnew() {
+    var places = frame?.places || {};
+    return !!(places.copies?.then || places.install?.then);
   }
 
   // Marshal's clock counts down to a reset, also on a device whose own clock
@@ -2944,7 +2953,8 @@
       ended = true;
       clearTimeout(watchdog);
       if (!token) return;
-      var wait = Math.min(30, Math.pow(2, retry)); retry++; retrying = true;
+      // It is back in a moment when it only starts anew.
+      var wait = startsAnew() && retry < 30 ? 1 : Math.min(30, Math.pow(2, retry)); retry++; retrying = true;
       retryAt = performance.now() + wait * 1000;
       retryTimer = setTimeout(connect, wait * 1000);
       disconnected(why);

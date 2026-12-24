@@ -37,8 +37,8 @@ type Chat struct {
 	next     int // numbers what the page has to tell apart
 	engines  []Engine
 	trouble  string // why no engine is known
-	looking  bool
-	again    bool // something changed while the engines were asked
+	looking  bool   // the engines are asked, or will be again in a moment
+	lookNow  chan struct{}
 	project  Project
 	folder   string // where the attached files wait
 	attached map[string]File
@@ -62,6 +62,7 @@ type Chat struct {
 	did      []*did
 	asks     []*asking
 	commands map[string][]Command // by engine, as they were told during a reply
+	asked    map[string]bool      // the talks that TakeUp may be asked for
 }
 
 // pointed is a place on the map that the next message is about.
@@ -163,7 +164,7 @@ func New(needs Needs) *Chat {
 	ctx, end := context.WithCancel(context.Background())
 	c := &Chat{needs: needs, ctx: ctx, end: end,
 		replying: map[*talk]bool{}, attached: map[string]File{}, answers: map[string]*settled{},
-		waiting: map[*talk]bool{}, left: map[string][]keptMessage{}, limits: map[string]time.Time{}, wake: make(chan struct{}, 1), commands: map[string][]Command{}}
+		waiting: map[*talk]bool{}, left: map[string][]keptMessage{}, limits: map[string]time.Time{}, wake: make(chan struct{}, 1), lookNow: make(chan struct{}, 1), commands: map[string][]Command{}}
 	c.open = &talk{page: c.number("chat")}
 	return c
 }
@@ -405,39 +406,10 @@ func (t *talk) heard(engine, id string) {
 func (c *Chat) settled(t *talk) (engine, model, effort string) {
 	e := c.engineOf(t)
 	m := modelOf(e, t.model)
+	if e.Models == nil && t.effort != "" {
+		return e.ID, m.ID, t.effort // what the model offers is not known yet
+	}
 	return e.ID, m.ID, effortOf(m, t.effort)
-}
-
-// look asks for the engines beside the page, which can take a while.
-func (c *Chat) look() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.ctx.Err() != nil {
-		return
-	}
-	if c.looking {
-		c.again = true
-		return
-	}
-	c.looking = true
-	c.running.Add(1)
-	go func() {
-		defer c.running.Done()
-		for more := true; more; {
-			engines, err := c.needs.Engines(c.ctx)
-			c.mu.Lock()
-			c.trouble = ""
-			if err == nil {
-				c.engines = engines
-			} else if len(c.engines) == 0 {
-				c.trouble = err.Error()
-			}
-			more = c.again && c.ctx.Err() == nil
-			c.again, c.looking = false, more
-			c.mu.Unlock()
-			c.changed()
-		}
-	}()
 }
 
 // The engine, the model and the effort a message of t goes out with. Until the
@@ -1151,6 +1123,8 @@ func (c *Chat) keptTurn(k Turn) *turn {
 			} else if p.Activity.State == ActivityStarted {
 				b.state = "interrupted"
 			}
+		case p.Thought != "":
+			b.kind, b.text = "thought", lastThoughts(p.Thought)
 		case p.Note != "":
 			b.kind, b.text = "note", p.Note
 		case p.Added != nil:

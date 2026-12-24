@@ -28,7 +28,9 @@ type Needs struct {
 	// Delete ends a running reply of the conversation as well.
 	Delete func(conversation string) error
 
-	// Engines lists the engines that can lead a conversation, with their models.
+	// Engines lists the engines that can lead a conversation, with their models. It
+	// may answer at once with what is known: while an engine has no Models it is asked
+	// again, every second as long as one of them has Coming.
 	Engines func(context.Context) ([]Engine, error)
 	// Project tells what the frame shows of the open project. It is asked again
 	// after every reply.
@@ -101,6 +103,12 @@ type Needs struct {
 	// this folder, the newest first, with a sentence for each thing that is missing.
 	// It is asked only on a press and can take a while. Nil: it is not offered.
 	Elsewhere func(ctx context.Context) (talks []Talk, notes []string, err error)
+	// TakeUp makes a conversation here of a Talk that only its engine can read, by
+	// Talk.Ask, so that the next message goes on in it. Open then gives what the engine
+	// told of it, which may be nothing; note says that in one sentence, and may be
+	// empty. It is asked only on a press and can take a while, because the engine may
+	// have to start. Nil: such a talk is only listed.
+	TakeUp func(ctx context.Context, ask string) (conversation, note string, err error)
 }
 
 // ModeMoved is one move of an engine to another permission mode between replies.
@@ -130,7 +138,8 @@ type GoesOn struct {
 
 // Talk is a conversation with an engine outside Marshal.
 type Talk struct {
-	ID     string // for Open; empty when Marshal cannot show it
+	ID     string // for Open; empty when Marshal cannot show it by itself
+	Ask    string // for TakeUp, when ID is empty; empty when the engine cannot go on with it either
 	Title  string
 	Engine string // the ID of the engine
 	Last   time.Time
@@ -401,6 +410,7 @@ type Part struct {
 	Activity *Activity
 	Question *Question
 	Note     string // a sentence of Marshal about the reply
+	Thought  string // what the engine told of its thoughts
 	Added    *AddedWords
 }
 

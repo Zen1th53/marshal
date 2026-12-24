@@ -46,6 +46,8 @@ type (
 	Delivery          = tasks.Delivery
 	Departure         = tasks.Departure
 	OwnChanges        = tasks.OwnChanges
+	OwnReview         = tasks.OwnReview
+	WorkDropped       = tasks.Dropped
 	WorkStep          = tasks.Step
 	WorkMode          = tasks.Mode
 	WorkLimit         = tasks.Limit

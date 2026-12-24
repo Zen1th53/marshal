@@ -156,6 +156,8 @@ type Revision struct {
 	Number   int    `json:"number"`
 	Made     string `json:"made"` // RFC 3339
 	Why      string `json:"why"`
+	Engine   string `json:"engine"` // who drew it, for the screen; both may be empty
+	Model    string `json:"model"`
 	Accepted bool   `json:"accepted"`
 	Parts    int    `json:"parts"`
 	Lines    int    `json:"lines"`
@@ -216,7 +218,11 @@ type Activity struct{ ID, Title, State string }
 // Question is answered with one press.
 type Question struct {
 	ID, Text string
-	Choices  []Choice
+	Reason   string // why the engine asks, in its own words; mostly empty
+	// Plan is the plan that it wants approved, whole, as Markdown; Text is then only its
+	// first line. Empty: it is no plan, or it stands in Text.
+	Plan    string
+	Choices []Choice
 }
 
 // Choice is one answer.

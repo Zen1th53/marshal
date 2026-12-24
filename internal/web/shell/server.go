@@ -188,7 +188,8 @@ func (s *Server) offer(link string) {
 
 // serveAgain gives a fresh link to a browser that opened the page with a link
 // before. It shows this with the key it got then: being on this computer is not
-// enough, because so is every other program and user of it.
+// enough, because so is every other program and user of it. Another start of Marshal
+// in the same project may ask too; see LinkOfRunning.
 func (s *Server) serveAgain(w http.ResponseWriter, q *http.Request) {
 	if !s.ownPage(q) {
 		refuse(w, http.StatusForbidden, "Actions are taken only from Marshal's own page.")
@@ -199,8 +200,9 @@ func (s *Server) serveAgain(w http.ResponseWriter, q *http.Request) {
 		refuse(w, http.StatusServiceUnavailable, "The page could not be opened again.")
 		return
 	}
+	asked := s.site.Door.asks(bearer(q))
 	s.mu.Lock()
-	known := s.known(bearer(q))
+	known := asked || s.known(bearer(q))
 	if known {
 		s.offer(link)
 	}

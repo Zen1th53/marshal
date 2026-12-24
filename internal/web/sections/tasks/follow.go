@@ -78,7 +78,7 @@ func (p *Page) jobsNow() {
 	p.mu.Unlock()
 	for _, now := range jobs {
 		if now.Chat {
-			one := &job{kind: now.What, title: now.Title, run: now.Run, started: now.Started}
+			one := &job{kind: now.What, title: now.Title, run: now.Run, started: now.Started, with: now.With}
 			if one.kind == "build" {
 				one.run = now.ID
 			}

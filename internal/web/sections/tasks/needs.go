@@ -61,6 +61,9 @@ type Needs struct {
 	Own       func(ctx context.Context) ([]OwnChanges, error)
 	OwnDiff   func(ctx context.Context, id string) (Diff, error)
 	ReviewOwn func(ctx context.Context, id string, with With) <-chan Event
+	// OwnReviews are the reviews of ReviewOwn that are kept, the newest first. Nil:
+	// they are gone when Marshal closes.
+	OwnReviews func() ([]OwnReview, error)
 	// Default is what works when the user chose nothing here. An empty engine, or
 	// nil, leaves it to the engine of the open conversation.
 	// DefaultFor is the same for one kind of work, "plan", "build", "review" or
@@ -127,6 +130,7 @@ type Job struct {
 	Chat     bool // it was ordered in the chat
 	Started  time.Time
 	Question *Question // what it asks the user now, or nil
+	With     With      // who does it; empty when that is not known
 }
 
 // Mode is a permission mode by the name the engine gives it.
@@ -240,6 +244,13 @@ type OwnChanges struct {
 	About string `json:"about"` // a few words, such as "3 files, not committed"
 }
 
+// OwnReview is a kept review of changes outside a run.
+type OwnReview struct {
+	ID     string `json:"id"`   // of the OwnChanges
+	Name   string `json:"name"` // as in OwnChanges
+	Review Review `json:"review"`
+}
+
 // Step is one line of the engine's own list of what it does, or one of its
 // helpers. State is "waits", "started", "done" or "failed".
 type Step struct {
@@ -271,9 +282,13 @@ type Event struct {
 	Activity Activity
 	Question Question
 	Stopped  bool
-	Button   Button
-	Steps    []Step
-	Mode     Mode
+	// EndedByMarshal is with Stopped: Marshal was closed, the user did not stop it. Text
+	// may say so in one sentence.
+	EndedByMarshal bool
+	Button         Button
+	Steps          []Step
+	Mode           Mode
+	Review         *Review // with Finished: what a review has found
 }
 
 // Activity is one use of a tool. State is "started", "done" or "failed".
@@ -290,8 +305,9 @@ type Activity struct {
 type Question struct {
 	ID      string
 	Text    string
-	Reason  string // why the engine asks, in its own words; mostly empty
-	Plan    string // the plan it wants approved, whole, as Markdown; or empty
+	Reason  string    // why the engine asks, in its own words; mostly empty
+	Plan    string    // the plan it wants approved, whole, as Markdown; or empty
+	At      time.Time // when it was asked. Zero: when the page heard of it
 	Choices []Choice
 }
 
@@ -356,6 +372,15 @@ type Run struct {
 	Waits     string   `json:"waits"`     // why it has not started yet, or empty
 	Talk      bool     `json:"talk"`      // it waits for the user's words after each answer
 	Limit     *Limit   `json:"limit"`     // it failed because a limit was used up; or nil
+
+	Dropped []Dropped `json:"dropped"` // what of the user's a merge would take away
+}
+
+// Dropped are the lines of the user's branch that a merge of a run would take out or
+// rewrite.
+type Dropped struct {
+	Path  string   `json:"path"`
+	Lines []string `json:"lines"` // the first ones; empty for a file without lines to show
 }
 
 // Limit is a used-up limit of an engine's account.

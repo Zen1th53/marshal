@@ -161,7 +161,7 @@ export function mountConsoleView(slot, board) {
     if (reviews) {
       const mine = j => j.kind === "review" || j.kind === "check";
       return [lane("now", "Now", live.filter(mine).map(job)), lane("ended", "Ended early", ended.filter(j => mine(j) && j.state !== "done").slice(0, 3).map(job)),
-        lane("read", "Reviewed", [...ended.filter(j => mine(j) && j.state === "done").map(job), ...rest.filter(r => r.reviewed && !older(r)).map(run)]),
+        lane("read", "Reviewed", [...ended.filter(j => mine(j) && j.state === "done").map(job), ...(state.ownReviews || []).map(r => ({kind: "kept", id: "kept:" + r.id + "/" + r.review.at, kept: r})), ...rest.filter(r => r.reviewed && !older(r)).map(run)]),
         lane("unread", "Not reviewed", rest.filter(r => !r.reviewed && waitsFor(r)).map(run)),
         lane("runs", "Earlier versions", rest.filter(r => r.reviewed && older(r)).map(run))].filter(l => l.items.length);
     }
@@ -244,6 +244,12 @@ export function mountConsoleView(slot, board) {
       const id = "own:" + own.id, reviewing = (state.jobs || []).some(j => j.kind === "review" && j.task === own.id && j.state === "running");
       return {mark: "none", name: own.name, why: own.about, run: id, acts: can("reviewown") && [{text: reviewing ? "Reviewing…" : "Review", off: reviewing, run: b => send(b, "reviewown", {id: own.id, ...chosen()})}]};
     },
+    // A review of changes that no worker made, from an earlier start too.
+    kept({kept}) {
+      const r = kept.review, found = r.findings || [];
+      return {mark: found.length ? "you" : "ok", name: kept.name || "Your changes", result: found.length ? plural(found.length, "finding") : "Nothing found", why: "",
+        engine: r.engine, who: words(engineName(r.engine), modelName(r.model), ago(r.at, at)), more: [part("What the reviewer found", findings(found))]};
+    },
     job({job}) {
       const running = job.state === "running", q = job.question, acts = [];
       for (const c of q?.choices || []) acts.push({text: c.label, run: b => send(b, "answer", {id: job.id, question: q.id, choice: c.id})});
@@ -258,8 +264,8 @@ export function mountConsoleView(slot, board) {
       const quiet = running && !q && job.heard ? (at - Date.parse(job.heard)) / 1000 : 0, sign = {waits: "○ ", started: "● ", done: "✓ ", failed: "▲ ", declined: "– "};
       const mark = waits ? "wait" : running ? q ? "you" : job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
       return {mark, name: job.title || kinds[job.kind], result: waits ? "Waits" : running ? now[job.kind] || "Working" : words(kinds[job.kind], ends[job.state]?.[0].toLowerCase()),
-        asked: q && consoleAsk.read(q.text, q.plan), reason: q?.reason, why: q ? consoleAsk.read(q.text, q.plan).lead : waits || job.failure || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : ""), acts, link: web,
-        live: running && !waits && [job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || consoleAsk.title(steps.at(-1)?.title)), span((at - Date.parse(job.started)) / 1000)],
+        asked: q && consoleAsk.read(q.text, q.plan), reason: q?.reason, why: q ? consoleAsk.read(q.text, q.plan).lead : waits || job.failure || job.why || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : ""), acts, link: web,
+        live: running && !waits && q ? ["Waits for your answer", span(Math.max(0, at - Date.parse(q.since || job.started)) / 1000)] : running && !waits && [job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || consoleAsk.title(steps.at(-1)?.title)), span((at - Date.parse(job.started)) / 1000)],
         engine: job.engine, who: words(engineName(job.engine), modelName(job.model), levelName(job.effort), job.mode),
         more: [todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + consoleAsk.title(s.title)))), steps.length && part("Steps", stepList(steps, sign)), ...wrote(job)].filter(Boolean)};
     },
@@ -291,7 +297,7 @@ export function mountConsoleView(slot, board) {
       const web = run.button?.title && /^https?:\/\//.test(run.button.address || "") && run.button;
       const took = run.ended && Date.parse(run.ended) > Date.parse(run.started) ? span((Date.parse(run.ended) - Date.parse(run.started)) / 1000) : "";
       return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why, acts, link: web, engine: run.engine,
-        who: words(run.brought ? "A branch that you took in" : engineName(run.engine), modelName(run.model), levelName(run.effort), run.mode, run.tokensIn + run.tokensOut > 0 && tokens(run.tokensIn + run.tokensOut) + " tokens", run.files && plural(run.files, "file"), run.added + run.removed > 0 && "+" + run.added + " −" + run.removed, ago(run.ended || run.started, at), took, run.reviewed ? run.findings ? plural(run.findings, "finding") : "Reviewed, nothing found" : "", tests[run.check]),
+        who: words(run.brought ? "A branch that you took in" : engineName(run.engine), modelName(run.model), levelName(run.effort), run.mode, run.tokensIn + run.tokensOut > 0 && tokens(run.tokensIn + run.tokensOut) + " tokens", run.files && plural(run.files, "file"), run.added + run.removed > 0 && "+" + run.added + " −" + run.removed, ago(run.ended || run.started, at), took, run.reviewed ? run.findings ? plural(run.findings, "finding") : "Reviewed, nothing found" : "", tests[run.check], run.dropped && "takes out or rewrites lines of yours in " + plural(run.dropped, "file")),
         run: run.id};
     }
   };
@@ -326,7 +332,7 @@ export function mountConsoleView(slot, board) {
   // A reviewer writes each finding on a line with three parts. They are read as the
   // findings of a run are; a line that is not whole yet waits.
   function wrote(job) {
-    if (!job.text) return [];
+    if (!job.text) return job.findings ? [part("What the reviewer found", findings(job.findings))] : [];
     const found = [], rest = [];
     if (job.kind !== "review") return [part("What it wrote", reading(job.text))];
     for (const line of job.text.split("\n")) {
@@ -334,8 +340,9 @@ export function mountConsoleView(slot, board) {
       if (parts) found.push({serious: (parts[1] || "").toLowerCase(), place: parts[2], wrong: parts[3]});
       else if (job.state !== "running" || !/^[\s*-]*Finding:/i.test(line)) rest.push(line);
     }
-    const said = rest.join("\n").trim();
-    return [found.length && part("What the reviewer found", findings(found)), said && part("What it wrote", reading(said))].filter(Boolean);
+    // What was told as findings counts more than what is read out of the words.
+    const said = rest.join("\n").trim(), all = job.findings || found;
+    return [(job.findings || all.length > 0) && part("What the reviewer found", findings(all)), said && part("What it wrote", reading(said))].filter(Boolean);
   }
   function findings(found) {
     if (!found.length) return make("p", "ct-muted", "The reviewer found nothing wrong.");
@@ -503,6 +510,7 @@ export function mountConsoleView(slot, board) {
     if (mine.lost) return void fold.replaceChildren(make("p", "ct-muted", mine.lost), press("Try again", () => { detailOf = ""; read(); }, "cv-act"));
     const r = mine.run || {}, out = [];
     if (r.task?.do && r.task.do !== r.task.title) out.push(part("What was asked", make("p", "", r.task.do)));
+    if (r.dropped?.length) out.push(part("Lines of yours that it takes out or rewrites", ...r.dropped.flatMap(d => [make("p", "", d.path), d.lines?.length ? make("pre", "ct-out", d.lines.join("\n")) : make("p", "ct-muted", "The whole file, or one that is not text.")])));
     if (r.report) out.push(part("What the worker says", reading(r.report)));
     if (r.review) out.push(part(words("Review", engineName(r.review.engine), modelName(r.review.model), moment(r.review.at)), findings(r.review.findings || [])));
     if (r.check) out.push(part(words(tests[r.check.state] || "Tests", moment(r.check.at)), ...[r.check.why && make("p", "ct-muted", r.check.why), make("p", "", r.check.command), r.check.output && make("pre", "ct-out", r.check.output)].filter(Boolean)));
