@@ -33,6 +33,7 @@ type consoleAttention struct {
 	// warning is the machine warning of the last paint. It is not a card: it
 	// has nothing to press and hides nothing.
 	warning []string
+	ways    []way // the buttons in the cards' sentences
 	// late are the answers that the host is still carrying out, by card.
 	late map[console.AttentionID]*latePress
 }
@@ -46,6 +47,7 @@ type attentionQueue struct {
 	turn      manualTurn
 	// turnDigest is the hand-in that a Return on that card sends back.
 	turnDigest string
+	ways       []way // the buttons in the sentences of the cards
 }
 
 // hostedPermissionDecision follows the Board copy back to the original ask.
@@ -107,7 +109,7 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		card := w.boardDecisionCard(d, in.v.gates)
 		w.cleanAttentionCard(card)
 		if !oneOf(d.kind, decisionInbox, decisionAsk, decisionPlan, decisionRequirements, decisionArchitecture) {
-			w.plainCard(card) // the words of these cards are Marshal's own
+			q.ways = append(q.ways, plainCard(card)...) // the words of these cards are Marshal's own
 		}
 		it, ok := console.AttentionDecision(*card, w.inboxItemFor)
 		if !ok {
@@ -372,12 +374,17 @@ func (a *consoleAttention) sync(keys bool, event KeyEvent, boards ...vm.Board) {
 	a.event = event
 	a.settleLate()
 	q := w.attentionQueue(boards...)
+	a.ways = q.ways
 	for i, it := range q.items {
 		if it.Card.Kind == waitsPause && it.ID() == a.fullReason && q.pause.card.Kind == pauseRework {
-			q.items[i].Card.Summary = w.redactedLabel(q.pause.detail)
+			plain, more := plainWays(w.redactedLabel(q.pause.detail))
+			q.items[i].Card.Summary, a.ways = plain, append(a.ways, more...)
 		}
 		if it.Tree != "" && it.Tree == a.evidence.tree && it.Card.Revision == a.evidence.revision {
 			q.items[i].Files = a.evidence.files
+		}
+		for _, text := range cardTexts(&q.items[i].Card) {
+			*text = gluedWays(*text, a.ways) // render's caller takes the glue out
 		}
 	}
 	a.dock.Sync(q.items, time.Now(), keys, console.AttentionWarning{}, console.AttentionController{
@@ -445,6 +452,7 @@ func (a *consoleAttention) render(v console.ThreadView, keys bool, boards ...vm.
 		a.drawn = console.AttentionID{}
 		return nil
 	}
+	a.w.offerWays(a.ways)
 	rows := a.dock.Render(v)
 	if card := a.dock.Target(); card != a.drawn {
 		a.drawn, a.drawnAt = card, time.Now()

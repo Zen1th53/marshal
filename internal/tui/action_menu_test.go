@@ -160,6 +160,41 @@ func TestClickAButtonInAMessage(t *testing.T) {
 	}
 }
 
+// A button in the sentences of a card takes a click too, also when the line is
+// wrapped.
+func TestClickAButtonInACard(t *testing.T) {
+	for _, size := range [][2]int{{120, 40}, {64, 40}} {
+		w, _ := waitingConsole(t, true)
+		p := waitingManual(w, marshal.HandedIn)
+		p.run.Tasks[0].OwnerCheckState = marshal.OwnerCheckFailed
+		w.setMarshalPanel(p)
+		ran := recordCommands(t)
+		if text := screenText(w, size[0], size[1]); !strings.Contains(text, "[Build order-1]") {
+			t.Fatalf("%v: no button in the card:\n%s", size, text)
+		}
+		row, col := cellOf(t, w, size[0], size[1], "[Build order-1]", 0)
+		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: row, MouseColumn: col, At: time.Now().Add(time.Second)})
+		if !slices.Equal(*ran, []string{"/marshal build order-1"}) {
+			t.Fatalf("%v: ran %q", size, *ran)
+		}
+	}
+}
+
+// Two runs can have a task of one name: its button then never picks a run.
+func TestOneNameForTwoTasksOpensActions(t *testing.T) {
+	w := consoleStatusWorkspace(t)
+	mountPanelConsole(t, w, "owner")
+	ran := recordCommands(t)
+	w.offerWays([]way{{label: "Merge order-1", command: "/marshal merge RUN-1/order-1"}, {label: "Merge order-1", command: "/marshal merge RUN-2/order-1"}})
+	for _, word := range w.wayWords() {
+		word.to(t.Context(), KeyEvent{Type: KeyMouse})
+		if len(*ran) != 0 || !w.palette.IsOpen() {
+			t.Fatalf("ran %q, Actions open: %t", *ran, w.palette.IsOpen())
+		}
+		w.palette.Close()
+	}
+}
+
 // Neither Actions nor the list of "/" hides what waits on the owner.
 func TestActionsHideNoWaitingCard(t *testing.T) {
 	w, _ := waitingConsole(t, true)

@@ -218,6 +218,9 @@ func (w *Workspace) saySettled(ctx context.Context, text string, runtime bool, s
 	if text == "" {
 		return 0
 	}
+	if runtime {
+		text = toldWays(text)
+	}
 	turn := chattransport.NewTurn(text)
 	turn.Owner = !runtime
 	return w.sayItem(turn, nil, settled)

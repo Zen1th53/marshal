@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 )
@@ -212,18 +213,15 @@ func plainWays(text string) (string, []way) {
 
 func plainLine(line string, ways []way) (string, []way) {
 	var out strings.Builder
+	found := len(ways)
 	for line != "" {
 		at := wayCommand.FindStringSubmatchIndex(line)
 		if at == nil {
 			break
 		}
-		start, slash := at[0], at[6]
+		start := at[0]
 		name, rest := line[at[6]:at[7]], strings.Fields(line[at[8]:at[9]])
-		before := byte(' ')
-		if slash > 0 {
-			before = line[slash-1]
-		}
-		if !wayFirst()[name] || !strings.ContainsRune(" (`\"“:'", rune(before)) && at[4] == at[5] || strings.HasPrefix(line[at[7]:], "/") {
+		if !wayFirst()[name] || strings.HasPrefix(line[at[7]:], "/") || !saysCommand(out.String()+line[:at[6]], name, line[at[7]:], len(ways) > found) {
 			out.WriteString(line[:at[7]])
 			line = line[at[7]:]
 			continue
@@ -258,6 +256,35 @@ func plainLine(line string, ways []way) (string, []way) {
 	}
 	out.WriteString(line)
 	return out.String(), ways
+}
+
+// saysCommand reports whether name, between before and after, is said as a command
+// of Marshal's. The owner's own work has such words too: "Add the /login page" and
+// "GET /status" are no commands. Only /marshal needs no more than its name. earlier
+// says that a command stands before it in the line.
+func saysCommand(before, name, after string, earlier bool) bool {
+	bare := strings.TrimRight(before, "`\"“(")
+	if bare != "" && bare == before && !strings.ContainsRune(" :'", rune(before[len(before)-1])) {
+		return false // part of a path
+	}
+	if name == "/marshal" {
+		return true
+	}
+	next := strings.FieldsFunc(after, func(r rune) bool { return !unicode.IsLetter(r) })
+	if len(next) > 0 && strings.HasPrefix(after, " "+next[0]) && oneOf(strings.ToLower(next[0]), "api", "button", "endpoint", "endpoints", "form", "handler", "link", "page", "pages",
+		"path", "route", "routes", "screen", "url", "view") {
+		return false
+	}
+	words := strings.Fields(bare)
+	if len(words) == 0 {
+		return true
+	}
+	last := strings.ToLower(words[len(words)-1])
+	if oneOf(last, "and", "or", "then") || strings.HasSuffix(last, ",") {
+		return earlier || last == "or" && len(words) > 1 && strings.HasSuffix(words[len(words)-2], ",") // "Keep waiting, or /stop"
+	}
+	return strings.ContainsRune(":;.?·|→", []rune(last)[len([]rune(last))-1]) ||
+		oneOf(last, "check", "choose", "follow", "in", "inspect", "press", "requires", "retry", "run", "see", "try", "type", "use", "with")
 }
 
 // wayOf names the command name with the words after it, and says how many of
@@ -364,14 +391,25 @@ var wayKeys = sync.OnceValue(func() []string {
 // kept together until the line is wrapped (ungluedRows).
 func (w *Workspace) sayPlain(text string) string {
 	text, ways := plainWays(text)
-	for _, way := range ways {
-		word := "[" + way.label + "]"
+	w.offerWays(ways)
+	return gluedWays(text, ways)
+}
+
+func gluedWays(text string, ways []way) string {
+	for _, now := range ways {
+		word := "[" + now.label + "]"
 		text = strings.ReplaceAll(text, word, strings.ReplaceAll(word, " ", homeGlue))
-		if !slices.Contains(w.boardUI.ways, way) {
-			w.boardUI.ways = append(w.boardUI.ways, way)
-		}
 	}
 	return text
+}
+
+// offerWays makes the buttons of a text that is painted now take clicks.
+func (w *Workspace) offerWays(ways []way) {
+	for _, now := range ways {
+		if !slices.Contains(w.boardUI.ways, now) {
+			w.boardUI.ways = append(w.boardUI.ways, now)
+		}
+	}
 }
 
 func ungluedRows(lines []string) []string {
@@ -398,6 +436,10 @@ func (c *consoleStatus) plainBody(b vm.Board) vm.Board {
 func (w *Workspace) wayWords() []clickWord {
 	var words []clickWord
 	for _, now := range w.boardUI.ways {
+		if slices.ContainsFunc(w.boardUI.ways, func(o way) bool { return o.label == now.label && o.command != now.command }) {
+			// Tasks of two runs can have one name: the owner chooses in Actions.
+			now.command, now.find = "", strings.ToLower(now.label)
+		}
 		words = append(words, clickWord{text: "[" + now.label + "]", id: "way:" + now.label, to: func(ctx context.Context, _ KeyEvent) { clickCall.way(w, ctx, now) }})
 	}
 	return words
@@ -433,15 +475,34 @@ func (w *Workspace) pressWay(ctx context.Context, now way) {
 	}
 }
 
-// plainCard puts buttons in the sentences of a card.
-func (w *Workspace) plainCard(c *vm.Decision) {
-	c.Title, _ = plainWays(c.Title)
-	c.Summary, _ = plainWays(c.Summary)
-	c.ChangedNote, _ = plainWays(c.ChangedNote)
-	for i := range c.Lines {
-		c.Lines[i].Text, _ = plainWays(c.Lines[i].Text)
-		c.Lines[i].Note, _ = plainWays(c.Lines[i].Note)
+// plainCard puts buttons in the sentences of a card, and returns them.
+func plainCard(c *vm.Decision) []way {
+	var ways []way
+	for _, text := range cardTexts(c) {
+		plain, more := plainWays(*text)
+		*text, ways = plain, append(ways, more...)
 	}
+	return ways
+}
+
+func cardTexts(c *vm.Decision) []*string {
+	texts := []*string{&c.Title, &c.Summary, &c.ChangedNote}
+	for i := range c.Lines {
+		texts = append(texts, &c.Lines[i].Text, &c.Lines[i].Note)
+	}
+	return texts
+}
+
+// toldWays is plainWays for what the Marshal is told: it passes it on to the owner.
+// Only lines with a command of the work change, because such a text can quote others.
+func toldWays(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "/marshal") {
+			lines[i], _ = plainWays(line)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // answersAboutCommands reports a command whose answer is a list of commands or

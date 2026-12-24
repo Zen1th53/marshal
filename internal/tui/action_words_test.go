@@ -41,6 +41,24 @@ func TestMessagesNameButtonsNotCommands(t *testing.T) {
 	}
 }
 
+// Words of the owner's own work are not Marshal's commands.
+func TestOwnWordsAreNoButtons(t *testing.T) {
+	for _, text := range []string{"Task order-1 (Add the /login page) is merged.", "Fix GET /status so it returns 200", "order-2: /report page and /tasks routes",
+		"Add /api/login and /search", "Write /help, then /update"} {
+		if got, ways := plainWays(text); got != text || len(ways) != 0 {
+			t.Errorf("%q became %q", text, got)
+		}
+	}
+}
+
+// What the Marshal is told names buttons, and quotes of others stay.
+func TestTheMarshalIsToldButtons(t *testing.T) {
+	const text = "order-1 failed: run /status in the shop\nBuild it again with /marshal build order-1."
+	if got := toldWays(text); got != "order-1 failed: run /status in the shop\nBuild it again with [Build order-1]." {
+		t.Errorf("told %q", got)
+	}
+}
+
 // A button that opens something acts at once; one that decides asks first.
 func TestDecidingButtonsAsk(t *testing.T) {
 	for command, opens := range map[string]bool{"/sessions": true, "/marshal web": true, "/update": true, "/marshal close": false, "/update install confirm v1.2.0": false,

@@ -17,7 +17,7 @@ func TestManualChatProposalRefusalFollowsToolAvailability(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			text := ErrManualChatProposal.Error()
-			for _, want := range []string{tt.want, `{"action":"order",...} for the owner's project code changes`, `{"action":"stage","stage":"..."} for a MARSHAL function the owner requests`, "/marshal return <task> <reason>"} {
+			for _, want := range []string{tt.want, `{"action":"order",...} for the owner's project code changes`, `{"action":"stage","stage":"..."} for a MARSHAL function the owner requests`, "the owner clicks [Return <task>]"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("refusal missing %q: %s", want, text)
 				}
