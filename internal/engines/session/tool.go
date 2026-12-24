@@ -66,6 +66,7 @@ type tool struct {
 	helper       bool      // it is such a call
 	out          output.Output
 	news         time.Time // when the engine said something about it last
+	waits        bool      // it is held back until its title says more, see Session.named
 }
 
 // used takes in a report about a call, and shows its beginning and its end once.
@@ -115,7 +116,7 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 		t.refused = false // the engine goes on
 		t.held = append(t.held, one)
 	}
-	if final || !s.kind.late || one.says() {
+	if final || !s.kind.late || one.says() && s.named(t, one) {
 		s.show(t)
 	}
 	if final && !one.ended {
@@ -137,7 +138,7 @@ func (s *Session) show(t *turn) {
 	t.held = nil
 	for _, one := range held {
 		one.began = time.Now()
-		one.shown, one.label = true, one.words(s.order.Folder)
+		one.shown, one.label = true, s.words(one)
 		t.order, t.apart = append(t.order, one), true
 		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: Started, Helper: one.helper, Of: one.of})
 		s.watch(t, one)
@@ -180,22 +181,29 @@ func (o *tool) took(state string) time.Duration {
 // says yes to those by itself, so a title, which a model can write, does not count.
 
 func claudeTool(server string, o *tool) bool {
-	name := strings.Map(func(r rune) rune {
+	return server != "" && strings.HasPrefix(o.name, claudePrefix(server))
+}
+
+func claudePrefix(server string) string {
+	return "mcp__" + strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' {
 			return r
 		}
 		return '_'
-	}, server)
-	return name != "" && strings.HasPrefix(o.name, "mcp__"+name+"__")
+	}, server) + "__"
 }
 
-func codexTool(server string, o *tool) bool {
-	name := strings.Map(func(r rune) rune {
+func codexName(server string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) {
 			return '_'
 		}
 		return r
 	}, server)
+}
+
+func codexTool(server string, o *tool) bool {
+	name := codexName(server)
 	// The first when the call was told before the request, the second when not.
 	return o.approval && name != "" && (o.input["server"] == name || o.input["serverName"] == name)
 }
@@ -309,8 +317,8 @@ func (o *tool) words(folder string) string {
 }
 
 // request says what the user is asked to allow: the whole command, or every
-// change of the files.
-func (o *tool) request(engine, folder string) string {
+// change of the files. title is Marshal's own name for the tool, or "".
+func (o *tool) request(engine, folder, title string) string {
 	files := strings.Join(o.files(folder), ", ")
 	changes := o.changes
 	if len(changes) == 0 && o.path() != "" { // from the input, when nothing is shown
@@ -342,6 +350,9 @@ func (o *tool) request(engine, folder string) string {
 	input := o.input
 	if given, ok := input["arguments"].(map[string]any); ok { // of a server's tool
 		text, input = engine+" wants to use "+first(plain(o.title, 160), "a tool"), given
+	}
+	if title != "" {
+		text = engine + " wants to use \"" + title + "\""
 	}
 	var details []string
 	for name, value := range input {

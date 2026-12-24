@@ -56,6 +56,10 @@ type Order struct {
 
 	Quiet time.Duration // see Quiet; 0 for the usual
 
+	// ToolTitle gives the use of a tool of Servers a title, or "". It can be nil. It is
+	// called with Session.mu held.
+	ToolTitle func(server, tool string, arguments []byte) string
+
 	// SignedIn is told what the engine says about the user's sign-in, and of whom, if
 	// it says so. It must return at once and not call the session.
 	SignedIn func(in bool, who *Account)
@@ -102,6 +106,7 @@ type kind struct {
 	env        func(env []string, folder string) []string
 	member     func(meta json.RawMessage) bool // nil, or whether the reply to an opening shows a sign-in
 	own        func(server string, one *tool) bool
+	uses       func(server string, one *tool) (tool string, arguments any)
 	abort      string // the ID of a no that ends the engine's turn
 	model      string // taken when the user chose none
 	family     func(model string) string
@@ -124,17 +129,17 @@ var kinds = map[string]kind{
 	"claude": {
 		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
-		own: claudeTool, helpers: claude.Helpers, services: claude.Services,
+		own: claudeTool, uses: claudeUse, helpers: claude.Helpers, services: claude.Services,
 	},
 	"codex": {
 		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
-		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, own: codexTool,
+		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, own: codexTool, uses: codexUse,
 		early: true, helpers: codex.Helpers, retry: codex.Retry, ways: codex.SignInWays,
 	},
 	"antigravity": {
 		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode,
-		member: antigravity.SignedIn, own: antigravityTool, ways: antigravity.SignInWays, limitWords: true,
+		member: antigravity.SignedIn, own: antigravityTool, uses: antigravityUse, ways: antigravity.SignInWays, limitWords: true,
 		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 	},

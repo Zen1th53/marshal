@@ -25,9 +25,12 @@ const (
 
 // Engine is one engine that Marshal can use.
 type Engine struct {
-	Name    string // for Order and Models: "claude", "codex", "antigravity"
-	Title   string // for the screen: "Claude Code", "Codex", "Antigravity"
-	Found   bool   // the engine's own program is on this computer
+	Name  string // for Order and Models: "claude", "codex", "antigravity"
+	Title string // for the screen: "Claude Code", "Codex", "Antigravity"
+	Found bool   // the engine's own program is on this computer
+	// Version is that of the engine's own program, such as "2.1.358". It is read from
+	// where the program is installed; "" when that does not tell it.
+	Version string
 	Adapter string // the version of its installed adapter, "built-in", or ""; Open installs it
 	Tested  string // the version that this Marshal installs, or "built-in"
 	SignIn  SignIn // of the usual account; for the others see Head.Accounts
@@ -60,6 +63,12 @@ type Order struct {
 	// Tools are the tool servers that the engine may use. One that is not there
 	// does not keep the session from opening; see Head.Notes.
 	Tools []ToolServer
+	// ToolTitle gives the use of a tool of Tools a title for the screen, such as
+	// "Remember: Deployment schedule", or "" to keep the engine's own words. server is the
+	// Name of the ToolServer. arguments are JSON; they can be nil, or not whole yet. It can
+	// be nil. It is called often and from another goroutine, must return at once and must
+	// not call the Head.
+	ToolTitle func(server, tool string, arguments []byte) string
 	// Env are more variables for the commands that the engine runs, as NAME=value, such
 	// as GOCACHE for a folder that it may write to. They count before the user's own. The
 	// engine and its tools get them too.

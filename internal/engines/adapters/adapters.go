@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines/adapters/npm"
+	"github.com/Zen1th53/marshal/internal/engines/adapters/version"
 )
 
 const (
@@ -51,6 +52,7 @@ type Launch struct {
 type Status struct {
 	Engine, Title string
 	Found         bool   // the engine's own program is on this computer
+	Program       string // the version of that program, or "" when the disk does not tell it
 	Version       string // of the installed adapter, or ""
 	Tested        string // the one that Prepare installs, or "built-in"
 	Page          string // where the engine's own program is downloaded
@@ -59,7 +61,10 @@ type Status struct {
 // List reads the disk only and starts nothing.
 func (k *Keeper) List() (all []Status) {
 	for _, a := range Table {
-		s := Status{Engine: a.Engine, Title: a.Title, Found: k.lookPath(a.Program) != "", Tested: cmp.Or(a.Version, builtIn), Page: a.Page}
+		s := Status{Engine: a.Engine, Title: a.Title, Tested: cmp.Or(a.Version, builtIn), Page: a.Page}
+		if path := k.lookPath(a.Program); path != "" {
+			s.Found, s.Program = true, version.Installed(version.Program{Path: path, Package: a.Own, Folders: a.Folders})
+		}
 		switch {
 		case a.Package == "":
 			if s.Found {
