@@ -7850,6 +7850,11 @@
       "bytes": 6250
     },
     {
+      "path": "internal/app/worker_adapter_missing_test.go",
+      "sha256": "4c473832629591a073da1ea37370d77e2d074e38b72b017e27d5c958ba840712",
+      "bytes": 2605
+    },
+    {
       "path": "internal/app/worker_attempts.go",
       "sha256": "54bf2236dc958c80411faa8079203822d77bd2f3aeef290e7df0047c434acb40",
       "bytes": 15128
