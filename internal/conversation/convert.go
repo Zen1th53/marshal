@@ -112,6 +112,24 @@ func facts(told reply.Facts, known Facts) Facts {
 	return known
 }
 
+// toSaid keeps what both sides said in a turn: the user's message with the
+// files that came with it, and the texts of the reply.
+func toSaid(t Turn) reply.Said {
+	var asked, answered []string
+	if t.Text != "" {
+		asked = append(asked, t.Text)
+	}
+	for _, f := range t.Files {
+		asked = append(asked, "[attached file: "+f.Path+"]")
+	}
+	for _, p := range t.Reply {
+		if p.Text != "" {
+			answered = append(answered, p.Text)
+		}
+	}
+	return reply.Said{User: strings.Join(asked, "\n"), Reply: strings.Join(answered, "\n\n")}
+}
+
 // spokenText is what Find looks at in a saved turn: both sides' text.
 func spokenText(body []byte) string {
 	var t Turn

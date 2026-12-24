@@ -151,7 +151,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool,
 	// turn below fails as well and the user is told there.
 	_ = h.keep(m.Conversation, turn)
 
-	result := h.reply(stop, live, m, out)
+	result := h.reply(stop, live, m, isNew, out)
 	turn.Reply = convertParts(result.Parts, live.desk.Close())
 	turn.Facts = facts(result.Facts, turn.Facts)
 	last := Event{Kind: Finished, Facts: turn.Facts}
@@ -171,7 +171,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool,
 }
 
 // reply gets the engine's reply over the conversation's session.
-func (h *Head) reply(stop context.Context, live *running, m Message, out *outlet) reply.Result {
+func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool, out *outlet) reply.Result {
 	s, err := h.sessions.Get(stop, m.Conversation, session.Choice{Engine: m.Engine, Model: m.Model, Effort: m.Effort})
 	if stop.Err() != nil {
 		return reply.Result{Stopped: true}
@@ -181,11 +181,17 @@ func (h *Head) reply(stop context.Context, live *running, m Message, out *outlet
 	}
 	live.pass = func(question, choice string) error { return h.needs.Engine.Answer(s.Handle, question, choice) }
 	introducing := !s.Introduced
+	before := ""
+	if introducing && !isNew {
+		if before, err = h.before(m.Conversation, live.turn); err != nil {
+			return reply.Result{Failure: err.Error()}
+		}
+	}
 	engine := reply.Engine{
 		Send: func(ctx context.Context) <-chan reply.Event {
 			text := m.Text
 			if introducing {
-				text = voice.Introduce(text)
+				text = voice.Introduce(before, text)
 				s.Introduced = true
 			}
 			return incoming(ctx, h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files}))
@@ -213,6 +219,22 @@ func (h *Head) reply(stop context.Context, live *running, m Message, out *outlet
 		h.sessions.Drop(m.Conversation)
 	}
 	return result
+}
+
+// before tells what was said in the conversation before the given turn, for an
+// engine session that does not know it.
+func (h *Head) before(conversation, turn string) (string, error) {
+	c, err := h.Open(conversation)
+	if err != nil {
+		return "", err
+	}
+	var said []reply.Said
+	for _, t := range c.Turns {
+		if t.ID != turn {
+			said = append(said, toSaid(t))
+		}
+	}
+	return reply.Before(said), nil
 }
 
 func (h *Head) keep(conversation string, t Turn) error {
