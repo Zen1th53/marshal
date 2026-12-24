@@ -26,6 +26,7 @@ type Server struct {
 	site   Site
 	files  map[string]file
 	port   string
+	number int // the port
 	http   *http.Server
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -36,17 +37,20 @@ type Server struct {
 	actMu  sync.Mutex
 	actKey []byte
 
+	keeping sync.Mutex // held while the door is kept, so that the newest is kept last
+
 	mu      sync.Mutex
 	epoch   uint64               // rises with every accepted action, so that a button works once
 	token   string               // the bearer of the open pages; empty after a link was used twice
 	revoked string               // the last bearer that was taken back
 	links   map[string]time.Time // unused one-time links and their end
-	keys    map[string]bool      // one for each browser that opened a link; it opens the page again
+	keys    []string             // hashes, one for each browser that opened a link; its key opens the page again
 	spent   map[string]string    // used links and the key of the browser that used it; empty once that is signed out
 	streams map[chan struct{}]struct{}
 }
 
-// Start listens on 127.0.0.1. Port 0 takes a free one.
+// Start listens on 127.0.0.1. Port 0 takes the one of the last time, so that an
+// open page finds Marshal again, or a free one.
 func Start(port int, site Site) (*Server, error) {
 	files, err := pageFiles(append([]fs.FS{own}, site.Files...))
 	if err != nil {
@@ -60,7 +64,17 @@ func Start(port int, site Site) (*Server, error) {
 	if _, err := rand.Read(actKey); err != nil {
 		return nil, err
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	before := site.Door.read()
+	listen := func(port int) (net.Listener, error) {
+		return net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	}
+	var ln net.Listener
+	if port == 0 && before.Port > 0 && before.Port < 1<<16 {
+		ln, _ = listen(before.Port)
+	}
+	if ln == nil {
+		ln, err = listen(port)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("the Web page could not start: %w", err)
 	}
@@ -69,8 +83,9 @@ func Start(port int, site Site) (*Server, error) {
 	s := &Server{
 		site: site, files: files, port: taken, ctx: ctx, cancel: cancel, done: make(chan struct{}),
 		actKey: actKey, token: token,
-		links: map[string]time.Time{}, keys: map[string]bool{}, spent: map[string]string{}, streams: map[chan struct{}]struct{}{},
+		links: map[string]time.Time{}, keys: before.Keys, spent: map[string]string{}, streams: map[chan struct{}]struct{}{},
 	}
+	s.number, _ = strconv.Atoi(taken)
 	// No read or write timeout: the event stream is long-lived. The end of the
 	// base context ends every stream.
 	s.http = &http.Server{
@@ -181,7 +196,7 @@ func (s *Server) serveAgain(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	known := s.keys[bearer(q)]
+	known := s.known(bearer(q))
 	if known {
 		s.offer(link)
 	}
@@ -222,7 +237,7 @@ func (s *Server) refusedLink(link, key string) (used, revoked bool) {
 	}
 	s.revoked, s.token = s.token, ""
 	clear(s.links)
-	clear(s.keys)
+	s.keys = nil
 	for prior := range s.spent {
 		if len(s.spent) > maxLinks && prior != link {
 			delete(s.spent, prior)
@@ -293,10 +308,11 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	s.mu.Lock()
 	if !s.unspent(link) {
 		used, revoked := s.refusedLink(link, key)
-		again := s.keys[key]
+		again := s.known(key)
 		s.mu.Unlock()
 		if revoked {
 			s.spend()
+			s.remember()
 		}
 		text, code := goneLinkText, "link-unavailable"
 		switch {
@@ -311,13 +327,14 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	if s.token == "" {
 		s.token = fresh
 	}
-	if !s.keys[key] {
+	if !s.known(key) {
 		key = freshKey
-		s.keys[key] = true
+		s.admit(key)
 	}
 	delete(s.links, link)
 	s.spent[link] = key
 	token := s.token
 	s.mu.Unlock()
+	s.remember()
 	answer(w, http.StatusOK, map[string]string{"session": token, "again": key})
 }

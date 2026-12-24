@@ -2,6 +2,7 @@
 // view, a list that keeps its rows between two frames, the states without
 // content, and the mark of a model.
 import {engineMark} from "./console-engines.js";
+import "./console-reading.js";
 
 export function make(tag, cls, text, attrs) {
   const node = document.createElement(tag);
@@ -16,6 +17,31 @@ export function press(text, onpress, cls = "", attrs) {
   node.type = "button";
   node.onclick = event => onpress(node, event);
   return node;
+}
+
+// The words of an engine, read as the conversation reads them. A Web address
+// opens in a new tab; a press on a place on the computer copies its path.
+export function reading(text) {
+  const box = make("div", "pl-read");
+  const put = (host, tree) => {
+    for (const piece of tree) {
+      if (!piece.tag) { host.append(piece.text); continue; }
+      const node = make(piece.tag, piece.cls.replace(/\bct-/g, "rd-"), piece.text);
+      if (piece.to) Object.assign(node, {target: "_blank", rel: "noopener noreferrer"}).setAttribute("href", piece.to);
+      if (piece.copy) {
+        node.type = "button";
+        node.title = piece.copy;
+        node.onclick = () => {
+          const say = said => { node.setAttribute("data-said", said); setTimeout(() => node.removeAttribute("data-said"), 1600); };
+          return navigator.clipboard.writeText(piece.copy).then(() => say("Path copied"), () => say("Not copied"));
+        };
+      }
+      if (piece.children) put(node, piece.children);
+      host.append(node);
+    }
+  };
+  put(box, globalThis.consoleReading(String(text || "")));
+  return box;
 }
 
 export function drawing(viewBox, paths, cls) {

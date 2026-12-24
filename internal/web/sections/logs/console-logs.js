@@ -68,20 +68,41 @@ export function logRows(frame) {
   return rows;
 }
 
-// The controller must supply public display values. Omit a whole field if
-// it still contains a link (even a keyless one) or private material. Apply
-// this before indexing, truncation, identity, or any DOM operation.
+// A line says what happened in words that can be shown to anybody: a link, a
+// folder, an account or a secret in it is left out, the sentence around it stays.
+// Only a line in which something of that kind is still found, as when it runs
+// over a line break, is left out whole. Apply this before indexing, truncation,
+// identity, or any DOM operation.
+const hidden = "[hidden]";
+function place(path) {
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  const at = parts.findIndex(p => /^(?:users|home|private|tmp|root|~)$/i.test(p));
+  // The folder right under "home" is the name of an account.
+  const named = /^(?:users|home)$/i.test(parts[at]) ? at + 2 : at + 1;
+  return parts.length > named ? "…/" + parts.at(-1) : "a folder" + (/[.:]+$/.exec(path)?.[0] || "");
+}
 function display(value) {
   if (typeof value !== "string") return "";
-  const compact = value.replace(/[\s│║|]/gu, "");
+  const text = value
+    .replace(/-----BEGIN[^]*?PRIVATE KEY-----[^]*?(?:-----END[^]*?-----|$)/g, hidden)
+    .replace(/\bhttps?:\/\/[^\s"'<>`)\]]+/gi, "[a link]")
+    .replace(/(?:localhost|127\.0\.0\.1|\[::1\]):\d+[^\s"'<>`)\]]*/gi, "[a link]")
+    .replace(/(--(?:[\w-]+[-_])?(?:token|password|secret|api[-_]?key))(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, "$1 " + hidden)
+    // Nobody can tell where such a value ends, so the rest of its line goes too.
+    .replace(/["']?[\w-]*(?:token|secret|passw(?:or)?d|api[-_]?key|authorization|cookie)[\w-]*["']?\s*[:=][^\n]*/gi, hidden)
+    .replace(/\bbearer\s[^\n]*/gi, hidden)
+    .replace(/\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)\S+/gi, hidden)
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[an account]")
+    .replace(/(?:file:\/\/)?(?:\b[a-z]:)?[\\/](?:users|home|private|tmp|root)[\\/][^\s"'<>`)\],;]*|~[\\/][^\s"'<>`)\],;]*/gi, place);
+  const compact = text.replace(/[\s│║|]/gu, "");
   const link = /https?:|localhost:|127\.0\.0\.1|\[::1\]|[?&](?:token|t)=/i;
-  const personal = /@|[\\/](?:users|home|private|tmp|root)[\\/]|~[\\/]/i;
+  const personal = /[\w.+-]@[\w-]+\.[a-z]{2,}|[\\/](?:users|home|private|tmp|root)[\\/]|~[\\/]/i;
   const sensitive = /(?:token|secret|passw(?:or)?d|api[-_]?key|authorization|cookie)["']?[:=]|bearer|-----BEGIN.*PRIVATEKEY/i;
-  const credential = /--(?:[\w-]+[-_])?(?:token|password|secret|api[-_]?key)\b|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)\S+/i;
-  if (link.test(compact) || personal.test(compact) || sensitive.test(compact) || credential.test(value)) {
+  const credential = /--(?:[\w-]+[-_])?(?:token|password|secret|api[-_]?key)\b(?! \[hidden\])|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)\S+/i;
+  if (link.test(compact) || personal.test(compact) || sensitive.test(compact) || credential.test(text)) {
     return "Not shown here: it names a link, a folder or a sign-in.";
   }
-  return value.length > 4000 ? value.slice(0, 4000) + "…" : value;
+  return text.length > 4000 ? text.slice(0, 4000) + "…" : text;
 }
 
 // The Board stamps some lines in UTC and some in its own zone. Show every

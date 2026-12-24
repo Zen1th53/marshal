@@ -77,6 +77,7 @@ func (b *browser) whole(p *page) (feed func()) {
 // TestWholePage starts the page on a window where everything is there, opens
 // each section and presses one button in it.
 func TestWholePage(t *testing.T) {
+	t.Parallel()
 	needs := newOutside().needs()
 	set, look := make(chan string, 4), make(chan web.Look, 1)
 	look <- web.Look{Appearance: "dark", Navigation: "menu"}

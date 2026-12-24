@@ -165,6 +165,11 @@ func TestReportPage(t *testing.T) {
 	b.last(`"send",{"id":"p1"}`)
 	b.says(`slot.textContent`, "It was sent.")
 
+	// Where a report was written is said once.
+	b.run(`replies.send = {status: "done", outcome: {sentence: "It was written to /tmp/r.json.", sent: false, file: "/tmp/r.json"}}; slot.querySelector("textarea").value = "It stopped"; press(slot, "Show the report")`)
+	b.run(`press(slot, "Send it")`)
+	b.says(`String(slot.textContent.split("/tmp/r.json").length - 1) + " time"`, "1 time")
+
 	// What has to be known first stands over the conversation.
 	b.run(`globalThis.over = document.createElement("div"); document.body.append(over); globalThis.first = made.mountFirst(over, board); first.update(install, false)`)
 	b.says(`over.textContent`, "Codex", "Marshal ended by itself.", "What would be sent")

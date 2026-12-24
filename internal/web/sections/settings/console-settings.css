@@ -15,6 +15,7 @@
 }
 #console-shell .console-settings :is(.cs-lead, .cs-note, .cs-detail, .cs-head:only-child) { grid-column: 1 / -1; }
 #console-shell .console-settings .cs-note:empty { display: none; }
+#console-shell .console-settings .cs-acts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 #console-shell .console-settings .cs-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--ctl); }
 #console-shell .console-settings .cs-name { font-weight: 500; }
 #console-shell .console-settings .cs-tail { font-size: var(--space-3); color: var(--muted); opacity: 0; }
@@ -80,7 +81,7 @@
 #console-shell .console-settings .cs-more small:empty { display: none; }
 #console-shell .console-settings .cs-none { padding: var(--space-6) 0; color: var(--muted); }
 #console-shell .console-settings .cs-past { margin-top: var(--space-2); border-bottom: 1px solid var(--line); }
-#console-shell .console-settings .cs-past li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+#console-shell .console-settings .cs-past li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
 #console-shell .console-settings .cs-past b { font-weight: 500; }
 #console-shell .console-settings .cs-past span { flex: 1 1 auto; font: smaller/1.6 var(--sans); color: var(--muted); overflow-wrap: anywhere; }
 #console-shell .console-settings .cs-past small { font: smaller/1.6 var(--sans); color: var(--muted); }

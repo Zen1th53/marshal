@@ -64,7 +64,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"generation": 1, "provider": e.ID,
 		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
 		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": effortOptions(m)},
-		"can":   fields{"stop": true, "steer": false, "pictures": true},
+		"can":   fields{"stop": true, "steer": false, "files": true},
 	}
 	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil, "chatBound": true}
 	if t.size > 0 {
@@ -89,7 +89,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	}
 	status := fields{}
 	if t.size > 0 {
-		status["contextPct"] = min(100, t.used*100/t.size)
+		status["contextPct"] = percent(t.used, t.size)
 	}
 	if last := t.last(); last != nil && !last.started.IsZero() {
 		turn := fields{"startedAt": stamp(last.started)}
@@ -106,6 +106,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		facts["about"] = c.pointed.name
 	}
 	return fields{
+		"notices":      append([]string{}, c.notices...),
 		"act":          fields{"card": card, "tokens": tokens, "sayMax": sayMax},
 		"top":          fields{"workMode": "manual", "project": c.project.Name, "run": "", "state": state},
 		"console":      console,
@@ -118,6 +119,15 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"inbox":        inbox,
 		"folder":       c.project.Folder,
 	}
+}
+
+// percent is how full a conversation is, the one figure of every place: rounded
+// down, and at least 1 once something is in it.
+func percent(used, size int) int {
+	if used <= 0 {
+		return 0
+	}
+	return min(max(100*used/size, 1), 100)
 }
 
 func chosenBy(user bool) string {

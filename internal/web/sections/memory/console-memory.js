@@ -85,7 +85,8 @@ export function mountConsoleView(slot, board) {
     const groups = [];
     if (cards.length) groups.push({id: "waits", name: "Waits for your word", about: "Nothing is remembered before you say so", items: cards, waits: true});
     for (const k of Object.keys(kinds)) {
-      const items = entries.filter(e => kindOf(e) === k && (!kind || kind === k));
+      // One that was only just answered stands on its card until that goes.
+      const items = entries.filter(e => !cards.some(w => w.id === e.id) && kindOf(e) === k && (!kind || kind === k));
       if (items.length) groups.push({id: k, name: kinds[k][0], about: "", items});
     }
     if (!groups.length) groups.push({id: "+none"});

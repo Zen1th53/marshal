@@ -124,7 +124,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     }
 
     async function send(draft) {
-      // A command of the provider, or a message with pictures.
+      // A command of the provider, or a message with files.
       const own = session.provider && await session.provider.take(draft);
       if (own) {
         if (own.accepted) delivered(project, draft.trim());

@@ -64,8 +64,9 @@ type Window struct {
 	pages  *sections.Pages
 }
 
-// Serve starts the Web window on 127.0.0.1. Port 0 takes a free one. It opens no
-// browser: the caller opens the address that Link returns.
+// Serve starts the Web window on 127.0.0.1. Port 0 takes the one it had before,
+// when that is kept (Needs.Browsers), or a free one. It opens no browser: the
+// caller opens the address that Link returns.
 func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 	if !needs.Complete() {
 		return nil, errors.New("the Web page is not connected to everything it needs")
@@ -87,10 +88,11 @@ func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 			}
 			return shell.Reply{Status: "done"}
 		},
-		Talk:    pages.Talk,
-		Picture: pages.Picture,
-		Read:    pages.Read,
-		Do:      pages.Do,
+		Talk:   pages.Talk,
+		Attach: pages.Attach,
+		Read:   pages.Read,
+		Do:     pages.Do,
+		Door:   shell.Door(needs.Browsers),
 	})
 	if err != nil {
 		pages.Close()

@@ -65,6 +65,7 @@ type (
 	Outcome           = sections.Outcome
 	LogsNeeds         = sections.LogsNeeds
 	LogLine           = sections.LogLine
+	Browsers          = sections.Browsers
 )
 
 // The kinds and states of these sections.

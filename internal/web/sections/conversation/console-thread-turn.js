@@ -145,7 +145,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
       const live = state === "Running" && !valid(block.tookMs) && Number.isFinite(start);
       function update() {
         const ms = live ? hostNow() - start : block.tookMs;
-        label(status, [item.word, valid(ms) ? elapsed(ms) : ""].filter(Boolean).join(" · "));
+        label(status, [item.word, valid(ms) && (live || ms) ? elapsed(ms) : ""].filter(Boolean).join(" · "));
       }
       update();
       load();

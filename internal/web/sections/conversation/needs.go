@@ -42,6 +42,10 @@ type Needs struct {
 	// the following and not the reply. Nil: a reply that another window started is
 	// shown as far as it was kept.
 	Follow func(ctx context.Context, conversation string) (<-chan Event, bool)
+	// Notices are sentences of Marshal that belong to no reply. They stand over
+	// the conversation until the user closes them. Asked once, when the window
+	// opens. Nil: there are none.
+	Notices func() []string
 }
 
 // Message is what the user says to the Marshal.
@@ -154,6 +158,9 @@ type Summary struct {
 	ID    string
 	Title string
 	Last  time.Time
+	Note  string // a word beside the title, such as "earlier version"
+	// ReadOnly: it cannot be renamed or deleted, so neither is offered.
+	ReadOnly bool
 }
 
 // Found is one conversation a searched text stands in.
@@ -161,6 +168,8 @@ type Found struct {
 	Conversation string
 	Title        string
 	Excerpt      string
+	Note         string // as in Summary
+	ReadOnly     bool
 }
 
 // The states of a kept Turn.

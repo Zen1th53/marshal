@@ -1,20 +1,20 @@
 // The provider's own functions beside the message box: the model and level of
-// this conversation, the stop button, pictures, and conversation facts. Every
+// this conversation, the stop button, files, and conversation facts. Every
 // text is written with textContent.
 //
-// board.post(body) and board.picture(conversation, request, file) resolve with
+// board.post(body) and board.attach(conversation, request, file) resolve with
 // the server's answer, board.id() gives a new ID and board.again() waits before
 // a lost answer is asked for again. sent(text) tells the thread that a message
 // leaves, and returns what takes that back.
 //
 // update(frame, state) draws and adds stop and keys to the composer's state.
-// take(draft) sends pictures or a long message, and resolves with nothing for
+// take(draft) sends files or a long message, and resolves with nothing for
 // any other one. In every fact null means "not known yet", and false or an
 // empty list "not offered".
 function createConsoleProvider(composer, board, sent) {
   "use strict";
-  const maxPictures = 8, maxBytes = 10 << 20, maxRows = 50, pause = 60;
-  const pictureTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+  const maxFiles = 8, maxBytes = 25 << 20;
+  const drawnTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
   const kinds = {model: "Model", level: "Thinking level"};
   const names = {claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode"};
 
@@ -66,7 +66,7 @@ function createConsoleProvider(composer, board, sent) {
   const doing = button("cp-doing", "", () => open("about", doing));
   doing.setAttribute("aria-haspopup", "dialog");
   doing.hidden = true;
-  const chips = make("div", "cc-queue cp-pictures");
+  const chips = make("div", "cc-queue cp-files");
   above.append(doing, chips);
   const bar = make("div", "cp-bar");
   const pick = {}, value = {}, ring = ringMark();
@@ -80,15 +80,14 @@ function createConsoleProvider(composer, board, sent) {
   pair.append(pick.model, pick.level);
   const file = make("input", "");
   file.type = "file";
-  file.accept = pictureTypes.join(",");
   file.multiple = true;
   file.hidden = true;
-  const picture = button("cp-pick cp-picture", "", () => canPicture() && file.click());
-  picture.append(make("span", "cp-word", "Add a picture"), icon("M8 3.2v9.6M3.2 8h9.6"));
+  const attach = button("cp-pick cp-attach", "", () => canAttach() && file.click());
+  attach.append(make("span", "cp-word", "Attach a file"), icon("M8 3.2v9.6M3.2 8h9.6"));
   const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, composer.text()));
   const line = button("cp-facts", "", () => open("about", line));
   line.setAttribute("aria-haspopup", "dialog");
-  bar.append(pair, picture, file, line);
+  bar.append(pair, attach, file, line);
   // A phone shows the model and its thinking, and the rest on demand.
   const more = button("cp-more", "⋯", () => {
     const expanded = more.getAttribute("aria-expanded") !== "true";
@@ -108,13 +107,13 @@ function createConsoleProvider(composer, board, sent) {
   row.insertBefore(bar, input.nextSibling || row.querySelector(".cc-functions"));
   row.after(said, notes, dialog);
 
-  const store = createConsoleProvider.pictureStore?.();
+  const store = createConsoleProvider.fileStore?.();
   let conversation = "", facts = null, quotas = [], engines = {}, dirty = 0, owner = false, online = false, disposed = false;
   let most = 0;                // the Board's limit for a message
   let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]";
   let setting = null;          // the pick that waits for the provider
   let waiting = null;          // the pick that follows it
-  let pictures = [];           // {file, id, request, conversation}
+  let files = [];              // {file, id, request, conversation}
   let unsure = null;           // a message whose answer was lost: {key, id}
   let shown = "", opener = null, about = "";
   const positions = {};
@@ -209,7 +208,7 @@ function createConsoleProvider(composer, board, sent) {
     return placing;
   }
 
-  // Names what a repeated press means: the same words and pictures are the same
+  // Names what a repeated press means: the same words and files are the same
   // message as long as nobody knows whether it arrived.
   async function once(key, send) {
     if (unsure?.key !== key) unsure = {key, id: board.id()};
@@ -220,7 +219,7 @@ function createConsoleProvider(composer, board, sent) {
 
   async function take(draft) {
     if (!conversation || !online) return null;
-    if (pictures.length) return sendPictures(draft);
+    if (files.length) return sendFiles(draft);
     // The Board's own way takes short messages only. This one takes them whole.
     return owner && most && draft.length > most ? sendWhole(draft) : null;
   }
@@ -238,35 +237,37 @@ function createConsoleProvider(composer, board, sent) {
 
   function stop() { return request({action: "stop", turn: running()}).then(result); }
 
-  // Pictures. They stay in this page until their message is sent.
+  // Files. They stay in this page until their message is sent. A picture goes to
+  // the engine as a picture, any other file as the place where it can be read.
 
-  function canPicture() {
+  function canAttach() {
     if (!owner || !online) return false;
-    if (facts?.can?.pictures === false) {
-      said.textContent = who() + " does not offer pictures in a message.";
+    if (facts?.can?.files === false) {
+      said.textContent = who() + " does not take files in a message.";
       return false;
     }
     return true;
   }
   function size(bytes) { return bytes < 1 << 20 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / (1 << 20)).toFixed(1) + " MB"; }
 
-  function keep(files) {
-    if (!files.length || !canPicture()) return;
-    const out = [];
-    for (const f of files) {
-      const name = f.name || "Picture";
-      if (!pictureTypes.includes(f.type)) out.push(name + " is not a PNG, JPEG, GIF or WebP picture.");
-      else if (f.size > maxBytes) out.push(name + " is larger than 10 MB.");
-      else if (pictures.length >= maxPictures) out.push(name + " is one too many: a message takes " + maxPictures + " pictures.");
-      else pictures.push({file: f, name});
+  const calledOf = f => f.name || (f.type.startsWith("image/") ? "Picture" : "File");
+  function keep(more, folders = []) {
+    if (!more.length && !folders.length || !canAttach()) return;
+    const out = folders.map(name => name + " is a folder. Choose the files in it.");
+    for (const f of more) {
+      const name = calledOf(f);
+      if (f.size > maxBytes) out.push(name + " is larger than 25 MB.");
+      else if (files.length >= maxFiles) out.push(name + " is one too many: a message takes " + maxFiles + " files.");
+      else files.push({file: f, name});
     }
     said.textContent = out.length ? "Left out: " + out.join(" ") : "";
-    drawPictures();
+    drawFiles();
   }
 
   // A small drawing of the picture. It is a canvas because the page loads
   // pictures from Marshal's address only.
   function preview(p) {
+    if (!drawnTypes.includes(p.file.type)) return null;
     if (p.preview || typeof createImageBitmap !== "function") return p.preview;
     const canvas = p.preview = make("canvas", "cp-preview");
     canvas.setAttribute("aria-hidden", "true");
@@ -281,21 +282,21 @@ function createConsoleProvider(composer, board, sent) {
     return canvas;
   }
 
-  // The pictures come back after a reload. A message that was sent takes them
+  // The files come back after a reload. A message that was sent takes them
   // out again, and what a closed tab left behind goes after a day.
-  store?.load().then(files => {
-    if (disposed || !files?.length || pictures.length) return;
-    pictures = files.slice(0, maxPictures).map(file => ({file, name: file.name || "Picture"}));
-    drawPictures();
+  store?.load().then(kept => {
+    if (disposed || !kept?.length || files.length) return;
+    files = kept.slice(0, maxFiles).map(file => ({file, name: calledOf(file)}));
+    drawFiles();
   });
 
-  function drawPictures() {
-    store?.save(pictures.map(p => p.file));
-    chips.replaceChildren(...pictures.map(p => {
+  function drawFiles() {
+    store?.save(files.map(p => p.file));
+    chips.replaceChildren(...files.map(p => {
       const chip = make("div", "cc-item");
       const remove = button("", "Remove", () => {
-        pictures = pictures.filter(other => other !== p);
-        drawPictures();
+        files = files.filter(other => other !== p);
+        drawFiles();
         input.focus();
       });
       remove.setAttribute("aria-label", "Remove " + p.name);
@@ -306,26 +307,26 @@ function createConsoleProvider(composer, board, sent) {
     }));
   }
 
-  async function sendPictures(draft) {
-    const mine = pictures.slice(), to = conversation, ids = [];
+  async function sendFiles(draft) {
+    const mine = files.slice(), to = conversation, ids = [];
     for (const p of mine) {
       if (!p.id || p.conversation !== to) {
         if (p.conversation !== to || !p.request) Object.assign(p, {conversation: to, request: board.id(), id: ""});
-        const answer = await ask(() => board.picture(to, p.request, p.file));
+        const answer = await ask(() => board.attach(to, p.request, p.file));
         if (answer.status !== "done") {
           if (answer.status === "refused") p.request = "";
           return {message: p.name + ": " + answer.text + " The message was not sent."};
         }
-        p.id = answer.picture;
+        p.id = answer.file;
       }
       ids.push(p.id);
     }
     if (to !== conversation) return {message: "Another conversation is open now. The message was not sent."};
     const back = sent(draft);
-    const answer = await once(JSON.stringify([to, draft, ids]), id => request({action: "send", text: draft, pictures: ids}, id));
+    const answer = await once(JSON.stringify([to, draft, ids]), id => request({action: "send", text: draft, files: ids}, id));
     if (answer.status === "done") {
-      pictures = pictures.filter(p => !mine.includes(p));
-      drawPictures();
+      files = files.filter(p => !mine.includes(p));
+      drawFiles();
     } else {
       back();
       // The host may not have them any more.
@@ -648,7 +649,7 @@ function createConsoleProvider(composer, board, sent) {
     row("Context", c && c.used != null ? c.used.toLocaleString("en-US") + (c.size ? " of " + c.size.toLocaleString("en-US") : "") + " tokens" : "Not known yet.");
     const u = f.usage;
     row("Last answer", u && u.outputTokens != null ? u.outputTokens.toLocaleString("en-US") + " tokens" + (u.modelTime ? " in " + (u.modelTime / 1000).toFixed(1) + " s" : "") : "Not known yet.");
-    row("Pictures", offers(can.pictures));
+    row("Files", offers(can.files));
     row("Stop a turn", can.stop === true ? "Yes: Esc, or the stop button." : offers(can.stop));
     row("Add to a running turn", can.steer === false ? who() + " does not offer it. Your message waits for its turn." : offers(can.steer));
     row("Asks before it acts", offers(can.permission));
@@ -712,14 +713,16 @@ function createConsoleProvider(composer, board, sent) {
     el.className = "cp-value cp-new";
   }
 
+  // Marshal gives the one figure of every place. Without it the same is worked
+  // out here: rounded down, and at least 1 once something is in it.
   let statusPct = null;
   function contextPercent() {
     const c = facts?.context;
-    return Number.isFinite(c?.used) && c.used >= 0 && c.size > 0 ? Math.round(100 * c.used / c.size) : null;
+    return Number.isFinite(c?.used) && c.used >= 0 && c.size > 0 ? Math.min(100, c.used ? Math.max(1, Math.floor(100 * c.used / c.size)) : 0) : null;
   }
 
   function draw() {
-    const full = contextPercent() ?? statusPct;
+    const full = statusPct ?? contextPercent();
     // The first ones stay longest when there is no room.
     const parts = [
       provider ? [who(), facts?.cliVersion].filter(Boolean).join(" ") : "",
@@ -728,7 +731,7 @@ function createConsoleProvider(composer, board, sent) {
       facts?.signedIn === false ? "not signed in" : facts?.plan || "",
       facts?.account || "", facts?.connection || ""
     ];
-    const writes = owner && !!input.value.trim() && !pictures.length;
+    const writes = owner && !!input.value.trim() && !files.length;
     const labels = Object.keys(kinds).map(kind => {
       // What is not known takes no room beside the box.
       const unknown = kind === "model" ? "Model" : chosen(kind) || !facts?.[kind]?.options?.length ? "" : "Thinking";
@@ -761,8 +764,8 @@ function createConsoleProvider(composer, board, sent) {
       }
       const levels = facts?.level?.options || [], level = levels.findIndex(o => o.id === facts.level.current);
       ring.style.setProperty?.("--rest", levels.length && level >= 0 ? String(1 - (level + 1) / levels.length) : "1");
-      picture.hidden = !owner;
-      picture.disabled = !online;
+      attach.hidden = !owner;
+      attach.disabled = !online;
       add.hidden = !(running() && facts.can?.steer === true && writes);
       add.disabled = !online;
     }
@@ -830,12 +833,12 @@ function createConsoleProvider(composer, board, sent) {
     draw();
     drawDoing();
     drawNotes();
-    state.contextPct = contextPercent() ?? statusPct;
+    state.contextPct = statusPct ?? contextPercent();
     if (contextPercent() !== null) state.contextWindow = facts.context.size;
     state.pickers = () => [
       ...Object.keys(kinds).map(kind => [kinds[kind], pick[kind]]),
       ["About this conversation", line],
-      ...(owner && facts?.can?.pictures !== false ? [["Add a picture", picture]] : [])
+      ...(owner && facts?.can?.files !== false ? [["Attach a file", attach]] : [])
     ].filter(([, control]) => !control.disabled && !control.hidden);
     state.key = owner ? key : null;
     state.streaming = !!running();
@@ -845,16 +848,19 @@ function createConsoleProvider(composer, board, sent) {
 
   const onInput = () => draw();
   const onPaste = e => {
-    const files = [...(e.clipboardData?.files || [])];
+    const pasted = [...(e.clipboardData?.files || [])];
     // Text that was copied together with a picture of itself is text.
-    if (!conversation || !files.some(f => f.type.startsWith("image/")) || e.clipboardData.getData("text/plain")) return;
+    if (!conversation || !pasted.length || e.clipboardData.getData("text/plain")) return;
     e.preventDefault();
-    keep(files);
+    keep(pasted);
   };
   const onDrag = e => { if (conversation && [...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); };
   const onDrop = e => {
     onDrag(e);
-    if (conversation && e.dataTransfer?.files?.length) keep([...e.dataTransfer.files]);
+    if (!conversation || !e.dataTransfer?.files?.length) return;
+    // A folder comes as a file that cannot be read.
+    const folders = [...(e.dataTransfer.items || [])].map(i => i.webkitGetAsEntry?.()).filter(i => i?.isDirectory).map(i => i.name);
+    keep([...e.dataTransfer.files].filter(f => !folders.includes(f.name)), folders);
   };
   input.addEventListener("input", onInput);
   input.addEventListener("paste", onPaste);
@@ -868,9 +874,9 @@ function createConsoleProvider(composer, board, sent) {
   }};
 }
 
-// The pictures of the message box in this browser, for this tab. Without the
+// The files of the message box in this browser, for this tab. Without the
 // browser's database they last as long as the page.
-createConsoleProvider.pictureStore = function () {
+createConsoleProvider.fileStore = function () {
   "use strict";
   let tab, last = Promise.resolve();
   try {
