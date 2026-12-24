@@ -164,6 +164,8 @@ func (c *Chat) carryOut(part string, q request) reply {
 		return outcome(c.stop(t))
 	case "provider model":
 		return c.pickModel(t, q.Provider, q.Value)
+	case "provider mode":
+		return c.pickMode(t, q.Provider, q.Value)
 	case "provider level":
 		return c.pickEffort(t, q.Value)
 	}
@@ -298,6 +300,20 @@ func (c *Chat) pickEffort(t *talk, id string) reply {
 		return refused("This thinking level is not offered now.")
 	}
 	t.effort, t.leveled, t.picked = id, true, true
+	c.mu.Unlock()
+	c.changed()
+	return reply{Status: "done", Current: id}
+}
+
+// pickMode chooses the permission mode of the engine whose menu was open: two
+// engines can have modes of one ID.
+func (c *Chat) pickMode(t *talk, engine, id string) reply {
+	c.mu.Lock()
+	if e := c.engineOf(t); e.ID != engine || !e.offers(id) {
+		c.mu.Unlock()
+		return refused("This permission mode is not offered now.")
+	}
+	t.setMode(engine, mode{id: id, next: true})
 	c.mu.Unlock()
 	c.changed()
 	return reply{Status: "done", Current: id}

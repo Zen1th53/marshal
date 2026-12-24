@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -41,10 +42,10 @@ type Chat struct {
 	attached map[string]File
 	answers  map[string]*settled
 	order    []string
-	pointed  *pointed  // what goes with the next message
-	ended    func()    // called after every reply
-	start    [3]string // what Start answered last: engine, model, effort
-	notices  []string  // sentences that belong to no reply, until they are closed
+	pointed  *pointed // what goes with the next message
+	ended    func()   // called after every reply
+	start    start    // what a new conversation starts with, as it was told last
+	notices  []string // sentences that belong to no reply, until they are closed
 }
 
 // pointed is a place on the map that the next message is about.
@@ -56,14 +57,32 @@ type talk struct {
 	page                  string
 	kept                  string
 	engine, model, effort string
-	chosen                bool // the user picked the model
-	leveled               bool // the user picked the effort
-	picked                bool // one of the two was picked in this conversation
+	chosen                bool            // the user picked the model
+	leveled               bool            // the user picked the effort
+	picked                bool            // one of the two was picked in this conversation
+	modes                 map[string]mode // by engine, the permission mode it works in here
 	turns                 []*turn
 	used, size            int
 	asked                 *question
 	was                   *question // the one that was asked last
 	lately                time.Time // when it was last used, as far as it was read
+}
+
+// mode is a permission mode of an engine in one conversation. An empty id is the
+// engine's own start mode.
+type mode struct {
+	id   string
+	next bool // the user picked it, and no message has gone out with it yet
+}
+
+// start is what a new conversation starts with.
+type start struct {
+	engine, model, effort string
+	modes                 map[string]string // by engine
+}
+
+func (a start) same(b start) bool {
+	return a.engine == b.engine && a.model == b.model && a.effort == b.effort && maps.Equal(a.modes, b.modes)
 }
 
 type question struct {
@@ -142,18 +161,17 @@ func (c *Chat) Begin(changed func()) {
 // changed, so that an empty conversation shows it. The engines are asked only
 // when that is something else now: one that does not answer costs a start.
 func (c *Chat) Again() {
-	if c.needs.Start == nil {
-		return
-	}
-	engine, model, effort := c.needs.Start()
+	now := c.starts()
 	c.mu.Lock()
-	t, same := c.open, c.start == [3]string{engine, model, effort}
+	t, before := c.open, c.start
 	c.mu.Unlock()
-	if same {
+	if now.same(before) {
 		return
 	}
 	c.begin(t)
-	c.look()
+	if now.modes = before.modes; !now.same(before) {
+		c.look()
+	}
 	c.changed()
 }
 
@@ -218,21 +236,62 @@ func (c *Chat) fresh() *talk {
 	return t
 }
 
+// starts asks what a new conversation starts with. It is called without mu.
+func (c *Chat) starts() (s start) {
+	if c.needs.Start != nil {
+		s.engine, s.model, s.effort = c.needs.Start()
+	}
+	if c.needs.StartModes != nil {
+		s.modes = maps.Clone(c.needs.StartModes())
+	}
+	return s
+}
+
 // begin gives an empty conversation what it starts with, unless the user picked
 // something in it. It asks outside, so it is called without mu.
 func (c *Chat) begin(t *talk) {
-	if c.needs.Start == nil {
-		return
-	}
-	engine, model, effort := c.needs.Start()
+	s := c.starts()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.start = [3]string{engine, model, effort}
-	if len(t.turns) > 0 || t.picked {
+	c.start = s
+	if c.needs.Start == nil || len(t.turns) > 0 || t.picked {
 		return
 	}
-	t.engine, t.model, t.effort = engine, model, effort
-	t.chosen, t.leveled = model != "", effort != ""
+	t.engine, t.model, t.effort = s.engine, s.model, s.effort
+	t.chosen, t.leveled = s.model != "", s.effort != ""
+}
+
+// modeOf is the permission mode a message of t goes out with, when e answers.
+// Until e has worked here or the user picks, it is the one that conversations
+// start with; empty leaves it to the engine. It needs mu.
+func (c *Chat) modeOf(t *talk, e Engine) string {
+	if m, known := t.modes[e.ID]; known {
+		return m.id
+	}
+	id := c.start.modes[e.ID]
+	if e.Modes != nil && !e.offers(id) {
+		return ""
+	}
+	return id
+}
+
+func (e Engine) offers(mode string) bool {
+	return slices.ContainsFunc(e.Modes, func(m Mode) bool { return m.ID == mode })
+}
+
+func (t *talk) setMode(engine string, m mode) {
+	if t.modes == nil {
+		t.modes = map[string]mode{}
+	}
+	t.modes[engine] = m
+}
+
+// heard takes the mode an engine worked in. What the user picked for the next
+// message stays.
+func (t *talk) heard(engine, id string) {
+	if !t.modes[engine].next {
+		t.setMode(engine, mode{id: id})
+	}
 }
 
 // settled is what a message of t goes out with. It needs mu.
@@ -343,7 +402,9 @@ func (c *Chat) send(t *talk, text string, attached []File) string {
 	// From its first message on a conversation keeps what it was sent with, also
 	// when the leading engine or a default changes later.
 	t.engine, t.model, t.effort = c.settled(t)
-	message := Message{Conversation: t.kept, Text: text, Files: attached, Engine: t.engine, Model: t.model, Effort: t.effort}
+	allowed := c.modeOf(t, c.engineOf(t))
+	t.setMode(t.engine, mode{id: allowed})
+	message := Message{Conversation: t.kept, Text: text, Files: attached, Engine: t.engine, Model: t.model, Effort: t.effort, Mode: allowed}
 	if c.pointed != nil {
 		message.About, c.pointed = c.pointed.text, nil
 	}
@@ -482,6 +543,10 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			state = "interrupted"
 		}
 		c.finish(t, r, state)
+	case ModeChanged:
+		if event.Mode != "" {
+			t.heard(r.engine, event.Mode)
+		}
 	case ContextFigure:
 		t.fill(event.Facts)
 	case Failed, FailedWithButton:
@@ -709,6 +774,7 @@ func (c *Chat) read(id string) (*talk, error) {
 		t.turns = append(t.turns, c.keptTurn(k))
 		t.engine, t.model, t.effort = k.Engine, k.Model, k.Effort
 		t.chosen, t.leveled = k.Model != "", k.Effort != ""
+		t.heard(k.Engine, k.Mode)
 		t.fill(k.Facts)
 	}
 	return t, nil

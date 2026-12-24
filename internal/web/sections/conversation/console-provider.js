@@ -1,6 +1,6 @@
-// The provider's own functions beside the message box: the model and level of
-// this conversation, the stop button, files, and conversation facts. Every
-// text is written with textContent.
+// The provider's own functions beside the message box: the model, the level and
+// the permission mode of this conversation, the stop button, files, and
+// conversation facts. Every text is written with textContent.
 //
 // board.post(body) and board.attach(conversation, request, file) resolve with
 // the server's answer, board.id() gives a new ID and board.again() waits before
@@ -15,7 +15,7 @@ function createConsoleProvider(composer, board, sent) {
   "use strict";
   const maxFiles = 8, maxBytes = 25 << 20;
   const drawnTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-  const kinds = {model: "Model", level: "Thinking level"};
+  const kinds = {model: "Model", level: "Thinking level", mode: "Permissions"};
   const names = {claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode"};
 
   function make(tag, cls, text) {
@@ -87,7 +87,7 @@ function createConsoleProvider(composer, board, sent) {
   const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, composer.text()));
   const line = button("cp-facts", "", () => open("about", line));
   line.setAttribute("aria-haspopup", "dialog");
-  bar.append(pair, attach, file, line);
+  bar.append(pair, pick.mode, attach, file, line);
   // A phone shows the model and its thinking, and the rest on demand.
   const more = button("cp-more", "⋯", () => {
     const expanded = more.getAttribute("aria-expanded") !== "true";
@@ -350,6 +350,8 @@ function createConsoleProvider(composer, board, sent) {
 
   function chosen(kind) {
     const c = facts?.[kind], now = c?.options?.find(o => o.id === c.current);
+    // A mode has the engine's name for it, or none.
+    if (kind === "mode") return now?.name || "";
     return now?.name || (kind === "model" && globalThis.consoleNames?.modelName(c?.current)) || c?.current || "";
   }
 
@@ -388,7 +390,7 @@ function createConsoleProvider(composer, board, sent) {
 
   function why(kind) {
     const options = offered(kind);
-    const many = {model: "models", level: "thinking levels"}[kind];
+    const many = {model: "models", level: "thinking levels", mode: "permission modes"}[kind];
     if (!options) return "The " + many + " of " + nameOf(looked()) + " are not known yet.";
     if (!options.length) return nameOf(looked()) + " does not offer a choice of " + many + " here.";
     return "";
@@ -567,14 +569,14 @@ function createConsoleProvider(composer, board, sent) {
     // One request at a time. A pick in the meantime goes out next, so that a
     // level and then a model take two clicks and no waiting.
     if (setting) {
-      waiting = {kind, option, conversation};
+      waiting = {kind, option, conversation, provider};
       return draw();
     }
     if (!option.provider && option.id === c.current && c.chosenBy === "owner") return;
     const mine = setting = {kind, conversation, generation: facts?.generation, option: option.id, other: option.provider};
     said.textContent = "";
     draw();
-    const answer = await request({action: kind, value: option.id, ...(option.provider && {provider: option.provider})});
+    const answer = await request({action: kind, value: option.id, ...(option.provider ? {provider: option.provider} : kind === "mode" && {provider})});
     if (disposed || setting !== mine) return;
     if (answer.status !== "done") {
       setting = null;
@@ -601,7 +603,8 @@ function createConsoleProvider(composer, board, sent) {
     }
   }
   // The levels of the model before are not always those of the new one.
-  const optionsOf = next => next.option.provider || facts?.[next.kind]?.options?.some(o => o.id === next.option.id);
+  // Two engines can have modes of one ID.
+  const optionsOf = next => next.kind === "mode" && next.provider !== provider ? false : next.option.provider || facts?.[next.kind]?.options?.some(o => o.id === next.option.id);
   function following() {
     const next = waiting;
     waiting = null;
@@ -734,7 +737,7 @@ function createConsoleProvider(composer, board, sent) {
     const writes = owner && !!input.value.trim() && !files.length;
     const labels = Object.keys(kinds).map(kind => {
       // What is not known takes no room beside the box.
-      const unknown = kind === "model" ? "Model" : chosen(kind) || !facts?.[kind]?.options?.length ? "" : "Thinking";
+      const unknown = kind === "model" ? "Model" : chosen(kind) || !facts?.[kind]?.options?.length ? "" : kind === "mode" ? kinds.mode : "Thinking";
       return [kind, setting?.kind === kind ? "setting…" : chosen(kind) || unknown];
     });
     const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, owner, online, labels, running(), facts?.can?.steer, writes]);

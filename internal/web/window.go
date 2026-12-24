@@ -26,6 +26,7 @@ type (
 	Engine    = sections.Engine
 	Model     = sections.Model
 	Effort    = sections.Effort
+	Mode      = sections.Mode
 	Project   = sections.Project
 	Button    = sections.Button
 )
@@ -44,6 +45,7 @@ const (
 	ContextFigure    = sections.ContextFigure
 	Answered         = sections.Answered
 	Note             = sections.Note
+	ModeChanged      = sections.ModeChanged
 )
 
 // The states of an Activity and of a kept Turn.

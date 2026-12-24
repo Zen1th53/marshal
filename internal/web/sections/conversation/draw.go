@@ -64,6 +64,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"generation": 1, "provider": e.ID,
 		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
 		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": effortOptions(m)},
+		"mode":  c.drawMode(t, e),
 		"can":   fields{"stop": true, "steer": false, "files": true},
 	}
 	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil, "chatBound": true}
@@ -135,6 +136,23 @@ func chosenBy(user bool) string {
 		return "owner"
 	}
 	return "default"
+}
+
+// drawMode shows the permission modes of e, only with the names it gives. Where
+// nothing was chosen the engine's own start mode counts. It needs mu.
+func (c *Chat) drawMode(t *talk, e Engine) fields {
+	current := c.modeOf(t, e)
+	var options []fields // nil while they are not known
+	if e.Modes != nil {
+		options = []fields{}
+	}
+	for _, m := range e.Modes {
+		if current == "" && m.Start {
+			current = m.ID
+		}
+		options = append(options, fields{"id": m.ID, "name": m.Name, "meaning": m.About})
+	}
+	return fields{"current": current, "chosenBy": chosenBy(t.modes[e.ID].next), "options": options}
 }
 
 func modelOptions(e Engine) []fields {

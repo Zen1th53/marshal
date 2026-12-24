@@ -163,8 +163,8 @@ type frame struct {
 	Conversation struct {
 		ID    string
 		Facts struct {
-			Provider     string
-			Model, Level struct {
+			Provider           string
+			Model, Level, Mode struct {
 				Current string
 				Options []struct{ ID string }
 			}

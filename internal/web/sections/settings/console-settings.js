@@ -3,7 +3,7 @@
 // switch; items are switches that can be moved. Every press works at once.
 import {make, press, scene, waiting} from "./console-places.js";
 
-const many = 4; // more options than this stand in a list
+const many = 4; // more options than this stand in a list, and so do those with a line of their own
 const from = {user: "Set by you", project: "Only in this project"};
 
 export function mountConsoleView(slot, board) {
@@ -29,9 +29,9 @@ export function mountConsoleView(slot, board) {
   }
 
   function options(one, part, index) {
-    const group = make("div", "cs-group"), key = one.id + "/" + index;
+    const group = make("div", "cs-group" + (part.about ? " cs-told" : "")), key = one.id + "/" + index;
     if (part.title) group.append(make("span", "cs-glabel", part.title));
-    const chosen = part.options.find(o => o.chosen), long = part.options.length > many;
+    const chosen = part.options.find(o => o.chosen), long = part.options.length > many || !!part.about;
     const box = make("div", "cs-options" + (long ? " cs-list" : ""), null, {role: "radiogroup", "aria-label": part.title || one.title});
     for (const option of part.options) {
       const item = press(option.name, b => {
@@ -39,6 +39,7 @@ export function mountConsoleView(slot, board) {
         open = "";
         return send(b, "set", {id: one.id, option: option.id});
       }, "", {role: "radio", "aria-checked": String(option.chosen), "data-focus": key + "/" + option.name});
+      if (part.about?.[option.id]) item.append(make("small", "cs-about", part.about[option.id]));
       if (!long && option.chosen) item.prepend(make("i", "cs-thumb", null, {"aria-hidden": "true"}));
       item.disabled = !can("set");
       box.append(item);

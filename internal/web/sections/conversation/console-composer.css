@@ -104,7 +104,7 @@
 #console-shell .cp-ring svg { stroke-width:2.4; }
 #console-shell .cp-ring path { stroke:color-mix(in oklab,var(--text) 20%,transparent); }
 #console-shell .cp-ring path + path { stroke:var(--accent); stroke-linecap:butt; stroke-dasharray:1; stroke-dashoffset:var(--rest,1); }
-#console-shell .cp-bar > :is(.cp-pair,.cp-attach) { flex:none; }
+#console-shell .cp-bar > :is(.cp-pair,.cp-pick-mode,.cp-attach) { flex:none; }
 #console-shell .console-compose .cp-attach { order:9; justify-content:center; padding:0; }
 #console-shell .cp-dirty { color:var(--warn); }
 /* A part that has no room goes as a whole, the last one first. What the status

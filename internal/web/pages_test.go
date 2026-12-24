@@ -43,11 +43,14 @@ func TestSettingsPage(t *testing.T) {
 	  {id: "s1", title: "First", kind: "choose", parts: [{title: "", options: [{id: "a", name: "A", chosen: true}, {id: "b", name: "B", chosen: false}]}], default: true, from: "default"},
 	  ...[2, 3, 4, 5].map(n => ({id: "s" + n, title: "Setting " + n, kind: "on-off", parts: [{title: "", options: [{id: "on", name: "On", chosen: false}, {id: "off", name: "Off", chosen: true}]}], default: true})),
 	  {id: "s6", title: "Status line", kind: "items", items: [{id: "x", name: "Model", on: true, earlier: false, later: true}, {id: "y", name: "Effort", on: false, earlier: true, later: false}], default: true},
-	  {id: "changes", title: "File changes", why: "Whether a file is changed freely.", kind: "choose", perProject: true, from: "user", default: false, parts: [{title: "", options: [{id: "free", name: "Free", chosen: false}, {id: "ask", name: "Ask first", chosen: true}]}]}]}]};
+	  {id: "modes", title: "Permissions a new conversation starts with", why: "What the engine asks about.", kind: "choose", perProject: true, from: "user", default: false, parts: [{title: "Claude", about: {"c/plan": "Only plans", "c/default": "Asks each time"}, options: [{id: "c/plan", name: "Plan Mode", chosen: false}, {id: "c/default", name: "Always Ask", chosen: true}]},
+	    {title: "Codex", about: null, options: [{id: "x/read", name: "Read Only", chosen: true}]}]}]}]};
 	  show({settings: one})`)
-	b.says(`slot.textContent`, "File changes", "Ask first", "Set by you")
-	b.run(`press(slot, "Free")`)
-	b.last(`"settings","set"`, `"id":"changes"`, `"option":"free"`)
+	b.says(`slot.textContent`, "Permissions a new conversation starts with", "Always Ask", "Codex", "Read Only", "Set by you")
+	b.run(`press(slot, "Claude: Always Ask")`)
+	b.says(`slot.textContent`, "Asks each time", "Plan ModeOnly plans")
+	b.run(`slot.querySelectorAll("[role=radio]").find(n => n.textContent.startsWith("Plan Mode")).click()`)
+	b.last(`"settings","set"`, `"id":"modes"`, `"option":"c/plan"`)
 	b.run(`press(slot, "Setting 3")`)
 	b.last(`"id":"s3"`, `"option":"on"`)
 	b.run(`press(slot, "Effort")`)
@@ -59,7 +62,7 @@ func TestSettingsPage(t *testing.T) {
 	b.run(`press(slot, "Bring everything back to default"); press(slot, "Yes, bring all back")`)
 	b.last(`"reset"`, `"id":""`)
 	b.run(`const find = slot.querySelector("input"); find.value = "status"; find.oninput(); page.open("s6")`)
-	if got := b.says(`slot.textContent`, "Status line"); strings.Contains(got, "File changes") {
+	if got := b.says(`slot.textContent`, "Status line"); strings.Contains(got, "Permissions") {
 		t.Errorf("the search shows everything: %s", got)
 	}
 	b.calm()

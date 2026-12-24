@@ -862,6 +862,9 @@
       $("console-nav").querySelector(".cn-opener")?.focus();
       edit.click();
     }]);
+    // Marshal's own Auto. An engine's auto mode is one of its permissions.
+    var auto = f.places?.auto;
+    if (auto?.locked) items.push([auto.name, "Soon", () => goSection("auto"), auto.does, true]);
     for (const one of f.places?.work?.functions || []) items.push([one.name, one.ready ? one.does : one.why || one.does, () => goSection("tasks", "function:" + one.id)]);
     var diff = Array.from($("console-attention")?.querySelectorAll("button") || []).find(button =>
       button.textContent === "Open diff" && !button.disabled && button.getClientRects().length);
