@@ -593,23 +593,66 @@ func (view marshalPickerView) hint(arrows string) string {
 	return "Enter keep · " + rest
 }
 
-// A click advances and saves the displayed setting in one step. Keyboard
-// changes still stage both fields until Enter.
+// A click on the model or the effort shows the values first: a second click there
+// saves one. Keyboard changes still stage both fields until Enter.
 func (w *Workspace) clickPickerSetting(ctx context.Context, h boardHit) {
 	if h.id == "" || w.currentMarshalProvider() != h.id {
 		return
 	}
-	w.cycleMarshalOwn(ctx, h.action == 'e')
-	view := w.marshalPickerPaint()
-	if view.own == nil || view.own.note != "" {
+	effort := h.action == 'e'
+	provider := marshalOwnProvider(h.id)
+	own := w.marshalOwn(ctx, provider)
+	if why := own.blocked(); why != "" {
+		w.recordBoardCommandFailure("The Marshal's model and effort are unavailable: " + why)
 		return
 	}
-	if !view.own.changed() {
-		w.setOutput("No different value is available. The model and effort are unchanged.", false)
-		w.marshalPicker.mu.Lock()
-		w.marshalPicker.note = "No different value is available."
-		w.marshalPicker.mu.Unlock()
-		return
+	w.closeMarshalPicker()
+	what := "model"
+	if effort {
+		what = "effort"
 	}
-	w.clickMarshalPicker(ctx, h.id)
+	list := paletteList{title: own.name + " as the Marshal · " + what + " · next chat start", hint: "Click or Enter to save", empty: "no matching " + what}
+	w.palette.OpenList(list, []PaletteAction{{Title: "Looking up models…", Disabled: true}})
+	w.syncMouseMode()
+	loading := w.palette.list
+	load := func(ctx context.Context) {
+		offer, err := askMarshalOffer(ctx, provider)
+		values, now, def := offer.models, own.model, own.modelDefault
+		if effort {
+			values, now, def = offer.effortsFor(firstNonEmpty(own.model, own.prefModel)), own.effort, own.effortDefault
+		}
+		row := func(value, title string) PaletteAction {
+			a := PaletteAction{ID: "own/" + what + "/" + value, Title: title}
+			if value == now {
+				a.Shortcut = "current"
+			}
+			a.Run = func(w *Workspace, ctx context.Context) {
+				change := marshalOwnChange{model: &value, offer: &offer, bindProvider: true}
+				if effort {
+					change = marshalOwnChange{effort: &value, offer: &offer, bindProvider: true}
+				}
+				reply, _, err := w.commitMarshalOwn(ctx, provider, change)
+				w.recordCommandResult("/marshal model", reply, err)
+			}
+			return a
+		}
+		rows := []PaletteAction{row("", "default: "+def)}
+		for _, value := range values {
+			rows = append(rows, row(value, value))
+		}
+		if err != nil {
+			rows = []PaletteAction{{Title: err.Error(), Disabled: true}}
+		}
+		w.postUI(ctx, func() {
+			if w.palette.list == loading {
+				w.palette.SetActions(rows)
+				w.requestRepaint()
+			}
+		})
+	}
+	if w.uiEvents == nil {
+		load(ctx)
+	} else {
+		w.startBackground(ctx, load)
+	}
 }

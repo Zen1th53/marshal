@@ -27,6 +27,7 @@ const (
 	handChoice handAction = "choice" // sets what to id
 	handOutput handAction = "output" // shows more or less of what the call id printed
 	handGoOn   handAction = "go on"  // with the earlier conversation id
+	handWord   handAction = "word"   // of the last line; it sends key
 )
 
 // handSpot is a place of the drawn frame: a row and the columns from from up to
@@ -37,6 +38,36 @@ type handSpot struct {
 	n             int
 	what          string
 	id            control.Ref
+	key           KeyEvent
+}
+
+// handWords are the words of the last line that name a key, and that key.
+var handWords = []struct {
+	text string
+	key  KeyEvent
+}{
+	{"/ commands", KeyEvent{Type: KeyRune, Rune: '/'}},
+	{"@ files", KeyEvent{Type: KeyRune, Rune: '@'}},
+	{"F11 Marshal", KeyEvent{Type: KeyF11}},
+	{"Ctrl+Y copy", KeyEvent{Type: KeyCtrlY}},
+	{"Esc stops the answer", KeyEvent{Type: KeyEsc}},
+}
+
+// wordKey is the key named by the word of the last line that was clicked.
+func (s *handSession) wordKey(event KeyEvent) (KeyEvent, bool) {
+	if event.Type != KeyMouse || event.MouseButton != 0 || event.MouseRelease {
+		return KeyEvent{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.spots {
+		if p.action == handWord && p.row == event.MouseRow-1 && event.MouseColumn-1 >= p.from && event.MouseColumn-1 < p.to {
+			key := p.key
+			key.At = event.At
+			return key, true
+		}
+	}
+	return KeyEvent{}, false
 }
 
 // handPick is the open list of the models, levels or modes; what is empty

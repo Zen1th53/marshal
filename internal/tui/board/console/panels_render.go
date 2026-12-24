@@ -16,6 +16,29 @@ type panelBody struct {
 	lines       []string
 	focus       int
 	opened      int // rows of the opened log line, from focus on
+	places      []PanelPlace
+}
+
+// opens makes the lines from first on a place that opens the row called name.
+func (b *panelBody) opens(first int, name string) {
+	for row := first; row < len(b.lines); row++ {
+		b.places = append(b.places, PanelPlace{Row: row, X1: b.width, Key: "enter", row: name})
+	}
+}
+
+// footPlaces are the words of the last line that name a key: "esc close".
+func (b *panelBody) footPlaces(row int) []PanelPlace {
+	var out []PanelPlace
+	x := 0
+	for _, part := range strings.Split(b.foot, "  ") {
+		key, _, _ := strings.Cut(part, " ")
+		end := x + uniseg.StringWidth(part)
+		if (key == "enter" || key == "esc" || key == "f" || key == "v") && x < b.width {
+			out = append(out, PanelPlace{Row: row, X0: x, X1: min(end, b.width), Key: key})
+		}
+		x = end + 2
+	}
+	return out
 }
 
 func (b *panelBody) paint(s string, t statusTone) string { return b.paintStatus(s, t, false) }
@@ -86,12 +109,14 @@ func (b *panelBody) logRows(l panelLogs) {
 		if len(l.levels) > 0 && b.width >= 10 {
 			level = b.field(e.Level, 6)
 		}
+		first := len(b.lines)
 		text := e.text
 		if e.count > 1 {
 			text += fmt.Sprintf(" %s%d", b.glyph("×", "x"), e.count)
 		}
 		if i != l.cursor || !l.expanded {
 			b.item(i == l.cursor, level, text, tone)
+			b.opens(first, e.ID)
 			continue
 		}
 		indent := 2 + uniseg.StringWidth(level)
@@ -122,6 +147,7 @@ func (b *panelBody) logRows(l panelLogs) {
 			b.row("    no further fields", statusMuted)
 		}
 		b.opened = len(b.lines) - b.focus
+		b.opens(first, e.ID)
 	}
 }
 
@@ -136,6 +162,7 @@ func (b *panelBody) runRows(p *Panels) {
 	}
 	b.foot = "j/k move  enter open  esc close"
 	for i, t := range p.tasks {
+		first := len(b.lines)
 		state := min(15, b.width/3)
 		worker := min(9, b.width/5)
 		tone := statusMuted
@@ -153,6 +180,7 @@ func (b *panelBody) runRows(p *Panels) {
 		b.lines = append(b.lines, b.paint(mark, statusAccent)+b.paint(b.field(t.name, b.width-3-state-worker), name)+
 			b.paint(" "+b.field(t.worker, worker), statusMuted)+b.paint(b.field(t.lane, state), tone))
 		if i != p.task || !p.expand {
+			b.opens(first, t.key())
 			continue
 		}
 		detail := t.detail
@@ -165,6 +193,7 @@ func (b *panelBody) runRows(p *Panels) {
 			}
 		}
 		b.opened = len(b.lines) - b.focus
+		b.opens(first, t.key())
 	}
 }
 
@@ -274,7 +303,7 @@ func (b *panelBody) taskRows(p *Panels, canOpen bool) {
 			}
 			b.row(fmt.Sprintf("%s  %d", state, n), statusBold)
 		}
-		text := t.name
+		first, text := len(b.lines), t.name
 		if t.worker != "" {
 			w := min(b.width/3, uniseg.StringWidth(t.worker))
 			text = b.field(text, b.width-3-w) + " " + b.field(t.worker, w)
@@ -285,6 +314,9 @@ func (b *panelBody) taskRows(p *Panels, canOpen bool) {
 			for _, row := range wrap(timing, b.width-2) {
 				b.row("  "+row, statusMuted)
 			}
+		}
+		if canOpen && t.id != "" {
+			b.opens(first, t.key())
 		}
 	}
 }
@@ -347,6 +379,7 @@ func (p *Panels) Panel(c PanelControls, v StatusView, cols, height int) []string
 	if side {
 		w = min(62, cols*48/100)
 	}
+	p.places = nil
 	b := panelBody{StatusView: v, width: w - 4}
 	if side {
 		b.width++
@@ -374,16 +407,17 @@ func (p *Panels) Panel(c PanelControls, v StatusView, cols, height int) []string
 	case showHost:
 		b.hostRows(p)
 	}
-	extra := 2
-	if b.foot != "" {
-		extra++
+	if !strings.Contains(b.foot, "esc close") {
+		b.foot = strings.TrimSpace(b.foot + "  esc close")
 	}
+	if uniseg.StringWidth(b.foot) > b.width {
+		b.foot = strings.Replace(b.foot, "j/k move  ", "j/k  ", 1)
+	}
+	extra := 3
 	h := min(height, len(b.lines)+extra, max(7, height*68/100))
 	if side {
 		h = height
-		if b.foot != "" {
-			extra++
-		}
+		extra++
 	}
 	room := h - extra
 	start := min(max(0, len(b.lines)-room), max(0, b.focus-room+min(room, 4)))
@@ -418,11 +452,19 @@ func (p *Panels) Panel(c PanelControls, v StatusView, cols, height int) []string
 		}
 		lines = append(lines, left+line+right)
 	}
-	if b.foot != "" {
-		if side {
-			lines = append(lines, left+blank+right)
+	for _, place := range b.places {
+		if at := place.Row - start; at >= 0 && at < room {
+			place.Row = len(lines) - room + at
+			p.places = append(p.places, place)
 		}
-		lines = append(lines, left+b.paint(v.field(b.foot, b.width), statusAccent)+right)
+	}
+	if side {
+		lines = append(lines, left+blank+right)
+	}
+	p.places = append(p.places, b.footPlaces(len(lines))...)
+	lines = append(lines, left+b.paint(v.field(b.foot, b.width), statusAccent)+right)
+	for i := range p.places {
+		p.places[i].X0, p.places[i].X1 = p.places[i].X0+2, p.places[i].X1+2 // the frame
 	}
 	if !side {
 		bottom := strings.Repeat(rule, w-2)

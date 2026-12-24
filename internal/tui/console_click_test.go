@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -56,19 +57,82 @@ func TestClickWorkerSettingsKeys(t *testing.T) {
 	}
 }
 
+// A click on the model or the effort shows the values and saves nothing. The next
+// one there saves the value it stands on.
 func TestClickProviderChoices(t *testing.T) {
 	st, w := marshalOwnWorkspace(t, "claude")
 	w.homeBoard = true
 	w.screen = NewScreen(nil)
-	for _, label := range []string{"o  model", "e  effort"} {
+	for _, c := range [][2]string{{"o  model", " opus  "}, {"e  effort", "high"}} {
 		w.openPickerFor(w.marshalPickerConfig(t.Context(), []pickerCand{{provider: "claude"}}))
-		pressCell(t, w, label, 0)
+		before := marshalOwnStored(t, st, w)
+		pressCell(t, w, c[0], 0)
+		if after := marshalOwnStored(t, st, w); after.MarshalModel != before.MarshalModel || after.MarshalEffort != before.MarshalEffort {
+			t.Fatalf("%s: the first click saved %q %q", c[0], after.MarshalModel, after.MarshalEffort)
+		}
+		if !w.palette.IsOpen() || w.marshalPickerOpen() {
+			t.Fatalf("%s: no list of values", c[0])
+		}
+		pressCell(t, w, c[1], 0)
 		if !strings.Contains(w.GetUIState().LastOutput, "next start") {
 			t.Fatal(w.GetUIState().LastOutput)
 		}
 	}
-	if got := marshalOwnStored(t, st, w); got.MarshalModel != "fable" || got.MarshalEffort != "low" {
+	if got := marshalOwnStored(t, st, w); got.MarshalModel != "opus" || got.MarshalEffort != "high" {
 		t.Fatal(got.MarshalModel, got.MarshalEffort)
+	}
+}
+
+// A row that cannot be changed says why, telemetry takes one of two answers, and
+// the list is there again after a value was saved.
+func TestClickEverySettingAnswers(t *testing.T) {
+	_, w := marshalOwnWorkspace(t, "claude")
+	w.screen, w.homeBoard = NewScreen(nil), true
+	w.refreshBoardSettings(t.Context())
+	mountPanelConsole(t, w, "owner")
+	w.endOpening()
+	old := setTelemetry
+	var set []bool
+	setTelemetry = func(_ context.Context, _ string, on bool) error { set = append(set, on); return nil }
+	t.Cleanup(func() { setTelemetry = old })
+	w.settingsAgain(t.Context(), "", "")
+	for _, a := range w.palette.filtered {
+		if a.Disabled && a.Reason == "" {
+			t.Errorf("the row %s says nothing", a.Title)
+		}
+	}
+	list := func(rows ...settingscatalog.Row) { w.palette.OpenList(settingsList, settingRows(rows, nil)) }
+	list(settingscatalog.Row{Key: "role-turn-timeout", Effective: "15m", LockedReason: "set before the start"})
+	pressCell(t, w, "role-turn-timeout", 0)
+	if frame := waitingFrame(w, 140, 40); w.palette.list == nil || w.palette.list.said != "Locked: set before the start." || !strings.Contains(frame, "Locked: set before the start.") {
+		t.Fatalf("no reason:\n%s", frame)
+	}
+	list(settingscatalog.Row{Key: "telemetry", Effective: "true", Applies: "this launch"})
+	pressCell(t, w, "telemetry", 0)
+	if len(set) != 0 {
+		t.Fatal("the first click changed the choice")
+	}
+	pressCell(t, w, "off", 0)
+	if len(set) != 1 || set[0] || !w.palette.IsOpen() || !strings.Contains(waitingFrame(w, 140, 40), "Usage counts are off.") {
+		t.Fatalf("set %v:\n%s", set, waitingFrame(w, 140, 40))
+	}
+	list(settingscatalog.Row{Key: "rework-limit", Effective: "2", Applies: "next goal"})
+	pressCell(t, w, "rework-limit", 0)
+	pressCell(t, w, "3", 0)
+	if !w.palette.IsOpen() || w.palette.filtered[w.palette.Selected()].ID != "settings/rework-limit" || w.palette.list.said == "" {
+		t.Fatalf("the list is gone:\n%s", waitingFrame(w, 140, 40))
+	}
+}
+
+// While Auto is locked the list of the work modes shows it with its reason.
+func TestClickTheLockedAutoOfTheWorkModes(t *testing.T) {
+	lockAuto(t)
+	w := consoleStatusWorkspace(t)
+	mountPanelConsole(t, w, "owner")
+	w.openSettingValues(t.Context(), settingscatalog.Row{Key: "work-mode", Effective: "manual", Applies: "next goal"}, "Work mode")
+	pressCell(t, w, "Auto · Soon", 0)
+	if !w.palette.IsOpen() || !strings.Contains(waitingFrame(w, 140, 40), "Auto is locked in this version") {
+		t.Fatalf("no reason:\n%s", waitingFrame(w, 140, 40))
 	}
 }
 
@@ -135,7 +199,7 @@ func TestClickComposerMenus(t *testing.T) {
 	options := func(label string) control.Choices {
 		return control.Choices{Current: "first", Options: []control.Choice{{ID: "first"}, {ID: "second", Name: label}}}
 	}
-	w, h, _ := offeredComposer(t, control.SessionFacts{Provider: "claude", Model: options("New model"), Mode: options("New mode"), Level: options("New level")})
+	w, h, _ := offeredComposer(t, control.SessionFacts{Provider: "claude", Model: options("New model"), Mode: options("Other mode"), Level: options("New level")})
 	chooseWorkModeForTest(t, w)
 	w.refreshBoardSettings(t.Context())
 	w.screen, w.homeBoard = NewScreen(nil), true
@@ -144,7 +208,7 @@ func TestClickComposerMenus(t *testing.T) {
 	w.focusNativeChat(true)
 	for i, key := range []KeyType{KeyAltP, KeyShiftTab, KeyAltM} {
 		w.handleTerminalKey(t.Context(), KeyEvent{Type: key})
-		label := []string{"New model", "New level", "New mode"}[i]
+		label := []string{"New model", "New level", "Other mode"}[i]
 		pressCell(t, w, label, 35)
 		if !strings.Contains(composerText(w), label) {
 			t.Fatal(label, composerText(w))

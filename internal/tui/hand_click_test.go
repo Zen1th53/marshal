@@ -183,3 +183,30 @@ func TestBareCommandOpensTheList(t *testing.T) {
 		t.Fatalf("the host was asked for %+v and %d more", got, len(client.did))
 	}
 }
+
+// The words of the last line do what they name, while no text is in the box.
+func TestClickTheLastLineOfAnOwnConversation(t *testing.T) {
+	s, client := clickSession(t)
+	s.view.SetFocused(true)
+	clickOn(t, s, 120, "/ commands", 0)
+	if s.view.Text() != "/" {
+		t.Fatalf("draft %q", s.view.Text())
+	}
+	s.view.Clear()
+	clickOn(t, s, 120, "@ files", 0)
+	if s.view.Text() != "@" {
+		t.Fatalf("draft %q", s.view.Text())
+	}
+	s.view.Clear()
+	clickOn(t, s, 120, "Ctrl+Y copy", 0)
+	if got := strings.Join(s.screen(120), "\n"); !strings.Contains(got, "Nothing to copy yet.") {
+		t.Fatalf("no answer to the copy:\n%s", got)
+	}
+	s.turn = "turn"
+	clickOn(t, s, 120, "Esc stops the answer", 0)
+	client.next(t)
+	clickOn(t, s, 120, "F11 Marshal", 0)
+	if s.w.handShown() != nil {
+		t.Fatal("the conversation is still shown")
+	}
+}

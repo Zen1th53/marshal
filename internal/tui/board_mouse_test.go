@@ -49,8 +49,8 @@ func TestBoardMouseActionHit(t *testing.T) {
 	}
 }
 
-// The palette is drawn over the Board, so it keeps the mouse; the diff viewer
-// owns the whole screen and takes it.
+// The palette is drawn over the Board, so it keeps the mouse; so does the diff
+// viewer, whose own words take a click.
 func TestBoardMouseModeWithPalette(t *testing.T) {
 	w, _ := boardWorkspace(t)
 	defer w.Close()
@@ -60,8 +60,8 @@ func TestBoardMouseModeWithPalette(t *testing.T) {
 	}
 	w.palette.Close()
 	w.diffViewer.OpenRaw("task changes", "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n")
-	if w.boardMouseWanted() {
-		t.Fatal("the diff viewer did not turn the Board's mouse off")
+	if !w.boardMouseWanted() {
+		t.Fatal("the diff viewer turned the mouse off")
 	}
 }
 

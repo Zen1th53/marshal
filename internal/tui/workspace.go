@@ -1165,7 +1165,7 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 }
 
 // stopAskNote is the question the Board's first Ctrl+X asks.
-const stopAskNote = "Stop running work? Press Ctrl+X again in a moment. Worktrees, branches and hand-ins stay."
+const stopAskNote = "Stop running work? " + yesNoWords + " Press Ctrl+X again in a moment. Worktrees, branches and hand-ins stay."
 
 // stopAskWindow is how long the Ctrl+X question waits for its answer; after
 // it a Ctrl+X asks again.
@@ -1414,8 +1414,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
-	// A click answers it with "keep" too, and then does what it clicks.
-	if event.Type == KeyMouse && !event.MouseRelease && event.MouseButton&32 == 0 {
+	// A click elsewhere answers it with "keep" too, and then does what it clicks.
+	// One on the text of the question, or the second of a double-click that asked,
+	// does not.
+	if event.Type == KeyMouse && !event.MouseRelease && event.MouseButton&32 == 0 &&
+		!w.boardHits.beside("stop:", event.MouseRow-1) && (event.At.IsZero() || event.At.Sub(w.stopAskArm.at) >= handCardSettles) {
 		w.stopAsk.Store(false)
 	}
 
@@ -3044,6 +3047,7 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 		if vitals != "" {
 			lines = append([]string{vitals}, lines...)
 		}
+		w.boardHits.set(diffHits(lines))
 		return lines, rows, 1
 	}
 
