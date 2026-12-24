@@ -72,7 +72,7 @@ func (h *Head) StartWith(start func(program string, args []string, folder string
 func (h *Head) keeper() *adapters.Keeper {
 	return &adapters.Keeper{Folder: h.needs.AdapterFolder, Env: os.Environ(),
 		Run: func(ctx context.Context, program string, args []string, folder string, env []string, line func(string)) error {
-			return process.Run(ctx, process.Order{Program: program, Args: args, Folder: folder, Env: env, Errors: true}, line)
+			return process.Run(ctx, process.Order{Program: program, Args: args, Folder: folder, Env: env, Errors: true, Book: h.running()}, line)
 		}}
 }
 
@@ -345,9 +345,9 @@ func (h *Head) Send(ctx context.Context, s Session, m Message) <-chan Event {
 				return
 			}
 		case session.Failed:
-			h.usedUp(one.who, e.Limit)
+			h.usedUp(one.who, e.Limit, e.Facts.ModelID)
 		case session.Finished: // so there was room
-			h.answers(one.who)
+			h.answers(one.who, e.Facts.ModelID)
 		}
 		q.put(event(e, one.who))
 	})

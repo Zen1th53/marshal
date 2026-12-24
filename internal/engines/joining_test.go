@@ -58,6 +58,7 @@ func TestToolTitle(t *testing.T) {
 		{"claude", ourTitles, func(f *fake) { // the input comes field by field
 			f.update("tool_call", claude("c1", "marshal_notes", "remember", object{}))
 			f.update("tool_call_update", object{"toolCallId": "c1", "rawInput": object{"kind": "fact"}})
+			f.update("tool_call_update", object{"toolCallId": "c1", "rawInput": object{"title": "Schedule"}})
 			f.update("tool_call_update", object{"toolCallId": "c1", "rawInput": whole})
 			done(f, "c1")
 			f.update("tool_call", claude("c2", "others", "remember", whole))

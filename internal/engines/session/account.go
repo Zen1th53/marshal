@@ -152,3 +152,15 @@ func (s *Session) SignIn(ctx context.Context) error {
 	}
 	return &Problem{Text: s.kind.title + " ended before the sign-in was finished.", Adapter: true}
 }
+
+// Group is the group of models of an engine that share one limit with a model. It is ""
+// when the engine has no such groups, or the model is not known.
+func Group(engine, model string) string {
+	if of := kinds[engine].group; of != nil {
+		return of(model)
+	}
+	return ""
+}
+
+// Groups are the groups that every account of an engine has; mostly there are none.
+func Groups(engine string) []string { return kinds[engine].groups }

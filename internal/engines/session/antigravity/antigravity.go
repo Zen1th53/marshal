@@ -4,7 +4,15 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/engines/session/antigravity/groups"
 )
+
+// UsualGroups are the groups of models with a limit of their own.
+var UsualGroups = groups.Usual
+
+// Group is the group whose limit a model uses, or "".
+func Group(model string) string { return groups.Of(model) }
 
 const (
 	Title = "Antigravity"
