@@ -1,0 +1,3 @@
+module github.com/Zen1th53/marshal
+
+go 1.26.12
