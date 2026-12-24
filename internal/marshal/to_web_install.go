@@ -14,7 +14,7 @@ func (r *root) installOfWeb() web.InstallNeeds {
 	return web.InstallNeeds{
 		Version: version,
 		FirstUse: func(ctx context.Context) []web.Check {
-			return convert(r.install.FirstUse(ctx, r.opened.Folder), func(c install.Check) web.Check {
+			return convert(r.checks(ctx), func(c install.Check) web.Check {
 				out := web.Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence}
 				if c.Button != nil {
 					out.Button = web.InstallButton{Label: c.Button.Label, Web: c.Button.Web, Step: string(c.Button.Step)}

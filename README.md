@@ -5,11 +5,10 @@ window and in a terminal window. This branch holds Marshal rebuilt as a strict
 tree: one root, branches that only go downward, one folder for each node.
 
 All ten branches are connected in the root. A message goes from either window to
-an engine, the reply streams back, and the conversation is kept. A new
-conversation starts with the engine, model and effort of the settings, and the
-engine gets Marshal's own tools for the project's memory and for finding places in
-the code. This was tested with a played engine only. The windows cannot show the
-settings, the map, the memories, the workers and the updates yet.
+Claude Code, Codex or Antigravity, the reply streams back into both windows, and
+the conversation is kept. Settings, plans, workers, reviews, merges, memories, the
+map of the project, logs, updates and reports are in the windows, each by a click.
+The automatic tests use a played engine only.
 
 Build and check (Go 1.26.12 or newer):
 
@@ -17,6 +16,19 @@ Build and check (Go 1.26.12 or newer):
     go vet ./...
     go run ./tools/treecheck
     go test ./...
+
+Build the two programs, for macOS (arm64) and Linux (amd64), into `bin/`, with
+version, commit and date in them:
+
+    ./build.sh
+
+It runs this line for each of them (`$setup` is
+`github.com/Zen1th53/marshal/internal/install/setup`):
+
+    go build -ldflags "-X $setup.version=1.1.0-tree -X $setup.commit=$(git rev-parse HEAD) -X $setup.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o <file> ./cmd/marshal
+
+A version with a dash in it is a trial build: it sends no reports and does not
+update itself.
 
 Look at the tree:
 

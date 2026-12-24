@@ -20,6 +20,15 @@ func (r *root) needsOfWeb() web.Needs {
 		Map:          r.mapOfWeb(),
 		Memory:       r.memoryOfWeb(),
 		Install:      r.installOfWeb(),
+		Browsers: web.Browsers{
+			Kept: func() ([]byte, error) {
+				p, _, err := r.opened.Get("web", "browsers")
+				return p.Bytes, err
+			},
+			Keep: func(data []byte) error {
+				return r.opened.Put(project.Record{Kind: "web", Key: "browsers", Bytes: data})
+			},
+		},
 		Logs: web.LogsNeeds{LastLines: func(n int) ([]web.LogLine, error) {
 			lines, err := r.opened.LastLines(n)
 			return convert(lines, func(l project.Line) web.LogLine { return web.LogLine{Time: l.Time, Text: l.Text, Kind: l.Kind} }), err
@@ -33,7 +42,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			return relay(r.take(ctx, conversation.Message{
 				Conversation: m.Conversation, Text: m.Text, About: m.About,
 				Files:  convert(m.Files, func(f web.File) conversation.File { return conversation.File{Path: f.Path, Name: f.Name} }),
-				Engine: m.Engine, Model: m.Model, Effort: m.Effort,
+				Engine: fromWebEngineID(m.Engine), Model: m.Model, Effort: m.Effort,
 			}), toWebEvent)
 		},
 		Answer: r.conversation.Answer,
@@ -47,12 +56,12 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		},
 		Start: func() (engine, model, effort string) {
 			start := r.start()
-			return start.Engine, start.Model, start.Effort
+			return toWebEngineID(start.Engine), start.Model, start.Effort
 		},
 		Conversations: func() ([]web.Summary, error) {
 			all, err := r.conversations()
 			return convert(all, func(s conversation.Summary) web.Summary {
-				return web.Summary{ID: s.ID, Title: webTitle(s.ID, s.Title), Last: s.Last}
+				return web.Summary{ID: s.ID, Title: s.Title, Last: s.Last, Note: earlierNote(s.ID), ReadOnly: isEarlier(s.ID)}
 			}), err
 		},
 		Open: func(id string) ([]web.Turn, error) {
@@ -62,7 +71,8 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		Find: func(text string) ([]web.Found, error) {
 			all, err := r.find(text)
 			return convert(all, func(f conversation.Found) web.Found {
-				return web.Found{Conversation: f.Conversation, Title: webTitle(f.Conversation, f.Title), Excerpt: f.Excerpt}
+				return web.Found{Conversation: f.Conversation, Title: f.Title, Excerpt: f.Excerpt,
+					Note: earlierNote(f.Conversation), ReadOnly: isEarlier(f.Conversation)}
 			}), err
 		},
 		Rename: r.rename,
@@ -74,19 +84,28 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		Project: func() (web.Project, error) {
 			return web.Project{Name: r.opened.Name, Folder: r.opened.Folder}, nil
 		},
+		Notices: func() []string { return r.notices(context.Background()) },
 	}
 }
 
-// webTitle marks an earlier conversation: the Web window has no other place for it.
-func webTitle(id, title string) string {
-	if isEarlier(id) {
-		return title + " (earlier version)"
+// The Web page knows Antigravity as "agy".
+
+func toWebEngineID(id string) string {
+	if id == "antigravity" {
+		return "agy"
 	}
-	return title
+	return id
+}
+
+func fromWebEngineID(id string) string {
+	if id == "agy" {
+		return "antigravity"
+	}
+	return id
 }
 
 func toWebEngine(o offer) web.Engine {
-	return web.Engine{ID: o.engine.Name, Model: o.models.Usual, Models: convert(o.models.List, func(m engines.Model) web.Model {
+	return web.Engine{ID: toWebEngineID(o.engine.Name), Model: o.models.Usual, Models: convert(o.models.List, func(m engines.Model) web.Model {
 		return web.Model{ID: m.ID, Name: m.Name, Meaning: m.About, Effort: m.UsualEffort,
 			Efforts: convert(m.Efforts, func(e engines.Effort) web.Effort { return web.Effort{ID: e.ID, Name: e.Name} })}
 	})}
@@ -146,7 +165,7 @@ func toWebActivity(a conversation.Activity) web.Activity {
 
 func toWebQuestion(q conversation.Question) web.Question {
 	return web.Question{ID: q.ID, Text: q.Text, Answer: q.Answer,
-		Choices: convert(q.Choices, func(c conversation.Choice) web.Choice { return web.Choice{ID: c.ID, Label: c.Label} })}
+		Choices: convert(q.Choices, func(c conversation.Choice) web.Choice { return web.Choice(c) })}
 }
 
 func toWebFacts(f conversation.Facts) web.Facts {
@@ -158,7 +177,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 	return web.Turn{
 		ID: t.ID, Text: t.Text,
 		Files:  convert(t.Files, func(f conversation.File) web.File { return web.File{Path: f.Path, Name: f.Name} }),
-		Engine: t.Engine, Model: t.Model, Effort: t.Effort,
+		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort,
 		Reply: append(convert(t.Notes, func(note string) web.Part { return web.Part{Note: note} }), convert(t.Reply, toWebPart)...),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts),
 	}

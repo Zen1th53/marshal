@@ -1,0 +1,159 @@
+package marshal
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/web"
+)
+
+// A second Web window, which shares nothing with the first but the root, gets the
+// reply of a turn that the first one started, and can answer its question. The
+// terminal window hears of the same turn.
+func TestAnotherWindowFollows(t *testing.T) {
+	r, _ := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	p, f := startPage(t, r)
+	p.say(f, "Begin")
+	f = p.until("the first reply", ended(1))
+
+	window, err := r.web.Serve(0, r.needsOfWeb())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer window.Close()
+	other := visitWindow(t, window)
+	g := other.until("an empty page", func(f frame) bool { return f.Conversation.ID != "" })
+	other.conversation(g, "resume", other.conversation(g, "sessions", "").Sessions[0].ID)
+	other.until("the first reply in the other window", ended(1))
+	news := r.needsOfTerminal(nil).News(t.Context())
+
+	p.say(f, "Please ask")
+	g = other.until("the question in the other window", func(f frame) bool { return len(f.Thread.Turns) == 2 && f.Decision != nil })
+	yes := g.Decision.Choices[0]
+	other.act(g, "choice:"+yes.ID+"/"+yes.Value, map[string]any{"action": "decide", "choice": yes.ID, "value": yes.Value, "cardRevision": g.Decision.Revision, "planDigest": ""})
+	for name, one := range map[string]*page{"first": p, "other": other} {
+		last := one.until("the reply in the "+name+" window", ended(2)).Thread.Turns[1]
+		text := ""
+		for _, b := range last.Blocks {
+			if b.Kind == "text" {
+				text += b.Text
+			}
+		}
+		if last.Prompt != "Please ask" || text != "You chose y.All done." {
+			t.Fatalf("not the reply in the %s window: %+v", name, last)
+		}
+	}
+	for _, kind := range []terminal.NewsKind{terminal.ReplyBegan, terminal.ReplyAsks, terminal.ReplyGoesOn, terminal.ReplyEnded} {
+		if n := next(t, news); n.Kind != kind || n.Conversation == "" {
+			t.Fatalf("the terminal window hears %+v, not %v", n, kind)
+		}
+	}
+}
+
+// A browser that had the page is known again after a restart, at the same address.
+func TestPageOpensAgain(t *testing.T) {
+	folder, state := t.TempDir(), t.TempDir()
+	r, _ := begin(t, folder, state)
+	base := visit(t, r).base
+	r.close()
+	r, _ = begin(t, folder, state)
+	defer r.close()
+	if again := visit(t, r).base; again != base {
+		t.Fatalf("the page was at %s and is at %s now", base, again)
+	}
+}
+
+// A build and its merge stand in Logs, and the merged task is not offered again.
+// This test starts git, and only git, in a temporary folder of its own.
+func TestBuildAndMergeAreLogged(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("there is no git here")
+	}
+	folder := t.TempDir()
+	r, _ := begin(t, folder, t.TempDir())
+	defer r.close()
+	t.Setenv("PATH", filepath.Dir(git))
+	for _, who := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+who+"_NAME", "Test")
+		t.Setenv("GIT_"+who+"_EMAIL", "test@example.org")
+	}
+	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"commit", "-q", "-m", "Begin"}} {
+		cmd := exec.Command(git, args...)
+		cmd.Dir = folder
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+
+	p := visit(t, r)
+	c := r.needsOfTerminal(nil).Work
+	if _, err := c.SaveTasks("Task: Make the file\nDo: Write made.txt\nDone: It is there\n"); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := c.Tasks()
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("not one task: %+v %v", tasks, err)
+	}
+	for _, take := range []bool{false, true} {
+		var last terminal.Event
+		for last = range c.Build(t.Context(), tasks[0], terminal.Choice{}) {
+		}
+		if last.Kind != terminal.Finished || last.Stopped {
+			t.Fatalf("not built: %+v", last)
+		}
+		deliver := c.Decline
+		if take {
+			deliver = c.Accept
+		}
+		if d, err := deliver(t.Context(), last.Job); err != nil || take != (d.Into == "main") {
+			t.Fatalf("not delivered: %+v %v", d, err)
+		}
+		if left, err := c.Tasks(); err != nil || take != (len(left) == 0) {
+			t.Fatalf("not the tasks to build: %+v %v", left, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(folder, "made.txt")); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"The work of a build was merged.", "Build finished.", "Build started.",
+		"The work of a build was declined.", "Build finished.", "Build started."}
+	p.until("the lines in Logs", func(f frame) bool {
+		var texts []string
+		for _, l := range f.Activity {
+			texts = append(texts, l.Text)
+		}
+		return slices.Equal(texts, want)
+	})
+}
+
+// What the root writes for the windows in words of its own.
+func TestWords(t *testing.T) {
+	for title, want := range map[string]string{
+		"marshal-memory: memory_remember":   "Remember",
+		"mcp_marshal-memory_memory_recall":  "Look in memory",
+		"marshal-memory: something_else":    "marshal-memory: something_else",
+		"Run go test ./...":                 "Run go test ./...",
+		"marshal-lookup: project_overview":  "marshal-lookup: project_overview",
+		"other: marshal-memory: memory_all": "other: marshal-memory: memory_all",
+	} {
+		if got := titled(title); got != want {
+			t.Errorf("%q became %q", title, got)
+		}
+	}
+	if got := limitWords([]engines.Limit{{Title: "Codex", Name: "5h limit", Used: 42}, {Title: "Codex", Name: "weekly limit", Used: 104}}); got != "Codex 5h limit 58% left · Codex weekly limit 0% left" {
+		t.Errorf("not the limits: %q", got)
+	}
+	if e := toWebEngine(offer{engine: engines.Engine{Name: "antigravity"}}); e.ID != "agy" || fromWebWith(web.WorkWith{Engine: e.ID}).Engine != "antigravity" {
+		t.Errorf("not the page's name of Antigravity: %+v", e)
+	}
+}

@@ -53,7 +53,9 @@ func toMapEvent(e engines.Event) architecture.Event {
 	case engines.KindQuestion:
 		return architecture.Event{Kind: architecture.KindQuestion, Question: architecture.Question{
 			ID: e.Question.ID, Text: e.Question.Text,
-			Choices: convert(e.Question.Choices, func(c engines.Choice) architecture.Choice { return architecture.Choice(c) })}}
+			Choices: convert(e.Question.Choices, func(c engines.Choice) architecture.Choice {
+				return architecture.Choice{ID: c.ID, Label: c.Label}
+			})}}
 	case engines.KindFinished:
 		return architecture.Event{Kind: architecture.KindFinished, Finished: architecture.Finished{
 			Engine: e.Finished.Engine, Model: e.Finished.Model,

@@ -1,11 +1,11 @@
 package marshal
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -27,7 +27,7 @@ type earlier struct {
 
 	mu    sync.Mutex
 	all   []conversation.Summary
-	notes []string // not told in a reply yet
+	notes []string // sentences about it for the user
 }
 
 // readEarlier reads what is there, once, and settles the mode with the work branch.
@@ -53,13 +53,19 @@ func (r *root) readEarlier() {
 	})
 }
 
-// notesOnce gives the sentences for the user to the first reply that asks.
-func (e *earlier) notesOnce() []string {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	notes := e.notes
-	e.notes = nil
-	return notes
+// notices are the sentences for the user, once they are known. Each window asks
+// for them once; ctx is that window's.
+func (r *root) notices(ctx context.Context) []string {
+	select {
+	case <-r.before.read:
+	case <-r.leaves:
+		return nil
+	case <-ctx.Done():
+		return nil
+	}
+	r.before.mu.Lock()
+	defer r.before.mu.Unlock()
+	return slices.Clone(r.before.notes)
 }
 
 func (e *earlier) conversations() []conversation.Summary {
@@ -69,6 +75,14 @@ func (e *earlier) conversations() []conversation.Summary {
 }
 
 func isEarlier(id string) bool { return strings.HasPrefix(id, earlierMark) }
+
+// earlierNote is the word beside an earlier conversation in both windows.
+func earlierNote(id string) string {
+	if isEarlier(id) {
+		return "earlier version"
+	}
+	return ""
+}
 
 // conversations lists the present and the earlier conversations, the last used first.
 func (r *root) conversations() ([]conversation.Summary, error) {
@@ -89,11 +103,23 @@ func (r *root) find(text string) ([]conversation.Found, error) {
 	return found, err
 }
 
-// turns are the turns of a present or an earlier conversation, oldest first.
+// turns are the turns of a present or an earlier conversation, oldest first, with
+// those that a present one went on from.
 func (r *root) turns(id string) ([]conversation.Turn, error) {
 	if !isEarlier(id) {
 		c, err := r.conversation.Open(id)
-		return c.Turns, err
+		if len(c.Turns) == 0 || len(c.Turns[0].Before) == 0 {
+			return c.Turns, err
+		}
+		// They get no ID, like those of an earlier conversation: the Web window
+		// tells by it that it has them already.
+		return append(convert(c.Turns[0].Before, func(s conversation.Said) conversation.Turn {
+			t := conversation.Turn{Text: s.User, State: conversation.TurnFinished}
+			if s.Reply != "" {
+				t.Reply = []conversation.Part{{Text: s.Reply}}
+			}
+			return t
+		}), c.Turns...), err
 	}
 	said, err := r.opened.EarlierTurns(strings.TrimPrefix(id, earlierMark))
 	var turns []conversation.Turn
@@ -136,34 +162,12 @@ func (r *root) goingOn(m conversation.Message) (conversation.Message, error) {
 		return m, err
 	}
 	m.Conversation = ""
-	m.About = strings.TrimSpace(saidBefore(turns) + "\n\n" + m.About)
-	return m, nil
-}
-
-// toldAtMost is how many bytes of an earlier conversation an engine is told.
-const toldAtMost = 24_000
-
-// saidBefore writes the turns down, oldest first. When they are too long, the
-// older ones are left out.
-func saidBefore(turns []conversation.Turn) string {
-	var blocks []string
-	for _, t := range turns {
-		if t.Text != "" {
-			blocks = append(blocks, "The user said:\n"+t.Text)
-		}
+	m.Before = convert(turns, func(t conversation.Turn) conversation.Said {
+		var said []string
 		for _, p := range t.Reply {
-			blocks = append(blocks, "The Marshal replied:\n"+p.Text)
+			said = append(said, p.Text)
 		}
-	}
-	if len(blocks) == 0 {
-		return ""
-	}
-	text, head := strings.Join(blocks, "\n\n"), "This goes on from a conversation with an earlier version of Marshal. What was said there, oldest first:\n\n"
-	if cut := len(text) - toldAtMost; cut > 0 {
-		for !utf8.RuneStart(text[cut]) {
-			cut++
-		}
-		text, head = text[cut:], head+"[The beginning was left out here.]\n\n"
-	}
-	return head + text
+		return conversation.Said{User: t.Text, Reply: strings.Join(said, "\n\n")}
+	})
+	return m, nil
 }

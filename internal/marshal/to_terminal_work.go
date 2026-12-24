@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"context"
+	"slices"
 
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/work"
@@ -18,12 +19,14 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Prepare: r.work.Prepare,
 		Plan: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.work.Plan(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c),
+			return relay(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c),
 				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}), toTerminalWorkEvent)
 		},
 		Tasks: func() ([]terminal.Task, error) {
-			all, err := r.work.Tasks()
-			return convert(all, toTerminalTask), err
+			all, err := r.work.TaskList()
+			// This window offers Build at everything it lists, so what is merged stays out.
+			all = slices.DeleteFunc(all, func(p work.Planned) bool { return p.State == work.TaskDone })
+			return convert(all, func(p work.Planned) terminal.Task { return toTerminalTask(p.Task) }), err
 		},
 		TasksText: r.work.TasksText,
 		SaveTasks: func(text string) ([]terminal.Task, error) {
@@ -31,10 +34,10 @@ func (r *root) workOfTerminal() terminal.Work {
 			return convert(all, toTerminalTask), err
 		},
 		Build: func(ctx context.Context, t terminal.Task, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.work.Build(ctx, work.BuildOrder{Task: work.Task(t), Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+			return relay(r.build(ctx, work.BuildOrder{Task: work.Task(t), Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
 		},
 		Review: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.work.Review(ctx, work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
 		},
 		Runs: func() ([]terminal.Run, error) {
 			all, err := r.work.Runs()
@@ -55,11 +58,11 @@ func (r *root) workOfTerminal() terminal.Work {
 			})}, err
 		},
 		Accept: func(ctx context.Context, run string) (terminal.Delivery, error) {
-			d, err := r.work.Accept(ctx, run)
+			d, err := r.accept(ctx, run)
 			return terminal.Delivery(d), err
 		},
 		Decline: func(ctx context.Context, run string) (terminal.Delivery, error) {
-			d, err := r.work.Decline(ctx, run)
+			d, err := r.decline(ctx, run)
 			return terminal.Delivery(d), err
 		},
 		StopJob:   r.work.Stop,

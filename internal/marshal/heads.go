@@ -38,6 +38,7 @@ type engineBranch interface {
 	Answer(s engines.Session, question, choice string) *engines.Failure
 	Cancel(s engines.Session)
 	Close(s engines.Session) *engines.Failure
+	Limits(ctx context.Context) []engines.Limit
 	Stop()
 }
 

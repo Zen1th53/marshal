@@ -25,7 +25,7 @@ func (r *root) mapOfWeb() web.MapNeeds {
 	return web.MapNeeds{
 		Indexed: m.Indexed,
 		Index: func(ctx context.Context) <-chan web.IndexLine {
-			return relay(m.Index(ctx), func(p architecture.Progress) web.IndexLine { return web.IndexLine(p) })
+			return relay(r.index(ctx), func(p architecture.Progress) web.IndexLine { return web.IndexLine(p) })
 		},
 		Show: func(l web.MapLook) (web.Drawing, error) {
 			d, err := m.Show(architecture.Look(l))
@@ -38,7 +38,7 @@ func (r *root) mapOfWeb() web.MapNeeds {
 			}), webMapError(err)
 		},
 		Create: func(ctx context.Context, wish string) <-chan web.MapEvent {
-			return relay(m.Create(ctx, wish), toWebMapEvent)
+			return relay(r.drawMap(ctx, wish), toWebMapEvent)
 		},
 		Answer: m.Answer,
 		Accept: func(revision int, digest string) error { return webMapError(m.Accept(revision, digest)) },

@@ -2,6 +2,8 @@ package marshal
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -39,6 +41,13 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		AnswerIn: func(_ context.Context, conversation, question, choice string) error {
 			return r.conversation.Answer(conversation, question, choice)
 		},
+		News: func(ctx context.Context) <-chan terminal.News {
+			return relayUntil(ctx, r.conversation.Watch(ctx), func(n conversation.News) terminal.News {
+				return terminal.News{Conversation: n.Conversation, Kind: toTerminalNews[n.Kind]}
+			})
+		},
+		Notices: r.notices,
+		Limits:  func(ctx context.Context) string { return limitWords(r.engines.Limits(ctx)) },
 		Press: func(_ context.Context, b terminal.Button) string {
 			if browse == nil || browse(b.Does) != nil {
 				return "The page is at " + b.Does
@@ -86,11 +95,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 // stands; one that was found in several places comes once.
 func (r *root) conversationsOfTerminal(find string) ([]terminal.Conversation, error) {
 	row := func(id, title string, last time.Time) terminal.Conversation {
-		out := terminal.Conversation{ID: id, Title: title, At: last}
-		if isEarlier(id) {
-			out.Note = "earlier version"
-		}
-		return out
+		return terminal.Conversation{ID: id, Title: title, At: last, Note: earlierNote(id)}
 	}
 	if find == "" {
 		all, err := r.conversations()
@@ -106,6 +111,13 @@ func (r *root) conversationsOfTerminal(find string) ([]terminal.Conversation, er
 		}
 	}
 	return out, err
+}
+
+// limitWords says what is left of each limit: "Codex 5h limit 58% left".
+func limitWords(all []engines.Limit) string {
+	return strings.Join(convert(all, func(l engines.Limit) string {
+		return fmt.Sprintf("%s %s %.0f%% left", l.Title, l.Name, max(100-l.Used, 0))
+	}), " · ")
 }
 
 func toTerminalEngine(o offer) terminal.Engine {
@@ -128,6 +140,12 @@ var (
 		conversation.Finished:      terminal.Finished,
 		conversation.Failed:        terminal.Failed,
 	}
+	toTerminalNews = map[conversation.NewsKind]terminal.NewsKind{
+		conversation.NewsStarted:  terminal.ReplyBegan,
+		conversation.NewsAsked:    terminal.ReplyAsks,
+		conversation.NewsAnswered: terminal.ReplyGoesOn,
+		conversation.NewsEnded:    terminal.ReplyEnded,
+	}
 	toTerminalState = map[conversation.ActivityState]terminal.ActivityState{
 		conversation.ActivityStarted: terminal.ActivityStarted,
 		conversation.ActivityDone:    terminal.ActivityDone,
@@ -144,7 +162,7 @@ func toTerminalEvent(e conversation.Event) terminal.Event {
 	case conversation.Asked:
 		out.Text = e.Question.Text
 		out.Choices = convert(e.Question.Choices, func(c conversation.Choice) terminal.QuestionChoice {
-			return terminal.QuestionChoice{ID: c.ID, Label: c.Label}
+			return terminal.QuestionChoice(c)
 		})
 		fallthrough
 	case conversation.Answered:
@@ -190,7 +208,7 @@ func toTerminalPiece(p conversation.Part) terminal.PastPiece {
 		out.Question = &terminal.PastQuestion{Text: p.Question.Text}
 		for _, c := range p.Question.Choices {
 			if c.ID == p.Question.Answer {
-				out.Question.Answer = c.Label
+				out.Question.Answer, out.Question.No = c.Label, c.No
 			}
 		}
 	}

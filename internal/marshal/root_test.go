@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/settings"
 	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/web"
 )
 
 // playedEngine stands in the place of the engines branch. A message with the
@@ -63,8 +65,11 @@ func (p *playedEngine) Send(_ context.Context, _ engines.Session, m engines.Mess
 		out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: "1", Title: "Read notes.txt", State: engines.Done}}
 		if strings.HasSuffix(m.Text, "ask") {
 			out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "q", Text: "Change it?",
-				Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No"}}}}
+				Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
 			out <- engines.Event{Kind: engines.KindText, Text: "You chose " + <-p.answers + "."}
+		}
+		if strings.HasPrefix(m.Text, "You do one task") {
+			_ = os.WriteFile(filepath.Join(p.order.Folder, "made.txt"), []byte("made\n"), 0o600)
 		}
 		if strings.HasSuffix(m.Text, "remember") {
 			var told bytes.Buffer
@@ -96,20 +101,33 @@ func (p *playedEngine) Stop()                                  { p.stopped = tru
 // begin builds the real root with only the engines branch played.
 func begin(t *testing.T, folder, state string) (*root, *playedEngine) {
 	t.Helper()
-	// Nothing outside is started, not even git, and nobody's own history is read.
-	t.Setenv("PATH", t.TempDir())
+	alone(t)
+	played := &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}
+	return beginWith(t, played, folder, state), played
+}
+
+// alone sees to it that nothing outside is started, not even git, and nobody's own
+// history is read. It returns the only folder in which programs are looked for.
+func alone(t *testing.T) (programs string) {
+	t.Helper()
+	programs = t.TempDir()
+	t.Setenv("PATH", programs)
 	for _, home := range []string{"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME"} {
 		t.Setenv(home, t.TempDir())
 	}
-	played := &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}
+	return programs
+}
+
+func beginWith(t *testing.T, engine engineBranch, folder, state string) *root {
+	t.Helper()
 	h := newHeads()
-	h.engines = played
+	h.engines = engine
 	r, err := open(h, folder, state, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-r.before.read // it writes into the folders of the test
-	return r, played
+	return r
 }
 
 // page asks what the Web page asks.
@@ -125,6 +143,8 @@ type frame struct {
 		Tokens map[string]string
 	}
 	Top      struct{ Project string }
+	Marshal  struct{ Provider string }
+	Notices  []string
 	Activity []struct{ Kind, Text string }
 	Places   struct {
 		Settings struct {
@@ -174,7 +194,10 @@ type frame struct {
 
 type answer struct {
 	Status, Text, Session string
-	Sessions              []struct{ ID, Title string }
+	Sessions              []struct {
+		ID, Title, Note string
+		ReadOnly        bool
+	}
 }
 
 func (p *page) post(path string, body map[string]any) answer {
@@ -235,7 +258,12 @@ func (p *page) until(what string, ok func(frame) bool) frame {
 
 func visit(t *testing.T, r *root) *page {
 	t.Helper()
-	link, err := r.window.Link()
+	return visitWindow(t, r.window)
+}
+
+func visitWindow(t *testing.T, w *web.Window) *page {
+	t.Helper()
+	link, err := w.Link()
 	if err != nil {
 		t.Fatal(err)
 	}

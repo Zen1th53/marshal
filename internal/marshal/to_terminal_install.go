@@ -14,7 +14,7 @@ func (r *root) installOfTerminal() terminal.Install {
 	return terminal.Install{
 		Version: version,
 		FirstUse: func(ctx context.Context) []terminal.Check {
-			return convert(r.install.FirstUse(ctx, r.opened.Folder), func(c install.Check) terminal.Check {
+			return convert(r.checks(ctx), func(c install.Check) terminal.Check {
 				out := terminal.Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence}
 				if c.Button != nil {
 					out.Button = &terminal.CheckButton{Label: c.Button.Label, Web: c.Button.Web, Step: string(c.Button.Step)}

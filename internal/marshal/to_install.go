@@ -3,6 +3,7 @@ package marshal
 import (
 	"context"
 	"path/filepath"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/install"
@@ -16,7 +17,7 @@ func (r *root) needsOfInstall() install.Needs {
 		Folder: filepath.Join(r.place, "reports"),
 		Engines: func(context.Context) []install.Engine {
 			return convert(r.engines.Engines(), func(e engines.Engine) install.Engine {
-				return install.Engine{Name: e.Title, Usable: e.Found && e.SignIn != engines.SignedOut}
+				return install.Engine{Name: e.Title, Found: e.Found, Usable: e.Found && e.SignIn != engines.SignedOut}
 			})
 		},
 		LastLines: func() []string {
@@ -31,8 +32,22 @@ func (r *root) needsOfInstall() install.Needs {
 			return r.settings.Set(context.Background(), "crash-reports", choice)
 		},
 	}
-	if r.install.Version().Number != "dev" { // a trial build sends nothing
+	if number := r.install.Version().Number; number != "dev" && !strings.Contains(number, "-") { // a trial build, such as 1.1.0-tree, sends nothing
 		needs.ReportAddress = "https://marshal.blackhat.uz"
 	}
 	return needs
+}
+
+// checks are the checks of the first use, with one line for each engine in the
+// place of the one check for engines.
+func (r *root) checks(ctx context.Context) []install.Check {
+	var all []install.Check
+	for _, c := range r.install.FirstUse(ctx, r.opened.Folder) {
+		if len(c.Ways) > 0 {
+			all = append(all, c.Ways...)
+		} else {
+			all = append(all, c)
+		}
+	}
+	return all
 }

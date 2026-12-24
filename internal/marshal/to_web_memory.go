@@ -15,7 +15,7 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 					Choices: convert(c.Choices, func(o memory.Choice) web.MemoryChoice { return web.MemoryChoice(o) })}
 			}), err
 		},
-		Choose: r.memory.Choose,
+		Choose: r.chooseMemory,
 		Search: func(text string) ([]web.Memory, error) {
 			all, err := r.memory.Search(text)
 			return convert(all, toWebMemory), err
@@ -27,7 +27,7 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 		Edit: func(id, title, body, kind string) error {
 			return r.memory.Edit(id, memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)})
 		},
-		Delete: r.memory.Delete,
+		Delete: r.forgetMemory,
 	}
 }
 

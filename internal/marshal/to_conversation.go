@@ -3,9 +3,11 @@ package marshal
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/memory"
 	"github.com/Zen1th53/marshal/internal/project"
 )
 
@@ -25,7 +27,7 @@ func (r *root) needsOfConversation() conversation.Needs {
 			return choice
 		},
 		Known: func() string {
-			known, _ := r.memory.ForNewConversation(3000) // the text is good also with an error
+			known, _ := r.memory.ForNewSession(3000) // the text is good also with an error
 			return known
 		},
 	}
@@ -48,7 +50,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 			for _, sentence := range notes {
 				r.note("engine", sentence)
 			}
-			return append(r.before.notesOnce(), notes...)
+			return notes
 		},
 		Alive: func(s conversation.Session) bool { return r.engines.Alive(s.(engines.Session)) },
 		Send: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) <-chan conversation.Event {
@@ -113,12 +115,12 @@ func fromEngine(e engines.Event) conversation.Event {
 		return conversation.Event{Kind: conversation.Thinking, On: e.Thinking.On, Text: e.Thinking.Text}
 	case engines.KindActivity:
 		return conversation.Event{Kind: conversation.ActivityStep, Activity: conversation.Activity{
-			ID: e.Activity.ID, Title: e.Activity.Title, State: activityFromEngine[e.Activity.State]}}
+			ID: e.Activity.ID, Title: titled(e.Activity.Title), State: activityFromEngine[e.Activity.State]}}
 	case engines.KindQuestion:
 		return conversation.Event{Kind: conversation.Asked, Question: conversation.Question{
 			ID: e.Question.ID, Text: e.Question.Text,
 			Choices: convert(e.Question.Choices, func(c engines.Choice) conversation.Choice {
-				return conversation.Choice{ID: c.ID, Label: c.Label}
+				return conversation.Choice{ID: c.ID, Label: c.Label, No: c.No}
 			})}}
 	case engines.KindContext:
 		return conversation.Event{Kind: conversation.ContextFilled, Context: conversation.Context{Used: int(e.Context.Used), Size: int(e.Context.Size)}}
@@ -135,4 +137,17 @@ var activityFromEngine = map[engines.State]conversation.ActivityState{
 	engines.Started: conversation.ActivityStarted,
 	engines.Done:    conversation.ActivityDone,
 	engines.Broken:  conversation.ActivityFailed,
+}
+
+// titled gives the use of a memory tool the memory branch's own words. The engines
+// name it "marshal-memory: memory_recall", or as Antigravity does.
+func titled(title string) string {
+	for _, server := range []string{"marshal-memory: ", "mcp_marshal-memory_"} {
+		if tool, ok := strings.CutPrefix(title, server); ok {
+			if words := memory.ToolTitle(tool, nil); words != "" {
+				return words
+			}
+		}
+	}
+	return title
 }

@@ -168,7 +168,8 @@ func TestMemoryIsKeptAndTold(t *testing.T) {
 }
 
 // An earlier Marshal's conversation is in both lists, can be read, and goes on as
-// a new one whose engine knows it. What became of its Auto run is told once.
+// a new one whose engine knows it, also after a restart. What became of its Auto run
+// is told in both windows.
 func TestEarlierConversationGoesOn(t *testing.T) {
 	folder := t.TempDir()
 	old := filepath.Join(folder, ".marshal")
@@ -198,11 +199,20 @@ func TestEarlierConversationGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r, engine := begin(t, folder, t.TempDir())
-	defer r.close()
-	p, f := startPage(t, r)
+	state := t.TempDir()
+	r, engine := begin(t, folder, state)
+	defer func() { r.close() }()
+	p := visit(t, r)
+	f := p.until("the notices and the engines", func(f frame) bool { return len(f.Notices) > 0 && f.Conversation.Facts.Model.Current == "opus" })
+	notes := strings.Join(f.Notices, "\n")
+	if !strings.Contains(notes, "Manual") || !strings.Contains(notes, "marshal/run-1/a") {
+		t.Fatalf("not told: %q", notes)
+	}
+	if other := r.needsOfTerminal(nil).Notices(t.Context()); strings.Join(other, "\n") != notes {
+		t.Fatalf("not told in the terminal window: %q", other)
+	}
 	list := p.conversation(f, "sessions", "")
-	if len(list.Sessions) != 1 || !strings.HasSuffix(list.Sessions[0].Title, "(earlier version)") {
+	if len(list.Sessions) != 1 || list.Sessions[0].Note != "earlier version" || !list.Sessions[0].ReadOnly {
 		t.Fatalf("not in the list: %+v", list)
 	}
 	p.conversation(f, "resume", list.Sessions[0].ID)
@@ -220,15 +230,6 @@ func TestEarlierConversationGoesOn(t *testing.T) {
 		}
 		m.Text = m.Text[at:]
 	}
-	notes := ""
-	for _, b := range f.Thread.Turns[1].Blocks {
-		if b.Kind == "note" {
-			notes += b.Text + "\n"
-		}
-	}
-	if !strings.Contains(notes, "Manual") || !strings.Contains(notes, "marshal/run-1/a") {
-		t.Fatalf("not told: %q", notes)
-	}
 
 	rows, err := r.needsOfTerminal(nil).Conversations(t.Context(), "")
 	if err != nil || len(rows) != 2 || rows[0].Title != "Rename the file" || rows[0].Note != "" || rows[1].Note != "earlier version" {
@@ -238,17 +239,21 @@ func TestEarlierConversationGoesOn(t *testing.T) {
 	for e := range r.needsOfTerminal(nil).Send(t.Context(), terminal.Message{Text: "And now?", Conversation: rows[1].ID}) {
 		last = e
 	}
-	if last.Kind != terminal.Finished || last.Conversation == rows[1].ID || len(r.before.notesOnce()) != 0 {
+	if last.Kind != terminal.Finished || last.Conversation == rows[1].ID {
 		t.Fatalf("not a new conversation: %+v", last)
 	}
 	if r.rename(rows[1].ID, "x") == nil || r.delete(rows[1].ID) == nil {
 		t.Fatal("an earlier conversation was changed")
 	}
-	long := strings.Repeat("ў", toldAtMost)
-	turns, _ := r.turns(rows[1].ID)
-	turns[0].Text = long
-	if told := saidBefore(turns); len(told) > toldAtMost+300 || !strings.HasSuffix(told, "Yes?") || strings.ContainsRune(told, '\uFFFD') {
-		t.Fatalf("not cut well: %d bytes", len(told))
+
+	r.close()
+	r, _ = begin(t, folder, state)
+	if again := r.needsOfTerminal(nil).Notices(t.Context()); len(again) != 0 {
+		t.Fatalf("told again: %q", again)
+	}
+	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), last.Conversation)
+	if err != nil || len(past) != 4 || past[0].Text != "One more thing" || past[1].Pieces[0].Text != "Yes?" || past[2].Text != "And now?" {
+		t.Fatalf("the old turns are not in the new conversation: %+v %v", past, err)
 	}
 }
 
@@ -322,6 +327,24 @@ func TestSectionsAnswer(t *testing.T) {
 	}
 	if kept, err := w.Memory.Search("tabs"); err != nil || len(kept) != 1 || kept[0].By != "user" {
 		t.Fatalf("not found: %+v %v", kept, err)
+	}
+
+	if err := w.Memory.Propose("Spaces", "Use spaces.", web.MemoryPreference); err != nil {
+		t.Fatal(err)
+	}
+	if waiting, err = c.Memory.Waiting(); err != nil || len(waiting) != 1 || c.Memory.Choose(waiting[0].ID, waiting[0].Choices[1].ID) != nil {
+		t.Fatalf("not dropped: %+v %v", waiting, err)
+	}
+	var texts []string
+	lines, err := w.Logs.LastLines(20)
+	for _, l := range lines {
+		texts = append(texts, l.Text)
+	}
+	if want := []string{"Index started.", "Index finished.", "A memory was kept.", "A memory was dropped."}; err != nil || !slices.Equal(texts, want) {
+		t.Fatalf("not in the journal: %q %v", texts, err)
+	}
+	if r.needsOfInstall().ReportAddress != "" {
+		t.Fatal("a trial build would send reports")
 	}
 
 	missing := map[string]bool{}

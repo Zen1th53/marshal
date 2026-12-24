@@ -10,7 +10,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 
 	"github.com/Zen1th53/marshal/internal/install"
@@ -61,10 +60,7 @@ func showTree(address []string, stdout, stderr io.Writer) int {
 }
 
 // version is what the build says about itself.
-func version() string {
-	v := install.New().Version()
-	return strings.TrimSpace(strings.Join([]string{v.Number, v.Commit, v.Date}, " "))
-}
+func version() string { return install.New().VersionLine() }
 
 // start opens the project in the current folder and shows its windows until the
 // user leaves or the program is told to stop.

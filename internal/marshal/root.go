@@ -24,14 +24,15 @@ type root struct {
 	opened *project.Project
 	mapped *architecture.Project // nil when this folder cannot have a map
 	window *web.Window
-	before earlier // what an earlier Marshal left here
+	before earlier       // what an earlier Marshal left here
+	leaves chan struct{} // closed when the root closes
 }
 
 // open opens the project in folder, connects the branches and serves the Web
 // window. state is where everything is kept, or empty for the project branch's
 // own place.
 func open(h *heads, folder, state string, port int) (*root, error) {
-	r := &root{heads: h}
+	r := &root{heads: h, leaves: make(chan struct{})}
 	if state != "" {
 		h.project.KeepIn(state)
 	}
@@ -54,17 +55,18 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	h.work.Connect(r.needsOfWork(state))
 	h.install.Connect(r.needsOfInstall())
 	h.conversation.Connect(r.needsOfConversation())
+	r.before.read = make(chan struct{})
+	go r.readEarlier() // it can take a while, and only the windows' notices wait for it
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {
 		r.close()
 		return nil, err
 	}
-	r.before.read = make(chan struct{})
-	go r.readEarlier() // it can take a while, and nothing waits for it
 	return r, nil
 }
 
 // close stops the windows first, then the workers and the turns, then the engines.
 func (r *root) close() {
+	close(r.leaves)
 	if r.window != nil {
 		r.window.Close()
 	}
@@ -112,10 +114,6 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 	}()
 	return out
 }
-
-// note writes a line into the journal. A journal that cannot be written stops
-// nothing.
-func (r *root) note(kind, text string) { _ = r.opened.Log(project.Line{Kind: kind, Text: text}) }
 
 // leading is the engine for a message when nobody chose one.
 func (r *root) leading() string {

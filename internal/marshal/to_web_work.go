@@ -18,7 +18,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		Prepare: r.work.Prepare,
 		Plan: func(ctx context.Context, text string, files []web.WorkFile, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.work.Plan(ctx, work.PlanOrder{Text: text, Engine: work.EngineChoice(with),
+			return relay(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromWebWith(with),
 				Files: convert(files, func(f web.WorkFile) work.File { return work.File{Path: f.Path, Name: f.Name} })}), toWebWorkEvent)
 		},
 		Tasks: func() ([]web.Task, error) {
@@ -31,10 +31,10 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return convert(all, toWebTask), err
 		},
 		Build: func(ctx context.Context, t web.Task, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.work.Build(ctx, work.BuildOrder{Task: work.Task(t), Engine: work.EngineChoice(with)}), toWebWorkEvent)
+			return relay(r.build(ctx, work.BuildOrder{Task: work.Task(t), Engine: fromWebWith(with)}), toWebWorkEvent)
 		},
 		Review: func(ctx context.Context, run string, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.work.Review(ctx, work.ReviewOrder{Run: run, Engine: work.EngineChoice(with)}), toWebWorkEvent)
+			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromWebWith(with)}), toWebWorkEvent)
 		},
 		Runs: func() ([]web.Run, error) {
 			all, err := r.work.Runs()
@@ -55,11 +55,11 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			})}, err
 		},
 		Accept: func(ctx context.Context, run string) (web.Delivery, error) {
-			d, err := r.work.Accept(ctx, run)
+			d, err := r.accept(ctx, run)
 			return web.Delivery(d), err
 		},
 		Decline: func(ctx context.Context, run string) (web.Delivery, error) {
-			d, err := r.work.Decline(ctx, run)
+			d, err := r.decline(ctx, run)
 			return web.Delivery(d), err
 		},
 		StopJob:   r.work.Stop,
@@ -67,11 +67,15 @@ func (r *root) workOfWeb() web.WorkNeeds {
 	}
 }
 
+func fromWebWith(w web.WorkWith) work.EngineChoice {
+	return work.EngineChoice{Engine: fromWebEngineID(w.Engine), Model: w.Model, Effort: w.Effort}
+}
+
 func toWebTask(t work.Task) web.Task { return web.Task(t) }
 
 func toWebRun(k work.Run) web.Run {
 	out := web.Run{
-		ID: k.ID, Task: web.Task(k.Task), Engine: k.Engine, Model: k.Model, State: toWebRunState[k.State], Why: k.Why,
+		ID: k.ID, Task: web.Task(k.Task), Engine: toWebEngineID(k.Engine), Model: k.Model, State: toWebRunState[k.State], Why: k.Why,
 		Button: toWebWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 	}
 	if k.Review != nil {

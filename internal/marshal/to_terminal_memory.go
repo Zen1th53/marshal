@@ -18,6 +18,6 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 					})}
 			}), err
 		},
-		Choose: r.memory.Choose,
+		Choose: r.chooseMemory,
 	}
 }
