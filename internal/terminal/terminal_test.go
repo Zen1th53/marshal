@@ -498,6 +498,7 @@ func TestMessageSaysWhereItGoes(t *testing.T) {
 	s.click("Quick")
 	s.sees("Engine One Large Quick")
 	s.click("[ Close ]")
+	s.until("close the list", func() bool { return !strings.Contains(s.glass.text(), "● Quick") })
 	s.pass(time.Second)
 	s.click("[ Model and effort ]") // the list comes again, with nothing chosen
 	s.sees("● Quick")
