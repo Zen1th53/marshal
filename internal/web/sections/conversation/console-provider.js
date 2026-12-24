@@ -84,6 +84,11 @@ function createConsoleProvider(composer, board, sent) {
   // The model and its thinking are one choice in one window.
   const pair = make("span", "cp-pair");
   pair.append(pick.model, pick.level);
+  // The second of two models, where the conversation has one.
+  const two = globalThis.consolePair?.controls(make, button, {
+    open: (kind, source) => open(kind, source, "second"), who: chooseWho, send: pressTwo,
+    seat: which => { sit(which === "second" ? which : ""); paint(); }
+  });
   const file = make("input", "");
   file.type = "file";
   file.multiple = true;
@@ -93,7 +98,7 @@ function createConsoleProvider(composer, board, sent) {
   const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, composer.text()));
   const line = button("cp-facts", "", () => open("about", line));
   line.setAttribute("aria-haspopup", "dialog");
-  bar.append(pair, pick.mode, attach, file, ...(lists?.buttons || []), line);
+  bar.append(pair, ...(two ? [two.chip, two.who] : []), pick.mode, attach, file, ...(lists?.buttons || []), line);
   // A phone shows the model and its thinking, and the rest on demand.
   const more = button("cp-more", "⋯", () => {
     const expanded = more.getAttribute("aria-expanded") !== "true";
@@ -124,6 +129,12 @@ function createConsoleProvider(composer, board, sent) {
   let unsure = null;           // a message whose answer was lost: {key, id}
   let shown = "", opener = null, about = "";
   const positions = {};
+  let seat = "", coming = false; // whose model the window shows: the lead's, or "second"
+  let whoNow = "", whoAsks = null; // the choice for this message that is on its way
+  let twoSaid = "";
+  const factsOf = which => which === "second" ? facts?.second : facts;
+  const seen = () => factsOf(seat) || facts;
+  const sits = () => seat && facts?.second?.provider || provider;
   const modelFilter = make("input", "cp-filter");
   modelFilter.type = "search";
   modelFilter.placeholder = "Search models…";
@@ -160,30 +171,30 @@ function createConsoleProvider(composer, board, sent) {
   // The models of one provider: the one that answers here, or another one the
   // Board has a list of.
   function modelsOf(p) {
-    const list = p === provider && facts?.model?.options || engines[p]?.model?.options;
-    return (list || []).map(o => p === provider ? o : {...o, provider: p});
+    const list = p === sits() && seen()?.model?.options || engines[p]?.model?.options;
+    return (list || []).map(o => p === sits() ? o : {...o, provider: p});
   }
   // An engine that only builds and reviews keeps its place in the window, and
   // says there that it cannot lead a conversation.
-  const aside = p => p === "opencode" && p !== provider;
+  const aside = p => p === "opencode" && p !== sits();
   // An engine that cannot be used here has its place too, with why and what helps,
   // and so has one about which nothing is known yet.
-  const without = p => p !== provider && !modelsOf(p).length;
+  const without = p => p !== sits() && !modelsOf(p).length;
   const lack = p => !modelsOf(p).length && globalThis.consoleNames?.lacking?.(workers.find(w => w.provider === p), team) || null;
   const makersKnown = () => ["claude", "codex", "agy", "antigravity", "opencode", provider, ...workers.map(w => w.provider)]
     .filter((p, i, all) => p && all.indexOf(p) === i && (p === provider || modelsOf(p).length || workers.some(w => w.provider === p)));
   function optionsFor(kind) {
-    if (kind !== "model") return facts?.[kind]?.options || [];
+    if (kind !== "model") return (kind === "level" ? seen() : facts)?.[kind]?.options || [];
     const query = modelFilter.value.trim().toLowerCase();
     if (!query) return aside(maker) ? [] : modelsOf(looked());
     return makersKnown().filter(p => !aside(p)).flatMap(modelsOf).filter(o =>
-      [names[o.provider || provider], o.name, o.id, o.meaning].join(" ").toLowerCase().includes(query));
+      [names[o.provider || sits()], o.name, o.id, o.meaning].join(" ").toLowerCase().includes(query));
   }
 
   // The engine whose models the window shows. Without facts of a conversation,
   // and for every other engine, the Settings know what it offers.
-  const looked = () => maker || provider || makersKnown()[0] || "";
-  const offered = kind => looked() === provider && facts?.[kind]?.options || engines[looked()]?.[kind]?.options || null;
+  const looked = () => maker || sits() || makersKnown()[0] || "";
+  const offered = kind => looked() === sits() && (kind === "mode" ? facts : seen())?.[kind]?.options || engines[looked()]?.[kind]?.options || null;
   const nameOf = p => names[p] || (p ? p[0].toUpperCase() + p.slice(1) : "The provider");
   const who = () => names[provider] || (provider ? provider[0].toUpperCase() + provider.slice(1) : "The provider");
   const running = () => facts?.turn?.state === "running" && facts.turn.id ? facts.turn.id : "";
@@ -230,6 +241,12 @@ function createConsoleProvider(composer, board, sent) {
 
   async function take(draft) {
     if (!conversation || !online) return null;
+    if (whoAsks) {
+      // Who answers is told before the message goes.
+      const to = conversation;
+      await whoAsks;
+      if (to !== conversation) return {message: "Another conversation is open now. The message was not sent."};
+    }
     if (files.length) return sendFiles(draft);
     // While the engine is busy a message waits. Only this way tells that it does.
     if (owner && busy) return sendWhole(draft);
@@ -363,20 +380,60 @@ function createConsoleProvider(composer, board, sent) {
 
   // The dialog: one list for a pick, or everything known about the conversation.
 
-  function chosen(kind) {
-    const c = facts?.[kind], now = c?.options?.find(o => o.id === c.current);
+  function chosen(kind, of = facts) {
+    const c = of?.[kind], now = c?.options?.find(o => o.id === c.current);
     // A mode has the engine's name for it, or none.
     if (kind === "mode") return now?.name || "";
     return now?.name || (kind === "model" && globalThis.consoleNames?.modelName(c?.current)) || c?.current || "";
   }
 
-  function open(what, source) {
+  // Whose model the window shows from now on.
+  function sit(which) {
+    seat = which;
+    modelFilter.value = maker = twoSaid = "";
+    for (const kind of ["model", "level"]) {
+      positions[kind] = Math.max(0, optionsFor(kind).findIndex(o => o.id === seen()?.[kind]?.current));
+    }
+  }
+
+  // One press about the two models. What comes of it is in the next frame.
+  async function pressTwo(body) {
+    if (!owner || !online || two.busy) return;
+    two.busy = true;
+    twoSaid = "";
+    if (body.value === "add") coming = true;
+    const answer = await request(body);
+    two.busy = false;
+    if (disposed) return;
+    if (answer.status !== "done") {
+      coming = false;
+      twoSaid = answer.text;
+    }
+    paint();
+  }
+  function chooseWho(which) {
+    if (!owner || !online) return;
+    whoNow = which;
+    const mine = whoAsks = (whoAsks || Promise.resolve()).then(() => request({action: "who", value: which})).then(answer => {
+      if (answer.status !== "done") said.textContent = answer.text;
+      if (whoAsks !== mine) return;
+      whoAsks = null;
+      // The next frame has it. Until then the press stays as it is.
+      if (answer.status !== "done") whoNow = "";
+      if (!disposed) draw();
+    });
+    draw();
+  }
+
+  function open(what, source, which = "") {
     lists?.shut();
+    seat = which;
+    twoSaid = "";
     shown = what;
     opener = source;
     modelFilter.value = maker = "";
     for (const kind of Object.keys(kinds)) {
-      positions[kind] = Math.max(0, optionsFor(kind).findIndex(o => o.id === facts?.[kind]?.current));
+      positions[kind] = Math.max(0, optionsFor(kind).findIndex(o => o.id === (kind === "mode" ? facts : seen())?.[kind]?.current));
     }
     about = "";
     if (what === "about") here();
@@ -392,7 +449,7 @@ function createConsoleProvider(composer, board, sent) {
   function stand(source) {
     const box = row.getBoundingClientRect?.();
     if (!box || !source) return;
-    const from = pair.contains(source) ? pair : source;
+    const from = [pair, two?.chip].find(el => el?.contains(source)) || source;
     const at = from.offsetWidth ? from.getBoundingClientRect().left : box.left;
     dialog.style.cssText = `--cp-left:${Math.round(at)}px; --cp-edge:${Math.round(box.right)}px; --cp-start:${Math.round(box.left)}px; --cp-bottom:${Math.round(innerHeight - box.top + 8)}px`;
   }
@@ -408,7 +465,7 @@ function createConsoleProvider(composer, board, sent) {
     if (lack(looked())) return "The choice comes as soon as " + nameOf(looked()) + " can be used.";
     const options = offered(kind);
     const many = {model: "models", level: "thinking levels", mode: "permission modes"}[kind];
-    const coming = looked() === provider && facts?.coming || engines[looked()]?.coming;
+    const coming = looked() === sits() && seen()?.coming || engines[looked()]?.coming;
     if (!options && coming) return "The " + many + " of " + nameOf(looked()) + " are not here yet. " + coming;
     if (!options) return "The " + many + " of " + nameOf(looked()) + " are not known yet.";
     if (!options.length) return nameOf(looked()) + " does not offer a choice of " + many + " here.";
@@ -439,7 +496,7 @@ function createConsoleProvider(composer, board, sent) {
   function paint() {
     if (!shown) return;
     const combined = shown === "model" || shown === "level";
-    const key = JSON.stringify([shown, facts, place, positions, maker, engines, workers, team, modelFilter.value, owner, online, setting?.kind, setting?.option, waiting?.option.id, said.textContent, quotas, shown === "about" && accountLimits()]);
+    const key = JSON.stringify([shown, seat, twoSaid, setting?.seat, facts, place, positions, maker, engines, workers, team, modelFilter.value, owner, online, setting?.kind, setting?.option, waiting?.option.id, said.textContent, quotas, shown === "about" && accountLimits()]);
     if (key === about) return;
     about = key;
     const activeElement = dialog.contains(document.activeElement) && document.activeElement;
@@ -472,14 +529,15 @@ function createConsoleProvider(composer, board, sent) {
     makers.replaceChildren(...providers());
     models.replaceChildren(...choices("model"));
     // Another engine's thinking is chosen after its model: its levels only show here.
-    const other = looked() !== provider;
-    const reason = !other && facts?.model?.current && facts.level?.options && !facts.level.options.length ? "This model has no thinking levels." : why("level"), failed = /not changed|did not take|is your Marshal now/.test(said.textContent) && said.textContent;
-    const level = other ? engines[looked()]?.level : facts?.level, options = offered("level") || [];
-    const wanted = waiting?.kind === "level" ? waiting.option.id : setting?.kind === "level" ? setting.option : level?.current;
+    const now = seen(), other = looked() !== sits();
+    const reason = !other && now?.model?.current && now.level?.options && !now.level.options.length ? "This model has no thinking levels." : why("level"), failed = twoSaid || /not changed|did not take|is your Marshal now/.test(said.textContent) && said.textContent;
+    const level = other ? engines[looked()]?.level : now?.level, options = offered("level") || [];
+    const mine = setting?.seat === seat ? setting : null;
+    const wanted = waiting?.kind === "level" && waiting.seat === seat ? waiting.option.id : mine?.kind === "level" ? mine.option : level?.current;
     // A model that is on its way shows its own kind at once, and its levels
     // when the provider names them.
-    const coming = setting?.kind === "model" && setting;
-    globalThis.consoleLiving?.control(thinking, {provider: coming?.other || looked(), model: coming?.option || (other ? "" : facts?.model?.current), activity: running() ? "working" : "idle"});
+    const coming = mine?.kind === "model" && mine;
+    globalThis.consoleLiving?.control(thinking, {provider: coming?.other || looked(), model: coming?.option || (other ? "" : now?.model?.current), activity: running() ? "working" : "idle"});
     const at = options.findIndex(o => o.id === wanted), usable = online && owner && !other && !!facts && !coming?.other;
     if (!reason && at >= 0) thinking.update(options, at, usable);
     const inFoot = activeElement && foot.contains(activeElement), bar = reason ? null : at >= 0 ? thinking.element : levelUnsaid(options, usable, other);
@@ -487,8 +545,11 @@ function createConsoleProvider(composer, board, sent) {
     if (reason || !online || !owner || failed) foot.append(!online || !owner ? hint() : make("p", "cp-hint", failed || ""));
     if (dialog.getAttribute("data-kind") !== "models") {
       dialog.setAttribute("data-kind", "models");
-      dialog.replaceChildren(seek, makers, models, foot);
+      dialog.replaceChildren(...(two ? [two.tabs] : []), seek, makers, models, foot, ...(two ? [two.more] : []));
     }
+    dialog.toggleAttribute?.("data-two", !!facts?.second);
+    // What was pressed can be gone now.
+    if (activeElement?.closest?.("[hidden]")) return modelFilter.focus();
     seek.hidden = !(offered("model")?.length > 1 || makersKnown().length > 1);
     if (!activeElement || activeElement === modelFilter) return;
     if (activeElement.classList?.contains("cp-maker")) return makers.querySelector("[aria-selected=true]")?.focus();
@@ -514,7 +575,7 @@ function createConsoleProvider(composer, board, sent) {
       const el = button(aside(p) || without(p) ? "cp-maker cp-aside" : "cp-maker", "", () => {
         maker = p;
         modelFilter.value = "";
-        positions.model = Math.max(0, optionsFor("model").findIndex(o => !o.provider && o.id === facts?.model?.current));
+        positions.model = Math.max(0, optionsFor("model").findIndex(o => !o.provider && o.id === seen()?.model?.current));
         paint();
       });
       el.append(make("i", "cp-letter", {codex: "X"}[p] || name[0]), make("span", "cp-maker-name", name));
@@ -558,7 +619,7 @@ function createConsoleProvider(composer, board, sent) {
     const options = optionsFor(kind);
     if (kind === "model" && aside(maker) && !modelFilter.value.trim()) return [make("p", "", names[maker] + ": workers and reviews only. Another engine leads this conversation.")];
     if (!options.length) return [make("p", "", "No matching models.")];
-    const c = facts?.[kind] || {}, list = make("div", "cp-list cp-list-" + kind);
+    const c = (kind === "mode" ? facts : seen())?.[kind] || {}, list = make("div", "cp-list cp-list-" + kind);
     list.setAttribute("data-choice", kind);
     list.setAttribute("role", "listbox");
     list.setAttribute("aria-label", kinds[kind]);
@@ -573,14 +634,14 @@ function createConsoleProvider(composer, board, sent) {
       el.setAttribute("aria-selected", String(used));
       if (!online || !owner || o.forbidden) el.setAttribute("aria-disabled", "true");
       el.append(make("strong", "", o.name || o.id));
-      const next = setting?.kind === kind && setting.option === o.id;
+      const next = setting?.kind === kind && setting.seat === seat && setting.option === o.id;
       if (next) el.setAttribute("data-next", "");
       if (o.forbidden) el.append(make("span", "cp-meaning", "Not available: " + o.forbidden));
-      else if (o.meaning || o.provider && modelFilter.value.trim()) el.append(make("span", "cp-meaning", [modelFilter.value.trim() && names[o.provider || provider], o.meaning].filter(Boolean).join(" · ")));
+      else if (o.meaning || o.provider && modelFilter.value.trim()) el.append(make("span", "cp-meaning", [modelFilter.value.trim() && names[o.provider || sits()], o.meaning].filter(Boolean).join(" · ")));
       if (used) {
         // It draws itself when the choice is new, not each time the list is shown.
-        const tick = make("span", ticked[kind] && ticked[kind] !== o.id ? "cp-of cp-drawn" : "cp-of");
-        ticked[kind] = o.id;
+        const key = seat + kind, tick = make("span", ticked[key] && ticked[key] !== o.id ? "cp-of cp-drawn" : "cp-of");
+        ticked[key] = o.id;
         tick.append(icon("m3 8.4 3.2 3.2L13 4.8"), make("span", "cp-word", c.chosenBy === "owner" ? "in use, chosen by you" : "in use"));
         el.append(tick);
       }
@@ -596,9 +657,9 @@ function createConsoleProvider(composer, board, sent) {
 
   // stay keeps the window open: the thinking is tried out in it.
   // The window of the model stays: its thinking level is the next choice there.
-  async function choose(kind, option, stay = kind === "model") {
+  async function choose(kind, option, stay = kind === "model", of = kind === "mode" ? "" : seat) {
     if (!owner || !online || option.forbidden) return paint();
-    const c = facts?.[kind] || {};
+    const c = factsOf(of)?.[kind] || {};
     if (!stay) {
       close();
       input.focus();
@@ -606,14 +667,14 @@ function createConsoleProvider(composer, board, sent) {
     // One request at a time. A pick in the meantime goes out next, so that a
     // level and then a model take two clicks and no waiting.
     if (setting) {
-      waiting = {kind, option, conversation, provider};
+      waiting = {kind, option, conversation, provider, seat: of};
       return draw();
     }
     if (!option.provider && option.id === c.current && c.chosenBy === "owner") return;
-    const mine = setting = {kind, conversation, generation: facts?.generation, option: option.id, other: option.provider};
+    const mine = setting = {kind, seat: of, conversation, generation: facts?.generation, option: option.id, other: option.provider};
     said.textContent = "";
     draw();
-    const answer = await request({action: kind, value: option.id, ...(option.provider ? {provider: option.provider} : kind === "mode" && {provider})});
+    const answer = await request({action: kind, value: option.id, ...(option.provider ? {provider: option.provider} : kind === "mode" && {provider}), ...(of && {seat: of})});
     if (disposed || setting !== mine) return;
     if (answer.status !== "done") {
       setting = null;
@@ -625,27 +686,28 @@ function createConsoleProvider(composer, board, sent) {
     mine.now = answer.current || "";
     // The change of the engine is told in Marshal's own words.
     said.textContent = mine.now === option.id || !mine.now && !mine.other ? "" :
-      mine.other ? answer.text || "" : who() + " did not take it and uses " + mine.now + ".";
+      mine.other ? answer.text || "" : nameOf(factsOf(of)?.provider || provider) + " did not take it and uses " + mine.now + ".";
     settle();
     draw();
   }
   function settle() {
     if (!setting || setting.now === undefined) return;
     // The answer can come before the first facts of the new engine's conversation.
-    if (setting.other && (!facts || setting.other !== provider)) return;
-    const c = facts?.[setting.kind];
-    if (!facts || setting.generation !== facts.generation || !setting.now || c.current === setting.now) {
+    const of = factsOf(setting.seat);
+    if (setting.other && (!facts || of && setting.other !== (setting.seat ? of.provider : provider))) return;
+    const c = of?.[setting.kind];
+    if (!of || setting.generation !== facts.generation || !setting.now || c.current === setting.now) {
       setting = null;
       following();
     }
   }
   // The levels of the model before are not always those of the new one.
   // Two engines can have modes of one ID.
-  const optionsOf = next => next.kind === "mode" && next.provider !== provider ? false : next.option.provider || facts?.[next.kind]?.options?.some(o => o.id === next.option.id);
+  const optionsOf = next => next.kind === "mode" && next.provider !== provider ? false : next.option.provider || factsOf(next.seat)?.[next.kind]?.options?.some(o => o.id === next.option.id);
   function following() {
     const next = waiting;
     waiting = null;
-    if (next?.conversation === conversation && optionsOf(next)) choose(next.kind, next.option, true);
+    if (next?.conversation === conversation && optionsOf(next)) choose(next.kind, next.option, true, next.seat);
   }
 
   // What is left of the limits of the account this conversation uses, as the
@@ -685,6 +747,7 @@ function createConsoleProvider(composer, board, sent) {
     row("Folder", known(place?.folder));
     row("Branch", known(place?.branch));
     for (const kind of Object.keys(kinds)) row(kinds[kind], pickable(kind));
+    if (f.second) row("Second model", [nameOf(f.second.provider), chosen("model", f.second), chosen("level", f.second)].filter(Boolean).join(" · ") + ". It advises and changes nothing.");
     const c = f.context;
     row("Context", c && c.used != null ? c.used.toLocaleString("en-US") + (c.size ? " of " + c.size.toLocaleString("en-US") : "") + " tokens" : "Not known yet.");
     const u = f.usage;
@@ -775,9 +838,9 @@ function createConsoleProvider(composer, board, sent) {
     const labels = Object.keys(kinds).map(kind => {
       // What is not known takes no room beside the box.
       const unknown = kind === "model" ? "Model" : chosen(kind) || !facts?.[kind]?.options?.length ? "" : kind === "mode" ? kinds.mode : "Thinking";
-      return [kind, setting?.kind === kind ? "setting…" : chosen(kind) || unknown];
+      return [kind, setting?.kind === kind && !setting.seat ? "setting…" : chosen(kind) || unknown];
     });
-    const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, owner, online, labels, running(), facts?.can?.steer, writes]);
+    const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, setting?.seat, owner, online, labels, running(), facts?.can?.steer, writes]);
     if (key !== drawnBar) {
       tell();
       drawnBar = key;
@@ -794,11 +857,11 @@ function createConsoleProvider(composer, board, sent) {
       line.setAttribute("aria-label", "About this conversation: " + parts.filter(Boolean).join(", "));
       for (const [kind, now] of labels) {
         change(value[kind], now);
-        const next = setting?.kind === kind && facts?.[kind]?.options?.find(o => o.id === setting.option);
+        const next = setting?.kind === kind && !setting.seat && facts?.[kind]?.options?.find(o => o.id === setting.option);
         // The words on the way, for the eye. A screen reader hears "setting…".
         if (next) pick[kind].setAttribute("data-next", next.name || next.id);
         else pick[kind].removeAttribute("data-next");
-        pick[kind].setAttribute("aria-label", kinds[kind] + ": " + (setting?.kind === kind || chosen(kind) ? now : "not known yet"));
+        pick[kind].setAttribute("aria-label", kinds[kind] + ": " + (setting?.kind === kind && !setting.seat || chosen(kind) ? now : "not known yet"));
         if (kind !== "model") pick[kind].hidden = !now;
         pick[kind].disabled = !online;
       }
@@ -809,6 +872,7 @@ function createConsoleProvider(composer, board, sent) {
       add.hidden = !(running() && facts.can?.steer === true && writes);
       add.disabled = !online;
     }
+    two?.update({facts, usable: owner && online, online, picked: whoNow, seat, setting: setting?.seat && setting.kind});
     paint();
   }
 
@@ -826,7 +890,7 @@ function createConsoleProvider(composer, board, sent) {
   // here: the conversation before it, one that has no facts yet, or the new one.
   function follows(frame) {
     const now = frame?.conversation;
-    return !!setting?.other && (!now?.facts?.provider || now.id === conversation || now.facts.provider === setting.other);
+    return !!setting?.other && !setting.seat && (!now?.facts?.provider || now.id === conversation || now.facts.provider === setting.other);
   }
 
   function update(frame, state) {
@@ -844,7 +908,9 @@ function createConsoleProvider(composer, board, sent) {
       // Its facts can come later than the conversation.
       const chosen = follows(frame);
       conversation = now?.id || "";
-      waiting = place = unsure = null;
+      waiting = place = unsure = whoAsks = null;
+      whoNow = "";
+      coming = false;
       asked = 0;
       if (chosen) setting.conversation = conversation;
       else {
@@ -856,6 +922,11 @@ function createConsoleProvider(composer, board, sent) {
     facts = now?.facts || null;
     provider = (facts?.provider || frame.marshal?.provider || "").trim().toLowerCase();
     owner = !!frame.act;
+    if (facts?.second && coming) {
+      coming = false;
+      sit("second");
+    } else if (!facts?.second && seat) sit("");
+    if (!whoAsks) whoNow = "";
     busy = !!(facts?.turn || now?.queue?.length || now?.limit || frame.decision?.kind === "ask");
     quotas = frame.limits || [];
     engines = {...frame.settings?.engines, ...frame.settings?.talked}; // what it offered when it talked comes first
@@ -882,6 +953,7 @@ function createConsoleProvider(composer, board, sent) {
     if (contextPercent() !== null) state.contextWindow = facts.context.size;
     state.pickers = () => [
       ...Object.keys(kinds).map(kind => [kinds[kind], pick[kind]]),
+      ...(facts?.second ? [["Second model", two?.chip.querySelector("button")]].filter(([, control]) => control) : []),
       ["About this conversation", line],
       ...(owner && facts?.can?.files !== false ? [["Attach a file", attach]] : []),
       ...(lists ? [["Name a file", lists.buttons[0]], ["Functions of " + who(), lists.buttons[1]]] : [])

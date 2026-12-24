@@ -3,6 +3,8 @@ package conversation
 import (
 	"context"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/web/sections/conversation/pair"
 )
 
 // Needs is what the Web window needs from outside. Every function must be set,
@@ -59,7 +61,8 @@ type Needs struct {
 	// ModesMoved tells, until ctx ends, when an engine has put a conversation into
 	// another of its permission modes while no reply ran. The next message then goes
 	// out with that one, unless the user has picked one. Nil: it is not known here,
-	// and the next message sets the old mode again.
+	// and the next message sets the old mode again. The mode of a second model is not
+	// told here.
 	ModesMoved func(ctx context.Context) <-chan ModeMoved
 	// Waiting are the conversations of this project in which a question waits, in
 	// whatever window it was asked. It is asked every five seconds and answers at
@@ -109,7 +112,40 @@ type Needs struct {
 	// empty. It is asked only on a press and can take a while, because the engine may
 	// have to start. Nil: such a talk is only listed.
 	TakeUp func(ctx context.Context, ask string) (conversation, note string, err error)
+	// Two lets two models answer in one conversation. Nil: a second one is not offered,
+	// and no Message has one.
+	Two *Two
 }
+
+// Two is what the window needs for two models in one conversation: the lead, which is
+// the Marshal of it, and the second, which only advises. Every function has to be set.
+type Two struct {
+	// Keep saves the two models of a kept conversation as soon as the user has pressed;
+	// second is nil when it goes on with one. Before the first message nothing is
+	// kept: then the Message brings them.
+	Keep func(conversation string, lead Voice, second *Voice) error
+	// Kept tells them. It is asked when a conversation is opened and then every second
+	// while it is open, so that a press in another window shows here, and answers at
+	// once. known is false when nothing is saved: then the last turn says it.
+	Kept func(conversation string) (lead Voice, second *Voice, known bool)
+	// Stop ends one of two running replies, who is OnlyLead or OnlySecond. The other
+	// one goes on. Needs.Stop ends both.
+	Stop func(conversation string, who Who) error
+}
+
+// Voice is one model that answers, by IDs, and Who says to which of two models a
+// message goes.
+type (
+	Voice = pair.Voice
+	Who   = pair.Who
+)
+
+// The choices of Who. Empty: only one model is chosen.
+const (
+	Both       = pair.Both
+	OnlyLead   = pair.OnlyLead
+	OnlySecond = pair.OnlySecond
+)
 
 // ModeMoved is one move of an engine to another permission mode between replies.
 type ModeMoved struct {
@@ -166,6 +202,7 @@ type Queued struct {
 	Files []File
 	Held  bool   // it goes only after GoOn or SendNow
 	About string // the AboutName of the Message; empty when that is not kept
+	Who   Who    // as in Message
 }
 
 // Message is what the user says to the Marshal.
@@ -180,6 +217,13 @@ type Message struct {
 	Effort       string // empty is the engine's own default
 	// Mode is the ID of the permission mode; empty is the engine's own start mode.
 	Mode string
+	// Second is the model that advises beside this one; Engine, Model, Effort and Mode
+	// are always those of the lead. Nil: only one model is chosen.
+	Second *Voice
+	Who    Who // to which of the two it goes; empty without Second
+	// Passed: Text passes the last reply of the second on to the lead, so the lead need
+	// not be told of that reply again.
+	Passed bool
 }
 
 // File is one file attached to a message.
@@ -257,6 +301,11 @@ type Event struct {
 	Quiet Quiet
 	// SignIn comes with Failed and FailedWithButton when a sign-in helps.
 	SignIn *SignIn
+	// Second: this is of the reply of the second model. With two models both replies
+	// come mixed in one stream, each ends with its own Finished or Failed, and the
+	// channel is closed after the last end. The second asks the user nothing: its
+	// questions are not shown.
+	Second bool
 }
 
 // SignIn says where a sign-in helps. One press starts it when Needs.SignIn of the
@@ -402,6 +451,13 @@ type Turn struct {
 	// EndedByMarshal says that Marshal ended before the reply did. Unlike CutOff it stays so
 	// after the user has decided. Without it such a turn reads as stopped by the user.
 	EndedByMarshal bool
+	// Who is that of the Message. Engine, Model, Effort and Mode are those of the lead,
+	// also when only the second answered.
+	Who Who
+	// Second is the reply of the second model, with its Engine, Model, Effort, Reply,
+	// State, Failure, Button, SignIn, Steps, Facts and EndedByMarshal; the rest counts
+	// for nothing. Nil: it was not asked.
+	Second *Turn
 }
 
 // Part is a piece of a kept reply. One field is set.

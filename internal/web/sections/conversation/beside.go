@@ -34,7 +34,7 @@ func (c *Chat) SayBeside(place, name, about, text string) (why string) {
 		c.beside = slices.Delete(c.beside, 0, 1)
 	}
 	c.mu.Unlock()
-	if why, _ = c.sendWith(t, text, goods{about: about, name: name, beside: b}); why != "" {
+	if why, _ = c.sendWith(t, text, goods{about: about, name: name, beside: b, who: c.leadOnly(t)}); why != "" {
 		c.mu.Lock()
 		c.beside = slices.DeleteFunc(c.beside, func(one *beside) bool { return one == b })
 		c.mu.Unlock()

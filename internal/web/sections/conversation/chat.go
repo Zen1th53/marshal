@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/web/sections/conversation/pair"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation/waiting"
 )
 
@@ -21,6 +23,9 @@ var files embed.FS
 
 // Files are the page files of this node.
 func Files() fs.FS { return files }
+
+// PairFiles are those of the node for two models.
+func PairFiles() fs.FS { return pair.Files() }
 
 // Chat is what the page knows of the conversations: the one that is open, and
 // those whose reply is still on its way. It keeps nothing itself.
@@ -86,6 +91,13 @@ type talk struct {
 	waits                 waiting.List[goods]
 	shared                []Queued // what waits in Needs.Queue
 	cutOff                string   // the kept ID of the last turn, when it was cut off
+
+	second  *second // advises beside the lead; nil: one model. It is never changed, only replaced
+	who     Who     // which of the two the next message goes to; empty is both
+	pairing bool    // the two are being kept
+	unkept  bool    // they were changed before the first message had its conversation
+	changes int     // counts the changes of the two in this window
+	seen    string  // what Two.Kept told last
 }
 
 // mode is a permission mode of an engine in one conversation. An empty id is the
@@ -139,6 +151,9 @@ type turn struct {
 	thinking bool      // the engine thinks now
 	real     string    // the model behind the engine's entry for its default
 	untimed  bool      // nobody told how long it took
+	second   *turn     // the reply of the second model
+	absent   bool      // only the second was asked, so there is no reply of the lead
+	halted   bool      // the user stopped the whole turn
 }
 
 type block struct {
@@ -212,6 +227,10 @@ func (c *Chat) Begin(changed func()) {
 	if c.needs.Waiting != nil {
 		c.running.Add(1)
 		go c.askWaits()
+	}
+	if c.needs.Two != nil {
+		c.running.Add(1)
+		go c.watchTwo()
 	}
 }
 
@@ -404,12 +423,15 @@ func (t *talk) heard(engine, id string) {
 
 // settled is what a message of t goes out with. It needs mu.
 func (c *Chat) settled(t *talk) (engine, model, effort string) {
-	e := c.engineOf(t)
-	m := modelOf(e, t.model)
-	if e.Models == nil && t.effort != "" {
-		return e.ID, m.ID, t.effort // what the model offers is not known yet
+	return settle(c.engineOf(t), t.model, t.effort)
+}
+
+func settle(e Engine, model, effort string) (string, string, string) {
+	m := modelOf(e, model)
+	if e.Models == nil && effort != "" {
+		return e.ID, m.ID, effort // what the model offers is not known yet
 	}
-	return e.ID, m.ID, effortOf(m, t.effort)
+	return e.ID, m.ID, effortOf(m, effort)
 }
 
 // The engine, the model and the effort a message of t goes out with. Until the
@@ -451,16 +473,15 @@ func effortOf(m Model, id string) string {
 	return m.Effort
 }
 
+// running is the last turn while a reply of it runs.
 func (t *talk) running() *turn {
-	if len(t.turns) == 0 {
-		return nil
+	if last := t.last(); last != nil && (last.goes() || last.second != nil && last.second.goes()) {
+		return last
 	}
-	last := t.turns[len(t.turns)-1]
-	if last.state != "running" && last.state != "streaming" {
-		return nil
-	}
-	return last
+	return nil
 }
+
+func (r *turn) goes() bool { return r.state == "running" || r.state == "streaming" }
 
 // send lets a message go, or wait when the engine cannot take it now. why says
 // why neither happened.
@@ -479,7 +500,15 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 	if c.ctx.Err() != nil {
 		return "Marshal is closing.", false
 	}
-	if c.pointed != nil && with.about == "" {
+	if t.second != nil && with.who == "" {
+		with.who = cmp.Or(t.who, Both)
+		defer func() {
+			if why == "" {
+				t.who = "" // it was for this message only
+			}
+		}()
+	}
+	if c.pointed != nil && with.about == "" && !with.passed {
 		with.about, with.name, c.pointed = c.pointed.text, c.pointed.name, nil
 	}
 	if c.needs.Queue != nil && (c.busy(t) || len(t.shared) > 0) {
@@ -503,10 +532,12 @@ func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 	allowed := c.modeOf(t, c.engineOf(t))
 	t.setMode(t.engine, mode{id: allowed})
 	message := Message{Conversation: t.kept, Text: text, About: with.about, AboutName: with.name, Files: with.files, Engine: t.engine, Model: t.model, Effort: t.effort, Mode: allowed}
+	c.addTwo(t, &message, with)
 	ctx, cancel := context.WithCancel(c.ctx)
 	now := time.Now()
 	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model, real: realModel(c.engineOf(t), t.model),
 		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with, tries: tries}
+	c.askSecond(t, r, message)
 	t.turns = append(t.turns, r)
 	if with.beside != nil {
 		with.beside.turn = r
@@ -545,18 +576,24 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 		if event.Turn != "" && r.kept == "" {
 			r.kept = event.Turn
 		}
-		c.take(t, r, event)
+		if event.Second || r.absent {
+			c.takeSecond(r, event)
+		} else {
+			c.take(t, r, event)
+		}
+		late := t.unkept && t.kept != ""
 		c.mu.Unlock()
+		if late {
+			c.changeTwo(t, func() string { return "" })
+		}
 		c.changed()
 	}
 	c.mu.Lock()
-	if r.finished.IsZero() {
-		if r.stopping || ctx.Err() != nil {
-			c.finish(t, r, "interrupted")
-		} else {
-			r.failure = "The reply ended before it was done."
-			c.finish(t, r, "failed")
-		}
+	if r.finished.IsZero() && !r.absent {
+		c.endEarly(ctx, t, r)
+	}
+	if r.second != nil && r.second.finished.IsZero() {
+		c.endEarly(ctx, &talk{}, r.second)
 	}
 	delete(c.replying, t)
 	c.keepEnd(t, r)
@@ -568,6 +605,16 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	if c.ended != nil {
 		c.ended()
 	}
+}
+
+// endEarly ends a reply whose stream was over before it told an end. It needs mu.
+func (c *Chat) endEarly(ctx context.Context, t *talk, r *turn) {
+	if r.stopping || ctx.Err() != nil {
+		c.finish(t, r, "interrupted")
+		return
+	}
+	r.failure = "The reply ended before it was done."
+	c.finish(t, r, "failed")
 }
 
 // take adds one event to the turn. It needs mu.
@@ -966,7 +1013,10 @@ func (c *Chat) stop(t *talk) string {
 		c.mu.Unlock()
 		return "The reply has already ended."
 	}
-	r.stopping = true
+	r.stopping, r.halted = r.goes(), true
+	if r.second != nil {
+		r.second.stopping = r.second.goes()
+	}
 	c.mu.Unlock()
 	if kept == "" {
 		r.cancel()
@@ -1028,17 +1078,22 @@ func (c *Chat) read(id string) (*talk, error) {
 	if c.needs.GoesOn != nil {
 		next, _ = c.needs.GoesOn(id)
 	}
+	two := c.askTwo(id)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t := &talk{page: c.number("chat"), kept: id}
+	defer func() { c.adopt(t, two) }()
 	for _, k := range kept {
 		r := c.keptTurn(k)
 		c.nameAbout(t, r)
 		t.turns = append(t.turns, r)
 		t.engine, t.model, t.effort = k.Engine, k.Model, k.Effort
 		t.chosen, t.leveled = k.Model != "", k.Effort != ""
-		t.heard(k.Engine, k.Mode)
-		t.fill(k.Facts)
+		if !r.absent {
+			t.heard(k.Engine, k.Mode)
+			t.fill(k.Facts)
+		}
+		c.secondOfTurn(t, k)
 		t.cutOff = ""
 		if k.CutOff && c.needs.SendAgain != nil && c.needs.Leave != nil {
 			t.cutOff = k.ID
@@ -1059,11 +1114,23 @@ func (t *talk) last() *turn {
 // join shows a reply that another window started. The stream tells it from its
 // beginning, so what was kept of it makes room. It needs mu.
 func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *turn, events <-chan Event) {
-	r.state, r.cut, r.live, r.finished, r.cancel, r.followed, r.steps = "running", "", false, time.Time{}, cancel, true, nil
-	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
+	r.live, r.cancel, r.followed = false, cancel, true
+	if !r.absent {
+		r.anew()
+	}
+	if r.second != nil {
+		r.second.anew()
+	}
 	c.replying[t] = true
 	c.running.Add(1)
 	go c.follow(ctx, t, r, func() <-chan Event { return events })
+}
+
+// anew takes away what a reply had told.
+func (r *turn) anew() {
+	r.state, r.cut, r.finished, r.steps = "running", "", time.Time{}, nil
+	r.failure, r.button, r.signIn, r.facts, r.untimed = "", Button{}, nil, Facts{}, false
+	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
 }
 
 // refuse marks the step that the question at the end of a kept reply was about.
@@ -1145,5 +1212,6 @@ func (c *Chat) keptTurn(k Turn) *turn {
 		}
 		r.blocks = append(r.blocks, b)
 	}
+	c.keptSecond(r, k)
 	return r
 }

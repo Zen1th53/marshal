@@ -13,7 +13,7 @@ const queueEvery = time.Second
 func (m Queued) revision() int { return int(crc32.ChecksumIEEE([]byte(m.Text))) }
 
 func (m Queued) same(other Queued) bool {
-	return m.ID == other.ID && m.Text == other.Text && m.Held == other.Held && m.About == other.About && slices.Equal(m.Files, other.Files)
+	return m.ID == other.ID && m.Text == other.Text && m.Held == other.Held && m.About == other.About && m.Who == other.Who && slices.Equal(m.Files, other.Files)
 }
 
 // watchQueue reads what waits in the open conversation until the window closes.
@@ -64,6 +64,7 @@ func (c *Chat) share(t *talk, text string, with goods) (why string, waits bool) 
 	}
 	engine, model, effort := c.settled(t)
 	m := Message{Conversation: t.kept, Text: text, About: with.about, AboutName: with.name, Files: with.files, Engine: engine, Model: model, Effort: effort, Mode: c.modeOf(t, c.engineOf(t))}
+	c.addTwo(t, &m, with)
 	c.mu.Unlock()
 	err := c.needs.Queue.Add(m)
 	c.mu.Lock()

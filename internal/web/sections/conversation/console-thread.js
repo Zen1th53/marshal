@@ -109,6 +109,9 @@ function createConsoleThread() {
     createConsoleThreadTurn(node, label, onResize, (id, turn) => createConsoleThread.readOutput?.(id, turn),
       () => createConsoleThread.now?.() ?? Date.now()) : null;
 
+  // Two models can answer one message.
+  const two = globalThis.consolePair?.thread(node, label, () => createConsoleThread.two);
+
   function outcome(state, kind, gap) {
     if (state === "stopped") return "Stopped";
     if (state === "interrupted") return "Interrupted";
@@ -130,6 +133,7 @@ function createConsoleThread() {
   function message(kind) {
     const row = node("li", "ct-message ct-" + kind);
     const who = node("span", "ct-who", kind === "prompt" ? "you" : "marshal");
+    const named = who.firstChild;
     const status = node("span", "ct-state");
     const body = node(kind === "prompt" ? "p" : "div", "ct-body");
     const parts = [];
@@ -166,6 +170,7 @@ function createConsoleThread() {
         if (fading) fading.onfinish = settle;
       }
       shown = text;
+      if (kind === "text") write(named, data?.advises ? "second" : "marshal");
       extras?.(data, body);
       const item = turnsUI?.outcome(state);
       label(status, item?.glyph ? item.glyph + " " + item.word : state);
@@ -611,12 +616,12 @@ function createConsoleThread() {
     if (spoken.size > 512) spoken.delete(spoken.keys().next().value);
   }
 
-  function announcement(kind, text, state, resync) {
+  function announcement(kind, text, state, resync, who = "Marshal") {
     if (kind === "text") {
       if (state === "Streaming") return "";
       if (state === "Unavailable" && resync) return "";
-      if (state === "Complete") return text ? "Marshal: " + text : "Marshal: Complete";
-      return text ? "Marshal, " + state + ": " + text : "Marshal: " + state;
+      if (state === "Complete") return who + ": " + (text || "Complete");
+      return text ? who + ", " + state + ": " + text : who + ": " + state;
     }
     if (kind === "note" || kind === "tool_group") return text;
     if (kind === "tool_use") {
@@ -641,6 +646,66 @@ function createConsoleThread() {
         kind === "tool_use" || kind === "tool_group" ? tool() : message(kind));
       next.set(key, {view, kind, text, past, data, state: state === "interrupted" && turn.cut || outcome(state, kind, snapshot.resync)});
     }
+    function reply(turn, past, role) {
+      if (role && two) {
+        const key = JSON.stringify([turn.id, null, "voice"]);
+        next.set(key, {view: rows.get(key) || two.name(), kind: "voice", text: two.nameOf(turn), state: "", past, data: {role, runs: replying(turn) && !snapshot.resync}});
+      }
+      for (const block of turn.blocks || []) {
+        if (turnsUI && ["note", "tool_group", "tool_use"].includes(block.kind)) {
+          const data = past && block.hasOutput ? {...block, earlierTurn: turn.id} : block;
+          add(turn, block.id, block.kind, turnsUI.summary(block), block.state, past, data);
+          if (block.quiet) add(turn, block.id + "/quiet", "note", block.quiet, "complete", past, {kind: "note"});
+        } else if (block.kind === "thought") {
+          const key = JSON.stringify([turn.id, block.id, "thought"]);
+          next.set(key, {view: rows.get(key) || thought(), kind: "thought", text: block.text, state: block.state === "running" && replying(turn) && !snapshot.resync ? "Running" : "", past});
+        } else if (block.kind === "added") {
+          // The user's own words, as those that began the turn.
+          add(turn, block.id, "prompt", block.text, "complete", past, {startedAt: block.at, added: true});
+        } else if (block.kind === "text" || block.kind === "tool_use") {
+          add(turn, block.id, block.kind, block.text, block.state, past, role === "second" ? {...block, advises: two?.nameOf(turn) || "Second"} : block);
+        }
+      }
+      if (turn.steps?.length) {
+        const key = JSON.stringify([turn.id, null, "plan"]), done = turn.steps.filter(s => s.state === "done").length;
+        next.set(key, {view: rows.get(key) || plan(), kind: "plan", text: done + " of " + turn.steps.length + " done", state: "", past, data: {steps: turn.steps, live: replying(turn)}});
+      }
+      // Why a reply ended early, and what helps, in the server's own words.
+      const advice = turn.advice || turn.state === "failed" && !turn.fromMarshal && "The engine stopped before it was done.";
+      if (advice) {
+        const key = JSON.stringify([turn.id, null, "cut"]);
+        next.set(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});
+      }
+      if (turn.signIn) {
+        const key = JSON.stringify([turn.id, null, "signin"]);
+        next.set(key, {view: rows.get(key) || signing(), kind: "time", text: turn.signIn.state || "", state: "", data: turn.signIn});
+      }
+      if (turn.button) {
+        const key = JSON.stringify([turn.id, null, "help"]);
+        next.set(key, {view: rows.get(key) || help(), kind: "time", text: turn.button.title, state: "", data: turn.button.address});
+      }
+      if (turn.state === "failed" && createConsoleThread.report) {
+        const key = JSON.stringify([turn.id, null, "report"]);
+        next.set(key, {view: rows.get(key) || telling(), kind: "time", text: "Report this", state: "", data: turn.failure || advice});
+      }
+      const local = timing(turn, snapshot.resync);
+      const time = turnsUI ? turnsUI.footer(turn, local, snapshot.resync) : local;
+      if (time) {
+        const key = JSON.stringify([turn.id, null, "time"]);
+        const view = rows.get(key) || clock();
+        next.set(key, {view, kind: "time", text: time.text || "", state: time.state});
+        if (time.state) running.push({key, view, at: time.at, suffix: time.suffix, thinks: !!turn.thinking});
+      }
+      const presses = two?.below(turn) || [];
+      if (presses.length) {
+        const key = JSON.stringify([turn.id, null, "presses"]);
+        next.set(key, {view: rows.get(key) || two.presses(), kind: "time", text: "", state: "", data: presses});
+      }
+      if (turn.after) {
+        const key = JSON.stringify([turn.id, null, "after"]);
+        next.set(key, {view: rows.get(key) || divide(), kind: "after", text: turn.after, state: ""});
+      }
+    }
     running = [];
     if (!snapshot.available || snapshot.resync) {
       for (const c of [...outgoing, ...clocks.values()]) c.lost = true;
@@ -652,55 +717,9 @@ function createConsoleThread() {
       for (const [at, turn] of (snapshot.turns || []).entries()) {
         const past = at < (snapshot.earlier || 0);
         if (!turn.fromMarshal) add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
-        for (const block of turn.blocks || []) {
-          if (turnsUI && ["note", "tool_group", "tool_use"].includes(block.kind)) {
-            const data = past && block.hasOutput ? {...block, earlierTurn: turn.id} : block;
-            add(turn, block.id, block.kind, turnsUI.summary(block), block.state, past, data);
-            if (block.quiet) add(turn, block.id + "/quiet", "note", block.quiet, "complete", past, {kind: "note"});
-          } else if (block.kind === "thought") {
-            const key = JSON.stringify([turn.id, block.id, "thought"]);
-            next.set(key, {view: rows.get(key) || thought(), kind: "thought", text: block.text, state: block.state === "running" && replying(turn) && !snapshot.resync ? "Running" : "", past});
-          } else if (block.kind === "added") {
-            // The user's own words, as those that began the turn.
-            add(turn, block.id, "prompt", block.text, "complete", past, {startedAt: block.at, added: true});
-          } else if (block.kind === "text" || block.kind === "tool_use") {
-            add(turn, block.id, block.kind, block.text, block.state, past, block);
-          }
-        }
-        if (turn.steps?.length) {
-          const key = JSON.stringify([turn.id, null, "plan"]), done = turn.steps.filter(s => s.state === "done").length;
-          next.set(key, {view: rows.get(key) || plan(), kind: "plan", text: done + " of " + turn.steps.length + " done", state: "", past, data: {steps: turn.steps, live: replying(turn)}});
-        }
-        // Why a reply ended early, and what helps, in the server's own words.
-        const advice = turn.advice || turn.state === "failed" && !turn.fromMarshal && "The engine stopped before it was done.";
-        if (advice) {
-          const key = JSON.stringify([turn.id, null, "cut"]);
-          next.set(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});
-        }
-        if (turn.signIn) {
-          const key = JSON.stringify([turn.id, null, "signin"]);
-          next.set(key, {view: rows.get(key) || signing(), kind: "time", text: turn.signIn.state || "", state: "", data: turn.signIn});
-        }
-        if (turn.button) {
-          const key = JSON.stringify([turn.id, null, "help"]);
-          next.set(key, {view: rows.get(key) || help(), kind: "time", text: turn.button.title, state: "", data: turn.button.address});
-        }
-        if (turn.state === "failed" && createConsoleThread.report) {
-          const key = JSON.stringify([turn.id, null, "report"]);
-          next.set(key, {view: rows.get(key) || telling(), kind: "time", text: "Report this", state: "", data: turn.failure || advice});
-        }
-        const local = timing(turn, snapshot.resync);
-        const time = turnsUI ? turnsUI.footer(turn, local, snapshot.resync) : local;
-        if (time) {
-          const key = JSON.stringify([turn.id, null, "time"]);
-          const view = rows.get(key) || clock();
-          next.set(key, {view, kind: "time", text: time.text || "", state: time.state});
-          if (time.state) running.push({key, view, at: time.at, suffix: time.suffix, thinks: !!turn.thinking});
-        }
-        if (turn.after) {
-          const key = JSON.stringify([turn.id, null, "after"]);
-          next.set(key, {view: rows.get(key) || divide(), kind: "after", text: turn.after, state: ""});
-        }
+        // The replies of two models stand one under the other, each under its name.
+        if (!turn.absent) reply(turn, past, turn.second && "lead");
+        if (turn.second) reply(turn.second, past, "second");
       }
     }
 
@@ -755,7 +774,7 @@ function createConsoleThread() {
       if (cursor !== view.row) list.insertBefore(view.row, cursor);
       cursor = view.row.nextSibling;
       rows.set(key, view);
-      const msg = announcement(kind, text, state, snapshot.resync);
+      const msg = announcement(kind, text, state, snapshot.resync, data?.advises);
       if (msg && past && !existed) remember(key, state);
       else if (msg) {
         if (prevSpoken !== state || (existed && kind !== "prompt" && prevText !== text)) {

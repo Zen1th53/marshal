@@ -60,6 +60,16 @@ type (
 	Step       = conversation.Step
 	Quiet      = conversation.Quiet
 	ModeMoved  = conversation.ModeMoved
+	Two        = conversation.Two
+	Voice      = conversation.Voice
+	Who        = conversation.Who
+)
+
+// To which of two models a message goes.
+const (
+	Both       = conversation.Both
+	OnlyLead   = conversation.OnlyLead
+	OnlySecond = conversation.OnlySecond
 )
 
 // The kinds of events.
@@ -292,7 +302,7 @@ func (p *Pages) Close() {
 // Files are the page files of all sections.
 func (p *Pages) Files() []fs.FS {
 	return []fs.FS{
-		conversation.Files(), box.Files(), questions.Files(), tasks.Files(), architecture.Files(),
+		conversation.Files(), conversation.PairFiles(), box.Files(), questions.Files(), tasks.Files(), architecture.Files(),
 		memory.Files(), team.Files(), activity.Files(), logs.Files(), limits.Files(), settings.Files(), copies.Files(), report.Files(),
 	}
 }

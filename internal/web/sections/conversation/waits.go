@@ -65,6 +65,9 @@ func (c *Chat) Ends() []Ended {
 
 // keepEnd keeps the end of r. It needs mu.
 func (c *Chat) keepEnd(t *talk, r *turn) {
+	if r.absent && r.second != nil {
+		r = r.second
+	}
 	state := map[string]string{"complete": "done", "failed": "failed"}[r.state]
 	if state == "" {
 		return

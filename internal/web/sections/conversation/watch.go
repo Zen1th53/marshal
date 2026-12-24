@@ -93,8 +93,10 @@ func (c *Chat) catchUp(t *talk, follow func(last *turn) bool, leave func()) {
 		c.sentBeside(t, r)
 		c.nameAbout(t, r)
 		more = append(more, r)
-		t.heard(k.Engine, k.Mode)
-		t.fill(k.Facts)
+		if !r.absent {
+			t.heard(k.Engine, k.Mode)
+			t.fill(k.Facts)
+		}
 	}
 	var last *turn
 	if len(more) > 0 {

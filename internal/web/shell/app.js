@@ -1036,7 +1036,7 @@
       typeof createConsoleFunctionsAdapter !== "function");
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        var scripts = loadChat ? ["/console-marks.js", "/console-ask.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-reading.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        var scripts = loadChat ? ["/console-marks.js", "/console-ask.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-reading.js", "/console-pair.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
         // The names of engines and models, for the scripts that import nothing.
         if (loadChat) import("/console-engines.js").then(function (module) {
           window.consoleNames = module;
@@ -1076,7 +1076,24 @@
     if (f.conversation) loadConsoleProvider();
     var drawn = withDelivery(f);
     createConsoleThread.goBack = consoleDelivery && f.act && f.conversation?.facts?.can?.copy ? turn => consoleDelivery.goBack(turn) : null;
+    createConsoleThread.two = f.act && f.conversation?.facts?.second ? pressTwo : null;
     conversation.update(drawn);
+  }
+
+  // One press about the two models of the conversation. A lost answer is asked for
+  // again under the same ID, so that it never becomes a second press.
+  function pressTwo(button, body) {
+    var whole = {conversation: frame?.conversation?.id, request: conversationRequestID(), ...body};
+    button.disabled = true;
+    (async function () {
+      for (var tries = 0; tries < 20; tries++) {
+        var answer = await providerFunctions.post(whole).catch(() => null);
+        if (answer?.status === "done") return;
+        if (answer?.status === "refused") return feedback("bad", answer.text);
+        await conversationPause();
+      }
+      feedback("bad", "Not known whether this was done. Look at the conversation before you try again.");
+    })().finally(function () { button.disabled = false; refresh(); });
   }
 
   function updateConsoleArchitecture(f, display) {
@@ -1754,7 +1771,7 @@
   // still written.
   function replying(f) {
     var turn = (f && f.thread && f.thread.turns || []).filter(function (t) { return t.engine !== "Marshal"; }).slice(-1)[0];
-    return !!turn && (turn.state === "running" || turn.state === "streaming");
+    return !!turn && [turn, turn.second].some(one => one && (one.state === "running" || one.state === "streaming"));
   }
 
   // consoleTitle is the browser tab's: what waits, else whether Marshal works.

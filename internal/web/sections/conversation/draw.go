@@ -81,9 +81,10 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
 		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": levelsOf(e, m)},
 		"mode":  c.drawMode(t, e),
-		"can":   fields{"stop": true, "steer": c.needs.Steer != nil, "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
+		"can":   fields{"stop": true, "steer": c.steers(t), "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
 	}
 	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil, "chatBound": true}
+	c.drawTwo(t, facts, marshal)
 	if t.size > 0 {
 		facts["context"] = fields{"used": t.used, "size": t.size}
 		marshal["contextUsed"], marshal["contextWindow"] = t.used, t.size
@@ -106,16 +107,16 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		facts["coming"] = coming
 	}
 	from := max(0, len(t.turns)-turnsShown)
-	turns := drawTurns(t.turns[from:])
+	turns := c.drawTurns(t.turns[from:])
 	if n := len(turns); n > 0 {
 		// Only the last failure is worth a sign-in; the message is sent again after it.
-		if in := c.drawSignIn(t.turns[len(t.turns)-1]); in != nil {
-			turns[n-1]["signIn"] = in
-			if in["state"] != "failed" {
-				delete(turns[n-1], "button")
-			}
+		last := t.turns[len(t.turns)-1]
+		c.addSignIn(last, turns[n-1])
+		if last.second != nil {
+			c.addSignIn(last.second, turns[n-1]["second"].(map[string]any))
 		}
 	}
+	c.drawPresses(t, turns)
 	thread := fields{"available": true, "resync": false, "truncated": false, "turns": turns}
 	if len(t.turns) == 0 && c.trouble != "" {
 		thread["note"] = c.trouble
@@ -129,8 +130,8 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	}
 	if last := t.last(); last != nil && !last.started.IsZero() && (r != nil || !last.untimed) {
 		turn := fields{"startedAt": stamp(last.started)}
-		if r == nil && !last.finished.IsZero() {
-			turn["endedAt"] = stamp(last.finished)
+		if end := last.ended(); r == nil && !end.IsZero() {
+			turn["endedAt"] = stamp(end)
 		}
 		status["turn"] = turn
 	}
@@ -164,6 +165,23 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"decision":     decision,
 		"inbox":        inbox,
 		"folder":       c.project.Folder,
+	}
+}
+
+// ended is when the last reply of a turn came to its end.
+func (r *turn) ended() time.Time {
+	if r.second != nil && !r.second.untimed && r.second.finished.After(r.finished) {
+		return r.second.finished
+	}
+	return r.finished
+}
+
+func (c *Chat) addSignIn(r *turn, drawn map[string]any) {
+	if in := c.drawSignIn(r); in != nil {
+		drawn["signIn"] = in
+		if in["state"] != "failed" {
+			delete(drawn, "button")
+		}
 	}
 }
 
@@ -259,15 +277,24 @@ func effortOptions(m Model) []fields {
 	return out
 }
 
-// advice says why a reply ended early, and what to do about it.
-func (r *turn) advice() string {
-	why := strings.TrimSpace(r.failure)
-	if why == "" {
-		why = "The engine stopped before it was done"
+func (r *turn) why() string {
+	if why := strings.TrimSpace(r.failure); why != "" {
+		return why
 	}
+	return "The engine stopped before it was done"
+}
+
+// ended closes a sentence.
+func ended(why string) string {
 	if !strings.ContainsAny(why[len(why)-1:], ".!?") && !strings.HasSuffix(why, "…") {
 		why += "."
 	}
+	return why
+}
+
+// advice says why a reply ended early, and what to do about it.
+func (r *turn) advice() string {
+	why := ended(r.why())
 	if r.state != "failed" {
 		return why
 	}
@@ -297,75 +324,81 @@ func (c *Chat) commandsOf(e Engine) []fields {
 
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
 
-func drawTurns(turns []*turn) []map[string]any {
+func (c *Chat) drawTurns(turns []*turn) []map[string]any {
 	out := []map[string]any{}
 	for _, r := range turns {
-		blocks := []fields{}
-		for _, b := range r.blocks {
-			at := fields{"id": b.id, "kind": b.kind, "state": b.state, "text": b.text}
-			if b.kind == "progress" || b.kind == "retry" {
-				at["kind"], at["note"] = "note", b.kind
-			}
-			if b.quiet > 0 && b.state == "running" {
-				at["quiet"] = quietWords(b.quiet)
-			}
-			if b.command != "" {
-				at["command"] = b.command
-			}
-			if b.output != "" {
-				at["hasOutput"], at["outputCut"] = true, b.cut
-			}
-			if !b.started.IsZero() {
-				at["at"] = stamp(b.started)
-				if b.state != "running" {
-					at["tookMs"] = b.took.Milliseconds()
-				}
-			}
-			blocks = append(blocks, at)
-		}
-		t := fields{"id": r.id, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
-		if len(r.steps) > 0 {
-			t["steps"] = r.drawSteps()
-		}
-		if name := r.with.shownName(); name != "" {
-			t["about"] = name
-		}
-		if r.facts.Engine != "" {
-			t["engine"] = r.facts.Engine
-		}
-		if r.facts.Model != "" {
-			t["model"] = r.facts.Model
-		}
-		// The engine's word for its default does not say which model answered.
-		if r.real != "" && (r.facts.Model == "" || r.facts.Model == r.model || strings.HasPrefix(strings.ToLower(r.facts.Model), "default")) {
-			t["model"] = r.real
-		}
-		if r.thinking {
-			t["thinking"] = true
-		}
-		if !r.started.IsZero() {
-			t["startedAt"] = stamp(r.started)
-		}
-		if !r.finished.IsZero() && !r.untimed {
-			t["finishedAt"] = stamp(r.finished)
-		}
-		if r.facts.TokensIn > 0 {
-			t["inputTokens"] = r.facts.TokensIn
-		}
-		if r.facts.TokensOut > 0 {
-			t["outputTokens"] = r.facts.TokensOut
-		}
-		if r.cut != "" {
-			t["cut"] = r.cut
-		}
-		if r.state == "failed" || r.failure != "" {
-			t["advice"] = r.advice()
-			t["failure"] = r.failure
-			if r.button.Title != "" {
-				t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
-			}
-		}
+		t := drawTurn(r)
+		c.drawSecond(r, t)
 		out = append(out, t)
 	}
 	return out
+}
+
+func drawTurn(r *turn) map[string]any {
+	blocks := []fields{}
+	for _, b := range r.blocks {
+		at := fields{"id": b.id, "kind": b.kind, "state": b.state, "text": b.text}
+		if b.kind == "progress" || b.kind == "retry" {
+			at["kind"], at["note"] = "note", b.kind
+		}
+		if b.quiet > 0 && b.state == "running" {
+			at["quiet"] = quietWords(b.quiet)
+		}
+		if b.command != "" {
+			at["command"] = b.command
+		}
+		if b.output != "" {
+			at["hasOutput"], at["outputCut"] = true, b.cut
+		}
+		if !b.started.IsZero() {
+			at["at"] = stamp(b.started)
+			if b.state != "running" {
+				at["tookMs"] = b.took.Milliseconds()
+			}
+		}
+		blocks = append(blocks, at)
+	}
+	t := fields{"id": r.id, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
+	if len(r.steps) > 0 {
+		t["steps"] = r.drawSteps()
+	}
+	if name := r.with.shownName(); name != "" {
+		t["about"] = name
+	}
+	if r.facts.Engine != "" {
+		t["engine"] = r.facts.Engine
+	}
+	if r.facts.Model != "" {
+		t["model"] = r.facts.Model
+	}
+	// The engine's word for its default does not say which model answered.
+	if r.real != "" && (r.facts.Model == "" || r.facts.Model == r.model || strings.HasPrefix(strings.ToLower(r.facts.Model), "default")) {
+		t["model"] = r.real
+	}
+	if r.thinking {
+		t["thinking"] = true
+	}
+	if !r.started.IsZero() {
+		t["startedAt"] = stamp(r.started)
+	}
+	if !r.finished.IsZero() && !r.untimed {
+		t["finishedAt"] = stamp(r.finished)
+	}
+	if r.facts.TokensIn > 0 {
+		t["inputTokens"] = r.facts.TokensIn
+	}
+	if r.facts.TokensOut > 0 {
+		t["outputTokens"] = r.facts.TokensOut
+	}
+	if r.cut != "" {
+		t["cut"] = r.cut
+	}
+	if r.state == "failed" || r.failure != "" {
+		t["advice"] = r.advice()
+		t["failure"] = r.failure
+		if r.button.Title != "" {
+			t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
+		}
+	}
+	return t
 }

@@ -19,7 +19,7 @@
 #console-shell .cs-item[data-id="path"] .cs-chip { gap:0; color:var(--muted); }
 #console-shell .cs-leaf { color:var(--text); }
 #console-shell .cs-chevron { width:12px; height:12px; opacity:.7; flex:none; }
-#console-shell .cs-model { color:var(--muted); }
+#console-shell :is(.cs-model,.cs-second) { color:var(--muted); }
 #console-shell .cs-dirty, #console-shell .cs-workers.cs-full { color:var(--warn); }
 #console-shell .cs-added { color:var(--ok); }
 #console-shell .cs-removed { color:var(--bad); }

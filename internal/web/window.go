@@ -42,6 +42,16 @@ type (
 	Step       = sections.Step
 	Quiet      = sections.Quiet
 	ModeMoved  = sections.ModeMoved
+	Two        = sections.Two
+	Voice      = sections.Voice
+	Who        = sections.Who
+)
+
+// To which of two models a message goes.
+const (
+	Both       = sections.Both
+	OnlyLead   = sections.OnlyLead
+	OnlySecond = sections.OnlySecond
 )
 
 // The kinds of events.
