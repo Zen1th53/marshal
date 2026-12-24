@@ -91,10 +91,8 @@ type response struct {
 // Serve answers messages, one per line, until in ends. A tool that takes long does
 // not keep the others waiting.
 func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
-	ctx, cancel := context.WithCancel(ctx)
 	var calls sync.WaitGroup
-	defer calls.Wait()
-	defer cancel()
+	defer calls.Wait() // also after in has ended every call is answered
 	var writing sync.Mutex
 	lines := bufio.NewScanner(in)
 	lines.Buffer(make([]byte, 64<<10), mostMessage)
