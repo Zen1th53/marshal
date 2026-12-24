@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -38,7 +39,15 @@ func at(v any, path string) any {
 func (p *page) json(method, path string, body any) fields {
 	p.t.Helper()
 	data, _ := json.Marshal(body)
-	q, _ := http.NewRequest(method, p.base+path, strings.NewReader(string(data)))
+	_, text := p.raw(method, path, string(data))
+	var out fields
+	_ = json.Unmarshal([]byte(text), &out)
+	return out
+}
+
+func (p *page) raw(method, path, body string) (int, string) {
+	p.t.Helper()
+	q, _ := http.NewRequest(method, p.base+path, strings.NewReader(body))
 	q.Header.Set("Authorization", "Bearer "+p.bearer)
 	if method == http.MethodPost {
 		q.Header.Set("Origin", p.base)
@@ -49,9 +58,8 @@ func (p *page) json(method, path string, body any) fields {
 		p.t.Fatal(err)
 	}
 	defer r.Body.Close()
-	var out fields
-	_ = json.NewDecoder(r.Body).Decode(&out)
-	return out
+	text, _ := io.ReadAll(r.Body)
+	return r.StatusCode, string(text)
 }
 
 // do presses a button of a section and returns the answer.

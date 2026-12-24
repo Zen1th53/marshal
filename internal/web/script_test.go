@@ -6,6 +6,7 @@ import (
 	"path"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dop251/goja"
 	"github.com/evanw/esbuild/pkg/api"
@@ -81,6 +82,9 @@ func (b *browser) build(text string, format api.Format, bundle bool) string {
 
 func (b *browser) run(text string) goja.Value {
 	b.t.Helper()
+	// A script that never ends is a fault too.
+	end := time.AfterFunc(20*time.Second, func() { b.js.Interrupt("a script does not end") })
+	defer end.Stop()
 	v, err := b.js.RunString(text)
 	if err != nil {
 		b.t.Fatalf("a script broke: %v", err)

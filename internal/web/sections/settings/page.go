@@ -111,7 +111,18 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 	p.running.Add(1)
 	go func() {
 		defer p.running.Done()
-		for look := range p.needs.Look(ctx) {
+		looks := p.needs.Look(ctx)
+		for {
+			var look Look
+			var more bool
+			select {
+			case <-ctx.Done():
+				return
+			case look, more = <-looks:
+			}
+			if !more {
+				return
+			}
 			p.mu.Lock()
 			first := p.look == nil
 			p.look = &look

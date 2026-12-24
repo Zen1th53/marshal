@@ -173,7 +173,7 @@
   const waiting = new Map();
   Object.assign(global, {
     innerWidth: 1200, innerHeight: 800, devicePixelRatio: 1,
-    addEventListener: windowed.addEventListener.bind(windowed), removeEventListener: windowed.removeEventListener.bind(windowed),
+    dispatchEvent: windowed.dispatchEvent.bind(windowed), addEventListener: windowed.addEventListener.bind(windowed), removeEventListener: windowed.removeEventListener.bind(windowed),
     setTimeout: (f, ms) => (waiting.set(++ids, f), ids), clearTimeout: id => waiting.delete(id),
     setInterval: () => ++ids, clearInterval: () => {},
     requestAnimationFrame: f => (waiting.set(++ids, f), ids), cancelAnimationFrame: id => waiting.delete(id),
@@ -186,7 +186,7 @@
     location: {hash: "", href: "http://127.0.0.1/", origin: "http://127.0.0.1"},
     localStorage: {getItem: () => null, setItem() {}, removeItem() {}}, sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}},
     console: {error(...a) { global.complaints.push(a.map(x => x?.stack || String(x)).join(" ")); }, log() {}, warn() {}},
-    complaints: [],
+    complaints: [], crypto: {randomUUID: () => "00000000-0000-4000-8000-" + String(++ids).padStart(12, "0"), getRandomValues: all => all.map(() => ++ids % 256)}, Intl: Object.fromEntries(["DateTimeFormat", "NumberFormat", "RelativeTimeFormat"].map(n => [n, class { format(x) { return String(x); } formatToParts() { return []; } resolvedOptions() { return {}; } }])), ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, IntersectionObserver: class { observe() {} disconnect() {} },
     TextEncoder: class { encode(t) { return {length: unescape(encodeURIComponent(t)).length}; } }
   });
   if (!global.URLSearchParams) global.URLSearchParams = class {
@@ -202,3 +202,21 @@
     return all[0];
   };
 })();
+
+// write puts the elements of a page into the document. It knows just what our
+// own page is written in: tags, attributes, text and comments.
+globalThis.write = html => {
+  const single = ["meta", "link", "br", "input", "path", "circle"], stack = [document.documentElement];
+  document.documentElement.replaceChildren();
+  for (const [, , close, name, attributes, text] of html.matchAll(/(<!--[^]*?-->|<!doctype[^>]*>)|<(\/?)([\w-]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*\/?>|([^<]+)/gi)) {
+    if (text !== undefined) { if (text.trim()) stack.at(-1).append(text); continue; }
+    if (name === undefined || name === "html") continue;
+    if (close) { while (stack.length > 1 && stack.pop().localName !== name); continue; }
+    const node = document.createElement(name);
+    for (const [, key, value] of (attributes || "").matchAll(/([\w-]+)(?:="([^"]*)")?/g)) node.setAttribute(key, value ?? "");
+    stack.at(-1).append(node);
+    if (!single.includes(name)) stack.push(node);
+  }
+  document.head = document.querySelector("head");
+  document.body = document.querySelector("body");
+};
