@@ -12,11 +12,9 @@ const (
 	Title = "Claude Code"
 	// SignInPage explains how to sign in.
 	SignInPage = "https://code.claude.com/docs/en/authentication"
-	// The modes that are used. In both Claude Code asks the user for what its own
-	// rules do not decide. In the second it changes the files of the folder without
-	// asking. Its adapter would start in one where a model decides.
-	asks   = "default"
-	writes = "acceptEdits"
+	// asks is the mode of every session: Claude Code asks for what no rule decides,
+	// and Marshal answers. Its adapter would start in one where a model decides.
+	asks = "default"
 	// Model is taken when the user chose none. Without a name Claude Code takes a
 	// default of its own, which can be a model that only the user may choose.
 	Model = "opus"
@@ -24,15 +22,23 @@ const (
 	OwnWords = "_custom"
 )
 
-// Meta are the settings of a session that the adapter hands to Claude Code. With
-// askFirst nothing that the user once allowed goes on without a question.
+// UserDecides reports a mode in which Claude Code asks its client.
+func UserDecides(mode string, _ bool) bool { return mode == asks || mode == "plan" }
+
+// Meta are the settings of a session that the adapter hands to Claude Code. Nothing
+// that the user once allowed goes on without a question to Marshal. Without askFirst
+// Marshal says yes by itself, so there every command is asked for, also one that
+// only reads.
 func Meta(model, effort string, env []string, folder string, askFirst bool) map[string]any {
-	settings := map[string]any{"permissions": map[string]any{"deny": rootRules()}}
-	if askFirst {
-		settings = map[string]any{
-			"permissions": map[string]any{"deny": rootRules(), "ask": askRules(env, folder)},
-			"sandbox":     map[string]any{"autoAllowBashIfSandboxed": false},
+	rules := askRules(env, folder)
+	for _, tool := range []string{"Bash", "PowerShell"} {
+		if !askFirst && !slices.Contains(rules, tool) {
+			rules = append(rules, tool)
 		}
+	}
+	settings := map[string]any{
+		"permissions": map[string]any{"deny": rootRules(), "ask": rules},
+		"sandbox":     map[string]any{"autoAllowBashIfSandboxed": false},
 	}
 	options := map[string]any{
 		"model": model,
@@ -111,7 +117,7 @@ func settingsFiles(env map[string]string, folder string) []string {
 // account, whose tools cost tokens in every conversation, and with thinking that
 // can be read, unless the user decided something else about it. mode is the one
 // of the session.
-func Env(env []string, folder string, askFirst bool) (out []string, mode, problem string) {
+func Env(env []string, folder string, _ bool) (out []string, mode, problem string) {
 	const services, display = "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_THINKING_DISPLAY"
 	values := variables(env)
 	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool { return strings.HasPrefix(entry, services+"=") })
@@ -119,10 +125,7 @@ func Env(env []string, folder string, askFirst bool) (out []string, mode, proble
 	if values[display] == "" && thinks(values, folder) {
 		env = append(env, display+"=summarized")
 	}
-	if askFirst {
-		return env, asks, ""
-	}
-	return env, writes, ""
+	return env, asks, ""
 }
 
 // thinks reports whether the user left thinking as it is.

@@ -16,12 +16,13 @@ var (
 		"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
 		"CLOUD_ML_REGION",
 	}
-	seenPrefixes = []string{"LC_", "XDG_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_"}
-	// launching are the variables of a Claude Code session from which Marshal
+	seenPrefixes = []string{"LC_", "XDG_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_", "ANTIGRAVITY_", "AGY_"}
+	// launching are the variables of an agent session from which Marshal
 	// itself may have been started.
 	launching = []string{
 		"CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_CHILD_NOTES_DIR",
 		"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_PID", "CLAUDE_CODE_EXECUTABLE",
+		"ANTIGRAVITY_AGENT",
 	}
 )
 

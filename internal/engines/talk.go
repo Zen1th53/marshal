@@ -23,8 +23,9 @@ type reach struct {
 
 // open is one open conversation.
 type open struct {
-	talk *session.Session
-	end  func() error
+	talk   *session.Session
+	end    func() error
+	engine string
 }
 
 // Connect gives this branch what it needs. It is called once, before the rest.
@@ -169,7 +170,7 @@ func (h *Head) try(ctx context.Context, o Order, without string, tell func(strin
 	}
 	h.reach.worked(o.Engine, launch.Version)
 	release := sync.OnceFunc(launch.Release)
-	return &open{talk: talk, end: func() error {
+	return &open{engine: o.Engine, talk: talk, end: func() error {
 		defer release()
 		return talk.Close()
 	}}, launch.Version, nil
@@ -283,11 +284,11 @@ func event(e session.Event) Event {
 	case session.Thinking:
 		return Event{Kind: KindThinking, Thinking: Thinking{On: e.On, Text: e.Text}}
 	case session.Activity:
-		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Title: e.Text, State: State(e.State)}}
+		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Title: e.Text, State: State(e.State), Took: e.Took}}
 	case session.Question:
 		q := Question{ID: e.ID, Text: e.Text}
 		for _, c := range e.Choices {
-			q.Choices = append(q.Choices, Choice{ID: c.ID, Label: c.Name})
+			q.Choices = append(q.Choices, Choice{ID: c.ID, Label: c.Name, No: c.No})
 		}
 		return Event{Kind: KindQuestion, Question: q}
 	case session.Context:

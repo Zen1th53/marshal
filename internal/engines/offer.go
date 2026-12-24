@@ -25,10 +25,10 @@ const (
 
 // Engine is one engine that Marshal can use.
 type Engine struct {
-	Name    string // for Order and Models: "claude", "codex"
-	Title   string // for the screen: "Claude Code", "Codex"
+	Name    string // for Order and Models: "claude", "codex", "antigravity"
+	Title   string // for the screen: "Claude Code", "Codex", "Antigravity"
 	Found   bool   // the engine's own program is on this computer
-	Adapter string // the version of its installed adapter, or ""; Open installs it
+	Adapter string // the version of its installed adapter, "built-in", or ""; Open installs it
 	SignIn  SignIn
 	// Leads marks the one engine that a new conversation starts with, when the
 	// user chose none.
@@ -48,10 +48,10 @@ type Order struct {
 	// Tools are the tool servers that the engine may use. One that is not there
 	// does not keep the session from opening; see Head.Notes.
 	Tools []ToolServer
-	// AskFirst makes the engine ask the user before every change of a file and
-	// before every command that can change something. Without it the engine writes
-	// freely inside Folder and asks only for what goes further. It holds for the
-	// whole session.
+	// AskFirst puts every change of a file and every command that can change
+	// something before the user as a question. Without it Marshal says yes by itself
+	// and nobody is asked. A command as root is refused by Marshal in both, and the
+	// tools of Tools are never asked about. It holds for the whole session.
 	AskFirst bool
 }
 
@@ -139,6 +139,9 @@ type Activity struct {
 	ID    string
 	Title string
 	State State
+	// Took is how long an ended activity ran, without the wait for a yes. 0 means
+	// that it is not known; then no time is shown.
+	Took time.Duration
 }
 
 // Question waits for one click. Its text can have several lines, such as the
@@ -150,7 +153,10 @@ type Question struct {
 }
 
 // Choice is one answer to a question.
-type Choice struct{ ID, Label string }
+type Choice struct {
+	ID, Label string
+	No        bool // it refuses or skips
+}
 
 // Finished are the facts of a reply. A count of 0 is not known.
 type Finished struct {

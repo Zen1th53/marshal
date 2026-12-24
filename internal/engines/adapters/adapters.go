@@ -58,8 +58,15 @@ type Status struct {
 func (k *Keeper) List() (all []Status) {
 	for _, a := range Table {
 		s := Status{Engine: a.Engine, Title: a.Title, Found: k.lookPath(a.Program) != ""}
-		if have := k.installed(a); len(have) > 0 {
-			s.Version = have[0]
+		switch {
+		case a.Package == "":
+			if s.Found {
+				s.Version = builtIn
+			}
+		default:
+			if have := k.installed(a); len(have) > 0 {
+				s.Version = have[0]
+			}
 		}
 		all = append(all, s)
 	}
@@ -125,12 +132,18 @@ func (k *Keeper) Prepare(ctx context.Context, engine, without string, say func(l
 	if !ok {
 		return nil, &Problem{Text: "Marshal does not know this engine."}
 	}
-	if !filepath.IsAbs(k.Folder) {
-		return nil, &Problem{Text: "Marshal has no folder for its adapters."}
-	}
 	program := k.lookPath(a.Program)
 	if program == "" {
 		return nil, &Problem{Text: a.Title + " is not installed on this computer.", Label: "Get " + a.Title, Page: a.Page}
+	}
+	if a.Package == "" {
+		if without == builtIn {
+			return nil, &Problem{Text: a.Title + " did not start."}
+		}
+		return &Launch{Version: builtIn, Program: program, Args: slices.Clone(a.Args), Release: func() {}}, nil
+	}
+	if !filepath.IsAbs(k.Folder) {
+		return nil, &Problem{Text: "Marshal has no folder for its adapters."}
 	}
 	folder := filepath.Join(k.Folder, a.Engine)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
@@ -258,7 +271,7 @@ func (k *Keeper) install(ctx context.Context, a Adapter, folder string, say func
 // alone: older ones that nobody uses are deleted.
 func (k *Keeper) Worked(engine, version string) {
 	a, ok := lookup(engine)
-	if !ok || version != a.Version {
+	if !ok || a.Package == "" || version != a.Version {
 		return
 	}
 	for _, old := range k.installed(a) {

@@ -91,6 +91,42 @@ func TestPrepare(t *testing.T) {
 	}
 }
 
+// Antigravity speaks ACP itself: no Node.js, no npm, no folder needed.
+func TestBuiltIn(t *testing.T) {
+	programs := t.TempDir()
+	k := &Keeper{Env: []string{"PATH=" + programs}}
+	list := k.List()
+	if len(list) != 3 || list[2].Engine != "antigravity" || list[2].Title != "Antigravity" || list[2].Found || list[2].Version != "" {
+		t.Fatalf("without agy: %+v", list)
+	}
+	if _, err := k.Prepare(context.Background(), "antigravity", "", nil); err == nil {
+		t.Fatal("prepared without agy")
+	} else {
+		var p *Problem
+		if !errors.As(err, &p) || p.Label != "Get Antigravity" || p.Page != "https://antigravity.google/download" {
+			t.Errorf("got %+v", err)
+		}
+	}
+	agy := filepath.Join(programs, "agy")
+	if err := os.WriteFile(agy, nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	list = k.List()
+	if !list[2].Found || list[2].Version != builtIn {
+		t.Fatalf("with agy: %+v", list[2])
+	}
+	var said []string
+	l, err := k.Prepare(context.Background(), "antigravity", "", func(line string) { said = append(said, line) })
+	if err != nil || l.Version != builtIn || l.Program != agy || !slices.Equal(l.Args, []string{"acp"}) || len(said) != 0 {
+		t.Fatalf("launch: %+v, err=%v, said=%q", l, err, said)
+	}
+	l.Release()
+	k.Worked("antigravity", l.Version)
+	if _, err := k.Prepare(context.Background(), "antigravity", builtIn, nil); err == nil {
+		t.Error("retried built-in ACP when it was excluded")
+	}
+}
+
 // Whoever waits while somebody else installs is told that it goes on.
 func TestWaitingTells(t *testing.T) {
 	programs, folder := t.TempDir(), t.TempDir()

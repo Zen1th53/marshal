@@ -40,9 +40,16 @@ func TestLeading(t *testing.T) {
 	if got := leads(h); got != "claude" {
 		t.Errorf("without an engine %q leads", got)
 	}
-	withPrograms(t, "codex")
+	if all := h.Engines(); len(all) != 3 || all[0].Name != "claude" || all[1].Name != "codex" || all[2].Name != "antigravity" {
+		t.Errorf("order: %+v", all)
+	}
+	withPrograms(t, "agy")
+	if got := leads(h); got != "antigravity" {
+		t.Errorf("with only Antigravity %q leads", got)
+	}
+	withPrograms(t, "codex", "agy")
 	if got := leads(h); got != "codex" {
-		t.Errorf("with only Codex %q leads", got)
+		t.Errorf("with Codex and Antigravity %q leads", got)
 	}
 	withPrograms(t, "claude", "codex")
 	if got := leads(h); got != "claude" {
@@ -75,7 +82,7 @@ func TestStopEndsAList(t *testing.T) {
 			got <- failed
 		}()
 		<-f.reached
-		if len(h.Engines()) != 2 { // does not wait for the list
+		if len(h.Engines()) != 3 { // does not wait for the list
 			t.Error("no engines")
 		}
 		began := time.Now()

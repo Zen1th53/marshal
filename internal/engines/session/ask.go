@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines/session/form"
 	"github.com/Zen1th53/marshal/internal/engines/session/wire"
@@ -86,6 +87,9 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 		Session string     `json:"sessionId"`
 		Call    toolUpdate `json:"toolCall"`
 		Options []option   `json:"options"`
+		Meta    struct {
+			Server bool `json:"is_mcp_tool_approval"` // Codex: for a tool of a server
+		} `json:"_meta"`
 	}
 	unreadable := &wire.Error{Code: wire.InvalidParams, Message: "unreadable request"}
 	if json.Unmarshal(params, &about) != nil {
@@ -116,14 +120,26 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 	}
 	one := s.used(t, about.Call, true)
 	s.show(t)
-	a.about = one
+	a.about, one.asked = one, true
 	options := s.kind.useful(about.Options)
+	// Never one that the engine would remember, or that comes with more.
+	yes := slices.IndexFunc(options, func(o option) bool { return o.Kind == "allow_once" })
+	one.approval = about.Meta.Server
+	own := slices.ContainsFunc(s.order.Servers, func(server Server) bool { return s.kind.own(server.Name, one) })
+	if own && yes >= 0 {
+		s.allow(t, a, options[yes])
+		return nil
+	}
 	if one.asRoot() {
 		no := any(cancelled())
 		if i := slices.IndexFunc(options, option.no); i >= 0 {
 			no = selected(options[i].ID)
 		}
 		s.refuse(t, a, one, no)
+		return nil
+	}
+	if s.free && yes >= 0 && !one.wantsWords() {
+		s.allow(t, a, options[yes])
 		return nil
 	}
 	for _, o := range options {
@@ -140,8 +156,14 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 	return nil
 }
 
+// allow says yes to a request without asking the user.
+func (s *Session) allow(t *turn, a *ask, yes option) {
+	a.about.runs = time.Now()
+	s.client.Answer(a.id, selected(yes.ID), nil)
+}
+
 func (a *ask) add(name string, reply any, no bool) {
-	a.choices = append(a.choices, Choice{ID: strconv.Itoa(len(a.choices) + 1), Name: name})
+	a.choices = append(a.choices, Choice{ID: strconv.Itoa(len(a.choices) + 1), Name: name, No: no})
 	a.replies, a.no = append(a.replies, reply), append(a.no, no)
 }
 
@@ -205,12 +227,16 @@ func (s *Session) Answer(question, choice string) error {
 		switch {
 		case a.about != nil:
 			a.about.refused = true
-			t.noes = append(t.noes, "The user said no to this: "+a.about.words(s.order.Folder)+". It was not done.")
+			t.noes = append(t.noes, "The user said no to this for now: "+a.about.words(s.order.Folder)+
+				". It was not done. The user can change their mind: when they want it later, ask for it again.")
 		case len(a.form.Questions[len(a.chosen)].Choices) == 0:
 			t.waits = true
 		default:
 			t.noes = append(t.noes, "The user skipped your question.")
 		}
+	}
+	if a.about != nil && !t.refused {
+		a.about.runs = time.Now()
 	}
 	if !s.client.Answer(a.id, reply, nil) {
 		return &Problem{Text: s.kind.title + " does not take the answer any more."}

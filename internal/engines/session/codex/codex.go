@@ -22,64 +22,70 @@ const (
 	Abort = "cancel"
 )
 
-// The modes in which the user approves what goes further. In the first mode of
-// the adapter a model answers.
+// The modes in which Codex asks a person and not a model.
 const (
-	writes = "workspace-write" // Codex works in the folder
-	reads  = "read-only"       // and here it can change nothing without a yes
+	writes = "workspace-write" // Codex works in the folder; its sandbox lets it write only there and in the caches
+	reads  = "read-only"       // here it can change nothing without a yes
+	// asksAll is the mode in which Codex asks before every change of a file and every
+	// command, also an ordinary one. Its adapter sends Codex the approval policy
+	// "untrusted" with it, which Codex takes from its client but no longer from its
+	// settings. Codex has no sandbox of its own then: only the yes stands before a
+	// command. So it is taken only where that yes is the user's. The adapter offers it
+	// when hostVariable is "true".
+	asksAll      = "external-sandbox"
+	hostVariable = "CODEX_ACP_EXTERNAL_SANDBOX"
 )
 
-// When Codex asks. The adapter sends the first with each of the modes above, once
-// one is chosen; the model then decides whether it asks or gives up. With the
-// second Codex itself asks before every change of a file and every command that
-// it does not know to be only reading. That one lasts only while no mode is
-// chosen: the adapter then leaves Codex at the settings it was started with.
-const (
-	onRequest = "on-request"
-	always    = "untrusted"
-)
-
-// UserDecides reports a mode in which the user approves what Codex does. With
-// askFirst only the one that can change nothing is good enough.
+// UserDecides reports a mode in which Codex asks its client. With askFirst only the
+// one that asks before everything is good enough.
 func UserDecides(mode string, askFirst bool) bool {
-	return mode == reads || mode == writes && !askFirst
+	if askFirst {
+		return mode == asksAll
+	}
+	return mode == writes || mode == reads
 }
+
+// Careful reports a mode that only a user's own setting leads to, and in which the
+// user is asked although the order does not say so.
+func Careful(mode string) bool { return mode == reads }
 
 // Env is the environment of the adapter, which takes Codex's settings from it,
 // and the mode of the session. A variable of the user's own could choose another
-// mode or program. With askFirst the mode is there from the start and must not be
-// chosen, see always. problem is a sentence when the user's settings are stricter
+// mode or program. problem is a sentence when the user's settings are stricter
 // than the adapter can be.
 func Env(env []string, folder string, askFirst bool) (out []string, mode, problem string) {
-	home, user := "", ""
+	values := map[string]string{}
 	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
 		name, value, _ := strings.Cut(entry, "=")
-		switch name {
-		case "CODEX_HOME":
-			home = value
-		case "HOME":
-			user = value
-		}
-		return slices.Contains([]string{"CODEX_CONFIG", "INITIAL_AGENT_MODE", "MODEL_PROVIDER", "DEFAULT_AUTH_REQUEST", "CODEX_ACP_EXTERNAL_SANDBOX", "CODEX_PATH"}, name)
+		values[name] = value
+		return slices.Contains([]string{"CODEX_CONFIG", "INITIAL_AGENT_MODE", "MODEL_PROVIDER", "DEFAULT_AUTH_REQUEST", hostVariable, "CODEX_PATH"}, name)
 	})
+	home := values["CODEX_HOME"]
 	if home == "" {
-		home = filepath.Join(user, ".codex")
+		home = filepath.Join(values["HOME"], ".codex")
 	}
-	text, _ := os.ReadFile(filepath.Join(home, "config.toml"))
-	mode, policy := writes, onRequest
-	if askFirst {
-		policy = always
-	}
-	if askFirst || setting(string(text), "sandbox_mode") == reads {
-		mode = reads
-	}
-	if !askFirst && setting(string(text), "approval_policy") == always || setting(string(text), "default_permissions") != "" {
+	data, _ := os.ReadFile(filepath.Join(home, "config.toml"))
+	text := string(data)
+	if setting(text, "approval_policy") == "untrusted" || setting(text, "default_permissions") != "" {
 		return nil, "", "Your own Codex settings are stricter than its adapter can keep to, so Marshal did not start Codex."
 	}
-	config := map[string]any{"approval_policy": policy, "approvals_reviewer": "user", "sandbox_mode": mode}
+	mode, sandbox := writes, writes
+	switch {
+	case askFirst:
+		mode, sandbox = asksAll, reads // nothing can be changed before the mode is chosen
+	case setting(text, "sandbox_mode") == reads:
+		mode, sandbox = reads, reads
+	}
+	config := map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": sandbox}
+	if mode == writes {
+		// This list stands instead of the user's own, so it holds that one too.
+		if roots := append(ownRoots(text), caches(values, folder)...); len(roots) > 0 {
+			config["sandbox_workspace_write"] = map[string]any{"writable_roots": roots}
+		}
+	}
 	// The adapter trusts by itself a folder about which nothing is recorded, and
 	// the folder's own settings for Codex would then be read unasked.
-	if !decided(string(text), folder) {
+	if !decided(text, folder) {
 		projects := map[string]any{}
 		for _, name := range spellings(folder) {
 			projects[name] = map[string]string{"trust_level": "untrusted"}
@@ -90,9 +96,9 @@ func Env(env []string, folder string, askFirst bool) (out []string, mode, proble
 	if err != nil {
 		return nil, "", "Marshal could not prepare the settings for Codex." // only text is in it
 	}
-	env = append(env, "CODEX_CONFIG="+string(settings))
-	if !askFirst {
-		env = append(env, "INITIAL_AGENT_MODE="+mode)
+	env = append(env, "CODEX_CONFIG="+string(settings), "INITIAL_AGENT_MODE="+mode)
+	if askFirst {
+		env = append(env, hostVariable+"=true")
 	}
 	return env, mode, ""
 }

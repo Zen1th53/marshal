@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
 )
 
 // toolUpdate is a tool call or a change to one. Fields left out keep what was
@@ -40,8 +42,13 @@ type tool struct {
 	places                []string
 
 	shown, ended bool
-	refused      bool   // the user said no to it
-	label        string // as it was shown
+	worked       bool      // it ended well
+	refused      bool      // the user said no to it
+	asked        bool      // the engine asked before it
+	approval     bool      // and said that it is for a tool of a server
+	root         bool      // it was seen to be a command as root that nobody asked for
+	began, runs  time.Time // when it was shown, and when it got its yes
+	label        string    // as it was shown
 }
 
 // used takes in a report about a call, and shows its beginning and its end once.
@@ -86,12 +93,14 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 	if final && !one.ended {
 		one.ended = true
 		state := Done
+		one.worked = u.Status == "completed"
 		if u.Status == "failed" {
 			state = Broken
 		}
 		t.apart = true
-		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: state})
+		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: state, Took: one.took(state)})
 	}
+	s.watch(t, one)
 	return one
 }
 
@@ -101,10 +110,59 @@ func (s *Session) show(t *turn) {
 	held := t.held
 	t.held = nil
 	for _, one := range held {
+		one.began = time.Now()
 		one.shown, one.label = true, one.words(s.order.Folder)
 		t.order, t.apart = append(t.order, one), true
 		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: Started})
 	}
+}
+
+// took is how long an ended call ran, without the time in which it waited for its
+// yes. It is 0 where nobody knows: the call was refused, or its beginning and its end
+// were told at once.
+func (o *tool) took(state string) time.Duration {
+	from := o.began
+	if o.asked {
+		from = o.runs
+	}
+	if took := time.Since(from); !from.IsZero() && !o.refused && took >= time.Millisecond {
+		return took
+	}
+	return 0
+}
+
+// wantsWords reports a request that is a question to the user and not something
+// that the engine wants to do.
+func (o *tool) wantsWords() bool {
+	return o.name == "ExitPlanMode" || o.input["serverName"] != nil && !o.approval
+}
+
+// How each engine names a tool of one of the servers that Marshal gave it. Marshal
+// says yes to those by itself, so a title, which a model can write, does not count.
+
+func claudeTool(server string, o *tool) bool {
+	name := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' {
+			return r
+		}
+		return '_'
+	}, server)
+	return name != "" && strings.HasPrefix(o.name, "mcp__"+name+"__")
+}
+
+func codexTool(server string, o *tool) bool {
+	name := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return '_'
+		}
+		return r
+	}, server)
+	// The first when the call was told before the request, the second when not.
+	return o.approval && name != "" && (o.input["server"] == name || o.input["serverName"] == name)
+}
+
+func antigravityTool(server string, o *tool) bool {
+	return server != "" && strings.HasPrefix(o.name, "mcp_"+server+"_")
 }
 
 // says reports whether the input tells what the call does. Claude Code reports a
@@ -112,7 +170,7 @@ func (s *Session) show(t *turn) {
 func (o *tool) says() bool {
 	switch o.kind {
 	case "execute":
-		return o.input["command"] != nil
+		return o.command() != ""
 	case "edit", "read":
 		return o.path() != ""
 	}
@@ -128,19 +186,21 @@ func (o *tool) text(names ...string) string {
 	return ""
 }
 
-func (o *tool) path() string { return o.text("file_path", "path", "notebook_path") }
+func (o *tool) path() string { return o.text("file_path", "path", "Path", "notebook_path") }
 
 // command is what a call runs, or "" when the engine does not tell.
 func (o *tool) command() string {
-	if command := o.text("command", "cmd"); command != "" {
+	if command := o.text("command", "cmd", "CommandLine", "command_line"); command != "" {
 		return command
 	}
-	if list, ok := o.input["command"].([]any); ok {
-		var words []string
-		for _, word := range list {
-			words = append(words, fmt.Sprint(word))
+	for _, name := range []string{"command", "cmd"} {
+		if list, ok := o.input[name].([]any); ok {
+			var words []string
+			for _, word := range list {
+				words = append(words, fmt.Sprint(word))
+			}
+			return strings.Join(words, " ")
 		}
-		return strings.Join(words, " ")
 	}
 	return ""
 }
@@ -208,7 +268,7 @@ func (o *tool) request(engine, folder string) string {
 	files := strings.Join(o.files(folder), ", ")
 	changes := o.changes
 	if len(changes) == 0 && o.path() != "" { // from the input, when nothing is shown
-		c := change{Path: o.path(), Old: o.text("old_string"), New: o.text("new_string", "content")}
+		c := change{Path: o.path(), Old: o.text("old_string", "Target"), New: o.text("new_string", "content", "Replacement", "Content")}
 		if c.Old+c.New != "" {
 			changes = []change{c}
 		}

@@ -1,5 +1,5 @@
 {
   "address": "engines/limits",
-  "does": "Live limits of every account, both windows.",
+  "does": "Live limits of the account behind an open session, every window.",
   "children": []
 }
