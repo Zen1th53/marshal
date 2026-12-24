@@ -15,6 +15,7 @@ const (
 	Asked
 	Answered
 	Waiting // what waits in a conversation has changed; there is no turn
+	Moved   // the engine is in another permission mode; Turn is the last one, which is over
 )
 
 // News is one thing that happened to a turn. Q is a question.
@@ -24,6 +25,7 @@ type News[Q any] struct {
 	Turn         string
 	Question     Q      // Asked and Answered
 	Answer       string // Answered
+	Mode         string // Moved
 }
 
 // Board knows the running turns and tells every watcher what changes. Nothing
@@ -117,6 +119,13 @@ func (b *Board[Q]) Waits(conversation string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.tell(News[Q]{Kind: Waiting, Conversation: conversation})
+}
+
+// Moves tells that the engine went into another permission mode while no turn runs.
+func (b *Board[Q]) Moves(conversation, turn, mode string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tell(News[Q]{Kind: Moved, Conversation: conversation, Turn: turn, Mode: mode})
 }
 
 // Watch tells first what runs and waits now, then every change as it comes. The

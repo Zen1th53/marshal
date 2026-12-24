@@ -33,6 +33,11 @@ type Needs struct {
 	// every new engine session is told before the first message; "" for nothing.
 	// It may be nil.
 	Known func() string
+	// KnownFor is Known for one conversation and the engine whose session is told,
+	// so that the text can leave out this conversation, which the session is told
+	// anyway, and what this engine may not know. With it Known is not used. It may
+	// be nil.
+	KnownFor func(conversation, engine string) string
 	// Work is a text about what goes on in the project now, in plain sentences:
 	// plans, builds, reviews and merges with their state, and what waits for the
 	// user. The engine is told it with the next message whenever it has changed;
@@ -42,6 +47,10 @@ type Needs struct {
 	// OtherEngines are the engines that could go on when a limit of the given one
 	// is reached. It may be nil: then none is offered.
 	OtherEngines func(engine string) []OtherEngine
+	// TakeOver is OtherEngines for one account of the engine, as in
+	// EngineChoice.Account, and can also offer other accounts of the same engine.
+	// With it OtherEngines is not used. It may be nil.
+	TakeOver func(engine, account string) []OtherEngine
 	// Tell gets a plain sentence for the user that belongs to no turn, such as
 	// that old conversations were removed. It may be nil: then none are removed.
 	Tell func(sentence string)
@@ -54,7 +63,10 @@ type Needs struct {
 // OtherEngine is an engine that is offered to the user.
 type OtherEngine struct {
 	ID    string // as in Message.Engine
-	Title string // for the screen
+	Title string // for the screen; with Account it names the account too
+
+	// Account is the one to go on with, as in Message.Account, also when it is empty.
+	Account string
 }
 
 // Session is an open engine session. This branch only hands it back.
@@ -73,12 +85,18 @@ type EngineChoice struct {
 	// is the one the engine starts in. Needs.Start leaves it empty, see StartMode.
 	PermissionMode string
 
+	// Account is the id of the engine's account that the user chose for this
+	// conversation when a limit was reached. Empty is the one that
+	// Marshal uses with the engine everywhere.
+	Account string
+
 	// Conversation is the one the session is opened for. Needs.Start leaves it empty.
 	Conversation string
 
 	// Resume is what Key said of the session in which this conversation went on
 	// last with this engine, or empty. The engine may open that one again, also
 	// with another model; Resumed then says so. Needs.Start leaves it empty.
+	// Another account of the engine never gets it.
 	Resume string
 }
 
@@ -93,7 +111,8 @@ type EngineMessage struct {
 type Failure struct {
 	Text   string
 	Button *Button
-	Limit  *Limit // set when a usage limit is reached, as in Event
+	SignIn *SignIn // set when a sign-in helps, as in Event
+	Limit  *Limit  // set when a usage limit is reached, as in Event
 }
 
 func (f *Failure) Error() string { return f.Text }
@@ -180,7 +199,7 @@ func (h *Head) Connect(n Needs) {
 		SetMode: setMode,
 		Open: func(ctx context.Context, conversation string, c session.Choice, mode, resume string, say func(string)) (any, error) {
 			choice := EngineChoice{
-				Engine: c.Engine, Model: c.Model, Effort: c.Effort, FileChanges: FileChanges(c.FileChanges),
+				Engine: c.Engine, Account: c.Account, Model: c.Model, Effort: c.Effort, FileChanges: FileChanges(c.FileChanges),
 				PermissionMode: mode, Conversation: conversation, Resume: resume,
 			}
 			if n.Engine.OpenTelling != nil {

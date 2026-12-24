@@ -20,6 +20,12 @@ type Message struct {
 	Model  string
 	Effort string
 
+	// Account is the id of one of the engine's accounts. Where it is left open, a
+	// conversation stays with the one that was chosen at a limit, as long as it
+	// stays with its engine; otherwise it is empty, which is the one
+	// that Marshal uses with the engine everywhere.
+	Account string
+
 	// PermissionMode is the id of one of the engine's own permission modes: what
 	// it does by itself and what it asks about. It belongs to the conversation.
 	// Where it is left open, an existing conversation stays in its mode as long as
@@ -34,6 +40,9 @@ type Message struct {
 	// About is a text for the engine that the user did not type, such as what a
 	// chosen part of a drawing is. It goes in front of Text and is saved beside it.
 	About string
+	// AboutName is the name of what About is, for the screen, such as that of the
+	// chosen part. The engine is not told it.
+	AboutName string
 
 	// Before is what was said elsewhere before a new conversation, oldest first.
 	// Every session of the conversation that does not know it is told it, and it
@@ -87,6 +96,17 @@ const (
 	// AddedToTurn says that the user added something to the running turn: Added. It
 	// comes only when Engine.Add is set.
 	AddedToTurn EventKind = "added"
+	// StepsTold is the engine's own list of what there is to do: Steps, the whole
+	// list each time, and empty when there is none any more. The last one stays with
+	// the turn; see Turn.Steps.
+	StepsTold EventKind = "steps"
+	// TriesAgain says that the engine tries something again by itself: why, in Text.
+	// It holds until anything else of the reply comes, and it is not saved.
+	TriesAgain EventKind = "retry"
+	// CommandQuiet says that a command runs and has written nothing for some time,
+	// so it may wait for an input that nobody can give: Quiet. It holds until
+	// something new comes of that activity, and it is not saved.
+	CommandQuiet EventKind = "quiet"
 )
 
 // Event is one event of a reply. The engine's stream and the stream Take
@@ -105,6 +125,9 @@ type Event struct {
 	Context      Context
 	Stopped      bool
 	Button       *Button // only with Failed; nil when no click helps
+	SignIn       *SignIn // only with Failed; nil when a sign-in is not what helps
+	Steps        []Step  // only with StepsTold
+	Quiet        Quiet   // only with CommandQuiet
 
 	PermissionMode string // the id of the engine's permission mode; only with ModeChanged
 
@@ -132,6 +155,26 @@ type Button struct {
 	Address string `json:"address"`
 }
 
+// SignIn says that a sign-in helps after a failure, and where. A window can start
+// it with one click. Button, when there is one, is for where that is not possible.
+type SignIn struct {
+	Engine  string `json:"engine"`
+	Account string `json:"account,omitempty"` // empty is the engine's usual one, also when Marshal uses another
+}
+
+// Step is one line of the engine's own list of what there is to do.
+type Step struct {
+	Text  string        `json:"text"`
+	State ActivityState `json:"state"` // StepWaiting, ActivityStarted or ActivityDone
+}
+
+// Quiet is a command that runs and has written nothing for some time.
+type Quiet struct {
+	Activity string // Activity.ID
+	Title    string
+	For      time.Duration
+}
+
 // Context is how much of the engine's context is used, in tokens. 0 is not known.
 type Context struct {
 	Used int
@@ -145,6 +188,7 @@ const (
 	ActivityStarted ActivityState = "started"
 	ActivityDone    ActivityState = "done"
 	ActivityFailed  ActivityState = "failed"
+	StepWaiting     ActivityState = "waiting" // only of a Step
 )
 
 // Activity is one use of a tool by the engine.
@@ -155,12 +199,17 @@ type Activity struct {
 	// Output is the end of what it wrote, such as the last lines of a command and
 	// why it failed. A new one replaces the one before, and an empty one leaves it.
 	Output string `json:"output,omitempty"`
+	// Cut says that the beginning of Output is missing.
+	Cut bool `json:"cut,omitempty"`
+	// Took is how long an ended activity ran, in nanoseconds. 0 is not known.
+	Took time.Duration `json:"took,omitempty"`
 }
 
 // Question is a question or a permission request inside a turn.
 type Question struct {
 	ID      string   `json:"id"`
 	Text    string   `json:"text"`
+	Reason  string   `json:"reason,omitempty"` // why the engine asks, in its own words, so it is no fact; mostly empty
 	Choices []Choice `json:"choices"`
 	Answer  string   `json:"answer,omitempty"` // the ID of the chosen choice: in a saved turn, and when it was answered before this window was told
 	Words   string   `json:"words,omitempty"`  // what the user wrote with the answer, see Head.AnswerWith; in a saved turn and with Answered
@@ -211,11 +260,13 @@ type Part struct {
 // Turn is one message of the user and the reply to it.
 type Turn struct {
 	ID          string      `json:"id"`
-	Text        string      `json:"text"`             // the user's message
-	About       string      `json:"about,omitempty"`  // as in Message: not typed by the user
-	Before      []Said      `json:"before,omitempty"` // as in Message: only in a first turn
+	Text        string      `json:"text"`                // the user's message
+	About       string      `json:"about,omitempty"`     // as in Message: not typed by the user
+	AboutName   string      `json:"aboutName,omitempty"` // as in Message
+	Before      []Said      `json:"before,omitempty"`    // as in Message: only in a first turn
 	Files       []File      `json:"files,omitempty"`
-	Engine      string      `json:"engine"` // what this message was sent with, also when the user left it open
+	Account     string      `json:"account,omitempty"` // as in Message
+	Engine      string      `json:"engine"`            // what this message was sent with, also when the user left it open
 	Model       string      `json:"model"`
 	Effort      string      `json:"effort"`
 	FileChanges FileChanges `json:"fileChanges,omitempty"` // replaced by PermissionMode
@@ -228,6 +279,7 @@ type Turn struct {
 	ModeUnknown bool `json:"modeUnknown,omitempty"`
 
 	Notes []string  `json:"notes,omitempty"` // plain sentences about the engine's session
+	Steps []Step    `json:"steps,omitempty"` // the engine's list of what there is to do, as it was told last
 	Reply []Part    `json:"reply,omitempty"` // in the order it arrived
 	State TurnState `json:"state"`
 	// CutOff says that Marshal itself ended before the turn did, so nobody knows
@@ -242,6 +294,7 @@ type Turn struct {
 
 	Failure string  `json:"failure,omitempty"` // one plain sentence
 	Button  *Button `json:"button,omitempty"`  // with Failure; nil when no click helps
+	SignIn  *SignIn `json:"signIn,omitempty"`  // with Failure; nil when a sign-in is not what helps
 	Facts   Facts   `json:"facts"`
 }
 
@@ -270,4 +323,5 @@ type Found struct {
 	Turn         string
 	Excerpt      string
 	Last         time.Time // when the conversation's last message was sent
+	Pinned       bool      // as in Summary
 }

@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,6 +23,9 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		if result.Mode != "" {
 			m.PermissionMode, turn.PermissionMode = result.Mode, result.Mode
 		}
+		if result.Steps != nil {
+			turn.Steps = steps(result.Steps)
+		}
 		in, out = in+result.Facts.TokensIn, out+result.Facts.TokensOut
 		result.Facts.TokensIn, result.Facts.TokensOut = in, out
 		if result.Limit == nil {
@@ -32,25 +36,28 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		turn.Reply = append(turn.Reply, convertParts(result.Parts, live.given)...)
 		result.Parts = nil
 
-		q := h.limitQuestion(fmt.Sprintf("limit-%s-%d", live.turn, round), m.Engine, result)
+		others := h.takeOver(m)
+		q := limitQuestion(fmt.Sprintf("limit-%s-%d", live.turn, round), others, result)
 		choice := h.askLimit(stop, live, q, result.Limit.Until)
 		q.Answer = choice
 		turn.Reply = append(turn.Reply, Part{Question: &q})
 		goOn := false
-		if other, chosen := limit.Chosen(choice); chosen {
-			from := m.Engine
-			if live.from = result.Facts.Engine; live.from == "" {
-				live.from = from
+		if other, chosen := limit.Chosen(choice, others); chosen {
+			from := m
+			live.from = left{name: cmp.Or(result.Facts.Engine, from.Engine), account: other.ID == from.Engine}
+			m.Engine, m.Account = other.ID, other.Account
+			if !live.from.account {
+				m.Model, m.Effort, m.PermissionMode = "", "", ""
 			}
-			m.Engine, m.Model, m.Effort, m.PermissionMode = other, "", "", ""
 			var noMode, problem error
 			if m, noMode, problem = h.settle(m, isNew); problem == nil {
 				problem = noMode
 			}
-			turn.Engine, turn.Model, turn.Effort, turn.PermissionMode = m.Engine, m.Model, m.Effort, m.PermissionMode
+			m.Account = other.Account // also when that is empty
+			turn.Engine, turn.Account, turn.Model, turn.Effort, turn.PermissionMode = m.Engine, m.Account, m.Model, m.Effort, m.PermissionMode
 			turn.ModeUnknown = noMode != nil
 			turn.Facts.Engine, turn.Facts.Model = m.Engine, m.Model
-			h.moveWaiting(m.Conversation, from, other)
+			h.moveWaiting(from, other)
 			if problem != nil {
 				return reply.Result{Failure: problem.Error()}
 			}
@@ -79,11 +86,19 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 	}
 }
 
-func (h *Head) limitQuestion(id, engine string, failed reply.Result) Question {
-	var others []limit.Engine
-	if h.needs.OtherEngines != nil {
-		others = convert(h.needs.OtherEngines(engine), func(e OtherEngine) limit.Engine { return limit.Engine(e) })
+// takeOver returns what could go on with a message instead of its engine and account.
+func (h *Head) takeOver(m Message) []limit.Engine {
+	var others []OtherEngine
+	switch {
+	case h.needs.TakeOver != nil:
+		others = h.needs.TakeOver(m.Engine, m.Account)
+	case h.needs.OtherEngines != nil:
+		others = h.needs.OtherEngines(m.Engine)
 	}
+	return convert(others, func(e OtherEngine) limit.Engine { return limit.Engine(e) })
+}
+
+func limitQuestion(id string, others []limit.Engine, failed reply.Result) Question {
 	text, choices := limit.Ask(failed.Failure, failed.Limit.Until, time.Now(), others)
 	return Question{ID: id, Text: text, Choices: convert(choices, func(c limit.Choice) Choice { return Choice(c) })}
 }
@@ -121,14 +136,17 @@ func (h *Head) askLimit(stop context.Context, live *running, q Question, until t
 }
 
 // moveWaiting gives what waits for the engine that has no limit left to the one
-// that the user chose.
-func (h *Head) moveWaiting(conversation, from, to string) {
-	_ = h.line.EditAll(conversation, func(body json.RawMessage) json.RawMessage {
+// that the user chose. from is the message that was refused.
+func (h *Head) moveWaiting(from Message, to limit.Engine) {
+	_ = h.line.EditAll(from.Conversation, func(body json.RawMessage) json.RawMessage {
 		w := read(body)
-		if w.Engine != from {
+		if w.Engine != from.Engine || w.Account != "" && w.Account != from.Account {
 			return body
 		}
-		w.Engine, w.Model, w.Effort, w.PermissionMode = to, "", "", ""
+		w.Engine, w.Account = to.ID, to.Account
+		if to.ID != from.Engine {
+			w.Model, w.Effort, w.PermissionMode = "", "", ""
+		}
 		moved, err := json.Marshal(w)
 		if err != nil {
 			return body

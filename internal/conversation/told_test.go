@@ -1,0 +1,275 @@
+package conversation
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func last(t *testing.T, h *Head, id string) Turn {
+	t.Helper()
+	c, err := h.Open(id)
+	must(t, err)
+	return c.Turns[len(c.Turns)-1]
+}
+
+func TestKnownForGetsConversationAndEngine(t *testing.T) {
+	s := newStage()
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(),
+		Known:    func() string { return "known to all" },
+		KnownFor: func(conversation, engine string) string { return "known for " + conversation + " and " + engine },
+	})
+	id := ""
+	for n, engine := range []string{"a", "b"} {
+		events := h.Take(context.Background(), Message{Conversation: id, Text: "Go", Engine: engine})
+		s.ends <- Event{Kind: Finished}
+		id = rest(t, events)[0].Conversation
+		if !strings.Contains(s.full[n], "known for "+id+" and "+engine) || strings.Contains(s.full[n], "known to all") {
+			t.Fatalf("the engine was told: %s", s.full[n])
+		}
+	}
+}
+
+func TestNameOfThePointedPartStays(t *testing.T) {
+	store, s := memoryStore(), newStage()
+	h := connected(Needs{Engine: s.Engine, Store: store})
+	events := h.Take(context.Background(), Message{Text: "Why?", Engine: "a", About: "the code of shop", AboutName: "Shop"})
+	first, _ := next(t, events)
+	id := first.Conversation
+	eventually(t, "the engine has it", func() bool { return len(s.received()) == 1 })
+	_, err := h.Queue(Message{Conversation: id, Text: "And here?", About: "the code of cart", AboutName: "Cart"})
+	must(t, err)
+	h.Stop(id) // it is held now
+	rest(t, events)
+	h.Close()
+
+	h = connected(Needs{Engine: s.Engine, Store: store}) // Marshal is started again
+	w, err := h.Waiting(id)
+	must(t, err)
+	if got := last(t, h, id); got.AboutName != "Shop" || len(w) != 1 || w[0].AboutName != "Cart" {
+		t.Fatalf("after a restart: %+v, waiting %+v", got, w)
+	}
+	must(t, h.GoOn(id))
+	s.ends <- Event{Kind: Finished}
+	eventually(t, "the waiting one is sent", func() bool { return last(t, h, id).State == TurnFinished })
+	if got := last(t, h, id); got.AboutName != "Cart" || strings.Contains(s.full[1], "Cart") {
+		t.Fatalf("sent: %+v, the engine was told %s", got, s.full[1])
+	}
+}
+
+func TestModeThatMovesBetweenRepliesIsToldAndStays(t *testing.T) {
+	var set, opened []string
+	s := newStage()
+	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+		opened = append(opened, c.PermissionMode)
+		return "s", nil
+	}
+	s.SetMode = func(_ context.Context, _ Session, mode string) error { set = append(set, mode); return nil }
+	store, full := memoryStore(), false
+	save := store.Save
+	store.Save = func(r Record) error {
+		if full {
+			return errors.New("no room")
+		}
+		return save(r)
+	}
+	needs := Needs{Engine: s.Engine, Store: store}
+	h := connected(needs)
+	events := h.Take(context.Background(), Message{Text: "one", Engine: "a", PermissionMode: "default"})
+	first, _ := next(t, events)
+	id := first.Conversation
+	if h.ModeMoved(id, "plan") {
+		t.Fatal("it was taken while a reply runs")
+	}
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	eventually(t, "the turn is over", func() bool { _, runs := h.Follow(context.Background(), id); return !runs })
+
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	news := h.Watch(ctx)
+	full = true
+	if h.ModeMoved(id, "plan") {
+		t.Fatal("it was taken and not saved")
+	}
+	full = false
+	events = h.Take(context.Background(), Message{Conversation: id, Text: "still"})
+	s.ends <- Event{Kind: Finished}
+	still := rest(t, events)[0].Turn
+	eventually(t, "the turn is over", func() bool { _, runs := h.Follow(context.Background(), id); return !runs })
+	if len(set) != 0 || last(t, h, id).PermissionMode != "default" {
+		t.Fatalf("after a move that was not saved: set %q", set)
+	}
+	for range 2 { // started and ended
+		<-news
+	}
+	if !h.ModeMoved(id, "plan") || h.ModeMoved("unknown", "plan") {
+		t.Fatal("taken wrongly")
+	}
+	if n := <-news; n.Kind != NewsMode || n.Conversation != id || n.Turn != still || n.PermissionMode != "plan" {
+		t.Fatalf("news: %+v", n)
+	}
+	if got := last(t, h, id); got.PermissionMode != "plan" || got.State != TurnFinished {
+		t.Fatalf("saved: %+v", got)
+	}
+	events = h.Take(context.Background(), Message{Conversation: id, Text: "two"})
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	if len(set) != 0 || last(t, h, id).PermissionMode != "plan" {
+		t.Fatalf("the next message set %q and has %q", set, last(t, h, id).PermissionMode)
+	}
+
+	h.Close()
+	h = connected(needs) // Marshal is started again
+	if h.ModeMoved(id, "default") {
+		t.Fatal("taken without a session")
+	}
+	events = h.Take(context.Background(), Message{Conversation: id, Text: "three"})
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	if !slices.Equal(opened, []string{"default", "plan"}) {
+		t.Fatalf("opened in %q", opened)
+	}
+}
+
+func TestWhatEnginesTellBesideTheText(t *testing.T) {
+	long := strings.Repeat("line\n", 5000)
+	h := connected(Needs{Store: memoryStore(), Engine: scripted(
+		Event{Kind: StepsTold, Steps: []Step{{Text: "Read", State: ActivityStarted}, {Text: "Write", State: StepWaiting}}},
+		Event{Kind: TriesAgain, Text: "The engine was busy."},
+		Event{Kind: ActivityStep, Activity: Activity{ID: "a", Title: "Run", State: ActivityStarted, Output: long}},
+		Event{Kind: CommandQuiet, Quiet: Quiet{Activity: "a", Title: "Run", For: time.Minute}},
+		Event{Kind: ActivityStep, Activity: Activity{ID: "a", State: ActivityDone, Took: 3 * time.Second}},
+		Event{Kind: ActivityStep, Activity: Activity{ID: "b", Title: "Look", State: ActivityDone, Output: "end", Cut: true}},
+		Event{Kind: Asked, Question: Question{ID: "q", Text: "Go on?", Reason: "It cleans up.", Choices: []Choice{{ID: "y", Label: "Yes"}}}},
+		Event{Kind: StepsTold, Steps: []Step{{Text: "Read", State: ActivityDone}}},
+		Event{Kind: Finished},
+	)})
+	all := rest(t, h.Take(context.Background(), Message{Text: "Go"}))
+	var kinds []EventKind
+	for _, ev := range all {
+		kinds = append(kinds, ev.Kind)
+		switch {
+		case ev.Kind == StepsTold && len(ev.Steps) == 2 && ev.Steps[1] != (Step{Text: "Write", State: StepWaiting}),
+			ev.Kind == TriesAgain && ev.Text != "The engine was busy.",
+			ev.Kind == CommandQuiet && ev.Quiet != (Quiet{Activity: "a", Title: "Run", For: time.Minute}),
+			ev.Kind == Asked && ev.Question.Reason != "It cleans up.":
+			t.Fatalf("event: %+v", ev)
+		}
+	}
+	want := []EventKind{Thinking, StepsTold, TriesAgain, Thinking, ActivityStep, CommandQuiet, ActivityStep, ActivityStep, Asked, StepsTold, Finished}
+	if !slices.Equal(kinds, want) {
+		t.Fatalf("stream: %v", kinds)
+	}
+	id := all[0].Conversation
+	got := last(t, h, id)
+	if len(got.Reply) != 3 || !reflect.DeepEqual(got.Steps, []Step{{Text: "Read", State: ActivityDone}}) {
+		t.Fatalf("saved: %+v", got)
+	}
+	a, b := got.Reply[0].Activity, got.Reply[1].Activity
+	if !a.Cut || a.Took != 3*time.Second || a.State != ActivityDone || !b.Cut || b.Output != "end" || got.Reply[2].Question.Reason != "It cleans up." {
+		t.Fatalf("saved: %+v %+v %+v", a, b, got.Reply[2].Question)
+	}
+	must(t, h.Pin(id, true))
+	if found, err := h.Find("go"); err != nil || len(found) != 2 || !found[0].Pinned || !found[1].Pinned {
+		t.Fatalf("found: %+v %v", found, err)
+	}
+}
+
+// At a limit another account of the same engine goes on with the same model.
+func TestAnotherAccountTakesOver(t *testing.T) {
+	s := newStage()
+	var opened []EngineChoice
+	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+		opened = append(opened, c)
+		return c.Account, nil
+	}
+	s.Key = func(s Session) string { return "key of " + s.(string) }
+	needs := Needs{Engine: s.Engine, Store: memoryStore(),
+		Start:     func() EngineChoice { return EngineChoice{Engine: "a", Model: "usual"} },
+		StartMode: func(string) (string, error) { return "start", nil },
+		TakeOver: func(engine, account string) []OtherEngine {
+			if account == "2" {
+				return []OtherEngine{{ID: "a", Title: "A, first account"}}
+			}
+			return []OtherEngine{{ID: "a", Account: "2", Title: "A, second account"}, {ID: "b", Title: "B"}}
+		}}
+	h := connected(needs)
+	id := ""
+	send := func(text string) <-chan Event {
+		return h.Take(context.Background(), Message{Conversation: id, Text: text, Engine: "a"})
+	}
+	refused := func(events <-chan Event, choice string) {
+		t.Helper()
+		s.ends <- Event{Kind: Failed, Text: "Limit.", Limit: &Limit{}, Facts: Facts{Engine: "A"}}
+		all := until(t, events, Asked)
+		q := all[len(all)-1].Question
+		id = all[len(all)-1].Conversation
+		if q.Choices[0].ID != choice {
+			t.Fatalf("offered: %+v", q.Choices)
+		}
+		if choice == "engine:a/2" {
+			_, err := h.Queue(Message{Conversation: id, Text: "two", Engine: "a", Model: "fast"})
+			must(t, err)
+		}
+		must(t, h.Answer(id, q.ID, choice))
+	}
+
+	events := h.Take(context.Background(), Message{Text: "one", Engine: "a", Model: "big", PermissionMode: "plan"})
+	refused(events, "engine:a/2")
+	s.ends <- Event{Kind: Finished}
+	if all := rest(t, events); !slices.ContainsFunc(all, func(e Event) bool {
+		return e.Kind == Note && strings.HasPrefix(e.Text, "Another account of A goes on here.")
+	}) {
+		t.Fatalf("nothing says who took over: %+v", all)
+	}
+	s.ends <- Event{Kind: Finished}
+	eventually(t, "what waited goes out", func() bool { g := last(t, h, id); return g.Text == "two" && g.State == TurnFinished })
+	eventually(t, "it is free", func() bool { _, runs := h.Follow(context.Background(), id); return !runs })
+	c, err := h.Open(id)
+	must(t, err)
+	one, two := c.Turns[0], c.Turns[1]
+	if one.Account != "2" || one.Model != "big" || one.PermissionMode != "plan" || two.Account != "2" || two.Model != "fast" {
+		t.Fatalf("saved: %+v", c.Turns)
+	}
+
+	// The conversation stays with the account over a restart, and can go back.
+	h.Close()
+	h = connected(needs)
+	events = send("three")
+	refused(events, "engine:a")
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	if got := last(t, h, id); got.Account != "" || got.Model != "fast" {
+		t.Fatalf("back at the first account: %+v", got)
+	}
+	var got []string
+	for _, c := range opened {
+		got = append(got, c.Account+"/"+c.Model+"/"+c.PermissionMode+"/"+c.Resume)
+	}
+	want := []string{"/big/plan/", "2/big/plan/", "2/fast/plan/key of 2", "2/fast/plan/key of 2", "/fast/plan/"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("opened:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestSignInIsToldWithTheFailure(t *testing.T) {
+	want := SignIn{Engine: "a", Account: "2"}
+	atOpen := scripted()
+	atOpen.Open = func(context.Context, EngineChoice) (Session, error) {
+		return nil, &Failure{Text: "Nobody is signed in.", SignIn: &want}
+	}
+	for _, engine := range []Engine{atOpen, scripted(Event{Kind: Failed, Text: "Nobody is signed in.", SignIn: &want})} {
+		h := connected(Needs{Engine: engine, Store: memoryStore()})
+		all := rest(t, h.Take(context.Background(), Message{Text: "Go"}))
+		end := all[len(all)-1]
+		saved := last(t, h, end.Conversation)
+		if end.Kind != Failed || end.SignIn == nil || *end.SignIn != want || saved.SignIn == nil || *saved.SignIn != want {
+			t.Fatalf("told %+v, saved %+v", end, saved)
+		}
+	}
+}

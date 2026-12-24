@@ -9,6 +9,7 @@ import (
 // session.
 type Choice struct {
 	Engine      string
+	Account     string
 	Model       string
 	Effort      string
 	FileChanges string
@@ -107,6 +108,20 @@ func (k *Keeper) setMode(stop context.Context, conversation string, s *Session, 
 	}
 	s.Mode = mode
 	return nil
+}
+
+// Moved notes that the engine itself put a conversation's session into another
+// mode, and returns the one before. ok is false when no session of that engine is
+// kept. No turn of the conversation may run.
+func (k *Keeper) Moved(conversation, engine, mode string) (before string, ok bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	s := k.kept[conversation]
+	if s == nil || s.choice.Engine != engine {
+		return "", false
+	}
+	before, s.Mode = s.Mode, mode
+	return before, true
 }
 
 // Drop closes the conversation's session, if it has one.

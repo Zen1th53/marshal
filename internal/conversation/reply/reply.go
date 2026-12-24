@@ -31,9 +31,11 @@ type Result struct {
 	Context Context  // the last that was told; empty when none was
 	Notes   []string // plain sentences about the session
 	Mode    string   // the permission mode the engine went over to last; empty when it stayed
+	Steps   []Step   // the list that was told last; nil when none was, empty when it is gone
 	Stopped bool
 	Failure string  // a plain sentence when the turn failed
 	Button  *Button // with Failure; nil when no click helps
+	SignIn  *SignIn // with Failure; nil when a sign-in is not what helps
 	Limit   *Limit  // with Failure, when it is a usage limit
 	Broken  bool    // the engine did not end its turn; its session is of no use any more
 }
@@ -56,7 +58,7 @@ func Run(stop context.Context, engine Engine, emit func(Event)) Result {
 	}
 	r.stopThinking()
 	if r.Stopped {
-		r.Failure, r.Button, r.Limit = "", nil, nil
+		r.Failure, r.Button, r.SignIn, r.Limit = "", nil, nil, nil
 	}
 	if r.Stopped || r.Failure != "" {
 		r.breakOpenActivities()
@@ -136,10 +138,13 @@ func (r *run) take(ev Event) bool {
 			return false
 		}
 		r.thinking = true
-	case Progress: // it is shown, but it is no part of the reply
+	case Progress, TriesAgain: // it is shown, but it is no part of the reply
 		if ev.Text == "" {
 			return false
 		}
+	case CommandQuiet: // neither is this
+	case StepsTold: // the engine may think on
+		r.Steps = append([]Step{}, ev.Steps...)
 	case ContextFilled: // the engine may think on
 		if ev.Context == (Context{}) {
 			return false
@@ -169,7 +174,7 @@ func (r *run) take(ev Event) bool {
 		r.Facts = ev.Facts
 		return true
 	case Failed:
-		r.Failure, r.Button, r.Limit = ev.Text, ev.Button, ev.Limit
+		r.Failure, r.Button, r.SignIn, r.Limit = ev.Text, ev.Button, ev.SignIn, ev.Limit
 		if ev.Facts.Engine != "" {
 			r.Facts = ev.Facts
 		}
@@ -201,7 +206,9 @@ func (r *run) addText(piece string) {
 // it is the same when it has the same title and is not over. It returns the
 // whole activity, since an update may come without the title.
 func (r *run) addActivity(a Activity) Activity {
-	a.Output = lastOf(a.Output)
+	if last := lastOf(a.Output); last != a.Output {
+		a.Output, a.Cut = last, true
+	}
 	for _, p := range r.Parts {
 		if p.Activity == nil || p.Activity.ID != a.ID {
 			continue
@@ -211,7 +218,10 @@ func (r *run) addActivity(a Activity) Activity {
 				p.Activity.Title = a.Title
 			}
 			if a.Output != "" {
-				p.Activity.Output = a.Output
+				p.Activity.Output, p.Activity.Cut = a.Output, a.Cut
+			}
+			if a.Took != 0 {
+				p.Activity.Took = a.Took
 			}
 			p.Activity.State = a.State
 			return *p.Activity
