@@ -338,6 +338,7 @@ type Event struct {
 	Job          string // the job it belongs to, on every event of Work
 	Text         string
 	On           bool
+	StepID       string // of an activity: the same one again is the same step, also with a better title; "" goes by the title
 	Title        string
 	State        ActivityState
 	Output       string        // of an activity: what it has printed so far, or ""

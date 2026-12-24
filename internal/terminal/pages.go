@@ -367,7 +367,7 @@ func (w *window) put(conversation string, past []Past) {
 		for _, p := range pieces {
 			switch {
 			case p.Activity != nil:
-				w.step(k, t, *p.Activity)
+				w.step(k, t, "", *p.Activity)
 			case p.Question != nil:
 				w.askedBefore(k, t, *p.Question, first)
 			case p.Added != nil:

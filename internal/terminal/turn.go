@@ -59,12 +59,13 @@ type turn struct {
 	why      map[int]*editor.Text // what the user began to write with a no, by the key of the card
 	writing  bool                 // text was the last thing to come
 	asked    []questionOnCard
-	no       bool         // the user said no, and nothing new has come since
-	refused  map[int]bool // steps that were under way at that no, by key
-	you      int          // the key of the message it answers
-	todo     []ToDoStep   // the engine's own list
-	helpers  []ToDoStep   // those that the engine gave work to
-	hint     string       // why nothing comes just now, until something does
+	no       bool           // the user said no, and nothing new has come since
+	refused  map[int]bool   // steps that were under way at that no, by key
+	steps    map[string]int // the keys of the steps, by the ID that the engine gave them
+	you      int            // the key of the message it answers
+	todo     []ToDoStep     // the engine's own list
+	helpers  []ToDoStep     // those that the engine gave work to
+	hint     string         // why nothing comes just now, until something does
 }
 
 type questionOnCard struct {
@@ -346,7 +347,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		t.thought += e.Text
 	case Activity:
 		t.thinking = false
-		w.step(k, t, PastActivity{Title: e.Title, Output: e.Output, State: e.State, Took: e.Took})
+		w.step(k, t, e.StepID, PastActivity{Title: e.Title, Output: e.Output, State: e.State, Took: e.Took})
 	case Question:
 		t.thinking = false
 		w.question(k, t, e)
@@ -380,24 +381,30 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	}
 }
 
-// step shows a step, or how a step that was begun has ended.
-func (w *window) step(k *talk, t *turn, a PastActivity) {
+// step shows a step, or how a step that was begun goes on or has ended.
+func (w *window) step(k *talk, t *turn, id string, a PastActivity) {
 	title, output, state, note := stepWords(a.Title), a.Output, stepState(a.State), ""
 	if a.Took >= time.Second { // less is not worth reading
 		note = took(a.Took)
 	}
-	if state != screen.Started || output != "" { // with an output it is the same step, further on
+	goesOn := func(s *screen.Entry) {
+		if state == screen.Failed && t.refused[s.Key] {
+			state = screen.Refused
+		}
+		s.Text, s.State, s.Note = title, state, note
+		if output != "" {
+			s.Output = output
+		}
+		s.Rev++
+	}
+	if s := k.entry(t.steps[id]); id != "" && s != nil && s.Kind == screen.Step {
+		goesOn(s)
+		return
+	}
+	if id == "" && (state != screen.Started || output != "") { // with an output it is the same step, further on
 		for i := len(k.entries) - 1; i >= 0 && k.entries[i].Kind != screen.You; i-- {
 			if s := &k.entries[i]; s.Kind == screen.Step && s.State == screen.Started && s.Text == title {
-				if state == screen.Failed && t.refused[s.Key] {
-					state = screen.Refused
-				}
-				s.State = state
-				if output != "" {
-					s.Output = output
-				}
-				s.Note = note
-				s.Rev++
+				goesOn(s)
 				return
 			}
 		}
@@ -409,6 +416,12 @@ func (w *window) step(k *talk, t *turn, a PastActivity) {
 	}
 	s := w.say(k, screen.Entry{Kind: screen.Step, Text: title, Note: note, State: state, Output: output})
 	s.All.ID = numbered(showWhole, s.Key)
+	if id != "" {
+		if t.steps == nil {
+			t.steps = map[string]int{}
+		}
+		t.steps[id] = s.Key
+	}
 }
 
 // question shows a card, or closes the one that is there already when another

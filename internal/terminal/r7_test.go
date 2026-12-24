@@ -312,3 +312,23 @@ func TestSizesOfRound7(t *testing.T) {
 		}
 	}
 }
+
+// A step whose better title comes late is one step, also beside one with the same title.
+func TestStepsGoByTheirID(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	s.say(w, "dig")
+	step := func(id, title string, state ActivityState) {
+		w.stream <- Event{Kind: Activity, Conversation: "c9", StepID: id, Title: title, State: state}
+	}
+	step("a", "Run a command", ActivityStarted)
+	step("b", "Run a command", ActivityStarted)
+	step("b", "Run ls -la", ActivityStarted)
+	step("a", "Run make", ActivityFailed)
+	s.sees("Run ls -la")
+	s.sees("Run make")
+	s.loses("Run a command")
+	step("b", "Run ls -la", ActivityDone)
+	w.stream <- Event{Kind: Finished}
+	close(w.stream)
+}
