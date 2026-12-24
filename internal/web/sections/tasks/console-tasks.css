@@ -141,3 +141,6 @@
 .cv .ct-text .ct-actions { padding-left:0; padding-top:12px; }
 #console-shell .cv .ct-toggle:disabled { cursor:default; }
 .cv .ct-row[data-state="none"] .ct-toggle:disabled { opacity:1; }
+.cv .ct-note { display:grid; gap:8px; padding:0 0 18px 30px; }
+.cv .ct-note[hidden] { display:none; }
+@media (max-width:719px) { .cv .ct-note { padding-left:28px; } }

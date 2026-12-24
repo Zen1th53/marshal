@@ -12,15 +12,15 @@ import (
 // and answered there.
 func TestWaitsElsewhere(t *testing.T) {
 	t.Parallel()
-	o := newOutside()
+	o, ended := newOutside(), time.Now()
 	needs := o.needs()
 	needs.Conversation.Waiting = func() ([]web.Waiting, error) {
 		return []web.Waiting{{Conversation: "kept-1", Title: "Older words", Question: "Older?"}, {Conversation: "kept-9", Title: "The other window", Question: "Which port?"}}, nil
 	}
 	needs.Work = web.WorkNeeds{Accept: func(context.Context, string) (web.Delivery, error) { return web.Delivery{}, nil },
 		Runs: func() ([]web.Run, error) {
-			return []web.Run{{ID: "r1", Task: web.Task{Title: "Greeting"}, State: web.RunFinished, Ended: time.Now()},
-				{ID: "r2", Task: web.Task{Title: "Farewell"}, State: web.RunFailed, Ended: time.Now()}}, nil
+			return []web.Run{{ID: "r1", Task: web.Task{Title: "Greeting"}, State: web.RunFinished, Ended: ended},
+				{ID: "r2", Task: web.Task{Title: "Farewell"}, State: web.RunFailed, Ended: ended}}, nil
 		}}
 	needs.Map = web.MapNeeds{
 		Show: func(web.MapLook) (web.Drawing, error) {

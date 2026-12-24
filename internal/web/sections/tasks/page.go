@@ -32,11 +32,14 @@ type Page struct {
 	loading, again bool
 	version        int // grows with every reading
 	busy           map[string]bool
+	refused        map[string]string // by run, why its work could not be taken in
+	own            []OwnChanges
+	usual          With // what works when nothing was chosen, as it was read last
 }
 
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
-	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, busy: map[string]bool{}}
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, busy: map[string]bool{}, refused: map[string]string{}}
 }
 
 // AfterJob is called at the end of every job.
@@ -96,9 +99,16 @@ func (p *Page) read() {
 		runs, err = p.needs.Runs()
 		failed = errors.Join(failed, err)
 	}
+	var own []OwnChanges
+	if p.needs.Own != nil {
+		var err error
+		own, err = p.needs.Own(p.ctx)
+		failed = errors.Join(failed, err)
+	}
+	usual := p.standard()
 	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
 	p.mu.Lock()
-	p.functions, p.tasks, p.runs, p.loaded = functions, tasks, runs, true
+	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
 	p.trouble = ""
 	if failed != nil {
 		p.trouble = strings.ReplaceAll(failed.Error(), "\n", " ")
@@ -233,7 +243,8 @@ func (p *Page) Frame() any {
 	for _, r := range p.runs {
 		row := map[string]any{"id": r.ID, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
-			"reviewed": r.Review != nil, "busy": p.busy[r.ID]}
+			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID]}
 		if !r.Ended.IsZero() {
 			row["ended"] = r.Ended
 		}
@@ -244,15 +255,17 @@ func (p *Page) Frame() any {
 	}
 	n := p.needs
 	return map[string]any{
+		"own": append([]OwnChanges{}, p.own...), "default": map[string]any{"engine": p.usual.Engine, "model": p.usual.Model, "effort": p.usual.Effort},
 		"ready": p.ready(), "loaded": p.loaded, "trouble": p.trouble, "version": p.version,
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
-			"accept": n.Accept != nil, "decline": n.Decline != nil, "prepare": n.Prepare != nil, "text": n.TasksText != nil && n.SaveTasks != nil},
+			"accept": n.Accept != nil, "decline": n.Decline != nil, "prepare": n.Prepare != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
+			"goon": n.GoOn != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil},
 	}
 }
 
-// Read answers one run with its report, its review and its changes, or the
-// tasks as one text.
+// Read answers one run with its report, its review and its changes, the
+// tasks as one text, how far a run departs from the map, or changes outside a run.
 func (p *Page) Read(ask func(string) string) any {
 	if ask("what") == "text" {
 		if p.needs.TasksText == nil {
@@ -264,7 +277,27 @@ func (p *Page) Read(ask func(string) string) any {
 		}
 		return map[string]any{"status": "done", "text": text}
 	}
+	if id := ask("own"); id != "" {
+		if p.needs.OwnDiff == nil {
+			return refused(errors.New("This is not offered here."))
+		}
+		diff, err := p.needs.OwnDiff(p.ctx, id)
+		if err != nil {
+			return refused(err)
+		}
+		return map[string]any{"status": "done", "diff": diff}
+	}
 	id := ask("run")
+	if ask("what") == "drift" {
+		if p.needs.Drift == nil {
+			return refused(errors.New("This is not offered here."))
+		}
+		found, compared, err := p.needs.Drift(p.ctx, id)
+		if err != nil {
+			return refused(err)
+		}
+		return map[string]any{"status": "done", "compared": compared, "departures": append([]Departure{}, found...)}
+	}
 	p.mu.Lock()
 	at := slices.IndexFunc(p.runs, func(r Run) bool { return r.ID == id })
 	var run Run
@@ -295,6 +328,8 @@ type request struct {
 	Engine   string `json:"engine"`
 	Model    string `json:"model"`
 	Effort   string `json:"effort"`
+	Findings bool   `json:"findings"` // what the reviewer found goes with the words
+	Repair   bool   `json:"repair"`   // why the work could not be merged goes with them
 }
 
 // Do carries out one press.
@@ -305,7 +340,9 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	}
 	with := With{q.Engine, q.Model, q.Effort}
 	if with.Engine == "" {
-		with = p.leads()
+		if with = p.standard(); with.Engine == "" {
+			with = p.leads()
+		}
 	}
 	n := p.needs
 	switch {
@@ -322,6 +359,17 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return outcome(err)
 	case action == "stop":
 		return p.stop(q.ID)
+	case action == "stopall":
+		return p.stopAll()
+	case action == "tell" && n.TellJob != nil:
+		return p.tell(q.ID, q.Text)
+	case action == "remove" && n.RemoveTask != nil:
+		if p.underway("build", q.ID) {
+			return refused(errors.New("A worker is building this task. Stop it first."))
+		}
+		err := n.RemoveTask(q.ID)
+		p.Again()
+		return outcome(err)
 	case action == "answer":
 		return p.answer(q)
 	case action == "accept" && n.Accept != nil:
@@ -366,6 +414,38 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		}
 		p.start(&job{kind: "build", title: name(task), task: q.ID, with: with},
 			func(ctx context.Context) <-chan Event { return n.Build(ctx, task, with) })
+	case action == "change" && n.ChangePlan != nil:
+		if text == "" {
+			return refused(errors.New("Write first what should be different."))
+		}
+		if p.underway("plan", "") {
+			return refused(errors.New("A plan is being made already."))
+		}
+		p.start(&job{kind: "plan", title: name(Task{Do: text}), with: with},
+			func(ctx context.Context) <-chan Event { return n.ChangePlan(ctx, text, with) })
+	case action == "again" && n.Build != nil:
+		run, there := p.run(q.ID)
+		if !there {
+			return refused(errors.New("This work is not kept any more."))
+		}
+		p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, with: with},
+			func(ctx context.Context) <-chan Event { return n.Build(ctx, run.Task, with) })
+	case action == "goon" && n.GoOn != nil:
+		return p.goOn(q)
+	case action == "reviewown" && n.ReviewOwn != nil:
+		if p.underway("review", q.ID) {
+			return refused(errors.New("This is being reviewed already."))
+		}
+		title := "Your changes"
+		p.mu.Lock()
+		for _, o := range p.own {
+			if o.ID == q.ID {
+				title = o.Name
+			}
+		}
+		p.mu.Unlock()
+		p.start(&job{kind: "review", title: title, task: q.ID, own: q.ID, with: with},
+			func(ctx context.Context) <-chan Event { return n.ReviewOwn(ctx, q.ID, with) })
 	case action == "review" && n.Review != nil:
 		if p.underway("review", q.ID) {
 			return refused(errors.New("This work is being reviewed already."))
@@ -457,6 +537,10 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 	delivery, err := how(p.ctx, run)
 	p.mu.Lock()
 	delete(p.busy, run)
+	delete(p.refused, run)
+	if err != nil {
+		p.refused[run] = strings.ReplaceAll(err.Error(), "\n", " ")
+	}
 	p.mu.Unlock()
 	p.Again()
 	p.changed()

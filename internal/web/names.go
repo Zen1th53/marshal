@@ -30,6 +30,9 @@ type (
 	Changed           = sections.Changed
 	WorkLine          = sections.WorkLine
 	Delivery          = sections.Delivery
+	Departure         = sections.Departure
+	OwnChanges        = sections.OwnChanges
+	WorkStep          = sections.WorkStep
 	MapNeeds          = sections.MapNeeds
 	IndexLine         = sections.IndexLine
 	MapLook           = sections.MapLook
@@ -92,6 +95,8 @@ const (
 	WorkProgress     = sections.WorkProgress
 	WorkFinished     = sections.WorkFinished
 	WorkFailed       = sections.WorkFailed
+	WorkToDo         = sections.WorkToDo
+	WorkHelpers      = sections.WorkHelpers
 	RunRunning       = sections.RunRunning
 	RunFinished      = sections.RunFinished
 	RunStopped       = sections.RunStopped

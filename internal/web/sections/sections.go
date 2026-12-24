@@ -208,6 +208,7 @@ func (p *Pages) Begin(changed func()) {
 	// An engine proposes memories and writes to the journal through its own tools.
 	p.chat.AfterReply(func() {
 		p.memory.Again()
+		p.work.Again()
 		p.logs.Look()
 		p.limits.Again()
 	})
@@ -217,9 +218,12 @@ func (p *Pages) Begin(changed func()) {
 		p.chat.Again()
 		p.limits.Again()
 	})
-	p.settings.AfterChange(p.chat.Again)
+	p.settings.AfterChange(func() {
+		p.chat.Again()
+		p.work.Again()
+	})
 	// What a reply calls has to be there before the first reply.
-	first := []string{"limits", "memory", "logs"}
+	first := []string{"limits", "memory", "logs", "work"}
 	for _, name := range first {
 		p.places[name].Begin(p.ctx, changed)
 	}

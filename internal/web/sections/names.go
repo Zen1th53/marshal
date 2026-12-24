@@ -42,6 +42,9 @@ type (
 	Changed           = tasks.Changed
 	WorkLine          = tasks.Line
 	Delivery          = tasks.Delivery
+	Departure         = tasks.Departure
+	OwnChanges        = tasks.OwnChanges
+	WorkStep          = tasks.Step
 	MapNeeds          = architecture.Needs
 	IndexLine         = architecture.IndexLine
 	MapLook           = architecture.Look
@@ -103,6 +106,8 @@ const (
 	WorkProgress     = tasks.Progress
 	WorkFinished     = tasks.Finished
 	WorkFailed       = tasks.Failed
+	WorkToDo         = tasks.ToDo
+	WorkHelpers      = tasks.Helpers
 	RunRunning       = tasks.RunRunning
 	RunFinished      = tasks.RunFinished
 	RunStopped       = tasks.RunStopped

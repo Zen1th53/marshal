@@ -35,6 +35,10 @@ type job struct {
 	ended    time.Time
 	stopping bool
 	cancel   context.CancelFunc
+	todo     []Step
+	helpers  []Step
+	heard    time.Time // when the engine gave its last sign
+	own      string    // the changes outside a run that it reviews
 }
 
 // take adds one event. The page's mu is held.
@@ -48,6 +52,7 @@ func (j *job) take(e Event, card string) {
 	if j.state != "running" {
 		return
 	}
+	j.heard = time.Now()
 	if e.Kind != Progress {
 		j.progress = ""
 	}
@@ -66,6 +71,10 @@ func (j *job) take(e Event, card string) {
 	case Asked:
 		q := e.Question
 		j.question, j.card = &q, card
+	case ToDo:
+		j.todo = e.Steps
+	case Helpers:
+		j.helpers = e.Steps
 	case Finished:
 		if e.Stopped {
 			j.end("stopped")
@@ -123,6 +132,10 @@ func (j *job) draw() map[string]any {
 		"id": j.id, "kind": j.kind, "title": j.title, "run": j.run, "task": j.task, "state": j.state,
 		"engine": j.with.Engine, "model": j.with.Model, "text": string(text), "thinking": j.thinking,
 		"progress": j.progress, "steps": steps, "failure": j.failure, "button": j.button, "started": j.started,
+		"effort": j.with.Effort, "todo": append([]Step{}, j.todo...), "helpers": append([]Step{}, j.helpers...), "own": j.own != "", "tell": j.kind == "build" && j.real != "",
+	}
+	if j.state == "running" && !j.heard.IsZero() {
+		out["heard"] = j.heard
 	}
 	if !j.ended.IsZero() {
 		out["ended"] = j.ended

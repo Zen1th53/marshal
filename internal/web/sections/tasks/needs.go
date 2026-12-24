@@ -32,6 +32,31 @@ type Needs struct {
 	Accept  func(ctx context.Context, run string) (Delivery, error)
 	Decline func(ctx context.Context, run string) (Delivery, error)
 
+	// GoOn lets a worker go on from what a run has already, on the run's branch:
+	// after a stop or a failure, when the user sends the work back, or when it could
+	// not be merged. note is what the worker is told, and may be empty; with may
+	// name another engine than the one before.
+	GoOn func(ctx context.Context, run, note string, with With) <-chan Event
+	// TellJob gives a worker the user's words while it works. It takes the Job of
+	// an Event.
+	TellJob func(job, text string) error
+	// ChangePlan makes the plan anew after the user's comment on it.
+	ChangePlan func(ctx context.Context, comment string, with With) <-chan Event
+	// RemoveTask takes one task out of the plan.
+	RemoveTask func(task string) error
+	// Drift compares the work of a run with the accepted map. False: there is no
+	// accepted map to compare with.
+	Drift func(ctx context.Context, run string) ([]Departure, bool, error)
+	// Own lists what was changed outside a run and can be looked at: the user's
+	// folder, the open branch, the last commits. OwnDiff reads one of them, and
+	// ReviewOwn lets an engine read it; the text of its events is the review.
+	Own       func(ctx context.Context) ([]OwnChanges, error)
+	OwnDiff   func(ctx context.Context, id string) (Diff, error)
+	ReviewOwn func(ctx context.Context, id string, with With) <-chan Event
+	// Default is what works when the user chose nothing here. An empty engine, or
+	// nil, leaves it to the engine of the open conversation.
+	Default func() With
+
 	// StopJob and AnswerJob take the Job of an Event.
 	StopJob   func(job string)
 	AnswerJob func(job, question, choice string) error
@@ -68,6 +93,27 @@ type Task struct {
 	Done  string `json:"done"` // how one sees that it is done
 }
 
+// Departure is one place where finished work is not as the accepted map says.
+type Departure struct {
+	Place   string `json:"place"` // a part or a file, by its name; may be empty
+	Text    string `json:"text"`
+	Unknown bool   `json:"unknown"` // it could not be checked
+}
+
+// OwnChanges is one entry of the list of changes outside a run.
+type OwnChanges struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`  // such as "Your folder" or the subject of a commit
+	About string `json:"about"` // a few words, such as "3 files, not committed"
+}
+
+// Step is one line of the engine's own list of what it does, or one of its
+// helpers. State is "waits", "started", "done" or "failed".
+type Step struct {
+	Title string `json:"title"`
+	State string `json:"state"`
+}
+
 // The kinds of an Event. A job ends with Finished or Failed.
 const (
 	TextPiece    = "text"     // Text is added to what the engine wrote
@@ -77,6 +123,8 @@ const (
 	Progress     = "progress" // Text takes the place of the line before
 	Finished     = "finished" // Stopped when the user stopped it
 	Failed       = "failed"   // Text, and Button when a press helps
+	ToDo         = "todo"     // Steps: the whole list anew
+	Helpers      = "helpers"  // Steps: the whole list anew
 )
 
 // Event is one event of a job. Job is set on every one; for a build it is the
@@ -90,6 +138,7 @@ type Event struct {
 	Question Question
 	Stopped  bool
 	Button   Button
+	Steps    []Step
 }
 
 // Activity is one use of a tool. State is "started", "done" or "failed".
@@ -139,6 +188,11 @@ type Run struct {
 	Into    string    `json:"into"`
 	Report  string    `json:"report"`
 	Review  *Review   `json:"review"` // the last one, or nil
+
+	// What the work took. A zero is a figure that nobody told.
+	Effort              string `json:"effort"`
+	TokensIn, TokensOut int    `json:"-"`
+	Added, Removed      int    `json:"-"` // lines
 }
 
 // Review is what a reviewer found. No findings: nothing is wrong.
