@@ -328,7 +328,8 @@ test('the logic of the project is one press away, and only where there is one', 
   const first = () => buttons(root).map(n => n.attrs['aria-label']).slice(0, buttons(root).findIndex(n => n.textContent === 'Logic'));
   const standing = first();
   assert.ok(standing.includes('All parts'));
-  buttons(root).find(n => /changes?$/.test(n.textContent)).click();
+  label(root, 'Filters').click();
+  label(root, 'Only changed places').click();
   assert.ok(root.querySelectorAll('g').some(n => /ca-dim/.test(n.attrs.class)));
   label(root, 'Logic').click();
   assert.ok(label(root, 'Take the card'));
@@ -341,11 +342,14 @@ test('the logic of the project is one press away, and only where there is one', 
   assert.ok(label(root, 'Take the card'));
   assert.equal(page.select('p'), true);
   assert.equal(label(root, 'payments').attrs['aria-pressed'], 'true');
-  // Hybrid mode exposes per-part logic badges directly on the map.
-  label(root, 'Hybrid').click();
-  assert.equal(label(root, 'Hybrid').attrs['aria-pressed'], 'true');
+  // The logic tags are a mark of the same map, and lead to the drawing.
+  const canvas = () => label(root, 'Architecture diagram. Arrow keys pan, plus and minus zoom, Home fits.');
+  assert.doesNotMatch(canvas().attrs['data-layers'], /logic/, 'the first view stays calm');
+  label(root, 'Show logic tags').click();
+  assert.equal(label(root, 'Show logic tags').attrs['aria-pressed'], 'true');
+  assert.match(canvas().attrs['data-layers'], /logic/);
   const badge = label(root, 'Open logic for payments');
-  assert.ok(badge, 'hybrid mode renders logic badge on linked part');
+  assert.ok(badge, 'a part with a logic drawing has its tag');
   badge.click();
   assert.equal(label(root, 'Logic').attrs['aria-pressed'], 'true');
   assert.ok(label(root, 'Take the card'));
@@ -415,10 +419,8 @@ test('filters, access letters, revision info, comparison, refresh, tests and rev
   assert.equal(label(root, 'payments').attrs['aria-description'].includes('1 problem'), true);
   label(root, 'Kind: Functions').click();
   assert.equal(label(root, 'payments').attrs['aria-description'].includes('1 function'), true);
-  label(root, 'Show all connections').click();
-  assert.equal(root.querySelectorAll('svg')[0].attrs['data-edges'], 'linked');
   label(root, 'Reset filters').click();
-  assert.equal(root.querySelectorAll('svg')[0].attrs['data-edges'], 'all');
+  assert.equal(label(root, 'Reset filters'), undefined);
   // Part details separate files vs tests, show functions, provenance, access and closure.
   page.select('p');
   const details = () => label(root, 'Component details').textContent;
@@ -478,7 +480,7 @@ test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden vi
   const {architecture} = await ready;
   const root = new Node('div');
   architecture(root).update({}, snapshot);
-  const svg = root.querySelectorAll('svg')[0];
+  const svg = root.querySelectorAll('svg').find(n => n.attrs.class?.includes('ca-canvas'));
   const box = () => svg.attrs.viewBox.split(' ').map(Number);
   assert.ok(Math.abs(390 / box()[2] - 0.58) < 0.001, 'names can be read when the map opens');
   label(root, 'Fit').click();
@@ -517,6 +519,215 @@ test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden vi
   svg.onwheel(wheel);
   svg.onpointerdown(pointer);
   assert.deepEqual(box(), fit);
+});
+
+const canvasOf = root => root.querySelectorAll('svg').find(n => /^ca-canvas/.test(n.attrs.class));
+const lineOf = (root, name) => root.querySelectorAll('g').find(n => n.attrs['aria-label'] === name);
+const logicOf = () => {
+  const step = (id, x) => ({id, x, y: 40, width: 200, height: 90});
+  return {layouts: {charge: {width: 700, height: 200, nodes: [step('s1', 30), step('s2', 330)], edges: [{id: 't1', points: [[230, 85], [330, 85]]}]}},
+    labels: {s1: 'Take the card', s2: 'Charge it'}, ends: {t1: ['s1', 's2']}, kinds: {s1: 'step', s2: 'state'},
+    actors: {s1: 'Shopper', s2: 'Bank'}, sources: {charge: 'docs/charge.md'}, links: {payments: ['charge']}};
+};
+
+test('every place of the map can be put before the Marshal, word for word what it is', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div'), asked = [];
+  const page = architecture(root, {ask: place => asked.push(place)});
+  const asks = () => buttons(root).filter(n => /^Ask /.test(n.attrs['aria-label'] || ''));
+  const press = name => { const item = label(root, name); assert.ok(item, name); item.click(); return asked.at(-1); };
+  const data = {...snapshot, logic: logicOf()};
+  page.update(frame, data, {canAsk: false});
+  page.select('p');
+  assert.equal(asks().length, 0, 'no button while the page takes no words');
+  page.update(frame, data, {canAsk: true});
+  let got = press('Ask the Marshal about this: payments');
+  assert.equal(got.label, 'payments');
+  assert.equal(got.text, 'This place in the architecture (revision 3):\n- part payments (in services): Charges and refunds\n  files: services/payments/\n');
+  lineOf(root, 'api to payments').click();
+  got = press('Ask the Marshal about this: api → payments');
+  assert.match(got.text, /^- connection api → payments \(id api--payments\): carries charge$/m);
+  assert.match(got.text, /files of api: services\/api\//);
+  assert.match(got.text, /files of payments: services\/payments\//);
+  got = press('Ask about this problem: Charge calls bypass the declared retry policy');
+  assert.match(got.text, /problem “Charge calls bypass the declared retry policy” \(warning, open\) at the connection api → payments/);
+  assert.match(got.text, /evidence: services\/api\/charge\.go:81/);
+  // Several parts: Shift and a press, with the connections between them.
+  label(root, 'Close details').click();
+  for (const name of ['api', 'payments', 'ledger']) label(root, name).onclick({shiftKey: true});
+  label(root, 'ledger').onclick({shiftKey: true});
+  assert.deepEqual(['api', 'payments', 'ledger'].map(name => label(root, name).attrs['data-chosen']), ['true', 'true', 'false']);
+  got = press('Ask the Marshal about this: 2 parts: api, payments');
+  assert.match(got.text, /^These places in the architecture/);
+  assert.match(got.text, /- part api .*[\s\S]*- part payments .*[\s\S]*- connection api → payments/);
+  assert.doesNotMatch(got.text, /ledger/);
+  // A step of the logic.
+  label(root, 'Logic').click();
+  label(root, 'Take the card').click();
+  got = press('Ask the Marshal about this: Take the card');
+  assert.match(got.text, /step “Take the card” \(id s1\) of the logic charge, done by Shopper; leads to Charge it\n  read from docs\/charge\.md/);
+  assert.equal(asked.length, 5, 'only a press sends anything');
+});
+
+test('an area is picked with a frame, a drag moves the map and selects nothing', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div');
+  const page = architecture(root, {ask() {}});
+  page.update(frame, snapshot, {canAsk: true});
+  page.select('p');
+  label(root, 'Close details').click();
+  label(root, 'Fit').click();
+  const svg = canvasOf(root), start = svg.attrs.viewBox;
+  const at = (x, y, id = 1) => ({pointerId: id, target: svg, button: 0, clientX: x, clientY: y, type: 'pointerup'});
+  label(root, 'Pick an area').click();
+  assert.equal(label(root, 'Pick an area').attrs['aria-pressed'], 'true');
+  svg.onpointerdown(at(2, 90));
+  svg.onpointermove(at(230, 230));
+  assert.equal(root.querySelectorAll('rect').filter(n => n.attrs.class === 'ca-frame').length, 1);
+  assert.equal(svg.attrs.viewBox, start, 'drawing a frame does not move the map');
+  svg.onpointerup(at(230, 230));
+  assert.equal(root.querySelectorAll('rect').filter(n => n.attrs.class === 'ca-frame').length, 0);
+  assert.equal(label(root, 'Pick an area').attrs['aria-pressed'], 'false');
+  assert.match(label(root, 'Component details').textContent, /2 parts chosen/);
+  svg.onclick({target: svg});
+  assert.equal(label(root, 'api').attrs['data-chosen'], 'false', 'a press beside the parts clears');
+  // From a part: under four pixels it is a press, over them a drag.
+  const part = {...at(100, 100), target: label(root, 'api')};
+  svg.onpointerdown(part);
+  svg.onpointermove({...part, clientX: 102});
+  assert.equal(svg.attrs.viewBox, start);
+  svg.onpointermove({...part, clientX: 130});
+  assert.notEqual(svg.attrs.viewBox, start);
+  assert.equal(svg.captured, 1);
+  svg.onpointerup(part);
+  // Two fingers.
+  label(root, 'Fit').click();
+  svg.onpointerdown(at(100, 100, 1));
+  svg.onpointerdown(at(200, 100, 2));
+  svg.onpointermove(at(300, 100, 2));
+  assert.ok(Math.abs(Number(svg.attrs.viewBox.split(' ')[2]) - Number(start.split(' ')[2]) / 2) < 0.01, 'twice as far apart is twice as large');
+});
+
+test('the marks are switched in one row, kept, and pointing at a part moves nothing', async t => {
+  const {architecture} = await ready;
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const root = new Node('div'), kept = [];
+  const actions = {layers: {access: true, nonsense: true}, keepLayers: layers => kept.push(layers)};
+  const data = {...snapshot, logic: logicOf(), connections: {...snapshot.connections, 'api--payments': {...snapshot.connections['api--payments'], access: 'RW'}}};
+  const page = architecture(root, actions);
+  page.update(frame, data);
+  page.select('p');
+  label(root, 'Close details').click();
+  const on = () => canvasOf(root).attrs['data-layers'].split(' ');
+  assert.ok(on().includes('access') && on().includes('edges'), 'as they were left');
+  assert.equal(on().includes('logic'), false);
+  label(root, 'Show access letters').click();
+  assert.equal(kept.at(-1).access, false);
+  assert.equal('nonsense' in kept.at(-1), false);
+  assert.equal(on().includes('access'), false);
+  label(root, 'Show all connections').click();
+  assert.equal(canvasOf(root).attrs['data-edges'], 'linked');
+  // The same marks in the next page.
+  const again = new Node('div'), next = architecture(again, {layers: kept.at(-1)});
+  next.update(frame, data);
+  next.select('p');
+  assert.equal(canvasOf(again).attrs['data-edges'], 'linked');
+  // Pointing.
+  const where = () => JSON.stringify([canvasOf(root).attrs.viewBox, ...root.querySelectorAll('g').map(n => [n.attrs.transform, n.attrs.style])]);
+  const card = () => root.querySelectorAll('div').find(n => n.attrs.class === 'ca-peek');
+  const before = where(), part = label(root, 'payments');
+  part.onpointerenter({pointerType: 'mouse'});
+  assert.equal(card().attrs['data-shown'], 'false', 'passing by shows nothing');
+  t.mock.timers.tick(200);
+  assert.equal(card().attrs['data-shown'], 'true');
+  assert.match(card().textContent, /payments.*Charges and refunds/);
+  assert.equal(root.querySelectorAll('g').filter(n => n.attrs.class === 'ca-edge ca-linked').length, 2);
+  assert.equal(where(), before);
+  assert.equal(part.attrs['aria-pressed'], 'false');
+  part.onpointerleave();
+  assert.equal(card().attrs['data-shown'], 'false');
+  part.onpointerenter({pointerType: 'touch'});
+  t.mock.timers.tick(200);
+  assert.equal(card().attrs['data-shown'], 'false', 'a finger gets the details by its tap');
+  // On a phone the details stand under the map in full height, also with a notice over it.
+  for (const m of css.matchAll(/^.*:has\(\.ca-bands[^{}]*\.ca-grid \{ height:.*$/gm)) assert.match(m[0], /^@media \(min-width:901px\)/);
+  assert.doesNotMatch(css, /\.ca-node[^{}]*(?::hover|\[data-lit="true"\])[^{}]*\{[^{}]*transform/);
+});
+
+test('full window, full screen, and Escape one step at a time', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div'), screen = [];
+  root.removeAttribute = name => { delete root.attrs[name]; };
+  document.documentElement = {requestFullscreen: () => { screen.push('in'); document.fullscreenElement = document.documentElement; return Promise.resolve(); }};
+  document.exitFullscreen = () => { screen.push('out'); document.fullscreenElement = null; return Promise.resolve(); };
+  document.body = new Node('body');
+  document.fullscreenEnabled = true;
+  try {
+    const page = architecture(root);
+    page.update(frame, snapshot);
+    page.select('p');
+    const wide = () => root.attrs['data-wide'];
+    const key = (name, target = root) => {
+      let taken = false;
+      page.keys({key: name, target, preventDefault() { taken = true; }, stopPropagation() {}});
+      return taken;
+    };
+    label(root, 'Full window').click();
+    assert.equal(wide(), 'window');
+    assert.equal(label(root, 'Full window').attrs['aria-pressed'], 'true');
+    page.update(frame, {...snapshot});
+    assert.equal(wide(), 'window', 'a new reply keeps it');
+    assert.equal(key('Escape', document.body), true);
+    assert.equal(wide(), 'window', 'the open part closes first');
+    assert.equal(label(root, 'payments').attrs['aria-pressed'], 'false');
+    key('Escape', document.body);
+    assert.equal(wide(), undefined);
+    assert.equal(key('Escape', document.body), false, 'the page keeps its own Escape');
+    assert.equal(key('f', document.body), false, 'and its own letters');
+    assert.equal(key('f'), true);
+    assert.equal(wide(), 'window');
+    label(root, 'Full window').click();
+    assert.equal(wide(), undefined);
+    label(root, 'Full screen').click();
+    assert.equal(wide(), 'screen');
+    assert.deepEqual(screen, ['in']);
+    // The browser takes the first Escape of a full screen and only says so.
+    document.fullscreenElement = null;
+    page.screenChanged();
+    assert.equal(wide(), undefined);
+    label(root, 'Full screen').click();
+    page.leave();
+    assert.deepEqual(screen, ['in', 'in', 'out'], 'leaving the view gives the screen back');
+    assert.equal(wide(), undefined);
+  } finally {
+    for (const name of ['fullscreenEnabled', 'documentElement', 'exitFullscreen', 'fullscreenElement', 'body']) delete document[name];
+  }
+});
+
+test('the map stands as it was left, and a link leads to a step of the logic', async () => {
+  const {architecture} = await ready;
+  const own = {settingsActions: {...frame.settingsActions, projectId: 'left-and-back'}};
+  const first = new Node('div'), page = architecture(first);
+  page.update(own, snapshot);
+  page.select('p');
+  label(first, 'Zoom in').click();
+  const stood = canvasOf(first).attrs.viewBox;
+  page.dispose();
+  const second = new Node('div');
+  architecture(second).update(own, snapshot);
+  assert.equal(label(second, 'payments').attrs['aria-pressed'], 'true');
+  assert.equal(canvasOf(second).attrs.viewBox, stood);
+  const other = new Node('div');
+  architecture(other).update({settingsActions: {...frame.settingsActions, projectId: 'another'}}, snapshot);
+  assert.equal(lineOf(other, 'payments'), undefined, 'another project starts at its own beginning');
+  // The steps of a logic drawing have no record of their own; their links open them all the same.
+  const third = new Node('div'), drawn = architecture(third);
+  drawn.update(frame, {...snapshot, logic: logicOf()});
+  assert.equal(drawn.select('s2'), true);
+  assert.equal(label(third, 'Logic').attrs['aria-pressed'], 'true');
+  assert.equal(lineOf(third, 'Charge it').attrs['aria-pressed'], 'true');
+  assert.equal(drawn.select('t1'), true);
+  assert.match(label(third, 'Component details').textContent, /Take the card → Charge it/);
 });
 
 test('Console dark and light tokens, offline typography, phone targets and local scope', () => {

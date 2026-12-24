@@ -341,6 +341,7 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 		{ID: now + "-fn-1", Kind: "conformance", Title: "api calls store directly in export route", Severity: "error", Status: "open", Evidence: "internal/api/api.go:42", Source: "architecture check", Part: "api"},
 		{ID: now + "-fn-2", Kind: "mismatch", Title: "sharing link expiry lacks boundary test", Severity: "warning", Status: "fixing", Evidence: "internal/sharing/sharing.go:19", Source: "review of T03", Part: "sharing"},
 		{ID: now + "-fn-3", Kind: "note", Title: "transfer CSV delimiter defaults to comma", Severity: "info", Status: "open", Evidence: "internal/transfer/transfer.go:12", Source: "review of T04", Part: "transfer"},
+		{ID: now + "-fn-5", Kind: "mismatch", Title: "tasks writes to the store without a transaction", Severity: "warning", Status: "open", Evidence: "internal/tasks/tasks.go:9", Source: "review of T04", Part: "tasks--store"},
 		{ID: now + "-fn-4", Kind: "conformance", Title: "store schema migration verified", Severity: "warning", Status: "verified", Evidence: "verified by TestStoreMigrate", Source: "architecture check", Part: "store"},
 	})
 	fnView.Baseline = drifted.Baseline

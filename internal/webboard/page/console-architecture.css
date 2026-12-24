@@ -113,6 +113,9 @@
 #console-shell .ca-root:where([data-review]) .ca-hist-cmp[aria-pressed="true"] { background:var(--panel-2); border-color:var(--accent); }
 #console-shell .ca-root:where([data-review]) .ca-cmp-stop { color:var(--accent); margin-bottom:4px; }
 #console-shell .ca-zoom { display:flex; }
+#console-shell .ca-zoom .ca-level { min-width:62px; font-variant-numeric:tabular-nums; }
+#console-shell .ca-icon { flex:none; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
+#console-shell .ca-root:where([data-review]) .ca-icon-btn[data-wide-to][aria-pressed="true"] { color:var(--accent); background:var(--panel-2); }
 #console-shell .ca-zoom button { padding:0 10px; }
 
 /* the map */
@@ -120,32 +123,73 @@
   display:grid; grid-template-columns:minmax(0,1fr) 320px; height:clamp(420px,calc(100dvh - 226px),820px);
   background:var(--panel); border-radius:var(--radius-md); overflow:hidden;
 }
+/* With a notice over it the map gives up the height, so the row under it stays in sight. */
+@media (min-width:901px) { #console-shell .ca-root:has(.ca-bands:not(:empty)) .ca-grid { height:clamp(420px,calc(100dvh - 300px),820px); } }
 #console-shell .ca-grid { position:relative; }
 #console-shell .ca-grid:is([data-side="none"],[data-side="over"]) { grid-template-columns:minmax(0,1fr); }
-#console-shell .ca-grid:is([data-side="none"],[data-side="over"]) aside { position:absolute; inset:0 0 0 auto; width:320px; max-width:100%; box-shadow:var(--float); }
+#console-shell .ca-grid:is([data-side="none"],[data-side="over"]) aside { position:absolute; inset:0 0 45px auto; width:320px; max-width:100%; box-shadow:var(--float); }
 #console-shell .ca-grid[data-side="none"] aside { transform:translateX(105%); visibility:hidden; }
-#console-shell .ca-field .ca-hint { position:absolute; left:16px; bottom:12px; margin:0; max-width:calc(100% - 200px); color:var(--muted); font-size:13px; pointer-events:none; }
-#console-shell .ca-grid:has([aria-pressed="true"]) .ca-hint { opacity:0; }
-#console-shell .ca-field { position:relative; min-width:0; min-height:0; }
+#console-shell .ca-field { container:ca-field / inline-size; position:relative; min-width:0; min-height:0; display:flex; flex-direction:column; }
+#console-shell .ca-stage { position:relative; flex:1; min-height:0; overflow:hidden; }
+
+/* what is shown on the map, in one quiet row under it */
+#console-shell .ca-foot { flex:none; display:flex; align-items:center; gap:4px 10px; min-height:44px; box-sizing:border-box; padding:4px 8px 4px 14px; border-top:1px solid var(--line); }
+#console-shell .ca-layers { display:flex; align-items:center; flex-wrap:wrap; gap:2px; min-width:0; }
+#console-shell .ca-layers:empty { display:none; }
+#console-shell .ca-layers-name { margin-right:6px; color:var(--muted); font:13px/1.3 var(--sans); }
+#console-shell .ca-root:where([data-review]) .ca-layer { display:inline-flex; align-items:center; gap:8px; min-width:0; min-height:34px; padding:0 10px; font:500 12.5px/1.3 var(--mono); white-space:nowrap; }
+#console-shell .ca-root:where([data-review]) .ca-layer[aria-pressed="true"] { color:var(--text); }
+#console-shell .ca-layer i { flex:none; box-sizing:border-box; width:10px; height:10px; border:1.5px solid var(--control-edge); border-radius:var(--radius-round); }
+#console-shell .ca-layer[aria-pressed="true"] i { border-color:var(--accent); background:var(--accent); }
+#console-shell .ca-layer-problems[aria-pressed="true"] i { border-color:var(--bad); background:var(--bad); }
+#console-shell .ca-layer b { color:inherit; font-weight:600; font-variant-numeric:tabular-nums; }
+#console-shell .ca-root:where([data-review]) .ca-area { flex:none; margin-left:auto; }
+#console-shell .ca-root:where([data-review]) .ca-area[aria-pressed="true"] { background:var(--panel-2); border-color:var(--accent); }
+#console-shell .ca-field .ca-hint { flex:1; min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; color:var(--muted); font-size:13px; }
+#console-shell .ca-hint[data-shown="false"] { opacity:0; }
+/* Half a sentence helps nobody: with little room only the word about the frame stays. */
+@container ca-field (max-width:1180px) { #console-shell .ca-field:not(:has([data-framing="true"])) .ca-hint { display:none; } }
+
+/* what the pointer is on, told beside it */
+#console-shell .ca-peek {
+  position:absolute; z-index:3; left:0; top:0; box-sizing:border-box; width:max-content; max-width:min(290px,calc(100% - 16px)); padding:9px 13px 10px;
+  background:var(--panel-2); border:1px solid var(--control-edge); border-radius:var(--radius-md); box-shadow:var(--float);
+  font:13.5px/1.45 var(--sans); pointer-events:none;
+}
+#console-shell .ca-peek[data-shown="false"] { opacity:0; visibility:hidden; }
+#console-shell .ca-peek b { font-weight:600; }
+#console-shell .ca-peek p { margin:3px 0 0; }
+#console-shell .ca-peek small { display:block; margin-top:5px; color:var(--muted); font:12px/1.4 var(--mono); }
 #console-shell .ca-canvas {
-  display:block; width:100%; height:100%; cursor:grab; user-select:none; touch-action:pan-y pinch-zoom;
+  display:block; width:100%; height:100%; cursor:grab; user-select:none; touch-action:pan-y;
   background-image:radial-gradient(color-mix(in oklab,var(--text) 9%,transparent) 1px,transparent 1.2px);
   background-size:22px 22px;
 }
-#console-shell .ca-canvas:active { cursor:grabbing; }
+#console-shell .ca-canvas:is(:active,[data-moving="true"]), #console-shell .ca-canvas[data-moving="true"] :is(.ca-node,.ca-edge) { cursor:grabbing; }
+#console-shell .ca-canvas[data-framing="true"], #console-shell .ca-canvas[data-framing="true"] :is(.ca-node,.ca-edge) { cursor:crosshair; }
+#console-shell .ca-canvas[data-framing="true"] { touch-action:none; }
+#console-shell .ca-frame { fill:color-mix(in oklab,var(--accent) 10%,transparent); stroke:var(--accent); stroke-width:1.5; stroke-dasharray:6 5; vector-effect:non-scaling-stroke; pointer-events:none; }
+/* A mark whose layer is off is seen only on what is lit. */
+#console-shell .ca-canvas:not([data-layers~="access"]) .ca-edge:not(.ca-linked) .ca-access-pill,
+#console-shell .ca-canvas:not([data-layers~="logic"]) .ca-node:not([data-lit="true"]) .ca-logic-badge,
+#console-shell .ca-canvas:not([data-layers~="problems"]) .ca-node:not([data-lit="true"]) .ca-problem-mark,
+#console-shell .ca-canvas:not([data-layers~="functions"]) .ca-node:not([data-lit="true"]) .ca-fn-mark,
+#console-shell .ca-canvas:not([data-layers~="changes"]) .ca-node:not([data-lit="true"]) .ca-tag { visibility:hidden; }
 #console-shell .ca-node { cursor:pointer; outline:none; }
 #console-shell .ca-box { fill:var(--panel-2); stroke:var(--control-edge); stroke-width:1.2; }
 #console-shell .ca-under { fill:var(--panel); stroke:var(--control-edge); stroke-width:1.2; }
 #console-shell .ca-canvas text { fill:var(--text); font:600 19px var(--sans); pointer-events:none; }
 #console-shell .ca-canvas .ca-kind { fill:var(--muted); font:14px var(--sans); }
 #console-shell .ca-canvas .ca-tag { fill:var(--accent); font:600 14px var(--sans); }
-#console-shell .ca-node[data-change="new"] .ca-box, #console-shell .ca-node[data-change="changed"] .ca-box { stroke:var(--accent); stroke-width:2; }
-#console-shell .ca-node[data-change="new"] .ca-box { fill:color-mix(in oklab,var(--accent) 14%,var(--panel-2)); }
-#console-shell .ca-node[data-change="removed"] .ca-box { stroke:var(--bad); stroke-dasharray:6 5; }
+#console-shell [data-layers~="changes"] .ca-node:is([data-change="new"],[data-change="changed"]) .ca-box { stroke:var(--accent); stroke-width:2; }
+#console-shell [data-layers~="changes"] .ca-node[data-change="new"] .ca-box { fill:color-mix(in oklab,var(--accent) 14%,var(--panel-2)); }
+#console-shell [data-layers~="changes"] .ca-node[data-change="removed"] .ca-box { stroke:var(--bad); stroke-dasharray:6 5; }
 #console-shell .ca-canvas .ca-node[data-change="removed"] .ca-tag { fill:var(--bad); }
-#console-shell .ca-node:is(:hover,:focus-visible,[aria-pressed="true"],[data-found="true"]) .ca-box { stroke:var(--text); stroke-width:2.4; }
-#console-shell .ca-node[aria-pressed="true"] .ca-box { stroke:var(--accent); }
-#console-shell .ca-node:focus-visible .ca-box { stroke-width:4; stroke:var(--accent); }
+#console-shell .ca-canvas .ca-node:is(:hover,:focus-visible,[aria-pressed="true"],[data-found="true"]) .ca-box { stroke:var(--text); stroke-width:2.4; }
+#console-shell .ca-canvas .ca-node:hover .ca-box { fill:color-mix(in oklab,var(--text) 6%,var(--panel-2)); }
+#console-shell .ca-canvas .ca-node:is([aria-pressed="true"],[data-chosen="true"]) .ca-box { stroke:var(--accent); stroke-width:2.4; }
+#console-shell .ca-canvas .ca-node[data-chosen="true"] .ca-box { fill:color-mix(in oklab,var(--accent) 12%,var(--panel-2)); }
+#console-shell .ca-canvas .ca-node:focus-visible .ca-box { stroke-width:4; stroke:var(--accent); }
 #console-shell .ca-dot { fill:var(--bad); stroke:var(--panel); stroke-width:3; }
 #console-shell .ca-dot-warn, #console-shell .ca-dot-fn-warn { fill:var(--warn); }
 #console-shell .ca-dot-info { fill:var(--accent); }
@@ -159,15 +203,16 @@
 #console-shell .ca-canvas .ca-logic-badge-text { fill:var(--accent); font:600 11px var(--mono); }
 #console-shell .ca-logic-badge:is(:hover,:focus-visible) .ca-logic-badge-bg { fill:color-mix(in oklab,var(--accent) 18%,var(--panel)); }
 #console-shell .ca-edge path { fill:none; stroke:var(--muted); stroke-width:1.5; stroke-opacity:.5; }
-#console-shell .ca-edge[data-change]:not([data-change=""]) path:first-child { stroke:var(--accent); stroke-opacity:.9; stroke-dasharray:7 5; }
-#console-shell .ca-edge[data-problem="bad"] path:first-child { stroke:var(--bad); stroke-opacity:.85; }
-#console-shell .ca-edge[data-problem="warn"] path:first-child { stroke:var(--warn); stroke-opacity:.85; }
-#console-shell .ca-edge[data-problem="info"] path:first-child { stroke:var(--accent); stroke-opacity:.85; }
+#console-shell [data-layers~="changes"] .ca-edge[data-change]:not([data-change=""]) path:first-child { stroke:var(--accent); stroke-opacity:.9; stroke-dasharray:7 5; }
+#console-shell [data-layers~="problems"] .ca-edge[data-problem="bad"] path:first-child { stroke:var(--bad); stroke-opacity:.85; }
+#console-shell [data-layers~="problems"] .ca-edge[data-problem="warn"] path:first-child { stroke:var(--warn); stroke-opacity:.85; }
+#console-shell [data-layers~="problems"] .ca-edge[data-problem="info"] path:first-child { stroke:var(--accent); stroke-opacity:.85; }
 #console-shell .ca-edge.ca-linked path:first-child { stroke:var(--accent); stroke-opacity:1; stroke-width:2; }
+#console-shell [data-layers~="problems"] .ca-edge.ca-linked:not([data-problem=""]) path:first-child { stroke-opacity:1; stroke-width:2; }
 #console-shell .ca-edge[role="button"] { cursor:pointer; outline:none; }
 #console-shell .ca-edge .ca-hit { stroke:transparent; stroke-width:16; stroke-dasharray:none; pointer-events:stroke; animation:none; }
 #console-shell .ca-edge:focus-visible path:first-child { stroke:var(--accent); stroke-opacity:1; stroke-width:4; }
-#console-shell .ca-canvas[data-edges="linked"] .ca-edge:not(.ca-linked):not([data-problem]:not([data-problem=""])) { opacity:0; pointer-events:none; }
+#console-shell .ca-canvas[data-edges="linked"] .ca-edge:not(.ca-linked) { visibility:hidden; pointer-events:none; }
 #console-shell .ca-access-pill { pointer-events:none; }
 #console-shell .ca-access-bg { fill:var(--panel); stroke:var(--control-edge); stroke-width:1; }
 #console-shell .ca-canvas .ca-access-text { fill:var(--muted); font:600 11px var(--mono); }
@@ -179,12 +224,19 @@
 #console-shell :is(.ca-node,.ca-edge).ca-dim { opacity:.24; }
 #console-shell .ca-node.ca-dim:is(:hover,:focus-visible) { opacity:1; }
 #console-shell .ca-small {
-  position:absolute; right:12px; bottom:12px; width:150px; height:96px; padding:6px; box-sizing:border-box; cursor:pointer;
+  position:absolute; z-index:2; right:12px; bottom:12px; width:150px; height:96px; padding:6px; box-sizing:border-box; cursor:pointer;
   background:var(--bg); border-radius:var(--radius); opacity:0; pointer-events:none;
 }
 #console-shell .ca-small[data-shown="true"] { opacity:.94; pointer-events:auto; }
 #console-shell .ca-small rect { fill:var(--muted); opacity:.55; }
 #console-shell .ca-small .ca-window { fill:color-mix(in oklab,var(--accent) 16%,transparent); stroke:var(--accent); stroke-width:2; vector-effect:non-scaling-stroke; opacity:1; }
+
+/* a chosen place, into the message box */
+#console-shell .ca-root:where([data-review]) .ca-ask { display:flex; align-items:center; gap:10px; width:100%; min-height:42px; margin:12px 0 4px; padding:0 14px; color:var(--text); background:color-mix(in oklab,var(--accent) 10%,var(--panel)); border-color:color-mix(in oklab,var(--accent) 55%,var(--line)); font:500 14px/1.3 var(--sans); text-align:left; }
+#console-shell .ca-root:where([data-review]) .ca-ask:enabled:is(:hover,:focus-visible) { background:color-mix(in oklab,var(--accent) 18%,var(--panel)); border-color:var(--accent); }
+#console-shell .ca-root:where([data-review]) .ca-ask .ca-icon { color:var(--accent); }
+#console-shell .ca-root:where([data-review]) .ca-ask-small { width:auto; justify-self:start; min-height:36px; margin:8px 0 0; padding:0 12px; font-size:13px; }
+#console-shell .ca-ask-small span { color:inherit; }
 
 /* beside the map */
 #console-shell .ca-grid aside { box-sizing:border-box; border-left:1px solid var(--line); min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; background:var(--panel-2); }
@@ -251,6 +303,25 @@
 #console-shell .ca-inside dt { color:var(--muted); font-size:13px; }
 #console-shell .ca-inside dd { margin:0 0 10px; font:12.5px/1.6 var(--mono); white-space:pre-line; }
 
+/* The map alone: the sections, the status line and the title fold away. What
+   the page answers or asks stays on the screen. */
+#console-shell:has(#console-map:not([hidden]) .ca-root[data-wide]) { padding-left:0; }
+#console-shell:has(#console-map:not([hidden]) .ca-root[data-wide]) :is(#console-nav,.console-status-row) { display:none; }
+#console-map:has(.ca-root[data-wide]):not([hidden]) { display:flex; flex-direction:column; padding:8px 12px 12px; overflow:hidden; }
+#console-shell .ca-root[data-wide], #console-shell .ca-root[data-wide] :is(.ca-panel,.ca-graph,.ca-review) { flex:1; min-height:0; display:flex; flex-direction:column; }
+#console-shell .ca-root[data-wide][data-review="full"] .ca-panel { flex:none; }
+#console-shell .ca-root[data-wide][data-review="full"] .ca-graph, #console-shell .ca-root[data-wide][data-review="none"] .ca-review { display:none; }
+#console-shell .ca-root[data-wide] .ca-title { display:none; }
+#console-shell .ca-root[data-wide] .ca-head { max-width:none; width:100%; min-height:0; margin:0 0 6px; padding:0 8px; box-sizing:border-box; }
+#console-shell .ca-root[data-wide] .ca-head:has(.ca-verdict:empty) { display:none; }
+#console-shell .ca-root[data-wide] .ca-line { margin:0; }
+#console-shell .ca-root[data-wide] .ca-controls { margin-bottom:8px; }
+#console-shell .ca-root[data-wide] .ca-panel .ca-grid { flex:1; height:auto; min-height:0; }
+#console-shell .ca-root[data-wide] .ca-canvas { touch-action:none; }
+#console-shell .ca-root[data-wide] .ca-list { display:none; }
+#console-shell .ca-root[data-wide][data-review="full"] #ar-review:not([hidden]) { flex:1; min-height:0; grid-template-rows:auto minmax(0,1fr); }
+#console-shell .ca-root[data-wide][data-review="full"] .ar-review-viewport:not(.full) { height:100%; }
+
 /* nothing to draw yet */
 #console-shell .ca-empty { display:grid; justify-items:center; align-content:center; min-height:clamp(420px,calc(100dvh - 172px),720px); padding:24px; text-align:center; background:var(--panel); border-radius:var(--radius-md); }
 #console-shell .ca-outline { width:min(560px,100%); margin-bottom:26px; }
@@ -271,12 +342,19 @@
 #console-shell .ca-list button:not([data-change=""]) b { color:var(--accent); }
 #console-shell .ca-list [aria-pressed="true"] { border-color:var(--accent); }
 @media (max-width:900px) {
-  #console-shell .ca-grid { grid-template-columns:minmax(0,1fr); height:auto; }
+  #console-shell .ca-root .ca-panel .ca-grid { height:auto; }
+  #console-shell .ca-grid { grid-template-columns:minmax(0,1fr); }
   #console-shell .ca-grid[data-side] aside { position:static; width:auto; border-left:0; box-shadow:none; animation:none; }
   #console-shell .ca-grid[data-side="none"] aside { display:none; }
+  #console-shell .ca-foot .ca-layers { display:contents; }
+  #console-shell .ca-foot { flex-wrap:wrap; }
+  #console-shell .ca-zoom .ca-level { display:none; }
   #console-shell .ca-inside { width:auto; }
-  #console-shell .ca-field .ca-hint { display:none; }
-  #console-shell .ca-field { height:clamp(320px,48vh,520px); }
+  #console-shell .ca-field:not(:has([data-framing="true"])) .ca-hint { display:none; }
+  #console-shell .ca-field { height:clamp(360px,54vh,560px); }
+  #console-shell .ca-root[data-wide] .ca-grid { grid-template-rows:minmax(0,1fr) auto; }
+  #console-shell .ca-root[data-wide] .ca-field { height:auto; }
+  #console-shell .ca-root[data-wide] .ca-grid[data-side] aside { max-height:42dvh; }
 }
 @media (max-width:640px) {
   #console-map { padding:18px 14px 20px; }
@@ -296,17 +374,20 @@
   #console-shell .ca-controls button { padding-inline:10px; white-space:nowrap; }
   #console-shell .ca-menu { position:static; }
   #console-shell .ca-small { display:none; }
+  #console-shell .ca-foot { flex-wrap:wrap; padding:4px 6px; }
+  #console-shell .ca-layers-name { display:none; }
+  #console-shell .ca-root:where([data-review]) :is(.ca-layer,.ca-ask-small) { min-height:44px; }
+  #console-shell .ca-field .ca-hint { flex-basis:100%; order:-1; text-align:left; padding:4px 6px; white-space:normal; }
   #console-shell .ca-zoom { margin-left:auto; }
   #console-shell .ca-pop, #console-shell .ca-filter-pop { right:0; left:0; min-width:0; max-width:none; width:100%; box-sizing:border-box; }
   #console-shell .ca-root:where([data-review]) .ca-fpill, #console-shell .ca-root:where([data-review]) .ca-fswitch, #console-shell .ca-root:where([data-review]) .ca-freset { min-height:44px; }
   #console-shell .ca-list { display:flex; flex-wrap:wrap; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  #console-shell :is(.ca-node,.ca-edge,.ca-small) { transition:opacity var(--motion-base) var(--motion-ease); }
+  #console-shell :is(.ca-node,.ca-edge,.ca-small,.ca-peek) { transition:opacity var(--motion-base) var(--motion-ease); }
   #console-shell .ca-grid[data-side="over"] aside { animation:ca-slide var(--motion-panel) var(--motion-arrive); }
+  #console-shell .ca-root[data-wide] .ca-graph { animation:ca-room var(--motion-panel) var(--motion-arrive); }
   #console-shell .ca-hint { transition:opacity var(--motion-base) var(--motion-ease); }
-  #console-shell .ca-body { transition:transform var(--motion-base) var(--motion-ease); }
-  #console-shell .ca-node:hover .ca-body { transform:translateY(-3px); }
   #console-shell .ca-fresh .ca-body { animation:ca-arrive var(--motion-panel) var(--motion-ease) calc(var(--at) * 70ms) backwards; }
   #console-shell .ca-fresh .ca-edge :is(path:first-child,.ca-access-pill,.ca-guard) { animation:ca-map-appear var(--motion-panel) var(--motion-ease) calc(var(--at) * 70ms) backwards; }
   #console-shell .ca-outline :is(rect,path) { animation:ca-map-appear var(--motion-panel) var(--motion-ease) calc(var(--at) * 70ms) backwards; }
@@ -320,6 +401,7 @@
   #console-shell .ca-spark { display:none; }
 }
 @keyframes ca-arrive { from { opacity:0; transform:translateY(8px); } }
+@keyframes ca-room { from { opacity:.2; transform:scale(.985); } }
 @keyframes ca-slide { from { transform:translateX(105%); } }
 @keyframes ca-map-appear { from { opacity:0; } }
 @keyframes ca-breathe { 50% { opacity:.45; } }
