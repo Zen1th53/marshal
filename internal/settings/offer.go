@@ -231,6 +231,31 @@ type Past struct {
 type Earlier struct {
 	CrashReports, OpenWeb, Appearance string // for all projects
 	Start                             Start  // for this project
+	// More is nil while nobody reads it; it is then looked at once somebody does.
+	More *EarlierMore
+}
+
+// EarlierMore is the rest of what an earlier Marshal kept. Give only what the user
+// chose there, never a default of then. Engines have the ids of Needs.Engines.
+type EarlierMore struct {
+	// For all projects.
+
+	Updates, Movement string            // "on" or "off"
+	Accounts          map[string]string // the id of the account, by engine
+
+	// For this project.
+
+	Memory, Notices string // "on" or "off"
+	// WorkersAtOnce, WorkersOfEngine and WorkerMinutes are 0 when nothing was chosen.
+	// What is not among the options here becomes the nearest one, with never more
+	// workers and never less time.
+	WorkersAtOnce   int
+	WorkersOfEngine map[string]int
+	WorkerMinutes   int
+	Workers         map[string]Start // the model and effort for workers, by engine
+	// These two meant something else and are not taken over; the user is told so.
+	WorkersOff  []string // engines that were off for workers only
+	TestCommand bool     // the beginning of a test command was kept
 }
 
 // Start is what a new conversation starts with. "" leaves it to Marshal, or to

@@ -99,7 +99,7 @@ var controls = []control{
 		why:     "Take No if a new conversation should begin without what was kept in the memory.",
 		options: yesNo},
 	{heading: "Conversations", id: ClaudeServices, title: "Services of your Claude account", kind: OnOff, perProject: true, later: true, unread: "off",
-		why:     "Turn it on if a conversation with Claude needs the mail, drive and other services of your account; they can use many tokens.",
+		why:     "Turn it on if a conversation with Claude needs the mail, drive and other services of your account; they can use many tokens. It counts from the next conversation on.",
 		options: []Option{{ID: "off", Name: "No"}, {ID: "on", Name: "Yes"}}},
 
 	{heading: "Workers", id: Workers, title: "Workers use", kind: Choice, perProject: true, later: true, own: &workers,
@@ -142,7 +142,7 @@ var controls = []control{
 	{heading: "Marshal", id: OpenWeb, title: "Open the Web window when Marshal starts", kind: OnOff,
 		why:     "Turn it on if you work in the Web window rather than in the terminal.",
 		options: []Option{{ID: "off", Name: "No"}, {ID: "on", Name: "Yes"}}},
-	{heading: "Marshal", id: Notices, title: "Call me when I look elsewhere", kind: OnOff, later: true,
+	{heading: "Marshal", id: Notices, title: "Call me when I look elsewhere", kind: OnOff, perProject: true, later: true,
 		why:     "Turn it off if the terminal should not call you when a reply is done or a question waits.",
 		options: yesNo},
 	{heading: "Marshal", id: Updates, title: "Look for a newer Marshal", kind: OnOff, later: true, unread: "off",

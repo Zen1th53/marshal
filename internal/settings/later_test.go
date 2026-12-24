@@ -460,3 +460,64 @@ func TestUnread(t *testing.T) {
 		}
 	}
 }
+
+// All that an earlier Marshal kept is taken over once somebody reads it, also where
+// the first settings were taken before that.
+func TestTakeOverMore(t *testing.T) {
+	p := newPage(t)
+	first := Earlier{Appearance: "light", Start: Start{"claude", "claude-big", "high"}}
+	_, err := p.h.TakeOver(t.Context(), first)
+	p.must(err)
+	p.must(p.click("movement", "", "Yes"))
+
+	all := first
+	all.More = &EarlierMore{Updates: "off", Movement: "off", Accounts: map[string]string{"codex": "two", "claude": "gone"},
+		Memory: "off", Notices: "off", WorkersAtOnce: 5, WorkersOfEngine: map[string]int{"codex": 20, "claude": 0}, WorkerMinutes: 45,
+		Workers:    map[string]Start{"claude": {Model: "claude-big", Effort: "high"}, "codex": {Model: "gone"}, "opencode": {Model: "x"}},
+		WorkersOff: []string{"codex", "opencode"}, TestCommand: true}
+
+	down := p.needs
+	down.Engines = func(context.Context) ([]Named, error) { return nil, errors.New("down") }
+	p.h.Connect(down)
+	got, err := p.h.TakeOver(t.Context(), all)
+	if err == nil || got.Left != nil || len(got.Names) != 5 { // what needs no engine: updates, memory, notices, two numbers
+		t.Fatalf("%+v %v", got, err)
+	}
+
+	p.h.Connect(p.needs)
+	got, err = p.h.TakeOver(t.Context(), all)
+	p.must(err)
+	if want := []string{"Account of an engine", "Workers of one engine at the same time", "Workers use"}; !reflect.DeepEqual(got.Names, want) {
+		t.Fatalf("%q", got.Names)
+	}
+	if len(got.Left) != 4 || !strings.Contains(got.Left[0], "account of Claude") || !strings.Contains(got.Left[1], "test command") ||
+		!strings.HasPrefix(got.Left[2], "Codex was switched off") || !strings.Contains(got.Left[3], "model for workers of Codex") {
+		t.Fatalf("%q", got.Left)
+	}
+	v := p.values()
+	want := Workers{AtOnce: Limit{true, 4}, Minutes: Limit{true, 60}, OfEngine: map[string]int{"codex": 8},
+		Of: map[string]Start{"claude": {"claude", "claude-big", "high"}}}
+	if !reflect.DeepEqual(v.Workers, want) || v.Updates || v.Memory || v.Notices || !v.Movement || v.EnginesOff != nil ||
+		!reflect.DeepEqual(v.Accounts, map[string]string{"codex": "two"}) {
+		t.Fatalf("%+v", v)
+	}
+	if p.user["notices"] != nil {
+		t.Fatal("the notices of one project were switched off in all")
+	}
+
+	p.must(p.h.ResetAll())
+	if got, err := p.h.TakeOver(t.Context(), all); err != nil || got.Names != nil || got.Left != nil || p.values().Workers.AtOnce.Chosen {
+		t.Fatalf("taken twice: %+v %v", got, err)
+	}
+}
+
+// Nothing chosen then is nothing chosen here; above all it is not "no limit".
+func TestTakeOverNothing(t *testing.T) {
+	p := newPage(t)
+	before := p.values()
+	got, err := p.h.TakeOver(t.Context(), Earlier{More: &EarlierMore{WorkersOfEngine: map[string]int{"codex": 0}, Accounts: map[string]string{"codex": "one"}}})
+	p.must(err)
+	if got.Names != nil || got.Left != nil || !reflect.DeepEqual(p.values(), before) {
+		t.Fatalf("%+v %+v", got, p.values())
+	}
+}
