@@ -117,7 +117,7 @@ func TestOpeningTells(t *testing.T) {
 			said = append(said, time.Since(began).String()+" "+line)
 		})
 		time.Sleep(time.Minute)
-		if !slices.Equal(said, []string{"0s one", "2s three", "5s four"}) || len(all) != 5 {
+		if !slices.Equal(said, []string{"0s one", "2s three", "5s four"}) || len(all) != 6 || all[5] != "codex " {
 			t.Errorf("said %q, all %q", said, all)
 		}
 		if failed == nil || failed.Button == nil || failed.Button.Page != "https://nodejs.org" {

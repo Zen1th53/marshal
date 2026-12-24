@@ -42,7 +42,7 @@ func (o *tool) asRoot() bool {
 }
 
 // refuse says no to a request without asking the user, and shows that it did. The
-// turn goes on.
+// answer goes on, see goOn.
 func (s *Session) refuse(t *turn, a *ask, one *tool, no any) {
 	s.thought(t, false, "")
 	if !one.ended { // or it would count as done when the turn ends well
@@ -53,6 +53,7 @@ func (s *Session) refuse(t *turn, a *ask, one *tool, no any) {
 	id := "refused-" + strconv.Itoa(s.asked)
 	t.tell(Event{Kind: Activity, ID: id, Text: refusedText, State: Started})
 	t.tell(Event{Kind: Activity, ID: id, Text: refusedText, State: Broken})
-	t.apart, t.refused, t.byMarshal = true, true, true
+	t.apart, t.refused = true, true
+	t.noes = append(t.noes, "Marshal, the program that you run in, refused this: "+one.words(s.order.Folder)+". It never runs commands as root. It was not done.")
 	s.client.Answer(a.id, no, nil)
 }

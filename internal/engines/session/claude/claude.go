@@ -12,9 +12,11 @@ const (
 	Title = "Claude Code"
 	// SignInPage explains how to sign in.
 	SignInPage = "https://code.claude.com/docs/en/authentication"
-	// asks is the mode in which Claude Code asks the user for what its own rules
-	// do not decide. Its adapter would start in one where a model decides.
-	asks = "default"
+	// The modes that are used. In both Claude Code asks the user for what its own
+	// rules do not decide. In the second it changes the files of the folder without
+	// asking. Its adapter would start in one where a model decides.
+	asks   = "default"
+	writes = "acceptEdits"
 	// Model is taken when the user chose none. Without a name Claude Code takes a
 	// default of its own, which can be a model that only the user may choose.
 	Model = "opus"
@@ -22,13 +24,21 @@ const (
 	OwnWords = "_custom"
 )
 
-// Meta are the settings of a session that the adapter hands to Claude Code.
-func Meta(model, effort string) map[string]any {
+// Meta are the settings of a session that the adapter hands to Claude Code. With
+// askFirst nothing that the user once allowed goes on without a question.
+func Meta(model, effort string, env []string, folder string, askFirst bool) map[string]any {
+	settings := map[string]any{"permissions": map[string]any{"deny": rootRules()}}
+	if askFirst {
+		settings = map[string]any{
+			"permissions": map[string]any{"deny": rootRules(), "ask": askRules(env, folder)},
+			"sandbox":     map[string]any{"autoAllowBashIfSandboxed": false},
+		}
+	}
 	options := map[string]any{
 		"model": model,
 		// Takes the mode that asks nobody out of the list.
 		"allowDangerouslySkipPermissions": false,
-		"settings":                        map[string]any{"permissions": map[string]any{"deny": rootRules()}},
+		"settings":                        settings,
 	}
 	if effort != "" {
 		options["effort"] = effort
@@ -47,23 +57,72 @@ func rootRules() (rules []string) {
 	return rules
 }
 
+// askRules are what Claude Code asks about although a rule of the user's allows
+// it, because a rule to ask counts more: every tool that changes files, and
+// everything else that the user's settings allow. Commands that only read stay
+// free where no rule names them.
+func askRules(env []string, folder string) []string {
+	rules := []string{"Edit", "Write", "NotebookEdit"}
+	for _, file := range settingsFiles(variables(env), folder) {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		var settings struct {
+			Permissions struct {
+				Allow []string `json:"allow"`
+			} `json:"permissions"`
+		}
+		if json.Unmarshal(data, &settings) != nil { // it may allow anything
+			settings.Permissions.Allow = []string{"Bash", "PowerShell"}
+		}
+		for _, rule := range settings.Permissions.Allow {
+			tool, _, _ := strings.Cut(rule, "(")
+			if !slices.Contains([]string{"Read", "Glob", "Grep", "WebFetch", "WebSearch"}, tool) && !slices.Contains(rules, rule) {
+				rules = append(rules, rule)
+			}
+		}
+	}
+	return rules
+}
+
+func variables(env []string) map[string]string {
+	values := map[string]string{}
+	for _, entry := range env {
+		name, value, _ := strings.Cut(entry, "=")
+		values[name] = value
+	}
+	return values
+}
+
+// settingsFiles are the user's settings in the order in which they count for
+// Claude Code.
+func settingsFiles(env map[string]string, folder string) []string {
+	home := env["CLAUDE_CONFIG_DIR"]
+	if home == "" {
+		home = filepath.Join(env["HOME"], ".claude")
+	}
+	return []string{
+		filepath.Join(folder, ".claude", "settings.local.json"), filepath.Join(folder, ".claude", "settings.json"), filepath.Join(home, "settings.json"),
+	}
+}
+
 // Env is the environment of the adapter: without the services of the claude.ai
 // account, whose tools cost tokens in every conversation, and with thinking that
 // can be read, unless the user decided something else about it. mode is the one
 // of the session.
-func Env(env []string, folder string) (out []string, mode, problem string) {
+func Env(env []string, folder string, askFirst bool) (out []string, mode, problem string) {
 	const services, display = "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_THINKING_DISPLAY"
-	values := map[string]string{}
-	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
-		name, value, _ := strings.Cut(entry, "=")
-		values[name] = value
-		return name == services
-	})
+	values := variables(env)
+	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool { return strings.HasPrefix(entry, services+"=") })
 	env = append(env, services+"=false")
 	if values[display] == "" && thinks(values, folder) {
 		env = append(env, display+"=summarized")
 	}
-	return env, asks, ""
+	if askFirst {
+		return env, asks, ""
+	}
+	return env, writes, ""
 }
 
 // thinks reports whether the user left thinking as it is.
@@ -74,14 +133,7 @@ func thinks(env map[string]string, folder string) bool {
 			return false
 		}
 	}
-	home := env["CLAUDE_CONFIG_DIR"]
-	if home == "" {
-		home = filepath.Join(env["HOME"], ".claude")
-	}
-	// In the order in which they count for Claude Code.
-	for _, path := range []string{
-		filepath.Join(folder, ".claude", "settings.local.json"), filepath.Join(folder, ".claude", "settings.json"), filepath.Join(home, "settings.json"),
-	} {
+	for _, path := range settingsFiles(env, folder) {
 		var file struct {
 			Always *bool          `json:"alwaysThinkingEnabled"`
 			Env    map[string]any `json:"env"`

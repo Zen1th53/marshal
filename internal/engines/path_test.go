@@ -64,7 +64,7 @@ func TestReply(t *testing.T) {
 	if got, _ := chosen["content"].(object); chosen["action"] != "accept" || got["question_0"] != "b" {
 		t.Errorf("the engine got %v", chosen)
 	}
-	if f.mode != "default" || f.model != "opus" || f.opened["systemPrompt"] == nil {
+	if f.mode != "acceptEdits" || f.model != "opus" || f.opened["systemPrompt"] == nil {
 		t.Errorf("mode %s, model %s", f.mode, f.model)
 	}
 	if !slices.Contains(f.env, "ENABLE_CLAUDEAI_MCP_SERVERS=false") {
@@ -75,24 +75,6 @@ func TestReply(t *testing.T) {
 	}
 	if failed := h.Close(s); failed != nil || f.stops.Load() == 0 || h.Alive(s) {
 		t.Error("the session is not closed")
-	}
-}
-
-// A No reaches the engine as a refusal, and a turn that ends with it says so.
-func TestNo(t *testing.T) {
-	var got object
-	h, _ := headWith(t, "codex", func(f *fake, _ <-chan struct{}) object {
-		f.update("tool_call", object{"toolCallId": "c1", "kind": "execute", "title": "List files", "name": "exec_command", "status": "in_progress"})
-		got = f.ask("session/request_permission", object{"toolCall": object{"toolCallId": "c1", "rawInput": object{"command": "ls"}}, "options": []object{
-			{"optionId": "allow_once", "name": "Yes, proceed", "kind": "allow_once"}, {"optionId": "cancel", "name": "No", "kind": "reject_once"}}})
-		return object{"stopReason": "cancelled"}
-	})
-	s := start(t, h, "codex")
-	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "List."}), func(Question) string { return "No" }),
-		"activity started List files", "question Codex wants to run this command:\nls Yes, proceed|No", "activity failed List files",
-		"failed false You said no, and Codex stopped there. What should it do instead?")
-	if o := got["outcome"].(object); o["outcome"] != "selected" || o["optionId"] != "cancel" {
-		t.Errorf("the engine got %v", o)
 	}
 }
 

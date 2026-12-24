@@ -45,24 +45,18 @@ func TestToolServers(t *testing.T) {
 // A command as root is refused at once, and nobody is asked.
 func TestNoRoot(t *testing.T) {
 	var got []object
-	reason, words := "end_turn", true
 	play := func(f *fake, _ <-chan struct{}) object {
 		got = nil
 		calls := []object{
 			{"toolCallId": "c1", "kind": "execute", "title": "Install", "rawInput": object{"command": "/bin/zsh -lc 'cd x && sudo make install'"}},
 			{"toolCallId": "c2", "kind": "execute", "title": "su -c ls"}, // only described
 		}
-		if !words {
-			calls = calls[:1]
-		}
 		for _, call := range calls {
 			got = append(got, f.ask("session/request_permission", object{"toolCall": call, "options": []object{
 				{"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "never", "name": "Never", "kind": "reject_always"}, {"optionId": "no", "name": "No", "kind": "reject_once"}}}))
 		}
-		if words {
-			f.text("agent_message_chunk", "m1", "Then without it.")
-		}
-		return object{"stopReason": reason}
+		f.text("agent_message_chunk", "m1", "Then without it.")
+		return object{"stopReason": "end_turn"}
 	}
 	h, _ := headWith(t, "codex", play)
 	s := start(t, h, "codex")
@@ -78,9 +72,4 @@ func TestNoRoot(t *testing.T) {
 			t.Errorf("the engine got %v", o)
 		}
 	}
-
-	// An engine that ends its turn at a no: it was not the user's.
-	reason, words = "cancelled", false
-	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Install."}), nobody), slices.Concat(first,
-		[]string{"failed false Marshal does not run commands as root, and Codex stopped there. What should it do instead?"})...)
 }

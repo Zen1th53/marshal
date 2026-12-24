@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/engines/adapters"
 	"github.com/Zen1th53/marshal/internal/engines/process"
@@ -121,11 +122,26 @@ func (h *Head) open(ctx context.Context, o Order, say func(string)) (*open, erro
 	if info, err := os.Stat(o.Folder); err != nil || !info.IsDir() || !filepath.IsAbs(o.Folder) {
 		return nil, &session.Problem{Text: "The project folder is not there."}
 	}
-	one, version, err := h.try(ctx, o, "", say)
+	var told atomic.Bool
+	tell := func(line string) {
+		told.Store(true)
+		if h.needs.Progress != nil {
+			h.needs.Progress(o.Engine, line)
+		}
+		if say != nil {
+			say(line)
+		}
+	}
+	defer func() {
+		if told.Load() && h.needs.Progress != nil {
+			h.needs.Progress(o.Engine, "")
+		}
+	}()
+	one, version, err := h.try(ctx, o, "", tell)
 	var problem *session.Problem
 	if errors.As(err, &problem) && problem.Adapter {
 		// The version before it may still be there.
-		if older, _, again := h.try(ctx, o, version, say); again == nil {
+		if older, _, again := h.try(ctx, o, version, tell); again == nil {
 			return older, nil
 		}
 	}
@@ -133,15 +149,8 @@ func (h *Head) open(ctx context.Context, o Order, say func(string)) (*open, erro
 }
 
 // try opens a session with one version of the adapter, another one than without.
-func (h *Head) try(ctx context.Context, o Order, without string, say func(string)) (_ *open, version string, err error) {
-	launch, err := h.reach.prepare(ctx, o.Engine, without, func(line string) {
-		if h.needs.Progress != nil {
-			h.needs.Progress(o.Engine, line)
-		}
-		if say != nil {
-			say(line)
-		}
-	})
+func (h *Head) try(ctx context.Context, o Order, without string, tell func(string)) (_ *open, version string, err error) {
+	launch, err := h.reach.prepare(ctx, o.Engine, without, tell)
 	if err != nil {
 		return nil, "", err
 	}
@@ -151,7 +160,7 @@ func (h *Head) try(ctx context.Context, o Order, without string, say func(string
 	}
 	talk, err := session.Open(ctx, session.Order{
 		Engine: o.Engine, Program: launch.Program, Args: launch.Args, Env: os.Environ(), Extra: launch.Env,
-		Folder: o.Folder, Model: o.Model, Effort: o.Effort, Instructions: o.Instructions, Servers: servers,
+		Folder: o.Folder, Model: o.Model, Effort: o.Effort, Instructions: o.Instructions, Servers: servers, AskFirst: o.AskFirst,
 		SignedIn: func(in bool) { h.signed(o.Engine, in) },
 	}, h.reach.start)
 	if err != nil {
@@ -231,6 +240,17 @@ func (h *Head) Notes(s Session) []string {
 	return nil
 }
 
+// Now is what is known about an open session at this moment: the model that it
+// uses, with its ID and Name, and how full its context is.
+func (h *Head) Now(s Session) (Model, Context) {
+	one := h.find(s)
+	if one == nil {
+		return Model{}, Context{}
+	}
+	facts := one.talk.Facts()
+	return Model{ID: facts.ModelID, Name: facts.Model}, Context(facts.Context)
+}
+
 const notOpen = "This conversation with the engine is not open."
 
 // Send gives the engine a message and returns its reply. The channel is closed
@@ -248,7 +268,11 @@ func (h *Head) Send(ctx context.Context, s Session, m Message) <-chan Event {
 	for _, f := range m.Files {
 		files = append(files, session.File(f))
 	}
-	one.talk.Send(ctx, m.Text, files, func(e session.Event) { q.put(event(e)) })
+	one.talk.Send(ctx, m.Text, files, func(e session.Event) {
+		if e.Kind != session.Context || m.Context {
+			q.put(event(e))
+		}
+	})
 	return out
 }
 
@@ -266,11 +290,14 @@ func event(e session.Event) Event {
 			q.Choices = append(q.Choices, Choice{ID: c.ID, Label: c.Name})
 		}
 		return Event{Kind: KindQuestion, Question: q}
+	case session.Context:
+		return Event{Kind: KindContext, Context: Context(e.Facts.Context)}
 	case session.Finished:
-		return Event{Kind: KindFinished, Finished: Finished{
-			Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
+		return Event{Kind: KindFinished, Finished: Finished{Context: Context(e.Facts.Context),
+			Engine: e.Facts.Engine, Model: e.Facts.Model, ModelID: e.Facts.ModelID, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
 	}
-	return Event{Kind: KindFailed, Failed: Failed{Text: e.Text, Stopped: e.Stopped, Button: button(e.Label, e.Page)}}
+	return Event{Kind: KindFailed, Failed: Failed{Text: e.Text, Stopped: e.Stopped, Button: button(e.Label, e.Page),
+		Engine: e.Facts.Engine, Model: e.Facts.Model, ModelID: e.Facts.ModelID}}
 }
 
 // Answer gives the engine the user's choice. question and choice are the IDs of

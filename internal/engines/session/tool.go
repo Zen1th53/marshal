@@ -40,6 +40,7 @@ type tool struct {
 	places                []string
 
 	shown, ended bool
+	refused      bool   // the user said no to it
 	label        string // as it was shown
 }
 
