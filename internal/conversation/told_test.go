@@ -145,7 +145,7 @@ func TestWhatEnginesTellBesideTheText(t *testing.T) {
 		Event{Kind: CommandQuiet, Quiet: Quiet{Activity: "a", Title: "Run", For: time.Minute}},
 		Event{Kind: ActivityStep, Activity: Activity{ID: "a", State: ActivityDone, Took: 3 * time.Second}},
 		Event{Kind: ActivityStep, Activity: Activity{ID: "b", Title: "Look", State: ActivityDone, Output: "end", Cut: true}},
-		Event{Kind: Asked, Question: Question{ID: "q", Text: "Go on?", Reason: "It cleans up.", Choices: []Choice{{ID: "y", Label: "Yes"}}}},
+		Event{Kind: Asked, Question: Question{ID: "q", Text: "Go on?", Reason: "It cleans up.", Plan: "# Plan\n\n- one", Choices: []Choice{{ID: "y", Label: "Yes"}}}},
 		Event{Kind: StepsTold, Steps: []Step{{Text: "Read", State: ActivityDone}}},
 		Event{Kind: Finished},
 	)})
@@ -157,7 +157,7 @@ func TestWhatEnginesTellBesideTheText(t *testing.T) {
 		case ev.Kind == StepsTold && len(ev.Steps) == 2 && ev.Steps[1] != (Step{Text: "Write", State: StepWaiting}),
 			ev.Kind == TriesAgain && ev.Text != "The engine was busy.",
 			ev.Kind == CommandQuiet && ev.Quiet != (Quiet{Activity: "a", Title: "Run", For: time.Minute}),
-			ev.Kind == Asked && ev.Question.Reason != "It cleans up.":
+			ev.Kind == Asked && (ev.Question.Reason != "It cleans up." || ev.Question.Plan != "# Plan\n\n- one"):
 			t.Fatalf("event: %+v", ev)
 		}
 	}
@@ -171,7 +171,7 @@ func TestWhatEnginesTellBesideTheText(t *testing.T) {
 		t.Fatalf("saved: %+v", got)
 	}
 	a, b := got.Reply[0].Activity, got.Reply[1].Activity
-	if !a.Cut || a.Took != 3*time.Second || a.State != ActivityDone || !b.Cut || b.Output != "end" || got.Reply[2].Question.Reason != "It cleans up." {
+	if !a.Cut || a.Took != 3*time.Second || a.State != ActivityDone || !b.Cut || b.Output != "end" || got.Reply[2].Question.Reason != "It cleans up." || got.Reply[2].Question.Plan != "# Plan\n\n- one" {
 		t.Fatalf("saved: %+v %+v %+v", a, b, got.Reply[2].Question)
 	}
 	must(t, h.Pin(id, true))

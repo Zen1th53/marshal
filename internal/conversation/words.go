@@ -208,9 +208,12 @@ type Activity struct {
 
 // Question is a question or a permission request inside a turn.
 type Question struct {
-	ID      string   `json:"id"`
-	Text    string   `json:"text"`
-	Reason  string   `json:"reason,omitempty"` // why the engine asks, in its own words, so it is no fact; mostly empty
+	ID     string `json:"id"`
+	Text   string `json:"text"`
+	Reason string `json:"reason,omitempty"` // why the engine asks, in its own words, so it is no fact; mostly empty
+	// Plan is the plan that the engine wants approved, whole, as Markdown; Text is
+	// then only what is asked about it. Empty where it is no plan, or stands in Text.
+	Plan    string   `json:"plan,omitempty"`
 	Choices []Choice `json:"choices"`
 	// At is when it was asked, the same for every window, however late it looks. It
 	// is not saved: a saved question waits for nobody.
