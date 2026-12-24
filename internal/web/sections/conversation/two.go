@@ -187,6 +187,7 @@ func (c *Chat) adopt(t *talk, k keptTwo) (fresh bool) {
 		if v.Engine != lead.Engine && t.modes[v.Engine].id == "" {
 			delete(t.modes, v.Engine) // as when another engine is picked
 		}
+		c.named(t, cmp.Or(lead.Engine, v.Engine))
 		t.engine, t.model, t.effort, t.chosen, t.leveled = v.Engine, v.Model, v.Effort, v.Model != "", v.Effort != ""
 	}
 	t.second, t.picked = secondOf(k.second), true

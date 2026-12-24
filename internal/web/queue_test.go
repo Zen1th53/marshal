@@ -222,6 +222,63 @@ func TestSentRightAfterAFailure(t *testing.T) {
 	o.stopped <- ""
 }
 
+// The same counts for the next message, also when a model of that engine was picked for it.
+func TestTheNextMessageKeepsWhatWasToldEarly(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"as it was", "with a pick", "named by what is kept"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			needs := modesOutside(newOutside())
+			engines, known, sent := needs.Engines, make(chan struct{}), make(chan web.Message, 2)
+			needs.Engines = func(ctx context.Context) ([]web.Engine, error) {
+				select {
+				case <-known:
+				case <-ctx.Done():
+				}
+				return engines(ctx)
+			}
+			needs.Send = func(_ context.Context, m web.Message) <-chan web.Event {
+				sent <- m
+				out := make(chan web.Event, 3)
+				if m.Text == "one" {
+					out <- web.Event{Kind: web.CommandsTold, Conversation: "kept-1", Commands: []web.Command{{Name: "review"}}}
+					out <- web.Event{Kind: web.ModeChanged, Mode: "plan"}
+				}
+				out <- web.Event{Kind: web.Finished}
+				close(out)
+				return out
+			}
+			if name == "named by what is kept" {
+				needs.Conversation.Two = &web.Two{Kept: func(string) (web.Voice, *web.Voice, bool) {
+					return web.Voice{Engine: "claude", Model: "opus"}, nil, true
+				}}
+			}
+			_, p := openWith(t, needs)
+			p.tell(map[string]any{"action": "send", "text": "one"})
+			p.shows("thread.turns.0.state", "complete")
+			<-sent
+			if name == "named by what is kept" {
+				p.shows("conversation.facts.provider", "claude")
+			}
+			close(known)
+			p.shows("conversation.facts.provider", "claude")
+			p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
+			if name == "with a pick" {
+				p.says(p.press(fields{"action": "model", "provider": "claude", "value": "opus"}), "done")
+			}
+			p.tell(map[string]any{"action": "send", "text": "two"})
+			if m := <-sent; m.Mode != "plan" || m.Engine != "claude" {
+				t.Errorf("the next message goes to %s in the mode %q", m.Engine, m.Mode)
+			}
+			p.shows("thread.turns.1.state", "complete")
+			board := p.json("GET", "/api/board", nil)
+			if at(board, "conversation.facts.commands.0.name") != "review" || at(board, "conversation.facts.mode.current") != "plan" {
+				t.Errorf("it is forgotten: %v", at(board, "conversation.facts"))
+			}
+		})
+	}
+}
+
 func TestWordsForARunningReply(t *testing.T) {
 	t.Parallel()
 	o := newOutside()

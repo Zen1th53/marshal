@@ -383,6 +383,7 @@ func (c *Chat) setModel(t *talk, engine, id string) string {
 	if _, s := c.voices(t); s != nil && s.Engine == engine && s.Model == id {
 		return "It is the second model of this conversation already. Swap the two instead."
 	}
+	c.named(t, c.engineOf(t).ID)
 	// An engine that comes back starts as in a new conversation, unless it is known
 	// by name which mode it had here.
 	if engine != c.engineOf(t).ID && t.modes[engine].id == "" {

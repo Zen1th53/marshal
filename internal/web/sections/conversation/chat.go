@@ -408,6 +408,29 @@ func (c *Chat) modeOf(t *talk, e Engine) string {
 // was told of its engine then stands under an empty name. It needs mu.
 func (t *talk) early() bool { return t.engine == "" && len(t.turns) > 0 }
 
+// named puts it under id, the engine that t had until now, before t gets an engine by
+// name. It needs mu.
+func (c *Chat) named(t *talk, id string) {
+	if !t.early() || id == "" {
+		return
+	}
+	if r := t.running(); r != nil && r.engine == "" {
+		r.engine = id
+	}
+	if m := t.modes[""]; m.id != "" && t.modes[id].id == "" {
+		t.setMode(id, m)
+	}
+	delete(t.modes, "")
+	if _, told := c.commands[id]; !told && c.commands[""] != nil {
+		c.commands[id] = c.commands[""]
+	}
+	delete(c.commands, "")
+	if first := c.limits[""]; first.After(c.limits[id]) {
+		c.limits[id] = first
+	}
+	delete(c.limits, "")
+}
+
 func (e Engine) offers(mode string) bool {
 	return slices.ContainsFunc(e.Modes, func(m Mode) bool { return m.ID == mode })
 }
@@ -549,6 +572,7 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 	// From its first message on a conversation keeps what it was sent with, also
 	// when the leading engine or a default changes later.
+	c.named(t, c.engineOf(t).ID)
 	t.engine, t.model, t.effort = c.settled(t)
 	allowed := c.modeOf(t, c.engineOf(t))
 	t.setMode(t.engine, mode{id: allowed})
