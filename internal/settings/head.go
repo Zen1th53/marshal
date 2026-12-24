@@ -55,6 +55,16 @@ func (h *Head) join(n Needs) {
 		Fits:    func(data []byte) bool { _, ok := statusline.Read(data); return ok },
 	})
 	h.asked = choices.Asked{}
+	if n.Modes != nil {
+		h.asked.Modes = func(ctx context.Context, engineID string) ([]choices.Mode, error) {
+			modes, err := n.Modes(ctx, engineID)
+			var all []choices.Mode
+			for _, m := range modes {
+				all = append(all, choices.Mode(m))
+			}
+			return all, err
+		}
+	}
 	if n.Engines != nil {
 		h.asked.Engines = func(ctx context.Context) ([]choices.Named, error) {
 			engines, err := n.Engines(ctx)
@@ -82,18 +92,20 @@ func (h *Head) join(n Needs) {
 }
 
 // List returns all settings under their headings, for a window to draw. It asks
-// for the engines, and for the models when an engine is chosen, so it takes as
-// long as they do. The list is complete also when there is an error.
+// for the engines, for the permission modes of each, and for the models when an
+// engine is chosen, so it takes as long as they do. The list is complete also when
+// there is an error.
 func (h *Head) List(ctx context.Context) ([]Group, error) {
 	h.mu.Lock()
 	data, _, _ := h.box.Value(choices.Start)
 	asked := h.asked
 	h.mu.Unlock()
 	offer := asked.Ask(ctx, choices.ReadStart(data).Engine)
+	menus := asked.Menus(ctx)
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	found, err := h.box.List(offer)
+	found, err := h.box.List(offer, menus)
 	var groups []Group
 	for _, g := range found {
 		group := Group{Heading: g.Heading}
@@ -109,7 +121,7 @@ func setting(s choices.Setting) Setting {
 	out := Setting{ID: s.ID, Title: s.Title, Why: s.Why, Kind: Kind(s.Kind), Words: s.Words,
 		Default: s.Default, From: From(s.From), PerProject: s.PerProject, Note: s.Note}
 	for _, p := range s.Parts {
-		part := Part{Title: p.Title}
+		part := Part{Title: p.Title, About: p.About}
 		for _, o := range p.Options {
 			part.Options = append(part.Options, Option(o))
 		}
@@ -126,7 +138,8 @@ func setting(s choices.Setting) Setting {
 }
 
 // Set keeps the clicked option of a setting. When this project has its own value
-// that one is changed, else the user's.
+// that one is changed, else the user's. A permission mode changes only its own
+// engine's.
 func (h *Head) Set(ctx context.Context, id, optionID string) error {
 	h.mu.Lock()
 	asked := h.asked
@@ -187,7 +200,9 @@ func (h *Head) ResetAll() error {
 }
 
 // Values returns what counts now. With an error, what could not be read has its
-// default, except FileChanges, which is then "ask".
+// default, except FileChanges, which is then "ask". No mode of an engine is safe
+// for all of them, so Permissions may then be empty although one was chosen: do
+// not start a conversation on it without saying so.
 func (h *Head) Values() (Values, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -237,6 +252,13 @@ func (h *Head) look() (state, error) {
 func (s state) values() Values {
 	word := func(id string) string { return choices.Text(s[id].data) }
 	start := choices.ReadStart(s[choices.Start].data)
+	var modes map[string]string
+	for engine, chosen := range choices.ReadAllowed(s[choices.Permissions].data) {
+		if modes == nil {
+			modes = map[string]string{}
+		}
+		modes[engine] = chosen.Mode
+	}
 	return Values{
 		Start:        Start{Engine: start.Engine, Model: start.Model, Effort: start.Effort},
 		Appearance:   word(choices.Appearance),
@@ -244,6 +266,7 @@ func (s state) values() Values {
 		StatusLine:   statusline.Shown(s[choices.StatusLine].data),
 		OpenWeb:      word(choices.OpenWeb) == "on",
 		CrashReports: word(choices.CrashReports),
+		Permissions:  modes,
 		FileChanges:  word(choices.FileChanges),
 	}
 }

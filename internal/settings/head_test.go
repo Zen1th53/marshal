@@ -32,6 +32,9 @@ func TestSettings(t *testing.T) {
 		Models: func(_ context.Context, engine string) ([]Model, error) {
 			return []Model{{ID: engine + "/big:1", Name: "Big", Efforts: []Named{{"high", "High"}}}}, nil
 		},
+		Modes: func(_ context.Context, engine string) ([]Mode, error) {
+			return []Mode{{ID: engine + "/ask", Name: "Ask", About: "Asks first", Start: true}, {ID: "auto", Name: "Auto", About: "Decides itself"}}, nil
+		},
 	}
 	h := New()
 	h.Connect(needs)
@@ -80,7 +83,7 @@ func TestSettings(t *testing.T) {
 				}
 			}
 		}
-		want := []string{"start", "file-changes", "appearance", "navigation", "status-line", "open-web", "crash-reports"}
+		want := []string{"start", "permissions", "appearance", "navigation", "status-line", "open-web", "crash-reports"}
 		if !reflect.DeepEqual(ids, want) || len(groups) > 4 {
 			t.Fatalf("settings %v under %d headings", ids, len(groups))
 		}
@@ -151,17 +154,64 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 
-	// File changes: the user's choice, and a project's own over it.
-	click("file-changes", "", "Ask first")
-	if told("file-changes").FileChanges != "ask" || find("file-changes").From != FromUser {
-		t.Fatal("ask first does not count")
+	// Permissions: a row for each engine with its own modes, its start mode chosen.
+	chosen := func(part int) string {
+		t.Helper()
+		p := find("permissions").Parts[part]
+		for _, o := range p.Options {
+			if o.Chosen {
+				return p.Title + ": " + o.Name + ", " + p.About[o.ID]
+			}
+		}
+		return ""
 	}
-	must(h.OnlyHere("file-changes", true))
-	told("file-changes")
-	click("file-changes", "", "Free")
-	if told("file-changes").FileChanges != "free" || find("file-changes").From != FromProject {
-		t.Fatal("the project's own file changes does not win")
+	if parts := find("permissions").Parts; len(parts) != 2 || len(parts[1].Options) != 2 || chosen(1) != "Codex: Ask, Asks first" {
+		t.Fatalf("permissions %+v", parts)
 	}
+	// The choice of one engine stays when another's is made.
+	click("permissions", "Claude", "Auto")
+	told("permissions")
+	click("permissions", "Codex", "Ask")
+	both := map[string]string{"claude": "auto", "codex": "codex/ask"}
+	if got := told("permissions").Permissions; !reflect.DeepEqual(got, both) || chosen(0) != "Claude: Auto, Decides itself" {
+		t.Fatalf("permissions %v", got)
+	}
+	// A project's own value wins, and goes back to the engines' start modes.
+	must(h.OnlyHere("permissions", true))
+	told("permissions")
+	click("permissions", "Claude", "Ask")
+	if got := told("permissions").Permissions; got["claude"] != "claude/ask" || got["codex"] != "codex/ask" || find("permissions").From != FromProject {
+		t.Fatalf("project permissions %v", got)
+	}
+	must(h.Reset("permissions"))
+	if told("permissions").Permissions != nil || !find("permissions").Default {
+		t.Fatal("permissions are not back to their default")
+	}
+	must(h.OnlyHere("permissions", false))
+	if got := told("permissions").Permissions; !reflect.DeepEqual(got, both) {
+		t.Fatalf("the user's own permissions do not count again: %v", got)
+	}
+
+	// The old file changes control is off the page and still works for the root.
+	must(h.Set(ctx, "file-changes", "ask"))
+	if told("file-changes").FileChanges != "ask" {
+		t.Fatal("file changes is not kept")
+	}
+
+	// Without the modes, or when they fail, the saved names stay.
+	for _, modes := range []func(context.Context, string) ([]Mode, error){nil,
+		func(context.Context, string) ([]Mode, error) { return nil, errors.New("down") }} {
+		without := needs
+		without.Modes = modes
+		h.Connect(without)
+		groups, err = h.List(ctx)
+		must(err)
+		checkSeven(groups)
+		if s := find("permissions"); s.Words != "Claude: Auto · Codex: Ask" || s.Note == "" || len(s.Parts) != 2 || chosen(0) != "Claude: Auto, " {
+			t.Fatalf("without modes %+v", s)
+		}
+	}
+	h.Connect(needs)
 
 	// Kept over a restart; seven controls and the names also without the engines.
 	kept := values()

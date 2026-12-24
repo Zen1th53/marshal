@@ -10,7 +10,10 @@ const (
 	StatusLine   = "status-line"
 	OpenWeb      = "open-web"
 	CrashReports = "crash-reports"
-	FileChanges  = "file-changes"
+	Permissions  = "permissions"
+	// FileChanges is replaced by Permissions. It is on no page, and stays only
+	// until the root has stopped reading it.
+	FileChanges = "file-changes"
 )
 
 // Kind says how a control is drawn.
@@ -33,6 +36,7 @@ type control struct {
 	heading, id, title, why string
 	kind                    Kind
 	perProject              bool     // a project may have its own value
+	hidden                  bool     // not on the page
 	options                 []Option // the first is the default; none when they come from elsewhere
 }
 
@@ -40,8 +44,9 @@ type control struct {
 var controls = []control{
 	{heading: "Conversations", id: Start, title: "A new conversation starts with", kind: Choice, perProject: true,
 		why: "Change it if you keep choosing the same model by hand."},
-	{heading: "Conversations", id: FileChanges, title: "File changes", kind: Choice, perProject: true,
-		why:     "Take Ask first to approve every file change before it happens; Marshal never runs a command as root.",
+	{heading: "Conversations", id: Permissions, title: "Permissions a new conversation starts with", kind: Choice, perProject: true,
+		why: "Change it if a new conversation should ask you more, or less, than its engine does at first."},
+	{heading: "Conversations", id: FileChanges, title: "File changes", kind: Choice, perProject: true, hidden: true,
 		options: []Option{{ID: "free", Name: "Free"}, {ID: "ask", Name: "Ask first"}}},
 
 	{heading: "Look", id: Appearance, title: "Appearance", kind: Choice,
@@ -84,6 +89,8 @@ func (b *Box) first(c control) []byte {
 	switch c.id {
 	case Start:
 		return write(Beginning{})
+	case Permissions:
+		return write(map[string]Allowed{})
 	case StatusLine:
 		return b.line.Default
 	}
@@ -96,6 +103,8 @@ func (b *Box) fits(c control, data []byte) bool {
 	case Start:
 		var s *Beginning
 		return json.Unmarshal(data, &s) == nil && s != nil
+	case Permissions:
+		return fitsAllowed(data)
 	case StatusLine:
 		return b.line.Fits(data)
 	}

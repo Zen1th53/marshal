@@ -28,12 +28,16 @@ type Setting struct {
 type Part struct {
 	Title   string // "" when the control has only one part
 	Options []Option
+	About   map[string]string // what an option does, by its id; nil when nothing is said
 }
 
 // List returns all settings under their headings. It is usable also when there
 // is an error.
-func (b *Box) List(o Offer) (groups []Group, problem error) {
+func (b *Box) List(o Offer, m Menus) (groups []Group, problem error) {
 	for _, c := range controls {
+		if c.hidden {
+			continue
+		}
 		data, from, err := b.Value(c.id)
 		if err != nil {
 			problem = err
@@ -44,6 +48,9 @@ func (b *Box) List(o Offer) (groups []Group, problem error) {
 		case Start:
 			start := ReadStart(data)
 			s.Parts, s.Words, s.Note = start.parts(o), start.words(), o.note
+		case Permissions:
+			saved := ReadAllowed(data)
+			s.Parts, s.Words, s.Note = allowedParts(saved, m), allowedWords(saved), m.note
 		case StatusLine: // the father adds its items
 		default:
 			options := make([]Option, len(c.options))
@@ -65,14 +72,18 @@ func (b *Box) List(o Offer) (groups []Group, problem error) {
 	return groups, problem
 }
 
-// Chosen turns the id of an option into the value to keep. For Start it may ask
-// the engines, so it may take long.
+// Chosen turns the id of an option into the value to keep. For Start and
+// Permissions it asks the engines, so it may take long. For Permissions the value
+// holds one engine only; Keep adds it to the others.
 func Chosen(ctx context.Context, a Asked, id, option string) ([]byte, error) {
 	c, _ := find(id)
 	switch {
 	case c.id == Start:
 		s, err := a.Pick(ctx, option)
 		return write(s), err
+	case c.id == Permissions:
+		one, err := a.pickMode(ctx, option)
+		return write(one), err
 	case c.offers(option):
 		return write(option), nil
 	}
