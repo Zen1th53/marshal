@@ -14,8 +14,15 @@ globalThis.consoleReading = (() => {
     if (/^https?:\/\/[^\s/]/i.test(target)) return {tag: "a", cls: "ct-link", to: target, children: words};
     if (/^[a-z][a-z\d+.-]+:/i.test(target) && !/^file:/i.test(target)) return null;
     let path = target.replace(/^file:\/\/(?:localhost)?/i, "");
+    // Which lines are meant stands at the end, and is no part of the path.
+    const lines = /#L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$/.exec(path);
+    if (lines) path = path.slice(0, lines.index);
     try { path = decodeURIComponent(path); } catch { /* It is no address, but a path with a percent sign. */ }
-    return {tag: "button", cls: "ct-path", copy: path, children: words};
+    // What an engine keeps in a folder of its own is nothing to go to.
+    if (/\/\.gemini\/antigravity[^/]*\//.test(path)) return {tag: "span", cls: "", children: words};
+    const [, from, to] = lines || [], said = words.map(function all(w) { return w.text ?? w.children.map(all).join(""); }).join("");
+    const where = !from || new RegExp("(?:^|\\D)" + from + "(?:\\D|$)").test(said) ? "" : to && to !== from ? ", lines " + from + "–" + to : ", line " + from;
+    return {tag: "button", cls: "ct-path", copy: path, children: where ? [...words, {text: where}] : words};
   }
   function inline(text) {
     const out = [];

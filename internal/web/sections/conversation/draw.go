@@ -55,7 +55,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		for i, choice := range t.asked.Choices {
 			key, value := strconv.Itoa(i+1), "ask:"+strconv.Itoa(i)
 			actions = append(actions, fields{"key": key, "label": choice.Label})
-			choices = append(choices, fields{"id": "card.choose", "value": value, "key": key, "label": choice.Label, "local": false, "no": choice.No})
+			choices = append(choices, fields{"id": "card.choose", "value": value, "key": key, "label": choice.Label, "local": false, "no": choice.No, "onlyWords": onlyWords(t.asked.Question, choice)})
 			tokens["choice:card.choose/"+value] = sign(card, "choice:card.choose/"+value)
 		}
 		first := fields{"text": t.asked.Text}

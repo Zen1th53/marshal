@@ -58,14 +58,29 @@ globalThis.consoleAsk = (() => {
     NotebookEdit: ["Change a notebook", "change a notebook"], MultiEdit: ["Change a file", "change a file"],
     Glob: ["Look for files", "look for files"], Grep: ["Search in the files", "search in the files"]
   };
+  // Marshal's own tools, as Antigravity calls them.
+  const ours = {
+    memory_recall: "Look in the memory", memory_remember: "Propose a memory", project_search: "Search the map", project_map: "Look at the map",
+    project_overview: "Look at the whole map", project_map_check: "Check the map", project_map_history: "Look at earlier maps"
+  };
   const own = name => Object.hasOwn(tools, name) ? tools[name] : null;
   // The engine keeps its plan in a folder of its own, which says nothing here.
   const planFile = /\/\.claude\/plans\/[^\s/]+\.md\b/;
+  // So it is with all that Antigravity keeps for itself. The engine's steps have such
+  // titles by now; those of conversations that were kept before have not.
+  const kept = /^(\w+) (?:.*\/)?\.gemini\/antigravity[^/]*\/(.+)$/;
+  function keeps(does, file) {
+    if (/plan\.md$/.test(file)) return does === "Read" ? "Read the plan" : "Write down the plan";
+    return does !== "Read" ? "Write a note of its own" : /^mcp\//.test(file) ? "Read how a tool is used" : "Read a note of its own";
+  }
 
   function title(text) {
     text = String(text || "");
     if (planFile.test(text) && /^(?:Run|Read|Write|Create|Change|Edit) \S+$/.test(text)) return /^Read /.test(text) ? "Read its plan" : "Write its plan";
     if (/^Run /.test(text)) return "Run " + bare(text.slice(4));
+    const keepsIt = kept.exec(text), tool = /^MCP Tool (\w+)$/.exec(text);
+    if (keepsIt && /^(?:Read|Write|Create|Change|Edit|File)$/.test(keepsIt[1])) return keeps(keepsIt[1], keepsIt[2]);
+    if (tool && Object.hasOwn(ours, tool[1])) return ours[tool[1]];
     return own(text)?.[0] || (text === "Approve Plan" ? tools.ExitPlanMode[0] : text);
   }
 

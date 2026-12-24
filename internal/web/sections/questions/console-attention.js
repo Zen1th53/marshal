@@ -552,7 +552,7 @@ export function createAttention(root, controller) {
       const back = action.cap?.op === "task/return";
       const plan = action.cap?.op === "run/plan.comment";
       const reason = confirm?.text && /^Reason then Enter:\s*$/.test(confirm.prompt || "");
-      const prompt = action.why ? "Why not? Your words go with the answer." : confirm ? reason ? "Why not? Marshal reads your reason." : confirm.prompt || confirm.label :
+      const prompt = action.why && action.plan ? "What should change in the plan?" : action.why ? "Why not? Your words go with the answer." : confirm ? reason ? "Why not? Marshal reads your reason." : confirm.prompt || confirm.label :
         edit ? "New text" : plan ? "What should change in the plan?" :
           action.changes ? "What should change before delivery?" : "What should change?";
       message(prompt, !confirm || confirm.text);
@@ -592,7 +592,7 @@ export function createAttention(root, controller) {
       }
       const row = element("div", "ca-send");
       note.append(row);
-      const submit = button(row, (action.why && action.why + ", with these words" || (reason ? "Deny with this reason" : confirm?.label)) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
+      const submit = button(row, (action.why && (action.plan ? "Send this change" : action.why + ", with these words") || (reason ? "Deny with this reason" : confirm?.label)) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
         const text = input?.value || "";
         if ((action.changes || action.why) && !text.trim()) {
           message(prompt);
@@ -1161,11 +1161,13 @@ function selection(f, kind, review, controller) {
       const label = seen ? "Mark as seen" : offer ? "Continue on " + c.value :
         /^open in browser$/i.test(c.label) ? "Open the map" : upper(c.label.replace(/ in the Web Board$/, ""));
       const key = d.kind === "ask" && /^[1-9]$/.test(c.key) ? c.key : undefined;
-      actions.push({choice: c, label, key, name, edit,
+      // A change of a plan says nothing without its words.
+      const onlyWords = d.words && c.onlyWords, plan = !!question?.plan;
+      if (!onlyWords) actions.push({choice: c, label, key, name, edit,
         run: (shown, extra) => controller.decide(c, extra, label, shown)});
       // A No can say why in the same step.
       if (d.words && c.no) {
-        actions.push({choice: c, label: label + ", and say why", name: name + "#why", why: label, edit: true,
+        actions.push({choice: c, label: onlyWords ? label : plan ? "Change it" : label + ", and say why", key: onlyWords ? key : undefined, name: name + "#why", why: label, plan, edit: true,
           run: (shown, extra) => controller.decide(c, extra, label, shown)});
       }
     }

@@ -118,7 +118,7 @@ function account(quota, many, now) {
   else if (state === "not signed in") [kind, says] = ["signin", "Not signed in"];
   else if (stale && rows.length) says = join("Old reading", age(Date.parse(quota.readAt), now), quota.err && "the last one failed");
   // What Marshal knows of the reason is said in its own words.
-  else if (quota.err) says = short ? why : "It could not be read";
+  else if (quota.err) says = short ? why : "No figures now";
   else if (expired) says = "Reset, waits for a new reading";
   else if (room?.state === "limited" || (!room && state === "out")) [kind, says] = ["out", "At its limit"];
   else if (room?.state === "room" || (!room && state === "usable")) [kind, says] = ["room", "Has room"];
@@ -337,7 +337,8 @@ function limitsPanel(root, act, show) {
     setText(status, place.reading ? "Asking the engines…" : place.trouble || "");
     let newest = -Infinity;
     for (const quota of frame.limits || []) {
-      const at = Date.parse(quota.readAt);
+      // Where nothing was told, nothing was read either.
+      const at = quota.rows?.length ? Date.parse(quota.readAt) : NaN;
       if (at <= now && at > newest) newest = at;
     }
     setText(updated, Number.isFinite(newest) ? "read " + age(newest, now) : "");
