@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -72,6 +73,9 @@ func completionWindow(matches []string, selected, start int, th *Theme, cols int
 
 	hint := fmt.Sprintf(" %d/%d · ↑↓ select · Tab complete · Enter accept/run · Esc close",
 		selected+1, len(matches))
+	if len(matches) > 0 && !strings.HasPrefix(matches[0], "/") && slices.Contains(matches, moreActions) {
+		hint = " Click one, or ↑↓ and Enter · a word after / finds a command · Esc closes"
+	}
 	out = append(out, "  "+th.Colorize(th.Muted,
 		th.BoxBottomLeft+strings.Repeat(th.BoxHoriz, inner)+th.BoxBottomRight))
 	out = append(out, "  "+th.Colorize(th.Muted, Truncate(hint, cols-4)))

@@ -195,6 +195,13 @@ func (w *Workspace) boardProviderCommands(word string) map[string]string {
 // completionDescriptions says what each command of the Board's list does.
 func (w *Workspace) completionDescriptions() map[string]string {
 	text, caret := w.composer.Text(), w.composer.CursorPos()
+	if len(w.completionActions) > 0 {
+		groups := map[string]string{}
+		for _, a := range w.completionActions {
+			groups[a.Title] = a.group.name()
+		}
+		return groups
+	}
 	all := w.completer.descriptionsFor(text, caret)
 	maps.Copy(all, w.boardProviderCommands(text))
 	return all

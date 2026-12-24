@@ -106,6 +106,9 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		}
 		card := w.boardDecisionCard(d, in.v.gates)
 		w.cleanAttentionCard(card)
+		if !oneOf(d.kind, decisionInbox, decisionAsk, decisionPlan, decisionRequirements, decisionArchitecture) {
+			w.plainCard(card) // the words of these cards are Marshal's own
+		}
 		it, ok := console.AttentionDecision(*card, w.inboxItemFor)
 		if !ok {
 			continue

@@ -330,17 +330,17 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 		tone = "failed"
 	}
 	if n.Text != "" && !consoleOpening(n.Text) && !c.cardSays(n.Text) {
-		add(n.Text, tone)
+		add(w.sayPlain(n.Text), tone)
 	}
 	if n.Unsent != "" {
 		add("Not sent: "+n.Unsent, "failed")
 	}
 	// A failure stands above the prompt, never over the text it speaks of.
 	if v.failure != "" && !c.cardSays(v.failure) {
-		add(redactChatText(v.failure, secrets), "failed")
+		add(w.sayPlain(redactChatText(v.failure, secrets)), "failed")
 	}
 	if v.status != "" && !v.statusInput && !v.failureSaid() && v.status != consoleViewNote && !consoleOpening(StripANSI(v.status)) && !c.cardSays(StripANSI(v.status)) {
-		add(redactChatText(StripANSI(v.status), secrets), v.statusTone)
+		add(w.sayPlain(redactChatText(StripANSI(v.status), secrets)), v.statusTone)
 	}
 	lines = append(lines, c.quitRows(v, *home)...)
 	if other != "" && other != home.Draft+home.After {
@@ -457,7 +457,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		feedback = append(feedback, c.deliveryRows(thread, v, home, len(feedback))...)
 		if (b.LastRun || b.NowLine.ManualDelivered) && b.NowLine.SaysCheckNotRun() && home.Rows-len(feedback) > 8 {
 			// The conversation holds no result line of its own.
-			feedback = append(feedback, v.wrapRows(cleanBoard(b.NowLine.Work), "dim", home.Cols, home.Rows)...)
+			feedback = append(feedback, v.wrapRows(w.sayPlain(cleanBoard(b.NowLine.Work)), "dim", home.Cols, home.Rows)...)
 		}
 	} else if c.focus != nil {
 		feedback = c.answerRows(v, home)
@@ -467,17 +467,23 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	}
 	home.Rows -= len(feedback)
 	var typing []string
+	var menuHits []boardHit
 	listing := w != nil && w.consoleListOpen()
 	if thread != nil && !home.Asking && !listing {
-		var menuHits []boardHit
 		menuView := v
 		menuView.hits = &menuHits
 		typing = thread.workspace().composerRows(menuView, cols, min(12, home.Rows-6))
-		for _, h := range menuHits {
-			h.row += rows - 3 - len(typing)
-			v.hit(h)
-		}
 		home.Rows -= len(typing)
+	}
+	var chips []PaletteAction
+	if w != nil && home.Rows >= 12 && c.chipsFree(w, b, home.Asking, listing) {
+		if chips = w.actionChips(c, b); len(chips) > 0 {
+			home.Rows--
+		}
+	}
+	for _, h := range menuHits {
+		h.row += rows - 3 - len(typing) - min(1, len(chips))
+		v.hit(h)
 	}
 	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
 		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
@@ -547,16 +553,16 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				// The conversation leaves out the Board's own card.
 				waits := home
 				waits.Rows = max(1, (home.Rows-3)/2)
-				passive := waits.Attention(b)
+				passive := waits.Attention(c.plainBody(b))
 				if len(passive) > home.Rows-4 {
 					passive = nil
 				}
 				home.Rows -= len(passive)
-				lines = renderConsoleBody(home, b, thread)
+				lines = renderConsoleBody(home, c.plainBody(b), thread)
 				lines = afterConversation(lines, passive)
 			} else if first := c.renderFirstUse(home, b); len(first) == 0 {
 				home.Note = c.signInNote(b)
-				lines = renderConsoleBody(home, b, thread)
+				lines = renderConsoleBody(home, c.plainBody(b), thread)
 			} else {
 				if note := c.signInNote(b); note != "" {
 					first = append(first, v.fg("dim", PadCell("   "+note, cols)))
@@ -573,7 +579,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 					}
 				}
 				home.Rows -= len(first)
-				lines = renderConsoleBody(home, body, thread)
+				lines = renderConsoleBody(home, c.plainBody(body), thread)
 				lines = afterConversation(lines, first)
 			}
 		} else {
@@ -590,7 +596,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			if home.Plain {
 				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
 			}
-			lines = renderConsoleBody(home, body, thread)
+			lines = renderConsoleBody(home, c.plainBody(body), thread)
 			target := a.dock.Target()
 			if !asking && c.actor == "owner" && len(lines) >= 3 {
 				start := conversationEnd(lines) + len(a.warning)
@@ -656,7 +662,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			footer := home
 			footer.Rows = 3
 			home.Cols = left
-			lines = renderConsoleBody(home, b, thread)
+			lines = renderConsoleBody(home, c.plainBody(b), thread)
 			for i, line := range panel {
 				lines[i] += line
 			}
@@ -664,7 +670,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			copy(lines[home.Rows-3:], footer.Render(b))
 		} else {
 			home.Rows -= len(panel)
-			lines = renderConsoleBody(home, b, thread)
+			lines = renderConsoleBody(home, c.plainBody(b), thread)
 			c.statusPanelSpots(v, statusSpots, len(lines)-3, 0)
 			lines = slices.Insert(lines, len(lines)-3, panel...)
 		}
@@ -687,6 +693,17 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	}
 	if len(typing) > 0 {
 		lines = slices.Insert(lines, len(lines)-3, typing...)
+	}
+	if len(chips) > 0 {
+		row, hits := w.chipRow(v, c, besideCard(chips, c.attention.dock.Target()), cols)
+		if len(panel) > 0 {
+			row, hits = "", nil // a page of the Console is open
+		}
+		lines = slices.Insert(lines, len(lines)-3, PadCell(row, cols))
+		for _, h := range hits {
+			h.row = len(lines) - 4
+			v.hit(h)
+		}
 	}
 	if len(lines) > 0 && !home.Plain {
 		lines[rows-1] = status.RenderLine(b, cols)
