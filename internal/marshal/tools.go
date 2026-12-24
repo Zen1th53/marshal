@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/memory"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // stateVariable names the folder where everything is kept.
@@ -28,7 +29,23 @@ func (r *root) toolServers(conversation string) []engines.ToolServer {
 	return all
 }
 
-// workTools are the same for a session of the work branch. Its folder is mostly a copy
+// chatTools are the toolServers of a conversation, and the one with which its engine
+// orders work when the user says so. Only conversations get that one.
+func (r *root) chatTools(conversation string) []engines.ToolServer {
+	all := r.toolServers(conversation)
+	program, err := os.Executable()
+	if err != nil {
+		return all
+	}
+	start, err := r.work.Tools(program)
+	if err != nil {
+		r.note("work", err.Error())
+		return all
+	}
+	return append(all, engines.ToolServer{Name: start.Name, Command: start.Command, Args: start.Args})
+}
+
+// workTools are the toolServers for a session of the work branch. Its folder is mostly a copy
 // of the project, and the lookup tools read the copy.
 func (r *root) workTools(folder string) []engines.ToolServer {
 	all := r.toolServers("")
@@ -48,12 +65,14 @@ func (r *root) workTools(folder string) []engines.ToolServer {
 
 // toolTitle is what a step reads for the use of one of Marshal's own tools; "" leaves the
 // engine's own words.
-func toolTitle(server, tool string, arguments []byte) string {
+func (h *heads) toolTitle(server, tool string, arguments []byte) string {
 	switch server {
 	case "marshal-memory": // the Name of memory.ToolsStart
 		return memory.ToolTitle(tool, arguments)
 	case "marshal-lookup": // the Name of architecture's Tools
 		return architecture.ToolTitle(tool, arguments)
+	case "marshal-work": // the Name of work's Tools
+		return h.work.ToolTitle(tool)
 	}
 	return ""
 }
@@ -63,6 +82,9 @@ func toolTitle(server, tool string, arguments []byte) string {
 func serveTools(args []string, in io.Reader, out io.Writer) (asked bool, err error) {
 	ctx := context.Background()
 	if asked, err := architecture.New().ServeTools(ctx, args, in, out); asked {
+		return true, err
+	}
+	if asked, err := work.New().ServeTools(args, in, out); asked {
 		return true, err
 	}
 	folder, conversation, asked := memory.ToolsStarted(args)

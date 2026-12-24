@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/web"
@@ -64,6 +65,9 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Solve: r.conflicts(run)}), toWebWorkEvent)
+		},
+		GoOnAfter: func(ctx context.Context, run, note string, with web.WorkWith, at time.Time) <-chan web.WorkEvent {
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Solve: r.conflicts(run), NotBefore: at}), toWebWorkEvent)
 		},
 		TellJob: func(job, text string) error { return r.work.Say(job, text, true) }, // the windows say that the worker has it
 		ChangePlan: func(ctx context.Context, comment string, with web.WorkWith) <-chan web.WorkEvent {
@@ -242,8 +246,17 @@ func toWebRun(k work.Run) web.Run {
 		Button: toWebWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
 		Review: toWebReview(k.Review), ReviewWhy: k.ReviewWhy, Check: toWebCheck(k.Check), Files: k.Files, Mode: web.WorkMode(k.Mode),
-		Empty: k.Empty, Next: k.Next, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk,
+		Empty: k.Empty, Next: k.Next, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit),
 	}
+}
+
+func toWebLimit(l *work.Limit) *web.WorkLimit {
+	if l == nil {
+		return nil
+	}
+	out := web.WorkLimit(*l)
+	out.Engine = toWebEngineID(l.Engine)
+	return &out
 }
 
 func toWebWorkButton(b *work.Button) web.WorkButton {
@@ -256,14 +269,15 @@ func toWebWorkButton(b *work.Button) web.WorkButton {
 func toWebWorkEvent(e work.Event) web.WorkEvent {
 	return web.WorkEvent{
 		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, Button: toWebWorkButton(e.Button),
-		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: e.Activity.Output},
+		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: e.Activity.Output,
+			Cut: e.Activity.Cut, Took: e.Activity.Took},
 		Steps:    convert(e.Steps, func(s work.Step) web.WorkStep { return web.WorkStep{Title: s.Title, State: string(s.State)} }),
 		Question: toWebWorkQuestion(e.Question), Mode: web.WorkMode(e.Mode),
 	}
 }
 
 func toWebWorkQuestion(q work.Question) web.WorkQuestion {
-	return web.WorkQuestion{ID: q.ID, Text: q.Text,
+	return web.WorkQuestion{ID: q.ID, Text: q.Text, Reason: q.Reason,
 		Choices: convert(q.Choices, func(c work.Choice) web.WorkChoice { return web.WorkChoice(c) })}
 }
 

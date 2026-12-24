@@ -25,12 +25,19 @@ func (r *root) noteHere(kind, text, here string) {
 // event, "" for every other. named is what with the name of the task.
 func noted[E any](r *root, kind, what, named string, in <-chan E, end func(E) string) <-chan E {
 	r.noteHere(kind, what+" started.", named+" started.")
-	return relay(in, func(e E) E {
-		if how := end(e); how != "" {
-			r.noteHere(kind, what+" "+how, named+" "+how)
+	r.underWay.Add(1)
+	out := make(chan E)
+	go func() {
+		defer close(out)
+		defer r.underWay.Add(-1)
+		for e := range in {
+			if how := end(e); how != "" {
+				r.noteHere(kind, what+" "+how, named+" "+how)
+			}
+			out <- e
 		}
-		return e
-	})
+	}()
+	return out
 }
 
 func endOfWork(e work.Event) string {
@@ -72,6 +79,27 @@ func (r *root) design(ctx context.Context, o work.PlanOrder) <-chan work.Event {
 
 func (r *root) reviewPlan(ctx context.Context, c work.EngineChoice) <-chan work.Event {
 	return noted(r, "review", "Review of the plan", "Review of the plan", r.work.ReviewPlan(ctx, c), endOfWork)
+}
+
+// noteOrdered notes what the chat ordered. What a click began is noted where the click
+// comes in.
+func (r *root) noteOrdered(h work.Happening) {
+	if !h.Chat {
+		return
+	}
+	kind, what := h.What, map[string]string{"plan": "Plan", "design": "Design", "build": "Build", "review": "Review", "check": "Test run",
+		"merge": "Merge", "decline": "Putting aside"}[h.What]
+	switch h.What {
+	case "design":
+		kind = "plan"
+	case "decline":
+		kind = "merge"
+	}
+	how := h.Text
+	if h.Text == "started" || h.Text == "finished" || h.Text == "stopped" {
+		how += "."
+	}
+	r.noteHere(kind, what+" "+how, what+named(h.Title)+" "+how)
 }
 
 // check runs the tests of the project. That they finished does not say that they passed.
@@ -158,8 +186,6 @@ func (r *root) noteChosen(choice string, err error) error {
 	}
 	return err
 }
-
-func (r *root) forgetMemory(id string) error { return r.noteForgotten(r.memory.Delete(id)) }
 
 func (r *root) noteForgotten(err error) error {
 	if err == nil {

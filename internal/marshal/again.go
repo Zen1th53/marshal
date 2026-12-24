@@ -1,0 +1,181 @@
+package marshal
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/project"
+)
+
+// Marshal starts itself anew, in the same program, when another folder is opened or a
+// saved copy is brought back: everything is closed, and all branches are made and opened
+// again. So nothing holds on to what was there before.
+
+// program is what stays the same over such a start.
+type program struct {
+	state string // where everything is kept, or empty; see open
+	port  int
+	heads func() *heads
+	// show shows the windows until ctx ends or the user leaves. again says that this is
+	// not the first start.
+	show func(ctx context.Context, r *root, again bool) error
+}
+
+// opening is what one start opens.
+type opening struct {
+	folder string
+	back   string // the folder to go back to when this one cannot be opened; "" for none
+	again  bool
+	notes  []string // sentences for the windows
+}
+
+// after is what is done between the end of one start and the next one.
+type after struct {
+	folder string // the project folder to open, or
+	copy   string // the ID of the saved copy to bring back
+}
+
+// run returns when the user has left or ctx has ended.
+func (p program) run(ctx context.Context) error {
+	next := &opening{folder: "."}
+	for {
+		var err error
+		if next, err = p.once(ctx, *next); next == nil {
+			return err
+		}
+	}
+}
+
+// once is one start until its end. It returns the next one, or nil.
+func (p program) once(ctx context.Context, o opening) (*opening, error) {
+	r, err := open(p.heads(), o.folder, p.state, p.port)
+	if err != nil {
+		if o.back == "" {
+			return nil, err
+		}
+		return &opening{folder: o.back, again: true, notes: []string{"Marshal could not open the folder " + o.folder + ": " + err.Error()}}, nil
+	}
+	for _, sentence := range o.notes {
+		r.before.tell(sentence)
+	}
+	shown, end := context.WithCancel(ctx)
+	defer end()
+	var then *after
+	heard := make(chan struct{})
+	go func() {
+		defer close(heard)
+		select {
+		case a := <-r.again:
+			then = &a
+			select { // the page gets its answer first
+			case <-time.After(300 * time.Millisecond):
+			case <-shown.Done():
+			}
+			end()
+		case <-shown.Done():
+		}
+	}()
+	err = func() error {
+		if stopWatching, err := r.install.WatchCrashes(); err == nil { // without it Marshal works all the same
+			defer stopWatching()
+		}
+		defer r.close()
+		return p.show(shown, r, o.again)
+	}()
+	end()
+	<-heard
+	if then == nil || ctx.Err() != nil {
+		return nil, err
+	}
+	if then.copy != "" {
+		return &opening{folder: r.opened.Folder, again: true, notes: []string{r.bringBack(then.copy)}}, nil
+	}
+	r.keepBrowsers(then.folder)
+	return &opening{folder: then.folder, back: r.opened.Folder, again: true}, nil
+}
+
+// browserKind and browserKey name the record by which a page that is open finds Marshal again.
+const browserKind, browserKey = "web", "browsers"
+
+// bringBack puts a saved copy in the place of what is kept now. The root is closed, so
+// nothing writes any more. It returns what the user is told.
+func (r *root) bringBack(id string) string {
+	browsers, known, _ := r.opened.Get(browserKind, browserKey)
+	before, err := r.opened.RestoreCopy(id)
+	if known { // that of the copy is of another time
+		_ = r.opened.Put(browsers)
+	}
+	switch {
+	case err != nil:
+		return "The saved copy was not brought back: " + err.Error() + "."
+	case before.ID == "":
+		return "The saved copy was brought back."
+	}
+	return "The saved copy was brought back. What was here before it is now a saved copy too."
+}
+
+// keepBrowsers lets the pages that are open find Marshal again in another project.
+func (r *root) keepBrowsers(folder string) {
+	browsers, known, _ := r.opened.Get(browserKind, browserKey)
+	if to, err := r.project.Open(folder); err == nil && known {
+		_ = to.Put(browsers)
+	}
+}
+
+// startAgain asks for the next start. It returns at once.
+func (r *root) startAgain(a after) error {
+	if r.atWork() {
+		return errors.New("Something still runs in this Marshal. Wait for its end or stop it, then press again.")
+	}
+	select {
+	case r.again <- a:
+		return nil
+	default:
+		return errors.New("Marshal starts anew already.")
+	}
+}
+
+// atWork says that a reply, a job or the drawing of the map runs, whichever window or
+// chat began it.
+func (r *root) atWork() bool {
+	r.heard.mu.Lock()
+	replies := len(r.heard.running)
+	r.heard.mu.Unlock()
+	return replies > 0 || r.underWay.Load() > 0 || len(r.work.Jobs()) > 0
+}
+
+func (r *root) openFolder(folder string) error {
+	to, err := r.project.Open(folder)
+	switch {
+	case err != nil:
+		return err
+	case to.Folder == r.opened.Folder:
+		return errors.New("Marshal works in this folder already.")
+	}
+	if err := alreadyOpen(to); err != nil {
+		return err
+	}
+	return r.startAgain(after{folder: to.Folder})
+}
+
+func (r *root) restoreCopy(id string) error {
+	if err := cmp.Or(alreadyOpen(r.opened), r.opened.CheckCopy(id)); err != nil {
+		return err
+	}
+	return r.startAgain(after{copy: id})
+}
+
+// alreadyOpen is an error when another Marshal has this project open.
+func alreadyOpen(p *project.Project) error {
+	all, err := p.Running()
+	if slices.ContainsFunc(all, func(m project.Running) bool { return m.Same && !m.Self }) {
+		return errors.New("Another Marshal has this project open. Close it first.")
+	}
+	return err
+}
+
+// startsAnew is what the page says until it is no longer connected.
+const startsAnew = "Marshal starts anew now. Press “Open Marshal again” in a moment."

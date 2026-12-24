@@ -71,9 +71,9 @@ func startPage(t *testing.T, r *root) (*page, frame) {
 	return p, p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
 }
 
-// Settings has its controls. The permission mode chosen there is for new
-// conversations: the engines of the functions and of the map start in their own.
-func TestStartModeIsForConversations(t *testing.T) {
+// Settings has its controls. The permission mode chosen there is for new conversations,
+// and the functions and the map begin in it too.
+func TestStartModeIsForAll(t *testing.T) {
 	folder := t.TempDir()
 	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -102,12 +102,12 @@ func TestStartModeIsForConversations(t *testing.T) {
 			t.Fatalf("not an event of a job: %+v", last)
 		}
 	}
-	if o := next(t, engine.opened); o.Mode != "" || o.Engine != "claude" {
-		t.Fatalf("not a plan's engine in its own mode: %+v", o)
+	if o := next(t, engine.opened); o.Mode != "edits" || o.Engine != "claude" {
+		t.Fatalf("not a plan's engine in the mode of the settings: %+v", o)
 	}
 	p.do("map", "create", map[string]any{"words": "Three parts"})
-	if o := next(t, engine.opened); o.Mode != "" || o.Folder != r.opened.Folder {
-		t.Fatalf("not the map's engine in its own mode: %+v", o)
+	if o := next(t, engine.opened); o.Mode != "edits" || o.Folder != r.opened.Folder {
+		t.Fatalf("not the map's engine in the mode of the settings: %+v", o)
 	}
 	p.do("map", "stop", map[string]any{})
 
@@ -133,7 +133,7 @@ func TestNoGoesOnAndIsKept(t *testing.T) {
 	if said(f) != "You chose n.All done." {
 		t.Fatalf("nothing followed the No: %+v", f.Thread)
 	}
-	if f.Activity[1].Text != "A turn with claude started." || !strings.HasPrefix(f.Activity[0].Text, "The turn finished after ") {
+	if f.Activity[1].Text != "A turn with Claude Code started." || !strings.HasPrefix(f.Activity[0].Text, "The turn finished after ") {
 		t.Fatalf("not the lines of this turn: %+v", f.Activity)
 	}
 	r.close()
@@ -336,7 +336,7 @@ func TestSectionsAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	waiting, err := c.Memory.Waiting()
-	if err != nil || len(waiting) != 1 || c.Memory.Choose(waiting[0].ID, waiting[0].Choices[0].ID) != nil {
+	if err != nil || len(waiting) != 1 || c.Memory.ChooseSeen(waiting[0].ID, waiting[0].Choices[0].ID, waiting[0].Changed) != nil {
 		t.Fatalf("not kept in the other window: %+v %v", waiting, err)
 	}
 	if kept, err := w.Memory.Search("tabs"); err != nil || len(kept) != 1 || kept[0].By != "user" {
@@ -346,7 +346,7 @@ func TestSectionsAnswer(t *testing.T) {
 	if err := w.Memory.Propose("Spaces", "Use spaces.", web.MemoryPreference); err != nil {
 		t.Fatal(err)
 	}
-	if waiting, err = c.Memory.Waiting(); err != nil || len(waiting) != 1 || c.Memory.Choose(waiting[0].ID, waiting[0].Choices[1].ID) != nil {
+	if waiting, err = c.Memory.Waiting(); err != nil || len(waiting) != 1 || c.Memory.ChooseSeen(waiting[0].ID, waiting[0].Choices[1].ID, waiting[0].Changed) != nil {
 		t.Fatalf("not dropped: %+v %v", waiting, err)
 	}
 	var texts []string

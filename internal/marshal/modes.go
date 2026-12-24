@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -14,8 +15,8 @@ import (
 // The permission modes are the engines' own. The root carries the user's choice to
 // the engine and the engine's changes back, and decides nothing itself.
 
-// startMode is the permission mode that the settings have for new conversations
-// with an engine; "" leaves the engine in its own start mode. So it is also when the
+// startMode is the permission mode that the settings have for a new session of an
+// engine; "" leaves the engine in its own start mode. So it is also when the
 // engine itself told its modes and the saved one is not among them. The error is a
 // sentence for the user.
 func (r *root) startMode(engine string) (string, error) {
@@ -59,16 +60,22 @@ func (r *root) modesOfSettings(_ context.Context, engine string) ([]settings.Mod
 type talk struct {
 	session engines.Session
 	resumed bool          // it went on with what the engine had kept
-	moved   chan struct{} // the engine may be in another mode now
+	moved   chan struct{} // the engine may be in another mode now, for the running reply
+	between atomic.Bool   // the same, for the time between two replies
+	check   func()        // lets followModes look
 
 	mu   sync.Mutex
 	mode string
 }
 
-func newTalk() *talk { return &talk{moved: make(chan struct{}, 1)} }
+func (r *root) newTalk() *talk {
+	return &talk{moved: make(chan struct{}, 1), check: r.talks.lookAgain}
+}
 
 // wake can be called at any time, also before the session is open.
 func (t *talk) wake(engines.Modes) {
+	t.between.Store(true)
+	defer t.check()
 	select {
 	case t.moved <- struct{}{}:
 	default:
@@ -91,6 +98,44 @@ func (r *root) news(t *talk) (mode string, is bool) {
 	}
 	t.mode = now
 	return now, true
+}
+
+// followModes tells the conversations what their engines changed between two replies,
+// until life ends.
+func (r *root) followModes() {
+	for {
+		select {
+		case <-r.talks.look:
+		case <-r.life.Done():
+			return
+		}
+		for conversation, t := range r.talks.all() {
+			if !t.between.Swap(false) {
+				continue
+			}
+			t.mu.Lock()
+			known := t.mode
+			t.mu.Unlock()
+			now := r.engines.Modes(t.session).Now
+			if now == "" || now == known {
+				continue
+			}
+			if r.conversation.ModeMoved(conversation, now) {
+				t.knows(now)
+			} else {
+				t.between.Store(true) // a reply runs and tells it; else the end of the reply asks again
+			}
+		}
+	}
+}
+
+// startModeOfWork is startMode for a worker, a plan, a review and the map.
+func (r *root) startModeOfWork(engine string) (string, *engines.Failure) {
+	mode, err := r.startMode(engine)
+	if err != nil {
+		return "", &engines.Failure{Text: "Marshal could not read in Settings which permissions this engine starts with, so nothing was started. Choose them there, or try again."}
+	}
+	return mode, nil
 }
 
 // withModes puts the engine's changes of its mode into a reply. What changed since

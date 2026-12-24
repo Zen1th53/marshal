@@ -3,6 +3,8 @@ package marshal
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"maps"
 	"slices"
 	"sync"
 
@@ -47,8 +49,35 @@ func (r *root) openSession(ctx context.Context, o engines.Order, chat bool, say 
 	}
 	now, _ := r.settings.Values()
 	o.Account, o.Services = cmp.Or(o.Account, now.Accounts[o.Engine]), chat && now.ClaudeServices
-	o.ToolTitle = toolTitle
-	return r.engines.OpenTelling(ctx, o, say)
+	o.ToolTitle = r.toolTitle
+	s, failure := r.engines.OpenTelling(ctx, o, say)
+	if failure == nil {
+		// So that "conversations from elsewhere" does not list it. The work goes on without it.
+		_ = r.opened.OwnSession(toWebEngineID(o.Engine), r.engines.EngineID(s))
+	}
+	return s, failure
+}
+
+// unreadChoices is a sentence for the user when the settings of the account or of the
+// engines that are switched off cannot be read. A conversation starts all the same.
+func (r *root) unreadChoices() string {
+	if _, err := r.settings.Values(); err == nil {
+		return ""
+	}
+	unread := func(id string) bool {
+		user, is, err := r.project.GetUser(settingKind, id)
+		here, too, failed := r.opened.Get(settingKind, id)
+		return err != nil || failed != nil || is && !json.Valid(user.Bytes) || too && !json.Valid(here.Bytes)
+	}
+	switch account, off := unread("accounts"), unread("engines"); {
+	case account && off:
+		return "Marshal could not read in Settings which account you chose and which engines are switched off, so it uses the usual account, and every engine can be used."
+	case account:
+		return "Marshal could not read in Settings which account you chose, so it uses the usual one."
+	case off:
+		return "Marshal could not read in Settings which engines are switched off, so every engine can be used."
+	}
+	return ""
 }
 
 // otherEngines are those that could go on when the limit of one is reached.
@@ -88,18 +117,35 @@ func (r *root) accountHere(engine, account string) string {
 // talks are the last sessions that conversations opened. An engine tells its own
 // functions only of an open one.
 type talks struct {
+	look chan struct{} // one of them may be in another permission mode; see followModes
+
 	mu             sync.Mutex
-	ofConversation map[string]engines.Session
+	ofConversation map[string]*talk
 	ofEngine       map[string]engines.Session
 }
 
-func (t *talks) opened(conversation, engine string, s engines.Session) {
+func newTalks() talks {
+	return talks{look: make(chan struct{}, 1), ofConversation: map[string]*talk{}, ofEngine: map[string]engines.Session{}}
+}
+
+func (t *talks) opened(conversation, engine string, one *talk) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.ofEngine == nil {
-		t.ofConversation, t.ofEngine = map[string]engines.Session{}, map[string]engines.Session{}
+	t.ofConversation[conversation], t.ofEngine[engine] = one, one.session
+}
+
+func (t *talks) all() map[string]*talk {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return maps.Clone(t.ofConversation)
+}
+
+// lookAgain can be called from anywhere and never waits.
+func (t *talks) lookAgain() {
+	select {
+	case t.look <- struct{}{}:
+	default:
 	}
-	t.ofConversation[conversation], t.ofEngine[engine] = s, s
 }
 
 func (r *root) functionsOf(engine string) []engines.Function {
@@ -127,10 +173,10 @@ func (r *root) withFunctions(in <-chan conversation.Event) <-chan toldEvent {
 		for e := range in {
 			if e.Kind == conversation.Finished {
 				r.talks.mu.Lock()
-				s, is := r.talks.ofConversation[e.Conversation]
+				t, is := r.talks.ofConversation[e.Conversation]
 				r.talks.mu.Unlock()
 				if is {
-					if all := r.engines.Functions(s); len(all) > 0 {
+					if all := r.engines.Functions(t.session); len(all) > 0 {
 						out <- toldEvent{conversation.Event{Conversation: e.Conversation}, all}
 					}
 				}

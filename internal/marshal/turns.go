@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
+	"github.com/Zen1th53/marshal/internal/engines"
 )
 
 // What the conversations tell without a window: the questions that wait, and the
@@ -21,6 +22,7 @@ type turnNews struct {
 	waited  map[string]bool // the IDs of turns that do not come through take
 	again   map[string]bool // conversations whose next turn is a message sent again
 	waiting []waitingQuestion
+	running map[string]bool // the conversations whose reply runs
 }
 
 // waitingQuestion is a question that waits for a click.
@@ -29,7 +31,7 @@ type waitingQuestion struct{ Conversation, Title, Question string }
 // followTurns listens until the conversation branch is closed.
 func (r *root) followTurns() {
 	n := &r.heard
-	n.over, n.waited, n.again = make(chan struct{}), map[string]bool{}, map[string]bool{}
+	n.over, n.waited, n.again, n.running = make(chan struct{}), map[string]bool{}, map[string]bool{}, map[string]bool{}
 	all, _ := r.conversation.Conversations()
 	for _, s := range all {
 		if s.Waiting > 0 { // they were written before a restart
@@ -58,6 +60,12 @@ func (r *root) hear(e conversation.News) {
 		left, _ = r.conversation.Waiting(e.Conversation)
 	}
 	n.mu.Lock()
+	switch e.Kind {
+	case conversation.NewsStarted:
+		n.running[e.Conversation] = true
+	case conversation.NewsEnded:
+		delete(n.running, e.Conversation)
+	}
 	for _, w := range left {
 		n.waited[w.ID] = true
 	}
@@ -66,6 +74,9 @@ func (r *root) hear(e conversation.News) {
 		n.waited[e.Turn] = true
 	}
 	ours := n.waited[e.Turn]
+	if e.Kind == conversation.NewsEnded {
+		r.talks.lookAgain() // what the engine changed just at the end
+	}
 	switch e.Kind {
 	case conversation.NewsAsked, conversation.NewsAnswered, conversation.NewsEnded:
 		n.waiting = slices.DeleteFunc(n.waiting, func(q waitingQuestion) bool {
@@ -103,8 +114,11 @@ func (r *root) markFolder(conversation string) {
 
 func (r *root) noteTurn(engine string) {
 	with := "" // left to the conversation branch when nobody chose
-	if engine != "" {
+	if all := r.engines.Engines(); engine != "" {
 		with = " with " + engine
+		if at := slices.IndexFunc(all, func(e engines.Engine) bool { return e.Name == engine }); at >= 0 {
+			with = " with " + all[at].Title
+		}
 	}
 	r.note("turn", "A turn"+with+" started.")
 }

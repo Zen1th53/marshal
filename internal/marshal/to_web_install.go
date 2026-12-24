@@ -4,12 +4,13 @@ import (
 	"context"
 
 	"github.com/Zen1th53/marshal/internal/install"
+	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/web"
 )
 
 // installOfWeb is what first use, updates and reports need in the Web window,
-// answered by the install branch. ChooseFolder stays empty: no branch offers the
-// change to another project while Marshal runs.
+// answered by the install branch. FoldersIn stays empty: no branch lists what is in a
+// folder. ChooseFolder does too, because the page carries out every step itself.
 func (r *root) installOfWeb() web.InstallNeeds {
 	return web.InstallNeeds{
 		Version: version,
@@ -20,6 +21,12 @@ func (r *root) installOfWeb() web.InstallNeeds {
 				return out
 			})
 		},
+		SaveIdentity: r.work.SaveIdentity,
+		Folders: func() ([]web.Folder, error) {
+			all, err := r.project.Recent()
+			return convert(all, func(p project.Recent) web.Folder { return web.Folder{Path: p.Folder, Name: p.Name, Opened: p.Opened} }), err
+		},
+		OpenFolder: func(_ context.Context, folder string) (string, error) { return startsAnew, r.openFolder(folder) },
 		Inventory: func(ctx context.Context) []web.InventoryLine {
 			return convert(r.install.Inventory(ctx), func(i install.InventoryLine) web.InventoryLine {
 				return web.InventoryLine{Name: i.Name, Value: i.Value, From: i.From, Problem: i.Problem, Button: toWebInstallButton(i.Button)}
@@ -60,7 +67,11 @@ func toWebInstallButton(b *install.Button) web.InstallButton {
 	if b == nil {
 		return web.InstallButton{}
 	}
-	return web.InstallButton{Label: b.Label, Web: b.Web, Step: string(b.Step)}
+	out := web.InstallButton{Label: b.Label, Web: b.Web, Step: string(b.Step)}
+	if b.Step == install.StepGitName {
+		out.Step = web.StepIdentity
+	}
+	return out
 }
 
 func toWebField(f install.Field) web.Field { return web.Field(f) }

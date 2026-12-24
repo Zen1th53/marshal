@@ -77,15 +77,12 @@ func start(stdout io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	show := func(ctx context.Context, r *root, again bool) error { return r.show(ctx, again, stdout) }
+	return program{state: state, port: port, heads: newHeads, show: show}.run(ctx)
+}
 
-	r, err := open(newHeads(), ".", state, port)
-	if err != nil {
-		return err
-	}
-	if stopWatching, err := r.install.WatchCrashes(); err == nil { // without it Marshal works all the same
-		defer stopWatching()
-	}
-	defer r.close()
+// show shows the windows until ctx ends or the user leaves.
+func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	go func() { // it can take some seconds
 		if left := r.engines.EndLeftovers(); left > 0 {
 			r.note("engines", fmt.Sprintf("Marshal ended %d programs of engines that an earlier start had left behind.", left))
@@ -105,7 +102,7 @@ func start(stdout io.Writer) error {
 	var browse func(string) error
 	if os.Getenv("MARSHAL_WEB_OPEN") != "0" {
 		browse = openBrowser
-		if now, _ := r.settings.Values(); now.OpenWeb { // the values are good also with an error
+		if now, _ := r.settings.Values(); now.OpenWeb && !again { // the values are good also with an error; a page that is open has a button for it
 			if link, err := r.window.Link(); err == nil {
 				_ = browse(link) // without a browser Marshal works all the same
 			}

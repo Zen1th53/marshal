@@ -32,11 +32,11 @@ func (r *root) needsOfWeb() web.Needs {
 		}},
 		Browsers: web.Browsers{
 			Kept: func() ([]byte, error) {
-				p, _, err := r.opened.Get("web", "browsers")
+				p, _, err := r.opened.Get(browserKind, browserKey)
 				return p.Bytes, err
 			},
 			Keep: func(data []byte) error {
-				return r.opened.Put(project.Record{Kind: "web", Key: "browsers", Bytes: data})
+				return r.opened.Put(project.Record{Kind: browserKind, Key: browserKey, Bytes: data})
 			},
 		},
 		Logs: web.LogsNeeds{LastLines: func(n int) ([]web.LogLine, error) {
@@ -136,6 +136,23 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			return p, nil
 		},
 		News: r.told,
+		ModesMoved: func(ctx context.Context) <-chan web.ModeMoved {
+			out := make(chan web.ModeMoved)
+			go func() {
+				defer close(out)
+				for n := range r.conversation.Watch(ctx) {
+					if n.Kind != conversation.NewsMode {
+						continue
+					}
+					select {
+					case out <- web.ModeMoved{Conversation: n.Conversation, Turn: n.Turn, Mode: n.PermissionMode}:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}()
+			return out
+		},
 		Copy: func(id, before string) (web.Copied, error) {
 			c, err := r.copyConversation(id, before)
 			return web.Copied{ID: c.ID, Text: c.Text, Files: convert(c.Files, toWebFile)}, err
@@ -222,9 +239,9 @@ var (
 		conversation.Progress:      web.Progress,
 		conversation.ModeChanged:   web.ModeChanged,
 		conversation.AddedToTurn:   web.Added,
-		// The page has no place of their own for these two; a line that goes says it.
-		conversation.TriesAgain:   web.Progress,
-		conversation.CommandQuiet: web.Progress,
+		conversation.TriesAgain:    web.TriesAgain,
+		conversation.CommandQuiet:  web.CommandQuiet,
+		conversation.StepsTold:     web.StepsTold,
 	}
 	toWebActivityState = map[conversation.ActivityState]string{
 		conversation.ActivityStarted: web.ActivityStarted,
@@ -243,19 +260,35 @@ func toWebEvent(e conversation.Event) web.Event {
 	out := web.Event{
 		Kind: toWebKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On, Mode: e.PermissionMode,
 		Activity: toWebActivity(e.Activity), Question: toWebQuestion(e.Question),
-		Facts: toWebFacts(e.Facts), Stopped: e.Stopped,
+		Facts: toWebFacts(e.Facts), Stopped: e.Stopped, Turn: e.Turn, Steps: convert(e.Steps, toWebStep), Quiet: web.Quiet(e.Quiet),
+		SignIn: toWebSignIn(e.SignIn),
 	}
 	switch {
 	case e.Kind == conversation.AddedToTurn && e.Added != nil:
 		out.Added = toWebAdded(*e.Added)
-	case e.Kind == conversation.CommandQuiet:
-		out.Text = quietWords(e.Quiet.Title)
 	case e.Kind == conversation.ContextFilled:
 		out.Facts.ContextUsed, out.Facts.ContextSize = e.Context.Used, e.Context.Size
 	case e.Kind == conversation.Failed && e.Button != nil:
 		out.Kind, out.Button = web.FailedWithButton, toWebButton(e.Button)
 	}
 	return out
+}
+
+var toWebStepState = map[conversation.ActivityState]string{
+	conversation.StepWaiting:     web.StepWaiting,
+	conversation.ActivityStarted: web.ActivityStarted,
+	conversation.ActivityDone:    web.ActivityDone,
+}
+
+func toWebStep(s conversation.Step) web.Step {
+	return web.Step{Text: s.Text, State: toWebStepState[s.State]}
+}
+
+func toWebSignIn(s *conversation.SignIn) *web.SignIn {
+	if s == nil {
+		return nil
+	}
+	return &web.SignIn{Engine: toWebEngineID(s.Engine), Account: s.Account}
 }
 
 func toWebButton(b *conversation.Button) web.Button {
@@ -270,7 +303,7 @@ func toWebActivity(a conversation.Activity) web.Activity {
 }
 
 func toWebQuestion(q conversation.Question) web.Question {
-	return web.Question{ID: q.ID, Text: q.Text, Answer: q.Answer, Words: q.Words,
+	return web.Question{ID: q.ID, Text: q.Text, Reason: q.Reason, Answer: q.Answer, Words: q.Words,
 		Choices: convert(q.Choices, func(c conversation.Choice) web.Choice { return web.Choice(c) })}
 }
 
@@ -286,6 +319,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: append(convert(t.Notes, func(note string) web.Part { return web.Part{Note: note} }), convert(t.Reply, toWebPart)...),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff,
+		SignIn: toWebSignIn(t.SignIn), Steps: convert(t.Steps, toWebStep),
 	}
 }
 

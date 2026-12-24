@@ -24,6 +24,16 @@ func (r *root) needsOfWork(state string) work.Needs {
 		Worker: r.usualWorker,
 		Rules:  r.rulesOfWork,
 		Known:  func(_ work.Role, task string) string { return r.knownFor(task) },
+		Engines: func() []work.Named {
+			var all []work.Named
+			for _, e := range r.usable() {
+				if e.Found {
+					all = append(all, work.Named{ID: e.Name, Name: e.Title})
+				}
+			}
+			return all
+		},
+		Happened: r.noteOrdered,
 		Store: work.Store{
 			Save: func(w work.Record) error {
 				return r.opened.Put(project.Record{Kind: w.Kind, Key: w.Key, Bytes: w.Data, Time: w.Time})
@@ -38,12 +48,15 @@ func (r *root) needsOfWork(state string) work.Needs {
 			},
 		},
 		Engine: work.Engine{
-			// No permission mode is passed on: the settings speak of conversations only.
 			OpenFor: func(ctx context.Context, o work.Opening) (work.Session, error) {
-				s, failure := r.openSession(ctx, engines.Order{
-					Engine: o.Engine.Engine, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
-					Tools: r.workTools(o.Folder), Env: o.Env,
-				}, false, o.Say)
+				var s engines.Session
+				mode, failure := r.startModeOfWork(o.Engine.Engine)
+				if failure == nil {
+					s, failure = r.openSession(ctx, engines.Order{
+						Engine: o.Engine.Engine, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
+						Tools: r.workTools(o.Folder), Env: o.Env, Mode: mode,
+					}, false, o.Say)
+				}
 				if failure != nil {
 					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit)}
 				}

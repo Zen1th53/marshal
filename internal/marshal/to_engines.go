@@ -25,6 +25,14 @@ func (r *root) teamOfWeb() web.TeamNeeds {
 			e, err := r.checkEngine(ctx, fromWebEngineID(id))
 			return r.toWebTeamEngine(e), err
 		},
+		SignInTo: func(ctx context.Context, id, account string) error {
+			engine := fromWebEngineID(id)
+			if account == "" {
+				account = r.accounts()[engine]
+			}
+			_, failure := r.engines.SignIn(ctx, engine, account)
+			return failed(failure)
+		},
 		SignIn: func(ctx context.Context, id, _ string) error {
 			_, failure := r.signIn(ctx, fromWebEngineID(id))
 			return failed(failure)
@@ -131,12 +139,12 @@ func (r *root) limitsOfTerminal(ctx context.Context) ([]terminal.Limit, error) {
 	return out, nil
 }
 
-func (r *root) signInOfTerminal(ctx context.Context, engine string) <-chan terminal.StepLine {
+func (r *root) signInOfTerminal(ctx context.Context, engine, account string) <-chan terminal.StepLine {
 	out := make(chan terminal.StepLine)
 	go func() {
 		defer close(out)
 		out <- terminal.StepLine{Line: "The sign-in opens in your browser."}
-		if _, failure := r.signIn(ctx, engine); failure != nil {
+		if _, failure := r.engines.SignIn(ctx, engine, account); failure != nil {
 			last := terminal.StepLine{Line: failure.Text, Failed: true}
 			if failure.Button != nil {
 				last.Web = failure.Button.Page

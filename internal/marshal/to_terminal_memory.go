@@ -1,6 +1,8 @@
 package marshal
 
 import (
+	"time"
+
 	"github.com/Zen1th53/marshal/internal/memory"
 	"github.com/Zen1th53/marshal/internal/terminal"
 )
@@ -17,13 +19,15 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 					old := toTerminalMemory(*c.Replaces)
 					replaces = &old
 				}
-				return terminal.Candidate{Replaces: replaces, ID: c.ID, Title: c.Title, Body: c.Body, Kind: string(c.Kind),
+				return terminal.Candidate{Replaces: replaces, ID: c.ID, Title: c.Title, Body: c.Body, Kind: string(c.Kind), Changed: c.Changed,
 					Choices: convert(c.Choices, func(o memory.Choice) terminal.QuestionChoice {
 						return terminal.QuestionChoice{ID: o.ID, Label: o.Label}
 					})}
 			}), err
 		},
-		Choose: r.chooseMemory,
+		ChooseSeen: func(id, choice string, seen time.Time) error {
+			return r.noteChosen(choice, r.memory.ChooseSeen(id, choice, seen))
+		},
 		Search: func(text string) ([]terminal.Remembered, error) {
 			all, err := r.memory.Search(text)
 			return convert(all, toTerminalMemory), err
@@ -35,14 +39,49 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 			}
 			return r.chooseMemory(m.ID, "keep")
 		},
-		Edit: func(id, title, body, kind string) error {
-			return r.memory.Edit(id, memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)})
+		EditSeen: func(id, title, body, kind string, seen time.Time) error {
+			return r.memory.EditSeen(id, memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)}, seen)
 		},
-		Delete: r.forgetMemory,
+		Forget: func(id, why string, seen time.Time) error { return r.noteForgotten(r.memory.Forget(id, why, seen)) },
+		History: func(id string) ([]terminal.MemoryStep, error) {
+			all, err := r.memory.History(id)
+			return convert(all, func(s memory.Step) terminal.MemoryStep {
+				out := terminal.MemoryStep{What: string(s.What), At: s.At, By: toTerminalProposer[s.By]}
+				if s.Before != nil {
+					out.Before = &terminal.MemoryText{Title: s.Before.Title, Body: s.Before.Body, Kind: string(s.Before.Kind)}
+				}
+				return out
+			}), err
+		},
+		BringBack: r.memory.BringBack,
+		Gone: func() ([]terminal.MemoryGone, error) {
+			all, err := r.memory.Gone()
+			return convert(all, func(g memory.Gone) terminal.MemoryGone {
+				return terminal.MemoryGone{Title: g.Title, Kind: string(g.Kind), Kept: g.Kept, Why: g.Why, At: g.At}
+			}), err
+		},
+		WriteFile: func() (string, []byte, error) {
+			content, err := r.memory.WriteFile()
+			return memory.FileName, content, err
+		},
+		LookInFile: func(content []byte) ([]terminal.MemoryInFile, error) {
+			all, err := r.memory.LookInFile(content)
+			return convert(all, func(m memory.InFile) terminal.MemoryInFile {
+				return terminal.MemoryInFile{ID: m.ID, Title: m.Title, Body: m.Body, Kind: string(m.Kind), Known: m.Known}
+			}), err
+		},
+		TakeFromFile: r.memory.TakeFromFile,
+		NotTold: func() ([]terminal.NotTold, error) {
+			all, err := r.memory.NotTold()
+			return convert(all, func(h memory.Hidden) terminal.NotTold { return terminal.NotTold(h) }), err
+		},
+		Tell: r.memory.Tell,
 	}
 }
 
+var toTerminalProposer = map[memory.Proposer]string{memory.User: "you", memory.Agent: "an engine"}
+
 func toTerminalMemory(m memory.Memory) terminal.Remembered {
 	return terminal.Remembered{ID: m.ID, Title: m.Title, Body: m.Body, Kind: string(m.Kind),
-		By: map[memory.Proposer]string{memory.User: "you", memory.Agent: "an engine"}[m.By], Made: m.Made, Changed: m.Changed}
+		By: toTerminalProposer[m.By], Made: m.Made, Changed: m.Changed}
 }

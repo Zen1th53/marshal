@@ -222,6 +222,27 @@ func TestPermissionModes(t *testing.T) {
 	p.until("the last reply", inMode("alone", 4))
 }
 
+// What the engine changes between two replies is on both windows, and the next message
+// follows it.
+func TestModeMovesBetweenReplies(t *testing.T) {
+	r, p, heard := withProgram(t)
+	defer r.close()
+	news := r.needsOfTerminal(nil).News(t.Context())
+	p.say(p.until("the start mode of the engine", inMode("careful", 0)), "Begin")
+	first := next(t, heard)
+	p.until("the reply", inMode("careful", 1))
+	first.program.goTo("alone")
+	first.program.update(object{"sessionUpdate": "config_option_update", "configOptions": first.program.options()})
+	f := p.until("the change on the page", inMode("alone", 1))
+	for n := next(t, news); n.Kind != terminal.PermissionMoved; n = next(t, news) {
+	}
+	p.say(f, "Go on")
+	if m := next(t, heard); m.mode != "alone" || m.program != first.program {
+		t.Fatalf("the next message does not follow: %+v", m)
+	}
+	p.until("the second reply", inMode("alone", 2))
+}
+
 // Marshal gives no answer of its own: with nothing chosen anywhere, each command that
 // the engine asks about is a question on the page, and the answer is the user's.
 func TestMarshalAnswersNothing(t *testing.T) {
@@ -309,7 +330,7 @@ func TestModeAfterTheEnd(t *testing.T) {
 	r, engine := begin(t, t.TempDir(), t.TempDir())
 	defer r.close()
 	engine.mode.Store("asks")
-	one := newTalk()
+	one := r.newTalk()
 	one.session = "session-1"
 	one.knows("asks")
 	in := make(chan engines.Event)

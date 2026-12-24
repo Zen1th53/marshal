@@ -30,6 +30,7 @@ func storeOfMemory(opened *project.Project) memory.Needs {
 func (r *root) needsOfMemory() memory.Needs {
 	n := storeOfMemory(r.opened)
 	n.Conversations = r.lastTalks
+	n.CopiedFrom = r.conversation.CopiedFrom
 	return n
 }
 

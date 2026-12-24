@@ -18,22 +18,34 @@ func (r *root) openMap() (*architecture.Project, error) {
 }
 
 // converse opens an engine session for one text about the map and closes it after
-// the reply.
+// the reply. What the opening tells, such as an installation, comes before the reply.
 func (r *root) converse(ctx context.Context, text string) (<-chan architecture.Event, func(question, choice string) error) {
-	start := r.startOrLeading()
-	s, failure := r.openSession(ctx, engines.Order{
-		Engine: start.Engine, Folder: r.opened.Folder, Model: start.Model, Effort: start.Effort,
-	}, false, nil)
-	if failure != nil {
-		out := make(chan architecture.Event, 1)
-		out <- architecture.Event{Kind: architecture.KindFailed, Text: failure.Text}
-		close(out)
-		return out, nil
-	}
-	out := make(chan architecture.Event)
+	out := make(chan architecture.Event, 16)
+	var s engines.Session // set before the first question can come
 	go func() {
 		defer close(out)
+		told := false
+		start := r.startOrLeading()
+		mode, failure := r.startModeOfWork(start.Engine)
+		if failure == nil {
+			s, failure = r.openSession(ctx, engines.Order{
+				Engine: start.Engine, Folder: r.opened.Folder, Model: start.Model, Effort: start.Effort, Mode: mode,
+			}, false, func(line string) {
+				select {
+				case out <- architecture.Event{Kind: architecture.KindProgress, Text: line}:
+					told = true
+				default: // nobody reads at the moment, and the opening must not wait
+				}
+			})
+		}
+		if failure != nil {
+			out <- architecture.Event{Kind: architecture.KindFailed, Text: failure.Text}
+			return
+		}
 		defer func() { _ = r.engines.Close(s) }()
+		if told { // the last line of the opening is no longer true
+			out <- architecture.Event{Kind: architecture.KindProgress}
+		}
 		for e := range r.engines.Send(ctx, s, engines.Message{Text: text}) {
 			out <- toMapEvent(e)
 		}

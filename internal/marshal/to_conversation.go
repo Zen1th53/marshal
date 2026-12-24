@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -35,10 +36,10 @@ func (r *root) needsOfConversation() conversation.Needs {
 func (r *root) engineOfConversation() conversation.Engine {
 	return conversation.Engine{
 		OpenTelling: func(ctx context.Context, c conversation.EngineChoice, say func(line string)) (conversation.Session, error) {
-			t := newTalk()
+			t := r.newTalk()
 			order := engines.Order{
 				Engine: c.Engine, Account: r.accountHere(c.Engine, c.Account), Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume,
-				Tools: r.toolServers(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake,
+				Tools: r.chatTools(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake,
 			}
 			s, failure := r.openSession(ctx, order, true, say)
 			if failure != nil && failure.Gone { // the engine has forgotten it, so it is told again what was said
@@ -49,8 +50,8 @@ func (r *root) engineOfConversation() conversation.Engine {
 				return nil, toFailure(failure)
 			}
 			t.session, t.resumed = s, order.Resume != ""
-			r.talks.opened(c.Conversation, c.Engine, s)
 			t.knows(cmp.Or(c.PermissionMode, r.engines.Modes(s).Now))
+			r.talks.opened(c.Conversation, c.Engine, t)
 			return t, nil
 		},
 		SetMode: func(ctx context.Context, s conversation.Session, mode string) error {
@@ -63,6 +64,9 @@ func (r *root) engineOfConversation() conversation.Engine {
 		},
 		Notes: func(s conversation.Session) []string {
 			notes := r.engines.Notes(s.(*talk).session)
+			if sentence := r.unreadChoices(); sentence != "" {
+				notes = append(slices.Clone(notes), sentence)
+			}
 			for _, sentence := range notes {
 				r.note("engine", sentence)
 			}

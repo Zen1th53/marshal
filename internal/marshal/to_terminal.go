@@ -11,6 +11,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/work"
 )
@@ -86,7 +87,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		},
 		News: func(ctx context.Context) <-chan terminal.News {
 			return relayUntil(ctx, r.conversation.Watch(ctx), func(n conversation.News) terminal.News {
-				return terminal.News{Conversation: n.Conversation, Kind: toTerminalNews[n.Kind]}
+				return terminal.News{Conversation: n.Conversation, Kind: toTerminalNews[n.Kind], Permission: n.PermissionMode}
 			})
 		},
 		Told:         r.told,
@@ -100,7 +101,19 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			}
 			return r.toTerminalState(s), nil
 		},
-		SignIn: r.signInOfTerminal,
+		SignIn: func(ctx context.Context, engine string) <-chan terminal.StepLine {
+			return r.signInOfTerminal(ctx, engine, r.accounts()[engine])
+		},
+		SignInAt: func(ctx context.Context, at terminal.SignInPlace) <-chan terminal.StepLine {
+			return r.signInOfTerminal(ctx, at.Engine, at.Account)
+		},
+		Elsewhere: func(context.Context) ([]terminal.Talk, []string, error) {
+			all, notes := r.elsewhere()
+			return convert(all, func(c project.EngineConversation) terminal.Talk {
+				return terminal.Talk{ID: earlierMark + c.ID, Title: c.Title, Engine: c.Engine, At: c.Time}
+			}), notes, nil
+		},
+		Copies: r.copiesOfTerminal(),
 		Computer: func(ctx context.Context) ([]terminal.Reading, error) {
 			now, err := r.computer.now(ctx)
 			return toTerminalReadings(now), err
@@ -207,7 +220,7 @@ func (r *root) toTerminalEngine(o offer) terminal.Engine {
 	if usual == "" && err == nil { // with an error it is not known, and a message then says so
 		usual = o.engine.Modes.Usual
 	}
-	out := terminal.Engine{ID: o.engine.Name, Name: o.engine.Title, Usual: o.models.Usual, UsualPermission: usual, WorkPermission: o.engine.Modes.Usual} // work begins without a mode
+	out := terminal.Engine{ID: o.engine.Name, Name: o.engine.Title, Usual: o.models.Usual, UsualPermission: usual, WorkPermission: usual}
 	out.Permissions = convert(o.engine.Modes.List, func(m engines.Mode) terminal.Permission { return terminal.Permission(m) })
 	out.Models = convert(o.models.List, func(m engines.Model) terminal.Model {
 		return terminal.Model{ID: m.ID, Name: m.Name, UsualEffort: m.UsualEffort,
@@ -240,6 +253,7 @@ var (
 		conversation.NewsAnswered: terminal.ReplyGoesOn,
 		conversation.NewsEnded:    terminal.ReplyEnded,
 		conversation.NewsWaiting:  terminal.QueueChanged,
+		conversation.NewsMode:     terminal.PermissionMoved,
 	}
 	toTerminalState = map[conversation.ActivityState]terminal.ActivityState{
 		conversation.ActivityStarted: terminal.ActivityStarted,
@@ -250,7 +264,8 @@ var (
 
 func toTerminalEvent(e conversation.Event) terminal.Event {
 	out := terminal.Event{Kind: toTerminalKind[e.Kind], Conversation: e.Conversation, Turn: e.Turn, Text: e.Text, On: e.On, Permission: e.PermissionMode,
-		Facts: toTerminalFacts(e.Facts), Stopped: e.Stopped, Used: e.Context.Used, Size: e.Context.Size, Button: toTerminalButton(e.Button)}
+		Facts: toTerminalFacts(e.Facts), Stopped: e.Stopped, Used: e.Context.Used, Size: e.Context.Size, Button: toTerminalButton(e.Button),
+		SignIn: (*terminal.SignInPlace)(e.SignIn)}
 	switch e.Kind {
 	case conversation.ActivityStep:
 		out.Title, out.State, out.Output = e.Activity.Title, toTerminalState[e.Activity.State], e.Activity.Output
@@ -266,7 +281,7 @@ func toTerminalEvent(e conversation.Event) terminal.Event {
 			out.Text, out.Files = e.Added.Text, convert(e.Added.Files, toTerminalFile)
 		}
 	case conversation.Asked:
-		out.Text = e.Question.Text
+		out.Text, out.Reason = e.Question.Text, e.Question.Reason
 		out.Choices = convert(e.Question.Choices, func(c conversation.Choice) terminal.QuestionChoice {
 			return terminal.QuestionChoice(c)
 		})
@@ -297,7 +312,7 @@ func toTerminalPast(t conversation.Turn) []terminal.Past {
 	if running {
 		return []terminal.Past{asked}
 	}
-	reply := terminal.Past{Turn: t.ID, CutOff: t.CutOff, At: t.Facts.Sent.Add(t.Facts.Duration), Failure: t.Failure, Button: toTerminalButton(t.Button),
+	reply := terminal.Past{Turn: t.ID, CutOff: t.CutOff, At: t.Facts.Sent.Add(t.Facts.Duration), Failure: t.Failure, Button: toTerminalButton(t.Button), SignIn: (*terminal.SignInPlace)(t.SignIn),
 		Notes: t.Notes, Stopped: t.State == conversation.TurnStopped, Pieces: convert(t.Reply, toTerminalPiece)}
 	if t.State != conversation.TurnFailed {
 		reply.Facts = toTerminalFacts(t.Facts)
@@ -314,7 +329,7 @@ func toTerminalPiece(p conversation.Part) terminal.PastPiece {
 		out.Added = &terminal.Message{Text: p.Added.Text, Files: convert(p.Added.Files, toTerminalFile)}
 	}
 	if p.Question != nil {
-		out.Question = &terminal.PastQuestion{Text: p.Question.Text}
+		out.Question = &terminal.PastQuestion{Text: p.Question.Text, Reason: p.Question.Reason}
 		for _, c := range p.Question.Choices {
 			if c.ID == p.Question.Answer {
 				out.Question.Answer, out.Question.No = c.Label, c.No

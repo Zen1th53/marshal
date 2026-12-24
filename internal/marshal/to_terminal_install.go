@@ -8,14 +8,15 @@ import (
 )
 
 // installOfTerminal is what first use, updates and reports need in the terminal
-// window, answered by the install branch. OpenFolder stays empty: no branch offers the
-// change to another project while Marshal runs.
+// window, answered by the install branch.
 func (r *root) installOfTerminal() terminal.Install {
 	return terminal.Install{
 		Version: version,
 		FirstUse: func(ctx context.Context) []terminal.Check {
 			return convert(r.install.FirstUse(ctx, r.opened.Folder), toTerminalCheck)
 		},
+		SaveGitName:   r.work.SaveIdentity,
+		OpenFolder:    func(_ context.Context, folder string) error { return r.openFolder(folder) },
 		LookForUpdate: func(ctx context.Context) terminal.Update { return terminal.Update(r.install.LookForUpdate(ctx)) },
 		NewVersion:    func(ctx context.Context) terminal.Update { return terminal.Update(r.install.NewVersion(ctx)) },
 		InstallUpdate: func(ctx context.Context, version string) <-chan terminal.UpdateLine {

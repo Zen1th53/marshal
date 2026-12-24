@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -31,13 +32,15 @@ type root struct {
 	end      context.CancelFunc
 	beside   sync.WaitGroup // what is done beside the turns, and ends with life
 	marks    sync.Mutex     // one look at the user's folder at a time
+	underWay atomic.Int32   // how many plans, builds, map drawings and the like run; see noted
+	again    chan after     // what is to be done for the next start; see again.go
 }
 
 // open opens the project in folder, connects the branches and serves the Web
 // window. state is where everything is kept, or empty for the project branch's
 // own place.
 func open(h *heads, folder, state string, port int) (*root, error) {
-	r := &root{heads: h, computer: computer{there: make(chan struct{})}}
+	r := &root{heads: h, talks: newTalks(), again: make(chan after, 1), computer: computer{there: make(chan struct{})}}
 	r.life, r.end = context.WithCancel(context.Background())
 	if state != "" {
 		h.project.KeepIn(state)
@@ -63,6 +66,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	h.install.Connect(r.needsOfInstall())
 	h.conversation.Connect(r.needsOfConversation())
 	r.followTurns()
+	r.beside.Go(r.followModes)
 	r.before.over = make(chan struct{})
 	go r.readEarlier() // it can take a while, and only the windows' notices wait for it
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {

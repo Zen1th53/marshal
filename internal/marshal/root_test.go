@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -170,6 +171,7 @@ func alone(t *testing.T) (programs string) {
 	programs = t.TempDir()
 	t.Setenv("PATH", programs)
 	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "1")
+	t.Setenv("MARSHAL_PLAYED_ENGINE", "")
 	for _, home := range []string{"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME"} {
 		t.Setenv(home, t.TempDir())
 	}
@@ -413,7 +415,7 @@ func TestSavedOverARestart(t *testing.T) {
 		t.Fatalf("not in the list: %+v", list)
 	}
 	lines, err := r.opened.LastLines(9)
-	if err != nil || len(lines) != 2 || lines[0].Text != "A turn with claude started." || !strings.HasPrefix(lines[1].Text, "The turn finished after ") {
+	if err != nil || len(lines) != 2 || lines[0].Text != "A turn with Claude Code started." || !strings.HasPrefix(lines[1].Text, "The turn finished after ") {
 		t.Fatalf("not in the journal: %+v %v", lines, err)
 	}
 	r.close()
@@ -569,7 +571,7 @@ func TestSettingsAndToolsReachTheEngine(t *testing.T) {
 		t.Fatalf("not what the terminal window begins with: %+v %v", choice, err)
 	}
 
-	if len(o.Tools) != 2 || o.Tools[0].Name != "marshal-memory" || o.Tools[1].Name != "marshal-lookup" {
+	if len(o.Tools) != 3 || o.Tools[0].Name != "marshal-memory" || o.Tools[1].Name != "marshal-lookup" || o.Tools[2].Name != "marshal-work" {
 		t.Fatalf("not the tool servers: %+v", o.Tools)
 	}
 	for _, variable := range o.Tools[0].Env {
@@ -598,6 +600,15 @@ func TestSettingsAndToolsReachTheEngine(t *testing.T) {
 	}
 	if got := ask(o.Tools[1], "tools/list", `{}`); !strings.Contains(got, "find_symbol") {
 		t.Fatalf("not the lookup tools: %s", got)
+	}
+	if got := ask(o.Tools[2], "tools/list", `{}`); !strings.Contains(got, "work_status") {
+		t.Fatalf("not the tools that order work: %s", got)
+	}
+	if got := ask(o.Tools[2], "tools/call", `{"name":"work_status","arguments":{}}`); strings.Contains(got, `"isError":true`) {
+		t.Fatalf("the chat cannot see the work: %s", got)
+	}
+	if of := r.workTools(folder); slices.ContainsFunc(of, func(s engines.ToolServer) bool { return s.Name == "marshal-work" }) {
+		t.Fatalf("a worker could order work: %+v", of)
 	}
 }
 

@@ -10,11 +10,11 @@ import (
 
 // inACopy are the places that go into a saved copy beside the records, which are the
 // conversations, the memory, the tasks and the runs. The index of the code is made anew
-// at any time and stays out.
-var inACopy = []string{"architecture/map", "architecture/inside"}
+// at any time and stays out. The last comparison and who builds a part are single files.
+var inACopy = []string{"architecture/map", "architecture/inside", "architecture/compared.json", "architecture/builders.json"}
 
 // copiesOfWeb is what the saved copies need in the Web window, answered by the project
-// branch. Restore stays empty: this program would go on writing what it still has open.
+// branch. Marshal starts anew to bring one back.
 func (r *root) copiesOfWeb() web.CopiesNeeds {
 	return web.CopiesNeeds{
 		List: func() ([]web.ProjectCopy, int, error) {
@@ -27,8 +27,9 @@ func (r *root) copiesOfWeb() web.CopiesNeeds {
 			_, err := r.opened.SaveCopy(inACopy...)
 			return err
 		},
-		Check:  r.opened.CheckCopy,
-		Remove: r.opened.RemoveCopy,
+		Check:   r.opened.CheckCopy,
+		Restore: func(id string) (string, error) { return startsAnew, r.restoreCopy(id) },
+		Remove:  r.opened.RemoveCopy,
 		Open: func(id string) (string, io.ReadCloser, error) {
 			all, _, _ := r.opened.Copies()
 			name := "project"

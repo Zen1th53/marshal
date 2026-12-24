@@ -3,6 +3,7 @@ package marshal
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/work"
@@ -76,6 +77,9 @@ func (r *root) workOfTerminal() terminal.Work {
 		GoOn: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
 			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
 		},
+		GoOnAt: func(ctx context.Context, run string, at time.Time) <-chan terminal.Event {
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, NotBefore: at}), toTerminalWorkEvent)
+		},
 		Mend: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
 			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
 		},
@@ -108,6 +112,55 @@ func (r *root) workOfTerminal() terminal.Work {
 		ReviewChanges: func(ctx context.Context, id string, c terminal.Choice) <-chan terminal.Event {
 			return relay(r.reviewOwn(ctx, id, fromTerminalChoice(c)), toTerminalWorkEvent)
 		},
+		Jobs: func() []terminal.WorkJob {
+			return convert(r.work.Jobs(), func(j work.Job) terminal.WorkJob {
+				out := terminal.WorkJob{ID: j.ID, What: j.What, Run: j.Run, Title: j.Title, Started: j.Started}
+				if j.Question != nil {
+					out.Asks = j.Question.ID
+				}
+				return out
+			})
+		},
+		Check: func(ctx context.Context, run string) <-chan terminal.Event {
+			return relay(r.check(ctx, run), toTerminalWorkEvent)
+		},
+		LastCheck: func() (*terminal.TestRun, error) {
+			c, err := r.work.LastCheck()
+			return toTerminalCheckRun(c), err
+		},
+		CheckCommand: r.work.CheckCommand,
+		Goal: func() (terminal.Goal, error) {
+			g, err := r.work.Goal()
+			return terminal.Goal{Orders: g.Orders, Requirements: g.Requirements, Design: g.Design, Review: toTerminalReview(g.Review)}, err
+		},
+		SaveNotes:  r.work.SaveNotes,
+		ForgetGoal: r.work.ForgetGoal,
+		Design: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
+			return relay(r.design(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c),
+				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}), toTerminalWorkEvent)
+		},
+		ReviewPlan: func(ctx context.Context, c terminal.Choice) <-chan terminal.Event {
+			return relay(r.reviewPlan(ctx, fromTerminalChoice(c)), toTerminalWorkEvent)
+		},
+		Leftovers: func(ctx context.Context) ([]terminal.Leftover, error) {
+			all, err := r.work.Leftovers(ctx)
+			return convert(all, func(l work.Leftover) terminal.Leftover {
+				return terminal.Leftover{ID: l.ID, Title: l.Title, State: toTerminalRunState[l.State], Ended: l.Ended, Folder: l.Folder, Size: l.Size,
+					Branch: l.Branch, Merged: l.Merged, Commits: l.Commits}
+			}), err
+		},
+		RemoveLeftovers: func(ctx context.Context, ids []string, branches, lose bool) (terminal.Removed, error) {
+			gone, err := r.work.RemoveLeftovers(ctx, ids, branches, lose)
+			return terminal.Removed(gone), err
+		},
+		Branches: func(ctx context.Context) ([]terminal.Branch, error) {
+			all, err := r.work.Branches(ctx)
+			return convert(all, func(b work.Branch) terminal.Branch { return terminal.Branch(b) }), err
+		},
+		Bring: func(ctx context.Context, branch string) error {
+			_, err := r.work.Bring(ctx, branch)
+			return err
+		},
 		StopJob:   r.work.Stop,
 		AnswerJob: r.work.Answer,
 	}
@@ -130,17 +183,33 @@ func toTerminalRun(k work.Run) terminal.Run {
 		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Next != "", Warning: k.Waits,
 		Mode: terminal.Permission{ID: k.Mode.ID, Name: k.Mode.Name}, ReviewWhy: k.ReviewWhy,
 	}
-	if c := k.Check; c != nil {
-		out.Check = &terminal.TestRun{Command: c.Command, State: string(c.State), Why: c.Why, Output: c.Output, At: c.At, Took: c.Took}
-	}
+	out.Check, out.Review, out.Limit = toTerminalCheckRun(k.Check), toTerminalReview(k.Review), toTerminalLimit(k.Limit)
 	if k.Silent {
 		out.Warning = "It has said nothing for a long time."
 	}
-	if k.Review != nil {
-		out.Review = &terminal.Review{Engine: k.Review.Engine, Model: k.Review.Model, At: k.Review.At,
-			Findings: convert(k.Review.Findings, func(f work.Finding) terminal.Finding { return terminal.Finding(f) })}
-	}
 	return out
+}
+
+func toTerminalLimit(l *work.Limit) *terminal.UsedUp {
+	if l == nil {
+		return nil
+	}
+	return &terminal.UsedUp{Until: l.Until, Engine: l.Engine, Model: l.Model}
+}
+
+func toTerminalCheckRun(c *work.Check) *terminal.TestRun {
+	if c == nil {
+		return nil
+	}
+	return &terminal.TestRun{Command: c.Command, State: string(c.State), Why: c.Why, Output: c.Output, At: c.At, Took: c.Took}
+}
+
+func toTerminalReview(v *work.Review) *terminal.Review {
+	if v == nil {
+		return nil
+	}
+	return &terminal.Review{Engine: v.Engine, Model: v.Model, At: v.At,
+		Findings: convert(v.Findings, func(f work.Finding) terminal.Finding { return terminal.Finding(f) })}
 }
 
 func fromTerminalChoice(c terminal.Choice) work.EngineChoice {
@@ -155,7 +224,7 @@ func toTerminalWorkButton(b *work.Button) *terminal.Button {
 }
 
 func toTerminalWorkEvent(e work.Event) terminal.Event {
-	out := terminal.Event{Kind: toTerminalWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, Button: toTerminalWorkButton(e.Button),
+	out := terminal.Event{Kind: toTerminalWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, Button: toTerminalWorkButton(e.Button), Limit: toTerminalLimit(e.Limit),
 		Facts: terminal.Facts{Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: int(e.Facts.TokensIn), TokensOut: int(e.Facts.TokensOut), Took: e.Facts.Duration}}
 	switch e.Kind {
 	case work.ModeIs:
@@ -163,12 +232,12 @@ func toTerminalWorkEvent(e work.Event) terminal.Event {
 	case work.ActivityStep:
 		out.Title, out.State, out.Output = e.Activity.Title, toTerminalWorkState[e.Activity.State], e.Activity.Output
 		out.Took = e.Activity.Took
-	case work.ToDo:
+	case work.ToDo, work.Helpers:
 		out.Steps = convert(e.Steps, func(s work.Step) terminal.ToDoStep {
 			return terminal.ToDoStep{Text: s.Title, State: toTerminalWorkState[s.State]} // one that waits has none
 		})
 	case work.Asked:
-		out.QuestionID, out.Text = e.Question.ID, e.Question.Text
+		out.QuestionID, out.Text, out.Reason = e.Question.ID, e.Question.Text, e.Question.Reason
 		out.Choices = convert(e.Question.Choices, func(c work.Choice) terminal.QuestionChoice {
 			return terminal.QuestionChoice(c)
 		})
@@ -193,6 +262,7 @@ var (
 		work.Progress:     terminal.Progress,
 		work.ModeIs:       terminal.PermissionChanged,
 		work.ToDo:         terminal.ToDo,
+		work.Helpers:      terminal.Helpers,
 		work.Finished:     terminal.Finished,
 		work.Failed:       terminal.Failed,
 	}

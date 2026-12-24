@@ -130,6 +130,31 @@ func TestBuildAndMergeAreLogged(t *testing.T) {
 	}
 }
 
+// When Git knows no name, the page has a button for it, and what is typed there is kept
+// for this repository. This test starts git, and only git, as the one above does.
+func TestGitNameIsAsked(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("there is no git here")
+	}
+	folder := t.TempDir()
+	r, _ := begin(t, folder, t.TempDir())
+	defer r.close()
+	repository(t, git, folder)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	p := visit(t, r)
+	p.do("install", "check", map[string]any{})
+	p.until("the button for the name", rawHas(`"step":"git-identity"`))
+	p.do("install", "identity", map[string]any{"name": "Test Person", "email": "person@example.org"})
+	p.until("the page without it", func(f frame) bool { return !rawHas(`"step":"git-identity"`)(f) && rawHas(`"checking":false`)(f) })
+	cmd := exec.Command(git, "config", "--local", "user.name")
+	cmd.Dir = folder
+	if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != "Test Person" {
+		t.Fatalf("not kept: %q %v", out, err)
+	}
+}
+
 // repository makes the folder a project with one commit.
 func repository(t *testing.T, git, folder string) {
 	t.Helper()
@@ -152,11 +177,15 @@ func repository(t *testing.T, git, folder string) {
 
 // What the root writes for the windows in words of its own.
 func TestWords(t *testing.T) {
+	toolTitle := newHeads().toolTitle
 	if got := toolTitle("marshal-memory", "memory_remember", []byte(`{"title":"Schedule"}`)); got != "Remember: Schedule" {
 		t.Errorf("not the title of a memory tool: %q", got)
 	}
 	if got := toolTitle("marshal-lookup", "project_overview", nil); got != "Look over the project" {
 		t.Errorf("not the title of a lookup tool: %q", got)
+	}
+	if got := toolTitle("marshal-work", "work_build", nil); got != "Start a worker" {
+		t.Errorf("not the title of a work tool: %q", got)
 	}
 	if got := toolTitle("other", "memory_remember", nil); got != "" {
 		t.Errorf("a title for a tool without one: %q", got)

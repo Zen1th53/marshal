@@ -68,7 +68,8 @@ func (s stepping) Send(ctx context.Context, to engines.Session, m engines.Messag
 			out <- engines.Event{Kind: engines.KindTodo, Todo: []engines.TodoStep{{Text: "Look", State: engines.Done}, {Text: "Change", State: engines.Waiting}}}
 			out <- engines.Event{Kind: engines.KindRetry, Retry: "The service is busy. It tries again."}
 			<-s.goOn
-			out <- engines.Event{Kind: engines.KindQuiet, Quiet: engines.Quiet{Activity: "1", Title: "make all", For: time.Minute}}
+			out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: "1", Title: "make all", State: engines.Started}}
+			out <- engines.Event{Kind: engines.KindQuiet, Quiet: engines.Quiet{Activity: "1", Title: "make all", For: 2 * time.Minute}}
 			<-s.goOn
 		}
 		for e := range s.playedEngine.Send(ctx, to, m) {
@@ -86,12 +87,12 @@ func TestStepsDoNotEndTheReply(t *testing.T) {
 	defer r.close()
 	p, f := startPage(t, r)
 	p.say(f, "Begin")
-	p.until("why it tries again", rawHas("The service is busy. It tries again."))
+	p.until("the list and why it tries again", rawHas("The service is busy. It tries again.", `"Change"`))
 	engine.goOn <- struct{}{}
-	p.until("the quiet command", rawHas("It has printed nothing for a while: make all"))
+	p.until("the quiet command", rawHas("This command has printed nothing for", "make all"))
 	engine.goOn <- struct{}{}
 	f = p.until("the reply", complete)
-	if said(f) != "All done." || strings.Contains(f.raw, "It has printed nothing") || strings.Contains(f.raw, "It tries again") {
+	if said(f) != "All done." || strings.Contains(f.raw, "has printed nothing") || strings.Contains(f.raw, "It tries again") {
 		t.Fatalf("not only the reply: %+v", f.Thread)
 	}
 
@@ -156,7 +157,7 @@ func TestGoingBackMakesACopy(t *testing.T) {
 	p.say(f, "Another way")
 	p.until("the reply in the copy", ended(2))
 	m := next(t, engine.got)
-	if _, own, there := strings.Cut(m.Text, "What was said so far"); !there || !strings.Contains(own, "The first matter") || strings.Contains(own, "The second matter") {
+	if _, own, there := strings.Cut(m.Text, "What was said so far"); !there || !strings.Contains(own, "The first matter") || strings.Contains(m.Text, "The second matter") {
 		t.Fatalf("the engine of the copy is not told what stood before: %q", m.Text)
 	}
 }
@@ -174,7 +175,7 @@ func TestSavedCopies(t *testing.T) {
 	if err != nil || unreadable != 0 || len(all) != 1 || !all[0].Same || all[0].Size == 0 {
 		t.Fatalf("not one copy: %+v %d %v", all, unreadable, err)
 	}
-	p.until("the copy on the page, without a way to bring it back", rawHas(all[0].ID, `"restore":false`))
+	p.until("the copy on the page, with a way to bring it back", rawHas(all[0].ID, `"restore":true`))
 	p.do("copies", "check", map[string]any{"id": all[0].ID})
 	file := p.get("/api/places/copies?what=file&id=" + url.QueryEscape(all[0].ID))
 	if int64(len(file)) != all[0].Size {

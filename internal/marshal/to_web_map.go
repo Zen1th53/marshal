@@ -159,12 +159,13 @@ var toWebMapKind = map[architecture.Kind]string{
 	architecture.KindQuestion: web.MapAsked,
 	architecture.KindFinished: web.MapFinished,
 	architecture.KindFailed:   web.MapFailed,
+	architecture.KindProgress: web.MapProgress,
 }
 
 func toWebMapEvent(e architecture.Event) web.MapEvent {
 	return web.MapEvent{
 		Kind: toWebMapKind[e.Kind], Text: e.Text, On: e.Thinking.On, Activity: web.MapActivity(e.Activity),
 		Question: web.MapQuestion{ID: e.Question.ID, Text: e.Question.Text,
-			Choices: convert(e.Question.Choices, func(c architecture.Choice) web.MapChoice { return web.MapChoice{ID: c.ID, Label: c.Label} })},
+			Choices: convert(e.Question.Choices, func(c architecture.Choice) web.MapChoice { return web.MapChoice(c) })},
 	}
 }
