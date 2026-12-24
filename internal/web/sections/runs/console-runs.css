@@ -142,7 +142,7 @@
   /* A section has buttons up to its right edge, so it gives up the width. */
   #console-shell:has(.console-runs:not([hidden], .cr-ghost)) :is(#console-tasks, #console-section, #console-settings, #console-health, #console-logs, #console-map) { margin-right: 360px; }
   /* The column itself stays, so that the tools in the corner keep their corner. */
-  #console-shell :is(.console-column > :not(#console-thread, .console-earlier), .ct-viewport, .ct-jump, #console-composer, #console-feedback, #console-auto-dock, #console-offline) { translate: var(--aside) 0; }
+  #console-shell :is(.console-column > :not(#console-thread, .console-earlier), .ct-viewport, .ct-jump, #console-composer, #console-feedback, #console-offline) { translate: var(--aside) 0; }
 }
 @media (min-width: 641px) and (max-width: 1140px) { .console-runs { width: min(420px, 100%); box-shadow: var(--float); } }
 @keyframes cr-rise { from { opacity: 0; transform: translateY(16px); } }
@@ -152,7 +152,7 @@
   .console-runs:not(.cr-ghost) { animation: cr-rise var(--motion-panel) var(--motion-arrive); }
   @media (min-width: 641px) {
     .console-runs:not(.cr-ghost) { animation: cr-slide 240ms var(--motion-arrive); }
-    #console-shell :is(.console-column > :not(#console-thread, .console-earlier), .ct-viewport, .ct-jump, #console-composer, #console-feedback, #console-auto-dock) { transition: translate 240ms var(--motion-arrive); }
+    #console-shell :is(.console-column > :not(#console-thread, .console-earlier), .ct-viewport, .ct-jump, #console-composer, #console-feedback) { transition: translate 240ms var(--motion-arrive); }
   }
 }
 

@@ -214,22 +214,13 @@ export function mountConsoleArchitecture(slots, component, controller) {
   // Puts a place of the map into the message box and goes there. The owner adds
   // the words and sends it. text is the whole of it, label its short name.
   function ask({label, text}) {
-    const doc = slots.map.ownerDocument, box = dock();
+    const box = dock();
     if (!takesWords()) return;
     map.leave?.();
     // The box is hidden under this view. Opening the conversation can end this
     // instance, so nothing of it is used from here on.
     takeWords();
     if (box.hidden) return;
-    const seen = field => !!field && !field.disabled && (typeof field.getClientRects !== "function" || field.getClientRects().length > 0);
-    const note = doc.getElementById("console-auto-dock")?.querySelector("textarea");
-    if (!seen(box.querySelector("textarea")) && seen(note)) {
-      // During a goal in Auto this field stands in for the message box.
-      note.value = note.value.trim() ? note.value.trimEnd() + "\n\n" + text : text;
-      note.dispatchEvent(new Event("input", {bubbles: true}));
-      note.focus();
-      return;
-    }
     box.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text, label: "Architecture: " + label}}));
   }
 

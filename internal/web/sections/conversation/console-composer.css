@@ -270,7 +270,6 @@
 #console-shell:has(.cp-dialog[open]) .cp-said { visibility:hidden; }
 /* The messages that wait, next to the box. */
 #console-composer > .console-delivery { max-height:35dvh; overflow:auto; }
-#console-shell:has(#console-auto > .console-auto:not([hidden])) #console-composer :is(.cp-above,.cp-bar,.cc-tools) { display:none; }
 
 /* How full the conversation is: a small ring beside the button. */
 #console-shell .cc-context {

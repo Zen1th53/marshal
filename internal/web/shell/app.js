@@ -17,10 +17,8 @@
   var tokenKey = "marshal-board-session";
   var linkSecret = null, token = null;
   try { linkSecret = new URLSearchParams(location.search).get("t"); } catch (e) { linkSecret = null; }
-  var reviewHandoff = linkSecret && location.hash.indexOf("#architecture/r=") === 0 ? location.hash : "";
   if (linkSecret) {
-    // Marshal's own link to the architecture opens the Console's view of it.
-    try { history.replaceState(null, "", "/" + (reviewHandoff || location.hash === "#architecture" ? "#console/architecture" : location.hash)); } catch (e) { /* keep going */ }
+    try { history.replaceState(null, "", "/" + location.hash); } catch (e) { /* keep going */ }
   } else {
     try { token = sessionStorage.getItem(tokenKey); } catch (e) { token = null; }
   }
@@ -35,12 +33,10 @@
       feedback("", "");
     }
     disposeConsoleFirst();
-    disposeConsoleAuto();
     disposeConsoleRuns();
     disposeConsoleAttention();
     disposeConsoleConversation();
     disposeConsoleArchitecture();
-    arvHanded = "";
     cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
     disconnected("This session has expired.");
@@ -71,8 +67,6 @@
     if (!linkSecret) { next(); return; }
     var opened = linkSecret;
     linkSecret = null;
-    var handoff = reviewHandoff;
-    reviewHandoff = "";
     fetch("/api/session", { method: "POST", headers: { "Authorization": "Bearer " + opened }, cache: "no-store", credentials: "omit" })
       .then(function (r) {
         return r.json().catch(function () { return null; }).then(function (d) { return { ok: r.ok, d: d || {} }; });
@@ -81,8 +75,6 @@
         if (x.ok && x.d.session) {
           token = x.d.session;
           try { sessionStorage.setItem(tokenKey, token); } catch (e) { /* in memory only */ }
-          // The demo returns its fixed link secret without spending it.
-          if (token !== opened) arvHanded = decodeReviewHandoff(handoff);
           next();
           return;
         }
@@ -152,6 +144,12 @@
   var consoleDelivery, deliveryLoading;
   function conversationRequestID() { return crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2); }
   function conversationPause() { return new Promise(function (resolve) { setTimeout(resolve, 1000); }); }
+  function conversationPost(body) {
+    return boardFetch("/api/conversation", {
+      method: "POST", cache: "no-store", credentials: "omit", body: JSON.stringify(body),
+      headers: Object.assign({ "Content-Type": "application/json" }, auth())
+    }).then(function (r) { return r.json(); });
+  }
   function withDelivery(f) {
     if (consoleDelivery) return consoleDelivery.update(f);
     if (!f.conversation) return f;
@@ -164,17 +162,13 @@
       return f;
     }
     consoleDelivery = createConsoleDelivery($("console-thread"), {
-      post: function (body) {
-        return boardFetch("/api/conversation", {
-          method: "POST", cache: "no-store", credentials: "omit", body: JSON.stringify(body),
-          headers: Object.assign({ "Content-Type": "application/json" }, auth())
-        }).then(function (r) { return r.json(); });
-      },
+      post: conversationPost,
       id: conversationRequestID,
       again: conversationPause,
       begin: function () {
-        var cap = frame && frame.act && teamCapabilities(frame).find(function (c) { return c.op === "team/chat.new" && c.token; });
-        return cap && function () { return doNow(newWorkRequest(cap, {})); };
+        return frame && frame.act && function () {
+          return conversationPost({request: conversationRequestID(), action: "new"}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
+        };
       },
       redraw: function () { if ($("offline").hidden && frame) updateConsoleConversation(frame); }
     });
@@ -183,7 +177,7 @@
     return consoleDelivery.update(f);
   }
 
-  // The provider's commands, pickers and pictures, for the same conversations.
+  // The model window and the pictures, for the same conversations.
   var providerLoading;
   function loadConsoleProvider() {
     if (typeof createConsoleProvider === "function" || providerLoading) return;
@@ -205,7 +199,7 @@
     },
     post: function (body) { return providerFetch("/api/conversation/provider", "application/json", JSON.stringify(body)); },
     picture: function (id, request, file) {
-      return providerFetch("/api/conversation/picture?" + new URLSearchParams({ conversation: id, request: request }), file.type, file);
+      return providerFetch("/api/conversation/picture?" + new URLSearchParams({ conversation: id, request: request, name: file.name || "" }), file.type, file);
     },
     id: conversationRequestID,
     again: conversationPause
@@ -221,20 +215,6 @@
       else sessionStorage.removeItem(key);
     } catch (e) { /* Without storage the text is only in the box. */ }
     return text || "";
-  }
-  // An unsent note in Auto stays the same way, for the goal it was written for.
-  function autoNote(project, key, text) {
-    var name = project + "-auto";
-    if (text !== undefined) return consoleDraft(name, text && JSON.stringify([key, text]));
-    try {
-      var kept = JSON.parse(consoleDraft(name) || "[]");
-      return kept[0] === key ? kept[1] : "";
-    } catch (e) { return ""; }
-  }
-  function autoNoteSent(project, text) {
-    try {
-      if (JSON.parse(consoleDraft(project + "-auto") || "[]")[1] === text) consoleDraft(project + "-auto", "");
-    } catch (e) { /* Nothing of ours is kept there. */ }
   }
   // sayFromConsole is Home's own message box for a Console without a chat
   // launch to bind to. The Board's answer is the composer's.
@@ -272,24 +252,6 @@
 
   var consoleArchitecture, architectureModules, architectureLoading, architectureProject, architectureOwner;
   var architectureOpen = false, architectureOffline = false;
-
-  // Preserve the live frame when the browser supports state-preserving moves.
-  function moveReview(parent, before) {
-    var panel = $("ar-review");
-    if (parent.moveBefore) parent.moveBefore(panel, before);
-    else parent.insertBefore(panel, before);
-    // The frame may keep running through the move: tell it where it is now.
-    arvConsole = parent !== $("console-parked");
-    arvTheme($("ar-review-frame"));
-    arvRenderAccept();
-    arvTellMirror(arvAccept);
-  }
-  // Elsewhere a move loads an open review again, so there the Console takes the
-  // panel only when its own Architecture view is opened.
-  function takeReview() {
-    var host = consoleArchitecture && consoleArchitecture.reviewHost;
-    if (host && $("ar-review").parentNode !== host && (host.moveBefore || architectureOpen)) moveReview(host, null);
-  }
 
   // The optional views by their place in architectureModules. One that did not
   // load is asked for again after a pause, under a new address: a browser may
@@ -360,14 +322,9 @@
       consoleTasks = null;
       $("console-tasks").hidden = true;
     }
-    if (architectureOpen) {
-      closeCommandPreview();
-      if (arvFullOn) arvFull(false);
-    }
-    if (open || logs || tasks || health || settings || own) closeAutoPreview();
+    if (architectureOpen) closeCommandPreview();
     taskView = tasks;
     architectureOpen = open;
-    if (open) takeReview();
     logsOpen = logs;
     $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks || !!health || settings || !!own;
   }
@@ -383,9 +340,6 @@
   function openAskedView(f, saved) {
     var asked = viewAsked, name = asked.name;
     viewAsked = null;
-    // A link can come before the review it is for. The waiting card, with its
-    // reason and its buttons, is in the conversation.
-    if (asked.fromLink && name === "architecture" && f.decision && f.decision.kind === "architecture" && !f.review && !arvHanded) return;
     var module = {logs: 2, tasks: 3, reviews: 3, limits: 4, host: 4, settings: 5}[name];
     if (module && !architectureModules[module] || name === "logs" && !consoleLogs) {
       feedback("bad", "This view could not be loaded. Reload the page to try again.");
@@ -408,7 +362,6 @@
       consoleLogs.dispose();
       consoleLogs = null;
     }
-    if ($("ar-review").parentNode === consoleArchitecture.reviewHost) moveReview($("console-parked"), null);
     consoleArchitecture.dispose();
     consoleArchitecture = null;
     architectureOffline = false;
@@ -421,7 +374,7 @@
     // Adapters can echo the same outcome asynchronously after a receipt.
     // Keep their distinct inline guidance, but announce matching text once.
     if (typeof MutationObserver !== "undefined") {
-      var sources = [$("console-attention"), $("console-auto"), $("console-auto-dock"), $("console-composer")].filter(Boolean);
+      var sources = [$("console-attention"), $("console-composer")];
       var echoes = new WeakMap();
       function reconcile() {
         var failure = $("command-failure").textContent;
@@ -436,7 +389,7 @@
           messages.add(line.textContent);
         });
         sources.forEach(function (source) {
-          source.querySelectorAll(".ca-status, .ca-outcome, .auto-feedback, .cf-status, .cc-feedback, .console-functions > [role=status]").forEach(function (line) {
+          source.querySelectorAll(".ca-status, .ca-outcome, .cf-status, .cc-feedback, .console-functions > [role=status]").forEach(function (line) {
             var text = line.textContent;
             // Dismissal or fading must not reveal the old echo again.
             if (text && messages.has(text)) echoes.set(line, text);
@@ -465,7 +418,6 @@
       try { history.replaceState({consoleView: route.view, asked: true}, "", route.view === "chat" ? "#console" : location.hash); } catch (e) { /* the address stays */ }
     }
     $("console-shell").hidden = false;
-    if (arvFullOn) arvFull(false);
     if (!frame) document.title = "Marshal";
     if (frame) render(frame);
     else renderConsole(null);
@@ -473,14 +425,6 @@
   }
 
   // ---- the frame's words ---------------------------------------------------
-
-  function webHint(text) {
-    return String(text || "")
-      .replace(/No engine is your Marshal yet\. Marshal takes[^;]*; `?\/marshal model <name>`? chooses one yourself\./g, "No engine is your Marshal yet. Choose one in Settings, under The Marshal.")
-      .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "No engine is your Marshal yet. Choose one in Settings, under The Marshal.")
-      .replace(/`?(\/provider use) <name>`?/gi, "$1 and a provider name")
-      .replace(/\bMARSHAL cannot check it from here: type \/provider check (\S+?)[,.]? then retry the task\./gi, "MARSHAL could not check it. Retry the task and it is checked again.");
-  }
 
   // merged counts the task rows when the frame has them, else the plan's.
   function merged(f) { return f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : f.plan.done; }
@@ -543,7 +487,7 @@
 
   function runPausedCard(f, label) {
     if (!sameCardBinding(frame, cardBinding(f))) {
-      reportCardRefusal("stale-card", cardChanged);
+      reportCardRefusal(cardChanged);
       return refresh();
     }
     var revision = f.paused.kind === "final_check" ? f.paused.binding : f.act.card;
@@ -569,7 +513,6 @@
     function apply() {
       var value = preview || setting.value;
       document.documentElement.dataset.theme = value === "system" ? (system.matches ? "light" : "dark") : value;
-      arvTheme($("ar-review-frame"));
     }
     system.addEventListener("change", apply);
     function choose() {
@@ -824,7 +767,7 @@
     return f && f.settingsActions && f.settingsActions.console;
   }
 
-  // These classic scripts only declare factories. Load them once, then use
+  // These plain scripts only declare factories. Load them once, then use
   // the current route and frame even if either changed during the download.
   function loadConversationScript(src) {
     return new Promise(function (resolve, reject) {
@@ -850,7 +793,7 @@
     var host = $("console-runs"), button = $("console-open-runs");
     if (!host || !button || !token || conversationClosed) return;
     var mode = f?.top.workMode?.toLowerCase();
-    if (f?.top.chooseWorkMode || (mode !== "manual" && mode !== "auto")) {
+    if (mode !== "manual") {
       disposeConsoleRuns();
       return;
     }
@@ -890,7 +833,7 @@
           if (downAt) button.setAttribute("aria-disabled", "true");
         }
       });
-      button.textContent = mode === "manual" ? "Runs" : "Tasks";
+      button.textContent = "Runs";
       button.hidden = false;
     }
     button.removeAttribute("aria-disabled");
@@ -1133,8 +1076,8 @@
         // One operation on the open review, at the Board's address for it.
         reviewAct: (path, body) => boardFetch(path, {method: "POST", headers: Object.assign(auth(), {"Content-Type": "application/json"}), credentials: "omit", cache: "no-store",
           body: JSON.stringify(body)}).then(r => r.json().catch(() => ({})).then(d => ({ok: r.ok, code: r.status, d}))),
-        // One press, and the open review's Accept.
-        newWorkRequest, sendNow: sendCommandNow, review: {accept: arvPressAccept, unblock: arvPressUnblock},
+        // One press.
+        newWorkRequest, sendNow: sendCommandNow,
         previewSetting: function (body, button, applied) {
           if (active(button)) return previewSetting(body, button, applied);
         },
@@ -1161,7 +1104,6 @@
         goConsoleView(current);
       }
       consoleArchitecture = instance;
-      takeReview();
     }
     nav.hidden = false;
     if (architectureOffline) {
@@ -1193,7 +1135,6 @@
       (settingsOpen && $("console-settings").contains(document.activeElement));
     showConsoleView(current);
     renderConsole(frame);
-    renderReview(frame);
     if (returnFocus) $("console-views").querySelector('[aria-current="page"]')?.focus();
   }
   // The address names the section on screen, also when a button opened it.
@@ -1224,7 +1165,7 @@
   function updateConsoleViews(f, current) {
     // The navigation must mark the destination before Logs returns focus.
     var advanced = viewHere || undefined;
-    consoleArchitecture.update(f, {current, advanced, accept: arvAccept && Object.assign({}, arvAccept, {pending: arvAcceptPending})});
+    consoleArchitecture.update(f, {current, advanced});
     consoleLogs?.update(f, {current, advanced});
     if (healthView && !architectureOffline) updateConsoleHealth(f);
     if (settingsOpen) updateConsoleSettings(f);
@@ -1556,8 +1497,7 @@
   function focusConsoleHeading() {
     var slot = $("console-first");
     var heading = consoleFirst && !slot.hidden && slot.querySelector("h2");
-    var auto = consoleAuto && $("console-auto").querySelector("h2");
-    (heading || auto || $("console-lead")).focus();
+    (heading || $("console-lead")).focus();
   }
 
   function disposeConsoleFirst() {
@@ -1640,95 +1580,6 @@
     return consoleFirst.update(f, {active, downAt});
   }
 
-  var consoleAuto, autoModule, autoLoading, autoProject, autoOwner;
-  function autoPreview() {
-    var anchor = commandPreview?.anchor;
-    return anchor && (anchor === $("console-auto") || anchor === $("console-auto-dock"));
-  }
-  function closeAutoPreview() {
-    if (autoPreview()) {
-      closeCommandPreview();
-      feedback("", "");
-    }
-  }
-
-  function disposeConsoleAuto() {
-    if (!consoleAuto) return;
-    closeAutoPreview();
-    if (consoleAuto.dispose()) focusConsoleHeading();
-    consoleAuto = null;
-  }
-
-  function updateConsoleAuto(f) {
-    var slot = $("console-auto");
-    if (!slot || !token || conversationClosed) return;
-    var project = f?.settingsActions?.projectId;
-    var active = f?.console?.mode === "auto" && f.console.run && f.console.run !== "ready" && !f.top?.chooseWorkMode;
-    if (!active || (consoleAuto && (autoProject !== project || autoOwner !== !!f.act))) {
-      disposeConsoleAuto();
-      if (!active) return;
-    }
-    if (!autoModule) {
-      if (!autoLoading) {
-        autoLoading = import("/console-auto-adapter.js").then(function (module) {
-          autoModule = module;
-          updateConsoleAuto(frame);
-        }, function () {
-          if (token && !conversationClosed && frame?.console?.mode === "auto") {
-            feedback("bad", "Could not load Auto progress. Reload the page to try again.");
-          }
-        });
-      }
-      return;
-    }
-    if (!consoleAuto) {
-      autoProject = project;
-      autoOwner = !!f.act;
-      consoleAuto = autoModule.mountConsoleAutoAdapter(slot, {
-        newWorkRequest, newSettingRequest, decide, runPausedCard, feedback,
-        draft: (key, text) => autoNote(project, key, text),
-        previewSetting: function (body, trigger, clearDraft) {
-          var runs = consoleRuns, sent = clearDraft && function () {
-            clearDraft();
-            runs?.sent();
-          };
-          // A message goes at once; every other command is asked about first.
-          return body.op === "run/chat.send" ? sendCommandNow(body, trigger, sent) : previewSetting(body, trigger, sent);
-        },
-        act: async function (body, label) {
-          var runs = consoleRuns;
-          var accepted = await act(body, label);
-          if (accepted && body.action === "say") runs?.sent();
-          return accepted;
-        },
-        navigate: h => { location.hash = h; }, reviewHanded: () => !!arvHanded
-      });
-    }
-    if (downAt) closeAutoPreview();
-    // A frame may withdraw the action while its preview reply is in flight,
-    // before checkCommandPreview has a panel to reconcile.
-    if (autoPreview() && !commandCapability(commandPreview.body)?.token) {
-      closeCommandPreview();
-      feedback("bad", "This action changed. Look it over and preview it again.");
-    }
-    var current = withoutEmptyAttention(f);
-    consoleAuto.update(current, {downAt, pending});
-
-    // Attention owns the live question, its keys and its confirmation.
-    // Offline it withdraws, leaving Auto's read-only details in place.
-    var kind = current.console.attention?.kind;
-    if (!downAt && $("console-attention") && (kind === "decision" || kind === "pause")) {
-      var card = slot.querySelector(".auto-card");
-      if (card && !card.hidden) {
-        card.hidden = true;
-        card.replaceChildren();
-      }
-      if (kind === "pause") {
-        var controls = slot.querySelector(".auto-actions");
-        if (controls?.firstChild) controls.replaceChildren();
-      }
-    }
-  }
 
   // Right after a step the frame can still name the owner while its own words
   // say that nothing waits. That is no card, heading or sign of waiting.
@@ -1770,10 +1621,7 @@
       if (!attentionLoading) {
         attentionLoading = import("/console-attention-adapter.js").then(function (module) {
           attentionModule = module;
-          if (frame && !conversationClosed) {
-            renderConsole(frame);
-            updateConsoleAuto(frame);
-          }
+          if (frame && !conversationClosed) renderConsole(frame);
           updateConsoleAttention(frame);
         }, function () {
           attentionFailed = true;
@@ -1874,7 +1722,7 @@
   // knows it.
   function consoleWhy(f) {
     var n = f.nowLine || {}, run = f.console && f.console.run;
-    if (f.chat && f.chat.stage === "provider error" && f.chat.error) return "Planning cannot go on: " + sentence(webHint(f.chat.error));
+    if (f.chat && f.chat.stage === "provider error" && f.chat.error) return "Planning cannot go on: " + sentence(f.chat.error);
     if (run === "not-delivered" && n.notDelivered) return sentence(n.notDelivered) + (n.deliveryBranch ? " " + n.deliveryBranch + " was not changed." : "");
     if (n.stallWaiting) return sentence(n.stallWaiting);
     return "";
@@ -1883,37 +1731,17 @@
   // An empty conversation begins in the middle of the page. With the first
   // message the box travels to its place at the foot.
   var beginnings = ["Read this project and explain it", "Find the weakest part and fix it", "Plan the next feature with me"];
-  // A new project is asked for its work mode here, before anything is sent.
-  function consoleModes(starts, choice, locked) {
-    var values = choice.values.slice();
-    if (locked && !values.includes("auto")) values.push("auto");
-    values.forEach(function (value) {
-      var b = el("button", ""), closed = value === "auto" && locked;
-      b.type = "button";
-      b.append(el("b", "", cap(value)), " · ", closed ? "Soon" : value === "auto" ? "the Marshal guides the run" : "you start each step");
-      if (closed) {
-        b.setAttribute("aria-disabled", "true");
-        b.onclick = function () { feedback("wait", locked); };
-      } else b.onclick = function () { sendCommandNow(newSettingRequest(choice, value), b); };
-      starts.append(b);
-    });
-  }
-  // The work mode is asked for beside a card as well: only the box moves when
-  // the page begins.
-  function consoleStart(on, f, asks) {
+  // Only the box moves when the page begins.
+  function consoleStart(on, f) {
     var shell = $("console-shell"), box = $("console-composer"), starts = $("console-starts");
     if (!starts || !shell.toggleAttribute) return;
-    var choice = (on || asks) && f.top.chooseWorkMode && settingCapability(f, "work-mode");
-    var steps = choice ? [] : planningOffered(f), offers = on || !!choice;
-    if (offers && changed("console-starts", choice ? [choice.revision, choice.values, f.top.autoLocked] : ["begin"].concat(steps.map(stepBinding)))) {
-      clear(starts).setAttribute("aria-label", choice ? "Work mode" : "Ways to begin");
-      if (choice) consoleModes(starts, choice, f.top.autoLocked);
-      else {
-        consoleBeginnings(starts, box);
-        steps.forEach(function (step) { starts.append(stepButton(step)); });
-      }
+    var steps = planningOffered(f);
+    if (on && changed("console-starts", ["begin"].concat(steps.map(stepBinding)))) {
+      clear(starts);
+      consoleBeginnings(starts, box);
+      steps.forEach(function (step) { starts.append(stepButton(step)); });
     }
-    show("console-starts", offers);
+    show("console-starts", on);
     if (on === shell.hasAttribute("data-start")) return;
     var from = box.getBoundingClientRect().top;
     shell.toggleAttribute("data-start", on);
@@ -2094,12 +1922,12 @@
     show("console-lead", !first || choosing && !!f.console?.attention);
     var starting = !first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       consoleViewNow() === "chat";
-    consoleStart(starting, f, !!f && offline.hidden && !!f.top.chooseWorkMode && !choosing && consoleViewNow() === "chat");
+    consoleStart(starting, f);
     consoleSteps(calm, starting || !!first);
     var why = first || !f || !offline.hidden ? "" : consoleWhy(f);
     setText("console-why", why);
     show("console-why", !!why);
-    if (starting) lead = f.top.chooseWorkMode ? "How do you want to work?" : "What should Marshal build?";
+    if (starting) lead = "What should Marshal build?";
     if (!changed("console", [lead, project, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
     setText("console-project", project);
@@ -2118,288 +1946,6 @@
   document.addEventListener("input", function (e) {
     if (e.target.matches("input, textarea") || e.target.isContentEditable) dismissCommandFailure();
   }, true);
-
-  // ---- Architecture review frame -----------------------------------------------
-  var reviewAddress = /^http:\/\/127\.0\.0\.1:(\d{2,5})\/\?token=[0-9a-f]{64}$/;
-  var arvKey = "", arvAsking = null, arvHanded = "", arvRetry = null;
-  var arvAccept = null, arvAcceptPending = false;
-
-  function arvRenderAccept() {
-    var button = $("ar-review-accept");
-    var status = $("ar-review-accept-status");
-    if (!button || !status) return;
-    var unblock = $("ar-review-unblock");
-    // In the Console the review's own row holds Accept and what stops it.
-    button.hidden = !arvAccept || arvAccept.accepted || arvConsole;
-    status.hidden = arvConsole && !!arvAccept;
-    button.disabled = !arvAccept || arvAccept.blocked || arvAcceptPending;
-    button.textContent = arvAccept ? "Accept revision " + arvAccept.revision : "";
-    status.textContent = !arvAccept ? "" : arvAccept.accepted ? "Architecture accepted." :
-      arvAcceptPending ? "Accepting revision " + arvAccept.revision + "…" : arvAccept.reason;
-    unblock.hidden = button.hidden || !arvAccept.blocked || !arvAccept.fixLabel;
-    unblock.textContent = unblock.hidden ? "" : arvAccept.fixLabel;
-    unblock.onclick = function (event) { if (!unblock.hidden) arvPressUnblock(event); };
-    button.onclick = function (event) { if (!button.disabled && !button.hidden) arvPressAccept(event); };
-    // The Console's own map shows the same Accept.
-    if (arvConsole && architectureOpen && consoleArchitecture && frame) updateConsoleViews(frame, consoleViewNow());
-  }
-  function arvPressUnblock(event) {
-    var review = $("ar-review-frame");
-    if (!event.isTrusted || !review || !arvAccept || !arvAccept.blocked || !arvAccept.fixLabel) return;
-    review.contentWindow.postMessage({
-      type: "marshal-board-review-unblock",
-      version: arvAccept.version,
-      digest: arvAccept.digest,
-      reason: arvAccept.reason
-    }, review.reviewOrigin);
-    review.focus();
-  }
-  function arvPressAccept(event) {
-    var review = $("ar-review-frame");
-    if (!event.isTrusted || !review || !arvAccept || arvAccept.blocked || arvAccept.accepted || arvAcceptPending) return;
-    arvAcceptPending = true;
-    arvRenderAccept();
-    review.contentWindow.postMessage({
-      type: "marshal-board-review-accept",
-      version: arvAccept.version,
-      digest: arvAccept.digest
-    }, review.reviewOrigin);
-  }
-
-  // Set by moveReview: the review stands in the Console's Architecture view.
-  var arvConsole = false;
-
-  // The frame hides its own Accept only while the Board shows one it can press.
-  function arvTellMirror(shown) {
-    var review = $("ar-review-frame"), mirror = $("ar-review-accept");
-    if (!review || !review.contentWindow || !shown) return;
-    review.contentWindow.postMessage({
-      type: "marshal-board-review-accept-visible",
-      version: shown.version, digest: shown.digest,
-      visible: !!mirror && !mirror.hidden && !mirror.disabled,
-      mirror: !arvConsole
-    }, review.reviewOrigin);
-  }
-
-  function validReviewAddress(url) {
-    var match = typeof url === "string" && reviewAddress.exec(url);
-    return match && match[0] === url && Number(match[1]) >= 1 && Number(match[1]) <= 65535;
-  }
-
-  function decodeReviewHandoff(hash) {
-    var match = /^#architecture\/r=([A-Za-z0-9_-]+)$/.exec(hash);
-    if (!match) return "";
-    try {
-      var url = atob(match[1].replace(/-/g, "+").replace(/_/g, "/"));
-      if (validReviewAddress(url)) return url;
-    } catch (e) { /* malformed fragment */ }
-    return "";
-  }
-
-  function arvTheme(frameEl) {
-    if (!frameEl || !frameEl.contentWindow) return;
-    frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme, look: arvConsole ? "console" : "board" }, frameEl.reviewOrigin);
-  }
-
-  // Full screen: the review frame is never moved or reloaded; a class widens its
-  // viewport over the sidebar and header, so zoom, selection and typed text stay.
-  var arvFullOn = false, fullApiUsed = false;
-  function arvFullTell(frameEl) {
-    if (frameEl && frameEl.contentWindow) frameEl.contentWindow.postMessage({ type: "marshal-board-review-fullscreen-state", on: arvFullOn }, frameEl.reviewOrigin);
-  }
-  function arvFull(on) {
-    var viewport = $("ar-review-viewport"), frameEl = $("ar-review-frame");
-    if (on && !architectureOpen) {
-      arvFullTell(frameEl);
-      return;
-    }
-    on = !!on && !!frameEl;
-    if (on === arvFullOn) return;
-    arvFullOn = on;
-    // The frame is told first, so it can note its zoom and centre at the old size.
-    arvFullTell(frameEl);
-    var launcher = $("ar-review-full"), exit = $("ar-review-exit-full");
-    var active = document.activeElement;
-    viewport.classList.toggle("full", on);
-    document.body.classList.toggle("ar-full", on);
-    if (on && viewport.requestFullscreen && !document.fullscreenElement) viewport.requestFullscreen().catch(function () { /* The fixed layout already fills the window. */ });
-    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { /* Already out. */ });
-    if (on && active === launcher) exit.focus({ preventScroll: true });
-    else if (!on && active === exit) (launcher.getClientRects().length ? launcher : frameEl || launcher).focus({ preventScroll: true });
-    else if (on && frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
-  }
-  document.addEventListener("fullscreenchange", function () {
-    // A native request can complete after the user has already left the review.
-    if (!arvFullOn && document.fullscreenElement && document.fullscreenElement === $("ar-review-viewport") && document.exitFullscreen) {
-      document.exitFullscreen().catch(function () { /* Already out. */ });
-      return;
-    }
-    if (document.fullscreenElement) { fullApiUsed = true; return; }
-    if (fullApiUsed) { fullApiUsed = false; arvFull(false); }
-  });
-
-  window.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && arvFullOn && !e.defaultPrevented) {
-      e.preventDefault();
-      arvFull(false);
-      return;
-    }
-  });
-
-  window.addEventListener("message", function (event) {
-    var review = $("ar-review-frame"), data = event.data;
-    if (!review || event.source !== review.contentWindow || event.origin !== review.reviewOrigin || !data) return;
-    if (data.type === "marshal-board-review-accept-state") {
-      if (!Number.isSafeInteger(data.revision) || data.revision < 1 ||
-          !Number.isSafeInteger(data.version) || typeof data.digest !== "string" || typeof data.reason !== "string") return;
-      arvAccept = data.available ? data : null;
-      arvAcceptPending = data.pending === true;
-      arvRenderAccept();
-      arvTellMirror(data);
-      return;
-    }
-    if (data.type === "marshal-board-review-fullscreen") {
-      arvFull(data.on === true);
-      return;
-    }
-    if (data.type !== "marshal-board-review-height" || !Number.isFinite(data.height)) return;
-    var viewport = $("ar-review-viewport");
-    if (data.height > 0) viewport.style.setProperty("--review-height", Math.max(300, Math.min(1100, data.height + 2)) + "px");
-    else viewport.style.removeProperty("--review-height");
-  });
-
-  // The rules of the architecture under review, listed on the Accept screen:
-  // each is marked confirmed (it restates a memory record you confirmed, and
-  // binds), binding (the architecture's own rule; it restates no confirmed
-  // record) or suggested (it restates a memory record you have not confirmed,
-  // and does not bind until you confirm it).
-  var arvRulesBox = null;
-  function arvRules(rules) {
-    var box = arvRulesBox;
-    var list = Array.isArray(rules) ? rules.filter(function (r) { return r && r.text; }) : [];
-    if (!box) {
-      if (!list.length) return;
-      // Built here, under the review's note and above its frame.
-      box = arvRulesBox = el("details", "ar-review-rules");
-      var note = $("ar-review-note");
-      note.parentNode.insertBefore(box, note.nextSibling);
-    }
-    clear(box);
-    box.hidden = !list.length;
-    if (!list.length) return;
-    var suggested = list.filter(function (r) { return r.status === "suggested"; }).length;
-    var confirmed = list.filter(function (r) { return r.status === "confirmed"; }).length;
-    var binding = list.length - suggested - confirmed;
-    var counts = [];
-    if (confirmed) counts.push(confirmed + " confirmed");
-    if (binding) counts.push(binding + " binding");
-    if (suggested) counts.push(suggested + " suggested (not confirmed)");
-    box.appendChild(el("summary", "", "Rules of this architecture: " + counts.join(", ")));
-    // A suggested rule needs the owner's eye before Accept: show the list.
-    box.open = suggested > 0;
-    var ul = el("ul", "plain");
-    list.forEach(function (r) {
-      var isSuggested = r.status === "suggested";
-      var li = el("li");
-      // Only a rule that restates a record you confirmed is "Confirmed".
-      var isConfirmed = r.status === "confirmed";
-      li.appendChild(el("strong", isSuggested ? "tone-warn" : isConfirmed ? "tone-ok" : "", isSuggested ? "Suggested (not confirmed)" : isConfirmed ? "Confirmed" : "Binding"));
-      li.appendChild(document.createTextNode(" " + r.text));
-      if (isSuggested) li.appendChild(el("small", "muted", " It does not bind until you confirm its memory record in Memory."));
-      ul.appendChild(li);
-    });
-    box.appendChild(ul);
-  }
-
-  function arvShow(url, note) {
-    var viewport = $("ar-review-viewport");
-    var old = $("ar-review-frame");
-    arvAccept = null;
-    arvAcceptPending = false;
-    arvRenderAccept();
-    // The rules belong to the review that was shown: a new one lists its own.
-    arvRules(null);
-    if (!url) arvFull(false);
-    if (old) old.remove();
-    viewport.style?.removeProperty?.("--review-height");
-    show("ar-review-without", false);
-    show("ar-review-viewport", !!url);
-    show("ar-review-full", !!url);
-    show("ar-review-skip", !!url);
-    show("ar-review-loading", !!url);
-    if (url) {
-      // A fresh frame gives each navigation its own load event.
-      var frameEl = $("ar-review-template").content.firstElementChild.cloneNode();
-      frameEl.reviewOrigin = url.slice(0, url.indexOf("/?"));
-      frameEl.setAttribute("data-loading", "");
-      frameEl.addEventListener("load", function () {
-        if (frameEl.parentNode !== viewport) return;
-        frameEl.removeAttribute("data-loading");
-        show("ar-review-loading", false);
-        arvTheme(frameEl);
-        arvFullTell(frameEl);
-      }, { once: true });
-      frameEl.setAttribute("src", url + "&layout=classic&boardOrigin=" + encodeURIComponent(location.origin));
-      viewport.appendChild(frameEl);
-    }
-    show("ar-review", !!url);
-    setText("ar-review-note", note || "");
-    $("ar-review-note").className = note === "Review, comment and accept here." ? "muted plain" : "muted";
-    // Keep the Accept control and its status in view above the diagram.
-    var panel = $("ar-review");
-    if (url && panel.scrollIntoView) panel.scrollIntoView({ block: "start" });
-  }
-
-  function viewingArchitecture() {
-    return architectureOpen;
-  }
-
-  function renderReview(f) {
-    clearTimeout(arvRetry);
-    if (downAt) return;
-    var r = f.review;
-    if (r) arvHanded = "";
-    var key = r ? r.key : arvHanded ? "handed" : "";
-    var looking = viewingArchitecture();
-    if (arvAsking && arvAsking.key !== key) arvAsking = null;
-    if (key === arvKey) {
-      // The shown revision can be withdrawn while it is open: say so live.
-      if (key && f.architecture && f.architecture.withdrawn) setText("ar-review-note", f.architecture.withdrawn);
-      return;
-    }
-    if (arvKey) {
-      arvKey = "";
-      arvShow("", "");
-      var waits = f.decision && f.decision.kind === "architecture" ||
-        f.architecture && f.architecture.revision && !f.architecture.accepted && !f.architecture.ownerAccepted && !f.architecture.withdrawn;
-      if (!key) feedback("ok", waits ? "The diagram is closed for now. The proposal still waits for your Accept." : "The architecture review closed.");
-    }
-    if (!key || !looking || arvAsking) return;
-    if (key === "handed") {
-      arvKey = key;
-      arvShow(arvHanded, "Review, comment and accept here.");
-      return;
-    }
-    var request = { key: key };
-    arvAsking = request;
-    evGet("/api/architecture/review").then(function (x) {
-      // The Board may have announced a different review during the request.
-      if (arvAsking !== request || !viewingArchitecture()) return;
-      if (!x.ok || !x.d || x.d.key !== key || !validReviewAddress(x.d.url)) return;
-      arvKey = key;
-      var gone = frame && frame.architecture && frame.architecture.withdrawn;
-      arvShow(x.d.url, x.d.readOnly ? "The accepted architecture, read only." : gone ? gone : "Review, comment and accept here.");
-      arvRules(x.d.rules);
-    }).catch(function () { /* Retry the lookup while the review is announced. */ }).finally(function () {
-      if (arvAsking !== request) return;
-      arvAsking = null;
-      if (arvKey !== key && viewingArchitecture()) {
-        arvRetry = setTimeout(function () {
-          refresh().then(function () { renderReview(frame); });
-        }, 1000);
-      }
-    });
-  }
 
   // ---- Memory ------------------------------------------------------------------
   var memState = { category: "", view: "active", q: "", entries: [], next: "", counts: null, selected: "", record: null, shown: false, seq: 0, recordSeq: 0, timer: null };
@@ -2427,8 +1973,6 @@
   var SETTING_META = {
     "review-provider": { g: "review", label: "Review provider", help: "Which provider reviews task hand-ins. Changes apply to the next review.",
       opts: { any: ["Any provider", "Use a strong model on an enabled, signed-in provider with room."], codex: ["Codex"], claude: ["Claude"], opencode: ["OpenCode", "Use a strong model offered by the connected provider."], agy: ["Antigravity (agy)", "Use a strong Gemini or Claude model."] } },
-    "work-mode": { g: "mode", label: "Work mode", help: "Who moves a goal from stage to stage. It changes only between goals.",
-      opts: { auto: ["Auto", "Marshal follows the pipeline by itself."], manual: ["Manual", "Each stage waits for your command."] } },
     "control": { g: "mode", label: "Control", help: "How Marshal controls the work of a run.", opts: { free: ["Free"], strict: ["Strict"] } },
     "acceptance-mode": { g: "mode", label: "Who accepts finished work", help: "Who signs off a finished task before it counts as done.",
       opts: { marshal: ["Marshal", "Marshal accepts finished tasks."], "marshal-then-user": ["Marshal, then you", "Marshal accepts, then you confirm."], user: ["You", "You accept every task."] } },
@@ -2442,7 +1986,7 @@
       opts: { enforce: ["Enforce", "Findings can block delivery."], warn: ["Warn", "Findings are recorded; delivery goes on."], off: ["Off", "Skip the check when the plan allows it."] } },
     "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
     // The model and its effort are one choice: one row, two fields, saved together or not at all.
-    "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "Changes apply at the next start of the Marshal chat. The open chat keeps its model and effort. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
+    "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "Changes apply at the next start of the Marshal chat. The open chat keeps its model and effort. Not the workers' choice. Both are checked together against what that provider offers when you apply them." },
     "codex-home": { g: "providers", label: "Codex account", help: "Which Codex account new Codex work uses.", opts: { start: ["The one Marshal started with"] } },
     "claude-chat-services": { g: "providers", label: "Your Claude services in the Marshal chat" },
     "claude-adapter": { g: "providers", label: "Claude Code over its ACP adapter" },
@@ -2464,10 +2008,9 @@
   ["codex", "claude", "agy", "opencode"].forEach(function (p) {
     SETTING_META[p + "-enabled"] = providerSetting(p, "enabled");
     SETTING_META[p + "-limit"] = providerSetting(p, "limit");
-    // The model and its effort are one choice: one row, two fields, saved together or not at all
-    // (terminal: /model <provider> <model> <effort>).
+    // The model and its effort are one choice: one row, two fields, saved together or not at all.
     var pn = PROVIDER_NAMES[p];
-    SETTING_META[p + "-worker-choice"] = { g: "providers", pair: true, label: pn + " workers: model and effort", help: "The model and reasoning effort new " + pn + " tasks start with. Both are checked together against what the installed CLI offers when you apply them. Type none for the provider's own, or default for the built-in choice." };
+    SETTING_META[p + "-worker-choice"] = { g: "providers", pair: true, label: pn + " workers: model and effort", help: "The model and reasoning effort new " + pn + " tasks start with. Both are checked together against what the installed CLI offers when you apply them." };
   });
   // One half of a pair in words: none is the provider's own, empty or default the usual one.
   function pairWord(v) { return v === "none" ? "the provider's own" : (!v || v === "default") ? "default" : v; }
@@ -2517,11 +2060,8 @@
   function settingLockText(row, serverReason) {
     if (/^launch environment( · |$)/.test(row.source || "")) return "Set by the launch configuration. Change it there and restart Marshal.";
     if (row.key === "role-turn-timeout") return "Set by MARSHAL_ROLE_TURN_TIMEOUT before launch. For builds, use Manual build timeout in Settings.";
-    // With Auto locked there is no other mode to choose between goals either.
-    if (row.key === "work-mode" && frame && frame.top && frame.top.autoLocked) return frame.top.autoLocked;
-    if (row.key === "work-mode" || row.applies === "between goals") return "Work mode changes between goals. Finish or close the current goal first.";
+    if (row.applies === "between goals") return "This changes between goals. Finish or close the current goal first.";
     var reason = String(serverReason || "").trim();
-    if (/choose the work mode first/i.test(reason)) return frame && frame.top && frame.top.autoLocked ? "Choose Manual before changing this setting." : "Choose Auto or Manual before changing this setting.";
     if (reason) return reason.charAt(0).toUpperCase() + reason.slice(1) + (/[.!?]$/.test(reason) ? "" : ".");
     return "Read only here.";
   }
@@ -2747,7 +2287,6 @@
     }
     if (r.status === "applied" && body.op === "run/chat.send" && body.payload) {
       // After a reload the confirmed message can still be the saved draft.
-      autoNoteSent(body.projectId, body.payload.text);
       if (conversation) conversation.delivered(body.projectId, body.payload.text);
       else if (consoleDraft(body.projectId).trim() === body.payload.text) consoleDraft(body.projectId, "");
     }
@@ -2843,13 +2382,7 @@
     if ($("feedback")?.textContent === "Preparing confirmation…") feedback("", "");
   }
   function placeCommandPreview(preview) {
-    if (preview.anchor && preview.anchor === $("console-auto-dock")) {
-      $("console-feedback").appendChild(preview.panel);
-    } else if (preview.anchor && preview.anchor === $("console-auto") && preview.anchor.isConnected) {
-      // Auto draws its buttons anew with each frame. Beside one of them the
-      // question would jump away under the owner's pointer.
-      preview.anchor.after(preview.panel);
-    } else if (preview.trigger && preview.trigger.isConnected) preview.trigger.after(preview.panel);
+    if (preview.trigger && preview.trigger.isConnected) preview.trigger.after(preview.panel);
     else if (preview.anchor && preview.anchor.isConnected) preview.anchor.after(preview.panel);
     else commandPanel(preview.body).appendChild(preview.panel);
   }
@@ -3092,12 +2625,8 @@
       body: JSON.stringify(body)});
   }
 
-  function reportCardRefusal(choice, reason) {
-    return postBoardStatus({action: "report-card-refusal", choice: choice}).then(function (r) {
-      return r.json();
-    }).then(function (res) {
-      feedback("bad", res.commandFailureSequence ? res.text : reason, res.commandFailureSequence);
-    }).catch(function () { feedback("bad", reason); });
+  function reportCardRefusal(reason) {
+    feedback("bad", reason);
   }
 
   function refreshLimits() {
@@ -3118,10 +2647,8 @@
     var focused = panel && panel.contains(document.activeElement) && document.activeElement;
     renderCommandFailure(f);
     if (!settingsRecovered) { settingsRecovered = true; recoverSetting(); }
-    renderReview(f);
     renderConsole(f);
     renderInterruptedReceipts();
-    updateConsoleAuto(f);
     checkCommandPreview();
     updateConsoleAttention(f);
     if (focused && commandPreview?.panel === panel && focused.isConnected &&
@@ -3268,12 +2795,12 @@
     if (!frame || !frame.act) { feedback("bad", "Not connected to Marshal yet."); return Promise.resolve(); }
     var binding = cardBinding(frame);
     if (body.card && (body.choice === "pause/continue" ? binding.card !== body.card : !sameCardBinding(frame, body))) {
-      reportCardRefusal("stale-card", cardChanged);
+      reportCardRefusal(cardChanged);
       return refresh().then(function () { return false; });
     }
     var name = body.action === "say" ? "say" : body.action === "decide" ? "choice:" + body.choice + "/" + body.value : body.key;
     var tok = frame.act.tokens[name];
-    if (!tok) { reportCardRefusal("missing-button", "Refused: that button is not on the page now."); return Promise.resolve(); }
+    if (!tok) { reportCardRefusal("Refused: that button is not on the page now."); return Promise.resolve(); }
     body.card = binding.card;
     body.token = tok;
     pending = true;
@@ -3298,7 +2825,7 @@
           feedback("bad", text || "The Board answered " + x.code + ".", res.commandFailureSequence);
           return false;
         }
-        if (res.confirm && body.action === "decide" && !sameCardBinding(frame, binding)) { reportCardRefusal("stale-card", cardChanged); return false; }
+        if (res.confirm && body.action === "decide" && !sameCardBinding(frame, binding)) { reportCardRefusal(cardChanged); return false; }
         var word = res.status === "sent" ? "Sent" : res.status === "queued" ? "Queued" : res.status === "started" ? "Started" : "Done";
         feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
         if (body.action === "say" && res.status === "queued") showQueuedChatFeedback(frame, true);
@@ -3366,7 +2893,6 @@
   var retrying = false; // the stream ended, and the page tries again by itself
   function live(state) {
     if (state === "down") {
-      updateConsoleAuto(frame);
       updateConsoleAttention(null);
       renderConsole(frame);
     }
@@ -3403,10 +2929,6 @@
 
   function disconnected(why) {
     if (!downAt) downAt = performance.now();
-    arvKey = "";
-    arvAsking = null;
-    clearTimeout(arvRetry);
-    arvShow("", "");
     var o = $("offline");
     o.hidden = false;
     if (why.indexOf(newLinkMessage) === -1) why += " " + newLinkMessage;
@@ -3667,7 +3189,6 @@
       if (event.persisted) return;
       conversationClosed = true;
       disposeConsoleFirst();
-      disposeConsoleAuto();
       disposeConsoleRuns();
       disposeConsoleAttention();
       disposeConsoleArchitecture();
@@ -3685,14 +3206,6 @@
     window.addEventListener("hashchange", function () { rehome(); applyRoute(true); returnConsoleView(); });
     tick();
     setInterval(tick, 1000);
-    $("ar-review-full").onclick = function () { arvFull(true); };
-    $("ar-review-exit-full").onclick = function () { arvFull(false); };
-    $("ar-review-skip").onclick = function () {
-      var now = $("console-map").querySelector(".ca-panel");
-      now.setAttribute("tabindex", "-1");
-      now.focus({ preventScroll: true });
-      now.scrollIntoView({ block: "center" });
-    };
     spendLink(function () {
       connect();
     });

@@ -142,36 +142,6 @@ code, pre { font-family: var(--mono); }
 .dr-diff-text .diff-removed { color:var(--red); background:var(--red-bg); }
 .dr-diff button { margin:var(--space-2) var(--space-2) 0 0; }
 
-.ar-review { scroll-margin-top: 88px; }
-.ar-review-viewport {
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  height: var(--review-height, clamp(520px, calc(100dvh - 104px), 1200px));
-  scroll-margin-top: 88px;
-  margin-top: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg);
-  overflow: hidden;
-}
-/* The rules of the architecture under review, listed above its frame. */
-.ar-review-rules { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.ar-review-rules[hidden] { display: none; }
-.ar-review-rules > summary { cursor: pointer; }
-.ar-review-rules > ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
-.ar-review-rules li { overflow-wrap: anywhere; }
-.ar-review-rules li > small { display: block; }
-.ar-review-viewport > * { grid-area: 1 / 1; }
-#ar-review-exit-full { display: none; }
-#ar-review-loading { place-self: center; color: var(--dim); }
-.ar-review-viewport iframe { width: 100%; height: 100%; border: 0; }
-.ar-review-viewport iframe[data-loading] { visibility: hidden; }
-@media (max-width: 719px) { .ar-review-viewport { height: var(--review-height, max(420px, 82dvh)); } }
-/* Full screen: the frame covers the sidebar, header and phone bar; it is never reloaded. */
-.ar-review-viewport.full { position: fixed; inset: 0; z-index: 1000; width: 100vw; height: 100dvh !important; margin: 0; border: 0; border-radius: 0; grid-template-rows: auto minmax(0, 1fr); }
-.ar-review-viewport.full > :not(#ar-review-exit-full) { grid-row: 2; }
-.ar-review-viewport.full > #ar-review-exit-full { display: block; justify-self: start; max-width: calc(100% - 2 * var(--space-2)); margin: var(--space-2); background: var(--panel); }
-body.ar-full { overflow: hidden; }
 
 .ghost.strong { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 .ghost.strong:hover:not(:disabled) { border-color: var(--accent); }
@@ -230,7 +200,6 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-shell #console-settings .cs-preview { display:block; padding:0; border:0; background:none; font:inherit; }
 #console-logs:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
 #console-map { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
-#console-map #ar-review:not(:has(iframe)) { display:none; }
 #console-shell .console-scroll {
   /* Positioned, so that words only for a screen reader scroll along and never make the page longer. */
   position:relative; flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
@@ -251,38 +220,22 @@ main { max-width: none; padding-inline: var(--space-6); }
 /* It lies on the end of the conversation, never on the card below, and takes no room. */
 #console-thread .ct-jump { position:relative; bottom:auto; height:36px; margin:-46px 0 10px; }
 @media (pointer:coarse), (max-width:640px) { #console-thread .ct-jump { height:44px; margin-top:-54px; } }
-/* An offline card or a run action without an Attention card still
-   follows the conversation. Keep its controls inside the preview host. */
-#console-auto:has(.auto-card:not([hidden]), .auto-return),
-#console-auto:has(.auto-card:not([hidden]), .auto-return) > .console-auto:not([hidden]) { display:contents; }
-#console-auto .console-auto > * { flex:none; }
-#console-auto :is(.auto-card,.auto-rework,.auto-mode,.auto-feedback) { order:1; }
 #console-lead { flex:none; }
-#console-auto-dock {
-  flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding-inline:20px;
-}
-#console-chat[hidden] ~ #console-auto-dock, #console-auto-dock:empty { display:none; }
 /* The column already has the side padding. */
 #console-shell .console-column .ct-list { padding-inline:0; }
 #console-lead {
   font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em;
   text-wrap:balance; padding:0 0 10px;
 }
-/* The Auto view opens with its own sentence. */
-#console-shell:has(#console-auto > .console-auto:not([hidden])) #console-lead { display:none; }
-#console-first, #console-attention, #console-auto { flex:none; min-width:0; }
+#console-first, #console-attention { flex:none; min-width:0; }
 #console-attention:has(.ca-card) { margin-bottom:10px; }
 #console-shell #console-why { max-width:60ch; margin:0; padding:0 0 10px; color:var(--muted); font:15px/1.55 var(--sans); overflow-wrap:anywhere; }
 /* One centred column: the composer and its results line up with the text above. */
 #console-composer {
   position:relative; flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 0;
 }
-/* The status line shows the mode and the engine and opens both choices. */
-#console-shell:has(#console-status .cs-line) .console-functions > button.cf-mode,
-#console-shell:has(#console-status .cs-line) .auto-mode,
+/* The status line shows the engine and opens its choice. */
 #console-shell:has(#console-status .cs-line :is(.cs-item[data-id="engine"],.cs-alternate):not([hidden])) .console-functions > button.cf-engine { display:none; }
-/* Keep the conversation's feedback and pending recovery reachable. */
-#console-shell:has(#console-auto > .console-auto:not([hidden])) #console-composer .cc-row { display:none; }
 #console-feedback {
   flex:none; width:100%; max-width:760px; margin:0 auto; padding-inline:20px;
   max-height:35vh; max-height:35dvh; overflow:auto; overscroll-behavior:contain;
@@ -373,7 +326,7 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 @media (max-width:640px) {
   #console-shell .console-column { padding:18px 14px 20px; }
-  #console-composer, #console-auto-dock { padding-inline:14px; }
+  #console-composer { padding-inline:14px; }
   #console-feedback { padding-inline:14px; }
 }
 @media (prefers-reduced-motion:reduce) {

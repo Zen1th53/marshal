@@ -9,7 +9,6 @@
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/console-first.css">
 <link rel="stylesheet" href="/console-attention.css">
-<link rel="stylesheet" href="/console-auto.css">
 <link rel="stylesheet" href="/console-status.css">
 <link rel="stylesheet" href="/console-runs.css">
 <link rel="stylesheet" href="/console-worker.css">
@@ -53,12 +52,10 @@
       <div id="console-notice" class="return-note" role="status" hidden>
         <span></span><button type="button" aria-label="Dismiss notice">Dismiss</button>
       </div>
-      <div id="console-auto"></div>
       <div id="console-thread"></div>
       <div id="console-attention"></div>
     </div>
   </div>
-  <div id="console-auto-dock"></div>
   <section id="console-feedback" aria-label="Action results and confirmations">
     <p id="command-failure" class="feedback bad" role="status" aria-live="polite" tabindex="0" title="Click to dismiss" hidden></p>
     <div id="run-confirm" role="status"></div>
@@ -89,29 +86,9 @@
       </div>
     </div>
   </div>
-  <!-- Not on screen: the full words of a lost connection, and the architecture
-       review until its section takes it. -->
+  <!-- Not on screen: the full words of a lost connection. -->
   <div id="console-parked" hidden>
     <div id="offline" hidden></div>
-    <section id="ar-review" class="panel ar-review" aria-labelledby="h-review" hidden>
-      <h2 id="h-review">Architecture review</h2>
-      <p id="ar-review-note" class="muted" role="status"></p>
-      <div class="acts">
-        <button id="ar-review-accept" class="primary" type="button" aria-describedby="ar-review-accept-status" hidden disabled></button>
-        <span id="ar-review-accept-status" role="status"></span>
-        <button id="ar-review-without" class="ghost" type="button" hidden disabled>Accept without the diagram</button>
-        <button id="ar-review-unblock" class="ghost" type="button" hidden></button>
-      </div>
-      <div class="acts"><button id="ar-review-full" class="ghost strong" type="button" title="Full screen">Full screen</button><button id="ar-review-skip" class="ghost" type="button">Go to the NOW diagram</button></div>
-      <div id="ar-review-viewport" class="ar-review-viewport">
-        <button id="ar-review-exit-full" class="ghost strong" type="button" title="Exit full screen (Esc)">Exit full screen</button>
-        <p id="ar-review-loading" role="status" hidden>Loading architecture review…</p>
-      </div>
-      <template id="ar-review-template">
-        <iframe id="ar-review-frame" title="Architecture review: diagram, comments and Accept"
-                sandbox="allow-scripts allow-same-origin allow-modals" referrerpolicy="no-referrer"></iframe>
-      </template>
-    </section>
   </div>
 </main>
 </body>

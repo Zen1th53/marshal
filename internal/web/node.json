@@ -5,5 +5,8 @@
     "shell",
     "sections",
     "motion"
+  ],
+  "imports": [
+    "github.com/evanw/esbuild"
   ]
 }

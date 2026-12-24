@@ -381,8 +381,6 @@
 #console-shell .ca-root[data-wide] .ca-panel .ca-grid { flex:1; height:auto; min-height:0; }
 #console-shell .ca-root[data-wide] .ca-canvas { touch-action:none; }
 #console-shell .ca-root[data-wide] .ca-list { display:none; }
-#console-shell .ca-root[data-wide][data-review="full"] #ar-review:not([hidden]) { flex:1; min-height:0; grid-template-rows:auto minmax(0,1fr); }
-#console-shell .ca-root[data-wide][data-review="full"] .ar-review-viewport:not(.full) { height:100%; }
 
 /* nothing to draw yet */
 #console-shell .ca-empty { display:grid; justify-items:center; align-content:center; min-height:clamp(420px,calc(100dvh - 172px),720px); padding:24px; text-align:center; background:var(--panel); border-radius:var(--radius-md); }
@@ -480,28 +478,6 @@
    laid out, unseen and out of reach, so that it opens at once. */
 #console-shell .ca-root[data-review="none"] .ca-review { display:none; }
 #console-shell .ca-root[data-review="aside"] .ca-review { position:absolute; inset:0 0 auto; height:1px; overflow:hidden; opacity:0; pointer-events:none; }
-#console-map #ar-review:not([hidden]):has(iframe) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 16px; margin:0; padding:0; border:0; background:none; }
-#console-shell .ca-root[data-review]:not([data-review="only"]) #ar-review :is(.acts,.ar-review-rules) { display:none; }
-#console-map #ar-review-full { display:none; }
-#console-map #ar-review .acts:not(:has(> :not([hidden],:empty,#ar-review-full))) { display:none; }
-#console-map #h-review { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-#console-map #ar-review-note { grid-column:1 / -1; font:14px/1.45 var(--sans); color:var(--muted); margin:0; }
-#console-map #ar-review-note:is(:empty,.plain), #console-map #ar-review-accept-status:empty { display:none; }
-#console-map #ar-review .acts { grid-column:1; justify-self:end; margin:0; gap:8px; min-width:0; }
-#console-map .ar-review-rules { grid-column:2; justify-self:end; margin:0; padding:0; min-width:0; border:0; background:none; }
-#console-map .ar-review-rules[open] { grid-column:1 / -1; justify-self:stretch; margin:0 0 8px; }
-#console-map .ar-review-rules summary { min-height:44px; padding:12px 0; color:var(--muted); font:12.5px/20px var(--mono); }
-#console-map #ar-review button {
-  background:var(--panel); color:var(--text); border:0;
-  min-width:44px; min-height:44px; border-radius:var(--radius-sm); font:13px var(--mono);
-}
-#console-map #ar-review #ar-review-skip { background:none; color:var(--muted); padding:0; font:12.5px/20px var(--mono); }
-#console-map #ar-review button:enabled:hover { color:var(--accent); }
-#console-map #ar-review button.primary:enabled { background:var(--text); color:var(--bg); }
-#console-map .ar-review-viewport:not(.full) { grid-column:1 / -1; width:100%; min-width:0; margin:0; border:0; }
-/* As high as the map it stands for. */
-#console-shell .ca-root[data-review="full"] .ar-review-viewport:not(.full) { height:clamp(420px,calc(100dvh - 226px),820px); border-radius:var(--radius-md); }
-#console-map #ar-review-skip { display:none; }
 
 /* Shared Advanced view headings and touch targets. */
 #console-shell :is(.ch-header,.console-settings,.ca-head) h1 {
