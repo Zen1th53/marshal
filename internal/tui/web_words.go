@@ -42,6 +42,7 @@ var (
 	webOwnerLine    = regexp.MustCompile(`^The owner (?:started|gave) /marshal ([^\n]+?) (?:on the Web Board|on the Board|in the chat)(; it failed)?(?:\.$|: ?)`)
 	webTypedAside   = regexp.MustCompile(` \([^()\n]*\b(?:type|say|use) /marshal [^()\n]+\)`)
 	webTypedOr      = regexp.MustCompile(`,? or (?:type|use) /marshal [^().;:,\n]+? (?:on the Board|in this chat)`)
+	webLocalAccount = regexp.MustCompile(` by local-uid:\d+\b`)
 	webTypedAlone   = regexp.MustCompile(` · type /marshal [^\n]+$`)
 	webOpenArch     = ": press a on the Board to open Architecture, then select Accept in the Web Board."
 )
@@ -74,6 +75,8 @@ func webClosedWords(text string) string {
 
 // webEventWords is one such line in plain words, without a key or a command.
 func webEventWords(text string) string {
+	// The account of this computer is the owner.
+	text = webLocalAccount.ReplaceAllString(text, " by you")
 	text = webClosedWords(webWords(text))
 	text = webSaidLine.ReplaceAllString(text, "You wrote to the Marshal ($1).")
 	text = webStepLine.ReplaceAllString(text, "You gave a step in the conversation ($1).")

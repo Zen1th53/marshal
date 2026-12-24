@@ -43,8 +43,9 @@ function createConsoleComposer() {
   context.setAttribute("aria-label", "Context used");
   context.setAttribute("aria-valuemin", "0");
   context.setAttribute("aria-valuemax", "100");
-  const unfold = button("Show pasted text", () => { fill(text()); input.focus(); });
+  const unfold = button("Unfold", () => { fill(text()); input.focus(); });
   unfold.className = "cp-pick";
+  unfold.setAttribute("aria-label", "Unfold: show the whole text");
   unfold.hidden = true;
   tools.append(unfold);
   row.append(input, functions, submit, context, tools);

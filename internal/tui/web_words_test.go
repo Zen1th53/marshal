@@ -26,6 +26,7 @@ func TestWebEventsArePlainWords(t *testing.T) {
 		"Waiting for you to Accept the architecture (revision 2)" + webOpenArch:                                                                                "Waiting for you to Accept the architecture (revision 2). Open Architecture and accept it there.",
 		"If you want one more check over the whole run, you can set it in /marshal settings.":                                                                  "If you want one more check over the whole run, you can set it in Settings.",
 		"From the web: Close (The Claude Code adapter needs Node.js).":                                                                                         "You pressed Close (The Claude Code adapter needs Node.js).",
+		"Task order-1 was returned by local-uid:1001. Say it in capital letters.":                                                                              "Task order-1 was returned by you. Say it in capital letters.",
 		"From the web: a message to the Marshal (sent).":                                                                                                       "You wrote to the Marshal (sent).",
 		"Task order-1 was merged on the owner's command.":                                                                                                      "Task order-1 was merged on your command.",
 		"run closed · to main 3d3c84f":                                                                                                                         "The run is finished, and its work is on main (commit 3d3c84f).",
