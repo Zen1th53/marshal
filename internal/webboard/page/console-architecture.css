@@ -198,6 +198,11 @@
 #console-shell .ca-dot-fn-muted { fill:var(--muted); }
 #console-shell .ca-canvas .ca-dot-n { fill:var(--bg); font:700 14px var(--sans); }
 #console-shell .ca-comment-dot { fill:var(--warn); stroke:var(--panel); stroke-width:2; }
+#console-shell .ca-comment-dot[data-state="reading"] { fill:var(--accent); }
+#console-shell .ca-comment-dot[data-state="closed"] { fill:var(--muted); }
+#console-shell .ca-canvas .ca-tag-built { fill:var(--ok); }
+#console-shell .ca-canvas .ca-tag-differs { fill:var(--warn); }
+#console-shell .ca-canvas .ca-node .ca-tag:is(.ca-tag-built,.ca-tag-differs) { visibility:visible; }
 #console-shell .ca-logic-badge { cursor:pointer; outline:none; }
 #console-shell .ca-logic-badge-bg { fill:var(--panel); stroke:var(--accent); stroke-width:1.3; }
 #console-shell .ca-canvas .ca-logic-badge-text { fill:var(--accent); font:600 11px var(--mono); }
@@ -303,6 +308,63 @@
 #console-shell .ca-inside dt { color:var(--muted); font-size:13px; }
 #console-shell .ca-inside dd { margin:0 0 10px; font:12.5px/1.6 var(--mono); white-space:pre-line; }
 
+/* what the owner and the Marshal say about a place */
+#console-shell .ca-root:where([data-review]) .ca-talk-open { width:100%; margin:14px 0 0; text-align:left; }
+#console-shell .ca-talk { position:relative; margin:8px 0; padding:10px 12px; background:var(--panel); border-radius:var(--radius); font-size:14px; }
+#console-shell .ca-talk > b { display:block; margin-bottom:6px; color:var(--text); font-weight:600; overflow-wrap:anywhere; }
+#console-shell .ca-inside .ca-talk p { margin:6px 0 0; overflow-wrap:anywhere; white-space:pre-line; }
+#console-shell .ca-talk-mine { color:var(--text); }
+#console-shell .ca-talk-answer { margin-top:8px; padding-left:10px; border-left:2px solid var(--line); color:var(--muted); }
+#console-shell .ca-talk[data-tone="ok"] .ca-talk-answer { border-color:var(--ok); }
+#console-shell .ca-talk[data-tone="warn"] .ca-talk-answer { border-color:var(--warn); color:var(--text); }
+#console-shell .ca-talk[data-tone="bad"] .ca-talk-answer { border-color:var(--bad); }
+#console-shell .ca-talk[data-tone="live"] .ca-talk-answer { border-color:var(--accent); }
+#console-shell .ca-talk-answer ol { margin:6px 0 0; padding-left:18px; }
+#console-shell .ca-talk-form { margin-top:10px; }
+#console-shell .ca-root:where([data-review]) .ca-talk-form textarea { margin:0; }
+#console-shell .ca-talk-form .cv-find { box-sizing:border-box; width:100%; min-height:40px; margin-top:6px; padding:0 12px; font:13.5px/1.4 var(--sans); color:var(--text); background:var(--panel); border:1px solid var(--control-edge); border-radius:var(--radius-sm); }
+/* One line is kept free for it, so that typing moves no button. */
+#console-shell .ca-talk-note { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:32px; }
+#console-shell .ca-talk-note[data-shown="false"] { visibility:hidden; }
+#console-shell .ca-inside .ca-talk-note p { margin:0; font-size:12.5px; }
+#console-shell .ca-talk-note [data-over="true"] { color:var(--bad); }
+#console-shell .ca-root:where([data-review]) .ca-link-btn { min-height:32px; min-width:0; padding:0 4px; color:var(--muted); font-size:12.5px; }
+#console-shell .ca-talk-acts { display:flex; flex-wrap:wrap; gap:6px; }
+#console-shell .ca-talk .ca-talk-acts { margin-top:10px; }
+#console-shell .ca-root:where([data-review]) .ca-talk-acts button { padding:0 12px; font:500 13px/1.3 var(--sans); }
+#console-shell .ca-root:where([data-review]) .ca-talk-acts .ca-accept { font-weight:600; }
+#console-shell .ca-talk-ask { margin-top:8px; padding:10px 12px; background:color-mix(in oklab,var(--warn) 10%,var(--panel)); border-radius:var(--radius); }
+#console-shell .ca-inside .ca-talk-ask p { margin:0 0 10px; }
+#console-shell .ca-inside .ca-talk-error { color:var(--bad); font-size:13.5px; }
+/* said over the map, never in the way of what is drawn */
+#console-shell .ca-news { position:absolute; z-index:3; left:12px; right:12px; bottom:12px; display:flex; align-items:center; gap:8px; width:fit-content; max-width:min(560px,calc(100% - 24px)); margin:0 auto; padding:6px 6px 6px 16px; box-sizing:border-box; background:var(--panel); border:1px solid var(--control-edge); border-radius:var(--radius-md); font-size:14px; }
+#console-shell .ca-news p { margin:0; flex:1; }
+
+/* who builds a part */
+#console-shell .ca-builders { display:grid; gap:4px; margin-top:6px; }
+#console-shell .ca-root:where([data-review]) .ca-builder { display:grid; grid-template-columns:20px minmax(0,1fr); align-items:center; column-gap:10px; width:100%; min-height:44px; padding:6px 12px; color:var(--text); background:var(--panel); border-color:transparent; text-align:left; }
+#console-shell .ca-root:where([data-review]) .ca-builder:enabled:is(:hover,:focus-visible) { background:var(--panel); border-color:var(--control-edge); }
+#console-shell .ca-root:where([data-review]) .ca-builder[aria-checked="true"] { border-color:var(--accent); background:color-mix(in oklab,var(--accent) 10%,var(--panel)); }
+#console-shell .ca-root:where([data-review]) .ca-builder[aria-checked="true"]:disabled { opacity:1; }
+#console-shell .ca-builder i { grid-row:1 / span 2; display:grid; place-items:center; width:20px; height:20px; font-style:normal; }
+#console-shell .ca-builder b { font:600 14px/1.3 var(--sans); }
+#console-shell .ca-builder span { grid-column:2; color:var(--muted); font:12.5px/1.4 var(--sans); }
+#console-shell .ca-builder span:empty { display:none; }
+
+/* the design, the earlier revisions, the difference in words */
+#console-shell .ca-inside .ca-prose { white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.6 var(--sans); }
+#console-shell .ca-revisions { display:grid; gap:2px; margin:8px 0 0; }
+#console-shell .ca-root:where([data-review]) .ca-revision[aria-current="true"] { background:color-mix(in oklab,var(--accent) 12%,var(--panel)); }
+#console-shell .ca-revision span { color:var(--muted); font-size:13px; }
+#console-shell .ca-inside .ca-diff { margin-top:6px; }
+#console-shell .ca-inside .ca-diff dd { margin:0 0 4px; padding:5px 9px; border-radius:var(--radius-sm); overflow-wrap:anywhere; }
+#console-shell .ca-inside .ca-diff .ca-diff-was { background:var(--del-bg); text-decoration:line-through; text-decoration-color:color-mix(in oklab,var(--bad) 55%,transparent); }
+#console-shell .ca-inside .ca-diff .ca-diff-is { background:var(--ok-bg); }
+#console-shell .ca-inside .ca-path { margin:2px 0 6px; color:var(--muted); font:12.5px/1.5 var(--mono); overflow-wrap:anywhere; }
+#console-shell .ca-built-built { color:var(--ok); }
+#console-shell .ca-built-differs { color:var(--warn); }
+#console-shell .ca-root:where([data-review]) .ca-code-open { width:100%; margin-top:12px; text-align:left; }
+
 /* The map alone: the sections, the status line and the title fold away. What
    the page answers or asks stays on the screen. */
 #console-shell:has(#console-map:not([hidden]) .ca-root[data-wide]) { padding-left:0; }
@@ -382,6 +444,8 @@
   #console-shell .ca-pop, #console-shell .ca-filter-pop { right:0; left:0; min-width:0; max-width:none; width:100%; box-sizing:border-box; }
   #console-shell .ca-root:where([data-review]) .ca-fpill, #console-shell .ca-root:where([data-review]) .ca-fswitch, #console-shell .ca-root:where([data-review]) .ca-freset { min-height:44px; }
   #console-shell .ca-list { display:flex; flex-wrap:wrap; }
+  #console-shell .ca-root:where([data-review]) :is(.ca-talk-acts button,.ca-link-btn,.ca-code-open,.ca-talk-open) { min-height:44px; }
+  #console-shell .ca-talk-form textarea, #console-shell .ca-talk-form .cv-find { font-size:16px; }
 }
 @media (prefers-reduced-motion:no-preference) {
   #console-shell :is(.ca-node,.ca-edge,.ca-small,.ca-peek) { transition:opacity var(--motion-base) var(--motion-ease); }
@@ -395,6 +459,8 @@
   #console-shell :is(.ca-inside,.ca-pop,.ca-band) { animation:ca-arrive var(--motion-base) var(--motion-ease) backwards; }
   #console-shell .ca-root:where([data-review]) .ca-accept { transition:transform var(--motion-fast) var(--motion-ease); }
   #console-shell .ca-root:where([data-review]) .ca-accept:enabled:active { transform:scale(.97); }
+  #console-shell .ca-news { animation:ca-arrive var(--motion-panel) var(--motion-arrive) backwards; }
+  #console-shell :is(.ca-pill-live,.ca-waiting,.ca-comment-dot[data-state="reading"]) { animation:ca-breathe 2.4s ease-in-out infinite; }
   #console-shell .ca-spinning .ca-refresh-icon { animation:ca-spin 900ms linear infinite; }
 }
 @media (prefers-reduced-motion:reduce) {
