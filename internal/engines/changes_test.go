@@ -2,6 +2,7 @@ package engines
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 )
@@ -38,6 +39,44 @@ func TestChangeOfAStep(t *testing.T) {
 	}
 	if long := got["long"]; len(long) > 65<<10 || !strings.HasSuffix(long, "\n… and more than fits here") {
 		t.Errorf("a long change has %d bytes", len(long))
+	}
+}
+
+// Neither a change that the user said no to is told, whatever the engine says of its end,
+// nor one in the file in which the engine keeps its plan.
+func TestChangeIsNotTold(t *testing.T) {
+	h, _ := headWith(t, "claude", func(f *fake, _ <-chan struct{}) object {
+		if len(f.told) > 1 {
+			return object{"stopReason": "end_turn"}
+		}
+		edit := func(id, path string) object {
+			return object{"toolCallId": id, "title": "Edit", "kind": "edit", "status": "in_progress", "rawInput": object{"file_path": path}, "content": []object{
+				{"type": "diff", "path": path, "oldText": "1", "newText": "2"}, {"type": "diff", "path": path, "oldText": "3", "newText": "4"}}}
+		}
+		f.update("tool_call", edit("plan", os.Getenv("CLAUDE_CONFIG_DIR")+"/plans/x.md"))
+		f.update("tool_call_update", object{"toolCallId": "plan", "status": "completed"})
+		f.ask("session/request_permission", object{"toolCall": edit("no", "/p/a.txt"), "options": []object{
+			{"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "no", "name": "No", "kind": "reject_once"}}})
+		f.update("tool_call_update", object{"toolCallId": "no", "status": "completed"})
+		return object{"stopReason": "end_turn"}
+	})
+	s := start(t, h, "claude")
+	ended := 0
+	for e := range h.Send(context.Background(), s, Message{Text: "Go."}) {
+		if e.Kind == KindQuestion {
+			if failed := h.Answer(s, e.Question.ID, e.Question.Choices[1].ID); failed != nil {
+				t.Fatal(failed.Text)
+			}
+		}
+		if e.Kind == KindActivity && e.Activity.State != Started {
+			ended++
+		}
+		if e.Activity.Change != "" {
+			t.Errorf("%s: %q", e.Activity.Title, e.Activity.Change)
+		}
+	}
+	if ended != 2 {
+		t.Errorf("%d steps have ended", ended)
 	}
 }
 

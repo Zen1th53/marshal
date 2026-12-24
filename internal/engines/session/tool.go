@@ -66,6 +66,7 @@ type tool struct {
 	said         bool      // the label tells what the call does
 	of           string    // the call of the helper that uses it
 	helper       bool      // it is such a call
+	private      bool      // it is about a file that the engine keeps for itself
 	out          output.Output
 	news         time.Time // when the engine said something about it last
 	waits        bool      // it is held back until its title says more, see Session.named
@@ -192,7 +193,7 @@ func (o *tool) end(state string) Event {
 		}
 		e.Why = first(e.Why, o.out.Why())
 	}
-	if state == Done {
+	if state == Done && !o.refused {
 		e.Change = o.changed()
 	}
 	return e
@@ -430,7 +431,7 @@ func linesOf(changes []change) string {
 // so keys are hidden and a very long one is cut.
 func (o *tool) changed() string {
 	const most = 64 << 10
-	if o.kind != "edit" && o.kind != "delete" && o.kind != "move" {
+	if o.private || o.kind != "edit" && o.kind != "delete" && o.kind != "move" {
 		return ""
 	}
 	text := mask.Secrets(linesOf(o.edits()))
