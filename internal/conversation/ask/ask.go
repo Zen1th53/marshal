@@ -30,11 +30,13 @@ type question struct {
 // New returns a desk without questions.
 func New() *Desk { return &Desk{questions: map[string]*question{}} }
 
-// Open notes a question and the ids of its choices.
-func (d *Desk) Open(id string, choices []string) {
+// Open notes a question and the ids of its choices, and calls tell, which must
+// not call the desk. No answer is taken before tell has returned.
+func (d *Desk) Open(id string, choices []string, tell func()) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.questions[id] = &question{choices: choices}
+	tell()
 }
 
 // Answer takes exactly one answer and passes it down. Only when passing it down

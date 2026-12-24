@@ -24,7 +24,7 @@ type Event struct {
 	On       bool   // Thinking
 	Activity Activity
 	Question Question
-	Facts    Facts   // Finished
+	Facts    Facts   // Finished; Failed when the engine names itself
 	Context  Context // ContextFilled
 	Button   *Button // Failed; nil when no click helps
 }
@@ -68,6 +68,7 @@ type Question struct {
 type Choice struct {
 	ID    string
 	Label string
+	No    bool
 }
 
 // Facts is what the engine says about a finished reply.

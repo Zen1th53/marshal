@@ -42,7 +42,7 @@ func TestNoIsAnAnswerAndTheTurnIsKeptInOrder(t *testing.T) {
 			defer close(out)
 			out <- Event{Kind: TextPiece, Text: "I need to change two.txt."}
 			out <- Event{Kind: ActivityStep, Activity: Activity{ID: "a", Title: "Change two.txt", State: ActivityStarted}}
-			out <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Change it?", Choices: []Choice{{"yes", "Yes"}, {"no", "No"}}}}
+			out <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Change it?", Choices: []Choice{{ID: "yes", Label: "Yes"}, {ID: "no", Label: "No", No: true}}}}
 			<-passed
 			out <- Event{Kind: ActivityStep, Activity: Activity{ID: "a", State: ActivityFailed}}
 			out <- Event{Kind: TextPiece, Text: "Then I leave it."}
@@ -93,7 +93,7 @@ func TestNoIsAnAnswerAndTheTurnIsKeptInOrder(t *testing.T) {
 	want := []Part{
 		{Text: "I need to change two.txt."},
 		{Activity: &Activity{ID: "a", Title: "Change two.txt", State: ActivityFailed}},
-		{Question: &Question{ID: "q", Text: "Change it?", Choices: []Choice{{"yes", "Yes"}, {"no", "No"}}, Answer: "no"}},
+		{Question: &Question{ID: "q", Text: "Change it?", Choices: []Choice{{ID: "yes", Label: "Yes"}, {ID: "no", Label: "No", No: true}}, Answer: "no"}},
 		{Text: "Then I leave it."},
 	}
 	if got := c.Turns[0].Reply; !reflect.DeepEqual(got, want) {

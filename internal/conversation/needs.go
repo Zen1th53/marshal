@@ -6,6 +6,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/conversation/history"
 	"github.com/Zen1th53/marshal/internal/conversation/session"
+	"github.com/Zen1th53/marshal/internal/conversation/watch"
 )
 
 // Needs is what this branch needs from outside. Every function must be set,
@@ -109,6 +110,7 @@ type Store struct {
 func (h *Head) Connect(n Needs) {
 	h.needs = n
 	h.running = map[string]*running{}
+	h.board = watch.New[Question]()
 	h.sessions = session.New(session.Engine{
 		Open: func(ctx context.Context, conversation string, c session.Choice, say func(string)) (any, error) {
 			choice := EngineChoice{

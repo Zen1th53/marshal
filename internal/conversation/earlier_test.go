@@ -74,7 +74,7 @@ func TestNewSessionIsToldTheEarlierTurns(t *testing.T) {
 	if c, err := h.Open(id); err != nil || len(c.Turns) != 3 || c.Turns[2].Text != "Third question" {
 		t.Fatalf("saved: %+v %v", c, err)
 	}
-	if got := say(Message{Text: "Fourth"}, "ok"); got != "Fourth" {
+	if got := say(Message{Text: "Fourth"}, "ok"); !strings.HasSuffix(got, "\n\nThe user's message:\n\nFourth") || strings.Contains(got, "Third") {
 		t.Fatalf("the same session was told again:\n%s", got)
 	}
 
@@ -86,7 +86,7 @@ func TestNewSessionIsToldTheEarlierTurns(t *testing.T) {
 	told := func(got string) string {
 		t.Helper()
 		_, got, _ = strings.Cut(got, "choose.\n\n")
-		got, _, found := strings.Cut(got, "\n\nThe user's message:\n\n")
+		got, _, found := strings.Cut(got, "\n\nAnswer in the language of ")
 		if n := utf8.RuneCountInString(got); !found || n > 24_000 || n < 20_000 || !utf8.ValidString(got) {
 			t.Fatalf("%d characters of earlier turns", n)
 		}

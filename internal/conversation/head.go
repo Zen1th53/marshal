@@ -7,6 +7,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/conversation/history"
 	"github.com/Zen1th53/marshal/internal/conversation/session"
+	"github.com/Zen1th53/marshal/internal/conversation/watch"
 )
 
 // nodes is this branch's folder, so a new node below appears without an edit here.
@@ -19,6 +20,7 @@ type Head struct {
 	needs    Needs
 	sessions *session.Keeper
 	book     *history.Book
+	board    *watch.Board[Question] // what Watch tells
 
 	mu      sync.Mutex
 	running map[string]*running // by conversation
