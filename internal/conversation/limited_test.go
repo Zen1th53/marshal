@@ -55,19 +55,24 @@ func TestLimitAsksInsideTheTurn(t *testing.T) {
 		t.Fatalf("question: %+v", q)
 	}
 	must(t, h.Answer(id, q.ID, "now"))
-	refuse(300 * time.Millisecond)
+	// The reset is far away, so that waiting is offered however slow this computer is, and
+	// the message goes out long before it.
+	h.spare = 300*time.Millisecond - time.Hour
+	goesOut := time.Now().Add(300 * time.Millisecond)
+	refuse(time.Hour)
 	all := until(t, events, Asked)
 	if q = all[len(all)-1].Question; choices(q) != "engine:b wait now stop" {
 		t.Fatalf("question: %+v", q)
 	}
 	must(t, h.Answer(id, q.ID, "wait"))
 	until(t, events, Progress)
-	if len(s.received()) != 2 {
+	eventually(t, "the message goes out after the reset", func() bool { return len(s.received()) == 3 })
+	if time.Now().Before(goesOut) {
 		t.Fatal("the message did not wait")
 	}
-	eventually(t, "the message goes out after the reset", func() bool { return len(s.received()) == 3 })
 	s.ends <- Event{Kind: Finished}
 	rest(t, events)
+	h.spare = time.Millisecond
 
 	// Another engine takes over, and so does what waits.
 	events, q = ask(Message{Text: "two"}, time.Hour)
@@ -88,6 +93,8 @@ func TestLimitAsksInsideTheTurn(t *testing.T) {
 		t.Fatalf("opened %v, saved %+v", opened, c.Turns)
 	}
 
+	free(t, h, id)
+
 	// Nobody answers: what waits goes out after the reset, the refused one does not.
 	before := len(s.received())
 	events, _ = ask(Message{Text: "four"}, 20*time.Millisecond)
@@ -102,7 +109,7 @@ func TestLimitAsksInsideTheTurn(t *testing.T) {
 	}
 
 	// Marshal closes during the wait: the message is offered again.
-	eventually(t, "it is free", func() bool { _, runs := h.Follow(context.Background(), id); return !runs })
+	free(t, h, id)
 	_, q = ask(Message{Text: "six"}, time.Hour)
 	must(t, h.Answer(id, q.ID, "wait"))
 	h.Close()

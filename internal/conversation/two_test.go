@@ -46,9 +46,9 @@ func newDuo() *duo {
 		Open: func(_ context.Context, c EngineChoice) (Session, error) {
 			d.mu.Lock()
 			defer d.mu.Unlock()
-			s := &seat{EngineChoice: c, mode: c.PermissionMode, says: make(chan Event), name: fmt.Sprintf("key-%d", len(d.opened))}
-			if c.Resume != "" {
-				s.name = c.Resume
+			s := &seat{EngineChoice: c, mode: c.PermissionMode, says: make(chan Event), name: c.Resume}
+			if s.name == "" { // not a number: two that open side by side come in any order
+				s.name = "key of " + s.place()
 			}
 			if s.mode == "" {
 				s.mode = "ask"
@@ -235,7 +235,7 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 	contains(t, text, "I did it.", "The user said:\nL", "Lead alone.", "only advise")
 	second.reply("Second alone.")
 	all = rest(t, events)
-	if turn = last(t, h, id); turn.Engine != "a" || turn.Reply != nil || turn.State != TurnFinished || turn.EngineSession != "key-0" || all[len(all)-1].Facts.Engine != "B" {
+	if turn = last(t, h, id); turn.Engine != "a" || turn.Reply != nil || turn.State != TurnFinished || turn.EngineSession != "key of lead a" || all[len(all)-1].Facts.Engine != "B" {
 		t.Fatalf("only the second: %+v, %+v", turn, all[len(all)-1])
 	}
 
@@ -245,11 +245,11 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 	events = h.Take(context.Background(), Message{Conversation: id, Text: "Both"})
 	text, lead = d.got(t, "lead a", 3)
 	contains(t, text, "The user said:\nS", "Second alone.")
-	if strings.Contains(text, "Better not.") || lead.Resume != "key-0" {
+	if strings.Contains(text, "Better not.") || lead.Resume != "key of lead a" {
 		t.Fatalf("the lead goes on in %q with:\n%s", lead.Resume, text)
 	}
 	_, second = d.got(t, "second b", 3)
-	if second.Resume != "key-1" || second.mode != "plan" {
+	if second.Resume != "key of second b" || second.mode != "plan" {
 		t.Fatalf("the second goes on in %+v", second)
 	}
 	lead.reply("1")
@@ -274,6 +274,7 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 	}
 
 	// They change places, over a restart too; what waits follows.
+	free(t, h, id) // or the news begin with the turn that ends
 	news := h.Watch(context.Background())
 	must(t, h.Swap(id))
 	if n := <-news; n.Kind != NewsVoices || n.Conversation != id {
