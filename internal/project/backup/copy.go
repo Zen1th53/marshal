@@ -28,6 +28,7 @@ type Manifest struct {
 	Made    time.Time `json:"made"`
 	Safety  bool      `json:"safety,omitempty"` // Marshal made it by itself before another one was brought back
 	Places  []string  `json:"places,omitempty"`
+	Absent  []string  `json:"absent,omitempty"` // named, but not there when the copy was made
 	Files   []file    `json:"files"`
 }
 
@@ -45,7 +46,7 @@ type Copy struct {
 }
 
 const (
-	form     = 1
+	form     = 2 // with single files among the places; without them a copy says 1
 	suffix   = ".marshal-copy"
 	manifest = "manifest.json"
 	journal  = "journal.jsonl"
@@ -61,15 +62,19 @@ var (
 
 	copyID     = regexp.MustCompile(`^[0-9a-z-]+$`)
 	recordName = regexp.MustCompile(`^records/[0-9a-f]{64}/[0-9a-f]{64}\.record$`)
-	placeName  = regexp.MustCompile(`^[a-z0-9-]+(/[a-z0-9-]+)*$`)
+	placeName  = regexp.MustCompile(`^[a-z0-9-]+(/[a-z0-9-]+)*(/[a-z0-9-]+(\.[a-z0-9-]+)+)?$`)
 )
+
+// single reports whether a place is one file. The dot says so.
+func single(place string) bool { return strings.Contains(place, ".") }
 
 // Shelf is the folder with the copies of all projects of this user.
 type Shelf struct{ Dir string }
 
 // Save copies the records, the journal and the named places from home, the
 // project's state place. A place is named as "architecture" or, for a folder in
-// it, "architecture/map". One that is not there is left out.
+// it, "architecture/map". A last name with a dot is one file:
+// "architecture/map.json". Of one that is not there the copy says so.
 func (s Shelf) Save(home string, m Manifest) (Copy, error) {
 	c, err := s.save(home, m)
 	if err != nil {
@@ -79,20 +84,32 @@ func (s Shelf) Save(home string, m Manifest) (Copy, error) {
 }
 
 func (s Shelf) save(home string, m Manifest) (Copy, error) {
-	m.Form, m.Made, m.Files = form, time.Now().UTC(), nil
+	m.Form, m.Made, m.Files, m.Absent = 1, time.Now().UTC(), nil, nil
 	var there []string
 	for _, p := range m.Places {
 		p = strings.ToLower(p)
 		if !placeName.MatchString(p) {
-			return Copy{}, fmt.Errorf("%q cannot name a folder", p)
+			return Copy{}, fmt.Errorf("%q cannot name a folder or a file in one", p)
 		}
-		if info, err := os.Lstat(filepath.Join(home, places, filepath.FromSlash(p))); err == nil && info.IsDir() && !slices.Contains(there, p) {
+		info, err := os.Lstat(filepath.Join(home, places, filepath.FromSlash(p)))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			if !slices.Contains(m.Absent, p) {
+				m.Absent = append(m.Absent, p)
+			}
+		case err != nil:
+			return Copy{}, err
+		case slices.Contains(there, p):
+		case single(p) && info.Mode().IsRegular(), !single(p) && info.IsDir():
 			there = append(there, p)
 		}
 	}
 	m.Places = slices.DeleteFunc(slices.Clone(there), func(p string) bool { // one that lies in another
 		return slices.ContainsFunc(there, func(o string) bool { return strings.HasPrefix(p, o+"/") })
 	})
+	if slices.ContainsFunc(m.Places, single) {
+		m.Form = form
+	}
 	return s.keep(m.Made, func(f *os.File) error {
 		z := zip.NewWriter(f)
 		roots := []string{journal, records}
@@ -305,7 +322,7 @@ func says(z *zip.Reader) (m Manifest, err error) {
 		if m.Form > form {
 			return m, errors.New("this copy was made by a newer Marshal")
 		}
-		for _, p := range m.Places {
+		for _, p := range slices.Concat(m.Places, m.Absent) {
 			if !placeName.MatchString(p) {
 				return m, ErrDamaged
 			}
@@ -321,7 +338,12 @@ func (m Manifest) allows(name string) bool {
 		return true
 	}
 	return fs.ValidPath(name) && filepath.IsLocal(filepath.FromSlash(name)) && !strings.Contains(name, `\`) &&
-		slices.ContainsFunc(m.Places, func(p string) bool { return strings.HasPrefix(name, places+"/"+p+"/") })
+		slices.ContainsFunc(m.Places, func(p string) bool {
+			if p = places + "/" + p; single(p) {
+				return name == p
+			}
+			return strings.HasPrefix(name, p+"/")
+		})
 }
 
 // check reads the whole copy, and hands each file to use when that is given.

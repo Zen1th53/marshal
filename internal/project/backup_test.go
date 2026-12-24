@@ -152,6 +152,92 @@ func TestCopies(t *testing.T) {
 	}
 }
 
+func TestCopyOfSingleFiles(t *testing.T) {
+	p := openIn(t, t.TempDir(), t.TempDir())
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	place, err := p.Place("maps")
+	must(err)
+	write := func(name, text string) {
+		t.Helper()
+		must(os.WriteFile(filepath.Join(place, name), []byte(text), 0o600))
+	}
+	now := func() string {
+		t.Helper()
+		entries, err := os.ReadDir(place)
+		must(err)
+		var all []string
+		for _, e := range entries {
+			data, err := os.ReadFile(filepath.Join(place, e.Name()))
+			must(err)
+			all = append(all, e.Name()+"="+string(data))
+		}
+		return strings.Join(all, " ")
+	}
+	write("found.json", "one")
+	write("other.json", "one")
+	c, err := p.SaveCopy("maps/found.json", "maps/chosen.json")
+	must(err)
+	write("found.json", "two")
+	write("other.json", "two")
+	write("chosen.json", "two") // was not there when the copy was made
+	before, err := p.RestoreCopy(c.ID)
+	must(err)
+	same(t, "brought back", now(), "found.json=one other.json=two")
+	back, err := p.RestoreCopy(before.ID)
+	must(err)
+	same(t, "the way back", now(), "chosen.json=two found.json=two other.json=two")
+	_, err = p.RestoreCopy(back.ID)
+	must(err)
+	same(t, "and once more", now(), "found.json=one other.json=two")
+
+	for _, name := range []string{"maps/../x.json", "maps/.x", "maps/x.", "x.json", "maps/a.b/c", "/maps/x.json", ""} {
+		if _, err := p.SaveCopy(name); err == nil {
+			t.Errorf("%q was taken for a place", name)
+		}
+	}
+
+	// A copy says the newer form only when an older Marshal could not read it.
+	form := func(c Copy) (manifest string, packed []byte) {
+		t.Helper()
+		in, err := p.OpenCopy(c.ID)
+		must(err)
+		packed, err = io.ReadAll(in)
+		must(errors.Join(err, in.Close()))
+		repack(t, packed, func(name, text string) (string, string) {
+			if name == "manifest.json" {
+				manifest = text
+			}
+			return name, text
+		})
+		return manifest, packed
+	}
+	said, packed := form(c)
+	if !strings.HasPrefix(said, `{"form":2,`) {
+		t.Error(said)
+	}
+	whole, err := p.SaveCopy("maps")
+	must(err)
+	if said, _ := form(whole); !strings.HasPrefix(said, `{"form":1,`) {
+		t.Error(said)
+	}
+
+	// A forged copy with a folder in the place of the file.
+	forged := repack(t, packed, func(name, text string) (string, string) {
+		if name == "manifest.json" {
+			return name, strings.Replace(text, `{"name":"places/maps/found.json"`, `{"name":"places/maps/found.json/x"`, 1)
+		}
+		return strings.Replace(name, "found.json", "found.json/x", 1), text
+	})
+	if _, err := p.TakeCopy(bytes.NewReader(forged)); !errors.Is(err, ErrCopyDamaged) {
+		t.Errorf("forged: %v", err)
+	}
+}
+
 // repack packs a copy again with other names and texts, and with more files.
 func repack(t *testing.T, packed []byte, change func(name, text string) (string, string), more ...string) []byte {
 	t.Helper()

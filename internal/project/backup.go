@@ -31,8 +31,9 @@ var (
 
 // SaveCopy saves a copy. No place is in it by itself, because some are
 // large or made anew at any time: places says which ones belong into the copy,
-// as "architecture" or, for a folder in it, "architecture/map". One that is not
-// there is left out. A file that changes meanwhile can make the saving fail.
+// as "architecture" or, for a folder in it, "architecture/map". A last name with
+// a dot is a single file: "architecture/map.json". All are written in small
+// letters. One that is not there is no error; the copy remembers that. A file that changes meanwhile can make the saving fail.
 func (p *Project) SaveCopy(places ...string) (Copy, error) {
 	c, err := p.copies.Save(p.home, backup.Manifest{Project: p.ID, Folder: p.Folder, Places: places})
 	if err != nil {
@@ -56,7 +57,8 @@ func (p *Project) Copies() (all []Copy, unreadable int, err error) {
 func (p *Project) CheckCopy(id string) error { return p.copies.Check(id) }
 
 // RestoreCopy replaces the records, and the places that are in the copy, by
-// those of the copy. A damaged copy is refused before anything is touched, and
+// those of the copy. A place that was named for the copy and was not there then
+// is gone afterwards. A damaged copy is refused before anything is touched, and
 // what is there now is first saved as a copy, which is returned. The journal
 // stays; a missing one is brought back.
 //
