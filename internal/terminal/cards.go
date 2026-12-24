@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,6 +62,10 @@ func (w *window) note() *note {
 
 // askNotices asks what Marshal has to say that belongs to no reply.
 func (w *window) askNotices() {
+	if w.needs.Told != nil {
+		w.followTold()
+		return
+	}
 	if w.needs.Notices == nil {
 		return
 	}
@@ -77,6 +82,9 @@ func (w *window) askNotices() {
 func (w *window) memoryNote(waiting []Candidate) *note {
 	c := waiting[0]
 	n := &note{entry: screen.Entry{Kind: screen.Question, Title: "Remember this?", Text: c.Title, More: c.Body}}
+	if old := c.replaces(); old != "" {
+		n.entry.More = strings.TrimSpace(c.Body + "\n\n" + old)
+	}
 	if c.Kind != "" {
 		n.entry.Title = "Remember this " + c.Kind + "?"
 	}
@@ -87,6 +95,18 @@ func (w *window) memoryNote(waiting []Candidate) *note {
 		n.button(choice.Label, func() { w.decideMemory(c, choice.ID) })
 	}
 	return n
+}
+
+// replaces says which memory goes when this one is kept, "" for none.
+func (c Candidate) replaces() string {
+	if c.Replaces == nil {
+		return ""
+	}
+	said := "It takes the place of “" + strings.TrimSpace(c.Replaces.Title) + "”"
+	if body := strings.TrimSpace(c.Replaces.Body); body != "" && body != strings.TrimSpace(c.Replaces.Title) {
+		return said + ", which says: " + body
+	}
+	return said + "."
 }
 
 func (w *window) decideMemory(c Candidate, choice string) {
@@ -132,6 +152,32 @@ func (w *window) askMemories() {
 			w.waiting = all
 		}
 	})
+}
+
+// followTold takes the sentences of Marshal as they come. The first one stays on
+// the card while others come behind it.
+func (w *window) followTold() {
+	w.stream(func(ctx context.Context) {
+		told := w.needs.Told(ctx)
+		if told == nil {
+			return
+		}
+		for s := range told {
+			if strings.TrimSpace(s) == "" {
+				continue
+			}
+			w.post(func() {
+				if w.notices = append(w.notices, s); len(w.notices) == 1 {
+					w.moved = w.now() // a card has come, or another one gave way
+				}
+			})
+		}
+	})
+}
+
+// needed are the checks that have to be made ready before the first message.
+func needed(all []Check) []Check {
+	return slices.DeleteFunc(slices.Clone(all), func(c Check) bool { return c.Ready || c.CanWait })
 }
 
 // line is a check in one line.
@@ -196,7 +242,7 @@ func (w *window) askFirstUse() {
 		all := w.needs.Install.FirstUse(w.ctx)
 		return func() {
 			before := w.checks
-			w.checks = slices.DeleteFunc(slices.Clone(all), func(c Check) bool { return c.Ready })
+			w.checks = needed(all)
 			if !slices.EqualFunc(before, w.checks, func(a, b Check) bool { return a.Name == b.Name }) {
 				w.moved = w.now()
 			}

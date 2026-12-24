@@ -195,8 +195,9 @@ func newWorld(folder string) (*world, Needs) {
 	return w, Needs{
 		Send: func(ctx context.Context, m Message) <-chan Event {
 			w.sent <- m
+			stream := w.stream // a test may put another one there as soon as it has the turn
 			w.turn <- ctx
-			return w.stream
+			return stream
 		},
 		Answer: func(_ context.Context, question, choice string) error {
 			w.answers <- [2]string{question, choice}

@@ -2,7 +2,6 @@ package terminal
 
 import (
 	"context"
-	"slices"
 
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
@@ -23,15 +22,21 @@ func (w *window) openHelp() {
 		if n.FirstUse != nil {
 			rows = append(rows, item("Is everything ready here", "", w.openChecks))
 		}
+		if n.Inventory != nil {
+			rows = append(rows, item("What Marshal uses here", "", w.openInventory))
+		}
 		if n.LookForUpdate != nil {
 			rows = append(rows, item("Look for a newer Marshal", "", w.openUpdate))
 		}
 		if n.PrepareReport != nil && n.SendReport != nil {
 			rows = append(rows, item("Report a problem", "", func() { w.openReport("", w.openHelp) }))
 		}
+		if n.EarlierReports != nil {
+			rows = append(rows, item("Earlier reports", "", w.openEarlierReports))
+		}
 		return rows
 	}})
-	if n.FirstUse == nil && n.LookForUpdate == nil && (n.PrepareReport == nil || n.SendReport == nil) {
+	if n.FirstUse == nil && n.LookForUpdate == nil && n.Inventory == nil && n.EarlierReports == nil && (n.PrepareReport == nil || n.SendReport == nil) {
 		p.failed = "Checks, updates and reports cannot be reached from this window."
 	}
 }
@@ -44,7 +49,7 @@ func (w *window) openChecks() {
 			all := w.needs.Install.FirstUse(w.ctx)
 			return func() {
 				checks = all
-				w.checks = slices.DeleteFunc(slices.Clone(all), func(c Check) bool { return c.Ready })
+				w.checks = needed(all)
 			}, nil
 		})
 	}
@@ -55,7 +60,11 @@ func (w *window) openChecks() {
 				rows = append(rows, words("✓ "+c.Name, screen.Fine, 0, width)...)
 				continue
 			}
-			rows = append(rows, words("! "+c.Name, screen.Wrong, 0, width)...)
+			if c.CanWait {
+				rows = append(rows, words("– "+c.Name+", which can wait", screen.Normal, 0, width)...)
+			} else {
+				rows = append(rows, words("! "+c.Name, screen.Wrong, 0, width)...)
+			}
 			rows = append(rows, words(c.Sentence, screen.Normal, 2, width)...)
 			for _, one := range c.ways() {
 				if len(c.Ways) > 0 {
@@ -174,16 +183,29 @@ func (w *window) openReport(wrong string, back func()) {
 func (w *window) showReport(r Report, back func()) {
 	var p *page
 	var outcome *Outcome
-	send := func() {
-		if p.waiting {
-			return
+	n := w.needs.Install
+	carry := func(do func() Outcome) func() {
+		return func() {
+			if p.waiting {
+				return
+			}
+			w.load(p, "", func() (func(), error) {
+				o := do()
+				return func() { outcome = &o }, nil
+			})
 		}
-		w.load(p, "", func() (func(), error) {
-			o := w.needs.Install.SendReport(w.ctx, r.ID)
-			return func() { outcome = &o }, nil
-		})
+	}
+	send := carry(func() Outcome { return n.SendReport(w.ctx, r.ID) })
+	kept := false // then it can still be sent
+	keep := func() {
+		kept = kept || !p.waiting
+		carry(func() Outcome { return n.KeepReport(r.ID) })()
 	}
 	p = w.openSheet(&sheet{title: "This will be sent", wide: true, back: back, rows: func(width int) []row {
+		label := r.Button
+		if label == "" {
+			label = "Send"
+		}
 		if outcome != nil {
 			tone := screen.Normal
 			if outcome.Sent {
@@ -193,13 +215,16 @@ func (w *window) showReport(r Report, back func()) {
 			if outcome.File != "" {
 				rows = append(rows, words("It is kept in "+outcome.File, screen.Quiet, 0, width)...)
 			}
+			if kept && !outcome.Sent {
+				rows = append(rows, gap(), push(label, send))
+			}
 			return rows
 		}
-		label := r.Button
-		if label == "" {
-			label = "Send"
+		rows := []row{push(label, send)}
+		if n.KeepReport != nil {
+			rows = append(rows, push("Keep it in a file and send nothing", keep))
 		}
-		return append([]row{push(label, send)}, fieldRows(r.Fields, width)...)
+		return append(rows, fieldRows(r.Fields, width)...)
 	}})
 }
 

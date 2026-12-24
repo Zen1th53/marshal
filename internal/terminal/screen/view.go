@@ -44,6 +44,7 @@ const (
 	Done
 	Failed
 	Refused // the user said no to it, which is no failure
+	Ahead   // not begun yet
 )
 
 // Entry is one piece of the conversation. Rev changes when the entry does.
@@ -61,6 +62,7 @@ type Entry struct {
 	No       bool     // the answer said no, or there was none
 	Whole    bool     // all rows of an open question, however many
 	All      Button   // the click that sets Whole
+	Note     string   // of a step: a word or two behind it
 	Output   string   // of a step: what it printed; its last rows are shown until Whole
 }
 
@@ -176,6 +178,7 @@ type View struct {
 	Quit       Button
 	Entries    []Entry
 	Greeting   []string // while there are no entries
+	ToDo       []Entry  // what the engine still wants to do, over the moving line
 	Moving     Moving
 	Waiting    []Entry // messages that wait, in their order
 	Card       *Entry  // a question of Marshal itself, under the conversation

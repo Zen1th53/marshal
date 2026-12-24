@@ -34,6 +34,14 @@ func (w *window) figures(r Run) string {
 	if r.TokensOut > 0 {
 		parts = append(parts, grouped(r.TokensOut)+" tokens out")
 	}
+	if r.Check != nil {
+		switch r.Check.State {
+		case "passed", "failed":
+			parts = append(parts, "tests "+r.Check.State)
+		default:
+			parts = append(parts, "tests not run")
+		}
+	}
 	return strings.Join(parts, between)
 }
 

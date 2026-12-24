@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
@@ -95,7 +96,7 @@ func (w *window) openRun(id string, back func()) {
 		r := *run
 		engine, model := w.named(r.Engine, r.Model)
 		rows := words(r.name(), screen.Normal, 0, width)
-		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{runWords[r.State], engine, model, r.Effort, w.clock(r.Started)},
+		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{runWords[r.State], engine, model, r.Effort, r.Mode.Name, w.clock(r.Started)},
 			func(s string) bool { return s == "" }), " · "), screen.Quiet, 0, width)...)
 		rows = append(rows, words(w.figures(r), screen.Quiet, 0, width)...)
 		rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
@@ -151,6 +152,11 @@ func (w *window) openRun(id string, back func()) {
 				rows = append(rows, push("Put it aside", decide(n.Decline, func(d Delivery) string { return "The work is kept in the branch " + d.Branch + "." })))
 			}
 		}
+		if r.ReviewWhy != "" {
+			rows = append(rows, gap())
+			rows = append(rows, words("The last review did not come to its end. "+r.ReviewWhy, screen.Wrong, 0, width)...)
+		}
+		rows = append(rows, testRows(r.Check, w.clock, width)...)
 		if v := r.Review; v != nil {
 			rows = append(rows, gap(), title("The review"))
 			if len(v.Findings) == 0 {
@@ -170,6 +176,36 @@ func (w *window) openRun(id string, back func()) {
 	list()
 }
 
+// testsMost is how many of the last lines of the tests are shown.
+const testsMost = 30
+
+// testRows tell how the project's tests ended. What did not run is never shown as
+// passed.
+func testRows(t *TestRun, clock func(time.Time) string, width int) []row {
+	if t == nil {
+		return nil
+	}
+	said, tone := "They did not run.", screen.Wrong
+	switch t.State {
+	case "passed":
+		said, tone = "They passed.", screen.Fine
+	case "failed":
+		said = "They failed."
+	}
+	facts := []string{t.Command, clock(t.At)}
+	if t.Took > 0 {
+		facts = append(facts, took(t.Took))
+	}
+	rows := append([]row{gap(), title("The tests")}, words(said, tone, 0, width)...)
+	rows = append(rows, words(t.Why, screen.Normal, 0, width)...)
+	rows = append(rows, words(strings.Join(slices.DeleteFunc(facts, func(s string) bool { return s == "" }), between), screen.Quiet, 0, width)...)
+	if t.State == "passed" {
+		return rows
+	}
+	printed := words(strings.TrimRight(t.Output, " \n"), screen.Quiet, 2, width)
+	return append(rows, printed[max(len(printed)-testsMost, 0):]...)
+}
+
 // watch follows a worker that was started elsewhere.
 func (w *window) watch(r Run) {
 	ctx, cancel := context.WithCancel(w.ctx)
@@ -182,7 +218,7 @@ func (w *window) watch(r Run) {
 				return
 			}
 			engine, model := w.named(r.Engine, r.Model)
-			j := job{id: r.ID, what: "build", title: "Build: " + r.name(), name: inWords(engine, model, r.Effort)}
+			j := job{id: r.ID, what: "build", title: "Build: " + r.name(), name: inWords(engine, model, r.Effort), permission: r.Mode.ID}
 			for _, e := range w.engines {
 				if e.Name == engine {
 					j.with.EngineID = e.ID

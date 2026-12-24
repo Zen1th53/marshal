@@ -37,6 +37,8 @@ type talk struct {
 	progress     string         // what is being done before the reply can begin
 	job          *job           // nil for the conversation
 	last         Message        // the last one that was sent here
+	turns        map[int]string // what Needs calls a turn, by the key of its message
+	cut          cutOff         // the last reply, when Marshal ended before it did
 }
 
 // turn is a reply that is coming.
@@ -57,6 +59,9 @@ type turn struct {
 	asked    []questionOnCard
 	no       bool         // the user said no, and nothing new has come since
 	refused  map[int]bool // steps that were under way at that no, by key
+	you      int          // the key of the message it answers
+	todo     []ToDoStep   // the engine's own list
+	hint     string       // why nothing comes just now, until something does
 }
 
 type questionOnCard struct {
@@ -131,11 +136,11 @@ func (w *window) dispatch(m Message) {
 		}
 	}
 	w.allowed = allowed{engine: w.present().EngineID, id: m.Permission, begins: begins}
-	w.addYou(k, m.Text, m.Files, w.clock(w.now()))
+	you := w.addYou(k, m.Text, m.Files, w.clock(w.now()))
 	k.last = m
 	w.look(k)
 	ctx, cancel := context.WithCancel(w.ctx)
-	w.begin(k, &turn{cancel: cancel}, func() <-chan Event { return w.needs.Send(ctx, m) })
+	w.begin(k, &turn{cancel: cancel, you: you}, func() <-chan Event { return w.needs.Send(ctx, m) })
 }
 
 // begin reads a stream into a talk, to its end, also after a stop.
@@ -225,13 +230,14 @@ func (w *window) add(k *talk, e screen.Entry) *screen.Entry {
 	return &k.entries[len(k.entries)-1]
 }
 
-// addYou adds what the user has said.
-func (w *window) addYou(k *talk, text string, files []File, at string) {
+// addYou adds what the user has said and returns the key of the entry.
+func (w *window) addYou(k *talk, text string, files []File, at string) int {
+	k.settle() // after another message nothing can be sent again
 	entry := screen.Entry{Kind: screen.You, At: at, Text: text}
 	for _, f := range files {
 		entry.Files = append(entry.Files, f.Name)
 	}
-	w.add(k, entry)
+	return w.add(k, entry).Key
 }
 
 // say adds an entry of the reply; the first one carries the time.
@@ -255,6 +261,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	if e.Job != "" && k.job != nil {
 		k.job.id = e.Job
 	}
+	k.name(t.you, e.Turn)
 	if t.ended {
 		return
 	}
@@ -283,6 +290,18 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		t.writing = false
 		w.addYou(k, e.Text, e.Files, w.clock(w.now()))
 		return
+	case ToDo:
+		if len(e.Steps) != len(t.todo) {
+			w.moved = w.now() // what stands below it moves
+		}
+		t.todo = e.Steps
+		return
+	case Retry:
+		t.hint = strings.Join(strings.Fields(e.Text), " ")
+		return
+	case Quiet:
+		t.hint = quietWords(e)
+		return
 	case Context:
 		if k == w.main {
 			if e.Used > 0 && e.Size > 0 {
@@ -294,7 +313,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	// That the engine thinks is told before anything is made ready for it, so the
 	// first such event says nothing about the progress.
 	if e.Kind != Thinking || e.Text != "" || t.thinking {
-		k.progress = ""
+		k.progress, t.hint = "", ""
 		if k == w.main {
 			w.setup = ""
 		}
@@ -318,7 +337,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		t.thought += e.Text
 	case Activity:
 		t.thinking = false
-		w.step(k, t, e.Title, e.Output, stepState(e.State))
+		w.step(k, t, PastActivity{Title: e.Title, Output: e.Output, State: e.State, Took: e.Took})
 	case Question:
 		t.thinking = false
 		w.question(k, t, e)
@@ -346,8 +365,11 @@ func (w *window) take(k *talk, t *turn, e Event) {
 }
 
 // step shows a step, or how a step that was begun has ended.
-func (w *window) step(k *talk, t *turn, title, output string, state screen.StepState) {
-	title = stepWords(title)
+func (w *window) step(k *talk, t *turn, a PastActivity) {
+	title, output, state, note := stepWords(a.Title), a.Output, stepState(a.State), ""
+	if a.Took >= time.Second { // less is not worth reading
+		note = took(a.Took)
+	}
 	if state != screen.Started || output != "" { // with an output it is the same step, further on
 		for i := len(k.entries) - 1; i >= 0 && k.entries[i].Kind != screen.You; i-- {
 			if s := &k.entries[i]; s.Kind == screen.Step && s.State == screen.Started && s.Text == title {
@@ -358,6 +380,7 @@ func (w *window) step(k *talk, t *turn, title, output string, state screen.StepS
 				if output != "" {
 					s.Output = output
 				}
+				s.Note = note
 				s.Rev++
 				return
 			}
@@ -368,7 +391,7 @@ func (w *window) step(k *talk, t *turn, title, output string, state screen.StepS
 	} else {
 		t.no = false
 	}
-	s := w.say(k, screen.Entry{Kind: screen.Step, Text: title, State: state, Output: output})
+	s := w.say(k, screen.Entry{Kind: screen.Step, Text: title, Note: note, State: state, Output: output})
 	s.All.ID = numbered(showWhole, s.Key)
 }
 

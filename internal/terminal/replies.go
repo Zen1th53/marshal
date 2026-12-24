@@ -90,6 +90,10 @@ func (w *window) openDetails(k *talk, key int) {
 			rows = append(rows, push("Copy your message", func() { w.copy("Your message", text) }),
 				push("Write your message again", func() { w.again(text) }))
 		}
+		if asked != nil && k.turns[asked.Key] != "" && w.needs.CopyConversation != nil {
+			before := k.turns[asked.Key]
+			rows = append(rows, push("Go back to before this message", func() { w.goBack(before) }))
+		}
 		rows = append(rows, gap())
 		if asked != nil {
 			rows = append(rows, words("Sent at "+asked.At, screen.Quiet, 0, width)...)
@@ -123,7 +127,11 @@ func (w *window) openDetails(k *talk, key int) {
 			case screen.Refused:
 				mark, tone = "– ", screen.Quiet
 			}
-			rows = append(rows, words(mark+e.Text, tone, 0, width)...)
+			said := mark + e.Text
+			if e.Note != "" {
+				said += between + e.Note
+			}
+			rows = append(rows, words(said, tone, 0, width)...)
 			printed := words(strings.TrimRight(e.Output, " \n"), screen.Quiet, 4, width)
 			if len(printed) > linesMost {
 				printed = printed[len(printed)-linesMost:]

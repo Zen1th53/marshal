@@ -185,7 +185,7 @@ func (w *window) stands(id string, follow follower, sure bool) (standing, error)
 func (w *window) goOn(s standing) {
 	switch {
 	case s.events != nil:
-		w.begin(w.main, &turn{cancel: s.cancel, followed: true, since: s.past[s.running].At}, func() <-chan Event { return s.events })
+		w.begin(w.main, &turn{cancel: s.cancel, followed: true, since: s.past[s.running].At, you: w.main.lastYou()}, func() <-chan Event { return s.events })
 	case s.running >= 0:
 		w.add(w.main, screen.Entry{Kind: screen.Facts, Text: "The reply to this is still coming, in another window."})
 	}
@@ -199,19 +199,23 @@ func (w *window) catchUp() {
 	if !w.behind || id == "" || w.main.turn != nil || w.busy || w.catching {
 		return
 	}
-	w.behind, w.catching = false, true
+	stale := w.stale // it has to be read after that was said
+	w.behind, w.stale, w.catching = false, false, true
 	w.later(func() func() {
 		s, err := w.stands(id, w.needs.Follow, true)
 		return func() {
 			w.catching = false
 			k := w.main
 			switch {
-			case k.conversation != id || err != nil:
+			case k.conversation != id:
 				s.drop()
+			case err != nil:
+				s.drop()
+				w.stale = w.stale || stale
 			case k.turn != nil || w.busy:
 				s.drop()
-				w.behind = true
-			case s.events != nil || k.misses(s.past):
+				w.behind, w.stale = true, w.stale || stale
+			case s.events != nil || stale || k.misses(s.past):
 				w.giveBack(s.past)
 				if w.before != nil || w.picks == 0 { // nobody has chosen an engine here since
 					w.lend(s.past)
