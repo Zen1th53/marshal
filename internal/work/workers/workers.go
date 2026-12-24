@@ -1,0 +1,182 @@
+package workers
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// Git runs git in a folder: what it printed, what it complained about, and its
+// exit code, or -1 when it did not run.
+type Git func(ctx context.Context, dir string, args ...string) (out, says string, code int)
+
+// Workers makes the folders in which workers work. The user's own folder is
+// never one of them. Its caller lets only one call that makes or removes a
+// folder run at a time.
+type Workers struct {
+	Git Git
+	// Root holds the folders of all projects.
+	Root string
+}
+
+// Place is the user's repository as a worker will find it.
+type Place struct {
+	Top    string // the repository's own folder
+	Sub    string // the project's folder in it; mostly empty
+	Base   string // the commit a worker starts from
+	Branch string // the user's branch; empty when none is open
+}
+
+// Folder is where one worker works.
+type Folder struct {
+	Path   string // the worktree
+	Work   string // the project's folder in it
+	Branch string // empty for a folder without a branch
+}
+
+// Look finds the repository of the project's folder. The text of an error is a
+// sentence for the user, here and in all of this node.
+func (w *Workers) Look(ctx context.Context, project string) (Place, error) {
+	top, says, code := w.Git(ctx, project, "rev-parse", "--show-toplevel")
+	if code < 0 {
+		return Place{}, errors.New(says)
+	}
+	if code != 0 {
+		if strings.Contains(says, "dubious ownership") {
+			return Place{}, errors.New("This folder belongs to another user of this computer, so Git does not open it.")
+		}
+		return Place{}, errors.New("This folder has no Git repository, and a worker needs one to work beside you.")
+	}
+	sub, _, _ := w.Git(ctx, project, "rev-parse", "--show-prefix")
+	base, _, code := w.Git(ctx, project, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if code != 0 {
+		return Place{}, errors.New("This Git repository has no commit yet, and a worker starts from the last commit.")
+	}
+	branch, _, _ := w.Git(ctx, project, "symbolic-ref", "--quiet", "--short", "HEAD")
+	return Place{
+		Top:    strings.TrimSuffix(top, "\n"),
+		Sub:    strings.TrimSuffix(sub, "\n"),
+		Base:   strings.TrimSpace(base),
+		Branch: strings.TrimSpace(branch),
+	}, nil
+}
+
+// Unsaved reports whether the user has changes that are in no commit.
+func (w *Workers) Unsaved(ctx context.Context, p Place) bool {
+	status, _, _ := w.Git(ctx, p.Top, "status", "--porcelain")
+	return status != ""
+}
+
+// Start makes a folder with a new branch for the worker with this id.
+func (w *Workers) Start(ctx context.Context, p Place, id, title string) (Folder, error) {
+	branch := "marshal/" + name(title) + id
+	if _, _, code := w.Git(ctx, p.Top, "show-ref", "--verify", "--quiet", "refs/heads/marshal"); code == 0 {
+		// Git cannot have a branch "marshal" and one below it.
+		branch = strings.Replace(branch, "/", "-", 1)
+	}
+	f, err := w.add(ctx, p, id, p.Base, "-b", branch)
+	f.Branch = branch
+	return f, err
+}
+
+// Show makes a folder without a branch in which the commit can be read.
+func (w *Workers) Show(ctx context.Context, p Place, id, commit string) (Folder, error) {
+	return w.add(ctx, p, id, commit, "--detach")
+}
+
+func (w *Workers) add(ctx context.Context, p Place, id, commit string, how ...string) (Folder, error) {
+	sum := sha256.Sum256([]byte(p.Top))
+	path := filepath.Join(w.Root, fmt.Sprintf("%s-%x", name(filepath.Base(p.Top))+"project", sum[:4]), id)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return Folder{}, fmt.Errorf("A folder for the worker could not be made in %s.", w.Root)
+	}
+	args := append(append([]string{"worktree", "add"}, how...), path, commit)
+	if _, says, code := w.Git(ctx, p.Top, args...); code != 0 {
+		return Folder{}, errors.New("Git could not make a folder for the worker: " + reason(says))
+	}
+	f := Folder{Path: path, Work: filepath.Join(path, filepath.FromSlash(p.Sub))}
+	// The project's folder may be in no commit yet.
+	if err := os.MkdirAll(f.Work, 0o700); err != nil {
+		return f, errors.New("The project's folder could not be made for the worker.")
+	}
+	return f, nil
+}
+
+// Settle puts everything the worker left into its branch, whatever it did with
+// git itself. The worker must have ended.
+func (w *Workers) Settle(ctx context.Context, f Folder, title string) error {
+	lost := func(says string) error {
+		return fmt.Errorf("The worker's files could not be put into its branch, they are still in %s: %s", f.Path, reason(says))
+	}
+	if _, says, code := w.Git(ctx, f.Path, "add", "--all"); code != 0 {
+		return lost(says)
+	}
+	if _, _, code := w.Git(ctx, f.Path, "diff", "--cached", "--quiet"); code != 0 {
+		if _, says, code := w.Git(ctx, f.Path, "commit", "--quiet", "--no-verify", "--no-gpg-sign", "-m", title); code != 0 {
+			return lost(says)
+		}
+	}
+	head, says, code := w.Git(ctx, f.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	if code != 0 {
+		return lost(says)
+	}
+	head = strings.TrimSpace(head)
+	ref := "refs/heads/" + f.Branch
+	tip, _, code := w.Git(ctx, f.Path, "rev-parse", "--verify", "--quiet", ref)
+	if tip = strings.TrimSpace(tip); code == 0 && tip == head {
+		return nil
+	}
+	// The worker went to another branch. Its own one follows when that loses nothing.
+	if code == 0 {
+		if _, _, code := w.Git(ctx, f.Path, "merge-base", "--is-ancestor", tip, head); code != 0 {
+			return lost("it left its branch " + f.Branch)
+		}
+	}
+	if _, says, code := w.Git(ctx, f.Path, "update-ref", ref, head, tip); code != 0 {
+		return lost(says)
+	}
+	return nil
+}
+
+// Clear removes a worker's folder; its branch stays. A folder with files that
+// are in no commit stays too, but files that git ignores do not count and go.
+func (w *Workers) Clear(ctx context.Context, top, path string) {
+	w.Git(ctx, top, "worktree", "remove", path)
+}
+
+// Drop removes a folder made by Show with everything in it.
+func (w *Workers) Drop(ctx context.Context, top, path string) {
+	w.Git(ctx, top, "worktree", "remove", "--force", path)
+}
+
+var notInNames = regexp.MustCompile(`[^a-z0-9]+`)
+
+// name makes a short piece of a branch or folder name, ending in "-", or empty.
+func name(title string) string {
+	s := strings.Trim(notInNames.ReplaceAllString(strings.ToLower(title), "-"), "-")
+	if len(s) > 32 {
+		s = strings.Trim(s[:32], "-")
+	}
+	if s == "" {
+		return ""
+	}
+	return s + "-"
+}
+
+// reason is the line in which git says why.
+func reason(says string) string {
+	lines := strings.Split(strings.TrimSpace(says), "\n")
+	for _, line := range lines {
+		for _, mark := range []string{"fatal: ", "error: "} {
+			if text, ok := strings.CutPrefix(line, mark); ok {
+				return text
+			}
+		}
+	}
+	return lines[len(lines)-1]
+}
