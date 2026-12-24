@@ -100,6 +100,12 @@ func (w *window) openRun(id string, back func()) {
 		rows = append(rows, words(w.figures(r), screen.Quiet, 0, width)...)
 		rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
 		rows = append(rows, words(r.Warning, screen.Wrong, 0, width)...)
+		if r.Empty {
+			rows = append(rows, words("It has changed nothing.", screen.Quiet, 0, width)...)
+		}
+		if r.GoneOn {
+			rows = append(rows, words("Another worker goes on from this work.", screen.Quiet, 0, width)...)
+		}
 		if b := r.Button; b != nil && w.needs.Press != nil {
 			rows = append(rows, push(b.Title, func() { w.press(*b) }))
 		}
@@ -135,7 +141,7 @@ func (w *window) openRun(id string, back func()) {
 					func(ctx context.Context, c Choice) <-chan Event { return n.Review(ctx, id, c) })
 			}))
 		}
-		if ended && !merged && r.State != RunAccepted && n.Accept != nil {
+		if ended && !merged && !r.Empty && r.State != RunAccepted && n.Accept != nil {
 			into := "your branch"
 			if r.Into != "" {
 				into = r.Into

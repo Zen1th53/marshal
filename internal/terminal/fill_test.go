@@ -364,6 +364,82 @@ func TestReportFromTheError(t *testing.T) {
 	s.did(reported, "The engine broke off.")
 }
 
+// Work goes on from a stopped run, with another worker after a refused merge, and
+// the tasks are split anew. What is too much on this computer is said before.
+func TestWorkGoesOn(t *testing.T) {
+	_, needs := joined()
+	did := make(chan string, 8)
+	stream := func(what string) <-chan Event {
+		did <- what
+		one := make(chan Event)
+		close(one)
+		return one
+	}
+	needs.Computer = func(context.Context) ([]Reading, error) {
+		return []Reading{{Name: "Disk", Value: "full", Warning: "The disk is almost full."}}, nil
+	}
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
+		Tasks:     func() ([]Task, error) { return []Task{{ID: "t1", Title: "Weed"}}, nil },
+		Build:     func(context.Context, Task, Choice) <-chan Event { return stream("build") },
+		Runs: func() ([]Run, error) {
+			return []Run{{ID: "r1", Task: Task{Title: "Water"}, State: RunStopped, Branch: "b1"},
+				{ID: "r2", Task: Task{Title: "Rake"}, State: RunFinished, Branch: "b2", Conflict: true},
+				{ID: "r3", Task: Task{Title: "Sow"}, State: RunFinished, Branch: "b3", GoneOn: true},
+				{ID: "r4", Task: Task{Title: "Look"}, State: RunFinished, Branch: "b4", Empty: true}}, nil
+		},
+		GoOn:   func(_ context.Context, run string, _ Choice) <-chan Event { return stream("go on " + run) },
+		Mend:   func(_ context.Context, run string, _ Choice) <-chan Event { return stream("mend " + run) },
+		Replan: func(_ context.Context, words string, _ Choice) <-chan Event { return stream("replan " + words) },
+		Sources: func(context.Context) ([]Source, error) {
+			return []Source{{ID: "folder", Name: "Not committed yet"}}, nil
+		},
+		Changes:       func(context.Context, string) (Diff, error) { return Diff{Files: []Changed{{Path: "a.txt"}}}, nil },
+		ReviewChanges: func(_ context.Context, source string, _ Choice) <-chan Event { return stream("review " + source) },
+	}
+	s := sit(t, needs)
+	s.tap("[ A result waits for you ]") // one: not what has gone on or is empty
+	s.sees("Rake")
+	s.tap("[ Let a worker mend the merge ]")
+	s.did(did, "mend r2")
+	s.sees("Bring both changes together: Rake")
+	s.tap("[ Actions ]", "  Functions", "  All workers", "  Water", "[ Let it go on from there ]")
+	s.did(did, "go on r1")
+	s.tap("[ Actions ]", "  Functions", "  Build")
+	s.sees("The disk is almost full.")
+	s.tap("[ Split it differently ]")
+	s.press("By beds.")
+	s.tap("[ Split it anew ]")
+	s.did(did, "replan By beds.")
+	s.tap("[ Actions ]", "  Functions", "  What has changed", "  Not committed yet")
+	s.sees("a.txt")
+	s.tap("[ Let fresh eyes look at it ]")
+	s.did(did, "review folder")
+}
+
+// A message that could not be handed over would be lost, so Quit asks.
+func TestQuitAsksForWhatWasNotKept(t *testing.T) {
+	w, needs := joined()
+	no := func(context.Context, string, string) error { return nil }
+	needs.Queue = Queue{List: func(context.Context, string) ([]Queued, error) { return nil, nil },
+		Add:    func(context.Context, Message) error { return errors.New("no room") },
+		Change: func(context.Context, string, string, string) error { return nil },
+		Move:   func(context.Context, string, string, string) error { return nil }, Remove: no, SendNow: no}
+	s := sit(t, needs)
+	s.say(w, "first")
+	w.stream <- Event{Kind: TextPiece, Conversation: "c5", Text: "Hm."}
+	s.sees("Hm.")
+	s.press("keep me")
+	s.sees("[ + ] keep me")
+	s.press("\r")
+	s.sees("It waits in this window only.")
+	s.tap("[ Stop ]")
+	close(w.stream)
+	s.sees("Not sent yet")
+	s.tap("[ Quit ]")
+	s.sees("1 message has not been sent yet and would be lost.")
+}
+
 // How the engines stand, what is left, this computer, a sign-in, and the journal.
 func TestStatesAndActivity(t *testing.T) {
 	_, needs := joined()
@@ -455,6 +531,26 @@ func TestMessageBox(t *testing.T) {
 	s.tap("[ + ]", "An earlier message")
 	s.tap("  /compact")
 	s.sees("[ + ] /compact")
+	s.press(" @garden")
+	s.sees("Find: garden")
+	s.tap("[ Send ]") // the list lies over everything, so this only closes it
+	s.loses("Find: garden")
+	s.sees("[ + ] /compact @garden")
+	s.glass.mu.Lock()
+	s.glass.cells = newGlass(160, 40).cells
+	s.glass.mu.Unlock()
+	s.device.Resize(160, 40)
+	s.press(" @other")
+	s.sees("Find: other")
+	s.tap("[ Beside ]")
+	s.sees("[ Below ]")
+	w.stream = make(chan Event)
+	s.tap("[ Send ]") // here it sends, with what was typed after the @
+	if m := <-w.sent; m.Text != "/compact @garden @other" {
+		t.Fatalf("sent %q", m.Text)
+	}
+	<-w.turn
+	close(w.stream)
 }
 
 // Actions is searched by plain words, also by others than those on the entry.

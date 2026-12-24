@@ -80,10 +80,7 @@ func (w *window) runsBeside(here []string) int {
 
 // quitWith leaves, or asks when something is at work.
 func (w *window) quitWith(workers int, known bool) {
-	replies, waiting := 0, w.queue.Len()
-	if w.needs.Queue.Add != nil {
-		waiting = 0 // they are kept
-	}
+	replies, waiting := 0, w.queue.Len() // what somebody else keeps is not in it
 	for _, k := range w.jobs {
 		if k.turn != nil {
 			workers++

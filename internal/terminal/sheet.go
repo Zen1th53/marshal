@@ -34,6 +34,7 @@ const pressSide = "side." // the second button of a row
 
 // openSheet puts a sheet on the screen in the place of the page before it.
 func (w *window) openSheet(s *sheet) *page {
+	w.leaveMention()
 	p := &page{kind: sheetPage, show: -1, sheet: s}
 	w.page, w.boxed, w.moved = p, false, w.now()
 	return p

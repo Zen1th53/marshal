@@ -236,7 +236,7 @@ func (w *window) openSource(s Source) {
 }
 
 // waits reports whether a run is finished and waits for the user's word.
-func (r Run) waits() bool { return r.State == RunFinished && r.Branch != "" }
+func (r Run) waits() bool { return r.State == RunFinished && r.Branch != "" && !r.Empty && !r.GoneOn }
 
 const pressResult = "result.0"
 

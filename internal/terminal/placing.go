@@ -40,6 +40,14 @@ func (w *window) toBox() bool {
 // covers reports whether an open page hides the conversation.
 func (w *window) covers() bool { return w.page != nil && w.placed() == screen.Over }
 
+// leaveMention closes the list of files that came with an @, before anything else
+// takes its place or reads the message.
+func (w *window) leaveMention() {
+	if w.page != nil && w.page.mention {
+		w.closePage()
+	}
+}
+
 // closePage closes the open page. What was typed after an @ without choosing a
 // file is text like any other.
 func (w *window) closePage() {

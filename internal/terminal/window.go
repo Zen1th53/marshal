@@ -364,6 +364,9 @@ func (w *window) click(id string, e device.Event) {
 		return
 	}
 	w.notice = "" // only by a click that counts
+	if !w.frame.OnPage(e.X, e.Y) {
+		w.leaveMention()
+	}
 	if w.page != nil {
 		w.page.keys = false
 		if w.boxed = id == screen.Box || w.boxed && !w.frame.OnPage(e.X, e.Y); id == screen.Box && w.covers() {

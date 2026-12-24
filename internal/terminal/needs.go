@@ -578,6 +578,8 @@ type Run struct {
 	Files               int    // how many it has changed, 0 also when that is not known
 	Added, Removed      int    // lines
 	Conflict            bool   // the last merge met other changes at the same places
+	Empty               bool   // it has ended and changed nothing, so there is nothing to merge
+	GoneOn              bool   // a later run goes on from this one, so this one waits for nobody
 	Warning             string // one sentence, such as that it has said nothing for long
 }
 
