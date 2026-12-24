@@ -145,9 +145,11 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
       requested = true;
       label(output, "Loading output…");
       try {
-        const {text, cut} = await readOutput(current.id, current.earlierTurn);
+        const {text, cut, change} = await readOutput(current.id, current.earlierTurn);
         if (typeof text !== "string") throw new Error();
-        label(output, (cut || current.outputCut ? "Earlier output omitted.\n" : "") + text);
+        const changed = change && globalThis.consoleAsk?.changed(change);
+        label(output, (cut || current.outputCut ? "Earlier output omitted.\n" : "") + (changed ? text : text || change));
+        if (changed) output.append(...changed);
       } catch {
         label(output, "Output unavailable. Reopen to try again.");
         failed = true;
@@ -159,6 +161,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
       load();
     }
     function render(block, state) {
+      if (block.change && !current?.change) requested = false; // it came after the output
       current = block;
       const item = outcome(state);
       icon.className = item.glyph ? "ct-symbol" : "ct-icon";

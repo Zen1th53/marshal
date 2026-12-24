@@ -411,8 +411,8 @@ func (c *Chat) Output(page, part string) any {
 	if page == c.open.page {
 		for _, r := range c.open.turns {
 			for _, b := range r.allBlocks() {
-				if b.id == part && b.output != "" {
-					return fields{"text": b.output, "cut": b.cut}
+				if b.id == part && (b.output != "" || b.change != "") {
+					return fields{"text": b.output, "cut": b.cut, "change": b.change}
 				}
 			}
 		}

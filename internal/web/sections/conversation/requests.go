@@ -54,6 +54,7 @@ type reply struct {
 	Others   bool             `json:"others,omitempty"` // talks from outside Marshal can be looked for
 	Message  string           `json:"message,omitempty"`
 	Revision int              `json:"revision,omitempty"`
+	Opened   string           `json:"opened,omitempty"` // the conversation that the page shows now
 }
 
 type settled struct {
@@ -124,7 +125,8 @@ func (c *Chat) carryOut(part string, q request) reply {
 		return outcome(c.resume(q.Target))
 	case "conversation new":
 		c.mu.Lock()
-		used := len(c.open.turns) > 0
+		// A copy from before the first message has no turns, and is one all the same.
+		used := len(c.open.turns) > 0 || c.open.kept != ""
 		c.mu.Unlock()
 		if used {
 			c.show(c.fresh())

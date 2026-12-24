@@ -137,6 +137,10 @@ func (c *Chat) decide(t *talk, q request) reply {
 		does = c.needs.Leave
 	}
 	if err := does(kept, turn); err != nil {
+		// Another window can have settled it: then the card goes.
+		if c.needs.Follow == nil || !c.followOther(t) {
+			c.catchUp(t, nil, func() {})
+		}
 		return refused(err.Error())
 	}
 	// The conversation is read anew: the turn can go on under its own ID.

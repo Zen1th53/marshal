@@ -373,7 +373,7 @@ function createConsoleProvider(composer, board, sent) {
     const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
     if (!plain || e.key !== "Escape" || !running() || e.repeat) return false;
     if (facts.can?.stop === false) said.textContent = who() + " does not offer to stop a turn.";
-    else composer.act(stop);
+    else composer.halt(stop);
     e.preventDefault();
     return true;
   }
@@ -849,7 +849,8 @@ function createConsoleProvider(composer, board, sent) {
         const el = make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "");
         const part = ["provider", "context", "folder", "branch", "plan", "account", "connection"][i];
         if (partIcons[part]) el.append(icon(...partIcons[part]));
-        el.append(document.createTextNode?.(text) || make("span", "", text));
+        // A name of its own, so that a long folder ends with "…" and not in the middle of a letter.
+        el.append(make("span", "cp-fact", text));
         el.setAttribute("data-part", part);
         if (part === "branch" && dirty) el.append(make("span", "cp-dirty", "?" + dirty));
         return el;

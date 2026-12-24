@@ -55,7 +55,7 @@ func (c *Chat) copy(target, turn string) reply {
 	if turn == "" {
 		return out
 	}
-	out.Message = made.Text
+	out.Message, out.Opened = made.Text, t.page
 	out.Text = "This is a new conversation. The one before stays under Conversations, and no file was changed back."
 	if len(made.Files) > 0 {
 		out.Text += " Attach again what went with your message: " + strings.TrimPrefix(with(made.Files), " · With ") + "."

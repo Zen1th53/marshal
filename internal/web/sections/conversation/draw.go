@@ -116,6 +116,15 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 			c.addSignIn(last.second, turns[n-1]["second"].(map[string]any), !last.absent && last.state != "failed")
 		}
 	}
+	if r != nil {
+		waits := r.waitsFor(t.asked)
+		if waits != "" {
+			turns[len(turns)-1]["waits"] = waits
+		}
+		if t.asked != nil {
+			r.holdSteps(t.asked, turns[len(turns)-1])
+		}
+	}
 	c.drawPresses(t, turns)
 	thread := fields{"available": true, "resync": false, "truncated": false, "turns": turns}
 	if len(t.turns) == 0 && c.trouble != "" {
@@ -304,7 +313,31 @@ func (r *turn) advice() string {
 	if r.again {
 		return why + " Your message goes out again after the reset."
 	}
+	if r.missing {
+		return why // it is not here the next time either
+	}
 	return why + " Send your message again."
+}
+
+// waitsFor says what a running reply waits for, when the engine does not work now. A
+// line of progress that begins with "Waiting" says so, as the one about a limit does.
+func (r *turn) waitsFor(asked *question) string {
+	if asked != nil {
+		return "Waiting for your answer"
+	}
+	if n := len(r.blocks); r.goes() && n > 0 && r.blocks[n-1].kind == "progress" && strings.HasPrefix(r.blocks[n-1].text, "Waiting ") {
+		return "Waiting"
+	}
+	return ""
+}
+
+// holdSteps lets the clocks of the steps stand while a question waits for the user.
+func (r *turn) holdSteps(asked *question, drawn fields) {
+	for i, b := range r.blocks {
+		if b.kind == "tool_use" && b.state == "running" && !b.started.IsZero() {
+			drawn["blocks"].([]fields)[i]["tookMs"] = max(0, latest(asked.since, b.started).Sub(b.started)-b.waited).Milliseconds()
+		}
+	}
 }
 
 // commandsOf are the engine's own functions; nil while they are not known.
@@ -350,11 +383,11 @@ func drawTurn(r *turn) map[string]any {
 		if b.command != "" {
 			at["command"] = b.command
 		}
-		if b.output != "" {
-			at["hasOutput"], at["outputCut"] = true, b.cut
+		if b.output != "" || b.change != "" {
+			at["hasOutput"], at["outputCut"], at["change"] = true, b.cut, b.change != ""
 		}
 		if !b.started.IsZero() {
-			at["at"] = stamp(b.started)
+			at["at"] = stamp(b.started.Add(b.waited))
 			if b.state != "running" {
 				at["tookMs"] = b.took.Milliseconds()
 			}

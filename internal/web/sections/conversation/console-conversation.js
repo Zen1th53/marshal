@@ -12,7 +12,8 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
   // Another part of the page gives a message back for editing.
   // It is added to the box; what is there stays.
   function takeDraft(e) {
-    const text = e.detail?.text;
+    const text = e.detail?.text, back = e.detail?.back;
+    if (back && view?.composer.text().trim() === back.trim()) view.composer.clear();
     if (!view || typeof text !== "string" || !text.trim()) return;
     view.composer.add(text, e.detail.label);
     view.composer.focus();

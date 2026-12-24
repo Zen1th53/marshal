@@ -302,6 +302,9 @@ type Event struct {
 	Quiet Quiet
 	// SignIn comes with Failed and FailedWithButton when a sign-in helps.
 	SignIn *SignIn
+	// Missing comes with Failed and FailedWithButton: the engine's program is not on this
+	// computer, so to send the same message again cannot help.
+	Missing bool
 	// Second: this is of the reply of the second model. With two models both replies
 	// come mixed in one stream, each ends with its own Finished or Failed, and the
 	// channel is closed after the last end. The second asks the user nothing: its
@@ -362,8 +365,14 @@ type Activity struct {
 	// that the beginning is missing. It is shown when the user opens the line.
 	Output string
 	Cut    bool
-	// At and Took are for a kept turn: when it began and how long it took. Zero
-	// when that is not known.
+	// Change is what the step changed in files, as a question about a change has it: lines
+	// that begin with "- ", "+ " or two spaces, and the path of the file over each part when
+	// there are several. It is shown in colours when the user opens the line. Output may
+	// repeat it.
+	Change string
+	// At is when it began, for a kept turn. Took is how long it ran, without the wait for
+	// an answer of the user; for a kept turn, or with the end of a step. Zero when that is
+	// not known.
 	At   time.Time
 	Took time.Duration
 }
@@ -446,6 +455,7 @@ type Turn struct {
 	Failure string  // one plain sentence
 	Button  Button  // helps against the failure
 	SignIn  *SignIn // as in Event
+	Missing bool    // as in Event
 	Steps   []Step  // as they were told last
 	Facts   Facts
 	CutOff  bool // Marshal closed before the reply came, and nobody has decided about it yet
@@ -456,7 +466,7 @@ type Turn struct {
 	// also when only the second answered.
 	Who Who
 	// Second is the reply of the second model, with its Engine, Model, Effort, Reply,
-	// State, Failure, Button, SignIn, Steps, Facts and EndedByMarshal; the rest counts
+	// State, Failure, Button, SignIn, Missing, Steps, Facts and EndedByMarshal; the rest counts
 	// for nothing. Nil: it was not asked. While it runs, Engine and Model are known already.
 	Second *Turn
 }

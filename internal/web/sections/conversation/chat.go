@@ -119,8 +119,9 @@ func (a start) same(b start) bool {
 
 type question struct {
 	Question
-	card  string
-	since time.Time
+	card    string
+	since   time.Time
+	counted time.Time // until then its wait is taken out of the time of the steps
 }
 
 type turn struct {
@@ -133,6 +134,7 @@ type turn struct {
 	failure  string
 	button   Button // helps against the failure
 	signIn   *SignIn
+	missing  bool   // the engine's program is not here
 	steps    []Step // what the engine wants to do, as it was told last
 	cut      string // why an interrupted turn ended
 	started  time.Time
@@ -165,6 +167,8 @@ type block struct {
 	asked    string // the question that a note answers
 	started  time.Time
 	took     time.Duration
+	waited   time.Duration // of the time since started, how long a question waited for the user
+	change   string        // what it changed in files
 	output   string        // what a command wrote, the end of it
 	cut      bool          // the output was longer
 	refused  bool          // it was under way when the user said No
@@ -675,6 +679,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		r.settleText()
 		if event.Question.Answer != "" {
 			if t.asked != nil && t.asked.ID == event.Question.ID {
+				r.waitedFor(t.asked)
 				t.asked = nil
 			}
 			r.settle(event.Question, c.number("part"))
@@ -705,6 +710,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 					c.noteAnswer(t.asked, choice)
 				}
 			}
+			r.waitedFor(t.asked)
 			t.asked = nil
 			r.settle(q, c.number("part"))
 		}
@@ -744,7 +750,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		if event.Kind == FailedWithButton && event.Button.opens() {
 			r.button = event.Button
 		}
-		r.signIn = event.SignIn
+		r.signIn, r.missing = event.SignIn, event.Missing
 		// A No is an answer, not a failure of the message.
 		state := "failed"
 		if r.refused {
@@ -864,6 +870,7 @@ func (r *turn) step(a Activity, id string, now time.Time) (fresh *block) {
 		at.output, at.cut = lastOf(a.Output)
 		at.cut = at.cut || a.Cut
 	}
+	at.changes(a)
 	switch a.State {
 	case ActivityDone:
 		at.state = "complete"
@@ -875,10 +882,42 @@ func (r *turn) step(a Activity, id string, now time.Time) (fresh *block) {
 	default:
 		return fresh
 	}
-	if !at.started.IsZero() {
-		at.took = now.Sub(at.started)
+	if at.took = a.Took; at.took <= 0 && !at.started.IsZero() {
+		at.took = now.Sub(at.started) - at.waited
 	}
 	return fresh
+}
+
+// changes keeps what a step changed. Whoever tells it as output too says it once.
+func (b *block) changes(a Activity) {
+	if strings.TrimSpace(a.Change) == "" {
+		return
+	}
+	b.change = a.Change
+	if strings.TrimSpace(a.Output) == strings.TrimSpace(a.Change) {
+		b.output, b.cut = "", false
+	}
+}
+
+// waitedFor takes the time that a question waited for the user out of the steps that
+// were under way meanwhile.
+func (r *turn) waitedFor(q *question) {
+	now := time.Now()
+	for _, b := range r.blocks {
+		if b.kind == "tool_use" && b.state == "running" && !b.started.IsZero() {
+			b.waited += now.Sub(latest(q.since, q.counted, b.started))
+		}
+	}
+	q.counted = now
+}
+
+func latest(first time.Time, others ...time.Time) time.Time {
+	for _, at := range others {
+		if at.After(first) {
+			first = at
+		}
+	}
+	return first
 }
 
 const endedByMarshal = "Marshal was closed before the reply was done"
@@ -941,6 +980,7 @@ func (c *Chat) answer(card, value, words string) string {
 	note := &block{id: c.number("part"), kind: "note", state: "complete", text: said, asked: asked.ID, command: commandOf(asked.Text)}
 	if r != nil {
 		r.blocks = append(r.blocks, note)
+		r.waitedFor(asked)
 		r.answeredWith(choice)
 	}
 	c.mu.Unlock()
@@ -1121,6 +1161,7 @@ func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *
 	if r.second != nil {
 		r.second.anew()
 	}
+	t.cutOff = ""
 	c.replying[t] = true
 	c.running.Add(1)
 	go c.follow(ctx, t, r, func() <-chan Event { return events })
@@ -1129,7 +1170,7 @@ func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *
 // anew takes away what a reply had told.
 func (r *turn) anew() {
 	r.state, r.cut, r.finished, r.steps = "running", "", time.Time{}, nil
-	r.failure, r.button, r.signIn, r.facts, r.untimed = "", Button{}, nil, Facts{}, false
+	r.failure, r.button, r.signIn, r.missing, r.facts, r.untimed = "", Button{}, nil, false, Facts{}, false
 	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
 }
 
@@ -1150,7 +1191,7 @@ func (r *turn) refuse() bool {
 
 func (c *Chat) keptTurn(k Turn) *turn {
 	r := &turn{id: c.number("turn"), kept: k.ID, prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
-		failure: k.Failure, signIn: k.SignIn, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
+		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0
 	}
@@ -1182,6 +1223,7 @@ func (c *Chat) keptTurn(k Turn) *turn {
 				b.output, b.cut = lastOf(p.Activity.Output)
 				b.cut = b.cut || p.Activity.Cut
 			}
+			b.changes(*p.Activity)
 			if p.Activity.State == ActivityFailed {
 				b.state = "failed"
 				if right {

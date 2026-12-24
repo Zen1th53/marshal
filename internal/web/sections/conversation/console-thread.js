@@ -249,7 +249,7 @@ function createConsoleThread() {
     time.append(clockText);
     return { row, mark, text() { return content.data; }, render(text) {
       write(content, text);
-      const now = /^(Working|Thinking) (.*)/.exec(text);
+      const now = /^(Working|Thinking|Waiting(?: for your answer)?) (\d.*)/.exec(text);
       write(clockText, now ? now[2] : "");
       if (now && below.data !== now[1]) { write(below, now[1]); word.textContent = now[1]; }
     }};
@@ -536,7 +536,7 @@ function createConsoleThread() {
   }
 
   function tick() {
-    for (const {view, at, suffix, thinks} of running) view.render((thinks ? "Thinking " : "Working ") + duration(Date.now() - at) + (suffix || ""));
+    for (const {view, at, suffix, does} of running) view.render(does + " " + duration(Date.now() - at) + (suffix || ""));
     for (const update of toolClocks) update();
     const active = running.length || toolClocks.length;
     if (active && ticker === null) ticker = setInterval(tick, 1000);
@@ -616,10 +616,17 @@ function createConsoleThread() {
     if (spoken.size > 512) spoken.delete(spoken.keys().next().value);
   }
 
+  // The words of a reply as they are read out: without the signs that only shape them.
+  function aloud(text) {
+    return String(text || "").replace(/^ {0,3}(?:#{1,6} |```.*$)/gm, "").replace(/\*\*(?=\S)([^*]+?)\*\*/g, "$1")
+      .replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, "$1").replace(/`+([^`\n]+)`+/g, "$1");
+  }
+
   function announcement(kind, text, state, resync, who = "Marshal") {
     if (kind === "text") {
       if (state === "Streaming") return "";
       if (state === "Unavailable" && resync) return "";
+      text = aloud(text);
       if (state === "Complete") return who + ": " + (text || "Complete");
       return text ? who + ", " + state + ": " + text : who + ": " + state;
     }
@@ -694,7 +701,7 @@ function createConsoleThread() {
         const key = JSON.stringify([turn.id, null, "time"]);
         const view = rows.get(key) || clock();
         next.set(key, {view, kind: "time", text: time.text || "", state: time.state});
-        if (time.state) running.push({key, view, at: time.at, suffix: time.suffix, thinks: !!turn.thinking});
+        if (time.state) running.push({key, view, at: time.at, suffix: time.suffix, does: turn.waits || (turn.thinking ? "Thinking" : "Working")});
       }
       const presses = two?.below(turn) || [];
       if (presses.length) {

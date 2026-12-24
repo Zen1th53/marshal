@@ -1651,6 +1651,8 @@
     // A review of every task is not the final check of the result.
     if (c.run === "done-unchecked" && (f.plan?.stages || []).some(function (s) { return s.name === "review" && s.state === "done"; }))
       return "Done and reviewed, no final check.";
+    // A reply that waits for a limit does not work.
+    if (c.run === "working" && (f.thread?.turns || []).at(-1)?.waits) return "Marshal is waiting.";
     if (runLeads[c.run]) return runLeads[c.run];
     if (replying(f)) return "Marshal is replying.";
     if (f.conversation?.limit && queued.some(function (m) { return m.state === "intent" && !m.held; })) return "The limit is used up.";
