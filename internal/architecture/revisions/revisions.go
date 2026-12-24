@@ -50,12 +50,20 @@ type Area struct {
 	Parts []string `json:"parts"`
 }
 
+// By is the engine and the model that drew a map, for the screen. It is empty when
+// no engine did, or when it was not kept yet.
+type By struct {
+	Engine string `json:"engine,omitempty"`
+	Model  string `json:"model,omitempty"`
+}
+
 // Revision is one kept map.
 type Revision struct {
 	Number int       `json:"number"`
 	Digest string    `json:"digest"` // of the map only
 	Made   time.Time `json:"made"`
 	Why    string    `json:"why"`
+	By     By        `json:"by,omitzero"`
 	Map    Map       `json:"map"`
 
 	Accepted bool `json:"-"`
@@ -246,13 +254,13 @@ func (b *Book) Return(number int) (Revision, error) {
 	if err != nil {
 		return Revision{}, err
 	}
-	return b.Save(r.Map, newest.Number, fmt.Sprintf("Returned to revision %d", number))
+	return b.Save(r.Map, newest.Number, fmt.Sprintf("Returned to revision %d", number), r.By)
 }
 
 // Save keeps a map after revision base, which is 0 for the first map. It is
 // refused when base is no longer the newest. A map equal to the newest one makes
 // no new revision.
-func (b *Book) Save(m Map, base int, why string) (Revision, error) {
+func (b *Book) Save(m Map, base int, why string, by By) (Revision, error) {
 	newest, err := b.Newest(false)
 	if err != nil && !errors.Is(err, ErrNone) {
 		return Revision{}, err
@@ -265,7 +273,7 @@ func (b *Book) Save(m Map, base int, why string) (Revision, error) {
 	if newest.Digest == digest {
 		return newest, nil
 	}
-	r := Revision{Number: base + 1, Digest: digest, Made: time.Now().UTC(), Why: why, Map: m}
+	r := Revision{Number: base + 1, Digest: digest, Made: time.Now().UTC(), Why: why, By: by, Map: m}
 	data, err := json.MarshalIndent(r, "", " ")
 	if err != nil {
 		return Revision{}, err

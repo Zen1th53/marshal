@@ -37,7 +37,7 @@ func (p *Project) History() ([]Revision, error) {
 	}
 	var out []Revision
 	for _, r := range all {
-		out = append(out, Revision{Number: r.Number, Digest: r.Digest, Made: r.Made, Why: r.Why, Accepted: r.Accepted, Parts: len(r.Map.Parts), Lines: len(r.Map.Lines)})
+		out = append(out, Revision{Number: r.Number, Digest: r.Digest, Made: r.Made, Why: r.Why, Accepted: r.Accepted, DrawnBy: DrawnBy(r.By), Parts: len(r.Map.Parts), Lines: len(r.Map.Lines)})
 	}
 	return out, nil
 }
@@ -81,7 +81,7 @@ func (p *Project) Save(ctx context.Context, m Map, why string) (Map, error) {
 	if wrong := revisions.Check(in, sources(tree.Files)); len(wrong) > 0 {
 		return Map{}, fmt.Errorf("the map is not exact: %s", strings.Join(wrong[:min(5, len(wrong))], "; "))
 	}
-	r, err := p.book.Save(in, m.Revision, why)
+	r, err := p.book.Save(in, m.Revision, why, revisions.By{})
 	if err != nil {
 		return Map{}, err
 	}
@@ -97,7 +97,7 @@ func sources(list []files.File) map[string]bool {
 }
 
 func outward(r revisions.Revision) Map {
-	m := Map{Revision: r.Number, Digest: r.Digest, Made: r.Made, Why: r.Why, Accepted: r.Accepted, Title: r.Map.Title}
+	m := Map{Revision: r.Number, Digest: r.Digest, Made: r.Made, Why: r.Why, Accepted: r.Accepted, DrawnBy: DrawnBy(r.By), Title: r.Map.Title}
 	for _, x := range r.Map.Parts {
 		m.Parts = append(m.Parts, Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: x.Files})
 	}
@@ -151,7 +151,7 @@ func (p *Project) draw(m Map, l Look) (Drawing, error) {
 	if err != nil {
 		return Drawing{}, err
 	}
-	out := Drawing{Revision: m.Revision, Digest: m.Digest, Title: m.Title, Accepted: m.Accepted, Inside: d.Inside}
+	out := Drawing{Revision: m.Revision, Digest: m.Digest, Title: m.Title, Accepted: m.Accepted, DrawnBy: m.DrawnBy, Inside: d.Inside}
 	for _, x := range d.Path {
 		out.Path = append(out.Path, Step(x))
 	}
@@ -226,9 +226,14 @@ func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Poin
 // Create drafts the map with an engine's help, or revises the newest one when
 // there is one. wish is the user's sentence and may be empty. The new revision is
 // kept but not accepted. A question in the stream waits for Answer. Only one map is
-// drawn at a time.
+// drawn at a time. The engine and the model are those of Who.
 func (p *Project) Create(ctx context.Context, wish string) <-chan Event {
-	return p.stream(ctx, func(tell func(Event)) (Finished, error) { return p.create(ctx, wish, tell) })
+	return p.CreateWith(ctx, wish, Worker{})
+}
+
+// CreateWith is Create with the engine and the model that the user chose for it.
+func (p *Project) CreateWith(ctx context.Context, wish string, who Worker) <-chan Event {
+	return p.stream(ctx, func(tell func(Event)) (Finished, error) { return p.create(ctx, wish, who, tell) })
 }
 
 // stream runs one piece of work with an engine. It refuses a second one, for example
@@ -258,15 +263,19 @@ func (p *Project) stream(ctx context.Context, work func(tell func(Event)) (Finis
 	return out
 }
 
-func (p *Project) create(ctx context.Context, wish string, tell func(Event)) (Finished, error) {
-	if p.converse == nil {
+func (p *Project) create(ctx context.Context, wish string, who Worker, tell func(Event)) (Finished, error) {
+	who, ask, err := p.worker(who)
+	if err != nil {
+		return Finished{}, err
+	}
+	if ask == nil {
 		return Finished{}, errors.New("no engine is connected, so the map cannot be drawn")
 	}
 	before, err := p.Map()
 	if err != nil && !errors.Is(err, ErrNoMap) {
 		return Finished{}, err
 	}
-	say := func(line string) { tell(Event{Kind: KindProgress, Text: line}) }
+	say, pass := lines(tell)
 	say("Reading the project's files.")
 	list, uses, _, err := p.code(ctx, "")
 	if err != nil {
@@ -292,13 +301,13 @@ func (p *Project) create(ctx context.Context, wish string, tell func(Event)) (Fi
 		}
 		o.Before = b
 	}
-	say(fmt.Sprintf("Found %d files. The engine divides them into parts.", len(list)))
+	say(fmt.Sprintf("Found %d files. %s divides them into parts.", len(list), named(who)))
 	source := sources(list)
 	drawn, facts, err := create.Draft(ctx, o, create.Needs{
-		Ask:   p.askInward,
+		Ask:   func(ctx context.Context, text string) <-chan create.Event { return p.askInward(ctx, ask, text) },
 		Check: func(m create.Map) []string { return revisions.Check(inward(m), source) },
 		Tell:  say,
-		Pass:  func(e any) { tell(e.(Event)) },
+		Pass:  func(e any) { pass(e.(Event)) },
 	})
 	if err != nil {
 		return Finished{}, err
@@ -315,7 +324,7 @@ func (p *Project) create(ctx context.Context, wish string, tell func(Event)) (Fi
 	if why == "" {
 		why = "Drawn from the code"
 	}
-	r, err := p.book.Save(inward(drawn), before.Revision, why)
+	r, err := p.book.Save(inward(drawn), before.Revision, why, revisions.By{Engine: facts.Engine, Model: facts.Model})
 	if err != nil {
 		return Finished{}, err
 	}
@@ -337,9 +346,9 @@ func inward(m create.Map) revisions.Map {
 	return out
 }
 
-func (p *Project) askInward(ctx context.Context, text string) <-chan create.Event {
+func (p *Project) askInward(ctx context.Context, ask asking, text string) <-chan create.Event {
 	out := make(chan create.Event)
-	reply, answer := p.converse(ctx, text)
+	reply, answer := ask(ctx, text)
 	go func() {
 		defer close(out)
 		var questions []string

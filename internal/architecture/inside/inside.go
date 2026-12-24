@@ -19,11 +19,14 @@ type Part struct {
 	Files          []string
 }
 
-// Answer is what an engine read in a part. State is that of the part's files.
+// Answer is what an engine read in a part. State is that of the part's files. Engine
+// and Model are who read it, for the screen.
 type Answer struct {
 	Part      string     `json:"part"`
 	State     string     `json:"state"`
 	Made      time.Time  `json:"made"`
+	Engine    string     `json:"engine,omitempty"`
+	Model     string     `json:"model,omitempty"`
 	Functions []Function `json:"functions"`
 	Flows     []Flow     `json:"flows"`
 }
