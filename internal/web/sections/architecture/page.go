@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,6 +181,7 @@ func assemble(levels map[string]Drawing, history []Revision, report *Report) fie
 			if !here[l.From] || !here[l.To] {
 				continue
 			}
+			l.Label = once(l.Label)
 			lines = append(lines, layoutConn{l.ID, l.From, l.To, l.Label})
 			origin := "extracted"
 			if l.Stated {
@@ -568,3 +570,19 @@ func (p *Page) answer(card, choice string) any {
 }
 
 func refused(err error) any { return fields{"status": "refused", "text": err.Error()} }
+
+// once is what a line says without the names that it repeats: the two parts can
+// use one thing in several ways.
+func once(label string) string {
+	verb, names := "", label
+	if rest, uses := strings.CutPrefix(label, "uses "); uses {
+		verb, names = "uses ", rest
+	}
+	var out []string
+	for _, name := range strings.Split(names, ", ") {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return verb + strings.Join(out, ", ")
+}

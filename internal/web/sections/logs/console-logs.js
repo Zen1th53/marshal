@@ -2,6 +2,7 @@
 // controller and returns its detach function. Without it the view is static.
 // project may supply additional structured, redacted facts for each snapshot.
 import "./console-marks.js";
+import "./console-ask.js";
 
 const sources = ["run", "worker", "tool", "event"];
 const levels = ["debug", "info", "warn", "error"];
@@ -34,7 +35,9 @@ function attemptLevel(a, mark) {
 const signalLevels = {stale: "error", quiet: "warn", unverifiable: "warn"};
 
 // What the Board says about a worker when it begins, ends or hands in.
-const ofWorker = /^\S+ (?:started on|handed in for review)\b|\b(?:worker for task|worker exited)\b|^Task \S+ (?:attempt \d+ |was )handed in\b|^Build (?:finished|failed)\b/;
+const ofWorker = /^\S+ (?:started on|handed in for review)\b|\b(?:worker for task|worker exited)\b|^Task \S+ (?:attempt \d+ |was )handed in\b/;
+// The whole of a build, from its order to its end.
+const ofBuild = e => e.kind === "build" || /^Build (?:started|finished|failed|stopped)\b/.test(e.text || "");
 
 // Activity and steps arrive newest first. A folded event's last occurrence
 // determines its position, while the first occurrence identifies the row.
@@ -42,11 +45,11 @@ export function logRows(frame) {
   const rows = [];
   for (const e of (frame.activity || []).slice(0, limit).reverse()) {
     const level = e.tone === "bad" ? "error" : e.tone === "warn" ? "warn" : "info";
-    rows.push({ source: ofWorker.test(e.text || "") || e.task && e.kind === "signal" ? "worker" : "event", id: e.id, task: e.task, branch: e.branch, at: e.last || e.at, first: e.at, kind: e.kind,
+    rows.push({ source: ofBuild(e) ? "run" : ofWorker.test(e.text || "") || e.task && e.kind === "signal" ? "worker" : "event", id: e.id, task: e.task, branch: e.branch, at: e.last || e.at, first: e.at, kind: e.kind,
       text: e.text, detail: e.detail, count: e.count, level });
   }
   for (const step of (frame.steps?.items || []).slice(0, limit).reverse()) {
-    rows.push({ source: "tool", at: step.at, kind: step.kind, text: step.text, level: "info" });
+    rows.push({ source: "tool", at: step.at, kind: step.kind, text: consoleAsk.title(step.text), level: "info" });
   }
   for (const lane of frame.lanes?.items || []) {
     const signal = lane.signal;
@@ -144,7 +147,8 @@ function snapshot(input) {
 }
 
 const sourceNames = {run: "Builds", worker: "Workers", tool: "Marshal", event: "Events"};
-const thresholds = [["Every line", 0], ["Warnings", levels.indexOf("warn")], ["Errors", levels.indexOf("error")]];
+// A line counts once: what went wrong is an error and no warning as well.
+const thresholds = [["Every line", ""], ["Warnings", "warn"], ["Errors", "error"]];
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 
 export function mountConsoleLogs(host, frame, { subscribe, project = logRows } = {}) {
@@ -181,7 +185,7 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
       return {b, value, count: add(b, "small")};
     });
   }
-  let source = "", level = 0;
+  let source = "", level = "";
   const bySource = choices("Source", [["All", ""], ...sources.map(name => [sourceNames[name], name])], value => { source = value; });
   const byLevel = choices("Level", thresholds, value => { level = value; });
   const find = add(bar, "div", "cl-find");
@@ -212,7 +216,7 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
   const buttons = new Map(), unseen = new Set();
   const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const fits = (row, from, least) => (!from || row.source === from) && (!least || levels.indexOf(row.level) >= least) &&
+  const fits = (row, from, only) => (!from || row.source === from) && (!only || row.level === only) &&
     row.search.includes(query.value.trim().toLowerCase());
   const matches = row => fits(row, source, level);
 

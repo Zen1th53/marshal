@@ -207,7 +207,23 @@ func (p *Page) Line(engine string, now time.Time) any {
 		full = append(full, text)
 	}
 	if len(full) == 0 {
-		return nil
+		// An engine with other windows: the one with the least left, by its own name.
+		i := -1
+		for at, s := range a.Spans {
+			if s.Model == "" && strings.TrimSpace(s.Name) != "" && (i < 0 || s.Used > a.Spans[i].Used) {
+				i = at
+			}
+		}
+		if i < 0 {
+			return nil
+		}
+		s := a.Spans[i]
+		tight = fmt.Sprintf("%s %d%% used", s.Name, int(math.Floor(100-s.left())))
+		full, brief, out["name"] = []string{tight}, []string{tight}, s.Name
+		if !s.Resets.IsZero() {
+			out["reset5h"] = s.Resets.UTC().Format(time.RFC3339)
+			full[0] += " (" + until(s.Resets, now) + ")"
+		}
 	}
 	out["full"], out["medium"], out["short"] = strings.Join(full, " · "), strings.Join(brief, " · "), tight
 	return out

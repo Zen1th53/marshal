@@ -37,6 +37,9 @@ func modeIs(want string) func(frame) bool {
 func (o *outside) last() web.Message {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if len(o.got) == 0 {
+		return web.Message{}
+	}
 	return o.got[len(o.got)-1]
 }
 
