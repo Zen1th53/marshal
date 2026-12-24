@@ -1,0 +1,175 @@
+package web_test
+
+import (
+	"strings"
+	"testing"
+)
+
+// section mounts one section on a page that is not drawn. What it asks for
+// stands in answers by its address, what its buttons send comes to sent.
+func (b *browser) section(id, file string) {
+	b.t.Helper()
+	b.module("made", file)
+	b.run(`
+	  globalThis.sent = []; globalThis.answers = globalThis.answers || {}; globalThis.replies = {}; globalThis.gone = [];
+	  globalThis.slot = document.createElement("div");
+	  document.body.replaceChildren(slot);
+	  globalThis.view = {now: Date.parse("2026-01-02T10:00:00Z"), offline: false};
+	  globalThis.board = {id: "` + id + `", now: () => view.now, feedback: (kind, text) => gone.push(kind + " " + text), show: (...to) => gone.push(to.join("/")),
+	    get: async path => { const d = answers[Object.keys(answers).find(k => path.startsWith(k))]; return d ? {ok: true, code: 200, d} : {ok: false, code: 404, d: {}}; },
+	    press: async (b, place, action, fields) => { if (action !== "reload") sent.push(JSON.stringify([place, action, fields || {}])); return action in replies ? replies[action] : {status: "done"}; }};
+	  globalThis.page = made.mountConsoleView(slot, board);
+	  globalThis.show = places => page.update({places, settings: {engines: {claude: {model: {options: [{id: "opus", name: "Opus"}, {id: "haiku", name: "Haiku"}]}, level: {options: [{id: "high", name: "High"}]}}, codex: {model: {options: [{id: "gpt", name: "GPT"}]}, level: {options: []}}}},
+	    marshal: {provider: "claude", model: "opus", effort: "high"}}, view);
+	  show({});`)
+}
+
+// last is the last thing that a button sent.
+func (b *browser) last(words ...string) {
+	b.t.Helper()
+	b.says(`sent.at(-1)`, words...)
+}
+
+func TestSettingsPage(t *testing.T) {
+	b := newBrowser(t)
+	b.section("settings", "console-settings.js")
+	b.says(`slot.textContent`, "No settings here yet")
+	b.run(`show({settings: {ready: true, loading: false, trouble: "The file could not be read.", groups: [], can: {}}})`)
+	b.says(`slot.textContent`, "The file could not be read.", "Try again")
+
+	// Any list is drawn, a seventh setting too.
+	b.run(`globalThis.one = {ready: true, trouble: "", can: {set: true, items: true, move: true, here: true, reset: true}, groups: [{heading: "Work", settings: [
+	  {id: "s1", title: "First", kind: "choose", parts: [{title: "", options: [{id: "a", name: "A", chosen: true}, {id: "b", name: "B", chosen: false}]}], default: true, from: "default"},
+	  ...[2, 3, 4, 5].map(n => ({id: "s" + n, title: "Setting " + n, kind: "on-off", parts: [{title: "", options: [{id: "on", name: "On", chosen: false}, {id: "off", name: "Off", chosen: true}]}], default: true})),
+	  {id: "s6", title: "Status line", kind: "items", items: [{id: "x", name: "Model", on: true, earlier: false, later: true}, {id: "y", name: "Effort", on: false, earlier: true, later: false}], default: true},
+	  {id: "changes", title: "File changes", why: "Whether a file is changed freely.", kind: "choose", perProject: true, from: "user", default: false, parts: [{title: "", options: [{id: "free", name: "Free", chosen: false}, {id: "ask", name: "Ask first", chosen: true}]}]}]}]};
+	  show({settings: one})`)
+	b.says(`slot.textContent`, "File changes", "Ask first", "Set by you")
+	b.run(`press(slot, "Free")`)
+	b.last(`"settings","set"`, `"id":"changes"`, `"option":"free"`)
+	b.run(`press(slot, "Setting 3")`)
+	b.last(`"id":"s3"`, `"option":"on"`)
+	b.run(`press(slot, "Effort")`)
+	b.last(`"item"`, `"id":"y"`, `"on":true`)
+	b.run(`press(slot, "Move Effort earlier")`)
+	b.last(`"move"`, `"on":true`)
+	b.run(`press(slot, "Only in this project")`)
+	b.last(`"here"`, `"on":true`)
+	b.run(`press(slot, "Bring everything back to default"); press(slot, "Yes, bring all back")`)
+	b.last(`"reset"`, `"id":""`)
+	b.run(`const find = slot.querySelector("input"); find.value = "status"; find.oninput(); page.open("s6")`)
+	if got := b.says(`slot.textContent`, "Status line"); strings.Contains(got, "File changes") {
+		t.Errorf("the search shows everything: %s", got)
+	}
+	b.calm()
+}
+
+func TestWorkPage(t *testing.T) {
+	b := newBrowser(t)
+	b.section("tasks", "console-tasks.js")
+	b.says(`slot.textContent`, "No tasks yet", "not connected")
+	b.run(`globalThis.can = {plan: true, build: true, review: true, diff: true, accept: true, decline: true, prepare: true, text: true};
+	  show({work: {ready: true, loaded: true, trouble: "", version: 1, functions: [], tasks: [], runs: [], jobs: [], can: {}}})`)
+	b.says(`slot.textContent`, "No tasks yet")
+
+	b.run(`globalThis.work = {ready: true, loaded: true, trouble: "", version: 2, can,
+	  functions: [{id: "plan", name: "Plan", does: "Makes a plan.", ready: true, why: "", prepare: null}, {id: "build", name: "Build", does: "Builds a task.", ready: false, why: "This folder keeps no history.", prepare: {button: "Keep a history here", does: "It starts git."}}],
+	  tasks: [{id: "t1", title: "Greeting", do: "Say hello", done: "It says hello"}],
+	  runs: [{id: "r1", title: "Button", engine: "codex", model: "gpt", state: "finished", why: "", button: {}, started: "2026-01-02T09:00:00Z", ended: "2026-01-02T09:05:00Z", branch: "work/button", into: "main", reviewed: false, busy: false},
+	    {id: "r2", title: "Old", engine: "claude", model: "opus", state: "failed", why: "The sign-in ended.", button: {title: "Sign in", address: "https://example.org/in"}, started: "2026-01-01T09:00:00Z", branch: "", into: "", reviewed: false, busy: false}],
+	  jobs: [{id: "job-1", kind: "plan", title: "Add a page", run: "", task: "", state: "running", engine: "claude", model: "opus", text: "Looking", thinking: true, progress: "", steps: [{title: "Read a.go", state: "started"}], failure: "", button: {}, started: "2026-01-02T09:59:00Z",
+	    question: {id: "ask-2", text: "Which page?", choices: [{id: "1", label: "The first"}, {id: "2", label: "The second"}]}}]};
+	  show({work})`)
+	b.says(`slot.textContent`, "This folder keeps no history. It starts git.", "Which page?", "Greeting", "Ready for you", "The sign-in ended.")
+	b.run(`press(slot, "Keep a history here")`)
+	b.last(`"work","prepare"`)
+	b.run(`press(slot, "The second")`)
+	b.last(`"answer"`, `"id":"job-1"`, `"question":"ask-2"`, `"choice":"2"`)
+	b.run(`press(slot, "Stop")`)
+	b.last(`"stop"`, `"job-1"`)
+	b.run(`work.functions[1].ready = true; show({work}); press(slot, "Build")`)
+	b.last(`"build",{"id":"t1"}`)
+	b.run(`const box = slot.querySelector("textarea"); box.value = "A new page"; box.oninput(); press(slot, "Make a plan")`)
+	b.last(`"plan",{"text":"A new page"}`)
+	b.run(`slot.querySelector('[data-id="codex"]').click(); press(slot, "Build")`)
+	b.last(`"engine":"codex"`, `"model":"gpt"`)
+
+	// One run with what its worker says, its review and its changes.
+	b.run(`answers["/api/places/work?run=r1"] = {status: "done", run: {id: "r1", task: {do: "Make a button"}, report: "The button is there.", branch: "work/button", into: "main",
+	  review: {engine: "claude", model: "opus", at: "2026-01-02T09:30:00Z", findings: [{place: "a.go:3", wrong: "It is not checked.", serious: "high"}]}},
+	  diff: {added: 1, removed: 1, files: [{path: "a.go", was: "", change: "changed", added: 1, removed: 1, lines: [{kind: "removed", old: 3, text: "old line"}, {kind: "added", new: 3, text: "new line"}]}]}};
+	  slot.querySelectorAll(".ct-toggle").find(n => n.textContent.includes("Button")).click()`)
+	b.says(`slot.textContent`, "The button is there.", "High · a.go:3", "It is not checked.", "new line")
+	b.run(`press(slot, "Accept into main")`)
+	b.last(`"accept",{"id":"r1"}`)
+	b.says(`slot.textContent`, "“Button” is in main now.")
+	b.run(`press(slot, "Decline")`)
+	b.last(`"decline"`)
+	b.run(`press(slot, "Review")`)
+	b.last(`"review"`, `"id":"r1"`)
+	b.run(`answers["/api/places/work?what=text"] = {status: "done", text: "- one"}; press(slot, "Edit the plan as text")`)
+	b.run(`slot.querySelector(".ct-text textarea").value = "- two"; show({work}); press(slot, "Save")`)
+	b.last(`"text",{"text":"- two"}`)
+	b.run(`page.open("function:deliver"); view.offline = true; show({work})`)
+	b.calm()
+
+	b.section("reviews", "console-tasks.js")
+	b.run(`show({work})`)
+	b.says(`slot.textContent`, "Not reviewed", "Button")
+	b.calm()
+}
+
+func TestMemoryPage(t *testing.T) {
+	b := newBrowser(t)
+	b.section("memory", "console-memory.js")
+	b.says(`slot.textContent`, "not connected")
+	b.run(`answers["/api/places/memory"] = {entries: [], trouble: ""}; globalThis.kept = {ready: true, waiting: [], trouble: "", version: 1, can: {choose: true, propose: true, edit: true, delete: true}}; show({memory: kept})`)
+	b.says(`slot.textContent`, "Nothing to remember yet")
+	b.run(`answers["/api/places/memory"] = {entries: [{id: "m1", title: "Tabs", body: "Use tabs.", kind: "preference", by: "user", conversation: "c1", made: "2026-01-01T09:00:00Z", changed: "2026-01-01T09:00:00Z"}], trouble: ""};
+	  kept = {...kept, version: 2, waiting: [{id: "w1", title: "Port", body: "It listens on 80.", kind: "fact", by: "agent", conversation: "c2", made: "2026-01-02T09:00:00Z", choices: [{id: "keep", label: "Keep it"}, {id: "no", label: "No"}]}]}; show({memory: kept})`)
+	b.says(`slot.textContent`, "Waits for your word", "It listens on 80.", "Preferences", "Tabs")
+	b.run(`press(slot, "No: Port")`)
+	b.last(`"memory","choose"`, `"id":"w1"`, `"choice":"no"`)
+	b.run(`press(slot, "Open Tabs")`)
+	b.says(`slot.querySelector(".pl-inside").textContent`, "Use tabs.", "You said it")
+	b.run(`press(slot, "Edit"); const area = slot.querySelector("textarea"); area.value = "Use spaces."; area.oninput(); show({memory: {...kept, version: 3}})`)
+	b.run(`press(slot, "Save")`)
+	b.last(`"edit"`, `"id":"m1"`, `"body":"Use spaces."`, `"kind":"preference"`)
+	b.run(`press(slot, "Forget it"); press(slot, "Yes, forget it")`)
+	b.last(`"delete"`, `"m1"`)
+	b.run(`press(slot, "Add a memory"); slot.querySelector(".me-edit input").value = "T"; const words = slot.querySelector(".me-edit textarea"); words.value = "B"; words.oninput(); slot.querySelector('.me-edit [data-id="warning"]').click(); press(slot, "Propose it")`)
+	b.last(`"propose"`, `"title":"T"`, `"kind":"warning"`)
+	b.calm()
+}
+
+func TestReportPage(t *testing.T) {
+	b := newBrowser(t)
+	b.section("report", "console-report.js")
+	b.says(`slot.textContent`, "Nothing here yet.")
+	b.run(`globalThis.install = {version: "1.2", checked: true, checking: false, checks: [{name: "Git", ready: true, sentence: ""}, {name: "Codex", ready: false, sentence: "It is not signed in.", button: {label: "Sign in", web: "", step: "codex"}}],
+	  update: {newer: true, version: "1.3", page: "https://example.org/new", sentence: ""}, looking: false, installing: false, line: null, outcome: null,
+	  question: {id: "c1", sentence: "Marshal ended by itself.", fields: [{name: "Version", value: "1.2"}], choices: [{id: "send", label: "Send it"}, {id: "never", label: "Never"}]}, can: {look: true, install: true, report: true, answer: true, step: true}}; show({install})`)
+	b.says(`slot.textContent`, "Marshal 1.2", "It is not signed in.")
+	b.run(`press(slot, "Update to 1.3")`)
+	b.last(`"install","install"`)
+	b.run(`press(slot, "Sign in")`)
+	b.last(`"step"`, `"codex"`)
+	b.run(`replies.prepare = {status: "done", report: {id: "p1", fields: [{name: "What went wrong", value: "It stopped"}], button: "Send it"}}; replies.send = {status: "done", outcome: {sentence: "It was sent.", sent: true}};
+	  slot.querySelector("textarea").value = "It stopped"; press(slot, "Show the report")`)
+	b.last(`"prepare",{"words":"It stopped"}`)
+	b.says(`slot.textContent`, "This is all that is sent:", "What went wrong")
+	b.run(`press(slot, "Send it")`)
+	b.last(`"send",{"id":"p1"}`)
+	b.says(`slot.textContent`, "It was sent.")
+
+	// What has to be known first stands over the conversation.
+	b.run(`globalThis.over = document.createElement("div"); document.body.append(over); globalThis.first = made.mountFirst(over, board); first.update(install, false)`)
+	b.says(`over.textContent`, "Codex", "Marshal ended by itself.", "What would be sent")
+	b.run(`press(over, "Never")`)
+	b.last(`"crash"`, `"id":"c1"`, `"choice":"never"`)
+	b.run(`first.update({...install, checks: [], question: null}, false)`)
+	if got := b.says(`over.textContent`); got != "" {
+		t.Errorf("something stands over a conversation that is ready: %s", got)
+	}
+	b.calm()
+}
