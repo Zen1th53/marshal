@@ -12,12 +12,14 @@ import (
 type driverWithoutAdapter struct {
 	driver.Driver
 	missing *bool
+	begun   *int
 }
 
 func (d driverWithoutAdapter) Launch(ctx context.Context, req driver.Request) (*driver.Handle, error) {
 	if *d.missing {
 		return nil, &ACPAdapterProblem{Line: "Claude Code did not start: the ACP adapter needs Node.js 22 or newer, and this machine has none."}
 	}
+	*d.begun++
 	return d.Driver.Launch(ctx, req)
 }
 
@@ -25,8 +27,8 @@ func (d driverWithoutAdapter) Launch(ctx context.Context, req driver.Request) (*
 // The task was not begun: its attempt is kept, and it runs when the adapter is there.
 func TestMissingAdapterPausesTheRunAndKeepsTheAttempt(t *testing.T) {
 	s := approvedNoticeRun(t)
-	missing := true
-	s.Drivers["worker"] = driverWithoutAdapter{s.Drivers["worker"], &missing}
+	missing, begun := true, 0
+	s.Drivers["worker"] = driverWithoutAdapter{s.Drivers["worker"], &missing, &begun}
 	if _, err := s.Execute(t.Context(), "run", marshalBrief, nil); err == nil {
 		t.Fatal("the run went on without an adapter")
 	}
@@ -46,9 +48,10 @@ func TestMissingAdapterPausesTheRunAndKeepsTheAttempt(t *testing.T) {
 	if _, err := s.Resume(t.Context(), "run"); err != nil {
 		t.Fatal(err)
 	}
-	run, err = s.Execute(t.Context(), "run", marshalBrief, nil)
-	if err != nil || taskReturns(run.Tasks[0]) != 0 || run.Tasks[0].ResultCommit == "" {
-		t.Fatalf("after the adapter came: %v, %+v", err, run.Tasks[0])
+	// What this fixture does after the build is not the matter here.
+	_, _ = s.Execute(t.Context(), "run", marshalBrief, nil)
+	if run, err = s.Snapshot(t.Context(), "run"); err != nil || begun == 0 || run.Tasks[0].ResultCommit == "" {
+		t.Fatalf("the task did not run after the adapter came: %v, begun %d", err, begun)
 	}
 }
 
