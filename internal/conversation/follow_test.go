@@ -92,7 +92,7 @@ func TestOtherWindowsFollowARunningTurn(t *testing.T) {
 		rest(t, late)
 	}
 	got := rest(t, second) // to the end, though the first and the slow one do not read
-	if len(got) != 101 || got[100].Kind != Finished {
+	if len(got) != 102 || got[0].Kind != Answered || got[0].Question.Answer != "y" || got[101].Kind != Finished {
 		t.Fatalf("the rest: %d events, %+v", len(got), got[len(got)-1])
 	}
 	if _, running := h.Follow(context.Background(), id); running {

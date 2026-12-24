@@ -13,10 +13,26 @@ type Message struct {
 	Conversation string // empty starts a new conversation
 	Text         string
 	Files        []File
-	Engine       string
-	Model        string // empty is the engine's own default
-	Effort       string // empty is the engine's own default
+
+	// What the user left open is empty. An existing conversation then goes on as
+	// in its last turn, a new one begins as Needs.Start says.
+	Engine      string
+	Model       string
+	Effort      string
+	FileChanges FileChanges // empty is what Needs.Start says now, also in an existing conversation
+
+	// About is a text for the engine that the user did not type, such as what a
+	// chosen part of a drawing is. It goes in front of Text and is saved beside it.
+	About string
 }
+
+// FileChanges says whether the engine asks before it changes files.
+type FileChanges string
+
+const (
+	ChangesFree     FileChanges = "free"      // it changes files in the project's folder by itself
+	ChangesAskFirst FileChanges = "ask-first" // every change is a question first
+)
 
 // EventKind says what an Event is.
 type EventKind string
@@ -33,10 +49,21 @@ const (
 	// come, such as an installation. A new line replaces the one before it.
 	// Thinking stays on meanwhile, and the line is not saved.
 	Progress EventKind = "progress"
+
+	// Answered says that a question has got its answer, in this window or in
+	// another one: Question, with only ID and Answer. Without Answer the answer
+	// did not reach the engine and the question is open again.
+	Answered EventKind = "answered"
+	// ContextFilled tells how full the engine's context is: Context.
+	ContextFilled EventKind = "context"
+	// Note is a plain sentence, in Text, about the engine's session, such as a
+	// tool that is not available. It stays with the turn; see Turn.Notes.
+	Note EventKind = "note"
 )
 
 // Event is one event of a reply. The engine's stream and the stream Take
-// returns both use it; an engine leaves Conversation, Stopped and Facts.Sent empty.
+// returns both use it; an engine leaves Conversation, Stopped and Facts.Sent
+// empty and never sends Answered.
 type Event struct {
 	Kind         EventKind
 	Conversation string // set on every event of Take
@@ -45,14 +72,21 @@ type Event struct {
 	Activity     Activity
 	Question     Question
 	Facts        Facts
+	Context      Context
 	Stopped      bool
 	Button       *Button // only with Failed; nil when no click helps
 }
 
 // Button is the one click that helps after a failure: it opens a web address.
 type Button struct {
-	Title   string
-	Address string
+	Title   string `json:"title"`
+	Address string `json:"address"`
+}
+
+// Context is how much of the engine's context is used, in tokens. 0 is not known.
+type Context struct {
+	Used int
+	Size int
 }
 
 // ActivityState is how far an activity is.
@@ -91,8 +125,15 @@ type Facts struct {
 	Model     string        `json:"model"`
 	TokensIn  int           `json:"tokensIn"`
 	TokensOut int           `json:"tokensOut"`
-	Duration  time.Duration `json:"duration"` // nanoseconds
+	Duration  time.Duration `json:"duration"` // nanoseconds; what the user waited, from Sent to the end
 	Sent      time.Time     `json:"sent"`     // when the user's message was sent
+
+	// EngineDuration is the engine's own part of Duration, in nanoseconds: without
+	// an installation and the opening of the session. An engine tells it as Duration.
+	EngineDuration time.Duration `json:"engineDuration,omitempty"`
+	// The last ContextFilled of the turn. 0 is not known.
+	ContextUsed int `json:"contextUsed,omitempty"`
+	ContextSize int `json:"contextSize,omitempty"`
 }
 
 // TurnState is how a turn ended.
@@ -114,16 +155,20 @@ type Part struct {
 
 // Turn is one message of the user and the reply to it.
 type Turn struct {
-	ID      string    `json:"id"`
-	Text    string    `json:"text"` // the user's message
-	Files   []File    `json:"files,omitempty"`
-	Engine  string    `json:"engine"` // as chosen for this message
-	Model   string    `json:"model"`
-	Effort  string    `json:"effort"`
-	Reply   []Part    `json:"reply,omitempty"` // in the order it arrived
-	State   TurnState `json:"state"`
-	Failure string    `json:"failure,omitempty"` // one plain sentence
-	Facts   Facts     `json:"facts"`
+	ID          string      `json:"id"`
+	Text        string      `json:"text"`            // the user's message
+	About       string      `json:"about,omitempty"` // as in Message: not typed by the user
+	Files       []File      `json:"files,omitempty"`
+	Engine      string      `json:"engine"` // what this message was sent with, also when the user left it open
+	Model       string      `json:"model"`
+	Effort      string      `json:"effort"`
+	FileChanges FileChanges `json:"fileChanges,omitempty"`
+	Notes       []string    `json:"notes,omitempty"` // plain sentences about the engine's session
+	Reply       []Part      `json:"reply,omitempty"` // in the order it arrived
+	State       TurnState   `json:"state"`
+	Failure     string      `json:"failure,omitempty"` // one plain sentence
+	Button      *Button     `json:"button,omitempty"`  // with Failure; nil when no click helps
+	Facts       Facts       `json:"facts"`
 }
 
 // Summary is one line in the list of conversations.
@@ -146,4 +191,5 @@ type Found struct {
 	Title        string
 	Turn         string
 	Excerpt      string
+	Last         time.Time // when the conversation's last message was sent
 }

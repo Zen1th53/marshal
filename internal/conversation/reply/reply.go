@@ -25,6 +25,8 @@ type Part struct {
 type Result struct {
 	Parts   []Part
 	Facts   Facts
+	Context Context  // the last that was told; empty when none was
+	Notes   []string // plain sentences about the session
 	Stopped bool
 	Failure string  // a plain sentence when the turn failed
 	Button  *Button // with Failure; nil when no click helps
@@ -129,6 +131,16 @@ func (r *run) take(ev Event) bool {
 		if ev.Text == "" {
 			return false
 		}
+	case ContextFilled: // the engine may think on
+		if ev.Context == (Context{}) {
+			return false
+		}
+		r.Context = ev.Context
+	case Note:
+		if ev.Text == "" {
+			return false
+		}
+		r.Notes = append(r.Notes, ev.Text)
 	case ActivityStep:
 		r.stopThinking()
 		ev.Activity = r.addActivity(ev.Activity)

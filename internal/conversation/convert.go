@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/compose"
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
@@ -13,12 +14,12 @@ var (
 	toReplyKind = map[EventKind]reply.Kind{
 		TextPiece: reply.Text, Thinking: reply.Thinking, ActivityStep: reply.ActivityStep,
 		Asked: reply.Asked, Finished: reply.Finished, Failed: reply.Failed,
-		Progress: reply.Progress,
+		Progress: reply.Progress, ContextFilled: reply.ContextFilled, Note: reply.Note,
 	}
 	fromReplyKind = map[reply.Kind]EventKind{
 		reply.Text: TextPiece, reply.Thinking: Thinking, reply.ActivityStep: ActivityStep,
 		reply.Asked: Asked, reply.Finished: Finished, reply.Failed: Failed,
-		reply.Progress: Progress,
+		reply.Progress: Progress, reply.ContextFilled: ContextFilled, reply.Note: Note,
 	}
 	toReplyState = map[ActivityState]reply.State{
 		ActivityStarted: reply.Started, ActivityDone: reply.Done, ActivityFailed: reply.Broken,
@@ -63,7 +64,8 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 					Engine: ev.Facts.Engine, Model: ev.Facts.Model,
 					TokensIn: ev.Facts.TokensIn, TokensOut: ev.Facts.TokensOut, Duration: ev.Facts.Duration,
 				},
-				Button: (*reply.Button)(ev.Button),
+				Context: reply.Context(ev.Context),
+				Button:  (*reply.Button)(ev.Button),
 			}:
 			case <-ctx.Done():
 			}
@@ -76,6 +78,7 @@ func fromReply(ev reply.Event) Event {
 	return Event{
 		Kind: fromReplyKind[ev.Kind], Text: ev.Text, On: ev.On,
 		Activity: activity(ev.Activity), Question: question(ev.Question),
+		Context: Context(ev.Context),
 	}
 }
 
@@ -104,8 +107,11 @@ func convertParts(parts []reply.Part, answers map[string]string) []Part {
 }
 
 // facts completes what the engine told with what is known without it.
-func facts(told reply.Facts, known Facts) Facts {
-	known.TokensIn, known.TokensOut, known.Duration = told.TokensIn, told.TokensOut, told.Duration
+func facts(result reply.Result, known Facts) Facts {
+	told := result.Facts
+	known.TokensIn, known.TokensOut, known.EngineDuration = told.TokensIn, told.TokensOut, told.Duration
+	known.ContextUsed, known.ContextSize = result.Context.Used, result.Context.Size
+	known.Duration = time.Since(known.Sent)
 	if told.Engine != "" {
 		known.Engine = told.Engine
 	}
@@ -116,9 +122,12 @@ func facts(told reply.Facts, known Facts) Facts {
 }
 
 // toSaid keeps what both sides said in a turn: the user's message with the
-// files that came with it, and the texts of the reply.
+// files and the text that came with it, and the texts of the reply.
 func toSaid(t Turn) reply.Said {
 	var asked, answered []string
+	if t.About != "" {
+		asked = append(asked, "[sent along with the message: "+t.About+"]")
+	}
 	if t.Text != "" {
 		asked = append(asked, t.Text)
 	}
