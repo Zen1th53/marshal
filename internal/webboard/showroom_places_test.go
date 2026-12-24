@@ -172,19 +172,19 @@ func showCode(t *testing.T) string {
 	root := t.TempDir()
 	const module = "example.invalid/tasklist/internal/"
 	for name, text := range map[string]string{
-		"go.mod":                          "module example.invalid/tasklist\n\ngo 1.26\n",
-		"internal/server/server.go":       "package server\n\nimport (\n\t\"" + module + "api\"\n\t\"" + module + "web\"\n)\n\n// Start serves the routes.\nfunc Start() []string { return append(api.Routes(), web.Pages...) }\n",
-		"internal/api/routes.go":          "package api\n\nimport \"" + module + "tasks\"\n\n// Routes lists the addresses.\nfunc Routes() []string { return []string{tasks.Rules(), readBody()} }\n",
-		"internal/api/body.go":            "package api\n\nfunc readBody() string { return \"body\" }\n",
-		"internal/web/pages.go":           "package web\n\n// Pages are the lists and the task forms.\nvar Pages = []string{\"lists\", \"tasks\"}\n",
-		"internal/tasks/tasks.go":         "// Package tasks holds what a task is.\npackage tasks\n\nimport (\n\t\"" + module + "tasks/due\"\n\t\"" + module + "tasks/title\"\n)\n\n// Rules checks a task.\nfunc Rules() string { return title.Check() + due.Late() }\n",
-		"internal/tasks/title/title.go":   "// Package title checks the words of a task.\npackage title\n\nfunc Check() string { return clean() }\n",
-		"internal/tasks/title/clean.go":   "package title\n\nfunc clean() string { return \"title\" }\n",
-		"internal/tasks/due/due.go":       "// Package due reads and compares dates.\npackage due\n\nimport \"" + module + "tasks/due/calendar\"\n\nfunc Late() string { return calendar.Today() }\n",
-		"internal/tasks/due/parse.go":     "package due\n\nfunc parse(day string) string { return day }\n",
+		"go.mod":                           "module example.invalid/tasklist\n\ngo 1.26\n",
+		"internal/server/server.go":        "package server\n\nimport (\n\t\"" + module + "api\"\n\t\"" + module + "web\"\n)\n\n// Start serves the routes.\nfunc Start() []string { return append(api.Routes(), web.Pages...) }\n",
+		"internal/api/routes.go":           "package api\n\nimport \"" + module + "tasks\"\n\n// Routes lists the addresses.\nfunc Routes() []string { return []string{tasks.Rules(), readBody()} }\n",
+		"internal/api/body.go":             "package api\n\nfunc readBody() string { return \"body\" }\n",
+		"internal/web/pages.go":            "package web\n\n// Pages are the lists and the task forms.\nvar Pages = []string{\"lists\", \"tasks\"}\n",
+		"internal/tasks/tasks.go":          "// Package tasks holds what a task is.\npackage tasks\n\nimport (\n\t\"" + module + "tasks/due\"\n\t\"" + module + "tasks/title\"\n)\n\n// Rules checks a task.\nfunc Rules() string { return title.Check() + due.Late() }\n",
+		"internal/tasks/title/title.go":    "// Package title checks the words of a task.\npackage title\n\nfunc Check() string { return clean() }\n",
+		"internal/tasks/title/clean.go":    "package title\n\nfunc clean() string { return \"title\" }\n",
+		"internal/tasks/due/due.go":        "// Package due reads and compares dates.\npackage due\n\nimport \"" + module + "tasks/due/calendar\"\n\nfunc Late() string { return calendar.Today() }\n",
+		"internal/tasks/due/parse.go":      "package due\n\nfunc parse(day string) string { return day }\n",
 		"internal/tasks/due/calendar/c.go": "// Package calendar knows the day of the owner.\npackage calendar\n\nfunc Today() string { return \"today\" }\n",
-		"internal/store/store.go":         "package store\n\nfunc Open() string { return migrate() }\n",
-		"internal/store/migrate.go":       "package store\n\nfunc migrate() string { return \"tables\" }\n",
+		"internal/store/store.go":          "package store\n\nfunc Open() string { return migrate() }\n",
+		"internal/store/migrate.go":        "package store\n\nfunc migrate() string { return \"tables\" }\n",
 	} {
 		file := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -222,8 +222,8 @@ func showReview(g *showStage, v *showPlaceScene, w showReviewing) {
 		CodeRoot: showCode(t),
 		Builders: func(context.Context) []architecturereview.BuilderOption {
 			return []architecturereview.BuilderOption{
-				{ID: "claude", Available: true, Limit: "5 h window: 62 % left"}, {ID: "codex", Available: true, Limit: "week: 41 % left"},
-				{ID: "agy", Available: true}, {ID: "opencode", Reason: "not signed in"},
+				{ID: "claude", Glyph: "✳", Available: true, Limit: "5 h window: 62 % left"}, {ID: "codex", Glyph: "⬡", Available: true, Limit: "week: 41 % left"},
+				{ID: "agy", Glyph: "◆", Available: true}, {ID: "opencode", Glyph: "●", Reason: "not signed in"},
 			}
 		},
 		Design: func(context.Context) (json.RawMessage, error) {

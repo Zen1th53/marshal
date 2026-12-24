@@ -408,6 +408,7 @@
   #console-shell .ca-grid { grid-template-columns:minmax(0,1fr); }
   #console-shell .ca-grid[data-side] aside { position:static; width:auto; border-left:0; box-shadow:none; animation:none; }
   #console-shell .ca-grid[data-side="none"] aside { display:none; }
+  #console-shell .ca-grid aside { scroll-margin-top:38dvh; }
   #console-shell .ca-foot .ca-layers { display:contents; }
   #console-shell .ca-foot { flex-wrap:wrap; }
   #console-shell .ca-zoom .ca-level { display:none; }
@@ -445,6 +446,8 @@
   #console-shell .ca-root:where([data-review]) .ca-fpill, #console-shell .ca-root:where([data-review]) .ca-fswitch, #console-shell .ca-root:where([data-review]) .ca-freset { min-height:44px; }
   #console-shell .ca-list { display:flex; flex-wrap:wrap; }
   #console-shell .ca-root:where([data-review]) :is(.ca-talk-acts button,.ca-link-btn,.ca-code-open,.ca-talk-open) { min-height:44px; }
+  #console-shell .ca-news { flex-wrap:wrap; padding:10px 10px 10px 14px; }
+  #console-shell .ca-news p { flex:1 1 100%; }
   #console-shell .ca-talk-form textarea, #console-shell .ca-talk-form .cv-find { font-size:16px; }
 }
 @media (prefers-reduced-motion:no-preference) {

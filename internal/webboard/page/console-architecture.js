@@ -402,13 +402,16 @@ export function proposalSnapshot(state, more = {}) {
   const words = state.ui || {}, beside = more.workspace || {};
   const built = new Map(more.conformance?.present && (!more.past || more.past === Number(more.conformance.revision)) ?
     (more.conformance.components || []).map(c => [c.id, c.status === "built" ? "built" : c.status === "differs from the architecture" ? "differs" : ""]) : []);
+  // What this draft changes was not built yet: the code was compared with an
+  // earlier revision.
+  const compared = Number(more.conformance?.revision) === (more.past || Number(state.architecture.source_contract?.revision || state.revision));
   const inside = new Set(state.architecture.components.map(c => c.parent).filter(Boolean));
   const compiled = !!state.architecture.compiled;
   for (const c of state.architecture.components) {
     const told = words.components?.[c.id] || {};
     parts[c.id] = {
       kind: inside.has(c.id) ? "area" : c.technology || "component",
-      name: told.name || c.name, covers: c.covers, built: built.get(c.id) || "",
+      name: told.name || c.name, covers: c.covers, built: compared || !["new", "changed", "removed"].includes(c.change) ? built.get(c.id) || "" : "",
       purpose: told.responsibility || c.responsibility, files: c.files, parent: c.parent,
       compiled: c.compiled ?? compiled, source_files: c.source_files || 0,
       tests: c.tests
@@ -439,6 +442,19 @@ export function proposalSnapshot(state, more = {}) {
   };
 }
 
+// A drawing of one or two files gets air around it instead of being blown up.
+// It is made once for each answer, so that an equal one does not arrive again.
+const aired = new WeakMap();
+function roomFor(data) {
+  if (data.layout && !aired.has(data)) {
+    const { layout } = data, width = Math.max(720, layout.width), height = Math.max(440, layout.height);
+    const dx = (width - layout.width) / 2, dy = (height - layout.height) / 2;
+    aired.set(data, { ...layout, width, height, nodes: layout.nodes.map(n => ({ ...n, x: n.x + dx, y: n.y + dy })),
+      edges: (layout.edges || []).map(e => ({ ...e, points: (e.points || []).map(([x, y]) => [x + dx, y + dy]), ...(e.label_at ? { label_at: [e.label_at[0] + dx, e.label_at[1] + dy] } : {}) })) });
+  }
+  return aired.get(data);
+}
+
 // A part drawn from its code: its packages or files, and who uses whom. It is
 // read from the code each time and belongs to no revision.
 function codeSnapshot(entry) {
@@ -446,7 +462,7 @@ function codeSnapshot(entry) {
   for (const c of data.architecture.components) parts[c.id] = { kind: "", name: c.name, purpose: c.responsibility, files: c.files };
   for (const c of data.architecture.connections) connections[c.id] = { from: c.source, to: c.target, carries: c.label };
   return {
-    title: part, purpose: "", notice: "", read_only: true, parts, connections, layouts: { ["code:" + part + "|" + dir]: data.layout },
+    title: part, purpose: "", notice: "", read_only: true, parts, connections, layouts: { ["code:" + part + "|" + dir]: roomFor(data) },
     code: { part, dir, kind: data.kind, folder: data.dir || dir, truncated: !!data.truncated, drill: data.drill || {} }
   };
 }
@@ -1843,11 +1859,22 @@ export function architecture(root, actions = {}) {
     else if (id) (logic ? drawStep : snapshot.code ? drawCodePart : drawPart)(inside, id);
     else drawSummary(inside);
     drawNews();
+    bring(hasSide);
     if (hasSide) return;
     // With nothing to say beside it the map has the whole width, and a part
     // that is chosen later slides its details over it.
     slides = !inside.children.length;
     inspector.parentNode?.setAttribute("data-side", slides ? "none" : "open");
+  }
+  // On a narrow screen the details stand under the map. What was just opened is
+  // brought into sight, with the lower part of the map still above it.
+  let brought = null;
+  function bring(open) {
+    const now = open ? whereNow() + returning : "", before = brought;
+    brought = now;
+    if (!open || before === null || before === now) return;
+    const top = inspector.getBoundingClientRect?.().top;
+    if (top > globalThis.innerHeight * 0.62) inspector.scrollIntoView?.({ block: "start", behavior: calm() ? "auto" : "smooth" });
   }
   // Over the lower edge of the map: an answer that came, or what holds the
   // Accept back, when the place it is about is not open beside the map.
@@ -2342,7 +2369,7 @@ export function architecture(root, actions = {}) {
       for (const name of steps) row(host, name, "", () => showLogic(name));
     }
 
-    if (snapshot.proposal && !talked) {
+    if (snapshot.proposal && !talked && !live.desk?.asking) {
       drawReviewComments(host, id);
     }
     drawNotes(host, record);
@@ -2438,7 +2465,7 @@ export function architecture(root, actions = {}) {
     heading(host, "Between");
     for (const key of [c.from, c.to]) row(host, nameOf(key), logic ? snapshot.logic.actors?.[key] || "" : snapshot.parts?.[key]?.purpose || "", other(key));
     if (facts.children.length) host.append(facts);
-    if (!logic && snapshot.proposal && !talked) drawReviewComments(host, id);
+    if (!logic && snapshot.proposal && !talked && !live.desk?.asking) drawReviewComments(host, id);
     if (!logic) drawNotes(host, elements.get(id));
   }
   // One step of a logic drawing, and where it leads.
