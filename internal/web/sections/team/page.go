@@ -22,6 +22,7 @@ type Page struct {
 	mu      sync.Mutex
 	engines []Engine
 	looking bool
+	again   bool // another look was asked for meanwhile
 	trouble string
 	busy    map[string]*busy
 }
@@ -43,33 +44,42 @@ func (p *Page) AfterChange(call func()) { p.changes = call }
 // Begin looks at the engines once.
 func (p *Page) Begin(ctx context.Context, changed func()) {
 	p.ctx, p.changed = ctx, changed
-	p.look()
+	p.Again()
 }
 
 // Wait returns when nothing of the page runs any more.
 func (p *Page) Wait() { p.running.Wait() }
 
-func (p *Page) look() {
+// Again looks at the engines once more, beside the page. A look that is asked for
+// during another one follows it.
+func (p *Page) Again() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.needs.Engines == nil || p.looking || p.ctx.Err() != nil {
+	if p.needs.Engines == nil || p.ctx.Err() != nil {
+		return
+	}
+	if p.looking {
+		p.again = true
 		return
 	}
 	p.looking = true
 	p.running.Add(1)
 	go func() {
 		defer p.running.Done()
-		engines, err := p.needs.Engines(p.ctx)
-		p.mu.Lock()
-		p.looking, p.trouble = false, ""
-		if err != nil {
-			p.trouble = line(err)
+		for more := true; more; {
+			engines, err := p.needs.Engines(p.ctx)
+			p.mu.Lock()
+			more = p.again && p.ctx.Err() == nil
+			p.again, p.looking, p.trouble = false, more, ""
+			if err != nil {
+				p.trouble = line(err)
+			}
+			for _, e := range engines {
+				p.keep(e)
+			}
+			p.mu.Unlock()
+			p.changed()
 		}
-		for _, e := range engines {
-			p.keep(e)
-		}
-		p.mu.Unlock()
-		p.changed()
 	}()
 }
 
@@ -114,11 +124,16 @@ func (p *Page) Frame() any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return fields{"ready": p.needs.Engines != nil, "looking": p.looking, "trouble": p.trouble,
-		"can": fields{"check": p.needs.Check != nil, "signin": p.needs.SignIn != nil}}
+		"can": fields{"check": p.needs.Check != nil, "signin": p.needs.SignIn != nil, "skills": p.needs.Skills != nil}}
 }
 
-// Read has nothing more to tell than the frame.
-func (p *Page) Read(func(string) string) any { return nil }
+// Read lists the skills of the engines.
+func (p *Page) Read(ask func(string) string) any {
+	if ask("what") != "skills" || p.needs.Skills == nil {
+		return refused("This is not offered here.")
+	}
+	return fields{"status": "done", "skills": append([]Skill{}, p.needs.Skills()...)}
+}
 
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {
@@ -185,7 +200,7 @@ func (p *Page) begin(engine string, signing bool, do func(context.Context) error
 		if signing && failed == nil && !stopped {
 			p.changes()
 			if !looked {
-				p.look()
+				p.Again()
 			}
 		}
 	}()

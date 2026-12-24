@@ -389,6 +389,13 @@ function gauge(metric) {
       const at = current[metric.key], is = metric.valid(at);
       const hot = metric.key === "tempC" && !!current.thermalGuard || metric.key === "memPct" && !!current.lowMemory || metric.key === "diskPct" && !!current.lowDisk;
       el.setAttribute("data-state", !is ? "unknown" : hot ? "low" : "ok");
+      const heat = metric.key === "tempC" && !is && {normal: "Normal", raised: "Raised", high: "High"}[current.heat];
+      if (heat) {
+        el.setAttribute("data-state", hot || current.heat === "high" ? "low" : "ok");
+        setText(value, heat);
+        picture.replaceChildren();
+        return setText(fact, "This computer tells no degrees");
+      }
       setText(value, is ? at + metric.unit : "Unknown");
       const size = metric.size && space(current[metric.size]);
       if (metric.still) {
@@ -428,6 +435,9 @@ function gauge(metric) {
 
 function hostSay(current, any) {
   if (!any) return current.trouble || "Marshal has no reading of this computer yet.";
+  const sentence = text => text ? text.replace(/[.\s]*$/, ".") : "";
+  const told = (current.warnings || []).map(w => [sentence([w.reason, w.reading].filter(Boolean).join(": ")), sentence(w.advice)].filter(Boolean).join(" "));
+  if (told.length) return told.join(" ");
   return [
     current.thermalGuard && "It runs hot. Give it a pause before the next worker starts.",
     current.lowMemory && "Little memory is free. Another worker would slow everything down.",
@@ -449,10 +459,10 @@ function hostPanel(root, act, show) {
   function draw(now) {
     // The point just before the two minutes stays, so the line enters from the edge.
     while (samples.length > 1 && now - samples[1].at > windowMs) samples.shift();
-    const any = metrics.some(m => m.valid(current[m.key]));
+    const any = metrics.some(m => m.valid(current[m.key])) || !!current.heat;
     setText(says, hostSay(current, any));
     list.hidden = !any; // Without a reading there is nothing to draw.
-    root.setAttribute("data-state", current.thermalGuard || current.lowMemory || current.lowDisk ? "low" : "ok");
+    root.setAttribute("data-state", current.thermalGuard || current.lowMemory || current.lowDisk || current.warnings?.length ? "low" : "ok");
     const {version, update} = frame.places?.install || {};
     setText(about, update?.newer ? "Marshal " + update.version + " is available." + (version ? " You have " + version + "." : "") : version ? "Marshal " + version + "." : "");
     if (more) more.hidden = !update?.newer;

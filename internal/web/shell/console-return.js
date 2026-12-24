@@ -55,7 +55,7 @@ function fingerprint(text) {
 
 // What came to its end by itself, and what the journal calls an error. The end
 // of a job is told by the job: its line in the journal is not a second one.
-const told = ["plan", "build", "review", "map"];
+const told = ["plan", "build", "review", "map", "design", "check"];
 function snapshot(frame) {
   const rows = [];
   for (const e of frame.ended || []) rows.push({key: fingerprint([e.kind, e.id, e.at].join("|")), at: Date.parse(e.at), state: e.state, kind: e.kind});
@@ -79,7 +79,7 @@ function revisit() {
     summary.hidden = true;
     const since = latest.rows.filter(row => fresh(row, visit)), n = latest.waiting, parts = [];
     for (const state of ["done", "failed"]) {
-      parts.push(count(since, state, ["reply"], "reply", "replies"), count(since, state, ["build"], "task", "tasks"), count(since, state, ["plan"], "plan", "plans"), count(since, state, ["review"], "review", "reviews"));
+      parts.push(count(since, state, ["reply"], "reply", "replies"), count(since, state, ["build"], "task", "tasks"), count(since, state, ["plan"], "plan", "plans"), count(since, state, ["review"], "review", "reviews"), count(since, state, ["design"], "design", "designs"), count(since, state, ["check"], "run of the tests", "runs of the tests"));
     }
     const errors = since.filter(r => r.state === "error").length;
     parts.push(errors && errors + (errors === 1 ? " error" : " errors"), n && n + (n === 1 ? " decision waits" : " decisions wait"));
@@ -115,11 +115,11 @@ export function update(frame) {
   inbox.querySelector("span").textContent = next.waiting || "";
 
   if (document.hidden && latest) {
-    const now = next.rows.filter(row => fresh(row, latest)), places = {reply: "chat", build: "tasks", plan: "tasks", review: "reviews"};
-    const words = {reply: "A reply", build: "A task", plan: "A plan", review: "A review"};
+    const now = next.rows.filter(row => fresh(row, latest)), places = {reply: "chat", build: "tasks", plan: "tasks", review: "reviews", design: "tasks", check: "tasks"};
+    const words = {reply: "A reply", build: "A task", plan: "A plan", review: "A review", design: "A design", check: "A run of the tests"};
     for (const row of now) {
-      if (row.state === "done") notifyActivity("done", key + row.key, words[row.kind] + " is finished.", places[row.kind]);
-      else notifyActivity("error", key + row.key, row.state === "failed" ? words[row.kind] + " failed." : "An error was reported. See Activity.", places[row.kind]);
+      if (row.state === "done") notifyActivity("done", key + row.key, (words[row.kind] || "Work") + " is finished.", places[row.kind]);
+      else notifyActivity("error", key + row.key, row.state === "failed" ? (words[row.kind] || "Work") + " failed." : "An error was reported. See Activity.", places[row.kind]);
     }
     next.asks.forEach((ask, i) => {
       if (!latest.asks?.includes(ask)) notifyActivity("decision", key + ask, "A question waits for your answer.", frame.waits.filter(w => w.blocks)[i].place);

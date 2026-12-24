@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"net/url"
 
 	"github.com/Zen1th53/marshal/internal/web/motion"
 	"github.com/Zen1th53/marshal/internal/web/sections"
@@ -10,29 +11,32 @@ import (
 
 // What this branch needs from outside, and the words it speaks.
 type (
-	Needs     = sections.Needs
-	Message   = sections.Message
-	File      = sections.File
-	EventKind = sections.EventKind
-	Event     = sections.Event
-	Activity  = sections.Activity
-	Question  = sections.Question
-	Choice    = sections.Choice
-	Facts     = sections.Facts
-	Summary   = sections.Summary
-	Found     = sections.Found
-	Turn      = sections.Turn
-	Part      = sections.Part
-	Engine    = sections.Engine
-	Model     = sections.Model
-	Effort    = sections.Effort
-	Mode      = sections.Mode
-	Project   = sections.Project
-	Button    = sections.Button
-	Waiting   = sections.Waiting
-	Command   = sections.Command
-	Queue     = sections.Queue
-	Queued    = sections.Queued
+	Needs      = sections.Needs
+	Message    = sections.Message
+	File       = sections.File
+	EventKind  = sections.EventKind
+	Event      = sections.Event
+	Activity   = sections.Activity
+	Question   = sections.Question
+	Choice     = sections.Choice
+	Facts      = sections.Facts
+	Summary    = sections.Summary
+	Found      = sections.Found
+	Turn       = sections.Turn
+	Part       = sections.Part
+	Engine     = sections.Engine
+	Model      = sections.Model
+	Effort     = sections.Effort
+	Mode       = sections.Mode
+	Project    = sections.Project
+	Button     = sections.Button
+	Waiting    = sections.Waiting
+	Command    = sections.Command
+	Queue      = sections.Queue
+	Queued     = sections.Queued
+	Copied     = sections.Copied
+	Talk       = sections.Talk
+	AddedWords = sections.AddedWords
 )
 
 // The kinds of events.
@@ -51,6 +55,7 @@ const (
 	Note             = sections.Note
 	ModeChanged      = sections.ModeChanged
 	CommandsTold     = sections.CommandsTold
+	Added            = sections.Added
 )
 
 // The states of an Activity and of a kept Turn.
@@ -97,9 +102,16 @@ func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 		},
 		Talk:   pages.Talk,
 		Attach: pages.Attach,
-		Read:   pages.Read,
-		Do:     pages.Do,
-		Door:   shell.Door(needs.Browsers),
+		Take:   pages.TakeCopy,
+		Read: func(path string, query url.Values) (any, bool) {
+			value, found := pages.Read(path, query)
+			if f, is := value.(sections.CopyFile); is {
+				value = shell.Download(f)
+			}
+			return value, found
+		},
+		Do:   pages.Do,
+		Door: shell.Door(needs.Browsers),
 	})
 	if err != nil {
 		pages.Close()

@@ -32,7 +32,7 @@ func (p *Page) Finished() []Item {
 	defer p.mu.Unlock()
 	var out []Item
 	for _, r := range p.runs {
-		if r.State == RunFinished && (p.needs.Accept != nil || p.needs.Decline != nil) {
+		if r.State == RunFinished && !r.Empty && r.Next == "" && (p.needs.Accept != nil || p.needs.Decline != nil) {
 			out = append(out, Item{ID: r.ID, Run: r.ID, Kind: "build", Title: name(r.Task)})
 		}
 	}

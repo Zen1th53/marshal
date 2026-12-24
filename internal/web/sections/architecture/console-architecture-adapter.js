@@ -64,11 +64,18 @@ export function mountConsoleArchitecture(slots, component, controller) {
     if (can.create) {
       out.draft = button => press(button, "create", {words: ""});
       out.comment = (words, button) => press(button, "create", {words}).then(d => { if (d && !disposed) map.returned(); });
+    }
+    if (can.create || can.readpart) {
       out.stop = button => press(button, "stop");
       out.answer = (question, choice, button) => press(button, "answer", {question, choice});
     }
     if (can.index) out.index = button => press(button, "index");
     if (can.conform) out.conform = button => press(button, "conform");
+    // What happens in a part, who builds it, and how its problems stand.
+    if (can.readpart) out.readPart = (id, name, button) => press(button, "readpart", {id, name});
+    if (can.inside) out.inside = id => controller.get("/api/places/map?" + new URLSearchParams({what: "inside", text: id})).then(r => r.ok ? r.d : null, () => null);
+    if (can.builder) out.builder = (id, who, button) => press(button, "builder", {id, ...who});
+    if (can.plan) out.plan = (id, on, button) => press(button, "plan", {id, on});
     if (lookups.some(id => id !== "lines" && can[id])) out.look = fields => controller.get("/api/places/map?" + new URLSearchParams(fields)).then(r => r.ok ? r.d : {text: r.d?.text});
     return out;
   }
@@ -145,13 +152,13 @@ export function mountConsoleArchitecture(slots, component, controller) {
     const now = !state.ready ? "missing" : running ? "drawing" : offline && !snapshot ? "offline" : phase || (state.state === "loading" ? "loading" : state.state === "failed" ? "failed" : "");
     const live = {
       phase: now, job, index: state.index || null, indexed: state.indexed, busy: state.busy, trouble: state.trouble,
-      looks: state.can || {}, refreshing, talks: state.talks || {}, engines: Object.keys(frame.settings?.engines || {}).map(id => ({id, name: engineName(id)})),
+      looks: state.can || {}, refreshing, talks: state.talks || {}, engines: Object.keys(frame.settings?.engines || {}).map(id => ({id, name: engineName(id), models: frame.settings.engines[id]?.model?.options || [], levels: frame.settings.engines[id]?.level?.options || []})),
       canAsk: !offline && !!state.can?.point && !!snapshot, compare: compared, review: null, desk: null,
       accept: snapshot ? {revision: snapshot.revision, accepted: !!snapshot.accepted, pending: state.busy === "accept", blocked: false, reason: ""} : null
     };
     // How far a drawing or a reading is stands over the map. The map itself is
     // not drawn anew for it, so that a frame can be drawn on it meanwhile.
-    const still = {...live, talks: null, job: job?.state, index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index, live.talks]);
+    const still = {...live, talks: null, job: [job?.state, job?.part], index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index, live.talks]);
     if (key === renderKey) {
       if (news !== told) { told = news; map.tell(live); }
       return;
@@ -161,7 +168,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
     let shown = snapshot;
     if (snapshot?.conform) {
       const c = snapshot.conform, some = (n, one, many) => n + " " + (n === 1 ? one : many);
-      shown = {...snapshot, notice: "Compared with the code: " + [c.differences ? some(c.differences, "difference", "differences") : c.matches ? "it is as drawn" : "no difference was found", c.unknown && some(c.unknown, "place", "places") + " could not be checked"].filter(Boolean).join(", ") + "."};
+      shown = {...snapshot, notice: "Compared with the code" + (c.made ? " on " + new Date(c.made).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}) : "") + ": " + [c.differences ? some(c.differences, "difference", "differences") : c.matches ? "it is as drawn" : "no difference was found", c.unknown && some(c.unknown, "place", "places") + " could not be checked"].filter(Boolean).join(", ") + "." + (c.old ? " The code or the map has changed since then." : "")};
     }
     // Looking back: nothing on an earlier map can be asked about or changed.
     if (snapshot && past?.snapshot) {

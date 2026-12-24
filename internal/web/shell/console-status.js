@@ -2,10 +2,10 @@ import { engineName, modelName } from "./console-engines.js";
 
 const labels = {
   engine: "Engine and model", path: "Folder", branch: "Branch and changed files",
-  plan: "Account plan", task: "Task progress", ctx: "Context gauge", tokens: "Tokens in context",
-  limits: "Limits", resets: "Who resets next", rate: "Model speed (t/s)", turn: "Turn time", host: "CPU and temperature", time: "Time"
+  plan: "Account plan", task: "Task progress", workers: "At work", ctx: "Context gauge", tokens: "Tokens of the last reply",
+  limits: "Limits", resets: "Limits come back", rate: "Speed of the last reply", turn: "Turn time", host: "CPU and temperature", time: "Time"
 };
-const dropOrder = ["rate", "time", "turn", "tokens", "plan", "path", "branch", "ctx", "task", "resets", "limits", "engine", "host"];
+const dropOrder = ["rate", "time", "turn", "tokens", "plan", "path", "branch", "ctx", "workers", "task", "resets", "limits", "engine", "host"];
 const changingText = {
   task: [".cs-val", ".cs-workers"], ctx: [".cs-val"], tokens: [".cs-val"],
   limits: [".cs-val"], host: [".cs-cpu-val", ".cs-temp-val"]
@@ -231,15 +231,16 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
       full: Boolean(workersText) && workers >= max,
       text: tasks.done + "/" + tasks.total
     } : null,
+    workers: status.workers > 0 ? status.workers + " at work" : "",
     ctx: percent(contextPct) ? {
       pct: contextPct,
       detail: contextUsed > 0 && contextWindow > 0 ? shortCount(contextUsed) + " of " + shortCount(contextWindow) + " tokens" : ""
     } : null,
-    tokens: count(tokens) && tokens > 0 ? { text: shortCount(tokens) + " tok", answer: answer || "" } : null,
+    tokens: count(tokens) && tokens > 0 ? { text: shortCount(tokens) + " tokens", answer: answer || "" } : null,
     limits,
     resets: resets && { ...resets, accounts: accountLines(frame, now) },
     turn: turnReading(status.turn, sent, options.lost ? Math.min(now, options.lost) : now, received ?? now),
-    rate: count(rate) ? (rate || "<1") + " t/s" : "",
+    rate: count(rate) ? (rate || "<1") + " tokens/s" : "",
     host: hostParts.length ? {
       cpuPct: showCpu ? cpuPct : null,
       thermalGuard,
@@ -365,7 +366,7 @@ function itemLabel(id, val) {
   }
   if (id === "limits") return labels.limits + " · " + asLeft(val.full);
   if (id === "resets") return [labels.resets + " · " + val.alone.full, ...val.accounts].join("\n");
-  if (id === "rate") return labels.rate + " · " + val + ". Output tokens per second of model time, over the last 10 replies.";
+  if (id === "rate") return labels.rate + " · " + val;
   const text = typeof val === "string" ? val : val.text;
   return labels[id] + " · " + text;
 }

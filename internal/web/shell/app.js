@@ -200,6 +200,7 @@
           return conversationPost({request: conversationRequestID(), action: "new"}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
         };
       },
+      told: function (good, text) { feedback(good ? "" : "bad", text); refresh(); },
       redraw: function () { if ($("offline").hidden && frame) updateConsoleConversation(frame); }
     });
     // What waits is next to the box it was written in.
@@ -625,7 +626,7 @@
   function updateFirst(f) {
     var host = $("console-first"), install = f?.places?.install;
     if (!host) return;
-    var needed = install && ((install.checks || []).some(c => !c.ready) || install.question || install.outcome);
+    var needed = install && ((install.checks || []).some(c => !c.ready && !c.canWait) || install.question || install.outcome);
     if (!needed && !firstHost) return;
     if (!firstModule) {
       if (!firstLoading) firstLoading = Promise.all([import("/console-report.js"), sectionStyle("report")]).then(function (x) {
@@ -1063,7 +1064,9 @@
       });
     }
     if (f.conversation) loadConsoleProvider();
-    conversation.update(withDelivery(f));
+    var drawn = withDelivery(f);
+    createConsoleThread.goBack = consoleDelivery && f.act && f.conversation?.facts?.can?.copy ? turn => consoleDelivery.goBack(turn) : null;
+    conversation.update(drawn);
   }
 
   function updateConsoleArchitecture(f, display) {
@@ -1309,6 +1312,24 @@
       // One press on a button of the section, for a place of the frame. It answers
       // with what Marshal said, or with null after saying why it was not done.
       press: function (button, place, action, fields) { return here(button) ? pressPlace(button, place, action, fields) : Promise.resolve(null); },
+      // A file of Marshal for the browser to keep; it answers with why there is none.
+      save: function (path, name) {
+        return boardFetch(path, {cache: "no-store", credentials: "omit", headers: auth()}).then(function (r) {
+          if (!r.ok || /json/.test(r.headers.get("Content-Type") || "")) return r.json().then(d => d?.text || "This could not be read.");
+          var told = /filename="?([^";]+)"?/.exec(r.headers.get("Content-Disposition") || "");
+          return r.blob().then(function (blob) {
+            var link = document.createElement("a"), address = URL.createObjectURL(blob);
+            link.href = address;
+            link.download = told ? told[1] : name;
+            document.body.append(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(address), 10000);
+            return "";
+          });
+        }).catch(() => "Marshal is not answering.");
+      },
+      send: function (path, file) { return providerFetch(path, "application/octet-stream", file); },
       frame: function () { return frame; },
       capabilities: function () { return (frame?.settingsActions?.capabilities || []).filter(c => c.token); },
       workRequest: newWorkRequest, settingRequest: newSettingRequest, teamPayload: teamPayload,
@@ -1789,7 +1810,7 @@
     box.querySelector("span").textContent = told.join(" ");
     box.querySelector("button").onclick = function () {
       box.hidden = true;
-      conversationPost({request: conversationRequestID(), action: "noticed"}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
+      conversationPost({request: conversationRequestID(), action: "noticed", value: String(told.length)}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
     };
     box.hidden = !told.length;
   }
@@ -1862,7 +1883,7 @@
   // ---- end Memory --------------------------------------------------------------
 
   // ---- Settings ------------------------------------------------------------------
-  var PROVIDER_NAMES = { codex: "Codex", claude: "Claude", agy: "Antigravity (agy)", opencode: "OpenCode" };
+  var PROVIDER_NAMES = { codex: "Codex", claude: "Claude", agy: "Antigravity (agy)", antigravity: "Antigravity", opencode: "OpenCode" };
   function providerSetting(p, kind) {
     var name = PROVIDER_NAMES[p];
     if (kind === "enabled") return { g: "providers", label: "Use " + name, help: "Whether Marshal gives new work to " + name + ". Running workers finish first.", opts: { on: ["On", "Marshal may give work to " + name + "."], off: ["Off", "No new work goes to " + name + "."] } };

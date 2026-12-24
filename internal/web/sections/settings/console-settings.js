@@ -3,6 +3,7 @@
 // switch; items are switches that can be moved. Every press works at once.
 import {make, press, scene, waiting} from "./console-places.js";
 import {engineName, lacking} from "./console-engines.js";
+import {createConsoleCopies} from "./console-copies.js";
 
 const many = 4; // more options than this stand in a list, and so do those with a line of their own
 const from = {user: "Set by you", project: "Only in this project"};
@@ -13,19 +14,22 @@ export function mountConsoleView(slot, board) {
   head.append(make("h1", "", "Settings", {tabindex: "-1"}), says);
   const find = make("input", "cv-find cs-find", null, {type: "search", "aria-label": "Search settings", placeholder: "Search settings", autocomplete: "off", spellcheck: "false"});
   const body = make("div"), foot = make("div", "cs-foot");
-  root.append(head, find, body, foot);
+  const copies = createConsoleCopies(board);
+  root.append(head, find, body, foot, copies.element);
   slot.append(root);
-  let workers = [], team = {}, state = null, offline = false, drawn = "", open = "", opened = "", sure = false;
+  let workers = [], team = {}, state = null, offline = false, drawn = "", open = "", opened = "", sure = false, past = null, own = "";
 
   const can = name => !offline && !!state?.can?.[name];
   // The chosen option is drawn at once; what Marshal says afterwards counts.
   function send(button, action, fields) {
     const row = button.closest(".cs-cell");
     if (row) row.dataset.busy = "true";
-    return board.press(button, "settings", action, fields).then(() => {
+    past = null; // it would lack this change
+    return board.press(button, "settings", action, fields).then(d => {
       if (row) delete row.dataset.busy;
       drawn = "";
       draw();
+      return d;
     });
   }
 
@@ -83,11 +87,37 @@ export function mountConsoleView(slot, board) {
     return box;
   }
 
+  // A value that the user writes. What is written stays while the page is drawn anew.
+  function written(one) {
+    const box = make("div", "cs-own"), field = make("input", "cv-find", null, {type: "text", "aria-label": "Your own command", placeholder: "Your own command", autocomplete: "off", spellcheck: "false", "data-focus": one.id + "/own"});
+    field.value = own;
+    const use = press("Use this command", b => send(b, "command", {text: own}).then(d => { if (d) { own = ""; drawn = ""; draw(); } }), "cs-quiet", {"data-focus": one.id + "/use"});
+    const ready = () => { use.disabled = !own.trim(); };
+    field.oninput = () => { own = field.value; ready(); };
+    ready();
+    box.append(field, use);
+    return box;
+  }
+
+  // The last changes, read for a press.
+  function changes() {
+    const box = make("section", "cs-section"), list = make("ul", "cs-changes");
+    for (const p of past) {
+      const row = make("li");
+      row.append(make("b", "", p.title), make("span", "", (p.was || "nothing") + " → " + (p.is || "default")),
+        make("small", "", [new Date(p.at).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}), p.by, p.onlyHere && "only in this project"].filter(Boolean).join(" · ")));
+      list.append(row);
+    }
+    box.append(make("h2", "", "Last changes"), past.length ? list : make("p", "cs-none", "Nothing was changed yet."));
+    return box;
+  }
+
   function cell(one) {
     const row = make("div", "cs-cell", null, {"data-setting": one.id}), name = make("div", "cs-head");
     name.append(make("span", "cs-name", one.title));
     if (from[one.from]) name.append(make("small", "cs-tail", from[one.from]));
     row.append(name, control(one));
+    if (one.ownText && can("command")) row.append(written(one));
     if (one.why) row.append(make("p", "cs-lead", one.why));
     if (one.note) row.append(make("p", "cs-note cs-warn", one.note));
     const acts = make("div", "cs-note cs-acts");
@@ -127,7 +157,7 @@ export function mountConsoleView(slot, board) {
   }
   function draw() {
     const words = find.value.trim().toLowerCase();
-    const key = JSON.stringify([state, offline, words, open, sure, workers, team]);
+    const key = JSON.stringify([state, offline, words, open, sure, workers, team, past]);
     if (key === drawn) return;
     drawn = key;
     const focus = root.contains(document.activeElement) ? document.activeElement.getAttribute("data-focus") : null;
@@ -169,6 +199,15 @@ export function mountConsoleView(slot, board) {
         press("Bring everything back to default", () => { sure = true; draw(); }, "cs-quiet", {"data-focus": "all"}));
       if (sure) foot.append(press("Keep mine", () => { sure = false; draw(); }, "cs-quiet"));
     }
+    if (past) body.append(changes());
+    if (can("history")) foot.append(press(past ? "Hide the last changes" : "Last changes", b => {
+      if (past) { past = null; return draw(); }
+      return board.get("/api/places/settings?what=history").then(r => {
+        if (r.d?.status !== "done") return board.feedback("bad", r.d?.text || "This could not be read.");
+        past = r.d.past;
+        draw();
+      }, () => board.feedback("bad", "Marshal is not answering."));
+    }, "cs-quiet", {"data-focus": "past"}));
     if (focus) [...root.querySelectorAll("[data-focus]")].find(n => n.getAttribute("data-focus") === focus)?.focus({preventScroll: true});
     if (opened) reveal();
   }
@@ -198,6 +237,7 @@ export function mountConsoleView(slot, board) {
       workers = (frame.workers || []).filter(w => !frame.settings?.engines?.[w.provider]?.model?.options?.length);
       team = frame.places?.team?.can || {};
       offline = !!view.offline;
+      copies.update(frame, view);
       draw();
     },
     open(id) { opened = id; reveal(); },

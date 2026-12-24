@@ -1,6 +1,7 @@
 // Memory: what the conversations with this project remember. What waits for the
 // user's word stands first and is answered on its card with one press; the rest
 // stands in groups by its kind. Its text is untrusted: textContent only.
+import {engineName} from "./console-engines.js";
 import {make, press, drawing, plural, ago, moment, heading, choices, rows, scene, waiting, drawer, copyLink} from "./console-places.js";
 
 const kinds = {decision: ["Decisions", "Decision"], preference: ["Preferences", "Preference"], fact: ["Facts", "Fact"], warning: ["Warnings", "Warning"]};
@@ -19,12 +20,13 @@ export function mountConsoleView(slot, board) {
   searchBox.append(search);
   const add = press("Add a memory", () => { record = null; open = ""; mode = "new"; draft = {title: "", body: "", kind: "fact"}; side.open(add); paintRecord(); side.inside.querySelector("input")?.focus(); }, "pl-edge");
   head.side.append(add);
-  const bands = make("div"), body = make("div", "me-body");
-  root.append(bands, body);
+  const bands = make("div"), body = make("div", "me-body"), beside = make("div", "me-do me-beside");
+  root.append(bands, body, beside);
   const side = drawer(root, "One memory", () => { open = ""; record = null; mode = ""; paint(); });
 
   let state = null, offline = false, now = Date.now(), entries = [], phase = "loading", trouble = "", wanted = "", asked = 0, timer = null, gone = false;
   let open = "", record = null, mode = "", kind = "", draft = null, wish = "", drawn = "";
+  let engines = [], steps = null, file = null; // the engines of the window; the history of the open memory; a file that is looked at
   // An answered card keeps its place with its answer until the next look, so
   // that the next card's button does not slide under a second click.
   const settled = new Map();
@@ -54,7 +56,7 @@ export function mountConsoleView(slot, board) {
   }
 
   function answer(b, e, choice) {
-    return send(b, "choose", {id: e.id, choice: choice.id}).then(d => {
+    return send(b, "choose", {id: e.id, choice: choice.id, seen: e.changed}).then(d => {
       if (!d || gone) return;
       settled.set(e.id, {e, text: choice.label + " ✓"});
       if (open === e.id) side.close(false);
@@ -66,6 +68,7 @@ export function mountConsoleView(slot, board) {
   function paint() {
     if (gone) return;
     add.hidden = !can("propose");
+    paintBeside();
     const s = state, waits = s?.waiting || [], cards = [...waits, ...[...settled.values()].map(x => x.e).filter(e => !waits.some(w => w.id === e.id))];
     if (!s?.ready) return still("none", () => scene(art(), "No memory here yet", "The memory of this project is not connected to this window yet."));
     rows(bands, [s.trouble, trouble !== s.trouble && phase !== "failed" && trouble].filter(Boolean), x => x, text => { const b = make("div", "pl-band", null, {role: "status"}); b.append(make("p", "", text)); return b; });
@@ -134,7 +137,7 @@ export function mountConsoleView(slot, board) {
     set(top.children[0], e.title || "A memory");
     set(top.children[1], e.body || "");
     set(node.querySelector(".me-from"), [waits && e.replaces ? "takes the place of “" + (e.replaces.title || "a memory") + "”" : "", waits ? kinds[kindOf(e)][1] : "", by(e), ago(e.changed || e.made, now)].filter(Boolean).join(" · "));
-    const acts = node.querySelector(".me-acts"), done = settled.get(e.id), key = done ? "=" + done.text : waits ? JSON.stringify([e.choices, can("choose")]) : "";
+    const acts = node.querySelector(".me-acts"), done = settled.get(e.id), key = done ? "=" + done.text : waits ? JSON.stringify([e.choices, can("choose"), e.changed]) : "";
     if (acts.dataset.key === key) return;
     acts.dataset.key = key;
     acts.replaceChildren();
@@ -148,9 +151,117 @@ export function mountConsoleView(slot, board) {
     open = e.id;
     record = e;
     mode = "";
+    steps = null;
     side.open(trigger);
     paint();
     paintRecord();
+    past(e.id);
+  }
+  // What happened to a memory, once Marshal has told it.
+  function past(id) {
+    if (!can("history")) return;
+    return tell("history&id=" + encodeURIComponent(id)).then(d => {
+      if (!d || gone || record?.id !== id) return;
+      steps = {id, all: d.steps, trouble: d.trouble, version: state.version};
+      if (mode !== "edit" && mode !== "new") paintRecord();
+    });
+  }
+  const tell = what => board.get("/api/places/memory?what=" + what).then(r => r.d?.status === "done" ? r.d : (board.feedback("bad", r.d?.text || "This could not be read."), null), () => (board.feedback("bad", "Marshal is not answering."), null));
+
+  // ---- what is offered for the memory as a whole
+  function paintBeside() {
+    const offers = [can("gone") && ["What was forgotten", showGone], can("told") && ["What engines tell each other", showTold], can("write") && entries.length && ["Save the memory as a file", saveFile], can("take") && ["Take memories from a file", askFile]].filter(Boolean);
+    beside.hidden = !offers.length;
+    const key = offers.map(o => o[0]).join();
+    if (beside.dataset.key === key) return;
+    beside.dataset.key = key;
+    beside.replaceChildren(...offers.map(([name, go]) => press(name, go, "pl-edge")));
+  }
+  function page(b, name, title, about) {
+    open = "";
+    record = null;
+    mode = name;
+    side.open(b);
+    paint();
+    side.inside.replaceChildren(make("h2", "", title), make("p", "me-hint", about));
+    return side.inside;
+  }
+  function showGone(b) {
+    return tell("gone").then(d => {
+      if (!d || gone) return;
+      const host = page(b, "gone", "What was forgotten", d.gone.length ? "Only the names stay. The words themselves are gone." : "Nothing was forgotten yet."), list = make("ol", "me-way");
+      if (d.trouble) host.append(make("p", "me-lost", d.trouble));
+      for (const g of d.gone) list.append(stepRow(g.title || "A memory", [g.kept ? kinds[kindOf(g)][1] : "Was only proposed", moment(g.at), g.why && "“" + g.why + "”"].filter(Boolean).join(" · ")));
+      host.append(list);
+    });
+  }
+  function showTold(b) {
+    return tell("told").then(d => {
+      if (!d || gone) return;
+      const host = page(b, "told", "What engines tell each other", "A new conversation starts with a few lines about what was done in the last ones.");
+      if (d.trouble) host.append(make("p", "me-lost", d.trouble));
+      const hides = (reader, author) => d.hidden.some(h => h.reader === reader && h.author === author);
+      const change = (reader, author, told) => x => send(x, "tell", {reader, author, told}).then(r => { if (r) return showTold(b); });
+      for (const author of engines) {
+        const all = hides("", author), row = make("div", "me-do", null, {role: "group", "aria-label": "Who is told what " + engineName(author) + " did"});
+        const pick = (name, on, go, off) => { const p = press(name, go, "pl-edge", {"aria-pressed": String(on)}); p.disabled = !!off; row.append(p); };
+        pick("Nobody", all, change("", author, false), all);
+        pick("Everybody", !all && !engines.some(r => hides(r, author)), change("", author, true));
+        for (const reader of engines) pick(engineName(reader), !all && !hides(reader, author), change(reader, author, hides(reader, author)), all);
+        host.append(make("h3", "", "What " + engineName(author) + " did is told to"), row);
+      }
+    });
+  }
+  function saveFile() {
+    return tell("file").then(d => {
+      if (!d || gone) return;
+      const address = URL.createObjectURL(new Blob([d.file.content], {type: "application/json"})), link = make("a", "", "", {href: address, download: d.file.name || "marshal-memories.json"});
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(address), 10000);
+      if (d.trouble) board.feedback("bad", d.trouble);
+    });
+  }
+  function askFile(b) {
+    const input = make("input", "", null, {type: "file", accept: ".json,application/json"});
+    input.onchange = () => input.files?.[0] && look(b, input.files[0]);
+    input.click();
+  }
+  // What is in the file is shown first; only what is chosen is taken.
+  async function look(b, chosen) {
+    if (chosen.size > 700000) return board.feedback("bad", "This file is too large to be read here.");
+    const content = await chosen.text(), d = await send(b, "look", {content});
+    if (!d || gone) return;
+    file = {content, found: d.found, ids: new Set(d.found.filter(m => !m.known).map(m => m.id))};
+    paintFile(b);
+  }
+  function paintFile(b) {
+    const host = page(b, "file", "Memories in this file", file.found.length ? "What you leave chosen is kept in this project." : "There is no memory in it."), acts = make("div", "me-do");
+    const take = press("", x => send(x, "take", {content: file.content, ids: [...file.ids]}).then(d => {
+      if (!d || gone) return;
+      file = null;
+      side.close();
+      board.feedback("ok", plural(d.taken, "memory is", "memories are") + " new here.");
+      load(true);
+    }), "pl-main");
+    const count = () => { take.textContent = "Keep " + plural(file.ids.size, "memory", "memories"); take.disabled = !file.ids.size; };
+    for (const m of file.found) {
+      const row = make("div", "me-card"), pick = press(m.known ? "Is here already" : "Keep it", () => { if (!file.ids.delete(m.id)) file.ids.add(m.id); pick.setAttribute("aria-pressed", String(file.ids.has(m.id))); count(); }, "pl-edge", {"aria-pressed": String(file.ids.has(m.id)), "aria-label": (m.known ? "Is here already: " : "Keep it: ") + m.title});
+      pick.disabled = m.known;
+      row.append(make("b", "", m.title), make("p", "me-words", m.body), pick);
+      host.append(row);
+    }
+    count();
+    if (file.found.length) acts.append(take);
+    acts.append(press("Close", () => { file = null; side.close(); }, "pl-edge"));
+    host.append(acts);
+  }
+  function stepRow(text, about, ...more) {
+    const li = make("li"), said = make("div");
+    said.append(make("b", "", text), make("span", "", about), ...more);
+    li.append(make("i"), said);
+    return li;
   }
   function paintRecord() {
     const host = side.inside, e = record;
@@ -162,40 +273,49 @@ export function mountConsoleView(slot, board) {
     if (waits && e.replaces) host.append(make("h3", "", "It takes the place of"), make("p", "me-words", [e.replaces.title, e.replaces.body].filter(Boolean).join("\n")));
     const acts = make("div", "me-do");
     if (waits && can("choose")) acts.append(...answers((state.waiting || []).find(w => w.id === e.id)));
-    if (!waits && can("edit")) acts.append(press("Edit", () => { mode = "edit"; draft = {title: e.title || "", body: e.body || "", kind: kindOf(e)}; paintRecord(); host.querySelector("textarea").focus(); }, "pl-edge"));
+    if (!waits && can("edit")) acts.append(press("Edit", () => { mode = "edit"; draft = {title: e.title || "", body: e.body || "", kind: kindOf(e), seen: e.changed}; paintRecord(); host.querySelector("textarea").focus(); }, "pl-edge"));
     if (!waits && can("delete")) acts.append(press("Forget it", () => { mode = mode === "forget" ? "" : "forget"; paintRecord(); }, "pl-edge", {"aria-expanded": String(mode === "forget")}));
     if (!waits) acts.append(copyLink("memory", e.id, e.title || "this memory"));
     host.append(acts);
     if (mode === "forget") {
-      const box = make("div", "me-why");
-      box.append(make("p", "", "It cannot be brought back."), press("Yes, forget it", b => send(b, "delete", {id: e.id}).then(d => { if (d) { side.close(false); load(); } }), "pl-main"), press("Keep it", () => { mode = ""; paintRecord(); }, "pl-edge"));
+      const box = make("div", "me-why"), why = make("input", "cv-find", null, {type: "text", "aria-label": "Why, if you want to say", placeholder: "Why, if you want to say"});
+      box.append(make("p", "", "It cannot be brought back."), ...(can("why") ? [why] : []), press("Yes, forget it", b => send(b, "delete", {id: e.id, why: why.value.trim(), seen: e.changed}).then(d => { if (d) { side.close(false); load(); } }), "pl-main"), press("Keep it", () => { mode = ""; paintRecord(); }, "pl-edge"));
       host.append(box);
     }
     host.append(make("h3", "", "Where it comes from"));
-    const way = make("ol", "me-way"), step = (at, text) => {
-      if (!(Date.parse(at) > 0)) return;
-      const li = make("li"), words = make("div");
-      words.append(make("b", "", text), make("span", "", moment(at) + " · " + ago(at, now)));
-      li.append(make("i"), words);
-      way.append(li);
-    };
-    step(e.made, e.by === "user" ? "You said it" : "A conversation proposed it");
-    if (e.changed && e.changed !== e.made) step(e.changed, "Changed");
+    const way = make("ol", "me-way"), step = (at, text, ...more) => { if (Date.parse(at) > 0) way.append(stepRow(text, moment(at) + " · " + ago(at, now), ...more)); };
+    if (steps?.id === e.id && steps.all.length) {
+      for (const s of steps.all) {
+        const before = make("details", "me-more-facts");
+        if (s.before) {
+          before.append(make("summary", "", "What it said until then"), make("p", "me-words", [s.before.title, s.before.body].filter(Boolean).join("\n")));
+          if (can("bringback") && !waits) before.append(press("Bring this back", b => send(b, "bringback", {id: e.id, at: s.at}).then(d => { if (d) { load(true); past(e.id); } }), "pl-edge"));
+        }
+        step(s.at, happened(s), ...(s.before ? [before] : []));
+      }
+    } else {
+      step(e.made, e.by === "user" ? "You said it" : "A conversation proposed it");
+      if (e.changed && e.changed !== e.made) step(e.changed, "Changed");
+    }
+    if (steps?.id === e.id && steps.trouble) host.append(make("p", "me-lost", steps.trouble));
     host.append(way);
     if (e.conversation) host.append(press("Open the conversation", () => board.show("chat", e.conversation), "pl-edge"));
   }
+  const happened = s => ({proposed: s.by === "user" ? "You said it" : "A conversation proposed it", kept: "You kept it", changed: "You changed it", replaced: "A new one took its place", "brought back": "You brought an earlier text back",
+    "taken over": "It comes from an older Marshal", "from a file": "It comes from a file"})[s.what] || "Changed";
   function paintForm(host) {
     const fresh = mode === "new", e = record;
     const title = make("input", "", null, {"aria-label": "Title", placeholder: "Title"}), text = make("textarea", "", null, {"aria-label": "Text", rows: 9, placeholder: "What should be remembered?"}), what = make("div");
     title.value = draft.title;
     text.value = draft.body;
-    const save = press(fresh ? "Propose it" : "Save", b => send(b, fresh ? "propose" : "edit", {id: e?.id, title: title.value.trim(), body: text.value.trim(), kind: draft.kind}).then(d => {
+    const save = press(fresh ? "Propose it" : "Save", b => send(b, fresh ? "propose" : "edit", {id: e?.id, title: title.value.trim(), body: text.value.trim(), kind: draft.kind, seen: draft.seen}).then(d => {
       if (!d || gone) return;
       if (fresh) return side.close();
       mode = "";
       record = {...e, title: title.value.trim(), body: text.value.trim(), kind: draft.kind};
       paintRecord();
       load();
+      past(e.id);
     }), "pl-main");
     const check = () => {
       Object.assign(draft, {title: title.value, body: text.value});
@@ -217,6 +337,7 @@ export function mountConsoleView(slot, board) {
   return {
     update(frame, view) {
       state = frame.places?.memory;
+      engines = Object.keys(frame.settings?.engines || {});
       offline = !!view.offline;
       now = view.now || Date.now();
       load();

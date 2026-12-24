@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -67,7 +68,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
 		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": effortOptions(m)},
 		"mode":  c.drawMode(t, e),
-		"can":   fields{"stop": true, "steer": c.needs.Steer != nil, "files": true, "find": c.needs.Files != nil},
+		"can":   fields{"stop": true, "steer": c.needs.Steer != nil, "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
 	}
 	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil, "chatBound": true}
 	if t.size > 0 {
@@ -107,6 +108,12 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		}
 		status["turn"] = turn
 	}
+	if all, speed := t.spent(); all > 0 {
+		status["tokens"] = all
+		if speed > 0 {
+			status["rate"] = speed
+		}
+	}
 	console := fields{"mode": "manual", "run": run, "status": status}
 	if attention != nil {
 		console["attention"] = attention
@@ -132,6 +139,21 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"inbox":        inbox,
 		"folder":       c.project.Folder,
 	}
+}
+
+// spent are the tokens of the last reply that told them, and how many it wrote
+// in a second; 0 is not known. It needs mu.
+func (t *talk) spent() (tokens, speed int) {
+	for _, r := range slices.Backward(t.turns) {
+		f := r.facts
+		if tokens = f.TokensIn + f.TokensOut; tokens > 0 {
+			if took := f.Duration.Seconds(); took >= 1 {
+				speed = int(float64(f.TokensOut)/took + .5)
+			}
+			return tokens, speed
+		}
+	}
+	return 0, 0
 }
 
 // percent is how full a conversation is, the one figure of every place: rounded

@@ -4,6 +4,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/architecture"
 	"github.com/Zen1th53/marshal/internal/web/sections/computer"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
+	"github.com/Zen1th53/marshal/internal/web/sections/copies"
 	"github.com/Zen1th53/marshal/internal/web/sections/limits"
 	"github.com/Zen1th53/marshal/internal/web/sections/logs"
 	"github.com/Zen1th53/marshal/internal/web/sections/memory"
@@ -24,6 +25,7 @@ type (
 	SettingPart       = settings.Part
 	SettingOption     = settings.Option
 	SettingItem       = settings.Item
+	SettingPast       = settings.Past
 	WorkNeeds         = tasks.Needs
 	WorkWith          = tasks.With
 	WorkFile          = tasks.File
@@ -45,6 +47,13 @@ type (
 	Departure         = tasks.Departure
 	OwnChanges        = tasks.OwnChanges
 	WorkStep          = tasks.Step
+	WorkMode          = tasks.Mode
+	WorkJob           = tasks.Job
+	WorkCheck         = tasks.Check
+	WorkGoal          = tasks.Goal
+	Leftover          = tasks.Leftover
+	LeftoversRemoved  = tasks.Removed
+	WorkBranch        = tasks.Branch
 	MapNeeds          = architecture.Needs
 	IndexLine         = architecture.IndexLine
 	MapLook           = architecture.Look
@@ -65,6 +74,9 @@ type (
 	Selection         = architecture.Selection
 	Pointed           = architecture.Pointed
 	MapReport         = architecture.Report
+	MapPartRead       = architecture.PartRead
+	MapProblem        = architecture.Problem
+	MapBuilder        = architecture.Builder
 	MapFinding        = architecture.Finding
 	MapAnswer         = architecture.Answer
 	MapPlace          = architecture.Place
@@ -72,8 +84,14 @@ type (
 	Memory            = memory.Memory
 	Candidate         = memory.Candidate
 	MemoryChoice      = memory.Choice
+	MemoryText        = memory.Text
+	MemoryStep        = memory.Step
+	MemoryGone        = memory.Gone
+	MemoryInFile      = memory.InFile
+	MemoryHidden      = memory.Hidden
 	InstallNeeds      = report.Needs
 	Check             = report.Check
+	InventoryLine     = report.InventoryLine
 	InstallButton     = report.Button
 	Update            = report.Update
 	UpdateLine        = report.UpdateLine
@@ -91,11 +109,16 @@ type (
 	TeamNeeds         = team.Needs
 	TeamEngine        = team.Engine
 	SignInWay         = team.Way
+	EngineSkill       = team.Skill
 	TeamButton        = team.Button
 	Known             = team.Known
 	ComputerNeeds     = computer.Needs
 	Reading           = computer.Reading
+	ComputerWarning   = computer.Warning
 	Space             = computer.Space
+	CopiesNeeds       = copies.Needs
+	ProjectCopy       = copies.Copy
+	CopyFile          = copies.File
 )
 
 // The kinds and states of these sections.
@@ -112,6 +135,10 @@ const (
 	WorkFailed       = tasks.Failed
 	WorkToDo         = tasks.ToDo
 	WorkHelpers      = tasks.Helpers
+	WorkModeIs       = tasks.ModeIs
+	CheckPassed      = tasks.CheckPassed
+	CheckFailed      = tasks.CheckFailed
+	CheckNotRun      = tasks.CheckNotRun
 	RunRunning       = tasks.RunRunning
 	RunFinished      = tasks.RunFinished
 	RunStopped       = tasks.RunStopped
@@ -125,6 +152,9 @@ const (
 	MapProgress      = architecture.Progress
 	MapFinished      = architecture.Finished
 	MapFailed        = architecture.Failed
+	ProblemOpen      = architecture.ProblemOpen
+	ProblemPlanned   = architecture.ProblemPlanned
+	ProblemFixed     = architecture.ProblemFixed
 	SelectPart       = architecture.SelectPart
 	SelectLine       = architecture.SelectLine
 	SelectArea       = architecture.SelectArea

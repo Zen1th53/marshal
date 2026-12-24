@@ -8,17 +8,23 @@ import (
 )
 
 // standard is what works when the user chose nothing.
-func (p *Page) standard() With {
-	if p.needs.Default == nil {
-		return With{}
+func (p *Page) standard(what string) With {
+	switch {
+	case p.needs.DefaultFor != nil:
+		return p.needs.DefaultFor(what)
+	case p.needs.Default != nil:
+		return p.needs.Default()
 	}
-	return p.needs.Default()
+	return With{}
 }
+
+// whatIs is the kind of work that a press begins.
+var whatIs = map[string]string{"plan": "plan", "change": "plan", "design": "design", "build": "build", "again": "build", "review": "review", "reviewown": "review", "reviewplan": "review"}
 
 // unchosen is who works when nobody was named: the engine set for it, or else the
 // one of the open conversation.
-func (p *Page) unchosen() With {
-	if with := p.standard(); with.Engine != "" {
+func (p *Page) unchosen(what string) With {
+	if with := p.standard(what); with.Engine != "" {
 		return with
 	}
 	return p.leads()
@@ -26,10 +32,9 @@ func (p *Page) unchosen() With {
 
 // Order gives one piece of work that is not in the plan to a new worker. No engine
 // is the usual one.
-func (p *Page) Order(title, do, engine string) any {
-	with := With{Engine: engine}
-	if engine == "" {
-		with = p.unchosen()
+func (p *Page) Order(title, do string, with With) any {
+	if with.Engine == "" {
+		with = p.unchosen("build")
 	}
 	switch {
 	case p.needs.Build == nil:
@@ -112,6 +117,9 @@ func (p *Page) goOn(q request) any {
 		}
 		note = append(note, strings.Join(lines, "\n"))
 	}
+	if q.Repair && refusal == "" && len(run.Conflict) > 0 {
+		refusal = "there are other changes at the same places in " + strings.Join(run.Conflict, ", ") + "."
+	}
 	if q.Repair && refusal != "" {
 		into := run.Into
 		if into == "" {
@@ -159,11 +167,15 @@ func (p *Page) stopAll() any {
 		}
 	}
 	p.mu.Unlock()
-	if len(ids) == 0 {
-		return refused(errors.New("Nothing runs any more."))
-	}
 	for _, id := range ids {
 		p.stop(id)
+	}
+	others := 0
+	if p.needs.StopAll != nil {
+		others = p.needs.StopAll() // also what this page does not follow
+	}
+	if len(ids) == 0 && others == 0 {
+		return refused(errors.New("Nothing runs any more."))
 	}
 	return done()
 }

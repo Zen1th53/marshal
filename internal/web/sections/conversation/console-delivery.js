@@ -73,6 +73,23 @@ function createConsoleDelivery(thread, host) {
     return from === conversation ? answer : null;
   }
 
+  // A new conversation with what was said before a message, which comes back into
+  // the box. The page can show the new one before this answer is here.
+  let going = false;
+  async function goBack(turn) {
+    if (!owner || !online || going) return;
+    going = true;
+    said.textContent = "Waiting for Marshal…";
+    const answer = await ask({action: "copy", target: conversation, turn});
+    going = false;
+    if (disposed) return;
+    if (answer.status === "done" && answer.message) {
+      draftBox()?.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: answer.message}}));
+    }
+    host.told?.(answer.status === "done", answer.text || "");
+    said.textContent = "";
+  }
+
   let sessions;
   async function openSessions() {
     if (!owner || !online || disposed) return;
@@ -363,7 +380,7 @@ function createConsoleDelivery(thread, host) {
     for (const el of [older, ...below.querySelectorAll("button")]) el.disabled = true;
   }
 
-  return {update, lost, openSessions, hasSessions: () => owner && online, dispose() {
+  return {update, lost, goBack, openSessions, hasSessions: () => owner && online, dispose() {
     disposed = true;
     observer?.disconnect();
     sessions?.close();

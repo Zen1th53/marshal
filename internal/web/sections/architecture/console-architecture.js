@@ -776,7 +776,7 @@ export function architecture(root, actions = {}) {
     cut: (text, most) => cutTo(text, most), nameOf: sayPlace, show: showPlace,
     field: () => inspector?.querySelector?.(".ca-talk-form textarea"),
     mark: (host, id, glyph) => { host.textContent = glyph || "✦"; },
-    providerName: id => ({ claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" }[id] || id),
+    providerName: id => ({ claude: "Claude", codex: "Codex", agy: "Antigravity", antigravity: "Antigravity", opencode: "OpenCode" }[id] || id),
     // Words typed about a place hold the Accept back; the map stays as it is.
     typed() {
       const was = live.accept;
@@ -960,7 +960,7 @@ export function architecture(root, actions = {}) {
     if (!job) return;
     if (job.state === "running") {
       const last = consoleAsk.title((job.steps || []).at(-1)?.title);
-      if (small) bandIn(host, "note", ["The next revision is being drawn", job.progress || (job.thinking ? "Thinking" : last)].filter(Boolean).join(" · "), button("Stop", event => actions.stop(event.currentTarget), { "aria-label": "Stop drawing" }));
+      if (small) bandIn(host, "note", [job.part ? "Reading what happens in " + job.part : "The next revision is being drawn", job.progress || (job.thinking ? "Thinking" : last)].filter(Boolean).join(" · "), button("Stop", event => actions.stop(event.currentTarget), { "aria-label": job.part ? "Stop reading" : "Stop drawing" }));
       const q = job.question;
       if (q) bandIn(host, "stop", consoleAsk.read(q.text).lead, ...consoleAsk.show(q.text), ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
     } else if (job.state === "failed") {
@@ -2429,6 +2429,7 @@ export function architecture(root, actions = {}) {
       host.append(button("Hide closed or filtered findings", () => { showClosedFindings.delete(id); choose(id); }, { "aria-label": "Hide closed findings for " + id, class: "ca-quiet ca-small-btn" }));
     }
 
+    drawRead(host, id);
     const fns = functionsOf(id);
     if (fns.length) {
       heading(host, "Functions");
@@ -2500,7 +2501,37 @@ export function architecture(root, actions = {}) {
     if (snapshot.proposal && !talked && !live.desk?.asking) {
       drawReviewComments(host, id);
     }
+    drawBuilder(host, id);
     drawNotes(host, record || { id });
+  }
+
+  // Who builds the part. Every press is kept at once.
+  function drawBuilder(host, id) {
+    if (!actions.builder || snapshot.selected || !live.engines?.length) return;
+    const now = snapshot.builders?.[id] || { engine: "", model: "", effort: "" }, engine = live.engines.find(e => e.id === now.engine);
+    const model = engine?.models.find(m => m.id === now.model), levels = model?.efforts || engine?.levels || [];
+    heading(host, "Who builds this part");
+    const picks = (name, usual, list, chosen, who) => {
+      const box = element("div", null, { class: "ca-picks", role: "group", "aria-label": name });
+      for (const o of [{ id: "", name: usual }, ...list]) box.append(button(o.name, event => o.id !== chosen && actions.builder(id, who(o.id), event.currentTarget), { "aria-label": name + ": " + o.name, "aria-pressed": String(o.id === chosen) }));
+      host.append(box);
+    };
+    picks("Engine for this part", "The Marshal picks", live.engines, now.engine, engine => ({ engine, model: "", effort: "" }));
+    if (engine?.models.length) picks("Model for this part", "Usual model", engine.models, now.model, model => ({ engine: engine.id, model, effort: "" }));
+    if (engine && levels.length) picks("Thinking for this part", "Usual thinking", levels, now.effort, effort => ({ engine: engine.id, model: now.model, effort }));
+  }
+
+  // When an engine read what happens in the part, and a press to do it now.
+  function drawRead(host, id) {
+    if (snapshot.selected || !(actions.readPart || actions.inside)) return;
+    const said = element("p", "", { class: "ca-muted", role: "status" }), again = actions.readPart && button("Read what happens in it", event => actions.readPart(id, nameOf(id), event.currentTarget), { "aria-label": "Read what happens in " + nameOf(id), class: "ca-quiet ca-small-btn" });
+    if (again) again.disabled = live.job?.state === "running";
+    host.append(said, ...(again ? [again] : []));
+    actions.inside?.(id).then(d => {
+      if (d?.status !== "done") return;
+      said.textContent = !d.read ? "No engine has read yet what happens in it." :
+        "An engine read what happens in it" + (d.made ? " on " + new Date(d.made).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "") + "." + (d.old ? " Its files have changed since." : "");
+    });
   }
 
   // A talk with the Marshal that stays beside the part, and work on it for a
@@ -2528,7 +2559,7 @@ export function architecture(root, actions = {}) {
     box.append(said, words, acts);
     if (give && live.engines?.length > 1) {
       const who = element("div", null, { class: "ca-picks", role: "group", "aria-label": "Who builds it" });
-      for (const e of [{ id: "", name: "Usual engine" }, ...live.engines]) {
+      for (const e of [{ id: "", name: snapshot.builders?.[id]?.engine ? "As chosen for this part" : "Usual engine" }, ...live.engines]) {
         const pick = button(e.name, () => { besideEngine = e.id; for (const b of who.children) b.setAttribute("aria-pressed", String(b === pick)); }, { "aria-label": "Built by: " + e.name, "aria-pressed": String(besideEngine === e.id) });
         who.append(pick);
       }
@@ -2697,6 +2728,11 @@ export function architecture(root, actions = {}) {
       const p = f.provenance[f.provenance.length - 1];
       const prov = [p.task && "task " + p.task, p.reviewer && "by " + p.reviewer, p.commit && p.commit.slice(0, 7), p.delivery].filter(Boolean).join(" · ");
       if (prov) box.append(element("small", prov, { class: "ca-prov" }));
+    }
+    if (f.since) box.append(element("small", "Since " + new Date(f.since).toLocaleDateString(undefined, { month: "short", day: "numeric" }), { class: "ca-prov" }));
+    if (actions.plan && f.followed && !snapshot.selected && ["open", "planned"].includes(f.status)) {
+      const planned = f.status === "planned";
+      box.append(button(planned ? "Not planned any more" : "It will be mended", event => actions.plan(f.id, !planned, event.currentTarget), { "aria-label": (planned ? "Not planned any more: " : "It will be mended: ") + cutTo(f.title, 60), class: "ca-quiet ca-small-btn" }));
     }
     const may = !readOnly && f.id && cap("architecture/finding.status", f.id);
     if (may && actions.finding) {

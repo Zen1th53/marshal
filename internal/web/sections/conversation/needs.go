@@ -51,6 +51,9 @@ type Needs struct {
 	// the conversation until the user closes them. Asked once, when the window
 	// opens. Nil: there are none.
 	Notices func() []string
+	// News are more such sentences, while the window is open, until ctx ends. One
+	// that stands there already is not shown twice. Nil: none come.
+	News func(ctx context.Context) <-chan string
 	// Waiting are the conversations of this project in which a question waits, in
 	// whatever window it was asked. It is asked every five seconds and answers at
 	// once. Nil: only questions of replies that this window follows are told.
@@ -82,6 +85,30 @@ type Needs struct {
 	// lets it be. Nil: nothing is offered for such a turn.
 	SendAgain func(conversation, turn string) error
 	Leave     func(conversation, turn string) error
+	// Copy makes a new conversation with everything that was said in another one or,
+	// with the ID of a kept turn, with what was said before that turn. The other one
+	// stays as it is. Nil: neither is offered.
+	Copy func(conversation, before string) (Copied, error)
+	// Elsewhere looks for the talks that the user had with the engines themselves in
+	// this folder, the newest first, with a sentence for each thing that is missing.
+	// It is asked only on a press and can take a while. Nil: it is not offered.
+	Elsewhere func(ctx context.Context) (talks []Talk, notes []string, err error)
+}
+
+// Copied is a conversation made from another one. After going back, Text and Files
+// are the message it ends before: the text comes back into the message box.
+type Copied struct {
+	ID    string // for Open
+	Text  string
+	Files []File
+}
+
+// Talk is a conversation with an engine outside Marshal.
+type Talk struct {
+	ID     string // for Open; empty when Marshal cannot show it
+	Title  string
+	Engine string // the ID of the engine
+	Last   time.Time
 }
 
 // Queue are the messages that wait in a conversation. Every function has to be set.
@@ -158,6 +185,9 @@ const (
 	// CommandsTold tells the engine's own functions that a message can begin with,
 	// after it told or changed them: Commands.
 	CommandsTold EventKind = "commands"
+	// Added tells that the user added words to the running reply, here or in another
+	// window: Added.
+	Added EventKind = "added"
 )
 
 // Event is one event of a reply.
@@ -176,6 +206,13 @@ type Event struct {
 	// Until comes with Failed and FailedWithButton when a limit of the engine was
 	// reached: then it is over. The message goes out again after it by itself.
 	Until time.Time
+	Added *AddedWords
+}
+
+// AddedWords is what the user added to a running reply.
+type AddedWords struct {
+	Text  string
+	Files []File
 }
 
 // Button opens a Web address in a new tab. Without a title, or with an address
@@ -287,6 +324,7 @@ type Part struct {
 	Activity *Activity
 	Question *Question
 	Note     string // a sentence of Marshal about the reply
+	Added    *AddedWords
 }
 
 // Engine is one engine in the model window. The page draws "claude", "codex",

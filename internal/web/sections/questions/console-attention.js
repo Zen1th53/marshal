@@ -1171,7 +1171,7 @@ function selection(f, kind, review, controller) {
     }
   } else if (kind === "pause" && f.paused) {
     const p = f.paused;
-    title = (p.title || title).replace(/· (claude|codex|agy|opencode)\b/, (_, id) => "· " + engineName(id));
+    title = (p.title || title).replace(/· (claude|codex|agy|antigravity|opencode)\b/, (_, id) => "· " + engineName(id));
     // The sign-in is the engine's own program, on the computer of Marshal.
     const signin = p.kind === "auth" && /^(\S+)( is not signed in for workers\.) To sign in, (?:run|start) (.+?)(?: \(or set \w+\))?(?: to sign in again)?\.$/.exec(p.cause || "");
     // The words that add the task for a refused final check are the owner's to

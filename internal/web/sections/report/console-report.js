@@ -3,7 +3,6 @@
 // sent before the button that says so is pressed.
 import {make, press, heading} from "./console-places.js";
 
-const issues = "https://github.com/Zen1th53/marshal/issues/new";
 const web = address => /^https?:\/\//.test(address || "");
 
 function outside(label, address, cls) {
@@ -16,25 +15,15 @@ function fields(list) {
   return box;
 }
 
-// The report as plain text, to keep or to give to somebody.
+// The report as plain text, when Marshal gives no file of it.
 const written = report => (report.fields || []).filter(f => f.value).map(f => f.name + ": " + f.value).join("\n\n") + "\n";
-function keep(report) {
-  const address = URL.createObjectURL(new Blob([written(report)], {type: "text/plain"}));
-  const link = make("a", "", "", {href: address, download: "marshal-report.txt"});
+function save(name, text) {
+  const address = URL.createObjectURL(new Blob([text], {type: "text/plain"}));
+  const link = make("a", "", "", {href: address, download: name});
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(address), 10000);
-}
-// GitHub shows the filled form; it is published only by a press there.
-function issue(report, words) {
-  const title = words.trim().split("\n")[0].slice(0, 100) || "A problem in Marshal";
-  let text = written(report), address;
-  do {
-    address = issues + "?" + new URLSearchParams({title, body: text});
-    text = text.slice(0, Math.floor(text.length * .8));
-  } while (address.length > 6000 && text);
-  return address;
 }
 
 // Each thing that is missing, with the one press that helps.
@@ -74,7 +63,8 @@ export function mountFirst(host, board) {
       root.replaceChildren();
       if (!state || offline) return;
       const act = (b, action, more) => board.press(b, "install", action, more);
-      const rows = missing(state.checks, state.can, act);
+      // What can wait does not stand between the user and the first message.
+      const rows = missing(state.checks.filter(c => !c.canWait), state.can, act);
       if (rows.length) {
         root.append(make("h2", "", "Before the first message"), ...rows);
         const again = press(state.checking ? "Looking…" : "Look again", b => act(b, "check"), "cv-act quiet");
@@ -102,14 +92,16 @@ export function mountConsoleView(slot, board) {
 
   // What is typed stays while the rest of the page is drawn anew.
   const words = make("textarea", "rp-words", null, {rows: "5", "aria-label": "What went wrong", placeholder: "What did you do, and what happened instead?"});
-  const show = press("Show the report", b => act(b, "prepare", {words: words.value}).then(d => {
+  const contact = make("input", "rp-words", null, {type: "text", autocomplete: "email", "aria-label": "How to reach you", placeholder: "How to reach you, if you want an answer"});
+  const show = press("Show the report", b => act(b, "prepare", {words: words.value, ...(state?.can?.contact ? {contact: contact.value} : {})}).then(d => {
     if (!d?.report) return;
     ready = d.report;
     outcome = null;
     paintReport();
   }), "cv-act first");
-  words.oninput = () => { if (ready) { ready = null; paintReport(); } };
+  words.oninput = contact.oninput = () => { if (ready) { ready = null; paintReport(); } };
   const below = make("div");
+  let programs = null, opened = "", shown = null; // what is installed; the kept report that is open
 
   function paintReport() {
     below.replaceChildren();
@@ -122,8 +114,15 @@ export function mountConsoleView(slot, board) {
       ready = null;
       paintReport();
     }), "cv-act first"));
-    const other = make("div", "ct-acts"), report = ready;
-    other.append(press("Save it as a file", () => keep(report), "cv-act quiet"), outside("Open an issue with it", issue(report, words.value), "cv-act quiet"));
+    const other = make("div", "ct-acts"), report = ready, can = state?.can || {};
+    if (can.keep) other.append(press("Keep it on this computer", b => act(b, "keep", {id: report.id}).then(d => {
+      if (!d?.outcome) return;
+      outcome = d.outcome;
+      paintReport();
+    }), "cv-act quiet"));
+    other.append(press("Save it as a file", b => can.file ? act(b, "file", {id: report.id}).then(d => { if (d?.content) save(d.name || "marshal-report.txt", d.content); }) : save("marshal-report.txt", written(report)), "cv-act quiet"));
+    // What stands on a public page is only what the user writes there.
+    if (web(report.issue)) other.append(outside("Tell it in public", report.issue, "cv-act quiet"));
     below.append(other);
   }
 
@@ -156,6 +155,7 @@ export function mountConsoleView(slot, board) {
     if (s.checked) {
       computer.append(make("h2", "", "This computer"));
       const bad = missing(s.checks, can, act);
+      if (can.inventory) computer.append(installed());
       computer.append(...(bad.length ? bad : [make("p", "cv-says", "Everything Marshal needs is there.")]));
       const b = press(s.checking ? "Looking…" : "Look again", x => act(x, "check"), "cv-act quiet");
       b.disabled = s.checking || offline;
@@ -165,7 +165,7 @@ export function mountConsoleView(slot, board) {
     if (can.report) {
       const acts = make("div", "ct-acts");
       acts.append(show);
-      report.append(make("h2", "", "Tell what went wrong"), words, acts, below);
+      report.append(make("h2", "", "Tell what went wrong"), words, ...(can.contact ? [contact] : []), acts, below);
       head.say("You see the whole report before it goes.");
     } else {
       const none = make("div", "cv-none");
@@ -181,10 +181,47 @@ export function mountConsoleView(slot, board) {
         const line = make("div", "rp-check"), said = make("div");
         said.append(make("b", "", one.about || "A report"), make("p", "", [Date.parse(one.at) > 0 && new Date(one.at).toLocaleDateString(), one.state].filter(Boolean).join(" · ")));
         line.append(said);
+        if (one.file) line.append(press(opened === one.at ? "Close it" : "Open it", b => look(b, one), "cv-act quiet", {"aria-expanded": String(opened === one.at)}));
+        if (opened === one.at && shown) line.append(fields(shown.fields), make("p", "rp-told", "It is in " + shown.file + "."));
         if (web(one.page)) line.append(outside("Follow it", one.page, "cv-act quiet"));
         sent.append(line);
       }
     }
+  }
+
+  // One report that was written on this computer, in words.
+  function look(b, one) {
+    if (opened === one.at) { opened = ""; shown = null; drawnTop = ""; return paintTop(); }
+    b.disabled = true;
+    return board.get("/api/places/install?what=kept&at=" + encodeURIComponent(one.at)).then(r => r.d, () => null).then(d => {
+      b.disabled = false;
+      if (d?.status !== "done") return board.feedback("bad", d?.text || "Marshal is not answering.");
+      [opened, shown, drawnTop] = [one.at, d, ""];
+      paintTop();
+    });
+  }
+  // The system and the programs that Marshal uses, with their versions.
+  function installed() {
+    const box = make("div", "rp-installed"), list = make("div");
+    const draw = () => list.replaceChildren(...programs.map(p => {
+      const row = make("div", "rp-check"), said = make("div");
+      said.append(make("b", "", p.name + (p.value ? " · " + p.value : "")), make("p", p.problem ? "rp-bad" : "", p.problem || p.from || ""));
+      row.append(said);
+      if (p.button?.label && web(p.button.web)) row.append(outside(p.button.label, p.button.web, "cv-act"));
+      return row;
+    }));
+    box.append(press(programs ? "Look at the programs again" : "Show the programs and versions", b => {
+      b.disabled = true;
+      return board.get("/api/places/install?what=inventory").then(r => r.d, () => null).then(d => {
+        b.disabled = false;
+        if (d?.status !== "done") return board.feedback("bad", d?.text || "Marshal is not answering.");
+        programs = d.lines;
+        b.textContent = "Look at the programs again";
+        draw();
+      });
+    }, "cv-act quiet"), list);
+    if (programs) draw();
+    return box;
   }
 
   return {

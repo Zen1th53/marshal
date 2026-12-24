@@ -3,6 +3,7 @@ package shell
 import (
 	"embed"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"path"
@@ -30,8 +31,11 @@ type Site struct {
 	Talk func(part string, body []byte) any
 	// Attach keeps a file for the next message.
 	Attach func(kind, name string, body []byte) any
+	// Take adds a saved copy that the page sends as a file.
+	Take func(from io.Reader) any
 	// Read answers the pages that are read on their own. A nil value means
-	// that there is nothing yet; found is false for an unknown path.
+	// that there is nothing yet; found is false for an unknown path. A Download
+	// is given to the browser as it is.
 	Read func(path string, query url.Values) (value any, found bool)
 	// Do carries out one press in a section: the request as the page sent it.
 	Do func(body []byte) any
@@ -43,6 +47,12 @@ type Site struct {
 type Reply struct {
 	Status string `json:"status"` // "done" or "refused"
 	Text   string `json:"text"`
+}
+
+// Download is a file for the browser. The shell closes it.
+type Download struct {
+	Name string
+	io.ReadCloser
 }
 
 type file struct {

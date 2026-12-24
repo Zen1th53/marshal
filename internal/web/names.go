@@ -12,6 +12,7 @@ type (
 	SettingPart       = sections.SettingPart
 	SettingOption     = sections.SettingOption
 	SettingItem       = sections.SettingItem
+	SettingPast       = sections.SettingPast
 	WorkNeeds         = sections.WorkNeeds
 	WorkWith          = sections.WorkWith
 	WorkFile          = sections.WorkFile
@@ -33,6 +34,13 @@ type (
 	Departure         = sections.Departure
 	OwnChanges        = sections.OwnChanges
 	WorkStep          = sections.WorkStep
+	WorkMode          = sections.WorkMode
+	WorkJob           = sections.WorkJob
+	WorkCheck         = sections.WorkCheck
+	WorkGoal          = sections.WorkGoal
+	Leftover          = sections.Leftover
+	LeftoversRemoved  = sections.LeftoversRemoved
+	WorkBranch        = sections.WorkBranch
 	MapNeeds          = sections.MapNeeds
 	IndexLine         = sections.IndexLine
 	MapLook           = sections.MapLook
@@ -53,6 +61,9 @@ type (
 	Selection         = sections.Selection
 	Pointed           = sections.Pointed
 	MapReport         = sections.MapReport
+	MapPartRead       = sections.MapPartRead
+	MapProblem        = sections.MapProblem
+	MapBuilder        = sections.MapBuilder
 	MapFinding        = sections.MapFinding
 	MapAnswer         = sections.MapAnswer
 	MapPlace          = sections.MapPlace
@@ -60,8 +71,14 @@ type (
 	Memory            = sections.Memory
 	Candidate         = sections.Candidate
 	MemoryChoice      = sections.MemoryChoice
+	MemoryText        = sections.MemoryText
+	MemoryStep        = sections.MemoryStep
+	MemoryGone        = sections.MemoryGone
+	MemoryInFile      = sections.MemoryInFile
+	MemoryHidden      = sections.MemoryHidden
 	InstallNeeds      = sections.InstallNeeds
 	Check             = sections.Check
+	InventoryLine     = sections.InventoryLine
 	InstallButton     = sections.InstallButton
 	Update            = sections.Update
 	UpdateLine        = sections.UpdateLine
@@ -79,11 +96,15 @@ type (
 	TeamNeeds         = sections.TeamNeeds
 	TeamEngine        = sections.TeamEngine
 	SignInWay         = sections.SignInWay
+	EngineSkill       = sections.EngineSkill
 	TeamButton        = sections.TeamButton
 	Known             = sections.Known
 	ComputerNeeds     = sections.ComputerNeeds
 	Reading           = sections.Reading
+	ComputerWarning   = sections.ComputerWarning
 	Space             = sections.Space
+	CopiesNeeds       = sections.CopiesNeeds
+	ProjectCopy       = sections.ProjectCopy
 	Browsers          = sections.Browsers
 )
 
@@ -101,6 +122,10 @@ const (
 	WorkFailed       = sections.WorkFailed
 	WorkToDo         = sections.WorkToDo
 	WorkHelpers      = sections.WorkHelpers
+	WorkModeIs       = sections.WorkModeIs
+	CheckPassed      = sections.CheckPassed
+	CheckFailed      = sections.CheckFailed
+	CheckNotRun      = sections.CheckNotRun
 	RunRunning       = sections.RunRunning
 	RunFinished      = sections.RunFinished
 	RunStopped       = sections.RunStopped
@@ -114,6 +139,9 @@ const (
 	MapProgress      = sections.MapProgress
 	MapFinished      = sections.MapFinished
 	MapFailed        = sections.MapFailed
+	ProblemOpen      = sections.ProblemOpen
+	ProblemPlanned   = sections.ProblemPlanned
+	ProblemFixed     = sections.ProblemFixed
 	SelectPart       = sections.SelectPart
 	SelectLine       = sections.SelectLine
 	SelectArea       = sections.SelectArea

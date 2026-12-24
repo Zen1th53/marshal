@@ -25,6 +25,7 @@ const (
 	maxActBody     = 64 << 10
 	maxTalkBody    = 1 << 20
 	maxFileBody    = 25 << 20
+	maxCopyBody    = 4 << 30
 	maxStreams     = 16
 	frameEvery     = 250 * time.Millisecond
 	heartbeatEvery = 15 * time.Second
@@ -91,6 +92,8 @@ func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
 		post = s.signedIn(s.serveLink)
 	case "/api/conversation/file":
 		post = s.signedIn(s.serveFile)
+	case "/api/copies":
+		post = s.signedIn(s.serveCopy)
 	}
 	if post != nil {
 		if q.Method != http.MethodPost {
@@ -140,6 +143,19 @@ func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
 		_, _ = w.Write(body)
 	default:
 		value, found := s.site.Read(q.URL.Path, q.URL.Query())
+		if d, is := value.(Download); is {
+			defer d.Close()
+			if !s.allowRead(w, q) {
+				return
+			}
+			h.Set("Content-Type", "application/octet-stream")
+			h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.Name}))
+			if _, err := io.Copy(w, d); err != nil {
+				// The browser must not keep half a file as a whole one.
+				panic(http.ErrAbortHandler)
+			}
+			return
+		}
 		if !s.allowRead(w, q) {
 			return
 		}
@@ -301,6 +317,11 @@ func (s *Server) serveFile(w http.ResponseWriter, q *http.Request) {
 	}
 	kind, _, _ := mime.ParseMediaType(q.Header.Get("Content-Type"))
 	answer(w, http.StatusOK, s.site.Attach(kind, q.URL.Query().Get("name"), data))
+}
+
+// serveCopy takes a saved copy. It can be large, so it is passed on as it comes.
+func (s *Server) serveCopy(w http.ResponseWriter, q *http.Request) {
+	answer(w, http.StatusOK, s.site.Take(http.MaxBytesReader(w, q.Body, maxCopyBody)))
 }
 
 func (s *Server) frame() ([]byte, error) { return json.Marshal(s.site.Frame(s.sign)) }

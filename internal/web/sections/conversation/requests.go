@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -46,6 +47,8 @@ type reply struct {
 	More     bool             `json:"more,omitempty"`
 	Files    []string         `json:"files,omitempty"`
 	Waits    bool             `json:"waits,omitempty"` // the message waits for its turn
+	Notes    []string         `json:"notes,omitempty"`
+	Others   bool             `json:"others,omitempty"` // talks from outside Marshal can be looked for
 	Message  string           `json:"message,omitempty"`
 	Revision int              `json:"revision,omitempty"`
 }
@@ -126,8 +129,13 @@ func (c *Chat) carryOut(part string, q request) reply {
 		c.changed()
 		return done()
 	case "conversation noticed":
+		// One that came since the page was drawn has not been read yet.
 		c.mu.Lock()
-		c.notices = nil
+		read, err := strconv.Atoi(q.Value)
+		if err != nil || read < 0 || read > len(c.notices) {
+			read = len(c.notices)
+		}
+		c.notices = slices.Clone(c.notices[read:])
 		c.mu.Unlock()
 		c.changed()
 		return done()
@@ -141,6 +149,10 @@ func (c *Chat) carryOut(part string, q request) reply {
 			return refused("This is not offered here.")
 		}
 		return failure(c.needs.Pin(c.keptID(q.Target), q.Value == "on"))
+	case "conversation elsewhere":
+		return c.elsewhere()
+	case "conversation copy":
+		return c.copy(q.Target, q.Turn)
 	case "conversation delete":
 		return c.remove(c.keptID(q.Target))
 	}
@@ -271,8 +283,9 @@ func (c *Chat) list(find string) reply {
 		if c.needs.Pin != nil && !s.ReadOnly {
 			r["pin"], r["pinned"] = true, s.Pinned
 		}
+		r["copy"] = c.needs.Copy != nil && !s.ReadOnly
 	}
-	return reply{Status: "done", Sessions: rows}
+	return reply{Status: "done", Sessions: rows, Others: c.needs.Elsewhere != nil}
 }
 
 func (c *Chat) remove(id string) reply {

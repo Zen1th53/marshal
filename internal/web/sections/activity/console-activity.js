@@ -22,7 +22,7 @@ export function plain(text) {
     return "The Marshal asked about " + (asked[1] || "a decision").replace(/[-_]/g, " ") + (about ? ": " + about : "");
   }
   return text.replace(/\bdecision-[0-9a-f]{6,}\b/gi, "a decision").replace(hex, "…")
-    .replace(/\b(claude|codex|agy|opencode)-(\d+)\b/g, (_, engine, n) => engineName(engine) + " " + n);
+    .replace(/\b(claude|codex|agy|antigravity|opencode)-(\d+)\b/g, (_, engine, n) => engineName(engine) + " " + n);
 }
 
 // Who did it, as far as the Board says so; nothing is guessed.
@@ -30,7 +30,7 @@ export function whoOf(event, frame) {
   const text = String(event.text || ""), id = event.task || (/\bT\d{2,}\b/.exec(text) || [])[0] || "";
   const task = (frame.tasks || []).find(t => t.id === id);
   if (/^You\b/.test(text) || event.kind === "arch" && /in browser$/.test(text)) return {you: true, name: "You", task};
-  const lane = /\b(claude|codex|agy|opencode)-\d+\b/.exec(text), named = /^(Claude|Codex|Antigravity|OpenCode)\b/.exec(text);
+  const lane = /\b(claude|codex|agy|antigravity|opencode)-\d+\b/.exec(text), named = /^(Claude|Codex|Antigravity|OpenCode)\b/.exec(text);
   let provider = lane?.[1] || (named && {Claude: "claude", Codex: "codex", Antigravity: "agy", OpenCode: "opencode"}[named[1]]) || "";
   if (!provider && event.kind === "merge" && task) provider = task.writer;
   if (!provider && event.kind === "signal" && task) provider = task.writer;
@@ -188,7 +188,7 @@ export function mountConsoleView(slot, board) {
     const people = new Map();
     for (const e of all) people.set(e.who.provider || (e.who.you ? "you" : "marshal"), e.who);
     if (who && !people.has(who)) who = "";
-    const order = ["marshal", "you", "claude", "codex", "agy", "opencode"];
+    const order = ["marshal", "you", "claude", "codex", "agy", "antigravity", "opencode"];
     if (people.size > 1) choices(head.tools, "Who", [{id: "", name: "Everybody"}, ...order.filter(id => people.has(id)).map(id => ({id, name: people.get(id).name, provider: people.get(id).provider}))],
       who, id => { who = id; much = 60; paint(); });
     if (body.dataset.state !== "list") { body.dataset.state = "list"; body.replaceChildren(); }

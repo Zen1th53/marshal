@@ -3,6 +3,7 @@ package architecture
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // ErrNoMap says that nobody has drawn a map yet, ErrMapChanged that a choice was
@@ -52,6 +53,51 @@ type Needs struct {
 	Related  func(ctx context.Context, file string, offset int) (Answer, error)
 	Overview func(ctx context.Context, offset int) (Answer, error)
 	Lines    func(file string, from, to int) (Place, error)
+
+	// ReadPart asks an engine what happens in a part, by its ID; Functions and Logic
+	// tell it after the end. Its questions go to Answer. It is not asked while a map
+	// is drawn. Inside says when that was done last; false when it never was.
+	ReadPart func(ctx context.Context, part string) <-chan Event
+	Inside   func(part string) (PartRead, bool, error)
+	// LastReport is the last answer of Conform, also after a restart; false when
+	// there is none. It is asked whenever the map is read.
+	LastReport func(ctx context.Context) (Report, bool, error)
+	// Problems are the differences that Conform has found since the first time, with
+	// how each stands. PlanProblem marks one as to be mended, or no longer.
+	Problems    func() ([]Problem, error)
+	PlanProblem func(id string, planned bool) error
+	// Builders tells who was chosen to build a part, by its ID; ChooseBuilder keeps
+	// a choice, and an empty one takes it away.
+	Builders      func() (map[string]Builder, error)
+	ChooseBuilder func(part string, who Builder) error
+}
+
+// PartRead says when an engine read what happens in a part.
+type PartRead struct {
+	Made time.Time
+	Old  bool // files of the part have changed since
+}
+
+// The states of a Problem.
+const (
+	ProblemOpen    = "open"
+	ProblemPlanned = "planned"
+	ProblemFixed   = "fixed"
+)
+
+// Problem is a difference that is followed from one comparison to the next.
+type Problem struct {
+	ID      string
+	Finding Finding
+	State   string
+	Since   time.Time
+}
+
+// Builder is who builds a part. An empty field is left to the Marshal.
+type Builder struct {
+	Engine string `json:"engine"`
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
 }
 
 // IndexLine is one line while the code is read. The last one is Finished or Failed.
@@ -206,6 +252,8 @@ type Pointed struct {
 type Report struct {
 	Matches  bool
 	Findings []Finding
+	Made     time.Time // zero is not known
+	Old      bool      // the files or the accepted map have changed since
 }
 
 // Finding is one sentence about a place.

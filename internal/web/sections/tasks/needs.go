@@ -59,11 +59,130 @@ type Needs struct {
 	ReviewOwn func(ctx context.Context, id string, with With) <-chan Event
 	// Default is what works when the user chose nothing here. An empty engine, or
 	// nil, leaves it to the engine of the open conversation.
-	Default func() With
+	// DefaultFor is the same for one kind of work, "plan", "build", "review" or
+	// "design", and takes the place of Default.
+	Default    func() With
+	DefaultFor func(what string) With
+
+	// Jobs is all that runs now, also what was ordered in the chat, which no window
+	// follows yet. The page follows that with Watch, by its ID. It is asked every
+	// few seconds, so it must not take long.
+	Jobs func() []Job
+	// OwnIn takes the place of Own. It is told the open conversation, or "" before
+	// its first message, for what was changed since a moment of it.
+	OwnIn func(ctx context.Context, conversation string) ([]OwnChanges, error)
+
+	// Check runs the tests of the project: on the work of a run, or on the user's
+	// branch when run is "". It ends with Finished also when the tests fail; then
+	// Run.Check or LastCheck says how they ended. CheckCommand is what would be run.
+	Check        func(ctx context.Context, run string) <-chan Event
+	LastCheck    func() (*Check, error)
+	CheckCommand func() string
+	// Steps is what a worker did, also long after its end.
+	Steps func(run string) ([]Event, error)
+	// StopAll stops everything that runs, also what this page does not follow.
+	StopAll func() int
+	// AddTask puts one task at the end of the plan, ChangeTask changes the words of
+	// the one with this ID.
+	AddTask    func(task Task) error
+	ChangeTask func(task Task) error
+	// Talk lets a worker wait for the user's words after each answer, or not.
+	Talk func(run string, on bool) error
+
+	// Goal is what the tasks are for. SaveNotes keeps what the user wrote there,
+	// ForgetGoal takes away all but the requirements. Design lets an engine write
+	// the design, and ReviewPlan lets one read the plan before anything is built;
+	// what they wrote is then in Goal.
+	Goal       func() (Goal, error)
+	SaveNotes  func(requirements, design string) error
+	ForgetGoal func() error
+	Design     func(ctx context.Context, text string, files []File, with With) <-chan Event
+	ReviewPlan func(ctx context.Context, with With) <-chan Event
+
+	// Leftovers is what ended work still has on the disk; it may take seconds.
+	// RemoveLeftovers takes that away: the folders, with branches also the
+	// branches, and with lose also those whose work is nowhere else.
+	Leftovers       func(ctx context.Context) ([]Leftover, error)
+	RemoveLeftovers func(ctx context.Context, ids []string, branches, lose bool) (Removed, error)
+	// Branches are those that no worker here made. Bring puts one into the list of
+	// runs, as finished work.
+	Branches func(ctx context.Context) ([]Branch, error)
+	Bring    func(ctx context.Context, branch string) error
 
 	// StopJob and AnswerJob take the Job of an Event.
 	StopJob   func(job string)
 	AnswerJob func(job, question, choice string) error
+}
+
+// Job is something that runs now.
+type Job struct {
+	ID       string // for Watch, StopJob and AnswerJob
+	What     string // "plan", "build", "review", "design" or "check"
+	Run      string // the run it is about, or empty
+	Title    string
+	Chat     bool // it was ordered in the chat
+	Started  time.Time
+	Question *Question // what it asks the user now, or nil
+}
+
+// Mode is a permission mode by the name the engine gives it.
+type Mode struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// The states of a Check.
+const (
+	CheckPassed = "passed"
+	CheckFailed = "failed"
+	CheckNotRun = "not run"
+)
+
+// Check is one run of the project's tests.
+type Check struct {
+	Command string        `json:"command"`
+	State   string        `json:"state"`
+	Why     string        `json:"why"`    // one sentence; empty when they passed
+	Output  string        `json:"output"` // the end of what they printed
+	At      time.Time     `json:"at"`
+	Took    time.Duration `json:"-"`
+}
+
+// Goal is what the tasks are for.
+type Goal struct {
+	Orders       []string `json:"orders"` // what was planned, the oldest first
+	Requirements string   `json:"requirements"`
+	Design       string   `json:"design"`
+	Review       *Review  `json:"review"` // what an engine found in the plan, or nil
+}
+
+// Leftover is what one ended run still has on the disk.
+type Leftover struct {
+	ID      string    `json:"id"`
+	Title   string    `json:"title"`
+	State   string    `json:"state"` // of the run; empty for a folder of no run
+	Ended   time.Time `json:"ended"`
+	Folder  bool      `json:"folder"`
+	Size    int64     `json:"size"` // of the folder, in bytes
+	Branch  string    `json:"branch"`
+	Merged  bool      `json:"merged"`  // the user's branch has all of it
+	Commits bool      `json:"commits"` // without the branch its work is lost
+}
+
+// Removed is what RemoveLeftovers did.
+type Removed struct {
+	Folders  int      `json:"folders"`
+	Branches int      `json:"branches"`
+	Freed    int64    `json:"freed"`
+	Kept     []string `json:"kept"` // one sentence for each that stayed
+}
+
+// Branch is one that no worker here made.
+type Branch struct {
+	Name  string    `json:"name"`
+	Title string    `json:"title"` // of its last commit
+	At    time.Time `json:"at"`
+	Ahead int       `json:"ahead"` // commits that the user's branch does not have
 }
 
 // With is the engine that does the work. The page always names an engine; an
@@ -135,6 +254,7 @@ const (
 	Failed       = "failed"   // Text, and Button when a press helps
 	ToDo         = "todo"     // Steps: the whole list anew
 	Helpers      = "helpers"  // Steps: the whole list anew
+	ModeIs       = "mode"     // Mode: the permission mode that the engine works in
 )
 
 // Event is one event of a job. Job is set on every one; for a build it is the
@@ -149,6 +269,7 @@ type Event struct {
 	Stopped  bool
 	Button   Button
 	Steps    []Step
+	Mode     Mode
 }
 
 // Activity is one use of a tool. State is "started", "done" or "failed".
@@ -213,6 +334,18 @@ type Run struct {
 	Effort              string `json:"effort"`
 	TokensIn, TokensOut int    `json:"-"`
 	Added, Removed      int    `json:"-"` // lines
+
+	Files     int      `json:"files"`     // how many it changed
+	Mode      Mode     `json:"mode"`      // the permission mode of the worker; empty is not known
+	Empty     bool     `json:"empty"`     // it ended and changed nothing
+	Next      string   `json:"next"`      // the run that goes on from this one, or empty
+	Conflict  []string `json:"conflict"`  // the files at which it could not be merged
+	Follow    string   `json:"follow"`    // a sentence about what follows by itself
+	Brought   bool     `json:"brought"`   // the user brought in the branch
+	ReviewWhy string   `json:"reviewWhy"` // why the last review did not come to its end
+	Check     *Check   `json:"check"`     // the last run of the tests on it, or nil
+	Waits     string   `json:"waits"`     // why it has not started yet, or empty
+	Talk      bool     `json:"talk"`      // it waits for the user's words after each answer
 }
 
 // Review is what a reviewer found. No findings: nothing is wrong.

@@ -28,8 +28,8 @@ export function standing(frame, provider, now) {
 export function mountConsoleView(slot, board) {
   const root = make("div", "cv pl-root tv-root");
   slot.append(root);
-  const head = heading(root, "Team"), bands = make("div"), body = make("div", "tv-body");
-  root.append(bands, body);
+  const head = heading(root, "Team"), bands = make("div"), body = make("div", "tv-body"), extra = make("section", "tv-more");
+  root.append(bands, body, extra);
   const open = new Set();
   let frame, now = board.now();
 
@@ -143,6 +143,29 @@ export function mountConsoleView(slot, board) {
     if (more.dataset.key !== key) { more.dataset.key = key; more.replaceChildren(...list2.flatMap(([a, b]) => [make("dt", "", a), make("dd", "", b)])); }
   }
 
+  // The skills are read from the disk, so only a press asks for them.
+  let skills = null;
+  const whose = s => s.whose === "plug-in" ? "from the plug-in " + (s.plugin || "") : s.whose === "project" ? "of this project" : "yours";
+  function paintSkills() {
+    extra.hidden = !team().can?.skills;
+    const key = JSON.stringify(skills);
+    if (extra.dataset.key === key) return;
+    extra.dataset.key = key;
+    if (!skills) return extra.replaceChildren(press("Show the skills of the engines", () => board.get("/api/places/team?what=skills").then(r => {
+      if (r.d?.status !== "done") return board.feedback("bad", r.d?.text || "This could not be read.");
+      skills = r.d.skills;
+      paintSkills();
+    }, () => board.feedback("bad", "Marshal is not answering."))));
+    const list = make("ul", "tv-skills");
+    for (const s of skills) {
+      const row = make("li");
+      row.append(make("b", "", s.name), make("span", "", [engineName(s.engine), whose(s)].join(" · ")), make("p", "", s.about));
+      list.append(row);
+    }
+    extra.replaceChildren(make("h2", "", "Skills"), make("p", "tv-absent", skills.length ? "Each engine loads its own by itself when a task needs it." : "The engines have no skills here."), list,
+      press("Hide", () => { skills = null; paintSkills(); }));
+  }
+
   function paint() {
     if (!frame) { body.replaceChildren(waiting("line", 4)); return; }
     const m = frame.marshal || {}, workers = frame.workers || [], lanes = frame.lanes?.items || [];
@@ -160,6 +183,7 @@ export function mountConsoleView(slot, board) {
     head.say([lanes.length ? [building && building + (building === 1 ? " builds" : " build"), reviewing && reviewing + (reviewing === 1 ? " reviews" : " review")].filter(Boolean).join(", ") + "." : "Nobody works right now.",
       signin.length ? signin.join(" and ") + (signin.length > 1 ? " need" : " needs") + " you to sign in." : ""].filter(Boolean).join(" "));
 
+    paintSkills();
     const list = [m.provider && {id: "marshal", name: "The Marshal", about: "It plans, gives the tasks away and answers you"},
       here.length && {id: "engines", name: "Its workers", about: "They build the tasks and review each other"}
     ].filter(Boolean);

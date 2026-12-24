@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
+	"time"
 )
 
 // Needs is what this section needs from outside. Each may be nil: then the
@@ -21,16 +23,31 @@ type Needs struct {
 	OnlyHere func(id string, own bool) error
 	// Reset brings a setting back to its default; "" brings back all.
 	Reset func(id string) error
+	// History are the last changes, the newest first. It is asked for a press.
+	History func() ([]Past, error)
+	// SetTestCommand keeps a command that the user wrote for the tests of this
+	// project; an empty one leaves it to Marshal again.
+	SetTestCommand func(command string) error
 	// Look tells how the page looks: the present look first, then every change.
 	// Without it each browser keeps its own.
 	Look func(ctx context.Context) <-chan Look
+}
+
+// Past is one change of a setting. Was and Is are in words.
+type Past struct {
+	At       time.Time `json:"at"`
+	Title    string    `json:"title"`
+	Was      string    `json:"was"`
+	Is       string    `json:"is"`
+	By       string    `json:"by"`       // where it was changed, in words
+	OnlyHere bool      `json:"onlyHere"` // for this project only
 }
 
 // Look is how the page looks.
 type Look struct {
 	Appearance string   `json:"appearance"` // "system", "dark" or "light"
 	Navigation string   `json:"navigation"` // "menu" or "icons"
-	StatusLine []string `json:"statusLine"` // what is on, in order: "project", "engine", "turn", "context", "limits", "clock"
+	StatusLine []string `json:"statusLine"` // what is on, in order: the IDs in line, below
 }
 
 // Group is a heading with its settings.
@@ -52,6 +69,7 @@ type Setting struct {
 	From       string `json:"from"` // "default", "user" or "project"
 	PerProject bool   `json:"perProject"`
 	Note       string `json:"note"`
+	OwnText    bool   `json:"ownText"` // the user can also write a value, for SetTestCommand
 }
 
 // The kinds of a Setting.
@@ -201,12 +219,21 @@ func (p *Page) Frame() any {
 	return map[string]any{
 		"ready": p.needs.Settings != nil, "loading": p.loading, "trouble": p.trouble, "version": p.version, "groups": p.groups,
 		"can": map[string]bool{"set": p.needs.Set != nil, "items": p.needs.ShowItem != nil, "move": p.needs.MoveItem != nil,
-			"here": p.needs.OnlyHere != nil, "reset": p.needs.Reset != nil},
+			"here": p.needs.OnlyHere != nil, "reset": p.needs.Reset != nil, "history": p.needs.History != nil, "command": p.needs.SetTestCommand != nil},
 	}
 }
 
-// Read has nothing more to tell than the frame.
-func (p *Page) Read(func(string) string) any { return nil }
+// Read lists the last changes.
+func (p *Page) Read(ask func(string) string) any {
+	if ask("what") != "history" || p.needs.History == nil {
+		return map[string]any{"status": "refused", "text": "This is not offered here."}
+	}
+	past, err := p.needs.History()
+	if err != nil {
+		return map[string]any{"status": "refused", "text": err.Error()}
+	}
+	return map[string]any{"status": "done", "past": append([]Past{}, past...)}
+}
 
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {
@@ -214,6 +241,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		ID     string `json:"id"`
 		Option string `json:"option"`
 		On     bool   `json:"on"`
+		Text   string `json:"text"`
 	}
 	err := json.Unmarshal(body, &q)
 	n := p.needs
@@ -229,6 +257,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		err = n.MoveItem(q.ID, q.On)
 	case action == "here" && n.OnlyHere != nil:
 		err = n.OnlyHere(q.ID, q.On)
+	case action == "command" && n.SetTestCommand != nil:
+		err = n.SetTestCommand(strings.TrimSpace(q.Text))
 	case action == "reset" && n.Reset != nil:
 		err = n.Reset(q.ID)
 	default:
@@ -246,7 +276,11 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 }
 
 // The items of the status line, and what the page calls them.
-var line = [][2]string{{"project", "path"}, {"engine", "engine"}, {"turn", "turn"}, {"context", "ctx"}, {"limits", "limits"}, {"clock", "time"}}
+var line = [][2]string{{"project", "path"}, {"engine", "engine"}, {"turn", "turn"}, {"context", "ctx"}, {"limits", "limits"}, {"clock", "time"},
+	{"branch", "branch"}, {"workers", "workers"}, {"resets", "resets"}, {"tokens", "tokens"}, {"speed", "rate"}}
+
+// usualItems is how many of them stand on the line when nobody chose, from the first.
+const usualItems = 5
 
 // StatusLine is the arrangement of the status line for the carried page: what is
 // on in its order, then the rest.
@@ -254,8 +288,8 @@ func (p *Page) StatusLine() any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	usual := []map[string]any{}
-	for _, item := range line {
-		usual = append(usual, map[string]any{"id": item[1], "enabled": item[0] != "clock"})
+	for i, item := range line {
+		usual = append(usual, map[string]any{"id": item[1], "enabled": i < usualItems})
 	}
 	layout, on := []map[string]any{}, map[string]bool{}
 	for _, id := range p.look.StatusLine {

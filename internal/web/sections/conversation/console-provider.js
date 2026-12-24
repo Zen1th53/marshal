@@ -16,7 +16,7 @@ function createConsoleProvider(composer, board, sent) {
   const maxFiles = 8, maxBytes = 25 << 20;
   const drawnTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
   const kinds = {model: "Model", level: "Thinking level", mode: "Permissions"};
-  const names = {claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode"};
+  const names = {claude: "Claude", codex: "Codex", agy: "Antigravity", antigravity: "Antigravity", opencode: "OpenCode"};
 
   function make(tag, cls, text) {
     const el = document.createElement(tag);
@@ -170,7 +170,7 @@ function createConsoleProvider(composer, board, sent) {
   // and so has one about which nothing is known yet.
   const without = p => p !== provider && !modelsOf(p).length;
   const lack = p => !modelsOf(p).length && globalThis.consoleNames?.lacking?.(workers.find(w => w.provider === p), team) || null;
-  const makersKnown = () => ["claude", "codex", "agy", "opencode", provider, ...workers.map(w => w.provider)]
+  const makersKnown = () => ["claude", "codex", "agy", "antigravity", "opencode", provider, ...workers.map(w => w.provider)]
     .filter((p, i, all) => p && all.indexOf(p) === i && (p === provider || modelsOf(p).length || workers.some(w => w.provider === p)));
   function optionsFor(kind) {
     if (kind !== "model") return facts?.[kind]?.options || [];
