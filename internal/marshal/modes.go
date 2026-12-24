@@ -114,6 +114,11 @@ func (r *root) withModes(t *talk, in <-chan engines.Event) <-chan conversation.E
 				}
 				tell()
 				out <- fromEngine(e)
+				if e.Kind == engines.KindFinished || e.Kind == engines.KindFailed {
+					for range in { // nobody listens any more, so a later change waits for the next reply
+					}
+					return
+				}
 			}
 		}
 	}()

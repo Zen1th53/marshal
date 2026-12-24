@@ -11,8 +11,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unsafe"
 
+	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 )
@@ -317,5 +319,38 @@ func TestStartModeOfSettings(t *testing.T) {
 			}
 			break
 		}
+	}
+}
+
+// Nothing follows the end of a reply. What the engine changes after it is told first
+// in the next one.
+func TestModeAfterTheEnd(t *testing.T) {
+	r, engine := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	engine.mode.Store("asks")
+	one := newTalk()
+	one.session = "session-1"
+	one.knows("asks")
+	in := make(chan engines.Event)
+	out := r.withModes(one, in)
+	in <- engines.Event{Kind: engines.KindFinished}
+	if e := next(t, out); e.Kind != conversation.Finished {
+		t.Fatalf("not the end: %+v", e)
+	}
+	engine.mode.Store("plans")
+	one.wake(engines.Modes{})
+	select {
+	case e := <-out:
+		t.Fatalf("this follows the end: %+v", e)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(in)
+	if e, more := <-out; more {
+		t.Fatalf("this follows the end: %+v", e)
+	}
+	in = make(chan engines.Event)
+	defer close(in)
+	if e := next(t, r.withModes(one, in)); e.Kind != conversation.ModeChanged || e.PermissionMode != "plans" {
+		t.Fatalf("the change is lost: %+v", e)
 	}
 }
