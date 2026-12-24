@@ -1,0 +1,233 @@
+package terminal
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/terminal/screen"
+)
+
+var runWords = map[RunState]string{RunRunning: "at work", RunFinished: "finished", RunStopped: "stopped",
+	RunFailed: "failed", RunAccepted: "merged", RunDeclined: "put aside"}
+
+func (r Run) name() string {
+	if name := strings.Join(strings.Fields(r.Task.Title), " "); name != "" {
+		return name
+	}
+	return strings.Join(strings.Fields(r.Task.Do), " ")
+}
+
+// openRuns lists the workers that fit, all when fits is nil.
+func (w *window) openRuns(name string, fits func(Run) bool) {
+	var runs []Run
+	read := false
+	p := w.openSheet(&sheet{title: name, wide: true, back: w.openFunctions, rows: func(width int) []row {
+		var rows []row
+		for _, r := range runs {
+			rows = append(rows, item(r.name(), runWords[r.State]+"  "+w.clock(r.Started), func() {
+				w.openRun(r.ID, func() { w.openRuns(name, fits) })
+			}))
+		}
+		if read && len(runs) == 0 {
+			rows = words("There is no such work yet.", screen.Quiet, 0, width)
+		}
+		return rows
+	}})
+	w.load(p, "", func() (func(), error) {
+		all, err := w.needs.Work.Runs()
+		if fits != nil {
+			all = slices.DeleteFunc(slices.Clone(all), func(r Run) bool { return !fits(r) })
+		}
+		return func() { runs, read = all, err == nil }, err
+	})
+}
+
+// openRun shows one worker: how it stands, what it wrote, what a reviewer found,
+// and what can be done with its work.
+func (w *window) openRun(id string, back func()) {
+	n := w.needs.Work
+	var run *Run
+	var p *page
+	list := func() {
+		w.load(p, "", func() (func(), error) {
+			all, err := n.Runs()
+			i := slices.IndexFunc(all, func(r Run) bool { return r.ID == id })
+			if i < 0 {
+				if err == nil {
+					err = errGone
+				}
+				return nil, err
+			}
+			return func() { run = &all[i] }, err
+		})
+	}
+	decide := func(do func(context.Context, string) (Delivery, error), say func(Delivery) string) func() {
+		return func() {
+			if p.waiting {
+				return
+			}
+			w.load(p, "", func() (func(), error) {
+				d, err := do(w.ctx, id)
+				return func() {
+					if err == nil {
+						w.notice = say(d)
+						list()
+					}
+				}, err
+			})
+		}
+	}
+	p = w.openSheet(&sheet{title: "Work", wide: true, back: back, rows: func(width int) []row {
+		if run == nil {
+			return nil
+		}
+		r := *run
+		engine, model := w.named(r.Engine, r.Model)
+		rows := words(r.name(), screen.Normal, 0, width)
+		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{runWords[r.State], engine, model, w.clock(r.Started)},
+			func(s string) bool { return s == "" }), " · "), screen.Quiet, 0, width)...)
+		rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
+		rows = append(rows, gap())
+
+		at := slices.IndexFunc(w.jobs, func(k *talk) bool { return k.job.what == "build" && k.job.id == id })
+		ended := r.State != RunRunning && r.Branch != ""
+		switch {
+		case at >= 0:
+			rows = append(rows, push("Show how it went", func() { w.page = nil; w.look(w.jobs[at]) }))
+		case r.State == RunRunning && n.Watch != nil:
+			rows = append(rows, push("Watch it work", func() { w.watch(r) }))
+		}
+		if r.State == RunRunning && n.StopJob != nil {
+			rows = append(rows, push("Stop it", func() {
+				w.later(func() func() {
+					n.StopJob(id)
+					return func() { w.notice = "The worker is being stopped."; list() }
+				})
+			}))
+		}
+		if ended && n.Diff != nil {
+			rows = append(rows, push("Show the changes", func() { w.openDiff(id, func() { w.openRun(id, back) }) }))
+		}
+		if ended && n.Review != nil {
+			rows = append(rows, push("Let fresh eyes look at it", func() {
+				w.startJob(job{what: "review", run: id, title: "Review: " + r.name()}, "Review: "+r.name(), nil,
+					func(ctx context.Context, c Choice) <-chan Event { return n.Review(ctx, id, c) })
+			}))
+		}
+		if ended && r.State != RunAccepted && n.Accept != nil {
+			into := "your branch"
+			if r.Into != "" {
+				into = r.Into
+			}
+			rows = append(rows, push("Merge it into "+into, decide(n.Accept, func(d Delivery) string { return "The work is now in " + d.Into + "." })))
+			if r.State != RunDeclined && n.Decline != nil {
+				rows = append(rows, push("Put it aside", decide(n.Decline, func(d Delivery) string { return "The work is kept in the branch " + d.Branch + "." })))
+			}
+		}
+		if v := r.Review; v != nil {
+			rows = append(rows, title("The review"))
+			if len(v.Findings) == 0 {
+				rows = append(rows, words("Nothing is wrong.", screen.Fine, 0, width)...)
+			}
+			for _, f := range v.Findings {
+				rows = append(rows, words(strings.TrimLeft(f.Serious+"  "+f.Place, " "), screen.Quiet, 0, width)...)
+				rows = append(rows, words(f.Wrong, screen.Normal, 2, width)...)
+			}
+		}
+		if strings.TrimSpace(r.Report) != "" {
+			rows = append(rows, title("What the worker wrote"))
+			rows = append(rows, words(screen.Words(r.Report), screen.Normal, 0, width)...)
+		}
+		return rows
+	}})
+	list()
+}
+
+// watch follows a worker that was started elsewhere.
+func (w *window) watch(r Run) {
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.later(func() func() {
+		events, ok := w.needs.Work.Watch(ctx, r.ID)
+		return func() {
+			if !ok {
+				cancel()
+				w.notice = "This work has ended or runs in another Marshal."
+				return
+			}
+			w.follow(job{id: r.ID, what: "build", title: "Build: " + r.name()}, r.name(), nil,
+				&turn{cancel: cancel, followed: true, since: r.Started}, func() <-chan Event { return events })
+		}
+	})
+}
+
+// linesMost is how many lines of one file are shown: enough to read, and few
+// enough to paint.
+const linesMost = 1000
+
+// openDiff shows the changed files; a click opens the lines of one in its place.
+func (w *window) openDiff(id string, back func()) {
+	var diff *Diff
+	open := -1
+	p := w.openSheet(&sheet{title: "Changes", wide: true, back: back, rows: func(width int) []row {
+		if diff == nil {
+			return nil
+		}
+		if len(diff.Files) == 0 {
+			return words("This work has changed nothing.", screen.Quiet, 0, width)
+		}
+		var rows []row
+		for i, f := range diff.Files {
+			name := f.Path
+			if f.Was != "" && f.Was != f.Path {
+				name = f.Was + " → " + f.Path
+			}
+			rows = append(rows, item(name, fmt.Sprintf("%s  +%d −%d", f.Change, f.Added, f.Removed), func() {
+				if open == i {
+					open = -1
+				} else {
+					open = i
+				}
+				w.moved = w.now()
+			}))
+			if i == open {
+				rows = append(rows, lineRows(f, width)...)
+			}
+		}
+		return rows
+	}})
+	w.load(p, "", func() (func(), error) {
+		d, err := w.needs.Work.Diff(w.ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return func() {
+			diff = &d
+			if len(d.Files) == 1 {
+				open = 0
+			}
+		}, nil
+	})
+}
+
+func lineRows(f Changed, width int) []row {
+	if f.Binary {
+		return words("This file has no lines to show.", screen.Quiet, 2, width)
+	}
+	var rows []row
+	for i, l := range f.Lines {
+		if i == linesMost {
+			return append(rows, words(fmt.Sprintf("%d more lines are not shown.", len(f.Lines)-i), screen.Quiet, 2, width)...)
+		}
+		mark, tone, number := "  ", screen.Quiet, l.New
+		switch l.Kind {
+		case "added":
+			mark, tone = "+ ", screen.Fine
+		case "removed":
+			mark, tone, number = "− ", screen.Wrong, l.Old
+		}
+		rows = append(rows, row{Row: screen.Row{Button: screen.Button{Label: fmt.Sprintf("%5d %s%s", number, mark, l.Text)}, Words: true, Tone: tone}})
+	}
+	return rows
+}

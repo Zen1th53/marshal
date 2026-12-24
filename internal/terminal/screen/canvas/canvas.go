@@ -18,11 +18,33 @@ const (
 	Press // something to click
 	Good
 	Bad
-	Chosen
+	Name // of a file, or a piece of code
+	Link // a page in the Web, to click
 )
 
-var colours = [...]string{Plain: "", Dim: "2", Strong: "1", Accent: "36", Press: "1;36", Good: "32", Bad: "31", Chosen: "7"}
-var colourless = [...]string{Plain: "", Dim: "2", Strong: "1", Accent: "", Press: "1", Good: "", Bad: "1", Chosen: "7"}
+// Colours says which colours the painted rows have.
+type Colours int
+
+const (
+	None   Colours = iota // no colours at all
+	System                // the terminal's own
+	Dark                  // light words on a dark ground, whatever the terminal has
+	Light
+)
+
+// codes are the looks of the styles. Dark and Light set the ground too, so with
+// them every cell needs its code, plain ones as well.
+var codes = [...]map[Style]string{
+	None: {Dim: "2", Strong: "1", Press: "1", Bad: "1", Link: "4"},
+	System: {Dim: "2", Strong: "1", Accent: "36", Press: "1;36", Good: "32", Bad: "31",
+		Name: "36", Link: "4;36"},
+	Dark: {Plain: "38;5;252;48;5;234", Dim: "38;5;245;48;5;234", Strong: "1;38;5;255;48;5;234",
+		Accent: "38;5;80;48;5;234", Press: "1;38;5;80;48;5;234", Good: "38;5;114;48;5;234",
+		Bad: "38;5;210;48;5;234", Name: "38;5;152;48;5;234", Link: "4;38;5;80;48;5;234"},
+	Light: {Plain: "38;5;236;48;5;255", Dim: "38;5;242;48;5;255", Strong: "1;38;5;232;48;5;255",
+		Accent: "38;5;24;48;5;255", Press: "1;38;5;24;48;5;255", Good: "38;5;22;48;5;255",
+		Bad: "38;5;124;48;5;255", Name: "38;5;60;48;5;255", Link: "4;38;5;24;48;5;255"},
+}
 
 type cell struct {
 	text  string // "" for the second half of a wide character
@@ -101,27 +123,24 @@ func (c *Canvas) At(x, y int) string {
 	return c.cells[y*c.Cols+x].click
 }
 
-// Painted returns the rows for a terminal, with or without colour.
-func (c *Canvas) Painted(colour bool) []string {
-	codes := colourless
-	if colour {
-		codes = colours
-	}
+// Painted returns the rows for a terminal in the given colours.
+func (c *Canvas) Painted(colours Colours) []string {
+	looks := codes[colours]
 	rows := make([]string, c.Rows)
 	for y := range rows {
 		var b strings.Builder
-		now := Plain
+		now := ""
 		for _, cell := range c.cells[y*c.Cols : (y+1)*c.Cols] {
-			if cell.style != now {
+			if look := looks[cell.style]; look != now {
 				b.WriteString("\x1b[0m")
-				if codes[cell.style] != "" {
-					b.WriteString("\x1b[" + codes[cell.style] + "m")
+				if look != "" {
+					b.WriteString("\x1b[" + look + "m")
 				}
-				now = cell.style
+				now = look
 			}
 			b.WriteString(cell.text)
 		}
-		if now != Plain {
+		if now != "" {
 			b.WriteString("\x1b[0m")
 		}
 		rows[y] = b.String()

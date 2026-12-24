@@ -5,6 +5,9 @@ const (
 	New           = "new"
 	Conversations = "conversations"
 	Engines       = "engines"
+	Functions     = "functions"
+	Settings      = "settings"
+	Help          = "help"
 	Stop          = "stop"
 	Web           = "web"
 	Quit          = "quit"
@@ -19,14 +22,17 @@ type Entry struct {
 
 // Now is what decides which entries there are.
 type Now struct {
-	Running bool // a reply is coming
-	Web     bool // there is a Web window
-	Empty   bool // nothing was said yet
-	Trouble bool // the last reply failed
+	Running   bool // a reply is coming, and Stop can end it
+	Bound     bool // a reply is coming that this window has to read to its end
+	Web       bool // there is a Web window
+	Functions bool // there are functions to use
+	Empty     bool // nothing was said yet
+	Trouble   bool // the last reply failed
 }
 
 var labels = map[string]string{
 	New: "New conversation", Conversations: "Conversations", Engines: "Model and effort",
+	Functions: "Functions", Settings: "Settings", Help: "Help and updates",
 	Stop: "Stop", Web: "Open in browser", Quit: "Quit",
 }
 
@@ -41,11 +47,12 @@ func Menu(now Now) []Entry {
 	}
 	for _, id := range []string{New, Conversations, Engines} {
 		e := Get(id)
-		if now.Running {
+		if now.Bound {
 			e.Off, e.Note = true, "after this reply"
 		}
 		entries = append(entries, e)
 	}
+	entries = append(entries, Get(Functions), Get(Settings), Get(Help))
 	if now.Web {
 		entries = append(entries, Get(Web))
 	}
@@ -55,8 +62,10 @@ func Menu(now Now) []Entry {
 // Chips returns the likeliest next steps, for under a reply.
 func Chips(now Now) []Entry {
 	switch {
-	case now.Running:
+	case now.Running || now.Bound:
 		return nil
+	case now.Empty && now.Functions:
+		return []Entry{Get(Conversations), Get(Engines), Get(Functions)}
 	case now.Empty:
 		return []Entry{Get(Conversations), Get(Engines)}
 	case now.Trouble:

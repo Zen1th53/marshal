@@ -12,21 +12,40 @@ import (
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
-// stoppedWord stands under a reply that the user stopped.
+// stoppedWord stands under a reply that was stopped.
 const stoppedWord = "Stopped"
+
+// talk is what is said in one place: in the conversation, or in one job of the
+// functions. The window shows one at a time.
+type talk struct {
+	conversation string // where the next message goes, "" for a new one
+	entries      []screen.Entry
+	facts        map[int]Facts  // of the lines of facts, by the key of their entry
+	buttons      map[int]Button // of failures, in the same way
+	turn         *turn          // nil while no reply is coming
+	trouble      bool           // the last reply failed
+	progress     string         // what is being done before the reply can begin
+	job          *job           // nil for the conversation
+}
 
 // turn is a reply that is coming.
 type turn struct {
 	cancel   context.CancelFunc
 	closed   chan struct{} // the stream has ended
 	since    time.Time
-	began    bool // something of the reply is on the screen
-	ended    bool // Finished or Failed has come
-	stopped  bool // by the user
+	shown    time.Time // since when it is on this screen
+	followed bool      // it was not begun here: the end of its context does not stop it
+	left     bool      // nobody follows it any more
+	began    bool      // something of the reply is on the screen
+	ended    bool      // Finished or Failed has come
+	stopped  bool      // by a click here
+	halted   bool      // somebody stopped it, says its end
 	thinking bool
 	thought  string
-	writing  bool             // text was the last thing to come
-	asked    []questionOnCard // in the order they came
+	writing  bool // text was the last thing to come
+	asked    []questionOnCard
+	no       bool         // the user said no, and nothing new has come since
+	refused  map[int]bool // steps that were under way at that no, by key
 }
 
 type questionOnCard struct {
@@ -48,78 +67,160 @@ func (t *turn) word() string {
 // send gives what is written to the conversation.
 func (w *window) send() {
 	if !w.ready() {
-		if w.turn != nil {
+		if w.main.turn != nil {
 			w.notice = "The reply is still coming."
 		}
 		return
 	}
+	k := w.main
 	// The model and the effort go along only as chosen. Naming the usual ones as
 	// soon as they are known would look like another choice than before.
-	m := Message{Text: strings.TrimRight(w.draft.String(), " \n"), Files: w.files,
-		Conversation: w.conversation, Engine: w.present().EngineID, Model: w.choice.ModelID, Effort: w.choice.Effort}
+	m := Message{Text: strings.TrimRight(w.draft.String(), " \n"), Files: w.files, Conversation: k.conversation,
+		Engine: w.present().EngineID, Model: w.choice.ModelID, Effort: w.choice.Effort}
 	entry := screen.Entry{Kind: screen.You, At: w.clock(w.now()), Text: m.Text}
 	for _, f := range m.Files {
 		entry.Files = append(entry.Files, f.Name)
 	}
-	w.add(entry)
+	w.add(k, entry)
 	w.draft.Set("")
-	w.files, w.trouble, w.page = nil, false, nil
-	w.screen.Follow()
-
+	w.files, w.page = nil, nil
+	w.look(k)
 	ctx, cancel := context.WithCancel(w.ctx)
-	t := &turn{cancel: cancel, closed: make(chan struct{}), since: w.now()}
-	w.turn, w.moved = t, w.now() // Stop now stands in the place of Send
+	w.begin(k, &turn{cancel: cancel}, func() <-chan Event { return w.needs.Send(ctx, m) })
+}
+
+// begin reads a stream into a talk, to its end, also after a stop.
+func (w *window) begin(k *talk, t *turn, stream func() <-chan Event) {
+	t.closed = make(chan struct{})
+	if t.since.IsZero() {
+		t.since = w.now()
+	}
+	t.shown = w.now()
+	k.turn, k.trouble, w.moved = t, false, w.now() // Stop now stands in the place of Send
 	go func() {
 		defer w.closeOnPanic()
 		defer close(t.closed)
-		if stream := w.needs.Send(ctx, m); stream != nil {
-			for e := range stream { // to its end, also after a stop
-				w.post(func() { w.take(t, e) })
+		if events := stream(); events != nil {
+			for e := range events {
+				w.post(func() { w.take(k, t, e) })
 			}
 		}
-		w.post(func() { w.end(t) })
+		w.post(func() { w.end(k, t) })
 	}()
 }
 
-func (w *window) stop() {
-	if w.turn != nil {
-		w.turn.stopped = true
-		w.progress = ""
-		w.turn.cancel()
+// stop ends the running reply of a talk.
+func (w *window) stop(k *talk) {
+	t := k.turn
+	if t == nil || t.stopped {
+		return
 	}
+	var tell func() error
+	if t.followed && k.job == nil {
+		if w.needs.StopReply == nil {
+			return
+		}
+		tell = func() error { return w.needs.StopReply(w.ctx, k.conversation) }
+	} else if k.job != nil && k.job.id != "" && w.needs.Work.StopJob != nil {
+		tell = func() error { w.needs.Work.StopJob(k.job.id); return nil }
+	} else if t.followed {
+		return
+	}
+	t.stopped, k.progress = true, ""
+	if k == w.main {
+		w.setup = ""
+	}
+	if tell == nil {
+		t.cancel()
+		return
+	}
+	w.later(func() func() {
+		err := tell()
+		return func() {
+			if err != nil {
+				t.stopped = false
+				w.notice = "The reply could not be stopped."
+			}
+		}
+	})
+}
+
+// stoppable reports whether a click here can end the running reply.
+func (w *window) stoppable(k *talk) bool {
+	switch {
+	case k.turn == nil:
+		return false
+	case !k.turn.followed:
+		return true
+	case k.job != nil:
+		return w.needs.Work.StopJob != nil
+	}
+	return w.needs.StopReply != nil
+}
+
+func (w *window) add(k *talk, e screen.Entry) *screen.Entry {
+	w.lastKey++
+	e.Key = w.lastKey
+	k.entries = append(k.entries, e)
+	return &k.entries[len(k.entries)-1]
 }
 
 // say adds an entry of the reply; the first one carries the time.
-func (w *window) say(t *turn, e screen.Entry) *screen.Entry {
-	if !t.began {
-		t.began = true
+func (w *window) say(k *talk, e screen.Entry) *screen.Entry {
+	if !k.turn.began {
+		k.turn.began = true
 		e.At = w.clock(w.now())
 	}
-	return w.add(e)
+	return w.add(k, e)
 }
 
 // take puts one event of the reply on the screen.
-func (w *window) take(t *turn, e Event) {
-	if e.Conversation != "" {
-		w.conversation = e.Conversation
+func (w *window) take(k *talk, t *turn, e Event) {
+	if t.left || k.turn != t {
+		return
+	}
+	if e.Conversation != "" && k.job == nil {
+		k.conversation = e.Conversation
+	}
+	if e.Job != "" && k.job != nil {
+		k.job.id = e.Job
 	}
 	if t.ended {
+		return
+	}
+	switch e.Kind {
+	case Progress:
+		if !t.stopped {
+			k.progress = strings.Join(strings.Fields(e.Text), " ")
+		}
+		return
+	case Context:
+		if k == w.main {
+			w.full = ""
+			if e.Used > 0 && e.Size > 0 {
+				w.full = fmt.Sprintf("context %d%%", min(max(100*e.Used/e.Size, 1), 100))
+			}
+		}
 		return
 	}
 	// That the engine thinks is told before anything is made ready for it, so the
 	// first such event says nothing about the progress.
 	if e.Kind != Thinking || e.Text != "" || t.thinking {
-		w.progress = ""
+		k.progress = ""
+		if k == w.main {
+			w.setup = ""
+		}
 	}
 	t.writing = false
 	switch e.Kind {
 	case TextPiece:
 		t.writing, t.thinking = true, false
-		if last := &w.entries[len(w.entries)-1]; last.Kind == screen.Reply {
-			last.Text += e.Text
-			last.Rev++
+		if last := len(k.entries) - 1; last >= 0 && k.entries[last].Kind == screen.Reply && t.began {
+			k.entries[last].Text += e.Text
+			k.entries[last].Rev++
 		} else if strings.TrimSpace(e.Text) != "" {
-			w.say(t, screen.Entry{Kind: screen.Reply, Text: e.Text})
+			t.no = false
+			w.say(k, screen.Entry{Kind: screen.Reply, Text: e.Text})
 		}
 	case Thinking:
 		if e.On && !t.thinking {
@@ -129,60 +230,138 @@ func (w *window) take(t *turn, e Event) {
 		t.thought += e.Text
 	case Activity:
 		t.thinking = false
-		state := stepState(e.State)
-		if state != screen.Started {
-			for i := len(w.entries) - 1; i >= 0 && w.entries[i].Kind != screen.You; i-- {
-				if s := &w.entries[i]; s.Kind == screen.Step && s.State == screen.Started && s.Text == e.Title {
-					s.State = state
-					s.Rev++
-					return
-				}
-			}
-		}
-		w.say(t, screen.Entry{Kind: screen.Step, Text: e.Title, State: state})
+		w.step(k, t, e.Title, stepState(e.State))
 	case Question:
 		t.thinking = false
-		card := w.say(t, screen.Entry{Kind: screen.Question, Text: e.Text})
-		for i, c := range e.Choices {
-			card.Choices = append(card.Choices, screen.Button{ID: numbered(answer+strconv.Itoa(card.Key)+".", i), Label: c.Label})
-		}
-		t.asked = append(t.asked, questionOnCard{card.Key, e.QuestionID, e.Choices})
-		w.page, w.moved = nil, w.now() // an open list would hide the question
-		w.screen.Follow()
+		w.question(k, t, e)
 	case Finished:
-		t.ended = true
-		if text := factsLine(e.Facts); text != "" {
-			w.say(t, screen.Entry{Kind: screen.Facts, Text: text})
-		}
+		t.ended, t.halted = true, e.Stopped
+		w.sayFacts(k, e.Facts)
 	case Failed:
 		t.ended = true
-		if !t.stopped {
-			w.fail(t, e.Text, e.Button)
+		switch {
+		case t.stopped:
+		case t.no && e.Button == nil && strings.TrimSpace(e.Text) != "":
+			// The engine left off because of the no. That is no failure.
+			w.say(k, screen.Entry{Kind: screen.Reply, Text: e.Text})
+		default:
+			w.fail(k, e.Text, e.Button)
 		}
 	}
 }
 
-func (w *window) fail(t *turn, sentence string, b *Button) {
+// step shows a step, or how a step that was begun has ended.
+func (w *window) step(k *talk, t *turn, title string, state screen.StepState) {
+	if state != screen.Started {
+		for i := len(k.entries) - 1; i >= 0 && k.entries[i].Kind != screen.You; i-- {
+			if s := &k.entries[i]; s.Kind == screen.Step && s.State == screen.Started && s.Text == title {
+				if state == screen.Failed && t.refused[s.Key] {
+					state = screen.Refused
+				}
+				s.State = state
+				s.Rev++
+				return
+			}
+		}
+	}
+	if state == screen.Failed && t.no {
+		state = screen.Refused
+	} else {
+		t.no = false
+	}
+	w.say(k, screen.Entry{Kind: screen.Step, Text: title, State: state})
+}
+
+// question shows a card, or closes the one that is there already when another
+// window has answered it.
+func (w *window) question(k *talk, t *turn, e Event) {
+	at := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.id == e.QuestionID })
+	if at < 0 {
+		card := w.say(k, screen.Entry{Kind: screen.Question, Text: e.Text})
+		for i, c := range e.Choices {
+			card.Choices = append(card.Choices, screen.Button{ID: numbered(answer+strconv.Itoa(card.Key)+".", i), Label: c.Label})
+		}
+		at = len(t.asked)
+		t.asked, t.no = append(t.asked, questionOnCard{card.Key, e.QuestionID, e.Choices}), false
+		if w.at == k && e.Answer == "" {
+			if w.page != nil && !w.page.written() {
+				w.page = nil // an open list would hide the question
+			}
+			w.moved = w.now()
+			w.screen.Follow()
+		}
+	}
+	if e.Answer != "" {
+		w.answered(k, t, t.asked[at], slices.IndexFunc(t.asked[at].choices, func(c QuestionChoice) bool { return c.ID == e.Answer }))
+	}
+}
+
+// answered closes a card. choice is the place of the given one, -1 when it is not
+// among those that were offered.
+func (w *window) answered(k *talk, t *turn, q questionOnCard, choice int) {
+	card := k.entry(q.entry)
+	if card == nil || card.Answer != "" {
+		return
+	}
+	card.Answer = "Answered"
+	card.Rev++
+	w.moved = w.now()
+	if choice < 0 {
+		return
+	}
+	card.Answer = cmp.Or(strings.TrimSpace(q.choices[choice].Label), card.Answer)
+	if !q.choices[choice].No {
+		return
+	}
+	t.no, t.refused = true, map[int]bool{}
+	for _, e := range k.entries {
+		if e.Kind == screen.Step && e.State == screen.Started {
+			t.refused[e.Key] = true
+		}
+	}
+}
+
+func (k *talk) entry(key int) *screen.Entry {
+	for i := range k.entries {
+		if k.entries[i].Key == key {
+			return &k.entries[i]
+		}
+	}
+	return nil
+}
+
+func (w *window) sayFacts(k *talk, f Facts) {
+	text := w.factsLine(f)
+	if text == "" {
+		return
+	}
+	e := w.say(k, screen.Entry{Kind: screen.Facts, Text: text})
+	if k.facts == nil {
+		k.facts = map[int]Facts{}
+	}
+	k.facts[e.Key] = f
+}
+
+func (w *window) fail(k *talk, sentence string, b *Button) {
 	if strings.TrimSpace(sentence) == "" {
 		sentence = "The reply broke off."
 	}
-	w.trouble = true
-	entry := w.say(t, screen.Entry{Kind: screen.Trouble, Text: sentence})
+	k.trouble = true
+	entry := w.say(k, screen.Entry{Kind: screen.Trouble, Text: sentence})
 	if b == nil || strings.TrimSpace(b.Title) == "" || w.needs.Press == nil {
 		return
 	}
 	entry.Choices = []screen.Button{{ID: numbered(pressButton, entry.Key), Label: b.Title}}
-	if w.buttons == nil {
-		w.buttons = map[int]Button{}
+	if k.buttons == nil {
+		k.buttons = map[int]Button{}
 	}
-	w.buttons[entry.Key] = *b
+	k.buttons[entry.Key] = *b
 	w.moved = w.now()
 }
 
-// press passes the click on the button of a failure on.
-func (w *window) press(key int) {
-	b, ok := w.buttons[key]
-	if !ok {
+// press passes the click on a button that somebody else has offered on.
+func (w *window) press(b Button, then func()) {
+	if w.needs.Press == nil {
 		return
 	}
 	w.later(func() func() {
@@ -191,33 +370,49 @@ func (w *window) press(key int) {
 			if say != "" {
 				w.notice = say
 			}
+			if then != nil {
+				then()
+			}
 		}
 	})
 }
 
 // end closes the turn when its stream is closed.
-func (w *window) end(t *turn) {
-	if t.stopped {
-		w.say(t, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
-	} else if !t.ended {
-		w.fail(t, "", nil)
+func (w *window) end(k *talk, t *turn) {
+	t.cancel()
+	if t.left || k.turn != t {
+		return
 	}
-	w.progress = ""
-	for i := range w.entries {
-		if e := &w.entries[i]; e.Kind == screen.Question && e.Answer == "" {
+	lost := t.followed && !t.ended && !t.stopped
+	if t.stopped || t.halted {
+		w.say(k, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
+	} else if !t.ended && !lost {
+		w.fail(k, "", nil)
+	}
+	k.progress = ""
+	for i := range k.entries {
+		if e := &k.entries[i]; e.Kind == screen.Question && e.Answer == "" {
 			e.Answer = "Not answered"
 			e.Rev++
 		}
 	}
-	t.cancel()
-	w.turn, w.moved = nil, w.now() // Send is back in the place of Stop
+	k.turn, w.moved = nil, w.now() // Send is back in the place of Stop
+	if k.job != nil {
+		w.jobEnded(k, t)
+		return
+	}
+	w.setup = ""
 	w.refresh()
+	w.askMemories()
+	if lost && k == w.main { // the end was missed: it is saved by now
+		w.openFollowing(k.conversation, nil)
+	}
 }
 
 // asking returns the card of a question that is still open, or nil.
-func (w *window) asking() *screen.Entry {
-	for i := len(w.entries) - 1; i >= 0 && w.entries[i].Kind != screen.You; i-- {
-		if e := &w.entries[i]; e.Kind == screen.Question && e.Answer == "" {
+func (k *talk) asking() *screen.Entry {
+	for i := len(k.entries) - 1; i >= 0 && k.entries[i].Kind != screen.You; i-- {
+		if e := &k.entries[i]; e.Kind == screen.Question && e.Answer == "" {
 			return e
 		}
 	}
@@ -227,33 +422,40 @@ func (w *window) asking() *screen.Entry {
 // answerQuestion gives the clicked choice back. The card closes at once, so that
 // a second click cannot give a second answer.
 func (w *window) answerQuestion(key, choice int) {
-	t := w.turn
+	k := w.at
+	t := k.turn
 	if t == nil || t.stopped {
 		return
 	}
-	card := slices.IndexFunc(w.entries, func(e screen.Entry) bool { return e.Key == key })
+	card := k.entry(key)
 	asked := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.entry == key })
-	if card < 0 || asked < 0 || w.entries[card].Answer != "" || choice >= len(t.asked[asked].choices) {
+	if card == nil || asked < 0 || card.Answer != "" || choice >= len(t.asked[asked].choices) {
 		return
 	}
 	q := t.asked[asked]
-	w.entries[card].Answer = cmp.Or(strings.TrimSpace(q.choices[choice].Label), "Answered")
-	w.entries[card].Rev++
-	conversation := w.conversation
+	w.answered(k, t, q, choice)
+	conversation, id := k.conversation, q.choices[choice].ID
 	w.later(func() func() {
 		var err error
-		if w.needs.AnswerIn != nil {
-			err = w.needs.AnswerIn(w.ctx, conversation, q.id, q.choices[choice].ID)
-		} else {
-			err = w.needs.Answer(w.ctx, q.id, q.choices[choice].ID)
+		switch {
+		case k.job != nil && w.needs.Work.AnswerJob != nil:
+			err = w.needs.Work.AnswerJob(k.job.id, q.id, id)
+		case k.job != nil:
+			err = context.Canceled // nobody takes it
+		case w.needs.AnswerIn != nil:
+			err = w.needs.AnswerIn(w.ctx, conversation, q.id, id)
+		default:
+			err = w.needs.Answer(w.ctx, q.id, id)
 		}
 		return func() {
-			if err == nil || w.turn != t {
+			card := k.entry(key)
+			if err == nil || k.turn != t || card == nil {
 				return
 			}
 			w.notice = "Your answer did not arrive. The question is open again."
-			w.entries[card].Answer = ""
-			w.entries[card].Rev++
+			card.Answer = ""
+			card.Rev++
+			t.no, t.refused, w.moved = false, nil, w.now()
 		}
 	})
 }
@@ -264,14 +466,17 @@ func stepState(s ActivityState) screen.StepState {
 		return screen.Done
 	case ActivityFailed:
 		return screen.Failed
+	case ActivityRefused:
+		return screen.Refused
 	}
 	return screen.Started
 }
 
 // factsLine leaves out what is not known.
-func factsLine(f Facts) string {
+func (w *window) factsLine(f Facts) string {
+	engine, model := w.named(f.Engine, f.Model)
 	var parts, tokens []string
-	for _, name := range []string{f.Engine, f.Model} {
+	for _, name := range []string{engine, model} {
 		if name != "" {
 			parts = append(parts, name)
 		}

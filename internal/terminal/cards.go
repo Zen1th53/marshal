@@ -1,0 +1,209 @@
+package terminal
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/Zen1th53/marshal/internal/terminal/screen"
+)
+
+// The card under the conversation is a question of Marshal itself: about a crash,
+// about what is missing for the first use, or about a memory. There is one at a
+// time, and the next one comes in its place.
+
+// note is the card with what its buttons do.
+type note struct {
+	entry screen.Entry
+	do    []func()
+}
+
+func (n *note) button(label string, do func()) {
+	n.entry.Choices = append(n.entry.Choices, screen.Button{ID: numbered(pressCard, len(n.do)), Label: label})
+	n.do = append(n.do, do)
+}
+
+func (w *window) card() *screen.Entry {
+	if n := w.note(); n != nil {
+		return &n.entry
+	}
+	return nil
+}
+
+func (w *window) pressOnCard(i int) {
+	if n := w.note(); n != nil && i < len(n.do) {
+		w.moved = w.now() // another card may come under the pointer
+		n.do[i]()
+	}
+}
+
+func (w *window) note() *note {
+	if w.at != w.main || w.main.turn != nil || w.busy {
+		return nil
+	}
+	switch {
+	case w.crash != nil:
+		return w.crashNote(*w.crash)
+	case len(w.checks) > 0 && len(w.main.entries) == 0:
+		return w.checkNote(w.checks)
+	case len(w.waiting) > 0:
+		return w.memoryNote(w.waiting)
+	}
+	return nil
+}
+
+func (w *window) memoryNote(waiting []Candidate) *note {
+	c := waiting[0]
+	n := &note{entry: screen.Entry{Kind: screen.Question, Title: "Remember this?", Text: c.Title, More: c.Body}}
+	if c.Kind != "" {
+		n.entry.Title = "Remember this " + c.Kind + "?"
+	}
+	if len(waiting) > 1 {
+		n.entry.Title += " 1 of " + strconv.Itoa(len(waiting))
+	}
+	for _, choice := range c.Choices {
+		n.button(choice.Label, func() {
+			w.decided[c.ID] = true
+			w.waiting = slices.DeleteFunc(slices.Clone(w.waiting), func(o Candidate) bool { return o.ID == c.ID })
+			if w.needs.Memory.Choose == nil {
+				return
+			}
+			w.later(func() func() {
+				err := w.needs.Memory.Choose(c.ID, choice.ID)
+				return func() {
+					if err != nil {
+						delete(w.decided, c.ID)
+						w.notice = "This memory could not be kept or dropped. It waits again."
+						w.askMemories()
+					}
+				}
+			})
+		})
+	}
+	return n
+}
+
+// askMemories asks which memories wait for the user.
+func (w *window) askMemories() {
+	if w.needs.Memory.Waiting == nil {
+		return
+	}
+	w.later(func() func() {
+		all, err := w.needs.Memory.Waiting()
+		return func() {
+			if err != nil && len(all) == 0 {
+				return // what is known already stays
+			}
+			// The answer may be older than the last click.
+			all = slices.DeleteFunc(slices.Clone(all), func(c Candidate) bool { return w.decided[c.ID] })
+			if len(all) == 0 != (len(w.waiting) == 0) {
+				w.moved = w.now()
+			}
+			w.waiting = all
+		}
+	})
+}
+
+func (w *window) checkNote(missing []Check) *note {
+	c := missing[0]
+	n := &note{entry: screen.Entry{Kind: screen.Question, Title: "Before the first message", Text: c.Name, More: c.Sentence}}
+	if len(missing) > 1 {
+		n.entry.Title += " · 1 of " + strconv.Itoa(len(missing))
+	}
+	if label, do := w.checkButton(c); do != nil {
+		n.button(label, do)
+	}
+	n.button("Look again", w.askFirstUse)
+	n.button("Later", func() { w.checks = nil })
+	return n
+}
+
+// checkButton is the click that helps with a check, nil when there is none here.
+func (w *window) checkButton(c Check) (string, func()) {
+	switch b := c.Button; {
+	case b == nil:
+	case b.Web != "":
+		return b.Label, func() { w.browse(b.Web) }
+	case b.Step != "" && w.needs.Install.OpenFolder != nil:
+		return b.Label, func() { w.openFiles(w.project.Folder, true) }
+	}
+	return "", nil
+}
+
+// askFirstUse looks for what is missing on this computer and in this folder.
+func (w *window) askFirstUse() {
+	if w.needs.Install.FirstUse == nil {
+		return
+	}
+	w.later(func() func() {
+		all := w.needs.Install.FirstUse(w.ctx)
+		return func() {
+			had := len(w.checks)
+			w.checks = slices.DeleteFunc(slices.Clone(all), func(c Check) bool { return c.Ready })
+			if len(w.checks) != had {
+				w.moved = w.now()
+			}
+		}
+	})
+}
+
+// goOnIn changes to another project folder.
+func (w *window) goOnIn(folder string) {
+	if w.needs.Install.OpenFolder == nil {
+		return
+	}
+	w.page = nil
+	w.change("Marshal cannot work in this folder.", func() (func(), error) {
+		err := w.needs.Install.OpenFolder(w.ctx, folder)
+		return func() {
+			w.show("", nil)
+			w.web, w.waiting = "", nil
+			w.refresh()
+			w.loadEngines()
+			w.askFirstUse()
+			w.askMemories()
+		}, err
+	})
+}
+
+func (w *window) crashNote(q CrashQuestion) *note {
+	n := &note{entry: screen.Entry{Kind: screen.Question, Title: "Crash report", Text: q.Sentence}}
+	for _, c := range q.Choices {
+		n.button(c.Label, func() {
+			w.crash = nil
+			if w.needs.Install.AnswerCrash == nil {
+				return
+			}
+			w.later(func() func() {
+				o := w.needs.Install.AnswerCrash(w.ctx, q.ID, c.ID)
+				return func() {
+					w.notice = o.Sentence
+					w.askCrashed()
+				}
+			})
+		})
+	}
+	n.button("What it holds", func() {
+		w.openSheet(&sheet{title: "The report", wide: true, back: func() { w.page = nil },
+			rows: func(width int) []row { return fieldRows(q.Fields, width) }})
+	})
+	return n
+}
+
+// askCrashed asks in the background whether an earlier run has crashed.
+func (w *window) askCrashed() {
+	if w.needs.Install.Crashed == nil {
+		return
+	}
+	w.later(func() func() {
+		q, o := w.needs.Install.Crashed(w.ctx)
+		return func() {
+			if o != nil {
+				w.notice = o.Sentence
+			}
+			w.crash = q
+			if q != nil {
+				w.moved = w.now()
+			}
+		}
+	})
+}

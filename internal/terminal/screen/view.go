@@ -14,6 +14,8 @@ const (
 	Back    = "screen.back"    // from a page to the menu
 	Earlier = "screen.earlier" // rows of a page
 	Later   = "screen.later"
+	Field   = "screen.field" // the text being written on a page
+	Open    = "screen.open." // and an address in the Web behind it
 
 	inside = "screen.inside" // an empty place of a page: nothing happens
 )
@@ -40,6 +42,7 @@ const (
 	Started StepState = iota
 	Done
 	Failed
+	Refused // the user said no to it, which is no failure
 )
 
 // Entry is one piece of the conversation. Rev changes when the entry does.
@@ -47,7 +50,9 @@ type Entry struct {
 	Key, Rev int
 	Kind     EntryKind
 	At       string // clock time at the beginning of a message or reply, else ""
+	Title    string // of a card; "" is "Question"
 	Text     string
+	More     string   // plain words under the text of a card
 	Files    []string // names of the files that went with a message
 	State    StepState
 	Choices  []Button // of an open question; of trouble the one that helps
@@ -73,28 +78,59 @@ type Writing struct {
 
 // Status is the last line.
 type Status struct {
-	Project, Engine, State string
-	Web                    Button // "" ID: there is no Web window
+	Parts []Part // in their order
+	Web   Button // "" ID: there is no Web window
 }
 
-// Row is one row of a page.
+// Part is one thing the last line tells.
+type Part struct {
+	Text string
+	Main bool // it stands out, and it is cut last when there is no room
+}
+
+// Tone is how a row of plain words looks.
+type Tone int
+
+const (
+	Normal Tone = iota
+	Quiet
+	Fine
+	Wrong
+)
+
+// Row is one row of a page. A row without an ID cannot be clicked.
 type Row struct {
 	Button
-	Note string
-	Off  bool // shown, but not possible now
-	Head bool // a heading
-	Mark bool // the present choice
+	Note   string
+	Off    bool // shown, but not possible now
+	Head   bool // a heading
+	Mark   bool // the present choice
+	Push   bool // drawn as a button
+	Words  bool // plain words in the given tone, from the left edge of the page
+	Tone   Tone
+	Indent int
+}
+
+// Writable is a text that is written on a page.
+type Writable struct {
+	Label    string
+	Rows     []string // broken for PageText
+	Row, Col int
 }
 
 // Page is the list that lies over the conversation.
 type Page struct {
 	Title     string
 	Back      bool
+	Wide      bool
 	Find      bool
 	FindText  string
 	FindCol   int
+	Field     *Writable
 	Rows      []Row
-	Selected  int
+	First     int    // the row at the top; Frame.PageFirst tells where it ended up
+	Show      int    // a row to bring into view, or -1
+	Pointer   int    // the row the keys stand on, or -1
 	Remark    string // in the place of rows, or under them
 	RemarkBad bool
 }
@@ -103,10 +139,14 @@ type Page struct {
 type View struct {
 	Cols, Rows int
 	Colour     bool
+	Appearance string // "dark" or "light"; anything else leaves it to the terminal
+	Place      string // what is shown when it is not the conversation
+	Calls      Button // something elsewhere that wants a look; "" ID for nothing
 	Quit       Button
 	Entries    []Entry
 	Greeting   []string // while there are no entries
 	Moving     Moving
+	Card       *Entry // a question of Marshal itself, under the conversation
 	Chips      []Button
 	Notice     string
 	Writing    Writing
