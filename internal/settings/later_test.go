@@ -1,0 +1,346 @@
+package settings
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// page is a head whose later settings are all obeyed.
+type page struct {
+	*testing.T
+	h             *Head
+	needs         Needs
+	user, project fakeStore
+}
+
+func newPage(t *testing.T) *page {
+	p := &page{T: t, h: New(), user: fakeStore{}, project: fakeStore{}}
+	p.needs = Needs{User: p.user.store(), Project: p.project.store(),
+		Engines: func(context.Context) ([]Named, error) { return []Named{{"claude", "Claude"}, {"codex", "Codex"}}, nil },
+		Models: func(_ context.Context, engine string) ([]Model, error) {
+			return []Model{{ID: engine + "-big", Name: "Big", Efforts: []Named{{"high", "High"}}}, {ID: engine + "-small", Name: "Small"}}, nil
+		},
+		Accounts: func(context.Context) ([]Account, error) {
+			return []Account{{Engine: "claude", ID: "c", Name: "c•••", Usual: true},
+				{Engine: "codex", ID: "one", Name: "One", Usual: true}, {Engine: "codex", ID: "two", Name: "Two", About: "Team"}}, nil
+		},
+		TestCommands: func(context.Context) ([]string, error) { return []string{"go test ./...", "make test"}, nil },
+		Remembered:   func(context.Context) ([]string, error) { return []string{"A", "B", "C", "D", "E", "F"}, nil },
+		Obeyed: []string{"memory", "claude-services", "workers", "workers-at-once", "workers-of-engine", "worker-minutes",
+			"worker-silence", "test-command", "movement", "notices", "engines", "accounts", "updates"},
+		LineItems: []string{"branch", "workers", "resets", "tokens", "speed"},
+	}
+	p.h.Connect(p.needs)
+	return p
+}
+
+func (p *page) must(err error) {
+	p.Helper()
+	if err != nil {
+		p.Fatal(err)
+	}
+}
+
+func (p *page) find(id string) (Setting, bool) {
+	p.Helper()
+	groups, err := p.h.List(p.Context())
+	p.must(err)
+	for _, g := range groups {
+		for _, s := range g.Settings {
+			if s.ID == id {
+				return s, true
+			}
+		}
+	}
+	return Setting{}, false
+}
+
+func (p *page) click(id, part, name string) error {
+	p.Helper()
+	s, _ := p.find(id)
+	for _, x := range s.Parts {
+		for _, o := range x.Options {
+			if x.Title == part && o.Name == name {
+				return p.h.As("Web window").Set(p.Context(), id, o.ID)
+			}
+		}
+	}
+	p.Fatalf("%s: nothing to click called %q in %+v", id, name, s.Parts)
+	return nil
+}
+
+func (p *page) values() Values {
+	p.Helper()
+	v, err := p.h.Values()
+	p.must(err)
+	return v
+}
+
+// Every later setting is there when it is obeyed, complete, and one click on any
+// of its options is kept.
+func TestLaterSettings(t *testing.T) {
+	p := newPage(t)
+	groups, err := p.h.List(t.Context())
+	p.must(err)
+	if len(groups) != 4 {
+		t.Fatalf("%d headings", len(groups))
+	}
+	for _, id := range p.needs.Obeyed {
+		s, ok := p.find(id)
+		if !ok || s.Title == "" || s.Why == "" || s.Words == "" || !s.Default || s.Note != "" {
+			t.Fatalf("%s: %v %+v", id, ok, s)
+		}
+		for i, part := range s.Parts {
+			chosen := 0
+			for _, o := range part.Options {
+				if o.Chosen {
+					chosen++
+				}
+			}
+			if chosen != 1 {
+				t.Fatalf("%s, row %d: %d chosen", id, i, chosen)
+			}
+		}
+		for _, part := range s.Parts {
+			for _, o := range slices.Backward(part.Options) {
+				if err := p.h.Set(t.Context(), id, o.ID); err != nil {
+					t.Fatalf("%s: %s: %v", id, o.Name, err)
+				}
+			}
+		}
+		if s, _ = p.find(id); !s.Default {
+			t.Fatalf("%s is not at its default after the first option: %+v", id, s)
+		}
+	}
+
+	p.must(p.click("workers-at-once", "", "No limit"))
+	p.must(p.click("worker-minutes", "", "2 hours"))
+	p.must(p.click("workers-of-engine", "Codex", "2"))
+	p.must(p.click("claude-services", "", "Yes"))
+	p.must(p.click("memory", "", "No"))
+	p.must(p.click("movement", "", "No"))
+	v := p.values()
+	w := v.Workers
+	if w.AtOnce != (Limit{true, 0}) || w.Minutes != (Limit{true, 120}) || w.Silent != (Limit{}) || !reflect.DeepEqual(w.OfEngine, map[string]int{"codex": 2}) ||
+		!v.ClaudeServices || v.Memory || v.Movement || !v.Notices {
+		t.Fatalf("%+v", v)
+	}
+	if s, _ := p.find("memory"); s.Parts[0].About["on"] != "A, B, C, D, E and 1 more" {
+		t.Fatalf("not what is told: %+v", s.Parts)
+	}
+
+	// What cannot be read is never looser than what may have been chosen.
+	broken := p.needs
+	broken.Project.Get = func(string) ([]byte, error) { return nil, errors.New("unreadable") }
+	p.h.Connect(broken)
+	if v, err := p.h.Values(); err == nil || v.ClaudeServices || v.Workers.AtOnce.Chosen || v.Workers.OfEngine != nil {
+		t.Fatalf("unreadable gave %+v and %v", v, err)
+	}
+}
+
+func TestEngineOff(t *testing.T) {
+	p := newPage(t)
+	p.must(p.click("start", "Engine", "Claude"))
+	p.must(p.click("workers", "Engine", "Claude"))
+	p.must(p.click("engines", "Claude", "Off"))
+	v := p.values()
+	if !reflect.DeepEqual(v.EnginesOff, []string{"claude"}) || v.Start != (Start{}) || v.Workers.Engine != "" {
+		t.Fatalf("an engine that is off is used: %+v", v)
+	}
+	s, _ := p.find("start")
+	if s.Note == "" || len(s.Parts[0].Options) != 3 { // the chosen one is still shown
+		t.Fatalf("start %+v", s)
+	}
+	if p.h.Set(t.Context(), "start", "start/claude/claude-big") == nil {
+		t.Fatal("an engine that is off was taken")
+	}
+	if p.click("engines", "Codex", "Off") == nil {
+		t.Fatal("the last engine was switched off")
+	}
+	p.must(p.click("engines", "Claude", "On"))
+	if v := p.values(); v.EnginesOff != nil || v.Start.Engine != "claude" {
+		t.Fatalf("on again: %+v", v)
+	}
+}
+
+func TestWorkersKeepAModelForEachEngine(t *testing.T) {
+	p := newPage(t)
+	p.must(p.click("workers", "Engine", "Claude"))
+	p.must(p.click("workers", "Model", "Big"))
+	p.must(p.click("workers", "Effort", "High"))
+	p.must(p.click("workers", "Engine", "Codex"))
+	p.must(p.click("workers", "Model", "Small"))
+	p.must(p.click("workers", "Engine", "Claude"))
+	big, small := Start{"claude", "claude-big", "high"}, Start{"codex", "codex-small", ""}
+	if w := p.values().Workers; w.For("") != big || w.For("codex") != small || w.For("agy") != (Start{Engine: "agy"}) {
+		t.Fatalf("%+v", w)
+	}
+	p.must(p.click("workers", "Engine", "The same as the conversation"))
+	if w := p.values().Workers; w.For("") != (Start{}) || w.For("claude") != big {
+		t.Fatalf("%+v", w)
+	}
+	p.must(p.click("workers", "Engine", "Claude"))
+	p.must(p.click("workers", "Model", "The engine's usual one"))
+	if w := p.values().Workers; w.For("") != (Start{Engine: "claude"}) || w.For("codex") != small {
+		t.Fatalf("%+v", w)
+	}
+}
+
+func TestAccounts(t *testing.T) {
+	p := newPage(t)
+	s, _ := p.find("accounts")
+	if len(s.Parts) != 1 || s.Parts[0].Title != "Codex" {
+		t.Fatalf("a row without a choice: %+v", s.Parts)
+	}
+	p.must(p.click("accounts", "Codex", "Two"))
+	if got := p.values().Accounts; !reflect.DeepEqual(got, map[string]string{"codex": "two"}) {
+		t.Fatalf("%v", got)
+	}
+	p.must(p.click("accounts", "Codex", "One"))
+	if got := p.values().Accounts; got != nil {
+		t.Fatalf("%v", got)
+	}
+	p.needs.Accounts = func(context.Context) ([]Account, error) {
+		return []Account{{Engine: "codex", ID: "one", Name: "One"}}, nil
+	}
+	p.h.Connect(p.needs)
+	if _, there := p.find("accounts"); there {
+		t.Fatal("a choice among one account")
+	}
+}
+
+func TestTestCommandBelongsToTheProject(t *testing.T) {
+	p := newPage(t)
+	p.must(p.click("test-command", "", "make test"))
+	if p.values().Workers.TestCommand != "make test" || p.user["test-command"] != nil {
+		t.Fatalf("%q", p.values().Workers.TestCommand)
+	}
+	p.must(p.h.As("Web window").SetTestCommand("  ./check --all "))
+	s, _ := p.find("test-command")
+	if p.values().Workers.TestCommand != "./check --all" || s.Words != "./check --all" || len(s.Parts[0].Options) != 4 || !s.OwnText {
+		t.Fatalf("%+v", s)
+	}
+	if p.h.As("").SetTestCommand("one\ntwo") == nil {
+		t.Fatal("two lines were taken")
+	}
+	for _, e := range p.h.History() {
+		if strings.Contains(e.Was+e.Is, "check") {
+			t.Fatalf("the history tells the command: %+v", e)
+		}
+	}
+	p.must(p.h.Reset("test-command"))
+	if p.values().Workers.TestCommand != "" {
+		t.Fatal("not back to the default")
+	}
+}
+
+func TestStatusArrangements(t *testing.T) {
+	p := newPage(t)
+	line := func() []string { return p.values().StatusLine }
+	usual := line()
+	if s, _ := p.find("status-arrangement"); s.Words != "Usual" || !s.Default {
+		t.Fatalf("%+v", s)
+	}
+	p.must(p.click("status-arrangement", "", "Repository"))
+	if got := line(); !reflect.DeepEqual(got, []string{"project", "branch", "engine", "context", "tokens"}) {
+		t.Fatalf("%v", got)
+	}
+	p.must(p.h.ShowInStatusLine("speed", true))
+	if s, _ := p.find("status-arrangement"); s.Words != "Your own" || s.Default {
+		t.Fatalf("%+v", s)
+	}
+	p.must(p.click("status-arrangement", "", "Everything"))
+	if s, _ := p.find("status-line"); len(s.Items) != 11 || len(line()) != 11 {
+		t.Fatalf("%v", line())
+	}
+	p.must(p.h.Reset("status-arrangement"))
+	if !reflect.DeepEqual(line(), usual) {
+		t.Fatalf("%v", line())
+	}
+}
+
+func TestHistoryAndOutsideChanges(t *testing.T) {
+	p := newPage(t)
+	p.user["navigation"] = []byte(`"icons"`) // saved before there was a history
+	if s, _ := p.find("navigation"); s.Outside || !s.Changed.IsZero() {
+		t.Fatalf("%+v", s)
+	}
+	p.must(p.click("appearance", "", "Dark"))
+	p.must(p.h.As("Terminal window").Reset("appearance"))
+	p.must(p.click("appearance", "", "Light"))
+	h := p.h.History()
+	if len(h) != 3 || h[0].Is != "Light" || h[0].By != "Web window" || h[1].Is != "The default" || h[1].Was != "Dark" ||
+		h[1].By != "Terminal window" || h[0].Title != "Appearance" || h[0].At.Before(h[2].At) {
+		t.Fatalf("%+v", h)
+	}
+	s, _ := p.find("appearance")
+	if s.ChangedBy != "Web window" || time.Since(s.Changed) > time.Minute || s.Outside {
+		t.Fatalf("%+v", s)
+	}
+
+	p.h.Connect(p.needs) // is no change of a setting
+	p.user["appearance"] = []byte(`"dark"`)
+	if s, _ := p.find("appearance"); !s.Outside || s.Note == "" || s.Words != "Dark" {
+		t.Fatalf("not noticed: %+v", s)
+	}
+	p.must(p.click("appearance", "", "Light"))
+	if s, _ := p.find("appearance"); s.Outside {
+		t.Fatal("still outside after a choice")
+	}
+
+	for range 30 {
+		p.must(p.click("navigation", "", "Menu from the M"))
+		p.must(p.click("navigation", "", "Icon rail"))
+	}
+	if n := len(p.h.History()); n != 20+4 {
+		t.Fatalf("%d changes are kept", n)
+	}
+
+	// A history that cannot be saved does not stop the setting.
+	needs := p.needs
+	needs.User.Put = func(name string, data []byte) error {
+		if strings.HasSuffix(name, "-history") {
+			return errors.New("full")
+		}
+		return p.needs.User.Put(name, data)
+	}
+	p.h.Connect(needs)
+	p.must(p.click("open-web", "", "Yes"))
+	if !p.values().OpenWeb {
+		t.Fatal("not saved")
+	}
+}
+
+func TestTakeEarlier(t *testing.T) {
+	p := newPage(t)
+	p.must(p.click("open-web", "", "Yes"))
+	p.must(p.h.Reset("open-web")) // taken back on purpose
+	old := Earlier{CrashReports: "never", OpenWeb: "on", Appearance: "light", Start: Start{"claude", "gone", "high"}}
+
+	needs := p.needs
+	needs.Engines = func(context.Context) ([]Named, error) { return nil, errors.New("down") }
+	p.h.Connect(needs)
+	if names, err := p.h.TakeEarlier(t.Context(), old); err == nil || !reflect.DeepEqual(names, []string{"Send crash reports", "Appearance"}) {
+		t.Fatalf("%v %v", names, err)
+	}
+	p.h.Connect(p.needs)
+	p.must(p.h.Reset("appearance"))
+	names, err := p.h.TakeEarlier(t.Context(), old)
+	p.must(err)
+	v := p.values()
+	if len(names) != 1 || v.Start != (Start{Engine: "claude"}) || v.CrashReports != "never" || v.OpenWeb || v.Appearance != "system" {
+		t.Fatalf("%v %+v", names, v)
+	}
+	if s, _ := p.find("start"); s.From != FromProject || s.ChangedBy != "Earlier Marshal" {
+		t.Fatalf("%+v", s)
+	}
+	p.must(p.h.Reset("start"))
+	if names, err := p.h.TakeEarlier(t.Context(), old); err != nil || names != nil || p.values().Start != (Start{}) {
+		t.Fatalf("taken twice: %v %v", names, err)
+	}
+}

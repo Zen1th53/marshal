@@ -1,0 +1,5 @@
+{
+  "address": "settings/choices/each",
+  "does": "A setting that has one choice for each engine.",
+  "children": []
+}

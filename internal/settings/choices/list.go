@@ -3,6 +3,8 @@ package choices
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"strings"
 )
 
 // Group is a heading with its settings.
@@ -31,11 +33,11 @@ type Part struct {
 	About   map[string]string // what an option does, by its id; nil when nothing is said
 }
 
-// List returns all settings under their headings. It is usable also when there
-// is an error.
-func (b *Box) List(o Offer, m Menus) (groups []Group, problem error) {
+// List returns the settings of the page under their headings. It is usable also
+// when there is an error.
+func (b *Box) List(o Offered) (groups []Group, problem error) {
 	for _, c := range controls {
-		if c.hidden {
+		if c.hidden || c.later && !o.Shown[c.id] {
 			continue
 		}
 		data, from, err := b.Value(c.id)
@@ -44,14 +46,13 @@ func (b *Box) List(o Offer, m Menus) (groups []Group, problem error) {
 		}
 		s := Setting{ID: c.id, Title: c.title, Why: c.why, Kind: c.kind, Value: data, From: from,
 			Default: bytes.Equal(data, b.first(c)), PerProject: c.perProject && b.project.Put != nil}
-		switch c.id {
-		case Start:
-			start := ReadStart(data)
-			s.Parts, s.Words, s.Note = start.parts(o), start.words(), o.note
-		case Permissions:
-			saved := ReadAllowed(data)
-			s.Parts, s.Words, s.Note = allowedParts(saved, m), allowedWords(saved), m.note
-		case StatusLine: // the father adds its items
+		switch {
+		case c.own != nil:
+			s.Parts, s.Words, s.Note = c.own.draw(data, o)
+			if c.id == Accounts && len(s.Parts) == 0 && s.Note == "" {
+				continue // nobody has two accounts, so there is nothing to choose
+			}
+		case c.id == StatusLine: // the father adds its items
 		default:
 			options := make([]Option, len(c.options))
 			for i, option := range c.options {
@@ -62,6 +63,9 @@ func (b *Box) List(o Offer, m Menus) (groups []Group, problem error) {
 				options[i] = option
 			}
 			s.Parts = []Part{{Options: options}}
+			if c.id == Memory && len(o.remembered) > 0 {
+				s.Parts[0].About = map[string]string{"on": tells(o.remembered)}
+			}
 		}
 		if len(groups) == 0 || groups[len(groups)-1].Heading != c.heading {
 			groups = append(groups, Group{Heading: c.heading})
@@ -72,23 +76,27 @@ func (b *Box) List(o Offer, m Menus) (groups []Group, problem error) {
 	return groups, problem
 }
 
-// Chosen turns the id of an option into the value to keep. For Start and
-// Permissions it asks the engines, so it may take long. For Permissions the value
-// holds one engine only; Keep adds it to the others.
+// tells names the first things that a conversation is told, and counts the rest.
+func tells(titles []string) string {
+	const most = 5
+	if more := len(titles) - most; more > 0 {
+		return strings.Join(titles[:most], ", ") + fmt.Sprintf(" and %d more", more)
+	}
+	return strings.Join(titles, ", ")
+}
+
+// Chosen turns the id of an option into the value for Keep. For a value of its own
+// shape it asks the engines, so it may take long.
 func Chosen(ctx context.Context, a Asked, id, option string) ([]byte, error) {
 	c, _ := find(id)
 	switch {
-	case c.id == Start:
-		s, err := a.Pick(ctx, option)
-		return write(s), err
-	case c.id == Permissions:
-		one, err := a.pickMode(ctx, option)
-		return write(one), err
+	case c.own != nil:
+		return c.own.pick(ctx, a, option)
 	case c.offers(option):
 		return write(option), nil
 	}
 	return nil, refuse("Marshal does not have this choice.")
 }
 
-// Text returns a saved value that is one of the fixed options.
+// Text returns a saved value that is one of the fixed options, or a command.
 func Text(data []byte) string { return text(data) }

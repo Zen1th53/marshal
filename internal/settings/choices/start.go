@@ -7,6 +7,26 @@ import (
 	"strings"
 )
 
+var start = own{
+	first: write(Beginning{}),
+	fits: func(data []byte) bool {
+		var s *Beginning
+		return json.Unmarshal(data, &s) == nil && s != nil
+	},
+	draw: func(data []byte, o Offered) ([]Part, string, string) {
+		s, note := ReadStart(data), o.start.note
+		if o.Off[s.Engine] {
+			note = "The chosen engine is switched off, so Marshal decides."
+		}
+		return s.parts(o.start), s.words(), note
+	},
+	words: func(data []byte) string { return ReadStart(data).words() },
+	pick: func(ctx context.Context, a Asked, option string) ([]byte, error) {
+		s, err := a.on().Pick(ctx, option)
+		return write(s), err
+	},
+}
+
 // Beginning is what a new conversation starts with. "" leaves it to Marshal, or
 // to the engine. The names are kept to be shown when an engine cannot be asked.
 type Beginning struct {
@@ -25,13 +45,6 @@ type Named struct{ ID, Name string }
 type Model struct {
 	ID, Name string
 	Efforts  []Named
-}
-
-// Asked are the functions that name the engines and the models of one of them.
-type Asked struct {
-	Engines func(ctx context.Context) ([]Named, error)
-	Models  func(ctx context.Context, engineID string) ([]Model, error)
-	Modes   func(ctx context.Context, engineID string) ([]Mode, error)
 }
 
 // Offer is what can be chosen, for the engine of one Beginning.
@@ -205,4 +218,41 @@ func name(among []Named, id string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// Closest returns the start that is nearest to a choice of an earlier Marshal, to
+// be saved: without the effort, or the model, that is gone. It is nil when the
+// engine is gone. The error says that the engines could not be asked.
+func (a Asked) Closest(ctx context.Context, engine, model, effort string) ([]byte, error) {
+	if a.Engines == nil {
+		return nil, refuse("The engines could not be listed just now.")
+	}
+	engines, err := a.Engines(ctx)
+	if err != nil {
+		return nil, &Problem{"The engines could not be listed just now.", err}
+	}
+	s := Beginning{Engine: engine}
+	var ok bool
+	if s.EngineName, ok = name(engines, engine); !ok {
+		return nil, nil
+	}
+	if model == "" {
+		return write(s), nil
+	}
+	if a.Models == nil {
+		return nil, refuse("The models could not be listed just now.")
+	}
+	models, err := a.Models(ctx, engine)
+	if err != nil {
+		return nil, &Problem{"The models could not be listed just now.", err}
+	}
+	m, ok := Offer{models: models}.model(model)
+	if !ok {
+		return write(s), nil
+	}
+	s.Model, s.ModelName = m.ID, m.Name
+	if s.EffortName, ok = name(m.Efforts, effort); ok {
+		s.Effort = effort
+	}
+	return write(s), nil
 }
