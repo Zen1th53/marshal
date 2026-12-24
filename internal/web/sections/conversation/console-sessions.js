@@ -46,11 +46,11 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
     for (const el of list.querySelectorAll("button, input")) el.disabled = true;
     let answer = await ask(body);
     if (generation !== mine) return;
-    if (answer.status === "done" && body.action === "resume") {
+    if (answer.status === "done" && ["resume", "copy"].includes(body.action)) {
       close();
       return;
     }
-    if (answer.status === "done" && body.action !== "sessions") {
+    if (answer.status === "done" && !["sessions", "elsewhere"].includes(body.action)) {
       answer = await ask(listed());
       if (generation !== mine) return;
     }
@@ -60,10 +60,10 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
       status.textContent = answer.text || "Could not read conversations.";
       return;
     }
-    const entries = answer.sessions || [];
-    status.textContent = [...(answer.notes || []), ...(entries.length ? [] : [field.value.trim() ? "Nothing found." : "No conversations yet."]),
+    const entries = answer.sessions || [], outside = body.action === "elsewhere" && answer.others;
+    status.textContent = [...(answer.notes || []), ...(entries.length ? [] : [field.value.trim() ? "Nothing found." : outside ? "No such conversations in this folder." : "No conversations yet."]),
       ...(answer.more ? ["Older conversations are not shown."] : [])].join(" ");
-    const fresh = !field.value.trim() && begin?.();
+    const fresh = !outside && !field.value.trim() && begin?.();
     here = entries.find(entry => entry.id === current)?.provider;
     list.replaceChildren(...entries.map(row));
     if (fresh) {
@@ -72,6 +72,8 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
       box.append(words(make("span", "cc-talk-name", "Begin a new conversation"), make("span", "", "The earlier ones stay here.")), press);
       list.append(box);
     }
+    if (answer.others) list.append(outside ? button("Back to Marshal's conversations", () => request(listed())) :
+      button("Show those held without Marshal", () => request({action: "elsewhere"})));
     if (body.target) [...list.children].find(el => el.dataset.id === body.target)?.focus();
   }
 
@@ -95,7 +97,8 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
     if (entry.note) facts.push(make("span", "", entry.note));
     if (entry.excerpt) facts.push(make("span", "", entry.excerpt));
     box.append(words(title, ...facts));
-    if (target !== current) {
+    if (!target) facts[0].textContent += " · It opens only in that engine";
+    if (target && target !== current) {
       // The whole row opens it.
       // One of another engine makes that engine the Marshal in the same press.
       const other = here && entry.provider !== here;
@@ -105,6 +108,7 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
       box.append(open);
     }
     if (entry.pin) box.append(button(entry.pinned ? "Unpin" : "Pin", () => request({action: "pin", target, value: entry.pinned ? "off" : "on"})));
+    if (entry.copy) box.append(button("Copy", () => request({action: "copy", target})));
     if (!entry.readOnly) box.append(
       button("Rename", () => {
         const input = make("input", "cc-input");

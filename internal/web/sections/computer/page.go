@@ -3,6 +3,7 @@ package computer
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -31,7 +32,19 @@ type Reading struct {
 	Disk        *Space // of the project's folder
 	// What is too much for this computer, decided where it is measured.
 	Hot, MemoryLow, DiskLow bool
-	Source                  string // where the figures come from, in a few words
+	// Heat stands for the degrees where the computer does not tell them: "normal",
+	// "raised" or "high"; empty is not known.
+	Heat     string
+	Warnings []Warning // the most urgent first; empty leaves the words to the page
+	Source   string    // where the figures come from, in a few words
+}
+
+// Warning is a thing to tell the user. It holds nothing back.
+type Warning struct {
+	Kind    string // "hot", "memory", "disk" or "load"
+	Reason  string // a few words
+	Reading string // what was measured
+	Advice  string // one sentence
 }
 
 // Space is something that fills up, in bytes.
@@ -72,7 +85,7 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 	go func() {
 		defer p.running.Done()
 		var told time.Time
-		var warned [4]bool
+		var warned string
 		for ctx.Err() == nil {
 			r, err := p.needs.Read(ctx)
 			now := time.Now()
@@ -85,14 +98,14 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 	}()
 }
 
-func (p *Page) keep(r Reading, err error, now time.Time) (warns [4]bool) {
+func (p *Page) keep(r Reading, err error, now time.Time) (warns string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.trouble = ""
 	if err != nil {
 		// An earlier figure must not stand there as if it were true now.
 		p.readings, p.trouble = nil, "This computer could not be measured."
-		return [4]bool{3: true}
+		return "trouble"
 	}
 	if r.At.IsZero() {
 		r.At = now
@@ -101,7 +114,11 @@ func (p *Page) keep(r Reading, err error, now time.Time) (warns [4]bool) {
 	for len(p.readings) > 2 && r.At.Sub(p.readings[1].At) > watched {
 		p.readings = p.readings[1:]
 	}
-	return [4]bool{r.Hot, r.MemoryLow, r.DiskLow}
+	warns = fmt.Sprint(r.Hot, r.MemoryLow, r.DiskLow, r.Heat)
+	for _, w := range r.Warnings {
+		warns += " " + w.Kind
+	}
+	return warns
 }
 
 // rest waits until the next reading is due. Opening the page cuts it short.
@@ -147,7 +164,12 @@ func (p *Page) System() any {
 	r := p.readings[len(p.readings)-1]
 	last := history[len(history)-1]
 	out := fields{"at": last["at"], "cpuPct": last["cpuPct"], "memPct": last["memPct"], "tempC": last["tempC"], "diskPct": r.Disk.percent(),
-		"history": history, "thermalGuard": r.Hot, "lowMemory": r.MemoryLow, "lowDisk": r.DiskLow, "source": r.Source}
+		"history": history, "thermalGuard": r.Hot, "lowMemory": r.MemoryLow, "lowDisk": r.DiskLow, "source": r.Source, "heat": r.Heat}
+	warnings := []fields{}
+	for _, w := range r.Warnings {
+		warnings = append(warnings, fields{"kind": w.Kind, "reason": w.Reason, "reading": w.Reading, "advice": w.Advice})
+	}
+	out["warnings"] = warnings
 	if r.Memory != nil {
 		out["memory"] = fields{"used": r.Memory.Used, "total": r.Memory.Total}
 	}

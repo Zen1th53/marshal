@@ -68,7 +68,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
 		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": effortOptions(m)},
 		"mode":  c.drawMode(t, e),
-		"can":   fields{"stop": true, "steer": c.needs.Steer != nil, "files": true, "find": c.needs.Files != nil},
+		"can":   fields{"stop": true, "steer": c.needs.Steer != nil, "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
 	}
 	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil, "chatBound": true}
 	if t.size > 0 {

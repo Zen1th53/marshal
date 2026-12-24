@@ -269,14 +269,20 @@ func (c *Chat) steer(t *talk, text string) string {
 	if r == nil || kept == "" {
 		return "The reply cannot take more words now. Send them as a message."
 	}
-	if err := c.needs.Steer(kept, text); err != nil {
+	// The reply can tell the words before Steer returns.
+	c.mu.Lock()
+	mine := r.addWords(AddedWords{Text: text}, c.number("part"), true)
+	c.mu.Unlock()
+	err := c.needs.Steer(kept, text)
+	if err != nil {
+		c.mu.Lock()
+		r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b == mine })
+		c.mu.Unlock()
+	}
+	c.changed()
+	if err != nil {
 		return err.Error()
 	}
-	c.mu.Lock()
-	r.settleText()
-	r.blocks = append(r.blocks, &block{id: c.number("part"), kind: "note", state: "complete", text: "You added: " + text})
-	c.mu.Unlock()
-	c.changed()
 	return ""
 }
 

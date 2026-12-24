@@ -96,6 +96,7 @@ type (
 	Known             = sections.Known
 	ComputerNeeds     = sections.ComputerNeeds
 	Reading           = sections.Reading
+	ComputerWarning   = sections.ComputerWarning
 	Space             = sections.Space
 	Browsers          = sections.Browsers
 )

@@ -358,10 +358,12 @@
 }
 .console-thread :is(.ct-nav,.ct-copy):hover { color: var(--ct-text); }
 .console-thread .ct-who .ct-copy { min-height: 28px; margin-left: -10px; font-size: 12px; }
+.console-thread .ct-who .ct-again { display: block; padding-block: 3px; text-align: left; }
+.console-thread .ct-who .ct-again[hidden] { display: none; }
 @media (hover: hover) {
   /* It comes with the pointer or the keyboard. */
-  .console-thread .ct-text .ct-copy { opacity: 0; }
-  .console-thread .ct-text:hover .ct-copy, .console-thread .ct-text .ct-copy:focus-visible { opacity: 1; }
+  .console-thread .ct-text .ct-copy, .console-thread .ct-again { opacity: 0; }
+  .console-thread .ct-text:hover .ct-copy, .console-thread .ct-prompt:hover .ct-again, .console-thread .ct-message .ct-copy:focus-visible { opacity: 1; }
 }
 .console-thread .ct-nav { min-width: 34px; }
 .console-thread .ct-nav:disabled { opacity: .55; cursor: default; }

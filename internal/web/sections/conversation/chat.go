@@ -135,7 +135,7 @@ type turn struct {
 
 type block struct {
 	id       string
-	kind     string // text, tool_use, note, progress
+	kind     string // text, tool_use, note, progress, added
 	state    string
 	text     string
 	tool     string // what tells a tool apart
@@ -147,6 +147,7 @@ type block struct {
 	refused  bool   // it was under way when the user said No
 	command  string // the command in the text of a note
 	question bool   // a kept note with a question
+	own      bool   // words added in this window, which the reply has not told yet
 }
 
 // New begins with an empty conversation.
@@ -177,6 +178,10 @@ func (c *Chat) Begin(changed func()) {
 			c.changed()
 		}()
 	}
+	if c.needs.News != nil {
+		c.running.Add(1)
+		go c.hear(c.needs.News(c.ctx))
+	}
 	c.begin(c.open)
 	c.look()
 	if c.needs.Queue == nil {
@@ -194,6 +199,30 @@ func (c *Chat) Begin(changed func()) {
 	if c.needs.Waiting != nil {
 		c.running.Add(1)
 		go c.askWaits()
+	}
+}
+
+// hear shows the notices that come while the window is open.
+func (c *Chat) hear(news <-chan string) {
+	defer c.running.Done()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case text, more := <-news:
+			if !more {
+				return
+			}
+			c.mu.Lock()
+			fresh := text != "" && !slices.Contains(c.notices, text)
+			if fresh {
+				c.notices = append(c.notices, text)
+			}
+			c.mu.Unlock()
+			if fresh {
+				c.changed()
+			}
+		}
 	}
 }
 
@@ -631,6 +660,10 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			r.settleText()
 			r.blocks = append(r.blocks, &block{id: c.number("part"), kind: "note", state: "complete", text: event.Text})
 		}
+	case Added:
+		if event.Added != nil {
+			r.addWords(*event.Added, c.number("part"), false)
+		}
 	case Finished:
 		r.facts = event.Facts
 		if !event.Facts.Sent.IsZero() {
@@ -662,6 +695,27 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 		c.finish(t, r, state)
 	}
+}
+
+// addWords writes down what the user added to the reply. Words of this window
+// stand there before the reply tells them, and are not written twice.
+func (r *turn) addWords(a AddedWords, id string, own bool) *block {
+	text := strings.TrimSpace(a.Text + with(a.Files))
+	if text == "" {
+		return nil
+	}
+	if !own {
+		for _, b := range r.blocks {
+			if b.own && b.text == text {
+				b.own = false
+				return b
+			}
+		}
+	}
+	r.settleText()
+	b := &block{id: id, kind: "added", state: "complete", text: text, started: time.Now(), own: own}
+	r.blocks = append(r.blocks, b)
+	return b
 }
 
 // settle writes the answer of a question down, unless it stands there already
@@ -1045,6 +1099,8 @@ func (c *Chat) keptTurn(k Turn) *turn {
 			}
 		case p.Note != "":
 			b.kind, b.text = "note", p.Note
+		case p.Added != nil:
+			b.kind, b.text = "added", strings.TrimSpace(p.Added.Text+with(p.Added.Files))
 		case p.Question != nil:
 			b.kind, b.text, b.command, b.question = "note", oneLine(p.Question.Text), commandOf(p.Question.Text), true
 			for _, choice := range p.Question.Choices {

@@ -89,7 +89,8 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
     for (const turn of turns) {
       if (turn.prompt) lines.push("You: " + turn.prompt + (turn.about ? " (about " + turn.about + ")" : ""));
       for (const b of turn.blocks || []) {
-        if (b.kind === "text" && b.text) lines.push("Marshal: " + b.text);
+        if (b.kind === "added") lines.push("You added: " + b.text);
+        else if (b.kind === "text" && b.text) lines.push("Marshal: " + b.text);
         else if (["note", "tool_group", "tool_use"].includes(b.kind)) lines.push(summary(b));
       }
       if (turn.cut) lines.push(turn.cut, ...(turn.advice ? [turn.advice] : []));
@@ -110,8 +111,16 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
       who.append(time);
       // What was pointed at on the map stands with the message that took it along.
       const about = node("span", "ct-about");
+      let of;
+      const back = node("button", "ct-copy ct-again", "Begin anew from here");
+      back.type = "button";
+      back.title = "A new conversation with what was said before this message. This one stays.";
+      back.addEventListener("click", event => { if (!(event?.detail > 1)) createConsoleThread.goBack?.(of.id); });
+      who.append(back);
       return (turn, body) => {
-        label(time, clock(turn.startedAt));
+        of = turn;
+        back.hidden = !!turn.added || !createConsoleThread.goBack;
+        label(time, [turn.added && "added", clock(turn.startedAt)].filter(Boolean).join(" "));
         label(about, turn.about ? "About " + turn.about : "");
         if (turn.about && about.parentNode !== body.parentNode) body.after(about);
         else if (!turn.about) about.remove();

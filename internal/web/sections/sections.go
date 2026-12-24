@@ -28,28 +28,31 @@ import (
 
 // What the conversation needs and speaks, under the names the head passes up.
 type (
-	Message   = conversation.Message
-	File      = conversation.File
-	EventKind = conversation.EventKind
-	Event     = conversation.Event
-	Activity  = conversation.Activity
-	Question  = conversation.Question
-	Choice    = conversation.Choice
-	Facts     = conversation.Facts
-	Summary   = conversation.Summary
-	Found     = conversation.Found
-	Turn      = conversation.Turn
-	Part      = conversation.Part
-	Engine    = conversation.Engine
-	Model     = conversation.Model
-	Effort    = conversation.Effort
-	Mode      = conversation.Mode
-	Project   = conversation.Project
-	Button    = conversation.Button
-	Waiting   = conversation.Waiting
-	Command   = conversation.Command
-	Queue     = conversation.Queue
-	Queued    = conversation.Queued
+	Message    = conversation.Message
+	File       = conversation.File
+	EventKind  = conversation.EventKind
+	Event      = conversation.Event
+	Activity   = conversation.Activity
+	Question   = conversation.Question
+	Choice     = conversation.Choice
+	Facts      = conversation.Facts
+	Summary    = conversation.Summary
+	Found      = conversation.Found
+	Turn       = conversation.Turn
+	Part       = conversation.Part
+	Engine     = conversation.Engine
+	Model      = conversation.Model
+	Effort     = conversation.Effort
+	Mode       = conversation.Mode
+	Project    = conversation.Project
+	Button     = conversation.Button
+	Waiting    = conversation.Waiting
+	Command    = conversation.Command
+	Queue      = conversation.Queue
+	Queued     = conversation.Queued
+	Copied     = conversation.Copied
+	Talk       = conversation.Talk
+	AddedWords = conversation.AddedWords
 )
 
 // The kinds of events.
@@ -68,6 +71,7 @@ const (
 	Note             = conversation.Note
 	ModeChanged      = conversation.ModeChanged
 	CommandsTold     = conversation.CommandsTold
+	Added            = conversation.Added
 )
 
 // The states of an Activity and of a kept Turn.

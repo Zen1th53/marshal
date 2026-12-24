@@ -584,6 +584,9 @@ function createConsoleThread() {
           if (turnsUI && ["note", "tool_group", "tool_use"].includes(block.kind)) {
             const data = past && block.hasOutput ? {...block, earlierTurn: turn.id} : block;
             add(turn, block.id, block.kind, turnsUI.summary(block), block.state, past, data);
+          } else if (block.kind === "added") {
+            // The user's own words, as those that began the turn.
+            add(turn, block.id, "prompt", block.text, "complete", past, {startedAt: block.at, added: true});
           } else if (block.kind === "text" || block.kind === "tool_use") {
             add(turn, block.id, block.kind, block.text, block.state, past, block);
           }

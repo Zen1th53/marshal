@@ -200,6 +200,7 @@
           return conversationPost({request: conversationRequestID(), action: "new"}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
         };
       },
+      told: function (good, text) { feedback(good ? "" : "bad", text); refresh(); },
       redraw: function () { if ($("offline").hidden && frame) updateConsoleConversation(frame); }
     });
     // What waits is next to the box it was written in.
@@ -1063,7 +1064,9 @@
       });
     }
     if (f.conversation) loadConsoleProvider();
-    conversation.update(withDelivery(f));
+    var drawn = withDelivery(f);
+    createConsoleThread.goBack = consoleDelivery && f.act && f.conversation?.facts?.can?.copy ? turn => consoleDelivery.goBack(turn) : null;
+    conversation.update(drawn);
   }
 
   function updateConsoleArchitecture(f, display) {
@@ -1789,7 +1792,7 @@
     box.querySelector("span").textContent = told.join(" ");
     box.querySelector("button").onclick = function () {
       box.hidden = true;
-      conversationPost({request: conversationRequestID(), action: "noticed"}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
+      conversationPost({request: conversationRequestID(), action: "noticed", value: String(told.length)}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
     };
     box.hidden = !told.length;
   }

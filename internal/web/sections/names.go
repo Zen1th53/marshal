@@ -108,6 +108,7 @@ type (
 	Known             = team.Known
 	ComputerNeeds     = computer.Needs
 	Reading           = computer.Reading
+	ComputerWarning   = computer.Warning
 	Space             = computer.Space
 )
 

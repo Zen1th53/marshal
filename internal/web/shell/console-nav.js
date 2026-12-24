@@ -88,6 +88,7 @@ export function marks(frame) {
   if (low.length) out.limits = {warn: true, text: Math.min(...low.map(w => w.leftPct)) + "%", words: "one engine has little left"};
   const s = f.system || {};
   if (s.thermalGuard || s.lowMemory || s.lowDisk) out.host = {warn: true, words: s.lowDisk ? "little disk space left" : s.lowMemory ? "little memory is free" : "this computer is hot"};
+  else if (s.warnings?.length) out.host = {warn: true, words: s.warnings[0].reason || "this computer is loaded"};
   return out;
 }
 
