@@ -535,7 +535,7 @@ func (p *Page) answer(q request) any {
 	p.mu.Unlock()
 	if err := p.needs.AnswerJob(real, asked.ID, q.Choice); err != nil {
 		p.mu.Lock()
-		j.say(false)
+		j.unsaid()
 		p.mu.Unlock()
 		return refused(err)
 	}

@@ -104,9 +104,11 @@ export function mountConsoleView(slot, board) {
   const ofEngines = one => (one.parts || []).some(p => p.title === "Engine");
   // The engines that no choice offers: they cannot be used yet, or nobody knows.
   function missing() {
-    const named = new Set((state?.groups || []).flatMap(g => g.settings || []).filter(ofEngines).flatMap(one => one.parts).flatMap(p => p.options.map(o => o.name)));
-    const unknown = w => ({name: engineName(w.provider), line: "Nobody knows yet whether it can be used here.", act: team.check ? {name: w.checking ? "Looking…" : "Check it again", action: "check", off: !!w.checking} : null});
-    const all = offline ? [] : workers.map(w => [w.provider, lacking(w, team) || (named.has(engineName(w.provider)) ? null : unknown(w))]).filter(([, lack]) => lack);
+    const options = (state?.groups || []).flatMap(g => g.settings || []).filter(ofEngines).flatMap(one => one.parts).flatMap(p => p.options.map(o => o.name));
+    // The choice can name it longer, such as "Claude Code".
+    const named = name => options.some(o => o === name || o.startsWith(name + " "));
+    const unknown = w => ({name: engineName(w.provider), line: w.installed ? "Installed. Its first use shows whether it is signed in." : "Nobody knows yet whether it can be used here.", act: team.check ? {name: w.checking ? "Looking…" : "Check it again", action: "check", off: !!w.checking} : null});
+    const all = offline ? [] : workers.map(w => [w.provider, lacking(w, team) || (named(engineName(w.provider)) ? null : unknown(w))]).filter(([, lack]) => lack);
     if (!all.length) return null;
     const list = make("ul", "cs-missing", null, {"aria-label": "Engines that cannot be used yet"});
     for (const [engine, {name, line, act}] of all) {

@@ -110,15 +110,19 @@ func (a Activity) key() string {
 	return a.Title
 }
 
-// say keeps whether the user refused what was asked.
+// say keeps whether the user refused what was asked. A step that was refused stays
+// so, whatever the user says to a later question.
 func (j *job) say(no bool) {
-	j.no, j.refused = no, nil
+	j.no = no
 	for _, s := range j.steps {
 		if no && s.State == "started" {
 			j.refused = append(j.refused, s.key())
 		}
 	}
 }
+
+// unsaid takes that back: the answer did not arrive.
+func (j *job) unsaid() { j.no, j.refused = false, nil }
 
 func (j *job) step(a Activity) {
 	for i, s := range j.steps {

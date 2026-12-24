@@ -217,13 +217,13 @@ func TestEveryEngineIsNamed(t *testing.T) {
 	c := newBrowser(t)
 	c.section("settings", "console-settings.js")
 	c.run(`page.update({places: {team: {can: {signin: true}}, settings: {ready: true, can: {set: true}, groups: [{heading: "Work", settings: [
-	    {id: "start", title: "New conversations start with", kind: "choose", default: true, parts: [{title: "Engine", options: [{id: "", name: "Marshal decides", chosen: false}, {id: "codex", name: "Codex", chosen: true}]}, {title: "Model", options: [{id: "luna", name: "6 Luna", chosen: true}]}]}]}]}},
+	    {id: "start", title: "New conversations start with", kind: "choose", default: true, parts: [{title: "Engine", options: [{id: "", name: "Marshal decides", chosen: false}, {id: "codex", name: "Codex", chosen: true}, {id: "claude-2", name: "Other Code", chosen: false}]}, {title: "Model", options: [{id: "luna", name: "6 Luna", chosen: true}]}]}]}]}},
 	  settings: {engines: {codex: {model: {options: [{id: "luna"}]}}}},
 	  workers: [{provider: "codex", installed: true, signedIn: true, reason: "At its limit", facts: {signIn: "signed in"}}, {provider: "claude", installed: true, facts: {signIn: "not signed in"}, ways: [{id: "a", name: "Sign in with Claude"}]},
-	    {provider: "agy", installed: false, reason: "", button: {title: "Get Antigravity", address: "https://example.org/agy"}, facts: {}}, {provider: "opencode", facts: {signIn: "unknown"}}]}, view)`)
+	    {provider: "agy", installed: false, reason: "", button: {title: "Get Antigravity", address: "https://example.org/agy"}, facts: {}}, {provider: "opencode", facts: {signIn: "unknown"}}, {provider: "Other", installed: true, facts: {signIn: "unknown"}}, {provider: "Next", installed: true, facts: {signIn: "unknown"}}]}, view)`)
 	c.says(`slot.querySelectorAll('[data-setting="start"] .cs-missing li').map(n => n.textContent).join("|")`,
-		"ClaudeYou are not signed in to Claude.Sign in with Claude|AntigravityAntigravity is not installed on this computer.Get Antigravity|OpenCodeNobody knows yet")
-	if got := c.says(`slot.querySelector(".cs-missing").children.length`); got != "3" {
+		"ClaudeYou are not signed in to Claude.Sign in with Claude|AntigravityAntigravity is not installed on this computer.Get Antigravity|OpenCodeNobody knows yet", "NextInstalled. Its first use shows")
+	if got := c.says(`slot.querySelector(".cs-missing").children.length`); got != "4" {
 		t.Errorf("%s engines are called missing", got)
 	}
 	c.run(`press(slot, "Sign in with Claude: Claude")`)
@@ -370,4 +370,76 @@ func TestWorkerAsks(t *testing.T) {
 	events <- web.WorkEvent{Kind: web.WorkActivityStep, Job: "r1", Activity: web.WorkActivity{ID: "1", State: "failed"}}
 	p.shows("places.work.jobs.0.steps.0.state", "declined")
 	close(events)
+}
+
+// A Yes to a later question does not make a refused step a failed one.
+func TestLaterYesKeepsTheNo(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	events := told(&needs)
+	jobs := make(chan web.WorkEvent)
+	needs.Work.Runs = func() ([]web.Run, error) { return nil, nil }
+	needs.Work.Build = func(context.Context, web.Task, web.WorkWith) <-chan web.WorkEvent { return jobs }
+	needs.Work.AnswerJob = func(string, string, string) error { return nil }
+	_, p := openWith(t, needs)
+	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
+	p.act(p.now(f), "say", map[string]any{"action": "say", "text": "Do both"})
+	events <- step("a", "Change a.go", web.ActivityStarted)
+	question := func(card string) frame {
+		return p.until("the next question", func(f frame) bool { return f.Decision != nil && f.Decision.Revision != card })
+	}
+	events <- wants("1", "Codex wants to change a.go.")
+	f = question("")
+	p.choose(f, "ask:1")
+	events <- step("b", "Change b.go", web.ActivityStarted)
+	events <- wants("2", "Codex wants to change b.go.")
+	p.choose(question(f.Decision.Revision), "ask:0")
+	events <- step("a", "", web.ActivityFailed)
+	events <- step("b", "", web.ActivityFailed)
+	p.until("both ends", func(f frame) bool {
+		return state(f, "Change a.go") == "declined" && state(f, "Change b.go") == "failed"
+	})
+	events <- web.Event{Kind: web.Finished}
+
+	p.shows("places.work.can.build", true)
+	p.says(p.do("work", "build", fields{"text": "Change it"}), "done")
+	work := func(id, title, state string) {
+		jobs <- web.WorkEvent{Kind: web.WorkActivityStep, Job: "r1", Activity: web.WorkActivity{ID: id, Title: title, State: state}}
+	}
+	work("a", "Change a.go", "started")
+	for _, choice := range []string{"n", "y"} {
+		if choice == "y" {
+			work("b", "Change b.go", "started")
+		}
+		jobs <- web.WorkEvent{Kind: web.WorkAsked, Job: "r1", Question: web.WorkQuestion{ID: choice, Text: "May it, " + choice + "?", Choices: []web.WorkChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "Refuse", No: true}}}}
+		job := at(p.shows("places.work.jobs.0.question.text", "May it, "+choice+"?"), "places.work.jobs.0")
+		p.says(p.do("work", "answer", fields{"id": at(job, "id"), "question": at(job, "question.id"), "choice": choice}), "done")
+	}
+	work("a", "", "failed")
+	work("b", "", "failed")
+	board := p.shows("places.work.jobs.0.steps.1.state", "failed")
+	if got := at(board, "places.work.jobs.0.steps.0.state"); got != "declined" {
+		t.Errorf("the refused step of the worker is %v", got)
+	}
+	close(jobs)
+}
+
+// An account that gets its address later is one account, and its limits are seen.
+func TestAccountGetsItsName(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	var asked atomic.Int32
+	needs.Limits.Limits = func(context.Context) ([]web.Account, error) {
+		if asked.Add(1) == 1 {
+			return []web.Account{{Engine: "claude", Name: "Claude Code", InUse: true, Why: "It was not asked yet."}, {Engine: "codex", Name: "Codex"}}, nil
+		}
+		return []web.Account{{Engine: "claude", Name: "abc…@example.org", InUse: true, Spans: []web.LimitSpan{{Name: "5h limit", Used: 20, Length: 5 * time.Hour}}}}, nil
+	}
+	_, p := openWith(t, needs)
+	p.shows("limits.0.label", "Claude Code")
+	p.says(p.do("limits", "refresh", fields{}), "done")
+	board := p.shows("console.status.limits.full", "5h 20% used")
+	if all, _ := at(board, "limits").([]any); len(all) != 2 {
+		t.Errorf("the accounts are %v", all)
+	}
 }

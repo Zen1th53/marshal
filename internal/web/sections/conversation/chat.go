@@ -602,7 +602,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			// The answer did not arrive: the question is open again.
 			if t.was != nil && t.was.ID == event.Question.ID {
 				t.asked = t.was
-				r.no(false)
+				r.unanswered()
 				c.noteAnswer(t.was, Choice{})
 				r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.kind == "note" && b.asked == event.Question.ID })
 			}
@@ -670,17 +670,28 @@ func (r *turn) settle(q Question, id string) {
 				return
 			}
 		}
-		r.no(choice.No)
+		r.answeredWith(choice)
 		r.blocks = append(r.blocks, &block{id: id, kind: "note", state: "complete", text: text, asked: q.ID, command: commandOf(q.Text)})
 	}
 }
 
-// no keeps that the user refused something, and which steps were under way then:
-// one of them that does not get done has not failed.
-func (r *turn) no(refused bool) {
-	r.refused = refused
+// answeredWith keeps whether the user refused something, and which steps were under
+// way then: one of them that does not get done has not failed, whatever the user
+// says to a later question.
+func (r *turn) answeredWith(choice Choice) {
+	r.refused = choice.No
 	for _, b := range r.blocks {
-		b.refused = refused && b.kind == "tool_use" && (b.state == "running" || b.refused)
+		if choice.No && b.kind == "tool_use" && b.state == "running" {
+			b.refused = true
+		}
+	}
+}
+
+// unanswered takes that back: the answer did not arrive.
+func (r *turn) unanswered() {
+	r.refused = false
+	for _, b := range r.blocks {
+		b.refused = false
 	}
 }
 
@@ -808,7 +819,7 @@ func (c *Chat) answer(card, value, words string) string {
 	note := &block{id: c.number("part"), kind: "note", state: "complete", text: said, asked: asked.ID, command: commandOf(asked.Text)}
 	if r != nil {
 		r.blocks = append(r.blocks, note)
-		r.no(choice.No)
+		r.answeredWith(choice)
 	}
 	c.mu.Unlock()
 	if words != "" {
@@ -820,7 +831,7 @@ func (c *Chat) answer(card, value, words string) string {
 		c.mu.Lock()
 		if r != nil {
 			r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b == note })
-			r.no(false)
+			r.unanswered()
 		}
 		c.mu.Unlock()
 		c.changed()

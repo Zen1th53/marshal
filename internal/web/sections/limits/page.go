@@ -75,6 +75,15 @@ func (p *Page) take(accounts []Account, err error, now time.Time) {
 	if err != nil {
 		p.trouble = strings.ReplaceAll(err.Error(), "\n", " ")
 	}
+	if err == nil {
+		// An account that an engine does not name any more is gone, or has another
+		// name now, such as its address after the sign-in was read.
+		p.accounts = slices.DeleteFunc(p.accounts, func(old Account) bool {
+			of := func(a Account) bool { return a.Engine == old.Engine }
+			same := func(a Account) bool { return of(a) && a.Name == old.Name }
+			return slices.ContainsFunc(accounts, of) && !slices.ContainsFunc(accounts, same)
+		})
+	}
 	for _, a := range accounts {
 		if a.Read.IsZero() {
 			a.Read = now
