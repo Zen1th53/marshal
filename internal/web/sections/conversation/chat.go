@@ -40,7 +40,12 @@ type Chat struct {
 	pictures map[string]File
 	answers  map[string]*settled
 	order    []string
+	pointed  *pointed // what goes with the next message
+	ended    func()   // called after every reply
 }
+
+// pointed is a place on the map that the next message is about.
+type pointed struct{ name, text string }
 
 // talk is one conversation in the page. Its page id stays the same from the
 // first word on; the kept one is known only when the reply begins.
@@ -76,6 +81,8 @@ type turn struct {
 	cancel   context.CancelFunc
 	stopping bool
 	refused  bool // the user said No, and nothing has followed yet
+	followed bool // another window sent the message
+	live     bool // it was still running when it was read
 }
 
 type block struct {
@@ -84,6 +91,7 @@ type block struct {
 	state   string
 	text    string
 	tool    string // what tells a tool apart
+	asked   string // the question that a note answers
 	started time.Time
 	took    time.Duration
 }
@@ -93,7 +101,7 @@ func New(needs Needs) *Chat {
 	ctx, end := context.WithCancel(context.Background())
 	c := &Chat{needs: needs, ctx: ctx, end: end,
 		replying: map[*talk]bool{}, pictures: map[string]File{}, answers: map[string]*settled{}}
-	c.open = c.fresh()
+	c.open = &talk{page: c.number("chat")}
 	return c
 }
 
@@ -104,7 +112,37 @@ func (c *Chat) Begin(changed func()) {
 	if project, err := c.needs.Project(); err == nil {
 		c.project = project
 	}
+	c.begin(c.open)
 	c.look()
+}
+
+// AfterReply names what is called when a reply has ended. Call it before Begin.
+func (c *Chat) AfterReply(f func()) { c.ended = f }
+
+// About keeps what the user pointed at for the next message: its name for the
+// page and its text for the engine. An empty text takes it back.
+func (c *Chat) About(name, text string) {
+	c.mu.Lock()
+	c.pointed = nil
+	if text != "" {
+		c.pointed = &pointed{name: name, text: text}
+	}
+	c.mu.Unlock()
+	c.changed()
+}
+
+// Leads is the engine, the model and the effort of the open conversation.
+func (c *Chat) Leads() (engine, model, effort string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.settled(c.open)
+}
+
+// Engines are the engines that are known now.
+func (c *Chat) Engines() []Engine {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.engines)
 }
 
 // Close stops every reply and waits for its end.
@@ -124,15 +162,38 @@ func (c *Chat) number(of string) string {
 	return of + "-" + strconv.Itoa(c.next)
 }
 
-// fresh is a conversation without a word. It goes on with the engine and the
-// model of the one before it.
+// fresh is a conversation without a word. Without Start it goes on with the
+// engine and the model of the one before it. It asks outside, so it is called
+// without mu.
 func (c *Chat) fresh() *talk {
+	c.mu.Lock()
 	t := &talk{page: c.number("chat")}
-	if c.open != nil {
+	if c.needs.Start == nil {
 		t.engine, t.model, t.effort = c.open.engine, c.open.model, c.open.effort
 		t.chosen, t.leveled = c.open.chosen, c.open.leveled
 	}
+	c.mu.Unlock()
+	c.begin(t)
 	return t
+}
+
+// begin gives a new conversation what it starts with.
+func (c *Chat) begin(t *talk) {
+	if c.needs.Start == nil {
+		return
+	}
+	engine, model, effort := c.needs.Start()
+	c.mu.Lock()
+	t.engine, t.model, t.effort = engine, model, effort
+	t.chosen, t.leveled = model != "", effort != ""
+	c.mu.Unlock()
+}
+
+// settled is what a message of t goes out with. It needs mu.
+func (c *Chat) settled(t *talk) (engine, model, effort string) {
+	e := c.engineOf(t)
+	m := modelOf(e, t.model)
+	return e.ID, m.ID, effortOf(m, t.effort)
 }
 
 // look asks for the engines beside the page, which can take a while.
@@ -226,19 +287,22 @@ func (c *Chat) send(t *talk, text string, attached []File) string {
 	if t.running() != nil {
 		return "The reply is not finished yet. Wait for its end or stop it, then send this."
 	}
-	e := c.engineOf(t)
-	message := Message{Conversation: t.kept, Text: text, Files: attached, Engine: e.ID, Model: t.model}
-	if t.leveled {
-		message.Effort = effortOf(modelOf(e, t.model), t.effort)
+	// From its first message on a conversation keeps what it was sent with, also
+	// when the leading engine or a default changes later.
+	t.engine, t.model, t.effort = c.settled(t)
+	message := Message{Conversation: t.kept, Text: text, Files: attached, Engine: t.engine, Model: t.model, Effort: t.effort}
+	if c.pointed != nil {
+		message.About, c.pointed = c.pointed.text, nil
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
 	now := time.Now()
-	r := &turn{id: c.number("turn"), prompt: text, engine: e.ID, model: modelOf(e, t.model).ID,
+	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model,
 		state: "running", started: now, cancel: cancel, blocks: attachedNote(attached)}
 	t.turns = append(t.turns, r)
 	c.replying[t] = true
 	c.running.Add(1)
-	go c.follow(ctx, t, r, message)
+	events := func() <-chan Event { return c.needs.Send(ctx, message) }
+	go c.follow(ctx, t, r, events)
 	c.changed()
 	return ""
 }
@@ -256,10 +320,10 @@ func attachedNote(attached []File) []*block {
 }
 
 // follow reads a reply to its end, whatever page is open meanwhile.
-func (c *Chat) follow(ctx context.Context, t *talk, r *turn, message Message) {
+func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-chan Event) {
 	defer c.running.Done()
 	defer r.cancel()
-	for event := range c.needs.Send(ctx, message) {
+	for event := range events() {
 		c.mu.Lock()
 		if event.Conversation != "" {
 			t.kept = event.Conversation
@@ -280,6 +344,9 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, message Message) {
 	delete(c.replying, t)
 	c.mu.Unlock()
 	c.changed()
+	if c.ended != nil {
+		c.ended()
+	}
 }
 
 // take adds one event to the turn. It needs mu.
@@ -322,7 +389,26 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 	case Asked:
 		r.dropProgress()
 		r.settleText()
+		if event.Question.Answer != "" {
+			if t.asked != nil && t.asked.ID == event.Question.ID {
+				t.asked = nil
+			}
+			r.settle(event.Question, c.number("part"))
+			return
+		}
 		t.asked = &question{Question: event.Question, card: c.number("ask")}
+	case Answered:
+		if t.asked != nil && t.asked.ID == event.Question.ID {
+			q := t.asked.Question
+			q.Answer = event.Question.Answer
+			t.asked = nil
+			r.settle(q, c.number("part"))
+		}
+	case Note:
+		if event.Text != "" {
+			r.settleText()
+			r.blocks = append(r.blocks, &block{id: c.number("part"), kind: "note", state: "complete", text: event.Text})
+		}
 	case Finished:
 		r.facts = event.Facts
 		if !event.Facts.Sent.IsZero() {
@@ -347,6 +433,24 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			state = "interrupted"
 		}
 		c.finish(t, r, state)
+	}
+}
+
+// settle writes the answer of a question down, unless it stands there already
+// because it was given in this window.
+func (r *turn) settle(q Question, id string) {
+	for _, choice := range q.Choices {
+		if choice.ID != q.Answer {
+			continue
+		}
+		text := answered(q, choice)
+		for _, b := range r.blocks {
+			if b.kind == "note" && b.asked == q.ID && b.text == text {
+				return
+			}
+		}
+		r.refused = choice.No
+		r.blocks = append(r.blocks, &block{id: id, kind: "note", state: "complete", text: text, asked: q.ID})
 	}
 }
 
@@ -445,7 +549,7 @@ func (c *Chat) answer(card, value string) string {
 	r := t.running()
 	// The reply can go on before Answer returns, and the answer stands before
 	// what follows it.
-	note := &block{id: c.number("part"), kind: "note", state: "complete", text: answered(asked.Question, choice)}
+	note := &block{id: c.number("part"), kind: "note", state: "complete", text: answered(asked.Question, choice), asked: asked.ID}
 	if r != nil {
 		r.blocks = append(r.blocks, note)
 		r.refused = choice.No
@@ -501,23 +605,67 @@ func (c *Chat) resume(id string) string {
 		}
 	}
 	c.mu.Unlock()
-	kept, err := c.needs.Open(id)
+	t, err := c.read(id)
 	if err != nil {
 		return err.Error()
 	}
+	if last := t.last(); last != nil && last.live && c.needs.Follow != nil {
+		ctx, cancel := context.WithCancel(c.ctx)
+		events, runs := c.needs.Follow(ctx, id)
+		if runs {
+			c.join(ctx, cancel, t, last, events)
+			return ""
+		}
+		cancel()
+		// It ended a moment ago, and is kept now.
+		if t, err = c.read(id); err != nil {
+			return err.Error()
+		}
+	}
 	c.mu.Lock()
-	t := c.fresh()
-	t.kept = id
+	c.open = t
+	c.mu.Unlock()
+	c.changed()
+	return ""
+}
+
+// read makes the page's own form of a kept conversation.
+func (c *Chat) read(id string) (*talk, error) {
+	kept, err := c.needs.Open(id)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &talk{page: c.number("chat"), kept: id}
 	for _, k := range kept {
 		t.turns = append(t.turns, c.keptTurn(k))
 		t.engine, t.model, t.effort = k.Engine, k.Model, k.Effort
 		t.chosen, t.leveled = k.Model != "", k.Effort != ""
 		t.fill(k.Facts)
 	}
+	return t, nil
+}
+
+func (t *talk) last() *turn {
+	if len(t.turns) == 0 {
+		return nil
+	}
+	return t.turns[len(t.turns)-1]
+}
+
+// join shows a reply that another window started. The stream tells it from its
+// beginning, so what was kept of it makes room.
+func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *turn, events <-chan Event) {
+	c.mu.Lock()
+	r.state, r.cut, r.live, r.finished, r.cancel, r.followed = "running", "", false, time.Time{}, cancel, true
+	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
+	c.replying[t] = true
 	c.open = t
+	c.running.Add(1)
+	go c.follow(ctx, t, r, func() <-chan Event { return events })
 	c.mu.Unlock()
 	c.changed()
-	return ""
 }
 
 func (c *Chat) keptTurn(k Turn) *turn {
@@ -530,7 +678,7 @@ func (c *Chat) keptTurn(k Turn) *turn {
 	case TurnStopped:
 		r.state, r.cut = "interrupted", "Stopped by you"
 	case TurnRunning:
-		r.state, r.cut = "interrupted", "Cut off before its end"
+		r.state, r.cut, r.live, r.finished = "interrupted", "Cut off before its end", true, time.Time{}
 	case TurnFailed:
 		r.state = "failed"
 		if k.Button.opens() {
@@ -547,6 +695,8 @@ func (c *Chat) keptTurn(k Turn) *turn {
 			} else if p.Activity.State == ActivityStarted {
 				b.state = "interrupted"
 			}
+		case p.Note != "":
+			b.kind, b.text = "note", p.Note
 		case p.Question != nil:
 			b.kind, b.text = "note", p.Question.Text
 			for _, choice := range p.Question.Choices {

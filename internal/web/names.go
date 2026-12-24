@@ -1,0 +1,109 @@
+package web
+
+import "github.com/Zen1th53/marshal/internal/web/sections"
+
+// What the sections beside the conversation need and speak.
+type (
+	ConversationNeeds = sections.ConversationNeeds
+	SettingsNeeds     = sections.SettingsNeeds
+	Look              = sections.Look
+	SettingGroup      = sections.SettingGroup
+	Setting           = sections.Setting
+	SettingPart       = sections.SettingPart
+	SettingOption     = sections.SettingOption
+	SettingItem       = sections.SettingItem
+	WorkNeeds         = sections.WorkNeeds
+	WorkWith          = sections.WorkWith
+	WorkFile          = sections.WorkFile
+	Function          = sections.Function
+	Preparable        = sections.Preparable
+	Task              = sections.Task
+	WorkEvent         = sections.WorkEvent
+	WorkActivity      = sections.WorkActivity
+	WorkQuestion      = sections.WorkQuestion
+	WorkChoice        = sections.WorkChoice
+	WorkButton        = sections.WorkButton
+	Run               = sections.Run
+	Review            = sections.Review
+	WorkFinding       = sections.WorkFinding
+	Diff              = sections.Diff
+	Changed           = sections.Changed
+	WorkLine          = sections.WorkLine
+	Delivery          = sections.Delivery
+	MapNeeds          = sections.MapNeeds
+	IndexLine         = sections.IndexLine
+	MapLook           = sections.MapLook
+	Drawing           = sections.Drawing
+	MapBox            = sections.MapBox
+	MapLine           = sections.MapLine
+	MapArea           = sections.MapArea
+	MapRevision       = sections.MapRevision
+	MapEvent          = sections.MapEvent
+	MapActivity       = sections.MapActivity
+	MapQuestion       = sections.MapQuestion
+	MapChoice         = sections.MapChoice
+	MapButton         = sections.MapButton
+	Selection         = sections.Selection
+	Pointed           = sections.Pointed
+	MapReport         = sections.MapReport
+	MapFinding        = sections.MapFinding
+	MapAnswer         = sections.MapAnswer
+	MapPlace          = sections.MapPlace
+	MemoryNeeds       = sections.MemoryNeeds
+	Memory            = sections.Memory
+	Candidate         = sections.Candidate
+	MemoryChoice      = sections.MemoryChoice
+	InstallNeeds      = sections.InstallNeeds
+	Check             = sections.Check
+	InstallButton     = sections.InstallButton
+	Update            = sections.Update
+	UpdateLine        = sections.UpdateLine
+	Report            = sections.Report
+	Field             = sections.Field
+	CrashQuestion     = sections.CrashQuestion
+	InstallChoice     = sections.InstallChoice
+	Outcome           = sections.Outcome
+	LogsNeeds         = sections.LogsNeeds
+	LogLine           = sections.LogLine
+)
+
+// The kinds and states of these sections.
+const (
+	SettingChoose    = sections.SettingChoose
+	SettingOnOff     = sections.SettingOnOff
+	SettingItems     = sections.SettingItems
+	WorkTextPiece    = sections.WorkTextPiece
+	WorkThinking     = sections.WorkThinking
+	WorkActivityStep = sections.WorkActivityStep
+	WorkAsked        = sections.WorkAsked
+	WorkProgress     = sections.WorkProgress
+	WorkFinished     = sections.WorkFinished
+	WorkFailed       = sections.WorkFailed
+	RunRunning       = sections.RunRunning
+	RunFinished      = sections.RunFinished
+	RunStopped       = sections.RunStopped
+	RunFailed        = sections.RunFailed
+	RunAccepted      = sections.RunAccepted
+	RunDeclined      = sections.RunDeclined
+	MapTextPiece     = sections.MapTextPiece
+	MapThinking      = sections.MapThinking
+	MapActivityStep  = sections.MapActivityStep
+	MapAsked         = sections.MapAsked
+	MapProgress      = sections.MapProgress
+	MapFinished      = sections.MapFinished
+	MapFailed        = sections.MapFailed
+	SelectPart       = sections.SelectPart
+	SelectLine       = sections.SelectLine
+	SelectArea       = sections.SelectArea
+	MemoryDecision   = sections.MemoryDecision
+	MemoryFact       = sections.MemoryFact
+	MemoryPreference = sections.MemoryPreference
+	MemoryWarning    = sections.MemoryWarning
+)
+
+// ErrNoMap says that nobody has drawn a map yet, ErrMapChanged that the user chose
+// on an earlier revision. Return them, also wrapped, from the needs of the map.
+var (
+	ErrNoMap      = sections.ErrNoMap
+	ErrMapChanged = sections.ErrMapChanged
+)

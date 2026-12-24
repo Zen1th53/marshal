@@ -242,7 +242,12 @@ func (p *page) until(what string, ok func(frame) bool) frame {
 
 func open(t *testing.T, o *outside) (*web.Window, *page) {
 	t.Helper()
-	w, err := web.New().Serve(0, o.needs())
+	return openWith(t, o.needs())
+}
+
+func openWith(t *testing.T, needs web.Needs) (*web.Window, *page) {
+	t.Helper()
+	w, err := web.New().Serve(0, needs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,14 +400,16 @@ func TestOnlyItsOwnPage(t *testing.T) {
 		change       func(*http.Request)
 		want         int
 	}{
-		"another host":    {"GET", "/api/board", func(q *http.Request) { q.Host = "marshal.example" }, 421},
-		"no session":      {"GET", "/api/board", func(q *http.Request) { q.Header.Del("Authorization") }, 401},
-		"another origin":  {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Origin", "http://127.0.0.1:1") }, 403},
-		"another site":    {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Sec-Fetch-Site", "cross-site") }, 403},
-		"a form":          {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Content-Type", "text/plain") }, 415},
-		"a link as token": {"POST", "/api/session", nil, 410},
-		"no architecture": {"GET", "/api/architecture", nil, 204},
-		"no memories":     {"GET", "/api/memory?view=active", nil, 200},
+		"another host":                {"GET", "/api/board", func(q *http.Request) { q.Host = "marshal.example" }, 421},
+		"no session":                  {"GET", "/api/board", func(q *http.Request) { q.Header.Del("Authorization") }, 401},
+		"another origin":              {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Origin", "http://127.0.0.1:1") }, 403},
+		"another site":                {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Sec-Fetch-Site", "cross-site") }, 403},
+		"a form":                      {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Content-Type", "text/plain") }, 415},
+		"a link as token":             {"POST", "/api/session", nil, 410},
+		"no architecture":             {"GET", "/api/architecture", nil, 204},
+		"no memories":                 {"GET", "/api/places/memory?find=", nil, 200},
+		"a press from another origin": {"POST", "/api/do", func(q *http.Request) { q.Header.Set("Origin", "http://127.0.0.1:1") }, 403},
+		"a press without a session":   {"POST", "/api/do", func(q *http.Request) { q.Header.Del("Authorization") }, 401},
 	} {
 		if code, _ := p.ask(c.method, c.path, "application/json", string(say), c.change); code != c.want {
 			t.Errorf("%s: %d, not %d", name, code, c.want)

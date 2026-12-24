@@ -42,6 +42,8 @@ const (
 	Progress         = sections.Progress
 	FailedWithButton = sections.FailedWithButton
 	ContextFigure    = sections.ContextFigure
+	Answered         = sections.Answered
+	Note             = sections.Note
 )
 
 // The states of an Activity and of a kept Turn.
@@ -65,8 +67,7 @@ type Window struct {
 // Serve starts the Web window on 127.0.0.1. Port 0 takes a free one. It opens no
 // browser: the caller opens the address that Link returns.
 func (h *Head) Serve(port int, needs Needs) (*Window, error) {
-	if needs.Send == nil || needs.Answer == nil || needs.Stop == nil || needs.Conversations == nil || needs.Open == nil ||
-		needs.Find == nil || needs.Rename == nil || needs.Delete == nil || needs.Engines == nil || needs.Project == nil {
+	if !needs.Complete() {
 		return nil, errors.New("the Web page is not connected to everything it needs")
 	}
 	pages := sections.New(needs)
@@ -89,6 +90,7 @@ func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 		Talk:    pages.Talk,
 		Picture: pages.Picture,
 		Read:    pages.Read,
+		Do:      pages.Do,
 	})
 	if err != nil {
 		pages.Close()

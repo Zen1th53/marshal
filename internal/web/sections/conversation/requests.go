@@ -107,10 +107,11 @@ func (c *Chat) carryOut(part string, q request) reply {
 		return outcome(c.resume(q.Target))
 	case "conversation new":
 		c.mu.Lock()
-		if len(c.open.turns) > 0 {
-			c.open = c.fresh()
-		}
+		used := len(c.open.turns) > 0
 		c.mu.Unlock()
+		if used {
+			c.show(c.fresh())
+		}
 		c.changed()
 		return done()
 	case "conversation rename":
@@ -137,6 +138,9 @@ func (c *Chat) carryOut(part string, q request) reply {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		return reply{Status: "done", Place: map[string]any{"folder": c.project.Folder}}
+	case "provider unpoint":
+		c.About("", "")
+		return done()
 	case "provider send":
 		attached := make([]File, 0, len(q.Pictures))
 		c.mu.Lock()
@@ -222,12 +226,19 @@ func (c *Chat) remove(id string) reply {
 		return refused(err.Error())
 	}
 	c.mu.Lock()
-	if c.open.kept == id {
-		c.open = c.fresh()
-	}
+	gone := c.open.kept == id
 	c.mu.Unlock()
+	if gone {
+		c.show(c.fresh())
+	}
 	c.changed()
 	return done()
+}
+
+func (c *Chat) show(t *talk) {
+	c.mu.Lock()
+	c.open = t
+	c.mu.Unlock()
 }
 
 // earlier returns the turns before the oldest one the page shows.

@@ -87,9 +87,23 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	if len(t.turns) == 0 && c.trouble != "" {
 		thread["note"] = c.trouble
 	}
-	console := fields{"mode": "manual", "run": run, "status": fields{}}
+	status := fields{}
+	if t.size > 0 {
+		status["contextPct"] = min(100, t.used*100/t.size)
+	}
+	if last := t.last(); last != nil && !last.started.IsZero() {
+		turn := fields{"startedAt": stamp(last.started)}
+		if r == nil && !last.finished.IsZero() {
+			turn["endedAt"] = stamp(last.finished)
+		}
+		status["turn"] = turn
+	}
+	console := fields{"mode": "manual", "run": run, "status": status}
 	if attention != nil {
 		console["attention"] = attention
+	}
+	if c.pointed != nil {
+		facts["about"] = c.pointed.name
 	}
 	return fields{
 		"act":          fields{"card": card, "tokens": tokens, "sayMax": sayMax},

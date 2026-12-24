@@ -1,0 +1,285 @@
+package report
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+)
+
+// Needs is what the first use, the update and the reports need from outside.
+// Each may be nil: then that part is not offered.
+type Needs struct {
+	Version func() string
+	// FirstUse says what is there and what is missing on this computer.
+	FirstUse func(ctx context.Context) []Check
+	// ChooseFolder carries out the button of a check that has a Step.
+	ChooseFolder func(ctx context.Context, step string) error
+
+	LookForUpdate func(ctx context.Context) Update
+	// InstallUpdate ends with one line that is Done or Failed.
+	InstallUpdate func(ctx context.Context, version string) <-chan UpdateLine
+
+	// PrepareReport shows what would be sent. Only SendReport sends it.
+	PrepareReport func(words string) (Prepared, error)
+	SendReport    func(ctx context.Context, id string) Outcome
+
+	// Crashed asks about an earlier crash, or says what became of its report, or
+	// neither. It may take seconds, and is asked again after an answer.
+	Crashed     func(ctx context.Context) (*CrashQuestion, *Outcome)
+	AnswerCrash func(ctx context.Context, question, choice string) Outcome
+}
+
+// Check is one thing Marshal needs.
+type Check struct {
+	Name     string `json:"name"`
+	Ready    bool   `json:"ready"`
+	Sentence string `json:"sentence"` // what is missing
+	Button   Button `json:"button"`   // helps when it is not ready
+}
+
+// Button is the one press that helps. Web opens an address, Step is something
+// that Marshal does itself; one of them is set. Without a Label there is none.
+type Button struct {
+	Label string `json:"label"`
+	Web   string `json:"web"`
+	Step  string `json:"step"`
+}
+
+// Update says whether there is a newer Marshal.
+type Update struct {
+	Newer    bool   `json:"newer"`
+	Version  string `json:"version"`
+	Page     string `json:"page"` // the page of the release
+	Sentence string `json:"sentence"`
+	Failed   bool   `json:"failed"` // it could not be found out
+}
+
+// UpdateLine is one line of an update that is being put in place.
+type UpdateLine struct {
+	Line   string `json:"line"`
+	Done   bool   `json:"done"`
+	Failed bool   `json:"failed"`
+}
+
+// Prepared is a report as it would be sent.
+type Prepared struct {
+	ID     string  `json:"id"`
+	Fields []Field `json:"fields"`
+	Button string  `json:"button"` // the words on the button that sends it
+}
+
+// Field is one line of a report.
+type Field struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// CrashQuestion asks whether the report of a crash may be sent.
+type CrashQuestion struct {
+	ID       string   `json:"id"`
+	Sentence string   `json:"sentence"`
+	Fields   []Field  `json:"fields"`
+	Choices  []Choice `json:"choices"`
+}
+
+// Choice is one answer.
+type Choice struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// Outcome is what became of a report.
+type Outcome struct {
+	Sentence string `json:"sentence"`
+	Sent     bool   `json:"sent"`
+	File     string `json:"file"` // where it was written, or ""
+}
+
+// Page keeps what is known of all this.
+type Page struct {
+	needs   Needs
+	ctx     context.Context
+	changed func()
+	running sync.WaitGroup
+
+	mu                sync.Mutex
+	version           string
+	checks            []Check
+	checked, checking bool
+	update            *Update
+	looking           bool
+	installing        bool
+	line              *UpdateLine
+	question          *CrashQuestion
+	outcome           *Outcome // of a crash report
+}
+
+// New makes the page.
+func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}} }
+
+// Begin looks at the computer and for earlier crashes, beside the page.
+func (p *Page) Begin(ctx context.Context, changed func()) {
+	p.ctx, p.changed = ctx, changed
+	if p.needs.Version != nil {
+		p.version = p.needs.Version()
+	}
+	p.check()
+	p.crashed()
+}
+
+// Wait returns when nothing of the page runs any more.
+func (p *Page) Wait() { p.running.Wait() }
+
+// beside runs f beside the page and draws again when it has ended. on says
+// whether it runs already; two of a kind never do.
+func (p *Page) beside(on *bool, f func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if on != nil && *on || p.ctx.Err() != nil {
+		return
+	}
+	if on != nil {
+		*on = true
+	}
+	p.running.Add(1)
+	go func() {
+		defer p.running.Done()
+		f()
+		if on != nil {
+			p.mu.Lock()
+			*on = false
+			p.mu.Unlock()
+		}
+		p.changed()
+	}()
+}
+
+func (p *Page) check() {
+	if p.needs.FirstUse == nil {
+		return
+	}
+	p.beside(&p.checking, func() {
+		checks := p.needs.FirstUse(p.ctx)
+		p.mu.Lock()
+		p.checks, p.checked = checks, true
+		p.mu.Unlock()
+	})
+}
+
+func (p *Page) crashed() {
+	if p.needs.Crashed == nil {
+		return
+	}
+	p.beside(nil, func() {
+		question, outcome := p.needs.Crashed(p.ctx)
+		p.mu.Lock()
+		p.question = question
+		if outcome != nil {
+			p.outcome = outcome
+		}
+		p.mu.Unlock()
+	})
+}
+
+func (p *Page) lookForUpdate() {
+	p.beside(&p.looking, func() {
+		update := p.needs.LookForUpdate(p.ctx)
+		p.mu.Lock()
+		p.update = &update
+		p.mu.Unlock()
+	})
+}
+
+func (p *Page) install(version string) {
+	p.beside(&p.installing, func() {
+		for line := range p.needs.InstallUpdate(p.ctx, version) {
+			p.mu.Lock()
+			p.line = &line
+			p.mu.Unlock()
+			p.changed()
+		}
+	})
+}
+
+// Frame is what the page draws.
+func (p *Page) Frame() any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := p.needs
+	return map[string]any{
+		"version": p.version, "checks": append([]Check{}, p.checks...), "checked": p.checked, "checking": p.checking,
+		"update": p.update, "looking": p.looking, "installing": p.installing, "line": p.line,
+		"question": p.question, "outcome": p.outcome,
+		"can": map[string]bool{"look": n.LookForUpdate != nil, "install": n.InstallUpdate != nil,
+			"report": n.PrepareReport != nil && n.SendReport != nil, "answer": n.AnswerCrash != nil, "step": n.ChooseFolder != nil},
+	}
+}
+
+// Read has nothing more to tell than the frame.
+func (p *Page) Read(func(string) string) any { return nil }
+
+// Do carries out one press.
+func (p *Page) Do(action string, body json.RawMessage) any {
+	var q struct {
+		ID     string `json:"id"`
+		Choice string `json:"choice"`
+		Words  string `json:"words"`
+	}
+	if json.Unmarshal(body, &q) != nil {
+		return refused(errors.New("The request could not be read."))
+	}
+	n := p.needs
+	switch {
+	case action == "check" && n.FirstUse != nil:
+		p.check()
+	case action == "step" && n.ChooseFolder != nil:
+		if err := n.ChooseFolder(p.ctx, q.ID); err != nil {
+			return refused(err)
+		}
+		p.check()
+	case action == "look" && n.LookForUpdate != nil:
+		p.lookForUpdate()
+	case action == "install" && n.InstallUpdate != nil:
+		p.mu.Lock()
+		offered := p.update != nil && p.update.Newer
+		version := ""
+		if offered {
+			version = p.update.Version
+		}
+		p.mu.Unlock()
+		if !offered {
+			return refused(errors.New("Look for a newer version first."))
+		}
+		p.install(version)
+	case action == "prepare" && n.PrepareReport != nil:
+		report, err := n.PrepareReport(q.Words)
+		if err != nil {
+			return refused(err)
+		}
+		return map[string]any{"status": "done", "report": report}
+	case action == "send" && n.SendReport != nil:
+		return map[string]any{"status": "done", "outcome": n.SendReport(p.ctx, q.ID)}
+	case action == "crash" && n.AnswerCrash != nil:
+		p.mu.Lock()
+		open := p.question != nil && p.question.ID == q.ID
+		if open {
+			p.question = nil
+		}
+		p.mu.Unlock()
+		if !open {
+			return refused(errors.New("This question is already settled."))
+		}
+		outcome := n.AnswerCrash(p.ctx, q.ID, q.Choice)
+		p.mu.Lock()
+		p.outcome = &outcome
+		p.mu.Unlock()
+		p.crashed()
+	default:
+		return refused(errors.New("This is not offered here."))
+	}
+	p.changed()
+	return map[string]any{"status": "done"}
+}
+
+func refused(err error) any { return map[string]any{"status": "refused", "text": err.Error()} }

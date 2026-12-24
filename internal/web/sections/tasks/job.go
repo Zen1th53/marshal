@@ -1,0 +1,134 @@
+package tasks
+
+import (
+	"context"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	textShown  = 4000 // characters of what an engine writes, the last ones
+	stepsShown = 12
+	jobsKept   = 12
+)
+
+// job is a plan, a build or a review while it runs, and its end.
+type job struct {
+	id       string
+	kind     string // "plan", "build" or "review"
+	title    string
+	with     With
+	real     string // the Job of its events
+	task     string // the planned task that it builds
+	run      string // the run that it builds or reviews
+	state    string // "running", "done", "stopped" or "failed"
+	text     string
+	thinking bool
+	progress string
+	steps    []Activity
+	question *Question
+	card     string
+	failure  string
+	button   Button
+	started  time.Time
+	ended    time.Time
+	stopping bool
+	cancel   context.CancelFunc
+}
+
+// take adds one event. The page's mu is held.
+func (j *job) take(e Event, card string) {
+	if e.Job != "" {
+		j.real = e.Job
+		if j.kind == "build" {
+			j.run = e.Job
+		}
+	}
+	if j.state != "running" {
+		return
+	}
+	if e.Kind != Progress {
+		j.progress = ""
+	}
+	switch e.Kind {
+	case TextPiece:
+		j.text += e.Text
+		if n := len(j.text) - 4*textShown; n > 0 {
+			j.text = strings.ToValidUTF8(j.text[n:], "")
+		}
+	case Thinking:
+		j.thinking = e.On
+	case Progress:
+		j.progress = e.Text
+	case ActivityStep:
+		j.step(e.Activity)
+	case Asked:
+		q := e.Question
+		j.question, j.card = &q, card
+	case Finished:
+		if e.Stopped {
+			j.end("stopped")
+		} else {
+			j.end("done")
+		}
+	case Failed:
+		j.failure = e.Text
+		if at, err := url.Parse(e.Button.Address); err == nil && (at.Scheme == "https" || at.Scheme == "http") && at.Host != "" {
+			j.button = e.Button
+		}
+		j.end("failed")
+	}
+}
+
+func (j *job) step(a Activity) {
+	for i, s := range j.steps {
+		if a.ID != "" && s.ID == a.ID || a.ID == "" && s.Title == a.Title && s.State == "started" {
+			if a.Title == "" {
+				a.Title = s.Title
+			}
+			j.steps[i] = a
+			return
+		}
+	}
+	j.steps = append(j.steps, a)
+	if len(j.steps) > stepsShown {
+		j.steps = j.steps[len(j.steps)-stepsShown:]
+	}
+}
+
+func (j *job) end(state string) {
+	j.state, j.ended = state, time.Now()
+	j.thinking, j.question, j.progress = false, nil, ""
+	for i := range j.steps {
+		if j.steps[i].State == "started" {
+			j.steps[i].State = "done"
+			if state != "done" {
+				j.steps[i].State = "failed"
+			}
+		}
+	}
+}
+
+func (j *job) draw() map[string]any {
+	text := []rune(j.text)
+	if len(text) > textShown {
+		text = text[len(text)-textShown:]
+	}
+	steps := []map[string]any{}
+	for _, s := range j.steps {
+		steps = append(steps, map[string]any{"title": s.Title, "state": s.State})
+	}
+	out := map[string]any{
+		"id": j.id, "kind": j.kind, "title": j.title, "run": j.run, "task": j.task, "state": j.state,
+		"engine": j.with.Engine, "model": j.with.Model, "text": string(text), "thinking": j.thinking,
+		"progress": j.progress, "steps": steps, "failure": j.failure, "button": j.button, "started": j.started,
+	}
+	if !j.ended.IsZero() {
+		out["ended"] = j.ended
+	}
+	if j.question != nil {
+		out["question"] = map[string]any{"id": j.card, "text": j.question.Text, "choices": j.question.Choices}
+	}
+	return out
+}

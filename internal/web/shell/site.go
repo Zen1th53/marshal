@@ -4,6 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"path"
 	"strings"
 )
@@ -31,7 +32,9 @@ type Site struct {
 	Picture func(kind, name string, body []byte) any
 	// Read answers the pages that are read on their own. A nil value means
 	// that there is nothing yet; found is false for an unknown path.
-	Read func(path string) (value any, found bool)
+	Read func(path string, query url.Values) (value any, found bool)
+	// Do carries out one press in a section: the request as the page sent it.
+	Do func(body []byte) any
 }
 
 // Reply is the answer to a pressed button.

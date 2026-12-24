@@ -5,7 +5,8 @@ import (
 	"time"
 )
 
-// Needs is what the Web window needs from outside. Every function must be set.
+// Needs is what the Web window needs from outside. Every function must be set,
+// except those that say what happens without them.
 // The text of an error and of a failed event is shown to the user as it is, so
 // it is one plain sentence.
 type Needs struct {
@@ -31,12 +32,23 @@ type Needs struct {
 	Engines func(context.Context) ([]Engine, error)
 	// Project tells what the frame shows of the open project.
 	Project func() (Project, error)
+
+	// Start tells what a new conversation starts with. An empty value leaves it
+	// to the first engine, or to the engine's own default. It is asked for every
+	// new conversation and answers at once. Nil is like three empty values.
+	Start func() (engine, model, effort string)
+	// Follow gives the running reply of a conversation from its beginning, and
+	// then as it goes on. It is false when none runs. The end of the context ends
+	// the following and not the reply. Nil: a reply that another window started is
+	// shown as far as it was kept.
+	Follow func(ctx context.Context, conversation string) (<-chan Event, bool)
 }
 
 // Message is what the user says to the Marshal.
 type Message struct {
 	Conversation string // empty begins a new conversation
 	Text         string
+	About        string // what the user pointed at on the map; for the engine, not to be shown as typed
 	Files        []File
 	Engine       string // empty when no engine is known yet
 	Model        string // empty is the engine's own default
@@ -67,6 +79,11 @@ const (
 	// ContextFigure tells during a reply how full the conversation is:
 	// Facts.ContextUsed and Facts.ContextSize. Finished tells it as well.
 	ContextFigure EventKind = "context"
+	// Answered tells that a question was answered, here or in another window:
+	// Question.ID and Question.Answer. Asked again with an Answer means the same.
+	Answered EventKind = "answered"
+	// Note is a sentence about the reply that stays with it. Text.
+	Note EventKind = "note"
 	// FailedWithButton is Failed with one Button that helps.
 	FailedWithButton EventKind = "failed-button"
 )
@@ -174,6 +191,7 @@ type Part struct {
 	Text     string
 	Activity *Activity
 	Question *Question
+	Note     string // a sentence of Marshal about the reply
 }
 
 // Engine is one engine in the model window. The page draws "claude", "codex",
