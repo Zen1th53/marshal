@@ -42,7 +42,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			return relay(r.take(ctx, conversation.Message{
 				Conversation: m.Conversation, Text: m.Text, About: m.About,
 				Files:  convert(m.Files, func(f web.File) conversation.File { return conversation.File{Path: f.Path, Name: f.Name} }),
-				Engine: fromWebEngineID(m.Engine), Model: m.Model, Effort: m.Effort,
+				Engine: fromWebEngineID(m.Engine), Model: m.Model, Effort: m.Effort, PermissionMode: m.Mode,
 			}), toWebEvent)
 		},
 		Answer: r.conversation.Answer,
@@ -57,6 +57,14 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		Start: func() (engine, model, effort string) {
 			start := r.start()
 			return toWebEngineID(start.Engine), start.Model, start.Effort
+		},
+		StartModes: func() map[string]string {
+			now, _ := r.settings.Values() // with an error none is known, and a message then says so
+			modes := map[string]string{}
+			for engine, mode := range now.Permissions {
+				modes[toWebEngineID(engine)] = mode
+			}
+			return modes
 		},
 		Conversations: func() ([]web.Summary, error) {
 			all, err := r.conversations()
@@ -108,6 +116,8 @@ func toWebEngine(o offer) web.Engine {
 	return web.Engine{ID: toWebEngineID(o.engine.Name), Model: o.models.Usual, Models: convert(o.models.List, func(m engines.Model) web.Model {
 		return web.Model{ID: m.ID, Name: m.Name, Meaning: m.About, Effort: m.UsualEffort,
 			Efforts: convert(m.Efforts, func(e engines.Effort) web.Effort { return web.Effort{ID: e.ID, Name: e.Name} })}
+	}), Modes: convert(o.engine.Modes.List, func(m engines.Mode) web.Mode {
+		return web.Mode{ID: m.ID, Name: m.Name, About: m.About, Start: m.ID == o.engine.Modes.Usual}
 	})}
 }
 
@@ -123,6 +133,7 @@ var (
 		conversation.Finished:      web.Finished,
 		conversation.Failed:        web.Failed,
 		conversation.Progress:      web.Progress,
+		conversation.ModeChanged:   web.ModeChanged,
 	}
 	toWebActivityState = map[conversation.ActivityState]string{
 		conversation.ActivityStarted: web.ActivityStarted,
@@ -139,7 +150,7 @@ var (
 
 func toWebEvent(e conversation.Event) web.Event {
 	out := web.Event{
-		Kind: toWebKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On,
+		Kind: toWebKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On, Mode: e.PermissionMode,
 		Activity: toWebActivity(e.Activity), Question: toWebQuestion(e.Question),
 		Facts: toWebFacts(e.Facts), Stopped: e.Stopped,
 	}
@@ -177,7 +188,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 	return web.Turn{
 		ID: t.ID, Text: t.Text,
 		Files:  convert(t.Files, func(f conversation.File) web.File { return web.File{Path: f.Path, Name: f.Name} }),
-		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort,
+		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: append(convert(t.Notes, func(note string) web.Part { return web.Part{Note: note} }), convert(t.Reply, toWebPart)...),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts),
 	}

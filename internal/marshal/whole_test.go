@@ -38,15 +38,42 @@ func next[A any](t *testing.T, from <-chan A) A {
 	}
 }
 
+// option is the ID of an option on the Settings page.
+func (f frame) option(t *testing.T, setting, name string) string {
+	t.Helper()
+	id := f.find(setting, name)
+	if id == "" {
+		t.Fatalf("Settings has no %q under %q", name, setting)
+	}
+	return id
+}
+
+func (f frame) has(setting, name string) bool { return f.find(setting, name) != "" }
+
+func (f frame) find(setting, name string) string {
+	for _, g := range f.Places.Settings.Groups {
+		for _, s := range g.Settings {
+			for _, part := range s.Parts {
+				for _, o := range part.Options {
+					if s.ID == setting && o.Name == name {
+						return o.ID
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func startPage(t *testing.T, r *root) (*page, frame) {
 	t.Helper()
 	p := visit(t, r)
 	return p, p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
 }
 
-// "Ask first", chosen on the page, holds for the next session of the engine, also
-// in a conversation that is open already.
-func TestAskFirstReachesTheEngine(t *testing.T) {
+// Settings has seven controls. The permission mode chosen there is for new
+// conversations: the engines of the functions and of the map start in their own.
+func TestStartModeIsForConversations(t *testing.T) {
 	folder := t.TempDir()
 	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -54,50 +81,33 @@ func TestAskFirstReachesTheEngine(t *testing.T) {
 	r, engine := begin(t, folder, t.TempDir())
 	defer r.close()
 	p, f := startPage(t, r)
-	p.say(f, "Begin")
-	f = p.until("the reply", ended(1))
-	if o := next(t, engine.opened); o.AskFirst {
-		t.Fatal("it asks although nobody chose that")
-	}
 	var controls []string
-	free, ask := "", ""
 	for _, g := range f.Places.Settings.Groups {
 		for _, s := range g.Settings {
 			controls = append(controls, s.ID)
-			for _, part := range s.Parts {
-				for _, o := range part.Options {
-					switch {
-					case s.ID == "file-changes" && o.Chosen:
-						free = o.Name
-					case s.ID == "file-changes":
-						ask = o.ID
-					}
-				}
-			}
 		}
 	}
-	if len(controls) != 7 || free != "Free" || ask == "" {
-		t.Fatalf("not the seven controls: %q, %q is chosen", controls, free)
+	if len(controls) != 7 || !slices.Contains(controls, "permissions") {
+		t.Fatalf("not the seven controls: %q", controls)
 	}
-	p.do("settings", "set", map[string]any{"id": "file-changes", "option": ask})
-	p.say(f, "Go on")
-	f = p.until("the second reply", ended(2))
-	if o := next(t, engine.opened); !o.AskFirst || o.Engine != "claude" {
-		t.Fatalf("the engine does not have to ask: %+v", o)
+	p.do("settings", "set", map[string]any{"id": "permissions", "option": f.option(t, "permissions", "Edits")})
+	p.say(f, "Begin")
+	f = p.until("the reply", ended(1))
+	if o := next(t, engine.opened); o.Mode != "edits" || o.Engine != "claude" {
+		t.Fatalf("not the mode of the settings: %+v", o)
 	}
-	// So it is for the sessions of the functions and of the map.
 	planned := r.needsOfTerminal(nil).Work.Plan(t.Context(), "Make a button", nil, terminal.Choice{})
 	for last := range planned {
 		if last.Kind == 0 || last.Job == "" {
 			t.Fatalf("not an event of a job: %+v", last)
 		}
 	}
-	if o := next(t, engine.opened); !o.AskFirst || o.Engine != "claude" {
-		t.Fatalf("a plan's engine does not have to ask: %+v", o)
+	if o := next(t, engine.opened); o.Mode != "" || o.Engine != "claude" {
+		t.Fatalf("not a plan's engine in its own mode: %+v", o)
 	}
 	p.do("map", "create", map[string]any{"words": "Three parts"})
-	if o := next(t, engine.opened); !o.AskFirst || o.Folder != r.opened.Folder {
-		t.Fatalf("the map's engine does not have to ask: %+v", o)
+	if o := next(t, engine.opened); o.Mode != "" || o.Folder != r.opened.Folder {
+		t.Fatalf("not the map's engine in its own mode: %+v", o)
 	}
 	p.do("map", "stop", map[string]any{})
 

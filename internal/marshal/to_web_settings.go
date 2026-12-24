@@ -35,7 +35,7 @@ func toWebSetting(s settings.Setting) web.Setting {
 		ID: s.ID, Title: s.Title, Why: s.Why, Kind: toWebSettingKind[s.Kind], Words: s.Words, Default: s.Default,
 		From: string(s.From), PerProject: s.PerProject, Note: s.Note,
 		Parts: convert(s.Parts, func(p settings.Part) web.SettingPart {
-			return web.SettingPart{Title: p.Title, Options: convert(p.Options, func(o settings.Option) web.SettingOption { return web.SettingOption(o) })}
+			return web.SettingPart{Title: p.Title, About: p.About, Options: convert(p.Options, func(o settings.Option) web.SettingOption { return web.SettingOption(o) })}
 		}),
 		Items: convert(s.Items, func(i settings.Item) web.SettingItem { return web.SettingItem(i) }),
 	}

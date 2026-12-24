@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -20,12 +21,9 @@ func (r *root) needsOfConversation() conversation.Needs {
 		Store:  r.storeOfConversation(),
 		Start: func() conversation.EngineChoice {
 			start := r.startOrLeading()
-			choice := conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort, FileChanges: conversation.ChangesFree}
-			if r.askFirst() {
-				choice.FileChanges = conversation.ChangesAskFirst
-			}
-			return choice
+			return conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort}
 		},
+		StartMode: r.startMode,
 		Known: func() string {
 			known, _ := r.memory.ForNewSession(3000) // the text is good also with an error
 			return known
@@ -36,38 +34,50 @@ func (r *root) needsOfConversation() conversation.Needs {
 func (r *root) engineOfConversation() conversation.Engine {
 	return conversation.Engine{
 		OpenTelling: func(ctx context.Context, c conversation.EngineChoice, say func(line string)) (conversation.Session, error) {
+			t := newTalk()
 			s, failure := r.engines.OpenTelling(ctx, engines.Order{
 				Engine: c.Engine, Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort,
-				Tools: r.toolServers(c.Conversation), AskFirst: c.FileChanges == conversation.ChangesAskFirst,
+				Tools: r.toolServers(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake,
 			}, say)
 			if failure != nil {
 				return nil, &conversation.Failure{Text: failure.Text, Button: toButton(failure.Button)}
 			}
-			return s, nil
+			t.session = s
+			t.knows(cmp.Or(c.PermissionMode, r.engines.Modes(s).Now))
+			return t, nil
+		},
+		SetMode: func(ctx context.Context, s conversation.Session, mode string) error {
+			t := s.(*talk)
+			if _, failure := r.engines.SetMode(ctx, t.session, mode); failure != nil {
+				return &conversation.Failure{Text: failure.Text, Button: toButton(failure.Button)}
+			}
+			t.knows(mode) // when the engine took another one, the reply tells it
+			return nil
 		},
 		Notes: func(s conversation.Session) []string {
-			notes := r.engines.Notes(s.(engines.Session))
+			notes := r.engines.Notes(s.(*talk).session)
 			for _, sentence := range notes {
 				r.note("engine", sentence)
 			}
 			return notes
 		},
-		Alive: func(s conversation.Session) bool { return r.engines.Alive(s.(engines.Session)) },
+		Alive: func(s conversation.Session) bool { return r.engines.Alive(s.(*talk).session) },
 		Send: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) <-chan conversation.Event {
-			return relay(r.engines.Send(ctx, s.(engines.Session), engines.Message{
+			t := s.(*talk)
+			return r.withModes(t, r.engines.Send(ctx, t.session, engines.Message{
 				Text:    m.Text,
 				Files:   convert(m.Files, func(f conversation.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} }),
 				Context: true,
-			}), fromEngine)
+			}))
 		},
 		Answer: func(s conversation.Session, question, choice string) error {
-			return failed(r.engines.Answer(s.(engines.Session), question, choice))
+			return failed(r.engines.Answer(s.(*talk).session, question, choice))
 		},
 		Cancel: func(s conversation.Session) error {
-			r.engines.Cancel(s.(engines.Session))
+			r.engines.Cancel(s.(*talk).session)
 			return nil
 		},
-		Close: func(s conversation.Session) { _ = r.engines.Close(s.(engines.Session)) },
+		Close: func(s conversation.Session) { _ = r.engines.Close(s.(*talk).session) },
 	}
 }
 

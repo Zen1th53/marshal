@@ -33,7 +33,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 		Engine: work.Engine{
 			OpenTelling: func(ctx context.Context, folder string, c work.EngineChoice, say func(line string)) (work.Session, error) {
 				s, failure := r.engines.OpenTelling(ctx, engines.Order{
-					Engine: c.Engine, Folder: folder, Model: c.Model, Effort: c.Effort, AskFirst: r.askFirst(),
+					Engine: c.Engine, Folder: folder, Model: c.Model, Effort: c.Effort,
 				}, say)
 				if failure != nil {
 					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button)}

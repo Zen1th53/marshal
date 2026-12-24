@@ -3,12 +3,14 @@ package marshal
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,10 +30,25 @@ type playedEngine struct {
 	answers chan string
 	order   engines.Order // the last one
 	stopped bool
+	mode    atomic.Value // the permission mode it is in
 }
 
 func (p *playedEngine) Engines() []engines.Engine {
-	return []engines.Engine{{Name: "codex", Title: "Codex"}, {Name: "claude", Title: "Claude Code", Found: true, Leads: true}}
+	return []engines.Engine{{Name: "codex", Title: "Codex"}, {Name: "claude", Title: "Claude Code", Found: true, Leads: true, Modes: playedModes("")}}
+}
+
+func playedModes(now string) engines.Modes {
+	return engines.Modes{Usual: "asks", Now: now, Told: true, List: []engines.Mode{
+		{ID: "asks", Name: "Asks", About: "Asks each time"}, {ID: "edits", Name: "Edits", About: "Edits files"}, {ID: "plans", Name: "Plans"}}}
+}
+
+func (p *playedEngine) Modes(engines.Session) engines.Modes {
+	return playedModes(p.mode.Load().(string))
+}
+
+func (p *playedEngine) SetMode(_ context.Context, _ engines.Session, mode string) (engines.Modes, *engines.Failure) {
+	p.mode.Store(mode)
+	return playedModes(mode), nil
 }
 
 func (p *playedEngine) Models(_ context.Context, engine string) (engines.Models, *engines.Failure) {
@@ -45,6 +62,7 @@ func (p *playedEngine) Models(_ context.Context, engine string) (engines.Models,
 func (p *playedEngine) Open(_ context.Context, o engines.Order) (engines.Session, *engines.Failure) {
 	p.opened <- o
 	p.order = o
+	p.mode.Store(cmp.Or(o.Mode, "asks"))
 	return "session-1", nil
 }
 
@@ -153,6 +171,8 @@ type frame struct {
 				Settings []struct {
 					ID    string
 					Parts []struct {
+						Title   string
+						About   map[string]string
 						Options []struct {
 							ID, Name string
 							Chosen   bool
@@ -189,6 +209,10 @@ type frame struct {
 		ID    string
 		Facts struct {
 			Model struct{ Current string }
+			Mode  struct {
+				Current string
+				Options []struct{ ID, Name, Meaning string }
+			}
 		}
 	}
 }
@@ -424,6 +448,25 @@ func TestTerminalGoesOnInItsConversation(t *testing.T) {
 	if o := <-engine.opened; o.Model != "opus" || o.Effort != "high" {
 		t.Fatalf("not the choice: %+v", o)
 	}
+	// A permission mode goes to the open session. What the engine changes between two
+	// messages is told with the next reply and stays with the conversation.
+	send(terminal.Message{Text: "Go on", Conversation: id, Engine: "claude", Permission: "edits"})
+	if now := engine.mode.Load(); now != "edits" || len(engine.opened) != 0 {
+		t.Fatalf("the open session is in %v, %d were opened", now, len(engine.opened))
+	}
+	engine.mode.Store("plans")
+	var told []string
+	for e := range needs.Send(ctx, terminal.Message{Text: "Go on", Conversation: id}) {
+		if e.Kind == terminal.PermissionChanged {
+			told = append(told, e.Permission)
+		}
+	}
+	if len(told) != 1 || told[0] != "plans" || len(list[0].Permissions) != 3 || list[0].UsualPermission != "asks" {
+		t.Fatalf("not the engine's modes: %q %+v", told, list[0])
+	}
+	if past, err := needs.OpenConversation(ctx, id); err != nil || past[len(past)-2].Choice.Permission != "plans" {
+		t.Fatalf("the mode is not kept: %+v %v", past, err)
+	}
 	send(terminal.Message{Text: "Another matter"})
 	all, err := needs.Conversations(ctx, "")
 	found, err2 := needs.Conversations(ctx, "go on")
@@ -431,7 +474,7 @@ func TestTerminalGoesOnInItsConversation(t *testing.T) {
 		t.Fatalf("not the conversations: %+v %+v %v %v", all, found, err, err2)
 	}
 	past, err := needs.OpenConversation(ctx, found[0].ID)
-	if err != nil || len(past) != 4 || past[2].Text != "Go on" || len(past[3].Pieces) != 2 || past[3].Pieces[1].Text != "All done." || past[2].Choice.Effort != "high" {
+	if err != nil || len(past) != 8 || past[2].Text != "Go on" || len(past[3].Pieces) != 2 || past[3].Pieces[1].Text != "All done." || past[2].Choice.Effort != "high" {
 		t.Fatalf("not the earlier conversation: %+v %v", past, err)
 	}
 	// The first reply has everything in the order it came, with the answer.

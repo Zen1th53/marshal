@@ -22,7 +22,7 @@ func (r *root) openMap() (*architecture.Project, error) {
 func (r *root) converse(ctx context.Context, text string) (<-chan architecture.Event, func(question, choice string) error) {
 	start := r.startOrLeading()
 	s, failure := r.engines.Open(ctx, engines.Order{
-		Engine: start.Engine, Folder: r.opened.Folder, Model: start.Model, Effort: start.Effort, AskFirst: r.askFirst(),
+		Engine: start.Engine, Folder: r.opened.Folder, Model: start.Model, Effort: start.Effort,
 	})
 	if failure != nil {
 		out := make(chan architecture.Event, 1)

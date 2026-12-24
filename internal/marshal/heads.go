@@ -34,6 +34,8 @@ type engineBranch interface {
 	OpenTelling(ctx context.Context, o engines.Order, say func(line string)) (engines.Session, *engines.Failure)
 	Alive(s engines.Session) bool
 	Notes(s engines.Session) []string
+	Modes(s engines.Session) engines.Modes
+	SetMode(ctx context.Context, s engines.Session, mode string) (engines.Modes, *engines.Failure)
 	Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event
 	Answer(s engines.Session, question, choice string) *engines.Failure
 	Cancel(s engines.Session)

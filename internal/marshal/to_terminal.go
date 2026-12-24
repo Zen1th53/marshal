@@ -23,7 +23,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			return relay(r.take(ctx, conversation.Message{
 				Conversation: m.Conversation, Text: m.Text,
 				Files:  convert(m.Files, func(f terminal.File) conversation.File { return conversation.File{Path: f.Path, Name: f.Name} }),
-				Engine: m.Engine, Model: m.Model, Effort: m.Effort,
+				Engine: m.Engine, Model: m.Model, Effort: m.Effort, PermissionMode: m.Permission,
 			}), toTerminalEvent)
 		},
 		ProgressInReply: true,
@@ -71,7 +71,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			if start := r.start(); err == nil && all[0].engine.Name == start.Engine {
 				choice = terminal.Choice{EngineID: start.Engine, ModelID: start.Model, Effort: start.Effort}
 			}
-			return convert(all, toTerminalEngine), choice, err
+			return convert(all, r.toTerminalEngine), choice, err
 		},
 		Project: func(context.Context) terminal.Project {
 			return terminal.Project{Name: r.opened.Name, Folder: r.opened.Folder}
@@ -120,11 +120,18 @@ func limitWords(all []engines.Limit) string {
 	}), " · ")
 }
 
-func toTerminalEngine(o offer) terminal.Engine {
-	return terminal.Engine{ID: o.engine.Name, Name: o.engine.Title, Usual: o.models.Usual, Models: convert(o.models.List, func(m engines.Model) terminal.Model {
+func (r *root) toTerminalEngine(o offer) terminal.Engine {
+	usual, err := r.startMode(o.engine.Name)
+	if usual == "" && err == nil { // with an error it is not known, and a message then says so
+		usual = o.engine.Modes.Usual
+	}
+	out := terminal.Engine{ID: o.engine.Name, Name: o.engine.Title, Usual: o.models.Usual, UsualPermission: usual}
+	out.Permissions = convert(o.engine.Modes.List, func(m engines.Mode) terminal.Permission { return terminal.Permission(m) })
+	out.Models = convert(o.models.List, func(m engines.Model) terminal.Model {
 		return terminal.Model{ID: m.ID, Name: m.Name, UsualEffort: m.UsualEffort,
 			Levels: convert(m.Efforts, func(e engines.Effort) terminal.Effort { return terminal.Effort{ID: e.ID, Name: e.Name} })}
-	})}
+	})
+	return out
 }
 
 var (
@@ -139,6 +146,7 @@ var (
 		conversation.Progress:      terminal.Progress,
 		conversation.Finished:      terminal.Finished,
 		conversation.Failed:        terminal.Failed,
+		conversation.ModeChanged:   terminal.PermissionChanged,
 	}
 	toTerminalNews = map[conversation.NewsKind]terminal.NewsKind{
 		conversation.NewsStarted:  terminal.ReplyBegan,
@@ -154,7 +162,7 @@ var (
 )
 
 func toTerminalEvent(e conversation.Event) terminal.Event {
-	out := terminal.Event{Kind: toTerminalKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On,
+	out := terminal.Event{Kind: toTerminalKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On, Permission: e.PermissionMode,
 		Facts: toTerminalFacts(e.Facts), Stopped: e.Stopped, Used: e.Context.Used, Size: e.Context.Size, Button: toTerminalButton(e.Button)}
 	switch e.Kind {
 	case conversation.ActivityStep:
@@ -187,7 +195,7 @@ func toTerminalPast(t conversation.Turn) []terminal.Past {
 	running := t.State == conversation.TurnRunning
 	asked := terminal.Past{FromUser: true, At: t.Facts.Sent, Text: t.Text, Running: running,
 		Files:  convert(t.Files, func(f conversation.File) terminal.File { return terminal.File{Path: f.Path, Name: f.Name} }),
-		Choice: terminal.Choice{EngineID: t.Engine, ModelID: t.Model, Effort: t.Effort}}
+		Choice: terminal.Choice{EngineID: t.Engine, ModelID: t.Model, Effort: t.Effort, Permission: t.PermissionMode}}
 	if running {
 		return []terminal.Past{asked}
 	}

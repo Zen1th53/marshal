@@ -148,8 +148,12 @@ func (r *root) offers(ctx context.Context) ([]offer, error) {
 		asked.Go(func() { models[i], failures[i] = r.engines.Models(ctx, e.Name) })
 	}
 	asked.Wait()
+	now := r.engines.Engines() // while they were asked, they told their permission modes too
 	var all []offer
 	for i, e := range found {
+		if at := slices.IndexFunc(now, func(n engines.Engine) bool { return n.Name == e.Name }); at >= 0 {
+			e = now[at]
+		}
 		if failures[i] == nil {
 			all = append(all, offer{e, models[i]})
 		}
