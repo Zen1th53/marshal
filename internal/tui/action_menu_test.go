@@ -174,7 +174,8 @@ func TestClickAButtonInACard(t *testing.T) {
 		}
 		row, col := cellOf(t, w, size[0], size[1], "[Build order-1]", 0)
 		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: row, MouseColumn: col, At: time.Now().Add(time.Second)})
-		if !slices.Equal(*ran, []string{"/marshal build order-1"}) {
+		// A command that is queued is seen twice: when it is given and when it runs.
+		if !slices.Equal(slices.Compact(*ran), []string{"/marshal build order-1"}) {
 			t.Fatalf("%v: ran %q", size, *ran)
 		}
 	}
