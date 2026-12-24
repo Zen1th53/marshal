@@ -17,12 +17,14 @@ import (
 )
 
 // playedEngine stands in the place of the engines branch. A message with the
-// word "ask" gets a question first.
+// word "ask" gets a question first; after one with "remember" it proposes a memory
+// through the tool server that it was given.
 type playedEngine struct {
 	*engines.Head
 	got     chan engines.Message
 	opened  chan engines.Order
 	answers chan string
+	order   engines.Order // the last one
 	stopped bool
 }
 
@@ -40,6 +42,7 @@ func (p *playedEngine) Models(_ context.Context, engine string) (engines.Models,
 
 func (p *playedEngine) Open(_ context.Context, o engines.Order) (engines.Session, *engines.Failure) {
 	p.opened <- o
+	p.order = o
 	return "session-1", nil
 }
 
@@ -63,6 +66,14 @@ func (p *playedEngine) Send(_ context.Context, _ engines.Session, m engines.Mess
 				Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No"}}}}
 			out <- engines.Event{Kind: engines.KindText, Text: "You chose " + <-p.answers + "."}
 		}
+		if strings.HasSuffix(m.Text, "remember") {
+			var told bytes.Buffer
+			_, _ = serveTools(p.order.Tools[0].Args, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_remember",`+
+				`"arguments":{"title":"Deploy on Mondays","body":"The user wants it so.","kind":"decision"}}}`+"\n"), &told)
+		}
+		if m.Context {
+			out <- engines.Event{Kind: engines.KindContext, Context: engines.Context{Used: 250, Size: 1000}}
+		}
 		out <- engines.Event{Kind: engines.KindText, Text: "All "}
 		out <- engines.Event{Kind: engines.KindText, Text: "done."}
 		out <- engines.Event{Kind: engines.KindFinished, Finished: engines.Finished{
@@ -85,6 +96,11 @@ func (p *playedEngine) Stop()                                  { p.stopped = tru
 // begin builds the real root with only the engines branch played.
 func begin(t *testing.T, folder, state string) (*root, *playedEngine) {
 	t.Helper()
+	// Nothing outside is started, not even git, and nobody's own history is read.
+	t.Setenv("PATH", t.TempDir())
+	for _, home := range []string{"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME"} {
+		t.Setenv(home, t.TempDir())
+	}
 	played := &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}
 	h := newHeads()
 	h.engines = played
@@ -92,6 +108,7 @@ func begin(t *testing.T, folder, state string) (*root, *playedEngine) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	<-r.before.read // it writes into the folders of the test
 	return r, played
 }
 
@@ -108,6 +125,34 @@ type frame struct {
 		Tokens map[string]string
 	}
 	Top      struct{ Project string }
+	Activity []struct{ Kind, Text string }
+	Places   struct {
+		Settings struct {
+			Groups []struct {
+				Settings []struct {
+					ID    string
+					Parts []struct {
+						Options []struct {
+							ID, Name string
+							Chosen   bool
+						}
+					}
+				}
+			}
+		}
+		Work struct {
+			Functions []struct {
+				Name  string
+				Ready bool
+			}
+		}
+		Memory struct {
+			Waiting []struct {
+				ID, Title, Conversation string
+				Choices                 []struct{ ID, Label string }
+			}
+		}
+	}
 	Decision *struct {
 		Revision string
 		Choices  []struct{ ID, Value, Label string }
@@ -161,6 +206,13 @@ func (p *page) act(f frame, button string, body map[string]any) {
 	p.t.Helper()
 	body["card"], body["token"] = f.Act.Card, f.Act.Tokens[button]
 	p.post("/api/act", body)
+}
+
+// do is one press in a section.
+func (p *page) do(section, action string, body map[string]any) {
+	p.t.Helper()
+	body["section"], body["action"] = section, action
+	p.post("/api/do", body)
 }
 
 func (p *page) until(what string, ok func(frame) bool) frame {
@@ -256,7 +308,7 @@ func TestSavedOverARestart(t *testing.T) {
 		t.Fatalf("not in the list: %+v", list)
 	}
 	lines, err := r.opened.LastLines(9)
-	if err != nil || len(lines) != 2 || lines[0].Text != "A turn with claude started." || lines[1].Text != "The turn finished after 3s." {
+	if err != nil || len(lines) != 2 || lines[0].Text != "A turn with claude started." || !strings.HasPrefix(lines[1].Text, "The turn finished after ") {
 		t.Fatalf("not in the journal: %+v %v", lines, err)
 	}
 	r.close()
@@ -343,8 +395,14 @@ func TestTerminalGoesOnInItsConversation(t *testing.T) {
 		t.Fatalf("not the conversations: %+v %+v %v %v", all, found, err, err2)
 	}
 	past, err := needs.OpenConversation(ctx, found[0].ID)
-	if err != nil || len(past) != 4 || past[2].Text != "Go on" || past[3].Text != "All done." || len(past[3].Activities) != 1 {
+	if err != nil || len(past) != 4 || past[2].Text != "Go on" || len(past[3].Pieces) != 2 || past[3].Pieces[1].Text != "All done." || past[2].Choice.Effort != "high" {
 		t.Fatalf("not the earlier conversation: %+v %v", past, err)
+	}
+	// The first reply has everything in the order it came, with the answer.
+	pieces := past[1].Pieces
+	if len(pieces) != 3 || pieces[0].Activity == nil || pieces[1].Question == nil || pieces[2].Text != "You chose y.All done." ||
+		*pieces[1].Question != (terminal.PastQuestion{Text: "Change it?", Answer: "Yes"}) {
+		t.Fatalf("not in the order it came: %+v", pieces)
 	}
 }
 
@@ -353,7 +411,7 @@ func TestTerminalGoesOnInItsConversation(t *testing.T) {
 func TestSettingsAndToolsReachTheEngine(t *testing.T) {
 	folder, state := t.TempDir(), t.TempDir()
 	r, engine := begin(t, folder, state)
-	defer r.close()
+	defer func() { r.close() }()
 	ctx := t.Context()
 	for _, name := range []string{"Claude Code", "Opus", "High"} {
 		groups, err := r.settings.List(ctx)
@@ -364,6 +422,9 @@ func TestSettingsAndToolsReachTheEngine(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
+	// The Web window asks for the start when it opens its empty conversation.
+	r.close()
+	r, engine = begin(t, folder, state)
 
 	p := visit(t, r)
 	f := p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })

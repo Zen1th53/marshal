@@ -24,6 +24,7 @@ type root struct {
 	opened *project.Project
 	mapped *architecture.Project // nil when this folder cannot have a map
 	window *web.Window
+	before earlier // what an earlier Marshal left here
 }
 
 // open opens the project in folder, connects the branches and serves the Web
@@ -52,11 +53,13 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	}
 	h.work.Connect(r.needsOfWork(state))
 	h.install.Connect(r.needsOfInstall())
-	h.conversation.Connect(conversation.Needs{Engine: r.engineOfConversation(), Store: r.storeOfConversation()})
+	h.conversation.Connect(r.needsOfConversation())
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {
 		r.close()
 		return nil, err
 	}
+	r.before.read = make(chan struct{})
+	go r.readEarlier() // it can take a while, and nothing waits for it
 	return r, nil
 }
 
@@ -76,7 +79,13 @@ func (r *root) close() {
 // take gives a message of either window to the conversation branch and notes in
 // the journal how the turn went.
 func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversation.Event {
-	m = r.settled(m)
+	m, err := r.goingOn(m)
+	if err != nil {
+		out := make(chan conversation.Event, 1)
+		out <- conversation.Event{Kind: conversation.Failed, Text: err.Error()}
+		close(out)
+		return out
+	}
 	in, out := r.conversation.Take(ctx, m), make(chan conversation.Event)
 	go func() {
 		defer close(out)
@@ -84,7 +93,11 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 		for e := range in {
 			if !started {
 				started = true
-				r.note("turn", "A turn with "+m.Engine+" started.")
+				with := "" // left to the conversation branch when nobody chose
+				if m.Engine != "" {
+					with = " with " + m.Engine
+				}
+				r.note("turn", "A turn"+with+" started.")
 			}
 			switch {
 			case e.Kind == conversation.Finished && e.Stopped:
@@ -112,22 +125,6 @@ func (r *root) leading() string {
 		}
 	}
 	return ""
-}
-
-// settled fills in what a window left open. The windows are told these same
-// defaults by offers, so what goes out is what they show.
-func (r *root) settled(m conversation.Message) conversation.Message {
-	start := r.start()
-	if m.Engine == "" {
-		m.Engine = cmp.Or(start.Engine, r.leading())
-	}
-	if m.Engine == start.Engine {
-		m.Model = cmp.Or(m.Model, start.Model)
-		if m.Model == start.Model {
-			m.Effort = cmp.Or(m.Effort, start.Effort)
-		}
-	}
-	return m
 }
 
 // offer is an engine that can be used, with its models.
@@ -209,6 +206,24 @@ func relay[A, B any](in <-chan A, one func(A) B) <-chan B {
 		defer close(out)
 		for a := range in {
 			out <- one(a)
+		}
+	}()
+	return out
+}
+
+// relayUntil is relay for a reader that may leave by ending ctx.
+func relayUntil[A, B any](ctx context.Context, in <-chan A, one func(A) B) <-chan B {
+	out := make(chan B)
+	go func() {
+		defer close(out)
+		for a := range in {
+			select {
+			case out <- one(a):
+			case <-ctx.Done():
+				for range in { // the sender ends with ctx as well
+				}
+				return
+			}
 		}
 	}()
 	return out

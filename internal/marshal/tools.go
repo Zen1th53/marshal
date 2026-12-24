@@ -14,12 +14,11 @@ import (
 // stateVariable names the folder where everything is kept.
 const stateVariable = "MARSHAL_STATE_DIR"
 
-// toolServers are the tools of Marshal itself that the Marshal's engine gets.
-// Each is this same program, started by the engine; see serveTools.
-func (r *root) toolServers() []engines.ToolServer {
+// toolServers are the tools of Marshal itself that the Marshal's engine gets for
+// one conversation. Each is this same program, started by the engine; see serveTools.
+func (r *root) toolServers(conversation string) []engines.ToolServer {
 	var all []engines.ToolServer
-	// Which conversation it is for is not known here, so memory is not told.
-	if start, err := r.memory.ToolsStart(r.opened.Folder, ""); err == nil {
+	if start, err := r.memory.ToolsStart(r.opened.Folder, conversation); err == nil {
 		all = append(all, engines.ToolServer{Name: start.Name, Command: start.Command, Args: start.Args,
 			Env: []string{stateVariable + "=" + r.place}}) // an engine does not pass its own environment on
 	}

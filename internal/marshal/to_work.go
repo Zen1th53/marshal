@@ -16,6 +16,7 @@ import (
 func (r *root) needsOfWork(state string) work.Needs {
 	needs := work.Needs{
 		Folder: r.opened.Folder,
+		Start:  func() work.EngineChoice { return work.EngineChoice(r.startOrLeading()) },
 		Store: work.Store{
 			Save: func(w work.Record) error {
 				return r.opened.Put(project.Record{Kind: w.Kind, Key: w.Key, Bytes: w.Data, Time: w.Time})
@@ -30,10 +31,12 @@ func (r *root) needsOfWork(state string) work.Needs {
 			},
 		},
 		Engine: work.Engine{
-			Open: func(ctx context.Context, folder string, c work.EngineChoice) (work.Session, error) {
-				s, failure := r.engines.Open(ctx, engines.Order{Engine: c.Engine, Folder: folder, Model: c.Model, Effort: c.Effort})
+			OpenTelling: func(ctx context.Context, folder string, c work.EngineChoice, say func(line string)) (work.Session, error) {
+				s, failure := r.engines.OpenTelling(ctx, engines.Order{
+					Engine: c.Engine, Folder: folder, Model: c.Model, Effort: c.Effort, AskFirst: r.askFirst(),
+				}, say)
 				if failure != nil {
-					return nil, failed(failure)
+					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button)}
 				}
 				return s, nil
 			},
@@ -84,11 +87,18 @@ func toWorkEvent(e engines.Event) work.Event {
 	if e.Failed.Stopped {
 		return work.Event{Kind: work.Finished, Stopped: true}
 	}
-	return work.Event{Kind: work.Failed, Text: e.Failed.Text}
+	return work.Event{Kind: work.Failed, Text: e.Failed.Text, Button: toWorkButton(e.Failed.Button)}
 }
 
 var toWorkState = map[engines.State]work.ActivityState{
 	engines.Started: work.ActivityStarted,
 	engines.Done:    work.ActivityDone,
 	engines.Broken:  work.ActivityFailed,
+}
+
+func toWorkButton(b *engines.Button) *work.Button {
+	if b == nil {
+		return nil
+	}
+	return &work.Button{Title: b.Label, Address: b.Page}
 }

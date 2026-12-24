@@ -5,41 +5,68 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/web"
 )
 
-// What the Web window needs, answered by the conversation, the engines and the
-// project branch.
+// What the Web window needs, and its conversation, answered by the conversation,
+// the engines and the project branch. Its other sections are in to_web_*.go.
 
 func (r *root) needsOfWeb() web.Needs {
 	return web.Needs{
+		Conversation: r.conversationOfWeb(),
+		Settings:     r.settingsOfWeb(),
+		Work:         r.workOfWeb(),
+		Map:          r.mapOfWeb(),
+		Memory:       r.memoryOfWeb(),
+		Install:      r.installOfWeb(),
+		Logs: web.LogsNeeds{LastLines: func(n int) ([]web.LogLine, error) {
+			lines, err := r.opened.LastLines(n)
+			return convert(lines, func(l project.Line) web.LogLine { return web.LogLine{Time: l.Time, Text: l.Text, Kind: l.Kind} }), err
+		}},
+	}
+}
+
+func (r *root) conversationOfWeb() web.ConversationNeeds {
+	return web.ConversationNeeds{
 		Send: func(ctx context.Context, m web.Message) <-chan web.Event {
 			return relay(r.take(ctx, conversation.Message{
-				Conversation: m.Conversation, Text: m.Text,
+				Conversation: m.Conversation, Text: m.Text, About: m.About,
 				Files:  convert(m.Files, func(f web.File) conversation.File { return conversation.File{Path: f.Path, Name: f.Name} }),
 				Engine: m.Engine, Model: m.Model, Effort: m.Effort,
 			}), toWebEvent)
 		},
 		Answer: r.conversation.Answer,
 		Stop:   r.conversation.Stop,
+		Follow: func(ctx context.Context, id string) (<-chan web.Event, bool) {
+			events, runs := r.conversation.Follow(ctx, id)
+			if !runs {
+				return nil, false
+			}
+			return relayUntil(ctx, events, toWebEvent), true
+		},
+		Start: func() (engine, model, effort string) {
+			start := r.start()
+			return start.Engine, start.Model, start.Effort
+		},
 		Conversations: func() ([]web.Summary, error) {
-			all, err := r.conversation.Conversations()
+			all, err := r.conversations()
 			return convert(all, func(s conversation.Summary) web.Summary {
-				return web.Summary{ID: s.ID, Title: s.Title, Last: s.Last}
+				return web.Summary{ID: s.ID, Title: webTitle(s.ID, s.Title), Last: s.Last}
 			}), err
 		},
 		Open: func(id string) ([]web.Turn, error) {
-			c, err := r.conversation.Open(id)
-			return convert(c.Turns, toWebTurn), err
+			turns, err := r.turns(id)
+			return convert(turns, toWebTurn), err
 		},
 		Find: func(text string) ([]web.Found, error) {
-			all, err := r.conversation.Find(text)
+			all, err := r.find(text)
 			return convert(all, func(f conversation.Found) web.Found {
-				return web.Found{Conversation: f.Conversation, Title: f.Title, Excerpt: f.Excerpt}
+				return web.Found{Conversation: f.Conversation, Title: webTitle(f.Conversation, f.Title), Excerpt: f.Excerpt}
 			}), err
 		},
-		Rename: r.conversation.Rename,
-		Delete: r.conversation.Delete,
+		Rename: r.rename,
+		Delete: r.delete,
 		Engines: func(ctx context.Context) ([]web.Engine, error) {
 			all, err := r.offers(ctx)
 			return convert(all, toWebEngine), err
@@ -48,6 +75,14 @@ func (r *root) needsOfWeb() web.Needs {
 			return web.Project{Name: r.opened.Name, Folder: r.opened.Folder}, nil
 		},
 	}
+}
+
+// webTitle marks an earlier conversation: the Web window has no other place for it.
+func webTitle(id, title string) string {
+	if isEarlier(id) {
+		return title + " (earlier version)"
+	}
+	return title
 }
 
 func toWebEngine(o offer) web.Engine {
@@ -59,13 +94,16 @@ func toWebEngine(o offer) web.Engine {
 
 var (
 	toWebKind = map[conversation.EventKind]web.EventKind{
-		conversation.TextPiece:    web.TextPiece,
-		conversation.Thinking:     web.Thinking,
-		conversation.ActivityStep: web.ActivityStep,
-		conversation.Asked:        web.Asked,
-		conversation.Finished:     web.Finished,
-		conversation.Failed:       web.Failed,
-		conversation.Progress:     web.Progress,
+		conversation.TextPiece:     web.TextPiece,
+		conversation.Thinking:      web.Thinking,
+		conversation.ActivityStep:  web.ActivityStep,
+		conversation.Asked:         web.Asked,
+		conversation.Answered:      web.Answered,
+		conversation.ContextFilled: web.ContextFigure,
+		conversation.Note:          web.Note,
+		conversation.Finished:      web.Finished,
+		conversation.Failed:        web.Failed,
+		conversation.Progress:      web.Progress,
 	}
 	toWebActivityState = map[conversation.ActivityState]string{
 		conversation.ActivityStarted: web.ActivityStarted,
@@ -86,10 +124,20 @@ func toWebEvent(e conversation.Event) web.Event {
 		Activity: toWebActivity(e.Activity), Question: toWebQuestion(e.Question),
 		Facts: toWebFacts(e.Facts), Stopped: e.Stopped,
 	}
-	if e.Kind == conversation.Failed && e.Button != nil {
-		out.Kind, out.Button = web.FailedWithButton, web.Button{Title: e.Button.Title, Address: e.Button.Address}
+	switch {
+	case e.Kind == conversation.ContextFilled:
+		out.Facts.ContextUsed, out.Facts.ContextSize = e.Context.Used, e.Context.Size
+	case e.Kind == conversation.Failed && e.Button != nil:
+		out.Kind, out.Button = web.FailedWithButton, toWebButton(e.Button)
 	}
 	return out
+}
+
+func toWebButton(b *conversation.Button) web.Button {
+	if b == nil {
+		return web.Button{}
+	}
+	return web.Button(*b)
 }
 
 func toWebActivity(a conversation.Activity) web.Activity {
@@ -102,7 +150,8 @@ func toWebQuestion(q conversation.Question) web.Question {
 }
 
 func toWebFacts(f conversation.Facts) web.Facts {
-	return web.Facts{Engine: f.Engine, Model: f.Model, TokensIn: f.TokensIn, TokensOut: f.TokensOut, Duration: f.Duration, Sent: f.Sent}
+	return web.Facts{Engine: f.Engine, Model: f.Model, TokensIn: f.TokensIn, TokensOut: f.TokensOut, Duration: f.Duration, Sent: f.Sent,
+		ContextUsed: f.ContextUsed, ContextSize: f.ContextSize}
 }
 
 func toWebTurn(t conversation.Turn) web.Turn {
@@ -110,7 +159,8 @@ func toWebTurn(t conversation.Turn) web.Turn {
 		ID: t.ID, Text: t.Text,
 		Files:  convert(t.Files, func(f conversation.File) web.File { return web.File{Path: f.Path, Name: f.Name} }),
 		Engine: t.Engine, Model: t.Model, Effort: t.Effort,
-		Reply: convert(t.Reply, toWebPart), State: toWebTurnState[t.State], Failure: t.Failure, Facts: toWebFacts(t.Facts),
+		Reply: append(convert(t.Notes, func(note string) web.Part { return web.Part{Note: note} }), convert(t.Reply, toWebPart)...),
+		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts),
 	}
 }
 

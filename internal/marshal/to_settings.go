@@ -59,3 +59,50 @@ func (r *root) start() settings.Start {
 	now, _ := r.settings.Values()
 	return now.Start
 }
+
+// startOrLeading is start, and the leading engine as it is when nobody chose one.
+func (r *root) startOrLeading() settings.Start {
+	if start := r.start(); start.Engine != "" {
+		return start
+	}
+	return settings.Start{Engine: r.leading()}
+}
+
+// askFirst reports whether an engine has to ask before every change of a file.
+// When the setting cannot be read, the settings branch says that it has to.
+func (r *root) askFirst() bool {
+	now, _ := r.settings.Values()
+	return now.FileChanges == "ask"
+}
+
+// looks tells how a window is to look: as it is now, then after every change,
+// until ctx ends.
+func looks[A any](ctx context.Context, h *settings.Head, one func(settings.Values) A) <-chan A {
+	out := make(chan A)
+	changes := h.Watch(ctx) // before the first look, so that no change is missed
+	go func() {
+		defer close(out)
+		now, _ := h.Values()
+		for {
+			select {
+			case out <- one(now):
+			case <-ctx.Done():
+				return
+			}
+			change, more := <-changes
+			if !more {
+				return
+			}
+			now = change.Now
+		}
+	}()
+	return out
+}
+
+// reset brings one setting back to its default, or all of them for "".
+func (r *root) reset(id string) error {
+	if id == "" {
+		return r.settings.ResetAll()
+	}
+	return r.settings.Reset(id)
+}

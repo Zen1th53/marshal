@@ -12,26 +12,50 @@ import (
 // What the conversation branch needs, answered by the engines and the project
 // branch.
 
+func (r *root) needsOfConversation() conversation.Needs {
+	return conversation.Needs{
+		Engine: r.engineOfConversation(),
+		Store:  r.storeOfConversation(),
+		Start: func() conversation.EngineChoice {
+			start := r.startOrLeading()
+			choice := conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort, FileChanges: conversation.ChangesFree}
+			if r.askFirst() {
+				choice.FileChanges = conversation.ChangesAskFirst
+			}
+			return choice
+		},
+		Known: func() string {
+			known, _ := r.memory.ForNewConversation(3000) // the text is good also with an error
+			return known
+		},
+	}
+}
+
 func (r *root) engineOfConversation() conversation.Engine {
 	return conversation.Engine{
 		OpenTelling: func(ctx context.Context, c conversation.EngineChoice, say func(line string)) (conversation.Session, error) {
 			s, failure := r.engines.OpenTelling(ctx, engines.Order{
-				Engine: c.Engine, Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Tools: r.toolServers(),
+				Engine: c.Engine, Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort,
+				Tools: r.toolServers(c.Conversation), AskFirst: c.FileChanges == conversation.ChangesAskFirst,
 			}, say)
-			r.terminal.Progress("") // the engines branch does not say when it is ready
 			if failure != nil {
 				return nil, &conversation.Failure{Text: failure.Text, Button: toButton(failure.Button)}
 			}
-			for _, sentence := range r.engines.Notes(s) {
+			return s, nil
+		},
+		Notes: func(s conversation.Session) []string {
+			notes := r.engines.Notes(s.(engines.Session))
+			for _, sentence := range notes {
 				r.note("engine", sentence)
 			}
-			return s, nil
+			return append(r.before.notesOnce(), notes...)
 		},
 		Alive: func(s conversation.Session) bool { return r.engines.Alive(s.(engines.Session)) },
 		Send: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) <-chan conversation.Event {
 			return relay(r.engines.Send(ctx, s.(engines.Session), engines.Message{
-				Text:  m.Text,
-				Files: convert(m.Files, func(f conversation.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} }),
+				Text:    m.Text,
+				Files:   convert(m.Files, func(f conversation.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} }),
+				Context: true,
 			}), fromEngine)
 		},
 		Answer: func(s conversation.Session, question, choice string) error {
@@ -96,12 +120,15 @@ func fromEngine(e engines.Event) conversation.Event {
 			Choices: convert(e.Question.Choices, func(c engines.Choice) conversation.Choice {
 				return conversation.Choice{ID: c.ID, Label: c.Label}
 			})}}
+	case engines.KindContext:
+		return conversation.Event{Kind: conversation.ContextFilled, Context: conversation.Context{Used: int(e.Context.Used), Size: int(e.Context.Size)}}
 	case engines.KindFinished:
 		return conversation.Event{Kind: conversation.Finished, Facts: conversation.Facts{
 			Engine: e.Finished.Engine, Model: e.Finished.Model,
 			TokensIn: int(e.Finished.TokensIn), TokensOut: int(e.Finished.TokensOut), Duration: e.Finished.Duration}}
 	}
-	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text, Button: toButton(e.Failed.Button)}
+	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text, Button: toButton(e.Failed.Button),
+		Facts: conversation.Facts{Engine: e.Failed.Engine, Model: e.Failed.Model}}
 }
 
 var activityFromEngine = map[engines.State]conversation.ActivityState{

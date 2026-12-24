@@ -1,0 +1,112 @@
+package marshal
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/architecture"
+	"github.com/Zen1th53/marshal/internal/web"
+)
+
+// mapOfWeb is what the Web window's Architecture needs, answered by the
+// architecture branch; nothing when this folder cannot have a map.
+func (r *root) mapOfWeb() web.MapNeeds {
+	m := r.mapped
+	if m == nil {
+		return web.MapNeeds{}
+	}
+	type lookup = func(ctx context.Context, text string, offset int) (web.MapAnswer, error)
+	look := func(ask func(context.Context, string, architecture.Page) (architecture.Answer, error)) lookup {
+		return func(ctx context.Context, text string, offset int) (web.MapAnswer, error) {
+			return toWebAnswer(ask(ctx, text, architecture.Page{Offset: offset}))
+		}
+	}
+	return web.MapNeeds{
+		Indexed: m.Indexed,
+		Index: func(ctx context.Context) <-chan web.IndexLine {
+			return relay(m.Index(ctx), func(p architecture.Progress) web.IndexLine { return web.IndexLine(p) })
+		},
+		Show: func(l web.MapLook) (web.Drawing, error) {
+			d, err := m.Show(architecture.Look(l))
+			return toWebDrawing(d), webMapError(err)
+		},
+		History: func() ([]web.MapRevision, error) {
+			all, err := m.History()
+			return convert(all, func(v architecture.Revision) web.MapRevision {
+				return web.MapRevision{Number: v.Number, Made: v.Made.Format(time.RFC3339), Why: v.Why, Accepted: v.Accepted, Parts: v.Parts, Lines: v.Lines}
+			}), webMapError(err)
+		},
+		Create: func(ctx context.Context, wish string) <-chan web.MapEvent {
+			return relay(m.Create(ctx, wish), toWebMapEvent)
+		},
+		Answer: m.Answer,
+		Accept: func(revision int, digest string) error { return webMapError(m.Accept(revision, digest)) },
+		Point: func(ctx context.Context, s web.Selection, sentence string) (web.Pointed, error) {
+			p, err := m.Point(ctx, architecture.Selection(s), sentence)
+			return web.Pointed{Text: p.Text, Gone: p.Gone}, webMapError(err)
+		},
+		Conform: func(ctx context.Context, commit string) (web.MapReport, error) {
+			report, err := m.Conform(ctx, commit)
+			return web.MapReport{Matches: report.Matches,
+				Findings: convert(report.Findings, func(f architecture.Finding) web.MapFinding { return web.MapFinding(f) })}, webMapError(err)
+		},
+		Find:    look(m.Find),
+		Uses:    look(m.Uses),
+		Search:  look(m.Search),
+		Related: look(m.Related),
+		Overview: func(ctx context.Context, offset int) (web.MapAnswer, error) {
+			return toWebAnswer(m.Overview(ctx, architecture.Page{Offset: offset}))
+		},
+		Lines: func(file string, from, to int) (web.MapPlace, error) {
+			p, err := m.Lines(file, from, to)
+			return web.MapPlace(p), err
+		},
+	}
+}
+
+// webMapError says in the Web window's own words what it tells apart.
+func webMapError(err error) error {
+	switch {
+	case errors.Is(err, architecture.ErrNoMap):
+		return web.ErrNoMap
+	case errors.Is(err, architecture.ErrMapChanged):
+		return web.ErrMapChanged
+	}
+	return err
+}
+
+func toWebAnswer(a architecture.Answer, err error) (web.MapAnswer, error) {
+	return web.MapAnswer{Total: a.Total, Next: a.Next, Note: a.Note,
+		Places: convert(a.Places, func(p architecture.Place) web.MapPlace { return web.MapPlace(p) })}, err
+}
+
+func toWebDrawing(d architecture.Drawing) web.Drawing {
+	return web.Drawing{
+		Revision: d.Revision, Digest: d.Digest, Title: d.Title, Accepted: d.Accepted,
+		Parts: convert(d.Parts, func(b architecture.Box) web.MapBox {
+			return web.MapBox{ID: b.ID, Name: b.Name, Does: b.Does, Files: b.Files, Inner: b.Inner}
+		}),
+		Lines: convert(d.Lines, func(l architecture.Edge) web.MapLine {
+			return web.MapLine{ID: l.ID, From: l.From, To: l.To, Label: l.Label, FromPart: l.FromPart, ToPart: l.ToPart, Stated: l.Stated}
+		}),
+		Areas: convert(d.Areas, func(g architecture.Group) web.MapArea { return web.MapArea{ID: g.ID, Name: g.Name, Parts: g.Parts} }),
+	}
+}
+
+var toWebMapKind = map[architecture.Kind]string{
+	architecture.KindText:     web.MapTextPiece,
+	architecture.KindThinking: web.MapThinking,
+	architecture.KindActivity: web.MapActivityStep,
+	architecture.KindQuestion: web.MapAsked,
+	architecture.KindFinished: web.MapFinished,
+	architecture.KindFailed:   web.MapFailed,
+}
+
+func toWebMapEvent(e architecture.Event) web.MapEvent {
+	return web.MapEvent{
+		Kind: toWebMapKind[e.Kind], Text: e.Text, On: e.Thinking.On, Activity: web.MapActivity(e.Activity),
+		Question: web.MapQuestion{ID: e.Question.ID, Text: e.Question.Text,
+			Choices: convert(e.Question.Choices, func(c architecture.Choice) web.MapChoice { return web.MapChoice(c) })},
+	}
+}

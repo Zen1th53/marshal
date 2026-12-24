@@ -1,0 +1,340 @@
+package marshal
+
+import (
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/web"
+)
+
+func (p *page) say(f frame, text string) {
+	p.t.Helper()
+	p.act(f, "say", map[string]any{"action": "say", "text": text})
+}
+
+// ended is a conversation with so many turns, the last of which is complete.
+func ended(turns int) func(frame) bool {
+	return func(f frame) bool {
+		return len(f.Thread.Turns) == turns && f.Thread.Turns[turns-1].State == "complete"
+	}
+}
+
+// next does not wait for ever.
+func next[A any](t *testing.T, from <-chan A) A {
+	t.Helper()
+	select {
+	case a := <-from:
+		return a
+	case <-time.After(10 * time.Second):
+		t.Fatal("it never came")
+		panic("not reached")
+	}
+}
+
+func startPage(t *testing.T, r *root) (*page, frame) {
+	t.Helper()
+	p := visit(t, r)
+	return p, p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
+}
+
+// "Ask first", chosen on the page, holds for the next session of the engine, also
+// in a conversation that is open already.
+func TestAskFirstReachesTheEngine(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, engine := begin(t, folder, t.TempDir())
+	defer r.close()
+	p, f := startPage(t, r)
+	p.say(f, "Begin")
+	f = p.until("the reply", ended(1))
+	if o := next(t, engine.opened); o.AskFirst {
+		t.Fatal("it asks although nobody chose that")
+	}
+	var controls []string
+	free, ask := "", ""
+	for _, g := range f.Places.Settings.Groups {
+		for _, s := range g.Settings {
+			controls = append(controls, s.ID)
+			for _, part := range s.Parts {
+				for _, o := range part.Options {
+					switch {
+					case s.ID == "file-changes" && o.Chosen:
+						free = o.Name
+					case s.ID == "file-changes":
+						ask = o.ID
+					}
+				}
+			}
+		}
+	}
+	if len(controls) != 7 || free != "Free" || ask == "" {
+		t.Fatalf("not the seven controls: %q, %q is chosen", controls, free)
+	}
+	p.do("settings", "set", map[string]any{"id": "file-changes", "option": ask})
+	p.say(f, "Go on")
+	f = p.until("the second reply", ended(2))
+	if o := next(t, engine.opened); !o.AskFirst || o.Engine != "claude" {
+		t.Fatalf("the engine does not have to ask: %+v", o)
+	}
+	// So it is for the sessions of the functions and of the map.
+	planned := r.needsOfTerminal(nil).Work.Plan(t.Context(), "Make a button", nil, terminal.Choice{})
+	for last := range planned {
+		if last.Kind == 0 || last.Job == "" {
+			t.Fatalf("not an event of a job: %+v", last)
+		}
+	}
+	if o := next(t, engine.opened); !o.AskFirst || o.Engine != "claude" {
+		t.Fatalf("a plan's engine does not have to ask: %+v", o)
+	}
+	p.do("map", "create", map[string]any{"words": "Three parts"})
+	if o := next(t, engine.opened); !o.AskFirst || o.Folder != r.opened.Folder {
+		t.Fatalf("the map's engine does not have to ask: %+v", o)
+	}
+	p.do("map", "stop", map[string]any{})
+
+	var names []string
+	for _, one := range f.Places.Work.Functions {
+		names = append(names, one.Name)
+	}
+	if !slices.Equal(names, []string{"Plan", "Build", "Review", "Deliver"}) {
+		t.Fatalf("not the functions: %q", names)
+	}
+}
+
+// A No is an answer: more of the reply follows, it ends well, and it is kept so.
+func TestNoGoesOnAndIsKept(t *testing.T) {
+	folder, state := t.TempDir(), t.TempDir()
+	r, _ := begin(t, folder, state)
+	p, f := startPage(t, r)
+	p.say(f, "Please ask")
+	f = p.until("the question", func(f frame) bool { return f.Decision != nil })
+	no := f.Decision.Choices[1]
+	p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value, "cardRevision": f.Decision.Revision, "planDigest": ""})
+	f = p.until("the end of the reply and its lines in the journal", func(f frame) bool { return ended(1)(f) && len(f.Activity) == 2 })
+	if said(f) != "You chose n.All done." {
+		t.Fatalf("nothing followed the No: %+v", f.Thread)
+	}
+	if f.Activity[1].Text != "A turn with claude started." || !strings.HasPrefix(f.Activity[0].Text, "The turn finished after ") {
+		t.Fatalf("not the lines of this turn: %+v", f.Activity)
+	}
+	r.close()
+
+	r, _ = begin(t, folder, state)
+	defer r.close()
+	all, err := r.conversations()
+	if err != nil || len(all) != 1 {
+		t.Fatalf("not kept: %+v %v", all, err)
+	}
+	turns, err := r.turns(all[0].ID)
+	if err != nil || len(turns) != 1 || turns[0].State != "finished" || turns[0].Failure != "" || turns[0].Facts.ContextUsed != 250 {
+		t.Fatalf("not kept as finished: %+v %v", turns, err)
+	}
+}
+
+// What the engine proposes waits on the page, is kept with one press, and is what
+// the engine of the next new conversation is told.
+func TestMemoryIsKeptAndTold(t *testing.T) {
+	folder, state := t.TempDir(), t.TempDir()
+	t.Setenv(stateVariable, state) // the played engine starts the tool server in this process
+	r, engine := begin(t, folder, state)
+	defer r.close()
+	p, f := startPage(t, r)
+	p.say(f, "Please remember")
+	f = p.until("the proposal", func(f frame) bool { return complete(f) && len(f.Places.Memory.Waiting) == 1 })
+	if m := next(t, engine.got); strings.Contains(m.Text, "Deploy on Mondays") {
+		t.Fatalf("told too early: %s", m.Text)
+	}
+	one := f.Places.Memory.Waiting[0]
+	if one.Title != "Deploy on Mondays" || one.Conversation == "" || len(one.Choices) != 2 {
+		t.Fatalf("not the proposal: %+v", one)
+	}
+	p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
+	p.conversation(f, "new", "")
+	f = p.until("an empty conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 && len(f.Places.Memory.Waiting) == 0 })
+	p.say(f, "When do we deploy?")
+	p.until("the reply", ended(1))
+	if m := next(t, engine.got); !strings.Contains(m.Text, "Deploy on Mondays") || !strings.HasSuffix(m.Text, "When do we deploy?") {
+		t.Fatalf("the new conversation does not know it: %s", m.Text)
+	}
+}
+
+// An earlier Marshal's conversation is in both lists, can be read, and goes on as
+// a new one whose engine knows it. What became of its Auto run is told once.
+func TestEarlierConversationGoesOn(t *testing.T) {
+	folder := t.TempDir()
+	old := filepath.Join(folder, ".marshal")
+	if err := os.Mkdir(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "marshal-chat-tail.json"),
+		[]byte(`{"messages":[{"role":"owner","text":"One more thing"},{"role":"marshal","text":"Yes?"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(old, "state.db")) // the project branch brings the driver
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE projects (project_id TEXT PRIMARY KEY, repository TEXT NOT NULL);
+		CREATE TABLE marshal_settings (project_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, data_json TEXT NOT NULL);
+		CREATE TABLE marshal_runs (run_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, revision INTEGER NOT NULL, data_json TEXT NOT NULL);
+		CREATE TABLE execution_plans (plan_id TEXT, version INTEGER, project_id TEXT, state TEXT);
+		CREATE TABLE execution_plan_active (project_id TEXT PRIMARY KEY, plan_id TEXT, version INTEGER);
+		CREATE TABLE operator_read_grants (project_identity TEXT, folder TEXT, allowed INTEGER);
+		INSERT INTO projects VALUES ('P', '/sample');
+		INSERT INTO marshal_settings VALUES ('P', 1, '{"work_mode":"auto"}');
+		INSERT INTO marshal_runs VALUES ('run-1', 'P', 1, '{"State":"reviewing","Settings":{"work_mode":"auto"},"Tasks":[{"Branch":"marshal/run-1/a"}]}');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	r, engine := begin(t, folder, t.TempDir())
+	defer r.close()
+	p, f := startPage(t, r)
+	list := p.conversation(f, "sessions", "")
+	if len(list.Sessions) != 1 || !strings.HasSuffix(list.Sessions[0].Title, "(earlier version)") {
+		t.Fatalf("not in the list: %+v", list)
+	}
+	p.conversation(f, "resume", list.Sessions[0].ID)
+	f = p.until("the old turn", complete)
+	if f.Thread.Turns[0].Prompt != "One more thing" || said(f) != "Yes?" {
+		t.Fatalf("not the old turn: %+v", f.Thread)
+	}
+	p.say(f, "Rename the file")
+	f = p.until("the reply", ended(2))
+	m := next(t, engine.got)
+	for _, part := range []string{"One more thing", "Yes?", "Rename the file"} {
+		at := strings.Index(m.Text, part)
+		if at < 0 {
+			t.Fatalf("the engine does not know %q: %s", part, m.Text)
+		}
+		m.Text = m.Text[at:]
+	}
+	notes := ""
+	for _, b := range f.Thread.Turns[1].Blocks {
+		if b.Kind == "note" {
+			notes += b.Text + "\n"
+		}
+	}
+	if !strings.Contains(notes, "Manual") || !strings.Contains(notes, "marshal/run-1/a") {
+		t.Fatalf("not told: %q", notes)
+	}
+
+	rows, err := r.needsOfTerminal(nil).Conversations(t.Context(), "")
+	if err != nil || len(rows) != 2 || rows[0].Title != "Rename the file" || rows[0].Note != "" || rows[1].Note != "earlier version" {
+		t.Fatalf("not the list of the terminal: %+v %v", rows, err)
+	}
+	var last terminal.Event
+	for e := range r.needsOfTerminal(nil).Send(t.Context(), terminal.Message{Text: "And now?", Conversation: rows[1].ID}) {
+		last = e
+	}
+	if last.Kind != terminal.Finished || last.Conversation == rows[1].ID || len(r.before.notesOnce()) != 0 {
+		t.Fatalf("not a new conversation: %+v", last)
+	}
+	if r.rename(rows[1].ID, "x") == nil || r.delete(rows[1].ID) == nil {
+		t.Fatal("an earlier conversation was changed")
+	}
+	long := strings.Repeat("ў", toldAtMost)
+	turns, _ := r.turns(rows[1].ID)
+	turns[0].Text = long
+	if told := saidBefore(turns); len(told) > toldAtMost+300 || !strings.HasSuffix(told, "Yes?") || strings.ContainsRune(told, '\uFFFD') {
+		t.Fatalf("not cut well: %d bytes", len(told))
+	}
+}
+
+// The sections that need no engine answer in both windows.
+func TestSectionsAnswer(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n\nfunc Deploy() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := begin(t, folder, t.TempDir())
+	defer r.close()
+	ctx := t.Context()
+	w, c := r.needsOfWeb(), r.needsOfTerminal(nil)
+
+	if _, err := w.Map.Show(web.MapLook{}); !errors.Is(err, web.ErrNoMap) || w.Map.Indexed() {
+		t.Fatalf("there is no map and no index: %v", err)
+	}
+	var line web.IndexLine
+	for line = range w.Map.Index(ctx) {
+	}
+	found, err := w.Map.Find(ctx, "Deploy", 0)
+	if !line.Finished || !w.Map.Indexed() || err != nil || len(found.Places) != 1 || found.Places[0].File != "main.go" || found.Places[0].From != 3 {
+		t.Fatalf("not found: %+v %+v %v", line, found, err)
+	}
+
+	tasks, err := c.Work.Tasks()
+	if err != nil || len(tasks) != 0 {
+		t.Fatalf("tasks from nowhere: %+v %v", tasks, err)
+	}
+	if functions := c.Work.Functions(ctx); len(functions) != 4 || !functions[0].Ready || functions[1].Ready || functions[1].Why == "" {
+		t.Fatalf("not the functions: %+v", functions)
+	}
+	if runs, err := w.Work.Runs(); err != nil || len(runs) != 0 {
+		t.Fatalf("runs from nowhere: %+v %v", runs, err)
+	}
+
+	groups, err := c.Settings.List(ctx)
+	kinds := map[terminal.SettingKind]int{}
+	for _, g := range groups {
+		for _, s := range g.Settings {
+			kinds[s.Kind]++
+		}
+	}
+	if err != nil || kinds[terminal.SettingChoice]+kinds[terminal.SettingOnOff]+kinds[terminal.SettingItems] != 7 {
+		t.Fatalf("not the seven controls: %v %v", kinds, err)
+	}
+	webLooks, looks := w.Settings.Look(ctx), c.Settings.Look(ctx)
+	if one := <-looks; one.Appearance != "system" || len(one.StatusLine) == 0 {
+		t.Fatalf("not the present look: %+v", one)
+	}
+	<-webLooks
+	if err := c.Settings.Set(ctx, "appearance", "dark"); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := <-webLooks, <-looks; a.Appearance != "dark" || b.Appearance != "dark" {
+		t.Fatalf("a change does not reach both windows: %+v %+v", a, b)
+	}
+	if err := w.Settings.Reset(""); err != nil {
+		t.Fatal(err)
+	}
+	if one := <-looks; one.Appearance != "system" {
+		t.Fatalf("not back to the default: %+v", one)
+	}
+
+	if err := w.Memory.Propose("Tabs", "Use tabs.", web.MemoryPreference); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := c.Memory.Waiting()
+	if err != nil || len(waiting) != 1 || c.Memory.Choose(waiting[0].ID, waiting[0].Choices[0].ID) != nil {
+		t.Fatalf("not kept in the other window: %+v %v", waiting, err)
+	}
+	if kept, err := w.Memory.Search("tabs"); err != nil || len(kept) != 1 || kept[0].By != "user" {
+		t.Fatalf("not found: %+v %v", kept, err)
+	}
+
+	missing := map[string]bool{}
+	for _, one := range w.Install.FirstUse(ctx) {
+		missing[one.Name] = !one.Ready && one.Button.Label != ""
+	}
+	if len(missing) != 3 || len(c.Install.FirstUse(ctx)) != 3 {
+		t.Fatalf("not the three checks: %v", missing)
+	}
+	if one, err := c.Install.PrepareReport("It broke"); err != nil || one.ID == "" || len(one.Fields) == 0 || one.Button == "" {
+		t.Fatalf("no report: %+v %v", one, err)
+	}
+	if q, o := w.Install.Crashed(ctx); q != nil || o != nil {
+		t.Fatalf("a crash from nowhere: %+v %+v", q, o)
+	}
+}
