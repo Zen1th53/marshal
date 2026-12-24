@@ -13,6 +13,7 @@ type Store struct {
 type Line struct {
 	Default []byte
 	Fits    func([]byte) bool
+	Words   func([]byte) string
 }
 
 // From says where a value comes from.
@@ -30,10 +31,15 @@ const (
 type Box struct {
 	user, project Store
 	line          Line
+	// Wrote is told of every record that was written: what it was before, nil for
+	// none, and what it is now. It may be nil.
+	Wrote func(inProject bool, id string, before, after []byte)
 }
 
 // NewBox returns the box over the two stores. The project's may be empty.
-func NewBox(user, project Store, line Line) *Box { return &Box{user, project, line} }
+func NewBox(user, project Store, line Line) *Box {
+	return &Box{user: user, project: project, line: line}
+}
 
 // unset is the record of a value that was taken back.
 var unset = []byte("null")
@@ -65,20 +71,24 @@ func (b *Box) Value(id string) ([]byte, From, error) {
 		return nil, FromDefault, refuse("Marshal does not have this setting.")
 	}
 	var problem error
-	if c.perProject {
+	if c.perProject || c.projectOnly {
 		data, err := b.read(b.project, c)
 		if data != nil {
 			return data, FromProject, nil
 		}
 		problem = err
 	}
-	data, err := b.read(b.user, c)
+	var data []byte
+	var err error
+	if !c.projectOnly {
+		data, err = b.read(b.user, c)
+	}
 	if err = errors.Join(problem, err); err != nil {
 		err = unread(err)
-		if c.id == FileChanges { // "ask" may be what could not be read
-			return write("ask"), FromDefault, err
+		if c.unread != "" {
+			return write(c.unread), FromDefault, err
 		}
-		if c.id == Permissions { // the user's own may be looser than the project's
+		if c.own != nil && c.own.strict {
 			return b.first(c), FromDefault, err
 		}
 	}
@@ -111,20 +121,21 @@ func (b *Box) present(id string) ([]byte, From, error) {
 }
 
 // Keep saves a value where the present one comes from: in the project when it
-// has its own, else for the user. So what was clicked always counts. A mode for
-// one engine is added to those of the others.
+// has its own, else for the user. So what was clicked always counts. What was
+// picked for one engine is added to what the others have.
 func (b *Box) Keep(id string, data []byte) error {
 	saved, from, err := b.present(id)
 	if err != nil {
 		return err
 	}
-	if id == Permissions {
-		data = merge(saved, data)
+	c, _ := find(id)
+	if c.own != nil && c.own.merge != nil {
+		data = c.own.merge(saved, data)
 	}
-	if from == FromProject {
-		return put(b.project, id, data)
+	if c.projectOnly && b.project.Put == nil {
+		return refuse("No project is open.")
 	}
-	return put(b.user, id, data)
+	return b.put(from == FromProject || c.projectOnly, id, data)
 }
 
 // Here gives the project its own value, at first the present one, or takes it away.
@@ -143,9 +154,9 @@ func (b *Box) Here(id string, own bool) error {
 	case own == (from == FromProject):
 		return nil
 	case own:
-		return put(b.project, id, data)
+		return b.put(true, id, data)
 	}
-	return put(b.project, id, unset)
+	return b.put(true, id, unset)
 }
 
 // Back makes the default count again. The user's value for other projects stays
@@ -158,9 +169,9 @@ func (b *Box) Back(id string) error {
 	switch from {
 	case FromProject:
 		c, _ := find(id)
-		return put(b.project, id, b.first(c))
+		return b.put(true, id, b.first(c))
 	case FromUser:
-		return put(b.user, id, unset)
+		return b.put(false, id, unset)
 	}
 	return nil
 }
@@ -169,10 +180,12 @@ func (b *Box) Back(id string) error {
 func (b *Box) BackAll() error {
 	var problems []error
 	for _, c := range controls {
-		if c.perProject {
-			problems = append(problems, b.clear(b.project, c))
+		if c.perProject || c.projectOnly {
+			problems = append(problems, b.clear(true, c))
 		}
-		problems = append(problems, b.clear(b.user, c))
+		if !c.projectOnly {
+			problems = append(problems, b.clear(false, c))
+		}
 	}
 	if err := errors.Join(problems...); err != nil {
 		return &Problem{"Not every setting could be put back to its default.", err}
@@ -180,19 +193,58 @@ func (b *Box) BackAll() error {
 	return nil
 }
 
-func (b *Box) clear(s Store, c control) error {
-	if data, err := b.read(s, c); data == nil {
+func (b *Box) clear(inProject bool, c control) error {
+	if data, err := b.read(b.level(inProject), c); data == nil {
 		return err
 	}
-	return put(s, c.id, unset)
+	return b.put(inProject, c.id, unset)
 }
 
-func put(s Store, id string, data []byte) error {
+func (b *Box) level(inProject bool) Store {
+	if inProject {
+		return b.project
+	}
+	return b.user
+}
+
+// put writes a record and tells Wrote.
+func (b *Box) put(inProject bool, id string, data []byte) error {
+	s := b.level(inProject)
 	if s.Put == nil {
 		return unkept(errors.New("no store is connected"))
+	}
+	var before []byte
+	if s.Get != nil {
+		before, _ = s.Get(id) // only for the history
 	}
 	if err := s.Put(id, data); err != nil {
 		return unkept(err)
 	}
+	if b.Wrote != nil {
+		b.Wrote(inProject, id, before, data)
+	}
 	return nil
+}
+
+// Take saves a value of an earlier Marshal, unless something was ever set here,
+// for this level or for all projects, also if it was taken back since. It reports
+// whether it was taken.
+func (b *Box) Take(inProject bool, id string, data []byte) (bool, error) {
+	c, ok := find(id)
+	if !ok || !b.fits(c, data) {
+		return false, nil
+	}
+	for _, s := range []Store{b.user, b.level(inProject)} {
+		if s.Get == nil {
+			continue
+		}
+		there, err := s.Get(id)
+		if err != nil {
+			return false, unkept(err)
+		}
+		if there != nil {
+			return false, nil
+		}
+	}
+	return true, b.put(inProject, id, data)
 }

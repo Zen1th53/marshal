@@ -71,8 +71,8 @@ func TestSettings(t *testing.T) {
 		return v
 	}
 
-	// Exactly the seven controls, each with a why, all at their defaults.
-	checkSeven := func(groups []Group) {
+	// Exactly the eight controls, each with a why, all at their defaults.
+	checkEight := func(groups []Group) {
 		t.Helper()
 		var ids []string
 		for _, g := range groups {
@@ -83,16 +83,17 @@ func TestSettings(t *testing.T) {
 				}
 			}
 		}
-		want := []string{"start", "permissions", "appearance", "navigation", "status-line", "open-web", "crash-reports"}
+		want := []string{"start", "permissions", "appearance", "navigation", "status-arrangement", "status-line", "open-web", "crash-reports"}
 		if !reflect.DeepEqual(ids, want) || len(groups) > 4 {
 			t.Fatalf("settings %v under %d headings", ids, len(groups))
 		}
 	}
 	groups, err := h.List(ctx)
 	must(err)
-	checkSeven(groups)
+	checkEight(groups)
 	first := values()
 	if want := (Values{Appearance: "system", Navigation: "menu", CrashReports: "ask", FileChanges: "free",
+		Memory: true, Movement: true, Notices: true, Updates: true,
 		StatusLine: []string{"project", "engine", "turn", "context", "limits"}}); !reflect.DeepEqual(first, want) {
 		t.Fatalf("defaults %+v", first)
 	}
@@ -206,14 +207,14 @@ func TestSettings(t *testing.T) {
 		h.Connect(without)
 		groups, err = h.List(ctx)
 		must(err)
-		checkSeven(groups)
+		checkEight(groups)
 		if s := find("permissions"); s.Words != "Claude: Auto · Codex: Ask" || s.Note == "" || len(s.Parts) != 2 || chosen(0) != "Claude: Auto, " {
 			t.Fatalf("without modes %+v", s)
 		}
 	}
 	h.Connect(needs)
 
-	// Kept over a restart; seven controls and the names also without the engines.
+	// Kept over a restart; eight controls and the names also without the engines.
 	kept := values()
 	needs.Engines = func(context.Context) ([]Named, error) { return nil, errors.New("down") }
 	h = New()
@@ -223,7 +224,7 @@ func TestSettings(t *testing.T) {
 	}
 	groups, err = h.List(ctx)
 	must(err)
-	checkSeven(groups)
+	checkEight(groups)
 	if s := find("start"); s.Words != "Claude · Big · High" || s.Note == "" {
 		t.Fatalf("without engines %+v", s)
 	}

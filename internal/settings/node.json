@@ -4,6 +4,7 @@
   "children": [
     "choices",
     "statusline",
-    "changes"
+    "changes",
+    "history"
   ]
 }

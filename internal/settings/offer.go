@@ -1,6 +1,9 @@
 package settings
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Needs is what this branch gets from outside. A missing function is no error:
 // without a store the defaults count and nothing can be changed.
@@ -17,6 +20,32 @@ type Needs struct {
 	// its own words. It is asked about every engine each time the list is made, so
 	// it should answer at once, with an error when it does not know yet.
 	Modes func(ctx context.Context, engineID string) ([]Mode, error)
+
+	// Obeyed names the later settings whose values somebody obeys: "memory",
+	// "claude-services", "workers", "workers-at-once", "workers-of-engine",
+	// "worker-minutes", "worker-silence", "test-command", "movement", "notices",
+	// "engines", "accounts" and "updates". Those that are not here are not on the
+	// page, so that no click is without effect.
+	Obeyed []string
+	// LineItems names the later items of the status line that a window can fill:
+	// "branch", "workers", "resets", "tokens" and "speed". The others are not
+	// offered.
+	LineItems []string
+	// Accounts names the accounts of all engines, for "accounts".
+	Accounts func(ctx context.Context) ([]Account, error)
+	// TestCommands names the test commands found in the project, the likeliest
+	// first, for "test-command".
+	TestCommands func(ctx context.Context) ([]string, error)
+	// Remembered names, by their titles, the things that a new conversation is told
+	// from the memory. It is shown beside "memory".
+	Remembered func(ctx context.Context) ([]string, error)
+}
+
+// Account is one account of an engine.
+type Account struct {
+	Engine, ID, Name string
+	About            string // one line, for example the plan; may be empty
+	Usual            bool   // it counts when nobody chooses
 }
 
 // Mode is one of an engine's own permission modes.
@@ -60,6 +89,11 @@ type Setting struct {
 	From       From
 	PerProject bool   // offer "only in this project" (OnlyHere)
 	Note       string // one plain sentence when something is missing; mostly ""
+
+	Changed   time.Time // when the present value was set; zero when that is not known
+	ChangedBy string    // where, in the words given to As; may be empty
+	Outside   bool      // it was changed by something else than Marshal; Note says so
+	OwnText   bool      // the user may also give a text of their own, with SetTestCommand
 }
 
 // Kind says how a control is drawn.
@@ -107,7 +141,7 @@ type Values struct {
 	Start        Start
 	Appearance   string   // "system", "dark" or "light"
 	Navigation   string   // "menu" or "icons"
-	StatusLine   []string // what is on, in order: "project", "engine", "turn", "context", "limits", "clock"
+	StatusLine   []string // what is on, in order: "project", "engine", "turn", "context", "limits", "clock" and Needs.LineItems
 	OpenWeb      bool     // open the Web window when Marshal starts
 	CrashReports string   // "ask", "always" or "never"
 	// Permissions is the mode a new conversation starts with, by the id of the
@@ -116,6 +150,74 @@ type Values struct {
 	// FileChanges is replaced by Permissions and is no longer on the page. It stays
 	// until the root has stopped reading it.
 	FileChanges string
+
+	// The rest are the later settings. They have their values also when they are
+	// not in Needs.Obeyed.
+
+	Memory         bool // tell a new conversation what the project remembers
+	ClaudeServices bool // open a conversation with the services of the Claude account
+	Movement       bool // signs may move in the terminal window
+	Notices        bool // call the user who looks elsewhere
+	Updates        bool // look for a newer Marshal without a click
+	// EnginesOff are the engines that may be neither offered nor used. Start and
+	// Workers never name one of them.
+	EnginesOff []string
+	// Accounts is the chosen account, by the id of the engine. An engine that is
+	// not here uses its usual one.
+	Accounts map[string]string
+	Workers  Workers
+}
+
+// Workers is what counts for workers.
+type Workers struct {
+	// Engine is the engine for workers when an order names none; "" is the
+	// conversation's.
+	Engine string
+	// Of is the model and effort chosen for an engine, by its id.
+	Of map[string]Start
+	// AtOnce is how many run at the same time, OfEngine the same for one engine by
+	// its id. An engine that is not there has no limit of its own.
+	AtOnce   Limit
+	OfEngine map[string]int
+	// Minutes is how long one may work, Silent after how many silent minutes the
+	// user is told.
+	Minutes, Silent Limit
+	TestCommand     string // "" when nobody chose one
+}
+
+// For is what a worker uses when the order names this engine, or none with "".
+// What stays empty is left to the conversation, or to the engine.
+func (w Workers) For(engineID string) Start {
+	if engineID == "" {
+		engineID = w.Engine
+	}
+	s := w.Of[engineID]
+	s.Engine = engineID
+	return s
+}
+
+// Limit is a number the user chose. When Chosen is false the usual one counts;
+// when it is true, a Most of 0 means no limit.
+type Limit struct {
+	Chosen bool
+	Most   int
+}
+
+// Past is one change of a setting.
+type Past struct {
+	At       time.Time
+	ID       string // of the setting; not for the screen
+	Title    string
+	Was, Is  string // in words
+	By       string // where it was changed, in the words given to As; may be empty
+	OnlyHere bool   // the value of this project, not the user's for all
+}
+
+// Earlier is what the user had chosen in an earlier Marshal; "" is nothing. The
+// words are those of Values, for OpenWeb "on" and "off".
+type Earlier struct {
+	CrashReports, OpenWeb, Appearance string // for all projects
+	Start                             Start  // for this project
 }
 
 // Start is what a new conversation starts with. "" leaves it to Marshal, or to
@@ -126,7 +228,7 @@ type Start struct{ Engine, Model, Effort string }
 // after the change.
 type Change struct {
 	// ID is "start", "permissions", "appearance", "navigation", "status-line",
-	// "open-web" or "crash-reports"; also "file-changes" until the root has stopped
+	// "open-web", "crash-reports" or one of Needs.Obeyed; also "file-changes" until the root has stopped
 	// reading FileChanges.
 	ID  string
 	Now Values

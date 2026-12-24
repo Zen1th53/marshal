@@ -10,6 +10,23 @@ import (
 	"sync"
 )
 
+var permissions = own{
+	first: write(map[string]Allowed{}),
+	fits:  fitsAllowed,
+	draw: func(data []byte, o Offered) ([]Part, string, string) {
+		saved := ReadAllowed(data)
+		maps.DeleteFunc(saved, func(engine string, _ Allowed) bool { return o.Off[engine] })
+		return allowedParts(saved, o.menus), allowedWords(saved), o.menus.note
+	},
+	words: func(data []byte) string { return allowedWords(ReadAllowed(data)) },
+	pick: func(ctx context.Context, a Asked, option string) ([]byte, error) {
+		one, err := a.on().pickMode(ctx, option)
+		return write(one), err
+	},
+	merge:  merge,
+	strict: true, // the user's own may be looser than the project's
+}
+
 // Mode is one of an engine's own permission modes, in the engine's own words.
 type Mode struct {
 	ID, Name, About string
