@@ -41,9 +41,6 @@
 #console-shell .cv .ch-note { margin-top:10px; font-size:14px; color:var(--muted); }
 .ch-acts { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 0 30px; }
 .ch-how { display:grid; gap:8px; margin:14px 0 0 30px; font-size:14px; color:var(--muted); }
-.ch-command { display:flex; align-items:center; gap:8px; max-width:460px; padding:3px 4px 3px 12px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--panel); }
-.ch-command code { flex:1; color:var(--text); font:13px/1.5 var(--mono); user-select:all; }
-#console-shell .cv .ch-command .cv-act { border-color:transparent; }
 #console-shell .cv .ch-more { margin:14px 0 0 30px; padding-left:14px; border-left:2px solid var(--line); font:12px/1.8 var(--mono); color:var(--muted); }
 #console-shell .cv .ch-rule { margin-top:28px; }
 #console-shell .cv .ch-rule p { margin-top:5px; max-width:640px; color:var(--text); text-wrap:pretty; }

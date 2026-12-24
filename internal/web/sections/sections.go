@@ -7,7 +7,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/activity"
 	"github.com/Zen1th53/marshal/internal/web/sections/architecture"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
-	"github.com/Zen1th53/marshal/internal/web/sections/first"
 	"github.com/Zen1th53/marshal/internal/web/sections/limits"
 	"github.com/Zen1th53/marshal/internal/web/sections/logs"
 	"github.com/Zen1th53/marshal/internal/web/sections/memory"
@@ -79,7 +78,7 @@ func (p *Pages) Close() { p.chat.Close() }
 // Files are the page files of all sections.
 func (p *Pages) Files() []fs.FS {
 	return []fs.FS{
-		conversation.Files(), questions.Files(), first.Files(), runs.Files(), tasks.Files(), architecture.Files(),
+		conversation.Files(), questions.Files(), runs.Files(), tasks.Files(), architecture.Files(),
 		memory.Files(), team.Files(), activity.Files(), logs.Files(), limits.Files(), settings.Files(), report.Files(),
 	}
 }

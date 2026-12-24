@@ -5,7 +5,7 @@
   min-width:0;
   gap:4px;
 }
-#console-shell :is(.console-functions,.cf-mode) {
+#console-shell .console-functions {
   --cf-raised:var(--panel-2);
   --cf-line:var(--line);
   --cf-text:var(--text);
@@ -28,10 +28,7 @@
   box-shadow:var(--float);
   color:inherit;
 }
-#console-shell .console-functions dialog.cf-mode {
-  width:min(280px, calc(100vw - 24px));
-  margin:auto auto 12vh;
-}
+
 #console-shell .console-functions dialog::backdrop { background:rgb(0 0 0 / .32); }
 #console-shell .console-functions dialog > div:first-child {
   display:flex;
@@ -60,7 +57,7 @@
   caret-color:var(--cf-accent);
 }
 #console-shell .console-functions input::placeholder { color:var(--cf-muted); }
-#console-shell :is(.console-functions button,button.cf-mode) {
+#console-shell .console-functions button {
   min-height:44px;
   min-width:44px;
   max-width:100%;
@@ -81,16 +78,14 @@
   gap:12px;
   text-align:left;
 }
-#console-shell .console-functions .cf-locked { color:var(--cf-muted); cursor:default; }
-#console-shell .console-functions .cf-locked code { margin-left:auto; }
-#console-shell button.cf-mode { color:var(--cf-accent); box-shadow:inset 0 -2px var(--cf-accent); }
-#console-shell :is(button.cf-mode,.console-functions code) { font:13px/1.4 var(--mono); }
+
+#console-shell .console-functions code { font:13px/1.4 var(--mono); }
 #console-shell .console-functions code { text-align:right; min-width:0; max-width:66%; padding:0; background:transparent; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--cf-muted); }
 #console-shell .console-functions [role=status] { flex-basis:100%; color:var(--cf-muted); }
 /* The keys are in the button's hint. */
 #console-shell .cc-functions kbd { display:none; }
-#console-shell :is(.console-functions button,button.cf-mode):hover { background:color-mix(in srgb,var(--cf-text) 7%,transparent); }
-#console-shell :is(.console-functions button,.console-functions input,button.cf-mode):focus-visible { outline:2px solid var(--cf-accent); outline-offset:-2px; }
+#console-shell .console-functions button:hover { background:color-mix(in srgb,var(--cf-text) 7%,transparent); }
+#console-shell :is(.console-functions button,.console-functions input):focus-visible { outline:2px solid var(--cf-accent); outline-offset:-2px; }
 #console-shell .console-functions [hidden], #console-shell .console-functions [role=status]:empty { display:none; }
 @media (max-width:640px) {
   #console-shell .cc-functions kbd { display:none; }
@@ -118,14 +113,3 @@
 #console-shell .console-functions dialog.cf-functions > div:last-child button:focus-visible::after {
   content:"Enter"; color:var(--cf-muted); font:12px var(--mono);
 }
-
-/* The work mode stands above its place in the status line: a name, and what it
-   means, in one button. */
-#console-shell .console-functions dialog.cf-mode { width:min(330px,calc(100vw - 24px)); margin:auto auto 60px 40px; }
-#console-shell .console-functions dialog.cf-mode::backdrop { background:transparent; }
-#console-shell .console-functions dialog.cf-mode > div:last-child button { flex-direction:column; align-items:flex-start; gap:1px; padding:8px 10px; font-weight:600; }
-#console-shell .console-functions dialog.cf-mode code { max-width:none; font:400 13px/1.4 var(--sans); text-align:start; }
-/* The lock, the name and "Soon" are one line. */
-#console-shell .console-functions dialog.cf-mode > div:last-child button.cf-locked { flex-direction:row; align-items:center; gap:8px; }
-#console-shell .console-functions dialog.cf-mode > div:last-child > p { margin:0 0 2px; padding:10px; border-radius:var(--radius-md); background:var(--chosen); font-weight:600; }
-@media (max-width:640px) { #console-shell .console-functions dialog.cf-mode { margin:auto auto 60px 12px; } }

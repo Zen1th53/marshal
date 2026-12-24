@@ -12,9 +12,7 @@ const kinds = {
 const answers = {allow: "You allowed it", decline: "It was refused", expired: "It expired before it was answered", pending: "Waits for an answer"};
 const steps = {read: "Read", check: "Checked", draft: "Wrote", assign: "Gave", start: "Began"};
 
-const noEngine = "No engine is your Marshal yet. Choose one in Settings, under The Marshal.";
-
-// Ids and typed commands say nothing to a reader.
+// Ids say nothing to a reader.
 export function plain(text) {
   text = String(text || "");
   const asked = /^Marshal decision requested:\s*decision-[0-9a-z]+\s*(\S*)\s*(.*)$/i.exec(text.split("\n")[0]);
@@ -22,10 +20,7 @@ export function plain(text) {
     const about = asked[2].replace(/\b[A-Z]+(?:-[A-Z]+)*-[0-9a-f]{8,}\b/g, "").replace(hex, "").trim();
     return "The Marshal asked about " + (asked[1] || "a decision").replace(/[-_]/g, " ") + (about ? ": " + about : "");
   }
-  return text.replace(/No engine is your Marshal yet\. Marshal takes[^;]*; `?\/marshal model <name>`? chooses one yourself\./g, noEngine)
-    .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, noEngine)
-    .replace(/Choose which engine is your Marshal: `?\/marshal model [^`.\s]*`?\.?/g, "Choose which engine is your Marshal in Settings, under The Marshal.")
-    .replace(/\bdecision-[0-9a-f]{6,}\b/gi, "a decision").replace(hex, "…")
+  return text.replace(/\bdecision-[0-9a-f]{6,}\b/gi, "a decision").replace(hex, "…")
     .replace(/\b(claude|codex|agy|opencode)-(\d+)\b/g, (_, engine, n) => engineName(engine) + " " + n);
 }
 

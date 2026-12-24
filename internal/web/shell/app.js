@@ -24,7 +24,7 @@
   }
   function auth() { return { "Authorization": "Bearer " + token }; }
 
-  var newLinkMessage = "To get a new link, choose “Open the Web page” under Actions in Marshal’s own window.";
+  var newLinkMessage = "To get a new link, choose “Open in browser” in Marshal’s own window.";
 
   function loseSession() {
     token = null;
@@ -32,7 +32,6 @@
       closeCommandPreview();
       feedback("", "");
     }
-    disposeConsoleFirst();
     disposeConsoleRuns();
     disposeConsoleAttention();
     disposeConsoleConversation();
@@ -83,7 +82,6 @@
       .catch(function () { disconnected("Marshal is not answering."); });
   }
 
-  var docsURL = "https://marshal.blackhat.uz/docs/";
 
   // ---- small helpers ----------------------------------------------------
   function el(tag, cls, text) {
@@ -389,7 +387,7 @@
           messages.add(line.textContent);
         });
         sources.forEach(function (source) {
-          source.querySelectorAll(".ca-status, .ca-outcome, .cf-status, .cc-feedback, .console-functions > [role=status]").forEach(function (line) {
+          source.querySelectorAll(".ca-status, .ca-outcome, .cc-feedback, .console-functions > [role=status]").forEach(function (line) {
             var text = line.textContent;
             // Dismissal or fading must not reveal the old echo again.
             if (text && messages.has(text)) echoes.set(line, text);
@@ -430,21 +428,19 @@
   function merged(f) { return f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : f.plan.done; }
 
   // ---- owner actions -----------------------------------------------------
-  // Keys that only change the terminal's own screen are not offered here:
-  // c copies to the terminal's clipboard, 7 opens a terminal view, e is
-  // the terminal's own, q quits the terminal Board, esc steps the card aside.
-  var terminalOnly = { "c": 1, "7": 1, "e": 1, "q": 1, "esc": 1 };
+  // Keys that mean nothing on this page are not offered.
+  var notHere = { "c": 1, "7": 1, "e": 1, "q": 1, "esc": 1 };
   function cardButtons(f) {
     var d = f.decision, p = f.paused, keys = d ? d.actions : p ? p.actions : [];
     if (d && d.choices && d.choices.length) {
-      // Every typed choice the card offers, each by its own id: a key
+      // Every choice the card offers, each by its own id: a key
       // means only what its choice says.
       return d.choices.filter(function (c) { return c.id !== "architecture.accept-without-diagram"; }).map(function (c) { return { key: c.key, label: c.label, local: !!c.local, choice: c }; });
     }
     var out = [], choices = d && (d.kind === "ask" || d.kind === "guard");
     keys.forEach(function (k) {
-      if (terminalOnly[k.key] && !choices || p && p.kind !== "safety" && p.kind !== "rework" && k.key === "x") return;
-      if (d && d.kind === "inbox" && k.key === "⏎") return; // details: the terminal's inspector
+      if (notHere[k.key] && !choices || p && p.kind !== "safety" && p.kind !== "rework" && k.key === "x") return;
+      if (d && d.kind === "inbox" && k.key === "⏎") return;
       out.push({ key: k.key, label: cap(k.label), local: k.key === "k" && !choices && !!d && (d.kind === "architecture" || d.kind === "plan") });
     });
     if (p && !p.amendedPlanReady && /accept(ed)? architecture|match the accepted architecture/i.test(p.cause || "")) {
@@ -452,7 +448,7 @@
     }
     return out;
   }
-  // decide sends a typed choice of the card on screen, bound to the revision
+  // decide sends a choice of the card on screen, bound to the revision
   // and plan digest the page shows.
   function decide(c, extra, label, shown) {
     shown = shown || frame;
@@ -617,30 +613,13 @@
           }
           pick.click();
           return true;
-        },
-        mode: function (anchor) { return openConsoleChoice("modeButton", anchor); }
+        }
       });
       updateConsoleStatus(frame);
     }).catch(function () {
       setText("console-offline", "Could not load the status line. Reload this page.");
       show("console-offline", true);
     });
-  }
-
-  // The status line opens the choices the Functions list has. They live
-  // beside the composer, so another view gives way to the conversation.
-  var consoleFunctions;
-  function openConsoleChoice(name, anchor) {
-    var button = consoleFunctions && consoleFunctions.functions && consoleFunctions.functions[name];
-    if (!button || button.hidden || !$("offline").hidden) return false;
-    if ($("console-composer").hidden) {
-      showConsoleView("chat");
-      renderConsole(frame);
-    }
-    // The dialog returns focus here when it closes.
-    anchor.focus();
-    button.click();
-    return true;
   }
 
   function closeConsoleMenu(focus) {
@@ -905,13 +884,8 @@
     }
     return {
       mount: function (composer) {
-        adapter = createConsoleFunctionsAdapter({
-          newWorkRequest, newSettingRequest, previewSetting, sendNow: sendCommandNow,
-          message: () => $("feedback").textContent,
-          failure: () => $("command-failure").textContent
-        });
+        adapter = createConsoleFunctionsAdapter({newWorkRequest, sendNow: sendCommandNow});
         adapter.mount(slot, composer);
-        consoleFunctions = adapter;
       },
       update: function (f, state) {
         // Reconcile this preview before the adapter reads its panel and feedback.
@@ -937,7 +911,6 @@
       dispose: function () {
         closePreview();
         adapter.dispose();
-        if (consoleFunctions === adapter) consoleFunctions = null;
       }
     };
   }
@@ -1260,7 +1233,7 @@
           try { saved = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { saved = null; }
           if (saved && saved.requestId === body.requestId) forgetSetting();
         },
-        interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL,
+        interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText,
         sections: sectionsForm,
         choose: (cap, value, button) => doNow(newWorkRequest(cap, teamPayload(cap, value)), button) // The two choices of what Marshal may send.
       });
@@ -1285,7 +1258,7 @@
   //   act(body, button)                    carries it out with this one press
   //   preview(body, button, notify)        asks first, for what cannot be undone
   //   openAccepted(cap, button), refreshLimits(), refresh(), feedback(kind, text)
-  //   frame(), now(), show(section, detail), docsURL
+  //   frame(), now(), show(section, detail)
   var consoleNav, navModule, navLoading, navView = "chat";
   var sectionOpen = "", section = null, sectionModules = {}, sectionAsked = 0;
 
@@ -1321,7 +1294,7 @@
     var mine = sectionAsked;
     function here(button) { return mine === sectionAsked && sectionOpen === id && !downAt && (!button || slot.contains(button)); }
     return {
-      get: evGet, post: problemPost, docsURL: docsURL, now: boardNow, refresh: refresh, feedback: feedback,
+      get: evGet, post: problemPost, now: boardNow, refresh: refresh, feedback: feedback,
       frame: function () { return frame; },
       capabilities: function () { return (frame?.settingsActions?.capabilities || []).filter(c => c.token); },
       workRequest: newWorkRequest, settingRequest: newSettingRequest, teamPayload: teamPayload,
@@ -1491,95 +1464,9 @@
     }
   }
 
-  var consoleFirst, firstModule, firstLoading, firstWritable, firstBusy, firstSent;
-  var firstAction = "first-use/recheck";
-
   function focusConsoleHeading() {
-    var slot = $("console-first");
-    var heading = consoleFirst && !slot.hidden && slot.querySelector("h2");
-    (heading || $("console-lead")).focus();
+    $("console-lead").focus();
   }
-
-  function disposeConsoleFirst() {
-    if (consoleFirst) consoleFirst.dispose();
-    consoleFirst = null;
-  }
-
-  function firstToken(f) {
-    var act = f && f.act;
-    return act && act.card && act.tokens && act.tokens[firstAction];
-  }
-
-  async function recheckConsoleFirst() {
-    var key = firstToken(frame);
-    if (!key || !token || downAt || architectureOpen || logsOpen || taskView || healthView || settingsOpen ||
-        $("console-first").hidden || firstBusy || key === firstSent) throw new Error();
-    firstBusy = true;
-    firstSent = key;
-    try {
-      var headers = auth();
-      headers["Content-Type"] = "application/json";
-      var response = await boardFetch("/api/act", {
-        method: "POST", headers, credentials: "omit", cache: "no-store",
-        body: JSON.stringify({action: firstAction, card: frame.act.card, token: key})
-      });
-      var result = response.status === 409 ? {status: "stale"} : await response.json();
-      var done = response.ok && result.status === "done";
-      if (token && !downAt && !conversationClosed && (done || result.status === "stale")) {
-        await refresh();
-      }
-      if (!done) throw new Error();
-    } finally {
-      firstBusy = false;
-    }
-  }
-
-  function updateConsoleFirst(f) {
-    var slot = $("console-first");
-    if (!slot || !token || conversationClosed) return false;
-    if (!firstModule) {
-      if (!firstLoading && f && f.firstUse && !downAt) {
-        firstLoading = import("/console-first-adapter.js").then(function (module) {
-          firstModule = module;
-          if (token && !conversationClosed) {
-            renderConsole(frame);
-            updateConsoleAttention(frame);
-          }
-        }, function () {
-          if (token && !downAt && !conversationClosed) {
-            setText("console-offline", "Could not load what is installed. Reload this page.");
-            show("console-offline", true);
-          }
-        });
-      }
-      return false;
-    }
-    // The adapter captures its optional callback at mount. Token rotation
-    // alone keeps the same card and reads the new binding at click time.
-    var writable = !!firstToken(f);
-    if (consoleFirst && writable !== firstWritable) disposeConsoleFirst();
-    if (!consoleFirst) {
-      firstWritable = writable;
-      consoleFirst = firstModule.mountConsoleFirstAdapter(slot, {
-        recheck: writable ? recheckConsoleFirst : undefined,
-        signIn: function () { goSection("limits"); },
-        refresh: function () {
-          if (!frame || conversationClosed) return;
-          renderConsole(frame);
-          updateConsoleAttention(frame);
-        },
-        leaveFocus: function () {
-          if (!architectureOpen && !logsOpen && !taskView && !healthView && !settingsOpen && !conversationClosed) {
-            show("console-lead", true);
-            focusConsoleHeading();
-          }
-        }
-      });
-    }
-    var active = !architectureOpen && !logsOpen && !taskView && !healthView && !settingsOpen && !f?.thread?.turns?.length;
-    return consoleFirst.update(f, {active, downAt});
-  }
-
 
   // Right after a step the frame can still name the owner while its own words
   // say that nothing waits. That is no card, heading or sign of waiting.
@@ -1594,18 +1481,10 @@
     return Object.assign({}, f, {console: Object.assign({}, c, {attention: undefined})});
   }
 
-  // The engine card already says what this notice says. Where the card is not
-  // on screen the notice stays.
-  function setupShown(f) {
-    var slot = $("console-first");
-    return !!(slot && !slot.hidden && f?.inbox?.setup && f.console?.attention?.kind === "inbox");
-  }
-
   function updateConsoleAttention(f) {
     f = withoutEmptyAttention(f);
     var slot = $("console-attention");
     if (!slot || !token || conversationClosed) return;
-    if (setupShown(f)) f = null;
     if (!f || !$("offline").hidden) {
       if (consoleAttention) {
         closeAttentionPreview();
@@ -1798,7 +1677,7 @@
   function consoleSteps(f, starting) {
     var row = $("console-steps");
     if (!row) return;
-    var steps = starting || !f || f.console?.attention || setupShown(f) || replying(f) ? [] : planningOffered(f);
+    var steps = starting || !f || f.console?.attention || replying(f) ? [] : planningOffered(f);
     if (!starting) steps = steps.concat(denialOffered(f));
     show("console-steps", !!steps.length);
     if (!changed("console-steps", steps.map(stepBinding))) return;
@@ -1916,15 +1795,14 @@
     updateConsoleNav(f);
     projectNotice(f);
     var choosing = renderPlanner(f);
-    var first = updateConsoleFirst(choosing ? null : f) || choosing;
-    if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
+    if (choosing && document.activeElement === $("console-lead")) focusConsoleHeading();
     // The card that asks for the engine keeps the page's heading above it.
-    show("console-lead", !first || choosing && !!f.console?.attention);
-    var starting = !first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
+    show("console-lead", !choosing || !!f.console?.attention);
+    var starting = !choosing && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       consoleViewNow() === "chat";
     consoleStart(starting, f);
-    consoleSteps(calm, starting || !!first);
-    var why = first || !f || !offline.hidden ? "" : consoleWhy(f);
+    consoleSteps(calm, starting || !!choosing);
+    var why = choosing || !f || !offline.hidden ? "" : consoleWhy(f);
     setText("console-why", why);
     show("console-why", !!why);
     if (starting) lead = "What should Marshal build?";
@@ -3188,7 +3066,6 @@
     window.addEventListener("pagehide", function (event) {
       if (event.persisted) return;
       conversationClosed = true;
-      disposeConsoleFirst();
       disposeConsoleRuns();
       disposeConsoleAttention();
       disposeConsoleArchitecture();
@@ -3197,7 +3074,7 @@
     // Back and Forward name the view first; another page of the Board is drawn
     // by the change of the address that follows.
     window.addEventListener("popstate", function (event) {
-      // A typed address has no state: it names the section itself.
+      // An address from elsewhere has no state: it names the section itself.
       if (!event.state) rehome();
       consoleViewBack = event.state?.consoleView || readRoute().view || "chat";
       consoleAskedBack = !!event.state?.asked;

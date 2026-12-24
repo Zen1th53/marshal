@@ -55,7 +55,7 @@ function createConsoleThread() {
     return out;
   }
 
-  // The cells of a table row. A bar inside code or after a backslash is text.
+  // The cells of a table row. A bar inside code or after a \ is text.
   function cells(line) {
     const out = [""];
     for (const [part] of line.trim().replace(/^\|/, "").matchAll(/`[^`]*`|\\\||[^]/g)) {

@@ -126,10 +126,10 @@ function whyLine(t, titles) {
   const blocker = t.waiting?.code === "dependency" && titles?.get(t.waiting.blockerId)?.title;
   if (blocker) return "Starts after “" + blocker + "”";
   const label = t.waiting?.label || "";
-  // The buttons stand under the row, so no command is named, nor the task again.
+  // The buttons stand under the row, so the task is not named again.
   const failed = /^\S+: (check failed: [^]*?) — not offered for merge\b/i.exec(label);
   if (failed) return sentence(failed[1]);
-  if (label && label !== t.note) return sentence(label.replace(/^waits for you: /, "").replace(/ \(\/marshal [^)]*\)/g, ""));
+  if (label && label !== t.note) return sentence(label.replace(/^waits for you: /, ""));
   if (openWait(t)) return sentence(t.reviewWait.description);
   return t.note && t.note !== t.state ? sentence(t.note) : "";
 }

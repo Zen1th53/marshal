@@ -1,5 +1,5 @@
 // Which particles a model has, and how strong it is. Data and one lookup, no drawing.
-// Classic script: it adds MarshalCharacters to the page (works from file:// and under
+// Plain script: it adds MarshalCharacters to the page (works from file:// and under
 // script-src 'self').
 (function (root) {
   "use strict";
@@ -117,7 +117,7 @@
 //   const p = MarshalParticles.create(element, {model, level, activity, theme});
 //   p.set({level: "max"});  p.destroy();
 //
-// Needs characters.js first. Classic script, no library, nothing injected.
+// Needs characters.js first. Plain script, no library, nothing injected.
 //
 // A point has no life of its own. Its place is a function of its numbers and the time,
 // so ribbons are exact, nothing drifts apart, and the graphics card does the work.

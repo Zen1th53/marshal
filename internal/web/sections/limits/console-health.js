@@ -41,7 +41,7 @@ function setText(el, text) {
 }
 
 // Use display fields only. Account IDs can be filesystem paths, and errors
-// and reasons can contain arbitrary provider output. A slash alone is no
+// and reasons can contain arbitrary provider output. One "/" alone is no
 // path: "Team/EU" is a name. The Board labels a second account by its folder
 // in the home directory ("~/.codex-2"), which is shown as the folder's name.
 function label(value) {
@@ -250,7 +250,7 @@ function engineRow(provider, act, answered) {
 
   // How to sign in is answered here, under the button, and stays until the
   // engine is signed in or the button is pressed again. The words are the
-  // server's; only a command is there to be copied.
+  // server's.
   async function signIn(cap, button) {
     if (!how.hidden) return answer("");
     const receipt = await act(cap, button);
@@ -260,23 +260,9 @@ function engineRow(provider, act, answered) {
     }
   }
   function answer(text) {
-    const command = (/\btype {2}(\S.*?) {2}in a terminal/.exec(text) || [])[1];
     how.hidden = !text;
     controls.get("team/provider.signin.start")?.button.setAttribute("aria-expanded", String(!!text));
-    if (!command) return how.replaceChildren(...text ? [node("p", "", text)] : []);
-    const line = node("div", "ch-command"), code = node("code", "", command);
-    const copy = press("Copy", async () => {
-      try {
-        await navigator.clipboard.writeText(command);
-        setText(copy, "Copied");
-      } catch {
-        getSelection()?.selectAllChildren(code);
-        setText(copy, "Selected");
-      }
-    });
-    copy.setAttribute("aria-label", "Copy the command for " + name.textContent);
-    line.append(code, copy);
-    how.replaceChildren(node("p", "", "Sign in once, in a terminal in this project’s folder:"), line, node("p", "", "Marshal looks again by itself when it ends."));
+    how.replaceChildren(...text ? [node("p", "", text)] : []);
   }
 
   function tick(now) {
@@ -362,13 +348,9 @@ function limitsSay(all) {
   ].filter(Boolean).join(" ") || (!here.length ? "" : here.some(d => d.accounts.some(a => a.rows.length)) ? "No engine has a fresh reading." : "No engine has said what is left.");
 }
 
-// What Marshal does at a limit, from the mode and the order that are really set.
+// What Marshal does at a limit.
 function atLimit(frame) {
-  const mode = String(frame.top?.workMode || "").toLowerCase();
-  if (mode === "manual") return "Marshal starts nothing on an engine that is at its limit and moves no task by itself. The task waits, and you give it to another engine with one press in Tasks.";
-  const row = (frame.settings?.rows || []).find(r => r.key === "failover-order"), order = String(row?.effective || "");
-  if (mode !== "auto" || !/^(?:claude|codex|agy|opencode)(?:,(?:claude|codex|agy|opencode))*$/.test(order)) return "";
-  return "Marshal gives the task to the next engine with room, in this order: " + order.split(",").map(engineName).join(", ") + ".";
+  return "Marshal starts nothing on an engine that is at its limit and moves no task by itself. The task waits, and you give it to another engine with one press in Tasks.";
 }
 
 function limitsPanel(root, act, refreshLimits, answered) {

@@ -15,7 +15,7 @@
 //                       then nothing is sent
 //   saved()             the remembered body or null (savedSetting), so a change
 //                       left behind by an earlier visit is settled too
-//   docsURL, editStatus, evidence, claudeLimitsKey   optional pass-through
+//   editStatus, evidence, claudeLimitsKey   optional pass-through
 // A change runs the steps of every action: preview, confirmation,
 // a fresh token from the next frame, commit, then the receipt. A change whose
 // outcome is unknown stays remembered, and is looked up before another one.
@@ -63,7 +63,7 @@ export function mountConsoleSettingsAdapter(root, host) {
   const applied = new Map();
 
   // Rows keep the server's lock; only its wording comes from the Board's own
-  // settingLockText (for the work mode: it changes between goals).
+  // settingLockText.
   function rows(source) {
     const merged = (host.mergeChoiceRows ? host.mergeChoiceRows(source) : source).map(row => {
       const saved = applied.get(row.key);
@@ -305,7 +305,6 @@ export function mountConsoleSettingsAdapter(root, host) {
   const view = mountConsoleSettings(root, {
     mergeChoiceRows: rows,
     settingMeta: host.settingMeta,
-    docsURL: host.docsURL,
     choose: host.choose,
     editStatus: host.editStatus,
     sections: host.sections,

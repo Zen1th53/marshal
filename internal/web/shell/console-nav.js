@@ -41,7 +41,7 @@ export const sections = [
   {id: "logs", name: "Logs", group: "Marshal", says: "The lines behind it, as they come."},
   {id: "host", name: "This computer", group: "Marshal", says: "Processor, memory, disk, temperature and the version of Marshal."},
   {id: "settings", name: "Settings", group: "end", says: "How Marshal works for you."},
-  {id: "report", name: "Report a problem", group: "end", says: "Tell us what went wrong. You see every word before it goes."}
+  {id: "report", name: "Report a problem", group: "end", says: "Tell us what went wrong."}
 ];
 
 function make(tag, cls, text) {

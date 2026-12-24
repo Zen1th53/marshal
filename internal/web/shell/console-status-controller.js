@@ -89,7 +89,7 @@ export function mountStatus(root, trigger, board) {
     const warm = snapshot.console?.status?.thermalGuard || snapshot.system?.thermalGuard;
     const quiet = ["engine", "path", "branch", "plan", "rate", ...(warm ? [] : ["host"])];
     const options = { snapshot, repository, preference, presets, quiet, lost, now: board.now || Date.now,
-      callbacks: { change: next => choose(next.layout), engine: board.engine, mode: board.mode } };
+      callbacks: { change: next => choose(next.layout), engine: board.engine } };
     if (api) api.update(options);
     else {
       api = renderStatus(root, options);
@@ -163,7 +163,9 @@ export function mountStatus(root, trigger, board) {
       if (draft && same(draft, source.preference.layout)) draft = null;
       if (!draft) saved();
     }
-    trigger.hidden = false;
+    // Without a way to keep an arrangement none is offered.
+    trigger.hidden = !cap;
+    if (!cap) dismiss();
     paint();
     save();
   }

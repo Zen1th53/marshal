@@ -1,7 +1,6 @@
-// The provider's own functions beside the message box: its commands and the
-// project's files as one menu, the model, level and mode of this conversation,
-// the stop button, pictures, and conversation facts. Every text is written with
-// textContent.
+// The provider's own functions beside the message box: the model and level of
+// this conversation, the stop button, pictures, and conversation facts. Every
+// text is written with textContent.
 //
 // board.post(body) and board.picture(conversation, request, file) resolve with
 // the server's answer, board.id() gives a new ID and board.again() waits before
@@ -9,14 +8,14 @@
 // leaves, and returns what takes that back.
 //
 // update(frame, state) draws and adds stop and keys to the composer's state.
-// take(draft) carries out a command of the provider or sends pictures, and
-// resolves with nothing for any other message. In every fact null means "not
-// known yet", and false or an empty list "not offered".
+// take(draft) sends pictures or a long message, and resolves with nothing for
+// any other one. In every fact null means "not known yet", and false or an
+// empty list "not offered".
 function createConsoleProvider(composer, board, sent) {
   "use strict";
   const maxPictures = 8, maxBytes = 10 << 20, maxRows = 50, pause = 60;
   const pictureTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-  const kinds = {model: "Model", level: "Thinking level", mode: "Mode"};
+  const kinds = {model: "Model", level: "Thinking level"};
   const names = {claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode"};
 
   function make(tag, cls, text) {
@@ -67,16 +66,8 @@ function createConsoleProvider(composer, board, sent) {
   const doing = button("cp-doing", "", () => open("about", doing));
   doing.setAttribute("aria-haspopup", "dialog");
   doing.hidden = true;
-  const menu = make("div", "cp-menu");
-  menu.id = "cp-menu";
-  menu.hidden = true;
-  // Keep the caret in the message.
-  menu.addEventListener("mousedown", e => e.preventDefault());
-  const menuSaid = make("div", "cp-menu-said");
-  menuSaid.setAttribute("role", "status");
-  menuSaid.hidden = true;
   const chips = make("div", "cc-queue cp-pictures");
-  above.append(doing, menu, menuSaid, chips);
+  above.append(doing, chips);
   const bar = make("div", "cp-bar");
   const pick = {}, value = {}, ring = ringMark();
   for (const kind of Object.keys(kinds)) {
@@ -97,7 +88,7 @@ function createConsoleProvider(composer, board, sent) {
   const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, composer.text()));
   const line = button("cp-facts", "", () => open("about", line));
   line.setAttribute("aria-haspopup", "dialog");
-  bar.append(pair, pick.mode, picture, file, line);
+  bar.append(pair, picture, file, line);
   // A phone shows the model and its thinking, and the rest on demand.
   const more = button("cp-more", "⋯", () => {
     const expanded = more.getAttribute("aria-expanded") !== "true";
@@ -116,21 +107,16 @@ function createConsoleProvider(composer, board, sent) {
   composer.element.insertBefore(above, row);
   row.insertBefore(bar, input.nextSibling || row.querySelector(".cc-functions"));
   row.after(said, notes, dialog);
-  input.setAttribute("aria-haspopup", "listbox");
-  input.setAttribute("aria-autocomplete", "list");
 
   const store = createConsoleProvider.pictureStore?.();
   let conversation = "", facts = null, quotas = [], engines = {}, dirty = 0, owner = false, online = false, disposed = false;
-  let most = 0, hinted = "";    // the Board's limit for a message; a draft that was questioned once
-  let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]", listed = "";
-  let catalog;
+  let most = 0;                // the Board's limit for a message
+  let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]";
   let setting = null;          // the pick that waits for the provider
   let waiting = null;          // the pick that follows it
   let pictures = [];           // {file, id, request, conversation}
   let unsure = null;           // a message whose answer was lost: {key, id}
-  let searching = false, failedAt = 0;
-  let rows = [], active = 0, from = 0, search = 0, timer = null, left = null, moved = false;
-  let shown = "", shownFor = "", opener = null, about = "";
+  let shown = "", opener = null, about = "";
   const positions = {};
   const modelFilter = make("input", "cp-filter");
   modelFilter.type = "search";
@@ -187,11 +173,10 @@ function createConsoleProvider(composer, board, sent) {
   // The engine whose models the window shows. Without facts of a conversation,
   // and for every other engine, the Settings know what it offers.
   const looked = () => maker || provider;
-  const offered = kind => looked() === provider && facts?.[kind]?.options || kind !== "mode" && engines[looked()]?.[kind]?.options || null;
+  const offered = kind => looked() === provider && facts?.[kind]?.options || engines[looked()]?.[kind]?.options || null;
   const nameOf = p => names[p] || (p ? p[0].toUpperCase() + p.slice(1) : "The provider");
   const who = () => names[provider] || (provider ? provider[0].toUpperCase() + provider.slice(1) : "The provider");
   const running = () => facts?.turn?.state === "running" && facts.turn.id ? facts.turn.id : "";
-  const word = line => line.slice(1).split(" ", 1)[0].toLowerCase();
 
   // One press is one request. A lost answer is asked for again under the same
   // ID, so that it never becomes a second action.
@@ -209,7 +194,7 @@ function createConsoleProvider(composer, board, sent) {
   }
   const result = answer => answer.status === "done" ? {accepted: true, message: answer.text} : {message: answer.text};
 
-  // What Marshal itself knows: the folder, the branch and its own commands.
+  // What Marshal itself knows: the folder and the branch.
   function here() {
     if (!place && Date.now() - asked < 5000) return placing;
     if (!placing) asked = Date.now();
@@ -219,84 +204,9 @@ function createConsoleProvider(composer, board, sent) {
       if (disposed || id !== conversation || !answer?.place) return;
       place = answer.place;
       board.place?.(id, place);
-      catalog?.refreshCommands?.();
       draw();
-      if (menuKind() === "command") look();
     }, () => { placing = null; });
     return placing;
-  }
-
-  // Commands.
-
-  function lines() {
-    const all = [];
-    const manual = mode === "manual";
-    const own = new Set((place?.names || []).map(n => n.toLowerCase()));
-    for (const c of place?.commands || []) {
-      if (!c.manual || manual) all.push({text: c.line, meaning: c.meaning, hint: c.hint, of: "Marshal"});
-    }
-    for (const c of facts?.commands || []) {
-      const twin = own.has(c.name.toLowerCase());
-      all.push({text: "/" + (twin ? provider + ":" : "") + c.name, meaning: c.description,
-        of: who() + (c.kind === "skill" ? " skill" : "")});
-    }
-    return all;
-  }
-
-  // What the draft calls: a command of the provider, a reason why it cannot, or
-  // nothing for everything that is not the provider's.
-  function called(draft) {
-    const match = /^\/(\S+)(?:\s+([^]*))?$/.exec(draft.trim());
-    if (!match) return null;
-    const name = match[1], text = (match[2] || "").trim(), low = name.toLowerCase();
-    const find = n => facts?.commands?.find(c => c.name === n);
-    const prefix = provider + ":";
-    if (provider && low.startsWith(prefix)) {
-      const rest = name.slice(prefix.length);
-      if (find(rest)) return {name: rest, text};
-      if (find(name)) return {name, text};
-      return {reason: facts?.commands ? who() + " has no command /" + rest + "." : "The commands of " + who() + " are not known yet."};
-    }
-    const command = find(name);
-    // The name could be Marshal's.
-    if (command && !place?.names?.length) return {reason: "Marshal's own commands are not known yet, so /" + name + " was not sent. Try again, or type /" + prefix + name + " for " + who() + "'s."};
-    if (!(place?.names || []).some(n => n.toLowerCase() === low)) return command ? {name, text} : null;
-    if (command && !(place.commands || []).some(c => word(c.line) === low)) {
-      return {reason: "/" + name + " is Marshal's command and works in the terminal. For " + who() + "'s own, type /" + prefix + name + "."};
-    }
-    return null;
-  }
-
-  // The nearest command to a mistyped one, by Marshal's rule in the terminal: a
-  // beginning that fits only one, else at most two wrong letters.
-  function meant(name) {
-    const low = name.toLowerCase(), prefix = provider + ":";
-    const all = new Set((place?.names || []).map(n => n.toLowerCase()));
-    if (!all.size) return "";
-    for (const c of facts?.commands || []) {
-      const own = c.name.toLowerCase();
-      all.add(all.has(own) ? prefix + own : own);
-      if (low === own || low === prefix + own) return "";
-    }
-    if (all.has(low)) return "";
-    const starts = [...all].filter(n => low.length > 2 && n.startsWith(low));
-    if (starts.length === 1) return starts[0];
-    let near = "", best = low.length < 4 ? 2 : 3;
-    for (const n of all) {
-      const d = Math.abs(n.length - low.length) < best ? distance(low, n) : best;
-      if (d < best) [near, best] = [n, d];
-    }
-    return near;
-  }
-  // Wrong, missing, extra and swapped letters.
-  function distance(a, b) {
-    const d = Array.from({length: a.length + 1}, (_, i) => [i]);
-    for (let j = 1; j <= b.length; j++) d[0][j] = j;
-    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
-    }
-    return d[a.length][b.length];
   }
 
   // Names what a repeated press means: the same words and pictures are the same
@@ -310,26 +220,9 @@ function createConsoleProvider(composer, board, sent) {
 
   async function take(draft) {
     if (!conversation || !online) return null;
-    const command = /^\s*\//.test(draft);
-    if (pictures.length) {
-      return command ? {message: "Pictures go with a message, not with a command. Remove them first."} : sendPictures(draft);
-    }
+    if (pictures.length) return sendPictures(draft);
     // The Board's own way takes short messages only. This one takes them whole.
-    if (!command) return owner && most && draft.length > most ? sendWhole(draft) : null;
-    if (!place) await here();
-    const call = called(draft);
-    if (!call) {
-      // A path is no command. The same line a second time is meant as it is.
-      const name = /^\/([a-z][\w:.-]*)(?:\s|$)/i.exec(draft.trim())?.[1];
-      const near = name && hinted !== draft ? meant(name) : "";
-      hinted = near ? draft : "";
-      return near ? {message: "Not sent: there is no /" + name + ". Did you mean /" + near + "? Send it again to send it as it is."} : null;
-    }
-    if (call.reason) return {message: call.reason};
-    const back = sent("/" + call.name + (call.text ? " " + call.text : ""));
-    const answer = await once(JSON.stringify([conversation, draft]), id => request({action: "command", value: call.name, text: call.text}, id));
-    if (answer.status !== "done") back();
-    return result(answer);
+    return owner && most && draft.length > most ? sendWhole(draft) : null;
   }
 
   async function sendWhole(draft) {
@@ -441,158 +334,13 @@ function createConsoleProvider(composer, board, sent) {
     return result(answer);
   }
 
-  // The menu at the caret.
-
-  function menuKind() { return menu.hidden && menuSaid.hidden ? "" : shownFor; }
-
-  function shut() {
-    clearTimeout(timer);
-    search++;
-    rows = [];
-    moved = false;
-    shownFor = "";
-    menu.hidden = menuSaid.hidden = true;
-    menu.replaceChildren();
-    input.removeAttribute("aria-activedescendant");
-    input.removeAttribute("aria-controls");
-  }
-
-  function say(text) {
-    menuSaid.hidden = !text;
-    label(menuSaid, text || "");
-  }
-
-  function show(kind, next, start) {
-    // A row that was gone to stays marked when a late list comes in.
-    const was = shownFor === kind && moved && rows[active]?.text;
-    shownFor = kind;
-    rows = next.slice(0, maxRows);
-    from = start;
-    active = Math.max(0, rows.findIndex(r => r.text === was));
-    moved = moved && active > 0;
-    menu.hidden = !rows.length;
-    // A list without options is no list.
-    if (rows.length) menu.setAttribute("role", "listbox");
-    else menu.removeAttribute("role");
-    menu.setAttribute("aria-label", kind === "file" ? "Files of the project" : "Commands");
-    menu.replaceChildren(...rows.map((r, i) => {
-      const el = make("div", "cp-row");
-      el.id = "cp-row-" + i;
-      el.setAttribute("role", "option");
-      el.append(make("code", "", r.label || r.text + (r.hint ? " " + r.hint : "")));
-      if (r.meaning) el.append(make("span", "cp-meaning", r.meaning));
-      if (r.of) el.append(make("span", "cp-of", r.of));
-      el.addEventListener("click", () => { active = i; accept(); });
-      return el;
-    }));
-    mark();
-  }
-
-  function mark() {
-    [...menu.children].forEach((el, i) => {
-      el.setAttribute("aria-selected", String(i === active));
-      if (i === active) el.scrollIntoView?.({block: "nearest"});
-    });
-    if (rows.length) {
-      input.setAttribute("aria-controls", menu.id);
-      input.setAttribute("aria-activedescendant", "cp-row-" + active);
-    } else input.removeAttribute("aria-activedescendant");
-  }
-
-  function mention(path) {
-    return /[\s'"\\]/.test(path) ? '@"' + path.replace(/["\\]/g, "\\$&") + '"' : "@" + path;
-  }
-
-  // The draft with the marked row in it.
-  function filled() {
-    const r = rows[active], caret = input.selectionStart;
-    const rest = input.value.slice(caret), text = r.text + (/^\s/.test(rest) ? "" : " ");
-    return {value: input.value.slice(0, from) + text + rest, caret: from + text.length};
-  }
-
-  function accept() {
-    const next = filled();
-    input.value = next.value;
-    input.setSelectionRange(next.caret, next.caret);
-    input.focus();
-    shut();
-    input.dispatchEvent(new Event("input", {bubbles: true}));
-  }
-
-  function look() {
-    clearTimeout(timer);
-    const mine = ++search;
-    const before = input.value.slice(0, input.selectionStart);
-    if (!conversation || !online || !owner || input.selectionStart !== input.selectionEnd || before === left) return shut();
-    left = null;
-    if (/^\/[^\n]*$/.test(before) && !input.value.includes("\n")) {
-      if (!place) here();
-      const typed = before.toLowerCase(), all = lines();
-      const starts = all.filter(r => r.text.toLowerCase().startsWith(typed));
-      // The provider's own is also found by its name alone.
-      const inside = typed.includes(" ") || typed.length < 2 ? [] :
-        all.filter(r => !starts.includes(r) && r.text.toLowerCase().includes(typed.slice(1)));
-      const hit = all.find(r => r.hint && typed === r.text + " ");
-      if (hit) {
-        show("command", [], 0);
-        return say(hit.text + " " + hit.hint);
-      }
-      if (typed === "/" && !facts?.commands) say("The commands of " + who() + " are not known yet.");
-      else say("");
-      show("command", [...starts, ...inside], 0);
-      if (menu.hidden && menuSaid.hidden) shut();
-      return;
-    }
-    const match = /(?:^|\s)@(?:"([^"\n]*)|([^\s"']*))$/.exec(before);
-    if (!match) return shut();
-    const query = match[1] ?? match[2], start = before.lastIndexOf("@", before.length - query.length);
-    if (shownFor !== "file") show("file", [], start);
-    say(rows.length ? "" : "Searching…");
-    timer = setTimeout(async function find() {
-      // One search at a time, and a rest after one that failed: when the files
-      // cannot be listed, every try can take long. The newest text waits.
-      const rest = searching ? pause : failedAt + 2000 - Date.now();
-      if (rest > 0) {
-        timer = setTimeout(find, rest);
-        return;
-      }
-      searching = true;
-      const answer = await board.post({conversation, action: "files", text: query}).catch(() => null);
-      searching = false;
-      failedAt = answer?.status === "done" ? 0 : Date.now();
-      // Only the newest search counts, and none after the menu was closed.
-      if (disposed || mine !== search) return;
-      if (answer?.status !== "done") {
-        show("file", [], start);
-        return say("Could not search the project. Keep typing.");
-      }
-      const files = answer.files || [];
-      show("file", files.map(path => ({text: mention(path), label: path})), start);
-      say(!files.length ? "No matching file." : answer.more ? "There are more. Type on to narrow it down." : "");
-    }, pause);
-  }
-
   // The composer asks this first for every key that is not part of an input
   // method. True means that the key is used up.
   function key(e) {
     const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
-    if (!plain) return false;
-    const listed = shownFor && !menu.hidden;
-    if (e.key === "Escape") {
-      if (menuKind()) {
-        left = input.value.slice(0, input.selectionStart);
-        shut();
-      } else if (running() && !e.repeat) {
-        if (facts.can?.stop === false) said.textContent = who() + " does not offer to stop a turn.";
-        else composer.act(stop);
-      } else return false;
-    } else if (listed && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      moved = true;
-      active = (active + (e.key === "ArrowUp" ? -1 : 1) + rows.length) % rows.length;
-      mark();
-    } else if (listed && (e.key === "Tab" || e.key === "Enter" && filled().value.trim() !== input.value.trim())) {
-      accept();
-    } else return false;
+    if (!plain || e.key !== "Escape" || !running() || e.repeat) return false;
+    if (facts.can?.stop === false) said.textContent = who() + " does not offer to stop a turn.";
+    else composer.act(stop);
     e.preventDefault();
     return true;
   }
@@ -604,12 +352,7 @@ function createConsoleProvider(composer, board, sent) {
     return now?.name || c?.current || "";
   }
 
-  // A mode the owner chose can hold although this connection does not list it.
-  const kept = kind => kind === "mode" && facts?.keptMode || "";
-  const inForce = kind => [chosen(kind), kept(kind)].filter((name, i, all) => name && all.indexOf(name) === i).join(" · ");
-
   function open(what, source) {
-    shut();
     shown = what;
     opener = source;
     modelFilter.value = maker = "";
@@ -644,9 +387,8 @@ function createConsoleProvider(composer, board, sent) {
 
   function why(kind) {
     const options = offered(kind);
-    const many = {model: "models", level: "thinking levels", mode: "modes"}[kind];
+    const many = {model: "models", level: "thinking levels"}[kind];
     if (!options) return "The " + many + " of " + nameOf(looked()) + " are not known yet.";
-    if (!options.length && kept(kind)) return kept(kind) + " is in force, chosen by you. It holds since this conversation started, and it cannot be changed here.";
     if (!options.length) return nameOf(looked()) + " does not offer a choice of " + many + " here.";
     return "";
   }
@@ -893,8 +635,7 @@ function createConsoleProvider(composer, board, sent) {
     const known = value => value || "Not known yet.";
     const offers = can => can === true ? "Yes." : can === false ? who() + " does not offer it." : "Not known yet.";
     const f = facts || {}, can = f.can || {};
-    const pickable = kind => [chosen(kind) && chosen(kind) + (f[kind].chosenBy === "owner" ? " (chosen by you)" : ""),
-      kept(kind) && kept(kind) + " (chosen by you, in force since the start)"].filter(Boolean).join(" · ") || why(kind) || "Not known yet.";
+    const pickable = kind => chosen(kind) && chosen(kind) + (f[kind].chosenBy === "owner" ? " (chosen by you)" : "") || why(kind) || "Not known yet.";
     row("Provider", (provider ? who() : "Not known yet.") + (f.cliVersion ? " " + f.cliVersion : ""));
     row("Connection", !f.connection ? undefined : f.connection === "direct" ? "Marshal's own connection." : "Over the ACP adapter " + f.connection.replace(/^ACP /, "") + ".");
     row("Title", f.title || undefined);
@@ -909,8 +650,6 @@ function createConsoleProvider(composer, board, sent) {
     row("Context", c && c.used != null ? c.used.toLocaleString("en-US") + (c.size ? " of " + c.size.toLocaleString("en-US") : "") + " tokens" : "Not known yet.");
     const u = f.usage;
     row("Last answer", u && u.outputTokens != null ? u.outputTokens.toLocaleString("en-US") + " tokens" + (u.modelTime ? " in " + (u.modelTime / 1000).toFixed(1) + " s" : "") : "Not known yet.");
-    row("Commands", f.commands ? f.commands.length ? f.commands.length + "." : who() + " does not offer any here." : "Not known yet.");
-    row("Files", "Type @ to name a file of the project.");
     row("Pictures", offers(can.pictures));
     row("Stop a turn", can.stop === true ? "Yes: Esc, or the stop button." : offers(can.stop));
     row("Add to a running turn", can.steer === false ? who() + " does not offer it. Your message waits for its turn." : offers(can.steer));
@@ -976,7 +715,7 @@ function createConsoleProvider(composer, board, sent) {
     el.className = "cp-value cp-new";
   }
 
-  let mode = "", statusPct = null;
+  let statusPct = null;
   function contextPercent() {
     const c = facts?.context;
     return Number.isFinite(c?.used) && c.used >= 0 && c.size > 0 ? Math.round(100 * c.used / c.size) : null;
@@ -986,17 +725,17 @@ function createConsoleProvider(composer, board, sent) {
     const full = contextPercent() ?? statusPct;
     // The first ones stay longest when there is no room.
     const parts = [
-      provider ? who() + " " + (facts?.cliVersion || "version ?") : "Provider ?",
+      provider ? [who(), facts?.cliVersion].filter(Boolean).join(" ") : "Provider ?",
       "context " + (full === null ? "?" : full + "%"),
-      place?.folder || "folder ?", place?.branch || "branch ?",
+      place?.folder || "folder ?", place?.branch || "",
       facts?.signedIn === false ? "not signed in" : facts?.plan || "",
       facts?.account || "", facts?.connection || ""
     ];
-    const writes = owner && !!input.value.trim() && !/^\s*\//.test(composer.text()) && !pictures.length;
+    const writes = owner && !!input.value.trim() && !pictures.length;
     const labels = Object.keys(kinds).map(kind => {
       // What is not known takes no room beside the box.
-      const unknown = kind === "model" ? "Model" : inForce(kind) || !facts?.[kind]?.options?.length ? "" : kind === "mode" ? "Mode" : "Thinking";
-      return [kind, setting?.kind === kind ? "setting…" : inForce(kind) || unknown];
+      const unknown = kind === "model" ? "Model" : chosen(kind) || !facts?.[kind]?.options?.length ? "" : "Thinking";
+      return [kind, setting?.kind === kind ? "setting…" : chosen(kind) || unknown];
     });
     const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, owner, online, labels, running(), facts?.can?.steer, writes]);
     if (key !== drawnBar) {
@@ -1019,7 +758,7 @@ function createConsoleProvider(composer, board, sent) {
         // The words on the way, for the eye. A screen reader hears "setting…".
         if (next) pick[kind].setAttribute("data-next", next.name || next.id);
         else pick[kind].removeAttribute("data-next");
-        pick[kind].setAttribute("aria-label", kinds[kind] + ": " + (setting?.kind === kind || inForce(kind) ? now : "not known yet"));
+        pick[kind].setAttribute("aria-label", kinds[kind] + ": " + (setting?.kind === kind || chosen(kind) ? now : "not known yet"));
         if (kind !== "model") pick[kind].hidden = !now;
         pick[kind].disabled = !online;
       }
@@ -1054,7 +793,6 @@ function createConsoleProvider(composer, board, sent) {
     const now = frame?.conversation;
     online = !!frame;
     if (!frame) {
-      shut();
       drawnBar = "";
       draw();
       return state;
@@ -1065,15 +803,13 @@ function createConsoleProvider(composer, board, sent) {
       // Its facts can come later than the conversation.
       const chosen = follows(frame);
       conversation = now?.id || "";
-      waiting = place = unsure = left = null;
-      hinted = "";
+      waiting = place = unsure = null;
       asked = 0;
       if (chosen) setting.conversation = conversation;
       else {
         setting = null;
         said.textContent = "";
       }
-      shut();
       if (!chosen) close();
     }
     facts = now?.facts || null;
@@ -1082,7 +818,6 @@ function createConsoleProvider(composer, board, sent) {
     quotas = frame.limits || [];
     engines = {...frame.settings?.engines, ...frame.settings?.talked}; // what it offered when it talked comes first
     dirty = frame.console?.status?.repository?.dirty || 0;
-    mode = frame.console?.mode || "";
     const pct = frame.console?.status?.contextPct;
     statusPct = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;
     most = frame.act?.sayMax || 0;
@@ -1098,19 +833,8 @@ function createConsoleProvider(composer, board, sent) {
     draw();
     drawDoing();
     drawNotes();
-    const list = JSON.stringify(facts?.commands || null);
-    if (list !== listed) {
-      listed = list;
-      if (document.activeElement === input && input.value.startsWith("/")) look();
-    }
     state.contextPct = contextPercent() ?? statusPct;
     if (contextPercent() !== null) state.contextWindow = facts.context.size;
-    catalog = state;
-    if (owner) {
-      state.commands = lines;
-      state.terminalCommands = () => (place?.names || []).filter(name =>
-        !place.commands?.some(command => word(command.line) === name.toLowerCase()));
-    }
     state.pickers = () => [
       ...Object.keys(kinds).map(kind => [kinds[kind], pick[kind]]),
       ["About this conversation", line],
@@ -1122,14 +846,7 @@ function createConsoleProvider(composer, board, sent) {
     return state;
   }
 
-  const onInput = e => {
-    // The page itself put an earlier message or a draft there: no menu for it.
-    left = e?.recalled ? input.value.slice(0, input.selectionStart) : null;
-    look();
-    draw();
-  };
-  const onCaret = e => { if (e.type === "click" || /^(Arrow(Left|Right)|Home|End)$/.test(e.key)) look(); };
-  const onBlur = () => shut();
+  const onInput = () => draw();
   const onPaste = e => {
     const files = [...(e.clipboardData?.files || [])];
     // Text that was copied together with a picture of itself is text.
@@ -1143,9 +860,6 @@ function createConsoleProvider(composer, board, sent) {
     if (conversation && e.dataTransfer?.files?.length) keep([...e.dataTransfer.files]);
   };
   input.addEventListener("input", onInput);
-  input.addEventListener("keyup", onCaret);
-  input.addEventListener("click", onCaret);
-  input.addEventListener("blur", onBlur);
   input.addEventListener("paste", onPaste);
   composer.element.addEventListener("dragover", onDrag);
   composer.element.addEventListener("drop", onDrop);
@@ -1153,7 +867,6 @@ function createConsoleProvider(composer, board, sent) {
 
   return {update, take, follows, dispose() {
     disposed = true;
-    shut();
     close();
   }};
 }

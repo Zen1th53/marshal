@@ -43,7 +43,6 @@ function createConsoleDelivery(thread, host) {
   thread.after(below);
 
   let conversation = "", owner = false, online = false, busy = false, disposed = false;
-  let was = {id: "", mode: ""}; // the last conversation and its work mode
   let past = [], live = [], shown = [], loading = false, begins = "";
   let queue = null, limit = null, drawn = "", editing = null, removing = "", asked = 0, whole = "";
 
@@ -325,11 +324,7 @@ function createConsoleDelivery(thread, host) {
       past = []; live = []; shown = [];
       begins = removing = said.textContent = start.textContent = "";
       editing = null;
-      if (was.id && conversation && was.mode && frame.console?.mode && was.mode !== frame.console.mode) {
-        start.textContent = "Changing the work mode began a new conversation. The earlier one is kept under Conversations.";
-      }
     }
-    if (conversation) was = {id: conversation, mode: frame.console?.mode || was.mode};
     online = true;
     owner = !!frame.act;
     if (!owner) sessions?.close();

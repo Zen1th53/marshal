@@ -12,15 +12,14 @@ const claudeLimitsKey = "read-claude-limits";
 const pinKey = "setting-pin";
 const engineKey = "marshal-engine";
 // What an owner changes most stands on top: who builds, who reviews, how many
-// at once, the checks, what may run without a question, and the work mode.
+// at once, the checks and what may run without a question.
 // Each place takes the first of its keys that this edition lets the owner set.
 const firstKeys = [
   ["failover-order", "codex-worker-choice", "claude-worker-choice", "agy-worker-choice", "opencode-worker-choice"],
   ["review-provider"],
   ["global-cap"],
   ["worker-test-command"],
-  ["worker-allow-commands"],
-  ["work-mode"]
+  ["worker-allow-commands"]
 ];
 
 function hasValue(value) {
@@ -83,9 +82,7 @@ function settingsRows(frame, host) {
     const meta = host.settingMeta?.(row);
     const facts = host.evidence?.(row) ||
       (row.pick ? {pick: row.pick, why: row.pickReason, observed: true} : {});
-    // While Auto is locked the server offers only Manual. The other half stays
-    // drawn with its lock, as in the bottom bar, and says why when pressed.
-    const locked = row.key === "work-mode" && frame.top?.autoLocked, values = cap?.values || [];
+    const values = cap?.values || [];
     const writable = cap?.token && host.submit && (!claude || values.length);
     const lock = row.lockedReason || (writable ? "" : "Read only here.");
     const value = hasValue(row.value) ? row.value : row.effective;
@@ -98,7 +95,7 @@ function settingsRows(frame, host) {
     }
     const restart = row.key === "marshal-choice" && actions.capabilities?.find(c =>
       c.op === "settings/set" && c.target.kind === "setting" && c.target.id === "marshal-choice-restart" && c.token);
-    return {row, cap, locked, restart, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, claude, current, reason, label: meta?.label || row.key,
+    return {row, cap, restart, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, claude, current, reason, label: meta?.label || row.key,
       help: (row.key === "marshal-choice" || row.key === "global-cap" || /^(claude|codex|agy|opencode)-limit$/.test(row.key)) && meta?.help || facts.reason || row.help || meta?.help,
       project: actions.projectId};
   });
@@ -124,7 +121,6 @@ const words = {
   "global-cap": ["Workers at once", "How many tasks are built side by side."],
   "worker-test-command": ["Checks before hand-in", "The command a worker runs before it hands in a Manual task."],
   "worker-allow-commands": ["Allowed without asking", "Commands a Claude or Antigravity worker may run by itself."],
-  "work-mode": ["Mode for a new goal", "In Manual the Marshal waits for you at each step."],
   [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine takes over after the running step."],
   "marshal-choice": ["The Marshal’s model", "It applies from the next conversation."],
   "claude-worker-choice": ["Claude workers", "New Claude tasks start with it."], "codex-worker-choice": ["Codex workers", "New Codex tasks start with it."],
@@ -199,11 +195,10 @@ function offers(item, kept) {
   // These are done, not chosen: the row says what is there, the buttons change it.
   if (acts(key)) return {kind: "acts", groups: [], acts: values};
   if (values.length) {
-    const all = item.locked && !values.includes("auto") ? ["auto", ...values] : values;
     const flip = values.length === 2 && values.includes("on") && values.includes("off");
-    return {kind: flip ? "switch" : "row", groups: [{current: value, choices: all.map(v => ({value: v,
+    return {kind: flip ? "switch" : "row", groups: [{current: value, choices: values.map(v => ({value: v,
       name: (v === "any" ? "Any" : nameOf(v)) || item.options?.[v]?.[0] || v.charAt(0).toUpperCase() + v.slice(1),
-      meaning: item.options?.[v]?.[1], engine: nameOf(v) && v, pick: v === facts.pick, soon: soon[key]?.[v] && (item.locked || soon[key][v])}))}]};
+      meaning: item.options?.[v]?.[1], engine: nameOf(v) && v, pick: v === facts.pick}))}]};
   }
   if (models) {
     const [model = "default", level = "default"] = value.split(/\s+/);
@@ -246,9 +241,6 @@ function before(row) {
   if (row.key === "failover-order" || row.key === "worker-allow-commands" || row.key === "worker-read-dirs") return "";
   return row.key === "worker-test-command" ? "\"\"" : "default";
 }
-
-// What is drawn and not open yet, with the sentence a press on it gets.
-const soon = {"work-mode": {auto: "Auto is locked in this version and comes back soon. In Manual you order each step of the same work."}};
 
 const groupTitles = {mode: "Control", providers: "Engines and workers", review: "Review and checks", architecture: "Architecture",
   limits: "Rework", advanced: "Timing and recovery", computer: "This computer", build: "Fixed in this build"};
@@ -321,13 +313,6 @@ export function mountConsoleSettings(root, host) {
   const sentCells = add(sent, "div", null, "cs-cells");
   const none = add(view, "p", "", "cs-none");
   const foot = add(view, "div", null, "cs-foot");
-  if (host.docsURL) {
-    const docs = add(foot, "a", "Documentation");
-    docs.href = host.docsURL;
-    docs.target = "_blank";
-    docs.rel = "noopener noreferrer";
-    docs.dataset.focus = "docs";
-  }
   add(foot, "span", "This page is on this computer only, and its link acts for you: keep it private.");
   const format = add(foot, "span", "");
 
@@ -387,7 +372,6 @@ export function mountConsoleSettings(root, host) {
   function press(key, choice) {
     const item = itemOf(key);
     if (!item || item.lock) return;
-    if (choice.soon) return say(key, choice.soon);
     const value = choice.send ?? choice.value, on = wanted.has(key) ? wanted.get(key).value === value : choice.checked;
     if (on && !item.outside && !(choice.pick && item.facts.overridden && item.facts.restoreValue !== undefined)) return recheck(item, value, choice.name);
     send(key, choice.pick && item.facts.restoreValue !== undefined ? item.facts.restoreValue : value, value);
@@ -483,11 +467,6 @@ export function mountConsoleSettings(root, host) {
       if (choice.pick) {
         b.dataset.pick = "";
         b.title = "Marshal’s pick";
-      }
-      if (choice.soon) {
-        b.setAttribute("aria-disabled", "true");
-        b.className = "cs-soon";
-        add(b, "small", "Soon");
       }
       if (choice.forbidden) b.disabled = true;
       if (choice.forbidden || choice.meaning) b.title = [b.title, visible(choice.forbidden || choice.meaning)].filter(Boolean).join(" · ");
@@ -748,7 +727,7 @@ export function mountConsoleSettings(root, host) {
       {title: "Work", keys: take(first.filter(k => !workers.includes(k)))},
       {title: "Models", keys: take([engineKey, "marshal-choice"])},
       {title: "Worker models", keys: take(workers), workers: true},
-      {title: "Look", keys: [], status: !!host.editStatus, nav: !!items.length && !!host.sections}
+      {title: "Look", keys: [], status: !!host.editStatus, nav: !!host.sections}
     ];
     const groups = new Map(Object.keys(groupTitles).map(g => [g, []]));
     for (const key of left) groups.get(groupTitles[itemOf(key).group] ? itemOf(key).group : "advanced").push(key);

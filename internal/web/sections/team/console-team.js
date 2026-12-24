@@ -66,15 +66,7 @@ export function mountConsoleView(slot, board) {
     how?.remove();
     how = make("div", "tv-how pl-new", null, {role: "status"});
     how.dataset.key = text;
-    const command = (/\btype {2}(\S.*?) {2}in a terminal/.exec(text) || [])[1];
-    if (command) {
-      const line = make("div", "tv-command"), code = make("code", "", command);
-      line.append(code, press("Copy", b => navigator.clipboard.writeText(command).then(() => { b.textContent = "Copied"; }, () => {
-        getSelection()?.selectAllChildren(code);
-        b.textContent = "Selected";
-      }), "", {"aria-label": "Copy the command for " + engineName(provider)}));
-      how.append(make("p", "", "Sign in once, in a terminal in this project's folder:"), line, make("p", "", "Marshal looks again by itself when it ends."));
-    } else how.append(make("p", "", plain(text)));
+    how.append(make("p", "", plain(text)));
     // Under the buttons: the one that was pressed must not move.
     box.querySelector(".tv-acts").after(how);
   }
@@ -135,7 +127,7 @@ export function mountConsoleView(slot, board) {
     box.dataset.state = bound ? "ready" : "low";
     say(box.querySelector(".tv-state"), bound ? "Connected" : "Not connected");
     meter(box, known(m.contextPct) ? m.contextPct : null, m.contextPct + "% of its memory for this talk is used", m.contextPct >= 85 ? "bad" : m.contextPct >= 65 ? "warn" : "");
-    say(box.querySelector(".tv-note"), [m.doing && capital(plain(m.doing)) + ".", m.inputKnown && !m.inputClear ? "Its box in the terminal holds words you have not sent; what you send here waits for them." : "", bound ? "" : "It connects with your next message."].filter(Boolean).join(" "));
+    say(box.querySelector(".tv-note"), [m.doing && capital(plain(m.doing)) + ".", m.inputKnown && !m.inputClear ? "Its own message box holds words you have not sent; what you send here waits for them." : "", bound ? "" : "It connects with your next message."].filter(Boolean).join(" "));
     const acts = box.querySelector(".tv-acts");
     if (!acts.firstChild) acts.append(press("Change its model", () => board.show("settings"), "pl-edge"), press("Talk to it", () => board.show("chat")));
   }

@@ -1,6 +1,5 @@
 // The one table of marks: the same shape and word for the same state in every
-// view, as in the terminal (internal/board/vm/marks.go). It is loaded as a
-// plain script and by import "./console-marks.js" from modules, so it exports
+// view. It is loaded as a plain script and by import "./console-marks.js" from modules, so it exports
 // nothing and may run twice. Read consoleMarks when drawing, not when loading.
 //   consoleMarks.failed          {glyph: "▲", word: "failed"}
 //   consoleMarks.of("streaming") the mark for a state in Marshal's own words

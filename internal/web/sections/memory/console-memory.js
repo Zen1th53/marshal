@@ -160,7 +160,7 @@ export function mountConsoleView(slot, board) {
       loading: () => waiting("card", 6),
       unavailable: () => scene(art(), "Memory is not open", "This page was opened without the project's memory. Nothing is lost: it is there again when Marshal runs in this project.", again()),
       failed: () => scene(art(), "Memory could not be read", "Nothing in it was changed. Try it again in a moment.", again()),
-      expired: () => scene(art(), "This link has expired", "Open a new link from the terminal to see the memory.")
+      expired: () => scene(art(), "This link has expired", "Open the Web window from Marshal again to see the memory.")
     }[phase] || (bare && (() => scene(art(), "Nothing to remember yet",
       "While you work, the Marshal and its workers propose what is worth keeping: a decision, a requirement, how you like things. You confirm it here with one click, and every worker knows it from then on.")));
     if (say) {

@@ -18,7 +18,7 @@
 import { createConsoleTasks } from "./console-tasks.js";
 
 // The composer ops are bound to the current run (see app.js composerOps).
-// Stop and Continue are bound to the terminal session, not to a run.
+// Stop and Continue are bound to the session, not to a run.
 const composerOps = new Set(["run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose"]);
 
 function capabilities(frame) {

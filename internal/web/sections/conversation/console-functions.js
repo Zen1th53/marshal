@@ -1,10 +1,7 @@
-// One instance per composer and thread. Mount element beside the composer,
-// or move modeButton into the status line.
+// One instance per composer and thread. Mount element beside the composer.
 // Call update(frame, composerState, controller) on every Board snapshot.
-// controller.press(cap, payload, button) carries out what one press asked for,
-// and controller.choose(cap, value, button) one setting; the page's own line
-// says how it went. controller.work(cap, payload, originalLine) stages a task
-// command that was typed into the message box.
+// controller.press(cap, payload, button) carries out what one press asked for;
+// the page's own line says how it went.
 // Supply only authorized callbacks. As for createConsoleComposer, resolve
 // with {accepted:true, message} only on confirmed delivery. Messages must be
 // display-safe. Never treat completing a preview as completing the action.
@@ -25,7 +22,6 @@ function createConsoleFunctions(composer) {
 
   const element = node("div");
   element.className = "console-functions";
-  const modeButton = button("", () => open("mode", modeButton));
   const trigger = composer.element.querySelector(".cc-functions");
   const input = composer.element.querySelector(".cc-input");
   const submit = composer.element.querySelector(".cc-submit");
@@ -42,21 +38,16 @@ function createConsoleFunctions(composer) {
   close.setAttribute("aria-label", "Close");
   header.append(title, filter, close);
   dialog.append(header, list);
-  element.append(modeButton, feedback, dialog);
-  modeButton.className = "cf-mode";
-  for (const el of [trigger, modeButton]) {
-    el.setAttribute("aria-haspopup", "dialog");
-    el.setAttribute("aria-expanded", "false");
-  }
+  element.append(feedback, dialog);
+  trigger.setAttribute("aria-haspopup", "dialog");
+  trigger.setAttribute("aria-expanded", "false");
   trigger.setAttribute("aria-keyshortcuts", "Control+k Meta+k");
   trigger.setAttribute("aria-label", "Functions");
   trigger.setAttribute("data-hint", "Ctrl K / Cmd K in the message box");
   trigger.append(node("kbd", "Ctrl K"));
 
-  let mode, controller, modes, opener, panel, catalog;
-  let autoLocked = "", autoSaid = false;
+  let mode, controller, opener, panel, catalog;
   let stop, commands = [], steps = [], asking = null, composing = false;
-  const labels = {manual: "Manual", auto: "Auto"};
 
   // Match only the Board's advertised task operations. Never derive permission
   // from a task state, a visible worker or another operation on the same run.
@@ -70,22 +61,16 @@ function createConsoleFunctions(composer) {
       const task = returning ? cap.target.id : cap.taskId;
       const step = {"manual/check": "check", "manual/close": "close"}[cap.op];
       if (step && !task) {
-        rows.push({cap, task: "", target: "", verb: step, option: ""});
+        rows.push({cap, task: "", verb: step, detail: ""});
         continue;
       }
       if (!task) continue;
-      let verb, option = "";
-      switch (cap.op) {
-      case "manual/build": verb = "build"; break;
-      case "manual/build.skip-tests": verb = "build"; option = "--skip-tests"; break;
-      case "manual/build.from-scratch": verb = "build"; option = "--from-scratch"; break;
-      case "manual/review": verb = "review"; break;
-      case "manual/merge": verb = "merge"; break;
-      case "task/return": verb = "return"; break;
-      default: continue;
-      }
-      const target = cap.runId + "/" + task;
-      rows.push({cap, task, target, verb, option});
+      const [verb, detail] = {
+        "manual/build": ["build", ""], "manual/build.skip-tests": ["build", " without tests"],
+        "manual/build.from-scratch": ["build", " from scratch"], "manual/review": ["review", ""],
+        "manual/merge": ["merge", ""], "task/return": ["return", " with a note"]
+      }[cap.op] || [];
+      if (verb) rows.push({cap, task, verb, detail});
     }
     return rows;
   }
@@ -109,30 +94,12 @@ function createConsoleFunctions(composer) {
   function rowName(row) {
     const step = {check: "Run the final check", close: "Deliver the run"}[row.verb];
     if (step) return step;
-    const detail = {"--skip-tests": " without tests", "--from-scratch": " from scratch"}[row.option] || "";
-    return row.verb[0].toUpperCase() + row.verb.slice(1) + " task " + row.task + (row.verb === "return" ? " with a note" : detail);
+    return row.verb[0].toUpperCase() + row.verb.slice(1) + " task " + row.task + row.detail;
   }
 
   function send(text) {
     feedback.textContent = "";
-    const match = /^\s*\/marshal\s+(build|review|merge|return|check|close)(?=\s|$)/i.exec(text);
-    if (!match) return controller.send ? controller.send(text) : {message: "Chat is unavailable."};
-    const verb = match[1].toLowerCase();
-    const args = text.slice(match[0].length).trim();
-    const target = args.split(/\s+/, 1)[0];
-    const tail = args.slice(target.length).trim();
-    const offered = commands.filter(row => row.verb === verb &&
-      (row.target === target || row.task === target) &&
-      (verb === "return" || row.option === tail));
-    if (offered.length !== 1 && (verb === "check" || verb === "close") && controller.send) {
-      // The step may not have a button now. Marshal answers the typed command itself.
-      return controller.send(text);
-    }
-    if (offered.length !== 1) {
-      return {message: "This task command is unavailable. Check the task and its options."};
-    }
-    if (verb === "return" && !tail) return {message: "Add a note explaining what to change."};
-    return controller.work(offered[0].cap, verb === "return" ? {reason: tail} : {}, text);
+    return controller.send ? controller.send(text) : {message: "Chat is unavailable."};
   }
 
   function dismiss() {
@@ -206,14 +173,6 @@ function createConsoleFunctions(composer) {
   }
   function offered() { return [...commands, ...steps].map(row => row.cap); }
 
-  function addFile() {
-    dismiss();
-    composer.focus();
-    if (input.readOnly) return;
-    if (input.value) feedback.textContent = "Set aside or finish your draft first.";
-    else composer.fill("@", false);
-  }
-
   function render() {
     if (panel === "ask") {
       // What is being typed outlives a new snapshot.
@@ -235,27 +194,6 @@ function createConsoleFunctions(composer) {
       el.setAttribute("aria-label", [label, hint].filter(Boolean).join(" · "));
       list.append(el);
       return el;
-    }
-    // Auto stays in sight while it is locked, and choosing it only says why.
-    function lockedAuto() {
-      const said = node("p", autoSaid ? autoLocked : "");
-      said.setAttribute("role", "status");
-      const el = item("Auto", "Soon", () => {
-        autoSaid = true;
-        said.textContent = autoLocked;
-      });
-      const ns = "http://www.w3.org/2000/svg", lock = document.createElementNS(ns, "svg"), shape = document.createElementNS(ns, "path");
-      lock.setAttribute("class", "lock-icon");
-      lock.setAttribute("viewBox", "0 0 16 16");
-      lock.setAttribute("aria-hidden", "true");
-      shape.setAttribute("d", "M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5");
-      lock.append(shape);
-      el.textContent = "";
-      el.append(lock, node("span", "Auto"), node("code", "Soon"));
-      el.className = "cf-locked";
-      el.setAttribute("aria-disabled", "true");
-      el.setAttribute("aria-label", "Auto · locked · Soon");
-      list.append(said);
     }
     if (panel === "functions") {
       // The goal comes from the owner, the other steps from Marshal.
@@ -282,8 +220,6 @@ function createConsoleFunctions(composer) {
       if (stop) {
         item("Stop running work", "", el => press(() => controller.press(stop, {}, el)));
       }
-      // With Auto locked nothing is left to choose, once a mode is chosen.
-      if (!modeButton.hidden && !(autoLocked && mode)) item("Work mode", modeButton.textContent, () => open("mode"));
       const tools = catalog.tools?.() || [];
       const primary = ["Runs", "Tasks", "Open diff", "Status line"];
       function tool([label, hint, run, extra]) {
@@ -303,22 +239,11 @@ function createConsoleFunctions(composer) {
       for (const entry of tools) if (!primary.includes(entry[0])) tool(entry);
       const drafts = composer.tools?.querySelector("button[aria-controls=cc-drafts]");
       if (drafts && !drafts.hidden) item("Drafts", drafts.textContent, () => { dismiss(); drafts.click(); });
-      if (!input.readOnly && catalog.commands) item("Files of the project", "", addFile);
       item("Keys", "", () => open("help"));
       if (!list.children.length) list.append(node("p", "No matching functions."));
-    } else if (panel === "mode") {
-      if (mode) list.append(node("p", labels[mode] + " · current"));
-      if (!modes && !autoLocked) list.append(node("p", "You can change mode at the next goal."));
-      else for (const value of modes?.values || []) {
-        if (value !== mode && (value === "manual" || value === "auto")) {
-          item(labels[value], value === "auto" ? "plans, builds and checks by itself" : "you lead, step by step", el => press(() => controller.choose(modes, value, el)));
-        }
-      }
-      if (autoLocked) lockedAuto();
     } else {
       list.append(node("p", "Ctrl K or Cmd K opens Functions. Use the arrow keys to move, Enter to choose and Esc to close."));
       list.append(node("p", "Enter sends a message. Shift Enter adds a line. Up in an empty box recalls earlier messages."));
-      if (catalog.commands) list.append(node("p", "@ lists the files of the project. Tab accepts a suggestion. Esc closes the list."));
     }
     if (active && active !== document.activeElement && dialog.open) {
       const same = Array.from(list.querySelectorAll("button")).find(b => b.textContent === active.textContent);
@@ -334,9 +259,8 @@ function createConsoleFunctions(composer) {
     }
     panel = next;
     if (panel !== "ask") asking = null;
-    autoSaid = false;
     dialog.className = "cf-" + panel;
-    title.textContent = {functions: "Functions", ask: asking?.title, mode: "Work mode", help: "Keys"}[panel];
+    title.textContent = {functions: "Functions", ask: asking?.title, help: "Keys"}[panel];
     dialog.setAttribute("aria-label", title.textContent);
     title.hidden = panel === "functions";
     filter.hidden = !title.hidden;
@@ -376,38 +300,25 @@ function createConsoleFunctions(composer) {
 
   function update(frame, state, actions = {}) {
     catalog = state;
-    catalog.refreshCommands = () => {
-      if (dialog.open && panel === "functions" && catalog === state) render();
-    };
     controller = {...actions, send: state.send};
-    autoLocked = frame.top?.autoLocked || "";
-    mode = frame.top?.chooseWorkMode ? "" : frame.top?.workMode?.toLowerCase();
+    mode = frame.top?.workMode?.toLowerCase();
     const caps = frame.settingsActions?.capabilities || [];
-    const setting = key => caps.find(c => c.op === "settings/set" &&
-      c.target.kind === "setting" && c.target.id === key);
-    commands = mode === "manual" && actions.work ? taskCommands(caps) : [];
+    commands = mode === "manual" && actions.press ? taskCommands(caps) : [];
     steps = mode === "manual" ? planningSteps(caps) : [];
-    // Auto has its own Stop button. In Manual it is offered while a worker works.
+    // It is offered while a worker works.
     stop = mode === "manual" && actions.press && frame.tasks?.some(t => t.state === "building" || t.state === "review") &&
       caps.find(c => c.op === "run/stop" && c.target.kind === "run" && c.token);
-    modes = actions.choose && setting("work-mode");
-    // top.run is a display title, including the last completed run. The
-    // writer withdraws work-mode while a goal or run is active.
-    const locked = key => frame.settings?.rows?.some(r => r.key === key && r.lockedReason);
-    if (!modes?.values?.length || locked("work-mode")) modes = null;
-    modeButton.textContent = labels[mode] || "Choose mode";
-    modeButton.hidden = !labels[mode] && !modes;
     const manual = mode === "manual";
     composer.update({
       ...state, mode, contextPct: state.contextPct ?? frame.console?.status?.contextPct,
       functions: manual ? () => open("functions", document.activeElement === input ? input : trigger) : null,
-      send: state.send || commands.length ? send : null
+      send: state.send ? send : null
     });
     if (dialog.open) {
       if (panel === "ask") render();
-      else if ((opener === trigger || opener === input) && !manual || panel === "mode" && modeButton.hidden) dismiss();
+      else if ((opener === trigger || opener === input) && !manual) dismiss();
       else render();
     }
   }
-  return {element, modeButton, update, dismiss};
+  return {element, update, dismiss};
 }

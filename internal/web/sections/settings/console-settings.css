@@ -48,10 +48,8 @@
 #console-shell .console-settings .cs-options button:active { transform: scale(.97); }
 #console-shell .console-settings .cs-options button:disabled { opacity: .45; cursor: not-allowed; }
 #console-shell .console-settings .cs-options small { font-size: var(--space-3); color: var(--accent); }
-#console-shell .console-settings .cs-options :is(.cs-rank, .cs-soon small) { color: var(--muted); }
+#console-shell .console-settings .cs-options .cs-rank { color: var(--muted); }
 #console-shell .console-settings .cs-options [aria-checked="true"] .cv-engine { color: var(--text); }
-#console-shell .console-settings .cs-soon::before { content: ""; width: 9px; height: 7px; margin-top: 4px; border-radius: 2px; background: var(--muted); }
-#console-shell .console-settings .cs-soon::after { content: ""; position: absolute; left: calc(var(--space-2) + 1px); top: calc(50% - 6px); width: 5px; height: 6px; border: 1.5px solid var(--muted); border-bottom: 0; border-radius: 3px 3px 0 0; }
 
 #console-shell .console-settings .cv-switch { align-items: center; gap: var(--space-2); min-height: var(--space-6); font: inherit; }
 #console-shell .console-settings .cv-switch > i { margin-top: 0; }

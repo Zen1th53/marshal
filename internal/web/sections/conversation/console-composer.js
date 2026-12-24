@@ -51,7 +51,7 @@ function createConsoleComposer() {
   row.append(input, functions, submit, context, tools);
   element.append(queue, row, feedback, reason);
 
-  // Folded pastes. The terminal folds at the same size.
+  // Folded pastes.
   const foldLines = 4, foldLength = 800;
   const folds = new Map(); // the line in the box: the text behind it
   let folded = []; // the lines that the box shows now
@@ -182,7 +182,7 @@ function createConsoleComposer() {
     return state.streaming && typeof state.stop === "function";
   }
   function prompt() {
-    const label = state.mode === "auto" ? "Add a note for Marshal" : "Message Marshal";
+    const label = "Message Marshal";
     input.setAttribute("aria-label", label);
     input.placeholder = label;
   }

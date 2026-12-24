@@ -954,7 +954,7 @@ export function architecture(root, actions = {}) {
       for (const step of (lastFrame.steps?.items || []).slice(0, 4)) steps.append(element("li", step.text));
       if (steps.children.length) scene.append(steps);
     } else if (live.phase === "failed") { say("The architecture could not be read", "Your project is not touched. Marshal could not open the accepted map just now."); again(); }
-    else if (live.phase === "expired") say("This link has expired", "Open a new link from the terminal to see the map.");
+    else if (live.phase === "expired") say("This link has expired", "Open the Web window from Marshal again to see the map.");
     else if (accepted && actions.openAccepted) {
       say("An architecture is accepted", "Its map opens read only.");
       const label = "Show the accepted architecture map (read only)";
@@ -2360,7 +2360,7 @@ export function architecture(root, actions = {}) {
     }
     if (detail?.covers?.length) fact("Covers", detail.covers.slice(0, 40).join("\n"));
     const builder = snapshot.proposal && !chose ? live.review?.state?.builders?.[id] : "";
-    if (builder) fact("Builder", builder === "auto" ? "Auto (Marshal picks)" : builder);
+    if (builder) fact("Builder", builder === "auto" ? "The Marshal picks" : builder);
     fact("Changed in revision", record?.changed_revision > 1 ? String(record.changed_revision) : "");
     const change = detail?.change;
     if (change) fact(change.revision > 1 ? "Changed by goal" : "First mapped for goal", (change.goal || "Not recorded") + " · revision " + change.revision);

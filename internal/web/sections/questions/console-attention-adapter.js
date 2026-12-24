@@ -22,37 +22,11 @@
 // twice, and only the next frame replaces the card.
 import {createAttention, mountNotify} from "./console-attention.js";
 
-// Keep the shell, Auto and the card on the same projection. Never change
+// Keep the shell and the card on the same projection. Never change
 // the Board frame or promote another row to an actionable decision.
 export function attentionFrame(f) {
   const c = f?.console, a = c?.attention;
   if (!a || f.inbox?.inspecting) return f;
-  if (a.kind === "decision" && c.mode === "auto") {
-    const kind = f.decision?.kind;
-    const stage = kind === "requirements" ? "reqs" : kind === "architecture" ? "arch" : "";
-    const done = name => f.plan?.stages?.some(s => s.name === name && s.state === "done");
-    // An outstanding review can still be live while building.
-    const advanced = done("build") || done("merge") ||
-      (stage === "reqs" && f.plan?.stages?.some(s => s.name === "arch" && (s.state === "current" || s.state === "done")));
-    const reviewing = f.nowLine?.architecturePending || f.review && !f.review.readOnly;
-    // A card that a paused run waits on is live, whatever stage the run was in.
-    if (stage && !f.decision.resume && done(stage) && advanced && !(kind === "architecture" && reviewing)) {
-      // A requirements row has its own Open id even when it repeats the
-      // selected decision. Keep other rows paired with their original ids.
-      const lines = f.inbox?.lines || [];
-      const keep = lines.map((_, i) => i).filter(i => stage === "reqs"
-        ? lines[i] !== "check the requirements" : !/^Accept the architecture( \(rev \d+\))?$/.test(lines[i]));
-      if (keep.length) {
-        const inbox = {...f.inbox, lines: keep.map(i => lines[i]), open: keep.map(i => f.inbox.open?.[i])};
-        const attention = {kind: "inbox", remaining: inbox.lines.length - 1};
-        return {...f, inbox, console: {...c, attention}};
-      }
-      if (!a.remaining) {
-        const building = c.run === "needs-you" && f.tasks?.some(t => t.state === "building");
-        return {...f, decision: undefined, console: {...c, run: building ? "working" : c.run, attention: undefined}};
-      }
-    }
-  }
   // A standalone hand-in offers an optional review. Keep the bound
   // evidence and merge action inline without announcing a new question.
   if (c.mode !== "manual" || !["owner", "inbox"].includes(a.kind) ||

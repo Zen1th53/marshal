@@ -1,7 +1,7 @@
 import { engineName, modelName } from "./console-engines.js";
 
 const labels = {
-  mode: "Mode", engine: "Engine and model", path: "Folder", branch: "Branch and changed files",
+  engine: "Engine and model", path: "Folder", branch: "Branch and changed files",
   plan: "Account plan", task: "Task progress", ctx: "Context gauge", tokens: "Tokens in context",
   limits: "Limits", resets: "Who resets next", rate: "Model speed (t/s)", turn: "Turn time", host: "CPU and temperature", time: "Time"
 };
@@ -176,7 +176,7 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
   const instant = typeof source === "function" ? source() : source;
   const clock = source === undefined ? displayClock(frame, fallback) : formatClock(instant);
   const now = timestamp(instant);
-  const { mode, status = {} } = frame?.console || {};
+  const { status = {} } = frame?.console || {};
   const { tasks, tokens, answer, contextPct, rate } = status;
   const { cpuPct, tempC } = frame?.system || {};
   const thermalGuard = Boolean(status.thermalGuard || frame?.system?.thermalGuard);
@@ -218,13 +218,10 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
   }
 
   return {
-    mode: mode === "auto" ? "Auto" : mode === "manual" ? "Manual" : "Mode",
     engine: engineText ? { provider: engineName(provider), model: modelLabel, text: engineText } : null,
     path: repository?.path || "",
     branch: branchText ? { name: repository.branch, dirty, added, removed, pull, text: branchText } : null,
     plan: account?.plan || sessionPlan || "",
-    modeChange: workModeChange(frame),
-    autoLocked: frame?.top?.autoLocked || "",
     task: taskValid ? {
       done: tasks.done,
       total: tasks.total,
@@ -252,15 +249,6 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
   };
 }
 
-// The Board withdraws the work-mode action while a goal is open and gives the
-// row a reason. "" means the frame says neither: a read-only page.
-function workModeChange(frame) {
-  const row = frame?.settings?.rows?.find(r => r.key === "work-mode");
-  if (row?.lockedReason) return "locked";
-  return frame?.settingsActions?.capabilities?.some(c => c.op === "settings/set" && c.token &&
-    c.target.kind === "setting" && c.target.id === "work-mode") ? "open" : "";
-}
-
 function node(tag, className, text) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -280,12 +268,6 @@ function svgIcon(className, viewBox, shapes) {
     el.append(child);
   }
   return el;
-}
-
-function lockIcon() {
-  return svgIcon("cs-lock", "0 0 16 16", [
-    ["path", { d: "M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5", fill: "none", stroke: "currentColor", "stroke-width": "1.4", "stroke-linejoin": "round" }]
-  ]);
 }
 
 function branchIcon() {
@@ -373,15 +355,7 @@ function branchLabel(val) {
   return ["Branch · " + val.name, files, lines, val.pull && "open pull request #" + val.pull].filter(Boolean).join(" · ");
 }
 
-function itemLabel(id, val, change, autoLocked) {
-  if (id === "mode") {
-    if (autoLocked && val !== "Mode") return val + ". " + autoLocked;
-    if (autoLocked && change === "open") return "Choose the work mode";
-    if (val === "Mode") return change === "open" ? "Choose Auto or Manual" : "Mode unavailable";
-    return val + (change === "open" ? ". You can change the mode now; it stays fixed once a goal starts." :
-      change === "locked" ? " is fixed for this goal. Finish or close it to choose a mode for the next goal." :
-      ". The mode is fixed during a goal and can change between goals.");
-  }
+function itemLabel(id, val) {
   if (id === "ctx") return [labels.ctx, val.pct + "% used", val.detail].filter(Boolean).join(" · ");
   if (id === "branch") return branchLabel(val);
   if (id === "tokens") return [labels.tokens + " · " + val.text, val.answer && "Last answer · " + val.answer].filter(Boolean).join("\n");
@@ -398,16 +372,15 @@ function itemLabel(id, val, change, autoLocked) {
 // Import /console-status.js and mount once in an empty slot under #console-shell.
 // Pass {snapshot: Frame, preference: ConsolePreference, presets: StatusPreset[],
 // repository?: {path, branch, dirty, added, removed, pullRequest}, now?: Date|number|string|(() => ...),
-// callbacks: {change?, engine?, mode?, details?}}.
+// callbacks: {change?, engine?, details?}}.
 // Use validated preference JSON and the VM's ID/Name/Suggested/Layout presets.
 // Without repository the frame's own console.status.repository is shown. The limits, resets and
 // speed come ready from the Board; between frames only their clock moves here.
 // Pass now on updates or call tick(now) from the page's shared clock (or rely on
 // #t-clock) so idle boards advance the clock without an extra polling loop.
 // Callbacks are capabilities: change(nextPreference) receives local edits,
-// engine(anchor) and mode(anchor) open the authorized menus and return false
-// when there is none, details[id](anchor) opens a read-only panel. mode is
-// called only while the frame offers the change. update(options) replaces inputs on refresh,
+// engine(anchor) opens the model window and returns false when there is
+// none, details[id](anchor) opens a read-only panel. update(options) replaces inputs on refresh,
 // tick(now?) samples the supplied instant or configured clock once for both
 // display and quota deadlines without a new frame, open() edits locally,
 // destroy() releases the slot. The caller owns preferences, routing and Functions.
@@ -480,12 +453,8 @@ export function renderStatus(root, options) {
 
   function fit() {
     const focused = document.activeElement;
-    const mode = items.get("mode");
     const width = line.clientWidth;
-    const compact = on => {
-      line.dataset.phone = String(on);
-      mode.dataset.compact = String(on || !enabled(preference.layout).includes("mode"));
-    };
+    const compact = on => { line.dataset.phone = String(on); };
     compact(false);
     line.dataset.bars = line.dataset.more = line.dataset.workers = "true";
     for (const el of items.values()) el.hidden = false;
@@ -493,7 +462,6 @@ export function renderStatus(root, options) {
     const turn = items.get("turn");
     if (turn) writeValue(turn, values.turn.text);
     const engine = items.get("engine");
-    mode.dataset.narrow = "false";
     alternate.textContent = "Engine";
     alternate.title = "Switch engine";
     // An explicit opt-out leaves engine selection to Functions.
@@ -526,41 +494,16 @@ export function renderStatus(root, options) {
           alternate.hidden = false;
         }
       }
-      if (line.scrollWidth > width) {
-        mode.dataset.compact = "true";
-        mode.dataset.narrow = "true";
-        if (!alternate.hidden) alternate.textContent = "⚙";
-      }
+      if (line.scrollWidth > width && !alternate.hidden) alternate.textContent = "⚙";
     }
     if (disclosed?.hidden) hideInfo();
     if (line.contains(focused) && focused.hidden) {
       if (focused === alternate && engine && !engine.hidden) engine.focus();
       else if (focused === engine && !alternate.hidden) alternate.focus();
-      else mode.focus();
     }
   }
 
-  // With Auto locked nothing is left to change, once a mode is chosen.
-  function modeLocked() { return values.autoLocked && values.mode !== "Mode"; }
-
   function populateItem(el, id, val, one = brief) {
-    if (id === "mode") {
-      if (val === "Mode") {
-        el.append(node("span", "", val));
-        return;
-      }
-      for (const name of ["Auto", "Manual"]) el.append(node("span", name === val ? "cs-active" : "cs-other", name));
-      if (values.autoLocked) {
-        el.dataset.locked = "";
-        el.firstChild.append(svgIcon("cs-lock", "0 0 12 12", [["path", { d: "M2.5 5.5h7v5h-7zM4 5.500v-1.500a2 2 0 0 1 4 0v1.500", fill: "none", stroke: "currentColor", "stroke-width": "1.2", "stroke-linejoin": "round" }]]), node("i", "cs-soon", "Soon"));
-        return;
-      }
-      delete el.dataset.locked;
-      const swap = node("span", "cs-swap", "⇄");
-      swap.setAttribute("aria-hidden", "true");
-      el.append(swap);
-      return;
-    }
     if (id === "engine") {
       const chip = node("span", "cs-chip");
       if (val.provider) chip.append(node("span", "cs-provider", val.provider));
@@ -575,9 +518,9 @@ export function renderStatus(root, options) {
     }
     if (id === "path") {
       const chip = node("span", "cs-chip");
-      const slash = val.lastIndexOf("/");
-      if (slash >= 0 && slash < val.length - 1) {
-        chip.append(node("span", "cs-dir", val.slice(0, slash + 1)), node("span", "cs-leaf", val.slice(slash + 1)));
+      const end = val.lastIndexOf("/");
+      if (end >= 0 && end < val.length - 1) {
+        chip.append(node("span", "cs-dir", val.slice(0, end + 1)), node("span", "cs-leaf", val.slice(end + 1)));
       } else {
         chip.append(node("span", "cs-leaf", val));
       }
@@ -667,7 +610,7 @@ export function renderStatus(root, options) {
     el.onkeydown = dismissInfo;
     el.onclick = () => {
       const action = id === "engine" ? callbacks.engine :
-        id === "mode" ? !modeLocked() && values.modeChange === "open" && callbacks.mode : callbacks.details?.[id];
+        callbacks.details?.[id];
       if (!action) return show();
       hideInfo();
       if (action(el) === false) show();
@@ -727,7 +670,7 @@ export function renderStatus(root, options) {
     const focused = document.activeElement;
     const hadFocus = line.contains(focused);
     const changes = [];
-    const order = (ids.includes("mode") ? ids : ["mode", ...ids]).filter(id => values[id]);
+    const order = ids.filter(id => values[id]);
     for (const [id, el] of items) {
       if (order.includes(id)) continue;
       if (disclosed === el) hideInfo();
@@ -740,19 +683,15 @@ export function renderStatus(root, options) {
       items.set(id, el);
       if (line.children[i] !== el) line.insertBefore(el, line.children[i]);
       if (id === "engine") menuHint(el);
-      if (id === "mode") {
-        if (!modeLocked() && values.modeChange === "open" && callbacks.mode) el.setAttribute("aria-haspopup", "dialog");
-        else el.removeAttribute("aria-haspopup");
-      }
       const val = values[id];
-      const label = itemLabel(id, val, values.modeChange, values.autoLocked);
+      const label = itemLabel(id, val);
       if (el.getAttribute("aria-label") !== label) {
         el.setAttribute("aria-label", label);
         if (disclosed === el) info.textContent = label;
       }
       // Compare display content, independent of frame and callback identity.
       // Labels can change alone, and fit chooses the reset form below.
-      const content = id === "mode" ? [val, values.autoLocked] : id === "limits" ? [val, brief] : id === "engine" ? [val, Boolean(callbacks.engine)] :
+      const content = id === "limits" ? [val, brief] : id === "engine" ? [val, Boolean(callbacks.engine)] :
         id === "ctx" ? val.pct : id === "tokens" ? val.text : id === "resets" ? [val.alone, val.beside] : val;
       const key = JSON.stringify(content);
       const previous = painted.get(el);
@@ -775,7 +714,6 @@ export function renderStatus(root, options) {
       const next = items.get(focused.dataset.id || "engine");
       if (next && !next.hidden) next.focus();
       else if ((focused === alternate || focused.dataset.id === "engine") && !alternate.hidden) alternate.focus();
-      else items.get("mode").focus();
     }
   }
 

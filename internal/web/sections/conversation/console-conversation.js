@@ -1,9 +1,7 @@
 // The Console shell owns both slots and passes the Board controller helpers.
 // Call update(frame) on render, update(null) on disconnect and dispose() on
 // teardown. A rotated command token does not identify a new chat launch.
-// board.say(text) sends the owner's words. It serves
-// Manual while no chat launch is offered: before the first order, between
-// goals and after a delivery. board.draft(project[, text]) reads or keeps the
+// board.say(text) sends the owner's words while no chat launch is offered. board.draft(project[, text]) reads or keeps the
 // unsent text of a project. board.provider reaches the provider's own functions
 // for createConsoleProvider.
 function mountConsoleConversation(historySlot, dockSlot, board) {
@@ -11,7 +9,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
   let view, disposed = false;
   const said = new Map(); // by project, what was sent from this page
 
-  // The terminal, or another part of the page, gives a message back for editing.
+  // Another part of the page gives a message back for editing.
   // It is added to the box; what is there stays.
   function takeDraft(e) {
     const text = e.detail?.text;
@@ -190,9 +188,8 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
   function closedReason(frame) {
     if (!frame) return "Not connected to Marshal. The page tries again by itself.";
     if (!frame.act) return "This page can only be read.";
-    if (!frame.console?.mode) return frame.top?.autoLocked ? "Choose Manual first." : "Choose Auto or Manual first.";
     if (frame.conversation || frame.thread?.available || frame.marshal?.inUse || frame.marshal?.chatBound) return "Sending is unavailable for this conversation.";
-    return "The conversation is closed. Open Chat in Marshal’s window on the computer, then write here.";
+    return "The conversation is closed.";
   }
 
   function update(frame) {
@@ -201,7 +198,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     const cap = project && board.composerCapabilities(frame).find(c =>
       c.op === "run/chat.send" && c.token && c.attemptId && c.runId && c.runId === c.target.id);
     const launch = cap && JSON.stringify([cap.runId, cap.attemptId]);
-    // A work-mode restart can replace the conversation while neither
+    // A restart can replace the conversation while neither
     // launch offers chat.send. Its receipts belong to the previous box.
     const conversation = frame?.conversation?.id;
     // Another engine chosen in this box goes on in the same box: its window
@@ -220,7 +217,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (launch) view.launch = launch;
     if (conversation) view.conversation = conversation;
     view.cap = cap;
-    view.say = !cap && !!board.say && ["manual", "auto"].includes(frame?.console?.mode) && !!frame.act?.tokens?.say;
+    view.say = !cap && !!board.say && !!frame.act?.tokens?.say;
     if (!cap) view.cancelSend?.();
     if (frame) {
       view.turns = frame.thread?.turns;

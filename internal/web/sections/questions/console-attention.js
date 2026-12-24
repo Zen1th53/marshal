@@ -934,15 +934,13 @@ function waitingRows(f, attention, model) {
   return rows.length === left ? rows.concat(beside) : null;
 }
 
-// The terminal says what to type for the merge. Here it is a button, and
-// without the action the sentence stands without the instruction.
+// mergeOffer is the button for a hand-in that waits for its merge.
 function mergeOffer(f, words, runId, controller) {
-  const typed = / · say “merge ([^”]+)” in chat/.exec(words) || / · type \/marshal merge (\S+)$/.exec(words);
-  const task = (typed || /^(\S+) waits for your merge(?: ·|$)/.exec(words))?.[1];
+  const task = /^(\S+) waits for your merge(?: ·|$)/.exec(words)?.[1];
   const caps = task && controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
     c.token && c.op === "manual/merge" && c.target.kind === "run" && c.taskId === task &&
     c.runId === c.target.id && (!runId || c.runId === runId)) : [];
-  return {line: typed ? words.replace(typed[0], "") : words, task, cap: caps.length === 1 ? caps[0] : null};
+  return {line: words, task, cap: caps.length === 1 ? caps[0] : null};
 }
 
 // What a tool of the engine does, asked in plain words. Its file or command
@@ -973,9 +971,6 @@ function runOffer(f, words, runId, controller) {
     c.token && c.op === op && c.target.kind === "run" && c.runId === c.target.id && (!runId || c.runId === runId)) : [];
   return caps.length === 1 ? {cap: caps[0], label: op === "manual/check" ? "Run the final check" : "Deliver the run"} : null;
 }
-
-// The terminal names a command behind each way on. Here they are buttons.
-const untyped = line => line.replace(/ \(\/marshal [^)]*\)/g, "");
 
 // checkOffer is a build whose check failed: what went wrong, and the ways on
 // that the Board offers for exactly that task.
@@ -1019,7 +1014,7 @@ function waitingRow(f, line, controller) {
     actions.push({...way, run: (shown, payload, trigger) => controller.work(way.cap, payload, trigger, shown)});
   }
   if (check && controller.go) actions.push({label: "Open Tasks", open: () => controller.go("tasks")});
-  const title = check ? check.title : "Also waiting on you", lines = check ? check.lines : [untyped(offer.line)];
+  const title = check ? check.title : "Also waiting on you", lines = check ? check.lines : [offer.line];
   if (f.inbox.beside?.includes(line) && !actions.length) lines.push("Answer the first card. This one then takes its place.");
   const identity = JSON.stringify(["row", f.act?.card, line,
     actions.map(a => [a.name, a.label, a.cap && {...a.cap, token: undefined}])]);
@@ -1044,7 +1039,6 @@ const upper = text => /^[a-z]+(?:[ ,:]|$)/.test(text || "") ? text[0].toUpperCas
 // occupy frame.decision while attention points elsewhere.
 function selection(f, kind, review, controller) {
   const d = kind === "decision" && !f.decision?.answerPending ? f.decision : null;
-  const auto = f.console.mode === "auto";
   const actions = [], lines = [];
   const editable = (d?.lines || []).filter(l => l.key);
   const tokens = f.act?.tokens || {};
@@ -1052,8 +1046,8 @@ function selection(f, kind, review, controller) {
   let title = "Waiting on you", diffs = [], diffNote = "", subject, command = "", copy = "", planner = false;
   const lineKeys = new Map(), heads = new Set();
 
-  function work(cap, label, edit, key) {
-    actions.push({cap, label, edit, key: auto ? key : undefined,
+  function work(cap, label, edit) {
+    actions.push({cap, label, edit,
       run: (shown, payload, trigger) => controller.work(cap,
         cap.approvalId ? {...payload, approvalId: cap.approvalId} : payload, trigger, shown)});
   }
@@ -1105,7 +1099,7 @@ function selection(f, kind, review, controller) {
     const inTitle = question?.text && !question.label && !question.key && !question.note;
     if (inTitle) title = question.text;
     const helper = inTitle && d.summary === "your answer goes to the Marshal chat as your own message";
-    // The corner names the terminal's own keys, or what the card says anyway.
+    // The corner names keys, or what the card says anyway.
     lines.push(helper || tool || command === d.summary ? "" : upper(d.summary), upper(d.changedNote), d.selfApproval);
     if (d.kind === "inbox" && d.choices?.length) lines.push("Answer with a button here. A yes or no in the conversation does not count.");
     for (const node of d.nodes || []) lines.push([node.name, node.sub, node.changed && "changed by this goal"].filter(Boolean).join(" · "));
@@ -1148,9 +1142,7 @@ function selection(f, kind, review, controller) {
       // exact choice token and waits for its receipt like any other decision.
       const label = seen ? "Mark as seen" : offer ? "Continue on " + c.value :
         /^open in browser$/i.test(c.label) ? "Open the map" : upper(c.label.replace(/ in the Web Board$/, ""));
-      let key;
-      if (owner && auto) key = c.value === "allow" ? "y" : ["deny", "defer", "keep"].includes(c.value) ? "n" : undefined;
-      if (d.kind === "ask" && /^[1-9]$/.test(c.key)) key = c.key;
+      const key = d.kind === "ask" && /^[1-9]$/.test(c.key) ? c.key : undefined;
       actions.push({choice: c, label, key, name, edit,
         run: (shown, extra) => controller.decide(c, extra, label, shown)});
     }
@@ -1179,8 +1171,7 @@ function selection(f, kind, review, controller) {
     lines.push(signin ? engineName(signin[1]) + signin[2] : p.cause, upper(p.resets), upper(will), upper(p.room), p.run);
     for (const task of p.tasks || []) lines.push([task.title, task.progress, task.kept].filter(Boolean).join(" · "));
     if (signin) {
-      lines.push("On the computer where Marshal runs, open a terminal and paste this:");
-      copy = signin[3];
+      lines.push("Sign in on the computer where Marshal runs.");
     }
     // Delegate pause confirmation (including safety stop) to its own controller.
     if (!f.decision && controller.pause && controller.cardButtons) {
@@ -1232,7 +1223,7 @@ function selection(f, kind, review, controller) {
     }
   } else if (kind === "chat" || kind === "owner") {
     const words = kind === "chat" && f.nowLine?.chatPrompt || f.nowLine?.fromYou || f.waiting?.label || "";
-    // Who is the Marshal is chosen by one press. The terminal names a command.
+    // Who is the Marshal is chosen by one press.
     planner = /^(?:No engine is your Marshal yet|Choose which engine is your Marshal)\b/.test(words);
     if (planner) {
       title = "Which engine is your Marshal?";
@@ -1269,8 +1260,8 @@ function selection(f, kind, review, controller) {
     }
     const offer = mergeOffer(f, words, f.console.attention.runId, controller);
     const step = runOffer(f, words, f.console.attention.runId, controller);
-    // The card says what waits. The button is there, so nothing is typed.
-    if (!planner && !next && !offerCheck(words)) offerHandIn(offer, upper(step ? words.replace(/ · type \/marshal .+$/, "") : offer.line));
+    // The card says what waits.
+    if (!planner && !next && !offerCheck(words)) offerHandIn(offer, upper(offer.line));
     if (step) {
       title = step.label + "?";
       work(step.cap, step.label, false);
@@ -1303,7 +1294,7 @@ function selection(f, kind, review, controller) {
   const noticeTitle = d?.title || title;
   const details = review?.card && review.card === f.act?.card && review.details;
   if (details && review.delivery && ["delivery", "finished"].includes(d?.kind) && controller.evGet) {
-    // Tasks of earlier runs carry their run's name before a slash.
+    // Tasks of earlier runs carry their run's name before a "/".
     diffs = (details.tasks || []).filter(t => t.state === "merged" && t.diffId && !t.task.includes("/"))
       .map(t => ({id: t.diffId, label: [t.task, t.title].filter(Boolean).join(" · ")}));
     if (diffs.length) diffNote = diffs.length > 1 ? "Each task's own changes, as handed in." : "The task's changes, as handed in.";
@@ -1320,8 +1311,8 @@ function selection(f, kind, review, controller) {
     for (const c of caps) {
       if (!details.run || c.runId !== details.run || c.target.kind !== "task" || c.target.id !== task.task ||
           !review.attemptId || c.attemptId !== review.attemptId) continue;
-      if (c.op === "task/accept") work(c, "Accept task", false, "y");
-      if (c.op === "task/return" && !actions.some(a => a.cap === c)) work(c, "Return", true, "n");
+      if (c.op === "task/accept") work(c, "Accept task", false);
+      if (c.op === "task/return" && !actions.some(a => a.cap === c)) work(c, "Return", true);
     }
   }
   // Room and countdowns move while the question about a used-up Codex account
@@ -1340,6 +1331,5 @@ function selection(f, kind, review, controller) {
   const said = kind === "chat" && !!f.nowLine?.chatAsked && !f.nowLine.chatPrompt && !actions.length;
   return {identity, key, said, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, progress: progress || d?.kind === "finished", main: 0, quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
-    // The page has a place for what the terminal reaches with a command.
-    lines: lines.filter(Boolean).map(line => untyped(line).replace("change it in /marshal settings", "change it in Settings")), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
+    lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }

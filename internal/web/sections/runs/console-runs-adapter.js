@@ -1,4 +1,4 @@
-// The Runs (Manual) or Tasks (Auto) sheet of the Console, bound to the Board
+// The Runs sheet of the Console, bound to the Board
 // page's own frame and details reader. The page shell mounts it once in the
 // positioned Console shell, calls update with every accepted frame and every
 // connectivity change, and dispose when the Console closes.
@@ -32,7 +32,7 @@ export function taskFromHash(hash) {
 }
 
 // board holds the page's parts:
-//   createConsoleRuns  the sheet component (a classic script's function)
+//   createConsoleRuns  the sheet component (a plain script's function)
 //   evGet(path)        the page's authenticated read
 //   showTask(hash, id) optional: the owner opened a task or went back ("")
 //   closed()           optional: the sheet closed
@@ -45,7 +45,7 @@ export function mountConsoleRunsAdapter(host, board) {
   });
   host.append(sheet.element);
 
-  // In Manual the workers stand in the conversation too, above the card that
+  // The workers stand in the conversation too, above the card that
   // may wait there.
   const lanes = {view: null, place: null, asked: false};
   function drawLanes() {

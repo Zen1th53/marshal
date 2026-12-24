@@ -109,7 +109,6 @@ input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: va
 .command-confirm { flex: 1 0 100%; margin-block: var(--space-2); }
 .command-text { white-space: pre-wrap; }
 
-.lock-icon { width: 14px; height: 14px; flex: none; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
 
 .plain li { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
 .plain li:last-child { border-bottom: 0; }
@@ -227,7 +226,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em;
   text-wrap:balance; padding:0 0 10px;
 }
-#console-first, #console-attention { flex:none; min-width:0; }
+#console-attention { flex:none; min-width:0; }
 #console-attention:has(.ca-card) { margin-bottom:10px; }
 #console-shell #console-why { max-width:60ch; margin:0; padding:0 0 10px; color:var(--muted); font:15px/1.55 var(--sans); overflow-wrap:anywhere; }
 /* One centred column: the composer and its results line up with the text above. */
@@ -284,7 +283,6 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 /* The steps that Marshal offers next stand under the box, quiet as the ways to begin. */
 #console-steps:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:8px; }
 #console-starts { position:absolute; inset:100% 20px auto; display:flex; flex-wrap:wrap; gap:8px; }
-#console-starts[aria-label="Work mode"] { padding-top:6px; }
 /* Beside a card the box stands at the foot of the page: its room is above it. */
 #console-shell:not([data-start]) #console-starts:not([hidden]) { position:static; padding:0 0 8px; }
 @media (max-width:640px) { #console-shell #console-starts { inset-inline:14px; } }
@@ -292,7 +290,6 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell :is(#console-starts,#console-steps) button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }
 #console-shell[data-start]:has(.cp-dialog[open]) #console-lead { opacity:0; }
 #console-functions { max-height:35dvh; overflow:auto; }
-#console-functions .cf-status:empty { display:none; }
 /* Leave the status line below the sheet. */
 #console-runs { --console-runs-bottom:46px; }
 .console-status-row { position:relative; display:flex; flex:none; border-top:1px solid var(--line); }
@@ -395,7 +392,6 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
   #console-shell :is(.console-theme,.console-functions dialog:not(.cf-functions))[open]:not([inert]) {
     animation:console-open 120ms var(--motion-ease);
   }
-  #console-shell :is(.cp-menu,.cp-menu-said):not([hidden]) { animation:console-fade 100ms ease-out; }
   #console-shell :is(.console-hint,.cp-doing:not([hidden])) { animation:console-fade 120ms ease-out; }
   #console-shell .ct-icon::before, #console-shell .ct-icon::after { transition:opacity 150ms ease-out; }
   #console-shell .cs-info:not([hidden]) { animation:console-fade 120ms 500ms backwards; }
