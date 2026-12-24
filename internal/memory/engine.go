@@ -64,7 +64,8 @@ func (h *Head) engine(conversation string) recall.Engine {
 }
 
 // proposeForEngine adds a candidate and says to the engine what became of it. An
-// engine knows a kept memory only by its title.
+// engine knows a kept memory only by its title. It does not know what the user's
+// window shows, so it is told not to describe it.
 func (h *Head) proposeForEngine(t Text, conversation, replaces string) (string, error) {
 	if h.book == nil {
 		return "", errNotConnected
@@ -94,5 +95,5 @@ func (h *Head) proposeForEngine(t Text, conversation, replaces string) (string, 
 	if m.Kept {
 		return "The project already remembers this.", nil
 	}
-	return "Proposed. It is not remembered yet: it waits for the user to keep or drop it." + note + " Tell them so in a few words.", nil
+	return "Proposed. It is not remembered yet: it waits for the user's word in Marshal." + note + " Tell them so in a few words, and do not name a button or a place to press.", nil
 }

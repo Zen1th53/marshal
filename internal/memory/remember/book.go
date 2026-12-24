@@ -57,8 +57,9 @@ const (
 var kinds = []string{"decision", "fact", "preference", "warning"}
 
 var (
-	errGone  = errors.New("this memory is no longer there")
-	errStale = errors.New("this memory was changed in the meantime; look at it again first")
+	errGone     = errors.New("this memory is no longer there")
+	errAnswered = errors.New("this proposal was already answered")
+	errStale    = errors.New("this memory was changed in the meantime; look at it again first")
 )
 
 // Book holds the candidates and the kept memories of one project. It keeps no
@@ -127,6 +128,9 @@ func (b *Book) Keep(id string, seen time.Time) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	m, err := b.get(id)
+	if errors.Is(err, errGone) && !b.wasForgotten(id) {
+		return errAnswered
+	}
 	if err != nil || m.Kept {
 		return err
 	}
@@ -151,12 +155,16 @@ func (b *Book) Keep(id string, seen time.Time) error {
 	return b.save(m)
 }
 
-// Drop removes a candidate. It does not touch a memory that is kept by now.
+// Drop removes a candidate. It does not touch a memory that is kept by now, and
+// says so when the candidate took the place of one.
 func (b *Book) Drop(id string, seen time.Time) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	m, err := b.get(id)
 	if errors.Is(err, errGone) {
+		if !b.wasForgotten(id) {
+			return errAnswered
+		}
 		return nil
 	}
 	if err != nil {

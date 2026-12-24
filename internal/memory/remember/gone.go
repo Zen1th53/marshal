@@ -74,6 +74,13 @@ func (b *Book) Gone() ([]past.Gone, error) {
 	return gone, err
 }
 
+// wasForgotten tells a memory that was dropped or forgotten from a proposal that is
+// not there because it took the place of another memory: that one leaves no trace.
+func (b *Book) wasForgotten(id string) bool {
+	_, there, err := b.Store.Get(goneKind, id)
+	return there || err != nil
+}
+
 func (b *Book) traces() ([]past.Gone, error) {
 	records, err := b.Store.List(goneKind)
 	if err != nil {
