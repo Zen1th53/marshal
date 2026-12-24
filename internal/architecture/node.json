@@ -9,9 +9,15 @@
     "conform",
     "files",
     "links",
-    "revisions"
+    "revisions",
+    "problems",
+    "functions",
+    "earlier",
+    "inside",
+    "tell"
   ],
   "imports": [
-    "modernc.org/sqlite"
+    "modernc.org/sqlite",
+    "go.yaml.in/yaml/v3"
   ]
 }

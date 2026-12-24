@@ -49,7 +49,8 @@ type Finding struct {
 	File       string
 	At         int // a line of the file, or 0
 	Text       string
-	Unknown    bool // this could not be checked; it is no difference
+	Unknown    bool   // this could not be checked; it is no difference
+	Key        string // the same for the same thing in another comparison, whatever its line
 }
 
 // Compare says where the code and the map differ.
@@ -83,12 +84,12 @@ func Compare(in Input) []Finding {
 	}
 	for _, p := range in.Parts {
 		if !full[p.ID] {
-			out = append(out, Finding{Part: p.ID, Text: fmt.Sprintf("The part %q has no files any more.", p.Name)})
+			out = append(out, Finding{Key: "empty " + p.ID, Part: p.ID, Text: fmt.Sprintf("The part %q has no files any more.", p.Name)})
 			continue
 		}
 		for _, f := range p.Files {
 			if !exists[f] {
-				out = append(out, Finding{Part: p.ID, File: f, Text: fmt.Sprintf("%s is on the map in %q, but it is no longer in the project.", f, p.Name)})
+				out = append(out, Finding{Key: "gone " + f, Part: p.ID, File: f, Text: fmt.Sprintf("%s is on the map in %q, but it is no longer in the project.", f, p.Name)})
 			}
 		}
 	}
@@ -100,7 +101,7 @@ func Compare(in Input) []Finding {
 		}
 		id := owner[f.Path]
 		if id == "" {
-			out = append(out, Finding{File: f.Path, Text: f.Path + " is in no part of the map."})
+			out = append(out, Finding{Key: "free " + f.Path, File: f.Path, Text: f.Path + " is in no part of the map."})
 		}
 		if f.Other {
 			others[strings.TrimPrefix(strings.ToLower(path.Ext(f.Path)), ".")]++
@@ -148,7 +149,7 @@ func Compare(in Input) []Finding {
 		}
 		if key := [2]string{u.From, to}; !fine && !said[key] {
 			said[key] = true
-			out = append(out, Finding{Part: from, File: u.From, At: u.Line,
+			out = append(out, Finding{Key: "uses " + to + " " + u.From, Part: from, File: u.From, At: u.Line,
 				Text: fmt.Sprintf("%q uses %q (%s, line %d: %s), but the map has no such line.", names[from], names[to], u.From, u.Line, u.Name)})
 		}
 	}
@@ -160,11 +161,11 @@ func Compare(in Input) []Finding {
 	}
 	for _, l := range in.Lines {
 		if !l.Stated && !used[l.ID] && full[l.From] && full[l.To] && !otherIn[l.From] && !unreadIn[l.From] {
-			out = append(out, Finding{Line: l.ID, Text: fmt.Sprintf("The map says that %q uses %q, but the code no longer does.", names[l.From], names[l.To])})
+			out = append(out, Finding{Key: "unused " + l.ID, Line: l.ID, Text: fmt.Sprintf("The map says that %q uses %q, but the code no longer does.", names[l.From], names[l.To])})
 		}
 	}
 	for _, f := range in.Unread {
-		out = append(out, Finding{Part: owner[f.File], File: f.File, At: f.At, Text: f.Text, Unknown: true})
+		out = append(out, Finding{Key: "unread " + f.File, Part: owner[f.File], File: f.File, At: f.At, Text: f.Text, Unknown: true})
 	}
 	if len(others) > 0 {
 		var kinds []string
@@ -173,7 +174,7 @@ func Compare(in Input) []Finding {
 			kinds, total = append(kinds, kind), total+n
 		}
 		slices.Sort(kinds)
-		out = append(out, Finding{Unknown: true, Text: fmt.Sprintf("What %d files in other languages use was not checked (%s); that is read in Go, JavaScript, TypeScript, Vue, Svelte and Python only.", total, strings.Join(kinds, ", "))})
+		out = append(out, Finding{Key: "other", Unknown: true, Text: fmt.Sprintf("What %d files in other languages use was not checked (%s); that is read in Go, JavaScript, TypeScript, Vue, Svelte and Python only.", total, strings.Join(kinds, ", "))})
 	}
 	return out
 }

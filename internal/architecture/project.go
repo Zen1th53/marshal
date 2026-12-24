@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture/files"
+	"github.com/Zen1th53/marshal/internal/architecture/inside"
 	"github.com/Zen1th53/marshal/internal/architecture/links"
 	"github.com/Zen1th53/marshal/internal/architecture/lookup"
+	"github.com/Zen1th53/marshal/internal/architecture/problems"
 	"github.com/Zen1th53/marshal/internal/architecture/revisions"
 )
 
@@ -26,12 +28,13 @@ type Project struct {
 	index        *lookup.Index
 	book         *revisions.Book
 
-	mu     sync.Mutex
-	digest string    // of the map that last was held against
-	last   []Finding // the files as they are now
-	busy   bool      // a map is being drawn
-	asked  map[string]*asked
-	count  int // of the questions so far
+	compared *problems.Book // what the comparisons found
+	looked   *inside.Book   // what engines read in the parts
+
+	mu    sync.Mutex
+	busy  bool // a map is being drawn or a part is being read
+	asked map[string]*asked
+	count int // of the questions so far
 }
 
 // Open gives a handle on a project. It reads and writes nothing in the folder.
@@ -53,7 +56,8 @@ func (h *Head) Open(n Needs) (*Project, error) {
 	if rel, err := filepath.Rel(folder, keep); err == nil && filepath.IsLocal(rel) {
 		return nil, errors.New("the map and the index must be kept outside the project folder")
 	}
-	p := &Project{folder: folder, keep: keep, converse: n.Converse, book: revisions.In(filepath.Join(keep, "map"))}
+	p := &Project{folder: folder, keep: keep, converse: n.Converse, book: revisions.In(filepath.Join(keep, "map")),
+		compared: problems.In(keep), looked: inside.In(filepath.Join(keep, "inside"))}
 	if p.converse == nil && n.Ask != nil {
 		p.converse = func(ctx context.Context, text string) (<-chan Event, func(string, string) error) {
 			return n.Ask(ctx, text), nil

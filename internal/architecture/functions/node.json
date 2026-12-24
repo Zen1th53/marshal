@@ -1,0 +1,5 @@
+{
+  "address": "architecture/functions",
+  "does": "Reads the project's own list of functions: which work, which are half done, which are dead.",
+  "children": []
+}

@@ -215,6 +215,24 @@ type Report struct {
 	Commit   string // "" for the files as they are now
 	Matches  bool
 	Findings []Finding
+	Made     time.Time
+	Old      bool // LastReport only: files or the accepted map have changed since
+}
+
+// The states of a Problem.
+const (
+	ProblemOpen    = "open"
+	ProblemPlanned = "planned" // the user marked it
+	ProblemFixed   = "fixed"   // a later comparison no longer had it
+)
+
+// Problem is a difference that is followed from one comparison to the next.
+type Problem struct {
+	ID      string // for PlanProblem; not for a screen
+	Finding Finding
+	State   string
+	Since   time.Time // the comparison that first had it
+	Until   time.Time // the one that no longer had it; zero while it is there
 }
 
 // Finding is one plain sentence about a place.
