@@ -21,7 +21,7 @@ func (h *Head) Engines() []Engine {
 	var all []Engine
 	for _, s := range list {
 		usual := key{engine: s.Engine}
-		one := Engine{Name: s.Engine, Title: s.Title, Found: s.Found, Adapter: s.Version, Tested: s.Tested,
+		one := Engine{Name: s.Engine, Title: s.Title, Found: s.Found, Version: s.Program, Adapter: s.Version, Tested: s.Tested,
 			SignIn: SignInUnknown, SignsIn: session.SignsIn(s.Engine)}
 		if f := h.known[usual]; f != nil {
 			one.SignIn = f.signIn

@@ -153,7 +153,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 		a.add("No", cancelled(), true)
 	}
 	a.reason = one.reason(about.Meta.JetBrains.Air.Permission.Why)
-	s.put(t, a, one.request(s.kind.title, s.order.Folder))
+	s.put(t, a, one.request(s.kind.title, s.order.Folder, s.titled(one, false)))
 	return nil
 }
 
@@ -219,7 +219,7 @@ func (s *Session) Answer(question, choice, words string) error {
 	if words = strings.TrimSpace(words); words != "" { // the protocol has no place for them in an answer
 		about := ""
 		if a.about != nil {
-			about = a.about.words(s.order.Folder)
+			about = s.words(a.about)
 		} else {
 			about = oneLine(a.form.Questions[len(a.chosen)].Text, 200)
 		}
@@ -240,7 +240,7 @@ func (s *Session) Answer(question, choice, words string) error {
 		case a.about != nil:
 			a.about.refused = true
 			t.left = true
-			t.noes = append(t.noes, "The user said no to this for now: "+a.about.words(s.order.Folder)+
+			t.noes = append(t.noes, "The user said no to this for now: "+s.words(a.about)+
 				". It was not done. The user can change their mind: when they want it later, ask for it again.")
 		case len(a.form.Questions[len(a.chosen)].Choices) == 0 && words != "":
 		case len(a.form.Questions[len(a.chosen)].Choices) == 0:

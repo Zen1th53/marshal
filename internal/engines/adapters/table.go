@@ -11,6 +11,8 @@ type Adapter struct {
 	Args     []string // passed to Program when Package is empty (built-in ACP)
 	Variable string   // tells the adapter where that program is
 	Page     string   // where the engine's program is downloaded
+	Own      string   // the name of Program's own package at npm; empty when it has none
+	Folders  []string // how installers name the folder that holds the versions of Program
 }
 
 // Table is the only place that names a package or a version. A newer version
@@ -19,14 +21,17 @@ var Table = []Adapter{
 	{
 		Engine: "claude", Title: "Claude Code", Package: "@agentclientprotocol/claude-agent-acp", Version: "0.119.2",
 		Program: "claude", Variable: "CLAUDE_CODE_EXECUTABLE", Page: "https://code.claude.com/docs/en/setup",
+		Own: "@anthropic-ai/claude-code", Folders: []string{"claude", "claude-code"},
 	},
 	{
 		Engine: "codex", Title: "Codex", Package: "@agentclientprotocol/codex-acp", Version: "2.17.0",
 		Program: "codex", Variable: "CODEX_PATH", Page: "https://developers.openai.com/codex/cli",
+		Own: "@openai/codex", Folders: []string{"codex"},
 	},
 	{
 		Engine: "antigravity", Title: "Antigravity",
 		Program: "agy", Args: []string{"acp"}, Page: "https://antigravity.google/download",
+		Folders: []string{"agy", "antigravity", "antigravity-cli"},
 	},
 }
 

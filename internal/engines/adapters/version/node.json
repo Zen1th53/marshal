@@ -1,0 +1,5 @@
+{
+  "address": "engines/adapters/version",
+  "does": "Reads from the disk which version of a program is installed.",
+  "children": []
+}

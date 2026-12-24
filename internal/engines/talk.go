@@ -3,6 +3,7 @@ package engines
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,9 +36,35 @@ type open struct {
 // Connect gives this branch what it needs. It is called once, before the rest.
 func (h *Head) Connect(n Needs) {
 	h.needs = n
-	if h.reach.start == nil {
+	if h.reach.prepare == nil {
 		k := h.keeper()
-		h.reach = reach{prepare: k.Prepare, worked: k.Worked, start: h.startProcess}
+		h.reach.prepare, h.reach.worked = k.Prepare, k.Worked
+	}
+	if h.reach.start == nil {
+		h.reach.start = h.startProcess
+	}
+}
+
+// Process is a running program that speaks ACP over its input and output. Stop ends it
+// with everything that it started.
+type Process interface {
+	Input() io.WriteCloser
+	Output() io.ReadCloser
+	Stop() error
+}
+
+// StartWith puts another way to start the programs that speak ACP, so that a test
+// outside this branch can play one. It is called once, before anything is opened; before
+// or after Connect. The rest stays as it is: the engine's own program has to be found on
+// the PATH, and for Claude Code and Codex Node.js and npm are still started to prepare the
+// adapter. For Antigravity nothing is started any more.
+func (h *Head) StartWith(start func(program string, args []string, folder string, env []string) (Process, error)) {
+	h.reach.start = func(program string, args []string, folder string, env []string) (session.Process, error) {
+		p, err := start(program, args, folder, env)
+		if err != nil {
+			return nil, err
+		}
+		return p, nil
 	}
 }
 
@@ -141,7 +168,7 @@ func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if h.reach.start == nil {
+	if h.reach.prepare == nil {
 		return nil, &session.Problem{Text: "Marshal has no folder for its adapters."}
 	}
 	if info, err := os.Stat(o.Folder); err != nil || !info.IsDir() || !filepath.IsAbs(o.Folder) {
@@ -152,7 +179,7 @@ func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (
 		return nil, err
 	}
 	order := session.Order{Engine: o.Engine, Env: os.Environ(), Extra: extra, Commands: o.Env, Folder: o.Folder, Model: o.Model, Effort: o.Effort,
-		Instructions: o.Instructions, Mode: o.Mode, Resume: o.Resume, Copy: o.Copy, Services: o.Services, Look: bare, Quiet: h.reach.quiet,
+		Instructions: o.Instructions, Mode: o.Mode, Resume: o.Resume, Copy: o.Copy, Services: o.Services, ToolTitle: o.ToolTitle, Look: bare, Quiet: h.reach.quiet,
 		SignedIn: func(in bool, a *session.Account) { h.signed(who, in, a) }}
 	for _, tool := range o.Tools {
 		order.Servers = append(order.Servers, session.Server(tool))
