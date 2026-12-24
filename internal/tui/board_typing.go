@@ -711,10 +711,10 @@ func (w *Workspace) ignoreRepeatedYes(event KeyEvent) bool {
 }
 
 // keyStepAsk is the question before the step label names. The words to click and
-// the key come early: a long label ("tell the Marshal what to change") pushed
-// them past the edge of a 90-column pane.
+// the key come first: a long label ("tell the Marshal what to change") pushed
+// them past the edge of an 80-column pane.
 func keyStepAsk(label string) string {
-	return upperFirst(label) + "? " + yesNoWords + " Wait a moment, then ⏎ to " + label + " · any other key: nothing is done"
+	return yesNoWords + " Wait a moment, then ⏎ to " + label + " · any other key: nothing is done"
 }
 
 // handleKeyAsk answers the step a key asked about: a deliberate Enter does

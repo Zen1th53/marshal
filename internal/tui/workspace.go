@@ -1414,13 +1414,12 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
-	// A click on something else answers it with "keep" too, and then does what it
-	// clicks. One on plain text, or the second of a double-click that asked, does
-	// not.
-	if event.Type == KeyMouse && !event.MouseRelease && event.MouseButton == 0 {
-		if _, on := w.boardHits.at(event.MouseRow-1, event.MouseColumn-1); on && (event.At.IsZero() || event.At.Sub(w.stopAskArm.at) >= handCardSettles) {
-			w.stopAsk.Store(false)
-		}
+	// A click elsewhere answers it with "keep" too, and then does what it clicks.
+	// One on the text of the question, or the second of a double-click that asked,
+	// does not.
+	if event.Type == KeyMouse && !event.MouseRelease && event.MouseButton&32 == 0 &&
+		!w.boardHits.beside("stop:", event.MouseRow-1) && (event.At.IsZero() || event.At.Sub(w.stopAskArm.at) >= handCardSettles) {
+		w.stopAsk.Store(false)
 	}
 
 	// Typed text on the Board is never run as Board keys, and it cancels

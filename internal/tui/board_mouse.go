@@ -167,6 +167,16 @@ func (m *boardHitMap) at(row, col int) (boardHit, bool) {
 	return found, ok
 }
 
+// beside reports whether row is the one that holds the answers whose id starts so,
+// or the next one, where a narrow window goes on with their question.
+func (m *boardHitMap) beside(id string, row int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.hits, func(h boardHit) bool {
+		return h.kind == hitKey && strings.HasPrefix(h.id, id) && (row == h.row || row == h.row+1)
+	})
+}
+
 // hit records a region on the paint in progress.
 func (v boardVisual) hit(h boardHit) {
 	if v.hits != nil && h.x1 > h.x0 {
