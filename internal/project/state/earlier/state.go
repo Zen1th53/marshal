@@ -20,7 +20,7 @@ type saved struct {
 	reads []read
 	notes []string
 
-	failed error // the file is there and cannot be read
+	failed error // which folders the user forbade to read is not known
 }
 
 // read is a decision of the user whether Marshal may read a folder.
@@ -34,28 +34,31 @@ func (r Reader) state() saved {
 	var s saved
 	err := readBase(r.path(stateName), func(db *sql.DB) error {
 		s = saved{}
-		for _, part := range []struct {
-			table string
-			read  func(*sql.DB) error
-		}{{"marshal_settings", s.readMode}, {"marshal_runs", s.readRuns}, {"operator_read_grants", s.readReads}} {
-			there, err := hasTable(db, part.table)
+		part := func(table string, read func(*sql.DB) error) error {
+			there, err := hasTable(db, table)
 			if err == nil && there {
-				err = part.read(db)
+				err = read(db)
 			}
-			if err != nil {
-				return err
-			}
+			return err
 		}
+		// What can be read counts, also when another part is damaged.
+		mode, runs := part("marshal_settings", s.readMode), part("marshal_runs", s.readRuns)
+		if mode != nil || runs != nil {
+			s.notes = append(s.notes, stateLeftOut)
+		}
+		s.failed = part("operator_read_grants", s.readReads)
 		return nil
 	})
 	if missing(err) {
 		return saved{}
 	}
 	if err != nil {
-		return saved{failed: err}
+		return saved{failed: err, notes: []string{stateLeftOut}}
 	}
 	return s
 }
+
+const stateLeftOut = "The mode or the runs saved by an earlier Marshal could not be read and were left out."
 
 type settings struct {
 	WorkMode string `json:"work_mode"`

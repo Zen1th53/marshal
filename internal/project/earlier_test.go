@@ -31,6 +31,8 @@ func newOldPlace(t *testing.T) oldPlace {
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	t.Setenv("MARSHAL_OPENCODE_DB", "")
 	t.Setenv("TMPDIR", t.TempDir())
 	folder, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -144,6 +146,7 @@ func TestEarlier(t *testing.T) {
 			o.write(filepath.Join(o.claude, "in-both.jsonl"), fmt.Sprintf(line, "in-both", o.folder, "What is in the box?"))
 			o.write(filepath.Join(o.claude, "asked.jsonl"), fmt.Sprintf(line, "asked", o.folder, "[MARSHAL noninteractive role turn: x]"))
 			o.write(filepath.Join(o.claude, "other.jsonl"), fmt.Sprintf(line, "other", "/another/project", "Not here"))
+			o.write(filepath.Join(o.claude, "new.jsonl"), strings.Replace(fmt.Sprintf(line, "new", o.folder, "Said to the new one"), "2026-01-01", "2099-01-01", 1))
 			o.write(filepath.Join(o.home, "codex", "sessions", "2025", "12", "02", "rollout-1.jsonl"), o.sample("codex.jsonl"))
 
 			agy := filepath.Join(o.home, ".gemini", "antigravity-cli")
@@ -158,8 +161,18 @@ func TestEarlier(t *testing.T) {
 				[]byte(at), []byte(bytesOf(19, bytesOf(2, "How is the weather?"))), nil, nil); err != nil {
 				t.Fatal(err)
 			}
+			open := o.base(filepath.Join(o.home, "data", "opencode", "opencode.db"), `
+				CREATE TABLE session (id TEXT, parent_id TEXT, directory TEXT, time_updated INTEGER);
+				CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT);
+				CREATE TABLE part (id TEXT, message_id TEXT, time_created INTEGER, data TEXT);
+				INSERT INTO message VALUES ('m1', 'o-1', 1764700000000, '{"role":"user"}'), ('m2', 'o-1', 1764700001000, '{"role":"assistant"}'), ('m3', 'o-2', 1764700002000, '{"role":"user"}');
+				INSERT INTO part VALUES ('p1', 'm1', 1, '{"type":"text","text":"Sort the shelf"}'), ('p2', 'm2', 2, '{"type":"reasoning","text":"private"}'),
+					('p3', 'm2', 3, '{"type":"text","text":"Sorted."}'), ('p4', 'm3', 4, '{"type":"text","text":"For a helper"}')`)
+			if _, err := open.Exec("INSERT INTO session VALUES ('o-1', NULL, ?1, 1764700003000), ('o-2', 'o-1', ?1, 1764700003000), ('o-3', NULL, '/another', 1)", o.folder); err != nil {
+				t.Fatal(err)
+			}
 			if !running {
-				for _, db := range []*sql.DB{state, journal, list, steps} {
+				for _, db := range []*sql.DB{state, journal, list, steps, open} {
 					db.Close()
 				}
 			} else if info, err := os.Stat(o.state("state.db-wal")); err != nil || info.Size() == 0 {
@@ -190,18 +203,21 @@ func TestEarlier(t *testing.T) {
 				"Paint the fence green": {"user: Paint the\nfence green", "assistant: The fence is green."},
 				"Count the stars":       {"user: Count the stars", "assistant: There are seven."},
 				"How is the weather?":   {"user: How is the weather?", "assistant: It rains."},
+				"Sort the shelf":        {"user: Sort the shelf", "assistant: Sorted."},
 			})
 			p.Earlier() // tells nothing twice
 			lines, err := p.LastLines(10)
-			if err != nil || len(lines) != 2 { // the broken run, the broken line
+			if err != nil || len(lines) != 3 { // the broken run, the broken entry, the broken line
 				t.Errorf("journal: %+v, %v", lines, err)
 			}
 			same(t, "files", o.files(), before)
 			if left, _ := os.ReadDir(os.Getenv("TMPDIR")); len(left) != 0 {
 				t.Errorf("copies left behind: %v", left)
 			}
-			if _, err := p.EarlierTurns("claude/other"); err == nil {
-				t.Error("a conversation of another project was read")
+			for _, id := range []string{"claude/other", "claude/new", "opencode/o-3", "opencode/", "no", ""} {
+				if turns, err := p.EarlierTurns(id); err == nil {
+					t.Errorf("%q was read: %v", id, turns)
+				}
 			}
 
 			if !running {

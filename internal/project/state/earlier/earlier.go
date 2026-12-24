@@ -62,14 +62,13 @@ func (r Reader) Read() (Before, []string) {
 	b.Found = true
 	st := r.state()
 	notes = append(notes, st.notes...)
-	if st.failed != nil {
-		notes = append(notes, "The mode and the runs saved by an earlier Marshal could not be read and were left out.")
-	}
 	b.Mode, b.Unfinished = st.mode, st.runs
 
-	kept, err := r.journal()
+	kept, unclear, err := r.journal()
 	if err != nil {
 		notes = append(notes, "The conversations saved by an earlier Marshal could not be read and were left out.")
+	} else if unclear {
+		notes = append(notes, "A part of the list of earlier conversations could not be read and was left out.")
 	}
 	began := map[string]time.Time{} // of an engine's session, when Marshal saved it itself
 	for _, c := range kept {
@@ -78,13 +77,7 @@ func (r Reader) Read() (Before, []string) {
 			began[c.session] = c.began
 		}
 	}
-	read := engines
-	if st.failed != nil {
-		read = nil // what the user forbade to read is not known
-		notes = append(notes, "The histories of the engines were not looked at, because the state saved by an earlier Marshal could not be read.")
-	}
-	for _, e := range read {
-		found, note := r.histories(e, st)
+	add := func(found []source, note string) {
 		if note != "" {
 			notes = append(notes, note)
 		}
@@ -96,6 +89,15 @@ func (r Reader) Read() (Before, []string) {
 			}
 			b.Conversations = append(b.Conversations, h.Conversation)
 		}
+	}
+	if st.failed != nil { // what the user forbade to read is not known
+		notes = append(notes, "The histories of the engines were not looked at, because the state saved by an earlier Marshal could not be read.")
+	} else {
+		for _, e := range engines {
+			add(r.histories(e, st))
+		}
+		found, _, refused, err := r.openCode(st, "")
+		add(found, noteFor("OpenCode", refused, err != nil))
 	}
 	if len(b.Conversations) == 0 {
 		c, turns, err := r.tail()
@@ -128,15 +130,21 @@ func (r Reader) Turns(id string) ([]Turn, []string, error) {
 		}
 		return turns, nil, err
 	}
+	st := r.state()
+	if st.failed != nil {
+		return nil, nil, st.failed
+	}
+	if from == fromOpenCode && name != "" {
+		_, turns, _, err := r.openCode(st, name)
+		if err == nil && len(turns[name]) == 0 {
+			err = ErrGone
+		}
+		return turns[name], nil, err
+	}
 	for _, e := range engines {
-		if e.name != from {
-			continue
+		if e.name == from {
+			return r.historyTurns(e, st, name)
 		}
-		st := r.state()
-		if st.failed != nil {
-			return nil, nil, st.failed
-		}
-		return r.historyTurns(e, st, name)
 	}
 	return nil, nil, ErrGone
 }
@@ -150,6 +158,22 @@ func (r Reader) used() bool {
 		}
 	}
 	return false
+}
+
+// lastUsed is when the earlier Marshal last wrote here. The engines keep what
+// is said with this Marshal, or with none, in the same places as before: what
+// began after that moment is nothing of the earlier one.
+func (r Reader) lastUsed() time.Time {
+	var last time.Time
+	for _, name := range []string{"", "claude", "codex", "opencode", "antigravity", "agy"} {
+		entries, _ := os.ReadDir(r.path(name))
+		for _, e := range entries {
+			if info, err := e.Info(); err == nil && info.Mode().IsRegular() && info.ModTime().After(last) {
+				last = info.ModTime()
+			}
+		}
+	}
+	return last
 }
 
 func (r Reader) path(name string) string { return filepath.Join(r.Folder, ".marshal", name) }

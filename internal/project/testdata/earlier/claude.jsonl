@@ -6,3 +6,4 @@
 {"type":"user","sessionId":
 {"type":"user","sessionId":"s-1","cwd":"{{ROOT}}","timestamp":"2025-12-01T10:00:04Z","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>x</system-reminder>"}]}}
 {"type":"assistant","sessionId":"s-1","cwd":"{{ROOT}}/sub","timestamp":"2025-12-01T10:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"The fence is green."}]}}
+{"type":"user","isCompactSummary":true,"sessionId":"s-1","cwd":"{{ROOT}}","timestamp":"2025-12-01T10:00:06Z","message":{"role":"user","content":"This session is being continued"}}

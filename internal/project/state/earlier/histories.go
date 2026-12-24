@@ -56,25 +56,17 @@ func (e engine) dir(r Reader) (string, error) {
 
 // histories lists an engine's conversations held in this folder.
 func (r Reader) histories(e engine, st saved) ([]source, string) {
-	failed := "Some earlier conversations with " + e.label + " could not be read and were left out."
 	files, refused, err := r.allowed(e, st)
-	if err != nil {
-		return nil, failed
-	}
-	note := ""
-	if refused {
-		note = "Earlier conversations with " + e.label + " were left out, because the earlier Marshal was not allowed to read them."
-	}
+	failed := err != nil
+	until := r.lastUsed()
 	var list []source
 	for _, file := range files {
 		h, err := e.read(r, file, true)
 		if err != nil {
-			if !missing(err) {
-				note = failed
-			}
+			failed = failed || !missing(err)
 			continue
 		}
-		if !r.heldHere(h.folder) || len(h.turns) == 0 {
+		if !r.heldHere(h.folder) || len(h.turns) == 0 || h.turns[0].Time.After(until) {
 			continue
 		}
 		c := source{session: h.session, began: h.turns[0].Time}
@@ -86,7 +78,17 @@ func (r Reader) histories(e engine, st saved) ([]source, string) {
 		}
 		list = append(list, c)
 	}
-	return list, note
+	return list, noteFor(e.label, refused, failed)
+}
+
+func noteFor(engine string, refused, failed bool) string {
+	switch {
+	case failed:
+		return "Some earlier conversations with " + engine + " could not be read and were left out."
+	case refused:
+		return "Earlier conversations with " + engine + " were left out, because the earlier Marshal was not allowed to read them."
+	}
+	return ""
 }
 
 func (r Reader) historyTurns(e engine, st saved, name string) ([]Turn, []string, error) {
@@ -102,7 +104,7 @@ func (r Reader) historyTurns(e engine, st saved, name string) ([]Turn, []string,
 		if err != nil {
 			return nil, nil, err
 		}
-		if !r.heldHere(h.folder) || len(h.turns) == 0 {
+		if !r.heldHere(h.folder) || len(h.turns) == 0 || h.turns[0].Time.After(r.lastUsed()) {
 			break
 		}
 		if h.unclear {
@@ -330,6 +332,7 @@ func claudeLine(raw []byte) (line, error) {
 		Time    time.Time `json:"timestamp"`
 		Meta    bool      `json:"isMeta"`
 		Side    bool      `json:"isSidechain"`
+		Summary bool      `json:"isCompactSummary"` // written by Claude Code when the talk grew too long
 		Message struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
@@ -337,7 +340,7 @@ func claudeLine(raw []byte) (line, error) {
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return line{}, err
 	}
-	if e.Type != User && e.Type != Assistant || e.Meta || e.Side {
+	if e.Type != User && e.Type != Assistant || e.Meta || e.Side || e.Summary {
 		return line{}, nil
 	}
 	l := line{session: e.Session, folder: e.Folder}

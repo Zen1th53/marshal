@@ -31,12 +31,13 @@ CREATE TABLE transcript (
 	PRIMARY KEY (session, transcript_seq),
 	UNIQUE (session, seq)
 ) STRICT, WITHOUT ROWID;
-INSERT INTO sessions(session, head) VALUES ('marshal.conversations', 4), ('chat-1', 9), ('chat-work', 1);
+INSERT INTO sessions(session, head) VALUES ('marshal.conversations', 5), ('chat-1', 9), ('chat-work', 1);
 INSERT INTO records VALUES
 	('marshal.conversations', 1, 1, 'e', 1, '', '', '', '', 'conversation', 1767225600000000000, CAST('{"id":"chat-1","provider":"claude","generation":1,"role":"marshal"}' AS BLOB)),
 	('marshal.conversations', 2, 1, 'e', 1, '', '', '', '', 'conversation', 1767225601000000000, CAST('{"id":"chat-1","provider":"claude","provider_session":"in-both","generation":1,"title":"Its own title","role":"marshal"}' AS BLOB)),
 	('marshal.conversations', 3, 1, 'e', 1, '', '', 'chat-1', '', 'conversation.name', 1767225602000000000, CAST('My name for it' AS BLOB)),
 	('marshal.conversations', 4, 1, 'e', 1, '', '', '', '', 'conversation', 1767225603000000000, CAST('{"id":"chat-work","provider":"codex","generation":1,"role":"worker"}' AS BLOB)),
+	('marshal.conversations', 5, 1, 'e', 1, '', '', '', '', 'conversation', 1767225603000000000, CAST('{"id":' AS BLOB)),
 	('chat-work', 1, 1, 'e', 1, '', '', 't', '', 'transcript.turn', 1767225604000000000, CAST('{"turn":"t","state":"running","text":"Do the task"}' AS BLOB)),
 	('chat-1', 1, 1, 'e', 1, '', '', 't1', '', 'transcript.turn', 1767225610000000000, CAST('{"turn":"t1","state":"queued","text":"What is in the box?"}' AS BLOB)),
 	('chat-1', 2, 1, 'e', 1, '', '', 't1', '', 'transcript.turn', 1767225611000000000, CAST('{"turn":"t1","state":"running","text":"What is in the box?"}' AS BLOB)),

@@ -54,17 +54,19 @@ type left struct {
 	} `json:"notes"`
 }
 
-func readLeft(db *sql.DB, session string) (left, error) {
-	var l left
+func readLeft(db *sql.DB, session string) (l left, clear bool, err error) {
 	var data []byte
-	err := db.QueryRow("SELECT snapshot FROM sessions WHERE session = ?", session).Scan(&data)
+	err = db.QueryRow("SELECT snapshot FROM sessions WHERE session = ?", session).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && len(data) == 0 {
-		return l, nil
+		return left{}, true, nil
 	}
 	if err != nil {
-		return l, err
+		return left{}, false, err
 	}
-	return l, json.Unmarshal(data, &l)
+	if json.Unmarshal(data, &l) != nil {
+		return left{}, false, nil
+	}
+	return l, true, nil
 }
 
 type listed struct {
@@ -74,20 +76,21 @@ type listed struct {
 	Role    string `json:"role"`
 }
 
-// journal lists the conversations in which something was said.
-func (r Reader) journal() ([]source, error) {
-	var list []source
-	err := r.readJournal(func(db *sql.DB) error {
-		list = nil
+// journal lists the conversations in which something was said. unclear means
+// that an entry was left out.
+func (r Reader) journal() (list []source, unclear bool, err error) {
+	err = r.readJournal(func(db *sql.DB) error {
+		list, unclear = nil, false
 		var order []string
 		known := map[string]listed{}
 		names := map[string]string{}
-		learn := func(kind, id string, payload []byte) error {
+		learn := func(kind, id string, payload []byte) {
 			switch kind {
 			case "conversation": // the newest one counts
 				var c listed
-				if err := json.Unmarshal(payload, &c); err != nil {
-					return err
+				if json.Unmarshal(payload, &c) != nil || c.ID == "" {
+					unclear = true
+					return
 				}
 				if _, ok := known[c.ID]; !ok {
 					order = append(order, c.ID)
@@ -96,16 +99,14 @@ func (r Reader) journal() ([]source, error) {
 			case "conversation.name":
 				names[id] = string(payload)
 			}
-			return nil
 		}
-		index, err := readLeft(db, journalIndex)
+		index, clear, err := readLeft(db, journalIndex)
 		if err != nil {
 			return err
 		}
+		unclear = !clear
 		for _, n := range index.Notes {
-			if err := learn(n.Kind, "", n.Payload); err != nil {
-				return err
-			}
+			learn(n.Kind, "", n.Payload)
 		}
 		if err := each(db, func(scan func(...any) error) error {
 			var kind, id string
@@ -113,7 +114,8 @@ func (r Reader) journal() ([]source, error) {
 			if err := scan(&kind, &id, &payload); err != nil {
 				return err
 			}
-			return learn(kind, id, payload)
+			learn(kind, id, payload)
+			return nil
 		}, "SELECT kind, turn, payload FROM records WHERE session = ? ORDER BY seq", journalIndex); err != nil {
 			return err
 		}
@@ -129,7 +131,7 @@ func (r Reader) journal() ([]source, error) {
 			if len(turns) == 0 {
 				continue
 			}
-			rest, err := readLeft(db, id)
+			rest, _, err := readLeft(db, id) // only for a title
 			if err != nil {
 				return err
 			}
@@ -145,12 +147,12 @@ func (r Reader) journal() ([]source, error) {
 		return nil
 	})
 	if missing(err) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return list, nil
+	return list, unclear, nil
 }
 
 func (r Reader) journalTurns(id string) ([]Turn, []string, error) {
