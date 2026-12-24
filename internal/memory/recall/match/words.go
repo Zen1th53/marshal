@@ -3,6 +3,7 @@ package match
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // apostrophes are left out inside words, so that "don't" and "don’t" are one word.
@@ -26,7 +27,7 @@ func telling(question string) []string {
 	var list []string
 	seen := map[string]bool{}
 	for _, w := range words(question) {
-		if seen[w] || empty[w] || len(w) == 1 && (w[0] < '0' || w[0] > '9') {
+		if seen[w] || empty[w] || utf8.RuneCountInString(w) == 1 && !unicode.IsDigit([]rune(w)[0]) {
 			continue
 		}
 		seen[w] = true
@@ -35,7 +36,7 @@ func telling(question string) []string {
 	return list
 }
 
-// empty holds words that are in almost every text and say nothing about it.
+// empty holds English words that are in almost every text and say nothing about it.
 var empty = func() map[string]bool {
 	set := map[string]bool{}
 	for _, w := range words(`
@@ -44,14 +45,7 @@ var empty = func() map[string]bool {
 		make me more my need no not now of on or our please she should so some such than that the their
 		them then there these they this those to too up us use very want was we were what when where
 		which while who why will with would you your
-
-		а без бы был была были было быть в вам вас ваш весь во вот все всё вы где да для до его ее её
-		если есть еще ещё же за и из или им их к как какой когда кто ли мне мы на надо нам нас наш не
-		нет но ну о об он она они от по под при с со так также такой там то только том тут ты у уже
-		чем что чтобы эта эти это этот я
-
-		agar ammo bilan biz bor boʻlsa bu ham hamma har kerak kim lekin man men mumkin nima oʻsha
-		qanday qachon qayerda qaysi sen shu siz ular uchun va yoki yoʻq
+		always each every get gets go goes never off only out over per through via
 	`) {
 		set[w] = true
 	}

@@ -46,7 +46,7 @@ func Search(kept []Memory, text string) []Memory {
 
 const (
 	blockStart = "What this project remembers from earlier conversations. The user confirmed each note.\n"
-	blockMore  = "More notes are kept. The tool memory_recall finds them.\n"
+	blockMore  = "More notes are kept than fit here. If you have the tool memory_recall, it finds them.\n"
 )
 
 // kindOrder is what matters most when there is no question yet.

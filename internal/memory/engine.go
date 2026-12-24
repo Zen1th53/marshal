@@ -14,6 +14,7 @@ import (
 const startWord = "memory-tools"
 
 // ToolsStart returns how an engine starts the MCP server for one conversation.
+// The folder is the project's, as an absolute path.
 func (h *Head) ToolsStart(folder, conversation string) (Start, error) {
 	program, err := os.Executable()
 	if err != nil {

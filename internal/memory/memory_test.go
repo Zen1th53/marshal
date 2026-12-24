@@ -74,7 +74,7 @@ func TestFromCandidateToMemory(t *testing.T) {
 	if len(must[[]Candidate](t)(h.Waiting())) != 0 || recalled(fitting) != 1 {
 		t.Fatal("the kept memory is not recalled")
 	}
-	if recalled(unrelated) != 0 {
+	if recalled(unrelated) != 0 || recalled("Let me go through the login code") != 0 {
 		t.Fatal("recalled for an unrelated question")
 	}
 	if h.Drop(m.ID) == nil {
@@ -104,13 +104,13 @@ func TestLimit(t *testing.T) {
 	h := connected()
 	for i := range 20 {
 		kind := []Kind{Fact, Warning}[i%2]
-		m := must[Memory](t)(h.Propose(Text{fmt.Sprintf("Сервер %d", i), strings.Repeat("сервер стоит ", i+1), kind}, User, ""))
+		m := must[Memory](t)(h.Propose(Text{fmt.Sprintf("Café %d", i), strings.Repeat("café olé ", i+1), kind}, User, ""))
 		if err := h.Keep(m.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, limit := range []int{0, 100, 170, 400, 100000} {
-		f := must[Found](t)(h.Recall("сервер", limit))
+		f := must[Found](t)(h.Recall("café", limit))
 		block := must[string](t)(h.ForNewConversation(limit))
 		if utf8.RuneCountInString(f.Text) > limit || utf8.RuneCountInString(block) > limit {
 			t.Fatalf("limit %d is passed", limit)
