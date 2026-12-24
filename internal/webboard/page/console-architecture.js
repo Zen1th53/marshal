@@ -1722,7 +1722,7 @@ export function architecture(root, actions = {}) {
     if (problems.length && focusOn !== "changes" && kindFilter !== "functions") {
       heading(host, "Problems");
       for (const { f, place } of problems.slice(0, 6)) {
-        row(host, f.title, [diagrams.has(place) ? place : "", f.evidence].filter(Boolean).join(" · "),
+        row(host, f.title, [diagrams.has(place) ? place : drawnIn(place) && ends(place) ? ends(place).from + " → " + ends(place).to : "", f.evidence].filter(Boolean).join(" · "),
           () => diagrams.has(place) ? reveal(place) : drawnIn(place) ? revealLine(place) : openArea(place),
           "ca-row-" + (f.severity === "error" ? "bad" : f.severity === "warning" ? "warn" : "info"));
       }
