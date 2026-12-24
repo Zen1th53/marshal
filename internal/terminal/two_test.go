@@ -451,6 +451,9 @@ func TestLastWordOfTwoWindows(t *testing.T) {
 	defer close(news)
 	needs.News = func(context.Context) <-chan News { return news }
 	needs.Two.Choose = func(context.Context, string, Choice, Choice) error { <-hold; return nil }
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
+		return []Past{{FromUser: true, Text: "first", Choice: Choice{EngineID: "one", ModelID: "large"}}, {Text: "Yes."}}, nil
+	}
 	s := sit(t, needs)
 	s.sees("Engine One Large")
 	s.say(w, "first")
