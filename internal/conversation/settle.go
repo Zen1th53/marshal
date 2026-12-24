@@ -45,7 +45,11 @@ func (h *Head) settle(m Message, isNew bool) (Message, error) {
 		if goesOn && m.Engine == base.Engine {
 			m.PermissionMode = base.PermissionMode
 		} else if h.needs.StartMode != nil && m.Engine != "" {
-			m.PermissionMode = h.needs.StartMode(m.Engine)
+			mode, err := h.needs.StartMode(m.Engine)
+			if err != nil {
+				return m, err
+			}
+			m.PermissionMode = mode
 		}
 	}
 	m.FileChanges = changes

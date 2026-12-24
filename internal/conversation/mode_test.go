@@ -32,8 +32,13 @@ func TestPermissionModeStaysWithTheConversation(t *testing.T) {
 		return out
 	}
 	needs := Needs{Engine: engine, Store: memoryStore(),
-		Start:     func() EngineChoice { return EngineChoice{Engine: "claude"} },
-		StartMode: func(engine string) string { return map[string]string{"codex": "read-only"}[engine] },
+		Start: func() EngineChoice { return EngineChoice{Engine: "claude"} },
+		StartMode: func(engine string) (string, error) {
+			if engine == "broken" {
+				return "", errors.New("The settings could not be read.")
+			}
+			return map[string]string{"codex": "read-only"}[engine], nil
+		},
 	}
 	h := connected(needs)
 	id := ""
@@ -101,6 +106,11 @@ func TestPermissionModeStaysWithTheConversation(t *testing.T) {
 	expect([]string{"claude:plan"}, nil, 1, "plan")
 	say(Message{Engine: "codex"}) // no mode goes over to another engine
 	expect([]string{"codex:read-only"}, nil, 1, "read-only")
+
+	if _, last := say(Message{Engine: "broken"}); last.Kind != Failed || last.Text != "The settings could not be read." {
+		t.Fatalf("an unknown start mode: %+v", last)
+	}
+	expect(nil, nil, 0, "read-only")
 
 	// Without SetMode another mode opens another session.
 	h.Close()

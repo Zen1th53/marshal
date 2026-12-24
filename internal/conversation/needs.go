@@ -24,8 +24,9 @@ type Needs struct {
 	// StartMode is the id of the permission mode a conversation starts in with an
 	// engine, where the message leaves it open; "" for the engine's own start
 	// mode. It is asked for a new conversation, and when a conversation goes over
-	// to another engine. It may be nil: then it is the engine's own start mode.
-	StartMode func(engine string) string
+	// to another engine. After an error, a sentence the user can read, the message
+	// is not sent. It may be nil: then it is the engine's own start mode.
+	StartMode func(engine string) (mode string, err error)
 	// Known is a text about the project, such as what is remembered of it, that
 	// every new engine session is told before the first message; "" for nothing.
 	// It may be nil.
