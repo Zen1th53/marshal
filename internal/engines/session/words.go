@@ -81,8 +81,9 @@ var (
 	brokenSettings = regexp.MustCompile(`invalid settings file (/.+?) \(([^()]+)\)`)
 	wantsSignIn    = regexp.MustCompile(`(?i)/login\b|\bauth login\b|\bcodex login\b|\bnot logged in\b`)
 	// A sentence that wants the user to type something: a way out by typing is not
-	// shown.
-	wantsTyping = regexp.MustCompile("(?i)\\b(run|type|enter|execute|use|try)\\b.*(`|\\s['\"]?/[a-z-]+(['\"\\s.,;:)]|$)|\\b(claude|codex|npm|npx|brew|curl)\\s+-?[a-z-]+)")
+	// shown. "Codex" is the product, "codex" the command.
+	wantsTyping = regexp.MustCompile("(?i)\\b(run|execute)\\b.*`" +
+		`|\b(run|type|enter|execute|use|try)\b.*(\s['"]?/[a-z-]+(['"\s.,;:)]|$)|(?-i:\b(claude|codex|npm|npx|brew|curl)\s+-?[a-z-]+))`)
 	sentenceEnd = regexp.MustCompile(`[.!?]\s+|\n`)
 	stackLine   = regexp.MustCompile(`(?m)^\s*at .+$`)
 )

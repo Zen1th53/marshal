@@ -153,11 +153,15 @@ func TestSignInButton(t *testing.T) {
 // What an engine says about a failure is shown without what it wants typed.
 func TestNothingToType(t *testing.T) {
 	for said, want := range map[string]string{
-		"This version is too old. Run `codex update` to go on.": "Codex reports a problem: This version is too old.",
-		"Please run codex update":                               "Codex could not do this because of a problem of its own.",
-		"The history is too long. Try /compact.":                "Codex reports a problem: The history is too long.",
-		"The model `x` is not there":                            "Codex reports a problem: The model `x` is not there.",
-		"It cannot use /srv/work/a.txt":                         "Codex reports a problem: It cannot use /srv/work/a.txt.",
+		"This version is too old. Run `codex update` to go on.":    "Codex reports a problem: This version is too old.",
+		"Please run codex update":                                  "Codex could not do this because of a problem of its own.",
+		"The history is too long. Try /compact.":                   "Codex reports a problem: The history is too long.",
+		"The model `x` is not there":                               "Codex reports a problem: The model `x` is not there.",
+		"To use Codex with your plan, upgrade it.":                 "Codex reports a problem: To use Codex with your plan, upgrade it.",
+		"Your organization does not allow you to use Claude Code.": "Codex reports a problem: Your organization does not allow you to use Claude Code.",
+		"You cannot use the model `x` with this account.":          "Codex reports a problem: You cannot use the model `x` with this account.",
+		"It is too old. Try `codex update`.":                       "Codex reports a problem: It is too old.",
+		"It cannot use /srv/work/a.txt":                            "Codex reports a problem: It cannot use /srv/work/a.txt.",
 	} {
 		h, f := headWith(t, "codex", nil)
 		f.refuse = map[string]object{"session/new": {"code": -32603, "message": said}}
