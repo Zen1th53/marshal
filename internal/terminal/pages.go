@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ const (
 	openConversation = "conversation."
 	chooseModel      = "model." // engine.model
 	chooseEffort     = "effort."
+	choosePermission = "permission."
 	pickFile         = "file."
 	removeFile       = "attached."
 	answer           = "answer." // card.choice
@@ -146,11 +148,11 @@ func (w *window) loadEngines() {
 			}
 			if p != nil {
 				p.waiting = false
-				if len(w.engines) == 0 { // else the rows were there already
-					w.moved = w.now()
-				}
 			}
 			if err == nil {
+				if w.page != nil && w.page.kind == enginesPage && !reflect.DeepEqual(engines, w.engines) {
+					w.moved = w.now() // a click must not press what has just come there
+				}
 				w.engines = engines
 				if w.picks == 0 && w.main.conversation == "" { // else what is on the screen stays
 					w.choice = choice
@@ -236,6 +238,8 @@ func (w *window) openFollowing(id string, follow follower) {
 func (w *window) show(conversation string, past []Past) {
 	w.full = ""
 	w.lend(past)
+	w.allowed = allowed{}
+	w.permissionFrom(past)
 	w.put(conversation, past)
 	w.look(w.main)
 }
@@ -404,6 +408,8 @@ func (w *window) actOn(id string) {
 			c.Effort = m.efforts()[i].ID
 			w.choose(c)
 		}
+	case choosePermission:
+		w.choosePermission(i)
 	}
 }
 
@@ -418,7 +424,16 @@ func (w *window) choose(c Choice) {
 		if w.needs.Choose != nil {
 			err = w.needs.Choose(w.ctx, c)
 		}
-		return func() { w.choice = c }, err
+		return func() {
+			engine := w.present().EngineID
+			w.choice = c
+			if c.EngineID != engine {
+				// Its modes are others, also when they are called the same. The one that
+				// is shown now is sent too: the conversation may know this engine in
+				// another mode.
+				w.allowed = allowed{engine: c.EngineID, id: w.engine(c.EngineID).UsualPermission, unsent: true}
+			}
+		}, err
 	})
 }
 
@@ -655,6 +670,7 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 				v.Rows[len(v.Rows)-1].Mark = effort == present
 			}
 		}
+		v.Rows = append(v.Rows, w.permissionRows(engine)...)
 	case filesPage:
 		v.Title, v.Back, v.Find = "Files in "+filepath.Base(p.folder), false, true
 		if p.choosing {
@@ -699,7 +715,7 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 	p.shown = v.Rows
 	p.selected = min(p.selected, max(len(v.Rows)-1, 0))
 	if p.keys && len(v.Rows) > 0 {
-		if r := v.Rows[p.selected]; r.ID == "" || r.Off {
+		if r := v.Rows[p.selected]; r.ID == "" || r.Off || r.Words {
 			p.move(0)
 		}
 		v.Pointer, v.Show = p.selected, p.show

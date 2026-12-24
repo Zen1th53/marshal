@@ -89,6 +89,10 @@ func (w *window) send() {
 	if w.picks > 0 {
 		m.Engine, m.Model, m.Effort = w.choice.EngineID, w.choice.ModelID, w.choice.Effort
 	}
+	if id := w.permissionID(); id != "" { // it means nothing without its engine
+		m.Engine, m.Permission = w.allowed.engine, id
+	}
+	w.allowed = allowed{engine: w.present().EngineID, id: m.Permission}
 	entry := screen.Entry{Kind: screen.You, At: w.clock(w.now()), Text: m.Text}
 	for _, f := range m.Files {
 		entry.Files = append(entry.Files, f.Name)
@@ -215,6 +219,11 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			w.reopen(k, t, t.asked[at].entry)
 		} else if at >= 0 {
 			w.answered(k, t, t.asked[at], e.Answer)
+		}
+		return
+	case PermissionChanged:
+		if k == w.main {
+			w.permissionChanged(e.Permission)
 		}
 		return
 	case Context:

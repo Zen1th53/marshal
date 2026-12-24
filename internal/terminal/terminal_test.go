@@ -183,7 +183,7 @@ type world struct {
 func newWorld(folder string) (*world, Needs) {
 	w := &world{make(chan Message, 1), make(chan Event), make(chan context.Context, 1), make(chan [2]string, 4),
 		make(chan Choice, 4), make(chan string, 4), make(chan string, 4)}
-	choice := Choice{"one", "large", "high"}
+	choice := Choice{EngineID: "one", ModelID: "large", Effort: "high"}
 	return w, Needs{
 		Send: func(ctx context.Context, m Message) <-chan Event {
 			w.sent <- m
@@ -301,7 +301,7 @@ func TestFirstPath(t *testing.T) {
 	s.sees("Swift")
 	s.pass(time.Second)
 	s.click("Swift")
-	if c := <-w.chosen; c != (Choice{"two", "swift", "high"}) {
+	if c := <-w.chosen; c != (Choice{EngineID: "two", ModelID: "swift", Effort: "high"}) {
 		t.Fatalf("chose %+v", c)
 	}
 	s.sees("Engine Two Swift high")

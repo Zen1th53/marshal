@@ -148,7 +148,8 @@ func paintRow(c *canvas.Canvas, r Row, x, y, width int) {
 	style, id, lead := canvas.Plain, r.ID, "  "
 	switch {
 	case r.Words:
-		c.Put(x+indent, y, canvas.Cut(r.Label, width-indent), tones[r.Tone], "")
+		c.Put(x, y, strings.Repeat(" ", width), canvas.Plain, id)
+		c.Put(x+indent, y, canvas.Cut(r.Label, width-indent), tones[r.Tone], id)
 		return
 	case r.Push && r.Off:
 		c.Put(x+indent, y, "[ "+canvas.Cut(r.Label, width-indent-4)+" ]", canvas.Dim, "")

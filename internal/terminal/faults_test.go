@@ -154,7 +154,7 @@ func TestFollowAndPieces(t *testing.T) {
 		return []Past{{FromUser: true, Text: "Before"}, {Pieces: []PastPiece{
 			{Text: "First words."}, {Activity: &PastActivity{"Change two.txt", ActivityFailed}},
 			{Question: &PastQuestion{"May I?", "No, leave it", true}}, {Text: "Last words."}}},
-			{FromUser: true, Text: "Now", Running: true, Choice: Choice{"two", "swift", "h"}}}, nil
+			{FromUser: true, Text: "Now", Running: true, Choice: Choice{EngineID: "two", ModelID: "swift", Effort: "h"}}}, nil
 	}
 	s := sit(t, needs)
 	open := func(title string) {

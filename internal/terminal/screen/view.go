@@ -113,7 +113,7 @@ type Row struct {
 	Head   bool // a heading
 	Mark   bool // the present choice
 	Push   bool // drawn as a button
-	Words  bool // plain words in the given tone, from the left edge of the page
+	Words  bool // plain words in the given tone, from the left edge of the page; the keys pass them by
 	Tone   Tone
 	Indent int
 }

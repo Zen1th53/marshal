@@ -75,6 +75,7 @@ type window struct {
 	page    *page
 	picks   int       // how often an engine was chosen
 	before  *picked   // the choice from before a conversation was opened
+	allowed allowed   // the permission mode of the conversation on the screen
 	moved   time.Time // when buttons last came to where others were
 	toggled time.Time // when Actions was last pressed
 }
@@ -362,9 +363,12 @@ func (w *window) act(id string) {
 		w.openSettings()
 	case actions.Help:
 		w.openHelp()
-	case actions.Security:
+	case actions.Security, actions.Auto:
 		// The menu goes, so a second click must not press what lay behind it.
 		w.page, w.moved, w.notice = nil, w.now(), actions.SecurityLine
+		if id == actions.Auto {
+			w.notice = actions.AutoLine
+		}
 	case actions.New, actions.Conversations, actions.Engines:
 		if w.bound() {
 			w.notice = "The reply is still coming."
@@ -555,6 +559,9 @@ func (w *window) status() []screen.Part {
 		}
 		if text != "" {
 			parts = append(parts, screen.Part{Text: text, Main: item == "turn", Calm: item == "turn" && text == "Ready"})
+		}
+		if name := w.permission().Name; item == "engine" && name != "" {
+			parts = append(parts, screen.Part{Text: name})
 		}
 	}
 	return parts
