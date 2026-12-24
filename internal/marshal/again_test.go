@@ -99,6 +99,12 @@ func TestCopyIsBroughtBack(t *testing.T) {
 	if all, _, _ := r.opened.Copies(); len(all) != 2 {
 		t.Fatalf("what was there is not kept: %+v", all)
 	}
+
+	// The terminal window has the same way.
+	if err := r.needsOfTerminal(nil).Copies.Restore(all[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	next(t, starts)
 }
 
 // Another project folder opens with one press, in both windows, and a folder that is gone

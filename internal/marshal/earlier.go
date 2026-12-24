@@ -90,10 +90,14 @@ func (r *root) takeEarlierSettings() {
 	}
 	start := r.opened.EarlierKnown().Start
 	start.Engine = fromWebEngineID(start.Engine) // an earlier Marshal called it "agy" as well
-	names, err := r.settings.TakeEarlier(context.Background(), settings.Earlier{CrashReports: user.CrashReports,
+	taken, err := r.settings.TakeOver(context.Background(), settings.Earlier{CrashReports: user.CrashReports,
 		OpenWeb: user.OpenWeb, Appearance: user.Appearance, Start: settings.Start(start)})
-	for _, name := range names {
+	for _, name := range taken.Names {
 		r.note("earlier", "Taken over from the earlier Marshal: "+name+".")
+	}
+	for _, sentence := range taken.Left {
+		r.note("earlier", sentence)
+		r.before.tell(sentence)
 	}
 	if err != nil {
 		r.note("earlier", err.Error())
@@ -111,7 +115,7 @@ func (r *root) earlierMap() {
 		if old == nil {
 			return
 		}
-		taken, err := r.mapped.TakeEarlier(context.Background(), architecture.EarlierMap{Purpose: old.Purpose, Accepted: old.Accepted,
+		taken, err := r.mapped.TakeEarlier(context.Background(), architecture.EarlierMap{Purpose: old.Purpose, Accepted: old.Accepted, Rules: old.Rules,
 			Parts: convert(old.Parts, func(x project.EarlierPart) architecture.EarlierPart { return architecture.EarlierPart(x) }),
 			Lines: convert(old.Lines, func(x project.EarlierLine) architecture.EarlierLine { return architecture.EarlierLine(x) })})
 		if err != nil {
@@ -214,12 +218,12 @@ func (r *root) find(text string) ([]conversation.Found, error) {
 func (r *root) turns(id string) ([]conversation.Turn, error) {
 	if !isEarlier(id) {
 		c, err := r.conversation.Open(id)
-		if len(c.Turns) == 0 || len(c.Turns[0].Before) == 0 {
+		if len(c.Before) == 0 {
 			return c.Turns, err
 		}
 		// They get no ID, like those of an earlier conversation: the Web window
 		// tells by it that it has them already.
-		return append(convert(c.Turns[0].Before, func(s conversation.Said) conversation.Turn {
+		return append(convert(c.Before, func(s conversation.Said) conversation.Turn {
 			t := conversation.Turn{Text: s.User, State: conversation.TurnFinished}
 			if s.Reply != "" {
 				t.Reply = []conversation.Part{{Text: s.Reply}}

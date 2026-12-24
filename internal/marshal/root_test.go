@@ -149,6 +149,10 @@ func (p *playedEngine) Add(context.Context, engines.Session, engines.Message) *e
 func (p *playedEngine) EngineID(engines.Session) string { return "kept-1" }
 func (p *playedEngine) EndLeftovers() int               { return 0 }
 
+func (p *playedEngine) RoomFor(engine, account, _ string) bool {
+	return slices.ContainsFunc(p.Accounts(), func(a engines.Account) bool { return a.Engine == engine && !a.Full })
+}
+
 func (p *playedEngine) Functions(engines.Session) []engines.Function {
 	return []engines.Function{{Name: "compact", About: "Makes its memory shorter", Asks: "what to keep", Text: "/compact"}}
 }
@@ -521,13 +525,13 @@ func TestTerminalGoesOnInItsConversation(t *testing.T) {
 		t.Fatalf("not the conversations: %+v %+v %v %v", all, found, err, err2)
 	}
 	past, err := needs.OpenConversation(ctx, found[0].ID)
-	if err != nil || len(past) != 8 || past[2].Text != "Go on" || len(past[3].Pieces) != 2 || past[3].Pieces[1].Text != "All done." || past[2].Choice.Effort != "high" {
+	if err != nil || len(past) != 8 || past[2].Text != "Go on" || len(past[3].Pieces) != 3 || past[3].Pieces[2].Text != "All done." || past[2].Choice.Effort != "high" {
 		t.Fatalf("not the earlier conversation: %+v %v", past, err)
 	}
 	// The first reply has everything in the order it came, with the answer.
 	pieces := past[1].Pieces
-	if len(pieces) != 3 || pieces[0].Activity == nil || pieces[1].Question == nil || pieces[2].Text != "You chose y.All done." ||
-		*pieces[1].Question != (terminal.PastQuestion{Text: "Change it?", Answer: "Yes"}) {
+	if len(pieces) != 4 || pieces[0].Thought != "Hm" || pieces[1].Activity == nil || pieces[2].Question == nil || pieces[3].Text != "You chose y.All done." ||
+		*pieces[2].Question != (terminal.PastQuestion{Text: "Change it?", Answer: "Yes"}) {
 		t.Fatalf("not in the order it came: %+v", pieces)
 	}
 }

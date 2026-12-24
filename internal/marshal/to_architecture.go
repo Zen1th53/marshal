@@ -123,7 +123,7 @@ func toMapEvent(e engines.Event) architecture.Event {
 			ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State)}}
 	case engines.KindQuestion:
 		return architecture.Event{Kind: architecture.KindQuestion, Question: architecture.Question{
-			ID: e.Question.ID, Text: e.Question.Text,
+			ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason, Plan: e.Question.Plan,
 			Choices: convert(e.Question.Choices, func(c engines.Choice) architecture.Choice {
 				return architecture.Choice{ID: c.ID, Label: c.Label, No: c.No}
 			})}}

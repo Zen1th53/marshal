@@ -56,12 +56,12 @@ func (r *root) engineOfConversation() conversation.Engine {
 		OpenTelling: func(ctx context.Context, c conversation.EngineChoice, say func(line string)) (conversation.Session, error) {
 			t := r.newTalk()
 			order := engines.Order{
-				Engine: c.Engine, Account: r.accountHere(c.Engine, c.Account), Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume,
+				Engine: c.Engine, Account: r.accountHere(c.Engine, c.Account), Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume, Copy: c.ResumeCopy,
 				Tools: r.chatTools(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake,
 			}
 			s, failure := r.openSession(ctx, order, true, say)
 			if failure != nil && failure.Gone { // the engine has forgotten it, so it is told again what was said
-				order.Resume = ""
+				order.Resume, order.Copy = "", false
 				s, failure = r.openSession(ctx, order, true, say)
 			}
 			if failure != nil {
@@ -81,9 +81,12 @@ func (r *root) engineOfConversation() conversation.Engine {
 			return nil
 		},
 		Notes: func(s conversation.Session) []string {
-			notes := r.engines.Notes(s.(*talk).session)
-			if sentence := r.unreadChoices(); sentence != "" {
-				notes = append(slices.Clone(notes), sentence)
+			notes := slices.Clone(r.engines.Notes(s.(*talk).session))
+			now, _ := r.settings.Values()
+			for _, u := range now.Unread { // a conversation starts all the same, and one line says so
+				if slices.Contains([]string{"accounts", "engines", "claude-services", "memory"}, u.ID) {
+					notes = append(notes, u.Sentence)
+				}
 			}
 			for _, sentence := range notes {
 				r.note("engine", sentence)

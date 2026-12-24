@@ -3,6 +3,7 @@ package marshal
 import (
 	"context"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal"
@@ -20,8 +21,8 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Prepare: r.work.Prepare,
 		Plan: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c),
-				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}), toTerminalWorkEvent)
+			return r.ofTerminal(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c),
+				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
 		},
 		Tasks: func() ([]terminal.Task, error) {
 			all, err := r.work.TaskList()
@@ -35,10 +36,10 @@ func (r *root) workOfTerminal() terminal.Work {
 			return convert(all, toTerminalTask), err
 		},
 		Build: func(ctx context.Context, t terminal.Task, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.build(ctx, work.BuildOrder{Task: work.Task(t), Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+			return r.ofTerminal(r.build(ctx, work.BuildOrder{Task: work.Task(t), Engine: fromTerminalChoice(c)}))
 		},
 		Review: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+			return r.ofTerminal(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c)}))
 		},
 		Runs: func() ([]terminal.Run, error) {
 			all, err := r.work.Runs()
@@ -72,20 +73,20 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		// What a reviewer found stands in the words already.
 		Return: func(ctx context.Context, run, words string, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: words, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Note: words, Engine: fromTerminalChoice(c)}))
 		},
 		GoOn: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Engine: fromTerminalChoice(c)}))
 		},
 		GoOnAt: func(ctx context.Context, run string, at time.Time) <-chan terminal.Event {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, NotBefore: at}), toTerminalWorkEvent)
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, NotBefore: at}))
 		},
 		Mend: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c)}))
 		},
 		Tell: func(_ context.Context, run, words string) error { return r.work.Say(run, words, true) },
 		Replan: func(ctx context.Context, words string, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.replan(ctx, work.PlanOrder{Text: words, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+			return r.ofTerminal(r.replan(ctx, work.PlanOrder{Text: words, Engine: fromTerminalChoice(c)}))
 		},
 		RemoveTask: r.work.DropTask,
 		Arranged: func() ([]terminal.Arrangement, error) {
@@ -110,11 +111,13 @@ func (r *root) workOfTerminal() terminal.Work {
 			return toTerminalDiff(d), err
 		},
 		ReviewChanges: func(ctx context.Context, id string, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.reviewOwn(ctx, id, fromTerminalChoice(c)), toTerminalWorkEvent)
+			return r.ofTerminal(r.reviewOwn(ctx, id, fromTerminalChoice(c)))
 		},
 		Jobs: func() []terminal.WorkJob {
 			return convert(r.work.Jobs(), func(j work.Job) terminal.WorkJob {
-				out := terminal.WorkJob{ID: j.ID, What: j.What, Run: j.Run, Title: j.Title, Started: j.Started}
+				out := terminal.WorkJob{ID: j.ID, What: j.What, Run: j.Run, Title: j.Title, Started: j.Started,
+					With: terminal.Choice{EngineID: j.With.Engine, ModelID: j.With.Model, Effort: j.With.Effort},
+					Mode: terminal.Permission{ID: j.Mode.ID, Name: j.Mode.Name}}
 				if j.Question != nil {
 					out.Asks = j.Question.ID
 				}
@@ -122,7 +125,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			})
 		},
 		Check: func(ctx context.Context, run string) <-chan terminal.Event {
-			return relay(r.check(ctx, run), toTerminalWorkEvent)
+			return r.ofTerminal(r.check(ctx, run))
 		},
 		LastCheck: func() (*terminal.TestRun, error) {
 			c, err := r.work.LastCheck()
@@ -136,11 +139,11 @@ func (r *root) workOfTerminal() terminal.Work {
 		SaveNotes:  r.work.SaveNotes,
 		ForgetGoal: r.work.ForgetGoal,
 		Design: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.design(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c),
-				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}), toTerminalWorkEvent)
+			return r.ofTerminal(r.design(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c),
+				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
 		},
 		ReviewPlan: func(ctx context.Context, c terminal.Choice) <-chan terminal.Event {
-			return relay(r.reviewPlan(ctx, fromTerminalChoice(c)), toTerminalWorkEvent)
+			return r.ofTerminal(r.reviewPlan(ctx, fromTerminalChoice(c)))
 		},
 		Leftovers: func(ctx context.Context) ([]terminal.Leftover, error) {
 			all, err := r.work.Leftovers(ctx)
@@ -164,6 +167,36 @@ func (r *root) workOfTerminal() terminal.Work {
 		StopJob:   r.work.Stop,
 		AnswerJob: r.work.Answer,
 	}
+}
+
+// begunInTerminal are the IDs of the jobs that the terminal window began. Only the root
+// knows of both windows, and the page follows by itself only what no window has shown.
+type begunInTerminal struct {
+	mu  sync.Mutex
+	ids map[string]bool
+}
+
+func (b *begunInTerminal) add(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ids == nil {
+		b.ids = map[string]bool{}
+	}
+	b.ids[id] = true
+}
+
+func (b *begunInTerminal) has(id string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.ids[id]
+}
+
+// ofTerminal converts the events of a job that the terminal window begins.
+func (r *root) ofTerminal(in <-chan work.Event) <-chan terminal.Event {
+	return relay(in, func(e work.Event) terminal.Event {
+		r.begun.add(e.Job)
+		return toTerminalWorkEvent(e)
+	})
 }
 
 func toTerminalTask(t work.Task) terminal.Task { return terminal.Task(t) }
@@ -239,6 +272,7 @@ func toTerminalWorkEvent(e work.Event) terminal.Event {
 		})
 	case work.Asked:
 		out.QuestionID, out.Text, out.Plan, out.Reason = e.Question.ID, e.Question.Text, e.Question.Plan, e.Question.Reason
+		out.At = e.Question.At
 		out.Choices = convert(e.Question.Choices, func(c work.Choice) terminal.QuestionChoice {
 			return terminal.QuestionChoice(c)
 		})

@@ -144,8 +144,11 @@ func TestKeptOverARestart(t *testing.T) {
 	}
 	p.conversation(f, "resume", list[0].ID)
 	f = p.until("the kept turn", complete)
+	if first := f.Thread.Turns[0].Blocks[0]; first.Kind != "thought" || first.Text != "Hm" {
+		t.Fatalf("what the engine thought is not kept: %+v", f.Thread.Turns[0].Blocks)
+	}
 	for _, b := range f.Thread.Turns[0].Blocks {
-		if got := p.get("/api/conversation/output?conversation=" + f.Conversation.ID + "&block=" + b.ID); b.State != "" && b.Kind != "text" && b.Kind != "thinking" && !strings.Contains(got, "three lines of notes") {
+		if got := p.get("/api/conversation/output?conversation=" + f.Conversation.ID + "&block=" + b.ID); b.State != "" && b.Kind != "text" && b.Kind != "thought" && !strings.Contains(got, "three lines of notes") {
 			t.Fatalf("not what it printed: %+v %s", b, got)
 		}
 	}

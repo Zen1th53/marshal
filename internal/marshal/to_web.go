@@ -120,9 +120,12 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		Rename: r.rename,
 		Delete: r.delete,
 		Engines: func(ctx context.Context) ([]web.Engine, error) {
-			all, err := r.offers(ctx)
+			all, coming, err := r.offersSoon(ctx)
 			return convert(all, func(o offer) web.Engine {
 				e := toWebEngine(o)
+				if coming && e.Models == nil && e.Coming == "" {
+					e.Coming = "It is being asked."
+				}
 				e.Commands = toWebCommands(r.functionsOf(o.engine.Name))
 				return e
 			}), err
@@ -346,7 +349,7 @@ func toWebAdded(a conversation.Added) *web.AddedWords {
 func quietWords(command string) string { return "It has printed nothing for a while: " + command }
 
 func toWebPart(p conversation.Part) web.Part {
-	out := web.Part{Text: p.Text}
+	out := web.Part{Text: p.Text, Thought: p.Thought}
 	if p.Activity != nil {
 		a := toWebActivity(*p.Activity)
 		out.Activity = &a

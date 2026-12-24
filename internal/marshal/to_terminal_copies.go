@@ -22,8 +22,9 @@ func (r *root) copiesOfTerminal() terminal.Copies {
 			_, err := r.opened.SaveCopy(inACopy...)
 			return err
 		},
-		Check:  r.opened.CheckCopy,
-		Remove: r.opened.RemoveCopy,
+		Check:   r.opened.CheckCopy,
+		Restore: r.restoreCopy,
+		Remove:  r.opened.RemoveCopy,
 		Open: func(id string) (string, io.ReadCloser, error) {
 			all, _, _ := r.opened.Copies()
 			name := "project"

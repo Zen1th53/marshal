@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/Zen1th53/marshal/internal/install"
+	"github.com/Zen1th53/marshal/internal/project"
 )
 
 // Run carries out one command line and returns the exit code.
@@ -92,7 +93,10 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	over := make(chan struct{})
 	go func() {
 		defer close(over)
-		r.computer.watch(watching, r.opened)
+		r.computer.watch(watching, r.opened, func() project.HeatGuard {
+			chosen, _ := r.project.HeatGuard() // the usual one with an error
+			return chosen
+		})
 	}()
 	defer func() { // it has a program of its own, which is not to be left behind
 		unwatch()
@@ -102,7 +106,7 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	var browse func(string) error
 	if os.Getenv("MARSHAL_WEB_OPEN") != "0" {
 		browse = openBrowser
-		if now, _ := r.settings.Values(); now.OpenWeb && !again { // the values are good also with an error; a page that is open has a button for it
+		if now, _ := r.settings.Values(); now.OpenWeb && !again && r.other == "" { // the values are good also with an error; a page that is open opens again by itself
 			if link, err := r.window.Link(); err == nil {
 				_ = browse(link) // without a browser Marshal works all the same
 			}
@@ -118,6 +122,10 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	link, err := r.window.Link()
 	if err != nil {
 		return err
+	}
+	if r.other != "" {
+		fmt.Fprintf(stdout, "%s\nIts page is at %s\nThis link opens one page, within five minutes.\n", isOpenElsewhere, r.other)
+		return nil
 	}
 	if is, _ := openElsewhere(r.opened); is {
 		fmt.Fprintln(stdout, isOpenElsewhere)

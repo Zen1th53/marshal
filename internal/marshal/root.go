@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -34,6 +35,9 @@ type root struct {
 	marks    sync.Mutex     // one look at the user's folder at a time
 	underWay atomic.Int32   // how many plans, builds, map drawings and the like run; see noted
 	again    chan after     // what is to be done for the next start; see again.go
+	asked    asking         // the question to all engines that is under way
+	begun    begunInTerminal
+	other    string // a link to the page of the Marshal that runs here already, or empty
 }
 
 // open opens the project in folder, connects the branches and serves the Web
@@ -68,10 +72,16 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	r.followTurns()
 	r.beside.Go(r.followModes)
 	r.before.over = make(chan struct{})
-	go r.readEarlier() // it can take a while, and only the windows' notices wait for it
+	go r.readEarlier()                        // it can take a while, and only the windows' notices wait for it
+	if is, _ := openElsewhere(r.opened); is { // before this window keeps its own port
+		r.other, _ = h.web.LinkOfRunning(r.life, r.needsOfWeb().Browsers)
+	}
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {
 		r.close()
 		return nil, err
+	}
+	if r.other == "" { // else this one may leave at once, and each review goes on only once
+		r.beside.Go(func() { r.work.ResumeReviews() }) // those that the last end of Marshal cut off
 	}
 	return r, nil
 }
@@ -188,8 +198,15 @@ func (r *root) offers(ctx context.Context) ([]offer, error) {
 		}
 		return nil, errors.New("No engine that Marshal can use is installed on this computer.")
 	}
+	r.asChosen(all) // only now: the lists have told who is signed in
+	return all, nil
+}
+
+// asChosen puts the engine of a new conversation first, with the model and the effort of
+// the settings as its usual ones.
+func (r *root) asChosen(all []offer) {
 	start := r.start()
-	first(all, r.leading()) // asked only now: the lists have told who is signed in
+	first(all, r.leading())
 	first(all, start.Engine)
 	if one := &all[0]; one.engine.Name == start.Engine {
 		one.models.Usual = cmp.Or(start.Model, one.models.Usual)
@@ -200,7 +217,56 @@ func (r *root) offers(ctx context.Context) ([]offer, error) {
 			}
 		}
 	}
-	return all, nil
+}
+
+// asking is one round of offers beside the windows. It needs mu.
+type asking struct {
+	mu    sync.Mutex
+	done  chan struct{} // nil while nobody is asked
+	all   []offer
+	err   error
+	ended time.Time // when all and err came; zero once a window has them
+}
+
+// offersSoon is offers for a window that does not wait: while the engines are still
+// asked, it returns them with the models that are known already, and coming is true.
+func (r *root) offersSoon(ctx context.Context) (all []offer, coming bool, err error) {
+	a := &r.asked
+	a.mu.Lock()
+	if a.done == nil && time.Since(a.ended) > 5*time.Second { // an older answer is not given any more
+		done := make(chan struct{})
+		a.done = done
+		r.beside.Go(func() {
+			all, err := r.offers(r.life)
+			a.mu.Lock()
+			a.all, a.err, a.ended, a.done = all, err, time.Now(), nil
+			a.mu.Unlock()
+			close(done)
+		})
+	}
+	done := a.done
+	a.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+			for _, e := range r.usable() {
+				if e.Found {
+					all = append(all, offer{e, e.Models})
+				}
+			}
+			if len(all) > 0 {
+				r.asChosen(all)
+			}
+			return all, true, nil
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.ended = time.Time{}
+	return a.all, false, a.err
 }
 
 // first moves the engine of that name to the front, if it is there.

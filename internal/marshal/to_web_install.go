@@ -9,8 +9,7 @@ import (
 )
 
 // installOfWeb is what first use, updates and reports need in the Web window,
-// answered by the install branch. FoldersIn stays empty: no branch lists what is in a
-// folder. ChooseFolder does too, because the page carries out every step itself.
+// answered by the install and the project branch. ChooseFolder stays empty, because the page carries out every step itself.
 func (r *root) installOfWeb() web.InstallNeeds {
 	return web.InstallNeeds{
 		Version: version,
@@ -25,6 +24,11 @@ func (r *root) installOfWeb() web.InstallNeeds {
 		Folders: func() ([]web.Folder, error) {
 			all, err := r.project.Recent()
 			return convert(all, func(p project.Recent) web.Folder { return web.Folder{Path: p.Folder, Name: p.Name, Opened: p.Opened} }), err
+		},
+		FoldersIn: func(folder string) (web.FoldersInside, error) {
+			in, err := r.project.FoldersIn(folder)
+			one := func(f project.Folder) web.Folder { return web.Folder{Path: f.Path, Name: f.Name} }
+			return web.FoldersInside{Folder: one(in.Folder), Up: in.Up, Folders: convert(in.Folders, one)}, err
 		},
 		OpenFolder: func(_ context.Context, folder string) (string, error) { return startsAnew, r.openFolder(folder) },
 		Inventory: func(ctx context.Context) []web.InventoryLine {

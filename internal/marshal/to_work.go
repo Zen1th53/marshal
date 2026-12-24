@@ -34,6 +34,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 			return all
 		},
 		Happened: r.noteOrdered,
+		Awake:    state == "", // a trial has a state folder of its own and starts no program for this
 		Store: work.Store{
 			Save: func(w work.Record) error {
 				return r.opened.Put(project.Record{Kind: w.Kind, Key: w.Key, Bytes: w.Data, Time: w.Time})
@@ -54,11 +55,11 @@ func (r *root) needsOfWork(state string) work.Needs {
 				if failure == nil {
 					s, failure = r.openSession(ctx, engines.Order{
 						Engine: o.Engine.Engine, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
-						Tools: r.workTools(o.Folder), Env: o.Env, Mode: mode,
+						Tools: r.workTools(o.Folder), Env: o.Env, Mode: mode, Resume: o.Resume,
 					}, false, o.Say)
 				}
 				if failure != nil {
-					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit)}
+					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit), Gone: failure.Gone}
 				}
 				return s, nil
 			},
@@ -71,6 +72,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 				}
 				return work.Mode{ID: now.Now, Name: now.Now}
 			},
+			Key: func(s work.Session) string { return r.engines.EngineID(s.(engines.Session)) },
 			Send: func(ctx context.Context, s work.Session, m work.Message) <-chan work.Event {
 				return relay(r.engines.Send(ctx, s.(engines.Session), engines.Message{
 					Text: m.Text, Steps: true,

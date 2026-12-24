@@ -108,13 +108,19 @@ func (r *root) bringBack(id string) string {
 	if known { // that of the copy is of another time
 		_ = r.opened.Put(browsers)
 	}
+	more := ""
+	if err == nil {
+		if bad := r.conversation.BroughtBack(); bad != nil { // the root is closed, but this only saves
+			more = " " + bad.Error()
+		}
+	}
 	switch {
 	case err != nil:
 		return "The saved copy was not brought back: " + err.Error() + "."
 	case before.ID == "":
-		return "The saved copy was brought back."
+		return "The saved copy was brought back." + more
 	}
-	return "The saved copy was brought back. What was here before it is now a saved copy too."
+	return "The saved copy was brought back. What was here before it is now a saved copy too." + more
 }
 
 // keepBrowsers lets the pages that are open find Marshal again in another project.
@@ -183,4 +189,4 @@ func openElsewhere(p *project.Project) (bool, error) {
 }
 
 // startsAnew is what the page says until it is no longer connected.
-const startsAnew = "Marshal starts anew now. Press “Open Marshal again” in a moment."
+const startsAnew = "Marshal starts anew now. This page opens again by itself."

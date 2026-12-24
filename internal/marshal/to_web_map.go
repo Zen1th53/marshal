@@ -59,7 +59,7 @@ func (r *root) mapOfWeb() web.MapNeeds {
 			r.earlierMap()
 			all, err := m.History()
 			return convert(all, func(v architecture.Revision) web.MapRevision {
-				return web.MapRevision{Number: v.Number, Made: v.Made.Format(time.RFC3339), Why: drawnBy(v.Why, v.DrawnBy), Accepted: v.Accepted, Parts: v.Parts, Lines: v.Lines}
+				return web.MapRevision{Number: v.Number, Made: v.Made.Format(time.RFC3339), Why: v.Why, Engine: v.DrawnBy.Engine, Model: v.DrawnBy.Model, Accepted: v.Accepted, Parts: v.Parts, Lines: v.Lines}
 			}), webMapError(err)
 		},
 		CreateWith: func(ctx context.Context, wish string, who web.MapBuilder) <-chan web.MapEvent {
@@ -118,16 +118,6 @@ func (r *root) mapOfWeb() web.MapNeeds {
 	}
 }
 
-// drawnBy says behind the reason of a revision who drew it.
-func drawnBy(why string, by architecture.DrawnBy) string {
-	for _, name := range []string{by.Engine, by.Model} {
-		if name != "" {
-			why += " · " + name
-		}
-	}
-	return why
-}
-
 func toWebReport(r architecture.Report) web.MapReport {
 	return web.MapReport{Matches: r.Matches, Made: r.Made, Old: r.Old,
 		Findings: convert(r.Findings, func(f architecture.Finding) web.MapFinding { return web.MapFinding(f) })}
@@ -175,7 +165,7 @@ var toWebMapKind = map[architecture.Kind]string{
 func toWebMapEvent(e architecture.Event) web.MapEvent {
 	return web.MapEvent{
 		Kind: toWebMapKind[e.Kind], Text: e.Text, On: e.Thinking.On, Activity: web.MapActivity(e.Activity),
-		Question: web.MapQuestion{ID: e.Question.ID, Text: e.Question.Text,
+		Question: web.MapQuestion{ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason, Plan: e.Question.Plan,
 			Choices: convert(e.Question.Choices, func(c architecture.Choice) web.MapChoice { return web.MapChoice(c) })},
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/project"
@@ -23,9 +25,9 @@ type computer struct {
 
 // watch reads this computer until ctx ends. It always takes the next reading, because
 // the warnings in the journal come with it.
-func (c *computer) watch(ctx context.Context, p *project.Project) {
+func (c *computer) watch(ctx context.Context, p *project.Project, chosen func() project.HeatGuard) {
 	first := true
-	for one := range p.WatchComputer(ctx) {
+	for one := range p.WatchComputerWith(ctx, chosen) {
 		c.mu.Lock()
 		c.last = one
 		c.mu.Unlock()
@@ -92,6 +94,31 @@ func toTerminalReadings(c project.Computer) []terminal.Reading {
 	add(c.DiskKnown, "disk", "Disk", free(c.DiskFree, c.DiskTotal))
 	add(c.CelsiusKnown, "hot", "Temperature", fmt.Sprintf("%.0f °C", c.Celsius))
 	add(!c.CelsiusKnown && c.Heat != "", "hot", "Heat", c.Heat)
+	for _, g := range c.Cards {
+		var says []string
+		if g.CelsiusKnown {
+			says = append(says, fmt.Sprintf("%.0f °C", g.Celsius))
+		}
+		if g.BusyKnown {
+			says = append(says, fmt.Sprintf("%.0f%% in use", g.Busy))
+		}
+		if g.MemoryKnown {
+			says = append(says, free(g.Total-min(g.Used, g.Total), g.Total))
+		}
+		add(true, "", g.Name, strings.Join(says, ", "))
+	}
+	for _, d := range c.Drives {
+		add(true, "", strings.TrimSpace("Drive "+d.Name), fmt.Sprintf("%.0f °C", d.Celsius))
+	}
+	for _, d := range c.Disks {
+		add(!d.Project, "", "Disk "+d.Place, free(d.Free, d.Total))
+	}
+	add(c.OwnKnown, "", "Marshal and its programs", fmt.Sprintf("%.1f GB of memory", float64(c.OwnMemory)/1e9))
+	for _, w := range c.Warnings { // those without a row of their own above
+		if slices.Contains([]string{"throttled", "graphics", "drive", "disks"}, w.Kind) {
+			all = append(all, terminal.Reading{Name: w.Reason, Value: w.Reading, From: measured, Warning: w.Reason + ". " + w.Advice + "."})
+		}
+	}
 	return all
 }
 

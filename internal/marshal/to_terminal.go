@@ -283,6 +283,7 @@ func toTerminalEvent(e conversation.Event) terminal.Event {
 		}
 	case conversation.Asked:
 		out.Text, out.Plan, out.Reason = e.Question.Text, e.Question.Plan, e.Question.Reason
+		out.At = e.Question.At
 		out.Choices = convert(e.Question.Choices, func(c conversation.Choice) terminal.QuestionChoice {
 			return terminal.QuestionChoice(c)
 		})
@@ -322,7 +323,7 @@ func toTerminalPast(t conversation.Turn) []terminal.Past {
 }
 
 func toTerminalPiece(p conversation.Part) terminal.PastPiece {
-	out := terminal.PastPiece{Text: p.Text}
+	out := terminal.PastPiece{Text: p.Text, Thought: p.Thought}
 	if p.Activity != nil {
 		out.Activity = &terminal.PastActivity{Title: p.Activity.Title, State: toTerminalState[p.Activity.State], Output: p.Activity.Output, Took: p.Activity.Took}
 	}

@@ -92,6 +92,12 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		ReviewOwn: func(ctx context.Context, id string, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.reviewOwn(ctx, id, fromWebWith(with)), toWebWorkEvent)
 		},
+		OwnReviews: func() ([]web.OwnReview, error) {
+			all, err := r.work.ReviewsOfChanges()
+			return convert(all, func(v work.ReviewedChanges) web.OwnReview {
+				return web.OwnReview{ID: ownID(v.Source), Name: v.Source.Title, Review: *toWebReview(&v.Review)}
+			}), err
+		},
 		DefaultFor: func(what string) web.WorkWith {
 			if what != "build" { // the setting speaks of workers
 				return web.WorkWith{}
@@ -100,7 +106,13 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return web.WorkWith{Engine: toWebEngineID(w.Engine), Model: w.Model, Effort: w.Effort}
 		},
 		Drift: r.drift,
-		Jobs:  func() []web.WorkJob { return convert(r.work.Jobs(), toWebJob) },
+		Jobs: func() []web.WorkJob {
+			return convert(r.work.Jobs(), func(j work.Job) web.WorkJob {
+				out := toWebJob(j)
+				out.Chat = out.Chat || r.begun.has(j.ID) // the page follows it then
+				return out
+			})
+		},
 		Check: func(ctx context.Context, run string) <-chan web.WorkEvent {
 			return relay(r.check(ctx, run), toWebWorkEvent)
 		},
@@ -177,7 +189,8 @@ func (r *root) drift(ctx context.Context, run string) ([]web.Departure, bool, er
 func fromWebWorkFile(f web.WorkFile) work.File { return work.File(f) }
 
 func toWebJob(j work.Job) web.WorkJob {
-	out := web.WorkJob{ID: j.ID, What: j.What, Run: j.Run, Title: j.Title, Chat: j.Chat, Started: j.Started}
+	out := web.WorkJob{ID: j.ID, What: j.What, Run: j.Run, Title: j.Title, Chat: j.Chat, Started: j.Started,
+		With: web.WorkWith{Engine: toWebEngineID(j.With.Engine), Model: j.With.Model, Effort: j.With.Effort}}
 	if j.Question != nil {
 		q := toWebWorkQuestion(*j.Question)
 		out.Question = &q
@@ -247,6 +260,7 @@ func toWebRun(k work.Run) web.Run {
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
 		Review: toWebReview(k.Review), ReviewWhy: k.ReviewWhy, Check: toWebCheck(k.Check), Files: k.Files, Mode: web.WorkMode(k.Mode),
 		Empty: k.Empty, Next: k.Newer, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit),
+		Dropped: convert(k.Dropped, func(d work.Dropped) web.WorkDropped { return web.WorkDropped(d) }),
 	}
 }
 
@@ -268,7 +282,7 @@ func toWebWorkButton(b *work.Button) web.WorkButton {
 
 func toWebWorkEvent(e work.Event) web.WorkEvent {
 	return web.WorkEvent{
-		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, Button: toWebWorkButton(e.Button),
+		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, Review: toWebReview(e.Review), Button: toWebWorkButton(e.Button),
 		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: e.Activity.Output,
 			Cut: e.Activity.Cut, Took: e.Activity.Took},
 		Steps:    convert(e.Steps, func(s work.Step) web.WorkStep { return web.WorkStep{Title: s.Title, State: string(s.State)} }),
@@ -277,7 +291,7 @@ func toWebWorkEvent(e work.Event) web.WorkEvent {
 }
 
 func toWebWorkQuestion(q work.Question) web.WorkQuestion {
-	return web.WorkQuestion{ID: q.ID, Text: q.Text, Reason: q.Reason, Plan: q.Plan,
+	return web.WorkQuestion{ID: q.ID, Text: q.Text, Reason: q.Reason, Plan: q.Plan, At: q.At,
 		Choices: convert(q.Choices, func(c work.Choice) web.WorkChoice { return web.WorkChoice(c) })}
 }
 
