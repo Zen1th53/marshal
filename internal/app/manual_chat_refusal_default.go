@@ -4,4 +4,4 @@ package app
 
 // manualChatProposalRefusal names the Manual way to act in the governed
 // edition.
-const manualChatProposalRefusal = `In governed Manual mode, use the Board commands for MARSHAL functions. To send back a task, type /marshal return <task> <reason> on the Board.`
+const manualChatProposalRefusal = `In governed Manual mode, the owner starts MARSHAL functions with their buttons under Actions in the bottom line of the terminal. To send back a task, name [Return <task>]; it asks him for the reason.`

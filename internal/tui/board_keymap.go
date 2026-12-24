@@ -621,7 +621,7 @@ func (w *Workspace) pressBoardKey(ctx context.Context, event KeyEvent) {
 // paletteHelp lists the same action names operators can search for.
 func paletteHelp() string {
 	var out strings.Builder
-	out.WriteString("Ctrl+K (or Space) opens the action palette. Type to find an action.\n")
+	out.WriteString("Nothing here has to be typed: a click on Actions in the bottom line (or Ctrl+K, Space) shows what you can do now, and a word finds the rest.\n")
 	group := ""
 	for _, key := range boardKeymap {
 		if key.HelpOnly || key.Command == "" && key.Press == nil && key.Run == nil {
@@ -642,7 +642,7 @@ func paletteHelp() string {
 	out.WriteString("  Inspect task <id> · task details, instructions and review evidence\n")
 	out.WriteString("  Change task model for <id> · /task-model <id>\n")
 	out.WriteString("  Open worker <name> · its live output, while it runs\n")
-	out.WriteString("\n  Continue · /continue\n  Type / to open command completion. Commands can open a scrollable answer.\n")
+	out.WriteString("\n  Continue · /continue\n")
 	return out.String()
 }
 

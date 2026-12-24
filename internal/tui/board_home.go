@@ -742,7 +742,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 			w.screen.clock = headerClock{}
 		}
 		w.mountConsole(c)
-		lines := c.render(v, b, cols, rows)
+		lines := ungluedRows(c.render(v, b, cols, rows))
 		if m := v.theme; m == nil || m.Mode != ThemeNoColor && m.Mode != ThemeMonochrome {
 			for i := range lines {
 				lines[i] = PadRight(lines[i], cols)

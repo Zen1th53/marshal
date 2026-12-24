@@ -156,7 +156,20 @@ func (w *Workspace) boardAnswerText() string {
 	if seq == w.boardUI.ackSeq || seq == dismissed {
 		return ""
 	}
+	if w.stepAnswer(out, isError) {
+		return ""
+	}
 	return boardAnswerOverlayText(out, isError)
+}
+
+// stepAnswer reports the short answer to a step of Manual. The Console says it
+// above the prompt, where it covers no card and takes no click away.
+func (w *Workspace) stepAnswer(out string, isError bool) bool {
+	if isError || len(out) > 400 || strings.Count(strings.TrimSpace(out), "\n") > 2 || w.mountedConsole() == nil || !w.onBoardHome() {
+		return false
+	}
+	words := strings.Fields(w.GetUIState().LastCommand)
+	return len(words) > 1 && words[0] == "/marshal" && oneOf(words[1], "build", "review", "merge", "return", "check", "close", "drop")
 }
 
 func boardAnswerOverlayText(out string, isError bool) string {

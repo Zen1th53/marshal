@@ -170,6 +170,7 @@ func TestConsolePanelsMountDetach(t *testing.T) {
 		t.Fatal("external change did not restore focus")
 	}
 	statusPress(t, w, "A", "L", "\x0b")
+	w.openMoreActions()
 	var stale PaletteAction
 	for _, a := range w.palette.filtered {
 		if a.ID == "console.advanced" {

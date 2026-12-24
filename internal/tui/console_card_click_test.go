@@ -39,12 +39,12 @@ func TestClickNeverLosesAWrittenReason(t *testing.T) {
 	kept("a click on the card")
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: 3, MouseColumn: 9, MouseButton: 64})
 	kept("the wheel")
-	pressCell(t, w, "Functions", 0)
+	pressCell(t, w, "Actions", 0)
 	if !w.palette.IsOpen() {
-		t.Fatal("Functions stayed closed")
+		t.Fatal("Actions stayed closed")
 	}
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEsc})
-	kept("Functions")
+	kept("Actions")
 	pressCell(t, w, "KEYS", 0)
 	kept("the message box")
 	if c.keys {

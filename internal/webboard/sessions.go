@@ -69,7 +69,7 @@ func sessionAction(ctx context.Context, host *ConversationControl, src ThreadSou
 	switch req.Action {
 	case "resume":
 		if host.Resume == nil || target.Own {
-			return ConversationReply{}, &conversationRefusal{model.ErrUnavailable, "Open it in the terminal with /sessions."}
+			return ConversationReply{}, &conversationRefusal{model.ErrUnavailable, "Open it in the terminal: click Conversations."}
 		}
 		reply, err = host.Resume(ctx, src.Conversation, id, req.Request)
 	case "messages", "back":

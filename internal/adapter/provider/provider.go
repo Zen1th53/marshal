@@ -225,6 +225,6 @@ func CanBeMarshal(id string) bool {
 
 // AgyNotGovernedMarshal is why the Marshal's chat does not start with agy in the
 // governed edition, and what to choose instead.
-const AgyNotGovernedMarshal = "Antigravity cannot be the Marshal in the governed edition yet, because Marshal cannot confirm it inside its boundary. Choose Claude Code or Codex with /marshal model claude or /marshal model codex (Ctrl+K → Change the Marshal)."
+const AgyNotGovernedMarshal = "Antigravity cannot be the Marshal in the governed edition yet, because Marshal cannot confirm it inside its boundary. Choose Claude Code or Codex with /marshal model."
 
-const OpenCodeWorkerOnly = "OpenCode cannot be the Marshal because Marshal uses it only as a worker. Choose the Marshal with /marshal model claude, codex or agy (Ctrl+K → Change the Marshal). OpenCode tasks keep running as before."
+const OpenCodeWorkerOnly = "OpenCode cannot be the Marshal because Marshal uses it only as a worker. Choose Claude Code, Codex or Antigravity with /marshal model. OpenCode tasks keep running as before."

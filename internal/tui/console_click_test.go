@@ -140,22 +140,22 @@ func TestClickConsoleStatus(t *testing.T) {
 	w := consoleStatusWorkspace(t)
 	c := mountPanelConsole(t, w, "owner")
 	for _, width := range []int{80, 140} {
-		cellOf(t, w, width, 24, "Functions", 0)
+		cellOf(t, w, width, 24, "Actions", 0)
 		cellOf(t, w, width, 24, "Conversations", 0)
 	}
 	pressCell(t, w, "tab keys", 0)
 	if !c.keys {
 		t.Fatal("still typing")
 	}
-	pressCell(t, w, "Functions", 0)
+	pressCell(t, w, "Actions", 0)
 	if !w.palette.IsOpen() {
-		t.Fatal("Functions closed")
+		t.Fatal("Actions closed")
 	}
 	pressCell(t, w, "Settings", 35)
 	if !w.palette.IsOpen() || w.palette.filtered[w.palette.Selected()].Title != "Settings" {
 		t.Fatal("hover did not mark Settings")
 	}
-	pressCell(t, w, "Keys and commands", 0)
+	pressCell(t, w, "Help and keys", 0)
 	if !w.boardHelp.Load() {
 		t.Fatal("keys did not open")
 	}
@@ -233,7 +233,7 @@ func TestClickComposerMenus(t *testing.T) {
 	if draft, _, _ := w.composerDraft(); !strings.Contains(draft, "a plan.md") {
 		t.Fatal(draft)
 	}
-	statusPress(t, w, "\x15", "/")
+	statusPress(t, w, "\x15", "/", "a")
 	var got string
 	old := commandSeen
 	commandSeen = func(cmd string) { got = strings.TrimSpace(cmd) }

@@ -626,8 +626,11 @@ func (w *Workspace) askPaletteStop(event KeyEvent, a PaletteAction) bool {
 		// Their names are everyday words: " merge" typed as a sentence opens
 		// the palette with its Space and finds the row.
 		step = strings.TrimPrefix(a.Command, "/marshal ")
-		if a.ID == finalCheckRow {
+		switch a.ID {
+		case finalCheckRow:
 			step = "run the final check"
+		case finishRunRow:
+			step = "finish the run"
 		}
 		prompt, ok = keyStepAsk(step), true
 	}

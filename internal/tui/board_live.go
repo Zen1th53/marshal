@@ -561,6 +561,7 @@ func (w *Workspace) refreshBoardFrom(ctx context.Context, src decisionReader, p 
 // boardUI is the Board's own navigation state. Focus empty means the inbox
 // when it holds a decision and the tasks otherwise.
 type boardUI struct {
+	ways      []way // the buttons in the messages of this frame (action_words.go)
 	focus     layout.PaneID
 	stopArmed bool
 	// homeYesAt is when y last ran the home screen's safe action (homeYes).
@@ -797,6 +798,10 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	w.mu.RUnlock()
 	overlayAnswer := boardAnswerOverlayText(answer, answerIsError)
+	stepAnswer := w.stepAnswer(answer, answerIsError)
+	if stepAnswer {
+		overlayAnswer = ""
+	}
 	if overlayAnswer != "" && seq != ui.ackSeq && answerTaskDropped(overlayAnswer, b) {
 		// The popup describes a task the owner has since dropped: it closes
 		// on its own.
@@ -831,6 +836,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	console := w.mountedConsole()
 	if console != nil {
 		console.drawn = false
+		ui.ways = nil
 	}
 	text := w.composer.Text()
 	saying := w.say.open.Load()
@@ -860,6 +866,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		// not repeat its last line.
 		lines := strings.Split(strings.TrimSpace(answer), "\n")
 		v.status = cleanBoard(lines[len(lines)-1])
+		if stepAnswer {
+			v.status = cleanBoard(strings.Join(lines, " "))
+		}
 		if answerIsError {
 			v.status, v.statusTone = v.fg("failed", v.status), "failed"
 		}
@@ -936,12 +945,18 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		// shows an inspector: a later one opens fresh.
 		lines = w.paintHome(v, cols, l.Rows)
 	}
+	if console != nil && console.drawn && console.completing {
+		popup = nil // it has rows of its own in the Console
+	}
 	var overlayHits []boardHit
 	// A question stays above a list that is open, and so do its answers.
 	questionHits := wordHits(lines, w.questionWords())
 	consoleList := w.consoleListOpen()
 	if console != nil && console.drawn {
 		hits = append(hits, wordHits(lines, w.noteWords())...)
+		if !consoleList && quitKind == quitAskNone {
+			hits = append(hits, wordHits(lines, w.wayWords())...)
+		}
 		hits = append(hits, console.delivery.block.place(lines)...)
 		if p := console.panels; p != nil && p.Open() && !consoleList && quitKind == quitAskNone && !w.consoleAsking() {
 			hits = append(hits, p.block.place(lines)...)
@@ -1008,9 +1023,21 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		if openWorker {
 			ui.worker.painted = true
 		}
+		plain := console != nil && console.drawn && !openWorker && !isWebLinkReply(overlayAnswer) && !answersAboutCommands(w.GetUIState().LastCommand)
+		if plain {
+			ui.ways = nil
+			overlayAnswer = w.sayPlain(overlayAnswer)
+		}
 		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
+		popup = ungluedRows(popup)
 		overlayHits = append(overlayHits, w.answerHits(popup, r.X, r.Y, cols, rows)...)
+		if plain {
+			for _, h := range wordHits(popup, w.wayWords()) {
+				h.row, h.x0, h.x1 = h.row+r.Y, h.x0+r.X, h.x1+r.X
+				overlayHits = append(overlayHits, h)
+			}
+		}
 	}
 	// The docked chat sends Esc to the Board while ANSWER is open.
 	if v.docked {

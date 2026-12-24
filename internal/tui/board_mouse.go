@@ -473,8 +473,9 @@ func (w *Workspace) handlePaletteMouse(ctx context.Context, event KeyEvent) bool
 	}
 	if w.palette.Selected() == i {
 		// A click on the selected row runs it the one way Enter does.
-		if action, run := w.palette.HandleKey(KeyEvent{Type: KeyEnter}); run && action != nil && !w.askPaletteStop(event, *action) {
-			w.runPaletteAction(ctx, *action)
+		opened := w.palette.openedAt
+		if action, run := w.palette.HandleKey(KeyEvent{Type: KeyEnter}); run && action != nil {
+			w.actNow(ctx, event, *action, opened)
 		}
 		return true
 	}

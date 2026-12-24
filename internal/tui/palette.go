@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
@@ -41,6 +42,8 @@ type PaletteAction struct {
 	CoreOrder int
 	CoreKey   string
 	CoreLabel string
+	// group is the heading the Console shows the action under.
+	group actionGroup
 }
 
 func (a PaletteAction) coreKey() string {
@@ -71,6 +74,7 @@ type PaletteContext struct {
 
 // Context ranks, highest first.
 const (
+	rankOwn       = 4
 	rankSelection = 3
 	rankPane      = 2
 	rankOther     = 1
@@ -102,6 +106,9 @@ type CommandPalette struct {
 	// list is set while the box shows rows of a command, such as /sessions,
 	// instead of the actions.
 	list *paletteList
+	// more is set while the Console shows all its actions, not the short list.
+	more     bool
+	openedAt time.Time
 }
 
 // paletteList is what the box says around the rows of a command.
@@ -285,7 +292,7 @@ func (cp *CommandPalette) Cells(width, height int) []PaletteCell {
 
 // Open activates the command palette and resets query.
 func (cp *CommandPalette) Open() {
-	cp.active, cp.list = true, nil
+	cp.active, cp.list, cp.more, cp.openedAt = true, nil, false, time.Now()
 	cp.query = make([]rune, 0)
 	cp.selected = 0
 	cp.ctx = PaletteContext{}
@@ -423,7 +430,7 @@ func (cp *CommandPalette) consoleShort() *consoleStatus {
 func (cp *CommandPalette) filter() {
 	cp.panelNotice, cp.panelCount = nil, 0
 	if c := cp.consoleShort(); c != nil {
-		cp.filtered = c.attention.w.consoleFunctions(c, cp.actions)
+		cp.filtered = c.attention.w.consoleActions(c, cp.actions, cp.more)
 		cp.selected = max(0, min(cp.selected, len(cp.filtered)-1))
 		return
 	}
@@ -471,9 +478,20 @@ func (cp *CommandPalette) filter() {
 			all = append(all, ranked{a: a, rank: r})
 		}
 	}
-	add(cp.ctx.Selection, rankSelection)
-	add(cp.ctx.Others, rankOther)
-	add(cp.actions, 0)
+	if c := cp.consoleStatus; cp.active && cp.list == nil && query != "" && c != nil && c.attention.w != nil && c.attention.w.consoleListOwner() == c {
+		// The Console's own words come first; an action that has one is not
+		// found a second time under its older name.
+		own := c.attention.w.consoleFunctions(c, cp.actions)
+		add(own, rankOwn)
+		rest := slices.DeleteFunc(slices.Clone(cp.actions), func(a PaletteAction) bool { return namedAgain(own, a) })
+		add(cp.ctx.Selection, rankSelection)
+		add(cp.ctx.Others, rankOther)
+		add(rest, 0)
+	} else {
+		add(cp.ctx.Selection, rankSelection)
+		add(cp.ctx.Others, rankOther)
+		add(cp.actions, 0)
+	}
 	cp.filtered = cp.filtered[:0]
 	kept := all[:0]
 	for _, r := range all {
@@ -557,6 +575,19 @@ func paletteMatch(a PaletteAction, raw, query string) int {
 				return 2
 			}
 		}
+	}
+	if words := strings.Fields(query); len(words) > 1 {
+		// Several words match in any order.
+		best := 3
+		for _, word := range words {
+			best = min(best, paletteMatch(a, word, word))
+		}
+		if best > 0 {
+			return best
+		}
+	}
+	if otherWord(a, query) {
+		return 2
 	}
 	target := strings.ToLower(fmt.Sprintf("%s %s %s %s %s %s %s", a.Category, a.Title, a.CoreLabel, a.Description, a.Command, a.Shortcut, a.CoreKey))
 	if strings.Contains(target, query) {

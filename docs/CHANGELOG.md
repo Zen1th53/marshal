@@ -6,6 +6,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Changed
 
+- In the terminal you no longer need to type commands. **Actions** in the bottom line shows what you can do now, the likeliest next steps are buttons above the message box, and Marshal's messages have buttons in place of commands. Typed commands still work.
 - Marshal opens in the new Console, in the terminal and on the Web. `/view board`, or **More → Back to Board** on the Web, shows the Board. The terminal opens the Console again at the next start.
 - Workers have no window of their own. **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints, inside the Board.
 - `q` and `/quit` only leave the terminal. The question names the work that keeps running, and nothing stops.
