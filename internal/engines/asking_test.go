@@ -360,7 +360,7 @@ func TestRootWithoutAsking(t *testing.T) {
 	// command that ran all the same is not called refused.
 	for status, want := range map[string]string{
 		"failed":    "activity failed Refused: Marshal does not run commands as root.",
-		"completed": "activity failed Claude Code ran a command as root without asking. Marshal saw it too late to refuse it.",
+		"completed": "activity failed Claude Code started a command as root without asking. Marshal saw it too late to refuse it.",
 	} {
 		h, _ = headWith(t, "claude", func(f *fake, _ <-chan struct{}) object {
 			f.update("tool_call", object{"toolCallId": "c1", "kind": "execute", "rawInput": object{"command": "sudo true"}})

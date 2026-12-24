@@ -30,7 +30,8 @@ const (
 	// command, also an ordinary one. Its adapter sends Codex the approval policy
 	// "untrusted" with it, which Codex takes from its client but no longer from its
 	// settings. Codex has no sandbox of its own then: only the yes stands before a
-	// command. The adapter offers it when hostVariable is "true".
+	// command. So it is taken only where that yes is the user's. The adapter offers it
+	// when hostVariable is "true".
 	asksAll      = "external-sandbox"
 	hostVariable = "CODEX_ACP_EXTERNAL_SANDBOX"
 )

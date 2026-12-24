@@ -68,7 +68,7 @@ func (s *Session) watch(t *turn, one *tool) {
 		if s.kind.denies && !one.worked {
 			s.line(t, refusedText)
 		} else {
-			s.line(t, s.kind.title+" ran a command as root without asking. Marshal saw it too late to refuse it.")
+			s.line(t, s.kind.title+" started a command as root without asking. Marshal saw it too late to refuse it.")
 		}
 		return
 	}
@@ -83,7 +83,7 @@ func (s *Session) watch(t *turn, one *tool) {
 			return
 		}
 		if one.ended {
-			s.line(t, s.kind.title+" ran a command as root without asking. Marshal saw it too late to refuse it.")
+			s.line(t, s.kind.title+" started a command as root without asking. Marshal saw it too late to refuse it.")
 			return
 		}
 		one.refused = true
