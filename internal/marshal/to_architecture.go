@@ -1,10 +1,14 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
+	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/settings"
 )
 
 // openMap gives the architecture branch the project, a folder for its files and
@@ -14,22 +18,77 @@ func (r *root) openMap() (*architecture.Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.architecture.Open(architecture.Needs{Folder: r.opened.Folder, Keep: keep, Converse: r.converse})
+	return r.architecture.Open(architecture.Needs{Folder: r.opened.Folder, Keep: keep, ConverseWith: r.converse, Who: r.whoDraws})
+}
+
+// whoDraws is who draws a map or reads a part when the window names nobody: the engine
+// and the model of the last message in this project, or else what a new conversation
+// starts with.
+func (r *root) whoDraws() architecture.Worker {
+	start := r.startOrLeading()
+	all, _ := r.conversation.Conversations()
+	var last conversation.Summary
+	for _, s := range all {
+		if s.Last.After(last.Last) {
+			last = s
+		}
+	}
+	if last.ID != "" {
+		if c, err := r.conversation.Open(last.ID); err == nil && len(c.Turns) > 0 {
+			if t := c.Turns[len(c.Turns)-1]; t.Engine != "" && !r.off(t.Engine) {
+				start = settings.Start{Engine: t.Engine, Model: t.Model, Effort: t.Effort}
+			}
+		}
+	}
+	return r.workerNamed(architecture.Worker{Engine: start.Engine, Model: start.Model, Effort: start.Effort})
+}
+
+// workerNamed adds the names for the screen. The first list of models can take as long as
+// an installation, so it is not waited for; until it is there only the engine has a name.
+func (r *root) workerNamed(who architecture.Worker) architecture.Worker {
+	for _, e := range r.engines.Engines() {
+		if e.Name == who.Engine {
+			who.EngineName = e.Title
+		}
+	}
+	if who.EngineName == "" {
+		return who
+	}
+	account := r.accounts()[who.Engine]
+	listed := make(chan engines.Models, 1)
+	go func() {
+		all, _ := r.engines.ModelsOf(context.Background(), who.Engine, account)
+		listed <- all
+	}()
+	select {
+	case all := <-listed:
+		id := cmp.Or(who.Model, all.Usual)
+		for _, m := range all.List {
+			if m.ID == id {
+				who.ModelName = m.Name
+			}
+		}
+	case <-time.After(2 * time.Second):
+	}
+	return who
 }
 
 // converse opens an engine session for one text about the map and closes it after
 // the reply. What the opening tells, such as an installation, comes before the reply.
-func (r *root) converse(ctx context.Context, text string) (<-chan architecture.Event, func(question, choice string) error) {
+func (r *root) converse(ctx context.Context, who architecture.Worker, text string) (<-chan architecture.Event, func(question, choice string) error) {
 	out := make(chan architecture.Event, 16)
 	var s engines.Session // set before the first question can come
 	go func() {
 		defer close(out)
 		told := false
-		start := r.startOrLeading()
-		mode, failure := r.startModeOfWork(start.Engine)
+		if who.Engine == "" {
+			start := r.startOrLeading()
+			who.Engine, who.Model, who.Effort = start.Engine, start.Model, start.Effort
+		}
+		mode, failure := r.startModeOfWork(who.Engine)
 		if failure == nil {
 			s, failure = r.openSession(ctx, engines.Order{
-				Engine: start.Engine, Folder: r.opened.Folder, Model: start.Model, Effort: start.Effort, Mode: mode,
+				Engine: who.Engine, Folder: r.opened.Folder, Model: who.Model, Effort: who.Effort, Mode: mode,
 			}, false, func(line string) {
 				select {
 				case out <- architecture.Event{Kind: architecture.KindProgress, Text: line}:

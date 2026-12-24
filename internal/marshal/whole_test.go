@@ -108,6 +108,8 @@ func TestStartModeIsForAll(t *testing.T) {
 	p.do("map", "create", map[string]any{"words": "Three parts"})
 	if o := next(t, engine.opened); o.Mode != "edits" || o.Folder != r.opened.Folder {
 		t.Fatalf("not the map's engine in the mode of the settings: %+v", o)
+	} else if o.Engine != "claude" || o.Model != "opus" { // Settings names no model
+		t.Fatalf("not the engine and the model of the last message: %+v", o)
 	}
 	p.do("map", "stop", map[string]any{})
 

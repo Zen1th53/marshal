@@ -59,7 +59,7 @@ func (r *root) mapOfWeb() web.MapNeeds {
 			r.earlierMap()
 			all, err := m.History()
 			return convert(all, func(v architecture.Revision) web.MapRevision {
-				return web.MapRevision{Number: v.Number, Made: v.Made.Format(time.RFC3339), Why: v.Why, Accepted: v.Accepted, Parts: v.Parts, Lines: v.Lines}
+				return web.MapRevision{Number: v.Number, Made: v.Made.Format(time.RFC3339), Why: drawnBy(v.Why, v.DrawnBy), Accepted: v.Accepted, Parts: v.Parts, Lines: v.Lines}
 			}), webMapError(err)
 		},
 		Create: func(ctx context.Context, wish string) <-chan web.MapEvent {
@@ -116,6 +116,16 @@ func (r *root) mapOfWeb() web.MapNeeds {
 			return web.MapPlace(p), err
 		},
 	}
+}
+
+// drawnBy says behind the reason of a revision who drew it.
+func drawnBy(why string, by architecture.DrawnBy) string {
+	for _, name := range []string{by.Engine, by.Model} {
+		if name != "" {
+			why += " · " + name
+		}
+	}
+	return why
 }
 
 func toWebReport(r architecture.Report) web.MapReport {
