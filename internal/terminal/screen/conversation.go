@@ -44,9 +44,13 @@ func (s *Screen) conversation(v View) []line {
 	s.known = seen
 	if len(v.Entries) == 0 {
 		lines = append(lines, nil)
-		for _, text := range v.Greeting {
+		for i, text := range v.Greeting {
+			style := canvas.Dim
+			if i == 0 {
+				style = canvas.Strong
+			}
 			for _, row := range canvas.Wrap(text, width) {
-				lines = append(lines, plain(row, canvas.Plain))
+				lines = append(lines, plain(row, style))
 			}
 		}
 	}
@@ -59,7 +63,7 @@ func (s *Screen) conversation(v View) []line {
 	if len(v.Chips) > 0 {
 		lines = append(append(lines, nil), buttonLines(v.Chips, nil, width)...)
 	}
-	return lines
+	return append(lines, nil) // a free line over the message box
 }
 
 func entryLines(e Entry, width int) []line {
@@ -80,7 +84,7 @@ func entryLines(e Entry, width int) []line {
 	}
 	switch e.Kind {
 	case You:
-		lines = append(lines, nil, line{{text: "▌ You", style: canvas.Strong}, {text: "  " + e.At, style: canvas.Dim}})
+		lines = append(lines, nil, line{{text: "▌ ", style: canvas.Accent}, {text: "You", style: canvas.Strong}, {text: "  " + e.At, style: canvas.Dim}})
 		if e.Text != "" {
 			wrapped("▌ ", "▌ ", e.Text, canvas.Accent, canvas.Plain)
 		}
@@ -100,19 +104,7 @@ func entryLines(e Entry, width int) []line {
 		}
 		lines = append(lines, line{{text: mark, style: style}, {text: canvas.Cut(e.Text, width-2), style: canvas.Dim}})
 	case Question:
-		head := "┌ " + canvas.Cut(cmp.Or(e.Title, "Question"), width-3) + " "
-		lines = append(lines, plain(head+strings.Repeat("─", max(width-canvas.Width(head), 0)), canvas.Accent))
-		wrapped("│ ", "│ ", e.Text, canvas.Accent, canvas.Strong)
-		if e.More != "" {
-			wrapped("│ ", "│ ", e.More, canvas.Accent, canvas.Plain)
-		}
-		if e.Answer != "" {
-			wrapped("│ ✓ ", "│   ", e.Answer, canvas.Accent, canvas.Plain)
-		} else {
-			lines = append(append(lines, plain("│", canvas.Accent)),
-				buttonLines(e.Choices, line{{text: "│ ", style: canvas.Accent}}, width)...)
-		}
-		lines = append(lines, plain("└"+strings.Repeat("─", max(width-1, 0)), canvas.Accent))
+		lines = append(lines, questionLines(e, width)...)
 	case Facts:
 		wrapped("", "", e.Text, canvas.Dim, canvas.Dim)
 	case Trouble:
@@ -120,6 +112,79 @@ func entryLines(e Entry, width int) []line {
 		lines = append(lines, buttonLines(e.Choices, line{{text: "  "}}, width)...)
 	}
 	return lines
+}
+
+// questionLines are a card with a frame and its buttons while the question is
+// open, and a few quiet rows when it is not.
+func questionLines(e Entry, width int) []line {
+	inner := width - 4
+	first, rest, _ := strings.Cut(strings.TrimSpace(e.Text), "\n")
+	head := canvas.Wrap(first, inner)
+	var body []string
+	if rest = strings.TrimRight(rest, " \n"); rest != "" {
+		body = canvas.Wrap(rest, inner)
+	}
+	if e.More != "" {
+		body = append(body, canvas.Wrap(e.More, inner)...)
+	}
+	var lines []line
+	if e.Answer != "" {
+		const kept = 3
+		all := append(head, body...)
+		if len(all) > kept+1 {
+			all = append(all[:kept:kept], "…")
+		}
+		for i, row := range all {
+			lead := "  "
+			if i == 0 {
+				lead = "? "
+			}
+			lines = append(lines, line{{text: lead, style: canvas.Accent}, {text: row, style: canvas.Dim}})
+		}
+		lead, style := "  ✓ ", canvas.Good
+		if e.No {
+			lead, style = "  → ", canvas.Dim
+		}
+		for _, row := range canvas.Wrap(e.Answer, inner) {
+			lines = append(lines, line{{text: lead, style: style}, {text: row}})
+			lead = "    "
+		}
+		return lines
+	}
+	// Every row gets both sides of the frame.
+	add := func(l line) {
+		used := 0
+		for _, p := range l {
+			used += canvas.Width(p.text)
+		}
+		framed := append(line{{text: "│ ", style: canvas.Accent}}, l...)
+		lines = append(lines, append(framed, piece{text: strings.Repeat(" ", max(inner-used, 0)) + " │", style: canvas.Accent}))
+	}
+	title := "┌ " + canvas.Cut(cmp.Or(e.Title, "Question"), width-5) + " "
+	lines = append(lines, plain(title+strings.Repeat("─", max(width-canvas.Width(title)-1, 0))+"┐", canvas.Accent))
+	folded := 0
+	if n := len(head) + len(body); !e.Whole && e.All.ID != "" && n > askedMost+2 {
+		folded = n - askedMost
+		if len(head) > askedMost {
+			head, body = head[:askedMost], nil
+		} else {
+			body = body[:askedMost-len(head)]
+		}
+	}
+	for _, row := range head {
+		add(plain(row, canvas.Strong))
+	}
+	for _, row := range body {
+		add(plain(row, canvas.Plain))
+	}
+	if folded > 0 {
+		add(line{{fmt.Sprintf("[ Show %d more lines ]", folded), canvas.Press, e.All.ID}})
+	}
+	add(nil)
+	for _, l := range buttonLines(e.Choices, nil, inner) {
+		add(l)
+	}
+	return append(lines, plain("└"+strings.Repeat("─", max(width-2, 0))+"┘", canvas.Accent))
 }
 
 // buttonLines puts buttons beside each other while they fit. One that is wider
@@ -220,20 +285,31 @@ func replyLines(text string, width int) []line {
 			}
 			pieces = append(pieces, p)
 		}
-		lines = append(lines, wrapPieces(pieces, width)...)
+		// The rows of an item of a list begin under its first word.
+		hang := l.Hang
+		if hang > width/2 {
+			hang = 0
+		}
+		for i, row := range wrapPieces(pieces, width, hang) {
+			if i > 0 && hang > 0 {
+				row = append(line{{text: strings.Repeat(" ", hang)}}, row...)
+			}
+			lines = append(lines, row)
+		}
 	}
 	return lines
 }
 
-// wrapPieces breaks a line into rows; every word keeps its look and its click.
-func wrapPieces(pieces line, width int) []line {
+// wrapPieces breaks a line into rows, those after the first one narrower by hang;
+// every word keeps its look and its click.
+func wrapPieces(pieces line, width, hang int) []line {
 	var whole strings.Builder
 	for _, p := range pieces {
 		whole.WriteString(p.text)
 	}
 	text, at := whole.String(), 0
 	var lines []line
-	for _, row := range canvas.Wrap(text, width) {
+	for _, row := range canvas.WrapHanging(text, width, hang) {
 		for !strings.HasPrefix(text[at:], row) {
 			at++ // a space the break has swallowed
 		}
