@@ -121,13 +121,13 @@ type Needs struct {
 // Two is what the window needs for two models in one conversation: the lead, which is
 // the Marshal of it, and the second, which only advises. Every function has to be set.
 type Two struct {
-	// Keep saves the two models of a kept conversation as soon as the user has pressed;
-	// second is nil when it goes on with one. Before the first message nothing is
+	// Keep saves the models of a kept conversation as soon as the user has pressed, also
+	// when it has only one; second is nil then. Before the first message nothing is
 	// kept: then the Message brings them.
 	Keep func(conversation string, lead Voice, second *Voice) error
-	// Kept tells them. It is asked when a conversation is opened and then every second
-	// while it is open, so that a press in another window shows here, and answers at
-	// once. known is false when nothing is saved: then the last turn says it.
+	// Kept tells them, also with one model. It is asked when a conversation is opened
+	// and then every second while it is open, so that a press in another window shows
+	// here, and answers at once. known is false when nothing is saved: then the last turn says it.
 	Kept func(conversation string) (lead Voice, second *Voice, known bool)
 	// Stop ends one of two running replies, who is OnlyLead or OnlySecond. The other
 	// one goes on. Needs.Stop ends both.

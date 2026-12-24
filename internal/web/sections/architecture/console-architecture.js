@@ -965,7 +965,7 @@ export function architecture(root, actions = {}) {
       const ask = q && consoleAsk.read(q.text, q.plan);
       if (q) bandIn(host, "stop", ask.lead, ...consoleAsk.show(ask), ...(q.reason ? [element("p", "The engine says: " + q.reason, { class: "ca-muted" })] : []), ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
     } else if (job.state === "same") {
-      bandIn(host, "note", "The engine read the project again and drew the same map, so there is no new revision." + (snapshot?.revision ? " Revision " + snapshot.revision + " stays." : ""));
+      bandIn(host, "note", job.said || "The engine read the project again and drew the same map, so there is no new revision." + (snapshot?.revision ? " Revision " + snapshot.revision + " stays." : ""));
     } else if (job.state === "failed") {
       const more = [];
       if (job.button?.title && /^https?:\/\//.test(job.button.address || "")) more.push(element("a", job.button.title, { href: job.button.address, target: "_blank", rel: "noreferrer noopener" }));

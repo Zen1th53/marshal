@@ -29,7 +29,11 @@ func TestAMapThatCameOutTheSame(t *testing.T) {
 				revision <- 1 + <-revision
 			}
 			out := make(chan web.MapEvent, 1)
-			out <- web.MapEvent{Kind: web.MapFinished}
+			done := web.MapEvent{Kind: web.MapFinished}
+			if words == "told" {
+				done.Text = "Played drew the same map again. Revision 1 stays accepted."
+			}
+			out <- done
 			close(out)
 			return out
 		},
@@ -43,6 +47,13 @@ func TestAMapThatCameOutTheSame(t *testing.T) {
 	// No frame of an area holds a part of something else.
 	b.says(`slot.querySelectorAll(".ca-group").filter(g => { const r = g.querySelector("rect"), at = n => Number(r.getAttribute(n));
 		return snapshot.layouts.architecture.nodes.filter(n => n.x < at("x") + at("width") && n.x + n.width > at("x") && n.y < at("y") + at("height") && n.y + n.height > at("y")).length !== 1; }).length`, "0")
+	b.calm()
+
+	// What the drawing itself says of it goes before the words of the page.
+	p.says(p.do("map", "create", fields{"words": "told"}), "done")
+	f := p.shows("places.map.drawing.said", "Played drew the same map again. Revision 1 stays accepted.")
+	b = mountMap(t, p.json("GET", "/api/architecture", nil), f)
+	b.says(`slot.textContent`, "Played drew the same map again. Revision 1 stays accepted.")
 	b.calm()
 
 	p.says(p.do("map", "create", fields{"words": "new"}), "done")

@@ -21,6 +21,7 @@ type pairs struct {
 	second  *web.Voice
 	known   bool
 	keeps   int
+	looks   int
 	trouble error
 	stops   []string
 	answers []string
@@ -61,6 +62,7 @@ func (o *pairs) needs() web.Needs {
 		Kept: func(string) (web.Voice, *web.Voice, bool) {
 			o.mu.Lock()
 			defer o.mu.Unlock()
+			o.looks++
 			return o.lead, o.second, o.known
 		},
 		Stop: func(_ string, who web.Who) error { o.stop(string(who)); return nil },
@@ -460,4 +462,42 @@ func TestStatusLineWithTwoModels(t *testing.T) {
 		t.Errorf("one model: %s", got)
 	}
 	b.calm()
+}
+
+// With one model a press counts in every window at once, not only with the next message.
+func TestOneModelIsKnownInEveryWindow(t *testing.T) {
+	t.Parallel()
+	o := &pairs{}
+	_, p := openWith(t, o.needs())
+	p.sendTo(o, "Hello")
+	o.say(words("Hello.", false), finished(false))
+	o.end()
+	p.shows("console.run", "ready")
+	// To look what is kept does not make it the choice of the user.
+	looks := func() int { o.mu.Lock(); defer o.mu.Unlock(); return o.looks }
+	first := looks()
+	p.waitFor("two looks", func() bool { return looks() > first+1 })
+	p.shows("conversation.facts.model.chosenBy", "default")
+
+	p.says(p.press(fields{"action": "model", "provider": "claude", "value": "sonnet"}), "done")
+	o.mu.Lock()
+	if o.keeps != 1 || o.lead.Model != "sonnet" || o.second != nil {
+		t.Errorf("kept %d times: %+v %+v", o.keeps, o.lead, o.second)
+	}
+	// Another window picks another one.
+	o.lead = web.Voice{Engine: "codex", Model: "gpt", Effort: "high"}
+	o.mu.Unlock()
+	p.shows("marshal.model", "gpt")
+	p.shows("conversation.facts.level.current", "high")
+
+	// What cannot be kept goes with the next message all the same.
+	o.mu.Lock()
+	o.trouble = errors.New("The disk is full.")
+	o.mu.Unlock()
+	p.says(p.press(fields{"action": "model", "provider": "claude", "value": "sonnet"}), "done")
+	if m := p.sendTo(o, "Go on"); m.Engine != "claude" || m.Model != "sonnet" || m.Second != nil {
+		t.Errorf("sent %+v", m)
+	}
+	o.say(finished(false))
+	o.end()
 }

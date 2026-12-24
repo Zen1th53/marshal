@@ -179,10 +179,14 @@ func (c *Chat) adopt(t *talk, k keptTwo) (fresh bool) {
 		return false
 	}
 	t.seen = k.key()
-	if k.second == nil && t.second == nil {
-		return false // one model, as ever
+	lead, _ := c.voices(t)
+	if k.second == nil && t.second == nil && k.lead == lead {
+		return false // who picked it stays as it is
 	}
 	if v := k.lead; v.Engine != "" {
+		if v.Engine != lead.Engine && t.modes[v.Engine].id == "" {
+			delete(t.modes, v.Engine) // as when another engine is picked
+		}
 		t.engine, t.model, t.effort, t.chosen, t.leveled = v.Engine, v.Model, v.Effort, v.Model != "", v.Effort != ""
 	}
 	t.second, t.picked = secondOf(k.second), true
@@ -215,8 +219,9 @@ func (c *Chat) watchTwo() {
 	}
 }
 
-// changeTwo changes the models of a conversation with two and keeps them. f runs with mu
-// and says why not. When they cannot be kept nothing is changed.
+// changeTwo changes the models of a conversation and keeps them. f runs with mu and says
+// why not. When two cannot be kept nothing is changed; one model goes out with the next
+// message all the same, so its change stays here.
 func (c *Chat) changeTwo(t *talk, f func() (why string)) reply {
 	c.mu.Lock()
 	if t.pairing {
@@ -241,7 +246,7 @@ func (c *Chat) changeTwo(t *talk, f func() (why string)) reply {
 		c.mu.Lock()
 		t.pairing = false
 		t.changes++
-		if err != nil {
+		if err != nil && (was.second != nil || t.second != nil) {
 			why = err.Error()
 			t.engine, t.model, t.effort, t.chosen, t.leveled, t.second, t.who = was.engine, was.model, was.effort, was.chosen, was.leveled, was.second, was.who
 		}

@@ -343,10 +343,11 @@ func (c *Chat) earlier(t *talk, oldest string) reply {
 	return refused("These messages are not here any more.")
 }
 
-// pick changes the lead. With one model that is kept with the next message.
+// pick changes the lead. What the root keeps of it counts in every window; without
+// Needs.Two it is kept with the next message only.
 func (c *Chat) pick(t *talk, id string, f func() (why string)) reply {
 	c.mu.Lock()
-	two := t.second != nil && c.needs.Two != nil
+	two := c.needs.Two != nil && (t.second != nil || len(t.turns) > 0 || t.kept != "")
 	if !two {
 		if why := f(); why != "" {
 			c.mu.Unlock()

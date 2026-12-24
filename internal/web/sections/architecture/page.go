@@ -55,6 +55,7 @@ type drawing struct {
 	no       bool     // the user said No, and nothing has followed yet
 	refused  []string // the steps that were under way then
 	failure  string
+	said     string // the last sentence of a drawing that ended well
 	button   Button
 	started  time.Time
 	cancel   context.CancelFunc
@@ -329,7 +330,7 @@ func (p *Page) Frame() any {
 		for _, s := range d.steps {
 			steps = append(steps, fields{"title": s.Title, "state": s.State})
 		}
-		one := fields{"part": d.part, "state": d.state, "progress": d.progress, "thinking": d.thinking, "steps": steps, "failure": d.failure, "button": d.button, "started": d.started}
+		one := fields{"part": d.part, "state": d.state, "progress": d.progress, "thinking": d.thinking, "steps": steps, "failure": d.failure, "said": d.said, "button": d.button, "started": d.started}
 		if d.who.Engine != "" {
 			one["who"] = d.who
 		}
@@ -658,7 +659,7 @@ func (d *drawing) take(e Event, card string) {
 		q := e.Question
 		d.question, d.card, d.no = &q, card, false
 	case Finished:
-		d.state = "finished"
+		d.state, d.said = "finished", strings.TrimSpace(e.Text)
 	case Failed:
 		d.state, d.failure = "failed", strings.TrimSpace(e.Text)
 		if at, err := url.Parse(e.Button.Address); err == nil && (at.Scheme == "https" || at.Scheme == "http") && at.Host != "" {
