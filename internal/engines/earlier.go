@@ -2,7 +2,10 @@ package engines
 
 import (
 	"context"
+	"os"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/engines/skills"
 )
 
 // Function is something that an engine offers by a name: one of its own functions, a
@@ -68,4 +71,22 @@ func (h *Head) Talks(ctx context.Context, engine, account, folder string) (all [
 		all = append(all, Talk(t))
 	}
 	return all, more, nil
+}
+
+// Skill is a skill in the folders of the user, the project or a plug-in, as its own file
+// describes it. The engine named in it loads it by itself; Marshal only shows it.
+type Skill struct {
+	Name, About string
+	Engine      string // "claude" or "codex"
+	Whose       string // "user", "project" or "plug-in"
+	Plugin      string // the name of the plug-in, or ""
+	Path        string // of the file that describes it
+}
+
+// Skills lists the skills that the engines find for a project. It reads the disk only.
+func (h *Head) Skills(folder string) (all []Skill) {
+	for _, s := range skills.Find(os.Environ(), folder) {
+		all = append(all, Skill(s))
+	}
+	return all
 }

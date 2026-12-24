@@ -7,7 +7,8 @@
     "models",
     "limits",
     "process",
-    "accounts"
+    "accounts",
+    "skills"
   ],
   "imports": ["golang.org/x/sys"]
 }
