@@ -12,6 +12,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
+// stoppedWord stands under a reply that the user stopped.
+const stoppedWord = "Stopped"
+
 // turn is a reply that is coming.
 type turn struct {
 	cancel   context.CancelFunc
@@ -50,7 +53,10 @@ func (w *window) send() {
 		}
 		return
 	}
-	m := Message{Text: strings.TrimRight(w.draft.String(), " \n"), Files: w.files}
+	// The model and the effort go along only as chosen. Naming the usual ones as
+	// soon as they are known would look like another choice than before.
+	m := Message{Text: strings.TrimRight(w.draft.String(), " \n"), Files: w.files,
+		Conversation: w.conversation, Engine: w.present().EngineID, Model: w.choice.ModelID, Effort: w.choice.Effort}
 	entry := screen.Entry{Kind: screen.You, At: w.clock(w.now()), Text: m.Text}
 	for _, f := range m.Files {
 		entry.Files = append(entry.Files, f.Name)
@@ -78,6 +84,7 @@ func (w *window) send() {
 func (w *window) stop() {
 	if w.turn != nil {
 		w.turn.stopped = true
+		w.progress = ""
 		w.turn.cancel()
 	}
 }
@@ -93,8 +100,16 @@ func (w *window) say(t *turn, e screen.Entry) *screen.Entry {
 
 // take puts one event of the reply on the screen.
 func (w *window) take(t *turn, e Event) {
+	if e.Conversation != "" {
+		w.conversation = e.Conversation
+	}
 	if t.ended {
 		return
+	}
+	// That the engine thinks is told before anything is made ready for it, so the
+	// first such event says nothing about the progress.
+	if e.Kind != Thinking || e.Text != "" || t.thinking {
+		w.progress = ""
 	}
 	t.writing = false
 	switch e.Kind {
@@ -142,26 +157,52 @@ func (w *window) take(t *turn, e Event) {
 	case Failed:
 		t.ended = true
 		if !t.stopped {
-			w.fail(t, e.Text)
+			w.fail(t, e.Text, e.Button)
 		}
 	}
 }
 
-func (w *window) fail(t *turn, sentence string) {
+func (w *window) fail(t *turn, sentence string, b *Button) {
 	if strings.TrimSpace(sentence) == "" {
 		sentence = "The reply broke off."
 	}
 	w.trouble = true
-	w.say(t, screen.Entry{Kind: screen.Trouble, Text: sentence})
+	entry := w.say(t, screen.Entry{Kind: screen.Trouble, Text: sentence})
+	if b == nil || strings.TrimSpace(b.Title) == "" || w.needs.Press == nil {
+		return
+	}
+	entry.Choices = []screen.Button{{ID: numbered(pressButton, entry.Key), Label: b.Title}}
+	if w.buttons == nil {
+		w.buttons = map[int]Button{}
+	}
+	w.buttons[entry.Key] = *b
+	w.moved = w.now()
+}
+
+// press passes the click on the button of a failure on.
+func (w *window) press(key int) {
+	b, ok := w.buttons[key]
+	if !ok {
+		return
+	}
+	w.later(func() func() {
+		say := w.needs.Press(w.ctx, b)
+		return func() {
+			if say != "" {
+				w.notice = say
+			}
+		}
+	})
 }
 
 // end closes the turn when its stream is closed.
 func (w *window) end(t *turn) {
 	if t.stopped {
-		w.say(t, screen.Entry{Kind: screen.Facts, Text: "Stopped"})
+		w.say(t, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
 	} else if !t.ended {
-		w.fail(t, "")
+		w.fail(t, "", nil)
 	}
+	w.progress = ""
 	for i := range w.entries {
 		if e := &w.entries[i]; e.Kind == screen.Question && e.Answer == "" {
 			e.Answer = "Not answered"
@@ -198,8 +239,14 @@ func (w *window) answerQuestion(key, choice int) {
 	q := t.asked[asked]
 	w.entries[card].Answer = cmp.Or(strings.TrimSpace(q.choices[choice].Label), "Answered")
 	w.entries[card].Rev++
+	conversation := w.conversation
 	w.later(func() func() {
-		err := w.needs.Answer(w.ctx, q.id, q.choices[choice].ID)
+		var err error
+		if w.needs.AnswerIn != nil {
+			err = w.needs.AnswerIn(w.ctx, conversation, q.id, q.choices[choice].ID)
+		} else {
+			err = w.needs.Answer(w.ctx, q.id, q.choices[choice].ID)
+		}
 		return func() {
 			if err == nil || w.turn != t {
 				return

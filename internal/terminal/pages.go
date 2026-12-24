@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cmp"
 	"context"
 	"path/filepath"
 	"slices"
@@ -22,6 +23,7 @@ const (
 	pickFile         = "file."
 	removeFile       = "attached."
 	answer           = "answer." // card.choice
+	pressButton      = "press."  // the entry of a failure
 )
 
 func numbered(what string, i int) string { return what + strconv.Itoa(i) }
@@ -103,13 +105,19 @@ func (w *window) openEngines() {
 // loadEngines asks for the engines, also at the start: the last line names the
 // present one.
 func (w *window) loadEngines() {
-	p, picks := w.page, w.picks
+	p := w.page
 	if p != nil {
 		p.waiting = true
+	}
+	if w.listing++; w.listing == 1 {
+		w.listingFrom = w.now()
 	}
 	w.later(func() func() {
 		engines, choice, err := w.needs.Engines(w.ctx)
 		return func() {
+			if w.listing--; w.listing == 0 && w.turn == nil {
+				w.progressed("")
+			}
 			if p != nil {
 				p.waiting = false
 				if len(w.engines) == 0 { // else the rows were there already
@@ -118,7 +126,7 @@ func (w *window) loadEngines() {
 			}
 			if err == nil {
 				w.engines = engines
-				if picks == w.picks { // else a choice was clicked in the meantime
+				if w.picks == 0 { // else the user's own choice counts
 					w.choice = choice
 				}
 			} else if p != nil {
@@ -144,7 +152,11 @@ func (w *window) openFiles(folder string) {
 
 func (w *window) newConversation() {
 	w.change("The new conversation could not be started.", func() (func(), error) {
-		return func() { w.show(nil) }, w.needs.NewConversation(w.ctx)
+		var err error
+		if w.needs.NewConversation != nil {
+			err = w.needs.NewConversation(w.ctx)
+		}
+		return func() { w.show("", nil) }, err
 	})
 }
 
@@ -168,9 +180,10 @@ func (w *window) change(failed string, work func() (func(), error)) {
 	})
 }
 
-// show puts an earlier conversation on the screen.
-func (w *window) show(past []Past) {
-	w.entries, w.trouble = nil, false
+// show puts an earlier conversation on the screen, or a new one, whose id is "".
+func (w *window) show(conversation string, past []Past) {
+	w.conversation = conversation
+	w.entries, w.buttons, w.trouble = nil, nil, false
 	w.screen.Follow()
 	for _, m := range past {
 		at := w.clock(m.At)
@@ -194,6 +207,9 @@ func (w *window) show(past []Past) {
 		say(screen.Reply, m.Text, 0)
 		say(screen.Facts, factsLine(m.Facts), 0)
 		say(screen.Trouble, m.Failure, 0)
+		if m.Stopped {
+			say(screen.Facts, stoppedWord, 0)
+		}
 	}
 }
 
@@ -221,8 +237,10 @@ func (w *window) actOn(id string) {
 		w.page = nil
 		w.change("This conversation could not be opened.", func() (func(), error) {
 			past, err := w.needs.OpenConversation(w.ctx, id)
-			return func() { w.show(past) }, err
+			return func() { w.show(id, past) }, err
 		})
+	case pressButton:
+		w.press(i)
 	case pickFile:
 		w.pick(i)
 	case chooseModel:
@@ -231,14 +249,14 @@ func (w *window) actOn(id string) {
 		}
 		m := w.engines[i].Models[j]
 		c := Choice{EngineID: w.engines[i].ID, ModelID: m.ID}
-		if slices.Contains(m.Efforts, w.choice.Effort) {
+		if m.effort(w.choice.Effort).ID != "" {
 			c.Effort = w.choice.Effort
 		}
 		w.choose(c)
 	case chooseEffort:
-		if _, m := w.chosen(); i < len(m.Efforts) {
-			c := w.choice
-			c.Effort = m.Efforts[i]
+		if _, m, _ := w.chosen(); i < len(m.efforts()) {
+			c := w.present() // the effort belongs to the model on the screen
+			c.Effort = m.efforts()[i].ID
 			w.choose(c)
 		}
 	}
@@ -250,7 +268,11 @@ func (w *window) choose(c Choice) {
 		w.picks++
 	}
 	w.change("The engine could not be changed.", func() (func(), error) {
-		return func() { w.choice = c }, w.needs.Choose(w.ctx, c)
+		var err error
+		if w.needs.Choose != nil {
+			err = w.needs.Choose(w.ctx, c)
+		}
+		return func() { w.choice = c }, err
 	})
 }
 
@@ -273,24 +295,68 @@ func (w *window) pick(i int) {
 	}
 }
 
-// chosen is the present engine and model, empty when they are not known.
-func (w *window) chosen() (Engine, Model) {
+// present is the choice with what is usual in the place of what was not chosen:
+// the first engine, its usual model, and the usual effort of that.
+func (w *window) present() Choice {
+	c := w.choice
+	if c.EngineID == "" && len(w.engines) > 0 {
+		c.EngineID = w.engines[0].ID
+	}
+	e := w.engine(c.EngineID)
+	c.ModelID = cmp.Or(c.ModelID, e.Usual)
+	c.Effort = cmp.Or(c.Effort, e.model(c.ModelID).UsualEffort)
+	return c
+}
+
+// chosen is the present engine, model and effort, empty when they are not known.
+func (w *window) chosen() (Engine, Model, Effort) {
+	c := w.present()
+	e := w.engine(c.EngineID)
+	m := e.model(c.ModelID)
+	return e, m, m.effort(c.Effort)
+}
+
+func (w *window) engine(id string) Engine {
 	for _, e := range w.engines {
-		if e.ID == w.choice.EngineID {
-			for _, m := range e.Models {
-				if m.ID == w.choice.ModelID {
-					return e, m
-				}
-			}
-			return e, Model{}
+		if e.ID == id {
+			return e
 		}
 	}
-	return Engine{}, Model{}
+	return Engine{}
+}
+
+func (e Engine) model(id string) Model {
+	for _, m := range e.Models {
+		if m.ID == id {
+			return m
+		}
+	}
+	return Model{}
+}
+
+func (m Model) efforts() []Effort {
+	if len(m.Levels) > 0 {
+		return m.Levels
+	}
+	var all []Effort
+	for _, id := range m.Efforts {
+		all = append(all, Effort{ID: id, Name: id})
+	}
+	return all
+}
+
+func (m Model) effort(id string) Effort {
+	for _, e := range m.efforts() {
+		if e.ID == id {
+			return e
+		}
+	}
+	return Effort{}
 }
 
 func (w *window) engineName() string {
-	e, m := w.chosen()
-	return strings.Join(slices.DeleteFunc([]string{e.Name, m.Name, w.choice.Effort}, func(s string) bool { return s == "" }), " ")
+	e, m, effort := w.chosen()
+	return strings.Join(slices.DeleteFunc([]string{e.Name, m.Name, effort.Name}, func(s string) bool { return s == "" }), " ")
 }
 
 // pageKey is what a key does while a page is open. Every key has a click beside it.
@@ -371,7 +437,7 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 		}
 	case enginesPage:
 		v.Title, none = "Model and effort", "No engine is ready."
-		engine, model := w.chosen()
+		engine, model, present := w.chosen()
 		for i, e := range w.engines {
 			v.Rows = append(v.Rows, screen.Row{Button: screen.Button{Label: e.Name}, Head: true})
 			for j, m := range e.Models {
@@ -379,11 +445,11 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 				v.Rows[len(v.Rows)-1].Mark = e.ID == engine.ID && m.ID == model.ID
 			}
 		}
-		if len(model.Efforts) > 0 {
+		if len(model.efforts()) > 0 {
 			v.Rows = append(v.Rows, screen.Row{Button: screen.Button{Label: "Effort"}, Head: true})
-			for i, effort := range model.Efforts {
-				row(numbered(chooseEffort, i), effort, "")
-				v.Rows[len(v.Rows)-1].Mark = effort == w.choice.Effort
+			for i, effort := range model.efforts() {
+				row(numbered(chooseEffort, i), effort.Name, "")
+				v.Rows[len(v.Rows)-1].Mark = effort == present
 			}
 		}
 	case filesPage:
@@ -412,6 +478,9 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 		v.Remark, v.RemarkBad = p.failed, true
 	case p.waiting && len(v.Rows) <= 1:
 		v.Remark = "One moment…"
+		if p.kind == enginesPage && w.progress != "" {
+			v.Remark = w.progress
+		}
 	case len(v.Rows) == 0:
 		v.Remark = none
 	}

@@ -107,6 +107,7 @@ func entryLines(e Entry, width int) []line {
 		wrapped("", "", e.Text, canvas.Dim, canvas.Dim)
 	case Trouble:
 		wrapped("! ", "  ", e.Text, canvas.Bad, canvas.Plain)
+		lines = append(lines, buttonLines(e.Choices, line{{text: "  "}}, width)...)
 	}
 	return lines
 }
@@ -154,7 +155,7 @@ func buttonLines(buttons []Button, lead line, width int) []line {
 var beats = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 func movingLine(m Moving, width int) line {
-	head := string(beats[m.Beat%len(beats)]) + " " + m.Word
+	head := string(beats[m.Beat%len(beats)]) + " " + canvas.Cut(m.Word, width-10) // room for the time
 	l := line{{text: head, style: canvas.Accent}}
 	used := canvas.Width(head)
 	if m.For >= time.Second {
