@@ -35,7 +35,7 @@ func TestClickNeverLosesAWrittenReason(t *testing.T) {
 		}
 	}
 	kept("typing")
-	pressCell(t, w, "Allow marshal-tool", 0)
+	pressCell(t, w, "Allow read", 0)
 	kept("a click on the card")
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: 3, MouseColumn: 9, MouseButton: 64})
 	kept("the wheel")

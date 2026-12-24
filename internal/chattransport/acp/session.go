@@ -295,6 +295,7 @@ type generation struct {
 	compacted  []string          // the newest that have one
 	cost       *float64          // of the whole session, said during the running turn
 	ignored    []string          // options that Marshal does not know
+	choosing   int               // model choices of the owner that have no reply yet
 }
 
 // voice is one speaker of a session: the conversation or one of its helpers.
@@ -304,6 +305,7 @@ type voice struct {
 	text      textBlock
 	tools     map[string]*toolCall
 	toolBytes int
+	held      []heldCall // calls that say nothing yet, see tellHeld
 }
 
 type textBlock struct {
@@ -1352,10 +1354,17 @@ func (g *generation) request(id json.RawMessage, method string, params json.RawM
 		v = &g.helper(child).voice
 		pending.helper = true
 	}
-	g.closeText(v)
 	tool := g.tool(v, update, true)
+	g.tellHeld(v)
+	g.closeText(v)
 	input := tool.input
-	if len(input) == 0 {
+	switch {
+	case len(input) > 0 && g.s.options.Provider == "claude":
+		input = withChanges(input, tool.edits)
+	case len(input) > 0:
+	case string(update.Input) == "{}" && len(tool.changes()) == 0:
+		input = json.RawMessage("{}") // the tool takes nothing
+	default:
 		input = tool.asked(in.ToolCall)
 		if edits := tool.changes(); len(edits) > 0 {
 			input = editInput(input, edits)
@@ -1490,6 +1499,7 @@ func (g *generation) converse(v *voice, kind string, raw json.RawMessage) {
 // say adds one piece to the open text, or opens the next one.
 func (g *generation) say(v *voice, thought bool, message, text string) {
 	turn := g.turn()
+	g.tellHeld(v)
 	b := &v.text
 	if b.open && (b.thought != thought || b.agent != message || b.turn != turn) {
 		g.closeText(v)
@@ -1533,6 +1543,7 @@ func (g *generation) closeTexts() {
 
 func (g *generation) closeText(v *voice) {
 	b := &v.text
+	defer g.tellHeld(v)
 	if !b.open {
 		return
 	}
@@ -1569,7 +1580,7 @@ type toolUpdate struct {
 type toolCall struct {
 	tool, title, kind string
 	input             json.RawMessage
-	done              bool
+	told, done        bool
 
 	edits   []edit
 	diffs   []toolContent // original changes for a later permission request
@@ -1610,6 +1621,9 @@ func (t *toolCall) asked(call json.RawMessage) json.RawMessage {
 // words are the title of a call without an input, with the files that it leaves
 // out: nobody can say yes to "Edit files".
 func (t *toolCall) words() string {
+	if len(t.places) == 0 && t.saysNothing() {
+		return ""
+	}
 	if t.tool == codexCommand && len(t.input) == 0 && t.title != "" {
 		return codexDescribes + t.title
 	}
@@ -1639,7 +1653,12 @@ func (t *toolCall) summary() string {
 	if edits := t.changes(); len(edits) > 0 {
 		return chattransport.OneLine(describeEdits(edits), 160)
 	}
-	return chattransport.OneLine(t.title, 160)
+	return chattransport.OneLine(t.words(), 160)
+}
+
+// saysNothing reports a title that only repeats the name of the tool.
+func (t *toolCall) saysNothing() bool {
+	return t.title == t.tool || t.tool == "Bash" && t.title == "Terminal" || t.tool == "Read" && t.title == "Read File"
 }
 
 func (t *toolCall) record() chattransport.EventRecord {
@@ -1658,6 +1677,50 @@ func (t *toolCall) record() chattransport.EventRecord {
 	return record
 }
 
+// heldCall is a call that is not on the stream yet, with the turn it began in.
+type heldCall struct {
+	id   string
+	call *toolCall
+	turn chattransport.TurnID
+}
+
+// says reports whether the line of a call can say what it does. Claude Code
+// reports a call when the model begins to write it: the input is empty then, and
+// comes field by field in the updates after it. A line is written only once.
+func (t *toolCall) says(provider string) bool {
+	if provider != "claude" {
+		return true
+	}
+	var fields map[string]json.RawMessage
+	if len(t.input) == 0 || json.Unmarshal(t.input, &fields) != nil {
+		return false
+	}
+	switch t.kind {
+	case "execute":
+		return fields["command"] != nil
+	case "edit", "read":
+		return fields["file_path"] != nil || fields["path"] != nil || fields["notebook_path"] != nil
+	}
+	return true
+}
+
+// tellHeld puts the held calls on the stream as they are known now. It comes
+// before anything else that the voice says, so the order stays.
+func (g *generation) tellHeld(v *voice) {
+	held := v.held
+	v.held = nil
+	for _, h := range held {
+		h.call.told = true
+		g.spoken(v, h.turn, chattransport.Event{Kind: chattransport.EventToolUse, ToolID: h.id, ToolName: h.call.name(), ToolInput: h.call.summary(), EventRecord: h.call.record()})
+	}
+}
+
+func (g *generation) interrupted(turn chattransport.TurnID) bool {
+	g.s.mu.Lock()
+	defer g.s.mu.Unlock()
+	return turn != "" && g.stopping == turn
+}
+
 func (v *voice) forgetTools() {
 	clear(v.tools)
 	v.toolBytes = 0
@@ -1669,12 +1732,12 @@ func (v *voice) forgetTools() {
 func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 	final := u.Status == "completed" || u.Status == "failed"
 	t := v.tools[u.ID]
-	fresh := t == nil
-	if fresh {
+	if t == nil {
 		if len(v.tools) >= maxTools || v.toolBytes >= v.maxToolBytes() {
+			g.tellHeld(v)
 			v.forgetTools()
 		}
-		t = &toolCall{}
+		t = &toolCall{told: final && !announce}
 		v.tools[u.ID] = t
 	}
 	if read := g.s.options.ToolName; read != nil && !absent(u.Meta) {
@@ -1728,9 +1791,17 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 	t.terminal(u)
 	v.toolBytes += len(t.printed)
 	turn := g.turn()
-	if fresh && (announce || !final) {
+	switch held := slices.ContainsFunc(v.held, func(h heldCall) bool { return h.call == t }); {
+	case t.told:
+	case final || t.says(g.s.options.Provider):
+		if !held {
+			g.closeText(v)
+			v.held = append(v.held, heldCall{u.ID, t, turn})
+		}
+		g.tellHeld(v)
+	case !held:
 		g.closeText(v)
-		g.spoken(v, turn, chattransport.Event{Kind: chattransport.EventToolUse, ToolID: u.ID, ToolName: t.name(), ToolInput: t.summary(), EventRecord: t.record()})
+		v.held = append(v.held, heldCall{u.ID, t, turn})
 	}
 	if len(t.edits) > 0 && u.Status == "completed" {
 		g.edited(t.edits)
@@ -1739,8 +1810,11 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 		t.done = true
 		var parts []string
 		for _, c := range u.Content {
-			if c.Content.Text != "" {
-				parts = append(parts, c.Content.Text)
+			if text := c.Content.Text; text != "" {
+				if g.s.options.Provider == "claude" {
+					text = unfenced(text)
+				}
+				parts = append(parts, text)
 			}
 		}
 		text := strings.Join(parts, " ")
@@ -1752,6 +1826,9 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 			record = chattransport.OutputRecord(text + t.ending)
 		} else if text == "" && u.Status == "completed" && len(t.edits) > 0 {
 			record = chattransport.DiffRecord(patch(t.edits, g.dir()))
+		}
+		if u.Status == "failed" && g.s.options.Provider == "claude" && g.interrupted(turn) && claudeStopped(u.Meta, text) {
+			text, record = claudeStoppedCall, chattransport.EventRecord{}
 		}
 		switch {
 		case u.Status == "completed":

@@ -2,6 +2,7 @@ package acptest
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 )
@@ -301,6 +302,10 @@ func (a *agent) toolCall(id string, t Tool) object {
 			call["title"] = name
 		}
 		call["name"], call["_meta"] = name, object{"claudeCode": object{"toolName": name}}
+		if kind == "edit" {
+			path, change := t.change()
+			call["title"], call["locations"], call["content"] = t.Name+" "+path, []object{{"path": path}}, []object{change}
+		}
 	case t.Server != "":
 		call["kind"], call["title"] = "execute", t.Server+": "+t.Name
 		call["rawInput"] = object{"server": t.Server, "tool": t.Name, "arguments": input}
@@ -318,6 +323,39 @@ func (a *agent) toolCall(id string, t Tool) object {
 		call["_meta"] = object{"terminal_info": object{"cwd": a.home, "terminal_id": id}}
 	}
 	return call
+}
+
+// begun is a call of Claude Code as it is first reported: the model still writes
+// the input, so there is none yet, and the title says nothing.
+func begun(call object) object {
+	first := object{"toolCallId": call["toolCallId"], "name": call["name"], "kind": call["kind"], "status": "pending", "_meta": call["_meta"],
+		"rawInput": object{}, "content": []object{}, "title": call["name"]}
+	switch call["name"] {
+	case "Bash":
+		first["title"] = "Terminal"
+	case "Read":
+		first["title"] = "Read File"
+	case "Write":
+		first["title"] = "Preparing file…"
+	}
+	return first
+}
+
+// refined is the report that follows when the input is complete.
+func refined(call object) object {
+	next := maps.Clone(call)
+	delete(next, "status")
+	delete(next, "name")
+	return next
+}
+
+// fenced is how Claude Code's adapter marks what a command printed and every
+// failure.
+func fenced(text, info string) string {
+	if text = strings.TrimRight(text, "\n"); text == "" {
+		return ""
+	}
+	return "```" + info + "\n" + text + "\n```"
 }
 
 // change is the diff of a tool that changes a file, from the input that the
@@ -373,6 +411,11 @@ func (a *agent) result(id, status, text string, call object) object {
 		return done
 	case about != nil:
 		done["_meta"] = about
+		if status == "failed" {
+			text = fenced(text, "")
+		} else if call["name"] == "Bash" {
+			text = fenced(text, "console")
+		}
 	}
 	done["content"] = []object{{"type": "content", "content": object{"type": "text", "text": text}}}
 	return done
