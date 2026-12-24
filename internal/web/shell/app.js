@@ -24,7 +24,33 @@
   }
   function auth() { return { "Authorization": "Bearer " + token }; }
 
-  var newLinkMessage = "To get a new link, choose “Open in browser” in Marshal’s own window.";
+  // The key of this browser: it came with the first link, and with it the page
+  // asks for a fresh link by itself. Every tab of this address has it.
+  var againName = "marshal-board-again";
+  function againKey(set) {
+    try {
+      if (set) localStorage.setItem(againName, set);
+      else if (set === null) localStorage.removeItem(againName);
+      return localStorage.getItem(againName) || "";
+    } catch (e) { return ""; }
+  }
+  // openAgain trades the key for a link and goes there. When that is refused,
+  // only a new start of Marshal helps, and the page says so.
+  function openAgain() {
+    var button = $("console-again"), key = againKey();
+    button.disabled = true;
+    fetch("/api/again", { method: "POST", headers: { "Authorization": "Bearer " + key }, cache: "no-store", credentials: "omit" })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (r.ok && /^\/\?t=[\w-]+$/.test(d.link)) { location.replace(d.link + location.hash); return; }
+          // Another tab can have got a newer key meanwhile.
+          if (againKey() === key) againKey(null);
+          button.disabled = false;
+          disconnected("This page cannot be opened again.");
+        });
+      })
+      .catch(function () { button.disabled = false; disconnected("Marshal is not answering.", true); });
+  }
 
   function loseSession() {
     token = null;
@@ -38,7 +64,7 @@
     disposeConsoleArchitecture();
     cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
-    disconnected("This session has expired.");
+    disconnected("This page is signed out.");
   }
 
   // Marshal's clock counts down to a reset, also on a device whose own clock
@@ -66,7 +92,9 @@
     if (!linkSecret) { next(); return; }
     var opened = linkSecret;
     linkSecret = null;
-    fetch("/api/session", { method: "POST", headers: { "Authorization": "Bearer " + opened }, cache: "no-store", credentials: "omit" })
+    var headers = { "Authorization": "Bearer " + opened }, key = againKey();
+    if (key) headers["X-Marshal-Board-Key"] = key;
+    fetch("/api/session", { method: "POST", headers: headers, cache: "no-store", credentials: "omit" })
       .then(function (r) {
         return r.json().catch(function () { return null; }).then(function (d) { return { ok: r.ok, d: d || {} }; });
       })
@@ -74,12 +102,15 @@
         if (x.ok && x.d.session) {
           token = x.d.session;
           try { sessionStorage.setItem(tokenKey, token); } catch (e) { /* in memory only */ }
+          if (x.d.again) againKey(x.d.again);
           next();
           return;
         }
+        // The key that was sent is not good any more.
+        if (x.d.again === false && key && againKey() === key) againKey(null);
         disconnected(x.d.text || "This link could not be opened.");
       })
-      .catch(function () { disconnected("Marshal is not answering."); });
+      .catch(function () { disconnected("Marshal is not answering.", true); });
   }
 
 
@@ -1562,7 +1593,7 @@
   const settingUp = f => f?.decision?.kind === "adapter" && !f.decision.choices?.length;
   function consoleLead(f) {
     if (!f) return "Marshal Console";
-    if (!$("offline").hidden) return token || !lastOK ? "Showing the last known state." : "This link has expired.";
+    if (!$("offline").hidden) return token ? "Showing the last known state." : "This page is signed out.";
     var c = f.console || {}, state = String(f.top.state || "");
     var current = attentionModule?.attentionLead?.(f);
     if (current) return current;
@@ -2695,7 +2726,7 @@
       })
       .then(function (x) {
         var res = x.res, text = res.text || "";
-        if (x.code === 401) { feedback("bad", "Refused: this link has expired. " + newLinkMessage); return false; }
+        if (x.code === 401) { feedback("bad", "Refused: this page is signed out."); return false; }
         if (x.code === 409) {
           feedback("bad", text || "Refused: the page changed meanwhile. Look at it and choose again.", res.commandFailureSequence);
           return false;
@@ -2791,8 +2822,7 @@
   // The Console says a lost connection in one line and tries again by itself.
   // Only when that cannot help does it say what to do.
   function lostWords() {
-    if (!token) return lastOK ? newLinkMessage : offlineMessage;
-    if (!retrying) return offlineMessage;
+    if (!token || !retrying) return offlineMessage;
     return "Connection lost. " + (retryTimer !== null ? "Trying again in " + retrySeconds() + " s." : "Trying again…");
   }
 
@@ -2806,12 +2836,16 @@
     if (token && retryTimer !== null) connect();
   }
 
-  function disconnected(why) {
+  // Without a session there is one way back: the button, or a new start when
+  // this browser has no key or Marshal is gone.
+  function disconnected(why, gone) {
     if (!downAt) downAt = performance.now();
     var o = $("offline");
     o.hidden = false;
-    if (why.indexOf(newLinkMessage) === -1) why += " " + newLinkMessage;
-    offlineMessage = "Disconnected from Marshal. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
+    var canOpen = !token && !gone && !!againKey();
+    $("console-again").hidden = !canOpen;
+    if (!token) offlineMessage = why + (canOpen ? "" : " Start Marshal again in this folder.");
+    else offlineMessage = "Disconnected from Marshal. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
     if (retryTimer !== null) paintRetry();
     else o.textContent = offlineMessage;
     live("down");
@@ -2885,7 +2919,7 @@
   function connect() {
     cancelRetry();
     if (retrying && token) paintRetry();
-    if (!token) { disconnected("Open the link that Marshal gave you."); return; }
+    if (!token) { disconnected("This page is not signed in."); return; }
     live("wait");
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
     var watchdog = null, ended = false;
@@ -3021,6 +3055,7 @@
     document.addEventListener("visibilitychange", markAway);
     fadeNotices();
     $("console-retry-now").onclick = retryNow;
+    $("console-again").onclick = openAgain;
     setupFeedback();
     var runsButton = $("console-open-runs");
     runsButton?.addEventListener("click", function (event) {

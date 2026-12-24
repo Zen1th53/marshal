@@ -52,7 +52,7 @@ type File struct {
 // EventKind says what an Event is.
 type EventKind string
 
-// The six kinds of events.
+// The kinds of events. A reply ends with Finished, Failed or FailedWithButton.
 const (
 	TextPiece    EventKind = "text"     // Text is added to the reply
 	Thinking     EventKind = "thinking" // On, and Text when the engine tells its thoughts
@@ -60,6 +60,12 @@ const (
 	Asked        EventKind = "question" // Question
 	Finished     EventKind = "finished" // Facts; Stopped when the user stopped the reply
 	Failed       EventKind = "failed"   // Text
+
+	// Progress is a line about what has to be done before the reply can go on.
+	// Text takes the place of the line before; the line goes when the reply does.
+	Progress EventKind = "progress"
+	// FailedWithButton is Failed with one Button that helps.
+	FailedWithButton EventKind = "failed-button"
 )
 
 // Event is one event of a reply.
@@ -72,6 +78,14 @@ type Event struct {
 	Question     Question
 	Facts        Facts
 	Stopped      bool
+	Button       Button
+}
+
+// Button opens a Web address in a new tab. Without a title, or with an address
+// that is not http or https, it is not shown.
+type Button struct {
+	Title   string
+	Address string
 }
 
 // The states of an Activity.

@@ -41,7 +41,8 @@ type Server struct {
 	token   string               // the bearer of the open pages; empty after a link was used twice
 	revoked string               // the last bearer that was taken back
 	links   map[string]time.Time // unused one-time links and their end
-	spent   map[string]bool      // used links; true for the ones that gave out the present bearer
+	keys    map[string]bool      // one for each browser that opened a link; it opens the page again
+	spent   map[string]string    // used links and the key of the browser that used it; empty once that is signed out
 	streams map[chan struct{}]struct{}
 }
 
@@ -68,7 +69,7 @@ func Start(port int, site Site) (*Server, error) {
 	s := &Server{
 		site: site, files: files, port: taken, ctx: ctx, cancel: cancel, done: make(chan struct{}),
 		actKey: actKey, token: token,
-		links: map[string]time.Time{}, spent: map[string]bool{}, streams: map[chan struct{}]struct{}{},
+		links: map[string]time.Time{}, keys: map[string]bool{}, spent: map[string]string{}, streams: map[chan struct{}]struct{}{},
 	}
 	// No read or write timeout: the event stream is long-lived. The end of the
 	// base context ends every stream.
@@ -145,6 +146,12 @@ func (s *Server) Link() (string, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.offer(link)
+	return "http://127.0.0.1:" + s.port + "/?t=" + link, nil
+}
+
+// offer makes link good for one page. It needs mu.
+func (s *Server) offer(link string) {
 	now := time.Now()
 	var oldest string
 	for secret, end := range s.links {
@@ -158,7 +165,33 @@ func (s *Server) Link() (string, error) {
 		delete(s.links, oldest)
 	}
 	s.links[link] = now.Add(linkLifetime)
-	return "http://127.0.0.1:" + s.port + "/?t=" + link, nil
+}
+
+// serveAgain gives a fresh link to a browser that opened the page with a link
+// before. It shows this with the key it got then: being on this computer is not
+// enough, because so is every other program and user of it.
+func (s *Server) serveAgain(w http.ResponseWriter, q *http.Request) {
+	if !s.ownPage(q) {
+		refuse(w, http.StatusForbidden, "Actions are taken only from Marshal's own page.")
+		return
+	}
+	link, err := randomToken()
+	if err != nil {
+		refuse(w, http.StatusServiceUnavailable, "The page could not be opened again.")
+		return
+	}
+	s.mu.Lock()
+	known := s.keys[bearer(q)]
+	if known {
+		s.offer(link)
+	}
+	s.mu.Unlock()
+	if !known {
+		refuse(w, http.StatusUnauthorized, signedOutText)
+		return
+	}
+	// Without the host: the page may be open at localhost.
+	answer(w, http.StatusOK, map[string]string{"link": "/?t=" + link})
 }
 
 // authorized reports whether the request carries the bearer a page gets for its
@@ -172,20 +205,29 @@ func (s *Server) authorized(q *http.Request) bool {
 // unspent needs mu.
 func (s *Server) unspent(link string) bool { return time.Now().Before(s.links[link]) }
 
-// refusedLink needs mu. A link that is used a second time signs out the page it
-// opened: somebody else may have seen it.
-func (s *Server) refusedLink(link string) (used, revoked bool) {
-	current, used := s.spent[link]
-	if !current || s.token == "" {
+func (s *Server) good(link string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unspent(link)
+}
+
+// refusedLink needs mu. A link that is used a second time signs out every page,
+// and no browser can open the page again by itself: somebody else may have been
+// the first to use it. Only the browser that opened this very link is known by
+// its key, and nothing happens then.
+func (s *Server) refusedLink(link, key string) (used, revoked bool) {
+	opened, used := s.spent[link]
+	if opened == "" || equalSecret(opened, key) {
 		return used, false
 	}
 	s.revoked, s.token = s.token, ""
 	clear(s.links)
+	clear(s.keys)
 	for prior := range s.spent {
 		if len(s.spent) > maxLinks && prior != link {
 			delete(s.spent, prior)
 		} else {
-			s.spent[prior] = false
+			s.spent[prior] = ""
 		}
 	}
 	return true, true
@@ -199,14 +241,13 @@ func (s *Server) spend() {
 	s.Wake()
 }
 
+// What a page without a session says. The page itself adds the way back: its
+// button, or that Marshal has to be started again.
 const (
-	newLinkText   = "To get a new link, choose “Open in browser” in Marshal’s own window."
-	spentLinkText = "For safety the page opened with this link was signed out. " + newLinkText
-	goneLinkText  = "This link is no longer available. " + newLinkText
-	openLinkText  = "Open the link Marshal gave you. " + newLinkText
-	spentLinkHTML = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Disconnected from Marshal</title></head>
-<body><main><h1>Disconnected from Marshal</h1><p>%s</p></main></body></html>`
+	spentLinkText = "This link was used before, so the page it opened was signed out for safety."
+	ownLinkText   = "This link was already used."
+	goneLinkText  = "This link is used up or too old."
+	signedOutText = "This page is not signed in."
 )
 
 // sessionRequired sets the headers of a 401 and returns its text.
@@ -219,16 +260,20 @@ func (s *Server) sessionRequired(w http.ResponseWriter, q *http.Request) string 
 		w.Header().Set("X-Marshal-Board-Link-Reused", "1")
 		return spentLinkText
 	}
-	return openLinkText
+	return signedOutText
 }
 
-// serveSession trades a link for the bearer, once.
+// keyHeader carries the browser's key when a link is opened.
+const keyHeader = "X-Marshal-Board-Key"
+
+// serveSession trades a link for the bearer, once. With it comes the key that
+// opens the page again later; a browser that has one keeps it.
 func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	if !s.ownOrigin(q) {
 		refuse(w, http.StatusForbidden, "Open the page from its own link.")
 		return
 	}
-	link := bearer(q)
+	link, key := bearer(q), q.Header.Get(keyHeader)
 	if link == "" {
 		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 		return
@@ -237,54 +282,42 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	defer s.actMu.Unlock()
 	fresh, err := randomToken()
 	if err != nil {
-		refuse(w, http.StatusServiceUnavailable, "Could not open the page. Try the link again.")
+		refuse(w, http.StatusServiceUnavailable, "Could not open the page.")
+		return
+	}
+	freshKey, err := randomToken()
+	if err != nil {
+		refuse(w, http.StatusServiceUnavailable, "Could not open the page.")
 		return
 	}
 	s.mu.Lock()
 	if !s.unspent(link) {
-		used, revoked := s.refusedLink(link)
+		used, revoked := s.refusedLink(link, key)
+		again := s.keys[key]
 		s.mu.Unlock()
 		if revoked {
 			s.spend()
 		}
 		text, code := goneLinkText, "link-unavailable"
-		if used {
+		switch {
+		case revoked:
 			text, code = spentLinkText, "link-already-used"
+		case used:
+			text, code = ownLinkText, "link-already-used"
 		}
-		answer(w, http.StatusGone, map[string]string{"status": "refused", "code": code, "text": text})
+		answer(w, http.StatusGone, map[string]any{"status": "refused", "code": code, "text": text, "again": again})
 		return
 	}
 	if s.token == "" {
 		s.token = fresh
 	}
+	if !s.keys[key] {
+		key = freshKey
+		s.keys[key] = true
+	}
 	delete(s.links, link)
-	s.spent[link] = true
+	s.spent[link] = key
 	token := s.token
 	s.mu.Unlock()
-	answer(w, http.StatusOK, map[string]string{"session": token})
-}
-
-// refusedPage answers the page's address with a link that is not good any more,
-// and reports whether it did.
-func (s *Server) refusedPage(w http.ResponseWriter, link string) bool {
-	s.actMu.Lock()
-	defer s.actMu.Unlock()
-	s.mu.Lock()
-	if s.unspent(link) {
-		s.mu.Unlock()
-		return false
-	}
-	used, revoked := s.refusedLink(link)
-	s.mu.Unlock()
-	if revoked {
-		s.spend()
-	}
-	text := goneLinkText
-	if used {
-		text = spentLinkText
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusGone)
-	_, _ = fmt.Fprintf(w, spentLinkHTML, text)
-	return true
+	answer(w, http.StatusOK, map[string]string{"session": token, "again": key})
 }

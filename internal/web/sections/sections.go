@@ -37,6 +37,7 @@ type (
 	Model     = conversation.Model
 	Effort    = conversation.Effort
 	Project   = conversation.Project
+	Button    = conversation.Button
 )
 
 // The kinds of events.
@@ -47,6 +48,9 @@ const (
 	Asked        = conversation.Asked
 	Finished     = conversation.Finished
 	Failed       = conversation.Failed
+
+	Progress         = conversation.Progress
+	FailedWithButton = conversation.FailedWithButton
 )
 
 // The states of an Activity and of a kept Turn.

@@ -39,6 +39,21 @@ func (o *outside) needs() web.Needs {
 					out <- e
 				}
 				say(web.Event{Kind: web.Thinking, On: true})
+				if m.Text == "install" {
+					for _, line := range []string{"Installing what Codex needs…", "Almost there…"} {
+						say(web.Event{Kind: web.Progress, Text: line})
+						<-o.answered
+					}
+					say(web.Event{Kind: web.TextPiece, Text: "Ready."})
+					<-o.answered
+					say(web.Event{Kind: web.FailedWithButton, Text: "Codex needs Node.js.",
+						Button: web.Button{Title: "Get Node.js", Address: "https://nodejs.org/"}})
+					return
+				}
+				if m.Text == "bad button" {
+					say(web.Event{Kind: web.FailedWithButton, Text: "It failed.", Button: web.Button{Title: "Press", Address: "javascript:alert(1)"}})
+					return
+				}
 				if m.Text == "wait" {
 					select {
 					case <-o.stopped:
@@ -112,6 +127,7 @@ type page struct {
 	t      *testing.T
 	base   string // http://127.0.0.1:port
 	bearer string
+	key    string // of the browser
 	frames chan frame
 }
 
@@ -129,6 +145,8 @@ type frame struct {
 		Turns []struct {
 			ID, State, Prompt, Engine, Model, StartedAt, FinishedAt, Cut string
 			InputTokens, OutputTokens                                    int
+			Advice                                                       string
+			Button                                                       *struct{ Title, Address string }
 			Blocks                                                       []struct{ Kind, State, Text string }
 		}
 	}
@@ -148,6 +166,8 @@ type frame struct {
 
 type reply struct {
 	Status, Text, Current, Picture, Session string
+	Link                                    string
+	Again                                   any // the key, or whether the one that was sent is still good
 	Sessions                                []struct{ ID, Title, Excerpt string }
 	Place                                   struct{ Folder string }
 }
@@ -379,7 +399,8 @@ func TestOnlyItsOwnPage(t *testing.T) {
 			t.Errorf("%s: %d, not %d", name, code, c.want)
 		}
 	}
-	// A link used a second time signs out the page it opened.
+	// A link used a second time, and not by the browser that opened it, signs
+	// out the page it opened.
 	link, _ := w.Link()
 	_, secret, _ := strings.Cut(link, "/?t=")
 	second := &page{t: t, base: p.base, bearer: secret}
@@ -391,5 +412,138 @@ func TestOnlyItsOwnPage(t *testing.T) {
 	}
 	if code, _ := p.ask("GET", "/api/board", "", "", nil); code != 401 {
 		t.Fatalf("the page is still signed in: %d", code)
+	}
+}
+
+// TestOpenAgain plays browsers: each has a key, and one bearer or link at a time.
+func TestOpenAgain(t *testing.T) {
+	o := &outside{answered: make(chan string), stopped: make(chan string, 1), kept: map[string]string{}}
+	w, _ := open(t, o)
+	link := func() string {
+		address, err := w.Link()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, secret, _ := strings.Cut(address, "/?t=")
+		return secret
+	}
+	address, _ := w.Link()
+	base, _, _ := strings.Cut(address, "/?t=")
+	// spend opens the page with a link and keeps what the browser gets.
+	spend := func(b *page, secret string) (int, reply) {
+		b.bearer = secret
+		code, out := b.ask("POST", "/api/session", "", "", func(q *http.Request) { q.Header.Set("X-Marshal-Board-Key", b.key) })
+		if key, ok := out.Again.(string); ok {
+			b.key, b.bearer = key, out.Session
+		}
+		return code, out
+	}
+	again := func(key string, change func(*http.Request)) (int, reply) {
+		return (&page{t: t, base: base, bearer: key}).ask("POST", "/api/again", "", "", change)
+	}
+	signedIn := func(b *page) bool {
+		code, _ := b.ask("GET", "/api/board", "", "", nil)
+		return code == 200
+	}
+
+	mine, first := &page{t: t, base: base}, link()
+	if code, _ := spend(mine, first); code != 200 || mine.key == "" {
+		t.Fatalf("no key: %d", code)
+	}
+	bearer, key := mine.bearer, mine.key
+
+	// Only the key opens the page again, and only from Marshal's own page.
+	for name, c := range map[string]struct {
+		key    string
+		change func(*http.Request)
+		want   int
+	}{
+		"no key":         {"", nil, 401},
+		"another key":    {"x" + key[1:] + "x", nil, 401},
+		"the session":    {bearer, nil, 401},
+		"another origin": {key, func(q *http.Request) { q.Header.Set("Origin", "http://127.0.0.1:1") }, 403},
+		"another site":   {key, func(q *http.Request) { q.Header.Set("Sec-Fetch-Site", "cross-site") }, 403},
+		"another host":   {key, func(q *http.Request) { q.Host = "marshal.example" }, 421},
+	} {
+		if code, out := again(c.key, c.change); code != c.want || out.Link != "" {
+			t.Errorf("%s: %d %q, not %d", name, code, out.Link, c.want)
+		}
+	}
+
+	// The same browser opens its used link: nothing is signed out, and the key
+	// gives a link that opens a page.
+	if code, _ := mine.ask("GET", "/?t="+first, "", "", nil); code != 410 {
+		t.Fatalf("the page of a used link answered %d", code)
+	}
+	if code, out := spend(mine, first); code != 410 || out.Again != true {
+		t.Fatalf("its own used link: %d %+v", code, out)
+	}
+	mine.bearer = bearer
+	if !signedIn(mine) {
+		t.Fatal("its own used link signed the browser out")
+	}
+	code, out := again(key, nil)
+	fresh, ok := strings.CutPrefix(out.Link, "/?t=")
+	if code != 200 || !ok {
+		t.Fatalf("no fresh link: %d %+v", code, out)
+	}
+	if code, _ := spend(mine, fresh); code != 200 || !signedIn(mine) || mine.key != key {
+		t.Fatalf("the fresh link did not open the page: %d", code)
+	}
+
+	// Another browser was the first to use a link. The one it was meant for
+	// comes second, and has a good key of its own: everyone is signed out, no
+	// key is good any more, and a link that a key gave before is not either.
+	other, second := &page{t: t, base: base}, link()
+	spend(other, second)
+	_, early := again(other.key, nil)
+	if code, out := spend(mine, second); code != 410 || out.Again != false {
+		t.Fatalf("a link another browser used: %d %+v", code, out)
+	}
+	if signedIn(other) {
+		t.Fatal("the other browser is still signed in")
+	}
+	for _, k := range []string{other.key, mine.key} {
+		if code, _ := again(k, nil); code != 401 {
+			t.Fatalf("a key is good after the link was used twice: %d", code)
+		}
+	}
+	if code, _ := spend(other, strings.TrimPrefix(early.Link, "/?t=")); code != 410 {
+		t.Fatalf("a link from before is still good: %d", code)
+	}
+	// Marshal itself can always give a link.
+	if code, _ := spend(mine, link()); code != 200 || !signedIn(mine) {
+		t.Fatalf("a new link of Marshal answered %d", code)
+	}
+}
+
+func TestProgressAndButton(t *testing.T) {
+	o := &outside{answered: make(chan string), stopped: make(chan string, 1), kept: map[string]string{}}
+	_, p := open(t, o)
+	f := p.until("a frame", func(frame) bool { return true })
+	send := func(text string) {
+		t.Helper()
+		p.talk("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "send", "text": text})
+	}
+	send("install")
+	only := func(kind, text string) {
+		t.Helper()
+		p.until(text, func(f frame) bool {
+			return len(f.Thread.Turns) == 1 && len(f.Thread.Turns[0].Blocks) == 1 &&
+				f.Thread.Turns[0].Blocks[0].Kind == kind && f.Thread.Turns[0].Blocks[0].Text == text
+		})
+		o.answered <- ""
+	}
+	only("note", "Installing what Codex needs…")
+	only("note", "Almost there…")
+	only("text", "Ready.")
+	turn := p.until("the failure", func(f frame) bool { return f.Thread.Turns[0].State == "failed" }).Thread.Turns[0]
+	if turn.Advice != "Codex needs Node.js." || turn.Button == nil || turn.Button.Title != "Get Node.js" || turn.Button.Address != "https://nodejs.org/" {
+		t.Fatalf("not the failure with its button: %+v", turn)
+	}
+	send("bad button")
+	turn = p.until("the second failure", func(f frame) bool { return len(f.Thread.Turns) == 2 && f.Thread.Turns[1].State == "failed" }).Thread.Turns[1]
+	if turn.Advice != "It failed." || turn.Button != nil {
+		t.Fatalf("a button that opens no Web address is shown: %+v", turn)
 	}
 }

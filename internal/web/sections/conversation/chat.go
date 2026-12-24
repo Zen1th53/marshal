@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"io/fs"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -66,6 +67,7 @@ type turn struct {
 	model    string
 	state    string // running, streaming, complete, interrupted, failed
 	failure  string
+	button   Button // helps against the failure
 	cut      string // why an interrupted turn ended
 	started  time.Time
 	finished time.Time
@@ -77,7 +79,7 @@ type turn struct {
 
 type block struct {
 	id      string
-	kind    string // text, tool_use, note
+	kind    string // text, tool_use, note, progress
 	state   string
 	text    string
 	tool    string // what tells a tool apart
@@ -289,16 +291,26 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		if event.Text == "" {
 			return
 		}
+		r.dropProgress()
 		r.state = "streaming"
 		if n := len(r.blocks); n > 0 && r.blocks[n-1].kind == "text" {
 			r.blocks[n-1].text += event.Text
 			return
 		}
 		r.blocks = append(r.blocks, &block{id: c.number("part"), kind: "text", state: "streaming", text: event.Text})
+	case Progress:
+		if event.Text == "" {
+			return
+		}
+		r.settleText()
+		r.dropProgress()
+		r.blocks = append(r.blocks, &block{id: "progress", kind: "progress", state: "running", text: event.Text})
 	case ActivityStep:
+		r.dropProgress()
 		r.settleText()
 		r.step(event.Activity, c.number("part"), time.Now())
 	case Asked:
+		r.dropProgress()
 		r.settleText()
 		t.asked = &question{Question: event.Question, card: c.number("ask")}
 	case Finished:
@@ -314,10 +326,24 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			state = "interrupted"
 		}
 		c.finish(t, r, state)
-	case Failed:
+	case Failed, FailedWithButton:
 		r.failure = event.Text
+		if event.Kind == FailedWithButton && event.Button.opens() {
+			r.button = event.Button
+		}
 		c.finish(t, r, "failed")
 	}
+}
+
+// opens reports whether the page may offer the button.
+func (b Button) opens() bool {
+	at, err := url.Parse(b.Address)
+	return err == nil && (at.Scheme == "https" || at.Scheme == "http") && at.Host != "" && strings.TrimSpace(b.Title) != ""
+}
+
+// dropProgress takes the line away that is no longer true.
+func (r *turn) dropProgress() {
+	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.kind == "progress" })
 }
 
 func (r *turn) settleText() {
@@ -361,6 +387,7 @@ func (r *turn) step(a Activity, id string, now time.Time) {
 
 // finish needs mu.
 func (c *Chat) finish(t *talk, r *turn, state string) {
+	r.dropProgress()
 	r.settleText()
 	for _, b := range r.blocks {
 		if b.state == "running" {

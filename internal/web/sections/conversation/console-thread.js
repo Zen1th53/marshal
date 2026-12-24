@@ -323,6 +323,19 @@ function createConsoleThread() {
     }};
   }
 
+  // The one button that helps against a failure: it opens a Web address.
+  function help() {
+    const row = node("li", "ct-time ct-help");
+    const open = node("a", "ct-open");
+    open.target = "_blank";
+    open.rel = "noopener noreferrer";
+    row.append(open);
+    return {row, text: () => open.textContent, render(text, state, grows, address) {
+      label(open, text);
+      if (open.getAttribute("href") !== address) open.setAttribute("href", address);
+    }};
+  }
+
   // The line where another provider went on with the conversation.
   function divide() {
     const view = clock();
@@ -646,6 +659,10 @@ function createConsoleThread() {
         if (advice) {
           const key = JSON.stringify([turn.id, null, "cut"]);
           next.set(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});
+        }
+        if (turn.button) {
+          const key = JSON.stringify([turn.id, null, "help"]);
+          next.set(key, {view: rows.get(key) || help(), kind: "time", text: turn.button.title, state: "", data: turn.button.address});
         }
         const local = timing(turn, snapshot.resync);
         const time = turnsUI ? turnsUI.footer(turn, local, snapshot.resync) : local;
