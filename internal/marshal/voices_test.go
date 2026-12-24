@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -20,10 +21,11 @@ import (
 
 type duo struct {
 	*playedEngine
-	mu   sync.Mutex
-	all  []*duoSession
-	told []heardBy
-	gone string // an engine that is not on this computer after all
+	mu     sync.Mutex
+	all    []*duoSession
+	told   []heardBy
+	gone   string                         // an engine that is not on this computer after all
+	advice atomic.Pointer[engines.Advice] // what is told of Codex before it advises
 }
 
 type duoSession struct {
@@ -45,6 +47,9 @@ func (d *duo) Engines() []engines.Engine {
 	all := d.playedEngine.Engines()
 	for i := range all {
 		all[i].Found, all[i].SignIn, all[i].Modes = true, engines.SignedIn, duoModes("")
+		if a := d.advice.Load(); a != nil && all[i].Name == "codex" {
+			all[i].Advice = *a
+		}
 	}
 	return all
 }
@@ -106,7 +111,8 @@ func (d *duo) Answer(s engines.Session, _, choice string) *engines.Failure {
 func (d *duo) Functions(engines.Session) []engines.Function { return nil }
 
 // Send answers "<engine> says yes.", and does what the end of the message names: "wait"
-// goes on until it is stopped, "may I" asks first, and "codex fails" is only for that one.
+// goes on until it is stopped, "may I" asks first, and "codex fails", "codex waits" and
+// "codex may not", a step that needs a yes, are only for that one.
 func (d *duo) Send(_ context.Context, to engines.Session, m engines.Message) <-chan engines.Event {
 	s := d.of(to)
 	d.mu.Lock()
@@ -122,7 +128,7 @@ func (d *duo) Send(_ context.Context, to engines.Session, m engines.Message) <-c
 		}
 		out <- engines.Event{Kind: engines.KindText, Text: s.order.Engine + " says "}
 		switch {
-		case strings.HasSuffix(m.Text, "wait"):
+		case strings.HasSuffix(m.Text, "wait"), strings.HasSuffix(m.Text, s.order.Engine+" waits"):
 			<-s.stop
 			failed(engines.Failed{Text: "Stopped.", Stopped: true})
 			return
@@ -133,6 +139,15 @@ func (d *duo) Send(_ context.Context, to engines.Session, m engines.Message) <-c
 			out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "q-" + s.order.Engine, Text: "Change it, " + s.order.Engine + "?",
 				Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
 			out <- engines.Event{Kind: engines.KindText, Text: "after " + <-s.answers + " "}
+		case strings.HasSuffix(m.Text, s.order.Engine+" may not"):
+			step := engines.Activity{ID: "1", Title: "Change notes.txt", State: engines.Started}
+			out <- engines.Event{Kind: engines.KindActivity, Activity: step}
+			out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "q", Text: "Change it?",
+				Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
+			if <-s.answers == "n" {
+				step.State = engines.Broken
+			}
+			out <- engines.Event{Kind: engines.KindActivity, Activity: step}
 		case strings.HasSuffix(m.Text, "change it"):
 			out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: "1", Title: "Change notes.txt", State: engines.Done, Change: "- old line\n+ new line"}}
 		}
@@ -154,6 +169,18 @@ func (d *duo) last(t *testing.T, engine string) heardBy {
 	}
 	t.Fatalf("%s got nothing", engine)
 	return heardBy{}
+}
+
+// sessions are those that an engine has opened.
+func (d *duo) sessions(engine string) (all []*duoSession) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, s := range d.all {
+		if s.order.Engine == engine {
+			all = append(all, s)
+		}
+	}
+	return all
 }
 
 func (d *duo) count(engine string) (n int) {
@@ -180,6 +207,7 @@ type spoke struct {
 		Facts struct {
 			Who, Leads string
 			Model      struct{ Current string }
+			Adds       *struct{ Says string }
 			Second     *struct {
 				Provider string
 				Model    struct{ Current string }
@@ -198,7 +226,7 @@ type shownTurn struct {
 	Second    *shownTurn
 }
 
-type shownBlock struct{ ID, Kind, Text string }
+type shownBlock struct{ ID, Kind, State, Text string }
 
 func (s shownTurn) text() (all string) {
 	for _, b := range s.Blocks {
@@ -254,6 +282,12 @@ func TestTwoModelsAnswer(t *testing.T) {
 	lead, second := d.last(t, "claude"), d.last(t, "codex")
 	if lead.mode != "asks" || second.mode != "look" {
 		t.Fatalf("the lead works in %q, the second in %q", lead.mode, second.mode)
+	}
+	if o := second.order; !o.Advises || o.Mode != "look" || lead.order.Advises {
+		t.Fatalf("the second was not opened to advise: %+v", o)
+	}
+	if !strings.Contains(lead.text, "memory_remember") || strings.Contains(second.text, "memory_remember") {
+		t.Fatalf("not only the lead is told of the memory tools: %q", second.text)
 	}
 	names := func(o engines.Order) []string {
 		return convert(o.Tools, func(s engines.ToolServer) string { return s.Name })
@@ -576,7 +610,6 @@ func TestTerminalHearsOfMemories(t *testing.T) {
 		t.Fatalf("nothing waits: %+v %v %s", all, err, told.String())
 	}
 	p := visit(t, r)
-	p.do("memory", "reload", map[string]any{}) // the page itself looks only after a reply
 	f := p.until("the proposal", func(f frame) bool { return len(f.Places.Memory.Waiting) == 1 })
 	one := f.Places.Memory.Waiting[0]
 	p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})

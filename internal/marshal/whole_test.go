@@ -358,7 +358,7 @@ func TestSectionsAnswer(t *testing.T) {
 	for _, l := range lines {
 		texts = append(texts, l.Text)
 	}
-	if want := []string{"Index started.", "Index finished.", "A memory was kept.", "A memory was dropped."}; err != nil || !slices.Equal(texts, want) {
+	if want := []string{"Index started.", "Index finished.", "The memory “Tabs” was kept.", "The memory “Spaces” was dropped."}; err != nil || !slices.Equal(texts, want) {
 		t.Fatalf("not in the journal: %q %v", texts, err)
 	}
 	if r.needsOfInstall().ReportAddress != "" {

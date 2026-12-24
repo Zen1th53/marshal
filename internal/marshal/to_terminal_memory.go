@@ -26,9 +26,7 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 					})}
 			}), err
 		},
-		ChooseSeen: func(id, choice string, seen time.Time) error {
-			return r.noteChosen(choice, r.memory.ChooseSeen(id, choice, seen))
-		},
+		ChooseSeen: r.chooseMemory,
 		Search: func(text string) ([]terminal.Remembered, error) {
 			all, err := r.memory.Search(text)
 			return convert(all, toTerminalMemory), err
@@ -38,12 +36,12 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 			if err != nil {
 				return err
 			}
-			return r.chooseMemory(m.ID, "keep")
+			return r.chooseMemory(m.ID, "keep", time.Time{})
 		},
 		EditSeen: func(id, title, body, kind string, seen time.Time) error {
 			return r.memory.EditSeen(id, memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)}, seen)
 		},
-		Forget: func(id, why string, seen time.Time) error { return r.noteForgotten(r.memory.Forget(id, why, seen)) },
+		Forget: r.forgetMemory,
 		History: func(id string) ([]terminal.MemoryStep, error) {
 			all, err := r.memory.History(id)
 			return convert(all, func(s memory.Step) terminal.MemoryStep {

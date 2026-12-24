@@ -22,9 +22,7 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 					Choices: convert(c.Choices, func(o memory.Choice) web.MemoryChoice { return web.MemoryChoice(o) })}
 			}), err
 		},
-		ChooseSeen: func(id, choice string, seen time.Time) error {
-			return r.noteChosen(choice, r.memory.ChooseSeen(id, choice, seen))
-		},
+		ChooseSeen: r.chooseMemory,
 		Search: func(text string) ([]web.Memory, error) {
 			all, err := r.memory.Search(text)
 			return convert(all, toWebMemory), err
@@ -36,7 +34,7 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 		EditSeen: func(id, title, body, kind string, seen time.Time) error {
 			return r.memory.EditSeen(id, memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)}, seen)
 		},
-		Forget: func(id, why string, seen time.Time) error { return r.noteForgotten(r.memory.Forget(id, why, seen)) },
+		Forget: r.forgetMemory,
 		History: func(id string) ([]web.MemoryStep, error) {
 			all, err := r.memory.History(id)
 			return convert(all, func(s memory.Step) web.MemoryStep {

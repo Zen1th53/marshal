@@ -76,6 +76,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			SendNow: r.conversation.SendNow,
 		},
 		Two: &web.Two{
+			Advising: func(engine string) web.Advising { return web.Advising(r.advising(fromWebEngineID(engine))) },
 			Keep: func(id string, lead web.Voice, second *web.Voice) error {
 				return r.keepVoices(id, fromWebVoice(lead), fromWebSecond(second))
 			},
@@ -355,7 +356,7 @@ func toWebButton(b *conversation.Button) web.Button {
 }
 
 func toWebActivity(a conversation.Activity) web.Activity {
-	return web.Activity{ID: a.ID, Title: a.Title, State: toWebActivityState[a.State], Output: a.Output, Cut: a.Cut, Change: a.Change, Took: a.Took}
+	return web.Activity{ID: a.ID, Title: a.Title, State: toWebActivityState[a.State], Output: a.Output, Cut: a.Cut, Change: a.Change, Took: a.Took, Declined: a.Declined}
 }
 
 func toWebQuestion(q conversation.Question) web.Question {
@@ -383,7 +384,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 	if by, s := t.Second, t.SecondReply; by != nil && s != nil {
 		out.Second = &web.Turn{Engine: toWebEngineID(by.Engine), Model: by.Model, Effort: by.Effort,
 			Reply: toWebReply(s.Notes, s.Reply), State: toWebTurnState[s.State], Failure: s.Failure, Button: toWebButton(s.Button), SignIn: toWebSignIn(s.SignIn),
-			Missing: s.Missing, Steps: convert(s.Steps, toWebStep), Facts: toWebFacts(s.Facts), EndedByMarshal: s.EndedByMarshal}
+			Missing: s.Missing, Steps: convert(s.Steps, toWebStep), Facts: toWebFacts(s.Facts), CutOff: s.CutOff, EndedByMarshal: s.EndedByMarshal}
 	}
 	return out
 }

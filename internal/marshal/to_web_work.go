@@ -271,7 +271,7 @@ func toWebRun(k work.Run) web.Run {
 		Button: toWebWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
 		Review: toWebReview(k.Review), ReviewWhy: k.ReviewWhy, Check: toWebCheck(k.Check), Files: k.Files, Mode: web.WorkMode(k.Mode),
-		Empty: k.Empty, Next: k.Newer, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit),
+		Empty: k.Empty, Next: k.Newer, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit), AtLimit: k.Wants == work.WantsLimit,
 		Dropped: convert(k.Dropped, func(d work.Dropped) web.WorkDropped { return web.WorkDropped(d) }),
 	}
 }

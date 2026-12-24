@@ -2,6 +2,8 @@ package marshal
 
 import (
 	"context"
+	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -59,7 +61,7 @@ func (r *root) plan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
 }
 
 func (r *root) build(ctx context.Context, o work.BuildOrder) <-chan work.Event {
-	return noted(r, "build", "Build", "Build"+named(o.Task.Title), r.work.Build(ctx, o), endOfWork)
+	return noted(r, "build", "Build", "Build"+named(work.TitleOf(o.Task)), r.work.Build(ctx, o), endOfWork)
 }
 
 func (r *root) review(ctx context.Context, o work.ReviewOrder) <-chan work.Event {
@@ -101,7 +103,11 @@ func (r *root) noteOrdered(h work.Happening) {
 	if h.Text == "started" || h.Text == "finished" || h.Text == "stopped" {
 		how += "."
 	}
-	r.noteHere(kind, what+" "+how, what+named(h.Title)+" "+how)
+	short := how
+	if kind == "merge" && strings.HasPrefix(how, "failed") {
+		short = "failed." // the reason names files
+	}
+	r.noteHere(kind, what+" "+short, what+named(h.Title)+" "+how)
 }
 
 // check runs the tests of the project. That they finished does not say that they passed.
@@ -132,7 +138,7 @@ func (r *root) accept(ctx context.Context, run string) (work.Delivery, error) {
 	if d.Into != "" { // also with an error: then only the list of runs is behind
 		r.noteHere("merge", "The work of a build was merged.", "The work"+named(r.titleOf(run))+" was merged into "+d.Into+".")
 	} else if err != nil {
-		r.note("merge", "Merge failed: "+err.Error())
+		r.noteHere("merge", "Merge failed.", "Merge"+named(r.titleOf(run))+" failed: "+err.Error()) // it names files
 	}
 	return d, err
 }
@@ -142,7 +148,7 @@ func (r *root) decline(ctx context.Context, run string) (work.Delivery, error) {
 	if d.Branch != "" { // as above
 		r.noteHere("merge", "The work of a build was declined.", "The work"+named(r.titleOf(run))+" was declined.")
 	} else if err != nil {
-		r.note("merge", "Declining failed: "+err.Error())
+		r.noteHere("merge", "Declining failed.", "Declining"+named(r.titleOf(run))+" failed: "+err.Error())
 	}
 	return d, err
 }
@@ -179,21 +185,43 @@ func endOfMap(ctx context.Context, finished, failed bool, why string) string {
 	return ""
 }
 
-// chooseMemory carries out the click on a memory that waits.
-func (r *root) chooseMemory(id, choice string) error {
-	return r.noteChosen(choice, r.memory.Choose(id, choice))
+// chooseMemory carries out the click on a memory that waits, as the window saw it; without
+// a time as it is now.
+func (r *root) chooseMemory(id, choice string, seen time.Time) error {
+	return r.noteMemory(id, map[string]string{"keep": "kept", "drop": "dropped"}[choice], func() error { return r.memory.ChooseSeen(id, choice, seen) })
 }
 
-func (r *root) noteChosen(choice string, err error) error {
+func (r *root) forgetMemory(id, why string, seen time.Time) error {
+	return r.noteMemory(id, "forgotten", func() error { return r.memory.Forget(id, why, seen) })
+}
+
+// noteMemory does something with a memory. Its title is looked up before, because it can
+// be gone afterwards.
+func (r *root) noteMemory(id, how string, do func() error) error {
+	title := r.titleOfMemory(id)
+	err := do()
 	if err == nil {
-		r.note("memory", map[string]string{"keep": "A memory was kept.", "drop": "A memory was dropped."}[choice])
+		here := ""
+		if title != "" {
+			here = "The memory “" + title + "” was " + how + "."
+		}
+		r.noteHere("memory", "A memory was "+how+".", here)
 	}
 	return err
 }
 
-func (r *root) noteForgotten(err error) error {
-	if err == nil {
-		r.note("memory", "A memory was forgotten.")
+func (r *root) titleOfMemory(id string) string {
+	waiting, _ := r.memory.Waiting()
+	for _, c := range waiting {
+		if c.ID == id {
+			return c.Title
+		}
 	}
-	return err
+	kept, _ := r.memory.Search("")
+	for _, m := range kept {
+		if m.ID == id {
+			return m.Title
+		}
+	}
+	return ""
 }

@@ -22,11 +22,12 @@ func (r *root) needsOfConversation() conversation.Needs {
 			start := r.startOrLeading()
 			return conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort}
 		},
-		StartMode: r.startMode,
-		Titles:    r.titlesOf,
-		KnownFor:  r.known,
-		Work:      r.workNow,
-		TakeOver:  r.takeOver,
+		StartMode:      r.startMode,
+		Titles:         r.titlesOf,
+		KnownFor:       r.known,
+		KnownForSecond: r.knownForSecond,
+		Work:           r.workNow,
+		TakeOver:       r.takeOver,
 		Tell: func(sentence string) {
 			r.note("conversation", sentence)
 			r.before.tell(sentence)
@@ -60,7 +61,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 				Tools: r.chatTools(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake,
 			}
 			if c.Advises {
-				order.Tools = r.lookupTools()
+				order.Tools, order.Advises = r.lookupTools(), true
 			}
 			s, failure := r.openSession(ctx, order, true, say)
 			if failure != nil && failure.Gone { // the engine has forgotten it, so it is told again what was said
@@ -88,6 +89,10 @@ func (r *root) engineOfConversation() conversation.Engine {
 		Modes: func(s conversation.Session) conversation.Modes {
 			now := r.engines.Modes(s.(*talk).session)
 			return conversation.Modes{Now: now.Now, List: convert(now.List, func(m engines.Mode) conversation.Mode { return conversation.Mode(m) })}
+		},
+		Reads: func(engine string) conversation.Reading {
+			return conversation.Reading{Holds: r.adviceOf(engine).Sure,
+				Modes: convert(r.modesOf(engine).List, func(m engines.Mode) conversation.Mode { return conversation.Mode(m) })}
 		},
 		Notes: func(s conversation.Session) []string {
 			notes := slices.Clone(r.engines.Notes(s.(*talk).session))

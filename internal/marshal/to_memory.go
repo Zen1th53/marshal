@@ -70,10 +70,19 @@ func answerOf(t conversation.Turn) string {
 // remembered, and the last conversations without its own one. Nothing when the settings
 // say so.
 func (r *root) known(conversation, engine string) string {
+	return r.knownWith(r.memory.ForNewSession, conversation, engine)
+}
+
+// knownForSecond is known for the second of two models, which has no memory tools.
+func (r *root) knownForSecond(conversation, engine string) string {
+	return r.knownWith(r.memory.ForSecond, conversation, engine)
+}
+
+func (r *root) knownWith(remembered func(limit int) (string, error), conversation, engine string) string {
 	if now, _ := r.settings.Values(); !now.Memory {
 		return ""
 	}
-	kept, _ := r.memory.ForNewSession(knownMost) // both texts are good also with an error
+	kept, _ := remembered(knownMost) // both texts are good also with an error
 	last, _ := r.memory.LastConversations(conversation, engine, 4000)
 	return strings.TrimSpace(kept + "\n\n" + last)
 }

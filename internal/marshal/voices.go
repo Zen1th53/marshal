@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
+	"github.com/Zen1th53/marshal/internal/engines"
 )
 
 // Two models in one conversation, as both windows need it.
@@ -24,6 +25,25 @@ func (r *root) goesOn(id string) (conversation.Settings, bool) {
 	}
 	c, err := r.conversation.Open(id)
 	return c.GoesOn, err == nil && c.GoesOn.Engine != ""
+}
+
+// advising is what the user should know before an engine becomes the second, the same in
+// both windows. The engines branch knows best what an engine can do; an empty line of it
+// says that nothing has to be told.
+func (r *root) advising(engine string) conversation.Advising {
+	if a := r.adviceOf(engine); a != (engines.Advice{}) {
+		return conversation.Advising{Possible: a.Can, Text: a.Line}
+	}
+	return r.conversation.Advising(engine)
+}
+
+func (r *root) adviceOf(engine string) engines.Advice {
+	for _, e := range r.engines.Engines() {
+		if e.Name == engine {
+			return e.Advice
+		}
+	}
+	return engines.Advice{}
 }
 
 // asksBoth reports whether two models are to answer a message.

@@ -26,7 +26,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 	needs := terminal.Needs{
 		Send: func(ctx context.Context, m terminal.Message) <-chan terminal.Event {
 			said := fromTerminalMessage(m)
-			return relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), toTerminalEvent)
+			return telling(&r.moved, relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), toTerminalEvent))
 		},
 		ProgressInReply: true,
 		Follow: func(ctx context.Context, id string) (<-chan terminal.Event, bool) {
@@ -103,6 +103,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				return terminal.EngineFunction{Name: f.Name, About: f.About, Text: f.Text, More: f.Asks != ""}
 			}), nil
 		},
+		Changed: r.changed,
 		News: func(ctx context.Context) <-chan terminal.News {
 			return relayUntil(ctx, r.conversation.Watch(ctx), func(n conversation.News) terminal.News {
 				out := terminal.News{Conversation: n.Conversation, Kind: toTerminalNews[n.Kind], Permission: n.PermissionMode}
@@ -121,6 +122,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		LimitList:    r.limitsOfTerminal,
 		EngineStates: r.engineStates,
 		LookAtEngine: func(ctx context.Context, id string) (terminal.EngineState, error) {
+			defer r.moved.tell()
 			s, there := r.install.LookAtEngine(ctx, id)
 			if !there {
 				return terminal.EngineState{}, errors.New("There is no such engine.")
@@ -282,6 +284,8 @@ func (r *root) toTerminalEngine(o offer) terminal.Engine {
 		return terminal.Model{ID: m.ID, Name: m.Name, Stands: m.Runs, UsualEffort: m.UsualEffort,
 			Levels: convert(m.Efforts, func(e engines.Effort) terminal.Effort { return terminal.Effort{ID: e.ID, Name: e.Name} })}
 	})
+	advising := r.advising(o.engine.Name)
+	out.AsSecond, out.NotSecond = advising.Text, !advising.Possible
 	return out
 }
 
@@ -326,7 +330,7 @@ func toTerminalEvent(e conversation.Event) terminal.Event {
 		SignIn: (*terminal.SignInPlace)(e.SignIn), Second: e.Voice == conversation.SeatSecond}
 	switch e.Kind {
 	case conversation.ActivityStep:
-		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalState[e.Activity.State], e.Activity.Output
+		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalActivity(e.Activity), e.Activity.Output
 		out.Took, out.Change = e.Activity.Took, e.Activity.Change
 	case conversation.StepsTold:
 		out.Steps = convert(e.Steps, toTerminalStep)
@@ -392,7 +396,7 @@ func (r *root) toTerminalPast(t conversation.Turn) []terminal.Past {
 		past = append(past, reply)
 	}
 	if s := t.SecondReply; s != nil {
-		second := terminal.Past{Turn: t.ID, By: toTerminalSecond(t.Second), BySecond: true, CutOff: t.CutOff && s.CutOff, At: s.Facts.Sent.Add(s.Facts.Duration),
+		second := terminal.Past{Turn: t.ID, By: toTerminalSecond(t.Second), BySecond: true, CutOff: s.CutOff, At: s.Facts.Sent.Add(s.Facts.Duration),
 			Failure: s.Failure, Button: toTerminalButton(s.Button), SignIn: (*terminal.SignInPlace)(s.SignIn), Notes: s.Notes, Stopped: s.State == conversation.TurnStopped,
 			EndedByMarshal: s.EndedByMarshal, Pieces: convert(s.Reply, toTerminalPiece), Steps: convert(s.Steps, toTerminalStep)}
 		if s.State != conversation.TurnFailed {
@@ -403,10 +407,18 @@ func (r *root) toTerminalPast(t conversation.Turn) []terminal.Past {
 	return past
 }
 
+// toTerminalActivity tells a step that was refused from one that went wrong.
+func toTerminalActivity(a conversation.Activity) terminal.ActivityState {
+	if a.Declined {
+		return terminal.ActivityRefused
+	}
+	return toTerminalState[a.State]
+}
+
 func toTerminalPiece(p conversation.Part) terminal.PastPiece {
 	out := terminal.PastPiece{Text: p.Text, Thought: p.Thought}
 	if p.Activity != nil {
-		out.Activity = &terminal.PastActivity{Title: p.Activity.Title, State: toTerminalState[p.Activity.State], Output: p.Activity.Output, Change: p.Activity.Change, Took: p.Activity.Took}
+		out.Activity = &terminal.PastActivity{Title: p.Activity.Title, State: toTerminalActivity(*p.Activity), Output: p.Activity.Output, Change: p.Activity.Change, Took: p.Activity.Took}
 	}
 	if p.Added != nil {
 		out.Added = &terminal.Message{Text: p.Added.Text, Files: convert(p.Added.Files, toTerminalFile)}
