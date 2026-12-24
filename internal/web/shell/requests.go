@@ -1,0 +1,348 @@
+package shell
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	// SayMax is the longest message a pressed "say" takes, in characters. The
+	// page sends a longer one through the conversation's own requests.
+	SayMax = 2000
+
+	maxActBody     = 64 << 10
+	maxTalkBody    = 1 << 20
+	maxPictureBody = 10 << 20
+	maxStreams     = 16
+	frameEvery     = 250 * time.Millisecond
+	heartbeatEvery = 15 * time.Second
+	writeTimeout   = 10 * time.Second
+
+	policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
+		"frame-src http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+
+func answer(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func refuse(w http.ResponseWriter, status int, text string) {
+	answer(w, status, Reply{Status: "refused", Text: text})
+}
+
+func deny(w http.ResponseWriter, status int, text string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(text + "\n"))
+}
+
+func (s *Server) ownOrigin(q *http.Request) bool {
+	origin := q.Header.Get("Origin")
+	return origin == "http://127.0.0.1:"+s.port || origin == "http://localhost:"+s.port
+}
+
+func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("Content-Security-Policy", policy)
+	// A foreign name that leads here is not this page.
+	if q.Host != "127.0.0.1:"+s.port && q.Host != "localhost:"+s.port {
+		deny(w, http.StatusMisdirectedRequest, "Marshal answers only at 127.0.0.1:"+s.port+".")
+		return
+	}
+	var post func(http.ResponseWriter, *http.Request)
+	switch q.URL.Path {
+	case "/api/session":
+		post = s.serveSession
+	case "/api/act":
+		post = s.signedIn(s.serveAct)
+	case "/api/conversation", "/api/conversation/provider":
+		post = s.signedIn(s.serveTalk)
+	case "/api/conversation/picture":
+		post = s.signedIn(s.servePicture)
+	}
+	if post != nil {
+		if q.Method != http.MethodPost {
+			h.Set("Allow", http.MethodPost)
+			deny(w, http.StatusMethodNotAllowed, "This is sent with POST.")
+			return
+		}
+		post(w, q)
+		return
+	}
+	if q.Method != http.MethodGet {
+		h.Set("Allow", http.MethodGet)
+		deny(w, http.StatusMethodNotAllowed, "Only GET here.")
+		return
+	}
+	if link := q.URL.Query().Get("t"); q.URL.Path == "/" && link != "" && s.refusedPage(w, link) {
+		return
+	}
+	// The page itself holds nothing of the user, so it needs no session.
+	if f, ok := s.files[q.URL.Path]; ok {
+		h.Set("Content-Type", f.kind)
+		_, _ = w.Write(f.data)
+		return
+	}
+	if !strings.HasPrefix(q.URL.Path, "/api/") {
+		deny(w, http.StatusNotFound, "Not found.")
+		return
+	}
+	if !s.allowRead(w, q) {
+		return
+	}
+	switch q.URL.Path {
+	case "/api/events":
+		s.serveEvents(w, q)
+	case "/api/board":
+		body, err := s.frame()
+		if !s.allowRead(w, q) {
+			return
+		}
+		if err != nil {
+			deny(w, http.StatusServiceUnavailable, "The page could not be drawn.")
+			return
+		}
+		h.Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write(body)
+	default:
+		value, found := s.site.Read(q.URL.Path)
+		if !s.allowRead(w, q) {
+			return
+		}
+		switch {
+		case !found:
+			deny(w, http.StatusNotFound, "Not found.")
+		case value == nil:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			answer(w, http.StatusOK, value)
+		}
+	}
+}
+
+// allowRead is asked again after a slow read, before anything is told.
+func (s *Server) allowRead(w http.ResponseWriter, q *http.Request) bool {
+	if s.authorized(q) {
+		return true
+	}
+	deny(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+	return false
+}
+
+// signedIn lets a change through only from the page itself.
+func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, q *http.Request) {
+		if !s.authorized(q) {
+			refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+			return
+		}
+		if site := q.Header.Get("Sec-Fetch-Site"); !s.ownOrigin(q) || site != "" && site != "same-origin" {
+			refuse(w, http.StatusForbidden, "Actions are taken only from Marshal's own page.")
+			return
+		}
+		next(w, q)
+	}
+}
+
+// body reads a whole request body, or answers why not.
+func body(w http.ResponseWriter, q *http.Request, limit int64) ([]byte, bool) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, q.Body, limit))
+	if err == nil {
+		return data, true
+	}
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		refuse(w, http.StatusRequestEntityTooLarge, "This is too large.")
+	} else {
+		refuse(w, http.StatusBadRequest, "The request could not be read.")
+	}
+	return nil, false
+}
+
+func jsonBody(w http.ResponseWriter, q *http.Request, limit int64) ([]byte, bool) {
+	if kind, _, err := mime.ParseMediaType(q.Header.Get("Content-Type")); err != nil || kind != "application/json" {
+		refuse(w, http.StatusUnsupportedMediaType, "Send this as application/json.")
+		return nil, false
+	}
+	return body(w, q, limit)
+}
+
+// press is a pressed button as the page sends it.
+type press struct {
+	Action       string `json:"action"`
+	Card         string `json:"card"`
+	Token        string `json:"token"`
+	Text         string `json:"text"`
+	Choice       string `json:"choice"`
+	Value        string `json:"value"`
+	CardRevision string `json:"cardRevision"`
+	PlanDigest   string `json:"planDigest"`
+	Reason       string `json:"reason"`
+	Confirmed    bool   `json:"confirmed"`
+}
+
+func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
+	data, ok := jsonBody(w, q, maxActBody)
+	if !ok {
+		return
+	}
+	var p press
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil || dec.More() {
+		refuse(w, http.StatusBadRequest, "The action could not be read.")
+		return
+	}
+	action := p.Action
+	switch p.Action {
+	case "say":
+		if utf8.RuneCountInString(p.Text) > SayMax {
+			refuse(w, http.StatusRequestEntityTooLarge, "The message is too long: at most "+strconv.Itoa(SayMax)+" characters.")
+			return
+		}
+	case "decide":
+		action = "choice:" + p.Choice + "/" + p.Value
+	default:
+		refuse(w, http.StatusBadRequest, "The action could not be read.")
+		return
+	}
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	card := s.site.Card()
+	if !s.authorized(q) || p.Card != card || !hmac.Equal([]byte(p.Token), []byte(s.sign(card, action))) {
+		refuse(w, http.StatusConflict, "The page has changed since then. Look again and press once more.")
+		return
+	}
+	reply := s.site.Act(p.Action, card, p.Choice, p.Value, p.Text)
+	s.spend()
+	answer(w, http.StatusOK, reply)
+}
+
+// sign makes the token of one button. It holds for this card and until the next
+// accepted action.
+func (s *Server) sign(card, action string) string {
+	s.mu.Lock()
+	epoch := s.epoch
+	s.mu.Unlock()
+	mac := hmac.New(sha256.New, s.actKey)
+	fmt.Fprintf(mac, "%s\x00%d\x00%s", card, epoch, action)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Server) serveTalk(w http.ResponseWriter, q *http.Request) {
+	data, ok := jsonBody(w, q, maxTalkBody)
+	if !ok {
+		return
+	}
+	part := "conversation"
+	if q.URL.Path != "/api/conversation" {
+		part = "provider"
+	}
+	answer(w, http.StatusOK, s.site.Talk(part, data))
+}
+
+func (s *Server) servePicture(w http.ResponseWriter, q *http.Request) {
+	kind, _, err := mime.ParseMediaType(q.Header.Get("Content-Type"))
+	if err != nil || !strings.HasPrefix(kind, "image/") {
+		refuse(w, http.StatusUnsupportedMediaType, "This is not a picture.")
+		return
+	}
+	data, ok := body(w, q, maxPictureBody)
+	if !ok {
+		return
+	}
+	answer(w, http.StatusOK, s.site.Picture(kind, q.URL.Query().Get("name"), data))
+}
+
+func (s *Server) frame() ([]byte, error) { return json.Marshal(s.site.Frame(s.sign)) }
+
+func (s *Server) subscribe() (chan struct{}, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.streams) >= maxStreams {
+		return nil, false
+	}
+	ch := make(chan struct{}, 1)
+	s.streams[ch] = struct{}{}
+	return ch, true
+}
+
+// serveEvents sends the frame now and after every change, at most four times a
+// second.
+func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
+	ch, ok := s.subscribe()
+	if !ok {
+		deny(w, http.StatusServiceUnavailable, "Too many pages of Marshal are open.")
+		return
+	}
+	defer func() {
+		s.mu.Lock()
+		delete(s.streams, ch)
+		s.mu.Unlock()
+	}()
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Connection", "keep-alive")
+	out := http.NewResponseController(w)
+	// Access can be taken back while the stream is open.
+	write := func(text string) bool {
+		if !s.authorized(q) {
+			return false
+		}
+		_ = out.SetWriteDeadline(time.Now().Add(writeTimeout))
+		defer func() { _ = out.SetWriteDeadline(time.Time{}) }()
+		if _, err := io.WriteString(w, text); err != nil {
+			return false
+		}
+		return out.Flush() == nil
+	}
+	if !write("retry: 2000\n\n") {
+		return
+	}
+	beat := time.NewTicker(heartbeatEvery)
+	defer beat.Stop()
+	for seq := 1; ; seq++ {
+		data, err := s.frame()
+		if err != nil || !write(fmt.Sprintf("id: %d\nevent: board\ndata: %s\n\n", seq, data)) {
+			return
+		}
+		rest := time.NewTimer(frameEvery)
+		select {
+		case <-q.Context().Done():
+			rest.Stop()
+			return
+		case <-rest.C:
+		}
+		for waiting := true; waiting; {
+			select {
+			case <-q.Context().Done():
+				return
+			case <-beat.C:
+				if !write(": heartbeat\n\n") {
+					return
+				}
+			case <-ch:
+				waiting = false
+			}
+		}
+	}
+}

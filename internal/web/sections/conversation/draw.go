@@ -1,0 +1,175 @@
+package conversation
+
+import (
+	"strconv"
+	"time"
+)
+
+type fields = map[string]any
+
+// Card names what the buttons on the page belong to: the question, or the page.
+func (c *Chat) Card() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.card()
+}
+
+func (c *Chat) card() string {
+	if asked := c.open.asked; asked != nil {
+		return asked.card
+	}
+	return "page"
+}
+
+// Draw returns the parts of the frame that belong to the conversation.
+func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[string]any {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := c.open
+	e := c.engineOf(t)
+	m := modelOf(e, t.model)
+	effort := effortOf(m, t.effort)
+	r := t.running()
+
+	card := c.card()
+	tokens := fields{"say": sign(card, "say")}
+	run, attention, state := "ready", fields(nil), "READY"
+	var decision any
+	inbox := fields{"count": 0, "lines": []string{}, "next": ""}
+	work, fromYou := "none running", "nothing"
+	if r != nil {
+		run, state = "working", "WORKING"
+	}
+	if t.asked != nil {
+		title := "Marshal asks · " + t.asked.Text
+		run, state, fromYou = "needs-you", "YOUR TURN", title
+		attention = fields{"kind": "decision", "remaining": 0}
+		inbox = fields{"count": 1, "lines": []string{title}, "next": title}
+		actions, choices := []fields{}, []fields{}
+		for i, choice := range t.asked.Choices {
+			key, value := strconv.Itoa(i+1), "ask:"+strconv.Itoa(i)
+			actions = append(actions, fields{"key": key, "label": choice.Label})
+			choices = append(choices, fields{"id": "card.choose", "value": value, "key": key, "label": choice.Label, "local": false})
+			tokens["choice:card.choose/"+value] = sign(card, "choice:card.choose/"+value)
+		}
+		decision = fields{
+			"kind": "ask", "title": title, "summary": "One press sends your answer.", "nodes": []any{},
+			"lines":   []fields{{"text": t.asked.Text}},
+			"actions": actions, "links": []any{}, "revision": card, "choices": choices,
+		}
+	}
+
+	facts := fields{
+		"generation": 1, "provider": e.ID,
+		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
+		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": effortOptions(m)},
+		"can":   fields{"stop": true, "steer": false, "pictures": true},
+	}
+	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil, "chatBound": true}
+	if t.size > 0 {
+		facts["context"] = fields{"used": t.used, "size": t.size}
+		marshal["contextUsed"], marshal["contextWindow"] = t.used, t.size
+	}
+	if r != nil {
+		facts["turn"] = fields{"id": r.id, "state": "running", "startedAt": stamp(r.started)}
+	}
+	engines := fields{}
+	for _, other := range c.engines {
+		first := modelOf(other, "")
+		engines[other.ID] = fields{
+			"model": fields{"options": modelOptions(other)},
+			"level": fields{"options": effortOptions(first)},
+		}
+	}
+	from := max(0, len(t.turns)-turnsShown)
+	thread := fields{"available": true, "resync": false, "truncated": false, "turns": drawTurns(t.turns[from:])}
+	if len(t.turns) == 0 && c.trouble != "" {
+		thread["note"] = c.trouble
+	}
+	console := fields{"mode": "manual", "run": run, "status": fields{}}
+	if attention != nil {
+		console["attention"] = attention
+	}
+	return fields{
+		"act":          fields{"card": card, "tokens": tokens, "sayMax": sayMax},
+		"top":          fields{"workMode": "manual", "project": c.project.Name, "run": "", "state": state},
+		"console":      console,
+		"nowLine":      fields{"marshal": e.ID, "work": work, "fromYou": fromYou, "fromYouOK": t.asked == nil},
+		"thread":       thread,
+		"conversation": fields{"id": t.page, "oldest": from + 1, "queue": []any{}, "facts": facts},
+		"marshal":      marshal,
+		"engines":      engines,
+		"decision":     decision,
+		"inbox":        inbox,
+		"folder":       c.project.Folder,
+	}
+}
+
+func chosenBy(user bool) string {
+	if user {
+		return "owner"
+	}
+	return "default"
+}
+
+func modelOptions(e Engine) []fields {
+	out := []fields{}
+	for _, m := range e.Models {
+		out = append(out, fields{"id": m.ID, "name": m.Name, "meaning": m.Meaning})
+	}
+	return out
+}
+
+func effortOptions(m Model) []fields {
+	out := []fields{}
+	for _, e := range m.Efforts {
+		out = append(out, fields{"id": e.ID, "name": e.Name, "meaning": ""})
+	}
+	return out
+}
+
+func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
+
+func drawTurns(turns []*turn) []map[string]any {
+	out := []map[string]any{}
+	for _, r := range turns {
+		blocks := []fields{}
+		for _, b := range r.blocks {
+			at := fields{"id": b.id, "kind": b.kind, "state": b.state, "text": b.text}
+			if !b.started.IsZero() {
+				at["at"] = stamp(b.started)
+				if b.state != "running" {
+					at["tookMs"] = b.took.Milliseconds()
+				}
+			}
+			blocks = append(blocks, at)
+		}
+		t := fields{"id": r.id, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
+		if r.facts.Engine != "" {
+			t["engine"] = r.facts.Engine
+		}
+		if r.facts.Model != "" {
+			t["model"] = r.facts.Model
+		}
+		if !r.started.IsZero() {
+			t["startedAt"] = stamp(r.started)
+		}
+		if !r.finished.IsZero() {
+			t["finishedAt"] = stamp(r.finished)
+		}
+		if r.facts.TokensIn > 0 {
+			t["inputTokens"] = r.facts.TokensIn
+		}
+		if r.facts.TokensOut > 0 {
+			t["outputTokens"] = r.facts.TokensOut
+		}
+		if r.cut != "" {
+			t["cut"] = r.cut
+		}
+		if r.state == "failed" {
+			t["advice"] = r.failure
+		}
+		out = append(out, t)
+	}
+	return out
+}

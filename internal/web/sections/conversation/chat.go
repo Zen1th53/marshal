@@ -1,0 +1,499 @@
+package conversation
+
+import (
+	"context"
+	"embed"
+	"io/fs"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed *.js *.css
+var files embed.FS
+
+// Files are the page files of this node.
+func Files() fs.FS { return files }
+
+// Chat is what the page knows of the conversations: the one that is open, and
+// those whose reply is still on its way. It keeps nothing itself.
+type Chat struct {
+	needs   Needs
+	changed func()
+	ctx     context.Context
+	end     context.CancelFunc
+	running sync.WaitGroup
+
+	mu       sync.Mutex
+	open     *talk
+	replying map[*talk]bool
+	next     int // numbers what the page has to tell apart
+	engines  []Engine
+	trouble  string // why no engine is known
+	looking  bool
+	project  Project
+	folder   string // where the pictures of messages wait
+	pictures map[string]File
+	answers  map[string]*settled
+	order    []string
+}
+
+// talk is one conversation in the page. Its page id stays the same from the
+// first word on; the kept one is known only when the reply begins.
+type talk struct {
+	page                  string
+	kept                  string
+	engine, model, effort string
+	chosen                bool // the user picked the model
+	leveled               bool // the user picked the effort
+	turns                 []*turn
+	used, size            int
+	asked                 *question
+}
+
+type question struct {
+	Question
+	card string
+}
+
+type turn struct {
+	id       string
+	prompt   string
+	engine   string
+	model    string
+	state    string // running, streaming, complete, interrupted, failed
+	failure  string
+	cut      string // why an interrupted turn ended
+	started  time.Time
+	finished time.Time
+	facts    Facts
+	blocks   []*block
+	cancel   context.CancelFunc
+	stopping bool
+}
+
+type block struct {
+	id      string
+	kind    string // text, tool_use, note
+	state   string
+	text    string
+	tool    string // what tells a tool apart
+	started time.Time
+	took    time.Duration
+}
+
+// New begins with an empty conversation.
+func New(needs Needs) *Chat {
+	ctx, end := context.WithCancel(context.Background())
+	c := &Chat{needs: needs, ctx: ctx, end: end,
+		replying: map[*talk]bool{}, pictures: map[string]File{}, answers: map[string]*settled{}}
+	c.open = c.fresh()
+	return c
+}
+
+// Begin asks for the project and the engines, before any page is open. changed
+// is called whenever there is something new to draw.
+func (c *Chat) Begin(changed func()) {
+	c.changed = changed
+	if project, err := c.needs.Project(); err == nil {
+		c.project = project
+	}
+	c.look()
+}
+
+// Close stops every reply and waits for its end.
+func (c *Chat) Close() {
+	c.end()
+	c.running.Wait()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.folder != "" {
+		_ = os.RemoveAll(c.folder)
+		c.folder = ""
+	}
+}
+
+func (c *Chat) number(of string) string {
+	c.next++
+	return of + "-" + strconv.Itoa(c.next)
+}
+
+// fresh is a conversation without a word. It goes on with the engine and the
+// model of the one before it.
+func (c *Chat) fresh() *talk {
+	t := &talk{page: c.number("chat")}
+	if c.open != nil {
+		t.engine, t.model, t.effort = c.open.engine, c.open.model, c.open.effort
+		t.chosen, t.leveled = c.open.chosen, c.open.leveled
+	}
+	return t
+}
+
+// look asks for the engines beside the page, which can take a while.
+func (c *Chat) look() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.looking || c.ctx.Err() != nil {
+		return
+	}
+	c.looking = true
+	c.running.Add(1)
+	go func() {
+		defer c.running.Done()
+		engines, err := c.needs.Engines(c.ctx)
+		c.mu.Lock()
+		c.looking = false
+		c.trouble = ""
+		if err == nil {
+			c.engines = engines
+		} else if len(c.engines) == 0 {
+			c.trouble = err.Error()
+		}
+		c.mu.Unlock()
+		c.changed()
+	}()
+}
+
+// The engine, the model and the effort a message of t goes out with. Until the
+// user picks, the first engine leads, and it uses its own defaults.
+
+func (c *Chat) engineOf(t *talk) Engine {
+	for _, e := range c.engines {
+		if e.ID == t.engine {
+			return e
+		}
+	}
+	if t.engine != "" {
+		return Engine{ID: t.engine}
+	}
+	if len(c.engines) > 0 {
+		return c.engines[0]
+	}
+	return Engine{}
+}
+
+func modelOf(e Engine, id string) Model {
+	if id == "" {
+		id = e.Model
+	}
+	for _, m := range e.Models {
+		if m.ID == id {
+			return m
+		}
+	}
+	return Model{ID: id}
+}
+
+func effortOf(m Model, id string) string {
+	for _, e := range m.Efforts {
+		if e.ID == id {
+			return id
+		}
+	}
+	return m.Effort
+}
+
+func (t *talk) running() *turn {
+	if len(t.turns) == 0 {
+		return nil
+	}
+	last := t.turns[len(t.turns)-1]
+	if last.state != "running" && last.state != "streaming" {
+		return nil
+	}
+	return last
+}
+
+// send lets a message go. The returned text says why it did not.
+func (c *Chat) send(t *talk, text string, attached []File) string {
+	if strings.TrimSpace(text) == "" && len(attached) == 0 {
+		return "Write a message first."
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ctx.Err() != nil {
+		return "Marshal is closing."
+	}
+	if t.asked != nil {
+		return "Answer the question first, or stop the reply."
+	}
+	if t.running() != nil {
+		return "The reply is not finished yet. Wait for its end or stop it, then send this."
+	}
+	e := c.engineOf(t)
+	message := Message{Conversation: t.kept, Text: text, Files: attached, Engine: e.ID, Model: t.model}
+	if t.leveled {
+		message.Effort = effortOf(modelOf(e, t.model), t.effort)
+	}
+	ctx, cancel := context.WithCancel(c.ctx)
+	now := time.Now()
+	r := &turn{id: c.number("turn"), prompt: text, engine: e.ID, model: modelOf(e, t.model).ID,
+		state: "running", started: now, cancel: cancel, blocks: attachedNote(attached)}
+	t.turns = append(t.turns, r)
+	c.replying[t] = true
+	c.running.Add(1)
+	go c.follow(ctx, t, r, message)
+	c.changed()
+	return ""
+}
+
+// attachedNote names the files that went with a message.
+func attachedNote(attached []File) []*block {
+	if len(attached) == 0 {
+		return nil
+	}
+	names := make([]string, len(attached))
+	for i, f := range attached {
+		names[i] = f.Name
+	}
+	return []*block{{id: "files", kind: "note", state: "complete", text: "Sent with it: " + strings.Join(names, ", ")}}
+}
+
+// follow reads a reply to its end, whatever page is open meanwhile.
+func (c *Chat) follow(ctx context.Context, t *talk, r *turn, message Message) {
+	defer c.running.Done()
+	defer r.cancel()
+	for event := range c.needs.Send(ctx, message) {
+		c.mu.Lock()
+		if event.Conversation != "" {
+			t.kept = event.Conversation
+		}
+		c.take(t, r, event)
+		c.mu.Unlock()
+		c.changed()
+	}
+	c.mu.Lock()
+	if r.finished.IsZero() {
+		if r.stopping || ctx.Err() != nil {
+			c.finish(t, r, "interrupted")
+		} else {
+			r.failure = "The reply ended before it was done."
+			c.finish(t, r, "failed")
+		}
+	}
+	delete(c.replying, t)
+	c.mu.Unlock()
+	c.changed()
+}
+
+// take adds one event to the turn. It needs mu.
+func (c *Chat) take(t *talk, r *turn, event Event) {
+	if !r.finished.IsZero() {
+		return
+	}
+	switch event.Kind {
+	case TextPiece:
+		if event.Text == "" {
+			return
+		}
+		r.state = "streaming"
+		if n := len(r.blocks); n > 0 && r.blocks[n-1].kind == "text" {
+			r.blocks[n-1].text += event.Text
+			return
+		}
+		r.blocks = append(r.blocks, &block{id: c.number("part"), kind: "text", state: "streaming", text: event.Text})
+	case ActivityStep:
+		r.settleText()
+		r.step(event.Activity, c.number("part"), time.Now())
+	case Asked:
+		r.settleText()
+		t.asked = &question{Question: event.Question, card: c.number("ask")}
+	case Finished:
+		r.facts = event.Facts
+		if !event.Facts.Sent.IsZero() {
+			r.started = event.Facts.Sent
+		}
+		if event.Facts.ContextSize > 0 {
+			t.used, t.size = event.Facts.ContextUsed, event.Facts.ContextSize
+		}
+		state := "complete"
+		if event.Stopped {
+			state = "interrupted"
+		}
+		c.finish(t, r, state)
+	case Failed:
+		r.failure = event.Text
+		c.finish(t, r, "failed")
+	}
+}
+
+func (r *turn) settleText() {
+	for _, b := range r.blocks {
+		if b.kind == "text" {
+			b.state = "complete"
+		}
+	}
+}
+
+func (r *turn) step(a Activity, id string, now time.Time) {
+	key := a.ID
+	if key == "" {
+		key = a.Title
+	}
+	var at *block
+	for _, b := range r.blocks {
+		if b.kind == "tool_use" && b.tool == key && (a.ID != "" || b.state == "running") {
+			at = b
+		}
+	}
+	if at == nil {
+		at = &block{id: id, kind: "tool_use", tool: key, state: "running", started: now}
+		r.blocks = append(r.blocks, at)
+	}
+	if a.Title != "" {
+		at.text = a.Title
+	}
+	switch a.State {
+	case ActivityDone:
+		at.state = "complete"
+	case ActivityFailed:
+		at.state = "failed"
+	default:
+		return
+	}
+	if !at.started.IsZero() {
+		at.took = now.Sub(at.started)
+	}
+}
+
+// finish needs mu.
+func (c *Chat) finish(t *talk, r *turn, state string) {
+	r.settleText()
+	for _, b := range r.blocks {
+		if b.state == "running" {
+			b.state = "interrupted"
+		}
+	}
+	r.state = state
+	if state == "interrupted" {
+		r.cut = "Stopped by you"
+	}
+	r.finished = time.Now()
+	if r.facts.Duration > 0 {
+		r.finished = r.started.Add(r.facts.Duration)
+	}
+	t.asked = nil
+}
+
+// answer passes a pressed choice on. The returned text says why it did not.
+func (c *Chat) answer(card, value string) string {
+	c.mu.Lock()
+	t := c.open
+	asked := t.asked
+	at, err := strconv.Atoi(strings.TrimPrefix(value, "ask:"))
+	if asked == nil || asked.card != card || err != nil || at < 0 || at >= len(asked.Choices) {
+		c.mu.Unlock()
+		return "This question is already settled."
+	}
+	choice := asked.Choices[at]
+	kept := t.kept
+	r := t.running()
+	c.mu.Unlock()
+	if err := c.needs.Answer(kept, asked.ID, choice.ID); err != nil {
+		return err.Error()
+	}
+	c.mu.Lock()
+	if t.asked == asked {
+		t.asked = nil
+	}
+	if r != nil {
+		r.blocks = append(r.blocks, &block{id: c.number("part"), kind: "note", state: "complete", text: answered(asked.Question, choice)})
+	}
+	c.mu.Unlock()
+	c.changed()
+	return ""
+}
+
+func answered(q Question, choice Choice) string { return q.Text + " · " + choice.Label }
+
+// stop ends the running reply of t.
+func (c *Chat) stop(t *talk) string {
+	c.mu.Lock()
+	r, kept := t.running(), t.kept
+	if r == nil {
+		c.mu.Unlock()
+		return "The reply has already ended."
+	}
+	r.stopping = true
+	c.mu.Unlock()
+	if kept == "" {
+		r.cancel()
+	} else {
+		c.needs.Stop(kept)
+	}
+	return ""
+}
+
+// resume opens a kept conversation. One whose reply is on its way is still here.
+func (c *Chat) resume(id string) string {
+	c.mu.Lock()
+	for t := range c.replying {
+		if t.kept == id || t.page == id {
+			c.open = t
+			c.mu.Unlock()
+			c.changed()
+			return ""
+		}
+	}
+	c.mu.Unlock()
+	kept, err := c.needs.Open(id)
+	if err != nil {
+		return err.Error()
+	}
+	c.mu.Lock()
+	t := c.fresh()
+	t.kept = id
+	for _, k := range kept {
+		t.turns = append(t.turns, c.keptTurn(k))
+		t.engine, t.model, t.effort = k.Engine, k.Model, k.Effort
+		t.chosen, t.leveled = k.Model != "", k.Effort != ""
+		if k.Facts.ContextSize > 0 {
+			t.used, t.size = k.Facts.ContextUsed, k.Facts.ContextSize
+		}
+	}
+	c.open = t
+	c.mu.Unlock()
+	c.changed()
+	return ""
+}
+
+func (c *Chat) keptTurn(k Turn) *turn {
+	r := &turn{id: c.number("turn"), prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
+		failure: k.Failure, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files)}
+	if !k.Facts.Sent.IsZero() {
+		r.finished = k.Facts.Sent.Add(k.Facts.Duration)
+	}
+	switch k.State {
+	case TurnStopped:
+		r.state, r.cut = "interrupted", "Stopped by you"
+	case TurnRunning:
+		r.state, r.cut = "interrupted", "Cut off before its end"
+	case TurnFailed:
+		r.state = "failed"
+	}
+	for _, p := range k.Reply {
+		b := &block{id: c.number("part"), state: "complete"}
+		switch {
+		case p.Activity != nil:
+			b.kind, b.text = "tool_use", p.Activity.Title
+			if p.Activity.State == ActivityFailed {
+				b.state = "failed"
+			} else if p.Activity.State == ActivityStarted {
+				b.state = "interrupted"
+			}
+		case p.Question != nil:
+			b.kind, b.text = "note", p.Question.Text
+			for _, choice := range p.Question.Choices {
+				if choice.ID == p.Question.Answer {
+					b.text = answered(*p.Question, choice)
+				}
+			}
+		default:
+			b.kind, b.text = "text", p.Text
+		}
+		r.blocks = append(r.blocks, b)
+	}
+	return r
+}
