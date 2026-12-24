@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
@@ -83,6 +84,9 @@ const (
 	// hitPaletteRow is a visible row of the command palette (palette.go):
 	// its id is the row's index in cp.filtered.
 	hitPaletteRow boardHitKind = "palette"
+	// hitKey is the general one: a painted place that stands for a key. A click
+	// sends that key to the handler the key has (keyHit, pressKeyHit).
+	hitKey boardHitKind = "key"
 )
 
 // boardHit is one clickable region of the last Board paint: frame row and
@@ -95,6 +99,18 @@ type boardHit struct {
 	kind        boardHitKind
 	id          string // task id, lane worker, chip name, inbox request key
 	action      rune   // inbox: the key the button stands for, 0 for the row
+
+	// hitKey only. key is what a click sends, and to is the handler that takes
+	// it; without one the key goes the way of a pressed key. The painter records
+	// the place only while that key would be taken, and to checks once more that
+	// what it answers is still open. id names the question and the answer: a
+	// place counts once it was on screen for a moment, so that the second click
+	// of a double-click answers nothing. free is for a place that decides
+	// nothing, such as a page or a file: it takes a click at once.
+	key   KeyEvent
+	to    func(context.Context, KeyEvent)
+	free  bool
+	since time.Time
 }
 
 // boardHitMap holds the regions of the frame on screen. The paint replaces
@@ -106,8 +122,35 @@ type boardHitMap struct {
 
 func (m *boardHitMap) set(hits []boardHit) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	for i := range hits {
+		switch h := &hits[i]; {
+		case h.kind == hitKey && !h.free:
+			h.since = m.shownSince(*h, now, now)
+		case h.kind == hitConsoleAnswer:
+			// The card itself has waited (consoleAttention.drawnAt).
+			h.since = m.shownSince(*h, time.Time{}, now)
+		}
+	}
 	m.hits = hits
-	m.mu.Unlock()
+}
+
+// shownSince is when h came on screen, first if this is its first frame. It
+// begins again when h takes the place of another answer or word.
+func (m *boardHitMap) shownSince(h boardHit, first, now time.Time) time.Time {
+	since := first
+	for _, old := range m.hits {
+		if old.kind != hitKey && old.kind != hitConsoleAnswer {
+			continue
+		}
+		if old.kind == h.kind && old.id == h.id && old.action == h.action {
+			since = old.since
+		} else if old.row == h.row && old.x0 < h.x1 && h.x0 < old.x1 {
+			return now
+		}
+	}
+	return since
 }
 
 // at is the region under the cell; a button wins over the row it sits on.
@@ -118,7 +161,7 @@ func (m *boardHitMap) at(row, col int) (boardHit, bool) {
 	ok := false
 	for _, h := range m.hits {
 		if h.row == row && col >= h.x0 && col < h.x1 {
-			if !ok || h.action != 0 {
+			if !ok || h.action != 0 || h.kind == hitKey {
 				found, ok = h, true
 			}
 		}
@@ -139,6 +182,35 @@ func (v boardVisual) hit(h boardHit) {
 // mouse off; the diff viewer owns the whole screen and does.
 func (w *Workspace) boardMouseWanted() bool {
 	return w.boardVisible() && !w.diffViewer.IsOpen()
+}
+
+// keyHit is the place of a key under a press of the left button.
+func (w *Workspace) keyHit(event KeyEvent) (boardHit, bool) {
+	if event.Type != KeyMouse || event.MouseButton != 0 || event.MouseRelease ||
+		!w.boardVisible() || w.handShown() != nil || w.diffViewer.IsOpen() {
+		return boardHit{}, false
+	}
+	h, ok := w.boardHits.at(event.MouseRow-1, event.MouseColumn-1)
+	return h, ok && h.kind == hitKey
+}
+
+// pressKeyHit sends the key of a clicked place to its handler. The place has
+// kept the wait of a question, so the key itself does not wait again.
+func (w *Workspace) pressKeyHit(ctx context.Context, h boardHit, event KeyEvent) (exit bool) {
+	w.countKey(event)
+	if !h.free && !event.At.IsZero() && event.At.Sub(h.since) < handCardSettles {
+		return false
+	}
+	if h.to == nil {
+		return w.handleTerminalKey(ctx, h.key)
+	}
+	h.to(ctx, h.key)
+	if w.commandExitRequested() {
+		w.clearTerminal()
+		return true
+	}
+	w.renderFullView()
+	return false
 }
 
 // handleBoardMouse is a click on the Board. It returns false for anything

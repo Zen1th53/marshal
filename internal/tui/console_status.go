@@ -172,7 +172,7 @@ func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
 func (c *consoleStatus) blurAttention() {
 	c.focused = false
 	c.attention.arm = keyArm{}
-	c.attention.dock.Handle(console.AttentionKey{Legacy: true})
+	c.attention.dock.Blur()
 }
 
 // consoleEvidenceRetry is the pause between two looks for a missing diff.
@@ -196,7 +196,7 @@ func (c *consoleStatus) evidenceDue(id console.AttentionID) bool {
 // its diff is there. Attaching new files would invalidate an in-progress answer.
 func (w *Workspace) sampleConsoleEvidence(ctx context.Context) bool {
 	c := w.consoleMount
-	if c == nil || c != w.palette.consoleStatus || c.attention.arm.armed {
+	if c == nil || c != w.palette.consoleStatus || c.attention.arm.armed || c.attention.dock.Editing() {
 		return false
 	}
 	id := c.attention.dock.Target()
@@ -482,7 +482,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
 		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
 	status.Open = status.Open && home.Keys
-	if !home.Asking && !status.Open && !listing && c.actor == "owner" {
+	if !asking && !status.Open && !listing && c.actor == "owner" {
 		v.hit(boardHit{kind: hitConsoleStatus, row: rows - 1, x0: 0, x1: 6, id: "focus"})
 		status.Cells = func(id string, start, end int) {
 			v.hit(boardHit{kind: hitConsoleStatus, row: rows - 1, x0: 6 + start, x1: 6 + end, id: id})
@@ -493,6 +493,8 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	if home.Plain {
 		home.Status = status.Line
 	}
+	var statusSpots []console.StatusSpot
+	status.Spots = func(s console.StatusSpot) { statusSpots = append(statusSpots, s) }
 	panel := status.Panel(b, cols, home.Rows-3)
 	c.listHits = nil
 	c.plannerHits = nil
@@ -536,6 +538,9 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		home.Rows -= len(a.warning)
 		if !c.focused || before != a.dock.Target() {
 			a.arm = keyArm{}
+		} else if a.dock.Editing() && !a.arm.armed {
+			// The keys are back at a reason that was left half written.
+			a.arm = w.armKey(KeyEvent{})
 		}
 		if len(card) == 0 {
 			if thread != nil && !thread.quiet() {
@@ -597,6 +602,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 						v.hit(boardHit{kind: hitConsoleAnswer, row: start + row, x0: 4, x1: 4 + width, id: target.Revision, action: rune(key[0])})
 					}
 				})
+				w.cardSpots(v, target, a.dock.Spots(), start, 0)
 			}
 			if row := a.dock.ReasonRow; row > 0 && !home.Asking && a.dock.Target().Kind == decisionInbox {
 				v.hit(boardHit{kind: hitToolReason, id: a.dock.Target().Revision,
@@ -633,6 +639,9 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			for i, line := range a.dock.Diff(view) {
 				lines[i] += a.w.redactedLabel(line)
 			}
+			if !asking && c.actor == "owner" {
+				w.cardSpots(v, a.dock.Target(), a.dock.DiffSpots(), 0, home.Cols)
+			}
 			full.Rows = 3
 			copy(lines[len(lines)-3:], full.Render(b))
 			home.Cols = full.Cols
@@ -651,10 +660,12 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			for i, line := range panel {
 				lines[i] += line
 			}
+			c.statusPanelSpots(v, statusSpots, 0, left)
 			copy(lines[home.Rows-3:], footer.Render(b))
 		} else {
 			home.Rows -= len(panel)
 			lines = renderConsoleBody(home, b, thread)
+			c.statusPanelSpots(v, statusSpots, len(lines)-3, 0)
 			lines = slices.Insert(lines, len(lines)-3, panel...)
 		}
 	}
@@ -663,10 +674,11 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		if c.actor == "owner" && !listing {
 			for i, line := range question {
 				plain := StripANSI(line)
-				for _, label := range []string{"[a/A] Auto", "[m/M] Manual"} {
+				// The locked Auto answers too: it says why it is locked.
+				for label, key := range map[string]rune{"[a/A] Auto": 'a', lockedAutoLabel: 'a', "[m/M] Manual": 'm'} {
 					if at := strings.Index(plain, label); at >= 0 {
 						x := VisibleLen(plain[:at])
-						v.hit(boardHit{kind: hitConsoleStatus, row: rows - 3 - len(question) + i, x0: x, x1: x + len(label), id: "first", action: rune(label[1])})
+						v.hit(boardHit{kind: hitConsoleStatus, row: rows - 3 - len(question) + i, x0: x, x1: x + VisibleLen(label), id: "first", action: key})
 					}
 				}
 			}

@@ -760,7 +760,7 @@ func (w *Workspace) manualRunCommandFor(ctx context.Context, expectedRun, stage 
 		}) {
 			return "", errors.New("the workspace is closing")
 		}
-		return "Review requested for " + task + ". The Board shows queued reviews and their outcomes.", nil
+		return "Review requested for " + task + " at " + time.Now().Format("15:04") + ". The Board shows queued reviews and their outcomes.", nil
 	}
 	if marshal.ManualSafeguardsOptional && task != "" && app.IsMarshalChatOrder(ctx) {
 		w.markChatOrdered(id, task)

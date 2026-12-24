@@ -8,6 +8,19 @@ import (
 	"github.com/rivo/uniseg"
 )
 
+// StatusSpot is a place of the open editor that takes a click: Key is the key it
+// stands for, pressed on the row of the segment Item when that is not negative.
+type StatusSpot struct {
+	Row, From, To, Item int
+	Key                 string
+}
+
+// StatusClose is the key of the words that close the editor, statusCloses.
+const (
+	StatusClose  = "esc"
+	statusCloses = "esc close"
+)
+
 // Panel returns the editor rectangle within the available conversation area
 // (excluding pinned header, rule, prompt and status). Anchor it at bottom
 // right. Wide terminals get a right split, narrow ones a bottom sheet.
@@ -85,13 +98,30 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 	prefix, suffix := vertical+" ", " "+vertical
 	room := h - 3
 	lines := make([]string, 0, h)
+	spot := func(from, to, item int, key string) {
+		if v.Spots != nil && from < to {
+			v.Spots(StatusSpot{Row: len(lines), From: 2 + from, To: 2 + to, Item: item, Key: key})
+		}
+	}
+	closes := func() string {
+		return paint(StatusClose, statusAccent) + paint(strings.TrimPrefix(statusCloses, StatusClose), statusNormal)
+	}
 	if side {
 		suffix = " "
 		room = h - 4
-		lines = append(lines, prefix+paint(v.field(heading, inside), statusBold)+suffix, prefix+paint(statusSpaces(inside), statusNormal)+suffix)
+		spot(inside-len(statusCloses), inside, -1, StatusClose)
+		lines = append(lines, prefix+paint(v.field(heading, inside-len(statusCloses)), statusBold)+closes()+suffix, prefix+paint(statusSpaces(inside), statusNormal)+suffix)
 	} else {
 		title := " " + strings.TrimSpace(v.field(heading, w-8)) + " "
-		lines = append(lines, paint(v.glyph("┌", "+")+rule, statusMuted)+paint(title, statusBold)+paint(strings.Repeat(rule, w-3-uniseg.StringWidth(title))+v.glyph("┐", "+"), statusMuted))
+		top := paint(v.glyph("┌", "+")+rule, statusMuted) + paint(title, statusBold)
+		// A sheet too narrow for the words closes with a click beside it.
+		if left := w - 3 - uniseg.StringWidth(title); left > len(statusCloses)+3 {
+			spot(w-5-len(statusCloses), w-5, -1, StatusClose)
+			top += paint(strings.Repeat(rule, left-len(statusCloses)-3)+" ", statusMuted) + closes() + paint(" "+rule+v.glyph("┐", "+"), statusMuted)
+		} else {
+			top += paint(strings.Repeat(rule, left)+v.glyph("┐", "+"), statusMuted)
+		}
+		lines = append(lines, top)
 	}
 	focus := len(presets) + 1 + v.Selected
 	start := min(max(0, bodyLen-room), max(0, focus-room+min(room, 4)))
@@ -100,6 +130,7 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 		switch {
 		case i < len(presets):
 			p := presets[i]
+			spot(0, inside, -1, strconv.Itoa(i+1))
 			name, check := statusNormal, "  "
 			if p.ID == active {
 				name, check = statusBold, v.glyph("✓ ", "* ")
@@ -112,6 +143,7 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 				paint(v.field(check, min(inside-14, 2)), statusOK) + paint(v.field(suggestion, inside-16), statusMuted)
 		case i > len(presets) && i < bodyLen:
 			segment := layout[i-len(presets)-1]
+			spot(0, inside, i-len(presets)-1, " ")
 			cursor, box := "  ", "[ ] "
 			label, mark := statusMuted, statusMuted
 			if segment.Enabled {
@@ -128,6 +160,14 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 	if side {
 		lines = append(lines, prefix+paint(v.field(answer, inside), statusNormal)+suffix)
 	}
+	// Every word of the last row is one cell for each letter.
+	at := 0
+	for _, part := range v.footerParts(inside) {
+		if part.key != "" {
+			spot(at, min(inside, at+len([]rune(part.text))), -1, part.key)
+		}
+		at += len([]rune(part.text))
+	}
 	lines = append(lines, prefix+v.statusFooter(inside)+suffix)
 	if !side {
 		bottom := strings.Repeat(rule, w-2)
@@ -139,11 +179,34 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 	return lines
 }
 
-func (v StatusView) statusFooter(width int) string {
+// footerWords are the keys of the editor, each followed by what it does.
+func (v StatusView) footerWords(width int) []string {
 	parts := []string{"space", " toggle  ", "shift+" + v.glyph("↑↓", "up/down"), " move  ", "1-4", " preset"}
 	if v.ASCII && width < len(strings.Join(parts, "")) {
 		parts[2] = "J/K"
 	}
+	return parts
+}
+
+type footerPart struct{ text, key string }
+
+// footerParts are the same words by the key that a click on them presses.
+func (v StatusView) footerParts(width int) []footerPart {
+	w := v.footerWords(width)
+	up, down := w[2], ""
+	switch w[2] {
+	case "J/K":
+		return []footerPart{{w[0] + w[1], " "}, {"J", "J"}, {"/K" + w[3], "K"}, {w[4] + w[5], ""}}
+	default:
+		if at := strings.IndexAny(w[2], "↓/"); at > 0 {
+			up, down = w[2][:at], w[2][at:]
+		}
+	}
+	return []footerPart{{w[0] + w[1], " "}, {up, "K"}, {down + w[3], "J"}, {w[4] + w[5], ""}}
+}
+
+func (v StatusView) statusFooter(width int) string {
+	parts := v.footerWords(width)
 	// Fit once before styling. Each shortcut and description uses one cell
 	// per rune, including the ellipsis when the last visible span is cut.
 	row := []rune(v.field(strings.Join(parts, ""), width))

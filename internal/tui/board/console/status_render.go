@@ -248,6 +248,15 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	}
 	left := room - max(0, width)
 	if extra <= left {
+		if v.Cells != nil {
+			at := max(0, width)
+			if advanced != "" {
+				v.Cells("advanced", at, at+len(advanced))
+			}
+			if waits != "" {
+				v.Cells("waits", at+len(advanced), at+extra)
+			}
+		}
 		line.WriteString(v.paintStatus(advanced, statusNormal, true))
 		line.WriteString(v.paintStatus(waits, statusAccent, true))
 		left -= extra

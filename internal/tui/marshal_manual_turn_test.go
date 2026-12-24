@@ -352,9 +352,9 @@ func TestUnreviewedHandInChoices(t *testing.T) {
 	if !strings.HasPrefix(card.Title, "Not reviewed:") || strings.Contains(card.Title, "invalid character") || !strings.Contains(card.Title, "Codex") {
 		t.Errorf("card %q", card.Title)
 	}
-	want := []string{"Review again", "Merge without a review", "Return"}
+	want := []string{"Review again", "Merge without a review", "Return with a note"}
 	if !marshal.ManualSafeguardsOptional {
-		want = []string{"Review again", "Return"}
+		want = []string{"Review again", "Return with a note"}
 	}
 	var labels []string
 	for _, c := range card.Choices {

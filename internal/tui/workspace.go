@@ -1233,6 +1233,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		}
 		return false
 	}
+	// A painted place that stands for a key answers before anything that would
+	// take the click itself, such as an open question.
+	if h, ok := w.keyHit(event); ok {
+		return w.pressKeyHit(ctx, h, event)
+	}
 	// Every key counts, the ones the chat or Ctrl+C take too: a key that
 	// waits out keySettle, or a question a key asked, sees that another
 	// key came (board_typing.go).
@@ -1438,7 +1443,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return w.commandExitRequested()
 	}
 	attention := w.focusedConsoleAttention(event)
-	if attention != nil && attention.arm.armed && attention.dock.Target().Kind == decisionInbox {
+	if attention != nil && attention.arm.armed && (attention.dock.Target().Kind == decisionInbox || attention.dock.Editing()) {
 		if attention.handleFocused(event) {
 			w.renderFullView()
 			return false

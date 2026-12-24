@@ -44,6 +44,8 @@ type attentionQueue struct {
 	decisions map[console.AttentionID]v2Decision
 	pause     v2Pause
 	turn      manualTurn
+	// turnDigest is the hand-in that a Return on that card sends back.
+	turnDigest string
 }
 
 // hostedPermissionDecision follows the Board copy back to the original ask.
@@ -123,7 +125,6 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 			}
 		}
 		it.Offer = set[d.key] || d.urgency(blocks) > fromYouDecision
-		it.Clickable = d.kind == decisionAsk || d.kind == decisionInbox && d.fromYou()
 		it.Urgent = d.kind == decisionInbox && (d.request.Kind == "credential" || d.request.Kind == "credential-bound")
 		if d.kind == decisionDelivery {
 			it.Call = d.request.SourceOccurrence
@@ -144,16 +145,10 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 	}
 	w.addWaiting(&q, in, b)
 	for i, it := range q.items {
-		switch it.Card.Kind {
-		case decisionWorkerLimit:
-			q.items[i].Clickable = true
-		case waitsPause:
-			// The rework card and the choice of another checker have their own
-			// click: the rework card asks before it drops a task or stops the run.
-			q.items[i].Clickable = q.pause.card.Kind != pauseRework && q.pause.checkers == nil && (q.pause.recoverable() || q.pause.canKeepBranch())
-		case waitsManual:
-			q.items[i].Clickable = q.turn.cut && q.turn.refused == ""
-		}
+		// Every answer takes one click. The choice of the Marshal's engine and the
+		// rework card have a click of their own: the rework card asks before it
+		// drops a task or stops the run.
+		q.items[i].Clickable = it.Card.Kind != console.PlannerCard && !(it.Card.Kind == waitsPause && q.pause.card.Kind == pauseRework)
 	}
 	return q
 }
@@ -232,7 +227,7 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionArchitecture
 	case pauseKeepChoice, "pause.rework":
 		return d.kind == waitsPause
-	case manualTurnChoice, pauseContinueChoice:
+	case manualTurnChoice, manualStepChoice, pauseContinueChoice:
 		return d.kind == waitsManual || d.kind == waitsPause
 	}
 	return false
@@ -270,7 +265,7 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 		return stale
 	}
 	d := q.decisions[id]
-	if result, done := a.submitWaiting(q, id, d, ans.Choice); done {
+	if result, done := a.submitWaiting(q, id, d, ans.Choice, ans.Note); done {
 		return result
 	}
 	ctx := w.workers.context()
@@ -334,7 +329,8 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 	if err != nil {
 		return console.AttentionResult{Feedback: w.redactedLabel(err.Error())}
 	}
-	return console.AttentionResult{Sent: true, Feedback: w.redactedLabel(feedback)}
+	// The page about Node.js answers nothing: the card stays, and so do its answers.
+	return console.AttentionResult{Sent: ans.Choice.ID != adapterNode, Feedback: w.redactedLabel(feedback)}
 }
 
 // attentionEvidence is collected off the paint path. Use the same retained
