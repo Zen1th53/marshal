@@ -20,8 +20,8 @@ func Say(e Engine) (sentence string, signedOut bool) {
 	case !e.Found:
 		return "Not installed on this computer.", false
 	case e.Why != "":
-		return e.Why, !e.Usable && !e.SignedIn && !e.Failed
-	case e.Failed:
+		return e.Why, !e.Usable && !e.SignedIn
+	case e.Failed && (e.Usable || e.SignedIn):
 		return "Marshal could not find out how it stands.", false
 	case !e.Usable && e.SignedIn:
 		return "Installed and signed in, but it cannot be used now.", false

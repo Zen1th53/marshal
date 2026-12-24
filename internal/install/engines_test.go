@@ -10,7 +10,7 @@ import (
 )
 
 func TestEveryEngineIsShownAlsoWhenOneWorks(t *testing.T) {
-	h := New()
+	h, answers := New(), true
 	h.Connect(Needs{
 		Engines: func(context.Context) []Engine {
 			return []Engine{
@@ -22,8 +22,17 @@ func TestEveryEngineIsShownAlsoWhenOneWorks(t *testing.T) {
 			}
 		},
 		LookAtEngine: func(_ context.Context, id string) (Engine, error) {
-			if id != "b" {
-				return Engine{}, errors.New("no answer")
+			switch id {
+			case "a":
+				return Engine{}, errors.New("Claude Code needs Node.js 22 or newer.")
+			case "d":
+				return Engine{}, errors.New("")
+			case "b":
+				if !answers {
+					return Engine{}, errors.New("The engine did not answer.")
+				}
+			default:
+				return Engine{}, errors.New("unknown")
 			}
 			return Engine{ID: "b", Name: "Codex", Found: true, Usable: true, SignedIn: true}, nil
 		},
@@ -48,8 +57,15 @@ func TestEveryEngineIsShownAlsoWhenOneWorks(t *testing.T) {
 	if s, ok := h.LookAtEngine(t.Context(), "b"); !ok || s.Sentence != "Ready." {
 		t.Errorf("looked at again: %+v", s)
 	}
-	if s, ok := h.LookAtEngine(t.Context(), "a"); !ok || s.Sentence != "Marshal could not find out how it stands." {
-		t.Errorf("looked at without an answer: %+v", s)
+	if s, ok := h.LookAtEngine(t.Context(), "a"); !ok || s.Sentence != "Claude Code needs Node.js 22 or newer." || s.SignedOut {
+		t.Errorf("the reason is lost: %+v", s)
+	}
+	if s, _ := h.LookAtEngine(t.Context(), "d"); s.Sentence != "Marshal could not find out how it stands." {
+		t.Errorf("without a reason: %+v", s)
+	}
+	answers = false
+	if s, _ := h.LookAtEngine(t.Context(), "b"); s.Sentence != "The engine did not answer." || !s.SignedOut || s.Button == nil {
+		t.Errorf("a signed-out engine lost its button: %+v", s)
 	}
 	if _, ok := h.LookAtEngine(t.Context(), "unknown"); ok {
 		t.Error("an engine that is not there was found")

@@ -22,7 +22,8 @@ type Needs struct {
 	// Engines returns the engines and whether each can be used now.
 	Engines func(ctx context.Context) []Engine
 	// LookAtEngine looks at one engine anew, by its ID: whether it is signed in, and
-	// as whom. It may take seconds. Nil means that Engines is asked again.
+	// as whom. To be signed out is an answer. The text of an error is shown, so it is
+	// one plain sentence. It may take seconds. Nil means that Engines is asked again.
 	LookAtEngine func(ctx context.Context, id string) (Engine, error)
 	// GitIdentity returns the name and the email that Git puts on the user's
 	// commits in the project; what Git does not know is empty. Nil means that

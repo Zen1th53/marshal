@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/install/inventory"
 	"github.com/Zen1th53/marshal/internal/install/setup"
@@ -48,16 +49,19 @@ func (h *Head) LookAtEngine(ctx context.Context, id string) (EngineState, bool) 
 	if h.engines == nil {
 		return EngineState{}, false
 	}
-	failed := false
+	failed, why := false, ""
 	if h.engine != nil {
 		e, err := h.engine(ctx, id)
 		if err == nil {
 			return state(e, false), true
 		}
-		failed = true
+		failed, why = true, strings.TrimSpace(err.Error())
 	}
 	for _, e := range h.engines(ctx) {
 		if e.ID == id {
+			if e.Why == "" {
+				e.Why = why
+			}
 			return state(e, failed), true
 		}
 	}
