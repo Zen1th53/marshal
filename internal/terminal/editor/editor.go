@@ -20,11 +20,12 @@ func (t *Text) String() string { return t.text }
 // Set replaces the text and puts the cursor behind it.
 func (t *Text) Set(text string) { t.text, t.at = text, len(text) }
 
-// Insert puts text at the cursor, without what a terminal cannot show.
+// Insert puts text at the cursor, without what a terminal cannot show. Tabs stay:
+// the text is sent as it was pasted.
 func (t *Text) Insert(text string) {
-	text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\t", "    ").Replace(text)
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
 	text = strings.Map(func(r rune) rune {
-		if r != '\n' && unicode.IsControl(r) {
+		if r != '\n' && r != '\t' && unicode.IsControl(r) {
 			return -1
 		}
 		return r
@@ -158,6 +159,9 @@ func places(text string, width int) []place {
 		var char string
 		var cells int
 		char, rest, cells, state = uniseg.FirstGraphemeClusterInString(rest, state)
+		if char == "\t" {
+			cells = 4 // as it is painted
+		}
 		if p.col+cells > width {
 			p.row, p.col = p.row+1, 0
 		}

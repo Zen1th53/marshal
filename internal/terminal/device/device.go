@@ -159,6 +159,11 @@ func (d *Device) pump(chunks <-chan []byte) {
 		quiet = 100 * time.Millisecond // the bytes of one key arrive further apart
 	}
 	var buf []byte
+	pasting, cut := false, false // a paste goes on; it was cut just now
+	cutPaste := func() {
+		buf = buf[len(pasteStart):]
+		pasting, cut = true, true
+	}
 	take := func(event Event, n int) {
 		buf = buf[n:]
 		if event.Kind != Ignored {
@@ -167,8 +172,23 @@ func (d *Device) pump(chunks <-chan []byte) {
 	}
 	for {
 		for len(buf) > 0 {
+			if pasting {
+				text, n, over := restOfPaste(buf, cut)
+				pasting, cut = !over, false
+				if text != "" {
+					take(Event{Kind: Pasted, Text: text}, 0)
+				}
+				buf = buf[n:]
+				if n > 0 {
+					continue
+				}
+			}
 			event, n := parse(buf)
 			if n == 0 {
+				if bytes.HasPrefix(buf, []byte(pasteStart)) && len(buf) > pasteMost {
+					cutPaste()
+					continue
+				}
 				break
 			}
 			take(event, n)
@@ -185,7 +205,11 @@ func (d *Device) pump(chunks <-chan []byte) {
 		case <-d.ctx.Done():
 			return
 		case <-undecided:
-			take(giveUp(buf))
+			if bytes.HasPrefix(buf, []byte(pasteStart)) {
+				cutPaste()
+			} else {
+				take(giveUp(buf))
+			}
 		case chunk, open := <-chunks:
 			if !open {
 				give(d.ctx, d.events, Event{Kind: Ended})

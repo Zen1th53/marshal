@@ -59,12 +59,12 @@ func (w *window) toggleMenu() {
 }
 
 func (w *window) openMenu() {
-	w.page = &page{kind: menuPage}
+	w.page, w.moved = &page{kind: menuPage}, w.now()
 	w.refresh()
 }
 
 func (w *window) openConversations() {
-	w.page = &page{kind: conversationsPage}
+	w.page, w.moved = &page{kind: conversationsPage}, w.now()
 	w.search()
 }
 
@@ -84,6 +84,9 @@ func (w *window) search() {
 				return
 			}
 			cancel()
+			if !slices.Equal(list, p.conversations) {
+				w.moved = w.now()
+			}
 			p.waiting, p.conversations, p.selected = false, list, 0
 			if err != nil {
 				p.failed = "The conversations could not be listed."
@@ -93,7 +96,7 @@ func (w *window) search() {
 }
 
 func (w *window) openEngines() {
-	w.page = &page{kind: enginesPage}
+	w.page, w.moved = &page{kind: enginesPage}, w.now()
 	w.loadEngines()
 }
 
@@ -109,6 +112,9 @@ func (w *window) loadEngines() {
 		return func() {
 			if p != nil {
 				p.waiting = false
+				if len(w.engines) == 0 { // else the rows were there already
+					w.moved = w.now()
+				}
 			}
 			if err == nil {
 				w.engines = engines
@@ -128,7 +134,7 @@ func (w *window) openFiles(folder string) {
 	w.later(func() func() {
 		items, err := files.List(folder)
 		return func() {
-			p.waiting, p.items = false, items
+			p.waiting, p.items, w.moved = false, items, w.now()
 			if err != nil {
 				p.failed = "This folder cannot be read."
 			}

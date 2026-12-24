@@ -169,7 +169,7 @@ func (w *window) end(t *turn) {
 		}
 	}
 	t.cancel()
-	w.turn = nil
+	w.turn, w.moved = nil, w.now() // Send is back in the place of Stop
 	w.refresh()
 }
 

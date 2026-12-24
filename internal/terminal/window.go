@@ -237,8 +237,13 @@ func edit(t *editor.Text, e device.Event, width int) {
 	}
 }
 
-// click does what the clicked thing means.
+// click does what the clicked thing means. The second half of a double click
+// must not press what has just come under the pointer, so for a moment only what
+// can do no harm is taken.
 func (w *window) click(id string, e device.Event) {
+	if w.now().Sub(w.moved) < settles && id != actions.Quit && id != screen.Box && id != screen.Newest {
+		return
+	}
 	switch id {
 	case "":
 	case screen.Actions:
@@ -261,11 +266,7 @@ func (w *window) click(id string, e device.Event) {
 	case screen.Later:
 		w.page.move(10)
 	default:
-		// The second half of a double click must not press what has just come
-		// under the pointer.
-		if id == actions.Quit || w.now().Sub(w.moved) >= settles {
-			w.act(id)
-		}
+		w.act(id)
 	}
 }
 

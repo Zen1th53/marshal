@@ -273,14 +273,17 @@ func TestFirstPath(t *testing.T) {
 	s.sees("Ready")
 	s.show("FINISHED")
 
+	s.pass(time.Second)
 	s.click("[ Actions ]")
 	s.sees("New conversation  ")
 	s.show("ACTIONS")
+	s.pass(time.Second)
 	s.click("  Conversations")
 	s.sees("Name the project's parts")
 	s.show("CONVERSATIONS")
 	s.press("date")
 	s.until("lose the other row", func() bool { return !strings.Contains(s.glass.text(), "Name the project's parts") })
+	s.pass(time.Second)
 	s.click("Fix the date in the report")
 	s.sees("The one in the title.")
 	if id := <-w.opened; id != "c2" {
@@ -289,6 +292,8 @@ func TestFirstPath(t *testing.T) {
 	s.show("AN EARLIER CONVERSATION")
 
 	s.click("[ Model and effort ]")
+	s.sees("Swift")
+	s.pass(time.Second)
 	s.click("Swift")
 	if c := <-w.chosen; c != (Choice{"two", "swift", "high"}) {
 		t.Fatalf("chose %+v", c)
@@ -325,10 +330,14 @@ func TestStopAndFile(t *testing.T) {
 	s.pass(time.Second)
 	s.click("notes.txt")
 	s.sees("[ notes.txt × ]")
-	s.press("Look at this")
-	s.sees("Look at this")
+	s.press("\x1b[200~Look\tat this\x1b[201~")
+	s.sees("Look    at this")
+	s.pass(time.Second)
 	s.click("[ Send ]")
 	m, ctx := <-w.sent, <-w.turn
+	if m.Text != "Look\tat this" {
+		t.Fatalf("sent %q", m.Text)
+	}
 	if len(m.Files) != 1 || m.Files[0] != (File{filepath.Join(folder, "notes.txt"), "notes.txt"}) {
 		t.Fatalf("files %+v", m.Files)
 	}
@@ -347,6 +356,41 @@ func TestStopAndFile(t *testing.T) {
 	s.sees("Ready")
 	if strings.Contains(s.glass.text(), "canceled") {
 		t.Fatal("a stop was shown as a failure")
+	}
+}
+
+// What comes under the pointer after a click is not pressed by a second one.
+func TestDoubleClicks(t *testing.T) {
+	w, needs := newWorld("garden")
+	s := sit(t, needs)
+	s.click("[ Actions ]")
+	s.sees("New conversation  ")
+	s.pass(time.Second)
+	column, row, _ := s.glass.find("  Model and effort")
+	twice := strings.Repeat(fmt.Sprintf("\x1b[<0;%d;%dM", column+5, row), 2)
+	s.press(twice)
+	s.sees("Engine Two")
+	s.press("\x1b") // Escape closes the list; the clicks before it are done then
+	s.until("close the list", func() bool { return !strings.Contains(s.glass.text(), "Engine Two") })
+	if len(w.chosen) > 0 {
+		t.Fatal("a double click chose a model")
+	}
+
+	s.press("one")
+	s.sees("one")
+	s.pass(time.Second)
+	s.click("[ Send ]")
+	<-w.sent
+	s.sees("[ Stop ]")
+	s.press("two")
+	s.sees("two")
+	close(w.stream) // the reply ends just as Stop is clicked
+	s.sees("[ Send ]")
+	s.click("[ Send ]")
+	s.press("!")
+	s.sees("two!")
+	if len(w.sent) > 0 {
+		t.Fatal("a click on Stop sent the next message")
 	}
 }
 

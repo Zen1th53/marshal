@@ -97,9 +97,6 @@ func parseEscape(b []byte) (Event, int) {
 		if i := bytes.Index(body, []byte(pasteEnd)); i >= 0 {
 			return Event{Kind: Pasted, Text: string(body[:i])}, len(pasteStart) + i + len(pasteEnd)
 		}
-		if len(body) > pasteMost {
-			return Event{Kind: Pasted, Text: strings.ToValidUTF8(string(body), "")}, len(b)
-		}
 		return Event{}, 0
 	}
 	switch b[1] {
@@ -149,12 +146,38 @@ func mouse(seq string) Event {
 	return Event{Kind: kinds[button&^held], X: column - 1, Y: row - 1}
 }
 
-// giveUp decides bytes that nothing has followed: a lone ESC is the Escape key,
-// a paste without its end is what arrived of it, the rest means nothing.
-func giveUp(b []byte) (Event, int) {
-	if bytes.HasPrefix(b, []byte(pasteStart)) {
-		return Event{Kind: Pasted, Text: strings.ToValidUTF8(string(b[len(pasteStart):]), "")}, len(b)
+// restOfPaste reads what comes of a paste that was too long or too slow to be
+// taken at once. Its line breaks are text and must never become Enter, which
+// sends. over says that the paste has ended: by its mark or, when the mark was
+// lost, by one key alone, which is what b holds then; not when more is sure.
+func restOfPaste(b []byte, sure bool) (text string, n int, over bool) {
+	if i := bytes.Index(b, []byte(pasteEnd)); i >= 0 {
+		return strings.ToValidUTF8(string(b[:i]), ""), i + len(pasteEnd), true
 	}
+	if event, n := parse(b); !sure && n == len(b) {
+		if event.Kind == Enter {
+			return "\n", n, true
+		}
+		return "", 0, true
+	}
+	n = len(b)
+	if i := bytes.IndexByte(b, 0x1b); i >= 0 {
+		n = i // perhaps the first part of the mark
+	}
+	for i := 1; i < utf8.UTFMax && i <= n; i++ {
+		if utf8.RuneStart(b[n-i]) {
+			if !utf8.FullRune(b[n-i : n]) {
+				n -= i // the other half of a character is still to come
+			}
+			break
+		}
+	}
+	return strings.ToValidUTF8(string(b[:n]), ""), n, false
+}
+
+// giveUp decides bytes that nothing has followed: a lone ESC is the Escape key,
+// the rest of a cut sequence means nothing.
+func giveUp(b []byte) (Event, int) {
 	if b[0] == 0x1b && len(b) <= 2 {
 		return Event{Kind: Escape}, 1
 	}
