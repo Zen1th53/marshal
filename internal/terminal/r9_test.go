@@ -304,6 +304,34 @@ func TestModelOfTheLastMessage(t *testing.T) {
 	}
 }
 
+// A message that was refused because another window was first keeps the model that was
+// chosen for it.
+func TestRefusedMessageKeepsItsModel(t *testing.T) {
+	b, w, s := together(t)
+	s.open("Fix the date")
+	s.sees("First words.")
+	s.post(func(w *window) { w.choose(Choice{EngineID: "one", ModelID: "small"}) })
+	s.lastHas("Engine One Small")
+	s.say(w, "mine")
+	b.set(nil, Past{FromUser: true, Text: "Before"}, Past{Text: "First words."},
+		Past{FromUser: true, Text: "theirs", Choice: Choice{EngineID: "two", ModelID: "swift"}}, Past{Text: "Theirs is done."})
+	b.news <- News{Conversation: "c2", Kind: ReplyBegan}
+	b.news <- News{Conversation: "c2", Kind: ReplyEnded}
+	w.stream <- Event{Kind: Failed, Text: "A reply is coming already."}
+	close(w.stream)
+	s.sees("Your message is in the box again.")
+	s.sees("Theirs is done.")
+	s.lastHas("Engine One Small")
+	w.stream = make(chan Event)
+	s.pass(time.Second)
+	s.click("[ Send ]")
+	if m := <-w.sent; m.Text != "mine" || m.Engine != "one" || m.Model != "small" {
+		t.Fatalf("sent %+v", m)
+	}
+	<-w.turn
+	close(w.stream)
+}
+
 // What another window has decided about a cut-off reply takes the buttons away here.
 func TestCutOffSettledElsewhere(t *testing.T) {
 	_, needs := joined()

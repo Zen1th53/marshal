@@ -311,5 +311,6 @@ func (w *window) giveBack(past []Past) {
 		w.who = k.last.To
 	}
 	w.allowed.unsent = k.last.Permission != "" // it goes with that message again
+	w.unsent = k.last.Engine != ""             // and so does the model
 	w.notice = "Another window was first. Your message is in the box again."
 }
