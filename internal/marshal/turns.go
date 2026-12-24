@@ -98,7 +98,7 @@ func (r *root) hear(e conversation.News) {
 	if t := c.Turns[at]; e.Kind == conversation.NewsStarted {
 		r.noteTurn(t.Engine)
 	} else {
-		r.noteEnd(t.State == conversation.TurnStopped, t.Failure, t.Facts.Duration)
+		r.noteEnd(t.State == conversation.TurnStopped, t.EndedByMarshal, t.Failure, t.Facts.Duration)
 	}
 }
 
@@ -123,8 +123,10 @@ func (r *root) noteTurn(engine string) {
 	r.note("turn", "A turn"+with+" started.")
 }
 
-func (r *root) noteEnd(stopped bool, failure string, took time.Duration) {
+func (r *root) noteEnd(stopped, byMarshal bool, failure string, took time.Duration) {
 	switch {
+	case stopped && byMarshal:
+		r.note("turn", "The turn ended before its reply was done, because Marshal was closed.")
 	case stopped:
 		r.note("turn", "The turn was stopped.")
 	case failure != "":

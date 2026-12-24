@@ -62,11 +62,8 @@ func (r *root) mapOfWeb() web.MapNeeds {
 				return web.MapRevision{Number: v.Number, Made: v.Made.Format(time.RFC3339), Why: drawnBy(v.Why, v.DrawnBy), Accepted: v.Accepted, Parts: v.Parts, Lines: v.Lines}
 			}), webMapError(err)
 		},
-		Create: func(ctx context.Context, wish string) <-chan web.MapEvent {
-			return relay(r.drawMap(ctx, wish), toWebMapEvent)
-		},
 		CreateWith: func(ctx context.Context, wish string, who web.MapBuilder) <-chan web.MapEvent {
-			return relay(r.drawMapWith(ctx, wish, toMapWorker(who)), toWebMapEvent)
+			return relay(r.drawMap(ctx, wish, toMapWorker(who)), toWebMapEvent)
 		},
 		Answer: m.Answer,
 		Accept: func(revision int, digest string) error { return webMapError(m.Accept(revision, digest)) },
@@ -78,11 +75,8 @@ func (r *root) mapOfWeb() web.MapNeeds {
 			report, err := m.Conform(ctx, commit)
 			return toWebReport(report), webMapError(err)
 		},
-		ReadPart: func(ctx context.Context, part string) <-chan web.MapEvent {
-			return relay(r.readPart(ctx, part), toWebMapEvent)
-		},
 		ReadPartWith: func(ctx context.Context, part string, who web.MapBuilder) <-chan web.MapEvent {
-			return relay(r.readPartWith(ctx, part, toMapWorker(who)), toWebMapEvent)
+			return relay(r.readPart(ctx, part, toMapWorker(who)), toWebMapEvent)
 		},
 		Inside: func(part string) (web.MapPartRead, bool, error) {
 			in, found, err := m.Inside(part)

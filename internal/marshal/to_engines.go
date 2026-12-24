@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/install"
@@ -133,11 +132,7 @@ func (r *root) limitsOfTerminal(ctx context.Context) ([]terminal.Limit, error) {
 			name += " " + a.Name
 		}
 		for _, l := range a.Limits {
-			window := l.Name
-			if !strings.Contains(window, l.Pool) { // some engines name the model in both
-				window = strings.TrimSpace(window + " " + l.Pool)
-			}
-			out = append(out, terminal.Limit{Engine: name, Name: window, Used: l.Used, Resets: l.Resets, Asked: l.Asked})
+			out = append(out, terminal.Limit{Engine: name, Name: l.Name, Used: l.Used, Resets: l.Resets, Asked: l.Asked})
 		}
 	}
 	return out, nil

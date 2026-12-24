@@ -122,9 +122,9 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 			}
 			switch e.Kind {
 			case conversation.Finished:
-				r.noteEnd(e.Stopped, "", e.Facts.Duration)
+				r.noteEnd(e.Stopped, e.EndedByMarshal, "", e.Facts.Duration)
 			case conversation.Failed:
-				r.noteEnd(false, e.Text, 0)
+				r.noteEnd(false, false, e.Text, 0)
 			}
 			out <- e
 		}

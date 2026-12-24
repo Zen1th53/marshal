@@ -36,6 +36,9 @@ type earlier struct {
 	more   chan struct{} // closed when another one has come; nil while nobody waits for that
 }
 
+// isOpenElsewhere is said when another Marshal has the project open.
+const isOpenElsewhere = "Marshal is already open in this folder, in another window or terminal."
+
 // readEarlier reads what is there, once, and settles the mode with the work branch.
 func (r *root) readEarlier() {
 	defer close(r.before.over)
@@ -43,8 +46,8 @@ func (r *root) readEarlier() {
 	if r.opened.EarlierRunning() {
 		r.before.tell("An older Marshal still has this folder open.")
 	}
-	if all, _ := r.opened.Running(); slices.ContainsFunc(all, func(m project.Running) bool { return m.Same && !m.Self }) {
-		r.before.tell("Marshal is already open in this folder, in another window or terminal.")
+	if is, _ := openElsewhere(r.opened); is {
+		r.before.tell(isOpenElsewhere)
 	}
 	found := r.opened.Earlier()
 	if !found.Found {

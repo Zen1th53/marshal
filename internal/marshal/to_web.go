@@ -234,8 +234,8 @@ func toWebEngine(o offer) web.Engine {
 	}), Modes: convert(o.engine.Modes.List, func(m engines.Mode) web.Mode {
 		return web.Mode{ID: m.ID, Name: m.Name, About: m.About, Start: m.ID == o.engine.Modes.Usual}
 	}), Coming: o.engine.Doing}
-	if !o.models.Read && len(o.models.List) == 0 {
-		out.Models = nil // not known yet, which is not the same as no choice
+	if o.models.Read && out.Models == nil {
+		out.Models = []web.Model{} // it offers no choice, which is not the same as not known yet
 	}
 	return out
 }

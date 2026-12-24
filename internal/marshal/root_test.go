@@ -244,9 +244,9 @@ type frame struct {
 	}
 	Thread struct {
 		Turns []struct {
-			State, Prompt, Engine, Model string
-			InputTokens, OutputTokens    int
-			Blocks                       []struct{ ID, Kind, State, Text string }
+			ID, State, Prompt, Engine, Model string
+			InputTokens, OutputTokens        int
+			Blocks                           []struct{ ID, Kind, State, Text string }
 		}
 	}
 	Conversation struct {

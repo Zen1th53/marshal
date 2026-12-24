@@ -109,7 +109,9 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 		}
 	}
 	r.terminal.Connect(r.needsOfTerminal(browse))
-	if r.terminal.Run(ctx) == nil {
+	window, leave := r.lifeOfWindow(ctx)
+	defer leave()
+	if r.terminal.Run(window) == nil {
 		return nil
 	}
 	// There is no terminal to show a window in: only the Web window is served.
@@ -117,9 +119,23 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if is, _ := openElsewhere(r.opened); is {
+		fmt.Fprintln(stdout, isOpenElsewhere)
+	}
 	fmt.Fprintf(stdout, "Marshal is open at %s\nThis link opens one page, within five minutes.\n", link)
 	<-ctx.Done()
 	return nil
+}
+
+// lifeOfWindow ends with ctx, but only after the work branch was told that Marshal closes:
+// the end of the window stops the work that it began, which the user did not stop.
+func (r *root) lifeOfWindow(ctx context.Context) (context.Context, context.CancelFunc) {
+	window, leave := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() {
+		r.work.Closing()
+		leave()
+	})
+	return window, func() { stop(); leave() }
 }
 
 // webPort is the port in MARSHAL_WEB_ADDR; without one any free port is taken.

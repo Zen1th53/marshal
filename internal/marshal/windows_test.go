@@ -198,12 +198,12 @@ func TestWords(t *testing.T) {
 	}
 }
 
-// limited is the played engine with a limit that has its model in both names.
+// limited is the played engine with limits whose names say already what they are for.
 type limited struct{ *playedEngine }
 
 func (l limited) Accounts() []engines.Account {
 	all := l.playedEngine.Accounts()
-	all[1].Limits = append(all[1].Limits, engines.Limit{Name: "Opus weekly", Pool: "Opus weekly"}, engines.Limit{Name: "Weekly", Pool: "Opus"})
+	all[1].Limits = append(all[1].Limits, engines.Limit{Name: "Opus weekly", Pool: "Opus"}, engines.Limit{Name: "Extra usage: Monthly spend limit", Pool: "Extra usage"})
 	return all
 }
 
@@ -213,7 +213,7 @@ func TestLimitIsNamedOnce(t *testing.T) {
 	r := beginWith(t, limited{&playedEngine{Head: engines.New(), opened: make(chan engines.Order, 9)}}, t.TempDir(), t.TempDir())
 	defer r.close()
 	all, err := r.limitsOfTerminal(t.Context())
-	if err != nil || len(all) != 3 || all[0].Name != "5h limit" || all[1].Name != "Opus weekly" || all[2].Name != "Weekly Opus" {
+	if err != nil || len(all) != 3 || all[0].Name != "5h limit" || all[1].Name != "Opus weekly" || all[2].Name != "Extra usage: Monthly spend limit" {
 		t.Fatalf("not the names: %+v %v", all, err)
 	}
 }

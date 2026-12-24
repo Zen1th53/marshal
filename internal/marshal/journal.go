@@ -44,6 +44,8 @@ func endOfWork(e work.Event) string {
 	switch {
 	case e.Kind == work.Failed:
 		return "failed: " + e.Text
+	case e.Kind == work.Finished && e.Closed:
+		return "ended before it was done, because Marshal was closed."
 	case e.Kind == work.Finished && e.Stopped:
 		return "stopped."
 	case e.Kind == work.Finished:
@@ -145,19 +147,11 @@ func (r *root) decline(ctx context.Context, run string) (work.Delivery, error) {
 	return d, err
 }
 
-func (r *root) drawMap(ctx context.Context, wish string) <-chan architecture.Event {
-	return r.notedMap(ctx, "Map drawing", r.mapped.Create(ctx, wish))
-}
-
-func (r *root) drawMapWith(ctx context.Context, wish string, who architecture.Worker) <-chan architecture.Event {
+func (r *root) drawMap(ctx context.Context, wish string, who architecture.Worker) <-chan architecture.Event {
 	return r.notedMap(ctx, "Map drawing", r.mapped.CreateWith(ctx, wish, r.workerNamed(who)))
 }
 
-func (r *root) readPart(ctx context.Context, part string) <-chan architecture.Event {
-	return r.notedMap(ctx, "Reading of a part", r.mapped.ReadPart(ctx, part))
-}
-
-func (r *root) readPartWith(ctx context.Context, part string, who architecture.Worker) <-chan architecture.Event {
+func (r *root) readPart(ctx context.Context, part string, who architecture.Worker) <-chan architecture.Event {
 	return r.notedMap(ctx, "Reading of a part", r.mapped.ReadPartWith(ctx, part, r.workerNamed(who)))
 }
 

@@ -170,11 +170,16 @@ func (r *root) restoreCopy(id string) error {
 
 // alreadyOpen is an error when another Marshal has this project open.
 func alreadyOpen(p *project.Project) error {
-	all, err := p.Running()
-	if slices.ContainsFunc(all, func(m project.Running) bool { return m.Same && !m.Self }) {
+	is, err := openElsewhere(p)
+	if is {
 		return errors.New("Another Marshal has this project open. Close it first.")
 	}
 	return err
+}
+
+func openElsewhere(p *project.Project) (bool, error) {
+	all, err := p.Running()
+	return slices.ContainsFunc(all, func(m project.Running) bool { return m.Same && !m.Self }), err
 }
 
 // startsAnew is what the page says until it is no longer connected.
