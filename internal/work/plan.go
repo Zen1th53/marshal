@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/plan"
 )
 
@@ -33,6 +34,10 @@ func (h *Head) Plan(ctx context.Context, o PlanOrder) <-chan Event {
 		_, tasks := plan.Read(answer)
 		if len(tasks) == 0 {
 			return Event{Kind: Failed, Text: "The answer has no tasks in it, so your task list stays as it was."}
+		}
+		named := h.named(h.needs.Folder, "")
+		for i, t := range tasks {
+			tasks[i] = plan.Task{Title: plain.Text(t.Title, named), Do: plain.Text(t.Do, named), Done: plain.Text(t.Done, named)}
 		}
 		if err := h.addTasks(tasks); err != nil {
 			return Event{Kind: Failed, Text: err.Error()}

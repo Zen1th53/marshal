@@ -7,6 +7,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/review"
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
@@ -80,8 +81,9 @@ func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice) 
 	if last.Facts.Model != "" {
 		r.Model = last.Facts.Model
 	}
+	named := h.named(folder.Path, k.Sub)
 	for _, f := range review.Read(answer) {
-		r.Findings = append(r.Findings, Finding{Place: f.Place, Wrong: f.Wrong, Serious: f.Serious})
+		r.Findings = append(r.Findings, Finding{Place: plain.Text(f.Place, named), Wrong: plain.Text(f.Wrong, named), Serious: f.Serious})
 	}
 	if err := h.change(k.ID, func(k *kept) { k.Review = r }); err != nil {
 		return fail(err)

@@ -9,6 +9,7 @@
     "auto",
     "git",
     "prepare",
+    "plain",
     "alive"
   ]
 }
