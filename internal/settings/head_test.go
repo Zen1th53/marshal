@@ -241,7 +241,7 @@ func TestSettings(t *testing.T) {
 
 	// A choice that cannot be read never turns into writing freely, nor into the
 	// user's mode where the project may have another.
-	click("permissions", "Claude", "Auto")
+	user["permissions"] = []byte(`{"claude":{"mode":"auto"}}`)
 	broken := needs
 	broken.Project.Get = func(string) ([]byte, error) { return nil, errors.New("unreadable") }
 	h.Connect(broken)
