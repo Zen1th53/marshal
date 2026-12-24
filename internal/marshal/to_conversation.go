@@ -23,11 +23,8 @@ func (r *root) needsOfConversation() conversation.Needs {
 			start := r.startOrLeading()
 			return conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort}
 		},
-		StartMode: r.startMode,
-		Known: func() string {
-			known, _ := r.memory.ForNewSession(3000) // the text is good also with an error
-			return known
-		},
+		StartMode:    r.startMode,
+		Known:        r.known,
 		Work:         r.workNow,
 		OtherEngines: r.otherEngines,
 		Tell: func(sentence string) {

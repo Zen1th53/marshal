@@ -52,10 +52,7 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Diff: func(ctx context.Context, run string) (terminal.Diff, error) {
 			d, err := r.work.Diff(ctx, run)
-			return terminal.Diff{Added: d.Added, Removed: d.Removed, Files: convert(d.Files, func(c work.Changed) terminal.Changed {
-				return terminal.Changed{Path: c.Path, Was: c.Was, Change: c.Change, Added: c.Added, Removed: c.Removed, Binary: c.Binary,
-					Lines: convert(c.Lines, func(l work.Line) terminal.DiffLine { return terminal.DiffLine(l) })}
-			})}, err
+			return toTerminalDiff(d), err
 		},
 		Accept: func(ctx context.Context, run string) (terminal.Delivery, error) {
 			d, err := r.accept(ctx, run)
@@ -65,6 +62,45 @@ func (r *root) workOfTerminal() terminal.Work {
 			d, err := r.decline(ctx, run)
 			return terminal.Delivery(d), err
 		},
+		Usual: func(what string) terminal.Choice {
+			if what != "build" { // the setting speaks of workers
+				return terminal.Choice{}
+			}
+			w := r.usualWorker("")
+			return terminal.Choice{EngineID: w.Engine, ModelID: w.Model, Effort: w.Effort}
+		},
+		// What a reviewer found stands in the words already.
+		Return: func(ctx context.Context, run, words string, c terminal.Choice) <-chan terminal.Event {
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: words, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+		},
+		GoOn: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+		},
+		Mend: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+		},
+		Tell: func(_ context.Context, run, words string) error { return r.work.Say(run, words, true) },
+		Replan: func(ctx context.Context, words string, c terminal.Choice) <-chan terminal.Event {
+			return relay(r.replan(ctx, work.PlanOrder{Text: words, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
+		},
+		RemoveTask: r.work.DropTask,
+		Sources: func(ctx context.Context) ([]terminal.Source, error) {
+			all, err := r.work.Sources(ctx)
+			return convert(all, func(s work.Source) terminal.Source {
+				return terminal.Source{ID: ownID(s), Name: s.Title, Note: ownNote(s)}
+			}), err
+		},
+		Changes: func(ctx context.Context, id string) (terminal.Diff, error) {
+			s, err := r.ownChanges(ctx, id)
+			if err != nil {
+				return terminal.Diff{}, err
+			}
+			d, err := r.work.Changes(ctx, s)
+			return toTerminalDiff(d), err
+		},
+		ReviewChanges: func(ctx context.Context, id string, c terminal.Choice) <-chan terminal.Event {
+			return relay(r.reviewOwn(ctx, id, fromTerminalChoice(c)), toTerminalWorkEvent)
+		},
 		StopJob:   r.work.Stop,
 		AnswerJob: r.work.Answer,
 	}
@@ -72,10 +108,22 @@ func (r *root) workOfTerminal() terminal.Work {
 
 func toTerminalTask(t work.Task) terminal.Task { return terminal.Task(t) }
 
+func toTerminalDiff(d work.Diff) terminal.Diff {
+	return terminal.Diff{Added: d.Added, Removed: d.Removed, Files: convert(d.Files, func(c work.Changed) terminal.Changed {
+		return terminal.Changed{Path: c.Path, Was: c.Was, Change: c.Change, Added: c.Added, Removed: c.Removed, Binary: c.Binary,
+			Lines: convert(c.Lines, func(l work.Line) terminal.DiffLine { return terminal.DiffLine(l) })}
+	})}
+}
+
 func toTerminalRun(k work.Run) terminal.Run {
 	out := terminal.Run{
 		ID: k.ID, Task: terminal.Task(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
 		Button: toTerminalWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
+		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
+		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Next != "", Warning: k.Waits,
+	}
+	if k.Silent {
+		out.Warning = "It has said nothing for a long time."
 	}
 	if k.Review != nil {
 		out.Review = &terminal.Review{Engine: k.Review.Engine, Model: k.Review.Model, At: k.Review.At,
@@ -99,6 +147,8 @@ func toTerminalWorkEvent(e work.Event) terminal.Event {
 	out := terminal.Event{Kind: toTerminalWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, Button: toTerminalWorkButton(e.Button),
 		Facts: terminal.Facts{Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: int(e.Facts.TokensIn), TokensOut: int(e.Facts.TokensOut), Took: e.Facts.Duration}}
 	switch e.Kind {
+	case work.ModeIs:
+		out.Permission = e.Mode.ID
 	case work.ActivityStep:
 		out.Title, out.State = e.Activity.Title, toTerminalWorkState[e.Activity.State]
 	case work.Asked:
@@ -125,6 +175,7 @@ var (
 		work.ActivityStep: terminal.Activity,
 		work.Asked:        terminal.Question,
 		work.Progress:     terminal.Progress,
+		work.ModeIs:       terminal.PermissionChanged,
 		work.Finished:     terminal.Finished,
 		work.Failed:       terminal.Failed,
 	}

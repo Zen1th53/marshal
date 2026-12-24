@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -51,6 +52,22 @@ func (r *root) needsOfSettings() settings.Needs {
 			}), failed(failure)
 		},
 		Modes: r.modesOfSettings,
+		// Each of these is used somewhere; a setting without effect is not on the page.
+		Obeyed: []string{"memory", "claude-services", "workers", "workers-at-once", "workers-of-engine", "worker-minutes",
+			"worker-silence", "test-command", "movement", "notices", "engines", "accounts", "updates"},
+		LineItems: []string{"workers", "tokens", "speed"},
+		Accounts: func(context.Context) ([]settings.Account, error) {
+			return convert(r.engines.Accounts(), func(a engines.Account) settings.Account {
+				return settings.Account{Engine: a.Engine, ID: a.ID, Name: cmp.Or(a.Email, a.Name), About: a.Plan, Usual: a.Usual}
+			}), nil
+		},
+		TestCommands: func(context.Context) ([]string, error) {
+			if command := r.work.CheckCommand(); command != "" {
+				return []string{command}, nil
+			}
+			return nil, nil
+		},
+		Remembered: func(context.Context) ([]string, error) { return r.remembered() },
 	}
 }
 
@@ -94,9 +111,9 @@ func looks[A any](ctx context.Context, h *settings.Head, one func(settings.Value
 }
 
 // reset brings one setting back to its default, or all of them for "".
-func (r *root) reset(id string) error {
+func reset(hand settings.Hand, id string) error {
 	if id == "" {
-		return r.settings.ResetAll()
+		return hand.ResetAll()
 	}
-	return r.settings.Reset(id)
+	return hand.Reset(id)
 }

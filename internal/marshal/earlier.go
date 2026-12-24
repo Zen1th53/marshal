@@ -7,8 +7,11 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/conversation"
+	"github.com/Zen1th53/marshal/internal/memory"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/settings"
 )
 
 // What an earlier Marshal left in the project: its conversations stand in the
@@ -24,15 +27,25 @@ var errEarlier = errors.New("This conversation is from an earlier version of Mar
 // earlier is what was found, once read is closed.
 type earlier struct {
 	read chan struct{}
+	over chan struct{} // closed when the settings are taken over too
 
-	mu    sync.Mutex
-	all   []conversation.Summary
-	notes []string // sentences about it for the user
+	mu     sync.Mutex
+	all    []conversation.Summary
+	mapped sync.Once // the map was looked for
+	notes  []string  // sentences about it for the user
 }
 
 // readEarlier reads what is there, once, and settles the mode with the work branch.
 func (r *root) readEarlier() {
+	defer close(r.before.over)
+	defer r.takeEarlierSettings() // after read, so that no window waits for it
 	defer close(r.before.read)
+	if r.opened.EarlierRunning() {
+		r.before.tell("An older Marshal still has this folder open.")
+	}
+	if all, _ := r.opened.Running(); slices.ContainsFunc(all, func(m project.Running) bool { return m.Same && !m.Self }) {
+		r.before.tell("Marshal is already open in this folder, in another window or terminal.")
+	}
 	found := r.opened.Earlier()
 	if !found.Found {
 		return
@@ -45,11 +58,62 @@ func (r *root) readEarlier() {
 	for _, sentence := range notes {
 		r.note("earlier", sentence)
 	}
+	known := r.opened.EarlierKnown()
+	taken, err := r.memory.TakeOlder(convert(known.Memories, func(m project.EarlierMemory) memory.Older { return memory.Older(m) }))
+	if err != nil {
+		r.note("earlier", "Not all memories of an older Marshal are here: "+err.Error())
+	}
+	if taken.Sentence != "" {
+		r.note("earlier", taken.Sentence)
+		notes = append(notes, taken.Sentence)
+	}
 	r.before.mu.Lock()
 	defer r.before.mu.Unlock()
 	r.before.notes = append(r.before.notes, notes...)
 	r.before.all = convert(found.Conversations, func(c project.EarlierConversation) conversation.Summary {
 		return conversation.Summary{ID: earlierMark + c.ID, Title: c.Title, Last: c.Time}
+	})
+}
+
+// takeEarlierSettings takes over what the user chose in an earlier Marshal, once. It can
+// ask an engine for its models, so the windows do not wait for it.
+func (r *root) takeEarlierSettings() {
+	user, err := r.project.EarlierSettings()
+	if err != nil { // the next start tries again
+		r.note("earlier", "The settings of the earlier Marshal could not be read.")
+		return
+	}
+	start := r.opened.EarlierKnown().Start
+	start.Engine = fromWebEngineID(start.Engine) // an earlier Marshal called it "agy" as well
+	names, err := r.settings.TakeEarlier(context.Background(), settings.Earlier{CrashReports: user.CrashReports,
+		OpenWeb: user.OpenWeb, Appearance: user.Appearance, Start: settings.Start(start)})
+	for _, name := range names {
+		r.note("earlier", "Taken over from the earlier Marshal: "+name+".")
+	}
+	if err != nil {
+		r.note("earlier", err.Error())
+	}
+}
+
+// earlierMap takes over the map that was accepted in an earlier Marshal, once and only
+// when somebody looks at the map: it lists the files of the project.
+func (r *root) earlierMap() {
+	r.before.mapped.Do(func() {
+		if _, err := r.mapped.Map(); !errors.Is(err, architecture.ErrNoMap) {
+			return
+		}
+		old := r.opened.EarlierKnown().Map
+		if old == nil {
+			return
+		}
+		taken, err := r.mapped.TakeEarlier(context.Background(), architecture.EarlierMap{Purpose: old.Purpose, Accepted: old.Accepted,
+			Parts: convert(old.Parts, func(x project.EarlierPart) architecture.EarlierPart { return architecture.EarlierPart(x) }),
+			Lines: convert(old.Lines, func(x project.EarlierLine) architecture.EarlierLine { return architecture.EarlierLine(x) })})
+		if err != nil {
+			r.note("earlier", "The map of the earlier Marshal could not be taken over: "+err.Error())
+		} else if taken {
+			r.note("earlier", "The map of the earlier Marshal was taken over.")
+		}
 	})
 }
 

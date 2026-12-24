@@ -1,0 +1,110 @@
+package marshal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/web"
+)
+
+// This computer and the journal for both windows, answered by the project branch.
+
+// computer keeps the last reading for both windows.
+type computer struct {
+	there chan struct{} // closed with the first reading
+
+	mu   sync.Mutex
+	last project.Computer
+}
+
+// watch reads this computer until ctx ends. It always takes the next reading, because
+// the warnings in the journal come with it.
+func (c *computer) watch(ctx context.Context, p *project.Project) {
+	first := true
+	for one := range p.WatchComputer(ctx) {
+		c.mu.Lock()
+		c.last = one
+		c.mu.Unlock()
+		if first {
+			first = false
+			close(c.there)
+		}
+	}
+}
+
+func (c *computer) now(ctx context.Context) (project.Computer, error) {
+	select {
+	case <-c.there:
+	case <-ctx.Done():
+		return project.Computer{}, errors.New("This computer was not measured.")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.last, nil
+}
+
+const measured = "this computer's system"
+
+func toWebReading(c project.Computer) web.Reading {
+	out := web.Reading{At: c.Time, Source: measured}
+	if c.BusyKnown {
+		out.Processor = &c.Busy
+	}
+	if c.CelsiusKnown {
+		out.Temperature = &c.Celsius
+	}
+	if c.MemoryKnown {
+		out.Memory = &web.Space{Used: int64(c.MemoryTotal - c.MemoryFree), Total: int64(c.MemoryTotal)}
+	}
+	if c.DiskKnown {
+		out.Disk = &web.Space{Used: int64(c.DiskTotal - c.DiskFree), Total: int64(c.DiskTotal)}
+	}
+	for _, w := range c.Warnings {
+		out.Hot = out.Hot || w.Kind == "hot"
+		out.MemoryLow = out.MemoryLow || w.Kind == "memory"
+		out.DiskLow = out.DiskLow || w.Kind == "disk"
+	}
+	return out
+}
+
+func toTerminalReadings(c project.Computer) []terminal.Reading {
+	warning := map[string]string{}
+	for _, w := range c.Warnings {
+		warning[w.Kind] = w.Reason + ". " + w.Advice + "."
+	}
+	var all []terminal.Reading
+	add := func(known bool, kind, name, value string) {
+		if known {
+			all = append(all, terminal.Reading{Name: name, Value: value, From: measured, Warning: warning[kind]})
+		}
+	}
+	free := func(free, total uint64) string {
+		return fmt.Sprintf("%.1f GB of %.0f GB free", float64(free)/1e9, float64(total)/1e9)
+	}
+	add(c.BusyKnown, "", "Processor", fmt.Sprintf("%.0f%% in use", c.Busy))
+	add(c.LoadKnown, "load", "Load", fmt.Sprintf("%.1f of %d", c.Load[0], c.Threads))
+	add(c.MemoryKnown, "memory", "Memory", free(c.MemoryFree, c.MemoryTotal))
+	add(c.DiskKnown, "disk", "Disk", free(c.DiskFree, c.DiskTotal))
+	add(c.CelsiusKnown, "hot", "Temperature", fmt.Sprintf("%.0f °C", c.Celsius))
+	add(!c.CelsiusKnown && c.Heat != "", "hot", "Heat", c.Heat)
+	return all
+}
+
+func (r *root) journalOfTerminal(_ context.Context, most int) ([]terminal.JournalLine, error) {
+	lines, err := r.opened.LastLines(most)
+	return convert(lines, func(l project.Line) terminal.JournalLine {
+		return terminal.JournalLine{At: l.Time, Text: lineShown(l)}
+	}), err
+}
+
+// lineShown is a line as the windows show it: with the names that a report leaves out.
+func lineShown(l project.Line) string {
+	if l.Here != "" {
+		return l.Here
+	}
+	return l.Text
+}

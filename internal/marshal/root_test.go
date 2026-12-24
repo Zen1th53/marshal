@@ -30,6 +30,7 @@ type playedEngine struct {
 	answers chan string
 	order   engines.Order // the last one
 	stopped bool
+	full    atomic.Bool  // its limit was reached once
 	mode    atomic.Value // the permission mode it is in
 }
 
@@ -80,7 +81,12 @@ func (p *playedEngine) Send(_ context.Context, _ engines.Session, m engines.Mess
 		defer close(out)
 		out <- engines.Event{Kind: engines.KindThinking, Thinking: engines.Thinking{On: true, Text: "Hm"}}
 		out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: "1", Title: "Read notes.txt", State: engines.Started}}
-		out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: "1", Title: "Read notes.txt", State: engines.Done}}
+		out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: "1", Title: "Read notes.txt", State: engines.Done, Output: "three lines of notes"}}
+		if strings.HasSuffix(m.Text, "too much") && !p.full.Swap(true) {
+			out <- engines.Event{Kind: engines.KindFailed, Failed: engines.Failed{Text: "The 5h limit is reached.",
+				Limit: engines.LimitReached{Reached: true, Engine: "claude", Resets: time.Now().Add(time.Hour)}}}
+			return
+		}
 		if strings.HasSuffix(m.Text, "ask") {
 			out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "q", Text: "Change it?",
 				Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
@@ -191,6 +197,8 @@ type page struct {
 }
 
 type frame struct {
+	raw string // all that the page got
+
 	Act struct {
 		Card   string
 		Tokens map[string]string
@@ -236,7 +244,7 @@ type frame struct {
 		Turns []struct {
 			State, Prompt, Engine, Model string
 			InputTokens, OutputTokens    int
-			Blocks                       []struct{ Kind, State, Text string }
+			Blocks                       []struct{ ID, Kind, State, Text string }
 		}
 	}
 	Conversation struct {
@@ -257,6 +265,7 @@ type answer struct {
 	Sessions                    []struct {
 		ID, Title, Note string
 		ReadOnly        bool
+		Pinned          bool
 	}
 }
 
@@ -300,18 +309,19 @@ func (p *page) do(section, action string, body map[string]any) {
 
 func (p *page) until(what string, ok func(frame) bool) frame {
 	p.t.Helper()
-	end := time.After(10 * time.Second)
+	end, last := time.After(10*time.Second), frame{}
 	for {
 		select {
 		case f, open := <-p.frames:
 			if !open {
 				p.t.Fatalf("the stream ended before: %s", what)
 			}
+			last = f
 			if ok(f) {
 				return f
 			}
 		case <-end:
-			p.t.Fatalf("never came: %s", what)
+			p.t.Fatalf("never came: %s; the last frame has %d bytes", what, len(last.raw))
 		}
 	}
 }
@@ -356,6 +366,7 @@ func visitLink(t *testing.T, link string) *page {
 				if err := json.Unmarshal(data, &f); err != nil {
 					t.Errorf("a frame does not fit: %v", err)
 				}
+				f.raw = string(data)
 				p.frames <- f
 			}
 		}

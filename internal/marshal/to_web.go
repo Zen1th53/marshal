@@ -21,6 +21,14 @@ func (r *root) needsOfWeb() web.Needs {
 		Map:          r.mapOfWeb(),
 		Memory:       r.memoryOfWeb(),
 		Install:      r.installOfWeb(),
+		Team:         r.teamOfWeb(),
+		Limits: web.LimitsNeeds{Limits: func(ctx context.Context) ([]web.Account, error) {
+			return convert(r.allLimits(ctx), r.toWebAccount), nil
+		}},
+		Computer: web.ComputerNeeds{Read: func(ctx context.Context) (web.Reading, error) {
+			now, err := r.computer.now(ctx)
+			return toWebReading(now), err
+		}},
 		Browsers: web.Browsers{
 			Kept: func() ([]byte, error) {
 				p, _, err := r.opened.Get("web", "browsers")
@@ -32,7 +40,7 @@ func (r *root) needsOfWeb() web.Needs {
 		},
 		Logs: web.LogsNeeds{LastLines: func(n int) ([]web.LogLine, error) {
 			lines, err := r.opened.LastLines(n)
-			return convert(lines, func(l project.Line) web.LogLine { return web.LogLine{Time: l.Time, Text: l.Text, Kind: l.Kind} }), err
+			return convert(lines, func(l project.Line) web.LogLine { return web.LogLine{Time: l.Time, Text: lineShown(l), Kind: l.Kind} }), err
 		}},
 	}
 }

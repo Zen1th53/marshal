@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/install"
 	"github.com/Zen1th53/marshal/internal/project"
 )
@@ -16,9 +15,15 @@ func (r *root) needsOfInstall() install.Needs {
 	needs := install.Needs{
 		Folder: filepath.Join(r.place, "reports"),
 		Engines: func(context.Context) []install.Engine {
-			return convert(r.engines.Engines(), func(e engines.Engine) install.Engine {
-				return install.Engine{Name: e.Title, Found: e.Found, Usable: e.Found && e.SignIn != engines.SignedOut}
-			})
+			return convert(r.engines.Engines(), r.toInstallEngine)
+		},
+		LookAtEngine: func(ctx context.Context, id string) (install.Engine, error) {
+			e, err := r.checkEngine(ctx, id)
+			return r.toInstallEngine(e), err
+		},
+		LookForUpdates: func() bool {
+			now, _ := r.settings.Values()
+			return now.Updates
 		},
 		LastLines: func() []string {
 			lines, _ := r.opened.LastLines(50)

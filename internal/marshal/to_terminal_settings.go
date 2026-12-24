@@ -10,6 +10,7 @@ import (
 // settingsOfTerminal is what the settings page of the terminal window needs,
 // answered by the settings branch.
 func (r *root) settingsOfTerminal() terminal.Settings {
+	hand := r.settings.As("Terminal window") // the history tells where a change was made
 	return terminal.Settings{
 		List: func(ctx context.Context) ([]terminal.SettingGroup, error) {
 			all, err := r.settings.List(ctx)
@@ -17,14 +18,14 @@ func (r *root) settingsOfTerminal() terminal.Settings {
 				return terminal.SettingGroup{Heading: g.Heading, Settings: convert(g.Settings, toTerminalSetting)}
 			}), err
 		},
-		Set:      r.settings.Set,
-		ShowItem: r.settings.ShowInStatusLine,
-		MoveItem: r.settings.MoveInStatusLine,
-		OnlyHere: r.settings.OnlyHere,
-		Reset:    r.reset,
+		Set:      hand.Set,
+		ShowItem: hand.ShowInStatusLine,
+		MoveItem: hand.MoveInStatusLine,
+		OnlyHere: hand.OnlyHere,
+		Reset:    func(id string) error { return reset(hand, id) },
 		Look: func(ctx context.Context) <-chan terminal.Look {
 			return looks(ctx, r.settings, func(now settings.Values) terminal.Look {
-				return terminal.Look{Appearance: now.Appearance, StatusLine: now.StatusLine}
+				return terminal.Look{Appearance: now.Appearance, StatusLine: now.StatusLine, Still: !now.Movement, NoNotices: !now.Notices}
 			})
 		},
 	}

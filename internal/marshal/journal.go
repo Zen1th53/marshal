@@ -10,19 +10,24 @@ import (
 
 // What the journal says of the functions, the map and the memory; the turns are
 // in take. Both windows come through here. The lines name no task and no memory,
-// because the last ones go into a report about a problem.
+// because the last ones go into a report about a problem; what names one stays in Here.
 
 // note writes a line into the journal. A journal that cannot be written stops
 // nothing.
-func (r *root) note(kind, text string) { _ = r.opened.Log(project.Line{Kind: kind, Text: text}) }
+func (r *root) note(kind, text string) { r.noteHere(kind, text, "") }
+
+// noteHere also writes the line as only the windows show it, "" when it is the same.
+func (r *root) noteHere(kind, text, here string) {
+	_ = r.opened.Log(project.Line{Kind: kind, Text: text, Here: here})
+}
 
 // noted notes that something starts, and how it ended: what end says of its last
-// event, "" for every other.
-func noted[E any](r *root, kind, what string, in <-chan E, end func(E) string) <-chan E {
-	r.note(kind, what+" started.")
+// event, "" for every other. named is what with the name of the task.
+func noted[E any](r *root, kind, what, named string, in <-chan E, end func(E) string) <-chan E {
+	r.noteHere(kind, what+" started.", named+" started.")
 	return relay(in, func(e E) E {
 		if how := end(e); how != "" {
-			r.note(kind, what+" "+how)
+			r.noteHere(kind, what+" "+how, named+" "+how)
 		}
 		return e
 	})
@@ -41,21 +46,48 @@ func endOfWork(e work.Event) string {
 }
 
 func (r *root) plan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
-	return noted(r, "plan", "Plan", r.work.Plan(ctx, o), endOfWork)
+	return noted(r, "plan", "Plan", "Plan", r.work.Plan(ctx, o), endOfWork)
 }
 
 func (r *root) build(ctx context.Context, o work.BuildOrder) <-chan work.Event {
-	return noted(r, "build", "Build", r.work.Build(ctx, o), endOfWork)
+	return noted(r, "build", "Build", "Build"+named(o.Task.Title), r.work.Build(ctx, o), endOfWork)
 }
 
 func (r *root) review(ctx context.Context, o work.ReviewOrder) <-chan work.Event {
-	return noted(r, "review", "Review", r.work.Review(ctx, o), endOfWork)
+	return noted(r, "review", "Review", "Review"+named(r.titleOf(o.Run)), r.work.Review(ctx, o), endOfWork)
+}
+
+// rework lets a worker go on from what a run has.
+func (r *root) rework(ctx context.Context, o work.ReworkOrder) <-chan work.Event {
+	return noted(r, "build", "Build", "Build"+named(r.titleOf(o.Run)), r.work.Rework(ctx, o), endOfWork)
+}
+
+func (r *root) replan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
+	return noted(r, "plan", "Plan", "Plan", r.work.Replan(ctx, o), endOfWork)
+}
+
+// named is a title behind the word for what is done with it.
+func named(title string) string {
+	if title == "" {
+		return ""
+	}
+	return " of “" + title + "”"
+}
+
+func (r *root) titleOf(run string) string {
+	all, _ := r.work.Runs()
+	for _, k := range all {
+		if k.ID == run {
+			return k.Task.Title
+		}
+	}
+	return ""
 }
 
 func (r *root) accept(ctx context.Context, run string) (work.Delivery, error) {
 	d, err := r.work.Accept(ctx, run)
 	if d.Into != "" { // also with an error: then only the list of runs is behind
-		r.note("merge", "The work of a build was merged.")
+		r.noteHere("merge", "The work of a build was merged.", "The work"+named(r.titleOf(run))+" was merged into "+d.Into+".")
 	} else if err != nil {
 		r.note("merge", "Merge failed: "+err.Error())
 	}
@@ -65,7 +97,7 @@ func (r *root) accept(ctx context.Context, run string) (work.Delivery, error) {
 func (r *root) decline(ctx context.Context, run string) (work.Delivery, error) {
 	d, err := r.work.Decline(ctx, run)
 	if d.Branch != "" { // as above
-		r.note("merge", "The work of a build was declined.")
+		r.noteHere("merge", "The work of a build was declined.", "The work"+named(r.titleOf(run))+" was declined.")
 	} else if err != nil {
 		r.note("merge", "Declining failed: "+err.Error())
 	}
@@ -73,13 +105,13 @@ func (r *root) decline(ctx context.Context, run string) (work.Delivery, error) {
 }
 
 func (r *root) drawMap(ctx context.Context, wish string) <-chan architecture.Event {
-	return noted(r, "map", "Map drawing", r.mapped.Create(ctx, wish), func(e architecture.Event) string {
+	return noted(r, "map", "Map drawing", "Map drawing", r.mapped.Create(ctx, wish), func(e architecture.Event) string {
 		return endOfMap(ctx, e.Kind == architecture.KindFinished, e.Kind == architecture.KindFailed, e.Text)
 	})
 }
 
 func (r *root) index(ctx context.Context) <-chan architecture.Progress {
-	return noted(r, "map", "Index", r.mapped.Index(ctx), func(p architecture.Progress) string {
+	return noted(r, "map", "Index", "Index", r.mapped.Index(ctx), func(p architecture.Progress) string {
 		return endOfMap(ctx, p.Finished, p.Failed, p.Text)
 	})
 }

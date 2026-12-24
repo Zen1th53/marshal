@@ -11,7 +11,12 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 		Waiting: func() ([]web.Candidate, error) {
 			all, err := r.memory.Waiting()
 			return convert(all, func(c memory.Candidate) web.Candidate {
-				return web.Candidate{Memory: toWebMemory(c.Memory),
+				var replaces *web.Memory
+				if c.Replaces != nil {
+					old := toWebMemory(*c.Replaces)
+					replaces = &old
+				}
+				return web.Candidate{Memory: toWebMemory(c.Memory), Replaces: replaces,
 					Choices: convert(c.Choices, func(o memory.Choice) web.MemoryChoice { return web.MemoryChoice(o) })}
 			}), err
 		},

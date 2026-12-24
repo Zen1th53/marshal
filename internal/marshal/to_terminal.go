@@ -3,6 +3,7 @@ package marshal
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,8 +75,16 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				return terminal.News{Conversation: n.Conversation, Kind: toTerminalNews[n.Kind]}
 			})
 		},
-		Notices: r.notices,
-		Limits:  func(ctx context.Context) string { return limitWords(r.engines.Limits(ctx)) },
+		Notices:      r.notices,
+		Limits:       func(ctx context.Context) string { return limitWords(r.engines.Limits(ctx)) },
+		LimitList:    r.limitsOfTerminal,
+		EngineStates: r.engineStates,
+		SignIn:       r.signInOfTerminal,
+		Computer: func(ctx context.Context) ([]terminal.Reading, error) {
+			now, err := r.computer.now(ctx)
+			return toTerminalReadings(now), err
+		},
+		Journal: r.journalOfTerminal,
 		Press: func(_ context.Context, b terminal.Button) string {
 			if browse == nil || browse(b.Does) != nil {
 				return "The page is at " + b.Does
@@ -157,8 +166,10 @@ func (r *root) conversationsOfTerminal(find string) ([]terminal.Conversation, er
 	return out, err
 }
 
-// limitWords says what is left of each limit: "Codex 5h limit 58% left".
+// limitWords says what is left of each limit: "Codex 5h limit 58% left". The page has
+// also those that are for single models only.
 func limitWords(all []engines.Limit) string {
+	all = slices.DeleteFunc(slices.Clone(all), func(l engines.Limit) bool { return l.Pool != "" })
 	return strings.Join(convert(all, func(l engines.Limit) string {
 		return fmt.Sprintf("%s %s %.0f%% left", l.Title, l.Name, max(100-l.Used, 0))
 	}), " · ")

@@ -23,6 +23,12 @@ func (r *root) installOfWeb() web.InstallNeeds {
 			})
 		},
 		LookForUpdate: func(ctx context.Context) web.Update { return web.Update(r.install.LookForUpdate(ctx)) },
+		NewVersion:    func(ctx context.Context) web.Update { return web.Update(r.install.NewVersion(ctx)) },
+		Sent: func(context.Context) ([]web.SentReport, error) {
+			return convert(r.install.EarlierReports(), func(e install.EarlierReport) web.SentReport {
+				return web.SentReport{At: e.Time, About: e.About, State: e.Sentence}
+			}), nil
+		},
 		InstallUpdate: func(ctx context.Context, version string) <-chan web.UpdateLine {
 			return relay(r.install.InstallUpdate(ctx, version), func(p install.Progress) web.UpdateLine { return web.UpdateLine(p) })
 		},

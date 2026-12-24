@@ -86,6 +86,10 @@ func start(stdout io.Writer) error {
 		defer stopWatching()
 	}
 	defer r.close()
+	if left := r.engines.EndLeftovers(); left > 0 {
+		r.note("engines", fmt.Sprintf("Marshal ended %d programs of engines that an earlier start had left behind.", left))
+	}
+	go r.computer.watch(ctx, r.opened)
 
 	var browse func(string) error
 	if os.Getenv("MARSHAL_WEB_OPEN") != "0" {

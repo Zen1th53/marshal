@@ -10,6 +10,7 @@ import (
 // settingsOfWeb is what the Web window's Settings need, answered by the settings
 // branch.
 func (r *root) settingsOfWeb() web.SettingsNeeds {
+	hand := r.settings.As("Web window") // the history tells where a change was made
 	return web.SettingsNeeds{
 		Settings: func(ctx context.Context) ([]web.SettingGroup, error) {
 			all, err := r.settings.List(ctx)
@@ -17,11 +18,11 @@ func (r *root) settingsOfWeb() web.SettingsNeeds {
 				return web.SettingGroup{Heading: g.Heading, Settings: convert(g.Settings, toWebSetting)}
 			}), err
 		},
-		Set:      r.settings.Set,
-		ShowItem: r.settings.ShowInStatusLine,
-		MoveItem: r.settings.MoveInStatusLine,
-		OnlyHere: r.settings.OnlyHere,
-		Reset:    r.reset,
+		Set:      hand.Set,
+		ShowItem: hand.ShowInStatusLine,
+		MoveItem: hand.MoveInStatusLine,
+		OnlyHere: hand.OnlyHere,
+		Reset:    func(id string) error { return reset(hand, id) },
 		Look: func(ctx context.Context) <-chan web.Look {
 			return looks(ctx, r.settings, func(now settings.Values) web.Look {
 				return web.Look{Appearance: now.Appearance, Navigation: now.Navigation, StatusLine: now.StatusLine}

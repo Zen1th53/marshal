@@ -18,21 +18,23 @@ import (
 // root is the running program: the heads, the open project and the Web window.
 type root struct {
 	*heads
-	place  string // where everything of this user is kept
-	opened *project.Project
-	mapped *architecture.Project // nil when this folder cannot have a map
-	window *web.Window
-	before earlier       // what an earlier Marshal left here
-	talks  talks         // the engine sessions of the conversations
-	heard  turnNews      // what the conversations tell without a window
-	leaves chan struct{} // closed when the root closes
+	place    string // where everything of this user is kept
+	opened   *project.Project
+	mapped   *architecture.Project // nil when this folder cannot have a map
+	window   *web.Window
+	before   earlier           // what an earlier Marshal left here
+	talks    talks             // the engine sessions of the conversations
+	heard    turnNews          // what the conversations tell without a window
+	computer computer          // the last reading of this computer
+	here     *project.Presence // tells other Marshals that this one runs; nil when it could not
+	leaves   chan struct{}     // closed when the root closes
 }
 
 // open opens the project in folder, connects the branches and serves the Web
 // window. state is where everything is kept, or empty for the project branch's
 // own place.
 func open(h *heads, folder, state string, port int) (*root, error) {
-	r := &root{heads: h, leaves: make(chan struct{})}
+	r := &root{heads: h, leaves: make(chan struct{}), computer: computer{there: make(chan struct{})}}
 	if state != "" {
 		h.project.KeepIn(state)
 	}
@@ -43,12 +45,13 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	if r.opened, err = h.project.Open(folder); err != nil {
 		return nil, err
 	}
+	r.here, _ = r.opened.Enter() // without it only the others do not know of this one
 	h.engines.Connect(engines.Needs{
 		AdapterFolder: filepath.Join(r.place, "adapters"),
 		Progress:      func(_, line string) { h.terminal.Progress(line) },
 	})
 	h.settings.Connect(r.needsOfSettings())
-	h.memory.Connect(needsOfMemory(r.opened))
+	h.memory.Connect(r.needsOfMemory())
 	if r.mapped, err = r.openMap(); err != nil { // everything else works without a map
 		r.note("map", "The map of this project is not available: "+err.Error())
 	}
@@ -56,7 +59,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	h.install.Connect(r.needsOfInstall())
 	h.conversation.Connect(r.needsOfConversation())
 	r.followTurns()
-	r.before.read = make(chan struct{})
+	r.before.read, r.before.over = make(chan struct{}), make(chan struct{})
 	go r.readEarlier() // it can take a while, and only the windows' notices wait for it
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {
 		r.close()
@@ -77,8 +80,14 @@ func (r *root) close() {
 		<-r.heard.over // its last lines are in the journal
 	}
 	r.engines.Stop()
+	if r.before.over != nil {
+		<-r.before.over // it writes into the project
+	}
 	if r.mapped != nil {
 		_ = r.mapped.Close()
+	}
+	if r.here != nil {
+		r.here.Leave()
 	}
 }
 

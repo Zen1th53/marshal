@@ -19,5 +19,23 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 			}), err
 		},
 		Choose: r.chooseMemory,
+		Search: func(text string) ([]terminal.Remembered, error) {
+			all, err := r.memory.Search(text)
+			return convert(all, func(m memory.Memory) terminal.Remembered {
+				return terminal.Remembered{ID: m.ID, Title: m.Title, Body: m.Body, Kind: string(m.Kind),
+					By: map[memory.Proposer]string{memory.User: "you", memory.Agent: "an engine"}[m.By], Made: m.Made, Changed: m.Changed}
+			}), err
+		},
+		Add: func(title, body, kind string) error {
+			m, err := r.memory.Propose(memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)}, memory.User, "")
+			if err != nil {
+				return err
+			}
+			return r.chooseMemory(m.ID, "keep")
+		},
+		Edit: func(id, title, body, kind string) error {
+			return r.memory.Edit(id, memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)})
+		},
+		Delete: r.forgetMemory,
 	}
 }

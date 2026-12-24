@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -80,21 +81,7 @@ func TestBuildAndMergeAreLogged(t *testing.T) {
 	folder := t.TempDir()
 	r, _ := begin(t, folder, t.TempDir())
 	defer r.close()
-	t.Setenv("PATH", filepath.Dir(git))
-	for _, who := range []string{"AUTHOR", "COMMITTER"} {
-		t.Setenv("GIT_"+who+"_NAME", "Test")
-		t.Setenv("GIT_"+who+"_EMAIL", "test@example.org")
-	}
-	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"commit", "-q", "-m", "Begin"}} {
-		cmd := exec.Command(git, args...)
-		cmd.Dir = folder
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
+	repository(t, git, folder)
 
 	p := visit(t, r)
 	c := r.needsOfTerminal(nil).Work
@@ -126,8 +113,9 @@ func TestBuildAndMergeAreLogged(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(folder, "made.txt")); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"The work of a build was merged.", "Build finished.", "Build started.",
-		"The work of a build was declined.", "Build finished.", "Build started."}
+	const of = " of “Make the file”"
+	want := []string{"The work" + of + " was merged into main.", "Build" + of + " finished.", "Build" + of + " started.",
+		"The work" + of + " was declined.", "Build" + of + " finished.", "Build" + of + " started."}
 	p.until("the lines in Logs", func(f frame) bool {
 		var texts []string
 		for _, l := range f.Activity {
@@ -135,6 +123,31 @@ func TestBuildAndMergeAreLogged(t *testing.T) {
 		}
 		return slices.Equal(texts, want)
 	})
+	for _, l := range r.needsOfInstall().LastLines() { // they go into a report
+		if strings.Contains(l, "Make the file") {
+			t.Fatalf("a report names the task: %q", l)
+		}
+	}
+}
+
+// repository makes the folder a project with one commit.
+func repository(t *testing.T, git, folder string) {
+	t.Helper()
+	t.Setenv("PATH", filepath.Dir(git))
+	for _, who := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+who+"_NAME", "Test")
+		t.Setenv("GIT_"+who+"_EMAIL", "test@example.org")
+	}
+	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"commit", "-q", "-m", "Begin"}} {
+		cmd := exec.Command(git, args...)
+		cmd.Dir = folder
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
 }
 
 // What the root writes for the windows in words of its own.

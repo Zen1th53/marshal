@@ -1,11 +1,14 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"path/filepath"
 
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/settings"
 	"github.com/Zen1th53/marshal/internal/work"
 )
 
@@ -17,6 +20,9 @@ func (r *root) needsOfWork(state string) work.Needs {
 	needs := work.Needs{
 		Folder: r.opened.Folder,
 		Start:  func() work.EngineChoice { return work.EngineChoice(r.startOrLeading()) },
+		Worker: r.usualWorker,
+		Rules:  r.rulesOfWork,
+		Known:  func(_ work.Role, task string) string { return r.knownFor(task) },
 		Store: work.Store{
 			Save: func(w work.Record) error {
 				return r.opened.Put(project.Record{Kind: w.Kind, Key: w.Key, Bytes: w.Data, Time: w.Time})
@@ -31,14 +37,25 @@ func (r *root) needsOfWork(state string) work.Needs {
 			},
 		},
 		Engine: work.Engine{
-			OpenTelling: func(ctx context.Context, folder string, c work.EngineChoice, say func(line string)) (work.Session, error) {
-				s, failure := r.engines.OpenTelling(ctx, engines.Order{
-					Engine: c.Engine, Folder: folder, Model: c.Model, Effort: c.Effort,
-				}, say)
+			// No permission mode is passed on: the settings speak of conversations only.
+			OpenFor: func(ctx context.Context, o work.Opening) (work.Session, error) {
+				s, failure := r.openSession(ctx, engines.Order{
+					Engine: o.Engine.Engine, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
+					Tools: r.workTools(o.Folder), Env: o.Env,
+				}, false, o.Say)
 				if failure != nil {
 					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button)}
 				}
 				return s, nil
+			},
+			Mode: func(s work.Session) work.Mode {
+				now := r.engines.Modes(s.(engines.Session))
+				for _, m := range now.List {
+					if m.ID == now.Now {
+						return work.Mode{ID: m.ID, Name: m.Name}
+					}
+				}
+				return work.Mode{ID: now.Now, Name: now.Now}
 			},
 			Send: func(ctx context.Context, s work.Session, m work.Message) <-chan work.Event {
 				return relay(r.engines.Send(ctx, s.(engines.Session), engines.Message{
@@ -60,6 +77,53 @@ func (r *root) needsOfWork(state string) work.Needs {
 		needs.WorkersFolder = filepath.Join(state, "worktrees")
 	}
 	return needs
+}
+
+// rulesOfWork are the limits for workers: the usual ones, and what was chosen instead.
+func (r *root) rulesOfWork() work.Rules {
+	now, _ := r.settings.Values() // with an error the usual ones count
+	w, rules := now.Workers, work.UsualRules()
+	for _, one := range []struct {
+		chosen settings.Limit
+		to     *int
+	}{{w.AtOnce, &rules.AtOnce}, {w.Minutes, &rules.Minutes}, {w.Silent, &rules.Silent}} {
+		if one.chosen.Chosen {
+			*one.to = one.chosen.Most
+		}
+	}
+	rules.PerEngine, rules.TestCommand = w.OfEngine, w.TestCommand
+	return rules
+}
+
+// usualWorker is what a worker uses when the order names this engine, or none with "".
+// What stays empty is left to the conversation.
+func (r *root) usualWorker(engine string) work.EngineChoice {
+	now, _ := r.settings.Values()
+	return work.EngineChoice(now.Workers.For(engine))
+}
+
+// ownChanges finds one of the changes that no worker made, by the ID that the windows have.
+func (r *root) ownChanges(ctx context.Context, id string) (work.Source, error) {
+	all, err := r.work.Sources(ctx)
+	for _, s := range all {
+		if ownID(s) == id {
+			return s, nil
+		}
+	}
+	return work.Source{}, cmp.Or(err, errors.New("These changes are not there any more."))
+}
+
+func ownID(s work.Source) string { return s.Kind + "/" + s.Key }
+
+func (r *root) reviewOwn(ctx context.Context, id string, c work.EngineChoice) <-chan work.Event {
+	s, err := r.ownChanges(ctx, id)
+	if err != nil {
+		out := make(chan work.Event, 1)
+		out <- work.Event{Kind: work.Failed, Text: err.Error()}
+		close(out)
+		return out
+	}
+	return noted(r, "review", "Review", "Review of “"+s.Title+"”", r.work.ReviewChanges(ctx, s, "", c), endOfWork)
 }
 
 func toWorkRecord(p project.Record) work.Record {

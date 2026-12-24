@@ -28,10 +28,35 @@ func (r *root) mapOfWeb() web.MapNeeds {
 			return relay(r.index(ctx), func(p architecture.Progress) web.IndexLine { return web.IndexLine(p) })
 		},
 		Show: func(l web.MapLook) (web.Drawing, error) {
+			r.earlierMap()
 			d, err := m.Show(architecture.Look(l))
 			return toWebDrawing(d), webMapError(err)
 		},
+		ShowAt: func(revision int, l web.MapLook) (web.Drawing, error) {
+			d, err := m.ShowAt(revision, architecture.Look(l))
+			return toWebDrawing(d), webMapError(err)
+		},
+		Restore: func(revision int) error { return webMapError(m.Restore(revision)) },
+		Functions: func() (map[string][]web.PartFunction, error) {
+			all, err := m.Functions()
+			out := map[string][]web.PartFunction{}
+			for part, list := range all {
+				out[part] = convert(list, func(f architecture.Function) web.PartFunction { return web.PartFunction(f) })
+			}
+			return out, webMapError(err)
+		},
+		Logic: func() ([]web.Course, error) {
+			all, err := m.Logic()
+			return convert(all, func(f architecture.PartFlow) web.Course {
+				return web.Course{Name: f.Name, Parts: []string{f.Part},
+					Steps: convert(f.Steps, func(s architecture.FlowStep) web.CourseStep {
+						return web.CourseStep{ID: s.ID, Name: s.Name, Kind: s.Kind, Who: s.Who}
+					}),
+					Ways: convert(f.Moves, func(w architecture.Move) web.CourseWay { return web.CourseWay(w) })}
+			}), webMapError(err)
+		},
 		History: func() ([]web.MapRevision, error) {
+			r.earlierMap()
 			all, err := m.History()
 			return convert(all, func(v architecture.Revision) web.MapRevision {
 				return web.MapRevision{Number: v.Number, Made: v.Made.Format(time.RFC3339), Why: v.Why, Accepted: v.Accepted, Parts: v.Parts, Lines: v.Lines}

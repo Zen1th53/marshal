@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"context"
+	"slices"
 
 	"github.com/Zen1th53/marshal/internal/web"
 	"github.com/Zen1th53/marshal/internal/work"
@@ -49,10 +50,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		Diff: func(ctx context.Context, run string) (web.Diff, error) {
 			d, err := r.work.Diff(ctx, run)
-			return web.Diff{Added: d.Added, Removed: d.Removed, Files: convert(d.Files, func(c work.Changed) web.Changed {
-				return web.Changed{Path: c.Path, Was: c.Was, Change: c.Change, Added: c.Added, Removed: c.Removed, Binary: c.Binary,
-					Lines: convert(c.Lines, func(l work.Line) web.WorkLine { return web.WorkLine(l) })}
-			})}, err
+			return toWebDiff(d), err
 		},
 		Accept: func(ctx context.Context, run string) (web.Delivery, error) {
 			d, err := r.accept(ctx, run)
@@ -61,6 +59,36 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		Decline: func(ctx context.Context, run string) (web.Delivery, error) {
 			d, err := r.decline(ctx, run)
 			return web.Delivery(d), err
+		},
+		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Solve: r.conflicts(run)}), toWebWorkEvent)
+		},
+		TellJob: func(job, text string) error { return r.work.Say(job, text, true) }, // the windows say that the worker has it
+		ChangePlan: func(ctx context.Context, comment string, with web.WorkWith) <-chan web.WorkEvent {
+			return relay(r.replan(ctx, work.PlanOrder{Text: comment, Engine: fromWebWith(with)}), toWebWorkEvent)
+		},
+		RemoveTask: r.work.DropTask,
+		Arrange:    r.work.Arrange,
+		Own: func(ctx context.Context) ([]web.OwnChanges, error) {
+			all, err := r.work.Sources(ctx)
+			return convert(all, func(s work.Source) web.OwnChanges {
+				return web.OwnChanges{ID: ownID(s), Name: s.Title, About: ownNote(s)}
+			}), err
+		},
+		OwnDiff: func(ctx context.Context, id string) (web.Diff, error) {
+			s, err := r.ownChanges(ctx, id)
+			if err != nil {
+				return web.Diff{}, err
+			}
+			d, err := r.work.Changes(ctx, s)
+			return toWebDiff(d), err
+		},
+		ReviewOwn: func(ctx context.Context, id string, with web.WorkWith) <-chan web.WorkEvent {
+			return relay(r.reviewOwn(ctx, id, fromWebWith(with)), toWebWorkEvent)
+		},
+		Default: func() web.WorkWith {
+			w := r.usualWorker("")
+			return web.WorkWith{Engine: toWebEngineID(w.Engine), Model: w.Model, Effort: w.Effort}
 		},
 		StopJob:   r.work.Stop,
 		AnswerJob: r.work.Answer,
@@ -85,10 +113,33 @@ func toWebPlanned(p work.Planned) web.Task {
 	return out
 }
 
+func toWebDiff(d work.Diff) web.Diff {
+	return web.Diff{Added: d.Added, Removed: d.Removed, Files: convert(d.Files, func(c work.Changed) web.Changed {
+		return web.Changed{Path: c.Path, Was: c.Was, Change: c.Change, Added: c.Added, Removed: c.Removed, Binary: c.Binary,
+			Lines: convert(c.Lines, func(l work.Line) web.WorkLine { return web.WorkLine(l) })}
+	})}
+}
+
+// conflicts says whether the last merge of a run was refused for other changes at the
+// same places. Then a worker that goes on brings them together.
+func (r *root) conflicts(run string) bool {
+	all, _ := r.work.Runs()
+	return slices.ContainsFunc(all, func(k work.Run) bool { return k.ID == run && len(k.Conflict) > 0 })
+}
+
+// ownNote is when a commit was made, and nothing for the others.
+func ownNote(s work.Source) string {
+	if s.At.IsZero() {
+		return ""
+	}
+	return s.At.Local().Format("2 January, 15:04")
+}
+
 func toWebRun(k work.Run) web.Run {
 	out := web.Run{
 		ID: k.ID, Task: toWebTask(k.Task), Engine: toWebEngineID(k.Engine), Model: k.Model, State: toWebRunState[k.State], Why: k.Why,
 		Button: toWebWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
+		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
 	}
 	if k.Review != nil {
 		out.Review = &web.Review{Engine: k.Review.Engine, Model: k.Review.Model, At: k.Review.At,

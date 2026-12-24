@@ -28,6 +28,24 @@ func (r *root) toolServers(conversation string) []engines.ToolServer {
 	return all
 }
 
+// workTools are the same for a session of the work branch. Its folder is mostly a copy
+// of the project, and the lookup tools read the copy.
+func (r *root) workTools(folder string) []engines.ToolServer {
+	all := r.toolServers("")
+	if folder == r.opened.Folder || r.mapped == nil {
+		return all
+	}
+	program, err := os.Executable()
+	if err != nil {
+		return all
+	}
+	all = all[:len(all)-1] // the lookup tools of the project's own folder
+	if start, err := r.mapped.ToolsIn(program, folder); err == nil {
+		all = append(all, engines.ToolServer(start))
+	}
+	return all
+}
+
 // serveTools runs the tool server that args ask for until in ends. asked is
 // false when they ask for something else.
 func serveTools(args []string, in io.Reader, out io.Writer) (asked bool, err error) {
@@ -48,6 +66,6 @@ func serveTools(args []string, in io.Reader, out io.Writer) (asked bool, err err
 		return true, err
 	}
 	m := memory.New()
-	m.Connect(needsOfMemory(opened))
+	m.Connect(storeOfMemory(opened))
 	return true, m.ServeTools(ctx, conversation, in, out)
 }

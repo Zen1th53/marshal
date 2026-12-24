@@ -1,0 +1,168 @@
+package marshal
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/install"
+	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/web"
+)
+
+// How the engines stand, their sign-in and their limits for both windows, answered by
+// the engines and the install branch.
+
+func (r *root) teamOfWeb() web.TeamNeeds {
+	return web.TeamNeeds{
+		Engines: func(ctx context.Context) ([]web.TeamEngine, error) {
+			_, _ = r.offers(ctx) // by its models an engine tells whether somebody is signed in
+			return convert(r.engines.Engines(), r.toWebTeamEngine), nil
+		},
+		Check: func(ctx context.Context, id string) (web.TeamEngine, error) {
+			e, err := r.checkEngine(ctx, fromWebEngineID(id))
+			return r.toWebTeamEngine(e), err
+		},
+		SignIn: func(ctx context.Context, id, _ string) error {
+			_, failure := r.signIn(ctx, fromWebEngineID(id))
+			return failed(failure)
+		},
+	}
+}
+
+func (r *root) signIn(ctx context.Context, engine string) (engines.Account, *engines.Failure) {
+	return r.engines.SignIn(ctx, engine, r.accounts()[engine])
+}
+
+// checkEngine looks at one engine anew, with the account that it works with.
+func (r *root) checkEngine(ctx context.Context, engine string) (engines.Engine, error) {
+	_, failure := r.engines.Check(ctx, engine, r.accounts()[engine], nil)
+	all := r.engines.Engines() // only now: Check can bring the adapter
+	at := slices.IndexFunc(all, func(e engines.Engine) bool { return e.Name == engine })
+	if at < 0 {
+		return engines.Engine{Name: engine}, errors.New("Marshal does not know this engine.")
+	}
+	return all[at], failed(failure)
+}
+
+func (r *root) toWebTeamEngine(e engines.Engine) web.TeamEngine {
+	a := r.accountOf(e.Name)
+	out := web.TeamEngine{ID: toWebEngineID(e.Name), Installed: web.No, SignedIn: web.NotKnown,
+		Adapter: e.Adapter, Account: a.Email, Checked: a.Checked}
+	if e.Found {
+		out.Installed = web.Yes
+	}
+	switch a.SignIn {
+	case engines.SignedIn:
+		out.SignedIn = web.Yes
+	case engines.SignedOut:
+		out.SignedIn = web.No
+	}
+	switch {
+	case r.off(e.Name):
+		out.Why = "It is switched off in Settings."
+	case !e.Found || e.SignIn == engines.SignedOut:
+		out.Why = e.Line
+	case a.SignIn == engines.SignedOut:
+		out.Why = "Nobody is signed in to the chosen account."
+	}
+	switch b := e.Button; {
+	case e.Found && a.SignIn == engines.SignedOut && e.SignsIn:
+		out.Ways = []web.SignInWay{{ID: "usual", Name: "Sign in"}}
+	case b != nil:
+		out.Button = web.TeamButton{Title: b.Label, Address: b.Page}
+	}
+	return out
+}
+
+// off says that the settings switch an engine off.
+func (r *root) off(engine string) bool {
+	now, _ := r.settings.Values()
+	return slices.Contains(now.EnginesOff, engine)
+}
+
+// allLimits asks the open sessions, then tells what is known of every account of the
+// engines on this computer.
+func (r *root) allLimits(ctx context.Context) []engines.Account {
+	r.engines.Limits(ctx)
+	all := r.engines.Engines()
+	return slices.DeleteFunc(slices.Clone(r.engines.Accounts()), func(a engines.Account) bool {
+		return !slices.ContainsFunc(all, func(e engines.Engine) bool { return e.Name == a.Engine && e.Found })
+	})
+}
+
+func (r *root) toWebAccount(a engines.Account) web.Account {
+	out := web.Account{Engine: toWebEngineID(a.Engine), Name: a.Name, Plan: a.Plan, Why: a.NoLimits,
+		InUse: r.accountOf(a.Engine).ID == a.ID,
+		Spans: convert(a.Limits, func(l engines.Limit) web.LimitSpan {
+			return web.LimitSpan{Name: l.Name, Used: l.Used, Length: l.Window, Resets: l.Resets, Model: l.Pool}
+		})}
+	if a.Email != "" {
+		out.Name = a.Email
+	}
+	if len(a.Limits) > 0 {
+		out.Source, out.Read = a.Limits[0].Source, a.Limits[0].Asked
+	}
+	return out
+}
+
+func (r *root) limitsOfTerminal(ctx context.Context) ([]terminal.Limit, error) {
+	all := r.allLimits(ctx)
+	several := func(engine string) bool {
+		return slices.IndexFunc(all, func(a engines.Account) bool { return a.Engine == engine && !a.Usual }) >= 0
+	}
+	var out []terminal.Limit
+	for _, a := range all {
+		name := a.Title
+		if several(a.Engine) {
+			name += " " + a.Name
+		}
+		for _, l := range a.Limits {
+			out = append(out, terminal.Limit{Engine: name, Name: strings.TrimSpace(l.Name + " " + l.Pool), Used: l.Used, Resets: l.Resets, Asked: l.Asked})
+		}
+	}
+	return out, nil
+}
+
+func (r *root) signInOfTerminal(ctx context.Context, engine string) <-chan terminal.StepLine {
+	out := make(chan terminal.StepLine)
+	go func() {
+		defer close(out)
+		out <- terminal.StepLine{Line: "The sign-in opens in your browser."}
+		if _, failure := r.signIn(ctx, engine); failure != nil {
+			last := terminal.StepLine{Line: failure.Text, Failed: true}
+			if failure.Button != nil {
+				last.Web = failure.Button.Page
+			}
+			out <- last
+			return
+		}
+		out <- terminal.StepLine{Line: "You are signed in.", Done: true}
+	}()
+	return out
+}
+
+func (r *root) engineStates(ctx context.Context) ([]terminal.EngineState, error) {
+	return convert(r.install.EngineStates(ctx), func(s install.EngineState) terminal.EngineState {
+		out := terminal.EngineState{ID: s.ID, Name: s.Name, Usable: s.Usable, Sentence: s.Sentence,
+			Account: s.Account, Version: s.Adapter, SignedOut: s.SignedOut}
+		if s.Button != nil {
+			out.Button = &terminal.CheckButton{Label: s.Button.Label, Web: s.Button.Web}
+		}
+		if r.off(s.ID) {
+			out.Usable, out.Sentence = false, "It is switched off in Settings."
+		}
+		return out
+	}), nil
+}
+
+func (r *root) toInstallEngine(e engines.Engine) install.Engine {
+	a := r.accountOf(e.Name)
+	return install.Engine{
+		ID: e.Name, Name: e.Title, Found: e.Found, Adapter: e.Adapter,
+		Usable: e.Found && a.SignIn != engines.SignedOut, SignedIn: a.SignIn == engines.SignedIn,
+		Account: a.Email, Plan: a.Plan,
+	}
+}

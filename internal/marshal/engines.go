@@ -41,10 +41,10 @@ func (r *root) accountOf(engine string) engines.Account {
 // openSession opens an engine as the settings say. chat is true only for a
 // conversation: no other session gets the services of the Claude account.
 func (r *root) openSession(ctx context.Context, o engines.Order, chat bool, say func(line string)) (engines.Session, *engines.Failure) {
-	now, _ := r.settings.Values()
-	if slices.Contains(now.EnginesOff, o.Engine) {
+	if r.off(o.Engine) {
 		return "", &engines.Failure{Text: "This engine is switched off in Settings. Switch it on there, or choose another one."}
 	}
+	now, _ := r.settings.Values()
 	o.Account, o.Services = now.Accounts[o.Engine], chat && now.ClaudeServices
 	return r.engines.OpenTelling(ctx, o, say)
 }

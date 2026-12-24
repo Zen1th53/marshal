@@ -14,15 +14,10 @@ func (r *root) installOfTerminal() terminal.Install {
 	return terminal.Install{
 		Version: version,
 		FirstUse: func(ctx context.Context) []terminal.Check {
-			return convert(r.checks(ctx), func(c install.Check) terminal.Check {
-				out := terminal.Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence}
-				if c.Button != nil {
-					out.Button = &terminal.CheckButton{Label: c.Button.Label, Web: c.Button.Web, Step: string(c.Button.Step)}
-				}
-				return out
-			})
+			return convert(r.install.FirstUse(ctx, r.opened.Folder), toTerminalCheck)
 		},
 		LookForUpdate: func(ctx context.Context) terminal.Update { return terminal.Update(r.install.LookForUpdate(ctx)) },
+		NewVersion:    func(ctx context.Context) terminal.Update { return terminal.Update(r.install.NewVersion(ctx)) },
 		InstallUpdate: func(ctx context.Context, version string) <-chan terminal.UpdateLine {
 			return relay(r.install.InstallUpdate(ctx, version), func(p install.Progress) terminal.UpdateLine { return terminal.UpdateLine(p) })
 		},
@@ -47,6 +42,14 @@ func (r *root) installOfTerminal() terminal.Install {
 			return terminal.Outcome(r.install.AnswerCrash(ctx, question, choice))
 		},
 	}
+}
+
+func toTerminalCheck(c install.Check) terminal.Check {
+	out := terminal.Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence, Ways: convert(c.Ways, toTerminalCheck)}
+	if c.Button != nil {
+		out.Button = &terminal.CheckButton{Label: c.Button.Label, Web: c.Button.Web, Step: string(c.Button.Step)}
+	}
+	return out
 }
 
 func toTerminalField(f install.Field) terminal.ReportField { return terminal.ReportField(f) }
