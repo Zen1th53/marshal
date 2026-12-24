@@ -124,7 +124,7 @@
   background:var(--panel); border-radius:var(--radius-md); overflow:hidden;
 }
 /* With a notice over it the map gives up the height, so the row under it stays in sight. */
-#console-shell .ca-root:has(.ca-bands:not(:empty)) .ca-grid { height:clamp(420px,calc(100dvh - 300px),820px); }
+@media (min-width:901px) { #console-shell .ca-root:has(.ca-bands:not(:empty)) .ca-grid { height:clamp(420px,calc(100dvh - 300px),820px); } }
 #console-shell .ca-grid { position:relative; }
 #console-shell .ca-grid:is([data-side="none"],[data-side="over"]) { grid-template-columns:minmax(0,1fr); }
 #console-shell .ca-grid:is([data-side="none"],[data-side="over"]) aside { position:absolute; inset:0 0 45px auto; width:320px; max-width:100%; box-shadow:var(--float); }

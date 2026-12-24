@@ -649,6 +649,8 @@ test('the marks are switched in one row, kept, and pointing at a part moves noth
   part.onpointerenter({pointerType: 'touch'});
   t.mock.timers.tick(200);
   assert.equal(card().attrs['data-shown'], 'false', 'a finger gets the details by its tap');
+  // On a phone the details stand under the map in full height, also with a notice over it.
+  for (const m of css.matchAll(/^.*:has\(\.ca-bands[^{}]*\.ca-grid \{ height:.*$/gm)) assert.match(m[0], /^@media \(min-width:901px\)/);
   assert.doesNotMatch(css, /\.ca-node[^{}]*(?::hover|\[data-lit="true"\])[^{}]*\{[^{}]*transform/);
 });
 
