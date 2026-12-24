@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -171,5 +172,97 @@ func TestClickSendsTheNoteOfAReturn(t *testing.T) {
 	clickLowest(t, w, cancelWord, time.Second)
 	if w.composer.Text() != "" || w.composing() || len(*ran) != 1 {
 		t.Fatalf("draft %q, ran %q", w.composer.Text(), *ran)
+	}
+}
+
+// One click opens the list of the models, the levels or the modes of the Marshal's
+// conversation, and a second one there chooses.
+func TestClickChoosesModelLevelAndMode(t *testing.T) {
+	options := func(label string) control.Choices {
+		return control.Choices{Current: "first", Options: []control.Choice{{ID: "first"}, {ID: "second", Name: label}}}
+	}
+	w, h, _ := offeredComposer(t, control.SessionFacts{Provider: "claude", Model: options("New model"), Mode: options("New mode"), Level: options("New level")})
+	chooseWorkModeForTest(t, w)
+	w.refreshBoardSettings(t.Context())
+	w.screen, w.homeBoard = NewScreen(nil), true
+	consoleViewCommand(t, w, t.Context(), "/view console")
+	w.endOpening()
+	want := []control.SessionOperation{control.ChooseModel{Model: "second"}, control.ChooseLevel{Level: "second"}, control.ChooseMode{Mode: "second"}}
+	for i, c := range [][2]string{{"Model: ", "New model"}, {"Thinking: ", "New level"}, {"Mode: ", "New mode"}} {
+		w.focusNativeChat(i%2 == 0) // in TYPE and in KEYS
+		clickLowest(t, w, c[0], 0)
+		if len(h.operations()) != i {
+			t.Fatal("the first click chose a value")
+		}
+		clickLowest(t, w, c[1], 0)
+		chatWaitFor(t, c[1], func() bool {
+			w.chatLine.mu.Lock()
+			defer w.chatLine.mu.Unlock()
+			return w.chatLine.setting == "" && len(h.operations()) == i+1
+		})
+	}
+	if got := h.operations(); !slices.Equal(got, want) {
+		t.Fatalf("chose %+v", got)
+	}
+}
+
+// The waiting messages open, are chosen, changed and removed by clicks.
+func TestClickTheWaitingMessagesAndTheHelpLine(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "hosted-clicks")
+	t.Cleanup(w.Close)
+	h := &journalHost{hub: control.NewHub("one", 32), epoch: "one"}
+	h.turn(1)
+	h.queue = []control.QueuedMessage{{ID: "m2", Revision: 1, State: "intent", Text: "first one"}, {ID: "m3", Revision: 1, State: "intent", Text: "second one"}}
+	w.executionClient = h
+	w.boardSettings.workMode = "manual"
+	w.screen = NewScreen(nil)
+	w.mu.Lock()
+	w.homeBoard, w.state.Marshal = true, &MarshalPanel{RunID: "run"}
+	w.mu.Unlock()
+	w.chat.mu.Lock()
+	w.chat.tr = journalChat{newFakeChatTransport()}
+	w.chat.mu.Unlock()
+	if _, err := w.handleCommand(t.Context(), "/view console"); err != nil {
+		t.Fatal(err)
+	}
+	w.focusNativeChat(true)
+	c := w.mountedConsole()
+	chatWaitFor(t, "the line", func() bool { return strings.Contains(mountedThreadFrame(w), "2 messages wait.") })
+	clickLowest(t, w, "Ctrl+F Find", 0)
+	if !c.thread.nav.finding {
+		t.Fatal("a click did not open the search")
+	}
+	clickLowest(t, w, "Ctrl+F close", 0)
+	if c.thread.nav.finding {
+		t.Fatal("a click did not close the search")
+	}
+	clickLowest(t, w, deliveryShow, 0)
+	if !c.delivery.open || !c.keys {
+		t.Fatal("a click did not open the messages")
+	}
+	clickLowest(t, w, "second one", 0)
+	if c.delivery.at != "m3" {
+		t.Fatalf("chosen %q", c.delivery.at)
+	}
+	clickLowest(t, w, "d remove", time.Second)
+	if c.delivery.removing != "m3" {
+		t.Fatal("remove did not ask")
+	}
+	clickLowest(t, w, "d remove for good", 10*time.Millisecond)
+	if c.delivery.busy || c.delivery.removing != "m3" {
+		t.Fatal("a double-click removed the message")
+	}
+	clickLowest(t, w, "Esc keep it", time.Second)
+	if c.delivery.removing != "" || !c.delivery.open {
+		t.Fatal("keep did not keep it")
+	}
+	clickLowest(t, w, "e edit", time.Second)
+	chatWaitFor(t, "the editor", func() bool { return strings.Contains(mountedThreadFrame(w), deliverySave) })
+	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyPaste, Paste: " more"})
+	clickLowest(t, w, deliverySave, time.Second)
+	chatWaitFor(t, "Saved.", func() bool { return strings.Contains(mountedThreadFrame(w), "Saved.") })
+	clickLowest(t, w, "u close", time.Second)
+	if c.delivery.open {
+		t.Fatal("a click did not close the messages")
 	}
 }

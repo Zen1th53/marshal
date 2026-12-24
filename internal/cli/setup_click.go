@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	setupYes   = "[ Yes ]"
-	setupNo    = "[ No ]"
+	setupYes   = "[Yes]"
+	setupNo    = "[No]"
 	setupWords = "  " + setupYes + "  " + setupNo + " "
 
 	setupMouseOn  = "\x1b[?1000h\x1b[?1006h"

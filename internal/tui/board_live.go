@@ -937,12 +937,16 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		lines = w.paintHome(v, cols, l.Rows)
 	}
 	var overlayHits []boardHit
-	if console != nil && console.drawn {
-		hits = append(hits, wordHits(lines, w.noteWords())...)
-	}
 	// A question stays above a list that is open, and so do its answers.
 	questionHits := wordHits(lines, w.questionWords())
 	consoleList := w.consoleListOpen()
+	if console != nil && console.drawn {
+		hits = append(hits, wordHits(lines, w.noteWords())...)
+		hits = append(hits, console.delivery.block.place(lines)...)
+		if t := console.thread; t != nil && !consoleList && quitKind == quitAskNone && !t.quiet() {
+			hits = append(hits, wordHits(lines, t.helpWords(w))...)
+		}
+	}
 	if console != nil && console.drawn && !consoleList && quitKind == quitAskNone {
 		hits = append(hits, console.plannerHits...)
 	}

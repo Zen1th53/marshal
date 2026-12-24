@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -67,6 +68,41 @@ func wordHits(lines []string, words []clickWord) []boardHit {
 		}
 	}
 	return hits
+}
+
+// paintedBlock is a part of the frame that knows its own places but not where the
+// frame puts it. Its hits count from its first line.
+type paintedBlock struct {
+	lines []string
+	hits  []boardHit
+}
+
+// word adds the places of words in the lines that are drawn from row from on.
+func (b *paintedBlock) word(from int, words ...clickWord) {
+	for _, h := range wordHits(b.lines[from:], words) {
+		h.row += from
+		b.hits = append(b.hits, h)
+	}
+}
+
+// place is the hits of the block where the frame shows it whole, from below.
+func (b paintedBlock) place(frame []string) []boardHit {
+	if len(b.hits) == 0 || len(b.lines) == 0 {
+		return nil
+	}
+	for first := len(frame) - len(b.lines); first >= 0; first-- {
+		if !slices.EqualFunc(frame[first:first+len(b.lines)], b.lines, func(x, y string) bool {
+			return x == y || strings.TrimRight(StripANSI(x), " ") == strings.TrimRight(StripANSI(y), " ")
+		}) {
+			continue
+		}
+		hits := slices.Clone(b.hits)
+		for i := range hits {
+			hits[i].row += first
+		}
+		return hits
+	}
+	return nil
 }
 
 // questionWords are the clickable answers of the question that waits now.

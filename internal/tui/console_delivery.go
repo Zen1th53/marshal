@@ -230,6 +230,7 @@ type consoleDelivery struct {
 	exact        bool // the editor has the text word for word from the host's process
 	drawn        deliveryCard
 	drawnAt      time.Time
+	block        paintedBlock // the drawn rows and what a click reaches in them
 }
 
 // deliveryCard is what a key answers in the list, as it is drawn.
@@ -607,9 +608,10 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 	w := thread.workspace()
 	room := home.Rows - 4 - used
 	if w == nil || room <= 0 {
-		c.delivery.drawn = deliveryCard{}
+		c.delivery.drawn, c.delivery.block = deliveryCard{}, paintedBlock{}
 		return nil
 	}
+	c.delivery.block = paintedBlock{}
 	var lines []string
 	add := func(text, tone string) {
 		lines = append(lines, v.wrapRows(cleanBoard(text), tone, home.Cols, home.Rows)...)
@@ -657,15 +659,24 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 	if drawn != d.drawn {
 		d.drawn, d.drawnAt = drawn, time.Now()
 	}
+	// A click sends the key that stands on the screen to the same handler.
+	press := func(_ context.Context, key KeyEvent) {
+		if w.homeConsoleStatus() == c {
+			w.consoleDeliveryKey(key)
+		}
+	}
+	var words []clickWord
 	switch {
 	case list && d.editor != nil:
-		add("Edit the waiting message. Enter saves, Ctrl+J starts a new line, Esc leaves it as it was.", "")
+		add("Edit the waiting message. "+deliverySave+" "+cancelWord+" Enter saves, Ctrl+J starts a new line, Esc leaves it as it was.", "")
 		rows, _, _ := d.editor.RenderWrapped(home.Cols)
 		most := max(1, room-len(lines)-1)
 		if len(rows) > most {
 			rows = rows[len(rows)-most:]
 		}
 		lines = append(lines, rows...)
+		id := fmt.Sprintf("wait-edit:%s:%d", d.editing.ID, d.editing.Revision)
+		words = []clickWord{{text: deliverySave, id: id + ":save", key: KeyEvent{Type: KeyEnter}, to: press}, {text: cancelWord, id: id + ":cancel", key: KeyEvent{Type: KeyEsc}, to: press}}
 	case list && len(messages) > 0:
 		at := d.selected(messages)
 		from := max(0, min(at-consoleListed/2, len(messages)-consoleListed))
@@ -685,7 +696,15 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 			case m.Held:
 				what = "held: "
 			}
+			from := len(lines)
 			add(mark+what+short(m.Text), tone)
+			for row := from; row < len(lines); row++ {
+				c.delivery.block.hits = append(c.delivery.block.hits, boardHit{kind: hitKey, row: row, x1: home.Cols, id: "wait-row:" + string(m.ID), free: true, to: func(context.Context, KeyEvent) {
+					if d.conversation == conversation && d.open && d.at != m.ID {
+						d.at, d.removing, d.note = m.ID, "", ""
+					}
+				}})
+			}
 		}
 		m := messages[at]
 		keys := []string{}
@@ -718,7 +737,21 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 		if len(messages) > 1 {
 			keys = append(keys, "up/down choose")
 		}
-		add(strings.Join(append(keys, "u close"), " / "), "")
+		keys = append(keys, "u close")
+		for _, k := range keys {
+			key := KeyEvent{Type: KeyRune, Rune: rune(k[0])}
+			switch {
+			case strings.HasPrefix(k, "up/down"):
+				continue
+			case strings.HasPrefix(k, "Esc"):
+				key = KeyEvent{Type: KeyEsc}
+			}
+			words = append(words, clickWord{text: k, id: fmt.Sprintf("wait:%s:%d:%s:%s", m.ID, m.Revision, m.State, k), key: key, to: press})
+		}
+		// A key and its words stay on one line.
+		for _, line := range packWords(keys, " / ", home.Cols-1) {
+			add(line, "")
+		}
 	case len(messages) > 0:
 		var say []string
 		if lost > 0 {
@@ -733,6 +766,16 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 			say = append(say, "What is held goes out when you let it go on.")
 		}
 		if c.actor == "owner" {
+			say = append(say, deliveryShow)
+			words = append(words, clickWord{text: deliveryShow, id: "wait:show", free: true, to: func(ctx context.Context, _ KeyEvent) {
+				if w.homeConsoleStatus() != c || d.open {
+					return
+				}
+				if !c.keys {
+					w.consoleTakeKeys(ctx, c)
+				}
+				w.consoleDeliveryKey(KeyEvent{Type: KeyRune, Rune: 'u'})
+			}})
 			if home.Keys {
 				say = append(say, "Press u.")
 			} else {
@@ -744,5 +787,29 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 	if d.note != "" && home.Keys {
 		add(redactChatText(d.note, secrets), "")
 	}
-	return lines[:min(len(lines), room)]
+	lines = lines[:min(len(lines), room)]
+	b := &c.delivery.block
+	b.lines = lines
+	b.hits = slices.DeleteFunc(b.hits, func(h boardHit) bool { return h.row >= len(lines) })
+	b.word(0, words...)
+	return lines
+}
+
+const (
+	deliveryShow = "[Show]"
+	deliverySave = "[Save]"
+)
+
+// packWords joins words with sep into lines of at most width cells and breaks
+// only between two words.
+func packWords(words []string, sep string, width int) []string {
+	var lines []string
+	for _, word := range words {
+		if n := len(lines); n > 0 && VisibleLen(lines[n-1]+sep+word) <= width {
+			lines[n-1] += sep + word
+		} else {
+			lines = append(lines, word)
+		}
+	}
+	return lines
 }
