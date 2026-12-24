@@ -67,8 +67,8 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	k := kept{
 		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, State: Running,
-			Started: time.Now(), Into: place.Branch, Note: told.Note},
-		Top: place.Top, Sub: place.Sub, Base: place.Base, Lock: lock, Choice: choice,
+			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
+		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice,
 		Language: h.languageOf(task),
 	}
 	if from != nil {
@@ -234,7 +234,7 @@ func (h *Head) endRun(k kept, last Event) Event {
 	k.Ended = time.Now()
 	switch {
 	case last.Kind == Failed:
-		k.State, k.Why, k.Button = RunFailed, last.Text, last.Button
+		k.State, k.Why, k.Button, k.Limit = RunFailed, last.Text, last.Button, last.Limit
 	case last.Stopped:
 		k.State = RunStopped
 		k.Empty = false // it only has not got far

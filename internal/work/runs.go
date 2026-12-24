@@ -21,7 +21,6 @@ type kept struct {
 	Run
 	Top  string // the user's repository
 	Sub  string // the project's folder in it
-	Base string // the commit the worker started from
 	Path string // the worker's folder
 	Lock string // the file that the Marshal it runs in holds
 

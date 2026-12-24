@@ -41,6 +41,10 @@ func (h *Head) CheckCommand() string {
 	return check.Guess(h.needs.Folder)
 }
 
+// TestCommands are the usual commands for the tests of what is found in the project's
+// folder, the likeliest first, whatever the user has chosen. It may be empty.
+func (h *Head) TestCommands() []string { return check.Found(h.needs.Folder) }
+
 // LastCheck is the last run of the tests on the user's branch, or nil.
 func (h *Head) LastCheck() (*Check, error) {
 	var c Check

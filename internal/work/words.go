@@ -121,6 +121,17 @@ type Button struct {
 type Failure struct {
 	Text   string
 	Button *Button
+	Limit  *Limit // set when a used-up limit is the reason
+}
+
+// Limit says that an allowance of the engine's account is used up. The work can go
+// on after it with a ReworkOrder: with another Engine, or with NotBefore a few
+// seconds after Until.
+type Limit struct {
+	Until   time.Time // when it is free again; zero when the engine does not tell
+	Engine  string    // whose limit it is, as in an order; left empty it is filled in here
+	Account string    // which account of it, in the words of who told it; may be empty
+	Model   bool      // only the model is used up, so another one of the same engine can go on
 }
 
 func (f *Failure) Error() string { return f.Text }
@@ -189,6 +200,12 @@ const (
 	// it is open, and after each change. It comes only when Engine.Mode is there, and
 	// Engine.Send never gives it. It is not saved; Run.Mode is.
 	ModeIs EventKind = "mode"
+
+	// ToDo is the engine's own list of what there is to do, and Helpers are the helpers
+	// that it gave work to, each in Steps and each time the whole list. Engine.Send
+	// never gives Helpers: this branch makes it from the activities that are one.
+	ToDo    EventKind = "todo"
+	Helpers EventKind = "helpers"
 )
 
 // Event is one event of a reply. The engine leaves Job empty.
@@ -203,6 +220,14 @@ type Event struct {
 	Stopped  bool
 	Button   *Button // only with Failed; nil when no click helps
 	Mode     Mode    // only with ModeIs
+	Limit    *Limit  // only with Failed; nil when no limit is the reason
+	Steps    []Step  // only with ToDo and Helpers; an empty list takes the one before away
+}
+
+// Step is one line of ToDo or Helpers.
+type Step struct {
+	Title string
+	State ActivityState
 }
 
 // ActivityState is how far an activity is.
@@ -212,6 +237,7 @@ const (
 	ActivityStarted ActivityState = "started"
 	ActivityDone    ActivityState = "done"
 	ActivityFailed  ActivityState = "failed"
+	ActivityWaits   ActivityState = "waits" // only of a Step: it has not begun
 )
 
 // Activity is one use of a tool, or a step Marshal takes itself.
@@ -219,12 +245,24 @@ type Activity struct {
 	ID    string
 	Title string
 	State ActivityState
+
+	Took time.Duration // how long an ended one ran; 0 when not known
+	// Output is what an ended command printed. Cut says that its beginning is missing;
+	// with an empty Output all of it was left out, because the worker printed very much.
+	Output string
+	Cut    bool
+	Why    string // why it failed, in one sentence; empty when not told
+	// Helper marks a helper that the engine gave work to. Of is the ID of the helper
+	// that does this, or empty when the engine does it itself or does not tell.
+	Helper bool
+	Of     string
 }
 
 // Question waits for one click.
 type Question struct {
 	ID      string
 	Text    string
+	Reason  string // why the engine asks, in its own words, so not a fact; mostly empty
 	Choices []Choice
 }
 
@@ -232,6 +270,7 @@ type Question struct {
 type Choice struct {
 	ID    string
 	Label string
+	No    bool // it refuses or skips
 }
 
 // Facts is what is known about a finished reply. Tokens are 0 when not known.
@@ -361,6 +400,7 @@ type Run struct {
 	State   RunState
 	Why     string  // one sentence for a run that failed or was cut off
 	Button  *Button // the click that helps after a failure, or nil
+	Limit   *Limit  // set when it failed because a limit is used up
 	Started time.Time
 	Ended   time.Time // zero while it runs
 	Branch  string    // the worker's branch
@@ -375,7 +415,11 @@ type Run struct {
 	Files               int           // how many files it changed
 	Added, Removed      int           // lines
 	Empty               bool          // it ended and changed nothing, so there is nothing to merge
-	Commit              string        // the last commit of its branch when it ended; for other branches, not for a screen
+	Commit              string        // the last commit of its branch when it ended; empty when it never got one; for other branches, not for a screen
+	// Base is the commit that its work began from: what is between Base and Commit is
+	// the work, also after a merge. A run that goes on from an earlier one has the Base
+	// of the whole work, as its Diff. It counts only when Commit is there.
+	Base string
 
 	From     string   // the run it goes on from, or empty
 	Next     string   // the last run that goes on from this one, or empty
