@@ -32,6 +32,9 @@ func TestAPlanIsApprovedOrChanged(t *testing.T) {
 			b, _ := drawn(t, p)
 			b.run(`performance.now = () => 60000; globalThis.said = ""; globalThis.card = document.querySelector(".ca-face")`)
 			b.says(`card.querySelectorAll(".ck-plan .rd-head").map(n => n.textContent).join()`, "A new page,What changes")
+			if said := b.says(`document.body.textContent`); strings.Contains(said, "A new page What changes") {
+				t.Errorf("the plan stands there twice: %s", said)
+			}
 			buttons := b.says(`card.querySelectorAll("button").map(n => n.textContent).join("|")`, "Approve")
 			if strings.Count(buttons, "Change it") != 1 || strings.Contains(buttons, "say why") {
 				t.Errorf("the buttons are %s", buttons)
@@ -112,12 +115,48 @@ func TestKeptStepsOfAntigravityAreReadable(t *testing.T) {
 	b.calm()
 }
 
-// A reply that fails says what it has used until then.
-func TestAFailedReplySaysItsTokens(t *testing.T) {
+// The answer to a plan is one line with the word of the button, whichever window gave it.
+func TestTheAnswerToAPlanIsOneLine(t *testing.T) {
 	t.Parallel()
-	events, p := replying(t, nil)
-	events <- web.Event{Kind: web.Failed, Text: "It broke off.", Facts: web.Facts{TokensIn: 1200, TokensOut: 34}}
-	close(events)
-	p.shows("thread.turns.0.inputTokens", 1200.0)
-	p.shows("thread.turns.0.outputTokens", 34.0)
+	for _, here := range []bool{true, false} {
+		events, p := replying(t, func(n *web.Needs) { n.Answer = func(_, _, _ string) error { return nil } })
+		q := web.Question{ID: "q", Text: "Codex wants to go on with this plan:\nA new page", Plan: "# A new page",
+			Choices: []web.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}
+		events <- web.Event{Kind: web.TextPiece, Conversation: "kept-1", Text: "Here it is."}
+		events <- web.Event{Kind: web.Asked, Conversation: "kept-1", Question: q}
+		asked := p.until("the question", func(f frame) bool { return f.Decision != nil })
+		if here {
+			p.choose(asked, "ask:0")
+		}
+		q.Answer = "y"
+		events <- web.Event{Kind: web.Answered, Conversation: "kept-1", Question: q}
+		events <- web.Event{Kind: web.Finished, Conversation: "kept-1"}
+		close(events)
+		f := p.until("the end", func(f frame) bool { return f.Decision == nil && f.Conversation.Facts.Turn == nil })
+		var notes []string
+		for _, b := range f.Thread.Turns[0].Blocks {
+			if strings.Contains(b.Text, "plan") {
+				notes = append(notes, b.Text)
+			}
+		}
+		if got := strings.Join(notes, "|"); got != "Codex wants to go on with this plan · Approve" {
+			t.Errorf("answered here %v: it says %q", here, got)
+		}
+	}
+}
+
+// A reply that fails or is stopped says which model it was and what it has used.
+func TestAReplyThatBreaksOffSaysItsTokens(t *testing.T) {
+	t.Parallel()
+	facts := web.Facts{Engine: "antigravity", Model: "neon", TokensIn: 1200, TokensOut: 34}
+	for _, end := range []web.Event{{Kind: web.Failed, Text: "It broke off.", Facts: facts}, {Kind: web.Finished, Stopped: true, Facts: facts}} {
+		events, p := replying(t, nil)
+		events <- end
+		close(events)
+		p.shows("thread.turns.0.inputTokens", 1200.0)
+		p.shows("thread.turns.0.outputTokens", 34.0)
+		p.shows("thread.turns.0.model", "neon")
+		b, _ := drawn(t, p)
+		b.says(`document.querySelector("#console-thread").textContent`, "1.2k in", "34 out")
+	}
 }
