@@ -8,7 +8,8 @@
     "places",
     "computer",
     "running",
-    "backup"
+    "backup",
+    "folders"
   ],
   "imports": ["modernc.org/sqlite", "golang.org/x/sys"]
 }
