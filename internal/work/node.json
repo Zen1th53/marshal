@@ -6,6 +6,8 @@
     "workers",
     "review",
     "deliver",
-    "auto"
+    "auto",
+    "git",
+    "alive"
   ]
 }

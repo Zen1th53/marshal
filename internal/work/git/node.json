@@ -1,0 +1,5 @@
+{
+  "address": "work/git",
+  "does": "Runs one command of the git program.",
+  "children": []
+}

@@ -1,0 +1,161 @@
+package work
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"sort"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/work/alive"
+	"github.com/Zen1th53/marshal/internal/work/workers"
+)
+
+const runKind = "work-run"
+
+// kept is what the store has of a run.
+type kept struct {
+	Run
+	Top  string // the user's repository
+	Sub  string // the project's folder in it
+	Base string // the commit the worker started from
+	Path string // the worker's folder
+	Lock string // the file that the Marshal it runs in holds
+}
+
+// Runs returns every run, the newest first. A run whose Marshal was cut off is
+// ended here: what its worker made is put into its branch.
+func (h *Head) Runs() ([]Run, error) {
+	records, err := h.needs.Store.List(runKind)
+	if err != nil {
+		return nil, errors.New("The list of runs could not be read.")
+	}
+	runs := []Run{}
+	for _, r := range records {
+		var k kept
+		if json.Unmarshal(r.Data, &k) != nil {
+			continue // one damaged record must not hide the others
+		}
+		if h.lost(k) {
+			k = h.settleLost(k)
+		}
+		runs = append(runs, k.Run)
+	}
+	sort.SliceStable(runs, func(a, b int) bool { return runs[a].Started.After(runs[b].Started) })
+	return runs, nil
+}
+
+// Watch streams a run from its start on, also while others watch it. When ctx
+// ends only the watching ends. ok is false for a run of an earlier start of
+// Marshal; its Report tells what the worker wrote.
+func (h *Head) Watch(ctx context.Context, run string) (events <-chan Event, ok bool) {
+	j := h.job(run)
+	if j == nil {
+		return nil, false
+	}
+	return j.watch(ctx, false), true
+}
+
+func (h *Head) load(id string) (kept, error) {
+	var k kept
+	r, found, err := h.needs.Store.Load(runKind, id)
+	if err != nil || (found && json.Unmarshal(r.Data, &k) != nil) {
+		return k, errors.New("This run could not be read.")
+	}
+	if !found {
+		return k, errors.New("This run is not there any more.")
+	}
+	return k, nil
+}
+
+func (h *Head) save(k kept) error {
+	data, err := json.Marshal(k)
+	if err == nil {
+		err = h.needs.Store.Save(Record{Kind: runKind, Key: k.ID, Time: k.Started, Data: data})
+	}
+	if err != nil {
+		return errors.New("The run could not be saved.")
+	}
+	return nil
+}
+
+// change reads a run, changes it and saves it, as one step.
+func (h *Head) change(id string, how func(*kept)) error {
+	h.records.Lock()
+	defer h.records.Unlock()
+	k, err := h.load(id)
+	if err != nil {
+		return err
+	}
+	how(&k)
+	return h.save(k)
+}
+
+// ended loads a run that a reviewer or the user can look at.
+func (h *Head) ended(id string) (kept, error) {
+	k, err := h.load(id)
+	if err == nil && h.lost(k) {
+		k = h.settleLost(k)
+	}
+	if err == nil && k.State == Running {
+		err = errors.New("This worker is still running.")
+	}
+	if err == nil && k.Branch == "" {
+		err = errors.New("This worker never started, so there is no work to look at.")
+	}
+	return k, err
+}
+
+// lost reports whether a run is saved as running and no Marshal runs it.
+func (h *Head) lost(k kept) bool {
+	if k.State != Running {
+		return false
+	}
+	h.mu.Lock()
+	mine := k.Lock == h.lock
+	h.mu.Unlock()
+	if mine {
+		return h.job(k.ID) == nil
+	}
+	return !alive.Held(k.Lock)
+}
+
+// hold takes the lock that tells other Marshals that the runs of this one live.
+func (h *Head) hold() (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.lock == "" {
+		path := filepath.Join(h.needs.WorkersFolder, "alive", newID())
+		release, err := alive.Hold(path)
+		if err != nil {
+			return "", errors.New("A worker cannot start, because Marshal cannot write to " + h.needs.WorkersFolder + ".")
+		}
+		h.lock, h.release = path, release
+	}
+	return h.lock, nil
+}
+
+func (h *Head) settleLost(k kept) kept {
+	h.records.Lock()
+	defer h.records.Unlock()
+	now, err := h.load(k.ID)
+	if err != nil {
+		return k
+	}
+	if !h.lost(now) {
+		return now // it ended in between
+	}
+	k = now
+	k.State, k.Ended = RunStopped, time.Now()
+	k.Why = "Marshal was closed while this worker was running."
+	if k.Path != "" {
+		if err := h.workers.Settle(context.Background(), k.folder(), k.Task.Title); err != nil {
+			k.Why += " " + err.Error()
+		}
+	}
+	h.save(k)
+	return k
+}
+
+func (k kept) folder() workers.Folder { return workers.Folder{Path: k.Path, Branch: k.Branch} }

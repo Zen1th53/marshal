@@ -1,0 +1,114 @@
+package deliver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+)
+
+// Merge joins the worker's branch into the user's branch and keeps the history
+// of both. It returns the name of the user's branch. The text of an error is a
+// sentence for the user, and then nothing was changed.
+//
+// The merged commit is made beside every folder first. Only when it is whole
+// does the user's branch step forward to it, so nothing is ever half-merged.
+func Merge(ctx context.Context, git Git, top, branch, into, title string) (string, error) {
+	if into == "" { // no branch was open when the worker started
+		open, _, code := git(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD")
+		if code != 0 {
+			return "", errors.New("Your folder is on no branch, so there is nothing to merge this work into.")
+		}
+		into = strings.TrimSpace(open)
+	}
+	theirs, err := Tip(ctx, git, top, branch)
+	if err != nil {
+		return "", err
+	}
+	ours, err := Tip(ctx, git, top, into)
+	if err != nil {
+		return "", err
+	}
+	if _, _, code := git(ctx, top, "merge-base", "--is-ancestor", theirs, ours); code == 0 {
+		return into, nil // it is in there already
+	}
+	out, says, code := git(ctx, top, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
+	parts := strings.Split(strings.TrimRight(out, "\x00\n"), "\x00")
+	switch {
+	case code == 1:
+		return "", fmt.Errorf("Nothing was merged, because this work and your branch %s both changed the same places in %s.", into, strings.Join(parts[1:], ", "))
+	case code == 129:
+		return "", errors.New("Nothing was merged, because the Git on this computer is too old; version 2.38 or newer is needed.")
+	case code != 0:
+		return "", refused(says)
+	}
+	made, says, code := git(ctx, top, "commit-tree", parts[0], "-p", ours, "-p", theirs, "-m", "Merge "+branch+": "+title)
+	if code != 0 {
+		return "", refused(says)
+	}
+	made = strings.TrimSpace(made)
+
+	folder, err := openIn(ctx, git, top, into)
+	if err != nil {
+		return "", err
+	}
+	if folder == "" {
+		if _, says, code := git(ctx, top, "update-ref", "-m", "merge "+branch, "refs/heads/"+into, made, ours); code != 0 {
+			return "", refused(says)
+		}
+		return into, nil
+	}
+	_, says, code = git(ctx, folder, "merge", "--ff-only", "--no-squash", "--no-autostash", "--quiet", made)
+	if code != 0 {
+		// Git names the files that are in the way on lines of their own.
+		var files []string
+		for _, line := range strings.Split(says, "\n") {
+			if file, ok := strings.CutPrefix(line, "\t"); ok {
+				files = append(files, file)
+			}
+		}
+		if len(files) > 0 {
+			return "", fmt.Errorf("Nothing was merged, because your folder has changes of your own that are in no commit in %s.", strings.Join(files, ", "))
+		}
+		return "", refused(says)
+	}
+	return into, nil
+}
+
+// Tip is the last commit of a branch.
+func Tip(ctx context.Context, git Git, top, branch string) (string, error) {
+	out, _, code := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
+	if code != 0 {
+		return "", fmt.Errorf("The branch %s is not there any more.", branch)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// openIn returns the folder in which a branch is open, or "".
+func openIn(ctx context.Context, git Git, top, branch string) (string, error) {
+	out, says, code := git(ctx, top, "worktree", "list", "--porcelain")
+	if code != 0 {
+		return "", refused(says)
+	}
+	folder := ""
+	for _, line := range strings.Split(out, "\n") {
+		if path, ok := strings.CutPrefix(line, "worktree "); ok {
+			folder = path
+		}
+		if line == "branch refs/heads/"+branch {
+			if _, err := os.Stat(folder); err == nil {
+				return folder, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+func refused(says string) error {
+	line, _, _ := strings.Cut(strings.TrimSpace(says), "\n")
+	for _, mark := range []string{"fatal: ", "error: "} {
+		line = strings.TrimPrefix(line, mark)
+	}
+	return errors.New("Nothing was merged, because Git refused it: " + line)
+}

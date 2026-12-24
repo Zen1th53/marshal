@@ -1,0 +1,84 @@
+package plan
+
+import (
+	"regexp"
+	"strings"
+)
+
+// Task is one piece of work for one worker.
+type Task struct {
+	Title string
+	Do    string // what is to be done
+	Done  string // how one sees that it is done
+}
+
+// Brief is what the engine is told for an order.
+func Brief(order string) string {
+	return `You plan work. Read the project as far as you need and change nothing: no file, no commit.
+Split the order below into a short list of tasks. Each task goes to a different worker, who sees only its own task and starts from the project's last commit, without the work of the others. So make the tasks independent. One task is a good list when the work belongs together.
+Write a task exactly like this, with the three words Task, Do and Done in English at the start of a line, and everything else in the language of the order:
+
+Task: a short title
+Do: what is to be done, with the places in the project that matter
+Done: how one sees that it is done
+
+Write nothing after the last task.
+
+The order:
+
+` + order
+}
+
+// label finds the start of a part, also when an engine decorates it.
+var label = regexp.MustCompile(`^\s*#*\s*(?:\d+[.)]\s*)?(?:\*\*)?(Task|Do|Done)(?: \d+)?(?:\*\*)?\s*:(?:\*\*)?\s*(.*)$`)
+
+// Read finds the tasks in a text. before is what stands before the first one.
+func Read(text string) (before string, tasks []Task) {
+	into := &before
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") && (len(tasks) == 0 || strings.TrimSpace(*into) == "") {
+			continue // a fence around the list
+		}
+		found := label.FindStringSubmatch(line)
+		if found == nil || (found[1] != "Task" && len(tasks) == 0) {
+			*into += line + "\n"
+			continue
+		}
+		if found[1] == "Task" {
+			tasks = append(tasks, Task{})
+		}
+		task := &tasks[len(tasks)-1]
+		into = map[string]*string{"Task": &task.Title, "Do": &task.Do, "Done": &task.Done}[found[1]]
+		*into += found[2] + "\n"
+	}
+	for i := range tasks {
+		t := &tasks[i]
+		// Text under the title belongs to what is to be done.
+		title, rest, _ := strings.Cut(strings.TrimSpace(t.Title), "\n")
+		t.Title = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(title), "**"))
+		t.Do = strings.TrimSpace(rest + "\n" + tidy(t.Do))
+		t.Done = tidy(t.Done)
+	}
+	return strings.TrimSpace(before), tasks
+}
+
+// tidy also takes away the closing fence of a list whose opening one was skipped.
+func tidy(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.Count(s, "```")%2 == 1 {
+		s = strings.TrimSpace(strings.TrimSuffix(s, "```"))
+	}
+	return s
+}
+
+// Write is the text of a list, which Read reads back.
+func Write(tasks []Task) string {
+	var b strings.Builder
+	for i, t := range tasks {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("Task: " + t.Title + "\nDo: " + t.Do + "\nDone: " + t.Done + "\n")
+	}
+	return b.String()
+}
