@@ -58,7 +58,18 @@ func (s *Session) titled(o *tool, whole bool) string {
 
 // words is the title of a call on the screen.
 func (s *Session) words(o *tool) string {
-	return first(s.titled(o, true), o.words(s.order.Folder))
+	if title := s.titled(o, true); title != "" {
+		return title
+	}
+	if path := o.path(); path != "" && s.kind.ownPlan != nil && s.kind.ownPlan(s.order.Env, path) {
+		switch o.kind { // where the engine keeps its plans says nothing to the user
+		case "edit":
+			return "Write down the plan"
+		case "read":
+			return "Read the plan"
+		}
+	}
+	return o.words(s.order.Folder, s.kind.plain)
 }
 
 // titleWait is how long a call is held back at most, so that its title can say more.
@@ -76,13 +87,17 @@ func (s *Session) named(t *turn, o *tool) bool {
 	}
 	if !o.waits {
 		o.waits, o.began = true, time.Now() // it runs from now on, shown or not
-		time.AfterFunc(titleWait, func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if !o.shown && !t.over && !t.stopped {
-				s.show(t)
-			}
-		})
 	}
 	return false
+}
+
+// showSoon shows a call after a moment, whatever is known of it then.
+func (s *Session) showSoon(t *turn, o *tool) {
+	time.AfterFunc(titleWait, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !o.shown && !t.over && !t.stopped {
+			s.showTo(t, o)
+		}
+	})
 }

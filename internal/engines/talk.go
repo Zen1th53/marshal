@@ -188,9 +188,11 @@ func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (
 	if o.ModesChanged != nil {
 		order.ModesChanged = func(m session.Modes) { o.ModesChanged(modes(m, true)) }
 	}
+	defer h.does(o.Engine)()
 	var told atomic.Bool
 	tell := func(line string) {
 		told.Store(true)
+		h.says(o.Engine, line)
 		if h.needs.Progress != nil {
 			h.needs.Progress(o.Engine, line)
 		}
@@ -380,7 +382,7 @@ func event(e session.Event, who key) Event {
 		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Title: e.Text, State: State(e.State), Took: e.Took,
 			Output: e.Printed, Cut: e.Cut, Why: e.Why, Helper: e.Helper, Of: e.Of}}
 	case session.Question:
-		q := Question{ID: e.ID, Text: e.Text, Reason: e.Reason}
+		q := Question{ID: e.ID, Text: e.Text, Reason: e.Reason, Plan: e.Plan}
 		for _, c := range e.Choices {
 			q.Choices = append(q.Choices, Choice{ID: c.ID, Label: c.Name, No: c.No})
 		}

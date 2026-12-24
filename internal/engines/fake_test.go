@@ -41,6 +41,7 @@ type fake struct {
 	steers      string            // what comes of a message to a running answer
 	pools       []object          // instead of the usual limits
 	methods     []string          // every method that Marshal called, in order
+	models      []object          // instead of the usual ones
 	legacyOpts  bool              // report modes/models instead of configOptions for mode/model
 
 	mu      sync.Mutex
@@ -123,6 +124,9 @@ func (f *fake) options() []object {
 	models := []object{{"value": "opus", "name": "Opus"}, {"value": "haiku", "name": "Haiku"}, {"value": "fable", "name": "Fable"}}
 	if f.engine == "antigravity" {
 		models = []object{{"value": "gemini-pro", "name": "Gemini Pro"}, {"value": "gemini-flash", "name": "Gemini Flash"}}
+	}
+	if f.models != nil {
+		models = f.models
 	}
 	modes := []object{}
 	for _, m := range f.modes() {

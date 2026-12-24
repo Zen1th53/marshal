@@ -23,6 +23,7 @@ func (h *Head) Engines() []Engine {
 		usual := key{engine: s.Engine}
 		one := Engine{Name: s.Engine, Title: s.Title, Found: s.Found, Version: s.Program, Adapter: s.Version, Tested: s.Tested,
 			SignIn: SignInUnknown, SignsIn: session.SignsIn(s.Engine)}
+		one.Doing = h.doing[s.Engine].line
 		if f := h.known[usual]; f != nil {
 			one.SignIn = f.signIn
 		}
@@ -33,7 +34,7 @@ func (h *Head) Engines() []Engine {
 		}
 		one.Modes.List = slices.Clone(one.Modes.List)
 		if h.book != nil {
-			one.Models = offered(h.book.Last(usual.String()))
+			one.Models = offered(s.Engine, h.book.Last(usual.String()))
 		}
 		all = append(all, one)
 	}
@@ -106,13 +107,13 @@ func (h *Head) ModelsOf(ctx context.Context, engine, account string) (Models, *F
 	if err != nil {
 		return Models{}, h.failure(err, who)
 	}
-	return offered(list), nil
+	return offered(engine, list), nil
 }
 
-func offered(list models.List) Models {
-	out := Models{Usual: list.Current}
+func offered(engine string, list models.List) Models {
+	out := Models{Usual: list.Current, Read: list.Read}
 	for _, m := range list.Models {
-		model := Model{ID: m.ID, Name: m.Name, About: m.About, UsualEffort: m.Effort}
+		model := Model{ID: m.ID, Name: m.Name, About: m.About, UsualEffort: m.Effort, Runs: session.Runs(engine, m.ID, m.Name, m.About)}
 		for _, e := range m.Efforts {
 			model.Efforts = append(model.Efforts, Effort{ID: e.ID, Name: e.Name})
 		}
@@ -125,12 +126,15 @@ func offered(list models.List) Models {
 // adapters, so no project is touched.
 func (h *Head) source(ctx context.Context, page string) (models.Source, error) {
 	engine, account, _ := strings.Cut(page, "/")
+	done := h.does(engine)
+	h.says(engine, "Asking "+session.Title(engine)+" for its models…")
 	one, err := h.apart(ctx, key{engine, account}, false, nil)
 	if err != nil {
+		done()
 		return nil, err
 	}
 	// The session is there, so the account and its limits are asked for as well.
-	s := source{one, make(chan struct{})}
+	s := source{one, make(chan struct{}), done}
 	go func() {
 		defer close(s.learned)
 		h.learn(ctx, one)
@@ -150,6 +154,7 @@ func (h *Head) apart(ctx context.Context, who key, bare bool, say func(string)) 
 type source struct {
 	*open
 	learned chan struct{}
+	done    func() // the reading is over
 }
 
 func (s source) read(category string) (all []models.Item, current string) {
@@ -163,6 +168,7 @@ func (s source) Models() ([]models.Item, string)  { return s.read(session.Model)
 func (s source) Efforts() ([]models.Item, string) { return s.read(session.Effort) }
 
 func (s source) Close() {
+	defer s.done()
 	select {
 	case <-s.learned:
 	case <-time.After(learnMore):

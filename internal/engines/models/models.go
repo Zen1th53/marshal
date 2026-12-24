@@ -23,6 +23,7 @@ type Model struct {
 type List struct {
 	Models  []Model
 	Current string
+	Read    bool // the engine has told it
 }
 
 // Source is an open session that no message is sent to. The engine tells the
@@ -89,7 +90,7 @@ func (b *Book) Read(ctx context.Context, engine string) (List, error) {
 	}
 	defer source.Close()
 	items, current := source.Models()
-	list := List{Current: current}
+	list := List{Current: current, Read: true}
 	for _, item := range items {
 		m := Model{Item: item}
 		if _, now := source.Models(); now == item.ID || source.Choose(ctx, item.ID) == nil {
@@ -102,12 +103,14 @@ func (b *Book) Read(ctx context.Context, engine string) (List, error) {
 	}
 	if len(list.Models) > 0 {
 		p.list, p.at = list, time.Now()
-		b.mu.Lock()
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(list.Models) > 0 || len(b.last[engine].Models) == 0 {
 		if b.last == nil {
 			b.last = map[string]List{}
 		}
 		b.last[engine] = list
-		b.mu.Unlock()
 	}
 	return list, nil
 }

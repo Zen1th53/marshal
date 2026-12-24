@@ -41,6 +41,7 @@ type Event struct {
 	Cut     bool          // and its beginning is missing
 	Why     string        // an activity failed, as far as the engine tells
 	Reason  string        // why the engine asks, in its own words; see tool.reason
+	Plan    string        // the plan that the question is about, as Markdown
 	Choices []Choice
 	Todos   []Step
 	Facts   Facts
@@ -93,7 +94,8 @@ type turn struct {
 	wrote    bool   // some text is there
 	apart    bool   // something else came after the text
 
-	in, out int64 // tokens so far, over every message that goOn added
+	ran     string // the model that answered last in this turn
+	in, out int64  // tokens so far, over every message that goOn added
 
 	tools map[string]*tool
 	held  []*tool // calls that do not say yet what they do
@@ -281,15 +283,36 @@ func (s *Session) end(t *turn, last Event) {
 	if s.turn == t {
 		s.turn = nil
 	}
-	last.Facts = s.facts()
+	last.Facts = s.factsOf(first(t.ran, s.ran))
 	last.Facts.In, last.Facts.Out, last.Facts.Took = t.in, t.out, time.Since(t.began)
 	t.tell(last)
 }
 
 // facts are those that do not depend on a turn.
-func (s *Session) facts() Facts {
+func (s *Session) facts() Facts { return s.factsOf(s.ran) }
+
+// factsOf names the model that ran. The chosen one can stand for another, as "Default"
+// does, and an engine can take another one than the chosen.
+func (s *Session) factsOf(ran string) Facts {
 	o := s.optionLocked(Model)
-	return Facts{Engine: s.kind.title, ModelID: o.current, Model: first(nameIn(o.choices, o.current), o.current), Context: s.context}
+	f := Facts{Engine: s.kind.title, ModelID: o.current, Model: first(nameIn(o.choices, o.current), o.current), Context: s.context}
+	if ran == "" && s.kind.standsFor != nil {
+		for _, c := range o.choices {
+			if c.ID == o.current {
+				ran = s.kind.standsFor(c.ID, c.About)
+			}
+		}
+	}
+	if ran == "" || strings.Contains(f.Model, ran) {
+		return f
+	}
+	f.Model = ran
+	for _, c := range o.choices {
+		if c.Name == ran {
+			f.ModelID = c.ID
+		}
+	}
+	return f
 }
 
 // Facts are the engine, the model that is set and the context as they are now.
@@ -396,6 +419,11 @@ func (s *Session) update(raw json.RawMessage) {
 		s.offersFunctions(raw)
 		return
 	case "usage_update": // it can also come between two answers
+		if s.kind.answered != nil && s.turn != nil {
+			if ran := s.kind.answered(in.Meta); ran != "" {
+				s.ran, s.turn.ran = ran, ran
+			}
+		}
 		if in.Used == nil || *in.Used < 0 || in.Size <= 0 {
 			return
 		}

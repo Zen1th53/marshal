@@ -11,7 +11,7 @@ import (
 // Limit is one window of an account's allowance.
 type Limit struct {
 	Pool   string        // whose window it is, such as the name of a model; empty for the plan's own
-	Name   string        // in the engine's words, such as "5h limit"
+	Name   string        // in the engine's words, such as "5h limit"; it names the pool too
 	Used   float64       // percent
 	Window time.Duration // 0 is not known
 	Resets time.Time     // zero is not known
@@ -66,7 +66,7 @@ func Read(raw json.RawMessage) (all []Limit, ok bool) {
 					of = "Another limit"
 				}
 				if strings.HasPrefix(pool.ID, "seven_day_") {
-					name = of
+					name, of = of, strings.TrimSuffix(of, " weekly") // the name of the model
 				} else if of != name {
 					name = of + ": " + name
 				}

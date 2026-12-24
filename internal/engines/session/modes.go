@@ -29,6 +29,17 @@ func Documented(engine string) (m Modes) {
 	return m
 }
 
+// Title is the name of an engine for the screen.
+func Title(engine string) string { return kinds[engine].title }
+
+// Runs is the name of the model that a choice of an engine stands for; mostly its own.
+func Runs(engine, id, name, about string) string {
+	if stands := kinds[engine].standsFor; stands != nil {
+		return first(stands(id, about), name)
+	}
+	return name
+}
+
 // Modes are what the open session tells.
 func (s *Session) Modes() Modes {
 	s.mu.Lock()
