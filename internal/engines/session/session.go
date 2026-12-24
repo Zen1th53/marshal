@@ -39,13 +39,14 @@ type Order struct {
 	Model, Effort string // empty for the engine's own
 	Instructions  string // added to the engine's own instructions
 	Servers       []Server
-	// AskFirst puts every change of a file and every command that can change
-	// something before the user. Without it Marshal says yes by itself.
-	AskFirst bool
+	Mode          string // the engine's permission mode; empty for its own start
 
 	// SignedIn is told what the engine says about the user's sign-in. It must
 	// return at once and not call the session.
 	SignedIn func(bool)
+	// ModesChanged is told what Modes returns when the engine changed it, or nil. It
+	// is called from another goroutine, never twice at once, and may call the session.
+	ModesChanged func(Modes)
 }
 
 // Process is the running adapter. Stop ends it with everything it started.
@@ -73,40 +74,41 @@ func (p *Problem) Error() string { return p.Text }
 
 // kind is what differs between the engines.
 type kind struct {
-	title       string
-	signInPage  string
-	userDecides func(mode string, askFirst bool) bool // whether the engine still asks in this mode
-	meta        func(model, effort string, env []string, folder string, askFirst bool) map[string]any
-	promptMeta  func(instructions string) map[string]any // fallback when sessionCapabilities.systemPrompt is absent
-	env         func(env []string, folder string, askFirst bool) (out []string, mode, problem string)
-	careful     func(mode string) bool          // nil, or a mode in which the user is asked in any case
-	member      func(meta json.RawMessage) bool // nil, or whether the reply to an opening shows a sign-in
-	own         func(server string, one *tool) bool
-	abort       string // the ID of a no that ends the engine's turn
-	model       string // taken when the user chose none
-	family      func(model string) string
-	reserved    func(model string) bool
-	call        func(meta json.RawMessage) (tool, helper string)
-	ownWords    string
-	asks        string
-	late        bool // it reports a call before it knows what the call does
+	title      string
+	signInPage string
+	modes      [][3]string // known without a session; see Documented
+	usualMode  string
+	planTool   string // asks for the mode in which the engine goes on after a plan
+	meta       func(model, effort string) map[string]any
+	promptMeta func(instructions string) map[string]any // fallback when sessionCapabilities.systemPrompt is absent
+	env        func(env []string, folder string) []string
+	member     func(meta json.RawMessage) bool // nil, or whether the reply to an opening shows a sign-in
+	own        func(server string, one *tool) bool
+	abort      string // the ID of a no that ends the engine's turn
+	model      string // taken when the user chose none
+	family     func(model string) string
+	reserved   func(model string) bool
+	call       func(meta json.RawMessage) (tool, helper string)
+	ownWords   string
+	asks       string
+	late       bool // it reports a call before it knows what the call does
 }
 
 func nothing(string) string { return "" }
 
 var kinds = map[string]kind{
 	"claude": {
-		title: claude.Title, signInPage: claude.SignInPage, userDecides: claude.UserDecides, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
+		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
 		own: claudeTool,
 	},
 	"codex": {
-		title: codex.Title, signInPage: codex.SignInPage, userDecides: codex.UserDecides, env: codex.Env, family: nothing,
+		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
-		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, careful: codex.Careful, own: codexTool,
+		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, own: codexTool,
 	},
 	"antigravity": {
-		title: antigravity.Title, signInPage: antigravity.SignInPage, userDecides: antigravity.UserDecides,
+		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode,
 		member: antigravity.SignedIn, own: antigravityTool,
 		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
@@ -126,17 +128,19 @@ type Session struct {
 	id       string
 	can      abilities
 	options  []Option
-	mode     string
-	signedIn *bool // nil until the engine says something
+	usual    string // the mode that the session started in by itself
+	heard    string // the mode that the engine told last by itself
+	told     Modes  // what the user of the session knows
+	signedIn *bool  // nil until the engine says something
 	turn     *turn
 	context  Room
 	asks     map[string]*ask
 	asked    int
-	free     bool // Marshal says yes by itself
-	ready    bool // the mode is chosen, so any other one is a change
+	ready    bool // it is open, so another mode is a change
 	closing  bool
 	gone     bool
 
+	telling  sync.Mutex // held while ModesChanged runs
 	close    sync.Once
 	closeErr error
 }
@@ -150,21 +154,16 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 	if !ok {
 		return nil, &Problem{Text: "Marshal does not know this engine."}
 	}
-	env, mode, problem := k.env(surroundings(o.Env), o.Folder, o.AskFirst)
-	if problem != "" {
-		return nil, &Problem{Text: problem}
-	}
-	proc, err := start(o.Program, o.Args, o.Folder, append(env, o.Extra...))
+	proc, err := start(o.Program, o.Args, o.Folder, append(k.env(surroundings(o.Env), o.Folder), o.Extra...))
 	if err != nil {
 		return nil, &Problem{Text: k.title + " could not be started.", Adapter: true}
 	}
-	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), asks: map[string]*ask{},
-		free: !o.AskFirst && (k.careful == nil || !k.careful(mode))}
+	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), asks: map[string]*ask{}}
 	s.client = wire.New(proc.Input(), func() { _ = proc.Stop() })
 	go s.listen()
 	limited, cancel := context.WithTimeout(ctx, openLimit)
 	defer cancel()
-	if err := s.open(limited, mode); err != nil {
+	if err := s.open(limited); err != nil {
 		_ = s.Close()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -197,7 +196,7 @@ func (s *Session) explain(err error) error {
 }
 
 // open agrees on the protocol, opens the session and makes the choices in it.
-func (s *Session) open(ctx context.Context, mode string) error {
+func (s *Session) open(ctx context.Context) error {
 	raw, err := s.client.Call(ctx, "initialize", map[string]any{
 		"protocolVersion": protocol,
 		"clientCapabilities": map[string]any{
@@ -237,7 +236,7 @@ func (s *Session) open(ctx context.Context, mode string) error {
 	s.notes = notes
 	params := map[string]any{"cwd": s.order.Folder, "mcpServers": servers}
 	if s.kind.meta != nil {
-		params["_meta"] = s.kind.meta(wanted, s.order.Effort, surroundings(s.order.Env), s.order.Folder, s.order.AskFirst)
+		params["_meta"] = s.kind.meta(wanted, s.order.Effort)
 	}
 	if s.order.Instructions != "" {
 		switch {
@@ -261,19 +260,17 @@ func (s *Session) open(ctx context.Context, mode string) error {
 		return err
 	}
 	var opened struct {
-		ID    string `json:"sessionId"`
-		Modes struct {
-			Current string `json:"currentModeId"`
-		} `json:"modes"`
+		ID   string          `json:"sessionId"`
 		Meta json.RawMessage `json:"_meta"`
 	}
 	if json.Unmarshal(raw, &opened) != nil || opened.ID == "" {
 		return &Problem{Text: s.kind.title + " did not open a conversation.", Adapter: true}
 	}
 	s.mu.Lock()
-	s.id, s.mode = opened.ID, opened.Modes.Current
+	s.id = opened.ID
 	s.can = abilities{pictures: hello.Agent.Prompt.Image, texts: hello.Agent.Prompt.Embedded, closes: offers(hello.Agent.Sessions.Close), quota: offers(hello.Agent.Quota)}
 	s.adopt(raw)
+	s.usual = s.optionLocked(Mode).current // before a choice can change it
 	if s.kind.member != nil && s.kind.member(opened.Meta) {
 		s.signed(true)
 	}
@@ -290,19 +287,18 @@ func (s *Session) open(ctx context.Context, mode string) error {
 			return err
 		}
 	}
-	unsafe := &Problem{Text: s.kind.title + " does not leave the decisions to Marshal and you, so Marshal did not start it.", Adapter: true}
-	// Last, because a model can bring a mode of its own. It is chosen also when it
-	// is there already: the engine then keeps to it in every turn.
-	var refused *Problem
-	if err := s.Choose(ctx, Mode, mode); err != nil && !errors.As(err, &refused) {
-		return err
-	} else if err != nil {
-		return unsafe
+	// Last, because a model can bring a mode of its own.
+	if s.order.Mode != "" {
+		if err := s.Choose(ctx, Mode, s.order.Mode); err != nil {
+			return err
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ready = s.kind.userDecides(s.mode, s.order.AskFirst); !s.ready {
-		return unsafe
+	s.ready, s.told = true, s.modes()
+	if wanted, now := s.order.Mode, s.told.Now; wanted != "" && now != wanted {
+		s.notes = append(s.notes, s.kind.title+" did not take the mode "+first(nameIn(s.told.List, wanted), wanted)+
+			" and is in "+first(nameIn(s.told.List, now), now)+" instead.")
 	}
 	return nil
 }

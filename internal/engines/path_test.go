@@ -10,14 +10,9 @@ import (
 	"time"
 )
 
-func start(t *testing.T, h *Head, engine string) Session { return startWith(t, h, engine, false) }
-
-// startAsking opens a session in which the user is asked first.
-func startAsking(t *testing.T, h *Head, engine string) Session { return startWith(t, h, engine, true) }
-
-func startWith(t *testing.T, h *Head, engine string, askFirst bool) Session {
+func start(t *testing.T, h *Head, engine string) Session {
 	t.Helper()
-	s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Instructions: "You are the Marshal.", AskFirst: askFirst})
+	s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Instructions: "You are the Marshal."})
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -45,7 +40,7 @@ func TestReply(t *testing.T) {
 		f.text("agent_message_chunk", "m3", "Done.")
 		return object{"stopReason": "end_turn", "usage": object{"inputTokens": 5, "cachedReadTokens": 10, "outputTokens": 7}}
 	})
-	s := startAsking(t, h, "claude")
+	s := start(t, h, "claude")
 	note := filepath.Join(t.TempDir(), "note.txt")
 	if err := os.WriteFile(note, []byte("a note"), 0o600); err != nil {
 		t.Fatal(err)
@@ -69,7 +64,7 @@ func TestReply(t *testing.T) {
 	if got, _ := chosen["content"].(object); chosen["action"] != "accept" || got["question_0"] != "b" {
 		t.Errorf("the engine got %v", chosen)
 	}
-	if f.mode != "default" || f.model != "opus" || f.opened["systemPrompt"] == nil {
+	if f.mode != "auto" || slices.ContainsFunc(f.chosen, func(c string) bool { return strings.HasPrefix(c, "mode=") }) || f.model != "opus" || f.opened["systemPrompt"] == nil {
 		t.Errorf("mode %s, model %s", f.mode, f.model)
 	}
 	if !slices.Contains(f.env, "ENABLE_CLAUDEAI_MCP_SERVERS=false") {
@@ -115,25 +110,5 @@ func TestModels(t *testing.T) {
 	}
 	if len(list.List) != 3 || list.Usual != "opus" || len(list.List[0].Efforts) != 2 || len(list.List[1].Efforts) != 0 || f.stops.Load() == 0 {
 		t.Errorf("%+v", list)
-	}
-}
-
-// What the user set for Codex is not loosened.
-func TestCodexKeepsTheUsersMode(t *testing.T) {
-	h, f := headWith(t, "codex", nil)
-	settings := filepath.Join(os.Getenv("CODEX_HOME"), "config.toml")
-	if err := os.WriteFile(settings, []byte("sandbox_mode = \"read-only\" # mine\n[x]\nsandbox_mode = \"danger-full-access\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s := start(t, h, "codex")
-	if f.mode != "read-only" || !slices.Contains(f.env, "INITIAL_AGENT_MODE=read-only") {
-		t.Errorf("mode %s", f.mode)
-	}
-	h.Close(s)
-	if err := os.WriteFile(settings, []byte("approval_policy = \"untrusted\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, failed := h.Open(context.Background(), Order{Engine: "codex", Folder: t.TempDir()}); failed == nil {
-		t.Error("stricter settings were loosened")
 	}
 }

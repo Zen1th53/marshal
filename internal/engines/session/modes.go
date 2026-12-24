@@ -1,0 +1,86 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+)
+
+// modeLimit is how long an engine may take to change its mode.
+const modeLimit = 30 * time.Second
+
+// Modes are the permission modes of an engine, in its own words and order.
+type Modes struct {
+	List  []Choice
+	Usual string // the one that a session starts in by itself
+	Now   string // the one of the open session
+}
+
+func (m Modes) same(other Modes) bool { return m.Now == other.Now && slices.Equal(m.List, other.List) }
+
+// Documented are the modes that are known of an engine without a session.
+func Documented(engine string) (m Modes) {
+	k := kinds[engine]
+	for _, one := range k.modes {
+		m.List = append(m.List, Choice{ID: one[0], Name: one[1], About: one[2]})
+	}
+	m.Usual = k.usualMode
+	return m
+}
+
+// Modes are what the open session tells.
+func (s *Session) Modes() Modes {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.modes()
+}
+
+func (s *Session) modes() Modes {
+	o := s.optionLocked(Mode)
+	return Modes{List: slices.Clone(o.choices), Usual: s.usual, Now: o.current}
+}
+
+// SetMode changes the mode of the open session, also during an answer. The engine can
+// take another one instead, so what holds then is returned. The error is a *Problem.
+func (s *Session) SetMode(ctx context.Context, mode string) (Modes, error) {
+	ctx, cancel := context.WithTimeout(ctx, modeLimit)
+	defer cancel()
+	if err := s.Choose(ctx, Mode, mode); err != nil {
+		var known *Problem
+		switch {
+		case errors.As(err, &known):
+			return s.Modes(), known
+		case ctx.Err() != nil:
+			return s.Modes(), &Problem{Text: s.kind.title + " did not change its mode in time."}
+		case !s.Alive():
+			return s.Modes(), &Problem{Text: "This conversation with " + s.kind.title + " has ended."}
+		}
+		text, _ := s.failure(err)
+		return s.Modes(), &Problem{Text: text}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.told = s.modes() // the caller learns it from here
+	return s.told, nil
+}
+
+// moved tells a change that the engine made by itself. Session.mu is held, so another
+// goroutine does it; of changes in quick succession the last one is told.
+func (s *Session) moved() {
+	if !s.ready || s.order.ModesChanged == nil || s.modes().same(s.told) {
+		return
+	}
+	go func() {
+		s.telling.Lock()
+		defer s.telling.Unlock()
+		s.mu.Lock()
+		now := s.modes()
+		news := !now.same(s.told)
+		s.told = now
+		s.mu.Unlock()
+		if news {
+			s.order.ModesChanged(now)
+		}
+	}()
+}

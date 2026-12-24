@@ -93,9 +93,6 @@ func (s *Session) adopt(raw json.RawMessage) bool {
 				}
 			}
 		}
-		if o.Category == Mode {
-			s.mode = found.current
-		}
 		options = append(options, found)
 	}
 	if in.Models != nil && !has(Model) && (in.Models.Current != "" || len(in.Models.Available) > 0) {
@@ -114,7 +111,6 @@ func (s *Session) adopt(raw json.RawMessage) bool {
 				found.choices = append(found.choices, Choice{ID: m.ID, Name: first(plain(m.Name, 80), m.ID), About: plain(m.About, 200)})
 			}
 		}
-		s.mode = found.current
 		options = append(options, found)
 	}
 	if in.Options != nil {
@@ -166,7 +162,8 @@ func nameIn(list []Choice, id string) string {
 	return ""
 }
 
-// Choose sets an option. It fails unless the engine confirms the value.
+// Choose sets an option. It fails unless the engine confirms the value; only for a
+// mode it can take another one instead, which Modes then tells.
 func (s *Session) Choose(ctx context.Context, category, value string) error {
 	what := map[string]string{Model: "the model ", Effort: "the effort ", Mode: "the mode "}[category]
 	refused := &Problem{Text: s.kind.title + " does not offer " + what + plain(value, 80) + " here."}
@@ -188,24 +185,27 @@ func (s *Session) Choose(ctx context.Context, category, value string) error {
 		default:
 			return refused
 		}
+		s.mu.Lock()
+		s.heard = ""
+		s.mu.Unlock()
 		raw, err := s.client.Call(ctx, method, params)
 		var no *wire.Error
 		switch {
 		case errors.As(err, &no) && no.Code != wire.NotSignedIn:
-			return refused
+			return s.unwilling(o, value, no, refused)
 		case err != nil:
 			return err
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.adopt(raw)
+		if category == Mode && s.heard != "" {
+			value = s.heard // the engine said it before its reply
+		}
 		for i := range s.options {
 			if s.options[i].category == category {
 				s.options[i].current = value
 			}
-		}
-		if category == Mode {
-			s.mode = value
 		}
 		return nil
 	}
@@ -213,14 +213,24 @@ func (s *Session) Choose(ctx context.Context, category, value string) error {
 	var no *wire.Error
 	switch {
 	case errors.As(err, &no) && no.Code != wire.NotSignedIn:
-		return refused
+		return s.unwilling(o, value, no, refused)
 	case err != nil:
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.adopt(raw) || s.optionLocked(category).current != value {
+	if !s.adopt(raw) || category != Mode && s.optionLocked(category).current != value {
 		return refused
 	}
 	return nil
+}
+
+// unwilling is why an engine did not set an option. About a mode that it offers it
+// can have a reason of its own.
+func (s *Session) unwilling(o Option, value string, no *wire.Error, refused *Problem) *Problem {
+	if o.category == Mode && nameIn(o.choices, value) != "" {
+		text, _ := s.refusal(no)
+		return &Problem{Text: text}
+	}
+	return refused
 }

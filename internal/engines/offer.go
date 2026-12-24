@@ -36,6 +36,9 @@ type Engine struct {
 	// Models is what Head.Models read last, with the usual model and the usual
 	// effort of each. It is empty until then.
 	Models Models
+	// Modes are its permission modes: those that a session told last, and before that
+	// the ones that its adapter is known to have. Now is empty here.
+	Modes Modes
 }
 
 // Order says what to open.
@@ -48,10 +51,17 @@ type Order struct {
 	// Tools are the tool servers that the engine may use. One that is not there
 	// does not keep the session from opening; see Head.Notes.
 	Tools []ToolServer
-	// AskFirst puts every change of a file and every command that can change
-	// something before the user as a question. Without it Marshal says yes by itself
-	// and nobody is asked. The tools of Tools are never asked about. It holds for the
-	// whole session.
+	// Mode is the ID of a Mode, which decides what the engine asks about. Empty
+	// leaves the engine in the one that it starts in by the user's own settings; so
+	// set it only when the user chose one. The tools of Tools are never asked about.
+	Mode string
+	// ModesChanged is told when the engine itself changed the mode of the open session
+	// or the list, also between two messages; a change by SetMode can come here too. It
+	// can be nil. It is called from another
+	// goroutine, one call at a time, possibly before Open has returned.
+	ModesChanged func(Modes)
+	// AskFirst does nothing any more; Mode took its place. It is here only until
+	// nobody sets it.
 	AskFirst bool
 }
 
@@ -191,6 +201,19 @@ type Model struct {
 	Efforts         []Effort // empty when it has no levels
 	UsualEffort     string
 }
+
+// Modes are the permission modes of an engine, in its own words and order.
+type Modes struct {
+	List  []Mode
+	Usual string // ID of the one that a new session starts in when none is chosen
+	Now   string // ID of the one that an open session is in
+	// Told says that the engine told this itself. Until then the list is the one in
+	// its adapter's source, and the user's own settings can name another Usual.
+	Told bool
+}
+
+// Mode is one permission mode. About can be empty.
+type Mode struct{ ID, Name, About string }
 
 // Effort is a level of thinking.
 type Effort struct{ ID, Name string }

@@ -127,12 +127,6 @@ func (o *tool) took(state string) time.Duration {
 	return 0
 }
 
-// wantsWords reports a request that is a question to the user and not something
-// that the engine wants to do.
-func (o *tool) wantsWords() bool {
-	return o.name == "ExitPlanMode" || o.input["serverName"] != nil && !o.approval
-}
-
 // How each engine names a tool of one of the servers that Marshal gave it. Marshal
 // says yes to those by itself, so a title, which a model can write, does not count.
 

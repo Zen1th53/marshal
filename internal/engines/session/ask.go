@@ -121,16 +121,15 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 	one := s.used(t, about.Call, true)
 	s.show(t)
 	a.about, one.asked = one, true
-	options := s.kind.useful(about.Options)
+	options := about.Options
+	if s.kind.planTool == "" || one.name != s.kind.planTool {
+		options = s.kind.useful(options)
+	}
 	// Never one that the engine would remember, or that comes with more.
 	yes := slices.IndexFunc(options, func(o option) bool { return o.Kind == "allow_once" })
 	one.approval = about.Meta.Server
 	own := slices.ContainsFunc(s.order.Servers, func(server Server) bool { return s.kind.own(server.Name, one) })
 	if own && yes >= 0 {
-		s.allow(t, a, options[yes])
-		return nil
-	}
-	if s.free && yes >= 0 && !one.wantsWords() {
 		s.allow(t, a, options[yes])
 		return nil
 	}
@@ -148,7 +147,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 	return nil
 }
 
-// allow says yes to a request without asking the user.
+// allow says yes to a request for one of Marshal's own tools.
 func (s *Session) allow(t *turn, a *ask, yes option) {
 	a.about.runs = time.Now()
 	s.client.Answer(a.id, selected(yes.ID), nil)

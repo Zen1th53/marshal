@@ -12,9 +12,6 @@ const (
 	Title = "Claude Code"
 	// SignInPage explains how to sign in.
 	SignInPage = "https://code.claude.com/docs/en/authentication"
-	// asks is the mode of every session: Claude Code asks for what no rule decides,
-	// and Marshal answers. Its adapter would start in one where a model decides.
-	asks = "default"
 	// Model is taken when the user chose none. Without a name Claude Code takes a
 	// default of its own, which can be a model that only the user may choose.
 	Model = "opus"
@@ -22,63 +19,31 @@ const (
 	OwnWords = "_custom"
 )
 
-// UserDecides reports a mode in which Claude Code asks its client.
-func UserDecides(mode string, _ bool) bool { return mode == asks || mode == "plan" }
+// Modes are the ID, name and description of each permission mode in the source of the
+// adapter 0.119.2, in its order. They are shown until a session tells its own; the
+// user's settings can take the last two away.
+var Modes = [][3]string{
+	{"default", "Manual", "Always ask before making changes"},
+	{"acceptEdits", "Accept edits", "Automatically accept all file edits"},
+	{"plan", "Plan", "Create a plan before making changes"},
+	{"auto", "Auto", "Claude handles permission decisions"},
+	{"bypassPermissions", "Bypass permissions", "Accepts all permissions"},
+}
 
-// Meta are the settings of a session that the adapter hands to Claude Code. Nothing
-// that the user once allowed goes on without a question to Marshal. Without askFirst
-// Marshal says yes by itself, so there every command is asked for, also one that
-// only reads.
-func Meta(model, effort string, env []string, folder string, askFirst bool) map[string]any {
-	rules := askRules(env, folder)
-	for _, tool := range []string{"Bash", "PowerShell"} {
-		if !askFirst && !slices.Contains(rules, tool) {
-			rules = append(rules, tool)
-		}
-	}
-	settings := map[string]any{
-		"permissions": map[string]any{"ask": rules},
-		"sandbox":     map[string]any{"autoAllowBashIfSandboxed": false},
-	}
-	options := map[string]any{
-		"model": model,
-		// Takes the mode that asks nobody out of the list.
-		"allowDangerouslySkipPermissions": false,
-		"settings":                        settings,
-	}
+// UsualMode is the one that a session starts in when the user's settings name none.
+const UsualMode = "auto"
+
+// PlanTool asks whether a plan is all right. Its answers for good are the modes in
+// which Claude Code can go on.
+const PlanTool = "ExitPlanMode"
+
+// Meta are the settings of a session that the adapter hands to Claude Code.
+func Meta(model, effort string) map[string]any {
+	options := map[string]any{"model": model}
 	if effort != "" {
 		options["effort"] = effort
 	}
 	return map[string]any{"claudeCode": map[string]any{"options": options}}
-}
-
-// askRules are what Claude Code asks about although a rule of the user's allows
-// it, because a rule to ask counts more: every tool that changes files, and
-// everything else that the user's settings allow. Commands that only read stay
-// free where no rule names them.
-func askRules(env []string, folder string) []string {
-	rules := []string{"Edit", "Write", "NotebookEdit"}
-	for _, file := range settingsFiles(variables(env), folder) {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			continue
-		}
-		var settings struct {
-			Permissions struct {
-				Allow []string `json:"allow"`
-			} `json:"permissions"`
-		}
-		if json.Unmarshal(data, &settings) != nil { // it may allow anything
-			settings.Permissions.Allow = []string{"Bash", "PowerShell"}
-		}
-		for _, rule := range settings.Permissions.Allow {
-			tool, _, _ := strings.Cut(rule, "(")
-			if !slices.Contains([]string{"Read", "Glob", "Grep", "WebFetch", "WebSearch"}, tool) && !slices.Contains(rules, rule) {
-				rules = append(rules, rule)
-			}
-		}
-	}
-	return rules
 }
 
 func variables(env []string) map[string]string {
@@ -104,9 +69,8 @@ func settingsFiles(env map[string]string, folder string) []string {
 
 // Env is the environment of the adapter: without the services of the claude.ai
 // account, whose tools cost tokens in every conversation, and with thinking that
-// can be read, unless the user decided something else about it. mode is the one
-// of the session.
-func Env(env []string, folder string, _ bool) (out []string, mode, problem string) {
+// can be read, unless the user decided something else about it.
+func Env(env []string, folder string) []string {
 	const services, display = "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_THINKING_DISPLAY"
 	values := variables(env)
 	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool { return strings.HasPrefix(entry, services+"=") })
@@ -114,7 +78,7 @@ func Env(env []string, folder string, _ bool) (out []string, mode, problem strin
 	if values[display] == "" && thinks(values, folder) {
 		env = append(env, display+"=summarized")
 	}
-	return env, asks, ""
+	return env
 }
 
 // thinks reports whether the user left thinking as it is.

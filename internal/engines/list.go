@@ -3,6 +3,7 @@ package engines
 import (
 	"context"
 	"os"
+	"slices"
 
 	"github.com/Zen1th53/marshal/internal/engines/models"
 	"github.com/Zen1th53/marshal/internal/engines/session"
@@ -21,6 +22,11 @@ func (h *Head) Engines() []Engine {
 			signIn = SignInUnknown
 		}
 		one := Engine{Name: s.Engine, Title: s.Title, Found: s.Found, Adapter: s.Version, SignIn: signIn}
+		var told bool
+		if one.Modes, told = h.modes[s.Engine]; !told {
+			one.Modes = modes(session.Documented(s.Engine), false)
+		}
+		one.Modes.List = slices.Clone(one.Modes.List)
 		if h.book != nil {
 			one.Models = offered(h.book.Last(s.Engine))
 		}

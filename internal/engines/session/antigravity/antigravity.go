@@ -10,15 +10,20 @@ const (
 	Title = "Antigravity"
 	// SignInPage explains how to sign in.
 	SignInPage = "https://antigravity.google/docs/get-started"
-
-	// asks is the mode of every session: Antigravity asks before each change of a
-	// file and each command, and Marshal answers. In "accept-edits" it would change
-	// files unseen, and in "auto" do everything.
-	asks = "default"
 )
 
-// UserDecides reports a mode in which Antigravity asks its client.
-func UserDecides(mode string, _ bool) bool { return mode == asks || mode == "plan" }
+// Modes are the ID, name and description of each permission mode as the built-in
+// server of Antigravity 1.5.10 reported them, in its order. They are shown until a
+// session tells its own. Its descriptions are known only from a session.
+var Modes = [][3]string{
+	{"default", "Default", ""},
+	{"accept-edits", "Accept edits", ""},
+	{"auto", "Auto", ""},
+	{"plan", "Plan", ""},
+}
+
+// UsualMode is the one that a session starts in.
+const UsualMode = "default"
 
 // SignedIn reports that the reply to an opening names the plan of an account.
 func SignedIn(meta json.RawMessage) bool {
@@ -32,10 +37,9 @@ func SignedIn(meta json.RawMessage) bool {
 	return json.Unmarshal(meta, &in) == nil && in.Antigravity.Tier.Name != ""
 }
 
-// Env prepares the environment of agy acp and chooses the session mode. Auto
-// updates are switched off so a running child process does not update itself
-// mid-session, and API keys stay out so the user's own sign-in is used.
-func Env(env []string, _ string, _ bool) (out []string, mode, problem string) {
+// Env prepares the environment of agy acp. Auto updates are switched
+// off so a running child process does not update itself mid-session, and API keys stay out so the user's own sign-in is used.
+func Env(env []string, _ string) (out []string) {
 	const disableUpdate = "AGY_CLI_DISABLE_AUTO_UPDATE"
 	hasDisable := false
 	out = slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
@@ -48,7 +52,7 @@ func Env(env []string, _ string, _ bool) (out []string, mode, problem string) {
 	if !hasDisable {
 		out = append(out, disableUpdate+"=true")
 	}
-	return out, asks, ""
+	return out
 }
 
 // SystemPrompt formats Marshal's instructions for agy acp's _meta extension

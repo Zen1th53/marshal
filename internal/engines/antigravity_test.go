@@ -9,7 +9,7 @@ import (
 )
 
 // The whole path for Antigravity: thinking, tool calls, context, models with efforts,
-// ask-first guard, sign-in button, legacy fallback,
+// sign-in button, legacy fallback,
 // environment filtering and command-hint stripping.
 func TestAntigravity(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "not-for-agy")
@@ -36,7 +36,7 @@ func TestAntigravity(t *testing.T) {
 		f.text("agent_message_chunk", "m2", "Done.")
 		return object{"stopReason": "end_turn", "usage": object{"inputTokens": 4, "outputTokens": 6}}
 	})
-	s := startAsking(t, h, "antigravity")
+	s := start(t, h, "antigravity")
 	if f.mode != "default" || f.model != "gemini-pro" {
 		t.Fatalf("mode %s, model %s", f.mode, f.model)
 	}
@@ -74,19 +74,6 @@ func TestAntigravity(t *testing.T) {
 		t.Errorf("close: %+v", failed)
 	}
 
-	// AskFirst uses default mode, and switching to auto ends the session.
-	h, f = headWith(t, "antigravity", func(f *fake, stop <-chan struct{}) object {
-		f.update("current_mode_update", object{"currentModeId": "auto"})
-		<-stop
-		return object{"stopReason": "cancelled"}
-	})
-	s, failed := h.Open(context.Background(), Order{Engine: "antigravity", Folder: t.TempDir(), AskFirst: true})
-	if failed != nil || f.mode != "default" {
-		t.Fatalf("askFirst: %+v, mode %s", failed, f.mode)
-	}
-	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), nil),
-		"failed false Antigravity stopped asking before it acts, so Marshal ended it.")
-
 	// Models and efforts, plus legacy modes/models and _meta systemPrompt fallback.
 	h, f = headWith(t, "antigravity", nil)
 	f.noPromptCap, f.legacyOpts = true, true
@@ -101,7 +88,7 @@ func TestAntigravity(t *testing.T) {
 	if f.opened["systemPrompt"] != nil || !strings.Contains(string(meta), `"append":"You are the Marshal."`) {
 		t.Errorf("fallback instructions: %s", meta)
 	}
-	if f.mode != "default" || !slices.Contains(f.chosen, "mode=default") {
+	if f.mode != "default" || len(f.chosen) != 0 {
 		t.Errorf("legacy mode: %s, chosen %q", f.mode, f.chosen)
 	}
 	h.Close(s)
@@ -142,7 +129,7 @@ func TestAntigravityNo(t *testing.T) {
 		f.update("tool_call_update", object{"toolCallId": "c1", "status": "failed"})
 		return object{"stopReason": "end_turn"}
 	})
-	s := startAsking(t, h, "antigravity")
+	s := start(t, h, "antigravity")
 	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(q Question) string {
 		if q.Text == "Sure?" {
 			return "Yes"

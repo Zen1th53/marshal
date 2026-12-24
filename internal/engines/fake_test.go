@@ -36,6 +36,7 @@ type fake struct {
 	reached     chan struct{}     // closed when silent was called
 	refuse      map[string]object // errors instead of replies, by method
 	noPromptCap bool              // omit sessionCapabilities.systemPrompt
+	instead     string            // the mode that it takes whatever is chosen
 	legacyOpts  bool              // report modes/models instead of configOptions for mode/model
 
 	mu      sync.Mutex
@@ -86,16 +87,42 @@ func (f *fake) ask(method string, params object) object {
 	return answer
 }
 
+// modes are those of the three engines, in their order.
+func (f *fake) modes() []Mode {
+	switch f.engine {
+	case "codex":
+		return []Mode{{"read-only", "Read-only", "Requires approval to edit files and access the internet."},
+			{"workspace-write", "Workspace access", "Edit workspace files; ask before writing outside the workspace or accessing the network."},
+			{"agent", "Auto review", "Only ask for actions detected as potentially unsafe"},
+			{"agent-full-access", "Full access", "Unrestricted access to the internet and any file on your computer"},
+			{"permission-profile:mine", "mine", "Use the mine Codex permission profile."}}
+	case "antigravity":
+		return []Mode{{"default", "Default", "One."}, {"accept-edits", "Accept edits", "Two."}, {"auto", "Auto", "Three."}, {"plan", "Plan", "Four."}}
+	}
+	return []Mode{{"default", "Manual", "Always ask before making changes"}, {"acceptEdits", "Accept edits", "Automatically accept all file edits"},
+		{"plan", "Plan", "Create a plan before making changes"}, {"auto", "Auto", "Claude handles permission decisions"},
+		{"bypassPermissions", "Bypass permissions", "Accepts all permissions"}}
+}
+
+// choose takes a mode, or the one that the test wants instead. The caller holds f.mu.
+func (f *fake) choose(mode string) bool {
+	if !slices.ContainsFunc(f.modes(), func(m Mode) bool { return m.ID == mode }) {
+		return false
+	}
+	if f.mode = mode; f.instead != "" {
+		f.mode = f.instead
+	}
+	return true
+}
+
 func (f *fake) options() []object {
 	models := []object{{"value": "opus", "name": "Opus"}, {"value": "haiku", "name": "Haiku"}, {"value": "fable", "name": "Fable"}}
 	if f.engine == "antigravity" {
 		models = []object{{"value": "gemini-pro", "name": "Gemini Pro"}, {"value": "gemini-flash", "name": "Gemini Flash"}}
 	}
-	modes := []object{
-		{"value": "default", "name": "Manual"}, {"value": "acceptEdits", "name": "Accept edits"},
-		{"value": "accept-edits", "name": "Accept edits"}, {"value": "plan", "name": "Plan"},
-		{"value": "auto", "name": "Auto"}, {"value": "workspace-write", "name": "Workspace"},
-		{"value": "agent", "name": "Agent"}, {"value": "read-only", "name": "Read only"}, {"value": "external-sandbox", "name": "Host sandbox"},
+	modes := []object{}
+	for _, m := range f.modes() {
+		modes = append(modes, object{"value": m.ID, "name": m.Name, "description": m.About})
 	}
 	list := []object{}
 	if !f.legacyOpts {
@@ -151,9 +178,11 @@ func (f *fake) serve() {
 			f.opened = m.Params
 			res := object{"sessionId": "s1", "modes": object{"currentModeId": f.mode}, "configOptions": f.options()}
 			if f.legacyOpts {
-				res["modes"] = object{"currentModeId": f.mode, "availableModes": []object{
-					{"id": "default", "name": "Default"}, {"id": "accept-edits", "name": "Accept edits"}, {"id": "plan", "name": "Plan"}, {"id": "auto", "name": "Auto"},
-				}}
+				var modes []object
+				for _, m := range f.modes() {
+					modes = append(modes, object{"id": m.ID, "name": m.Name, "description": m.About})
+				}
+				res["modes"] = object{"currentModeId": f.mode, "availableModes": modes}
 				res["models"] = object{"currentModelId": f.model, "availableModels": []object{
 					{"modelId": "gemini-pro", "name": "Gemini Pro"}, {"modelId": "gemini-flash", "name": "Gemini Flash"},
 				}}
@@ -162,7 +191,10 @@ func (f *fake) serve() {
 		case "session/set_mode":
 			value := m.Params["modeId"].(string)
 			f.chosen = append(f.chosen, "mode="+value)
-			f.mode = value
+			f.choose(value)
+			if f.instead != "" {
+				f.update("current_mode_update", object{"currentModeId": f.mode})
+			}
 			reply(object{})
 		case "session/set_model":
 			value := m.Params["modelId"].(string)
@@ -175,8 +207,9 @@ func (f *fake) serve() {
 			f.chosen = append(f.chosen, m.Params["configId"].(string)+"="+value)
 			if m.Params["configId"] == "model" {
 				f.model = value
-			} else if m.Params["configId"] == "mode" {
-				f.mode = value
+			} else if m.Params["configId"] == "mode" && !f.choose(value) {
+				f.write(object{"id": m.ID, "error": object{"code": -32602, "message": "Invalid params"}})
+				break
 			}
 			reply(object{"configOptions": f.options()})
 		case "session/prompt":
@@ -208,7 +241,7 @@ func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) obj
 	f := &fake{engine: engine, play: play, model: "fable", mode: "auto", answers: map[string]chan json.RawMessage{}}
 	switch engine {
 	case "codex":
-		f.model, f.mode = "opus", "workspace-write"
+		f.model, f.mode = "opus", "agent"
 	case "antigravity":
 		f.model, f.mode = "gemini-pro", "default"
 	}
@@ -222,13 +255,6 @@ func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) obj
 		worked: func(string, string) {},
 		start: func(_ string, _ []string, _ string, env []string) (session.Process, error) {
 			f.env = env
-			for _, entry := range env { // as Codex takes its own mode from there
-				if text, ok := strings.CutPrefix(entry, "CODEX_CONFIG="); ok {
-					var config object
-					_ = json.Unmarshal([]byte(text), &config)
-					f.mode = config["sandbox_mode"].(string)
-				}
-			}
 			go f.serve()
 			return f, nil
 		},
