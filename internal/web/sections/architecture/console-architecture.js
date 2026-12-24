@@ -534,6 +534,8 @@ export function architecture(root, actions = {}) {
   let past = []; // a past revision comes without the list of the others
   let nodes = new Map(), elements = new Map(), diagrams = new Map(), lines = [];
   let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", returnAbout = "", drawn, drawnAs = "", full = false, finder, slides = false;
+  let talkBox = null, besideEngine = ""; // the open talk beside a part, and who builds
+  const besideWords = new Map(); // by part, what is being written
   let picked = "", logic = "", mode = "parts"; // mode: "parts" | "logic"
   let severity = "", kindFilter = "", statusFilter = "";
   let sideTab = ""; // "" | "info" | "compare" | "region" | "area:<id>"
@@ -2391,6 +2393,7 @@ export function architecture(root, actions = {}) {
     const detail = snapshot.parts?.[id], record = elements.get(id);
     topic(host, nameOf(id), () => nodes.get(id)?.group);
     askButton(host, nameOf(id), { kind: "part", id });
+    drawTalk(host, id);
     if (changeOf(id)) host.append(element("p", changeOf(id) === "new" ? "New in this map" : cap1(changeOf(id)) + " in this map", { class: "ca-badge" }));
     if (detail?.purpose) {
       host.append(element("p", detail.purpose));
@@ -2497,6 +2500,49 @@ export function architecture(root, actions = {}) {
       drawReviewComments(host, id);
     }
     drawNotes(host, record || { id });
+  }
+
+  // A talk with the Marshal that stays beside the part, and work on it for a
+  // worker. The same talk stands in the conversation.
+  function drawTalk(host, id) {
+    talkBox = null;
+    if (!live.canAsk || !(actions.talk || actions.order)) return;
+    const box = element("div", null, { class: "ca-beside" }), said = element("div", null, { role: "log", "aria-label": "Talk about " + nameOf(id) }), key = "part:" + id;
+    const words = element("textarea", null, { "aria-label": "Words about " + nameOf(id), rows: 2, maxlength: 8000, placeholder: "Ask about it, or say what a worker should do" });
+    const place = () => ({ kind: "part", id, name: nameOf(id), words: words.value.trim() }), acts = element("div", null, { class: "ca-picks" });
+    const sent = d => { if (d) { besideWords.delete(id); words.value = ""; ready(); } };
+    const ask = actions.talk && button("Ask here", event => actions.talk(place(), event.currentTarget).then(sent), { "aria-label": "Ask here about " + nameOf(id) });
+    const give = actions.order && button("Give it to a worker", event => actions.order({ ...place(), engine: besideEngine }, event.currentTarget).then(d => {
+      sent(d);
+      if (d) told.textContent = "A worker has it. It stands in Tasks.";
+    }), { "aria-label": "Give this work on " + nameOf(id) + " to a worker" });
+    const told = element("p", "", { class: "ca-muted", role: "status" });
+    function ready() {
+      if (words.value) besideWords.set(id, words.value); else besideWords.delete(id);
+      for (const b of [ask, give]) if (b) b.disabled = !words.value.trim();
+    }
+    words.value = besideWords.get(id) || "";
+    words.oninput = ready;
+    acts.append(...[ask, give].filter(Boolean));
+    box.append(said, words, acts);
+    if (give && live.engines?.length > 1) {
+      const who = element("div", null, { class: "ca-picks", role: "group", "aria-label": "Who builds it" });
+      for (const e of [{ id: "", name: "Usual engine" }, ...live.engines]) {
+        const pick = button(e.name, () => { besideEngine = e.id; for (const b of who.children) b.setAttribute("aria-pressed", String(b === pick)); }, { "aria-label": "Built by: " + e.name, "aria-pressed": String(besideEngine === e.id) });
+        who.append(pick);
+      }
+      box.append(who);
+    }
+    box.append(told);
+    ready();
+    talkBox = { said, key };
+    drawSaid();
+    host.append(box);
+  }
+  function drawSaid() {
+    if (!talkBox) return;
+    const all = live.talks?.[talkBox.key] || [], state = { waits: "It waits for its turn in the conversation.", runs: "The Marshal is answering…", failed: "The answer did not come to its end." };
+    talkBox.said.replaceChildren(...all.flatMap(m => [element("p", "You: " + m.you, { class: "ca-muted" }), m.text && element("p", m.text, { class: "ca-said" }), state[m.state] && element("p", state[m.state], { class: "ca-muted" })].filter(Boolean)));
   }
 
   // One package or file of a part, as the code has it.
@@ -2780,7 +2826,8 @@ export function architecture(root, actions = {}) {
   }
   // Something runs beside the map: only the lines above it are drawn anew.
   function tell(beside) {
-    live = { ...live, job: beside.job, index: beside.index };
+    live = { ...live, job: beside.job, index: beside.index, talks: beside.talks };
+    drawSaid();
     const at = bands.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     drawBands();
     if (at) [...bands.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === at)?.focus();

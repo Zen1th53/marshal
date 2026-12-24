@@ -24,6 +24,8 @@ type goods struct {
 	files []File
 	about string
 	lost  bool // its files went with the window it was written in
+
+	beside *beside // set when it was written beside a place on the map
 }
 
 type message = waiting.Message[goods]

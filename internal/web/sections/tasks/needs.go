@@ -44,6 +44,9 @@ type Needs struct {
 	ChangePlan func(ctx context.Context, comment string, with With) <-chan Event
 	// RemoveTask takes one task out of the plan.
 	RemoveTask func(task string) error
+	// Arrange says for which tasks one waits, by their IDs, and to which files it
+	// keeps. An empty list takes back what was said.
+	Arrange func(task string, after, files []string) error
 	// Drift compares the work of a run with the accepted map. False: there is no
 	// accepted map to compare with.
 	Drift func(ctx context.Context, run string) ([]Departure, bool, error)
@@ -91,6 +94,12 @@ type Task struct {
 	Title string `json:"title"`
 	Do    string `json:"do"`
 	Done  string `json:"done"` // how one sees that it is done
+	// After are the IDs of the tasks that have to be taken in before, Files the
+	// files it should keep to, and Shares the IDs of other open tasks that name one
+	// of these files.
+	After  []string `json:"after"`
+	Files  []string `json:"files"`
+	Shares []string `json:"shares"`
 }
 
 // Departure is one place where finished work is not as the accepted map says.

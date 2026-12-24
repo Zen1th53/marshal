@@ -44,6 +44,7 @@ type Chat struct {
 	attached map[string]File
 	answers  map[string]*settled
 	order    []string
+	beside   []*beside
 	pointed  *pointed // what goes with the next message
 	ended    func()   // called after every reply
 	start    start    // what a new conversation starts with, as it was told last
@@ -433,7 +434,12 @@ func (t *talk) running() *turn {
 // send lets a message go, or wait when the engine cannot take it now. why says
 // why neither happened.
 func (c *Chat) send(t *talk, text string, attached []File) (why string, waits bool) {
-	if strings.TrimSpace(text) == "" && len(attached) == 0 {
+	return c.sendWith(t, text, goods{files: attached})
+}
+
+// sendWith is send for a message that may have its place on the map already.
+func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits bool) {
+	if strings.TrimSpace(text) == "" && len(with.files) == 0 {
 		return "Write a message first.", false
 	}
 	defer c.keepWaiting()
@@ -442,8 +448,7 @@ func (c *Chat) send(t *talk, text string, attached []File) (why string, waits bo
 	if c.ctx.Err() != nil {
 		return "Marshal is closing.", false
 	}
-	with := goods{files: attached}
-	if c.pointed != nil {
+	if c.pointed != nil && with.about == "" {
 		with.about, c.pointed = c.pointed.text, nil
 	}
 	if c.needs.Queue != nil && (c.busy(t) || len(t.shared) > 0) {
@@ -472,6 +477,9 @@ func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model,
 		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with, tries: tries}
 	t.turns = append(t.turns, r)
+	if with.beside != nil {
+		with.beside.turn = r
+	}
 	t.cutOff = ""
 	c.replying[t] = true
 	c.running.Add(1)

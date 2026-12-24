@@ -15,6 +15,58 @@ func (p *Page) standard() With {
 	return p.needs.Default()
 }
 
+// unchosen is who works when nobody was named: the engine set for it, or else the
+// one of the open conversation.
+func (p *Page) unchosen() With {
+	if with := p.standard(); with.Engine != "" {
+		return with
+	}
+	return p.leads()
+}
+
+// Order gives one piece of work that is not in the plan to a new worker. No engine
+// is the usual one.
+func (p *Page) Order(title, do, engine string) any {
+	with := With{Engine: engine}
+	if engine == "" {
+		with = p.unchosen()
+	}
+	switch {
+	case p.needs.Build == nil:
+		return refused(errors.New("This is not offered here."))
+	case p.ctx.Err() != nil:
+		return refused(errors.New("Marshal is closing."))
+	case with.Engine == "":
+		return refused(errors.New("No engine is known yet. Wait a moment, then press again."))
+	}
+	p.mu.Lock()
+	at := slices.IndexFunc(p.functions, func(f Function) bool { return f.ID == "build" && !f.Ready })
+	why := ""
+	if at >= 0 {
+		why = p.functions[at].Why
+	}
+	p.mu.Unlock()
+	if at >= 0 {
+		return refused(errors.New(strings.TrimSpace("Nothing can be built yet. " + why)))
+	}
+	task := Task{Title: title, Do: do}
+	p.start(&job{kind: "build", title: name(task), with: with},
+		func(ctx context.Context) <-chan Event { return p.needs.Build(ctx, task, with) })
+	return done()
+}
+
+func (p *Page) arrange(q request) any {
+	if p.underway("build", q.ID) {
+		return refused(errors.New("A worker is building this task. Stop it first."))
+	}
+	if slices.Contains(q.After, q.ID) {
+		return refused(errors.New("A task cannot wait for itself."))
+	}
+	err := p.needs.Arrange(q.ID, q.After, q.Files)
+	p.Again()
+	return outcome(err)
+}
+
 func (p *Page) run(id string) (Run, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

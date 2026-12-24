@@ -19,6 +19,7 @@ type Page struct {
 	changed func()
 	leads   func() With // the engine of the open conversation
 	after   func()
+	paths   FindFiles
 	running sync.WaitGroup
 
 	mu             sync.Mutex
@@ -41,6 +42,12 @@ type Page struct {
 func New(needs Needs, leads func() With) *Page {
 	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, busy: map[string]bool{}, refused: map[string]string{}}
 }
+
+// FindFiles finds files of the project by a piece of their path.
+type FindFiles = func(ctx context.Context, text string) (paths []string, more bool, err error)
+
+// Paths names who finds the files that a task can keep to. Nil: none are offered.
+func (p *Page) Paths(find FindFiles) { p.paths = find }
 
 // AfterJob is called at the end of every job.
 func (p *Page) AfterJob(call func()) { p.after = call }
@@ -260,7 +267,7 @@ func (p *Page) Frame() any {
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
 			"accept": n.Accept != nil, "decline": n.Decline != nil, "prepare": n.Prepare != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
-			"goon": n.GoOn != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil},
+			"goon": n.GoOn != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil},
 	}
 }
 
@@ -276,6 +283,16 @@ func (p *Page) Read(ask func(string) string) any {
 			return refused(err)
 		}
 		return map[string]any{"status": "done", "text": text}
+	}
+	if ask("what") == "files" {
+		if p.paths == nil {
+			return refused(errors.New("This is not offered here."))
+		}
+		found, more, err := p.paths(p.ctx, ask("text"))
+		if err != nil {
+			return refused(err)
+		}
+		return map[string]any{"status": "done", "files": append([]string{}, found...), "more": more}
 	}
 	if id := ask("own"); id != "" {
 		if p.needs.OwnDiff == nil {
@@ -330,6 +347,9 @@ type request struct {
 	Effort   string `json:"effort"`
 	Findings bool   `json:"findings"` // what the reviewer found goes with the words
 	Repair   bool   `json:"repair"`   // why the work could not be merged goes with them
+
+	After []string `json:"after"`
+	Files []string `json:"files"`
 }
 
 // Do carries out one press.
@@ -340,9 +360,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	}
 	with := With{q.Engine, q.Model, q.Effort}
 	if with.Engine == "" {
-		if with = p.standard(); with.Engine == "" {
-			with = p.leads()
-		}
+		with = p.unchosen()
 	}
 	n := p.needs
 	switch {
@@ -370,6 +388,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		err := n.RemoveTask(q.ID)
 		p.Again()
 		return outcome(err)
+	case action == "arrange" && n.Arrange != nil:
+		return p.arrange(q)
 	case action == "answer":
 		return p.answer(q)
 	case action == "accept" && n.Accept != nil:

@@ -1,6 +1,8 @@
 // Binds the map to the page: it reads the map when its version has changed,
 // carries each press to Marshal, and hands on the page's keys. Every press is
 // one request and one answer.
+import {engineName} from "./console-engines.js";
+
 export const ADVANCED_VIEWS = Object.freeze(["chat", "architecture", "logs", "tasks", "reviews", "limits", "host", "settings"]);
 
 // Which marks the map shows, kept in this browser. It is only how the page looks.
@@ -55,6 +57,9 @@ export function mountConsoleArchitecture(slots, component, controller) {
       map.leave?.();
       open.chat?.();
     });
+    const hand = action => (place, button) => press(button, action, {parts: [], lines: [], ...place, revision: snapshot.revision, digest: snapshot.digest});
+    if (can.talk) out.talk = hand("talk");
+    if (can.order) out.order = hand("order");
     if (can.accept) out.accept = event => press(event.currentTarget, "accept", {revision: snapshot.revision, digest: snapshot.digest});
     if (can.create) {
       out.draft = button => press(button, "create", {words: ""});
@@ -140,12 +145,13 @@ export function mountConsoleArchitecture(slots, component, controller) {
     const now = !state.ready ? "missing" : running ? "drawing" : offline && !snapshot ? "offline" : phase || (state.state === "loading" ? "loading" : state.state === "failed" ? "failed" : "");
     const live = {
       phase: now, job, index: state.index || null, indexed: state.indexed, busy: state.busy, trouble: state.trouble,
-      looks: state.can || {}, refreshing, canAsk: !offline && !!state.can?.point && !!snapshot, compare: compared, review: null, desk: null,
+      looks: state.can || {}, refreshing, talks: state.talks || {}, engines: Object.keys(frame.settings?.engines || {}).map(id => ({id, name: engineName(id)})),
+      canAsk: !offline && !!state.can?.point && !!snapshot, compare: compared, review: null, desk: null,
       accept: snapshot ? {revision: snapshot.revision, accepted: !!snapshot.accepted, pending: state.busy === "accept", blocked: false, reason: ""} : null
     };
     // How far a drawing or a reading is stands over the map. The map itself is
     // not drawn anew for it, so that a frame can be drawn on it meanwhile.
-    const still = {...live, job: job?.state, index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index]);
+    const still = {...live, talks: null, job: job?.state, index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index, live.talks]);
     if (key === renderKey) {
       if (news !== told) { told = news; map.tell(live); }
       return;

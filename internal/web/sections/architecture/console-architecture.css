@@ -503,3 +503,6 @@
 #console-shell .ca-code-lines { max-height:46vh; margin:8px 0; padding:12px; overflow:auto; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--panel-2); font:12px/1.6 var(--mono); white-space:pre; }
 #console-shell .ca-empty .ca-band { margin-top:14px; }
 #console-shell .ca-band a { color:var(--accent); }
+#console-shell .ca-beside { display:grid; gap:4px; margin:8px 0 12px; }
+#console-shell .ca-beside [role="log"] { max-height:320px; overflow:auto; }
+#console-shell .ca-beside .ca-said { white-space:pre-wrap; overflow-wrap:anywhere; }

@@ -42,6 +42,9 @@ type (
 	MapArea           = sections.MapArea
 	MapRevision       = sections.MapRevision
 	PartFunction      = sections.PartFunction
+	Course            = sections.Course
+	CourseStep        = sections.CourseStep
+	CourseWay         = sections.CourseWay
 	MapEvent          = sections.MapEvent
 	MapActivity       = sections.MapActivity
 	MapQuestion       = sections.MapQuestion

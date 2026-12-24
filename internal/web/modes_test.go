@@ -85,10 +85,15 @@ func TestPermissionModes(t *testing.T) {
 	}
 	say := func(text, mode string) {
 		t.Helper()
+		o.mu.Lock()
+		before := len(o.got)
+		o.mu.Unlock()
 		if code, r := p.act(p.now(f), "say", map[string]any{"action": "say", "text": text}); code != 200 || r.Status != "done" {
 			t.Fatalf("not sent: %d %+v", code, r)
 		}
 		p.until("the reply", func(f frame) bool { return f.Conversation.Facts.Turn != nil })
+		// The page shows the message a moment before the engine has it.
+		p.waitFor("the message at the engine", func() bool { o.mu.Lock(); defer o.mu.Unlock(); return len(o.got) > before })
 		if got := o.last(); got.Mode != mode {
 			t.Fatalf("%q went out in the mode %q, not %q", text, got.Mode, mode)
 		}

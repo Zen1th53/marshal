@@ -54,6 +54,9 @@ type (
 	MapArea           = architecture.Area
 	MapRevision       = architecture.Revision
 	PartFunction      = architecture.PartFunction
+	Course            = architecture.Course
+	CourseStep        = architecture.CourseStep
+	CourseWay         = architecture.CourseWay
 	MapEvent          = architecture.Event
 	MapActivity       = architecture.Activity
 	MapQuestion       = architecture.Question

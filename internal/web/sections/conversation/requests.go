@@ -282,6 +282,7 @@ func (c *Chat) remove(id string) reply {
 	c.mu.Lock()
 	gone := c.open.kept == id
 	c.forget(id)
+	c.beside = slices.DeleteFunc(c.beside, func(b *beside) bool { return b.talk.kept == id })
 	c.mu.Unlock()
 	c.keepWaiting()
 	if gone {

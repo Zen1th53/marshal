@@ -21,7 +21,7 @@ type fields = map[string]any
 // Page keeps the map as it was read last, and what is being done with it.
 type Page struct {
 	needs   Needs
-	pointed func(name, text string) // takes a chosen place for the next message
+	around  Around
 	ctx     context.Context
 	changed func()
 	running sync.WaitGroup
@@ -57,8 +57,8 @@ type drawing struct {
 }
 
 // New makes the page.
-func New(needs Needs, pointed func(name, text string)) *Page {
-	return &Page{needs: needs, pointed: pointed, changed: func() {}, state: "loading"}
+func New(needs Needs, around Around) *Page {
+	return &Page{needs: needs, around: around, changed: func() {}, state: "loading"}
 }
 
 // Begin reads the map that is there. It never reads the code.
@@ -106,6 +106,10 @@ func (p *Page) load() {
 	if err == nil && p.needs.Functions != nil {
 		functions, _ = p.needs.Functions()
 	}
+	var courses []Course
+	if err == nil && p.needs.Logic != nil {
+		courses, _ = p.needs.Logic()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.trouble, p.indexed = "", indexed
@@ -121,6 +125,9 @@ func (p *Page) load() {
 		p.state, p.snapshot = "map", assemble(levels, history, p.report)
 		if len(functions) > 0 {
 			p.snapshot["functions"] = functions
+		}
+		if drawn := logic(courses); drawn != nil {
+			p.snapshot["logic"] = drawn
 		}
 		p.draft = !levels[""].Accepted
 	}
@@ -229,12 +236,13 @@ func findings(report *Report) (map[string][]fields, fields) {
 // Frame is what the page draws at once. The map itself is read on its own when
 // its version has changed.
 func (p *Page) Frame() any {
+	said := p.around.Said()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	n := p.needs
 	out := fields{
-		"ready": n.Show != nil, "version": p.version, "state": p.state, "trouble": p.trouble, "busy": p.busy, "indexed": p.indexed,
-		"can": map[string]bool{"index": n.Index != nil, "create": n.Create != nil, "accept": n.Accept != nil, "point": n.Point != nil,
+		"ready": n.Show != nil, "version": p.version, "state": p.state, "trouble": p.trouble, "busy": p.busy, "indexed": p.indexed, "talks": said,
+		"can": map[string]bool{"index": n.Index != nil, "create": n.Create != nil, "accept": n.Accept != nil, "point": n.Point != nil, "talk": n.Point != nil, "order": n.Point != nil && p.around.Order != nil,
 			"conform": n.Conform != nil, "earlier": n.ShowAt != nil, "restore": n.Restore != nil, "find": n.Find != nil, "uses": n.Uses != nil, "search": n.Search != nil,
 			"related": n.Related != nil, "overview": n.Overview != nil, "lines": n.Lines != nil},
 	}
@@ -329,15 +337,18 @@ func (p *Page) Read(ask func(string) string) any {
 	return fields{"status": "done", "answer": answer}
 }
 
+type request struct {
+	Selection
+	Name     string `json:"name"`
+	Words    string `json:"words"`
+	Question string `json:"question"`
+	Choice   string `json:"choice"`
+	Engine   string `json:"engine"`
+}
+
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {
-	var q struct {
-		Selection
-		Name     string `json:"name"`
-		Words    string `json:"words"`
-		Question string `json:"question"`
-		Choice   string `json:"choice"`
-	}
+	var q request
 	if json.Unmarshal(body, &q) != nil {
 		return refused(errors.New("The request could not be read."))
 	}
@@ -380,12 +391,16 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 			}
 			return err
 		})
+	case action == "talk" && n.Point != nil:
+		return p.hand(q, false)
+	case action == "order" && n.Point != nil && p.around.Order != nil:
+		return p.hand(q, true)
 	case action == "point" && n.Point != nil:
 		pointed, err := n.Point(p.ctx, q.Selection, q.Words)
 		if err != nil {
 			return p.failed(err)
 		}
-		p.pointed(q.Name, pointed.Text)
+		p.around.Pointed(q.Name, pointed.Text)
 		return fields{"status": "done", "gone": append([]string{}, pointed.Gone...)}
 	default:
 		return refused(errors.New("This is not offered here."))

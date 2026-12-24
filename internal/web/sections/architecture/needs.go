@@ -31,6 +31,9 @@ type Needs struct {
 	// Functions tells for each part, by its ID, how far its functions are. "" is
 	// what belongs to no part. It is asked whenever the map is read.
 	Functions func() (map[string][]PartFunction, error)
+	// Logic are the drawings of what happens step by step. It is asked whenever the
+	// map is read.
+	Logic func() ([]Course, error)
 	// Create draws a new map after the user's wish, which may be empty. Answer
 	// answers a question in it.
 	Create func(ctx context.Context, wish string) <-chan Event
@@ -111,6 +114,27 @@ type PartFunction struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Status string `json:"status"` // "works", "partial", "stub", "dead" or "unknown"
+}
+
+// Course is one drawing of what happens step by step, under a name of its own.
+type Course struct {
+	Name  string
+	Parts []string // the IDs of the parts it goes through
+	Steps []CourseStep
+	Ways  []CourseWay
+}
+
+// CourseStep is one step. Its ID is its own within the course.
+type CourseStep struct {
+	ID, Name string
+	Kind     string // such as "decision", in plain words; may be empty
+	Who      string // who does it; may be empty
+}
+
+// CourseWay leads from one step to another.
+type CourseWay struct {
+	From, To string
+	When     string // may be empty
 }
 
 // The kinds of an Event. A drawing ends with Finished or Failed.

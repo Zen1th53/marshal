@@ -201,7 +201,12 @@ func New(needs Needs) *Pages {
 		engine, model, effort := p.chat.Leads()
 		return tasks.With{Engine: engine, Model: model, Effort: effort}
 	})
-	p.plan = architecture.New(needs.Map, p.chat.About)
+	p.work.Paths(needs.Conversation.Files)
+	around := architecture.Around{Pointed: p.chat.About, Say: p.chat.SayBeside, Said: func() any { return p.chat.Besides() }}
+	if needs.Work.Build != nil {
+		around.Order = p.work.Order
+	}
+	p.plan = architecture.New(needs.Map, around)
 	p.places = map[string]page{"settings": p.settings, "work": p.work, "map": p.plan, "memory": p.memory, "install": p.install, "logs": p.logs,
 		"limits": p.limits, "team": p.team, "computer": p.computer}
 	p.ctx, p.end = context.WithCancel(context.Background())

@@ -154,7 +154,10 @@ export function mountConsoleView(slot, board) {
     task({task}) {
       // Work that was taken in is not offered again, unless the task was changed since.
       const built = (state.runs || []).find(r => r.state === "accepted" && r.task && r.task === task.id && r.do === task.do);
-      return {mark: built ? "ok" : "none", name: task.title || task.do, result: built ? "In " + (built.into || "your branch") : "", why: task.title ? task.do : "", acts: [!built && can("build") && {text: "Build", first: true, off: !works("build"), run: b => send(b, "build", {id: task.id, ...chosen()})}, can("remove") && {text: "Remove", quiet: true, run: b => send(b, "remove", {id: task.id})}].filter(Boolean),
+      const named = ids => (ids || []).map(id => (state.tasks || []).find(t => t.id === id)).filter(Boolean).map(t => "“" + (t.title || t.do) + "”").join(", ");
+      const files = task.files || [], first = named(task.after), shares = named(task.shares);
+      const order = words(files.length && "Keeps to " + files.slice(0, 3).join(", ") + (files.length > 3 ? " and " + (files.length - 3) + " more" : ""), first && "Starts after " + first, shares && "Names the same files as " + shares);
+      return {mark: built ? "ok" : "none", name: task.title || task.do, result: built ? "In " + (built.into || "your branch") : "", why: task.title ? task.do : "", order, acts: [!built && can("build") && {text: "Build", first: true, off: !works("build"), run: b => send(b, "build", {id: task.id, ...chosen()})}, !built && can("arrange") && {text: "Files and order", quiet: true, run: () => write({id: "task:" + task.id, task: task.id, order: true, files: [...files], after: [...(task.after || [])]})}, can("remove") && {text: "Remove", quiet: true, run: b => send(b, "remove", {id: task.id})}].filter(Boolean),
         more: task.done && [part("How one sees that it is done", make("p", "", task.done))]};
     },
     function({one}) {
@@ -239,7 +242,8 @@ export function mountConsoleView(slot, board) {
       text(live.children[0], f.live[0]);
       text(live.children[1], f.live[1]);
     }
-    who.hidden = !f.who;
+    who.hidden = !f.who && !f.order;
+    if (f.order) text(who, f.order);
     if (f.who) {
       if (!who.children.length) who.append(make("i"), make("span", "ct-meta"));
       engineMark(who.children[0], {provider: f.engine});
@@ -277,13 +281,14 @@ export function mountConsoleView(slot, board) {
   function write(what) {
     note = {text: "", ...what};
     paint();
-    body.querySelector(".ct-note textarea")?.focus();
+    body.querySelector(".ct-note :is(textarea,input)")?.focus();
   }
   function paintNote(box, item) {
     const mine = note && note.id === item.id ? note : null;
     box.hidden = !mine;
     if (!mine) { box.replaceChildren(); return; }
     if (box.firstChild) return;
+    if (mine.order) return orderOf(box, mine);
     const area = make("textarea", "ct-field", null, {rows: "3", "aria-label": mine.hint, placeholder: mine.hint}), acts = make("div", "ct-acts");
     const go = press(mine.go, b => send(b, mine.action, {id: mine.id, ...(mine.fields?.() || {}), text: area.value.trim()}).then(d => { if (d) { note = null; paint(); } }), "cv-act first", {"aria-label": mine.go + " now"});
     area.value = mine.text;
@@ -291,6 +296,41 @@ export function mountConsoleView(slot, board) {
     area.oninput();
     acts.append(go, press("Leave it", () => { note = null; paint(); }, "cv-act quiet"));
     box.append(area, acts);
+  }
+
+  // The files that a task keeps to, and the tasks it waits for.
+  function orderOf(box, mine) {
+    const kept = make("div", "ct-acts", null, {role: "group", "aria-label": "Files it keeps to"}), found = make("div", "ct-acts", null, {role: "group", "aria-label": "Files of the project"});
+    const search = make("input", "ct-field", null, {type: "search", "aria-label": "Find a file for this task", placeholder: "Find a file for this task"}), said = make("p", "cd-note", null, {role: "status"});
+    const others = (state.tasks || []).filter(t => t.id !== mine.task), waits = make("div", "ct-acts", null, {role: "group", "aria-label": "Starts after"});
+    let asks = 0, timer = null;
+    const drop = path => { mine.files = mine.files.filter(f => f !== path); draw(); };
+    function draw() {
+      kept.replaceChildren(...mine.files.map(f => press(f + " ×", () => drop(f), "cv-act quiet", {"aria-label": "Do not keep to " + f})));
+      if (!mine.files.length) kept.append(make("p", "cd-note", "No files are named. The worker decides."));
+    }
+    function look() {
+      clearTimeout(timer);
+      const turn = ++asks;
+      timer = setTimeout(() => board.get("/api/places/work?what=files&text=" + encodeURIComponent(search.value.trim())).then(r => r.d, () => null).then(d => {
+        if (gone || turn !== asks) return;
+        const files = d?.status === "done" ? d.files : [];
+        found.replaceChildren(...files.slice(0, 12).filter(f => !mine.files.includes(f)).map(f => press(f, b => { mine.files.push(f); b.remove(); draw(); }, "cv-act quiet", {"aria-label": "Keep to " + f})));
+        text(said, d?.status !== "done" ? d?.text || "The project could not be searched." : !files.length ? "No file has this in its path." : "");
+      }), 120);
+    }
+    for (const t of others) {
+      const b = press(t.title || t.do, () => { mine.after = mine.after.includes(t.id) ? mine.after.filter(id => id !== t.id) : [...mine.after, t.id]; b.setAttribute("aria-pressed", String(mine.after.includes(t.id))); }, "cv-act quiet", {"aria-pressed": String(mine.after.includes(t.id))});
+      waits.append(b);
+    }
+    search.oninput = look;
+    const acts = make("div", "ct-acts");
+    acts.append(press("Save", b => send(b, "arrange", {id: mine.task, files: mine.files, after: mine.after}).then(d => { if (d) { note = null; paint(); } }), "cv-act first", {"aria-label": "Save files and order"}), press("Leave it", () => { note = null; paint(); }, "cv-act quiet"));
+    box.append(make("h3", "", "Files it keeps to"), kept);
+    if (can("find")) { box.append(search, found, said); look(); }
+    if (others.length) box.append(make("h3", "", "Starts after"), waits);
+    box.append(acts);
+    draw();
   }
 
   // One run: what the worker says, what a reviewer says, what was changed.

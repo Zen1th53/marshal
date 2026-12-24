@@ -89,7 +89,9 @@ func (c *Chat) catchUp(t *talk, follow func(last *turn) bool, leave func()) {
 			mine.kept = k.ID
 			continue
 		}
-		more = append(more, c.keptTurn(k))
+		r := c.keptTurn(k)
+		c.sentBeside(t, r)
+		more = append(more, r)
 		t.heard(k.Engine, k.Mode)
 		t.fill(k.Facts)
 	}
