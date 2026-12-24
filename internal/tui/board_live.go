@@ -937,7 +937,19 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		lines = w.paintHome(v, cols, l.Rows)
 	}
 	var overlayHits []boardHit
+	// A question stays above a list that is open, and so do its answers.
+	questionHits := wordHits(lines, w.questionWords())
 	consoleList := w.consoleListOpen()
+	if console != nil && console.drawn {
+		hits = append(hits, wordHits(lines, w.noteWords())...)
+		hits = append(hits, console.delivery.block.place(lines)...)
+		if p := console.panels; p != nil && p.Open() && !consoleList && quitKind == quitAskNone && !w.consoleAsking() {
+			hits = append(hits, p.block.place(lines)...)
+		}
+		if t := console.thread; t != nil && !consoleList && quitKind == quitAskNone && !t.quiet() {
+			hits = append(hits, wordHits(lines, t.helpWords(w))...)
+		}
+	}
 	if console != nil && console.drawn && !consoleList && quitKind == quitAskNone {
 		hits = append(hits, console.plannerHits...)
 	}
@@ -998,6 +1010,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		}
 		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
+		overlayHits = append(overlayHits, w.answerHits(popup, r.X, r.Y, cols, rows)...)
 	}
 	// The docked chat sends Esc to the Board while ANSWER is open.
 	if v.docked {
@@ -1024,6 +1037,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// The palette rows and help's clickable key lines are the overlay's own
 	// regions: they survive the body sweep above so a click reaches them.
 	hits = append(hits, overlayHits...)
+	if len(popup) == 0 {
+		hits = append(hits, questionHits...)
+	}
 	if failure != "" && len(lines) > 0 && (console == nil || !console.drawn) {
 		row := len(lines) - 1
 		if row > 0 && (quitKind != quitAskNone || v.statusInput || w.interruptArmed ||

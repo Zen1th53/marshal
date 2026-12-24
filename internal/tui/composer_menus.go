@@ -1282,7 +1282,8 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 	if !inConsole {
 		facts = w.composerFacts(c, view)
 	}
-	hint := w.composerHint()
+	hint, note := w.composerHint(), w.noteLine()
+	owner := inConsole && w.mountedConsole().actor == "owner"
 	sep := v.uniOr(" · ", " - ")
 
 	s := &w.chatLine
@@ -1314,6 +1315,14 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 		}
 		above = append(above, row("accent", "Pictures: "+strings.Join(names, ", ")+sep+"Backspace at the start removes the last"))
 	}
+	if note != "" {
+		above = append(above, row("accent", note))
+	}
+	var choices []boardHit
+	if owner && c.id != "" && note == "" {
+		text, hits := c.choiceLine(w, len(above), cols, sep)
+		above, choices = append(above, row("dim", text)), hits
+	}
 	if hint != "" && s.menu == menuNone {
 		above = append(above, row("dim", hint))
 	}
@@ -1339,7 +1348,7 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 			fixed++
 		}
 		if len(above)+fixed+1 > room {
-			above = nil // the menu needs the place
+			above, choices = nil, nil // the menu needs the place
 		}
 		show := min(len(s.rows), composerShown, room-len(above)-fixed)
 		if show < 0 {
@@ -1386,7 +1395,45 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 			menu = append(menu, row("dim", note))
 		}
 	}
+	for _, h := range choices {
+		if h.row < room {
+			v.hit(h)
+		}
+	}
 	return slices.Concat(above, menu)[:min(len(above)+len(menu), room)]
+}
+
+// choiceLine names the model, the thinking level and the mode of the conversation
+// over the message box. A click on one opens its list, and a second one there
+// chooses. row is the line's own row.
+func (c composerChat) choiceLine(w *Workspace, row, cols int, sep string) (string, []boardHit) {
+	text := ""
+	var hits []boardHit
+	for _, choice := range []struct {
+		menu composerMenu
+		name string
+	}{{menuModel, "Model"}, {menuLevel, "Thinking"}, {menuMode, "Mode"}} {
+		now, _ := c.choices(choice.menu)
+		if text != "" {
+			text += sep
+		}
+		x := 1 + VisibleLen(text)
+		text += choice.name + ": " + w.composerSafe(cmp.Or(choiceLabel(now), "not known yet"))
+		hits = append(hits, boardHit{kind: hitKey, row: row, x0: min(x, cols), x1: min(1+VisibleLen(text), cols), id: "chat:" + choice.name, free: true, to: func(context.Context, KeyEvent) {
+			s := &w.chatLine
+			s.mu.Lock()
+			open := s.menu == choice.menu
+			if open {
+				s.closeLocked()
+			}
+			s.mu.Unlock()
+			if !open {
+				w.focusNativeChat(true) // a list closes when the box has no focus
+				w.openChoices(w.composerChat(), choice.menu)
+			}
+		}})
+	}
+	return text, hits
 }
 
 // composerHint is what can follow a command of Marshal that was just typed.

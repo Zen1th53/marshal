@@ -5,5 +5,5 @@
 │ › warn  Waiting                                                              │
 │     Retry scheduled                                                          │
 │     worker  warn  2026-01-01 12:01:00                                        │
-│ j/k move  enter open  f source all  v level all                              │
+│ j/k move  enter open  f source all  v level all  esc close                   │
 └──────────────────────────────────────────────────────────────────────────────┘

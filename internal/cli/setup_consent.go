@@ -186,8 +186,9 @@ func (c *command) consentToSetup(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// readSetupKey asks question and takes one key as the answer: y or Y is yes,
-// anything else that ends the question (n, Enter, Esc, Ctrl+C, Ctrl+D) is no.
+// readSetupKey asks question and takes one key or one click as the answer: y or Y
+// is yes, anything else that ends the question (n, Enter, Esc, Ctrl+C, Ctrl+D) is
+// no, and a click on one of the two words behind the question is that word.
 // Any input typed with it, such as the Enter of a habitual y+Enter, is
 // drained so it cannot answer the next prompt. keyed is false when the
 // terminal could not be read key by key; nothing was asked then.
@@ -207,9 +208,12 @@ func readSetupKey(in *os.File, out io.Writer, question string) (yes, keyed bool)
 	if err != nil {
 		return false, false
 	}
-	fmt.Fprint(out, question)
+	fmt.Fprint(out, question+setupWords+setupMouseOn)
 	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	var key [1]byte
+	// The question stands on the normal screen, so its row is not known: a click
+	// asks the terminal where the cursor is, which waits right behind the words.
+	click := setupReport{}
 	answered, enterAnswered := "", false
 	for answered == "" {
 		n, err := unix.Poll(fds, 1000)
@@ -229,13 +233,34 @@ func readSetupKey(in *os.File, out io.Writer, question string) (yes, keyed bool)
 			break
 		}
 		switch key[0] {
+		case 27:
+			switch report := readSetupReport(fds); report.kind {
+			case setupClick:
+				click = report
+				fmt.Fprint(out, setupWhere)
+			case setupCursor:
+				if click.kind == setupClick && click.row == report.row {
+					switch setupWordAt(click.col, report.col) {
+					case 'y':
+						answered, yes = "y", true
+					case 'n':
+						answered = "n"
+					}
+				}
+				click = setupReport{}
+			case setupOther:
+				// A press of a button or the wheel answers nothing.
+			default:
+				answered = "n"
+			}
 		case 'y', 'Y':
 			answered, yes = "y", true
-		case 'n', 'N', '\r', '\n', 3, 4, 27:
+		case 'n', 'N', '\r', '\n', 3, 4:
 			answered = "n"
 			enterAnswered = key[0] == '\r' || key[0] == '\n'
 		}
 	}
+	fmt.Fprint(out, setupMouseOff)
 	// Drain what was typed with the answer, waiting briefly for an Enter that
 	// follows the key.
 	wait := 300 * time.Millisecond

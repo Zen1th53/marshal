@@ -704,6 +704,40 @@ func (n threadNavigation) help(secrets []string) []string {
 	return []string{line, "Enter next match   Ctrl+F close find", "Ctrl+P/N previous/next prompt", "Left/Right tools   Ctrl+D open/close tool", "Ctrl+B copy conversation   Ctrl+W copy reply"}
 }
 
+// helpWords are the keys of the help line, for a click.
+func (c *consoleThread) helpWords(w *Workspace) []clickWord {
+	c.mu.Lock()
+	finding, message := c.nav.finding, c.nav.message
+	c.mu.Unlock()
+	if message != "" {
+		return nil
+	}
+	press := func(ctx context.Context, key KeyEvent) {
+		c.mu.Lock()
+		cols, rows := c.shown.cols, c.shown.rows
+		c.mu.Unlock()
+		if rows > 0 && w.homeThread() == c {
+			c.threadKey(w, key, cols, rows)
+		}
+	}
+	keys := []struct {
+		text string
+		key  KeyType
+	}{{"Ctrl+F Find & keys", KeyCtrlF}, {"Ctrl+P", KeyCtrlP}, {"/N Prompts", KeyCtrlN}, {"Ctrl+D Tool", KeyCtrlD}, {"Ctrl+B Copy conversation", KeyCtrlB}}
+	if finding {
+		keys = []struct {
+			text string
+			key  KeyType
+		}{{"Enter next match", KeyEnter}, {"Ctrl+F close find", KeyCtrlF}, {"Ctrl+P", KeyCtrlP}, {"/N previous/next prompt", KeyCtrlN},
+			{"Left", KeyLeft}, {"/Right tools", KeyRight}, {"Ctrl+D open/close tool", KeyCtrlD}, {"Ctrl+B copy conversation", KeyCtrlB}, {"Ctrl+W copy reply", KeyCtrlW}}
+	}
+	var words []clickWord
+	for _, k := range keys {
+		words = append(words, clickWord{text: k.text, id: "help:" + k.text, key: KeyEvent{Type: k.key}, to: press, free: true})
+	}
+	return words
+}
+
 func (c *consoleThread) threadKey(w *Workspace, e KeyEvent, cols, rows int) bool {
 	// A provider menu has first claim on its input.
 	w.chatLine.mu.Lock()

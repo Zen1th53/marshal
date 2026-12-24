@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -229,11 +230,49 @@ func (w *Workspace) clickConsoleCard(h boardHit, event KeyEvent) {
 		if a.dock.Page(h.id, true) {
 			a.arm, a.number = keyArm{}, nil
 		}
-	} else if event.At.IsZero() || a.dock.Target() == a.drawn && event.At.Sub(a.drawnAt) >= handCardSettles {
-		a.event = event
-		a.dock.Click(h.id, string(h.action))
+	} else if event.At.IsZero() || a.dock.Target() == a.drawn && event.At.Sub(a.drawnAt) >= handCardSettles && event.At.Sub(h.since) >= handCardSettles {
+		a.event = KeyEvent{} // a click waits no further
+		if a.dock.Click(h.id, string(h.action)) {
+			w.consoleTakeKeys(w.workers.context(), c)
+			c.focused = true
+		}
 	}
 	w.requestRepaint()
+}
+
+// cardSpots records the clickable words of the card, or of the diff beside it,
+// whose first cell is at row, col.
+func (w *Workspace) cardSpots(v boardVisual, card console.AttentionID, spots []console.Spot, row, col int) {
+	for _, s := range spots {
+		v.hit(boardHit{kind: hitKey, row: row + s.Row, x0: col + s.From, x1: col + s.To, id: card.Revision + ":" + s.Key, free: !s.Decides(),
+			to: func(ctx context.Context, _ KeyEvent) { w.pressCardSpot(ctx, card, s.Key) }})
+	}
+}
+
+func (w *Workspace) pressCardSpot(ctx context.Context, card console.AttentionID, key string) {
+	c := w.homeConsoleStatus()
+	if c == nil || c != w.consoleMount || c.actor != "owner" || !w.consoleShownFree() || w.inboxView.Confirming() {
+		return
+	}
+	a := &c.attention
+	switch key {
+	case console.SpotEdit:
+		if a.dock.Editing() {
+			w.consoleTakeKeys(ctx, c)
+			c.focused = true
+		}
+	case console.SpotCorrect:
+		if c.keys {
+			w.consoleType(c)
+		}
+		if !w.composing() {
+			w.focusNativeChat(true)
+		}
+		w.setOutput("Type the correction in the message box, then press Enter.", false)
+	default:
+		a.event = KeyEvent{}
+		a.dock.Press(card, key)
+	}
 }
 
 func (w *Workspace) clearConsoleBox() {

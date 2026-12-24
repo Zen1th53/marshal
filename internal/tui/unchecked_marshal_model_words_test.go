@@ -15,13 +15,13 @@ func TestSavingAnUncheckedModelNamesItsCheckFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(out, "Run /harness verify claude opus first, or the chat cannot start. ") || !strings.Contains(out, "model opus") {
+	if !strings.HasPrefix(out, "This model is not checked yet: with your next message a card offers the check, one click. ") || !strings.Contains(out, "model opus") {
 		t.Fatalf("the answer is %q", out)
 	}
 	if got := marshalOwnStored(t, st, w).MarshalModel; got != "opus" {
 		t.Fatalf("saved %q", got)
 	}
-	if out, err = w.marshalSettings(t.Context(), []string{"marshal-model", "default"}); err != nil || strings.Contains(out, "/harness verify") {
+	if out, err = w.marshalSettings(t.Context(), []string{"marshal-model", "default"}); err != nil || strings.Contains(out, "not checked") {
 		t.Fatalf("the provider's own model: %q, %v", out, err)
 	}
 }

@@ -481,9 +481,9 @@ func (w *Workspace) commitMarshalOwn(ctx context.Context, provider string, c mar
 	}
 	unchecked := ""
 	if modelName != nil {
-		if check := w.runtime.RoleModelCheck(ctx, "planner", own.provider, *modelName); check != "" {
+		if w.runtime.RoleModelCheck(ctx, "planner", own.provider, *modelName) != "" {
 			// First, because the Board shows only the beginning of an answer.
-			unchecked = "Run " + check + " first, or the chat cannot start. "
+			unchecked = "This model is not checked yet: with your next message a card offers the check, one click. "
 		}
 	}
 	// What was saved is what is shown: no second read.

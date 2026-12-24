@@ -311,6 +311,9 @@ func (w *Workspace) stopManualStage() (reply string, ok bool) {
 // and no timer counts.
 const manualNextStep = "the next step is yours: /marshal plan, /marshal architecture or /marshal tasks"
 
+// manualSavedStep is that line once the requirements and the design are saved.
+const manualSavedStep = "Requirements and design saved. Draft the architecture or generate tasks."
+
 // applyManualFlow makes a Manual project's planning read as it is: while a
 // stage this process runs is in flight it says so and counts its time;
 // otherwise the owner's turn, never "the Marshal is reading your goal".
@@ -342,7 +345,7 @@ func (w *Workspace) applyManualFlow(in *flowIn) {
 	if w.store != nil {
 		binding := store.ManualGoalBinding{ID: in.goal.ID, Revision: in.goal.Revision, Session: in.goal.SessionID}
 		if notes, err := w.store.ManualPlanNotes(w.workers.context(), w.projectID, binding); err == nil && notes.Requirements != "" {
-			next = "Requirements and design saved. Draft the architecture or generate tasks."
+			next = manualSavedStep
 		}
 	}
 	in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: step, Now: next, OwnerTurn: true}}
