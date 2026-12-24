@@ -19,21 +19,34 @@ import (
 // Conform holds the code at a commit against the newest accepted map; "" means
 // the files as they are now, and that report is kept for LastReport and Problems.
 func (p *Project) Conform(ctx context.Context, commit string) (Report, error) {
-	r, err := p.accepted()
+	r, state, err := p.check(ctx, commit)
 	if err != nil {
 		return Report{}, err
 	}
-	found, state, err := p.compare(ctx, r.Map, commit)
-	if err != nil {
-		return Report{}, err
-	}
-	now := time.Now().UTC()
 	if commit == "" {
-		if err := p.compared.Keep(problems.Report{Revision: r.Number, Digest: r.Digest, State: state, Made: now, Findings: found}); err != nil {
+		if err := p.compared.Keep(problems.Report{Revision: r.of.Number, Digest: r.of.Digest, State: state, Made: r.made, Findings: r.found}); err != nil {
 			return Report{}, err
 		}
 	}
-	return report(r.Number, commit, now, found), nil
+	return report(r.of.Number, commit, r.made, r.found), nil
+}
+
+// checked is a comparison that nobody has kept.
+type checked struct {
+	of    revisions.Revision
+	made  time.Time
+	found []problems.Finding
+}
+
+// check compares like Conform and keeps nothing. The tools of an engine use it: one that
+// only advises has them too, and what the user sees as the last comparison is the user's.
+func (p *Project) check(ctx context.Context, commit string) (checked, string, error) {
+	r, err := p.accepted()
+	if err != nil {
+		return checked{}, "", err
+	}
+	found, state, err := p.compare(ctx, r.Map, commit)
+	return checked{of: r, made: time.Now().UTC(), found: found}, state, err
 }
 
 // ConformSince tells only what the work from the commit base to the commit changed

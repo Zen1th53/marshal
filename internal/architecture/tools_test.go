@@ -97,13 +97,8 @@ func TestMapTools(t *testing.T) {
 	has(ask(t, there, "find_symbol", `{"query":"fresh"}`), "internal/price/new.go:3-3")
 	has(ask(t, l, "find_symbol", `{"query":"fresh"}`), "Nothing found.")
 	has(ask(t, there, "project_map_check", `{}`), "internal/price/new.go")
-	if _, found, _ := p.LastReport(t.Context()); !found {
-		t.Error("the check of the project was not kept")
-	}
-	for _, x := range must(p.Problems()) {
-		if x.Finding.File == "internal/price/new.go" {
-			t.Error("the check of a copy counts for the project")
-		}
+	if _, found, err := p.LastReport(t.Context()); found || err != nil || len(must(p.Problems())) != 0 {
+		t.Error("the check of an engine counts as one of the user", err)
 	}
 	if err := os.RemoveAll(folder); err != nil {
 		t.Fatal(err)
@@ -163,6 +158,32 @@ func TestTakeEarlier(t *testing.T) {
 	}
 	if taken, err := p.TakeEarlier(t.Context(), old); taken || err != nil {
 		t.Error(taken, err)
+	}
+}
+
+// TestEngineCheckKeepsNothing: an engine that only advises must not change what the user
+// sees as the last comparison.
+func TestEngineCheckKeepsNothing(t *testing.T) {
+	p := open(t, nil)
+	m := handMap(t, p)
+	if err := p.Accept(m.Revision, m.Digest); err != nil {
+		t.Fatal(err)
+	}
+	must(p.Conform(t.Context(), ""))
+	before, found, err := p.LastReport(t.Context())
+	if !found || err != nil {
+		t.Fatal("the comparison of the user was not kept", err)
+	}
+	problems := len(must(p.Problems()))
+	if err := os.WriteFile(filepath.Join(p.folder, "web/extra.ts"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if answer := ask(t, p.Tools("marshal"), "project_map_check", `{}`); !strings.Contains(answer, "web/extra.ts") {
+		t.Error(answer)
+	}
+	after, _, _ := p.LastReport(t.Context())
+	if !after.Made.Equal(before.Made) || len(after.Findings) != len(before.Findings) || !after.Old || len(must(p.Problems())) != problems {
+		t.Errorf("%+v, before %+v", after, before)
 	}
 }
 
