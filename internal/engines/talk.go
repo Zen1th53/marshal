@@ -127,7 +127,11 @@ func (h *Head) OpenTelling(ctx context.Context, o Order, say func(line string)) 
 	}
 	one, err := h.open(ctx, o, false, say)
 	if err != nil {
-		return "", h.failure(err, key{o.Engine, o.Account})
+		failed := h.failure(err, key{o.Engine, o.Account})
+		if failed.Missing {
+			failed.Text += " Choose another engine, or install this one."
+		}
+		return "", failed
 	}
 	h.mu.Lock()
 	if h.stopped {
@@ -275,7 +279,7 @@ func failure(err error, who key) *Failure {
 	var problem *session.Problem
 	switch {
 	case errors.As(err, &setup):
-		return &Failure{Text: setup.Text, Button: button(setup.Label, setup.Page, false, who)}
+		return &Failure{Text: setup.Text, Button: button(setup.Label, setup.Page, false, who), Missing: setup.Missing}
 	case errors.As(err, &problem):
 		return &Failure{Text: problem.Text, Button: button(problem.Label, problem.Page, problem.SignIn, who), Gone: problem.Gone, Limit: reached(problem.Limit, who)}
 	case errors.Is(err, context.Canceled):
@@ -380,7 +384,7 @@ func event(e session.Event, who key) Event {
 		return Event{Kind: KindThinking, Thinking: Thinking{On: e.On, Text: e.Text}}
 	case session.Activity:
 		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Title: e.Text, State: State(e.State), Took: e.Took,
-			Output: e.Printed, Cut: e.Cut, Why: e.Why, Helper: e.Helper, Of: e.Of}}
+			Output: e.Printed, Cut: e.Cut, Why: e.Why, Change: e.Change, Helper: e.Helper, Of: e.Of}}
 	case session.Question:
 		q := Question{ID: e.ID, Text: e.Text, Reason: e.Reason, Plan: e.Plan}
 		for _, c := range e.Choices {

@@ -62,6 +62,7 @@ func (s *Session) words(o *tool) string {
 		return title
 	}
 	if path := o.path(); path != "" && s.kind.ownPlan != nil && s.kind.ownPlan(s.order.Env, path) {
+		o.private = true
 		switch o.kind { // where the engine keeps its plans says nothing to the user
 		case "edit":
 			return "Write down the plan"

@@ -55,6 +55,7 @@ type tool struct {
 	input                 map[string]any
 	changes               []change
 	places                []string
+	bare                  func(string) string // nil, or kind.command
 
 	shown, ended bool
 	refused      bool      // the user said no to it
@@ -65,6 +66,7 @@ type tool struct {
 	said         bool      // the label tells what the call does
 	of           string    // the call of the helper that uses it
 	helper       bool      // it is such a call
+	private      bool      // it is about a file that the engine keeps for itself
 	out          output.Output
 	news         time.Time // when the engine said something about it last
 	waits        bool      // it is held back until its title says more, see Session.named
@@ -75,7 +77,7 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 	final := u.Status == "completed" || u.Status == "failed"
 	one := t.tools[u.ID]
 	if one == nil {
-		one = &tool{id: u.ID}
+		one = &tool{id: u.ID, bare: s.kind.command}
 		t.tools[u.ID] = one
 		if final && !begins {
 			one.shown, one.ended = true, true // the end of a call that nobody saw
@@ -84,6 +86,9 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 	name, of := s.kind.call(u.Meta)
 	if name != "" {
 		u.Name = name
+	}
+	if s.kind.step != nil {
+		u.Title = s.kind.step(u.Title)
 	}
 	one.of, one.news = first(of, one.of), time.Now()
 	var texts []string
@@ -183,9 +188,13 @@ func (o *tool) end(state string) Event {
 		e.Printed, e.Cut = printed, cut
 	}
 	if state == Broken && !o.refused {
-		if e.Why = o.out.Why(); e.Why == "" && !runs {
+		if !runs { // what it printed is not shown, and says more than a code
 			e.Why = plain(strings.NewReplacer("<tool_use_error>", "", "</tool_use_error>", "").Replace(printed), 300)
 		}
+		e.Why = first(e.Why, o.out.Why())
+	}
+	if state == Done && !o.refused {
+		e.Change = o.changed()
 	}
 	return e
 }
@@ -265,6 +274,9 @@ func (o *tool) path() string { return o.text("file_path", "path", "Path", "noteb
 // command is what a call runs, or "" when the engine does not tell.
 func (o *tool) command() string {
 	if command := o.text("command", "cmd", "CommandLine", "command_line"); command != "" {
+		if o.bare != nil {
+			return o.bare(command)
+		}
 		return command
 	}
 	for _, name := range []string{"command", "cmd"} {
@@ -350,13 +362,7 @@ func (o *tool) words(folder string, easy func(tool, title string) string) string
 // change of the files. title is Marshal's own name for the tool, or "".
 func (o *tool) request(engine, folder, title string, easy func(tool, title string) string) string {
 	files := strings.Join(o.files(folder), ", ")
-	changes := o.changes
-	if len(changes) == 0 && o.path() != "" { // from the input, when nothing is shown
-		c := change{Path: o.path(), Old: o.text("old_string", "Target"), New: o.text("new_string", "content", "Replacement", "Content")}
-		if c.Old+c.New != "" {
-			changes = []change{c}
-		}
-	}
+	changes := o.edits()
 	switch {
 	case o.command() != "":
 		return engine + " wants to run this command:\n" + visible(o.command())
@@ -364,14 +370,7 @@ func (o *tool) request(engine, folder, title string, easy func(tool, title strin
 		// The words can leave out a part of what runs, so they are named as such.
 		return engine + " wants to run a command. It describes it as: " + first(visible(o.title), "no description")
 	case len(changes) > 0:
-		text := engine + " wants to change " + oneLine(files, 400) + ":"
-		for _, c := range changes {
-			if len(changes) > 1 {
-				text += "\n" + oneLine(c.Path, 300)
-			}
-			text += "\n" + c.lines()
-		}
-		return text
+		return engine + " wants to change " + oneLine(files, 400) + ":\n" + linesOf(changes)
 	case files != "":
 		verb := map[string]string{"edit": "change ", "delete": "delete ", "move": "move ", "read": "read "}[o.kind]
 		return engine + " wants to " + first(verb, "use ") + oneLine(files, 400) + "."
@@ -403,6 +402,47 @@ func (o *tool) request(engine, folder, title string, easy func(tool, title strin
 		return text + "."
 	}
 	return text + ":\n" + strings.Join(details, "\n")
+}
+
+// edits are the changes that a call shows, or else those that its input says.
+func (o *tool) edits() []change {
+	if len(o.changes) == 0 && o.path() != "" {
+		c := change{Path: o.path(), Old: o.text("old_string", "Target"), New: o.text("new_string", "content", "Replacement", "Content")}
+		if c.Old+c.New != "" {
+			return []change{c}
+		}
+	}
+	return o.changes
+}
+
+// linesOf shows changes line by line, each under the path of its file when there are several.
+func linesOf(changes []change) string {
+	var parts []string
+	for _, c := range changes {
+		if len(changes) > 1 {
+			parts = append(parts, oneLine(c.Path, 300))
+		}
+		parts = append(parts, c.lines())
+	}
+	return strings.Join(parts, "\n")
+}
+
+// changed is what a call that has ended changed in files. It is kept with the conversation,
+// so keys are hidden and a very long one is cut.
+func (o *tool) changed() string {
+	const most = 64 << 10
+	if o.private || o.kind != "edit" && o.kind != "delete" && o.kind != "move" {
+		return ""
+	}
+	text := mask.Secrets(linesOf(o.edits()))
+	if len(text) <= most {
+		return text
+	}
+	text = strings.ToValidUTF8(text[:most], "")
+	if i := strings.LastIndexByte(text, '\n'); i > 0 {
+		text = text[:i]
+	}
+	return text + "\n… and more than fits here"
 }
 
 // reason is why the engine asks, in its own words and on one line, or "". The adapters
