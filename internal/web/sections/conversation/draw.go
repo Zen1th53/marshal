@@ -136,6 +136,9 @@ func drawTurns(turns []*turn) []map[string]any {
 		blocks := []fields{}
 		for _, b := range r.blocks {
 			at := fields{"id": b.id, "kind": b.kind, "state": b.state, "text": b.text}
+			if b.kind == "progress" {
+				at["kind"], at["note"] = "note", "progress"
+			}
 			if !b.started.IsZero() {
 				at["at"] = stamp(b.started)
 				if b.state != "running" {
@@ -168,6 +171,9 @@ func drawTurns(turns []*turn) []map[string]any {
 		}
 		if r.state == "failed" {
 			t["advice"] = r.failure
+			if r.button.Title != "" {
+				t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
+			}
 		}
 		out = append(out, t)
 	}

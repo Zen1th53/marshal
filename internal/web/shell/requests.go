@@ -55,6 +55,12 @@ func (s *Server) ownOrigin(q *http.Request) bool {
 	return origin == "http://127.0.0.1:"+s.port || origin == "http://localhost:"+s.port
 }
 
+// ownPage reports whether a change comes from Marshal's own page.
+func (s *Server) ownPage(q *http.Request) bool {
+	site := q.Header.Get("Sec-Fetch-Site")
+	return s.ownOrigin(q) && (site == "" || site == "same-origin")
+}
+
 func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
@@ -73,6 +79,8 @@ func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
 	switch q.URL.Path {
 	case "/api/session":
 		post = s.serveSession
+	case "/api/again":
+		post = s.serveAgain
 	case "/api/act":
 		post = s.signedIn(s.serveAct)
 	case "/api/conversation", "/api/conversation/provider":
@@ -94,12 +102,14 @@ func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
 		deny(w, http.StatusMethodNotAllowed, "Only GET here.")
 		return
 	}
-	if link := q.URL.Query().Get("t"); q.URL.Path == "/" && link != "" && s.refusedPage(w, link) {
-		return
-	}
 	// The page itself holds nothing of the user, so it needs no session.
 	if f, ok := s.files[q.URL.Path]; ok {
 		h.Set("Content-Type", f.kind)
+		// The page spends its link itself (serveSession) and says what is wrong
+		// with it: only then is it known which browser asks.
+		if link := q.URL.Query().Get("t"); q.URL.Path == "/" && link != "" && !s.good(link) {
+			w.WriteHeader(http.StatusGone)
+		}
 		_, _ = w.Write(f.data)
 		return
 	}
@@ -156,7 +166,7 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request)) func(ht
 			refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 			return
 		}
-		if site := q.Header.Get("Sec-Fetch-Site"); !s.ownOrigin(q) || site != "" && site != "same-origin" {
+		if !s.ownPage(q) {
 			refuse(w, http.StatusForbidden, "Actions are taken only from Marshal's own page.")
 			return
 		}

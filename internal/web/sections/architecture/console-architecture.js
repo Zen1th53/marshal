@@ -954,7 +954,7 @@ export function architecture(root, actions = {}) {
       for (const step of (lastFrame.steps?.items || []).slice(0, 4)) steps.append(element("li", step.text));
       if (steps.children.length) scene.append(steps);
     } else if (live.phase === "failed") { say("The architecture could not be read", "Your project is not touched. Marshal could not open the accepted map just now."); again(); }
-    else if (live.phase === "expired") say("This link has expired", "Open the Web window from Marshal again to see the map.");
+    else if (live.phase === "expired") say("This page is signed out", "The map is here again as soon as the page is.");
     else if (accepted && actions.openAccepted) {
       say("An architecture is accepted", "Its map opens read only.");
       const label = "Show the accepted architecture map (read only)";
