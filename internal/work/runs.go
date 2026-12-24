@@ -72,12 +72,33 @@ func (h *Head) Runs() ([]Run, error) {
 		k.Ordered, k.Newer = k.Choice, later[k.ID]
 		if k.Newer == "" && (k.State == RunFinished || k.State == RunStopped || k.State == RunFailed) {
 			k.Why = strings.TrimSpace(k.Why + " " + droppedWords(k.Dropped, k.Into))
+			if k.State != RunFailed { // that has a reason of its own, mostly the same one
+				k.Why = strings.TrimSpace(k.Why + " " + triedWords(all, k.ID))
+			}
+		}
+		if k.State == RunStopped && k.Commit != "" && k.Files == 0 {
+			k.Empty = true // one of an earlier version does not say so
 		}
 		k.Reopens = k.State != Running && k.State != RunAccepted && k.reopens()
 		runs = append(runs, k.Run)
 	}
 	sort.SliceStable(runs, func(a, b int) bool { return runs[a].Started.After(runs[b].Started) })
 	return runs, nil
+}
+
+// triedWords says why the last worker that was to go on with a run came to nothing. It is
+// empty when there was none, or when the user has stopped it.
+func triedWords(all []kept, run string) string {
+	var last kept
+	for _, k := range all {
+		if k.From == run && k.Started.After(last.Started) {
+			last = k
+		}
+	}
+	if last.Why == "" || last.State != RunFailed && last.State != RunStopped {
+		return ""
+	}
+	return "The last try to go on with it came to nothing: " + last.Why
 }
 
 // Watch streams a run from its start on, also while others watch it. When ctx
@@ -127,13 +148,18 @@ func (h *Head) lostReview(k kept) bool {
 }
 
 func (h *Head) settleReview(k kept) kept {
-	_ = h.change(k.ID, func(now *kept) {
+	settled := false
+	err := h.change(k.ID, func(now *kept) {
 		if now.Reviewing && now.ReviewLock == k.ReviewLock && h.lostReview(*now) {
 			now.Reviewing, now.ReviewWhy = false, "Marshal was closed while the review was running."
 			now.ReviewAgain = now.ReviewTries == 0
+			settled = true
 		}
 		k = *now
 	})
+	if settled && err == nil {
+		h.happened(about{what: "review", run: k.ID, title: k.Task.Title, chat: true}, closedWords)
+	}
 	return k
 }
 
@@ -216,15 +242,27 @@ func (h *Head) hold() (string, error) {
 	return h.lock, nil
 }
 
+// settleLost ends a run whose Marshal is gone, and tells of its end, which nobody else
+// could.
 func (h *Head) settleLost(k kept) kept {
+	k, settled := h.settle(k)
+	if settled {
+		a := about{what: "build", run: k.ID, title: k.Task.Title, chat: true}
+		h.note(k.ID, a, closedWords)
+		h.tell(a, closedWords)
+	}
+	return k
+}
+
+func (h *Head) settle(k kept) (_ kept, settled bool) {
 	h.records.Lock()
 	defer h.records.Unlock()
 	now, err := h.load(k.ID)
 	if err != nil {
-		return k
+		return k, false
 	}
 	if !h.lost(now) {
-		return now // it ended in between
+		return now, false // it ended in between
 	}
 	k = now
 	k.State, k.Ended = RunStopped, time.Now()
@@ -238,10 +276,8 @@ func (h *Head) settleLost(k kept) kept {
 		}
 		h.measure(context.Background(), &k)
 		k.Dropped = h.missing(context.Background(), k)
-		k.Empty = false
 	}
-	h.save(k)
-	return k
+	return k, h.save(k) == nil // else the next look tries it again
 }
 
 func (k kept) folder() workers.Folder { return workers.Folder{Path: k.Path, Branch: k.Branch} }

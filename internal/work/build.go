@@ -265,7 +265,6 @@ func (h *Head) endRun(k kept, last Event) Event {
 		k.State, k.Why, k.Button, k.Limit = RunFailed, last.Text, last.Button, last.Limit
 	case last.Stopped:
 		k.State = RunStopped
-		k.Empty = false // it only has not got far
 	default:
 		k.State, k.Through = RunFinished, true
 	}

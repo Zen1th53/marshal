@@ -69,6 +69,9 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
+// closedWords is how something ended that the end of Marshal cut off.
+const closedWords = "ended before it was done, because Marshal was closed."
+
 // begin runs do as a job. What do returns is the last event. Ending ctx stops the
 // job.
 func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job) Event) (*job, error) {
@@ -102,6 +105,8 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		switch {
 		case last.Kind == Failed:
 			how = "failed: " + last.Text
+		case last.Closed:
+			how = closedWords
 		case last.Stopped:
 			how = "stopped"
 		}
@@ -473,7 +478,10 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 		h.modeOf(j)
 		h.keyOf(j, s) // some engines name it only with the first answer
 		j.mu.Lock()
-		j.session, j.asked = nil, nil
+		j.session = nil
+		if ctx.Err() == nil { // else nobody has answered, and whoever looks at Jobs shall not take it for that
+			j.asked = nil
+		}
 		j.mu.Unlock()
 		h.awake.Works(j.id, false)
 		h.needs.Engine.Close(s)

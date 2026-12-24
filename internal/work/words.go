@@ -84,8 +84,13 @@ type Happening struct {
 	What  string // "plan", "build", "review", "design", "check", "merge" or "decline"
 	Run   string // the run it is about, or empty
 	Title string // the name of the task; empty when there is none
-	Text  string // how it is: "started", "finished", "stopped", or "failed: " and a sentence
-	Chat  bool   // it was ordered in the chat, or goes on by itself after a restart, so no click in a window began it
+	// Text is how it is: "started", "finished", "stopped", "failed: " and a sentence, or
+	// "ended before it was done, because Marshal was closed."
+	Text string
+	// Chat says that nobody else can tell of it: it was ordered in the chat, goes on by
+	// itself after a restart, or is a build or a review that an earlier Marshal could not
+	// end because it was killed.
+	Chat bool
 }
 
 // Session is an open engine session. This branch only hands it back.
@@ -432,7 +437,7 @@ type Run struct {
 	Model   string       // the one that really worked, by its name; before that as in Ordered
 	Ordered EngineChoice // what it was started with, as in an order; what is empty was the engine's usual one
 	State   RunState
-	Why     string  // one sentence for a run that failed or was cut off
+	Why     string  // for a run that failed or was cut off, and for one that waits when a later try to go on with it came to nothing
 	Button  *Button // the click that helps after a failure, or nil
 	Limit   *Limit  // set when it failed because a limit is used up
 	Started time.Time
@@ -450,7 +455,7 @@ type Run struct {
 	Added, Removed      int           // lines
 	Through             bool          // the worker came to its end by itself; stays after a merge; false in a run of an earlier version
 	CutAt               int           // it was ended after so many minutes, the longest the user lets one work; else 0
-	Empty               bool          // it ended and changed nothing, so there is nothing to merge
+	Empty               bool          // it ended, also by a stop, and changed nothing, so there is nothing to merge
 	Commit              string        // the last commit of its branch when it ended; empty when it never got one; for other branches, not for a screen
 	// Base is the commit that its work began from: what is between Base and Commit is
 	// the work, also after a merge. A run that goes on from an earlier one has the Base
