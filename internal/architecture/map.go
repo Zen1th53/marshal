@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/architecture/conform"
 	"github.com/Zen1th53/marshal/internal/architecture/create"
 	"github.com/Zen1th53/marshal/internal/architecture/files"
+	"github.com/Zen1th53/marshal/internal/architecture/links"
 	"github.com/Zen1th53/marshal/internal/architecture/point"
 	"github.com/Zen1th53/marshal/internal/architecture/revisions"
 	"github.com/Zen1th53/marshal/internal/architecture/show"
@@ -383,13 +384,13 @@ func (p *Project) Conform(ctx context.Context, commit string) (Report, error) {
 		in.Lines = append(in.Lines, conform.Line{ID: x.ID, From: x.From, To: x.To, Stated: x.Stated})
 	}
 	for _, f := range list {
-		in.Files = append(in.Files, conform.File{Path: f.Path, Source: f.Source})
+		in.Files = append(in.Files, conform.File{Path: f.Path, Source: f.Source, Other: f.Source && !links.Reads(f.Path) && !links.UsesNothing(f.Path)})
 	}
 	for _, u := range uses {
 		in.Uses = append(in.Uses, conform.Use(u))
 	}
 	for _, x := range problems {
-		in.Unread = append(in.Unread, conform.Finding{File: x.File, Text: x.Text})
+		in.Unread = append(in.Unread, conform.Finding{File: x.File, At: x.Line, Text: x.Text})
 	}
 	out := Report{Revision: r.Number, Commit: commit, Matches: true}
 	for _, f := range conform.Compare(in) {

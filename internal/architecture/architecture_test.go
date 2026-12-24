@@ -318,7 +318,7 @@ func TestCreateAndConform(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := p.Conform(t.Context(), "")
-	if err != nil || !r.Matches || len(r.Findings) != 1 {
+	if err != nil || !r.Matches || len(r.Findings) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	// The store begins to use prices, the program stops using them, a file comes and one goes.
@@ -328,18 +328,27 @@ func TestCreateAndConform(t *testing.T) {
 	if err := os.Rename(filepath.Join(p.folder, "web/draw.ts"), filepath.Join(p.folder, "web/paint.ts")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(p.folder, "web/start.sh"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if r, err = p.Conform(t.Context(), ""); err != nil || r.Matches {
 		t.Fatalf("%+v %v", r, err)
 	}
-	var texts []string
+	var texts, unknown []string
 	for _, f := range r.Findings {
-		if !f.Unknown {
+		if f.Unknown {
+			unknown = append(unknown, f.File)
+		} else {
 			texts = append(texts, f.Text)
 		}
+	}
+	if !slices.Equal(unknown, []string{"web/app.ts", ""}) { // draw.ts is gone, and a shell script is not read
+		t.Errorf("%q", unknown)
 	}
 	want := []string{
 		`web/draw.ts is on the map in "Page", but it is no longer in the project.`,
 		`web/paint.ts is in no part of the map.`,
+		`web/start.sh is in no part of the map.`,
 		`"Store" uses "Prices" (internal/store/store.go, line 6: price.Total), but the map has no such line.`,
 		`The map says that "Program" uses "Prices", but the code no longer does.`,
 	}

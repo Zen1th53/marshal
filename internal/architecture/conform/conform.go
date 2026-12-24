@@ -13,7 +13,7 @@ type Input struct {
 	Lines  []Line
 	Files  []File
 	Uses   []Use
-	Unread []Finding // Go files whose uses are not known: File and Text
+	Unread []Finding // files whose uses are not all known: File, At and Text
 }
 
 // Part names its own files.
@@ -32,6 +32,7 @@ type Line struct {
 type File struct {
 	Path   string
 	Source bool
+	Other  bool // code in a language of which the uses are not read
 }
 
 // Use is one use between two files.
@@ -101,7 +102,7 @@ func Compare(in Input) []Finding {
 		if id == "" {
 			out = append(out, Finding{File: f.Path, Text: f.Path + " is in no part of the map."})
 		}
-		if !strings.HasSuffix(f.Path, ".go") {
+		if f.Other {
 			others[strings.TrimPrefix(strings.ToLower(path.Ext(f.Path)), ".")]++
 			for _, up := range within(id) {
 				otherIn[up] = true
@@ -163,7 +164,7 @@ func Compare(in Input) []Finding {
 		}
 	}
 	for _, f := range in.Unread {
-		out = append(out, Finding{Part: owner[f.File], File: f.File, Text: f.Text, Unknown: true})
+		out = append(out, Finding{Part: owner[f.File], File: f.File, At: f.At, Text: f.Text, Unknown: true})
 	}
 	if len(others) > 0 {
 		var kinds []string
@@ -172,7 +173,7 @@ func Compare(in Input) []Finding {
 			kinds, total = append(kinds, kind), total+n
 		}
 		slices.Sort(kinds)
-		out = append(out, Finding{Unknown: true, Text: fmt.Sprintf("What %d files in other languages use was not checked (%s); only Go is read for that.", total, strings.Join(kinds, ", "))})
+		out = append(out, Finding{Unknown: true, Text: fmt.Sprintf("What %d files in other languages use was not checked (%s); that is read in Go, JavaScript, TypeScript, Vue, Svelte and Python only.", total, strings.Join(kinds, ", "))})
 	}
 	return out
 }

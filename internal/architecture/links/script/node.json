@@ -1,0 +1,5 @@
+{
+  "address": "architecture/links/script",
+  "does": "Reads which file uses which in JavaScript, TypeScript, Vue and Svelte code.",
+  "children": []
+}

@@ -20,8 +20,12 @@ type Use struct {
 	To   []string // the file that defines it; several when each build has its own, or when an import names nothing
 }
 
-// Problem is a Go file whose uses are not known.
-type Problem struct{ File, Text string }
+// Problem is a file whose uses are not all known.
+type Problem struct {
+	File string
+	Line int // or 0
+	Text string
+}
 
 // Reader reads files in order and says why one cannot be read.
 type Reader func(ctx context.Context, paths []string, visit func(path string, data []byte, problem string)) error
@@ -50,8 +54,8 @@ type goPackage struct {
 	defines map[string][]string // name to files
 }
 
-// Read finds the uses between the Go files among paths.
-func Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, error) {
+// readGo finds the uses between the Go files among paths.
+func readGo(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, error) {
 	var asked []string
 	for _, p := range paths {
 		if (strings.HasSuffix(p, ".go") || path.Base(p) == "go.mod") && !ignored(p) {
@@ -64,7 +68,7 @@ func Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, e
 	var problems []Problem
 	err := read(ctx, asked, func(p string, data []byte, problem string) {
 		if problem != "" {
-			problems = append(problems, Problem{p, problem})
+			problems = append(problems, Problem{File: p, Text: problem})
 			return
 		}
 		if path.Base(p) == "go.mod" {
@@ -78,7 +82,7 @@ func Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, e
 		}
 		f, defined, err := readFile(p, data)
 		if err != nil {
-			problems = append(problems, Problem{p, p + " has a syntax error, so what it uses is not known"})
+			problems = append(problems, Problem{File: p, Text: p + " has a syntax error, so what it uses is not known"})
 			return
 		}
 		key := path.Dir(p)
