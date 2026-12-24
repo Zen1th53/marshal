@@ -98,7 +98,7 @@ func resolve(p string) (string, error) {
 func (p *Project) Close() error { return p.index.Close() }
 
 // Indexed tells whether the lookups can answer; if not, Index has to run first. It
-// changes nothing and does not wait for an index that is being built.
+// builds nothing and does not wait for an index that is being built.
 func (p *Project) Indexed() bool { return p.index.Ready() }
 
 // Index builds the index, or brings it up to date. Nothing else ever builds one.

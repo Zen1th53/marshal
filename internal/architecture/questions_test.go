@@ -90,12 +90,15 @@ func TestIndexed(t *testing.T) {
 	if !p.Indexed() {
 		t.Error("not indexed after Index")
 	}
+	p.Close() // the last connection takes the database's side files with it
 	other, err := New().Open(Needs{Folder: p.folder, Keep: p.keep})
 	if err != nil || !other.Indexed() {
-		t.Errorf("after a restart: %v", err)
+		t.Fatalf("after a restart: %v", err)
+	}
+	if found, err := other.Find(t.Context(), "Total", Page{}); err != nil || found.Total != 1 {
+		t.Errorf("%+v %v", found, err)
 	}
 	// A damaged index is offered to be made again.
-	p.Close()
 	other.Close()
 	if err := os.WriteFile(filepath.Join(p.keep, "index", "index.db"), bytes.Repeat([]byte("broken "), 1000), 0o600); err != nil {
 		t.Fatal(err)

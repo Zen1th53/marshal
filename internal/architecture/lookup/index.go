@@ -133,8 +133,9 @@ CREATE TABLE finished(at INTEGER NOT NULL); %s PRAGMA user_version=%d;`, tables,
 	return x.db, tx.Commit()
 }
 
-// Ready reports whether there is a finished index. It makes nothing, and it looks
-// through a connection of its own, so that it never waits for a refresh.
+// Ready reports whether there is a finished index. It builds nothing, and it looks
+// through a connection of its own, so that it never waits for a refresh. SQLite may
+// leave its two side files beside the database.
 func (x *Index) Ready() bool {
 	if _, err := os.Stat(x.file); err != nil {
 		return false
