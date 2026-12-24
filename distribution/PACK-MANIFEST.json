@@ -25896,8 +25896,8 @@
     },
     {
       "path": "internal/tui/webboard_team_test.go",
-      "sha256": "6f3b903c45b2291c50722ee42f8af3898ae2c1035553c628772bf191a16204d7",
-      "bytes": 18817
+      "sha256": "ba78f13434ef94f6fc9d887856a68990c4587c20c72595178953678517922d84",
+      "bytes": 18814
     },
     {
       "path": "internal/tui/webboard_test.go",
@@ -26530,6 +26530,21 @@
       "bytes": 8240
     },
     {
+      "path": "internal/webboard/architecture_door.go",
+      "sha256": "8caa42834ea93cbf469d4846e8c1a37e96cc5b809f0ffcd63d7fc98f9a3e5c78",
+      "bytes": 4851
+    },
+    {
+      "path": "internal/webboard/architecture_door_limits_test.go",
+      "sha256": "a6bdf1c3ec8785b6af86f143d4ec92088e8a945c9bfa3c358f0b87b104181ccb",
+      "bytes": 4508
+    },
+    {
+      "path": "internal/webboard/architecture_door_test.go",
+      "sha256": "5b961c9be1ee81d313f2d24c48d728ef3f7259d0934071d605ca7fa7ce0da6de",
+      "bytes": 5124
+    },
+    {
       "path": "internal/webboard/architecture_test.go",
       "sha256": "f01a63b396027ca73918102e9d5a029e1a501878fb33c72959945277fde18509",
       "bytes": 10829
@@ -26951,8 +26966,8 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "92efcefd003de258e0a97858a4f75818af0686fde6b71e91021f77c8cdf86ac9",
-      "bytes": 184586
+      "sha256": "6fe7fdb260787704b9955b9dd9c4779464d43d2d35ebd514a5e3216e0e8e98bc",
+      "bytes": 184569
     },
     {
       "path": "internal/webboard/page/console-activity.css",
@@ -27301,8 +27316,8 @@
     },
     {
       "path": "internal/webboard/page/showroom/showroom.js",
-      "sha256": "d10b84363ee21a3791e5f75b790122961456e3f1b180e0f959d0133425a2d791",
-      "bytes": 49477
+      "sha256": "c1c3c57153594bba9c7748a93a2be470b3752827caf4ade854189b630aaea3d1",
+      "bytes": 49415
     },
     {
       "path": "internal/webboard/page/showroom/states/synthetic_activity-empty.json",
@@ -28171,8 +28186,8 @@
     },
     {
       "path": "internal/webboard/server.go",
-      "sha256": "a84a02556c827e0333eb1ef4564cff5ccef23d5a5fe94c4eb48ece0951f29d0a",
-      "bytes": 33851
+      "sha256": "97a565c10a4d41613ab8d70a12b47a0295b7b5d65782af19c6bac9ec81a40162",
+      "bytes": 33968
     },
     {
       "path": "internal/webboard/server_test.go",
@@ -28276,8 +28291,8 @@
     },
     {
       "path": "internal/webboard/testdata/architecture-review.cjs",
-      "sha256": "13eaf9d5af8692ddb410dd4f29284d0c67647c34ef24548fcb30e4b53f9e65e4",
-      "bytes": 23142
+      "sha256": "653ff167aa1de473b687a7798969ead3644094939f4403d76ed7b9cbcd16d3d7",
+      "bytes": 23139
     },
     {
       "path": "internal/webboard/testdata/attention-frame-edges.cjs",
