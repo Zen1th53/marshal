@@ -370,7 +370,7 @@ func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choic
 		mu.Lock()
 		defer mu.Unlock()
 		if line != "" && !opened { // a late line would stand in the reply
-			j.hear()
+			h.hear(j)
 			j.tell(Event{Kind: Progress, Text: line})
 		}
 	}
@@ -435,6 +435,7 @@ type earlier struct{ key, text string }
 func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role, folder string, choice EngineChoice, spoken language.Language, m Message, env ...string) (string, Event) {
 	stopped := Event{Kind: Finished, Stopped: true, Facts: Facts{Engine: choice.Engine, Model: choice.Model}}
 	j.does(choice)
+	h.changed()
 	if ctx.Err() != nil {
 		return "", stopped
 	}
@@ -443,7 +444,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 			m.Text += "\n\nWhat Marshal remembers of this project:\n" + known
 		}
 	}
-	j.hear()
+	h.hear(j)
 	s, err := h.open(ctx, j, role, folder, choice, env, old.key)
 	if failure := (*Failure)(nil); old.key != "" && errors.As(err, &failure) && failure.Gone {
 		j.step("reopen", "The engine does not have the worker's own session any more, so a new one gets its report", ActivityDone)
@@ -556,7 +557,7 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 			go h.needs.Engine.Cancel(s)
 		case e, open := <-stream:
 			if e.Kind != Progress { // that can say that nothing is heard
-				j.hear()
+				h.hear(j)
 			}
 			switch {
 			case ctx.Err() != nil && (!open || e.Kind == Finished || e.Kind == Failed):
@@ -632,12 +633,13 @@ func (j *job) help(a Activity) {
 }
 
 // hear notes a sign of life.
-func (j *job) hear() {
+func (h *Head) hear(j *job) {
 	j.mu.Lock()
 	was := j.silent
 	j.heard, j.silent = time.Now(), false
 	j.mu.Unlock()
 	if was {
+		h.changed()
 		j.step("silent", "The worker is heard again", ActivityDone)
 	}
 }

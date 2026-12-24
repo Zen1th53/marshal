@@ -146,6 +146,27 @@ func TestChangesAreTold(t *testing.T) {
 		id = b.start(BuildOrder{Task: Task{Title: "Ask"}})
 		until(t, "the question", func() bool { return b.run(id).Question != nil || b.run(id).State != Running })
 	})
+	stop := make(chan struct{})
+	b.needs.Engine.Send = func(context.Context, Session, Message) <-chan Event {
+		out := make(chan Event, 1)
+		out <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Write?"}}
+		go func() { <-stop; out <- Event{Kind: Finished}; close(out) }()
+		return out
+	}
+	b.needs.Engine.Cancel = func(Session) error { stop <- struct{}{}; return nil }
+	id = b.start(BuildOrder{Task: Task{Title: "Interrupted"}, Talk: true})
+	until(t, "the question", func() bool { return b.run(id).Question != nil })
+	b.needs.Engine.Send = func(context.Context, Session, Message) <-chan Event {
+		out := make(chan Event, 1)
+		out <- Event{Kind: Finished}
+		close(out)
+		return out
+	}
+	tells("a question that words have cut off", func() {
+		b.Say(id, "Not so", true)
+		until(t, "its end", func() bool { return b.run(id).Question == nil })
+	})
+	b.StopAll()
 	leave()
 	<-left // its channel is closed
 	if len(other) != 1 {
