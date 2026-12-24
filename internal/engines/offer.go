@@ -1,0 +1,150 @@
+package engines
+
+import "time"
+
+// Needs is what this branch gets from outside.
+type Needs struct {
+	// AdapterFolder is the absolute path of a folder in which Marshal may keep the
+	// adapters that it installs. It belongs to the user, not to a project.
+	AdapterFolder string
+	// Progress gets one line at a time while an adapter is being installed. It
+	// can be nil, and it can be called from any goroutine.
+	Progress func(engine, line string)
+}
+
+// SignIn is what is known about the user's sign-in at an engine.
+type SignIn string
+
+const (
+	SignInUnknown SignIn = "unknown" // the engine has not been opened yet
+	SignedIn      SignIn = "signed-in"
+	SignedOut     SignIn = "signed-out"
+)
+
+// Engine is one engine that Marshal can use.
+type Engine struct {
+	Name    string // for Order and Models: "claude", "codex"
+	Title   string // for the screen: "Claude Code", "Codex"
+	Found   bool   // the engine's own program is on this computer
+	Adapter string // the version of its installed adapter, or ""; Open installs it
+	SignIn  SignIn
+}
+
+// Order says what to open.
+type Order struct {
+	Engine       string
+	Folder       string // where the engine works; an absolute path
+	Model        string // ID of a Model; empty for the usual one
+	Effort       string // ID of an Effort; empty for the usual one
+	Instructions string // added to the engine's own instructions; may be empty
+}
+
+// Session is the handle of an open conversation with an engine.
+type Session string
+
+// Failure is why something did not work: one sentence for the user, and a button
+// where one click helps. nil means that it worked.
+type Failure struct {
+	Text   string
+	Button *Button // nil when no click helps
+}
+
+// Button opens a page.
+type Button struct{ Label, Page string }
+
+// Message is what the user says.
+type Message struct {
+	Text  string
+	Files []File
+}
+
+// File is an attached file.
+type File struct{ Path, Name string }
+
+// Kind tells the events of a reply apart.
+type Kind string
+
+const (
+	KindText     Kind = "text"
+	KindThinking Kind = "thinking"
+	KindActivity Kind = "activity"
+	KindQuestion Kind = "question"
+	KindFinished Kind = "finished"
+	KindFailed   Kind = "failed"
+)
+
+// Event is one step of a reply. The field for its Kind is set; the others are
+// empty. The last event is KindFinished or KindFailed.
+type Event struct {
+	Kind     Kind
+	Text     string // KindText: a piece to append, line breaks included
+	Thinking Thinking
+	Activity Activity
+	Question Question
+	Finished Finished
+	Failed   Failed
+}
+
+// Thinking says whether the engine thinks. Text is a piece to append, or empty.
+type Thinking struct {
+	On   bool
+	Text string
+}
+
+// State is how far an activity is.
+type State string
+
+const (
+	Started State = "started"
+	Done    State = "done"
+	Broken  State = "failed"
+)
+
+// Activity is the use of a tool. Its ID is the same at the start and at the end;
+// several can run at once.
+type Activity struct {
+	ID    string
+	Title string
+	State State
+}
+
+// Question waits for one click. Its text can have several lines, such as the
+// change of a file that the user is asked to allow.
+type Question struct {
+	ID      string
+	Text    string
+	Choices []Choice
+}
+
+// Choice is one answer to a question.
+type Choice struct{ ID, Label string }
+
+// Finished are the facts of a reply. A count of 0 is not known.
+type Finished struct {
+	Engine, Model string // for the screen
+	TokensIn      int64  // with what came from the engine's cache
+	TokensOut     int64
+	Duration      time.Duration
+}
+
+// Failed is one sentence for the user.
+type Failed struct {
+	Text    string
+	Stopped bool // the user ended the reply; nothing went wrong
+}
+
+// Models is what an engine lets the user choose.
+type Models struct {
+	List  []Model
+	Usual string // ID of the one that is used when the user chooses none
+}
+
+// Model is one model.
+type Model struct {
+	ID, Name, About string
+	Efforts         []Effort // empty when it has no levels
+	UsualEffort     string
+}
+
+// Effort is a level of thinking.
+type Effort struct{ ID, Name string }

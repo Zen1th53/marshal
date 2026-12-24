@@ -1,0 +1,5 @@
+{
+  "address": "engines/adapters/npm",
+  "does": "Downloads one package with the user's npm and says in plain words why it failed.",
+  "children": []
+}

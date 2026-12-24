@@ -1,0 +1,5 @@
+{
+  "address": "engines/session/claude",
+  "does": "What is special about Claude Code behind its adapter.",
+  "children": []
+}

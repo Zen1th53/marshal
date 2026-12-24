@@ -1,0 +1,222 @@
+package engines
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/engines/adapters"
+	"github.com/Zen1th53/marshal/internal/engines/session"
+)
+
+type object = map[string]any
+
+// fake is an adapter in this process. It speaks the protocol over pipes, in the
+// forms of the two real adapters.
+type fake struct {
+	engine string
+	play   func(f *fake, stop <-chan struct{}) object // one turn; returns its reply
+
+	in     *io.PipeReader // what Marshal writes
+	toFake *io.PipeWriter
+	out    *io.PipeReader // what Marshal reads
+	say    *io.PipeWriter
+	env    []string
+
+	mu      sync.Mutex
+	model   string
+	mode    string
+	cancel  chan struct{}
+	asked   int
+	answers map[string]chan json.RawMessage
+	opened  object
+	stops   atomic.Int32
+}
+
+func (f *fake) Input() io.WriteCloser { return f.toFake }
+func (f *fake) Output() io.ReadCloser { return f.out }
+func (f *fake) Stop() error {
+	f.stops.Add(1)
+	_ = f.toFake.Close()
+	_ = f.say.Close()
+	return nil
+}
+
+func (f *fake) write(message object) {
+	message["jsonrpc"] = "2.0"
+	line, _ := json.Marshal(message)
+	_, _ = f.say.Write(append(line, '\n'))
+}
+
+func (f *fake) update(kind string, fields object) {
+	fields["sessionUpdate"] = kind
+	f.write(object{"method": "session/update", "params": object{"sessionId": "s1", "update": fields}})
+}
+
+func (f *fake) text(kind, id, text string) {
+	f.update(kind, object{"messageId": id, "content": object{"type": "text", "text": text}})
+}
+
+func (f *fake) ask(method string, params object) object {
+	f.mu.Lock()
+	f.asked++
+	id := fmt.Sprintf("ask-%d", f.asked)
+	got := make(chan json.RawMessage, 1)
+	f.answers[id] = got
+	f.mu.Unlock()
+	params["sessionId"] = "s1"
+	f.write(object{"id": id, "method": method, "params": params})
+	var answer object
+	_ = json.Unmarshal(<-got, &answer)
+	return answer
+}
+
+func (f *fake) options() []object {
+	models := []object{{"value": "opus", "name": "Opus"}, {"value": "haiku", "name": "Haiku"}, {"value": "fable", "name": "Fable"}}
+	modes := []object{{"value": "default", "name": "Manual"}, {"value": "auto", "name": "Auto"}, {"value": "workspace-write", "name": "Workspace"}, {"value": "agent", "name": "Agent"}, {"value": "read-only", "name": "Read only"}}
+	list := []object{{"id": "model", "category": "model", "type": "select", "currentValue": f.model, "options": models}}
+	if f.model != "haiku" {
+		list = append(list, object{"id": "effort", "category": "thought_level", "type": "select", "currentValue": "medium",
+			"options": []object{{"value": "medium", "name": "Medium"}, {"value": "high", "name": "High"}}})
+	}
+	return append(list, object{"id": "mode", "category": "mode", "type": "select", "currentValue": f.mode, "options": modes})
+}
+
+func (f *fake) serve() {
+	lines := bufio.NewScanner(f.in)
+	for lines.Scan() {
+		var m struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params object          `json:"params"`
+			Result json.RawMessage `json:"result"`
+		}
+		if json.Unmarshal(lines.Bytes(), &m) != nil {
+			continue
+		}
+		reply := func(result object) { f.write(object{"id": m.ID, "result": result}) }
+		f.mu.Lock()
+		switch m.Method {
+		case "":
+			var id string
+			_ = json.Unmarshal(m.ID, &id)
+			f.answers[id] <- m.Result
+		case "initialize":
+			reply(object{"protocolVersion": 1, "agentCapabilities": object{"promptCapabilities": object{"image": true, "embeddedContext": true},
+				"sessionCapabilities": object{"systemPrompt": object{}, "close": object{}}}})
+			f.write(object{"method": "auth/status_update", "params": object{"state": "authenticated"}})
+		case "session/new":
+			f.opened = m.Params
+			reply(object{"sessionId": "s1", "modes": object{"currentModeId": f.mode}, "configOptions": f.options()})
+		case "session/set_config_option":
+			value := m.Params["value"].(string)
+			if m.Params["configId"] == "model" {
+				f.model = value
+			} else if m.Params["configId"] == "mode" {
+				f.mode = value
+			}
+			reply(object{"configOptions": f.options()})
+		case "session/prompt":
+			f.cancel = make(chan struct{})
+			go func(stop chan struct{}) { reply(f.play(f, stop)) }(f.cancel)
+		case "session/cancel":
+			close(f.cancel)
+		case "session/close":
+			reply(object{})
+		}
+		f.mu.Unlock()
+	}
+	_ = f.say.Close()
+}
+
+// headWith is a head whose adapters are fakes that play one turn.
+func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) object) (*Head, *fake) {
+	t.Helper()
+	home := t.TempDir() // and not the settings of whoever runs the test
+	for _, name := range []string{"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
+		t.Setenv(name, home)
+	}
+	f := &fake{engine: engine, play: play, model: "fable", mode: "auto", answers: map[string]chan json.RawMessage{}}
+	if engine == "codex" {
+		f.model, f.mode = "opus", "workspace-write"
+	}
+	f.in, f.toFake = io.Pipe()
+	f.out, f.say = io.Pipe()
+	h := New()
+	h.reach = reach{
+		prepare: func(context.Context, string, string) (*adapters.Launch, error) {
+			return &adapters.Launch{Version: "1.0.0", Program: "fake", Release: func() {}}, nil
+		},
+		worked: func(string, string) {},
+		start: func(_ string, _ []string, _ string, env []string) (session.Process, error) {
+			f.env = env
+			go f.serve()
+			return f, nil
+		},
+	}
+	h.Connect(Needs{AdapterFolder: t.TempDir()})
+	t.Cleanup(h.Stop)
+	return h, f
+}
+
+// seen writes the events of a reply as short lines. answer chooses for each
+// question the label of one choice.
+func seen(t *testing.T, h *Head, s Session, reply <-chan Event, answer func(Question) string) (lines []string) {
+	t.Helper()
+	ends := 0
+	for e := range reply {
+		switch e.Kind {
+		case KindText:
+			lines = append(lines, "text "+e.Text)
+		case KindThinking:
+			lines = append(lines, fmt.Sprintf("thinking %v %s", e.Thinking.On, e.Thinking.Text))
+		case KindActivity:
+			lines = append(lines, fmt.Sprintf("activity %s %s", e.Activity.State, e.Activity.Title))
+		case KindQuestion:
+			var labels []string
+			for _, c := range e.Question.Choices {
+				labels = append(labels, c.Label)
+			}
+			lines = append(lines, "question "+e.Question.Text+" "+strings.Join(labels, "|"))
+			i := slices.Index(labels, answer(e.Question))
+			if i < 0 {
+				t.Fatalf("no such choice in %q", labels)
+			}
+			if failed := h.Answer(s, e.Question.ID, e.Question.Choices[i].ID); failed != nil {
+				t.Fatal(failed.Text)
+			}
+			if h.Answer(s, e.Question.ID, e.Question.Choices[i].ID) == nil {
+				t.Error("a question took two answers")
+			}
+		case KindFinished:
+			ends++
+			lines = append(lines, fmt.Sprintf("finished %s %s %d %d", e.Finished.Engine, e.Finished.Model, e.Finished.TokensIn, e.Finished.TokensOut))
+		case KindFailed:
+			ends++
+			lines = append(lines, fmt.Sprintf("failed %v %s", e.Failed.Stopped, e.Failed.Text))
+		}
+	}
+	if ends != 1 {
+		t.Errorf("%d last events in %q", ends, lines)
+	}
+	for _, line := range lines {
+		if strings.Contains(line, `{"`) {
+			t.Errorf("raw data on the stream: %s", line)
+		}
+	}
+	return lines
+}
+
+func same(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
