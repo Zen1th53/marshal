@@ -26,7 +26,7 @@ var known = []Item{
 // later are items that are there only when a window can fill them. All are off
 // at first.
 var later = []Item{
-	{ID: "branch", Name: "Branch, changes and pull request"},
+	{ID: "branch", Name: "Branch and pull request"},
 	{ID: "workers", Name: "Workers at work"},
 	{ID: "resets", Name: "When limits are full again"},
 	{ID: "tokens", Name: "Tokens"},

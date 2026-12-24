@@ -271,7 +271,7 @@ func TestArrangementsNameTheirItems(t *testing.T) {
 		s, _ := p.find("status-arrangement")
 		return s.Parts[0].About["little"]
 	}
-	if got := shows(); got != "Engine and model, Branch, changes and pull request, Context used" {
+	if got := shows(); got != "Engine and model, Branch and pull request, Context used" {
 		t.Fatal(got)
 	}
 	p.needs.LineItems = nil
