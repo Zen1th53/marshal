@@ -11,7 +11,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/engines/session"
 )
 
-// Engines lists the engines in the order in which Marshal prefers them. It reads
+// Engines lists every engine that Marshal knows, also one that is not installed or not
+// signed in, in the order in which Marshal prefers them; see Engine.Line. It reads
 // the disk only, starts nothing and never waits for an engine.
 func (h *Head) Engines() []Engine {
 	list := h.keeper().List()
@@ -25,6 +26,7 @@ func (h *Head) Engines() []Engine {
 		if f := h.known[usual]; f != nil {
 			one.SignIn = f.signIn
 		}
+		one.stands(s.Page)
 		var told bool
 		if one.Modes, told = h.modes[usual]; !told {
 			one.Modes = modes(session.Documented(s.Engine), false)
@@ -39,6 +41,23 @@ func (h *Head) Engines() []Engine {
 		all[leading(all)].Leads = true
 	}
 	return all
+}
+
+// stands says how it stands with an engine, and what one click does about it. page is
+// where its program is downloaded.
+func (e *Engine) stands(page string) {
+	who := key{engine: e.Name}
+	switch {
+	case !e.Found:
+		e.Line, e.Button = "Not installed on this computer.", button("Get "+e.Title, page, false, who)
+	case e.SignIn == SignedOut:
+		label, page := session.SignInPage(e.Name)
+		e.Line, e.Button = "Installed, but not signed in.", button(label, page, true, who)
+	case e.SignIn == SignedIn:
+		e.Line = "Installed and signed in."
+	default:
+		e.Line = "Installed. Its first use shows whether it is signed in."
+	}
 }
 
 // leading is the first engine that is installed and signed in. Until an engine

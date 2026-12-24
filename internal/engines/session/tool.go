@@ -361,6 +361,17 @@ func (o *tool) request(engine, folder string) string {
 	return text + ":\n" + strings.Join(details, "\n")
 }
 
+// reason is why the engine asks, in its own words and on one line, or "". The adapters
+// of Claude Code and Codex tell it only to a client that names itself the one of
+// JetBrains, which Marshal does not. What is there without that is what the model says
+// that a command does.
+func (o *tool) reason(told string) string {
+	if o.command() != "" {
+		told = first(told, o.text("description", "command_description", "toolSummary"))
+	}
+	return plain(mask.Secrets(strings.TrimPrefix(told, "Reason: ")), 600)
+}
+
 // visible keeps the lines of a text and takes out what a screen would not show.
 func visible(text string) string {
 	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")

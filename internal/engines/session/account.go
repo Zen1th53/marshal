@@ -99,6 +99,13 @@ const browser = runtime.GOOS == "darwin"
 // itself on this computer, without a terminal.
 func SignsIn(engine string) bool { return browser && len(kinds[engine].ways) > 0 }
 
+// SignInPage is the page that explains the sign-in of an engine, and what a button to
+// it says.
+func SignInPage(engine string) (label, page string) {
+	k := kinds[engine]
+	return "How to sign in to " + k.title, k.signInPage
+}
+
 // NoSignIn is what to tell instead when SignsIn is false, and nil when it is true.
 func NoSignIn(engine string) error {
 	if SignsIn(engine) {

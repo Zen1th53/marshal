@@ -31,6 +31,11 @@ type Engine struct {
 	Adapter string // the version of its installed adapter, "built-in", or ""; Open installs it
 	Tested  string // the version that this Marshal installs, or "built-in"
 	SignIn  SignIn // of the usual account; for the others see Head.Accounts
+	// Line is how it stands with the engine, in one plain line for the screen.
+	Line string
+	// Button is what one click does about it: get the engine, or sign in. nil when
+	// nothing is to be done.
+	Button *Button
 	// SignsIn says that Head.SignIn can start its sign-in by one click. On Linux none can.
 	SignsIn bool
 	// Leads marks the one engine that a new conversation starts with, when the
@@ -55,6 +60,10 @@ type Order struct {
 	// Tools are the tool servers that the engine may use. One that is not there
 	// does not keep the session from opening; see Head.Notes.
 	Tools []ToolServer
+	// Env are more variables for the commands that the engine runs, as NAME=value, such
+	// as GOCACHE for a folder that it may write to. They count before the user's own. The
+	// engine and its tools get them too.
+	Env []string
 	// Mode is the ID of a Mode, which decides what the engine asks about. Empty
 	// leaves the engine in the one that it starts in by the user's own settings; so
 	// set it only when the user chose one. The tools of Tools are never asked about.
@@ -223,8 +232,11 @@ type Activity struct {
 // Question waits for one click. Its text can have several lines, such as the
 // change of a file that the user is asked to allow.
 type Question struct {
-	ID      string
-	Text    string
+	ID   string
+	Text string
+	// Reason is why the engine asks, or what it says that a command does: one line in
+	// the engine's own words, so not a fact. Text does not repeat it. Mostly it is empty.
+	Reason  string
 	Choices []Choice
 }
 

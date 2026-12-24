@@ -16,6 +16,7 @@ import (
 type ask struct {
 	id      json.RawMessage
 	about   *tool // what a permission is for
+	reason  string
 	choices []Choice
 	replies []any // what goes back for each choice; nil goes on to the next question
 	no      []bool
@@ -89,7 +90,14 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 		Call    toolUpdate `json:"toolCall"`
 		Options []option   `json:"options"`
 		Meta    struct {
-			Server bool `json:"is_mcp_tool_approval"` // Codex: for a tool of a server
+			Server    bool `json:"is_mcp_tool_approval"` // Codex: for a tool of a server
+			JetBrains struct {
+				Air struct {
+					Permission struct {
+						Why string `json:"description"`
+					} `json:"permission"`
+				} `json:"air"`
+			} `json:"jetbrains"` // where the adapters of Claude Code and Codex put the reason, see tool.reason
 		} `json:"_meta"`
 	}
 	unreadable := &wire.Error{Code: wire.InvalidParams, Message: "unreadable request"}
@@ -144,6 +152,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 	if !slices.ContainsFunc(options, option.no) {
 		a.add("No", cancelled(), true)
 	}
+	a.reason = one.reason(about.Meta.JetBrains.Air.Permission.Why)
 	s.put(t, a, one.request(s.kind.title, s.order.Folder))
 	return nil
 }
@@ -180,7 +189,7 @@ func (s *Session) put(t *turn, a *ask, question string) {
 	id := "question-" + strconv.Itoa(s.asked)
 	s.asks[id] = a
 	t.apart = true
-	t.tell(Event{Kind: Question, ID: id, Text: question, Choices: slices.Clone(a.choices)})
+	t.tell(Event{Kind: Question, ID: id, Text: question, Reason: a.reason, Choices: slices.Clone(a.choices)})
 }
 
 // withdraw answers the open requests that match, because nobody will choose.

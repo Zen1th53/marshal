@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,7 +35,10 @@ type Order struct {
 	Args    []string //
 	Env     []string // the environment that the adapter may see
 	Extra   []string // what the adapter needs besides
-	Folder  string   // where the engine works; absolute
+	// Commands are more variables for what the engine runs, as NAME=value. They count
+	// before those of Env, and those of Extra before them.
+	Commands []string
+	Folder   string // where the engine works; absolute
 
 	Model, Effort string // empty for the engine's own
 	Instructions  string // added to the engine's own instructions
@@ -184,6 +188,11 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 	if !ok {
 		return nil, &Problem{Text: "Marshal does not know this engine."}
 	}
+	for _, entry := range o.Commands {
+		if name, _, ok := strings.Cut(entry, "="); !ok || name == "" || strings.ContainsRune(entry, 0) {
+			return nil, &Problem{Text: "Marshal could not prepare the surroundings of " + k.title + "."}
+		}
+	}
 	proc, err := start(o.Program, o.Args, o.Folder, append(k.environment(o), o.Extra...))
 	if err != nil {
 		return nil, &Problem{Text: k.title + " could not be started.", Adapter: true}
@@ -226,7 +235,7 @@ func (s *Session) explain(err error) error {
 }
 
 func (k kind) environment(o Order) []string {
-	env := k.env(surroundings(o.Env), o.Folder)
+	env := k.env(append(surroundings(o.Env), o.Commands...), o.Folder) // of two with one name the last counts
 	if o.Services && k.services != nil {
 		env = k.services(env)
 	}

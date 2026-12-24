@@ -151,7 +151,7 @@ func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (
 	if err != nil {
 		return nil, err
 	}
-	order := session.Order{Engine: o.Engine, Env: os.Environ(), Extra: extra, Folder: o.Folder, Model: o.Model, Effort: o.Effort,
+	order := session.Order{Engine: o.Engine, Env: os.Environ(), Extra: extra, Commands: o.Env, Folder: o.Folder, Model: o.Model, Effort: o.Effort,
 		Instructions: o.Instructions, Mode: o.Mode, Resume: o.Resume, Copy: o.Copy, Services: o.Services, Look: bare, Quiet: h.reach.quiet,
 		SignedIn: func(in bool, a *session.Account) { h.signed(who, in, a) }}
 	for _, tool := range o.Tools {
@@ -351,7 +351,7 @@ func event(e session.Event, who key) Event {
 		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Title: e.Text, State: State(e.State), Took: e.Took,
 			Output: e.Printed, Cut: e.Cut, Why: e.Why, Helper: e.Helper, Of: e.Of}}
 	case session.Question:
-		q := Question{ID: e.ID, Text: e.Text}
+		q := Question{ID: e.ID, Text: e.Text, Reason: e.Reason}
 		for _, c := range e.Choices {
 			q.Choices = append(q.Choices, Choice{ID: c.ID, Label: c.Name, No: c.No})
 		}

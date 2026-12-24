@@ -40,6 +40,7 @@ type Event struct {
 	Printed string        // the end of what an ended command printed, as lines
 	Cut     bool          // and its beginning is missing
 	Why     string        // an activity failed, as far as the engine tells
+	Reason  string        // why the engine asks, in its own words; see tool.reason
 	Choices []Choice
 	Todos   []Step
 	Facts   Facts
