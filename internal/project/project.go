@@ -71,6 +71,8 @@ func (h *Head) KeepIn(dir string) { h.dir = dir }
 func (h *Head) Place() (string, error) { return h.kept() }
 
 // Open opens any folder. It scans nothing and writes nothing into the folder.
+// Another project may be open meanwhile; none has to be closed. That a folder is
+// gone, is a file or is not allowed is one sentence for the user.
 func (h *Head) Open(folder string) (*Project, error) {
 	dir, err := h.projects()
 	if err != nil {

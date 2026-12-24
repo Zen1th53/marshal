@@ -53,3 +53,79 @@ func TestRunning(t *testing.T) {
 		t.Errorf("after one left: %+v", all)
 	}
 }
+
+// One program goes from one project to another, and opens one anew.
+func TestAnotherProject(t *testing.T) {
+	dir, folder, next := t.TempDir(), t.TempDir(), t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := openIn(t, dir, folder)
+	in, err := first.Enter()
+	must(err)
+	must(in.TellWeb("http://127.0.0.1:1/"))
+	must(first.Put(Record{Kind: "turn", Key: "a", Bytes: []byte("first")}))
+
+	second := openIn(t, dir, next)
+	must(second.Put(Record{Kind: "turn", Key: "a", Bytes: []byte("second")}))
+	if r, _, err := first.Get("turn", "a"); err != nil || string(r.Bytes) != "first" {
+		t.Errorf("the project before: %q, %v", r.Bytes, err)
+	}
+	alone := func(p *Project, self bool) {
+		t.Helper()
+		all, err := p.Running()
+		must(err)
+		if len(all) != 1 || all[0].Folder != p.Folder || !all[0].Same || all[0].Self != self ||
+			all[0].Web != "http://127.0.0.1:1/" || all[0].Started.IsZero() {
+			t.Errorf("%+v", all)
+		}
+	}
+	must(in.Move(second))
+	alone(second, true)
+	alone(openIn(t, dir, next), false) // as another program sees it
+
+	// Opened anew, it may still bring back a copy: nobody else is there.
+	c, err := second.SaveCopy()
+	must(err)
+	again := openIn(t, dir, next)
+	must(in.Move(again))
+	alone(again, true)
+	_, err = again.RestoreCopy(c.ID)
+	must(err)
+
+	in.Leave()
+	if all, err := again.Running(); err != nil || len(all) != 0 {
+		t.Errorf("after leaving: %+v, %v", all, err)
+	}
+
+	// A move that cannot be written down changes nothing. The file is closed by now.
+	other := openIn(t, dir, folder)
+	if in.Move(other) == nil || other.self.Load() != nil {
+		t.Error("a move after leaving")
+	}
+}
+
+// What a window shows when the chosen folder cannot be opened.
+func TestFolderThatCannotBeOpened(t *testing.T) {
+	h, place := New(), t.TempDir()
+	h.KeepIn(t.TempDir())
+	file, gone := filepath.Join(place, "file"), filepath.Join(place, "gone")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for folder, want := range map[string]string{
+		"":   "No folder was chosen.",
+		file: file + " is a file, not a folder.",
+		gone: "There is no folder " + gone + ".",
+	} {
+		if _, err := h.Open(folder); err == nil || err.Error() != want {
+			t.Errorf("%q: %v", folder, err)
+		}
+	}
+	if all, err := h.Recent(); err != nil || len(all) != 0 {
+		t.Errorf("remembered: %+v, %v", all, err)
+	}
+}

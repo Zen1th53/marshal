@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -32,6 +33,8 @@ const suffix = ".run"
 type Entry struct {
 	File string
 	f    *os.File
+
+	mu   sync.Mutex
 	says Marshal
 }
 
@@ -52,11 +55,11 @@ func enter(dir string, m Marshal) (*Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Entry{f: f, says: m, File: filepath.Join(dir, strings.TrimPrefix(filepath.Base(f.Name()), ".new-")+suffix)}
+	e := &Entry{f: f, File: filepath.Join(dir, strings.TrimPrefix(filepath.Base(f.Name()), ".new-")+suffix)}
 	// It gets its name only when it is locked and whole: one with a name and no
 	// lock was left behind.
 	if err = hold(f); err == nil {
-		err = e.write()
+		err = e.write(m)
 	}
 	if err == nil {
 		err = os.Rename(f.Name(), e.File)
@@ -71,20 +74,38 @@ func enter(dir string, m Marshal) (*Entry, error) {
 
 // TellWeb writes down the address of the Web window. "" takes it back.
 func (e *Entry) TellWeb(address string) error {
-	e.says.Web = address
-	if err := e.write(); err != nil {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	m := e.says
+	m.Web = address
+	if err := e.write(m); err != nil {
 		return fmt.Errorf("the address of the Web window cannot be written down: %w", err)
 	}
 	return nil
 }
 
-// write adds a line; the last whole one counts.
-func (e *Entry) write() error {
-	data, err := json.Marshal(e.says)
+// Move writes down that the program has another project open now. The rest stays.
+func (e *Entry) Move(project, folder string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	m := e.says
+	m.Project, m.Folder = project, folder
+	if err := e.write(m); err != nil {
+		return fmt.Errorf("the change of the project cannot be written down: %w", err)
+	}
+	return nil
+}
+
+// write adds a line; the last whole one counts. When it fails, what was said
+// before still counts.
+func (e *Entry) write(m Marshal) error {
+	data, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
-	_, err = e.f.Write(append(data, '\n'))
+	if _, err = e.f.Write(append(data, '\n')); err == nil {
+		e.says = m
+	}
 	return err
 }
 
