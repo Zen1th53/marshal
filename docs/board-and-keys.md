@@ -119,7 +119,7 @@ Marshal opens in the [Console](console.md). `/view board` shows the Board in thi
 | `↑` / `↓` in the empty line in TYPE | Bring back what you wrote earlier. |
 | `Alt+P`, `Shift+Tab`, `Alt+M` in the conversation | Choose the model, the thinking level or the mode, where the provider offers them. |
 | `Esc` while an answer runs | Stop that answer, where the provider allows it; the conversation then says "Stopped by you". This works wherever the line says TYPE. A second `Esc` leaves the input. |
-| `Ctrl+K` | Open **Functions**, a short list of what you can do now. Type to search every action of [the action palette](#the-action-palette). In TYPE the line must be empty. |
+| `Ctrl+K` | Open **Actions**, a short list of what you can do now. Type to search every action of [the action palette](#the-action-palette). In TYPE the line must be empty. |
 | `y`, `n` or `1`–`9` in KEYS | Choose the answer shown on the card that waits on you. Press `Enter` a moment later to confirm, or `Esc` to cancel. |
 | `←` / `→` in KEYS | Show the previous or next card. |
 | `d` in KEYS | Open or close the changes the card is about. In the diff, `[` and `]` move between files, and `j`, `k`, `↑`, `↓`, `PgUp` and `PgDn` scroll. |

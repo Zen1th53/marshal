@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "4b8b0bfdd1436ac7213e0119e0034bc547de18ca743fe1d3bf9fe0624f5b1219",
-      "bytes": 268774
+      "sha256": "045d769f9c47cb11f4031343ee54a47386f6f2e9e1088700fd9f3ef830908dbe",
+      "bytes": 268854
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "4691904638659fe3b7a1ae92c30f2d5150b1454487ab11e4ac6c389acb75ca3c",
-      "bytes": 79761
+      "sha256": "7c0f1ccec550239e03980093f0909beebd942af2df8d708fb831607c2f010194",
+      "bytes": 79759
     },
     {
       "path": "docs/bug-reports.md",
@@ -28941,8 +28941,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_1.1.0.md",
-      "sha256": "9b63fba30b4ede8088c1b25cae171f78cb0d56726ff157a898f421e3a014a904",
-      "bytes": 10163
+      "sha256": "504d45ca2b0b9ece7fa573bb2b95d9c4e81c57eb0ba7191b34f39ae604c6205a",
+      "bytes": 10243
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",

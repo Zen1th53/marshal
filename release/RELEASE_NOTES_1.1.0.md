@@ -8,7 +8,7 @@ Upgrading from 1.0.x? Read "What works differently" and "Upgrade" below first.
 
 **Starting**
 
-- **No tmux.** Marshal no longer needs or uses it, and the installer asks for Git only. `marshal` keeps the project working in the background and opens in the terminal you are in.
+- **No tmux.** Marshal no longer needs or uses it. The installer asks for Git. If you have Claude Code or Codex, it also says when the Node.js 22 they need is missing. `marshal` keeps the project working in the background and opens in the terminal you are in.
 - **The Console.** Marshal opens in a quieter view, in the terminal and on the Web: the conversation, one card for what waits on you, and a status line you can arrange. **Advanced** adds logs, tasks, reviews, limits, the computer, settings and, on the Web, the architecture. The Board is one step away: `/view board` in the terminal, **More → Back to Board** on the Web.
 - **Missing programs and sign-in.** The Console names what is missing and shows the one command or link. `g` runs a provider's own sign-in in your terminal. Marshal shows when Codex or Claude is signed out.
 
