@@ -192,7 +192,7 @@ func TestMarshalCLIDraftReplyAcceptsOnlySingleJSONCodeFence(t *testing.T) {
 		{"fenced without tag", "```\n" + proposal + "\n```", true},
 		{"prose plus fence", "Here is the plan:\n```json\n" + proposal + "\n```", !directConnections}, // over the adapter the words around it do no harm,
 		{"two fences", "```json\n" + proposal + "\n```\n```json\n" + proposal + "\n```", false},
-		{"unterminated fence", "```json\n" + proposal, false},
+		{"unterminated fence", "```json\n" + proposal, !directConnections},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()

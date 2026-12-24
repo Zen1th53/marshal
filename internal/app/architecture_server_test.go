@@ -146,7 +146,12 @@ func TestArchitectureServerReusesPrivateViewAndSubmitsExactModelFeedback(t *test
 		time.Sleep(time.Millisecond)
 	}
 	entry := state["comments"].([]any)[0].(map[string]any)
-	if entry["status"] != "answered" || entry["receipt"].(map[string]any)["session_id"] != "fixture-only-architecture-session" || state["approved"] != false {
+	answeredIn, _ := entry["receipt"].(map[string]any)["session_id"].(string)
+	rightSession := answeredIn == "fixture-only-architecture-session"
+	if !directConnections { // the adapter names the session, not the program
+		rightSession = strings.HasPrefix(answeredIn, "codex-session-")
+	}
+	if entry["status"] != "answered" || !rightSession || state["approved"] != false {
 		t.Fatalf("feedback not verified precisely: %+v", entry)
 	}
 	if _, err = os.Stat(marker); err != nil {

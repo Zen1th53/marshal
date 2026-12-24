@@ -66,12 +66,21 @@ type cli struct {
 // formMark stands before the schema that a prompt ends with.
 const formMark = "\n\nYour final reply is read by a program."
 
+// forms are the schemas of the open sessions, which take one message at a time.
+var forms = map[string]string{}
+
 func (c cli) reply(ctx context.Context, m acptest.Message) acptest.Turn {
 	prompt, schema := m.Text, ""
 	if at := strings.LastIndex(prompt, formMark); at >= 0 {
 		if _, form, ok := strings.Cut(prompt[at:], "Schema:\n"); ok {
 			prompt, schema = prompt[:at], form
 		}
+	}
+	form := schema
+	if form != "" {
+		forms[m.Session] = form
+	} else {
+		form = forms[m.Session] // Marshal asks once more without repeating it
 	}
 	var args []string
 	var file string
@@ -106,11 +115,11 @@ func (c cli) reply(ctx context.Context, m acptest.Message) acptest.Turn {
 	if c.face == "codex" {
 		t = codexTurn(out.String(), diagnostics.String(), err)
 	} else {
-		t = claudeTurn(out.String(), diagnostics.String(), err, schema)
+		t = claudeTurn(out.String(), diagnostics.String(), err, form)
 	}
-	if schema != "" {
+	if form != "" {
 		for i := range t.Steps {
-			t.Steps[i].Say = complete(t.Steps[i].Say, schema)
+			t.Steps[i].Say = complete(t.Steps[i].Say, form)
 		}
 	}
 	return t
@@ -135,7 +144,7 @@ func complete(answer, schema string) string {
 func filled(value, form any) any {
 	f, _ := form.(object)
 	if forms, _ := f["anyOf"].([]any); len(forms) > 0 {
-		return filled(value, forms[len(forms)-1])
+		return filled(value, formOf(value, forms))
 	}
 	switch v := value.(type) {
 	case []any:
@@ -145,7 +154,9 @@ func filled(value, form any) any {
 	case object:
 		fields, _ := f["properties"].(object)
 		for name, field := range fields {
-			if had, ok := v[name]; ok {
+			if had, ok := v[name]; ok && had == nil {
+				v[name] = empty(field)
+			} else if ok {
 				v[name] = filled(had, field)
 			}
 		}
@@ -159,6 +170,24 @@ func filled(value, form any) any {
 		}
 	}
 	return value
+}
+
+// formOf is the first of the forms that knows every field of the value.
+func formOf(value any, forms []any) any {
+	fields, _ := value.(object)
+	for _, form := range forms {
+		f, _ := form.(object)
+		known, _ := f["properties"].(object)
+		fits := true
+		for name := range fields {
+			_, ok := known[name]
+			fits = fits && ok
+		}
+		if fits {
+			return form
+		}
+	}
+	return forms[0]
 }
 
 func empty(form any) any {

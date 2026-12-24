@@ -754,6 +754,7 @@ func TestHowATurnEnds(t *testing.T) {
 		{`"result":7`, " the agent ended the turn with an unreadable reply (error)"},
 		{`"other":1`, " the agent sent a reply without a result (error)"},
 		{`"error":{"code":-32603,"message":"over\nloaded"}`, " over loaded (-32603) (error)"},
+		{`"error":{"code":-32603,"message":"Internal error","data":{"details":"the settings\nwere not confirmed"}}`, " Internal error (-32603): the settings were not confirmed (error)"},
 		{`"error":{"code":-32000,"message":"log in"}`, " the provider needs a sign-in: log in (-32000) (error)"},
 	} {
 		id := fmt.Sprintf("t%d", i)

@@ -17,6 +17,9 @@ func adapterRootLaunch(t *testing.T, l HostLaunch, held func() bool) rootLaunch 
 	t.Helper()
 	l.Binary = "/bin/" + l.Provider
 	if l.Provider == "claude" {
+		if l.Role == HostRoleSession {
+			l.Args = nil // cell.prepare puts the rule there for the command line; the adapter gets it by itself
+		}
 		o, err := claudeOptionsFor(l)
 		if err != nil {
 			t.Fatal(err)

@@ -65,10 +65,10 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 				var result struct {
 					OK bool `json:"ok"`
 				}
-				if err := cli.turn(ctx, prompt, marshalDraftSchema, &result); err != nil {
+				if err := cli.turn(ctx, prompt, okSchema, &result); err != nil {
 					t.Fatal(err)
 				}
-				if !result.OK || cli.ConversationID != "new-thread" {
+				if !result.OK || cli.ConversationID == "" || directConnections && cli.ConversationID != "new-thread" {
 					t.Fatalf("output/session: %+v %q", result, cli.ConversationID)
 				}
 				read := func(name string) string {
@@ -80,8 +80,11 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 					return string(b)
 				}
 				assertTransportPrompt(t, read("stdin"), prompt, knowledge)
+				if !directConnections {
+					return // the form went with the prompt; the session: role_turn_acp_test.go
+				}
 				schemaPath := read("schema-path")
-				if got := read("schema-copy"); got != marshalDraftSchema {
+				if got := read("schema-copy"); got != okSchema {
 					t.Fatal("schema changed")
 				}
 				if _, err := os.Stat(schemaPath); !os.IsNotExist(err) {

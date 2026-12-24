@@ -230,7 +230,7 @@ func TestFreeMarshalKeepsTheOwnersRules(t *testing.T) {
 		if got, _ := launchOptions(t, cell, l); !slices.Equal(got, want) {
 			t.Errorf("%q", got)
 		}
-	} else if err := cell.prepare(&l); err != nil || !slices.Equal(l.Args, want[1:]) {
+	} else if err := cell.prepare(&l); err != nil || !slices.Equal(l.Args, append([]string{"-m", "some-model", "-a", "untrusted"}, want[5:]...)) {
 		t.Errorf("%q, %v", l.Args, err)
 	}
 	// Codex reads Marshal's rule against commands as root only in a trusted project.
