@@ -86,8 +86,8 @@ func (h *Head) Runs() ([]Run, error) {
 	return runs, nil
 }
 
-// triedWords says why the last worker that was to go on with a run came to nothing. It is
-// empty when there was none, or when the user has stopped it.
+// triedWords says why the last worker that was to go on with a run did not come to its
+// end. It is empty when there was none, or when the user has stopped it.
 func triedWords(all []kept, run string) string {
 	var last kept
 	for _, k := range all {
@@ -95,10 +95,14 @@ func triedWords(all []kept, run string) string {
 			last = k
 		}
 	}
-	if last.Why == "" || last.State != RunFailed && last.State != RunStopped {
-		return ""
+	switch {
+	case last.Why == "" || last.Why == stoppedBefore:
+	case last.State == RunFailed:
+		return "The last try to go on with it failed: " + last.Why
+	case last.State == RunStopped:
+		return "The last try to go on with it was cut off: " + last.Why
 	}
-	return "The last try to go on with it came to nothing: " + last.Why
+	return ""
 }
 
 // Watch streams a run from its start on, also while others watch it. When ctx

@@ -437,7 +437,7 @@ type Run struct {
 	Model   string       // the one that really worked, by its name; before that as in Ordered
 	Ordered EngineChoice // what it was started with, as in an order; what is empty was the engine's usual one
 	State   RunState
-	Why     string  // for a run that failed or was cut off, and for one that waits when a later try to go on with it came to nothing
+	Why     string  // for a run that failed or was cut off, and for one that waits when a later try to go on with it failed or was cut off
 	Button  *Button // the click that helps after a failure, or nil
 	Limit   *Limit  // set when it failed because a limit is used up
 	Started time.Time

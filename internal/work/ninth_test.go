@@ -45,7 +45,8 @@ func TestOwnMergesAreNoOutsideChanges(t *testing.T) {
 	}
 }
 
-// A result that waits says that the try to go on with it came to nothing.
+// A result that waits says that the try to go on with it failed or was cut off, but not
+// that the user stopped it.
 func TestFailedTryIsToldAtTheResult(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	run := b.build("Say hello")
@@ -56,8 +57,15 @@ func TestFailedTryIsToldAtTheResult(t *testing.T) {
 	if last := b.read(b.Rework(ctx, ReworkOrder{Run: run.ID, Note: "Louder"})); last.Kind != Failed {
 		t.Fatalf("%+v", last)
 	}
-	if got := b.run(run.ID); got.Why != "The last try to go on with it came to nothing: The engine has no such model." || got.State != RunFinished || got.Newer != "" {
+	if got := b.run(run.ID); got.Why != "The last try to go on with it failed: The engine has no such model." || got.State != RunFinished || got.Newer != "" {
 		t.Errorf("%+v", got)
+	}
+	for why, want := range map[string]string{stoppedBefore: "", "Marshal was closed.": "The last try to go on with it was cut off: Marshal was closed."} {
+		runs, _ := b.Runs() // the newest is the try
+		_ = b.change(runs[0].ID, func(k *kept) { k.State, k.Why = RunStopped, why })
+		if got := b.run(run.ID).Why; got != want {
+			t.Errorf("%q: %q", why, got)
+		}
 	}
 	b.needs.Engine.Open = open
 	b.read(b.Rework(ctx, ReworkOrder{Run: run.ID, Note: "Louder"}))
@@ -106,6 +114,7 @@ func TestStoppedAtAQuestion(t *testing.T) {
 func TestKilledWorkIsToldAsEnded(t *testing.T) {
 	b := newBench(t)
 	run := b.build("Say hello")
+	b.wait.Wait() // its own end is told
 	var told []Happening
 	b.needs.Happened = func(one Happening) { told = append(told, one) }
 	k, _ := b.load(run.ID)
