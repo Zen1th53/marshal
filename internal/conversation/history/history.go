@@ -1,0 +1,240 @@
+package history
+
+import (
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The kinds of record this node keeps.
+const (
+	kindConversation = "conversation"
+	kindTurn         = "turn"
+)
+
+// The sentences a user can read when something does not work.
+var (
+	ErrUnknown = errors.New("This conversation is no longer here.")
+	ErrNoTitle = errors.New("A conversation needs a name.")
+	errRead    = errors.New("The saved conversations could not be read.")
+	errWrite   = errors.New("The change could not be saved.")
+)
+
+// Record is what the store keeps. Data is for this node only.
+type Record struct {
+	Kind string
+	Key  string
+	Time time.Time
+	Data []byte
+}
+
+// Store keeps records. Save replaces a record with the same kind and key.
+type Store struct {
+	Save   func(Record) error
+	Load   func(kind, key string) (r Record, found bool, err error)
+	List   func(kind string) ([]Record, error)
+	Delete func(kind, key string) error
+}
+
+// Turn is one turn to keep. Body is opaque here.
+type Turn struct {
+	ID    string
+	Sent  time.Time
+	Title string // names the conversation when this is its first turn
+	Body  []byte
+}
+
+// Heading is a conversation without its turns.
+type Heading struct {
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	Last  time.Time `json:"last"`
+	Turns []string  `json:"turns"` // ids, in order
+}
+
+// Found is one place where the searched text stands. Turn is empty when it
+// stands in the title.
+type Found struct {
+	Conversation string
+	Title        string
+	Turn         string
+	Excerpt      string
+}
+
+// Book is the history of all conversations of a project.
+type Book struct {
+	store Store
+	words func(body []byte) string // the text of a turn that Find looks at
+
+	mu sync.Mutex // held while a heading is read, changed and saved
+}
+
+// New returns the history kept in store.
+func New(store Store, words func(body []byte) string) *Book {
+	return &Book{store: store, words: words}
+}
+
+// Keep saves a turn, new or changed. A title given by Rename stays.
+func (b *Book) Keep(conversation string, t Turn) error {
+	turn := Record{Kind: kindTurn, Key: turnKey(conversation, t.ID), Time: t.Sent, Data: t.Body}
+	if b.store.Save(turn) != nil {
+		return errWrite
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	h, err := b.heading(conversation)
+	if errors.Is(err, ErrUnknown) {
+		h = Heading{ID: conversation, Title: shorten(t.Title)}
+	} else if err != nil {
+		return err
+	}
+	for _, id := range h.Turns {
+		if id == t.ID {
+			return nil
+		}
+	}
+	h.Turns = append(h.Turns, t.ID)
+	h.Last = t.Sent
+	return b.save(h)
+}
+
+// Has returns nil when the conversation exists.
+func (b *Book) Has(conversation string) error {
+	_, err := b.heading(conversation)
+	return err
+}
+
+// List returns all conversations, the last used first.
+func (b *Book) List() ([]Heading, error) {
+	records, err := b.store.List(kindConversation)
+	if err != nil {
+		return nil, errRead
+	}
+	var all []Heading
+	for _, r := range records {
+		var h Heading
+		if json.Unmarshal(r.Data, &h) == nil { // one damaged record does not hide the others
+			all = append(all, h)
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Last.After(all[j].Last) })
+	return all, nil
+}
+
+// Open returns a conversation and the bodies of its turns, in order.
+func (b *Book) Open(conversation string) (Heading, [][]byte, error) {
+	h, err := b.heading(conversation)
+	if err != nil {
+		return Heading{}, nil, err
+	}
+	var bodies [][]byte
+	for _, id := range h.Turns {
+		r, found, err := b.store.Load(kindTurn, turnKey(conversation, id))
+		if err != nil {
+			return Heading{}, nil, errRead
+		}
+		if found {
+			bodies = append(bodies, r.Data)
+		}
+	}
+	return h, bodies, nil
+}
+
+// Find returns every title and turn that holds the text, in any letter case.
+func (b *Book) Find(text string) ([]Found, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, nil
+	}
+	all, err := b.List()
+	if err != nil {
+		return nil, err
+	}
+	var found []Found
+	for _, h := range all {
+		if excerpt, ok := search(h.Title, text); ok {
+			found = append(found, Found{Conversation: h.ID, Title: h.Title, Excerpt: excerpt})
+		}
+		for _, id := range h.Turns {
+			r, ok, err := b.store.Load(kindTurn, turnKey(h.ID, id))
+			if err != nil {
+				return nil, errRead
+			}
+			if !ok {
+				continue
+			}
+			if excerpt, ok := search(b.words(r.Data), text); ok {
+				found = append(found, Found{Conversation: h.ID, Title: h.Title, Turn: id, Excerpt: excerpt})
+			}
+		}
+	}
+	return found, nil
+}
+
+// Rename gives a conversation another title.
+func (b *Book) Rename(conversation, title string) error {
+	title = shorten(title)
+	if title == "" {
+		return ErrNoTitle
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	h, err := b.heading(conversation)
+	if err != nil {
+		return err
+	}
+	h.Title = title
+	return b.save(h)
+}
+
+// Delete removes a conversation and its turns.
+func (b *Book) Delete(conversation string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	h, err := b.heading(conversation)
+	if err != nil {
+		return err
+	}
+	// The turns go first: when one cannot be deleted, the conversation is still
+	// listed and Delete can be tried again.
+	for _, id := range h.Turns {
+		if b.store.Delete(kindTurn, turnKey(conversation, id)) != nil {
+			return errWrite
+		}
+	}
+	if b.store.Delete(kindConversation, conversation) != nil {
+		return errWrite
+	}
+	return nil
+}
+
+func (b *Book) heading(conversation string) (Heading, error) {
+	r, found, err := b.store.Load(kindConversation, conversation)
+	if err != nil {
+		return Heading{}, errRead
+	}
+	if !found {
+		return Heading{}, ErrUnknown
+	}
+	var h Heading
+	if json.Unmarshal(r.Data, &h) != nil {
+		return Heading{}, errRead
+	}
+	return h, nil
+}
+
+func (b *Book) save(h Heading) error {
+	data, err := json.Marshal(h)
+	if err != nil {
+		return errWrite
+	}
+	if b.store.Save(Record{Kind: kindConversation, Key: h.ID, Time: h.Last, Data: data}) != nil {
+		return errWrite
+	}
+	return nil
+}
+
+func turnKey(conversation, turn string) string { return conversation + "." + turn }

@@ -1,0 +1,128 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/conversation/compose"
+	"github.com/Zen1th53/marshal/internal/conversation/reply"
+)
+
+var (
+	toReplyKind = map[EventKind]reply.Kind{
+		TextPiece: reply.Text, Thinking: reply.Thinking, ActivityStep: reply.ActivityStep,
+		Asked: reply.Asked, Finished: reply.Finished, Failed: reply.Failed,
+	}
+	fromReplyKind = map[reply.Kind]EventKind{
+		reply.Text: TextPiece, reply.Thinking: Thinking, reply.ActivityStep: ActivityStep,
+		reply.Asked: Asked, reply.Finished: Finished, reply.Failed: Failed,
+	}
+	toReplyState = map[ActivityState]reply.State{
+		ActivityStarted: reply.Started, ActivityDone: reply.Done, ActivityFailed: reply.Broken,
+	}
+	fromReplyState = map[reply.State]ActivityState{
+		reply.Started: ActivityStarted, reply.Done: ActivityDone, reply.Broken: ActivityFailed,
+	}
+)
+
+func convert[A, B any](all []A, one func(A) B) []B {
+	var out []B
+	for _, a := range all {
+		out = append(out, one(a))
+	}
+	return out
+}
+
+func toComposeFile(f File) compose.File   { return compose.File(f) }
+func fromComposeFile(f compose.File) File { return File(f) }
+func toReplyChoice(c Choice) reply.Choice { return reply.Choice(c) }
+func fromReplyChoice(c reply.Choice) Choice {
+	return Choice(c)
+}
+
+// incoming turns the engine's stream into the reply node's. It ends with the
+// engine's stream; after ctx it only empties it.
+func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
+	out := make(chan reply.Event)
+	go func() {
+		defer close(out)
+		for ev := range events {
+			kind, known := toReplyKind[ev.Kind]
+			if !known {
+				continue
+			}
+			select {
+			case out <- reply.Event{
+				Kind: kind, Text: ev.Text, On: ev.On,
+				Activity: reply.Activity{ID: ev.Activity.ID, Title: ev.Activity.Title, State: toReplyState[ev.Activity.State]},
+				Question: reply.Question{ID: ev.Question.ID, Text: ev.Question.Text, Choices: convert(ev.Question.Choices, toReplyChoice)},
+				Facts: reply.Facts{
+					Engine: ev.Facts.Engine, Model: ev.Facts.Model,
+					TokensIn: ev.Facts.TokensIn, TokensOut: ev.Facts.TokensOut, Duration: ev.Facts.Duration,
+				},
+			}:
+			case <-ctx.Done():
+			}
+		}
+	}()
+	return out
+}
+
+func fromReply(ev reply.Event) Event {
+	return Event{
+		Kind: fromReplyKind[ev.Kind], Text: ev.Text, On: ev.On,
+		Activity: activity(ev.Activity), Question: question(ev.Question),
+	}
+}
+
+func activity(a reply.Activity) Activity {
+	return Activity{ID: a.ID, Title: a.Title, State: fromReplyState[a.State]}
+}
+
+func question(q reply.Question) Question {
+	return Question{ID: q.ID, Text: q.Text, Choices: convert(q.Choices, fromReplyChoice)}
+}
+
+func convertParts(parts []reply.Part, answers map[string]string) []Part {
+	return convert(parts, func(p reply.Part) Part {
+		out := Part{Text: p.Text}
+		if p.Activity != nil {
+			a := activity(*p.Activity)
+			out.Activity = &a
+		}
+		if p.Question != nil {
+			q := question(*p.Question)
+			q.Answer = answers[q.ID]
+			out.Question = &q
+		}
+		return out
+	})
+}
+
+// facts completes what the engine told with what is known without it.
+func facts(told reply.Facts, known Facts) Facts {
+	known.TokensIn, known.TokensOut, known.Duration = told.TokensIn, told.TokensOut, told.Duration
+	if told.Engine != "" {
+		known.Engine = told.Engine
+	}
+	if told.Model != "" {
+		known.Model = told.Model
+	}
+	return known
+}
+
+// spokenText is what Find looks at in a saved turn: both sides' text.
+func spokenText(body []byte) string {
+	var t Turn
+	if json.Unmarshal(body, &t) != nil {
+		return ""
+	}
+	said := []string{t.Text}
+	for _, p := range t.Reply {
+		if p.Text != "" {
+			said = append(said, p.Text)
+		}
+	}
+	return strings.Join(said, "\n")
+}

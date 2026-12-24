@@ -1,0 +1,190 @@
+package reply
+
+import (
+	"context"
+	"time"
+)
+
+// grace is how long a stopped engine may take to end its turn by itself.
+const grace = 5 * time.Second
+
+// Engine is the open engine session, as far as one turn needs it.
+type Engine struct {
+	Send   func(context.Context) <-chan Event
+	Cancel func() error
+}
+
+// Part is a piece of the reply in the order it arrived. Exactly one field is set.
+type Part struct {
+	Text     string
+	Activity *Activity
+	Question *Question
+}
+
+// Result is the whole reply after the turn.
+type Result struct {
+	Parts   []Part
+	Facts   Facts
+	Stopped bool
+	Failure string // a plain sentence when the turn failed
+	Broken  bool   // the engine did not end its turn; its session is of no use any more
+}
+
+type run struct {
+	Result
+	emit     func(Event)
+	thinking bool
+}
+
+// Run carries one turn: it sends, hands every event but the last to emit, and
+// returns when the engine is done. Cancelling stop asks the engine to stop;
+// what has arrived is kept. The caller has already shown that thinking is on.
+func Run(stop context.Context, engine Engine, emit func(Event)) Result {
+	r := &run{emit: emit, thinking: true}
+	if stop.Err() != nil {
+		r.Stopped = true
+	} else {
+		r.follow(stop, engine)
+	}
+	r.stopThinking()
+	if r.Stopped {
+		r.Failure = ""
+	}
+	if r.Stopped || r.Failure != "" {
+		r.breakOpenActivities()
+	}
+	return r.Result
+}
+
+func (r *run) follow(stop context.Context, engine Engine) {
+	began := time.Now()
+	defer func() {
+		if r.Facts.Duration == 0 {
+			r.Facts.Duration = time.Since(began)
+		}
+	}()
+
+	// The engine's own context outlives stop, so that it can end its turn properly.
+	life, end := context.WithCancel(context.WithoutCancel(stop))
+	events := engine.Send(life)
+	defer func() {
+		end()
+		go func() { // never leave the sender waiting
+			for range events {
+			}
+		}()
+	}()
+
+	stopped := stop.Done()
+	cancelled := make(chan error, 1)
+	var late <-chan time.Time
+	for {
+		select {
+		case <-stopped:
+			stopped = nil
+			r.Stopped = true
+			late = time.After(grace)
+			go func() { cancelled <- engine.Cancel() }()
+		case err := <-cancelled:
+			if err != nil {
+				r.Broken = true
+				return
+			}
+		case <-late:
+			r.Broken = true
+			return
+		case ev, open := <-events:
+			if !open {
+				r.Broken = true
+				r.Failure = "The engine stopped before its reply was finished."
+				return
+			}
+			if r.take(ev) {
+				return
+			}
+		}
+	}
+}
+
+// take handles one event and reports whether it was the last.
+func (r *run) take(ev Event) bool {
+	switch ev.Kind {
+	case Text:
+		if ev.Text == "" {
+			return false
+		}
+		r.stopThinking()
+		r.addText(ev.Text)
+	case Thinking:
+		if !ev.On {
+			r.stopThinking()
+			return false
+		}
+		if r.thinking && ev.Text == "" {
+			return false
+		}
+		r.thinking = true
+	case ActivityStep:
+		r.stopThinking()
+		r.addActivity(ev.Activity)
+	case Asked:
+		if r.Stopped { // nobody will answer it
+			return false
+		}
+		r.stopThinking()
+		q := ev.Question
+		r.Parts = append(r.Parts, Part{Question: &q})
+	case Finished:
+		r.Facts = ev.Facts
+		return true
+	case Failed:
+		r.Failure = ev.Text
+		if r.Failure == "" {
+			r.Failure = "The engine could not finish its reply."
+		}
+		return true
+	}
+	r.emit(ev)
+	return false
+}
+
+func (r *run) stopThinking() {
+	if r.thinking {
+		r.thinking = false
+		r.emit(Event{Kind: Thinking})
+	}
+}
+
+func (r *run) addText(piece string) {
+	if n := len(r.Parts); n > 0 && r.Parts[n-1].Text != "" {
+		r.Parts[n-1].Text += piece
+		return
+	}
+	r.Parts = append(r.Parts, Part{Text: piece})
+}
+
+// addActivity adds an activity, or brings the same one up to date. Without an id
+// it is the same when it has the same title and is not over.
+func (r *run) addActivity(a Activity) {
+	for _, p := range r.Parts {
+		if p.Activity == nil || p.Activity.ID != a.ID {
+			continue
+		}
+		if a.ID != "" || p.Activity.Title == a.Title && p.Activity.State == Started {
+			if a.Title != "" {
+				p.Activity.Title = a.Title
+			}
+			p.Activity.State = a.State
+			return
+		}
+	}
+	r.Parts = append(r.Parts, Part{Activity: &a})
+}
+
+func (r *run) breakOpenActivities() {
+	for _, p := range r.Parts {
+		if p.Activity != nil && p.Activity.State == Started {
+			p.Activity.State = Broken
+		}
+	}
+}
