@@ -78,6 +78,9 @@ func (b *Box) Value(id string) ([]byte, From, error) {
 		if c.id == FileChanges { // "ask" may be what could not be read
 			return write("ask"), FromDefault, err
 		}
+		if c.id == Permissions { // the user's own may be looser than the project's
+			return b.first(c), FromDefault, err
+		}
 	}
 	if data != nil {
 		return data, FromUser, err
@@ -108,11 +111,15 @@ func (b *Box) present(id string) ([]byte, From, error) {
 }
 
 // Keep saves a value where the present one comes from: in the project when it
-// has its own, else for the user. So what was clicked always counts.
+// has its own, else for the user. So what was clicked always counts. A mode for
+// one engine is added to those of the others.
 func (b *Box) Keep(id string, data []byte) error {
-	_, from, err := b.present(id)
+	saved, from, err := b.present(id)
 	if err != nil {
 		return err
+	}
+	if id == Permissions {
+		data = merge(saved, data)
 	}
 	if from == FromProject {
 		return put(b.project, id, data)

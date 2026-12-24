@@ -31,6 +31,7 @@ type Model struct {
 type Asked struct {
 	Engines func(ctx context.Context) ([]Named, error)
 	Models  func(ctx context.Context, engineID string) ([]Model, error)
+	Modes   func(ctx context.Context, engineID string) ([]Mode, error)
 }
 
 // Offer is what can be chosen, for the engine of one Beginning.

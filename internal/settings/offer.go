@@ -13,6 +13,16 @@ type Needs struct {
 	// Models names the models of one engine. It is asked only about an engine
 	// that was chosen.
 	Models func(ctx context.Context, engineID string) ([]Model, error)
+	// Modes names the permission modes of one engine, in the engine's order and in
+	// its own words. It is asked about every engine each time the list is made, so
+	// it should answer at once, with an error when it does not know yet.
+	Modes func(ctx context.Context, engineID string) ([]Mode, error)
+}
+
+// Mode is one of an engine's own permission modes.
+type Mode struct {
+	ID, Name, About string // About is the engine's one-line description
+	Start           bool   // the engine starts in this mode when nobody chooses
 }
 
 // Store keeps small records under plain names. Get returns nothing, and no error,
@@ -70,11 +80,13 @@ const (
 	FromProject From = "project" // this project has its own value, and it wins
 )
 
-// Part is a row of options. Only the start of a conversation has several: engine,
-// model, effort. The later ones appear once there is something to choose.
+// Part is a row of options. The start of a conversation has a row for engine,
+// model and effort; the later ones appear once there is something to choose. The
+// permissions have a row for each engine.
 type Part struct {
 	Title   string // "" when the setting has one part
 	Options []Option
+	About   map[string]string // what an option does, by its id, to show under its name; may be nil
 }
 
 // Option is one thing to click. Its ID is only for Set and is never shown.
@@ -98,8 +110,11 @@ type Values struct {
 	StatusLine   []string // what is on, in order: "project", "engine", "turn", "context", "limits", "clock"
 	OpenWeb      bool     // open the Web window when Marshal starts
 	CrashReports string   // "ask", "always" or "never"
-	// FileChanges is "free", the engine writes freely inside the project folder,
-	// or "ask", every change of a file is asked about before it happens.
+	// Permissions is the mode a new conversation starts with, by the id of the
+	// engine. An engine that is not here starts in its own start mode.
+	Permissions map[string]string
+	// FileChanges is replaced by Permissions and is no longer on the page. It stays
+	// until the root has stopped reading it.
 	FileChanges string
 }
 
@@ -110,7 +125,9 @@ type Start struct{ Engine, Model, Effort string }
 // Change is one changed setting. Its new value is in Now, which holds all values
 // after the change.
 type Change struct {
-	ID string // "start", "appearance", "navigation", "status-line", "open-web", "crash-reports",
-	// "file-changes"
+	// ID is "start", "permissions", "appearance", "navigation", "status-line",
+	// "open-web" or "crash-reports"; also "file-changes" until the root has stopped
+	// reading FileChanges.
+	ID  string
 	Now Values
 }
