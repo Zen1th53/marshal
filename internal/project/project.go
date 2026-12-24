@@ -89,29 +89,35 @@ func (h *Head) Recent() ([]Recent, error) {
 
 // Put saves a record in one step, in place of the one with the same kind and
 // key. After a crash the old or the new one is there, never a half.
-func (p *Project) Put(r Record) error {
+func (p *Project) Put(r Record) error { return put(p.records, r) }
+
+// Get returns a record, and false when there is none.
+func (p *Project) Get(kind, key string) (Record, bool, error) { return get(p.records, kind, key) }
+
+// List returns the records of a kind, oldest first by their time, then by key.
+// When some cannot be read, the others are returned together with the error.
+func (p *Project) List(kind string) ([]Record, error) { return list(p.records, kind) }
+
+func put(s state.Store, r Record) error {
 	if r.Time.IsZero() {
 		r.Time = time.Now()
 	}
 	r.Time = r.Time.UTC()
-	return p.records.Put(state.Record(r))
+	return s.Put(state.Record(r))
 }
 
-// Get returns a record, and false when there is none.
-func (p *Project) Get(kind, key string) (Record, bool, error) {
-	r, found, err := p.records.Get(kind, key)
+func get(s state.Store, kind, key string) (Record, bool, error) {
+	r, found, err := s.Get(kind, key)
 	return Record(r), found, err
 }
 
-// List returns the records of a kind, oldest first by their time, then by key.
-// When some cannot be read, the others are returned together with the error.
-func (p *Project) List(kind string) ([]Record, error) {
-	found, err := p.records.List(kind)
-	var list []Record
+func list(s state.Store, kind string) ([]Record, error) {
+	found, err := s.List(kind)
+	var all []Record
 	for _, r := range found {
-		list = append(list, Record(r))
+		all = append(all, Record(r))
 	}
-	return list, err
+	return all, err
 }
 
 // Delete removes a record. Removing one that is not there is no error.
@@ -138,14 +144,19 @@ func (p *Project) LastLines(n int) ([]Line, error) {
 
 // projects is the folder that holds one sub-folder per project.
 func (h *Head) projects() (string, error) {
-	dir := h.dir
-	if dir == "" {
-		var err error
-		if dir, err = stateDir(); err != nil {
-			return "", err
-		}
+	dir, err := h.kept()
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(dir, "projects"), nil
+}
+
+// kept is the folder where everything is kept.
+func (h *Head) kept() (string, error) {
+	if h.dir != "" {
+		return h.dir, nil
+	}
+	return stateDir()
 }
 
 // stateDir is a folder of its own beside what earlier versions keep for this
