@@ -70,6 +70,10 @@ type Opening struct {
 	// usual ones; they count before those of the same name. They lead a worker's tools
 	// to caches that it may write. Empty for the other roles.
 	Env []string
+	// Resume is a Key of an earlier session in the same Folder, to go on with it, or
+	// empty. When the engine does not have it any more, the error is a *Failure with
+	// Gone, and nothing else is opened instead.
+	Resume string
 }
 
 // Happening is one thing that happened here.
@@ -122,6 +126,7 @@ type Failure struct {
 	Text   string
 	Button *Button
 	Limit  *Limit // set when a used-up limit is the reason
+	Gone   bool   // the engine does not have the session of Opening.Resume any more
 }
 
 // Limit says that an allowance of the engine's account is used up. The work can go
@@ -154,6 +159,10 @@ type Engine struct {
 	// is not known. It may be nil. It is asked often, from any goroutine, also while the
 	// session is being closed, and must not wait.
 	Mode func(s Session) Mode
+	// Key names a session so that Opening.Resume can go on with it later, also after a
+	// restart, or is empty. It may be nil; then no ended worker can be opened again. It
+	// is asked once a session is open and before it is closed, and must not wait.
+	Key func(s Session) string
 	// Send starts one reply. The stream ends with one Finished or Failed and is
 	// then closed, also after Cancel and when the context ends.
 	Send func(ctx context.Context, s Session, m Message) <-chan Event
@@ -355,6 +364,11 @@ type BuildOrder struct {
 	// NotBefore lets it wait until then, for example until a limit is free again.
 	NotBefore time.Time
 	Then      Then
+	// Talk lets the worker wait for the user's words after each answer, from its start;
+	// see Head.Talk.
+	Talk bool
+
+	same bool // see ReworkOrder.Same
 }
 
 // Then is what follows by itself when a worker has finished well.
@@ -371,6 +385,12 @@ type ReworkOrder struct {
 	Note     string // what the user wants changed; may be empty
 	Findings bool   // give it what the last review and the last check found
 	Solve    bool   // bring in the user's branch and let the worker solve the conflicts
+	// Same goes on in the worker's own session, which knows everything that was said
+	// and done in it, and in its own folder. With Talk the user takes that conversation
+	// over. Where Run.Reopens is false, or the engine does not have the session any
+	// more, a new session gets the report instead, as without Same.
+	Same bool
+	Talk bool // as in BuildOrder
 	// Engine may be another one than before. Left empty, it is the one of the run.
 	Engine    EngineChoice
 	Now       bool
@@ -440,6 +460,7 @@ type Run struct {
 	// worker had brought the two together. Why says it in one sentence as long as the
 	// user has not decided.
 	Dropped []Dropped
+	Reopens bool   // its own session can be opened again; see ReworkOrder.Same
 	Follow  string // one sentence about what was to follow by itself: a review or a merge
 	Brought bool   // no worker made it: the user brought in the branch
 
@@ -448,11 +469,12 @@ type Run struct {
 	Check     *Check // the last run of the tests on it, or nil
 
 	// Only while it runs here:
-	Waits    string    // why it has not started yet, or empty
+	Waits    string    // why it has not started yet or does not go on, or empty
 	Question *Question // what the worker asks the user; the first one when there are several
 	Heard    time.Time // the last sign of life; zero for a run of another Marshal
 	Silent   bool      // longer without a sign of life than Rules.Silent
 	Talk     bool      // it waits for the user's words after each answer; see Head.Talk
+	Paused   bool      // the user has paused it; Waits says so too. See Head.Pause
 }
 
 // CheckState is how the tests ended.

@@ -33,6 +33,7 @@ type kept struct {
 
 	Language language.Language // of the user's order
 	Caches   bool              // its folder has caches that are to go
+	Key      string            // names its session for the engine
 
 	// The user's branch as it was brought into this work, and the commit where the two
 	// had parted; both empty when it never was.
@@ -67,6 +68,7 @@ func (h *Head) Runs() ([]Run, error) {
 		if k.Newer == "" && (k.State == RunFinished || k.State == RunStopped || k.State == RunFailed) {
 			k.Why = strings.TrimSpace(k.Why + " " + droppedWords(k.Dropped, k.Into))
 		}
+		k.Reopens = k.State != Running && k.State != RunAccepted && k.reopens()
 		runs = append(runs, k.Run)
 	}
 	sort.SliceStable(runs, func(a, b int) bool { return runs[a].Started.After(runs[b].Started) })
@@ -93,7 +95,10 @@ func (h *Head) live(r *Run) {
 	r.Mode = h.modeOf(j)
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	r.Waits, r.Heard, r.Silent, r.Talk = j.waits, j.heard, j.silent, j.talk
+	r.Waits, r.Heard, r.Silent, r.Talk, r.Paused = j.waits, j.heard, j.silent, j.talk, j.paused
+	if j.paused {
+		r.Waits = pausedWords
+	}
 	if len(j.asked) > 0 {
 		q := j.asked[0]
 		r.Question = &q

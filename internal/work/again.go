@@ -47,7 +47,7 @@ func (h *Head) newRework(ctx context.Context, o ReworkOrder, chat bool) (*job, e
 		o.Findings, o.Solve = o.Findings || k.AskFindings, o.Solve || k.AskSolve
 		return h.newRework(ctx, o, chat)
 	}
-	order := BuildOrder{Task: k.Task, Engine: o.Engine, Now: o.Now, NotBefore: o.NotBefore, Then: o.Then}
+	order := BuildOrder{Task: k.Task, Engine: o.Engine, Now: o.Now, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, same: o.Same}
 	if k.Branch == "" { // it never started, so there is nothing to go on from
 		return h.newBuild(ctx, order, chat)
 	}

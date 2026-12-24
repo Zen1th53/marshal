@@ -41,7 +41,9 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 		moved := h.moved
 		h.mu.Unlock()
 		why, look := "", again
-		if left := time.Until(o.NotBefore); left > 0 {
+		if j.isPaused() {
+			why = pausedWords
+		} else if left := time.Until(o.NotBefore); left > 0 {
 			why, look = "Waits until "+o.NotBefore.Local().Format("Monday 15:04")+".", min(left, again)
 		} else if !o.Now {
 			why = h.before(o.Task.ID)
@@ -137,7 +139,7 @@ func (h *Head) mind(j *job) (ended func()) {
 			passed := min(now.Sub(last), 10*beat) // a computer that slept has not worked
 			last = now
 			j.mu.Lock()
-			waits := len(j.asked) > 0 || j.idle
+			waits := len(j.asked) > 0 || j.idle || j.paused
 			if waits {
 				j.heard = now
 			} else {
@@ -255,6 +257,7 @@ type Job struct {
 	Started  time.Time
 	Question *Question    // what it asks the user, or nil
 	Mode     Mode         // as Run.Mode
+	Paused   bool         // as Run.Paused
 	With     EngineChoice // who does it, as in an order; a model that is empty is the engine's usual one; empty for "check"
 }
 
@@ -265,7 +268,7 @@ func (h *Head) Jobs() []Job {
 	for _, j := range h.running() {
 		mode := h.modeOf(j)
 		j.mu.Lock()
-		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode, With: j.with}
+		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode, With: j.with, Paused: j.paused}
 		if len(j.asked) > 0 {
 			q := j.asked[0]
 			one.Question = &q

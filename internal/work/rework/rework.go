@@ -46,6 +46,27 @@ func Brief(t Told) string {
 		}
 		say("What the worker before you wrote at the end:\n%s", report)
 	}
+	still(t, say)
+	return b.String()
+}
+
+// Again is what a worker is told whose own session is opened again.
+func Again(t Told) string {
+	var b strings.Builder
+	say := func(format string, args ...any) { fmt.Fprintf(&b, "\n\n"+format, args...) }
+	b.WriteString("Your session is open again, in the same folder. It is on a new Git branch now, which has everything you made until now; stay on it. What you left in no commit was committed for you.")
+	if t.CutOff {
+		say("You were cut off before. Look at how the folder stands.")
+	}
+	still(t, say)
+	if t.Note == "" {
+		say("Go on where you were and bring your task to its end.")
+	}
+	return b.String()
+}
+
+// still says what is wanted now.
+func still(t Told, say func(format string, args ...any)) {
 	if t.Note != "" {
 		say("What the user wants now; this counts more than everything above:\n%s", t.Note)
 	}
@@ -63,7 +84,6 @@ func Brief(t Told) string {
 	if len(t.Missing) > 0 {
 		say("These lines are in the user's branch and are missing in this folder or were rewritten here. Put them back as they were, unless the user's words above say otherwise:\n- %s", strings.Join(t.Missing, "\n- "))
 	}
-	return b.String()
 }
 
 // Meet begins the merge of a commit into the branch that is open in folder, and

@@ -77,14 +77,34 @@ func (w *Workers) Unsaved(ctx context.Context, p Place) bool {
 
 // Start makes a folder with a new branch for the worker with this id.
 func (w *Workers) Start(ctx context.Context, p Place, id, title string) (Folder, error) {
-	branch := "marshal/" + name(title) + id
-	if _, _, code := w.Git(ctx, p.Top, "show-ref", "--verify", "--quiet", "refs/heads/marshal"); code == 0 {
-		// Git cannot have a branch "marshal" and one below it.
-		branch = strings.Replace(branch, "/", "-", 1)
-	}
+	branch := w.branch(ctx, p.Top, id, title)
 	f, err := w.add(ctx, p, id, p.Base, "-b", branch)
 	f.Branch = branch
 	return f, err
+}
+
+// Reuse puts the folder of an ended worker on a new branch for the worker with this id.
+// Nothing may be left there that is in no commit.
+func (w *Workers) Reuse(ctx context.Context, p Place, path, id, title string) (Folder, error) {
+	if status, says, code := w.Git(ctx, path, "status", "--porcelain"); code != 0 || status != "" {
+		return Folder{}, errors.New("The worker's folder cannot be used again: " + reason(says))
+	}
+	branch := w.branch(ctx, p.Top, id, title)
+	if _, says, code := w.Git(ctx, path, "checkout", "--quiet", "-b", branch, p.Base); code != 0 {
+		return Folder{}, errors.New("The worker's folder cannot be used again: " + reason(says))
+	}
+	f := Folder{Path: path, Branch: branch}
+	f.Work = f.In(p.Sub)
+	return f, nil
+}
+
+func (w *Workers) branch(ctx context.Context, top, id, title string) string {
+	branch := "marshal/" + name(title) + id
+	if _, _, code := w.Git(ctx, top, "show-ref", "--verify", "--quiet", "refs/heads/marshal"); code == 0 {
+		// Git cannot have a branch "marshal" and one below it.
+		branch = strings.Replace(branch, "/", "-", 1)
+	}
+	return branch
 }
 
 // Show makes a folder without a branch in which the commit can be read.

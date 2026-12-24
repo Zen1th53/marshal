@@ -9,12 +9,13 @@ import (
 // mailbox holds what the user says to a worker until its session takes it. It is
 // guarded by the lock of its job.
 type mailbox struct {
-	words []said
-	talk  bool          // the session stays open for more words
-	shut  bool          // nothing is taken any more
-	idle  bool          // the worker waits for words
-	poke  chan struct{} // has something when words, or talk, changed
-	hurry chan struct{} // has something when the present answer is to end for the words
+	words  []said
+	talk   bool          // the session stays open for more words
+	shut   bool          // nothing is taken any more
+	idle   bool          // the worker waits for words
+	poke   chan struct{} // has something when words, or talk, changed
+	hurry  chan struct{} // has something when the present answer is to end, for the words or for a pause
+	paused bool          // the user has paused it
 }
 
 type said struct{ id, text, title string }
@@ -75,20 +76,27 @@ func ring(bell chan struct{}) {
 	}
 }
 
-// next is what the user said to the worker while it gave its last answer. more is
-// false when the session can end; then nothing is taken any more.
-func (j *job) next(ctx context.Context, last Event) (words string, more bool) {
+// next is the next message to a worker: what the user said while it gave its last
+// answer, or, after a pause that cut the answer off, that it goes on. more is false when
+// the session can end; then nothing is taken any more.
+func (h *Head) next(ctx context.Context, j *job, last Event, cutOff bool) (message string, more bool) {
 	waiting := false
 	for {
 		j.mu.Lock()
+		j.asked = nil
+		stay := j.talk && last.Kind == Finished && ctx.Err() == nil
+		if j.paused && ctx.Err() == nil && (cutOff || stay || len(j.words) > 0) {
+			j.mu.Unlock()
+			h.rest(ctx, j)
+			continue
+		}
 		all := j.words
-		j.words, j.asked = nil, nil
+		j.words = nil
 		select {
 		case <-j.hurry:
 		default:
 		}
-		stay := j.talk && last.Kind == Finished && ctx.Err() == nil
-		if len(all) == 0 && !stay || ctx.Err() != nil {
+		if len(all) == 0 && !stay && !cutOff || ctx.Err() != nil {
 			j.words, j.shut = all, true
 			j.mu.Unlock()
 			j.shutBox()
@@ -97,7 +105,7 @@ func (j *job) next(ctx context.Context, last Event) (words string, more bool) {
 			}
 			return "", false
 		}
-		j.idle = len(all) == 0
+		j.idle = len(all) == 0 && !cutOff
 		j.mu.Unlock()
 		if len(all) > 0 {
 			if waiting {
@@ -108,7 +116,14 @@ func (j *job) next(ctx context.Context, last Event) (words string, more bool) {
 				j.step(one.id, one.title, ActivityDone)
 				texts = append(texts, one.text)
 			}
-			return strings.Join(texts, "\n\n"), true
+			message = strings.Join(texts, "\n\n")
+			if cutOff {
+				message = "The user interrupts you with this:\n" + message + "\n\nAnswer it, or take it into account. Then go on where you were and bring your task to its end, unless the user has just told you otherwise."
+			}
+			return message, true
+		}
+		if cutOff {
+			return "The user had paused you and lets you go on now. Look at how far you were, go on there and bring your task to its end. If something you did was cut off, look whether it has to be done again.", true
 		}
 		if !waiting {
 			waiting = true
@@ -124,9 +139,12 @@ func (j *job) next(ctx context.Context, last Event) (words string, more bool) {
 // shutBox takes no more words, and says of those that wait that they were not given.
 func (j *job) shutBox() {
 	j.mu.Lock()
-	all := j.words
-	j.words, j.shut, j.idle = nil, true, false
+	all, paused := j.words, j.paused
+	j.words, j.shut, j.idle, j.paused = nil, true, false, false
 	j.mu.Unlock()
+	if paused {
+		j.step("pause", pausedStep, ActivityDone)
+	}
 	for _, one := range all {
 		j.step(one.id, one.title+" (the worker ended before it got this)", ActivityFailed)
 	}
