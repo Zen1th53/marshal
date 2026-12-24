@@ -27,7 +27,7 @@ const (
 )
 
 // known are the models that the tests of Marshal name.
-var known = []string{"gpt-6.2-sol", "gpt-5.6-terra", "gpt-test", "gpt-6.2-astra", "gpt-6-astra", "gpt-5.3-codex-spark", "gpt-4o", "gpt-9", "gpt-6.3-astra", "gpt-6.2-mini", "gpt-6.2",
+var known = []string{"selected", "default-model", "account-model", "gpt-6.2-sol", "gpt-5.6-terra", "gpt-test", "gpt-6.2-astra", "gpt-6-astra", "gpt-5.3-codex-spark", "gpt-4o", "gpt-9", "gpt-6.3-astra", "gpt-6.2-mini", "gpt-6.2",
 	"gpt-6.1-sol", "gpt-x", "gpt-5-mini", "o3-mini", "gpt-6.2-terra", "gpt-6-sol", "gpt-5.3-codex", "gpt-5.1-codex-max", "gpt-5",
 	"claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-4-6", "claude-opus-5-6", "claude-opus-4-5"}
 

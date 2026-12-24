@@ -4,10 +4,12 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app/scriptadapters"
 	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 func TestMain(m *testing.M) {
+	scriptadapters.Use()
 	if os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
 		// A runtime that holds the owner lock starts the provider metadata
 		// check, which runs every provider CLI on PATH (--version, codex

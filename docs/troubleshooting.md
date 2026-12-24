@@ -435,17 +435,18 @@ From 1.1.0 Marshal always draws the Marshal chat itself, on the left of the Boar
 
 If the project has an `.agents/hooks.json` of its own, Antigravity cannot be the Marshal there: Marshal needs that file for its own rules and never changes yours. Choose Claude Code or Codex with **Ctrl+K → Change the Marshal**, or type `/marshal model claude` or `/marshal model codex`. Antigravity workers and reviews keep working. In the governed edition Antigravity can be chosen as the Marshal, but its chat does not start yet (Marshal says that Antigravity cannot be the Marshal in the governed edition yet), even after `/harness verify-native agy` says it is ready. Choose Claude Code there. For any other reason, the message in the chat says what is missing, such as the sign-in or a check.
 
-## A Conversation "Is Running on Marshal's Own Connection"
+## Claude Code or Codex "Did Not Start"
 
-A conversation with Claude Code or Codex was to run over its [ACP adapter](providers.md#acp-adapters), and could not. It works all the same. The line in the conversation gives the reason:
+Marshal runs Claude Code and Codex over their [ACP adapters](providers.md#acp-adapters), and nothing else takes the place of an adapter that cannot start. The message gives the reason, and work that waits for it is kept:
 
-- **The adapter could not be downloaded.** Press **Try again** on the card once the network or npm works. Your next new conversation uses the adapter.
-- **Your own Claude Code or Codex settings have a mistake.** The line names the file or folder when the provider's message does. Correct it and open a new conversation, or press **Try again** first.
 - **The adapter needs Node.js 22 or newer.** See [Node.js for the ACP adapters](installation.md#nodejs-for-the-acp-adapters).
+- **The adapter could not be downloaded.** Press **Try again** on the card once the network or npm works. Only the first use needs the network.
 - **The adapter needs a newer Claude Code or Codex.** Update that program.
-- **Something cannot be used over the ACP adapter.** The line names the launch option or the setting. In the governed edition, Codex needs `approval_policy = "on-request"` and a `sandbox_mode` in your own Codex configuration.
+- **You are not signed in.** Sign in to the provider from the same screen, then send the message again.
+- **Your own Claude Code or Codex settings have a mistake.** The line names the file or folder when the provider's message does. Correct it and press **Try again**.
+- **Something cannot be used over the ACP adapter.** The line names the launch option or the setting. Take it out of your own configuration, or choose another Marshal.
 
-To stop trying, turn `claude-adapter` or `codex-adapter` off in Settings.
+In the governed edition the conversation runs on Marshal's own connection instead, and the line gives the same reasons. There Codex needs `approval_policy = "on-request"` and a `sandbox_mode` in your own Codex configuration for the adapter.
 
 ## "Did This Message Arrive?"
 
