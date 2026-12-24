@@ -187,7 +187,7 @@ func (h *Head) ResetAll() error {
 }
 
 // Values returns what counts now. With an error, what could not be read has its
-// default.
+// default, except FileChanges, which is then "ask".
 func (h *Head) Values() (Values, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
