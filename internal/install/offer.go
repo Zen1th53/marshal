@@ -37,6 +37,8 @@ type Check struct {
 	// of them is enough: one check for each engine, every one with its own Button.
 	// Show these in place of the check itself. Button is then that of the first.
 	Ways []Check
+	// CanWait says that Marshal works without it, so nothing has to stop for it.
+	CanWait bool
 }
 
 // Update is the answer to "is there a newer Marshal".
@@ -110,7 +112,7 @@ func (h *Head) Connect(n Needs) {
 		n.Program = os.Executable
 	}
 	v := h.Version()
-	h.engines = n.Engines
+	h.engines, h.engine, h.identity = n.Engines, n.LookAtEngine, n.GitIdentity
 	h.updater = &update.Updater{Current: v.Number, API: n.Releases.API, Pages: n.Releases.Pages, Program: n.Program, Wanted: n.LookForUpdates}
 	h.reporter = &report.Reporter{
 		Version: v.Number, Commit: v.Commit, Date: v.Date,
@@ -140,13 +142,16 @@ func (h *Head) FirstUse(ctx context.Context, folder string) []Check {
 		}
 		checks = append(checks, setup.Engines(all))
 	}
+	if h.identity != nil && checks[0].Ready { // without Git its own check comes first
+		checks = append(checks, setup.Identity(h.identity(ctx)))
+	}
 	return toChecks(checks)
 }
 
 func toChecks(checks []setup.Check) []Check {
 	var out []Check
 	for i, c := range checks {
-		out = append(out, Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence, Ways: toChecks(c.Ways)})
+		out = append(out, Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence, Ways: toChecks(c.Ways), CanWait: c.CanWait})
 		if c.Label != "" {
 			out[i].Button = &Button{Label: c.Label, Web: c.Web, Step: Step(c.Step)}
 		}

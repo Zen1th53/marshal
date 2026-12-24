@@ -1,0 +1,5 @@
+{
+  "address": "install/inventory",
+  "does": "Lists the system and the programs that Marshal uses, with their versions.",
+  "children": []
+}

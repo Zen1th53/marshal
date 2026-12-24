@@ -17,6 +17,8 @@ var nodes embed.FS
 // Head is the head of this branch.
 type Head struct {
 	engines  func(context.Context) []Engine
+	engine   func(ctx context.Context, id string) (Engine, error)
+	identity func(context.Context) (name, email string)
 	updater  *update.Updater
 	reporter *report.Reporter
 }
