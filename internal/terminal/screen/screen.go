@@ -13,7 +13,8 @@ const (
 	textMost   = 100
 	pageMost   = 64
 	wideMost   = 110
-	fieldMost  = 5 // rows
+	fieldMost  = 5  // rows
+	askedMost  = 12 // rows of an open question before the rest is folded
 	topRows    = 2
 	leastBody  = 3
 	leastTotal = 10
@@ -100,6 +101,7 @@ func (s *Screen) Paint(v View) Frame {
 	bodyEnd := s.paintBox(c, v, &f)
 	s.paintBody(c, v, topRows, bodyEnd)
 	if v.Page != nil {
+		c.Fade(1, bodyEnd) // what lies behind the page is not for reading now
 		paintPage(c, *v.Page, bodyEnd, &f)
 		if v.Writing.Stop.ID != "" { // nothing may lie over Stop
 			paintSend(c, v)
@@ -151,6 +153,8 @@ func paintStatus(c *canvas.Canvas, v View) {
 			}
 			room -= canvas.Width(text) + 3
 			style = canvas.Dim
+		} else if p.Calm {
+			style = canvas.Good
 		}
 		if text == "" {
 			continue
@@ -201,7 +205,7 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 	if v.Notice != "" {
 		c.Put(1, top, " "+canvas.Cut(v.Notice, v.Cols-4)+" ", canvas.Accent, "")
 	} else {
-		c.Put(1, top, " Message ", canvas.Dim, Box)
+		c.Put(1, top, " "+canvas.Cut(w.Label, v.Cols-4)+" ", canvas.Dim, Box)
 	}
 	for i, row := range fileRows {
 		x := 1
@@ -213,6 +217,9 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 	c.Clear(0, y, v.Cols, height, Box)
 	for i := range height {
 		c.Put(boxLeft, y+i, w.Rows[first+i], canvas.Plain, Box)
+	}
+	if len(w.Rows) == 1 && w.Rows[0] == "" {
+		c.Put(boxLeft, y, canvas.Cut(w.Hint, BoxWidth(v.Cols)), canvas.Dim, Box)
 	}
 	last := y + height - 1
 	c.Clear(0, last, boxLeft, 1, "")

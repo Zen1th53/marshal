@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
@@ -58,6 +59,9 @@ func (w *window) openSettings() {
 		var rows []row
 		changed := false
 		for _, g := range groups {
+			if len(rows) > 0 {
+				rows = append(rows, gap())
+			}
 			rows = append(rows, title(g.Heading))
 			for _, s := range g.Settings {
 				changed = changed || !s.Default
@@ -66,7 +70,7 @@ func (w *window) openSettings() {
 					rows = append(rows, words(s.Note, screen.Wrong, 2, width)...)
 					continue
 				}
-				rows = append(rows, item(s.Title, s.Words, func() {
+				rows = append(rows, item(s.Title, s.now(), func() {
 					if open == s.ID {
 						open = ""
 					} else {
@@ -90,6 +94,20 @@ func (w *window) openSettings() {
 		return
 	}
 	list()
+}
+
+// now is the present value in a few words. A list of what is shown has no room.
+func (s Setting) now() string {
+	if s.Kind != SettingItems || len(s.Items) == 0 {
+		return s.Words
+	}
+	on := 0
+	for _, i := range s.Items {
+		if i.On {
+			on++
+		}
+	}
+	return fmt.Sprintf("%d of %d", on, len(s.Items))
 }
 
 // other is the option a click on an on-off setting takes. One that needs more

@@ -52,6 +52,9 @@ func (w *window) openFunctions() {
 				r.Off, r.do = true, nil
 				does = f.Why
 			}
+			if len(rows) > 0 {
+				rows = append(rows, gap())
+			}
 			rows = append(append(rows, r), words(does, screen.Quiet, 2, width)...)
 			if b := f.Prepare; !f.Ready && b != nil && n.Prepare != nil {
 				r := push(b.Button, prepare)
@@ -60,7 +63,7 @@ func (w *window) openFunctions() {
 			}
 		}
 		if len(w.jobs) > 0 {
-			rows = append(rows, title("Since this start"))
+			rows = append(rows, gap(), title("Since this start"))
 			for i := len(w.jobs) - 1; i >= 0; i-- {
 				k := w.jobs[i]
 				state := "ended"
@@ -168,7 +171,7 @@ func (w *window) openBuild() {
 				rows = append(rows, push("Change the tasks", w.openTasks))
 			}
 			if len(tasks) > 0 {
-				rows = append(rows, title("Or one of the tasks"))
+				rows = append(rows, gap(), title("Or one of the tasks"))
 			}
 			for _, t := range tasks {
 				name := t.Title
@@ -267,7 +270,8 @@ func (w *window) jobEnded(k *talk, t *turn) {
 // calls is the button in the top line for what goes on out of sight: a question
 // first, else the jobs at work.
 func (w *window) calls() screen.Button {
-	if w.at != w.main && w.main.asking() != nil && w.main.turn != nil {
+	covered := w.at != w.main || w.page != nil && w.page.written()
+	if covered && w.main.turn != nil && w.main.asking() != nil {
 		return screen.Button{ID: numbered(pressJob, backToMain), Label: "Marshal asks"}
 	}
 	at, running := 0, 0
@@ -281,8 +285,15 @@ func (w *window) calls() screen.Button {
 		at = i
 		running++
 	}
+	o, more := w.elsewhere()
+	if o.asks {
+		return screen.Button{ID: elsewhereID, Label: "A question waits"}
+	}
 	switch running {
 	case 0:
+		if more {
+			return screen.Button{ID: elsewhereID, Label: "At work in another conversation"}
+		}
 		return screen.Button{}
 	case 1:
 		return screen.Button{ID: numbered(openJob, at), Label: "1 at work"}

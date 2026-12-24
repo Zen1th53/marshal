@@ -38,6 +38,17 @@ type Needs struct {
 	// comes through Head.Progress is then shown only for the list of engines.
 	ProgressInReply bool
 
+	// News tells what goes on in the conversations, whichever window began it:
+	// first one ReplyBegan (or ReplyAsks) for each reply that is coming now, then
+	// each change, until ctx ends. With it a reply of another window is shown
+	// without opening its conversation again, and a question that waits in another
+	// conversation gets a button. When the stream closes earlier it is asked for
+	// again. It may be nil.
+	News func(ctx context.Context) <-chan News
+	// Notices are sentences of Marshal that belong to no reply. They are asked for
+	// once, at the start, and shown on a card until a click. It may be nil.
+	Notices func(ctx context.Context) []string
+
 	// Conversations lists the newest first; find is "" for all of them.
 	Conversations func(ctx context.Context, find string) ([]Conversation, error)
 	// OpenConversation returns what was said in a conversation. The messages after
@@ -73,6 +84,22 @@ type Needs struct {
 	Work     Work
 	Memory   Memory
 	Install  Install
+}
+
+// NewsKind is what has happened in a conversation.
+type NewsKind int
+
+const (
+	ReplyBegan  NewsKind = iota + 1 // a message was sent, its reply is coming
+	ReplyAsks                       // a question waits for the user
+	ReplyGoesOn                     // no question waits there any more
+	ReplyEnded                      // the reply is finished, failed or stopped, and saved
+)
+
+// News is one thing that has happened in a conversation.
+type News struct {
+	Conversation string
+	Kind         NewsKind
 }
 
 // Message is what the user sends and where it goes.

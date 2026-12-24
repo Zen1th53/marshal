@@ -177,12 +177,15 @@ func Cut(text string, width int) string {
 
 // Wrap breaks text into rows of a width, between words where it can. Spaces at
 // the beginning of a line stay, for code and lists.
-func Wrap(text string, width int) []string {
-	width = max(width, 2)
+func Wrap(text string, width int) []string { return WrapHanging(text, width, 0) }
+
+// WrapHanging is Wrap with less room, by hang, for every row after the first one
+// of a line.
+func WrapHanging(text string, width, hang int) []string {
 	var rows []string
 	for _, line := range strings.Split(Clean(text), "\n") {
-		for {
-			row, rest := breakLine(line, width)
+		for room := width; ; room = width - hang {
+			row, rest := breakLine(line, max(room, 2))
 			rows = append(rows, row)
 			if rest == "" {
 				break
@@ -279,6 +282,13 @@ func escapeLength(s string) int {
 		return len(s)
 	}
 	return 1
+}
+
+// Fade makes everything on the rows from one to before another quiet.
+func (c *Canvas) Fade(from, to int) {
+	for i := from * c.Cols; i < min(to*c.Cols, len(c.cells)); i++ {
+		c.cells[i].style = Dim
+	}
 }
 
 // Reclick makes a click on width cells of a row mean click, whatever is painted.

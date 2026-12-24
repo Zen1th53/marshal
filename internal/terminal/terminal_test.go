@@ -270,7 +270,7 @@ func TestFirstPath(t *testing.T) {
 	if a := <-w.answers; a != [2]string{"q7", "y"} {
 		t.Fatalf("answered %q", a)
 	}
-	s.sees("│ ✓ Yes, write it")
+	s.sees("  ✓ Yes, write it")
 
 	w.stream <- Event{Kind: Finished, Facts: Facts{"Engine One", "Large", 1240, 86, 3200 * time.Millisecond}}
 	close(w.stream)
@@ -537,7 +537,7 @@ func TestMessageSaysWhereItGoes(t *testing.T) {
 
 	s.pass(time.Second)
 	s.click("[ New conversation ]")
-	s.sees("A new conversation in garden")
+	s.sees("in garden")
 	w.stream = make(chan Event)
 	s.sent(s.say(w, "third"), "", "one", "large", "l")
 	close(w.stream)

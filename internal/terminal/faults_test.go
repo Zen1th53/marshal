@@ -168,7 +168,7 @@ func TestFollowAndPieces(t *testing.T) {
 	s.sees("Now")
 	text := s.glass.text()
 	at := 0
-	for _, want := range []string{"First words.", "– Change two.txt", "May I?", "✓ No, leave it", "Last words.", "▌ Now"} {
+	for _, want := range []string{"First words.", "– Change two.txt", "May I?", "→ No, leave it", "Last words.", "▌ Now"} {
 		i := strings.Index(text[at:], want)
 		if i < 0 {
 			t.Fatalf("%q is not there or not in its place:\n%s", want, text)

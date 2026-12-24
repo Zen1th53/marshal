@@ -27,7 +27,9 @@ const (
 	pressCard        = "card."   // of the card under the conversation
 	pressRow         = "row."    // of a sheet
 	openJob          = "job."
-	pressJob         = "work." // a button under a job
+	pressJob         = "work."   // a button under a job
+	showWhole        = "whole."  // all rows of a long question
+	elsewhereID      = "other.0" // the conversation that wants a look
 )
 
 func numbered(what string, i int) string { return what + strconv.Itoa(i) }
@@ -208,9 +210,10 @@ func (w *window) change(failed string, work func() (func(), error)) {
 			w.busy = false
 			if err != nil {
 				w.notice = failed
-				return
+			} else {
+				done()
 			}
-			done()
+			w.catchUp()
 		}
 	})
 }
@@ -219,48 +222,32 @@ func (w *window) change(failed string, work func() (func(), error)) {
 // followed from its beginning.
 func (w *window) open(id string) { w.openFollowing(id, w.needs.Follow) }
 
-func (w *window) openFollowing(id string, follow func(context.Context, string) (<-chan Event, bool)) {
+func (w *window) openFollowing(id string, follow follower) {
 	w.change("This conversation could not be opened.", func() (func(), error) {
-		past, err := w.needs.OpenConversation(w.ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		running := func(p Past) bool { return p.Running }
-		i := slices.IndexFunc(past, running)
-		if i < 0 {
-			return func() { w.show(id, past) }, nil
-		}
-		if follow == nil {
-			return func() {
-				w.show(id, past)
-				w.add(w.main, screen.Entry{Kind: screen.Facts, Text: "The reply to this is still coming, in another window."})
-			}, nil
-		}
-		ctx, cancel := context.WithCancel(w.ctx)
-		events, ok := follow(ctx, id)
-		if !ok { // it has ended in between
-			cancel()
-			past, err = w.needs.OpenConversation(w.ctx, id)
-			return func() { w.show(id, past) }, err
-		}
+		s, err := w.stands(id, follow, false)
 		return func() {
-			w.show(id, past)
-			w.begin(w.main, &turn{cancel: cancel, followed: true, since: past[i].At}, func() <-chan Event { return events })
-		}, nil
+			w.show(id, s.past)
+			w.goOn(s)
+		}, err
 	})
 }
 
 // show puts an earlier conversation on the screen, or a new one, whose id is "".
 func (w *window) show(conversation string, past []Past) {
+	w.full = ""
+	w.lend(past)
+	w.put(conversation, past)
+	w.look(w.main)
+}
+
+// put makes the rows of the conversation anew.
+func (w *window) put(conversation string, past []Past) {
 	if t := w.main.turn; t != nil { // only one that was followed can be left
 		t.left = true
 		t.cancel()
 	}
 	k := w.main
 	*k = talk{conversation: conversation}
-	w.full = ""
-	w.lend(past)
-	w.look(k)
 	w.moved = w.now()
 	for _, m := range past {
 		at := w.clock(m.At)
@@ -294,7 +281,7 @@ func (w *window) show(conversation string, past []Past) {
 				w.add(k, screen.Entry{Kind: screen.Reply, Text: p.Text})
 			}
 		}
-		w.sayFacts(k, m.Facts)
+		w.sayFacts(k, m.Facts, m.Stopped)
 		if m.Failure != "" && t.no {
 			w.add(k, screen.Entry{Kind: screen.Reply, Text: m.Failure})
 		} else if m.Failure != "" {
@@ -303,7 +290,7 @@ func (w *window) show(conversation string, past []Past) {
 		for _, n := range m.Notes {
 			w.add(k, screen.Entry{Kind: screen.Facts, Text: n})
 		}
-		if m.Stopped {
+		if m.Stopped && !slices.ContainsFunc(k.entries[first:], stoppedFacts) {
 			w.add(k, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
 		}
 		if first < len(k.entries) { // only the first piece carries the time
@@ -337,9 +324,10 @@ type picked struct {
 // askedBefore shows a question of an earlier reply, with its answer. The step
 // before it that a no has ended is not shown as failed.
 func (w *window) askedBefore(k *talk, t *turn, q PastQuestion, first int) {
-	w.add(k, screen.Entry{Kind: screen.Question, Text: q.Text, Answer: cmp.Or(strings.TrimSpace(q.Answer), "Not answered")})
-	t.no = q.No
-	if !q.No {
+	answer := strings.TrimSpace(q.Answer)
+	t.no = q.No || QuestionChoice{Label: answer}.saysNo()
+	w.add(k, screen.Entry{Kind: screen.Question, Text: q.Text, Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
+	if !t.no {
 		return
 	}
 	for i := len(k.entries) - 2; i >= first && k.entries[i].Kind != screen.Question; i-- {
@@ -390,6 +378,14 @@ func (w *window) actOn(id string) {
 		}
 	case pressJob:
 		w.pressOnJob(i)
+	case showWhole:
+		if e := w.at.entry(i); e != nil {
+			e.Whole = true
+			e.Rev++
+			w.moved = w.now()
+		}
+	case "other.":
+		w.openElsewhere()
 	case pickFile:
 		w.pick(i)
 	case chooseModel:
@@ -635,12 +631,17 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 			if strings.TrimSpace(title) == "" {
 				title = "Untitled"
 			}
-			row(numbered(openConversation, i), title, strings.TrimSpace(c.Note+"  "+w.clock(c.At)))
+			note := cmp.Or(w.noteOf(c.ID), c.Note)
+			row(numbered(openConversation, i), title, strings.TrimSpace(note+"  "+w.clock(c.At)))
+			v.Rows[len(v.Rows)-1].Mark = c.ID != "" && c.ID == w.main.conversation
 		}
 	case enginesPage:
 		v.Title, none = "Model and effort", "No engine is ready."
 		engine, model, present := w.chosen()
 		for i, e := range w.engines {
+			if i > 0 {
+				v.Rows = append(v.Rows, screen.Row{Words: true})
+			}
 			v.Rows = append(v.Rows, screen.Row{Button: screen.Button{Label: e.Name}, Head: true})
 			for j, m := range e.Models {
 				row(numbered(numbered(chooseModel, i)+".", j), m.Name, "")
@@ -648,7 +649,7 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 			}
 		}
 		if len(model.efforts()) > 0 {
-			v.Rows = append(v.Rows, screen.Row{Button: screen.Button{Label: "Effort"}, Head: true})
+			v.Rows = append(v.Rows, screen.Row{Words: true}, screen.Row{Button: screen.Button{Label: "Effort"}, Head: true})
 			for i, effort := range model.efforts() {
 				row(numbered(chooseEffort, i), effort.Name, "")
 				v.Rows[len(v.Rows)-1].Mark = effort == present

@@ -56,6 +56,11 @@ type window struct {
 	style        Look
 	styled       bool // the settings have told the look
 
+	others   []other // the conversations in which a reply is coming
+	behind   bool    // the conversation on the screen may lack something
+	catching bool    // that is being looked up
+
+	notices []string // sentences of Marshal the user has not seen yet
 	crash   *CrashQuestion
 	checks  []Check // what is missing for the first use
 	waiting []Candidate
@@ -87,6 +92,8 @@ func (w *window) run(ctx context.Context) {
 	w.refresh()
 	w.loadEngines()
 	w.followLook()
+	w.followNews()
+	w.askNotices()
 	w.askLimits()
 	w.askFirstUse()
 	w.askCrashed()
@@ -472,9 +479,10 @@ func (w *window) paint() {
 		Moving:  w.moving(),
 	}
 	v.Status.Parts = w.status()
-	v.Greeting = []string{"A new conversation"} // at once, so that nothing below it moves later
+	// Its rows are there at once, so that nothing below them moves later.
+	v.Greeting = []string{"A new conversation", "", "", "Write below what you want done, or begin here:"}
 	if w.project.Folder != "" {
-		v.Greeting[0] += " in " + w.project.Folder
+		v.Greeting[1] = "in " + w.project.Folder
 	}
 	switch {
 	case w.at != w.main:
@@ -490,7 +498,11 @@ func (w *window) paint() {
 		v.Status.Web = button(actions.Web)
 	}
 	lines := w.draft.Lines(screen.BoxWidth(w.cols))
-	v.Writing = screen.Writing{Rows: lines.Rows, Row: lines.Row, Col: lines.Col, Ready: w.ready()}
+	v.Writing = screen.Writing{Rows: lines.Rows, Row: lines.Row, Col: lines.Col, Ready: w.ready(),
+		Label: "Message", Hint: "Write to the Marshal"}
+	if w.at != w.main {
+		v.Writing.Label = "Message to the conversation"
+	}
 	for i, file := range w.files {
 		v.Writing.Files = append(v.Writing.Files, screen.Button{ID: numbered(removeFile, i), Label: file.Name})
 	}
@@ -539,7 +551,7 @@ func (w *window) status() []screen.Part {
 			text = w.now().Local().Format("15:04")
 		}
 		if text != "" {
-			parts = append(parts, screen.Part{Text: text, Main: item == "turn"})
+			parts = append(parts, screen.Part{Text: text, Main: item == "turn", Calm: item == "turn" && text == "Ready"})
 		}
 	}
 	return parts

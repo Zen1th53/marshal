@@ -57,6 +57,9 @@ type Entry struct {
 	State    StepState
 	Choices  []Button // of an open question; of trouble the one that helps
 	Answer   string   // of a closed one
+	No       bool     // the answer said no, or there was none
+	Whole    bool     // all rows of an open question, however many
+	All      Button   // the click that sets Whole
 }
 
 // Moving is the line that moves while the engine is at work.
@@ -74,6 +77,8 @@ type Writing struct {
 	Files    []Button // a click takes the file out again
 	Stop     Button   // stands in the place of Send while it has an ID
 	Ready    bool     // there is something to send
+	Label    string   // over the box
+	Hint     string   // in the box while it is empty
 }
 
 // Status is the last line.
@@ -86,6 +91,7 @@ type Status struct {
 type Part struct {
 	Text string
 	Main bool // it stands out, and it is cut last when there is no room
+	Calm bool // with Main: nothing is going on
 }
 
 // Tone is how a row of plain words looks.

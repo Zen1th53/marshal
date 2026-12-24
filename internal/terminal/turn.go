@@ -13,7 +13,16 @@ import (
 )
 
 // stoppedWord stands under a reply that was stopped.
-const stoppedWord = "Stopped"
+const (
+	stoppedWord = "Stopped"
+	between     = " · "
+)
+
+// stoppedFacts reports whether a line of facts says already that the reply was
+// stopped.
+func stoppedFacts(e screen.Entry) bool {
+	return e.Kind == screen.Facts && strings.HasPrefix(e.Text, stoppedWord)
+}
 
 // talk is what is said in one place: in the conversation, or in one job of the
 // functions. The window shows one at a time.
@@ -26,6 +35,7 @@ type talk struct {
 	trouble      bool           // the last reply failed
 	progress     string         // what is being done before the reply can begin
 	job          *job           // nil for the conversation
+	last         Message        // the last one that was sent here
 }
 
 // turn is a reply that is coming.
@@ -84,6 +94,7 @@ func (w *window) send() {
 		entry.Files = append(entry.Files, f.Name)
 	}
 	w.add(k, entry)
+	k.last = m
 	w.draft.Set("")
 	w.files, w.page = nil, nil
 	w.look(k)
@@ -251,7 +262,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		}
 	case Finished:
 		t.ended, t.halted = true, e.Stopped
-		w.sayFacts(k, e.Facts)
+		w.sayFacts(k, e.Facts, t.stopped || t.halted)
 	case Failed:
 		t.ended = true
 		switch {
@@ -267,6 +278,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 
 // step shows a step, or how a step that was begun has ended.
 func (w *window) step(k *talk, t *turn, title string, state screen.StepState) {
+	title = stepWords(title)
 	if state != screen.Started {
 		for i := len(k.entries) - 1; i >= 0 && k.entries[i].Kind != screen.You; i-- {
 			if s := &k.entries[i]; s.Kind == screen.Step && s.State == screen.Started && s.Text == title {
@@ -293,6 +305,7 @@ func (w *window) question(k *talk, t *turn, e Event) {
 	at := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.id == e.QuestionID })
 	if at < 0 {
 		card := w.say(k, screen.Entry{Kind: screen.Question, Text: e.Text})
+		card.All.ID = numbered(showWhole, card.Key)
 		for i, c := range e.Choices {
 			card.Choices = append(card.Choices, screen.Button{ID: numbered(answer+strconv.Itoa(card.Key)+".", i), Label: c.Label})
 		}
@@ -318,7 +331,7 @@ func (w *window) reopen(k *talk, t *turn, key int) {
 		return
 	}
 	w.notice = "Your answer did not arrive. The question is open again."
-	card.Answer = ""
+	card.Answer, card.No = "", false
 	card.Rev++
 	t.no, t.refused, w.moved = false, nil, w.now()
 }
@@ -340,6 +353,7 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given string) {
 	if !q.choices[choice].saysNo() {
 		return
 	}
+	card.No = true
 	t.no, t.refused = true, map[int]bool{}
 	for _, e := range k.entries {
 		if e.Kind == screen.Step && e.State == screen.Started {
@@ -357,10 +371,13 @@ func (k *talk) entry(key int) *screen.Entry {
 	return nil
 }
 
-func (w *window) sayFacts(k *talk, f Facts) {
+func (w *window) sayFacts(k *talk, f Facts, stopped bool) {
 	text := w.factsLine(f)
 	if text == "" {
 		return
+	}
+	if stopped {
+		text = stoppedWord + between + text
 	}
 	e := w.say(k, screen.Entry{Kind: screen.Facts, Text: text})
 	if k.facts == nil {
@@ -409,14 +426,16 @@ func (w *window) end(k *talk, t *turn) {
 	}
 	lost := t.followed && !t.ended && !t.stopped
 	if t.stopped || t.halted {
-		w.say(k, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
+		if last := len(k.entries) - 1; last < 0 || !stoppedFacts(k.entries[last]) {
+			w.say(k, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
+		}
 	} else if !t.ended && !lost {
 		w.fail(k, "", nil)
 	}
 	k.progress = ""
 	for i := range k.entries {
 		if e := &k.entries[i]; e.Kind == screen.Question && e.Answer == "" {
-			e.Answer = "Not answered"
+			e.Answer, e.No = "Not answered", true
 			e.Rev++
 		}
 	}
@@ -432,6 +451,7 @@ func (w *window) end(k *talk, t *turn) {
 	if lost && k == w.main { // the end was missed: it is saved by now
 		w.openFollowing(k.conversation, nil)
 	}
+	w.catchUp()
 }
 
 // asking returns the card of a question that is still open, or nil.
@@ -519,7 +539,7 @@ func (w *window) factsLine(f Facts) string {
 	case f.Took > 0:
 		parts = append(parts, fmt.Sprintf("%.1f s", f.Took.Seconds()))
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, between)
 }
 
 func grouped(n int) string {

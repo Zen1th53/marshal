@@ -132,7 +132,7 @@ func (w *window) openRun(id string, back func()) {
 			}
 		}
 		if v := r.Review; v != nil {
-			rows = append(rows, title("The review"))
+			rows = append(rows, gap(), title("The review"))
 			if len(v.Findings) == 0 {
 				rows = append(rows, words("Nothing is wrong.", screen.Fine, 0, width)...)
 			}
@@ -142,7 +142,7 @@ func (w *window) openRun(id string, back func()) {
 			}
 		}
 		if strings.TrimSpace(r.Report) != "" {
-			rows = append(rows, title("What the worker wrote"))
+			rows = append(rows, gap(), title("What the worker wrote"))
 			rows = append(rows, words(screen.Words(r.Report), screen.Normal, 0, width)...)
 		}
 		return rows

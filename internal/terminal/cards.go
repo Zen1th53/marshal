@@ -3,6 +3,7 @@ package terminal
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
@@ -41,6 +42,13 @@ func (w *window) note() *note {
 		return nil
 	}
 	switch {
+	case len(w.notices) > 0:
+		n := &note{entry: screen.Entry{Kind: screen.Question, Title: "Good to know", Text: w.notices[0]}}
+		if more := len(w.notices); more > 1 {
+			n.entry.Title += " · 1 of " + strconv.Itoa(more)
+		}
+		n.button("All right", func() { w.notices = w.notices[1:] })
+		return n
 	case w.crash != nil:
 		return w.crashNote(*w.crash)
 	case len(w.checks) > 0 && len(w.main.entries) == 0:
@@ -49,6 +57,21 @@ func (w *window) note() *note {
 		return w.memoryNote(w.waiting)
 	}
 	return nil
+}
+
+// askNotices asks what Marshal has to say that belongs to no reply.
+func (w *window) askNotices() {
+	if w.needs.Notices == nil {
+		return
+	}
+	w.later(func() func() {
+		all := slices.DeleteFunc(slices.Clone(w.needs.Notices(w.ctx)), func(s string) bool { return strings.TrimSpace(s) == "" })
+		return func() {
+			if w.notices = all; len(all) > 0 {
+				w.moved = w.now()
+			}
+		}
+	})
 }
 
 func (w *window) memoryNote(waiting []Candidate) *note {

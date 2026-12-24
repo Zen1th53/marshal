@@ -25,6 +25,10 @@ func paintPage(c *canvas.Canvas, p Page, bottom int, f *Frame) {
 	x, y := c.Cols-width-1, 1
 	inner := width - 4
 	fixed := 3 // the two borders and the line with the title
+	airy := c.Rows >= 24
+	if airy {
+		fixed++ // a line under the title
+	}
 	if p.Find {
 		fixed++
 	}
@@ -61,13 +65,14 @@ func paintPage(c *canvas.Canvas, p Page, bottom int, f *Frame) {
 	for row := 1; row < c.Rows; row++ {
 		c.Reclick(0, row, c.Cols, Close)
 	}
+	c.Clear(x-1, y+1, 1, height-1, Close) // a little air beside the words behind it
 	c.Clear(x, y, width, height, inside)
-	c.Put(x, y, "┌"+strings.Repeat("─", width-2)+"┐", canvas.Accent, "")
+	c.Put(x, y, "┌"+strings.Repeat("─", width-2)+"┐", canvas.Dim, "")
 	for row := y + 1; row < y+height-1; row++ {
-		c.Put(x, row, "│", canvas.Accent, "")
-		c.Put(x+width-1, row, "│", canvas.Accent, "")
+		c.Put(x, row, "│", canvas.Dim, "")
+		c.Put(x+width-1, row, "│", canvas.Dim, "")
 	}
-	c.Put(x, y+height-1, "└"+strings.Repeat("─", width-2)+"┘", canvas.Accent, "")
+	c.Put(x, y+height-1, "└"+strings.Repeat("─", width-2)+"┘", canvas.Dim, "")
 
 	y++
 	end := x + width - 2
@@ -75,6 +80,10 @@ func paintPage(c *canvas.Canvas, p Page, bottom int, f *Frame) {
 	c.Put(end-9, y, "[ Close ]", canvas.Press, Close)
 	if p.Back {
 		c.Put(end-19, y, "[ Back ]", canvas.Press, Back)
+	}
+	if airy {
+		y++
+		c.Put(x, y, "├"+strings.Repeat("─", width-2)+"┤", canvas.Dim, "")
 	}
 	f.CursorX = -1
 	if p.Find {
@@ -148,7 +157,7 @@ func paintRow(c *canvas.Canvas, r Row, x, y, width int) {
 		c.Put(x+indent, y, "[ "+canvas.Cut(r.Label, width-indent-4)+" ]", canvas.Press, id)
 		return
 	case r.Head:
-		style, id, lead = canvas.Strong, "", ""
+		style, id, lead = canvas.Accent, "", ""
 	case r.Off:
 		style, id = canvas.Dim, ""
 	}
