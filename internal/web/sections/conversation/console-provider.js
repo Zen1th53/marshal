@@ -713,8 +713,9 @@ function createConsoleProvider(composer, board, sent) {
     el.className = "cp-value cp-new";
   }
 
+  // Marshal gives the one figure of every place. Without it the same is worked
+  // out here: rounded down, and at least 1 once something is in it.
   let statusPct = null;
-  // The figure of the status line is the one figure; this is it, worked out here.
   function contextPercent() {
     const c = facts?.context;
     return Number.isFinite(c?.used) && c.used >= 0 && c.size > 0 ? Math.min(100, c.used ? Math.max(1, Math.floor(100 * c.used / c.size)) : 0) : null;

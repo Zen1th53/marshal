@@ -121,6 +121,7 @@ func TestSectionsWithoutNeeds(t *testing.T) {
 }
 
 func TestNewConversationStartsAsSet(t *testing.T) {
+	t.Parallel()
 	o := newOutside()
 	needs := o.needs()
 	var mu sync.Mutex
@@ -157,6 +158,7 @@ func TestNewConversationStartsAsSet(t *testing.T) {
 }
 
 func TestFollowsARunningReply(t *testing.T) {
+	t.Parallel()
 	o := newOutside()
 	needs := o.needs()
 	needs.Open = func(string) ([]web.Turn, error) {
@@ -307,6 +309,7 @@ func TestWork(t *testing.T) {
 }
 
 func TestMap(t *testing.T) {
+	t.Parallel()
 	needs := newOutside().needs()
 	sent := make(chan web.Message, 1)
 	needs.Send = func(_ context.Context, m web.Message) <-chan web.Event {

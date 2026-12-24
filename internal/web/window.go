@@ -65,7 +65,8 @@ type Window struct {
 }
 
 // Serve starts the Web window on 127.0.0.1. Port 0 takes the one it had before,
-// when that is kept (Needs.Browsers), or a free one. It opens no browser: the caller opens the address that Link returns.
+// when that is kept (Needs.Browsers), or a free one. It opens no browser: the
+// caller opens the address that Link returns.
 func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 	if !needs.Complete() {
 		return nil, errors.New("the Web page is not connected to everything it needs")

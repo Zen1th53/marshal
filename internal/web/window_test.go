@@ -295,6 +295,7 @@ func openWith(t *testing.T, needs web.Needs) (*web.Window, *page) {
 }
 
 func TestFirstPath(t *testing.T) {
+	t.Parallel()
 	o := &outside{answered: make(chan string), stopped: make(chan string, 1), kept: map[string]string{}}
 	_, p := open(t, o)
 
@@ -535,6 +536,7 @@ func TestOpenAgain(t *testing.T) {
 }
 
 func TestProgressAndButton(t *testing.T) {
+	t.Parallel()
 	o := &outside{answered: make(chan string), stopped: make(chan string, 1), kept: map[string]string{}}
 	_, p := open(t, o)
 	f := p.until("a frame", func(frame) bool { return true })
@@ -570,6 +572,7 @@ func TestProgressAndButton(t *testing.T) {
 // TestNoIsAnAnswer: a No never marks the message as failed, even when the
 // engine ends its reply because of it.
 func TestNoIsAnAnswer(t *testing.T) {
+	t.Parallel()
 	o := &outside{answered: make(chan string), stopped: make(chan string, 1), kept: map[string]string{}}
 	_, p := open(t, o)
 	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
