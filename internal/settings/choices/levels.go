@@ -50,7 +50,7 @@ func (p *Problem) Unwrap() error { return p.Cause }
 func refuse(sentence string) error { return &Problem{Sentence: sentence} }
 
 func unread(cause error) error {
-	return &Problem{"Some settings could not be read, so their defaults are used.", cause}
+	return &Problem{"Some settings could not be read, so safe values are used for them.", cause}
 }
 
 func unkept(cause error) error {
@@ -75,6 +75,9 @@ func (b *Box) Value(id string) ([]byte, From, error) {
 	data, err := b.read(b.user, c)
 	if err = errors.Join(problem, err); err != nil {
 		err = unread(err)
+		if c.id == FileChanges { // "ask" may be what could not be read
+			return write("ask"), FromDefault, err
+		}
 	}
 	if data != nil {
 		return data, FromUser, err

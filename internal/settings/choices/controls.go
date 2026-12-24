@@ -10,6 +10,7 @@ const (
 	StatusLine   = "status-line"
 	OpenWeb      = "open-web"
 	CrashReports = "crash-reports"
+	FileChanges  = "file-changes"
 )
 
 // Kind says how a control is drawn.
@@ -39,6 +40,9 @@ type control struct {
 var controls = []control{
 	{heading: "Conversations", id: Start, title: "A new conversation starts with", kind: Choice, perProject: true,
 		why: "Change it if you keep choosing the same model by hand."},
+	{heading: "Conversations", id: FileChanges, title: "File changes", kind: Choice, perProject: true,
+		why:     "Take Ask first to approve every file change before it happens; Marshal never runs a command as root.",
+		options: []Option{{ID: "free", Name: "Free"}, {ID: "ask", Name: "Ask first"}}},
 
 	{heading: "Look", id: Appearance, title: "Appearance", kind: Choice,
 		why:     "Change it if Marshal should not follow the look of your system.",

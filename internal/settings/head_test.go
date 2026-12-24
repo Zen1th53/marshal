@@ -68,8 +68,8 @@ func TestSettings(t *testing.T) {
 		return v
 	}
 
-	// Exactly the six controls, each with a why, all at their defaults.
-	checkSix := func(groups []Group) {
+	// Exactly the seven controls, each with a why, all at their defaults.
+	checkSeven := func(groups []Group) {
 		t.Helper()
 		var ids []string
 		for _, g := range groups {
@@ -80,16 +80,16 @@ func TestSettings(t *testing.T) {
 				}
 			}
 		}
-		want := []string{"start", "appearance", "navigation", "status-line", "open-web", "crash-reports"}
+		want := []string{"start", "file-changes", "appearance", "navigation", "status-line", "open-web", "crash-reports"}
 		if !reflect.DeepEqual(ids, want) || len(groups) > 4 {
 			t.Fatalf("settings %v under %d headings", ids, len(groups))
 		}
 	}
 	groups, err := h.List(ctx)
 	must(err)
-	checkSix(groups)
+	checkSeven(groups)
 	first := values()
-	if want := (Values{Appearance: "system", Navigation: "menu", CrashReports: "ask",
+	if want := (Values{Appearance: "system", Navigation: "menu", CrashReports: "ask", FileChanges: "free",
 		StatusLine: []string{"project", "engine", "turn", "context", "limits"}}); !reflect.DeepEqual(first, want) {
 		t.Fatalf("defaults %+v", first)
 	}
@@ -151,7 +151,19 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 
-	// Kept over a restart; six controls and the names also without the engines.
+	// File changes: the user's choice, and a project's own over it.
+	click("file-changes", "", "Ask first")
+	if told("file-changes").FileChanges != "ask" || find("file-changes").From != FromUser {
+		t.Fatal("ask first does not count")
+	}
+	must(h.OnlyHere("file-changes", true))
+	told("file-changes")
+	click("file-changes", "", "Free")
+	if told("file-changes").FileChanges != "free" || find("file-changes").From != FromProject {
+		t.Fatal("the project's own file changes does not win")
+	}
+
+	// Kept over a restart; seven controls and the names also without the engines.
 	kept := values()
 	needs.Engines = func(context.Context) ([]Named, error) { return nil, errors.New("down") }
 	h = New()
@@ -161,7 +173,7 @@ func TestSettings(t *testing.T) {
 	}
 	groups, err = h.List(ctx)
 	must(err)
-	checkSix(groups)
+	checkSeven(groups)
 	if s := find("start"); s.Words != "Claude · Big · High" || s.Note == "" {
 		t.Fatalf("without engines %+v", s)
 	}
@@ -176,6 +188,15 @@ func TestSettings(t *testing.T) {
 	if !reflect.DeepEqual(values(), first) || find("status-line").From != FromDefault {
 		t.Fatalf("after all back %+v", values())
 	}
+
+	// A choice that cannot be read never turns into writing freely.
+	broken := needs
+	broken.Project.Get = func(string) ([]byte, error) { return nil, errors.New("unreadable") }
+	h.Connect(broken)
+	if v, err := h.Values(); err == nil || v.FileChanges != "ask" {
+		t.Fatalf("unreadable gave %q and %v", v.FileChanges, err)
+	}
+	h.Connect(needs)
 
 	// A value that cannot be saved changes nothing and says so.
 	needs.User.Put = func(string, []byte) error { return errors.New("disk full") }

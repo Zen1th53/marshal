@@ -98,6 +98,9 @@ type Values struct {
 	StatusLine   []string // what is on, in order: "project", "engine", "turn", "context", "limits", "clock"
 	OpenWeb      bool     // open the Web window when Marshal starts
 	CrashReports string   // "ask", "always" or "never"
+	// FileChanges is "free", the engine writes freely inside the project folder,
+	// or "ask", every change of a file is asked about before it happens.
+	FileChanges string
 }
 
 // Start is what a new conversation starts with. "" leaves it to Marshal, or to
@@ -107,6 +110,7 @@ type Start struct{ Engine, Model, Effort string }
 // Change is one changed setting. Its new value is in Now, which holds all values
 // after the change.
 type Change struct {
-	ID  string // "start", "appearance", "navigation", "status-line", "open-web", "crash-reports"
+	ID string // "start", "appearance", "navigation", "status-line", "open-web", "crash-reports",
+	// "file-changes"
 	Now Values
 }
