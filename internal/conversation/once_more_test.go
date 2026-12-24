@@ -118,7 +118,7 @@ func TestEngineIsToldWorkOnlyWhenItChanged(t *testing.T) {
 		id = rest(t, h.Take(context.Background(), Message{Conversation: id, Text: "And?"}))[0].Conversation
 		return received[len(received)-1]
 	}
-	if got := say(); !strings.Contains(got, work) {
+	if got := say(); !strings.Contains(got, work) || !strings.Contains(got, "a click on its card") || !strings.Contains(got, "never write one to the user") {
 		t.Fatalf("not told: %s", got)
 	}
 	if got := say(); strings.Contains(got, work) {
