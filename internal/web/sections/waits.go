@@ -1,0 +1,65 @@
+package sections
+
+import (
+	"slices"
+	"time"
+)
+
+// waits puts into the frame everything that waits for the user in another place:
+// first what holds an engine up, then what only waits for a word. Every entry is
+// opened with one press. The question of the open conversation has its own card.
+func (p *Pages) waits(frame, console fields) {
+	out := []any{}
+	add := func(place, id, name, text string, blocks bool) {
+		out = append(out, fields{"place": place, "id": id, "name": name, "text": text, "blocks": blocks})
+	}
+	for _, w := range p.chat.Elsewhere() {
+		add("chat", w.Conversation, w.Title, w.Question, true)
+	}
+	for _, q := range p.work.Questions() {
+		add("tasks", q.Run, q.Title, q.Text, true)
+	}
+	question, asks := p.plan.Question()
+	if asks {
+		add("architecture", "", "The map", question, true)
+	}
+	blocking := len(out)
+	for _, r := range p.work.Finished() {
+		add("tasks", r.Run, r.Title, "It is built and waits for your word.", false)
+	}
+	if p.plan.Draft() {
+		add("architecture", "", "The map", "A new map is drawn and waits for your Accept.", false)
+	}
+	for _, m := range p.memory.Waiting() {
+		add("memory", "", m, "It is remembered only after your word.", false)
+	}
+	frame["waits"] = out
+	if attention, _ := console["attention"].(fields); attention != nil {
+		attention["remaining"] = blocking
+	}
+	inbox, _ := frame["inbox"].(fields)
+	if n, _ := inbox["count"].(int); inbox != nil {
+		inbox["count"] = n + blocking
+	}
+}
+
+// ended is what has come to an end by itself, the newest first.
+func (p *Pages) ended() []any {
+	type end struct {
+		id, kind, name, state string
+		at                    time.Time
+	}
+	var all []end
+	for _, e := range p.chat.Ends() {
+		all = append(all, end{e.ID, "reply", e.Title, e.State, e.At})
+	}
+	for _, e := range p.work.Ends() {
+		all = append(all, end{e.ID, e.Kind, e.Title, e.State, e.At})
+	}
+	slices.SortFunc(all, func(a, b end) int { return b.at.Compare(a.at) })
+	out := []any{}
+	for _, e := range all[:min(len(all), 30)] {
+		out = append(out, fields{"id": e.id, "kind": e.kind, "name": e.name, "state": e.state, "at": e.at.UTC().Format(time.RFC3339Nano)})
+	}
+	return out
+}

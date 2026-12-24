@@ -46,6 +46,8 @@ type Chat struct {
 	ended    func()   // called after every reply
 	start    start    // what a new conversation starts with, as it was told last
 	notices  []string // sentences that belong to no reply, until they are closed
+	waits    []Waiting
+	ends     []Ended
 }
 
 // pointed is a place on the map that the next message is about.
@@ -154,6 +156,10 @@ func (c *Chat) Begin(changed func()) {
 	if c.needs.Follow != nil {
 		c.running.Add(1)
 		go c.watch()
+	}
+	if c.needs.Waiting != nil {
+		c.running.Add(1)
+		go c.askWaits()
 	}
 }
 
@@ -468,6 +474,7 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 		}
 	}
 	delete(c.replying, t)
+	c.keepEnd(t, r)
 	c.mu.Unlock()
 	c.changed()
 	if c.ended != nil {

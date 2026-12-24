@@ -45,6 +45,7 @@ type (
 	Mode      = conversation.Mode
 	Project   = conversation.Project
 	Button    = conversation.Button
+	Waiting   = conversation.Waiting
 )
 
 // The kinds of events.
@@ -310,6 +311,8 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 		"requests": none, "activity": p.logs.Activity(), "keys": none,
 		"paused": nil, "waiting": nil,
 	}
+	p.waits(frame, console)
+	rest["ended"] = p.ended()
 	for name, part := range rest {
 		frame[name] = part
 	}

@@ -29,6 +29,7 @@ type (
 	Mode      = sections.Mode
 	Project   = sections.Project
 	Button    = sections.Button
+	Waiting   = sections.Waiting
 )
 
 // The kinds of events.

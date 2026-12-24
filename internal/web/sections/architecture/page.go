@@ -34,6 +34,7 @@ type Page struct {
 	snapshot fields
 	report   *Report
 	compared string // the digest that the report is about
+	draft    bool   // nobody has accepted the newest map yet
 	busy     string // "conform" or "accept"
 	indexed  bool
 	index    *IndexLine
@@ -114,6 +115,7 @@ func (p *Page) load() {
 			p.report = nil
 		}
 		p.state, p.snapshot = "map", assemble(levels, history, p.report)
+		p.draft = !levels[""].Accepted
 	}
 	p.version++
 }
@@ -246,11 +248,21 @@ func (p *Page) Frame() any {
 	return out
 }
 
-// Asks reports whether a map is being drawn, and whether it waits for the user.
-func (p *Page) Asks() (runs, asks bool) {
+// Question is the one that waits while a map is drawn.
+func (p *Page) Question() (text string, asks bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.underway(), p.underway() && p.drawing.question != nil
+	if !p.underway() || p.drawing.question == nil {
+		return "", false
+	}
+	return p.drawing.question.Text, true
+}
+
+// Draft reports whether a drawn map waits for the user's Accept.
+func (p *Page) Draft() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.state == "map" && p.draft && p.needs.Accept != nil && !p.underway()
 }
 
 // Snapshot is the whole map; nil while there is none.

@@ -67,11 +67,9 @@ export function sectionIcon(id) {
 // something there waits for the owner.
 export function marks(frame) {
   const out = {}, f = frame || {};
-  const waits = f.console?.attention && !f.console.quietResult;
-  if (waits) {
-    const more = f.console.attention.remaining;
-    out.chat = {needs: true, text: more > 0 ? String(more + 1) : "", words: more > 0 ? more + 1 + " wait for you" : "waits for you"};
-  }
+  // The question of the open conversation, and those of the others.
+  const waits = f.waits || [], here = f.console?.attention && !f.console.quietResult ? 1 : 0, talks = here + waits.filter(w => w.place === "chat").length;
+  if (talks) out.chat = {needs: true, text: talks > 1 ? String(talks) : "", words: talks > 1 ? talks + " questions wait for you" : here ? "waits for you" : "a question waits in another conversation"};
   const places = f.places || {}, work = places.work || {}, jobs = (work.jobs || []).filter(j => j.state === "running");
   const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.state === "finished").length;
   if (asks) out.tasks = {needs: true, words: asks + (asks === 1 ? " question waits for you" : " questions wait for you")};
@@ -81,6 +79,7 @@ export function marks(frame) {
   if (reviewing) out.reviews = {text: String(reviewing), words: reviewing + (reviewing === 1 ? " review runs" : " reviews run")};
   if (places.map?.drawing?.question) out.architecture = {needs: true, words: "a question waits for you"};
   else if (places.map?.drawing?.state === "running") out.architecture = {words: "is being drawn"};
+  else if (waits.some(w => w.place === "architecture")) out.architecture = {needs: true, words: "a new map waits for your Accept"};
   const kept = places.memory?.waiting?.length;
   if (kept) out.memory = {needs: true, text: String(kept), words: kept + (kept === 1 ? " waits" : " wait") + " for your word"};
   for (const [id, place] of Object.entries(places)) if (place?.locked) out[id] = {locked: true, text: "Soon", words: "soon"};

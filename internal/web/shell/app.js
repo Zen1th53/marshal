@@ -636,6 +636,28 @@
     firstHost.update(install, !!downAt);
   }
 
+  // What waits for the user in other places. One press opens the place.
+  var waitsModule, waitsLoading, waitsHost;
+  function updateWaits(f) {
+    var waits = f && !downAt && f.waits || [];
+    if (!waits.length && !waitsHost) return;
+    if (!waitsModule) {
+      if (!waitsLoading) waitsLoading = import("/console-waits.js").then(function (x) { waitsModule = x; updateWaits(frame); }).catch(function () { waitsLoading = null; });
+      return;
+    }
+    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait);
+    waitsHost.update(waits);
+  }
+  function openWait(wait, button) {
+    if (wait.place !== "chat") return goSection(wait.place, wait.id);
+    if (button) button.disabled = true;
+    return conversationPost({request: conversationRequestID(), action: "resume", target: wait.id}).then(function (r) {
+      if (r.status !== "done") feedback("bad", r.text || "Marshal is not answering.");
+      else if (consoleViewNow() !== "chat") goSection("chat");
+      return refresh();
+    }, function () { feedback("bad", "Marshal is not answering."); }).finally(function () { if (button) button.disabled = false; });
+  }
+
   // The place on the map that the next message is about. The cross takes it back.
   function updateAbout(f) {
     var host = $("console-about"), about = f?.conversation?.facts?.about || "";
@@ -1642,6 +1664,8 @@
     var c = f && f.console || {}, left = c.attention && c.attention.remaining;
     if (settingUp(f) && !left) return "Working · Marshal";
     if (c.attention && !c.quietResult) return (left > 0 ? left + 1 + " need you" : left === 0 ? "1 needs you" : "Needs you") + " · Marshal";
+    var others = (f && f.waits || []).filter(w => w.blocks).length;
+    if (others) return (others === 1 ? "1 needs you" : others + " need you") + " · Marshal";
     return (c.run === "planning" || c.run === "working" || replying(f) ?
       "Working · " : "") + "Marshal";
   }
@@ -1716,6 +1740,7 @@
     updateRunsButton(f);
     updateFirst(f);
     updateAbout(f);
+    updateWaits(f);
     followLook(f);
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);

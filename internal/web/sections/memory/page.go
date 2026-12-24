@@ -170,3 +170,18 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	}
 	return map[string]any{"status": "done"}
 }
+
+// Waiting are the names of the memories that wait for the user's word.
+func (p *Page) Waiting() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, m := range p.waiting {
+		name := m.Title
+		if name == "" {
+			name = "A memory"
+		}
+		out = append(out, name)
+	}
+	return out
+}

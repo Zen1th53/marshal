@@ -50,6 +50,10 @@ type Needs struct {
 	// the conversation until the user closes them. Asked once, when the window
 	// opens. Nil: there are none.
 	Notices func() []string
+	// Waiting are the conversations of this project in which a question waits, in
+	// whatever window it was asked. It is asked every five seconds and answers at
+	// once. Nil: only questions of replies that this window follows are told.
+	Waiting func() ([]Waiting, error)
 }
 
 // Message is what the user says to the Marshal.

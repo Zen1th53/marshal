@@ -782,7 +782,7 @@ function mayNotify(doc, kind) {
 }
 
 // Activity notices never carry a task, command, link or error text.
-export function notifyActivity(kind, key, message) {
+export function notifyActivity(kind, key, message, place = "activity") {
   if (!mayNotify(document, kind)) return;
   try {
     const notice = new Notification("Marshal", {
@@ -791,7 +791,7 @@ export function notifyActivity(kind, key, message) {
     notice.onclick = () => {
       window.focus();
       notice.close();
-      location.hash = "#console/activity";
+      location.hash = "#console" + (place === "chat" ? "" : "/" + place);
     };
   } catch { /* Page notices are unavailable in some browsers. */ }
 }
