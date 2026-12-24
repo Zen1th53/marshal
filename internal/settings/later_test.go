@@ -373,6 +373,28 @@ func TestTakeEarlierLeavesTheUsersStart(t *testing.T) {
 	}
 }
 
+// The page says that what is chosen for new conversations counts for workers too:
+// one that may only read waits for the user.
+func TestSettingsSayWhatWorkersGet(t *testing.T) {
+	p := newPage(t)
+	for id, names := range map[string][]string{
+		"permissions": {"new conversations", "Workers", "plans", "reviews", "map", "asks you before its first change"},
+		"workers":     {"under Permissions"},
+		"memory":      {"new workers"},
+	} {
+		s, _ := p.find(id)
+		for _, name := range names {
+			if !strings.Contains(s.Title+". "+s.Why, name) {
+				t.Errorf("%s does not name %q: %s. %s", id, name, s.Title, s.Why)
+			}
+		}
+	}
+	// The list of the terminal window shows the title alone.
+	if s, _ := p.find("permissions"); !strings.Contains(s.Title, "workers") {
+		t.Errorf("the title %q does not name workers", s.Title)
+	}
+}
+
 // Only an unreadable choice of permissions makes the permissions unknown.
 func TestPermissionsUnknown(t *testing.T) {
 	p := newPage(t)
