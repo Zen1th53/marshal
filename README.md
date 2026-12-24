@@ -30,6 +30,14 @@ It runs this line for each of them (`$setup` is
 A version with a dash in it is a trial build: it sends no reports and does not
 update itself.
 
+Build what a release consists of, for macOS and Linux on both processors, with
+`checksums.txt`; it publishes nothing:
+
+    ./release.sh 1.2.0
+
+For users: [installing by hand and on Windows](docs/install.md), and
+[what each setting does](docs/settings.md).
+
 Look at the tree:
 
     go run ./cmd/marshal tree

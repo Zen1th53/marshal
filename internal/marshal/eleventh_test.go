@@ -295,3 +295,24 @@ func TestSecondStartFindsThePage(t *testing.T) {
 		t.Fatal("the second one does not say it")
 	}
 }
+
+// The guide names every setting that is on the page.
+func TestGuideNamesEverySetting(t *testing.T) {
+	guide, err := os.ReadFile(filepath.Join("..", "..", "docs", "settings.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	groups, err := r.settings.List(t.Context())
+	if err != nil || len(groups) == 0 {
+		t.Fatalf("no settings: %v", err)
+	}
+	for _, g := range groups {
+		for _, one := range g.Settings {
+			if !strings.Contains(string(guide), "\n| "+one.Title+" | ") {
+				t.Errorf("docs/settings.md does not tell of %q", one.Title)
+			}
+		}
+	}
+}
