@@ -14,6 +14,7 @@ const (
 	NewsEnded    NewsKind = "ended"    // the turn is over and saved, and none of its questions waits any more
 	NewsAsked    NewsKind = "asked"    // Question waits for its answer; again when an answer did not reach the engine
 	NewsAnswered NewsKind = "answered" // Question has got its answer, Question.Answer
+	NewsWaiting  NewsKind = "waiting"  // what Head.Waiting returns for Conversation has changed; Turn is empty
 )
 
 // News is one thing that happened in a conversation, whichever window began it.
@@ -26,6 +27,7 @@ type News struct {
 
 var fromWatchKind = map[watch.Kind]NewsKind{
 	watch.Started: NewsStarted, watch.Ended: NewsEnded, watch.Asked: NewsAsked, watch.Answered: NewsAnswered,
+	watch.Waiting: NewsWaiting,
 }
 
 // Watch tells a window what happens in all conversations: first the turns that

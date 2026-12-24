@@ -1,0 +1,156 @@
+package conversation
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/conversation/history"
+)
+
+// What the user does with an earlier message. The errors are sentences the user
+// can read.
+
+var errNotCut = errors.New("This message was already settled.")
+
+// SendAgain sends the message of a turn with CutOff once more, before all that
+// waits. The turn has to be the last one. The engine is told that it may have
+// done a part already.
+func (h *Head) SendAgain(conversation, turn string) error {
+	h.sending.Lock()
+	defer h.sending.Unlock()
+	t, err := h.cutOff(conversation, turn)
+	if err != nil {
+		return err
+	}
+	id, err := h.wait(Message{
+		Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, Engine: t.Engine, Model: t.Model,
+		Effort: t.Effort, PermissionMode: t.PermissionMode, FileChanges: t.FileChanges,
+	}, true, true)
+	if err != nil {
+		return err
+	}
+	if err := h.settled(conversation, t); err != nil {
+		_ = h.line.Remove(conversation, id)
+		return err
+	}
+	_, err = h.send(conversation, id)
+	return err
+}
+
+// Leave leaves the message of a turn with CutOff as it is; the window need not
+// offer it any more.
+func (h *Head) Leave(conversation, turn string) error {
+	h.sending.Lock()
+	defer h.sending.Unlock()
+	t, err := h.cutOff(conversation, turn)
+	if err != nil {
+		return err
+	}
+	return h.settled(conversation, t)
+}
+
+func (h *Head) cutOff(conversation, turn string) (Turn, error) {
+	c, err := h.Open(conversation)
+	if err != nil {
+		return Turn{}, err
+	}
+	if n := len(c.Turns); n > 0 && c.Turns[n-1].ID == turn && c.Turns[n-1].CutOff {
+		return c.Turns[n-1], nil
+	}
+	return Turn{}, errNotCut
+}
+
+func (h *Head) settled(conversation string, t Turn) error {
+	t.CutOff = false
+	return h.keep(conversation, t)
+}
+
+// Copied is a new conversation made from another one. After going back, Text and
+// Files are the message at which the copy ends, for the message box.
+type Copied struct {
+	Summary
+	Text  string
+	Files []File
+}
+
+// Copy makes a new conversation with everything said in another one, or, to go
+// back, with what was said before a given turn. The first conversation stays as
+// it is, and no file of the project is changed. A turn that still runs is not
+// copied.
+func (h *Head) Copy(conversation, before string) (Copied, error) {
+	h.mu.Lock()
+	running := ""
+	if live := h.running[conversation]; live != nil {
+		running = live.turn
+	}
+	h.mu.Unlock()
+	var made Copied
+	heading, err := h.book.Copy(conversation, newID(), before, time.Now(), func(body []byte) []byte {
+		var t Turn
+		if json.Unmarshal(body, &t) != nil {
+			return nil
+		}
+		if t.ID == before {
+			made.Text, made.Files = t.Text, t.Files
+		}
+		if t.ID == running {
+			return nil
+		}
+		t.EngineSession = "" // the engine would go on in the first conversation's session
+		t.CutOff = false
+		changed, err := json.Marshal(t)
+		if err != nil {
+			return nil
+		}
+		return changed
+	})
+	made.Summary = h.summary(heading)
+	return made, err
+}
+
+// usualRoom is Needs.Room when nothing else is said.
+const usualRoom = 256 << 20
+
+// makeRoom removes old text when the conversations take too much room, and names
+// what it removed.
+func (h *Head) makeRoom() {
+	limit := h.needs.Room
+	if limit == 0 {
+		limit = usualRoom
+	}
+	if limit < 0 || !h.making.TryLock() {
+		return
+	}
+	defer h.making.Unlock()
+	cleared, err := h.book.MakeRoom(limit, func(id string) bool {
+		h.mu.Lock()
+		runs := h.running[id] != nil
+		h.mu.Unlock()
+		return runs || h.line.Count(id) > 0
+	})
+	if h.needs.Tell == nil {
+		return
+	}
+	if len(cleared) > 0 {
+		h.needs.Tell(removed(cleared))
+	}
+	if err != nil {
+		h.needs.Tell("Marshal could not make room in the saved conversations of this project.")
+	}
+}
+
+func removed(cleared []history.Heading) string {
+	const named = 3
+	var names []string
+	for _, c := range cleared[:min(named, len(cleared))] {
+		names = append(names, `"`+c.Title+`"`)
+	}
+	if more := len(cleared) - named; more > 0 {
+		names = append(names, fmt.Sprintf("%d more", more))
+	}
+	return "The saved conversations of this project took too much room, so Marshal removed all but the last message and reply of the oldest: " +
+		strings.Join(names, ", ") + "."
+}

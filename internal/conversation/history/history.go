@@ -3,6 +3,7 @@ package history
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ const (
 var (
 	ErrUnknown = errors.New("This conversation is no longer here.")
 	ErrNoTitle = errors.New("A conversation needs a name.")
+	ErrNoTurn  = errors.New("This message is no longer here.")
 	errRead    = errors.New("The saved conversations could not be read.")
 	errWrite   = errors.New("The change could not be saved.")
 )
@@ -53,6 +55,10 @@ type Heading struct {
 	Title string    `json:"title"`
 	Last  time.Time `json:"last"`
 	Turns []string  `json:"turns"` // ids, in order
+
+	Pinned  bool           `json:"pinned,omitempty"`  // it stands before the others
+	Cleared bool           `json:"cleared,omitempty"` // all but its last turn was removed to make room
+	Sizes   map[string]int `json:"sizes,omitempty"`   // bytes of each turn
 }
 
 // Found is one place where the searched text stands. Turn is empty when it
@@ -92,13 +98,13 @@ func (b *Book) Keep(conversation string, t Turn) error {
 	} else if err != nil {
 		return err
 	}
-	for _, id := range h.Turns {
-		if id == t.ID {
-			return nil
-		}
+	if !slices.Contains(h.Turns, t.ID) {
+		h.Turns = append(h.Turns, t.ID)
+		h.Last = t.Sent
+	} else if h.Sizes[t.ID] == len(t.Body) {
+		return nil
 	}
-	h.Turns = append(h.Turns, t.ID)
-	h.Last = t.Sent
+	h.measure(t.ID, len(t.Body))
 	return b.save(h)
 }
 
@@ -108,7 +114,8 @@ func (b *Book) Has(conversation string) error {
 	return err
 }
 
-// List returns all conversations, the last used first.
+// List returns all conversations: the pinned ones, then the others, each the last
+// used first.
 func (b *Book) List() ([]Heading, error) {
 	records, err := b.store.List(kindConversation)
 	if err != nil {
@@ -121,7 +128,12 @@ func (b *Book) List() ([]Heading, error) {
 			all = append(all, h)
 		}
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].Last.After(all[j].Last) })
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].Pinned != all[j].Pinned {
+			return all[i].Pinned
+		}
+		return all[i].Last.After(all[j].Last)
+	})
 	return all, nil
 }
 
@@ -191,6 +203,18 @@ func (b *Book) Rename(conversation, title string) error {
 	return b.save(h)
 }
 
+// Pin puts a conversation before the others in the list, or back among them.
+func (b *Book) Pin(conversation string, pinned bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	h, err := b.heading(conversation)
+	if err != nil || h.Pinned == pinned {
+		return err
+	}
+	h.Pinned = pinned
+	return b.save(h)
+}
+
 // Delete removes a conversation and its turns.
 func (b *Book) Delete(conversation string) error {
 	b.mu.Lock()
@@ -239,3 +263,9 @@ func (b *Book) save(h Heading) error {
 }
 
 func turnKey(conversation, turn string) string { return conversation + "." + turn }
+
+// HasTurn reports whether a turn is saved.
+func (b *Book) HasTurn(conversation, turn string) bool {
+	h, err := b.heading(conversation)
+	return err == nil && slices.Contains(h.Turns, turn)
+}

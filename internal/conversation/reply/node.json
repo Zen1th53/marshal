@@ -2,6 +2,7 @@
   "address": "conversation/reply",
   "does": "The reply as it streams, thinking state, facts line under it.",
   "children": [
-    "earlier"
+    "earlier",
+    "again"
   ]
 }

@@ -26,9 +26,9 @@ type Turn struct {
 
 // Tell writes the turns, oldest first, in at most limit characters. When they do
 // not fit it keeps the first user message and the most recent turns, and says
-// in one line between them that the middle was left out. It returns "" when
-// nothing was said.
-func Tell(turns []Turn, limit int) string {
+// in one line between them that the middle was left out; all is then false. It
+// returns "" when nothing was said.
+func Tell(turns []Turn, limit int) (text string, all bool) {
 	var said []Turn
 	for _, t := range turns {
 		if t.User != "" || t.Reply != "" {
@@ -36,14 +36,14 @@ func Tell(turns []Turn, limit int) string {
 		}
 	}
 	if len(said) == 0 {
-		return ""
+		return "", true
 	}
 	blocks := []string{heading}
 	for _, t := range said {
 		blocks = append(blocks, write(t))
 	}
 	if whole := strings.Join(blocks, between); size(whole) <= limit {
-		return whole
+		return whole, true
 	}
 
 	// The first message may take a quarter, so that it never crowds out the rest.
@@ -82,7 +82,7 @@ func Tell(turns []Turn, limit int) string {
 	for n := len(recent) - 1; n >= 0; n-- {
 		blocks = append(blocks, recent[n])
 	}
-	return strings.Join(blocks, between)
+	return strings.Join(blocks, between), false
 }
 
 func write(t Turn) string {

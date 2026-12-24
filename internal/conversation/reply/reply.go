@@ -2,6 +2,7 @@ package reply
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -12,6 +13,7 @@ const grace = 5 * time.Second
 type Engine struct {
 	Send   func(context.Context) <-chan Event
 	Cancel func() error
+	Added  <-chan Addition // what the user adds meanwhile; it may be nil
 }
 
 // Part is a piece of the reply in the order it arrived. Exactly one field is set.
@@ -19,6 +21,7 @@ type Part struct {
 	Text     string
 	Activity *Activity
 	Question *Question
+	Added    *Addition
 }
 
 // Result is the whole reply after the turn.
@@ -31,6 +34,7 @@ type Result struct {
 	Stopped bool
 	Failure string  // a plain sentence when the turn failed
 	Button  *Button // with Failure; nil when no click helps
+	Limit   *Limit  // with Failure, when it is a usage limit
 	Broken  bool    // the engine did not end its turn; its session is of no use any more
 }
 
@@ -52,7 +56,7 @@ func Run(stop context.Context, engine Engine, emit func(Event)) Result {
 	}
 	r.stopThinking()
 	if r.Stopped {
-		r.Failure, r.Button = "", nil
+		r.Failure, r.Button, r.Limit = "", nil, nil
 	}
 	if r.Stopped || r.Failure != "" {
 		r.breakOpenActivities()
@@ -97,6 +101,10 @@ func (r *run) follow(stop context.Context, engine Engine) {
 		case <-late:
 			r.Broken = true
 			return
+		case added := <-engine.Added:
+			r.stopThinking()
+			r.Parts = append(r.Parts, Part{Added: &added})
+			r.emit(Event{Kind: Added, Addition: added})
 		case ev, open := <-events:
 			if !open {
 				r.Broken = true
@@ -161,7 +169,7 @@ func (r *run) take(ev Event) bool {
 		r.Facts = ev.Facts
 		return true
 	case Failed:
-		r.Failure, r.Button = ev.Text, ev.Button
+		r.Failure, r.Button, r.Limit = ev.Text, ev.Button, ev.Limit
 		if ev.Facts.Engine != "" {
 			r.Facts = ev.Facts
 		}
@@ -193,6 +201,7 @@ func (r *run) addText(piece string) {
 // it is the same when it has the same title and is not over. It returns the
 // whole activity, since an update may come without the title.
 func (r *run) addActivity(a Activity) Activity {
+	a.Output = lastOf(a.Output)
 	for _, p := range r.Parts {
 		if p.Activity == nil || p.Activity.ID != a.ID {
 			continue
@@ -200,6 +209,9 @@ func (r *run) addActivity(a Activity) Activity {
 		if a.ID != "" || p.Activity.Title == a.Title && p.Activity.State == Started {
 			if a.Title != "" {
 				p.Activity.Title = a.Title
+			}
+			if a.Output != "" {
+				p.Activity.Output = a.Output
 			}
 			p.Activity.State = a.State
 			return *p.Activity
@@ -216,4 +228,24 @@ func (r *run) breakOpenActivities() {
 			r.emit(Event{Kind: ActivityStep, Activity: *p.Activity})
 		}
 	}
+}
+
+// outputKept is how many characters of an activity's output are kept.
+const outputKept = 16_000
+
+// lastOf keeps the end of an output, since a failure stands there, and begins it
+// with a whole line where it can.
+func lastOf(output string) string {
+	if len(output) <= outputKept {
+		return output
+	}
+	all := []rune(output)
+	if len(all) <= outputKept {
+		return output
+	}
+	output = string(all[len(all)-outputKept:])
+	if _, rest, found := strings.Cut(output, "\n"); found && rest != "" {
+		output = rest
+	}
+	return "…\n" + output
 }

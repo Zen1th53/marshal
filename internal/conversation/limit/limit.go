@@ -1,0 +1,82 @@
+package limit
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+// The ids of the choices. The one of another engine is engine and its id.
+const (
+	Wait   = "wait"
+	Now    = "now"
+	Stop   = "stop"
+	engine = "engine:"
+)
+
+// Spare is added to a reset. A message that comes a moment too early is refused again.
+const Spare = 10 * time.Second
+
+// Engine is another engine that can take the message.
+type Engine struct {
+	ID    string
+	Title string
+}
+
+// Choice is one possible answer.
+type Choice struct {
+	ID    string
+	Label string
+	No    bool
+}
+
+// Ask returns the question after a refusal. sentence says what the engine
+// refused, and until is the reset, or zero when it is not known.
+func Ask(sentence string, until, now time.Time, others []Engine) (text string, choices []Choice) {
+	text = strings.TrimSpace(sentence + "\nWhat should happen with your message?")
+	for _, e := range others {
+		choices = append(choices, Choice{ID: engine + e.ID, Label: "Go on with " + e.Title})
+	}
+	if until.After(now) {
+		choices = append(choices, Choice{ID: Wait, Label: "Wait until " + Clock(until, now)})
+	} else if until.IsZero() {
+		text += " It is not known when the limit is free again."
+	}
+	return text, append(choices, Choice{ID: Now, Label: "Try again now"}, Choice{ID: Stop, Label: "Stop", No: true})
+}
+
+// Chosen returns the engine a choice names.
+func Chosen(choice string) (id string, ok bool) { return strings.CutPrefix(choice, engine) }
+
+// Waiting is the line that is shown while the message waits.
+func Waiting(until, now time.Time) string {
+	return "Waiting for the limit until " + Clock(until, now) + ". Your message then goes out by itself."
+}
+
+// Clock writes a time for the user, with the day when it is not today.
+func Clock(at, now time.Time) string {
+	at, now = at.Local(), now.Local()
+	if at.Format(time.DateOnly) == now.Format(time.DateOnly) {
+		return at.Format("15:04")
+	}
+	return at.Format("2 January, 15:04")
+}
+
+// Until waits for a time and reports whether it came before ctx ended. It looks
+// at the clock again and again, because a timer stands still while the computer
+// sleeps.
+func Until(ctx context.Context, at time.Time) bool {
+	for {
+		left := at.Round(0).Sub(time.Now().Round(0))
+		if left <= 0 {
+			return ctx.Err() == nil
+		}
+		timer := time.NewTimer(min(left, 30*time.Second))
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		}
+	}
+}

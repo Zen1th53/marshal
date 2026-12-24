@@ -1,10 +1,12 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/history"
+	"github.com/Zen1th53/marshal/internal/conversation/limit"
 	"github.com/Zen1th53/marshal/internal/conversation/session"
 	"github.com/Zen1th53/marshal/internal/conversation/watch"
 )
@@ -31,6 +33,28 @@ type Needs struct {
 	// every new engine session is told before the first message; "" for nothing.
 	// It may be nil.
 	Known func() string
+	// Work is a text about what goes on in the project now, in plain sentences:
+	// plans, builds, reviews and merges with their state, and what waits for the
+	// user. The engine is told it with the next message whenever it has changed;
+	// "" is nothing. It is asked before every message, so it has to be quick, and
+	// it should hold no running clock. It may be nil.
+	Work func() string
+	// OtherEngines are the engines that could go on when a limit of the given one
+	// is reached. It may be nil: then none is offered.
+	OtherEngines func(engine string) []OtherEngine
+	// Tell gets a plain sentence for the user that belongs to no turn, such as
+	// that old conversations were removed. It may be nil.
+	Tell func(sentence string)
+	// Room is how many bytes the saved conversations of the project may take. 0 is
+	// 256 MiB, and less than 0 is no limit. Near it the oldest conversations lose
+	// all but their last turn.
+	Room int64
+}
+
+// OtherEngine is an engine that is offered to the user.
+type OtherEngine struct {
+	ID    string // as in Message.Engine
+	Title string // for the screen
 }
 
 // Session is an open engine session. This branch only hands it back.
@@ -51,6 +75,11 @@ type EngineChoice struct {
 
 	// Conversation is the one the session is opened for. Needs.Start leaves it empty.
 	Conversation string
+
+	// Resume is what Key said of the session in which this conversation went on
+	// last with this engine, or empty. The engine may open that one again, also
+	// with another model; Resumed then says so. Needs.Start leaves it empty.
+	Resume string
 }
 
 // EngineMessage is what an engine receives.
@@ -64,6 +93,7 @@ type EngineMessage struct {
 type Failure struct {
 	Text   string
 	Button *Button
+	Limit  *Limit // set when a usage limit is reached, as in Event
 }
 
 func (f *Failure) Error() string { return f.Text }
@@ -97,6 +127,18 @@ type Engine struct {
 	// Send starts one turn. The stream ends with one Finished or Failed and is
 	// then closed, also after Cancel and when the context is cancelled.
 	Send func(context.Context, Session, EngineMessage) <-chan Event
+	// Add adds a message to the running turn, for engines that take one in between.
+	// It is called from another goroutine while Send runs. An error means that the
+	// engine surely did not get it. It may be nil: then every message waits for
+	// the end of the turn.
+	Add func(context.Context, Session, EngineMessage) error
+	// Key is the engine's own name of a session, by which it can open the session
+	// again after a restart, or "". It is asked after each turn. It may be nil.
+	Key func(Session) string
+	// Resumed reports whether a session that was opened with EngineChoice.Resume
+	// still knows what was said in it. Otherwise it is told the earlier turns. It
+	// may be nil: then no session does.
+	Resumed func(Session) bool
 	// Answer passes the chosen choice of a question down. A No is an answer like
 	// any other: the turn goes on, and ends with Finished.
 	Answer func(s Session, question, choice string) error
@@ -134,10 +176,10 @@ func (h *Head) Connect(n Needs) {
 	}
 	h.sessions = session.New(session.Engine{
 		SetMode: setMode,
-		Open: func(ctx context.Context, conversation string, c session.Choice, mode string, say func(string)) (any, error) {
+		Open: func(ctx context.Context, conversation string, c session.Choice, mode, resume string, say func(string)) (any, error) {
 			choice := EngineChoice{
 				Engine: c.Engine, Model: c.Model, Effort: c.Effort, FileChanges: FileChanges(c.FileChanges),
-				PermissionMode: mode, Conversation: conversation,
+				PermissionMode: mode, Conversation: conversation, Resume: resume,
 			}
 			if n.Engine.OpenTelling != nil {
 				return n.Engine.OpenTelling(ctx, choice, say)
@@ -163,4 +205,6 @@ func (h *Head) Connect(n Needs) {
 		},
 		Delete: n.Store.Delete,
 	}, spokenText)
+	h.line = h.newLine(n.Store)
+	h.spare, h.look = cmp.Or(h.spare, limit.Spare), cmp.Or(h.look, 5*time.Second)
 }

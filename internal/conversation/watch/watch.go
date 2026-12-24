@@ -14,6 +14,7 @@ const (
 	Ended
 	Asked
 	Answered
+	Waiting // what waits in a conversation has changed; there is no turn
 )
 
 // News is one thing that happened to a turn. Q is a question.
@@ -109,6 +110,13 @@ func (b *Board[Q]) Answer(id, questionID, answer string) {
 		}
 		b.tell(n)
 	}
+}
+
+// Waits tells that the messages that wait in a conversation have changed.
+func (b *Board[Q]) Waits(conversation string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tell(News[Q]{Kind: Waiting, Conversation: conversation})
 }
 
 // Watch tells first what runs and waits now, then every change as it comes. The

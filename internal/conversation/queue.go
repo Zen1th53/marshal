@@ -1,0 +1,308 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/conversation/compose"
+	"github.com/Zen1th53/marshal/internal/conversation/reply"
+	"github.com/Zen1th53/marshal/internal/conversation/voice"
+	"github.com/Zen1th53/marshal/internal/conversation/waiting"
+)
+
+// Messages that the user writes while the Marshal answers. They wait in order,
+// also over a restart, and go out one after the other. The errors of these
+// functions are sentences the user can read.
+
+// addTime is how long an engine may take to accept an addition.
+const addTime = 20 * time.Second
+
+var (
+	errEmpty   = errors.New("A message needs text or a file.")
+	errNotAdds = errors.New("The engine takes no message while it works. This one goes out first when the reply ends.")
+	errUnsaved = errors.New("Your answer was given, but what you wrote with it could not be saved.")
+)
+
+// Waiting is a message that waits for its turn.
+type Waiting struct {
+	ID      string // becomes Turn.ID when it is sent
+	Text    string
+	Files   []File
+	Written time.Time
+	// Held says that it goes out only after a click: Head.GoOn or Head.SendNow. So
+	// it is after Stop, after a reply that failed and after a restart.
+	Held bool
+
+	// As in Message.
+	Engine, Model, Effort, PermissionMode, About string
+}
+
+// written is what is kept of a waiting message.
+type written struct {
+	Text           string      `json:"text"`
+	Files          []File      `json:"files,omitempty"`
+	Engine         string      `json:"engine,omitempty"`
+	Model          string      `json:"model,omitempty"`
+	Effort         string      `json:"effort,omitempty"`
+	PermissionMode string      `json:"permissionMode,omitempty"`
+	FileChanges    FileChanges `json:"fileChanges,omitempty"`
+	About          string      `json:"about,omitempty"`
+	Again          bool        `json:"again,omitempty"`
+	Written        time.Time   `json:"written"`
+}
+
+func (h *Head) newLine(store Store) *waiting.Line {
+	return waiting.New(waiting.Store{
+		Save: func(kind, key string, at time.Time, data []byte) error {
+			return store.Save(Record{Kind: kind, Key: key, Time: at, Data: data})
+		},
+		List: func(kind string) (map[string][]byte, error) {
+			all, err := store.List(kind)
+			byKey := map[string][]byte{}
+			for _, r := range all {
+				byKey[r.Key] = r.Data
+			}
+			return byKey, err
+		},
+		Delete: store.Delete,
+	}, h.book.HasTurn, h.board.Waits)
+}
+
+// Queue takes a message that waits until the running turn and the messages
+// before it are done. When nothing runs it goes out at once. No stream comes
+// back: Watch tells when its turn starts, Follow has the reply, and Turn.ID is
+// the id that is returned. Conversation has to be set.
+func (h *Head) Queue(m Message) (id string, err error) {
+	ready, send := compose.Ready(compose.Message{Text: m.Text, Files: convert(m.Files, toComposeFile)})
+	if !send {
+		return "", errEmpty
+	}
+	h.mu.Lock()
+	runs, closed := h.running[m.Conversation] != nil, h.closed
+	h.mu.Unlock()
+	if closed {
+		return "", errors.New(closingSentence)
+	}
+	if !runs { // a new conversation is saved a moment after its turn began
+		if err := h.book.Has(m.Conversation); err != nil {
+			return "", err
+		}
+	}
+	m.Text, m.Files = ready.Text, convert(ready.Files, fromComposeFile)
+	if id, err = h.wait(m, false, false); err != nil {
+		return "", err
+	}
+	h.next(m.Conversation)
+	return id, nil
+}
+
+func (h *Head) wait(m Message, first, again bool) (id string, err error) {
+	body, err := json.Marshal(written{
+		Text: m.Text, Files: m.Files, Engine: m.Engine, Model: m.Model, Effort: m.Effort,
+		PermissionMode: m.PermissionMode, FileChanges: m.FileChanges, About: m.About, Again: again, Written: time.Now(),
+	})
+	if err != nil {
+		return "", err
+	}
+	id = newID()
+	return id, h.line.Add(m.Conversation, waiting.Item{ID: id, Body: body}, first)
+}
+
+// Waiting returns the messages that wait in a conversation, in order. NewsWaiting
+// tells when they change.
+func (h *Head) Waiting(conversation string) ([]Waiting, error) {
+	items, err := h.line.List(conversation)
+	return convert(items, func(i waiting.Item) Waiting {
+		w := read(i.Body)
+		return Waiting{ID: i.ID, Held: i.Held, Text: w.Text, Files: w.Files, Written: w.Written,
+			Engine: w.Engine, Model: w.Model, Effort: w.Effort, PermissionMode: w.PermissionMode, About: w.About}
+	}), err
+}
+
+func read(body json.RawMessage) (w written) {
+	_ = json.Unmarshal(body, &w) // it was written here
+	return w
+}
+
+// EditWaiting gives a waiting message another text. Its files stay.
+func (h *Head) EditWaiting(conversation, id, text string) error {
+	return h.line.Edit(conversation, id, func(body json.RawMessage) (json.RawMessage, error) {
+		w := read(body)
+		if w.Text = strings.TrimSpace(text); w.Text == "" && len(w.Files) == 0 {
+			return nil, errEmpty
+		}
+		return json.Marshal(w)
+	})
+}
+
+// MoveWaiting puts a waiting message in front of another one, or at the end when
+// before is empty.
+func (h *Head) MoveWaiting(conversation, id, before string) error {
+	return h.line.Move(conversation, id, before)
+}
+
+// RemoveWaiting takes a waiting message back.
+func (h *Head) RemoveWaiting(conversation, id string) error { return h.line.Remove(conversation, id) }
+
+// GoOn lets the held messages of a conversation go out in their order.
+func (h *Head) GoOn(conversation string) error {
+	if err := h.line.Hold(conversation, false); err != nil {
+		return err
+	}
+	h.next(conversation)
+	return nil
+}
+
+// SendNow sends one waiting message before the others, also a held one. It is
+// added to the running turn where the engine takes that, see Engine.Add.
+// Otherwise it becomes the first that goes out, and the error says so: the
+// engine is never interrupted for it.
+func (h *Head) SendNow(conversation, id string) error {
+	h.sending.Lock()
+	defer h.sending.Unlock()
+	h.mu.Lock()
+	live := h.running[conversation]
+	h.mu.Unlock()
+	if live == nil {
+		sent, err := h.send(conversation, id)
+		if err == nil && !sent {
+			err = waiting.ErrGone
+		}
+		return err
+	}
+	item, taken, err := h.line.Take(conversation, id)
+	if err != nil {
+		return err
+	}
+	if !taken {
+		return waiting.ErrGone
+	}
+	if h.add(live, read(item.Body)) {
+		h.line.Gone(conversation)
+		return nil
+	}
+	h.line.Back(conversation, false)
+	items, err := h.line.List(conversation)
+	if err != nil {
+		return err
+	}
+	if len(items) > 0 && items[0].ID != id {
+		if err := h.line.Move(conversation, id, items[0].ID); err != nil {
+			return err
+		}
+	}
+	return errNotAdds
+}
+
+// add adds a message to the running turn and reports whether the engine has it.
+func (h *Head) add(live *running, w written) bool {
+	live.adding.Lock()
+	defer live.adding.Unlock()
+	if h.needs.Engine.Add == nil || live.handle == nil || len(live.added) == cap(live.added) {
+		return false
+	}
+	ctx, end := context.WithTimeout(context.Background(), addTime)
+	defer end()
+	if h.needs.Engine.Add(ctx, live.handle, EngineMessage{Text: voice.Say(w.About, w.Text), Files: w.Files}) != nil {
+		return false
+	}
+	live.added <- reply.Addition{Text: w.Text, Files: convert(w.Files, func(f File) reply.File { return reply.File(f) })}
+	return true
+}
+
+// next sends the first message that waits, when nothing runs.
+func (h *Head) next(conversation string) {
+	h.sending.Lock()
+	defer h.sending.Unlock()
+	h.mu.Lock()
+	busy := h.closed || h.running[conversation] != nil
+	h.mu.Unlock()
+	if !busy {
+		_, _ = h.send(conversation, "") // it still waits when this fails
+	}
+}
+
+// send starts the turn of a waiting message, the first when id is empty. The
+// caller holds sending.
+func (h *Head) send(conversation, id string) (sent bool, err error) {
+	item, taken, err := h.line.Take(conversation, id)
+	if !taken {
+		return false, err
+	}
+	w := read(item.Body)
+	// No window waits for this turn, so none can end it by going away.
+	stop, end := context.WithCancel(context.Background())
+	live := newRunning(item.ID, conversation, end)
+	live.queued, live.again = true, w.Again
+	live.tell(Event{Kind: Thinking, On: true})
+	if refusal := h.begin(conversation, live); refusal != "" {
+		end()
+		h.line.Back(conversation, item.Held)
+		return false, errors.New(refusal)
+	}
+	go h.run(stop, live, Message{
+		Conversation: conversation, Text: w.Text, Files: w.Files, Engine: w.Engine, Model: w.Model, Effort: w.Effort,
+		PermissionMode: w.PermissionMode, FileChanges: w.FileChanges, About: w.About,
+	}, false)
+	return true, nil
+}
+
+// holdAfter holds what waits when a turn did not end well: it would most likely
+// meet the same fault, or the user wanted a stop.
+func (h *Head) holdAfter(live *running, last Event) {
+	if live.queued && !live.kept {
+		h.line.Back(live.conversation, true)
+	}
+	live.mu.Lock()
+	held := live.held
+	live.mu.Unlock()
+	if last.Kind == Failed && !live.free || last.Stopped && !held {
+		_ = h.line.Hold(live.conversation, true)
+	}
+}
+
+// AnswerWith is Answer with words of the user, such as why not. No engine takes
+// words with an answer, so they are a message of their own: added to the running
+// turn where the engine takes that, and otherwise the first that goes out after
+// it. They are saved at once.
+func (h *Head) AnswerWith(conversation, question, choice, words string) error {
+	words = strings.TrimSpace(words)
+	h.mu.Lock()
+	live := h.running[conversation]
+	h.mu.Unlock()
+	if err := h.answer(conversation, question, choice, words); err != nil || words == "" || live == nil {
+		return err
+	}
+	live.mu.Lock()
+	q, fromEngine := live.asked[question]
+	live.mu.Unlock()
+	if !fromEngine {
+		return nil
+	}
+	label := choice
+	if n := slices.IndexFunc(q.Choices, func(c Choice) bool { return c.ID == choice }); n >= 0 {
+		label = q.Choices[n].Label
+	}
+	id, err := h.wait(Message{Conversation: conversation, Text: words,
+		About: "[The user chose \"" + label + "\" for the question below and wrote the message with that answer.]\n" + shortened(q.Text)}, true, false)
+	if err != nil {
+		return errUnsaved
+	}
+	if h.needs.Engine.Add != nil {
+		_ = h.SendNow(conversation, id) // otherwise it waits, first in the line
+	}
+	h.next(conversation)
+	return nil
+}
+
+func shortened(text string) string {
+	const most = 1000
+	if all := []rune(text); len(all) > most {
+		return string(all[:most]) + "…"
+	}
+	return text
+}

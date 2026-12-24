@@ -1,0 +1,5 @@
+{
+  "address": "conversation/waiting",
+  "does": "Messages that wait for their turn: in order, saved, sent once.",
+  "children": []
+}

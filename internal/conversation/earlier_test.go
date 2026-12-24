@@ -80,19 +80,19 @@ func TestNewSessionIsToldTheEarlierTurns(t *testing.T) {
 
 	// A long conversation, then another model: the middle is left out.
 	for i := range 10 {
-		say(Message{Text: fmt.Sprintf("Long %d.", i)}, strings.Repeat("ў", 5000))
+		say(Message{Text: fmt.Sprintf("Long %d.", i)}, strings.Repeat("ў", 20_000))
 	}
 	const omitted = "[The middle of the conversation was left out here.]"
 	told := func(got string) string {
 		t.Helper()
 		_, got, _ = strings.Cut(got, "choose.\n\n")
 		got, _, found := strings.Cut(got, "\n\nAnswer in the language of ")
-		if n := utf8.RuneCountInString(got); !found || n > 24_000 || n < 20_000 || !utf8.ValidString(got) {
+		if n := utf8.RuneCountInString(got); !found || n > 96_000 || n < 80_000 || !utf8.ValidString(got) {
 			t.Fatalf("%d characters of earlier turns", n)
 		}
 		return got
 	}
-	got = told(say(Message{Text: "Go on", Model: "other"}, strings.Repeat("ж", 40_000)))
+	got = told(say(Message{Text: "Go on", Model: "other"}, strings.Repeat("ж", 160_000)))
 	first, recent, _ := strings.Cut(got, omitted)
 	if !strings.Contains(first, "First question") || strings.Contains(first, "First answer") ||
 		strings.Contains(got, "Long 2.") || strings.Count(got, omitted) != 1 ||

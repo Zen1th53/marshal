@@ -84,6 +84,9 @@ const (
 	// ModeChanged says that the engine is in another of its permission modes now:
 	// PermissionMode. The conversation goes on in it; see Turn.PermissionMode.
 	ModeChanged EventKind = "mode"
+	// AddedToTurn says that the user added something to the running turn: Added. It
+	// comes only when Engine.Add is set.
+	AddedToTurn EventKind = "added"
 )
 
 // Event is one event of a reply. The engine's stream and the stream Take
@@ -104,6 +107,23 @@ type Event struct {
 	Button       *Button // only with Failed; nil when no click helps
 
 	PermissionMode string // the id of the engine's permission mode; only with ModeChanged
+
+	// Limit says that the message failed because a usage limit is reached. An
+	// engine sets it with Failed. The user is then asked what to do, inside the
+	// same turn, so the Failed itself is not passed on.
+	Limit *Limit
+	Added *Added // only with AddedToTurn
+}
+
+// Limit is a usage limit that is reached.
+type Limit struct {
+	Until time.Time // when it is free again; zero when that is not known
+}
+
+// Added is what the user added to a running turn.
+type Added struct {
+	Text  string `json:"text"`
+	Files []File `json:"files,omitempty"`
 }
 
 // Button is the one click that helps after a failure: it opens a web address.
@@ -132,6 +152,9 @@ type Activity struct {
 	ID    string        `json:"id"`
 	Title string        `json:"title"`
 	State ActivityState `json:"state"`
+	// Output is the end of what it wrote, such as the last lines of a command and
+	// why it failed. A new one replaces the one before, and an empty one leaves it.
+	Output string `json:"output,omitempty"`
 }
 
 // Question is a question or a permission request inside a turn.
@@ -140,6 +163,7 @@ type Question struct {
 	Text    string   `json:"text"`
 	Choices []Choice `json:"choices"`
 	Answer  string   `json:"answer,omitempty"` // the ID of the chosen choice: in a saved turn, and when it was answered before this window was told
+	Words   string   `json:"words,omitempty"`  // what the user wrote with the answer, see Head.AnswerWith; in a saved turn and with Answered
 }
 
 // Choice is one possible answer, given with one click.
@@ -181,6 +205,7 @@ type Part struct {
 	Text     string    `json:"text,omitempty"`
 	Activity *Activity `json:"activity,omitempty"`
 	Question *Question `json:"question,omitempty"`
+	Added    *Added    `json:"added,omitempty"` // the user's own words, see Head.SendNow
 }
 
 // Turn is one message of the user and the reply to it.
@@ -202,12 +227,21 @@ type Turn struct {
 	// ModeUnknown says that Needs.StartMode failed, so the message was not sent.
 	ModeUnknown bool `json:"modeUnknown,omitempty"`
 
-	Notes   []string  `json:"notes,omitempty"` // plain sentences about the engine's session
-	Reply   []Part    `json:"reply,omitempty"` // in the order it arrived
-	State   TurnState `json:"state"`
-	Failure string    `json:"failure,omitempty"` // one plain sentence
-	Button  *Button   `json:"button,omitempty"`  // with Failure; nil when no click helps
-	Facts   Facts     `json:"facts"`
+	Notes []string  `json:"notes,omitempty"` // plain sentences about the engine's session
+	Reply []Part    `json:"reply,omitempty"` // in the order it arrived
+	State TurnState `json:"state"`
+	// CutOff says that Marshal itself ended before the turn did, so nobody knows
+	// how far the engine came. State is then TurnStopped. While such a turn is the
+	// last one, a window offers two clicks: Head.SendAgain and Head.Leave.
+	CutOff bool `json:"cutOff,omitempty"`
+	// Again says that the message had been sent before; see Head.SendAgain.
+	Again bool `json:"again,omitempty"`
+	// EngineSession is the engine's own name of the session, see Engine.Key.
+	EngineSession string `json:"engineSession,omitempty"`
+
+	Failure string  `json:"failure,omitempty"` // one plain sentence
+	Button  *Button `json:"button,omitempty"`  // with Failure; nil when no click helps
+	Facts   Facts   `json:"facts"`
 }
 
 // Summary is one line in the list of conversations.
@@ -215,6 +249,10 @@ type Summary struct {
 	ID    string
 	Title string
 	Last  time.Time // when the last message was sent
+
+	Pinned  bool // it stands before the others; see Head.Pin
+	Waiting int  // how many messages wait in it; see Head.Waiting
+	Cleared bool // all but its last turn was removed to make room; see Needs.Room
 }
 
 // Conversation is one conversation with all its turns, in order.

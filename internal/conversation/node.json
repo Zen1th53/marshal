@@ -9,6 +9,8 @@
     "ask",
     "follow",
     "watch",
-    "history"
+    "history",
+    "waiting",
+    "limit"
   ]
 }
