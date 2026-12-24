@@ -17,12 +17,30 @@ func Role(lead string) string {
 	return `You are the second of two models in this conversation. The first one, ` + lead + `, is the Marshal of the project in the current folder: it does the work, changes files and runs commands. You only advise.
 Look at the project as much as you need, but change nothing: no file, no setting, nothing outside. Ask for no permission, because every such request is answered with no.
 The user reads your reply under the one of ` + lead + `. Write your advice as the reply itself, not as a plan to be approved. Say what you would do, and what you see otherwise.
+You have none of the tools with which the lead remembers something or orders work. Where a text below speaks of such a tool, it means the lead.
 Answer plainly and briefly.
 Never tell the user to type a command.`
 }
 
 // Reminder goes with each later message to the second.
 const Reminder = "[You are the second model in this conversation and only advise: change nothing, and ask for no permission.]"
+
+// Wrote is why Marshal ended a reply of the second. It is no promise that nothing else was
+// changed: what a command does is not told.
+const Wrote = "The second model changed a file although it only advises, so Marshal stopped its reply. The change is still there, and a step of the reply shows it."
+
+// InMessage stands in the place of a reply that the message itself holds.
+const InMessage = "[This reply is given below, with the user's message.]"
+
+// NotSure is what the user is told before a model of an engine is added as the second.
+func NotSure(engine string) string {
+	return engine + " is told only to advise here, and Marshal refuses every change it asks for. It is not certain that it changes nothing without asking. When Marshal sees that it changed a file, it stops the reply and tells you."
+}
+
+// Unfit is why a model of an engine cannot be the second.
+func Unfit(engine string) string {
+	return engine + " names no permission mode in which it only reads and plans, so it cannot be the second model."
+}
 
 // Turn is what a model did not hear of one turn. User is empty when it knows the message.
 type Turn struct {

@@ -43,6 +43,10 @@ type Needs struct {
 	// anyway, and what this engine may not know. With it Known is not used. It may
 	// be nil.
 	KnownFor func(conversation, engine string) string
+	// KnownForSecond is KnownFor for the second of two models. It has none of the tools with
+	// which the lead keeps memories or orders work, so the text should name none of them. It
+	// may be nil: then it is told KnownFor or Known, and that those tools are not its own.
+	KnownForSecond func(conversation, engine string) string
 	// Work is a text about what goes on in the project now, in plain sentences:
 	// plans, builds, reviews and merges with their state, and what waits for the
 	// user. The engine is told it with the next message whenever it has changed;
@@ -129,6 +133,16 @@ type Modes struct {
 	Now  string // the id
 }
 
+// Reading is what an engine can promise as the second of two models.
+type Reading struct {
+	// Modes are its permission modes, as an open session tells them; empty when they are
+	// not known yet. The session is opened in the one that only reads and plans.
+	Modes []Mode
+	// Holds says that in that mode the engine cannot change anything, also not without
+	// asking, because something other than the model's own word prevents it.
+	Holds bool
+}
+
 // EngineMessage is what an engine receives.
 type EngineMessage struct {
 	Text  string
@@ -179,6 +193,11 @@ type Engine struct {
 	// into the one that only reads and plans, and gets no message when the engine names
 	// none or is not in it. It may be nil: then no second model answers.
 	Modes func(Session) Modes
+	// Reads tells what holds of an engine as the second of two models, without a session. It
+	// is asked when the user chooses, so it has to be quick. It may be nil: then the session
+	// is opened in the engine's own start mode and put into the one that only reads
+	// afterwards, and Head.Advising is never sure.
+	Reads func(engine string) Reading
 	// Send starts one turn. The stream ends with one Finished or Failed and is
 	// then closed, also after Cancel and when the context is cancelled.
 	Send func(context.Context, Session, EngineMessage) <-chan Event

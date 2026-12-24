@@ -97,6 +97,8 @@ type Activity struct {
 	Cut    bool          // the beginning of Output is missing
 	Change string        // what it changed in files, line by line
 	Took   time.Duration // 0 is not known
+
+	Declined bool // with Broken: it was refused
 }
 
 // State is how far an activity is.

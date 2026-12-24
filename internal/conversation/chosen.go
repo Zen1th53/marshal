@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/conversation/pair"
 )
@@ -218,6 +219,11 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 	if err != nil {
 		return err
 	}
+	if v := next.Second; v != nil && (c.GoesOn.Second == nil || c.GoesOn.Second.Engine != v.Engine) {
+		if a := h.Advising(v.Engine); !a.Possible {
+			return errors.New(a.Text)
+		}
+	}
 	lead := next.Lead // nil when it stays
 	err = h.book.ChangeGoesOn(conversation, func(kept json.RawMessage) (json.RawMessage, error) {
 		var with carried
@@ -387,10 +393,80 @@ func (h *Head) StopOne(conversation string, who Seat) {
 	}
 }
 
+// Advising is what the user should know before a model becomes the second.
+type Advising struct {
+	// Possible is false when the engine is known to have no permission mode in which it only
+	// reads and plans. SetSecond, SetVoices and Swap then refuse it with Text.
+	Possible bool
+	// Text is what to show before the model is added, in plain sentences: why it is not
+	// possible, or that it is not certain that the engine changes nothing. "" is nothing to say.
+	Text string
+}
+
+// Advising tells it of an engine. It opens nothing, so a window can ask while it draws.
+func (h *Head) Advising(engine string) Advising {
+	if h.needs.Engine.Modes == nil {
+		return Advising{Text: errNoTwo.Error()}
+	}
+	title, _ := h.titles(engine, "")
+	var of Reading
+	if h.needs.Engine.Reads != nil {
+		of = h.needs.Engine.Reads(engine)
+	}
+	_, reads := least(of.Modes)
+	switch {
+	case len(of.Modes) > 0 && !reads:
+		return Advising{Text: pair.Unfit(title)}
+	case reads && of.Holds:
+		return Advising{Possible: true}
+	}
+	return Advising{Possible: true, Text: pair.NotSure(title)}
+}
+
+func least(modes []Mode) (id string, ok bool) {
+	return pair.Least(convert(modes, func(m Mode) pair.Mode { return pair.Mode(m) }))
+}
+
+// toldOnce takes out of the earlier turns what the second said and the message to the lead
+// says again: the reply that it is to act on, or the second's last one when it stands whole in
+// a message to the lead alone. A window that lets the lead act on a reply sends it so.
+func toldOnce(earlier []Turn, m Message) []Turn {
+	last := true
+	for n, t := range slices.Backward(earlier) {
+		if t.SecondReply == nil {
+			continue
+		}
+		if m.actsOn != "" && t.ID == m.actsOn || last && m.actsOn == "" && m.Who == SeatLead && holds(m.Text, t.SecondReply.Reply) {
+			r := *t.SecondReply
+			r.Reply = []Part{{Text: pair.InMessage}}
+			earlier = slices.Clone(earlier)
+			earlier[n].SecondReply = &r
+			break
+		}
+		last = false
+	}
+	return earlier
+}
+
+// holds reports whether all texts of a reply stand in a message, whatever the spaces between
+// the words are.
+func holds(message string, reply []Part) bool {
+	plain := func(text string) string { return strings.Join(strings.Fields(text), " ") }
+	message = plain(message)
+	some := false
+	for _, p := range reply {
+		if text := plain(p.Text); text != "" {
+			if some = true; !strings.Contains(message, text) {
+				return false
+			}
+		}
+	}
+	return some
+}
+
 // missed is what was said since a model answered last, or "" when that is nothing new to
-// it. earlier are the turns before the present one. What the lead is to act on, it is told
-// with the message itself.
-func (h *Head) missed(who Seat, earlier []Turn, actsOn string) string {
+// it. earlier are the turns before the present one, for the lead after toldOnce.
+func (h *Head) missed(who Seat, earlier []Turn) string {
 	last := len(earlier) - 1
 	for last > 0 && !earlier[last].heardBy(who) {
 		last--
@@ -398,9 +474,6 @@ func (h *Head) missed(who Seat, earlier []Turn, actsOn string) string {
 	var all []pair.Turn
 	for n := max(last, 0); n < len(earlier); n++ {
 		t := earlier[n]
-		if t.ID == actsOn {
-			continue
-		}
 		one := pair.Turn{User: toSaid(Turn{Text: t.Text, Files: t.Files, About: t.About}).User}
 		if t.heardBy(who) {
 			one.User = ""
@@ -409,6 +482,9 @@ func (h *Head) missed(who Seat, earlier []Turn, actsOn string) string {
 			one.Reply, one.Other = spoken(t.Reply), pair.Model{Engine: t.Facts.Engine, Name: t.Facts.Model}
 		} else if t.SecondReply != nil {
 			one.Reply, one.Other = spoken(t.SecondReply.Reply), t.SecondReply.model()
+			if one.User == "" && one.Reply == pair.InMessage {
+				continue
+			}
 		}
 		if one.Reply != "" {
 			all = append(all, one)
@@ -433,10 +509,15 @@ func (t Turn) heardBy(who Seat) bool {
 
 // unanswered is whom a message that was cut off is sent to once more.
 func (t Turn) unanswered() Seat {
-	if t.SecondReply != nil && t.SecondReply.State == TurnFinished {
+	switch {
+	case t.Who != "" || t.SecondReply == nil:
+		return t.Who
+	case t.secondCutOff():
+		return SeatSecond
+	case !t.SecondReply.CutOff:
 		return SeatLead
 	}
-	return t.Who
+	return ""
 }
 
 func (r SecondReply) model() pair.Model {

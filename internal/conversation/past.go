@@ -43,6 +43,9 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 			// user's Stop, has a duration; without one Marshal was gone before the end.
 			t.EndedByMarshal = true
 		}
+		if r := t.SecondReply; r != nil && r.CutOff && t.EndedByMarshal && !t.CutOff && t.State != TurnRunning {
+			r.CutOff = false // settled before that was noted here too
+		}
 		c.Turns = append(c.Turns, t)
 		c.GoesOn = Settings{Engine: t.Engine, Account: t.Account, Model: t.Model, Effort: t.Effort,
 			PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, FileChanges: t.FileChanges, Second: t.Second}
@@ -50,11 +53,8 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 	if len(c.Turns) > 0 {
 		c.Before, c.Origin = c.Turns[0].Before, c.Turns[0].Origin
 	}
-	if len(heading.GoesOn) > 0 {
-		var with carried
-		if json.Unmarshal(heading.GoesOn, &with) != nil {
-			return c, nil
-		}
+	var with carried
+	if len(heading.GoesOn) > 0 && json.Unmarshal(heading.GoesOn, &with) == nil {
 		if with.Chosen != nil {
 			c.GoesOn = with.Chosen.on(c.GoesOn)
 		} else {
@@ -64,7 +64,17 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 			}
 		}
 	}
+	if n := len(c.Turns); n > 0 && c.Turns[n-1].secondCutOff() {
+		if t, now := c.Turns[n-1], c.GoesOn.Second; now == nil || !t.Second.is(Message{Engine: now.Engine, Account: now.Account, Model: now.Model}) {
+			t.SecondReply.CutOff = false // nobody is there to send it to again
+		}
+	}
 	return c, nil
+}
+
+// secondCutOff reports whether only the reply of the second was cut off.
+func (t Turn) secondCutOff() bool {
+	return t.Second != nil && t.SecondReply != nil && t.SecondReply.CutOff && !t.CutOff && t.State != TurnRunning
 }
 
 // carried is what a copy keeps of the first conversation until something is said in it.
