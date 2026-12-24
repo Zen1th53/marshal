@@ -25,6 +25,7 @@ const (
 	Activity      = "activity"
 	Find          = "find"
 	Folder        = "folder"
+	Back          = "back"
 	Report        = "report"
 	Security      = security.ID
 	Auto          = auto.ID
@@ -59,6 +60,7 @@ type Now struct {
 	Folder    bool // another project can be opened
 	Report    bool // a problem can be reported
 	Permitted bool // the engine has permission modes to choose from
+	Back      bool // the conversation has a message to go back to
 }
 
 var labels = map[string]string{
@@ -67,6 +69,7 @@ var labels = map[string]string{
 	Stop: "Stop", Web: "Open in browser", Quit: "Quit",
 	Memory: "Memory", States: "Engines and limits", Activity: "Activity", Find: "Find in this conversation",
 	Folder: "Another project", Report: "Report this", Permissions: "Permissions",
+	Back: "Go back to an earlier message",
 }
 
 // others are other plain words for the entries, for whoever looks for one.
@@ -81,6 +84,7 @@ var others = map[string]string{
 	Memory:   "memories remember remembered forget notes knowledge",
 	States:   "sign in login signed out account quota usage left reset health status computer temperature disk memory",
 	Activity: "logs journal history events running now", Find: "search look for text word",
+	Back:   "rewind undo fork branch copy again before",
 	Folder: "open change directory switch", Security: "safety", Auto: "automatic by itself",
 }
 
@@ -106,8 +110,8 @@ func Menu(now Now) []Entry {
 	if now.Running {
 		entries = append(entries, Get(Stop))
 	}
-	for _, id := range []string{New, Conversations, Engines, Permissions} {
-		if id == Permissions && !now.Permitted {
+	for _, id := range []string{New, Conversations, Back, Engines, Permissions} {
+		if id == Permissions && !now.Permitted || id == Back && !now.Back {
 			continue
 		}
 		e := Get(id)

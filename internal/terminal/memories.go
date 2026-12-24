@@ -74,6 +74,9 @@ func (w *window) openCandidate(c Candidate) {
 	w.openSheet(&sheet{title: "Remember this?", wide: true, back: w.openMemories, rows: func(width int) []row {
 		rows := append(words(c.Title, screen.Normal, 0, width), words(kindName(c.Kind), screen.Quiet, 0, width)...)
 		rows = append(append(rows, gap()), words(c.Body, screen.Normal, 0, width)...)
+		if old := c.replaces(); old != "" {
+			rows = append(append(rows, gap()), words(old, screen.Quiet, 0, width)...)
+		}
 		rows = append(rows, gap())
 		for _, choice := range c.Choices {
 			rows = append(rows, push(choice.Label, func() { w.decideMemory(c, choice.ID); w.openMemories() }))

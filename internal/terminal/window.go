@@ -66,6 +66,7 @@ type window struct {
 
 	others   []other // the conversations in which a reply is coming
 	behind   bool    // the conversation on the screen may lack something
+	stale    bool    // what is on the screen of it is not right any more, though nothing is missing
 	catching bool    // that is being looked up
 
 	notices []string // sentences of Marshal the user has not seen yet
@@ -452,7 +453,7 @@ func (w *window) act(id string) {
 		if id == actions.Auto {
 			w.notice = actions.AutoLine
 		}
-	case actions.New, actions.Conversations, actions.Engines, actions.Permissions:
+	case actions.New, actions.Conversations, actions.Engines, actions.Permissions, actions.Back:
 		if w.bound() {
 			w.notice = "The reply is still coming."
 			return
@@ -465,6 +466,8 @@ func (w *window) act(id string) {
 			w.openConversations()
 		case actions.Permissions:
 			w.openPermissions()
+		case actions.Back:
+			w.openBack()
 		default:
 			w.openEngines()
 		}
@@ -566,6 +569,7 @@ func (w *window) paint() {
 		Quit:    button(actions.Quit),
 		Calls:   w.calls(),
 		Entries: w.at.entries,
+		ToDo:    w.at.toDo(),
 		Notice:  w.notice,
 		Moving:  w.moving(),
 	}
@@ -632,6 +636,7 @@ func (w *window) possible() actions.Now {
 		Empty: len(w.main.entries) == 0, Trouble: w.main.trouble, Said: len(w.at.entries) > 0,
 		Memory: n.Memory.Search != nil, States: n.EngineStates != nil || n.LimitList != nil || n.Computer != nil,
 		Permitted: len(w.engine(w.present().EngineID).Permissions) > 0, Activity: n.Journal != nil, Folder: n.Install.OpenFolder != nil,
+		Back:   n.CopyConversation != nil && w.main.conversation != "" && len(w.main.turns) > 0,
 		Report: n.Install.PrepareReport != nil && n.Install.SendReport != nil}
 }
 
@@ -768,6 +773,8 @@ func (w *window) moving() screen.Moving {
 	m := screen.Moving{Word: w.state(w.at), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since)}
 	if line != "" {
 		m.Word = line
+	} else if t.hint != "" && !t.stopped {
+		m.Word = t.hint
 	} else if t.thinking {
 		m.Thought = t.thought
 	}

@@ -329,10 +329,10 @@ func (w *window) put(conversation string, past []Past) {
 	k := w.main
 	*k = talk{conversation: conversation}
 	w.moved = w.now()
-	for _, m := range past {
+	for i, m := range past {
 		at := w.clock(m.At)
 		if m.FromUser {
-			w.addYou(k, m.Text, m.Files, at)
+			k.name(w.addYou(k, m.Text, m.Files, at), m.Turn)
 			continue
 		}
 		// The same steps as for a reply that is coming, at another time.
@@ -349,7 +349,7 @@ func (w *window) put(conversation string, past []Past) {
 		for _, p := range pieces {
 			switch {
 			case p.Activity != nil:
-				w.step(k, t, p.Activity.Title, p.Activity.Output, stepState(p.Activity.State))
+				w.step(k, t, *p.Activity)
 			case p.Question != nil:
 				w.askedBefore(k, t, *p.Question, first)
 			case p.Added != nil:
@@ -359,6 +359,7 @@ func (w *window) put(conversation string, past []Past) {
 				w.add(k, screen.Entry{Kind: screen.Reply, Text: p.Text})
 			}
 		}
+		m.Stopped = m.Stopped && !m.CutOff
 		w.sayFacts(k, m.Facts, m.Stopped)
 		if m.Failure != "" && t.no {
 			w.add(k, screen.Entry{Kind: screen.Reply, Text: m.Failure})
@@ -370,6 +371,9 @@ func (w *window) put(conversation string, past []Past) {
 		}
 		if m.Stopped && !slices.ContainsFunc(k.entries[first:], stoppedFacts) {
 			w.add(k, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
+		}
+		if m.CutOff {
+			w.sayCutOff(k, m.Turn, i == len(past)-1)
 		}
 		if first < len(k.entries) { // only the first piece carries the time
 			k.entries[first].At = at
@@ -434,8 +438,12 @@ func (w *window) actOn(id string) {
 		if _, all := w.at.reply(i); all != nil {
 			w.copy("The reply", replyText(all))
 		}
+	case sendAgain, leaveIt:
+		w.decideCutOff(i, what+"." == sendAgain)
 	case replyDetails:
 		w.openDetails(w.at, i)
+	case letGo:
+		w.letGo()
 	case pressQueue:
 		w.pressQueued(i, j)
 	case openPaste:

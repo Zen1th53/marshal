@@ -56,6 +56,9 @@ func (s *Screen) conversation(v View) []line {
 			}
 		}
 	}
+	for _, e := range v.ToDo {
+		lines = append(lines, entryLines(e, width)...)
+	}
 	if v.Moving.Word != "" {
 		lines = append(lines, nil, movingLine(v.Moving, width))
 	}
@@ -106,8 +109,14 @@ func entryLines(e Entry, width int) []line {
 			mark, style = "✗ ", canvas.Bad
 		} else if e.State == Refused {
 			mark, style = "– ", canvas.Dim
+		} else if e.State == Ahead {
+			mark, style = "◦ ", canvas.Dim
 		}
-		lines = append(lines, line{{text: mark, style: style}, {text: canvas.Cut(e.Text, width-2), style: canvas.Dim}})
+		note := ""
+		if e.Note != "" {
+			note = "  " + canvas.Cut(e.Note, width/3)
+		}
+		lines = append(lines, line{{text: mark, style: style}, {text: canvas.Cut(e.Text, width-2-canvas.Width(note)) + note, style: canvas.Dim}})
 		lines = append(lines, outputLines(e, width)...)
 	case Question:
 		lines = append(lines, questionLines(e, width)...)

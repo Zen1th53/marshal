@@ -20,7 +20,7 @@ const (
 // aboutButton stands at the end of a row of the list.
 func (w *window) aboutButton(i int, c Conversation) screen.Button {
 	n := w.needs
-	if c.ReadOnly || c.ID == "" || n.RenameConversation == nil && n.DeleteConversation == nil && n.PinConversation == nil {
+	if c.ReadOnly || c.ID == "" || n.RenameConversation == nil && n.DeleteConversation == nil && n.PinConversation == nil && n.CopyConversation == nil {
 		return screen.Button{}
 	}
 	return screen.Button{ID: numbered(aboutConversation, i), Label: "Change"}
@@ -88,6 +88,9 @@ func (w *window) openAbout(c Conversation) {
 			rows = append(rows, push(label, func() {
 				do("This could not be changed.", "", func(ctx context.Context) error { return n.PinConversation(ctx, c.ID, !c.Pinned) }, func() {})
 			}))
+		}
+		if n.CopyConversation != nil {
+			rows = append(rows, push("Go on in a copy", func() { w.goOnInCopy(c.ID) }))
 		}
 		if n.DeleteConversation != nil {
 			rows = append(rows, push("Delete it", func() { sure = true; w.moved = w.now() }))

@@ -45,6 +45,28 @@ func (w *window) openStates() {
 			return func() { states, limits, computer = got, left, here }, err
 		})
 	}
+	// one looks at one engine anew; the others stay as they were.
+	one := func(id string) {
+		if p.waiting {
+			return
+		}
+		w.load(p, "It could not be looked at just now.", func() (func(), error) {
+			got, err := n.LookAtEngine(w.ctx, id)
+			return func() {
+				at := slices.IndexFunc(states, func(s EngineState) bool { return s.ID == id })
+				if err != nil || at < 0 {
+					return
+				}
+				changed := states[at].Usable != got.Usable
+				states = slices.Clone(states)
+				states[at] = got
+				if changed { // what can be chosen has changed too
+					w.loadEngines()
+					w.askFirstUse()
+				}
+			}, err
+		})
+	}
 	p = w.openSheet(&sheet{title: "Engines and limits", wide: true, rows: func(width int) []row {
 		var rows []row
 		told := map[string]bool{}
@@ -74,6 +96,11 @@ func (w *window) openStates() {
 				rows = append(rows, r)
 			} else if label, do := w.checkButton(Check{Button: s.Button}); do != nil {
 				r := push(label, do)
+				r.Indent = 2
+				rows = append(rows, r)
+			}
+			if n.LookAtEngine != nil && s.ID != "" {
+				r := push("Look at "+s.Name+" now", func() { one(s.ID) })
 				r.Indent = 2
 				rows = append(rows, r)
 			}

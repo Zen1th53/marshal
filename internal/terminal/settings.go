@@ -71,6 +71,7 @@ func (w *window) openSettings() {
 				changed = changed || !s.Default
 				if other, ok := s.other(); ok { // two options need no opening
 					rows = append(rows, item(s.Title, s.Words, set(s.ID, other)))
+					rows = append(rows, words(s.about(), screen.Quiet, 4, width)...)
 					rows = append(rows, words(s.Note, screen.Wrong, 2, width)...)
 					continue
 				}
@@ -128,6 +129,16 @@ func (s Setting) other() (string, bool) {
 	return "", false
 }
 
+// about is the line on the chosen option of an on-off setting.
+func (s Setting) about() string {
+	for _, o := range s.Parts[0].Options {
+		if o.Chosen {
+			return s.Parts[0].About[o.ID]
+		}
+	}
+	return ""
+}
+
 // opened are the rows under the open setting.
 func (n Settings) opened(s Setting, set func(id, option string) func(), change func(func() error), width int) []row {
 	rows := words(s.Why, screen.Quiet, 4, width)
@@ -143,6 +154,10 @@ func (n Settings) opened(s Setting, set func(id, option string) func(), change f
 			r := item(o.Name, "", set(s.ID, o.ID))
 			r.Mark = o.Chosen
 			add(r)
+			for _, line := range words(part.About[o.ID], screen.Quiet, 8, width) {
+				line.do = r.do // a click on the words chooses too
+				rows = append(rows, line)
+			}
 		}
 	}
 	for _, i := range s.Items {

@@ -41,6 +41,7 @@ func (w *window) keptElsewhere(id string) bool {
 
 func (w *window) waitingEntries() []screen.Entry {
 	var out []screen.Entry
+	free := w.canLetGo()
 	for i, q := range w.line() {
 		e := screen.Entry{Kind: screen.Waits, Title: "Waits for the end of the reply", Text: q.Text}
 		if q.Held {
@@ -62,9 +63,44 @@ func (w *window) waitingEntries() []screen.Entry {
 			button(liftQueued, "Earlier")
 		}
 		button(removeQueued, "Take it out")
+		if free != "" && q.Held && w.keptElsewhere(q.ID) { // once, at the first of them
+			e.Choices = append(e.Choices, screen.Button{ID: letGo + "0", Label: free})
+			free = ""
+		}
 		out = append(out, e)
 	}
 	return out
+}
+
+const letGo = "letgo."
+
+// canLetGo is the button that lets the held messages go in their order, "" where
+// "Send now" at the one message does the same.
+func (w *window) canLetGo() string {
+	held := 0
+	for _, q := range w.queued {
+		if q.Held {
+			held++
+		}
+	}
+	switch {
+	case w.needs.Queue.GoOn == nil || held == 0:
+		return ""
+	case held > 1:
+		return "Send all, one after the other"
+	case w.main.turn != nil:
+		return "Send it after this reply"
+	}
+	return ""
+}
+
+func (w *window) letGo() {
+	if w.canLetGo() == "" {
+		return
+	}
+	id := w.main.conversation
+	w.moved = w.now()
+	w.passQueue(func(ctx context.Context) error { return w.needs.Queue.GoOn(ctx, id) }, func() { w.notice = "The messages could not be sent. They still wait." })
 }
 
 // enqueue lets a message wait.

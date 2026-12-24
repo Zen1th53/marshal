@@ -163,7 +163,7 @@ func (w *window) openBuild() {
 	n := w.needs.Work
 	text, with := &editor.Text{}, w.pickFor("build")
 	w.askComputer()
-	var tasks []Task
+	var a arrangements
 	var p *page
 	start := func() {
 		if do := strings.TrimSpace(text.String()); do != "" {
@@ -185,8 +185,8 @@ func (w *window) openBuild() {
 				if err != nil || n.Tasks == nil {
 					return nil, err
 				}
-				got, err := n.Tasks()
-				return func() { tasks = got }, err
+				got, err := w.readArranged()
+				return func() { a = got }, err
 			})
 		}
 	}
@@ -204,13 +204,16 @@ func (w *window) openBuild() {
 			} else if n.TasksText != nil && n.SaveTasks != nil {
 				rows = append(rows, push("Change the tasks", w.openTasks))
 			}
-			if len(tasks) > 0 && n.Replan != nil {
+			if len(a.tasks) > 0 && n.Replan != nil {
 				rows = append(rows, push("Split it differently", w.openReplan))
 			}
-			if len(tasks) > 0 {
+			if len(a.tasks) > 0 && n.Arrange != nil {
+				rows = append(rows, push("Arrange the tasks", w.openArrange))
+			}
+			if len(a.tasks) > 0 {
 				rows = append(rows, gap(), title("Or one of the tasks"))
 			}
-			for _, t := range tasks {
+			for _, t := range a.tasks {
 				name := t.Title
 				if name == "" {
 					name = t.Do
@@ -222,13 +225,14 @@ func (w *window) openBuild() {
 					r.Side.Label = "Remove"
 				}
 				rows = append(rows, r)
+				rows = append(rows, words(a.words(t.ID), screen.Quiet, 2, width)...)
 			}
 			return rows
 		}})
 	if n.Tasks != nil {
 		w.load(p, "", func() (func(), error) {
-			got, err := n.Tasks()
-			return func() { tasks = got }, err
+			got, err := w.readArranged()
+			return func() { a = got }, err
 		})
 	}
 }
