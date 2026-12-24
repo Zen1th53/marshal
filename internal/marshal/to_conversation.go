@@ -23,6 +23,7 @@ func (r *root) needsOfConversation() conversation.Needs {
 			return conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort}
 		},
 		StartMode: r.startMode,
+		Titles:    r.titlesOf,
 		KnownFor:  r.known,
 		Work:      r.workNow,
 		TakeOver:  r.takeOver,
@@ -31,6 +32,23 @@ func (r *root) needsOfConversation() conversation.Needs {
 			r.before.tell(sentence)
 		},
 	}
+}
+
+// titlesOf are the names of an engine and a model for the screen, "" for one that is not
+// known. It reads what the engine told before and starts nothing.
+func (r *root) titlesOf(engine, model string) (engineTitle, modelTitle string) {
+	for _, e := range r.engines.Engines() {
+		if e.Name != engine {
+			continue
+		}
+		engineTitle = e.Title
+		for _, m := range e.Models.List {
+			if m.ID == model {
+				modelTitle = m.Name
+			}
+		}
+	}
+	return engineTitle, modelTitle
 }
 
 func (r *root) engineOfConversation() conversation.Engine {
@@ -164,7 +182,7 @@ func fromEngine(e engines.Event) conversation.Event {
 			Output: e.Activity.Output, Cut: e.Activity.Cut, Took: e.Activity.Took}}
 	case engines.KindQuestion:
 		return conversation.Event{Kind: conversation.Asked, Question: conversation.Question{
-			ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason,
+			ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason, Plan: e.Question.Plan,
 			Choices: convert(e.Question.Choices, func(c engines.Choice) conversation.Choice {
 				return conversation.Choice{ID: c.ID, Label: c.Label, No: c.No}
 			})}}

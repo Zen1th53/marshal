@@ -65,6 +65,9 @@ func (r *root) mapOfWeb() web.MapNeeds {
 		Create: func(ctx context.Context, wish string) <-chan web.MapEvent {
 			return relay(r.drawMap(ctx, wish), toWebMapEvent)
 		},
+		CreateWith: func(ctx context.Context, wish string, who web.MapBuilder) <-chan web.MapEvent {
+			return relay(r.drawMapWith(ctx, wish, toMapWorker(who)), toWebMapEvent)
+		},
 		Answer: m.Answer,
 		Accept: func(revision int, digest string) error { return webMapError(m.Accept(revision, digest)) },
 		Point: func(ctx context.Context, s web.Selection, sentence string) (web.Pointed, error) {
@@ -77,6 +80,9 @@ func (r *root) mapOfWeb() web.MapNeeds {
 		},
 		ReadPart: func(ctx context.Context, part string) <-chan web.MapEvent {
 			return relay(r.readPart(ctx, part), toWebMapEvent)
+		},
+		ReadPartWith: func(ctx context.Context, part string, who web.MapBuilder) <-chan web.MapEvent {
+			return relay(r.readPartWith(ctx, part, toMapWorker(who)), toWebMapEvent)
 		},
 		Inside: func(part string) (web.MapPartRead, bool, error) {
 			in, found, err := m.Inside(part)
@@ -178,4 +184,8 @@ func toWebMapEvent(e architecture.Event) web.MapEvent {
 		Question: web.MapQuestion{ID: e.Question.ID, Text: e.Question.Text,
 			Choices: convert(e.Question.Choices, func(c architecture.Choice) web.MapChoice { return web.MapChoice(c) })},
 	}
+}
+
+func toMapWorker(who web.MapBuilder) architecture.Worker {
+	return architecture.Worker{Engine: fromWebEngineID(who.Engine), Model: who.Model, Effort: who.Effort}
 }

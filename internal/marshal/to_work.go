@@ -171,7 +171,7 @@ func toWorkEvent(e engines.Event) work.Event {
 		return work.Event{Kind: work.Progress, Text: quietWords(e.Quiet.Title)}
 	case engines.KindQuestion:
 		return work.Event{Kind: work.Asked, Question: work.Question{
-			ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason,
+			ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason, Plan: e.Question.Plan,
 			Choices: convert(e.Question.Choices, func(c engines.Choice) work.Choice { return work.Choice{ID: c.ID, Label: c.Label, No: c.No} })}}
 	case engines.KindFinished:
 		return work.Event{Kind: work.Finished, Facts: work.Facts{

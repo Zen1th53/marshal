@@ -180,9 +180,10 @@ func toTerminalRun(k work.Run) terminal.Run {
 		ID: k.ID, Task: terminal.Task(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
 		Button: toTerminalWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
-		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Next != "", Warning: k.Waits,
+		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, Warning: k.Waits,
 		Mode: terminal.Permission{ID: k.Mode.ID, Name: k.Mode.Name}, ReviewWhy: k.ReviewWhy,
 	}
+	out.Dropped = convert(k.Dropped, func(d work.Dropped) terminal.Dropped { return terminal.Dropped(d) })
 	out.Check, out.Review, out.Limit = toTerminalCheckRun(k.Check), toTerminalReview(k.Review), toTerminalLimit(k.Limit)
 	if k.Silent {
 		out.Warning = "It has said nothing for a long time."
@@ -224,20 +225,20 @@ func toTerminalWorkButton(b *work.Button) *terminal.Button {
 }
 
 func toTerminalWorkEvent(e work.Event) terminal.Event {
-	out := terminal.Event{Kind: toTerminalWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, Button: toTerminalWorkButton(e.Button), Limit: toTerminalLimit(e.Limit),
+	out := terminal.Event{Kind: toTerminalWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, Button: toTerminalWorkButton(e.Button), Limit: toTerminalLimit(e.Limit),
 		Facts: terminal.Facts{Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: int(e.Facts.TokensIn), TokensOut: int(e.Facts.TokensOut), Took: e.Facts.Duration}}
 	switch e.Kind {
 	case work.ModeIs:
 		out.Permission = e.Mode.ID
 	case work.ActivityStep:
-		out.Title, out.State, out.Output = e.Activity.Title, toTerminalWorkState[e.Activity.State], e.Activity.Output
+		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalWorkState[e.Activity.State], e.Activity.Output
 		out.Took = e.Activity.Took
 	case work.ToDo, work.Helpers:
 		out.Steps = convert(e.Steps, func(s work.Step) terminal.ToDoStep {
 			return terminal.ToDoStep{Text: s.Title, State: toTerminalWorkState[s.State]} // one that waits has none
 		})
 	case work.Asked:
-		out.QuestionID, out.Text, out.Reason = e.Question.ID, e.Question.Text, e.Question.Reason
+		out.QuestionID, out.Text, out.Plan, out.Reason = e.Question.ID, e.Question.Text, e.Question.Plan, e.Question.Reason
 		out.Choices = convert(e.Question.Choices, func(c work.Choice) terminal.QuestionChoice {
 			return terminal.QuestionChoice(c)
 		})

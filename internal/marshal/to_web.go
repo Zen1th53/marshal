@@ -155,7 +155,14 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		},
 		Copy: func(id, before string) (web.Copied, error) {
 			c, err := r.copyConversation(id, before)
-			return web.Copied{ID: c.ID, Text: c.Text, Files: convert(c.Files, toWebFile)}, err
+			return web.Copied{ID: c.ID, Text: c.Text, Files: convert(c.Files, toWebFile), GoesOn: toWebGoesOn(c.GoesOn)}, err
+		},
+		GoesOn: func(id string) (web.GoesOn, bool) {
+			if isEarlier(id) {
+				return web.GoesOn{}, false
+			}
+			c, err := r.conversation.Open(id)
+			return toWebGoesOn(c.GoesOn), err == nil && c.GoesOn.Engine != ""
 		},
 		Elsewhere: func(context.Context) ([]web.Talk, []string, error) {
 			all, notes := r.elsewhere()
@@ -216,13 +223,21 @@ func fromWebEngineID(id string) string {
 	return id
 }
 
+func toWebGoesOn(s conversation.Settings) web.GoesOn {
+	return web.GoesOn{Engine: toWebEngineID(s.Engine), Model: s.Model, Effort: s.Effort, Mode: s.PermissionMode}
+}
+
 func toWebEngine(o offer) web.Engine {
-	return web.Engine{ID: toWebEngineID(o.engine.Name), Model: o.models.Usual, Models: convert(o.models.List, func(m engines.Model) web.Model {
+	out := web.Engine{ID: toWebEngineID(o.engine.Name), Model: o.models.Usual, Models: convert(o.models.List, func(m engines.Model) web.Model {
 		return web.Model{ID: m.ID, Name: m.Name, Meaning: m.About, Effort: m.UsualEffort,
 			Efforts: convert(m.Efforts, func(e engines.Effort) web.Effort { return web.Effort{ID: e.ID, Name: e.Name} })}
 	}), Modes: convert(o.engine.Modes.List, func(m engines.Mode) web.Mode {
 		return web.Mode{ID: m.ID, Name: m.Name, About: m.About, Start: m.ID == o.engine.Modes.Usual}
-	})}
+	}), Coming: o.engine.Doing}
+	if !o.models.Read && len(o.models.List) == 0 {
+		out.Models = nil // not known yet, which is not the same as no choice
+	}
+	return out
 }
 
 var (
@@ -260,7 +275,7 @@ func toWebEvent(e conversation.Event) web.Event {
 	out := web.Event{
 		Kind: toWebKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On, Mode: e.PermissionMode,
 		Activity: toWebActivity(e.Activity), Question: toWebQuestion(e.Question),
-		Facts: toWebFacts(e.Facts), Stopped: e.Stopped, Turn: e.Turn, Steps: convert(e.Steps, toWebStep), Quiet: web.Quiet(e.Quiet),
+		Facts: toWebFacts(e.Facts), Stopped: e.Stopped, EndedByMarshal: e.EndedByMarshal, Turn: e.Turn, Steps: convert(e.Steps, toWebStep), Quiet: web.Quiet(e.Quiet),
 		SignIn: toWebSignIn(e.SignIn),
 	}
 	switch {
@@ -303,7 +318,7 @@ func toWebActivity(a conversation.Activity) web.Activity {
 }
 
 func toWebQuestion(q conversation.Question) web.Question {
-	return web.Question{ID: q.ID, Text: q.Text, Reason: q.Reason, Answer: q.Answer, Words: q.Words,
+	return web.Question{ID: q.ID, Text: q.Text, Reason: q.Reason, Plan: q.Plan, At: q.At, Answer: q.Answer, Words: q.Words,
 		Choices: convert(q.Choices, func(c conversation.Choice) web.Choice { return web.Choice(c) })}
 }
 
@@ -318,7 +333,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 		Files:  convert(t.Files, toWebFile),
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: append(convert(t.Notes, func(note string) web.Part { return web.Part{Note: note} }), convert(t.Reply, toWebPart)...),
-		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff,
+		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff, EndedByMarshal: t.EndedByMarshal,
 		SignIn: toWebSignIn(t.SignIn), Steps: convert(t.Steps, toWebStep),
 	}
 }

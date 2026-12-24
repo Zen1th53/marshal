@@ -78,6 +78,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 
 // close stops the windows first, then the workers and the turns, then the engines.
 func (r *root) close() {
+	r.work.Closing() // what the windows had started is not stopped by the user
 	r.end()
 	if r.window != nil {
 		r.window.Close()

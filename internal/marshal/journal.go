@@ -146,13 +146,23 @@ func (r *root) decline(ctx context.Context, run string) (work.Delivery, error) {
 }
 
 func (r *root) drawMap(ctx context.Context, wish string) <-chan architecture.Event {
-	return noted(r, "map", "Map drawing", "Map drawing", r.mapped.Create(ctx, wish), func(e architecture.Event) string {
-		return endOfMap(ctx, e.Kind == architecture.KindFinished, e.Kind == architecture.KindFailed, e.Text)
-	})
+	return r.notedMap(ctx, "Map drawing", r.mapped.Create(ctx, wish))
+}
+
+func (r *root) drawMapWith(ctx context.Context, wish string, who architecture.Worker) <-chan architecture.Event {
+	return r.notedMap(ctx, "Map drawing", r.mapped.CreateWith(ctx, wish, r.workerNamed(who)))
 }
 
 func (r *root) readPart(ctx context.Context, part string) <-chan architecture.Event {
-	return noted(r, "map", "Reading of a part", "Reading of a part", r.mapped.ReadPart(ctx, part), func(e architecture.Event) string {
+	return r.notedMap(ctx, "Reading of a part", r.mapped.ReadPart(ctx, part))
+}
+
+func (r *root) readPartWith(ctx context.Context, part string, who architecture.Worker) <-chan architecture.Event {
+	return r.notedMap(ctx, "Reading of a part", r.mapped.ReadPartWith(ctx, part, r.workerNamed(who)))
+}
+
+func (r *root) notedMap(ctx context.Context, what string, events <-chan architecture.Event) <-chan architecture.Event {
+	return noted(r, "map", what, what, events, func(e architecture.Event) string {
 		return endOfMap(ctx, e.Kind == architecture.KindFinished, e.Kind == architecture.KindFailed, e.Text)
 	})
 }

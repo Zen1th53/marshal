@@ -196,7 +196,7 @@ func toWebReview(v *work.Review) *web.Review {
 	if v == nil {
 		return nil
 	}
-	return &web.Review{Engine: v.Engine, Model: v.Model, At: v.At,
+	return &web.Review{Engine: toWebEngineID(cmp.Or(v.EngineID, v.Engine)), Model: v.Model, At: v.At,
 		Findings: convert(v.Findings, func(f work.Finding) web.WorkFinding { return web.WorkFinding(f) })}
 }
 
@@ -242,11 +242,11 @@ func ownNote(s work.Source) string {
 
 func toWebRun(k work.Run) web.Run {
 	return web.Run{
-		ID: k.ID, Task: toWebTask(k.Task), Engine: toWebEngineID(k.Engine), Model: k.Model, State: toWebRunState[k.State], Why: k.Why,
+		ID: k.ID, Task: toWebTask(k.Task), Engine: toWebEngineID(cmp.Or(k.Ordered.Engine, k.Engine)), Model: k.Model, State: toWebRunState[k.State], Why: k.Why,
 		Button: toWebWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
 		Review: toWebReview(k.Review), ReviewWhy: k.ReviewWhy, Check: toWebCheck(k.Check), Files: k.Files, Mode: web.WorkMode(k.Mode),
-		Empty: k.Empty, Next: k.Next, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit),
+		Empty: k.Empty, Next: k.Newer, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit),
 	}
 }
 
@@ -277,7 +277,7 @@ func toWebWorkEvent(e work.Event) web.WorkEvent {
 }
 
 func toWebWorkQuestion(q work.Question) web.WorkQuestion {
-	return web.WorkQuestion{ID: q.ID, Text: q.Text, Reason: q.Reason,
+	return web.WorkQuestion{ID: q.ID, Text: q.Text, Reason: q.Reason, Plan: q.Plan,
 		Choices: convert(q.Choices, func(c work.Choice) web.WorkChoice { return web.WorkChoice(c) })}
 }
 

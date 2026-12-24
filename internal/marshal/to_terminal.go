@@ -75,7 +75,8 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		},
 		CopyConversation: func(_ context.Context, id, before string) (terminal.Copied, error) {
 			c, err := r.copyConversation(id, before)
-			return terminal.Copied{ID: c.ID, Text: c.Text, Files: convert(c.Files, toTerminalFile)}, err
+			return terminal.Copied{ID: c.ID, Text: c.Text, Files: convert(c.Files, toTerminalFile), GoesOn: terminal.Choice{
+				EngineID: c.GoesOn.Engine, ModelID: c.GoesOn.Model, Effort: c.GoesOn.Effort, Permission: c.GoesOn.PermissionMode}}, err
 		},
 		RenameConversation: func(_ context.Context, id, title string) error { return r.rename(id, title) },
 		DeleteConversation: func(_ context.Context, id string) error { return r.delete(id) },
@@ -223,7 +224,7 @@ func (r *root) toTerminalEngine(o offer) terminal.Engine {
 	out := terminal.Engine{ID: o.engine.Name, Name: o.engine.Title, Usual: o.models.Usual, UsualPermission: usual, WorkPermission: usual}
 	out.Permissions = convert(o.engine.Modes.List, func(m engines.Mode) terminal.Permission { return terminal.Permission(m) })
 	out.Models = convert(o.models.List, func(m engines.Model) terminal.Model {
-		return terminal.Model{ID: m.ID, Name: m.Name, UsualEffort: m.UsualEffort,
+		return terminal.Model{ID: m.ID, Name: m.Name, Stands: m.Runs, UsualEffort: m.UsualEffort,
 			Levels: convert(m.Efforts, func(e engines.Effort) terminal.Effort { return terminal.Effort{ID: e.ID, Name: e.Name} })}
 	})
 	return out
@@ -264,11 +265,11 @@ var (
 
 func toTerminalEvent(e conversation.Event) terminal.Event {
 	out := terminal.Event{Kind: toTerminalKind[e.Kind], Conversation: e.Conversation, Turn: e.Turn, Text: e.Text, On: e.On, Permission: e.PermissionMode,
-		Facts: toTerminalFacts(e.Facts), Stopped: e.Stopped, Used: e.Context.Used, Size: e.Context.Size, Button: toTerminalButton(e.Button),
+		Facts: toTerminalFacts(e.Facts), Stopped: e.Stopped, EndedByMarshal: e.EndedByMarshal, Used: e.Context.Used, Size: e.Context.Size, Button: toTerminalButton(e.Button),
 		SignIn: (*terminal.SignInPlace)(e.SignIn)}
 	switch e.Kind {
 	case conversation.ActivityStep:
-		out.Title, out.State, out.Output = e.Activity.Title, toTerminalState[e.Activity.State], e.Activity.Output
+		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalState[e.Activity.State], e.Activity.Output
 		out.Took = e.Activity.Took
 	case conversation.StepsTold:
 		out.Steps = convert(e.Steps, func(s conversation.Step) terminal.ToDoStep {
@@ -281,7 +282,7 @@ func toTerminalEvent(e conversation.Event) terminal.Event {
 			out.Text, out.Files = e.Added.Text, convert(e.Added.Files, toTerminalFile)
 		}
 	case conversation.Asked:
-		out.Text, out.Reason = e.Question.Text, e.Question.Reason
+		out.Text, out.Plan, out.Reason = e.Question.Text, e.Question.Plan, e.Question.Reason
 		out.Choices = convert(e.Question.Choices, func(c conversation.Choice) terminal.QuestionChoice {
 			return terminal.QuestionChoice(c)
 		})
@@ -313,7 +314,7 @@ func toTerminalPast(t conversation.Turn) []terminal.Past {
 		return []terminal.Past{asked}
 	}
 	reply := terminal.Past{Turn: t.ID, CutOff: t.CutOff, At: t.Facts.Sent.Add(t.Facts.Duration), Failure: t.Failure, Button: toTerminalButton(t.Button), SignIn: (*terminal.SignInPlace)(t.SignIn),
-		Notes: t.Notes, Stopped: t.State == conversation.TurnStopped, Pieces: convert(t.Reply, toTerminalPiece)}
+		Notes: t.Notes, Stopped: t.State == conversation.TurnStopped, EndedByMarshal: t.EndedByMarshal, Pieces: convert(t.Reply, toTerminalPiece)}
 	if t.State != conversation.TurnFailed {
 		reply.Facts = toTerminalFacts(t.Facts)
 	}
@@ -329,7 +330,7 @@ func toTerminalPiece(p conversation.Part) terminal.PastPiece {
 		out.Added = &terminal.Message{Text: p.Added.Text, Files: convert(p.Added.Files, toTerminalFile)}
 	}
 	if p.Question != nil {
-		out.Question = &terminal.PastQuestion{Text: p.Question.Text, Reason: p.Question.Reason}
+		out.Question = &terminal.PastQuestion{Text: p.Question.Text, Plan: p.Question.Plan, Reason: p.Question.Reason}
 		for _, c := range p.Question.Choices {
 			if c.ID == p.Question.Answer {
 				out.Question.Answer, out.Question.No = c.Label, c.No
