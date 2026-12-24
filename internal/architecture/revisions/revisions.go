@@ -226,6 +226,29 @@ func (b *Book) Newest(accepted bool) (Revision, error) {
 	return b.read(numbers[0])
 }
 
+// At returns one revision.
+func (b *Book) At(number int) (Revision, error) {
+	r, err := b.read(number)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Revision{}, fmt.Errorf("there is no revision %d of the map", number)
+	}
+	return r, err
+}
+
+// Return makes an earlier revision the newest one again, as a new revision that
+// waits to be accepted. Its files are not held against the project of today.
+func (b *Book) Return(number int) (Revision, error) {
+	r, err := b.At(number)
+	if err != nil {
+		return Revision{}, err
+	}
+	newest, err := b.Newest(false)
+	if err != nil {
+		return Revision{}, err
+	}
+	return b.Save(r.Map, newest.Number, fmt.Sprintf("Returned to revision %d", number))
+}
+
 // Save keeps a map after revision base, which is 0 for the first map. It is
 // refused when base is no longer the newest. A map equal to the newest one makes
 // no new revision.

@@ -43,6 +43,22 @@ func (p *Project) History() ([]Revision, error) {
 	return out, nil
 }
 
+// MapAt returns one revision, for example an earlier one from History.
+func (p *Project) MapAt(revision int) (Map, error) {
+	r, err := p.book.At(revision)
+	if err != nil {
+		return Map{}, err
+	}
+	return outward(r), nil
+}
+
+// Restore makes an earlier revision the newest one again, as a new revision that
+// waits for Accept. Where the project has changed since then, Conform says so.
+func (p *Project) Restore(revision int) error {
+	_, err := p.book.Return(revision)
+	return err
+}
+
 // Accept marks the newest revision as the one that the code must match.
 func (p *Project) Accept(revision int, digest string) error { return p.book.Accept(revision, digest) }
 
@@ -101,6 +117,19 @@ func (p *Project) Show(l Look) (Drawing, error) {
 	if err != nil {
 		return Drawing{}, err
 	}
+	return p.draw(m, l)
+}
+
+// ShowAt is Show for one revision, for example an earlier one.
+func (p *Project) ShowAt(revision int, l Look) (Drawing, error) {
+	m, err := p.MapAt(revision)
+	if err != nil {
+		return Drawing{}, err
+	}
+	return p.draw(m, l)
+}
+
+func (p *Project) draw(m Map, l Look) (Drawing, error) {
 	var in show.Map
 	for _, x := range m.Parts {
 		in.Parts = append(in.Parts, show.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: len(x.Files)})
