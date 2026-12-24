@@ -20,3 +20,9 @@ func remember(in, out *os.File) func() {
 		_, _ = out.WriteString(cleared)
 	}
 }
+
+// IsTerminal says whether a file is a terminal.
+func IsTerminal(f *os.File) bool {
+	_, err := unix.IoctlGetTermios(int(f.Fd()), getSettings)
+	return err == nil
+}

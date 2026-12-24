@@ -59,6 +59,9 @@ type Watcher struct {
 	cards  *graphics.Reader
 	own    *own.Reader
 
+	drivesAt time.Time
+	drives   []drives.Drive
+
 	heatAt  time.Time
 	word    string
 	samples []Sample // of the last minutes, oldest first
@@ -89,7 +92,10 @@ func (w *Watcher) Look(ctx context.Context) Reading {
 		}
 		s.Heat = w.word
 	}
-	d := Devices{Disks: disks.List(w.folder), Cards: w.cards.Read(ctx), Drives: drives.Read()}
+	if w.drivesAt.IsZero() || s.At.Sub(w.drivesAt) >= time.Minute { // a drive that is asked too often does not come to rest
+		w.drives, w.drivesAt = drives.Read(), s.At
+	}
+	d := Devices{Disks: disks.List(w.folder), Cards: w.cards.Read(ctx), Drives: w.drives}
 	d.Own, d.OwnKnown = w.own.Read(ctx)
 	return w.add(s, d)
 }

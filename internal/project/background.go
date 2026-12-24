@@ -248,6 +248,10 @@ func (p *Project) showBackground(ctx context.Context, in, out *os.File, find fun
 	}
 }
 
+// IsTerminal says whether ShowBackground can lend this file: without a terminal
+// there is no window to show.
+func IsTerminal(f *os.File) bool { return background.IsTerminal(f) }
+
 // pause is the time between two looks.
 func pause(ctx context.Context) error {
 	select {

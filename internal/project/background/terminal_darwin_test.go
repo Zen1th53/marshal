@@ -33,6 +33,9 @@ func TestLostTerminal(t *testing.T) {
 	if err := unix.IoctlSetWinsize(int(tty.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: 33, Col: 99}); err != nil {
 		t.Fatal(err)
 	}
+	if null, err := os.Open(os.DevNull); err != nil || !IsTerminal(tty) || IsTerminal(null) {
+		t.Error("what is a terminal is not told rightly")
+	}
 	before, err := unix.IoctlGetTermios(int(tty.Fd()), unix.TIOCGETA)
 	if err != nil {
 		t.Fatal(err)

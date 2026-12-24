@@ -15,6 +15,8 @@ var (
 	ErrNobody = errors.New("the Marshal in the background has ended")
 	// ErrOther says that the program behind the door cannot take this terminal.
 	ErrOther = errors.New("the Marshal that runs in the background is another version. It ends by itself some minutes after its work is done and its windows are closed; open Marshal again then")
+	// ErrSilent says that a program is behind the door and does not answer.
+	ErrSilent = errors.New("the Marshal in the background does not answer. It was left running")
 	// ErrLost says that the program ended while it had the terminal.
 	ErrLost = errors.New("the Marshal in the background ended unexpectedly. What was saved is kept; open Marshal again")
 )
@@ -45,6 +47,8 @@ func Lend(ctx context.Context, address string, in, out *os.File) error {
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(greeted))
 	switch r, ok := hear(); {
+	case errors.Is(lines.Err(), os.ErrDeadlineExceeded):
+		return ErrSilent
 	case !ok || r.No == noEnding:
 		return ErrNobody
 	case !r.Welcome:
