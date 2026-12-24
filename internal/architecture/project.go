@@ -2,6 +2,8 @@ package architecture
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -56,8 +58,13 @@ func (h *Head) Open(n Needs) (*Project, error) {
 	if rel, err := filepath.Rel(folder, keep); err == nil && filepath.IsLocal(rel) {
 		return nil, errors.New("the map and the index must be kept outside the project folder")
 	}
-	p := &Project{folder: folder, keep: keep, converse: n.Converse, book: revisions.In(filepath.Join(keep, "map")),
-		compared: problems.In(keep), looked: inside.In(filepath.Join(keep, "inside"))}
+	return project(folder, keep, keep, n), nil
+}
+
+// project puts a project together. of is where the map is; keep has the rest.
+func project(folder, keep, of string, n Needs) *Project {
+	p := &Project{folder: folder, keep: keep, converse: n.Converse, book: revisions.In(filepath.Join(of, "map")),
+		compared: problems.In(keep), looked: inside.In(filepath.Join(of, "inside"))}
 	if p.converse == nil && n.Ask != nil {
 		p.converse = func(ctx context.Context, text string) (<-chan Event, func(string, string) error) {
 			return n.Ask(ctx, text), nil
@@ -75,9 +82,10 @@ func (h *Head) Open(n Needs) (*Project, error) {
 			}
 			return out, nil
 		},
-		Read: func(p string) ([]byte, error) { return files.Read(folder, p) },
+		Read:  func(p string) ([]byte, error) { return files.Read(folder, p) },
+		Tools: p.mapTools(),
 	})
-	return p, nil
+	return p
 }
 
 // resolve follows the links of a path as far as it exists.
@@ -105,7 +113,8 @@ func (p *Project) Close() error { return p.index.Close() }
 // builds nothing and does not wait for an index that is being built.
 func (p *Project) Indexed() bool { return p.index.Ready() }
 
-// Index builds the index, or brings it up to date. Nothing else ever builds one.
+// Index builds the index, or brings it up to date. Besides this, only an
+// engine's first question to the lookup tools builds one.
 // Cancelling ctx stops it; the next run goes on from there.
 func (p *Project) Index(ctx context.Context) <-chan Progress {
 	out := make(chan Progress, 16)
@@ -206,6 +215,39 @@ func (p *Project) Tools(program string) Launch {
 	return Launch{Name: "marshal-lookup", Command: program, Args: []string{toolsWord, p.folder, p.keep}}
 }
 
+// ToolsIn is Tools for an engine that works in folder, a copy of the project, so that
+// it finds the lines of that copy. The map is that of the project. Each copy gets an
+// index of its own, which goes at the next call after the copy is gone.
+func (p *Project) ToolsIn(program, folder string) (Launch, error) {
+	folder, err := resolve(folder)
+	if err != nil || folder == p.folder {
+		return p.Tools(program), err
+	}
+	copies := filepath.Join(p.keep, "copies")
+	if rel, err := filepath.Rel(folder, copies); err == nil && filepath.IsLocal(rel) {
+		return Launch{}, errors.New("the index must be kept outside the copy of the project")
+	}
+	left, _ := os.ReadDir(copies) // what cannot be tidied up does no harm
+	for _, d := range left {
+		named, err := os.ReadFile(filepath.Join(copies, d.Name(), "folder"))
+		if err != nil {
+			continue
+		}
+		if _, err := os.Stat(string(named)); errors.Is(err, os.ErrNotExist) {
+			os.RemoveAll(filepath.Join(copies, d.Name()))
+		}
+	}
+	sum := sha256.Sum256([]byte(folder))
+	keep := filepath.Join(copies, hex.EncodeToString(sum[:8]))
+	if err := os.MkdirAll(keep, 0o700); err != nil {
+		return Launch{}, err
+	}
+	if err := os.WriteFile(filepath.Join(keep, "folder"), []byte(folder), 0o600); err != nil {
+		return Launch{}, err
+	}
+	return Launch{Name: "marshal-lookup", Command: program, Args: []string{toolsWord, folder, keep, p.keep}}, nil
+}
+
 // HandleTool answers one MCP message in this process; nil means no answer.
 func (p *Project) HandleTool(ctx context.Context, message []byte) []byte {
 	return p.index.Handle(ctx, message)
@@ -214,12 +256,15 @@ func (p *Project) HandleTool(ctx context.Context, message []byte) []byte {
 // ServeTools runs the lookup tools over stdio until in ends. args are all the
 // arguments of the program; ok is false when they do not ask for the tools.
 func (h *Head) ServeTools(ctx context.Context, args []string, in io.Reader, out io.Writer) (ok bool, err error) {
-	if len(args) != 3 || args[0] != toolsWord {
+	if len(args) != 3 && len(args) != 4 || args[0] != toolsWord {
 		return false, nil
 	}
 	p, err := h.Open(Needs{Folder: args[1], Keep: args[2]})
 	if err != nil {
 		return true, err
+	}
+	if len(args) == 4 { // a copy; the map is that of the project
+		p = project(p.folder, p.keep, args[3], Needs{})
 	}
 	defer p.Close()
 	return true, p.index.Serve(ctx, in, out)

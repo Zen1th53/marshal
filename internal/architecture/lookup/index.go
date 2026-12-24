@@ -41,6 +41,7 @@ type File struct {
 type Needs struct {
 	Files func(context.Context) ([]File, error)
 	Read  func(path string) ([]byte, error)
+	Tools []Tool // the father's own, offered after those of the index
 }
 
 // Index is the SQLite index of one project.

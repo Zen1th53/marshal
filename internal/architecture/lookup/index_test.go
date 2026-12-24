@@ -2,6 +2,7 @@ package lookup
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -29,5 +30,25 @@ func TestReadyDoesNotWait(t *testing.T) {
 	}
 	if inside != 2 || !x.Ready() {
 		t.Error(inside, x.Ready())
+	}
+}
+
+// An agent's first question builds the index, but does not wait for ever.
+func TestFirstQuestion(t *testing.T) {
+	x := At(t.TempDir(), Needs{
+		Files: func(context.Context) ([]File, error) { return []File{{Path: "a.go", Size: 1, Stamp: 1}}, nil },
+		Read:  func(string) ([]byte, error) { return []byte("package a\n\nfunc Near() {}\n"), nil },
+	})
+	defer x.Close()
+	question := []byte(`{"id":1,"method":"tools/call","params":{"name":"find_symbol","arguments":{"query":"Near"}}}`)
+	before := patience
+	patience = 0
+	soon := string(x.Handle(t.Context(), question))
+	patience = before
+	if !strings.Contains(soon, "ask again") || x.Ready() {
+		t.Error(soon)
+	}
+	if now := string(x.Handle(t.Context(), question)); !strings.Contains(now, "a.go:3-3") {
+		t.Error(now)
 	}
 }
