@@ -372,6 +372,9 @@ type Run struct {
 	Waits     string   `json:"waits"`     // why it has not started yet, or empty
 	Talk      bool     `json:"talk"`      // it waits for the user's words after each answer
 	Limit     *Limit   `json:"limit"`     // it failed because a limit was used up; or nil
+	// AtLimit says that it met a limit and waits for the user to say how it goes on. It
+	// can stay unset: then the page works it out from the runs.
+	AtLimit bool `json:"-"`
 
 	Dropped []Dropped `json:"dropped"` // what of the user's a merge would take away
 }

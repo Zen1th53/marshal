@@ -62,6 +62,9 @@ func (p *Page) goesOn(r Run) bool {
 // held is the one rule for the work that a used-up limit stopped: the user has to say
 // how it goes on, until somebody works on it again. It needs mu.
 func (p *Page) held(r Run) bool {
+	if r.AtLimit {
+		return !p.goesOn(r)
+	}
 	if r.State != RunFailed || r.Limit == nil || r.Next != "" || p.needs.GoOn == nil && p.needs.GoOnAfter == nil || p.goesOn(r) {
 		return false
 	}

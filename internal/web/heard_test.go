@@ -88,6 +88,11 @@ func TestAWorkerAtItsLimitWaits(t *testing.T) {
 	}
 	runs.set([]web.Run{{ID: "r2", Task: held.Task, Engine: "codex", State: web.RunRunning, Started: time.Now()}, held})
 	p.shows("places.work.runs.1.held", false)
+	// The next worker was stopped before it began: the work says that the first one waits again.
+	again := held
+	again.Next, again.AtLimit = "r2", true
+	runs.set([]web.Run{{ID: "r2", Task: held.Task, Engine: "codex", State: web.RunStopped, Started: time.Now()}, again})
+	p.shows("places.work.runs.1.held", true)
 
 	b := newBrowser(t)
 	b.section("tasks", "console-tasks.js")
