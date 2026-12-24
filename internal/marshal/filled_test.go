@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,6 +135,10 @@ func TestKeptOverARestart(t *testing.T) {
 	defer r.close()
 	p, f = startPage(t, r)
 	list := p.conversation(f, "sessions", "").Sessions
+	found, err := r.needsOfTerminal(nil).Conversations(t.Context(), "matter")
+	if err != nil || len(found) != 2 || found[0].Pinned == found[1].Pinned {
+		t.Fatalf("the found ones do not say which is pinned: %+v %v", found, err)
+	}
 	if len(list) != 2 || list[0].Title != "The first matter" || !list[0].Pinned || list[1].Pinned {
 		t.Fatalf("the pinned one is not the first: %+v", list)
 	}
@@ -286,8 +291,12 @@ func TestWorkGoesBack(t *testing.T) {
 	if last.Kind != terminal.Finished {
 		t.Fatalf("not built: %+v", last)
 	}
-	first := next(t, engine.opened)
-	if o := first; o.Folder == r.opened.Folder || o.Services || len(o.Tools) != 2 || strings.Contains(strings.Join(o.Tools[1].Args, " "), r.opened.Folder+" ") {
+	o := next(t, engine.opened)
+	own, err := filepath.EvalSymlinks(o.Folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Folder == r.opened.Folder || o.Services || len(o.Tools) != 2 || !slices.Contains(o.Tools[1].Args, own) || slices.Contains(o.Tools[1].Args, r.opened.Folder) {
 		t.Fatalf("not a worker with the tools of its own copy: %+v", o)
 	}
 	next(t, engine.got)
@@ -300,11 +309,11 @@ func TestWorkGoesBack(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, "own.txt"), []byte("mine\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	own, err := c.Sources(t.Context())
-	if err != nil || len(own) == 0 {
-		t.Fatalf("no changes of one's own: %+v %v", own, err)
+	changes, err := c.Sources(t.Context())
+	if err != nil || len(changes) == 0 {
+		t.Fatalf("no changes of one's own: %+v %v", changes, err)
 	}
-	if got := p.get("/api/places/work?own=" + url.QueryEscape(own[0].ID)); !strings.Contains(got, "own.txt") || !strings.Contains(got, "mine") {
+	if got := p.get("/api/places/work?own=" + url.QueryEscape(changes[0].ID)); !strings.Contains(got, "own.txt") || !strings.Contains(got, "mine") {
 		t.Fatalf("the page does not show the own change: %s", got)
 	}
 	p.until("the second run at its end", func(f frame) bool { return strings.Count(f.raw, "Build of “Make the file” finished.") >= 2 })

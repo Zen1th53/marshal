@@ -146,8 +146,8 @@ func (r *root) conversationsOfTerminal(find string) ([]terminal.Conversation, er
 	row := func(id, title string, last time.Time) terminal.Conversation {
 		return terminal.Conversation{ID: id, Title: title, At: last, Note: earlierNote(id), ReadOnly: isEarlier(id)}
 	}
+	all, err := r.conversations()
 	if find == "" {
-		all, err := r.conversations()
 		return convert(all, func(s conversation.Summary) terminal.Conversation {
 			one := row(s.ID, s.Title, s.Last)
 			one.Pinned = s.Pinned
@@ -155,12 +155,18 @@ func (r *root) conversationsOfTerminal(find string) ([]terminal.Conversation, er
 		}), err
 	}
 	found, err := r.find(find)
+	pinned := map[string]bool{}
+	for _, s := range all {
+		pinned[s.ID] = s.Pinned
+	}
 	var out []terminal.Conversation
 	seen := map[string]bool{}
 	for _, f := range found {
 		if !seen[f.Conversation] {
 			seen[f.Conversation] = true
-			out = append(out, row(f.Conversation, f.Title, f.Last))
+			one := row(f.Conversation, f.Title, f.Last)
+			one.Pinned = pinned[f.Conversation]
+			out = append(out, one)
 		}
 	}
 	return out, err
