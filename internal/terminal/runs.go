@@ -23,18 +23,33 @@ func (r Run) name() string {
 // openRuns lists the workers that fit, all when fits is nil.
 func (w *window) openRuns(name string, fits func(Run) bool) {
 	var runs []Run
-	read := false
+	read, old := false, false
 	p := w.openSheet(&sheet{title: name, wide: true, back: w.openFunctions, rows: func(width int) []row {
 		var rows []row
 		if n := len(slices.DeleteFunc(slices.Clone(runs), func(r Run) bool { return r.State != RunRunning })); n > 1 && w.needs.Work.StopJob != nil {
 			rows = append(rows, push("Stop all work", func() { w.stopAll(runs) }), gap())
 		}
+		earlier := 0
 		for _, r := range runs {
-			rows = append(rows, item(r.name(), runWords[r.State]+"  "+w.clock(r.Started), func() {
+			word := runWords[r.State]
+			if r.GoneOn {
+				if earlier++; !old {
+					continue
+				}
+				word = "earlier version"
+			}
+			rows = append(rows, item(r.name(), word+"  "+w.clock(r.Started), func() {
 				w.openRun(r.ID, func() { w.openRuns(name, fits) })
 			}))
 			rows = append(rows, words(w.figures(r), screen.Quiet, 2, width)...)
 			rows = append(rows, words(r.Warning, screen.Wrong, 2, width)...)
+		}
+		if earlier > 0 && !old {
+			label := "Show 1 earlier version"
+			if earlier > 1 {
+				label = fmt.Sprintf("Show %d earlier versions", earlier)
+			}
+			rows = append(rows, gap(), push(label, func() { old, w.moved = true, w.now() }))
 		}
 		if read && len(runs) == 0 {
 			rows = words("There is no such work yet.", screen.Quiet, 0, width)
@@ -96,7 +111,11 @@ func (w *window) openRun(id string, back func()) {
 		r := *run
 		engine, model := w.named(r.Engine, r.Model)
 		rows := words(r.name(), screen.Normal, 0, width)
-		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{runWords[r.State], engine, model, r.Effort, r.Mode.Name, w.clock(r.Started)},
+		state := runWords[r.State]
+		if r.GoneOn {
+			state = "earlier version"
+		}
+		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{state, engine, model, r.Effort, r.Mode.Name, w.clock(r.Started)},
 			func(s string) bool { return s == "" }), " · "), screen.Quiet, 0, width)...)
 		rows = append(rows, words(w.figures(r), screen.Quiet, 0, width)...)
 		rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
@@ -105,7 +124,19 @@ func (w *window) openRun(id string, back func()) {
 			rows = append(rows, words("It has changed nothing.", screen.Quiet, 0, width)...)
 		}
 		if r.GoneOn {
-			rows = append(rows, words("Another worker goes on from this work.", screen.Quiet, 0, width)...)
+			said := "Another worker went on from this work."
+			if r.State != RunAccepted {
+				said += " The newest version has it all, so that is the one to merge."
+			}
+			rows = append(rows, words(said, screen.Quiet, 0, width)...)
+			if r.Next != "" {
+				rows = append(rows, push("Show the newest version", func() { w.openRun(r.Next, func() { w.openRun(id, back) }) }))
+			}
+		}
+		if ended := r.State != RunRunning && r.Branch != ""; ended && r.State != RunAccepted && !r.Empty && len(r.Dropped) > 0 {
+			rows = append(rows, droppedRows(r.Dropped, width)...)
+		} else if ended && r.State != RunAccepted && !r.Empty && w.mends(r) {
+			rows = append(rows, words("This brings your own changes and those of a worker together. Where both had changed the same place, a line of yours may be gone. Look at the changes before you merge it.", screen.Wrong, 0, width)...)
 		}
 		rows = append(rows, w.limitRows(r, width)...)
 		if b := r.Button; b != nil && w.needs.Press != nil {
@@ -151,8 +182,12 @@ func (w *window) openRun(id string, back func()) {
 			if r.Into != "" {
 				into = r.Into
 			}
-			rows = append(rows, push("Merge it into "+into, decide(n.Accept, func(d Delivery) string { return "The work is now in " + d.Into + "." })))
-			if r.State != RunDeclined && n.Decline != nil {
+			label := "Merge it into " + into
+			if r.GoneOn { // the newest one can have come to nothing
+				label = "Merge this earlier version into " + into
+			}
+			rows = append(rows, push(label, decide(n.Accept, func(d Delivery) string { return "The work is now in " + d.Into + "." })))
+			if r.State != RunDeclined && !r.GoneOn && n.Decline != nil {
 				rows = append(rows, push("Put it aside", decide(n.Decline, func(d Delivery) string { return "The work is kept in the branch " + d.Branch + "." })))
 			}
 		}
@@ -171,6 +206,30 @@ func (w *window) openRun(id string, back func()) {
 		return rows
 	}})
 	list()
+}
+
+// droppedMost is how many lines of one file are named.
+const droppedMost = 10
+
+// droppedRows are the lines of the user that would go with a merge.
+func droppedRows(all []Dropped, width int) []row {
+	rows := words("If you merge this, this goes that stands in your branch now:", screen.Wrong, 0, width)
+	for _, d := range all {
+		rows = append(rows, words(d.Path, screen.Quiet, 2, width)...)
+		for i, l := range d.Lines {
+			if i == droppedMost {
+				rows = append(rows, words(fmt.Sprintf("… and %d more", len(d.Lines)-i), screen.Quiet, 4, width)...)
+				break
+			}
+			rows = append(rows, words("− "+strings.TrimSpace(l), screen.Wrong, 4, width)...)
+		}
+	}
+	return rows
+}
+
+// mends reports whether a run of this window brings changes together after a refused merge.
+func (w *window) mends(r Run) bool {
+	return slices.ContainsFunc(w.jobs, func(k *talk) bool { return k.job.mends && k.job.told && k.job.id == r.ID })
 }
 
 // testsMost is how many of the last lines of the tests are shown.

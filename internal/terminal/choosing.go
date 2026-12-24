@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -34,22 +35,24 @@ func (p *pick) now(w *window) Choice {
 	if p.choice.EngineID == "" {
 		p.choice.EngineID = w.present().EngineID
 	}
-	return p.choice
+	return w.whole(p.choice)
+}
+
+// whole names what is usual where nothing was chosen, so that a piece of work is done by
+// what the window says about it.
+func (w *window) whole(c Choice) Choice {
+	e := w.engine(c.EngineID)
+	c.ModelID = cmp.Or(c.ModelID, e.Usual)
+	c.Effort = cmp.Or(c.Effort, e.model(c.ModelID).UsualEffort)
+	return c
 }
 
 // nameOf is a choice in words, with what is usual for what nobody chose.
 func (w *window) nameOf(c Choice) string {
 	e := w.engine(c.EngineID)
-	id := c.ModelID
-	if id == "" {
-		id = e.Usual
-	}
-	m := e.model(id)
-	effort := c.Effort
-	if effort == "" {
-		effort = m.UsualEffort
-	}
-	return inWords(e.Name, m.Name, m.effort(effort).Name)
+	c = w.whole(c)
+	m := e.model(c.ModelID)
+	return inWords(e.Name, m.name(), m.effort(c.Effort).Name)
 }
 
 // inWords puts what is known of an engine, a model and an effort behind one another.
@@ -87,7 +90,7 @@ func (p *pick) rows(w *window) []row {
 			if m.effort(c.Effort).ID != "" {
 				to.Effort = c.Effort
 			}
-			add(m.Name, one.ID == c.EngineID && m.ID == present, to)
+			add(m.name(), one.ID == c.EngineID && m.ID == present, to)
 		}
 	}
 	if m := e.model(present); len(m.efforts()) > 0 {

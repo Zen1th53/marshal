@@ -43,7 +43,9 @@ var (
 	link     = regexp.MustCompile(`^!?\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(\s*<?((?:[^()<>\n]|\([^()\n]*\))*?)>?(?:\s+"[^"\n]*")?\s*\)`)
 	halfLink = regexp.MustCompile(`^!?\[([^\[\]\n]+)\]\([^()\n]*$`) // while it is still being written
 	address  = regexp.MustCompile("^https?://[^\\s<>\"`]+")
-	place    = regexp.MustCompile(`(#.*|(:\d+)+)$`) // a line in a file
+	// What a reviewer writes for Marshal to read, also while it is still being written.
+	finding = regexp.MustCompile(`^[\s\-*]*Finding:\s*(high|medium|low)\s*(?:\|\s*([^|]*?)\s*(?:\|\s*(.*))?)?$`)
+	place   = regexp.MustCompile(`(#.*|(:\d+)+)$`) // a line in a file
 )
 
 // Lines breaks a text into its lines. Several empty lines become one.
@@ -62,6 +64,18 @@ func Lines(text string) []Line {
 			}
 		case between.MatchString(row):
 			lines = append(lines, Line{Spans: []Span{{Text: "───"}}})
+		case finding.MatchString(row):
+			m := finding.FindStringSubmatch(row)
+			if n := len(lines); n > 0 && lines[n-1].Spans != nil {
+				lines = append(lines, Line{})
+			}
+			head := []Span{{Text: strings.ToUpper(m[1][:1]) + m[1][1:], Look: Strong}}
+			if m[2] != "" {
+				head = append(head, Span{Text: "  "}, Span{Text: m[2], Look: File})
+			}
+			if lines = append(lines, Line{Spans: head}); m[3] != "" {
+				lines = append(lines, Line{Spans: spans(m[3], Plain)})
+			}
 		default:
 			look := Plain
 			row = bullet.ReplaceAllString(row, "${1}• ${2}")

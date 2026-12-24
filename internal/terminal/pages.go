@@ -234,6 +234,9 @@ func (w *window) missingRows() []screen.Row {
 		sentence := s.Sentence
 		if s.Usable || sentence == "" { // its own sentence would say that all is well
 			sentence = "Its models could not be read."
+			if w.listing > 0 {
+				sentence = cmp.Or(w.setup, "Its models are still being asked for.")
+			}
 		}
 		rows = append(rows, screen.Row{Button: screen.Button{Label: s.Name}, Off: true})
 		for _, r := range words(sentence, screen.Quiet, 2, width) {
@@ -364,17 +367,20 @@ func (w *window) put(conversation string, past []Past) {
 		for _, p := range pieces {
 			switch {
 			case p.Activity != nil:
-				w.step(k, t, *p.Activity)
+				w.step(k, t, "", *p.Activity)
 			case p.Question != nil:
 				w.askedBefore(k, t, *p.Question, first)
 			case p.Added != nil:
 				w.addYou(k, p.Added.Text, p.Added.Files, "")
+			case p.Thought != "":
+				t.thought = p.Thought
+				w.keepThought(k, t)
 			case strings.TrimSpace(p.Text) != "":
 				t.no = false
 				w.add(k, screen.Entry{Kind: screen.Reply, Text: p.Text})
 			}
 		}
-		m.Stopped = m.Stopped && !m.CutOff
+		m.Stopped = m.Stopped && !m.CutOff && !m.EndedByMarshal
 		w.sayFacts(k, m.Facts, m.Stopped)
 		if m.Failure != "" && t.no {
 			w.add(k, screen.Entry{Kind: screen.Reply, Text: m.Failure})
@@ -393,6 +399,8 @@ func (w *window) put(conversation string, past []Past) {
 		}
 		if m.CutOff {
 			w.sayCutOff(k, m.Turn, i == len(past)-1)
+		} else if m.EndedByMarshal {
+			w.sayEndedByMarshal(k)
 		}
 		if first < len(k.entries) { // only the first piece carries the time
 			k.entries[first].At = at
@@ -427,7 +435,9 @@ type picked struct {
 func (w *window) askedBefore(k *talk, t *turn, q PastQuestion, first int) {
 	answer := strings.TrimSpace(q.Answer)
 	t.no = q.No || QuestionChoice{Label: answer}.saysNo()
-	w.add(k, screen.Entry{Kind: screen.Question, Text: q.Text, More: reasonWords(q.Reason), Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
+	text, plan := askWords(q.Text, q.Plan)
+	card := w.add(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, More: reasonWords(q.Reason), Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
+	card.All.ID = numbered(showWhole, card.Key)
 	if !t.no {
 		return
 	}
@@ -450,7 +460,7 @@ func (w *window) actOn(id string) {
 	j, _ := strconv.Atoi(second)
 	switch what + "." {
 	case answer:
-		w.answerQuestion(i, j, "")
+		w.clickAnswer(i, j)
 	case answerWords:
 		w.openWhy(i, j)
 	case copyReply:
@@ -511,7 +521,7 @@ func (w *window) actOn(id string) {
 		w.pressOnJob(i)
 	case showWhole:
 		if e := w.at.entry(i); e != nil {
-			e.Whole = true
+			e.Whole = !e.Whole
 			e.Rev++
 			w.moved = w.now()
 		}
@@ -643,6 +653,14 @@ func (e Engine) model(id string) Model {
 	return Model{}
 }
 
+// name is the name of a model, also of one that stands for another one now.
+func (m Model) name() string {
+	if m.Stands == "" || m.Stands == m.Name {
+		return m.Name
+	}
+	return m.Name + ", now " + m.Stands
+}
+
 func (m Model) efforts() []Effort {
 	if len(m.Levels) > 0 {
 		return m.Levels
@@ -665,7 +683,10 @@ func (m Model) effort(id string) Effort {
 
 func (w *window) engineName() string {
 	e, m, effort := w.chosen()
-	return strings.Join(slices.DeleteFunc([]string{e.Name, m.Name, effort.Name}, func(s string) bool { return s == "" }), " ")
+	if len(w.engines) == 0 && w.listing > 0 {
+		return "Looking for the engines"
+	}
+	return strings.Join(slices.DeleteFunc([]string{e.Name, m.name(), effort.Name}, func(s string) bool { return s == "" }), " ")
 }
 
 // pageKey is what a key does while a page is open. Every key has a click beside it.
@@ -822,6 +843,18 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 			for j, m := range e.Models {
 				row(numbered(numbered(chooseModel, i)+".", j), m.Name, "")
 				v.Rows[len(v.Rows)-1].Mark = e.ID == engine.ID && m.ID == model.ID
+				if m.Stands != "" && m.Stands != m.Name {
+					v.Rows[len(v.Rows)-1].Note = "now " + m.Stands
+				}
+			}
+			if len(e.Models) == 0 {
+				sentence := "It has not told its models."
+				if w.listing > 0 {
+					sentence = cmp.Or(w.setup, "Its models are still being asked for.")
+				}
+				for _, r := range words(sentence, screen.Quiet, 2, screen.PageText(w.cols, false, w.placed())) {
+					v.Rows = append(v.Rows, r.Row)
+				}
 			}
 		}
 		if len(model.efforts()) > 0 {
