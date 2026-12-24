@@ -15,7 +15,7 @@ const (
 	NewsAsked    NewsKind = "asked"    // Question waits for its answer; again when an answer did not reach the engine
 	NewsAnswered NewsKind = "answered" // Question has got its answer, Question.Answer
 	NewsWaiting  NewsKind = "waiting"  // what Head.Waiting returns for Conversation has changed; Turn is empty
-	NewsVoices   NewsKind = "voices"   // Conversation.GoesOn names other models for the next message; Turn is empty; see Head.SetSecond and Head.Swap
+	NewsVoices   NewsKind = "voices"   // Conversation.GoesOn names other models for the next message, because they were chosen, a message named them or another engine took over; Turn is empty
 	NewsMode     NewsKind = "mode"     // the engine is in another permission mode, PermissionMode; Turn is the last one, which is over; see Head.ModeMoved
 	NewsSettled  NewsKind = "settled"  // Turn has no CutOff any more: Head.SendAgain or Head.Leave was called, in whichever window
 )
