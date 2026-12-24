@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/alive"
+	"github.com/Zen1th53/marshal/internal/work/caches"
+	"github.com/Zen1th53/marshal/internal/work/language"
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
@@ -28,6 +30,9 @@ type kept struct {
 	ReviewLock string       // as Lock, for the review that runs
 
 	AskFindings, AskSolve bool // how it was sent back, for when it was stopped before it began
+
+	Language language.Language // of the user's order
+	Caches   bool              // its folder has caches that are to go
 }
 
 // Runs returns every run, the newest first. A run whose Marshal was cut off is
@@ -73,6 +78,7 @@ func (h *Head) live(r *Run) {
 	if j == nil || r.State != Running {
 		return
 	}
+	r.Mode = h.modeOf(j)
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	r.Waits, r.Heard, r.Silent, r.Talk = j.waits, j.heard, j.silent, j.talk
@@ -201,6 +207,9 @@ func (h *Head) settleLost(k kept) kept {
 	k.State, k.Ended = RunStopped, time.Now()
 	k.Why = "Marshal was closed while this worker was running."
 	if k.Path != "" {
+		if k.Caches {
+			caches.Drop(k.folder().In(k.Sub))
+		}
 		if err := h.workers.Settle(context.Background(), k.folder(), k.Task.Title); err != nil {
 			k.Why += " " + err.Error()
 		}

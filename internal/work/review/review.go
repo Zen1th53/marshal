@@ -16,12 +16,14 @@ type Finding struct {
 const TooLong = 200_000
 
 // Brief is what the reviewer is told. files and compare stand in for a diff that
-// is too long: the changed files, and the command that shows it.
-func Brief(title, do, done, diff string, files []string, compare string) string {
+// is too long: the changed files, and the command that shows it. language is a
+// sentence that says in which language the reviewer writes.
+func Brief(language, title, do, done, diff string, files []string, compare string) string {
 	if len(diff) > TooLong {
 		diff = "The diff is long. Read it yourself with: " + compare + "\nThe changed files:\n" + strings.Join(files, "\n")
 	}
-	return `You review the work of somebody else. Write in the language of the user's order; the task below is written in it. Name files relative to the project's folder, and use no Markdown.
+	return `You review the work of somebody else. ` + language + `
+Name files relative to the project's folder, and use no Markdown.
 Below are the task and the diff. The folder you are in has the project with this work in it. Change nothing.
 Look for what is really wrong: the task is not fulfilled, something breaks, something is missing. Leave out matters of taste.
 Write one line for each finding, exactly like this. The word Finding and one of the words high, medium and low stay as they are here; Marshal reads them. What is wrong is in the language of the user's order:

@@ -22,6 +22,8 @@
     "check",
     "changes",
     "leftover",
-    "bring"
+    "bring",
+    "language",
+    "caches"
   ]
 }

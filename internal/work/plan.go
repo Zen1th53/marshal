@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/work/goal"
+	"github.com/Zen1th53/marshal/internal/work/language"
 	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/plan"
 )
@@ -49,11 +50,12 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		g, _ := h.Goal()
-		text := plan.Brief(o.Text) + g.notes()
+		spoken := language.Of(o.Text)
+		text := plan.Brief(o.Text, spoken.Ask()) + g.notes()
 		if change {
 			text += goal.Change(plan.Write(toPlan(open)))
 		}
-		answer, last := h.converse(ctx, j, Planner, h.needs.Folder, choice, Message{Text: text, Files: o.Files})
+		answer, last := h.converse(ctx, j, Planner, h.needs.Folder, choice, spoken, Message{Text: text, Files: o.Files})
 		if last.Kind == Failed || last.Stopped {
 			return last
 		}
@@ -66,8 +68,8 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 			tasks[i] = plan.Task{Title: plain.Text(t.Title, named), Do: plain.Text(t.Do, named), Done: plain.Text(t.Done, named)}
 		}
 		if change {
-			err = h.replaceOpen(open, tasks)
-		} else if err = h.addTasks(tasks); err == nil {
+			err = h.replaceOpen(open, tasks, spoken)
+		} else if err = h.addTasks(tasks, spoken); err == nil {
 			h.ordered(o.Text)
 		}
 		if err != nil {
@@ -113,16 +115,19 @@ func (h *Head) SaveTasksText(text string) ([]Task, error) {
 
 // addTasks puts tasks after those that are there. When those cannot be read,
 // nothing is saved, so they are never lost to a new plan.
-func (h *Head) addTasks(list []plan.Task) error {
+func (h *Head) addTasks(list []plan.Task, spoken language.Language) error {
 	h.records.Lock()
 	defer h.records.Unlock()
 	tasks, err := h.Tasks()
 	if err != nil {
 		return errors.New(err.Error() + " The new tasks were not added.")
 	}
+	var ids []string
 	for _, t := range list {
-		tasks = append(tasks, Task{ID: newID(), Title: t.Title, Do: t.Do, Done: t.Done})
+		ids = append(ids, newID())
+		tasks = append(tasks, Task{ID: ids[len(ids)-1], Title: t.Title, Do: t.Do, Done: t.Done})
 	}
+	h.keepLanguage(ids, spoken)
 	return h.storeTasks(tasks)
 }
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/language"
 	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/review"
 	"github.com/Zen1th53/marshal/internal/work/workers"
@@ -63,12 +64,16 @@ func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice) 
 	if err != nil {
 		return nil, Event{Kind: Failed, Text: err.Error()}
 	}
-	return h.look(ctx, j, k.Top, k.Sub, k.Base, tip, k.Task, choice)
+	spoken := k.Language
+	if spoken == (language.Language{}) && !k.Brought { // a run of an earlier version
+		spoken = h.languageOf(k.Task)
+	}
+	return h.look(ctx, j, k.Top, k.Sub, k.Base, tip, k.Task, spoken, choice)
 }
 
 // look lets a new session look at what is between two commits. The review is nil
 // when it did not come to its end.
-func (h *Head) look(ctx context.Context, j *job, top, sub, from, to string, t Task, choice EngineChoice) (*Review, Event) {
+func (h *Head) look(ctx context.Context, j *job, top, sub, from, to string, t Task, spoken language.Language, choice EngineChoice) (*Review, Event) {
 	whole := context.WithoutCancel(ctx)
 	fail := func(err error) (*Review, Event) { return nil, Event{Kind: Failed, Text: err.Error()} }
 	choice, err := h.settled(choice)
@@ -101,8 +106,8 @@ func (h *Head) look(ctx context.Context, j *job, top, sub, from, to string, t Ta
 		h.workers.Drop(whole, top, folder.Path)
 	}()
 
-	text := review.Brief(t.Title, t.Do, t.Done, patch, paths, "git diff "+from+" "+to)
-	answer, last := h.converse(ctx, j, Reviewer, folder.Work, choice, Message{Text: text})
+	text := review.Brief(spoken.Ask(), t.Title, t.Do, t.Done, patch, paths, "git diff "+from+" "+to)
+	answer, last := h.converse(ctx, j, Reviewer, folder.Work, choice, spoken, Message{Text: text})
 	if last.Kind == Failed || last.Stopped {
 		return nil, last
 	}

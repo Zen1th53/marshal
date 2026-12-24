@@ -66,6 +66,10 @@ type Opening struct {
 	Folder string // where it works; mostly not the project's own folder
 	Engine EngineChoice
 	Say    func(line string) // as in OpenTelling; never nil
+	// Env are variables (NAME=value) that the commands of the engine get beside the
+	// usual ones; they count before those of the same name. They lead a worker's tools
+	// to caches that it may write. Empty for the other roles.
+	Env []string
 }
 
 // Happening is one thing that happened here.
@@ -86,6 +90,12 @@ type EngineChoice struct {
 	Engine string
 	Model  string
 	Effort string
+}
+
+// Mode is a permission mode, in the engine's own words. This branch only tells it.
+type Mode struct {
+	ID   string
+	Name string // for the screen
 }
 
 // Message is what an engine receives.
@@ -129,6 +139,10 @@ type Engine struct {
 	// role can get its own tools and permission mode. It may be nil. When it is
 	// set, the other two are not used.
 	OpenFor func(ctx context.Context, o Opening) (Session, error)
+	// Mode is the permission mode that a session is in now, or the empty one when that
+	// is not known. It may be nil. It is asked often, from any goroutine, also while the
+	// session is being closed, and must not wait.
+	Mode func(s Session) Mode
 	// Send starts one reply. The stream ends with one Finished or Failed and is
 	// then closed, also after Cancel and when the context ends.
 	Send func(ctx context.Context, s Session, m Message) <-chan Event
@@ -170,6 +184,11 @@ const (
 	// come, such as an installation. A new line replaces the one before it, and
 	// any other event ends it. It is not saved.
 	Progress EventKind = "progress"
+
+	// ModeIs says in Mode which permission mode the engine of this work is in: once
+	// it is open, and after each change. It comes only when Engine.Mode is there, and
+	// Engine.Send never gives it. It is not saved; Run.Mode is.
+	ModeIs EventKind = "mode"
 )
 
 // Event is one event of a reply. The engine leaves Job empty.
@@ -183,6 +202,7 @@ type Event struct {
 	Facts    Facts
 	Stopped  bool
 	Button   *Button // only with Failed; nil when no click helps
+	Mode     Mode    // only with ModeIs
 }
 
 // ActivityState is how far an activity is.
@@ -348,6 +368,7 @@ type Run struct {
 	Report  string    // what the worker wrote, as plain text; files are named relative to the project
 	Review  *Review   // the last review, or nil
 
+	Mode                Mode          // the permission mode the worker has, or had last; empty: not known, so show none and not that of a conversation
 	Effort              string        // as it was ordered
 	TokensIn, TokensOut int64         // 0 when not known
 	Took                time.Duration // the time the engine needed; 0 when not known

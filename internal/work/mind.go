@@ -229,6 +229,7 @@ type Job struct {
 	Chat     bool // it was ordered in the chat, so no window has its stream yet
 	Started  time.Time
 	Question *Question // what it asks the user, or nil
+	Mode     Mode      // as Run.Mode
 }
 
 // Jobs returns what runs here now, the oldest first, also what was ordered in the
@@ -236,8 +237,9 @@ type Job struct {
 func (h *Head) Jobs() []Job {
 	all := []Job{}
 	for _, j := range h.running() {
+		mode := h.modeOf(j)
 		j.mu.Lock()
-		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began}
+		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode}
 		if len(j.asked) > 0 {
 			q := j.asked[0]
 			one.Question = &q

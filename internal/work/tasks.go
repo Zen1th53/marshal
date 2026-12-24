@@ -1,10 +1,12 @@
 package work
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/work/language"
 	"github.com/Zen1th53/marshal/internal/work/order"
 	"github.com/Zen1th53/marshal/internal/work/plan"
 )
@@ -14,6 +16,7 @@ const besideKey = "beside"
 // beside is what is kept of a task beside its text, by its ID.
 type beside struct {
 	After, Files []string
+	Language     language.Language // of the order it was planned from; the task may be in another one
 }
 
 var errNoTask = errors.New("This task is not in the list any more.")
@@ -109,11 +112,35 @@ func (h *Head) Arrange(task string, after, files []string) error {
 			delete(all, id)
 		}
 	}
-	all[task] = beside{After: slices.Compact(slices.Sorted(slices.Values(after))), Files: order.Files(files)}
+	all[task] = beside{After: slices.Compact(slices.Sorted(slices.Values(after))), Files: order.Files(files), Language: all[task].Language}
 	if h.saveJSON(planKind, besideKey, all) != nil {
 		return errors.New("This could not be saved.")
 	}
 	return nil
+}
+
+// keepLanguage keeps the language of the order beside its tasks. Its caller holds
+// the records. Without it the worker goes by the words of its task.
+func (h *Head) keepLanguage(tasks []string, spoken language.Language) {
+	all, err := h.besides()
+	if err != nil || len(tasks) == 0 {
+		return
+	}
+	for _, id := range tasks {
+		one := all[id]
+		one.Language = spoken
+		all[id] = one
+	}
+	_ = h.saveJSON(planKind, besideKey, all)
+}
+
+// languageOf is the language of the order behind a task. The words of a task that
+// was not planned are the user's own.
+func (h *Head) languageOf(t Task) language.Language {
+	if all, _ := h.besides(); all[t.ID].Language != (language.Language{}) {
+		return all[t.ID].Language
+	}
+	return language.Of(cmp.Or(t.Do, t.Title))
 }
 
 // arranged fills in what is kept beside the tasks. A record that cannot be read

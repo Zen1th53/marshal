@@ -7,8 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/work/caches"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/language"
 	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/rework"
 	"github.com/Zen1th53/marshal/internal/work/workers"
@@ -67,10 +69,16 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note},
 		Top: place.Top, Sub: place.Sub, Base: place.Base, Lock: lock, Choice: choice,
+		Language: h.languageOf(task),
 	}
 	if from != nil {
 		k.From, k.Top, k.Sub = from.ID, from.Top, from.Sub
 		k.AskFindings, k.AskSolve = len(told.Findings) > 0, solve
+		if from.Language != (language.Language{}) {
+			k.Language = from.Language
+		} else if from.Brought { // its title is that of a commit or a branch
+			k.Language = language.Of(told.Note)
+		}
 		if from.Into != "" {
 			k.Into = from.Into
 		}
@@ -122,17 +130,28 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		told.Met = true
 		k.Solve = append(slices.Clone(k.Solve), told.Conflict...)
 	}
+	var env []string
+	if h.needs.Engine.OpenFor != nil { // nothing else can pass them on
+		env = caches.Make(folder.Work, folder.Path)
+		k.Caches = len(env) > 0
+	}
 	if err := h.save(k); err != nil {
 		return h.endRun(k, fail(err))
 	}
 
-	text := brief(task) + h.besideText(task.ID)
+	text := brief(task, k.Language) + h.besideText(task.ID)
 	if from != nil {
 		text += rework.Brief(told)
 	}
 	ended := h.mind(j)
-	report, last := h.converse(ctx, j, Worker, folder.Work, choice, Message{Text: text})
+	report, last := h.converse(ctx, j, Worker, folder.Work, choice, k.Language, Message{Text: text}, env...)
 	ended()
+	if k.Caches {
+		caches.Drop(folder.Work)
+	}
+	j.mu.Lock()
+	k.Mode = j.mode
+	j.mu.Unlock()
 	k.Report = shortened(plain.Text(report, h.named(folder.Path, k.Sub)))
 	if last.Facts.Engine != "" {
 		k.Engine = last.Facts.Engine
@@ -243,9 +262,9 @@ func (h *Head) named(top, sub string) []plain.Folder {
 }
 
 // brief is what a worker is told.
-func brief(t Task) string {
+func brief(t Task, spoken language.Language) string {
 	text := `You do one task in a project. The folder you are in is a copy of the project made only for you, on its own Git branch. Work only in this folder and stay on this branch. You may commit; what you leave uncommitted is committed for you when you end. Do not push and do not merge.
-Write in the language of the user's order; the task below is written in it.
+` + spoken.Ask() + `
 End with a few plain sentences for the user: what you did, and what you did not do or could not check. Name files relative to the project's folder, and use no Markdown.
 
 The task: ` + t.Title

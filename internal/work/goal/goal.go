@@ -2,11 +2,12 @@ package goal
 
 import "strings"
 
-const manner = "Write in the language of the user's order. Name files relative to the project's folder, and use no Markdown.\n"
+const manner = "\nName files relative to the project's folder, and use no Markdown.\n"
 
-// Design is what an engine is told that writes a design.
-func Design(order string) string {
-	return `You design work before it is built. ` + manner + `Read the project as far as you need and change nothing: no file, no commit.
+// Design is what an engine is told that writes a design. language is a sentence that
+// says in which language it writes, here and in Look.
+func Design(order, language string) string {
+	return `You design work before it is built. ` + language + manner + `Read the project as far as you need and change nothing: no file, no commit.
 Write a short design for the order below, for the user to read and change: what is to be built, how it fits into what is there, which places change, what was decided and why, what stays open. Leave out what follows by itself.
 
 The user's order:
@@ -15,8 +16,8 @@ The user's order:
 }
 
 // Look is what an engine is told that looks at a plan with fresh eyes.
-func Look(plan string) string {
-	return `You look at a plan with fresh eyes, before anything is built. ` + manner + `Read the project as far as you need and change nothing: no file, no commit.
+func Look(plan, language string) string {
+	return `You look at a plan with fresh eyes, before anything is built. ` + language + manner + `Read the project as far as you need and change nothing: no file, no commit.
 Each task goes to a different worker, who sees only its own task. Look for what is really wrong: something of the order is missing, a task does not fit the project, two tasks change the same places, a task cannot be checked. Leave out matters of taste.
 Write one line for each finding, exactly like this. The word Finding and one of the words high, medium and low stay as they are here; Marshal reads them:
 

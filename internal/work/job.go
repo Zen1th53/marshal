@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/work/language"
 )
 
 // patience is how long an engine may take to end its reply after a stop, and how
@@ -35,6 +37,7 @@ type job struct {
 	asked  []Question // what the engine waits for
 	heard  time.Time  // the last sign of life
 	silent bool
+	mode   Mode   // the permission mode that its session was in last
 	over   string // why Marshal itself ended it
 	then   func() // what follows once it has ended
 	mailbox
@@ -292,7 +295,7 @@ func (h *Head) settled(c EngineChoice) (EngineChoice, error) {
 }
 
 // open opens a session. What the engine says until it is open goes to the reader.
-func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choice EngineChoice) (Session, error) {
+func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choice EngineChoice, env []string) (Session, error) {
 	engine := h.needs.Engine
 	if engine.OpenFor == nil && engine.OpenTelling == nil {
 		return engine.Open(ctx, folder, choice)
@@ -309,9 +312,32 @@ func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choic
 		}
 	}
 	if engine.OpenFor != nil {
-		return engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Say: say})
+		return engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Say: say, Env: env})
 	}
 	return engine.OpenTelling(ctx, folder, choice, say)
+}
+
+// modeOf is the permission mode of a job's session, or the last one it was in. A
+// change is told in the job's stream.
+func (h *Head) modeOf(j *job) Mode {
+	j.mu.Lock()
+	s, last := j.session, j.mode
+	j.mu.Unlock()
+	if s == nil || h.needs.Engine.Mode == nil {
+		return last
+	}
+	now := h.needs.Engine.Mode(s)
+	if now == (Mode{}) {
+		return last
+	}
+	j.mu.Lock()
+	changed := j.mode != now
+	j.mode = now
+	j.mu.Unlock()
+	if changed {
+		j.tell(Event{Kind: ModeIs, Mode: now})
+	}
+	return now
 }
 
 // mostText is how much of a reply is kept, in bytes. The stream has all of it.
@@ -319,8 +345,10 @@ const mostText = 1 << 20
 
 // converse opens a new session in folder, sends one message, passes the reply
 // on, and closes the session. What the user says to a worker meanwhile is sent
-// after it. It returns the whole text and the last event, which it does not pass on.
-func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, choice EngineChoice, m Message) (string, Event) {
+// after it. The message ends with the language to write in, after everything that may
+// be in another one. env is for the commands of the engine. It returns the whole text
+// and the last event, which it does not pass on.
+func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, choice EngineChoice, spoken language.Language, m Message, env ...string) (string, Event) {
 	stopped := Event{Kind: Finished, Stopped: true, Facts: Facts{Engine: choice.Engine, Model: choice.Model}}
 	if ctx.Err() != nil {
 		return "", stopped
@@ -330,8 +358,9 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 			m.Text += "\n\nWhat Marshal remembers of this project:\n" + known
 		}
 	}
+	m.Text += "\n\n" + spoken.Remind()
 	j.hear()
-	s, err := h.open(ctx, j, role, folder, choice)
+	s, err := h.open(ctx, j, role, folder, choice, env)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", stopped
@@ -346,7 +375,11 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 	j.mu.Lock()
 	j.session = s
 	j.mu.Unlock()
+	if mode := h.modeOf(j); mode != (Mode{}) && j.what == "build" {
+		_ = h.change(j.run, func(k *kept) { k.Mode = mode }) // for another Marshal, and for after a crash
+	}
 	defer func() {
+		h.modeOf(j)
 		j.mu.Lock()
 		j.session, j.asked = nil, nil
 		j.mu.Unlock()
@@ -420,6 +453,7 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 				apart = false
 			default:
 				apart = true
+				h.modeOf(j) // what the engine does or asks can change it
 				if e.Kind == Asked {
 					j.mu.Lock()
 					j.asked = append(j.asked, e.Question)

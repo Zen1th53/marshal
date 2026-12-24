@@ -6,26 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/Zen1th53/marshal/internal/work/plan"
-	"github.com/Zen1th53/marshal/internal/work/review"
 )
-
-// Every text for an engine asks for the language of the user's order, and names none.
-func TestLanguageOfTheOrder(t *testing.T) {
-	for name, text := range map[string]string{
-		"plan":   plan.Brief("X"),
-		"build":  brief(Task{Title: "X", Do: "Y", Done: "Z"}),
-		"review": review.Brief("X", "Y", "Z", "", nil, ""),
-	} {
-		if !strings.Contains(text, "Write in the language of the user's order") {
-			t.Errorf("%s does not ask for the language: %s", name, text)
-		}
-		if strings.Contains(text, "English") {
-			t.Errorf("%s names a language: %s", name, text)
-		}
-	}
-}
 
 // A merged task is done and offers no Build, also after the plan was saved again.
 func TestTaskList(t *testing.T) {

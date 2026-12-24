@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/work/goal"
+	"github.com/Zen1th53/marshal/internal/work/language"
 	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/plan"
 )
@@ -95,7 +96,8 @@ func (h *Head) newDesign(ctx context.Context, o PlanOrder, chat bool) (*job, err
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		g, _ := h.Goal()
-		answer, last := h.converse(ctx, j, Designer, h.needs.Folder, choice, Message{Text: goal.Design(o.Text) + goal.Notes(g.Requirements, ""), Files: o.Files})
+		spoken := language.Of(o.Text)
+		answer, last := h.converse(ctx, j, Designer, h.needs.Folder, choice, spoken, Message{Text: goal.Design(o.Text, spoken.Ask()) + goal.Notes(g.Requirements, ""), Files: o.Files})
 		if last.Kind == Failed || last.Stopped {
 			return last
 		}
@@ -138,10 +140,12 @@ func (h *Head) newPlanReview(ctx context.Context, engine EngineChoice, chat bool
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		text := plan.Write(toPlan(open)) + g.notes()
+		var spoken language.Language
 		if len(g.Orders) > 0 {
+			spoken = language.Of(g.Orders[len(g.Orders)-1])
 			text = "The user's orders:\n" + strings.Join(g.Orders, "\n") + "\n\n" + text
 		}
-		answer, last := h.converse(ctx, j, Reviewer, h.needs.Folder, choice, Message{Text: goal.Look(text)})
+		answer, last := h.converse(ctx, j, Reviewer, h.needs.Folder, choice, spoken, Message{Text: goal.Look(text, spoken.Ask())})
 		if last.Kind == Failed || last.Stopped {
 			return last
 		}
@@ -168,7 +172,7 @@ func (h *Head) Replan(ctx context.Context, o PlanOrder) <-chan Event {
 
 // replaceOpen puts new tasks in the place of the open ones, when these are still
 // as the engine has seen them. A task whose title stayed keeps its ID.
-func (h *Head) replaceOpen(seen []Task, list []plan.Task) error {
+func (h *Head) replaceOpen(seen []Task, list []plan.Task, spoken language.Language) error {
 	open, err := h.openTasks()
 	if err != nil {
 		return err
@@ -179,14 +183,18 @@ func (h *Head) replaceOpen(seen []Task, list []plan.Task) error {
 	return h.changeTasks(func(tasks []Task) ([]Task, error) {
 		left := slices.Clone(seen)
 		var fresh []Task
+		var ids []string // of those that are new
 		for _, t := range list {
 			id := newID()
 			if at := slices.IndexFunc(left, func(old Task) bool { return old.Title == t.Title }); at >= 0 {
 				id = left[at].ID
 				left = slices.Delete(left, at, at+1)
+			} else {
+				ids = append(ids, id)
 			}
 			fresh = append(fresh, Task{ID: id, Title: t.Title, Do: t.Do, Done: t.Done})
 		}
+		h.keepLanguage(ids, spoken)
 		var all []Task
 		for _, t := range tasks {
 			if !slices.Contains(seen, t) {

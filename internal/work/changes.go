@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/changes"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/language"
 )
 
 // Source is something in the user's own folder whose changes can be shown.
@@ -151,7 +152,7 @@ func (h *Head) ReviewChanges(ctx context.Context, s Source, order string, engine
 			}
 		}
 		t := Task{Title: s.Title, Do: cmp.Or(order, "Nobody wrote it down. Judge by the changes themselves."), Done: "the changes are sound and break nothing"}
-		r, last := h.look(ctx, j, top, sub, from, to, t, engine)
+		r, last := h.look(ctx, j, top, sub, from, to, t, language.Of(order), engine)
 		if r == nil {
 			return last
 		}
