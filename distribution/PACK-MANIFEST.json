@@ -21011,8 +21011,8 @@
     },
     {
       "path": "internal/tui/commands_expanded.go",
-      "sha256": "cf7dc8fe1aac807a3738240586cafa568be0f085b82d34f50928b5fac5954ed1",
-      "bytes": 57696
+      "sha256": "76d43ab59462104d0c2ae816c704a441a817825fcf8e373304b6a5b4243c8359",
+      "bytes": 58071
     },
     {
       "path": "internal/tui/commands_goal.go",
@@ -25946,8 +25946,8 @@
     },
     {
       "path": "internal/tui/window_own_notices_test.go",
-      "sha256": "75b68b0dff5d33067b4e339811f2604e02adda40d89fcbaca050d6a297df4a60",
-      "bytes": 5182
+      "sha256": "8863d2176bdeda7cdcb43f355a4cfcb735be44955f6e7e33368ee99fd82946bf",
+      "bytes": 5485
     },
     {
       "path": "internal/tui/work_mode_chat_test.go",

@@ -111,6 +111,7 @@ func TestFailedCheckOfEveryEngineSaysWhatToDo(t *testing.T) {
 			want []string
 		}{
 			{fmt.Errorf("%w: probe: %w", model.ErrUnavailable, context.DeadlineExceeded), []string{"did not answer Marshal's check in time", "own terminal"}},
+			{fmt.Errorf("%w: failed to probe claude session: Claude Code did not start: the ACP adapter needs Node.js 22 or newer, and this machine has none.", model.ErrUnavailable), []string{"needs Node.js 22 or newer, and this machine has none. Marshal's card about the adapter has the next step. Then run"}},
 			{fmt.Errorf("%w: exit status 3\nstderr: a long trace", model.ErrUnavailable), []string{"did not pass Marshal's check: exit status 3.", "update or reinstall it"}},
 		} {
 			command := "/harness verify " + provider
