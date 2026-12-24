@@ -1,5 +1,0 @@
-{
-  "address": "engines/session/asroot",
-  "does": "Recognises a command that would run something as root.",
-  "children": []
-}

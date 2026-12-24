@@ -8,15 +8,15 @@ import (
 	"testing"
 )
 
-// The whole path for Antigravity: free mode, thinking, tool call, root refusal,
-// context, models with efforts, ask-first guard, sign-in button, legacy fallback,
+// The whole path for Antigravity: thinking, tool calls, context, models with efforts,
+// ask-first guard, sign-in button, legacy fallback,
 // environment filtering and command-hint stripping.
 func TestAntigravity(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "not-for-agy")
 	t.Setenv("GOOGLE_API_KEY", "not-for-agy")
 	t.Setenv("ANTIGRAVITY_AGENT", "1")
 
-	var allowed, refused object
+	var allowed, second object
 	h, f := headWith(t, "antigravity", func(f *fake, _ <-chan struct{}) object {
 		f.text("agent_thought_chunk", "m1", "Checking.")
 		f.update("usage_update", object{"used": 800, "size": 1000000})
@@ -27,11 +27,12 @@ func TestAntigravity(t *testing.T) {
 			{"optionId": "reject_once", "name": "No", "kind": "reject_once"},
 		}})
 		f.update("tool_call_update", object{"toolCallId": "c1", "status": "completed"})
-		root := object{"toolCallId": "c2", "kind": "execute", "title": "Install", "rawInput": object{"CommandLine": "sudo make install"}}
-		refused = f.ask("session/request_permission", object{"toolCall": root, "options": []object{
+		call = object{"toolCallId": "c2", "kind": "execute", "title": "Install", "rawInput": object{"CommandLine": "sudo make install"}}
+		second = f.ask("session/request_permission", object{"toolCall": call, "options": []object{
 			{"optionId": "allow_once", "name": "Yes", "kind": "allow_once"},
 			{"optionId": "reject_once", "name": "No", "kind": "reject_once"},
 		}})
+		f.update("tool_call_update", object{"toolCallId": "c2", "status": "completed"})
 		f.text("agent_message_chunk", "m2", "Done.")
 		return object{"stopReason": "end_turn", "usage": object{"inputTokens": 4, "outputTokens": 6}}
 	})
@@ -55,17 +56,16 @@ func TestAntigravity(t *testing.T) {
 		"question Antigravity wants to run this command:\nls -la Yes|No",
 		"activity done Run ls -la",
 		"activity started Run sudo make install",
-		"activity failed Run sudo make install",
-		"activity started Refused: Marshal does not run commands as root.",
-		"activity failed Refused: Marshal does not run commands as root.",
+		"question Antigravity wants to run this command:\nsudo make install Yes|No",
+		"activity done Run sudo make install",
 		"text Done.",
 		"finished Antigravity Gemini Pro 4 6",
 	)
 	if got := allowed["outcome"].(object); got["optionId"] != "allow_once" {
 		t.Errorf("allowed got %v", got)
 	}
-	if got := refused["outcome"].(object); got["optionId"] != "reject_once" {
-		t.Errorf("refused got %v", got)
+	if got := second["outcome"].(object); got["optionId"] != "allow_once" {
+		t.Errorf("second got %v", got)
 	}
 	if h.Engines()[2].SignIn != SignedIn {
 		t.Errorf("sign-in: %s", h.Engines()[2].SignIn)

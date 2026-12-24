@@ -50,8 +50,8 @@ type Order struct {
 	Tools []ToolServer
 	// AskFirst puts every change of a file and every command that can change
 	// something before the user as a question. Without it Marshal says yes by itself
-	// and nobody is asked. A command as root is refused by Marshal in both, and the
-	// tools of Tools are never asked about. It holds for the whole session.
+	// and nobody is asked. The tools of Tools are never asked about. It holds for the
+	// whole session.
 	AskFirst bool
 }
 

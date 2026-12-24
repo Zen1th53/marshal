@@ -41,35 +41,3 @@ func TestToolServers(t *testing.T) {
 		t.Errorf("without servers: %s, %q", got, h.Notes(s))
 	}
 }
-
-// A command as root is refused at once, and nobody is asked.
-func TestNoRoot(t *testing.T) {
-	var got []object
-	play := func(f *fake, _ <-chan struct{}) object {
-		got = nil
-		calls := []object{
-			{"toolCallId": "c1", "kind": "execute", "title": "Install", "rawInput": object{"command": "/bin/zsh -lc 'cd x && sudo make install'"}},
-			{"toolCallId": "c2", "kind": "execute", "title": "su -c ls"}, // only described
-		}
-		for _, call := range calls {
-			got = append(got, f.ask("session/request_permission", object{"toolCall": call, "options": []object{
-				{"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "never", "name": "Never", "kind": "reject_always"}, {"optionId": "no", "name": "No", "kind": "reject_once"}}}))
-		}
-		f.text("agent_message_chunk", "m1", "Then without it.")
-		return object{"stopReason": "end_turn"}
-	}
-	h, _ := headWith(t, "codex", play)
-	s := start(t, h, "codex")
-	nobody := func(q Question) string { t.Errorf("the user was asked: %s", q.Text); return "No" }
-	const refused = "Refused: Marshal does not run commands as root."
-	first := []string{"activity started Run /bin/zsh -lc 'cd x && sudo make install'", "activity failed Run /bin/zsh -lc 'cd x && sudo make install'",
-		"activity started " + refused, "activity failed " + refused}
-	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Install."}), nobody), slices.Concat(first,
-		[]string{"activity started su -c ls", "activity failed su -c ls", "activity started " + refused, "activity failed " + refused,
-			"text Then without it.", "finished Codex Opus 0 0"})...)
-	for _, answer := range got {
-		if o := answer["outcome"].(object); o["outcome"] != "selected" || o["optionId"] != "no" {
-			t.Errorf("the engine got %v", o)
-		}
-	}
-}

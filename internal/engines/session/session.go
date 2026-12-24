@@ -40,8 +40,7 @@ type Order struct {
 	Instructions  string // added to the engine's own instructions
 	Servers       []Server
 	// AskFirst puts every change of a file and every command that can change
-	// something before the user. Without it Marshal says yes by itself, except to a
-	// command as root.
+	// something before the user. Without it Marshal says yes by itself.
 	AskFirst bool
 
 	// SignedIn is told what the engine says about the user's sign-in. It must
@@ -83,7 +82,6 @@ type kind struct {
 	careful     func(mode string) bool          // nil, or a mode in which the user is asked in any case
 	member      func(meta json.RawMessage) bool // nil, or whether the reply to an opening shows a sign-in
 	own         func(server string, one *tool) bool
-	denies      bool   // it keeps from commands as root by a rule that Marshal gave it
 	abort       string // the ID of a no that ends the engine's turn
 	model       string // taken when the user chose none
 	family      func(model string) string
@@ -100,7 +98,7 @@ var kinds = map[string]kind{
 	"claude": {
 		title: claude.Title, signInPage: claude.SignInPage, userDecides: claude.UserDecides, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
-		own: claudeTool, denies: true,
+		own: claudeTool,
 	},
 	"codex": {
 		title: codex.Title, signInPage: codex.SignInPage, userDecides: codex.UserDecides, env: codex.Env, family: nothing,

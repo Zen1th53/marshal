@@ -61,31 +61,6 @@ func TestNoThatGoesOnByItself(t *testing.T) {
 	}
 }
 
-// Marshal's own refusal does not end the answer either, but an engine that asks
-// for the same again and again is not let go on for ever.
-func TestRootIsRefusedAndTheAnswerGoesOn(t *testing.T) {
-	for _, stubborn := range []bool{false, true} {
-		h, f := headWith(t, "codex", func(f *fake, _ <-chan struct{}) object {
-			if len(f.told) == 1 || stubborn {
-				if got := asks(f, "c"+string(rune('0'+len(f.told))), "sudo true"); got != "cancel" {
-					t.Errorf("the engine got %q", got)
-				}
-				return object{"stopReason": "cancelled"}
-			}
-			f.text("agent_message_chunk", "m2", "Run it yourself.")
-			return object{"stopReason": "end_turn"}
-		})
-		s := startAsking(t, h, "codex")
-		lines := seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), nil)
-		if last := lines[len(lines)-1]; !strings.HasPrefix(last, "finished") || !slices.Contains(lines, "activity failed "+"Refused: Marshal does not run commands as root.") {
-			t.Errorf("%q", lines)
-		}
-		if want := map[bool]int{false: 2, true: 4}[stubborn]; len(f.told) != want || !strings.Contains(f.told[1], "never runs commands as root") {
-			t.Errorf("the engine got %q", f.told)
-		}
-	}
-}
-
 // An answer that the user put off does not take a later no along.
 func TestNoAfterAnAnswerPutOff(t *testing.T) {
 	h, f := headWith(t, "codex", func(f *fake, _ <-chan struct{}) object {
@@ -198,7 +173,7 @@ func TestClaudeAsksFirst(t *testing.T) {
 	}
 	openAsking(t, h, "claude", folder)
 	meta, _ := json.Marshal(f.opened["_meta"])
-	if want := `"ask":["Edit","Write","NotebookEdit","Bash","PowerShell","Bash(npm run:*)"]`; !strings.Contains(string(meta), want) || !strings.Contains(string(meta), `"Bash(sudo:*)"`) {
+	if want := `"ask":["Edit","Write","NotebookEdit","Bash","PowerShell","Bash(npm run:*)"]`; !strings.Contains(string(meta), want) || strings.Contains(string(meta), `"deny"`) {
 		t.Errorf("%s", meta)
 	}
 	if f.mode != "default" {
@@ -238,7 +213,8 @@ func call(fields object) object {
 
 func chosen(answer object) any { return answer["outcome"].(object)["optionId"] }
 
-// With "File changes: Free" Marshal says yes by itself to everything but root.
+// With "File changes: Free" Marshal says yes by itself, also to a command with
+// more rights.
 func TestFree(t *testing.T) {
 	for _, engine := range []string{"claude", "codex", "antigravity"} {
 		var got []any
@@ -256,7 +232,7 @@ func TestFree(t *testing.T) {
 		})
 		s := start(t, h, engine)
 		lines := seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(q Question) string { t.Error("asked: " + q.Text); return "No" })
-		if !slices.Equal(got, []any{"yes", "yes", "no"}) || !slices.Contains(lines, "activity failed Refused: Marshal does not run commands as root.") ||
+		if !slices.Equal(got, []any{"yes", "yes", "yes"}) || !slices.Contains(lines, "activity done Run sudo true") ||
 			!slices.Contains(lines, "text Done.") || !strings.HasPrefix(lines[len(lines)-1], "finished") {
 			t.Errorf("%s: %q, %q", engine, got, lines)
 		}
@@ -332,44 +308,6 @@ func TestOwnTools(t *testing.T) {
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: %q", engine, got)
-		}
-	}
-}
-
-// A command as root that the engine starts without asking is ended and told.
-func TestRootWithoutAsking(t *testing.T) {
-	h, f := headWith(t, "codex", func(f *fake, stop <-chan struct{}) object {
-		if len(f.told) > 1 {
-			f.text("agent_message_chunk", "m2", "Then not.")
-			return object{"stopReason": "end_turn"}
-		}
-		f.update("tool_call", object{"toolCallId": "c1", "kind": "execute", "status": "in_progress", "rawInput": object{"command": "sudo sleep 90"}})
-		<-stop
-		return object{"stopReason": "cancelled"}
-	})
-	s := start(t, h, "codex")
-	const stopped = "Stopped: Marshal does not run commands as root."
-	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), nil),
-		"activity started Run sudo sleep 90", "activity started "+stopped, "activity failed "+stopped, "activity failed Run sudo sleep 90",
-		"text Then not.", "finished Codex Opus 0 0")
-	if len(f.told) != 2 || !strings.Contains(f.told[1], "never runs commands as root") {
-		t.Errorf("%q", f.told)
-	}
-
-	// Claude Code is kept from it by Marshal's rule, and says nothing itself. A
-	// command that ran all the same is not called refused.
-	for status, want := range map[string]string{
-		"failed":    "activity failed Refused: Marshal does not run commands as root.",
-		"completed": "activity failed Claude Code started a command as root without asking. Marshal saw it too late to refuse it.",
-	} {
-		h, _ = headWith(t, "claude", func(f *fake, _ <-chan struct{}) object {
-			f.update("tool_call", object{"toolCallId": "c1", "kind": "execute", "rawInput": object{"command": "sudo true"}})
-			f.update("tool_call_update", object{"toolCallId": "c1", "status": status})
-			return object{"stopReason": "end_turn"}
-		})
-		s = start(t, h, "claude")
-		if lines := seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), nil); !slices.Contains(lines, want) {
-			t.Errorf("%s: %q", status, lines)
 		}
 	}
 }

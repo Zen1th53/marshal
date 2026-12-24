@@ -130,14 +130,6 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 		s.allow(t, a, options[yes])
 		return nil
 	}
-	if one.asRoot() {
-		no := any(cancelled())
-		if i := slices.IndexFunc(options, option.no); i >= 0 {
-			no = selected(options[i].ID)
-		}
-		s.refuse(t, a, one, no)
-		return nil
-	}
 	if s.free && yes >= 0 && !one.wantsWords() {
 		s.allow(t, a, options[yes])
 		return nil
@@ -222,7 +214,7 @@ func (s *Session) Answer(question, choice string) error {
 		}
 		reply = formReply{Action: "accept", Content: a.form.Answer(a.chosen)}
 	}
-	t.alone, t.waits = 0, false
+	t.waits = false
 	if t.refused = a.no[i]; t.refused {
 		switch {
 		case a.about != nil:
