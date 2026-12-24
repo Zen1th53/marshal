@@ -28,7 +28,10 @@
 #console-shell .console-settings .cs-summary { margin-left: auto; color: var(--muted); font-size: smaller; text-align: right; }
 #console-shell .console-settings :is(.cs-fold, .cs-list-toggle)::after { content: "⌄"; color: var(--muted); }
 #console-shell .console-settings :is(.cs-fold, .cs-list-toggle)[aria-expanded="true"]::after { transform: rotate(180deg); }
-#console-shell .console-settings .cs-control:has(.cs-glabel) { display: flex; align-items: start; gap: var(--space-2); }
+#console-shell .console-settings .cs-control:has(.cs-glabel) { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: start; gap: var(--space-2) var(--space-3); }
+/* A choice keeps its width; what has no room beside it stands under it. */
+#console-shell .console-settings .cs-control:has(.cs-glabel) > .cs-group { flex: none; max-width: 100%; }
+#console-shell .console-settings .cs-list-toggle { white-space: nowrap; }
 #console-shell .console-settings .cs-glabel { display: block; text-align: right; color: var(--muted); font-size: var(--space-3); margin-bottom: var(--space-1); }
 #console-shell .console-settings .cs-options, #console-shell .console-settings .cs-list-toggle {
   position: relative; display: flex; flex-wrap: nowrap; width: fit-content; max-width: 100%;
@@ -55,6 +58,15 @@
 #console-shell .console-settings .cs-control:has(.cs-told) { flex-direction: column; align-items: stretch; gap: var(--space-3); }
 #console-shell .console-settings .cs-options .cs-rank { color: var(--muted); }
 #console-shell .console-settings .cs-options [aria-checked="true"] .cv-engine { color: var(--text); }
+
+/* The engines that cannot be used yet: quiet, each with its line and its press. */
+#console-shell .console-settings .cs-missing { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; }
+#console-shell .console-settings .cs-missing li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--ctl); padding: var(--space-1) 0; border-top: 1px solid var(--line); }
+#console-shell .console-settings .cs-missing p { flex: 1 1 240px; margin: 0; color: var(--muted); font-size: smaller; }
+#console-shell .console-settings .cs-missing b { margin-right: var(--space-2); font-weight: 500; }
+#console-shell .console-settings .cs-missing .cs-help { display: inline-flex; align-items: center; min-height: var(--space-6); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text); font: inherit; font-size: smaller; text-decoration: none; white-space: nowrap; }
+#console-shell .console-settings .cs-missing .cs-help:hover { background: var(--hover); }
+#console-shell .console-settings .cs-missing .cs-help:disabled { opacity: .55; }
 
 #console-shell .console-settings .cv-switch { align-items: center; gap: var(--space-2); min-height: var(--space-6); font: inherit; }
 #console-shell .console-settings .cv-switch > i { margin-top: 0; }
@@ -101,6 +113,7 @@
 @media (max-width: 719px) {
   #console-shell .console-settings .cs-cell { grid-template-columns: minmax(0, 1fr); }
   #console-shell .console-settings .cs-control { max-width: 100%; }
+  #console-shell .console-settings .cs-control:has(.cs-glabel) { justify-content: flex-start; }
   #console-shell .console-settings .cs-options button { padding-inline: var(--space-2); font-size: smaller; }
   #console-shell .console-settings .cs-numbered .cv-engine { display: none; }
   #console-shell .console-settings :is(.cs-options, .cs-list-toggle) { overflow-x: auto; }

@@ -1,5 +1,6 @@
 // Mount in dedicated Console slots. The controller owns routes, the composer,
 // the live review (including its private handoff), previews and receipts.
+import "./console-ask.js";
 import { reviewDesk, reviewPanels, placeKey, placeOfRequest } from "./console-architecture-review.js";
 // The adapter opens the review with the same drawing of a state as the map.
 export const openReviewDesk = tools => reviewDesk({ ...tools, snapshotOf: proposalSnapshot });
@@ -958,10 +959,10 @@ export function architecture(root, actions = {}) {
     if (index?.failed) bandIn(host, "stop", index.text || "The code could not be read.", ...(actions.index ? [button("Read the code again", event => actions.index(event.currentTarget), { "aria-label": "Read the code again" })] : []));
     if (!job) return;
     if (job.state === "running") {
-      const last = (job.steps || []).at(-1)?.title;
+      const last = consoleAsk.title((job.steps || []).at(-1)?.title);
       if (small) bandIn(host, "note", ["The next revision is being drawn", job.progress || (job.thinking ? "Thinking" : last)].filter(Boolean).join(" · "), button("Stop", event => actions.stop(event.currentTarget), { "aria-label": "Stop drawing" }));
       const q = job.question;
-      if (q) bandIn(host, "stop", q.text, ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
+      if (q) bandIn(host, "stop", consoleAsk.read(q.text).lead, ...consoleAsk.show(q.text), ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
     } else if (job.state === "failed") {
       const more = [];
       if (job.button?.title && /^https?:\/\//.test(job.button.address || "")) more.push(element("a", job.button.title, { href: job.button.address, target: "_blank", rel: "noreferrer noopener" }));
@@ -990,7 +991,7 @@ export function architecture(root, actions = {}) {
       const job = live.job || {};
       say(job.progress || (job.thinking ? "Thinking" : "The architecture is being drawn"), "The Marshal reads the project and draws its parts. You accept the map before it counts.");
       const steps = element("ol", null, { class: "ca-steps", "aria-label": "What the Marshal did last" });
-      for (const step of (job.steps || []).slice(-4).reverse()) steps.append(element("li", step.title));
+      for (const step of (job.steps || []).slice(-4).reverse()) steps.append(element("li", consoleAsk.title(step.title)));
       if (steps.children.length) scene.append(steps);
       if (actions.stop) scene.append(button("Stop", event => actions.stop(event.currentTarget), { "aria-label": "Stop drawing", class: "ca-quiet" }));
       drawJob(scene, false);

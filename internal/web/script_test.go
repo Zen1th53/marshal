@@ -125,7 +125,7 @@ const talkPage = `
 func TestTalkSaysWhatHappened(t *testing.T) {
 	b := newBrowser(t)
 	b.module("consoleNames", "console-engines.js")
-	b.script("console-marks.js", "console-particles.js", "console-living.js", "console-level.js", "console-thread-turn.js", "console-reading.js", "console-thread.js",
+	b.script("console-marks.js", "console-ask.js", "console-particles.js", "console-living.js", "console-level.js", "console-thread-turn.js", "console-reading.js", "console-thread.js",
 		"console-composer.js", "console-provider.js", "console-conversation.js")
 	b.run(talkPage)
 

@@ -33,3 +33,22 @@ export function engineMark(el, {provider} = {}) {
   el.setAttribute("aria-hidden", "true");
   el.textContent = letters[idOf(provider)] || "?";
 }
+
+// lacking is why an engine cannot be used on this computer, in one line, and the
+// one press that helps; null for an engine that can be. worker is its entry in the
+// frame, can is what the frame lets one do with it. What nobody could find out is
+// no reason.
+export function lacking(worker, can = {}) {
+  if (!worker) return null;
+  const name = engineName(worker.provider), why = String(worker.reason || "").trim(), web = worker.button;
+  const absent = worker.installed === false, out = worker.facts?.signIn === "not signed in", way = (worker.ways || [])[0];
+  if (!worker.signing && !absent && !out && !why) return null;
+  const line = worker.signing ? "Finish the sign-in to " + name + " in the browser page that has opened." :
+    why ? why[0].toUpperCase() + why.slice(1) + (/[.!?]$/.test(why) ? "" : ".") :
+      absent ? name + " is not installed on this computer." : "You are not signed in to " + name + ".";
+  const act = worker.signing ? {name: "Stop the sign-in", action: "stop"} :
+    !absent && way && can.signin ? {name: way.name, action: "signin", fields: {way: way.id}} :
+      web?.title && /^https?:\/\//.test(web.address || "") ? {name: web.title, address: web.address} :
+        can.check ? {name: worker.checking ? "Looking…" : "Check it again", action: "check", off: !!worker.checking} : null;
+  return {name, line, act, state: absent ? "not installed" : out ? "not signed in" : "cannot be used now"};
+}

@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -41,6 +42,8 @@ type job struct {
 	helpers  []Step
 	heard    time.Time // when the engine gave its last sign
 	own      string    // the changes outside a run that it reviews
+	no       bool      // the user said No, and nothing has followed yet
+	refused  []string  // the steps that were under way then
 }
 
 // take adds one event. The page's mu is held.
@@ -55,6 +58,14 @@ func (j *job) take(e Event, card string) {
 		return
 	}
 	j.heard = time.Now()
+	if e.Kind == ActivityStep && e.Activity.State == "failed" {
+		// What the user refused did not go wrong.
+		if j.no || slices.Contains(j.refused, e.Activity.key()) {
+			e.Activity.State = "declined"
+		}
+	} else if e.Kind == ActivityStep || e.Kind == TextPiece || e.Kind == Asked {
+		j.no = false
+	}
 	if e.Kind != Progress {
 		j.progress = ""
 	}
@@ -89,6 +100,23 @@ func (j *job) take(e Event, card string) {
 			j.button = e.Button
 		}
 		j.end("failed")
+	}
+}
+
+func (a Activity) key() string {
+	if a.ID != "" {
+		return a.ID
+	}
+	return a.Title
+}
+
+// say keeps whether the user refused what was asked.
+func (j *job) say(no bool) {
+	j.no, j.refused = no, nil
+	for _, s := range j.steps {
+		if no && s.State == "started" {
+			j.refused = append(j.refused, s.key())
+		}
 	}
 }
 
@@ -127,6 +155,9 @@ func (j *job) end(state string) {
 			j.steps[i].State = "done"
 			if state != "done" {
 				j.steps[i].State = "failed"
+				if slices.Contains(j.refused, j.steps[i].key()) {
+					j.steps[i].State = "declined"
+				}
 			}
 		}
 	}

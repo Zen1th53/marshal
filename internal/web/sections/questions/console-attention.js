@@ -16,6 +16,7 @@
 //
 // mountNotify(menu) adds the "Notify me" switch. Optional
 // controller.reveal() brings the card's view to the front.
+import "./console-ask.js";
 import {diffView} from "./console-diff.js";
 import {engineName} from "./console-engines.js";
 
@@ -234,9 +235,10 @@ export function createAttention(root, controller) {
       if (wait.textContent !== label) wait.textContent = label;
     }
     const facts = element("div", "ca-facts");
+    facts.onclick = () => measure(); // The whole line of a command can be longer.
     let told;
     function tell() {
-      told = JSON.stringify([model.lines, model.command, model.copy]);
+      told = JSON.stringify([model.lines, model.command, model.copy, model.asked]);
       const edit = model.actions.find(a => a.edit && a.choice?.id === "requirements.edit");
       facts.replaceChildren(...model.lines.map(line => {
         const key = model.lineKeys?.get(line), name = key && line.split(" · ")[0];
@@ -256,8 +258,8 @@ export function createAttention(root, controller) {
           openEditor(edit, null, key);
         };
         return row;
-      }), ...(model.command ? [element("pre", "", model.command)] : []), ...(model.copy ? [copyBox(model.copy)] : []));
-      if (model.lines.length || model.command) facts.tabIndex = 0;
+      }), ...(model.command ? [element("pre", "", model.command)] : []), ...(model.asked ? consoleAsk.show(model.asked) : []), ...(model.copy ? [copyBox(model.copy)] : []));
+      if (model.lines.length || model.command || model.asked) facts.tabIndex = 0;
     }
     // What Marshal cannot do from here is given to take along, never to type.
     function copyBox(text) {
@@ -397,8 +399,8 @@ export function createAttention(root, controller) {
         disableActions(false);
         message("The figures changed. Choose again.");
       }
-      if (model !== updated && JSON.stringify([updated.lines, updated.command, updated.copy]) !== told) {
-        Object.assign(model, {lines: updated.lines, command: updated.command, copy: updated.copy, lineKeys: updated.lineKeys});
+      if (model !== updated && JSON.stringify([updated.lines, updated.command, updated.copy, updated.asked]) !== told) {
+        Object.assign(model, {lines: updated.lines, command: updated.command, copy: updated.copy, asked: updated.asked, lineKeys: updated.lineKeys});
         tell();
         measure();
       }
@@ -661,13 +663,13 @@ export function createAttention(root, controller) {
       page.open(0);
     }
     function draw() {
-      card.setAttribute("aria-label", [model.title, model.command].filter(Boolean).join(" · "));
+      card.setAttribute("aria-label", [model.title, model.command || model.asked?.command].filter(Boolean).join(" · "));
       for (const [name, on] of [["data-compact", model.compact], ["data-result", model.quiet], ["data-list", model.list], ["data-planner", model.planner]]) {
         if (on) card.setAttribute(name, "");
         else card.removeAttribute(name);
       }
       if (title.textContent !== model.title) title.textContent = model.title;
-      if (JSON.stringify([model.lines, model.command, model.copy]) !== told) tell();
+      if (JSON.stringify([model.lines, model.command, model.copy, model.asked]) !== told) tell();
       model.actions.forEach((action, i) => {
         if (action.button) return;
         action.button = button(answers, action.label, () => choose(action), i === model.main && !model.list);
@@ -1043,7 +1045,7 @@ function selection(f, kind, review, controller) {
   const editable = (d?.lines || []).filter(l => l.key);
   const tokens = f.act?.tokens || {};
   const caps = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c => c.token) : [];
-  let title = "Waiting on you", diffs = [], diffNote = "", subject, command = "", copy = "", planner = false;
+  let title = "Waiting on you", diffs = [], diffNote = "", subject, command = "", copy = "", asked = null, planner = false;
   const lineKeys = new Map(), heads = new Set();
 
   function work(cap, label, edit) {
@@ -1097,7 +1099,12 @@ function selection(f, kind, review, controller) {
     }
     const question = d.kind === "ask" && d.title?.startsWith("Marshal asks · ") && d.lines?.[0];
     const inTitle = question?.text && !question.label && !question.key && !question.note;
-    if (inTitle) title = question.text;
+    if (inTitle) {
+      // The title says what is asked. The command or the changed lines stand under it.
+      const ask = consoleAsk.read(question.text);
+      title = ask.lead;
+      if (title !== question.text) asked = ask;
+    }
     const helper = inTitle && d.summary === "your answer goes to the Marshal chat as your own message";
     // The corner names keys, or what the card says anyway.
     lines.push(helper || tool || command === d.summary ? "" : upper(d.summary), upper(d.changedNote), d.selfApproval);
@@ -1329,12 +1336,12 @@ function selection(f, kind, review, controller) {
   const moving = d?.kind === "codex-account" || progress;
   const identity = JSON.stringify([kind, f.console.quietResult, f.console.mode,
     moving ? null : f.act?.card, subject, d?.revision, d?.binding,
-    d?.plan?.digest, title, moving ? null : lines, details?.scope, task?.result, diffs,
+    d?.plan?.digest, title, asked, moving ? null : lines, details?.scope, task?.result, diffs,
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
   // A hand-in and a delivery are reviewed: their changes are on the way.
   const awaits = !diffs.length && !!controller.evGet && !f.console.quietResult && (!!link?.resultId || d?.kind === "delivery");
   const said = kind === "chat" && !!f.nowLine?.chatAsked && !f.nowLine.chatPrompt && !actions.length;
-  return {identity, key, said, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, progress: progress || d?.kind === "finished", main: 0, quiet: f.console.quietResult,
+  return {identity, key, said, title, command, copy, asked, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, progress: progress || d?.kind === "finished", main: 0, quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
     lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }

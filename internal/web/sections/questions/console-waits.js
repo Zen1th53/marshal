@@ -1,5 +1,6 @@
 // What waits for the user in other places stands here together, first what holds
 // an engine up. One press opens the place, and the question is answered there.
+import "./console-ask.js";
 import {make, press, rows, plural} from "./console-places.js";
 
 const buttons = {chat: "Open the conversation", tasks: "Open in Tasks", architecture: "Open Architecture", memory: "Open Memory"};
@@ -18,7 +19,7 @@ export function mountWaits(slot, open) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + " in another place", rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     rows(list, all ? waits : waits.slice(0, Math.max(few, asks)), w => [w.place, w.id, w.name, w.text].join("|"), w => {
       const li = make("li"), words = make("div");
-      words.append(make("b", "", w.name || "Without a title"), make("span", "", w.text));
+      words.append(make("b", "", w.name || "Without a title"), make("span", "", consoleAsk.brief(w.text)));
       li.append(words, press(buttons[w.place] || "Open", b => open(w, b), w.blocks ? "cv-act first" : "cv-act", {"aria-label": (buttons[w.place] || "Open") + ": " + (w.name || "Without a title")}));
       li.dataset.blocks = String(!!w.blocks);
       return li;

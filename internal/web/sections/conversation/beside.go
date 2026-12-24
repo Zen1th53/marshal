@@ -25,7 +25,7 @@ type Beside struct {
 
 // SayBeside sends a message about a place to the open conversation and keeps the
 // answer beside the place.
-func (c *Chat) SayBeside(place, about, text string) (why string) {
+func (c *Chat) SayBeside(place, name, about, text string) (why string) {
 	c.mu.Lock()
 	t := c.open
 	b := &beside{talk: t, place: place, text: text}
@@ -34,7 +34,7 @@ func (c *Chat) SayBeside(place, about, text string) (why string) {
 		c.beside = slices.Delete(c.beside, 0, 1)
 	}
 	c.mu.Unlock()
-	if why, _ = c.sendWith(t, text, goods{about: about, beside: b}); why != "" {
+	if why, _ = c.sendWith(t, text, goods{about: about, name: name, beside: b}); why != "" {
 		c.mu.Lock()
 		c.beside = slices.DeleteFunc(c.beside, func(one *beside) bool { return one == b })
 		c.mu.Unlock()

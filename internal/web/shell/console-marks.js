@@ -12,6 +12,7 @@ globalThis.consoleMarks = (() => {
     running: mark("●", "running"),
     done: mark("✓", "done"),
     failed: mark("▲", "failed"),
+    declined: mark("–", "declined"),
     needsYou: mark("!", "needs you"),
     stopped: mark("■", "stopped"),
     interrupted: mark("■", "interrupted"),
@@ -21,7 +22,7 @@ globalThis.consoleMarks = (() => {
     ["queued", "queued"], ["todo", "queued"], ["pending", "queued"], ["waiting", "queued"],
     ["running", "running"], ["streaming", "running"], ["current", "running"], ["working", "running"],
     ["done", "done"], ["complete", "done"], ["completed", "done"],
-    ["failed", "failed"], ["refused", "failed"], ["timed out", "failed"],
+    ["failed", "failed"], ["declined", "declined"], ["refused", "failed"], ["timed out", "failed"],
     ["needs you", "needsYou"], ["needs-you", "needsYou"],
     ["stopped", "stopped"], ["stopped by owner", "stopped"], ["cancelled", "stopped"], ["canceled", "stopped"],
     ["interrupted", "interrupted"]

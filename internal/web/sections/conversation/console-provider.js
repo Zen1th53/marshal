@@ -114,7 +114,7 @@ function createConsoleProvider(composer, board, sent) {
   row.after(said, notes, dialog);
 
   const store = createConsoleProvider.fileStore?.();
-  let conversation = "", facts = null, quotas = [], engines = {}, dirty = 0, owner = false, online = false, disposed = false;
+  let conversation = "", facts = null, quotas = [], engines = {}, workers = [], team = {}, dirty = 0, owner = false, online = false, disposed = false;
   let most = 0;                // the Board's limit for a message
   let busy = false;            // a message would wait now
   let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]";
@@ -166,19 +166,23 @@ function createConsoleProvider(composer, board, sent) {
   // An engine that only builds and reviews keeps its place in the window, and
   // says there that it cannot lead a conversation.
   const aside = p => p === "opencode" && p !== provider;
-  const makersKnown = () => ["claude", "codex", "agy", "opencode", provider]
-    .filter((p, i, all) => p && all.indexOf(p) === i && (p === provider || modelsOf(p).length));
+  // An engine that cannot be used here has its place too, with why and what helps,
+  // and so has one about which nothing is known yet.
+  const without = p => p !== provider && !modelsOf(p).length;
+  const lack = p => !modelsOf(p).length && globalThis.consoleNames?.lacking?.(workers.find(w => w.provider === p), team) || null;
+  const makersKnown = () => ["claude", "codex", "agy", "opencode", provider, ...workers.map(w => w.provider)]
+    .filter((p, i, all) => p && all.indexOf(p) === i && (p === provider || modelsOf(p).length || workers.some(w => w.provider === p)));
   function optionsFor(kind) {
     if (kind !== "model") return facts?.[kind]?.options || [];
     const query = modelFilter.value.trim().toLowerCase();
-    if (!query) return aside(maker) ? [] : modelsOf(maker || provider);
+    if (!query) return aside(maker) ? [] : modelsOf(looked());
     return makersKnown().filter(p => !aside(p)).flatMap(modelsOf).filter(o =>
       [names[o.provider || provider], o.name, o.id, o.meaning].join(" ").toLowerCase().includes(query));
   }
 
   // The engine whose models the window shows. Without facts of a conversation,
   // and for every other engine, the Settings know what it offers.
-  const looked = () => maker || provider;
+  const looked = () => maker || provider || makersKnown()[0] || "";
   const offered = kind => looked() === provider && facts?.[kind]?.options || engines[looked()]?.[kind]?.options || null;
   const nameOf = p => names[p] || (p ? p[0].toUpperCase() + p.slice(1) : "The provider");
   const who = () => names[provider] || (provider ? provider[0].toUpperCase() + provider.slice(1) : "The provider");
@@ -401,6 +405,7 @@ function createConsoleProvider(composer, board, sent) {
   }
 
   function why(kind) {
+    if (lack(looked())) return "The choice comes as soon as " + nameOf(looked()) + " can be used.";
     const options = offered(kind);
     const many = {model: "models", level: "thinking levels", mode: "permission modes"}[kind];
     if (!options) return "The " + many + " of " + nameOf(looked()) + " are not known yet.";
@@ -432,7 +437,7 @@ function createConsoleProvider(composer, board, sent) {
   function paint() {
     if (!shown) return;
     const combined = shown === "model" || shown === "level";
-    const key = JSON.stringify([shown, facts, place, positions, maker, engines, modelFilter.value, owner, online, setting?.kind, setting?.option, waiting?.option.id, said.textContent, quotas, shown === "about" && accountLimits()]);
+    const key = JSON.stringify([shown, facts, place, positions, maker, engines, workers, team, modelFilter.value, owner, online, setting?.kind, setting?.option, waiting?.option.id, said.textContent, quotas, shown === "about" && accountLimits()]);
     if (key === about) return;
     about = key;
     const activeElement = dialog.contains(document.activeElement) && document.activeElement;
@@ -485,6 +490,7 @@ function createConsoleProvider(composer, board, sent) {
     seek.hidden = !(offered("model")?.length > 1 || makersKnown().length > 1);
     if (!activeElement || activeElement === modelFilter) return;
     if (activeElement.classList?.contains("cp-maker")) return makers.querySelector("[aria-selected=true]")?.focus();
+    if (activeElement.classList?.contains("cp-help")) return (models.querySelector(".cp-help") || modelFilter).focus();
     if (inFoot && bar) {
       const next = bar === thinking.element ? bar : bar.contains(activeElement) ? activeElement : bar.querySelector("button");
       return (next || modelFilter).focus({preventScroll: true});
@@ -497,13 +503,13 @@ function createConsoleProvider(composer, board, sent) {
 
   // Whose models are shown. The letter stands for the name where there is no room.
   function providers() {
-    const shownNow = maker || provider, searching = !!modelFilter.value.trim(), known = makersKnown();
+    const shownNow = looked(), searching = !!modelFilter.value.trim(), known = makersKnown();
     const light = make("i", "cp-light");
     light.style.transform = "translateY(" + 100 * Math.max(0, known.indexOf(shownNow)) + "%)";
     if (searching) light.style.opacity = "0";
     return [light, ...known.map(p => {
       const name = names[p] || p[0].toUpperCase() + p.slice(1), on = !searching && p === shownNow;
-      const el = button(aside(p) ? "cp-maker cp-aside" : "cp-maker", "", () => {
+      const el = button(aside(p) || without(p) ? "cp-maker cp-aside" : "cp-maker", "", () => {
         maker = p;
         modelFilter.value = "";
         positions.model = Math.max(0, optionsFor("model").findIndex(o => !o.provider && o.id === facts?.model?.current));
@@ -520,6 +526,7 @@ function createConsoleProvider(composer, board, sent) {
     })];
   }
   function roomLeft(p) {
+    if (lack(p)) return ", " + lack(p).state;
     if (aside(p)) return ", workers and reviews only";
     const mine = quotas.filter(q => q.provider === p);
     const least = mine.length === 1 && !mine[0].stale && !mine[0].err ?
@@ -527,7 +534,23 @@ function createConsoleProvider(composer, board, sent) {
     return Number.isFinite(least) ? ", " + Math.floor(least) + "% of the limit left" : "";
   }
 
+  // Why an engine has no models here, and the one press that helps.
+  function lackOf({line, act}) {
+    const out = [make("p", "", line)];
+    if (act?.address) {
+      const link = make("a", "cp-help", act.name);
+      for (const [name, value] of [["href", act.address], ["target", "_blank"], ["rel", "noreferrer noopener"]]) link.setAttribute(name, value);
+      out.push(link);
+    } else if (act && board.team && online && owner) {
+      const engine = looked(), help = button("cp-help", act.name, () => board.team(help, act.action, {engine, ...act.fields}));
+      help.disabled = !!act.off;
+      out.push(help);
+    }
+    return out;
+  }
+
   function choices(kind) {
+    if (kind === "model" && !modelFilter.value.trim() && lack(looked())) return lackOf(lack(looked()));
     const reason = why(kind);
     if (reason) return [make("p", "", reason)];
     const options = optionsFor(kind);
@@ -834,6 +857,8 @@ function createConsoleProvider(composer, board, sent) {
     busy = !!(facts?.turn || now?.queue?.length || now?.limit || frame.decision?.kind === "ask");
     quotas = frame.limits || [];
     engines = {...frame.settings?.engines, ...frame.settings?.talked}; // what it offered when it talked comes first
+    workers = frame.workers || [];
+    team = frame.places?.team?.can || {};
     dirty = frame.console?.status?.repository?.dirty || 0;
     const pct = frame.console?.status?.contextPct;
     statusPct = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;

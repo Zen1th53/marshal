@@ -13,7 +13,7 @@ const queueEvery = time.Second
 func (m Queued) revision() int { return int(crc32.ChecksumIEEE([]byte(m.Text))) }
 
 func (m Queued) same(other Queued) bool {
-	return m.ID == other.ID && m.Text == other.Text && m.Held == other.Held && slices.Equal(m.Files, other.Files)
+	return m.ID == other.ID && m.Text == other.Text && m.Held == other.Held && m.About == other.About && slices.Equal(m.Files, other.Files)
 }
 
 // watchQueue reads what waits in the open conversation until the window closes.
@@ -63,12 +63,15 @@ func (c *Chat) share(t *talk, text string, with goods) (why string, waits bool) 
 		return "The reply has only just begun. Send this again in a moment.", false
 	}
 	engine, model, effort := c.settled(t)
-	m := Message{Conversation: t.kept, Text: text, About: with.about, Files: with.files, Engine: engine, Model: model, Effort: effort, Mode: c.modeOf(t, c.engineOf(t))}
+	m := Message{Conversation: t.kept, Text: text, About: with.about, AboutName: with.name, Files: with.files, Engine: engine, Model: model, Effort: effort, Mode: c.modeOf(t, c.engineOf(t))}
 	c.mu.Unlock()
 	err := c.needs.Queue.Add(m)
 	c.mu.Lock()
 	if err != nil {
 		return err.Error(), false
+	}
+	if with.about != "" {
+		c.about = last(append(c.about, &aboutSent{talk: t, text: text, name: with.shownName(), sent: time.Now()}))
 	}
 	c.nudge()
 	return "", true
@@ -98,6 +101,13 @@ func (c *Chat) queueShared(t *talk, q request) reply {
 			return refused("Write a message first, or remove this one.")
 		}
 		err = c.needs.Queue.Edit(kept, q.Message, q.Text)
+		c.mu.Lock()
+		for _, a := range c.about {
+			if err == nil && a.turn == nil && a.in(t) && a.text == all[at].Text {
+				a.text = q.Text
+			}
+		}
+		c.mu.Unlock()
 	case "move":
 		// The two stand beside each other: the later one goes before the other.
 		err = c.needs.Queue.Move(kept, q.Next, q.Message)

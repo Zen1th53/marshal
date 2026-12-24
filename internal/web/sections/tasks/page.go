@@ -531,8 +531,12 @@ func (p *Page) answer(q request) any {
 		return refused(errors.New("This question is already settled."))
 	}
 	asked, real := j.question, j.real
+	j.say(slices.ContainsFunc(asked.Choices, func(c Choice) bool { return c.ID == q.Choice && c.refuses() }))
 	p.mu.Unlock()
 	if err := p.needs.AnswerJob(real, asked.ID, q.Choice); err != nil {
+		p.mu.Lock()
+		j.say(false)
+		p.mu.Unlock()
 		return refused(err)
 	}
 	p.mu.Lock()

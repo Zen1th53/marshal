@@ -42,7 +42,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		run, state = "working", "WORKING"
 	}
 	if t.asked != nil {
-		title := "Marshal asks · " + t.asked.Text
+		title := "Marshal asks · " + lead(t.asked.Text)
 		run, state, fromYou = "needs-you", "YOUR TURN", title
 		attention = fields{"kind": "decision", "remaining": 0}
 		inbox = fields{"count": 1, "lines": []string{title}, "next": title}
@@ -114,7 +114,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	if c.pointed != nil {
 		facts["about"] = c.pointed.name
 	}
-	talking := fields{"id": t.page, "oldest": from + 1, "queue": t.drawWaiting(), "sendNow": c.sendNow(t), "facts": facts}
+	talking := fields{"id": t.page, "oldest": from + 1, "queue": c.drawWaiting(t), "sendNow": c.sendNow(t), "facts": facts}
 	if until := c.limited(t); time.Now().Before(until) {
 		talking["limit"] = fields{"until": stamp(until)}
 	}
@@ -170,7 +170,11 @@ func (c *Chat) drawMode(t *talk, e Engine) fields {
 func modelOptions(e Engine) []fields {
 	out := []fields{}
 	for _, m := range e.Models {
-		out = append(out, fields{"id": m.ID, "name": m.Name, "meaning": m.Meaning})
+		one := fields{"id": m.ID, "name": m.Name, "meaning": m.Meaning}
+		if m.Efforts != nil {
+			one["efforts"] = effortOptions(m)
+		}
+		out = append(out, one)
 	}
 	return out
 }
@@ -230,6 +234,9 @@ func drawTurns(turns []*turn) []map[string]any {
 			if b.kind == "progress" {
 				at["kind"], at["note"] = "note", "progress"
 			}
+			if b.command != "" {
+				at["command"] = b.command
+			}
 			if b.output != "" {
 				at["hasOutput"], at["outputCut"] = true, b.cut
 			}
@@ -242,6 +249,9 @@ func drawTurns(turns []*turn) []map[string]any {
 			blocks = append(blocks, at)
 		}
 		t := fields{"id": r.id, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
+		if name := r.with.shownName(); name != "" {
+			t["about"] = name
+		}
 		if r.facts.Engine != "" {
 			t["engine"] = r.facts.Engine
 		}

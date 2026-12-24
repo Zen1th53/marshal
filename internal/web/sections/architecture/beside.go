@@ -10,9 +10,9 @@ import (
 type Around struct {
 	// Pointed takes a chosen place for the next message.
 	Pointed func(name, text string)
-	// Say sends words about a place to the Marshal, and tells why it did not. Said
+	// Say sends words about a place, by its name, to the Marshal, and tells why it did not. Said
 	// are such talks, by place.
-	Say  func(place, about, words string) (why string)
+	Say  func(place, name, about, words string) (why string)
 	Said func() any
 	// Order gives work at a place to a worker. Nil: it is not offered.
 	Order func(title, do, engine string) any
@@ -34,7 +34,7 @@ func (p *Page) hand(q request, order bool) any {
 	if order {
 		return p.around.Order(q.Name+": "+firstLine(words), at.Text+"\n\n"+words, q.Engine)
 	}
-	if why := p.around.Say(q.place(), at.Text, words); why != "" {
+	if why := p.around.Say(q.place(), q.Name, at.Text, words); why != "" {
 		return refused(errors.New(why))
 	}
 	return fields{"status": "done"}

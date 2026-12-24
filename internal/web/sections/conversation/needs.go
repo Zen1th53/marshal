@@ -103,7 +103,8 @@ type Queued struct {
 	ID    string
 	Text  string
 	Files []File
-	Held  bool // it goes only after GoOn or SendNow
+	Held  bool   // it goes only after GoOn or SendNow
+	About string // the AboutName of the Message; empty when that is not kept
 }
 
 // Message is what the user says to the Marshal.
@@ -111,6 +112,7 @@ type Message struct {
 	Conversation string // empty begins a new conversation
 	Text         string
 	About        string // what the user pointed at on the map; for the engine, not to be shown as typed
+	AboutName    string // its name on the map, which the page shows with the message; to be kept for Turn.About
 	Files        []File
 	Engine       string // empty when no engine is known yet
 	Model        string // empty is the engine's own default
@@ -265,6 +267,7 @@ const (
 type Turn struct {
 	ID      string
 	Text    string
+	About   string // the AboutName of the Message; empty when there was none, or it is not kept
 	Files   []File
 	Engine  string
 	Model   string

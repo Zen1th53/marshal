@@ -2,6 +2,7 @@
 // choice is a row of options, or a list when there are many; an on-off is a
 // switch; items are switches that can be moved. Every press works at once.
 import {make, press, scene, waiting} from "./console-places.js";
+import {engineName, lacking} from "./console-engines.js";
 
 const many = 4; // more options than this stand in a list, and so do those with a line of their own
 const from = {user: "Set by you", project: "Only in this project"};
@@ -14,7 +15,7 @@ export function mountConsoleView(slot, board) {
   const body = make("div"), foot = make("div", "cs-foot");
   root.append(head, find, body, foot);
   slot.append(root);
-  let state = null, offline = false, drawn = "", open = "", opened = "", sure = false;
+  let workers = [], team = {}, state = null, offline = false, drawn = "", open = "", opened = "", sure = false;
 
   const can = name => !offline && !!state?.can?.[name];
   // The chosen option is drawn at once; what Marshal says afterwards counts.
@@ -99,9 +100,32 @@ export function mountConsoleView(slot, board) {
     return row;
   }
 
+  // The setting that chooses an engine; the others stand under it.
+  const ofEngines = one => (one.parts || []).some(p => p.title === "Engine");
+  // The engines that no choice offers: they cannot be used yet, or nobody knows.
+  function missing() {
+    const named = new Set((state?.groups || []).flatMap(g => g.settings || []).filter(ofEngines).flatMap(one => one.parts).flatMap(p => p.options.map(o => o.name)));
+    const unknown = w => ({name: engineName(w.provider), line: "Nobody knows yet whether it can be used here.", act: team.check ? {name: w.checking ? "Looking…" : "Check it again", action: "check", off: !!w.checking} : null});
+    const all = offline ? [] : workers.map(w => [w.provider, lacking(w, team) || (named.has(engineName(w.provider)) ? null : unknown(w))]).filter(([, lack]) => lack);
+    if (!all.length) return null;
+    const list = make("ul", "cs-missing", null, {"aria-label": "Engines that cannot be used yet"});
+    for (const [engine, {name, line, act}] of all) {
+      const row = make("li"), words = make("p");
+      words.append(make("b", "", name), make("span", "", line));
+      row.append(words);
+      if (act?.address) row.append(make("a", "cs-help", act.name, {href: act.address, target: "_blank", rel: "noreferrer noopener"}));
+      else if (act) {
+        const help = press(act.name, b => board.press(b, "team", act.action, {engine, ...act.fields}), "cs-help", {"aria-label": act.name + ": " + name, "data-focus": "engine/" + engine});
+        help.disabled = !!act.off;
+        row.append(help);
+      }
+      list.append(row);
+    }
+    return list;
+  }
   function draw() {
     const words = find.value.trim().toLowerCase();
-    const key = JSON.stringify([state, offline, words, open, sure]);
+    const key = JSON.stringify([state, offline, words, open, sure, workers, team]);
     if (key === drawn) return;
     drawn = key;
     const focus = root.contains(document.activeElement) ? document.activeElement.getAttribute("data-focus") : null;
@@ -117,13 +141,22 @@ export function mountConsoleView(slot, board) {
       return;
     }
     let shown = 0;
+    const others = missing(), names = others?.textContent.toLowerCase();
+    if (others && !groups.some(g => (g.settings || []).some(ofEngines)) && (!words || names.includes(words))) {
+      const section = make("section", "cs-section");
+      section.append(make("h2", "", "Engines"), others);
+      body.append(section);
+      shown++;
+    }
     for (const group of groups) {
-      const fits = (group.settings || []).filter(one => !words || [group.heading, one.title, one.why, one.words].join(" ").toLowerCase().includes(words));
+      const fits = (group.settings || []).filter(one => !words || [group.heading, one.title, one.why, one.words, ofEngines(one) && names].join(" ").toLowerCase().includes(words));
       if (!fits.length) continue;
       shown += fits.length;
       const section = make("section", "cs-section"), cells = make("div", "cs-cells");
       if (group.heading) section.append(make("h2", "", group.heading));
       cells.append(...fits.map(cell));
+      const at = fits.findIndex(ofEngines);
+      if (others && at >= 0) cells.children[at].append(others);
       section.append(cells);
       body.append(section);
     }
@@ -157,7 +190,14 @@ export function mountConsoleView(slot, board) {
   // Another window can have changed something since this one read them.
   board.press(null, "settings", "reload");
   return {
-    update(frame, view) { state = frame.places?.settings; offline = !!view.offline; draw(); },
+    update(frame, view) {
+      state = frame.places?.settings;
+      // One that a choice offers has its place there.
+      workers = (frame.workers || []).filter(w => !frame.settings?.engines?.[w.provider]?.model?.options?.length);
+      team = frame.places?.team?.can || {};
+      offline = !!view.offline;
+      draw();
+    },
     open(id) { opened = id; reveal(); },
     dispose() { root.remove(); }
   };

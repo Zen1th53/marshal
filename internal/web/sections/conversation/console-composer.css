@@ -145,7 +145,11 @@
   box-shadow:var(--float); font:15px/1.55 var(--sans); transform-origin:60px 100%;
 }
 #console-shell .cp-dialog::backdrop { background:transparent; }
-#console-shell .cp-dialog[data-kind="mode"] { --cp-wide:min(300px,calc(100vw - 24px)); }
+/* When the window is short the modes scroll, and the line under them stays. */
+#console-shell .cp-dialog[data-kind="mode"] { --cp-wide:min(380px,calc(100vw - 24px)); overflow:hidden; }
+#console-shell .cp-dialog[data-kind="mode"][open] { display:flex; flex-direction:column; }
+#console-shell .cp-dialog[data-kind="mode"] > .cp-list { flex:0 1 auto; min-height:72px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+#console-shell .cp-dialog[data-kind="mode"] > .cp-hint { flex:none; }
 #console-shell .cp-dialog[data-kind="mode"] .cp-head { display:none; }
 #console-shell .cp-dialog[data-kind="about"] { padding:10px 18px 16px; }
 /* The conversations hang from their button in the corner. */
@@ -197,6 +201,9 @@
 #console-shell .cp-light { position:absolute; inset:6px 6px auto; height:36px; border-radius:var(--radius-md); background:color-mix(in oklab,var(--text) 8%,transparent); box-shadow:inset 2px 0 0 var(--accent); }
 #console-shell .cp-models { grid-column:2; height:228px; max-height:100%; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:6px; }
 #console-shell .cp-models > p { margin:7px 10px; color:var(--muted); }
+#console-shell .console-compose .cp-help { display:inline-flex; align-items:center; min-height:36px; margin:4px 10px; padding:0 13px; border:1px solid var(--control-edge); border-radius:var(--radius-md); background:none; color:var(--text); font:500 13px/1.3 var(--mono); text-decoration:none; }
+#console-shell .console-compose .cp-help:is(:hover,:focus-visible) { border-color:var(--accent); }
+#console-shell .console-compose .cp-help:disabled { opacity:.55; }
 #console-shell .cp-list { outline:0; }
 #console-shell .cp-dialog .cp-row { display:flex; flex-wrap:nowrap; align-items:baseline; gap:10px; min-height:36px; padding:7px 10px; border-radius:var(--radius-md); }
 #console-shell .cp-dialog .cp-row strong { flex:none; font-weight:500; white-space:nowrap; }

@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -168,6 +169,12 @@ type Question struct {
 type Choice struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	No    bool   `json:"-"` // it refuses what was asked; a label that begins with "No" means it as well
+}
+
+func (c Choice) refuses() bool {
+	word, _, _ := strings.Cut(strings.TrimSpace(c.Label), " ")
+	return c.No || strings.TrimRight(word, ",.;:") == "No"
 }
 
 // Button opens a web address. Without a Title it is not shown.

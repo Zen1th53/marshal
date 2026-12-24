@@ -53,6 +53,7 @@
 #console-shell .ca-chosen .ca-band:first-child { margin-top:8px; }
 #console-shell .ca-band p { flex:1 1 280px; margin:0; }
 #console-shell .ca-band::before { content:""; width:8px; height:8px; border-radius:var(--radius-round); background:var(--accent); }
+#console-shell .ca-band :is(.ck-command,.ck-change) { flex:1 0 100%; min-width:0; }
 #console-shell .ca-band.ca-stop::before { background:var(--bad); }
 #console-shell .ca-band.ca-drift::before { background:var(--warn); }
 #console-shell .ca-band button { color:var(--text); background:var(--panel); border-color:var(--control-edge); }

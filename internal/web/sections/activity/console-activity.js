@@ -1,6 +1,7 @@
 // Activity: what happened here, who did it and with which model. The Board's
 // events, the Marshal's own steps and its questions stand in one stream. Every
 // text comes from outside: textContent only.
+import "./console-ask.js";
 import {make, press, drawing, plural, capital, clock, span, ago, mark, heading, choices, rows, scene, waiting} from "./console-places.js";
 import {engineName, modelName} from "./console-engines.js";
 
@@ -49,10 +50,10 @@ export function stream(frame) {
       text: exact ? e.text : named(e.text), detail: e.detail || "", who: whoOf(e, frame), i});
   });
   for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text, at: Date.parse(s.at), group: "marshal", tone: s.state === "failed" ? "warn" : "", count: 0,
-    text: !s.kind ? named(s.text) : s.kind === "assign" ? "Gave " + named(s.text).replace(/^gave /i, "") : (steps[s.kind] || capital(s.kind)) + " " + named(s.text).replace(/^(read|checked|wrote) /i, "").trim(), detail: "", who: {marshal: true, name: "Marshal", model: s.model || frame.steps.model || ""}});
+    text: !s.kind ? named(consoleAsk.title(s.text)) : s.kind === "assign" ? "Gave " + named(s.text).replace(/^gave /i, "") : (steps[s.kind] || capital(s.kind)) + " " + named(s.text).replace(/^(read|checked|wrote) /i, "").trim(), detail: "", who: {marshal: true, name: "Marshal", model: s.model || frame.steps.model || ""}});
   for (const r of frame.requests || []) out.push({key: "r" + r.sent + r.what, at: Date.parse(r.sent), group: "request", count: 0, open: r.answer === "pending",
     tone: r.answer === "allow" ? "ok" : r.answer === "decline" || r.answer === "expired" || r.answer === "pending" ? "warn" : "",
-    text: "Asked: " + named(r.what), detail: "", said: (answers[r.answer] || capital(r.answer)) + (r.latencySec ? " after " + span(r.latencySec) : ""), who: {marshal: true, name: "Marshal"}});
+    text: "Asked: " + named(consoleAsk.brief(r.what)), detail: "", said: (answers[r.answer] || capital(r.answer)) + (r.latencySec ? " after " + span(r.latencySec) : ""), who: {marshal: true, name: "Marshal"}});
   return out.filter(e => e.at > 0).sort((a, b) => b.at - a.at);
 }
 

@@ -22,8 +22,9 @@ const (
 // goods is what a message takes with it.
 type goods struct {
 	files []File
-	about string
-	lost  bool // its files went with the window it was written in
+	about string // for the engine
+	name  string // what that is about, for the page
+	lost  bool   // its files went with the window it was written in
 
 	beside *beside // set when it was written beside a place on the map
 }
@@ -35,6 +36,7 @@ type keptMessage struct {
 	Conversation string `json:"conversation"`
 	Text         string `json:"text"`
 	About        string `json:"about,omitempty"`
+	Name         string `json:"name,omitempty"`
 	Files        bool   `json:"files,omitempty"`
 }
 
@@ -140,16 +142,19 @@ func (c *Chat) afterEnd(t *talk, r *turn) {
 }
 
 // drawWaiting are the messages as the page lists them. It needs mu.
-func (t *talk) drawWaiting() []fields {
+func (c *Chat) drawWaiting(t *talk) []fields {
 	out := []fields{}
 	if last := t.last(); t.cutOff != "" && last != nil {
 		out = append(out, fields{"id": t.cutOff, "text": last.prompt, "revision": 1, "state": "uncertain", "held": false, "fromMarshal": false})
 	}
 	for _, m := range t.shared {
-		out = append(out, fields{"id": m.ID, "text": m.Text + with(m.Files), "revision": m.revision(), "state": "intent", "held": m.Held, "fromMarshal": false})
+		out = append(out, fields{"id": m.ID, "text": m.Text + c.sharedAbout(t, m) + with(m.Files), "revision": m.revision(), "state": "intent", "held": m.Held, "fromMarshal": false})
 	}
 	for _, m := range t.waits.All() {
 		text := m.Text
+		if name := m.With.shownName(); name != "" {
+			text += " · About " + name
+		}
 		if m.With.lost {
 			text += " · The files that went with it are gone."
 		} else {
@@ -288,7 +293,7 @@ func (c *Chat) keepWaiting() {
 	for t := range c.waiting {
 		for _, m := range t.waits.All() {
 			if t.kept != "" {
-				all = append(all, keptMessage{Conversation: t.kept, Text: m.Text, About: m.With.about, Files: m.With.lost || len(m.With.files) > 0})
+				all = append(all, keptMessage{Conversation: t.kept, Text: m.Text, About: m.With.about, Name: m.With.name, Files: m.With.lost || len(m.With.files) > 0})
 			}
 		}
 	}
@@ -350,7 +355,7 @@ func (c *Chat) readWaiting() {
 // takeLeft gives t what waited in it before the start. It needs mu.
 func (c *Chat) takeLeft(t *talk) {
 	for _, m := range c.left[t.kept] {
-		t.waits.Add(m.Text, goods{about: m.About, lost: m.Files}).Held = true
+		t.waits.Add(m.Text, goods{about: m.About, name: m.Name, lost: m.Files}).Held = true
 		c.waiting[t] = true
 	}
 	delete(c.left, t.kept)

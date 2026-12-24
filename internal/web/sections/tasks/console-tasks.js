@@ -1,6 +1,7 @@
 // Tasks and Reviews: what Marshal can do with work, the plan, the workers and
 // what they built. The two views read the same place of the frame ("work").
 // Everything a worker wrote is untrusted: textContent only.
+import "./console-ask.js";
 import {make, press, reading, heading, choices, rows, scene, waiting, drawing, plural, ago, moment, span} from "./console-places.js";
 import {engineName, modelName, levelName, engineMark} from "./console-engines.js";
 
@@ -115,9 +116,11 @@ export function mountConsoleView(slot, board) {
     choices(host, "Engine", ids.map(id => ({id, name: engineName(id), provider: id})), provider(), id => { mind = {engine: id, model: "", effort: ""}; paint(); });
     const own = engines[provider()] || {}, models = own.model?.options || [], efforts = own.level?.options || [];
     const model = mind.engine ? mind.model || models[0]?.id : lead.model;
-    choices(host, "Model", models.map(m => ({id: m.id, name: m.name || modelName(m.id)})), model, id => { mind = {engine: provider(), model: id, effort: mind.effort || (mind.engine ? "" : lead.effort || "")}; paint(); });
-    // The efforts are those of the first model; another one gets its own default.
-    choices(host, "Thinking", model === models[0]?.id ? efforts.map(e => ({id: e.id, name: e.name || e.id})) : [], mind.engine ? mind.effort : lead.effort, id => { mind = {engine: provider(), model: model || "", effort: id}; paint(); });
+    // Every model has its own efforts; one that the next model does not have goes.
+    const levels = id => models.find(m => m.id === id)?.efforts || (id === models[0]?.id ? efforts : []);
+    const kept = (id, effort) => levels(id).some(e => e.id === effort) ? effort : "";
+    choices(host, "Model", models.map(m => ({id: m.id, name: m.name || modelName(m.id)})), model, id => { mind = {engine: provider(), model: id, effort: kept(id, mind.effort || (mind.engine ? "" : lead.effort || ""))}; paint(); });
+    choices(host, "Thinking", levels(model).map(e => ({id: e.id, name: e.name || e.id})), mind.engine ? mind.effort : lead.effort, id => { mind = {engine: provider(), model: model || "", effort: id}; paint(); });
   }
 
   // ---- the lanes
@@ -176,13 +179,13 @@ export function mountConsoleView(slot, board) {
       if (running) acts.push({text: "Stop", quiet: true, run: b => send(b, "stop", {id: job.id})});
       const web = job.button?.title && /^https?:\/\//.test(job.button.address || "") && job.button;
       const steps = job.steps || [], todo = job.todo || [], done = todo.filter(s => s.state === "done").length;
-      const quiet = running && !q && job.heard ? (at - Date.parse(job.heard)) / 1000 : 0, sign = {waits: "○ ", started: "● ", done: "✓ ", failed: "▲ "};
+      const quiet = running && !q && job.heard ? (at - Date.parse(job.heard)) / 1000 : 0, sign = {waits: "○ ", started: "● ", done: "✓ ", failed: "▲ ", declined: "– "};
       const mark = running ? q ? "you" : job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
       return {mark, name: job.title || kinds[job.kind], result: running ? now[job.kind] : words(kinds[job.kind], ends[job.state]?.[0].toLowerCase()),
-        why: q?.text || job.failure || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : ""), acts, link: web,
-        live: running && [job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || steps.at(-1)?.title), span((at - Date.parse(job.started)) / 1000)],
+        asked: q && consoleAsk.read(q.text), why: q ? consoleAsk.read(q.text).lead : job.failure || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : ""), acts, link: web,
+        live: running && [job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || consoleAsk.title(steps.at(-1)?.title)), span((at - Date.parse(job.started)) / 1000)],
         engine: job.engine, who: words(engineName(job.engine), modelName(job.model), levelName(job.effort)),
-        more: [todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + s.title))), steps.length && part("Steps", stepList(steps, sign)), job.text && part("What it wrote", reading(job.text))].filter(Boolean)};
+        more: [todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + consoleAsk.title(s.title)))), steps.length && part("Steps", stepList(steps, sign)), job.text && part("What it wrote", reading(job.text))].filter(Boolean)};
     },
     run({run}) {
       const reviewing = (state.jobs || []).some(j => j.kind === "review" && j.run === run.id && j.state === "running");
@@ -210,7 +213,7 @@ export function mountConsoleView(slot, board) {
   function stepList(steps, sign) {
     const ul = make("ul", "ct-steps");
     for (const s of steps) {
-      const li = make("li", "", (sign[s.state] || "") + s.title);
+      const li = make("li", "", (sign[s.state] || "") + consoleAsk.title(s.title));
       if (s.output) {
         const more = make("details");
         more.append(make("summary", "", "What it wrote"), make("pre", "", s.output));
@@ -261,7 +264,7 @@ export function mountConsoleView(slot, board) {
         line.append(b);
       });
       if (f.link) line.append(make("a", "cv-act", f.link.title, {href: f.link.address, target: "_blank", rel: "noreferrer noopener"}));
-      acts.replaceChildren(...(line.children.length ? [line] : []));
+      acts.replaceChildren(...(f.asked ? consoleAsk.show(f.asked) : []), ...(line.children.length ? [line] : []));
     }
     paintNote(noteBox, item);
     const shown = folds && open === item.id;
