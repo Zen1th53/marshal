@@ -6,8 +6,8 @@ speed: 40ms
 model: large | Played Large | Thinks longest, for the hard work | low, medium, high*, max
 model: middle | Played Middle | For most work | low, medium*, high
 model: small | Played Small | Quick, without levels
-mode: careful | Ask first | Asks before every change and every command | asks for everything
-mode: edits | Edit freely | Changes files by itself, asks before a command | asks for commands
+mode: careful | Ask first | Asks before the changes and commands that matter | asks for everything
+mode: edits | Edit freely | Changes files by itself, asks before the commands that matter | asks for commands
 mode: worker | Work alone | Asks nothing inside the project folder | asks nothing
 mode: free | Full access | Asks nothing at all | asks nothing
 context: 18000 of 200000

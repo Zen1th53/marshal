@@ -1,7 +1,7 @@
 # A played engine that only gives short plain answers.
 
 model: small | Played Small | Short answers
-mode: careful | Ask first | Asks before every change and every command | asks for everything
+mode: careful | Ask first | Asks before the changes and commands that matter | asks for everything
 context: 2000 of 200000
 message from: The user's message:
 
