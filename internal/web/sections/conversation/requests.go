@@ -1,0 +1,321 @@
+package conversation
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	turnsShown   = 30  // turns in one frame; the page asks for the earlier ones
+	keptAnswers  = 128 // answers a page may ask for again
+	keptPictures = 64
+)
+
+// request is what the page asks of the conversation. A request that is asked
+// again under the same number is not carried out a second time.
+type request struct {
+	Conversation string   `json:"conversation"`
+	Request      string   `json:"request"`
+	Action       string   `json:"action"`
+	Target       string   `json:"target"`
+	Text         string   `json:"text"`
+	Turn         string   `json:"turn"`
+	Value        string   `json:"value"`
+	Provider     string   `json:"provider"`
+	Pictures     []string `json:"pictures"`
+}
+
+// reply is the answer. Only what the action asked for is set.
+type reply struct {
+	Status   string           `json:"status"`
+	Text     string           `json:"text"`
+	Current  string           `json:"current,omitempty"`
+	Picture  string           `json:"picture,omitempty"`
+	Place    map[string]any   `json:"place,omitempty"`
+	Sessions []map[string]any `json:"sessions,omitempty"`
+	Turns    []map[string]any `json:"turns,omitempty"`
+	More     bool             `json:"more,omitempty"`
+}
+
+type settled struct {
+	done  chan struct{}
+	reply reply
+}
+
+func done() reply               { return reply{Status: "done"} }
+func refused(text string) reply { return reply{Status: "refused", Text: text} }
+
+func outcome(why string) reply {
+	if why != "" {
+		return refused(why)
+	}
+	return done()
+}
+
+// Say sends a message of the page's own message box.
+func (c *Chat) Say(text string) (why string) {
+	c.mu.Lock()
+	t := c.open
+	c.mu.Unlock()
+	return c.send(t, text, nil)
+}
+
+// Decide answers the question on the page.
+func (c *Chat) Decide(card, value string) (why string) { return c.answer(card, value) }
+
+// Talk answers one request of the page.
+func (c *Chat) Talk(part string, body []byte) any {
+	var q request
+	if json.Unmarshal(body, &q) != nil {
+		return refused("The request could not be read.")
+	}
+	if q.Request == "" {
+		return c.carryOut(part, q)
+	}
+	c.mu.Lock()
+	known := c.answers[q.Request]
+	if known == nil {
+		mine := &settled{done: make(chan struct{})}
+		c.answers[q.Request] = mine
+		c.order = append(c.order, q.Request)
+		if len(c.order) > keptAnswers {
+			delete(c.answers, c.order[0])
+			c.order = c.order[1:]
+		}
+		c.mu.Unlock()
+		mine.reply = c.carryOut(part, q)
+		close(mine.done)
+		return mine.reply
+	}
+	c.mu.Unlock()
+	<-known.done
+	return known.reply
+}
+
+func (c *Chat) carryOut(part string, q request) reply {
+	c.mu.Lock()
+	t := c.open
+	c.mu.Unlock()
+	// The list is about all conversations, everything else about the open one.
+	switch part + " " + q.Action {
+	case "conversation sessions":
+		return c.list(q.Text)
+	case "conversation resume":
+		return outcome(c.resume(q.Target))
+	case "conversation new":
+		c.mu.Lock()
+		if len(c.open.turns) > 0 {
+			c.open = c.fresh()
+		}
+		c.mu.Unlock()
+		c.changed()
+		return done()
+	case "conversation rename":
+		if strings.TrimSpace(q.Text) == "" {
+			return refused("A conversation needs a name.")
+		}
+		return failure(c.needs.Rename(c.keptID(q.Target), strings.TrimSpace(q.Text)))
+	case "conversation delete":
+		return c.remove(c.keptID(q.Target))
+	}
+	if q.Conversation != t.page {
+		return refused("Another conversation is open now.")
+	}
+	switch part + " " + q.Action {
+	case "conversation earlier":
+		return c.earlier(t, q.Turn)
+	case "provider here":
+		c.look()
+		if project, err := c.needs.Project(); err == nil {
+			c.mu.Lock()
+			c.project = project
+			c.mu.Unlock()
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return reply{Status: "done", Place: map[string]any{"folder": c.project.Folder}}
+	case "provider send":
+		attached := make([]File, 0, len(q.Pictures))
+		c.mu.Lock()
+		for _, id := range q.Pictures {
+			f, ok := c.pictures[id]
+			if !ok {
+				c.mu.Unlock()
+				return refused("A picture is not here any more. Send the message again.")
+			}
+			attached = append(attached, f)
+		}
+		c.mu.Unlock()
+		return outcome(c.send(t, q.Text, attached))
+	case "provider stop":
+		return outcome(c.stop(t))
+	case "provider model":
+		return c.pickModel(t, q.Provider, q.Value)
+	case "provider level":
+		return c.pickEffort(t, q.Value)
+	}
+	return refused("This is not offered here.")
+}
+
+func failure(err error) reply {
+	if err != nil {
+		return refused(err.Error())
+	}
+	return done()
+}
+
+// keptID turns the page's own number of an open conversation into the kept one.
+func (c *Chat) keptID(id string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if id == c.open.page {
+		return c.open.kept
+	}
+	return id
+}
+
+func (c *Chat) list(find string) reply {
+	var rows []map[string]any
+	c.mu.Lock()
+	page, kept := c.open.page, c.open.kept
+	c.mu.Unlock()
+	row := func(id, title string) map[string]any {
+		if id == kept {
+			id = page
+		}
+		r := map[string]any{"id": id, "title": title}
+		rows = append(rows, r)
+		return r
+	}
+	if find = strings.TrimSpace(find); find != "" {
+		found, err := c.needs.Find(find)
+		if err != nil {
+			return refused(err.Error())
+		}
+		seen := map[string]bool{}
+		for _, f := range found {
+			if !seen[f.Conversation] {
+				seen[f.Conversation] = true
+				row(f.Conversation, f.Title)["excerpt"] = f.Excerpt
+			}
+		}
+		return reply{Status: "done", Sessions: rows}
+	}
+	all, err := c.needs.Conversations()
+	if err != nil {
+		return refused(err.Error())
+	}
+	for _, s := range all {
+		r := row(s.ID, s.Title)
+		if !s.Last.IsZero() {
+			r["updatedAt"] = s.Last.Format(time.RFC3339)
+		}
+	}
+	return reply{Status: "done", Sessions: rows}
+}
+
+func (c *Chat) remove(id string) reply {
+	if err := c.needs.Delete(id); err != nil {
+		return refused(err.Error())
+	}
+	c.mu.Lock()
+	if c.open.kept == id {
+		c.open = c.fresh()
+	}
+	c.mu.Unlock()
+	c.changed()
+	return done()
+}
+
+// earlier returns the turns before the oldest one the page shows.
+func (c *Chat) earlier(t *talk, oldest string) reply {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, r := range t.turns {
+		if r.id != oldest {
+			continue
+		}
+		from := max(0, i-turnsShown)
+		return reply{Status: "done", Turns: drawTurns(t.turns[from:i]), More: from > 0}
+	}
+	return refused("These messages are not here any more.")
+}
+
+func (c *Chat) pickModel(t *talk, engine, id string) reply {
+	c.mu.Lock()
+	if engine == "" {
+		engine = c.engineOf(t).ID
+	}
+	m, offered := c.offered(engine, id)
+	if !offered {
+		c.mu.Unlock()
+		return refused("This model is not offered now.")
+	}
+	t.engine, t.model, t.chosen = engine, id, true
+	if t.leveled && effortOf(m, t.effort) != t.effort {
+		t.effort, t.leveled = "", false
+	}
+	c.mu.Unlock()
+	c.changed()
+	return reply{Status: "done", Current: id}
+}
+
+func (c *Chat) offered(engine, id string) (Model, bool) {
+	for _, e := range c.engines {
+		for _, m := range e.Models {
+			if e.ID == engine && m.ID == id {
+				return m, true
+			}
+		}
+	}
+	return Model{}, false
+}
+
+func (c *Chat) pickEffort(t *talk, id string) reply {
+	c.mu.Lock()
+	if efforts := modelOf(c.engineOf(t), t.model).Efforts; id == "" || effortOf(Model{Efforts: efforts}, id) != id {
+		c.mu.Unlock()
+		return refused("This thinking level is not offered now.")
+	}
+	t.effort, t.leveled = id, true
+	c.mu.Unlock()
+	c.changed()
+	return reply{Status: "done", Current: id}
+}
+
+// Picture keeps a picture until its message goes. A browser never tells where
+// a file lies, so the engine gets the path of this copy.
+func (c *Chat) Picture(kind, name string, body []byte) any {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ctx.Err() != nil {
+		return refused("Marshal is closing.")
+	}
+	if len(c.pictures) >= keptPictures {
+		return refused("Too many pictures were sent since Marshal started. Start it again to send more.")
+	}
+	if c.folder == "" {
+		folder, err := os.MkdirTemp("", "marshal-pictures-")
+		if err != nil {
+			return refused("The picture could not be kept.")
+		}
+		c.folder = folder
+	}
+	ending := ".png"
+	if known := map[string]string{"image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[kind]; known != "" {
+		ending = known
+	}
+	id := c.number("picture")
+	path := filepath.Join(c.folder, id+ending)
+	if os.WriteFile(path, body, 0o600) != nil {
+		return refused("The picture could not be kept.")
+	}
+	if name = filepath.Base(strings.TrimSpace(name)); name == "." || name == string(filepath.Separator) {
+		name = "Picture"
+	}
+	c.pictures[id] = File{Path: path, Name: name}
+	return reply{Status: "done", Picture: id}
+}

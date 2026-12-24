@@ -1,5 +1,18 @@
 {
   "address": "web/sections",
   "does": "Conversation, Runs, Architecture, Logs, Tasks, Reviews, Limits, Host, Settings pages.",
-  "children": []
+  "children": [
+    "conversation",
+    "questions",
+    "runs",
+    "tasks",
+    "architecture",
+    "memory",
+    "team",
+    "activity",
+    "logs",
+    "limits",
+    "settings",
+    "report"
+  ]
 }

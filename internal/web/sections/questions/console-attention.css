@@ -1,0 +1,250 @@
+.ca-slot, .ca-warning {
+  --ca-bg: var(--bg);
+  --ca-panel: var(--panel);
+  --ca-raised: var(--panel-2);
+  --ca-line: var(--line);
+  --ca-text: var(--text);
+  --ca-muted: var(--muted);
+  --ca-accent: var(--accent);
+  --ca-warn: var(--warn);
+  --ca-add: var(--ok);
+  --ca-add-bg: var(--add-bg);
+  --ca-del: var(--bad);
+  --ca-del-bg: var(--del-bg);
+  --ca-mono: var(--mono);
+  font: 15px/1.5 var(--sans);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ca-slot { position: relative; }
+.ca-slot:has(.ca-card) { margin-top: 26px; }
+/* A built task may wait: its line on top is quiet. */
+.ca-face[data-result] { border-top-color: var(--control-edge); }
+/* An answer that was given and not read yet: a line, no card. */
+.ca-saved { margin: 8px 0 0; color: var(--muted); font: 13px/1.5 var(--sans); }
+.ca-saved:empty { display: none; }
+/* The card asks who the Marshal is with the same answers as this row. */
+#console-shell:has(.ca-card[data-planner] .ca-answers button) #console-planner { display: none; }
+/* The controller previews every answer. The press was the confirmation. */
+.console-attention-host > .command-confirm { display: none; }
+/* In the More menu: the shared switch, its words in the middle. */
+#console-shell .ca-notify.cv-switch { min-height: 44px; align-items: center; gap: 12px; }
+#console-shell .ca-notify.cv-switch > i { margin-top: 0; }
+#console-shell .ca-notify[aria-disabled="true"] { cursor: default; color: var(--muted); }
+.ca-warning { color: var(--ca-warn); margin: 8px 0; }
+.ca-outcome:empty { margin: 0; }
+.ca-warning:empty, .ca-face :empty:is(div, p) { display: none; }
+.ca-face, .ca-face * { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.ca-face {
+  background: var(--ca-panel);
+  color: var(--ca-text);
+  border: 1px solid var(--ca-line);
+  border-top: 2px solid var(--ca-accent);
+  border-radius: var(--radius-lg);
+  padding: 14px 18px 16px;
+  box-shadow: var(--shadow);
+}
+.ca-head { display: flex; align-items: baseline; gap: 12px; }
+.ca-head h2 { margin: 0; color: inherit; font-family: inherit; font-size: 19px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
+.ca-wait { margin-left: auto; flex: none; white-space: nowrap; font: 12px var(--ca-mono); color: var(--ca-muted); font-variant-numeric: tabular-nums; }
+/* The way to the others takes no height, so that it moves nothing. */
+.ca-face .ca-pager { flex: none; display: flex; align-items: center; margin: -8px -8px -8px 0; }
+.ca-face .ca-pager button { min-width: 32px; min-height: 32px; padding: 4px 8px; border-color: transparent; font-size: 12px; color: var(--ca-muted); white-space: nowrap; }
+.ca-face .ca-pager .ca-count { color: var(--ca-accent); }
+/* What the pressed button already says is for a screen reader only: the card keeps its height. */
+.ca-face .ca-status.ca-same { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ca-face p { margin: 4px 0 0; color: var(--ca-muted); white-space: pre-wrap; }
+.ca-face .ca-status { margin-top: 12px; color: var(--ca-text); }
+.ca-face .ca-facts pre {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  color: var(--ca-text);
+  background: color-mix(in oklab, var(--ca-text) 6%, transparent);
+  font: 13px/1.5 var(--ca-mono);
+  white-space: pre-wrap;
+}
+/* A command to take along: it is copied here and run elsewhere. */
+.ca-copy { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 4px 4px 4px 12px; border: 1px solid var(--ca-line); border-radius: var(--radius-md); }
+.ca-copy code { flex: 1; color: var(--ca-text); font: 13px/1.5 var(--ca-mono); user-select: all; }
+.ca-face .ca-copy button { flex: none; min-width: 76px; min-height: 32px; padding: 2px 12px; }
+.ca-facts { overflow: auto; max-height: min(27vh, 300px); }
+.ca-facts:has(.ca-copy) { max-height: min(44vh, 380px); }
+.ca-face[data-compact] .ca-facts { max-height: 6.8em; }
+.ca-face .ca-facts.ca-open { max-height: none; }
+.ca-face .ca-facts .ca-item { margin-top: 10px; color: var(--ca-text); }
+.ca-facts b { font-weight: 500; color: var(--ca-text); }
+.ca-face .ca-line { display: block; width: 100%; padding: 5px 0; min-height: 32px; border-width: 0; border-radius: 0; box-shadow: 0 1px var(--ca-line); border-color: transparent; font: inherit; text-align: left; color: var(--ca-muted); }
+.ca-face .ca-line:hover { color: var(--ca-text); background: transparent; box-shadow: 0 1px var(--ca-accent); }
+.ca-more { margin-top: 6px; border-top: 1px solid var(--ca-line); }
+.ca-face .ca-more button { width: 100%; min-height: 36px; border-color: transparent; color: var(--ca-muted); font-size: 13px; }
+.ca-actions, .ca-answers, .ca-tools, .ca-picks, .ca-send { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ca-actions, .ca-diff, .ca-note { margin-top: 12px; }
+.ca-tools { margin-left: auto; }
+.ca-note { display: grid; gap: 8px; }
+.ca-send { justify-content: flex-end; }
+.ca-face :is(button, textarea) {
+  color: var(--ca-text);
+  background: var(--ca-bg);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-md);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 12px;
+  font: inherit;
+  caret-color: var(--ca-accent);
+}
+.ca-face textarea { width: 100%; resize: vertical; }
+.ca-face button {
+  position: relative;
+  background: transparent;
+  min-height: 40px;
+  font: 500 13px/1.35 var(--ca-mono);
+  padding: 4px 14px;
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ca-face .ca-primary { color: var(--ca-bg); background: var(--ca-text); border-color: var(--ca-text); }
+.ca-face button:not(.ca-primary):hover { background: var(--hover); }
+.ca-face button:hover { border-color: var(--ca-accent); }
+.ca-face [aria-disabled="true"] { cursor: default; }
+.ca-face .ca-answers [aria-disabled="true"]:not([data-state]) { opacity: .45; }
+.ca-face [aria-pressed="true"], .ca-face .ca-answers [aria-expanded="true"]:not(.ca-primary) { background: var(--ca-raised); border-color: var(--control-edge); }
+.ca-face .ca-look { min-width: 8.5em; min-height: 40px; text-align: right; padding-right: 0; }
+.ca-face button.ca-look { color: var(--ca-muted); border-color: transparent; }
+.ca-face button.ca-look:hover, .ca-face button.ca-look[aria-expanded="true"] { color: var(--ca-text); background: transparent; }
+/* Sending: a line runs along the pressed button. Done: a line that stays. */
+.ca-face [data-state]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--ca-accent);
+  transform-origin: 0 50%;
+}
+.ca-face [data-state="done"]::after { background: var(--ca-add); }
+/* A question: its answers stand under each other, each with its key. */
+.ca-face[data-list] .ca-actions, .ca-face[data-list] .ca-answers { display: grid; width: 100%; gap: 6px; }
+.ca-face[data-list] .ca-answers button { display: flex; align-items: center; gap: 12px; padding: 8px 12px; text-align: left; font: 15px/1.4 var(--sans); }
+.ca-face[data-list] .ca-answers button:hover { border-color: var(--ca-accent); }
+.ca-face [data-key]::before { content: attr(data-key); flex: none; font: 12px var(--ca-mono); color: var(--ca-muted); }
+.ca-face:not([data-list]) [data-key]::before { margin-right: 8px; }
+.ca-face:focus-visible, .ca-face :focus-visible { outline: 2px solid var(--ca-accent); outline-offset: 2px; }
+.ca-face .ca-facts:focus-visible { outline-offset: -2px; }
+
+/* A diff, on a card, in Runs and in Tasks: which one, its files, its lines. */
+.cd { display: grid; gap: 8px; min-width: 0; font: 13px/1.5 var(--mono); }
+.cd > :empty { display: none; }
+.cd .cd-note { margin: 0; color: var(--muted); font: 12px/1.6 var(--mono); }
+.cd-from, .cd-files, .cd-pages { display: flex; flex-wrap: wrap; gap: 4px; }
+.cd-files { max-height: 16vh; overflow: auto; }
+/* Twenty commits can be offered: they stay one line above the changes. */
+.cd-from { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.cd .cd-from button { flex: none; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd :is(.cd-from, .cd-files, .cd-pages, .cd-more) button {
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font: 12.5px/1.4 var(--mono);
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.cd :is(.cd-pages, .cd-more) button { border-color: var(--control-edge); color: var(--text); }
+.cd .cd-more button { width: 100%; text-align: center; }
+.cd :is(.cd-from, .cd-files) button:hover { color: var(--text); background: var(--hover); }
+.cd :is(.cd-from, .cd-files) [aria-pressed="true"] { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+.cd-plus, .cd-minus { margin-left: 8px; }
+.cd-plus { color: var(--ok); }
+.cd-minus { color: var(--bad); }
+.cd .cd-code {
+  margin: 0;
+  padding: 8px 0;
+  max-height: min(46vh, 420px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--text);
+  font: 12.5px/1.6 var(--mono);
+  white-space: pre;
+  tab-size: 2;
+}
+.cd-code span { display: block; width: max-content; min-width: 100%; max-width: none; padding-right: 12px; }
+.cd-code span::before { content: attr(data-s); display: inline-block; width: 28px; text-align: center; color: var(--muted); }
+.cd-code .cd-add { background: var(--add-bg); }
+.cd-code .cd-add::before { color: var(--ok); }
+.cd-code .cd-del { background: var(--del-bg); }
+.cd-code .cd-del::before { color: var(--bad); }
+.cd-code .cd-meta { color: var(--muted); }
+.cd-code .cd-meta::before { width: 12px; }
+.cd-code .cd-meta:not(:first-child) { margin-top: 6px; }
+.cd[aria-busy="true"] .cd-code { opacity: .55; }
+.cd :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* On a laptop's short window the card's title and answers both stay in sight. */
+@media (max-height: 800px) { .cd .cd-code { max-height: 36vh; } }
+@media (pointer: coarse), (max-width: 640px) {
+  .ca-face textarea { font-size: 16px; }
+  .ca-face :is(.ca-answers, .ca-tools, .ca-send, .ca-picks) button { min-height: 44px; }
+  .ca-face :is(.ca-pager, .ca-copy) button, .cd :is(.cd-from, .cd-files, .cd-pages, .cd-more) button { min-height: 44px; }
+  .cd .cd-code { max-height: 30vh; }
+}
+@media (max-width: 640px) {
+  .ca-face { padding: 12px 14px 14px; }
+  .ca-head { flex-wrap: wrap; gap: 4px 12px; }
+  .ca-face .ca-pager { margin-right: -8px; }
+}
+
+/* Where the column is longer than the window, it opens at its end: the whole
+   card stays in sight above the message box, also while its reason grows.
+   The conversation starts from the room it needs at least and takes what is left. */
+#console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(6rem, 24dvh); flex-direction: column-reverse; }
+#console-shell .console-scroll:has(#console-attention .ca-card) .console-column { flex: 1 0 auto; }
+/* It has the message box's own edges and stands close on it. The box brings 18px of its own. */
+#console-shell #console-attention:has(.ca-card) { margin-bottom: -8px; }
+#console-shell .console-scroll:has(.ca-saved:not(:empty)) .console-column { flex: 1 0 auto; }
+#console-shell .console-scroll:has(.ca-saved:not(:empty)) #console-attention { margin-top: auto; }
+#console-shell .console-scroll:has(#console-attention .ca-card) .ct-viewport:has(.ct-list > li) {
+  flex: 1 0 var(--ca-read);
+  min-height: 0;
+  max-height: max-content;
+}
+/* A short conversation leaves room below it. The card stands on the message box
+   there too, so that its answers keep their place when it grows. */
+#console-shell .console-scroll:has(#console-attention .ca-card) #console-attention { margin-top: auto; }
+/* A phone gives the card its room from the conversation, so that the heading
+   stays whole. */
+@media (max-width: 640px) {
+  #console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(5.5rem, 24dvh); }
+}
+
+/* A new card rises into place. A gone one is a picture over the slot, so the
+   next card is there and answers at once. */
+.ca-ghost { position: absolute; z-index: 1; bottom: 0; left: 0; right: 0; pointer-events: none; }
+@keyframes ca-rise { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+@keyframes ca-run { from { transform: scaleX(0); } 60%, to { transform: scaleX(1); } to { opacity: 0; } }
+@keyframes ca-settle { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ca-appear { from { opacity: 0; } }
+@keyframes ca-leave { to { opacity: 0; transform: translateY(-6px) scale(.985); } }
+@keyframes ca-vanish { to { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ca-place[data-enter] { animation: ca-rise var(--motion-slow) var(--motion-arrive); transform-origin: 50% 100%; }
+  .ca-ghost { animation: ca-leave 110ms var(--motion-soft) forwards; }
+  .ca-face button { transition: transform var(--motion-fast) var(--motion-soft); }
+  .ca-face button:active { transform: scale(.97); }
+  .ca-face[data-list] .ca-answers button:active, .ca-face .ca-line:active { transform: scale(.995); }
+  .ca-face [data-state="sending"]::after { animation: ca-run 1.1s var(--motion-soft) infinite; }
+  .ca-diff > .cd, .ca-note > * { animation: ca-settle var(--motion-panel) var(--motion-arrive); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ca-place[data-enter] { animation: ca-appear var(--motion-fast) var(--motion-ease); }
+  .ca-ghost { animation: ca-vanish 150ms var(--motion-ease) forwards; }
+}
+

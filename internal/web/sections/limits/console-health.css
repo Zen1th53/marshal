@@ -1,0 +1,84 @@
+/* Limits and This computer. The frame (cv-) is in console-tasks.css; type,
+   colours, radius and motion are the Console's own tokens. */
+.ch-top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 20px; }
+.ch-read { display:flex; align-items:center; gap:12px; font:12px/1.5 var(--mono); color:var(--muted); font-variant-numeric:tabular-nums; }
+.ch-feedback { display:block; margin-top:8px; font:12.5px/1.5 var(--mono); color:var(--muted); }
+.ch-feedback:empty, .ch-badge:empty, .ch-note:empty, .ch-absent:empty, .ch-work:empty, .ch-who > :empty { display:none; }
+.ch-time { font-variant-numeric:tabular-nums; }
+
+.ch-engines { margin-top:26px; }
+.ch-engine { position:relative; padding:20px 0 22px; border-top:1px solid var(--line); }
+.ch-engine:last-child { border-bottom:1px solid var(--line); }
+.ch-engine::before { content:""; position:absolute; left:-12px; top:0; bottom:0; width:2px; border-radius:2px; background:var(--warn); opacity:0; transform:scaleY(0); transform-origin:top; }
+.ch-engine:is([data-state="low"],[data-state="out"])::before { opacity:1; transform:none; }
+.ch-engine[data-state="out"]::before { background:var(--bad); }
+.ch-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
+#console-shell .cv .ch-name { font:600 19px/1.3 var(--sans); letter-spacing:-.02em; text-transform:none; color:var(--text); }
+.ch-badge { font:12px/1.5 var(--mono); color:var(--accent); }
+.ch-says, .ch-state { margin-left:auto; font:12.5px/1.5 var(--mono); color:var(--muted); }
+.ch-engine[data-state="out"] .ch-says, .ch-state[data-state="out"] { color:var(--bad); }
+.ch-engine:is([data-state="low"],[data-state="signin"]) .ch-says, .ch-state:is([data-state="low"],[data-state="signin"]) { color:var(--warn); }
+.ch-account { padding-left:30px; }
+.ch-account + .ch-account { margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+.ch-who { display:flex; flex-wrap:wrap; gap:2px 14px; font:12px/1.6 var(--mono); color:var(--muted); }
+.ch-windows { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 36px; margin-top:12px; }
+.ch-windows:empty { display:none; }
+#console-shell .cv .ch-window h3 { display:flex; align-items:baseline; gap:10px; font:500 13px/1.5 var(--sans); color:var(--muted); }
+.ch-first { font:12px/1.5 var(--mono); color:var(--accent); }
+.ch-left { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 7px; color:var(--muted); font-size:14px; }
+.ch-left b { flex:none; white-space:nowrap; font:600 30px/1.25 var(--sans); letter-spacing:-.03em; font-variant-numeric:tabular-nums; color:var(--text); }
+.ch-meter { height:4px; margin:7px 0 8px; overflow:hidden; border-radius:2px; background:var(--line); }
+.ch-meter i { display:block; height:100%; border-radius:inherit; background:var(--text); transform-origin:left; }
+.ch-reset { font:12px/1.6 var(--mono); color:var(--muted); }
+.ch-at { margin-left:12px; opacity:.8; }
+.ch-at:empty { display:none; }
+.ch-window[data-state="low"] .ch-left b { color:var(--warn); }
+.ch-window[data-state="low"] .ch-meter i { background:var(--warn); }
+.ch-window[data-state="out"] .ch-left b { color:var(--bad); }
+.ch-window:is([data-state="old"],[data-state="unknown"]) .ch-left b { color:var(--muted); }
+.ch-window[data-state="old"] .ch-meter i { background:var(--muted); opacity:.5; }
+.ch-window[data-state="unknown"] .ch-left b, .ch-gauge[data-state="unknown"] b { font-size:19px; line-height:37.5px; letter-spacing:-.01em; font-weight:500; }
+#console-shell .cv .ch-note { margin-top:10px; font-size:14px; color:var(--muted); }
+.ch-acts { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 0 30px; }
+.ch-how { display:grid; gap:8px; margin:14px 0 0 30px; font-size:14px; color:var(--muted); }
+#console-shell .cv .ch-more { margin:14px 0 0 30px; padding-left:14px; border-left:2px solid var(--line); font:12px/1.8 var(--mono); color:var(--muted); }
+#console-shell .cv .ch-rule { margin-top:28px; }
+#console-shell .cv .ch-rule p { margin-top:5px; max-width:640px; color:var(--text); text-wrap:pretty; }
+#console-shell .cv .ch-absent { margin-top:22px; font-size:14px; color:var(--muted); }
+
+#console-shell .cv .ch-work { margin-top:2px; color:var(--muted); }
+#console-shell .cv[data-state="low"] .cv-says { color:var(--warn); }
+#console-shell .cv .ch-gauges { margin-top:26px; }
+.ch-gauge { display:grid; grid-template-columns:130px 130px minmax(0,1fr) 190px; align-items:center; gap:0 24px; padding:16px 0; border-top:1px solid var(--line); }
+.ch-gauge:last-child { border-bottom:1px solid var(--line); }
+#console-shell .cv .ch-gauge h2 { font:500 15px/1.5 var(--sans); letter-spacing:0; text-transform:none; color:var(--text); }
+.ch-gauge b { font:600 30px/1.25 var(--sans); letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
+.ch-gauge p { font:12px/1.6 var(--mono); color:var(--muted); text-align:right; font-variant-numeric:tabular-nums; }
+.ch-gauge[data-state="low"] b { color:var(--warn); }
+.ch-gauge[data-state="unknown"] b { color:var(--muted); }
+.ch-trace { height:40px; }
+.ch-trace svg { display:block; width:100%; height:100%; overflow:visible; }
+.ch-trace polyline { fill:none; stroke:var(--muted); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+.ch-gauge[data-state="low"] .ch-trace polyline { stroke:var(--warn); }
+.ch-gauge[data-state="low"] .ch-meter i { background:var(--warn); }
+.ch-news { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; margin-top:12px; }
+#console-shell .cv .ch-news .ch-source { margin-top:0; }
+#console-shell .cv .ch-source { margin-top:12px; font:12px/1.6 var(--mono); color:var(--muted); font-variant-numeric:tabular-nums; }
+
+@media (max-width:640px) {
+  .ch-engine::before { left:-9px; }
+  .ch-account { padding-left:0; }
+  .ch-windows { gap:16px 20px; }
+  .ch-reset { letter-spacing:-.03em; }
+  .ch-at { display:block; margin-left:0; }
+  .ch-says { flex-basis:100%; margin-left:30px; }
+  .ch-account { margin-top:8px; }
+  .ch-acts, .ch-how, #console-shell .cv .ch-more { margin-left:0; }
+  .ch-gauge { grid-template-columns:minmax(0,1fr) auto; gap:2px 16px; }
+  .ch-gauge p { grid-column:1 / -1; text-align:left; }
+  .ch-gauge > div { grid-column:1 / -1; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .ch-engine::before { transition:transform var(--motion-panel) var(--motion-arrive), opacity var(--motion-base) var(--motion-ease); }
+  .ch-meter i { transition:transform var(--motion-panel) var(--motion-arrive); }
+}

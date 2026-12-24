@@ -1,0 +1,175 @@
+.console-runs {
+  --cr-panel: var(--panel);
+  --cr-bg: var(--bg);
+  --cr-line: var(--line);
+  --cr-text: var(--text);
+  --cr-muted: var(--muted);
+  --cr-accent: var(--accent);
+  --cr-mono: var(--mono);
+  position: absolute;
+  z-index: 20;
+  inset-inline: 0;
+  bottom: var(--console-runs-bottom, 52px);
+  margin: auto;
+  width: min(720px, calc(100% - 24px));
+  max-height: min(70%, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  background: var(--cr-panel);
+  color: var(--cr-text);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--float);
+  font: 15px/1.45 var(--sans);
+}
+.console-runs, .console-runs * { box-sizing: border-box; min-width: 0; }
+.console-runs[hidden], .console-runs [hidden] { display: none; }
+.console-runs .cr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 10px 0 18px;
+}
+.console-runs h2, .console-runs h4 { margin: 0; font: inherit; font-weight: 600; }
+.console-runs h2 { font-size: 19px; line-height: 36px; letter-spacing: -.02em; }
+.console-runs h4 { margin-top: 12px; font-size: 14px; }
+.console-runs button {
+  background: transparent;
+  color: var(--cr-accent);
+  font: inherit;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  border: 0;
+  border-radius: var(--radius-md);
+  padding: 0 10px;
+  cursor: pointer;
+}
+.console-runs button:hover { background: var(--hover); }
+.console-runs :focus-visible { outline: 2px solid var(--cr-accent); outline-offset: -2px; }
+.console-runs .cr-dismiss { color: var(--cr-muted); font-size: 21px; }
+.console-runs .cr-list { list-style: none; margin: 0; padding: 0 10px 8px; }
+.console-runs .cr-list > [data-group]:not([data-group=""])::before {
+  content: attr(data-group);
+  display: block;
+  padding: 14px 8px 4px;
+  font: 600 11px/1.4 var(--sans);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--cr-muted);
+}
+.console-runs .cr-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(42%);
+  gap: 0 10px;
+  align-items: baseline;
+  position: relative;
+  width: 100%;
+  min-height: 52px;
+  text-align: left;
+  padding: 8px;
+  color: inherit;
+}
+/* Shown for a moment when the task's state changes. */
+.console-runs .cr-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--cr-accent) 22%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+.console-runs .cr-title { font-weight: 500; }
+.console-runs .cr-row[aria-expanded="false"] .cr-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.console-runs .cr-state { text-align: right; font-size: 13px; color: var(--cr-muted); }
+.console-runs .cr-working, .console-runs .cr-building { color: var(--cr-accent); }
+.console-runs .cr-failed { color: var(--bad); }
+.console-runs .cr-blocked, .console-runs .cr-paused, .console-runs .cr-returned { color: var(--warn); }
+.console-runs .cr-meta { grid-column: 1 / -1; font: 12px/1.5 var(--cr-mono); color: var(--cr-muted); }
+.console-runs .cr-live { grid-column: 1 / -1; font-size: 13px; }
+.console-runs .cr-live-line { display: block; }
+.console-runs .cr-row[aria-expanded="false"] .cr-live-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.console-runs .cr-detail { margin: 0 8px 0 10px; padding: 4px 0 12px 12px; border-left: 1px solid var(--cr-line); font-size: 13.5px; }
+.console-runs .cr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
+.console-runs .cr-acts:not(:has(button)) { display: none; }
+.console-runs .cr-output { display: contents; }
+.console-runs .cr-acts button { min-height: 36px; padding: 4px 12px; border: 1px solid var(--control-edge); color: var(--cr-text); font: 500 13px/1.35 var(--cr-mono); }
+.console-runs .cr-acts button:hover { border-color: var(--cr-accent); }
+.console-runs .cr-changes:not(:empty) { margin-top: 10px; }
+#console-shell .console-runs .cw-out { padding: 10px 0 0; }
+#console-shell .console-runs .cw-lines { background: var(--cr-bg); }
+.console-runs .cr-fact { display: grid; grid-template-columns: 25% minmax(0, 1fr); gap: 8px; padding: 3px 0; }
+.console-runs .cr-label, .console-runs .cr-status { color: var(--cr-muted); }
+.console-runs .cr-old { color: var(--cr-text); }
+.console-runs .cr-status:not(:empty) { padding: 8px 18px; font-size: 13px; }
+.console-runs .cr-lines { margin: 4px 0 8px; padding-left: 18px; white-space: pre-wrap; }
+.console-runs .cr-result, .console-runs .cr-foot { border-top: 1px solid var(--cr-line); margin-top: 6px; }
+.console-runs .cr-result:empty { display: none; }
+.console-runs .cr-foot { padding: 10px 12px 12px; }
+.console-runs .cr-foot button, .console-runs .cr-again { min-height: 36px; font-size: 13.5px; }
+.console-runs .cr-said { color: var(--cr-muted); }
+.console-runs .cr-said::before { content: "›"; display: inline-block; width: 14px; }
+.console-runs .cr-said[aria-expanded="true"]::before { transform: rotate(90deg); }
+.console-runs .cr-again { margin: 0 8px 8px; }
+.console-runs .cr-talk { display: grid; gap: 10px; padding: 4px 10px 6px; font-size: 13.5px; justify-items: start; }
+.console-runs .cr-talk p { margin: 0; white-space: pre-wrap; }
+.console-runs .cr-talk b { font: 12px/1.6 var(--cr-mono); color: var(--cr-muted); }
+.console-runs .cr-turn { margin-inline: -10px; }
+@media (max-width: 640px) {
+  .console-runs :is(.cr-acts, .cr-foot) button, .console-runs .cr-again { min-height: 44px; }
+  .console-runs .cr-fact { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .console-runs .cr-row { column-gap: 6px; }
+}
+/* It stands at the right edge, and the conversation makes way for it. On a
+   smaller window it lies over the page. */
+@media (min-width: 641px) {
+  .console-runs {
+    inset: 0 0 46px auto;
+    width: 360px;
+    max-height: none;
+    margin: 0;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+@media (min-width: 1141px) {
+  #console-shell { --aside: 0px; }
+  #console-shell:has(.console-runs:not([hidden], .cr-ghost)) { --aside: -180px; --tools-at: 360px; }
+  #console-shell:has(.console-runs:not([hidden], .cr-ghost)):not([data-start]) .console-column { padding-top: 50px; }
+  /* A section has buttons up to its right edge, so it gives up the width. */
+  #console-shell:has(.console-runs:not([hidden], .cr-ghost)) :is(#console-tasks, #console-section, #console-settings, #console-health, #console-logs, #console-map) { margin-right: 360px; }
+  /* The column itself stays, so that the tools in the corner keep their corner. */
+  #console-shell :is(.console-column > :not(#console-thread, .console-earlier), .ct-viewport, .ct-jump, #console-composer, #console-feedback, #console-offline) { translate: var(--aside) 0; }
+}
+@media (min-width: 641px) and (max-width: 1140px) { .console-runs { width: min(420px, 100%); box-shadow: var(--float); } }
+@keyframes cr-rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes cr-slide { from { transform: translateX(calc(100% + 12px)); } }
+@media (prefers-reduced-motion: no-preference) {
+  .console-runs .cr-said::before { transition: transform var(--motion-fast) var(--motion-soft); }
+  .console-runs:not(.cr-ghost) { animation: cr-rise var(--motion-panel) var(--motion-arrive); }
+  @media (min-width: 641px) {
+    .console-runs:not(.cr-ghost) { animation: cr-slide 240ms var(--motion-arrive); }
+    #console-shell :is(.console-column > :not(#console-thread, .console-earlier), .ct-viewport, .ct-jump, #console-composer, #console-feedback) { transition: translate 240ms var(--motion-arrive); }
+  }
+}
+
+.console-runs .cr-reviewing, .console-runs .cr-running { color: var(--cr-accent); }
+.console-runs .cr-last { font: 13px/1.5 var(--cr-mono); }
+.console-runs .cr-steps { list-style: none; padding: 0; margin: 4px 0; }
+.console-runs .cr-took { margin-left: auto; font: 12px/22px var(--cr-mono); }
+.console-runs :is(.cr-steps,.cr-last):empty { display: none; }
+.console-runs .cr-steps li { display: flex; gap: 8px; padding: 2px 0; color: var(--cr-muted); }
+.console-runs .cr-steps li::before { content: "○"; font: 13px/20px var(--cr-mono); }
+.console-runs .cr-steps :is([data-state="completed"],[data-state="accepted"],[data-state="done"])::before {
+  content: "✓"; color: var(--ok);
+}
+.console-runs .cr-steps :is([data-state="current"],[data-state="active"],[data-state="running"])::before {
+  content: "●"; color: var(--cr-accent);
+}
+.console-runs .cr-steps :is([data-state="failed"],[data-state="returned"])::before {
+  content: "!"; color: var(--bad);
+}
+.console-runs .cr-more summary { cursor: pointer; min-height: 44px; padding: 12px 0; color: var(--cr-muted); }

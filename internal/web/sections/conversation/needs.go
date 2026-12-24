@@ -1,0 +1,187 @@
+package conversation
+
+import (
+	"context"
+	"time"
+)
+
+// Needs is what the Web window needs from outside. Every function must be set.
+// The text of an error and of a failed event is shown to the user as it is, so
+// it is one plain sentence.
+type Needs struct {
+	// Send takes the user's message and returns the reply. The sender closes the
+	// channel after the last event. Cancelling the context stops the reply.
+	Send func(context.Context, Message) <-chan Event
+	// Answer passes on the choice the user pressed.
+	Answer func(conversation, question, choice string) error
+	// Stop ends the running reply.
+	Stop func(conversation string)
+
+	// Conversations lists what is kept, last used first.
+	Conversations func() ([]Summary, error)
+	// Open reads one conversation with its turns, oldest first.
+	Open func(conversation string) ([]Turn, error)
+	// Find lists the conversations a text stands in.
+	Find   func(text string) ([]Found, error)
+	Rename func(conversation, title string) error
+	// Delete ends a running reply of the conversation as well.
+	Delete func(conversation string) error
+
+	// Engines lists the engines that can lead a conversation, with their models.
+	Engines func(context.Context) ([]Engine, error)
+	// Project tells what the frame shows of the open project.
+	Project func() (Project, error)
+}
+
+// Message is what the user says to the Marshal.
+type Message struct {
+	Conversation string // empty begins a new conversation
+	Text         string
+	Files        []File
+	Engine       string // empty when no engine is known yet
+	Model        string // empty is the engine's own default
+	Effort       string // empty is the engine's own default
+}
+
+// File is one file attached to a message.
+type File struct {
+	Path string
+	Name string
+}
+
+// EventKind says what an Event is.
+type EventKind string
+
+// The six kinds of events.
+const (
+	TextPiece    EventKind = "text"     // Text is added to the reply
+	Thinking     EventKind = "thinking" // On, and Text when the engine tells its thoughts
+	ActivityStep EventKind = "activity" // Activity; the same ID again is a new state of it
+	Asked        EventKind = "question" // Question
+	Finished     EventKind = "finished" // Facts; Stopped when the user stopped the reply
+	Failed       EventKind = "failed"   // Text
+)
+
+// Event is one event of a reply.
+type Event struct {
+	Kind         EventKind
+	Conversation string // the conversation the reply belongs to, on the first event at the latest
+	Text         string
+	On           bool
+	Activity     Activity
+	Question     Question
+	Facts        Facts
+	Stopped      bool
+}
+
+// The states of an Activity.
+const (
+	ActivityStarted = "started"
+	ActivityDone    = "done"
+	ActivityFailed  = "failed"
+)
+
+// Activity is one use of a tool. Without an ID its title tells it apart.
+type Activity struct {
+	ID    string
+	Title string
+	State string
+}
+
+// Question is answered with one press on one of its choices.
+type Question struct {
+	ID      string
+	Text    string
+	Choices []Choice
+	Answer  string // in a kept turn: the ID of the pressed choice
+}
+
+// Choice is one possible answer.
+type Choice struct {
+	ID    string
+	Label string
+}
+
+// Facts is the line under a reply. A zero is a figure the engine did not tell.
+type Facts struct {
+	Engine      string
+	Model       string
+	TokensIn    int
+	TokensOut   int
+	Duration    time.Duration
+	Sent        time.Time // when the user's message was sent
+	ContextUsed int       // tokens the conversation takes now
+	ContextSize int       // tokens it can take at most
+}
+
+// Summary is one line in the list of conversations.
+type Summary struct {
+	ID    string
+	Title string
+	Last  time.Time
+}
+
+// Found is one conversation a searched text stands in.
+type Found struct {
+	Conversation string
+	Title        string
+	Excerpt      string
+}
+
+// The states of a kept Turn.
+const (
+	TurnRunning  = "running"
+	TurnFinished = "finished"
+	TurnStopped  = "stopped"
+	TurnFailed   = "failed"
+)
+
+// Turn is one kept message and the reply to it.
+type Turn struct {
+	ID      string
+	Text    string
+	Files   []File
+	Engine  string
+	Model   string
+	Effort  string
+	Reply   []Part
+	State   string
+	Failure string // one plain sentence
+	Facts   Facts
+}
+
+// Part is a piece of a kept reply. One field is set.
+type Part struct {
+	Text     string
+	Activity *Activity
+	Question *Question
+}
+
+// Engine is one engine in the model window. The page draws "claude", "codex",
+// "agy" and "opencode" with their own names.
+type Engine struct {
+	ID     string
+	Model  string // the model it uses when none is chosen, when known
+	Models []Model
+}
+
+// Model is one model of an engine, with the efforts it offers.
+type Model struct {
+	ID      string
+	Name    string
+	Meaning string // a few words on what it is good for, may be empty
+	Effort  string // the effort it uses when none is chosen, when known
+	Efforts []Effort
+}
+
+// Effort is one thinking level, the lowest first.
+type Effort struct {
+	ID   string
+	Name string
+}
+
+// Project is the open project.
+type Project struct {
+	Name   string
+	Folder string
+}

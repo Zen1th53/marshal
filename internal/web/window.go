@@ -1,0 +1,104 @@
+package web
+
+import (
+	"errors"
+
+	"github.com/Zen1th53/marshal/internal/web/motion"
+	"github.com/Zen1th53/marshal/internal/web/sections"
+	"github.com/Zen1th53/marshal/internal/web/shell"
+)
+
+// What this branch needs from outside, and the words it speaks.
+type (
+	Needs     = sections.Needs
+	Message   = sections.Message
+	File      = sections.File
+	EventKind = sections.EventKind
+	Event     = sections.Event
+	Activity  = sections.Activity
+	Question  = sections.Question
+	Choice    = sections.Choice
+	Facts     = sections.Facts
+	Summary   = sections.Summary
+	Found     = sections.Found
+	Turn      = sections.Turn
+	Part      = sections.Part
+	Engine    = sections.Engine
+	Model     = sections.Model
+	Effort    = sections.Effort
+	Project   = sections.Project
+)
+
+// The kinds of events.
+const (
+	TextPiece    = sections.TextPiece
+	Thinking     = sections.Thinking
+	ActivityStep = sections.ActivityStep
+	Asked        = sections.Asked
+	Finished     = sections.Finished
+	Failed       = sections.Failed
+)
+
+// The states of an Activity and of a kept Turn.
+const (
+	ActivityStarted = sections.ActivityStarted
+	ActivityDone    = sections.ActivityDone
+	ActivityFailed  = sections.ActivityFailed
+
+	TurnRunning  = sections.TurnRunning
+	TurnFinished = sections.TurnFinished
+	TurnStopped  = sections.TurnStopped
+	TurnFailed   = sections.TurnFailed
+)
+
+// Window is the Web window while it is served.
+type Window struct {
+	server *shell.Server
+	pages  *sections.Pages
+}
+
+// Serve starts the Web window on 127.0.0.1. Port 0 takes a free one. It opens no
+// browser: the caller opens the address that Link returns.
+func (h *Head) Serve(port int, needs Needs) (*Window, error) {
+	if needs.Send == nil || needs.Answer == nil || needs.Stop == nil || needs.Conversations == nil || needs.Open == nil ||
+		needs.Find == nil || needs.Rename == nil || needs.Delete == nil || needs.Engines == nil || needs.Project == nil {
+		return nil, errors.New("the Web page is not connected to everything it needs")
+	}
+	pages := sections.New(needs)
+	server, err := shell.Start(port, shell.Site{
+		Files: append(pages.Files(), motion.Files()),
+		Frame: func(sign func(card, action string) string) any { return pages.Frame(sign, shell.SayMax) },
+		Card:  pages.Card,
+		Act: func(action, card, _, value, text string) shell.Reply {
+			why := ""
+			if action == "say" {
+				why = pages.Say(text)
+			} else {
+				why = pages.Decide(card, value)
+			}
+			if why != "" {
+				return shell.Reply{Status: "refused", Text: why}
+			}
+			return shell.Reply{Status: "done"}
+		},
+		Talk:    pages.Talk,
+		Picture: pages.Picture,
+		Read:    pages.Read,
+	})
+	if err != nil {
+		pages.Close()
+		return nil, err
+	}
+	pages.Begin(server.Wake)
+	return &Window{server: server, pages: pages}, nil
+}
+
+// Link is the address to open in a browser. It opens one tab, once, within five
+// minutes; ask for a new one for every tab.
+func (w *Window) Link() (string, error) { return w.server.Link() }
+
+// Close stops running replies, ends every open page and frees the port.
+func (w *Window) Close() {
+	w.server.Close()
+	w.pages.Close()
+}
