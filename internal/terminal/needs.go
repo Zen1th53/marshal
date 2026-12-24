@@ -350,6 +350,7 @@ type Event struct {
 	// Plan, of a question: the plan that the engine wants to be approved, whole and with
 	// its lines, in Markdown. Of Text only the first line is shown then.
 	Plan    string
+	At      time.Time // of a question: when it was asked, however late this window hears of it; zero is not known
 	Choices []QuestionChoice
 	Answer  string // ID of the choice that was given, also with a Question that is answered already
 	Facts   Facts
@@ -687,6 +688,9 @@ type WorkJob struct {
 	Title   string
 	Started time.Time
 	Asks    string // ID of the first question that waits for the user, "" when none does
+	// With is who does it, as it was ordered; empty for "check" and when it is not known.
+	With Choice
+	Mode Permission // the permission mode its engine has now; empty: not known
 }
 
 // Goal is what the tasks are for.
@@ -925,6 +929,10 @@ type Copies struct {
 	// Check reads a copy through and says what is wrong with it.
 	Check  func(id string) error
 	Remove func(id string) error
+	// Restore puts a copy in the place of what is kept now, which is saved as a copy first.
+	// Without an error Marshal starts anew a moment later: this window ends, and the next
+	// one tells how it went. It may be nil: then a copy cannot be brought back here.
+	Restore func(id string) error
 	// Open gives a copy as one file, which the window writes where the user wants it, and
 	// Take adds such a file to the list. The window closes what Open gives.
 	Open func(id string) (name string, content io.ReadCloser, err error)

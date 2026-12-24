@@ -147,7 +147,7 @@ func (w *window) join(j WorkJob) {
 }
 
 func foundJob(j WorkJob) job {
-	out := job{id: j.ID, what: j.What, run: j.Run, told: true, found: true, asks: j.Asks}
+	out := job{id: j.ID, what: j.What, run: j.Run, told: true, found: true, asks: j.Asks, with: j.With, permission: j.Mode.ID}
 	name := map[string]string{"plan": "Plan", "build": "Build", "review": "Review", "design": "Design", "check": "Tests"}[j.What]
 	if name == "" {
 		name = "Work"
