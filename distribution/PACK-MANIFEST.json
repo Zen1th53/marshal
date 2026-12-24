@@ -18491,8 +18491,8 @@
     },
     {
       "path": "internal/store/web_settings_test.go",
-      "sha256": "2791727b4c4f169631f451e8cd794e00d166130cd5037dd6b5c93ae2665027d1",
-      "bytes": 7840
+      "sha256": "e9ee1bf10678287e701706a6955e9f76ac81aade07f627bc053f7347680aebd4",
+      "bytes": 7976
     },
     {
       "path": "internal/store/work_mode.go",
@@ -25531,8 +25531,8 @@
     },
     {
       "path": "internal/tui/web_beside_test.go",
-      "sha256": "91c40cbdb3b42e4c879fde985bcb6d57c7de0f05cd05139cc8fd025497b1c2c9",
-      "bytes": 1694
+      "sha256": "a7fb87ecac424e627bbf3d59bd24a9931777a6c5931bac2ad424218562f954a8",
+      "bytes": 2818
     },
     {
       "path": "internal/tui/web_chat.go",
