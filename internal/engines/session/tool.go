@@ -8,6 +8,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/Zen1th53/marshal/internal/engines/session/mask"
+	"github.com/Zen1th53/marshal/internal/engines/session/output"
 )
 
 // toolUpdate is a tool call or a change to one. Fields left out keep what was
@@ -19,6 +22,7 @@ type toolUpdate struct {
 	Kind    string          `json:"kind"`
 	Status  string          `json:"status"`
 	Input   json.RawMessage `json:"rawInput"`
+	Output  json.RawMessage `json:"rawOutput"`
 	Content []change        `json:"content"`
 	Places  []struct {
 		Path string `json:"path"`
@@ -26,12 +30,23 @@ type toolUpdate struct {
 	Meta json.RawMessage `json:"_meta"`
 }
 
-// change is one part of what a call shows. Only the changes of files are read.
+// change is one part of what a call shows: the change of a file, or a text.
 type change struct {
-	Type string `json:"type"`
-	Path string `json:"path"`
-	Old  string `json:"oldText"`
-	New  string `json:"newText"`
+	Type string          `json:"type"`
+	Path string          `json:"path"`
+	Old  string          `json:"oldText"`
+	New  string          `json:"newText"`
+	Text json.RawMessage `json:"content"`
+}
+
+func (c change) text() string {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if c.Type == "content" {
+		_ = json.Unmarshal(c.Text, &in)
+	}
+	return in.Text
 }
 
 // tool is what the engine has said about one call.
@@ -47,6 +62,10 @@ type tool struct {
 	approval     bool      // and said that it is for a tool of a server
 	began, runs  time.Time // when it was shown, and when it got its yes
 	label        string    // as it was shown
+	of           string    // the call of the helper that uses it
+	helper       bool      // it is such a call
+	out          output.Output
+	news         time.Time // when the engine said something about it last
 }
 
 // used takes in a report about a call, and shows its beginning and its end once.
@@ -60,9 +79,18 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 			one.shown, one.ended = true, true // the end of a call that nobody saw
 		}
 	}
-	if name, _ := s.kind.call(u.Meta); name != "" {
+	name, of := s.kind.call(u.Meta)
+	if name != "" {
 		u.Name = name
 	}
+	one.of, one.news = first(of, one.of), time.Now()
+	var texts []string
+	for _, c := range u.Content {
+		if text := c.text(); text != "" {
+			texts = append(texts, text)
+		}
+	}
+	one.out.Take(texts, u.Output, u.Meta)
 	one.name, one.title, one.kind = first(u.Name, one.name), first(u.Title, one.title), first(u.Kind, one.kind)
 	var input map[string]any
 	if json.Unmarshal(u.Input, &input) == nil && len(input) > 0 {
@@ -79,6 +107,7 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 			}
 		}
 	}
+	one.helper = slices.Contains(s.kind.helpers, one.name) || one.name == "" && slices.Contains(s.kind.helpers, one.title)
 	if !one.shown && !slices.Contains(t.held, one) {
 		s.show(t)
 		s.thought(t, false, "")
@@ -95,7 +124,7 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 			state = Broken
 		}
 		t.apart = true
-		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: state, Took: one.took(state)})
+		t.tell(one.end(state))
 	}
 	return one
 }
@@ -109,8 +138,27 @@ func (s *Session) show(t *turn) {
 		one.began = time.Now()
 		one.shown, one.label = true, one.words(s.order.Folder)
 		t.order, t.apart = append(t.order, one), true
-		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: Started})
+		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: Started, Helper: one.helper, Of: one.of})
+		s.watch(t, one)
 	}
+}
+
+// end is the last event of a call: with what a command printed, and with why it
+// failed, as far as the engine tells.
+func (o *tool) end(state string) Event {
+	e := Event{Kind: Activity, ID: o.id, Text: o.label, State: state, Took: o.took(state), Helper: o.helper, Of: o.of}
+	printed, cut := o.out.Text()
+	printed = mask.Secrets(printed)
+	runs := o.command() != "" || o.kind == "execute"
+	if runs {
+		e.Printed, e.Cut = printed, cut
+	}
+	if state == Broken && !o.refused {
+		if e.Why = o.out.Why(); e.Why == "" && !runs {
+			e.Why = plain(strings.NewReplacer("<tool_use_error>", "", "</tool_use_error>", "").Replace(printed), 300)
+		}
+	}
+	return e
 }
 
 // took is how long an ended call ran, without the time in which it waited for its
@@ -229,7 +277,14 @@ func tidy(name string) string {
 func (o *tool) words(folder string) string {
 	const limit = 160
 	files := strings.Join(o.files(folder), ", ")
+	_, team := o.input["receiverThreadIds"] // Codex: for or about its helpers
 	switch {
+	case team && o.text("prompt") != "":
+		return oneLine("Give a helper work: "+plain(o.text("prompt"), limit), limit)
+	case team && o.title == "wait":
+		return "Wait for the helpers"
+	case team:
+		return "Look after the helpers"
 	case o.command() != "":
 		return "Run " + first(plain(o.command(), limit), "a command")
 	case o.kind == "edit" && files != "":

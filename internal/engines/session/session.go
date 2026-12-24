@@ -40,10 +40,21 @@ type Order struct {
 	Instructions  string // added to the engine's own instructions
 	Servers       []Server
 	Mode          string // the engine's permission mode; empty for its own start
+	// Resume is the engine's own ID of an earlier conversation to go on with. With
+	// Copy it stays as it is, and a copy of it goes on.
+	Resume string
+	Copy   bool
+	// Services leaves the services on that belong to the user's account.
+	Services bool
+	// Look opens the adapter only, without a conversation: for its account, its limits,
+	// a sign-in and the list of conversations.
+	Look bool
 
-	// SignedIn is told what the engine says about the user's sign-in. It must
-	// return at once and not call the session.
-	SignedIn func(bool)
+	Quiet time.Duration // see Quiet; 0 for the usual
+
+	// SignedIn is told what the engine says about the user's sign-in, and of whom, if
+	// it says so. It must return at once and not call the session.
+	SignedIn func(in bool, who *Account)
 	// ModesChanged is told what Modes returns when the engine changed it, or nil. It
 	// is called from another goroutine, never twice at once, and may call the session.
 	ModesChanged func(Modes)
@@ -68,6 +79,9 @@ type Problem struct {
 	// Page is what one click opens to repair it, and Label says so. Both can be
 	// empty.
 	Label, Page string
+	SignIn      bool  // a sign-in helps
+	Gone        bool  // the engine does not have the conversation to go on with
+	Limit       Limit // it is because of a used-up limit
 }
 
 func (p *Problem) Error() string { return p.Text }
@@ -92,6 +106,12 @@ type kind struct {
 	ownWords   string
 	asks       string
 	late       bool // it reports a call before it knows what the call does
+	early      bool // it tells the account and the limits without a session
+	helpers    []string
+	retry      func(meta json.RawMessage) string // what went wrong before another try, or ""
+	ways       []string                          // of a sign-in that the adapter does by itself, the best one first
+	services   func(env []string) []string
+	limitWords bool // a used-up limit is told in words only
 }
 
 func nothing(string) string { return "" }
@@ -100,16 +120,17 @@ var kinds = map[string]kind{
 	"claude": {
 		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
-		own: claudeTool,
+		own: claudeTool, helpers: claude.Helpers, services: claude.Services,
 	},
 	"codex": {
 		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, own: codexTool,
+		early: true, helpers: codex.Helpers, retry: codex.Retry, ways: codex.SignInWays,
 	},
 	"antigravity": {
 		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode,
-		member: antigravity.SignedIn, own: antigravityTool,
+		member: antigravity.SignedIn, own: antigravityTool, ways: antigravity.SignInWays, limitWords: true,
 		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 	},
@@ -132,6 +153,9 @@ type Session struct {
 	heard    string // the mode that the engine told last by itself
 	told     Modes  // what the user of the session knows
 	signedIn *bool  // nil until the engine says something
+	account  Account
+	news     chan struct{} // gets one when the engine says something about the account
+	usable   []Function
 	turn     *turn
 	context  Room
 	asks     map[string]*ask
@@ -145,7 +169,12 @@ type Session struct {
 	closeErr error
 }
 
-type abilities struct{ pictures, texts, closes, quota bool }
+type abilities struct {
+	pictures, texts, closes, quota  bool
+	account, resumes, copies, lists bool
+	prompt                          bool // it takes instructions in the protocol's own form
+	ways                            []string
+}
 
 // Open starts the adapter and opens a session in it. The error is a *Problem or
 // the end of ctx.
@@ -154,11 +183,11 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 	if !ok {
 		return nil, &Problem{Text: "Marshal does not know this engine."}
 	}
-	proc, err := start(o.Program, o.Args, o.Folder, append(k.env(surroundings(o.Env), o.Folder), o.Extra...))
+	proc, err := start(o.Program, o.Args, o.Folder, append(k.environment(o), o.Extra...))
 	if err != nil {
 		return nil, &Problem{Text: k.title + " could not be started.", Adapter: true}
 	}
-	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), asks: map[string]*ask{}}
+	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), news: make(chan struct{}, 1), asks: map[string]*ask{}}
 	s.client = wire.New(proc.Input(), func() { _ = proc.Stop() })
 	go s.listen()
 	limited, cancel := context.WithTimeout(ctx, openLimit)
@@ -181,22 +210,38 @@ func (s *Session) explain(err error) error {
 	case errors.As(err, &known):
 		return known
 	case errors.As(err, &refused):
-		text, signedOut := s.refusal(refused)
-		if signedOut {
+		why := s.refusal(refused)
+		if why.signedOut {
 			s.mu.Lock()
 			s.signed(false)
 			s.mu.Unlock()
 			return s.signInProblem()
 		}
-		return &Problem{Text: text}
+		return &Problem{Text: why.text, Limit: why.limit}
 	case errors.Is(err, context.DeadlineExceeded):
 		return &Problem{Text: s.kind.title + " did not answer in time.", Adapter: true}
 	}
 	return &Problem{Text: s.kind.title + " ended before it opened a conversation.", Adapter: true}
 }
 
+func (k kind) environment(o Order) []string {
+	env := k.env(surroundings(o.Env), o.Folder)
+	if o.Services && k.services != nil {
+		env = k.services(env)
+	}
+	return env
+}
+
 // open agrees on the protocol, opens the session and makes the choices in it.
 func (s *Session) open(ctx context.Context) error {
+	if err := s.greet(ctx); err != nil || s.order.Look {
+		return err
+	}
+	return s.begin(ctx)
+}
+
+// greet agrees on the protocol and reads what the adapter can do.
+func (s *Session) greet(ctx context.Context) error {
 	raw, err := s.client.Call(ctx, "initialize", map[string]any{
 		"protocolVersion": protocol,
 		"clientCapabilities": map[string]any{
@@ -215,19 +260,46 @@ func (s *Session) open(ctx context.Context) error {
 			Sessions struct {
 				Prompt json.RawMessage `json:"systemPrompt"`
 				Close  json.RawMessage `json:"close"`
+				Resume json.RawMessage `json:"resume"`
+				Fork   json.RawMessage `json:"fork"`
+				List   json.RawMessage `json:"list"`
 			} `json:"sessionCapabilities"`
 			Prompt struct {
 				Image    bool `json:"image"`
 				Embedded bool `json:"embeddedContext"`
 			} `json:"promptCapabilities"`
 			Quota json.RawMessage `json:"quota"`
+			Auth  struct {
+				Status json.RawMessage `json:"status"`
+			} `json:"auth"`
 		} `json:"agentCapabilities"`
+		Ways []struct {
+			ID string `json:"id"`
+		} `json:"authMethods"`
 	}
 	if json.Unmarshal(raw, &hello) != nil || hello.Version != protocol {
 		return &Problem{Text: s.kind.title + " and Marshal do not speak the same version of their protocol.", Adapter: true}
 	}
 	offers := func(field json.RawMessage) bool { return len(field) > 0 && string(field) != "null" }
+	agent := hello.Agent
+	can := abilities{pictures: agent.Prompt.Image, texts: agent.Prompt.Embedded, closes: offers(agent.Sessions.Close), quota: offers(agent.Quota),
+		account: offers(agent.Auth.Status), resumes: offers(agent.Sessions.Resume), copies: offers(agent.Sessions.Fork), lists: offers(agent.Sessions.List),
+		prompt: offers(agent.Sessions.Prompt)}
+	for _, way := range hello.Ways {
+		can.ways = append(can.ways, way.ID)
+	}
+	s.mu.Lock()
+	s.can = can
+	s.mu.Unlock()
+	return nil
+}
 
+// begin opens a conversation, a new one or an earlier one, and makes the choices in
+// it.
+func (s *Session) begin(ctx context.Context) error {
+	s.mu.Lock()
+	can := s.can
+	s.mu.Unlock()
 	wanted := s.order.Model
 	if wanted == "" {
 		wanted = s.kind.model
@@ -240,7 +312,7 @@ func (s *Session) open(ctx context.Context) error {
 	}
 	if s.order.Instructions != "" {
 		switch {
-		case offers(hello.Agent.Sessions.Prompt):
+		case can.prompt:
 			params["systemPrompt"] = map[string]any{"mode": "append", "content": []map[string]string{{"type": "text", "text": s.order.Instructions}}}
 		case s.kind.promptMeta != nil:
 			meta, _ := params["_meta"].(map[string]any)
@@ -255,20 +327,25 @@ func (s *Session) open(ctx context.Context) error {
 			return &Problem{Text: "This version of the " + s.kind.title + " adapter does not take Marshal's instructions.", Adapter: true}
 		}
 	}
-	raw, err = s.client.Call(ctx, "session/new", params)
+	method, err := s.earlier(can, params)
 	if err != nil {
 		return err
+	}
+	raw, err := s.client.Call(ctx, method, params)
+	if err != nil {
+		return s.missing(err)
 	}
 	var opened struct {
 		ID   string          `json:"sessionId"`
 		Meta json.RawMessage `json:"_meta"`
 	}
-	if json.Unmarshal(raw, &opened) != nil || opened.ID == "" {
+	if json.Unmarshal(raw, &opened) != nil || opened.ID == "" && method != resuming {
 		return &Problem{Text: s.kind.title + " did not open a conversation.", Adapter: true}
 	}
 	s.mu.Lock()
-	s.id = opened.ID
-	s.can = abilities{pictures: hello.Agent.Prompt.Image, texts: hello.Agent.Prompt.Embedded, closes: offers(hello.Agent.Sessions.Close), quota: offers(hello.Agent.Quota)}
+	if s.id = opened.ID; method == resuming {
+		s.id = s.order.Resume
+	}
 	s.adopt(raw)
 	s.usual = s.optionLocked(Mode).current // before a choice can change it
 	if s.kind.member != nil && s.kind.member(opened.Meta) {

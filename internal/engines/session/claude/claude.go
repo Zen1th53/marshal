@@ -81,6 +81,15 @@ func Env(env []string, folder string) []string {
 	return env
 }
 
+// Services brings the services of the claude.ai account back into an environment that
+// Env has made.
+func Services(env []string) []string {
+	return append(slices.Clone(env), "ENABLE_CLAUDEAI_MCP_SERVERS=true")
+}
+
+// Helpers are the tools with which Claude Code gives work to a helper of its own.
+var Helpers = []string{"Agent", "Task"}
+
 // thinks reports whether the user left thinking as it is.
 func thinks(env map[string]string, folder string) bool {
 	limits := []string{"MAX_THINKING_TOKENS", "CLAUDE_CODE_DISABLE_THINKING", "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING"}

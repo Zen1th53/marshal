@@ -1,4 +1,4 @@
-// Live limits of the account behind an open session, every window.
+// Live limits of an account, every window.
 //
 // Address: engines/limits
 package limits

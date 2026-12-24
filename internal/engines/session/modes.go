@@ -56,8 +56,7 @@ func (s *Session) SetMode(ctx context.Context, mode string) (Modes, error) {
 		case !s.Alive():
 			return s.Modes(), &Problem{Text: "This conversation with " + s.kind.title + " has ended."}
 		}
-		text, _ := s.failure(err)
-		return s.Modes(), &Problem{Text: text}
+		return s.Modes(), &Problem{Text: s.failure(err).text}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

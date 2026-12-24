@@ -57,6 +57,14 @@ func (b *Book) Last(engine string) List {
 	return b.last[engine]
 }
 
+// Forget makes the next Read ask the engine again.
+func (b *Book) Forget(engine string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.pages, engine)
+	delete(b.last, engine)
+}
+
 // Read returns the list of an engine. The error is the one of Open, or the end of
 // ctx.
 func (b *Book) Read(ctx context.Context, engine string) (List, error) {

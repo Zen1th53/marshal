@@ -6,7 +6,8 @@
     "session",
     "models",
     "limits",
-    "process"
+    "process",
+    "accounts"
   ],
   "imports": ["golang.org/x/sys"]
 }

@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -30,6 +31,30 @@ var Modes = [][3]string{
 
 // UsualMode is the one that a session starts in when the user's settings name none.
 const UsualMode = "agent"
+
+// SignInWays are the sign-ins that the adapter does by itself: it opens the user's
+// browser and waits.
+var SignInWays = []string{"chat-gpt"}
+
+// Helpers are the tools with which Codex gives work to a helper of its own.
+var Helpers = []string{"spawnAgent"}
+
+// Retry reads from the _meta of an update why Codex tries a request again. It is ""
+// when the update is about something else.
+func Retry(meta json.RawMessage) string {
+	var in struct {
+		Codex struct {
+			Error *struct {
+				Message string `json:"message"`
+				Again   bool   `json:"willRetry"`
+			} `json:"error"`
+		} `json:"codex"`
+	}
+	if json.Unmarshal(meta, &in) != nil || in.Codex.Error == nil || !in.Codex.Error.Again {
+		return ""
+	}
+	return in.Codex.Error.Message
+}
 
 // Env is the environment of the adapter, without the variables that would give it
 // other settings or another program than the user's Codex has.

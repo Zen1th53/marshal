@@ -55,7 +55,7 @@ func TestLeading(t *testing.T) {
 	if got := leads(h); got != "claude" {
 		t.Errorf("before an engine was opened %q leads", got)
 	}
-	h.signed("codex", true)
+	h.signed(key{engine: "codex"}, true, nil)
 	if got := leads(h); got != "codex" {
 		t.Errorf("when only Codex is known to be signed in %q leads", got)
 	}

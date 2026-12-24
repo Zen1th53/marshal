@@ -52,12 +52,13 @@ type Status struct {
 	Engine, Title string
 	Found         bool   // the engine's own program is on this computer
 	Version       string // of the installed adapter, or ""
+	Tested        string // the one that Prepare installs, or "built-in"
 }
 
 // List reads the disk only and starts nothing.
 func (k *Keeper) List() (all []Status) {
 	for _, a := range Table {
-		s := Status{Engine: a.Engine, Title: a.Title, Found: k.lookPath(a.Program) != ""}
+		s := Status{Engine: a.Engine, Title: a.Title, Found: k.lookPath(a.Program) != "", Tested: cmp.Or(a.Version, builtIn)}
 		switch {
 		case a.Package == "":
 			if s.Found {

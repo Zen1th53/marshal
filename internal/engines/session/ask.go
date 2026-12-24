@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines/session/form"
@@ -192,8 +193,9 @@ func (s *Session) withdraw(match func(*ask) bool) {
 	}
 }
 
-// Answer gives the user's choice to the engine. The error is a *Problem.
-func (s *Session) Answer(question, choice string) error {
+// Answer gives the user's choice to the engine, and words that the user adds to it, if
+// there are any. The error is a *Problem.
+func (s *Session) Answer(question, choice, words string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, t := s.asks[question], s.turn
@@ -205,6 +207,7 @@ func (s *Session) Answer(question, choice string) error {
 		return &Problem{Text: "This is not one of the answers to the question."}
 	}
 	delete(s.asks, question)
+	words = strings.TrimSpace(words)
 	reply := a.replies[i]
 	if a.form != nil && !a.no[i] {
 		if a.chosen = append(a.chosen, i); len(a.chosen) < len(a.form.Questions) {
@@ -218,13 +221,24 @@ func (s *Session) Answer(question, choice string) error {
 		switch {
 		case a.about != nil:
 			a.about.refused = true
+			t.left = true
 			t.noes = append(t.noes, "The user said no to this for now: "+a.about.words(s.order.Folder)+
 				". It was not done. The user can change their mind: when they want it later, ask for it again.")
+		case len(a.form.Questions[len(a.chosen)].Choices) == 0 && words != "":
 		case len(a.form.Questions[len(a.chosen)].Choices) == 0:
 			t.waits = true
 		default:
+			t.left = true
 			t.noes = append(t.noes, "The user skipped your question.")
 		}
+	}
+	if words != "" { // the protocol has no place for them in an answer
+		t.words = true
+		about := "your question"
+		if a.about != nil {
+			about = "\"" + a.about.words(s.order.Folder) + "\""
+		}
+		t.noes = append(t.noes, "The user says about "+about+": "+words)
 	}
 	if a.about != nil && !t.refused {
 		a.about.runs = time.Now()

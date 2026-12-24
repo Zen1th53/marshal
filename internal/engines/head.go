@@ -22,8 +22,9 @@ type Head struct {
 	mu       sync.Mutex
 	last     int
 	sessions map[Session]*open
-	signIn   map[string]SignIn
-	modes    map[string]Modes // as a session told them last, by engine
+	known    map[key]*facts
+	modes    map[key]Modes // as a session told them last
+	looks    map[key]*look
 	book     *models.Book
 	stopped  bool
 	life     context.Context // of everything that is being opened; ended by Stop

@@ -29,7 +29,10 @@ type Engine struct {
 	Title   string // for the screen: "Claude Code", "Codex", "Antigravity"
 	Found   bool   // the engine's own program is on this computer
 	Adapter string // the version of its installed adapter, "built-in", or ""; Open installs it
-	SignIn  SignIn
+	Tested  string // the version that this Marshal installs, or "built-in"
+	SignIn  SignIn // of the usual account; for the others see Head.Accounts
+	// SignsIn says that Head.SignIn can start its sign-in by one click.
+	SignsIn bool
 	// Leads marks the one engine that a new conversation starts with, when the
 	// user chose none.
 	Leads bool
@@ -44,6 +47,7 @@ type Engine struct {
 // Order says what to open.
 type Order struct {
 	Engine       string
+	Account      string // ID of an Account; empty for the usual one
 	Folder       string // where the engine works; an absolute path
 	Model        string // ID of a Model; empty for the usual one
 	Effort       string // ID of an Effort; empty for the usual one
@@ -60,6 +64,16 @@ type Order struct {
 	// can be nil. It is called from another
 	// goroutine, one call at a time, possibly before Open has returned.
 	ModesChanged func(Modes)
+	// Resume goes on with an earlier conversation of the engine, by the ID of
+	// Head.EngineID or of a Talk. When the engine does not have it any more, the Failure
+	// is Gone; nothing else is opened instead. It belongs to one engine and one account.
+	// Copy leaves that conversation as it is and goes on with a copy of it.
+	Resume string
+	Copy   bool
+	// Services leaves the services of the user's Claude account on, such as mail and
+	// drive. They cost tokens in every message, so they are off otherwise. The other
+	// engines have none.
+	Services bool
 	// AskFirst does nothing any more; Mode took its place. It is here only until
 	// nobody sets it.
 	AskFirst bool
@@ -81,10 +95,27 @@ type Session string
 type Failure struct {
 	Text   string
 	Button *Button // nil when no click helps
+	// Gone says that the engine does not have the conversation of Order.Resume.
+	Gone  bool
+	Limit LimitReached
 }
 
-// Button opens a page.
-type Button struct{ Label, Page string }
+// Button opens a page. Where SignIn is set, one click can do more: Head.SignIn with
+// that engine and account; then the page is only for when that does not work.
+type Button struct {
+	Label, Page string
+	SignIn      string // name of an engine, or ""
+	Account     string // ID of an Account; empty for the usual one
+}
+
+// LimitReached says that a limit of the account is used up. Its zero value says that
+// this is not the reason.
+type LimitReached struct {
+	Reached bool
+	Engine  string    // whose limit it is
+	Account string    // ID of an Account; empty for the usual one
+	Resets  time.Time // when it is free again; zero when the engine does not tell
+}
 
 // Message is what the user says.
 type Message struct {
@@ -93,6 +124,8 @@ type Message struct {
 	// Context asks for KindContext events in the reply. Who does not know that
 	// kind leaves it false.
 	Context bool
+	// Steps asks for KindTodo, KindRetry and KindQuiet events in the same way.
+	Steps bool
 }
 
 // File is an attached file.
@@ -109,6 +142,9 @@ const (
 	KindFinished Kind = "finished"
 	KindFailed   Kind = "failed"
 	KindContext  Kind = "context" // only when Message.Context asks for it
+	KindTodo     Kind = "todo"    // this one and the next two only when Message.Steps asks for them
+	KindRetry    Kind = "retry"
+	KindQuiet    Kind = "quiet"
 )
 
 // Event is one step of a reply. The field for its Kind is set; the others are
@@ -122,6 +158,23 @@ type Event struct {
 	Finished Finished
 	Failed   Failed
 	Context  Context
+	Todo     []TodoStep // KindTodo: the whole list each time; empty when there is none any more
+	Retry    string     // KindRetry: why the engine tries again by itself
+	Quiet    Quiet
+}
+
+// TodoStep is one line of the engine's own list of what there is to do.
+type TodoStep struct {
+	Text  string
+	State State // Waiting, Started or Done
+}
+
+// Quiet is a command that runs and has printed nothing For some time, so that it may
+// wait for somebody to type something. It is told once for a command.
+type Quiet struct {
+	Activity string // ID of the Activity
+	Title    string
+	For      time.Duration
 }
 
 // Context is how much of what the engine can keep in mind is used, in tokens. A
@@ -141,6 +194,7 @@ const (
 	Started State = "started"
 	Done    State = "done"
 	Broken  State = "failed"
+	Waiting State = "waiting" // only of a TodoStep
 )
 
 // Activity is the use of a tool. Its ID is the same at the start and at the end;
@@ -152,6 +206,17 @@ type Activity struct {
 	// Took is how long an ended activity ran, without the wait for a yes. 0 means
 	// that it is not known; then no time is shown.
 	Took time.Duration
+	// Output is what an ended command printed: lines without colours, keys hidden, at
+	// most the last 64 KB. Cut says that its beginning is missing.
+	Output string
+	Cut    bool
+	// Why is why an activity failed, in one sentence; empty when the engine does not
+	// tell.
+	Why string
+	// Helper marks a helper that the engine gave work to. Of is the ID of the helper
+	// that does this, or "" when the engine does it itself or does not tell.
+	Helper bool
+	Of     string
 }
 
 // Question waits for one click. Its text can have several lines, such as the
@@ -186,6 +251,7 @@ type Failed struct {
 
 	Engine, Model string // as in Finished; empty when no session was there
 	ModelID       string
+	Limit         LimitReached
 }
 
 // Models is what an engine lets the user choose.

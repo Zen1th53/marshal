@@ -37,6 +37,9 @@ type fake struct {
 	refuse      map[string]object // errors instead of replies, by method
 	noPromptCap bool              // omit sessionCapabilities.systemPrompt
 	instead     string            // the mode that it takes whatever is chosen
+	who         object            // the answer to auth/status; nil when it has none
+	pools       []object          // instead of the usual limits
+	methods     []string          // every method that Marshal called, in order
 	legacyOpts  bool              // report modes/models instead of configOptions for mode/model
 
 	mu      sync.Mutex
@@ -156,6 +159,7 @@ func (f *fake) serve() {
 			continue
 		}
 		f.mu.Lock()
+		f.methods = append(f.methods, m.Method)
 		if no := f.refuse[m.Method]; no != nil {
 			f.write(object{"id": m.ID, "error": no})
 			f.mu.Unlock()
@@ -167,14 +171,35 @@ func (f *fake) serve() {
 			_ = json.Unmarshal(m.ID, &id)
 			f.answers[id] <- m.Result
 		case "initialize":
-			caps := object{"close": object{}}
+			caps := object{"close": object{}, "resume": object{}, "fork": object{}, "list": object{}}
 			if !f.noPromptCap {
 				caps["systemPrompt"] = object{}
 			}
-			reply(object{"protocolVersion": 1, "agentCapabilities": object{"quota": object{}, "promptCapabilities": object{"image": true, "embeddedContext": true},
-				"sessionCapabilities": caps}})
-			f.write(object{"method": "auth/status_update", "params": object{"state": "authenticated"}})
-		case "session/new":
+			reply(object{"protocolVersion": 1, "authMethods": []object{{"id": "api-key"}, {"id": "chat-gpt"}},
+				"agentCapabilities": object{"auth": object{"status": object{}}, "quota": object{}, "promptCapabilities": object{"image": true, "embeddedContext": true},
+					"sessionCapabilities": caps}})
+			if f.who == nil {
+				f.write(object{"method": "auth/status_update", "params": object{"state": "authenticated"}})
+			}
+		case "auth/status":
+			if f.who == nil {
+				reply(object{"state": "unknown"})
+				f.write(object{"method": "auth/status_update", "params": object{"state": "authenticated"}})
+				break
+			}
+			reply(f.who)
+		case "authenticate":
+			f.chosen = append(f.chosen, "sign-in="+m.Params["methodId"].(string))
+			f.who = object{"state": "authenticated", "accounts": []object{{"label": "Plus", "email": "someone@example.org", "active": true}}}
+			reply(object{})
+		case "session/list":
+			page := object{"sessions": []object{{"sessionId": "e1", "cwd": m.Params["cwd"], "title": "Fix the\ntest", "updatedAt": "2026-10-06T18:00:00Z"},
+				{"sessionId": "e2", "cwd": "/elsewhere", "title": "Another"}}, "nextCursor": "2"}
+			if m.Params["cursor"] != nil {
+				page = object{"sessions": []object{{"sessionId": "e3", "cwd": m.Params["cwd"]}}}
+			}
+			reply(page)
+		case "session/new", "session/resume", "session/fork":
 			f.opened = m.Params
 			res := object{"sessionId": "s1", "modes": object{"currentModeId": f.mode}, "configOptions": f.options()}
 			if f.legacyOpts {
@@ -220,8 +245,12 @@ func (f *fake) serve() {
 		case "session/cancel":
 			close(f.cancel)
 		case "quota/status":
+			if f.pools != nil {
+				reply(object{"pools": f.pools})
+				break
+			}
 			reply(object{"pools": []object{{"poolId": "p", "label": "Plan", "meters": []object{
-				{"meterId": "primary", "label": "5h limit", "usedPercent": 42, "window": "PT5H", "resetsAt": "2026-10-06T18:00:00Z"},
+				{"meterId": "primary", "label": "5h limit", "usedPercent": 42, "window": "PT5H", "resetsAt": "2099-10-06T18:00:00Z"},
 				{"meterId": "secondary", "usedPercent": 7.5, "window": "P7D"}, {"meterId": "balance"}}}}})
 		case "session/close":
 			reply(object{})
@@ -231,13 +260,7 @@ func (f *fake) serve() {
 	_ = f.say.Close()
 }
 
-// headWith is a head whose adapters are fakes that play one turn.
-func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) object) (*Head, *fake) {
-	t.Helper()
-	home := t.TempDir() // and not the settings of whoever runs the test
-	for _, name := range []string{"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
-		t.Setenv(name, home)
-	}
+func newFake(engine string, play func(*fake, <-chan struct{}) object) *fake {
 	f := &fake{engine: engine, play: play, model: "fable", mode: "auto", answers: map[string]chan json.RawMessage{}}
 	switch engine {
 	case "codex":
@@ -247,6 +270,28 @@ func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) obj
 	}
 	f.in, f.toFake = io.Pipe()
 	f.out, f.say = io.Pipe()
+	return f
+}
+
+// anew gives every opening a fake of its own, which set prepares.
+func anew(h *Head, engine string, set func(f *fake)) {
+	h.reach.start = func(_ string, _ []string, _ string, env []string) (session.Process, error) {
+		f := newFake(engine, nil)
+		f.env = env
+		set(f)
+		go f.serve()
+		return f, nil
+	}
+}
+
+// headWith is a head whose adapters are fakes that play one turn.
+func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) object) (*Head, *fake) {
+	t.Helper()
+	home := t.TempDir() // and not the settings of whoever runs the test
+	for _, name := range []string{"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
+		t.Setenv(name, home)
+	}
+	f := newFake(engine, play)
 	h := New()
 	h.reach = reach{
 		prepare: func(context.Context, string, string, func(string)) (*adapters.Launch, error) {
