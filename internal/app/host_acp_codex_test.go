@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/chattransport/acp/acptest"
@@ -59,7 +60,7 @@ func newCodexBench(t *testing.T, scenarios ...string) *codexBench {
 			return &hostChatDriver{Driver: b.direct.Driver(o), script: b.direct, sent: map[string][]chattransport.Attachment{}}, nil
 		}
 	}))
-	t.Cleanup(SetACPAdapters(SwitchCodexOverACP(b, nil)))
+	t.Cleanup(SetACPAdapters(b))
 	before, ok := hostBridges["codex"]
 	if !ok {
 		t.Fatal("Codex has no converter")
@@ -206,44 +207,6 @@ func TestCodexModelThatIsNotOffered(t *testing.T) {
 	}
 }
 
-// Codex over the adapter that does not leave approvals to the owner is closed,
-// and Marshal's own connection says why it took over.
-func TestCodexWithoutTheOwnerGoesDirect(t *testing.T) {
-	var newest *codexBench
-	why := func(c *carriedChat) {
-		t.Helper()
-		c.over("direct")
-		c.until("the reason", func() bool { return strings.Contains(c.transcriptText(), acp.ErrNotOwnersMode.Error()) })
-		if newest.failed != 0 {
-			t.Error("the version of the adapter was blamed")
-		}
-	}
-	b := newCodexBench(t, "mode-stuck")
-	newest, b.deaf = b, true
-	c := b.newChat()
-	why(c)
-	if len(b.direct.Launches()) != 1 || len(b.wrote("turn")) != 0 || len(b.wrote("end")) != 1 {
-		t.Errorf("own connection %d, turns %d, adapters ended %d", len(b.direct.Launches()), len(b.wrote("turn")), len(b.wrote("end")))
-	}
-
-	b = newCodexBench(t, "crash-in-text", "mode-other-after-resume-codex")
-	newest = b
-	c = b.newChat()
-	c.over("ACP 2.17.0")
-	c.send("one", "question one")
-	c.until("the end of the process", func() bool { return !c.State().Running })
-	c.arrived("one")
-	c.send("two", "question two")
-	c.received("two")
-	why(c)
-	if got := b.direct.Received(); len(got) != 1 || !strings.Contains(got[0].Text, "question one") || !strings.Contains(got[0].Text, "question two") {
-		t.Errorf("the provider was told %+v", got)
-	}
-	if len(b.wrote("turn")) != 1 || len(b.wrote("end")) != 2 {
-		t.Errorf("turns %q, adapters ended %d", b.wrote("turn"), len(b.wrote("end")))
-	}
-}
-
 // A launch that the table does not send over the adapter stays off it.
 func TestCodexElsewhereHasNoAdapter(t *testing.T) {
 	b := newCodexBench(t, "plain")
@@ -269,21 +232,6 @@ func TestCodexElsewhereHasNoAdapter(t *testing.T) {
 	}
 	if len(b.asked) != 0 || len(b.wrote("start")) != 0 {
 		t.Errorf("asked for %q, started %q", b.asked, b.wrote("start"))
-	}
-}
-
-func TestSwitchCodexOverACP(t *testing.T) {
-	for _, c := range []struct{ on, set, want bool }{{false, false, codexOverACPByDefault}, {true, true, true}, {false, true, false}} {
-		s := SwitchCodexOverACP(&codexBench{}, func() (bool, bool) { return c.on, c.set })
-		if s.Wanted("codex") != c.want || !s.Wanted("claude") {
-			t.Errorf("%+v: %v", c, s.Wanted("codex"))
-		}
-	}
-	b := newCodexBench(t, "plain")
-	defer SetACPAdapters(SwitchCodexOverACP(b, func() (bool, bool) { return false, true }))()
-	b.newChat().over("direct")
-	if len(b.asked) != 0 {
-		t.Error("an adapter was looked for although the owner chose the other connection")
 	}
 }
 
@@ -576,7 +524,6 @@ func TestCodexSettingsThatAreNotCarried(t *testing.T) {
 		skip   bool
 		want   string
 	}{
-		"never asks":           {own: plain, launch: HostLaunch{Settings: []string{"approval=never"}}, skip: governed, want: `approval_policy="never"`},
 		"an option":            {own: plain, launch: HostLaunch{Args: []string{"--oss"}}, want: "the option --oss"},
 		"a date":               {own: plain, launch: HostLaunch{Args: []string{"-c", "since=2026-01-01T00:00:00Z"}}, want: "the Codex setting since"},
 		"broken":               {own: plain, launch: HostLaunch{Args: []string{"-c", "x=[1"}}, want: "the Codex setting x"},
@@ -605,9 +552,13 @@ func TestCodexSettingsThatAreNotCarried(t *testing.T) {
 	if _, _, _, err := b.carried(HostLaunch{root: root, dir: root, Env: []string{"CODEX_HOME=" + filepath.Join(root, "gone")}}); err == nil || !strings.Contains(err.Error(), "CODEX_HOME") {
 		t.Errorf("a missing home: %v", err)
 	}
-	c := b.chat(serveTestHost(t, diffTestRepo(t)), HostLaunch{ID: "own", Args: []string{"-c", "since=2026-01-01"}})
-	c.over("direct")
-	c.notes("Codex is running on Marshal's own connection: the Codex setting since cannot be used over the ACP adapter.")
+	c, err := b.launch(serveTestHost(t, diffTestRepo(t)), HostLaunch{ID: "own", Args: []string{"-c", "since=2026-01-01"}})
+	if directConnections {
+		c.over("direct")
+		c.notes("Codex is running on Marshal's own connection: the Codex setting since cannot be used over the ACP adapter.")
+	} else if err == nil || !strings.Contains(err.Error(), "Codex did not start: the Codex setting since cannot be used over the ACP adapter.") || len(b.direct.Launches()) != 0 {
+		t.Errorf("%v; another connection started %d times", err, len(b.direct.Launches()))
+	}
 	if len(b.asked) != 0 {
 		t.Error("an adapter was looked for all the same")
 	}
@@ -849,8 +800,9 @@ func TestCodexMarshalCannotChangeTheProjectOverTheAdapter(t *testing.T) {
 }
 
 // The Marshal in Manual mode has over the adapter what it has without: the
-// owner's own sandbox and approvals, and never more. What the adapter cannot
-// hold stays on Marshal's own connection, and the owner reads why.
+// owner's own sandbox and approvals, and never more. Where nobody would be asked
+// or nothing holds Codex, it is held tighter and the owner reads it. What the
+// adapter cannot take does not start.
 func TestCodexManualMarshalOverTheAdapter(t *testing.T) {
 	if hostEdition() == hostEditionGoverned {
 		t.Skip("this edition has no free Marshal")
@@ -859,13 +811,14 @@ func TestCodexManualMarshalOverTheAdapter(t *testing.T) {
 		all := marshalsCodexArgs(root)
 		return all[:slices.Index(all, "--sandbox")] // Manual adds no sandbox of Marshal's
 	}
-	for name, c := range map[string]struct{ own, mode, why string }{
+	for name, c := range map[string]struct{ own, mode, why string }{ // without a mode it does not start
 		"nothing named":   {"", "workspace-write", ""},
 		"read-only":       {"sandbox_mode = 'read-only'\napproval_policy = 'on-request'\n", "read-only", ""},
 		"his folders":     {"sandbox_mode = 'workspace-write'\n[sandbox_workspace_write]\nwritable_roots = ['/mine']\n", "workspace-write", ""},
-		"no sandbox":      {"sandbox_mode = 'danger-full-access'\n", "", "sandbox_mode="},
-		"nobody is asked": {"approval_policy = 'never'\n", "", "approval_policy="},
-		"his profile":     {"default_permissions = 'mine'\n", "", "without"},
+		"no sandbox":      {"sandbox_mode = 'danger-full-access'\n", "workspace-write", "sandbox_mode="},
+		"nobody is asked": {"approval_policy = 'never'\n", "workspace-write", "approval_policy="},
+		"asks for all":    {"approval_policy = 'untrusted'\n", "", `approval_policy="untrusted"`},
+		"his profile":     {"default_permissions = 'mine'\n", "", "permission profile"},
 		"unreadable":      {"sandbox_mode = ?\n", "", "cannot read"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -874,19 +827,25 @@ func TestCodexManualMarshalOverTheAdapter(t *testing.T) {
 			h := serveTestHost(t, diffTestRepo(t))
 			root := h.runtime.ProjectRoot()
 			hostileCodexProject(t, root)
-			chat := b.chat(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Free: true, Args: args(root)})
+			chat, err := b.launch(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Free: true, Args: args(root)})
 			if c.mode == "" {
-				chat.over("direct")
-				chat.until("the owner reads why", func() bool {
-					text := chat.transcriptText()
-					return strings.Contains(text, "Codex is running on Marshal's own connection: ") && strings.Contains(text, c.why)
-				})
-				if len(b.wrote("start")) != 0 {
-					t.Error("an adapter was started")
+				var refused *HostRefusal
+				if !errors.As(err, &refused) || !strings.Contains(refused.Reason, "Codex did not start: ") || !strings.Contains(refused.Reason, c.why) || !slices.Contains(refused.SwitchTo, "claude") {
+					t.Errorf("the refusal: %+v, %v", refused, err)
+				}
+				if len(b.wrote("start"))+len(b.direct.Launches()) != 0 {
+					t.Error("Codex was started")
 				}
 				return
 			}
+			if err != nil {
+				t.Fatal(err)
+			}
 			chat.over("ACP 2.17.0")
+			chat.until("the owner reads what is different", func() bool {
+				text := chat.transcriptText()
+				return strings.Contains(text, "does not exist over the ACP adapter") == (c.why != "") && strings.Contains(text, c.why)
+			})
 			start := strings.Join(b.wrote("start"), "\n")
 			for _, part := range []string{"on-request", "approvals_reviewer", "MARSHAL PROTOCOL", "/bin/marshal"} {
 				if !strings.Contains(start, part) {
@@ -911,9 +870,34 @@ func TestCodexManualMarshalOverTheAdapter(t *testing.T) {
 	b := newCodexBench(t, "plain")
 	b.deaf = true
 	h := serveTestHost(t, diffTestRepo(t))
-	c := b.chat(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Free: true, Args: args(h.runtime.ProjectRoot())})
-	c.over("direct")
-	if n := len(b.wrote("turn")); n != 0 {
-		t.Errorf("%d messages went over the adapter", n)
+	if _, err := b.launch(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Free: true, Args: args(h.runtime.ProjectRoot())}); !errors.Is(err, acp.ErrNotOwnersMode) || b.failed != 0 {
+		t.Errorf("%v; the version of the adapter was blamed %d times", err, b.failed)
+	}
+	if n := len(b.wrote("turn")) + len(b.direct.Launches()); n != 0 {
+		t.Errorf("%d messages or processes went out", n)
+	}
+}
+
+func (c *carriedChat) chooses(op control.SessionOperation) {
+	c.t.Helper()
+	if _, err := c.host.operation(c.ID(), op); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+// A No by Marshal's own rule ends the turn in the same way, and the line has the
+// reason instead of the owner's name.
+func TestCodexRuleRefusalSaysWhy(t *testing.T) {
+	b := newCodexBench(t)
+	s, err := acptest.Read([]byte(`{"turns":[{"steps":[{"tool":{"name":"Bash","input":{"command":"sudo make"},"output":"ok","ask":true}},{"say":"Done."}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.agent.Scenarios = append(b.agent.Scenarios, s)
+	c := b.newChat()
+	c.send("one", "run it")
+	c.ends("one")
+	if text := c.transcriptText(); !strings.Contains(text, "Marshal refused this: ") || !strings.Contains(text, "Codex stopped there") || strings.Contains(text, "You refused") {
+		t.Errorf("the owner reads %s", text)
 	}
 }

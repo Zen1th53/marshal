@@ -1,3 +1,5 @@
+//go:build governed
+
 package chattransport
 
 import (
@@ -13,17 +15,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/usage"
 )
-
-// ClaudePermissionTool is the MARSHAL MCP tool Claude Code calls, through
-// --permission-prompt-tool, whenever a tool call needs a decision. Its answer
-// comes from the Board inbox; Claude never shows a prompt of its own.
-const ClaudePermissionTool = "mcp__marshal__marshal_permission_prompt"
-
-// ClaudeRange is where the stream-json input and output,
-// --include-partial-messages and --permission-prompt-tool contract starts.
-// It has no upper end: a newer Claude Code is used, not refused for its
-// version number.
-var ClaudeRange = Range{Min: "2.0.0"}
 
 // Claude drives `claude -p --input-format stream-json --output-format
 // stream-json`. One process carries the whole conversation: each operator

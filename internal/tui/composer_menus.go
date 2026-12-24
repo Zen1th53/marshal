@@ -51,6 +51,7 @@ type composerRow struct {
 	insert              string      // what it puts into the input
 	value               control.Ref // what it chooses
 	forbidden           string      // why it cannot be chosen here
+	act                 string      // the action of Actions it runs, by its ID
 	current             bool
 }
 
@@ -210,7 +211,7 @@ func (w *Workspace) composerSync(c composerChat) {
 		s.keepLocked(w.composerPicks(c, s.menu))
 		return
 	}
-	if search, word, ok := s.followLocked(text, caret, pasted, func(word string) []composerRow { return w.commandRows(c, word) }); ok &&
+	if search, word, ok := s.followLocked(text, caret, pasted, func(word string) []composerRow { return w.slashRows(c, word) }); ok &&
 		!w.startBackground(w.workers.context(), func(ctx context.Context) { w.findComposerFiles(ctx, search, word) }) {
 		s.closeLocked()
 	}
@@ -574,6 +575,9 @@ func (w *Workspace) composerMenuKey(ctx context.Context, c composerChat, event K
 		s.closeLocked()
 		s.mu.Unlock()
 	}
+	if menu == menuCommands && event.Type == KeyEnter && w.takeSlashAction(ctx) {
+		return true, true
+	}
 	switch event.Type {
 	case KeyUp:
 		return move(-1)
@@ -592,6 +596,12 @@ func (w *Workspace) composerMenuKey(ctx context.Context, c composerChat, event K
 		case KeyShiftTab:
 			return move(-1)
 		case KeyTab:
+			s.mu.Lock()
+			acts := s.selected < len(s.rows) && s.rows[s.selected].act != ""
+			s.mu.Unlock()
+			if acts {
+				return move(1)
+			}
 			if rows > 0 && !pending {
 				w.acceptRow(false)
 			}
@@ -601,7 +611,7 @@ func (w *Workspace) composerMenuKey(ctx context.Context, c composerChat, event K
 			// Enter completes what was begun, or takes the command the owner went
 			// to. One that only resembles the word is never put in its place: the
 			// next Enter would run it.
-			take := menu == menuFiles || s.moved
+			take := menu == menuFiles || s.moved || s.selected < len(s.rows) && s.rows[s.selected].act != ""
 			if menu == menuCommands && !take && s.word != "" && s.selected < len(s.rows) {
 				begun := strings.HasPrefix(strings.ToLower(s.rows[s.selected].insert), "/"+strings.ToLower(s.word))
 				take = begun && !w.marshalOwns("/"+s.word)
@@ -1090,7 +1100,7 @@ func (w *Workspace) composerHelp(c composerChat) []composerRow {
 			commands = no
 		}
 	}
-	add("/ commands", "Marshal's, and from the provider: "+commands)
+	add("Ctrl+K Actions", "what you can do now, one click each")
 	add("@ files", "finds a project file and adds it to your message")
 	add("Alt+P model", list(f.Model))
 	add("Shift+Tab thinking level", list(f.Level))
@@ -1104,6 +1114,7 @@ func (w *Workspace) composerHelp(c composerChat) []composerRow {
 	if c.provider == "opencode" {
 		agent = "its agents are its modes: Alt+M"
 	}
+	add("/ and a word", "finds a command by its name; from the provider: "+commands)
 	add("choose an agent", agent)
 	add("add to the running turn", yes(func(a control.Abilities) *bool { return a.Steer }, "offered"))
 	add("questions with choices", yes(func(a control.Abilities) *bool { return a.Question }, "offered"))
@@ -1339,6 +1350,9 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 			menuMode:     "Mode for this conversation" + sep + setHint + sep + "Esc changes nothing",
 			menuHelp:     "This input and " + c.name() + sep + "Esc closes",
 		}[s.menu]
+		if s.menu == menuCommands && len(s.rows) > 0 && s.rows[0].act != "" {
+			title = "Actions" + sep + "click one or press Enter" + sep + "Esc closes"
+		}
 		note := s.note
 		if s.pending && len(s.rows) == 0 {
 			note = "Searching" + v.uniOr("…", "...")

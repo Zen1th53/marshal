@@ -113,7 +113,7 @@ func (a *ControlAdapter) getClaudeClient(ctx context.Context) (*claude.Client, e
 	// Model discovery starts a short real session, so the runner budget is
 	// wider than the Codex catalog probe, which is a plain subcommand.
 	runner := worker.New(120*time.Second, 5*time.Second, 8<<20)
-	return claude.New(binary, runner), nil
+	return claude.New(binary, overAdapters("claude", runner, nil)), nil
 }
 
 func copyProviderCatalog(c providers.Catalog) providers.Catalog {

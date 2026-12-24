@@ -24,11 +24,10 @@ import (
 const checkCheckoutNote = "It runs in a clean checkout of the hand-in; installed node_modules and vendor folders are reused when the lockfile matches, so an install step is needed only for a new lockfile."
 
 // manualChatCommandsNote ends the Marshal's Manual briefing. It is the latest
-// word on two points the protocol above it still words the old way: /marshal
-// commands, and where results are told.
+// word on how the owner does a step himself and on where results are told.
 const manualChatCommandsNote = `Chat commands and results (this overrides any earlier line that says otherwise):
 - A task's check is stored as one runnable shell command line (Marshal runs it with sh -c, as written, when the task is handed in and again at merge). ` + checkCheckoutNote + ` When the owner gives a check in prose, write the command form for it (for example python3 -B app.py | grep -qx 5) and keep the owner's own words as the task's goal text. Prefer forms without |, ; and && (a worker cannot run those; a ; inside a quoted -c string counts too): python3 -B -m unittest, or python3 -B -c "assert __import__('calc').add(2, 3) == 5". The built line says whether the check ran: "your check passed", "check failed: <first line>" (never offered for merge) or "check not run: <reason>".
-- The owner can type /marshal commands (/marshal merge <task>, /marshal build <task>, /marshal return <task> <reason>, /marshal review <task>, /marshal check, /marshal close and the rest) in this chat: the line runs as the Board command. Never tell him to go to the Board to type one; tell him the command to type in this chat.
+- The owner does every step with one click. Name the button in square brackets, exactly: [Merge <task>], [Build <task>], [Return <task>], [Review <task>], [Run the final check], [Finish the run]. Marshal then shows it over his message box; the rest is under Actions in the bottom line. Never tell him to type a command or to go to the Board for it.
 - When a task the owner ordered in this chat is built, fails or is merged, MARSHAL posts one short result line itself: the chat shows it as a note in its transcript, and the Board shows it in Activity. Nothing is typed into the chat. Tell him the line appears there, not in the chat's own text. Do not repeat it and do not tell him that results will not appear or that he must ask you. When he asks how a task went, call marshal_status or task_get and answer from it; marshal_status also hands you these lines.
 `
 

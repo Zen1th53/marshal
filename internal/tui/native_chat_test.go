@@ -15,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -393,6 +394,11 @@ func TestHarnessVerifyRecordsChatTransportRange(t *testing.T) {
 		{"claude", "1.0.99 (Claude Code)", "refused"},
 		{"codex", "0.162.1", "capability-check-required"},
 	}
+	want, fields := "claude qualified,claude refused,codex capability-check-required", map[string]any{"range_min": chattransport.ClaudeRange.Min, "range_below": chattransport.ClaudeRange.Below}
+	if settingscatalog.AdapterRequired { // the versions that the ACP adapters need
+		cases[0].version, cases[2].version = "2.1.327 (Claude Code)", "0.165.9"
+		want, fields = "claude qualified,claude refused,codex refused", map[string]any{"range_min": "2.1.327", "range_below": nil}
+	}
 	for _, c := range cases {
 		line, err := w.recordChatTransportQualification(t.Context(), c.provider, c.version, "EV-1")
 		if err != nil || !strings.HasPrefix(line, "Chat: ") || strings.Contains(line, "transport") {
@@ -409,11 +415,11 @@ func TestHarnessVerifyRecordsChatTransportRange(t *testing.T) {
 			continue
 		}
 		got = append(got, e.Data["provider"].(string)+" "+e.Data["result"].(string))
-		if e.Data["provider"] == "claude" && (e.Data["range_min"] != chattransport.ClaudeRange.Min || e.Data["range_below"] != chattransport.ClaudeRange.Below) {
+		if e.Data["provider"] == "claude" && (e.Data["range_min"] != fields["range_min"] || e.Data["range_below"] != fields["range_below"]) {
 			t.Fatalf("range not recorded: %v", e.Data)
 		}
 	}
-	if strings.Join(got, ",") != "claude qualified,claude refused,codex capability-check-required" {
+	if strings.Join(got, ",") != want {
 		t.Fatalf("recorded %v", got)
 	}
 }

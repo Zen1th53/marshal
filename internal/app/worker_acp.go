@@ -17,28 +17,19 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver/acpworker"
 )
 
-// claudeWorkersOverACP and codexWorkersOverACP say whether the workers of the
-// default edition use the ACP adapter where the conversations with that provider
-// do. What needs an answer in a given form, such as a plan or a review, does not
-// start through a worker's driver and stays on the command line.
-const (
-	claudeWorkersOverACP = true
-	codexWorkersOverACP  = true
-)
-
-// routeWorkers gives the workers of a provider their way over its adapter.
+// routeWorkers gives the workers of a provider their way over its adapter. The
+// workers of the governed edition do not take it.
 func routeWorkers(drivers map[string]driver.Driver, tell func(line string)) {
-	for provider, on := range map[string]bool{"claude": claudeWorkersOverACP, "codex": codexWorkersOverACP} {
-		if d, ok := drivers[provider].(driver.Native); ok && on {
+	for _, provider := range []string{"claude", "codex"} {
+		if d, ok := drivers[provider].(driver.Native); ok {
 			d.Route = (&workerRoutes{provider: provider, tell: tell}).route
 			drivers[provider] = d
 		}
 	}
 }
 
-// workerRoutes runs the workers of one provider over its ACP adapter. Whatever
-// is in the way of that leaves the worker on its command line, and Activity says
-// why.
+// workerRoutes runs the workers of one provider over its ACP adapter. When
+// something is in the way of that, the worker does not start.
 type workerRoutes struct {
 	provider string
 	tell     func(line string) // may be nil
@@ -55,49 +46,40 @@ func (r *workerRoutes) name() string {
 }
 
 func (r *workerRoutes) route(ctx context.Context, req driver.Request, binary string, args, env []string) (*driver.Route, error) {
-	adapters := acpAdapters.Load()
-	if adapters == nil || *adapters == nil || hostEdition() == hostEditionGoverned || !(*adapters).Wanted(r.provider) {
+	if directConnections {
 		return nil, nil
+	}
+	adapters, err := adaptersHere()
+	if err != nil {
+		return nil, r.notStarted(err)
 	}
 	if !filepath.IsAbs(binary) {
 		// Without its name the adapter would use a program of its own.
-		r.direct("the installed " + r.name() + " was not found")
-		return nil, nil
+		return nil, r.notStarted(errors.New("the installed " + r.name() + " was not found"))
 	}
 	self, err := os.Executable()
 	if err != nil {
-		r.direct(err.Error())
-		return nil, nil
+		return nil, r.notStarted(err)
 	}
 	about := acpworker.Adapter{Marshal: buildversion.Version, Env: []string{"CLAUDE_CODE_EXECUTABLE=" + binary}, Without: []string{"CLAUDE_CODE_EXECUTABLE"}}
 	if r.provider == "codex" {
 		if about, err = codexWorkerOverACP(req.Worktree, args, env); err != nil {
-			r.direct(err.Error())
-			return nil, nil
+			return nil, r.notStarted(err)
 		}
+		args = nil // all of it is in the task
 	}
-	a, err := (*adapters).Adapter(ctx, r.provider, ACPAdapterWish{CLI: binary, Progress: r.progress()})
+	a, err := adapters.Adapter(ctx, r.provider, ACPAdapterWish{CLI: binary, Progress: r.progress()})
 	if err == nil && a == nil {
 		err = errors.New("no ACP adapter was found")
 	}
 	if err != nil {
-		var problem *ACPAdapterProblem
-		switch {
-		case ctx.Err() != nil:
-			return nil, err
-		case errors.As(err, &problem):
-			r.reason(problem.Line)
-		default:
-			r.direct(err.Error())
-		}
-		return nil, nil
+		return nil, r.notStarted(err)
 	}
 	about.Version, about.Command, about.Env = a.Version, append([]string{a.Binary}, a.Command...), append(about.Env, a.Env...)
 	made, err := acpworker.Args(about, append([]string{binary}, args...))
 	if err != nil {
 		a.close()
-		r.direct(err.Error())
-		return nil, nil
+		return nil, r.notStarted(err)
 	}
 	r.notice(a.Notices)
 	run := &workerRun{routes: r, adapter: a}
@@ -117,6 +99,15 @@ func codexWorkerOverACP(worktree string, args, env []string) (acpworker.Adapter,
 	l := HostLaunch{Role: HostRoleSession, Provider: "codex", root: worktree, dir: worktree, Env: env}
 	var briefs []string
 	for i := 2; i < len(args); i++ {
+		switch args[i] {
+		case "-": // the task is on the standard input
+			briefs = append(briefs, "")
+			continue
+		case "--ephemeral", "--ignore-user-config":
+			// The adapter has neither: such a session is kept with Codex's others
+			// and has the owner's configuration, as every other worker's.
+			continue
+		}
 		if !strings.HasPrefix(args[i], "-") {
 			briefs = append(briefs, args[i])
 			continue
@@ -139,7 +130,7 @@ func codexWorkerOverACP(worktree string, args, env []string) (acpworker.Adapter,
 			l.Args = append(l.Args, name, value)
 		}
 	}
-	if len(briefs) != 1 || strings.TrimSpace(briefs[0]) == "" {
+	if len(briefs) != 1 || strings.TrimSpace(briefs[0]) == "" && !slices.Contains(args, "-") {
 		return refuse(notCarried("a launch without one task"))
 	}
 	if given := codexSetting(l.Args, "sandbox_mode", "-s", "--sandbox"); len(given) != 1 || given[0] != acp.CodexWorkspaceWrite {
@@ -196,8 +187,14 @@ func (r *workerRoutes) progress() func(string) {
 	}
 }
 
-func (r *workerRoutes) direct(why string) {
-	r.reason(fmt.Sprintf("%s workers are running on Marshal's own connection: %s.", r.name(), strings.TrimRight(why, ".")))
+// notStarted is the error of a worker that cannot start. A reason about the
+// adapter is told in its own words, and it is no fault of the task.
+func (r *workerRoutes) notStarted(err error) error {
+	var problem *ACPAdapterProblem
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &problem) {
+		return err
+	}
+	return &ACPAdapterProblem{Line: r.name() + " workers cannot start: " + strings.TrimRight(err.Error(), ".") + "."}
 }
 
 func (r *workerRoutes) reason(line string) {
@@ -266,7 +263,7 @@ func (w *workerRun) line(line []byte) {
 				return
 			}
 		}
-		w.routes.direct(fmt.Sprintf("the ACP adapter %s did not open the session (%s)", a.Version, c.Reason))
+		w.routes.reason(fmt.Sprintf("A %s worker did not start: the ACP adapter %s did not open the session (%s).", w.routes.name(), a.Version, c.Reason))
 		return
 	}
 	if w.opened && !w.counted && acpworker.TurnDone(line) {

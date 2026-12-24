@@ -16,14 +16,17 @@ Upgrading from 1.0.x? Read "What works differently" and "Upgrade" below first.
 
 - **One conversation, everywhere.** Every terminal and the Web show the same one. It goes on when you close the terminal.
 - **Messages wait in order** while the Marshal answers. You can edit, remove or send them at once. At a provider's limit they go out after the reset, when the reset is known. If Marshal cannot tell whether a message arrived, it asks you and never sends it again by itself.
-- **The message box** knows `/` for commands, `@` for files, long pastes, earlier messages and, where the provider offers them, the model, the thinking level, pictures and stopping an answer.
-- **Earlier conversations.** `/sessions` finds, continues, pins and renames them.
+- **Nothing to learn by heart.** **Actions** in the bottom line shows what you can do now, the likeliest next steps are buttons above the message box, and Marshal's messages have buttons in place of commands. Typed commands still work.
+- **The message box** knows `@` for files, long pastes, earlier messages and, where the provider offers them, the model, the thinking level, pictures and stopping an answer.
+- **Earlier conversations.** **Conversations** in the bottom line finds, continues, pins and renames them.
 - **Another provider can take over.** When you change the Marshal, the new one gets the earlier turns.
 - **Your own conversations.** `/claude`, `/codex`, `/agy` and `/opencode` open one inside Marshal; `F11` leaves it running.
 
 **Adapters for Claude Code and Codex**
 
-- In the default edition your own conversations, the Marshal chat in Manual and the workers of both run over the published ACP adapters. They need Node.js 22 or newer; Marshal downloads them into its own folder. Without them everything runs on Marshal's own connection, and Marshal says why.
+- **Claude Code and Codex now need Node.js 22 or newer, with npm.** In the default edition everything Marshal does with them runs over the published ACP adapters: the Marshal chat, planning, workers, reviews and your own conversations. Marshal's own direct connection to them is gone.
+- Marshal downloads the adapters into its own folder at the first use, which needs the internet once. Marshal does not install Node.js.
+- **Without Node.js Marshal opens, but Claude Code and Codex do not start.** The message says what is missing, a card offers the one step that helps, and work that waits is kept. Antigravity and OpenCode do not need Node.js.
 
 **While work runs**
 
@@ -46,6 +49,7 @@ The full list is in the [changelog](https://github.com/Zen1th53/marshal/blob/mai
 
 - **Auto is locked in this version and comes back soon.** You still see it, with a lock and "Soon", in the terminal and on the Web. In Manual you order each step of the same work.
 - **A project that was in Auto opens in Manual** with its conversation, tasks, results and branches kept. An Auto run that had not finished is stopped, and nothing of it is delivered or merged. If you want an Auto run delivered, deliver it before you upgrade.
+- **Claude Code and Codex do not start without Node.js 22 or newer.** See "Adapters for Claude Code and Codex" above. A few Codex settings cannot be used with Marshal; Codex then does not start, and the message names the setting.
 - The terminal starts in the message line. Press `Tab` before single keys such as `w`.
 - Workers have no window of their own. **Ctrl+K**, then **Open worker**, shows what a running worker prints.
 - `q` only leaves the terminal. To stop work, use **Stop**.
@@ -61,6 +65,7 @@ The full list is in the [changelog](https://github.com/Zen1th53/marshal/blob/mai
 
 ## Upgrade
 
+- If you use Claude Code or Codex, install Node.js 22 or newer first (`node --version` shows yours).
 - Run `/update install` in Marshal, `marshal update install`, or the installer again.
 - Projects from 1.0.x open with their saved settings, runs and task results. The conversation with the Marshal goes on where the provider can continue it; its older text is not shown.
 - If the older Marshal is still running, Marshal asks whether to finish there or to stop it and continue here. If only its chat may still be open, you start a new conversation or close the old one first.
@@ -79,10 +84,11 @@ Most of this version was tested with stand-ins that play the provider. What ran 
 | Antigravity | One short check of its connection as the Marshal, not a full session. |
 | OpenCode | Not with a real account in this version. |
 
-The full sessions with Codex and Claude Code ran on Marshal's own connection, before the ACP adapters were added. Over the adapters:
+The full sessions with Codex and Claude Code ran on Marshal's own direct connection, which this version no longer has. Over the adapters:
 
 - **Codex:** one conversation of your own with a real account, with an earlier build. Answers, a file change with your permission, stopping and coming back worked. The faults it found were corrected as far as the adapter allows; the corrections were not tried with a real account.
-- **Claude Code**, and the Marshal chat and workers of both: the real programs and adapters, but with a stand-in in place of the model and no account.
+- **Claude Code:** one run with a real account, with an earlier build. Your own conversation worked: answers, a command and a file change with your permission, stopping, leaving and coming back. One order in Manual was built and merged. The faults it found were corrected, except that what a command printed before you stopped it cannot be shown; the corrections were tried with stand-ins only.
+- **Planning, reviews and the final check** of both, and the Marshal chat and workers with Codex: stand-ins only.
 
 Also tried with stand-ins only: another provider taking over a conversation or a build, waiting for a limit to reset, `/takeover`, choosing by the mouse in this last form, and every run on macOS.
 

@@ -8,7 +8,7 @@ import (
 )
 
 // Without these locks two Marshals could install over each other, so there is
-// no adapter here and the provider keeps Marshal's own connection.
+// no adapter here.
 var errNoLock = errors.New("ACP adapters are not supported on this system")
 
 func lockFile(string) (func(), error)                  { return nil, errNoLock }

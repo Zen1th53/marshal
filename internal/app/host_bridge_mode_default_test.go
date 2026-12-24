@@ -1,3 +1,5 @@
+//go:build governed
+
 package app
 
 import (
@@ -11,7 +13,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
-	"github.com/Zen1th53/marshal/internal/chattransport/acp/acptest"
 )
 
 // withoutNode is a machine on which the adapter cannot start any more.
@@ -77,13 +78,6 @@ func newOwnCodex(t *testing.T, b *codexBench) *ownCodex {
 		}
 	}))
 	return own
-}
-
-func (c *carriedChat) chooses(op control.SessionOperation) {
-	c.t.Helper()
-	if _, err := c.host.operation(c.ID(), op); err != nil {
-		c.t.Fatal(err)
-	}
 }
 
 // A conversation that the owner made read-only over the adapter stays so on
@@ -194,22 +188,5 @@ func TestModeThatIsLostWithTheConnectionHoldsTheConversation(t *testing.T) {
 	c = b.chat(h, HostLaunch{ID: "own", Again: true}) // the owner tries again
 	if mode := c.State().Facts.Mode.Current; mode != "plan" {
 		t.Errorf("the mode is %q", mode)
-	}
-}
-
-// A No by Marshal's own rule ends the turn in the same way, and the line has the
-// reason instead of the owner's name.
-func TestCodexRuleRefusalSaysWhy(t *testing.T) {
-	b := newCodexBench(t)
-	s, err := acptest.Read([]byte(`{"turns":[{"steps":[{"tool":{"name":"Bash","input":{"command":"sudo make"},"output":"ok","ask":true}},{"say":"Done."}]}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.agent.Scenarios = append(b.agent.Scenarios, s)
-	c := b.newChat()
-	c.send("one", "run it")
-	c.ends("one")
-	if text := c.transcriptText(); !strings.Contains(text, "Marshal refused this: ") || !strings.Contains(text, "Codex stopped there") || strings.Contains(text, "You refused") {
-		t.Errorf("the owner reads %s", text)
 	}
 }

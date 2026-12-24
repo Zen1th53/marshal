@@ -136,6 +136,9 @@ func describeToolInput(input json.RawMessage) string {
 	if json.Unmarshal(input, &fields) != nil {
 		return "input without named fields"
 	}
+	if fields != nil && len(fields) == 0 {
+		return "this tool takes no input"
+	}
 	for _, name := range []string{"command", "file_path", "path", "pattern", "url", "query", "description", "prompt"} {
 		if text, ok := fields[name].(string); ok && strings.TrimSpace(text) != "" {
 			// Mask before lines are joined and the end is cut off: a secret
@@ -228,29 +231,44 @@ func toolPlaces(fields map[string]any) string {
 // otherToolFields names what a described call has besides the field shown, so
 // that the owner does not take that one for the whole call.
 func otherToolFields(fields map[string]any, shown string) string {
+	repeated := map[string]bool{shown: true}
+	everywhere := ""
+	switch {
+	case shown == "command":
+		repeated["description"] = true // next to a command it says nothing about what runs
+	case shown == "file_path" && oneFileChange(fields):
+		// These repeat the changes, which stand below on the card.
+		for _, name := range []string{"changes", "description", "request", "old_string", "new_string", "content", "replace_all"} {
+			repeated[name] = true
+		}
+		if fields["replace_all"] == true {
+			everywhere = " (everywhere in the file)"
+		}
+	}
 	var others []string
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
-		// Next to a command its description says nothing about what runs.
-		if name != shown && !(shown == "command" && name == "description") {
+		if !repeated[name] {
 			others = append(others, name)
 		}
 	}
-	if len(others) == 0 || shown == "file_path" && oneFileChange(fields, others) {
-		return ""
+	if len(others) == 0 {
+		return everywhere
 	}
-	return " (also: " + chattransport.OneLine(maskDecisionText(strings.Join(others, ", ")), 200) + ")"
+	return everywhere + " (also: " + chattransport.OneLine(maskDecisionText(strings.Join(others, ", ")), 200) + ")"
 }
 
-// oneFileChange reports a request to change the shown file and nothing else. Its
-// other fields repeat that, and the changes stand below on the card.
-func oneFileChange(fields map[string]any, others []string) bool {
+// oneFileChange reports a request that shows the change of the named file and of
+// no other. The change can have the full path of a file named in the project.
+func oneFileChange(fields map[string]any) bool {
 	changes, _ := fields["changes"].([]any)
-	if len(changes) != 1 || slices.ContainsFunc(others, func(name string) bool { return !slices.Contains([]string{"changes", "description", "request"}, name) }) {
+	if len(changes) != 1 {
 		return false
 	}
 	change, _ := changes[0].(map[string]any)
 	diff, _ := change["diff"].(string)
-	return change["path"] == fields["file_path"] && strings.TrimSpace(diff) != ""
+	path, _ := change["path"].(string)
+	file, _ := fields["file_path"].(string)
+	return file != "" && (path == file || strings.HasSuffix(path, "/"+strings.TrimPrefix(file, "./"))) && strings.TrimSpace(diff) != ""
 }
 
 // maskToolInput applies mask to every text in a tool's input, for a description

@@ -19,8 +19,9 @@ import (
 // adapters to the conversations, looks for newer versions in the background,
 // and keeps one card for each adapter that the owner has to know about.
 //
-// It never waits for the owner: while a card asks something, the conversation
-// runs on Marshal's own connection.
+// It never waits for the owner. In the default edition a conversation does not
+// start while its card asks something; in the governed one it runs on Marshal's
+// own connection meanwhile.
 type AdapterDesk struct {
 	adapters *acpadapter.Manager
 	tell     func(string) // says something in the owner's Activity
@@ -92,8 +93,7 @@ func newAdapterDesk(ctx context.Context, m *acpadapter.Manager, tell func(string
 }
 
 // openAdapterDesk gives the conversations of this host their adapters until stop
-// is called. Without it, or when there is no home folder, they use Marshal's own
-// connection.
+// is called.
 func openAdapterDesk(ctx context.Context, tell func(string)) (stop func()) {
 	m, err := acpadapter.New(buildversion.Version)
 	if err != nil {
@@ -103,11 +103,7 @@ func openAdapterDesk(ctx context.Context, tell func(string)) (stop func()) {
 }
 
 func (d *AdapterDesk) open() (stop func()) {
-	// Settings always has a value, so what it shows is what decides.
-	chosen := func(provider string) func() (on, set bool) {
-		return func() (on, set bool) { return d.Wanted(provider), true }
-	}
-	restore := SetACPAdapters(SwitchCodexOverACP(SwitchClaudeOverACP(d, chosen("claude")), chosen("codex")))
+	restore := SetACPAdapters(chosenAdapters(d))
 	openDesk.Store(d)
 	for _, provider := range adapterProviders {
 		if _, bridged := hostBridges[provider]; bridged && d.Wanted(provider) {
@@ -162,7 +158,9 @@ func adapterPolicy(provider string) acpadapter.Policy {
 }
 
 // Wanted implements ACPAdapters.
-func (d *AdapterDesk) Wanted(provider string) bool { return settingscatalog.AdapterWanted(provider) }
+func (d *AdapterDesk) Wanted(provider string) bool {
+	return settingscatalog.AdapterWanted(provider)
+}
 
 // Adapter implements ACPAdapters.
 func (d *AdapterDesk) Adapter(ctx context.Context, provider string, wish ACPAdapterWish) (*ACPAdapter, error) {
@@ -193,7 +191,6 @@ func (d *AdapterDesk) Adapter(ctx context.Context, provider string, wish ACPAdap
 			d.say(fmt.Sprintf("Marshal could not note that the %s adapter %s works, so it will be tried again: %s", l.Adapter.Name, l.Version, boundedRedacted(err.Error(), 200)))
 		}
 	}
-	// Without a line the conversation goes to Marshal's own connection.
 	a.Failed = func(cause error) string { line, _ := l.Reject(cause); return line }
 	a.TurnCrashed = func() string { line, _ := l.TurnCrashed(); return line }
 	return a, nil
@@ -242,7 +239,9 @@ func (d *AdapterDesk) settle(provider string, err error) {
 		d.running[provider]--
 		before := d.cards[provider]
 		if problem != nil {
-			if next := adapterProblemCard(provider, problem); next != nil && !d.put[next.why] {
+			// Without the adapter nothing of this provider starts here, so a card
+			// that was closed comes back with the next try.
+			if next := adapterProblemCard(provider, problem); next != nil && (!directConnections || !d.put[next.why]) {
 				if before != nil && before.why == next.why {
 					return false
 				}
@@ -258,8 +257,13 @@ func (d *AdapterDesk) settle(provider string, err error) {
 	})
 }
 
-// adapterProblemCard is nil when the owner can do nothing with a click. The line
-// in the conversation says it then.
+// governedCards are the reasons with a card where a conversation goes on without
+// the adapter.
+var governedCards = []acpadapter.Reason{acpadapter.NeedsDownload, acpadapter.UserSetup, acpadapter.Offline, acpadapter.InstallFailed,
+	acpadapter.NoNode, acpadapter.NodeTooOld, acpadapter.NodeUnreadable, acpadapter.NoNPM}
+
+// adapterProblemCard says what is missing, with the one click that helps. It is
+// nil when no card is needed.
 func adapterProblemCard(provider string, p *acpadapter.Problem) *AdapterCard {
 	c := &AdapterCard{Provider: provider, Line: boundedRedacted(p.Line(), 400)}
 	name := p.Adapter.Name
@@ -273,8 +277,13 @@ func adapterProblemCard(provider string, p *acpadapter.Problem) *AdapterCard {
 		c.Kind, c.Title = AdapterRetry, "The "+name+" adapter was not downloaded"
 	case acpadapter.NoNode, acpadapter.NodeTooOld, acpadapter.NodeUnreadable, acpadapter.NoNPM:
 		c.Kind, c.Title = AdapterNeedNode, "The "+name+" adapter needs Node.js"
+	case acpadapter.NoCLI, acpadapter.CLITooOld, acpadapter.CLIUnreadable:
+		c.Kind, c.Title = AdapterRetry, name+" has to be installed or updated"
 	default:
-		return nil
+		c.Kind, c.Title = AdapterRetry, "The "+name+" adapter did not start"
+	}
+	if directConnections && !slices.Contains(governedCards, p.Reason) {
+		return nil // the conversation runs without it, and its line says why
 	}
 	c.why = provider + ":" + string(p.Reason) + ":" + p.Found + ":" + p.Version + ":" + p.Detail
 	return c
@@ -418,7 +427,7 @@ func (d *AdapterDesk) Remove(ctx context.Context, provider string) (string, erro
 	}
 	text := "The " + a.Name + " adapter is removed; a version that an open conversation uses is deleted later."
 	if d.Wanted(provider) {
-		text += " The next " + a.Name + " conversation sets it up again, unless you turn the adapter off."
+		text += " The next " + a.Name + " conversation sets it up again" + unlessOff + "."
 	}
 	return text, nil
 }

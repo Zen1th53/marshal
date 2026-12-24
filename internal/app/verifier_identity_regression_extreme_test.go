@@ -41,7 +41,7 @@ if sys.argv[1:3] == ['login','status']:
 ` + "prompt=sys.stdin.read()\nopen(" + strconvQuote(codexLog) + ",'a').write('ran\\n')\n" + verdict
 	codex = strings.TrimSuffix(codex, verdict)
 	codex += "if 'Exact runtime input: ' in prompt:\n data,_=json.JSONDecoder().raw_decode(prompt.split('Exact runtime input: ',1)[1]);verdict={'head':data['Head'],'tree':data['Tree'],'contract_digest':data['ContractDigest'],'assessments':[{'obligation_id':x,'status':'PASS','reason':'Fixture architecture review','evidence_refs':['obligation:'+x,'workspace:'+data['Tree']]} for x in data['Obligations']]}\nelse:\n " + strings.ReplaceAll(strings.TrimSuffix(verdict, "\n"), "\n", "\n ") + "\n"
-	codex += "sid=os.environ.get('VERIFIER_FIXTURE_SESSION') or 'codex-'+str(uuid.uuid4());now=datetime.datetime.now(datetime.timezone.utc);stamp=now.isoformat()\nroot=os.path.join(os.environ['CODEX_HOME'],'sessions',now.strftime('%Y/%m/%d'));os.makedirs(root,exist_ok=True)\nwith open(os.path.join(root,'rollout-'+sid+'.jsonl'),'w') as f:\n f.write(json.dumps({'type':'session_meta','timestamp':stamp,'payload':{'id':sid,'cwd':os.getcwd()}})+'\\n')\n f.write(json.dumps({'type':'turn_context','payload':{'cwd':os.getcwd(),'model':'codex-fixture'}})+'\\n')\nif os.environ.get('VERIFIER_FIXTURE_HEAD'):verdict['head']=os.environ['VERIFIER_FIXTURE_HEAD']\nevent={'type':'thread.started','thread_id':sid}\nif os.environ.get('VERIFIER_FIXTURE_MODEL'):event['model']=os.environ['VERIFIER_FIXTURE_MODEL']\nprint(json.dumps(event))\nprint(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':json.dumps(verdict)}}))\n"
+	codex += "sid=os.environ.get('VERIFIER_FIXTURE_SESSION') or os.environ.get('SYNTHETIC_SESSION') or 'codex-'+str(uuid.uuid4());now=datetime.datetime.now(datetime.timezone.utc);stamp=now.isoformat()\nroot=os.path.join(os.environ['CODEX_HOME'],'sessions',now.strftime('%Y/%m/%d'));os.makedirs(root,exist_ok=True)\nwith open(os.path.join(root,'rollout-'+sid+'.jsonl'),'w') as f:\n f.write(json.dumps({'type':'session_meta','timestamp':stamp,'payload':{'id':sid,'cwd':os.getcwd()}})+'\\n')\n f.write(json.dumps({'type':'turn_context','payload':{'cwd':os.getcwd(),'model':'codex-fixture'}})+'\\n')\n if os.environ.get('VERIFIER_FIXTURE_MODEL'):f.write(json.dumps({'type':'turn_context','payload':{'cwd':os.getcwd(),'model':os.environ['VERIFIER_FIXTURE_MODEL']}})+'\\n')\nif os.environ.get('VERIFIER_FIXTURE_HEAD'):verdict['head']=os.environ['VERIFIER_FIXTURE_HEAD']\nevent={'type':'thread.started','thread_id':sid}\nprint(json.dumps(event))\nprint(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':json.dumps(verdict)}}))\n"
 	// Claude also answers the architecture attestation turn that follows a
 	// completed check.
 	claude := "#!" + python + `
@@ -266,6 +266,7 @@ func ultraFinalCheck(t *testing.T, recovered bool) {
 	}
 }
 
+// Codex names the model in its own session file, over the adapter as well.
 func TestRequiredVerifierRefusesMismatchedObservedModel(t *testing.T) {
 	r, ctx, s, id, run, head, _ := integrationSourceFixtureForWorker(t, "agy", nil, func(req *CreatePlanRequest) { req.Checks = map[string][]string{"fix": {"test -f README.md"}} })
 	s.GovernedCheck, s.runtime = r.runGovernedCheck, r

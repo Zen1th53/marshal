@@ -141,6 +141,7 @@ type Workspace struct {
 	// Completion popup state. Tab is completion only: it opens or cycles this
 	// list and never submits, so it can never execute a partially typed command.
 	completionOpen     bool
+	completionActions  []PaletteAction // the rows are these actions: only "/" is typed
 	completionSelected bool
 	completionText     string
 	// mouseOn tracks whether mouse reporting is currently held, so the mode is
@@ -712,7 +713,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	// rebuilds its rows then so each one's availability is current.
 	ws.palette.context = ws.paletteContext
 	ws.palette.refresh = func() []PaletteAction {
-		return append(boardPaletteActions(ws), ws.registryPaletteActions()...)
+		return ws.allActions()
 	}
 	ws.recoverOpenAsk()
 	return ws
@@ -1672,6 +1673,9 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			w.renderComposer()
 			return false
 		case KeyEnter:
+			if w.takeLineAction(ctx) {
+				return w.commandExitRequested()
+			}
 			// Enter settles the candidate being completed and stops
 			// there, so the operator can Tab again for the next level
 			// rather than running something half-written. The second
@@ -2356,6 +2360,14 @@ func (w *Workspace) refreshCompletion() {
 		w.completer.ctx.Subcommands["/marshal tasks"] = []string{"import"}
 	}
 
+	w.completionActions = nil
+	if titles := w.lineActions(); len(titles) > 0 {
+		if !w.completionOpen || w.completionIndex >= len(titles) {
+			w.completionIndex, w.completionFirst = 0, 0
+		}
+		w.completions, w.completionOpen = titles, true
+		return
+	}
 	word, matches := w.completer.Suggest(w.composer.Text(), w.composer.CursorPos())
 	if word == w.composer.Text() {
 		matches = append(matches, slices.Sorted(maps.Keys(w.boardProviderCommands(word)))...)
@@ -2488,6 +2500,10 @@ func (w *Workspace) cycleCompletion(delta int) {
 	if len(w.completions) == 0 {
 		return
 	}
+	if w.completionActions != nil {
+		w.moveCompletion(delta)
+		return
+	}
 	if len(w.completions) == 1 {
 		w.acceptCompletion()
 		return
@@ -2543,6 +2559,7 @@ func (w *Workspace) writeCompletion(candidate string, settled bool) {
 
 func (w *Workspace) closeCompletion() {
 	w.completionOpen = false
+	w.completionActions = nil
 	w.completionSelected = false
 	w.completionText = ""
 	w.completions = nil
@@ -3061,7 +3078,7 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 		if w.completionIndex < w.completionFirst || w.completionIndex >= w.completionFirst+maxPopupRows {
 			w.completionFirst = max(0, w.completionIndex-maxPopupRows+1)
 		}
-		popup = completionWindow(w.completions, w.completionIndex, w.completionFirst, th, cols, w.completionDescriptions())
+		popup = w.completionLines(cols)
 	}
 
 	// The Board is the screen, a run or not, unless /view classic chose

@@ -70,11 +70,17 @@ type handSession struct {
 	heard   int      // entries already offered to the memory
 	imports func(importer.SessionTranscript) error
 	silent  bool // the host could not be read
+
+	lost     *control.QueuedMessage // its outcome is not known; see hand_lost.go
+	behind   int                    // messages that wait for the owner's word about it
+	settling control.Ref            // the lost message that the owner has just answered for
 }
 
-// handCard is what a key answers: one request, or one of its questions.
+// handCard is what a key answers: one request, one of its questions, or a lost
+// message.
 type handCard struct {
 	ask      control.Ref
+	lost     control.Ref
 	question int
 }
 
@@ -362,6 +368,9 @@ func (s *handSession) refresh(ctx context.Context) {
 		s.w.leaveHandSession(s)
 		return
 	}
+	if err == nil {
+		s.readLost(ctx)
+	}
 	var tell []control.PermissionRequest
 	shown := s.w.handShown() == s
 	s.mu.Lock()
@@ -384,8 +393,15 @@ func (s *handSession) refresh(ctx context.Context) {
 			}
 		}
 	}
+	lost := s.lost != nil && !shown && !s.told[s.lost.ID]
+	if lost {
+		s.told[s.lost.ID] = true
+	}
 	learned := s.learnedLocked()
 	s.mu.Unlock()
+	if lost {
+		s.w.RecordActivity(fmt.Sprintf("An answer of %s was cut off in your own conversation, and it waits for your choice. /%s shows it.", s.name, s.provider))
+	}
 	if len(tell) > 0 {
 		s.w.RecordActivity(fmt.Sprintf("%s waits for your answer in your own conversation. /%s shows it.", s.name, s.provider))
 	}
@@ -625,7 +641,7 @@ func (s *handSession) say(ctx context.Context, text string) {
 	s.mu.Lock()
 	s.view.ScrollEnd()
 	s.view.Append(chat.Entry{Role: chat.You, At: time.Now(), Text: text, MessageID: turn.ID})
-	s.view.SetThinking(true)
+	s.view.SetThinking(s.lost == nil)
 	s.mu.Unlock()
 	s.w.requestRepaint()
 	s.w.startBackground(s.w.workers.context(), func(ctx context.Context) {
@@ -774,7 +790,7 @@ func handChoices(provider, command, what string, c control.Choices) string {
 
 func (s *handSession) help(facts *control.SessionFacts) string {
 	var b strings.Builder
-	b.WriteString("Enter sends, Esc stops the answer, Ctrl+G opens your message in your editor, Ctrl+Y copies the last answer, the up arrow brings back an earlier message, @ names a project file, F11 returns to Marshal.\nA click answers a question. A click on the model, the thinking level or the mode in the first line shows what else there is, and so do /model, /effort and /mode.\n/end closes this conversation. It stays in /sessions.")
+	b.WriteString("Enter sends, Esc stops the answer, Ctrl+G opens your message in your editor, Ctrl+Y copies the last answer, the up arrow brings back an earlier message, @ names a project file, F11 returns to Marshal.\nA click answers a question. A click on the model, the thinking level or the mode in the first line shows what else there is.\nThe conversation stays in Conversations when you leave it.")
 	if len(facts.Commands) > 0 {
 		b.WriteString("\n" + s.name + "'s own commands:")
 		for _, c := range facts.Commands {
@@ -917,6 +933,9 @@ func (s *handSession) copyReply(text string) {
 func (s *handSession) cardKey(event KeyEvent) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.lostKeyLocked(event) {
+		return true
+	}
 	if len(s.asks) == 0 || event.Type != KeyRune && event.Type != KeyEnter {
 		return false
 	}
@@ -988,7 +1007,10 @@ func (s *handSession) sendAnswersLocked(card control.PermissionRequest) {
 
 // cardNowLocked is the card that waits, drawn or not.
 func (s *handSession) cardNowLocked() handCard {
-	if len(s.asks) == 0 {
+	switch {
+	case s.lostShownLocked():
+		return handCard{lost: s.lost.ID}
+	case len(s.asks) == 0:
 		return handCard{}
 	}
 	return handCard{ask: s.asks[0].ID, question: len(s.answers)}
@@ -1023,7 +1045,7 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	defer s.mu.Unlock()
 	st := chatStyle(th, secrets)
 	s.view.SetHeader(chat.Header{Name: s.name, Provider: "your own conversation", Role: s.choicesLocked(), State: s.placesLocked()})
-	hint := "message " + s.name + " (Enter send · / commands · @ files · F11 Marshal · Ctrl+Y copy)"
+	hint := "message " + s.name + " (Enter send · @ files · F11 Marshal · Ctrl+Y copy)"
 	if s.turn != "" {
 		hint = "message " + s.name + " (Esc stops the answer · F11 Marshal, it goes on)"
 	}
@@ -1125,10 +1147,9 @@ func (s *handSession) placesLocked() string {
 // cardLocked is the request that waits, above the input, and what a click reaches
 // in it.
 func (s *handSession) cardLocked(cols int, st chat.Style) ([]string, []handSpot) {
-	if len(s.asks) == 0 || cols < 10 {
+	if len(s.asks) == 0 && !s.lostShownLocked() || cols < 10 {
 		return nil, nil
 	}
-	card := s.asks[0]
 	var out []string
 	var spots []handSpot
 	add := func(paint func(string) string, text string, most int) {
@@ -1143,7 +1164,15 @@ func (s *handSession) cardLocked(cols int, st chat.Style) ([]string, []handSpot)
 			out = append(out, " "+line)
 		}
 	}
-	more := ""
+	if len(s.asks) == 0 {
+		spots = s.lostCardLocked(func(paint func(string) string, text string, most int) (int, string) {
+			row := len(out)
+			add(paint, text, most)
+			return row, out[row]
+		}, st)
+		return out, spots
+	}
+	card, more := s.asks[0], ""
 	if len(s.asks) > 1 {
 		more = fmt.Sprintf(" (%d more after this)", len(s.asks)-1)
 	}

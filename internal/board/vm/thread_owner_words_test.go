@@ -17,8 +17,8 @@ func ownerWordsReply(text string) string {
 // Sentences Marshal is told to say to the owner are ordinary messages.
 func TestThreadShowsOwnerWords(t *testing.T) {
 	for _, text := range []string{
-		"The architecture is ready. Press w on the Board to open the Web Board, then select Accept under Architecture.",
-		"The design has no blockers.\n\nThe architecture is ready. Press w on the Board to open\nthe Web Board, then select Accept under Architecture.",
+		"The architecture is ready. Choose [Open the Web page], then select Accept under Architecture.",
+		"The design has no blockers.\n\nThe architecture is ready. Choose [Open the Web\npage], then select Accept under Architecture.",
 		"Done: 1 task verified and merged. The work is ready to deliver. Use the Deliver card under From you on the Board.",
 		"Choose Deliver on the card under From you on the Board.",
 		"Done: 4 tasks verified and merged. go test ./... passed. Not done: nothing.",
@@ -34,7 +34,7 @@ func TestThreadShowsOwnerWords(t *testing.T) {
 
 // The same sentences never carry private text past the masks.
 func TestThreadOwnerWordsKeepMasks(t *testing.T) {
-	const ready = "The architecture is ready. Press w on the Board to open the Web Board, then select Accept under Architecture."
+	const ready = "The architecture is ready. Choose [Open the Web page], then select Accept under Architecture."
 	const card = "Use the Deliver card under From you on the Board."
 	key := "sk-" + strings.Repeat("Qz9", 12)
 	for _, sentence := range []string{ready, card} {

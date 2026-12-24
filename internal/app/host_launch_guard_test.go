@@ -62,6 +62,9 @@ func TestOwnClaudeRefusesRoot(t *testing.T) {
 }
 
 func TestOwnCodexHoldsTheRootRule(t *testing.T) {
+	if !directConnections {
+		t.Skip("over the adapter: TestEveryLaunchIsKeptFromRoot and the tests of host_acp_codex_test.go")
+	}
 	before, held := CodexRootRule, false
 	defer func() { CodexRootRule = before }()
 	CodexRootRule = func(string, []string, bool) (func(), string) {

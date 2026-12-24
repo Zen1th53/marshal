@@ -21,7 +21,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/acp"
-	"github.com/Zen1th53/marshal/internal/chattransport/codexrpc"
 	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -64,7 +63,11 @@ type HostRefusal struct {
 	// SwitchTo are the providers that can take the role instead, so that a
 	// client can offer the change in one step.
 	SwitchTo []string
+
+	cause error // may be nil
 }
+
+func (e *HostRefusal) Unwrap() error { return e.cause }
 
 func (e *HostRefusal) Error() string { return e.Reason }
 
@@ -121,6 +124,11 @@ type hostCell struct {
 }
 
 var marshalSwitch = []string{"claude", "codex", "agy"}
+
+// otherMarshals are the providers that can take the place of this one.
+func otherMarshals(provider string) []string {
+	return slices.DeleteFunc(slices.Clone(marshalSwitch), func(other string) bool { return other == provider })
+}
 
 var hostCells = func() map[hostCellKey]hostCell {
 	cells := map[hostCellKey]hostCell{}
@@ -524,7 +532,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			return HostSessionStart{}, fmt.Errorf("%w: Marshal does not start an agent that asks nobody (%s)", model.ErrPolicyDenied, chattransport.OneLine(arg, 80))
 		}
 	}
-	given := l // before the table changes it for Marshal's own connection
+	given := l // before the table changes it into a command line
 	given.Args, given.Env = slices.Clone(l.Args), slices.Clone(l.Env)
 	if l.Model != "" && (l.Provider == "claude" || l.Provider == "codex") {
 		l.Args = append([]string{"--model", l.Model}, l.Args...)
@@ -587,11 +595,23 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 				open = (*stand)(l.Provider)
 			}
 			if bridge, ok := hostBridges[l.Provider]; ok && (cell.bridge && !l.Free || cell.bridgeFree && l.Free) {
-				if adapters := acpAdapters.Load(); adapters != nil && *adapters != nil {
-					direct := open
-					given.server = l.server
+				given.server = l.server
+				set, direct := acpAdapters.Load(), open
+				switch given := given; {
+				case set != nil && *set != nil:
+					if !directConnections {
+						direct = nil
+					}
 					open = func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-						return newBridgedDriver(given, bridge, *adapters, direct, o), nil
+						return newBridgedDriver(given, bridge, *set, direct, o), nil
+					}
+				case !directConnections && hostDriver.Load() == nil:
+					open = func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
+						adapters, err := adaptersHere()
+						if err != nil {
+							return nil, err
+						}
+						return newBridgedDriver(given, bridge, adapters, nil, o), nil
 					}
 				}
 			}
@@ -789,10 +809,6 @@ func openCodeTakesNoOptions(l *HostLaunch) error {
 	env, err := opencodecli.DenyRootCommandsEnv(l.Env)
 	l.Env = env
 	return err
-}
-
-func openCodex(_ HostLaunch, o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-	return codexrpc.NewSession(codexrpc.Options{Version: buildversion.Version}, o), nil
 }
 
 func openAgy(l HostLaunch, o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
@@ -995,24 +1011,4 @@ func codexConversation(l *HostLaunch, approval string) error {
 	}
 	l.Args = out
 	return nil
-}
-
-// claudeOnPipe lets Claude Code ask for permission on the pipes that Marshal
-// already holds; the driver answers there. Without it Claude would ask through a
-// tool of Marshal's server, which has no way to the host's conversations.
-type claudeOnPipe struct{ chattransport.Runner }
-
-func openClaude(_ HostLaunch, o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-	o.Runner = claudeOnPipe{hostRunner(o.Runner)}
-	return chattransport.NewClaudeSession(o), nil
-}
-
-func (r claudeOnPipe) Start(ctx context.Context, binary, dir string, args, env []string) (chattransport.Process, error) {
-	args = slices.Clone(args)
-	at := slices.Index(args, "--permission-prompt-tool")
-	if at < 0 || at+1 == len(args) || args[at+1] != chattransport.ClaudePermissionTool {
-		return nil, errors.New("the Claude Code launch names no way to ask for permission")
-	}
-	args[at+1] = "stdio"
-	return r.Runner.Start(ctx, binary, dir, args, env)
 }

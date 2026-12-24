@@ -16,10 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
-// claudeOverACPByDefault says whether conversations with Claude Code use the ACP
-// adapter while the owner of the machine has not chosen in Settings.
-const claudeOverACPByDefault = true
-
 // claudeMarshalOverACP is for the Marshal's own conversation that must not change
 // the project, in the default edition. The adapter confirms the mode but not the
 // list of tools. TestMarshalOnRealClaudeCannotChangeTheProject shows that the
@@ -30,30 +26,8 @@ const claudeMarshalOverACP = true
 // permission modes hold.
 const claudeManualOverACP = true
 
-// SwitchClaudeOverACP gives Claude Code its place among the adapters, together
-// with the switch for it. chosen reads the saved choice; set is false while
-// nobody has chosen. It is asked at each start of a process. What this returns
-// goes to SetACPAdapters, once at program start: before that no conversation
-// with Claude Code uses the adapter.
-func SwitchClaudeOverACP(a ACPAdapters, chosen func() (on, set bool)) ACPAdapters {
+func init() {
 	registerHostBridge("claude", hostBridge{convert: claudeOverACP, anyVersion: claudeRefusesAnyVersion})
-	return claudeACPSwitch{a, chosen}
-}
-
-type claudeACPSwitch struct {
-	ACPAdapters
-	chosen func() (on, set bool)
-}
-
-func (s claudeACPSwitch) Wanted(provider string) bool {
-	if provider != "claude" {
-		return s.ACPAdapters.Wanted(provider)
-	}
-	on, set := s.chosen()
-	if !set {
-		on = claudeOverACPByDefault
-	}
-	return on && s.ACPAdapters.Wanted(provider)
 }
 
 // claudeRefusesAnyVersion: Claude Code itself says no, to a model or mode or to
@@ -77,24 +51,9 @@ func claudeOverACP(l HostLaunch) (bridgedLaunch, error) {
 		// Without its name the adapter would use a Claude Code of its own.
 		return bridgedLaunch{}, errors.New("the installed Claude Code was not found")
 	}
-	if len(l.Settings) > 0 {
-		return bridgedLaunch{}, notCarried("the launch setting " + chattransport.OneLine(l.Settings[0], 80))
-	}
-	o := acp.ClaudeOptions{Version: buildversion.Version, Model: l.Model, Instructions: l.Instructions, MCPServers: l.servers(),
-		Folders: slices.Clone(l.Folders), Deny: slices.Concat(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules())}
-	args := l.Args
-	if l.Role == HostRoleMarshal {
-		var err error
-		if args, err = claudeMarshalArgsOverACP(&o, args); err != nil {
-			return bridgedLaunch{}, err
-		}
-	}
-	if err := claudeArgsOverACP(&o, args); err != nil {
+	o, err := claudeOptionsFor(l)
+	if err != nil {
 		return bridgedLaunch{}, err
-	}
-	if o.Model == "" {
-		// Claude Code's own default can be Fable, which only the owner names.
-		o.Model = roleDefaultModel(string(HostRoleSession), "claude", providers.Catalog{})
 	}
 	made := bridgedLaunch{Env: claudeEnvOverACP(l), Open: func(d chattransport.DriverOptions) (chattransport.SessionDriver, error) {
 		return acp.NewClaude(o, d)
@@ -108,6 +67,30 @@ func claudeOverACP(l HostLaunch) (bridgedLaunch, error) {
 		}
 	}
 	return made, nil
+}
+
+// claudeOptionsFor is what the session of a launch is opened with.
+func claudeOptionsFor(l HostLaunch) (acp.ClaudeOptions, error) {
+	if len(l.Settings) > 0 {
+		return acp.ClaudeOptions{}, notCarried("the launch setting " + chattransport.OneLine(l.Settings[0], 80))
+	}
+	o := acp.ClaudeOptions{Version: buildversion.Version, Model: l.Model, Instructions: l.Instructions, MCPServers: l.servers(),
+		Folders: slices.Clone(l.Folders), Deny: slices.Concat(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules())}
+	args := l.Args
+	if l.Role == HostRoleMarshal {
+		var err error
+		if args, err = claudeMarshalArgsOverACP(&o, args); err != nil {
+			return acp.ClaudeOptions{}, err
+		}
+	}
+	if err := claudeArgsOverACP(&o, args); err != nil {
+		return acp.ClaudeOptions{}, err
+	}
+	if o.Model == "" {
+		// Claude Code's own default can be Fable, which only the owner names.
+		o.Model = roleDefaultModel(string(HostRoleSession), "claude", providers.Catalog{})
+	}
+	return o, nil
 }
 
 // claudeMarshalArgsOverACP takes from the Marshal's launch what only that has:

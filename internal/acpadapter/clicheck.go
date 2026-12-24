@@ -28,3 +28,10 @@ func (m *Manager) findCLI(ctx context.Context, a Adapter, binary string) (string
 	}
 	return binary, nil
 }
+
+// TooOld reports whether a version of the provider's program, as it tells it, is
+// one that the adapter does not work with. An unreadable one is not known to be.
+func (a Adapter) TooOld(told string) bool {
+	version := versionNumber.FindString(told)
+	return version != "" && older(version, a.MinCLI)
+}

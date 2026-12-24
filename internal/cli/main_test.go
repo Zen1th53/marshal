@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app/scriptadapters"
 	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
@@ -15,6 +16,7 @@ import (
 // a session would otherwise register a new installation with the live service
 // from every scratch project. A test that needs a Cloud sets its own endpoint.
 func TestMain(m *testing.M) {
+	scriptadapters.Use()
 	// Failure records, the crash file and reports never go to the real
 	// home folder from a test.
 	reports, err := os.MkdirTemp("", "marshal-cli-reports-")

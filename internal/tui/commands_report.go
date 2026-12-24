@@ -253,9 +253,9 @@ func (h *CommandHandler) reportBuild(ctx context.Context, args []string) (string
 
 // reportNextLine opens the answer.
 func reportNextLine(security bool) string {
-	steps := "/report g issue · c copy · f keep · e re-check"
+	steps := "/report g · /report c · /report f · /report e"
 	if security {
-		steps = "/report c copy · f keep · e re-check"
+		steps = "/report c · /report f · /report e"
 	}
 	return "Read the whole report below (j/k or PgUp/PgDn scrolls), then: " + steps + ". The full list is at the end.\n\n"
 }
@@ -263,9 +263,9 @@ func reportNextLine(security bool) string {
 // reportKeys closes the answer: where the file is and the CLI's letters as
 // /report subcommands.
 func reportKeys(security bool, path string) string {
-	keys := "/report g open a prefilled GitHub issue · /report c copy the report · /report f keep the file · /report e I edited the file"
+	keys := "/report g · /report c · /report f · /report e when you edited it"
 	if security {
-		keys = "/report c copy the report · /report f keep the file · /report e I edited the file"
+		keys = "/report c · /report f · /report e when you edited it"
 	}
 	return "\nThe report is at " + path + "\n" + keys
 }

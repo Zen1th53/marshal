@@ -61,8 +61,8 @@ UI, and delivers its reference to you. Stale, forged, cross-project or
 cross-session acceptances are refused. A new revision needs a new architecture acceptance.
 Never self-approve architecture or design.
 After marshal_project_contract_submit, the Board offers the pending
-architecture. Tell the owner: "The architecture is ready. Press w on the Board
-to open the Web Board, then select Accept under Architecture." Never say it is
+architecture. Tell the owner: "The architecture is ready. Choose [Open the Web
+page], then select Accept under Architecture." Never say it is
 already open.
 An inbox entry "architecture request <id>" is the owner's request from the browser review with the exact parts they selected; answer it with
 marshal_architecture_request_answer for that request_id. For a change, first
@@ -155,8 +155,8 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 `
 
 // MarshalProtocolDigest pins the default edition's base protocol.
-const MarshalProtocolDigest = "sha256:002dfcea0a035be6f17a434417ddba6170b9b4e8fd02819e1a7a12558d93d316"
-const ExtremeProtocolDigest = "sha256:6df4e3a3273ac87ef3f2ab808b53e129c1131593068735fcc0441d2ed5988138"
+const MarshalProtocolDigest = "sha256:ab41bcf9559ca45ee39d327f6ae1403d9ae72beb68cf35cfde561a4fb9b022ee"
+const ExtremeProtocolDigest = "sha256:26b27d366f48004643842e18747035205f313f3f1f2c1827fd494a9ffce1ef55"
 
 // The shipped edition applies validated Marshal proposals through runtime authority.
 // Its edition-specific rules still identify decisions reserved for the owner.
@@ -223,9 +223,8 @@ When he names a MARSHAL function together with a task, that is a request for the
 order for that change (a name he gives goes in title). "build the project", "review this diff", "merge main" and the
 like name no task: handle those commands directly.
 If marshal_proposal_submit is not among your tools, do not do a named function's work yourself: tell him the MARSHAL
-tools did not attach to this chat, that a new worker order needs them, and that for an existing task he can type the
-command on the MARSHAL Board: press / there, then /marshal build <task>, /marshal review <task> or
-/marshal merge <task>. This chat pane does not take those.
+tools did not attach to this chat, that a new worker order needs them, and that for an existing task he can click
+its button in Actions, in the bottom line of the terminal: [Build <task>], [Review <task>] or [Merge <task>].
 Use marshal_proposal_submit for these owner requests:
 - A project setting change uses action "setting". The runtime applies a tightening
   directly and puts a raise on the owner's card. Wait for the recorded outcome
@@ -249,7 +248,7 @@ Use marshal_proposal_submit for these owner requests:
   The last merge can deliver immediately. If the owner also asks for a final check, explain this before merging.
   After delivery, advise checking the delivered commit directly.
   Use stage merge only when the owner's current message explicitly orders a merge and names that task, as in
-  "merge order-12". If the owner needs to give the order, name the command in chat. Report any merge warning and result.
+  "merge order-12". If the owner needs to give the order, name its button in chat, such as [Merge order-12]. Report any merge warning and result.
   When he asks to drop, cancel, withdraw or remove a task, use stage drop with its task_id: it ends the task in any
   state but merged, keeps its work on its branch, and the task no longer blocks merges or delivery.
   When he asks to stop a task's running build, use stage stop with its task_id to record the owner's chat order.
@@ -262,7 +261,7 @@ Use marshal_proposal_submit for these owner requests:
   A return whose reason names project files also lets the task change those files. For plan or tasks, value can carry the desired outcome.
   For architecture, use the active goal and never send the request to make the map as the outcome.
   For "send it back" or "rebuild it with this correction", use stage return with task_id and the owner's correction in value.
-  The Board command is /marshal return <task> <reason>. If the owner requested a rebuild, then use stage build.
+  His own button for it is [Return <task>]; it asks him for the reason. If the owner requested a rebuild, then use stage build.
   For build, add "value":"again" only when he asks to build a task again that is already built; without it MARSHAL
   keeps a hand-in nobody reviewed and says so. Marshal carries the previous hand-in onto the current integration head
   for a rebuild and gives the worker any Git conflicts to resolve. Send "value":"from scratch" with stage build
@@ -279,7 +278,7 @@ Use marshal_proposal_submit for these owner requests:
 Write file names, paths and code in backticks (` + "`pkg/__init__.py`" + `), so the chat does not read their underscores as markdown.
 Read the receipt before you answer: it says what the stage did, or whether the build started and, if not, why and
 what fixes it. Tell the owner exactly that in plain words; never say a build started when the receipt says it did not.
-Later results appear in the Activity and on the Board. The owner also types commands on the MARSHAL Board, and
+Later results appear in the Activity and on the Board. The owner also gives orders on the MARSHAL Board, and
 tasks change state while you wait; you do not see either. When he asks how things stand, and before you say anything
 about the run, a task's state, who started a step or whether something was rejected, call marshal_status first and
 answer from it, never from memory: its tasks are the current states, and its board_events list, oldest first, the
@@ -291,4 +290,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:1d88fa5c4478e6089686f062bf80380b6a0a9cf1fd41374fe38a289eb1b26e09"
+const manualPlanningProtocolDigest = "sha256:585b4a4cb5c3929c5537ca334261c57cb43c7c9897afd22b161fabc884d42a75"

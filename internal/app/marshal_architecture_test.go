@@ -59,6 +59,9 @@ func architectureTestCLI(t *testing.T, response string) (*MarshalCLI, string) {
 	root := t.TempDir()
 	stub := filepath.Join(root, "codex")
 	marker := filepath.Join(codexFixtureLog(t), "calls")
+	if !directConnections {
+		response = architectureReplyInForm(t, response)
+	}
 	event := architectureTestJSON(t, map[string]any{"type": "item.completed", "item": map[string]any{"type": "agent_message", "text": response}})
 	script := "#!/bin/sh\nprintf called >> \"$CODEX_HOME/log/calls\"\nprintf '%s\\n' '" +
 		strings.ReplaceAll(string(event), "'", `'"'"'`) + "'\n"
@@ -66,6 +69,50 @@ func architectureTestCLI(t *testing.T, response string) (*MarshalCLI, string) {
 		t.Fatal(err)
 	}
 	return &MarshalCLI{Provider: "codex", Binary: stub, Dir: root}, marker
+}
+
+// architectureReplyInForm writes a reply with the whole architecture, the older
+// shape, as the form asks for it: only the parts and connections that differ. One
+// that changes anything else has no such form and stays as it is.
+func architectureReplyInForm(t *testing.T, response string) string {
+	t.Helper()
+	var reply map[string]any
+	if json.Unmarshal([]byte(response), &reply) != nil || reply["status"] == nil {
+		return response
+	}
+	revised, ok := reply["architecture"].(map[string]any)
+	if !ok {
+		return response
+	}
+	var before map[string]any
+	if err := json.Unmarshal(architectureTestJSON(t, architectureTestProposal()), &before); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range revised {
+		if key != "components" && key != "connections" {
+			if !reflect.DeepEqual(value, before[key]) {
+				return response
+			}
+			continue
+		}
+		had, _ := before[key].([]any)
+		now, _ := value.([]any)
+		if len(had) != len(now) {
+			return response
+		}
+		changed := []any{}
+		for i := range now {
+			if !reflect.DeepEqual(now[i], had[i]) {
+				changed = append(changed, now[i])
+			}
+		}
+		if len(changed) > 0 && reply["status"] != "proposed_change" {
+			return response
+		}
+		reply[key] = changed
+	}
+	delete(reply, "architecture")
+	return string(architectureTestJSON(t, reply))
 }
 
 func architectureAssertNoModelTurn(t *testing.T, marker string) {

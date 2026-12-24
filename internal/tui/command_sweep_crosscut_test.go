@@ -253,7 +253,7 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	// with the command reference below it.
 	// /marshal status is an alias of /status since v0.9.2 ("/goal, /help and
 	// /status are one command each"): with no run it says "Run: none yet".
-	for _, c := range []struct{ line, want string }{{"/help all", "Ctrl+K (or Space) opens the action palette."}, {"/memory peers", "SHARED CHANNEL"}, {"/marshal status", "Run: none yet"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
+	for _, c := range []struct{ line, want string }{{"/help all", "Nothing here has to be typed: a click on Actions"}, {"/memory peers", "SHARED CHANNEL"}, {"/marshal status", "Run: none yet"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
 		s.sendLine(c.line)
 		s.mustSee(c.want)
 		if c.line == "/help all" {

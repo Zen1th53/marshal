@@ -41,11 +41,30 @@ func (g *generation) note(always bool, change func(*known)) {
 	s.mu.Lock()
 	before := g.known.facts
 	change(&g.known)
-	news := g.ready && (always || !reflect.DeepEqual(before, g.known.facts))
+	now := g.known.facts
+	news := g.ready && (always || !reflect.DeepEqual(before, now))
+	own := g.ready && s.options.Provider == "claude" && g.choosing == 0
 	s.mu.Unlock()
 	if news {
 		g.report()
 	}
+	if from, to := modelName(before.Model), modelName(now.Model); own && from != "" && to != "" && from != to {
+		// The owner chose no model: with some modes the agent takes another one.
+		g.closeText(&g.own)
+		g.event(g.turn(), chattransport.Event{Kind: chattransport.EventError, Text: "The model changed: " + from + " → " + to,
+			EventRecord: chattransport.EventRecord{Note: chattransport.NoteModel}})
+	}
+}
+
+// modelName is the present model as the agent's list calls it. Two IDs of one
+// model have one name.
+func modelName(f chattransport.ModelFacts) string {
+	for _, m := range f.List {
+		if m.ID == f.Current && m.Name != "" {
+			return m.Name
+		}
+	}
+	return f.Current
 }
 
 func (g *generation) report() {
@@ -427,6 +446,16 @@ func (g *generation) set(ctx context.Context, c chattransport.Choice, still func
 	s.mu.Unlock()
 	if id == "" {
 		return s.unsupported("choosing a " + string(c.Option) + " here")
+	}
+	if c.Option == chattransport.OptionModel {
+		s.mu.Lock()
+		g.choosing++
+		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			g.choosing--
+			s.mu.Unlock()
+		}()
 	}
 	err := g.client.exchange(ctx, method, map[string]string{"sessionId": g.id, "configId": id, "value": c.Value}, still, func(raw json.RawMessage, err error) error {
 		if err != nil {

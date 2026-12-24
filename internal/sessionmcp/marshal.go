@@ -119,6 +119,10 @@ func CodexServerFlags(command string, args []string) []string {
 // knowledge.
 var knowledgeTools = []string{"project_context", "project_overview", "find_symbol", "references", "related_files", "project_search"}
 
+// KnowledgeTools are the names of Marshal's own tools that only read the
+// project's knowledge.
+func KnowledgeTools() []string { return slices.Clone(knowledgeTools) }
+
 // AllowCodexKnowledgeTools lets one Codex launch that nobody can answer call
 // Marshal's read-only knowledge tools. Codex refuses a tool that would need an
 // approval there. Every other tool of the server keeps Codex's own rule.

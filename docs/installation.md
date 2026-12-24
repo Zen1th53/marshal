@@ -22,7 +22,7 @@ Before installing Marshal, make sure your system has:
 
 Google Antigravity (`agy`) and OpenCode (`opencode`) are optional and can run worker tasks. Antigravity can also be the Marshal, except that in the governed edition its chat does not start yet; OpenCode cannot.
 
-- **Node.js 22 or newer with npm**: Optional. Conversations over an [ACP adapter](providers.md#acp-adapters) need it. Without it Marshal uses its own connection and says so.
+- **Node.js 22 or newer with npm**: Required for Claude Code and Codex. Marshal runs both over their [ACP adapters](providers.md#acp-adapters), which need it. Without it Marshal opens, but Claude Code and Codex do not start: the message says that Node.js is missing, and a card shows how to get it. Antigravity and OpenCode do not need it.
 
 Marshal does not bundle provider binaries or manage API subscriptions; it uses the authenticated CLIs found on your `$PATH`. The one thing it downloads for them is the ACP adapter of Claude Code or Codex, into its own folder and never into a project. It never uses `sudo`.
 
@@ -32,9 +32,9 @@ An [ACP adapter](providers.md#acp-adapters) is a small program that runs on Node
 
 1. Install a current version from [nodejs.org](https://nodejs.org/en/download), or with the version manager or package manager you already use. npm comes with it in most packages; some Linux distributions have it in a package of its own.
 2. In a new terminal, check both: `node --version` prints `v22` or higher, and `npm --version` prints a version.
-3. Open a new conversation. A Marshal that already runs in the background keeps the `PATH` it was started with. If it still does not find Node.js, end it and start `marshal` from that terminal.
+3. Press **Try again** on the card, or open a new conversation. A Marshal that already runs in the background keeps the `PATH` it was started with. If it still does not find Node.js, end it and start `marshal` from that terminal.
 
-Marshal does not install Node.js. You can also leave it out: conversations then use Marshal's own connection.
+Marshal does not install Node.js. In the governed edition you can leave it out: conversations then use Marshal's own connection.
 
 ---
 

@@ -22,11 +22,15 @@ func (c *consoleStatus) answerRows(v boardVisual, home console.View) []string {
 		return c.quitRows(v, home)
 	}
 	var rows []string
+	say := func(text string) string { return text }
+	if c.attention.w != nil {
+		say = c.attention.w.sayPlain
+	}
 	if v.failure != "" {
-		rows = v.wrapRows(cleanBoard(v.failure), "failed", home.Cols, home.Rows)
+		rows = v.wrapRows(say(cleanBoard(v.failure)), "failed", home.Cols, home.Rows)
 	}
 	if v.status != "" && !v.statusInput && !v.failureSaid() && v.status != consoleViewNote {
-		rows = append(rows, v.wrapRows(cleanBoard(StripANSI(v.status)), v.statusTone, home.Cols, home.Rows)...)
+		rows = append(rows, v.wrapRows(say(cleanBoard(StripANSI(v.status))), v.statusTone, home.Cols, home.Rows)...)
 	}
 	if c.thread != nil && c.thread.workspace() != nil {
 		// With a conversation open its message box says it.

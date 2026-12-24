@@ -109,22 +109,46 @@ func describeEdits(edits []edit) string {
 	return fmt.Sprintf("%d files: %s", len(files), strings.Join(files, ", "))
 }
 
+// inputChange is one change in the input of a request.
+type inputChange struct {
+	Path string `json:"path"`
+	Kind struct {
+		Type string `json:"type"`
+	} `json:"kind"`
+	Diff string `json:"diff"`
+}
+
+func changesOf(edits []edit) []inputChange {
+	changes := make([]inputChange, len(edits))
+	for i, e := range edits {
+		changes[i].Path, changes[i].Kind.Type, changes[i].Diff = e.path, e.kind, e.diff
+	}
+	return changes
+}
+
+// withChanges adds what a request would change to the agent's own input, in the
+// field that editInput uses too, so that the owner sees it before the answer.
+func withChanges(input json.RawMessage, edits []edit) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if len(edits) == 0 || json.Unmarshal(input, &fields) != nil || fields == nil || fields["changes"] != nil {
+		return input
+	}
+	changes, err := json.Marshal(changesOf(edits))
+	if err != nil {
+		return input
+	}
+	fields["changes"] = changes
+	whole, err := json.Marshal(fields)
+	if err != nil {
+		return input
+	}
+	return whole
+}
+
 // editInput is the input of a request to change files whose agent gave none. It
 // has the fields that the direct connection to Codex gives such a request.
 func editInput(request json.RawMessage, edits []edit) json.RawMessage {
-	type kind struct {
-		Type string `json:"type"`
-	}
-	type change struct {
-		Path string `json:"path"`
-		Kind kind   `json:"kind"`
-		Diff string `json:"diff"`
-	}
-	changes := make([]change, len(edits))
-	for i, e := range edits {
-		changes[i] = change{e.path, kind{e.kind}, e.diff}
-	}
-	fields := map[string]any{"request": request, "changes": changes, "description": describeEdits(edits)}
+	fields := map[string]any{"request": request, "changes": changesOf(edits), "description": describeEdits(edits)}
 	if len(edits) == 1 {
 		fields["file_path"] = edits[0].path
 	}

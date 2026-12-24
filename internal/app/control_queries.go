@@ -31,7 +31,7 @@ func (a *ControlAdapter) querySnapshot(ctx context.Context, q control.Query, out
 		if !ok {
 			return out, fmt.Errorf("%w: %s", providers.ErrUnknownProvider, q.Name)
 		}
-		out.NativeProviderModels, err = cachedProviderModels(ctx, p, q.Binary, worker.New(nativeModelListTimeout, 2*time.Second, 8<<20))
+		out.NativeProviderModels, err = cachedProviderModels(ctx, p, q.Binary, overAdapters(p.Spec().ID, worker.New(nativeModelListTimeout, 2*time.Second, 8<<20), nil))
 	case control.LocalCodexSkills:
 		if a.runtime == nil {
 			return out, errControlNoRuntime

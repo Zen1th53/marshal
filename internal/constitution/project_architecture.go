@@ -105,7 +105,7 @@ The browser compares the proposal with the accepted revision: existing parts
 remain solid; new parts and their connections are dashed; changed parts show
 before and after; removed parts stay visible as faded removals. All baseline
 parts are new. Every revision needs the owner's acceptance of that exact revision.
-The owner can press a on the Board or use /marshal architecture to inspect the
+The owner can click [Architecture of the project] in Actions to inspect the
 project at any time. Accepted revisions remain in history with their date,
 goal, run and who accepted. Never describe submission or inspection as acceptance.
 After a run, compare changed component paths with the accepted architecture;

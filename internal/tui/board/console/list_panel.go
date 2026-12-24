@@ -10,10 +10,11 @@ import (
 // key with what it does.
 type ListRow struct {
 	Text, Hint string
-	Off        bool // it cannot run now
+	Off        bool   // it cannot run now
+	Group      string // the heading over it, when it begins a group
 }
 
-// ListPanel is a short list in the Console's own frame: the Functions of
+// ListPanel is a short list in the Console's own frame: the Actions of
 // Ctrl+K, and the keys of ?. Like the other panels it is a bottom sheet, or a
 // right split from 100 columns.
 type ListPanel struct {
@@ -32,7 +33,8 @@ type ListPanel struct {
 // on line Top, and Shown rows follow.
 type ListPlace struct {
 	Top, First, Shown, Width int
-	Most                     int // the furthest Scroll
+	Most                     int   // the furthest Scroll
+	Lines                    []int // the panel's line of each shown row
 }
 
 func splitPanel(cols int) (width int, side bool) {
@@ -65,6 +67,17 @@ func (p ListPanel) Render(v StatusView, cols, height int) ([]string, ListPlace) 
 		extra++
 	}
 	total := max(1, len(p.Rows))
+	heads := 0
+	for _, r := range p.Rows {
+		if r.Group != "" {
+			heads++
+		}
+	}
+	// The headings go first when the window is too short for them.
+	if heads > 0 && (side && total+heads+extra+1 > height || !side && total+heads+extra > min(height, max(7, height*68/100))) {
+		heads = 0
+	}
+	total += heads
 	h := min(height, total+extra, max(7, height*68/100))
 	if side {
 		h = height
@@ -73,7 +86,10 @@ func (p ListPanel) Render(v StatusView, cols, height int) ([]string, ListPlace) 
 		}
 	}
 	room := max(1, h-extra)
-	place.Most = max(0, len(p.Rows)-room)
+	place.Most = max(0, len(p.Rows)-room+heads)
+	if heads > 0 {
+		place.Most = 0 // everything is in sight
+	}
 	first := min(p.Scroll, place.Most)
 	if !p.KeyList && (p.Selected < first || p.Selected >= first+room) {
 		first = min(place.Most, max(0, p.Selected-room+1))
@@ -101,11 +117,17 @@ func (p ListPanel) Render(v StatusView, cols, height int) ([]string, ListPlace) 
 			b.paint(statusSpaces(b.width-3-uniseg.StringWidth(query)), statusNormal)+right)
 	}
 	place.Top = len(lines)
-	for i := range room {
+	next := first
+	for i := range room - heads {
 		row := blank
 		switch {
-		case first+i < len(p.Rows):
-			row = p.row(&b, first+i)
+		case next < len(p.Rows):
+			if group := p.Rows[next].Group; heads > 0 && group != "" {
+				lines = append(lines, left+b.paint(b.field(group, b.width), statusMuted)+right)
+			}
+			row = p.row(&b, next)
+			place.Lines = append(place.Lines, len(lines))
+			next++
 		case i == 0 && len(p.Rows) == 0:
 			row = b.paint(v.field(p.Empty, b.width), statusMuted)
 		}

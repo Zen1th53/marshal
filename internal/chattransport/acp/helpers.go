@@ -82,6 +82,7 @@ func (g *generation) childIn(raw json.RawMessage) (childSession, bool) {
 
 // helper returns the helper of a session and remembers a new one.
 func (g *generation) helper(child childSession) *helper {
+	g.tellHeld(&g.own) // the call that made it comes first
 	title := chattransport.OneLine(child.Title, maxName)
 	i := slices.IndexFunc(g.helpers, func(h *helper) bool { return h.child == child.ID })
 	if i >= 0 {

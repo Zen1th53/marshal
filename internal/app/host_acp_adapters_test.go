@@ -277,7 +277,7 @@ func TestDownloadThatFailedCanBeTriedAgain(t *testing.T) {
 			b := newDeskBench(t)
 			b.world(fail)
 			a, line := b.start(ACPAdapterWish{})
-			if a != nil || !strings.Contains(line, "Marshal's own connection: the adapter could not be downloaded") {
+			if a != nil || !strings.Contains(line, "the adapter could not be downloaded") {
 				t.Fatalf("adapter %v, %q", a, line)
 			}
 			card := b.card()
@@ -358,18 +358,32 @@ func TestMachineWithoutNode(t *testing.T) {
 				t.Fatal(err)
 			}
 			b.start(ACPAdapterWish{})
-			b.noCard() // the owner has read it
+			if directConnections {
+				b.noCard() // the owner has read it
+			} else if again := b.card(); again.Kind != AdapterNeedNode {
+				t.Errorf("nothing says why Codex does not start: %+v", again)
+			}
 		})
 	}
 }
 
-// Nothing can be clicked about a Codex that is too old, so there is only the line.
-func TestProgramTooOldHasNoCard(t *testing.T) {
+// A Codex that is too old: where nothing else reaches it, the card stays until it
+// was updated and tried again.
+func TestProgramTooOld(t *testing.T) {
 	b := newDeskBench(t)
 	b.world(func(k map[string]any) { k["vendors"].(map[string]any)["codex"] = map[string]any{"version": "0.99.0"} })
 	if a, line := b.start(ACPAdapterWish{}); a != nil || !strings.Contains(line, "0.99.0") {
 		t.Errorf("adapter %v, %q", a, line)
 	}
+	if directConnections {
+		b.noCard()
+		return
+	}
+	if card := b.card(); card.Kind != AdapterRetry || !strings.Contains(card.Line, "0.99.0") {
+		t.Errorf("the card is %+v", card)
+	}
+	b.world(func(k map[string]any) { k["vendors"].(map[string]any)["codex"] = map[string]any{"version": "0.170.0"} })
+	b.clicks()
 	b.noCard()
 }
 
@@ -434,9 +448,11 @@ func TestRemoveAdapter(t *testing.T) {
 	if got := b.codex().Installed; got != "" {
 		t.Errorf("%s is still there", got)
 	}
-	b.choose(settingscatalog.CodexAdapterKey, "off")
-	if said, err = b.Remove(t.Context(), "codex"); err != nil || strings.Contains(said, "sets it up again") {
-		t.Errorf("%q %v", said, err)
+	if directConnections {
+		b.choose(settingscatalog.CodexAdapterKey, "off")
+		if said, err = b.Remove(t.Context(), "codex"); err != nil || strings.Contains(said, "sets it up again") {
+			t.Errorf("%q %v", said, err)
+		}
 	}
 	if _, err = b.Remove(t.Context(), "agy"); err == nil {
 		t.Error("another provider has no adapter to remove")
@@ -457,6 +473,9 @@ func TestAdaptersUntilTheOwnerChooses(t *testing.T) {
 	source := *acpAdapters.Load()
 	if !source.Wanted("claude") || !source.Wanted("codex") || Adapters() != b.AdapterDesk {
 		t.Error("the switches are not in place")
+	}
+	if !directConnections {
+		return // there is no choice
 	}
 	b.choose(settingscatalog.CodexAdapterKey, "off")
 	if !source.Wanted("claude") || source.Wanted("codex") {
@@ -520,7 +539,7 @@ func TestOwnersOwnFaultKeepsTheAdapter(t *testing.T) {
 		if again := a.Failed(refused); again != "" {
 			t.Errorf("another version was offered: %q", again)
 		}
-		if got := a.Explain(refused); !strings.Contains(got, "/home/x/.codex/config.toml") || !strings.Contains(got, "own connection") {
+		if got := a.Explain(refused); !strings.Contains(got, "/home/x/.codex/config.toml") || strings.Contains(got, "own connection") != directConnections {
 			t.Errorf("the owner reads %q", got)
 		}
 		a.Close()

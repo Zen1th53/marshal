@@ -377,6 +377,12 @@ func (s *MarshalService) pauseStageFailure(ctx context.Context, runID, stage str
 	if !modelChoicePause(&pause, cause) && pause.TaskID != "" {
 		pause.Reason = strings.TrimSuffix(pause.Reason, ".") + " (task " + pause.TaskID + ")."
 	}
+	var adapter *ACPAdapterProblem
+	if errors.As(cause, &adapter) {
+		// Nothing is wrong with the task: what the provider needs is missing here.
+		pause.Reason = adapter.Line
+		pause.Resolutions = []string{"Marshal's card about the adapter has the next step. Then press Enter to try again. The task's attempt is kept."}
+	}
 	pauseMarshal(&run, pause)
 	if err := s.save(wctx, runID, run, rev); err != nil {
 		return errors.Join(cause, err)

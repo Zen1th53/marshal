@@ -483,8 +483,7 @@ func (l *Launch) Confirm() error {
 // Reject says that the session could not be opened, and with which error. The
 // version is not condemned for it: the user's own setup can be the cause. With a
 // line for the screen there is another version to try, by Launch with
-// Options.After; without one, Explain may know what is wrong, and Marshal's own
-// connection is next.
+// Options.After; without one, Explain may know what is wrong.
 func (l *Launch) Reject(cause error) (string, error) {
 	s := l.m.load(l.Adapter)
 	if s.opened(l.Version) || l.after != "" {
@@ -545,7 +544,7 @@ func (l *Launch) TurnCrashed() (string, error) {
 		}
 		s.Crashes = 0
 		s.pause(l.Version, l.m.now())
-		line = fmt.Sprintf("%s adapter %s ended twice in its first turn. Marshal uses its own connection for an hour.", l.Adapter.Name, l.Version)
+		line = fmt.Sprintf("%s adapter %s ended twice in its first turn. %s", l.Adapter.Name, l.Version, afterPause)
 	})
 	if err != nil {
 		return "", err

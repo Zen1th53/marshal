@@ -46,7 +46,6 @@ var handWords = []struct {
 	text string
 	key  KeyEvent
 }{
-	{"/ commands", KeyEvent{Type: KeyRune, Rune: '/'}},
 	{"@ files", KeyEvent{Type: KeyRune, Rune: '@'}},
 	{"F11 Marshal", KeyEvent{Type: KeyF11}},
 	{"Ctrl+Y copy", KeyEvent{Type: KeyCtrlY}},
@@ -146,7 +145,13 @@ func (s *handSession) clickCardLocked(event KeyEvent, spot handSpot) {
 	if when.IsZero() {
 		when = time.Now()
 	}
-	if len(s.asks) == 0 || s.drawn != s.cardNowLocked() || when.Sub(s.drawnAt) < handCardSettles {
+	if s.drawn == (handCard{}) || s.drawn != s.cardNowLocked() || when.Sub(s.drawnAt) < handCardSettles {
+		return
+	}
+	if s.drawn.lost != "" {
+		if spot.action == handAgain || spot.action == handLeave {
+			s.settleLostLocked(spot.action == handAgain)
+		}
 		return
 	}
 	switch question := s.questionLocked(); {

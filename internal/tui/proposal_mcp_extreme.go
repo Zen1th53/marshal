@@ -180,7 +180,8 @@ func (w *Workspace) prepareProposalMCP(ctx context.Context, provider, root strin
 	ready := make(chan struct{})
 	defer close(ready)
 	handler := func(ctx context.Context, method string, raw json.RawMessage) (json.RawMessage, error) {
-		return w.handleProposalMCP(ctx, lease, method, raw)
+		out, err := w.handleProposalMCP(ctx, lease, method, raw)
+		return toldReceipt(out), toldRefusal(err)
 	}
 	listen := proposalmcp.ListenWith
 	if w.executionHost != nil {

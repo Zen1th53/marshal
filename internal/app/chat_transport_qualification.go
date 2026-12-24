@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/acpadapter"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -20,7 +21,16 @@ func (r *Runtime) RecordChatTransportQualification(ctx context.Context, provider
 	}
 	data := map[string]any{"provider": provider, "installed_version": version, "probe_evidence_id": evidence, "source": "harness verify"}
 	var line string
-	if provider == "claude" {
+	if a, ok := acpadapter.Lookup(acpadapter.ID(provider)); ok && !directConnections {
+		data["transport"] = "Agent Client Protocol over " + a.Package
+		data["range_min"], data["node_min"] = a.MinCLI, a.MinNode
+		data["result"] = "qualified"
+		line = fmt.Sprintf("Chat: %s %s can chat in Marshal.", provider, version)
+		if a.TooOld(version) {
+			data["result"], data["reason"] = "refused", "older than "+a.MinCLI
+			line = fmt.Sprintf("Chat: %s %s is older than %s; update it before you open its chat.", provider, version, a.MinCLI)
+		}
+	} else if provider == "claude" {
 		r := chattransport.ClaudeRange
 		data["transport"] = "claude -p stream-json in/out, --include-partial-messages, --permission-prompt-tool " + chattransport.ClaudePermissionTool
 		data["range_min"], data["range_below"] = r.Min, r.Below

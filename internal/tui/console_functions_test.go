@@ -25,9 +25,9 @@ func TestConsoleListsInFrame(t *testing.T) {
 			statusPress(t, w, "\x0b")
 			frame, _, _ := w.frameLinesFull(cols, rows)
 			text := consolePanelsText(frame)
-			if !strings.Contains(text, "Functions") || !strings.Contains(text, "Switch to Auto") || strings.Contains(text, "ACTIONS") ||
-				len(w.palette.filtered) > 14 || !strings.HasPrefix(StripANSI(frame[rows-1]), " KEYS ") {
-				t.Fatalf("Functions at %dx%d, waiting %v\n%s", cols, rows, waits, text)
+			if !strings.Contains(text, "Actions") || !strings.Contains(text, moreActions) || strings.Contains(text, "ACTIONS") ||
+				len(w.palette.filtered) > shortActions || !strings.HasPrefix(StripANSI(frame[rows-1]), " KEYS ") {
+				t.Fatalf("Actions at %dx%d, waiting %v\n%s", cols, rows, waits, text)
 			}
 			for _, line := range frame {
 				if VisibleLen(line) != cols {
@@ -38,7 +38,7 @@ func TestConsoleListsInFrame(t *testing.T) {
 			if w.palette.Selected() != 1 {
 				t.Fatal("j did not move")
 			}
-			row, col := cellOf(t, w, cols, rows, "Keys and commands", 0)
+			row, col := cellOf(t, w, cols, rows, "Help and keys", 0)
 			if row > 0 {
 				click(w, row, col)
 				if w.palette.IsOpen() || !w.boardHelp.Load() {

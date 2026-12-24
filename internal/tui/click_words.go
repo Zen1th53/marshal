@@ -31,10 +31,14 @@ var clickCall struct {
 	quit, step, ask func(*Workspace, context.Context, KeyEvent)
 	panel           func(*consolePanels, context.Context, console.PanelPlace)
 	answer          func(*Workspace, KeyEvent)
+	way             func(*Workspace, context.Context, way)
+	action          func(*Workspace, context.Context, *consoleStatus, PaletteAction)
 }
 
 func init() {
 	clickCall.command = (*Workspace).runCommand
+	clickCall.way = (*Workspace).pressWay
+	clickCall.action = (*Workspace).pressAction
 	clickCall.terminal = (*Workspace).handleTerminalKey
 	clickCall.quit = func(w *Workspace, ctx context.Context, key KeyEvent) { w.handleQuitAskKey(ctx, key) }
 	clickCall.step = func(w *Workspace, ctx context.Context, key KeyEvent) { w.handlePaletteStopKey(ctx, key) }

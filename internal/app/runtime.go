@@ -2145,7 +2145,7 @@ func (r *Runtime) resolveAdapter(ctx context.Context, name string, task model.Ta
 		binary = resolved
 	}
 	process := worker.New(buildTaskLaunchTimeout(), 3*time.Second, 8<<20)
-	var runner adapter.ProcessRunner = &taskLaunchRunner{runtime: r, taskID: task.ID, base: process}
+	var runner adapter.ProcessRunner = &taskLaunchRunner{runtime: r, taskID: task.ID, base: overAdapters(name, process, r.tellOwner)}
 	// Extreme workers run on the host by design. Community keeps its existing
 	// confinement selection and refusal behavior.
 	unconfined := sandbox.HostExecutionPreferred() || sandbox.UnconfinedFallbackAllowed() && networkAllowed && (proxySocket == "" || !r.egressEnforcementAvailable())

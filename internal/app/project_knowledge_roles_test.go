@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
-	"github.com/Zen1th53/marshal/internal/statepath"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/statepath"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -54,7 +56,7 @@ func TestWiredMarshalRoleTurnsCarryArchitecture(t *testing.T) {
 	promptFile := filepath.Join(codexFixtureLog(t), "prompt.txt")
 	t.Setenv("KNOWLEDGE_PROMPT_FILE", promptFile)
 	for _, schema := range []string{marshalDraftSchema, marshalReviewSchema, marshalVerifySchema} {
-		var result map[string]any
+		var result json.RawMessage
 		if err := cli.turn(ctx, "Inspect cache behavior.", schema, &result); err != nil {
 			t.Fatal(err)
 		}

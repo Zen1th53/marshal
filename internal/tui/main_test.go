@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app/scriptadapters"
 	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
@@ -14,6 +15,7 @@ import (
 // the default endpoint each of them registered a new installation with the
 // live service. A test that needs a Cloud sets its own endpoint.
 func TestMain(m *testing.M) {
+	scriptadapters.Use()
 	// No automatic crash report question from the developer's own failure
 	// records or preferences; crash_reports_test.go sets its own sender.
 	crashAskParts.sender = func() *crashsend.Sender { return nil }

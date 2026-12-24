@@ -54,7 +54,7 @@ func countQueued(total int) string {
 	return fmt.Sprintf("%d tasks are queued", total)
 }
 
-const ownerContinueGuidance = "Continue is the owner's action. Tell the owner to choose Ctrl+K Continue or the Web Continue button for work stopped by Stop. For a paused card with its own recovery action, tell the owner to press y and confirm with Enter after a moment."
+const ownerContinueGuidance = "Continue is the owner's action. Tell the owner to click [Continue], or the Web Continue button, for work stopped by Stop. For a paused card with its own recovery action, tell the owner to press y and confirm with Enter after a moment."
 
 // runPausedNotice tells the Marshal that the run paused, why, and what moves
 // it on, in the notice itself: a bare "read your inbox" would leave the

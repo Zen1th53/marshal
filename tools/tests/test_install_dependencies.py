@@ -92,7 +92,7 @@ class InstallSyntaxTests(unittest.TestCase):
 
 class InstallTests(unittest.TestCase):
     def install(self, manager=None, present=(), uname=("Linux", "x86_64"), platform="linux_amd64",
-                install_stub=False, env=None, on_path=False, runs=1, shell="/bin/bash"):
+                install_stub=False, env=None, on_path=False, runs=1, shell="/bin/bash", node="v22.24.0"):
         directory = tempfile.mkdtemp(prefix="marshal-install-")
         self.addCleanup(shutil.rmtree, directory, True)
         root = pathlib.Path(directory)
@@ -124,7 +124,7 @@ for a in "$@"; do case "$a" in
     git) printf '#!/bin/sh\\necho git version 2.50.0\\n' > "$COMMANDS/git"; /bin/chmod 755 "$COMMANDS/git" ;;
 esac; done''')
         for name in present:
-            stub(name, 'echo "git version 2.50.0"' if name == "git" else "exit 0")
+            stub(name, {"git": 'echo "git version 2.50.0"', "node": f"echo {node}"}.get(name, "exit 0"))
         binary = root / "marshal"
         binary.write_text(MARSHAL_STUB)
         binary.chmod(0o755)
@@ -181,7 +181,7 @@ esac''')
     def test_path_is_added_once_to_the_shell_startup_file(self):
         for shell, rc in (("/bin/bash", ".bashrc"), ("/bin/zsh", ".zshrc"), ("/bin/sh", ".profile")):
             with self.subTest(shell=shell):
-                out, _, home = self.install(None, ("git", "claude"), shell=shell, runs=2)
+                out, _, home = self.install(None, ("git", "claude", "node", "npm"), shell=shell, runs=2)
                 text = (home / rc).read_text()
                 self.assertEqual(text.count("installed:$PATH"), 1, text)
                 self.assertIn("is in", out)  # the second run finds it
@@ -195,7 +195,7 @@ esac''')
         self.assertIn("export PATH=", out)
 
     def test_path_already_set(self):
-        out, _, home = self.install(None, ("git", "claude"), on_path=True)
+        out, _, home = self.install(None, ("git", "claude", "node", "npm"), on_path=True)
         self.assertEqual(list(home.iterdir()), [])
         self.assertIn("is on PATH", out)
         self.assertNotIn("Left to do:", out)
@@ -246,6 +246,15 @@ esac''')
         self.assertIn("No coding agent found", out)
         out, _, _ = self.install(None, ("git", "claude", "codex"))
         self.assertIn("Coding agents: claude codex", out)
+
+    def test_node_is_named_when_an_agent_needs_it(self):
+        needed = "install Node.js 22 or newer: https://nodejs.org/en/download"
+        for present, node, named in ((("codex",), "", True), (("claude", "node", "npm"), "v20.19.0", True),
+                                     (("claude", "node"), "v22.24.0", True), (("claude", "node", "npm"), "v22.24.0", False),
+                                     (("agy",), "", False)):
+            with self.subTest(present=present, node=node):
+                out, _, _ = self.install(None, ("git", *present), node=node)
+                self.assertEqual(needed in out, named, out)
 
 
 class InstallFailureTests(unittest.TestCase):

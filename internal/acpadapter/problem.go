@@ -20,7 +20,7 @@ const (
 	UserSetup      Reason = "user-setup"     // the provider refuses the user's own setup; Detail names what is wrong
 )
 
-// Problem is a reason to use Marshal's own connection. Every other error of
+// Problem is the reason why there is no adapter to start. Every other error of
 // Launch is the end of the caller's context.
 type Problem struct {
 	Reason  Reason
@@ -63,9 +63,9 @@ func (p *Problem) Error() string {
 
 // Line is the whole sentence for the screen.
 func (p *Problem) Line() string {
-	line := p.Adapter.Name + " is running on Marshal's own connection: " + p.Error() + "."
+	line := NotUsed(p.Adapter.Name, p.Error())
 	if p.Reason == UserSetup {
-		line += " Once that is put right, the next conversation uses the adapter."
+		line += afterSetup
 	}
 	return line
 }

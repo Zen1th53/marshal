@@ -306,7 +306,7 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 	var output struct {
 		OK bool `json:"ok"`
 	}
-	if err := cli.turn(requiredMarshalTestContext(t, cli), "Review this hand-in and return a JSON verdict.", marshalDraftSchema, &output); err != nil {
+	if err := cli.turn(requiredMarshalTestContext(t, cli), "Review this hand-in and return a JSON verdict.", okSchema, &output); err != nil {
 		t.Fatal(err)
 	}
 	prompt, err := os.ReadFile(stdin)

@@ -199,6 +199,11 @@ func registrations() []Registration {
 	for _, key := range AdapterKeys() {
 		add(PlaceUser, key, by(DeciderOwner))
 	}
+	if AdapterRequired {
+		// Earlier versions stored them. They are ignored.
+		add(PlaceStored, ClaudeAdapterKey, by(DeciderInternal))
+		add(PlaceStored, CodexAdapterKey, by(DeciderInternal))
+	}
 	add(PlaceConsole, ConsolePreferenceKey, by(DeciderOwner))
 
 	add(PlaceProjectFile, "notifications", by(DeciderOwner))
