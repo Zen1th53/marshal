@@ -1018,7 +1018,12 @@ func (p *play) callID() string {
 func (p *play) tool(ctx context.Context, parent string, hidden bool, t Tool) (stop string, failed *Error) {
 	a, id := p.a, p.callID()
 	call := a.toolCall(id, t)
-	if !hidden {
+	switch {
+	case hidden:
+	case a.Face == Claude:
+		p.update(parent, "tool_call", begun(call))
+		p.update(parent, "tool_call_update", refined(call))
+	default:
 		p.update(parent, "tool_call", call)
 	}
 	result := func(status, text string) {

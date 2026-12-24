@@ -25,7 +25,7 @@ func TestConsoleCardOrder(t *testing.T) {
 		t.Fatal("missing initial offer")
 	}
 	w.permissions.inbox = []permission.Request{{Kind: "marshal-tool", Object: "Write note", Who: "Marshal"}}
-	if s := attentionPaint(&a, false); !strings.Contains(s, "Allow marshal-tool") || !strings.Contains(s, "2 wait for you") {
+	if s := attentionPaint(&a, false); !strings.Contains(s, "Allow Write note") || !strings.Contains(s, "2 wait for you") {
 		t.Error(s)
 	}
 	if b := w.webBoardFrame(); b.Decision == nil || b.Decision.Kind != decisionInbox {
@@ -90,7 +90,7 @@ func TestConsoleCardOrderFrame(t *testing.T) {
 	w.openNext(model.RunHead{ID: "done"})
 	w.permissions.inbox = []permission.Request{{Kind: "marshal-tool", Object: "Write note", Who: "Marshal"}}
 	f := webboard.FromBoard(w.webBoardFrame())
-	if f.Decision == nil || !strings.Contains(f.Decision.Title, "Allow marshal-tool Write note") {
+	if f.Decision == nil || !strings.Contains(f.Decision.Title, "Allow Write note") {
 		t.Fatalf("decision %+v", f.Decision)
 	}
 	a := f.Console.Attention
@@ -122,7 +122,7 @@ func TestConsoleCardComesForwardLater(t *testing.T) {
 		t.Fatal(s)
 	}
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEsc})
-	if s := paint(); !strings.Contains(s, "Allow marshal-tool") {
+	if s := paint(); !strings.Contains(s, "Allow Write note") {
 		t.Fatal(s)
 	}
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRight})
