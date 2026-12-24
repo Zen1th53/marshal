@@ -601,6 +601,9 @@ func inboxDecision(it boardmodel.InboxItem) v2Decision {
 		c.Actions = fromYouActions("Approve", "Decline")
 	default:
 		c.Title = "Allow " + strings.TrimSpace(cleanBoard(r.Kind+" "+r.Object)) + "?"
+		if r.Kind == app.MarshalToolPermissionKind {
+			c.Title = "Allow " + strings.TrimSpace(cleanBoard(r.Object)) + "?" // the kind is Marshal's own word
+		}
 		if id, ok := strings.CutPrefix(r.Object, "/marshal approve-task "); r.Kind == "marshal-command" && ok && id != "" {
 			c.Title = "Approve task"
 			c.Actions = fromYouActions("Approve", "Decline")

@@ -16,7 +16,11 @@ func TestCardOfOneChangedFile(t *testing.T) {
 		want  string
 	}{
 		"one file":     {map[string]any{"file_path": "/p/a.go", "changes": []any{change("/p/a.go")}, "description": "update /p/a.go", "request": 1}, "/p/a.go"},
-		"a reason":     {map[string]any{"file_path": "/p/a.go", "changes": []any{change("/p/a.go")}, "request": 1, "reason": "x"}, "/p/a.go (also: changes, reason, request)"},
+		"a reason":     {map[string]any{"file_path": "/p/a.go", "changes": []any{change("/p/a.go")}, "request": 1, "reason": "x"}, "/p/a.go (also: reason)"},
+		"an edit":      {map[string]any{"file_path": "a.go", "old_string": "a", "new_string": "b", "replace_all": false, "changes": []any{change("/p/a.go")}}, "a.go"},
+		"everywhere":   {map[string]any{"file_path": "/p/a.go", "old_string": "a", "new_string": "b", "replace_all": true, "changes": []any{change("/p/a.go")}}, "/p/a.go (everywhere in the file)"},
+		"a new text":   {map[string]any{"file_path": "/p/a.go", "content": "b", "changes": []any{change("/p/a.go")}}, "/p/a.go"},
+		"no input":     {map[string]any{}, "this tool takes no input"},
 		"another file": {map[string]any{"file_path": "/p/a.go", "changes": []any{change("/p/b.go")}}, "/p/a.go (also: changes)"},
 		"two files":    {map[string]any{"file_path": "/p/a.go", "changes": []any{change("/p/a.go"), change("/p/b.go")}}, "/p/a.go (also: changes)"},
 	} {
