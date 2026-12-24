@@ -798,6 +798,10 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	w.mu.RUnlock()
 	overlayAnswer := boardAnswerOverlayText(answer, answerIsError)
+	stepAnswer := w.stepAnswer(answer, answerIsError)
+	if stepAnswer {
+		overlayAnswer = ""
+	}
 	if overlayAnswer != "" && seq != ui.ackSeq && answerTaskDropped(overlayAnswer, b) {
 		// The popup describes a task the owner has since dropped: it closes
 		// on its own.
@@ -862,6 +866,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		// not repeat its last line.
 		lines := strings.Split(strings.TrimSpace(answer), "\n")
 		v.status = cleanBoard(lines[len(lines)-1])
+		if stepAnswer {
+			v.status = cleanBoard(strings.Join(lines, " "))
+		}
 		if answerIsError {
 			v.status, v.statusTone = v.fg("failed", v.status), "failed"
 		}

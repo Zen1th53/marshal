@@ -312,6 +312,9 @@ func wayOf(name string, rest []string) (way, int) {
 			continue
 		}
 		if arg == "" || !named || oneOf(key, "/marshal settings", "/egress allow", "/egress revoke") {
+			if run, task, ok := strings.Cut(word, "/"); ok && strings.HasPrefix(run, "RUN-") {
+				word = task // the command keeps the run, the owner knows the task
+			}
 			arg = strings.TrimSpace(arg + " " + word)
 		}
 	}

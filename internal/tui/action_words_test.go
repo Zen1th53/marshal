@@ -22,6 +22,7 @@ func TestMessagesNameButtonsNotCommands(t *testing.T) {
 		"Look at /tmp/run and src/marshal/build.go, 3/4 done, and/or later":                     "Look at /tmp/run and src/marshal/build.go, 3/4 done, and/or later",
 		"Revision 2 waits: press a on the Board to open Architecture, then Accept.":             "Revision 2 waits: choose [Architecture of the project], then Accept.",
 		"Press w on the Board to open the Web Board, then select Accept.":                       "Choose [Open the Web page], then select Accept.",
+		"Use /marshal build RUN-17/order-1 when ready.":                                         "Choose [Build order-1] when ready.",
 		"To restore: /rollback cp-12 confirm sha256:ab12":                                       "To restore: [Yes, go back to cp-12]",
 		"Replace this binary? Type /update install confirm v1.2.0\nOK.":                         "Replace this binary? Choose [Yes, install the update]\nOK.",
 		"Type /report g confirm to open the issue form.":                                        "Choose [Yes, open a GitHub issue] to open the issue form.",

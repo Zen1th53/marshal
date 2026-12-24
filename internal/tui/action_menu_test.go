@@ -197,3 +197,20 @@ func TestClickARowOfTheSlashList(t *testing.T) {
 		t.Fatalf("ran %q, left %q", *ran, w.composer.Text())
 	}
 }
+
+// The short answer to a step stands above the prompt: it hides no card, and the
+// buttons beside it take the first click.
+func TestStepAnswerTakesNoClickAway(t *testing.T) {
+	w := consoleStatusWorkspace(t)
+	mountPanelConsole(t, w, "owner")
+	w.recordCommandResult("/marshal merge order-1", "Delivered. The work is on your branch main.\nYou can set one more check in /marshal settings.", nil)
+	text := screenText(w, 120, 40)
+	if strings.Contains(text, "ANSWER") || !strings.Contains(text, "Delivered. The work is on your branch main. You can set one more check in [Settings].") {
+		t.Fatalf("the answer:\n%s", text)
+	}
+	ran := recordCommands(t)
+	pressCell(t, w, "["+webPageTitle+"]", 0)
+	if !slices.Equal(*ran, []string{"/marshal web"}) {
+		t.Fatalf("the first click ran %q", *ran)
+	}
+}
