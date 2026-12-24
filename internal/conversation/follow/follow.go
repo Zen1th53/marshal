@@ -29,10 +29,11 @@ func (t *Told[E]) Add(e E) {
 	t.news = make(chan struct{})
 }
 
-// End says that nothing more comes. It is called once.
-func (t *Told[E]) End() {
+// End adds the last event; nothing comes after it. It is called once.
+func (t *Told[E]) End(last E) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.all = append(t.all, last)
 	t.ended = true
 	close(t.news)
 }

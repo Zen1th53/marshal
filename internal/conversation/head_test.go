@@ -140,7 +140,7 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 		}
 	}
 	// thinking: at once, with its text, and off when the reply begins
-	want := "thinking thinking thinking text text activity activity question text finished"
+	want := "thinking thinking thinking text text activity activity question answered text finished"
 	if got := strings.Join(kinds, " "); got != want {
 		t.Fatalf("stream:\n%s\nwant:\n%s", got, want)
 	}
@@ -159,7 +159,7 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 		t.Fatalf("list: %+v %v", list, err)
 	}
 	found, err := h.Find("the parser")
-	if err != nil || len(found) != 1 || found[0].Conversation != id || found[0].Turn == "" {
+	if err != nil || len(found) != 1 || found[0].Conversation != id || found[0].Turn == "" || !found[0].Last.Equal(list[0].Last) {
 		t.Fatalf("found: %+v %v", found, err)
 	}
 	if err := h.Delete(id); err != nil {

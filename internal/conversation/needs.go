@@ -13,16 +13,32 @@ import (
 type Needs struct {
 	Engine Engine
 	Store  Store
+
+	// Start is what a new conversation starts with, where the message leaves it
+	// open. FileChanges of it also counts for existing conversations, so that a
+	// changed setting takes effect with the next message. It is asked for each
+	// message that leaves something open. It may be nil: then only the message and
+	// the last turn count.
+	Start func() EngineChoice
+	// Known is a text about the project, such as what is remembered of it, that
+	// every new engine session is told before the first message; "" for nothing.
+	// It may be nil.
+	Known func() string
 }
 
 // Session is an open engine session. This branch only hands it back.
 type Session any
 
-// EngineChoice is the engine the user chose.
+// EngineChoice is what a session is opened with. Another choice in the same
+// conversation opens another session.
 type EngineChoice struct {
-	Engine string
-	Model  string
-	Effort string
+	Engine      string
+	Model       string      // empty is the engine's own default
+	Effort      string      // empty is the engine's own default
+	FileChanges FileChanges // never empty when a session is opened
+
+	// Conversation is the one the session is opened for. Needs.Start leaves it empty.
+	Conversation string
 }
 
 // EngineMessage is what an engine receives.
@@ -56,10 +72,15 @@ type Engine struct {
 	// before a session is used again, and a dead one is closed and replaced.
 	// Without it every session counts as alive until two turns in a row failed.
 	Alive func(Session) bool
+	// Notes are plain sentences about a session that has just been opened, such as
+	// a tool that is not available. They become Note events and stay with the
+	// turn. It may be nil.
+	Notes func(Session) []string
 	// Send starts one turn. The stream ends with one Finished or Failed and is
 	// then closed, also after Cancel and when the context is cancelled.
 	Send func(context.Context, Session, EngineMessage) <-chan Event
-	// Answer passes the chosen choice of a question down.
+	// Answer passes the chosen choice of a question down. A No is an answer like
+	// any other: the turn goes on, and ends with Finished.
 	Answer func(s Session, question, choice string) error
 	// Cancel asks the engine to end the running turn.
 	Cancel func(Session) error
@@ -89,11 +110,15 @@ func (h *Head) Connect(n Needs) {
 	h.needs = n
 	h.running = map[string]*running{}
 	h.sessions = session.New(session.Engine{
-		Open: func(ctx context.Context, c session.Choice, say func(string)) (any, error) {
-			if n.Engine.OpenTelling != nil {
-				return n.Engine.OpenTelling(ctx, EngineChoice(c), say)
+		Open: func(ctx context.Context, conversation string, c session.Choice, say func(string)) (any, error) {
+			choice := EngineChoice{
+				Engine: c.Engine, Model: c.Model, Effort: c.Effort, FileChanges: FileChanges(c.FileChanges),
+				Conversation: conversation,
 			}
-			return n.Engine.Open(ctx, EngineChoice(c))
+			if n.Engine.OpenTelling != nil {
+				return n.Engine.OpenTelling(ctx, choice, say)
+			}
+			return n.Engine.Open(ctx, choice)
 		},
 		Alive: func(handle any) bool { return n.Engine.Alive == nil || n.Engine.Alive(handle) },
 		Close: func(handle any) { n.Engine.Close(handle) },

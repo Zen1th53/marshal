@@ -13,16 +13,19 @@ const (
 	Finished
 	Failed
 	Progress
+	ContextFilled
+	Note
 )
 
 // Event is one event of the engine's stream.
 type Event struct {
 	Kind     Kind
-	Text     string // Text: the piece; Thinking: its text; Failed: the sentence; Progress: the line
+	Text     string // Text: the piece; Thinking: its text; Failed: the sentence; Progress: the line; Note: the sentence
 	On       bool   // Thinking
 	Activity Activity
 	Question Question
 	Facts    Facts   // Finished
+	Context  Context // ContextFilled
 	Button   *Button // Failed; nil when no click helps
 }
 
@@ -30,6 +33,12 @@ type Event struct {
 type Button struct {
 	Title   string
 	Address string
+}
+
+// Context is how much of the engine's context is used, in tokens.
+type Context struct {
+	Used int
+	Size int
 }
 
 // Activity is one use of a tool by the engine.
