@@ -2,6 +2,9 @@ package web_test
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/web"
@@ -12,12 +15,6 @@ func TestARemovedMessageComesBack(t *testing.T) {
 	t.Parallel()
 	o := newOutside()
 	_, p := openWith(t, o.needs())
-	t.Cleanup(func() {
-		select {
-		case o.answered <- "y":
-		default:
-		}
-	})
 	b := newBrowser(t)
 	feed := b.whole(p)
 	feed()
@@ -92,4 +89,72 @@ func TestAnEmptyListIsStillComing(t *testing.T) {
 	}
 	_, p := openWith(t, needs)
 	p.shows("conversation.facts.coming", "Marshal is installing the adapter.")
+}
+
+// The same with the list that every window sees: the message is added anew and moved to
+// its place, and without a running reply its words go back to the message box.
+func TestARemovedMessageComesBackToTheSharedList(t *testing.T) {
+	t.Parallel()
+	o := newOutside()
+	needs := o.needs()
+	var mu sync.Mutex
+	var all []web.Queued
+	n := 0
+	place := func(id string) int { return slices.IndexFunc(all, func(q web.Queued) bool { return q.ID == id }) }
+	needs.Conversation.Queue = &web.Queue{
+		Add: func(m web.Message) error {
+			mu.Lock()
+			defer mu.Unlock()
+			n++
+			all = append(all, web.Queued{ID: fmt.Sprint("m", n), Text: m.Text})
+			return nil
+		},
+		List: func(string) ([]web.Queued, error) { mu.Lock(); defer mu.Unlock(); return slices.Clone(all), nil },
+		Edit: func(string, string, string) error { return nil },
+		Move: func(_, id, before string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			one := all[place(id)]
+			all = slices.Delete(all, place(id), place(id)+1)
+			all = slices.Insert(all, place(before), one)
+			return nil
+		},
+		Remove: func(_, id string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			all = slices.Delete(all, place(id), place(id)+1)
+			return nil
+		},
+		GoOn: func(string) error { return nil }, SendNow: func(string, string) error { return nil },
+	}
+	_, p := openWith(t, needs)
+	p.tell(map[string]any{"action": "send", "text": "wait"})
+	p.shows("thread.turns.0.thinking", true)
+	p.tell(map[string]any{"action": "send", "text": "first"})
+	p.tell(map[string]any{"action": "send", "text": "then"})
+	p.waitFor("both messages", func() bool { return p.waits() == "first | then" })
+	revision := func() any {
+		return p.json("GET", "/api/board", nil)["conversation"].(fields)["queue"].([]any)[0].(fields)["revision"]
+	}
+	if r := p.tell(map[string]any{"action": "remove", "message": "m1", "revision": revision()}); r.Status != "done" {
+		t.Fatalf("not removed: %+v", r)
+	}
+	p.waitFor("the message to go", func() bool { return p.waits() == "then" })
+	if r := p.tell(map[string]any{"action": "bring-back", "message": "m1"}); r.Status != "done" || r.Message != "" {
+		t.Fatalf("not brought back: %+v", r)
+	}
+	p.waitFor("the message in its place", func() bool { return p.waits() == "first | then" })
+	open := at(p.json("GET", "/api/board", nil), "conversation.id")
+	p.says(p.json("POST", "/api/conversation", fields{"action": "bring-back", "message": "m1", "request": "again", "conversation": open}), "refused", "any more")
+
+	p.tell(map[string]any{"action": "remove", "message": "m3", "revision": revision()})
+	p.waitFor("the message to go again", func() bool { return p.waits() == "then" })
+	o.stopped <- ""
+	p.shows("console.run", "ready")
+	if r := p.tell(map[string]any{"action": "bring-back", "message": "m3"}); r.Status != "done" || r.Message != "first" {
+		t.Errorf("without a reply it is not given back to the box: %+v", r)
+	}
+	if p.waits() != "then" {
+		t.Errorf("there waits %s", p.waits())
+	}
 }

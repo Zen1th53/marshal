@@ -175,11 +175,11 @@ type frame struct {
 }
 
 type reply struct {
-	Status, Text, Current, File, Session string
-	Link                                 string
-	Again                                any // the key, or whether the one that was sent is still good
-	Sessions                             []struct{ ID, Title, Excerpt string }
-	Place                                struct{ Folder string }
+	Status, Text, Current, File, Session, Message string
+	Link                                          string
+	Again                                         any // the key, or whether the one that was sent is still good
+	Sessions                                      []struct{ ID, Title, Excerpt string }
+	Place                                         struct{ Folder string }
 }
 
 func (p *page) ask(method, path, kind, body string, change func(*http.Request)) (int, reply) {
