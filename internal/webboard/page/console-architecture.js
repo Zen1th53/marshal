@@ -434,7 +434,7 @@ export function proposalSnapshot(state, more = {}) {
     layouts: state.layouts, parts, connections, changes, ofReview: true,
     ...(beside.logic ? { logic: beside.logic } : {}), ...(beside.findings ? { findings: beside.findings } : {}),
     ...(beside.areas ? { areas: beside.areas } : {}), ...(beside.functions ? { functions: beside.functions } : {}),
-    ...(more.past ? { selected: { kind: "THEN", revision: more.past }, read_only: true } : more.readOnly ? { read_only: true } : { proposal: {
+    ...(more.past ? { selected: { kind: "THEN", revision: more.past }, read_only: true } : more.readOnly ? { read_only: true, records: { revision: Number(state.architecture.source_contract?.revision || state.revision) } } : { proposal: {
       revision: state.architecture.source_contract?.revision || state.revision,
       base_revision: state.base_revision ?? state.architecture.base_revision,
       since: state.changes?.since
@@ -847,7 +847,7 @@ export function architecture(root, actions = {}) {
       .replace("Revision undefined is accepted", "Accepted").replace("Revision undefined", "");
     const changedText = compareDiff
       ? " · comparing with " + refLabel(live.compare.ref)
-      : changes.length ? " · " + changes.length + " changed since revision " + (snapshot.records.revision - 1) : "";
+      : changes.length ? " · " + changes.length + " changed since revision " + (revision - 1) : "";
     return baseLine + " · " + count(parts, "part") + changedText +
       ({ DRIFTED: " · the code has moved on", PARTIAL: " · no difference from the code found", PENDING: " · comparing it with the code" }[snapshot.drift?.state] || "");
   }

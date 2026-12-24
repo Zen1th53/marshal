@@ -52,7 +52,10 @@ export function reviewDesk({ get, post, changed, snapshotOf }) {
 
   const word = name => state?.request_strings?.[name] || state?.ui?.strings?.[name] || WORDS[name] || name;
   const comments = () => Array.isArray(state?.comments) ? state.comments : [];
-  const tell = () => { if (!disposed) changed(); };
+  const tell = () => {
+    // A fault in the drawing is not a fault of what was read.
+    if (!disposed) try { changed(); } catch (e) { console.error(e); }
+  };
   const redrawn = () => { picture = null; };
 
   function reset() {
