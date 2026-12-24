@@ -8,7 +8,8 @@
     "limits",
     "process",
     "accounts",
-    "skills"
+    "skills",
+    "played"
   ],
   "imports": ["golang.org/x/sys"]
 }

@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/engines/models"
+	"github.com/Zen1th53/marshal/internal/engines/played"
 )
 
 // nodes is this branch's folder, so a new node below appears without an edit here.
@@ -26,6 +27,7 @@ type Head struct {
 	modes    map[key]Modes // as a session told them last
 	looks    map[key]*look
 	book     *models.Book
+	stage    *played.Stage // see played.go; nil until it is needed
 	stopped  bool
 	life     context.Context // of everything that is being opened; ended by Stop
 	endLife  context.CancelFunc

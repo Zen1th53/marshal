@@ -15,7 +15,7 @@ import (
 // signed in, in the order in which Marshal prefers them; see Engine.Line. It reads
 // the disk only, starts nothing and never waits for an engine.
 func (h *Head) Engines() []Engine {
-	list := h.keeper().List()
+	list := h.installed()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var all []Engine
@@ -65,6 +65,9 @@ func (e *Engine) stands(page string) {
 // known to be signed out. One always leads, since opening it tells what is
 // missing.
 func leading(all []Engine) int {
+	if last := len(all) - 1; all[last].Name == playedEngine {
+		return last // in a trial no real engine is used by itself
+	}
 	for _, signIn := range []SignIn{SignedIn, SignInUnknown, SignedOut} {
 		for i, e := range all {
 			if e.Found && e.SignIn == signIn {

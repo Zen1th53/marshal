@@ -143,6 +143,12 @@ var kinds = map[string]kind{
 		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 	},
+	// The engine for trials, see engines/played. Only its father can start it.
+	"played": {
+		title: "Played", env: func(env []string, _ string) []string { return env }, family: nothing,
+		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
+		own: claudeTool, uses: claudeUse, early: true,
+	},
 }
 
 // Session is one conversation in one adapter process.

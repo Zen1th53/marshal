@@ -154,7 +154,7 @@ const codex = "codex"
 // an engine first. It looks at the names of folders and at what was told before, starts
 // nothing and never waits for an engine.
 func (h *Head) Accounts() (all []Account) {
-	for _, e := range h.keeper().List() {
+	for _, e := range h.installed() {
 		list := []accounts.Account{{ID: e.Engine, Name: e.Title, Usual: true}}
 		if e.Engine == codex {
 			if found := accounts.List(os.Environ()); len(found) > 0 {
