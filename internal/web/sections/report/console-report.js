@@ -3,6 +3,7 @@
 // sent before the button that says so is pressed.
 import {make, press, heading} from "./console-places.js";
 
+const issues = "https://github.com/Zen1th53/marshal/issues/new";
 const web = address => /^https?:\/\//.test(address || "");
 
 function outside(label, address, cls) {
@@ -13,6 +14,27 @@ function fields(list) {
   const box = make("dl", "rp-fields");
   for (const f of list || []) if (f.value) box.append(make("dt", "", f.name), make("dd", "", f.value));
   return box;
+}
+
+// The report as plain text, to keep or to give to somebody.
+const written = report => (report.fields || []).filter(f => f.value).map(f => f.name + ": " + f.value).join("\n\n") + "\n";
+function keep(report) {
+  const address = URL.createObjectURL(new Blob([written(report)], {type: "text/plain"}));
+  const link = make("a", "", "", {href: address, download: "marshal-report.txt"});
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(address), 10000);
+}
+// GitHub shows the filled form; it is published only by a press there.
+function issue(report, words) {
+  const title = words.trim().split("\n")[0].slice(0, 100) || "A problem in Marshal";
+  let text = written(report), address;
+  do {
+    address = issues + "?" + new URLSearchParams({title, body: text});
+    text = text.slice(0, Math.floor(text.length * .8));
+  } while (address.length > 6000 && text);
+  return address;
 }
 
 // Each thing that is missing, with the one press that helps.
@@ -73,8 +95,8 @@ export function mountConsoleView(slot, board) {
   const root = make("div", "cv pl-root");
   slot.append(root);
   const head = heading(root, "Report a problem");
-  const version = make("section", "rp-part"), computer = make("section", "rp-part"), report = make("section", "rp-part");
-  root.append(version, computer, report);
+  const version = make("section", "rp-part"), computer = make("section", "rp-part"), report = make("section", "rp-part"), sent = make("section", "rp-part");
+  root.append(version, computer, report, sent);
   let state = null, offline = false, drawnTop = "", ready = null, outcome = null;
   const act = (b, action, more) => board.press(b, "install", action, more);
 
@@ -100,11 +122,14 @@ export function mountConsoleView(slot, board) {
       ready = null;
       paintReport();
     }), "cv-act first"));
+    const other = make("div", "ct-acts"), report = ready;
+    other.append(press("Save it as a file", () => keep(report), "cv-act quiet"), outside("Open an issue with it", issue(report, words.value), "cv-act quiet"));
+    below.append(other);
   }
 
   function paintTop() {
     const s = state || {}, can = s.can || {};
-    const key = JSON.stringify([s.version, s.update, s.looking, s.installing, s.line, s.checks, s.checking, can, offline]);
+    const key = JSON.stringify([s.version, s.update, s.looking, s.installing, s.line, s.checks, s.checking, can, offline, s.sent, s.sentTrouble]);
     if (key === drawnTop) return;
     drawnTop = key;
     version.replaceChildren();
@@ -148,10 +173,24 @@ export function mountConsoleView(slot, board) {
       report.append(none);
     }
     show.disabled = offline;
+    sent.replaceChildren();
+    if (s.sent?.length || s.sentTrouble) {
+      sent.append(make("h2", "", "What you sent"));
+      if (s.sentTrouble) sent.append(make("p", "rp-bad", s.sentTrouble));
+      for (const one of s.sent || []) {
+        const line = make("div", "rp-check"), said = make("div");
+        said.append(make("b", "", one.about || "A report"), make("p", "", [Date.parse(one.at) > 0 && new Date(one.at).toLocaleDateString(), one.state].filter(Boolean).join(" · ")));
+        line.append(said);
+        if (web(one.page)) line.append(outside("Follow it", one.page, "cv-act quiet"));
+        sent.append(line);
+      }
+    }
   }
 
   return {
     update(frame, view) { state = frame.places?.install; offline = !!view.offline; paintTop(); },
+    // Another part of the page tells what went wrong. What is written stays.
+    open(text) { if (text && !words.value.trim()) { words.value = text; words.oninput(); } words.focus(); },
     dispose() { root.remove(); }
   };
 }

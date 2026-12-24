@@ -259,6 +259,17 @@ function createConsoleThread() {
     }};
   }
 
+  // The way from what went wrong to a report of it.
+  function telling() {
+    const row = node("li", "ct-time ct-help");
+    const open = node("button", "ct-open");
+    let why = "";
+    open.type = "button";
+    open.addEventListener("click", event => { if (!(event?.detail > 1)) createConsoleThread.report?.(why); });
+    row.append(open);
+    return {row, text: () => open.textContent, render(text, state, grows, said) { label(open, text); why = said; }};
+  }
+
   // The line where another provider went on with the conversation.
   function divide() {
     const view = clock();
@@ -584,6 +595,10 @@ function createConsoleThread() {
         if (turn.button) {
           const key = JSON.stringify([turn.id, null, "help"]);
           next.set(key, {view: rows.get(key) || help(), kind: "time", text: turn.button.title, state: "", data: turn.button.address});
+        }
+        if (turn.state === "failed" && createConsoleThread.report) {
+          const key = JSON.stringify([turn.id, null, "report"]);
+          next.set(key, {view: rows.get(key) || telling(), kind: "time", text: "Report this", state: "", data: turn.failure || advice});
         }
         const local = timing(turn, snapshot.resync);
         const time = turnsUI ? turnsUI.footer(turn, local, snapshot.resync) : local;

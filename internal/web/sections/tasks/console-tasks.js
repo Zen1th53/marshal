@@ -179,7 +179,7 @@ export function mountConsoleView(slot, board) {
         why: q?.text || job.failure || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : ""), acts, link: web,
         live: running && [job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || steps.at(-1)?.title), span((at - Date.parse(job.started)) / 1000)],
         engine: job.engine, who: words(engineName(job.engine), modelName(job.model), levelName(job.effort)),
-        more: [todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + s.title))), steps.length && part("Steps", list("ct-steps", steps.map(s => (sign[s.state] || "") + s.title))), job.text && part("What it wrote", reading(job.text))].filter(Boolean)};
+        more: [todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + s.title))), steps.length && part("Steps", stepList(steps, sign)), job.text && part("What it wrote", reading(job.text))].filter(Boolean)};
     },
     run({run}) {
       const reviewing = (state.jobs || []).some(j => j.kind === "review" && j.run === run.id && j.state === "running");
@@ -203,6 +203,20 @@ export function mountConsoleView(slot, board) {
     }
   };
 
+  // What a command wrote stands folded under its step.
+  function stepList(steps, sign) {
+    const ul = make("ul", "ct-steps");
+    for (const s of steps) {
+      const li = make("li", "", (sign[s.state] || "") + s.title);
+      if (s.output) {
+        const more = make("details");
+        more.append(make("summary", "", "What it wrote"), make("pre", "", s.output));
+        li.append(more);
+      }
+      ul.append(li);
+    }
+    return ul;
+  }
   function list(cls, lines) {
     const ul = make("ul", cls);
     for (const line of lines) ul.append(make("li", "", line));

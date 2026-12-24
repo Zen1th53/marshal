@@ -507,6 +507,7 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	c.afterEnd(t, r)
 	c.mu.Unlock()
 	c.keepWaiting()
+	c.askProject()
 	c.changed()
 	if c.ended != nil {
 		c.ended()

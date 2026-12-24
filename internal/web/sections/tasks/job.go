@@ -10,7 +10,9 @@ import (
 const (
 	textShown  = 4000 // characters of what an engine writes, the last ones
 	stepsShown = 12
-	jobsKept   = 12
+
+	outputShown = 4000
+	jobsKept    = 12
 )
 
 // job is a plan, a build or a review while it runs, and its end.
@@ -96,6 +98,9 @@ func (j *job) step(a Activity) {
 			if a.Title == "" {
 				a.Title = s.Title
 			}
+			if a.Output == "" {
+				a.Output = s.Output
+			}
 			j.steps[i] = a
 			return
 		}
@@ -104,6 +109,14 @@ func (j *job) step(a Activity) {
 	if len(j.steps) > stepsShown {
 		j.steps = j.steps[len(j.steps)-stepsShown:]
 	}
+}
+
+// ending is the end of a command's output, as much as the page shows.
+func ending(text string) string {
+	if n := len(text) - outputShown; n > 0 {
+		text = strings.ToValidUTF8(text[n:], "")
+	}
+	return text
 }
 
 func (j *job) end(state string) {
@@ -126,7 +139,7 @@ func (j *job) draw() map[string]any {
 	}
 	steps := []map[string]any{}
 	for _, s := range j.steps {
-		steps = append(steps, map[string]any{"title": s.Title, "state": s.State})
+		steps = append(steps, map[string]any{"title": s.Title, "state": s.State, "output": ending(s.Output)})
 	}
 	out := map[string]any{
 		"id": j.id, "kind": j.kind, "title": j.title, "run": j.run, "task": j.task, "state": j.state,

@@ -91,6 +91,7 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
     title.title = name;
     const facts = [make("span", "", [engineName(entry.provider), when(entry.updatedAt)].filter(Boolean).join(" · "))];
     if (target === current) facts.push(make("span", "cc-talk-here", "Current"));
+    if (entry.pinned) facts.push(make("span", "", "Pinned"));
     if (entry.note) facts.push(make("span", "", entry.note));
     if (entry.excerpt) facts.push(make("span", "", entry.excerpt));
     box.append(words(title, ...facts));
@@ -103,6 +104,7 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
       open.className = "cc-talk-open";
       box.append(open);
     }
+    if (entry.pin) box.append(button(entry.pinned ? "Unpin" : "Pin", () => request({action: "pin", target, value: entry.pinned ? "off" : "on"})));
     if (!entry.readOnly) box.append(
       button("Rename", () => {
         const input = make("input", "cc-input");

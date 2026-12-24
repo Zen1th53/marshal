@@ -79,6 +79,7 @@ type (
 	CrashQuestion     = report.CrashQuestion
 	InstallChoice     = report.Choice
 	Outcome           = report.Outcome
+	SentReport        = report.Sent
 	LogsNeeds         = logs.Needs
 	LogLine           = logs.Line
 	LimitsNeeds       = limits.Needs

@@ -48,6 +48,8 @@ type Memory struct {
 type Candidate struct {
 	Memory
 	Choices []Choice `json:"choices"`
+	// Replaces is the kept memory whose place it takes; nil when there is none.
+	Replaces *Memory `json:"replaces"`
 }
 
 // Choice is one answer.

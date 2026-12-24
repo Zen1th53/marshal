@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -135,6 +136,11 @@ func (c *Chat) carryOut(part string, q request) reply {
 			return refused("A conversation needs a name.")
 		}
 		return failure(c.needs.Rename(c.keptID(q.Target), strings.TrimSpace(q.Text)))
+	case "conversation pin":
+		if c.needs.Pin == nil {
+			return refused("This is not offered here.")
+		}
+		return failure(c.needs.Pin(c.keptID(q.Target), q.Value == "on"))
 	case "conversation delete":
 		return c.remove(c.keptID(q.Target))
 	}
@@ -146,14 +152,10 @@ func (c *Chat) carryOut(part string, q request) reply {
 		return c.earlier(t, q.Turn)
 	case "provider here":
 		c.look()
-		if project, err := c.needs.Project(); err == nil {
-			c.mu.Lock()
-			c.project = project
-			c.mu.Unlock()
-		}
+		c.askProject()
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		return reply{Status: "done", Place: map[string]any{"folder": c.project.Folder}}
+		return reply{Status: "done", Place: map[string]any{"folder": c.project.Folder, "branch": c.project.Branch}}
 	case "provider unpoint":
 		c.About("", "")
 		return done()
@@ -189,6 +191,16 @@ func (c *Chat) carryOut(part string, q request) reply {
 		return c.pickEffort(t, q.Value)
 	}
 	return refused("This is not offered here.")
+}
+
+// askProject reads what is known of the project once more. It asks outside, so it
+// is called without mu.
+func (c *Chat) askProject() {
+	if project, err := c.needs.Project(); err == nil {
+		c.mu.Lock()
+		c.project = project
+		c.mu.Unlock()
+	}
 }
 
 func failure(err error) reply {
@@ -239,10 +251,24 @@ func (c *Chat) list(find string) reply {
 	if err != nil {
 		return refused(err.Error())
 	}
+	if c.needs.Pin != nil {
+		slices.SortStableFunc(all, func(a, b Summary) int {
+			switch {
+			case a.Pinned == b.Pinned:
+				return 0
+			case a.Pinned:
+				return -1
+			}
+			return 1
+		})
+	}
 	for _, s := range all {
 		r := row(s.ID, s.Title, s.Note, s.ReadOnly)
 		if !s.Last.IsZero() {
 			r["updatedAt"] = s.Last.Format(time.RFC3339)
+		}
+		if c.needs.Pin != nil && !s.ReadOnly {
+			r["pin"], r["pinned"] = true, s.Pinned
 		}
 	}
 	return reply{Status: "done", Sessions: rows}

@@ -142,7 +142,11 @@ type Event struct {
 }
 
 // Activity is one use of a tool. State is "started", "done" or "failed".
-type Activity struct{ ID, Title, State string }
+type Activity struct {
+	ID, Title, State string
+	// Output is what a command has written until now, or the end of it.
+	Output string
+}
 
 // Question is answered with one press.
 type Question struct {

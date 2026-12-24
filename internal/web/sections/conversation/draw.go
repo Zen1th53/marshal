@@ -97,6 +97,9 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	if t.size > 0 {
 		status["contextPct"] = percent(t.used, t.size)
 	}
+	if p := c.project; p.Branch != "" {
+		status["repository"] = fields{"path": p.Folder, "branch": p.Branch, "dirty": p.Dirty, "added": p.Added, "removed": p.Removed, "pullRequest": p.PullRequest}
+	}
 	if last := t.last(); last != nil && !last.started.IsZero() {
 		turn := fields{"startedAt": stamp(last.started)}
 		if r == nil && !last.finished.IsZero() {
@@ -262,6 +265,7 @@ func drawTurns(turns []*turn) []map[string]any {
 		}
 		if r.state == "failed" || r.failure != "" {
 			t["advice"] = r.advice()
+			t["failure"] = r.failure
 			if r.button.Title != "" {
 				t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
 			}

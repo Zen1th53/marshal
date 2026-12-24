@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,6 +75,9 @@ func Start(port int, site Site) (*Server, error) {
 	}
 	if ln == nil {
 		ln, err = listen(port)
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return nil, errors.New("the Web page could not start, because this place does not let programs open a page on this computer. Start Marshal in an ordinary terminal window")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("the Web page could not start: %w", err)

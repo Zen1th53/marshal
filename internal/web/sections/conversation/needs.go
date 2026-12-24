@@ -30,7 +30,8 @@ type Needs struct {
 
 	// Engines lists the engines that can lead a conversation, with their models.
 	Engines func(context.Context) ([]Engine, error)
-	// Project tells what the frame shows of the open project.
+	// Project tells what the frame shows of the open project. It is asked again
+	// after every reply.
 	Project func() (Project, error)
 
 	// Start tells what a new conversation starts with. An empty value leaves it
@@ -70,6 +71,9 @@ type Needs struct {
 	// Nil: they are gone when Marshal closes.
 	KeptWaiting func() ([]byte, error)
 	KeepWaiting func([]byte) error
+	// Pin keeps a conversation at the top of the list, or no longer. Nil: it is not
+	// offered.
+	Pin func(conversation string, on bool) error
 }
 
 // Message is what the user says to the Marshal.
@@ -207,6 +211,7 @@ type Summary struct {
 	Note  string // a word beside the title, such as "earlier version"
 	// ReadOnly: it cannot be renamed or deleted, so neither is offered.
 	ReadOnly bool
+	Pinned   bool // the user keeps it at the top of the list
 }
 
 // Found is one conversation a searched text stands in.
@@ -299,4 +304,11 @@ type Effort struct {
 type Project struct {
 	Name   string
 	Folder string
+	// What stands in the folder, when that is known: the branch, how many files are
+	// changed, the lines added and removed, and the number of its pull request.
+	Branch      string
+	Dirty       int
+	Added       int
+	Removed     int
+	PullRequest int
 }

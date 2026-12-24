@@ -811,6 +811,68 @@
     }, true);
   }
 
+  // What this browser remembers for itself: whether the empty page has dots, and
+  // the newer version that was already told.
+  function ownChoice(name, set) {
+    try {
+      if (set !== undefined) localStorage.setItem("marshal-board-" + name, set);
+      return localStorage.getItem("marshal-board-" + name) || "";
+    } catch (e) { return ""; }
+  }
+  var emptyPage = false;
+  function drawDots(empty) {
+    emptyPage = empty;
+    show("console-dots", empty && ownChoice("dots") !== "off");
+  }
+  function menuButton(menu, text, run) {
+    var item = el("button", "", text);
+    item.type = "button";
+    item.onclick = run;
+    menu.appendChild(item);
+    return item;
+  }
+  function setupOwnPage(menu) {
+    $("console-skip").onclick = function (event) {
+      event.preventDefault();
+      var own = [$("console-section"), $("console-health"), $("console-logs"), $("console-map")].find(function (n) { return !n.hidden; });
+      var head = own && own.querySelector("h1, h2, button");
+      if (!head) return focusConsoleHeading();
+      if (head.localName !== "button") head.setAttribute("tabindex", "-1");
+      head.focus();
+    };
+    if (!menu.appendChild) return;
+    var dots = menuButton(menu, "Dots on the empty page", function () {
+      ownChoice("dots", ownChoice("dots") === "off" ? "on" : "off");
+      dots.setAttribute("aria-checked", String(ownChoice("dots") !== "off"));
+      drawDots(emptyPage);
+    });
+    dots.setAttribute("role", "switch");
+    dots.setAttribute("aria-checked", String(ownChoice("dots") !== "off"));
+    // A link opens Marshal once. Another browser needs its own.
+    menuButton(menu, "Link for another browser", function () {
+      problemPost("/api/link", {}).then(function (r) {
+        if (!r.ok || !r.d.link) return feedback("bad", r.d?.text || "Marshal is not answering.");
+        var says = " It opens Marshal once in another browser of this computer, within five minutes.";
+        return Promise.resolve().then(function () { return navigator.clipboard.writeText(r.d.link); })
+          .then(function () { feedback("ok", "The link is copied." + says); }, function () { feedback("ok", r.d.link + says); });
+      }, function () { feedback("bad", "Marshal is not answering."); });
+    });
+    var docs = link("https://marshal.blackhat.uz/docs/", "Documentation");
+    docs.target = "_blank";
+    docs.rel = "noopener noreferrer";
+    menu.appendChild(docs);
+  }
+  // One line when a newer Marshal is there, until it is closed.
+  function updateNews(f) {
+    var box = $("console-news"), next = f && f.places && f.places.install && f.places.install.update;
+    var on = !!next && next.newer && !!next.version && ownChoice("news") !== next.version;
+    box.hidden = !on;
+    if (!on) return;
+    box.querySelector("span").textContent = "Marshal " + next.version + " is there.";
+    $("console-news-open").onclick = function () { goSection("report"); };
+    box.querySelector("[aria-label='Dismiss update']").onclick = function () { ownChoice("news", next.version); box.hidden = true; };
+  }
+
   function setupConsoleMenu() {
     setupConsoleHints();
     var menu = $("console-menu"), look = $("console-look");
@@ -819,6 +881,7 @@
       look.hidden = false;
       look.onclick = function () { consoleTheme.set(document.documentElement.dataset.theme === "light" ? "dark" : "light"); };
     }
+    setupOwnPage(menu);
     if (consoleTheme && menu.appendChild) {
       var theme = el("button", "", "Theme");
       theme.type = "button";
@@ -988,6 +1051,8 @@
       createConsoleThread.readOutput = (block, turn) =>
         readConsoleToolOutput(evGet, frame?.conversation?.id, block, turn);
       createConsoleThread.now = boardNow;
+      // What went wrong is written into the report. Nothing is sent by this.
+      createConsoleThread.report = frame?.places?.install?.can?.report ? function (why) { goSection("report", "The reply ended early: " + why); } : null;
       conversation = mountConsoleConversation($("console-thread"), dock, {
         composer: withFunctions ? consoleFunctionsHook(slot) : null,
         composerCapabilities, newWorkRequest, commandCapability, refresh,
@@ -1741,6 +1806,7 @@
     updateFirst(f);
     updateAbout(f);
     updateWaits(f);
+    updateNews(f);
     followLook(f);
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);
@@ -1753,6 +1819,7 @@
     var starting = !choosing && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       consoleViewNow() === "chat";
     consoleStart(starting, f);
+    drawDots(starting);
     consoleSteps(calm, starting || !!choosing);
     var why = choosing || !f || !offline.hidden ? "" : consoleWhy(f);
     setText("console-why", why);

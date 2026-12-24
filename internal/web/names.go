@@ -67,6 +67,7 @@ type (
 	CrashQuestion     = sections.CrashQuestion
 	InstallChoice     = sections.InstallChoice
 	Outcome           = sections.Outcome
+	SentReport        = sections.SentReport
 	LogsNeeds         = sections.LogsNeeds
 	LogLine           = sections.LogLine
 	LimitsNeeds       = sections.LimitsNeeds
