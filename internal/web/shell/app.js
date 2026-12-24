@@ -1054,9 +1054,6 @@
           host: architectureModules[4] && (() => switchView("host"))
         }
       });
-      function active(button) {
-        return instance === consoleArchitecture && architectureOpen && !architectureOffline && map.contains(button);
-      }
       function switchView(current) {
         if (instance !== consoleArchitecture || architectureOffline) return;
         rememberConsoleView(current);

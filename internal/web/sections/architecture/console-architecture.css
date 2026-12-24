@@ -490,3 +490,14 @@
   background:var(--panel-2); border:0;
 }
 #console-shell .ch-view button { border:0; }
+
+/* A named area: a quiet frame under its parts. */
+#console-shell .ca-group { cursor:pointer; }
+#console-shell .ca-group rect { fill:color-mix(in oklab,var(--accent) 4%,transparent); stroke:var(--line); stroke-width:1.5; vector-effect:non-scaling-stroke; }
+#console-shell .ca-group text { fill:var(--muted); font:500 14px/1 var(--sans); }
+#console-shell .ca-group:is(:hover,:focus-visible) rect { stroke:var(--accent); }
+#console-shell .ca-canvas:not([data-layers~="areas"]) .ca-group { display:none; }
+/* Lines of the code beside the map. */
+#console-shell .ca-code-lines { max-height:46vh; margin:8px 0; padding:12px; overflow:auto; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--panel-2); font:12px/1.6 var(--mono); white-space:pre; }
+#console-shell .ca-empty .ca-band { margin-top:14px; }
+#console-shell .ca-band a { color:var(--accent); }

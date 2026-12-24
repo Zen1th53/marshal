@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -171,5 +172,90 @@ func TestReportPage(t *testing.T) {
 	if got := b.says(`over.textContent`); got != "" {
 		t.Errorf("something stands over a conversation that is ready: %s", got)
 	}
+	b.calm()
+}
+
+// pressMap draws the map that Marshal gives and presses what stands on it.
+func pressMap(t *testing.T, m fields) {
+	b := newBrowser(t)
+	b.module("component", "console-architecture.js")
+	b.module("adapter", "console-architecture-adapter.js")
+	data, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.run(`globalThis.snapshot = ` + string(data) + `; globalThis.code = 204; globalThis.sent = []; globalThis.asked = []; globalThis.reply = {status: "done"}; globalThis.gone = [];
+	  globalThis.nav = document.createElement("div"); globalThis.slot = document.createElement("div"); document.body.append(nav, slot);
+	  globalThis.found = {};
+	  globalThis.map = adapter.mountConsoleArchitecture({nav, map: slot}, component, {feedback: (kind, text) => gone.push(text), open: {chat: () => gone.push("chat"), architecture() {}},
+	    get: async path => { asked.push(path); return path === "/api/architecture" ? {ok: code === 200, code, d: code === 200 ? snapshot : {}} : {ok: true, code: 200, d: found}; },
+	    press: async (b, action, fields) => { sent.push(JSON.stringify([action, fields || {}])); return reply; }});
+	  globalThis.version = 0;
+	  globalThis.show = (place, again = true) => map.update({settingsActions: {projectId: "/p"}, places: {map: place && {version: again ? ++version : version, trouble: "", busy: "", indexed: true, can: {}, ...place}}}, {current: "architecture"});
+	  globalThis.all = {index: true, create: true, accept: true, point: true, conform: true, find: true, uses: true, search: true, related: true, overview: true, lines: true};
+	  show(null)`)
+	b.says(`slot.textContent`, "No architecture here yet")
+	b.run(`show({ready: true, state: "none", indexed: false, can: all, index: {text: "Reading the code", done: 3, total: 9}})`)
+	b.says(`slot.textContent`, "First the code is read", "3 of 9")
+	b.run(`press(slot, "Read the code")`)
+	b.last(`"index"`)
+	b.run(`show({ready: true, state: "none", can: all})`)
+	b.run(`press(slot, "Draw it from the code")`)
+	b.last(`"create",{"words":""}`)
+	b.run(`show({ready: true, state: "none", can: all, drawing: {state: "running", progress: "Naming the parts", steps: [{title: "Read main.go", state: "done"}], question: {id: "q1", text: "May it read more?", choices: [{id: "yes", label: "Yes"}]}}})`)
+	b.says(`slot.textContent`, "Naming the parts", "Read main.go", "May it read more?")
+	b.run(`press(slot, "Yes")`)
+	b.last(`"answer"`, `"question":"q1"`, `"choice":"yes"`)
+	b.run(`press(slot, "Stop drawing")`)
+	b.last(`"stop"`)
+	b.run(`show({ready: true, state: "none", can: all, drawing: {state: "failed", failure: "The sign-in ended.", steps: []}})`)
+	b.says(`slot.textContent`, "The sign-in ended.")
+
+	b.run(`code = 200; globalThis.there = {ready: true, state: "map", can: all}; show(there)`)
+	b.says(`slot.textContent`, "Draft of revision 1 waits for you", "Shop", "Store", "Back")
+	b.run(`press(slot, "Accept revision 1")`)
+	b.last(`"accept",{"revision":1,"digest":"one"}`)
+	b.run(`press(slot, "Say what should be different"); const words = slot.querySelector("textarea"); words.value = "Fewer parts"; words.oninput(); press(slot, "Draw it anew")`)
+	b.last(`"create",{"words":"Fewer parts"}`)
+
+	// A part, a line and an area go to the chat as exact ids of this revision.
+	b.run(`press(slot, "Select Store"); press(slot, "Ask the Marshal about this: Store")`)
+	b.last(`"point"`, `"kind":"part"`, `"id":"store"`, `"name":"Store"`, `"revision":1`, `"digest":"one"`)
+	b.says(`gone.at(-1)`, "chat")
+	b.run(`press(slot, "Close details"); slot.querySelectorAll(".ca-edge").find(e => e.getAttribute("aria-label") === "Shop to Store").onclick(); press(slot, "Ask the Marshal about this: Shop → Store")`)
+	b.last(`"kind":"line"`, `"id":"l1"`)
+	b.run(`press(slot, "Close details"); slot.querySelector(".ca-group").onclick(); press(slot, "Ask the Marshal about this: Back")`)
+	b.last(`"kind":"area"`, `"id":"a"`, `"parts":["store"]`)
+	b.run(`press(slot, "Close details"); slot.querySelectorAll(".ca-node").find(e => e.getAttribute("aria-label") === "Store").onclick({shiftKey: true}); slot.querySelectorAll(".ca-node").find(e => e.getAttribute("aria-label") === "Shop").onclick({shiftKey: true}); slot.querySelector(".ca-ask").click()`)
+	b.last(`"kind":"area"`, `"parts":["store","shop"]`, `"lines":["l1"]`)
+
+	// The marks, the parts inside a part, the code, and the look at what was before.
+	b.run(`press(slot, "Show areas"); slot.querySelector(".ca-canvas").getAttribute("data-layers")`)
+	if got := b.says(`slot.querySelector(".ca-canvas").getAttribute("data-layers")`); strings.Contains(got, "areas") {
+		t.Errorf("the areas are still shown: %s", got)
+	}
+	b.run(`press(slot, "Close details"); slot.querySelectorAll(".ca-node").find(e => e.getAttribute("aria-label") === "Shop").onclick()`)
+	b.says(`slot.textContent`, "Price")
+	b.run(`found = {status: "done", answer: {places: [{file: "a.go", from: 3, to: 5, name: "Buy", kind: "function", text: "func Buy()"}], total: 40, next: 20, note: ""}};
+	  press(slot, "Look in the code"); const box = slot.querySelector('[aria-label="What to look for"]'); box.value = "Buy"; box.oninput(); press(slot, "Look")`)
+	b.says(`asked.at(-1)`, "what=find", "text=Buy")
+	b.says(`slot.textContent`, "a.go:3")
+	b.run(`press(slot, "More")`)
+	b.says(`asked.at(-1)`, "offset=20")
+	b.run(`found = {status: "done", place: {file: "a.go", from: 3, to: 5, text: "func Buy() {}"}}; press(slot, "Buy")`)
+	b.says(`asked.at(-1)`, "what=lines", "from=3")
+	b.says(`slot.textContent`, "func Buy() {}")
+	b.run(`snapshot = {...snapshot, accepted: true, proposal: undefined, revisions: [{number: 1, made: "2026-01-02T09:00:00Z", why: "The first map", accepted: true, parts: 2, lines: 1}],
+	  conform: {matches: 4, differences: 1, unknown: 0}, findings: {price: [{id: "d1", title: "Its file is gone.", severity: "warning", status: "open", evidence: "price.go"}]}}; show(there)`)
+	b.says(`slot.textContent`, "Revision 1 is accepted", "4 connections are as drawn, 1 difference")
+	b.run(`press(slot, "Earlier revisions")`)
+	b.says(`slot.textContent`, "The first map")
+	b.run(`press(slot, "Compare with the code")`)
+	b.last(`"conform"`)
+
+	// A press on a map that has changed meanwhile says so and reads it again.
+	b.run(`press(slot, "All parts"); reply = {status: "refused", state: "changed", text: "The map has changed."}; press(slot, "Select Store"); press(slot, "Ask the Marshal about this: Store")`)
+	b.says(`gone.at(-1) + asked.at(-1)`, "The map has changed.", "/api/architecture")
+	b.run(`map.deepLink("#arch-price"); map.dispose()`)
 	b.calm()
 }

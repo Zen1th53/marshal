@@ -1,42 +1,7 @@
-// Binds the Console's Advanced navigation and architecture view to the Board
-// frame and to the page's existing controller. The page keeps routes, the
-// live review (including its private handoff), confirmations and receipts;
-// this module only reads the authenticated architecture endpoint through the
-// page's own reader and calls the page's own preview flow. Beside that it does
-// three things: it puts a chosen place into the message box, passes the page's
-// keys to the map, and keeps which marks are shown.
-
-// The Advanced views, in their approved order. Security is not one of them.
+// Binds the map to the page: it reads the map when its version has changed,
+// carries each press to Marshal, and hands on the page's keys. Every press is
+// one request and one answer.
 export const ADVANCED_VIEWS = Object.freeze(["chat", "architecture", "logs", "tasks", "reviews", "limits", "host", "settings"]);
-
-// The disabled Security entry, for a shell that draws its own view row
-// instead of mounting the navigation below (which already shows it). It has
-// no identifier, address or action on purpose: nothing may turn it into a
-// route, a button or a shortcut.
-export const SECURITY_PLACEHOLDER = Object.freeze({
-  label: "Security", badge: "soon", disabled: true, role: "note",
-  ariaLabel: "Security, unavailable, soon"
-});
-
-// The saved Advanced switch from the owner's Console preference. A missing
-// preference means Advanced is off.
-export function advancedPreference(frame) {
-  return frame?.settingsActions?.console?.preference?.advanced === true;
-}
-
-const notices = {
-  loading: "Reading architecture…",
-  expired: "This page is signed out.",
-  failed: "Could not load the architecture.",
-  none: "No project-wide architecture contract has been accepted yet.",
-  unavailable: "The accepted diagram is unavailable.",
-  missing: "This component is not in the diagram shown here.",
-  acceptedMap: "Use Show the accepted architecture map above to view the accepted revision."
-};
-
-const shownOps = ["architecture/note.add", "architecture/finding.status", "team/architecture.open", "team/architecture.sync", "run/architecture.comment", "manual/architecture"];
-const capabilities = frame => frame?.settingsActions?.capabilities || [];
-const acceptedCapability = frame => capabilities(frame).find(c => c.target?.kind === "team" && c.op === "team/architecture.open");
 
 // Which marks the map shows, kept in this browser. It is only how the page looks.
 function keptLayers() {
@@ -46,397 +11,169 @@ function keepLayers(layers) {
   try { localStorage.setItem("marshal-board-architecture-layers", JSON.stringify(layers)); } catch (_) { /* It holds for this page. */ }
 }
 
-const shownRevision = snapshot => snapshot?.selected ? snapshot.selected.kind + ":" + snapshot.selected.revision : "";
-
-// What the architecture view shows from a frame. Tokens are left out: the
-// page resolves them from its live frame when it sends.
-function viewDigest(frame) {
-  const caps = capabilities(frame)
-    .filter(c => shownOps.includes(c.op))
-    .map(c => [c.op, c.target?.kind, c.target?.id, c.revision, c.attemptId || ""]);
-  return JSON.stringify([caps, !!frame?.review, !!frame?.review?.readOnly, frame?.architecture || null, draftingNote(frame),
-    draftingNote(frame) && (frame.steps?.items || []).slice(0, 4).map(s => s.text)]);
-}
-
-// What the Marshal says while it draws a revision, or "".
-function draftingNote(frame) {
-  const stage = (frame?.plan?.stages || []).find(s => s.name === "arch");
-  return stage?.state === "current" && !frame.decision && !frame.review && /^(Drafting|Applying the Accept for) revision \d+/.test(stage.note || "") ? stage.note : "";
-}
+const lookups = ["find", "uses", "search", "related", "overview", "lines"];
 
 // slots: {nav, map} elements reserved by the shell.
 // component: the module exports {advancedNavigation, architecture}.
-// controller: the page's existing functions:
-//   get(path)                              authenticated reader resolving to {ok, code, d}
-//   open: {chat, architecture, ...}        supported view openers, zero arguments
-//   newSettingRequest(capability, value)   a fresh request body for a capability
-//   previewSetting(body, trigger, onApplied) the confirmation flow; onApplied runs once after the applied receipt
-//   openAccepted(capability, button)       optional: the accepted read-only map flow
-//   newWorkRequest(capability, payload)    optional: a fresh request bound to a run
-//   sendNow(body, button, onApplied)       optional: one press, previewed and sent at once
-//   reviewAct(path, body)                  optional: one operation on the open review, resolving like get
-//   review: {accept(event), unblock(event)} optional: the open review's Accept and its way out
+// controller: {get(path), press(button, action, fields), feedback(kind, text),
+//   open: {chat, architecture, ...}}
 export function mountConsoleArchitecture(slots, component, controller) {
   const open = Object.create(null);
-  for (const id of ADVANCED_VIEWS) {
-    if (typeof controller.open?.[id] === "function") open[id] = () => controller.open[id]();
-  }
-  const takeWords = open.chat;
-  const dock = () => slots.map.ownerDocument.getElementById?.("console-composer");
-  const nav = component.advancedNavigation(slots.nav, open);
-  const reviewHost = slots.map.ownerDocument.createElement("div");
-  const notice = slots.map.ownerDocument.createElement("p");
+  for (const id of ADVANCED_VIEWS) if (typeof controller.open?.[id] === "function") open[id] = () => controller.open[id]();
+  const page = slots.map.ownerDocument, nav = component.advancedNavigation(slots.nav, open), reviewHost = page.createElement("div");
+  const notice = page.createElement("p");
   notice.setAttribute("role", "status");
   notice.hidden = true;
 
-  // The open review, and what its page says of its Accept where the Board
-  // does not pass the review on.
-  let desk = null, deskVersion = 0, draftDigest = "", accept = null, phase = "loading";
-  let map, frame = null, snapshot = null, snapshotVersion = 0, selected = "", pending = null;
-  let compareRef = "", compareSnapshot = null, compareVersion = 0, comparePhase = "", compareSequence = 0;
-  let sequence = 0, disposed = false, visible = false, stale = false, refreshing = false;
-  // Whether the page's own row of controls stands over the open review.
-  let bar = false;
-  let navKey = null, renderKey = null, project, acceptedKey, acceptedSeen, noteRevision, returnFocus = null;
+  let map, frame = null, state = {}, offline = false, visible = false, disposed = false;
+  let snapshot = null, count = 0, phase = "loading", read = -1, sequence = 0, refreshing = false;
+  let project, navKey = null, renderKey = null, pending = null, returnFocus = null, offered = "";
 
-  // One component instance per project: drafts are keyed by durable element
-  // IDs, which can repeat across projects.
-  function remount() {
-    map?.dispose?.();
-    desk?.dispose();
-    draftDigest = "";
-    desk = component.openReviewDesk?.({ get: controller.get, post: controller.reviewAct, changed: reviewChanged }) || null;
-    const root = slots.map.ownerDocument.createElement("div");
-    const instance = component.architecture(root, actions(() => map === instance));
-    map = instance;
-    map.reviewHost.append(reviewHost);
-    slots.map.replaceChildren(root, notice);
-    renderKey = null;
-  }
+  const press = (button, action, fields) => controller.press(button, action, fields).then(d => {
+    // The map on screen is not the one that Marshal has: show the new one first.
+    if (d?.state === "changed") {
+      controller.feedback("bad", d.text || "The map has changed meanwhile. Look at it again.");
+      load(true);
+      return null;
+    }
+    return d;
+  });
 
-  function actions(current) {
-    const out = {
-      layers: keptLayers(),
-      keepLayers,
-      revision(value) {
-        if (!current()) return;
-        selected = value || "";
-        compareSequence++;
-        compareRef = "";
-        compareSnapshot = null;
-        comparePhase = "";
-        load();
-      },
-      compare(value) {
-        if (!current()) return;
-        const next = value || "";
-        const request = ++compareSequence;
-        if (!next) {
-          compareRef = "";
-          compareSnapshot = null;
-          comparePhase = "";
-          renderKey = null;
-          render();
-          return;
-        }
-        compareRef = next;
-        compareSnapshot = null;
-        comparePhase = "loading";
-        renderKey = null;
-        render();
-        const [kind, rev] = next.split(":");
-        const query = "?kind=" + encodeURIComponent(kind || "") + "&revision=" + encodeURIComponent(rev || "");
-        controller.get("/api/architecture" + query).then(r => {
-          if (request !== compareSequence || disposed) return;
-          if (!r.ok || typeof r.d?.notice !== "string") {
-            compareSnapshot = null;
-            comparePhase = "failed";
-          } else {
-            compareSnapshot = r.d;
-            comparePhase = "";
-            compareVersion++;
-          }
-          renderKey = null;
-          render();
-        }, () => {
-          if (request !== compareSequence || disposed) return;
-          compareSnapshot = null;
-          comparePhase = "failed";
-          renderKey = null;
-          render();
-        });
-      },
-      previewNote(capability, text, button) {
-        if (!current()) return;
-        const body = controller.newSettingRequest(capability, "");
-        body.payload = { text };
-        controller.previewSetting(body, button, () => {
-          if (!current() || disposed) return;
-          // Text typed while the note was being saved is a new draft.
-          map.clearDraft(capability.target.id, text);
-          reload();
-        });
-      }
-    };
-    out.reload = () => current() && load(true);
-    if (takeWords) out.ask = place => current() && ask(place);
-    const now = (body, button, applied) => controller.sendNow(body, button, () => { if (current() && !disposed) applied?.(); });
-    if (controller.sendNow && controller.newWorkRequest) {
-      out.comment = (capability, text, button) => current() && now(controller.newWorkRequest(capability, { text }), button, () => map.returned());
-      out.sync = (capability, value, button) => current() && now(controller.newWorkRequest(capability, { value }), button, reload);
-      out.draft = (capability, button) => current() && now(controller.newWorkRequest(capability, {}), button, reload);
-      out.finding = (capability, value, text, button) => {
-        if (!current()) return;
-        const body = controller.newSettingRequest(capability, "");
-        body.payload = { value, text };
-        now(body, button, reload);
-      };
+  // What the map can be asked for now. A thing that is not offered has no button.
+  function actions() {
+    const can = state.can || {}, out = {layers: keptLayers(), keepLayers, reload: () => { press(null, "reload"); load(true); }};
+    if (can.point) out.ask = (place, button) => press(button, "point", {...place, revision: snapshot.revision, digest: snapshot.digest}).then(d => {
+      if (!d || disposed) return;
+      if (d.gone?.length) controller.feedback("bad", d.gone.length === 1 ? "One file of this place is not there any more." : d.gone.length + " files of this place are not there any more.");
+      map.leave?.();
+      open.chat?.();
+    });
+    if (can.accept) out.accept = event => press(event.currentTarget, "accept", {revision: snapshot.revision, digest: snapshot.digest});
+    if (can.create) {
+      out.draft = button => press(button, "create", {words: ""});
+      out.comment = (words, button) => press(button, "create", {words}).then(d => { if (d && !disposed) map.returned(); });
+      out.stop = button => press(button, "stop");
+      out.answer = (question, choice, button) => press(button, "answer", {question, choice});
     }
-    if (controller.review) {
-      out.accept = event => current() && controller.review.accept(event);
-      out.unblock = event => current() && controller.review.unblock(event);
-    }
-    out.review = (what, value) => {
-      if (!current()) return;
-      if (what === "bar") bar = value;
-      tellReview(what, value);
-    };
-    if (typeof controller.openAccepted === "function") {
-      out.openAccepted = (capability, button) => current() && controller.openAccepted(capability, button);
-    }
+    if (can.index) out.index = button => press(button, "index");
+    if (can.conform) out.conform = button => press(button, "conform");
+    if (lookups.some(id => id !== "lines" && can[id])) out.look = fields => controller.get("/api/places/map?" + new URLSearchParams(fields)).then(r => r.ok ? r.d : {text: r.d?.text});
     return out;
   }
-
-  // Whether the page can take words for the Marshal now: the message box says it.
-  function takesWords() {
-    return !!takeWords && !!frame?.act && dock()?.getAttribute("data-takes-draft") === "true";
-  }
-  // Puts a place of the map into the message box and goes there. The owner adds
-  // the words and sends it. text is the whole of it, label its short name.
-  function ask({label, text}) {
-    const box = dock();
-    if (!takesWords()) return;
-    map.leave?.();
-    // The box is hidden under this view. Opening the conversation can end this
-    // instance, so nothing of it is used from here on.
-    takeWords();
-    if (box.hidden) return;
-    box.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text, label: "Architecture: " + label}}));
-  }
-
-  // The review's drawing listens to the page that shows it, never to Accept.
-  function tellReview(what, value) {
-    const view = reviewHost.querySelector?.("iframe");
-    if (view?.reviewOrigin) view.contentWindow?.postMessage({ type: "marshal-board-review-do", do: what, value }, view.reviewOrigin);
-  }
-
-  function labelled(name) {
-    return Array.from(slots.map.querySelectorAll("[aria-label]")).find(n => n.getAttribute("aria-label") === name);
+  function remount() {
+    if (map) map.dispose();
+    const root = page.createElement("div");
+    map = component.architecture(root, actions());
+    slots.map.replaceChildren(root, notice);
+    renderKey = null;
   }
 
   function say(text) {
     notice.textContent = text;
     notice.hidden = !text;
   }
-
-  // A link can name a component of another revision or one that was removed.
   function choose(anchor) {
     const found = map.select(anchor);
-    say(found ? "" : notices.missing);
+    say(found ? "" : "This place is not on the map any more.");
     return found;
   }
 
-  // The review told something new: an answer, a builder, another draft.
-  function reviewChanged() {
-    deskVersion++;
-    const digest = desk.state ? desk.state.revision + ":" + desk.state.digest : "";
-    if (digest) draftDigest = digest;
-    if (desk.draft && !snapshot || desk.draft && !desk.readOnly) say("");
+  function load(explicit = false) {
+    const request = ++sequence;
+    read = state.version ?? 0;
+    if (explicit && snapshot) { refreshing = true; render(); }
+    controller.get("/api/architecture").then(r => {
+      if (request !== sequence || disposed) return;
+      refreshing = false;
+      if (r.code === 401) return fail("expired");
+      if (r.code === 204) show(null);
+      else if (r.ok && r.d?.layouts) show(r.d);
+      else fail("failed");
+    }, () => { if (request === sequence && !disposed) { refreshing = false; fail("failed"); } });
+  }
+  function fail(why) {
+    phase = why;
+    // It is asked for again when the map changes, or with Try again.
+    if (snapshot) say(why === "expired" ? "This page is signed out." : "The map could not be read again. This is the last one that was.");
     render();
+  }
+  // An equal reply is not drawn again: the camera and the focus stay.
+  function show(next) {
+    say("");
+    phase = "";
+    if (JSON.stringify(next) !== JSON.stringify(snapshot)) { snapshot = next; count++; }
+    render();
+    if (pending !== null && snapshot && visible) {
+      const anchor = pending;
+      pending = null;
+      choose(anchor);
+    }
   }
 
   function render() {
-    if (!visible) return;
-    const key = [viewDigest(frame), snapshotVersion, deskVersion, desk?.key, phase, refreshing, compareRef, comparePhase, compareVersion, JSON.stringify(accept), takesWords()].join("|");
+    if (!visible || !frame) return;
+    const job = state.drawing || null, running = job?.state === "running";
+    const now = !state.ready ? "missing" : running ? "drawing" : offline && !snapshot ? "offline" : phase || (state.state === "loading" ? "loading" : state.state === "failed" ? "failed" : "");
+    const live = {
+      phase: now, job, index: state.index || null, indexed: state.indexed, busy: state.busy, trouble: state.trouble,
+      looks: state.can || {}, refreshing, canAsk: !offline && !!state.can?.point && !!snapshot, compare: null, review: null, desk: null,
+      accept: snapshot ? {revision: snapshot.revision, accepted: !!snapshot.accepted, pending: state.busy === "accept", blocked: false, reason: ""} : null
+    };
+    const key = JSON.stringify([count, live, offline]);
     if (key === renderKey) return;
     renderKey = key;
-    // A draft that waits is what the owner came for. A revision picked in the
-    // history is shown instead of it.
-    const drawing = draftingNote(frame);
-    const draft = desk && !desk.readOnly ? desk.snapshot : null;
-    // The accepted map of a review stands in where there is no other.
-    const shown = draft && !snapshot?.selected ? draft : drawing && !snapshot?.selected ? null : snapshot || desk?.snapshot || null;
-    const compare = compareRef ? { ref: compareRef, phase: comparePhase, snapshot: compareSnapshot } : null;
-    map.update(frame, shown, { phase: drawing ? "drawing" : phase, note: drawing, accept, reviewOnly: !!desk?.bare && !desk.readOnly,
-      refreshing, compare, canAsk: takesWords(), review: draft && { state: desk.state, rules: desk.rules }, desk });
-  }
-
-  // Follows the review that is open. Where only its page speaks of its Accept,
-  // it is read again when that Accept is of another draft.
-  function readDraft() {
-    if (!desk) return;
-    const digest = desk.key && accept ? accept.version + ":" + accept.digest : "";
-    desk.follow(frame.review || null, visible);
-    if (digest && draftDigest && digest !== draftDigest && !desk.door && frame.review?.key === desk.key) {
-      draftDigest = digest;
-      desk.tick();
+    let shown = snapshot;
+    if (snapshot?.conform) {
+      const c = snapshot.conform, some = (n, one, many) => n + " " + (n === 1 ? one : many);
+      shown = {...snapshot, notice: "Compared with the code: " + [some(c.matches, "connection is", "connections are") + " as drawn", c.differences ? some(c.differences, "difference", "differences") : "no difference", c.unknown && some(c.unknown, "place", "places") + " could not be checked"].filter(Boolean).join(", ") + "."};
     }
+    // While something runs that asks for the whole place, an old map stays.
+    map.update({settingsActions: {projectId: project, capabilities: []}, architecture: snapshot ? {accepted: !!snapshot.accepted, revision: snapshot.revision} : null}, shown, live);
   }
 
-  // An equal reply is not drawn again: the camera and the focus stay.
-  function show(next) {
-    refreshing = false;
-    phase = next ? "" : phase === "loading" ? "none" : phase;
-    if (JSON.stringify(next) !== JSON.stringify(snapshot)) {
-      snapshot = next;
-      snapshotVersion++;
-    }
-    selected = shownRevision(snapshot);
-    render();
-  }
-
-  // Keeps what is drawn, and puts the revision choice back to it.
-  function fail() {
-    refreshing = false;
-    pending = null;
-    phase = "failed";
-    selected = shownRevision(snapshot);
-    // Also when the view is hidden now: the next opening draws it again.
-    renderKey = null;
-    render();
-    say(notices.failed);
-  }
-
-  function load(explicit = false) {
-    stale = false;
-    const request = ++sequence;
-    const [kind, revision] = selected ? selected.split(":") : [];
-    const query = selected ? "?kind=" + encodeURIComponent(kind) + "&revision=" + encodeURIComponent(revision) : "";
-    if (!snapshot || selected !== shownRevision(snapshot)) say(notices.loading);
-    if (!snapshot) { phase = "loading"; render(); }
-    else if (explicit) { refreshing = true; render(); }
-    controller.get("/api/architecture" + query).then(r => {
-      if (request !== sequence || disposed) return;
-      if (r.code === 401) {
-        pending = null;
-        phase = "expired";
-        show(null);
-        say(notices.expired);
-        return;
-      }
-      if (r.code === 204 && !selected) {
-        pending = null;
-        phase = "none";
-        show(null);
-        const accepted = acceptedCapability(frame);
-        // The component itself names an accepted revision it cannot open.
-        say(accepted && controller.openAccepted ? notices.acceptedMap :
-          frame.architecture?.accepted ? "" : accepted ? notices.unavailable :
-            // The review on this page says already what waits.
-            frame.review && !frame.review.readOnly ? "" : notices.none);
-        return;
-      }
-      if (!r.ok || typeof r.d?.notice !== "string") {
-        fail();
-        return;
-      }
-      say("");
-      show(r.d);
-      if (pending !== null && visible) {
-        const anchor = pending;
-        pending = null;
-        choose(anchor);
-      }
-    }, () => {
-      if (request === sequence && !disposed) fail();
-    });
-  }
-
-  // Mirrors the page's own rule: a new project always reloads; a newly
-  // accepted revision, a changed accepted map or a note saved elsewhere
-  // reloads the current workspace, never a revision the owner picked.
-  function triggers(next) {
-    const first = project === undefined;
-    const projectChanged = !first && next.top?.project !== project;
-    project = next.top?.project ?? null;
-    const accepted = acceptedCapability(next);
-    const capKey = JSON.stringify(accepted ? [accepted.revision, accepted.attemptId || ""] : null);
-    const capChanged = capKey !== acceptedKey;
-    acceptedKey = capKey;
-    let acceptedChanged = false;
-    if (next.architecture?.accepted) {
-      acceptedChanged = next.architecture.revision !== acceptedSeen;
-      acceptedSeen = next.architecture.revision;
-    }
-    const note = capabilities(next).find(c => c.op === "architecture/note.add");
-    const noteChanged = !!note && note.revision !== noteRevision && note.revision !== snapshot?.records?.revision;
-    if (note) noteRevision = note.revision;
-    if (projectChanged) {
-      sequence++;
-      compareSequence++;
-      selected = "";
-      compareRef = "";
-      compareSnapshot = null;
-      comparePhase = "";
-      refreshing = false;
-      pending = null;
-      returnFocus = null;
-      snapshot = null;
-      snapshotVersion++;
-      stale = true;
-      say("");
-      remount();
-    } else if (!first && (capChanged || acceptedChanged || noteChanged) && !selected) {
-      stale = true;
-    }
+  function labelled(name) {
+    return [...slots.map.querySelectorAll("[aria-label]")].find(n => n.getAttribute("aria-label") === name);
   }
 
   function update(next, view = {}) {
     if (disposed || !next) return;
     frame = next;
-    if (view.accept !== undefined) accept = view.accept;
-    triggers(next);
-    const advanced = typeof view.advanced === "boolean" ? view.advanced : advancedPreference(next);
-    const current = advanced ? view.current : undefined;
-    const key = JSON.stringify([advanced, current || "", view.filter || ""]);
-    const doc = slots.map.ownerDocument;
-    const wasVisible = visible;
-    visible = advanced && current === "architecture";
-    // Leaving with focus inside the view: remember it for the return and
-    // hand focus to the view that opened, so it is never lost on a hidden node.
-    const leaving = wasVisible && !visible && slots.map.contains(doc.activeElement);
-    if (leaving) returnFocus = doc.activeElement.getAttribute("aria-label");
+    state = next.places?.map || {};
+    offline = !!view.offline;
+    const id = next.settingsActions?.projectId || "", can = JSON.stringify(state.can || {});
+    if (project !== id || can !== offered) {
+      if (project !== id) { snapshot = null; count++; read = -1; phase = "loading"; }
+      project = id;
+      offered = can;
+      remount();
+    }
+    const advanced = view.advanced ?? next.settingsActions?.console?.preference?.advanced === true, current = view.current, wasVisible = visible;
+    visible = current === "architecture";
+    // Leaving with the focus inside: it goes to the view that opened, and back here later.
+    const leaving = wasVisible && !visible && slots.map.contains(page.activeElement);
+    if (leaving) returnFocus = page.activeElement.getAttribute("aria-label");
     slots.map.hidden = !visible;
+    const key = JSON.stringify([advanced, current || "", view.filter || ""]);
     if (key !== navKey) {
       navKey = key;
-      nav.update({ advanced, current, filter: view.filter || "" });
+      nav.update({advanced, current, filter: view.filter || ""});
     }
     if (!visible) {
       if (wasVisible) map.leave?.();
-      readDraft();
       if (leaving) slots.nav.querySelector('[aria-current="page"]')?.focus();
       return;
     }
-    // Like the page, read again each time the view opens.
-    if (!wasVisible || stale) load();
-    readDraft();
+    if (state.ready && read !== state.version) load();
     render();
-    // A review that has just loaded says so with a new state of its Accept.
-    if (bar) tellReview("bar", true);
     if (returnFocus && pending === null) labelled(returnFocus)?.focus();
     returnFocus = null;
   }
 
-  // Shortcut and filtered-menu callers use the same path as the buttons.
-  // Security never activates.
   function activate(id) {
-    if (disposed || !ADVANCED_VIEWS.includes(id)) return false;
-    return nav.activate(id);
+    return !disposed && ADVANCED_VIEWS.includes(id) && nav.activate(id);
   }
 
-  // Handles #arch-<durable id>. The architecture review handoff and any other
-  // address are left to the page. Before the view opens the element is kept
-  // and selected after the next read.
+  // #arch-<id> opens one place. Before the map is there the place is kept.
   function deepLink(hash) {
     if (disposed || typeof hash !== "string" || !hash.startsWith("#arch-")) return false;
     let anchor;
@@ -449,35 +186,27 @@ export function mountConsoleArchitecture(slots, component, controller) {
 
   function reload() {
     if (disposed) return;
-    if (visible) load(); else stale = true;
+    read = -1;
+    if (visible && state.ready) load();
   }
+
+  // Escape and the few keys of the map also work while nothing has the focus.
+  const onKey = event => { if (visible) map.keys?.(event); };
+  const onScreen = () => map.screenChanged?.();
+  page.addEventListener("keydown", onKey);
+  page.addEventListener("fullscreenchange", onScreen);
 
   function dispose() {
     if (disposed) return;
     disposed = true;
-    map.dispose?.();
-    desk?.dispose();
-    page.removeEventListener?.("keydown", onKey);
-    page.removeEventListener?.("fullscreenchange", onScreen);
     sequence++;
-    compareSequence++;
-    compareRef = "";
-    compareSnapshot = null;
-    comparePhase = "";
-    refreshing = false;
-    pending = null;
-    returnFocus = null;
+    map.dispose();
+    page.removeEventListener("keydown", onKey);
+    page.removeEventListener("fullscreenchange", onScreen);
     slots.nav.replaceChildren();
     slots.map.replaceChildren();
   }
 
-  // Escape and the few keys of the map also work while nothing has the focus.
-  const page = slots.map.ownerDocument;
-  const onKey = event => { if (visible) map.keys?.(event); };
-  const onScreen = () => map.screenChanged?.();
-  page.addEventListener?.("keydown", onKey);
-  page.addEventListener?.("fullscreenchange", onScreen);
-
   remount();
-  return { update, activate, deepLink, reload, reviewHost, dispose };
+  return {update, activate, deepLink, reload, reviewHost, dispose};
 }

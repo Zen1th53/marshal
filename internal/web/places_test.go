@@ -364,6 +364,7 @@ func TestMap(t *testing.T) {
 		at(m, "proposal.revision") != 1.0 || len(at(m, "layouts.architecture.edges.0.points").([]any)) < 2 {
 		t.Fatalf("the map is %v", m)
 	}
+	pressMap(t, m)
 	if old := p.do("map", "accept", fields{"revision": 1, "digest": "old"}); old["state"] != "changed" {
 		t.Fatalf("an old map was taken: %v", old)
 	}
