@@ -3,6 +3,7 @@
 // switch; items are switches that can be moved. Every press works at once.
 import {make, press, scene, waiting} from "./console-places.js";
 import {engineName, lacking} from "./console-engines.js";
+import {createConsoleCopies} from "./console-copies.js";
 
 const many = 4; // more options than this stand in a list, and so do those with a line of their own
 const from = {user: "Set by you", project: "Only in this project"};
@@ -13,7 +14,8 @@ export function mountConsoleView(slot, board) {
   head.append(make("h1", "", "Settings", {tabindex: "-1"}), says);
   const find = make("input", "cv-find cs-find", null, {type: "search", "aria-label": "Search settings", placeholder: "Search settings", autocomplete: "off", spellcheck: "false"});
   const body = make("div"), foot = make("div", "cs-foot");
-  root.append(head, find, body, foot);
+  const copies = createConsoleCopies(board);
+  root.append(head, find, body, foot, copies.element);
   slot.append(root);
   let workers = [], team = {}, state = null, offline = false, drawn = "", open = "", opened = "", sure = false, past = null, own = "";
 
@@ -234,6 +236,7 @@ export function mountConsoleView(slot, board) {
       workers = (frame.workers || []).filter(w => !frame.settings?.engines?.[w.provider]?.model?.options?.length);
       team = frame.places?.team?.can || {};
       offline = !!view.offline;
+      copies.update(frame, view);
       draw();
     },
     open(id) { opened = id; reveal(); },

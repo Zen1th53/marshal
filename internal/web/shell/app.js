@@ -1312,6 +1312,24 @@
       // One press on a button of the section, for a place of the frame. It answers
       // with what Marshal said, or with null after saying why it was not done.
       press: function (button, place, action, fields) { return here(button) ? pressPlace(button, place, action, fields) : Promise.resolve(null); },
+      // A file of Marshal for the browser to keep; it answers with why there is none.
+      save: function (path, name) {
+        return boardFetch(path, {cache: "no-store", credentials: "omit", headers: auth()}).then(function (r) {
+          if (!r.ok || /json/.test(r.headers.get("Content-Type") || "")) return r.json().then(d => d?.text || "This could not be read.");
+          var told = /filename="?([^";]+)"?/.exec(r.headers.get("Content-Disposition") || "");
+          return r.blob().then(function (blob) {
+            var link = document.createElement("a"), address = URL.createObjectURL(blob);
+            link.href = address;
+            link.download = told ? told[1] : name;
+            document.body.append(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(address), 10000);
+            return "";
+          });
+        }).catch(() => "Marshal is not answering.");
+      },
+      send: function (path, file) { return providerFetch(path, "application/octet-stream", file); },
       frame: function () { return frame; },
       capabilities: function () { return (frame?.settingsActions?.capabilities || []).filter(c => c.token); },
       workRequest: newWorkRequest, settingRequest: newSettingRequest, teamPayload: teamPayload,

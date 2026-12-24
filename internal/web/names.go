@@ -103,6 +103,8 @@ type (
 	Reading           = sections.Reading
 	ComputerWarning   = sections.ComputerWarning
 	Space             = sections.Space
+	CopiesNeeds       = sections.CopiesNeeds
+	ProjectCopy       = sections.ProjectCopy
 	Browsers          = sections.Browsers
 )
 

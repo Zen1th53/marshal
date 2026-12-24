@@ -273,6 +273,13 @@ func (c *Chat) Kept() string {
 	return c.open.kept
 }
 
+// Replies reports whether a reply is on its way in any conversation.
+func (c *Chat) Replies() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.replying) > 0
+}
+
 // Engines are the engines that are known now.
 func (c *Chat) Engines() []Engine {
 	c.mu.Lock()

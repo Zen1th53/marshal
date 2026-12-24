@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"net/url"
 
 	"github.com/Zen1th53/marshal/internal/web/motion"
 	"github.com/Zen1th53/marshal/internal/web/sections"
@@ -101,9 +102,16 @@ func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 		},
 		Talk:   pages.Talk,
 		Attach: pages.Attach,
-		Read:   pages.Read,
-		Do:     pages.Do,
-		Door:   shell.Door(needs.Browsers),
+		Take:   pages.TakeCopy,
+		Read: func(path string, query url.Values) (any, bool) {
+			value, found := pages.Read(path, query)
+			if f, is := value.(sections.CopyFile); is {
+				value = shell.Download(f)
+			}
+			return value, found
+		},
+		Do:   pages.Do,
+		Door: shell.Door(needs.Browsers),
 	})
 	if err != nil {
 		pages.Close()

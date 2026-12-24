@@ -4,6 +4,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/architecture"
 	"github.com/Zen1th53/marshal/internal/web/sections/computer"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
+	"github.com/Zen1th53/marshal/internal/web/sections/copies"
 	"github.com/Zen1th53/marshal/internal/web/sections/limits"
 	"github.com/Zen1th53/marshal/internal/web/sections/logs"
 	"github.com/Zen1th53/marshal/internal/web/sections/memory"
@@ -115,6 +116,9 @@ type (
 	Reading           = computer.Reading
 	ComputerWarning   = computer.Warning
 	Space             = computer.Space
+	CopiesNeeds       = copies.Needs
+	ProjectCopy       = copies.Copy
+	CopyFile          = copies.File
 )
 
 // The kinds and states of these sections.

@@ -106,6 +106,7 @@
 #console-shell .console-settings .cs-changes { margin: 0; padding: 0; list-style: none; }
 #console-shell .console-settings .cs-changes li { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); padding: var(--space-2) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 #console-shell .console-settings .cs-changes small { color: var(--muted); }
+#console-shell .console-settings .cs-changes .cs-acts { flex-basis: 100%; }
 #console-shell .console-settings .cs-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); margin-top: var(--space-5); font: smaller/1.6 var(--sans); color: var(--muted); }
 #console-shell .console-settings .cs-foot:empty { display: none; }
 #console-shell .console-settings .cs-foot a { min-height: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--control-edge); text-underline-offset: var(--space-1); }

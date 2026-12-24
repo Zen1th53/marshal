@@ -3,6 +3,7 @@ package sections
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net/url"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/box"
 	"github.com/Zen1th53/marshal/internal/web/sections/computer"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
+	"github.com/Zen1th53/marshal/internal/web/sections/copies"
 	"github.com/Zen1th53/marshal/internal/web/sections/limits"
 	"github.com/Zen1th53/marshal/internal/web/sections/logs"
 	"github.com/Zen1th53/marshal/internal/web/sections/memory"
@@ -99,6 +101,7 @@ type Needs struct {
 	Limits       limits.Needs
 	Team         team.Needs
 	Computer     computer.Needs
+	Copies       copies.Needs
 	Browsers     Browsers
 
 	// The needs of the conversation under their earlier names. One that is set
@@ -190,6 +193,7 @@ type Pages struct {
 	limits   *limits.Page
 	team     *team.Page
 	computer *computer.Page
+	copies   *copies.Page
 	places   map[string]page
 
 	ctx context.Context
@@ -214,8 +218,12 @@ func New(needs Needs) *Pages {
 		}
 	}
 	p.plan = architecture.New(needs.Map, around)
+	p.copies = copies.New(needs.Copies, func() bool {
+		jobs, _ := p.work.Running()
+		return jobs > 0 || p.chat.Replies()
+	})
 	p.places = map[string]page{"settings": p.settings, "work": p.work, "map": p.plan, "memory": p.memory, "install": p.install, "logs": p.logs,
-		"limits": p.limits, "team": p.team, "computer": p.computer}
+		"limits": p.limits, "team": p.team, "computer": p.computer, "copies": p.copies}
 	p.ctx, p.end = context.WithCancel(context.Background())
 	return p
 }
@@ -266,7 +274,7 @@ func (p *Pages) Close() {
 func (p *Pages) Files() []fs.FS {
 	return []fs.FS{
 		conversation.Files(), box.Files(), questions.Files(), tasks.Files(), architecture.Files(),
-		memory.Files(), team.Files(), activity.Files(), logs.Files(), limits.Files(), settings.Files(), report.Files(),
+		memory.Files(), team.Files(), activity.Files(), logs.Files(), limits.Files(), settings.Files(), copies.Files(), report.Files(),
 	}
 }
 
@@ -286,6 +294,9 @@ func (p *Pages) Talk(part string, body []byte) any { return p.chat.Talk(part, bo
 func (p *Pages) Attach(kind, name string, body []byte) any {
 	return p.chat.Attach(kind, name, body)
 }
+
+// TakeCopy adds a saved copy that comes from a file.
+func (p *Pages) TakeCopy(from io.Reader) any { return p.copies.Take(from) }
 
 // Do carries out one press in a section.
 func (p *Pages) Do(body []byte) any {
