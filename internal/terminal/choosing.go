@@ -49,7 +49,12 @@ func (w *window) nameOf(c Choice) string {
 	if effort == "" {
 		effort = m.UsualEffort
 	}
-	return strings.Join(slices.DeleteFunc([]string{e.Name, m.Name, m.effort(effort).Name}, func(s string) bool { return s == "" }), " ")
+	return inWords(e.Name, m.Name, m.effort(effort).Name)
+}
+
+// inWords puts what is known of an engine, a model and an effort behind one another.
+func inWords(names ...string) string {
+	return strings.Join(slices.DeleteFunc(names, func(s string) bool { return s == "" }), " ")
 }
 
 // rows are the present choice, and under it the list while it is open.

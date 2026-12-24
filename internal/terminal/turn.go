@@ -123,7 +123,11 @@ func (w *window) withChoice(m Message) Message {
 func (w *window) dispatch(m Message) {
 	k := w.main
 	m = w.withChoice(m)
-	w.allowed = allowed{engine: w.present().EngineID, id: m.Permission}
+	begins := w.allowed.begins
+	if m.Conversation == "" {
+		begins = w.permission().ID
+	}
+	w.allowed = allowed{engine: w.present().EngineID, id: m.Permission, begins: begins}
 	w.addYou(k, m.Text, m.Files, w.clock(w.now()))
 	k.last = m
 	w.look(k)
@@ -268,6 +272,8 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	case PermissionChanged:
 		if k == w.main {
 			w.permissionChanged(e.Permission)
+		} else if k.job != nil && e.Permission != "" {
+			k.job.permission = e.Permission
 		}
 		return
 	case AddedMessage:

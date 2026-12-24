@@ -190,6 +190,14 @@ func paintStatus(c *canvas.Canvas, v View) {
 			style = canvas.Accent
 		case p.Keep:
 			text = canvas.Cut(text, max(canvas.Width(text)-missing, 0))
+		case p.Shorter != nil:
+			ways := append([]string{text}, p.Shorter...)
+			i := slices.IndexFunc(ways, func(way string) bool { return canvas.Width(way) <= room })
+			if i < 0 {
+				continue
+			}
+			text = ways[i]
+			room -= canvas.Width(text) + 3
 		default:
 			if text = canvas.Cut(text, room); canvas.Width(text) < min(4, canvas.Width(p.Text)) {
 				continue

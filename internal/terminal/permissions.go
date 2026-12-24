@@ -2,7 +2,6 @@ package terminal
 
 import (
 	"cmp"
-	"slices"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
@@ -15,6 +14,9 @@ import (
 type allowed struct {
 	engine, id string // the ID means something only for this engine; "" when nobody chose or it is not known
 	unsent     bool   // chosen here for the next message, so nothing older may replace it
+	// begins is the mode that was shown when the conversation began without a choice.
+	// It is only shown: what a new one begins in may have changed since.
+	begins string
 }
 
 // permissionID is the chosen mode, "" when none was chosen for the present engine.
@@ -29,11 +31,32 @@ func (w *window) permissionID() string {
 // in. It is empty when the engine does not list it.
 func (w *window) permission() Permission {
 	e := w.engine(w.present().EngineID)
-	id := cmp.Or(w.permissionID(), e.UsualPermission)
-	if i := slices.IndexFunc(e.Permissions, func(p Permission) bool { return p.ID == id }); i >= 0 && id != "" {
-		return e.Permissions[i]
+	id := w.permissionID()
+	if id == "" && w.main.conversation != "" && w.allowed.engine == e.ID {
+		id = w.allowed.begins
+	}
+	return e.permission(cmp.Or(id, e.UsualPermission))
+}
+
+// permission is the mode of that ID, empty when the engine does not list it.
+func (e Engine) permission(id string) Permission {
+	for _, p := range e.Permissions {
+		if p.ID == id && id != "" {
+			return p
+		}
 	}
 	return Permission{}
+}
+
+// atWork is what the last line says of the talk on the screen: its engine, and the
+// permission mode that is in. A worker has its own, whatever the conversation has.
+func (w *window) atWork() (string, Permission) {
+	j := w.at.job
+	if j == nil {
+		return w.engineName(), w.permission()
+	}
+	e := w.engine(j.with.EngineID)
+	return cmp.Or(j.name, w.nameOf(j.with)), e.permission(cmp.Or(j.permission, e.WorkPermission))
 }
 
 func (w *window) choosePermission(i int) {
@@ -65,13 +88,19 @@ func (w *window) permissionFrom(past []Past) {
 	}
 }
 
+func (w *window) openPermissions() {
+	w.page, w.boxed, w.moved = &page{kind: permissionsPage}, false, w.now()
+	w.page.show = w.page.marked(w)
+	w.loadEngines()
+}
+
 // permissionRows are the modes of an engine for the page, each with the engine's
 // own words under it. A click on the words chooses too.
 func (w *window) permissionRows(e Engine) []screen.Row {
 	if len(e.Permissions) == 0 {
 		return nil
 	}
-	rows := []screen.Row{{Words: true}, {Button: screen.Button{Label: "Permissions"}, Head: true}}
+	rows := []screen.Row{{Button: screen.Button{Label: e.Name}, Head: true}}
 	present, width := w.permission(), screen.PageText(w.cols, false, w.placed())
 	for i, p := range e.Permissions {
 		id := numbered(choosePermission, i)

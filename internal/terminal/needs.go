@@ -104,8 +104,9 @@ type Needs struct {
 	// is known counts also when there is an error. It may be nil.
 	LimitList func(ctx context.Context) ([]Limit, error)
 	// EngineStates tells how each engine stands on this computer, also those that
-	// cannot be used. It is asked when the page is opened and at each "Look again".
-	// It may be nil.
+	// cannot be used. It is asked when the page is opened, at each "Look again", and
+	// for the page of the models, which then names the engines that Engines leaves
+	// out. It may be nil.
 	EngineStates func(ctx context.Context) ([]EngineState, error)
 	// SignIn signs in to an engine: lines of what goes on, the last one Done or
 	// Failed, then the channel is closed. Without it a signed-out engine has only
@@ -251,7 +252,7 @@ const (
 	Context                                // Used and Size: how full the engine's memory of the conversation is
 	Answered                               // QuestionID and Answer: somebody answered it; without Answer it is open again
 	Note                                   // Text is one plain sentence about the engine that stays with the reply
-	PermissionChanged                      // Permission: the engine itself went into another of its permission modes
+	PermissionChanged                      // Permission: the engine itself went into another of its permission modes; also in the streams of Work
 	AddedMessage                           // Text and Files: a message of the user that went into the reply that is coming
 )
 
@@ -377,6 +378,10 @@ type Engine struct {
 	// words. None means that they are not known: then nothing about them is shown.
 	Permissions     []Permission
 	UsualPermission string // ID of the one a new conversation begins in; "" when not known
+	// WorkPermission is the ID of the one that its workers, plans and reviews begin
+	// in, which the settings for conversations do not change. While it is "", nothing
+	// is said about their permissions.
+	WorkPermission string
 }
 
 // Permission is a permission mode of an engine: it decides what the engine asks

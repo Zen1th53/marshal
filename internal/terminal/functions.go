@@ -18,6 +18,10 @@ type job struct {
 	what  string // "plan", "build" or "review"
 	run   string // of a review: the run it looks at
 	title string
+
+	with       Choice // what it was given to
+	name       string // the same in words, when only those are known
+	permission string // the mode its engine went into since
 }
 
 // openFunctions shows Plan, Build, Review and Deliver, and what is at work.
@@ -271,6 +275,7 @@ func (w *window) startJob(j job, order string, files []File, c Choice, stream fu
 		w.notice = "No engine is ready for this yet."
 		return false
 	}
+	j.with = c
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.follow(j, order, files, &turn{cancel: cancel}, func() <-chan Event { return stream(ctx, c) })
 	return true

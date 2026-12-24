@@ -98,6 +98,9 @@ type Part struct {
 	Main bool // it stands out, and it is cut last when there is no room
 	Keep bool // it is cut only when the others have given way
 	Calm bool // with Main: nothing is going on
+	// Shorter are other ways to say it, the longest first. Unless it is nil, the part
+	// is never cut: the first way that fits is shown, or none.
+	Shorter []string
 }
 
 // Tone is how a row of plain words looks.

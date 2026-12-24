@@ -13,6 +13,7 @@ const (
 	New           = "new"
 	Conversations = "conversations"
 	Engines       = "engines"
+	Permissions   = "permissions"
 	Functions     = "functions"
 	Settings      = "settings"
 	Help          = "help"
@@ -57,6 +58,7 @@ type Now struct {
 	Activity  bool // it can be told what was done
 	Folder    bool // another project can be opened
 	Report    bool // a problem can be reported
+	Permitted bool // the engine has permission modes to choose from
 }
 
 var labels = map[string]string{
@@ -64,17 +66,18 @@ var labels = map[string]string{
 	Functions: "Functions", Settings: "Settings", Help: "Help and updates",
 	Stop: "Stop", Web: "Open in browser", Quit: "Quit",
 	Memory: "Memory", States: "Engines and limits", Activity: "Activity", Find: "Find in this conversation",
-	Folder: "Another project", Report: "Report this",
+	Folder: "Another project", Report: "Report this", Permissions: "Permissions",
 }
 
 // others are other plain words for the entries, for whoever looks for one.
 var others = map[string]string{
 	New: "start begin fresh empty chat", Conversations: "history sessions earlier chats resume continue rename delete",
-	Engines:   "engine claude codex antigravity change switch thinking level permissions mode ask",
-	Functions: "work workers tasks plan build review deliver merge changes diff result",
-	Settings:  "options preferences colours theme dark light status line notifications configure",
-	Help:      "version check doctor ready report problem bug upgrade newer",
-	Stop:      "cancel interrupt end halt", Web: "web window page link", Quit: "exit leave close end",
+	Engines:     "engine claude codex antigravity change switch thinking level",
+	Permissions: "permission mode ask allow access approve approval read-only full rights",
+	Functions:   "work workers tasks plan build review deliver merge changes diff result",
+	Settings:    "options preferences colours theme dark light status line notifications configure",
+	Help:        "version check doctor ready report problem bug upgrade newer",
+	Stop:        "cancel interrupt end halt", Web: "web window page link", Quit: "exit leave close end",
 	Memory:   "memories remember remembered forget notes knowledge",
 	States:   "sign in login signed out account quota usage left reset health status computer temperature disk memory",
 	Activity: "logs journal history events running now", Find: "search look for text word",
@@ -103,7 +106,10 @@ func Menu(now Now) []Entry {
 	if now.Running {
 		entries = append(entries, Get(Stop))
 	}
-	for _, id := range []string{New, Conversations, Engines} {
+	for _, id := range []string{New, Conversations, Engines, Permissions} {
+		if id == Permissions && !now.Permitted {
+			continue
+		}
 		e := Get(id)
 		if now.Bound {
 			e.Off, e.Note = true, "after this reply"

@@ -181,7 +181,14 @@ func (w *window) watch(r Run) {
 				w.notice = "This work has ended or runs in another Marshal."
 				return
 			}
-			w.follow(job{id: r.ID, what: "build", title: "Build: " + r.name()}, r.name(), nil,
+			engine, model := w.named(r.Engine, r.Model)
+			j := job{id: r.ID, what: "build", title: "Build: " + r.name(), name: inWords(engine, model, r.Effort)}
+			for _, e := range w.engines {
+				if e.Name == engine {
+					j.with.EngineID = e.ID
+				}
+			}
+			w.follow(j, r.name(), nil,
 				&turn{cancel: cancel, followed: true, since: r.Started}, func() <-chan Event { return events })
 		}
 	})

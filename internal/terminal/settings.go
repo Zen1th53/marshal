@@ -40,6 +40,7 @@ func (w *window) openSettings() {
 					next()
 				} else {
 					list()
+					w.settingsChanged()
 				}
 			}
 		})
@@ -179,7 +180,13 @@ func (w *window) followLook() {
 	w.stream(func(ctx context.Context) {
 		if looks := look(ctx); looks != nil {
 			for l := range looks {
-				w.post(func() { w.style, w.styled = l, true; w.askItems() })
+				w.post(func() {
+					if w.styled { // the first look is no change; a later one can come from the Web window
+						w.settingsChanged()
+					}
+					w.style, w.styled = l, true
+					w.askItems()
+				})
 			}
 		}
 	})

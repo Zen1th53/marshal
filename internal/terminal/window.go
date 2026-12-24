@@ -3,7 +3,9 @@ package terminal
 import (
 	"cmp"
 	"context"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,7 +45,8 @@ type window struct {
 	project Project
 	web     string
 	engines []Engine
-	choice  Choice // as the user made it, or as it was given; see present
+	states  []EngineState // how all engines stand, also those that cannot be chosen
+	choice  Choice        // as the user made it, or as it was given; see present
 
 	main *talk   // the conversation
 	at   *talk   // what is on the screen: main or one of jobs
@@ -52,6 +55,8 @@ type window struct {
 	setup       string    // what Head.Progress says is being done
 	listing     int       // how often the engines are being asked for now
 	listingFrom time.Time // since when
+	lists       int       // how often they were asked for at all
+	listed      int       // which of these is shown
 	lastKey     int
 	busy        bool // the conversation or the engine is being changed
 
@@ -447,7 +452,7 @@ func (w *window) act(id string) {
 		if id == actions.Auto {
 			w.notice = actions.AutoLine
 		}
-	case actions.New, actions.Conversations, actions.Engines:
+	case actions.New, actions.Conversations, actions.Engines, actions.Permissions:
 		if w.bound() {
 			w.notice = "The reply is still coming."
 			return
@@ -458,6 +463,8 @@ func (w *window) act(id string) {
 			w.newConversation()
 		case actions.Conversations:
 			w.openConversations()
+		case actions.Permissions:
+			w.openPermissions()
 		default:
 			w.openEngines()
 		}
@@ -624,7 +631,7 @@ func (w *window) possible() actions.Now {
 	return actions.Now{Running: w.stoppable(w.main), Bound: w.bound(), Web: w.web != "", Functions: n.Work.Functions != nil,
 		Empty: len(w.main.entries) == 0, Trouble: w.main.trouble, Said: len(w.at.entries) > 0,
 		Memory: n.Memory.Search != nil, States: n.EngineStates != nil || n.LimitList != nil || n.Computer != nil,
-		Activity: n.Journal != nil, Folder: n.Install.OpenFolder != nil,
+		Permitted: len(w.engine(w.present().EngineID).Permissions) > 0, Activity: n.Journal != nil, Folder: n.Install.OpenFolder != nil,
 		Report: n.Install.PrepareReport != nil && n.Install.SendReport != nil}
 }
 
@@ -640,6 +647,10 @@ func (w *window) ready() bool { return !w.busy && (w.written() != "" || len(w.fi
 // usualLine is what the last line shows until the settings say something else.
 var usualLine = []string{"project", "engine", "context", "turn"}
 
+// ofConversation is what the last line leaves out while a worker is shown: it is
+// about the conversation.
+var ofConversation = []string{"context", "tokens", "speed"}
+
 // status is the last line. What is not known is left out.
 func (w *window) status() []screen.Part {
 	line := usualLine
@@ -647,19 +658,24 @@ func (w *window) status() []screen.Part {
 		line = w.style.StatusLine
 	}
 	var parts []screen.Part
+	engine, permission := w.atWork()
 	for _, item := range line {
+		if w.at.job != nil && slices.Contains(ofConversation, item) {
+			continue
+		}
 		text := ""
+		var shorter []string
 		switch item {
 		case "project":
 			text = w.project.Name
 		case "engine":
-			text = w.engineName()
+			text = engine
 		case "turn":
 			text = w.state(w.at)
 		case "context":
 			text = w.full
 		case "limits":
-			text = w.limits
+			text, shorter = w.limits, shorterLimits(w.limits)
 		case "clock":
 			text = w.now().Local().Format("15:04")
 		case "workers":
@@ -678,13 +694,50 @@ func (w *window) status() []screen.Part {
 			text = w.items[item]
 		}
 		if text != "" {
-			parts = append(parts, screen.Part{Text: text, Main: item == "turn", Keep: item == "engine", Calm: item == "turn" && text == "Ready"})
+			parts = append(parts, screen.Part{Text: text, Shorter: shorter, Main: item == "turn", Keep: item == "engine", Calm: item == "turn" && text == "Ready"})
 		}
-		if name := w.permission().Name; item == "engine" && name != "" {
-			parts = append(parts, screen.Part{Text: name})
+		if item == "engine" && permission.Name != "" {
+			parts = append(parts, screen.Part{Text: permission.Name})
 		}
 	}
 	return parts
+}
+
+var leftOf = regexp.MustCompile(`^(.*?)(?: limit)? (\d+)% left$`)
+
+// shorterLimits are shorter ways to say what is left of the limits, the longest
+// first. What runs out first stands first, so that it is the last to go.
+func shorterLimits(limits string) []string {
+	type limit struct {
+		name []string
+		left int
+	}
+	var all []limit
+	for _, one := range strings.Split(limits, between) {
+		m := leftOf.FindStringSubmatch(one)
+		if m == nil {
+			return []string{} // other words: whole or not at all
+		}
+		left, _ := strconv.Atoi(m[2])
+		all = append(all, limit{strings.Fields(m[1]), left})
+	}
+	slices.SortStableFunc(all, func(a, b limit) int { return cmp.Compare(a.left, b.left) })
+	var ways []string
+	said, before := "", []string(nil)
+	for _, l := range all {
+		// The name of the engine is said once.
+		same := 0
+		for same < len(l.name)-1 && same < len(before)-1 && l.name[same] == before[same] {
+			same++
+		}
+		if said != "" {
+			said += between
+		}
+		said += strings.Join(append(slices.Clone(l.name[same:]), strconv.Itoa(l.left)+"% left"), " ")
+		ways, before = append(ways, said), l.name
+	}
+	slices.Reverse(ways)
+	return ways
 }
 
 func (w *window) state(k *talk) string {
