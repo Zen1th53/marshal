@@ -77,11 +77,15 @@ func TestProviderClientsAskOverTheAdapter(t *testing.T) {
 			if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			turn := roleReply(t, provider, "MARSHAL_OK")
+			steps := []map[string]any{{"say": "MARSHAL_OK"}}
 			if provider == "claude" {
-				turn.Steps = append([]acptest.Step{claudeRaw(map[string]any{"type": "system", "subtype": "init", "model": "claude-opus-5-5"})}, turn.Steps...)
+				for _, message := range []map[string]any{{"type": "system", "subtype": "init", "model": "claude-opus-5-5"},
+					{"type": "result", "subtype": "success", "is_error": false, "session_id": "claude-session-1", "result": "MARSHAL_OK"},
+					{"type": "system", "subtype": "session_state_changed", "state": "idle"}} {
+					steps = append(steps, map[string]any{"send": claudeRaw(message).Send})
+				}
 			}
-			raw, err := json.Marshal(acptest.Scenario{Name: "one", About: "one answer", Turns: []acptest.Turn{turn}})
+			raw, err := json.Marshal(map[string]any{"turns": []any{map[string]any{"steps": steps}}})
 			if err == nil {
 				err = os.WriteFile(filepath.Join(folder, "scenario.json"), raw, 0o600)
 			}
@@ -94,7 +98,7 @@ func TestProviderClientsAskOverTheAdapter(t *testing.T) {
 			if provider == "codex" {
 				client = codex.New(binary, runner)
 			}
-			result, err := client.Run(t.Context(), adapter.Request{TaskID: "T", Title: "Say MARSHAL_OK", Worktree: tree, Model: "opus"})
+			result, err := client.Run(t.Context(), adapter.Request{TaskID: "T", Title: "Say MARSHAL_OK", Worktree: tree, Model: map[string]string{"claude": "opus", "codex": "gpt-5.5"}[provider]})
 			if err != nil || result.ExitCode != 0 || strings.TrimSpace(result.FinalText) != "MARSHAL_OK" || result.SessionID != provider+"-session-1" {
 				t.Fatalf("%v: exit %d, %q, session %q: %s\n%s", err, result.ExitCode, result.FinalText, result.SessionID, result.Stderr, result.Stdout)
 			}
