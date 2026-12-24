@@ -238,7 +238,7 @@
   .console-thread :is(.ct-tool, .ct-time) { padding-left: 0; }
   .console-thread .ct-living { left: 154px; }
   .console-thread .ct-state { display: inline; margin-left: 8px; }
-  .console-thread .ct-who .ct-copy { margin-left: 4px; }
+  .console-thread .ct-message .ct-who .ct-copy { min-height: 44px; margin: -10px 0 -10px 4px; }
   .console-thread .ct-toggle { width: 100%; margin-left: 0; padding: 0 8px; }
 }
 /* The page marks itself while it is hidden; nothing endless runs then. */

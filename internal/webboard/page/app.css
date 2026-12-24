@@ -248,6 +248,9 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-thread .console-thread > .ct-viewport { flex:0 1 auto; overscroll-behavior-y:auto; }
 #console-thread .ct-viewport:has(.ct-list > li) { min-height:min(6rem,24dvh); }
 #console-thread .ct-list { padding-top:14px; }
+/* It lies on the end of the conversation, never on the card below, and takes no room. */
+#console-thread .ct-jump { position:relative; bottom:auto; height:36px; margin:-46px 0 10px; }
+@media (pointer:coarse), (max-width:640px) { #console-thread .ct-jump { height:44px; margin-top:-54px; } }
 /* An offline card or a run action without an Attention card still
    follows the conversation. Keep its controls inside the preview host. */
 #console-auto:has(.auto-card:not([hidden]), .auto-return),

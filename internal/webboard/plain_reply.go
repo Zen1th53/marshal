@@ -38,7 +38,13 @@ func plainReply(text string) string {
 		} else if line := strings.IndexByte(object, '\n'); line >= 0 { // it was cut off
 			object, rest = object[:line], object[line:]
 		}
-		text = joinWords(text[:at[0]], receiptReason(object), rest)
+		reason := receiptReason(object)
+		// Half a sentence about work that was taken says nothing beside the
+		// engine's own words. Why something was refused stays, also cut off.
+		if strings.HasSuffix(reason, "…") && !replyRefused.MatchString(object) && strings.TrimSpace(text[:at[0]]+rest) != "" {
+			reason = ""
+		}
+		text = joinWords(text[:at[0]], reason, rest)
 	}
 	return strings.TrimSpace(replyLead.ReplaceAllString(text, ""))
 }
