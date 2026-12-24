@@ -1,0 +1,10 @@
+{
+  "address": "conversation",
+  "does": "The user talks with the Marshal.",
+  "children": [
+    "compose",
+    "reply",
+    "ask",
+    "history"
+  ]
+}

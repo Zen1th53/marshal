@@ -1,0 +1,5 @@
+{
+  "address": "engines/session",
+  "does": "One live ACP connection: send, stream, permission, cancel.",
+  "children": []
+}

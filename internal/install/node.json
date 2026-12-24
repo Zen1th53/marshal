@@ -1,0 +1,9 @@
+{
+  "address": "install",
+  "does": "Getting Marshal and keeping it current.",
+  "children": [
+    "setup",
+    "update",
+    "report"
+  ]
+}

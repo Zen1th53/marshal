@@ -1,0 +1,16 @@
+{
+  "address": "",
+  "does": "Starts, opens the project folder, joins the branches. Holds no feature logic.",
+  "children": [
+    "conversation",
+    "work",
+    "architecture",
+    "memory",
+    "engines",
+    "project",
+    "web",
+    "terminal",
+    "settings",
+    "install"
+  ]
+}

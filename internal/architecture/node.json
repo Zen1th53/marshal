@@ -1,0 +1,11 @@
+{
+  "address": "architecture",
+  "does": "The map of the user's project, and the exact place on it.",
+  "children": [
+    "create",
+    "show",
+    "point",
+    "lookup",
+    "conform"
+  ]
+}

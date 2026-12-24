@@ -1,0 +1,8 @@
+{
+  "address": "memory",
+  "does": "What the project remembers between conversations.",
+  "children": [
+    "remember",
+    "recall"
+  ]
+}

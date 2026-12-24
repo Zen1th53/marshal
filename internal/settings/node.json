@@ -1,0 +1,8 @@
+{
+  "address": "settings",
+  "does": "Few controls in one calm column; Marshal decides the rest.",
+  "children": [
+    "choices",
+    "statusline"
+  ]
+}

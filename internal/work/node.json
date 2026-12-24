@@ -1,0 +1,11 @@
+{
+  "address": "work",
+  "does": "Work the Marshal hands to workers, from plan to delivery.",
+  "children": [
+    "plan",
+    "workers",
+    "review",
+    "deliver",
+    "auto"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "address": "terminal",
+  "does": "The terminal window. Every choice by one mouse click, no typed commands.",
+  "children": [
+    "screen",
+    "actions"
+  ]
+}

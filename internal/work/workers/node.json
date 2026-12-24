@@ -1,0 +1,5 @@
+{
+  "address": "work/workers",
+  "does": "Start workers, show each run, stop.",
+  "children": []
+}

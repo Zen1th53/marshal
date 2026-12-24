@@ -1,0 +1,9 @@
+{
+  "address": "project",
+  "does": "The project's stored state on disk.",
+  "children": [
+    "open",
+    "state",
+    "logs"
+  ]
+}

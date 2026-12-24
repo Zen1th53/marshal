@@ -1,0 +1,5 @@
+{
+  "address": "install/update",
+  "does": "Upgrade in place.",
+  "children": []
+}

@@ -1,0 +1,5 @@
+{
+  "address": "conversation/compose",
+  "does": "Message box: text, +, attachments, send without Confirm.",
+  "children": []
+}
