@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/engines/session/antigravity"
 	"github.com/Zen1th53/marshal/internal/engines/session/mask"
 	"github.com/Zen1th53/marshal/internal/engines/session/output"
 )
@@ -117,6 +118,7 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 	}
 	one.helper = slices.Contains(s.kind.helpers, one.name) || one.name == "" && slices.Contains(s.kind.helpers, one.title)
 	if !one.shown && !slices.Contains(t.held, one) {
+		s.release(t)
 		s.thought(t, false, "")
 		t.refused = false // the engine goes on
 		t.held = append(t.held, one)
@@ -144,6 +146,9 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 		}
 		t.apart = true
 		t.tell(one.end(state))
+		if state == Done {
+			t.planned(s.kind, one)
+		}
 	}
 	return one
 }
@@ -183,7 +188,7 @@ func (o *tool) end(state string) Event {
 	e := Event{Kind: Activity, ID: o.id, Text: o.label, State: state, Took: o.took(state), Helper: o.helper, Of: o.of}
 	printed, cut := o.out.Text()
 	printed = mask.Secrets(printed)
-	runs := o.command() != "" || o.kind == "execute"
+	runs := o.command() != "" || o.kind == "execute" && o.name != antigravity.ToolCall
 	if runs {
 		e.Printed, e.Cut = printed, cut
 	}
@@ -245,7 +250,8 @@ func codexTool(server string, o *tool) bool {
 }
 
 func antigravityTool(server string, o *tool) bool {
-	return server != "" && strings.HasPrefix(o.name, "mcp_"+server+"_")
+	of, _, _ := antigravity.Used(o.input)
+	return server != "" && o.name == antigravity.ToolCall && of == server
 }
 
 // says reports whether the input tells what the call does. Claude Code reports a
@@ -333,6 +339,9 @@ func (o *tool) words(folder string, easy func(tool, title string) string) string
 		return "Wait for the helpers"
 	case team:
 		return "Look after the helpers"
+	case o.name == antigravity.ToolCall:
+		server, tool, _ := antigravity.Used(o.input)
+		return oneLine(first(server, "A tool server")+": "+first(tool, "a tool"), limit)
 	case o.command() != "":
 		return "Run " + first(plain(o.command(), limit), "a command")
 	case o.kind == "edit" && files != "":
@@ -366,6 +375,13 @@ func (o *tool) request(engine, folder, title string, easy func(tool, title strin
 	switch {
 	case o.command() != "":
 		return engine + " wants to run this command:\n" + visible(o.command())
+	case o.name == antigravity.ToolCall:
+		server, tool, given := antigravity.Used(o.input)
+		text := engine + " wants to use " + first(plain(tool, 120), "a tool") + " of " + first(plain(server, 120), "a tool server")
+		if title != "" {
+			text = engine + " wants to use \"" + title + "\""
+		}
+		return withDetails(text, given)
 	case o.kind == "execute" && o.input["server"] == nil && !strings.HasPrefix(o.name, "mcp__"):
 		// The words can leave out a part of what runs, so they are named as such.
 		return engine + " wants to run a command. It describes it as: " + first(visible(o.title), "no description")
@@ -386,6 +402,11 @@ func (o *tool) request(engine, folder, title string, easy func(tool, title strin
 	if title != "" {
 		text = engine + " wants to use \"" + title + "\""
 	}
+	return withDetails(text, input)
+}
+
+// withDetails adds what a tool gets, one line for each.
+func withDetails(text string, input map[string]any) string {
 	var details []string
 	for name, value := range input {
 		switch value.(type) {

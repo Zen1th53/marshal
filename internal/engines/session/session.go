@@ -96,39 +96,41 @@ func (p *Problem) Error() string { return p.Text }
 
 // kind is what differs between the engines.
 type kind struct {
-	title      string
-	signInPage string
-	modes      [][3]string // known without a session; see Documented
-	usualMode  string
-	planTool   string // asks for the mode in which the engine goes on after a plan
-	meta       func(model, effort string) map[string]any
-	promptMeta func(instructions string) map[string]any // fallback when sessionCapabilities.systemPrompt is absent
-	env        func(env []string, folder string) []string
-	member     func(meta json.RawMessage) bool // nil, or whether the reply to an opening shows a sign-in
-	own        func(server string, one *tool) bool
-	uses       func(server string, one *tool) (tool string, arguments any)
-	abort      string // the ID of a no that ends the engine's turn
-	model      string // taken when the user chose none
-	family     func(model string) string
-	reserved   func(model string) bool
-	call       func(meta json.RawMessage) (tool, helper string)
-	command    func(whole string) string            // nil, or a command without what the engine puts around each
-	step       func(title string) string            // nil, or a better title of a step
-	plain      func(tool, title string) string      // nil, or a title without the engine's own names of tools
-	ownPlan    func(env []string, path string) bool // nil, or whether a file is one in which the engine keeps its plans
-	answered   func(meta json.RawMessage) string    // nil, or the name of the model that has answered
-	standsFor  func(id, about string) string        // nil, or the name of the model that a choice stands for
-	ownWords   string
-	asks       string
-	late       bool // it reports a call before it knows what the call does
-	early      bool // it tells the account and the limits without a session
-	helpers    []string
-	retry      func(meta json.RawMessage) string // what went wrong before another try, or ""
-	ways       []string                          // of a sign-in that the adapter does by itself, the best one first
-	services   func(env []string) []string
-	limitWords bool                      // a used-up limit is told in words only
-	group      func(model string) string // nil, or which models share a limit with this one; "" is not known
-	groups     []string                  // those that every account has
+	title       string
+	signInPage  string
+	modes       [][3]string // known without a session; see Documented
+	usualMode   string
+	planTool    string // asks for the mode in which the engine goes on after a plan
+	meta        func(model, effort string) map[string]any
+	promptMeta  func(instructions string) map[string]any // fallback when sessionCapabilities.systemPrompt is absent
+	env         func(env []string, folder string) []string
+	member      func(meta json.RawMessage) bool // nil, or whether the reply to an opening shows a sign-in
+	own         func(server string, one *tool) bool
+	uses        func(server string, one *tool) (tool string, arguments any)
+	abort       string // the ID of a no that ends the engine's turn
+	model       string // taken when the user chose none
+	family      func(model string) string
+	reserved    func(model string) bool
+	call        func(meta json.RawMessage) (tool, helper string)
+	command     func(whole string) string                    // nil, or a command without what the engine puts around each
+	step        func(title string) string                    // nil, or a better title of a step
+	plain       func(tool, title string) string              // nil, or a title without the engine's own names of tools
+	ownFile     func(env []string, kind, path string) string // nil, or the title of a step with a file that the engine keeps for itself, or ""
+	wantsYes    func(path string, input map[string]any) bool // nil, or whether a call writes a plan that waits for a yes, see approval.go
+	shownAnyway func(sentence string) bool                   // set with wantsYes: what is left out of the words after such a plan
+	answered    func(meta json.RawMessage) string            // nil, or the name of the model that has answered
+	standsFor   func(id, about string) string                // nil, or the name of the model that a choice stands for
+	ownWords    string
+	asks        string
+	late        bool // it reports a call before it knows what the call does
+	early       bool // it tells the account and the limits without a session
+	helpers     []string
+	retry       func(meta json.RawMessage) string // what went wrong before another try, or ""
+	ways        []string                          // of a sign-in that the adapter does by itself, the best one first
+	services    func(env []string) []string
+	limitWords  bool                      // a used-up limit is told in words only
+	group       func(model string) string // nil, or which models share a limit with this one; "" is not known
+	groups      []string                  // those that every account has
 }
 
 func nothing(string) string { return "" }
@@ -138,7 +140,7 @@ var kinds = map[string]kind{
 		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
 		own: claudeTool, uses: claudeUse, helpers: claude.Helpers, services: claude.Services,
-		plain: claude.Plain, ownPlan: claude.OwnPlan, answered: claude.Answered, standsFor: claude.StandsFor,
+		plain: claude.Plain, ownFile: claudeFile, answered: claude.Answered, standsFor: claude.StandsFor,
 	},
 	"codex": {
 		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, env: codex.Env, family: nothing,
@@ -149,6 +151,7 @@ var kinds = map[string]kind{
 	"antigravity": {
 		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode,
 		member: antigravity.SignedIn, own: antigravityTool, uses: antigravityUse, ways: antigravity.SignInWays, limitWords: true, group: antigravity.Group, groups: antigravity.UsualGroups,
+		ownFile: func(_ []string, kind, path string) string { return antigravity.OwnFile(kind, path) }, wantsYes: antigravity.WantsYes, shownAnyway: antigravity.ShownAnyway,
 		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 	},

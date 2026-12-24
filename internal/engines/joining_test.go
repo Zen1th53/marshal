@@ -43,8 +43,8 @@ func TestToolTitle(t *testing.T) {
 		return object{"toolCallId": id, "kind": "execute", "title": server + ": " + tool, "status": "in_progress", "rawInput": object{"server": server, "tool": tool, "arguments": whole}}
 	}
 	antigravity := func(id, server, tool string) object {
-		name := "mcp_" + server + "_" + tool
-		return object{"toolCallId": id, "name": name, "title": "Run " + name, "kind": "other", "status": "in_progress", "rawInput": whole}
+		return object{"toolCallId": id, "name": "call_mcp_tool", "title": "MCP Tool " + tool, "kind": "execute", "status": "in_progress",
+			"rawInput": object{"ServerName": server, "ToolName": tool, "Arguments": whole}}
 	}
 	done := func(f *fake, id string) {
 		f.update("tool_call_update", object{"toolCallId": id, "status": "completed"})
@@ -81,7 +81,9 @@ func TestToolTitle(t *testing.T) {
 			done(f, "c1")
 			f.update("tool_call", antigravity("c2", "marshal notes", "overview"))
 			done(f, "c2")
-		}, []string{"Remember: Schedule", "Look at the project"}},
+			f.update("tool_call", antigravity("c3", "others", "remember"))
+			done(f, "c3")
+		}, []string{"Remember: Schedule", "Look at the project", "others: remember"}},
 	} {
 		h, _ := headWith(t, c.engine, func(f *fake, _ <-chan struct{}) object {
 			c.play(f)
