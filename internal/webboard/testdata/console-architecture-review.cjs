@@ -207,6 +207,8 @@ test('without the Board passing it on the old way stays', async () => {
 test('the accepted architecture is read, never asked or accepted', async () => {
   const p = await page(input.readOnly, {readOnly: true});
   await until(() => label(p.map, 'Design'), 'the design');
+  p.press('Design');
+  await p.says('Whose morning is it?');
   p.press('Select tasks');
   await p.has('Draw tasks from its code');
   assert.equal(label(p.map, 'Comment on tasks'), undefined);

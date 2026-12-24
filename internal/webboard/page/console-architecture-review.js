@@ -392,7 +392,7 @@ export function reviewDesk({ get, post, changed, snapshotOf }) {
     get key() { return key; }, get door() { return door === true; }, get asking() { return !!post && !!key && door === null && !bare; }, get state() { return state; }, get rules() { return rules; },
     get bare() { return bare; }, get readOnly() { return readOnly; }, get snapshot() { return past?.snapshot || drawn(); }, get draft() { return drawn(); },
     get past() { return past; }, get said() { return said; }, get sending() { return sending; }, get pending() { return pending; }, get lastCode() { return lastCode; },
-    get design() { return more.design?.present ? more.design : null; }, get builders() { return more.builders?.supported ? more.builders : null; },
+    get told() { return !!more.design; }, get design() { return more.design?.present ? more.design : null; }, get builders() { return more.builders?.supported ? more.builders : null; },
     get builderError() { return builderError; }, get history() { return more.history?.revisions || []; }, get progress() { return more.conformance?.present ? more.conformance : null; },
     dispose() { disposed = true; clearTimeout(timer); }
   };
@@ -615,6 +615,7 @@ export function reviewPanels(kit) {
   function design(host) {
     const it = kit.desk()?.design;
     kit.topic(host, "Design", "Design");
+    if (!it && !kit.desk()?.told) { host.append(element("p", "Opening the accepted architecture to read its design…", { class: "ca-muted", role: "status" })); return; }
     if (!it) { host.append(element("p", "No design was written for this goal.")); return; }
     const say = item => { host.append(element("p", item.text + (item.shortened ? " (shortened)" : ""), { class: "ca-prose" })); };
     if (it.brief) { heading(host, "Brief" + (it.brief.provider ? " · " + kit.providerName(it.brief.provider) : "")); say(it.brief); }
@@ -648,6 +649,14 @@ export function reviewPanels(kit) {
     host.append(list);
     if (!desk.history.length) host.append(element("p", "No revision was accepted before this one.", { class: "ca-muted" }));
     if (desk.past?.error) host.append(element("p", "Revision " + desk.past.failed + ": " + desk.past.error, { class: "ca-talk-error", role: "alert" }));
+    conversation(host, desk, at);
+  }
+  // The same for the accepted map, which has its own list of revisions.
+  function asked(host) {
+    kit.topic(host, "Requests", "Requests");
+    conversation(host, kit.desk(), 0);
+  }
+  function conversation(host, desk, at) {
     const asked = desk.comments().filter(c => c.target);
     if (!asked.length) return;
     heading(host, "What you asked");
@@ -694,5 +703,5 @@ export function reviewPanels(kit) {
     stage.append(box);
   }
 
-  return { requests, builder, design, history, changes, overview, news };
+  return { requests, builder, design, history, asked, changes, overview, news };
 }

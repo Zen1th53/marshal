@@ -1055,16 +1055,22 @@ export function architecture(root, actions = {}) {
       }, { "aria-label": "Revision details", "aria-pressed": String(sideTab === "info"), class: "ca-choice" + (snapshot.drift?.state === "DRIFTED" ? " ca-has-drift" : "") });
       right.append(infoBtn);
     }
-    const side = (text, name, what) => right.append(button(text, () => {
+    const side = (text, name, what, then) => right.append(button(text, () => {
       sideTab = sideTab === what ? "" : what;
       selected = null;
       picked = "";
       returning = false;
       drop();
       redraw();
+      then?.();
     }, { "aria-label": name, "aria-pressed": String(sideTab === what), class: "ca-choice" }));
     const ofReview = !full && !code && !!whole.ofReview && !!desk();
-    if (ofReview && live.desk.design) side("Design", "Design", "design");
+    // The accepted map reads the same from its own review, which one press opens.
+    const accepted = !full && !code && !ofReview && live.desk?.door && !live.desk.key && !snapshot.selected && actions.openAccepted && cap("team/architecture.open");
+    if (!full && !code && desk()?.design || accepted && !snapshot.proposal) {
+      side("Design", "Design", "design", accepted ? () => { if (sideTab === "design") actions.openAccepted(accepted, panel); } : null);
+    }
+    if (!full && !code && !ofReview && desk()?.comments().length) side("Requests", "Requests", "asked");
     if (ofReview && (live.desk.history.length || live.desk.comments().length)) side("History", "History", "past");
     const history = full || ofReview ? [] : snapshot.history?.length ? snapshot.history : snapshot.selected ? past : [];
     if (!ofReview && (history.length || snapshot.selected && !full || live.compare?.ref && !full) && actions.revision) menu(right, "history", "History", box => {
@@ -1852,6 +1858,7 @@ export function architecture(root, actions = {}) {
     else if (sideTab === "info") drawRevisionInfo(inside);
     else if (sideTab === "design" && live.desk) panels.design(inside);
     else if (sideTab === "past" && desk()) panels.history(inside);
+    else if (sideTab === "asked" && desk()) panels.asked(inside);
     else if (sideTab === "compare") drawCompare(inside);
     else if (sideTab === "region") drawRegion(inside);
     else if (sideTab.startsWith("area:")) drawArea(inside, sideTab.slice(5));
