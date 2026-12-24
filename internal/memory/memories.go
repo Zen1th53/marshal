@@ -124,6 +124,15 @@ func (h *Head) ForNewConversation(limit int) (string, error) {
 	return recall.Block(kept, limit), err
 }
 
+// ForNewSession returns the text for the first message of an engine session that
+// has the memory tools: when to use them, also while nothing is kept, and what
+// ForNewConversation gives. It has at most limit characters. It is good also with
+// an error.
+func (h *Head) ForNewSession(limit int) (string, error) {
+	kept, _, err := h.kept()
+	return recall.Introduce(kept, limit), err
+}
+
 // kept returns the kept memories as recall takes them, and by ID as they are.
 func (h *Head) kept() ([]recall.Memory, map[string]Memory, error) {
 	if h.book == nil {

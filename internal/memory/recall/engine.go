@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/memory/recall/tools"
 )
@@ -31,6 +32,27 @@ func (e Engine) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 
 func (e Engine) server() tools.Server {
 	return tools.Server{Kinds: kindOrder, Remember: e.Propose, Recall: e.recall}
+}
+
+// ToolTitle says what a call of one of the two tools does; "" for another tool.
+func ToolTitle(tool string, arguments []byte) string { return tools.Title(tool, arguments) }
+
+// Introduce returns when to use the two tools, and after it the block of Block, at
+// most limit characters together. Without room for both the notes go alone.
+func Introduce(kept []Memory, limit int) string {
+	const guide = tools.Guide + "\n\n"
+	room := limit - utf8.RuneCountInString(guide)
+	if room < 0 {
+		return Block(kept, limit)
+	}
+	block := Block(kept, room)
+	if block == "" {
+		if alone := Block(kept, limit); alone != "" {
+			return alone
+		}
+		return tools.Guide
+	}
+	return guide + block
 }
 
 func (e Engine) recall(question string) (string, error) {

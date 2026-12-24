@@ -83,7 +83,8 @@ func (s Server) do(ctx context.Context, r request) (any, *failure) {
 		return map[string]any{
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]string{"name": "marshal-memory", "version": "1"},
+			"serverInfo":      map[string]string{"name": "marshal-memory", "title": "Project memory", "version": "1"},
+			"instructions":    Guide,
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
