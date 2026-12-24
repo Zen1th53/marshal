@@ -135,6 +135,16 @@ func TestLookup(t *testing.T) {
 	if found, err = p.Find(ctx, "Total", Page{}); err != nil || found.Total != 0 {
 		t.Errorf("%+v %v", found, err)
 	}
+
+	// A damaged index is made again when it is asked for.
+	p.Close()
+	if err := os.WriteFile(filepath.Join(p.keep, "index", "index.db"), bytes.Repeat([]byte("broken "), 1000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	index(t, p)
+	if found, err = p.Find(ctx, "Load", Page{}); err != nil || found.Total != 1 {
+		t.Errorf("%+v %v", found, err)
+	}
 }
 
 func TestTools(t *testing.T) {

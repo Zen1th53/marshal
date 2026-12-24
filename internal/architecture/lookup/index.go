@@ -16,7 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "modernc.org/sqlite" // the "sqlite" driver
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // version changes when files are read differently; an index of another version
@@ -152,11 +153,38 @@ func (x *Index) Refresh(ctx context.Context, progress func(done, total int)) (Co
 	if progress == nil {
 		progress = func(int, int) {}
 	}
+	c, err := x.build(ctx, progress)
+	if err == nil || !damaged(err) {
+		return c, err
+	}
+	// Everything in the index comes from the project's files: make a new one.
+	if x.db != nil {
+		x.db.Close()
+		x.db = nil
+	}
+	for _, ending := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(x.file + ending); err != nil && !os.IsNotExist(err) {
+			return c, err
+		}
+	}
+	return x.build(ctx, progress)
+}
+
+func (x *Index) build(ctx context.Context, progress func(done, total int)) (Counts, error) {
 	db, err := x.open(ctx, true)
 	if err != nil {
 		return Counts{}, err
 	}
 	return x.update(ctx, db, progress)
+}
+
+func damaged(err error) bool {
+	var e *sqlite.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	code := e.Code() & 0xff
+	return code == sqlite3.SQLITE_CORRUPT || code == sqlite3.SQLITE_NOTADB
 }
 
 // fresh returns the database after taking in what changed since the last time,
