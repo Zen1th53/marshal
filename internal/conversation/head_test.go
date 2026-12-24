@@ -73,7 +73,7 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 				out <- Event{Kind: TextPiece, Text: "look."}
 				out <- Event{Kind: ActivityStep, Activity: Activity{ID: "a", Title: "Read main.go", State: ActivityStarted}}
 				out <- Event{Kind: ActivityStep, Activity: Activity{ID: "a", State: ActivityDone}}
-				out <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Change it?", Choices: []Choice{{"y", "Yes"}, {"n", "No"}}}}
+				out <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Change it?", Choices: []Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
 				out <- Event{Kind: TextPiece, Text: "You chose " + <-answers}
 				out <- Event{Kind: Finished, Facts: Facts{Engine: "Fake", Model: "fake-1", TokensIn: 3, TokensOut: 7}}
 			}()
@@ -150,7 +150,7 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 	events = h.Take(context.Background(), Message{Conversation: id, Text: "Again", Engine: "fake"})
 	for _, open := next(t, events); open; _, open = next(t, events) {
 	}
-	if opened != 1 || !strings.HasPrefix(received[0], "You are the Marshal") || received[1] != "Again" {
+	if opened != 1 || !strings.HasPrefix(received[0], "You are the Marshal") || !strings.HasSuffix(received[1], "\n\nThe user's message:\n\nAgain") || strings.Contains(received[1], "You are the Marshal") {
 		t.Fatalf("opened %d sessions, the engine received %q", opened, received)
 	}
 
@@ -181,7 +181,7 @@ func TestStopKeepsWhatArrived(t *testing.T) {
 				out <- Event{Kind: TextPiece, Text: "Half an ans"}
 				out <- Event{Kind: ActivityStep, Activity: Activity{ID: "a", Title: "Run", State: ActivityStarted}}
 				<-cancelled
-				out <- Event{Kind: Failed, Text: "cancelled"}
+				out <- Event{Kind: Failed, Text: "cancelled", Facts: Facts{Engine: "Fake", Model: "Fake One"}}
 			}()
 			return out
 		},
@@ -193,7 +193,7 @@ func TestStopKeepsWhatArrived(t *testing.T) {
 
 	var id string
 	var last Event
-	events := h.Take(context.Background(), Message{Text: "Go"})
+	events := h.Take(context.Background(), Message{Text: "Go", Engine: "fake", Model: "fake-1"})
 	for ev, open := next(t, events); open; ev, open = next(t, events) {
 		id, last = ev.Conversation, ev
 		if ev.Kind == ActivityStep && ev.Activity.State == ActivityStarted {
@@ -212,7 +212,7 @@ func TestStopKeepsWhatArrived(t *testing.T) {
 		t.Fatalf("%+v %v", c, err)
 	}
 	turn := c.Turns[0]
-	if turn.State != TurnStopped || len(turn.Reply) != 2 || turn.Reply[0].Text != "Half an ans" ||
+	if turn.State != TurnStopped || turn.Facts.Engine != "Fake" || turn.Facts.Model != "Fake One" || len(turn.Reply) != 2 || turn.Reply[0].Text != "Half an ans" ||
 		turn.Reply[1].Activity.State != ActivityFailed {
 		t.Fatalf("saved turn: %+v", turn)
 	}

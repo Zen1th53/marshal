@@ -91,10 +91,10 @@ func TestEngineIsToldWhatIsKnownAndWhatTheMessageIsAbout(t *testing.T) {
 
 	inOrder(say(Message{Text: "First", About: "Part: parser"}),
 		"You are the Marshal", "Known: deploys", "Part: parser", "The user's message:\n\nFirst")
-	if got := say(Message{Text: "Second", About: "Part: lexer"}); got != "Part: lexer\n\nThe user's message:\n\nSecond" {
+	if got := say(Message{Text: "Second", About: "Part: lexer"}); !strings.HasPrefix(got, "Part: lexer\n\n") || !strings.HasSuffix(got, "\n\nThe user's message:\n\nSecond") {
 		t.Fatalf("a later message:\n%s", got)
 	}
-	if got := say(Message{Text: "Third"}); got != "Third" {
+	if got := say(Message{Text: "Third"}); !strings.HasSuffix(got, "\n\nThe user's message:\n\nThird") || strings.Contains(got, "Second") {
 		t.Fatalf("a plain message:\n%s", got)
 	}
 	h.Close()

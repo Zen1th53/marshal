@@ -156,6 +156,9 @@ func (r *run) take(ev Event) bool {
 		return true
 	case Failed:
 		r.Failure, r.Button = ev.Text, ev.Button
+		if ev.Facts.Engine != "" {
+			r.Facts = ev.Facts
+		}
 		if r.Failure == "" {
 			r.Failure = "The engine could not finish its reply."
 		}

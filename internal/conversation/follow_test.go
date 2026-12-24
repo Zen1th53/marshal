@@ -41,7 +41,7 @@ func TestOtherWindowsFollowARunningTurn(t *testing.T) {
 			go func() {
 				defer close(out)
 				out <- Event{Kind: TextPiece, Text: "One. "}
-				out <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Go on?", Choices: []Choice{{"y", "Yes"}}}}
+				out <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Go on?", Choices: []Choice{{ID: "y", Label: "Yes"}}}}
 				<-answers
 				for range 100 {
 					out <- Event{Kind: TextPiece, Text: "Two. "}

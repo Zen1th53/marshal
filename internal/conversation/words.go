@@ -24,6 +24,17 @@ type Message struct {
 	// About is a text for the engine that the user did not type, such as what a
 	// chosen part of a drawing is. It goes in front of Text and is saved beside it.
 	About string
+
+	// Before is what was said elsewhere before a new conversation, oldest first.
+	// Every session of the conversation that does not know it is told it, and it
+	// is saved with the first turn. In an existing conversation it does nothing.
+	Before []Said
+}
+
+// Said is what both sides said in one turn. Either may be empty.
+type Said struct {
+	User  string `json:"user,omitempty"`
+	Reply string `json:"reply,omitempty"`
 }
 
 // FileChanges says whether the engine asks before it changes files.
@@ -62,11 +73,13 @@ const (
 )
 
 // Event is one event of a reply. The engine's stream and the stream Take
-// returns both use it; an engine leaves Conversation, Stopped and Facts.Sent
-// empty and never sends Answered.
+// returns both use it; an engine leaves Conversation, Turn, Stopped and Facts.Sent
+// empty and never sends Answered. A Failed of an engine may name engine and
+// model in Facts.
 type Event struct {
 	Kind         EventKind
 	Conversation string // set on every event of Take
+	Turn         string // the id of the turn, as in Turn.ID and News.Turn; set on every event of Take
 	Text         string
 	On           bool
 	Activity     Activity
@@ -117,6 +130,7 @@ type Question struct {
 type Choice struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	No    bool   `json:"no,omitempty"` // the choice refuses what was asked
 }
 
 // Facts is the line under a reply. Tokens are 0 when the engine does not tell them.
@@ -156,8 +170,9 @@ type Part struct {
 // Turn is one message of the user and the reply to it.
 type Turn struct {
 	ID          string      `json:"id"`
-	Text        string      `json:"text"`            // the user's message
-	About       string      `json:"about,omitempty"` // as in Message: not typed by the user
+	Text        string      `json:"text"`             // the user's message
+	About       string      `json:"about,omitempty"`  // as in Message: not typed by the user
+	Before      []Said      `json:"before,omitempty"` // as in Message: only in a first turn
 	Files       []File      `json:"files,omitempty"`
 	Engine      string      `json:"engine"` // what this message was sent with, also when the user left it open
 	Model       string      `json:"model"`

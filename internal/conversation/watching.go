@@ -1,0 +1,51 @@
+package conversation
+
+import (
+	"context"
+
+	"github.com/Zen1th53/marshal/internal/conversation/watch"
+)
+
+// NewsKind says what a News is.
+type NewsKind string
+
+const (
+	NewsStarted  NewsKind = "started"  // a turn runs: Open has the user's message, Follow the reply
+	NewsEnded    NewsKind = "ended"    // the turn is over and saved, and none of its questions waits any more
+	NewsAsked    NewsKind = "asked"    // Question waits for its answer; again when an answer did not reach the engine
+	NewsAnswered NewsKind = "answered" // Question has got its answer, Question.Answer
+)
+
+// News is one thing that happened in a conversation, whichever window began it.
+type News struct {
+	Kind         NewsKind
+	Conversation string
+	Turn         string   // Turn.ID, and Event.Turn of the reply
+	Question     Question // with its text and choices, also with NewsAnswered
+}
+
+var fromWatchKind = map[watch.Kind]NewsKind{
+	watch.Started: NewsStarted, watch.Ended: NewsEnded, watch.Asked: NewsAsked, watch.Answered: NewsAnswered,
+}
+
+// Watch tells a window what happens in all conversations: first the turns that
+// run and the questions that wait now, then every change as it comes. Any number
+// can watch, and a slow one holds up nothing. A window's own turns are told as
+// well; Event.Turn says which they are. The reply itself comes from Follow. The
+// stream is closed when ctx ends and when Marshal closes.
+func (h *Head) Watch(ctx context.Context) <-chan News {
+	in, out := h.board.Watch(ctx), make(chan News)
+	go func() {
+		defer close(out)
+		for n := range in {
+			news := News{Kind: fromWatchKind[n.Kind], Conversation: n.Conversation, Turn: n.Turn, Question: n.Question}
+			news.Question.Answer = n.Answer
+			select {
+			case out <- news:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}

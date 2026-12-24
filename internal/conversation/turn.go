@@ -41,7 +41,7 @@ func (live *running) tell(ev Event) {
 	if ev.Kind == Thinking {
 		live.thinking = ev.On
 	}
-	ev.Conversation = live.conversation
+	ev.Conversation, ev.Turn = live.conversation, live.turn
 	live.told.Add(ev)
 }
 
@@ -61,6 +61,8 @@ func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 	isNew := m.Conversation == ""
 	if isNew {
 		m.Conversation = newID()
+	} else {
+		m.Before = nil
 	}
 	m.Text, m.Files = ready.Text, convert(ready.Files, fromComposeFile)
 
@@ -81,7 +83,7 @@ func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 		if live.thinking {
 			live.tell(Event{Kind: Thinking})
 		}
-		last.Conversation = live.conversation
+		last.Conversation, last.Turn = live.conversation, live.turn
 		live.told.End(last)
 	}()
 	go live.deliver(ctx, events)
@@ -102,6 +104,7 @@ func (h *Head) Answer(conversation, question, choice string) error {
 	return live.desk.Answer(question, choice,
 		func(answer string) {
 			live.tell(Event{Kind: Answered, Question: Question{ID: question, Answer: answer}})
+			h.board.Answer(live.turn, question, answer)
 		},
 		func() error { return live.pass(question, choice) })
 }
@@ -133,6 +136,7 @@ func (h *Head) Close() {
 		<-live.done
 	}
 	h.sessions.DropAll()
+	h.board.Close()
 }
 
 // begin notes the turn as running, or says why it cannot run.
@@ -152,6 +156,7 @@ func (h *Head) begin(conversation string, live *running) (refusal string) {
 func (h *Head) finish(conversation string, live *running) {
 	h.mu.Lock()
 	delete(h.running, conversation)
+	h.board.End(live.turn) // before the conversation's next turn can start
 	h.mu.Unlock()
 	close(live.done)
 }
@@ -168,7 +173,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		return Event{Kind: Failed, Text: err.Error()}
 	}
 	turn := Turn{
-		ID: live.turn, Text: m.Text, About: m.About, Files: m.Files,
+		ID: live.turn, Text: m.Text, About: m.About, Before: m.Before, Files: m.Files,
 		Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
 		State: TurnStopped, // what it is if Marshal itself ends before the turn does
 		Facts: Facts{Engine: m.Engine, Model: m.Model, Sent: live.sent},
@@ -176,6 +181,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	// The message is saved before it is sent. If that fails, saving the whole
 	// turn below fails as well and the user is told there.
 	_ = h.keep(m.Conversation, turn)
+	h.board.Start(m.Conversation, live.turn) // not earlier: a window that hears it opens the conversation
 
 	result := h.reply(stop, live, m, isNew)
 	turn.Reply = convertParts(result.Parts, live.desk.Close())
@@ -222,8 +228,8 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	if introducing && h.needs.Known != nil {
 		known = h.needs.Known()
 	}
-	if introducing && !isNew {
-		if before, err = h.before(m.Conversation, live.turn); err != nil {
+	if introducing {
+		if before, err = h.before(m, live.turn, isNew); err != nil {
 			return reply.Result{Failure: err.Error()}
 		}
 	}
@@ -250,7 +256,11 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	}
 	result := reply.Run(stop, engine, func(ev reply.Event) {
 		if ev.Kind == reply.Asked { // open before it is shown, so that no click is too early
-			live.desk.Open(ev.Question.ID, convert(ev.Question.Choices, func(c reply.Choice) string { return c.ID }))
+			live.desk.Open(ev.Question.ID, convert(ev.Question.Choices, func(c reply.Choice) string { return c.ID }), func() {
+				live.tell(fromReply(ev))
+				h.board.Ask(live.turn, ev.Question.ID, question(ev.Question))
+			})
+			return
 		}
 		live.tell(fromReply(ev))
 	})
@@ -272,17 +282,20 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	return result
 }
 
-// before tells what was said in the conversation before the given turn, for an
-// engine session that does not know it.
-func (h *Head) before(conversation, turn string) (string, error) {
-	c, err := h.Open(conversation)
-	if err != nil {
-		return "", err
-	}
-	var said []reply.Said
-	for _, t := range c.Turns {
-		if t.ID != turn {
-			said = append(said, toSaid(t))
+// before tells what was said before the message of the given turn, for an engine
+// session that does not know it.
+func (h *Head) before(m Message, turn string, isNew bool) (string, error) {
+	said := convert(m.Before, toReplySaid)
+	if !isNew {
+		c, err := h.Open(m.Conversation)
+		if err != nil {
+			return "", err
+		}
+		for _, t := range c.Turns {
+			if t.ID != turn {
+				said = append(said, convert(t.Before, toReplySaid)...)
+				said = append(said, toSaid(t))
+			}
 		}
 	}
 	return reply.Before(said), nil

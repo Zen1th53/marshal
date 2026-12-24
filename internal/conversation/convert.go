@@ -39,6 +39,7 @@ func convert[A, B any](all []A, one func(A) B) []B {
 
 func toComposeFile(f File) compose.File   { return compose.File(f) }
 func fromComposeFile(f compose.File) File { return File(f) }
+func toReplySaid(s Said) reply.Said       { return reply.Said(s) }
 func toReplyChoice(c Choice) reply.Choice { return reply.Choice(c) }
 func fromReplyChoice(c reply.Choice) Choice {
 	return Choice(c)
