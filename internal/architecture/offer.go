@@ -9,8 +9,14 @@ import (
 type Needs struct {
 	Folder string // the user's project
 	Keep   string // where the index and the map are kept; outside Folder, one for each project
-	// Ask sends a text to an engine that works in Folder and returns its reply. Only
-	// Create uses it; it may be nil. Cancelling ctx stops the reply.
+	// Converse sends a text to an engine that works in Folder. It returns the reply
+	// and the way back for the user's answers to the questions in it, with the
+	// engine's own ids. Only Create uses it, up to three times for one map; each text
+	// is complete in itself. Cancelling ctx stops the reply. It may be nil: then no
+	// map can be drawn.
+	Converse func(ctx context.Context, text string) (events <-chan Event, answer func(question, choice string) error)
+	// Ask is the older form, without a way back for answers. It is used only when
+	// Converse is nil.
 	Ask func(ctx context.Context, text string) <-chan Event
 }
 
@@ -255,7 +261,8 @@ type Activity struct {
 	State     string // "started", "done" or "failed"
 }
 
-// Question is asked by the engine. It is answered at the engine, not here.
+// Question is asked by the engine while a map is drawn. Project.Answer takes the
+// click. With Needs.Ask it must be answered at the engine instead.
 type Question struct {
 	ID, Text string
 	Choices  []Choice

@@ -133,6 +133,28 @@ CREATE TABLE finished(at INTEGER NOT NULL); %s PRAGMA user_version=%d;`, tables,
 	return x.db, tx.Commit()
 }
 
+// Ready reports whether there is a finished index. It builds nothing, and it looks
+// through a connection of its own, so that it never waits for a refresh. SQLite may
+// leave its two side files beside the database.
+func (x *Index) Ready() bool {
+	if _, err := os.Stat(x.file); err != nil {
+		return false
+	}
+	place := url.URL{Scheme: "file", Path: filepath.ToSlash(x.file), RawQuery: url.Values{
+		"mode": {"ro"}, "_pragma": {"busy_timeout(200)"},
+	}.Encode()}
+	db, err := sql.Open("sqlite", place.String())
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	var kept, finished int
+	if db.QueryRow("PRAGMA user_version").Scan(&kept) != nil || kept != version {
+		return false
+	}
+	return db.QueryRow("SELECT COUNT(*) FROM finished").Scan(&finished) == nil && finished > 0
+}
+
 // Close gives the database back.
 func (x *Index) Close() error {
 	x.mu.Lock()
@@ -278,7 +300,12 @@ func (x *Index) update(ctx context.Context, db *sql.DB, progress func(done, tota
 	if progress == nil { // an answer is waiting, nobody asked for the counts
 		return c, nil
 	}
-	if _, err := db.ExecContext(ctx, "DELETE FROM finished; INSERT INTO finished VALUES(?)", time.Now().Unix()); err != nil {
+	// In one step: nobody may see the index as unfinished in between.
+	err = inTx(ctx, db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM finished; INSERT INTO finished VALUES(?)", time.Now().Unix())
+		return err
+	})
+	if err != nil {
 		return c, err
 	}
 	err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM entries WHERE kind IN "+definitions).Scan(&c.Names)
