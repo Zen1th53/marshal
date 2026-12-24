@@ -15,7 +15,7 @@ const (
 // the descriptions of tools late or not at all, so this is said on its own too.
 const Guide = "This project has a memory that outlasts conversations. " +
 	"When the user asks you to remember something, or states a lasting decision, preference or rule, call memory_remember before you answer: " +
-	"only the tool saves it, saying that you will remember it does not. The user then keeps or drops the note with one click. " +
+	"only the tool saves it, saying that you will remember it does not. The note then waits in Marshal until the user decides whether it is kept. " +
 	"Before you answer a question about the project's past, and before you start on a task, call memory_recall."
 
 // property is one argument of a tool.
@@ -60,14 +60,14 @@ func (s Server) list() []map[string]any {
 			"title": Title(rememberTool, nil),
 			"description": "Call this whenever the user asks you to remember, note or keep something in mind, and whenever the user states a lasting decision, preference or rule, also in passing. " +
 				"Do it before you answer: without this call nothing is saved, whatever you say. " +
-				"It proposes a note for later conversations, which the user keeps or drops with one click, so you need not ask first. " +
+				"It proposes a note for later conversations, and Marshal asks the user whether to keep it, so you need not ask first. " +
 				"Propose what will still be true and useful later, and state the thing itself in full sentences.",
 			"inputSchema": schema(rememberArguments{
 				Title: text("One line that says what the note is about, at most 120 characters. The user reads it, so write it in the language of the user's message."),
 				Body:  text("The note, at most 2000 characters, in the same language."),
 				Kind:  kind,
 				Replaces: text("Only when this note corrects or outdates one that is kept: the title of that one, exactly as memory_recall gives it. " +
-					"The user then sees both, and one click puts this one in its place."),
+					"When the user keeps this one, it takes the place of that one."),
 			}, "title", "body", "kind"),
 			"annotations": map[string]any{"title": Title(rememberTool, nil), "readOnlyHint": false, "destructiveHint": false,
 				"idempotentHint": true, "openWorldHint": false},
