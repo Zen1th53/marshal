@@ -15,6 +15,7 @@ const (
 	Asked
 	Answered
 	Waiting // what waits in a conversation has changed; there is no turn
+	Voices  // other models answer from the next message on; there is no turn
 	Moved   // the engine is in another permission mode; Turn is the last one, which is over
 )
 
@@ -119,6 +120,13 @@ func (b *Board[Q]) Waits(conversation string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.tell(News[Q]{Kind: Waiting, Conversation: conversation})
+}
+
+// Chosen tells that other models answer in a conversation from the next message on.
+func (b *Board[Q]) Chosen(conversation string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tell(News[Q]{Kind: Voices, Conversation: conversation})
 }
 
 // Moves tells that the engine went into another permission mode while no turn runs.

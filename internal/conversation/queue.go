@@ -37,6 +37,8 @@ type Waiting struct {
 
 	// As in Message.
 	Engine, Account, Model, Effort, PermissionMode, About, AboutName string
+
+	Who Seat // as in Message
 }
 
 // written is what is kept of a waiting message.
@@ -52,6 +54,9 @@ type written struct {
 	AboutName      string      `json:"aboutName,omitempty"`
 	Account        string      `json:"account,omitempty"`
 	Again          bool        `json:"again,omitempty"`
+	Second         *Voice      `json:"second,omitempty"`
+	Who            Seat        `json:"who,omitempty"`
+	ActsOn         string      `json:"actsOn,omitempty"`
 	Written        time.Time   `json:"written"`
 }
 
@@ -103,7 +108,8 @@ func (h *Head) Queue(m Message) (id string, err error) {
 func (h *Head) wait(m Message, first, again bool) (id string, err error) {
 	body, err := json.Marshal(written{
 		Text: m.Text, Files: m.Files, Engine: m.Engine, Model: m.Model, Effort: m.Effort,
-		PermissionMode: m.PermissionMode, FileChanges: m.FileChanges, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: again, Written: time.Now(),
+		PermissionMode: m.PermissionMode, FileChanges: m.FileChanges, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: again,
+		Second: m.Second, Who: m.Who, ActsOn: m.actsOn, Written: time.Now(),
 	})
 	if err != nil {
 		return "", err
@@ -119,7 +125,7 @@ func (h *Head) Waiting(conversation string) ([]Waiting, error) {
 	return convert(items, func(i waiting.Item) Waiting {
 		w := read(i.Body)
 		return Waiting{ID: i.ID, Held: i.Held, Text: w.Text, Files: w.Files, Written: w.Written,
-			Engine: w.Engine, Model: w.Model, Effort: w.Effort, PermissionMode: w.PermissionMode, About: w.About, AboutName: w.AboutName, Account: w.Account}
+			Engine: w.Engine, Model: w.Model, Effort: w.Effort, PermissionMode: w.PermissionMode, About: w.About, AboutName: w.AboutName, Account: w.Account, Who: w.Who}
 	}), err
 }
 
@@ -210,6 +216,9 @@ func (h *Head) add(live *running, w written) error {
 	if h.needs.Engine.Add == nil || live.handle == nil || len(live.added) == cap(live.added) {
 		return errNotAdds
 	}
+	if live.paired && w.Who != SeatLead { // the second is to answer it too
+		return errNotAdds
+	}
 	ctx, end := context.WithTimeout(context.Background(), h.patience)
 	defer end()
 	if h.needs.Engine.Add(ctx, live.handle, EngineMessage{Text: voice.Say(w.About, w.Text), Files: w.Files}) != nil {
@@ -245,7 +254,7 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 	// No window waits for this turn, so none can end it by going away.
 	stop, end := context.WithCancel(context.Background())
 	live := newRunning(item.ID, conversation, end)
-	live.queued, live.again = true, w.Again
+	live.queued, live.again, live.actsOn = true, w.Again, w.ActsOn
 	live.tell(Event{Kind: Thinking, On: true})
 	if refusal := h.begin(conversation, live); refusal != "" {
 		end()
@@ -255,6 +264,7 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 	go h.run(stop, live, Message{
 		Conversation: conversation, Text: w.Text, Files: w.Files, Engine: w.Engine, Model: w.Model, Effort: w.Effort,
 		PermissionMode: w.PermissionMode, FileChanges: w.FileChanges, About: w.About, AboutName: w.AboutName, Account: w.Account,
+		Second: w.Second, Who: w.Who, actsOn: w.ActsOn,
 	}, false)
 	return true, nil
 }
@@ -265,7 +275,7 @@ func (h *Head) holdAfter(live *running, last Event) {
 	if live.queued && !live.kept {
 		h.line.Back(live.conversation, true)
 	}
-	if last.Kind == Failed && !live.free || last.Stopped && !live.byUser() {
+	if last.Kind == Failed && !live.free || last.EndedByMarshal {
 		_ = h.line.Hold(live.conversation, true)
 	}
 }
@@ -292,7 +302,11 @@ func (h *Head) AnswerWith(conversation, question, choice, words string) error {
 	if n := slices.IndexFunc(q.Choices, func(c Choice) bool { return c.ID == choice }); n >= 0 {
 		label = q.Choices[n].Label
 	}
-	id, err := h.wait(Message{Conversation: conversation, Text: words,
+	who := Seat("")
+	if live.inPair() { // only the lead asks
+		who = SeatLead
+	}
+	id, err := h.wait(Message{Conversation: conversation, Text: words, Who: who,
 		About: "[The user chose \"" + label + "\" for the question below and wrote the message with that answer.]\n" + shortened(q.Text)}, true, false)
 	if err != nil {
 		return errUnsaved

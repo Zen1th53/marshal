@@ -21,12 +21,15 @@ var nodes embed.FS
 type Head struct {
 	needs    Needs
 	sessions *session.Keeper
+	seconds  *session.Keeper // of the second model, where two are chosen
 	book     *history.Book
 	board    *watch.Board[Question] // what Watch tells
 
 	mu      sync.Mutex
 	running map[string]*running // by conversation
 	closed  bool
+
+	choosing sync.Mutex // held while a turn takes over who answers, and while that is changed
 
 	line     *waiting.Line
 	sending  sync.Mutex     // held while a waiting message is taken to be sent

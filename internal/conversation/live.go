@@ -24,10 +24,13 @@ func (live *running) wrote(question, words string) {
 
 // byUser reports whether the user pressed Stop. A turn also ends when Marshal or the
 // window that sent the message is closed.
-func (live *running) byUser() bool {
+func (live *running) byUser() bool { return live.stoppedByUser(SeatLead) }
+
+// stoppedByUser is byUser for the reply of one of two models.
+func (live *running) stoppedByUser(who Seat) bool {
 	live.mu.Lock()
 	defer live.mu.Unlock()
-	return live.held
+	return live.held || live.halted[who]
 }
 
 func (live *running) noteAsked(q Question) {

@@ -27,7 +27,7 @@ func (h *Head) SendAgain(conversation, turn string) error {
 	}
 	id, err := h.wait(Message{
 		Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Engine: t.Engine, Account: t.Account, Model: t.Model,
-		Effort: t.Effort, PermissionMode: t.PermissionMode, FileChanges: t.FileChanges,
+		Effort: t.Effort, PermissionMode: t.PermissionMode, FileChanges: t.FileChanges, Who: t.unanswered(), actsOn: t.ActsOn,
 	}, true, true)
 	if err != nil {
 		return err
@@ -142,6 +142,9 @@ func (h *Head) Copy(conversation, before string) (Copied, error) {
 			return nil
 		}
 		t.EngineSession = "" // the engine would go on in the first conversation's session
+		if t.SecondReply != nil {
+			t.SecondReply.EngineSession, t.SecondReply.CutOff = "", false
+		}
 		t.EndedByMarshal, t.CutOff = t.EndedByMarshal || t.CutOff, false
 		changed, err := json.Marshal(t)
 		if err != nil {

@@ -28,7 +28,7 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		}
 		in, out = in+result.Facts.TokensIn, out+result.Facts.TokensOut
 		result.Facts.TokensIn, result.Facts.TokensOut = in, out
-		if result.Limit == nil {
+		if result.Limit == nil || live.both { // the other one goes on, and nobody has to wait
 			return result
 		}
 		arrived = append(arrived, result.Parts...)
@@ -57,6 +57,9 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			turn.Engine, turn.Account, turn.Model, turn.Effort, turn.PermissionMode = m.Engine, m.Account, m.Model, m.Effort, m.PermissionMode
 			turn.ModeUnknown = noMode != nil
 			turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Model)
+			if turn.Second != nil && turn.Second.is(m) { // it leads now, so there is one
+				m.Second, turn.Second = nil, nil
+			}
 			h.moveWaiting(from, other)
 			if problem != nil {
 				return reply.Result{Failure: problem.Error()}

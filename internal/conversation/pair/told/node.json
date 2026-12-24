@@ -1,0 +1,5 @@
+{
+  "address": "conversation/pair/told",
+  "does": "What the two models are told of each other, and what the user is told when one falls silent.",
+  "children": []
+}

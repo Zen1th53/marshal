@@ -108,6 +108,25 @@ type EngineChoice struct {
 	// Resumed then says whether the copy knows what was said there. When it does not, the
 	// first message of the conversation is not sent.
 	ResumeCopy bool
+
+	// Advises says that the session is for the second of two models, which must change
+	// nothing. It gets no tool of Marshal that orders work or changes anything, and its
+	// mode is never told to ModeMoved. A second session of the same conversation can be
+	// open meanwhile: the one of the lead. Needs.Start leaves it empty.
+	Advises bool
+}
+
+// Mode is one of an engine's permission modes, in the engine's own words.
+type Mode struct {
+	ID    string
+	Name  string
+	About string // its description; may be empty
+}
+
+// Modes are the permission modes of an open session, and the one that it is in.
+type Modes struct {
+	List []Mode
+	Now  string // the id
 }
 
 // EngineMessage is what an engine receives.
@@ -153,6 +172,10 @@ type Engine struct {
 	// which may be a *Failure, is shown to the user. It may be nil: then another
 	// mode opens another session.
 	SetMode func(ctx context.Context, s Session, mode string) error
+	// Modes tells the permission modes of an open session. The second of two models is put
+	// into the one that only reads and plans, and gets no message when the engine names
+	// none or is not in it. It may be nil: then no second model answers.
+	Modes func(Session) Modes
 	// Send starts one turn. The stream ends with one Finished or Failed and is
 	// then closed, also after Cancel and when the context is cancelled.
 	Send func(context.Context, Session, EngineMessage) <-chan Event
@@ -214,21 +237,24 @@ func (h *Head) Connect(n Needs) {
 	if n.Engine.SetMode != nil {
 		setMode = func(ctx context.Context, handle any, mode string) error { return n.Engine.SetMode(ctx, handle, mode) }
 	}
-	h.sessions = session.New(session.Engine{
-		SetMode: setMode,
-		Open: func(ctx context.Context, conversation string, c session.Choice, mode string, from session.Resume, say func(string)) (any, error) {
-			choice := EngineChoice{
-				Engine: c.Engine, Account: c.Account, Model: c.Model, Effort: c.Effort, FileChanges: FileChanges(c.FileChanges),
-				PermissionMode: mode, Conversation: conversation, Resume: from.Session, ResumeCopy: from.Copy,
-			}
-			if n.Engine.OpenTelling != nil {
-				return n.Engine.OpenTelling(ctx, choice, say)
-			}
-			return n.Engine.Open(ctx, choice)
-		},
-		Alive: func(handle any) bool { return n.Engine.Alive == nil || n.Engine.Alive(handle) },
-		Close: func(handle any) { n.Engine.Close(handle) },
-	})
+	keeper := func(advises bool) *session.Keeper {
+		return session.New(session.Engine{
+			SetMode: setMode,
+			Open: func(ctx context.Context, conversation string, c session.Choice, mode string, from session.Resume, say func(string)) (any, error) {
+				choice := EngineChoice{
+					Engine: c.Engine, Account: c.Account, Model: c.Model, Effort: c.Effort, FileChanges: FileChanges(c.FileChanges),
+					PermissionMode: mode, Conversation: conversation, Resume: from.Session, ResumeCopy: from.Copy, Advises: advises,
+				}
+				if n.Engine.OpenTelling != nil {
+					return n.Engine.OpenTelling(ctx, choice, say)
+				}
+				return n.Engine.Open(ctx, choice)
+			},
+			Alive: func(handle any) bool { return n.Engine.Alive == nil || n.Engine.Alive(handle) },
+			Close: func(handle any) { n.Engine.Close(handle) },
+		})
+	}
+	h.sessions, h.seconds = keeper(false), keeper(true)
 	h.book = history.New(history.Store{
 		Save: func(r history.Record) error { return n.Store.Save(Record(r)) },
 		Load: func(kind, key string) (history.Record, bool, error) {
