@@ -428,7 +428,7 @@ func TestSizes(t *testing.T) {
 				{ID: "1", Label: strings.Repeat("a long choice ", 20)}, {ID: "2", Label: "b"}, {ID: "3", Label: "c"}}})
 			w.paint()
 			w.needs.Press = func(context.Context, Button) string { return "" }
-			w.fail(k, "It failed.", &Button{Title: strings.Repeat("宽 button ", 20)})
+			w.fail(k, "It failed.", &Button{Title: strings.Repeat("宽 button ", 20)}, &SignInPlace{Engine: "one"})
 			q := k.asking() // while it is open nothing moves
 			q.Answer = "b"
 			q.Rev++

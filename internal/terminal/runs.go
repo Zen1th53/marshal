@@ -107,6 +107,7 @@ func (w *window) openRun(id string, back func()) {
 		if r.GoneOn {
 			rows = append(rows, words("Another worker goes on from this work.", screen.Quiet, 0, width)...)
 		}
+		rows = append(rows, w.limitRows(r, width)...)
 		if b := r.Button; b != nil && w.needs.Press != nil {
 			rows = append(rows, push(b.Title, func() { w.press(*b) }))
 		}
@@ -142,6 +143,9 @@ func (w *window) openRun(id string, back func()) {
 					func(ctx context.Context, c Choice) <-chan Event { return n.Review(ctx, id, c) })
 			}))
 		}
+		if ended && !r.Empty && n.Check != nil {
+			rows = append(rows, push("Run the tests on it", func() { w.checkJob(id, r.name()) }))
+		}
 		if ended && !merged && !r.Empty && r.State != RunAccepted && n.Accept != nil {
 			into := "your branch"
 			if r.Into != "" {
@@ -158,14 +162,7 @@ func (w *window) openRun(id string, back func()) {
 		}
 		rows = append(rows, testRows(r.Check, w.clock, width)...)
 		if v := r.Review; v != nil {
-			rows = append(rows, gap(), title("The review"))
-			if len(v.Findings) == 0 {
-				rows = append(rows, words("Nothing is wrong.", screen.Fine, 0, width)...)
-			}
-			for _, f := range v.Findings {
-				rows = append(rows, words(strings.TrimLeft(f.Serious+"  "+f.Place, " "), screen.Quiet, 0, width)...)
-				rows = append(rows, words(f.Wrong, screen.Normal, 2, width)...)
-			}
+			rows = append(append(rows, gap(), title("The review")), w.reviewRows(v, width)...)
 		}
 		if strings.TrimSpace(r.Report) != "" {
 			rows = append(rows, gap(), title("What the worker wrote"))
@@ -217,17 +214,29 @@ func (w *window) watch(r Run) {
 				w.notice = "This work has ended or runs in another Marshal."
 				return
 			}
-			engine, model := w.named(r.Engine, r.Model)
-			j := job{id: r.ID, what: "build", title: "Build: " + r.name(), name: inWords(engine, model, r.Effort), permission: r.Mode.ID}
-			for _, e := range w.engines {
-				if e.Name == engine {
-					j.with.EngineID = e.ID
-				}
+			if k := w.withID(r.ID); k != nil { // it was found in the meantime
+				standing{events: events, cancel: cancel}.drop()
+				w.closePage()
+				w.look(k)
+				return
 			}
+			j := job{id: r.ID, told: true, what: "build", title: "Build: " + r.name()}
+			w.worker(&j, r)
 			w.follow(j, r.name(), nil,
 				&turn{cancel: cancel, followed: true, since: r.Started}, func() <-chan Event { return events })
 		}
 	})
+}
+
+// worker says in a job which engine works there.
+func (w *window) worker(j *job, r Run) {
+	engine, model := w.named(r.Engine, r.Model)
+	j.name, j.permission = inWords(engine, model, r.Effort), r.Mode.ID
+	for _, e := range w.engines {
+		if e.Name == engine {
+			j.with.EngineID = e.ID
+		}
+	}
 }
 
 // linesMost is how many lines of one file are shown: enough to read, and few

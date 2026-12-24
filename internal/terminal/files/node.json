@@ -1,5 +1,5 @@
 {
   "address": "terminal/files",
-  "does": "Lists a folder for the + button.",
+  "does": "Lists folders, and reads and writes a file that the user has chosen.",
   "children": []
 }

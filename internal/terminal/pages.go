@@ -26,6 +26,7 @@ const (
 	removeFile       = "attached."
 	answer           = "answer." // card.choice
 	pressButton      = "press."  // the entry of a failure
+	signInHere       = "signin." // in the same way
 	pressCard        = "card."   // of the card under the conversation
 	pressRow         = "row."    // of a sheet
 	openJob          = "job."
@@ -65,8 +66,9 @@ type page struct {
 	conversations []Conversation
 	folder        string
 	items         []files.Item
-	choosing      bool // a folder is looked for, not a file
-	mention       bool // it came with an @ in the message, and shows the whole project
+	choosing      bool  // a folder is looked for, not a file
+	want          *want // what the file or the folder is for; nil: as described at openFiles
+	mention       bool  // it came with an @ in the message, and shows the whole project
 
 	sheet *sheet
 	do    []func() // of the shown rows of a sheet
@@ -77,6 +79,9 @@ type page struct {
 func (w *window) back() {
 	if p := w.page; p != nil && p.sheet != nil && p.sheet.back != nil {
 		p.sheet.back()
+		return
+	} else if p != nil && p.want != nil {
+		p.want.back()
 		return
 	}
 	w.openMenu()
@@ -241,9 +246,19 @@ func (w *window) missingRows() []screen.Row {
 	return rows
 }
 
-// openFiles lists a folder, to choose a file in it, or the folder itself.
-func (w *window) openFiles(folder string, choosing bool) {
-	p := &page{kind: filesPage, show: -1, folder: folder, choosing: choosing, waiting: true}
+// openFiles lists a folder, to choose a file in it that goes with the message, or the
+// folder itself to work in.
+func (w *window) openFiles(folder string, choosing bool) { w.openFilesFor(folder, choosing, nil) }
+
+// want is another reason to choose a file or a folder.
+type want struct {
+	title, button string // button chooses the folder that is shown
+	take          func(path string)
+	back          func()
+}
+
+func (w *window) openFilesFor(folder string, choosing bool, purpose *want) {
+	p := &page{kind: filesPage, show: -1, folder: folder, choosing: choosing, want: purpose, waiting: true}
 	w.page, w.boxed, w.moved = p, false, w.now()
 	w.later(func() func() {
 		items, err := files.List(folder)
@@ -364,7 +379,11 @@ func (w *window) put(conversation string, past []Past) {
 		if m.Failure != "" && t.no {
 			w.add(k, screen.Entry{Kind: screen.Reply, Text: m.Failure})
 		} else if m.Failure != "" {
-			w.fail(k, m.Failure, m.Button)
+			at := m.SignIn
+			if i < len(past)-1 { // it is an old story
+				at = nil
+			}
+			w.fail(k, m.Failure, m.Button, at)
 		}
 		for _, n := range m.Notes {
 			w.add(k, screen.Entry{Kind: screen.Facts, Text: n})
@@ -408,7 +427,7 @@ type picked struct {
 func (w *window) askedBefore(k *talk, t *turn, q PastQuestion, first int) {
 	answer := strings.TrimSpace(q.Answer)
 	t.no = q.No || QuestionChoice{Label: answer}.saysNo()
-	w.add(k, screen.Entry{Kind: screen.Question, Text: q.Text, Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
+	w.add(k, screen.Entry{Kind: screen.Question, Text: q.Text, More: reasonWords(q.Reason), Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
 	if !t.no {
 		return
 	}
@@ -450,6 +469,8 @@ func (w *window) actOn(id string) {
 		w.openPasted(i)
 	case extra:
 		w.pressExtra(i)
+	case talksElsewhere:
+		w.openTalks()
 	case aboutConversation:
 		if w.page != nil && i < len(w.page.conversations) {
 			w.openAbout(w.page.conversations[i])
@@ -473,6 +494,8 @@ func (w *window) actOn(id string) {
 		if b, ok := w.at.buttons[i]; ok {
 			w.press(b)
 		}
+	case signInHere:
+		w.signInHere(i)
 	case pressCard:
 		w.pressOnCard(i)
 	case pressRow:
@@ -550,16 +573,27 @@ func (w *window) pick(i int) {
 		return
 	}
 	if i == 0 {
-		w.openFiles(filepath.Dir(p.folder), p.choosing)
+		w.openFilesFor(filepath.Dir(p.folder), p.choosing, p.want)
 		return
 	}
 	if i == len(p.items)+1 {
+		if !p.choosing {
+			return
+		}
+		if p.want != nil {
+			p.want.take(p.folder)
+			return
+		}
 		w.goOnIn(p.folder)
 		return
 	}
 	item := p.items[i-1]
 	if item.Folder {
-		w.openFiles(item.Path, p.choosing)
+		w.openFilesFor(item.Path, p.choosing, p.want)
+		return
+	}
+	if p.want != nil {
+		p.want.take(item.Path)
 		return
 	}
 	if p.mention { // the text names the file, and the file goes along
@@ -760,6 +794,10 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 		if p.find.String() != "" {
 			none = "Nothing found."
 		}
+		if w.needs.Elsewhere != nil && p.find.String() == "" {
+			row(numbered(talksElsewhere, 0), "Conversations held outside Marshal", "")
+			v.Rows[0].Push = true
+		}
 		for i, c := range p.conversations {
 			title := c.Title
 			if strings.TrimSpace(title) == "" {
@@ -806,13 +844,18 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 		} else if p.mention {
 			v.Title = "A file of this project"
 		}
+		button := "Work in this folder"
+		if p.want != nil {
+			v.Title, v.Back = p.want.title+": "+filepath.Base(p.folder), true
+			button = p.want.button
+		}
 		find := strings.TrimSpace(p.find.String())
 		if find == "" && !p.mention {
-			if !p.choosing {
+			if !p.choosing && p.want == nil {
 				v.Rows = append(v.Rows, w.extras()...)
 			}
 			if p.choosing {
-				row(numbered(pickFile, len(p.items)+1), "Work in this folder", "")
+				row(numbered(pickFile, len(p.items)+1), button, "")
 				v.Rows[0].Push = true
 			}
 			row(numbered(pickFile, 0), "..", "the folder above")
@@ -844,7 +887,7 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 		if p.ofEngines() && w.setup != "" {
 			v.Remark = w.setup
 		}
-	case len(v.Rows) == 0:
+	case len(v.Rows) == 0 || p.kind == conversationsPage && len(p.conversations) == 0:
 		v.Remark = none
 	}
 	p.shown = v.Rows

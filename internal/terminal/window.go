@@ -75,6 +75,9 @@ type window struct {
 	waiting []Candidate
 	decided map[string]bool // memories the user has decided about here
 
+	asking  bool            // it is being asked what is at work
+	joining map[string]bool // jobs that are about to be followed
+
 	updating bool         // Marshal is being updated
 	updated  []UpdateLine // what that has said
 
@@ -115,7 +118,7 @@ type window struct {
 func newWindow(n Needs, d *device.Device, colour bool) *window {
 	k := &talk{}
 	return &window{needs: n, device: d, colour: colour, screen: &screen.Screen{}, now: time.Now,
-		main: k, at: k, decided: map[string]bool{}, posts: make(chan func(), 256), gone: make(chan struct{})}
+		main: k, at: k, decided: map[string]bool{}, joining: map[string]bool{}, posts: make(chan func(), 256), gone: make(chan struct{})}
 }
 
 func (w *window) run(ctx context.Context) {
@@ -136,6 +139,7 @@ func (w *window) run(ctx context.Context) {
 	w.askVersion()
 	w.askItems()
 	w.watchComputer()
+	w.followJobs()
 	ticker := time.NewTicker(beat)
 	defer ticker.Stop()
 	clock := time.NewTicker(time.Second)

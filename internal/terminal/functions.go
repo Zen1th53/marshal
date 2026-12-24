@@ -15,13 +15,17 @@ import (
 // conversation, and it goes on while something else is shown.
 type job struct {
 	id    string // from its events
-	what  string // "plan", "build" or "review"
-	run   string // of a review: the run it looks at
+	what  string // "plan", "build", "review", "look", "design", "goal" or "check"; see jobResult
+	run   string // of a review and of the tests: the run it looks at
 	title string
 
 	with       Choice // what it was given to
 	name       string // the same in words, when only those are known
 	permission string // the mode its engine went into since
+	told       bool   // its events have told the ID, so it is not that of an earlier one
+	limited    bool   // it failed because a limit is used up
+	found      bool   // it was begun elsewhere, and came through Work.Jobs
+	asks       string // then the question that waits there now; see waits in jobs.go
 }
 
 // openFunctions shows Plan, Build, Review and Deliver, and what is at work.
@@ -77,14 +81,23 @@ func (w *window) openFunctions() {
 				rows = append(rows, item(k.job.title, state, func() { w.page = nil; w.look(k) }))
 			}
 		}
-		if n.Sources != nil {
-			rows = append(rows, gap(), item("What has changed", "", w.openSources))
-		}
 		if len(w.running()) > 1 {
 			rows = append(rows, gap(), push("Stop all work", func() { w.stopAll(nil) }))
 		}
-		if n.Runs != nil {
-			rows = append(rows, gap(), item("All workers", "", func() { w.openRuns("All workers", nil) }))
+		more := []row{gap()}
+		add := func(there bool, label string, do func()) {
+			if there {
+				more = append(more, item(label, "", do))
+			}
+		}
+		add(n.Runs != nil, "All workers", func() { w.openRuns("All workers", nil) })
+		add(n.Sources != nil, "What has changed", w.openSources)
+		add(n.Goal != nil, "What the tasks are for", w.openGoal)
+		add(n.Check != nil, "The tests of the project", w.openTests)
+		add(n.Branches != nil, "Take in a branch", w.openBranches)
+		add(n.Leftovers != nil, "What old work has left", w.openLeftovers)
+		if len(more) > 1 {
+			rows = append(rows, more...)
 		}
 		return rows
 	}})
@@ -280,9 +293,14 @@ func (w *window) startJob(j job, order string, files []File, c Choice, stream fu
 		return false
 	}
 	j.with = c
-	ctx, cancel := context.WithCancel(w.ctx)
-	w.follow(j, order, files, &turn{cancel: cancel}, func() <-chan Event { return stream(ctx, c) })
+	w.beginJob(j, order, files, func(ctx context.Context) <-chan Event { return stream(ctx, c) })
 	return true
+}
+
+// beginJob is startJob for what needs no engine, or has one already.
+func (w *window) beginJob(j job, order string, files []File, stream func(context.Context) <-chan Event) {
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.follow(j, order, files, &turn{cancel: cancel}, func() <-chan Event { return stream(ctx) })
 }
 
 func (w *window) follow(j job, order string, files []File, t *turn, stream func() <-chan Event) {
@@ -307,10 +325,19 @@ func (w *window) jobEnded(k *talk, t *turn) {
 		return
 	}
 	how := "has finished"
+	if k.job.what == "check" {
+		how = "have ended" // that does not say that they passed
+	}
 	if t.stopped || t.halted {
 		how = "was stopped"
+		if k.job.what == "check" {
+			how = "were stopped"
+		}
 	} else if k.trouble {
 		how = "has failed"
+		if k.job.what == "check" {
+			how = "could not be run"
+		}
 	}
 	w.notice = k.job.title + " " + how + "."
 }
@@ -327,7 +354,7 @@ func (w *window) calls() screen.Button {
 		if k.turn == nil || k == w.at {
 			continue
 		}
-		if k.asking() != nil {
+		if w.waits(k) {
 			return screen.Button{ID: numbered(openJob, i), Label: "A worker asks"}
 		}
 		at = i
@@ -371,11 +398,25 @@ func (w *window) jobChips(k *talk) []screen.Button {
 		if k.job.what == "build" && k.job.id != "" && w.needs.Work.Tell != nil {
 			chips = append(chips, screen.Button{ID: numbered(pressJob, tellJob), Label: "Write to the worker"})
 		}
+	case k.turn == nil && k.trouble && k.job.limited && k.job.what == "build" && w.needs.Work.Runs != nil:
+		chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Wait for the limit, or go on with another engine"})
 	case k.turn == nil && k.trouble && w.possible().Report:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, reportJob), Label: "Report this"})
 	case k.turn != nil || k.trouble:
 	case k.job.what == "plan" && w.needs.Work.Build != nil:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Show the tasks"})
+	case k.job.what == "design" || k.job.what == "goal":
+		if w.needs.Work.Goal != nil {
+			label := "Show the design"
+			if k.job.what == "goal" {
+				label = "Show the review"
+			}
+			chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: label})
+		}
+	case k.job.what == "check" && k.job.run == "":
+		if w.needs.Work.Check != nil {
+			chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Show how they ended"})
+		}
 	case k.job.what != "plan" && k.job.what != "look" && w.needs.Work.Runs != nil:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Show the result"})
 	}
@@ -397,7 +438,11 @@ func (w *window) pressOnJob(i int) {
 		w.stop(k)
 	case k.job.what == "plan":
 		w.openBuild()
-	case k.job.what == "review":
+	case k.job.what == "design", k.job.what == "goal":
+		w.openGoal()
+	case k.job.what == "check" && k.job.run == "":
+		w.openTests()
+	case k.job.what == "review", k.job.what == "check":
 		w.openRun(k.job.run, w.openFunctions)
 	default:
 		w.openRun(k.job.id, w.openFunctions)

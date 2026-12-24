@@ -7,7 +7,7 @@ func (w *window) call() {
 	for _, k := range append([]*talk{w.main}, w.jobs...) {
 		switch {
 		case k.turn == nil:
-		case k.asking() != nil:
+		case w.waits(k):
 			now.Asks++
 		default:
 			now.Working++

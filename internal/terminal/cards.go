@@ -112,15 +112,24 @@ func (c Candidate) replaces() string {
 func (w *window) decideMemory(c Candidate, choice string) {
 	w.decided[c.ID] = true
 	w.waiting = slices.DeleteFunc(slices.Clone(w.waiting), func(o Candidate) bool { return o.ID == c.ID })
-	if w.needs.Memory.Choose == nil {
+	n := w.needs.Memory
+	if n.Choose == nil && n.ChooseSeen == nil {
 		return
 	}
 	w.later(func() func() {
-		err := w.needs.Memory.Choose(c.ID, choice)
+		var err error
+		failed := "This memory could not be kept or dropped. It waits again."
+		if n.ChooseSeen != nil {
+			if err = n.ChooseSeen(c.ID, choice, c.Changed); err != nil {
+				failed = sentence(err)
+			}
+		} else {
+			err = n.Choose(c.ID, choice)
+		}
 		return func() {
 			if err != nil {
 				delete(w.decided, c.ID)
-				w.notice = "This memory could not be kept or dropped. It waits again."
+				w.notice = failed
 				w.askMemories()
 			}
 		}
@@ -227,6 +236,10 @@ func (w *window) checkButton(c Check) (string, func()) {
 	case b == nil:
 	case b.Web != "":
 		return b.Label, func() { w.browse(b.Web) }
+	case b.Step == StepGitName:
+		if w.needs.Install.SaveGitName != nil {
+			return b.Label, w.openGitName
+		}
 	case b.Step != "" && w.needs.Install.OpenFolder != nil:
 		return b.Label, func() { w.openFiles(w.project.Folder, true) }
 	}
