@@ -39,7 +39,7 @@ export const sections = [
   {id: "limits", name: "Limits", group: "Marshal", says: "How much each provider has left, and when it starts again."},
   {id: "activity", name: "Activity", group: "Marshal", says: "Everything that happened, newest first."},
   {id: "logs", name: "Logs", group: "Marshal", says: "The lines behind it, as they come."},
-  {id: "host", name: "This computer", group: "Marshal", says: "Processor, memory, disk, temperature and the version of Marshal."},
+  {id: "host", name: "This computer", group: "end", says: "Processor, memory, disk, temperature and the version of Marshal."},
   {id: "settings", name: "Settings", group: "end", says: "How Marshal works for you."},
   {id: "report", name: "Report a problem", group: "end", says: "Tell us what went wrong."}
 ];
@@ -213,6 +213,13 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
     ], {duration: 420});
   }
 
+  // What belongs to the conversation, as far as it can be used now. One alone
+  // takes the whole row, so that no half of it stays empty.
+  function offer() {
+    for (const {act, tool} of acts) act.hidden = !tool.ready();
+    root.dataset.acts = String(acts.filter(({act}) => !act.hidden).length);
+  }
+
   // ---- the sheet
   function isOpen() { return root.dataset.open === "true"; }
   function close(focus) {
@@ -223,7 +230,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
   }
   opener.onclick = () => {
     if (isOpen()) { close(true); return; }
-    for (const {act, tool} of acts) act.hidden = !tool.ready();
+    offer();
     root.dataset.open = "true";
     opener.setAttribute("aria-expanded", "true");
     if (rail()) return void [...menu.querySelectorAll("button")].find(x => x.checkVisibility?.() ?? !x.hidden)?.focus({preventScroll: true});
@@ -277,7 +284,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
       }
       place(false);
     }
-    for (const {act, tool} of acts) act.hidden = !tool.ready();
+    offer();
     const say = marks(frame), key = JSON.stringify([say, offline, current]);
     if (key === shown) return;
     shown = key;

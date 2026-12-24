@@ -51,6 +51,7 @@ const (
 
 	Progress         = conversation.Progress
 	FailedWithButton = conversation.FailedWithButton
+	ContextFigure    = conversation.ContextFigure
 )
 
 // The states of an Activity and of a kept Turn.

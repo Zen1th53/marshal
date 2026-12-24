@@ -7,6 +7,7 @@
     "motion"
   ],
   "imports": [
-    "github.com/evanw/esbuild"
+    "github.com/evanw/esbuild",
+    "github.com/dop251/goja"
   ]
 }

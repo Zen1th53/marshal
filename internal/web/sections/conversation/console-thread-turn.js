@@ -24,7 +24,8 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
   // The line under a reply: its clock while it runs, then what it took.
   function footer(turn, local, gap) {
     const start = Date.parse(turn.startedAt), end = Date.parse(turn.finishedAt);
-    const parts = [];
+    // A reply that was cut short says so where the reader is: at its end.
+    const parts = turn.cut ? [turn.cut] : [];
     const live = !gap && !turn.finishedAt && ["running", "streaming"].includes(turn.state);
     const at = live ? (Number.isFinite(start) ? start + Date.now() - hostNow() : local?.at) : undefined;
     if (valid(end - start)) parts.push("Took " + elapsed(end - start));

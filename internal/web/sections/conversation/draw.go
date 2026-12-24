@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -128,6 +129,21 @@ func effortOptions(m Model) []fields {
 	return out
 }
 
+// advice says why a reply ended early, and what to do about it.
+func (r *turn) advice() string {
+	why := strings.TrimSpace(r.failure)
+	if why == "" {
+		why = "The engine stopped before it was done"
+	}
+	if !strings.ContainsAny(why[len(why)-1:], ".!?") && !strings.HasSuffix(why, "…") {
+		why += "."
+	}
+	if r.state != "failed" {
+		return why
+	}
+	return why + " Send your message again."
+}
+
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
 
 func drawTurns(turns []*turn) []map[string]any {
@@ -169,8 +185,8 @@ func drawTurns(turns []*turn) []map[string]any {
 		if r.cut != "" {
 			t["cut"] = r.cut
 		}
-		if r.state == "failed" {
-			t["advice"] = r.failure
+		if r.state == "failed" || r.failure != "" {
+			t["advice"] = r.advice()
 			if r.button.Title != "" {
 				t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
 			}

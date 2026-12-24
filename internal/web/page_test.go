@@ -23,7 +23,7 @@ func TestPageHoldsTogether(t *testing.T) {
 			return err
 		}
 		switch path.Ext(name) {
-		case ".js", ".css", ".html":
+		case ".js", ".css", ".html", ".svg":
 			data, err := fs.ReadFile(nodes, name)
 			if err != nil {
 				return err
@@ -47,7 +47,7 @@ func TestPageHoldsTogether(t *testing.T) {
 		}
 	}
 	for name, text := range files {
-		if path.Ext(name) == ".html" {
+		if path.Ext(name) == ".html" || path.Ext(name) == ".svg" {
 			continue
 		}
 		for _, m := range regexp.MustCompile(`"\.?(/(?:console|app)[a-z-]*\.(?:js|css))"`).FindAllStringSubmatch(text, -1) {

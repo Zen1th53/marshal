@@ -41,6 +41,7 @@ const (
 
 	Progress         = sections.Progress
 	FailedWithButton = sections.FailedWithButton
+	ContextFigure    = sections.ContextFigure
 )
 
 // The states of an Activity and of a kept Turn.

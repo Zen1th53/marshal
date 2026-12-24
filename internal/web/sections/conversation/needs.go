@@ -64,6 +64,9 @@ const (
 	// Progress is a line about what has to be done before the reply can go on.
 	// Text takes the place of the line before; the line goes when the reply comes.
 	Progress EventKind = "progress"
+	// ContextFigure tells during a reply how full the conversation is:
+	// Facts.ContextUsed and Facts.ContextSize. Finished tells it as well.
+	ContextFigure EventKind = "context"
 	// FailedWithButton is Failed with one Button that helps.
 	FailedWithButton EventKind = "failed-button"
 )
@@ -114,6 +117,7 @@ type Question struct {
 type Choice struct {
 	ID    string
 	Label string
+	No    bool // it refuses what was asked
 }
 
 // Facts is the line under a reply. A zero is a figure the engine did not tell.
@@ -125,7 +129,7 @@ type Facts struct {
 	Duration    time.Duration
 	Sent        time.Time // when the user's message was sent
 	ContextUsed int       // tokens the conversation takes now
-	ContextSize int       // tokens it can take at most
+	ContextSize int       // tokens it can take at most; 0 when that is unknown
 }
 
 // Summary is one line in the list of conversations.
@@ -161,6 +165,7 @@ type Turn struct {
 	Reply   []Part
 	State   string
 	Failure string // one plain sentence
+	Button  Button // helps against the failure
 	Facts   Facts
 }
 

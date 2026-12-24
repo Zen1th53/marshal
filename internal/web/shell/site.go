@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-//go:embed *.html *.js *.css
+//go:embed *.html *.js *.css *.svg
 var own embed.FS
 
 // Site is what the shell serves. The shell knows the frame around the pages and
@@ -49,6 +49,7 @@ var kinds = map[string]string{
 	".html": "text/html; charset=utf-8",
 	".js":   "text/javascript; charset=utf-8",
 	".css":  "text/css; charset=utf-8",
+	".svg":  "image/svg+xml",
 }
 
 // pageFiles gathers the files of every node under their addresses.

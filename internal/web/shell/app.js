@@ -658,10 +658,18 @@
   }
 
   function setupConsoleHints() {
-    var shell = $("console-shell"), target, timer, tip, last = -Infinity;
+    var shell = $("console-shell"), target, timer, tip, last = -Infinity, watch;
     if (!shell || !shell.addEventListener) return;
+    // A button can turn into another one under a resting pointer, or go. What
+    // its hint says is over then.
+    function still(name) {
+      return target?.isConnected && !target.disabled && target.getClientRects().length && nameOf(target) === name;
+    }
+    function nameOf(button) { return button.getAttribute("aria-label") || button.textContent.trim(); }
     function hide() {
       clearTimeout(timer);
+      watch?.disconnect();
+      watch = null;
       if (tip) {
         last = performance.now();
         tip.remove();
@@ -689,13 +697,17 @@
       }
       timer = setTimeout(function () {
         if (!button.isConnected || !button.getClientRects().length) return;
-        var name = button.getAttribute("aria-label") || button.textContent.trim();
+        var name = nameOf(button);
         var keys = button.dataset.hint || button.getAttribute("aria-keyshortcuts") || "Enter";
         if (!name) return;
         tip = el("div", "console-hint", name + (keys ? " · " + keys : ""));
         tip.setAttribute("aria-hidden", "true");
         var host = button.closest("dialog") || shell;
         host.insertBefore(tip, host.lastElementChild);
+        if (typeof MutationObserver === "function") {
+          watch = new MutationObserver(function () { if (!still(name)) hide(); });
+          watch.observe(shell, {subtree: true, childList: true, attributes: true, attributeFilter: ["aria-label", "disabled", "hidden"]});
+        }
         var box = button.getBoundingClientRect(), size = tip.getBoundingClientRect();
         tip.style.left = Math.max(6, Math.min(innerWidth - size.width - 6, box.left + (box.width - size.width) / 2)) + "px";
         // Over the message box it would hide what is being written.
@@ -970,7 +982,7 @@
         // The names of engines and models, for the scripts that import nothing.
         if (loadChat) import("/console-engines.js").then(function (module) {
           window.consoleNames = module;
-          if ($("offline").hidden && frame) updateConsoleConversation(frame);
+          if ($("offline").hidden && frame) render(frame, true);
         }, function () { /* The names stay as they came. */ });
         conversationLoading = Promise.all(scripts.map(loadConversationScript))
           .then(function () {
@@ -2553,6 +2565,7 @@
   function render(f, byItself) {
     if (!f) return;
     if (byItself && pressing) { frameWaits = true; return; }
+    window.consoleNames?.learnModels(Object.values(f.settings?.engines || {}).flatMap(e => e.model?.options || []), f.conversation?.facts?.model?.options || []);
     var panel = commandPreview?.panel;
     var focused = panel && panel.contains(document.activeElement) && document.activeElement;
     renderCommandFailure(f);
@@ -2737,7 +2750,9 @@
         }
         if (res.confirm && body.action === "decide" && !sameCardBinding(frame, binding)) { reportCardRefusal(cardChanged); return false; }
         var word = res.status === "sent" ? "Sent" : res.status === "queued" ? "Queued" : res.status === "started" ? "Started" : "Done";
-        feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
+        // The conversation itself shows a message that left and an answer that
+        // was given. A word like "Done" would speak of work that only begins.
+        feedback(text ? "ok" : "", !text ? "" : text.indexOf(word) === 0 ? text : word + ": " + text);
         if (body.action === "say" && res.status === "queued") showQueuedChatFeedback(frame, true);
         if (body.action === "say" && res.request) followManualRequest(res.request);
         if (body.action === "decide" && body.choice === "architecture.open") location.hash = architectureAddress();

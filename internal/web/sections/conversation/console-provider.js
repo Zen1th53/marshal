@@ -349,7 +349,7 @@ function createConsoleProvider(composer, board, sent) {
 
   function chosen(kind) {
     const c = facts?.[kind], now = c?.options?.find(o => o.id === c.current);
-    return now?.name || c?.current || "";
+    return now?.name || (kind === "model" && globalThis.consoleNames?.modelName(c?.current)) || c?.current || "";
   }
 
   function open(what, source) {
@@ -626,11 +626,9 @@ function createConsoleProvider(composer, board, sent) {
 
   function everything() {
     const list = make("dl", "cp-about");
-    // What nothing is known about is named once, in the last row.
-    const unknown = [];
+    // What nothing is known about is left out.
     const row = (name, value) => {
-      if (value === "Not known yet.") unknown.push(name);
-      else if (value !== undefined) list.append(make("dt", "", name), make("dd", "", value));
+      if (value !== undefined && value !== "Not known yet.") list.append(make("dt", "", name), make("dd", "", value));
     };
     const known = value => value || "Not known yet.";
     const offers = can => can === true ? "Yes." : can === false ? who() + " does not offer it." : "Not known yet.";
@@ -662,7 +660,6 @@ function createConsoleProvider(composer, board, sent) {
     row("To-do list", items(f.todo, t => t.step + (t.state ? " (" + t.state.replace(/_/g, " ") + ")" : "")));
     row("Helpers", items(f.helpers, h => h.name + (h.state ? " (" + h.state + ")" : "")));
     row("Tool servers", items(f.toolServers, t => t.name + ": " + (t.connected === true ? "connected" : t.connected === false ? "failed" : "not known")));
-    if (unknown.length) list.append(make("dt", "", "Not known yet"), make("dd", "", unknown.join(", ")));
     return [list];
   }
 
@@ -725,9 +722,9 @@ function createConsoleProvider(composer, board, sent) {
     const full = contextPercent() ?? statusPct;
     // The first ones stay longest when there is no room.
     const parts = [
-      provider ? [who(), facts?.cliVersion].filter(Boolean).join(" ") : "Provider ?",
-      "context " + (full === null ? "?" : full + "%"),
-      place?.folder || "folder ?", place?.branch || "",
+      provider ? [who(), facts?.cliVersion].filter(Boolean).join(" ") : "",
+      full === null ? "" : "context " + full + "%",
+      place?.folder || "", place?.branch || "",
       facts?.signedIn === false ? "not signed in" : facts?.plan || "",
       facts?.account || "", facts?.connection || ""
     ];

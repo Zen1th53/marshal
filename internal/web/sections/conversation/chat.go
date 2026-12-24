@@ -75,6 +75,7 @@ type turn struct {
 	blocks   []*block
 	cancel   context.CancelFunc
 	stopping bool
+	refused  bool // the user said No, and nothing has followed yet
 }
 
 type block struct {
@@ -286,6 +287,11 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 	if !r.finished.IsZero() {
 		return
 	}
+	if event.Text != "" || event.Kind == ActivityStep || event.Kind == Asked {
+		if event.Kind != Failed && event.Kind != FailedWithButton {
+			r.refused = false
+		}
+	}
 	switch event.Kind {
 	case TextPiece:
 		if event.Text == "" {
@@ -322,20 +328,32 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		if !event.Facts.Sent.IsZero() {
 			r.started = event.Facts.Sent
 		}
-		if event.Facts.ContextSize > 0 {
-			t.used, t.size = event.Facts.ContextUsed, event.Facts.ContextSize
-		}
+		t.fill(event.Facts)
 		state := "complete"
 		if event.Stopped {
 			state = "interrupted"
 		}
 		c.finish(t, r, state)
+	case ContextFigure:
+		t.fill(event.Facts)
 	case Failed, FailedWithButton:
 		r.failure = event.Text
 		if event.Kind == FailedWithButton && event.Button.opens() {
 			r.button = event.Button
 		}
-		c.finish(t, r, "failed")
+		// A No is an answer, not a failure of the message.
+		state := "failed"
+		if r.refused {
+			state = "interrupted"
+		}
+		c.finish(t, r, state)
+	}
+}
+
+// fill keeps how full the conversation is, when the engine tells it.
+func (t *talk) fill(facts Facts) {
+	if facts.ContextSize > 0 {
+		t.used, t.size = facts.ContextUsed, facts.ContextSize
 	}
 }
 
@@ -401,6 +419,9 @@ func (c *Chat) finish(t *talk, r *turn, state string) {
 	r.state = state
 	if state == "interrupted" {
 		r.cut = "Stopped by you"
+		if r.refused && !r.stopping {
+			r.cut = "Ended after your No"
+		}
 	}
 	r.finished = time.Now()
 	if r.facts.Duration > 0 {
@@ -427,6 +448,7 @@ func (c *Chat) answer(card, value string) string {
 	note := &block{id: c.number("part"), kind: "note", state: "complete", text: answered(asked.Question, choice)}
 	if r != nil {
 		r.blocks = append(r.blocks, note)
+		r.refused = choice.No
 	}
 	c.mu.Unlock()
 	if err := c.needs.Answer(kept, asked.ID, choice.ID); err != nil {
@@ -490,9 +512,7 @@ func (c *Chat) resume(id string) string {
 		t.turns = append(t.turns, c.keptTurn(k))
 		t.engine, t.model, t.effort = k.Engine, k.Model, k.Effort
 		t.chosen, t.leveled = k.Model != "", k.Effort != ""
-		if k.Facts.ContextSize > 0 {
-			t.used, t.size = k.Facts.ContextUsed, k.Facts.ContextSize
-		}
+		t.fill(k.Facts)
 	}
 	c.open = t
 	c.mu.Unlock()
@@ -513,6 +533,9 @@ func (c *Chat) keptTurn(k Turn) *turn {
 		r.state, r.cut = "interrupted", "Cut off before its end"
 	case TurnFailed:
 		r.state = "failed"
+		if k.Button.opens() {
+			r.button = k.Button
+		}
 	}
 	for _, p := range k.Reply {
 		b := &block{id: c.number("part"), state: "complete"}
