@@ -112,6 +112,8 @@ type kind struct {
 	family     func(model string) string
 	reserved   func(model string) bool
 	call       func(meta json.RawMessage) (tool, helper string)
+	command    func(whole string) string            // nil, or a command without what the engine puts around each
+	step       func(title string) string            // nil, or a better title of a step
 	plain      func(tool, title string) string      // nil, or a title without the engine's own names of tools
 	ownPlan    func(env []string, path string) bool // nil, or whether a file is one in which the engine keeps its plans
 	answered   func(meta json.RawMessage) string    // nil, or the name of the model that has answered
@@ -142,7 +144,7 @@ var kinds = map[string]kind{
 		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, own: codexTool, uses: codexUse,
-		early: true, helpers: codex.Helpers, retry: codex.Retry, ways: codex.SignInWays,
+		early: true, helpers: codex.Helpers, retry: codex.Retry, ways: codex.SignInWays, command: codex.Command, step: codex.Step,
 	},
 	"antigravity": {
 		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode,

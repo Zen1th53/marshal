@@ -40,6 +40,7 @@ type Event struct {
 	Printed string        // the end of what an ended command printed, as lines
 	Cut     bool          // and its beginning is missing
 	Why     string        // an activity failed, as far as the engine tells
+	Change  string        // what an ended activity changed in files, line by line
 	Reason  string        // why the engine asks, in its own words; see tool.reason
 	Plan    string        // the plan that the question is about, as Markdown
 	Choices []Choice

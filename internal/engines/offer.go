@@ -119,8 +119,11 @@ type Failure struct {
 	Text   string
 	Button *Button // nil when no click helps
 	// Gone says that the engine does not have the conversation of Order.Resume.
-	Gone  bool
-	Limit LimitReached
+	Gone bool
+	// Missing says that the engine's program is not on this computer, so to send the same
+	// again does not help: the user gets it, or chooses another engine.
+	Missing bool
+	Limit   LimitReached
 }
 
 // Button opens a page. Where SignIn is set, one click can do more: Head.SignIn with
@@ -237,6 +240,10 @@ type Activity struct {
 	// Why is why an activity failed, in one sentence; empty when the engine does not
 	// tell.
 	Why string
+	// Change is what an activity that is done changed in files, also when nobody was asked
+	// about it: lines that begin with "- ", "+ " or two spaces, as in the Text of a
+	// Question. With several changes the path of its file stands over each.
+	Change string
 	// Helper marks a helper that the engine gave work to. Of is the ID of the helper
 	// that does this, or "" when the engine does it itself or does not tell.
 	Helper bool

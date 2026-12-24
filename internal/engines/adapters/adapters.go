@@ -35,7 +35,10 @@ type Keeper struct {
 
 // Problem says why there is no adapter to start: one sentence, and the page that
 // one click opens where that helps.
-type Problem struct{ Text, Label, Page string }
+type Problem struct {
+	Text, Label, Page string
+	Missing           bool // the engine's own program is not on this computer
+}
 
 func (p *Problem) Error() string { return p.Text }
 
@@ -141,7 +144,7 @@ func (k *Keeper) Prepare(ctx context.Context, engine, without string, say func(l
 	}
 	program := k.lookPath(a.Program)
 	if program == "" {
-		return nil, &Problem{Text: a.Title + " is not installed on this computer.", Label: "Get " + a.Title, Page: a.Page}
+		return nil, &Problem{Text: a.Title + " is not installed on this computer.", Label: "Get " + a.Title, Page: a.Page, Missing: true}
 	}
 	if a.Package == "" {
 		if without == builtIn {
