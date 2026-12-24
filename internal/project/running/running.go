@@ -22,6 +22,10 @@ type Marshal struct {
 	Started time.Time `json:"started"`
 	Web     string    `json:"web,omitempty"` // the address of its Web window, when it told one
 
+	// Door is where a terminal comes in, when it runs in the background.
+	Door    string `json:"door,omitempty"`
+	Version string `json:"version,omitempty"` // told with the door
+
 	File string `json:"-"` // tells one from another
 }
 
@@ -84,6 +88,18 @@ func (e *Entry) TellWeb(address string) error {
 	return nil
 }
 
+// TellDoor writes down where a terminal comes in. An empty door takes it back.
+func (e *Entry) TellDoor(door, version string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	m := e.says
+	m.Door, m.Version = door, version
+	if err := e.write(m); err != nil {
+		return fmt.Errorf("that this Marshal runs in the background cannot be written down: %w", err)
+	}
+	return nil
+}
+
 // Move writes down that the program has another project open now. The rest stays.
 func (e *Entry) Move(project, folder string) error {
 	e.mu.Lock()
@@ -136,6 +152,9 @@ func List(dir string) ([]Marshal, error) {
 			continue // it has just left
 		}
 		if !held(f) {
+			if data, err := os.ReadFile(file); err == nil {
+				removeDoor(data)
+			}
 			os.Remove(file)
 			f.Close()
 			continue
@@ -151,6 +170,17 @@ func List(dir string) ([]Marshal, error) {
 		return cmp.Or(a.Started.Compare(b.Started), cmp.Compare(a.File, b.File))
 	})
 	return all, nil
+}
+
+// removeDoor removes the socket that a program left behind which could not end in
+// order, and the folder that was made only for it.
+func removeDoor(data []byte) {
+	if m, ok := last(data); ok && strings.HasSuffix(m.Door, ".door") {
+		os.Remove(m.Door)
+		if folder := filepath.Dir(m.Door); strings.HasPrefix(filepath.Base(folder), "marshal-door-") {
+			os.Remove(folder)
+		}
+	}
 }
 
 func last(data []byte) (m Marshal, ok bool) {
