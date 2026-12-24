@@ -102,6 +102,17 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 		}
 		return false
 	}
+	if one.asRoot() {
+		no := any(cancelled())
+		for _, o := range about.Options {
+			if o.Kind == "reject_once" || o.Kind == "reject_always" && !offers("reject_once") {
+				no = selected(o.ID)
+				break
+			}
+		}
+		s.refuse(t, a, one, no)
+		return nil
+	}
 	refusable := false
 	for _, o := range about.Options {
 		if o.Kind == "allow_always" && offers("allow_once") || o.Kind == "reject_always" && offers("reject_once") {
@@ -178,7 +189,7 @@ func (s *Session) Answer(question, choice string) error {
 		}
 		reply = formReply{Action: "accept", Content: a.form.Answer(a.chosen)}
 	}
-	t.refused = a.no[i]
+	t.refused, t.byMarshal = a.no[i], false
 	if !s.client.Answer(a.id, reply, nil) {
 		return &Problem{Text: s.kind.title + " does not take the answer any more."}
 	}
