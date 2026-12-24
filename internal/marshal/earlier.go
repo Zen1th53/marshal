@@ -47,7 +47,7 @@ func (r *root) readEarlier() {
 	}
 	r.before.mu.Lock()
 	defer r.before.mu.Unlock()
-	r.before.notes = notes
+	r.before.notes = append(r.before.notes, notes...)
 	r.before.all = convert(found.Conversations, func(c project.EarlierConversation) conversation.Summary {
 		return conversation.Summary{ID: earlierMark + c.ID, Title: c.Title, Last: c.Time}
 	})
@@ -68,6 +68,13 @@ func (r *root) notices(ctx context.Context) []string {
 	return slices.Clone(r.before.notes)
 }
 
+// tell adds a sentence for the windows that ask from now on.
+func (e *earlier) tell(sentence string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.notes = append(e.notes, sentence)
+}
+
 func (e *earlier) conversations() []conversation.Summary {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -84,11 +91,20 @@ func earlierNote(id string) string {
 	return ""
 }
 
-// conversations lists the present and the earlier conversations, the last used first.
+// conversations lists the present and the earlier conversations: the pinned ones, then
+// the last used first.
 func (r *root) conversations() ([]conversation.Summary, error) {
 	all, err := r.conversation.Conversations()
 	all = append(all, r.before.conversations()...)
-	slices.SortStableFunc(all, func(a, b conversation.Summary) int { return b.Last.Compare(a.Last) })
+	slices.SortStableFunc(all, func(a, b conversation.Summary) int {
+		switch {
+		case a.Pinned && !b.Pinned:
+			return -1
+		case b.Pinned && !a.Pinned:
+			return 1
+		}
+		return b.Last.Compare(a.Last)
+	})
 	return all, err
 }
 
@@ -149,6 +165,13 @@ func (r *root) delete(id string) error {
 		return errEarlier
 	}
 	return r.conversation.Delete(id)
+}
+
+func (r *root) pin(id string, on bool) error {
+	if isEarlier(id) {
+		return errEarlier
+	}
+	return r.conversation.Pin(id, on)
 }
 
 // goingOn makes a message in an earlier conversation the first one of a new

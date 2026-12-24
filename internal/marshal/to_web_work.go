@@ -22,8 +22,8 @@ func (r *root) workOfWeb() web.WorkNeeds {
 				Files: convert(files, func(f web.WorkFile) work.File { return work.File{Path: f.Path, Name: f.Name} })}), toWebWorkEvent)
 		},
 		Tasks: func() ([]web.Task, error) {
-			all, err := r.work.Tasks()
-			return convert(all, toWebTask), err
+			all, err := r.work.TaskList()
+			return convert(all, toWebPlanned), err
 		},
 		TasksText: r.work.TasksText,
 		SaveTasks: func(text string) ([]web.Task, error) {
@@ -31,7 +31,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return convert(all, toWebTask), err
 		},
 		Build: func(ctx context.Context, t web.Task, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.build(ctx, work.BuildOrder{Task: work.Task(t), Engine: fromWebWith(with)}), toWebWorkEvent)
+			return relay(r.build(ctx, work.BuildOrder{Task: fromWebTask(t), Engine: fromWebWith(with)}), toWebWorkEvent)
 		},
 		Review: func(ctx context.Context, run string, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromWebWith(with)}), toWebWorkEvent)
@@ -71,11 +71,23 @@ func fromWebWith(w web.WorkWith) work.EngineChoice {
 	return work.EngineChoice{Engine: fromWebEngineID(w.Engine), Model: w.Model, Effort: w.Effort}
 }
 
-func toWebTask(t work.Task) web.Task { return web.Task(t) }
+func fromWebTask(t web.Task) work.Task {
+	return work.Task{ID: t.ID, Title: t.Title, Do: t.Do, Done: t.Done}
+}
+
+func toWebTask(t work.Task) web.Task {
+	return web.Task{ID: t.ID, Title: t.Title, Do: t.Do, Done: t.Done}
+}
+
+func toWebPlanned(p work.Planned) web.Task {
+	out := toWebTask(p.Task)
+	out.After, out.Files, out.Shares = p.After, p.Files, p.Shares
+	return out
+}
 
 func toWebRun(k work.Run) web.Run {
 	out := web.Run{
-		ID: k.ID, Task: web.Task(k.Task), Engine: toWebEngineID(k.Engine), Model: k.Model, State: toWebRunState[k.State], Why: k.Why,
+		ID: k.ID, Task: toWebTask(k.Task), Engine: toWebEngineID(k.Engine), Model: k.Model, State: toWebRunState[k.State], Why: k.Why,
 		Button: toWebWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 	}
 	if k.Review != nil {
@@ -97,7 +109,7 @@ func toWebWorkEvent(e work.Event) web.WorkEvent {
 		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, Button: toWebWorkButton(e.Button),
 		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State)},
 		Question: web.WorkQuestion{ID: e.Question.ID, Text: e.Question.Text,
-			Choices: convert(e.Question.Choices, func(c work.Choice) web.WorkChoice { return web.WorkChoice(c) })},
+			Choices: convert(e.Question.Choices, func(c work.Choice) web.WorkChoice { return web.WorkChoice{ID: c.ID, Label: c.Label} })},
 	}
 }
 

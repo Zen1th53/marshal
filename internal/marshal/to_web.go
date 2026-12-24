@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -37,22 +38,46 @@ func (r *root) needsOfWeb() web.Needs {
 }
 
 func (r *root) conversationOfWeb() web.ConversationNeeds {
+	one := func(e toldEvent) web.Event {
+		if e.functions != nil {
+			return web.Event{Kind: web.CommandsTold, Conversation: e.Conversation, Commands: toWebCommands(e.functions)}
+		}
+		return toWebEvent(e.Event)
+	}
 	return web.ConversationNeeds{
 		Send: func(ctx context.Context, m web.Message) <-chan web.Event {
-			return relay(r.take(ctx, conversation.Message{
-				Conversation: m.Conversation, Text: m.Text, About: m.About,
-				Files:  convert(m.Files, func(f web.File) conversation.File { return conversation.File{Path: f.Path, Name: f.Name} }),
-				Engine: fromWebEngineID(m.Engine), Model: m.Model, Effort: m.Effort, PermissionMode: m.Mode,
-			}), toWebEvent)
+			return relay(r.withFunctions(r.take(ctx, fromWebMessage(m))), one)
 		},
-		Answer: r.conversation.Answer,
-		Stop:   r.conversation.Stop,
+		Answer:     r.conversation.Answer,
+		AnswerWith: r.conversation.AnswerWith,
+		Stop:       r.conversation.Stop,
+		Queue: &web.Queue{
+			Add: func(m web.Message) error { return r.queue(fromWebMessage(m)) },
+			List: func(id string) ([]web.Queued, error) {
+				all, err := r.waitingIn(id)
+				return convert(all, func(w conversation.Waiting) web.Queued {
+					return web.Queued{ID: w.ID, Text: w.Text, Files: convert(w.Files, toWebFile), Held: w.Held}
+				}), err
+			},
+			Edit:    r.conversation.EditWaiting,
+			Move:    r.conversation.MoveWaiting,
+			Remove:  r.conversation.RemoveWaiting,
+			GoOn:    r.conversation.GoOn,
+			SendNow: r.conversation.SendNow,
+		},
+		SendAgain: r.sendAgain,
+		Leave:     r.conversation.Leave,
+		Pin:       r.pin,
+		Waiting: func() ([]web.Waiting, error) {
+			all, err := r.questions()
+			return convert(all, func(q waitingQuestion) web.Waiting { return web.Waiting(q) }), err
+		},
 		Follow: func(ctx context.Context, id string) (<-chan web.Event, bool) {
 			events, runs := r.conversation.Follow(ctx, id)
 			if !runs {
 				return nil, false
 			}
-			return relayUntil(ctx, events, toWebEvent), true
+			return relayUntil(ctx, r.withFunctions(events), one), true
 		},
 		Start: func() (engine, model, effort string) {
 			start := r.start()
@@ -69,7 +94,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		Conversations: func() ([]web.Summary, error) {
 			all, err := r.conversations()
 			return convert(all, func(s conversation.Summary) web.Summary {
-				return web.Summary{ID: s.ID, Title: s.Title, Last: s.Last, Note: earlierNote(s.ID), ReadOnly: isEarlier(s.ID)}
+				return web.Summary{ID: s.ID, Title: s.Title, Last: s.Last, Note: earlierNote(s.ID), ReadOnly: isEarlier(s.ID), Pinned: s.Pinned}
 			}), err
 		},
 		Open: func(id string) ([]web.Turn, error) {
@@ -87,13 +112,39 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		Delete: r.delete,
 		Engines: func(ctx context.Context) ([]web.Engine, error) {
 			all, err := r.offers(ctx)
-			return convert(all, toWebEngine), err
+			return convert(all, func(o offer) web.Engine {
+				e := toWebEngine(o)
+				e.Commands = toWebCommands(r.functionsOf(o.engine.Name))
+				return e
+			}), err
 		},
 		Project: func() (web.Project, error) {
 			return web.Project{Name: r.opened.Name, Folder: r.opened.Folder}, nil
 		},
 		Notices: func() []string { return r.notices(context.Background()) },
 	}
+}
+
+func fromWebMessage(m web.Message) conversation.Message {
+	return conversation.Message{
+		Conversation: m.Conversation, Text: m.Text, About: m.About,
+		Files:  convert(m.Files, func(f web.File) conversation.File { return conversation.File{Path: f.Path, Name: f.Name} }),
+		Engine: fromWebEngineID(m.Engine), Model: m.Model, Effort: m.Effort, PermissionMode: m.Mode,
+	}
+}
+
+func toWebFile(f conversation.File) web.File { return web.File{Path: f.Path, Name: f.Name} }
+
+// toWebCommands leaves out what a message cannot begin with a slash for, which is all
+// that the page can write.
+func toWebCommands(all []engines.Function) []web.Command {
+	var out []web.Command
+	for _, f := range all {
+		if name, ok := strings.CutPrefix(f.Text, "/"); ok {
+			out = append(out, web.Command{Name: name, About: f.About, Hint: f.Asks})
+		}
+	}
+	return out
 }
 
 // The Web page knows Antigravity as "agy".
@@ -134,6 +185,7 @@ var (
 		conversation.Failed:        web.Failed,
 		conversation.Progress:      web.Progress,
 		conversation.ModeChanged:   web.ModeChanged,
+		conversation.AddedToTurn:   web.Note,
 	}
 	toWebActivityState = map[conversation.ActivityState]string{
 		conversation.ActivityStarted: web.ActivityStarted,
@@ -155,6 +207,8 @@ func toWebEvent(e conversation.Event) web.Event {
 		Facts: toWebFacts(e.Facts), Stopped: e.Stopped,
 	}
 	switch {
+	case e.Kind == conversation.AddedToTurn && e.Added != nil:
+		out.Text = addedWords(*e.Added)
 	case e.Kind == conversation.ContextFilled:
 		out.Facts.ContextUsed, out.Facts.ContextSize = e.Context.Used, e.Context.Size
 	case e.Kind == conversation.Failed && e.Button != nil:
@@ -171,11 +225,11 @@ func toWebButton(b *conversation.Button) web.Button {
 }
 
 func toWebActivity(a conversation.Activity) web.Activity {
-	return web.Activity{ID: a.ID, Title: a.Title, State: toWebActivityState[a.State]}
+	return web.Activity{ID: a.ID, Title: a.Title, State: toWebActivityState[a.State], Output: a.Output}
 }
 
 func toWebQuestion(q conversation.Question) web.Question {
-	return web.Question{ID: q.ID, Text: q.Text, Answer: q.Answer,
+	return web.Question{ID: q.ID, Text: q.Text, Answer: q.Answer, Words: q.Words,
 		Choices: convert(q.Choices, func(c conversation.Choice) web.Choice { return web.Choice(c) })}
 }
 
@@ -187,11 +241,16 @@ func toWebFacts(f conversation.Facts) web.Facts {
 func toWebTurn(t conversation.Turn) web.Turn {
 	return web.Turn{
 		ID: t.ID, Text: t.Text,
-		Files:  convert(t.Files, func(f conversation.File) web.File { return web.File{Path: f.Path, Name: f.Name} }),
+		Files:  convert(t.Files, toWebFile),
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: append(convert(t.Notes, func(note string) web.Part { return web.Part{Note: note} }), convert(t.Reply, toWebPart)...),
-		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts),
+		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff,
 	}
+}
+
+// addedWords is what the page shows of a message that went into a running reply.
+func addedWords(a conversation.Added) string {
+	return strings.Join(append([]string{"You added: " + a.Text}, convert(a.Files, func(f conversation.File) string { return f.Name })...), " · ")
 }
 
 func toWebPart(p conversation.Part) web.Part {
@@ -199,6 +258,9 @@ func toWebPart(p conversation.Part) web.Part {
 	if p.Activity != nil {
 		a := toWebActivity(*p.Activity)
 		out.Activity = &a
+	}
+	if p.Added != nil {
+		out.Note = addedWords(*p.Added)
 	}
 	if p.Question != nil {
 		q := toWebQuestion(*p.Question)

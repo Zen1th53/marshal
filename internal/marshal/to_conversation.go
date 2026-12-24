@@ -28,6 +28,12 @@ func (r *root) needsOfConversation() conversation.Needs {
 			known, _ := r.memory.ForNewSession(3000) // the text is good also with an error
 			return known
 		},
+		Work:         r.workNow,
+		OtherEngines: r.otherEngines,
+		Tell: func(sentence string) {
+			r.note("conversation", sentence)
+			r.before.tell(sentence)
+		},
 	}
 }
 
@@ -35,21 +41,27 @@ func (r *root) engineOfConversation() conversation.Engine {
 	return conversation.Engine{
 		OpenTelling: func(ctx context.Context, c conversation.EngineChoice, say func(line string)) (conversation.Session, error) {
 			t := newTalk()
-			s, failure := r.engines.OpenTelling(ctx, engines.Order{
-				Engine: c.Engine, Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort,
+			order := engines.Order{
+				Engine: c.Engine, Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume,
 				Tools: r.toolServers(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake,
-			}, say)
-			if failure != nil {
-				return nil, &conversation.Failure{Text: failure.Text, Button: toButton(failure.Button)}
 			}
-			t.session = s
+			s, failure := r.openSession(ctx, order, true, say)
+			if failure != nil && failure.Gone { // the engine has forgotten it, so it is told again what was said
+				order.Resume = ""
+				s, failure = r.openSession(ctx, order, true, say)
+			}
+			if failure != nil {
+				return nil, toFailure(failure)
+			}
+			t.session, t.resumed = s, order.Resume != ""
+			r.talks.opened(c.Conversation, c.Engine, s)
 			t.knows(cmp.Or(c.PermissionMode, r.engines.Modes(s).Now))
 			return t, nil
 		},
 		SetMode: func(ctx context.Context, s conversation.Session, mode string) error {
 			t := s.(*talk)
 			if _, failure := r.engines.SetMode(ctx, t.session, mode); failure != nil {
-				return &conversation.Failure{Text: failure.Text, Button: toButton(failure.Button)}
+				return toFailure(failure)
 			}
 			t.knows(mode) // when the engine took another one, the reply tells it
 			return nil
@@ -64,12 +76,13 @@ func (r *root) engineOfConversation() conversation.Engine {
 		Alive: func(s conversation.Session) bool { return r.engines.Alive(s.(*talk).session) },
 		Send: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) <-chan conversation.Event {
 			t := s.(*talk)
-			return r.withModes(t, r.engines.Send(ctx, t.session, engines.Message{
-				Text:    m.Text,
-				Files:   convert(m.Files, func(f conversation.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} }),
-				Context: true,
-			}))
+			return r.withModes(t, r.engines.Send(ctx, t.session, toEngineMessage(m)))
 		},
+		Add: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) error {
+			return failed(r.engines.Add(ctx, s.(*talk).session, toEngineMessage(m)))
+		},
+		Key:     func(s conversation.Session) string { return r.engines.EngineID(s.(*talk).session) },
+		Resumed: func(s conversation.Session) bool { return s.(*talk).resumed },
 		Answer: func(s conversation.Session, question, choice string) error {
 			return failed(r.engines.Answer(s.(*talk).session, question, choice))
 		},
@@ -79,6 +92,11 @@ func (r *root) engineOfConversation() conversation.Engine {
 		},
 		Close: func(s conversation.Session) { _ = r.engines.Close(s.(*talk).session) },
 	}
+}
+
+func toEngineMessage(m conversation.EngineMessage) engines.Message {
+	return engines.Message{Text: m.Text, Context: true,
+		Files: convert(m.Files, func(f conversation.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} })}
 }
 
 func (r *root) storeOfConversation() conversation.Store {
@@ -110,6 +128,17 @@ func failed(f *engines.Failure) error {
 	return errors.New(f.Text)
 }
 
+func toFailure(f *engines.Failure) *conversation.Failure {
+	return &conversation.Failure{Text: f.Text, Button: toButton(f.Button), Limit: toLimit(f.Limit)}
+}
+
+func toLimit(l engines.LimitReached) *conversation.Limit {
+	if !l.Reached {
+		return nil
+	}
+	return &conversation.Limit{Until: l.Resets}
+}
+
 func toButton(b *engines.Button) *conversation.Button {
 	if b == nil {
 		return nil
@@ -125,7 +154,7 @@ func fromEngine(e engines.Event) conversation.Event {
 		return conversation.Event{Kind: conversation.Thinking, On: e.Thinking.On, Text: e.Thinking.Text}
 	case engines.KindActivity:
 		return conversation.Event{Kind: conversation.ActivityStep, Activity: conversation.Activity{
-			ID: e.Activity.ID, Title: titled(e.Activity.Title), State: activityFromEngine[e.Activity.State]}}
+			ID: e.Activity.ID, Title: titled(e.Activity.Title), State: activityFromEngine[e.Activity.State], Output: e.Activity.Output}}
 	case engines.KindQuestion:
 		return conversation.Event{Kind: conversation.Asked, Question: conversation.Question{
 			ID: e.Question.ID, Text: e.Question.Text,
@@ -139,7 +168,7 @@ func fromEngine(e engines.Event) conversation.Event {
 			Engine: e.Finished.Engine, Model: e.Finished.Model,
 			TokensIn: int(e.Finished.TokensIn), TokensOut: int(e.Finished.TokensOut), Duration: e.Finished.Duration}}
 	}
-	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text, Button: toButton(e.Failed.Button),
+	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text, Button: toButton(e.Failed.Button), Limit: toLimit(e.Failed.Limit),
 		Facts: conversation.Facts{Engine: e.Failed.Engine, Model: e.Failed.Model}}
 }
 

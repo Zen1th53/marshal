@@ -44,7 +44,7 @@ func (r *root) needsOfSettings() settings.Needs {
 			return found, nil
 		},
 		Models: func(ctx context.Context, engine string) ([]settings.Model, error) {
-			all, failure := r.engines.Models(ctx, engine)
+			all, failure := r.engines.ModelsOf(ctx, engine, r.accounts()[engine])
 			return convert(all.List, func(m engines.Model) settings.Model {
 				return settings.Model{ID: m.ID, Name: m.Name,
 					Efforts: convert(m.Efforts, func(e engines.Effort) settings.Named { return settings.Named{ID: e.ID, Name: e.Name} })}

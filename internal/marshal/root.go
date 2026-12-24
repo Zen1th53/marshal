@@ -4,11 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -25,6 +23,8 @@ type root struct {
 	mapped *architecture.Project // nil when this folder cannot have a map
 	window *web.Window
 	before earlier       // what an earlier Marshal left here
+	talks  talks         // the engine sessions of the conversations
+	heard  turnNews      // what the conversations tell without a window
 	leaves chan struct{} // closed when the root closes
 }
 
@@ -55,6 +55,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	h.work.Connect(r.needsOfWork(state))
 	h.install.Connect(r.needsOfInstall())
 	h.conversation.Connect(r.needsOfConversation())
+	r.followTurns()
 	r.before.read = make(chan struct{})
 	go r.readEarlier() // it can take a while, and only the windows' notices wait for it
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {
@@ -72,6 +73,9 @@ func (r *root) close() {
 	}
 	r.work.Close()
 	r.conversation.Close()
+	if r.heard.over != nil {
+		<-r.heard.over // its last lines are in the journal
+	}
 	r.engines.Stop()
 	if r.mapped != nil {
 		_ = r.mapped.Close()
@@ -95,19 +99,13 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 		for e := range in {
 			if !started {
 				started = true
-				with := "" // left to the conversation branch when nobody chose
-				if m.Engine != "" {
-					with = " with " + m.Engine
-				}
-				r.note("turn", "A turn"+with+" started.")
+				r.noteTurn(m.Engine)
 			}
-			switch {
-			case e.Kind == conversation.Finished && e.Stopped:
-				r.note("turn", "The turn was stopped.")
-			case e.Kind == conversation.Finished:
-				r.note("turn", fmt.Sprintf("The turn finished after %s.", e.Facts.Duration.Round(time.Second)))
-			case e.Kind == conversation.Failed:
-				r.note("turn", "The turn failed: "+e.Text)
+			switch e.Kind {
+			case conversation.Finished:
+				r.noteEnd(e.Stopped, "", e.Facts.Duration)
+			case conversation.Failed:
+				r.noteEnd(false, e.Text, 0)
 			}
 			out <- e
 		}
@@ -117,8 +115,14 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 
 // leading is the engine for a message when nobody chose one.
 func (r *root) leading() string {
-	for _, e := range r.engines.Engines() {
+	all := r.usable()
+	for _, e := range all {
 		if e.Leads {
+			return e.Name
+		}
+	}
+	for _, e := range all { // the one that would lead is switched off
+		if e.Found && e.SignIn != engines.SignedOut {
 			return e.Name
 		}
 	}
@@ -137,15 +141,16 @@ type offer struct {
 // about its model and effort takes the place of what is usual there.
 func (r *root) offers(ctx context.Context) ([]offer, error) {
 	var found []engines.Engine
-	for _, e := range r.engines.Engines() {
+	for _, e := range r.usable() {
 		if e.Found {
 			found = append(found, e)
 		}
 	}
 	models, failures := make([]engines.Models, len(found)), make([]*engines.Failure, len(found))
+	accounts := r.accounts()
 	var asked sync.WaitGroup
 	for i, e := range found {
-		asked.Go(func() { models[i], failures[i] = r.engines.Models(ctx, e.Name) })
+		asked.Go(func() { models[i], failures[i] = r.engines.ModelsOf(ctx, e.Name, accounts[e.Name]) })
 	}
 	asked.Wait()
 	now := r.engines.Engines() // while they were asked, they told their permission modes too

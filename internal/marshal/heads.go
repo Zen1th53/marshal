@@ -29,18 +29,24 @@ type engineBranch interface {
 	Describe() engines.Info
 	Connect(engines.Needs)
 	Engines() []engines.Engine
-	Models(ctx context.Context, engine string) (engines.Models, *engines.Failure)
-	Open(ctx context.Context, o engines.Order) (engines.Session, *engines.Failure)
+	ModelsOf(ctx context.Context, engine, account string) (engines.Models, *engines.Failure)
+	Accounts() []engines.Account
+	Check(ctx context.Context, engine, account string, say func(line string)) (engines.Account, *engines.Failure)
+	SignIn(ctx context.Context, engine, account string) (engines.Account, *engines.Failure)
 	OpenTelling(ctx context.Context, o engines.Order, say func(line string)) (engines.Session, *engines.Failure)
 	Alive(s engines.Session) bool
 	Notes(s engines.Session) []string
 	Modes(s engines.Session) engines.Modes
 	SetMode(ctx context.Context, s engines.Session, mode string) (engines.Modes, *engines.Failure)
 	Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event
+	Add(ctx context.Context, s engines.Session, m engines.Message) *engines.Failure
 	Answer(s engines.Session, question, choice string) *engines.Failure
+	EngineID(s engines.Session) string
+	Functions(s engines.Session) []engines.Function
 	Cancel(s engines.Session)
 	Close(s engines.Session) *engines.Failure
 	Limits(ctx context.Context) []engines.Limit
+	EndLeftovers() int
 	Stop()
 }
 

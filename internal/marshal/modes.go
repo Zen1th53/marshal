@@ -58,6 +58,7 @@ func (r *root) modesOfSettings(_ context.Context, engine string) ([]settings.Mod
 // conversation knows it to be in.
 type talk struct {
 	session engines.Session
+	resumed bool          // it went on with what the engine had kept
 	moved   chan struct{} // the engine may be in another mode now
 
 	mu   sync.Mutex

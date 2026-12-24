@@ -71,7 +71,7 @@ func startPage(t *testing.T, r *root) (*page, frame) {
 	return p, p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
 }
 
-// Settings has seven controls. The permission mode chosen there is for new
+// Settings has its controls. The permission mode chosen there is for new
 // conversations: the engines of the functions and of the map start in their own.
 func TestStartModeIsForConversations(t *testing.T) {
 	folder := t.TempDir()
@@ -87,8 +87,8 @@ func TestStartModeIsForConversations(t *testing.T) {
 			controls = append(controls, s.ID)
 		}
 	}
-	if len(controls) != 7 || !slices.Contains(controls, "permissions") {
-		t.Fatalf("not the seven controls: %q", controls)
+	if len(controls) != 8 || !slices.Contains(controls, "permissions") {
+		t.Fatalf("not the controls: %q", controls)
 	}
 	p.do("settings", "set", map[string]any{"id": "permissions", "option": f.option(t, "permissions", "Edits")})
 	p.say(f, "Begin")
@@ -307,8 +307,8 @@ func TestSectionsAnswer(t *testing.T) {
 			kinds[s.Kind]++
 		}
 	}
-	if err != nil || kinds[terminal.SettingChoice]+kinds[terminal.SettingOnOff]+kinds[terminal.SettingItems] != 7 {
-		t.Fatalf("not the seven controls: %v %v", kinds, err)
+	if err != nil || kinds[terminal.SettingChoice]+kinds[terminal.SettingOnOff]+kinds[terminal.SettingItems] != 8 {
+		t.Fatalf("not the controls: %v %v", kinds, err)
 	}
 	webLooks, looks := w.Settings.Look(ctx), c.Settings.Look(ctx)
 	if one := <-looks; one.Appearance != "system" || len(one.StatusLine) == 0 {

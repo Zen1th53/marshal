@@ -51,7 +51,7 @@ func (p *playedEngine) SetMode(_ context.Context, _ engines.Session, mode string
 	return playedModes(mode), nil
 }
 
-func (p *playedEngine) Models(_ context.Context, engine string) (engines.Models, *engines.Failure) {
+func (p *playedEngine) ModelsOf(_ context.Context, engine, _ string) (engines.Models, *engines.Failure) {
 	if engine != "claude" {
 		return engines.Models{}, &engines.Failure{Text: "It is not here."}
 	}
@@ -113,6 +113,39 @@ func (p *playedEngine) Answer(s engines.Session, question, choice string) *engin
 	return nil
 }
 
+// The rest of the real branch starts programs too. The page of the engines gets this.
+func (p *playedEngine) Accounts() []engines.Account {
+	limit := engines.Limit{Engine: "claude", Title: "Claude Code", Name: "5h limit", Used: 42, Window: 5 * time.Hour, Source: "Told by Claude Code"}
+	return []engines.Account{{Engine: "codex", Title: "Codex", Usual: true, NoLimits: "Not asked yet."},
+		{Engine: "claude", Title: "Claude Code", Usual: true, SignIn: engines.SignedIn, Email: "a…@example.org", Plan: "Max", Limits: []engines.Limit{limit}}}
+}
+
+func (p *playedEngine) Limits(context.Context) []engines.Limit { return p.Accounts()[1].Limits }
+
+func (p *playedEngine) Check(_ context.Context, engine, _ string, _ func(string)) (engines.Account, *engines.Failure) {
+	for _, a := range p.Accounts() {
+		if a.Engine == engine {
+			return a, nil
+		}
+	}
+	return engines.Account{}, &engines.Failure{Text: "It is not here."}
+}
+
+func (p *playedEngine) SignIn(ctx context.Context, engine, account string) (engines.Account, *engines.Failure) {
+	return p.Check(ctx, engine, account, nil)
+}
+
+func (p *playedEngine) Add(context.Context, engines.Session, engines.Message) *engines.Failure {
+	return &engines.Failure{Text: "It takes nothing in between."}
+}
+
+func (p *playedEngine) EngineID(engines.Session) string { return "kept-1" }
+func (p *playedEngine) EndLeftovers() int               { return 0 }
+
+func (p *playedEngine) Functions(engines.Session) []engines.Function {
+	return []engines.Function{{Name: "compact", About: "Makes its memory shorter", Asks: "what to keep", Text: "/compact"}}
+}
+
 func (p *playedEngine) Close(engines.Session) *engines.Failure { return nil }
 func (p *playedEngine) Stop()                                  { p.stopped = true }
 
@@ -130,6 +163,7 @@ func alone(t *testing.T) (programs string) {
 	t.Helper()
 	programs = t.TempDir()
 	t.Setenv("PATH", programs)
+	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "1")
 	for _, home := range []string{"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME"} {
 		t.Setenv(home, t.TempDir())
 	}
