@@ -172,7 +172,9 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 			text = RedactContent(text, nil)
 			w.recordActivityFrom(applyCtx, manualOwnerWords(text))
 			saveCtx := context.WithoutCancel(applyCtx)
-			if err := w.store.SetMCPProposalState(saveCtx, w.projectID, id, state, text); err != nil {
+			// The Marshal passes this on to the owner, so it names buttons.
+			told, _ := plainWays(text)
+			if err := w.store.SetMCPProposalState(saveCtx, w.projectID, id, state, told); err != nil {
 				return err
 			}
 			return w.store.ResolveMarshalProposal(saveCtx, w.projectID, id, state)

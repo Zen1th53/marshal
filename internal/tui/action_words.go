@@ -65,6 +65,7 @@ var wayNames = map[string]string{
 	"/marshal web":                   webPageTitle,
 	"/marshal web copy":              "Copy a link to the Web page",
 	"/approvals history":             "Earlier approvals",
+	"/backup restore":                "Restore %",
 	"/codex sandbox":                 "Open Codex with %",
 	"/continue":                      "Continue",
 	"/diff":                          "Open the diff",
@@ -94,6 +95,10 @@ var wayNames = map[string]string{
 	"/provider status":               "Check the engines",
 	"/provider use":                  changeEngine,
 	"/quit":                          "Leave this terminal",
+	"/report c":                      "Copy the report",
+	"/report e":                      "Check the file again",
+	"/report f":                      "Keep the file",
+	"/report g":                      "Open a GitHub issue",
 	"/report":                        "Report a problem",
 	"/review":                        "Review the changes",
 	"/rollback":                      "Go back to %",
@@ -123,6 +128,13 @@ var wayNames = map[string]string{
 var wayOpens = []string{"/marshal architecture", "/marshal chat", "/marshal help", "/marshal model", "/marshal models", "/marshal settings",
 	"/marshal status", "/marshal web", "/approvals", "/diff", "/doctor", "/goal cancel", "/help", "/models", "/permission credential status", "/provider check", "/provider status", "/report",
 	"/sessions", "/status", "/store", "/update", "/view"}
+
+// wayOnlyOpens reports a command of wayOpens. The answer to a question, and what
+// gives up a message, is never one: a click on it asks first.
+func wayOnlyOpens(command string) bool {
+	return !strings.Contains(command+" ", " confirm ") && !strings.HasPrefix(command, "/view chat resolve") && command != "/view chat closed" &&
+		slices.ContainsFunc(wayOpens, func(open string) bool { return command == open || strings.HasPrefix(command, open+" ") })
+}
 
 // wayFind is what is searched in Actions for a command that is not complete.
 var wayFind = map[string]string{
@@ -268,12 +280,17 @@ func wayOf(name string, rest []string) (way, int) {
 	}
 	ended := used > 0 && clean(rest[used-1]) != rest[used-1]
 	label, named := wayNames[key]
-	command, missing, arg := key, false, ""
+	command, missing, sure, arg := key, false, false, ""
 	for !ended && used < len(rest) {
 		word := clean(rest[used])
 		ended = word != rest[used]
 		if !wayArg.MatchString(word) && !strings.HasPrefix(word, "--") {
 			break
+		}
+		if word == "confirm" {
+			// The answer to a question: what comes after it is only a mark.
+			command, used, sure = command+" confirm", used+1, true
+			continue
 		}
 		if key == "/marshal edit" && arg != "" && word == "check" {
 			used, missing = used+1, true
@@ -291,6 +308,9 @@ func wayOf(name string, rest []string) (way, int) {
 			continue
 		}
 		command += " " + word
+		if sure {
+			continue
+		}
 		if arg == "" || !named || oneOf(key, "/marshal settings", "/egress allow", "/egress revoke") {
 			arg = strings.TrimSpace(arg + " " + word)
 		}
@@ -306,6 +326,9 @@ func wayOf(name string, rest []string) (way, int) {
 	case strings.Contains(label, "%"):
 		missing = missing || arg == ""
 		label = strings.Join(strings.Fields(strings.ReplaceAll(label, "%", arg)), " ")
+	}
+	if sure {
+		label = "Yes, " + strings.ToLower(label[:1]) + label[1:]
 	}
 	w := way{label: label, command: command}
 	if missing || oneOf(key, "/goal", "/goal edit", "/marshal amend", "/marshal return", "/provider use", "/model", "/model select", "/effort") {
@@ -393,7 +416,7 @@ func (w *Workspace) pressWay(ctx context.Context, now way) {
 			w.setOutput("Tell the Marshal in your own words what you want; it does the rest.", false)
 		}
 	case strings.HasPrefix(now.command, "/marshal build ") || strings.HasPrefix(now.command, "/marshal merge ") || strings.HasPrefix(now.command, "/marshal review ") ||
-		slices.ContainsFunc(wayOpens, func(open string) bool { return now.command == open || strings.HasPrefix(now.command, open+" ") }):
+		wayOnlyOpens(now.command):
 		w.runCommand(ctx, now.command)
 	case now.command == "/quit":
 		w.requestQuit(ctx)

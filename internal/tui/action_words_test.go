@@ -22,6 +22,9 @@ func TestMessagesNameButtonsNotCommands(t *testing.T) {
 		"Look at /tmp/run and src/marshal/build.go, 3/4 done, and/or later":                     "Look at /tmp/run and src/marshal/build.go, 3/4 done, and/or later",
 		"Revision 2 waits: press a on the Board to open Architecture, then Accept.":             "Revision 2 waits: choose [Architecture of the project], then Accept.",
 		"Press w on the Board to open the Web Board, then select Accept.":                       "Choose [Open the Web page], then select Accept.",
+		"To restore: /rollback cp-12 confirm sha256:ab12":                                       "To restore: [Yes, go back to cp-12]",
+		"Replace this binary? Type /update install confirm v1.2.0\nOK.":                         "Replace this binary? Choose [Yes, install the update]\nOK.",
+		"Type /report g confirm to open the issue form.":                                        "Choose [Yes, open a GitHub issue] to open the issue form.",
 		"usage: /marshal merge <task>":                                                          "usage: /marshal merge <task>",
 		"  /status                  Show the run, its tasks":                                    "  /status                  Show the run, its tasks",
 		"The Marshal did not take your message. /view chat pending shows it.":                   "The Marshal did not take your message. [Show the message that was not sent] shows it.",
@@ -30,6 +33,19 @@ func TestMessagesNameButtonsNotCommands(t *testing.T) {
 	} {
 		if got, _ := plainWays(text); got != want {
 			t.Errorf("%q\n got %q\nwant %q", text, got, want)
+		}
+	}
+	if _, ways := plainWays("To restore: /rollback cp-12 confirm sha256:ab12"); len(ways) != 1 || ways[0].command != "/rollback cp-12 confirm sha256:ab12" {
+		t.Errorf("the answer to a question lost its mark: %v", ways)
+	}
+}
+
+// A button that opens something acts at once; one that decides asks first.
+func TestDecidingButtonsAsk(t *testing.T) {
+	for command, opens := range map[string]bool{"/sessions": true, "/marshal web": true, "/update": true, "/marshal close": false, "/update install confirm v1.2.0": false,
+		"/goal cancel": true, "/goal cancel confirm": false, "/report g confirm": false, "/view chat resolve 3": false, "/rollback cp-12 confirm sha256:ab12": false} {
+		if wayOnlyOpens(command) != opens {
+			t.Errorf("%s opens only: %t", command, !opens)
 		}
 	}
 }

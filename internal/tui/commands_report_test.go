@@ -72,7 +72,7 @@ func TestReportCommandBuildsSavesAndPreviewsExactBytes(t *testing.T) {
 	if strings.Contains(out, r.project) {
 		t.Fatal("the preview holds the project folder")
 	}
-	for _, want := range []string{"----- begin " + filepath.Base(path), "/report g open a prefilled GitHub issue", "/report c copy the report", "/report f keep the file", "/report e"} {
+	for _, want := range []string{"----- begin " + filepath.Base(path), "/report g ·", "/report c ·", "/report f ·", "/report e"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("preview lacks %q", want)
 		}
@@ -308,12 +308,12 @@ func TestReportAnswerShowsPathAndStepsAtBothEnds(t *testing.T) {
 		t.Fatal("the report fits one page; the test needs a long answer")
 	}
 	top := strings.Join(page, "\n")
-	if !strings.Contains(top, path) || !strings.Contains(top, "/report g issue") {
+	if !strings.Contains(top, path) || !strings.Contains(top, "/report g ·") {
 		t.Fatalf("the overlay's first page lacks the path or the steps:\n%s", top)
 	}
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
 	tail := strings.Join(lines[len(lines)-2:], "\n")
-	if !strings.Contains(tail, path) || !strings.Contains(tail, "/report g open a prefilled GitHub issue") {
+	if !strings.Contains(tail, path) || !strings.Contains(tail, "/report g ·") {
 		t.Fatalf("the answer's end lacks the path or the steps:\n%s", tail)
 	}
 }

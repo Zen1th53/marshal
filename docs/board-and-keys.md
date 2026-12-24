@@ -115,7 +115,7 @@ Marshal opens in the [Console](console.md). `/view board` shows the Board in thi
 | `i` in KEYS | Go back to TYPE. So does `s`, except in Auto while a run is working or paused. |
 | `Enter` in TYPE | Send the message to the Marshal. |
 | `?` in KEYS, or in the empty line in TYPE | List the keys in short. `/help all` lists every key. |
-| `/` or `@` in TYPE | List Marshal's commands, or find a project file. `↑` and `↓` choose, `Tab` takes the choice into the line, `Esc` closes the list. |
+| `/` or `@` in TYPE | Show what you can do now (with a word after it, find a command), or find a project file. `↑` and `↓` choose, `Tab` takes the choice into the line, `Esc` closes the list. |
 | `↑` / `↓` in the empty line in TYPE | Bring back what you wrote earlier. |
 | `Alt+P`, `Shift+Tab`, `Alt+M` in the conversation | Choose the model, the thinking level or the mode, where the provider offers them. |
 | `Esc` while an answer runs | Stop that answer, where the provider allows it; the conversation then says "Stopped by you". This works wherever the line says TYPE. A second `Esc` leaves the input. |
@@ -245,7 +245,7 @@ The conversation is always drawn by Marshal, on the left of the Board. Its title
 
 - **Moving**: click a side, press **F11**, or press `Alt` with the arrow toward the other side. On macOS, some terminals use `Option` with an arrow to move by a word instead; use **F11** or the mouse there.
 - **Scrolling**: the wheel over the chat, `PgUp` and `PgDn`.
-- **Writing**: `/` lists Marshal's commands, `@` finds a project file, and with an empty line `↑` and `↓` bring back what you wrote earlier. `?` in the empty line lists the keys.
+- **Writing**: `/` shows what you can do now, `@` finds a project file, and with an empty line `↑` and `↓` bring back what you wrote earlier. `?` in the empty line lists the keys.
 - **Copying**: `Ctrl+Y` in the chat sends the Marshal's last reply to your terminal. Whether it reaches the clipboard is your terminal's setting.
 - **Long pastes**: a paste of four lines or more shows as `[Pasted 214 lines]` and goes out whole. `Backspace` takes it out as one piece.
 - **Your own editor**: `Ctrl+G` in the chat opens your message in the editor that `VISUAL` or `EDITOR` names. Save and close it, and the text is back in the box; nothing is sent until you press `Enter`.

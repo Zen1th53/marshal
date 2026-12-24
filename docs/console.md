@@ -21,16 +21,26 @@ On the Web the address decides. Without anything after the `#`, or with `#consol
 
 The left end of the status line says where your keys go.
 
-- **TYPE**: what you type goes to the line to the Marshal, and `Enter` sends it. The Console starts here. `/` in the empty line lists the commands, and `@` finds a file of the project.
+- **TYPE**: what you type goes to the line to the Marshal, and `Enter` sends it. The Console starts here. `@` finds a file of the project.
 - **KEYS**: single keys act, as on the Board. Start typing a word and it goes into the message box; nothing is sent until you press `Enter`.
 
 A card with numbered answers takes its number and then `Enter`, also from the message box. If the `Enter` came too soon, Marshal says so; press it once more.
 
 `Tab` switches between them. A draft you leave in TYPE is kept and comes back when you return. It is not kept when you leave Marshal; the question then says so. `?` lists the keys: in KEYS, and in TYPE while the line is empty. The full list is under [Console keys](board-and-keys.md#console-keys).
 
+### Actions and buttons
+
+Nothing in the Console has to be typed as a command.
+
+- **Actions** in the bottom line, or `Ctrl+K`, shows what you can do now: at most eight rows in plain words, in the groups Now, Open, Change and Help. One click on a row does it. **More…** shows the rest.
+- With the list open, type a word in any order to search all actions, such as `web`, `model` or `earlier chat`. Common Uzbek and Russian words are found too.
+- **The buttons above the message box** are the two or three likeliest next steps: build a task that waits, merge one that is built, change the engine when a limit is low, or open the Web page. One click does each. While a card waits, the steps of the work stay on the card.
+- **Buttons in messages** stand in square brackets, such as `[Merge order-1]`. Click one in a message from Marshal to do it. When the Marshal names a step in its answer, its button appears above the message box, if that step is possible now.
+- A click on Build, Review or Merge starts it at once. Whatever ends work or gives something up asks first.
+
 ### The message line
 
-- `/` lists Marshal's commands while you type. `↑` and `↓` choose, `Tab` takes the command into the line, and `Esc` closes the list.
+- `/` alone shows the same short list. With a word after it, it finds a command by its name; `↑` and `↓` choose, `Tab` takes the command into the line, and `Esc` closes the list.
 - `@` followed by a part of a name lists project files. Files that Git ignores are not listed.
 - A message that names a picture by its full path attaches the picture, where the provider takes pictures. `Enter` once more sends both; `Backspace` at the start of the message removes the picture.
 - `/` also lists the provider's own commands, once the provider has named them.
@@ -59,7 +69,7 @@ Everything that waits on you is a card, right after the last message. One card s
 
 Two cards keep nothing waiting. When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine that is ready, or to stay with this one until nothing is left; when nothing is left, it offers to wait for the reset. Marshal never changes the engine by itself. When a Manual run is delivered in the default edition, a card says so until you mark it as seen. The Web shows both cards too.
 
-In Manual, `y`, then `Enter` runs the step the card names. **Ctrl+K** also lists Build, Review, Merge and Return for each task that allows them, and Build, Review and Merge ask for a second `Enter`. Some answers ask for a note first, such as what to change when you return work.
+In Manual, `y`, then `Enter` runs the step the card names. **Actions** (`Ctrl+K`) also has Build, Review, Merge and Return for the tasks that allow them. A click starts a build, a review or a merge; from the keyboard they ask for a second `Enter`. Some answers ask for a note first, such as what to change when you return work.
 
 When the architecture waits for your review, the card opens it on the Web Board: the map is shown only there. When a card has no key for what you want, it says where to find it, for example under **Ctrl+K**. In Manual, a line above the prompt warns when the computer is hot, short of memory or busy. The Console on the Web shows the same warning. It holds nothing back.
 
