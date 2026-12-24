@@ -369,6 +369,26 @@ func (d *AdapterDesk) Fetch(provider string) error {
 	return nil
 }
 
+// CanFetch is what this machine lacks for the adapter, or nil. The card says it
+// too, with the way to get it.
+func (d *AdapterDesk) CanFetch(ctx context.Context, provider string) error {
+	err := d.adapters.Runner(ctx, acpadapter.ID(provider))
+	var problem *acpadapter.Problem
+	if !errors.As(err, &problem) {
+		return nil // Fetch says what else is wrong
+	}
+	if card := adapterProblemCard(provider, problem); card != nil {
+		d.change(func() bool {
+			if before := d.cards[provider]; before != nil && (before.why == card.why || before.Kind == AdapterWorking) {
+				return false
+			}
+			d.show(card)
+			return true
+		})
+	}
+	return problem
+}
+
 func (d *AdapterDesk) fetch(ctx context.Context, a acpadapter.Adapter, program string) string {
 	provider := string(a.ID)
 	if adapterPolicy(provider) == acpadapter.FollowRegistry {

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -125,6 +126,9 @@ func (w *Workspace) actOnAdapter(ctx context.Context, provider, action string) (
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		return desk.Remove(ctx, provider)
+	}
+	if err := desk.CanFetch(ctx, provider); err != nil {
+		return "", fmt.Errorf("%w, so nothing was downloaded", err)
 	}
 	if err := desk.Fetch(provider); err != nil {
 		return "", err

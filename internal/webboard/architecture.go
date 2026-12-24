@@ -148,12 +148,16 @@ func (s *Server) serveArchitectureReview(w http.ResponseWriter, q *http.Request)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	state, rules := s.readReview(q.Context(), url)
 	writeJSON(w, http.StatusOK, struct {
 		Key      string       `json:"key"`
 		ReadOnly bool         `json:"readOnly"`
 		URL      string       `json:"url"`
 		Rules    []ReviewRule `json:"rules,omitempty"`
-	}{reviewKey(url), readOnly, url, s.reviewRules(q.Context(), url)})
+		// State is what the review page itself draws: the proposal, its layouts
+		// and its changes. The map in the Board draws the same.
+		State json.RawMessage `json:"state,omitempty"`
+	}{reviewKey(url), readOnly, url, rules, state})
 }
 
 // ReviewRule is one rule of the architecture a review shows, as the Accept
@@ -178,27 +182,27 @@ var reviewRulesClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// reviewRules lists the rules of the architecture the live review at address
-// shows, each marked confirmed, binding or suggested, read from the review itself so
-// the list is exactly what the owner accepts there. It is nil when the review
-// cannot be read: the review page still lists its rules.
-func (s *Server) reviewRules(ctx context.Context, address string) []ReviewRule {
+// readReview reads the live review at address: its state as the review page gets
+// it, and the rules of the architecture it shows, each marked confirmed, binding
+// or suggested, so the list is exactly what the owner accepts there. Both are nil
+// when the review cannot be read: the review page still shows them.
+func (s *Server) readReview(ctx context.Context, address string) (json.RawMessage, []ReviewRule) {
 	if !reviewAddress.MatchString(address) {
-		return nil
+		return nil, nil
 	}
 	origin, token, _ := strings.Cut(address, "/?token=")
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/api/review", nil)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	response, err := reviewRulesClient.Do(request)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil
+		return nil, nil
 	}
 	var state struct {
 		Architecture struct {
@@ -207,10 +211,11 @@ func (s *Server) reviewRules(ctx context.Context, address string) []ReviewRule {
 			Confirmed []string `json:"confirmed_constraints"`
 		} `json:"architecture"`
 	}
-	if json.NewDecoder(io.LimitReader(response.Body, reviewRulesLimit)).Decode(&state) != nil {
-		return nil
+	raw, err := io.ReadAll(io.LimitReader(response.Body, reviewRulesLimit))
+	if err != nil || json.Unmarshal(raw, &state) != nil {
+		return nil, nil
 	}
-	return ReviewRules(state.Architecture.Constraints, state.Architecture.Confirmed...)
+	return raw, ReviewRules(state.Architecture.Constraints, state.Architecture.Confirmed...)
 }
 
 // ReviewRules marks each rule a review lists as confirmed, binding or

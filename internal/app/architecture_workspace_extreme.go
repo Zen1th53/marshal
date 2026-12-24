@@ -36,13 +36,13 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 	}
 	snapshot = records.Overlay(snapshot)
 	if loadErr := architectureworkspace.LoadFunctions(r.ProjectRoot(), &snapshot); loadErr != nil {
-		snapshot.Notice = "Function inventory unavailable. "
+		snapshot.Notice = "The functions of the code could not be read. "
 	}
-	snapshot.Notice += "Accepted contract · HEAD conformance. Evidence without a line number is file-level. Areas list stored explicit membership. Notes and observations survive restart. Reviewer observations are retained from the latest task attempts."
+	snapshot.Notice += "This is the architecture you accepted, compared with the last commit. A finding without a line number is about the whole file. Your notes and the findings of reviewers stay after a restart."
 	if checkErr != nil {
-		snapshot.Notice += " Conformance unavailable."
+		snapshot.Notice += " The code could not be compared with it."
 	} else if report.Truncated || report.MoreFindings > 0 || report.UnownedFiles > len(report.UnownedSample) {
-		snapshot.Notice += " Conformance results are partial."
+		snapshot.Notice += " Only a part of the findings is listed."
 	}
 
 	project := r.ProjectContractBinding().StorageID
@@ -171,11 +171,11 @@ func (r *Runtime) architectureReviewConformance(ctx context.Context, contract pr
 		}
 		report, err := r.checkArchitectureConformance(ctx, contract, "HEAD")
 		if err != nil {
-			return nil, "HEAD conformance unavailable."
+			return nil, "The code could not be compared with the last commit."
 		}
 		notice := ""
 		if report.Truncated || report.MoreFindings > 0 || report.UnownedFiles > len(report.UnownedSample) {
-			notice = "HEAD conformance results are partial."
+			notice = "Only a part of the findings is listed."
 		}
 		return architectureObservations(report), notice
 	}

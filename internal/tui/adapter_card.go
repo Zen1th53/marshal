@@ -27,6 +27,7 @@ const (
 // adapterDesk is the part of app.AdapterDesk that the screens use.
 type adapterDesk interface {
 	Cards() []app.AdapterCard
+	CanFetch(ctx context.Context, provider string) error
 	Fetch(provider string) error
 	CloseCard(provider string, number uint64) error
 	Remove(ctx context.Context, provider string) (string, error)

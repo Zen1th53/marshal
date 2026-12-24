@@ -133,3 +133,19 @@ func oneLine(text string) string {
 	}
 	return string(runes)
 }
+
+// Runner reports as a *Problem what this machine lacks to install an adapter
+// and run it: Node.js or npm. It starts nothing and reads no network.
+func (m *Manager) Runner(ctx context.Context, id ID) error {
+	a, ok := Lookup(id)
+	if !ok {
+		return nil
+	}
+	if _, err := m.findNode(ctx, a); err != nil {
+		return err
+	}
+	if m.lookPath("npm") == "" {
+		return &Problem{Reason: NoNPM, Adapter: a}
+	}
+	return nil
+}

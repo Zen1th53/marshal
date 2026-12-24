@@ -22,9 +22,11 @@ type scriptedDesk struct {
 	cards []app.AdapterCard
 	asked []string
 	err   error
+	needs error
 }
 
-func (d *scriptedDesk) Cards() []app.AdapterCard { return slices.Clone(d.cards) }
+func (d *scriptedDesk) Cards() []app.AdapterCard               { return slices.Clone(d.cards) }
+func (d *scriptedDesk) CanFetch(context.Context, string) error { return d.needs }
 func (d *scriptedDesk) Fetch(provider string) error {
 	d.asked = append(d.asked, "fetch "+provider)
 	d.cards[0] = app.AdapterCard{Provider: provider, Number: d.cards[0].Number + 1, Kind: app.AdapterWorking, Title: "Setting up Codex…", Line: "Installing @agentclientprotocol/codex-acp 2.17.0."}

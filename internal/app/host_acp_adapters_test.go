@@ -351,6 +351,13 @@ func TestMachineWithoutNode(t *testing.T) {
 			if card.Kind != AdapterNeedNode || card.Line != line {
 				t.Errorf("the card is %+v", card)
 			}
+			// Settings hears it at once, and the card stays the same one.
+			if err := b.CanFetch(t.Context(), "codex"); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("a download would start: %v", err)
+			}
+			if again := b.card(); again.Number != card.Number {
+				t.Errorf("another card: %+v", again)
+			}
 			if err := b.CloseCard("codex", card.Number+1); err == nil {
 				t.Error("another card was closed than the one shown")
 			}

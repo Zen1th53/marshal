@@ -117,7 +117,11 @@ func (w *Workspace) webOwnerSetting(a webboard.Action, i store.WebIntent) webboa
 	receipt := store.WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: i.Revision, Effects: []string{i.Key}, Result: text}
 	result = webboard.Result{Status: "done", Text: text}
 	if err != nil {
-		text = "Not saved: " + strings.TrimSuffix(RedactContent(err.Error(), nil), ".") + "."
+		start := "Not saved: "
+		if adapterVersionProvider(i.Key) != "" {
+			start = "Not done: " // an action, not a value
+		}
+		text = start + strings.TrimSuffix(RedactContent(err.Error(), nil), ".") + "."
 		receipt.Status, receipt.Code, receipt.Effects, receipt.Result = "refused", "refused", []string{}, text
 		result = refused(text)
 	}

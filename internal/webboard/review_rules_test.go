@@ -16,7 +16,7 @@ import (
 // review shows, read from that review: a rule the review names as confirmed is
 // "confirmed", a rule that carries the suggested label is "suggested", and any
 // other rule is "binding", never "confirmed". A review that cannot be read
-// lists nothing, and the body keeps its three keys.
+// lists nothing and has no state, and the body keeps its three keys.
 func TestReviewRulesEndpoint(t *testing.T) {
 	const token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	const own, confirmed, suggested = "Owner accepts in the browser", "Every public function has a docstring", "All money is integer cents"
@@ -81,8 +81,12 @@ func TestReviewRulesEndpoint(t *testing.T) {
 		t.Fatalf("rules %+v, want %+v", got, want)
 	}
 	var shown string
-	if err := json.Unmarshal(body["url"], &shown); err != nil || shown != address || len(body) != 4 {
+	if err := json.Unmarshal(body["url"], &shown); err != nil || shown != address || len(body) != 5 {
 		t.Fatalf("body %v %v", body, err)
+	}
+	// The state is the review's own, so the map draws the draft itself.
+	if string(body["state"]) != state.Load().(string) {
+		t.Fatalf("state %s, want %s", body["state"], state.Load())
 	}
 
 	// No rule is named as confirmed: a rule that restates no confirmed record
@@ -101,9 +105,9 @@ func TestReviewRulesEndpoint(t *testing.T) {
 	}
 
 	// An architecture without rules, and a review that refuses the read, list
-	// nothing: the body has its three keys only.
+	// nothing.
 	state.Store(marshal(map[string]any{"constraints": []string{}}))
-	if body := get(); len(body) != 3 || len(rules(body)) != 0 {
+	if body := get(); len(body) != 4 || len(rules(body)) != 0 {
 		t.Fatalf("no rules: body %v", body)
 	}
 	state.Store(marshal(map[string]any{"constraints": constraints}))

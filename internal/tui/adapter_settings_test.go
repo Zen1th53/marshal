@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -186,5 +187,12 @@ func TestAdapterSettingsOnTheWeb(t *testing.T) {
 	}
 	if got := strings.Join(desk.asked, ", "); got != "fetch codex, remove codex, fetch claude" {
 		t.Errorf("asked: %s", got)
+	}
+
+	// Without Node.js the answer says so at once, and nothing is started.
+	desk.needs = errors.New("the ACP adapter needs Node.js 22 or newer, and this machine has none")
+	got := act("codex"+adapterVersionRow, adapterUpdate)
+	if got.Status != "refused" || !strings.HasPrefix(got.Text, "Not done: ") || !strings.Contains(got.Text, "Node.js 22 or newer") || len(desk.asked) != 3 {
+		t.Errorf("without Node.js: %+v, asked %q", got, desk.asked)
 	}
 }
