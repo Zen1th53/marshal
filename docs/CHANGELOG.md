@@ -123,7 +123,7 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 
 - A double-click on **Open diff** on the Web no longer delivers.
 - In the terminal, a click beside **Deny with a reason** no longer throws the written reason away, and a click on "model" in the engine list no longer saves a model you have not seen.
-- **Return** on the card of a Manual order works also when the background Marshal was started again after the order was built.
+- **Return** on the card of a built Manual order no longer fails with "your project data isn't loaded".
 - The Web says that a review is running while it runs and offers no merge until it ends. A run whose tasks were all reviewed no longer reads "accepted without a separate review", and its heading says "Done and reviewed, no final check."
 - When the engine you chose cannot work at a later start, for example because it is out of limit, Marshal no longer switches to another one by itself. The terminal Console says why and asks who goes on.
 - An engine that you install and choose at once is no longer called missing for half a minute.

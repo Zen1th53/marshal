@@ -23,7 +23,7 @@ Upgrading from 1.0.x? Read "What works differently" and "Upgrade" below first.
 
 **Adapters for Claude Code and Codex**
 
-- In the default edition your own conversations, the Marshal chat in Manual and the workers of both run over the published ACP adapters. They need Node.js 22 or newer; Marshal downloads them into its own folder. Without them everything runs on Marshal's own connection, and a card says why.
+- In the default edition your own conversations, the Marshal chat in Manual and the workers of both run over the published ACP adapters. They need Node.js 22 or newer; Marshal downloads them into its own folder. Without them everything runs on Marshal's own connection, and Marshal says why.
 
 **While work runs**
 
@@ -78,6 +78,11 @@ Most of this version was tested with stand-ins that play the provider. What ran 
 | Claude Code | Full sessions on Linux with earlier builds of this version: orders in Manual and a goal in Auto (now locked), built, tested, reviewed and delivered. The corrections made afterwards were tried with stand-ins only. |
 | Antigravity | One short check of its connection as the Marshal, not a full session. |
 | OpenCode | Not with a real account in this version. |
+
+The full sessions with Codex and Claude Code ran on Marshal's own connection, before the ACP adapters were added. Over the adapters:
+
+- **Codex:** one conversation of your own with a real account, with an earlier build. Answers, a file change with your permission, stopping and coming back worked. The faults it found were corrected as far as the adapter allows; the corrections were not tried with a real account.
+- **Claude Code**, and the Marshal chat and workers of both: the real programs and adapters, but with a stand-in in place of the model and no account.
 
 Also tried with stand-ins only: another provider taking over a conversation or a build, waiting for a limit to reset, `/takeover`, choosing by the mouse in this last form, and every run on macOS.
 
