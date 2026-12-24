@@ -175,8 +175,9 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	turn := Turn{
 		ID: live.turn, Text: m.Text, About: m.About, Before: m.Before, Files: m.Files,
 		Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
-		State: TurnStopped, // what it is if Marshal itself ends before the turn does
-		Facts: Facts{Engine: m.Engine, Model: m.Model, Sent: live.sent},
+		PermissionMode: m.PermissionMode,
+		State:          TurnStopped, // what it is if Marshal itself ends before the turn does
+		Facts:          Facts{Engine: m.Engine, Model: m.Model, Sent: live.sent},
 	}
 	// The message is saved before it is sent. If that fails, saving the whole
 	// turn below fails as well and the user is told there.
@@ -186,6 +187,9 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	result := h.reply(stop, live, m, isNew)
 	turn.Reply = convertParts(result.Parts, live.desk.Close())
 	turn.Notes = result.Notes
+	if result.Mode != "" {
+		turn.PermissionMode = result.Mode
+	}
 	turn.Facts = facts(result, turn.Facts)
 	last := Event{Kind: Finished, Facts: turn.Facts}
 	switch {
@@ -206,7 +210,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 // reply gets the engine's reply over the conversation's session.
 func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool) reply.Result {
 	choice := session.Choice{Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
-	s, err := h.sessions.Get(stop, m.Conversation, choice, func(line string) {
+	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, func(line string) {
 		if line != "" {
 			live.tell(Event{Kind: Progress, Text: line})
 		}
@@ -265,6 +269,9 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		live.tell(fromReply(ev))
 	})
 	result.Notes = append(notes, result.Notes...)
+	if result.Mode != "" {
+		s.Mode = result.Mode
+	}
 
 	// One failed turn may be a passing fault, and a new session would not know
 	// what was said. A second in a row means that the session is of no use.

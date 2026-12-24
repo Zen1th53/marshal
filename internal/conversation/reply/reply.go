@@ -27,6 +27,7 @@ type Result struct {
 	Facts   Facts
 	Context Context  // the last that was told; empty when none was
 	Notes   []string // plain sentences about the session
+	Mode    string   // the permission mode the engine went over to last; empty when it stayed
 	Stopped bool
 	Failure string  // a plain sentence when the turn failed
 	Button  *Button // with Failure; nil when no click helps
@@ -141,6 +142,11 @@ func (r *run) take(ev Event) bool {
 			return false
 		}
 		r.Notes = append(r.Notes, ev.Text)
+	case ModeChanged: // the engine may think on
+		if ev.Mode == "" {
+			return false
+		}
+		r.Mode = ev.Mode
 	case ActivityStep:
 		r.stopThinking()
 		ev.Activity = r.addActivity(ev.Activity)

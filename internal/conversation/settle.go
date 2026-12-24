@@ -5,14 +5,17 @@ import "cmp"
 // settle fills in what the message left open: an existing conversation goes on
 // as in its last turn, so that a changed setting does not move it to another
 // engine or model, and a new one begins as Needs.Start says. A model is taken
-// over only for its own engine and an effort only for its own model. Whether
+// over only for its own engine and an effort only for its own model. The
+// permission mode also stays only with its engine; for another one, and in a new
+// conversation, it is what Needs.StartMode says. Whether
 // file changes are asked for is not a matter of the conversation: there the
 // present setting comes first. The error is a sentence the user can read.
 func (h *Head) settle(m Message, isNew bool) (Message, error) {
-	if m.Engine != "" && m.Model != "" && m.Effort != "" && m.FileChanges != "" {
+	if m.Engine != "" && m.Model != "" && m.Effort != "" && m.PermissionMode != "" && m.FileChanges != "" {
 		return m, nil
 	}
 	var start, base EngineChoice
+	goesOn := false
 	if h.needs.Start != nil {
 		start = h.needs.Start()
 	}
@@ -23,7 +26,8 @@ func (h *Head) settle(m Message, isNew bool) (Message, error) {
 		}
 		if n := len(c.Turns); n > 0 {
 			last := c.Turns[n-1]
-			base = EngineChoice{Engine: last.Engine, Model: last.Model, Effort: last.Effort, FileChanges: last.FileChanges}
+			goesOn = last.Engine != ""
+			base = EngineChoice{Engine: last.Engine, Model: last.Model, Effort: last.Effort, FileChanges: last.FileChanges, PermissionMode: last.PermissionMode}
 		}
 	}
 	changes := cmp.Or(m.FileChanges, start.FileChanges, base.FileChanges, ChangesFree)
@@ -35,6 +39,13 @@ func (h *Head) settle(m Message, isNew bool) (Message, error) {
 		m.Model = cmp.Or(m.Model, base.Model)
 		if m.Model == base.Model {
 			m.Effort = cmp.Or(m.Effort, base.Effort)
+		}
+	}
+	if m.PermissionMode == "" {
+		if goesOn && m.Engine == base.Engine {
+			m.PermissionMode = base.PermissionMode
+		} else if h.needs.StartMode != nil && m.Engine != "" {
+			m.PermissionMode = h.needs.StartMode(m.Engine)
 		}
 	}
 	m.FileChanges = changes

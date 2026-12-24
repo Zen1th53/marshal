@@ -1,0 +1,112 @@
+package conversation
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+)
+
+func TestPermissionModeStaysWithTheConversation(t *testing.T) {
+	var opened, set []string // engine:mode of each session, and each change of an open one
+	var refuse error
+	var says []Event
+	sent := 0
+	engine := scripted()
+	engine.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+		opened = append(opened, c.Engine+":"+c.PermissionMode)
+		return "s", nil
+	}
+	engine.SetMode = func(_ context.Context, _ Session, mode string) error {
+		set = append(set, mode)
+		return refuse
+	}
+	engine.Send = func(context.Context, Session, EngineMessage) <-chan Event {
+		sent++
+		out := make(chan Event, len(says)+1)
+		for _, ev := range says {
+			out <- ev
+		}
+		out <- Event{Kind: Finished}
+		close(out)
+		return out
+	}
+	needs := Needs{Engine: engine, Store: memoryStore(),
+		Start:     func() EngineChoice { return EngineChoice{Engine: "claude"} },
+		StartMode: func(engine string) string { return map[string]string{"codex": "read-only"}[engine] },
+	}
+	h := connected(needs)
+	id := ""
+	// say sends a message and returns the modes the windows were told, and the last event.
+	say := func(m Message) (modes []string, last Event) {
+		t.Helper()
+		m.Conversation, m.Text = id, "Go"
+		for _, ev := range rest(t, h.Take(context.Background(), m)) {
+			if ev.Kind == ModeChanged {
+				modes = append(modes, ev.PermissionMode)
+			}
+			last, id = ev, ev.Conversation
+		}
+		return modes, last
+	}
+	// expect looks at what happened since it was called last, and at the saved mode.
+	expect := func(wantOpened, wantSet []string, wantSent int, saved string) {
+		t.Helper()
+		c, err := h.Open(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := c.Turns[len(c.Turns)-1].PermissionMode
+		if !reflect.DeepEqual(opened, wantOpened) || !reflect.DeepEqual(set, wantSet) || sent != wantSent || got != saved {
+			t.Fatalf("opened %q, set %q, sent %d, saved %q", opened, set, sent, got)
+		}
+		opened, set, sent = nil, nil, 0
+	}
+
+	say(Message{}) // nothing chosen: the engine's own start mode
+	expect([]string{"claude:"}, nil, 1, "")
+	say(Message{PermissionMode: "plan"}) // the open session is changed
+	expect(nil, []string{"plan"}, 1, "plan")
+
+	// The engine leaves the mode by itself: the windows hear it and it stays.
+	says = []Event{{Kind: ModeChanged}, {Kind: ModeChanged, PermissionMode: "acceptEdits"}}
+	if modes, _ := say(Message{}); !reflect.DeepEqual(modes, []string{"acceptEdits"}) {
+		t.Fatalf("the windows were told %q", modes)
+	}
+	says = nil
+	say(Message{})
+	expect(nil, nil, 2, "acceptEdits")
+
+	// A mode that cannot be set: nothing is sent, and the next message sets it.
+	refuse = &Failure{Text: "Not now.", Button: &Button{Title: "Help", Address: "https://example.org/"}}
+	if _, last := say(Message{PermissionMode: "default"}); last.Kind != Failed || last.Text != "Not now." || last.Button == nil {
+		t.Fatalf("a refused mode: %+v", last)
+	}
+	expect(nil, []string{"default"}, 0, "default")
+	refuse = nil
+	say(Message{PermissionMode: "acceptEdits"}) // what it was in before: nobody knows whether it still is
+	expect(nil, []string{"acceptEdits"}, 1, "acceptEdits")
+
+	// After two refusals in a row the next message gets a new session in that mode.
+	refuse = errors.New("Not now.")
+	say(Message{PermissionMode: "plan"})
+	say(Message{})
+	say(Message{})
+	expect([]string{"claude:plan"}, []string{"plan", "plan"}, 1, "plan")
+	refuse = nil
+
+	h.Close()
+	h = connected(needs) // Marshal is started again
+	say(Message{Model: "opus"})
+	expect([]string{"claude:plan"}, nil, 1, "plan")
+	say(Message{Engine: "codex"}) // no mode goes over to another engine
+	expect([]string{"codex:read-only"}, nil, 1, "read-only")
+
+	// Without SetMode another mode opens another session.
+	h.Close()
+	needs.Engine.SetMode = nil
+	h = connected(needs)
+	say(Message{})
+	say(Message{PermissionMode: "auto"})
+	expect([]string{"codex:read-only", "codex:auto"}, nil, 2, "auto")
+}

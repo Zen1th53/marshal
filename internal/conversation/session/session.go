@@ -5,7 +5,8 @@ import (
 	"sync"
 )
 
-// Choice is the engine a session was opened with.
+// Choice is the engine a session was opened with. Another one needs another
+// session.
 type Choice struct {
 	Engine      string
 	Model       string
@@ -15,8 +16,13 @@ type Choice struct {
 
 // Engine opens and closes sessions. A handle is opaque here.
 type Engine struct {
-	// Open passes a line to say while the opening takes long.
-	Open  func(ctx context.Context, conversation string, c Choice, say func(line string)) (any, error)
+	// Open passes a line to say while the opening takes long. An empty mode is
+	// the engine's own.
+	Open func(ctx context.Context, conversation string, c Choice, mode string, say func(line string)) (any, error)
+	// SetMode changes the permission mode of an open session. It may be nil: then
+	// another mode needs another session.
+	SetMode func(ctx context.Context, handle any, mode string) error
+
 	Alive func(handle any) bool // whether the session still takes messages
 	Close func(handle any)
 }
@@ -25,9 +31,10 @@ type Engine struct {
 // uses it, and a conversation runs one turn at a time.
 type Session struct {
 	Handle     any
-	Introduced bool // the engine was told that it is the Marshal
-	Noted      bool // the notes about it were told
-	Failures   int  // turns that failed in a row
+	Introduced bool   // the engine was told that it is the Marshal
+	Noted      bool   // the notes about it were told
+	Failures   int    // turns that failed in a row
+	Mode       string // the permission mode it is in; empty when that is not known
 
 	choice Choice
 	end    context.CancelFunc
@@ -47,20 +54,27 @@ func New(engine Engine) *Keeper {
 }
 
 // Get returns the conversation's session, or opens one when there is none,
-// when it is not alive any more or when another choice was made. Cancelling stop ends the opening; it does not touch a session that is
-// open. What the opening has to say goes to say.
-func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, say func(line string)) (*Session, error) {
+// when it is not alive any more or when another choice was made. The session is
+// in the given permission mode; an empty mode leaves it as it is. Cancelling
+// stop ends the opening and the change of the mode; it does not close a session
+// that is open. What the opening has to say goes to say.
+func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, mode string, say func(line string)) (*Session, error) {
 	k.mu.Lock()
 	s := k.kept[conversation]
 	k.mu.Unlock()
 	if s != nil && s.choice == choice && k.engine.Alive(s.Handle) {
-		return s, nil
+		if mode == "" || mode == s.Mode {
+			return s, nil
+		}
+		if k.engine.SetMode != nil {
+			return s, k.setMode(stop, conversation, s, mode)
+		}
 	}
 	k.Drop(conversation)
 
 	life, end := context.WithCancel(context.WithoutCancel(stop))
 	release := context.AfterFunc(stop, end)
-	handle, err := k.engine.Open(life, conversation, choice, say)
+	handle, err := k.engine.Open(life, conversation, choice, mode, say)
 	stoppedMeanwhile := !release()
 	if err != nil {
 		end()
@@ -71,11 +85,27 @@ func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, s
 		end()
 		return nil, stop.Err()
 	}
-	s = &Session{Handle: handle, choice: choice, end: end}
+	s = &Session{Handle: handle, Mode: mode, choice: choice, end: end}
 	k.mu.Lock()
 	k.kept[conversation] = s
 	k.mu.Unlock()
 	return s, nil
+}
+
+// setMode puts an open session into another mode. After an error nobody knows
+// which mode it is in, so the next message sets it again.
+func (k *Keeper) setMode(stop context.Context, conversation string, s *Session, mode string) error {
+	s.Mode = ""
+	if err := k.engine.SetMode(stop, s.Handle, mode); err != nil {
+		if stop.Err() == nil {
+			if s.Failures++; s.Failures > 1 { // a new session is opened in the mode
+				k.Drop(conversation)
+			}
+		}
+		return err
+	}
+	s.Mode = mode
+	return nil
 }
 
 // Drop closes the conversation's session, if it has one.
