@@ -231,9 +231,9 @@ function createConsoleThread() {
     const content = document.createTextNode("");
     const mark = node("i", "ct-living"), run = node("span", "ct-run"), time = node("span", "ct-clock"), said = node("span", "ct-said");
     // The same words for the eye: a turning ring, the clock, and a light that passes over the word.
-    const sweep = node("span", "ct-sweep"), light = node("span", "ct-light"), word = node("b", "");
+    const sweep = node("span", "ct-sweep"), light = node("span", "ct-light"), word = node("b", ""), below = document.createTextNode("Working");
     word.textContent = "Working";
-    sweep.append(document.createTextNode("Working"));
+    sweep.append(below);
     light.append(word);
     sweep.append(light);
     run.append(node("i", "ct-spin"), time, node("i", "ct-rule"), sweep);
@@ -244,7 +244,9 @@ function createConsoleThread() {
     time.append(clockText);
     return { row, mark, text() { return content.data; }, render(text) {
       write(content, text);
-      write(clockText, /^Working /.test(text) ? text.slice(8) : "");
+      const now = /^(Working|Thinking) (.*)/.exec(text);
+      write(clockText, now ? now[2] : "");
+      if (now && below.data !== now[1]) { write(below, now[1]); word.textContent = now[1]; }
     }};
   }
 
@@ -311,6 +313,24 @@ function createConsoleThread() {
         return li;
       }));
     }};
+  }
+
+  // What the engine tells of its thoughts: one line, and a press shows them.
+  function thought() {
+    const row = node("li", "ct-tool ct-thought"), top = node("button", "ct-toggle"), name = node("span", "ct-name"), words = node("div", "ct-detail");
+    const content = document.createTextNode("");
+    top.type = "button";
+    words.hidden = true;
+    words.append(content);
+    top.setAttribute("aria-expanded", "false");
+    top.addEventListener("click", () => {
+      words.hidden = !words.hidden;
+      top.setAttribute("aria-expanded", String(!words.hidden));
+      onResize();
+    });
+    top.append(name);
+    row.append(top, words);
+    return {row, text: () => content.data, render(text, state) { label(name, state === "Running" ? "Thinking" : "Its thoughts"); write(content, text); }};
   }
 
   // The way from what went wrong to a report of it.
@@ -511,7 +531,7 @@ function createConsoleThread() {
   }
 
   function tick() {
-    for (const {view, at, suffix} of running) view.render("Working " + duration(Date.now() - at) + (suffix || ""));
+    for (const {view, at, suffix, thinks} of running) view.render((thinks ? "Thinking " : "Working ") + duration(Date.now() - at) + (suffix || ""));
     for (const update of toolClocks) update();
     const active = running.length || toolClocks.length;
     if (active && ticker === null) ticker = setInterval(tick, 1000);
@@ -637,6 +657,9 @@ function createConsoleThread() {
             const data = past && block.hasOutput ? {...block, earlierTurn: turn.id} : block;
             add(turn, block.id, block.kind, turnsUI.summary(block), block.state, past, data);
             if (block.quiet) add(turn, block.id + "/quiet", "note", block.quiet, "complete", past, {kind: "note"});
+          } else if (block.kind === "thought") {
+            const key = JSON.stringify([turn.id, block.id, "thought"]);
+            next.set(key, {view: rows.get(key) || thought(), kind: "thought", text: block.text, state: block.state === "running" && replying(turn) && !snapshot.resync ? "Running" : "", past});
           } else if (block.kind === "added") {
             // The user's own words, as those that began the turn.
             add(turn, block.id, "prompt", block.text, "complete", past, {startedAt: block.at, added: true});
@@ -672,7 +695,7 @@ function createConsoleThread() {
           const key = JSON.stringify([turn.id, null, "time"]);
           const view = rows.get(key) || clock();
           next.set(key, {view, kind: "time", text: time.text || "", state: time.state});
-          if (time.state) running.push({key, view, at: time.at, suffix: time.suffix});
+          if (time.state) running.push({key, view, at: time.at, suffix: time.suffix, thinks: !!turn.thinking});
         }
         if (turn.after) {
           const key = JSON.stringify([turn.id, null, "after"]);

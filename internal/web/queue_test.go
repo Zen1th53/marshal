@@ -257,12 +257,12 @@ func TestMessageBoxLists(t *testing.T) {
 	b.says("box.element.textContent", "docs/my notes.md", "go.mod")
 	b.run(`press(box.element, "docs/my notes.md")`)
 	b.says("input.value", `look at @"docs/my notes.md" `)
-	b.run(`press(document.body, "Functions")`)
+	b.run(`press(document.body, "Claude functions")`)
 	b.says("box.element.textContent", "review", "Makes room")
 	b.run(`press(box.element, "reviewReads the changes")`)
 	b.says("input.value", `/review look at @"docs/my notes.md"`)
 	b.says("told.join()", "what to look at")
-	b.run(`press(document.body, "Functions"); press(box.element, "compactMakes room")`)
+	b.run(`press(document.body, "Claude functions"); press(box.element, "compactMakes room")`)
 	if got := b.says("input.value", "/compact look at"); strings.Contains(got, "review") {
 		t.Errorf("two functions stand in one message: %s", got)
 	}

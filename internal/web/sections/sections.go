@@ -53,6 +53,7 @@ type (
 	Queue      = conversation.Queue
 	Queued     = conversation.Queued
 	Copied     = conversation.Copied
+	GoesOn     = conversation.GoesOn
 	Talk       = conversation.Talk
 	AddedWords = conversation.AddedWords
 	SignIn     = conversation.SignIn
@@ -228,6 +229,10 @@ func New(needs Needs) *Pages {
 		around.Order = func(title, do string, who architecture.Builder) any {
 			return p.work.Order(title, do, tasks.With(who))
 		}
+	}
+	around.Leads = func() architecture.Builder {
+		engine, model, effort := p.chat.Leads()
+		return architecture.Builder{Engine: engine, Model: model, Effort: effort}
 	}
 	p.plan = architecture.New(needs.Map, around)
 	runs := func() bool {

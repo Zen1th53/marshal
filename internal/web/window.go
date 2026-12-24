@@ -35,6 +35,7 @@ type (
 	Queue      = sections.Queue
 	Queued     = sections.Queued
 	Copied     = sections.Copied
+	GoesOn     = sections.GoesOn
 	Talk       = sections.Talk
 	AddedWords = sections.AddedWords
 	SignIn     = sections.SignIn

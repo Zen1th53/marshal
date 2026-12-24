@@ -174,7 +174,7 @@ func TestMoreOfTheWorkOnThePage(t *testing.T) {
 	if got := b.says(`rowOf("Nothing").textContent`, "Nothing was changed"); strings.Contains(got, "Accept") {
 		t.Errorf("work without a change can be accepted: %s", got)
 	}
-	if got := b.says(`rowOf("Older").textContent`, "A worker goes on with it in “Clash”."); strings.Contains(got, "Go on") {
+	if got := b.says(`rowOf("Older").textContent`, "A worker went on with it in “Clash”."); strings.Contains(got, "Go on") {
 		t.Errorf("work is gone on from twice: %s", got)
 	}
 	b.says(`slot.textContent`, "While you choose nothing: Claude plans, Codex builds.", "A shop", "Always holds: Go only")

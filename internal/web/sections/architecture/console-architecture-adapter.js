@@ -1,7 +1,7 @@
 // Binds the map to the page: it reads the map when its version has changed,
 // carries each press to Marshal, and hands on the page's keys. Every press is
 // one request and one answer.
-import {engineName} from "./console-engines.js";
+import {engineName, modelName, levelName} from "./console-engines.js";
 
 export const ADVANCED_VIEWS = Object.freeze(["chat", "architecture", "logs", "tasks", "reviews", "limits", "host", "settings"]);
 
@@ -150,7 +150,9 @@ export function mountConsoleArchitecture(slots, component, controller) {
     if (!visible || !frame) return;
     const job = state.drawing || null, running = job?.state === "running";
     const now = !state.ready ? "missing" : running ? "drawing" : offline && !snapshot ? "offline" : phase || (state.state === "loading" ? "loading" : state.state === "failed" ? "failed" : "");
+    const named = who => who?.engine ? [engineName(who.engine), modelName(who.model), levelName(who.effort)].filter(Boolean).join(" · ") : "";
     const live = {
+      draws: named(running ? job.who : state.draws), reads: named(state.reads),
       phase: now, job, index: state.index || null, indexed: state.indexed, busy: state.busy, trouble: state.trouble,
       looks: state.can || {}, refreshing, talks: state.talks || {}, engines: Object.keys(frame.settings?.engines || {}).map(id => ({id, name: engineName(id), models: frame.settings.engines[id]?.model?.options || [], levels: frame.settings.engines[id]?.level?.options || []})),
       canAsk: !offline && !!state.can?.point && !!snapshot, compare: compared, review: null, desk: null,

@@ -408,6 +408,8 @@ function createConsoleProvider(composer, board, sent) {
     if (lack(looked())) return "The choice comes as soon as " + nameOf(looked()) + " can be used.";
     const options = offered(kind);
     const many = {model: "models", level: "thinking levels", mode: "permission modes"}[kind];
+    const coming = looked() === provider && facts?.coming || engines[looked()]?.coming;
+    if (!options && coming) return "The " + many + " of " + nameOf(looked()) + " are not here yet. " + coming;
     if (!options) return "The " + many + " of " + nameOf(looked()) + " are not known yet.";
     if (!options.length) return nameOf(looked()) + " does not offer a choice of " + many + " here.";
     return "";

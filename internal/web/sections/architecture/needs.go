@@ -38,8 +38,12 @@ type Needs struct {
 	// Create draws a new map after the user's wish, which may be empty. Answer
 	// answers a question in it.
 	Create func(ctx context.Context, wish string) <-chan Event
-	Answer func(question, choice string) error
-	Accept func(revision int, digest string) error
+	// CreateWith is Create by the engine and the model that the page names: those of the
+	// open conversation. Only with it the page says who draws, because Create alone
+	// does not tell. An empty Engine leaves it to the Marshal.
+	CreateWith func(ctx context.Context, wish string, who Builder) <-chan Event
+	Answer     func(question, choice string) error
+	Accept     func(revision int, digest string) error
 
 	// Point turns a choice on the map into exact places. Its text goes with the
 	// next message.
@@ -59,6 +63,8 @@ type Needs struct {
 	// is drawn. Inside says when that was done last; false when it never was.
 	ReadPart func(ctx context.Context, part string) <-chan Event
 	Inside   func(part string) (PartRead, bool, error)
+	// ReadPartWith is to ReadPart what CreateWith is to Create.
+	ReadPartWith func(ctx context.Context, part string, who Builder) <-chan Event
 	// LastReport is the last answer of Conform, also after a restart; false when
 	// there is none. It is asked whenever the map is read.
 	LastReport func(ctx context.Context) (Report, bool, error)

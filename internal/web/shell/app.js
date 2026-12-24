@@ -1272,6 +1272,7 @@
     var slot = $("console-section");
     sectionAsked++;
     if (!sectionOpen) return;
+    forgetFailure();
     if (commandPreview?.anchor === slot) {
       closeCommandPreview();
       feedback("", "");
@@ -1299,7 +1300,7 @@
   function pressPlace(button, place, action, fields) {
     if (button) button.disabled = true;
     return problemPost("/api/do", Object.assign({}, fields, {section: place, action: action})).then(function (r) {
-      if (r.ok && r.d.status === "done") { feedback("", ""); return r.d; }
+      if (r.ok && r.d.status === "done") { feedback("", ""); forgetFailure(); return r.d; }
       if (!r.d?.state) feedback("bad", r.d?.text || "Marshal is not answering.");
       return r.d?.state ? r.d : null;
     }, function () { feedback("bad", "Marshal is not answering."); return null; }).finally(function () { if (button) button.disabled = false; });
@@ -2641,6 +2642,14 @@
     line.hidden = !text;
   }
 
+  // Why a press did not work is no news after the next one that does, or in
+  // another place.
+  function forgetFailure() {
+    if (!requestFailureText) return;
+    requestFailureText = "";
+    renderCommandFailure(frame);
+  }
+
   var dismissingFailure = 0;
   function dismissCommandFailure() {
     requestFailureText = "";
@@ -2655,8 +2664,8 @@
     });
   }
 
-  // A confirmation fades after four seconds. Failures stay until typing,
-  // dismissal or another failure.
+  // A confirmation fades after four seconds, a sentence to read after twelve.
+  // Failures stay until typing, dismissal, another failure or a press that works.
   function feedback(kind, text, failureSequence) {
     queuedChatFeedback = false;
     var fb = $("feedback");
@@ -2675,7 +2684,7 @@
     fb.hidden = !text;
     fb.className = "feedback " + kind;
     fb.textContent = text || "";
-    if (text && (kind === "ok" || kind === "wait soon")) {
+    if (text && (!kind || kind === "ok" || kind === "wait soon")) {
       fb.fadeTimer = setTimeout(function () {
         fb.fadeTimer = null;
         if (fb.textContent !== text || fb.className !== "feedback " + kind) return;
@@ -2687,7 +2696,7 @@
         fade.onfinish = function () {
           if (fb.textContent === text && fb.className === "feedback " + kind && !fb.fadeTimer) feedback("", "");
         };
-      }, 4000);
+      }, kind ? 4000 : 12000);
     }
   }
 

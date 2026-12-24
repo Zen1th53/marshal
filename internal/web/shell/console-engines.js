@@ -4,7 +4,7 @@ const names = {claude: "Claude", codex: "Codex", agy: "Antigravity", antigravity
 const letters = {claude: "C", codex: "X", agy: "A", antigravity: "A", opencode: "O"};
 
 // A finished run keeps the name its engine had, not the id.
-const idOf = engine => { const id = String(engine || "").toLowerCase(); return Object.keys(names).find(k => k === id || names[k].toLowerCase() === id) || ""; };
+const idOf = engine => { const id = String(engine || "").toLowerCase().replace(/ (?:code|cli)$/, ""); return Object.keys(names).find(k => k === id || names[k].toLowerCase() === id) || ""; };
 
 export const engineName = id => names[idOf(id)] || id || "";
 

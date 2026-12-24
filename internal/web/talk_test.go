@@ -74,6 +74,11 @@ func TestCopiesAndTalksFromElsewhere(t *testing.T) {
 	feed()
 	b.says(`document.querySelector("#feedback").textContent`, "This is a new conversation", "a.txt")
 	b.says(`document.querySelector("#console-composer").querySelector("textarea").value`, "Old words")
+	// It has been read after a while, and goes by itself.
+	b.run(`document.querySelector("#feedback").animate = null; timers()`)
+	if got := b.says(`document.querySelector("#feedback").textContent`); strings.Contains(got, "new conversation") {
+		t.Errorf("the notice stays: %s", got)
+	}
 
 	list := p.json("POST", "/api/conversation", fields{"action": "sessions"})
 	if list["others"] != true {

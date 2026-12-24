@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"maps"
 	"strings"
 	"time"
 )
@@ -22,6 +23,11 @@ func (c *Chat) copy(target, turn string) reply {
 	if from == "" {
 		return refused("Nothing was said in this conversation yet.")
 	}
+	c.mu.Lock()
+	left := c.open
+	open := left.page == target && left.engine != ""
+	engine, model, effort, chosen, leveled, modes := left.engine, left.model, left.effort, left.chosen, left.leveled, maps.Clone(left.modes)
+	c.mu.Unlock()
 	made, err := c.needs.Copy(from, before)
 	if err != nil {
 		return refused(err.Error())
@@ -29,6 +35,16 @@ func (c *Chat) copy(target, turn string) reply {
 	if why := c.resume(made.ID); why != "" {
 		return refused(why)
 	}
+	// Going back changes what was said, not who answers and what it may do.
+	c.mu.Lock()
+	if open {
+		t := c.open
+		t.engine, t.model, t.effort, t.chosen, t.leveled, t.modes, t.picked = engine, model, effort, chosen, leveled, modes, true
+	} else {
+		c.open.goOn(made.GoesOn)
+	}
+	c.mu.Unlock()
+	c.changed()
 	out := done()
 	if turn == "" {
 		return out
@@ -39,6 +55,18 @@ func (c *Chat) copy(target, turn string) reply {
 		out.Text += " Attach again what went with your message: " + strings.TrimPrefix(with(made.Files), " · With ") + "."
 	}
 	return out
+}
+
+// goOn takes over what a conversation goes on with. It needs the mu of the Chat.
+func (t *talk) goOn(s GoesOn) {
+	if s.Engine == "" {
+		return
+	}
+	t.engine, t.model, t.effort, t.picked = s.Engine, s.Model, s.Effort, true
+	t.chosen, t.leveled = s.Model != "", s.Effort != ""
+	if s.Mode != "" {
+		t.heard(s.Engine, s.Mode)
+	}
 }
 
 // keptTurnID is the kept ID of a turn of the open conversation. One that was sent in

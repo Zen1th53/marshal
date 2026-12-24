@@ -24,7 +24,7 @@ function createConsoleBox(input, host) {
   }
 
   const files = button("cp-pick cx-files", "Name a file", () => toggle("files", files));
-  const functions = button("cp-pick cx-functions", "Functions", () => toggle("functions", functions));
+  const functions = button("cp-pick cx-functions", "Its functions", () => toggle("functions", functions));
   for (const el of [files, functions]) {
     el.setAttribute("aria-expanded", "false");
     el.setAttribute("aria-controls", "cx-list");
@@ -207,6 +207,9 @@ function createConsoleBox(input, host) {
     files.hidden = !usable || !host.canFind();
     // An engine that has none does not get a button for them.
     functions.hidden = !usable || !commands?.length;
+    // Marshal's own functions have a button too, so this one says whose it opens.
+    const whose = host.who() + " functions";
+    if (functions.textContent !== whose) functions.textContent = whose;
     if (!usable || kind === "functions" && functions.hidden) shut();
     else if (kind === "functions") offer();
   }

@@ -58,6 +58,7 @@ type drawing struct {
 	button   Button
 	started  time.Time
 	cancel   context.CancelFunc
+	who      Builder // empty when nobody told
 }
 
 // New makes the page.
@@ -300,19 +301,28 @@ func findings(report *Report, problems []Problem) (map[string][]fields, fields) 
 // Frame is what the page draws at once. The map itself is read on its own when
 // its version has changed.
 func (p *Page) Frame() any {
-	said := p.around.Said()
+	said, leads := p.around.Said(), p.leads()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	n := p.needs
 	out := fields{
 		"ready": n.Show != nil, "version": p.version, "state": p.state, "trouble": p.trouble, "busy": p.busy, "indexed": p.indexed, "talks": said,
-		"can": map[string]bool{"index": n.Index != nil, "create": n.Create != nil, "accept": n.Accept != nil, "point": n.Point != nil, "talk": n.Point != nil, "order": n.Point != nil && p.around.Order != nil,
+		"can": map[string]bool{"index": n.Index != nil, "create": n.Create != nil || n.CreateWith != nil, "accept": n.Accept != nil, "point": n.Point != nil, "talk": n.Point != nil, "order": n.Point != nil && p.around.Order != nil,
 			"conform": n.Conform != nil, "earlier": n.ShowAt != nil, "restore": n.Restore != nil, "find": n.Find != nil, "uses": n.Uses != nil, "search": n.Search != nil,
 			"related": n.Related != nil, "overview": n.Overview != nil, "lines": n.Lines != nil,
-			"readpart": n.ReadPart != nil, "inside": n.Inside != nil, "plan": n.Problems != nil && n.PlanProblem != nil, "builder": n.Builders != nil && n.ChooseBuilder != nil},
+			"readpart": n.ReadPart != nil || n.ReadPartWith != nil, "inside": n.Inside != nil, "plan": n.Problems != nil && n.PlanProblem != nil, "builder": n.Builders != nil && n.ChooseBuilder != nil},
 	}
 	if p.index != nil {
 		out["index"] = fields{"text": p.index.Text, "done": p.index.Done, "total": p.index.Total, "finished": p.index.Finished, "failed": p.index.Failed}
+	}
+	// Who would draw is only said where that one really does.
+	if leads.Engine != "" {
+		if n.CreateWith != nil {
+			out["draws"] = leads
+		}
+		if n.ReadPartWith != nil {
+			out["reads"] = leads
+		}
 	}
 	if d := p.drawing; d != nil {
 		steps := []fields{}
@@ -320,6 +330,9 @@ func (p *Page) Frame() any {
 			steps = append(steps, fields{"title": s.Title, "state": s.State})
 		}
 		one := fields{"part": d.part, "state": d.state, "progress": d.progress, "thinking": d.thinking, "steps": steps, "failure": d.failure, "button": d.button, "started": d.started}
+		if d.who.Engine != "" {
+			one["who"] = d.who
+		}
 		if d.question != nil {
 			one["question"] = fields{"id": d.card, "text": d.question.Text, "choices": d.question.Choices}
 		}
@@ -435,10 +448,16 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		p.beside(p.load)
 	case action == "index" && n.Index != nil:
 		return p.readCode()
+	case action == "create" && n.CreateWith != nil:
+		who := p.leads()
+		return p.draw("", who, func(ctx context.Context) <-chan Event { return n.CreateWith(ctx, q.Words, who) })
+	case action == "readpart" && n.ReadPartWith != nil && q.ID != "":
+		who := p.leads()
+		return p.draw(q.Name, who, func(ctx context.Context) <-chan Event { return n.ReadPartWith(ctx, q.ID, who) })
 	case action == "create" && n.Create != nil:
-		return p.draw("", func(ctx context.Context) <-chan Event { return n.Create(ctx, q.Words) })
+		return p.draw("", Builder{}, func(ctx context.Context) <-chan Event { return n.Create(ctx, q.Words) })
 	case action == "readpart" && n.ReadPart != nil && q.ID != "":
-		return p.draw(q.Name, func(ctx context.Context) <-chan Event { return n.ReadPart(ctx, q.ID) })
+		return p.draw(q.Name, Builder{}, func(ctx context.Context) <-chan Event { return n.ReadPart(ctx, q.ID) })
 	case action == "plan" && n.PlanProblem != nil:
 		if err := n.PlanProblem(q.ID, q.On); err != nil {
 			return refused(err)
@@ -561,14 +580,14 @@ func (p *Page) readCode() any {
 func (p *Page) underway() bool { return p.drawing != nil && p.drawing.state == "running" }
 
 // draw follows an engine that draws a map or, with its name, reads one part.
-func (p *Page) draw(part string, events func(context.Context) <-chan Event) any {
+func (p *Page) draw(part string, who Builder, events func(context.Context) <-chan Event) any {
 	p.mu.Lock()
 	if p.underway() {
 		p.mu.Unlock()
 		return refused(errors.New("An engine works on the map already. Wait for its end or stop it."))
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
-	d := &drawing{part: part, state: "running", started: time.Now(), cancel: cancel}
+	d := &drawing{part: part, who: who, state: "running", started: time.Now(), cancel: cancel}
 	p.drawing = d
 	p.mu.Unlock()
 	p.beside(func() {

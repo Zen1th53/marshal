@@ -118,3 +118,38 @@ func (c *Chat) modeMoved(m ModeMoved) (moved bool) {
 	}
 	return moved
 }
+
+// think keeps that the engine thinks, and its thoughts where it tells them. Whatever
+// else of the reply comes ends the thinking. It needs mu.
+func (r *turn) think(e Event, id string) {
+	switch {
+	case e.Kind == Thinking && (e.On || e.Text != ""):
+		r.thinking = true
+		if e.Text == "" {
+			return
+		}
+		r.settleText()
+		if n := len(r.blocks); n > 0 && r.blocks[n-1].kind == "thought" && r.blocks[n-1].state == "running" {
+			r.blocks[n-1].text = lastThoughts(r.blocks[n-1].text + e.Text)
+			return
+		}
+		r.blocks = append(r.blocks, &block{id: id, kind: "thought", state: "running", text: lastThoughts(e.Text)})
+	case e.Kind == Thinking, e.Kind == TextPiece && e.Text != "", e.Kind == ActivityStep, e.Kind == Asked:
+		r.stopThinking()
+	}
+}
+
+func (r *turn) stopThinking() {
+	r.thinking = false
+	for _, b := range r.blocks {
+		if b.kind == "thought" {
+			b.state = "complete"
+		}
+	}
+}
+
+// lastThoughts keeps the end of long thoughts.
+func lastThoughts(text string) string {
+	text, _ = lastOf(text)
+	return text
+}

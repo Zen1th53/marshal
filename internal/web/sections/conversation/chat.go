@@ -106,7 +106,8 @@ func (a start) same(b start) bool {
 
 type question struct {
 	Question
-	card string
+	card  string
+	since time.Time
 }
 
 type turn struct {
@@ -134,11 +135,14 @@ type turn struct {
 	tries    int       // how often the message went out before
 	until    time.Time // a limit was reached, and is over then
 	again    bool      // the message goes out once more by itself
+	thinking bool      // the engine thinks now
+	real     string    // the model behind the engine's entry for its default
+	untimed  bool      // nobody told how long it took
 }
 
 type block struct {
 	id       string
-	kind     string // text, tool_use, note, progress, retry, added
+	kind     string // text, tool_use, note, progress, retry, added, thought
 	state    string
 	text     string
 	tool     string // what tells a tool apart
@@ -529,7 +533,7 @@ func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 	message := Message{Conversation: t.kept, Text: text, About: with.about, AboutName: with.name, Files: with.files, Engine: t.engine, Model: t.model, Effort: t.effort, Mode: allowed}
 	ctx, cancel := context.WithCancel(c.ctx)
 	now := time.Now()
-	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model,
+	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model, real: realModel(c.engineOf(t), t.model),
 		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with, tries: tries}
 	t.turns = append(t.turns, r)
 	if with.beside != nil {
@@ -606,6 +610,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			r.refused = false
 		}
 	}
+	r.think(event, c.number("part"))
 	switch event.Kind {
 	case TextPiece:
 		if event.Text == "" {
@@ -656,7 +661,10 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			r.settle(event.Question, c.number("part"))
 			return
 		}
-		t.asked = &question{Question: event.Question, card: c.number("ask")}
+		t.asked = &question{Question: event.Question, card: c.number("ask"), since: event.Question.At}
+		if t.asked.since.IsZero() {
+			t.asked.since = time.Now()
+		}
 		t.was = t.asked
 		c.noteAsked(t.asked)
 	case Answered:
@@ -701,6 +709,9 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			state = "interrupted"
 		}
 		c.finish(t, r, state)
+		if event.Stopped && event.EndedByMarshal {
+			r.cut, r.untimed = endedByMarshal, true
+		}
 	case ModeChanged:
 		if event.Mode != "" {
 			t.heard(r.engine, event.Mode)
@@ -851,8 +862,11 @@ func (r *turn) step(a Activity, id string, now time.Time) (fresh *block) {
 	return fresh
 }
 
+const endedByMarshal = "Marshal was closed before the reply was done"
+
 // finish needs mu.
 func (c *Chat) finish(t *talk, r *turn, state string) {
+	r.stopThinking()
 	r.dropProgress()
 	r.settleText()
 	for _, b := range r.blocks {
@@ -942,6 +956,9 @@ func answered(q Question, choice Choice) string { return oneLine(q.Text) + " · 
 // stands under that line, and the page shows it with the open question only.
 func lead(text string) string {
 	first, _, under := strings.Cut(text, "\n")
+	if words, known := wish(first); known {
+		return words
+	}
 	if under && strings.Contains(first, " wants to ") && strings.HasSuffix(first, ":") {
 		return strings.TrimSuffix(first, ":")
 	}
@@ -1035,6 +1052,10 @@ func (c *Chat) read(id string) (*talk, error) {
 	if err != nil {
 		return nil, err
 	}
+	var next GoesOn
+	if c.needs.GoesOn != nil {
+		next, _ = c.needs.GoesOn(id)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t := &talk{page: c.number("chat"), kept: id}
@@ -1051,6 +1072,7 @@ func (c *Chat) read(id string) (*talk, error) {
 			t.cutOff = k.ID
 		}
 	}
+	t.goOn(next)
 	c.takeLeft(t)
 	return t, nil
 }
@@ -1091,11 +1113,15 @@ func (c *Chat) keptTurn(k Turn) *turn {
 	r := &turn{id: c.number("turn"), kept: k.ID, prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
 		failure: k.Failure, signIn: k.SignIn, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
-		r.finished = k.Facts.Sent.Add(k.Facts.Duration)
+		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0
 	}
 	switch k.State {
 	case TurnStopped:
 		r.state, r.cut = "interrupted", "Stopped by you"
+		if k.CutOff || k.EndedByMarshal {
+			// What it took is not known: it ended with Marshal.
+			r.cut, r.untimed = endedByMarshal, true
+		}
 	case TurnRunning:
 		r.state, r.cut, r.live, r.finished = "interrupted", "Cut off before its end", true, time.Time{}
 	case TurnFailed:

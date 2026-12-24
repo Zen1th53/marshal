@@ -170,6 +170,9 @@ func (p *Page) Accounts(now time.Time) []any {
 		for i, s := range a.Spans {
 			row := fields{"label": s.label(), "percentLeft": s.left(), "source": a.Source, "drives": i == tight}
 			if s.Model != "" {
+				if strings.Contains(s.Name, s.Model) {
+					row["label"] = s.Name // it names the model itself
+				}
 				row["family"], row["otherModel"] = s.Model, true
 			}
 			if !s.Resets.IsZero() {
