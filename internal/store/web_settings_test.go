@@ -38,6 +38,9 @@ func TestWebSettingsEffectAndReceiptCommitTogether(t *testing.T) {
 	if err != nil || r.Status != "applied" || r.Revision != 1 {
 		t.Fatal(r, err)
 	}
+	if r.Result != "Saved. It applies from the next run." {
+		t.Fatalf("the answer does not say when the setting counts: %q", r.Result)
+	}
 	if _, err = st.ApplyWebSetting(t.Context(), i); err == nil {
 		t.Fatal("receipt replay reapplied effect")
 	}

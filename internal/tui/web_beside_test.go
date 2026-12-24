@@ -5,7 +5,9 @@ package tui
 import (
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -44,5 +46,25 @@ func TestWebOpensACardThatWaitsBeside(t *testing.T) {
 	}
 	if len(w.boardInbox()) != 1 {
 		t.Fatal("opening a card answered the other one")
+	}
+}
+
+// The page's frame carries the plain words, and the terminal's keeps its own.
+func TestWebFrameSpeaksPlainWords(t *testing.T) {
+	w, _ := boardWorkspace(t)
+	defer w.Close()
+	w.v2m.mu.Lock()
+	w.v2m.probe, w.v2m.at, w.v2m.running = v2Probe{Lead: "claude", Installed: map[string]bool{"claude": true}}, time.Now(), true
+	w.v2m.mu.Unlock()
+	w.RecordActivity("The owner started /marshal merge order-1 on the Web Board.")
+	has := func(b vm.Board, event, check string) (bool, bool) {
+		return slices.ContainsFunc(b.Activity, func(e vm.Event) bool { return e.Text == event }),
+			slices.ContainsFunc(b.Ready.Checks, func(c vm.Check) bool { return c.Label == check })
+	}
+	if event, check := has(w.boardV2(), "The owner started /marshal merge order-1 on the Web Board.", "Guarantee"); !event || !check {
+		t.Fatalf("the terminal's words changed: event %v, check %v", event, check)
+	}
+	if event, check := has(w.webBoardFrame(), "You started: merge order-1.", "Checking"); !event || !check {
+		t.Fatalf("the page has the terminal's words: event %v, check %v", event, check)
 	}
 }
