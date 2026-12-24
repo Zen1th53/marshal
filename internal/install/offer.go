@@ -31,7 +31,11 @@ type Check struct {
 	Name     string
 	Ready    bool
 	Sentence string  // what is missing; empty when Ready
-	Button   *Button // nil when Ready
+	Button   *Button // nil when Ready, or when no click helps
+	// Ways is set when the check can be made ready in more than one way, and one
+	// of them is enough: one check for each engine, every one with its own Button.
+	// Show these in place of the check itself. Button is then that of the first.
+	Ways []Check
 }
 
 // Update is the answer to "is there a newer Marshal".
@@ -107,21 +111,29 @@ func (h *Head) Version() Version {
 	return Version{Number: number, Commit: commit, Date: date}
 }
 
+// VersionLine returns the version of this build in one line for the user, with
+// the commit and the build date when the build set them.
+func (h *Head) VersionLine() string { return setup.Line(setup.Version()) }
+
 // FirstUse looks at what Marshal needs on this computer and in this folder. It
 // leaves nothing behind and can be called again after a click.
 func (h *Head) FirstUse(ctx context.Context, folder string) []Check {
 	checks := []setup.Check{setup.Git(), setup.Folder(folder)}
 	if h.engines != nil {
-		usable := false
+		var all []setup.Engine
 		for _, e := range h.engines(ctx) {
-			usable = usable || e.Usable
+			all = append(all, setup.Engine{Name: e.Name, Found: e.Found, Usable: e.Usable})
 		}
-		checks = append(checks, setup.Engine(usable))
+		checks = append(checks, setup.Engines(all))
 	}
-	out := make([]Check, len(checks))
+	return toChecks(checks)
+}
+
+func toChecks(checks []setup.Check) []Check {
+	var out []Check
 	for i, c := range checks {
-		out[i] = Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence}
-		if !c.Ready {
+		out = append(out, Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence, Ways: toChecks(c.Ways)})
+		if c.Label != "" {
 			out[i].Button = &Button{Label: c.Label, Web: c.Web, Step: Step(c.Step)}
 		}
 	}
