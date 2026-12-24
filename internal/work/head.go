@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/auto"
 	"github.com/Zen1th53/marshal/internal/work/check"
 	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/repository"
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
@@ -40,6 +41,10 @@ type Head struct {
 
 	runTests func(ctx context.Context, folder, command string, out io.Writer) int
 
+	askPull func(ctx context.Context, folder string) (number int, told bool)
+	pull    sync.Mutex // held while GitHub is asked
+	pulls   map[string]pullRequest
+
 	records sync.Mutex // held while a record is read and written back
 	folders sync.Mutex // held while git makes or removes a folder, or merges
 }
@@ -52,7 +57,8 @@ type Info struct {
 
 // New returns the head of this branch.
 func New() *Head {
-	return &Head{jobs: map[string]*job{}, taken: map[string]string{}, moved: make(chan struct{}), runTests: check.Run}
+	return &Head{jobs: map[string]*job{}, taken: map[string]string{}, moved: make(chan struct{}), runTests: check.Run,
+		askPull: repository.PullRequest, pulls: map[string]pullRequest{}}
 }
 
 // Describe returns this branch's address and its node files.
@@ -72,7 +78,9 @@ func (h *Head) Connect(n Needs) {
 }
 
 // Close stops every job, waits until their work is saved and their engines have
-// ended, and takes no new ones.
+// ended, and takes no new ones. For another project while Marshal runs, close this
+// head and Connect a New one; what was here is there again when its folder is opened
+// again. Jobs says before what would be stopped.
 func (h *Head) Close() {
 	h.closeChat()
 	h.mu.Lock()

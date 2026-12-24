@@ -180,7 +180,15 @@ func (h *Head) keepSteps(j *job) {
 		case TextPiece:
 			all = append(all, steps.Step{Kind: string(TextPiece), Text: e.Text})
 		case ActivityStep:
-			all = append(all, steps.Step{Kind: string(ActivityStep), ID: e.Activity.ID, Text: e.Activity.Title, State: string(e.Activity.State)})
+			a := e.Activity
+			all = append(all, steps.Step{Kind: string(ActivityStep), ID: a.ID, Text: a.Title, State: string(a.State),
+				Took: a.Took, Output: a.Output, Cut: a.Cut, Why: a.Why, Helper: a.Helper, Of: a.Of})
+		case ToDo, Helpers: // the last list stands for all
+			one := steps.Step{Kind: string(e.Kind), ID: "marshal-" + string(e.Kind)}
+			for _, s := range e.Steps {
+				one.List = append(one.List, steps.Line{Text: s.Title, State: string(s.State)})
+			}
+			all = append(all, one)
 		case Asked:
 			all = append(all, steps.Step{Kind: string(ActivityStep), ID: "asked-" + e.Question.ID, Text: "Asked you: " + oneLine(e.Question.Text, 300), State: string(ActivityDone)})
 		}
@@ -190,7 +198,9 @@ func (h *Head) keepSteps(j *job) {
 
 // Steps returns what a worker did and wrote so far, also after a restart of
 // Marshal. It is shortened: the pieces of a text are one, questions are activities
-// that nobody can answer any more, and of a very long run the start is left out.
+// that nobody can answer any more, and of a very long run the start is left out. Of
+// what the commands printed only the end is kept, and of long runs only that of the
+// last ones; Activity.Cut says so.
 func (h *Head) Steps(run string) ([]Event, error) {
 	if j := h.job(run); j != nil && j.what == "build" {
 		h.keepSteps(j)
@@ -213,7 +223,12 @@ func (h *Head) Steps(run string) ([]Event, error) {
 		case steps.Cut:
 			e = Event{Kind: ActivityStep, Job: run, Activity: Activity{ID: "marshal-cut", Title: "The steps before this were left out", State: ActivityDone}}
 		case string(ActivityStep):
-			e = Event{Kind: ActivityStep, Job: run, Activity: Activity{ID: s.ID, Title: s.Text, State: ActivityState(s.State)}}
+			e = Event{Kind: ActivityStep, Job: run, Activity: Activity{ID: s.ID, Title: s.Text, State: ActivityState(s.State),
+				Took: s.Took, Output: s.Output, Cut: s.Cut, Why: s.Why, Helper: s.Helper, Of: s.Of}}
+		case string(ToDo), string(Helpers):
+			for _, line := range s.List {
+				e.Steps = append(e.Steps, Step{Title: line.Text, State: ActivityState(line.State)})
+			}
 		}
 		events = append(events, e)
 	}

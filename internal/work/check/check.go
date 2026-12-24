@@ -10,41 +10,57 @@ import (
 
 // Guess is the usual command for the tests of the project in a folder, or empty.
 func Guess(folder string) string {
-	there := func(name string) bool { _, err := os.Stat(filepath.Join(folder, name)); return err == nil }
-	if data, err := os.ReadFile(filepath.Join(folder, "package.json")); err == nil {
-		var p struct{ Scripts map[string]string }
-		// npm writes a script that only says that there are no tests.
-		if json.Unmarshal(data, &p) == nil && p.Scripts["test"] != "" && !strings.Contains(p.Scripts["test"], "no test specified") {
-			switch {
-			case there("pnpm-lock.yaml"):
-				return "pnpm test"
-			case there("yarn.lock"):
-				return "yarn test"
-			case there("bun.lock"), there("bun.lockb"):
-				return "bun run test"
-			}
-			return "npm test"
-		}
-	}
-	switch {
-	case there("go.mod"):
-		return "go test ./..."
-	case there("Cargo.toml"):
-		return "cargo test"
-	case there("pytest.ini"), there("conftest.py"), there("tests/conftest.py"):
-		return "python3 -m pytest"
-	case there("mvnw"):
-		return "./mvnw test"
-	case there("gradlew"):
-		return "./gradlew test"
-	}
-	if data, err := os.ReadFile(filepath.Join(folder, "pyproject.toml")); err == nil && strings.Contains(string(data), "[tool.pytest") {
-		return "python3 -m pytest"
-	}
-	if data, err := os.ReadFile(filepath.Join(folder, "Makefile")); err == nil && target.Match(data) {
-		return "make test"
+	if all := Found(folder); len(all) > 0 {
+		return all[0]
 	}
 	return ""
+}
+
+// Found are the usual commands for the tests of everything that is found in a folder,
+// the likeliest first.
+func Found(folder string) (all []string) {
+	there := func(name string) bool { _, err := os.Stat(filepath.Join(folder, name)); return err == nil }
+	has := func(name string, what func(data []byte) bool) bool {
+		data, err := os.ReadFile(filepath.Join(folder, name))
+		return err == nil && what(data)
+	}
+	if has("package.json", scripted) {
+		switch {
+		case there("pnpm-lock.yaml"):
+			all = append(all, "pnpm test")
+		case there("yarn.lock"):
+			all = append(all, "yarn test")
+		case there("bun.lock"), there("bun.lockb"):
+			all = append(all, "bun run test")
+		default:
+			all = append(all, "npm test")
+		}
+	}
+	pytest := there("pytest.ini") || there("conftest.py") || there("tests/conftest.py")
+	for _, one := range []struct {
+		is      bool
+		command string
+	}{
+		{there("go.mod"), "go test ./..."},
+		{there("Cargo.toml"), "cargo test"},
+		{pytest, "python3 -m pytest"},
+		{there("mvnw"), "./mvnw test"},
+		{there("gradlew"), "./gradlew test"},
+		{!pytest && has("pyproject.toml", func(data []byte) bool { return strings.Contains(string(data), "[tool.pytest") }), "python3 -m pytest"},
+		{has("Makefile", target.Match), "make test"},
+	} {
+		if one.is {
+			all = append(all, one.command)
+		}
+	}
+	return all
+}
+
+// scripted reports whether a package.json has a script for tests. npm writes one that
+// only says that there are none.
+func scripted(data []byte) bool {
+	var p struct{ Scripts map[string]string }
+	return json.Unmarshal(data, &p) == nil && p.Scripts["test"] != "" && !strings.Contains(p.Scripts["test"], "no test specified")
 }
 
 var (

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/steps"
 )
 
 // patience is how long an engine may take to end its reply after a stop, and how
@@ -33,13 +34,16 @@ type job struct {
 	grown   chan struct{} // closed and replaced when events or ended change
 	session Session       // nil when none is open
 
-	waits  string     // why it has not started yet
-	asked  []Question // what the engine waits for
-	heard  time.Time  // the last sign of life
-	silent bool
-	mode   Mode   // the permission mode that its session was in last
-	over   string // why Marshal itself ended it
-	then   func() // what follows once it has ended
+	waits   string     // why it has not started yet
+	asked   []Question // what the engine waits for
+	heard   time.Time  // the last sign of life
+	silent  bool
+	helpers []Activity // those that the engine gave work to
+	printed int        // how much Output its events have, in bytes
+
+	mode Mode   // the permission mode that its session was in last
+	over string // why Marshal itself ended it
+	then func() // what follows once it has ended
 	mailbox
 }
 
@@ -142,13 +146,48 @@ func (j *job) add(e Event, last bool) {
 		return // nothing comes after the last event
 	}
 	e.Job = j.id
+	if e.Kind == ActivityStep && e.Activity.Output != "" {
+		var cut bool
+		e.Activity.Output, cut = steps.Ending(e.Activity.Output, mostOutput)
+		e.Activity.Cut = e.Activity.Cut || cut
+		j.printed += len(e.Activity.Output)
+	}
 	j.events = append(j.events, e)
+	if j.printed > mostPrinted {
+		j.events, j.printed = thinned(j.events, mostPrinted/2)
+	}
 	j.ended = last
 	if last {
 		close(j.done)
 	}
 	close(j.grown)
 	j.grown = make(chan struct{})
+}
+
+// What the events of one job keep at most of what its commands printed, in bytes:
+// of one command, and of all. They stay as long as this Marshal runs.
+const (
+	mostOutput  = 64 << 10
+	mostPrinted = 4 << 20
+)
+
+// thinned leaves out the output of the oldest commands, until the rest is at most
+// most bytes. The list is a new one, because a reader may be at the old one.
+func thinned(events []Event, most int) (all []Event, left int) {
+	all = slices.Clone(events)
+	full := false
+	for i := len(all) - 1; i >= 0; i-- {
+		a := &all[i].Activity
+		if a.Output == "" {
+			continue
+		}
+		if full = full || left+len(a.Output) > most; full {
+			a.Output, a.Cut = "", true
+			continue
+		}
+		left += len(a.Output)
+	}
+	return all, left
 }
 
 func (j *job) step(id, title string, state ActivityState) {
@@ -368,7 +407,7 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 		last := Event{Kind: Failed, Text: err.Error()}
 		var failure *Failure
 		if errors.As(err, &failure) {
-			last.Button = failure.Button
+			last.Button, last.Limit = failure.Button, limitOf(failure.Limit, choice.Engine)
 		}
 		return "", last
 	}
@@ -390,6 +429,7 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 	var sum Facts
 	for {
 		last, cutOff := h.reply(ctx, j, s, m, &text, stopped)
+		last.Limit = limitOf(last.Limit, choice.Engine)
 		sum.TokensIn += last.Facts.TokensIn
 		sum.TokensOut += last.Facts.TokensOut
 		sum.Duration += last.Facts.Duration
@@ -410,6 +450,16 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 		}
 		m = Message{Text: words}
 	}
+}
+
+// limitOf is a limit with the name of the engine that it is of.
+func limitOf(l *Limit, engine string) *Limit {
+	if l == nil || l.Engine != "" {
+		return l
+	}
+	named := *l
+	named.Engine = engine
+	return &named
 }
 
 // reply sends one message and passes the reply on. It returns its last event, and
@@ -461,8 +511,29 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 				}
 			}
 			j.tell(e)
+			if e.Kind == ActivityStep && e.Activity.Helper {
+				j.help(e.Activity)
+			}
 		}
 	}
+}
+
+// help notes a helper of the engine, or a new state of one, and tells the list.
+func (j *job) help(a Activity) {
+	j.mu.Lock()
+	at := slices.IndexFunc(j.helpers, func(old Activity) bool { return old.ID == a.ID })
+	if at < 0 {
+		at = len(j.helpers)
+		j.helpers = append(j.helpers, a)
+	}
+	a.Title = cmp.Or(a.Title, j.helpers[at].Title)
+	j.helpers[at] = a
+	var all []Step
+	for _, one := range j.helpers {
+		all = append(all, Step{Title: one.Title, State: one.State})
+	}
+	j.mu.Unlock()
+	j.tell(Event{Kind: Helpers, Steps: all})
 }
 
 // hear notes a sign of life.

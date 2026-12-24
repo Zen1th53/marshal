@@ -62,8 +62,8 @@ func (h *Head) Bring(ctx context.Context, branch string) (Run, error) {
 	now := time.Now()
 	k := kept{
 		Run: Run{ID: newID(), Task: Task{Title: cmp.Or(list[at].Title, branch)}, State: RunFinished, Started: now, Ended: now,
-			Branch: branch, Into: place.Branch, Brought: true},
-		Top: place.Top, Sub: place.Sub, Base: base,
+			Branch: branch, Into: place.Branch, Brought: true, Base: base},
+		Top: place.Top, Sub: place.Sub,
 	}
 	h.measure(ctx, &k)
 	return k.Run, h.save(k)

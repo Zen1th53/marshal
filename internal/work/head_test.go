@@ -57,7 +57,7 @@ func (p *played) engine() Engine {
 					os.WriteFile(filepath.Join(ps.folder, "hello.txt"), []byte("spoiled"), 0o600)
 					text("- Finding: low | `hello.txt:1` | no greeting for the evening")
 				default:
-					out <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Write?", Choices: []Choice{{"y", "Yes"}, {"n", "No"}}}}
+					out <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Write?", Choices: []Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
 					<-ps.click
 					p.write(ps.folder)
 					text("secret talk")
