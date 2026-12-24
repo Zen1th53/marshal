@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,7 +41,7 @@ func newBrowser(t *testing.T) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.run(string(dom))
+	b.program(string(dom))
 	// What a script loads later on does not come here.
 	b.run("globalThis.bring = () => new Promise(() => {})")
 	return b
@@ -50,19 +51,40 @@ func newBrowser(t *testing.T) *browser {
 func (b *browser) script(names ...string) {
 	b.t.Helper()
 	for _, name := range names {
-		b.run(b.build(b.files["/"+name], api.FormatDefault, false))
+		b.program(b.build(b.files["/"+name], api.FormatDefault, false))
 	}
 }
 
 // module puts what a page module exports under a name.
 func (b *browser) module(as, name string) {
 	b.t.Helper()
-	b.run(b.build("import * as m from '/"+name+"'; globalThis."+as+" = m;", api.FormatIIFE, true))
+	b.program(b.build("import * as m from '/"+name+"'; globalThis."+as+" = m;", api.FormatIIFE, true))
+}
+
+// The scripts of the page are the same in every test, so each is built and read once.
+var built, read sync.Map
+
+func once[T any](of *sync.Map, key any, make func() T) T {
+	one, _ := of.LoadOrStore(key, sync.OnceValue(make))
+	return one.(func() T)()
 }
 
 func (b *browser) build(text string, format api.Format, bundle bool) string {
 	b.t.Helper()
-	out := api.Build(api.BuildOptions{
+	type script struct {
+		text   string
+		format api.Format
+		bundle bool
+	}
+	out := once(&built, script{text, format, bundle}, func() api.BuildResult { return b.buildNow(text, format, bundle) })
+	if len(out.Errors) > 0 {
+		b.t.Fatalf("%v", out.Errors)
+	}
+	return strings.ReplaceAll(string(out.OutputFiles[0].Contents), "import(", "bring(")
+}
+
+func (b *browser) buildNow(text string, format api.Format, bundle bool) api.BuildResult {
+	return api.Build(api.BuildOptions{
 		Stdin: &api.StdinOptions{Contents: text, Loader: api.LoaderJS}, Bundle: bundle, Format: format, Target: api.ES2016,
 		Plugins: []api.Plugin{{Name: "page", Setup: func(p api.PluginBuild) {
 			p.OnResolve(api.OnResolveOptions{Filter: `\.js$`}, func(a api.OnResolveArgs) (api.OnResolveResult, error) {
@@ -74,18 +96,36 @@ func (b *browser) build(text string, format api.Format, bundle bool) string {
 			})
 		}}},
 	})
-	if len(out.Errors) > 0 {
-		b.t.Fatalf("%v", out.Errors)
+}
+
+// program runs a script that other tests run as well.
+func (b *browser) program(text string) {
+	b.t.Helper()
+	type parsed struct {
+		program *goja.Program
+		err     error
 	}
-	return strings.ReplaceAll(string(out.OutputFiles[0].Contents), "import(", "bring(")
+	one := once(&read, text, func() parsed { p, err := goja.Compile("", text, false); return parsed{p, err} })
+	if one.err != nil {
+		b.t.Fatalf("a script broke: %v", one.err)
+	}
+	b.carryOut(func() (goja.Value, error) { return b.js.RunProgram(one.program) })
 }
 
 func (b *browser) run(text string) goja.Value {
 	b.t.Helper()
-	// A script that never ends is a fault too.
-	end := time.AfterFunc(20*time.Second, func() { b.js.Interrupt("a script does not end") })
-	defer end.Stop()
-	v, err := b.js.RunString(text)
+	return b.carryOut(func() (goja.Value, error) { return b.js.RunString(text) })
+}
+
+func (b *browser) carryOut(script func() (goja.Value, error)) goja.Value {
+	b.t.Helper()
+	// A script that never ends is a fault too. How long one takes depends on the computer,
+	// so it is broken off, and named, only shortly before the whole run is.
+	if last, has := b.t.Deadline(); has {
+		end := time.AfterFunc(time.Until(last)*9/10, func() { b.js.Interrupt("a script does not end") })
+		defer end.Stop()
+	}
+	v, err := script()
 	if err != nil {
 		b.t.Fatalf("a script broke: %v", err)
 	}

@@ -34,7 +34,7 @@ func (b *browser) whole(p *page) (feed func()) {
 			panic(b.js.NewGoError(errors.New("there is no script " + name)))
 		}
 		if modules[name] == nil {
-			b.run(b.build("import * as m from '/"+name+"'; globalThis.loaded = m;", api.FormatIIFE, true))
+			b.program(b.build("import * as m from '/"+name+"'; globalThis.loaded = m;", api.FormatIIFE, true))
 			modules[name] = b.js.Get("loaded")
 		}
 		return modules[name]
