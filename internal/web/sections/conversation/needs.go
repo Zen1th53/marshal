@@ -54,6 +54,11 @@ type Needs struct {
 	// News are more such sentences, while the window is open, until ctx ends. One
 	// that stands there already is not shown twice. Nil: none come.
 	News func(ctx context.Context) <-chan string
+	// ModesMoved tells, until ctx ends, when an engine has put a conversation into
+	// another of its permission modes while no reply ran. The next message then goes
+	// out with that one, unless the user has picked one. Nil: it is not known here,
+	// and the next message sets the old mode again.
+	ModesMoved func(ctx context.Context) <-chan ModeMoved
 	// Waiting are the conversations of this project in which a question waits, in
 	// whatever window it was asked. It is asked every five seconds and answers at
 	// once. Nil: only questions of replies that this window follows are told.
@@ -93,6 +98,13 @@ type Needs struct {
 	// this folder, the newest first, with a sentence for each thing that is missing.
 	// It is asked only on a press and can take a while. Nil: it is not offered.
 	Elsewhere func(ctx context.Context) (talks []Talk, notes []string, err error)
+}
+
+// ModeMoved is one move of an engine to another permission mode between replies.
+type ModeMoved struct {
+	Conversation string
+	Turn         string // the ID of its last turn, which has ended; may be empty
+	Mode         string // the ID of the mode
 }
 
 // Copied is a conversation made from another one. After going back, Text and Files
@@ -188,6 +200,15 @@ const (
 	// Added tells that the user added words to the running reply, here or in another
 	// window: Added.
 	Added EventKind = "added"
+	// StepsTold is the engine's own list of what there is to do: Steps, the whole list
+	// each time. An empty one takes it away.
+	StepsTold EventKind = "steps"
+	// TriesAgain says that the engine tries something again by itself: why, in Text. It
+	// stands until something else of the reply comes, or another such line.
+	TriesAgain EventKind = "retry"
+	// CommandQuiet says that a running command has printed nothing for a while: Quiet.
+	// It stands with that command until something new comes of it.
+	CommandQuiet EventKind = "quiet"
 )
 
 // Event is one event of a reply.
@@ -207,6 +228,35 @@ type Event struct {
 	// reached: then it is over. The message goes out again after it by itself.
 	Until time.Time
 	Added *AddedWords
+	Turn  string // the ID that the reply is kept under, as in Turn.ID; may be empty
+	Steps []Step
+	Quiet Quiet
+	// SignIn comes with Failed and FailedWithButton when a sign-in helps.
+	SignIn *SignIn
+}
+
+// SignIn says where a sign-in helps. One press starts it when Needs.SignIn of the
+// team is set; otherwise, and when it did not work, the Button is shown.
+type SignIn struct {
+	Engine  string
+	Account string // empty is the engine's usual one
+}
+
+// StepWaiting is the state of a Step that has not begun. The others are
+// ActivityStarted and ActivityDone.
+const StepWaiting = "waiting"
+
+// Step is one line of the engine's own list of what there is to do.
+type Step struct {
+	Text  string
+	State string
+}
+
+// Quiet is a command that runs and has printed nothing for some time.
+type Quiet struct {
+	Activity string // Activity.ID
+	Title    string
+	For      time.Duration
 }
 
 // AddedWords is what the user added to a running reply.
@@ -248,6 +298,7 @@ type Activity struct {
 type Question struct {
 	ID      string
 	Text    string
+	Reason  string // why the engine asks, in its own words; mostly empty
 	Choices []Choice
 	Answer  string // in a kept turn: the ID of the pressed choice
 	Words   string // in a kept turn: what the user wrote with it
@@ -312,8 +363,10 @@ type Turn struct {
 	Mode    string // the permission mode at the end of the reply; empty is the engine's own start mode
 	Reply   []Part
 	State   string
-	Failure string // one plain sentence
-	Button  Button // helps against the failure
+	Failure string  // one plain sentence
+	Button  Button  // helps against the failure
+	SignIn  *SignIn // as in Event
+	Steps   []Step  // as they were told last
 	Facts   Facts
 	CutOff  bool // Marshal closed before the reply came, and nobody has decided about it yet
 }
@@ -328,7 +381,7 @@ type Part struct {
 }
 
 // Engine is one engine in the model window. The page draws "claude", "codex",
-// "agy" and "opencode" with their own names.
+// "antigravity" (also as "agy") and "opencode" with their own names.
 type Engine struct {
 	ID     string
 	Model  string // the model it uses when none is chosen, when known

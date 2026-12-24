@@ -153,6 +153,8 @@
 }
 .console-thread .ct-open:hover { background: var(--hover); }
 @media (pointer: coarse), (max-width: 640px) { .console-thread .ct-open { min-height: 44px; } }
+.console-thread .ct-signin { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.console-thread .ct-signin [hidden] { display: none; }
 .console-thread .ct-after {
   display: flex;
   align-items: center;
@@ -243,6 +245,15 @@
   color: var(--ct-muted);
   white-space: pre-wrap;
 }
+/* What the engine wants to do: one line for each step, the one under way in full colour. */
+.console-thread .ct-plan-list { margin: 2px 0 10px; padding: 0; list-style: none; font: 14px/1.6 var(--sans); color: var(--ct-muted); }
+.console-thread .ct-plan-list[hidden] { display: none; }
+.console-thread .ct-plan-list li { display: flex; gap: 9px; }
+.console-thread .ct-plan-mark { flex: none; width: 16px; text-align: center; }
+.console-thread .ct-plan-started { color: var(--ct-text); font-weight: 500; }
+.console-thread .ct-plan-started .ct-plan-mark { color: var(--ct-accent); }
+.console-thread .ct-plan-done .ct-plan-mark { color: var(--ok); }
+.console-thread .ct-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .console-thread .ct-notice { color: var(--warn); }
 .console-thread .ct-jump {
   align-self: center;

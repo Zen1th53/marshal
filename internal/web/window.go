@@ -37,6 +37,10 @@ type (
 	Copied     = sections.Copied
 	Talk       = sections.Talk
 	AddedWords = sections.AddedWords
+	SignIn     = sections.SignIn
+	Step       = sections.Step
+	Quiet      = sections.Quiet
+	ModeMoved  = sections.ModeMoved
 )
 
 // The kinds of events.
@@ -56,6 +60,9 @@ const (
 	ModeChanged      = sections.ModeChanged
 	CommandsTold     = sections.CommandsTold
 	Added            = sections.Added
+	StepsTold        = sections.StepsTold
+	TriesAgain       = sections.TriesAgain
+	CommandQuiet     = sections.CommandQuiet
 )
 
 // The states of an Activity and of a kept Turn.
@@ -63,6 +70,7 @@ const (
 	ActivityStarted = sections.ActivityStarted
 	ActivityDone    = sections.ActivityDone
 	ActivityFailed  = sections.ActivityFailed
+	StepWaiting     = sections.StepWaiting
 
 	TurnRunning  = sections.TurnRunning
 	TurnFinished = sections.TurnFinished

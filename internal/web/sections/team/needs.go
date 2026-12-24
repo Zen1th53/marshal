@@ -17,6 +17,9 @@ type Needs struct {
 	// SignIn carries out one of the Ways of an engine and returns when the user is
 	// signed in, or with why not. The end of ctx gives it up.
 	SignIn func(ctx context.Context, engine, way string) error
+	// SignInTo is SignIn for one account, from a reply that failed for want of it; an
+	// empty account is the engine's usual one. Nil: such a reply only has its Button.
+	SignInTo func(ctx context.Context, engine, account string) error
 	// Skills are what the engines can load by themselves in this project. It reads
 	// the disk and is asked only for a press.
 	Skills func() []Skill
@@ -43,7 +46,7 @@ const (
 
 // Engine is how one engine stands on this computer.
 type Engine struct {
-	ID        string // "claude", "codex", "agy"
+	ID        string // "claude", "codex", "antigravity" (also as "agy")
 	Installed Known
 	SignedIn  Known
 	Version   string    // of its program

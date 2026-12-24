@@ -15,7 +15,7 @@ type Needs struct {
 
 // Account is what one account of an engine has left.
 type Account struct {
-	Engine string // "claude", "codex", "agy"
+	Engine string // "claude", "codex", "antigravity" (also as "agy")
 	Name   string // tells several accounts apart: a name, or a half hidden address like "abc…@example.org"
 	Plan   string
 	InUse  bool      // new work goes out with this account

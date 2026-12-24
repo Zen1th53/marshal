@@ -1054,6 +1054,7 @@
       createConsoleThread.readOutput = (block, turn) =>
         readConsoleToolOutput(evGet, frame?.conversation?.id, block, turn);
       createConsoleThread.now = boardNow;
+      createConsoleThread.signIn = f.act ? function (button, action, fields) { return pressPlace(button, "team", action, fields); } : null;
       // What went wrong is written into the report. Nothing is sent by this.
       createConsoleThread.report = frame?.places?.install?.can?.report ? function (why) { goSection("report", "The reply ended early: " + why); } : null;
       conversation = mountConsoleConversation($("console-thread"), dock, {
@@ -1883,7 +1884,7 @@
   // ---- end Memory --------------------------------------------------------------
 
   // ---- Settings ------------------------------------------------------------------
-  var PROVIDER_NAMES = { codex: "Codex", claude: "Claude", agy: "Antigravity (agy)", antigravity: "Antigravity", opencode: "OpenCode" };
+  var PROVIDER_NAMES = { codex: "Codex", claude: "Claude", agy: "Antigravity", antigravity: "Antigravity", opencode: "OpenCode" };
   function providerSetting(p, kind) {
     var name = PROVIDER_NAMES[p];
     if (kind === "enabled") return { g: "providers", label: "Use " + name, help: "Whether Marshal gives new work to " + name + ". Running workers finish first.", opts: { on: ["On", "Marshal may give work to " + name + "."], off: ["Off", "No new work goes to " + name + "."] } };
@@ -1892,12 +1893,12 @@
   var ADAPTER_UPDATES = { registry: ["Follow the ACP registry"], tested: ["Stay on the version tested with this Marshal"] };
   var SETTING_META = {
     "review-provider": { g: "review", label: "Review provider", help: "Which provider reviews task hand-ins. Changes apply to the next review.",
-      opts: { any: ["Any provider", "Use a strong model on an enabled, signed-in provider with room."], codex: ["Codex"], claude: ["Claude"], opencode: ["OpenCode", "Use a strong model offered by the connected provider."], agy: ["Antigravity (agy)", "Use a strong Gemini or Claude model."] } },
+      opts: { any: ["Any provider", "Use a strong model on an enabled, signed-in provider with room."], codex: ["Codex"], claude: ["Claude"], opencode: ["OpenCode", "Use a strong model offered by the connected provider."], agy: ["Antigravity", "Use a strong Gemini or Claude model."], antigravity: ["Antigravity", "Use a strong Gemini or Claude model."] } },
     "control": { g: "mode", label: "Control", help: "How Marshal controls the work of a run.", opts: { free: ["Free"], strict: ["Strict"] } },
     "acceptance-mode": { g: "mode", label: "Who accepts finished work", help: "Who signs off a finished task before it counts as done.",
       opts: { marshal: ["Marshal", "Marshal accepts finished tasks."], "marshal-then-user": ["Marshal, then you", "Marshal accepts, then you confirm."], user: ["You", "You accept every task."] } },
     "final-provider": { g: "review", label: "Final verifier", help: "Which provider family makes the last independent check.",
-      opts: { any: ["Any provider", "Prefers a family other than the one that wrote the code."], codex: ["Codex", "Always verify with Codex."], claude: ["Claude", "Always verify with Claude."], opencode: ["OpenCode", "Always verify with OpenCode."], agy: ["Antigravity (agy)", "Always verify with Antigravity."] } },
+      opts: { any: ["Any provider", "Prefers a family other than the one that wrote the code."], codex: ["Codex", "Always verify with Codex."], claude: ["Claude", "Always verify with Claude."], opencode: ["OpenCode", "Always verify with OpenCode."], agy: ["Antigravity", "Always verify with Antigravity."], antigravity: ["Antigravity", "Always verify with Antigravity."] } },
     "cross-review": { g: "review", label: "Cross-review", help: "Another model reviews each hand-in. Architecture verdicts stay required either way.",
       opts: { required: ["Required", "Every hand-in is reviewed."], off: ["Off", "Hand-ins are not cross-reviewed; the omission is recorded."] } },
     "design-review": { g: "review", label: "Design review", help: "An independent critique of the draft plan before it is approved.",
@@ -1925,7 +1926,7 @@
     "manual-build-minutes": { g: "advanced", label: "Manual build timeout" },
     "verification-timeout-seconds": { g: "advanced", label: "Verification time limit", help: "How long repository verification may run.", zero: "Unlimited" }
   };
-  ["codex", "claude", "agy", "opencode"].forEach(function (p) {
+  ["codex", "claude", "agy", "antigravity", "opencode"].forEach(function (p) {
     SETTING_META[p + "-enabled"] = providerSetting(p, "enabled");
     SETTING_META[p + "-limit"] = providerSetting(p, "limit");
     // The model and its effort are one choice: one row, two fields, saved together or not at all.
@@ -1946,7 +1947,7 @@
   function mergeChoiceRows(rows) {
     var pairs = {}, out = [];
     rows.forEach(function (row) {
-      var w = /^(codex|claude|agy|opencode)-worker-(model|effort)$/.exec(row.key);
+      var w = /^(codex|claude|agy|antigravity|opencode)-worker-(model|effort)$/.exec(row.key);
       var id = w ? w[1] + "-worker-choice" : (row.key === "marshal-model" || row.key === "marshal-effort") ? "marshal-choice" : "";
       if (!id) { out.push(row); return; }
       var p = pairs[id];
