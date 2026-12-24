@@ -27,7 +27,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
 
   let map, frame = null, state = {}, offline = false, visible = false, disposed = false;
   let snapshot = null, count = 0, phase = "loading", read = -1, sequence = 0, refreshing = false;
-  let project, navKey = null, renderKey = null, pending = null, returnFocus = null, offered = "";
+  let project, navKey = null, renderKey = null, told = "", pending = null, returnFocus = null, offered = "";
 
   const press = (button, action, fields) => controller.press(button, action, fields).then(d => {
     // The map on screen is not the one that Marshal has: show the new one first.
@@ -119,13 +119,19 @@ export function mountConsoleArchitecture(slots, component, controller) {
       looks: state.can || {}, refreshing, canAsk: !offline && !!state.can?.point && !!snapshot, compare: null, review: null, desk: null,
       accept: snapshot ? {revision: snapshot.revision, accepted: !!snapshot.accepted, pending: state.busy === "accept", blocked: false, reason: ""} : null
     };
-    const key = JSON.stringify([count, live, offline]);
-    if (key === renderKey) return;
+    // How far a drawing or a reading is stands over the map. The map itself is
+    // not drawn anew for it, so that a frame can be drawn on it meanwhile.
+    const still = {...live, job: job?.state, index: null}, key = JSON.stringify([count, snapshot ? still : live, offline]), news = JSON.stringify([job, live.index]);
+    if (key === renderKey) {
+      if (news !== told) { told = news; map.tell(live); }
+      return;
+    }
     renderKey = key;
+    told = news;
     let shown = snapshot;
     if (snapshot?.conform) {
       const c = snapshot.conform, some = (n, one, many) => n + " " + (n === 1 ? one : many);
-      shown = {...snapshot, notice: "Compared with the code: " + [some(c.matches, "connection is", "connections are") + " as drawn", c.differences ? some(c.differences, "difference", "differences") : "no difference", c.unknown && some(c.unknown, "place", "places") + " could not be checked"].filter(Boolean).join(", ") + "."};
+      shown = {...snapshot, notice: "Compared with the code: " + [c.differences ? some(c.differences, "difference", "differences") : c.matches ? "it is as drawn" : "no difference was found", c.unknown && some(c.unknown, "place", "places") + " could not be checked"].filter(Boolean).join(", ") + "."};
     }
     // While something runs that asks for the whole place, an old map stays.
     map.update({settingsActions: {projectId: project, capabilities: []}, architecture: snapshot ? {accepted: !!snapshot.accepted, revision: snapshot.revision} : null}, shown, live);

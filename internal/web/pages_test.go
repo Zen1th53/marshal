@@ -117,6 +117,8 @@ func TestWorkPage(t *testing.T) {
 	b.section("reviews", "console-tasks.js")
 	b.run(`show({work})`)
 	b.says(`slot.textContent`, "Not reviewed", "Button")
+	b.run(`view.offline = false; page.update({places: {work}, settings: {engines: {claude: {}, codex: {}}}, marshal: {provider: "claude"}}, view); slot.querySelector('[data-id="codex"]').click(); press(slot, "Review")`)
+	b.last(`"review"`, `"id":"r1"`, `"engine":"codex"`)
 	b.calm()
 }
 
@@ -175,8 +177,9 @@ func TestReportPage(t *testing.T) {
 	b.calm()
 }
 
-// pressMap draws the map that Marshal gives and presses what stands on it.
-func pressMap(t *testing.T, m fields) {
+// mountMap draws the map m as the frame board tells it.
+func mountMap(t *testing.T, m, board fields) *browser {
+	t.Helper()
 	b := newBrowser(t)
 	b.module("component", "console-architecture.js")
 	b.module("adapter", "console-architecture-adapter.js")
@@ -187,12 +190,27 @@ func pressMap(t *testing.T, m fields) {
 	b.run(`globalThis.snapshot = ` + string(data) + `; globalThis.code = 204; globalThis.sent = []; globalThis.asked = []; globalThis.reply = {status: "done"}; globalThis.gone = [];
 	  globalThis.nav = document.createElement("div"); globalThis.slot = document.createElement("div"); document.body.append(nav, slot);
 	  globalThis.found = {};
-	  globalThis.map = adapter.mountConsoleArchitecture({nav, map: slot}, component, {feedback: (kind, text) => gone.push(text), open: {chat: () => gone.push("chat"), architecture() {}},
+	  globalThis.outside = {feedback: (kind, text) => gone.push(text), open: {chat: () => gone.push("chat"), architecture() {}},
 	    get: async path => { asked.push(path); return path === "/api/architecture" ? {ok: code === 200, code, d: code === 200 ? snapshot : {}} : {ok: true, code: 200, d: found}; },
-	    press: async (b, action, fields) => { sent.push(JSON.stringify([action, fields || {}])); return reply; }});
+	    press: async (b, action, fields) => { sent.push(JSON.stringify([action, fields || {}])); return reply; }};
+	  globalThis.map = adapter.mountConsoleArchitecture({nav, map: slot}, component, outside);
 	  globalThis.version = 0;
 	  globalThis.show = (place, again = true) => map.update({settingsActions: {projectId: "/p"}, places: {map: place && {version: again ? ++version : version, trouble: "", busy: "", indexed: true, can: {}, ...place}}}, {current: "architecture"});
 	  globalThis.all = {index: true, create: true, accept: true, point: true, conform: true, find: true, uses: true, search: true, related: true, overview: true, lines: true};
+`)
+	place, err := json.Marshal(at(board, "places.map"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.run(`code = 200; version = 100; show(` + string(place) + `)`)
+	return b
+}
+
+// pressMap presses what stands on the map that Marshal gives.
+func pressMap(t *testing.T, m fields) {
+	b := mountMap(t, m, fields{})
+	b.run(`map.dispose(); slot.replaceChildren(); code = 204;
+	  globalThis.map = adapter.mountConsoleArchitecture({nav, map: slot}, component, outside);
 	  show(null)`)
 	b.says(`slot.textContent`, "No architecture here yet")
 	b.run(`show({ready: true, state: "none", indexed: false, can: all, index: {text: "Reading the code", done: 3, total: 9}})`)
@@ -248,9 +266,12 @@ func pressMap(t *testing.T, m fields) {
 	b.says(`asked.at(-1)`, "what=lines", "from=3")
 	b.says(`slot.textContent`, "func Buy() {}")
 	b.run(`snapshot = {...snapshot, accepted: true, proposal: undefined, revisions: [{number: 1, made: "2026-01-02T09:00:00Z", why: "The first map", accepted: true, parts: 2, lines: 1}],
-	  conform: {matches: 4, differences: 1, unknown: 0}, findings: {price: [{id: "d1", title: "Its file is gone.", severity: "warning", status: "open", evidence: "price.go"}]}}; show(there)`)
-	b.says(`slot.textContent`, "Revision 1 is accepted", "4 connections are as drawn, 1 difference")
-	b.run(`press(slot, "Earlier revisions")`)
+	  conform: {matches: false, differences: 1, unknown: 2}, findings: {price: [{id: "d1", title: "Its file is gone.", severity: "warning", status: "open", evidence: "price.go"}]}}; show(there)`)
+	b.says(`slot.textContent`, "Revision 1 is accepted", "Compared with the code: 1 difference, 2 places could not be checked.")
+	// Progress is told over the map, and the drawing under it stays as it is.
+	b.run(`there.drawing = {state: "running", progress: "Naming the parts", steps: []}; show(there); globalThis.canvas = slot.querySelector(".ca-canvas"); show({...there, drawing: {...there.drawing, progress: "Drawing the lines"}}, false)`)
+	b.says(`slot.textContent + (canvas === slot.querySelector(".ca-canvas"))`, "Drawing the lines", "true")
+	b.run(`there.drawing = null; show(there); press(slot, "Earlier revisions")`)
 	b.says(`slot.textContent`, "The first map")
 	b.run(`press(slot, "Compare with the code")`)
 	b.last(`"conform"`)

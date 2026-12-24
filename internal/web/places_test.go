@@ -353,6 +353,12 @@ func TestMap(t *testing.T) {
 			accepted = true
 			return nil
 		},
+		Index: func(context.Context) <-chan web.IndexLine {
+			out := make(chan web.IndexLine, 1)
+			out <- web.IndexLine{Text: "One file could not be read.", Failed: true}
+			close(out)
+			return out
+		},
 		Conform: func(context.Context, string) (web.MapReport, error) {
 			return web.MapReport{Findings: []web.MapFinding{{Part: "price", Text: "Its file is gone.", File: "price.go"}}}, nil
 		},
@@ -381,6 +387,12 @@ func TestMap(t *testing.T) {
 	if m = p.json("GET", "/api/architecture", nil); m["accepted"] != true || at(m, "findings.price.0.title") != "Its file is gone." {
 		t.Fatalf("the map is %v", m)
 	}
+	b := mountMap(t, m, p.json("GET", "/api/board", nil))
+	b.says(`slot.textContent`, "Revision 1 is accepted", "Compared with the code: 1 difference.")
+	p.says(p.do("map", "index", nil), "done")
+	b = mountMap(t, m, p.shows("places.map.index.failed", true))
+	b.says(`slot.textContent`, "One file could not be read.", "Read the code again")
+	b.calm()
 	p.says(p.do("map", "point", fields{"kind": "area", "parts": []string{"shop", "store"}, "revision": 1, "digest": "one", "name": "2 parts"}), "done")
 	p.shows("conversation.facts.about", "2 parts")
 	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })

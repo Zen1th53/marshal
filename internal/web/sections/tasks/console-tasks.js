@@ -92,7 +92,9 @@ export function mountConsoleView(slot, board) {
     return send(b, action, {text: field.value.trim(), ...chosen()}).then(d => { if (d) { field.value = ""; paintAsk(); } });
   }
   function paintAsk() {
-    ask.hidden = reviews || !(can("plan") || can("build"));
+    // In Reviews only who reads is chosen here; the work itself stands below.
+    ask.hidden = reviews ? !can("review") : !(can("plan") || can("build"));
+    field.hidden = askActs.hidden = reviews;
     plan.hidden = !can("plan");
     build.hidden = !can("build");
     build.className = "cv-act" + (can("plan") ? "" : " first");

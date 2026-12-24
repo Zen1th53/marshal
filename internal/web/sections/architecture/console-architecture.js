@@ -943,7 +943,7 @@ export function architecture(root, actions = {}) {
   function drawJob(host, small) {
     const job = live.job, index = live.index;
     if (index && !index.finished && !index.failed) bandIn(host, "note", [index.text || "Reading the code", index.total ? index.done + " of " + index.total : ""].filter(Boolean).join(" · "));
-    if (index?.failed) bandIn(host, "stop", index.failed, ...(actions.index ? [button("Read the code again", event => actions.index(event.currentTarget), { "aria-label": "Read the code again" })] : []));
+    if (index?.failed) bandIn(host, "stop", index.text || "The code could not be read.", ...(actions.index ? [button("Read the code again", event => actions.index(event.currentTarget), { "aria-label": "Read the code again" })] : []));
     if (!job) return;
     if (job.state === "running") {
       const last = (job.steps || []).at(-1)?.title;
@@ -2754,10 +2754,17 @@ export function architecture(root, actions = {}) {
     places.set(drawnAs, lens.position());
     stood.set(project, { view: code ? comeFrom : view, mode, logic, selected: code ? null : selected, picked: code ? "" : picked, region: code ? new Set() : region, places });
   }
+  // Something runs beside the map: only the lines above it are drawn anew.
+  function tell(beside) {
+    live = { ...live, job: beside.job, index: beside.index };
+    const at = bands.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+    drawBands();
+    if (at) [...bands.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === at)?.focus();
+  }
   function dispose() {
     leave();
     watcher?.disconnect();
   }
 
-  return { update, reviewHost, select, clearDraft, returned, leave, dispose, keys, screenChanged };
+  return { update, tell, reviewHost, select, clearDraft, returned, leave, dispose, keys, screenChanged };
 }
