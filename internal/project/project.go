@@ -9,6 +9,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/project/logs"
 	opennode "github.com/Zen1th53/marshal/internal/project/open"
+	"github.com/Zen1th53/marshal/internal/project/places"
 	"github.com/Zen1th53/marshal/internal/project/state"
 )
 
@@ -21,6 +22,7 @@ type Project struct {
 
 	records state.Store
 	journal logs.Journal
+	home    string // the project's own state place
 }
 
 // Record is one saved thing. Whoever saves it chooses the kind, a plain word
@@ -71,6 +73,7 @@ func (h *Head) Open(folder string) (*Project, error) {
 		ID: p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder),
 		records: state.Store{Dir: filepath.Join(home, "records")},
 		journal: logs.Journal{File: filepath.Join(home, "journal.jsonl")},
+		home:    home,
 	}, nil
 }
 
@@ -91,6 +94,13 @@ func (h *Head) Recent() ([]Recent, error) {
 	}
 	return list, nil
 }
+
+// Place returns the folder of that name inside this project's state place, for
+// files another part of Marshal keeps for this project, and makes it when it is
+// not there. The name is a plain word: letters, digits and dashes; capital and
+// small letters name the same folder. The project never looks into the folder
+// and never removes it.
+func (p *Project) Place(name string) (string, error) { return places.Make(p.home, name) }
 
 // Put saves a record in one step, in place of the one with the same kind and
 // key. After a crash the old or the new one is there, never a half.

@@ -1,0 +1,5 @@
+{
+  "address": "project/places",
+  "does": "Keeps a folder of a project for another branch's own files.",
+  "children": []
+}

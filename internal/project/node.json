@@ -4,6 +4,7 @@
   "children": [
     "open",
     "state",
-    "logs"
+    "logs",
+    "places"
   ]
 }
