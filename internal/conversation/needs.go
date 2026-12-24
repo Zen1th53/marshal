@@ -103,6 +103,11 @@ type EngineChoice struct {
 	// with another model; Resumed then says so. Needs.Start leaves it empty.
 	// Another account of the engine never gets it.
 	Resume string
+	// ResumeCopy says that Resume is a session the user had with the engine itself, see
+	// Message.Origin. It has to stay as it is, so the engine goes on with a copy of it.
+	// Resumed then says whether the copy knows what was said there. When it does not, the
+	// first message of the conversation is not sent.
+	ResumeCopy bool
 }
 
 // EngineMessage is what an engine receives.
@@ -211,10 +216,10 @@ func (h *Head) Connect(n Needs) {
 	}
 	h.sessions = session.New(session.Engine{
 		SetMode: setMode,
-		Open: func(ctx context.Context, conversation string, c session.Choice, mode, resume string, say func(string)) (any, error) {
+		Open: func(ctx context.Context, conversation string, c session.Choice, mode string, from session.Resume, say func(string)) (any, error) {
 			choice := EngineChoice{
 				Engine: c.Engine, Account: c.Account, Model: c.Model, Effort: c.Effort, FileChanges: FileChanges(c.FileChanges),
-				PermissionMode: mode, Conversation: conversation, Resume: resume,
+				PermissionMode: mode, Conversation: conversation, Resume: from.Session, ResumeCopy: from.Copy,
 			}
 			if n.Engine.OpenTelling != nil {
 				return n.Engine.OpenTelling(ctx, choice, say)

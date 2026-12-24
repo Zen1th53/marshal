@@ -2,8 +2,11 @@ package reply
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/conversation/reply/thought"
 )
 
 // grace is how long a stopped engine may take to end its turn by itself.
@@ -19,6 +22,7 @@ type Engine struct {
 // Part is a piece of the reply in the order it arrived. Exactly one field is set.
 type Part struct {
 	Text     string
+	Thought  string // what the engine thought before what comes next
 	Activity *Activity
 	Question *Question
 	Added    *Addition
@@ -44,6 +48,7 @@ type run struct {
 	Result
 	emit     func(Event)
 	thinking bool
+	open     bool // the last part is a thought that goes on
 }
 
 // Run carries one turn: it sends, hands every event but the last to emit, and
@@ -57,6 +62,7 @@ func Run(stop context.Context, engine Engine, emit func(Event)) Result {
 		r.follow(stop, engine)
 	}
 	r.stopThinking()
+	r.keepThoughts()
 	if r.Stopped {
 		r.Failure, r.Button, r.SignIn, r.Limit = "", nil, nil, nil
 	}
@@ -138,6 +144,7 @@ func (r *run) take(ev Event) bool {
 			return false
 		}
 		r.thinking = true
+		r.addThought(ev.Text)
 	case Progress, TriesAgain: // it is shown, but it is no part of the reply
 		if ev.Text == "" {
 			return false
@@ -188,9 +195,29 @@ func (r *run) take(ev Event) bool {
 }
 
 func (r *run) stopThinking() {
+	r.open = false
 	if r.thinking {
 		r.thinking = false
 		r.emit(Event{Kind: Thinking})
+	}
+}
+
+func (r *run) addThought(piece string) {
+	if piece == "" {
+		return
+	}
+	if !r.open {
+		r.open = true
+		r.Parts = append(r.Parts, Part{})
+	}
+	r.Parts[len(r.Parts)-1].Thought += piece
+}
+
+// keepThoughts leaves of the thoughts what is saved.
+func (r *run) keepThoughts() {
+	r.Parts = slices.DeleteFunc(r.Parts, func(p Part) bool { return p.Thought != "" && thought.Keep(p.Thought) == "" })
+	for n := range r.Parts {
+		r.Parts[n].Thought = thought.Keep(r.Parts[n].Thought)
 	}
 }
 

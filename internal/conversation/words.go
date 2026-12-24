@@ -48,6 +48,19 @@ type Message struct {
 	// Every session of the conversation that does not know it is told it, and it
 	// is saved with the first turn. In an existing conversation it does nothing.
 	Before []Said
+	// Origin is a conversation that the user had with an engine itself and goes on with
+	// here, in a new conversation. Marshal cannot read what was said there, so the first
+	// message goes to that engine and account, whatever else it names. In an existing
+	// conversation it does nothing.
+	Origin *Origin
+}
+
+// Origin is a conversation that only an engine can read.
+type Origin struct {
+	Engine  string `json:"engine"`            // as in Message
+	Account string `json:"account,omitempty"` // as in Message
+	Session string `json:"session"`           // the engine's own name of it, as in Engine.Key
+	Title   string `json:"title,omitempty"`   // for the screen
 }
 
 // Said is what both sides said in one turn. Either may be empty.
@@ -259,7 +272,10 @@ const (
 
 // Part is a piece of a saved reply. Exactly one field is set.
 type Part struct {
-	Text     string    `json:"text,omitempty"`
+	Text string `json:"text,omitempty"`
+	// Thought is what the engine thought before the next part, where it tells that; of a
+	// very long one only the end. No engine is told it again, and Find does not look at it.
+	Thought  string    `json:"thought,omitempty"`
 	Activity *Activity `json:"activity,omitempty"`
 	Question *Question `json:"question,omitempty"`
 	Added    *Added    `json:"added,omitempty"` // the user's own words, see Head.SendNow
@@ -272,6 +288,7 @@ type Turn struct {
 	About       string      `json:"about,omitempty"`     // as in Message: not typed by the user
 	AboutName   string      `json:"aboutName,omitempty"` // as in Message
 	Before      []Said      `json:"before,omitempty"`    // as in Message: only in a first turn
+	Origin      *Origin     `json:"origin,omitempty"`    // as in Message: only in a first turn
 	Files       []File      `json:"files,omitempty"`
 	Account     string      `json:"account,omitempty"` // as in Message
 	Engine      string      `json:"engine"`            // what this message was sent with, also when the user left it open
@@ -328,6 +345,10 @@ type Conversation struct {
 	Turns []Turn
 	// GoesOn is what the next message goes out with where it leaves that open.
 	GoesOn Settings
+	// Before and Origin are as in Message: what stands before the first turn. They are
+	// also here when nothing was said yet in a copy that goes back to the beginning.
+	Before []Said
+	Origin *Origin
 }
 
 // Settings is what a conversation goes on with: what its last turn was sent with,

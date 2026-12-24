@@ -3,6 +3,9 @@ package session
 import (
 	"context"
 	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/conversation/session/resume"
 )
 
 // Choice is the engine a session was opened with. Another one needs another
@@ -15,11 +18,23 @@ type Choice struct {
 	FileChanges string
 }
 
+// Resume is an earlier session of the engine to go on with, or empty. Copy leaves that
+// one as it is.
+type Resume resume.Order
+
+// Talk is a session of an engine in which something was said.
+type Talk resume.Talk
+
+// Which chooses the session to go on with; see the node resume.
+func Which(last, origin Talk, engine, account string, since time.Time) Resume {
+	return Resume(resume.Which(resume.Talk(last), resume.Talk(origin), engine, account, since))
+}
+
 // Engine opens and closes sessions. A handle is opaque here.
 type Engine struct {
 	// Open passes a line to say while the opening takes long. An empty mode is
-	// the engine's own. resume is an earlier session of the engine to go on with, or empty.
-	Open func(ctx context.Context, conversation string, c Choice, mode, resume string, say func(line string)) (any, error)
+	// the engine's own.
+	Open func(ctx context.Context, conversation string, c Choice, mode string, from Resume, say func(line string)) (any, error)
 	// SetMode changes the permission mode of an open session. It may be nil: then
 	// another mode needs another session.
 	SetMode func(ctx context.Context, handle any, mode string) error
@@ -37,6 +52,8 @@ type Session struct {
 	Failures   int    // turns that failed in a row
 	Mode       string // the permission mode it is in; empty when that is not known
 	Told       string // what the engine was told last about the project's work
+	From       Resume // what it was opened to go on with
+	KnowsFirst bool   // it knows what was said before the conversation, as a copy of that session
 
 	choice Choice
 	end    context.CancelFunc
@@ -60,7 +77,7 @@ func New(engine Engine) *Keeper {
 // in the given permission mode; an empty mode leaves it as it is. Cancelling
 // stop ends the opening and the change of the mode; it does not close a session
 // that is open. What the opening has to say goes to say.
-func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, mode, resume string, say func(line string)) (*Session, error) {
+func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, mode string, from Resume, say func(line string)) (*Session, error) {
 	k.mu.Lock()
 	s := k.kept[conversation]
 	k.mu.Unlock()
@@ -76,7 +93,7 @@ func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, m
 
 	life, end := context.WithCancel(context.WithoutCancel(stop))
 	release := context.AfterFunc(stop, end)
-	handle, err := k.engine.Open(life, conversation, choice, mode, resume, say)
+	handle, err := k.engine.Open(life, conversation, choice, mode, from, say)
 	stoppedMeanwhile := !release()
 	if err != nil {
 		end()
@@ -87,7 +104,7 @@ func (k *Keeper) Get(stop context.Context, conversation string, choice Choice, m
 		end()
 		return nil, stop.Err()
 	}
-	s = &Session{Handle: handle, Mode: mode, choice: choice, end: end}
+	s = &Session{Handle: handle, Mode: mode, From: from, choice: choice, end: end}
 	k.mu.Lock()
 	k.kept[conversation] = s
 	k.mu.Unlock()

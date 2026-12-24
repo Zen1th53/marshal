@@ -121,7 +121,11 @@ func (h *Head) Copy(conversation, before string) (Copied, error) {
 	if err != nil {
 		return made, err
 	}
-	goesOn, err := json.Marshal(first.GoesOn)
+	with := carried{Settings: first.GoesOn}
+	if len(first.Turns) == 0 || first.Turns[0].ID == before || first.Turns[0].ID == running { // it begins empty
+		with.Before, with.Origin = first.Before, first.Origin
+	}
+	goesOn, err := json.Marshal(with)
 	if err != nil {
 		return made, err
 	}

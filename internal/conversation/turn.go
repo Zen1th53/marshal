@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -92,7 +93,10 @@ func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 	if isNew {
 		m.Conversation = newID()
 	} else {
-		m.Before = nil
+		m.Before, m.Origin = nil, nil
+	}
+	if m.Origin != nil && (m.Origin.Engine == "" || m.Origin.Session == "") {
+		m.Origin = nil
 	}
 	m.Text, m.Files = ready.Text, convert(ready.Files, fromComposeFile)
 
@@ -216,9 +220,19 @@ func (h *Head) finish(conversation string, live *running) {
 
 // carry runs the turn, saves it and returns its last event.
 func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool) Event {
-	if !isNew {
-		if err := h.book.Has(m.Conversation); err != nil {
+	if isNew {
+		m = m.begins()
+	} else {
+		empty, err := h.book.Empty(m.Conversation)
+		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
+		}
+		if empty { // a copy that goes back to the beginning
+			c, err := h.Open(m.Conversation)
+			if err != nil {
+				return Event{Kind: Failed, Text: err.Error()}
+			}
+			m.Before, m.Origin = c.Before, c.Origin
 		}
 	}
 	m, noMode, err := h.settle(m, isNew)
@@ -226,7 +240,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		return Event{Kind: Failed, Text: err.Error()}
 	}
 	turn := Turn{
-		ID: live.turn, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Files: m.Files,
+		ID: live.turn, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
 		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, CutOff: true, EndedByMarshal: true, // what it is if Marshal itself ends before the turn does
@@ -278,7 +292,8 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	if err != nil {
 		return reply.Result{Failure: err.Error()}
 	}
-	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, resumable(earlier, m.Engine, m.Account), func(line string) {
+	origin := originOf(m, earlier)
+	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, h.resume(earlier, origin, m), func(line string) {
 		if line != "" {
 			live.tell(Event{Kind: Progress, Text: line})
 		}
@@ -296,7 +311,19 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	}
 	live.reach(func(question, choice string) error { return h.needs.Engine.Answer(s.Handle, question, choice) })
 	if !s.Noted && h.needs.Engine.Resumed != nil && h.needs.Engine.Resumed(s.Handle) {
-		s.Introduced = true
+		if s.From.Copy {
+			s.KnowsFirst = true // but nothing of this conversation
+		} else {
+			s.Introduced = true
+		}
+	}
+	first := ""
+	if origin != nil {
+		first, _ = h.titles(origin.Engine, "")
+	}
+	if s.From.Copy && !s.KnowsFirst && !answered(earlier) { // it would answer without what the user goes on with
+		h.sessions.Drop(m.Conversation)
+		return reply.Result{Failure: origin.notOpened(first)}
 	}
 	introducing := !s.Introduced
 	known, before := "", ""
@@ -310,8 +337,19 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	var notes []string
 	if introducing {
 		whole := true
-		before, whole = reply.Before(append(convert(m.Before, toReplySaid), said(earlier)...), contextSize(earlier, m))
-		if sentence := tookOver(live.from, earlier, m, whole); sentence != "" && sentence != live.over { // once in a turn, also after a second try
+		told := append(convert(m.Before, toReplySaid), said(earlier)...)
+		if origin != nil && !s.KnowsFirst {
+			told = origin.tell(first, told)
+		}
+		before, whole = reply.Before(told, contextSize(earlier, m))
+		sentence := tookOver(live.from, earlier, m, whole)
+		switch {
+		case origin != nil && !s.KnowsFirst:
+			sentence = strings.TrimSpace(sentence + " " + origin.unknown(first))
+		case origin != nil && !s.Noted:
+			sentence = strings.TrimSpace(sentence + " " + origin.goesOn(first))
+		}
+		if sentence != "" && sentence != live.over { // once in a turn, also after a second try
 			live.over = sentence
 			notes = append(notes, sentence)
 			live.tell(Event{Kind: Note, Text: sentence})

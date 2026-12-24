@@ -120,7 +120,7 @@ func question(q reply.Question) Question {
 
 func convertParts(parts []reply.Part, given func(question string) (answer, words string)) []Part {
 	return convert(parts, func(p reply.Part) Part {
-		out := Part{Text: p.Text}
+		out := Part{Text: p.Text, Thought: p.Thought}
 		if p.Activity != nil {
 			a := activity(*p.Activity)
 			out.Activity = &a

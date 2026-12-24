@@ -133,7 +133,10 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 				t.Fatalf("not saved: %+v %v", c, err)
 			}
 			r := c.Turns[0].Reply
-			if len(r) != 4 || r[0].Text != "I will look." || r[1].Activity.State != ActivityDone ||
+			if len(r) == 0 || r[0].Thought != "hm" {
+				t.Fatalf("saved reply: %+v", r)
+			}
+			if r = r[1:]; len(r) != 4 || r[0].Text != "I will look." || r[1].Activity.State != ActivityDone ||
 				r[1].Activity.Title != "Read main.go" || r[2].Question.Answer != "n" || r[3].Text != "You chose n" {
 				t.Fatalf("saved reply: %+v", r)
 			}

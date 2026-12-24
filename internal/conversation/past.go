@@ -40,13 +40,26 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 		c.GoesOn = Settings{Engine: t.Engine, Account: t.Account, Model: t.Model, Effort: t.Effort,
 			PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, FileChanges: t.FileChanges}
 	}
+	if len(c.Turns) > 0 {
+		c.Before, c.Origin = c.Turns[0].Before, c.Turns[0].Origin
+	}
 	if len(heading.GoesOn) > 0 {
-		var carried Settings
-		if json.Unmarshal(heading.GoesOn, &carried) == nil {
-			c.GoesOn = carried
+		var with carried
+		if json.Unmarshal(heading.GoesOn, &with) == nil {
+			c.GoesOn = with.Settings
+			if len(c.Turns) == 0 {
+				c.Before, c.Origin = with.Before, with.Origin
+			}
 		}
 	}
 	return c, nil
+}
+
+// carried is what a copy keeps of the first conversation until something is said in it.
+type carried struct {
+	Settings
+	Before []Said  `json:"before,omitempty"` // only in a copy without a turn
+	Origin *Origin `json:"origin,omitempty"` // the same
 }
 
 // Find looks for a text, in any letter case, in titles, messages and replies.
