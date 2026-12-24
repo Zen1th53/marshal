@@ -162,7 +162,10 @@ func TestKilledIsNoStop(t *testing.T) {
 	if err != nil || len(turns) != 1 || !turns[0].CutOff || strings.Contains(f.raw, stopped) {
 		t.Fatalf("not cut off: %+v %v", turns, err)
 	}
+	news := r.needsOfTerminal(nil).News(t.Context())
 	p.post("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": "arrived", "message": turns[0].ID, "request": "arrived"})
+	for next(t, news).Kind != terminal.Settled { // so its question goes in the terminal too
+	}
 	p, f = startPage(t, r)
 	p.conversation(f, "resume", id)
 	f = p.until("the same after the decision", here)
