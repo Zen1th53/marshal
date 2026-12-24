@@ -24,7 +24,10 @@ type Option struct {
 }
 
 // Choice is one value that can be chosen.
-type Choice struct{ ID, Name, About string }
+type Choice struct {
+	ID, Name, About string
+	No              bool // of a question: it refuses or skips
+}
 
 // adopt takes over the options in a reply or an update, which are always the
 // whole set. It reports false when there are none.

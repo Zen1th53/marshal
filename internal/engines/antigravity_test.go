@@ -35,8 +35,8 @@ func TestAntigravity(t *testing.T) {
 		f.text("agent_message_chunk", "m2", "Done.")
 		return object{"stopReason": "end_turn", "usage": object{"inputTokens": 4, "outputTokens": 6}}
 	})
-	s := start(t, h, "antigravity")
-	if f.mode != "accept-edits" || f.model != "gemini-pro" {
+	s := startAsking(t, h, "antigravity")
+	if f.mode != "default" || f.model != "gemini-pro" {
 		t.Fatalf("mode %s, model %s", f.mode, f.model)
 	}
 	if !slices.Contains(f.env, "AGY_CLI_DISABLE_AUTO_UPDATE=true") {
@@ -85,7 +85,7 @@ func TestAntigravity(t *testing.T) {
 		t.Fatalf("askFirst: %+v, mode %s", failed, f.mode)
 	}
 	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), nil),
-		"failed false Antigravity stopped asking you before it acts, so Marshal ended it.")
+		"failed false Antigravity stopped asking before it acts, so Marshal ended it.")
 
 	// Models and efforts, plus legacy modes/models and _meta systemPrompt fallback.
 	h, f = headWith(t, "antigravity", nil)
@@ -101,7 +101,7 @@ func TestAntigravity(t *testing.T) {
 	if f.opened["systemPrompt"] != nil || !strings.Contains(string(meta), `"append":"You are the Marshal."`) {
 		t.Errorf("fallback instructions: %s", meta)
 	}
-	if f.mode != "accept-edits" || !slices.Contains(f.chosen, "mode=accept-edits") {
+	if f.mode != "default" || !slices.Contains(f.chosen, "mode=default") {
 		t.Errorf("legacy mode: %s, chosen %q", f.mode, f.chosen)
 	}
 	h.Close(s)
@@ -121,5 +121,36 @@ func TestAntigravity(t *testing.T) {
 	if _, failed := h.Open(context.Background(), Order{Engine: "antigravity", Folder: t.TempDir()}); failed == nil ||
 		failed.Text != "Antigravity reports a problem: CLI is outdated." {
 		t.Errorf("typing hint: %+v", failed)
+	}
+}
+
+// Antigravity ends its turn without a word after a no; Marshal lets it go on. Its
+// forms reach the user, and an account's plan in the opening says who is signed in.
+func TestAntigravityNo(t *testing.T) {
+	var form object
+	h, f := headWith(t, "antigravity", func(f *fake, _ <-chan struct{}) object {
+		if len(f.told) > 1 {
+			f.text("agent_message_chunk", "m2", "I left it.")
+			return object{"stopReason": "end_turn"}
+		}
+		form = f.ask("elicitation/create", object{"mode": "form", "message": "Sure?", "requestedSchema": object{"properties": object{"sure": object{"type": "boolean"}}}})
+		fields := object{"toolCallId": "c1", "name": "run_command", "kind": "execute", "title": "touch x", "status": "in_progress", "rawInput": object{"CommandLine": "touch x"}}
+		f.update("tool_call", fields)
+		f.ask("session/request_permission", object{"toolCall": fields, "options": []object{
+			{"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}}})
+		f.update("tool_call_update", object{"toolCallId": "c1", "status": "in_progress"})
+		f.update("tool_call_update", object{"toolCallId": "c1", "status": "failed"})
+		return object{"stopReason": "end_turn"}
+	})
+	s := startAsking(t, h, "antigravity")
+	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(q Question) string {
+		if q.Text == "Sure?" {
+			return "Yes"
+		}
+		return "Deny"
+	}), "question Sure? Yes|No|Skip this question", "activity started Run touch x", "question Antigravity wants to run this command:\ntouch x Allow|Deny",
+		"activity failed Run touch x", "text I left it.", "finished Antigravity Gemini Pro 0 0")
+	if form["action"] != "accept" || len(f.told) != 2 || !strings.Contains(f.told[1], "for now: Run touch x") {
+		t.Errorf("%v, %q", form, f.told)
 	}
 }

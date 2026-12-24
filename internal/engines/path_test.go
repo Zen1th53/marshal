@@ -10,9 +10,14 @@ import (
 	"time"
 )
 
-func start(t *testing.T, h *Head, engine string) Session {
+func start(t *testing.T, h *Head, engine string) Session { return startWith(t, h, engine, false) }
+
+// startAsking opens a session in which the user is asked first.
+func startAsking(t *testing.T, h *Head, engine string) Session { return startWith(t, h, engine, true) }
+
+func startWith(t *testing.T, h *Head, engine string, askFirst bool) Session {
 	t.Helper()
-	s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Instructions: "You are the Marshal."})
+	s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Instructions: "You are the Marshal.", AskFirst: askFirst})
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -40,7 +45,7 @@ func TestReply(t *testing.T) {
 		f.text("agent_message_chunk", "m3", "Done.")
 		return object{"stopReason": "end_turn", "usage": object{"inputTokens": 5, "cachedReadTokens": 10, "outputTokens": 7}}
 	})
-	s := start(t, h, "claude")
+	s := startAsking(t, h, "claude")
 	note := filepath.Join(t.TempDir(), "note.txt")
 	if err := os.WriteFile(note, []byte("a note"), 0o600); err != nil {
 		t.Fatal(err)
@@ -64,7 +69,7 @@ func TestReply(t *testing.T) {
 	if got, _ := chosen["content"].(object); chosen["action"] != "accept" || got["question_0"] != "b" {
 		t.Errorf("the engine got %v", chosen)
 	}
-	if f.mode != "acceptEdits" || f.model != "opus" || f.opened["systemPrompt"] == nil {
+	if f.mode != "default" || f.model != "opus" || f.opened["systemPrompt"] == nil {
 		t.Errorf("mode %s, model %s", f.mode, f.model)
 	}
 	if !slices.Contains(f.env, "ENABLE_CLAUDEAI_MCP_SERVERS=false") {

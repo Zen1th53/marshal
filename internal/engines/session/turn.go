@@ -28,7 +28,8 @@ type Event struct {
 	Text    string
 	On      bool // the engine is thinking
 	ID      string
-	State   string // of an activity: Started, Done or Broken
+	State   string        // of an activity: Started, Done or Broken
+	Took    time.Duration // of an activity that has ended; 0 is not known
 	Choices []Choice
 	Facts   Facts
 	Stopped bool // the user ended the answer
@@ -130,8 +131,7 @@ func (s *Session) deliver(t *turn, prompt []any) {
 const mostAlone = 3
 
 // goOn lets an engine go on that ended its turn at a no, so that a no does not end
-// the answer. The engine is told what was refused, and that it is final. It
-// reports false when the answer ends here all the same.
+// the answer. The engine is told what was refused and why. It reports false when the answer ends here all the same.
 func (s *Session) goOn(t *turn) bool {
 	if t.waits {
 		return false
@@ -142,7 +142,7 @@ func (s *Session) goOn(t *turn) bool {
 	}
 	s.settle(t, Broken)
 	text := "This message is from Marshal, not typed by the user.\n" + strings.Join(t.noes, "\n") +
-		"\nDo not ask for it again and do not reach the same another way. Go on with the rest of the task without it. " +
+		"\nGo on with the rest of the task without it for now. " +
 		"When nothing is left to do, say in one sentence what was not done, and ask the user what to do instead."
 	t.noes, t.refused, t.apart = nil, false, true
 	s.deliver(t, []any{map[string]any{"type": "text", "text": text}})
@@ -294,7 +294,7 @@ func (s *Session) settle(t *turn, state string) {
 			if one.refused {
 				as = Broken
 			}
-			t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: as})
+			t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: as, Took: one.took(as)})
 		}
 	}
 	t.order = nil
@@ -437,11 +437,11 @@ func (s *Session) say(t *turn, message, text string) {
 // guard ends an engine that went over to a mode in which the user does not
 // approve what it does.
 func (s *Session) guard() {
-	if s.kind.userDecides == nil || s.id == "" || s.kind.userDecides(s.mode, s.order.AskFirst) || s.closing {
+	if !s.ready || s.kind.userDecides(s.mode, s.order.AskFirst) || s.closing {
 		return
 	}
 	if t := s.turn; t != nil {
-		s.end(t, Event{Kind: Failed, Text: s.kind.title + " stopped asking you before it acts, so Marshal ended it."})
+		s.end(t, Event{Kind: Failed, Text: s.kind.title + " stopped asking before it acts, so Marshal ended it."})
 	}
 	s.closing = true
 	go func() { _ = s.Close() }()

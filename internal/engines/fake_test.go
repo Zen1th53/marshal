@@ -95,7 +95,7 @@ func (f *fake) options() []object {
 		{"value": "default", "name": "Manual"}, {"value": "acceptEdits", "name": "Accept edits"},
 		{"value": "accept-edits", "name": "Accept edits"}, {"value": "plan", "name": "Plan"},
 		{"value": "auto", "name": "Auto"}, {"value": "workspace-write", "name": "Workspace"},
-		{"value": "agent", "name": "Agent"}, {"value": "read-only", "name": "Read only"},
+		{"value": "agent", "name": "Agent"}, {"value": "read-only", "name": "Read only"}, {"value": "external-sandbox", "name": "Host sandbox"},
 	}
 	list := []object{}
 	if !f.legacyOpts {
@@ -144,7 +144,7 @@ func (f *fake) serve() {
 			if !f.noPromptCap {
 				caps["systemPrompt"] = object{}
 			}
-			reply(object{"protocolVersion": 1, "agentCapabilities": object{"promptCapabilities": object{"image": true, "embeddedContext": true},
+			reply(object{"protocolVersion": 1, "agentCapabilities": object{"quota": object{}, "promptCapabilities": object{"image": true, "embeddedContext": true},
 				"sessionCapabilities": caps}})
 			f.write(object{"method": "auth/status_update", "params": object{"state": "authenticated"}})
 		case "session/new":
@@ -186,6 +186,10 @@ func (f *fake) serve() {
 			go func(stop chan struct{}) { reply(f.play(f, stop)) }(f.cancel)
 		case "session/cancel":
 			close(f.cancel)
+		case "quota/status":
+			reply(object{"pools": []object{{"poolId": "p", "label": "Plan", "meters": []object{
+				{"meterId": "primary", "label": "5h limit", "usedPercent": 42, "window": "PT5H", "resetsAt": "2026-10-06T18:00:00Z"},
+				{"meterId": "secondary", "usedPercent": 7.5, "window": "P7D"}, {"meterId": "balance"}}}}})
 		case "session/close":
 			reply(object{})
 		}

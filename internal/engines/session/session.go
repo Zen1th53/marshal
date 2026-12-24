@@ -39,9 +39,9 @@ type Order struct {
 	Model, Effort string // empty for the engine's own
 	Instructions  string // added to the engine's own instructions
 	Servers       []Server
-	// AskFirst makes the engine ask before every change of a file and before every
-	// command that can change something. Without it the engine writes freely in
-	// Folder.
+	// AskFirst puts every change of a file and every command that can change
+	// something before the user. Without it Marshal says yes by itself, except to a
+	// command as root.
 	AskFirst bool
 
 	// SignedIn is told what the engine says about the user's sign-in. It must
@@ -76,11 +76,14 @@ func (p *Problem) Error() string { return p.Text }
 type kind struct {
 	title       string
 	signInPage  string
-	userDecides func(mode string, askFirst bool) bool // nil where a change of the mode is the user's own
+	userDecides func(mode string, askFirst bool) bool // whether the engine still asks in this mode
 	meta        func(model, effort string, env []string, folder string, askFirst bool) map[string]any
 	promptMeta  func(instructions string) map[string]any // fallback when sessionCapabilities.systemPrompt is absent
 	env         func(env []string, folder string, askFirst bool) (out []string, mode, problem string)
-	fixed       bool   // asking first lasts only while no mode is chosen
+	careful     func(mode string) bool          // nil, or a mode in which the user is asked in any case
+	member      func(meta json.RawMessage) bool // nil, or whether the reply to an opening shows a sign-in
+	own         func(server string, one *tool) bool
+	denies      bool   // it keeps from commands as root by a rule that Marshal gave it
 	abort       string // the ID of a no that ends the engine's turn
 	model       string // taken when the user chose none
 	family      func(model string) string
@@ -95,16 +98,18 @@ func nothing(string) string { return "" }
 
 var kinds = map[string]kind{
 	"claude": {
-		title: claude.Title, signInPage: claude.SignInPage, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
+		title: claude.Title, signInPage: claude.SignInPage, userDecides: claude.UserDecides, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
+		own: claudeTool, denies: true,
 	},
 	"codex": {
 		title: codex.Title, signInPage: codex.SignInPage, userDecides: codex.UserDecides, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
-		ownWords: codex.OwnWords, asks: codex.Asks, fixed: true, abort: codex.Abort,
+		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, careful: codex.Careful, own: codexTool,
 	},
 	"antigravity": {
 		title: antigravity.Title, signInPage: antigravity.SignInPage, userDecides: antigravity.UserDecides,
+		member: antigravity.SignedIn, own: antigravityTool,
 		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 	},
@@ -129,6 +134,8 @@ type Session struct {
 	context  Room
 	asks     map[string]*ask
 	asked    int
+	free     bool // Marshal says yes by itself
+	ready    bool // the mode is chosen, so any other one is a change
 	closing  bool
 	gone     bool
 
@@ -136,7 +143,7 @@ type Session struct {
 	closeErr error
 }
 
-type abilities struct{ pictures, texts, closes bool }
+type abilities struct{ pictures, texts, closes, quota bool }
 
 // Open starts the adapter and opens a session in it. The error is a *Problem or
 // the end of ctx.
@@ -153,7 +160,8 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 	if err != nil {
 		return nil, &Problem{Text: k.title + " could not be started.", Adapter: true}
 	}
-	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), asks: map[string]*ask{}}
+	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), asks: map[string]*ask{},
+		free: !o.AskFirst && (k.careful == nil || !k.careful(mode))}
 	s.client = wire.New(proc.Input(), func() { _ = proc.Stop() })
 	go s.listen()
 	limited, cancel := context.WithTimeout(ctx, openLimit)
@@ -215,6 +223,7 @@ func (s *Session) open(ctx context.Context, mode string) error {
 				Image    bool `json:"image"`
 				Embedded bool `json:"embeddedContext"`
 			} `json:"promptCapabilities"`
+			Quota json.RawMessage `json:"quota"`
 		} `json:"agentCapabilities"`
 	}
 	if json.Unmarshal(raw, &hello) != nil || hello.Version != protocol {
@@ -258,14 +267,18 @@ func (s *Session) open(ctx context.Context, mode string) error {
 		Modes struct {
 			Current string `json:"currentModeId"`
 		} `json:"modes"`
+		Meta json.RawMessage `json:"_meta"`
 	}
 	if json.Unmarshal(raw, &opened) != nil || opened.ID == "" {
 		return &Problem{Text: s.kind.title + " did not open a conversation.", Adapter: true}
 	}
 	s.mu.Lock()
 	s.id, s.mode = opened.ID, opened.Modes.Current
-	s.can = abilities{pictures: hello.Agent.Prompt.Image, texts: hello.Agent.Prompt.Embedded, closes: offers(hello.Agent.Sessions.Close)}
+	s.can = abilities{pictures: hello.Agent.Prompt.Image, texts: hello.Agent.Prompt.Embedded, closes: offers(hello.Agent.Sessions.Close), quota: offers(hello.Agent.Quota)}
 	s.adopt(raw)
+	if s.kind.member != nil && s.kind.member(opened.Meta) {
+		s.signed(true)
+	}
 	signedOut := s.signedIn != nil && !*s.signedIn
 	s.mu.Unlock()
 	if signedOut { // Claude Code opens a session all the same, and refuses the first message
@@ -279,21 +292,18 @@ func (s *Session) open(ctx context.Context, mode string) error {
 			return err
 		}
 	}
-	unsafe := &Problem{Text: s.kind.title + " does not leave the decisions to you, so Marshal did not start it.", Adapter: true}
-	if s.order.AskFirst && s.kind.fixed {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.mode != mode {
-			return unsafe
-		}
-		return nil
-	}
+	unsafe := &Problem{Text: s.kind.title + " does not leave the decisions to Marshal and you, so Marshal did not start it.", Adapter: true}
 	// Last, because a model can bring a mode of its own. It is chosen also when it
 	// is there already: the engine then keeps to it in every turn.
 	var refused *Problem
 	if err := s.Choose(ctx, Mode, mode); err != nil && !errors.As(err, &refused) {
 		return err
 	} else if err != nil {
+		return unsafe
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ready = s.kind.userDecides(s.mode, s.order.AskFirst); !s.ready {
 		return unsafe
 	}
 	return nil
@@ -362,6 +372,17 @@ func (s *Session) Alive() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return !s.gone && !s.closing
+}
+
+// Quota is what the engine tells about the limits of the account.
+func (s *Session) Quota(ctx context.Context) (json.RawMessage, error) {
+	s.mu.Lock()
+	can := s.can.quota
+	s.mu.Unlock()
+	if !can {
+		return nil, errors.New("the engine does not tell its limits")
+	}
+	return s.client.Call(ctx, "quota/status", struct{}{})
 }
 
 // Close ends a running turn, the session and every process of it.
