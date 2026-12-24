@@ -1,6 +1,7 @@
 package webboard
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -123,6 +125,8 @@ func (g *showStage) architecture(read ArchitectureSource, older map[string]archi
 	})
 }
 
+// showProposal is a revision as its review reads it: every part with its
+// change and, where it changed, what it was before.
 func showProposal(contract projectcontext.Contract, added string) map[string]any {
 	components, connections := []map[string]any{}, []map[string]any{}
 	for _, part := range contract.Components {
@@ -131,7 +135,9 @@ func showProposal(contract projectcontext.Contract, added string) map[string]any
 			c["change"] = "new"
 		}
 		if part.ID == "tasks" && added != "" {
-			c["change"] = "changed"
+			before := map[string]any{"id": part.ID, "name": part.ID, "responsibility": part.Responsibility, "technology": "Go", "files": part.Paths}
+			c["change"], c["before"] = "changed", before
+			c["responsibility"] = "Validate task titles, completion and the date a task is due."
 		}
 		components = append(components, c)
 	}
@@ -142,43 +148,235 @@ func showProposal(contract projectcontext.Contract, added string) map[string]any
 		connections = append(connections, map[string]any{"id": "server-" + added, "source": "server", "target": added, "label": "starts the daily run", "protocol": "call", "change": "new"},
 			map[string]any{"id": added + "-tasks", "source": added, "target": "tasks", "label": "asks which tasks are late", "protocol": "call", "change": "new"})
 	}
-	return map[string]any{"title": contract.ID, "purpose": contract.Purpose, "components": components, "connections": connections, "constraints": contract.Invariants}
+	return map[string]any{"title": contract.ID, "purpose": contract.Purpose, "components": components, "connections": connections, "constraints": contract.Invariants,
+		"base_revision": contract.Revision - 1, "source_contract": map[string]any{"id": contract.ID, "revision": contract.Revision, "digest": fmt.Sprintf("synthetic-%d", contract.Revision)}}
 }
 
-// showReview opens a real review of the proposal and records what its page
-// and the Board read of it.
-func showReview(g *showStage, v *showPlaceScene, proposal map[string]any, revision int64, blocked string) {
-	t := g.t
-	raw, err := json.Marshal(proposal)
+// showAsk is one request of the owner in a recorded review, and what came back.
+type showAsk struct {
+	kind, id, request, text, status, reply string
+	questions                              []string
+}
+
+// showReviewing is what a recorded review holds beside its draft.
+type showReviewing struct {
+	proposal, before map[string]any // the revision, and the accepted one it stands on
+	revision         int64
+	blocked          string
+	asks             []showAsk
+	readOnly         bool // the accepted architecture, opened to be read
+}
+
+// showCode is the code the parts are drawn from.
+func showCode(t *testing.T) string {
+	root := t.TempDir()
+	const module = "example.invalid/tasklist/internal/"
+	for name, text := range map[string]string{
+		"go.mod":                          "module example.invalid/tasklist\n\ngo 1.26\n",
+		"internal/server/server.go":       "package server\n\nimport (\n\t\"" + module + "api\"\n\t\"" + module + "web\"\n)\n\n// Start serves the routes.\nfunc Start() []string { return append(api.Routes(), web.Pages...) }\n",
+		"internal/api/routes.go":          "package api\n\nimport \"" + module + "tasks\"\n\n// Routes lists the addresses.\nfunc Routes() []string { return []string{tasks.Rules(), readBody()} }\n",
+		"internal/api/body.go":            "package api\n\nfunc readBody() string { return \"body\" }\n",
+		"internal/web/pages.go":           "package web\n\n// Pages are the lists and the task forms.\nvar Pages = []string{\"lists\", \"tasks\"}\n",
+		"internal/tasks/tasks.go":         "// Package tasks holds what a task is.\npackage tasks\n\nimport (\n\t\"" + module + "tasks/due\"\n\t\"" + module + "tasks/title\"\n)\n\n// Rules checks a task.\nfunc Rules() string { return title.Check() + due.Late() }\n",
+		"internal/tasks/title/title.go":   "// Package title checks the words of a task.\npackage title\n\nfunc Check() string { return clean() }\n",
+		"internal/tasks/title/clean.go":   "package title\n\nfunc clean() string { return \"title\" }\n",
+		"internal/tasks/due/due.go":       "// Package due reads and compares dates.\npackage due\n\nimport \"" + module + "tasks/due/calendar\"\n\nfunc Late() string { return calendar.Today() }\n",
+		"internal/tasks/due/parse.go":     "package due\n\nfunc parse(day string) string { return day }\n",
+		"internal/tasks/due/calendar/c.go": "// Package calendar knows the day of the owner.\npackage calendar\n\nfunc Today() string { return \"today\" }\n",
+		"internal/store/store.go":         "package store\n\nfunc Open() string { return migrate() }\n",
+		"internal/store/migrate.go":       "package store\n\nfunc migrate() string { return \"tables\" }\n",
+	} {
+		file := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func showJSON(t *testing.T, value any) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	review, err := architecturereview.New(architecturereview.Config{
+	return raw
+}
+
+// showReview opens a real review of the proposal, asks it what the scene's
+// owner asked, and records what its page and the Board read of it.
+func showReview(g *showStage, v *showPlaceScene, w showReviewing) {
+	t := g.t
+	raw := showJSON(t, w.proposal)
+	answers := map[string]showAsk{}
+	for _, ask := range w.asks {
+		answers[ask.text] = ask
+	}
+	config := architecturereview.Config{
 		Context: t.Context(), Project: demoProject, ArchitectureID: "architecture-tasklist",
-		StateDir: filepath.Join(t.TempDir(), "review"), Proposal: raw, InitialRevision: revision,
-		Manual: func() bool { return true }, AcceptBlocked: func() string { return blocked },
-	})
+		StateDir: filepath.Join(t.TempDir(), "review"), Proposal: raw, InitialRevision: w.revision, ReadOnly: w.readOnly,
+		Manual: func() bool { return len(w.asks) == 0 }, AcceptBlocked: func() string { return w.blocked },
+		CodeRoot: showCode(t),
+		Builders: func(context.Context) []architecturereview.BuilderOption {
+			return []architecturereview.BuilderOption{
+				{ID: "claude", Available: true, Limit: "5 h window: 62 % left"}, {ID: "codex", Available: true, Limit: "week: 41 % left"},
+				{ID: "agy", Available: true}, {ID: "opencode", Reason: "not signed in"},
+			}
+		},
+		Design: func(context.Context) (json.RawMessage, error) {
+			return showJSON(t, map[string]any{
+				"brief": map[string]any{"provider": "claude", "text": "Every morning at nine the owner gets one message with the tasks that are late.\n\nThe reminder part asks tasks for them; it never reads the store itself. A day without late tasks sends nothing."},
+				"findings": []any{
+					map[string]any{"provider": "codex", "text": "Nine o'clock of the server is not nine o'clock of the owner. Keep the time zone with the list."},
+					map[string]any{"provider": "agy", "text": "Two runs on one morning would send the message twice."}},
+				"resolutions": []any{map[string]any{"text": "The time zone is kept with the list and read before each run."}, map[string]any{"text": "The day of the last message is saved, so a second run sends nothing."}},
+			}), nil
+		},
+		Feedback: func(_ context.Context, raw json.RawMessage) (json.RawMessage, error) {
+			var asked map[string]any
+			if err := json.Unmarshal(raw, &asked); err != nil {
+				return nil, err
+			}
+			ask := answers[asked["request"].(string)]
+			if ask.status == "failed" {
+				return nil, errors.New("the provider did not answer in ten minutes")
+			}
+			return json.Marshal(map[string]any{"status": ask.status, "reply": ask.reply, "questions": append([]string{}, ask.questions...), "architecture": asked["architecture"], "provider": "claude", "session_id": "synthetic"})
+		},
+	}
+	if w.before != nil {
+		statuses := []any{}
+		for _, part := range w.before["components"].([]map[string]any) {
+			status := "built"
+			switch part["id"] {
+			case "api":
+				status = "differs from the architecture"
+			case "transfer":
+				status = "not built"
+			}
+			statuses = append(statuses, map[string]any{"id": part["id"], "status": status})
+		}
+		config.Conformance = func(context.Context) (json.RawMessage, error) {
+			return json.Marshal(map[string]any{"present": true, "revision": 1, "digest": "synthetic-1", "commit": "5fbd542", "components": statuses})
+		}
+		config.History = func(_ context.Context, revision int64) (json.RawMessage, error) {
+			about := map[string]any{"revision": 1, "date": "2026-11-19", "goal": "Keep and share task lists", "run": "run-0001", "accepted_by": "you"}
+			if revision == 0 {
+				return json.Marshal(map[string]any{"revisions": []any{about}})
+			}
+			if revision != 1 {
+				return nil, fmt.Errorf("no accepted architecture revision %d in the available history", revision)
+			}
+			layouts, err := architecturereview.GenericLayouts(showJSON(t, w.before))
+			if err != nil {
+				return nil, err
+			}
+			about["base_revision"], about["architecture"], about["ui"], about["layouts"], about["read_only"] = 0, w.before, map[string]any{}, layouts, true
+			return json.Marshal(about)
+		}
+	}
+	review, err := architecturereview.New(config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const token = "7964deadbeef462b7964deadbeef462b7964deadbeef462b7964deadbeef462b"
 	server := httptest.NewServer(review.Handler(token))
 	defer server.Close()
-	v.Review = map[string]json.RawMessage{}
-	for _, path := range []string{"/api/review", "/api/builders", "/api/design", "/api/history", "/api/conformance", "/api/workspace"} {
-		q, _ := http.NewRequest(http.MethodGet, server.URL+path, nil)
+	call := func(method, path string, body []byte) (int, json.RawMessage) {
+		q, _ := http.NewRequest(method, server.URL+path, bytes.NewReader(body))
 		q.Header.Set("Authorization", "Bearer "+token)
 		r, err := http.DefaultClient.Do(q)
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, _ := io.ReadAll(r.Body)
-		_ = r.Body.Close()
-		if r.StatusCode == http.StatusOK {
-			v.Review[path] = body
+		defer r.Body.Close()
+		answer, _ := io.ReadAll(r.Body)
+		return r.StatusCode, answer
+	}
+	state := func() map[string]any {
+		var out map[string]any
+		_, body := call(http.MethodGet, "/api/review", nil)
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	act := func(fields map[string]any) {
+		now := state()
+		for _, key := range []string{"protocol_version", "revision", "digest", "ui_digest", "language"} {
+			fields[key] = now[key]
+		}
+		if code, body := call(http.MethodPost, "/api/review", showJSON(t, fields)); code != http.StatusOK {
+			t.Fatalf("%v: %d %s", fields, code, body)
 		}
 	}
-	g.server.ConfigureArchitectureReview(func() (string, bool, bool) { return server.URL + "/?token=" + token, false, true }, func() {})
+	for _, ask := range w.asks {
+		diagram, version := "", any(nil)
+		for id, layout := range state()["layouts"].(map[string]any) {
+			if diagram == "" || id == "overview" {
+				diagram, version = id, layout.(map[string]any)["version"]
+			}
+		}
+		act(map[string]any{"action": "submit", "request_type": ask.request, "comment": ask.text,
+			"target": map[string]any{"kind": ask.kind, "id": ask.id, "diagram_id": diagram, "layout_version": version}})
+		for wait := 0; ; wait++ {
+			list := state()["comments"].([]any)
+			if status := list[len(list)-1].(map[string]any)["status"]; status != "queued" && status != "running" {
+				if status != ask.status {
+					t.Fatalf("%q ended %v: %v", ask.text, status, list[len(list)-1])
+				}
+				break
+			}
+			if wait > 500 {
+				t.Fatalf("%q was not answered", ask.text)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if len(w.asks) > 0 {
+		act(map[string]any{"action": "builder", "component_id": "tasks", "builder": "codex"})
+	}
+	v.Review = map[string]json.RawMessage{}
+	keep := func(path string) json.RawMessage {
+		code, body := call(http.MethodGet, path, nil)
+		if code == http.StatusOK {
+			v.Review[path] = bytes.TrimSpace(body)
+			return body
+		}
+		return nil
+	}
+	for _, path := range []string{"/api/review", "/api/builders", "/api/design", "/api/history", "/api/history?revision=1", "/api/conformance", "/api/workspace"} {
+		keep(path)
+	}
+	for _, part := range w.proposal["components"].([]map[string]any) {
+		for next := []string{""}; len(next) > 0; next = next[1:] {
+			path := "/api/codeview?part=" + part["id"].(string)
+			if next[0] != "" {
+				path += "&dir=" + url.QueryEscape(next[0])
+			}
+			var view architecturereview.CodeView
+			if json.Unmarshal(keep(path), &view) != nil {
+				continue
+			}
+			for _, dir := range view.Drill {
+				next = append(next, dir)
+			}
+		}
+	}
+	configure := func() {
+		g.server.ConfigureArchitectureReview(func() (string, bool, bool) { return server.URL + "/?token=" + token, w.readOnly, true }, func() {})
+	}
+	// The accepted map opens its review with a press of the owner; until then
+	// the frame does not speak of one.
+	if w.readOnly {
+		configure()
+		v.read(g, "/api/architecture/review")
+		return
+	}
+	configure()
 	g.snap("")
 	g.scene.Steps = g.scene.Steps[len(g.scene.Steps)-1:]
 	g.scene.Steps[0].At = 0
@@ -298,7 +496,9 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 	g = showArchitectureBoard(t, "running", append(showNotes(first, 1), acceptedMap)...)
 	g.board.Architecture = &vm.ArchitectureStatus{Revision: 1, Accepted: true}
 	g.architecture(fixed(first), nil)
-	all = append(all, showPlace(g, "architecture", "arch-accepted", "Architecture: accepted", showArchPath))
+	read := showPlace(g, "architecture", "arch-accepted", "Architecture: accepted", showArchPath)
+	showReview(g, read, showReviewing{proposal: showProposal(accepted, ""), before: showProposal(accepted, ""), revision: 1, readOnly: true})
+	all = append(all, read)
 
 	// The code moved on: a second revision was accepted, one file is outside.
 	second := next
@@ -374,12 +574,16 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 	draft := next
 	draft.Revision = 2
 	for _, w := range []struct {
-		id, title, blocked string
-		withComments       bool
+		id, title string
+		review    showReviewing
 	}{
-		{"arch-waits", "Architecture: the draft waits for you", "", false},
-		{"arch-review-comments", "Architecture: draft review with comments", "", true},
-		{"arch-blocked", "Architecture: Accept is blocked", "The Marshal is still preparing the project summary.", false},
+		{"arch-waits", "Architecture: the draft waits for you", showReviewing{}},
+		{"arch-review-comments", "Architecture: your requests on the draft", showReviewing{asks: []showAsk{
+			{"component", "reminders", "comment", "Which time zone does the reminder use?", "answered", "The one of the owner of the list. It is read before each run.", nil},
+			{"connection", "server-reminders", "comment", "What happens when the server was off at nine?", "failed", "", nil},
+			{"component", "tasks", "change", "Offer the late tasks as one question instead of reading every task.", "needs_clarification", "One thing decides how this is drawn.", []string{"Should a task that is done but was late be left out?"}},
+		}}},
+		{"arch-blocked", "Architecture: Accept is blocked", showReviewing{blocked: "The Marshal is still preparing the project summary."}},
 	} {
 		comment := SettingCapability{Op: "run/architecture.comment", Target: Target{Kind: "run", ID: showRun}, RunID: showRun, Revision: 2, AttemptID: "attempt-1"}
 		g = showArchitectureBoard(t, "decision", comment)
@@ -389,32 +593,8 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 		g.board.Architecture = &vm.ArchitectureStatus{Revision: 2}
 		g.architecture(fixed(first), nil)
 		v := showPlace(g, "architecture", w.id, w.title, showArchPath)
-		showReview(g, v, showProposal(draft, "reminders"), 2, w.blocked)
-		if w.withComments && len(v.Review["/api/review"]) > 0 {
-			var revState map[string]any
-			if err := json.Unmarshal(v.Review["/api/review"], &revState); err == nil {
-				revState["builders"] = map[string]any{"api": "claude", "tasks": "codex", "reminders": "agy"}
-				revState["comments"] = []map[string]any{
-					{
-						"id": "c-reminders-1", "revision": 2, "request_type": "comment",
-						"target":  map[string]any{"kind": "component", "id": "reminders"},
-						"comment": "Keep reminder schedule configurable per user timezone.",
-						"status":  "answered", "resolved": true,
-						"reply": "Each reminder run reads the list owner's timezone before sending.",
-					},
-					{
-						"id": "c-tasks-2", "revision": 2, "request_type": "change",
-						"target":  map[string]any{"kind": "component", "id": "tasks"},
-						"comment": "Expose an overdue query method instead of scanning every task.",
-						"status":  "needs_clarification", "resolved": false,
-						"questions": []string{"Should completed tasks with past due dates be skipped?"},
-					},
-				}
-				if updated, err := json.Marshal(revState); err == nil {
-					v.Review["/api/review"] = updated
-				}
-			}
-		}
+		w.review.proposal, w.review.before, w.review.revision = showProposal(draft, "reminders"), showProposal(accepted, ""), 2
+		showReview(g, v, w.review)
 		all = append(all, v)
 	}
 
