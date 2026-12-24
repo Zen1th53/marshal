@@ -66,6 +66,13 @@ func (t roleTurn) ask(ctx context.Context) (record []byte, payload json.RawMessa
 		}
 		return err
 	}
+	record, _, err = t.send(ctx, about, question)
+	return record, payload, err
+}
+
+// send asks a question over the adapter, and once more over another version when
+// a new one does not open the session.
+func (t roleTurn) send(ctx context.Context, about acpworker.Adapter, question acpworker.Question) (record []byte, answer string, err error) {
 	var after *ACPAdapter
 	for again := false; ; again = true {
 		a, err := (*acpAdapters.Load()).Adapter(ctx, t.provider, ACPAdapterWish{CLI: t.binary, After: after, Progress: t.progress()})
@@ -73,7 +80,7 @@ func (t roleTurn) ask(ctx context.Context) (record []byte, payload json.RawMessa
 			err = errors.New("no ACP adapter was found")
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, "", err
 		}
 		for _, line := range a.Notices {
 			t.say(line)
@@ -81,7 +88,7 @@ func (t roleTurn) ask(ctx context.Context) (record []byte, payload json.RawMessa
 		launch := about
 		launch.Version, launch.Command, launch.Env = a.Version, append([]string{a.Binary}, a.Command...), slices.Concat(about.Env, a.Env)
 		question.Opened = a.Opened
-		record, _, err = launch.Ask(ctx, question)
+		record, answer, err = launch.Ask(ctx, question)
 		var closed *acpworker.NotOpenedError
 		if errors.As(err, &closed) && !closed.NotAdapter && ctx.Err() == nil {
 			stepped := ""
@@ -113,7 +120,7 @@ func (t roleTurn) ask(ctx context.Context) (record []byte, payload json.RawMessa
 		if errors.Is(err, acp.ErrSignIn) {
 			err = fmt.Errorf("%s is not signed in: %w", ProviderDisplayName(t.provider), err)
 		}
-		return record, payload, err
+		return record, answer, err
 	}
 }
 

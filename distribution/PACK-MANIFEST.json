@@ -7036,13 +7036,13 @@
     },
     {
       "path": "internal/app/role_turn_acp.go",
-      "sha256": "942fa14d05bcc5eb1a37ec69eab6533e60d9ebd27c7de551d734a5e551601c15",
-      "bytes": 7126
+      "sha256": "f66844962560dc529f54de5c19e475759bac37de8a82579bb070f684032a2ff7",
+      "bytes": 7472
     },
     {
       "path": "internal/app/role_turn_acp_test.go",
-      "sha256": "01429b583479ec598c7c18db38391d21dd4c330ee79341f0c017e93abb828986",
-      "bytes": 12316
+      "sha256": "482cee7ebaf2f3367ccb1101a7ec076a49717d9cc71d801bd7113de3372398e9",
+      "bytes": 13240
     },
     {
       "path": "internal/app/role_turn_answer.go",
@@ -7176,8 +7176,8 @@
     },
     {
       "path": "internal/app/session_inventory_execution.go",
-      "sha256": "841c34cf035403597a05523572fd688922cb06310cc55c581e5720925067e9ab",
-      "bytes": 1758
+      "sha256": "51417275a978ee79149c441cf510b7b8e75522dfff4020b7077dee57a43f0c84",
+      "bytes": 3014
     },
     {
       "path": "internal/app/session_inventory_opencode.go",
@@ -29426,8 +29426,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "76d6dbe376a3c5623af043a9925c51b438ed5bdf374e60845283435aeb65f8f7",
-      "bytes": 677811
+      "sha256": "61564873f80e4dd3f78590490623a0639d04649843d834079bd03e82d3d4e6c7",
+      "bytes": 677885
     },
     {
       "path": "tools/extreme/prq/main_default.go",

@@ -314,3 +314,25 @@ func TestRoleSchemasCanBeChecked(t *testing.T) {
 		}
 	}
 }
+
+// One message to an earlier Codex conversation goes over the adapter too.
+func TestNativeCodexMessageOverTheAdapter(t *testing.T) {
+	b := newRoleTestBench(t, "codex", acptest.Scenario{Turns: []acptest.Turn{roleReply(t, "codex", roleTestAnswer)}})
+	r, _ := openTestMemoryService(t)
+	var first roleTestVerdict
+	if err := b.cli.turn(b.ctx, "the question", roleTestSchema, &first); err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.askNativeCodex(t.Context(), "resume", "codex-session-1", b.cli.Binary, []string{"go on"})
+	if err != nil || strings.TrimSpace(out) != roleTestAnswer {
+		t.Fatalf("%q, %v", out, err)
+	}
+	if texts := b.prompts(t); len(texts) != 2 || texts[1] != "go on" {
+		t.Errorf("sent: %q", texts)
+	}
+	for _, tail := range [][]string{nil, {"--yolo"}, {"a", "b"}} {
+		if _, err := r.askNativeCodex(t.Context(), "resume", "codex-session-1", b.cli.Binary, tail); err == nil {
+			t.Errorf("taken: %q", tail)
+		}
+	}
+}
