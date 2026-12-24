@@ -64,7 +64,10 @@ type control struct {
 	// unread is the option that counts when a value could not be read. "" lets the
 	// user's own count, or the default.
 	unread string
-	own    *own // a value that is more than one of fixed options
+	// lost and instead make the sentence of Look, where the title and the words of
+	// the value would not do.
+	lost, instead string
+	own           *own // a value that is more than one of fixed options
 }
 
 // own is a value of its own shape.
@@ -88,7 +91,8 @@ var controls = []control{
 	{heading: "Conversations", id: Start, title: "A new conversation starts with", kind: Choice, perProject: true, own: &start,
 		why: "Change it if you keep choosing the same model by hand."},
 	{heading: "Conversations", id: Permissions, title: "Permissions a new conversation starts with", kind: Choice, perProject: true, own: &permissions,
-		why: "Change it if a new conversation should ask you more, or less, than its engine does at first."},
+		lost: "which permissions a conversation starts with",
+		why:  "Change it if a new conversation should ask you more, or less, than its engine does at first."},
 	{heading: "Conversations", id: FileChanges, title: "File changes", kind: Choice, perProject: true, hidden: true, unread: "ask",
 		options: []Option{{ID: "free", Name: "Free"}, {ID: "ask", Name: "Ask first"}}},
 	{heading: "Conversations", id: Memory, title: "Tell a new conversation what the project remembers", kind: Choice, perProject: true, later: true, unread: "off",
@@ -130,8 +134,10 @@ var controls = []control{
 		options: yesNo},
 
 	{heading: "Marshal", id: Engines, title: "Engines Marshal may use", kind: Choice, perProject: true, later: true, own: &enginesUsed,
+		lost: "which engines are switched off", instead: "every engine can be used",
 		why: "Switch an engine off if it should be neither offered nor used."},
 	{heading: "Marshal", id: Accounts, title: "Account of an engine", kind: Choice, perProject: true, later: true, own: &accounts,
+		lost: "which account you chose", instead: "it uses the usual one",
 		why: "Change it if you have several accounts; it counts from the next conversation or worker on."},
 	{heading: "Marshal", id: OpenWeb, title: "Open the Web window when Marshal starts", kind: OnOff,
 		why:     "Turn it on if you work in the Web window rather than in the terminal.",

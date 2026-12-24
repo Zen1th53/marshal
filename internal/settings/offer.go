@@ -151,6 +151,9 @@ type Values struct {
 	// not be read; Permissions is then empty. Do not start a conversation without
 	// asking for its mode. It stays false when only other settings are unreadable.
 	PermissionsUnknown bool
+	// Unread names each setting whose choice could not be read; nil when there is
+	// none. What counts in its place is in the other fields.
+	Unread []Unread
 	// FileChanges is replaced by Permissions and is no longer on the page. It stays
 	// until the root has stopped reading it.
 	FileChanges string
@@ -170,6 +173,12 @@ type Values struct {
 	// not here uses its usual one.
 	Accounts map[string]string
 	Workers  Workers
+}
+
+// Unread is a setting whose choice could not be read.
+type Unread struct {
+	ID       string // as in Change; not for the screen
+	Sentence string // for the user: what could not be read, and what counts instead
 }
 
 // Workers is what counts for workers.

@@ -1,6 +1,9 @@
 package choices
 
-import "errors"
+import (
+	"encoding/json"
+	"errors"
+)
 
 // Store keeps the records of one level. Get returns nothing, and no error, when
 // there is no record.
@@ -66,48 +69,56 @@ func unkept(cause error) error {
 // Value returns the value that counts and where it comes from. It is usable also
 // when there is an error.
 func (b *Box) Value(id string) ([]byte, From, error) {
+	data, from, _, err := b.look(id)
+	return data, from, err
+}
+
+// look is Value. damaged says that a record that could count was read but holds no
+// value at all; that is no error, so that a click can still replace it.
+func (b *Box) look(id string) (value []byte, from From, damaged bool, problem error) {
 	c, ok := find(id)
 	if !ok {
-		return nil, FromDefault, refuse("Marshal does not have this setting.")
+		return nil, FromDefault, false, refuse("Marshal does not have this setting.")
 	}
-	var problem error
 	if c.perProject || c.projectOnly {
-		data, err := b.read(b.project, c)
+		data, broken, err := b.read(b.project, c)
 		if data != nil {
-			return data, FromProject, nil
+			return data, FromProject, false, nil
 		}
-		problem = err
+		damaged, problem = broken, err
 	}
 	var data []byte
 	var err error
 	if !c.projectOnly {
-		data, err = b.read(b.user, c)
+		var broken bool
+		data, broken, err = b.read(b.user, c)
+		damaged = damaged || broken
 	}
 	if err = errors.Join(problem, err); err != nil {
 		err = unread(err)
 		if c.unread != "" {
-			return write(c.unread), FromDefault, err
+			return write(c.unread), FromDefault, damaged, err
 		}
 		if c.own != nil && c.own.strict {
-			return b.first(c), FromDefault, err
+			return b.first(c), FromDefault, damaged, err
 		}
 	}
 	if data != nil {
-		return data, FromUser, err
+		return data, FromUser, damaged, err
 	}
-	return b.first(c), FromDefault, err
+	return b.first(c), FromDefault, damaged, err
 }
 
 // read returns nil when the level has no value, or none that fits any more.
-func (b *Box) read(s Store, c control) ([]byte, error) {
+func (b *Box) read(s Store, c control) (value []byte, damaged bool, err error) {
 	if s.Get == nil {
-		return nil, nil
+		return nil, false, nil
 	}
 	data, err := s.Get(c.id)
 	if err != nil || !b.fits(c, data) {
-		return nil, err
+		return nil, err == nil && data != nil && !json.Valid(data), err
 	}
-	return data, nil
+	return data, false, nil
 }
 
 // present is Value for a change, which must not build on a value that could not
@@ -194,7 +205,7 @@ func (b *Box) BackAll() error {
 }
 
 func (b *Box) clear(inProject bool, c control) error {
-	if data, err := b.read(b.level(inProject), c); data == nil {
+	if data, damaged, err := b.read(b.level(inProject), c); data == nil && !damaged {
 		return err
 	}
 	return b.put(inProject, c.id, unset)

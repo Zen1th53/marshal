@@ -416,3 +416,47 @@ func TestPermissionsUnknown(t *testing.T) {
 		}
 	}
 }
+
+// What could not be read is told by name, with what really counts in its place.
+func TestUnread(t *testing.T) {
+	p := newPage(t)
+	if v := p.values(); v.Unread != nil {
+		t.Fatalf("%+v", v.Unread)
+	}
+	two := `{"codex":{"value":"two","name":"Two","engine":"Codex"}}`
+	for _, x := range []struct {
+		id, user, project, want string // "?" cannot be read
+	}{
+		{"accounts", "", "?", "Marshal could not read in Settings which account you chose, so it uses the usual one."},
+		{"accounts", two, "?", "Marshal could not read in Settings which account you chose, so your choice for all projects counts."},
+		{"accounts", "?", two, ""},
+		{"accounts", "", "broken", "Marshal could not read in Settings which account you chose, so it uses the usual one."},
+		{"accounts", "null", "null", ""},
+		{"engines", "?", "", "Marshal could not read in Settings which engines are switched off, so every engine can be used."},
+		{"memory", `"on"`, "?", "Marshal could not read in Settings “Tell a new conversation what the project remembers”, so “No” counts."},
+		{"permissions", "", "?", "Marshal could not read in Settings which permissions a conversation starts with, so choose them for each conversation."},
+	} {
+		get := func(value string) func(string) ([]byte, error) {
+			return func(id string) ([]byte, error) {
+				switch {
+				case id != x.id || value == "":
+					return nil, nil
+				case value == "?":
+					return nil, errors.New("unreadable")
+				}
+				return []byte(value), nil
+			}
+		}
+		n := p.needs
+		n.User.Get, n.Project.Get = get(x.user), get(x.project)
+		p.h.Connect(n)
+		v, _ := p.h.Values()
+		var want []Unread
+		if x.want != "" {
+			want = []Unread{{x.id, x.want}}
+		}
+		if !reflect.DeepEqual(v.Unread, want) {
+			t.Errorf("%+v gave %+v", x, v.Unread)
+		}
+	}
+}
