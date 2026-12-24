@@ -19,10 +19,10 @@ func TestSetupQuestionTakesOneClick(t *testing.T) {
 	no := strings.Index(question+setupWords, setupNo) + 1
 	end := len(question+setupWords) + 1
 	for _, test := range []struct {
-		name       string
-		col, row   int
-		want       bool
-		rest       string
+		name     string
+		col, row int
+		want     bool
+		rest     string
 	}{
 		{name: "yes", col: yes + 2, row: 9, want: true},
 		{name: "no", col: no, row: 9},
