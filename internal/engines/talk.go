@@ -24,6 +24,7 @@ type reach struct {
 	worked  func(engine, version string)
 	start   session.Starter
 	quiet   time.Duration // 0 for the usual one
+	faster  int           // divides the pauses of the played engine; 0 leaves them
 }
 
 // open is one open conversation.
@@ -215,12 +216,13 @@ func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (
 
 // try opens a session with one version of the adapter, another one than without.
 func (h *Head) try(ctx context.Context, who key, o session.Order, without string, tell func(string)) (_ *open, version string, err error) {
-	launch, err := h.reach.prepare(ctx, o.Engine, without, tell)
+	reach := h.reachOf(o.Engine)
+	launch, err := reach.prepare(ctx, o.Engine, without, tell)
 	if err != nil {
 		return nil, "", err
 	}
 	o.Program, o.Args, o.Extra = launch.Program, launch.Args, slices.Concat(o.Extra, launch.Env)
-	talk, err := session.Open(ctx, o, h.reach.start)
+	talk, err := session.Open(ctx, o, reach.start)
 	if err != nil {
 		launch.Release()
 		return nil, launch.Version, err

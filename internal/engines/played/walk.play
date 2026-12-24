@@ -1,0 +1,289 @@
+# A played engine that does everything a real one can do, each by a word in the message:
+# ask, edit, run, long, fail, limit, todo, remember, lookup, worker.
+# The format is described in the comment of engines/played/script.
+
+speed: 40ms
+model: large | Played Large | Thinks longest, for the hard work | low, medium, high*, max
+model: middle | Played Middle | For most work | low, medium*, high
+model: small | Played Small | Quick, without levels
+mode: careful | Ask first | Asks before every change and every command | asks for everything
+mode: edits | Edit freely | Changes files by itself, asks before a command | asks for commands
+mode: worker | Work alone | Asks nothing inside the project folder | asks nothing
+mode: free | Full access | Asks nothing at all | asks nothing
+context: 18000 of 200000
+allowance: 5h limit | 42% | 5h | 2h10m
+allowance: Weekly limit | 63% | 7d | 3d
+
+# In a conversation and in the task of a worker, only the user's own words count.
+message from: The user's message:
+paragraph from: The task:
+
+# What Marshal itself writes to an engine.
+
+when it begins: This message is from Marshal, not typed by the user.
+  usage: 900 in, 30 out
+  say: Good, I leave that out. The rest is done.
+
+when it begins: You plan work.
+  think: The order can be split into two parts that do not touch each other.
+  use: Look at the project
+    took: 1s
+  usage: 4100 in, 260 out
+  say
+    | Task: Write the first page
+    | Do: Add a page to the folder "played" with three facts about the project.
+    | Done: The page is there and has three facts.
+    |
+    | Task: Write the second page
+    | Do: Add another page to the folder "played" with what comes next.
+    | Done: The page is there and names one next step.
+
+when it begins: You review the work of somebody else.
+  think: I compare the change with the task.
+  wait: 1s
+  usage: 6200 in, 140 out
+  say
+    | Finding: medium | played | The page does not say who it is written for.
+    | Finding: low | played | The last fact is only a repetition of the first one.
+
+when it begins: You look at a plan with fresh eyes
+  usage: 2400 in, 8 out
+  say: No findings.
+
+when it begins: You design work before it is built.
+  think: A short design is enough here.
+  usage: 3300 in, 190 out
+  say
+    | Two pages are added to the folder "played". They depend on nothing that is there.
+    | Each page stands by itself, so they can be written at the same time.
+    | It stays open who reads them first.
+
+when it begins: Divide this software project into the parts
+when it begins: Look into one part of this software project
+  fail: The played engine cannot draw a map
+
+# What the user can say.
+
+when: ask
+  think: There are two ways, and only the user can choose.
+  wait: 500ms
+  say: Before I go on I need one decision.
+  ask: Should the start page greet the visitor by name?
+    choice: Yes | It needs a name in the settings
+      say: Yes it is. The page then greets everybody by name.
+    choice: No | The same words for everybody
+      say: No it is. The page then has the same greeting for everybody.
+    skip
+      say: Then I leave the greeting as it is for now.
+  usage: 5200 in, 90 out, 3000 cached
+
+when: edit
+  think: First I write the settings down as they are, then I change them.
+  edit: played/settings.md
+    took: 400ms
+    | # Settings of the start page
+    |
+    | Draft {random}
+    |
+    | - greeting: Welcome
+    | - colour: grey
+    | - width: 640
+    | - shadow: none
+    | - corners: square
+    | - language: English
+    |
+    | ## Notes
+    |
+    | The page is plain on purpose.
+    | Nobody has looked at it on a phone.
+    |
+    | ## Open
+    |
+    | - Who writes the final words?
+  read: played/settings.md
+    took: 300ms
+  say: The settings are written down. Now the real change, which you decide about.
+  edit: played/settings.md
+    asks: The page is hard to read on a phone, and the grey is too light.
+    took: 800ms
+    | # Settings of the start page
+    |
+    | Version {random}
+    |
+    | - greeting: Welcome back
+    | - colour: dark blue
+    | - contrast: at least 7 to 1
+    | - width: the whole screen, at most 720
+    | - margin: 16
+    | - shadow: soft
+    | - corners: round, 8
+    | - language: that of the visitor
+    |
+    | ## On a phone
+    |
+    | - one column
+    | - letters of 17 points
+    | - buttons that are 44 points high
+    |
+    | ## Notes
+    |
+    | The page is plain on purpose, but it is not grey any more.
+    | It was looked at on a small and on a large phone.
+    |
+    | ## Open
+    |
+    | - Who writes the final words?
+    | - Which picture stands at the top?
+    yes
+      say: The settings are changed, in played/settings.md.
+    no
+      say: I left the settings as they were.
+  context: 31000 of 200000
+  usage: 8400 in, 610 out, 5000 cached
+
+when: run
+  think: I look at the state first, then I check everything.
+  run: ls -la
+    took: 500ms
+    print
+      | README.md
+      | main.go
+      | main_test.go
+  run: make check
+    asks: It shows whether everything still works together.
+    took: 4s
+    print
+      | checking the format ... ok
+      | checking the words ... ok
+      | test 1 of 4 ... ok
+      | test 2 of 4 ... ok
+      | test 3 of 4 ... ok
+      | test 4 of 4 ... ok
+      | all checks passed in 3.9 s
+    yes
+      say: Every check passed. One more, which is known to be broken.
+      run: make pictures
+        took: 1s
+        print
+          | drawing 3 pictures
+          | picture 2: the colour "greyish" is not known
+        fails
+      say: The pictures could not be drawn, because one colour has a wrong name.
+    no
+      say: I did not check anything.
+  usage: 7100 in, 240 out, 4200 cached
+
+when: long
+  think: This becomes a long story.
+  repeat: 80
+    say: Part {n} of 80. The river goes on through the plain, past the mill and the old bridge, and nobody on the bank is in a hurry. A boat drifts by, someone waves, and the water keeps its slow pace until the next bend.
+    context: 52000 of 200000
+  usage: 6000 in, 5200 out
+
+when: fail
+  say: I try to reach the model.
+  wait: 1s
+  fail: The connection to the model was lost
+
+when: limit
+  say: I begin with the first part.
+  wait: 500ms
+  limit: 90s
+  say: The limit is free again, and here is the rest of the answer.
+  usage: 3000 in, 40 out
+
+when: todo
+  think: Three steps are enough.
+  todo
+    [>] Read what is there
+    [ ] Write the new page
+    [ ] Check the links
+  use: Look at what is there
+    took: 1s
+  todo
+    [x] Read what is there
+    [>] Write the new page
+    [ ] Check the links
+  use: Write the new page
+    took: 1500ms
+  todo
+    [x] Read what is there
+    [x] Write the new page
+    [>] Check the links
+    [ ] Tell what was found
+  use: Check the links
+    took: 1s
+  todo
+    [x] Read what is there
+    [x] Write the new page
+    [x] Check the links
+    [x] Tell what was found
+  say: All steps are done, and every link works.
+  usage: 5600 in, 180 out, 4000 cached
+
+when: remember
+  think: This holds for longer than today, so it goes into the memory.
+  call: marshal-memory memory_remember
+    title: Pages are written for phones first
+    body: Every new page is looked at on a phone before it is looked at on a large screen. Noted in the trial {random}.
+    kind: decision
+  say: The memory answered: {result}
+  usage: 5300 in, 120 out, 4100 cached
+
+when: lookup
+  think: The project itself knows this best.
+  call: marshal-lookup project_overview
+    max_records: 5
+  say
+    | The lookup answered:
+    |
+    | {result}
+  call: marshal-memory memory_recall
+    question: How are pages written?
+  say
+    | The memory answered:
+    |
+    | {result}
+  usage: 6900 in, 300 out, 4100 cached
+
+# A worker comes here too, unless its task has one of the words above.
+when: worker
+when it begins: You do one task in a project.
+  think: One page is enough for this task.
+  todo
+    [>] Write the page
+    [ ] Look at it once more
+  edit: played/page-{random}.md
+    took: 1500ms
+    | # Page {random}
+    |
+    | What was asked for:
+    |
+    | {message}
+    |
+    | - The page stands by itself.
+    | - It was written by the played engine.
+    | - Nothing else was changed.
+  todo
+    [x] Write the page
+    [>] Look at it once more
+  read: played/page-{random}.md
+    took: 500ms
+  todo
+    [x] Write the page
+    [x] Look at it once more
+  context: 27000 of 200000
+  usage: 7400 in, 420 out, 5000 cached
+  say: I added the page played/page-{random}.md and changed nothing else. I did not check who links to it.
+
+otherwise
+  think: That is a simple one.
+  wait: 500ms
+  usage: 2100 in, 60 out, 1500 cached
+  context: 21000 of 200000
+  say
+    | This answer is played from a script; no model was asked.
+    |
+    | You said: {message}
+    |
+    | One of these words in a message shows more: **ask**, **edit**, **run**, **long**, **fail**, **limit**, **todo**, **remember**, **lookup**, **worker**.

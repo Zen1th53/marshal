@@ -1,0 +1,5 @@
+{
+  "address": "engines/played/tools",
+  "does": "Uses the tools of one tool server for the played engine.",
+  "children": []
+}
