@@ -54,7 +54,7 @@ func TestLimitButtons(t *testing.T) {
 	  globalThis.work = more => ({ready: true, loaded: true, version: 1, can: {goon: true, goonafter: true}, functions: [], tasks: [], own: [], jobs: [], runs: [], ...more});
 	  show({work: work({runs: [run("Held", {engine: "claude", model: true, until: "2026-01-02T12:00:00Z"})]})}); press(slot, "Go on now with Haiku")`)
 	b.last(`"goon"`, `"id":"Held"`, `"engine":"claude"`, `"model":"haiku"`)
-	b.run(`press(slot, "Go on now with Codex")`)
+	b.run(`press(slot, "Go on now with Codex, Gpt")`)
 	b.last(`"goon"`, `"id":"Held"`, `"engine":"codex"`)
 	b.run(`[...slot.querySelectorAll("button")].find(x => /^Wait until .*\d\d:00.*, then go on$/.test(x.textContent)).click()`)
 	b.last(`"goonafter",{"id":"Held"}`)

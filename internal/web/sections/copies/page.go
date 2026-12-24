@@ -56,6 +56,7 @@ type Page struct {
 	changed func()
 	running sync.WaitGroup
 	one     sync.Mutex // one change at a time
+	reading sync.Mutex // one reading at a time, so that the last one counts
 
 	mu         sync.Mutex
 	all        []Copy
@@ -64,6 +65,9 @@ type Page struct {
 	then       string
 	loaded     bool
 }
+
+// every is how often the page looks for a copy that another window has saved or removed.
+const every = 3 * time.Second
 
 // New makes the page. busy tells whether something runs that would lose its ground
 // when a copy is brought back.
@@ -81,21 +85,43 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 	go func() {
 		defer p.running.Done()
 		p.load()
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			p.load()
+		}
 	}()
 }
 
 // Wait returns when nothing of the page runs any more.
 func (p *Page) Wait() { p.running.Wait() }
 
+// load reads the list, and tells when it is another one than before.
 func (p *Page) load() {
+	p.reading.Lock()
+	defer p.reading.Unlock()
 	all, unreadable, err := p.needs.List()
-	p.mu.Lock()
-	p.all, p.unreadable, p.trouble, p.loaded = all, unreadable, "", true
+	trouble := ""
 	if err != nil {
-		p.trouble = err.Error()
+		trouble = err.Error()
 	}
+	p.mu.Lock()
+	same := p.loaded && p.unreadable == unreadable && p.trouble == trouble &&
+		slices.EqualFunc(p.all, all, func(a, b Copy) bool {
+			when := a.Made.Equal(b.Made)
+			a.Made = b.Made
+			return when && a == b
+		})
+	p.all, p.unreadable, p.trouble, p.loaded = all, unreadable, trouble, true
 	p.mu.Unlock()
-	p.changed()
+	if !same {
+		p.changed()
+	}
 }
 
 // Frame is what the page draws.
@@ -143,6 +169,7 @@ func (p *Page) change(f func() error) any {
 	err := f()
 	if p.needs.List != nil {
 		p.load()
+		p.changed()
 	}
 	return outcome(err)
 }
