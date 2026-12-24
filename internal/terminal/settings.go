@@ -99,6 +99,19 @@ func (w *window) openSettings() {
 		return
 	}
 	list()
+	p.sheet.again = func() func() (func(), error) {
+		if len(clicks) > 0 { // it is read again after them
+			return nil
+		}
+		return func() (func(), error) {
+			got, err := n.List(w.ctx)
+			return func() {
+				if len(clicks) == 0 {
+					groups = got
+				}
+			}, err
+		}
+	}
 }
 
 // now is the present value in a few words. A list of what is shown has no room.

@@ -11,6 +11,7 @@ type Ability struct {
 	Few   bool // only its own eight or sixteen colours
 	Plain bool // only the signs of ASCII
 	Still bool // the user wants nothing to move
+	Light bool // its ground is light
 }
 
 // Of reads it from the environment. What nobody says counts as possible, except
@@ -25,11 +26,19 @@ func Of(getenv func(string) string) Ability {
 			!strings.Contains(name, "direct") && !manyColours[name],
 		Plain: plain(cmp.Or(getenv("LC_ALL"), getenv("LC_CTYPE"), getenv("LANG"))),
 		Still: still != "" && still != "0",
+		Light: light(getenv("COLORFGBG")),
 	}
 }
 
 // manyColours are terminals that have 256 colours without a name that says so.
 var manyColours = map[string]bool{"xterm-kitty": true, "xterm-ghostty": true, "alacritty": true, "wezterm": true, "foot": true, "contour": true}
+
+// light reads the colours that some terminals name, "0;15" or "0;default;15": the last one
+// is the ground.
+func light(colours string) bool {
+	ground := colours[strings.LastIndex(colours, ";")+1:]
+	return ground == "7" || ground == "15"
+}
 
 // plain reports whether a locale is named and is not one of UTF-8.
 func plain(locale string) bool {

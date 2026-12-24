@@ -178,7 +178,7 @@ func (w *window) takeSecond(k *talk, t *turn, e Event) {
 }
 
 // fellSilent says which of the two gave no reply, and offers to go on with the other.
-func (w *window) fellSilent(k *talk, t *turn) {
+func (w *window) fellSilent(k *talk, t *turn, s silence) {
 	if t.by == nil || !w.paired() {
 		return
 	}
@@ -187,7 +187,9 @@ func (w *window) fellSilent(k *talk, t *turn) {
 	if t.by.second {
 		other = w.present()
 	}
-	e := w.say(k, screen.Entry{Kind: screen.Facts, Text: t.by.name + " fell silent."})
+	e := w.say(k, screen.Entry{Kind: screen.Facts, Text: s.text()})
+	s.key = e.Key
+	w.silent = append(w.silent, s)
 	if b := w.main.beside; b != nil && b.trouble && w.main.trouble {
 		w.dropOffers() // neither of them has answered
 		return
@@ -221,14 +223,15 @@ func (w *window) dropOffers() {
 	w.offers = nil
 }
 
-// offerAdvice puts the two buttons under a reply of the second.
-func (w *window) offerAdvice(key int) {
+// offerAdvice puts the two buttons under a reply of the second. One that broke off is no
+// advice to act on.
+func (w *window) offerAdvice(key int, whole bool) {
 	e := w.main.entry(key)
 	if e == nil || !w.paired() {
 		return
 	}
 	var buttons []screen.Button
-	if _, all := w.main.reply(key); replyText(all) != "" {
+	if _, all := w.main.reply(key); whole && replyText(all) != "" {
 		buttons = append(buttons, screen.Button{ID: numbered(letLeadAct, key), Label: "Let the lead act on this"})
 	}
 	w.offer(e, append(buttons, screen.Button{ID: numbered(pairButton, swapPair), Label: "Swap"})...)
@@ -423,10 +426,14 @@ func (w *window) swap() {
 		return
 	}
 	lead := w.present()
-	n := w.nameParts(w.second)
+	n, second := w.nameParts(w.second), w.engine(lead.EngineID)
+	if second.NotSecond {
+		w.notice = cmp.Or(oneLine(second.AsSecond), second.Name+" cannot be the second model.")
+		return
+	}
 	w.setPair(w.second, lead)
 	if !w.busy {
-		w.notice = inWords(n.Engine, n.Model) + " leads from the next message on."
+		w.notice = strings.TrimSpace(inWords(n.Engine, n.Model) + " leads from the next message on. " + oneLine(second.AsSecond))
 	}
 }
 
@@ -533,12 +540,20 @@ func (w *window) pairRows(p *page) []screen.Row {
 	if w.paired() {
 		rows = append(rows, screen.Row{Button: button(swapPair, "Swap"), Push: true})
 	}
-	said := "The second only advises: it changes nothing.\nBelow you choose the lead."
-	if p.ofSecond {
-		said = "The second only advises: it changes nothing.\nBelow you choose the second."
+	width := screen.PageText(w.cols, false, w.placed())
+	say := func(text string, tone screen.Tone) {
+		for _, r := range words(text, tone, 0, width) {
+			rows = append(rows, r.Row)
+		}
 	}
-	for _, r := range words(said, screen.Quiet, 0, screen.PageText(w.cols, false, w.placed())) {
-		rows = append(rows, r.Row)
+	say("The second only advises: Marshal opens its engine in reading mode, where there is one, and says no to every change it asks for.", screen.Quiet)
+	if e := w.engine(w.second.EngineID); w.paired() && !p.ofSecond && e.AsSecond != "" { // else it stands in the list
+		say(oneLine(e.AsSecond), screen.Normal)
+	}
+	if p.ofSecond {
+		say("Below you choose the second.", screen.Quiet)
+	} else {
+		say("Below you choose the lead.", screen.Quiet)
 	}
 	return rows
 }
@@ -588,7 +603,7 @@ func (w *window) taken(p *page, engine, model string) string {
 func (w *window) chooseSecond(engine, model int) {
 	e := w.engines[engine]
 	m := e.Models[model]
-	if w.taken(w.page, e.ID, m.ID) != "" {
+	if e.NotSecond || w.taken(w.page, e.ID, m.ID) != "" {
 		return
 	}
 	c := Choice{EngineID: e.ID, ModelID: m.ID}

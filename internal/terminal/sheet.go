@@ -24,6 +24,10 @@ type sheet struct {
 	why   int          // the key of the card whose no gets this text, or 0
 
 	look func(text string) // there is Find on the page, and this hears every change of it
+
+	// again returns how to read once more what the page shows, for when something was changed
+	// elsewhere; nil where that changes nothing. See readAgain.
+	again func() func() (func(), error)
 }
 
 type row struct {

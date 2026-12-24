@@ -42,7 +42,10 @@ func (w *window) openStates() {
 					err = e
 				}
 			}
-			return func() { states, limits, computer = got, left, here }, err
+			return func() {
+				states, limits, computer = got, left, here
+				w.askLimits() // the last line is not to say something else
+			}, err
 		})
 	}
 	// one looks at one engine anew; the others stay as they were.

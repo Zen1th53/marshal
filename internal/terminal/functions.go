@@ -20,7 +20,7 @@ type job struct {
 	title string
 
 	with       Choice // what it was given to
-	name       string // the same in words, when only those are known
+	ran        Run    // or the run that it follows, when that alone says what it was given to
 	permission string // the mode its engine went into since
 	told       bool   // its events have told the ID, so it is not that of an earlier one
 	mends      bool   // it brings changes together after a refused merge
@@ -119,12 +119,12 @@ func (w *window) function(id string) func() {
 		return w.openBuild
 	case id == "review" && n.Review != nil && n.Runs != nil:
 		return func() {
-			w.openRuns("Review: whose work?", func(r Run) bool { return r.State != RunRunning && r.Branch != "" && !r.GoneOn })
+			w.openRuns("Review: whose work?", func(r Run) bool { return r.State != RunRunning && r.Branch != "" && !r.GoneOn && !r.takenUp })
 		}
 	case id == "deliver" && n.Runs != nil:
 		return func() {
 			w.openRuns("Deliver: whose work?", func(r Run) bool {
-				return r.State != RunRunning && r.State != RunAccepted && r.Branch != "" && !r.GoneOn
+				return r.State != RunRunning && r.State != RunAccepted && r.Branch != "" && !r.GoneOn && !r.takenUp
 			})
 		}
 	}
@@ -248,6 +248,12 @@ func (w *window) openBuild() {
 			got, err := w.readArranged()
 			return func() { a = got }, err
 		})
+		p.sheet.again = func() func() (func(), error) {
+			return func() (func(), error) {
+				got, err := w.readArranged()
+				return func() { a = got }, err
+			}
+		}
 	}
 }
 
@@ -335,6 +341,8 @@ func (w *window) jobEnded(k *talk, t *turn) {
 		if k.job.what == "check" {
 			how = "were stopped"
 		}
+	} else if k.trouble && k.job.limited {
+		how = "has met a limit and waits for your word"
 	} else if k.trouble {
 		how = "has failed"
 		if k.job.what == "check" {
@@ -366,17 +374,15 @@ func (w *window) calls() screen.Button {
 	if o.asks {
 		return screen.Button{ID: elsewhereID, Label: "A question waits"}
 	}
+	if w.limited() > 0 { // that work stands still, whatever else goes on
+		return w.resultsButton()
+	}
 	switch running {
 	case 0:
 		if more {
 			return screen.Button{ID: elsewhereID, Label: "At work in another conversation"}
 		}
-		if n := len(w.results); n == 1 {
-			return screen.Button{ID: pressResult, Label: "A result waits for you"}
-		} else if n > 1 {
-			return screen.Button{ID: pressResult, Label: numbered("", n) + " results wait for you"}
-		}
-		return screen.Button{}
+		return w.resultsButton()
 	case 1:
 		return screen.Button{ID: numbered(openJob, at), Label: "1 at work"}
 	}

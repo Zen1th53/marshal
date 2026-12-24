@@ -71,7 +71,7 @@ func (w *window) rework(r Run, with *pick, back func()) []row {
 		}
 		return rows
 	}
-	if r.Branch == "" {
+	if r.Branch == "" || r.takenUp {
 		return nil
 	}
 	if (r.State == RunStopped || r.State == RunFailed) && n.GoOn != nil {
@@ -244,22 +244,27 @@ func (w *window) openSource(s Source) {
 }
 
 // waits reports whether a run is finished and waits for the user's word.
-func (r Run) waits() bool { return r.State == RunFinished && r.Branch != "" && !r.Empty && !r.GoneOn }
+func (r Run) waits() bool {
+	return r.State == RunFinished && r.Branch != "" && !r.Empty && !r.GoneOn && !r.takenUp
+}
 
 const pressResult = "result.0"
 
-// askResults looks for finished work that waits for the user.
+// askResults looks for work that waits for the user: a result, or a worker that met a limit.
 func (w *window) askResults() {
 	if w.needs.Work.Runs == nil {
 		return
 	}
+	w.resultsAsked++
+	ask := w.resultsAsked
 	w.later(func() func() {
-		all, err := w.needs.Work.Runs()
-		waiting := slices.DeleteFunc(slices.Clone(all), func(r Run) bool { return !r.waits() })
+		all, err := w.runs()
+		waiting := slices.DeleteFunc(slices.Clone(all), func(r Run) bool { return !r.waits() && !r.met() })
 		return func() {
-			if err != nil && len(all) == 0 {
+			if err != nil && len(all) == 0 || ask < w.resultsShown {
 				return
 			}
+			w.resultsShown = ask
 			before := w.calls()
 			if w.results = waiting; w.calls() != before {
 				w.moved = w.now()
@@ -273,5 +278,5 @@ func (w *window) openResults() {
 		w.openRun(w.results[0].ID, w.openFunctions)
 		return
 	}
-	w.openRuns("Waits for your word", Run.waits)
+	w.openRuns("Waits for your word", func(r Run) bool { return r.waits() || r.met() })
 }

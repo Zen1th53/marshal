@@ -177,9 +177,11 @@ func TestSettingsChangedElsewhere(t *testing.T) {
 		<-wait
 		return all, choice, err
 	}
+	var s *seat
 	asked := func(want int) {
 		t.Helper()
-		time.Sleep(40 * time.Millisecond)
+		s.until("ask for the engines", func() bool { mu.Lock(); defer mu.Unlock(); return calls >= want })
+		time.Sleep(40 * time.Millisecond) // and not once more
 		mu.Lock()
 		defer mu.Unlock()
 		if calls != want {
@@ -202,7 +204,7 @@ func TestSettingsChangedElsewhere(t *testing.T) {
 		change("plan", free)
 		return nil
 	}
-	s := sit(t, needs)
+	s = sit(t, needs)
 	defer close(looks)
 	looks <- Look{Appearance: "dark", StatusLine: usualLine}
 	s.lastHas("Manual")

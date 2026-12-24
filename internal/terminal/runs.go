@@ -32,14 +32,12 @@ func (w *window) openRuns(name string, fits func(Run) bool) {
 		}
 		earlier := 0
 		for _, r := range runs {
-			word := runWords[r.State]
 			if r.GoneOn {
 				if earlier++; !old {
 					continue
 				}
-				word = "earlier version"
 			}
-			rows = append(rows, item(r.name(), word+"  "+w.clock(r.Started), func() {
+			rows = append(rows, item(r.name(), r.word()+"  "+w.clock(r.Started), func() {
 				w.openRun(r.ID, func() { w.openRuns(name, fits) })
 			}))
 			rows = append(rows, words(w.figures(r), screen.Quiet, 2, width)...)
@@ -57,13 +55,15 @@ func (w *window) openRuns(name string, fits func(Run) bool) {
 		}
 		return rows
 	}})
-	w.load(p, "", func() (func(), error) {
-		all, err := w.needs.Work.Runs()
+	list := func() (func(), error) {
+		all, err := w.runs()
 		if fits != nil {
 			all = slices.DeleteFunc(slices.Clone(all), func(r Run) bool { return !fits(r) })
 		}
 		return func() { runs, read = all, err == nil }, err
-	})
+	}
+	w.load(p, "", list)
+	p.sheet.again = func() func() (func(), error) { return list }
 }
 
 // openRun shows one worker: how it stands, what it wrote, what a reviewer found,
@@ -74,19 +74,18 @@ func (w *window) openRun(id string, back func()) {
 	var p *page
 	with := w.pickFor("review")
 	merged := false // also when only something after the merge has failed
-	list := func() {
-		w.load(p, "", func() (func(), error) {
-			all, err := n.Runs()
-			i := slices.IndexFunc(all, func(r Run) bool { return r.ID == id })
-			if i < 0 {
-				if err == nil {
-					err = errGone
-				}
-				return nil, err
+	read := func() (func(), error) {
+		all, err := w.runs()
+		i := slices.IndexFunc(all, func(r Run) bool { return r.ID == id })
+		if i < 0 {
+			if err == nil {
+				err = errGone
 			}
-			return func() { run = &all[i] }, err
-		})
+			return nil, err
+		}
+		return func() { run = &all[i] }, err
 	}
+	list := func() { w.load(p, "", read) }
 	decide := func(do func(context.Context, string) (Delivery, error), say func(Delivery) string) func() {
 		return func() {
 			if p.waiting {
@@ -112,10 +111,7 @@ func (w *window) openRun(id string, back func()) {
 		r := *run
 		engine, model := w.named(r.Engine, r.Model)
 		rows := words(r.name(), screen.Normal, 0, width)
-		state := runWords[r.State]
-		if r.GoneOn {
-			state = "earlier version"
-		}
+		state := r.word()
 		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{state, engine, model, r.Effort, r.Mode.Name, w.clock(r.Started)},
 			func(s string) bool { return s == "" }), " · "), screen.Quiet, 0, width)...)
 		rows = append(rows, words(w.figures(r), screen.Quiet, 0, width)...)
@@ -133,6 +129,9 @@ func (w *window) openRun(id string, back func()) {
 			if r.Next != "" {
 				rows = append(rows, push("Show the newest version", func() { w.openRun(r.Next, func() { w.openRun(id, back) }) }))
 			}
+		}
+		if r.takenUp {
+			rows = append(rows, words("A worker goes on with it now. You decide about it when that one has ended.", screen.Quiet, 0, width)...)
 		}
 		if ended := r.State != RunRunning && r.Branch != ""; ended && r.State != RunAccepted && !r.Empty && len(r.Dropped) > 0 {
 			rows = append(rows, droppedRows(r.Dropped, width)...)
@@ -178,7 +177,15 @@ func (w *window) openRun(id string, back func()) {
 		if ended && !r.Empty && n.Check != nil {
 			rows = append(rows, push("Run the tests on it", func() { w.checkJob(id, r.name()) }))
 		}
-		if ended && !merged && !r.Empty && r.State != RunAccepted && n.Accept != nil {
+		aside := func() {
+			if n.Decline != nil {
+				rows = append(rows, push("Put it aside", decide(n.Decline, func(Delivery) string { return "The work is put aside. It is not lost: it stays under All workers." })))
+			}
+		}
+		if ended && !merged && r.Empty && r.met() { // it does not wait any more then
+			aside()
+		}
+		if ended && !merged && !r.Empty && !r.takenUp && r.State != RunAccepted && n.Accept != nil {
 			into := "your branch"
 			if r.Into != "" {
 				into = r.Into
@@ -188,8 +195,8 @@ func (w *window) openRun(id string, back func()) {
 				label = "Merge this earlier version into " + into
 			}
 			rows = append(rows, push(label, decide(n.Accept, func(d Delivery) string { return "The work is now in " + d.Into + "." })))
-			if r.State != RunDeclined && !r.GoneOn && n.Decline != nil {
-				rows = append(rows, push("Put it aside", decide(n.Decline, func(d Delivery) string { return "The work is kept in the branch " + d.Branch + "." })))
+			if r.State != RunDeclined && !r.GoneOn {
+				aside()
 			}
 		}
 		if r.ReviewWhy != "" {
@@ -207,6 +214,7 @@ func (w *window) openRun(id string, back func()) {
 		return rows
 	}})
 	list()
+	p.sheet.again = func() func() (func(), error) { return read }
 }
 
 // droppedMost is how many lines of one file are named.
@@ -281,22 +289,18 @@ func (w *window) watch(r Run) {
 				return
 			}
 			j := job{id: r.ID, told: true, what: "build", title: "Build: " + r.name()}
-			w.worker(&j, r)
+			j.worker(r)
 			w.follow(j, r.name(), nil,
 				&turn{cancel: cancel, followed: true, since: r.Started}, func() <-chan Event { return events })
 		}
 	})
 }
 
-// worker says in a job which engine works there.
-func (w *window) worker(j *job, r Run) {
-	engine, model := w.named(r.Engine, r.Model)
-	j.name, j.permission = inWords(engine, model, r.Effort), cmp.Or(r.Mode.ID, j.permission)
-	for _, e := range w.engines {
-		if e.Name == engine {
-			j.with.EngineID = e.ID
-		}
-	}
+// worker says in a job which engine works there. Its names are not kept in words: the
+// list of the engines may come only after it; see atWork.
+func (j *job) worker(r Run) {
+	j.ran, j.permission = r, cmp.Or(r.Mode.ID, j.permission)
+	j.with.EngineID = cmp.Or(r.Engine, j.with.EngineID)
 }
 
 // linesMost is how many lines of one file are shown: enough to read, and few

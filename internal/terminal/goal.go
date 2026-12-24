@@ -87,6 +87,12 @@ func (w *window) openGoal() {
 		return rows
 	}})
 	load(nil)
+	p.sheet.again = func() func() (func(), error) {
+		return func() (func(), error) {
+			got, err := n.Goal()
+			return func() { g, read = got, true }, err
+		}
+	}
 }
 
 func or(text, none string) string {

@@ -14,13 +14,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
-// tap clicks as a user does who has looked first: what was still coming has come,
-// and then time has passed.
+// tap clicks as a user does who has looked first.
 func (s *seat) tap(labels ...string) {
 	s.t.Helper()
 	for _, label := range labels {
 		s.sees(label)
-		time.Sleep(40 * time.Millisecond)
 		s.pass(time.Second)
 		s.click(label)
 	}
@@ -595,7 +593,7 @@ func TestCalled(t *testing.T) {
 	w.stream <- Event{Kind: Question, QuestionID: "q", Text: "May I?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}}
 	s.sees("[ Yes ]")
 	s.press("\x1b[O")
-	time.Sleep(40 * time.Millisecond)                               // nothing on the screen tells that this has come
+	s.taken()                                                       // nothing on the screen tells that this has come
 	w.stream <- Event{Kind: Answered, QuestionID: "q", Answer: "y"} // in another window
 	w.stream <- Event{Kind: Finished}
 	close(w.stream)

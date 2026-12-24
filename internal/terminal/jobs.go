@@ -133,7 +133,7 @@ func (w *window) join(j WorkJob) {
 			before, moved := w.calls(), w.moved
 			one := foundJob(j)
 			if run.ID != "" {
-				w.worker(&one, run)
+				one.worker(run)
 			}
 			k := &talk{job: &one}
 			w.add(k, screen.Entry{Kind: screen.You, At: w.clock(j.Started), Text: oneLine(one.title)})

@@ -38,6 +38,7 @@ const (
 	LookedAt   // the terminal has the keyboard now
 	LookedAway // another program has it
 	Resized    // Cols, Rows
+	Ground     // Light: the colour of the terminal's ground, which was asked for
 	Ended      // the terminal is gone or the program was told to end
 )
 
@@ -47,12 +48,16 @@ type Event struct {
 	Text       string
 	X, Y       int
 	Cols, Rows int
+	Light      bool
 }
 
 const (
 	pasteStart = "\x1b[200~"
 	pasteEnd   = "\x1b[201~"
 	pasteMost  = 1 << 20
+
+	groundStart = "\x1b]11;"
+	groundMost  = 64 // bytes of that answer
 )
 
 var controls = map[byte]Kind{
@@ -112,6 +117,8 @@ func parseEscape(b []byte) (Event, int) {
 	case 0x7f:
 		return Event{Kind: DeleteWord}, 2
 	case '[', 'O':
+	case ']':
+		return ground(b)
 	default:
 		return Event{Kind: Escape}, 1
 	}
@@ -129,6 +136,49 @@ func parseEscape(b []byte) (Event, int) {
 		}
 	}
 	return Event{}, 0
+}
+
+// ground reads the answer to AskGround, "rgb:" and three numbers of one to four hexadecimal
+// digits. Anything else after these two bytes is Escape and what was typed after it.
+func ground(b []byte) (Event, int) {
+	if len(b) < len(groundStart) && strings.HasPrefix(groundStart, string(b)) {
+		return Event{}, 0
+	}
+	if !bytes.HasPrefix(b, []byte(groundStart)) {
+		return Event{Kind: Escape}, 1
+	}
+	end := bytes.IndexAny(b[1:], "\x07\x1b") + 1
+	switch {
+	case end == 0 && len(b) < groundMost:
+		return Event{}, 0
+	case end == 0:
+		return Event{}, len(b)
+	}
+	n := end + 1
+	if b[end] == 0x1b {
+		if n == len(b) {
+			return Event{}, 0
+		}
+		if b[n] != '\\' {
+			return Event{}, end
+		}
+		n++
+	}
+	_, colour, _ := strings.Cut(string(b[len(groundStart):end]), ":")
+	parts := strings.Split(colour, "/")
+	if len(parts) < 3 {
+		return Event{}, n
+	}
+	bright := 0.0
+	for i, share := range []float64{0.299, 0.587, 0.114} { // how bright an eye sees each of them
+		most := uint64(1)<<(4*len(parts[i])) - 1
+		v, err := strconv.ParseUint(parts[i], 16, 16)
+		if err != nil {
+			return Event{}, n
+		}
+		bright += share * float64(v) / float64(most)
+	}
+	return Event{Kind: Ground, Light: bright > 0.5}, n
 }
 
 // mouse reads an SGR report, "<button;column;row" and M for down or m for up.

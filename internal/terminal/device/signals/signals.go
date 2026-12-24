@@ -37,6 +37,10 @@ const (
 	KeepTitle = "\x1b[22;0t"
 	TitleBack = "\x1b]0;\x07\x1b[23;0t"
 
+	// AskGround asks for the colour of the ground. A terminal that does not know the
+	// question says nothing.
+	AskGround = "\x1b]11;?\x07"
+
 	// Bell is the bell of the terminal.
 	Bell = "\a"
 

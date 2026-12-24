@@ -49,7 +49,7 @@ const afterLimit = 5 * time.Second
 // limitRows say that a run met a limit, with the two ways on.
 func (w *window) limitRows(r Run, width int) []row {
 	n, l := w.needs.Work, r.Limit
-	if l == nil || r.State != RunFailed && r.State != RunStopped || r.GoneOn {
+	if l == nil || r.State != RunFailed && r.State != RunStopped || r.GoneOn || r.takenUp {
 		return nil
 	}
 	name := w.engineTitle(l.Engine)
@@ -85,7 +85,7 @@ func (w *window) limitRows(r Run, width int) []row {
 		}
 		at := l.Until.Add(afterLimit)
 		rows = append(rows, push(label, func() {
-			w.beginJob(job{what: "build", id: r.ID, title: "Build: " + r.name(), name: inWords(w.runWith(r)...)}, "Go on from what is done: "+r.name(), nil,
+			w.beginJob(job{what: "build", id: r.ID, title: "Build: " + r.name(), ran: r}, "Go on from what is done: "+r.name(), nil,
 				func(ctx context.Context) <-chan Event { return n.GoOnAt(ctx, r.ID, at) })
 		}))
 	}

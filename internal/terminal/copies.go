@@ -74,6 +74,12 @@ func (w *window) openCopies() {
 		return rows
 	}})
 	load("", nil)
+	p.sheet.again = func() func() (func(), error) {
+		return func() (func(), error) {
+			got, bad, err := n.List()
+			return func() { all, unreadable, read = got, bad, true }, err
+		}
+	}
 }
 
 func (c SavedCopy) name(w *window) string { return strings.TrimSpace(w.clock(c.Made) + "  " + c.Name) }

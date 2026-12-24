@@ -63,9 +63,11 @@ type window struct {
 	lastKey     int
 	busy        bool // the conversation or the engine is being changed
 
-	full, limits string // how full the context is, and what is left of the limits
-	limiting     bool   // the limits are being asked for
-	limitsAgain  bool   // and are to be asked for once more
+	full, limits string    // how full the context is, and what is left of the limits
+	limiting     bool      // the limits are being asked for
+	limitsAgain  bool      // and are to be asked for once more
+	silent       []silence // the lines about one of two that gave no reply, while the turn lasts
+	resetting    bool      // they are asked for again when the one that is used up is free
 	style        Look
 	styled       bool // the settings have told the look
 
@@ -96,12 +98,14 @@ type window struct {
 	quitting *page         // the question before leaving
 	counting bool          // the workers are being counted for it
 
-	last     Conversation      // the newest one
-	results  []Run             // finished work that waits for the user
-	newer    string            // a newer Marshal
-	warnings []string          // what is too much on this computer
-	items    map[string]string // texts of the status line that come from outside
-	tokens   Facts             // of the last reply
+	last         Conversation      // the newest one
+	results      []Run             // work that waits for the user: finished, or ended by a limit
+	resultsAsked int               // counts how often it was asked for
+	resultsShown int               // which of these is shown
+	newer        string            // a newer Marshal
+	warnings     []string          // what is too much on this computer
+	items        map[string]string // texts of the status line that come from outside
+	tokens       Facts             // of the last reply
 
 	place screen.Place // where a page is to stand
 	boxed bool         // the keys go to the message box beside it
@@ -156,6 +160,7 @@ func (w *window) run(ctx context.Context) {
 	w.watchLimits(limitsEvery)
 	w.followMemories(memoriesEvery)
 	w.followJobs()
+	w.followChanges(changesEvery)
 	ticker := time.NewTicker(beat)
 	defer ticker.Stop()
 	clock := time.NewTicker(time.Second)
@@ -269,6 +274,8 @@ func (w *window) askLimits() {
 			if w.limitsAgain {
 				w.limitsAgain = false
 				w.askLimits()
+			} else {
+				w.watchReset()
 			}
 		}
 	})
@@ -306,6 +313,9 @@ func (w *window) happened(e device.Event, open bool) {
 	switch e.Kind {
 	case device.LookedAt, device.LookedAway:
 		w.presence.Looks(e.Kind == device.LookedAt)
+		return
+	case device.Ground:
+		w.able.Light = e.Light
 		return
 	case device.Resized:
 		w.cols, w.rows = e.Cols, e.Rows
@@ -621,7 +631,7 @@ func (w *window) paint() {
 		return screen.Button{ID: e.ID, Label: e.Label}
 	}
 	v := screen.View{
-		Cols: w.cols, Rows: w.rows, Colour: w.colour && !w.able.None, Few: w.able.Few, Plain: w.able.Plain, Appearance: w.style.Appearance,
+		Cols: w.cols, Rows: w.rows, Colour: w.colour && !w.able.None, OnLight: w.able.Light, Few: w.able.Few, Plain: w.able.Plain, Appearance: w.style.Appearance,
 		Quit:    button(actions.Quit),
 		Calls:   w.calls(),
 		Entries: w.at.entries,

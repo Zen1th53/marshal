@@ -30,6 +30,8 @@ const (
 	System                // the terminal's own
 	Dark                  // light words on a dark ground, whatever the terminal has
 	Light
+	OnLight    // the terminal's own ground, which is light, with words that can be read there
+	FewOnLight // the same where there are only its own few colours
 )
 
 // codes are the looks of the styles. Dark and Light set the ground too, so with
@@ -44,6 +46,10 @@ var codes = [...]map[Style]string{
 	Light: {Plain: "38;5;236;48;5;255", Dim: "38;5;242;48;5;255", Strong: "1;38;5;232;48;5;255",
 		Accent: "38;5;24;48;5;255", Press: "1;38;5;24;48;5;255", Good: "38;5;22;48;5;255",
 		Bad: "38;5;124;48;5;255", Name: "38;5;60;48;5;255", Link: "4;38;5;24;48;5;255"},
+	OnLight: {Dim: "38;5;242", Strong: "1", Accent: "38;5;24", Press: "1;38;5;24", Good: "38;5;22",
+		Bad: "38;5;124", Name: "38;5;60", Link: "4;38;5;24"},
+	FewOnLight: {Dim: "2", Strong: "1", Accent: "34", Press: "1;34", Good: "32", Bad: "31",
+		Name: "34", Link: "4;34"},
 }
 
 type cell struct {

@@ -185,6 +185,7 @@ type View struct {
 	Cols, Rows int
 	Colour     bool
 	Appearance string // "dark" or "light"; anything else leaves it to the terminal
+	OnLight    bool   // the terminal has a light ground of its own
 	Few        bool   // the terminal has only its own few colours
 	Plain      bool   // the terminal shows only the signs of ASCII
 	Place      string // what is shown when it is not the conversation
