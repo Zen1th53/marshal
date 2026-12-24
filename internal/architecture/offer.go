@@ -287,7 +287,10 @@ type Question struct {
 }
 
 // Choice is one click.
-type Choice struct{ ID, Label string }
+type Choice struct {
+	ID, Label string
+	No        bool // it refuses or skips
+}
 
 // Finished has the facts of a reply.
 type Finished struct {

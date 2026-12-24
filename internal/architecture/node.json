@@ -15,7 +15,9 @@
     "earlier",
     "inside",
     "tell",
-    "builders"
+    "builders",
+    "paths",
+    "title"
   ],
   "imports": [
     "modernc.org/sqlite",
