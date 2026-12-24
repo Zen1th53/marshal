@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -142,6 +143,7 @@ func TestOpenAgainAfterRestart(t *testing.T) {
 	_, session := (&page{t: t, base: base, bearer: secret}).ask("POST", "/api/session", "", "", nil)
 	key, _ := session.Again.(string)
 	w.Close()
+	http.DefaultClient.CloseIdleConnections() // they lead to the window that is gone
 	if key == "" || strings.Contains(string(record), key) {
 		t.Fatalf("the record %s of the key %q", record, key)
 	}
@@ -157,6 +159,7 @@ func TestOpenAgainAfterRestart(t *testing.T) {
 		t.Fatalf("at %s the old page of %s gets %d %+v", link, base, code, out)
 	}
 
+	http.DefaultClient.CloseIdleConnections()
 	needs.Browsers = web.Browsers{}
 	w, err = web.New().Serve(0, needs)
 	if err != nil {
