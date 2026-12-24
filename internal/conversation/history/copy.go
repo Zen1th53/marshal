@@ -1,6 +1,7 @@
 package history
 
 import (
+	"errors"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/history/copies"
@@ -15,7 +16,8 @@ func (b *Book) Copy(from, to, before string, now time.Time, change func(body []b
 	if err != nil {
 		return Heading{}, err
 	}
-	made := Heading{ID: to, Title: shorten("Copy of " + h.Title), Last: now, Cleared: h.Cleared}
+	made := Heading{ID: to, Title: shorten("Copy of " + h.Title), Last: now, Cleared: h.Cleared,
+		CopyOf: append([]string{from}, h.CopyOf...)}
 	bodies := map[string]Record{}
 	for _, id := range h.Turns {
 		r, found, err := b.store.Load(kindTurn, turnKey(from, id))
@@ -45,4 +47,18 @@ func (b *Book) Copy(from, to, before string, now time.Time, change func(body []b
 	}
 	made.Turns = turns
 	return made, b.save(made)
+}
+
+// CopiedFrom returns the nearest conversation behind a copy that is still there, or "".
+func (b *Book) CopiedFrom(conversation string) string {
+	h, err := b.heading(conversation)
+	if err != nil {
+		return ""
+	}
+	for _, id := range h.CopyOf {
+		if !errors.Is(b.Has(id), ErrUnknown) {
+			return id
+		}
+	}
+	return ""
 }

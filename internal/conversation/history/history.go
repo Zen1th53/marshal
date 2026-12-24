@@ -59,6 +59,8 @@ type Heading struct {
 	Pinned  bool           `json:"pinned,omitempty"`  // it stands before the others
 	Cleared bool           `json:"cleared,omitempty"` // all but its last turn was removed to make room
 	Sizes   map[string]int `json:"sizes,omitempty"`   // bytes of each turn
+
+	CopyOf []string `json:"copy_of,omitempty"` // the conversation it was copied from, then the one that was copied from, and so on
 }
 
 // Found is one place where the searched text stands. Turn is empty when it

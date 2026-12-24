@@ -135,6 +135,11 @@ func (h *Head) Copy(conversation, before string) (Copied, error) {
 	return made, err
 }
 
+// CopiedFrom returns the conversation that Copy made this one from, or "" when it
+// is no copy or that cannot be read. Where that one was deleted, it is the one
+// before it, so that asking again and again leads through all that are still there.
+func (h *Head) CopiedFrom(conversation string) string { return h.book.CopiedFrom(conversation) }
+
 // usualRoom is Needs.Room when nothing else is said.
 const usualRoom = 256 << 20
 
