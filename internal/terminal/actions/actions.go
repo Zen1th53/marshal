@@ -1,5 +1,7 @@
 package actions
 
+import "github.com/Zen1th53/marshal/internal/terminal/actions/security"
+
 // What an entry does.
 const (
 	New           = "new"
@@ -11,13 +13,18 @@ const (
 	Stop          = "stop"
 	Web           = "web"
 	Quit          = "quit"
+	Security      = security.ID
 )
+
+// SecurityLine is what a click on the locked Security entry says.
+const SecurityLine = security.Line
 
 // Entry is one thing to do, done by one click.
 type Entry struct {
 	ID, Label string
 	Note      string // why it is not possible now
 	Off       bool
+	Locked    bool // not part of Marshal yet: shown dimmed, a click only says so
 }
 
 // Now is what decides which entries there are.
@@ -52,7 +59,8 @@ func Menu(now Now) []Entry {
 		}
 		entries = append(entries, e)
 	}
-	entries = append(entries, Get(Functions), Get(Settings), Get(Help))
+	entries = append(entries, Get(Functions), Get(Settings),
+		Entry{ID: Security, Label: security.Label, Note: security.Note, Locked: true}, Get(Help))
 	if now.Web {
 		entries = append(entries, Get(Web))
 	}

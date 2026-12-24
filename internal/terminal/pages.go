@@ -619,7 +619,7 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 	case menuPage:
 		v.Title, v.Back = "Actions", false
 		for _, a := range actions.Menu(now) {
-			v.Rows = append(v.Rows, screen.Row{Button: screen.Button{ID: a.ID, Label: a.Label}, Note: a.Note, Off: a.Off})
+			v.Rows = append(v.Rows, screen.Row{Button: screen.Button{ID: a.ID, Label: a.Label}, Note: a.Note, Off: a.Off, Locked: a.Locked})
 		}
 	case conversationsPage:
 		v.Title, v.Find, none = "Conversations", true, "No conversations yet."
