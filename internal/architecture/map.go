@@ -198,12 +198,13 @@ func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Poin
 
 // Create drafts the map with an engine's help, or revises the newest one when
 // there is one. wish is the user's sentence and may be empty. The new revision is
-// kept but not accepted.
+// kept but not accepted. A question in the stream waits for Answer. Only one map is
+// drawn at a time.
 func (p *Project) Create(ctx context.Context, wish string) <-chan Event {
 	out := make(chan Event, 16)
 	go func() {
 		defer close(out)
-		done, err := p.create(ctx, wish, func(e Event) { send(ctx, out, e) })
+		done, err := p.createAlone(ctx, wish, func(e Event) { send(ctx, out, e) })
 		if err != nil {
 			end(out, Event{Kind: KindFailed, Text: plain(ctx, err)})
 			return
@@ -213,8 +214,25 @@ func (p *Project) Create(ctx context.Context, wish string) <-chan Event {
 	return out
 }
 
+// createAlone refuses a second press while a map is being drawn.
+func (p *Project) createAlone(ctx context.Context, wish string, tell func(Event)) (Finished, error) {
+	p.mu.Lock()
+	if p.busy {
+		p.mu.Unlock()
+		return Finished{}, errors.New("a map of this project is being drawn already")
+	}
+	p.busy = true
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		p.busy = false
+		p.mu.Unlock()
+	}()
+	return p.create(ctx, wish, tell)
+}
+
 func (p *Project) create(ctx context.Context, wish string, tell func(Event)) (Finished, error) {
-	if p.ask == nil {
+	if p.converse == nil {
 		return Finished{}, errors.New("no engine is connected, so the map cannot be drawn")
 	}
 	before, err := p.Map()
@@ -294,10 +312,16 @@ func inward(m create.Map) revisions.Map {
 
 func (p *Project) askInward(ctx context.Context, text string) <-chan create.Event {
 	out := make(chan create.Event)
-	reply := p.ask(ctx, text)
+	reply, answer := p.converse(ctx, text)
 	go func() {
 		defer close(out)
+		var questions []string
+		defer func() { p.dropQuestions(questions) }()
 		for e := range reply {
+			if e.Kind == KindQuestion && answer != nil {
+				e.Question = p.keepQuestion(ctx, e.Question, answer) // before the user can click
+				questions = append(questions, e.Question.ID)
+			}
 			x := create.Event{Kind: string(e.Kind), Text: e.Text, Pass: e}
 			if e.Kind == KindFinished {
 				x.Engine, x.Model, x.In, x.Out = e.Finished.Engine, e.Finished.Model, e.Finished.TokensIn, e.Finished.TokensOut

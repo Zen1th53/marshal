@@ -22,13 +22,16 @@ import (
 // Project is one opened project. It is safe for several goroutines.
 type Project struct {
 	folder, keep string
-	ask          func(context.Context, string) <-chan Event
+	converse     func(context.Context, string) (<-chan Event, func(question, choice string) error) // or nil
 	index        *lookup.Index
 	book         *revisions.Book
 
 	mu     sync.Mutex
 	digest string    // of the map that last was held against
 	last   []Finding // the files as they are now
+	busy   bool      // a map is being drawn
+	asked  map[string]*asked
+	count  int // of the questions so far
 }
 
 // Open gives a handle on a project. It reads and writes nothing in the folder.
@@ -50,7 +53,12 @@ func (h *Head) Open(n Needs) (*Project, error) {
 	if rel, err := filepath.Rel(folder, keep); err == nil && filepath.IsLocal(rel) {
 		return nil, errors.New("the map and the index must be kept outside the project folder")
 	}
-	p := &Project{folder: folder, keep: keep, ask: n.Ask, book: revisions.In(filepath.Join(keep, "map"))}
+	p := &Project{folder: folder, keep: keep, converse: n.Converse, book: revisions.In(filepath.Join(keep, "map"))}
+	if p.converse == nil && n.Ask != nil {
+		p.converse = func(ctx context.Context, text string) (<-chan Event, func(string, string) error) {
+			return n.Ask(ctx, text), nil
+		}
+	}
 	p.index = lookup.At(filepath.Join(keep, "index"), lookup.Needs{
 		Files: func(ctx context.Context) ([]lookup.File, error) {
 			t, err := files.Folder(ctx, folder)
@@ -88,6 +96,10 @@ func resolve(p string) (string, error) {
 
 // Close gives the index back.
 func (p *Project) Close() error { return p.index.Close() }
+
+// Indexed tells whether the lookups can answer; if not, Index has to run first. It
+// changes nothing and does not wait for an index that is being built.
+func (p *Project) Indexed() bool { return p.index.Ready() }
 
 // Index builds the index, or brings it up to date. Nothing else ever builds one.
 // Cancelling ctx stops it; the next run goes on from there.
