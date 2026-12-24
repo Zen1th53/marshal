@@ -18,7 +18,8 @@
 //	mode: ID | name | about | asks for everything
 //	                                  one line for each permission mode, the usual one first;
 //	                                  the last part is "asks for everything", "asks for
-//	                                  commands" or "asks nothing"
+//	                                  commands", "asks nothing" or "only reads": then it asks for
+//	                                  everything, and an edit that does not ask fails
 //	context: 18000 of 200000          how full the context is before the first message
 //	allowance: 5h limit | 42% | 5h | 2h10m
 //	                                  a window of the account: name, use, length, free again in

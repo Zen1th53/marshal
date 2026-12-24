@@ -225,6 +225,9 @@ func (s *Session) Answer(question, choice, words string) error {
 	if i < 0 {
 		return &Problem{Text: "This is not one of the answers to the question."}
 	}
+	if s.order.Advises && !a.no[i] && a.form == nil {
+		return &Problem{Text: s.kind.title + " only advises here, so it gets no yes."}
+	}
 	delete(s.asks, question)
 	if words = strings.TrimSpace(words); a.after {
 		s.approved(t, a.no[i], words)

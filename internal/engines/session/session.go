@@ -50,6 +50,9 @@ type Order struct {
 	Copy   bool
 	// Services leaves the services on that belong to the user's account.
 	Services bool
+	// Advises opens a session that must change nothing, see advice.go. Mode and Services do
+	// not count then.
+	Advises bool
 	// Look opens the adapter only, without a conversation: for its account, its limits,
 	// a sign-in and the list of conversations.
 	Look bool
@@ -100,7 +103,11 @@ type kind struct {
 	signInPage  string
 	modes       [][3]string // known without a session; see Documented
 	usualMode   string
-	planTool    string // asks for the mode in which the engine goes on after a plan
+	reads       string                          // the mode in which it does least; see advice.go
+	sure        bool                            // with advice it surely changes nothing in that mode
+	advice      func(options map[string]any)    // nil, or what else a session needs that only advises
+	swaps       func(mode, model string) string // nil, or a sentence about a mode that answers with another model than the chosen one
+	planTool    string                          // asks for the mode in which the engine goes on after a plan
 	meta        func(model, effort string) map[string]any
 	promptMeta  func(instructions string) map[string]any // fallback when sessionCapabilities.systemPrompt is absent
 	env         func(env []string, folder string) []string
@@ -137,19 +144,19 @@ func nothing(string) string { return "" }
 
 var kinds = map[string]kind{
 	"claude": {
-		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
+		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, reads: claude.Reads, sure: true, advice: claude.Advice, swaps: claude.Swaps, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
 		own: claudeTool, uses: claudeUse, helpers: claude.Helpers, services: claude.Services,
 		plain: claude.Plain, ownFile: claudeFile, answered: claude.Answered, standsFor: claude.StandsFor,
 	},
 	"codex": {
-		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, env: codex.Env, family: nothing,
+		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, reads: codex.Reads, sure: true, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, own: codexTool, uses: codexUse,
 		early: true, helpers: codex.Helpers, retry: codex.Retry, ways: codex.SignInWays, command: codex.Command, step: codex.Step,
 	},
 	"antigravity": {
-		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode,
+		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode, reads: antigravity.Reads,
 		member: antigravity.SignedIn, own: antigravityTool, uses: antigravityUse, ways: antigravity.SignInWays, limitWords: true, group: antigravity.Group, groups: antigravity.UsualGroups,
 		ownFile: func(_ []string, kind, path string) string { return antigravity.OwnFile(kind, path) }, wantsYes: antigravity.WantsYes, shownAnyway: antigravity.ShownAnyway,
 		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
@@ -157,7 +164,7 @@ var kinds = map[string]kind{
 	},
 	// The engine for trials, see engines/played. Only its father can start it.
 	"played": {
-		title: "Played", env: func(env []string, _ string) []string { return env }, family: nothing,
+		title: "Played", reads: "look", sure: true, env: func(env []string, _ string) []string { return env }, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		own: claudeTool, uses: claudeUse, early: true,
 	},
@@ -216,6 +223,12 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 		if name, _, ok := strings.Cut(entry, "="); !ok || name == "" || strings.ContainsRune(entry, 0) {
 			return nil, &Problem{Text: "Marshal could not prepare the surroundings of " + k.title + "."}
 		}
+	}
+	if o.Advises {
+		if k.reads == "" {
+			return nil, k.noAdvice()
+		}
+		o.Mode, o.Services = k.reads, false
 	}
 	proc, err := start(o.Program, o.Args, o.Folder, append(k.environment(o), o.Extra...))
 	if err != nil {
@@ -349,6 +362,9 @@ func (s *Session) begin(ctx context.Context) error {
 	if s.kind.meta != nil {
 		params["_meta"] = s.kind.meta(wanted, s.order.Effort)
 	}
+	if s.order.Advises && s.kind.advice != nil {
+		s.kind.advice(params["_meta"].(map[string]any))
+	}
 	if s.order.Instructions != "" {
 		switch {
 		case can.prompt:
@@ -406,12 +422,24 @@ func (s *Session) begin(ctx context.Context) error {
 	// Last, because a model can bring a mode of its own.
 	if s.order.Mode != "" {
 		if err := s.Choose(ctx, Mode, s.order.Mode); err != nil {
+			var no *Problem
+			if s.order.Advises && errors.As(err, &no) {
+				return s.kind.noAdvice()
+			}
 			return err
 		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ready, s.told = true, s.modes()
+	if s.order.Advises && s.told.Now != s.kind.reads {
+		return s.kind.noAdvice()
+	}
+	if s.kind.swaps != nil {
+		if sentence := s.kind.swaps(s.told.Now, wanted); sentence != "" {
+			s.notes = append(s.notes, sentence)
+		}
+	}
 	if wanted, now := s.order.Mode, s.told.Now; wanted != "" && now != wanted {
 		s.notes = append(s.notes, s.kind.title+" did not take the mode "+first(nameIn(s.told.List, wanted), wanted)+
 			" and is in "+first(nameIn(s.told.List, now), now)+" instead.")

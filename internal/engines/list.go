@@ -33,6 +33,7 @@ func (h *Head) Engines() []Engine {
 			one.Modes = modes(session.Documented(s.Engine), false)
 		}
 		one.Modes.List = slices.Clone(one.Modes.List)
+		one.Advice = advice(s.Engine, one.Modes)
 		if h.book != nil {
 			one.Models = offered(s.Engine, h.book.Last(usual.String()))
 		}

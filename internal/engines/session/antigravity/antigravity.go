@@ -33,6 +33,10 @@ var Modes = [][3]string{
 // UsualMode is the one that a session starts in.
 const UsualMode = "default"
 
+// Reads is the mode in which Antigravity does least. It is told to change nothing there, but
+// nothing is known that would keep it from that.
+const Reads = "plan"
+
 // SignInWays are the sign-ins that the server does by itself: it opens the user's
 // browser and waits.
 var SignInWays = []string{"oauth-personal"}

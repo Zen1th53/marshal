@@ -324,6 +324,13 @@ func (a *Agent) asks() (commands, rest bool) {
 	return true, true
 }
 
+// reads reports a mode in which nothing is written without a yes.
+func (a *Agent) reads() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.ContainsFunc(a.script.Modes, func(m script.Mode) bool { return m.ID == a.mode && m.Reads })
+}
+
 // quota are the allowances of the script. While a limit is reached the first is used up.
 func (a *Agent) quota() object {
 	var meters []object

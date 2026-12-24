@@ -88,6 +88,7 @@ type turn struct {
 	noes     []string // what was refused since the engine got its last message
 	waits    bool     // the user will answer in the next message
 	left     bool     // something among noes was not done
+	strayed  string   // it did what a session that only advises must not do; see advice.go
 	words    bool     // noes has words of the user that the engine has to get in any case
 	over     bool
 	thinking bool
@@ -290,6 +291,9 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 func (s *Session) end(t *turn, last Event) {
 	if t.over {
 		return
+	}
+	if t.strayed != "" {
+		last = Event{Kind: Failed, Text: t.strayed}
 	}
 	state := Done
 	if last.Kind == Failed {

@@ -55,6 +55,19 @@ type Engine struct {
 	// Modes are its permission modes: those that a session told last, and before that
 	// the ones that its adapter is known to have. Now is empty here.
 	Modes Modes
+	// Advice says how it is as one that only advises, such as the second of two models.
+	Advice Advice
+}
+
+// Advice is what is known of an engine before it is opened with Order.Advises.
+type Advice struct {
+	Can bool // false: it has no mode for that, and Line says so
+	// Sure says that its file tools and its commands cannot change anything then. What the
+	// user's own tool servers do is not covered.
+	Sure bool
+	// Line is what the user has to be told before the engine is chosen for it, in plain
+	// words; "" when Sure.
+	Line string
 }
 
 // Order says what to open.
@@ -97,6 +110,13 @@ type Order struct {
 	// drive. They cost tokens in every message, so they are off otherwise. The other
 	// engines have none.
 	Services bool
+	// Advises is for a session that must change nothing, such as that of the second of two
+	// models. It is opened in the engine's own reading mode and stays there; Mode and Services
+	// do not count. A request gets no yes any more, except for the tools of Tools, so give it
+	// only tools that look things up. A reply that changes a file all the same is ended with
+	// KindFailed. When the engine has no such mode or does not take it, opening fails. See
+	// Engine.Advice.
+	Advises bool
 	// AskFirst does nothing any more; Mode took its place. It is here only until
 	// nobody sets it.
 	AskFirst bool

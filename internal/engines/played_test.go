@@ -160,7 +160,7 @@ func TestPlayedWalk(t *testing.T) {
 		t.Fatal(failed.Text)
 	}
 	modes := h.Modes(s)
-	if len(modes.List) != 4 || modes.Now != "careful" || modes.List[1].Name != "Edit freely" || modes.List[1].About == "" {
+	if len(modes.List) != 5 || modes.Now != "careful" || modes.List[1].Name != "Edit freely" || modes.List[1].About == "" {
 		t.Errorf("%+v", modes)
 	}
 
@@ -280,6 +280,7 @@ func TestPlayedScript(t *testing.T) {
 		t.Errorf("%+v", failed)
 	}
 	write(`model: m | M
+allowance: 5h limit | 42% | 5h | 2h
 when: limit
   limit: 0s
   say: Free.
@@ -303,6 +304,9 @@ otherwise
 	time.Sleep(time.Until(r.last.Failed.Limit.Resets) + 10*time.Millisecond)
 	if r := hear(t, h, s, "limit"); r.text != "Free." {
 		t.Errorf("%+v", r)
+	}
+	if limits := h.Limits(t.Context()); len(limits) != 1 || limits[0].Used != 42 {
+		t.Errorf("after the limit: %+v", limits)
 	}
 	r = hear(t, h, s, "Go.", "No")
 	has(t, "steps", strings.Join(r.steps, "\n"), "outside.md\n/The file cannot be read.", "failed nobody: tool\n/Marshal gave no tool server nobody to this session.", "failed Run rm it")

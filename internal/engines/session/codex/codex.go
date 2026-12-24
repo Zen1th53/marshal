@@ -32,6 +32,9 @@ var Modes = [][3]string{
 // UsualMode is the one that a session starts in when the user's settings name none.
 const UsualMode = "agent"
 
+// Reads is the mode with a sandbox in which nothing can be written without a yes.
+const Reads = "read-only"
+
 // SignInWays are the sign-ins that the adapter does by itself: it opens the user's
 // browser and waits.
 var SignInWays = []string{"chat-gpt"}
