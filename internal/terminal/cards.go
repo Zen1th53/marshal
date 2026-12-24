@@ -134,15 +134,23 @@ func (w *window) askMemories() {
 	})
 }
 
+// line is a check in one line.
+func (c Check) line() string {
+	if c.Name == "" || c.Sentence == "" {
+		return c.Name + c.Sentence
+	}
+	return c.Name + ": " + c.Sentence
+}
+
 // checkNote shows everything that is missing at once, with every button that helps.
 func (w *window) checkNote(missing []Check) *note {
 	n := &note{entry: screen.Entry{Kind: screen.Question, Title: "Before the first message"}}
 	var lines []string
 	for _, c := range missing {
-		lines = append(lines, strings.TrimSpace(c.Name+": "+c.Sentence))
+		lines = append(lines, c.line())
 		for _, one := range c.ways() {
 			if len(c.Ways) > 0 {
-				lines = append(lines, "  "+strings.TrimSpace(one.Name+": "+one.Sentence))
+				lines = append(lines, "  "+one.line())
 			}
 			if label, do := w.checkButton(one); do != nil {
 				n.button(label, do)
