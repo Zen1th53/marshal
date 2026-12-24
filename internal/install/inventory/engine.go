@@ -18,16 +18,16 @@ var programs = map[string]struct {
 // engine is started here.
 func (c Computer) engine(e Engine) Item {
 	if !e.Found {
-		return Item{Name: e.Name, Value: notThere, From: searched}
+		return Item{Name: e.Name, Value: notThere}
 	}
-	item := Item{Name: e.Name, Value: notKnown, From: "where it is installed"}
+	item := Item{Name: e.Name, Value: notKnown}
 	program, known := programs[e.Name]
 	if !known {
 		return item
 	}
 	if path, err := c.Look(program.name); err == nil {
 		if found := version.Installed(version.Program{Path: path, Package: program.pack, Folders: program.folders}); found != "" {
-			item.Value = found
+			item.Value, item.From = found, "its own files"
 		}
 	}
 	return item

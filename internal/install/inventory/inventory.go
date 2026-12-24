@@ -15,7 +15,7 @@ import (
 type Item struct {
 	Name    string
 	Value   string // a version, or a few words
-	From    string // where the value was read
+	From    string // where the value was read, or ""; it reads well alone and after "from"
 	Problem string // one sentence when something is not as Marshal needs it
 	Label   string // the button that helps, or ""
 	Web     string // the page it opens
@@ -57,11 +57,10 @@ func run(ctx context.Context, program string, args ...string) (string, error) {
 }
 
 const (
-	notThere   = "not there"
+	notThere   = "not found" // it can still be in a place where Marshal does not look
 	notKnown   = "there, version not known"
 	oldestNode = 22 // the adapters of Claude Code and Codex need it
 	nodePage   = "https://nodejs.org/en/download"
-	searched   = "looked for on the PATH"
 )
 
 var number = regexp.MustCompile(`[0-9]+(?:\.[0-9]+)+`)
@@ -71,7 +70,7 @@ var number = regexp.MustCompile(`[0-9]+(?:\.[0-9]+)+`)
 func (c Computer) List(ctx context.Context, git bool, engines []Engine) []Item {
 	list := []Item{c.system(ctx), c.manager()}
 
-	item := Item{Name: "Git", Value: notThere, From: searched, Problem: "Marshal needs Git to keep track of changes.", Label: "Get Git", Web: "https://git-scm.com/downloads"}
+	item := Item{Name: "Git", Value: notThere, Problem: "Marshal needs Git to keep track of changes.", Label: "Get Git", Web: "https://git-scm.com/downloads"}
 	if git {
 		item = c.asked(ctx, "Git", "git")
 	}
@@ -95,9 +94,9 @@ func (c Computer) List(ctx context.Context, git bool, engines []Engine) []Item {
 	for _, e := range engines {
 		list = append(list, c.engine(e))
 		if e.Found && e.Adapter != "" {
-			from := "installed by Marshal"
+			from := "the copy that Marshal installed"
 			if number.FindString(e.Adapter) == "" { // such as "built-in"
-				from = "part of the engine"
+				from = "the engine itself"
 			}
 			list = append(list, Item{Name: "Connection to " + e.Name, Value: e.Adapter, From: from})
 		}
@@ -109,12 +108,12 @@ func (c Computer) List(ctx context.Context, git bool, engines []Engine) []Item {
 func (c Computer) asked(ctx context.Context, name, program string) Item {
 	path, err := c.Look(program)
 	if err != nil {
-		return Item{Name: name, Value: notThere, From: searched}
+		return Item{Name: name, Value: notThere}
 	}
-	item := Item{Name: name, Value: notKnown, From: program + " --version"}
+	item := Item{Name: name, Value: notKnown}
 	if out, err := c.Run(ctx, path, "--version"); err == nil {
 		if version := number.FindString(out); version != "" {
-			item.Value = version
+			item.Value, item.From = version, name+" itself"
 		}
 	}
 	return item
@@ -134,7 +133,7 @@ func (c Computer) system(ctx context.Context) Item {
 		for _, file := range c.Release {
 			if data, err := os.ReadFile(file); err == nil {
 				if title := title(string(data)); title != "" {
-					name, item.From = title, file
+					name = title
 				}
 				break
 			}
@@ -163,8 +162,8 @@ func (c Computer) manager() Item {
 	}
 	for _, name := range names {
 		if _, err := c.Look(name); err == nil {
-			return Item{Name: "Package manager", Value: name, From: searched}
+			return Item{Name: "Package manager", Value: name}
 		}
 	}
-	return Item{Name: "Package manager", Value: "none found", From: searched}
+	return Item{Name: "Package manager", Value: "none found"}
 }

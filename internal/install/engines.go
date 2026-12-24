@@ -25,7 +25,7 @@ type EngineState struct {
 // InventoryLine is one thing on this computer that Marshal uses.
 type InventoryLine struct {
 	Name, Value string
-	From        string // where the value was read
+	From        string // where the value was read, or ""; it reads well alone and after "from"
 	Problem     string // one sentence when it is not as Marshal needs it, or ""
 	Button      *Button
 }
