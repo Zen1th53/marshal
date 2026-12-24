@@ -24,3 +24,8 @@
 #console-shell .pl-root button.av-more { margin-top:20px; }
 @media (max-width:719px) { #console-shell .av-row { grid-template-columns:40px 22px minmax(0,1fr); gap:0 8px; } #console-shell .av-pulse { gap:2px; } }
 @media (prefers-reduced-motion:no-preference) { #console-shell .av-pulse i { transition:transform var(--motion-slow) var(--motion-arrive); } }
+#console-shell .av-merges { display:flex; align-items:flex-end; gap:12px; margin-top:12px; color:var(--muted); font:13px/1.5 var(--sans); }
+#console-shell .av-merges[hidden] { display:none; }
+#console-shell .av-merges p { margin:0; }
+#console-shell .av-merges div { display:flex; align-items:flex-end; gap:2px; width:96px; height:20px; border-bottom:1px solid var(--line); }
+#console-shell .av-merges i { flex:1; height:100%; background:var(--ok); transform:scaleY(var(--high,0)); transform-origin:bottom; }

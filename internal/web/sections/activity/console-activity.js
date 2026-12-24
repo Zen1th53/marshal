@@ -6,8 +6,8 @@ import {engineName, modelName} from "./console-engines.js";
 
 const hex = /\b(?:decision-)?[0-9a-f]{12,}\b/gi;
 const kinds = {
-  work: {name: "Work", of: ["signal", "lane_admission"]}, review: {name: "Reviews", of: ["review", "review_returned", "review_note"]},
-  merge: {name: "Finished", of: ["merge"]}, plan: {name: "Plan and architecture", of: ["plan", "arch"]}, marshal: {name: "The Marshal's steps", of: []}, request: {name: "Its questions", of: []}
+  work: {name: "Work", of: ["signal", "lane_admission", "build"]}, review: {name: "Reviews", of: ["review", "review_returned", "review_note"]},
+  merge: {name: "Finished", of: ["merge"]}, plan: {name: "Plan and architecture", of: ["plan", "arch", "map"]}, memory: {name: "Memory", of: ["memory"]}, marshal: {name: "The Marshal's steps", of: []}, request: {name: "Its questions", of: []}
 };
 const answers = {allow: "You allowed it", decline: "It was refused", expired: "It expired before it was answered", pending: "Waits for an answer"};
 const steps = {read: "Read", check: "Checked", draft: "Wrote", assign: "Gave", start: "Began"};
@@ -48,8 +48,8 @@ export function stream(frame) {
     out.push({key: e.id || "a" + e.at + e.kind + e.text.slice(0, 40), at: Date.parse(e.last || e.at), first: Date.parse(e.at), group, tone: e.tone, count: e.count > 1 ? e.count : 0,
       text: exact ? e.text : named(e.text), detail: e.detail || "", who: whoOf(e, frame), i});
   });
-  for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text, at: Date.parse(s.at), group: "marshal", tone: "", count: 0,
-    text: s.kind === "assign" ? "Gave " + named(s.text).replace(/^gave /i, "") : (steps[s.kind] || capital(s.kind)) + " " + named(s.text).replace(/^(read|checked|wrote) /i, ""), detail: "", who: {marshal: true, name: "Marshal", model: frame.steps.model || ""}});
+  for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text, at: Date.parse(s.at), group: "marshal", tone: s.state === "failed" ? "warn" : "", count: 0,
+    text: !s.kind ? named(s.text) : s.kind === "assign" ? "Gave " + named(s.text).replace(/^gave /i, "") : (steps[s.kind] || capital(s.kind)) + " " + named(s.text).replace(/^(read|checked|wrote) /i, "").trim(), detail: "", who: {marshal: true, name: "Marshal", model: s.model || frame.steps.model || ""}});
   for (const r of frame.requests || []) out.push({key: "r" + r.sent + r.what, at: Date.parse(r.sent), group: "request", count: 0, open: r.answer === "pending",
     tone: r.answer === "allow" ? "ok" : r.answer === "decline" || r.answer === "expired" || r.answer === "pending" ? "warn" : "",
     text: "Asked: " + named(r.what), detail: "", said: (answers[r.answer] || capital(r.answer)) + (r.latencySec ? " after " + span(r.latencySec) : ""), who: {marshal: true, name: "Marshal"}});
@@ -71,7 +71,11 @@ export function mountConsoleView(slot, board) {
   const head = heading(root, "Activity");
   const pulse = make("div", "av-pulse", null, {"aria-hidden": "true"}), ends = make("div", "av-ends", null, {"aria-hidden": "true"});
   const body = make("div"), chat = make("section", "pl-group av-chat", null, {"aria-label": "The Marshal's chat"});
-  head.tools.before(pulse, ends);
+  const merges = make("div", "av-merges"), merged = make("p"), dozen = make("div", "", null, {"aria-hidden": "true"});
+  for (let i = 0; i < 12; i++) dozen.append(make("i"));
+  merges.append(merged, dozen);
+  merges.hidden = true;
+  head.tools.before(pulse, ends, merges);
   for (let i = 0; i < 48; i++) pulse.append(make("i"));
   ends.append(make("span"), make("span", "", "now"));
   root.append(body, chat);
@@ -96,6 +100,16 @@ export function mountConsoleView(slot, board) {
       if (bar.dataset.tone !== b.tone) bar.dataset.tone = b.tone;
     });
     ends.firstChild.textContent = ago(new Date(now - reach).toISOString(), now);
+  }
+
+  // What was merged in the last hour, in twelve parts of five minutes.
+  function paintMerges(all) {
+    const bars = Array(12).fill(0);
+    for (const e of all) if (e.group === "merge" && !loud(e) && now - e.at < 3600000) bars[11 - Math.max(0, Math.floor((now - e.at) / 300000))] += e.count || 1;
+    const sum = bars.reduce((a, b) => a + b, 0), most = Math.max(1, ...bars);
+    merges.hidden = !sum;
+    merged.textContent = plural(sum, "merge") + " in the last hour";
+    bars.forEach((n, i) => dozen.children[i].style.setProperty("--high", n ? .25 + .75 * n / most : 0));
   }
 
   function row(e) {
@@ -149,9 +163,10 @@ export function mountConsoleView(slot, board) {
   }
 
   function paint() {
-    if (!frame) { body.replaceChildren(waiting("line", 5)); chat.hidden = pulse.hidden = ends.hidden = true; return; }
+    if (!frame) { body.replaceChildren(waiting("line", 5)); chat.hidden = pulse.hidden = ends.hidden = merges.hidden = true; return; }
     const all = stream(frame), hour = all.filter(e => now - e.at < 3600000), need = all.filter(loud);
     paintPulse(all);
+    paintMerges(all);
     paintChat();
     if (!all.length) {
       head.say("");

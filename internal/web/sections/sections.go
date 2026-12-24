@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/activity"
 	"github.com/Zen1th53/marshal/internal/web/sections/architecture"
 	"github.com/Zen1th53/marshal/internal/web/sections/auto"
+	"github.com/Zen1th53/marshal/internal/web/sections/box"
 	"github.com/Zen1th53/marshal/internal/web/sections/computer"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
 	"github.com/Zen1th53/marshal/internal/web/sections/limits"
@@ -46,6 +47,7 @@ type (
 	Project   = conversation.Project
 	Button    = conversation.Button
 	Waiting   = conversation.Waiting
+	Command   = conversation.Command
 )
 
 // The kinds of events.
@@ -63,6 +65,7 @@ const (
 	Answered         = conversation.Answered
 	Note             = conversation.Note
 	ModeChanged      = conversation.ModeChanged
+	CommandsTold     = conversation.CommandsTold
 )
 
 // The states of an Activity and of a kept Turn.
@@ -247,7 +250,7 @@ func (p *Pages) Close() {
 // Files are the page files of all sections.
 func (p *Pages) Files() []fs.FS {
 	return []fs.FS{
-		conversation.Files(), questions.Files(), tasks.Files(), architecture.Files(),
+		conversation.Files(), box.Files(), questions.Files(), tasks.Files(), architecture.Files(),
 		memory.Files(), team.Files(), activity.Files(), logs.Files(), limits.Files(), settings.Files(), report.Files(),
 	}
 }
@@ -256,8 +259,10 @@ func (p *Pages) Files() []fs.FS {
 func (p *Pages) Card() string { return p.chat.Card() }
 
 // Say sends a message, Decide answers a question. Both return why they did not.
-func (p *Pages) Say(text string) (why string)           { return p.chat.Say(text) }
-func (p *Pages) Decide(card, value string) (why string) { return p.chat.Decide(card, value) }
+func (p *Pages) Say(text string) (why string) { return p.chat.Say(text) }
+func (p *Pages) Decide(card, value, words string) (why string) {
+	return p.chat.Decide(card, value, words)
+}
 
 // Talk answers the conversation's own requests.
 func (p *Pages) Talk(part string, body []byte) any { return p.chat.Talk(part, body) }
@@ -301,6 +306,7 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	if leads, _ := frame["marshal"].(fields)["provider"].(string); leads != "" {
 		console["status"].(fields)["limits"] = p.limits.Line(leads, now)
 	}
+	steps, asks := p.chat.Record()
 	rest := fields{
 		"v": 1, "now": now.UTC().Format(time.RFC3339Nano), "screen": "ready",
 		"places": places, "look": look,
@@ -308,11 +314,11 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 		"settingsActions": actions,
 		"plan":            fields{"stages": none, "total": 0, "done": 0},
 		"lanes":           fields{"items": p.work.Lanes(now)},
-		"steps":           fields{"items": none},
+		"steps":           fields{"items": steps},
 		"system":          p.computer.System(),
 		"tasks":           none, "limits": p.limits.Accounts(now), "approvals": none,
 		"workers":  p.team.Workers(func(engine string) int { return p.limits.Left(engine, now) }),
-		"requests": none, "activity": p.logs.Activity(), "keys": none,
+		"requests": asks, "activity": p.logs.Activity(), "keys": none,
 		"paused": nil, "waiting": nil,
 	}
 	p.waits(frame, console)
@@ -328,6 +334,9 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 func (p *Pages) Read(path string, query url.Values) (value any, found bool) {
 	if path == "/api/architecture" {
 		return p.plan.Snapshot(), true
+	}
+	if path == "/api/conversation/output" {
+		return p.chat.Output(query.Get("conversation"), query.Get("block")), true
 	}
 	if name, ok := strings.CutPrefix(path, "/api/places/"); ok && p.places[name] != nil {
 		return p.places[name].Read(query.Get), true

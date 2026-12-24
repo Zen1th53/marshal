@@ -26,6 +26,11 @@ type request struct {
 	Value        string   `json:"value"`
 	Provider     string   `json:"provider"`
 	Files        []string `json:"files"`
+	Message      string   `json:"message"`
+	Revision     int      `json:"revision"`
+	Next         string   `json:"next"`
+	NextRevision int      `json:"nextRevision"`
+	Held         []string `json:"held"`
 }
 
 // reply is the answer. Only what the action asked for is set.
@@ -38,6 +43,10 @@ type reply struct {
 	Sessions []map[string]any `json:"sessions,omitempty"`
 	Turns    []map[string]any `json:"turns,omitempty"`
 	More     bool             `json:"more,omitempty"`
+	Files    []string         `json:"files,omitempty"`
+	Waits    bool             `json:"waits,omitempty"` // the message waits for its turn
+	Message  string           `json:"message,omitempty"`
+	Revision int              `json:"revision,omitempty"`
 }
 
 type settled struct {
@@ -60,11 +69,12 @@ func (c *Chat) Say(text string) (why string) {
 	c.mu.Lock()
 	t := c.open
 	c.mu.Unlock()
-	return c.send(t, text, nil)
+	why, _ = c.send(t, text, nil)
+	return why
 }
 
 // Decide answers the question on the page.
-func (c *Chat) Decide(card, value string) (why string) { return c.answer(card, value) }
+func (c *Chat) Decide(card, value, words string) (why string) { return c.answer(card, value, words) }
 
 // Talk answers one request of the page.
 func (c *Chat) Talk(part string, body []byte) any {
@@ -159,7 +169,16 @@ func (c *Chat) carryOut(part string, q request) reply {
 			attached = append(attached, f)
 		}
 		c.mu.Unlock()
-		return outcome(c.send(t, q.Text, attached))
+		why, waits := c.send(t, q.Text, attached)
+		out := outcome(why)
+		out.Waits = waits
+		return out
+	case "provider add":
+		return outcome(c.steer(t, q.Text))
+	case "provider files":
+		return c.find(q.Text)
+	case "conversation text", "conversation edit", "conversation move", "conversation remove", "conversation send-now", "conversation continue":
+		return c.queue(t, q)
 	case "provider stop":
 		return outcome(c.stop(t))
 	case "provider model":
@@ -235,7 +254,9 @@ func (c *Chat) remove(id string) reply {
 	}
 	c.mu.Lock()
 	gone := c.open.kept == id
+	c.forget(id)
 	c.mu.Unlock()
+	c.keepWaiting()
 	if gone {
 		c.show(c.fresh())
 	}
@@ -282,6 +303,7 @@ func (c *Chat) pickModel(t *talk, engine, id string) reply {
 	if t.leveled && effortOf(m, t.effort) != t.effort {
 		t.effort, t.leveled = "", false
 	}
+	c.nudge() // another engine can have room for what waits
 	c.mu.Unlock()
 	c.changed()
 	return reply{Status: "done", Current: id}

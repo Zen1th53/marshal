@@ -547,7 +547,7 @@ export function createAttention(root, controller) {
       const back = action.cap?.op === "task/return";
       const plan = action.cap?.op === "run/plan.comment";
       const reason = confirm?.text && /^Reason then Enter:\s*$/.test(confirm.prompt || "");
-      const prompt = confirm ? reason ? "Why not? Marshal reads your reason." : confirm.prompt || confirm.label :
+      const prompt = action.why ? "Why not? Your words go with the answer." : confirm ? reason ? "Why not? Marshal reads your reason." : confirm.prompt || confirm.label :
         edit ? "New text" : plan ? "What should change in the plan?" :
           action.changes ? "What should change before delivery?" : "What should change?";
       message(prompt, !confirm || confirm.text);
@@ -587,9 +587,9 @@ export function createAttention(root, controller) {
       }
       const row = element("div", "ca-send");
       note.append(row);
-      const submit = button(row, (reason ? "Deny with this reason" : confirm?.label) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
+      const submit = button(row, (action.why || (reason ? "Deny with this reason" : confirm?.label)) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
         const text = input?.value || "";
-        if (action.changes && !text.trim()) {
+        if ((action.changes || action.why) && !text.trim()) {
           message(prompt);
           input.focus();
           return;
@@ -1145,6 +1145,11 @@ function selection(f, kind, review, controller) {
       const key = d.kind === "ask" && /^[1-9]$/.test(c.key) ? c.key : undefined;
       actions.push({choice: c, label, key, name, edit,
         run: (shown, extra) => controller.decide(c, extra, label, shown)});
+      // A No can say why in the same step.
+      if (d.words && c.no) {
+        actions.push({choice: c, label: label + ", and say why", name: name + "#why", why: label, edit: true,
+          run: (shown, extra) => controller.decide(c, extra, label, shown)});
+      }
     }
     const comment = caps.find(c => c.op === "run/plan.comment" && c.target.kind === "run");
     if (d.plan && comment) work(comment, "Request plan edits", true);

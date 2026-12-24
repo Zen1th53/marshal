@@ -123,6 +123,7 @@
   #console-shell .cc-row:not(:has(.cp-bar[data-open="true"])) .cc-tools { display:none; }
   #console-shell .console-compose .cp-more { display:block; }
   #console-shell .cp-bar:not([data-open="true"]) > :not(.cp-pair) { display:none; }
+  #console-shell .cc-row:has(.cc-later:not([hidden])) .cc-tools { display:flex; }
   /* The rest comes below the chip, which stays where it is. */
   #console-shell .cp-bar[data-open="true"] { grid-area:2 / 1 / auto / 8; flex-wrap:wrap; }
   #console-shell .cc-row > :is(.cp-more,.cc-context,.cc-functions) { position:relative; z-index:1; }

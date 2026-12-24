@@ -54,6 +54,22 @@ type Needs struct {
 	// whatever window it was asked. It is asked every five seconds and answers at
 	// once. Nil: only questions of replies that this window follows are told.
 	Waiting func() ([]Waiting, error)
+
+	// Files finds files of the project by a piece of their path, the best ones
+	// first; an empty text gives any. more says that there are others. Nil: the
+	// message box offers none.
+	Files func(ctx context.Context, text string) (paths []string, more bool, err error)
+	// Steer adds words to the running reply. Nil: words written meanwhile wait for
+	// its end.
+	Steer func(conversation, text string) error
+	// AnswerWith is Answer with words of the user, such as why they said No. Nil: a
+	// question is answered without words.
+	AnswerWith func(conversation, question, choice, words string) error
+	// KeptWaiting gives back what KeepWaiting was given last, nothing when there is
+	// none: the messages that wait to be sent, one small record for the project.
+	// Nil: they are gone when Marshal closes.
+	KeptWaiting func() ([]byte, error)
+	KeepWaiting func([]byte) error
 }
 
 // Message is what the user says to the Marshal.
@@ -103,6 +119,9 @@ const (
 	ModeChanged EventKind = "mode"
 	// FailedWithButton is Failed with one Button that helps.
 	FailedWithButton EventKind = "failed-button"
+	// CommandsTold tells the engine's own functions that a message can begin with,
+	// after it told or changed them: Commands.
+	CommandsTold EventKind = "commands"
 )
 
 // Event is one event of a reply.
@@ -117,6 +136,10 @@ type Event struct {
 	Stopped      bool
 	Button       Button
 	Mode         string // the ID of a permission mode
+	Commands     []Command
+	// Until comes with Failed and FailedWithButton when a limit of the engine was
+	// reached: then it is over. The message goes out again after it by itself.
+	Until time.Time
 }
 
 // Button opens a Web address in a new tab. Without a title, or with an address
@@ -138,6 +161,14 @@ type Activity struct {
 	ID    string
 	Title string
 	State string
+	// Output is everything a command has written until now, or its end; Cut says
+	// that the beginning is missing. It is shown when the user opens the line.
+	Output string
+	Cut    bool
+	// At and Took are for a kept turn: when it began and how long it took. Zero
+	// when that is not known.
+	At   time.Time
+	Took time.Duration
 }
 
 // Question is answered with one press on one of its choices.
@@ -146,6 +177,7 @@ type Question struct {
 	Text    string
 	Choices []Choice
 	Answer  string // in a kept turn: the ID of the pressed choice
+	Words   string // in a kept turn: what the user wrote with it
 }
 
 // Choice is one possible answer.
@@ -227,6 +259,17 @@ type Engine struct {
 	// Modes are its own permission modes, in its order and in its own words. Nil
 	// while they are not known: then none is shown.
 	Modes []Mode
+	// Commands are its own functions that a message can begin with. Nil while they
+	// are not known.
+	Commands []Command
+}
+
+// Command is one of an engine's own functions. A message that begins with a
+// slash and its name calls it.
+type Command struct {
+	Name  string // without the slash
+	About string
+	Hint  string // what can be written behind it, may be empty
 }
 
 // Mode is one of an engine's own permission modes.

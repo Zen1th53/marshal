@@ -50,13 +50,15 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		for i, choice := range t.asked.Choices {
 			key, value := strconv.Itoa(i+1), "ask:"+strconv.Itoa(i)
 			actions = append(actions, fields{"key": key, "label": choice.Label})
-			choices = append(choices, fields{"id": "card.choose", "value": value, "key": key, "label": choice.Label, "local": false})
+			choices = append(choices, fields{"id": "card.choose", "value": value, "key": key, "label": choice.Label, "local": false, "no": choice.No})
 			tokens["choice:card.choose/"+value] = sign(card, "choice:card.choose/"+value)
 		}
 		decision = fields{
 			"kind": "ask", "title": title, "summary": "One press sends your answer.", "nodes": []any{},
 			"lines":   []fields{{"text": t.asked.Text}},
 			"actions": actions, "links": []any{}, "revision": card, "choices": choices,
+			// Whether a No can say why.
+			"words": c.needs.AnswerWith != nil,
 		}
 	}
 
@@ -65,7 +67,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
 		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": effortOptions(m)},
 		"mode":  c.drawMode(t, e),
-		"can":   fields{"stop": true, "steer": false, "files": true},
+		"can":   fields{"stop": true, "steer": c.needs.Steer != nil, "files": true, "find": c.needs.Files != nil},
 	}
 	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil, "chatBound": true}
 	if t.size > 0 {
@@ -74,6 +76,9 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	}
 	if r != nil {
 		facts["turn"] = fields{"id": r.id, "state": "running", "startedAt": stamp(r.started)}
+	}
+	if list := c.commandsOf(e); list != nil {
+		facts["commands"] = list
 	}
 	engines := fields{}
 	for _, other := range c.engines {
@@ -106,6 +111,10 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	if c.pointed != nil {
 		facts["about"] = c.pointed.name
 	}
+	talking := fields{"id": t.page, "oldest": from + 1, "queue": t.drawWaiting(), "sendNow": c.sendNow(t), "facts": facts}
+	if until := c.limited(t); time.Now().Before(until) {
+		talking["limit"] = fields{"until": stamp(until)}
+	}
 	return fields{
 		"notices":      append([]string{}, c.notices...),
 		"act":          fields{"card": card, "tokens": tokens, "sayMax": sayMax},
@@ -113,7 +122,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"console":      console,
 		"nowLine":      fields{"marshal": e.ID, "work": work, "fromYou": fromYou, "fromYouOK": t.asked == nil},
 		"thread":       thread,
-		"conversation": fields{"id": t.page, "oldest": from + 1, "queue": []any{}, "facts": facts},
+		"conversation": talking,
 		"marshal":      marshal,
 		"engines":      engines,
 		"decision":     decision,
@@ -183,7 +192,28 @@ func (r *turn) advice() string {
 	if r.state != "failed" {
 		return why
 	}
+	if r.again {
+		return why + " Your message goes out again after the reset."
+	}
 	return why + " Send your message again."
+}
+
+// commandsOf are the engine's own functions; nil while they are not known.
+func (c *Chat) commandsOf(e Engine) []fields {
+	known, told := c.commands[e.ID]
+	if !told {
+		known = e.Commands
+	}
+	if known == nil {
+		return nil
+	}
+	out := []fields{}
+	for _, one := range known {
+		if name := strings.TrimPrefix(strings.TrimSpace(one.Name), "/"); name != "" {
+			out = append(out, fields{"name": name, "description": one.About, "hint": one.Hint})
+		}
+	}
+	return out
 }
 
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
@@ -196,6 +226,9 @@ func drawTurns(turns []*turn) []map[string]any {
 			at := fields{"id": b.id, "kind": b.kind, "state": b.state, "text": b.text}
 			if b.kind == "progress" {
 				at["kind"], at["note"] = "note", "progress"
+			}
+			if b.output != "" {
+				at["hasOutput"], at["outputCut"] = true, b.cut
 			}
 			if !b.started.IsZero() {
 				at["at"] = stamp(b.started)

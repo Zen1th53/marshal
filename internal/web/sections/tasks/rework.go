@@ -68,7 +68,9 @@ func (p *Page) goOn(q request) any {
 		note = append(note, "This work could not be merged into "+into+": "+refusal+"\nRepair that on your own branch, so that it can be merged.")
 	}
 	p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, run: run.ID, with: with},
-		func(ctx context.Context) <-chan Event { return p.needs.GoOn(ctx, run.ID, strings.Join(note, "\n\n"), with) })
+		func(ctx context.Context) <-chan Event {
+			return p.needs.GoOn(ctx, run.ID, strings.Join(note, "\n\n"), with)
+		})
 	p.mu.Lock()
 	delete(p.refused, q.ID)
 	p.mu.Unlock()

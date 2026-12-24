@@ -211,7 +211,7 @@
   var providerLoading;
   function loadConsoleProvider() {
     if (typeof createConsoleProvider === "function" || providerLoading) return;
-    providerLoading = loadConversationScript("/console-provider.js").then(function () {
+    providerLoading = Promise.all([loadConversationScript("/console-box.js"), loadConversationScript("/console-provider.js")]).then(function () {
       if ($("offline").hidden && frame) updateConsoleConversation(frame);
     }).catch(function () { providerLoading = null; });
   }
