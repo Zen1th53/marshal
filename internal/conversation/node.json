@@ -3,6 +3,8 @@
   "does": "The user talks with the Marshal.",
   "children": [
     "compose",
+    "voice",
+    "session",
     "reply",
     "ask",
     "history"

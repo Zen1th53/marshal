@@ -1,0 +1,87 @@
+package ask
+
+import (
+	"errors"
+	"sync"
+)
+
+// The sentences a user can read when an answer is not taken.
+var (
+	ErrNotOpen    = errors.New("This question is no longer open.")
+	ErrAnswered   = errors.New("This question already has an answer.")
+	ErrNoChoice   = errors.New("This is not one of the choices.")
+	ErrNotReached = errors.New("The answer did not reach the engine. Please choose again.")
+)
+
+// Desk keeps the questions of one turn. A question stays open until it is
+// answered or the turn ends; it never times out.
+type Desk struct {
+	mu        sync.Mutex
+	closed    bool
+	questions map[string]*question
+}
+
+type question struct {
+	choices []string
+	answer  string
+	taken   bool
+}
+
+// New returns a desk without questions.
+func New() *Desk { return &Desk{questions: map[string]*question{}} }
+
+// Open notes a question and the ids of its choices.
+func (d *Desk) Open(id string, choices []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.questions[id] = &question{choices: choices}
+}
+
+// Answer takes exactly one answer and passes it down. Only when passing it down
+// fails is the question open again.
+func (d *Desk) Answer(id, choice string, pass func() error) error {
+	q, err := d.take(id, choice)
+	if err != nil {
+		return err
+	}
+	if pass() == nil {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	q.taken, q.answer = false, ""
+	return ErrNotReached
+}
+
+func (d *Desk) take(id, choice string) (*question, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	q := d.questions[id]
+	if q == nil || d.closed {
+		return nil, ErrNotOpen
+	}
+	if q.taken {
+		return nil, ErrAnswered
+	}
+	for _, known := range q.choices {
+		if known == choice {
+			q.taken, q.answer = true, choice
+			return q, nil
+		}
+	}
+	return nil, ErrNoChoice
+}
+
+// Close ends all questions and returns the answers given, by question id.
+func (d *Desk) Close() map[string]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closed = true
+	answers := map[string]string{}
+	for id, q := range d.questions {
+		if q.taken {
+			answers[id] = q.answer
+		}
+	}
+	return answers
+}

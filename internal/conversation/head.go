@@ -3,6 +3,10 @@ package conversation
 import (
 	"embed"
 	"io/fs"
+	"sync"
+
+	"github.com/Zen1th53/marshal/internal/conversation/history"
+	"github.com/Zen1th53/marshal/internal/conversation/session"
 )
 
 // nodes is this branch's folder, so a new node below appears without an edit here.
@@ -11,7 +15,15 @@ import (
 var nodes embed.FS
 
 // Head is the head of this branch.
-type Head struct{}
+type Head struct {
+	needs    Needs
+	sessions *session.Keeper
+	book     *history.Book
+
+	mu      sync.Mutex
+	running map[string]*running // by conversation
+	closed  bool
+}
 
 // Info is what this branch tells its father about itself.
 type Info struct {
