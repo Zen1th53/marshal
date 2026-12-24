@@ -84,6 +84,13 @@ func (r *root) workOfTerminal() terminal.Work {
 			return relay(r.replan(ctx, work.PlanOrder{Text: words, Engine: fromTerminalChoice(c)}), toTerminalWorkEvent)
 		},
 		RemoveTask: r.work.DropTask,
+		Arranged: func() ([]terminal.Arrangement, error) {
+			all, err := r.work.TaskList()
+			return convert(all, func(p work.Planned) terminal.Arrangement {
+				return terminal.Arrangement{Task: p.Task.ID, After: p.After, Files: p.Files, Shares: p.Shares}
+			}), err
+		},
+		Arrange: r.work.Arrange,
 		Sources: func(ctx context.Context) ([]terminal.Source, error) {
 			all, err := r.work.Sources(ctx)
 			return convert(all, func(s work.Source) terminal.Source {
@@ -121,6 +128,10 @@ func toTerminalRun(k work.Run) terminal.Run {
 		Button: toTerminalWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
 		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Next != "", Warning: k.Waits,
+		Mode: terminal.Permission{ID: k.Mode.ID, Name: k.Mode.Name}, ReviewWhy: k.ReviewWhy,
+	}
+	if c := k.Check; c != nil {
+		out.Check = &terminal.TestRun{Command: c.Command, State: string(c.State), Why: c.Why, Output: c.Output, At: c.At, Took: c.Took}
 	}
 	if k.Silent {
 		out.Warning = "It has said nothing for a long time."
@@ -150,11 +161,16 @@ func toTerminalWorkEvent(e work.Event) terminal.Event {
 	case work.ModeIs:
 		out.Permission = e.Mode.ID
 	case work.ActivityStep:
-		out.Title, out.State = e.Activity.Title, toTerminalWorkState[e.Activity.State]
+		out.Title, out.State, out.Output = e.Activity.Title, toTerminalWorkState[e.Activity.State], e.Activity.Output
+		out.Took = e.Activity.Took
+	case work.ToDo:
+		out.Steps = convert(e.Steps, func(s work.Step) terminal.ToDoStep {
+			return terminal.ToDoStep{Text: s.Title, State: toTerminalWorkState[s.State]} // one that waits has none
+		})
 	case work.Asked:
 		out.QuestionID, out.Text = e.Question.ID, e.Question.Text
 		out.Choices = convert(e.Question.Choices, func(c work.Choice) terminal.QuestionChoice {
-			return terminal.QuestionChoice{ID: c.ID, Label: c.Label}
+			return terminal.QuestionChoice(c)
 		})
 	}
 	return out
@@ -176,6 +192,7 @@ var (
 		work.Asked:        terminal.Question,
 		work.Progress:     terminal.Progress,
 		work.ModeIs:       terminal.PermissionChanged,
+		work.ToDo:         terminal.ToDo,
 		work.Finished:     terminal.Finished,
 		work.Failed:       terminal.Failed,
 	}

@@ -6,13 +6,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -22,25 +20,6 @@ import (
 // The permission modes of an engine, from its program to the Web page and back. All
 // branches are the real ones, and only the program of Antigravity is played. No
 // process is started.
-
-// realEngines is the real branch with another way to start a program. The branch
-// has a place for that in its head, but only for its own tests, so it is reached
-// here by its name.
-type realEngines struct {
-	*engines.Head
-	start func(program string) *playedProgram
-}
-
-func (e realEngines) Connect(n engines.Needs) {
-	e.Head.Connect(n)
-	field := reflect.ValueOf(e.Head).Elem().FieldByName("reach").FieldByName("start")
-	place := reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem()
-	place.Set(reflect.MakeFunc(field.Type(), func(args []reflect.Value) []reflect.Value {
-		process := reflect.New(field.Type().Out(0)).Elem()
-		process.Set(reflect.ValueOf(e.start(args[0].String())))
-		return []reflect.Value{process, reflect.Zero(field.Type().Out(1))}
-	}))
-}
 
 type object = map[string]any
 
@@ -184,7 +163,9 @@ func withProgram(t *testing.T) (*root, *page, <-chan prompt) {
 		t.Fatal(err)
 	}
 	heard := make(chan prompt, 9)
-	r := beginWith(t, realEngines{engines.New(), func(string) *playedProgram { return play(heard) }}, t.TempDir(), t.TempDir())
+	head := engines.New()
+	head.StartWith(func(string, []string, string, []string) (engines.Process, error) { return play(heard), nil })
+	r := beginWith(t, head, t.TempDir(), t.TempDir())
 	return r, visit(t, r), heard
 }
 

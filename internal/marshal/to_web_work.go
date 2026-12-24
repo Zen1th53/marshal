@@ -1,9 +1,11 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
+	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/web"
 	"github.com/Zen1th53/marshal/internal/work"
 )
@@ -20,7 +22,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		Prepare: r.work.Prepare,
 		Plan: func(ctx context.Context, text string, files []web.WorkFile, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromWebWith(with),
-				Files: convert(files, func(f web.WorkFile) work.File { return work.File{Path: f.Path, Name: f.Name} })}), toWebWorkEvent)
+				Files: convert(files, fromWebWorkFile)}), toWebWorkEvent)
 		},
 		Tasks: func() ([]web.Task, error) {
 			all, err := r.work.TaskList()
@@ -69,8 +71,8 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		RemoveTask: r.work.DropTask,
 		Arrange:    r.work.Arrange,
-		Own: func(ctx context.Context) ([]web.OwnChanges, error) {
-			all, err := r.work.Sources(ctx)
+		OwnIn: func(ctx context.Context, conversation string) ([]web.OwnChanges, error) {
+			all, err := r.ownSources(ctx, conversation)
 			return convert(all, func(s work.Source) web.OwnChanges {
 				return web.OwnChanges{ID: ownID(s), Name: s.Title, About: ownNote(s)}
 			}), err
@@ -86,13 +88,112 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		ReviewOwn: func(ctx context.Context, id string, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.reviewOwn(ctx, id, fromWebWith(with)), toWebWorkEvent)
 		},
-		Default: func() web.WorkWith {
+		DefaultFor: func(what string) web.WorkWith {
+			if what != "build" { // the setting speaks of workers
+				return web.WorkWith{}
+			}
 			w := r.usualWorker("")
 			return web.WorkWith{Engine: toWebEngineID(w.Engine), Model: w.Model, Effort: w.Effort}
+		},
+		Drift: r.drift,
+		Jobs:  func() []web.WorkJob { return convert(r.work.Jobs(), toWebJob) },
+		Check: func(ctx context.Context, run string) <-chan web.WorkEvent {
+			return relay(r.check(ctx, run), toWebWorkEvent)
+		},
+		LastCheck: func() (*web.WorkCheck, error) {
+			c, err := r.work.LastCheck()
+			return toWebCheck(c), err
+		},
+		CheckCommand: r.work.CheckCommand,
+		Steps: func(run string) ([]web.WorkEvent, error) {
+			all, err := r.work.Steps(run)
+			return convert(all, toWebWorkEvent), err
+		},
+		StopAll: r.work.StopAll,
+		AddTask: func(t web.Task) error {
+			_, err := r.work.AddTask(fromWebTask(t))
+			return err
+		},
+		ChangeTask: func(t web.Task) error { return r.work.ChangeTask(fromWebTask(t)) },
+		Talk:       r.work.Talk,
+		Goal: func() (web.WorkGoal, error) {
+			g, err := r.work.Goal()
+			return web.WorkGoal{Orders: g.Orders, Requirements: g.Requirements, Design: g.Design, Review: toWebReview(g.Review)}, err
+		},
+		SaveNotes:  r.work.SaveNotes,
+		ForgetGoal: r.work.ForgetGoal,
+		Design: func(ctx context.Context, text string, files []web.WorkFile, with web.WorkWith) <-chan web.WorkEvent {
+			return relay(r.design(ctx, work.PlanOrder{Text: text, Engine: fromWebWith(with), Files: convert(files, fromWebWorkFile)}), toWebWorkEvent)
+		},
+		ReviewPlan: func(ctx context.Context, with web.WorkWith) <-chan web.WorkEvent {
+			return relay(r.reviewPlan(ctx, fromWebWith(with)), toWebWorkEvent)
+		},
+		Leftovers: func(ctx context.Context) ([]web.Leftover, error) {
+			all, err := r.work.Leftovers(ctx)
+			return convert(all, func(l work.Leftover) web.Leftover {
+				return web.Leftover{ID: l.ID, Title: l.Title, State: toWebRunState[l.State], Ended: l.Ended, Folder: l.Folder, Size: l.Size,
+					Branch: l.Branch, Merged: l.Merged, Commits: l.Commits}
+			}), err
+		},
+		RemoveLeftovers: func(ctx context.Context, ids []string, branches, lose bool) (web.LeftoversRemoved, error) {
+			gone, err := r.work.RemoveLeftovers(ctx, ids, branches, lose)
+			return web.LeftoversRemoved(gone), err
+		},
+		Branches: func(ctx context.Context) ([]web.WorkBranch, error) {
+			all, err := r.work.Branches(ctx)
+			return convert(all, func(b work.Branch) web.WorkBranch { return web.WorkBranch(b) }), err
+		},
+		Bring: func(ctx context.Context, branch string) error {
+			_, err := r.work.Bring(ctx, branch)
+			return err
 		},
 		StopJob:   r.work.Stop,
 		AnswerJob: r.work.Answer,
 	}
+}
+
+// drift compares the work of a run with the accepted map. It is false when there is
+// nothing to compare.
+func (r *root) drift(ctx context.Context, run string) ([]web.Departure, bool, error) {
+	all, err := r.work.Runs()
+	at := slices.IndexFunc(all, func(k work.Run) bool { return k.ID == run })
+	if err != nil || r.mapped == nil || at < 0 || all[at].Commit == "" {
+		return nil, false, err
+	}
+	maps, err := r.mapped.History()
+	if err != nil || !slices.ContainsFunc(maps, func(m architecture.Revision) bool { return m.Accepted }) {
+		return nil, false, err
+	}
+	report, err := r.mapped.ConformSince(ctx, all[at].Base, all[at].Commit)
+	return convert(report.Findings, func(f architecture.Finding) web.Departure {
+		return web.Departure{Place: cmp.Or(f.File, f.Part, f.Line), Text: f.Text, Unknown: f.Unknown}
+	}), err == nil, err
+}
+
+func fromWebWorkFile(f web.WorkFile) work.File { return work.File(f) }
+
+func toWebJob(j work.Job) web.WorkJob {
+	out := web.WorkJob{ID: j.ID, What: j.What, Run: j.Run, Title: j.Title, Chat: j.Chat, Started: j.Started}
+	if j.Question != nil {
+		q := toWebWorkQuestion(*j.Question)
+		out.Question = &q
+	}
+	return out
+}
+
+func toWebCheck(c *work.Check) *web.WorkCheck {
+	if c == nil {
+		return nil
+	}
+	return &web.WorkCheck{Command: c.Command, State: toWebCheckState[c.State], Why: c.Why, Output: c.Output, At: c.At, Took: c.Took}
+}
+
+func toWebReview(v *work.Review) *web.Review {
+	if v == nil {
+		return nil
+	}
+	return &web.Review{Engine: v.Engine, Model: v.Model, At: v.At,
+		Findings: convert(v.Findings, func(f work.Finding) web.WorkFinding { return web.WorkFinding(f) })}
 }
 
 func fromWebWith(w web.WorkWith) work.EngineChoice {
@@ -136,16 +237,13 @@ func ownNote(s work.Source) string {
 }
 
 func toWebRun(k work.Run) web.Run {
-	out := web.Run{
+	return web.Run{
 		ID: k.ID, Task: toWebTask(k.Task), Engine: toWebEngineID(k.Engine), Model: k.Model, State: toWebRunState[k.State], Why: k.Why,
 		Button: toWebWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
+		Review: toWebReview(k.Review), ReviewWhy: k.ReviewWhy, Check: toWebCheck(k.Check), Files: k.Files, Mode: web.WorkMode(k.Mode),
+		Empty: k.Empty, Next: k.Next, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk,
 	}
-	if k.Review != nil {
-		out.Review = &web.Review{Engine: k.Review.Engine, Model: k.Review.Model, At: k.Review.At,
-			Findings: convert(k.Review.Findings, func(f work.Finding) web.WorkFinding { return web.WorkFinding(f) })}
-	}
-	return out
 }
 
 func toWebWorkButton(b *work.Button) web.WorkButton {
@@ -158,10 +256,15 @@ func toWebWorkButton(b *work.Button) web.WorkButton {
 func toWebWorkEvent(e work.Event) web.WorkEvent {
 	return web.WorkEvent{
 		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, Button: toWebWorkButton(e.Button),
-		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State)},
-		Question: web.WorkQuestion{ID: e.Question.ID, Text: e.Question.Text,
-			Choices: convert(e.Question.Choices, func(c work.Choice) web.WorkChoice { return web.WorkChoice{ID: c.ID, Label: c.Label} })},
+		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: e.Activity.Output},
+		Steps:    convert(e.Steps, func(s work.Step) web.WorkStep { return web.WorkStep{Title: s.Title, State: string(s.State)} }),
+		Question: toWebWorkQuestion(e.Question), Mode: web.WorkMode(e.Mode),
 	}
+}
+
+func toWebWorkQuestion(q work.Question) web.WorkQuestion {
+	return web.WorkQuestion{ID: q.ID, Text: q.Text,
+		Choices: convert(q.Choices, func(c work.Choice) web.WorkChoice { return web.WorkChoice(c) })}
 }
 
 var (
@@ -173,12 +276,20 @@ var (
 		work.RunAccepted: web.RunAccepted,
 		work.RunDeclined: web.RunDeclined,
 	}
+	toWebCheckState = map[work.CheckState]string{
+		work.CheckPassed: web.CheckPassed,
+		work.CheckFailed: web.CheckFailed,
+		work.CheckNotRun: web.CheckNotRun,
+	}
 	toWebWorkKind = map[work.EventKind]string{
 		work.TextPiece:    web.WorkTextPiece,
 		work.Thinking:     web.WorkThinking,
 		work.ActivityStep: web.WorkActivityStep,
 		work.Asked:        web.WorkAsked,
 		work.Progress:     web.WorkProgress,
+		work.ToDo:         web.WorkToDo,
+		work.Helpers:      web.WorkHelpers,
+		work.ModeIs:       web.WorkModeIs,
 		work.Finished:     web.WorkFinished,
 		work.Failed:       web.WorkFailed,
 	}

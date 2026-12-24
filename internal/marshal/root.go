@@ -27,14 +27,18 @@ type root struct {
 	heard    turnNews          // what the conversations tell without a window
 	computer computer          // the last reading of this computer
 	here     *project.Presence // tells other Marshals that this one runs; nil when it could not
-	leaves   chan struct{}     // closed when the root closes
+	life     context.Context   // ends when the root closes
+	end      context.CancelFunc
+	beside   sync.WaitGroup // what is done beside the turns, and ends with life
+	marks    sync.Mutex     // one look at the user's folder at a time
 }
 
 // open opens the project in folder, connects the branches and serves the Web
 // window. state is where everything is kept, or empty for the project branch's
 // own place.
 func open(h *heads, folder, state string, port int) (*root, error) {
-	r := &root{heads: h, leaves: make(chan struct{}), computer: computer{there: make(chan struct{})}}
+	r := &root{heads: h, computer: computer{there: make(chan struct{})}}
+	r.life, r.end = context.WithCancel(context.Background())
 	if state != "" {
 		h.project.KeepIn(state)
 	}
@@ -59,7 +63,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	h.install.Connect(r.needsOfInstall())
 	h.conversation.Connect(r.needsOfConversation())
 	r.followTurns()
-	r.before.read, r.before.over = make(chan struct{}), make(chan struct{})
+	r.before.over = make(chan struct{})
 	go r.readEarlier() // it can take a while, and only the windows' notices wait for it
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {
 		r.close()
@@ -70,7 +74,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 
 // close stops the windows first, then the workers and the turns, then the engines.
 func (r *root) close() {
-	close(r.leaves)
+	r.end()
 	if r.window != nil {
 		r.window.Close()
 	}
@@ -79,6 +83,7 @@ func (r *root) close() {
 	if r.heard.over != nil {
 		<-r.heard.over // its last lines are in the journal
 	}
+	r.beside.Wait()
 	r.engines.Stop()
 	if r.before.over != nil {
 		<-r.before.over // it writes into the project

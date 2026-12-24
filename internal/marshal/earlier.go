@@ -15,31 +15,31 @@ import (
 )
 
 // What an earlier Marshal left in the project: its conversations stand in the
-// windows' lists beside the present ones, and can be read.
+// windows' lists beside the present ones, and can be read. So can one that was held
+// with an engine itself, when the user looks for it.
 
 // earlierMark begins the id of an earlier conversation. No present one has a
 // slash in its id.
 const earlierMark = "earlier/"
 
 // errEarlier refuses what would change an earlier conversation.
-var errEarlier = errors.New("This conversation is from an earlier version of Marshal, so it can only be read.")
+var errEarlier = errors.New("This conversation was not held in this Marshal, so it can only be read.")
 
-// earlier is what was found, once read is closed.
+// earlier is what was found.
 type earlier struct {
-	read chan struct{}
-	over chan struct{} // closed when the settings are taken over too
+	over chan struct{} // closed when all is read and the settings are taken over
 
 	mu     sync.Mutex
 	all    []conversation.Summary
-	mapped sync.Once // the map was looked for
-	notes  []string  // sentences about it for the user
+	mapped sync.Once     // the map was looked for
+	notes  []string      // sentences about it for the user
+	more   chan struct{} // closed when another one has come; nil while nobody waits for that
 }
 
 // readEarlier reads what is there, once, and settles the mode with the work branch.
 func (r *root) readEarlier() {
 	defer close(r.before.over)
-	defer r.takeEarlierSettings() // after read, so that no window waits for it
-	defer close(r.before.read)
+	defer r.takeEarlierSettings() // the last thing, because it can ask an engine
 	if r.opened.EarlierRunning() {
 		r.before.tell("An older Marshal still has this folder open.")
 	}
@@ -68,11 +68,13 @@ func (r *root) readEarlier() {
 		notes = append(notes, taken.Sentence)
 	}
 	r.before.mu.Lock()
-	defer r.before.mu.Unlock()
-	r.before.notes = append(r.before.notes, notes...)
 	r.before.all = convert(found.Conversations, func(c project.EarlierConversation) conversation.Summary {
 		return conversation.Summary{ID: earlierMark + c.ID, Title: c.Title, Last: c.Time}
 	})
+	r.before.mu.Unlock()
+	for _, sentence := range notes {
+		r.before.tell(sentence)
+	}
 }
 
 // takeEarlierSettings takes over what the user chose in an earlier Marshal, once. It can
@@ -117,26 +119,47 @@ func (r *root) earlierMap() {
 	})
 }
 
-// notices are the sentences for the user, once they are known. Each window asks
-// for them once; ctx is that window's.
-func (r *root) notices(ctx context.Context) []string {
-	select {
-	case <-r.before.read:
-	case <-r.leaves:
-		return nil
-	case <-ctx.Done():
-		return nil
-	}
-	r.before.mu.Lock()
-	defer r.before.mu.Unlock()
-	return slices.Clone(r.before.notes)
-}
-
-// tell adds a sentence for the windows that ask from now on.
+// tell adds a sentence for the windows, the open ones too.
 func (e *earlier) tell(sentence string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.notes = append(e.notes, sentence)
+	if e.more != nil {
+		close(e.more)
+		e.more = nil
+	}
+}
+
+// told gives a window the sentences that are there and then each new one, until ctx
+// ends.
+func (r *root) told(ctx context.Context) <-chan string {
+	out := make(chan string)
+	go func() {
+		defer close(out)
+		for given := 0; ; {
+			r.before.mu.Lock()
+			left := slices.Clone(r.before.notes[given:])
+			if r.before.more == nil {
+				r.before.more = make(chan struct{})
+			}
+			more := r.before.more
+			r.before.mu.Unlock()
+			for _, sentence := range left {
+				select {
+				case out <- sentence:
+					given++
+				case <-ctx.Done():
+					return
+				}
+			}
+			select {
+			case <-more:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
 }
 
 func (e *earlier) conversations() []conversation.Summary {
@@ -236,6 +259,27 @@ func (r *root) pin(id string, on bool) error {
 		return errEarlier
 	}
 	return r.conversation.Pin(id, on)
+}
+
+func (r *root) copyConversation(id, before string) (conversation.Copied, error) {
+	if isEarlier(id) {
+		return conversation.Copied{}, errEarlier
+	}
+	return r.conversation.Copy(id, before)
+}
+
+// elsewhere are the conversations that the user held with an engine itself in this
+// folder, without the sessions of this Marshal's own conversations.
+func (r *root) elsewhere() ([]project.EngineConversation, []string) {
+	ours := map[string]bool{}
+	all, _ := r.conversation.Conversations()
+	for _, s := range all {
+		c, _ := r.conversation.Open(s.ID)
+		for _, t := range c.Turns {
+			ours[toWebEngineID(t.Engine)+" "+t.EngineSession] = true // the project branch says "agy" as well
+		}
+	}
+	return r.opened.LookForConversations(func(engine, session string) bool { return ours[engine+" "+session] })
 }
 
 // goingOn makes a message in an earlier conversation the first one of a new

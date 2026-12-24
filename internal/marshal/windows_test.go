@@ -152,17 +152,14 @@ func repository(t *testing.T, git, folder string) {
 
 // What the root writes for the windows in words of its own.
 func TestWords(t *testing.T) {
-	for title, want := range map[string]string{
-		"marshal-memory: memory_remember":   "Remember",
-		"mcp_marshal-memory_memory_recall":  "Look in memory",
-		"marshal-memory: something_else":    "marshal-memory: something_else",
-		"Run go test ./...":                 "Run go test ./...",
-		"marshal-lookup: project_overview":  "marshal-lookup: project_overview",
-		"other: marshal-memory: memory_all": "other: marshal-memory: memory_all",
-	} {
-		if got := titled(title); got != want {
-			t.Errorf("%q became %q", title, got)
-		}
+	if got := toolTitle("marshal-memory", "memory_remember", []byte(`{"title":"Schedule"}`)); got != "Remember: Schedule" {
+		t.Errorf("not the title of a memory tool: %q", got)
+	}
+	if got := toolTitle("marshal-lookup", "project_overview", nil); got != "Look over the project" {
+		t.Errorf("not the title of a lookup tool: %q", got)
+	}
+	if got := toolTitle("other", "memory_remember", nil); got != "" {
+		t.Errorf("a title for a tool without one: %q", got)
 	}
 	if got := limitWords([]engines.Limit{{Title: "Codex", Name: "5h limit", Used: 42}, {Title: "Codex", Name: "weekly limit", Used: 104}}); got != "Codex 5h limit 58% left · Codex weekly limit 0% left" {
 		t.Errorf("not the limits: %q", got)

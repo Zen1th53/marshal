@@ -29,6 +29,11 @@ func (r *root) teamOfWeb() web.TeamNeeds {
 			_, failure := r.signIn(ctx, fromWebEngineID(id))
 			return failed(failure)
 		},
+		Skills: func() []web.EngineSkill {
+			return convert(r.engines.Skills(r.opened.Folder), func(s engines.Skill) web.EngineSkill {
+				return web.EngineSkill{Name: s.Name, About: s.About, Engine: toWebEngineID(s.Engine), Whose: s.Whose, Plugin: s.Plugin}
+			})
+		},
 	}
 }
 
@@ -50,7 +55,7 @@ func (r *root) checkEngine(ctx context.Context, engine string) (engines.Engine, 
 func (r *root) toWebTeamEngine(e engines.Engine) web.TeamEngine {
 	a := r.accountOf(e.Name)
 	out := web.TeamEngine{ID: toWebEngineID(e.Name), Installed: web.No, SignedIn: web.NotKnown,
-		Adapter: e.Adapter, Account: a.Email, Checked: a.Checked}
+		Version: e.Version, Adapter: e.Adapter, Account: a.Email, Checked: a.Checked}
 	if e.Found {
 		out.Installed = web.Yes
 	}
@@ -145,17 +150,19 @@ func (r *root) signInOfTerminal(ctx context.Context, engine string) <-chan termi
 }
 
 func (r *root) engineStates(ctx context.Context) ([]terminal.EngineState, error) {
-	return convert(r.install.EngineStates(ctx), func(s install.EngineState) terminal.EngineState {
-		out := terminal.EngineState{ID: s.ID, Name: s.Name, Usable: s.Usable, Sentence: s.Sentence,
-			Account: s.Account, Version: s.Adapter, SignedOut: s.SignedOut}
-		if s.Button != nil {
-			out.Button = &terminal.CheckButton{Label: s.Button.Label, Web: s.Button.Web}
-		}
-		if r.off(s.ID) {
-			out.Usable, out.Sentence = false, "It is switched off in Settings."
-		}
-		return out
-	}), nil
+	return convert(r.install.EngineStates(ctx), r.toTerminalState), nil
+}
+
+func (r *root) toTerminalState(s install.EngineState) terminal.EngineState {
+	out := terminal.EngineState{ID: s.ID, Name: s.Name, Usable: s.Usable, Sentence: s.Sentence,
+		Account: s.Account, Version: s.Adapter, SignedOut: s.SignedOut}
+	if s.Button != nil {
+		out.Button = &terminal.CheckButton{Label: s.Button.Label, Web: s.Button.Web}
+	}
+	if r.off(s.ID) {
+		out.Usable, out.Sentence = false, "It is switched off in Settings."
+	}
+	return out
 }
 
 func (r *root) toInstallEngine(e engines.Engine) install.Engine {

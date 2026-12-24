@@ -36,7 +36,7 @@ func toTerminalSetting(s settings.Setting) terminal.Setting {
 		ID: s.ID, Title: s.Title, Why: s.Why, Kind: toTerminalSettingKind[s.Kind], Words: s.Words, Default: s.Default,
 		Here: s.From == settings.FromProject, PerProject: s.PerProject, Note: s.Note,
 		Parts: convert(s.Parts, func(p settings.Part) terminal.SettingPart {
-			return terminal.SettingPart{Title: p.Title, Options: convert(p.Options, func(o settings.Option) terminal.SettingOption { return terminal.SettingOption(o) })}
+			return terminal.SettingPart{Title: p.Title, About: p.About, Options: convert(p.Options, func(o settings.Option) terminal.SettingOption { return terminal.SettingOption(o) })}
 		}),
 		Items: convert(s.Items, func(i settings.Item) terminal.SettingItem { return terminal.SettingItem(i) }),
 	}

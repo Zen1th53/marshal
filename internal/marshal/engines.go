@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -45,7 +46,8 @@ func (r *root) openSession(ctx context.Context, o engines.Order, chat bool, say 
 		return "", &engines.Failure{Text: "This engine is switched off in Settings. Switch it on there, or choose another one."}
 	}
 	now, _ := r.settings.Values()
-	o.Account, o.Services = now.Accounts[o.Engine], chat && now.ClaudeServices
+	o.Account, o.Services = cmp.Or(o.Account, now.Accounts[o.Engine]), chat && now.ClaudeServices
+	o.ToolTitle = toolTitle
 	return r.engines.OpenTelling(ctx, o, say)
 }
 
@@ -58,6 +60,29 @@ func (r *root) otherEngines(engine string) []conversation.OtherEngine {
 		}
 	}
 	return all
+}
+
+// takeOver are the other accounts of an engine, then the other engines, that could go on
+// when the limit of an account is reached. An empty account is the one of the settings.
+func (r *root) takeOver(engine, account string) []conversation.OtherEngine {
+	var all []conversation.OtherEngine
+	usual := r.accountOf(engine).ID
+	for _, a := range r.engines.WithRoom(engine, cmp.Or(account, usual)) {
+		one := conversation.OtherEngine{ID: engine, Account: a.ID, Title: a.Title + " (" + cmp.Or(a.Email, a.Name) + ")"}
+		if a.ID == usual {
+			one.Account = "" // then it follows the settings again
+		}
+		all = append(all, one)
+	}
+	return append(all, r.otherEngines(engine)...)
+}
+
+// accountHere is the account that a conversation chose, "" when it is gone.
+func (r *root) accountHere(engine, account string) string {
+	if slices.ContainsFunc(r.engines.Accounts(), func(a engines.Account) bool { return a.Engine == engine && a.ID == account }) {
+		return account
+	}
+	return ""
 }
 
 // talks are the last sessions that conversations opened. An engine tells its own

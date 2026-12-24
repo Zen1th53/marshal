@@ -1,7 +1,9 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // What the terminal window needs, and its conversation, answered by the
@@ -61,6 +64,17 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			SendNow: func(_ context.Context, conversation, id string) error {
 				return r.conversation.SendNow(conversation, id)
 			},
+			GoOn: func(_ context.Context, conversation string) error { return r.conversation.GoOn(conversation) },
+		},
+		SendAgain: func(_ context.Context, conversation, turn string) error {
+			return r.sendAgain(conversation, turn)
+		},
+		Leave: func(_ context.Context, conversation, turn string) error {
+			return r.conversation.Leave(conversation, turn)
+		},
+		CopyConversation: func(_ context.Context, id, before string) (terminal.Copied, error) {
+			c, err := r.copyConversation(id, before)
+			return terminal.Copied{ID: c.ID, Text: c.Text, Files: convert(c.Files, toTerminalFile)}, err
 		},
 		RenameConversation: func(_ context.Context, id, title string) error { return r.rename(id, title) },
 		DeleteConversation: func(_ context.Context, id string) error { return r.delete(id) },
@@ -75,16 +89,24 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				return terminal.News{Conversation: n.Conversation, Kind: toTerminalNews[n.Kind]}
 			})
 		},
-		Notices:      r.notices,
+		Told:         r.told,
 		Limits:       func(ctx context.Context) string { return limitWords(r.engines.Limits(ctx)) },
 		LimitList:    r.limitsOfTerminal,
 		EngineStates: r.engineStates,
-		SignIn:       r.signInOfTerminal,
+		LookAtEngine: func(ctx context.Context, id string) (terminal.EngineState, error) {
+			s, there := r.install.LookAtEngine(ctx, id)
+			if !there {
+				return terminal.EngineState{}, errors.New("There is no such engine.")
+			}
+			return r.toTerminalState(s), nil
+		},
+		SignIn: r.signInOfTerminal,
 		Computer: func(ctx context.Context) ([]terminal.Reading, error) {
 			now, err := r.computer.now(ctx)
 			return toTerminalReadings(now), err
 		},
-		Journal: r.journalOfTerminal,
+		Journal:    r.journalOfTerminal,
+		StatusItem: r.statusItem,
 		Press: func(_ context.Context, b terminal.Button) string {
 			if browse == nil || browse(b.Does) != nil {
 				return "The page is at " + b.Does
@@ -98,6 +120,9 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			turns, err := r.turns(id)
 			var past []terminal.Past
 			for _, t := range turns {
+				if isEarlier(id) { // it can only be read
+					t.ID, t.CutOff = "", false
+				}
 				past = append(past, toTerminalPast(t)...)
 			}
 			return past, err
@@ -146,8 +171,8 @@ func (r *root) conversationsOfTerminal(find string) ([]terminal.Conversation, er
 	row := func(id, title string, last time.Time) terminal.Conversation {
 		return terminal.Conversation{ID: id, Title: title, At: last, Note: earlierNote(id), ReadOnly: isEarlier(id)}
 	}
-	all, err := r.conversations()
 	if find == "" {
+		all, err := r.conversations()
 		return convert(all, func(s conversation.Summary) terminal.Conversation {
 			one := row(s.ID, s.Title, s.Last)
 			one.Pinned = s.Pinned
@@ -155,17 +180,13 @@ func (r *root) conversationsOfTerminal(find string) ([]terminal.Conversation, er
 		}), err
 	}
 	found, err := r.find(find)
-	pinned := map[string]bool{}
-	for _, s := range all {
-		pinned[s.ID] = s.Pinned
-	}
 	var out []terminal.Conversation
 	seen := map[string]bool{}
 	for _, f := range found {
 		if !seen[f.Conversation] {
 			seen[f.Conversation] = true
 			one := row(f.Conversation, f.Title, f.Last)
-			one.Pinned = pinned[f.Conversation]
+			one.Pinned = f.Pinned
 			out = append(out, one)
 		}
 	}
@@ -209,6 +230,9 @@ var (
 		conversation.Failed:        terminal.Failed,
 		conversation.ModeChanged:   terminal.PermissionChanged,
 		conversation.AddedToTurn:   terminal.AddedMessage,
+		conversation.StepsTold:     terminal.ToDo,
+		conversation.TriesAgain:    terminal.Retry,
+		conversation.CommandQuiet:  terminal.Quiet,
 	}
 	toTerminalNews = map[conversation.NewsKind]terminal.NewsKind{
 		conversation.NewsStarted:  terminal.ReplyBegan,
@@ -225,11 +249,18 @@ var (
 )
 
 func toTerminalEvent(e conversation.Event) terminal.Event {
-	out := terminal.Event{Kind: toTerminalKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On, Permission: e.PermissionMode,
+	out := terminal.Event{Kind: toTerminalKind[e.Kind], Conversation: e.Conversation, Turn: e.Turn, Text: e.Text, On: e.On, Permission: e.PermissionMode,
 		Facts: toTerminalFacts(e.Facts), Stopped: e.Stopped, Used: e.Context.Used, Size: e.Context.Size, Button: toTerminalButton(e.Button)}
 	switch e.Kind {
 	case conversation.ActivityStep:
 		out.Title, out.State, out.Output = e.Activity.Title, toTerminalState[e.Activity.State], e.Activity.Output
+		out.Took = e.Activity.Took
+	case conversation.StepsTold:
+		out.Steps = convert(e.Steps, func(s conversation.Step) terminal.ToDoStep {
+			return terminal.ToDoStep{Text: s.Text, State: toTerminalState[s.State]} // one that waits has none
+		})
+	case conversation.CommandQuiet:
+		out.Title, out.Took = e.Quiet.Title, e.Quiet.For
 	case conversation.AddedToTurn:
 		if e.Added != nil {
 			out.Text, out.Files = e.Added.Text, convert(e.Added.Files, toTerminalFile)
@@ -260,13 +291,13 @@ func toTerminalFacts(f conversation.Facts) terminal.Facts {
 // toTerminalPast makes the message and the reply of a turn two entries.
 func toTerminalPast(t conversation.Turn) []terminal.Past {
 	running := t.State == conversation.TurnRunning
-	asked := terminal.Past{FromUser: true, At: t.Facts.Sent, Text: t.Text, Running: running,
+	asked := terminal.Past{FromUser: true, Turn: t.ID, At: t.Facts.Sent, Text: t.Text, Running: running,
 		Files:  convert(t.Files, toTerminalFile),
 		Choice: terminal.Choice{EngineID: t.Engine, ModelID: t.Model, Effort: t.Effort, Permission: t.PermissionMode}}
 	if running {
 		return []terminal.Past{asked}
 	}
-	reply := terminal.Past{At: t.Facts.Sent.Add(t.Facts.Duration), Failure: t.Failure, Button: toTerminalButton(t.Button),
+	reply := terminal.Past{Turn: t.ID, CutOff: t.CutOff, At: t.Facts.Sent.Add(t.Facts.Duration), Failure: t.Failure, Button: toTerminalButton(t.Button),
 		Notes: t.Notes, Stopped: t.State == conversation.TurnStopped, Pieces: convert(t.Reply, toTerminalPiece)}
 	if t.State != conversation.TurnFailed {
 		reply.Facts = toTerminalFacts(t.Facts)
@@ -277,7 +308,7 @@ func toTerminalPast(t conversation.Turn) []terminal.Past {
 func toTerminalPiece(p conversation.Part) terminal.PastPiece {
 	out := terminal.PastPiece{Text: p.Text}
 	if p.Activity != nil {
-		out.Activity = &terminal.PastActivity{Title: p.Activity.Title, State: toTerminalState[p.Activity.State], Output: p.Activity.Output}
+		out.Activity = &terminal.PastActivity{Title: p.Activity.Title, State: toTerminalState[p.Activity.State], Output: p.Activity.Output, Took: p.Activity.Took}
 	}
 	if p.Added != nil {
 		out.Added = &terminal.Message{Text: p.Added.Text, Files: convert(p.Added.Files, toTerminalFile)}
@@ -291,4 +322,50 @@ func toTerminalPiece(p conversation.Part) terminal.PastPiece {
 		}
 	}
 	return out
+}
+
+// statusItem is the text of an item of the status line that the terminal does not know
+// itself.
+func (r *root) statusItem(ctx context.Context, item string) string {
+	switch item {
+	case "branch":
+		r.askPullRequest()
+		now, _ := r.work.Repository(ctx)
+		return branchWords(now)
+	case "resets":
+		return resetWords(r.engines.Limits(ctx), r.leading(), time.Now())
+	}
+	return ""
+}
+
+// askPullRequest lets the next look at the repository have the number: GitHub is asked,
+// which can take a while.
+func (r *root) askPullRequest() { r.beside.Go(func() { r.work.PullRequest(r.life) }) }
+
+func branchWords(now work.Repository) string {
+	text := cmp.Or(now.Branch, now.Commit)
+	if text != "" && now.Dirty > 0 {
+		text += fmt.Sprintf(" ?%d +%d -%d", now.Dirty, now.Added, now.Removed)
+	}
+	if now.PullRequest > 0 {
+		text += fmt.Sprintf(", PR #%d", now.PullRequest)
+	}
+	return text
+}
+
+// resetWords is when the first limit of the leading engine is full again.
+func resetWords(all []engines.Limit, engine string, now time.Time) string {
+	var first time.Time
+	for _, l := range all {
+		if l.Engine == engine && l.Pool == "" && l.Resets.After(now) && (first.IsZero() || l.Resets.Before(first)) {
+			first = l.Resets
+		}
+	}
+	switch {
+	case first.IsZero():
+		return ""
+	case first.Sub(now) < 24*time.Hour:
+		return "resets " + first.Local().Format("15:04")
+	}
+	return "resets " + first.Local().Format("Mon 15:04")
 }

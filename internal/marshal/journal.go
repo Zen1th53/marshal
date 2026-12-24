@@ -66,6 +66,19 @@ func (r *root) replan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
 	return noted(r, "plan", "Plan", "Plan", r.work.Replan(ctx, o), endOfWork)
 }
 
+func (r *root) design(ctx context.Context, o work.PlanOrder) <-chan work.Event {
+	return noted(r, "plan", "Design", "Design", r.work.Design(ctx, o), endOfWork)
+}
+
+func (r *root) reviewPlan(ctx context.Context, c work.EngineChoice) <-chan work.Event {
+	return noted(r, "review", "Review of the plan", "Review of the plan", r.work.ReviewPlan(ctx, c), endOfWork)
+}
+
+// check runs the tests of the project. That they finished does not say that they passed.
+func (r *root) check(ctx context.Context, run string) <-chan work.Event {
+	return noted(r, "check", "Test run", "Test run"+named(r.titleOf(run)), r.work.Check(ctx, work.CheckOrder{Run: run}), endOfWork)
+}
+
 // named is a title behind the word for what is done with it.
 func named(title string) string {
 	if title == "" {
@@ -110,6 +123,12 @@ func (r *root) drawMap(ctx context.Context, wish string) <-chan architecture.Eve
 	})
 }
 
+func (r *root) readPart(ctx context.Context, part string) <-chan architecture.Event {
+	return noted(r, "map", "Reading of a part", "Reading of a part", r.mapped.ReadPart(ctx, part), func(e architecture.Event) string {
+		return endOfMap(ctx, e.Kind == architecture.KindFinished, e.Kind == architecture.KindFailed, e.Text)
+	})
+}
+
 func (r *root) index(ctx context.Context) <-chan architecture.Progress {
 	return noted(r, "map", "Index", "Index", r.mapped.Index(ctx), func(p architecture.Progress) string {
 		return endOfMap(ctx, p.Finished, p.Failed, p.Text)
@@ -130,15 +149,19 @@ func endOfMap(ctx context.Context, finished, failed bool, why string) string {
 
 // chooseMemory carries out the click on a memory that waits.
 func (r *root) chooseMemory(id, choice string) error {
-	err := r.memory.Choose(id, choice)
+	return r.noteChosen(choice, r.memory.Choose(id, choice))
+}
+
+func (r *root) noteChosen(choice string, err error) error {
 	if err == nil {
 		r.note("memory", map[string]string{"keep": "A memory was kept.", "drop": "A memory was dropped."}[choice])
 	}
 	return err
 }
 
-func (r *root) forgetMemory(id string) error {
-	err := r.memory.Delete(id)
+func (r *root) forgetMemory(id string) error { return r.noteForgotten(r.memory.Delete(id)) }
+
+func (r *root) noteForgotten(err error) error {
 	if err == nil {
 		r.note("memory", "A memory was forgotten.")
 	}

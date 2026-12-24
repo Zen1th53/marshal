@@ -46,6 +46,8 @@ type engineBranch interface {
 	Cancel(s engines.Session)
 	Close(s engines.Session) *engines.Failure
 	Limits(ctx context.Context) []engines.Limit
+	WithRoom(engine, account string) []engines.Account
+	Skills(folder string) []engines.Skill
 	EndLeftovers() int
 	Stop()
 }

@@ -15,27 +15,32 @@ func (r *root) installOfWeb() web.InstallNeeds {
 		Version: version,
 		FirstUse: func(ctx context.Context) []web.Check {
 			return convert(r.checks(ctx), func(c install.Check) web.Check {
-				out := web.Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence}
-				if c.Button != nil {
-					out.Button = web.InstallButton{Label: c.Button.Label, Web: c.Button.Web, Step: string(c.Button.Step)}
-				}
+				out := web.Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence, CanWait: c.CanWait}
+				out.Button = toWebInstallButton(c.Button)
 				return out
+			})
+		},
+		Inventory: func(ctx context.Context) []web.InventoryLine {
+			return convert(r.install.Inventory(ctx), func(i install.InventoryLine) web.InventoryLine {
+				return web.InventoryLine{Name: i.Name, Value: i.Value, From: i.From, Problem: i.Problem, Button: toWebInstallButton(i.Button)}
 			})
 		},
 		LookForUpdate: func(ctx context.Context) web.Update { return web.Update(r.install.LookForUpdate(ctx)) },
 		NewVersion:    func(ctx context.Context) web.Update { return web.Update(r.install.NewVersion(ctx)) },
 		Sent: func(context.Context) ([]web.SentReport, error) {
 			return convert(r.install.EarlierReports(), func(e install.EarlierReport) web.SentReport {
-				return web.SentReport{At: e.Time, About: e.About, State: e.Sentence}
+				return web.SentReport{At: e.Time, About: e.About, State: e.Sentence, File: e.File}
 			}), nil
 		},
 		InstallUpdate: func(ctx context.Context, version string) <-chan web.UpdateLine {
 			return relay(r.install.InstallUpdate(ctx, version), func(p install.Progress) web.UpdateLine { return web.UpdateLine(p) })
 		},
-		PrepareReport: func(words string) (web.Report, error) {
-			b, err := r.install.PrepareBugReport(words)
-			return web.Report{ID: b.ID, Fields: convert(b.Fields, toWebField), Button: b.Button}, err
+		PrepareReportWith: func(words, contact string) (web.Report, error) {
+			b, err := r.install.PrepareReportWithContact(words, contact)
+			return web.Report{ID: b.ID, Fields: convert(b.Fields, toWebField), Button: b.Button, Issue: b.Issue}, err
 		},
+		KeepReport: func(id string) web.Outcome { return web.Outcome(r.install.KeepBugReport(id)) },
+		ReportFile: r.install.BugReportFile,
 		SendReport: func(ctx context.Context, id string) web.Outcome { return web.Outcome(r.install.SendBugReport(ctx, id)) },
 		Crashed: func(ctx context.Context) (*web.CrashQuestion, *web.Outcome) {
 			q, o := r.install.Crashed(ctx)
@@ -49,6 +54,13 @@ func (r *root) installOfWeb() web.InstallNeeds {
 			return web.Outcome(r.install.AnswerCrash(ctx, question, choice))
 		},
 	}
+}
+
+func toWebInstallButton(b *install.Button) web.InstallButton {
+	if b == nil {
+		return web.InstallButton{}
+	}
+	return web.InstallButton{Label: b.Label, Web: b.Web, Step: string(b.Step)}
 }
 
 func toWebField(f install.Field) web.Field { return web.Field(f) }

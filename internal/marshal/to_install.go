@@ -21,6 +21,10 @@ func (r *root) needsOfInstall() install.Needs {
 			e, err := r.checkEngine(ctx, id)
 			return r.toInstallEngine(e), err
 		},
+		GitIdentity: func(ctx context.Context) (name, email string) {
+			who := r.work.Identity(ctx)
+			return who.Name, who.Email
+		},
 		LookForUpdates: func() bool {
 			now, _ := r.settings.Values()
 			return now.Updates

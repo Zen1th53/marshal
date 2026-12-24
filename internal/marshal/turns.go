@@ -50,6 +50,9 @@ func (r *root) followTurns() {
 
 func (r *root) hear(e conversation.News) {
 	n := &r.heard
+	if e.Kind == conversation.NewsStarted {
+		r.markFolder(e.Conversation)
+	}
 	var left []conversation.Waiting
 	if e.Kind == conversation.NewsWaiting { // also words that were written with an answer
 		left, _ = r.conversation.Waiting(e.Conversation)
@@ -86,6 +89,16 @@ func (r *root) hear(e conversation.News) {
 	} else {
 		r.noteEnd(t.State == conversation.TurnStopped, t.Failure, t.Facts.Duration)
 	}
+}
+
+// markFolder remembers the user's folder as it is when a turn begins, for "since the
+// last message". It can take a moment, so nothing waits for it.
+func (r *root) markFolder(conversation string) {
+	r.beside.Go(func() {
+		r.marks.Lock()
+		defer r.marks.Unlock()
+		_ = r.work.Mark(r.life, conversation) // without it that one source is not offered
+	})
 }
 
 func (r *root) noteTurn(engine string) {

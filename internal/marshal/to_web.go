@@ -20,6 +20,7 @@ func (r *root) needsOfWeb() web.Needs {
 		Work:         r.workOfWeb(),
 		Map:          r.mapOfWeb(),
 		Memory:       r.memoryOfWeb(),
+		Copies:       r.copiesOfWeb(),
 		Install:      r.installOfWeb(),
 		Team:         r.teamOfWeb(),
 		Limits: web.LimitsNeeds{Limits: func(ctx context.Context) ([]web.Account, error) {
@@ -52,7 +53,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		}
 		return toWebEvent(e.Event)
 	}
-	return web.ConversationNeeds{
+	needs := web.ConversationNeeds{
 		Send: func(ctx context.Context, m web.Message) <-chan web.Event {
 			return relay(r.withFunctions(r.take(ctx, fromWebMessage(m))), one)
 		},
@@ -64,7 +65,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			List: func(id string) ([]web.Queued, error) {
 				all, err := r.waitingIn(id)
 				return convert(all, func(w conversation.Waiting) web.Queued {
-					return web.Queued{ID: w.ID, Text: w.Text, Files: convert(w.Files, toWebFile), Held: w.Held}
+					return web.Queued{ID: w.ID, Text: w.Text, Files: convert(w.Files, toWebFile), Held: w.Held, About: w.AboutName}
 				}), err
 			},
 			Edit:    r.conversation.EditWaiting,
@@ -127,15 +128,42 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			}), err
 		},
 		Project: func() (web.Project, error) {
-			return web.Project{Name: r.opened.Name, Folder: r.opened.Folder}, nil
+			p := web.Project{Name: r.opened.Name, Folder: r.opened.Folder}
+			r.askPullRequest()
+			if now, there := r.work.Repository(r.life); there {
+				p.Branch, p.Dirty, p.Added, p.Removed, p.PullRequest = now.Branch, now.Dirty, now.Added, now.Removed, now.PullRequest
+			}
+			return p, nil
 		},
-		Notices: func() []string { return r.notices(context.Background()) },
+		News: r.told,
+		Copy: func(id, before string) (web.Copied, error) {
+			c, err := r.copyConversation(id, before)
+			return web.Copied{ID: c.ID, Text: c.Text, Files: convert(c.Files, toWebFile)}, err
+		},
+		Elsewhere: func(context.Context) ([]web.Talk, []string, error) {
+			all, notes := r.elsewhere()
+			return convert(all, r.toWebTalk), notes, nil
+		},
 	}
+	if r.mapped != nil {
+		needs.Files = r.mapped.Files
+	}
+	return needs
+}
+
+func (r *root) toWebTalk(c project.EngineConversation) web.Talk {
+	out := web.Talk{ID: earlierMark + c.ID, Title: c.Title, Last: c.Time}
+	for _, e := range r.engines.Engines() {
+		if e.Title == c.Engine {
+			out.Engine = toWebEngineID(e.Name)
+		}
+	}
+	return out
 }
 
 func fromWebMessage(m web.Message) conversation.Message {
 	return conversation.Message{
-		Conversation: m.Conversation, Text: m.Text, About: m.About,
+		Conversation: m.Conversation, Text: m.Text, About: m.About, AboutName: m.AboutName,
 		Files:  convert(m.Files, func(f web.File) conversation.File { return conversation.File{Path: f.Path, Name: f.Name} }),
 		Engine: fromWebEngineID(m.Engine), Model: m.Model, Effort: m.Effort, PermissionMode: m.Mode,
 	}
@@ -193,7 +221,10 @@ var (
 		conversation.Failed:        web.Failed,
 		conversation.Progress:      web.Progress,
 		conversation.ModeChanged:   web.ModeChanged,
-		conversation.AddedToTurn:   web.Note,
+		conversation.AddedToTurn:   web.Added,
+		// The page has no place of their own for these two; a line that goes says it.
+		conversation.TriesAgain:   web.Progress,
+		conversation.CommandQuiet: web.Progress,
 	}
 	toWebActivityState = map[conversation.ActivityState]string{
 		conversation.ActivityStarted: web.ActivityStarted,
@@ -216,7 +247,9 @@ func toWebEvent(e conversation.Event) web.Event {
 	}
 	switch {
 	case e.Kind == conversation.AddedToTurn && e.Added != nil:
-		out.Text = addedWords(*e.Added)
+		out.Added = toWebAdded(*e.Added)
+	case e.Kind == conversation.CommandQuiet:
+		out.Text = quietWords(e.Quiet.Title)
 	case e.Kind == conversation.ContextFilled:
 		out.Facts.ContextUsed, out.Facts.ContextSize = e.Context.Used, e.Context.Size
 	case e.Kind == conversation.Failed && e.Button != nil:
@@ -233,7 +266,7 @@ func toWebButton(b *conversation.Button) web.Button {
 }
 
 func toWebActivity(a conversation.Activity) web.Activity {
-	return web.Activity{ID: a.ID, Title: a.Title, State: toWebActivityState[a.State], Output: a.Output}
+	return web.Activity{ID: a.ID, Title: a.Title, State: toWebActivityState[a.State], Output: a.Output, Cut: a.Cut, Took: a.Took}
 }
 
 func toWebQuestion(q conversation.Question) web.Question {
@@ -248,7 +281,7 @@ func toWebFacts(f conversation.Facts) web.Facts {
 
 func toWebTurn(t conversation.Turn) web.Turn {
 	return web.Turn{
-		ID: t.ID, Text: t.Text,
+		ID: t.ID, Text: t.Text, About: t.AboutName,
 		Files:  convert(t.Files, toWebFile),
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: append(convert(t.Notes, func(note string) web.Part { return web.Part{Note: note} }), convert(t.Reply, toWebPart)...),
@@ -256,10 +289,12 @@ func toWebTurn(t conversation.Turn) web.Turn {
 	}
 }
 
-// addedWords is what the page shows of a message that went into a running reply.
-func addedWords(a conversation.Added) string {
-	return strings.Join(append([]string{"You added: " + a.Text}, convert(a.Files, func(f conversation.File) string { return f.Name })...), " · ")
+func toWebAdded(a conversation.Added) *web.AddedWords {
+	return &web.AddedWords{Text: a.Text, Files: convert(a.Files, toWebFile)}
 }
+
+// quietWords says that a command may wait for somebody.
+func quietWords(command string) string { return "It has printed nothing for a while: " + command }
 
 func toWebPart(p conversation.Part) web.Part {
 	out := web.Part{Text: p.Text}
@@ -268,7 +303,7 @@ func toWebPart(p conversation.Part) web.Part {
 		out.Activity = &a
 	}
 	if p.Added != nil {
-		out.Note = addedWords(*p.Added)
+		out.Added = toWebAdded(*p.Added)
 	}
 	if p.Question != nil {
 		q := toWebQuestion(*p.Question)

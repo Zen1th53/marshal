@@ -4,11 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
-	"github.com/Zen1th53/marshal/internal/memory"
 	"github.com/Zen1th53/marshal/internal/project"
 )
 
@@ -23,10 +21,10 @@ func (r *root) needsOfConversation() conversation.Needs {
 			start := r.startOrLeading()
 			return conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort}
 		},
-		StartMode:    r.startMode,
-		Known:        r.known,
-		Work:         r.workNow,
-		OtherEngines: r.otherEngines,
+		StartMode: r.startMode,
+		KnownFor:  r.known,
+		Work:      r.workNow,
+		TakeOver:  r.takeOver,
 		Tell: func(sentence string) {
 			r.note("conversation", sentence)
 			r.before.tell(sentence)
@@ -39,7 +37,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 		OpenTelling: func(ctx context.Context, c conversation.EngineChoice, say func(line string)) (conversation.Session, error) {
 			t := newTalk()
 			order := engines.Order{
-				Engine: c.Engine, Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume,
+				Engine: c.Engine, Account: r.accountHere(c.Engine, c.Account), Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume,
 				Tools: r.toolServers(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake,
 			}
 			s, failure := r.openSession(ctx, order, true, say)
@@ -92,7 +90,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 }
 
 func toEngineMessage(m conversation.EngineMessage) engines.Message {
-	return engines.Message{Text: m.Text, Context: true,
+	return engines.Message{Text: m.Text, Context: true, Steps: true,
 		Files: convert(m.Files, func(f conversation.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} })}
 }
 
@@ -126,7 +124,7 @@ func failed(f *engines.Failure) error {
 }
 
 func toFailure(f *engines.Failure) *conversation.Failure {
-	return &conversation.Failure{Text: f.Text, Button: toButton(f.Button), Limit: toLimit(f.Limit)}
+	return &conversation.Failure{Text: f.Text, Button: toButton(f.Button), SignIn: toSignIn(f.Button), Limit: toLimit(f.Limit)}
 }
 
 func toLimit(l engines.LimitReached) *conversation.Limit {
@@ -143,6 +141,13 @@ func toButton(b *engines.Button) *conversation.Button {
 	return &conversation.Button{Title: b.Label, Address: b.Page}
 }
 
+func toSignIn(b *engines.Button) *conversation.SignIn {
+	if b == nil || b.SignIn == "" {
+		return nil
+	}
+	return &conversation.SignIn{Engine: b.SignIn, Account: b.Account}
+}
+
 func fromEngine(e engines.Event) conversation.Event {
 	switch e.Kind {
 	case engines.KindText:
@@ -151,13 +156,22 @@ func fromEngine(e engines.Event) conversation.Event {
 		return conversation.Event{Kind: conversation.Thinking, On: e.Thinking.On, Text: e.Thinking.Text}
 	case engines.KindActivity:
 		return conversation.Event{Kind: conversation.ActivityStep, Activity: conversation.Activity{
-			ID: e.Activity.ID, Title: titled(e.Activity.Title), State: activityFromEngine[e.Activity.State], Output: e.Activity.Output}}
+			ID: e.Activity.ID, Title: e.Activity.Title, State: activityFromEngine[e.Activity.State],
+			Output: e.Activity.Output, Cut: e.Activity.Cut, Took: e.Activity.Took}}
 	case engines.KindQuestion:
 		return conversation.Event{Kind: conversation.Asked, Question: conversation.Question{
-			ID: e.Question.ID, Text: e.Question.Text,
+			ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason,
 			Choices: convert(e.Question.Choices, func(c engines.Choice) conversation.Choice {
 				return conversation.Choice{ID: c.ID, Label: c.Label, No: c.No}
 			})}}
+	case engines.KindTodo:
+		return conversation.Event{Kind: conversation.StepsTold, Steps: convert(e.Todo, func(s engines.TodoStep) conversation.Step {
+			return conversation.Step{Text: s.Text, State: activityFromEngine[s.State]}
+		})}
+	case engines.KindRetry:
+		return conversation.Event{Kind: conversation.TriesAgain, Text: e.Retry}
+	case engines.KindQuiet:
+		return conversation.Event{Kind: conversation.CommandQuiet, Quiet: conversation.Quiet(e.Quiet)}
 	case engines.KindContext:
 		return conversation.Event{Kind: conversation.ContextFilled, Context: conversation.Context{Used: int(e.Context.Used), Size: int(e.Context.Size)}}
 	case engines.KindFinished:
@@ -165,7 +179,7 @@ func fromEngine(e engines.Event) conversation.Event {
 			Engine: e.Finished.Engine, Model: e.Finished.Model,
 			TokensIn: int(e.Finished.TokensIn), TokensOut: int(e.Finished.TokensOut), Duration: e.Finished.Duration}}
 	}
-	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text, Button: toButton(e.Failed.Button), Limit: toLimit(e.Failed.Limit),
+	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text, Button: toButton(e.Failed.Button), SignIn: toSignIn(e.Failed.Button), Limit: toLimit(e.Failed.Limit),
 		Facts: conversation.Facts{Engine: e.Failed.Engine, Model: e.Failed.Model}}
 }
 
@@ -173,17 +187,5 @@ var activityFromEngine = map[engines.State]conversation.ActivityState{
 	engines.Started: conversation.ActivityStarted,
 	engines.Done:    conversation.ActivityDone,
 	engines.Broken:  conversation.ActivityFailed,
-}
-
-// titled gives the use of a memory tool the memory branch's own words. The engines
-// name it "marshal-memory: memory_recall", or as Antigravity does.
-func titled(title string) string {
-	for _, server := range []string{"marshal-memory: ", "mcp_marshal-memory_"} {
-		if tool, ok := strings.CutPrefix(title, server); ok {
-			if words := memory.ToolTitle(tool, nil); words != "" {
-				return words
-			}
-		}
-	}
-	return title
+	engines.Waiting: conversation.StepWaiting,
 }

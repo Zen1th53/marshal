@@ -23,6 +23,12 @@ func (r *root) settingsOfWeb() web.SettingsNeeds {
 		MoveItem: hand.MoveInStatusLine,
 		OnlyHere: hand.OnlyHere,
 		Reset:    func(id string) error { return reset(hand, id) },
+		History: func() ([]web.SettingPast, error) {
+			return convert(r.settings.History(), func(p settings.Past) web.SettingPast {
+				return web.SettingPast{At: p.At, Title: p.Title, Was: p.Was, Is: p.Is, By: p.By, OnlyHere: p.OnlyHere}
+			}), nil
+		},
+		SetTestCommand: hand.SetTestCommand,
 		Look: func(ctx context.Context) <-chan web.Look {
 			return looks(ctx, r.settings, func(now settings.Values) web.Look {
 				return web.Look{Appearance: now.Appearance, Navigation: now.Navigation, StatusLine: now.StatusLine}
@@ -34,7 +40,7 @@ func (r *root) settingsOfWeb() web.SettingsNeeds {
 func toWebSetting(s settings.Setting) web.Setting {
 	return web.Setting{
 		ID: s.ID, Title: s.Title, Why: s.Why, Kind: toWebSettingKind[s.Kind], Words: s.Words, Default: s.Default,
-		From: string(s.From), PerProject: s.PerProject, Note: s.Note,
+		From: string(s.From), PerProject: s.PerProject, Note: s.Note, OwnText: s.OwnText,
 		Parts: convert(s.Parts, func(p settings.Part) web.SettingPart {
 			return web.SettingPart{Title: p.Title, About: p.About, Options: convert(p.Options, func(o settings.Option) web.SettingOption { return web.SettingOption(o) })}
 		}),

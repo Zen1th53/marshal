@@ -12,7 +12,12 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 		Waiting: func() ([]terminal.Candidate, error) {
 			all, err := r.memory.Waiting()
 			return convert(all, func(c memory.Candidate) terminal.Candidate {
-				return terminal.Candidate{ID: c.ID, Title: c.Title, Body: c.Body, Kind: string(c.Kind),
+				var replaces *terminal.Remembered
+				if c.Replaces != nil {
+					old := toTerminalMemory(*c.Replaces)
+					replaces = &old
+				}
+				return terminal.Candidate{Replaces: replaces, ID: c.ID, Title: c.Title, Body: c.Body, Kind: string(c.Kind),
 					Choices: convert(c.Choices, func(o memory.Choice) terminal.QuestionChoice {
 						return terminal.QuestionChoice{ID: o.ID, Label: o.Label}
 					})}
@@ -21,10 +26,7 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 		Choose: r.chooseMemory,
 		Search: func(text string) ([]terminal.Remembered, error) {
 			all, err := r.memory.Search(text)
-			return convert(all, func(m memory.Memory) terminal.Remembered {
-				return terminal.Remembered{ID: m.ID, Title: m.Title, Body: m.Body, Kind: string(m.Kind),
-					By: map[memory.Proposer]string{memory.User: "you", memory.Agent: "an engine"}[m.By], Made: m.Made, Changed: m.Changed}
-			}), err
+			return convert(all, toTerminalMemory), err
 		},
 		Add: func(title, body, kind string) error {
 			m, err := r.memory.Propose(memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)}, memory.User, "")
@@ -38,4 +40,9 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 		},
 		Delete: r.forgetMemory,
 	}
+}
+
+func toTerminalMemory(m memory.Memory) terminal.Remembered {
+	return terminal.Remembered{ID: m.ID, Title: m.Title, Body: m.Body, Kind: string(m.Kind),
+		By: map[memory.Proposer]string{memory.User: "you", memory.Agent: "an engine"}[m.By], Made: m.Made, Changed: m.Changed}
 }

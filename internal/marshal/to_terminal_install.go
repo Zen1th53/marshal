@@ -28,6 +28,21 @@ func (r *root) installOfTerminal() terminal.Install {
 		SendReport: func(ctx context.Context, id string) terminal.Outcome {
 			return terminal.Outcome(r.install.SendBugReport(ctx, id))
 		},
+		KeepReport: func(id string) terminal.Outcome { return terminal.Outcome(r.install.KeepBugReport(id)) },
+		EarlierReports: func() []terminal.EarlierReport {
+			return convert(r.install.EarlierReports(), func(e install.EarlierReport) terminal.EarlierReport {
+				return terminal.EarlierReport{At: e.Time, About: e.About, Sentence: e.Sentence, Sent: e.Sent, File: e.File}
+			})
+		},
+		Inventory: func(ctx context.Context) []terminal.InventoryLine {
+			return convert(r.install.Inventory(ctx), func(i install.InventoryLine) terminal.InventoryLine {
+				out := terminal.InventoryLine{Name: i.Name, Value: i.Value, From: i.From, Problem: i.Problem}
+				if i.Button != nil {
+					out.Button = &terminal.CheckButton{Label: i.Button.Label, Web: i.Button.Web, Step: string(i.Button.Step)}
+				}
+				return out
+			})
+		},
 		Crashed: func(ctx context.Context) (*terminal.CrashQuestion, *terminal.Outcome) {
 			q, o := r.install.Crashed(ctx)
 			if q == nil {
@@ -45,7 +60,7 @@ func (r *root) installOfTerminal() terminal.Install {
 }
 
 func toTerminalCheck(c install.Check) terminal.Check {
-	out := terminal.Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence, Ways: convert(c.Ways, toTerminalCheck)}
+	out := terminal.Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence, CanWait: c.CanWait, Ways: convert(c.Ways, toTerminalCheck)}
 	if c.Button != nil {
 		out.Button = &terminal.CheckButton{Label: c.Button.Label, Web: c.Button.Web, Step: string(c.Button.Step)}
 	}

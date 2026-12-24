@@ -50,7 +50,8 @@ func (c *computer) now(ctx context.Context) (project.Computer, error) {
 const measured = "this computer's system"
 
 func toWebReading(c project.Computer) web.Reading {
-	out := web.Reading{At: c.Time, Source: measured}
+	out := web.Reading{At: c.Time, Source: measured, Heat: c.Heat,
+		Warnings: convert(c.Warnings, func(w project.ComputerWarning) web.ComputerWarning { return web.ComputerWarning(w) })}
 	if c.BusyKnown {
 		out.Processor = &c.Busy
 	}

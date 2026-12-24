@@ -19,10 +19,10 @@ import (
 // engine itself told its modes and the saved one is not among them. The error is a
 // sentence for the user.
 func (r *root) startMode(engine string) (string, error) {
-	now, err := r.settings.Values()
+	now, _ := r.settings.Values()
 	mode, saved := now.Permissions[engine]
 	if !saved {
-		if err != nil {
+		if now.PermissionsUnknown {
 			return "", errors.New("Marshal could not read in Settings which permissions a conversation starts with, so nothing was sent. Choose them for this conversation, or try again.")
 		}
 		return "", nil

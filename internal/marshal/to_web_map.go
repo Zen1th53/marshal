@@ -73,8 +73,36 @@ func (r *root) mapOfWeb() web.MapNeeds {
 		},
 		Conform: func(ctx context.Context, commit string) (web.MapReport, error) {
 			report, err := m.Conform(ctx, commit)
-			return web.MapReport{Matches: report.Matches,
-				Findings: convert(report.Findings, func(f architecture.Finding) web.MapFinding { return web.MapFinding(f) })}, webMapError(err)
+			return toWebReport(report), webMapError(err)
+		},
+		ReadPart: func(ctx context.Context, part string) <-chan web.MapEvent {
+			return relay(r.readPart(ctx, part), toWebMapEvent)
+		},
+		Inside: func(part string) (web.MapPartRead, bool, error) {
+			in, found, err := m.Inside(part)
+			return web.MapPartRead{Made: in.Made, Old: in.Old}, found, webMapError(err)
+		},
+		LastReport: func(ctx context.Context) (web.MapReport, bool, error) {
+			last, found, err := m.LastReport(ctx)
+			return toWebReport(last), found, webMapError(err)
+		},
+		Problems: func() ([]web.MapProblem, error) {
+			all, err := m.Problems()
+			return convert(all, func(p architecture.Problem) web.MapProblem {
+				return web.MapProblem{ID: p.ID, Finding: web.MapFinding(p.Finding), State: p.State, Since: p.Since}
+			}), webMapError(err)
+		},
+		PlanProblem: func(id string, planned bool) error { return webMapError(m.PlanProblem(id, planned)) },
+		Builders: func() (map[string]web.MapBuilder, error) {
+			all, err := m.Builders()
+			out := map[string]web.MapBuilder{}
+			for part, who := range all {
+				out[part] = web.MapBuilder{Engine: toWebEngineID(who.Engine), Model: who.Model, Effort: who.Effort}
+			}
+			return out, webMapError(err)
+		},
+		ChooseBuilder: func(part string, who web.MapBuilder) error {
+			return webMapError(m.ChooseBuilder(part, architecture.Builder{Engine: fromWebEngineID(who.Engine), Model: who.Model, Effort: who.Effort}))
 		},
 		Find:    look(m.Find),
 		Uses:    look(m.Uses),
@@ -88,6 +116,11 @@ func (r *root) mapOfWeb() web.MapNeeds {
 			return web.MapPlace(p), err
 		},
 	}
+}
+
+func toWebReport(r architecture.Report) web.MapReport {
+	return web.MapReport{Matches: r.Matches, Made: r.Made, Old: r.Old,
+		Findings: convert(r.Findings, func(f architecture.Finding) web.MapFinding { return web.MapFinding(f) })}
 }
 
 // webMapError says in the Web window's own words what it tells apart.
@@ -132,6 +165,6 @@ func toWebMapEvent(e architecture.Event) web.MapEvent {
 	return web.MapEvent{
 		Kind: toWebMapKind[e.Kind], Text: e.Text, On: e.Thinking.On, Activity: web.MapActivity(e.Activity),
 		Question: web.MapQuestion{ID: e.Question.ID, Text: e.Question.Text,
-			Choices: convert(e.Question.Choices, func(c architecture.Choice) web.MapChoice { return web.MapChoice(c) })},
+			Choices: convert(e.Question.Choices, func(c architecture.Choice) web.MapChoice { return web.MapChoice{ID: c.ID, Label: c.Label} })},
 	}
 }

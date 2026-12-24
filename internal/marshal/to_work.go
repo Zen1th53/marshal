@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -44,7 +45,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 					Tools: r.workTools(o.Folder), Env: o.Env,
 				}, false, o.Say)
 				if failure != nil {
-					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button)}
+					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit)}
 				}
 				return s, nil
 			},
@@ -59,7 +60,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 			},
 			Send: func(ctx context.Context, s work.Session, m work.Message) <-chan work.Event {
 				return relay(r.engines.Send(ctx, s.(engines.Session), engines.Message{
-					Text:  m.Text,
+					Text: m.Text, Steps: true,
 					Files: convert(m.Files, func(f work.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} }),
 				}), toWorkEvent)
 			},
@@ -104,13 +105,20 @@ func (r *root) usualWorker(engine string) work.EngineChoice {
 
 // ownChanges finds one of the changes that no worker made, by the ID that the windows have.
 func (r *root) ownChanges(ctx context.Context, id string) (work.Source, error) {
-	all, err := r.work.Sources(ctx)
+	conversation, _ := strings.CutPrefix(id, "since/") // of another ID there is no such moment
+	all, err := r.ownSources(ctx, conversation)
 	for _, s := range all {
 		if ownID(s) == id {
 			return s, nil
 		}
 	}
 	return work.Source{}, cmp.Or(err, errors.New("These changes are not there any more."))
+}
+
+// ownSources are the changes that no worker made, with those since the last message of a
+// conversation.
+func (r *root) ownSources(ctx context.Context, conversation string) ([]work.Source, error) {
+	return r.work.Sources(ctx, work.Source{Kind: "since", Key: conversation, Title: "Since the last message"})
 }
 
 func ownID(s work.Source) string { return s.Kind + "/" + s.Key }
@@ -138,11 +146,20 @@ func toWorkEvent(e engines.Event) work.Event {
 		return work.Event{Kind: work.Thinking, On: e.Thinking.On, Text: e.Thinking.Text}
 	case engines.KindActivity:
 		return work.Event{Kind: work.ActivityStep, Activity: work.Activity{
-			ID: e.Activity.ID, Title: e.Activity.Title, State: toWorkState[e.Activity.State]}}
+			ID: e.Activity.ID, Title: e.Activity.Title, State: toWorkState[e.Activity.State], Took: e.Activity.Took,
+			Output: e.Activity.Output, Cut: e.Activity.Cut, Why: e.Activity.Why, Helper: e.Activity.Helper, Of: e.Activity.Of}}
+	case engines.KindTodo:
+		return work.Event{Kind: work.ToDo, Steps: convert(e.Todo, func(s engines.TodoStep) work.Step {
+			return work.Step{Title: s.Text, State: toWorkState[s.State]}
+		})}
+	case engines.KindRetry:
+		return work.Event{Kind: work.Progress, Text: e.Retry}
+	case engines.KindQuiet:
+		return work.Event{Kind: work.Progress, Text: quietWords(e.Quiet.Title)}
 	case engines.KindQuestion:
 		return work.Event{Kind: work.Asked, Question: work.Question{
-			ID: e.Question.ID, Text: e.Question.Text,
-			Choices: convert(e.Question.Choices, func(c engines.Choice) work.Choice { return work.Choice{ID: c.ID, Label: c.Label} })}}
+			ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason,
+			Choices: convert(e.Question.Choices, func(c engines.Choice) work.Choice { return work.Choice{ID: c.ID, Label: c.Label, No: c.No} })}}
 	case engines.KindFinished:
 		return work.Event{Kind: work.Finished, Facts: work.Facts{
 			Engine: e.Finished.Engine, Model: e.Finished.Model,
@@ -151,13 +168,21 @@ func toWorkEvent(e engines.Event) work.Event {
 	if e.Failed.Stopped {
 		return work.Event{Kind: work.Finished, Stopped: true}
 	}
-	return work.Event{Kind: work.Failed, Text: e.Failed.Text, Button: toWorkButton(e.Failed.Button)}
+	return work.Event{Kind: work.Failed, Text: e.Failed.Text, Button: toWorkButton(e.Failed.Button), Limit: toWorkLimit(e.Failed.Limit)}
 }
 
 var toWorkState = map[engines.State]work.ActivityState{
 	engines.Started: work.ActivityStarted,
 	engines.Done:    work.ActivityDone,
 	engines.Broken:  work.ActivityFailed,
+	engines.Waiting: work.ActivityWaits,
+}
+
+func toWorkLimit(l engines.LimitReached) *work.Limit {
+	if !l.Reached {
+		return nil
+	}
+	return &work.Limit{Until: l.Resets, Engine: l.Engine, Account: l.Account, Model: l.Model}
 }
 
 func toWorkButton(b *engines.Button) *work.Button {

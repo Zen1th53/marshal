@@ -46,6 +46,18 @@ func (r *root) workTools(folder string) []engines.ToolServer {
 	return all
 }
 
+// toolTitle is what a step reads for the use of one of Marshal's own tools; "" leaves the
+// engine's own words.
+func toolTitle(server, tool string, arguments []byte) string {
+	switch server {
+	case "marshal-memory": // the Name of memory.ToolsStart
+		return memory.ToolTitle(tool, arguments)
+	case "marshal-lookup": // the Name of architecture's Tools
+		return architecture.ToolTitle(tool, arguments)
+	}
+	return ""
+}
+
 // serveTools runs the tool server that args ask for until in ends. asked is
 // false when they ask for something else.
 func serveTools(args []string, in io.Reader, out io.Writer) (asked bool, err error) {

@@ -184,7 +184,7 @@ func beginWith(t *testing.T, engine engineBranch, folder, state string) *root {
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-r.before.read // it writes into the folders of the test
+	<-r.before.over // it writes into the folders of the test
 	return r
 }
 
