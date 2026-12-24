@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/acp"
@@ -113,33 +112,4 @@ func (d *hostedDriver) modeLost(value, now string) error {
 		now = "one that it does not name"
 	}
 	return fmt.Errorf("%w: you chose %s, and %s uses %s. Try again, or open a new conversation", errModeLost, value, d.rules.name(), now)
-}
-
-// keeping adds the owner's mode to a launch over Marshal's own connection, and
-// says so in the line that tells why this connection is used.
-func (d *bridgedDriver) keeping(s chattransport.Session, lines []string) (chattransport.Session, []string) {
-	d.mu.Lock()
-	mode, args := d.mode, d.modeArgs
-	d.mu.Unlock()
-	if len(args) == 0 {
-		return s, lines
-	}
-	s.Args = append(slices.Clone(s.Args), args...)
-	if n := len(lines); n > 0 {
-		lines = slices.Clone(lines)
-		lines[n-1] += fmt.Sprintf(" It stays %s, as you chose.", mode)
-	}
-	return s, lines
-}
-
-// notKept names the owner's mode in the error of a start that did not confirm
-// it, and why the adapter was not used.
-func (d *bridgedDriver) notKept(err error, lines []string) error {
-	d.mu.Lock()
-	mode := d.mode
-	d.mu.Unlock()
-	if mode == "" || !errors.Is(err, chattransport.ErrUnqualified) {
-		return err
-	}
-	return fmt.Errorf("%s%s was not started, because the mode you chose, %s, has to stay in force: %w", strings.Join(append(lines, ""), " "), d.name(), mode, err)
 }

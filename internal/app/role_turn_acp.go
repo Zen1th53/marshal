@@ -43,9 +43,7 @@ type roleTurn struct {
 
 // roleTurnOverACP says whether the calls of a provider use its adapter here.
 func roleTurnOverACP(provider string) bool {
-	adapters := acpAdapters.Load()
-	return (provider == "claude" || provider == "codex") && hostEdition() != hostEditionGoverned &&
-		adapters != nil && *adapters != nil && (*adapters).Wanted(provider)
+	return !directConnections && (provider == "claude" || provider == "codex")
 }
 
 // ask makes the call. record is what the provider's command line would have
@@ -73,9 +71,13 @@ func (t roleTurn) ask(ctx context.Context) (record []byte, payload json.RawMessa
 // send asks a question over the adapter, and once more over another version when
 // a new one does not open the session.
 func (t roleTurn) send(ctx context.Context, about acpworker.Adapter, question acpworker.Question) (record []byte, answer string, err error) {
+	adapters, err := adaptersHere()
+	if err != nil {
+		return nil, "", err
+	}
 	var after *ACPAdapter
 	for again := false; ; again = true {
-		a, err := (*acpAdapters.Load()).Adapter(ctx, t.provider, ACPAdapterWish{CLI: t.binary, After: after, Progress: t.progress()})
+		a, err := adapters.Adapter(ctx, t.provider, ACPAdapterWish{CLI: t.binary, After: after, Progress: t.progress()})
 		if err == nil && a == nil {
 			err = errors.New("no ACP adapter was found")
 		}

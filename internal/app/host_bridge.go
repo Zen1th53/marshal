@@ -8,30 +8,35 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/acpadapter"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
-// This file chooses how a conversation reaches its provider: over the ACP
-// adapter, or over Marshal's own connection when the adapter cannot be used. The
-// choice is made at each start of a provider process, never while one runs.
+// This file opens a conversation over the ACP adapter of its provider. In the
+// governed edition Marshal's own connection takes over when the adapter cannot be
+// used, see host_direct_default.go. The choice is made at each start of a
+// provider process, never while one runs.
 
 // hostBridge takes the conversations of one provider to its ACP adapter.
 type hostBridge struct {
 	// convert turns a launch, as the client gave it, into one for the adapter.
 	// It is asked before anything is downloaded. An error says what cannot be
-	// carried over, see notCarried; the conversation then uses Marshal's own
-	// connection. What the table's prepare and open add for that connection, such
-	// as the rules against commands as root, is not in the launch: convert adds
-	// its own form of it or returns an error.
+	// carried over, see notCarried; the conversation then does not start. What
+	// the table's prepare and open add, such as the rules against commands as
+	// root, is not in the launch: convert adds its own form of it or returns an
+	// error.
 	convert func(HostLaunch) (bridgedLaunch, error)
 	// sharesSessions: each of the two connections opens the sessions of the other.
 	// Set it only where that is proved. Without it, a conversation that changes
-	// its connection is told again from Marshal's own record.
+	// its connection is told again from Marshal's own record. Only the governed
+	// edition reads it.
 	sharesSessions bool
 	// anyVersion, when set, picks the errors of a start that every version of the
 	// adapter would give, such as a rule of the owner's company. The version is
@@ -58,8 +63,10 @@ type bridgedLaunch struct {
 // notCarried is the error of convert for a setting that the adapter cannot take.
 // setting is in the owner's words, as in "the option --add-dir".
 func notCarried(setting string) error {
-	return fmt.Errorf("%s cannot be used over the ACP adapter", setting)
+	return fmt.Errorf("%s %w", setting, errNotCarried)
 }
+
+var errNotCarried = errors.New("cannot be used over the ACP adapter")
 
 var hostBridges = map[string]hostBridge{}
 
@@ -69,10 +76,11 @@ func registerHostBridge(provider string, b hostBridge) { hostBridges[provider] =
 
 // ACPAdapters gives out the ACP adapters of this machine.
 type ACPAdapters interface {
-	// Wanted is false when the owner chose Marshal's own connection for a provider.
+	// Wanted is false when the owner of a governed Marshal chose Marshal's own
+	// connection for a provider. The default edition does not ask.
 	Wanted(provider string) bool
 	// Adapter finds, installs or updates the adapter of a provider. The error is
-	// a *ACPAdapterProblem when Marshal's own connection has to be used.
+	// a *ACPAdapterProblem when there is none to start.
 	Adapter(ctx context.Context, provider string, wish ACPAdapterWish) (*ACPAdapter, error)
 }
 
@@ -109,8 +117,8 @@ func (p *ACPAdapterProblem) Error() string { return p.Line }
 
 var acpAdapters atomic.Pointer[ACPAdapters]
 
-// SetACPAdapters says where the adapters come from. Until then every
-// conversation uses Marshal's own connection.
+// SetACPAdapters says where the adapters come from. Until then a process that
+// is not the host opens a desk of its own, see adaptersHere.
 func SetACPAdapters(a ACPAdapters) (restore func()) {
 	before := acpAdapters.Swap(&a)
 	return func() { acpAdapters.Store(before) }
@@ -136,7 +144,7 @@ type bridgedDriver struct {
 	launch     HostLaunch // as the client gave it
 	bridge     hostBridge
 	adapters   ACPAdapters
-	direct     chattransport.DriverFactory
+	direct     chattransport.DriverFactory // Marshal's own connection, or nil
 	options    chattransport.DriverOptions
 	noDownload bool
 	openTime   time.Duration
@@ -265,47 +273,21 @@ func (d *bridgedDriver) begin(ctx context.Context, start func(context.Context) e
 	return start(ctx)
 }
 
-// open chooses the connection of the next process and starts it. session is the
-// provider's own session to go on with, or empty.
-func (d *bridgedDriver) open(ctx context.Context, session string) error {
-	before, afresh := d.record()
-	var lines []string
-	switch {
-	case (session != "" || afresh) && !overACP(before):
-		// It lives on Marshal's own connection and stays there.
-	case d.adapters.Wanted(d.launch.Provider):
-		line, err := d.openAdapter(ctx, session)
-		if err == nil || line == "" {
-			return err
-		}
-		lines = append(lines, line)
-	}
-	afresh = session != "" && overACP(before) && !d.bridge.sharesSessions
-	s := d.session
-	if s.SessionID = session; afresh {
-		s.SessionID = ""
-	}
-	why := lines
-	s, lines = d.keeping(s, lines)
-	inner, err := d.direct(d.driverOptions())
-	if err != nil {
-		return err
-	}
-	return d.notKept(d.start(ctx, &bridgeRun{SessionDriver: inner}, s, afresh, lines), why)
-}
-
 func (d *bridgedDriver) driverOptions() chattransport.DriverOptions {
 	o := d.options
 	o.Generation = d.next
 	return o
 }
 
-// openAdapter opens the session over the adapter. An error with a line means
-// that Marshal's own connection takes over, and the line says why; an error
-// without one is final.
-func (d *bridgedDriver) openAdapter(ctx context.Context, session string) (line string, err error) {
+// openAdapter opens the session over the adapter. afresh leaves it out, and the
+// new one is told what was said. An error with a line has its reason in words for
+// the owner; one without is final.
+func (d *bridgedDriver) openAdapter(ctx context.Context, session string, afresh bool) (line string, err error) {
+	if afresh {
+		session = ""
+	}
 	own := func(why error) string {
-		return fmt.Sprintf("%s is running on Marshal's own connection: %s.", d.name(), strings.TrimRight(chattransport.OneLine(why.Error(), 300), "."))
+		return acpadapter.NotUsed(d.name(), strings.TrimRight(chattransport.OneLine(why.Error(), 300), "."))
 	}
 	given := d.launch
 	given.Args, given.Env = slices.Clone(given.Args), slices.Clone(given.Env)
@@ -333,7 +315,7 @@ func (d *bridgedDriver) openAdapter(ctx context.Context, session string) (line s
 			}
 			return own(err), err
 		}
-		err = d.startAdapter(ctx, a, converted, session, append(slices.Clone(lines), a.Notices...))
+		err = d.startAdapter(ctx, a, converted, session, afresh, append(slices.Clone(lines), a.Notices...))
 		if err == nil {
 			return "", nil
 		}
@@ -364,7 +346,7 @@ func (a *ACPAdapter) close() {
 	}
 }
 
-func (d *bridgedDriver) startAdapter(ctx context.Context, a *ACPAdapter, converted bridgedLaunch, session string, lines []string) error {
+func (d *bridgedDriver) startAdapter(ctx context.Context, a *ACPAdapter, converted bridgedLaunch, session string, afresh bool, lines []string) error {
 	ctx, cancel := context.WithTimeout(ctx, d.openTime)
 	defer cancel()
 	inner, err := converted.Open(d.driverOptions())
@@ -373,7 +355,7 @@ func (d *bridgedDriver) startAdapter(ctx context.Context, a *ACPAdapter, convert
 	}
 	s := chattransport.Session{Binary: a.Binary, Args: slices.Clone(a.Command), Dir: d.session.Dir,
 		Env: append(slices.Clone(converted.Env), a.Env...), SessionID: session}
-	if err := d.start(ctx, &bridgeRun{SessionDriver: inner, adapter: a, converted: converted}, s, false, lines); err != nil {
+	if err := d.start(ctx, &bridgeRun{SessionDriver: inner, adapter: a, converted: converted}, s, afresh, lines); err != nil {
 		return err
 	}
 	if a.Opened != nil {
@@ -704,3 +686,28 @@ func (c *HostSession) connected(connection string, generation uint64, afresh boo
 		c.save(func(ctx context.Context) error { return c.sessions.note(ctx, conversation) })
 	}
 }
+
+// adaptersHere are the adapters of this process. The host opens its desk when it
+// starts; another process, such as a command that asks a model by itself, gets a
+// desk when it first needs one.
+func adaptersHere() (ACPAdapters, error) {
+	if a := acpAdapters.Load(); a != nil && *a != nil {
+		return *a, nil
+	}
+	if testing.Testing() { // a test never downloads an adapter
+		return nil, errors.New("this test has given no ACP adapters")
+	}
+	ownDesk.Lock()
+	defer ownDesk.Unlock()
+	if a := acpAdapters.Load(); a != nil && *a != nil {
+		return *a, nil
+	}
+	m, err := acpadapter.New(buildversion.Version)
+	if err != nil {
+		return nil, err
+	}
+	SetACPAdapters(newAdapterDesk(context.Background(), m, nil))
+	return *acpAdapters.Load(), nil
+}
+
+var ownDesk sync.Mutex

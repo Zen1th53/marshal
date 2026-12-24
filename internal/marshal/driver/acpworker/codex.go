@@ -39,8 +39,8 @@ func runCodex(a Adapter, _ []string, stdout, stderr io.Writer) (code int, direct
 	if err != nil {
 		return 0, notCarried(err.Error())
 	}
-	// A model or level that Codex does not take here is not left out: the
-	// command line then decides about it.
+	// A model or level that Codex does not take here is not left out without a
+	// word: the worker does not start.
 	if err := a.start(d, a.Codex.choices()...); err != nil {
 		return 0, err
 	}

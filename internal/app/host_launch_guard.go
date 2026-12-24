@@ -35,20 +35,6 @@ func claudeDeniesRoot(l *HostLaunch) error {
 // is empty. The package that knows Codex's rules files sets it.
 var CodexRootRule func(dir string, args []string, trusted bool) (remove func(), note string)
 
-func openOwnCodex(l HostLaunch, o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-	o.Runner = heldRunner{Runner: hostRunner(o.Runner), hold: func(context.Context) (func(), []string, error) {
-		if CodexRootRule == nil {
-			return func() {}, nil, nil
-		}
-		remove, note := CodexRootRule(l.dir, l.Args, HostTrustsCodexProject())
-		if note != "" && l.note != nil {
-			l.note(note)
-		}
-		return remove, nil, nil
-	}}
-	return openCodex(l, o)
-}
-
 // agyTakesTheGuard refuses agy as the Marshal in a project whose own hooks file
 // has the place of Marshal's: nothing else keeps it from the private state.
 func agyTakesTheGuard(l *HostLaunch) error {

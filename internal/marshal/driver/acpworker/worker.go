@@ -3,9 +3,8 @@
 // talks with the adapter and prints the record that the provider's command line
 // would print. So all that reads a worker's output reads the same as before.
 //
-// When the adapter opens no session, the process becomes the command line that
-// Marshal would have started without an adapter. Once the task has been sent,
-// that never happens: the task must not be done twice.
+// When the adapter opens no session, the process ends with NotOpened and has done
+// nothing.
 package acpworker
 
 import (
@@ -28,8 +27,11 @@ import (
 
 const role = "__marshal_acp_worker"
 
-// AdapterEnded is the exit code when the adapter ended during the task.
-const AdapterEnded = 70
+// The exit codes for what happened to the adapter.
+const (
+	AdapterEnded = 70 // it ended during the task
+	NotOpened    = 71 // it opened no session, so the task was not begun
+)
 
 // openWait bounds the time until a session is open.
 const openWait = 60 * time.Second
@@ -68,9 +70,9 @@ func Args(a Adapter, cli []string) ([]string, error) {
 type Connection struct {
 	Type    string `json:"type"`
 	Subtype string `json:"subtype"`
-	// Adapter is its version, or empty for the provider's command line.
+	// Adapter is its version, or empty when it opened no session.
 	Adapter string `json:"adapter,omitempty"`
-	// Reason says why the adapter was not used.
+	// Reason says why not.
 	Reason string `json:"reason,omitempty"`
 	// NotAdapter: the reason is not the version of the adapter.
 	NotAdapter bool `json:"not_adapter,omitempty"`
@@ -122,9 +124,8 @@ func run(about string, cli []string, stdout, stderr io.Writer) int {
 	var fit notCarried
 	c.NotAdapter = errors.As(why, &fit) || errors.Is(why, acp.ErrSignIn) || errors.Is(why, chattransport.ErrNotOffered) || errors.Is(why, acp.ErrNotOwnersMode)
 	connected(stdout, c)
-	err := become(cli, os.Environ())
-	_, _ = fmt.Fprintf(stderr, "start %s: %v\n", cli[0], err)
-	return 1
+	_, _ = fmt.Fprintf(stderr, "the ACP adapter %s opened no session: %s\n", a.Version, c.Reason)
+	return NotOpened
 }
 
 // start opens the session of a worker's process.

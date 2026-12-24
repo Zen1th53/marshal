@@ -138,8 +138,8 @@ type task struct {
 // command line names none.
 const claudeOwnChoice = "default"
 
-// readClaudeLine reads the command line of a worker. Whatever it does not know
-// keeps the worker on that command line, so that nothing is lost silently.
+// readClaudeLine reads the command line of a worker. With an option that it
+// does not know the worker does not start, so that nothing is lost silently.
 func readClaudeLine(args []string) (t task, err error) {
 	t.options.Unattended = true
 	// The command line leaves these out when nobody is there to answer.

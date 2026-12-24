@@ -1,3 +1,5 @@
+//go:build governed
+
 package chattransport
 
 import (
@@ -42,35 +44,7 @@ const (
 var (
 	// claudeContextFrom is the first version with a short context report.
 	claudeContextFrom = version{2, 1, 257}
-	// claudeThinkingFrom is the oldest version that is known to take the
-	// launch arguments below. An older one could refuse to start.
-	claudeThinkingFrom = version{2, 1, 309}
 )
-
-// claudeThinkingArgs asks for a readable summary of the thinking, which Claude
-// leaves out otherwise. A launch that already decides about thinking is left
-// alone, and so is an owner whose own Claude Code settings do.
-func claudeThinkingArgs(v version, s Session) []string {
-	if v.less(claudeThinkingFrom) {
-		return nil
-	}
-	for _, a := range s.Args {
-		if strings.HasPrefix(a, "--thinking") || strings.HasPrefix(a, "--max-thinking-tokens") {
-			return nil
-		}
-	}
-	if slices.ContainsFunc(claudeThinkingVariables, func(name string) bool { return claudeEnvironment(s, name) }) || claudeSettingsLimitThinking(s) {
-		return nil
-	}
-	return []string{"--thinking=adaptive", "--thinking-display=summarized"}
-}
-
-func claudeEnvironment(s Session, name string) bool {
-	return slices.ContainsFunc(s.Env, func(e string) bool {
-		value, ok := strings.CutPrefix(e, name+"=")
-		return ok && value != ""
-	})
-}
 
 // claudeNative is what a line of output says beside its events.
 type claudeNative struct {

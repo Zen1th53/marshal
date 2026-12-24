@@ -1,3 +1,5 @@
+//go:build governed
+
 // Package codexrpc speaks the wire protocol of `codex app-server`: one JSON
 // message per line, in both directions. It frames messages, matches replies to
 // requests and bounds what it holds. It starts no process, keeps no session and

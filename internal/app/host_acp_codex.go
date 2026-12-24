@@ -23,9 +23,6 @@ import (
 // adapter's environment: the settings as one object, and the mode in which the
 // owner approves.
 
-// codexOverACPByDefault decides while the owner has chosen nothing.
-const codexOverACPByDefault = true
-
 // codexMarshalOverACP is for the Marshal's own conversation that must not change
 // the project, in the default edition. Marshal's own connection reads the whole
 // sandbox in Codex's reply; the adapter passes on only the name of the mode. So
@@ -41,33 +38,6 @@ const codexManualOverACP = true
 
 func init() {
 	registerHostBridge("codex", hostBridge{convert: codexOverACP, anyVersion: func(err error) bool { return errors.Is(err, acp.ErrNotOwnersMode) }})
-}
-
-// SwitchCodexOverACP puts the owner's choice for Codex before a source of
-// adapters. chosen returns the choice, and false for set when there is none.
-func SwitchCodexOverACP(a ACPAdapters, chosen func() (on, set bool)) ACPAdapters {
-	return codexSwitch{a, chosen}
-}
-
-type codexSwitch struct {
-	ACPAdapters
-	chosen func() (on, set bool)
-}
-
-func (s codexSwitch) Wanted(provider string) bool {
-	if provider == "codex" {
-		on, set := codexOverACPByDefault, false
-		if s.chosen != nil {
-			on, set = s.chosen()
-		}
-		if !set {
-			on = codexOverACPByDefault
-		}
-		if !on {
-			return false
-		}
-	}
-	return s.ACPAdapters.Wanted(provider)
 }
 
 // codexAdapterVars are the variables that the adapter reads. One of the owner's
