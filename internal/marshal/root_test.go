@@ -134,6 +134,7 @@ func beginWith(t *testing.T, engine engineBranch, folder, state string) *root {
 type page struct {
 	t            *testing.T
 	base, bearer string
+	key          any // what the browser keeps to open the page again
 	frames       chan frame
 }
 
@@ -193,8 +194,9 @@ type frame struct {
 }
 
 type answer struct {
-	Status, Text, Session string
-	Sessions              []struct {
+	Status, Text, Session, Link string
+	Again                       any
+	Sessions                    []struct {
 		ID, Title, Note string
 		ReadOnly        bool
 	}
@@ -214,7 +216,7 @@ func (p *page) post(path string, body map[string]any) answer {
 	defer reply.Body.Close()
 	var out answer
 	_ = json.NewDecoder(reply.Body).Decode(&out)
-	if reply.StatusCode != 200 || out.Status != "done" && out.Session == "" {
+	if reply.StatusCode != 200 || out.Status != "done" && out.Session == "" && out.Link == "" {
 		p.t.Fatalf("%s %s: %d %+v", path, data, reply.StatusCode, out)
 	}
 	return out
@@ -267,9 +269,15 @@ func visitWindow(t *testing.T, w *web.Window) *page {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return visitLink(t, link)
+}
+
+func visitLink(t *testing.T, link string) *page {
+	t.Helper()
 	base, secret, _ := strings.Cut(link, "/?t=")
 	p := &page{t: t, base: base, bearer: secret, frames: make(chan frame, 256)}
-	p.bearer = p.post("/api/session", nil).Session
+	session := p.post("/api/session", nil)
+	p.bearer, p.key = session.Session, session.Again
 	q, _ := http.NewRequest("GET", base+"/api/events", nil)
 	q.Header.Set("Authorization", "Bearer "+p.bearer)
 	stream, err := http.DefaultClient.Do(q)

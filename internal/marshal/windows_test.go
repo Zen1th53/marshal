@@ -56,17 +56,18 @@ func TestAnotherWindowFollows(t *testing.T) {
 	}
 }
 
-// A browser that had the page is known again after a restart, at the same address.
+// A page that was open before a restart opens again with its button: Marshal is at
+// the same address, knows the browser's key and gives it a link that works.
 func TestPageOpensAgain(t *testing.T) {
 	folder, state := t.TempDir(), t.TempDir()
 	r, _ := begin(t, folder, state)
-	base := visit(t, r).base
+	old := visit(t, r)
 	r.close()
 	r, _ = begin(t, folder, state)
 	defer r.close()
-	if again := visit(t, r).base; again != base {
-		t.Fatalf("the page was at %s and is at %s now", base, again)
-	}
+	key, _ := old.key.(string)
+	link := (&page{t: t, base: old.base, bearer: key}).post("/api/again", nil).Link
+	visitLink(t, old.base+link).until("the engines in the page that was opened again", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
 }
 
 // A build and its merge stand in Logs, and the merged task is not offered again.

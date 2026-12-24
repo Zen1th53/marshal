@@ -15,7 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/engines"
 )
 
-// The engines branch itself says yes and no, so here it is the real one, and only
+// The engines branch itself says the yes, so here it is the real one, and only
 // the program of Antigravity is played. No process is started.
 
 // realEngines is the real branch with another way to start a program. The branch
@@ -130,9 +130,9 @@ func (p *playedProgram) say(text string) {
 		"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": object{"type": "text", "text": text}}}})
 }
 
-// With "File changes: Free" Marshal answers the engine by itself: yes to a command,
-// no to one as root, and the page never has a question. With "Ask first" the same
-// command is a question.
+// With "File changes: Free" Marshal says yes to the engine by itself, to every
+// command alike, and the page never has a question. With "Ask first" the same
+// commands are questions.
 func TestFreeAnswersByItself(t *testing.T) {
 	programs := alone(t)
 	if err := os.WriteFile(filepath.Join(programs, "agy"), nil, 0o700); err != nil { // to be found, never started
@@ -162,22 +162,24 @@ func TestFreeAnswersByItself(t *testing.T) {
 		return text, steps
 	}
 
-	p.say(f, "touch")
-	if text, steps := reply(1); text != "It got allow and went on." || !strings.Contains(steps, "Run touch a.txt") {
-		t.Fatalf("not allowed: %q %q", text, steps)
-	}
-	p.say(f, "sudo")
-	if text, steps := reply(2); text != "It got deny and went on." || !strings.Contains(steps, "failed Refused: Marshal does not run commands as root.") {
-		t.Fatalf("not refused: %q %q", text, steps)
+	commands := []struct{ word, title string }{{"touch", "Run touch a.txt"}, {"sudo", "Run sudo true"}}
+	for i, c := range commands {
+		p.say(f, c.word)
+		if text, steps := reply(i + 1); text != "It got allow and went on." || !strings.Contains(steps, "complete "+c.title) {
+			t.Fatalf("%s is not allowed: %q %q", c.word, text, steps)
+		}
 	}
 
 	p.do("settings", "set", map[string]any{"id": "file-changes", "option": "ask"})
-	p.say(f, "touch")
-	f = p.until("the question", func(f frame) bool { return f.Decision != nil })
-	yes := f.Decision.Choices[0]
-	p.act(f, "choice:"+yes.ID+"/"+yes.Value, map[string]any{"action": "decide", "choice": yes.ID, "value": yes.Value, "cardRevision": f.Decision.Revision, "planDigest": ""})
-	f = p.until("the reply after the yes", ended(3))
-	if last := f.Thread.Turns[2].Blocks; last[len(last)-1].Text != "It got allow and went on." {
-		t.Fatalf("not allowed after the yes: %+v", last)
+	for i, c := range commands {
+		turns := len(commands) + i + 1
+		p.say(f, c.word)
+		f = p.until("the question", func(f frame) bool { return len(f.Thread.Turns) == turns && f.Decision != nil })
+		yes := f.Decision.Choices[0]
+		p.act(f, "choice:"+yes.ID+"/"+yes.Value, map[string]any{"action": "decide", "choice": yes.ID, "value": yes.Value, "cardRevision": f.Decision.Revision, "planDigest": ""})
+		f = p.until("the reply after the yes", ended(turns))
+		if last := f.Thread.Turns[turns-1].Blocks; last[len(last)-1].Text != "It got allow and went on." {
+			t.Fatalf("%s is not allowed after the yes: %+v", c.word, last)
+		}
 	}
 }
