@@ -76,7 +76,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		CopyConversation: func(_ context.Context, id, before string) (terminal.Copied, error) {
 			c, err := r.copyConversation(id, before)
 			return terminal.Copied{ID: c.ID, Text: c.Text, Files: convert(c.Files, toTerminalFile), GoesOn: terminal.Choice{
-				EngineID: c.GoesOn.Engine, ModelID: c.GoesOn.Model, Effort: c.GoesOn.Effort, Permission: c.GoesOn.PermissionMode}}, err
+				EngineID: c.GoesOn.Engine, ModelID: c.GoesOn.Model, Effort: c.GoesOn.Effort, Permission: r.modeIn(c.GoesOn.Engine, c.GoesOn.PermissionMode, c.GoesOn.ModeUnknown)}}, err
 		},
 		RenameConversation: func(_ context.Context, id, title string) error { return r.rename(id, title) },
 		DeleteConversation: func(_ context.Context, id string) error { return r.delete(id) },
@@ -305,13 +305,12 @@ func toTerminalFacts(f conversation.Facts) terminal.Facts {
 	return terminal.Facts{Engine: f.Engine, Model: f.Model, TokensIn: f.TokensIn, TokensOut: f.TokensOut, Took: f.Duration}
 }
 
-// toTerminalPast makes the message and the reply of a turn two entries. A turn without a
-// permission mode was held in the one its engine starts in, whatever the settings say now.
+// toTerminalPast makes the message and the reply of a turn two entries.
 func (r *root) toTerminalPast(t conversation.Turn) []terminal.Past {
 	running := t.State == conversation.TurnRunning
 	asked := terminal.Past{FromUser: true, Turn: t.ID, At: t.Facts.Sent, Text: t.Text, Running: running,
 		Files:  convert(t.Files, toTerminalFile),
-		Choice: terminal.Choice{EngineID: t.Engine, ModelID: t.Model, Effort: t.Effort, Permission: cmp.Or(t.PermissionMode, r.modesOf(t.Engine).Usual)}}
+		Choice: terminal.Choice{EngineID: t.Engine, ModelID: t.Model, Effort: t.Effort, Permission: r.modeIn(t.Engine, t.PermissionMode, t.ModeUnknown)}}
 	if running {
 		return []terminal.Past{asked}
 	}

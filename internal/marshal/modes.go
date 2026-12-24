@@ -44,6 +44,16 @@ func (r *root) modesOf(engine string) engines.Modes {
 	return engines.Modes{}
 }
 
+// modeIn is the permission mode that a conversation goes on in. Without one it stays in
+// what its engine starts in, whatever the settings say now; when that was unknown its
+// next message begins as a new conversation does, and it is "".
+func (r *root) modeIn(engine, mode string, unknown bool) string {
+	if mode != "" || unknown {
+		return mode
+	}
+	return r.modesOf(engine).Usual
+}
+
 // modesOfSettings answers at once, with what is known.
 func (r *root) modesOfSettings(_ context.Context, engine string) ([]settings.Mode, error) {
 	known := r.modesOf(engine)

@@ -218,16 +218,15 @@ func fromWebWith(w web.WorkWith) work.EngineChoice {
 }
 
 // fromWebAgain is who goes on with a run. The page names the one that worked on it by
-// what the run shows, and the model stands there by its name: it is ordered by its ID.
+// what the run shows, where the model stands by its name: it is ordered as it was before.
 func (r *root) fromWebAgain(run string, w web.WorkWith) work.EngineChoice {
-	out := fromWebWith(w)
 	all, _ := r.work.Runs()
 	for _, k := range all {
-		if k.ID == run && w.Engine == toWebRun(k).Engine && w.Model == k.Model {
-			out.Model = k.Ordered.Model
+		if shown := toWebRun(k); k.ID == run && w == (web.WorkWith{Engine: shown.Engine, Model: shown.Model, Effort: shown.Effort}) {
+			return k.Ordered
 		}
 	}
-	return out
+	return fromWebWith(w)
 }
 
 func fromWebTask(t web.Task) work.Task {

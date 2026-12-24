@@ -223,16 +223,93 @@ func TestSentBackToItsModel(t *testing.T) {
 	}
 }
 
-// An old conversation says the permission mode it is in, not the one that the settings
-// have for a new conversation.
-func TestOldConversationKeepsItsMode(t *testing.T) {
-	r, _ := begin(t, t.TempDir(), t.TempDir())
+// Work that was begun without a choice, in the terminal or on the page, is sent back to the
+// engine that did it.
+func TestSentBackWithoutAChoice(t *testing.T) {
+	git, folder := gitHere(t), t.TempDir()
+	r, e := beginBuilder(t, folder, t.TempDir())
 	defer r.close()
-	mode := func(m string) string {
-		return r.toTerminalPast(conversation.Turn{Engine: "claude", PermissionMode: m})[0].Choice.Permission
+	repository(t, git, folder)
+	p, _ := startPage(t, r)
+	for i, begin := range []func(){
+		func() {
+			for range r.needsOfTerminal(nil).Work.Build(t.Context(), terminal.Task{Title: "Greet", Do: "Greet"}, terminal.Choice{}) {
+			}
+		},
+		func() { p.do("work", "build", map[string]any{"text": "Greet again"}) },
+	} {
+		done := func(runs int) (first work.Run) {
+			p.until("finished work", func(frame) bool {
+				all, _ := r.work.Runs()
+				if len(all) != runs || len(r.work.Jobs()) != 0 {
+					return false
+				}
+				first = all[0]
+				return true
+			})
+			if first.State != work.RunFinished {
+				t.Fatalf("not finished: %+v", first)
+			}
+			return first
+		}
+		begin()
+		before := done(2*i + 1)
+		p.do("work", "reload", map[string]any{})
+		p.until("the work on the page", rawHas(before.ID))
+		for len(e.opened) > 0 {
+			<-e.opened
+		}
+		p.do("work", "goon", map[string]any{"id": before.ID, "text": "Greet louder"})
+		after := done(2*i + 2)
+		if o := next(t, e.opened); o.Engine != "claude" || after.Ordered != before.Ordered || after.Model != "Opus" {
+			t.Fatalf("sent back as %+v, %+v instead of %+v", o, after.Ordered, before.Ordered)
+		}
 	}
-	if mode("") != "asks" || mode("plans") != "plans" {
-		t.Fatalf("the mode is %q and %q", mode(""), mode("plans"))
+}
+
+// An old conversation says the permission mode it is in, also in a copy, and goes on in it.
+// The one that the settings have is for a new conversation.
+func TestOldConversationKeepsItsMode(t *testing.T) {
+	r, e := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	needs := r.needsOfTerminal(nil)
+	send := func(m terminal.Message) {
+		t.Helper()
+		var last terminal.Event
+		for last = range needs.Send(t.Context(), m) {
+		}
+		if last.Kind != terminal.Finished {
+			t.Fatalf("not answered: %+v", last)
+		}
+	}
+	send(terminal.Message{Text: "Go on"})
+	all, _ := r.conversation.Conversations()
+	id := all[0].ID
+	if c, _ := r.conversation.Open(id); c.GoesOn.PermissionMode != "" {
+		t.Fatalf("not one without a mode: %+v", c.GoesOn)
+	}
+	p, f := startPage(t, r)
+	p.do("settings", "set", map[string]any{"id": "permissions", "option": f.option(t, "permissions", "Plans")})
+	if usual, _ := r.startMode("claude"); usual != "plans" {
+		t.Fatalf("the settings have %q", usual)
+	}
+	past, err := needs.OpenConversation(t.Context(), id)
+	if err != nil || past[0].Choice.Permission != "asks" {
+		t.Fatalf("it says %+v %v", past, err)
+	}
+	copied, err := needs.CopyConversation(t.Context(), id, "")
+	if err != nil || copied.GoesOn.Permission != "asks" {
+		t.Fatalf("the copy says %+v %v", copied, err)
+	}
+	for _, in := range []string{id, copied.ID} { // as the window sends it
+		send(terminal.Message{Conversation: in, Text: "Go on", Engine: "claude", Permission: past[0].Choice.Permission})
+		if now := e.mode.Load(); now != "asks" {
+			t.Fatalf("the engine works in %v", now)
+		}
+	}
+	// When the mode could not be found out, the next message begins as a new one does.
+	if c := r.toTerminalPast(conversation.Turn{Engine: "claude", ModeUnknown: true})[0].Choice; c.Permission != "" {
+		t.Fatalf("a mode that nobody knows: %+v", c)
 	}
 }
 
