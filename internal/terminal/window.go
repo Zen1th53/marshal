@@ -575,11 +575,12 @@ func (w *window) paint() {
 	default:
 		v.Waiting = w.waitingEntries()
 		v.Card = w.card()
-		if b, ok := w.lastButton(); ok {
-			v.Chips = append(v.Chips, b)
-		}
 		for _, a := range actions.Chips(now) {
 			v.Chips = append(v.Chips, screen.Button{ID: a.ID, Label: a.Label})
+		}
+		// These come a moment later, so they stand behind what is there already.
+		if b, ok := w.lastButton(); ok {
+			v.Chips = append(v.Chips, b)
 		}
 		if w.newer != "" && now.Empty {
 			v.Chips = append(v.Chips, screen.Button{ID: newVersion, Label: "Marshal " + w.newer + " is out"})
