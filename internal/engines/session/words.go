@@ -54,13 +54,37 @@ func oneLine(text string, limit int) string {
 	return string(runes)
 }
 
+// withoutTyping leaves out the sentences that want something typed.
+func withoutTyping(text string) string {
+	var kept strings.Builder
+	for text != "" {
+		end := len(text)
+		if at := sentenceEnd.FindStringIndex(text); at != nil {
+			end = at[1]
+		}
+		if !wantsTyping.MatchString(text[:end]) {
+			kept.WriteString(text[:end])
+		}
+		text = text[end:]
+	}
+	return kept.String()
+}
+
+func (s *Session) signInProblem() *Problem {
+	return &Problem{Text: s.signInText(), Label: "How to sign in to " + s.kind.title, Page: s.kind.signInPage}
+}
+
 func (s *Session) signInText() string { return s.kind.title + " is not signed in on this computer." }
 
 var (
 	missingFolder  = regexp.MustCompile(`([A-Z][A-Z0-9_]+) points to "([^"]+)", but that path does not exist`)
 	brokenSettings = regexp.MustCompile(`invalid settings file (/.+?) \(([^()]+)\)`)
 	wantsSignIn    = regexp.MustCompile(`(?i)/login\b|\bauth login\b|\bcodex login\b|\bnot logged in\b`)
-	stackLine      = regexp.MustCompile(`(?m)^\s*at .+$`)
+	// A sentence that wants the user to type something: a way out by typing is not
+	// shown.
+	wantsTyping = regexp.MustCompile("(?i)\\b(run|type|enter|execute|use|try)\\b.*(`|\\s['\"]?/[a-z-]+(['\"\\s.,;:)]|$)|\\b(claude|codex|npm|npx|brew|curl)\\s+-?[a-z-]+)")
+	sentenceEnd = regexp.MustCompile(`[.!?]\s+|\n`)
+	stackLine   = regexp.MustCompile(`(?m)^\s*at .+$`)
 )
 
 // refusal says in one sentence what the engine refused. signedOut means that it
@@ -96,7 +120,7 @@ func (s *Session) refusal(e *wire.Error) (text string, signedOut bool) {
 	if found := brokenSettings.FindStringSubmatch(said); found != nil {
 		return name + " cannot read its settings file " + oneLine(found[1], 200) + ".", false
 	}
-	said = plain(stackLine.ReplaceAllString(said, ""), 300)
+	said = plain(withoutTyping(stackLine.ReplaceAllString(said, "")), 300)
 	said = strings.TrimRight(strings.TrimSpace(strings.TrimPrefix(said, "Internal error")), ".:; ")
 	if said = strings.TrimLeft(said, ":; "); said == "" {
 		return name + " could not do this because of a problem of its own.", false

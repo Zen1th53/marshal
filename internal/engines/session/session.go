@@ -60,6 +60,9 @@ type Problem struct {
 	// Adapter says that the adapter itself did not work, so that another
 	// version of it could do better.
 	Adapter bool
+	// Page is what one click opens to repair it, and Label says so. Both can be
+	// empty.
+	Label, Page string
 }
 
 func (p *Problem) Error() string { return p.Text }
@@ -67,6 +70,7 @@ func (p *Problem) Error() string { return p.Text }
 // kind is what differs between the engines.
 type kind struct {
 	title       string
+	signInPage  string
 	userDecides func(mode string) bool // nil where a change of the mode is the user's own
 	meta        func(model, effort string) map[string]any
 	env         func(env []string, folder string) (out []string, mode, problem string)
@@ -83,11 +87,11 @@ func nothing(string) string { return "" }
 
 var kinds = map[string]kind{
 	"claude": {
-		title: claude.Title, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
+		title: claude.Title, signInPage: claude.SignInPage, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
 	},
 	"codex": {
-		title: codex.Title, userDecides: codex.UserDecides, env: codex.Env, family: nothing,
+		title: codex.Title, signInPage: codex.SignInPage, userDecides: codex.UserDecides, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		ownWords: codex.OwnWords, asks: codex.Asks,
 	},
@@ -158,7 +162,13 @@ func (s *Session) explain(err error) error {
 	case errors.As(err, &known):
 		return known
 	case errors.As(err, &refused):
-		text, _ := s.refusal(refused)
+		text, signedOut := s.refusal(refused)
+		if signedOut {
+			s.mu.Lock()
+			s.signed(false)
+			s.mu.Unlock()
+			return s.signInProblem()
+		}
 		return &Problem{Text: text}
 	case errors.Is(err, context.DeadlineExceeded):
 		return &Problem{Text: s.kind.title + " did not answer in time.", Adapter: true}
@@ -234,7 +244,7 @@ func (s *Session) open(ctx context.Context, mode string) error {
 	signedOut := s.signedIn != nil && !*s.signedIn
 	s.mu.Unlock()
 	if signedOut { // Claude Code opens a session all the same, and refuses the first message
-		return &Problem{Text: s.signInText()}
+		return s.signInProblem()
 	}
 	if err := s.pickModel(ctx, wanted); err != nil {
 		return err

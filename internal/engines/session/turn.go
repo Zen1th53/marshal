@@ -31,6 +31,8 @@ type Event struct {
 	Choices []Choice
 	Facts   Facts
 	Stopped bool // the user ended the answer
+
+	Label, Page string // of a failure, as in Problem
 }
 
 const (
@@ -173,6 +175,11 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 		text, signedOut := s.failure(err)
 		if signedOut {
 			s.signed(false)
+		}
+		if signedOut && !t.stopped {
+			help := s.signInProblem()
+			s.end(t, Event{Kind: Failed, Text: help.Text, Label: help.Label, Page: help.Page})
+			return
 		}
 		if t.stopped {
 			text = stoppedText

@@ -40,12 +40,21 @@ type Book struct {
 
 	mu    sync.Mutex
 	pages map[string]*page
+	last  map[string]List
 }
 
 type page struct {
 	mu   sync.Mutex // held while the engine is asked, so that it is asked once
 	list List
 	at   time.Time
+}
+
+// Last is the list that was read last, also while the engine is asked again. It
+// is empty before that.
+func (b *Book) Last(engine string) List {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.last[engine]
 }
 
 // Read returns the list of an engine. The error is the one of Open, or the end of
@@ -85,6 +94,12 @@ func (b *Book) Read(ctx context.Context, engine string) (List, error) {
 	}
 	if len(list.Models) > 0 {
 		p.list, p.at = list, time.Now()
+		b.mu.Lock()
+		if b.last == nil {
+			b.last = map[string]List{}
+		}
+		b.last[engine] = list
+		b.mu.Unlock()
 	}
 	return list, nil
 }

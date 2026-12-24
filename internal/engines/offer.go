@@ -8,7 +8,8 @@ type Needs struct {
 	// adapters that it installs. It belongs to the user, not to a project.
 	AdapterFolder string
 	// Progress gets one line at a time while an adapter is being installed. It
-	// can be nil, and it can be called from any goroutine.
+	// can be nil, and it can be called from any goroutine. For the lines of one
+	// opening see Head.OpenTelling.
 	Progress func(engine, line string)
 }
 
@@ -28,6 +29,12 @@ type Engine struct {
 	Found   bool   // the engine's own program is on this computer
 	Adapter string // the version of its installed adapter, or ""; Open installs it
 	SignIn  SignIn
+	// Leads marks the one engine that a new conversation starts with, when the
+	// user chose none.
+	Leads bool
+	// Models is what Head.Models read last, with the usual model and the usual
+	// effort of each. It is empty until then.
+	Models Models
 }
 
 // Order says what to open.
@@ -141,7 +148,8 @@ type Finished struct {
 // Failed is one sentence for the user.
 type Failed struct {
 	Text    string
-	Stopped bool // the user ended the reply; nothing went wrong
+	Stopped bool    // the user ended the reply; nothing went wrong
+	Button  *Button // nil when no click helps
 }
 
 // Models is what an engine lets the user choose.

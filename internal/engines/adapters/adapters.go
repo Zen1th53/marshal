@@ -30,7 +30,6 @@ type Keeper struct {
 	Folder string   // absolute
 	Env    []string // Marshal's environment; its PATH finds node, npm and the engines
 	Run    npm.Run
-	Say    func(engine, line string) // told what happens while the user waits; can be nil
 }
 
 // Problem says why there is no adapter to start: one sentence, and the page that
@@ -113,17 +112,15 @@ func (k *Keeper) home(a Adapter, version string) string {
 	return filepath.Join(k.Folder, a.Engine, version)
 }
 
-func (k *Keeper) say(a Adapter, line string) {
-	if k.Say != nil {
-		k.Say(a.Engine, line)
-	}
-}
-
 // Prepare returns the adapter to start. It installs the tested version when that
 // is not there. When it cannot, an older one that is there is used. without is a
-// version that has just failed to start. The error is a *Problem or the end of
-// ctx.
-func (k *Keeper) Prepare(ctx context.Context, engine, without string) (*Launch, error) {
+// version that has just failed to start. say is told in plain sentences what
+// happens while the user waits; it can be nil. The error is a *Problem or the end
+// of ctx.
+func (k *Keeper) Prepare(ctx context.Context, engine, without string, say func(line string)) (*Launch, error) {
+	if say == nil {
+		say = func(string) {}
+	}
 	a, ok := lookup(engine)
 	if !ok {
 		return nil, &Problem{Text: "Marshal does not know this engine."}
@@ -154,9 +151,10 @@ func (k *Keeper) Prepare(ctx context.Context, engine, without string) (*Launch, 
 		if l := take(a.Version); l != nil {
 			return l, nil
 		}
-		err = k.install(ctx, a, folder)
+		err = k.install(ctx, a, folder, say)
 		if err == nil {
 			if l := take(a.Version); l != nil {
+				say("Starting " + a.Title + "…")
 				return l, nil
 			}
 			err = &npm.Failure{Why: "it is not complete"}
@@ -172,9 +170,9 @@ func (k *Keeper) Prepare(ctx context.Context, engine, without string) (*Launch, 
 		if l := take(version); l != nil {
 			var failed *npm.Failure
 			if errors.As(err, &failed) {
-				k.say(a, "The newer adapter for "+a.Title+" could not be downloaded: "+failed.Why+". Marshal uses "+version+".")
+				say("The newer adapter for " + a.Title + " could not be downloaded: " + failed.Why + ". Marshal uses " + version + ".")
 			} else {
-				k.say(a, "Marshal went back to the "+a.Title+" adapter "+version+".")
+				say("Marshal went back to the " + a.Title + " adapter " + version + ".")
 			}
 			return l, nil
 		}
@@ -208,12 +206,21 @@ func (k *Keeper) take(a Adapter, version string) *Launch {
 
 // install downloads the tested version beside the others. A second Marshal waits
 // and then finds it there.
-func (k *Keeper) install(ctx context.Context, a Adapter, folder string) error {
+func (k *Keeper) install(ctx context.Context, a Adapter, folder string, say func(string)) error {
 	program := k.lookPath("npm")
 	if program == "" {
 		return &Problem{Text: a.Title + " needs npm, which comes with Node.js, and this computer has none.", Label: "Get Node.js", Page: nodePage}
 	}
-	k.say(a, "Setting up "+a.Title+"…")
+	doing := "Installing"
+	if len(k.installed(a)) > 0 {
+		doing = "Upgrading"
+	}
+	say(doing + " what " + a.Title + " needs. This can take some minutes.")
+	// Also while another opening or another Marshal does the work.
+	quiet := goesOn(func(seconds int) {
+		say(doing + " what " + a.Title + " needs, " + strconv.Itoa(seconds) + " seconds so far.")
+	})
+	defer quiet()
 	unlock, err := lock(ctx, filepath.Join(folder, ".lock"))
 	if err != nil {
 		return &npm.Failure{Why: "Marshal's folder for the adapters cannot be used"}
@@ -233,9 +240,7 @@ func (k *Keeper) install(ctx context.Context, a Adapter, folder string) error {
 		return unwritable
 	}
 	defer os.RemoveAll(place)
-	k.say(a, "Installing "+a.Package+" "+a.Version)
-	err = npm.Install(ctx, k.Run, npm.Order{NPM: program, Package: a.Package, Version: a.Version, Folder: place, Env: k.environment(),
-		Say: func(line string) { k.say(a, line) }})
+	err = npm.Install(ctx, k.Run, npm.Order{NPM: program, Package: a.Package, Version: a.Version, Folder: place, Env: k.environment()})
 	if err != nil {
 		return err
 	}
