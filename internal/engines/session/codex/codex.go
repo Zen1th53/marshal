@@ -11,21 +11,27 @@ import (
 
 const (
 	Title = "Codex"
-	// Mode is the one in which Codex works in the folder and asks the user for
-	// anything more. In the first mode of its adapter a model answers.
-	Mode = "workspace-write"
 	// OwnWords is the end of the name of a form field for the user's own words.
 	OwnWords = "_note"
 	// Asks stands over every form with questions of Codex itself.
 	Asks = "Codex needs your input to continue."
 )
 
-// UserDecides reports a mode in which the user approves what Codex does.
-func UserDecides(mode string) bool { return mode == Mode || mode == "read-only" }
+// The modes in which the user approves what goes further. In the first mode of
+// the adapter a model answers.
+const (
+	writes = "workspace-write" // Codex works in the folder
+	reads  = "read-only"       // and here it asks before every change
+)
 
-// Env is the environment of the adapter, which takes Codex's settings from it. A
-// variable of the user's own could choose another mode or program.
-func Env(env []string, folder string) []string {
+// UserDecides reports a mode in which the user approves what Codex does.
+func UserDecides(mode string) bool { return mode == writes || mode == reads }
+
+// Env is the environment of the adapter, which takes Codex's settings from it,
+// and the mode of the session. A variable of the user's own could choose another
+// mode or program. problem is a sentence when the user's settings are stricter
+// than the adapter can be.
+func Env(env []string, folder string) (out []string, mode, problem string) {
 	home, user := "", ""
 	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
 		name, value, _ := strings.Cut(entry, "=")
@@ -40,10 +46,17 @@ func Env(env []string, folder string) []string {
 	if home == "" {
 		home = filepath.Join(user, ".codex")
 	}
-	config := map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": Mode}
+	text, _ := os.ReadFile(filepath.Join(home, "config.toml"))
+	mode = writes
+	if setting(string(text), "sandbox_mode") == reads {
+		mode = reads
+	}
+	if setting(string(text), "approval_policy") == "untrusted" || setting(string(text), "default_permissions") != "" {
+		return nil, "", "Your own Codex settings are stricter than its adapter can keep to, so Marshal did not start Codex."
+	}
+	config := map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": mode}
 	// The adapter trusts by itself a folder about which nothing is recorded, and
 	// the folder's own settings for Codex would then be read unasked.
-	text, _ := os.ReadFile(filepath.Join(home, "config.toml"))
 	if !decided(string(text), folder) {
 		projects := map[string]any{}
 		for _, name := range spellings(folder) {
@@ -53,9 +66,33 @@ func Env(env []string, folder string) []string {
 	}
 	settings, err := json.Marshal(config)
 	if err != nil {
-		return env // only text is in it
+		return nil, "", "Marshal could not prepare the settings for Codex." // only text is in it
 	}
-	return append(env, "CODEX_CONFIG="+string(settings), "INITIAL_AGENT_MODE="+Mode)
+	return append(env, "CODEX_CONFIG="+string(settings), "INITIAL_AGENT_MODE="+mode), mode, ""
+}
+
+// setting is a text in Codex's settings that belongs to no table, or "".
+func setting(config, name string) string {
+	for _, line := range strings.Split(config, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			return "" // the tables begin
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || strings.Trim(strings.TrimSpace(key), `"'`) != name {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return ""
+		}
+		if quote := value[:1]; quote == `"` || quote == "'" {
+			value, _, _ = strings.Cut(value[1:], quote)
+			return value
+		}
+		return value
+	}
+	return ""
 }
 
 // decided reports whether Codex's settings hold a decision about trust in the

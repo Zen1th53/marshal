@@ -66,10 +66,9 @@ func (p *Problem) Error() string { return p.Text }
 // kind is what differs between the engines.
 type kind struct {
 	title       string
-	mode        string
 	userDecides func(mode string) bool // nil where a change of the mode is the user's own
 	meta        func(model, effort string) map[string]any
-	env         func(env []string, folder string) []string
+	env         func(env []string, folder string) (out []string, mode, problem string)
 	model       string // taken when the user chose none
 	family      func(model string) string
 	reserved    func(model string) bool
@@ -83,11 +82,11 @@ func nothing(string) string { return "" }
 
 var kinds = map[string]kind{
 	"claude": {
-		title: claude.Title, mode: claude.Mode, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
+		title: claude.Title, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
 	},
 	"codex": {
-		title: codex.Title, mode: codex.Mode, userDecides: codex.UserDecides, env: codex.Env, family: nothing,
+		title: codex.Title, userDecides: codex.UserDecides, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		ownWords: codex.OwnWords, asks: codex.Asks,
 	},
@@ -126,8 +125,11 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 	if !ok {
 		return nil, &Problem{Text: "Marshal does not know this engine."}
 	}
-	env := append(k.env(surroundings(o.Env), o.Folder), o.Extra...)
-	proc, err := start(o.Program, o.Args, o.Folder, env)
+	env, mode, problem := k.env(surroundings(o.Env), o.Folder)
+	if problem != "" {
+		return nil, &Problem{Text: problem}
+	}
+	proc, err := start(o.Program, o.Args, o.Folder, append(env, o.Extra...))
 	if err != nil {
 		return nil, &Problem{Text: k.title + " could not be started.", Adapter: true}
 	}
@@ -136,7 +138,7 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 	go s.listen()
 	limited, cancel := context.WithTimeout(ctx, openLimit)
 	defer cancel()
-	if err := s.open(limited); err != nil {
+	if err := s.open(limited, mode); err != nil {
 		_ = s.Close()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -163,7 +165,7 @@ func (s *Session) explain(err error) error {
 }
 
 // open agrees on the protocol, opens the session and makes the choices in it.
-func (s *Session) open(ctx context.Context) error {
+func (s *Session) open(ctx context.Context, mode string) error {
 	raw, err := s.client.Call(ctx, "initialize", map[string]any{
 		"protocolVersion": protocol,
 		"clientCapabilities": map[string]any{
@@ -241,7 +243,7 @@ func (s *Session) open(ctx context.Context) error {
 	// Last, because a model can bring a mode of its own. It is chosen also when it
 	// is there already: the engine then keeps to it in every turn.
 	var refused *Problem
-	if err := s.Choose(ctx, Mode, s.kind.mode); err != nil && !errors.As(err, &refused) {
+	if err := s.Choose(ctx, Mode, mode); err != nil && !errors.As(err, &refused) {
 		return err
 	} else if err != nil {
 		return &Problem{Text: s.kind.title + " does not leave the decisions to you, so Marshal did not start it.", Adapter: true}

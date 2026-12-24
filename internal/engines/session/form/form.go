@@ -77,8 +77,13 @@ func Read(params json.RawMessage, own, titles string) (*Form, error) {
 		fields = append(fields, one)
 	}
 	f := &Form{}
+	hidden := false // a field for the user's own words is not shown
+	for i := range fields {
+		base, isOwn := strings.CutSuffix(fields[i].key, own)
+		hidden = hidden || own != "" && isOwn && slices.ContainsFunc(fields, func(o field) bool { return o.key == base })
+	}
 	for _, one := range fields {
-		choices := one.choices()
+		choices := one.choices(hidden)
 		if len(choices) == 0 && !slices.Contains(in.Schema.Required, one.key) {
 			base, isOwn := strings.CutSuffix(one.key, own)
 			if len(fields) > 1 && (!isOwn || slices.ContainsFunc(fields, func(o field) bool { return o.key == base })) {
@@ -115,8 +120,10 @@ func first(texts ...string) string {
 	return ""
 }
 
-// choices names what can be chosen and fills in the values behind the names.
-func (f *field) choices() (labels []string) {
+// choices names what can be chosen and fills in the values behind the names. The
+// words beside a choice can point to a field that is hidden; then they are left
+// out where they do.
+func (f *field) choices(hidden bool) (labels []string) {
 	options, enum := f.OneOf, f.Enum
 	switch f.Type {
 	case "boolean":
@@ -134,7 +141,7 @@ func (f *field) choices() (labels []string) {
 	}
 	for _, o := range options {
 		label := first(o.Title, o.Value)
-		if o.Description != "" && o.Description != label {
+		if o.Description != "" && o.Description != label && !(hidden && strings.Contains(o.Description, "note field")) {
 			label += " — " + o.Description
 		}
 		labels = append(labels, label)

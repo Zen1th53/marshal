@@ -80,7 +80,7 @@ func (f *fake) ask(method string, params object) object {
 
 func (f *fake) options() []object {
 	models := []object{{"value": "opus", "name": "Opus"}, {"value": "haiku", "name": "Haiku"}, {"value": "fable", "name": "Fable"}}
-	modes := []object{{"value": "default", "name": "Manual"}, {"value": "auto", "name": "Auto"}, {"value": "workspace-write", "name": "Workspace"}, {"value": "agent", "name": "Agent"}}
+	modes := []object{{"value": "default", "name": "Manual"}, {"value": "auto", "name": "Auto"}, {"value": "workspace-write", "name": "Workspace"}, {"value": "agent", "name": "Agent"}, {"value": "read-only", "name": "Read only"}}
 	list := []object{{"id": "model", "category": "model", "type": "select", "currentValue": f.model, "options": models}}
 	if f.model != "haiku" {
 		list = append(list, object{"id": "effort", "category": "thought_level", "type": "select", "currentValue": "medium",
@@ -139,6 +139,10 @@ func (f *fake) serve() {
 // headWith is a head whose adapters are fakes that play one turn.
 func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) object) (*Head, *fake) {
 	t.Helper()
+	home := t.TempDir() // and not the settings of whoever runs the test
+	for _, name := range []string{"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
+		t.Setenv(name, home)
+	}
 	f := &fake{engine: engine, play: play, model: "fable", mode: "auto", answers: map[string]chan json.RawMessage{}}
 	if engine == "codex" {
 		f.model, f.mode = "opus", "workspace-write"

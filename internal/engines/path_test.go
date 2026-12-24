@@ -130,3 +130,23 @@ func TestModels(t *testing.T) {
 		t.Errorf("%+v", list)
 	}
 }
+
+// What the user set for Codex is not loosened.
+func TestCodexKeepsTheUsersMode(t *testing.T) {
+	h, f := headWith(t, "codex", nil)
+	settings := filepath.Join(os.Getenv("CODEX_HOME"), "config.toml")
+	if err := os.WriteFile(settings, []byte("sandbox_mode = \"read-only\" # mine\n[x]\nsandbox_mode = \"danger-full-access\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := start(t, h, "codex")
+	if f.mode != "read-only" || !slices.Contains(f.env, "INITIAL_AGENT_MODE=read-only") {
+		t.Errorf("mode %s", f.mode)
+	}
+	h.Close(s)
+	if err := os.WriteFile(settings, []byte("approval_policy = \"untrusted\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, failed := h.Open(context.Background(), Order{Engine: "codex", Folder: t.TempDir()}); failed == nil {
+		t.Error("stricter settings were loosened")
+	}
+}

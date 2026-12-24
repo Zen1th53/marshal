@@ -59,6 +59,7 @@ func (s *Session) signInText() string { return s.kind.title + " is not signed in
 var (
 	missingFolder  = regexp.MustCompile(`([A-Z][A-Z0-9_]+) points to "([^"]+)", but that path does not exist`)
 	brokenSettings = regexp.MustCompile(`invalid settings file (/.+?) \(([^()]+)\)`)
+	wantsSignIn    = regexp.MustCompile(`(?i)/login\b|\bauth login\b|\bcodex login\b|\bnot logged in\b`)
 	stackLine      = regexp.MustCompile(`(?m)^\s*at .+$`)
 )
 
@@ -86,6 +87,9 @@ func (s *Session) refusal(e *wire.Error) (text string, signedOut bool) {
 		return text, false
 	}
 	said := first(data.Details, e.Message)
+	if wantsSignIn.MatchString(said) {
+		return s.signInText(), true
+	}
 	if found := missingFolder.FindStringSubmatch(said); found != nil {
 		return "The folder " + oneLine(found[2], 200) + ", which " + found[1] + " names, does not exist.", false
 	}

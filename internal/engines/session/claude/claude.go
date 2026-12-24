@@ -10,9 +10,9 @@ import (
 
 const (
 	Title = "Claude Code"
-	// Mode is the one in which Claude Code asks the user for what its own rules
+	// asks is the mode in which Claude Code asks the user for what its own rules
 	// do not decide. Its adapter would start in one where a model decides.
-	Mode = "default"
+	asks = "default"
 	// Model is taken when the user chose none. Without a name Claude Code takes a
 	// default of its own, which can be a model that only the user may choose.
 	Model = "opus"
@@ -47,8 +47,9 @@ func rootRules() (rules []string) {
 
 // Env is the environment of the adapter: without the services of the claude.ai
 // account, whose tools cost tokens in every conversation, and with thinking that
-// can be read, unless the user decided something else about it.
-func Env(env []string, folder string) []string {
+// can be read, unless the user decided something else about it. mode is the one
+// of the session.
+func Env(env []string, folder string) (out []string, mode, problem string) {
 	const services, display = "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_THINKING_DISPLAY"
 	values := map[string]string{}
 	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
@@ -60,7 +61,7 @@ func Env(env []string, folder string) []string {
 	if values[display] == "" && thinks(values, folder) {
 		env = append(env, display+"=summarized")
 	}
-	return env
+	return env, asks, ""
 }
 
 // thinks reports whether the user left thinking as it is.
