@@ -37,6 +37,17 @@ type Order struct {
 	Model        string // ID of a Model; empty for the usual one
 	Effort       string // ID of an Effort; empty for the usual one
 	Instructions string // added to the engine's own instructions; may be empty
+	// Tools are the tool servers that the engine may use. One that is not there
+	// does not keep the session from opening; see Head.Notes.
+	Tools []ToolServer
+}
+
+// ToolServer is an MCP server over stdio, which the engine starts.
+type ToolServer struct {
+	Name    string
+	Command string   // an absolute path, or the name of a program in PATH
+	Args    []string // may be empty
+	Env     []string // NAME=value; may be empty
 }
 
 // Session is the handle of an open conversation with an engine.

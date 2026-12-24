@@ -37,6 +37,7 @@ type Order struct {
 
 	Model, Effort string // empty for the engine's own
 	Instructions  string // added to the engine's own instructions
+	Servers       []Server
 
 	// SignedIn is told what the engine says about the user's sign-in. It must
 	// return at once and not call the session.
@@ -99,6 +100,7 @@ type Session struct {
 	proc   Process
 	client *wire.Client
 	over   chan struct{} // closed when the adapter says nothing more
+	notes  []string      // set before Open returns
 
 	mu       sync.Mutex
 	id       string
@@ -200,7 +202,9 @@ func (s *Session) open(ctx context.Context, mode string) error {
 	if wanted == "" {
 		wanted = s.kind.model
 	}
-	params := map[string]any{"cwd": s.order.Folder, "mcpServers": []any{}}
+	servers, notes := reachable(s.order.Servers)
+	s.notes = notes
+	params := map[string]any{"cwd": s.order.Folder, "mcpServers": servers}
 	if s.kind.meta != nil {
 		params["_meta"] = s.kind.meta(wanted, s.order.Effort)
 	}

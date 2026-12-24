@@ -53,12 +53,14 @@ type turn struct {
 	written chan struct{} // closed when the message is with the engine, or lost
 
 	stopped  bool // the user ended it
-	refused  bool // the user said no, and the engine has said nothing since
+	refused  bool // the engine got a no, and has said nothing since
 	over     bool
 	thinking bool
 	message  string // the engine's ID of the message whose text comes
 	wrote    bool   // some text is there
 	apart    bool   // something else came after the text
+
+	byMarshal bool // the last no was Marshal's own, not the user's
 
 	tools map[string]*tool
 	held  []*tool // calls that do not say yet what they do
@@ -184,6 +186,10 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 		fail(stoppedText)
 	case t.refused && (reply.Reason == "cancelled" || reply.Reason == "end_turn"):
 		// Codex ends its turn at a no. Without a word nobody would know why.
+		if t.byMarshal {
+			fail("Marshal does not run commands as root, and " + name + " stopped there. What should it do instead?")
+			return
+		}
 		fail("You said no, and " + name + " stopped there. What should it do instead?")
 	case reply.Reason == "end_turn":
 		s.signed(true)

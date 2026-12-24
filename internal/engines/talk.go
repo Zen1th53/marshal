@@ -98,9 +98,13 @@ func (h *Head) try(ctx context.Context, o Order, without string) (_ *open, versi
 	if err != nil {
 		return nil, "", err
 	}
+	var servers []session.Server
+	for _, tool := range o.Tools {
+		servers = append(servers, session.Server(tool))
+	}
 	talk, err := session.Open(ctx, session.Order{
 		Engine: o.Engine, Program: launch.Program, Args: launch.Args, Env: os.Environ(), Extra: launch.Env,
-		Folder: o.Folder, Model: o.Model, Effort: o.Effort, Instructions: o.Instructions,
+		Folder: o.Folder, Model: o.Model, Effort: o.Effort, Instructions: o.Instructions, Servers: servers,
 		SignedIn: func(in bool) { h.signed(o.Engine, in) },
 	}, h.reach.start)
 	if err != nil {
@@ -156,6 +160,15 @@ func (h *Head) find(s Session) *open {
 func (h *Head) Alive(s Session) bool {
 	one := h.find(s)
 	return one != nil && one.talk.Alive()
+}
+
+// Notes are plain sentences for the user about what an open session goes without,
+// such as the tools of a server that is not there. Mostly there are none.
+func (h *Head) Notes(s Session) []string {
+	if one := h.find(s); one != nil {
+		return one.talk.Notes()
+	}
+	return nil
 }
 
 const notOpen = "This conversation with the engine is not open."
