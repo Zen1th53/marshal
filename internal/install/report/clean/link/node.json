@@ -1,0 +1,5 @@
+{
+  "address": "install/report/clean/link",
+  "does": "Takes the key out of a link to the Web window.",
+  "children": []
+}

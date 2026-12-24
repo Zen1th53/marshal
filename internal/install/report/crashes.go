@@ -20,6 +20,9 @@ const (
 	Never  = "never"
 )
 
+// crashed is what the list of earlier reports calls the report of a crash.
+const crashed = "Marshal ended unexpectedly"
+
 // Question asks whether the report of a crash may be sent.
 type Question struct {
 	ID     string
@@ -81,7 +84,7 @@ func (r *Reporter) Crashed(ctx context.Context) (*Question, *Outcome) {
 		if err != nil || os.Remove(t.File) != nil {
 			continue // another Marshal has just taken it
 		}
-		o := r.deliver(ctx, "/v1/crash-reports", body)
+		o := r.deliver(ctx, "/v1/crash-reports", body, crashed)
 		o.Sentence = "Marshal ended unexpectedly last time. " + o.Sentence
 		last = &o
 	}
@@ -155,7 +158,7 @@ func (r *Reporter) Answer(ctx context.Context, id, choice string) Outcome {
 	if choice == Never {
 		return Outcome{Sentence: "Nothing was sent." + forgot}
 	}
-	o := r.deliver(ctx, "/v1/crash-reports", found.body)
+	o := r.deliver(ctx, "/v1/crash-reports", found.body, crashed)
 	o.Sentence += forgot
 	return o
 }

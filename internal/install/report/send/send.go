@@ -66,16 +66,15 @@ func Write(folder string, body []byte) (string, error) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return "", err
 	}
-	var readable bytes.Buffer
-	if err := json.Indent(&readable, body, "", "  "); err != nil {
+	readable, err := Readable(body)
+	if err != nil {
 		return "", err
 	}
-	readable.WriteByte('\n')
 	file, err := os.CreateTemp(folder, "report-"+time.Now().Format("20060102-150405")+"-*.json")
 	if err != nil {
 		return "", err
 	}
-	_, err = file.Write(readable.Bytes())
+	_, err = file.Write(readable)
 	if closing := file.Close(); err == nil {
 		err = closing
 	}
@@ -84,4 +83,14 @@ func Write(folder string, body []byte) (string, error) {
 		return "", err
 	}
 	return filepath.Clean(file.Name()), nil
+}
+
+// Readable returns a report as it stands in a file: one field on each line.
+func Readable(body []byte) ([]byte, error) {
+	var out bytes.Buffer
+	if err := json.Indent(&out, body, "", "  "); err != nil {
+		return nil, err
+	}
+	out.WriteByte('\n')
+	return out.Bytes(), nil
 }

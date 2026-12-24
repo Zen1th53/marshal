@@ -6,7 +6,9 @@ import (
 	"encoding/base32"
 	"path/filepath"
 	"sync"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/install/report/history"
 	"github.com/Zen1th53/marshal/internal/install/report/send"
 )
 
@@ -16,6 +18,7 @@ type Reporter struct {
 	Version, Commit, Date string
 	Folder                string // for traces and written reports; an absolute path
 	Address               string // the server; "" when nothing is to be sent
+	Pages                 string // the repository on the website, for a public issue
 	Lines                 func() []string
 	Choice                func() (string, error)
 	KeepChoice            func(string) error
@@ -43,8 +46,21 @@ func newID() string {
 }
 
 // deliver sends a report, or writes it to a file when sending is switched off
-// or does not work.
-func (r *Reporter) deliver(ctx context.Context, path string, body []byte) Outcome {
+// or does not work. What became of it is remembered under about.
+func (r *Reporter) deliver(ctx context.Context, path string, body []byte, about string) Outcome {
+	o := r.sendOrWrite(ctx, path, body)
+	r.remember(about, o)
+	return o
+}
+
+// remember fails quietly: a report does not depend on its place in the list.
+func (r *Reporter) remember(about string, o Outcome) {
+	if filepath.IsAbs(r.Folder) {
+		history.Add(r.Folder, history.Entry{Time: time.Now(), About: about, Sentence: o.Sentence, Sent: o.Sent, File: o.File})
+	}
+}
+
+func (r *Reporter) sendOrWrite(ctx context.Context, path string, body []byte) Outcome {
 	address := send.Address(r.Address)
 	if address != "" && send.Post(ctx, address, path, body) == nil {
 		return Outcome{Sentence: "The report was sent. Thank you.", Sent: true}

@@ -1,0 +1,5 @@
+{
+  "address": "install/report/clean/command",
+  "does": "Takes the name and password out of curl commands.",
+  "children": []
+}

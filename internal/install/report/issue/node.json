@@ -1,0 +1,5 @@
+{
+  "address": "install/report/issue",
+  "does": "Makes the address of a prefilled public issue.",
+  "children": []
+}

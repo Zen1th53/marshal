@@ -1,0 +1,5 @@
+{
+  "address": "install/update/quiet",
+  "does": "Asks for a newer release without being told to, once in a run.",
+  "children": []
+}

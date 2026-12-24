@@ -4,6 +4,8 @@
   "children": [
     "clean",
     "crash",
-    "send"
+    "send",
+    "history",
+    "issue"
   ]
 }

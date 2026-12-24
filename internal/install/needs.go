@@ -16,6 +16,9 @@ type Needs struct {
 	// Program returns the program file that an update replaces. Nil means the
 	// running program.
 	Program func() (string, error)
+	// LookForUpdates says whether NewVersion may ask for a newer version. Nil means
+	// yes. LookForUpdate, which is a click of the user, does not ask it.
+	LookForUpdates func() bool
 	// Engines returns the engines and whether each can be used now.
 	Engines func(ctx context.Context) []Engine
 	// LastLines returns the last lines of the journal, the newest at the end.
