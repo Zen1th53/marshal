@@ -30,15 +30,16 @@ func stoppedFacts(e screen.Entry) bool {
 type talk struct {
 	conversation string // where the next message goes, "" for a new one
 	entries      []screen.Entry
-	facts        map[int]Facts  // of the lines of facts, by the key of their entry
-	buttons      map[int]Button // of failures, in the same way
-	turn         *turn          // nil while no reply is coming
-	trouble      bool           // the last reply failed
-	progress     string         // what is being done before the reply can begin
-	job          *job           // nil for the conversation
-	last         Message        // the last one that was sent here
-	turns        map[int]string // what Needs calls a turn, by the key of its message
-	cut          cutOff         // the last reply, when Marshal ended before it did
+	facts        map[int]Facts       // of the lines of facts, by the key of their entry
+	buttons      map[int]Button      // of failures, in the same way
+	signIns      map[int]SignInPlace // as well
+	turn         *turn               // nil while no reply is coming
+	trouble      bool                // the last reply failed
+	progress     string              // what is being done before the reply can begin
+	job          *job                // nil for the conversation
+	last         Message             // the last one that was sent here
+	turns        map[int]string      // what Needs calls a turn, by the key of its message
+	cut          cutOff              // the last reply, when Marshal ended before it did
 }
 
 // turn is a reply that is coming.
@@ -61,6 +62,7 @@ type turn struct {
 	refused  map[int]bool // steps that were under way at that no, by key
 	you      int          // the key of the message it answers
 	todo     []ToDoStep   // the engine's own list
+	helpers  []ToDoStep   // those that the engine gave work to
 	hint     string       // why nothing comes just now, until something does
 }
 
@@ -259,7 +261,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		w.nameQueue(e.Conversation)
 	}
 	if e.Job != "" && k.job != nil {
-		k.job.id = e.Job
+		k.job.id, k.job.told = e.Job, true
 	}
 	k.name(t.you, e.Turn)
 	if t.ended {
@@ -295,6 +297,12 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			w.moved = w.now() // what stands below it moves
 		}
 		t.todo = e.Steps
+		return
+	case Helpers:
+		if len(e.Steps) != len(t.helpers) {
+			w.moved = w.now()
+		}
+		t.helpers = e.Steps
 		return
 	case Retry:
 		t.hint = strings.Join(strings.Fields(e.Text), " ")
@@ -355,11 +363,14 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		t.ended = true
 		switch {
 		case t.stopped:
-		case t.no && e.Button == nil && strings.TrimSpace(e.Text) != "":
+		case t.no && e.Button == nil && e.SignIn == nil && strings.TrimSpace(e.Text) != "":
 			// The engine left off because of the no. That is no failure.
 			w.say(k, screen.Entry{Kind: screen.Reply, Text: e.Text})
 		default:
-			w.fail(k, e.Text, e.Button)
+			w.fail(k, e.Text, e.Button, e.SignIn)
+			if k.job != nil {
+				k.job.limited = e.Limit != nil
+			}
 		}
 	}
 }
@@ -400,7 +411,7 @@ func (w *window) step(k *talk, t *turn, a PastActivity) {
 func (w *window) question(k *talk, t *turn, e Event) {
 	at := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.id == e.QuestionID })
 	if at < 0 {
-		card := w.say(k, screen.Entry{Kind: screen.Question, Text: e.Text})
+		card := w.say(k, screen.Entry{Kind: screen.Question, Text: e.Text, More: reasonWords(e.Reason)})
 		card.All.ID = numbered(showWhole, card.Key)
 		for i, c := range e.Choices {
 			card.Choices = append(card.Choices, screen.Button{ID: numbered(answer+strconv.Itoa(card.Key)+".", i), Label: c.Label})
@@ -489,16 +500,36 @@ func (w *window) sayFacts(k *talk, f Facts, stopped bool) {
 	e.Choices = replyButtons(e.Key)
 }
 
-func (w *window) fail(k *talk, sentence string, b *Button) {
+// reasonWords is why an engine asks. They are its own words, so they are no fact.
+func reasonWords(reason string) string {
+	if reason = strings.TrimSpace(reason); reason == "" {
+		return ""
+	}
+	return "The engine says why: “" + reason + "”"
+}
+
+func (w *window) fail(k *talk, sentence string, b *Button, at *SignInPlace) {
 	if strings.TrimSpace(sentence) == "" {
 		sentence = "The reply broke off."
 	}
 	k.trouble = true
 	entry := w.say(k, screen.Entry{Kind: screen.Trouble, Text: sentence})
+	if at != nil && w.needs.SignInAt != nil {
+		label := "Sign in"
+		if name := w.engineTitle(at.Engine); name != "" {
+			label += " to " + name
+		}
+		entry.Choices = []screen.Button{{ID: numbered(signInHere, entry.Key), Label: label}}
+		if k.signIns == nil {
+			k.signIns = map[int]SignInPlace{}
+		}
+		k.signIns[entry.Key] = *at
+		w.moved = w.now()
+	}
 	if b == nil || strings.TrimSpace(b.Title) == "" || w.needs.Press == nil {
 		return
 	}
-	entry.Choices = []screen.Button{{ID: numbered(pressButton, entry.Key), Label: b.Title}}
+	entry.Choices = append(entry.Choices, screen.Button{ID: numbered(pressButton, entry.Key), Label: b.Title})
 	if k.buttons == nil {
 		k.buttons = map[int]Button{}
 	}
@@ -533,7 +564,7 @@ func (w *window) end(k *talk, t *turn) {
 			w.say(k, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
 		}
 	} else if !t.ended && !lost {
-		w.fail(k, "", nil)
+		w.fail(k, "", nil, nil)
 	}
 	k.progress = ""
 	for i := range k.entries {

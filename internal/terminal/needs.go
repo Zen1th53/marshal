@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"time"
 )
@@ -88,6 +89,11 @@ type Needs struct {
 	// one and the files of the project stay as they are. It may be nil.
 	CopyConversation func(ctx context.Context, conversation, before string) (Copied, error)
 
+	// Elsewhere looks for conversations that the user had with the engines themselves in
+	// this folder, the newest first, with a sentence for each thing that is missing. It
+	// is asked only on a click and can take a while. It may be nil.
+	Elsewhere func(ctx context.Context) (talks []Talk, notes []string, err error)
+
 	// Queue is the messages that wait for the end of a reply. Without its Add the
 	// window keeps them itself for as long as it is open, and sends them.
 	Queue Queue
@@ -126,6 +132,9 @@ type Needs struct {
 	// Failed, then the channel is closed. Without it a signed-out engine has only
 	// the Button of its state.
 	SignIn func(ctx context.Context, engine string) <-chan StepLine
+	// SignInAt does the same for the engine and the account that a failure names. A
+	// failure with a SignIn has a button for it only when this is there.
+	SignInAt func(ctx context.Context, at SignInPlace) <-chan StepLine
 	// EngineFunctions lists what an engine itself offers beside the conversation,
 	// such as making its memory shorter. It may be nil.
 	EngineFunctions func(ctx context.Context, engine string) ([]EngineFunction, error)
@@ -145,6 +154,7 @@ type Needs struct {
 	Settings Settings
 	Work     Work
 	Memory   Memory
+	Copies   Copies
 	Install  Install
 }
 
@@ -166,6 +176,25 @@ type EngineState struct {
 	Version   string // of what connects Marshal with it, or ""
 	SignedOut bool   // a click on "Sign in" helps, when SignIn is there
 	Button    *CheckButton
+}
+
+// SignInPlace is where a sign-in helps: the engine and, unless it is the engine's usual
+// one, the account, both by their IDs.
+type SignInPlace struct{ Engine, Account string }
+
+// UsedUp says that a limit of an engine is used up, so that work could not go on.
+type UsedUp struct {
+	Until  time.Time // when it is free again; zero when that is not known
+	Engine string    // ID of the engine whose limit it is
+	Model  bool      // only that model is used up; another one of the same engine can go on
+}
+
+// Talk is a conversation with an engine outside Marshal.
+type Talk struct {
+	ID     string // for OpenConversation; "" when Marshal cannot show it
+	Title  string
+	Engine string // its name for the user, or ""
+	At     time.Time
 }
 
 // StepLine is one line of something that is being done; the last one is Done or
@@ -234,12 +263,16 @@ const (
 	ReplyGoesOn                      // no question waits there any more
 	ReplyEnded                       // the reply is finished, failed or stopped, and saved
 	QueueChanged                     // what waits there is not the same any more
+	// PermissionMoved: the engine itself went into another permission mode while no reply
+	// is coming, Permission. The next message goes on in it.
+	PermissionMoved
 )
 
 // News is one thing that has happened in a conversation.
 type News struct {
 	Conversation string
 	Kind         NewsKind
+	Permission   string // ID of the mode, only with PermissionMoved
 }
 
 // Message is what the user sends and where it goes.
@@ -280,6 +313,7 @@ const (
 	ToDo                                   // Steps: the engine's own list of what there is to do, whole each time; none takes it away
 	Retry                                  // Text is one plain sentence: why the engine tries again by itself
 	Quiet                                  // Title and Took: this command runs and has printed nothing for so long
+	Helpers                                // Steps: the helpers that the engine gave work to, whole each time; none takes them away
 )
 
 // ActivityState is how far the use of a tool is.
@@ -307,13 +341,16 @@ type Event struct {
 	Steps        []ToDoStep
 	Turn         string // the reply it belongs to, for SendAgain, Leave and CopyConversation; "" when not known
 	QuestionID   string
+	Reason       string // of a question: why the engine asks, in its own words, or ""
 	Choices      []QuestionChoice
 	Answer       string // ID of the choice that was given, also with a Question that is answered already
 	Facts        Facts
-	Stopped      bool    // with Finished: somebody stopped the turn
-	Used, Size   int     // tokens
-	Button       *Button // nil when no click helps
-	Permission   string  // ID of the permission mode the engine is in now
+	Stopped      bool         // with Finished: somebody stopped the turn
+	Used, Size   int          // tokens
+	Button       *Button      // nil when no click helps
+	SignIn       *SignInPlace // with Failed: a sign-in helps there; nil when it does not
+	Limit        *UsedUp      // with Failed in the streams of Work: a used-up limit is the reason
+	Permission   string       // ID of the permission mode the engine is in now
 	Files        []File
 }
 
@@ -367,6 +404,7 @@ type Past struct {
 	Facts      Facts          // of a finished reply
 	Failure    string         // of a failed reply: one plain sentence
 	Button     *Button        // of a failed reply, or nil
+	SignIn     *SignInPlace   // of a failed reply: a sign-in helps there, or nil
 	Notes      []string       // of a reply: the sentences of its Note events
 	Stopped    bool           // the user stopped this reply
 	// CutOff, on a reply: Marshal itself ended before the reply did, so nobody knows how
@@ -401,7 +439,8 @@ type PastPiece struct {
 // when none was given.
 type PastQuestion struct {
 	Text, Answer string
-	No           bool // the answer said no
+	No           bool   // the answer said no
+	Reason       string // as in Event
 }
 
 // PastActivity is one use of a tool in an earlier reply.
@@ -566,6 +605,9 @@ type Work struct {
 	Return func(ctx context.Context, run, words string, c Choice) <-chan Event
 	// GoOn lets a worker go on from what a stopped or failed run has done already.
 	GoOn func(ctx context.Context, run string, c Choice) <-chan Event
+	// GoOnAt is GoOn with the same engine as before, but not before at, which is a few
+	// seconds after the UsedUp.Until of the run.
+	GoOnAt func(ctx context.Context, run string, at time.Time) <-chan Event
 	// Mend lets a worker bring together what a merge could not (Run.Conflict).
 	Mend func(ctx context.Context, run string, c Choice) <-chan Event
 	// Tell writes to a worker that is at work.
@@ -584,6 +626,83 @@ type Work struct {
 	Sources       func(ctx context.Context) ([]Source, error)
 	Changes       func(ctx context.Context, source string) (Diff, error)
 	ReviewChanges func(ctx context.Context, source string, c Choice) <-chan Event
+
+	// Jobs is all that is at work now, also what was ordered in the chat or in another
+	// window. The window follows each one with Watch by its ID, and shows and answers its
+	// questions. It is asked every few seconds, so it must not take long.
+	Jobs func() []WorkJob
+
+	// Check runs the project's tests on the work of a run, or on the user's branch when
+	// run is "". It ends with Finished also when they fail: Run.Check or LastCheck, which
+	// is nil when there was none, says how they ended. CheckCommand is what would be run,
+	// "" when nobody knows.
+	Check        func(ctx context.Context, run string) <-chan Event
+	LastCheck    func() (*TestRun, error)
+	CheckCommand func() string
+
+	// Goal is what the tasks are for. SaveNotes keeps the requirements and the design as
+	// the user wrote them, both at once. ForgetGoal takes away all but the requirements.
+	// Design lets an engine write the design, and ReviewPlan lets one look at the plan
+	// before anything is built; what they wrote is in Goal then.
+	Goal       func() (Goal, error)
+	SaveNotes  func(requirements, design string) error
+	ForgetGoal func() error
+	Design     func(ctx context.Context, text string, files []File, c Choice) <-chan Event
+	ReviewPlan func(ctx context.Context, c Choice) <-chan Event
+
+	// Leftovers is what ended work still has on the disk; it may take seconds.
+	// RemoveLeftovers takes that away: the folders, with branches also the branches, and
+	// with lose also those whose work is nowhere else.
+	Leftovers       func(ctx context.Context) ([]Leftover, error)
+	RemoveLeftovers func(ctx context.Context, ids []string, branches, lose bool) (Removed, error)
+	// Branches are those that no worker here made. Bring puts one into the list of the
+	// runs, as finished work.
+	Branches func(ctx context.Context) ([]Branch, error)
+	Bring    func(ctx context.Context, branch string) error
+}
+
+// WorkJob is something that is at work now.
+type WorkJob struct {
+	ID      string // for Watch, StopJob and AnswerJob
+	What    string // "plan", "build", "review", "design" or "check"
+	Run     string // the run it is about, or ""
+	Title   string
+	Started time.Time
+	Asks    string // ID of the first question that waits for the user, "" when none does
+}
+
+// Goal is what the tasks are for.
+type Goal struct {
+	Orders               []string // what was planned, the oldest first
+	Requirements, Design string
+	Review               *Review // what an engine found in the plan, or nil
+}
+
+// Leftover is what one ended piece of work still has on the disk.
+type Leftover struct {
+	ID, Title string
+	State     RunState // "" for a folder of no run
+	Ended     time.Time
+	Folder    bool
+	Size      int64 // of the folder, in bytes
+	Branch    string
+	Merged    bool // the user's branch has all of it
+	Commits   bool // without the branch its work is lost
+}
+
+// Removed is what RemoveLeftovers did.
+type Removed struct {
+	Folders, Branches int
+	Freed             int64    // bytes
+	Kept              []string // one sentence for each that stayed
+}
+
+// Branch is one that no worker here made. Title is that of its last commit, Ahead how
+// many commits it has that the user's branch has not.
+type Branch struct {
+	Name, Title string
+	At          time.Time
+	Ahead       int
 }
 
 // Arrangement is what one task waits for and keeps to. After and Shares are IDs of
@@ -649,6 +768,7 @@ type Run struct {
 	Mode      Permission // the permission mode its engine has, or had last; empty: not known
 	ReviewWhy string     // why the last review did not come to its end, or ""
 	Check     *TestRun   // the last run of the project's tests on it, or nil
+	Limit     *UsedUp    // set when it failed because a limit is used up
 }
 
 // TestRun is one run of the project's tests. State is "passed", "failed" or
@@ -711,6 +831,86 @@ type Memory struct {
 	Add    func(title, body, kind string) error
 	Edit   func(id, title, body, kind string) error
 	Delete func(id string) error
+
+	// All that follows may be nil. ChooseSeen, EditSeen and Forget then take the place of
+	// Choose, Edit and Delete. seen is the Changed of the memory as the user saw it: when
+	// it was changed since, they do nothing and the error says so. why may be "". The text
+	// of their errors, and of all that follows, is shown.
+	ChooseSeen func(id, choice string, seen time.Time) error
+	EditSeen   func(id, title, body, kind string, seen time.Time) error
+	Forget     func(id, why string, seen time.Time) error
+	// History is what happened to a memory, the oldest first. BringBack gives it the
+	// Before of the step with this At again.
+	History   func(id string) ([]MemoryStep, error)
+	BringBack func(id string, at time.Time) error
+	// Gone are the memories that were dropped or forgotten, the last one first.
+	Gone func() ([]MemoryGone, error)
+	// WriteFile gives all kept memories as a file, for another project. LookInFile says
+	// what is in such a file, and TakeFromFile keeps those with these IDs and says how
+	// many are new. The window itself writes and reads the file.
+	WriteFile    func() (name string, content []byte, err error)
+	LookInFile   func(content []byte) ([]MemoryInFile, error)
+	TakeFromFile func(content []byte, ids []string) (int, error)
+	// NotTold lists whose work which engine is not told of when a conversation begins.
+	// Tell changes one of these, or for every reader when reader is "".
+	NotTold func() ([]NotTold, error)
+	Tell    func(reader, author string, told bool) error
+}
+
+// MemoryText is what a memory says, or said once.
+type MemoryText struct{ Title, Body, Kind string }
+
+// MemoryStep is one thing that happened to a memory. What is "proposed", "kept",
+// "changed", "replaced", "brought back", "taken over" or "from a file".
+type MemoryStep struct {
+	What   string
+	At     time.Time
+	By     string      // as in Remembered
+	Before *MemoryText // what it said until then; nil when the text stayed
+}
+
+// MemoryGone is what stays of a memory that was dropped or forgotten.
+type MemoryGone struct {
+	Title, Kind string
+	Kept        bool   // false: it was only proposed
+	Why         string // the user's reason, or ""
+	At          time.Time
+}
+
+// MemoryInFile is one memory in a file.
+type MemoryInFile struct {
+	ID, Title, Body, Kind string
+	Known                 bool // the project has it already
+}
+
+// NotTold: what the engine Author did is not told to the engine Reader, or to none when
+// Reader is "". Both are IDs.
+type NotTold struct{ Reader, Author string }
+
+// Copies are the saved copies of what Marshal keeps about this project. Without List
+// there is no page of them; each of the others may be nil. The text of the errors is
+// shown.
+type Copies struct {
+	// List are the copies, the newest first, and how many cannot be read.
+	List func() (all []SavedCopy, unreadable int, err error)
+	Save func() error
+	// Check reads a copy through and says what is wrong with it.
+	Check  func(id string) error
+	Remove func(id string) error
+	// Open gives a copy as one file, which the window writes where the user wants it, and
+	// Take adds such a file to the list. The window closes what Open gives.
+	Open func(id string) (name string, content io.ReadCloser, err error)
+	Take func(from io.Reader) error
+}
+
+// SavedCopy is one saved copy.
+type SavedCopy struct {
+	ID     string
+	Made   time.Time
+	Name   string // of the project's folder then
+	Same   bool   // it is of this project
+	Safety bool   // made by itself before another one was brought back
+	Size   int64  // bytes
 }
 
 // Remembered is a memory that is kept. Its kind is "decision", "fact",
@@ -728,6 +928,7 @@ type Candidate struct {
 	Kind            string // a word for the user, such as "decision"; or ""
 	Choices         []QuestionChoice
 	Replaces        *Remembered // the memory whose place it takes when it is kept, or nil
+	Changed         time.Time   // for ChooseSeen
 }
 
 // Install is the first use, updates and reports. The text of its errors is shown,
@@ -756,6 +957,9 @@ type Install struct {
 	// Crashed is asked in the background at the start, and again after an answer.
 	Crashed     func(ctx context.Context) (*CrashQuestion, *Outcome)
 	AnswerCrash func(ctx context.Context, question, choice string) Outcome
+	// SaveGitName tells Git the name and the email that commits of this project get. It
+	// may be nil: then a CheckButton with StepGitName is not shown.
+	SaveGitName func(ctx context.Context, name, email string) error
 }
 
 // Check is one thing Marshal needs on this computer or in this folder.
@@ -789,9 +993,12 @@ type EarlierReport struct {
 	File     string // where it is, or ""
 }
 
-// CheckButton is the one click that helps. Web is a page for the browser; Step,
-// whatever it says, lets the user choose another project folder.
+// CheckButton is the one click that helps. Web is a page for the browser. Step is
+// StepGitName, or anything else to let the user choose another project folder.
 type CheckButton struct{ Label, Web, Step string }
+
+// StepGitName asks for the name and the email for Git, and calls Install.SaveGitName.
+const StepGitName = "git-name"
 
 // Update is the answer to the question for a newer Marshal.
 type Update struct {

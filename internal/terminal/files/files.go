@@ -2,10 +2,13 @@ package files
 
 import (
 	"context"
+	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -73,3 +76,50 @@ func All(ctx context.Context, folder string) ([]Item, error) {
 }
 
 var brought = map[string]bool{"node_modules": true, "vendor": true, "__pycache__": true}
+
+// Save writes a new file into folder and returns its path. It never takes the place of
+// another one: when the name is there already, a number is put behind it.
+func Save(folder, name string, from io.Reader) (string, error) {
+	name = filepath.Base(filepath.Clean("/" + strings.ReplaceAll(name, ":", ".")))
+	if name == string(filepath.Separator) {
+		name = "marshal"
+	}
+	end := filepath.Ext(name)
+	path := filepath.Join(folder, name)
+	for n := 2; ; n++ {
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) && n < 1000 {
+			path = filepath.Join(folder, strings.TrimSuffix(name, end)+" "+strconv.Itoa(n)+end)
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = io.Copy(f, from)
+		if closed := f.Close(); err == nil {
+			err = closed
+		}
+		if err != nil {
+			os.Remove(path) // half a file is of no use
+			return "", err
+		}
+		return path, nil
+	}
+}
+
+// ErrLarge says that a file is larger than what was asked for.
+var ErrLarge = errors.New("the file is too large")
+
+// Read returns what is in a file of at most most bytes.
+func Read(path string, most int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	content, err := io.ReadAll(io.LimitReader(f, most+1))
+	if err == nil && int64(len(content)) > most {
+		return nil, ErrLarge
+	}
+	return content, err
+}

@@ -58,6 +58,15 @@ func (w *window) hear(n News) {
 		}
 		return
 	}
+	if n.Kind == PermissionMoved {
+		if n.Conversation == w.main.conversation {
+			w.permissionChanged(n.Permission)
+			if w.catching { // what is being read may be older
+				w.behind, w.stale = true, true
+			}
+		}
+		return
+	}
 	if n.Kind < ReplyBegan || n.Kind > ReplyEnded {
 		return // not known here
 	}

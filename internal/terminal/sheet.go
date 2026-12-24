@@ -3,6 +3,7 @@ package terminal
 import (
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/terminal/actions"
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
@@ -64,11 +65,26 @@ func (w *window) load(p *page, failed string, get func() (func(), error)) {
 			if err != nil {
 				p.failed = failed
 				if failed == "" {
-					p.failed = err.Error()
+					p.failed = sentence(err)
 				}
 			}
 		}
 	})
+}
+
+// sentence is the text of an error whose text is meant for the user, written like the
+// rest of the window.
+func sentence(err error) string {
+	text := strings.TrimSpace(err.Error())
+	if text == "" {
+		return "This could not be done."
+	}
+	first := []rune(text)
+	first[0] = unicode.ToUpper(first[0])
+	if text = string(first); !strings.ContainsAny(text[len(text)-1:], ".!?…") {
+		text += "."
+	}
+	return text
 }
 
 func (p *page) viewSheet(w *window, v *screen.Page) {

@@ -91,7 +91,9 @@ func (w *window) openStates() {
 			rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{s.Account, s.Version}, func(s string) bool { return s == "" }), between), screen.Quiet, 2, width)...)
 			of(s.Name)
 			if s.SignedOut && n.SignIn != nil {
-				r := push("Sign in to "+s.Name, func() { w.openSignIn(s) })
+				r := push("Sign in to "+s.Name, func() {
+					w.openSignIn(s.Name, w.openStates, "Back to the engines", w.openStates, func() <-chan StepLine { return n.SignIn(w.ctx, s.ID) })
+				})
 				r.Indent = 2
 				rows = append(rows, r)
 			} else if label, do := w.checkButton(Check{Button: s.Button}); do != nil {
@@ -160,11 +162,12 @@ func span(d time.Duration) string {
 	return fmt.Sprintf("%d min", max(int(d.Minutes()), 1))
 }
 
-// openSignIn signs in to an engine and shows what goes on.
-func (w *window) openSignIn(s EngineState) {
+// openSignIn signs in to an engine and shows what goes on. When it is over, the button
+// next does then.
+func (w *window) openSignIn(name string, back func(), next string, then func(), signIn func() <-chan StepLine) {
 	var lines []StepLine
 	over := false
-	p := w.openSheet(&sheet{title: "Sign in to " + s.Name, wide: true, back: w.openStates, rows: func(width int) []row {
+	p := w.openSheet(&sheet{title: strings.TrimSuffix("Sign in to "+name, " to "), wide: true, back: back, rows: func(width int) []row {
 		var rows []row
 		for _, l := range lines {
 			tone := screen.Normal
@@ -179,13 +182,13 @@ func (w *window) openSignIn(s EngineState) {
 			}
 		}
 		if over {
-			rows = append(rows, gap(), push("Back to the engines", w.openStates))
+			rows = append(rows, gap(), push(next, then))
 		}
 		return rows
 	}})
 	p.waiting = true
 	w.later(func() func() {
-		stream := w.needs.SignIn(w.ctx, s.ID)
+		stream := signIn()
 		if stream != nil {
 			for l := range stream {
 				w.post(func() {

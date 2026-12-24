@@ -84,7 +84,7 @@ func TestOtherWindowSpeaksHere(t *testing.T) {
 	// The reply runs already, but its message is not saved yet.
 	events := make(chan Event)
 	b.set(events, b.past...)
-	b.news <- News{"c2", ReplyBegan}
+	b.news <- News{Conversation: "c2", Kind: ReplyBegan}
 	time.Sleep(20 * time.Millisecond)
 	b.set(events, append(b.past, Past{FromUser: true, Text: "From the page", Running: true})...)
 	s.sees("▌ From the page")
@@ -93,26 +93,26 @@ func TestOtherWindowSpeaksHere(t *testing.T) {
 	events <- Event{Kind: TextPiece, Text: "It streams"}
 	s.sees("It streams")
 	events <- Event{Kind: Question, QuestionID: "q", Text: "May I?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No"}}}
-	b.news <- News{"c2", ReplyAsks}
+	b.news <- News{Conversation: "c2", Kind: ReplyAsks}
 	s.sees("[ Yes ]")
 	s.pass(time.Second)
 	s.click("[ Yes ]")
 	if a := <-w.answers; a != [2]string{"c2", "q=y"} {
 		t.Fatalf("answered %q", a)
 	}
-	b.news <- News{"c2", ReplyGoesOn}
+	b.news <- News{Conversation: "c2", Kind: ReplyGoesOn}
 	past := append(b.past[:3:3], Past{Pieces: []PastPiece{{Text: "It streams"}}})
 	past[2].Running = false
 	b.set(nil, past...)
-	b.news <- News{"c2", ReplyEnded}
+	b.news <- News{Conversation: "c2", Kind: ReplyEnded}
 	events <- Event{Kind: Finished}
 	close(events)
 	s.sees("Ready")
 
 	// One that was over before anybody could follow it is there as well.
 	b.set(nil, append(past, Past{FromUser: true, Text: "A short one"}, Past{Pieces: []PastPiece{{Text: "Short reply."}}})...)
-	b.news <- News{"c2", ReplyBegan}
-	b.news <- News{"c2", ReplyEnded}
+	b.news <- News{Conversation: "c2", Kind: ReplyBegan}
+	b.news <- News{Conversation: "c2", Kind: ReplyEnded}
 	s.sees("Short reply.")
 	s.sees("my own words")
 	if n := strings.Count(s.glass.text(), "It streams"); n != 1 {
@@ -126,9 +126,9 @@ func TestQuestionWaitsElsewhere(t *testing.T) {
 	b, _, s := together(t)
 	events := make(chan Event)
 	b.set(events, Past{FromUser: true, Text: "From the page", Running: true})
-	b.news <- News{"c2", ReplyBegan}
+	b.news <- News{Conversation: "c2", Kind: ReplyBegan}
 	s.sees("[ At work in another conversation ]")
-	b.news <- News{"c2", ReplyAsks}
+	b.news <- News{Conversation: "c2", Kind: ReplyAsks}
 	s.sees("[ A question waits ]")
 	s.menu("Conversations")
 	s.sees("asks you")
@@ -138,7 +138,7 @@ func TestQuestionWaitsElsewhere(t *testing.T) {
 	events <- Event{Kind: Question, QuestionID: "q", Text: "May I?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}}
 	s.sees("[ Yes ]")
 	s.loses("[ A question waits ]")
-	b.news <- News{"c2", ReplyEnded}
+	b.news <- News{Conversation: "c2", Kind: ReplyEnded}
 	events <- Event{Kind: Finished}
 	close(events)
 	s.sees("Ready")
@@ -152,7 +152,7 @@ func TestOtherWindowWasFirst(t *testing.T) {
 	s.say(w, "Mine")
 	events := make(chan Event)
 	b.set(events, append(b.past, Past{FromUser: true, Text: "From the page", Running: true})...)
-	b.news <- News{"c2", ReplyBegan}
+	b.news <- News{Conversation: "c2", Kind: ReplyBegan}
 	w.stream <- Event{Kind: Failed, Text: "The last message is still being answered."}
 	close(w.stream)
 	s.sees("▌ From the page")

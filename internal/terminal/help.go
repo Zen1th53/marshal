@@ -25,6 +25,9 @@ func (w *window) openHelp() {
 		if n.Inventory != nil {
 			rows = append(rows, item("What Marshal uses here", "", w.openInventory))
 		}
+		if w.needs.Copies.List != nil {
+			rows = append(rows, item("Saved copies of what Marshal keeps", "", w.openCopies))
+		}
 		if n.LookForUpdate != nil {
 			rows = append(rows, item("Look for a newer Marshal", "", w.openUpdate))
 		}
@@ -36,7 +39,7 @@ func (w *window) openHelp() {
 		}
 		return rows
 	}})
-	if n.FirstUse == nil && n.LookForUpdate == nil && n.Inventory == nil && n.EarlierReports == nil && (n.PrepareReport == nil || n.SendReport == nil) {
+	if w.needs.Copies.List == nil && n.FirstUse == nil && n.LookForUpdate == nil && n.Inventory == nil && n.EarlierReports == nil && (n.PrepareReport == nil || n.SendReport == nil) {
 		p.failed = "Checks, updates and reports cannot be reached from this window."
 	}
 }

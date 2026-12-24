@@ -146,13 +146,19 @@ func (w *window) copyConversation(conversation, before string) {
 // todoMost is how many lines of the engine's own list are shown at once.
 const todoMost = 6
 
-// toDo is the engine's own list while the reply is coming: how far it is, and the
-// lines around the one that is being done.
+// toDo is the engine's own list and its helpers, while the reply is coming.
 func (k *talk) toDo() []screen.Entry {
-	if k.turn == nil || k.turn.stopped || len(k.turn.todo) == 0 {
+	if k.turn == nil || k.turn.stopped {
 		return nil
 	}
-	all := k.turn.todo
+	return append(stepList("To do", k.turn.todo), stepList("Helpers", k.turn.helpers)...)
+}
+
+// stepList is how far a list is, and the lines around the one that is being done.
+func stepList(name string, all []ToDoStep) []screen.Entry {
+	if len(all) == 0 {
+		return nil
+	}
 	done := 0
 	for _, s := range all {
 		if s.State == ActivityDone {
@@ -164,7 +170,7 @@ func (k *talk) toDo() []screen.Entry {
 		first = len(all)
 	}
 	first = max(min(first-1, len(all)-todoMost), 0) // the last one that is done stays in sight
-	out := []screen.Entry{{Kind: screen.Facts, Text: "To do: " + numbered("", done) + " of " + numbered("", len(all)) + " done"}}
+	out := []screen.Entry{{Kind: screen.Facts, Text: name + ": " + numbered("", done) + " of " + numbered("", len(all)) + " done"}}
 	for _, s := range all[first:min(first+todoMost, len(all))] {
 		state := screen.Ahead
 		if s.State != 0 {
