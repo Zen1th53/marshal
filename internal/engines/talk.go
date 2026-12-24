@@ -36,7 +36,7 @@ func (h *Head) Connect(n Needs) {
 	h.needs = n
 	if h.reach.start == nil {
 		k := h.keeper()
-		h.reach = reach{prepare: k.Prepare, worked: k.Worked, start: startProcess}
+		h.reach = reach{prepare: k.Prepare, worked: k.Worked, start: h.startProcess}
 	}
 }
 
@@ -47,12 +47,30 @@ func (h *Head) keeper() *adapters.Keeper {
 		}}
 }
 
-func startProcess(program string, args []string, folder string, env []string) (session.Process, error) {
-	p, err := process.Start(process.Order{Program: program, Args: args, Folder: folder, Env: env})
+func (h *Head) startProcess(program string, args []string, folder string, env []string) (session.Process, error) {
+	p, err := process.Start(process.Order{Program: program, Args: args, Folder: folder, Env: env, Book: h.running()})
 	if err != nil {
 		return nil, err
 	}
 	return p, nil
+}
+
+// running is the folder in which is written which programs of the engines run.
+func (h *Head) running() string {
+	if h.needs.AdapterFolder == "" {
+		return ""
+	}
+	return filepath.Join(h.needs.AdapterFolder, ".running")
+}
+
+// EndLeftovers ends the programs of engines that a Marshal left behind which crashed or
+// was killed, and returns how many there were. Those of another Marshal that runs are
+// left alone. It can take some seconds; it is called once at the start, after Connect.
+func (h *Head) EndLeftovers() int {
+	if h.needs.AdapterFolder == "" {
+		return 0
+	}
+	return process.EndLeft(h.running())
 }
 
 // Open starts an engine in a folder. The first time it installs the adapter,

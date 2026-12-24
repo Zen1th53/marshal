@@ -9,6 +9,13 @@ import (
 	"syscall"
 )
 
+// bootID tells the starts of the computer apart: here a process has its start counted
+// from that of the computer.
+func bootID() string {
+	data, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	return strings.TrimSpace(string(data))
+}
+
 // identify pins a live process; alive is false when it is gone.
 func identify(pid int) (id identity, alive bool, err error) {
 	e, alive, err := readEntry(pid)
