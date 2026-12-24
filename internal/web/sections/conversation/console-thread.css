@@ -1,0 +1,347 @@
+.console-thread {
+  --ct-bg: var(--bg);
+  --ct-panel: var(--panel);
+  --ct-line: var(--line);
+  --ct-text: var(--text);
+  --ct-muted: var(--muted);
+  --ct-accent: var(--accent);
+  --ct-mono: var(--mono);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  background: var(--ct-bg);
+  color: var(--ct-text);
+  font: 15px/1.55 var(--sans);
+  overflow-wrap: anywhere;
+}
+.console-thread .ct-viewport {
+  /* Holds the words only a screen reader gets, so they never lengthen what is around it. */
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+/* What scrolls away goes under a soft edge, not through a cut line. */
+.console-thread .ct-viewport::before { content: ""; position: sticky; z-index: 1; top: 0; display: block; height: 14px; margin-bottom: -14px; background: linear-gradient(var(--ct-bg), transparent); pointer-events: none; }
+/* A turn at work: a ring, the clock, and a word with a light that passes. */
+.console-thread .ct-run { display: none; }
+.console-thread .ct-list > .ct-working { position: relative; margin-top: 18px; color: var(--ct-muted); }
+.console-thread .ct-working .ct-run { display: flex; align-items: center; gap: 10px; font: 13px/26px var(--sans); }
+.console-thread .ct-working .ct-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.console-thread .ct-clock { min-width: 26px; font: 12px var(--ct-mono); font-variant-numeric: tabular-nums; }
+.console-thread .ct-rule { width: 1px; height: 14px; background: var(--ct-line); }
+.console-thread .ct-spin { width: 12px; height: 12px; box-sizing: border-box; border: 1.5px solid var(--ct-accent); border-right-color: transparent; border-radius: 50%; }
+.console-thread .ct-sweep { position: relative; display: inline-block; overflow: hidden; }
+.console-thread .ct-light { display: none; position: absolute; inset: 0; overflow: hidden; mask-image: linear-gradient(90deg, transparent 18%, #000 50%, transparent 82%); }
+.console-thread .ct-light b { position: absolute; inset: 0; font-weight: 400; color: var(--ct-accent); }
+/* The model at work, where the page shows it: a calm band after the words. */
+.console-thread .ct-living { position: absolute; left: 230px; right: 0; top: 50%; height: 44px; margin-top: -22px; overflow: hidden; pointer-events: none; }
+.console-thread .ct-time:not(.ct-working) .ct-living, .console-thread .ct-living:empty { display: none; }
+.console-thread .ct-frame { overflow: clip; }
+.console-thread .ct-list {
+  box-sizing: border-box;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 28px 20px 20px;
+  list-style: none;
+}
+.console-thread .ct-list > li + li { margin-top: 22px; }
+.console-thread .ct-message { display: grid; grid-template-columns: 76px minmax(0, 1fr); }
+.console-thread .ct-who { color: var(--ct-muted); font: 12px/1.9 var(--ct-mono); }
+.console-thread .ct-state { display: block; line-height: 1.4; }
+.console-thread .ct-complete,
+.console-thread .ct-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.console-thread .ct-body { margin: 0; white-space: pre-wrap; }
+.console-thread .ct-prompt p { font-weight: 500; }
+.console-thread .ct-text .ct-body { font-size: 16px; line-height: 1.6; }
+.console-thread .ct-code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--ct-text) 8%, transparent);
+  font: .88em/1.5 var(--ct-mono);
+  overflow-wrap: anywhere;
+}
+.console-thread .ct-block {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--ct-text) 6%, transparent);
+  font: 13px/1.55 var(--ct-mono);
+  white-space: pre;
+  overflow-x: auto;
+}
+.console-thread .ct-body strong { font-weight: 650; }
+.console-thread .ct-items { margin: 10px 0; padding: 0; list-style: none; }
+.console-thread .ct-items li { display: flex; gap: 9px; }
+.console-thread .ct-items li + li { margin-top: 5px; }
+.console-thread .ct-mark { flex: none; min-width: 12px; color: var(--ct-muted); }
+.console-thread .ct-item { min-width: 0; }
+.console-thread .ct-in1 { margin-left: 20px; }
+.console-thread .ct-in2 { margin-left: 40px; }
+.console-thread .ct-in3 { margin-left: 60px; }
+.console-thread .ct-table { margin: 12px 0; overflow-x: auto; }
+.console-thread .ct-first { margin-top: 0; }
+.console-thread .ct-last { margin-bottom: 0; }
+.console-thread .ct-table table { border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+.console-thread .ct-table :is(th, td) {
+  padding: 7px 14px 7px 0;
+  border-bottom: 1px solid var(--ct-line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.console-thread .ct-table th { color: var(--ct-muted); font-weight: 500; }
+.console-thread .ct-streaming .ct-body::after {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -3px;
+  background: var(--ct-accent);
+}
+.console-thread .ct-list > li + .ct-time { margin-top: 6px; }
+.console-thread .ct-time {
+  padding-left: 76px;
+  color: var(--ct-muted);
+  font: 12px/1.5 var(--ct-mono);
+  font-variant-numeric: tabular-nums;
+}
+.console-thread .ct-after {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ct-muted);
+  font: 12px/1.5 var(--ct-mono);
+}
+.console-thread .ct-after::before,
+.console-thread .ct-after::after {
+  content: "";
+  flex: 1 0 12px;
+  height: 1px;
+  background: var(--ct-line);
+}
+.console-thread .ct-list > li + .ct-tool { margin-top: 10px; }
+.console-thread .ct-list > .ct-tool + .ct-tool { margin-top: 0; }
+.console-thread .ct-tool { padding-left: 76px; }
+.console-thread button {
+  box-sizing: border-box;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  min-height: 36px;
+  font: 13px/1.3 var(--ct-mono);
+}
+.console-thread .ct-toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: calc(100% + 16px);
+  margin-left: -8px;
+  padding: 0 8px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--ct-muted);
+}
+/* Two layers, so that one can fade into the other: a dot while the tool runs, then its outcome. */
+.console-thread .ct-icon { position: relative; width: 16px; height: 16px; flex: none; }
+.console-thread .ct-icon::before, .console-thread .ct-icon::after { position: absolute; inset: 0; opacity: 0; }
+.console-thread .ct-icon::before { content: ""; box-sizing: border-box; margin: 5px; border-radius: 50%; background: var(--ct-accent); }
+.console-thread .ct-icon::after { content: "✓"; line-height: 16px; text-align: center; color: var(--ok); }
+.console-thread .ct-failed .ct-icon::after { content: "✕"; color: var(--bad); }
+.console-thread .ct-active .ct-icon::before, .console-thread :is(.ct-ok, .ct-failed) .ct-icon::after { opacity: 1; }
+.console-thread .ct-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--ct-text);
+}
+.console-thread .ct-result { margin-left: auto; flex: none; max-width: 55%; }
+.console-thread .ct-toggle::after {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.console-thread [aria-expanded="true"]::after { transform: rotate(135deg); }
+/* A bar at the side of a tool that is at work. It turns green or red, and goes. */
+.console-thread .ct-toggle::before {
+  content: "";
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--warn);
+  opacity: 0;
+}
+.console-thread .ct-active::before { opacity: 1; }
+.console-thread .ct-symbol { width: 16px; text-align: center; }
+.console-thread .ct-ok .ct-symbol { color: var(--ok); }
+.console-thread .ct-failed .ct-symbol { color: var(--bad); }
+.console-thread .ct-detail {
+  max-height: min(42dvh, 380px);
+  margin: 2px 0 10px;
+  padding: 10px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--ct-line);
+  border-radius: var(--radius-md);
+  background: var(--ct-panel);
+  font: 12.5px/1.55 var(--ct-mono);
+  color: var(--ct-muted);
+  white-space: pre-wrap;
+}
+.console-thread .ct-notice { color: var(--warn); }
+.console-thread .ct-jump {
+  align-self: center;
+  position: absolute;
+  z-index: 2;
+  bottom: 10px;
+  border: 1px solid var(--ct-line);
+  border-radius: var(--radius-md);
+  background: var(--panel-2);
+  box-shadow: var(--float);
+  color: var(--ct-text);
+  padding: 4px 16px;
+  font-family: var(--sans);
+}
+.console-thread button:hover { background: var(--hover); }
+.console-thread .ct-toggle:is(:hover, :focus-visible) .ct-name { color: var(--ct-text); }
+.console-thread .ct-jump:hover { background: var(--panel-2); color: var(--ct-accent); }
+.console-thread :focus-visible { outline: 2px solid var(--ct-accent); outline-offset: -2px; }
+@media (pointer: coarse), (max-width: 640px) {
+  .console-thread button { min-height: 44px; }
+  .console-thread .ct-copy { min-width: 44px; }
+}
+@media (max-width: 640px) {
+  .console-thread .ct-list { padding: 18px 14px 20px; }
+  .console-thread .ct-message { grid-template-columns: minmax(0, 1fr); }
+  .console-thread :is(.ct-tool, .ct-time) { padding-left: 0; }
+  .console-thread .ct-living { left: 154px; }
+  .console-thread .ct-state { display: inline; margin-left: 8px; }
+  .console-thread .ct-message .ct-who .ct-copy { min-height: 44px; margin: -10px 0 -10px 4px; }
+  .console-thread .ct-toggle { width: 100%; margin-left: 0; padding: 0 8px; }
+}
+/* The page marks itself while it is hidden; nothing endless runs then. */
+@media (prefers-reduced-motion: no-preference) {
+  .console-thread .ct-icon::before { margin: 2px; border: 1.5px solid var(--ct-accent); border-right-color: transparent; background: none; }
+  .console-thread .ct-icon::before, .console-thread .ct-icon::after { transition: opacity var(--motion-base) var(--motion-ease); }
+  :root:not([data-away]) .console-thread .ct-lead .ct-active .ct-icon::before { animation: ct-turn 1s linear infinite; }
+  :root:not([data-away]) .console-thread .ct-lead.ct-streaming .ct-body::after { animation: ct-caret .5s ease-in-out infinite alternate; }
+  :root:not([data-away]) .console-thread .ct-working .ct-spin { animation: ct-turn 1s linear infinite; }
+  :root:not([data-away]) .console-thread .ct-working .ct-light { display: block; animation: ct-window 2s linear infinite; }
+  :root:not([data-away]) .console-thread .ct-working .ct-light b { animation: ct-unwindow 2s linear infinite; }
+  .console-thread .ct-toggle::after { transition: transform var(--motion-base) var(--motion-arrive); }
+  .console-thread .ct-text .ct-copy { transition: opacity var(--motion-fast) var(--motion-soft); }
+  .console-thread .ct-active::before { transition: opacity var(--motion-base) var(--motion-soft); animation: ct-grow 170ms var(--motion-arrive); transform-origin: top; }
+  .console-thread .ct-done::before { animation: ct-end 850ms var(--motion-soft); }
+  .console-thread .ct-done.ct-failed::before { background: var(--bad); }
+  .console-thread .ct-done.ct-ok::before { background: var(--ok); }
+  .console-thread .ct-done .ct-symbol { animation: ct-pop var(--motion-slow) var(--motion-arrive); }
+  .console-thread .ct-detail:not([hidden]) { animation: ct-open var(--motion-base) var(--motion-arrive); }
+  .console-thread .ct-jump:not([hidden]) { animation: ct-open var(--motion-base) var(--motion-arrive); }
+}
+@keyframes ct-window { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes ct-unwindow { from { transform: translateX(100%); } to { transform: translateX(-100%); } }
+@keyframes ct-grow { from { transform: scaleY(0); } }
+@keyframes ct-end { 0%, 50% { opacity: 1; } }
+@keyframes ct-pop { from { opacity: 0; transform: scale(.4); } }
+@keyframes ct-open { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes ct-turn { to { transform: rotate(1turn); } }
+@keyframes ct-caret { to { opacity: .25; } }
+
+/* The search stands in the corner while it is used. */
+.console-thread .ct-find:not([hidden]) {
+  position: fixed;
+  z-index: 4;
+  top: 10px;
+  right: calc(var(--tools-at, 0px) + 14px);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: calc(100% - 28px);
+  padding: 4px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel-2);
+  box-shadow: var(--float);
+  white-space: nowrap;
+  color: var(--ct-muted);
+  font: 12.5px/1.5 var(--sans);
+}
+#console-shell .console-thread .ct-query {
+  width: 190px;
+  min-height: 34px;
+  padding: 0 10px;
+  font: 12.5px var(--sans);
+  color: var(--ct-text);
+  background: var(--panel);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-md);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.console-thread .ct-query::-webkit-search-cancel-button { display: none; }
+#console-shell .console-thread .ct-query:focus { border-color: var(--accent); outline: 0; }
+#console-shell :is(.console-earlier > button, .ct-find button) { min-height: 34px; font: 12.5px var(--sans); }
+/* On a phone the search takes the width: its steps stand in a line of their own. */
+@media (max-width: 719px) {
+  #console-shell :is(.console-thread .ct-query, .console-earlier > button, .ct-find button) { min-height: 44px; }
+  .console-thread .ct-find:not([hidden]) { left: 14px; flex-wrap: wrap; justify-content: space-between; gap: 4px 0; }
+  .console-thread .ct-find > :not(.ct-query) { padding-inline: 6px; }
+  #console-shell .console-thread .ct-query { flex: 1 0 100%; font-size: 16px; }
+}
+.console-thread .ct-query::placeholder { color: var(--ct-muted); opacity: 1; }
+.console-thread .ct-query:placeholder-shown ~ .ct-count + .ct-nav,
+.console-thread .ct-query:placeholder-shown ~ .ct-count + .ct-nav + .ct-nav { display: none; }
+.console-thread .ct-count:not(:empty) { padding: 0 6px; font-variant-numeric: tabular-nums; }
+.console-thread :is(.ct-nav,.ct-copy,.ct-pinned) {
+  background: transparent;
+  color: var(--ct-muted);
+  border: 0;
+  padding: 0 10px;
+  font: 12.5px/1.3 var(--sans);
+}
+.console-thread :is(.ct-nav,.ct-copy):hover { color: var(--ct-text); }
+.console-thread .ct-who .ct-copy { min-height: 28px; margin-left: -10px; font-size: 12px; }
+@media (hover: hover) {
+  /* It comes with the pointer or the keyboard. */
+  .console-thread .ct-text .ct-copy { opacity: 0; }
+  .console-thread .ct-text:hover .ct-copy, .console-thread .ct-text .ct-copy:focus-visible { opacity: 1; }
+}
+.console-thread .ct-nav { min-width: 34px; }
+.console-thread .ct-nav:disabled { opacity: .55; cursor: default; }
+.console-thread .ct-pinned {
+  max-width: 200px;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--ct-text);
+}
+.console-thread .ct-match { outline: 2px solid var(--ct-accent); border-radius: 4px; }
+.console-thread .ct-symbol { flex: none; }
+.console-thread .ct-output:not(:empty) { display: block; margin-top: 4px; }
+.console-thread .ct-copied { color: var(--ct-accent); }
+@media (max-width: 640px) {
+}

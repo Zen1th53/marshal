@@ -1,0 +1,203 @@
+#console-shell .cs-dock { position:relative; min-width:0; }
+#console-shell .cs-line {
+  display:flex; align-items:stretch; overflow:hidden; white-space:nowrap;
+  background:var(--bg); font:12.5px var(--mono);
+  font-variant-numeric:tabular-nums;
+}
+#console-shell :is(.cs-line,.cs-editor) button {
+  min-width:44px; min-height:44px; padding:0; border:none; background:none;
+  color:var(--muted); font:inherit;
+}
+#console-shell .cs-line button {
+  display:flex; align-items:center; justify-content:center; flex:none; padding-inline:12px; gap:6px;
+}
+#console-shell .cs-item[data-id="mode"] { padding:0; gap:0; }
+#console-shell .cs-item[data-id="mode"] span { padding:0 12px; line-height:44px; }
+#console-shell .cs-active { color:var(--accent); box-shadow:inset 0 -2px var(--accent); }
+/* One line under both words slides to the mode in use. */
+#console-shell .cs-item[data-id="mode"] { position:relative; }
+#console-shell .cs-item[data-id="mode"]:not([data-compact="true"]):has(.cs-active)::after {
+  content:""; position:absolute; left:0; bottom:0; width:calc(4ch + 24px); height:2px;
+  background:var(--accent); transform-origin:0 50%; 
+}
+#console-shell .cs-item[data-id="mode"]:has(.cs-other + .cs-active)::after { transform:translateX(100%) scaleX(1.278); }
+#console-shell .cs-item[data-id="mode"]:not([data-compact="true"]) .cs-active { box-shadow:none; }
+@media (prefers-reduced-motion:no-preference) { #console-shell .cs-item[data-id="mode"]:not([data-compact="true"]):has(.cs-active)::after { transition:transform var(--motion-panel) var(--motion-arrive); } }
+#console-shell .cs-item[data-id="mode"] .cs-swap { display:none; color:var(--accent); padding:0 6px 0 0; }
+#console-shell [data-compact="true"] .cs-other { display:none; }
+#console-shell .cs-item[data-compact="true"] .cs-swap { display:inline; }
+
+/* Facts stand side by side with room between them: no arrows, no boxes. */
+#console-shell .cs-chip { display:inline-flex; align-items:center; gap:6px; color:var(--text); }
+#console-shell .cs-item[data-id="path"] .cs-chip { gap:0; color:var(--muted); }
+#console-shell .cs-leaf { color:var(--text); }
+#console-shell .cs-chevron { width:12px; height:12px; opacity:.7; flex:none; }
+#console-shell .cs-model { color:var(--muted); }
+#console-shell .cs-dirty, #console-shell .cs-workers.cs-full { color:var(--warn); }
+#console-shell .cs-added { color:var(--ok); }
+#console-shell .cs-removed { color:var(--bad); }
+#console-shell .cs-pull { color:var(--accent); }
+#console-shell .cs-ic { width:13px; height:13px; flex:none; }
+#console-shell .cs-br-ic, #console-shell .cs-acct-ic { color:var(--muted); }
+#console-shell .cs-thermo { width:10px; height:16px; color:var(--warn); }
+
+#console-shell .cs-sk { color:var(--muted); }
+#console-shell .cs-val { color:var(--text); }
+#console-shell .cs-viz { display:inline-flex; align-items:center; }
+#console-shell .cs-item.cs-ok .cs-val { color:var(--ok); }
+#console-shell .cs-item.cs-warn, #console-shell .cs-item.cs-warn .cs-val,
+#console-shell .cs-host-cpu.cs-warn .cs-val, #console-shell .cs-host-temp.cs-warn .cs-val { color:var(--warn); }
+#console-shell .cs-item.cs-bad, #console-shell .cs-item.cs-bad .cs-val,
+#console-shell .cs-host-cpu.cs-bad .cs-val { color:var(--bad); }
+
+#console-shell .cs-gauge {
+  display:inline-block; width:44px; height:3px; border-radius:2px;
+  background:color-mix(in oklab,var(--text) 18%,transparent); overflow:hidden;
+}
+#console-shell .cs-gauge i { display:block; height:100%; background:var(--accent); }
+#console-shell .cs-gauge.cs-warn i { background:var(--warn); }
+#console-shell .cs-gauge.cs-bad i { background:var(--bad); }
+
+#console-shell .cs-meter {
+  display:inline-block; width:36px; height:4px; border-radius:2px;
+  background:color-mix(in oklab,var(--text) 14%,transparent); overflow:hidden;
+}
+#console-shell .cs-meter i { display:block; height:100%; border-radius:2px; background:var(--text); }
+#console-shell .cs-meter.cs-warn i { background:var(--warn); }
+#console-shell .cs-meter.cs-bad i { background:var(--bad); }
+
+#console-shell .cs-ticks { display:inline-flex; align-items:center; gap:2px; }
+#console-shell .cs-ticks i { display:block; width:7px; height:10px; background:color-mix(in oklab,var(--text) 16%,transparent); }
+#console-shell .cs-tick span, #console-shell .cs-gauge i, #console-shell .cs-meter i { transform-origin:left; }
+#console-shell .cs-tick span { display:block; height:100%; background:var(--accent); }
+#console-shell .cs-ticks.cs-ok i span { background:var(--ok); }
+#console-shell .cs-ticks.cs-warn i span { background:var(--warn); }
+
+#console-shell .cs-host-cpu, #console-shell .cs-host-temp { display:inline-flex; align-items:center; gap:6px; }
+#console-shell .cs-host-cpu + .cs-host-temp { margin-left:6px; }
+#console-shell .cs-bars { display:inline-flex; align-items:flex-end; gap:1.5px; height:14px; }
+#console-shell .cs-bars i { display:block; width:2.5px; background:color-mix(in oklab,var(--text) 16%,transparent); }
+#console-shell .cs-bars i.cs-on { background:var(--text); }
+#console-shell .cs-bars.cs-warn i.cs-on { background:var(--warn); }
+#console-shell .cs-bars.cs-bad i.cs-on { background:var(--bad); }
+
+#console-shell .cs-line .cs-alternate { margin-left:auto; color:var(--accent); }
+#console-shell .cs-info {
+  position:absolute; bottom:100%; left:0; max-width:100%; padding:10px 14px;
+  background:var(--panel-2); border:1px solid var(--line); border-radius:var(--radius);
+  box-shadow:var(--shadow); font-size:14px; white-space:pre-line; pointer-events:none;
+}
+/* The words stand beside the message box, not on it. */
+@media (min-width:720px) { #console-shell .cs-info { max-width:max(228px,calc(50vw - 430px)); } }
+
+#console-shell .cs-editor {
+  --preview:#07090c;
+  width:min(720px,100%); max-width:none; height:100dvh; max-height:none; margin:0 0 0 auto;
+  border:0; border-left:1px solid var(--line); border-radius:var(--radius) 0 0 var(--radius);
+  padding:14px 20px 20px; background:var(--bg); color:var(--text);
+  overflow-y:auto; overscroll-behavior:contain;
+}
+/* What became of a choice stays in view, and nothing moves when it is said. */
+#console-shell .cs-editor .cs-save {
+  position:sticky; z-index:1; bottom:-20px; margin:16px -20px -20px; padding:10px 20px;
+  background:var(--bg); border-top:1px solid var(--line); min-height:64px; box-sizing:border-box; flex-wrap:nowrap;
+}
+#console-shell .cs-editor .cs-save [role="status"] { flex:1 1 0; color:var(--muted); font:14px/1.4 var(--sans); }
+/* The picture of a closed editor, where the editor stood. */
+#console-shell .cs-ghost { display:block; position:fixed; inset:0 0 0 auto; z-index:30; }
+[data-theme="light"] #console-shell .cs-editor { --preview:var(--panel); }
+#console-shell .cs-editor::backdrop { background:rgb(0 0 0 / 38%); }
+#console-shell .cs-header { display:flex; justify-content:space-between; gap:12px; align-items:start; }
+#console-shell .cs-header h2 { margin:8px 0 6px; font:600 21px/1.15 var(--sans); letter-spacing:-.02em; }
+#console-shell .cs-header p { margin:0; max-width:62ch; text-wrap:pretty; color:var(--muted); font:14px/1.5 var(--sans); }
+#console-shell .cs-editor .cs-close { font-size:22px; }
+#console-shell .cs-cards { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-top:16px; }
+#console-shell .cs-editor .cs-card {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:9px; padding:11px 12px 12px;
+  text-align:left; border-radius:var(--radius); border:1px solid var(--control-edge); color:var(--text);
+}
+#console-shell .cs-card[aria-pressed="true"] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+#console-shell .cs-card:focus-visible { outline-offset:2px; }
+#console-shell .cs-editor .cs-name { display:flex; align-items:center; gap:10px; font-weight:500; font-size:14px; min-height:20px; }
+#console-shell .cs-editor small { font:11.5px var(--mono); color:var(--muted); }
+#console-shell .cs-check { margin-left:auto; color:var(--accent); }
+#console-shell .cs-preview {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 22px; min-height:20px; padding:9px 11px; border-radius:var(--radius-sm);
+  border:1px solid color-mix(in oklab,var(--line) 60%,transparent); background:var(--preview);
+  color:var(--muted); font:12px/1.6 var(--mono); font-variant-numeric:tabular-nums;
+}
+#console-shell .cs-preview .cs-item { display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%; overflow-wrap:anywhere; }
+#console-shell .cs-preview .cs-item[data-id="mode"] { gap:14px; }
+#console-shell .cs-preview .cs-item[data-id="mode"] span { padding:0; min-width:0; line-height:inherit; }
+#console-shell .cs-preview .cs-item[data-id="mode"] :is(.cs-active,.cs-other) { box-shadow:none; }
+#console-shell .cs-preview .cs-item[data-id="mode"]::after, #console-shell .cs-preview :is(.cs-chevron,.cs-swap) { display:none; }
+#console-shell .cs-editor h3 { display:flex; align-items:baseline; gap:10px; margin:22px 0 8px; font:600 14px/1.55 var(--sans); }
+#console-shell .cs-editor h3 small { color:var(--accent); }
+#console-shell .cs-editor ol {
+  margin:10px 0 0; padding:0; border:1px solid var(--line); border-radius:var(--radius);
+  overflow:hidden; background:var(--panel);
+}
+#console-shell .cs-editor li { display:flex; cursor:grab; }
+#console-shell .cs-editor li + li { border-top:1px solid var(--line); }
+#console-shell .cs-editor .cs-toggle {
+  display:flex; align-items:center; gap:8px; flex:1; padding-inline:12px; text-align:left; font:13.5px var(--sans);
+}
+#console-shell .cs-toggle > i { order:-1; margin:0 4px 0 0; }
+#console-shell .cs-editor .cs-toggle[aria-checked="true"] { color:var(--text); }
+#console-shell .cs-editor .cs-arrow { border-left:1px solid var(--line); border-radius:0; font:14px var(--mono); }
+#console-shell .cs-arrow:disabled { opacity:.3; cursor:default; }
+#console-shell :is(.cs-editor,.cs-line) button:hover:not(:disabled):not(.cs-warn):not(.cs-bad) { color:var(--text); }
+#console-shell .cs-editor .cs-card:hover:not([aria-pressed="true"]) { border-color:var(--text); }
+
+/* A narrow line gives up the bars, never the number or its label. */
+#console-shell .cs-line[data-bars="false"] .cs-viz { display:none; }
+#console-shell .cs-line[data-more="false"] .cs-more { display:none; }
+#console-shell .cs-line[data-workers="false"] .cs-workers { display:none; }
+#console-shell .cs-line[data-phone="true"] button:not([data-id="mode"]) { padding-inline:8px; }
+#console-shell .cs-line[data-phone="true"] .cs-chevron,
+#console-shell .cs-line[data-phone="true"] .cs-other,
+#console-shell .cs-line[data-phone="true"] .cs-provider + .cs-model { display:none; }
+#console-shell .cs-line[data-phone="true"] .cs-item[data-id="mode"] .cs-swap { display:inline; }
+
+@media (max-width:640px) {
+  #console-shell .cs-editor { padding:10px 14px 16px; }
+  #console-shell .cs-editor .cs-save { bottom:-16px; margin:14px -14px -16px; padding-inline:14px; }
+}
+@keyframes cs-value-in { from { opacity:0; } }
+@keyframes cs-value-out { to { opacity:0; } }
+@keyframes cs-flash { from { opacity:1; } to { opacity:0; } }
+@media (prefers-reduced-motion:no-preference) {
+  #console-shell .cs-change { position:relative; overflow:hidden; }
+  #console-shell .cs-change::before {
+    content:attr(data-before); position:absolute; inset:0; pointer-events:none;
+    animation:cs-value-out calc(var(--motion-base) - 20ms) var(--motion-ease) forwards;
+  }
+  #console-shell .cs-change > span { display:block; animation:cs-value-in calc(var(--motion-base) - 20ms) var(--motion-ease); }
+  #console-shell .cs-item[data-crossed] .cs-change::after {
+    content:""; position:absolute; inset:auto 0 0; height:2px; background:var(--accent);
+    animation:cs-flash var(--motion-fast) var(--motion-ease) forwards;
+  }
+  #console-shell .cs-editor[open] { animation:cs-enter var(--motion-panel) var(--motion-ease); }
+  #console-shell .cs-card:active { transform:scale(.985); }
+}
+@keyframes cs-enter { from { transform:translateX(100%); } }
+
+#console-shell .cs-line .cs-item[data-narrow="true"] span { padding-inline:4px; }
+#console-shell .cs-line[data-phone="true"] .cs-item[data-id="mode"][data-narrow="true"] .cs-swap { display:none; }
+
+/* What is left says itself. In the suggested arrangement one limit is enough. */
+#console-shell .cs-item[data-id="limits"] > .cs-sk, #console-shell .cs-item:has(> .cs-left) > :not(.cs-left) { display:none; }
+#console-shell .cs-left { display:inline-flex; align-items:center; gap:7px; }
+#console-shell .cs-left b { font-weight:500; color:var(--text); white-space:pre; }
+/* On a phone the figure stays and its line goes. */
+#console-shell .cs-line[data-more="false"] .cs-left { gap:5px; }
+#console-shell .cs-line[data-more="false"] .cs-left .cs-meter { display:none; }
+#console-shell .cs-line[data-more="false"] .cs-item[data-id="limits"]:has(> .cs-left) { padding-inline:4px; }
+/* Auto is not open yet. */
+#console-shell .cs-item[data-locked] .cs-other { display:inline-flex; align-items:center; gap:6px; opacity:.75; }
+#console-shell .cs-line[data-quiet="true"] .cs-alternate { display:none; }
+#console-shell .cs-item[data-id="mode"][data-locked]:not([data-compact="true"]) .cs-active { min-width:70px; box-sizing:border-box; text-align:center; box-shadow:inset 0 -2px var(--accent); }
+#console-shell .cs-item[data-locked]::after { display:none; }
+#console-shell .cs-item[data-locked] .cs-swap { display:none; }
+#console-shell .cs-lock { width:11px; height:11px; }
+#console-shell .cs-soon { padding:1px 5px; border:1px solid var(--line); border-radius:var(--radius-sm); font:10.5px/1.4 var(--sans); }

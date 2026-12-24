@@ -1,0 +1,355 @@
+// The Console's sections, in the form the owner chose: a sheet that opens from
+// the M, or a rail of icons that is always in sight. On a phone it is the
+// sheet. The shell owns the routes; this file only draws where the owner is
+// and asks for another place:
+//
+//   mountConsoleNav(root, {open, sheet, tools, menu}) -> {update, layout, close, focus, dispose}
+//   open(id)                    asks the shell for a section
+//   sheet()                     the sheet, else the rail; layout() after a change
+//   tools                       [{id, name, ready(), run()}], what belongs to the conversation
+//   menu                        an element with the page's own switches: last in the sheet,
+//                               and what the M of the rail opens, together with the tools
+//   update(frame, {current, offline})
+const paths = {
+  chat: "M4 5.5h16v10.5H11l-4.5 4v-4H4z",
+  tasks: "M4 6.5l1.5 1.5L8 5M11 6.5h9M4 12.5L5.5 14 8 11M11 12.5h9M4 18.5L5.5 20 8 17M11 18.5h9",
+  reviews: "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
+  architecture: "M9 4h6v5H9zM3.5 15.5h6v5h-6zM14.5 15.5h6v5h-6zM12 9v3.2M6.5 15.5v-3.3h11v3.3",
+  memory: "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3",
+  team: "M12 4.5a3 3 0 100 6 3 3 0 000-6zM5.5 19.5c0-3.3 2.9-5.5 6.5-5.5s6.5 2.2 6.5 5.5M5.2 8.5a2 2 0 100 .01M18.8 8.5a2 2 0 100 .01",
+  limits: "M4 17a8.5 8.5 0 1116 0M12 16l4-5.5",
+  activity: "M3 12.5h4l3-7.5 4 14 3-6.5h4",
+  logs: "M4 5h16v14H4zM7.5 9.5l2.5 2.5-2.5 2.5M12.5 14.5h4",
+  host: "M7 7h10v10H7zM10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5",
+  settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z",
+  report: "M5.5 21V4M5.5 5h11l-2 3.8 2 3.7h-11",
+  conversations: "M3.5 5h12v8.5H8L4.800 16.300v-2.800H3.500zM18.500 9h2v8.500h-1.300V20l-2.700-2.500H10",
+  find: "M10.500 4.500a6 6 0 100 12 6 6 0 000-12zM15 15l4.500 4.500"
+};
+
+// The order on the page is the order in which a new section arrives: from
+// below when it stands lower in the rail, from above when it stands higher.
+export const sections = [
+  {id: "chat", name: "Conversation", says: "Talk with Marshal and answer what waits."},
+  {id: "tasks", name: "Tasks", group: "Work", says: "What is being built, by whom, and what is finished."},
+  {id: "reviews", name: "Reviews", group: "Work", says: "What the reviewers found in every hand-in."},
+  {id: "architecture", name: "Architecture", group: "Work", says: "The map of this project and what is about to change in it."},
+  {id: "memory", name: "Memory", group: "Work", says: "What Marshal remembers about this project."},
+  {id: "team", name: "Team", group: "Marshal", says: "Who works for you, and what each one is ready for."},
+  {id: "limits", name: "Limits", group: "Marshal", says: "How much each provider has left, and when it starts again."},
+  {id: "activity", name: "Activity", group: "Marshal", says: "Everything that happened, newest first."},
+  {id: "logs", name: "Logs", group: "Marshal", says: "The lines behind it, as they come."},
+  {id: "host", name: "This computer", group: "Marshal", says: "Processor, memory, disk, temperature and the version of Marshal."},
+  {id: "settings", name: "Settings", group: "end", says: "How Marshal works for you."},
+  {id: "report", name: "Report a problem", group: "end", says: "Tell us what went wrong. You see every word before it goes."}
+];
+
+function make(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+export function sectionIcon(id) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", paths[id]);
+  svg.append(path);
+  return svg;
+}
+
+// What stands beside a name. Only what the frame says: a count, or a mark that
+// something there waits for the owner.
+export function marks(frame) {
+  const out = {}, f = frame || {};
+  const waits = f.console?.attention && !f.console.quietResult;
+  if (waits) {
+    const more = f.console.attention.remaining;
+    out.chat = {needs: true, text: more > 0 ? String(more + 1) : "", words: more > 0 ? more + 1 + " wait for you" : "waits for you"};
+  }
+  if (f.plan?.total) out.tasks = {text: f.plan.done + "/" + f.plan.total, words: f.plan.done + " of " + f.plan.total + " done"};
+  const reviewing = (f.tasks || []).filter(t => t.state === "review" || t.reviewWait).length;
+  if (reviewing) out.reviews = {text: String(reviewing), words: reviewing + " in review"};
+  if (f.nowLine?.architecturePending || f.nowLine?.fromYouArchitecture) out.architecture = {needs: true, words: "waits for you"};
+  const team = (f.ready?.checks || []).some(c => c.mark !== "ok" && c.tag === "action");
+  if (team) out.team = {needs: true, words: "needs your attention"};
+  const busy = f.lanes?.items?.length;
+  if (!team && busy) out.team = {text: String(busy), words: busy + (busy === 1 ? " worker busy" : " workers busy")};
+  const low = (f.workers || []).filter(w => w.installed && w.leftPct >= 0 && w.leftPct <= 15);
+  if (low.length) out.limits = {warn: true, text: Math.min(...low.map(w => w.leftPct)) + "%", words: "one provider has little left"};
+  if (f.system?.updateAvailable) out.host = {text: f.system.updateAvailable.replace(/^v/, ""), words: "a newer Marshal is available"};
+  if (f.system?.mcpFailed) out.host = {warn: true, words: "a connection failed"};
+  if (f.system?.thermalGuard || f.system?.lowDisk) out.host = {warn: true, words: f.system.lowDisk ? "little disk space left" : "the host is warm"};
+  return out;
+}
+
+export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const shell = root.parentElement;
+  const items = new Map(), acts = [], all = [];
+  let current = "", offline = false, shown = "";
+
+  const opener = make("button", "cn-opener");
+  opener.type = "button";
+  opener.setAttribute("aria-expanded", "false");
+  opener.setAttribute("aria-controls", "console-sections");
+  opener.dataset.hint = "none";
+  const openerIcon = make("span", "cn-icon"), openerName = make("span", "cn-name"), openerDot = make("span", "cn-dot");
+  openerDot.hidden = true;
+  openerIcon.append(make("i", "cn-logo"));
+  opener.append(openerIcon, openerName, openerDot);
+
+  const shade = make("div", "cn-shade");
+  const body = make("div", "cn-body");
+  body.id = "console-sections";
+  const list = make("div", "cn-list");
+  const glow = make("span", "cn-glow"), bar = make("span", "cn-bar");
+  glow.setAttribute("aria-hidden", "true");
+  bar.setAttribute("aria-hidden", "true");
+  list.append(glow, bar);
+  body.append(list);
+  root.replaceChildren(opener, shade, body);
+
+  if (menu) {
+    body.append(menu);
+    menu.hidden = false;
+    // A dialog or a card takes over: the sheet goes first, and the focus has
+    // a place to come back to. A switch leaves it open.
+    menu.addEventListener("click", event => {
+      const button = event.target.closest("button");
+      if (button && button.getAttribute("role") !== "switch") close(true);
+    }, true);
+  }
+
+  let group, box = list;
+  for (const section of sections) {
+    if (section.group !== group) {
+      group = section.group;
+      box = make("div", "cn-group" + (group === "end" ? " cn-end" : ""));
+      box.setAttribute("role", "group");
+      box.setAttribute("aria-label", group === "end" ? "Settings and help" : group);
+      if (group !== "end") {
+        const label = make("p", "cn-label", group);
+        label.setAttribute("aria-hidden", "true");
+        box.append(label);
+      }
+      list.append(box);
+    }
+    const item = make("button", "cn-item");
+    item.type = "button";
+    item.dataset.section = section.id;
+    const icon = make("span", "cn-icon");
+    icon.append(sectionIcon(section.id));
+    const note = make("span", "cn-note");
+    item.append(icon, make("span", "cn-name", section.name), note);
+    item.onclick = () => {
+      if (item.getAttribute("aria-disabled") === "true") return;
+      close(false);
+      open(section.id);
+    };
+    items.set(section.id, {item, note, section});
+    all.push(item);
+    box.append(item);
+    if (section.id === "chat") for (const tool of tools) {
+      const act = make("button", "cn-item cn-act");
+      act.type = "button";
+      act.dataset.tool = tool.id;
+      const icon = make("span", "cn-icon");
+      icon.append(sectionIcon(tool.id));
+      act.append(icon, make("span", "cn-name", tool.name));
+      act.onclick = () => {
+        close(true);
+        tool.run();
+      };
+      acts.push({act, tool});
+      all.push(act);
+      box.append(act);
+    }
+  }
+
+  function layout() {
+    const mode = sheet() ? "sheet" : "rail";
+    if (root.dataset.mode === mode) return;
+    root.dataset.mode = shell.dataset.sections = mode;
+    close(false);
+    // The rail holds the sections alone, so that nothing moves in it. What
+    // comes and goes with the conversation stands behind its M.
+    if (mode === "rail") menu?.prepend(...acts.map(x => x.act));
+    else items.get("chat").item.after(...acts.map(x => x.act));
+    for (const {item} of items.values()) {
+      if (mode === "rail") delete item.dataset.hint; else item.dataset.hint = "none";
+    }
+    opener.setAttribute("aria-controls", mode === "rail" && menu ? menu.id : body.id);
+    rove(items.get(current)?.item || items.get("chat").item);
+    name();
+    for (const light of [glow, bar]) light.getAnimations?.().forEach(a => a.cancel());
+    place(true);
+  }
+
+  // The mark is one light that travels. Its edge leads and the rest follows,
+  // so the eye sees where it came from.
+  let at = null;
+  function place(still) {
+    const entry = items.get(current);
+    glow.hidden = bar.hidden = !entry;
+    if (!entry || !entry.item.offsetHeight) return;
+    const node = entry.item, to = {x: node.offsetLeft, y: node.offsetTop, w: node.offsetWidth, h: node.offsetHeight};
+    const from = at;
+    at = to;
+    Object.assign(glow.style, {width: to.w + "px", height: to.h + "px", transform: `translate(${to.x}px,${to.y}px)`});
+    const inset = 9, tall = to.h - 2 * inset;
+    Object.assign(bar.style, {height: tall + "px", transform: `translate(${to.x}px,${to.y + inset}px)`});
+    if (still || !from || calm.matches || !glow.animate || (from.x === to.x && from.y === to.y)) return;
+    const curve = "cubic-bezier(.16,1,.3,1)";
+    glow.animate([{transform: `translate(${from.x}px,${from.y}px)`}, {transform: glow.style.transform}], {duration: 320, easing: curve});
+    if (from.x !== to.x) return;
+    const top = Math.min(from.y, to.y) + inset, span = Math.abs(from.y - to.y) + tall;
+    bar.animate([
+      {transform: `translate(${to.x}px,${from.y + inset}px) scaleY(1)`, easing: "cubic-bezier(.4,0,.7,.4)"},
+      {transform: `translate(${to.x}px,${top}px) scaleY(${span / tall})`, offset: .34, easing: curve},
+      {transform: `translate(${to.x}px,${to.y + inset}px) scaleY(1)`}
+    ], {duration: 420});
+  }
+
+  // ---- the sheet
+  function isOpen() { return root.dataset.open === "true"; }
+  function close(focus) {
+    if (!isOpen()) return;
+    root.dataset.open = "false";
+    opener.setAttribute("aria-expanded", "false");
+    if (focus) opener.focus();
+  }
+  opener.onclick = () => {
+    if (isOpen()) { close(true); return; }
+    for (const {act, tool} of acts) act.hidden = !tool.ready();
+    root.dataset.open = "true";
+    opener.setAttribute("aria-expanded", "true");
+    if (rail()) return void [...menu.querySelectorAll("button")].find(x => x.checkVisibility?.() ?? !x.hidden)?.focus({preventScroll: true});
+    place(true);
+    (items.get(current) || items.get("chat")).item.focus({preventScroll: true});
+  };
+  shade.onclick = () => close(true);
+  function outside(event) { if (isOpen() && !root.contains(event.target)) close(false); }
+  document.addEventListener("pointerdown", outside);
+  root.addEventListener("keydown", event => {
+    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === "Escape" && isOpen()) {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+      return;
+    }
+    const stops = all.filter(x => !x.hidden && !(rail() && x.dataset.tool)), index = stops.indexOf(event.target);
+    if (index < 0) return;
+    const step = {ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1}[event.key];
+    const next = event.key === "Home" ? 0 : event.key === "End" ? stops.length - 1 : step && index + step;
+    if (next === undefined || !stops[next]) return;
+    event.preventDefault();
+    stops[next].focus();
+  });
+  // Tab enters the rail once, at the place the owner is in or was last.
+  root.addEventListener("focusin", event => {
+    if (event.target.classList.contains("cn-item") && !(rail() && event.target.dataset.tool)) rove(event.target);
+  });
+  function rove(stop) {
+    for (const item of all) item.tabIndex = item === stop || rail() && item.dataset.tool ? 0 : -1;
+  }
+  const rail = () => root.dataset.mode === "rail";
+  function name() {
+    opener.setAttribute("aria-label", rail() ? "More of this page" :
+      "Sections, now " + (items.get(current)?.section.name || "none") + (openerDot.hidden ? "" : ", something waits for you"));
+  }
+
+  function update(frame, view) {
+    const moved = view.current !== current;
+    offline = !!view.offline;
+    if (moved) {
+      items.get(current)?.item.removeAttribute("aria-current");
+      current = view.current;
+      const entry = items.get(current);
+      entry?.item.setAttribute("aria-current", "page");
+      shell.dataset.section = current;
+      if (entry) {
+        openerName.textContent = entry.section.name;
+        if (!root.contains(document.activeElement)) rove(entry.item);
+      }
+      place(false);
+    }
+    for (const {act, tool} of acts) act.hidden = !tool.ready();
+    const say = marks(frame), key = JSON.stringify([say, offline, current]);
+    if (key === shown) return;
+    shown = key;
+    for (const [id, {item, note, section}] of items) {
+      const mark = say[id];
+      note.textContent = mark?.text || "";
+      note.className = "cn-note" + (mark?.needs ? " cn-needs" : mark?.warn ? " cn-warn" : "") + (mark && !mark.text ? " cn-point" : "");
+      item.setAttribute("aria-label", section.name + (mark ? ", " + mark.words : ""));
+      const shut = offline && id !== "chat" && id !== current;
+      if (shut) item.setAttribute("aria-disabled", "true"); else item.removeAttribute("aria-disabled");
+    }
+    openerDot.hidden = !Object.entries(say).some(([id, mark]) => mark.needs && id !== current);
+    name();
+  }
+
+  const watch = new ResizeObserver(() => { layout(); place(true); });
+  watch.observe(shell);
+  watch.observe(list);
+  root.hidden = false;
+  layout();
+  return {
+    update, layout, close,
+    focus() { (root.dataset.mode === "sheet" ? opener : items.get(current)?.item)?.focus(); },
+    dispose() {
+      watch.disconnect();
+      document.removeEventListener("pointerdown", outside);
+      if (menu) {
+        menu.hidden = true;
+        shell.append(menu);
+      }
+      root.replaceChildren();
+      root.hidden = true;
+      delete shell.dataset.sections;
+      delete shell.dataset.section;
+    }
+  };
+}
+
+// arrive moves a section in: a short way from the side of the rail it stands on.
+export function arrive(panes, from, to) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const place = id => sections.findIndex(s => s.id === id);
+  const way = place(to) > place(from) ? 14 : -14;
+  for (const pane of panes) {
+    if (pane.hidden || !pane.animate) continue;
+    pane.animate([{opacity: 0, transform: `translateY(${way}px)`}, {opacity: 1, transform: "none"}],
+      {duration: 300, easing: "cubic-bezier(.16,1,.3,1)"});
+  }
+}
+
+// A section on its way: what it will hold, and one light that passes until it
+// is there. When it cannot come, the owner can ask again.
+export function arriving(slot, id, again) {
+  const section = sections.find(s => s.id === id);
+  const box = make("div", "cn-arriving");
+  const mark = make("span", "cn-arriving-mark");
+  mark.append(sectionIcon(id));
+  const title = make("h1", "", section.name);
+  title.tabIndex = -1;
+  const says = make("p", "cn-arriving-says", section.says);
+  const state = make("p", "cn-arriving-state");
+  state.setAttribute("role", "status");
+  box.append(mark, title, says, state);
+  slot.replaceChildren(box);
+  return {
+    missing() {
+      box.dataset.missing = "true";
+      state.textContent = "This part is not here yet.";
+      const retry = make("button", "", "Try again");
+      retry.type = "button";
+      retry.onclick = again;
+      box.append(retry);
+    }
+  };
+}

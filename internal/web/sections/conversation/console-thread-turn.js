@@ -1,0 +1,145 @@
+// The input is the Board's masked thread, including any earlier pages.
+// Keep disclosure and copy feedback with the keyed row across frame updates.
+// Every time in a turn is the host's. hostNow() is the host's clock, which this
+// device's own can differ from.
+function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
+  "use strict";
+  hostNow ||= () => Date.now();
+
+  const valid = n => Number.isSafeInteger(n) && n >= 0;
+  const pad = n => String(n).padStart(2, "0");
+
+  function elapsed(ms) {
+    if (ms < 1000) return ms + " ms";
+    if (ms < 10000) return +(ms / 1000).toFixed(1) + " s";
+    const s = Math.floor(ms / 1000);
+    return s < 60 ? s + " s" : Math.floor(s / 60) + "m " + pad(s % 60) + "s";
+  }
+
+  // Only a reply that is still being written has a line under it: its clock.
+  function footer(turn, local, gap) {
+    if (gap || turn.finishedAt || !["running", "streaming"].includes(turn.state)) return null;
+    const start = Date.parse(turn.startedAt);
+    const at = Number.isFinite(start) ? start + Date.now() - hostNow() : local?.at;
+    return Number.isFinite(at) && at <= Date.now() + 1000 ? {at, state: "Running"} : null;
+  }
+
+  function summary(b) {
+    const detail = b.kind === "tool_group" ? b.text || b.detail || "" : b.detail || b.text || "";
+    if (b.kind === "tool_group") {
+      if (/^explored\b/i.test(detail)) return detail;
+      return "Explored" + (detail ? ": " + detail : valid(b.count) ? " · " + b.count + " calls" : "");
+    }
+    if (b.kind !== "note") return detail;
+    const title = {model: "Model changed", warning: "Warning", retry: "Retrying", compacted: "Context compacted"}[b.note];
+    const words = !title || !detail || detail.startsWith(title) || detail.startsWith("Codex ") ?
+      detail || title || "" : title + " · " + detail;
+    return b.count > 1 ? words + " ×" + b.count : words;
+  }
+
+  function note() {
+    const row = node("li", "ct-time ct-note");
+    return {row, text: () => row.textContent, render(text) { label(row, text); }};
+  }
+
+  function copyButton(title, content) {
+    const button = node("button", "ct-copy", title);
+    button.type = "button";
+    const result = node("span", "ct-copied");
+    result.setAttribute("role", "status");
+    let timer;
+    button.addEventListener("click", async () => {
+      const {text, count} = content();
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        label(result, count ? "Copied " + count + " loaded turn" + (count === 1 ? "" : "s") : "Copied");
+      } catch {
+        label(result, "Could not copy");
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => label(result, ""), 3500);
+    });
+    return {button, result};
+  }
+
+  function transcript(turns) {
+    const lines = [];
+    for (const turn of turns) {
+      if (turn.prompt) lines.push("You: " + turn.prompt);
+      for (const b of turn.blocks || []) {
+        if (b.kind === "text" && b.text) lines.push("Marshal: " + b.text);
+        else if (["note", "tool_group", "tool_use"].includes(b.kind)) lines.push(summary(b));
+      }
+      if (turn.cut) lines.push(turn.cut, ...(turn.advice ? [turn.advice] : []));
+      if (turn.after) lines.push(turn.after);
+    }
+    return {text: lines.join("\n\n"), count: turns.length};
+  }
+
+  function outcome(state) {
+    // Keep specific explanations such as a mode change or the owner's Stop intact.
+    if (state.startsWith("Cut off") || state === "Stopped by you" || state === "Refused") return {word: state};
+    return globalThis.consoleMarks?.of?.(state) || {word: state};
+  }
+
+  function message(who, kind, text) {
+    if (kind === "prompt") return () => {};
+    const {button, result} = copyButton("Copy", () => ({text: text()}));
+    button.setAttribute("aria-label", "Copy reply");
+    who.append(button, result);
+    return () => { button.hidden = !text(); };
+  }
+
+  function tool(icon, detail, status) {
+    const output = node("div", "ct-output");
+    detail.append(output);
+    let current, requested = false, failed = false;
+    async function load() {
+      if (requested || detail.hidden || !current?.hasOutput) return;
+      requested = true;
+      label(output, "Loading output…");
+      try {
+        const {text, cut} = await readOutput(current.id, current.earlierTurn);
+        if (typeof text !== "string") throw new Error();
+        label(output, (cut || current.outputCut ? "Earlier output omitted.\n" : "") + text);
+      } catch {
+        label(output, "Output unavailable. Reopen to try again.");
+        failed = true;
+      }
+      resize();
+    }
+    function toggle() {
+      if (failed) requested = failed = false;
+      load();
+    }
+    function render(block, state) {
+      current = block;
+      const item = outcome(state);
+      icon.className = item.glyph ? "ct-symbol" : "ct-icon";
+      label(icon, item.glyph || "");
+      const start = Date.parse(block.at);
+      const live = state === "Running" && !valid(block.tookMs) && Number.isFinite(start);
+      function update() {
+        const ms = live ? hostNow() - start : block.tookMs;
+        label(status, [item.word, valid(ms) ? elapsed(ms) : ""].filter(Boolean).join(" · "));
+      }
+      update();
+      load();
+      return live ? update : null;
+    }
+    return {toggle, render};
+  }
+
+  return {footer, summary, note, message, tool, copyButton, transcript, outcome};
+}
+
+// The Board reader supplies the session header. Keep opaque row keys intact.
+async function readConsoleToolOutput(evGet, conversation, block, turn) {
+  if (!conversation || !block) throw new Error("Missing output key");
+  const query = new URLSearchParams({conversation, block});
+  if (turn) query.set("turn", turn);
+  const {ok, d} = await evGet("/api/conversation/output?" + query);
+  if (!ok || d?.status === "refused" || typeof d?.text !== "string") throw new Error("Output unavailable");
+  return d;
+}

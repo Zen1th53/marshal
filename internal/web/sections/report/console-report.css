@@ -1,0 +1,39 @@
+@import url("console-places.css");
+/* Report a problem: a form, then the letter that would be sent, then its answer. */
+#console-shell .rp-form { display:grid; gap:18px; margin-top:26px; }
+#console-shell .rp-field { display:grid; gap:6px; }
+#console-shell .rp-field > span { font-weight:500; font-size:14px; }
+#console-shell .rp-root small { display:block; color:var(--muted); font:13px/1.5 var(--sans); }
+#console-shell .rp-root .cv-switch b { font-weight:500; font-size:14px; }
+#console-shell .rp-acts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+#console-shell .rp-note { color:var(--warn); font-size:14px; }
+#console-shell .rp-own .rp-note { color:var(--muted); }
+#console-shell .rp-note:empty { display:none; }
+#console-shell .cv .rp-about { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; padding:8px 0 8px 14px; border-left:2px solid var(--accent); font-size:14px; }
+#console-shell .rp-look, #console-shell .rp-done { display:grid; gap:12px; margin-top:28px; }
+#console-shell .cv :is(.rp-look,.rp-done) h2 { color:var(--text); font:600 19px/1.4 var(--sans); letter-spacing:-.02em; text-transform:none; }
+#console-shell .cv :is(.rp-look,.rp-done) h2:focus { outline:none; }
+#console-shell :is(.rp-removed,.rp-done p) { color:var(--muted); }
+#console-shell .rp-root pre { margin:0; padding:14px 16px; max-height:420px; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-md); font:12.5px/1.7 var(--mono); white-space:pre-wrap; }
+#console-shell .rp-done { position:relative; justify-items:start; padding-left:18px; border-left:2px solid var(--ok); }
+#console-shell .rp-done[data-tone="warn"] { border-color:var(--warn); }
+#console-shell .rp-done[data-tone="bad"] { border-color:var(--bad); }
+#console-shell .rp-own { display:grid; gap:14px; padding-top:16px; }
+#console-shell .cv .rp-facts { display:grid; grid-template-columns:180px minmax(0,1fr); gap:4px 18px; color:var(--muted); font:12px/1.8 var(--mono); }
+#console-shell .cv .rp-facts dd { color:var(--text); }
+#console-shell .rp-check { padding-left:14px; border-left:2px solid var(--warn); font-size:14px; }
+#console-shell .rp-check li { color:var(--muted); font:12px/1.8 var(--mono); }
+#console-shell .rp-past { display:flex; align-items:baseline; gap:12px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
+#console-shell .rp-past i { flex:none; width:7px; height:7px; border-radius:var(--radius-round); background:var(--muted); }
+#console-shell .rp-past[data-tone="ok"] i { background:var(--ok); }
+#console-shell .rp-past[data-tone="warn"] i { background:var(--warn); }
+#console-shell .rp-past[data-tone="bad"] i { background:var(--bad); }
+#console-shell .rp-past span { flex:1; }
+#console-shell .rp-past time { color:var(--muted); font:12px/1.6 var(--mono); }
+#console-shell .rp-ask { display:flex; flex-wrap:wrap; align-items:center; gap:10px 20px; padding:14px 0; border-bottom:1px solid var(--line); }
+#console-shell .rp-ask > div:first-child { flex:1 1 280px; }
+#console-shell .rp-ask b { font-weight:500; font-size:14px; }
+#console-shell .cv .rp-ask button[aria-pressed="true"] { color:var(--text); background:var(--hover); border-color:var(--control-edge); }
+#console-shell .cv .rp-missed { margin:28px 0 0; padding:2px 0 2px 16px; border-left:2px solid var(--warn); font-size:14px; }
+@media (max-width:719px) { #console-shell .cv .rp-facts { grid-template-columns:minmax(0,1fr); } #console-shell .rp-past { flex-wrap:wrap; } }
+@media (prefers-reduced-motion:no-preference) { 
