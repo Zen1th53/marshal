@@ -151,6 +151,8 @@ func (c *Chat) carryOut(part string, q request) reply {
 		return failure(c.needs.Pin(c.keptID(q.Target), q.Value == "on"))
 	case "conversation elsewhere":
 		return c.elsewhere()
+	case "conversation take-up":
+		return c.takeUp(q.Target)
 	case "conversation copy":
 		return c.copy(q.Target, q.Turn)
 	case "conversation delete":

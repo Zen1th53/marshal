@@ -47,6 +47,8 @@ type job struct {
 	askedAt  time.Time // when question came
 	settled  string    // the ID of the question that was answered last
 	refused  []string  // the steps that were under way then
+	review   *Review   // what it found, when that was told
+	why      string    // why it was stopped, when the user did not do it
 }
 
 // take adds one event. The page's mu is held.
@@ -98,7 +100,13 @@ func (j *job) take(e Event, card string) {
 	case Helpers:
 		j.helpers = e.Steps
 	case Finished:
+		j.review = e.Review
 		if e.Stopped {
+			if e.EndedByMarshal {
+				if j.why = strings.TrimSpace(e.Text); j.why == "" {
+					j.why = "Marshal was closed before it was done."
+				}
+			}
 			j.end("stopped")
 		} else {
 			j.end("done")
@@ -112,7 +120,12 @@ func (j *job) take(e Event, card string) {
 	}
 }
 
-func (j *job) ask(q Question, card string) { j.question, j.card, j.askedAt = &q, card, time.Now() }
+func (j *job) ask(q Question, card string) {
+	j.question, j.card, j.askedAt = &q, card, time.Now()
+	if q.At.IsZero() {
+		q.At = j.askedAt
+	}
+}
 
 func (a Activity) key() string {
 	if a.ID != "" {
@@ -203,8 +216,14 @@ func (j *job) draw() map[string]any {
 	if !j.ended.IsZero() {
 		out["ended"] = j.ended
 	}
+	if j.why != "" {
+		out["why"] = j.why
+	}
+	if j.review != nil {
+		out["findings"] = append([]Finding{}, j.review.Findings...)
+	}
 	if j.question != nil {
-		out["question"] = map[string]any{"id": j.card, "text": j.question.Text, "plan": strings.TrimSpace(j.question.Plan), "reason": strings.TrimSpace(j.question.Reason), "choices": j.question.Choices}
+		out["question"] = map[string]any{"id": j.card, "since": j.question.At, "text": j.question.Text, "plan": strings.TrimSpace(j.question.Plan), "reason": strings.TrimSpace(j.question.Reason), "choices": j.question.Choices}
 	}
 	return out
 }

@@ -1,6 +1,10 @@
 package web_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/web"
+)
 
 // An earlier map is opened, compared with and returned to, and several parts are
 // changed together, each with one press.
@@ -16,12 +20,14 @@ func TestMapHistory(t *testing.T) {
 	now := fields{"title": "", "layouts": layout("shop", "store"), "groups": fields{}, "connections": fields{}, "revision": 2, "digest": "two", "accepted": true,
 		"parts":     fields{"shop": part("Shop"), "store": part("Store")},
 		"functions": fields{"store": []any{fields{"id": "f", "title": "Keeps an order", "status": "partial"}}},
-		"revisions": []any{fields{"number": 2, "accepted": true, "why": "Second"}, fields{"number": 1, "accepted": true, "why": "First"}}}
+		"revisions": []any{fields{"number": 2, "accepted": true, "why": "Second"}, web.MapRevision{Number: 1, Accepted: true, Why: "First", Engine: "Claude", Model: "Opus"}}}
 	can := fields{"earlier": true, "restore": true, "create": true, "point": true, "conform": true}
 	b := mountMap(t, now, fields{"places": fields{"map": fields{"ready": true, "state": "map", "can": can}}})
 	b.run(`found = {status: "done", map: {title: "", layouts: {architecture: {nodes: [{id: "shop", x: 0, y: 0, width: 150, height: 60}, {id: "till", x: 200, y: 0, width: 150, height: 60}], edges: [], width: 600, height: 200}}, groups: {}, connections: {}, revision: 1, digest: "one", accepted: true,
 	  parts: {shop: {name: "Shop", purpose: "Did it", parent: ""}, till: {name: "Till", purpose: "Takes money", parent: ""}}}};
-	  press(slot, "Earlier revisions"); press(slot, "Compare with revision 1")`)
+	  press(slot, "Earlier revisions")`)
+	b.says(`slot.textContent`, "Drawn by Claude · Opus")
+	b.run(`press(slot, "Compare with revision 1")`)
 	b.says(`asked.at(-1)`, "what=revision&number=1")
 	b.says(`slot.textContent`, "Comparing now with", "1 added part, 1 changed part, 1 removed part", "Till", "Takes money")
 	b.run(`press(slot, "Stop comparing"); press(slot, "Earlier revisions"); press(slot, "Open revision 1")`)

@@ -962,7 +962,8 @@ export function architecture(root, actions = {}) {
       const last = consoleAsk.title((job.steps || []).at(-1)?.title);
       if (small) bandIn(host, "note", [job.part ? "Reading what happens in " + job.part : "The next revision is being drawn", live.draws, job.progress || (job.thinking ? "Thinking" : last)].filter(Boolean).join(" · "), button("Stop", event => actions.stop(event.currentTarget), { "aria-label": job.part ? "Stop reading" : "Stop drawing" }));
       const q = job.question;
-      if (q) bandIn(host, "stop", consoleAsk.read(q.text).lead, ...consoleAsk.show(q.text), ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
+      const ask = q && consoleAsk.read(q.text, q.plan);
+      if (q) bandIn(host, "stop", ask.lead, ...consoleAsk.show(ask), ...(q.reason ? [element("p", "The engine says: " + q.reason, { class: "ca-muted" })] : []), ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
     } else if (job.state === "failed") {
       const more = [];
       if (job.button?.title && /^https?:\/\//.test(job.button.address || "")) more.push(element("a", job.button.title, { href: job.button.address, target: "_blank", rel: "noreferrer noopener" }));
@@ -2275,6 +2276,7 @@ export function architecture(root, actions = {}) {
       const box = element("div", null, { class: "ca-info-card" }), at = Date.parse(r.made);
       box.append(element("b", "Revision " + r.number + (r.number === snapshot.revision ? " · on the map" : "")), element("span", r.accepted ? "accepted" : "not accepted", { class: "ca-pill ca-pill-" + (r.accepted ? "ok" : "muted") }));
       if (r.why) box.append(element("p", r.why));
+      if (r.engine || r.model) box.append(element("p", "Drawn by " + [r.engine, r.model].filter(Boolean).join(" · "), { class: "ca-muted" }));
       box.append(element("p", [at > 0 && new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), count(r.parts, "part"), count(r.lines, "connection")].filter(Boolean).join(" · "), { class: "ca-muted" }));
       const newest = r.number === (snapshot.now || snapshot.revision), ref = "THEN:" + r.number, acts = element("div", null, { class: "ca-part-acts" });
       if (actions.revision && r.number !== snapshot.revision) acts.append(button(newest ? "Back to now" : "Open it", () => actions.revision(newest ? "" : ref), { "aria-label": newest ? "Open the newest revision" : "Open revision " + r.number, class: "ca-quiet ca-small-btn" }));

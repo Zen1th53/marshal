@@ -33,6 +33,8 @@ type (
 	Delivery          = sections.Delivery
 	Departure         = sections.Departure
 	OwnChanges        = sections.OwnChanges
+	OwnReview         = sections.OwnReview
+	WorkDropped       = sections.WorkDropped
 	WorkStep          = sections.WorkStep
 	WorkMode          = sections.WorkMode
 	WorkLimit         = sections.WorkLimit

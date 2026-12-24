@@ -113,6 +113,20 @@ func (s Span) label() string {
 	return s.Name
 }
 
+// missing are the usual windows that Claude did not tell: it always has both, but
+// leaves one out while nothing of it is used or right after its reset.
+func (a Account) missing() (labels []string) {
+	if a.Engine != "claude" || len(a.Spans) == 0 {
+		return nil
+	}
+	for _, label := range []string{"5h", "weekly"} {
+		if !slices.ContainsFunc(a.Spans, func(s Span) bool { return s.Model == "" && s.label() == label }) {
+			labels = append(labels, label)
+		}
+	}
+	return labels
+}
+
 func (s Span) left() float64 { return min(max(100-s.Used, 0), 100) }
 
 // state is whether the account has room, and when it has room again.
@@ -181,6 +195,9 @@ func (p *Page) Accounts(now time.Time) []any {
 			rows = append(rows, row)
 		}
 		one["rows"] = rows
+		if gone := a.missing(); len(gone) > 0 {
+			one["untold"] = gone
+		}
 		out = append(out, one)
 	}
 	return out

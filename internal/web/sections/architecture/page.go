@@ -334,7 +334,7 @@ func (p *Page) Frame() any {
 			one["who"] = d.who
 		}
 		if d.question != nil {
-			one["question"] = fields{"id": d.card, "text": d.question.Text, "choices": d.question.Choices}
+			one["question"] = fields{"id": d.card, "text": d.question.Text, "reason": strings.TrimSpace(d.question.Reason), "plan": strings.TrimSpace(d.question.Plan), "choices": d.question.Choices}
 		}
 		out["drawing"] = one
 	}

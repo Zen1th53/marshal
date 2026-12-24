@@ -133,6 +133,7 @@ function account(quota, many, now) {
     who: join(label(quota.plan) && label(quota.plan) + " plan", name || email, name && name !== email && email, folder),
     does: join(quota.dispatch && many && "workers run here", quota.dispatch && label(quota.model) && modelName(label(quota.model))),
     next: many && returning && !!room.resetsNext && !stale,
+    untold: quota.untold?.length ? "Not told this time: " + quota.untold.map(windowName).map(w => w.toLowerCase()).join(", ") + "." : "",
     credits: quota.provider === "codex" && !stale && known(count) && count > 0 ?
       (count === 1 ? "1 limit reset can still be used." : count + " limit resets can still be used.") : ""
   };
@@ -273,7 +274,7 @@ function engineRow(provider, act, show) {
       g.state.setAttribute("data-state", a.kind);
       a.rows.forEach((row, j) => g.meters[j].update(row, now));
       setText(g.note, a.kind === "signin" ? "It gets no task until you sign in to it once." :
-        join(a.next && "The next one to be full again.", a.credits, !a.rows.length && a.kind !== "absent" && "It has not said what is left."));
+        join(a.next && "The next one to be full again.", a.credits, a.untold, !a.rows.length && a.kind !== "absent" && "It has not said what is left."));
     });
     const facts = data.facts;
     if (more.children.length !== facts.length) more.replaceChildren(...facts.map(() => node("p")));

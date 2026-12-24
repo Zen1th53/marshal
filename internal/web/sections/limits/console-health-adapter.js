@@ -11,8 +11,9 @@
 //   pane.dispose();      // on leaving the view
 //
 // One timer moves the countdowns, second by second, on the page's own clock. The
-// engines are asked for their limits by a press here, and once when the page is
-// opened with a reading that is over a minute old. This computer is
+// engines are asked for their limits by a press here, when the page is opened with
+// a reading that is over a minute old, and while it stays open when the reading is
+// over five minutes old or a limit has been reset since. This computer is
 // measured every five seconds while its page is open.
 import { renderHealth } from "./console-health.js";
 
@@ -22,7 +23,7 @@ export function mountConsoleHealth(slot, view, controller = {}) {
   const doc = slot.ownerDocument;
   // Leaving the view gives focus back to whatever opened it.
   const opener = doc.activeElement;
-  let pane, source, disposed = false, ahead = 0, asking = false, ticks = 0;
+  let pane, source, disposed = false, ahead = 0, lookedAt = 0, asking = false, ticks = 0;
 
   function measure() {
     if (asking || !controller.get || !source?.places?.computer?.ready) return;
@@ -39,6 +40,17 @@ export function mountConsoleHealth(slot, view, controller = {}) {
   }, 1000);
   seconds?.unref?.();
 
+  // fresh asks anew for an old reading: at once on opening, then at most every three minutes, for a reading may fail.
+  function fresh(now, opened) {
+    const place = source.places?.limits, all = source.limits || [];
+    if (!place?.ready || place.reading || !opened && now - lookedAt < 180000) return;
+    const newest = Math.max(0, ...all.map(q => Date.parse(q.readAt) || 0));
+    const reset = all.some(q => (q.rows || []).some(r => { const at = Date.parse(r.resetsAt); return at <= now && at > Date.parse(q.readAt); }));
+    if (now - newest <= (opened ? 60000 : 300000) && !reset) return;
+    lookedAt = now;
+    controller.press?.(null, "limits", "refresh");
+  }
+
   function update(frame, now = Date.now()) {
     if (disposed || !frame) return;
     ahead = now - Date.now();
@@ -52,8 +64,7 @@ export function mountConsoleHealth(slot, view, controller = {}) {
     const first = !source;
     source = frame;
     if (first && view === "host") measure();
-    const place = frame.places?.limits, newest = Math.max(0, ...(frame.limits || []).map(q => Date.parse(q.readAt) || 0));
-    if (first && view === "limits" && place?.ready && !place.reading && now - newest > 60000) controller.press?.(null, "limits", "refresh");
+    if (view === "limits") fresh(now, first);
   }
 
   function tick(now = Date.now()) {

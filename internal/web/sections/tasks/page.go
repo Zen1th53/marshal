@@ -36,6 +36,7 @@ type Page struct {
 	busy           map[string]bool
 	refused        map[string]string // by run, why its work could not be taken in
 	own            []OwnChanges
+	reviews        []OwnReview
 	usual          map[string]With // by kind, what works when nothing was chosen, as it was read last
 	goal           *Goal
 	check          *Check // the last tests of the user's branch
@@ -131,6 +132,12 @@ func (p *Page) read() {
 		}
 		failed = errors.Join(failed, err)
 	}
+	var reviews []OwnReview
+	if p.needs.OwnReviews != nil {
+		var err error
+		reviews, err = p.needs.OwnReviews()
+		failed = errors.Join(failed, err)
+	}
 	var goal *Goal
 	if p.needs.Goal != nil {
 		g, err := p.needs.Goal()
@@ -154,7 +161,7 @@ func (p *Page) read() {
 	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
 	p.mu.Lock()
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
-	p.goal, p.check, p.command, p.shown = goal, check, command, talk
+	p.goal, p.check, p.command, p.shown, p.reviews = goal, check, command, talk, reviews
 	p.trouble = ""
 	if failed != nil {
 		p.trouble = strings.ReplaceAll(failed.Error(), "\n", " ")
@@ -300,6 +307,9 @@ func (p *Page) Frame() any {
 		if !r.Ended.IsZero() {
 			row["ended"] = r.Ended
 		}
+		if len(r.Dropped) > 0 {
+			row["dropped"] = len(r.Dropped)
+		}
 		if r.Review != nil {
 			row["findings"] = len(r.Review.Findings)
 		}
@@ -311,7 +321,8 @@ func (p *Page) Frame() any {
 	}
 	n := p.needs
 	return map[string]any{
-		"goal": p.goal, "check": p.check, "command": p.command,
+		"ownReviews": p.keptReviews(),
+		"goal":       p.goal, "check": p.check, "command": p.command,
 		"own": append([]OwnChanges{}, p.own...), "usual": usual,
 		"ready": p.ready(), "loaded": p.loaded, "trouble": p.trouble, "version": p.version,
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
