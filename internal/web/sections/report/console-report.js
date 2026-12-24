@@ -26,14 +26,92 @@ function save(name, text) {
   setTimeout(() => URL.revokeObjectURL(address), 10000);
 }
 
+// Another folder to work in: those that were opened before, and a way through the
+// folders of this computer. Nothing has to be typed.
+function chooser(board, act) {
+  const box = make("div", "rp-folders"), said = make("p", "rp-told", "", {role: "status"}), list = make("div");
+  let can = {};
+  box.hidden = true;
+  box.append(said, list);
+  const tell = text => { said.textContent = text; said.hidden = !text; };
+  tell("");
+  const read = (b, query) => {
+    if (b) b.disabled = true;
+    return board.get("/api/places/install?" + new URLSearchParams(query)).then(r => r.d, () => null).then(d => {
+      if (b) b.disabled = false;
+      if (d?.status === "done") return d;
+      board.feedback("bad", d?.text || "Marshal is not answering.");
+      return null;
+    });
+  };
+  function line(folder, name, ...acts) {
+    const row = make("div", "rp-check"), words = make("div");
+    words.append(make("b", "", name), make("p", "", folder.path));
+    row.append(words, ...acts);
+    return row;
+  }
+  const open = folder => press("Work here", b => act(b, "folder", {id: folder.path}).then(d => {
+    if (!d) return;
+    list.replaceChildren();
+    tell(d.then ? "" : "Marshal works in " + folder.name + " now.");
+  }), "cv-act first", {"aria-label": "Work in " + folder.name});
+  const browse = () => can.browse ? [press("Look through the folders of this computer", b => inside(b, ""), "cv-act quiet")] : [];
+  function before(b) {
+    return read(b, {what: "folders"}).then(d => {
+      if (!d) return;
+      tell(d.folders.length ? "" : "No other folder was opened before.");
+      list.replaceChildren(...d.folders.map(f => line(f, f.name, open(f))), ...browse());
+    });
+  }
+  function inside(b, folder) {
+    return read(b, {what: "inside", folder}).then(d => {
+      if (!d) return;
+      const {folder: here, up, folders} = d.inside, acts = make("div", "ct-acts", null, {role: "group", "aria-label": "Folders in " + here.name});
+      tell(folders.length ? "" : "There are no folders in it.");
+      acts.append(...folders.map(f => press(f.name, x => inside(x, f.path), "cv-act quiet", {"aria-label": "Look into " + f.name})));
+      list.replaceChildren(line(here, here.name, open(here)), acts,
+        ...(up ? [press("One folder up", x => inside(x, up), "cv-act quiet")] : []), press("Back to the earlier folders", before, "cv-act quiet"));
+    });
+  }
+  return {
+    // The button, with what it opens under it.
+    parts(label, now, cls) {
+      can = now;
+      const toggle = press(label, b => {
+        box.hidden = !box.hidden;
+        b.setAttribute("aria-expanded", String(!box.hidden));
+        if (!box.hidden) return before(null);
+      }, cls, {"aria-expanded": String(!box.hidden)});
+      return [toggle, box];
+    }
+  };
+}
+
+// The name and the email that Git writes on the user's commits.
+function identity(act) {
+  const box = make("div", "rp-folders"), name = make("input", "rp-words", null, {type: "text", autocomplete: "name", "aria-label": "Your name", placeholder: "Your name"});
+  const email = make("input", "rp-words", null, {type: "text", autocomplete: "email", "aria-label": "Your email", placeholder: "Your email"});
+  const save = press("Save", b => act(b, "identity", {name: name.value.trim(), email: email.value.trim()}).then(d => { if (d) box.hidden = true; }), "cv-act first", {"aria-label": "Save name and email"});
+  const look = () => { save.disabled = !name.value.trim() || !email.value.trim(); };
+  name.oninput = email.oninput = look;
+  look();
+  box.hidden = true;
+  box.append(name, email, save);
+  return {parts(label) {
+    return [press(label, b => { box.hidden = !box.hidden; b.setAttribute("aria-expanded", String(!box.hidden)); if (!box.hidden) name.focus(); }, "cv-act first", {"aria-expanded": String(!box.hidden)}), box];
+  }};
+}
+
 // Each thing that is missing, with the one press that helps.
-function missing(checks, can, act) {
+function missing(checks, can, act, folder, who) {
   return checks.filter(c => !c.ready).map(c => {
     const row = make("div", "rp-check"), words = make("div");
     words.append(make("b", "", c.name), make("p", "", c.sentence));
     row.append(words);
     const b = c.button || {};
     if (b.label && web(b.web)) row.append(outside(b.label, b.web, "cv-act first"));
+    else if (b.label && b.step === "choose-folder" && can.folder) row.append(...folder.parts(b.label, can, "cv-act first"));
+    else if (b.label && b.step === "git-identity" && can.identity) row.append(...who.parts(b.label));
     else if (b.label && b.step && can.step) row.append(press(b.label, x => act(x, "step", {id: b.step}), "cv-act first"));
     return row;
   });
@@ -55,22 +133,23 @@ export function mountFirst(host, board) {
   const root = make("div", "cv rp-first");
   host.append(root);
   let drawn = "", hidden = "";
+  const act = (b, action, more) => board.press(b, "install", action, more), folder = chooser(board, act), who = identity(act);
   return {
     update(state, offline) {
-      const key = JSON.stringify([state?.checks, state?.checking, state?.question, state?.outcome, offline, hidden]);
+      const key = JSON.stringify([state?.checks, state?.checking, state?.question, state?.outcome, state?.then, offline, hidden]);
       if (key === drawn) return;
       drawn = key;
       root.replaceChildren();
       if (!state || offline) return;
-      const act = (b, action, more) => board.press(b, "install", action, more);
       // What can wait does not stand between the user and the first message.
-      const rows = missing(state.checks.filter(c => !c.canWait), state.can, act);
+      const rows = missing(state.checks.filter(c => !c.canWait), state.can, act, folder, who);
       if (rows.length) {
         root.append(make("h2", "", "Before the first message"), ...rows);
         const again = press(state.checking ? "Looking…" : "Look again", b => act(b, "check"), "cv-act quiet");
         again.disabled = state.checking;
         root.append(again);
       }
+      if (state.then) root.append(make("p", "rp-told", state.then, {role: "status"}));
       if (state.question) root.append(crash(state, act));
       else if (state.outcome && hidden !== state.outcome.sentence) {
         const row = make("div", "rp-check");
@@ -87,8 +166,8 @@ export function mountConsoleView(slot, board) {
   const head = heading(root, "Report a problem");
   const version = make("section", "rp-part"), computer = make("section", "rp-part"), report = make("section", "rp-part"), sent = make("section", "rp-part");
   root.append(version, computer, report, sent);
-  let state = null, offline = false, drawnTop = "", ready = null, outcome = null;
-  const act = (b, action, more) => board.press(b, "install", action, more);
+  let state = null, offline = false, drawnTop = "", ready = null, outcome = null, project = "";
+  const act = (b, action, more) => board.press(b, "install", action, more), folder = chooser(board, act), who = identity(act);
 
   // What is typed stays while the rest of the page is drawn anew.
   const words = make("textarea", "rp-words", null, {rows: "5", "aria-label": "What went wrong", placeholder: "What did you do, and what happened instead?"});
@@ -128,7 +207,7 @@ export function mountConsoleView(slot, board) {
 
   function paintTop() {
     const s = state || {}, can = s.can || {};
-    const key = JSON.stringify([s.version, s.update, s.looking, s.installing, s.line, s.checks, s.checking, can, offline, s.sent, s.sentTrouble]);
+    const key = JSON.stringify([s.version, s.update, s.looking, s.installing, s.line, s.checks, s.checking, can, offline, s.sent, s.sentTrouble, s.then, project]);
     if (key === drawnTop) return;
     drawnTop = key;
     version.replaceChildren();
@@ -154,13 +233,22 @@ export function mountConsoleView(slot, board) {
     }
     if (s.checked) {
       computer.append(make("h2", "", "This computer"));
-      const bad = missing(s.checks, can, act);
+      const bad = missing(s.checks, can, act, folder, who);
       if (can.inventory) computer.append(installed());
       computer.append(...(bad.length ? bad : [make("p", "cv-says", "Everything Marshal needs is there.")]));
       const b = press(s.checking ? "Looking…" : "Look again", x => act(x, "check"), "cv-act quiet");
       b.disabled = s.checking || offline;
       computer.append(b);
     }
+    // Another project can be chosen at any time.
+    if (can.folder && !(s.checked && s.checks.some(c => !c.ready && c.button?.step === "choose-folder"))) {
+      const row = make("div", "rp-check"), words = make("div");
+      words.append(make("b", "", "The folder Marshal works in"), make("p", "", project));
+      row.append(words, ...folder.parts("Choose another folder", can, "cv-act"));
+      if (!computer.firstChild) computer.append(make("h2", "", "This computer"));
+      computer.append(row);
+    }
+    if (s.then) computer.append(make("p", "rp-told", s.then, {role: "status"}));
     report.replaceChildren();
     if (can.report) {
       const acts = make("div", "ct-acts");
@@ -225,7 +313,7 @@ export function mountConsoleView(slot, board) {
   }
 
   return {
-    update(frame, view) { state = frame.places?.install; offline = !!view.offline; paintTop(); },
+    update(frame, view) { state = frame.places?.install; project = frame.settingsActions?.projectId || ""; offline = !!view.offline; paintTop(); },
     // Another part of the page tells what went wrong. What is written stays.
     open(text) { if (text && !words.value.trim()) { words.value = text; words.oninput(); } words.focus(); },
     dispose() { root.remove(); }

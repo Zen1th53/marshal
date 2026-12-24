@@ -635,7 +635,7 @@
       }).catch(function () { firstLoading = null; });
       return;
     }
-    if (!firstHost) firstHost = firstModule.mountFirst(host, {press: pressPlace});
+    if (!firstHost) firstHost = firstModule.mountFirst(host, {press: pressPlace, get: evGet, feedback: feedback});
     firstHost.update(install, !!downAt);
   }
 

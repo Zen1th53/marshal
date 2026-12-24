@@ -38,6 +38,10 @@ type Needs struct {
 	// not be merged. note is what the worker is told, and may be empty; with may
 	// name another engine than the one before.
 	GoOn func(ctx context.Context, run, note string, with With) <-chan Event
+	// GoOnAfter is GoOn for a run with a Limit: the worker begins at a moment shortly
+	// after its end. Until then the new run has a Waits. Nil: only another engine is
+	// offered while the limit holds.
+	GoOnAfter func(ctx context.Context, run, note string, with With, at time.Time) <-chan Event
 	// TellJob gives a worker the user's words while it works. It takes the Job of
 	// an Event.
 	TellJob func(job, text string) error
@@ -275,14 +279,18 @@ type Event struct {
 // Activity is one use of a tool. State is "started", "done" or "failed".
 type Activity struct {
 	ID, Title, State string
-	// Output is what a command has written until now, or the end of it.
+	// Output is what a command has written until now, or the end of it. Cut says that
+	// its beginning is missing; with an empty Output all of it was left out.
 	Output string
+	Cut    bool
+	Took   time.Duration // how long an ended one ran; 0 is not known
 }
 
 // Question is answered with one press.
 type Question struct {
 	ID      string
 	Text    string
+	Reason  string // why the engine asks, in its own words; mostly empty
 	Choices []Choice
 }
 
@@ -346,6 +354,15 @@ type Run struct {
 	Check     *Check   `json:"check"`     // the last run of the tests on it, or nil
 	Waits     string   `json:"waits"`     // why it has not started yet, or empty
 	Talk      bool     `json:"talk"`      // it waits for the user's words after each answer
+	Limit     *Limit   `json:"limit"`     // it failed because a limit was used up; or nil
+}
+
+// Limit is a used-up limit of an engine's account.
+type Limit struct {
+	Until   time.Time `json:"until"`  // when it is over; zero is not known
+	Engine  string    `json:"engine"` // whose limit it is; empty is the engine of the run
+	Account string    `json:"account"`
+	Model   bool      `json:"model"` // another model of the same engine can go on
 }
 
 // Review is what a reviewer found. No findings: nothing is wrong.

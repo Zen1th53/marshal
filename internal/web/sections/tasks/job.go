@@ -142,7 +142,10 @@ func (j *job) step(a Activity) {
 				a.Title = s.Title
 			}
 			if a.Output == "" {
-				a.Output = s.Output
+				a.Output, a.Cut = s.Output, a.Cut || s.Cut
+			}
+			if a.Took == 0 {
+				a.Took = s.Took
 			}
 			j.steps[i] = a
 			return
@@ -154,12 +157,13 @@ func (j *job) step(a Activity) {
 	}
 }
 
-// ending is the end of a command's output, as much as the page shows.
-func ending(text string) string {
+// draw gives as much of the output as the page shows, the end of it.
+func (a Activity) draw() map[string]any {
+	text, cut := a.Output, a.Cut
 	if n := len(text) - outputShown; n > 0 {
-		text = strings.ToValidUTF8(text[n:], "")
+		text, cut = strings.ToValidUTF8(text[n:], ""), true
 	}
-	return text
+	return map[string]any{"title": a.Title, "state": a.State, "output": text, "cut": cut, "tookMs": a.Took.Milliseconds()}
 }
 
 func (j *job) end(state string) {
@@ -185,7 +189,7 @@ func (j *job) draw() map[string]any {
 	}
 	steps := []map[string]any{}
 	for _, s := range j.steps {
-		steps = append(steps, map[string]any{"title": s.Title, "state": s.State, "output": ending(s.Output)})
+		steps = append(steps, s.draw())
 	}
 	out := map[string]any{
 		"id": j.id, "kind": j.kind, "title": j.title, "run": j.run, "task": j.task, "state": j.state,
@@ -200,7 +204,7 @@ func (j *job) draw() map[string]any {
 		out["ended"] = j.ended
 	}
 	if j.question != nil {
-		out["question"] = map[string]any{"id": j.card, "text": j.question.Text, "choices": j.question.Choices}
+		out["question"] = map[string]any{"id": j.card, "text": j.question.Text, "reason": strings.TrimSpace(j.question.Reason), "choices": j.question.Choices}
 	}
 	return out
 }

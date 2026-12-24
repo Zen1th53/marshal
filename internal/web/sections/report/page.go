@@ -16,7 +16,20 @@ type Needs struct {
 	// FirstUse says what is there and what is missing on this computer.
 	FirstUse func(ctx context.Context) []Check
 	// ChooseFolder carries out the button of a check that has a Step.
+	// The page itself carries out StepFolder and StepIdentity when their needs
+	// below are there; ChooseFolder gets every other one.
 	ChooseFolder func(ctx context.Context, step string) error
+
+	// Folders lists the folders that were opened before, the newest first. FoldersIn
+	// lists what is in one, and "" is where the user's folders are; it gives folders
+	// only, without hidden ones. OpenFolder opens another project. then is what the user has to
+	// do now, "" when nothing. It is not called while a reply or a job of this window
+	// runs. A folder can be chosen when OpenFolder and one of the lists are there.
+	Folders    func() ([]Folder, error)
+	FoldersIn  func(folder string) (Inside, error)
+	OpenFolder func(ctx context.Context, folder string) (then string, err error)
+	// SaveIdentity gives Git the user's name and email for this project.
+	SaveIdentity func(ctx context.Context, name, email string) error
 
 	LookForUpdate func(ctx context.Context) Update
 	// NewVersion is a quiet look for a newer version, asked at the start and once a
@@ -58,6 +71,27 @@ type Check struct {
 	// CanWait: Marshal works without it, so it does not stand before the first
 	// message.
 	CanWait bool `json:"canWait"`
+}
+
+// The steps that this page knows. A Button with one of them opens a list of folders,
+// or two fields for the user's name and email.
+const (
+	StepFolder   = "choose-folder"
+	StepIdentity = "git-identity"
+)
+
+// Folder is a folder of this computer.
+type Folder struct {
+	Path   string    `json:"path"`
+	Name   string    `json:"name"`
+	Opened time.Time `json:"opened"` // the last time; zero is not known
+}
+
+// Inside is what a folder has in it.
+type Inside struct {
+	Folder  Folder   `json:"folder"`
+	Up      string   `json:"up"` // the path of the folder around it, or ""
+	Folders []Folder `json:"folders"`
 }
 
 // InventoryLine is one program, or the system, as it was found.
@@ -158,10 +192,19 @@ type Page struct {
 	outcome           *Outcome // of a crash report
 	sent              []Sent
 	sentTrouble       string
+	offered           map[string]bool // the folders that the page has listed
+	busy              func() bool     // a reply or a job runs in this window
+	moving            bool
+	then              string // what the user has to do after another folder was chosen
 }
 
 // New makes the page.
-func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}} }
+func New(needs Needs) *Page {
+	return &Page{needs: needs, changed: func() {}, offered: map[string]bool{}, busy: func() bool { return false }}
+}
+
+// Busy names who knows whether a reply or a job runs. Call it before Begin.
+func (p *Page) Busy(runs func() bool) { p.busy = runs }
 
 // Begin looks at the computer and for earlier crashes, beside the page.
 func (p *Page) Begin(ctx context.Context, changed func()) {
@@ -301,10 +344,11 @@ func (p *Page) Frame() any {
 	return map[string]any{
 		"version": p.version, "checks": append([]Check{}, p.checks...), "checked": p.checked, "checking": p.checking,
 		"update": p.update, "looking": p.looking, "installing": p.installing, "line": p.line,
-		"question": p.question, "outcome": p.outcome, "sent": sent, "sentTrouble": p.sentTrouble,
+		"question": p.question, "outcome": p.outcome, "sent": sent, "sentTrouble": p.sentTrouble, "then": p.then,
 		"can": map[string]bool{"look": n.LookForUpdate != nil, "install": n.InstallUpdate != nil,
 			"report": (n.PrepareReport != nil || n.PrepareReportWith != nil) && n.SendReport != nil, "contact": n.PrepareReportWith != nil,
-			"keep": n.KeepReport != nil, "file": n.ReportFile != nil, "inventory": n.Inventory != nil, "answer": n.AnswerCrash != nil, "step": n.ChooseFolder != nil},
+			"keep": n.KeepReport != nil, "file": n.ReportFile != nil, "inventory": n.Inventory != nil, "answer": n.AnswerCrash != nil, "step": n.ChooseFolder != nil,
+			"folder": n.OpenFolder != nil && (n.Folders != nil || n.FoldersIn != nil), "browse": n.FoldersIn != nil, "identity": n.SaveIdentity != nil},
 	}
 }
 
@@ -313,6 +357,10 @@ func (p *Page) Read(ask func(string) string) any {
 	switch {
 	case ask("what") == "inventory" && p.needs.Inventory != nil:
 		return map[string]any{"status": "done", "lines": append([]InventoryLine{}, p.needs.Inventory(p.ctx)...)}
+	case ask("what") == "folders" && p.needs.OpenFolder != nil:
+		return p.folders()
+	case ask("what") == "inside" && p.needs.OpenFolder != nil && p.needs.FoldersIn != nil:
+		return p.inside(ask("folder"))
 	case ask("what") == "kept":
 		return p.kept(ask("at"))
 	}
@@ -327,6 +375,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		Words  string `json:"words"`
 
 		Contact string `json:"contact"`
+		Name    string `json:"name"`
+		Email   string `json:"email"`
 	}
 	if json.Unmarshal(body, &q) != nil {
 		return refused(errors.New("The request could not be read."))
@@ -337,6 +387,17 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		p.check()
 	case action == "step" && n.ChooseFolder != nil:
 		if err := n.ChooseFolder(p.ctx, q.ID); err != nil {
+			return refused(err)
+		}
+		p.check()
+	case action == "folder" && n.OpenFolder != nil:
+		return p.openFolder(q.ID)
+	case action == "identity" && n.SaveIdentity != nil:
+		name, email := strings.TrimSpace(q.Name), strings.TrimSpace(q.Email)
+		if name == "" || email == "" {
+			return refused(errors.New("Git needs both, your name and your email."))
+		}
+		if err := n.SaveIdentity(p.ctx, name, email); err != nil {
 			return refused(err)
 		}
 		p.check()

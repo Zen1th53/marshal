@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 )
 
 // standard is what works when the user chose nothing.
@@ -82,9 +83,35 @@ func (p *Page) run(id string) (Run, bool) {
 	return p.runs[at], true
 }
 
-// goOn sends the work of a run back to a worker. When no engine was chosen it is
-// the one that worked on it before.
+// afterReset is how long after its end a limit is taken as over: the clock of the
+// engine can be a little behind.
+const afterReset = 5 * time.Second
+
+// goOnAfter lets the engine of a run go on when its limit is over.
+func (p *Page) goOnAfter(q request) any {
+	run, there := p.run(q.ID)
+	if !there {
+		return refused(errors.New("This work is not kept any more."))
+	}
+	if run.Limit == nil || run.Limit.Until.IsZero() {
+		return refused(errors.New("It is not known when this limit is over."))
+	}
+	at := run.Limit.Until.Add(afterReset)
+	return p.anew(request{ID: q.ID}, func(ctx context.Context, note string, with With) <-chan Event {
+		return p.needs.GoOnAfter(ctx, run.ID, note, with, at)
+	})
+}
+
+// goOn sends the work of a run back to a worker.
 func (p *Page) goOn(q request) any {
+	return p.anew(q, func(ctx context.Context, note string, with With) <-chan Event {
+		return p.needs.GoOn(ctx, q.ID, note, with)
+	})
+}
+
+// anew gives the work of a run to a worker once more. When no engine was chosen it
+// is the one that worked on it before.
+func (p *Page) anew(q request, begin func(ctx context.Context, note string, with With) <-chan Event) any {
 	run, there := p.run(q.ID)
 	if !there {
 		return refused(errors.New("This work is not kept any more."))
@@ -129,7 +156,7 @@ func (p *Page) goOn(q request) any {
 	}
 	p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, run: run.ID, with: with},
 		func(ctx context.Context) <-chan Event {
-			return p.needs.GoOn(ctx, run.ID, strings.Join(note, "\n\n"), with)
+			return begin(ctx, strings.Join(note, "\n\n"), with)
 		})
 	p.mu.Lock()
 	delete(p.refused, q.ID)

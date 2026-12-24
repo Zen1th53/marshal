@@ -217,6 +217,7 @@ type Question struct {
 type Choice struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	No    bool   `json:"no"` // it refuses what was asked
 }
 
 // Button opens a web address. Without a Title it is not shown.

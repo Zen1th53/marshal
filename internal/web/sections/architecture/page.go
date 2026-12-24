@@ -52,6 +52,8 @@ type drawing struct {
 	steps    []Activity
 	question *Question
 	card     string
+	no       bool     // the user said No, and nothing has followed yet
+	refused  []string // the steps that were under way then
 	failure  string
 	button   Button
 	started  time.Time
@@ -611,6 +613,11 @@ func (d *drawing) take(e Event, card string) {
 	case Progress:
 		d.progress = e.Text
 	case ActivityStep:
+		if e.Activity.State != "failed" {
+			d.no = false
+		} else if d.no || slices.Contains(d.refused, e.Activity.key()) {
+			e.Activity.State = "declined" // what the user refused did not go wrong
+		}
 		for i, s := range d.steps {
 			if e.Activity.ID != "" && s.ID == e.Activity.ID {
 				if e.Activity.Title == "" {
@@ -626,13 +633,30 @@ func (d *drawing) take(e Event, card string) {
 		}
 	case Asked:
 		q := e.Question
-		d.question, d.card = &q, card
+		d.question, d.card, d.no = &q, card, false
 	case Finished:
 		d.state = "finished"
 	case Failed:
 		d.state, d.failure = "failed", strings.TrimSpace(e.Text)
 		if at, err := url.Parse(e.Button.Address); err == nil && (at.Scheme == "https" || at.Scheme == "http") && at.Host != "" {
 			d.button = e.Button
+		}
+	}
+}
+
+func (a Activity) key() string {
+	if a.ID != "" {
+		return a.ID
+	}
+	return a.Title
+}
+
+// say keeps whether the user refused what was asked. The page's mu is held.
+func (d *drawing) say(no bool) {
+	d.no = no
+	for _, s := range d.steps {
+		if no && s.State == "started" {
+			d.refused = append(d.refused, s.key())
 		}
 	}
 }
@@ -645,8 +669,12 @@ func (p *Page) answer(card, choice string) any {
 		return refused(errors.New("This question is already settled."))
 	}
 	asked := d.question
+	d.say(slices.ContainsFunc(asked.Choices, func(c Choice) bool { return c.ID == choice && c.No }))
 	p.mu.Unlock()
 	if err := p.needs.Answer(asked.ID, choice); err != nil {
+		p.mu.Lock()
+		d.no, d.refused = false, nil
+		p.mu.Unlock()
 		return refused(err)
 	}
 	p.mu.Lock()

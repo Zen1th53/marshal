@@ -48,6 +48,7 @@ type (
 	OwnChanges        = tasks.OwnChanges
 	WorkStep          = tasks.Step
 	WorkMode          = tasks.Mode
+	WorkLimit         = tasks.Limit
 	WorkJob           = tasks.Job
 	WorkCheck         = tasks.Check
 	WorkGoal          = tasks.Goal
@@ -101,6 +102,8 @@ type (
 	InstallChoice     = report.Choice
 	Outcome           = report.Outcome
 	SentReport        = report.Sent
+	Folder            = report.Folder
+	FoldersInside     = report.Inside
 	LogsNeeds         = logs.Needs
 	LogLine           = logs.Line
 	LimitsNeeds       = limits.Needs
@@ -139,6 +142,8 @@ const (
 	CheckPassed      = tasks.CheckPassed
 	CheckFailed      = tasks.CheckFailed
 	CheckNotRun      = tasks.CheckNotRun
+	StepFolder       = report.StepFolder
+	StepIdentity     = report.StepIdentity
 	RunRunning       = tasks.RunRunning
 	RunFinished      = tasks.RunFinished
 	RunStopped       = tasks.RunStopped
