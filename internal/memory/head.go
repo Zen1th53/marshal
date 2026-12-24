@@ -3,6 +3,7 @@ package memory
 import (
 	"embed"
 	"io/fs"
+	"sync"
 
 	"github.com/Zen1th53/marshal/internal/memory/remember"
 )
@@ -14,7 +15,9 @@ var nodes embed.FS
 
 // Head is the head of this branch.
 type Head struct {
-	book *remember.Book // nil until Connect
+	book  *remember.Book // nil until Connect
+	needs Needs
+	mu    sync.Mutex // held while a record of this folder itself is read and saved
 }
 
 // Info is what this branch tells its father about itself.

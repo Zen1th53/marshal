@@ -3,6 +3,7 @@
   "does": "Give agents the memories that fit the task.",
   "children": [
     "match",
-    "tools"
+    "tools",
+    "lately"
   ]
 }

@@ -46,6 +46,8 @@ func (s Server) list() []map[string]any {
 				"title": text("One line that says what the note is about, at most 120 characters. The user reads it, so write it in the language of the user's message."),
 				"body":  text("The note, at most 2000 characters, in the same language."),
 				"kind":  kind,
+				"replaces": text("Only when this note corrects or outdates one that is kept: the title of that one, exactly as memory_recall gives it. " +
+					"The user then sees both, and one click puts this one in its place."),
 			}, "title", "body", "kind"),
 			"annotations": map[string]any{"title": Title(rememberTool, nil), "readOnlyHint": false, "destructiveHint": false,
 				"idempotentHint": true, "openWorldHint": false},
@@ -71,7 +73,7 @@ func (s Server) call(ctx context.Context, params json.RawMessage) (any, *failure
 	if title == "" {
 		return nil, &failure{invalidParams, "unknown tool " + asked.Name}
 	}
-	var with struct{ Question, Title, Body, Kind string }
+	var with struct{ Question, Title, Body, Kind, Replaces string }
 	if len(asked.Arguments) > 0 {
 		if err := json.Unmarshal(asked.Arguments, &with); err != nil {
 			return result(title, "The arguments cannot be read; each of them is a text.", true), nil
@@ -84,7 +86,7 @@ func (s Server) call(ctx context.Context, params json.RawMessage) (any, *failure
 	var text string
 	var err error
 	if asked.Name == rememberTool {
-		text, err = s.Remember(with.Title, with.Body, with.Kind)
+		text, err = s.Remember(with.Title, with.Body, with.Kind, with.Replaces)
 	} else if strings.TrimSpace(with.Question) == "" {
 		return result(title, "The question is empty.", true), nil
 	} else {
