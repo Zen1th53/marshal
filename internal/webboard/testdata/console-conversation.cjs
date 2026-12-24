@@ -44,7 +44,7 @@ function board(say) {
       if (path === "/api/act") {
         const body = JSON.parse(options.body);
         posts.push(body);
-        if (body.preview) return response({status: "preview", confirmation: {nonce: "preview", revision: body.revision}});
+        assert.ok(!body.preview && !body.confirmation, "a message goes at once, with no question");
         const answer = await state.apply(body);
         return answer.unstarted ? refusal(answer.unstarted) : response(answer);
       }
@@ -90,7 +90,7 @@ function board(say) {
   // capability lookup, persistence and receipt reader. Only replace shell paint.
   vm.runInContext(page("app.js").replace(/\}\)\(\);\s*$/, `
     const api = mountConsoleConversation(historySlot, dockSlot, {
-      say: globalThis.say, composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,
+      say: globalThis.say, composerCapabilities, newWorkRequest, commandCapability, refresh,
       settingPost, settingReceipt, settingSubmitted, rememberSetting, savedSetting,
       forgetSetting, saveInterruptedReceipt, receiptMessage
     });
@@ -109,11 +109,11 @@ function board(say) {
       this.input().events.keydown({key, preventDefault() { used = true; }, ...extra});
       return used;
     },
-    async preview(text) {
+    async send(text) {
       this.edit(text);
       assert.ok(this.key("Enter"));
       await settle();
-      assert.ok(this.button("Confirm"));
+      assert.equal(this.button("Confirm"), undefined);
     }
   });
 }
@@ -179,29 +179,27 @@ test("only masked replay populates the log, with one editor and pinned scroll in
   assert.match(page("console-composer.css"), /\.cc-input \{ grid-area:1 \/ 2 \/ auto \/ 7; min-width:0;/);
 });
 
-test("authenticated preview and apply retain identity, rotate token and preserve edits", async () => {
+test("a message during a run goes at once, with the newest token, and later edits stay", async () => {
   const b = board();
   b.show(manual);
-  await b.preview("first");
+  // What is changed while the page looks at the Board again is not sent.
+  b.edit("first");
+  b.key("Enter");
   b.edit("changed");
   await settle();
-  assert.equal(b.button("Confirm"), undefined);
-  await b.preview("next");
+  assert.equal(b.posts.length, 0);
   let finish;
   b.apply = () => new Promise(resolve => { finish = resolve; });
   b.frame = auto;
-  b.button("Confirm").focus();
-  b.button("Confirm").onclick();
-  await settle();
+  b.input().focus();
+  await b.send("next");
   assert.equal(b.env.doc.activeElement, b.input());
-  const [first, preview, apply] = b.posts;
-  assert.notEqual(first.requestId, preview.requestId);
-  assert.equal(apply.requestId, preview.requestId);
+  assert.equal(b.posts.length, 1);
+  const [apply] = b.posts;
   assert.equal(apply.op, "run/chat.send");
   assert.equal(apply.attemptId, "launch");
   assert.equal(apply.payload.text, "next");
-  assert.ok(apply.token !== preview.token && apply.token === auto.settingsActions.capabilities[0].token);
-  assert.equal(apply.confirmation.nonce, "preview");
+  assert.equal(apply.token, auto.settingsActions.capabilities[0].token);
   assert.equal(b.storage.get(b.env.settingSubmitted), apply.requestId);
   b.edit("later");
   b.key("Enter");
@@ -211,7 +209,7 @@ test("authenticated preview and apply retain identity, rotate token and preserve
   await settle();
   assert.equal(b.input().value, "later");
   assert.equal(b.storage.has(b.env.settingSubmitted), false);
-  assert.equal(b.posts.length, 3);
+  assert.equal(b.posts.length, 1);
   assert.doesNotMatch(b.dock.textContent, /private-value/);
   assert.ok(b.requests.every(({options}) => options.headers.Authorization === "Bearer fixture" && options.credentials === "omit"));
   assert.deepEqual(b.timers, []);
@@ -221,10 +219,8 @@ test("unknown and stale results require the exact receipt without resubmission o
   const b = board();
   b.show(manual);
   b.apply = async () => { throw Error("lost reply"); };
-  await b.preview("once");
-  b.button("Confirm").onclick();
-  await settle();
-  const id = b.posts[1].requestId;
+  await b.send("once");
+  const id = b.posts[0].requestId;
   assert.deepEqual(b.reads, ["/api/act/receipts/" + id]);
   for (const receipt of [{requestId: "other", status: "applied"}, {requestId: id, status: "applying"}]) {
     b.receipt = receipt;
@@ -239,28 +235,24 @@ test("unknown and stale results require the exact receipt without resubmission o
   await settle();
   assert.equal(b.input().value, "");
   assert.match(b.dock.textContent, /Queued for chat/);
-  assert.equal(b.posts.length, 2);
+  assert.equal(b.posts.length, 1);
   assert.deepEqual(b.timers, []);
 });
 
-test("a confirmation refused before anything started leaves nothing open", async () => {
+test("a message refused before anything started leaves nothing open", async () => {
   const b = board();
   b.show(manual);
-  b.apply = async () => ({unstarted: "The confirmation expired."});
-  await b.preview("drop order-3");
-  b.button("Confirm").onclick();
-  await settle();
-  assert.match(b.dock.textContent, /Not sent\. The confirmation expired\./);
+  b.apply = async () => ({unstarted: "The settings or session changed."});
+  await b.send("drop order-3");
+  assert.match(b.dock.textContent, /Not sent\. The settings or session changed\./);
   assert.equal(b.button("Check previous outcome"), undefined);
   assert.equal(b.input().value, "drop order-3");
   assert.equal(b.storage.has(b.env.settingSubmitted), false);
   assert.deepEqual(b.reads, [], "its outcome is known");
   b.apply = async body => ({requestId: body.requestId, status: "applied"});
-  await b.preview("something else");
-  b.button("Confirm").onclick();
-  await settle();
-  assert.equal(b.posts.length, 4);
-  assert.equal(b.posts[3].payload.text, "something else");
+  await b.send("something else");
+  assert.equal(b.posts.length, 2);
+  assert.equal(b.posts[1].payload.text, "something else");
   assert.equal(b.input().value, "");
 });
 
@@ -269,9 +261,7 @@ test("replacement invalidates old controls and a late apply cannot clear another
   b.show(manual);
   let finish;
   b.apply = () => new Promise(resolve => { finish = resolve; });
-  await b.preview("old");
-  b.button("Confirm").onclick();
-  await settle();
+  await b.send("old");
   const prior = b.input(), next = structuredClone(manual);
   next.settingsActions.capabilities[0].attemptId = "new";
   delete next.thread;
@@ -282,13 +272,13 @@ test("replacement invalidates old controls and a late apply cannot clear another
   assert.equal(b.history.querySelectorAll("li").length, 0);
   b.edit("new");
   b.storage.set(b.env.settingSubmitted, "replacement");
-  finish({requestId: b.posts[1].requestId, status: "applied"});
+  finish({requestId: b.posts[0].requestId, status: "applied"});
   await settle();
   assert.equal(b.input().value, "new");
   assert.equal(b.storage.get(b.env.settingSubmitted), "replacement");
   b.key("Enter");
   await settle();
-  assert.equal(b.posts.length, 2);
+  assert.equal(b.posts.length, 1);
   next.settingsActions.projectId = "different";
   b.show(next);
   assert.equal(b.input().value, "");
@@ -302,28 +292,24 @@ test("replacement invalidates old controls and a late apply cannot clear another
   }
 });
 
-test("a changed launch during confirmation and a refused receipt never clear a live draft", async () => {
+test("a launch that changed before the message left and a refused receipt never clear a live draft", async () => {
   const b = board();
   b.show(manual);
-  await b.preview("old");
   const next = structuredClone(manual);
   next.settingsActions.capabilities[0].attemptId = "another";
   b.frame = next;
-  b.button("Confirm").onclick();
-  await settle();
-  assert.equal(b.posts.length, 1);
+  await b.send("old");
+  assert.equal(b.posts.length, 0);
   assert.equal(b.input().value, "");
   b.apply = async body => ({requestId: body.requestId, status: "refused", result: "private-value"});
-  await b.preview("keep");
-  b.button("Confirm").onclick();
-  await settle();
+  await b.send("keep");
   assert.equal(b.input().value, "keep");
   assert.match(b.dock.textContent, /refused/);
   assert.doesNotMatch(b.dock.textContent, /private-value/);
   assert.equal(b.storage.has(b.env.settingSubmitted), false);
 });
 
-test("a reply is timed from the confirmed send, and not when it was refused", async () => {
+test("a reply is timed from the send, and not when it was refused", async () => {
   const b = board();
   b.show(manual);
   const withTurn = (state, prompt) => {
@@ -334,10 +320,7 @@ test("a reply is timed from the confirmed send, and not when it was refused", as
   const time = () => /(Working|Took) [\d:]+/.exec(b.history.textContent)?.[0];
   let finish;
   b.apply = body => new Promise(resolve => { finish = status => resolve({requestId: body.requestId, status}); });
-  await b.preview("build it");
-  b.now += 60000; // reading the confirmation is not the reply's time
-  b.button("Confirm").onclick();
-  await settle();
+  await b.send("build it");
   b.now += 2000;
   b.show(withTurn("running", "build it")); // before the receipt
   assert.equal(time(), "Working 00:02");
@@ -359,9 +342,7 @@ test("a reply is timed from the confirmed send, and not when it was refused", as
   m.show(manual);
   for (const effects of [["owner-message", "manual-request:" + "a".repeat(32)], ["credential-revoked"], [], ["owner-message"]]) {
     m.apply = async body => ({requestId: body.requestId, status: "applied", effects});
-    await m.preview("go on");
-    m.button("Confirm").onclick();
-    await settle();
+    await m.send("go on");
     m.now += 5000;
   }
   m.show(withTurn("running", "go on"));
@@ -370,9 +351,7 @@ test("a reply is timed from the confirmed send, and not when it was refused", as
   const r = board();
   r.show(manual);
   r.apply = async body => ({requestId: body.requestId, status: "refused"});
-  await r.preview("no");
-  r.button("Confirm").onclick();
-  await settle();
+  await r.send("no");
   const f = structuredClone(manual);
   f.thread.turns.push({id: "later", prompt: "no", state: "running", blocks: []});
   r.show(f);

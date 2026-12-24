@@ -42,8 +42,8 @@ function page(hash) {
         if (body.op === "team/provider.check") return response({requestId: body.requestId, status: "applied"});
         throw new Error("lost response");
       }
-      assert.equal(path, "/api/act/receipts/" + posts[1].requestId);
-      return response({requestId: posts[1].requestId, status: "applied", code: "queued_for_chat"});
+      assert.equal(path, "/api/act/receipts/" + posts[0].requestId);
+      return response({requestId: posts[0].requestId, status: "applied", code: "queued_for_chat"});
     }
   });
 
@@ -154,7 +154,7 @@ test("the page mounts the current conversation, without global input handlers", 
   assert.equal(p.input(), undefined);
 });
 
-test("direct entry uses Board preview and receipt recovery, then retires on session loss", async () => {
+test("direct entry sends at once and recovers its receipt, then retires on session loss", async () => {
   const p = page("#console");
   p.show();
   await p.load();
@@ -164,14 +164,8 @@ test("direct entry uses Board preview and receipt recovery, then retires on sess
   input.events.keydown({key: "Enter", preventDefault() {}});
   await settle();
   assert.equal(p.posts.length, 1);
-  assert.ok(p.posts[0].preview);
-  p.cap.token = "second";
-  p.dock.querySelectorAll("button").find(b => b.textContent === "Confirm").onclick();
-  await settle();
-  assert.equal(p.posts.length, 2);
-  assert.equal(p.posts[1].requestId, p.posts[0].requestId);
-  assert.equal(p.posts[1].token, "second");
-  assert.equal(p.posts[1].payload.text, "inspect");
+  assert.ok(!p.posts[0].preview);
+  assert.equal(p.posts[0].payload.text, "inspect");
   assert.match(p.dock.textContent, /Queued for chat/);
   assert.equal(input.value, "");
   assert.equal(p.storage.has("marshal-board-setting-request-submitted"), false);

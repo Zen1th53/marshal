@@ -1084,7 +1084,7 @@
       createConsoleThread.now = boardNow;
       conversation = mountConsoleConversation($("console-thread"), dock, {
         composer: withFunctions ? consoleFunctionsHook(slot) : null,
-        composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,
+        composerCapabilities, newWorkRequest, commandCapability, refresh,
         settingPost, settingReceipt, settingSubmitted, rememberSetting, savedSetting,
         forgetSetting, saveInterruptedReceipt, receiptMessage, draft: consoleDraft, say: sayFromConsole, provider: providerFunctions
       });
@@ -1721,11 +1721,12 @@
         newWorkRequest, newSettingRequest, decide, runPausedCard, feedback,
         draft: (key, text) => autoNote(project, key, text),
         previewSetting: function (body, trigger, clearDraft) {
-          var runs = consoleRuns;
-          return previewSetting(body, trigger, clearDraft && function () {
+          var runs = consoleRuns, sent = clearDraft && function () {
             clearDraft();
             runs?.sent();
-          });
+          };
+          // A message goes at once; every other command is asked about first.
+          return body.op === "run/chat.send" ? sendCommandNow(body, trigger, sent) : previewSetting(body, trigger, sent);
         },
         act: async function (body, label) {
           var runs = consoleRuns;

@@ -25,7 +25,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (!view) return;
     const old = view;
     view = null;
-    old.cancelPreview?.();
+    old.cancelSend?.();
     old.cancelCheck?.();
     if (board.composer) board.composer.dispose();
     else old.composer.update({});
@@ -139,28 +139,14 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
         composer.text() === draft && board.commandCapability(body) && !sessionStorage.getItem(board.settingSubmitted);
       if (!current()) return;
       let cancelled = false;
-      session.cancelPreview = () => { cancelled = true; };
+      session.cancelSend = () => { cancelled = true; };
       try {
-        await board.refresh();
-        if (cancelled || !current()) return;
-        const preview = await board.settingPost({...body, preview: true});
-        if (cancelled || !current() || preview?.status !== "preview" || !preview.confirmation) return;
-        body.confirmation = preview.confirmation;
-        const confirmed = await new Promise(resolve => {
-          session.cancelPreview = () => resolve(false);
-          panel.replaceChildren(board.commandQuestion(body), button("Confirm", () => resolve(true)),
-            button("Cancel", () => resolve(false)));
-          composer.element.append(panel);
-        });
-        closePanel();
-        if (!confirmed || !current()) return {message: "Message not sent."};
-        session.cancelPreview = () => { cancelled = true; };
-        // Preview spent its token. Revalidate the same binding after refresh.
+        // The page may have been idle: send with what the Board offers now.
         await board.refresh();
         if (cancelled || !current()) return {message: "Message not sent."};
         board.rememberSetting(body);
         sessionStorage.setItem(board.settingSubmitted, body.requestId);
-        session.cancelPreview = null;
+        session.cancelSend = null;
         // The message leaves the page here, so its reply is timed from here.
         const withdraw = thread.sent(draft);
         let unstarted;
@@ -172,7 +158,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
           // The Board refused before it started anything, so nothing is open.
           board.forgetSetting();
           withdraw();
-          return {message: "Not sent. " + unstarted.message + " Send it again to confirm it anew."};
+          return {message: "Not sent. " + unstarted.message + " Send it again."};
         }
         if (receipt?.requestId !== body.requestId && owns(body)) {
           receipt = await board.settingReceipt(body).catch(() => null);
@@ -182,17 +168,17 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
         if (result.accepted) delivered(project, body.payload.text);
         return result;
       } finally {
-        session.cancelPreview = null;
+        session.cancelSend = null;
       }
     }
 
-    // Never confirm an older preview against an edited textarea.
-    input.addEventListener("input", () => session.cancelPreview?.());
-    input.addEventListener("compositionstart", () => session.cancelPreview?.());
+    // Never send an older text than the one in the box.
+    input.addEventListener("input", () => session.cancelSend?.());
+    input.addEventListener("compositionstart", () => session.cancelSend?.());
     return session;
   }
 
-  // A message can start a new chat, or be confirmed after a reload. Then
+  // A message can start a new chat, or be taken after a reload. Then
   // another editor holds its text, which must not be sent a second time.
   function delivered(project, text) {
     if (board.draft?.(project).trim() === text) board.draft(project, "");
@@ -223,7 +209,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     const relaunched = !!(view && launch && view.launch && view.launch !== launch);
     if (view && project && view.project === project && (other || relaunched) &&
         (view.provider?.follows?.(frame) || view.awaitsLaunch && !other)) {
-      view.cancelPreview?.();
+      view.cancelSend?.();
       view.cancelCheck?.();
       view.awaitsLaunch = other && !relaunched;
     } else if (view && project && (view.project !== project || other || relaunched)) detach();
@@ -233,7 +219,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (conversation) view.conversation = conversation;
     view.cap = cap;
     view.say = !cap && !!board.say && ["manual", "auto"].includes(frame?.console?.mode) && !!frame.act?.tokens?.say;
-    if (!cap) view.cancelPreview?.();
+    if (!cap) view.cancelSend?.();
     if (frame) {
       view.turns = frame.thread?.turns;
       view.thread.element.hidden = view.composer.element.hidden = !project;

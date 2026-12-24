@@ -73,7 +73,7 @@ The page shows your messages and the Marshal's replies, with bold text, lists, t
 
 ### The message box
 
-Write to the Marshal in the box at the bottom. `Enter` shows the message for a last look, and **Confirm** sends it. `Shift+Enter` starts a new line. In Manual the box also takes your order when no run is open: before the first one, between goals and after a delivery. `Enter` then sends it directly, as the box on Home does.
+Write to the Marshal in the box at the bottom. `Enter` or a click on the arrow sends it at once, and **Stop** ends a reply you no longer want. `Shift+Enter` starts a new line. In Manual the box also takes your order when no run is open: before the first one, between goals and after a delivery.
 
 `/` lists Marshal's commands and `@` finds project files. The arrow keys choose, `Tab` takes the choice into the box, and `Esc` closes the list. A line at the box names the provider, the folder and the branch; choose it to open **This conversation**, which lists everything Marshal knows about it. What a provider has not reported is named once, under **Not known yet**.
 

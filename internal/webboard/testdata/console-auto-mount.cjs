@@ -195,7 +195,7 @@ test("a withdrawn action cannot reopen from a late preview reply or cross projec
   assert.ok(!confirm.isConnected);
 });
 
-test("typed commands use say, notes require preview and a receipt before clearing", async () => {
+test("typed commands use say, notes go at once and clear after their receipt", async () => {
   const p = board();
   p.frame.settingsActions.capabilities.push({...run("run/chat.send"), attemptId: "chat"});
   p.show();
@@ -216,11 +216,10 @@ test("typed commands use say, notes require preview and a receipt before clearin
     reply({requestId: body.requestId, status: "applied", result: "Note received"});
   box.value = "Keep this change";
   await p.button("Send").click();
+  await p.ready();
+  assert.equal(p.button("Confirm"), undefined);
   assert.equal(p.posts[1].op, "run/chat.send");
-  assert.equal(p.posts[1].payload.text, box.value);
-  p.frame.nowLine.work = "Still building";
-  p.show();
-  await p.button("Confirm").click();
+  assert.equal(p.posts[1].payload.text, "Keep this change");
   assert.equal(p.posts[2].requestId, p.posts[1].requestId);
   assert.equal(p.posts[2].confirmation.digest, "reviewed");
   assert.equal(box.value, "");

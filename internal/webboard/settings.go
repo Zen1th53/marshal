@@ -591,7 +591,9 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		return
 	}
 	var preview Confirmation
-	if c.Op != "task/stop" {
+	// A message to the Marshal goes at once: the owner wrote it and pressed Send,
+	// and a reply can be stopped.
+	if c.Op != "task/stop" && (c.Op != "run/chat.send" || c.Confirmation != nil) {
 		if c.Confirmation == nil {
 			refuseUnstarted(409, "Preview this exact change before confirming.")
 			return
