@@ -209,7 +209,9 @@ func New(needs Needs) *Pages {
 	p.work.Conversation(p.chat.Kept)
 	around := architecture.Around{Pointed: p.chat.About, Say: p.chat.SayBeside, Said: func() any { return p.chat.Besides() }}
 	if needs.Work.Build != nil {
-		around.Order = p.work.Order
+		around.Order = func(title, do string, who architecture.Builder) any {
+			return p.work.Order(title, do, tasks.With(who))
+		}
 	}
 	p.plan = architecture.New(needs.Map, around)
 	p.places = map[string]page{"settings": p.settings, "work": p.work, "map": p.plan, "memory": p.memory, "install": p.install, "logs": p.logs,

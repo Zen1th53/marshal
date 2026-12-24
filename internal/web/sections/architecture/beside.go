@@ -15,7 +15,7 @@ type Around struct {
 	Say  func(place, name, about, words string) (why string)
 	Said func() any
 	// Order gives work at a place to a worker. Nil: it is not offered.
-	Order func(title, do, engine string) any
+	Order func(title, do string, who Builder) any
 }
 
 // place names what was chosen, as the page knows it.
@@ -32,12 +32,21 @@ func (p *Page) hand(q request, order bool) any {
 		return p.failed(err)
 	}
 	if order {
-		return p.around.Order(q.Name+": "+firstLine(words), at.Text+"\n\n"+words, q.Engine)
+		return p.around.Order(q.Name+": "+firstLine(words), at.Text+"\n\n"+words, p.builder(q))
 	}
 	if why := p.around.Say(q.place(), q.Name, at.Text, words); why != "" {
 		return refused(errors.New(why))
 	}
 	return fields{"status": "done"}
+}
+
+// builder is whom the user named for this work, or else for the part.
+func (p *Page) builder(q request) Builder {
+	if q.Engine != "" || q.Kind != SelectPart || p.needs.Builders == nil {
+		return Builder{Engine: q.Engine}
+	}
+	all, _ := p.needs.Builders()
+	return all[q.ID]
 }
 
 func firstLine(words string) string {

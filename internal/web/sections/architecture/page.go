@@ -45,6 +45,7 @@ type Page struct {
 
 // drawing is a map on its way, and why the last one did not come.
 type drawing struct {
+	part     string // the name of the part that is read; empty for a map
 	state    string // "running", "stopped" or "failed"
 	progress string
 	thinking bool
@@ -111,6 +112,10 @@ func (p *Page) load() {
 	if err == nil && p.needs.Logic != nil {
 		courses, _ = p.needs.Logic()
 	}
+	m := beside{}
+	if err == nil {
+		m = p.beyond()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.trouble, p.indexed = "", indexed
@@ -120,10 +125,15 @@ func (p *Page) load() {
 	case err != nil:
 		p.state, p.trouble = "failed", err.Error()
 	default:
-		if levels[""].Digest != p.compared {
+		if p.needs.LastReport != nil {
+			p.report = m.report
+		} else if levels[""].Digest != p.compared {
 			p.report = nil
 		}
-		p.state, p.snapshot = "map", assemble(levels, history, p.report)
+		p.state, p.snapshot = "map", assemble(levels, history, p.report, m.problems)
+		if len(m.builders) > 0 {
+			p.snapshot["builders"] = m.builders
+		}
 		if len(functions) > 0 {
 			p.snapshot["functions"] = functions
 		}
@@ -133,6 +143,29 @@ func (p *Page) load() {
 		p.draft = !levels[""].Accepted
 	}
 	p.version++
+}
+
+// beside is what stands on the map without being drawn.
+type beside struct {
+	report   *Report
+	problems []Problem
+	builders map[string]Builder
+}
+
+// beyond reads that. What cannot be read is left out: the map counts without it.
+func (p *Page) beyond() (m beside) {
+	if p.needs.LastReport != nil {
+		if report, found, err := p.needs.LastReport(p.ctx); found && err == nil {
+			m.report = &report
+		}
+	}
+	if p.needs.Problems != nil {
+		m.problems, _ = p.needs.Problems()
+	}
+	if p.needs.Builders != nil {
+		m.builders, _ = p.needs.Builders()
+	}
+	return m
 }
 
 func levelsOf(show func(Look) (Drawing, error)) (map[string]Drawing, error) {
@@ -162,7 +195,7 @@ func levelsOf(show func(Look) (Drawing, error)) (map[string]Drawing, error) {
 }
 
 // assemble makes the form in which the page draws a map.
-func assemble(levels map[string]Drawing, history []Revision, report *Report) fields {
+func assemble(levels map[string]Drawing, history []Revision, report *Report, problems []Problem) fields {
 	top := levels[""]
 	layouts, groups, parts, connections := fields{}, fields{}, map[string]fields{}, fields{}
 	for inside, d := range levels {
@@ -203,17 +236,25 @@ func assemble(levels map[string]Drawing, history []Revision, report *Report) fie
 	if !top.Accepted {
 		out["proposal"] = fields{"revision": top.Revision}
 	}
-	if report != nil {
-		out["findings"], out["conform"] = findings(report)
+	if report != nil || len(problems) > 0 {
+		found, conform := findings(report, problems)
+		out["findings"] = found
+		if report != nil {
+			out["conform"] = conform
+		}
 	}
 	return out
 }
 
-// findings puts what differs at its places.
-func findings(report *Report) (map[string][]fields, fields) {
+// findings puts what differs at its places. A difference that is followed stands
+// there as it is now, instead of as the comparison found it.
+func findings(report *Report, problems []Problem) (map[string][]fields, fields) {
 	at := map[string][]fields{}
+	if report == nil {
+		report = &Report{}
+	}
 	open, unknown := 0, 0
-	for i, f := range report.Findings {
+	put := func(f Finding) fields {
 		place := f.Part
 		if place == "" {
 			place = f.Line
@@ -225,14 +266,33 @@ func findings(report *Report) (map[string][]fields, fields) {
 		severity := "warning"
 		if f.Unknown {
 			severity = "info"
+		}
+		one := fields{"title": f.Text, "severity": severity, "status": "open", "evidence": where, "unknown": f.Unknown}
+		at[place] = append(at[place], one)
+		return one
+	}
+	for i, f := range report.Findings {
+		if f.Unknown {
 			unknown++
 		} else {
 			open++
 		}
-		at[place] = append(at[place], fields{"id": "difference-" + strconv.Itoa(i+1), "title": f.Text, "severity": severity,
-			"status": "open", "evidence": where, "unknown": f.Unknown})
+		if f.Unknown || len(problems) == 0 {
+			put(f)["id"] = "difference-" + strconv.Itoa(i+1)
+		}
 	}
-	return at, fields{"matches": report.Matches, "differences": open, "unknown": unknown}
+	for _, x := range problems {
+		one := put(x.Finding)
+		one["id"], one["status"], one["followed"] = x.ID, x.State, true
+		if !x.Since.IsZero() {
+			one["since"] = x.Since.Format(time.RFC3339)
+		}
+	}
+	conform := fields{"matches": report.Matches, "differences": open, "unknown": unknown, "old": report.Old}
+	if !report.Made.IsZero() {
+		conform["made"] = report.Made.Format(time.RFC3339)
+	}
+	return at, conform
 }
 
 // Frame is what the page draws at once. The map itself is read on its own when
@@ -246,7 +306,8 @@ func (p *Page) Frame() any {
 		"ready": n.Show != nil, "version": p.version, "state": p.state, "trouble": p.trouble, "busy": p.busy, "indexed": p.indexed, "talks": said,
 		"can": map[string]bool{"index": n.Index != nil, "create": n.Create != nil, "accept": n.Accept != nil, "point": n.Point != nil, "talk": n.Point != nil, "order": n.Point != nil && p.around.Order != nil,
 			"conform": n.Conform != nil, "earlier": n.ShowAt != nil, "restore": n.Restore != nil, "find": n.Find != nil, "uses": n.Uses != nil, "search": n.Search != nil,
-			"related": n.Related != nil, "overview": n.Overview != nil, "lines": n.Lines != nil},
+			"related": n.Related != nil, "overview": n.Overview != nil, "lines": n.Lines != nil,
+			"readpart": n.ReadPart != nil, "inside": n.Inside != nil, "plan": n.Problems != nil && n.PlanProblem != nil, "builder": n.Builders != nil && n.ChooseBuilder != nil},
 	}
 	if p.index != nil {
 		out["index"] = fields{"text": p.index.Text, "done": p.index.Done, "total": p.index.Total, "finished": p.index.Finished, "failed": p.index.Failed}
@@ -256,7 +317,7 @@ func (p *Page) Frame() any {
 		for _, s := range d.steps {
 			steps = append(steps, fields{"title": s.Title, "state": s.State})
 		}
-		one := fields{"state": d.state, "progress": d.progress, "thinking": d.thinking, "steps": steps, "failure": d.failure, "button": d.button, "started": d.started}
+		one := fields{"part": d.part, "state": d.state, "progress": d.progress, "thinking": d.thinking, "steps": steps, "failure": d.failure, "button": d.button, "started": d.started}
 		if d.question != nil {
 			one["question"] = fields{"id": d.card, "text": d.question.Text, "choices": d.question.Choices}
 		}
@@ -301,7 +362,7 @@ func (p *Page) earlier(revision int) any {
 	if err != nil {
 		return refused(err)
 	}
-	return fields{"status": "done", "map": assemble(levels, nil, nil)}
+	return fields{"status": "done", "map": assemble(levels, nil, nil, nil)}
 }
 
 // Read looks something up in the code, or reads an earlier revision.
@@ -309,6 +370,17 @@ func (p *Page) Read(ask func(string) string) any {
 	number := func(name string) int { n, _ := strconv.Atoi(ask(name)); return max(0, n) }
 	if ask("what") == "revision" {
 		return p.earlier(number("number"))
+	}
+	if ask("what") == "inside" && p.needs.Inside != nil {
+		read, found, err := p.needs.Inside(ask("text"))
+		if err != nil {
+			return refused(err)
+		}
+		out := fields{"status": "done", "read": found, "old": read.Old}
+		if found && !read.Made.IsZero() {
+			out["made"] = read.Made.Format(time.RFC3339)
+		}
+		return out
 	}
 	n, text, offset := p.needs, ask("text"), number("offset")
 	var answer Answer
@@ -345,7 +417,8 @@ type request struct {
 	Words    string `json:"words"`
 	Question string `json:"question"`
 	Choice   string `json:"choice"`
-	Engine   string `json:"engine"`
+	Builder
+	On bool `json:"on"`
 }
 
 // Do carries out one press.
@@ -361,7 +434,19 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	case action == "index" && n.Index != nil:
 		return p.readCode()
 	case action == "create" && n.Create != nil:
-		return p.create(q.Words)
+		return p.draw("", func(ctx context.Context) <-chan Event { return n.Create(ctx, q.Words) })
+	case action == "readpart" && n.ReadPart != nil && q.ID != "":
+		return p.draw(q.Name, func(ctx context.Context) <-chan Event { return n.ReadPart(ctx, q.ID) })
+	case action == "plan" && n.PlanProblem != nil:
+		if err := n.PlanProblem(q.ID, q.On); err != nil {
+			return refused(err)
+		}
+		p.beside(p.load)
+	case action == "builder" && n.ChooseBuilder != nil:
+		if err := n.ChooseBuilder(q.ID, q.Builder); err != nil {
+			return p.failed(err)
+		}
+		p.beside(p.load)
 	case action == "stop":
 		p.mu.Lock()
 		if p.underway() {
@@ -473,19 +558,20 @@ func (p *Page) readCode() any {
 // underway needs mu.
 func (p *Page) underway() bool { return p.drawing != nil && p.drawing.state == "running" }
 
-func (p *Page) create(wish string) any {
+// draw follows an engine that draws a map or, with its name, reads one part.
+func (p *Page) draw(part string, events func(context.Context) <-chan Event) any {
 	p.mu.Lock()
 	if p.underway() {
 		p.mu.Unlock()
-		return refused(errors.New("A map is being drawn already."))
+		return refused(errors.New("An engine works on the map already. Wait for its end or stop it."))
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
-	d := &drawing{state: "running", started: time.Now(), cancel: cancel}
+	d := &drawing{part: part, state: "running", started: time.Now(), cancel: cancel}
 	p.drawing = d
 	p.mu.Unlock()
 	p.beside(func() {
 		defer cancel()
-		for e := range p.needs.Create(ctx, wish) {
+		for e := range events(ctx) {
 			p.mu.Lock()
 			p.next++
 			d.take(e, "ask-"+strconv.Itoa(p.next))
@@ -503,6 +589,9 @@ func (p *Page) create(wish string) any {
 			p.drawing = nil
 		case d.state == "running" && ctx.Err() == nil:
 			d.state, d.failure = "failed", "The drawing ended before the map was there."
+			if part != "" {
+				d.failure = "The reading ended before it was done."
+			}
 		case ctx.Err() != nil:
 			d.state, d.failure = "stopped", ""
 		}

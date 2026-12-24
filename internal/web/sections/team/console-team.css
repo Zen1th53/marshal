@@ -32,6 +32,11 @@
 #console-shell .tv-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
 #console-shell .cv .tv-facts { display:grid; grid-template-columns:200px minmax(0,1fr); gap:4px 18px; }
 #console-shell .cv .tv-facts { margin-top:14px; padding-left:14px; border-left:2px solid var(--line); color:var(--muted); font:12px/1.8 var(--mono); }
+#console-shell .cv .tv-skills { margin:12px 0; padding:0; list-style:none; }
+#console-shell .cv .tv-skills li { padding:10px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+#console-shell .cv .tv-skills span { margin-left:10px; color:var(--muted); font:12px/1.6 var(--mono); }
+#console-shell .cv .tv-skills p { margin:2px 0 0; color:var(--muted); font-size:14px; }
+#console-shell .tv-more { margin-top:28px; }
 #console-shell .tv-absent { padding-top:14px !important; color:var(--muted); font-size:14px; }
 @media (max-width:719px) {
   #console-shell .tv-top { flex-wrap:wrap; }

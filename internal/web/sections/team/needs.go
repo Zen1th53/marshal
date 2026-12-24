@@ -17,6 +17,18 @@ type Needs struct {
 	// SignIn carries out one of the Ways of an engine and returns when the user is
 	// signed in, or with why not. The end of ctx gives it up.
 	SignIn func(ctx context.Context, engine, way string) error
+	// Skills are what the engines can load by themselves in this project. It reads
+	// the disk and is asked only for a press.
+	Skills func() []Skill
+}
+
+// Skill is one that an engine finds. Marshal only shows it.
+type Skill struct {
+	Name   string `json:"name"`
+	About  string `json:"about"`
+	Engine string `json:"engine"` // the ID of the engine that loads it
+	Whose  string `json:"whose"`  // "user", "project" or "plug-in"
+	Plugin string `json:"plugin"` // the name of the plug-in; may be empty
 }
 
 // Known is an answer that may be missing.

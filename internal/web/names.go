@@ -12,6 +12,7 @@ type (
 	SettingPart       = sections.SettingPart
 	SettingOption     = sections.SettingOption
 	SettingItem       = sections.SettingItem
+	SettingPast       = sections.SettingPast
 	WorkNeeds         = sections.WorkNeeds
 	WorkWith          = sections.WorkWith
 	WorkFile          = sections.WorkFile
@@ -60,6 +61,9 @@ type (
 	Selection         = sections.Selection
 	Pointed           = sections.Pointed
 	MapReport         = sections.MapReport
+	MapPartRead       = sections.MapPartRead
+	MapProblem        = sections.MapProblem
+	MapBuilder        = sections.MapBuilder
 	MapFinding        = sections.MapFinding
 	MapAnswer         = sections.MapAnswer
 	MapPlace          = sections.MapPlace
@@ -92,6 +96,7 @@ type (
 	TeamNeeds         = sections.TeamNeeds
 	TeamEngine        = sections.TeamEngine
 	SignInWay         = sections.SignInWay
+	EngineSkill       = sections.EngineSkill
 	TeamButton        = sections.TeamButton
 	Known             = sections.Known
 	ComputerNeeds     = sections.ComputerNeeds
@@ -132,6 +137,9 @@ const (
 	MapProgress      = sections.MapProgress
 	MapFinished      = sections.MapFinished
 	MapFailed        = sections.MapFailed
+	ProblemOpen      = sections.ProblemOpen
+	ProblemPlanned   = sections.ProblemPlanned
+	ProblemFixed     = sections.ProblemFixed
 	SelectPart       = sections.SelectPart
 	SelectLine       = sections.SelectLine
 	SelectArea       = sections.SelectArea

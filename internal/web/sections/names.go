@@ -24,6 +24,7 @@ type (
 	SettingPart       = settings.Part
 	SettingOption     = settings.Option
 	SettingItem       = settings.Item
+	SettingPast       = settings.Past
 	WorkNeeds         = tasks.Needs
 	WorkWith          = tasks.With
 	WorkFile          = tasks.File
@@ -72,6 +73,9 @@ type (
 	Selection         = architecture.Selection
 	Pointed           = architecture.Pointed
 	MapReport         = architecture.Report
+	MapPartRead       = architecture.PartRead
+	MapProblem        = architecture.Problem
+	MapBuilder        = architecture.Builder
 	MapFinding        = architecture.Finding
 	MapAnswer         = architecture.Answer
 	MapPlace          = architecture.Place
@@ -104,6 +108,7 @@ type (
 	TeamNeeds         = team.Needs
 	TeamEngine        = team.Engine
 	SignInWay         = team.Way
+	EngineSkill       = team.Skill
 	TeamButton        = team.Button
 	Known             = team.Known
 	ComputerNeeds     = computer.Needs
@@ -143,6 +148,9 @@ const (
 	MapProgress      = architecture.Progress
 	MapFinished      = architecture.Finished
 	MapFailed        = architecture.Failed
+	ProblemOpen      = architecture.ProblemOpen
+	ProblemPlanned   = architecture.ProblemPlanned
+	ProblemFixed     = architecture.ProblemFixed
 	SelectPart       = architecture.SelectPart
 	SelectLine       = architecture.SelectLine
 	SelectArea       = architecture.SelectArea

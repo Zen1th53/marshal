@@ -78,7 +78,7 @@ export function marks(frame) {
   const reviewing = jobs.filter(j => j.kind === "review").length;
   if (reviewing) out.reviews = {text: String(reviewing), words: reviewing + (reviewing === 1 ? " review runs" : " reviews run")};
   if (places.map?.drawing?.question) out.architecture = {needs: true, words: "a question waits for you"};
-  else if (places.map?.drawing?.state === "running") out.architecture = {words: "is being drawn"};
+  else if (places.map?.drawing?.state === "running") out.architecture = {words: places.map.drawing.part ? "a part is being read" : "is being drawn"};
   else if (waits.some(w => w.place === "architecture")) out.architecture = {needs: true, words: "a new map waits for your Accept"};
   const kept = places.memory?.waiting?.length;
   if (kept) out.memory = {needs: true, text: String(kept), words: kept + (kept === 1 ? " waits" : " wait") + " for your word"};

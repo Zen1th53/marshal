@@ -32,9 +32,8 @@ func (p *Page) unchosen(what string) With {
 
 // Order gives one piece of work that is not in the plan to a new worker. No engine
 // is the usual one.
-func (p *Page) Order(title, do, engine string) any {
-	with := With{Engine: engine}
-	if engine == "" {
+func (p *Page) Order(title, do string, with With) any {
+	if with.Engine == "" {
 		with = p.unchosen("build")
 	}
 	switch {

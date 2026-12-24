@@ -124,11 +124,16 @@ func (p *Page) Frame() any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return fields{"ready": p.needs.Engines != nil, "looking": p.looking, "trouble": p.trouble,
-		"can": fields{"check": p.needs.Check != nil, "signin": p.needs.SignIn != nil}}
+		"can": fields{"check": p.needs.Check != nil, "signin": p.needs.SignIn != nil, "skills": p.needs.Skills != nil}}
 }
 
-// Read has nothing more to tell than the frame.
-func (p *Page) Read(func(string) string) any { return nil }
+// Read lists the skills of the engines.
+func (p *Page) Read(ask func(string) string) any {
+	if ask("what") != "skills" || p.needs.Skills == nil {
+		return refused("This is not offered here.")
+	}
+	return fields{"status": "done", "skills": append([]Skill{}, p.needs.Skills()...)}
+}
 
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {
