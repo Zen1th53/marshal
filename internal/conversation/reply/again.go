@@ -14,6 +14,11 @@ func Limited(parts []Part) string {
 		switch {
 		case p.Text != "":
 			arrived += p.Text + "\n"
+		case p.Added != nil:
+			arrived += "[The user added meanwhile: " + p.Added.Text + "]\n"
+			for _, f := range p.Added.Files {
+				arrived += "[with the file: " + f.Path + "]\n"
+			}
 		case p.Activity != nil:
 			state := "done"
 			if p.Activity.State != Done {

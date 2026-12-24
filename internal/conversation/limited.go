@@ -66,9 +66,11 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			goOn = limit.Until(stop, result.Limit.Until.Add(h.spare))
 		}
 		if stop.Err() != nil {
-			h.mu.Lock()
-			live.cutOff = h.closed // it is offered again at the next start
-			h.mu.Unlock()
+			// Only Head.Stop is surely the user's word. A context also ends when a
+			// window closes together with Marshal; then the message is offered again.
+			live.mu.Lock()
+			live.cutOff = !live.held
+			live.mu.Unlock()
 			return reply.Result{Stopped: true, Facts: result.Facts}
 		}
 		if !goOn {

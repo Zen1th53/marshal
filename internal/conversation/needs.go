@@ -43,7 +43,7 @@ type Needs struct {
 	// is reached. It may be nil: then none is offered.
 	OtherEngines func(engine string) []OtherEngine
 	// Tell gets a plain sentence for the user that belongs to no turn, such as
-	// that old conversations were removed. It may be nil.
+	// that old conversations were removed. It may be nil: then none are removed.
 	Tell func(sentence string)
 	// Room is how many bytes the saved conversations of the project may take. 0 is
 	// 256 MiB, and less than 0 is no limit. Near it the oldest conversations lose
@@ -128,8 +128,10 @@ type Engine struct {
 	// then closed, also after Cancel and when the context is cancelled.
 	Send func(context.Context, Session, EngineMessage) <-chan Event
 	// Add adds a message to the running turn, for engines that take one in between.
-	// It is called from another goroutine while Send runs. An error means that the
-	// engine surely did not get it. It may be nil: then every message waits for
+	// It is called from another goroutine while Send runs. An error that comes
+	// before the context ends means that the engine surely did not get it; the
+	// message is then sent in its turn. After the end nobody knows, and it is sent
+	// only after a click. It may be nil: then every message waits for
 	// the end of the turn.
 	Add func(context.Context, Session, EngineMessage) error
 	// Key is the engine's own name of a session, by which it can open the session
@@ -207,4 +209,5 @@ func (h *Head) Connect(n Needs) {
 	}, spokenText)
 	h.line = h.newLine(n.Store)
 	h.spare, h.look = cmp.Or(h.spare, limit.Spare), cmp.Or(h.look, 5*time.Second)
+	h.patience = cmp.Or(h.patience, 20*time.Second)
 }

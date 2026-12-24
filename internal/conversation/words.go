@@ -231,7 +231,8 @@ type Turn struct {
 	Reply []Part    `json:"reply,omitempty"` // in the order it arrived
 	State TurnState `json:"state"`
 	// CutOff says that Marshal itself ended before the turn did, so nobody knows
-	// how far the engine came. State is then TurnStopped. While such a turn is the
+	// how far the engine came, or that the message was still waiting for a limit
+	// when its window or Marshal closed. State is then TurnStopped. While such a turn is the
 	// last one, a window offers two clicks: Head.SendAgain and Head.Leave.
 	CutOff bool `json:"cutOff,omitempty"`
 	// Again says that the message had been sent before; see Head.SendAgain.

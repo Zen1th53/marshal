@@ -145,3 +145,76 @@ func TestAPartOfAReplyIsNotDoneTwice(t *testing.T) {
 		t.Fatalf("saved: %+v", r)
 	}
 }
+
+// A window that closes ends its context before Marshal closes. That is no Stop.
+func TestWaitForALimitThatIsCutOffIsOfferedAgain(t *testing.T) {
+	for _, byUser := range []bool{false, true} {
+		h := connected(Needs{Engine: scripted(Event{Kind: Failed, Text: "Limit.", Limit: &Limit{Until: time.Now().Add(time.Hour)}}), Store: memoryStore()})
+		ctx, leave := context.WithCancel(context.Background())
+		events := h.Take(ctx, Message{Text: "one"})
+		all := until(t, events, Asked)
+		id := all[0].Conversation
+		must(t, h.Answer(id, all[len(all)-1].Question.ID, "wait"))
+		until(t, events, Progress)
+		if byUser {
+			h.Stop(id)
+		} else {
+			leave()
+		}
+		h.Close()
+		leave()
+		c, err := h.Open(id)
+		must(t, err)
+		if c.Turns[0].State != TurnStopped || c.Turns[0].CutOff == byUser {
+			t.Fatalf("stopped by the user %v: %+v", byUser, c.Turns[0])
+		}
+	}
+}
+
+func TestAnotherEngineHearsWhatWasAddedAndGetsNoForeignKey(t *testing.T) {
+	s := newStage()
+	var opened []EngineChoice
+	broken := false
+	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+		if opened = append(opened, c); broken {
+			return nil, &Failure{Text: "Not signed in."}
+		}
+		return c.Engine, nil
+	}
+	s.Key = func(s Session) string { return "key of " + s.(string) }
+	s.Add = func(context.Context, Session, EngineMessage) error { return nil }
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), OtherEngines: func(string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }})
+	events := h.Take(context.Background(), Message{Text: "one", Engine: "a"})
+	first, _ := next(t, events)
+	id := first.Conversation
+	eventually(t, "the engine has it", func() bool { return len(s.received()) == 1 })
+	added, err := h.Queue(Message{Conversation: id, Text: "and the tests"})
+	must(t, err)
+	must(t, h.SendNow(id, added))
+	until(t, events, AddedToTurn)
+	move := func() {
+		t.Helper()
+		s.ends <- Event{Kind: Failed, Text: "Limit.", Limit: &Limit{}}
+		all := until(t, events, Asked)
+		must(t, h.Answer(id, all[len(all)-1].Question.ID, "engine:b"))
+	}
+	move()
+	eventually(t, "the other engine has it", func() bool { return len(s.received()) == 2 })
+	if !strings.Contains(s.full[1], "The user added meanwhile: and the tests") {
+		t.Fatalf("the other engine was told: %s", s.full[1])
+	}
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+
+	events = h.Take(context.Background(), Message{Conversation: id, Text: "two", Engine: "a"})
+	eventually(t, "the engine has it", func() bool { return len(s.received()) == 3 })
+	broken = true
+	move()
+	rest(t, events)
+	c, err := h.Open(id)
+	must(t, err)
+	if c.Turns[0].EngineSession != "key of b" || c.Turns[1].Engine != "b" || c.Turns[1].EngineSession != "" {
+		t.Fatalf("saved: %+v", c.Turns)
+	}
+	h.Close()
+}

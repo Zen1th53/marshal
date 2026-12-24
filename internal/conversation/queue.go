@@ -18,12 +18,10 @@ import (
 // also over a restart, and go out one after the other. The errors of these
 // functions are sentences the user can read.
 
-// addTime is how long an engine may take to accept an addition.
-const addTime = 20 * time.Second
-
 var (
 	errEmpty   = errors.New("A message needs text or a file.")
 	errNotAdds = errors.New("The engine takes no message while it works. This one goes out first when the reply ends.")
+	errUnsure  = errors.New("It is not known whether the engine got this message. It is held, and goes out only when you send it.")
 	errUnsaved = errors.New("Your answer was given, but what you wrote with it could not be saved.")
 )
 
@@ -181,9 +179,13 @@ func (h *Head) SendNow(conversation, id string) error {
 	if !taken {
 		return waiting.ErrGone
 	}
-	if h.add(live, read(item.Body)) {
+	switch err := h.add(live, read(item.Body)); err {
+	case nil:
 		h.line.Gone(conversation)
 		return nil
+	case errUnsure:
+		h.line.Back(conversation, true)
+		return err
 	}
 	h.line.Back(conversation, false)
 	items, err := h.line.List(conversation)
@@ -198,20 +200,24 @@ func (h *Head) SendNow(conversation, id string) error {
 	return errNotAdds
 }
 
-// add adds a message to the running turn and reports whether the engine has it.
-func (h *Head) add(live *running, w written) bool {
+// add adds a message to the running turn. The error is errNotAdds when the engine
+// does not have it, and errUnsure when that is not known.
+func (h *Head) add(live *running, w written) error {
 	live.adding.Lock()
 	defer live.adding.Unlock()
 	if h.needs.Engine.Add == nil || live.handle == nil || len(live.added) == cap(live.added) {
-		return false
+		return errNotAdds
 	}
-	ctx, end := context.WithTimeout(context.Background(), addTime)
+	ctx, end := context.WithTimeout(context.Background(), h.patience)
 	defer end()
 	if h.needs.Engine.Add(ctx, live.handle, EngineMessage{Text: voice.Say(w.About, w.Text), Files: w.Files}) != nil {
-		return false
+		if ctx.Err() != nil {
+			return errUnsure
+		}
+		return errNotAdds
 	}
 	live.added <- reply.Addition{Text: w.Text, Files: convert(w.Files, func(f File) reply.File { return reply.File(f) })}
-	return true
+	return nil
 }
 
 // next sends the first message that waits, when nothing runs.
@@ -293,7 +299,9 @@ func (h *Head) AnswerWith(conversation, question, choice, words string) error {
 		return errUnsaved
 	}
 	if h.needs.Engine.Add != nil {
-		_ = h.SendNow(conversation, id) // otherwise it waits, first in the line
+		if err := h.SendNow(conversation, id); errors.Is(err, errUnsure) {
+			return err
+		} // after any other it waits, first in the line
 	}
 	h.next(conversation)
 	return nil

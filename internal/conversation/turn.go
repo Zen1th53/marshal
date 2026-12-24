@@ -39,7 +39,7 @@ type running struct {
 	kept   bool // the turn is saved, so the message waits no more
 	again  bool // the message was sent before; see Head.SendAgain
 	free   bool // the turn failed, and what waits goes on nevertheless
-	cutOff bool // Marshal closes while the message waits for a limit
+	cutOff bool // the window or Marshal closed while the message waited for a limit
 
 	arrived string // what a limit left of the reply, for the engine
 	from    string // the engine that a limit made the user leave
@@ -270,6 +270,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 
 // reply gets the engine's reply over the conversation's session.
 func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool) reply.Result {
+	live.key = "" // of the engine before, after a limit
 	choice := session.Choice{Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
 	earlier, err := h.earlier(m.Conversation, live.turn, isNew)
 	if err != nil {
@@ -368,7 +369,6 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 			s.Introduced = false
 		}
 	}
-	live.key = ""
 	if s.Introduced && h.needs.Engine.Key != nil {
 		live.key = h.needs.Engine.Key(s.Handle)
 	}

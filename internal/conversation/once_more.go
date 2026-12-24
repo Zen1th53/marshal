@@ -115,13 +115,13 @@ func (h *Head) Copy(conversation, before string) (Copied, error) {
 const usualRoom = 256 << 20
 
 // makeRoom removes old text when the conversations take too much room, and names
-// what it removed.
+// what it removed. Nothing is removed when nobody could be told.
 func (h *Head) makeRoom() {
 	limit := h.needs.Room
 	if limit == 0 {
 		limit = usualRoom
 	}
-	if limit < 0 || !h.making.TryLock() {
+	if limit < 0 || h.needs.Tell == nil || !h.making.TryLock() {
 		return
 	}
 	defer h.making.Unlock()
@@ -131,9 +131,6 @@ func (h *Head) makeRoom() {
 		h.mu.Unlock()
 		return runs || h.line.Count(id) > 0
 	})
-	if h.needs.Tell == nil {
-		return
-	}
 	if len(cleared) > 0 {
 		h.needs.Tell(removed(cleared))
 	}

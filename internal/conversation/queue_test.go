@@ -268,3 +268,26 @@ func TestNoMessageIsLostAtTheEndOfATurn(t *testing.T) {
 		}
 	}
 }
+
+// Nobody knows whether the engine has an addition that it did not confirm.
+func TestUnconfirmedAdditionIsNotSentAgainByItself(t *testing.T) {
+	s := newStage()
+	s.Add = func(ctx context.Context, _ Session, _ EngineMessage) error { <-ctx.Done(); return ctx.Err() }
+	h := New()
+	h.patience = 10 * time.Millisecond
+	h.Connect(Needs{Engine: s.Engine, Store: memoryStore()})
+	events := h.Take(context.Background(), Message{Text: "one"})
+	first, _ := next(t, events)
+	eventually(t, "the engine has it", func() bool { return len(s.received()) == 1 })
+	id, err := h.Queue(Message{Conversation: first.Conversation, Text: "two"})
+	must(t, err)
+	if err := h.SendNow(first.Conversation, id); !errors.Is(err, errUnsure) {
+		t.Fatalf("send now: %v", err)
+	}
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	h.Close()
+	if got := texts(t, h, first.Conversation); got != "two*" || len(s.received()) != 1 {
+		t.Fatalf("waiting %q, sent %q", got, s.received())
+	}
+}
