@@ -101,6 +101,10 @@ type turn struct {
 	tools map[string]*tool
 	held  []*tool // calls that do not say yet what they do
 	order []*tool
+
+	plans []written // those that wait for a yes, see approval.go
+	rest  string    // the engine's words since the first of them
+	idle  bool      // the engine has ended its turn, and Marshal asks about them
 }
 
 // Send gives the engine a message. tell gets every event of the answer in order,
@@ -184,6 +188,11 @@ func (s *Session) stop(t *turn) {
 		return
 	}
 	t.stopped = true
+	if t.idle { // the engine does nothing that it could stop
+		s.end(t, Event{Kind: Failed, Text: stoppedText, Stopped: true})
+		s.mu.Unlock()
+		return
+	}
 	written := t.written
 	s.withdraw(func(*ask) bool { return true }) // the protocol wants them answered
 	s.mu.Unlock()
@@ -261,6 +270,8 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 	case t.stopped:
 		fail(stoppedText)
 	case refused && s.goOn(t):
+	case !t.waits && reply.Reason == "end_turn" && s.asksForPlan(t):
+		s.signed(true)
 	case refused || reply.Reason == "end_turn":
 		s.signed(true)
 		s.end(t, Event{Kind: Finished})
@@ -331,6 +342,7 @@ func (s *Session) Facts() Facts {
 // settle ends what is still open in a turn: the calls with state, or as failed
 // where the user said no, and the questions unanswered.
 func (s *Session) settle(t *turn, state string) {
+	s.release(t)
 	s.show(t)
 	s.thought(t, false, "")
 	for _, one := range t.order {
@@ -370,7 +382,7 @@ func (s *Session) Notification(method string, params json.RawMessage) {
 			ID json.RawMessage `json:"requestId"`
 		}
 		if json.Unmarshal(params, &in) == nil {
-			s.withdraw(func(a *ask) bool { return string(a.id) == string(in.ID) })
+			s.withdraw(func(a *ask) bool { return !a.after && string(a.id) == string(in.ID) })
 		}
 	case "session/update":
 		var in struct {
@@ -460,6 +472,7 @@ func (s *Session) update(raw json.RawMessage) {
 			part.Text = ""
 		}
 		if in.Kind == "agent_thought_chunk" {
+			s.release(t)
 			s.show(t)
 			t.apart = true
 			s.thought(t, true, part.Text)
@@ -487,12 +500,31 @@ func (s *Session) update(raw json.RawMessage) {
 
 // say adds a piece to the answer. Two messages of the engine are two paragraphs.
 func (s *Session) say(t *turn, message, text string) {
+	if len(t.plans) > 0 { // some of it can be needless, see release
+		if t.rest != "" && message != t.message {
+			text = "\n\n" + text
+		}
+		t.message = message
+		t.rest += text
+		if strings.TrimSpace(text) != "" {
+			t.refused = false
+		}
+		return
+	}
+	if message != t.message {
+		t.apart = true
+	}
+	t.message = message
+	s.write(t, text)
+}
+
+func (s *Session) write(t *turn, text string) {
 	s.show(t)
 	s.thought(t, false, "")
-	if t.wrote && (t.apart || message != t.message) {
+	if t.wrote && t.apart {
 		text = "\n\n" + text
 	}
-	t.message, t.wrote, t.apart = message, true, false
+	t.wrote, t.apart = true, false
 	if strings.TrimSpace(text) != "" {
 		t.refused = false
 	}

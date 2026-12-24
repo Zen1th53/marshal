@@ -54,6 +54,12 @@ func (h *Head) Limits(ctx context.Context) (all []Limit) {
 // askLimits asks one open engine for its limits and keeps the answer. An answer
 // without any window, or none, says that the engine does not know them yet.
 func (h *Head) askLimits(ctx context.Context, one *open) {
+	if !one.talk.TellsLimits() {
+		h.mu.Lock()
+		h.factsOf(one.who).mute = true
+		h.mu.Unlock()
+		return
+	}
 	raw, err := one.talk.Quota(ctx)
 	if ctx.Err() != nil {
 		return
@@ -76,11 +82,5 @@ func (h *Head) learn(ctx context.Context, one *open) {
 	ctx, cancel := context.WithTimeout(ctx, limitsWait)
 	defer cancel()
 	one.talk.AskAccount(ctx)
-	if one.talk.TellsLimits() {
-		h.askLimits(ctx, one)
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.factsOf(one.who).mute = true
+	h.askLimits(ctx, one)
 }

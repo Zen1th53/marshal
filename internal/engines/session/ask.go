@@ -22,6 +22,7 @@ type ask struct {
 	replies []any // what goes back for each choice; nil goes on to the next question
 	no      []bool
 
+	after  bool // it is Marshal's own, after the engine's turn; see asksForPlan
 	form   *form.Form
 	chosen []int
 }
@@ -124,6 +125,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 		return nil
 	}
 	if a.form != nil {
+		s.release(t)
 		s.show(t)
 		s.next(t, a)
 		return nil
@@ -203,7 +205,9 @@ func (s *Session) withdraw(match func(*ask) bool) {
 	for id, a := range s.asks {
 		if match(a) {
 			delete(s.asks, id)
-			s.client.Answer(a.id, a.withdrawn(), nil)
+			if !a.after {
+				s.client.Answer(a.id, a.withdrawn(), nil)
+			}
 		}
 	}
 }
@@ -222,7 +226,11 @@ func (s *Session) Answer(question, choice, words string) error {
 		return &Problem{Text: "This is not one of the answers to the question."}
 	}
 	delete(s.asks, question)
-	if words = strings.TrimSpace(words); words != "" { // the protocol has no place for them in an answer
+	if words = strings.TrimSpace(words); a.after {
+		s.approved(t, a.no[i], words)
+		return nil
+	}
+	if words != "" { // the protocol has no place for them in an answer
 		about := ""
 		if a.about != nil {
 			about = s.words(a.about)

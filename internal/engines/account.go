@@ -33,6 +33,9 @@ type Account struct {
 	Limits []Limit // those that have not been reset since they were told
 	// NoLimits is one sentence that says why Limits is empty, and "" when it is not.
 	NoLimits string
+	// TellsNone says that the engine offers no limits, so NoLimits is no failure and asking
+	// again does not help. One that is used up is in Limits once it has refused a message.
+	TellsNone bool
 	// Full says that a limit of the whole account is used up. Free is when it is free
 	// again; zero when that is not known.
 	Full bool
@@ -208,10 +211,7 @@ func (a *Account) fill(f facts, now time.Time) {
 	switch {
 	case len(a.Limits) > 0:
 	case f.mute:
-		a.NoLimits = a.Title + " does not tell its limits."
-		if len(session.Groups(a.Engine)) > 0 {
-			a.NoLimits += " One that is used up is shown here once it has refused a message."
-		}
+		a.NoLimits, a.TellsNone = a.Title+" does not tell its limits.", true
 	case f.signIn == SignedOut:
 		a.NoLimits = a.Title + " is not signed in with this account."
 	case f.silent:

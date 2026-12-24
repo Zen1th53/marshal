@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/engines/session/antigravity"
+	"github.com/Zen1th53/marshal/internal/engines/session/claude"
 	"github.com/Zen1th53/marshal/internal/engines/session/mask"
 )
 
@@ -31,7 +33,17 @@ func antigravityUse(server string, o *tool) (string, any) {
 	if !antigravityTool(server, o) {
 		return "", nil
 	}
-	return strings.TrimPrefix(o.name, "mcp_"+server+"_"), o.input
+	_, tool, arguments := antigravity.Used(o.input)
+	return tool, arguments
+}
+
+// claudeFile is the title of a step with a file in which Claude Code keeps its plans. Where
+// that lies says nothing to the user.
+func claudeFile(env []string, kind, path string) string {
+	if !claude.OwnPlan(env, path) {
+		return ""
+	}
+	return map[string]string{"edit": "Write down the plan", "read": "Read the plan"}[kind]
 }
 
 // titled is the title that Marshal has for the use of a tool of its servers, or "". With
@@ -61,13 +73,11 @@ func (s *Session) words(o *tool) string {
 	if title := s.titled(o, true); title != "" {
 		return title
 	}
-	if path := o.path(); path != "" && s.kind.ownPlan != nil && s.kind.ownPlan(s.order.Env, path) {
-		o.private = true
-		switch o.kind { // where the engine keeps its plans says nothing to the user
-		case "edit":
-			return "Write down the plan"
-		case "read":
-			return "Read the plan"
+	if path := o.path(); path != "" && s.kind.ownFile != nil {
+		if title := s.kind.ownFile(s.order.Env, o.kind, path); title != "" {
+			// The question for a yes shows a plan; anything else can be read in its step.
+			o.private = s.kind.wantsYes == nil || s.kind.wantsYes(path, o.input)
+			return title
 		}
 	}
 	return o.words(s.order.Folder, s.kind.plain)

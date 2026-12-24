@@ -57,14 +57,17 @@ func oneLine(text string, limit int) string {
 }
 
 // withoutTyping leaves out the sentences that want something typed.
-func withoutTyping(text string) string {
+func withoutTyping(text string) string { return without(text, wantsTyping.MatchString) }
+
+// without leaves out the sentences that match.
+func without(text string, match func(sentence string) bool) string {
 	var kept strings.Builder
 	for text != "" {
 		end := len(text)
 		if at := sentenceEnd.FindStringIndex(text); at != nil {
 			end = at[1]
 		}
-		if !wantsTyping.MatchString(text[:end]) {
+		if !match(text[:end]) {
 			kept.WriteString(text[:end])
 		}
 		text = text[end:]

@@ -261,6 +261,8 @@ type Question struct {
 	// Plan is the engine's plan when the question asks for a yes to it, as Markdown with
 	// headings and lists; otherwise it is empty. Text has the whole plan too, as plain
 	// lines under its first line, so a window shows one of the two.
+	// Antigravity's stands in a file of its own and is asked about by Marshal, at the end of
+	// the reply: after a yes the same reply goes on, and after a no without words it ends.
 	Plan    string
 	Choices []Choice
 }
@@ -289,6 +291,9 @@ type Failed struct {
 
 	Engine, Model string // as in Finished; empty when no session was there
 	ModelID       string
+	TokensIn      int64 // until it ended, as in Finished
+	TokensOut     int64
+	Duration      time.Duration
 	Limit         LimitReached
 }
 

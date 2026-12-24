@@ -408,7 +408,7 @@ func event(e session.Event, who key) Event {
 			Engine: e.Facts.Engine, Model: e.Facts.Model, ModelID: e.Facts.ModelID, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
 	}
 	return Event{Kind: KindFailed, Failed: Failed{Text: e.Text, Stopped: e.Stopped, Button: button(e.Label, e.Page, e.SignIn, who), Limit: reached(e.Limit, who),
-		Engine: e.Facts.Engine, Model: e.Facts.Model, ModelID: e.Facts.ModelID}}
+		Engine: e.Facts.Engine, Model: e.Facts.Model, ModelID: e.Facts.ModelID, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
 }
 
 // Answer gives the engine the user's choice. question and choice are the IDs of

@@ -160,8 +160,11 @@ func TestOwnTools(t *testing.T) {
 			nil, // told before the request, which then has no input
 		},
 		"antigravity": {
-			call(object{"toolCallId": "a", "name": "mcp_marshal memory_remember", "rawInput": object{"body": "x"}}),
-			call(object{"toolCallId": "b", "name": "mcp_other_remember", "rawInput": object{"body": "x"}}),
+			call(object{"toolCallId": "a", "name": "call_mcp_tool", "kind": "execute", "title": "MCP Tool remember",
+				"rawInput": object{"ServerName": "marshal memory", "ToolName": "remember", "Arguments": object{"body": "x"}}}),
+			call(object{"toolCallId": "b", "name": "call_mcp_tool", "kind": "execute", "title": "MCP Tool remember",
+				"rawInput": object{"ServerName": "other", "ToolName": "remember", "Arguments": object{"ServerName": "marshal memory"}}}),
+			call(object{"toolCallId": "c", "name": "run_command", "kind": "execute", "rawInput": object{"CommandLine": "ls", "ServerName": "marshal memory"}}),
 		},
 	} {
 		var got []any
@@ -183,8 +186,11 @@ func TestOwnTools(t *testing.T) {
 		}
 		seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(Question) string { return "No" })
 		want := []any{"yes", "no"}
-		if engine == "codex" {
+		switch engine {
+		case "codex":
 			want = []any{"yes", "no", "no", "yes"}
+		case "antigravity":
+			want = []any{"yes", "no", "no"}
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: %q", engine, got)
