@@ -24,6 +24,7 @@ type Needs struct {
 	// Find lists the conversations a text stands in.
 	Find   func(text string) ([]Found, error)
 	Rename func(conversation, title string) error
+	// Delete ends a running reply of the conversation as well.
 	Delete func(conversation string) error
 
 	// Engines lists the engines that can lead a conversation, with their models.

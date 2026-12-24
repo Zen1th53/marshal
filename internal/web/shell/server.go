@@ -200,7 +200,7 @@ func (s *Server) spend() {
 }
 
 const (
-	newLinkText   = "To get a new link, choose “Open the Web page” under Actions in Marshal’s own window."
+	newLinkText   = "To get a new link, choose “Open in browser” in Marshal’s own window."
 	spentLinkText = "For safety the page opened with this link was signed out. " + newLinkText
 	goneLinkText  = "This link is no longer available. " + newLinkText
 	openLinkText  = "Open the link Marshal gave you. " + newLinkText
