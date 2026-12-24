@@ -270,7 +270,7 @@ func TestCopyIsNotToldWhatItLeft(t *testing.T) {
 		}
 		return all[:min(most, len(all))], nil
 	}
-	from := map[string][]string{"third": {"second", "first"}, "second": {"first"}}
+	from := map[string]string{"third": "second", "second": "first"}
 	told := func(conversation string) (ways string) {
 		t.Helper()
 		text := must[string](t)(h.LastConversations(conversation, "claude", 4000))
@@ -284,7 +284,7 @@ func TestCopyIsNotToldWhatItLeft(t *testing.T) {
 	if got := told("third"); got != "second first other " {
 		t.Fatal("without CopiedFrom:", got)
 	}
-	h.needs.CopiedFrom = func(id string) []string { return from[id] }
+	h.needs.CopiedFrom = func(id string) string { return from[id] }
 	for conversation, want := range map[string]string{
 		"third":  "other ", // a copy of a copy
 		"second": "third other ",
@@ -295,6 +295,10 @@ func TestCopyIsNotToldWhatItLeft(t *testing.T) {
 		if got := told(conversation); got != want {
 			t.Errorf("%q is told %q, not %q", conversation, got, want)
 		}
+	}
+	from["first"] = "third" // damaged records must not hang a message
+	if got := told("third"); got != "other " {
+		t.Error("in a circle:", got)
 	}
 }
 
