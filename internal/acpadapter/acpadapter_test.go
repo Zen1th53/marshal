@@ -347,7 +347,7 @@ func TestFailedDownloadKeepsTheInstalledVersion(t *testing.T) {
 	w := newWorld(t)
 	w.write("npm-fails", npmNoVersion)
 	_, err := w.Launch(context.Background(), Codex, Options{})
-	wantProblem(t, err, InstallFailed, "Codex is running on Marshal's own connection: the adapter could not be downloaded (npm does not have this version).")
+	wantProblem(t, err, InstallFailed, "Codex"+notUsed+"the adapter could not be downloaded (npm does not have this version).")
 	w.remove("npm-fails")
 	w.use("2.17.0") // nothing is remembered against the next try
 
@@ -402,7 +402,7 @@ func brokenNetwork(w *world) (calls func() int, repair func()) {
 
 func TestOffline(t *testing.T) {
 	t.Parallel()
-	const none = "Codex is running on Marshal's own connection: the adapter could not be downloaded (no network)."
+	const none = "Codex" + notUsed + "the adapter could not be downloaded (no network)."
 	later := func(w *world, after time.Duration) {
 		w.now = func() time.Time { return time.Now().Add(after) }
 	}
@@ -553,7 +553,7 @@ func TestSignOfLifeWhileNPMWorks(t *testing.T) {
 
 const (
 	noCodexHome  = `Codex process has exited with code 1:\nWARNING: proceeding, even though we could not create PATH aliases: CODEX_HOME points to \"/home/me/work\", but that path does not exist\nError: CODEX_HOME points to \"/home/me/work\", but that path does not exist`
-	noCodexHomeL = "Codex is running on Marshal's own connection: the folder /home/me/work, which CODEX_HOME names, does not exist. Once that is put right, the next conversation uses the adapter."
+	noCodexHomeL = "Codex" + notUsed + "the folder /home/me/work, which CODEX_HOME names, does not exist." + putRight
 )
 
 // A mistake in the user's own setup never costs them the adapter.
@@ -623,7 +623,7 @@ func TestRefusedSession(t *testing.T) {
 			if line, err := l.Reject(cause); err != nil || line != "" {
 				t.Fatalf("%q %v", line, err)
 			}
-			if got := l.Explain(cause); got != "Claude Code is running on Marshal's own connection: Claude Code cannot read its settings file /home/me/my files/settings.json (Invalid or malformed JSON). Once that is put right, the next conversation uses the adapter." {
+			if got := l.Explain(cause); got != "Claude Code"+notUsed+"Claude Code cannot read its settings file /home/me/my files/settings.json (Invalid or malformed JSON)."+putRight {
 				t.Fatalf("explained as %q", got)
 			}
 			l.Close()
@@ -682,7 +682,7 @@ func TestRefusedSession(t *testing.T) {
 			t.Fatalf("%q %v", line, err)
 		}
 		_, err := w.Launch(context.Background(), Codex, Options{})
-		wantProblem(t, err, NoneStarts, "Codex is running on Marshal's own connection: the ACP adapter did not start.")
+		wantProblem(t, err, NoneStarts, "Codex"+notUsed+"the ACP adapter did not start.")
 		w.launch(Options{Retry: true}).Close()
 		w.use("2.17.0")
 	})
@@ -728,7 +728,7 @@ func TestNoVersionAnswers(t *testing.T) {
 	w.write("dead-2.17.0", "")
 	for range 2 {
 		_, err := w.Launch(context.Background(), Codex, Options{})
-		wantProblem(t, err, NoneStarts, "Codex is running on Marshal's own connection: the ACP adapter did not start.")
+		wantProblem(t, err, NoneStarts, "Codex"+notUsed+"the ACP adapter did not start.")
 	}
 	if n := w.installs(); n != 1 {
 		t.Errorf("installed %d times", n)
@@ -804,7 +804,7 @@ func TestReportsOfTheHostStepBack(t *testing.T) {
 	})
 	t.Run("two crashes and nothing to go back to", func(t *testing.T) {
 		w := newWorld(t)
-		for _, want := range []string{"", "Codex adapter 2.17.0 ended twice in its first turn. Marshal uses its own connection for an hour."} {
+		for _, want := range []string{"", "Codex adapter 2.17.0 ended twice in its first turn." + afterCrash} {
 			l := w.launch(Options{})
 			if err := l.Confirm(); err != nil {
 				t.Fatal(err)
@@ -921,7 +921,7 @@ func TestInterruptedInstallLeavesTheOldVersion(t *testing.T) {
 
 func TestWhatTheMachineLacks(t *testing.T) {
 	t.Parallel()
-	const own = " is running on Marshal's own connection: "
+	const own = notUsed
 	for name, c := range map[string]struct {
 		change func(*world)
 		reason Reason
