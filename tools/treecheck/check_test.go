@@ -22,6 +22,7 @@ func TestCheck(t *testing.T) {
 		"b-root-imports-leaf":    {"internal/marshal/root.go:3: the root may import only branch heads, not oak/bud"},
 		"b-cmd-imports-head":     {"cmd/marshal/main.go:3: cmd/marshal may import only the root, not internal/oak"},
 		"b-imports-outside-tree": {bud + "a node may not import extra, which is outside the tree"},
+		"b-imports-testdata":     {bud + "import of example.com/tree/internal/oak/bud/testdata/seed: testdata is not checked, so nothing may import it"},
 
 		"c-outside-tree":   {"internal/loose.go:1: this package is outside the tree: internal is not a node"},
 		"c-helper-folder":  {"internal/elm/util/node.json:1: folder internal/elm/util is named as a shared helper"},

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -164,6 +165,9 @@ func (c *checker) checkGoFile(file string, inTree bool) error {
 
 // refuseImport says why a package in folder dir may not import a path, or "".
 func (c *checker) refuseImport(dir, imported string) string {
+	if slices.Contains(strings.Split(imported, "/"), "testdata") {
+		return fmt.Sprintf("import of %s: testdata is not checked, so nothing may import it", imported)
+	}
 	if !within(imported, c.module) {
 		return c.refuseThirdParty(dir, imported)
 	}
