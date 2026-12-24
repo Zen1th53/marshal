@@ -90,6 +90,7 @@ func (c *Chat) catchUp(t *talk, follow func(last *turn) bool, leave func()) {
 			continue
 		}
 		more = append(more, c.keptTurn(k))
+		t.heard(k.Engine, k.Mode)
 		t.fill(k.Facts)
 	}
 	var last *turn

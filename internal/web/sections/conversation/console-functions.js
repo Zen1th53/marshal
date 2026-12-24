@@ -183,7 +183,7 @@ function createConsoleFunctions(composer) {
     const active = document.activeElement;
     const query = filter.value.trim().toLowerCase().split(/\s+/);
     list.replaceChildren();
-    function item(label, hint, action, extra = "") {
+    function item(label, hint, action, extra = "", locked = false) {
       const words = [label, hint, extra].join(" ").toLowerCase();
       if (panel === "functions" && !query.every(part => words.includes(part))) return;
       const el = button(label, e => {
@@ -192,6 +192,7 @@ function createConsoleFunctions(composer) {
       });
       if (hint) el.append(node("code", hint));
       el.setAttribute("aria-label", [label, hint].filter(Boolean).join(" · "));
+      if (locked) el.setAttribute("data-locked", "");
       list.append(el);
       return el;
     }
@@ -222,8 +223,8 @@ function createConsoleFunctions(composer) {
       }
       const tools = catalog.tools?.() || [];
       const primary = ["Runs", "Tasks", "Open diff", "Status line"];
-      function tool([label, hint, run, extra]) {
-        item(label, hint, () => { dismiss(); run(); }, extra);
+      function tool([label, hint, run, extra, locked]) {
+        item(label, hint, () => { dismiss(); run(); }, extra, locked);
       }
       for (const name of primary) {
         const entry = tools.find(([label]) => label === name);

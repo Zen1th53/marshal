@@ -37,6 +37,10 @@ type Needs struct {
 	// to the first engine, or to the engine's own default. It is asked for every
 	// new conversation and answers at once. Nil is like three empty values.
 	Start func() (engine, model, effort string)
+	// StartModes tells the permission mode a new conversation starts with, by the ID
+	// of the engine. An engine that is not in it starts in its own start mode. It is
+	// asked together with Start and answers at once. Nil: none was chosen.
+	StartModes func() map[string]string
 	// Follow gives the running reply of a conversation from its beginning, and
 	// then as it goes on. It is false when none runs. The end of the context ends
 	// the following and not the reply. Nil: a reply that another window started is
@@ -57,6 +61,8 @@ type Message struct {
 	Engine       string // empty when no engine is known yet
 	Model        string // empty is the engine's own default
 	Effort       string // empty is the engine's own default
+	// Mode is the ID of the permission mode; empty is the engine's own start mode.
+	Mode string
 }
 
 // File is one file attached to a message.
@@ -88,6 +94,9 @@ const (
 	Answered EventKind = "answered"
 	// Note is a sentence about the reply that stays with it. Text.
 	Note EventKind = "note"
+	// ModeChanged tells the permission mode that the engine works in now, after it
+	// changed the mode by itself: Mode. The next message goes out with it.
+	ModeChanged EventKind = "mode"
 	// FailedWithButton is Failed with one Button that helps.
 	FailedWithButton EventKind = "failed-button"
 )
@@ -103,6 +112,7 @@ type Event struct {
 	Facts        Facts
 	Stopped      bool
 	Button       Button
+	Mode         string // the ID of a permission mode
 }
 
 // Button opens a Web address in a new tab. Without a title, or with an address
@@ -188,6 +198,7 @@ type Turn struct {
 	Engine  string
 	Model   string
 	Effort  string
+	Mode    string // the permission mode at the end of the reply; empty is the engine's own start mode
 	Reply   []Part
 	State   string
 	Failure string // one plain sentence
@@ -209,6 +220,17 @@ type Engine struct {
 	ID     string
 	Model  string // the model it uses when none is chosen, when known
 	Models []Model
+	// Modes are its own permission modes, in its order and in its own words. Nil
+	// while they are not known: then none is shown.
+	Modes []Mode
+}
+
+// Mode is one of an engine's own permission modes.
+type Mode struct {
+	ID    string
+	Name  string
+	About string // the engine's one-line description, may be empty
+	Start bool   // the engine starts in it when nobody chooses
 }
 
 // Model is one model of an engine, with the efforts it offers.

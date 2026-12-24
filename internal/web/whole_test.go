@@ -83,8 +83,8 @@ func TestWholePage(t *testing.T) {
 	look <- web.Look{Appearance: "dark", Navigation: "menu"}
 	needs.Settings = web.SettingsNeeds{
 		Settings: func(context.Context) ([]web.SettingGroup, error) {
-			return []web.SettingGroup{{Heading: "Work", Settings: []web.Setting{{ID: "changes", Title: "File changes", Kind: web.SettingChoose,
-				Parts: []web.SettingPart{{Options: []web.SettingOption{{ID: "free", Name: "Free", Chosen: true}, {ID: "ask", Name: "Ask first"}}}}}}}}, nil
+			return []web.SettingGroup{{Heading: "Work", Settings: []web.Setting{{ID: "permissions", Title: "Permissions a new conversation starts with", Kind: web.SettingChoose,
+				Parts: []web.SettingPart{{Options: []web.SettingOption{{ID: "plan", Name: "Plan Mode", Chosen: true}, {ID: "default", Name: "Always Ask"}}}}}}}}, nil
 		},
 		Set:  func(_ context.Context, id, option string) error { set <- id + "=" + option; return nil },
 		Look: func(context.Context) <-chan web.Look { return look },
@@ -146,11 +146,11 @@ func TestWholePage(t *testing.T) {
 	b.says(`document.querySelector('[data-section="security"]').textContent + "|" + document.querySelector('[data-section="security"]').getAttribute("aria-label") + "|" + document.querySelectorAll(".cn-lock").length`, "SecuritySoon|Security, soon|1")
 	b.calm()
 
-	open("settings", "File changes")
-	b.run(`press(document.querySelector("#console-section"), "Ask first")`)
+	open("settings", "Permissions a new conversation")
+	b.run(`press(document.querySelector("#console-section"), "Always Ask")`)
 	select {
 	case got := <-set:
-		if got != "changes=ask" {
+		if got != "permissions=default" {
 			t.Errorf("the page set %s", got)
 		}
 	default:

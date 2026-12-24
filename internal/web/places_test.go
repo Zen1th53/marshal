@@ -214,18 +214,18 @@ func TestLogs(t *testing.T) {
 func TestSettings(t *testing.T) {
 	needs := newOutside().needs()
 	var mu sync.Mutex
-	chosen := "ask"
+	chosen := "default"
 	looks := make(chan web.Look, 2)
 	looks <- web.Look{Appearance: "dark", Navigation: "icons", StatusLine: []string{"clock", "engine"}}
 	needs.Settings = web.SettingsNeeds{
 		Settings: func(context.Context) ([]web.SettingGroup, error) {
 			mu.Lock()
 			defer mu.Unlock()
-			return []web.SettingGroup{{Heading: "Work", Settings: []web.Setting{{ID: "file-changes", Title: "File changes", Kind: web.SettingChoose,
-				Parts: []web.SettingPart{{Options: []web.SettingOption{{ID: "free", Name: "Free", Chosen: chosen == "free"}, {ID: "ask", Name: "Ask first", Chosen: chosen == "ask"}}}}}}}}, nil
+			return []web.SettingGroup{{Heading: "Work", Settings: []web.Setting{{ID: "permissions", Title: "Permissions a new conversation starts with", Kind: web.SettingChoose,
+				Parts: []web.SettingPart{{Options: []web.SettingOption{{ID: "plan", Name: "Plan Mode", Chosen: chosen == "plan"}, {ID: "default", Name: "Always Ask", Chosen: chosen == "default"}}}}}}}}, nil
 		},
 		Set: func(_ context.Context, id, option string) error {
-			if id != "file-changes" {
+			if id != "permissions" {
 				return errors.New("There is no such setting.")
 			}
 			mu.Lock()
@@ -241,7 +241,7 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("the status line is %v", at(board, "settingsActions.console"))
 	}
 	p.shows("places.settings.groups.0.settings.0.parts.0.options.1.chosen", true)
-	p.says(p.do("settings", "set", fields{"id": "file-changes", "option": "free"}), "done")
+	p.says(p.do("settings", "set", fields{"id": "permissions", "option": "plan"}), "done")
 	p.shows("places.settings.groups.0.settings.0.parts.0.options.0.chosen", true)
 	p.says(p.do("settings", "set", fields{"id": "x"}), "refused", "no such setting")
 	looks <- web.Look{Appearance: "light"}

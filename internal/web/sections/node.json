@@ -13,6 +13,7 @@
     "limits",
     "settings",
     "report",
-    "security"
+    "security",
+    "auto"
   ]
 }

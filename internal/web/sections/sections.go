@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/web/sections/activity"
 	"github.com/Zen1th53/marshal/internal/web/sections/architecture"
+	"github.com/Zen1th53/marshal/internal/web/sections/auto"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
 	"github.com/Zen1th53/marshal/internal/web/sections/limits"
 	"github.com/Zen1th53/marshal/internal/web/sections/logs"
@@ -39,6 +40,7 @@ type (
 	Engine    = conversation.Engine
 	Model     = conversation.Model
 	Effort    = conversation.Effort
+	Mode      = conversation.Mode
 	Project   = conversation.Project
 	Button    = conversation.Button
 )
@@ -57,6 +59,7 @@ const (
 	ContextFigure    = conversation.ContextFigure
 	Answered         = conversation.Answered
 	Note             = conversation.Note
+	ModeChanged      = conversation.ModeChanged
 )
 
 // The states of an Activity and of a kept Turn.
@@ -256,8 +259,8 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	for name, one := range p.places {
 		places[name] = one.Frame()
 	}
-	// Locked: the frame only names it, so there is nothing to read or to press.
-	places["security"] = security.Frame()
+	// Locked: the frame only names them, so there is nothing to read or to press.
+	places["security"], places["auto"] = security.Frame(), auto.Frame()
 	none := []any{}
 	actions := fields{"projectId": folder, "capabilities": none}
 	look := p.settings.Look()

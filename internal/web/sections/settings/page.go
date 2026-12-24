@@ -65,6 +65,8 @@ const (
 type Part struct {
 	Title   string   `json:"title"`
 	Options []Option `json:"options"`
+	// About tells what an option does, by its ID, in one line. It may be nil.
+	About map[string]string `json:"about"`
 }
 
 // Option is one thing to press.

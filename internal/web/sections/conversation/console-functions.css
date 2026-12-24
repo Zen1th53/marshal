@@ -79,6 +79,8 @@
   text-align:left;
 }
 
+/* What comes later: it can be pressed, and then says so. */
+#console-shell .console-functions button[data-locked] { color:var(--cf-muted); }
 #console-shell .console-functions code { font:13px/1.4 var(--mono); }
 #console-shell .console-functions code { text-align:right; min-width:0; max-width:66%; padding:0; background:transparent; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--cf-muted); }
 #console-shell .console-functions [role=status] { flex-basis:100%; color:var(--cf-muted); }
