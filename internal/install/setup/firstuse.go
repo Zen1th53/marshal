@@ -22,6 +22,9 @@ type Check struct {
 // ChooseFolder is the step "let the user choose another project folder".
 const ChooseFolder = "choose-folder"
 
+// GitName is the step "ask the user for the name and the email that Git puts on commits".
+const GitName = "git-name"
+
 // Git looks for git. It starts nothing.
 func Git() Check {
 	return gitCheck(findGit())

@@ -27,6 +27,10 @@ type Step string
 // StepChooseFolder lets the user choose another project folder.
 const StepChooseFolder Step = setup.ChooseFolder
 
+// StepGitName asks the user for a name and an email, and gives them to Git. This
+// branch does not keep them; whoever carries out the step calls FirstUse again.
+const StepGitName Step = setup.GitName
+
 // Check is one thing that is looked at on the first start.
 type Check struct {
 	Name     string
