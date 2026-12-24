@@ -959,7 +959,7 @@ func (a *consoleAttention) handleFocused(event KeyEvent) bool {
 	target := a.dock.Target()
 	// Stop, status editing, Tab, chords and function keys stay with
 	// the shell. A reserved key cancels any pending card answer.
-	reserved := event.Type == KeyCtrlX || event.Type == KeyTab || isRune(event, 'X') || isRune(event, 'S') ||
+	reserved := event.Type == KeyCtrlX || event.Type == KeyTab || !a.dock.Editing() && (isRune(event, 'X') || isRune(event, 'S')) ||
 		event.Type != KeyRune && attentionKeys[event.Type] == ""
 	if !a.arm.armed && (reserved || event.Type == KeyRune && !strings.ContainsRune("yn123456789d[]jk", event.Rune) && !a.dock.Offers(string(event.Rune))) {
 		return false

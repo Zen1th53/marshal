@@ -482,7 +482,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
 		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
 	status.Open = status.Open && home.Keys
-	if !home.Asking && !status.Open && !listing && c.actor == "owner" {
+	if !asking && !status.Open && !listing && c.actor == "owner" {
 		v.hit(boardHit{kind: hitConsoleStatus, row: rows - 1, x0: 0, x1: 6, id: "focus"})
 		status.Cells = func(id string, start, end int) {
 			v.hit(boardHit{kind: hitConsoleStatus, row: rows - 1, x0: 6 + start, x1: 6 + end, id: id})
@@ -493,6 +493,8 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	if home.Plain {
 		home.Status = status.Line
 	}
+	var statusSpots []console.StatusSpot
+	status.Spots = func(s console.StatusSpot) { statusSpots = append(statusSpots, s) }
 	panel := status.Panel(b, cols, home.Rows-3)
 	c.listHits = nil
 	c.plannerHits = nil
@@ -658,10 +660,12 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			for i, line := range panel {
 				lines[i] += line
 			}
+			c.statusPanelSpots(v, statusSpots, 0, left)
 			copy(lines[home.Rows-3:], footer.Render(b))
 		} else {
 			home.Rows -= len(panel)
 			lines = renderConsoleBody(home, b, thread)
+			c.statusPanelSpots(v, statusSpots, len(lines)-3, 0)
 			lines = slices.Insert(lines, len(lines)-3, panel...)
 		}
 	}
@@ -670,10 +674,11 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		if c.actor == "owner" && !listing {
 			for i, line := range question {
 				plain := StripANSI(line)
-				for _, label := range []string{"[a/A] Auto", "[m/M] Manual"} {
+				// The locked Auto answers too: it says why it is locked.
+				for label, key := range map[string]rune{"[a/A] Auto": 'a', lockedAutoLabel: 'a', "[m/M] Manual": 'm'} {
 					if at := strings.Index(plain, label); at >= 0 {
 						x := VisibleLen(plain[:at])
-						v.hit(boardHit{kind: hitConsoleStatus, row: rows - 3 - len(question) + i, x0: x, x1: x + len(label), id: "first", action: rune(label[1])})
+						v.hit(boardHit{kind: hitConsoleStatus, row: rows - 3 - len(question) + i, x0: x, x1: x + VisibleLen(label), id: "first", action: key})
 					}
 				}
 			}

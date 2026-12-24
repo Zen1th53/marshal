@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
@@ -115,5 +116,117 @@ func TestAnswerUnderTheMouseWaitsAgain(t *testing.T) {
 	m.set([]boardHit{yes})
 	if m.hits[0].since.IsZero() || time.Since(m.hits[0].since) > time.Minute {
 		t.Fatal("an answer that moved under the mouse takes the click")
+	}
+}
+
+// A click on Return opens a note, and the note goes with the hand-in. A
+// command that still runs keeps the note.
+func TestClickReturnWithANote(t *testing.T) {
+	w, _ := waitingConsole(t, true)
+	waitingManual(w, marshal.HandedIn)
+	if text := waitingFrame(w, 120, 40); !strings.Contains(text, "review order-1") || !strings.Contains(text, "n Return with a note") {
+		t.Fatal(text)
+	}
+	clickAnswer(t, w, 'n')
+	for _, r := range "Say X" {
+		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: r})
+	}
+	busy := func(on bool) { w.commandBusy.Store(on) }
+	busy(true)
+	press := func(label string) {
+		row, col := cellOf(t, w, 120, 40, label, 0)
+		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: row, MouseColumn: col})
+	}
+	press("enter confirm")
+	if text := waitingFrame(w, 120, 40); !strings.Contains(text, "What to change, then Enter: Say X") || !strings.Contains(text, "still running") {
+		t.Fatalf("the note is gone:\n%s", text)
+	}
+	busy(false)
+	press("enter confirm")
+	want := "/marshal return RUN-waiting/order-1"
+	pumpUntil(t, w, want, func() bool { return w.GetUIState().LastCommand == want })
+	if strings.Contains(waitingFrame(w, 120, 40), "What to change") {
+		t.Fatal("the note stays open")
+	}
+}
+
+// The next step of a Manual goal is an answer on the card, not a command to type.
+func TestClickNextStepOfAGoal(t *testing.T) {
+	in := flowIn{manual: true, goalGiven: true, goalText: "build a report", milestone: &planningMark{PlanningMilestone: app.PlanningMilestone{Now: manualNextStep, OwnerTurn: true}}}
+	card, ok := manualStepCard(in)
+	if !ok || len(card.Choices) != 3 {
+		t.Fatalf("%+v", card)
+	}
+	w, _ := waitingConsole(t, true)
+	c := w.homeConsoleStatus()
+	for _, choice := range card.Choices {
+		id := console.AttentionID{Kind: card.Kind, Revision: card.Revision}
+		q := attentionQueue{decisions: map[console.AttentionID]v2Decision{id: {kind: card.Kind, key: card.Revision, card: card}}}
+		if !q.supports(id, choice) {
+			t.Fatalf("not offered: %+v", choice)
+		}
+		if _, done := c.attention.submitWaiting(q, id, q.decisions[id], choice, ""); !done {
+			t.Fatal("nothing ran")
+		}
+		want := "/marshal " + choice.Value
+		pumpUntil(t, w, want, func() bool { return w.GetUIState().LastCommand == want && !w.commandBusy.Load() })
+	}
+}
+
+func TestClickStatusWords(t *testing.T) {
+	w := consoleStatusWorkspace(t)
+	c := mountPanelConsole(t, w, "owner")
+	word := func(id string) {
+		t.Helper()
+		w.frameLines(140, 40)
+		w.consolePointer(t.Context(), KeyEvent{}, true)
+		w.boardHits.set([]boardHit{{kind: hitConsoleStatus, x1: 5, id: id}})
+		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: 1, MouseColumn: 1})
+	}
+	word("branch")
+	if c.editor.Open || c.panels.Open() || !strings.Contains(w.GetUIState().LastOutput, "Edit the status line") {
+		t.Fatal("the branch opened something")
+	}
+	for _, id := range []string{"task", "limits"} {
+		word(id)
+		if c.editor.Open || !c.panels.Open() {
+			t.Fatalf("%s opened no page: %q", id, w.GetUIState().LastOutput)
+		}
+		c.closePanels()
+	}
+	before := c.editor.Preference.Advanced
+	word("advanced")
+	w.frameLines(140, 40)
+	if c.editor.Preference.Advanced == before {
+		t.Fatal("Advanced did not switch")
+	}
+	// The editor: a preset, a segment, and the way out.
+	w.consoleTakeKeys(t.Context(), c)
+	statusPress(t, w, "S")
+	on := c.editor.Preference.Layout[1].Enabled
+	name := vm.StatusLabels()[c.editor.Preference.Layout[1].ID]
+	pressCell(t, w, name, 0)
+	if c.editor.Preference.Layout[1].Enabled == on || c.editor.Selected != 1 {
+		t.Fatalf("a click on %q changed nothing\n%s", name, cardFrame(w))
+	}
+	pressCell(t, w, vm.StatusPresets()[0].Name, 0)
+	if vm.PreviewStatus(c.editor.Preference.Layout).PresetID != vm.StatusPresets()[0].ID {
+		t.Fatal("the preset was not taken")
+	}
+	pressCell(t, w, "esc close", 0)
+	if c.editor.Open {
+		t.Fatal("the editor stays open")
+	}
+}
+
+// The locked Auto says why, in place.
+func TestClickLockedAuto(t *testing.T) {
+	t.Cleanup(marshal.SetAutoOpenForTests(false))
+	w := consoleStatusWorkspace(t)
+	mountPanelConsole(t, w, "owner")
+	w.boardSettings.workMode, w.boardSettings.chooseWorkMode = "", true
+	pressCell(t, w, lockedAutoLabel, 0)
+	if s := cardFrame(w); !strings.Contains(s, "Auto is locked") {
+		t.Fatal(s)
 	}
 }

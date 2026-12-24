@@ -80,6 +80,7 @@ type AttentionAnswer struct {
 	Choice   vm.Choice
 	Inbox    *inbox.Decision
 	Expected *permission.Request // pass alongside Inbox to decideBoundInbox
+	Note     string              // what the owner wrote for a hand-in that goes back
 }
 
 type AttentionResult struct {
@@ -136,6 +137,8 @@ type Attention struct {
 	diffNamed                 bool
 	choice                    vm.Choice
 	input                     inbox.View
+	noting                    bool // the owner writes note for choice
+	note                      string
 	feedback                  string
 	sent, raised, seen        map[AttentionID]bool
 	controller                AttentionController
@@ -158,10 +161,10 @@ func (a *Attention) current() AttentionItem {
 }
 
 // Answering reports an answer that the owner has begun and not sent.
-func (a *Attention) Answering() bool { return a.choice.ID != "" || a.input.WantsText() }
+func (a *Attention) Answering() bool { return a.choice.ID != "" || a.Editing() }
 
 // Editing reports that the owner writes a reason or an id in the card.
-func (a *Attention) Editing() bool { return a.input.WantsText() }
+func (a *Attention) Editing() bool { return a.noting || a.input.WantsText() }
 
 // Blur takes the keys off the card. A question goes; what the owner has written
 // stays in the card and can be finished later.
@@ -174,6 +177,7 @@ func (a *Attention) Blur() {
 func (a *Attention) cancel() {
 	a.choice = vm.Choice{}
 	a.input = inbox.View{}
+	a.noting, a.note = false, ""
 }
 
 func (a *Attention) selectItem(i int) {
@@ -320,6 +324,7 @@ type attentionOption struct {
 	choice vm.Choice
 	action rune
 	now    bool // acts at once: it opens a page and decides nothing
+	note   bool // asks what to change before it sends the work back
 }
 
 // Passive reports a single item that offers nothing to press or to follow.
@@ -334,7 +339,7 @@ func (a *Attention) Holds(match func(kind string) bool) bool {
 
 // Page changes only the painted card, leaving any text editor in place.
 func (a *Attention) Page(revision string, forward bool) bool {
-	if !a.shown || len(a.items) < 2 || a.current().Card.Revision != revision || a.input.WantsText() {
+	if !a.shown || len(a.items) < 2 || a.current().Card.Revision != revision || a.Editing() {
 		return false
 	}
 	a.seen[a.current().ID()] = true
@@ -373,7 +378,7 @@ func (a *Attention) Click(revision, key string) (editing bool) {
 				return false
 			}
 		}
-		a.feedback, a.choice = "", o.choice
+		a.feedback, a.choice, a.noting = "", o.choice, o.note
 		if a.Editing() {
 			a.keys = true
 			a.controller.Arm()
@@ -428,7 +433,7 @@ const (
 
 // numbered reports an answer that is chosen by its number.
 func (o attentionOption) numbered() bool {
-	return len(o.key) == 1 && o.key[0] >= '1' && o.key[0] <= '9' && (o.choice.ID == "card.choose" || o.choice.ID == PlannerChoice)
+	return len(o.key) == 1 && o.key[0] >= '1' && o.key[0] <= '9' && (o.choice.ID == "card.choose" || o.choice.ID == PlannerChoice || o.choice.ID == "manual.step")
 }
 
 // Numbered reports whether the painted card has an answer with this number.
@@ -510,8 +515,9 @@ func (a *Attention) options() []attentionOption {
 			}
 		case "old-workers.remove", "old-workers.keep", "old-workers.list",
 			"pause.keep", "worker-limit.retry", "worker-limit.move", "worker-limit.wait", "worker-limit.stop",
-			"limit-low.continue", "limit-low.wait", "finished.seen", "adapter.fetch", "adapter.node", "adapter.close", PlannerChoice, "manual.turn", "pause.continue":
+			"limit-low.continue", "limit-low.wait", "finished.seen", "adapter.fetch", "adapter.node", "adapter.close", PlannerChoice, "manual.turn", "manual.step", "pause.continue":
 			o.key = c.Key
+			o.note = c.ID == "manual.turn" && c.Value == "return"
 		case "card.choose":
 			switch {
 			case it.Card.Kind == "ask":

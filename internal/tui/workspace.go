@@ -1443,7 +1443,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return w.commandExitRequested()
 	}
 	attention := w.focusedConsoleAttention(event)
-	if attention != nil && attention.arm.armed && attention.dock.Target().Kind == decisionInbox {
+	if attention != nil && attention.arm.armed && (attention.dock.Target().Kind == decisionInbox || attention.dock.Editing()) {
 		if attention.handleFocused(event) {
 			w.renderFullView()
 			return false

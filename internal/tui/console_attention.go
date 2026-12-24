@@ -44,6 +44,8 @@ type attentionQueue struct {
 	decisions map[console.AttentionID]v2Decision
 	pause     v2Pause
 	turn      manualTurn
+	// turnDigest is the hand-in that a Return on that card sends back.
+	turnDigest string
 }
 
 // hostedPermissionDecision follows the Board copy back to the original ask.
@@ -225,7 +227,7 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionArchitecture
 	case pauseKeepChoice, "pause.rework":
 		return d.kind == waitsPause
-	case manualTurnChoice, pauseContinueChoice:
+	case manualTurnChoice, manualStepChoice, pauseContinueChoice:
 		return d.kind == waitsManual || d.kind == waitsPause
 	}
 	return false
@@ -263,7 +265,7 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 		return stale
 	}
 	d := q.decisions[id]
-	if result, done := a.submitWaiting(q, id, d, ans.Choice); done {
+	if result, done := a.submitWaiting(q, id, d, ans.Choice, ans.Note); done {
 		return result
 	}
 	ctx := w.workers.context()

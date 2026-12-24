@@ -245,7 +245,7 @@ func (a *Attention) diffFrame(v ThreadView, rows int) []string {
 // answer waits for its Enter, they are those of the card.
 func (a *Attention) diffKeys(more bool) threadRow {
 	switch {
-	case a.input.WantsText() || a.choice.ID != "":
+	case a.Answering():
 		return threadRow{}
 	case !a.keys:
 		return threadRow{text: "tab d", tone: threadAccent, suffix: " close diff"}
@@ -420,8 +420,12 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 	if a.feedback != "" {
 		add(attentionText(a.feedback), threadWarn)
 	}
-	if a.input.WantsText() {
-		prompt := attentionText(a.input.Prompt())
+	if a.Editing() {
+		prompt := a.input.Prompt()
+		if a.noting {
+			prompt = "What to change, then Enter: " + a.note
+		}
+		prompt = attentionText(prompt)
 		if size := uniseg.StringWidth(prompt); size >= width {
 			g := uniseg.NewGraphemes(prompt)
 			end := 0
@@ -544,7 +548,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 // comes before a key that works only in KEYS.
 func (o attentionOption) words(tab string) (key, does string) {
 	does = attentionText(o.choice.Label)
-	if o.action == 'r' && o.key == "r" || o.now || o.numbered() {
+	if o.action == 'r' && o.key == "r" || o.now || o.note || o.numbered() {
 		return tab + o.key, does
 	}
 	return tab + o.key + " enter", does
