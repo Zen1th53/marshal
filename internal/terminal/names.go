@@ -204,9 +204,14 @@ func stepWords(title string) string {
 
 // rename writes the lines of facts again, after the list of engines has come.
 func (w *window) rename() {
-	for _, k := range append([]*talk{w.main}, w.jobs...) {
+	all := append([]*talk{w.main}, w.jobs...)
+	if w.main.beside != nil {
+		all = append(all, w.main.beside)
+	}
+	for _, k := range all {
 		for i := range k.entries {
 			e := &k.entries[i]
+			w.renameHead(k, e)
 			if f, ok := k.facts[e.Key]; ok {
 				text := w.factsLine(f)
 				if stoppedFacts(*e) {

@@ -136,8 +136,11 @@ func (w *window) copyConversation(conversation, before string) {
 				w.notice = "The copy is made, but could not be opened. It is in the list of conversations."
 				return
 			}
-			keep := w.shown()
+			keep, second := w.shown(), w.second
 			w.show(c.ID, past)
+			if conversation == from {
+				w.second = second
+			}
 			if conversation != from || keep.EngineID == "" {
 				keep = c.GoesOn
 			}
@@ -184,7 +187,11 @@ func (k *talk) toDo() []screen.Entry {
 	if k.turn == nil || k.turn.stopped {
 		return nil
 	}
-	return append(stepList("To do", k.turn.todo), stepList("Helpers", k.turn.helpers)...)
+	of := ""
+	if k.turn.by != nil {
+		of = " (" + k.turn.by.name + ")"
+	}
+	return append(stepList("To do"+of, k.turn.todo), stepList("Helpers"+of, k.turn.helpers)...)
 }
 
 // stepList is how far a list is, and the lines around the one that is being done.

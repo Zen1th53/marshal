@@ -40,17 +40,31 @@ func (s *Screen) conversation(v View) []line {
 	for last > 0 && v.Entries[last].Kind != You {
 		last--
 	}
-	for i, e := range v.Entries {
+	put := func(e Entry, m Moving, now bool) {
 		k, ok := s.known[e.Key]
 		if !ok || k.rev != e.Rev || k.width != width {
-			k = s.know(e, width, v.Moving.Beat)
+			k = s.know(e, width, m.Beat)
 		}
 		seen[e.Key] = k
 		s.starts[e.Key] = len(lines)
-		if i >= last { // a step that an earlier reply never ended stands still
-			k.lines = k.moved(e, v.Moving)
+		if now { // a step that an earlier reply never ended stands still
+			k.lines = k.moved(e, m)
 		}
 		lines = append(lines, k.lines...)
+	}
+	var open []Entry
+	for i, e := range v.Entries {
+		if len(v.Beside) > 0 && i >= last && e.Kind == Question && e.Answer == "" {
+			open = append(open, e) // under both replies, where it is seen
+			continue
+		}
+		put(e, v.Moving, i >= last)
+	}
+	for _, e := range v.Beside {
+		put(e, v.Second, true)
+	}
+	for _, e := range open {
+		put(e, v.Moving, true)
 	}
 	s.known = seen
 	if len(v.Entries) == 0 {
@@ -69,7 +83,13 @@ func (s *Screen) conversation(v View) []line {
 		lines = append(lines, known{lines: entryLines(e, width), mark: 0, ended: -1}.moved(e, v.Moving)...)
 	}
 	if v.Moving.Word != "" {
-		lines = append(lines, nil, movingLine(v.Moving, width))
+		lines = append(append(lines, nil), movingLines(v.Moving, width)...)
+	}
+	if v.Second.Word != "" {
+		if v.Moving.Word == "" {
+			lines = append(lines, nil)
+		}
+		lines = append(lines, movingLines(v.Second, width)...)
 	}
 	for _, e := range v.Waiting {
 		lines = append(lines, entryLines(e, width)...)
@@ -136,6 +156,13 @@ func entryLines(e Entry, width int) []line {
 			}
 			lines = append(lines, line{{text: lead, style: mark}, {text: row, style: style}})
 		}
+	}
+	if e.Kind == Named {
+		at := ""
+		if e.At != "" {
+			at = "  " + e.At
+		}
+		return []line{nil, {{text: canvas.Cut(e.Text, width-canvas.Width(at)), style: canvas.Strong}, {text: at, style: canvas.Dim}}}
 	}
 	if e.At != "" && e.Kind != You {
 		lines = append(lines, nil, line{{text: "Marshal", style: canvas.Strong}, {text: "  " + e.At, style: canvas.Dim}})
@@ -394,6 +421,19 @@ func wave(beat int) line {
 		}
 	}
 	return l
+}
+
+// movingLines are the moving line and, behind or under it, its own Stop.
+func movingLines(m Moving, width int) []line {
+	if m.Stop.ID == "" {
+		return []line{movingLine(m, width)}
+	}
+	stop := piece{"[ " + m.Stop.Label + " ]", canvas.Press, m.Stop.ID}
+	room := canvas.Width(stop.text) + 2
+	if width-room < 40 {
+		return []line{movingLine(m, width), {{text: "  "}, stop}}
+	}
+	return []line{append(movingLine(m, width-room), piece{text: "  "}, stop)}
 }
 
 func movingLine(m Moving, width int) line {

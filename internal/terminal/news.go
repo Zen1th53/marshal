@@ -67,6 +67,12 @@ func (w *window) hear(n News) {
 		}
 		return
 	}
+	if n.Kind == PairChanged {
+		if n.Conversation == w.main.conversation {
+			w.hearPair(n)
+		}
+		return
+	}
 	if n.Kind < ReplyBegan || n.Kind > ReplyEnded {
 		return // not known here
 	}
@@ -194,7 +200,10 @@ func (w *window) stands(id string, follow follower, sure bool) (standing, error)
 func (w *window) goOn(s standing) {
 	switch {
 	case s.events != nil:
-		w.begin(w.main, &turn{cancel: s.cancel, followed: true, since: s.past[s.running].At, you: w.main.lastYou()}, func() <-chan Event { return s.events })
+		asked := s.past[s.running]
+		t := &turn{cancel: s.cancel, followed: true, since: asked.At, you: w.main.lastYou()}
+		w.begin(w.main, t, func() <-chan Event { return s.events })
+		w.asks(w.main, t, asked.Choice, asked.Second, asked.To)
 	case s.running >= 0:
 		w.add(w.main, screen.Entry{Kind: screen.Facts, Text: "The reply to this is still coming, in another window."})
 	}
@@ -210,6 +219,7 @@ func (w *window) catchUp() {
 	}
 	stale := w.stale // it has to be read after that was said
 	w.behind, w.stale, w.catching = false, false, true
+	pairs := w.pairs
 	w.later(func() func() {
 		s, err := w.stands(id, w.needs.Follow, true)
 		return func() {
@@ -226,8 +236,11 @@ func (w *window) catchUp() {
 				w.behind, w.stale = true, w.stale || stale
 			case s.events != nil || stale || k.misses(s.past):
 				w.giveBack(s.past)
-				if w.before != nil || w.picks == 0 { // nobody has chosen an engine here since
-					w.lend(s.past)
+				if w.pairs == pairs && len(w.telling) == 0 { // else what was read is older than the choice
+					if w.before != nil || w.picks == 0 { // nobody has chosen an engine here since
+						w.lend(s.past)
+					}
+					w.second = w.secondOf(s.past)
 				}
 				w.permissionFrom(s.past)
 				w.put(id, s.past)
@@ -278,6 +291,9 @@ func (w *window) giveBack(past []Past) {
 	}
 	w.draft.Set(k.last.Text)
 	w.files = k.last.Files
+	if w.paired() {
+		w.who = k.last.To
+	}
 	w.allowed.unsent = k.last.Permission != "" // it goes with that message again
 	w.notice = "Another window was first. Your message is in the box again."
 }

@@ -31,7 +31,7 @@ func (w *window) engineTitle(id string) string {
 // written again by a click.
 func (w *window) signInHere(key int) {
 	k := w.at
-	at, ok := k.signIns[key]
+	at, ok := k.holds(key).signIns[key]
 	if !ok {
 		return
 	}

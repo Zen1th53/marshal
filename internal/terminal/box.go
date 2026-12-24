@@ -320,10 +320,13 @@ func (w *window) openEngineFunctions() {
 				rows = append(rows, item(f.Name, "", func() {
 					if f.More {
 						w.again(f.Text + " ")
+						if w.paired() {
+							w.who = OnlyLead
+						}
 						return
 					}
 					w.closePage()
-					w.sendMessage(Message{Text: f.Text})
+					w.sendMessage(Message{Text: f.Text, To: OnlyLead}) // it is a function of that engine
 				}))
 				rows = append(rows, words(f.About, screen.Quiet, 2, width)...)
 			}

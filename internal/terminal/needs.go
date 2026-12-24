@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/terminal/answers"
 )
 
 // Needs is everything the window needs from outside. All of it is called away
@@ -98,6 +100,10 @@ type Needs struct {
 	// window keeps them itself for as long as it is open, and sends them.
 	Queue Queue
 
+	// Two is what two models in one conversation need. While it is empty, nothing about
+	// them is shown.
+	Two Two
+
 	// Engines returns the engines to choose from and the choice to begin with,
 	// which can be empty: then it is the first engine with what is usual there.
 	// Once the user has chosen here, only that counts.
@@ -157,6 +163,31 @@ type Needs struct {
 	Copies   Copies
 	Install  Install
 }
+
+// Two lets two models answer in one conversation: the lead, which is the Marshal of it,
+// and the second, which only advises. Send and Follow give both replies in ONE stream:
+// each event of the second has Event.Second, each model that was asked ends with its own
+// Finished or Failed, in any order, and the channel is closed after both. The end of the
+// context of Send, and StopReply, stop both. ReplyEnded is told when both have ended.
+type Two struct {
+	// Choose keeps with a conversation which two models answer from the next message on.
+	// Without an engine in second there is only one. The lead carries its Permission. It
+	// is also called while a reply is coming. A conversation that has no ID yet is not
+	// told: its first Message says it. Without Choose there is nothing to choose.
+	Choose func(ctx context.Context, conversation string, lead, second Choice) error
+	// Stop stops one of the two replies that are coming, and the other one goes on. The
+	// stopped one ends with Finished and Stopped. It may be nil: then only both can be stopped.
+	Stop func(ctx context.Context, conversation string, second bool) error
+}
+
+// Who says which of two models are to answer a message.
+type Who = answers.Who
+
+const (
+	Both       = answers.Both // "", also when only one model is chosen
+	OnlyLead   = answers.Lead
+	OnlySecond = answers.Second
+)
 
 // Limit is how much of one window of an engine's allowance is used.
 type Limit struct {
@@ -270,6 +301,9 @@ const (
 	// PermissionMoved: the engine itself went into another permission mode while no reply
 	// is coming, Permission. The next message goes on in it.
 	PermissionMoved
+	// PairChanged: a window has chosen other models for the conversation. Lead and Second
+	// say which; without an engine in Second there is only the lead.
+	PairChanged
 )
 
 // News is one thing that has happened in a conversation.
@@ -277,6 +311,7 @@ type News struct {
 	Conversation string
 	Kind         NewsKind
 	Permission   string // ID of the mode, only with PermissionMoved
+	Lead, Second Choice // only with PairChanged; the Permission of Lead counts
 }
 
 // Message is what the user sends and where it goes.
@@ -293,6 +328,14 @@ type Message struct {
 	// a change of the engine the one that engine begins in. Engine is then set too.
 	// "" says that neither was done in this conversation: it goes on as it was.
 	Permission string
+
+	// Second is the model that advises beside the lead, which Engine, Model and Effort
+	// name. Without an engine in it only one model is chosen.
+	Second Choice
+	To     Who // which of the two are to answer
+	// AdviceOfSecond says that Text gives the lead the second's last reply, so that the
+	// lead need not be told it once more.
+	AdviceOfSecond bool
 }
 
 // File is a file that goes with a message.
@@ -334,6 +377,7 @@ const (
 // is started and ended under the same title.
 type Event struct {
 	Kind         EventKind
+	Second       bool   // it belongs to the reply of the second model; see Two
 	Conversation string // the one it belongs to, on every event; the next message goes there
 	Job          string // the job it belongs to, on every event of Work
 	Text         string
@@ -436,8 +480,17 @@ type Past struct {
 	// Permission is the mode the conversation is in now, if the engine has changed
 	// it since.
 	Choice Choice
+	// Second, on the user's message, is the second model as Choice is the lead: on the
+	// last message it is what is chosen now, also when that has changed since. To is who
+	// was to answer.
+	Second Choice
+	To     Who
+	// By, on a reply: the model that wrote it, while two were chosen; else empty. BySecond:
+	// it was the second. Both replies to a message come behind it as two of these.
+	By       Choice
+	BySecond bool
 	// Running, on the user's message: its reply is still coming. The window asks
-	// Follow for it.
+	// Follow for it, which tells both replies from their beginning; neither is in the list.
 	Running bool
 }
 

@@ -23,18 +23,21 @@ func replyButtons(key int) []screen.Button {
 // reply returns the entries of the reply that ends with the entry of that key,
 // and the message before it, or nil.
 func (k *talk) reply(key int) (asked *screen.Entry, all []screen.Entry) {
-	end := slices.IndexFunc(k.entries, func(e screen.Entry) bool { return e.Key == key })
+	entries := k.all()
+	end := slices.IndexFunc(entries, func(e screen.Entry) bool { return e.Key == key })
 	if end < 0 {
 		return nil, nil
 	}
 	start := end
-	for start > 0 && k.entries[start-1].Kind != screen.You {
+	for start > 0 && entries[start-1].Kind != screen.You && entries[start].Kind != screen.Named {
 		start--
 	}
-	if start > 0 {
-		asked = &k.entries[start-1]
+	for i := start - 1; i >= 0 && asked == nil; i-- { // the reply of the other model can stand between
+		if entries[i].Kind == screen.You {
+			asked = &entries[i]
+		}
 	}
-	return asked, k.entries[start : end+1]
+	return asked, entries[start : end+1]
 }
 
 func replyText(all []screen.Entry) string {
@@ -153,15 +156,22 @@ func (w *window) openFind() {
 		}
 		var rows []row
 		at := ""
-		for _, e := range k.entries {
+		writes := "Marshal"
+		for _, e := range k.all() {
 			if e.At != "" {
 				at = e.At
+			}
+			if e.Kind == screen.You {
+				writes = "Marshal"
+			} else if e.Kind == screen.Named {
+				writes = e.Text
+				continue
 			}
 			snippet, ok := around(e.Text+"\n"+e.Output, find)
 			if !ok || e.Kind == screen.Facts {
 				continue
 			}
-			who := "Marshal"
+			who := writes
 			if e.Kind == screen.You {
 				who = "You"
 			}
