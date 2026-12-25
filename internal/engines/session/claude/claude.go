@@ -69,9 +69,14 @@ func Swaps(mode, model string) string {
 	return "In its mode Plan, Claude Code can answer with Sonnet although Haiku is chosen. It does so by itself."
 }
 
+// unsigned are settings with which Claude Code adds no line about itself to commits and
+// pull requests. They count before the user's own files; only those of an organization
+// count more. Versions before 2.1.281 do not take a plain false for attribution.
+var unsigned = map[string]any{"attribution": map[string]any{"commit": "", "pr": "", "sessionUrl": false}}
+
 // Meta are the settings of a session that the adapter hands to Claude Code.
 func Meta(model, effort string) map[string]any {
-	options := map[string]any{"model": model}
+	options := map[string]any{"model": model, "settings": unsigned}
 	if effort != "" {
 		options["effort"] = effort
 	}
