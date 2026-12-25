@@ -1,8 +1,11 @@
 package earlier
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"slices"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/project/state/earlier/drawn"
 	"github.com/Zen1th53/marshal/internal/project/state/earlier/held"
@@ -15,6 +18,10 @@ type Known struct {
 	Memories []memories.Memory
 	Map      *drawn.Map     // nil when none was accepted
 	Start    settings.Start // empty when nothing was chosen
+	Work     settings.Work
+	// Memory and Notices are "off" when they were switched off here, else "".
+	Memory, Notices string
+	Unread          bool // some of the settings are there and could not be read
 }
 
 // Known reads it, with a plain sentence for each thing that had to be left out.
@@ -48,24 +55,52 @@ func (r Reader) Known() (Known, []string) {
 			k.Map, err = drawn.Read(db)
 			return err
 		}, drawn.Tables...)
-		part("The model chosen in an earlier Marshal could not be read and was left out.", func() error {
+		part(settingsLeftOut, func() error {
 			data, err := settingsOf(db)
 			if err != nil || data == "" {
 				return err
 			}
-			k.Start, err = settings.ReadStart([]byte(data))
+			start, err := settings.ReadStart([]byte(data))
+			if err != nil {
+				return err
+			}
+			work, err := settings.ReadWork([]byte(data))
+			if err == nil {
+				k.Start, k.Work = start, work
+			}
 			return err
 		}, "marshal_settings")
 		return nil
 	})
 	if err != nil && !missing(err) {
-		return Known{}, []string{"The memories, the map and the settings of an earlier Marshal could not be read and were left out."}
+		k, notes = Known{}, []string{"The memories, the map and the settings of an earlier Marshal could not be read and were left out."}
+		k.Unread = true
+	}
+	k.Unread = k.Unread || slices.Contains(notes, settingsLeftOut)
+	for _, one := range []struct {
+		file, key string
+		to        *string
+	}{{"inject-channel", "memory-channel", &k.Memory}, {"notify", "notifications", &k.Notices}} {
+		value, err := settings.ReadOne(r.path(one.file), one.key)
+		if err != nil {
+			k.Unread = true
+			notes = append(notes, "A setting of this project from an earlier Marshal could not be read and was left out.")
+		} else if value == "off" {
+			*one.to = value
+		}
 	}
 	return k, notes
 }
 
+const settingsLeftOut = "The settings of this project from an earlier Marshal could not be read and were left out."
+
 // Running reports whether an earlier Marshal has the folder open now.
 func (r Reader) Running() bool { return held.By(r.Folder) }
+
+// Runs tells now, and again after each change, whether one has it open.
+func (r Reader) Runs(ctx context.Context, every time.Duration) <-chan bool {
+	return held.Changes(ctx, r.Folder, every)
+}
 
 // Chosen is what the user had chosen for every project.
 type Chosen = settings.User

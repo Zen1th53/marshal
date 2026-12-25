@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -14,6 +15,12 @@ type EarlierKnown struct {
 	Memories []EarlierMemory // oldest first
 	Map      *EarlierMap     // nil when no map was accepted
 	Start    EarlierStart    // empty when nothing was chosen
+	Work     EarlierWork
+	// Memory and Notices are "off" when they were switched off in this project, else "".
+	Memory, Notices string
+	// Unread says that some of the settings are there and could not be read, so that
+	// nobody takes them for something that was never chosen. Look again another time.
+	Unread bool
 }
 
 // EarlierMemory is one remembered thing.
@@ -58,21 +65,49 @@ type EarlierLine struct {
 // EarlierStart is what the Marshal's conversation was started with here.
 type EarlierStart struct{ Engine, Model, Effort string }
 
+// EarlierWork is what was chosen for the workers of this project; 0 and nil are
+// nothing. Engines have their names of then, such as "agy" and "opencode".
+type EarlierWork struct {
+	AtOnce, Minutes int
+	OfEngine        map[string]int
+	Silent          int                     // minutes until the word about a silent worker
+	NeverSilent     bool                    // that word was switched off
+	Models          map[string]EarlierStart // Engine is empty in each
+	Off             []string                // engines that were off for workers
+	TestCommand     bool                    // the beginning of a test command was kept
+	Other           []string                // as in EarlierSettings
+}
+
 // EarlierSettings is what the user had chosen for every project, where that
 // choice still exists. "" means that nothing was chosen.
 type EarlierSettings struct {
 	CrashReports string // "ask", "always" or "never"
 	OpenWeb      string // "on" or "off"
 	Appearance   string // "light" or ""
+	Updates      string // "on" or "off"
+	Movement     string // "on" or "off"
+	CodexHome    string // the folder of the chosen Codex account, such as "~/.codex-2"
+	// Other names in plain words, for the middle of a sentence, what was chosen and has
+	// no like in this Marshal, such as "the look for high contrast".
+	Other []string
 }
 
-// EarlierKnown reads the memories, the accepted map and the chosen model. As
+// EarlierKnown reads the memories, the accepted map and what was chosen here. As
 // Earlier, it changes nothing, can take a while, and leaves out what cannot be
 // read with a line in the journal.
 func (p *Project) EarlierKnown() EarlierKnown {
 	found, notes := state.Earlier(p.Folder).Known()
 	p.tell(notes)
-	k := EarlierKnown{Start: EarlierStart(found.Start)}
+	w := found.Work
+	k := EarlierKnown{Start: EarlierStart(found.Start), Memory: found.Memory, Notices: found.Notices, Unread: found.Unread,
+		Work: EarlierWork{AtOnce: w.AtOnce, Minutes: w.Minutes, OfEngine: w.OfEngine, Silent: w.Silent, NeverSilent: w.NeverSilent,
+			Off: w.Off, TestCommand: w.TestCommand, Other: w.Other}}
+	for engine, s := range w.Models {
+		if k.Work.Models == nil {
+			k.Work.Models = map[string]EarlierStart{}
+		}
+		k.Work.Models[engine] = EarlierStart(s)
+	}
 	for _, m := range found.Memories {
 		k.Memories = append(k.Memories, EarlierMemory(m))
 	}
@@ -91,6 +126,13 @@ func (p *Project) EarlierKnown() EarlierKnown {
 // EarlierRunning reports whether an earlier Marshal has this folder open now.
 // It answers at once and stops nothing.
 func (p *Project) EarlierRunning() bool { return state.Earlier(p.Folder).Running() }
+
+// EarlierRuns tells at once whether an earlier Marshal has this folder open, and then
+// each time when that has changed: it can be started after this one. Of changes that
+// are not taken only the last is kept. The channel is closed when ctx ends.
+func (p *Project) EarlierRuns(ctx context.Context) <-chan bool {
+	return state.Earlier(p.Folder).Runs(ctx, 5*time.Second)
+}
 
 // EarlierSettings reads the user's own settings of an earlier Marshal. They
 // belong to no project.

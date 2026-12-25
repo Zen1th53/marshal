@@ -3,12 +3,15 @@
 package project
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/project/state"
 )
 
 func TestEarlierKnown(t *testing.T) {
@@ -50,6 +53,29 @@ func TestEarlierKnown(t *testing.T) {
 		t.Errorf("journal: %v, %v", lines, err)
 	}
 
+	set := func(data string) EarlierKnown {
+		t.Helper()
+		if _, err := db.Exec(`UPDATE marshal_settings SET data_json = ?`, data); err != nil {
+			t.Fatal(err)
+		}
+		return p.EarlierKnown()
+	}
+	usual := `"AcceptanceMode":"marshal","ReworkLimit":2,"Control":"free","review_provider":"any","ReviewPolicy":{"finalProvider":"any","finalModel":"required","crossReview":"required","design":"on-demand","conformance":"enforce"},"ProviderLimits":{}`
+	same(t, "work with nothing chosen", set(`{"WorkerStallMinutes":15,`+usual+`}`).Work, EarlierWork{})
+	same(t, "work", set(`{"worker_stall_off":true,"manual_build_minutes":45,"GlobalCap":5,"ProviderLimits":{"codex":3},"disabled_providers":"agy,codex",
+		"worker_models":"claude=big,codex=none","worker_efforts":"claude=high","worker_test_command":"make","AcceptanceMode":"user","ReworkLimit":0,"infra_retry_limit":1}`).Work, EarlierWork{
+		AtOnce: 5, Minutes: 45, OfEngine: map[string]int{"codex": 3}, NeverSilent: true, Models: map[string]EarlierStart{"claude": {"", "big", "high"}},
+		Off: []string{"agy", "codex"}, TestCommand: true,
+		Other: []string{"who accepts finished work", "how often work can be sent back", "what happens when an engine fails"}})
+	if w := set(`{"WorkerStallMinutes":30}`).Work; w.Silent != 30 {
+		t.Errorf("silence: %+v", w)
+	}
+	o.write(o.state("notify"), "off\n") // as the first versions wrote it
+	o.write(o.state("inject-channel"), `{"revision":1,"values":{"memory-channel":"off"}}`)
+	if k := set(`{`); k.Memory != "off" || k.Notices != "off" || !k.Unread || len(k.Memories) != 3 {
+		t.Errorf("damaged settings: %+v", k)
+	}
+
 	lock := o.state("runtime-owner.lock")
 	o.write(lock, "")
 	if p.EarlierRunning() {
@@ -65,14 +91,26 @@ func TestEarlierKnown(t *testing.T) {
 	if !p.EarlierRunning() {
 		t.Error("not running although the lock is held")
 	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runs := state.Earlier(p.Folder).Runs(ctx, 5*time.Millisecond)
+	if !<-runs {
+		t.Error("the first word is wrong")
+	}
 	f.Close()
+	if <-runs || p.EarlierRunning() {
+		t.Error("still running although the lock is free")
+	}
+	cancel()
+	for range runs { // until it is closed
+	}
 }
 
 func TestEarlierSettings(t *testing.T) {
 	o := newOldPlace(t)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(o.home, "config"))
 	h := New()
-	if s, err := h.EarlierSettings(); err != nil || s != (EarlierSettings{}) {
+	if s, err := h.EarlierSettings(); err != nil || !reflect.DeepEqual(s, EarlierSettings{}) {
 		t.Errorf("without a file: %+v, %v", s, err)
 	}
 	dir, err := os.UserConfigDir()
@@ -80,8 +118,10 @@ func TestEarlierSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "marshal", "preferences.json")
-	o.write(file, `{"revision":3,"values":{"crash-reports":"never","web-auto-open":"on","display-theme":"high-contrast"},"changes":[]}`)
-	if s, err := h.EarlierSettings(); err != nil || s != (EarlierSettings{CrashReports: "never", OpenWeb: "on"}) {
+	o.write(file, `{"revision":3,"values":{"crash-reports":"never","web-auto-open":"on","display-theme":"high-contrast","update-check":"off","display-animation":"off","thermal-trigger":"80","thermal-window":"30",
+		"codex-home:~/.codex-2":"on","codex-home:~/.codex-3":"on"},"changes":[{"key":"codex-home:~/.codex-3","new":"on"}]}`)
+	if s, err := h.EarlierSettings(); err != nil || !reflect.DeepEqual(s, EarlierSettings{CrashReports: "never", OpenWeb: "on", Updates: "off", Movement: "off",
+		CodexHome: "~/.codex-3", Other: []string{"the look for high contrast", "when a hot computer gets a rest"}}) {
 		t.Errorf("%+v, %v", s, err)
 	}
 	o.write(file, "{")
