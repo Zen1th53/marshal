@@ -200,3 +200,56 @@ func TestStepShowsItsChange(t *testing.T) {
 	}
 	look(kept, 150<<10)
 }
+
+// Work goes on when its window is left, and another window finds it. Every other end of the
+// window's ctx stops it.
+func TestWindowIsLeft(t *testing.T) {
+	b := newBench(t)
+	goOn := make(chan struct{})
+	b.scripted(func(folder, _ string, stop <-chan struct{}) string {
+		select {
+		case <-goOn:
+		case <-stop:
+		}
+		put(t, folder, "made.txt", "made\n")
+		return "Done."
+	})
+	told := make(chan Happening, 99)
+	b.needs.Happened = func(w Happening) { told <- w }
+	begin := func(title string) (run string, events <-chan Event, leave context.CancelCauseFunc) {
+		window, leave := context.WithCancelCause(context.Background())
+		page, end := context.WithCancel(window) // as a window makes its own
+		t.Cleanup(end)
+		events = b.Build(page, BuildOrder{Task: Task{Title: title}})
+		return (<-events).Job, events, leave
+	}
+	stays, events, leave := begin("Stays")
+	stops, others, stop := begin("Stops")
+	leave(ErrLeft)
+	stop(nil)
+	for e := range events { // it ends, though the work does not
+		if e.Kind == Finished || e.Kind == Failed {
+			t.Errorf("%+v", e)
+		}
+	}
+	if last := b.read(others); !last.Stopped || b.run(stops).State != RunStopped {
+		t.Errorf("%+v", last)
+	}
+	until(t, "the one that goes on", func() bool { all := b.Jobs(); return len(all) == 1 && all[0].ID == stays && all[0].Chat })
+	watched, there := b.Watch(context.Background(), stays)
+	if !there {
+		t.Fatal("another window does not find it")
+	}
+	close(goOn)
+	if last := b.read(watched); last.Kind != Finished || last.Stopped || b.run(stays).State != RunFinished {
+		t.Errorf("%+v", last)
+	}
+	until(t, "the word of its end", func() bool {
+		for len(told) > 0 {
+			if w := <-told; w.Title == "Stays" && w.Text == "finished" {
+				return w.Chat
+			}
+		}
+		return false
+	})
+}

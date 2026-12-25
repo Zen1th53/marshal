@@ -50,6 +50,7 @@ type job struct {
 	over   string         // why Marshal itself ended it
 	cutAt  int            // after how many minutes it was ended for its time, or 0
 	closed bool           // that was the end of Marshal
+	left   bool           // the window that ordered it was left; see ErrLeft
 	with   EngineChoice   // who does it, as it is settled
 	named  []plain.Folder // how a reviewer's findings name files
 	then   func()         // what follows once it has ended
@@ -78,15 +79,23 @@ func newID() string {
 // closedWords is how something ended that the end of Marshal cut off.
 const closedWords = "ended before it was done, because Marshal was closed."
 
+// ErrLeft is the cause with which the ctx of an order is ended when its window goes away and
+// the work shall go on: context.WithCancelCause gives such an end. Then only the stream
+// ends, without a last event, and the Job has Chat set, so that another window follows it.
+// Every other end of the ctx stops the work.
+var ErrLeft = errors.New("the window was left")
+
+func left(ctx context.Context) bool { return errors.Is(context.Cause(ctx), ErrLeft) }
+
 // begin runs do as a job. What do returns is the last event. Ending ctx stops the
-// job.
+// job, except with ErrLeft.
 func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job) Event) (*job, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
 		return nil, errors.New("Marshal is closing.")
 	}
-	inner, cancel := context.WithCancel(ctx)
+	inner, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	j := &job{about: a, id: newID(), ctx: inner, cancel: cancel, began: time.Now(), done: make(chan struct{}), grown: make(chan struct{}), heard: time.Now()}
 	j.talk = a.stays
 	j.poke, j.hurry = make(chan struct{}, 1), make(chan struct{}, 1)
@@ -94,10 +103,25 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		j.run = j.id
 	}
 	h.jobs[j.id] = j
+	ends := func() {
+		if !left(ctx) {
+			cancel()
+			return
+		}
+		j.mu.Lock()
+		j.left = true
+		j.mu.Unlock()
+		h.changed()
+	}
+	if ctx.Err() != nil {
+		ends()
+	}
+	unhook := context.AfterFunc(ctx, ends)
 	h.wait.Add(1)
 	go func() {
 		defer h.wait.Done()
 		defer cancel()
+		defer unhook()
 		first := "started"
 		if a.terms.ask {
 			first = asksWords
@@ -128,7 +152,9 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 			h.mu.Unlock()
 		}
 		h.wake()
-		h.tell(j.about, how)
+		over := j.about
+		over.chat = j.unseen()
+		h.tell(over, how)
 		if j.then != nil {
 			j.then()
 		}
@@ -165,6 +191,13 @@ func (j *job) cutOff() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.closed
+}
+
+// unseen reports whether no window has its stream.
+func (j *job) unseen() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.chat || j.left
 }
 
 func (j *job) does(with EngineChoice) {
@@ -239,11 +272,12 @@ func (j *job) step(id, title string, state ActivityState) {
 }
 
 // watch streams the events from the first one on. When ctx ends, the stream ends
-// at once, or, toEnd, still brings what is left to a reader who reads.
+// at once, or, toEnd, still brings what is left to a reader who reads, if there is one.
 func (j *job) watch(ctx context.Context, toEnd bool) <-chan Event {
 	out := make(chan Event)
 	go func() {
 		defer close(out)
+		over := ctx.Done()
 		for sent := 0; ; {
 			j.mu.Lock()
 			fresh, ended, grown := j.events[sent:], j.ended, j.grown
@@ -252,7 +286,7 @@ func (j *job) watch(ctx context.Context, toEnd bool) <-chan Event {
 				select {
 				case out <- e:
 				case <-ctx.Done():
-					if !toEnd {
+					if !toEnd || left(ctx) {
 						return
 					}
 					select {
@@ -266,14 +300,13 @@ func (j *job) watch(ctx context.Context, toEnd bool) <-chan Event {
 			if ended {
 				return
 			}
-			if toEnd {
-				<-grown
-				continue
-			}
 			select {
 			case <-grown:
-			case <-ctx.Done():
-				return
+			case <-over:
+				if !toEnd || left(ctx) {
+					return
+				}
+				over = nil // the last events come still
 			}
 		}
 	}()

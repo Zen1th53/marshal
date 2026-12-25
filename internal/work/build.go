@@ -221,7 +221,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	if o.Then.Review || o.Then.Merge {
 		if well {
-			j.then = func() { h.follow(k.ID, o.Then, j.chat) }
+			j.then = func() { h.follow(k.ID, o.Then, j.unseen()) }
 		} else {
 			k.Follow = "What was to follow was left out, because the worker did not finish."
 		}

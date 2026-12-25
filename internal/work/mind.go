@@ -290,7 +290,7 @@ type Job struct {
 	What     string // "plan", "build", "review", "design" or "check"
 	Run      string // the run it is about, or empty
 	Title    string
-	Chat     bool // it was ordered in the chat, or goes on by itself, so no window has its stream yet
+	Chat     bool // it was ordered in the chat, goes on by itself, or its window was left, so no window has its stream yet
 	Started  time.Time
 	Question *Question    // what it asks the user, or nil
 	Mode     Mode         // as Run.Mode
@@ -307,7 +307,7 @@ func (h *Head) Jobs() []Job {
 	for _, j := range h.running() {
 		mode := h.modeOf(j)
 		j.mu.Lock()
-		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode, With: j.with, Paused: j.paused, Asks: j.start != nil, Waits: j.waits}
+		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat || j.left, Started: j.began, Mode: mode, With: j.with, Paused: j.paused, Asks: j.start != nil, Waits: j.waits}
 		if j.paused {
 			one.Waits = pausedWords
 		}
