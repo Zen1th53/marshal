@@ -323,9 +323,7 @@ func TestToldWhatWasCutOff(t *testing.T) {
 	s.menu("Functions")
 	s.tap("  All workers", "  Paint the door", "[ Build it now ]")
 	s.sees("Build: Paint the door")
-	if got := built.get(); got != run.Task {
-		t.Fatal(got)
-	}
+	s.until("build the task", func() bool { return built.get() == run.Task }) // its title is there a moment before
 }
 
 // Work that ended well after another met the limit tells that there is room again, also to
