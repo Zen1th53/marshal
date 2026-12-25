@@ -390,7 +390,7 @@ func (c *Chat) setModel(t *talk, engine, id string) string {
 		delete(t.modes, engine)
 	}
 	t.engine, t.model, t.chosen = engine, id, true
-	if t.leveled && effortOf(m, t.effort) != t.effort {
+	if t.leveled && c.engineNamed(engine).levels(m) && effortOf(m, t.effort) != t.effort {
 		t.effort, t.leveled = "", false
 	}
 	return ""

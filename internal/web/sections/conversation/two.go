@@ -542,7 +542,7 @@ func (c *Chat) pickSecond(t *talk, engine, id string) reply {
 			return why
 		}
 		s.engine, s.model, s.chosen = engine, id, true
-		if s.leveled && effortOf(m, s.effort) != s.effort {
+		if s.leveled && c.engineNamed(engine).levels(m) && effortOf(m, s.effort) != s.effort {
 			s.effort, s.leveled = "", false
 		}
 		t.second = &s

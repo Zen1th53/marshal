@@ -113,6 +113,16 @@ type Needs struct {
 	// empty. It is asked only on a press and can take a while, because the engine may
 	// have to start. Nil: such a talk is only listed.
 	TakeUp func(ctx context.Context, ask string) (conversation, note string, err error)
+	// GetReady tells what the next message of the open conversation will go out with, so
+	// that its engine can be opened before it is sent: when a conversation is opened or a
+	// new one begun, and as soon as another model, effort, permission mode or second model
+	// is chosen. It is not told at the start, or when the usual one changes: then nobody
+	// has chosen here, and the usual one is to be ready. It is a Message without words; an empty Conversation is
+	// the next new one. The last one counts and takes the place of those before it. The same
+	// can be told again and is then nothing to do. It is not told while a reply of that
+	// conversation runs here, but at its end. It answers at once and reports nothing: what
+	// goes wrong shows with the message. Nil: the engine is opened when a message is sent.
+	GetReady func(Message)
 	// Two lets two models answer in one conversation. Nil: a second one is not offered,
 	// and no Message has one.
 	Two *Two
@@ -501,7 +511,8 @@ type Engine struct {
 	Model  string  // the model it uses when none is chosen, when known
 	Models []Model // nil while they are not known
 	// Coming says in one sentence what is done before the engine can tell its models,
-	// such as that its connection is being installed. Empty when nothing is.
+	// such as that its connection is being installed. Empty when nothing is. With Models it
+	// says that they are not all there yet, or that one without Efforts may have some.
 	Coming string
 	// Modes are its own permission modes, in its order and in its own words. Nil
 	// while they are not known: then none is shown.

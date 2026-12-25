@@ -259,6 +259,26 @@ func TestOnlyTheLastVersionWaits(t *testing.T) {
 	if got := b.says(`rowOf("Your folder").textContent`, "What the reviewer found", "Medium · a.txt:1", "It is empty.", "No end.", "I read it."); strings.Contains(got, "Finding:") || strings.Contains(got, "|") {
 		t.Errorf("a finding stands there as it was written: %s", got)
 	}
+	// The lines that Marshal made of the findings say the same once more.
+	b.run(`show({work: {...work, runs: [], jobs: [
+	  job("Twice", {own: true, text: "I read both files.\n- a.go:10: It rounds down, so 5 is too little. (medium)\n- It has no test. (low)\n- a.go:10: It is long.",
+	    findings: [{place: "a.go:10", wrong: "It rounds down, so 5 is too little.", serious: "medium"}, {place: "", wrong: "It has no test.", serious: "low"}]}),
+	  job("Whole", {own: true, text: "It is wrong.\nAll of it.", findings: [{place: "", wrong: "It is wrong.\nAll of it.", serious: ""}]}),
+	  job("Clean", {own: true, text: "The reviewer found nothing wrong.", findings: []})]}})`)
+	for name, once := range map[string][]string{
+		"Twice": {"It rounds down, so 5 is too little.", "It has no test.", "What it wrote", "I read both files.", "a.go:10: It is long."},
+		"Whole": {"All of it."}, "Clean": {"The reviewer found nothing wrong."}} {
+		b.run(`rowOf("` + name + `").querySelector(".ct-toggle").click()`)
+		got := b.says(`rowOf("`+name+`").textContent`, once...)
+		for _, words := range once {
+			if strings.Count(got, words) != 1 {
+				t.Errorf("%s: %q does not stand there once: %s", name, words, got)
+			}
+		}
+		if name != "Twice" && strings.Contains(got, "What it wrote") {
+			t.Errorf("%s: it wrote nothing else: %s", name, got)
+		}
+	}
 	b.calm()
 }
 

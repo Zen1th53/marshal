@@ -368,11 +368,21 @@ export function mountConsoleView(slot, board) {
       else if (job.state !== "running" || !/^[\s*-]*Finding:/i.test(line)) rest.push(line);
     }
     // What was told as findings counts more than what is read out of the words.
-    const said = rest.join("\n").trim(), all = job.findings || found;
+    const all = job.findings || found, said = without(rest, all, !!job.findings && !all.length);
     return [(job.findings || all.length > 0) && part("What the reviewer found", findings(all)), said && part("What it wrote", reading(said))].filter(Boolean);
   }
+  const clean = "The reviewer found nothing wrong.";
+  // What stands among the findings is not told once more as words: the line that was made
+  // of one, "- place: what is wrong (high)", or an answer that is one finding as a whole.
+  function without(lines, found, none) {
+    const plain = text => text.replace(/^[\s*•-]+/, "").replace(/\s+/g, " ").trim();
+    const told = new Set(found.map(f => plain((f.place ? f.place + ": " : "") + f.wrong + (f.serious ? " (" + f.serious + ")" : ""))));
+    if (none) told.add(clean);
+    const said = lines.filter(line => !told.has(plain(line))).join("\n").trim();
+    return found.some(f => !f.place && plain(f.wrong) === plain(said)) ? "" : said;
+  }
   function findings(found) {
-    if (!found.length) return make("p", "ct-muted", "The reviewer found nothing wrong.");
+    if (!found.length) return make("p", "ct-muted", clean);
     const ul = make("ul", "ct-findings");
     for (const f of found) {
       const li = make("li");
