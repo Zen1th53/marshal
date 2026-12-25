@@ -41,13 +41,16 @@ func (h *Head) newRework(ctx context.Context, o ReworkOrder, chat bool) (*job, e
 			o.Engine.Effort = effort
 		}
 	}
+	if !o.Terms.Exact && o.Engine.Engine == k.Choice.Engine {
+		o.Terms.Exact, o.Terms.Mode = k.Terms.Exact, k.Terms.Mode // it was ordered in a conversation, and stays as it was there
+	}
 	if k.Branch == "" && k.From != "" {
 		// It was to go on with earlier work and never began, so that is still to do.
 		o.Run, o.Note = k.From, cmp.Or(strings.TrimSpace(o.Note), k.Note)
 		o.Findings, o.Solve = o.Findings || k.AskFindings, o.Solve || k.AskSolve
 		return h.newRework(ctx, o, chat)
 	}
-	order := BuildOrder{Task: k.Task, Engine: o.Engine, Now: o.Now, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, same: o.Same}
+	order := BuildOrder{Task: k.Task, Engine: o.Engine, Now: o.Now, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, same: o.Same}
 	if k.State == RunStopped {
 		order.AfterRun = k.AfterRun // else what it waited for will not come any more
 	}
@@ -104,7 +107,7 @@ func (h *Head) follow(run string, then Then, chat bool) {
 		return
 	}
 	h.followed(run, "A review follows by itself.")
-	j, err := h.newReview(context.Background(), ReviewOrder{Run: run, Engine: then.Reviewer, Merge: then.Merge}, chat)
+	j, err := h.newReview(context.Background(), ReviewOrder{Run: run, Engine: then.Reviewer, Merge: then.Merge, Terms: then.Terms}, chat)
 	if err != nil {
 		h.followed(run, "The review did not start: "+err.Error())
 		return

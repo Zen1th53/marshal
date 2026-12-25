@@ -20,6 +20,7 @@ type Source struct {
 	Key   string // for Changes; not for a screen
 	Title string
 	At    time.Time // of a commit or a moment; else zero
+	Empty bool      // nothing is changed there now, so do not offer it; filled in by Sources
 }
 
 const (
@@ -65,15 +66,17 @@ func (h *Head) Sources(ctx context.Context, since ...Source) ([]Source, error) {
 		return nil, err
 	}
 	list := []Source{}
+	now, err := h.nowTree(ctx, place.Top)
+	known := err == nil // else the user learns why when looking at one
 	for _, s := range since {
 		var m mark
 		if found, err := h.loadJSON(markKind, s.Key, &m); err == nil && found && changes.Known(ctx, git.Run, place.Top, m.Tree) {
-			list = append(list, Source{Kind: "since", Key: s.Key, Title: s.Title, At: m.At})
+			list = append(list, Source{Kind: "since", Key: s.Key, Title: s.Title, At: m.At, Empty: known && now == m.Tree})
 		}
 	}
-	list = append(list, Source{Kind: "folder", Title: "Changes in no commit yet"})
-	if name, _ := changes.Main(ctx, git.Run, place.Top, place.Branch); name != "" {
-		list = append(list, Source{Kind: "branch", Title: "Your branch " + cmp.Or(place.Branch, "(none)") + ", beside " + name})
+	list = append(list, Source{Kind: "folder", Title: "Changes in no commit yet", Empty: known && now == changes.Tree(ctx, git.Run, place.Top, place.Base)})
+	if name, from := changes.Main(ctx, git.Run, place.Top, place.Branch); name != "" {
+		list = append(list, Source{Kind: "branch", Title: "Your branch " + cmp.Or(place.Branch, "(none)") + ", beside " + name, Empty: from == place.Base})
 	}
 	for _, c := range changes.Recent(ctx, git.Run, place.Top, 15, 200, h.ownMerge()) {
 		list = append(list, Source{Kind: "commit", Key: c.ID, Title: c.Title, At: c.At})
@@ -154,15 +157,15 @@ type ReviewedChanges struct {
 // the Marshal itself has done. order says what was wanted; it may be empty. The result is the first of
 // ReviewsOfChanges.
 func (h *Head) ReviewChanges(ctx context.Context, s Source, order string, engine EngineChoice) <-chan Event {
-	j, err := h.newLook(ctx, s, order, engine, false)
+	j, err := h.newLook(ctx, s, order, engine, Terms{}, false)
 	if err != nil {
 		return refuse(err.Error())
 	}
 	return j.watch(ctx, true)
 }
 
-func (h *Head) newLook(ctx context.Context, s Source, order string, engine EngineChoice, chat bool) (*job, error) {
-	return h.begin(ctx, about{what: "review", title: s.Title, chat: chat}, func(ctx context.Context, j *job) Event {
+func (h *Head) newLook(ctx context.Context, s Source, order string, engine EngineChoice, terms Terms, chat bool) (*job, error) {
+	return h.begin(ctx, about{what: "review", title: s.Title, chat: chat, terms: terms}, func(ctx context.Context, j *job) Event {
 		fail := func(err error) Event { return Event{Kind: Failed, Text: err.Error()} }
 		top, sub, from, to, err := h.between(ctx, s)
 		if err != nil {

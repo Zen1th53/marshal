@@ -139,9 +139,9 @@ func (h *Head) receipt(id string) (string, error) {
 	switch {
 	case runsNow && j != nil && j.isPaused():
 		b.WriteString("It is paused by the user.\n")
-	case runsNow && (len(own) == 0 || own[len(own)-1].Text == "started"):
+	case runsNow && (len(own) == 0 || begunOnly(own)):
 		b.WriteString("It has not ended yet.\n")
-	case len(own) > 0 && own[len(own)-1].Text == "started":
+	case len(own) > 0 && begunOnly(own):
 		b.WriteString("Marshal was closed before it came to its end.\n")
 	}
 	if at >= 0 {
@@ -154,6 +154,12 @@ func (h *Head) receipt(id string) (string, error) {
 		}
 	}
 	return b.String(), nil
+}
+
+// begunOnly reports whether an order has no end among what happened with it.
+func begunOnly(own []events.Entry) bool {
+	last := own[len(own)-1].Text
+	return last == "started" || last == asksWords
 }
 
 // result is all that a piece of work has left: its report, what was found, how the tests
