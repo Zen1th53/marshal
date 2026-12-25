@@ -1229,7 +1229,7 @@ func (t *talk) last() *turn {
 // beginning, so what was kept of it makes room. It needs mu.
 func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *turn, events <-chan Event) {
 	r.live, r.cancel = false, cancel
-	at := slices.Index(t.queued, r.prompt)
+	at := slices.Index(t.queued, strings.TrimSpace(r.prompt))
 	r.followed = at < 0
 	if at >= 0 {
 		t.queued = slices.Delete(t.queued, at, at+1)

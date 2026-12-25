@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/web"
@@ -199,7 +200,7 @@ func TestWhoseReplyIsWrittenOut(t *testing.T) {
 			p.tell(fields{"action": "send", "text": "wait"})
 			p.shows("thread.turns.0.thinking", true)
 			if mine {
-				p.tell(fields{"action": "send", "text": "then"})
+				p.tell(fields{"action": "send", "text": "then\n"})
 			}
 			o.stopped <- ""
 			p.shows("console.run", "ready")
@@ -214,4 +215,29 @@ func TestWhoseReplyIsWrittenOut(t *testing.T) {
 			close(events)
 		})
 	}
+}
+
+// So is that of a message that was cut off and is sent again from here.
+func TestAReplyThatIsAskedForAgainIsWrittenOut(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	var again atomic.Bool
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
+		one := web.Turn{ID: "t1", Text: "Build it", Engine: "claude", State: web.TurnStopped, CutOff: true}
+		if again.Load() {
+			one.State, one.CutOff = web.TurnRunning, false
+		}
+		return []web.Turn{one}, nil
+	}
+	events := make(chan web.Event, 1)
+	events <- web.Event{Conversation: "kept-1", Kind: web.TextPiece, Text: "Yes."}
+	needs.Conversation.Follow = func(context.Context, string) (<-chan web.Event, bool) { return events, again.Load() }
+	needs.Conversation.SendAgain = func(string, string) error { again.Store(true); return nil }
+	needs.Conversation.Leave = func(string, string) error { return nil }
+	_, p := openWith(t, needs)
+	p.tell(fields{"action": "resume", "target": "kept-1"})
+	p.tell(fields{"action": "send-again", "message": "t1"})
+	p.shows(lastBlocks+".0.text", "Yes.")
+	p.shows("thread.turns.0.atOnce", nil)
+	close(events)
 }
