@@ -211,3 +211,56 @@ func TestANoteForgottenBetweenTheTwoLooksIsToldLater(t *testing.T) {
 		t.Errorf("%q, then %q", first, second)
 	}
 }
+
+// A long note that finds no room beside other news comes with the next message.
+func TestALongNoteIsNotLost(t *testing.T) {
+	h := connected()
+	_, told, _ := h.Since(Told{}, "c1", 3000)
+	for i := range 20 {
+		c := must[Memory](t)(h.Propose(Text{fmt.Sprint(strings.Repeat("Refused ", 12), i), "No.", Fact}, Agent, "c1"))
+		if err := h.Drop(c.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, title := range []string{"One", "Two"} {
+		kept(t, h, title, title+strings.Repeat(" long", 390))
+	}
+	came := map[string]int{}
+	for range 5 {
+		text, now, err := h.Since(told, "c1", 3000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, title := range []string{"One", "Two"} {
+			came[title] += strings.Count(text, "- [fact] "+title+":")
+		}
+		told = now
+	}
+	if came["One"] != 1 || came["Two"] != 1 {
+		t.Error(came)
+	}
+	if text, _, _ := h.Since(told, "c1", 3000); text != "" {
+		t.Error("still told:", text)
+	}
+
+	// One that can never fit is not promised again and again.
+	_, told, _ = h.Since(Told{}, "c1", 3000)
+	kept(t, h, "Three", strings.Repeat("long ", 390))
+	text, told, _ := h.Since(told, "c1", 1000)
+	again, _, _ := h.Since(told, "c1", 1000)
+	if !strings.Contains(text, "More notes are kept") || again != "" {
+		t.Errorf("%q, then %q", text, again)
+	}
+}
+
+func TestAfterARestartASessionHearsThatNothingIsKeptAnyMore(t *testing.T) {
+	h := connected()
+	port := kept(t, h, "Port", "It is 8080.")
+	if err := h.Delete(port.ID); err != nil {
+		t.Fatal(err)
+	}
+	text, now, err := h.Since(Told{}, "c1", 3000)
+	if again, _, _ := h.Since(now, "c1", 3000); err != nil || !strings.Contains(text, "Nothing is kept now.") || again != "" {
+		t.Error(text, again, err)
+	}
+}

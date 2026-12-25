@@ -1,6 +1,7 @@
 package recall
 
 import (
+	"slices"
 	"unicode/utf8"
 )
 
@@ -12,6 +13,7 @@ type News struct {
 	Renamed []Renamed
 	Gone    []string // titles of kept notes that the user forgot
 	Refused []string // titles of proposals of this conversation that the user dropped
+	Emptied bool     // with First: notes were kept once, and none is now
 }
 
 // Renamed is a kept note that has another title now.
@@ -27,9 +29,15 @@ const (
 	newsMore    = "More notes went than fit here.\n"
 )
 
+// mostLater is how many notes may wait for the next news. Of more, as after taking many
+// from a file, the engine only hears that there are more, as with a large memory.
+const mostLater = 10
+
 // Tell writes the news for a session, in at most limit characters. It names no tool,
 // because the second of two models has none. It is "" without news, or without room.
-func (n News) Tell(limit int) string {
+// left are the notes of Kept that should come with the next news, because these had no
+// room for them.
+func (n News) Tell(limit int) (text string, left []Memory) {
 	var went []string
 	for _, r := range n.Renamed {
 		went = append(went, "“"+r.Old+"” is now called “"+r.New+"”.\n")
@@ -40,10 +48,11 @@ func (n News) Tell(limit int) string {
 	for _, title := range n.Gone {
 		went = append(went, "No longer kept: “"+title+"”.\n")
 	}
-	if len(n.Kept) == 0 && len(went) == 0 {
-		return ""
+	emptied := n.First && n.All && n.Emptied && len(n.Kept) == 0
+	if len(n.Kept) == 0 && len(went) == 0 && !emptied {
+		return "", nil
 	}
-	text := newsStart
+	text = newsStart
 	if n.First {
 		text = newsFirst
 	}
@@ -71,6 +80,11 @@ func (n News) Tell(limit int) string {
 		if len(found.Memories) == 0 {
 			text += blockMorePlain
 		}
+		if !n.First && found.Left <= mostLater && len(found.Memories)+len(went) > 0 { // else it never fits
+			left = slices.DeleteFunc(slices.Clone(n.Kept), func(m Memory) bool {
+				return slices.ContainsFunc(found.Memories, func(f Memory) bool { return f.ID == m.ID })
+			})
+		}
 		if n.First && n.All && found.Left == 0 && size(text+allGiven) <= limit {
 			text += allGiven
 		}
@@ -78,7 +92,7 @@ func (n News) Tell(limit int) string {
 		text += newsNothing
 	}
 	if size(text) > limit {
-		return ""
+		return "", nil
 	}
-	return text
+	return text, left
 }

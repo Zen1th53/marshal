@@ -24,8 +24,9 @@ type toldNote struct {
 // conversation they dropped; "" when there is nothing new. For a zero told it is all
 // that is kept. The text has at most limit characters and names no tool, so it is also
 // for the second of two models. now is what the session knows once it has the text. It
-// is told itself when the limit has no room, so that nothing is lost. Text and now are
-// good also with an error; what could not be read is told once it can be.
+// is told itself when the limit has no room at all, and a few notes that find none come
+// with the next message. Text and now are good also with an error; what could not be
+// read is told once it can be.
 func (h *Head) Since(told Told, conversation string, limit int) (text string, now Told, err error) {
 	if h.book == nil {
 		return "", told, errNotConnected
@@ -49,6 +50,7 @@ func (h *Head) Since(told Told, conversation string, limit int) (text string, no
 	for _, g := range gone {
 		now.gone[g.ID] = true
 		_, knew := told.kept[g.ID]
+		news.Emptied = news.Emptied || news.First && news.All && g.Kept && len(kept) == 0
 		here := conversation != "" && g.Conversation == conversation
 		switch {
 		case told.gone[g.ID]:
@@ -70,9 +72,16 @@ func (h *Head) Since(told Told, conversation string, limit int) (text string, no
 			now.kept[id] = note
 		}
 	}
-	text = news.Tell(limit)
-	if text == "" && (len(news.Kept) > 0 || len(news.Gone) > 0 || len(news.Refused) > 0) {
+	text, left := news.Tell(limit)
+	if text == "" && (len(news.Kept) > 0 || len(news.Gone) > 0 || len(news.Refused) > 0 || news.Emptied) {
 		return "", told, err
+	}
+	for _, m := range left {
+		if note, knew := told.kept[m.ID]; knew {
+			now.kept[m.ID] = note
+		} else {
+			delete(now.kept, m.ID)
+		}
 	}
 	if err == nil {
 		err = badGone
