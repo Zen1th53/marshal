@@ -150,6 +150,7 @@ func (h *Head) look(ctx context.Context, j *job, top, sub, from, to string, t Ta
 		h.workers.Drop(whole, top, folder.Path)
 	}()
 
+	j.named = h.named(folder.Path, sub)
 	text := review.Brief(spoken.Ask(), t.Title, t.Do, t.Done, patch, paths, "git diff "+from+" "+to)
 	answer, last := h.converse(ctx, j, Reviewer, folder.Work, choice, spoken, Message{Text: text})
 	if last.Kind == Failed || last.Stopped {
@@ -158,14 +159,25 @@ func (h *Head) look(ctx context.Context, j *job, top, sub, from, to string, t Ta
 	if strings.TrimSpace(answer) == "" {
 		return nil, Event{Kind: Failed, Text: "The reviewer ended without an answer."}
 	}
-	return h.found(answer, choice, last, h.named(folder.Path, sub)), last
+	return h.found(answer, choice, last, j.named), last
 }
 
 // found reads a reviewer's answer.
 func (h *Head) found(answer string, choice EngineChoice, last Event, named []plain.Folder) *Review {
-	r := &Review{EngineID: choice.Engine, Engine: cmp.Or(last.Facts.Engine, choice.Engine), Model: cmp.Or(last.Facts.Model, choice.Model), At: time.Now(), Findings: []Finding{}}
-	for _, f := range review.Read(answer) {
-		r.Findings = append(r.Findings, Finding{Place: plain.Text(f.Place, named), Wrong: plain.Text(f.Wrong, named), Serious: f.Serious})
-	}
+	r := &Review{EngineID: choice.Engine, Engine: cmp.Or(last.Facts.Engine, choice.Engine), Model: cmp.Or(last.Facts.Model, choice.Model), At: time.Now()}
+	r.Findings = findings(review.Read(answer), named)
 	return r
+}
+
+// findings are what a reviewer found, without marks and without paths of its folder. Of
+// nil it is nil.
+func findings(all []review.Finding, named []plain.Folder) []Finding {
+	if all == nil {
+		return nil
+	}
+	list := make([]Finding, 0, len(all))
+	for _, f := range all {
+		list = append(list, Finding{Place: plain.Text(f.Place, named), Wrong: plain.Text(f.Wrong, named), Serious: f.Serious})
+	}
+	return list
 }

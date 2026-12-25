@@ -264,6 +264,11 @@ type Event struct {
 	Review   *Review // only with Finished of a review: what it found
 	Design   string  // only with Finished of a design: the whole of it, as Goal.Design
 	Closed   bool    // with Stopped: the user did not stop it, Marshal was closed
+	// Found is only with a TextPiece of a review whose Text puts into words what Review
+	// tells again at the end: one finding, or an empty list where the Text says that
+	// nothing is wrong. A window that shows findings by themselves leaves that Text out.
+	// It is nil with every other piece.
+	Found []Finding
 }
 
 // Step is one line of ToDo or Helpers.

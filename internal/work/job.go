@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/review"
 	"github.com/Zen1th53/marshal/internal/work/steps"
 )
@@ -45,13 +46,14 @@ type job struct {
 	helpers []Activity // those that the engine gave work to
 	printed int        // how much Output its events have, in bytes
 
-	mode   Mode         // the permission mode that its session was in last
-	over   string       // why Marshal itself ended it
-	cutAt  int          // after how many minutes it was ended for its time, or 0
-	closed bool         // that was the end of Marshal
-	with   EngineChoice // who does it, as it is settled
-	then   func()       // what follows once it has ended
-	key    string       // names its session for the engine
+	mode   Mode           // the permission mode that its session was in last
+	over   string         // why Marshal itself ended it
+	cutAt  int            // after how many minutes it was ended for its time, or 0
+	closed bool           // that was the end of Marshal
+	with   EngineChoice   // who does it, as it is settled
+	named  []plain.Folder // how a reviewer's findings name files
+	then   func()         // what follows once it has ended
+	key    string         // names its session for the engine
 	mailbox
 }
 
@@ -603,9 +605,10 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 				}
 				apart = false
 				if plainly != nil {
-					if e.Text = plainly.Read(e.Text); e.Text == "" {
-						continue
+					for _, p := range plainly.Read(e.Text) {
+						j.tellPart(p)
 					}
+					continue
 				}
 			case e.Kind == ToDo || e.Kind == Progress: // it can come in the middle of a sentence
 			default:
@@ -634,9 +637,14 @@ func (j *job) tellRest(plainly *review.Reader, end string) {
 	if plainly == nil {
 		return
 	}
-	if text := plainly.Rest(); text != "" {
-		j.tell(Event{Kind: TextPiece, Text: text + end})
+	if p := plainly.Rest(); p.Text != "" {
+		p.Text += end
+		j.tellPart(p)
 	}
+}
+
+func (j *job) tellPart(p review.Part) {
+	j.tell(Event{Kind: TextPiece, Text: p.Text, Found: findings(p.Found, j.named)})
 }
 
 // help notes a helper of the engine, or a new state of one, and tells the list.

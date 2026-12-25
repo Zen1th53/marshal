@@ -45,18 +45,23 @@ var (
 // Read finds the findings in the reviewer's answer. An answer in another shape
 // becomes one finding with the whole text, so that it never looks like a clean one.
 func Read(answer string) []Finding {
-	var found []Finding
+	found := []Finding{}
 	for _, line := range strings.Split(answer, "\n") {
-		if m := finding.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
-			found = append(found, Finding{
-				Place:   strings.Trim(m[2], " \t`*"),
-				Wrong:   strings.TrimSpace(m[3]),
-				Serious: strings.ToLower(m[1]),
-			})
+		if f, is := read(line); is {
+			found = append(found, f)
 		}
 	}
 	if len(found) == 0 && !nothing.MatchString(answer) {
 		found = append(found, Finding{Wrong: strings.TrimSpace(answer)})
 	}
 	return found
+}
+
+// read reads the line of one finding.
+func read(line string) (f Finding, is bool) {
+	m := finding.FindStringSubmatch(strings.TrimSpace(line))
+	if m == nil {
+		return f, false
+	}
+	return Finding{Place: strings.Trim(m[2], " \t`*"), Wrong: strings.TrimSpace(m[3]), Serious: strings.ToLower(m[1])}, true
 }
