@@ -175,11 +175,34 @@ func paintStatus(c *canvas.Canvas, v View) {
 	const between = " · "
 	y, end := v.Rows-1, v.Cols-1
 	kept := 0 // what the parts need that give way last
-	for _, p := range v.Status.Parts {
+	parts := slices.Clone(v.Status.Parts)
+	for _, p := range parts {
 		if n := len(p.Shorter); p.Keep && n > 0 {
 			kept += canvas.Width(p.Shorter[n-1]) + 3
 		} else if p.Main || p.Keep {
 			kept += canvas.Width(p.Text) + 3
+		}
+	}
+	// A name is not cut while something else can be said in fewer words, or not at all.
+	less := func(i int, way string) {
+		if short := canvas.Width(way); kept-3 > end-1 && short < canvas.Width(parts[i].Text) {
+			kept -= canvas.Width(parts[i].Text) - short
+			parts[i].Text = way
+		}
+	}
+	for _, main := range []bool{true, false} {
+		for i, p := range parts {
+			for _, way := range p.Less {
+				if p.Main == main {
+					less(i, way)
+				}
+			}
+		}
+	}
+	for i, p := range parts {
+		if p.Main && kept-3 > end-1 {
+			less(i, "")
+			kept -= 3 // what stood between it and the next
 		}
 	}
 	// The button gives way before the name of the model does: it is in Actions too.
@@ -190,7 +213,7 @@ func paintStatus(c *canvas.Canvas, v View) {
 	room := max(end-1-kept, 0)        // for the others
 	missing := max(kept-3-(end-1), 0) // of what is kept
 	x := 1
-	for _, p := range v.Status.Parts {
+	for _, p := range parts {
 		text, style := p.Text, canvas.Dim
 		switch {
 		case p.Main && p.Calm:

@@ -117,6 +117,9 @@ type Part struct {
 	// is never cut: the first way that fits is shown, or none. With Keep the last one has
 	// its room in any case.
 	Shorter []string
+	// Less are other ways to say a part with Main or Keep, the longest first. They are used
+	// only when what is kept has no room, first those of Main and then those of Keep.
+	Less []string
 }
 
 // Tone is how a row of plain words looks.

@@ -311,7 +311,7 @@ func (w *window) goOnIn(folder string) {
 		return
 	}
 	w.page = nil
-	w.change("Marshal cannot work in this folder.", func() (func(), error) {
+	w.leave("Marshal cannot work in this folder.", func() (func(), error) {
 		err := w.needs.Install.OpenFolder(w.ctx, folder)
 		return func() {
 			w.show("", nil)

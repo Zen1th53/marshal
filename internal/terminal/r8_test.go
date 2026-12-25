@@ -131,9 +131,9 @@ func TestWorkerBeforeTheEngines(t *testing.T) {
 	frame(needs, 100, 30, func(w *window) {
 		j := &job{ran: Run{ID: "r1", Engine: "two", Model: "swift"}}
 		w.at = &talk{job: j}
-		before, _ := w.atWork()
+		before, _, _ := w.atWork()
 		w.engines, _, _ = engines(context.Background())
-		if after, _ := w.atWork(); before != "two Swift" || after != "Engine Two Swift" {
+		if after, _, _ := w.atWork(); before != "two Swift" || after != "Engine Two Swift" {
 			t.Errorf("%q, then %q", before, after)
 		}
 	})

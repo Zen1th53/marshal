@@ -734,20 +734,26 @@ func (w *window) status() []screen.Part {
 		line = w.style.StatusLine
 	}
 	var parts []screen.Part
-	engine, permission := w.atWork()
+	engine, names, permission := w.atWork()
 	for _, item := range line {
 		if w.at.job != nil && slices.Contains(ofConversation, item) {
 			continue
 		}
 		text := ""
-		var shorter []string
+		var shorter, less []string
 		switch item {
 		case "project":
 			text = w.project.Name
 		case "engine":
-			text = engine
+			text, less = engine, names
 		case "turn":
 			text = w.state(w.at)
+			if first, _, more := strings.Cut(text, ","); more { // how long it has waited
+				less = append(less, first)
+			}
+			if strings.HasPrefix(text, "Waiting ") {
+				less = append(less, "Waiting")
+			}
 		case "context":
 			text = w.full
 		case "limits":
@@ -770,7 +776,7 @@ func (w *window) status() []screen.Part {
 			text = w.items[item]
 		}
 		if text != "" {
-			parts = append(parts, screen.Part{Text: text, Shorter: shorter, Main: item == "turn", Keep: item == "engine", Calm: item == "turn" && text == "Ready"})
+			parts = append(parts, screen.Part{Text: text, Shorter: shorter, Less: less, Main: item == "turn", Keep: item == "engine", Calm: item == "turn" && text == "Ready"})
 		}
 		if item == "engine" && permission.Name != "" {
 			parts = append(parts, screen.Part{Text: permission.Name})

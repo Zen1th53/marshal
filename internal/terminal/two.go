@@ -502,12 +502,8 @@ func (w *window) whoButtons() [][]screen.Button {
 func (w *window) secondPart() screen.Part {
 	n := w.nameParts(w.second)
 	_, _, effort := w.chosenIn(w.whole(w.second))
-	short := cmp.Or(n.Engine, n.Model)
-	if n.Engine == w.nameParts(w.present()).Engine {
-		short = cmp.Or(n.Model, n.Engine)
-	}
 	return screen.Part{Text: "+ " + inWords(n.Engine, n.Model, effort.Name), Keep: true,
-		Shorter: []string{"+ " + inWords(n.Engine, n.Model), "+ " + short}}
+		Shorter: []string{"+ " + inWords(n.Engine, n.Model), "+ " + cmp.Or(n.Model, n.Engine)}}
 }
 
 // pairRows stand over the list of the models: the button that adds a second one or, with

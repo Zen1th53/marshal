@@ -573,7 +573,7 @@ var page0 = page{kind: enginesPage, show: -1}
 // The last line has both, also where there is little room.
 func TestBothInTheLastLine(t *testing.T) {
 	_, needs, _, _ := two()
-	for cols, want := range map[int]string{120: "+ Engine Two Swift", 80: "+ Engine Two", 60: "+ Engine Two"} {
+	for cols, want := range map[int]string{120: "+ Engine Two Swift", 80: "+ Engine Two", 60: "+ Swift"} {
 		text := frame(needs, cols, 30, func(w *window) {
 			w.engines, w.choice, _ = needs.Engines(context.Background())
 			w.second = swift

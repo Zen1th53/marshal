@@ -178,6 +178,7 @@ func (s *seat) click(label string) {
 			if s.looked && w.page != nil && w.page.waiting {
 				return false // the label may still be that of something else
 			}
+			w.paint() // several things can be done between two paintings; the user clicks on the last one
 			column, row, ok := s.glass.find(label)
 			if !ok {
 				return false
