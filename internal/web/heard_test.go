@@ -65,7 +65,7 @@ func TestTheOtherWindowIsHeard(t *testing.T) {
 	one.State = web.RunDeclined
 	runs.set([]web.Run{one})
 	tasks.set([]web.Task{{ID: "t1", Title: "Prices"}})
-	reports.set([]web.SentReport{{At: time.Now(), About: "It stopped"}})
+	reports.set([]web.SentReport{{At: time.Now(), Sent: true, About: "It stopped"}})
 	p.shows("places.install.sent.0.about", "It stopped")
 	p.shows("workers.0.leftPct", 100)
 	account.set("b…@example.org")

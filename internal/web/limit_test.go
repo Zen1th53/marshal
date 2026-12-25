@@ -22,7 +22,7 @@ func TestWorkAfterALimit(t *testing.T) {
 				{ID: "r2", Task: web.Task{Title: "Shop"}, Engine: "codex", State: "failed", Limit: &web.WorkLimit{}}}, nil
 		},
 		GoOnAfter: func(_ context.Context, run, _ string, with web.WorkWith, at time.Time) <-chan web.WorkEvent {
-			if run != "r1" || with.Engine != "codex" {
+			if run != "r1" || with != (web.WorkWith{}) {
 				t.Errorf("%s goes on with %+v", run, with)
 			}
 			began <- at

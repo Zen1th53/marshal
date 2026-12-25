@@ -58,7 +58,10 @@ func TestAReportWithoutWords(t *testing.T) {
 	b.run(`press(slot, "Keep it on this computer")`)
 	// It stands behind the button that was pressed, not above the long report.
 	b.says(`String(slot.textContent.indexOf("It was written") > slot.textContent.indexOf("Keep it on this computer"))`, "true")
-	b.run(`show({install: {...install, sent: [...install.sent, {at: "2026-01-01T09:00:00Z", about: "Other", state: "It arrived.", file: false}]}})`)
+	b.run(`show({install: {...install, sent: [...install.sent, {at: "2026-01-01T09:00:00Z", about: "Other", state: "It arrived.", sent: true, file: true}]}})`)
 	b.says(`slot.textContent`, "Your reports")
+	// One that arrived was sent, whether or not a file of it is here.
+	b.run(`show({install: {...install, sent: [{at: "2026-01-01T09:00:00Z", about: "Other", state: "It arrived.", sent: true, file: true}]}})`)
+	b.says(`slot.textContent`, "What you sent")
 	b.calm()
 }

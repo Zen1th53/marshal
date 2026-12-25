@@ -109,6 +109,8 @@ func TestToldNotices(t *testing.T) {
 		},
 		Bring: func(context.Context, string) error { return nil },
 	}
+	away := make(chan string, 8)
+	needs.Conversation.PutAway = func(id string) { away <- id }
 	_, p := openWith(t, needs)
 	p.shows("places.work.loaded", true)
 	notices <- web.Notice{ID: "work", Text: "Finished work waits.", Lines: []string{"Hours", "Prices"}, Place: web.ToBranches}
@@ -136,6 +138,9 @@ func TestToldNotices(t *testing.T) {
 	feed()
 	b.run(`press(document.querySelector("#console-told").children[1], "Dismiss")`)
 	p.shows("told.1", nil)
+	if id := <-away; id != "memory" || len(away) != 0 {
+		t.Errorf("put away: %q and %d more", id, len(away))
+	}
 	notices <- web.Notice{ID: "memory", Text: "3 wait."}
 	notices <- web.Notice{ID: "open", Text: "Open once more."}
 	if board := p.shows("told.1.text", "Open once more."); at(board, "told.2") != nil {

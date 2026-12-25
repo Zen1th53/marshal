@@ -47,7 +47,7 @@ type Needs struct {
 	KeepReport func(id string) Outcome
 	ReportFile func(id string) (name string, content []byte, err error)
 	SendReport func(ctx context.Context, id string) Outcome
-	// Sent are the reports that were sent, the newest first, and what became of
+	// Sent are the reports that were sent or kept, the newest first, and what became of
 	// them. It is asked every few seconds, so that a report of the terminal is seen, and
 	// has to be quick. Nil: they are not listed.
 	Sent func(ctx context.Context) ([]Sent, error)
@@ -139,9 +139,10 @@ type Field struct {
 	Value string `json:"value"`
 }
 
-// Sent is a report that was sent.
+// Sent is a report that was sent, or that is only kept on this computer.
 type Sent struct {
 	At    time.Time `json:"at"`
+	Sent  bool      `json:"sent"`  // it arrived; false says that it was only kept
 	About string    `json:"about"` // its first words
 	State string    `json:"state"` // a plain sentence, such as "Fixed in 1.2"
 	Page  string    `json:"page"`  // where it can be followed, or ""
@@ -370,7 +371,7 @@ func (p *Page) Frame() any {
 	n := p.needs
 	sent := []any{}
 	for _, one := range p.sent {
-		sent = append(sent, map[string]any{"at": one.At, "about": one.About, "state": one.State, "page": one.Page, "file": one.File != ""})
+		sent = append(sent, map[string]any{"at": one.At, "about": one.About, "state": one.State, "page": one.Page, "sent": one.Sent, "file": one.File != ""})
 	}
 	return map[string]any{
 		"version": p.version, "checks": append([]Check{}, p.checks...), "checked": p.checked, "checking": p.checking,

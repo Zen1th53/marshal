@@ -106,8 +106,9 @@ func TestTheFirstPageTellsOfACutOffReply(t *testing.T) {
 	t.Parallel()
 	c := &cutOff{turn: web.Turn{ID: "t1", Text: "Build it", Engine: "claude", State: web.TurnStopped, CutOff: true}}
 	needs := c.needs()
+	// It is named however many conversations are newer.
 	needs.Conversation.Conversations = func() ([]web.Summary, error) {
-		return []web.Summary{{ID: "kept-1", Title: "The build", Last: time.Now()}}, nil
+		return []web.Summary{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "kept-1", Title: "The build", Last: time.Now()}}, nil
 	}
 	_, p := openWith(t, needs)
 	board := p.shows("waits.0.place", "chat")

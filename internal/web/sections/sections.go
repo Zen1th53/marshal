@@ -53,6 +53,7 @@ type (
 	Command    = conversation.Command
 	Queue      = conversation.Queue
 	Queued     = conversation.Queued
+	CutOff     = conversation.CutOff
 	Copied     = conversation.Copied
 	GoesOn     = conversation.GoesOn
 	Talk       = conversation.Talk

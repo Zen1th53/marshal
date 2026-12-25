@@ -10,7 +10,7 @@ import (
 )
 
 // Finished work is sent back, repaired and gone on with; its engine is the one
-// that worked on it before unless another is chosen.
+// that worked on it before unless another is chosen, and no name of it is sent.
 func TestReworkOfARun(t *testing.T) {
 	t.Parallel()
 	type went struct {
@@ -64,7 +64,7 @@ func TestReworkOfARun(t *testing.T) {
 	p.shows("places.work.runs.0.refused", "a.go was changed in both.")
 	p.says(p.do("work", "goon", fields{"id": "r1", "repair": true, "findings": true, "text": "Be quick."}), "done")
 	got := <-back
-	if got.run != "r1" || got.with.Engine != "claude" || got.with.Model != "opus" {
+	if got.run != "r1" || got.with != (web.WorkWith{}) {
 		t.Errorf("went back as %+v", got)
 	}
 	for _, words := range []string{"Be quick.", "- a.go:3: It is not checked.", "could not be merged into main: a.go was changed in both."} {
@@ -72,6 +72,7 @@ func TestReworkOfARun(t *testing.T) {
 			t.Errorf("%q does not say %q", got.note, words)
 		}
 	}
+	p.shows("places.work.jobs.0.engine", "claude")
 	p.says(p.do("work", "goon", fields{"id": "r1"}), "refused", "already")
 	hold <- web.WorkEvent{Kind: web.WorkToDo, Job: "r1", Steps: []web.WorkStep{{Title: "Test it", State: "started"}}}
 	board := p.shows("places.work.jobs.0.todo.0.title", "Test it")

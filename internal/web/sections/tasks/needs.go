@@ -34,7 +34,7 @@ type Needs struct {
 	Decline func(ctx context.Context, run string) (Delivery, error)
 
 	// Settle takes files of the user that are in no commit, and only these, out of the way
-	// of a run, after Accept has answered with InTheWay: with a commit of their own on the
+	// of a run that has them InTheWay: with a commit of their own on the
 	// user's branch, or aside, so that they can be had back. It answers with one sentence
 	// that says where they are now. The page then calls Accept again. Files can be new to Git,
 	// or settled by the user meanwhile: nothing left to do is no error.
@@ -43,7 +43,7 @@ type Needs struct {
 	// GoOn lets a worker go on from what a run has already, on the run's branch:
 	// after a stop or a failure, when the user sends the work back, or when it could
 	// not be merged. note is what the worker is told, and may be empty; with may
-	// name another engine than the one before.
+	// name another engine than the one before. Empty is the one the run was ordered with.
 	GoOn func(ctx context.Context, run, note string, with With) <-chan Event
 	// GoOnAfter is GoOn for a run with a Limit: the worker begins at a moment shortly
 	// after its end. Until then the new run has a Waits. Nil: only another engine is
@@ -98,6 +98,15 @@ type Needs struct {
 	ChangeTask func(task Task) error
 	// Talk lets a worker wait for the user's words after each answer, or not.
 	Talk func(run string, on bool) error
+	// Pause holds a running worker without ending it, or lets it go on. PauseAll does it
+	// with all of them, and says with how many.
+	Pause    func(run string, on bool) error
+	PauseAll func(on bool) int
+	// Reopen goes on with an ended run that Reopens, in the worker's own session. The
+	// worker then waits for the user's words after each answer, as with Talk.
+	Reopen func(ctx context.Context, run, note string) <-chan Event
+	// Advice is what earlier workers of the project suggest.
+	Advice func() (Advice, error)
 
 	// Goal is what the tasks are for. SaveNotes keeps what the user wrote there,
 	// ForgetGoal takes away all but the requirements. Design lets an engine write
@@ -132,6 +141,14 @@ type InTheWay struct {
 }
 
 func (e *InTheWay) Error() string { return e.Text }
+
+// Advice is what earlier workers suggest. It is only told, and chosen with a press.
+type Advice struct {
+	Engine     string `json:"engine"` // empty when there is nothing to suggest
+	EngineWhy  string `json:"engineWhy"`
+	Minutes    int    `json:"minutes"` // how long a worker may work; 0 when there is nothing to suggest
+	MinutesWhy string `json:"minutesWhy"`
+}
 
 // Job is something that runs now.
 type Job struct {
@@ -189,6 +206,7 @@ type Leftover struct {
 	Branch  string    `json:"branch"`
 	Merged  bool      `json:"merged"`  // the user's branch has all of it
 	Commits bool      `json:"commits"` // without the branch its work is lost
+	Older   bool      `json:"older"`   // an older Marshal needs it: it is shown and cannot go
 }
 
 // Removed is what RemoveLeftovers did.
@@ -242,6 +260,9 @@ type Task struct {
 	After  []string `json:"after"`
 	Files  []string `json:"files"`
 	Shares []string `json:"shares"`
+	// Claimed says that the Marshal in the chat does it itself. A worker can still be
+	// started, and then has it.
+	Claimed bool `json:"claimed"`
 }
 
 // Departure is one place where finished work is not as the accepted map says.
@@ -394,9 +415,14 @@ type Run struct {
 	// or put it aside yet. It can stay unset: then the page works it out from the runs and
 	// from a Why that begins with "Marshal was closed".
 	CutOff bool `json:"-"`
-	// From is the run that this one went on from, or empty. When this one is declined, that
-	// one does not wait for the user again.
-	From string `json:"-"`
+	// InTheWay are the files of the user, in no commit, that stood in the way when it was
+	// accepted last, until that is settled. It is what an Accept says with an InTheWay, and
+	// is still known in another window and after a start.
+	InTheWay []string `json:"inTheWay"`
+
+	Paused    bool `json:"paused"`    // the user holds it; Waits can say so too
+	Reopens   bool `json:"reopens"`   // its own session can be opened again, see Needs.Reopen
+	Reviewing bool `json:"reviewing"` // a review of it runs now, in whatever window
 
 	Dropped []Dropped `json:"dropped"` // what of the user's a merge would take away
 }

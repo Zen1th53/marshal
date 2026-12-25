@@ -230,7 +230,7 @@ func (c *Chat) Begin(changed func()) {
 		c.running.Add(1)
 		go c.askWaits()
 	}
-	if c.needs.SendAgain != nil && c.needs.Leave != nil {
+	if c.needs.CutOffs != nil && c.needs.SendAgain != nil && c.needs.Leave != nil {
 		c.running.Add(1)
 		go c.askCuts()
 	}

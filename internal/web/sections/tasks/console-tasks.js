@@ -161,13 +161,13 @@ export function mountConsoleView(slot, board) {
   // The reason of a run at a limit names the moment of its end, which passes.
   const whyOf = r => Date.parse(r.limit?.until) <= at ? String(r.why || "").replace(/ It is free again at [^.]*\./, " That limit is over.") : r.why;
   // Work that went on in another run is only an earlier version of it. Work that is done
-  // counts again when that run was stopped or failed; when it was declined it waits no
-  // more, but can still be taken in. A try that did not finish is over however that one ended.
+  // counts again when that run was stopped, failed or was declined. A try that did not finish is over however that one ended.
   function older(r) {
     if ((state.jobs || []).some(j => j.from === r.id && j.state === "running")) return true;
-    if (!r.next || r.aside || r.held || r.cut || r.state === "running") return false;
-    return r.state !== "finished" || !["stopped", "failed"].includes((state.runs || []).find(x => x.id === r.next)?.state);
+    if (!r.next || r.held || r.cut || r.state === "running") return false;
+    return r.state !== "finished" || !["stopped", "failed", "declined"].includes((state.runs || []).find(x => x.id === r.next)?.state);
   }
+  const pausedJob = j => j.state === "running" && !!(state.runs || []).find(r => r.id === j.run)?.paused;
   // Marshal says which results wait for the user, so that every place counts the same.
   // One that a limit stopped waits too, but it is no result yet.
   const ready = r => !!r.yours, waitsFor = r => ready(r) || !!r.held || !!r.cut;
@@ -194,6 +194,7 @@ export function mountConsoleView(slot, board) {
       lane("plan", "Plan", [...(state.tasks || []).map(t => ({kind: "task", id: "task:" + t.id, task: t})), can("text") && {kind: "text", id: "+text"}]),
       lane("own", "Changed outside a task", can("own") ? (state.own || []).map(o => ({kind: "own", id: "own:" + o.id, own: o})) : []),
       lane("project", "The project", [can("check") && {kind: "check", id: "check", check: state.check, command: state.command, on: live.some(j => j.kind === "check" && j.task === "+branch")},
+        (state.advice?.engine || state.advice?.minutes > 0) && {kind: "advice", id: "advice", advice: state.advice},
         can("bring") && {kind: "branches", id: "branches", list: lists.branches}, can("leftovers") && {kind: "leftovers", id: "leftovers", list: lists.leftovers, picked: [...picked]}]),
       lane("runs", "Built before", rest.filter(r => !waitsFor(r)).map(run)),
       lane("can", "What Marshal can do here", (state.functions || []).map(f => ({kind: "function", id: "function:" + f.id, one: f})))].filter(l => l.items.length);
@@ -214,7 +215,7 @@ export function mountConsoleView(slot, board) {
       const named = ids => (ids || []).map(id => (state.tasks || []).find(t => t.id === id)).filter(Boolean).map(t => "“" + (t.title || t.do) + "”").join(", ");
       const files = task.files || [], first = named(task.after), shares = named(task.shares);
       const order = words(files.length && "Keeps to " + files.slice(0, 3).join(", ") + (files.length > 3 ? " and " + (files.length - 3) + " more" : ""), first && "Starts after " + first, shares && "Names the same files as " + shares);
-      return {mark: built ? "ok" : "none", name: task.title || task.do, result: built ? "In " + (built.into || "your branch") : "", why: task.title ? task.do : "", order, acts: [!built && can("build") && {text: "Build", first: true, off: !works("build"), run: b => send(b, "build", {id: task.id, ...chosen()})}, !built && can("arrange") && {text: "Files and order", quiet: true, run: () => write({id: "task:" + task.id, task: task.id, order: true, files: [...files], after: [...(task.after || [])]})}, !built && can("words") && {text: "Change", quiet: true, run: () => write({id: "task:" + task.id, form: "words", action: "words", go: "Save", fields: {id: task.id},
+      return {mark: built ? "ok" : "none", name: task.title || task.do, result: built ? "In " + (built.into || "your branch") : task.claimed ? "Marshal does it itself" : "", why: task.title ? task.do : "", order, acts: [!built && can("build") && {text: task.claimed ? "Let a worker build it" : "Build", first: !task.claimed, off: !works("build"), run: b => send(b, "build", {id: task.id, ...chosen()})}, !built && can("arrange") && {text: "Files and order", quiet: true, run: () => write({id: "task:" + task.id, task: task.id, order: true, files: [...files], after: [...(task.after || [])]})}, !built && can("words") && {text: "Change", quiet: true, run: () => write({id: "task:" + task.id, form: "words", action: "words", go: "Save", fields: {id: task.id},
           rows: [["title", "Title", task.title, 1], ["text", "What should be done", task.do, 4], ["done", "How one sees that it is done", task.done, 2]]})}, can("remove") && {text: "Remove", quiet: true, run: b => send(b, "remove", {id: task.id})}].filter(Boolean),
         more: task.done && [part("How one sees that it is done", make("p", "", task.done))]};
     },
@@ -228,6 +229,12 @@ export function mountConsoleView(slot, board) {
           can("reviewplan") && tasks && {text: reviewing ? "Reviewing the plan…" : "Let " + named("review") + " review the plan", quiet: true, off: reviewing, run: b => send(b, "reviewplan", chosen())},
           can("forget") && any && {text: "Forget this goal", quiet: true, run: b => send(b, "forget")}].filter(Boolean),
         more: any && [goal.orders?.length && part("What was asked for", list("ct-steps", goal.orders)), goal.requirements && part("What always holds", reading(goal.requirements)), goal.design && part(goal.designFor && goal.designFor !== goal.orders?.at(-1) ? "The design, for “" + goal.designFor + "”" : "The design", reading(goal.design)), goal.review && part(words("What a review of the plan found", engineName(goal.review.engine), moment(goal.review.at)), findings(found))].filter(Boolean)};
+    },
+    // What earlier workers suggest is only told; the press chooses it above.
+    advice({advice: a}) {
+      return {mark: "none", name: "What earlier workers suggest", result: words(a.engine && engineName(a.engine), a.minutes > 0 && plural(a.minutes, "minute") + " for a worker"), why: words(a.engine && a.engineWhy, a.minutes > 0 && a.minutesWhy),
+        acts: [a.engine && engines[a.engine] && mind.engine !== a.engine && {text: "Choose " + engineName(a.engine), quiet: true, run: () => { mind = {engine: a.engine, model: "", effort: ""}; paint(); }},
+          a.minutes > 0 && {text: "Open Settings", quiet: true, run: () => board.show("settings")}].filter(Boolean)};
     },
     // The tests of the project, on the user's own branch.
     check({check, command, on}) {
@@ -245,7 +252,7 @@ export function mountConsoleView(slot, board) {
     },
     leftovers({list: all}) {
       const acts = [{text: all ? "Look again" : "Look for it", quiet: true, run: b => lookUp(b, "leftovers")}];
-      const mine = (all || []).filter(x => picked.has(x.id)), branches = mine.filter(x => x.branch), lost = mine.filter(x => x.commits);
+      const mine = (all || []).filter(x => !x.older && picked.has(x.id)), branches = mine.filter(x => x.branch), lost = mine.filter(x => x.commits);
       const go = more => b => send(b, "leftovers", {ids: mine.map(x => x.id), ...more}).then(d => {
         if (!d) return;
         const r = d.removed;
@@ -257,7 +264,7 @@ export function mountConsoleView(slot, board) {
       if (branches.length > lost.length) acts.push({text: "Remove folders and branches", run: go({branches: true})});
       if (lost.length) acts.push({text: "Remove also work that is nowhere else", quiet: true, run: go({branches: true, lose: true})});
       return {mark: "none", name: "What old work still takes on the disk", result: all?.length ? size(all.reduce((n, x) => n + x.size, 0)) : "", why: all && !all.length ? "Nothing is left of what was built in this Marshal." : lost.length ? plural(lost.length, "chosen one has", "chosen ones have") + " work that is nowhere else. Without its branch that is lost." : "", acts,
-        more: all?.length && all.map(x => press(words(x.title, x.folder && size(x.size), x.branch && (x.merged ? "your branch has all of it" : x.commits ? "its work is nowhere else" : x.branch), ago(x.ended, at)), () => { if (!picked.delete(x.id)) picked.add(x.id); paint(); }, "cv-act quiet", {"aria-pressed": String(picked.has(x.id))}))};
+        more: all?.length && all.map(x => x.older ? make("p", "ct-muted", words(x.title, x.size > 0 && size(x.size))) : press(words(x.title, x.folder && size(x.size), x.branch && (x.merged ? "your branch has all of it" : x.commits ? "its work is nowhere else" : x.branch), ago(x.ended, at)), () => { if (!picked.delete(x.id)) picked.add(x.id); paint(); }, "cv-act quiet", {"aria-pressed": String(picked.has(x.id))}))};
     },
     function({one}) {
       const acts = [];
@@ -281,23 +288,24 @@ export function mountConsoleView(slot, board) {
       const run = (state.runs || []).find(r => r.id === job.run);
       if (running && job.kind === "build" && run && can("talk")) acts.push({text: run.talk ? "Let it end by itself" : "Let it wait for my words", quiet: true, run: b => send(b, "talk", {id: run.id, on: !run.talk})});
       // It has not started: it is not allowed yet, or has no free place.
-      const waits = running && job.waits;
+      const waits = running && job.waits, paused = waits && run?.paused;
+      if (running && job.kind === "build" && run && can("pause")) acts.push({text: paused ? "Let it go on" : "Pause", first: paused, quiet: !paused, run: b => send(b, "pause", {id: run.id, on: !paused})});
       if (running) acts.push({text: "Stop", quiet: true, run: b => send(b, "stop", {id: job.id})});
       const web = job.button?.title && /^https?:\/\//.test(job.button.address || "") && job.button;
       // A step that is done is not what it does now.
       const steps = job.steps || [], doing = steps.filter(s => s.state === "started").at(-1), todo = job.todo || [], done = todo.filter(s => s.state === "done").length;
       const quiet = running && !q && job.heard ? (at - Date.parse(job.heard)) / 1000 : 0, sign = {waits: "○ ", started: "● ", done: "✓ ", failed: "▲ ", declined: "– "};
       const mark = q ? "you" : waits ? "wait" : running ? job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
-      return {mark, name: job.title || kinds[job.kind], result: waits ? q ? "Not started" : "Waits" : running ? now[job.kind] || "Working" : words(kinds[job.kind], ends[job.state]?.[0].toLowerCase()),
+      return {mark, name: job.title || kinds[job.kind], result: paused ? "Paused" : waits ? q ? "Not started" : "Waits" : running ? now[job.kind] || "Working" : words(kinds[job.kind], ends[job.state]?.[0].toLowerCase()),
         asked: q && consoleAsk.read(q.text, q.plan), reason: q?.reason, why: q ? consoleAsk.read(q.text, q.plan).lead : waits || job.failure || job.why || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : ""), acts, link: web,
         live: running && q ? ["Waits for your answer", span(Math.max(0, at - Date.parse(q.since || job.started)) / 1000)] : running && !waits && [job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || (doing ? consoleAsk.title(doing.title) : job.writing ? "Writing" : "Working")), span((at - Date.parse(job.started)) / 1000)],
         engine: job.engine, who: words(engineName(job.engine), modelName(job.model), levelName(job.effort), job.mode),
         more: [job.order && job.order !== job.title && part("What was asked", make("p", "", job.order)), todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + consoleAsk.title(s.title)))), steps.length && part("Steps", stepList(steps, sign)), job.design && part("The design", reading(job.design)), job.run && triesOf(job.run), ...wrote(job)].filter(Boolean)};
     },
     run({run}) {
-      const reviewing = (state.jobs || []).some(j => j.kind === "review" && j.run === run.id && j.state === "running");
+      const reviewing = run.reviewing || (state.jobs || []).some(j => j.kind === "review" && j.run === run.id && j.state === "running");
       const past = older(run), mixed = run.state === "finished" && (state.runs || []).find(r => r.next === run.id && r.conflict?.length);
-      const [result, mark] = past ? ["An earlier version", "none"] : run.held ? ["Met a limit", "you"] : run.cut ? ["Cut off", "you"] : run.aside ? ["Not taken in", "none"] : ends[run.state] || [run.state, "none"], acts = [], busy = run.busy;
+      const [result, mark] = past ? ["An earlier version", "none"] : run.held ? ["Met a limit", "you"] : run.cut ? ["Cut off", "you"] : ends[run.state] || [run.state, "none"], acts = [], busy = run.busy;
       // The model that worked on it goes on, unless another one is chosen above. Work
       // that is built anew begins with the one that builds usually. The button says who.
       const by = w => " with " + words(engineName(w.engine), modelName(w.model)).replace(" · ", ", ");
@@ -312,14 +320,20 @@ export function mountConsoleView(slot, board) {
       const limit = run.state === "failed" && goes && run.limit, until = Date.parse(limit?.until), holds = limit && !(until <= at);
       if (holds && !past) acts.push(...afterLimit(run, limit, until, busy));
       if (["stopped", "failed"].includes(run.state) && goes && !(run.cut && !run.branch) && !(holds && until)) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
+      // The user's own files are in the way: either press settles that and accepts.
+      const settles = () => { if (run.inWay && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, run: b => deliver(b, "settle", run, {on: aside})}); };
       if (run.state === "finished" && !past) {
-        if (can("accept") && !run.empty) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: !repairs && !run.aside, quiet: !!run.aside, off: busy, run: b => deliver(b, "accept", run)});
-        // The user's own files are in the way: either press settles that and accepts.
-        if (run.inWay && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, run: b => deliver(b, "settle", run, {on: aside})});
+        if (can("accept") && !run.empty) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: !repairs, off: busy, run: b => deliver(b, "accept", run)});
+        settles();
         if (goes) acts.push({text: "Send it back" + other, off: busy, run: () => write({id: "run:" + run.id, action: "goon", fields: () => ({...chosen(), id: run.id, findings: !!run.findings}), hint: run.findings ? "What the reviewer found goes with it. You can add words." : "What should be different?", empty: !!run.findings, go: "Send it back"})});
         if (can("decline")) acts.push({text: "Decline", off: busy, run: b => deliver(b, "decline", run)});
-      } else if (["stopped", "failed"].includes(run.state) && run.branch && !run.empty && !past && can("accept")) acts.push({text: "Accept what is there", quiet: true, off: busy, run: b => deliver(b, "accept", run)});
+      } else if (["stopped", "failed"].includes(run.state) && run.branch && !run.empty && !past && can("accept")) {
+        acts.push({text: "Accept what is there", quiet: true, off: busy, run: b => deliver(b, "accept", run)});
+        settles();
+      }
       if (["stopped", "failed", "declined"].includes(run.state) && !past && can("build")) acts.push({text: "Build it anew" + afresh, quiet: run.state !== "declined", off: busy || !works("build"), run: b => send(b, "again", {id: run.id, ...chosen()})});
+      // The worker's own session knows everything that was said and done in it.
+      if (run.reopens && can("reopen") && run.state !== "running" && (!run.next || run.held || run.cut) && !past) acts.push({text: "Say something to this worker", quiet: true, off: busy, run: () => write({id: "run:" + run.id, action: "reopen", fields: () => ({id: run.id}), hint: "It remembers its work. What should it know or do?", go: "Send"})});
       if ((run.held || run.cut) && can("decline")) acts.push({text: "Decline", quiet: true, off: busy, run: b => deliver(b, "decline", run)});
       if (["finished", "stopped", "failed"].includes(run.state) && !past && can("review")) acts.push({text: reviewing ? "Reviewing…" : run.reviewed ? "Review again" : "Review", quiet: run.state !== "finished", off: reviewing || !works("review"), run: b => send(b, "review", {id: run.id, ...chosen()})});
       if (["finished", "stopped", "failed"].includes(run.state) && !run.empty && !past && can("check")) {
@@ -327,7 +341,7 @@ export function mountConsoleView(slot, board) {
         acts.push({text: on ? "Running the tests…" : "Run the tests", quiet: true, off: on, run: b => send(b, "check", {id: run.id})});
       }
       const next = run.next && (state.runs || []).find(r => r.id === run.next);
-      const why = past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? "It could not be taken in: " + run.refused + (repairs || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.") : run.aside ? words("What a worker made of it later was declined, so it does not wait for you any more.", whyOf(run)) : words(clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
+      const why = past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? "It could not be taken in: " + run.refused + (repairs || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.") : words(clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
       const web = run.button?.title && /^https?:\/\//.test(run.button.address || "") && run.button;
       const took = run.ended && Date.parse(run.ended) > Date.parse(run.started) ? span((Date.parse(run.ended) - Date.parse(run.started)) / 1000) : "";
       return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why, acts, link: web, engine: run.engine,
@@ -675,6 +689,7 @@ export function mountConsoleView(slot, board) {
   }
 
   const stopAll = press("Stop everything", b => send(b, "stopall"), "cv-act");
+  const holdAll = press("", b => send(b, "pauseall", {on: holdAll.dataset.on === "true"}), "cv-act");
 
   // ---- the page
   function paint() {
@@ -713,9 +728,9 @@ export function mountConsoleView(slot, board) {
     const all = lanes(), count = id => all.find(l => l.id === id)?.items.length || 0;
     const wait = (s.runs || []).filter(ready).length, held = (s.runs || []).filter(r => r.held).length, cut = (s.runs || []).filter(r => r.cut).length, asks = (s.jobs || []).filter(j => j.question).length;
     // What has not begun does not run.
-    const still = reviews ? 0 : (s.jobs || []).filter(j => j.state === "running" && j.waits && !j.question).length, runs = count("now") - (reviews ? 0 : (s.jobs || []).filter(j => j.state === "running" && j.waits).length);
+    const still = reviews ? 0 : (s.jobs || []).filter(j => j.state === "running" && j.waits && !j.question && !pausedJob(j)).length, rests = reviews ? 0 : (s.jobs || []).filter(pausedJob).length, runs = count("now") - (reviews ? 0 : (s.jobs || []).filter(j => j.state === "running" && j.waits).length);
     paintSide(all);
-    head.say(!s.loaded ? "" : [runs && plural(runs, reviews ? "review runs" : "job runs", reviews ? "reviews run" : "jobs run"), still && plural(still, "job has", "jobs have") + " not begun", asks && plural(asks, "question waits", "questions wait") + " for you", !reviews && wait && plural(wait, "result waits", "results wait") + " for your word", !reviews && held && plural(held, "worker") + " met a limit", !reviews && cut && plural(cut, "worker was", "workers were") + " cut off"].filter(Boolean).join(" · ") ||
+    head.say(!s.loaded ? "" : [runs && plural(runs, reviews ? "review runs" : "job runs", reviews ? "reviews run" : "jobs run"), still && plural(still, "job has", "jobs have") + " not begun", rests && plural(rests, "worker is", "workers are") + " paused", asks && plural(asks, "question waits", "questions wait") + " for you", !reviews && wait && plural(wait, "result waits", "results wait") + " for your word", !reviews && held && plural(held, "worker") + " met a limit", !reviews && cut && plural(cut, "worker was", "workers were") + " cut off"].filter(Boolean).join(" · ") ||
       (reviews ? "Another engine reads what a worker built." : "Say what should be done. You see every change before it is taken in."));
     if (!s.loaded || !all.length) {
       const key = s.loaded ? "empty" : "wait";
@@ -744,7 +759,11 @@ export function mountConsoleView(slot, board) {
     if (groups.length > 1) choices(head.tools, "Show", [{id: "", name: "Everything", count: groups.reduce((n, g) => n + g.count, 0)}, ...groups], only, id => { only = id; paint(); });
     const runs = (state.jobs || []).filter(j => j.state === "running").length;
     stopAll.hidden = runs < 2 || offline; // one has its own Stop
-    if (!stopAll.isConnected) head.side.append(stopAll);
+    const workers = (state.jobs || []).filter(j => j.state === "running" && j.kind === "build" && state.runs?.some(r => r.id === j.run)), hold = workers.some(j => !pausedJob(j));
+    holdAll.hidden = reviews || workers.length < 2 || !can("pauseall");
+    holdAll.dataset.on = String(hold);
+    text(holdAll, hold ? "Pause all workers" : "Let all go on");
+    if (!stopAll.isConnected) head.side.append(holdAll, stopAll);
   }
 
   // Where a function is started from.

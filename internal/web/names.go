@@ -39,6 +39,7 @@ type (
 	WorkStep          = sections.WorkStep
 	WorkMode          = sections.WorkMode
 	WorkLimit         = sections.WorkLimit
+	WorkAdvice        = sections.WorkAdvice
 	WorkJob           = sections.WorkJob
 	WorkCheck         = sections.WorkCheck
 	WorkGoal          = sections.WorkGoal

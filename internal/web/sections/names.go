@@ -52,6 +52,7 @@ type (
 	WorkStep          = tasks.Step
 	WorkMode          = tasks.Mode
 	WorkLimit         = tasks.Limit
+	WorkAdvice        = tasks.Advice
 	WorkJob           = tasks.Job
 	WorkCheck         = tasks.Check
 	WorkGoal          = tasks.Goal

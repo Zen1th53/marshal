@@ -46,6 +46,7 @@ type Page struct {
 	goal           *Goal
 	check          *Check // the last tests of the user's branch
 	command        string // what those tests are
+	advice         Advice
 	shown          string // the conversation for which own was read
 	following      map[string]bool
 	stand          string // the words of what was read last
@@ -160,6 +161,12 @@ func (p *Page) read() {
 	if p.needs.CheckCommand != nil {
 		command = p.needs.CheckCommand()
 	}
+	var advice Advice
+	if p.needs.Advice != nil {
+		var err error
+		advice, err = p.needs.Advice()
+		failed = errors.Join(failed, err)
+	}
 	usual := map[string]With{}
 	for _, what := range []string{"plan", "build", "review", "design"} {
 		usual[what] = p.standard(what)
@@ -180,7 +187,7 @@ func (p *Page) read() {
 	}
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
 	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
-	p.trouble = ""
+	p.advice, p.trouble = advice, ""
 	if failed != nil {
 		p.trouble = strings.ReplaceAll(failed.Error(), "\n", " ")
 	}
@@ -284,15 +291,22 @@ func (p *Page) Running() (jobs int, asks bool) {
 	return jobs, asks
 }
 
-// waits is why a job has not begun: it is not allowed yet, or has no free place. It is
-// empty for one that works, also when that asks something. It needs mu.
+// waits is why nobody works at a job now: it is not allowed yet, has no free place, or the
+// user has paused it. It is empty for one that works, also when that asks something. It
+// needs mu.
 func (p *Page) waits(j *job) string {
-	if j.state != "running" || j.kind != "build" || j.run == "" || len(j.steps) > 0 || j.text != "" {
+	if j.state != "running" || j.kind != "build" || j.run == "" {
 		return ""
 	}
 	at := slices.IndexFunc(p.runs, func(r Run) bool { return r.ID == j.run })
 	if at < 0 {
 		return ""
+	}
+	if p.runs[at].Paused {
+		return cmp.Or(p.runs[at].Waits, "You have paused it. It goes on when you say so.")
+	}
+	if len(j.steps) > 0 || j.text != "" {
+		return "" // it has begun
 	}
 	return p.runs[at].Waits
 }
@@ -340,9 +354,9 @@ func (p *Page) Frame() any {
 		row := map[string]any{"id": r.ID, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
-			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID], "inWay": len(p.inWay[r.ID]) > 0,
-			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "aside": p.aside(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
-			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk}
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refusal(r), "inWay": len(p.stands(r)) > 0,
+			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
+			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
 		if l := r.Limit; l != nil {
 			limit := map[string]any{"engine": l.Engine, "model": l.Model}
 			if limit["engine"] == "" {
@@ -377,14 +391,14 @@ func (p *Page) Frame() any {
 	n := p.needs
 	return map[string]any{
 		"ownReviews": p.keptReviews(),
-		"goal":       p.goal, "check": p.check, "command": p.command,
+		"goal":       p.goal, "check": p.check, "command": p.command, "advice": p.advice,
 		"own": append([]OwnChanges{}, p.own...), "usual": usual,
 		"ready": p.ready(), "loaded": p.loaded, "trouble": p.trouble, "version": p.version,
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
 			"accept": n.Accept != nil, "decline": n.Decline != nil, "settle": n.Settle != nil && n.Accept != nil, "prepare": n.Prepare != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
 			"goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
-			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil,
+			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil, "pause": n.Pause != nil, "pauseall": n.PauseAll != nil, "reopen": n.Reopen != nil,
 			"notes": n.SaveNotes != nil, "forget": n.ForgetGoal != nil, "design": n.Design != nil, "reviewplan": n.ReviewPlan != nil,
 			"leftovers": n.Leftovers != nil && n.RemoveLeftovers != nil, "bring": n.Branches != nil && n.Bring != nil},
 	}
@@ -610,6 +624,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 			func(ctx context.Context) <-chan Event { return n.Build(ctx, run.Task, with) })
 	case action == "goon" && n.GoOn != nil:
 		return p.goOn(q)
+	case action == "reopen" && n.Reopen != nil:
+		return p.reopen(q)
 	case action == "goonafter" && n.GoOnAfter != nil:
 		return p.goOnAfter(q)
 	case action == "reviewown" && n.ReviewOwn != nil:
@@ -627,7 +643,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		p.start(&job{kind: "review", title: title, task: q.ID, own: q.ID, with: with},
 			func(ctx context.Context) <-chan Event { return n.ReviewOwn(ctx, q.ID, with) })
 	case action == "review" && n.Review != nil:
-		if p.underway("review", q.ID) {
+		if run, _ := p.run(q.ID); run.Reviewing || p.underway("review", q.ID) {
 			return refused(errors.New("This work is being reviewed already."))
 		}
 		p.mu.Lock()
@@ -744,10 +760,28 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 	return map[string]any{"status": "done", "delivery": delivery}
 }
 
+// stands are the files of the user that are in the way of a run. It needs mu.
+func (p *Page) stands(r Run) []string {
+	if len(r.InTheWay) > 0 {
+		return r.InTheWay
+	}
+	return p.inWay[r.ID]
+}
+
+// refusal is why a run could not be taken in, also when that was in another window or
+// before a start. It needs mu.
+func (p *Page) refusal(r Run) string {
+	if said := p.refused[r.ID]; said != "" || len(r.InTheWay) == 0 || r.State == RunAccepted || r.State == RunDeclined || r.State == RunRunning {
+		return said
+	}
+	return "You have changes that are in no commit in " + strings.Join(r.InTheWay, ", ") + ". No worker can settle that."
+}
+
 // settle takes what the user has in no commit out of the way of a run, then accepts it.
 func (p *Page) settle(run string, aside bool) any {
+	kept, _ := p.run(run)
 	p.mu.Lock()
-	files := slices.Clone(p.inWay[run])
+	files := slices.Clone(p.stands(kept))
 	p.mu.Unlock()
 	if len(files) == 0 {
 		return refused(errors.New("Nothing of yours is in the way any more. Accept the work again."))
@@ -756,7 +790,7 @@ func (p *Page) settle(run string, aside bool) any {
 	answer := p.deliver(run, func(ctx context.Context, run string) (Delivery, error) {
 		var err error
 		if said, err = p.needs.Settle(ctx, run, files, aside); err != nil {
-			return Delivery{}, &InTheWay{Files: files, Text: err.Error()} // it can be tried again
+			return Delivery{}, err // the run says what is in the way now
 		}
 		delivery, err := p.needs.Accept(ctx, run)
 		if err != nil {

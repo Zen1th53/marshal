@@ -34,6 +34,7 @@ type (
 	Command    = sections.Command
 	Queue      = sections.Queue
 	Queued     = sections.Queued
+	CutOff     = sections.CutOff
 	Copied     = sections.Copied
 	GoesOn     = sections.GoesOn
 	Talk       = sections.Talk

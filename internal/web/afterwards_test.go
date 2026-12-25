@@ -143,7 +143,7 @@ func TestAWorkerThatWasCutOffWaits(t *testing.T) {
 	b.calm()
 }
 
-// Work whose repair was declined does not ask again, and the tries that came to nothing
+// Work whose repair was declined counts again, and the tries that came to nothing
 // stand with the last one.
 func TestOneTaskStandsOnce(t *testing.T) {
 	t.Parallel()
@@ -152,13 +152,13 @@ func TestOneTaskStandsOnce(t *testing.T) {
 	needs := newOutside().needs()
 	needs.Work = web.WorkNeeds{Runs: func() ([]web.Run, error) {
 		return []web.Run{
-			{ID: "c2", Task: web.Task{Title: "Repaired"}, State: web.RunDeclined, From: "c1", Started: now},
-			{ID: "c1", Task: web.Task{Title: "Clash"}, State: web.RunFinished, Started: now.Add(-time.Hour)},
+			{ID: "c2", Task: web.Task{Title: "Repaired"}, State: web.RunDeclined, Started: now},
+			{ID: "c1", Task: web.Task{Title: "Clash"}, State: web.RunFinished, Next: "c2", Started: now.Add(-time.Hour)},
 			{ID: "a3", Task: task, State: web.RunFailed, Limit: &web.WorkLimit{}, Started: now},
 			{ID: "a2", Task: task, State: web.RunFailed, Why: "No.", Started: now.Add(-time.Minute)},
 			{ID: "a1", Task: task, State: web.RunFailed, Files: 2, Started: now.Add(-time.Hour)},
-			{ID: "d3", Task: web.Task{Title: "Bill"}, State: web.RunFinished, From: "d1", Started: now},
-			{ID: "d2", Task: web.Task{Title: "Bill, again"}, State: web.RunDeclined, From: "d1", Started: now.Add(-time.Minute)},
+			{ID: "d3", Task: web.Task{Title: "Bill"}, State: web.RunFinished, Started: now},
+			{ID: "d2", Task: web.Task{Title: "Bill, again"}, State: web.RunDeclined, Started: now.Add(-time.Minute)},
 			{ID: "d1", Task: web.Task{Title: "Bill"}, State: web.RunFinished, Next: "d3", Started: now.Add(-time.Hour)},
 			{ID: "e3", Task: web.Task{Title: "Menu"}, State: web.RunFinished, Started: now},
 			{ID: "e2", Task: web.Task{Title: "Menu 2"}, State: web.RunFailed, Next: "e3", Files: 1, Started: now.Add(-time.Minute)},
@@ -175,14 +175,14 @@ func TestOneTaskStandsOnce(t *testing.T) {
 		}
 		return nil
 	}
-	if one := row("c1"); at(one, "yours") != false || at(one, "aside") != true {
+	if one := row("c1"); at(one, "yours") != true {
 		t.Errorf("the work whose repair was declined is %v", one)
 	}
 	if at(row("a2"), "later") != "a3" || at(row("a1"), "later") != "" || at(row("a3"), "held") != true {
 		t.Errorf("the tries are %v, %v and %v", row("a1"), row("a2"), row("a3"))
 	}
 
-	if at(row("d1"), "aside") != false || at(row("d1"), "yours") != false {
+	if at(row("d1"), "yours") != false {
 		t.Errorf("what a later worker took over is %v", row("d1"))
 	}
 	if at(row("e1"), "later") != "e3" || at(row("e2"), "later") != "e3" {
@@ -194,10 +194,10 @@ func TestOneTaskStandsOnce(t *testing.T) {
 	b.run(`globalThis.run = (id, state, more) => ({id, title: "Page", engine: "claude", state, button: {}, started: "2026-01-02T09:00:00Z", into: "main", ...more});
 	  answers["/api/places/work?run="] = {status: "done", run: {id: "a3", task: {}}};
 	  show({work: {ready: true, loaded: true, version: 1, can: {goon: true, accept: true, build: true}, functions: [], tasks: [], own: [], jobs: [],
-	    runs: [run("a3", "failed", {held: true, limit: {engine: "claude", until: "2026-01-02T09:30:00Z"}, why: "The usage limit is reached. It is free again at 02:36."}), run("a2", "failed", {later: "a3", why: "No room."}), run("c1", "finished", {title: "Clash", aside: true})]}});
+	    runs: [run("a3", "failed", {held: true, limit: {engine: "claude", until: "2026-01-02T09:30:00Z"}, why: "The usage limit is reached. It is free again at 02:36."}), run("a2", "failed", {later: "a3", why: "No room."}), run("c1", "finished", {title: "Clash", yours: true, next: "c2"}), run("c2", "declined", {title: "Repaired"})]}});
 	  page.open("a2")`)
-	got := b.says(`slot.textContent`, "1 earlier try", "Tries before this one", "No room.", "That limit is over.", "Not taken in", "was declined", "Accept into main")
-	if strings.Contains(got, "02:36") || strings.Contains(got, "Ready for you") || strings.Count(got, "Page") != 1 {
+	got := b.says(`slot.textContent`, "1 earlier try", "Tries before this one", "No room.", "That limit is over.", "Ready for you", "“Repaired”, but that was declined. This one counts again.", "Accept into main")
+	if strings.Contains(got, "02:36") || strings.Count(got, "Page") != 1 {
 		t.Errorf("the tasks are %s", got)
 	}
 	b.calm()

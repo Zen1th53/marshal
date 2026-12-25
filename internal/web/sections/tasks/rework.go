@@ -106,6 +106,16 @@ func (p *Page) goOn(q request) any {
 	})
 }
 
+// reopen says something to an ended worker, in its own session.
+func (p *Page) reopen(q request) any {
+	if strings.TrimSpace(q.Text) == "" {
+		return refused(errors.New("Write first what the worker should know."))
+	}
+	return p.anew(request{ID: q.ID, Text: q.Text}, func(ctx context.Context, note string, _ With) <-chan Event {
+		return p.needs.Reopen(ctx, q.ID, note)
+	})
+}
+
 // anew gives the work of a run to a worker once more. When no engine was chosen it
 // is the one that worked on it before.
 func (p *Page) anew(q request, begin func(ctx context.Context, note string, with With) <-chan Event) any {
@@ -123,8 +133,9 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 		return refused(errors.New("This work is being taken in now."))
 	}
 	with := With{q.Engine, q.Model, q.Effort}
+	shown := with
 	if with.Engine == "" {
-		with = With{Engine: run.Engine, Model: run.Model, Effort: run.Effort}
+		with, shown = With{}, With{Engine: run.Engine, Model: run.Model, Effort: run.Effort}
 	}
 	var note []string
 	if words := strings.TrimSpace(q.Text); words != "" {
@@ -157,7 +168,7 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 		}
 		note = append(note, "This work could not be merged into "+into+": "+refusal+"\nRepair that on your own branch, so that it can be merged.")
 	}
-	p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, from: run.ID, with: with},
+	p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, from: run.ID, with: shown},
 		func(ctx context.Context) <-chan Event {
 			return begin(ctx, strings.Join(note, "\n\n"), with)
 		})
