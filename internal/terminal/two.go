@@ -147,7 +147,7 @@ func (w *window) asks(k *talk, t *turn, lead, second Choice, to Who) {
 }
 
 func (w *window) putBeside(k *talk, t *turn, second Choice, at string) *talk {
-	b := &talk{turn: &turn{cancel: func() {}, since: t.since, shown: t.shown, followed: t.followed, stopped: t.stopped, by: w.headOf(second, true)}}
+	b := &talk{turn: &turn{silent: true, told: t.told, cancel: func() {}, since: t.since, shown: t.shown, followed: t.followed, stopped: t.stopped, by: w.headOf(second, true)}}
 	w.addHead(b, *b.turn.by, at)
 	k.beside = b
 	return b
@@ -169,6 +169,7 @@ func (w *window) takeSecond(k *talk, t *turn, e Event) {
 		return
 	case Progress:
 		if !b.turn.ended {
+			b.turn.hears(b, e, w.now())
 			b.turn.hint = strings.Join(strings.Fields(e.Text), " ")
 		}
 		return

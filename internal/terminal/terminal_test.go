@@ -26,6 +26,7 @@ type glass struct {
 	cells [][]string
 	x, y  int
 	all   strings.Builder
+	each  func(at time.Time, text string) // is told every frame, when set
 }
 
 func newGlass(cols, rows int) *glass {
@@ -44,6 +45,17 @@ func (g *glass) erase(y int) {
 }
 
 func (g *glass) Write(b []byte) (int, error) {
+	n, err := g.write(b)
+	g.mu.Lock()
+	each := g.each
+	g.mu.Unlock()
+	if each != nil {
+		each(time.Now(), g.text())
+	}
+	return n, err
+}
+
+func (g *glass) write(b []byte) (int, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.all.Write(b)
@@ -657,7 +669,7 @@ func TestProgressOfTheListEndsWithIt(t *testing.T) {
 	s.sees(" x")
 	s.sees("Setting up Engine Two…")
 	close(listed)
-	s.sees("· Thinking")
+	s.sees("· Waiting for the first word")
 	if strings.Contains(s.glass.text(), "Setting up") {
 		t.Fatal("the line outlived the list")
 	}
