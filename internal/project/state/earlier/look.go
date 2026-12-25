@@ -15,6 +15,36 @@ type Found struct {
 	Engine string // its name for the user
 }
 
+// Sessions tells of a session of an engine whether its text can be read here, or an
+// earlier Marshal had it for itself: whatever lies in the engine's histories for this
+// folder, listed by Read or Look or not. Of an engine whose histories cannot all be
+// looked at, or were partly forbidden, it says so of every session. It is false when
+// it is not known which folders Marshal may read.
+func (r Reader) Sessions() (here func(engine, session string) bool, ok bool) {
+	st := r.state()
+	if st.failed != nil {
+		return nil, false
+	}
+	r.anyone = true
+	all, there := map[string]bool{}, map[[2]string]bool{}
+	for _, e := range engines {
+		files, refused, err := r.allowed(e, st)
+		if refused || err != nil {
+			all[e.name] = true
+			continue
+		}
+		for _, file := range files {
+			h, err := e.read(r, file, true)
+			if err != nil || !r.heldHere(h.folder) || len(h.turns) == 0 && h.unclear {
+				continue // only the engine can read it
+			}
+			there[[2]string{e.name, h.session}] = true
+			there[[2]string{e.name, nameOf(file)}] = true // Claude Code goes on in a new file
+		}
+	}
+	return func(engine, session string) bool { return all[engine] || there[[2]string{engine, session}] }, true
+}
+
 // Look lists the conversations that were held in this folder with the engines
 // themselves, newest first, whether or not a Marshal was ever used here. It is
 // only for a click of the user. known, which may be nil, says which sessions

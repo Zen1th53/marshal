@@ -24,6 +24,7 @@ func TestNameOfADevice(t *testing.T) {
 }
 
 func TestHeatGuard(t *testing.T) {
+	newOldPlace(t) // no choice of a real earlier Marshal
 	h, dir := New(), t.TempDir()
 	h.KeepIn(dir)
 	if g, err := h.HeatGuard(); err != nil || g != UsualHeatGuard {

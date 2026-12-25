@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -121,7 +122,6 @@ func TestEarlierKnown(t *testing.T) {
 
 func TestEarlierSettings(t *testing.T) {
 	o := newOldPlace(t)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(o.home, "config"))
 	h := New()
 	if s, err := h.EarlierSettings(); err != nil || !reflect.DeepEqual(s, EarlierSettings{}) {
 		t.Errorf("without a file: %+v, %v", s, err)
@@ -134,9 +134,31 @@ func TestEarlierSettings(t *testing.T) {
 	o.write(file, `{"revision":3,"values":{"crash-reports":"never","web-auto-open":"on","display-theme":"high-contrast","update-check":"off","display-animation":"off","thermal-trigger":"80","thermal-window":"30",
 		"codex-home:~/.codex-2":"on","codex-home:~/.codex-3":"on"},"changes":[{"key":"codex-home:~/.codex-3","new":"on"}]}`)
 	if s, err := h.EarlierSettings(); err != nil || !reflect.DeepEqual(s, EarlierSettings{CrashReports: "never", OpenWeb: "on", Updates: "off", Movement: "off",
-		CodexHome: "~/.codex-3", Other: []string{"the look for high contrast", "when a hot computer gets a rest"}}) {
+		CodexHome: "~/.codex-3", Other: []string{"the look for high contrast"}}) {
 		t.Errorf("%+v, %v", s, err)
 	}
+
+	// The choice about heat counts by itself, until one is made here.
+	h.KeepIn(t.TempDir())
+	guard := func(what string, want HeatGuard) {
+		t.Helper()
+		if g, err := h.HeatGuard(); err != nil || g != want {
+			t.Errorf("%s: %+v, %v", what, g, err)
+		}
+	}
+	guard("of the earlier Marshal", HeatGuard{From: 80, Until: 75, Over: 30 * time.Second})
+	o.write(file, `{"values":{"thermal-enabled":"off","thermal-trigger":"70","thermal-release":"60","thermal-window":"5"}}`)
+	guard("switched off there", HeatGuard{Off: true, From: 70, Until: 60, Over: 5 * time.Second})
+	o.write(file, `{"values":{"thermal-trigger":"300","thermal-release":"200"}}`)
+	guard("what makes no sense here", UsualHeatGuard)
+	if s, err := h.EarlierSettings(); err != nil || !slices.Equal(s.Other, []string{"the temperatures for a hot computer"}) {
+		t.Errorf("%+v, %v", s, err)
+	}
+	o.write(file, `{"values":{"thermal-enabled":"off"}}`)
+	if err := h.SaveHeatGuard(HeatGuard{}); err != nil {
+		t.Fatal(err)
+	}
+	guard("back to the usual one here", UsualHeatGuard)
 	o.write(file, "{")
 	if _, err := h.EarlierSettings(); err == nil {
 		t.Error("a damaged file was read")

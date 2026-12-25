@@ -133,11 +133,15 @@ func (p *Project) EarlierRuns(ctx context.Context) <-chan bool {
 }
 
 // EarlierSettings reads the user's own settings of an earlier Marshal. They
-// belong to no project.
+// belong to no project. The choice about a hot computer is not among them, because
+// HeatGuard has it by itself; Other names it when it makes no sense here.
 func (h *Head) EarlierSettings() (EarlierSettings, error) {
 	found, err := state.EarlierUser()
 	if err != nil {
 		return EarlierSettings{}, fmt.Errorf("the settings of an earlier Marshal cannot be read: %w", err)
+	}
+	if old := earlierHeat(); !old.Off && old.Check() != nil {
+		found.Other = append(found.Other, "the temperatures for a hot computer")
 	}
 	return EarlierSettings(found), nil
 }
