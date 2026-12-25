@@ -25,6 +25,9 @@ func (p *Page) look() {
 		case <-tick.C:
 		}
 		p.jobsNow()
+		if p.moved() {
+			p.changed()
+		}
 		if p.old() {
 			p.Again()
 		}

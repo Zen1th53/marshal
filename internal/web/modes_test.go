@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/web"
@@ -246,4 +247,100 @@ func TestPermissionMenu(t *testing.T) {
 	b.run(`auto[0].click()`)
 	b.says(`document.querySelector("#feedback").textContent`, "Marshal's Auto is coming soon.")
 	b.calm()
+}
+
+// Work that is ordered under Tasks begins in the permission mode that Settings give for
+// its engine, whatever the open conversation has, unless one is chosen with the order.
+func TestWorkBeginsInTheModeOfItsOrder(t *testing.T) {
+	t.Parallel()
+	needs := modesOutside(newOutside())
+	var saved atomic.Value
+	saved.Store(map[string]string{"codex": "auto", "claude": "default"})
+	needs.Conversation.StartModes = func() map[string]string { return saved.Load().(map[string]string) }
+	went := make(chan web.WorkWith, 1)
+	release := make(chan struct{})
+	defer close(release)
+	order := func(ctx context.Context, with web.WorkWith) <-chan web.WorkEvent {
+		went <- with
+		out := make(chan web.WorkEvent)
+		go func() {
+			defer close(out)
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		}()
+		return out
+	}
+	needs.Work = web.WorkNeeds{
+		DefaultFor: func(what string) web.WorkWith {
+			if what == "build" {
+				return web.WorkWith{Engine: "codex", Model: "gpt"}
+			}
+			return web.WorkWith{}
+		},
+		Runs: func() ([]web.Run, error) {
+			return []web.Run{{ID: "r1", Task: web.Task{Title: "Page"}, Engine: "claude", State: web.RunStopped, Mode: web.WorkMode{ID: "plan", Name: "Plan Mode"}}}, nil
+		},
+		Build: func(ctx context.Context, _ web.Task, with web.WorkWith) <-chan web.WorkEvent { return order(ctx, with) },
+		Plan: func(ctx context.Context, _ string, _ []web.WorkFile, with web.WorkWith) <-chan web.WorkEvent {
+			return order(ctx, with)
+		},
+		GoOn: func(ctx context.Context, _, _ string, with web.WorkWith) <-chan web.WorkEvent {
+			return order(ctx, with)
+		},
+	}
+	_, p := openWith(t, needs)
+	f := p.until("the start mode", modeIs("default"))
+	p.shows("places.work.modes.claude.now", "default")
+	p.shows("places.work.modes.codex.now", "auto")
+	p.shows("places.work.modes.codex.options.1.name", "Agent")
+	p.says(p.json("POST", "/api/conversation/provider", fields{"conversation": f.Conversation.ID, "request": "pick", "action": "mode", "provider": "claude", "value": "plan"}), "done")
+	p.until("the pick of the conversation", modeIs("plan"))
+
+	ordered := func(action string, body fields, engine, mode, name string) {
+		t.Helper()
+		p.says(p.do("work", action, body), "done")
+		if got := <-went; got.Engine != engine || got.Mode != mode {
+			t.Errorf("%s went out as %+v", action, got)
+		}
+		p.shows("places.work.jobs.0.mode", name) // before the engine has told it
+		p.says(p.do("work", "stopall", nil), "done")
+		p.shows("places.work.jobs.0.state", "stopped")
+	}
+	ordered("build", fields{"text": "A page"}, "codex", "auto", "Agent")
+	ordered("plan", fields{"text": "A page"}, "claude", "default", "Always Ask")
+	ordered("build", fields{"text": "A page", "engine": "codex", "mode": "read-only"}, "codex", "read-only", "Read Only")
+	ordered("goon", fields{"id": "r1"}, "", "", "Plan Mode")
+	ordered("goon", fields{"id": "r1", "engine": "codex", "mode": "auto"}, "codex", "auto", "Agent")
+	p.says(p.do("work", "build", fields{"text": "A page", "engine": "codex", "mode": "plan"}), "refused", "not offered now")
+
+	// Another window changes the setting.
+	saved.Store(map[string]string{"codex": "read-only"})
+	p.shows("places.work.modes.codex.now", "read-only")
+	p.shows("places.work.modes.claude.now", "default")
+	ordered("build", fields{"text": "A page"}, "codex", "read-only", "Read Only")
+	ordered("plan", fields{"text": "A page"}, "claude", "", "Always Ask") // left to the engine
+}
+
+// The form names the mode before the press, and one click changes it.
+func TestTheFormOffersTheModes(t *testing.T) {
+	b := newBrowser(t)
+	b.section("tasks", "console-tasks.js")
+	b.run(`globalThis.work = {ready: true, loaded: true, version: 1, can: {plan: true, build: true}, functions: [], tasks: [], runs: [], jobs: [], usual: {build: {engine: "claude", model: "opus"}, plan: {engine: "codex", model: "gpt"}},
+	    modes: {claude: {now: "auto", options: [{id: "default", name: "Manual"}, {id: "auto", name: "Auto"}]}, codex: {now: "auto", options: [{id: "read-only", name: "Read Only"}, {id: "auto", name: "Agent"}]}}};
+	  show({work});
+	  globalThis.click = id => slot.querySelector('[data-id="' + id + '"]').click();
+	  globalThis.named = () => [...slot.querySelector('[aria-label="Permissions"]').children].map(n => n.textContent + (n.getAttribute("aria-pressed") === "true" ? "!" : "")).join(" ");
+	  globalThis.build = () => { const box = slot.querySelector("textarea"); box.value = "A page"; box.oninput(); press(slot, "Build it now"); }`)
+	b.says(`named()`, "Manual Auto!")
+	b.says(`slot.textContent`, "Claude · Opus · Auto builds", "Codex · Gpt · Agent plans")
+	b.run(`click("default")`)
+	b.says(`named()`, "Manual! Auto")
+	b.run(`click("haiku"); build()`)
+	b.last(`"build"`, `"engine":"claude"`, `"model":"haiku"`, `"mode":"default"`)
+	b.run(`click("codex")`)
+	b.says(`named()`, "Read Only Agent!")
+	b.run(`build()`)
+	b.last(`"engine":"codex"`, `"mode":"auto"`)
 }

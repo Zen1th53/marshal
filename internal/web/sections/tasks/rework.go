@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -34,6 +35,7 @@ func (p *Page) Order(title, do string, with With) any {
 	if with.Engine == "" {
 		with = p.unchosen("build")
 	}
+	with.Mode = cmp.Or(with.Mode, p.modes()[with.Engine].Set)
 	switch {
 	case p.needs.Build == nil:
 		return refused(errors.New("This is not offered here."))
@@ -132,10 +134,14 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 	if busy {
 		return refused(errors.New("This work is being taken in now."))
 	}
-	with := With{q.Engine, q.Model, q.Effort}
+	with := q.with()
 	shown := with
 	if with.Engine == "" {
 		with, shown = With{}, With{Engine: run.Engine, Model: run.Model, Effort: run.Effort}
+	}
+	of, mode := p.modes()[shown.Engine], run.Mode.Name
+	if with.Mode != "" || shown.Engine != run.Engine {
+		mode = of.name(cmp.Or(with.Mode, of.Now))
 	}
 	var note []string
 	if words := strings.TrimSpace(q.Text); words != "" {
@@ -168,7 +174,7 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 		}
 		note = append(note, "This work could not be merged into "+into+": "+refusal+"\nRepair that on your own branch, so that it can be merged.")
 	}
-	p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, from: run.ID, with: shown},
+	p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, from: run.ID, with: shown, mode: mode},
 		func(ctx context.Context) <-chan Event {
 			return begin(ctx, strings.Join(note, "\n\n"), with)
 		})

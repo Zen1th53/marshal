@@ -229,8 +229,28 @@ type Branch struct {
 }
 
 // With is the engine that does the work. The page always names an engine; an
-// empty model or effort is the engine's own default.
-type With struct{ Engine, Model, Effort string }
+// empty model or effort is the engine's own default. Mode is the ID of the permission
+// mode that the work has to run in, whatever the open conversation has. When it is empty,
+// work that goes on with the same engine keeps the mode it had, and any other begins in
+// the mode of Settings for its engine.
+type With struct{ Engine, Model, Effort, Mode string }
+
+// Modes are the permission modes of one engine.
+type Modes struct {
+	Set     string `json:"-"`   // the ID of the one that Settings give; empty when nothing was chosen there
+	Now     string `json:"now"` // the ID of the one that work begins in when nothing is chosen here; empty is not known
+	Options []Mode `json:"options"`
+}
+
+// name is what the engine calls a mode, or empty while that is not known.
+func (m Modes) name(id string) string {
+	for _, o := range m.Options {
+		if o.ID == id {
+			return o.Name
+		}
+	}
+	return ""
+}
 
 // File is one attached file.
 type File struct{ Path, Name string }

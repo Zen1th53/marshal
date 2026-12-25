@@ -1,6 +1,7 @@
 package sections
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -193,6 +194,17 @@ func New(needs Needs) *Pages {
 		engine, model, effort := p.chat.Leads()
 		return tasks.With{Engine: engine, Model: model, Effort: effort}
 	})
+	p.work.Modes(func() map[string]tasks.Modes {
+		all := map[string]tasks.Modes{}
+		for engine, m := range p.chat.StartModes() {
+			one := tasks.Modes{Set: m.Set, Now: cmp.Or(m.Set, m.Own), Options: []tasks.Mode{}}
+			for _, o := range m.Modes {
+				one.Options = append(one.Options, tasks.Mode{ID: o.ID, Name: o.Name})
+			}
+			all[engine] = one
+		}
+		return all
+	}, p.chat.LookAtStartModes)
 	p.work.Paths(needs.Conversation.Files)
 	p.work.Conversation(p.chat.Kept)
 	p.chat.SignsIn(func(in conversation.SignIn) (conversation.Signing, bool) {
@@ -202,7 +214,7 @@ func New(needs Needs) *Pages {
 	around := architecture.Around{Pointed: p.chat.About, Say: p.chat.SayBeside, Said: func() any { return p.chat.Besides() }}
 	if needs.Work.Build != nil {
 		around.Order = func(title, do string, who architecture.Builder) any {
-			return p.work.Order(title, do, tasks.With(who))
+			return p.work.Order(title, do, tasks.With{Engine: who.Engine, Model: who.Model, Effort: who.Effort})
 		}
 	}
 	around.Leads = func() architecture.Builder {
