@@ -158,6 +158,35 @@ func TestMoreWorkKeepsTheModeOfTheRun(t *testing.T) {
 	s.lastHas("Read Only")
 }
 
+// Work that goes on without a form shows the mode of its run at once, and what the engine
+// tells later.
+func TestWorkWithoutAFormShowsItsMode(t *testing.T) {
+	_, needs, o := orders()
+	manual := Permission{ID: "ask", Name: "Manual"}
+	o.runs = []Run{{ID: "r1", Task: Task{Title: "Water"}, Engine: "one", State: RunFinished, Branch: "b1", Reopens: true, Mode: manual},
+		{ID: "r2", Task: Task{Title: "Rake"}, Engine: "one", State: RunFailed, Branch: "b2", Limit: &UsedUp{Engine: "one", Until: time.Now().Add(time.Hour)}, Mode: manual}}
+	reopened, waiting := make(chan Event), make(chan Event)
+	needs.Work.Reopen = func(context.Context, string, string) <-chan Event { return reopened }
+	needs.Work.LetFinish = func(string) error { return nil }
+	needs.Work.GoOnAt = func(context.Context, string, time.Time) <-chan Event { return waiting }
+	s := sit(t, needs)
+	s.menu("Functions")
+	s.tap("  All workers", "  Water", "[ Go on in its own session ]")
+	s.press("And then?")
+	s.tap("[ Go on with it ]")
+	s.sees("Build: Water")
+	s.lastHas("Engine One · Manual")
+	reopened <- Event{Kind: PermissionChanged, Job: "r3", Permission: "plan"}
+	s.lastHas("Engine One · Plan Mode")
+	close(reopened)
+
+	s.menu("Functions")
+	s.tap("  All workers", "  Rake", "[ Wait until")
+	s.sees("Build: Rake")
+	s.lastHas("Engine One · Manual")
+	close(waiting)
+}
+
 // Modes that the settings do not tell are not made up, and one can be chosen.
 func TestWorkWithoutAKnownMode(t *testing.T) {
 	_, needs, o := orders()

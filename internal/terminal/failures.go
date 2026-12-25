@@ -85,7 +85,9 @@ func (w *window) limitRows(r Run, width int) []row {
 		}
 		at := l.Until.Add(afterLimit)
 		rows = append(rows, push(label, func() {
-			w.beginJob(job{what: "build", id: r.ID, title: "Build: " + r.name(), ran: r}, "Go on from what is done: "+r.name(), nil,
+			j := job{what: "build", id: r.ID, title: "Build: " + r.name()}
+			j.worker(r)
+			w.beginJob(j, "Go on from what is done: "+r.name(), nil,
 				func(ctx context.Context) <-chan Event { return n.GoOnAt(ctx, r.ID, at) })
 		}))
 	}
