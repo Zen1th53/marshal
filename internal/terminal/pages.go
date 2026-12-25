@@ -145,8 +145,9 @@ func (w *window) openEngines() {
 	w.askStates()
 }
 
-// loadEngines asks for the engines, also at the start: the last line names the
-// present one.
+// loadEngines asks for the engines, also at the start, because the last line names the
+// present one, and when a setting was changed, because new work begins with what the
+// settings say.
 func (w *window) loadEngines() {
 	p := w.page
 	if p != nil && !p.ofEngines() {
@@ -164,14 +165,6 @@ func (w *window) loadEngines() {
 
 // ofEngines reports whether the page shows what the list of engines says.
 func (p *page) ofEngines() bool { return p.kind == enginesPage || p.kind == permissionsPage }
-
-// settingsChanged brings a conversation in which nothing was said yet up to date
-// with what a new one now begins with.
-func (w *window) settingsChanged() {
-	if w.main.conversation == "" && len(w.main.entries) == 0 && w.main.turn == nil {
-		w.loadEngines()
-	}
-}
 
 // askStates asks how the engines stand, for those that cannot be chosen.
 func (w *window) askStates() {

@@ -4,15 +4,20 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
-// pick is the engine, model and effort for one piece of work. It begins with what
-// is usual for such work, else with those of the conversation, and changing it
-// changes nothing else.
+// pick is the engine, model, effort and permission mode for one piece of work. It begins
+// with what is usual for such work, else with those of the conversation, and changing it
+// changes nothing else. The mode is never that of the conversation: it begins with the one
+// of the settings, or with that of the run which the work goes on from.
 type pick struct {
-	choice  Choice
-	open    bool
+	choice  Choice // its Permission only when the user chose one here
+	open    bool   // the list of the engines
+	modes   bool   // the list of the permission modes
 	touched bool
+	from    Run // the run that the page is about, if any
 }
 
 func (w *window) pickFor(what string) *pick {
@@ -35,7 +40,23 @@ func (p *pick) now(w *window) Choice {
 	if p.choice.EngineID == "" {
 		p.choice.EngineID = w.present().EngineID
 	}
-	return w.whole(p.choice)
+	c := w.whole(p.choice)
+	c.Permission = p.mode(w).ID
+	return c
+}
+
+// mode is the permission mode that is named and sent, empty when it is not known.
+func (p *pick) mode(w *window) Permission {
+	e := w.engine(cmp.Or(p.choice.EngineID, w.present().EngineID))
+	if chosen := e.permission(p.choice.Permission); chosen.ID != "" {
+		return chosen
+	}
+	if name, _ := w.named(p.from.Engine, ""); name != "" && name == e.Name {
+		if before := e.permission(p.from.Mode.ID); before.ID != "" {
+			return before
+		}
+	}
+	return e.permission(e.WorkPermission)
 }
 
 // whole names what is usual where nothing was chosen, so that a piece of work is done by
@@ -100,9 +121,40 @@ func (p *pick) rows(w *window) []row {
 		return nil // no engine is known
 	}
 	rows := []row{item("Engine for this", name, func() { p.open = !p.open; w.moved = w.now() })}
-	if !p.open {
+	if p.open {
+		rows = append(rows, p.engineRows(w, c)...)
+	}
+	return append(rows, p.modeRows(w, c)...)
+}
+
+// modeRows are the permission mode, and under it the engine's own modes while they are open.
+func (p *pick) modeRows(w *window, c Choice) []row {
+	e := w.engine(c.EngineID)
+	if len(e.Permissions) == 0 {
+		return nil
+	}
+	rows := []row{item("Permissions for this", cmp.Or(e.permission(c.Permission).Name, "not known"), func() { p.modes = !p.modes; w.moved = w.now() })}
+	if !p.modes {
 		return rows
 	}
+	for _, one := range e.Permissions {
+		choose := func() {
+			p.choice, p.touched, p.modes, w.moved = c, true, false, w.now()
+			p.choice.Permission = one.ID
+		}
+		r := item(one.Name, "", choose)
+		r.Indent, r.Mark = 4, one.ID == c.Permission
+		rows = append(rows, r)
+		for _, about := range words(one.About, screen.Quiet, 6, screen.PageText(w.cols, true, w.placed())) {
+			about.do = choose
+			rows = append(rows, about)
+		}
+	}
+	return append(rows, gap())
+}
+
+func (p *pick) engineRows(w *window, c Choice) []row {
+	var rows []row
 	e := w.engine(c.EngineID)
 	present := c.ModelID
 	if present == "" {
@@ -119,6 +171,9 @@ func (p *pick) rows(w *window) []row {
 		rows = append(rows, head)
 		for _, m := range one.Models {
 			to := Choice{EngineID: one.ID, ModelID: m.ID}
+			if one.ID == c.EngineID { // the modes of another engine are not these
+				to.Permission = p.choice.Permission
+			}
 			if m.effort(c.Effort).ID != "" {
 				to.Effort = c.Effort
 			}
@@ -134,7 +189,7 @@ func (p *pick) rows(w *window) []row {
 			now = m.UsualEffort
 		}
 		for _, one := range m.Levels {
-			add(one.Name, one.ID == now, Choice{EngineID: c.EngineID, ModelID: present, Effort: one.ID})
+			add(one.Name, one.ID == now, Choice{EngineID: c.EngineID, ModelID: present, Effort: one.ID, Permission: p.choice.Permission})
 		}
 	}
 	return append(rows, gap())

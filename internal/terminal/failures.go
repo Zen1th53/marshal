@@ -97,7 +97,13 @@ func (w *window) limitRows(r Run, width int) []row {
 			continue
 		}
 		c := w.whole(Choice{EngineID: e.ID})
-		rows = append(rows, push("Go on with "+cmp.Or(w.nameOf(c), e.Name), func() {
+		mode := e.permission(e.WorkPermission)
+		c.Permission = mode.ID
+		label := "Go on with " + cmp.Or(w.nameOf(c), e.Name)
+		if mode.Name != "" {
+			label += between + mode.Name
+		}
+		rows = append(rows, push(label, func() {
 			w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name()}, "Go on from what is done: "+r.name(), nil, c,
 				func(ctx context.Context, c Choice) <-chan Event { return n.GoOn(ctx, r.ID, c) })
 		}))

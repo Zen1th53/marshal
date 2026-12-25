@@ -577,9 +577,9 @@ type Engine struct {
 	// words. None means that they are not known: then nothing about them is shown.
 	Permissions     []Permission
 	UsualPermission string // ID of the one a new conversation begins in; "" when not known
-	// WorkPermission is the ID of the one that its workers, plans and reviews begin
-	// in, which the settings for conversations do not change. While it is "", nothing
-	// is said about their permissions.
+	// WorkPermission is the ID of the one that the settings give to work ordered on a page:
+	// workers, plans and reviews. While it is "", a page says that it is not known, and the
+	// order names none unless the user chooses one.
 	WorkPermission string
 	// AsSecond is what is said in plain words that the user has to know before this engine becomes
 	// the second of two models, such as that nothing keeps it from changing files; "" when it
@@ -611,8 +611,10 @@ type Effort struct{ ID, Name string }
 // the engine.
 type Choice struct {
 	EngineID, ModelID, Effort string
-	// Permission is the ID of a permission mode. It belongs to one conversation, so
-	// neither Engines nor Work use it.
+	// Permission is the ID of a permission mode. It belongs to one conversation or one piece
+	// of work, so neither Engines nor Work.Usual tells one. Every order of Work with a Choice
+	// brings the one that the window has named, and the work has to run in it; "" leaves it
+	// to the settings.
 	Permission string
 }
 
@@ -633,9 +635,9 @@ type Settings struct {
 	Reset func(id string) error
 	// Look tells how the window is to look: first as it is now, then after each change
 	// of any setting, until ctx ends. The same look again says that a setting was
-	// changed that is not about the look: then a conversation in which nothing was
-	// said yet asks anew what it begins with. Without it the terminal's own colours
-	// count.
+	// changed that is not about the look: then the window asks for the engines again, since
+	// a new conversation and new work begin with what the settings say now. Without it the
+	// terminal's own colours count.
 	Look func(ctx context.Context) <-chan Look
 }
 

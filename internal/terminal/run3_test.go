@@ -226,9 +226,10 @@ func TestSettingsChangedElsewhere(t *testing.T) {
 	close(slow)
 	s.lastHas("· Auto ·")
 	s.ends(w, Event{Kind: Finished})
-	change("ask", free)
-	s.menu("Permissions") // asks for them again
+	change("ask", free) // for new conversations and for work, not for this one
 	asked(4)
+	s.menu("Permissions") // asks for them again
+	asked(5)
 	s.sees("● Auto")
 	s.lastHas("· Auto ·")
 }

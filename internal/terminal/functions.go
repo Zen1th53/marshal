@@ -309,7 +309,7 @@ func (w *window) startJob(j job, order string, files []File, c Choice, stream fu
 		w.notice = "No engine is ready for this yet."
 		return false
 	}
-	j.with = c
+	j.with, j.permission = c, c.Permission
 	w.beginJob(j, order, files, func(ctx context.Context) <-chan Event { return stream(ctx, c) })
 	return true
 }
