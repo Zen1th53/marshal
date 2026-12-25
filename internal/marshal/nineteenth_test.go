@@ -196,8 +196,8 @@ func (f frame) chosen(setting, part, option string) bool {
 }
 
 // A project of 1.0.8 comes over: the settings, the finished work and the tasks, the memories
-// and the words of its conversations. What does not is named, all of it is told once, and no
-// old file is touched.
+// and the words of its conversations. What does not is named, all of it is told until it is
+// put away, and no old file is touched.
 func TestProjectOfTheOldMarshalComesOver(t *testing.T) {
 	o := newOldProject(t)
 	o.branch("marshal/RUN-1/hours", "hours.txt")

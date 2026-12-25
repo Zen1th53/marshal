@@ -53,12 +53,12 @@ type earlier struct {
 // the one before with this ID, and without a text it only takes that one back.
 type notice struct {
 	id, text string
-	lines    []string // a list under the text
-	leads    leads    // where its button leads
-	branch   string   // the only one that toBranches is about, or empty
-	away     bool     // without a text: the user has put it away in the terminal, so only the page takes it back
-	keep     bool     // the next start tells it again, until it is put away or taken back
-	work     []work.EarlierWork
+	lines    []string           // a list under the text
+	leads    leads              // where its button leads
+	branch   string             // the only one that toBranches is about, or empty
+	away     bool               // without a text: the user has put it away in the terminal, so only the page takes it back
+	keep     bool               // the next start tells it again, until it is put away or taken back
+	work     []work.EarlierWork // what it offers, for the next start
 }
 
 // A kept notice is a record with its ID as the key, because its branch tells it only once.
@@ -104,9 +104,8 @@ func (r *root) readEarlier() {
 	changes := r.opened.EarlierRuns(r.life)
 	runs := <-changes // the first one comes at once
 	if runs {
-		r.before.say(isOpenInOlder)
-	}
-	if !runs { // else its work is told as held, and this comes when it ends
+		r.before.say(isOpenInOlder) // its work is told as held, and lookAgain comes when it ends
+	} else {
 		r.lookAgain()
 	}
 	held := r.settleEarlier(runs)
