@@ -220,7 +220,7 @@ func (w *window) openRun(id string, back func()) {
 		}
 		if strings.TrimSpace(r.Report) != "" {
 			rows = append(rows, gap(), title("What the worker wrote"))
-			rows = append(rows, words(screen.Words(r.Report), screen.Normal, 0, width)...)
+			rows = append(rows, words(screen.Words(r.Report, width), screen.Normal, 0, width)...)
 		}
 		return rows
 	}})

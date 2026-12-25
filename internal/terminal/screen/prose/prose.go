@@ -30,8 +30,9 @@ type Span struct {
 // Line is one line of the text.
 type Line struct {
 	Spans []Span
-	Code  bool // in a block of code
-	Hang  int  // cells before the first word of an item of a list
+	Code  bool   // in a block of code
+	Table *Table // takes the place of Spans
+	Hang  int    // cells before the first word of an item of a list
 }
 
 var (
@@ -55,21 +56,34 @@ var (
 func Lines(text string) []Line {
 	var lines []Line
 	code := false
-	for _, row := range strings.Split(strings.TrimSpace(text), "\n") {
+	filled := func() bool {
+		n := len(lines)
+		return n > 0 && (lines[n-1].Spans != nil || lines[n-1].Table != nil)
+	}
+	all := strings.Split(strings.TrimSpace(text), "\n")
+	for i := 0; i < len(all); i++ {
+		row := all[i]
+		if !code {
+			if t, size := table(all[i:]); t != nil {
+				lines = append(lines, Line{Table: t})
+				i += size - 1
+				continue
+			}
+		}
 		switch {
 		case fence.MatchString(row):
 			code = !code
 		case code:
 			lines = append(lines, Line{Spans: []Span{{Text: row}}, Code: true})
 		case strings.TrimSpace(row) == "":
-			if n := len(lines); n > 0 && lines[n-1].Spans != nil {
+			if filled() {
 				lines = append(lines, Line{})
 			}
 		case between.MatchString(row):
 			lines = append(lines, Line{Spans: []Span{{Text: "───"}}})
 		case finding.MatchString(row):
 			m := finding.FindStringSubmatch(row)
-			if n := len(lines); n > 0 && lines[n-1].Spans != nil {
+			if filled() {
 				lines = append(lines, Line{})
 			}
 			head := []Span{{Text: strings.ToUpper(m[1][:1]) + m[1][1:], Look: Strong}}

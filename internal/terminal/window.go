@@ -49,6 +49,7 @@ type window struct {
 	web     string
 	engines []Engine
 	states  []EngineState // how all engines stand, also those that cannot be chosen
+	stating int           // how often that is being asked for now
 	choice  Choice        // as the user made it, or as it was given; see present
 
 	main *talk   // the conversation
@@ -135,6 +136,8 @@ type window struct {
 	untold  bool              // the last one was made before the conversation had an ID
 	heard   *News             // what another window chose in the meantime
 	offers  []int             // the entries with buttons that go when the two models change
+	next    Next              // what GetReady or a message has told last
+	ahead   bool              // GetReady is under way
 	freed   time.Time         // when Send last came back in the place of Stop
 	moved   time.Time         // when buttons last came to where others were
 	toggled time.Time         // when Actions was last pressed
@@ -194,6 +197,7 @@ func (w *window) run(ctx context.Context) {
 		}
 		w.takeWaiting()
 		if !w.leaving {
+			w.getReady()
 			w.call()
 			w.paint()
 		}

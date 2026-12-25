@@ -229,10 +229,16 @@ func firstChar(text string) (string, int) {
 // Wrap breaks plain words into rows of a width, as they are painted.
 func Wrap(text string, width int) []string { return canvas.Wrap(text, width) }
 
-// Words is text without the marks of markdown.
-func Words(text string) string {
+// Words is text without the marks of markdown. The rows of a table are laid out for a width.
+func Words(text string, width int) string {
 	var rows []string
 	for _, l := range prose.Lines(canvas.Clean(text)) {
+		if l.Table != nil {
+			for _, one := range tableLines(l.Table, width) {
+				rows = append(rows, one.text())
+			}
+			continue
+		}
 		row := ""
 		for _, s := range l.Spans {
 			row += s.Text
