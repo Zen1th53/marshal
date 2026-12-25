@@ -145,7 +145,7 @@ func TestModelOfThePage(t *testing.T) {
 	needs.News = func(context.Context) <-chan News { return news }
 	needs.Follow = func(context.Context, string) (<-chan Event, bool) { return nil, false }
 	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
-		return []Past{{FromUser: true, Text: "Before", Choice: Choice{EngineID: "one", ModelID: "large"}}, {Text: "Yes."}}, nil
+		return []Past{{FromUser: true, Text: "Before", Choice: Choice{EngineID: "one", ModelID: "large"}}, {Pieces: inOne("Yes.")}}, nil
 	}
 	s := sit(t, needs)
 	s.tap("[ Go on with: Name the project's parts ]")

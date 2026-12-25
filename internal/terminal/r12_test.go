@@ -24,7 +24,8 @@ func TestReadingModeDeclines(t *testing.T) {
 	is("opened again", frame(needs, 100, 40, func(w *window) {
 		w.engines, _, _ = needs.Engines(context.Background())
 		past := pastOfTwo()[:1]
-		w.show("c2", append(past, Past{By: past[0].Choice, Activities: steps, Text: "Yes."}, Past{BySecond: true, By: swift, Activities: steps, Text: "No."}))
+		did := []PastPiece{{Activity: &steps[0]}, {Activity: &steps[1]}, {Text: "Done."}}
+		w.show("c2", append(past, Past{By: past[0].Choice, Pieces: did}, Past{BySecond: true, By: swift, Pieces: did}))
 	}))
 	is("as it comes", frame(needs, 100, 40, func(w *window) {
 		w.engines, w.choice, _ = needs.Engines(context.Background())
@@ -42,11 +43,16 @@ func TestReadingModeDeclines(t *testing.T) {
 }
 
 // What was written and not sent stays behind with a click, and is not lost. What is written
-// after the click is for the new conversation. When that fails, nothing has happened.
+// after the click is for the other conversation. When that fails, nothing has happened.
 func TestUnsentTextStaysBehind(t *testing.T) {
 	w, needs := joined()
-	begin := make(chan error)
-	needs.NewConversation = func(context.Context) error { return <-begin }
+	begin, read := make(chan error), needs.OpenConversation
+	needs.OpenConversation = func(ctx context.Context, id string) ([]Past, error) {
+		if err := <-begin; err != nil {
+			return nil, err
+		}
+		return read(ctx, id)
+	}
 	s := sit(t, needs)
 	box := func(want string) {
 		t.Helper()
@@ -59,33 +65,42 @@ func TestUnsentTextStaysBehind(t *testing.T) {
 	s.press("old words")
 	s.sees("old words")
 
-	s.tap("[ New conversation ]")
+	s.menu("Conversations")
+	s.tap("Fix the date in the report")
 	s.press(" go on")
 	s.sees("go on")
 	begin <- errors.New("no")
 	box("old words go on")
-	s.sees("could not be started")
+	s.sees("could not be opened")
 
-	s.tap("[ New conversation ]")
+	s.menu("Conversations")
+	s.tap("Fix the date in the report")
 	s.sees("set aside, behind [ + ]")
 	s.press("new")
 	begin <- nil
-	s.sees("A new conversation")
+	<-w.opened
+	s.sees("Which date is wrong?")
 	box("new")
 	s.tap("[ + ]", "Take back: old words go on")
 	box("old words go on")
 
+	s.tap("[ New conversation ]")
+	s.sees("A new conversation")
+	box("")
+	s.press("mine")
+	s.sees("mine")
 	s.menu("New conversation") // it is one already
-	begin <- nil
-	box("old words go on")
+	box("mine")
 	s.menu("Conversations")
 	s.tap("Fix the date in the report")
+	begin <- nil
 	<-w.opened
 	s.sees("Which date is wrong?")
 	box("")
 	s.press("here")
 	s.sees("here")
-	s.post(func(w *window) { w.openFollowing("c2", nil) }) // read again, not left
+	s.post(func(w *window) { w.openAgain("c2") }) // read again, not left
+	begin <- nil
 	<-w.opened
 	box("here")
 }

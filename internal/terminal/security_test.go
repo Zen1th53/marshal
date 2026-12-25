@@ -33,7 +33,7 @@ func TestSecurityIsLocked(t *testing.T) {
 	if text := s.glass.text(); strings.Contains(text, "New conversation  ") || strings.Contains(text, "Soon  ") {
 		t.Fatalf("the menu is still there:\n%s", text)
 	}
-	if len(w.sent)+len(w.chosen)+len(w.opened)+len(w.browser) > 0 {
+	if len(w.sent)+len(w.opened)+len(w.browser) > 0 {
 		t.Fatal("the locked entry did something")
 	}
 }
@@ -41,7 +41,7 @@ func TestSecurityIsLocked(t *testing.T) {
 // The second half of a double click on the entry must not take the line away.
 func TestSecurityLineStays(t *testing.T) {
 	_, needs := newWorld("garden")
-	w := newWindow(needs, device.Attach(strings.NewReader(""), newGlass(100, 30), 100, 30), true)
+	w := newWindow(needs, device.Attach(strings.NewReader(""), newGlass(100, 30), 100, 30))
 	w.cols, w.rows, w.ctx = 100, 30, context.Background()
 	now := time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)
 	w.now = func() time.Time { return now }

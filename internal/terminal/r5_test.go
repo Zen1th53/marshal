@@ -110,10 +110,10 @@ func TestGoBack(t *testing.T) {
 	did := make(chan string, 4)
 	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
 		if id == "copy" {
-			return []Past{{FromUser: true, Text: "Plant beans", Turn: "n1"}, {Text: "Planted."}}, nil
+			return []Past{{FromUser: true, Text: "Plant beans", Turn: "n1"}, {Pieces: inOne("Planted.")}}, nil
 		}
-		return []Past{{FromUser: true, Text: "Plant beans", Turn: "t1"}, {Text: "Planted."},
-			{FromUser: true, Text: "Now peas", Turn: "t2"}, {Text: "Peas too.", Facts: Facts{Engine: "one"}}}, nil
+		return []Past{{FromUser: true, Text: "Plant beans", Turn: "t1"}, {Pieces: inOne("Planted.")},
+			{FromUser: true, Text: "Now peas", Turn: "t2"}, {Pieces: inOne("Peas too."), Facts: Facts{Engine: "one"}}}, nil
 	}
 	needs.CopyConversation = func(_ context.Context, id, before string) (Copied, error) {
 		did <- id + "<" + before
@@ -229,9 +229,8 @@ func TestInstallPages(t *testing.T) {
 // the window is open waits behind the first one.
 func TestReplacesAndTold(t *testing.T) {
 	_, needs := joined()
-	told := make(chan string)
-	needs.Told = func(context.Context) <-chan string { return told }
-	needs.Notices = func(context.Context) []string { t.Error("asked for the notices too"); return nil }
+	told := make(chan Said)
+	needs.Says = func(context.Context) <-chan Said { return told }
 	needs.Memory.Waiting = func() ([]Candidate, error) {
 		return []Candidate{{ID: "n", Title: "Water at dawn", Body: "It is cooler.", Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}},
 			Replaces: &Remembered{Title: "Water at dusk", Body: "Never at noon."}}}, nil
@@ -239,9 +238,9 @@ func TestReplacesAndTold(t *testing.T) {
 	s := sit(t, needs)
 	s.sees("It takes the place of “Water at dusk”, which says: Never at noon.")
 	s.show("REPLACES")
-	told <- "Old text was removed."
+	told <- Said{Text: "Old text was removed."}
 	s.sees("Old text was removed.")
-	told <- "The disk is full."
+	told <- Said{Text: "The disk is full."}
 	s.sees("Good to know · 1 of 2")
 	s.tap("[ All right ]")
 	s.sees("The disk is full.")

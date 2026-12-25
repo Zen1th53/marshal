@@ -29,7 +29,7 @@ func (w *window) aboutButton(i int, c Conversation) screen.Button {
 func (w *window) openAbout(c Conversation) {
 	n := w.needs
 	name, sure := &editor.Text{}, false
-	name.Set(strings.Join(strings.Fields(c.Title), " "))
+	name.Set(oneLine(c.Title))
 	var p *page
 	do := func(failed, done string, act func(context.Context) error, then func()) {
 		if p.waiting {
@@ -50,7 +50,7 @@ func (w *window) openAbout(c Conversation) {
 		})
 	}
 	rename := func() {
-		title := strings.Join(strings.Fields(name.String()), " ")
+		title := oneLine(name.String())
 		if title == "" {
 			w.notice = "Write a name first."
 			return
@@ -144,7 +144,7 @@ func (w *window) lastButton() (screen.Button, bool) {
 	if w.last.ID == "" || w.main.conversation != "" || len(w.main.entries) > 0 {
 		return screen.Button{}, false
 	}
-	name := []rune(strings.Join(strings.Fields(w.last.Title), " "))
+	name := []rune(oneLine(w.last.Title))
 	if len(name) > 40 {
 		name = append(name[:39:39], '…')
 	}

@@ -151,7 +151,7 @@ func TestOpenedConversationNamesItsEngine(t *testing.T) {
 	t.Cleanup(func() { close(listed) })
 	needs.Engines = func(context.Context) ([]Engine, Choice, error) { <-listed; return nil, Choice{}, errors.New("over") }
 	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
-		return []Past{{FromUser: true, Text: "Which?", Choice: Choice{EngineID: "claude", ModelID: "claude-haiku-5-5"}}, {Text: "This one."}}, nil
+		return []Past{{FromUser: true, Text: "Which?", Choice: Choice{EngineID: "claude", ModelID: "claude-haiku-5-5"}}, {Pieces: inOne("This one.")}}, nil
 	}
 	s := sit(t, needs)
 	s.sees("Looking for the engines")

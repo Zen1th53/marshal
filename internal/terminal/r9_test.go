@@ -38,32 +38,22 @@ func TestOldLimitGoes(t *testing.T) {
 	s.until("lose the old limit", func() bool { return !strings.Contains(s.last(), "0% left") })
 }
 
-// A memory that was kept in another window does not ask here any more, with the signal
-// and without it.
+// A memory that was kept in another window does not ask here any more.
 func TestMemoryKeptElsewhere(t *testing.T) {
-	for _, signals := range []bool{true, false} {
-		_, needs := joined()
-		var mu sync.Mutex
-		waiting := []Candidate{{ID: "1", Title: "We ship on Mondays", Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}
-		needs.Memory.Waiting = func() ([]Candidate, error) { mu.Lock(); defer mu.Unlock(); return waiting, nil }
-		needs.Memory.Choose = func(string, string) error { return nil }
-		changed := make(chan struct{})
-		if signals {
-			needs.Memory.WaitingChanged = func(context.Context) <-chan struct{} { return changed }
-		}
-		s := sit(t, needs)
-		s.sees("[ Keep ]")
-		mu.Lock()
-		waiting = nil
-		mu.Unlock()
-		if signals {
-			changed <- struct{}{}
-		} else {
-			s.post(func(w *window) { w.followMemories(5 * time.Millisecond) })
-		}
-		s.loses("We ship on Mondays")
-		close(changed)
-	}
+	_, needs := joined()
+	var mu sync.Mutex
+	waiting := []Candidate{{ID: "1", Title: "We ship on Mondays", Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}
+	needs.Memory.Waiting = func() ([]Candidate, error) { mu.Lock(); defer mu.Unlock(); return waiting, nil }
+	changed := make(chan struct{})
+	needs.Memory.WaitingChanged = func(context.Context) <-chan struct{} { return changed }
+	s := sit(t, needs)
+	s.sees("[ Keep ]")
+	mu.Lock()
+	waiting = nil
+	mu.Unlock()
+	changed <- struct{}{}
+	s.loses("We ship on Mondays")
+	close(changed)
 }
 
 // What goes is red and what comes is green, on the card of a change and on no other one.
@@ -121,7 +111,7 @@ func TestListStays(t *testing.T) {
 	_, needs := joined()
 	steps := []ToDoStep{{"Read", ActivityDone}, {"Write", ActivityDone}, {"Check", ActivityStarted}}
 	past := func(steps []ToDoStep) []Past {
-		return []Past{{FromUser: true, Text: "todo"}, {Text: "All done.", Steps: steps, Facts: Facts{Engine: "one", Model: "large"}}}
+		return []Past{{FromUser: true, Text: "todo"}, {Pieces: inOne("All done."), Steps: steps, Facts: Facts{Engine: "one", Model: "large"}}}
 	}
 	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
 		return past(append(slices.Clone(steps), ToDoStep{"Four", 0}, ToDoStep{"Five", 0}, ToDoStep{"Six", 0}, ToDoStep{"Seven", 0})), nil
@@ -252,7 +242,7 @@ func TestOneModelInAllWindows(t *testing.T) {
 	defer close(news)
 	needs.News = func(context.Context) <-chan News { return news }
 	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
-		return []Past{{FromUser: true, Text: "first"}, {Text: "Yes."}}, nil
+		return []Past{{FromUser: true, Text: "first"}, {Pieces: inOne("Yes.")}}, nil
 	}
 	s := sit(t, needs)
 	s.sees("Engine One Large")
@@ -278,7 +268,7 @@ func TestModelOfTheLastMessage(t *testing.T) {
 	_, needs := joined()
 	for _, unsent := range []bool{false, true} {
 		var s *seat
-		past := []Past{{FromUser: true, Text: "Before", Choice: Choice{EngineID: "one", ModelID: "large"}}, {Text: "Yes."}}
+		past := []Past{{FromUser: true, Text: "Before", Choice: Choice{EngineID: "one", ModelID: "large"}}, {Pieces: inOne("Yes.")}}
 		var mu sync.Mutex
 		news := make(chan News)
 		needs.News = func(context.Context) <-chan News { return news }
@@ -291,7 +281,7 @@ func TestModelOfTheLastMessage(t *testing.T) {
 		s.lastHas("Engine One Small")
 		s.post(func(w *window) { w.unsent = unsent })
 		mu.Lock()
-		past = append(slices.Clone(past), Past{FromUser: true, Text: "From there", Choice: Choice{EngineID: "two", ModelID: "swift"}}, Past{Text: "Done."})
+		past = append(slices.Clone(past), Past{FromUser: true, Text: "From there", Choice: Choice{EngineID: "two", ModelID: "swift"}}, Past{Pieces: inOne("Done.")})
 		mu.Unlock()
 		news <- News{Conversation: "c1", Kind: ReplyEnded}
 		s.sees("Done.")
@@ -313,8 +303,8 @@ func TestRefusedMessageKeepsItsModel(t *testing.T) {
 	s.post(func(w *window) { w.choose(Choice{EngineID: "one", ModelID: "small"}) })
 	s.lastHas("Engine One Small")
 	s.say(w, "mine")
-	b.set(nil, Past{FromUser: true, Text: "Before"}, Past{Text: "First words."},
-		Past{FromUser: true, Text: "theirs", Choice: Choice{EngineID: "two", ModelID: "swift"}}, Past{Text: "Theirs is done."})
+	b.set(nil, Past{FromUser: true, Text: "Before"}, Past{Pieces: inOne("First words.")},
+		Past{FromUser: true, Text: "theirs", Choice: Choice{EngineID: "two", ModelID: "swift"}}, Past{Pieces: inOne("Theirs is done.")})
 	b.news <- News{Conversation: "c2", Kind: ReplyBegan}
 	b.news <- News{Conversation: "c2", Kind: ReplyEnded}
 	w.stream <- Event{Kind: Failed, Text: "A reply is coming already."}
@@ -336,7 +326,7 @@ func TestRefusedMessageKeepsItsModel(t *testing.T) {
 func TestCutOffSettledElsewhere(t *testing.T) {
 	_, needs := joined()
 	var mu sync.Mutex
-	past := []Past{{FromUser: true, Text: "Dig", Turn: "t1"}, {Turn: "t1", CutOff: true, Text: "I began"}}
+	past := []Past{{FromUser: true, Text: "Dig", Turn: "t1"}, {Turn: "t1", CutOff: true, Pieces: inOne("I began")}}
 	news := make(chan News)
 	defer close(news)
 	needs.News = func(context.Context) <-chan News { return news }
@@ -348,7 +338,7 @@ func TestCutOffSettledElsewhere(t *testing.T) {
 	s.tap("[ Go on with: Name the project's parts ]")
 	s.sees("[ Send it again ]")
 	mu.Lock()
-	past = []Past{past[0], {Turn: "t1", EndedByMarshal: true, Text: "I began"}}
+	past = []Past{past[0], {Turn: "t1", EndedByMarshal: true, Pieces: inOne("I began")}}
 	mu.Unlock()
 	news <- News{Conversation: "c1", Kind: Settled}
 	s.loses("[ Send it again ]")

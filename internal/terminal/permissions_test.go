@@ -22,7 +22,7 @@ func permitted() (*world, Needs) {
 		return all, choice, err
 	}
 	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
-		return []Past{{FromUser: true, Text: "Which date is wrong?", Choice: Choice{EngineID: "two", ModelID: "swift", Permission: "ask"}}, {Text: "This one."}}, nil
+		return []Past{{FromUser: true, Text: "Which date is wrong?", Choice: Choice{EngineID: "two", ModelID: "swift", Permission: "ask"}}, {Pieces: inOne("This one.")}}, nil
 	}
 	return w, needs
 }
@@ -169,7 +169,7 @@ func TestAutoIsLocked(t *testing.T) {
 	s.click("Marshal's Auto")
 	s.sees(actions.AutoLine)
 	s.gone("[ Close ]")
-	if len(w.sent)+len(w.chosen)+len(w.opened) > 0 {
+	if len(w.sent)+len(w.opened) > 0 {
 		t.Fatal("the locked entry did something")
 	}
 	s.menu("Permissions")

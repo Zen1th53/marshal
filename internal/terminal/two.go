@@ -170,7 +170,7 @@ func (w *window) takeSecond(k *talk, t *turn, e Event) {
 	case Progress:
 		if !b.turn.ended {
 			b.turn.hears(b, e, w.now())
-			b.turn.hint = strings.Join(strings.Fields(e.Text), " ")
+			b.turn.hint = oneLine(e.Text)
 		}
 		return
 	}
@@ -251,13 +251,13 @@ func (w *window) letLeadAct(key int) {
 	}
 	n := w.nameParts(w.second)
 	w.dropOffers()
-	w.sendMessage(Message{Text: "Act on this advice of " + inWords(n.Engine, n.Model) + ":\n\n" + text, To: OnlyLead, AdviceOfSecond: true})
+	w.sendMessage(Message{Text: "Act on this advice of " + inWords(n.Engine, n.Model) + ":\n\n" + text, To: OnlyLead})
 }
 
 // withSecond says in a message which second model there is and who answers.
 func (w *window) withSecond(m Message) Message {
 	if m.Second = w.second; !w.paired() {
-		m.To, m.AdviceOfSecond = Both, false
+		m.To = Both
 	} else {
 		m.Second = w.whole(w.second)
 	}
@@ -616,8 +616,8 @@ func (w *window) chooseSecond(engine, model int) {
 
 func (w *window) effortOfSecond(i int) {
 	c := w.whole(w.second)
-	if _, m, _ := w.chosenIn(c); i < len(m.efforts()) {
-		c.Effort = m.efforts()[i].ID
+	if _, m, _ := w.chosenIn(c); i < len(m.Levels) {
+		c.Effort = m.Levels[i].ID
 		w.setPair(w.present(), c)
 	}
 }

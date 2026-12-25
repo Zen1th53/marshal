@@ -3,7 +3,6 @@ package terminal
 import (
 	"context"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
@@ -99,13 +98,10 @@ func (w *window) quitWith(workers int, known bool) {
 		return
 	}
 	some := func(n int, one, more string) []string {
-		switch n {
-		case 0:
+		if n == 0 {
 			return nil
-		case 1:
-			return []string{"1 " + one}
 		}
-		return []string{strconv.Itoa(n) + " " + more}
+		return []string{count(n, one, more)}
 	}
 	w.quitting = w.openSheet(&sheet{title: "Quit Marshal?", back: w.closePage, rows: func(width int) []row {
 		var rows []row

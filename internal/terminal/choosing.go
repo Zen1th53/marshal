@@ -45,7 +45,7 @@ func (w *window) whole(c Choice) Choice {
 	e := w.engine(c.EngineID)
 	c.ModelID = cmp.Or(c.ModelID, e.Usual)
 	m := e.model(c.ModelID)
-	known := len(m.efforts()) > 0 || m.ID != "" && !e.Coming
+	known := len(m.Levels) > 0 || m.ID != "" && !e.Coming
 	if c.Effort == "" || known && m.effort(c.Effort).ID == "" {
 		c.Effort = m.UsualEffort
 	}
@@ -125,7 +125,7 @@ func (p *pick) rows(w *window) []row {
 			add(m.name(), one.ID == c.EngineID && m.ID == present, to)
 		}
 	}
-	if m := e.model(present); len(m.efforts()) > 0 {
+	if m := e.model(present); len(m.Levels) > 0 {
 		head := title("Effort")
 		head.Indent = 2
 		rows = append(rows, head)
@@ -133,7 +133,7 @@ func (p *pick) rows(w *window) []row {
 		if now == "" {
 			now = m.UsualEffort
 		}
-		for _, one := range m.efforts() {
+		for _, one := range m.Levels {
 			add(one.Name, one.ID == now, Choice{EngineID: c.EngineID, ModelID: present, Effort: one.ID})
 		}
 	}

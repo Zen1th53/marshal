@@ -56,7 +56,7 @@ func (w *window) openEarlierReports() {
 			if i > 0 {
 				rows = append(rows, gap())
 			}
-			rows = append(rows, words(strings.TrimSpace(w.clock(r.At)+"  "+strings.Join(strings.Fields(r.About), " ")), screen.Normal, 0, width)...)
+			rows = append(rows, words(strings.TrimSpace(w.clock(r.At)+"  "+oneLine(r.About)), screen.Normal, 0, width)...)
 			tone := screen.Quiet
 			if r.Sent {
 				tone = screen.Fine

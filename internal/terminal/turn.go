@@ -318,7 +318,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	switch e.Kind {
 	case Progress:
 		if !t.stopped {
-			k.progress = strings.Join(strings.Fields(e.Text), " ")
+			k.progress = oneLine(e.Text)
 		}
 		return
 	case Answered:
@@ -353,7 +353,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		t.helpers = e.Steps
 		return
 	case Retry:
-		t.hint = strings.Join(strings.Fields(e.Text), " ")
+		t.hint = oneLine(e.Text)
 		return
 	case Quiet:
 		t.hint = quietWords(e)
@@ -702,7 +702,7 @@ func (w *window) end(k *talk, t *turn) {
 	w.askItems()
 	w.askQueue()
 	if lost && k == w.main { // the end was missed: it is saved by now
-		w.openFollowing(k.conversation, nil)
+		w.openAgain(k.conversation)
 	}
 	w.catchUp()
 	w.sendNext(!t.stopped && good && !lost)
@@ -803,10 +803,8 @@ func (w *window) answerQuestion(key, choice int, with string) {
 			err = context.Canceled // nobody takes it
 		case with != "" && w.needs.AnswerWith != nil:
 			err = w.needs.AnswerWith(w.ctx, conversation, q.id, id, with)
-		case w.needs.AnswerIn != nil:
-			err = w.needs.AnswerIn(w.ctx, conversation, q.id, id)
 		default:
-			err = w.needs.Answer(w.ctx, q.id, id)
+			err = w.needs.AnswerIn(w.ctx, conversation, q.id, id)
 		}
 		return func() {
 			switch {

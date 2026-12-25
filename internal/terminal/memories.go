@@ -105,13 +105,9 @@ func (w *window) openMemory(m Remembered) {
 		if p.waiting {
 			return
 		}
-		failed, act := "This memory could not be forgotten.", func() error { return n.Delete(m.ID) }
-		if n.Forget != nil {
-			reason := strings.TrimSpace(why.String())
-			failed, act = "", func() error { return n.Forget(m.ID, reason, m.Changed) }
-		}
-		w.load(p, failed, func() (func(), error) {
-			err := act()
+		reason := strings.TrimSpace(why.String())
+		w.load(p, "", func() (func(), error) {
+			err := n.Forget(m.ID, reason, m.Changed)
 			return func() {
 				if err != nil {
 					return
@@ -142,18 +138,16 @@ func (w *window) openMemory(m Remembered) {
 			rows = append(rows, words("Marshal will not know this any more. It cannot be brought back.", screen.Normal, 0, width)...)
 			return append(rows, push("Keep it", func() { sure, p.sheet.field, w.moved = false, nil, w.now() }), push("Yes, forget it", forget))
 		}
-		if n.Edit != nil || n.EditSeen != nil {
+		if n.EditSeen != nil {
 			rows = append(rows, push("Change it", func() { w.writeMemory(&m, func() { w.openMemory(m) }) }))
 		}
 		if n.History != nil {
 			rows = append(rows, push("What happened to it", func() { w.openHistory(m) }))
 		}
-		if n.Delete != nil || n.Forget != nil {
+		if n.Forget != nil {
 			rows = append(rows, push("Forget it", func() {
 				sure, w.moved = true, w.now()
-				if n.Forget != nil {
-					p.sheet.field, p.sheet.label, p.sheet.enter = why, "Why? It can stay empty", forget
-				}
+				p.sheet.field, p.sheet.label, p.sheet.enter = why, "Why? It can stay empty", forget
 			}))
 		}
 		return rows
@@ -187,10 +181,8 @@ func (w *window) writeMemory(m *Remembered, back func()) {
 			var err error
 			if m == nil {
 				err = n.Add(head, body, chosen)
-			} else if n.EditSeen != nil {
-				err = n.EditSeen(m.ID, head, body, chosen, m.Changed)
 			} else {
-				err = n.Edit(m.ID, head, body, chosen)
+				err = n.EditSeen(m.ID, head, body, chosen, m.Changed)
 			}
 			return func() {
 				if err == nil {

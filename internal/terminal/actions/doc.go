@@ -1,4 +1,4 @@
-// Actions menu and next-step chips instead of slash commands.
+// The Actions menu, and the next steps to click under a reply.
 //
 // Address: terminal/actions
 package actions

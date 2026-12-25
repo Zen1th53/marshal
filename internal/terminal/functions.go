@@ -232,7 +232,7 @@ func (w *window) openBuild() {
 				if name == "" {
 					name = t.Do
 				} else if t.Do != "" && t.Do != t.Title {
-					name += " – " + strings.Join(strings.Fields(t.Do), " ")
+					name += " – " + oneLine(t.Do)
 				}
 				r := item(name, "", func() { w.build(t, with) })
 				if r.side = remove(t); r.side != nil {
@@ -311,7 +311,7 @@ func (w *window) beginJob(j job, order string, files []File, stream func(context
 }
 
 func (w *window) follow(j job, order string, files []File, t *turn, stream func() <-chan Event) {
-	j.title = strings.Join(strings.Fields(j.title), " ")
+	j.title = oneLine(j.title)
 	k := &talk{job: &j}
 	e := screen.Entry{Kind: screen.You, At: w.clock(w.now()), Text: order}
 	for _, f := range files {

@@ -47,7 +47,7 @@ func (h *Head) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	w := newWindow(h.needs, d, true)
+	w := newWindow(h.needs, d)
 	w.able = device.Abilities()
 	h.window.Store(w)
 	defer h.window.Store(nil)
