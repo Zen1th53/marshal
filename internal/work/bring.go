@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/bring"
+	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 )
 
@@ -37,6 +38,28 @@ func (h *Head) Branches(ctx context.Context) ([]Branch, error) {
 		all = append(all, Branch(b))
 	}
 	return all, err
+}
+
+// BranchChanges shows what one of Branches has changed since it went off from the user's
+// branch, without taking it in. It changes nothing.
+func (h *Head) BranchChanges(ctx context.Context, branch string) (Diff, error) {
+	place, err := h.workers.Look(ctx, h.needs.Folder)
+	if err != nil {
+		return Diff{}, err
+	}
+	tip, err := deliver.Tip(ctx, git.Run, place.Top, branch)
+	if err != nil {
+		return Diff{}, errors.New("This branch is not there any more.")
+	}
+	base, err := bring.From(ctx, git.Run, place.Top, branch)
+	if err != nil {
+		return Diff{}, err
+	}
+	files, err := deliver.Diff(ctx, git.Run, place.Top, base, tip)
+	if err != nil {
+		return Diff{}, err
+	}
+	return toDiff(files), nil
 }
 
 // Bring puts a branch into the list of runs as finished work. From then on it can

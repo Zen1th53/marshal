@@ -104,6 +104,12 @@ func TestOlderWorkWaits(t *testing.T) {
 	if len(a.Work) != 1 || a.Work[0].Title != "Hours" || !a.Work[0].Done || !strings.HasPrefix(a.WorkText, "Finished work") || strings.Contains(a.WorkText, "Gone") {
 		t.Errorf("%+v", a)
 	}
+	if d, err := b.BranchChanges(ctx, "marshal/RUN-2/hours"); err != nil || len(d.Files) != 1 || d.Added != 1 {
+		t.Errorf("%+v %v", d, err)
+	}
+	if _, err := b.BranchChanges(ctx, "marshal/RUN-3/gone"); err == nil {
+		t.Error("a branch that is not there was shown")
+	}
 	one, err := b.LookAtEarlier(ctx, a.Work[0].Branch)
 	again, err2 := b.next().LookAtEarlier(ctx, a.Work[0].Branch)
 	if err != nil || err2 != nil || one.ID != again.ID || one.State != RunFinished || one.Added != 1 {
@@ -149,7 +155,7 @@ func TestOlderFoldersStay(t *testing.T) {
 	b.git("worktree", "add", "-q", path, "marshal/RUN-2/hours")
 	os.MkdirAll(filepath.Join(b.repo, ".marshal", "branches", "other"), 0o700)
 	all, err := b.Leftovers(ctx)
-	if err != nil || len(all) != 1 || all[0].Size == 0 || all[0].Folder || all[0].Branch != "" || !strings.HasPrefix(all[0].Title, "A work folder of the older Marshal") {
+	if err != nil || len(all) != 1 || all[0].Size == 0 || all[0].Folder || !all[0].Older || all[0].Branch != "" || !strings.HasPrefix(all[0].Title, "A work folder of the older Marshal") {
 		t.Fatalf("%+v %v", all, err)
 	}
 	done, err := b.RemoveLeftovers(ctx, []string{all[0].ID}, true, true)

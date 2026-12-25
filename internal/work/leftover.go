@@ -26,6 +26,7 @@ type Leftover struct {
 	Branch  string
 	Merged  bool // the user's branch has all of its work, so its branch is not needed
 	Commits bool // it has work that is nowhere else: without its branch that is lost
+	Older   bool // it belongs to an older Marshal: show it and offer no removal
 }
 
 // earlierID is the one Leftover of an older Marshal. It has neither Folder nor Branch,
@@ -35,7 +36,7 @@ const earlierID = "earlier"
 // earlierFolders are the work folders of an older Marshal together. They are its own:
 // it finds them again when it is started again, so they are only named here.
 func (h *Head) earlierFolders(ctx context.Context) Leftover {
-	one := Leftover{ID: earlierID, Title: "A work folder of the older Marshal. It stays, because it belongs to that Marshal"}
+	one := Leftover{ID: earlierID, Older: true, Title: "A work folder of the older Marshal. It stays, because it belongs to that Marshal"}
 	paths := older.Folders(h.needs.Folder)
 	if len(paths) > 1 {
 		one.Title = strconv.Itoa(len(paths)) + " work folders of the older Marshal. They stay, because they belong to that Marshal"
