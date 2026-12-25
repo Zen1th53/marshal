@@ -122,7 +122,7 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 		}
 		text = voice.IntroduceAs(pair.Role(leads), known, before, inFront(state, again, m.About), m.Text)
 	} else {
-		text = voice.Say(inFront(state, h.missed(SeatSecond, earlier), again, m.About, pair.Reminder()), m.Text)
+		text = voice.Say(inFront(state, h.missed(SeatSecond, earlier), again, m.About, pair.Reminder(leads)), m.Text)
 	}
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
@@ -176,9 +176,6 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 	first := "" // the mode to open it in
 	if h.needs.Engine.Reads != nil {
 		first, _ = least(h.needs.Engine.Reads(v.Engine).Modes)
-	}
-	if !h.seconds.Ready(m.Conversation, choice) {
-		say(h.startingLine(v.Engine))
 	}
 	s, err := h.seconds.Get(stop, m.Conversation, choice, first, from, say)
 	if err != nil {

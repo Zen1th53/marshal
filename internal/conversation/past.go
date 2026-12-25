@@ -110,6 +110,7 @@ func (h *Head) Delete(conversation string) error {
 		live.stop()
 		<-live.done // it is saved once more before it ends
 	}
+	h.sessions.Unprepare(conversation)
 	h.sessions.Drop(conversation)
 	h.seconds.Drop(conversation)
 	return h.book.Delete(conversation)

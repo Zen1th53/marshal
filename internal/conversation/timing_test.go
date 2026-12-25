@@ -237,6 +237,7 @@ func TestAnotherChoiceDoesNotWaitForTheOpening(t *testing.T) {
 	t.Parallel() // they mostly sleep
 	h, e := slow()
 	h.Prepare(Message{Model: "usual"})
+	time.Sleep(openingTakes / 4) // it has begun; one that has not is never begun
 	if _, first, _ := timed(t, h, e, Message{Text: "One", Engine: "fake", Model: "other"}); first > openingTakes+soon {
 		t.Errorf("the first word came after %v", first)
 	}

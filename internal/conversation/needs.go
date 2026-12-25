@@ -83,7 +83,7 @@ type Session any
 
 // EngineChoice is what a session is opened with. Another choice in the same
 // conversation opens another session, except for another PermissionMode when
-// Engine.SetMode is set.
+// Engine.SetMode is set, and another Model or Effort when Engine.SetModel is.
 type EngineChoice struct {
 	Engine      string
 	Model       string      // empty is the engine's own default
@@ -190,6 +190,12 @@ type Engine struct {
 	// which may be a *Failure, is shown to the user. It may be nil: then another
 	// mode opens another session.
 	SetMode func(ctx context.Context, s Session, mode string) error
+	// SetModel sets an open session to another model and effort without a new session, by
+	// their ids; an empty effort is the engine's own for that model. It is never called while
+	// a turn runs in the session, and ends when the context does. After an error, which nobody
+	// is told, the session is closed and another one is opened. It may be nil: then every other
+	// model and effort opens another session.
+	SetModel func(ctx context.Context, s Session, model, effort string) error
 	// Chosen tells the ids of the model and the effort that an open session is set to, also
 	// where the choice left them to the engine; "" is not known. It may be nil: then a
 	// message that names what an earlier one left open opens another session.
@@ -264,13 +270,21 @@ func (h *Head) Connect(n Needs) {
 	if n.Engine.SetMode != nil {
 		setMode = func(ctx context.Context, handle any, mode string) error { return n.Engine.SetMode(ctx, handle, mode) }
 	}
+	var setModel func(context.Context, any, string, string) error
+	if n.Engine.SetModel != nil {
+		setModel = func(ctx context.Context, handle any, model, effort string) error {
+			return n.Engine.SetModel(ctx, handle, model, effort)
+		}
+	}
 	var chosen func(any) (string, string)
 	if n.Engine.Chosen != nil {
 		chosen = func(handle any) (string, string) { return n.Engine.Chosen(handle) }
 	}
 	keeper := func(advises bool) *session.Keeper {
 		return session.New(session.Engine{
-			SetMode: setMode,
+			SetMode:  setMode,
+			SetModel: setModel,
+			Starting: h.startingLine,
 			Open: func(ctx context.Context, conversation string, c session.Choice, mode string, from session.Resume, say func(string)) (any, error) {
 				choice := EngineChoice{
 					Engine: c.Engine, Account: c.Account, Model: c.Model, Effort: c.Effort, FileChanges: FileChanges(c.FileChanges),
