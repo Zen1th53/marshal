@@ -23,6 +23,7 @@ const (
 	Todo    // Todos is the engine's own list of what there is to do, always the whole one
 	Retry   // the engine tries again by itself; Text says why
 	Quiet   // the command ID runs and has printed nothing for some time; Took says for how long
+	Waits   // nothing comes at the moment; Text says what is waited for. See waiting.go
 )
 
 // Event is one step of an answer. The last one is Finished or Failed.
@@ -107,8 +108,12 @@ type turn struct {
 	order []*tool
 
 	plans []written // those that wait for a yes, see approval.go
-	rest  string    // the engine's words since the first of them
+	rest  string    // the last words of the engine since then, while their sentence is not whole
+	gap   string    // the space after the sentence before them
 	idle  bool      // the engine has ended its turn, and Marshal asks about them
+
+	steps  int    // how many events were told that show the engine at work
+	awaits string // what is waited for, as it was told, until the next of them
 }
 
 // Send gives the engine a message. tell gets every event of the answer in order,
@@ -116,7 +121,8 @@ type turn struct {
 // It must return at once and not call the session. The end of ctx stops the
 // answer.
 func (s *Session) Send(ctx context.Context, text string, files []File, tell func(Event)) {
-	t := &turn{tell: tell, began: time.Now(), tools: map[string]*tool{}}
+	t := &turn{began: time.Now(), tools: map[string]*tool{}}
+	t.tell = s.counted(t, tell)
 	s.mu.Lock()
 	can := s.can
 	s.mu.Unlock()
@@ -146,6 +152,7 @@ func (s *Session) Send(ctx context.Context, text string, files []File, tell func
 func (s *Session) deliver(t *turn, prompt []any) {
 	written := make(chan struct{})
 	t.written = written
+	s.await(t) // before anything that the engine can say
 	go func() {
 		// Without the user's ctx: a message cannot be taken back half written.
 		err := s.client.Start(context.Background(), "session/prompt", map[string]any{"sessionId": s.id, "prompt": prompt},
@@ -199,6 +206,7 @@ func (s *Session) stop(t *turn) {
 	}
 	written := t.written
 	s.withdraw(func(*ask) bool { return true }) // the protocol wants them answered
+	t.awaiting("Stopping " + s.kind.title + "…")
 	s.mu.Unlock()
 	go func() {
 		limit := time.NewTimer(stopLimit)
@@ -507,15 +515,16 @@ func (s *Session) update(raw json.RawMessage) {
 
 // say adds a piece to the answer. Two messages of the engine are two paragraphs.
 func (s *Session) say(t *turn, message, text string) {
-	if len(t.plans) > 0 { // some of it can be needless, see release
-		if t.rest != "" && message != t.message {
-			text = "\n\n" + text
+	if len(t.plans) > 0 { // some of it can be needless, see sentences
+		if message != t.message {
+			s.release(t)
+			t.apart = true
 		}
 		t.message = message
-		t.rest += text
 		if strings.TrimSpace(text) != "" {
 			t.refused = false
 		}
+		s.sentences(t, text)
 		return
 	}
 	if message != t.message {

@@ -80,6 +80,10 @@ func TestPrepare(t *testing.T) {
 	if ready(a.Version).Release(); len(said) != 0 {
 		t.Errorf("said %q about an adapter that is there", said)
 	}
+	if node = "18.1.0"; k.node == "" { // it was good, so it is not asked at every opening
+		t.Error("the Node.js that was found is not kept")
+	}
+	ready(a.Version).Release()
 	k.Worked("codex", a.Version)
 	if len(k.installed(a)) != 2 {
 		t.Error("a version in use was deleted")
