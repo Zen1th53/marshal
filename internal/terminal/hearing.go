@@ -17,6 +17,9 @@ import (
 // is done more seldom, for what another Marshal changes in the same project.
 const changesEvery, seldom = 3 * time.Second, 5
 
+// versionEvery is how often a newer Marshal is asked for.
+const versionEvery = time.Hour
+
 func (w *window) followChanges(each time.Duration) {
 	w.stream(func(ctx context.Context) {
 		var changed <-chan struct{}
@@ -50,6 +53,14 @@ func (w *window) lookAround() {
 	}
 	w.askResults()
 	w.readAgain()
+	if w.crash != nil { // it can be answered in another window
+		w.askCrashed()
+	}
+	// An offered version can be installed there. While none is, a failure to find out is not
+	// remembered by anybody, so it is not asked for at every change.
+	if w.newer != "" || w.now().Sub(w.versionAt) >= versionEvery {
+		w.askVersion()
+	}
 }
 
 // readAgain reads what the open page shows once more. Nothing of it is said: neither that
@@ -131,10 +142,14 @@ func (r Run) word() string {
 	switch {
 	case r.State == RunRunning && r.Asks:
 		return "not started, it waits for your yes"
+	case r.State == RunRunning && r.Paused:
+		return "paused"
 	case r.GoneOn:
 		return "earlier version"
 	case r.takenUp:
 		return "being gone on with"
+	case r.Reviewing && r.State != RunRunning:
+		return "being reviewed"
 	case r.met():
 		return "met a limit"
 	case r.earlierTry():

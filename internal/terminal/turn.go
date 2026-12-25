@@ -553,6 +553,9 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given, words strin
 	}
 	card.Rev++
 	w.moved = w.now()
+	if k.job != nil { // with its answer it goes on; askJobs says so if it does not
+		k.job.standing = ""
+	}
 	choice := slices.IndexFunc(q.choices, func(c QuestionChoice) bool { return c.ID == given })
 	if choice < 0 {
 		return

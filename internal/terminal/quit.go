@@ -19,7 +19,7 @@ func (w *window) quit() {
 	switch {
 	case w.quitting != nil && w.page == w.quitting:
 		return // it is asked already, and its buttons answer
-	case w.needs.WorkGoesOn || w.cols < 30 || w.rows < 10: // the question would not fit
+	case w.cols < 30 || w.rows < 10: // the question would not fit
 		w.leaving = true
 		return
 	case w.needs.Work.Runs == nil:
@@ -113,7 +113,20 @@ func (w *window) quitWith(workers int, known bool) {
 		if !known {
 			rows = append(rows, words("It could not be found out in time whether workers are at work.", screen.Normal, 0, width)...)
 		}
-		rows = append(rows, words("Quit ends all of it.", screen.Quiet, 0, width)...)
-		return append(rows, gap(), push("Stay", w.closePage), push("Stop everything and quit", func() { w.leaving = true }))
+		all := func() { w.leaving, w.ends = true, true }
+		if !w.needs.WorkGoesOn {
+			rows = append(rows, words("Quit ends all of it.", screen.Quiet, 0, width)...)
+			return append(rows, gap(), push("Stay", w.closePage), push("Stop everything and quit", all))
+		}
+		label := "Close this window"
+		if !known || workers+replies > 0 {
+			label += ", the work goes on"
+			rows = append(rows, words("The work goes on when you close this window. It is here again when you open Marshal in this folder.", screen.Quiet, 0, width)...)
+		}
+		rows = append(rows, gap(), push("Stay", w.closePage), push(label, func() { w.leaving = true }))
+		if w.needs.End != nil {
+			rows = append(rows, push("Stop everything and quit", all))
+		}
+		return rows
 	}})
 }

@@ -51,14 +51,18 @@ func (w *window) askJobs() {
 		all := w.needs.Work.Jobs()
 		return func() {
 			w.asking = false
+			before := w.calls()
 			for _, j := range all {
 				k := w.withID(j.ID)
 				if k == nil {
 					w.join(j)
 				} else if k.turn != nil && !k.turn.stopped {
 					w.answeredElsewhere(k, open[k], j.Asks)
-					k.job.asks = j.Asks
+					k.job.asks, k.job.standing, k.job.paused = j.Asks, j.Waits, j.Paused
 				}
+			}
+			if w.calls() != before {
+				w.moved = w.now()
 			}
 		}
 	})
@@ -202,7 +206,7 @@ func (w *window) join(j WorkJob) {
 }
 
 func foundJob(j WorkJob) job {
-	out := job{id: j.ID, what: j.What, run: j.Run, told: true, found: true, asks: j.Asks, with: j.With, permission: j.Mode.ID}
+	out := job{id: j.ID, what: j.What, run: j.Run, told: true, found: true, asks: j.Asks, standing: j.Waits, paused: j.Paused, with: j.With, permission: j.Mode.ID}
 	name := map[string]string{"plan": "Plan", "build": "Build", "review": "Review", "design": "Design", "check": "Tests"}[j.What]
 	if name == "" {
 		name = "Work"

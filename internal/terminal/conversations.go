@@ -64,7 +64,9 @@ func (w *window) openAbout(c Conversation) {
 		}
 		do("It could not be deleted.", "It is deleted.", func(ctx context.Context) error { return n.DeleteConversation(ctx, c.ID) }, func() {
 			if c.ID == w.main.conversation {
-				w.leaveBox()
+				if done := w.notice; w.leaveBox() {
+					w.notice = done + " " + isAside
+				}
 				w.show("", nil)
 			}
 			w.askLast()

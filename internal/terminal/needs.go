@@ -64,9 +64,14 @@ type Needs struct {
 	// PutAway tells that the user has put away the sentence with that ID here, so that the
 	// other windows can take it away too. It may be nil.
 	PutAway func(ctx context.Context, id string)
-	// WorkGoesOn says that replies and workers go on after this window was left.
-	// Else a click on Quit asks first when something is at work.
+	// WorkGoesOn says that replies and workers go on after this window was left. What it
+	// began then ends its contexts with the cause ErrLeft, which must not stop anything, and
+	// Quit has two ways: to close this window only, or to end everything. Without it, all that
+	// the window began stops with it.
 	WorkGoesOn bool
+	// End ends Marshal itself, with all its work, because the user wants it: with WorkGoesOn
+	// it is called when the window has closed. Without it Quit has only the first way.
+	End func()
 
 	// Conversations lists the newest first; find is "" for all of them.
 	Conversations func(ctx context.Context, find string) ([]Conversation, error)
@@ -737,6 +742,15 @@ type Work struct {
 	// Tell writes to a worker that is at work. Words that the user gives with a no to one of
 	// its questions go this way too, right after AnswerJob.
 	Tell func(ctx context.Context, run, words string) error
+	// Pause holds a worker without ending it, and Resume lets it go on. PauseAll and
+	// ResumeAll do so with all of them and say how many there were.
+	Pause, Resume       func(run string) error
+	PauseAll, ResumeAll func() int
+	// Reopen goes on with these words in the own session of a run with Reopens, with the same
+	// engine. The session stays open: after each answer the worker waits for the words of
+	// Tell, until LetFinish. Both or neither.
+	Reopen    func(ctx context.Context, run, words string) <-chan Event
+	LetFinish func(run string) error
 	// Replan changes the tasks after what the user says about them.
 	Replan     func(ctx context.Context, words string, c Choice) <-chan Event
 	RemoveTask func(id string) error
@@ -751,6 +765,9 @@ type Work struct {
 	Sources       func(ctx context.Context) ([]Source, error)
 	Changes       func(ctx context.Context, source string) (Diff, error)
 	ReviewChanges func(ctx context.Context, source string, c Choice) <-chan Event
+	// OwnReviews are the reviews that ReviewChanges has made, also before this start, the
+	// newest first.
+	OwnReviews func() ([]OwnReview, error)
 
 	// Jobs is all that is at work now, also what was ordered in the chat or in another
 	// window. The window follows each one with Watch by its ID, and shows and answers its
@@ -826,6 +843,16 @@ type WorkJob struct {
 	// With is who does it, as it was ordered; empty for "check" and when it is not known.
 	With Choice
 	Mode Permission // the permission mode its engine has now; empty: not known
+	// Waits says why nobody works at it now, such as that it waits for the first yes or for a
+	// free place; "" while somebody does. Then it is not counted as at work.
+	Waits  string
+	Paused bool // the user has paused it
+}
+
+// OwnReview is a review of changes that no worker made. ID and Name are those of the Source.
+type OwnReview struct {
+	ID, Name string
+	Review   Review
 }
 
 // Goal is what the tasks are for.
@@ -931,9 +958,13 @@ type Run struct {
 	// a worker had brought the two together.
 	Dropped []Dropped
 	// InTheWay are the user's own files in no commit that keep this work from being merged.
-	InTheWay []string
-	Asks     bool   // with RunRunning: the user has not said yes to its start, so nothing is done yet
-	Warning  string // one sentence, such as that it has said nothing for long
+	InTheWay  []string
+	Asks      bool   // with RunRunning: the user has not said yes to its start, so nothing is done yet
+	Paused    bool   // with RunRunning: the user has paused it
+	Open      bool   // with RunRunning: its session stays open for more words, see Work.Reopen
+	Reviewing bool   // a review of it runs now
+	Reopens   bool   // it has ended, and its own session can be opened again
+	Warning   string // one sentence, such as that it has said nothing for long
 
 	Mode      Permission // the permission mode its engine has, or had last; empty: not known
 	ReviewWhy string     // why the last review did not come to its end, or ""
@@ -1226,7 +1257,8 @@ func (n Needs) check() error {
 	if q := n.Queue; q.Add != nil && (q.List == nil || q.Change == nil || q.Move == nil || q.Remove == nil || q.SendNow == nil) {
 		return errors.New("the terminal window is connected with a part of the waiting messages only")
 	}
-	if (n.SendAgain == nil) != (n.Leave == nil) || (n.Work.Arranged == nil) != (n.Work.Arrange == nil) {
+	if (n.SendAgain == nil) != (n.Leave == nil) || (n.Work.Arranged == nil) != (n.Work.Arrange == nil) ||
+		(n.Work.Reopen == nil) != (n.Work.LetFinish == nil) {
 		return errors.New("the terminal window is connected with one half of what belongs together")
 	}
 	return nil

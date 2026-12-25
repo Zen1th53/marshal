@@ -268,6 +268,7 @@ func (w *window) crashNote(q CrashQuestion) *note {
 	for _, c := range q.Choices {
 		n.button(c.Label, func() {
 			w.crash = nil
+			w.crashes++ // what was asked before this click does not count any more
 			if w.needs.Install.AnswerCrash == nil {
 				return
 			}
@@ -275,6 +276,7 @@ func (w *window) crashNote(q CrashQuestion) *note {
 				o := w.needs.Install.AnswerCrash(w.ctx, q.ID, c.ID)
 				return func() {
 					w.notice = o.Sentence
+					w.looking = false
 					w.askCrashed()
 				}
 			})
@@ -289,19 +291,26 @@ func (w *window) crashNote(q CrashQuestion) *note {
 
 // askCrashed asks in the background whether an earlier run has crashed.
 func (w *window) askCrashed() {
-	if w.needs.Install.Crashed == nil {
+	if w.needs.Install.Crashed == nil || w.looking {
 		return
 	}
+	w.looking = true
+	w.crashes++
+	ask := w.crashes
 	w.later(func() func() {
 		q, o := w.needs.Install.Crashed(w.ctx)
 		return func() {
 			if o != nil {
 				w.notice = o.Sentence
 			}
-			w.crash = q
-			if q != nil {
-				w.moved = w.now()
+			if ask != w.crashes {
+				return
 			}
+			w.looking = false
+			if (q == nil) != (w.crash == nil) || q != nil && q.ID != w.crash.ID {
+				w.moved = w.now() // another card is there now, or none
+			}
+			w.crash = q
 		}
 	})
 }
