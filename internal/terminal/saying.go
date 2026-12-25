@@ -81,6 +81,9 @@ func (w *window) saidNote(all []Said) *note {
 	n.button("All right", func() {
 		if w.notices = w.notices[1:]; s.ID != "" {
 			w.putAway[s.ID] = true
+			if w.needs.PutAway != nil {
+				w.later(func() func() { w.needs.PutAway(w.ctx, s.ID); return func() {} })
+			}
 		}
 	})
 	return n

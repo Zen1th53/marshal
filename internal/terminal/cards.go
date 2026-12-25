@@ -10,8 +10,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
-// The card under the conversation is a question of Marshal itself: about a crash,
-// about what is missing for the first use, or about a memory. There is one at a
+// The card under the conversation is a question of a worker, or one of Marshal itself: about
+// a crash, about what is missing for the first use, or about a memory. There is one at a
 // time, and the next one comes in its place.
 
 // note is the card with what its buttons do.
@@ -40,6 +40,9 @@ func (w *window) pressOnCard(i int) {
 }
 
 func (w *window) note() *note {
+	if n := w.askerNote(); n != nil { // work stands still until it is answered
+		return n
+	}
 	if w.at != w.main || w.main.turn != nil || w.busy {
 		return nil
 	}

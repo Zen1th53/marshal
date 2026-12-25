@@ -532,7 +532,7 @@ func (w *window) actOn(id string) {
 	case pressJob:
 		w.pressOnJob(i)
 	case showWhole:
-		if e := w.at.entry(i); e != nil {
+		if e := w.holder(i).entry(i); e != nil {
 			e.Whole = !e.Whole
 			e.Rev++
 			w.moved = w.now()
@@ -551,8 +551,8 @@ func (w *window) actOn(id string) {
 		}
 		m := w.engines[i].Models[j]
 		c := Choice{EngineID: w.engines[i].ID, ModelID: m.ID}
-		if m.effort(w.choice.Effort).ID != "" || c.EngineID == w.choice.EngineID && c.ModelID == w.choice.ModelID {
-			c.Effort = w.choice.Effort
+		if effort := w.chosenEffort(); m.effort(effort).ID != "" || c.EngineID == w.choice.EngineID && c.ModelID == w.choice.ModelID {
+			c.Effort = effort
 		}
 		w.choose(c)
 	case chooseEffort:
@@ -595,7 +595,7 @@ func (w *window) choose(c Choice) {
 		}
 		return func() {
 			engine := w.present().EngineID
-			w.choice = c
+			w.choice, w.held = c, Choice{}
 			if w.needs.Two.Choose != nil {
 				w.pairs++
 				defer w.tellPair() // with the mode that is decided here
@@ -657,10 +657,7 @@ func (w *window) present() Choice {
 	if c.EngineID == "" && len(w.engines) > 0 {
 		c.EngineID = w.engines[0].ID
 	}
-	e := w.engine(c.EngineID)
-	c.ModelID = cmp.Or(c.ModelID, e.Usual)
-	c.Effort = cmp.Or(c.Effort, e.model(c.ModelID).UsualEffort)
-	return c
+	return w.whole(c)
 }
 
 // chosen is the present engine, model and effort, empty when they are not known.

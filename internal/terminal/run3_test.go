@@ -220,7 +220,7 @@ func TestSettingsChangedElsewhere(t *testing.T) {
 	slow := make(chan struct{})
 	change("auto", slow)
 	asked(3)
-	s.allowed(s.say(w, "first"), "", "", "")
+	s.allowed(s.say(w, "first"), "", "one", "")
 	w.stream <- Event{Kind: TextPiece, Conversation: "c9", Text: "Hm."}
 	s.sees("Hm.")
 	close(slow)

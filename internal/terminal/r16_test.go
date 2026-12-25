@@ -72,7 +72,7 @@ func TestModelsAreChosenWhileOthersCome(t *testing.T) {
 	}
 	s.tap("[ Close ]")
 	s.gone("[ Close ]")
-	s.sent(s.say(w, "go"), "", "one", "large", "")
+	s.sent(s.say(w, "go"), "", "one", "large", "h") // as the window shows it
 	s.ends(w, Event{Kind: Finished})
 }
 

@@ -72,7 +72,7 @@ func TestPermissions(t *testing.T) {
 	w, needs := permitted()
 	s := sit(t, needs)
 	s.sees("Engine One Large Thorough · Manual")
-	s.allowed(s.say(w, "first"), "", "", "") // nobody chose anything
+	s.allowed(s.say(w, "first"), "", "one", "") // nobody chose a mode
 	s.ends(w, Event{Kind: Finished, Conversation: "c9"})
 
 	s.pick("Plans, changes nothing", "● Plan Mode") // also the words can be clicked
@@ -132,7 +132,7 @@ func TestPermissionOfOpened(t *testing.T) {
 	s.pass(time.Second)
 	s.click("[ New conversation ]")
 	s.sees("Engine One Large Thorough · Manual")
-	s.allowed(s.say(w, "new"), "", "", "")
+	s.allowed(s.say(w, "new"), "", "one", "")
 	s.ends(w, Event{Kind: Finished})
 }
 

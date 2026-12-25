@@ -103,6 +103,61 @@ func (w *window) waits(k *talk) bool {
 		slices.ContainsFunc(k.openCards(), func(q questionOnCard) bool { return q.id == k.job.asks })
 }
 
+// asker is the work that waits for the user, with its question, while the conversation is on
+// the screen: then the question can be answered there too.
+func (w *window) asker() (*talk, *screen.Entry) {
+	if w.at != w.main || w.busy || w.needs.Work.AnswerJob == nil || w.main.turn != nil && w.main.asking() != nil {
+		return nil, nil
+	}
+	for _, k := range w.jobs {
+		if k.turn == nil || k.turn.stopped || !w.waits(k) {
+			continue
+		}
+		for _, q := range k.openCards() {
+			if !k.job.found || q.id == k.job.asks {
+				return k, k.entry(q.entry)
+			}
+		}
+	}
+	return nil, nil
+}
+
+// askerNote is that question as a card of the conversation. Its buttons name the question
+// itself, so a click never answers another one that has come in its place.
+func (w *window) askerNote() *note {
+	k, card := w.asker()
+	if card == nil {
+		return nil
+	}
+	n := &note{entry: *card}
+	n.entry.Title = k.job.title
+	return n
+}
+
+// seeAsker holds clicks back for a moment when another card has come, or none.
+func (w *window) seeAsker() {
+	key := 0
+	if _, card := w.asker(); card != nil {
+		key = card.Key
+	}
+	if key != w.asked {
+		w.asked, w.moved = key, w.now()
+	}
+}
+
+// holder is the talk with that entry: the one on the screen, or the work whose question
+// stands there as a card.
+func (w *window) holder(key int) *talk {
+	if w.at.entry(key) == nil {
+		for _, k := range w.jobs {
+			if k.entry(key) != nil {
+				return k
+			}
+		}
+	}
+	return w.at
+}
+
 // join follows a job that was begun elsewhere. One of this window has no ID before its
 // first event, so as long as there is such a one nothing new is taken for a stranger.
 func (w *window) join(j WorkJob) {

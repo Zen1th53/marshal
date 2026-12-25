@@ -258,6 +258,8 @@ func (w *window) letLeadAct(key int) {
 func (w *window) withSecond(m Message) Message {
 	if m.Second = w.second; !w.paired() {
 		m.To, m.AdviceOfSecond = Both, false
+	} else {
+		m.Second = w.whole(w.second)
 	}
 	return m
 }
@@ -358,7 +360,9 @@ func (w *window) tellPair() {
 		return
 	}
 	lead, second := w.shown(), w.second
-	if !w.paired() { // a mode that nobody chose here is not named: it stays as it is
+	if w.paired() {
+		second = w.whole(second)
+	} else { // a mode that nobody chose here is not named: it stays as it is
 		lead.Permission = w.permissionID()
 	}
 	w.telling = append(w.telling, func() error { return w.needs.Two.Choose(w.ctx, id, lead, second) })
