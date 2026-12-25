@@ -110,6 +110,23 @@ func (h *Head) ModelsOf(ctx context.Context, engine, account string) (Models, *F
 	return offered(engine, list), nil
 }
 
+// Known is what is known of the models of one account at this moment: the list that was read
+// last or, while Read is false, the names as in Engine.Soon, which tells only of the usual
+// account. It starts nothing and never waits for an engine. account is as for ModelsOf.
+func (h *Head) Known(engine, account string) Models {
+	who, _, err := h.whose(engine, account)
+	if err != nil {
+		return Models{}
+	}
+	book := h.lists()
+	if last := book.Last(who.String()); last.Read {
+		return offered(engine, last)
+	}
+	soon := offered(engine, book.Soon(who.String()))
+	soon.Read = false
+	return soon
+}
+
 func offered(engine string, list models.List) Models {
 	out := Models{Usual: list.Current, Read: list.Read}
 	for _, m := range list.Models {
