@@ -61,6 +61,7 @@ type window struct {
 	listingFrom time.Time // since when
 	lists       int       // how often they were asked for at all
 	listed      int       // which of these is shown
+	complete    bool      // a whole list has come
 	lastKey     int
 	busy        bool // the conversation or the engine is being changed
 

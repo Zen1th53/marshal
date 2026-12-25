@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -157,44 +156,10 @@ func (w *window) loadEngines() {
 		p.waiting = true
 	}
 	w.lists++
-	list := w.lists
 	if w.listing++; w.listing == 1 {
 		w.listingFrom = w.now()
 	}
-	w.later(func() func() {
-		engines, choice, err := w.needs.Engines(w.ctx)
-		return func() {
-			if w.listing--; w.listing == 0 { // what a reply still waits for says so again
-				w.progressed("")
-			}
-			if p != nil {
-				p.waiting = false
-			}
-			if err == nil && list < w.listed {
-				return // a newer list was faster
-			}
-			if err == nil {
-				if p != nil {
-					p.failed = ""
-				}
-				w.listed = list
-				if w.page != nil && (w.page.ofEngines() || w.page.kind == menuPage) && !reflect.DeepEqual(engines, w.engines) {
-					w.moved = w.now() // a click must not press what has just come there
-				}
-				w.engines = engines
-				if w.picks == 0 && w.main.conversation == "" { // else what is on the screen stays
-					w.choice = choice
-				}
-				w.rename()
-				w.beginsIn()
-				if p != nil {
-					p.show = p.marked(w)
-				}
-			} else if p != nil {
-				p.failed = "The engines could not be listed."
-			}
-		}
-	})
+	w.askEngines(w.lists, p, 0)
 }
 
 // ofEngines reports whether the page shows what the list of engines says.
@@ -586,7 +551,7 @@ func (w *window) actOn(id string) {
 		}
 		m := w.engines[i].Models[j]
 		c := Choice{EngineID: w.engines[i].ID, ModelID: m.ID}
-		if m.effort(w.choice.Effort).ID != "" {
+		if m.effort(w.choice.Effort).ID != "" || c.EngineID == w.choice.EngineID && c.ModelID == w.choice.ModelID {
 			c.Effort = w.choice.Effort
 		}
 		w.choose(c)
@@ -755,6 +720,10 @@ func (m Model) effort(id string) Effort {
 
 func (w *window) engineName() string {
 	e, m, effort := w.chosen()
+	if w.choice.EngineID != "" && (e.ID == "" || m.ID == "" && w.choice.ModelID != "") {
+		n := w.nameParts(w.present()) // the list does not say it yet, but the choice does
+		return inWords(n.Engine, n.Model, effort.Name)
+	}
 	if len(w.engines) == 0 && w.listing > 0 {
 		return "Looking for the engines"
 	}
@@ -954,6 +923,11 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 			for i, effort := range model.efforts() {
 				row(numbered(chooseEffort, i), effort.Name, "")
 				v.Rows[len(v.Rows)-1].Mark = effort == present
+			}
+		} else if engine.Coming && model.ID != "" {
+			v.Rows = append(v.Rows, screen.Row{Words: true}, screen.Row{Button: screen.Button{Label: "Effort"}, Head: true})
+			for _, r := range words("What this model offers is still being asked for.", screen.Quiet, 2, screen.PageText(w.cols, false, w.placed())) {
+				v.Rows = append(v.Rows, r.Row)
 			}
 		}
 		if !p.waiting || len(w.engines) > 0 { // else all of them would be missing

@@ -219,10 +219,12 @@ func (w *window) openSources() {
 		}
 		return rows
 	}})
-	w.load(p, "", func() (func(), error) {
+	get := func() (func(), error) {
 		got, err := w.needs.Work.Sources(w.ctx)
 		return func() { all, read = got, err == nil }, err
-	})
+	}
+	p.sheet.again = func() func() (func(), error) { return get } // files change without Marshal
+	w.load(p, "", get)
 }
 
 func (w *window) openSource(s Source) {
