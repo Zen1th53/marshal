@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/terminal"
 )
 
@@ -77,18 +78,25 @@ func (o oldProject) branch(name, file string) {
 		if args[0] == "add" {
 			o.write(filepath.Join(o.folder, file), file+"\n")
 		}
-		cmd := exec.Command(o.git, args...)
-		cmd.Dir = o.folder
-		if out, err := cmd.CombinedOutput(); err != nil {
-			o.t.Fatalf("git %v: %v %s", args, err, out)
-		}
+		o.run(args...)
 	}
 }
+
+func (o oldProject) run(args ...string) {
+	o.t.Helper()
+	cmd := exec.Command(o.git, args...)
+	cmd.Dir = o.folder
+	if out, err := cmd.CombinedOutput(); err != nil {
+		o.t.Fatalf("git %v: %v %s", args, err, out)
+	}
+}
+
+func openBase(o oldProject) (*sql.DB, error) { return sql.Open("sqlite", o.state("state.db")) }
 
 // base writes the old database, with one run.
 func (o oldProject) base(settings, run string) {
 	o.t.Helper()
-	db, err := sql.Open("sqlite", o.state("state.db"))
+	db, err := openBase(o)
 	if err != nil {
 		o.t.Fatal(err)
 	}
@@ -270,6 +278,11 @@ func TestProjectOfTheOldMarshalComesOver(t *testing.T) {
 	one := f.Places.Memory.Waiting[0]
 	p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
 	p.until("the memories are not told any more", func(f frame) bool { text, _ := f.notice("The memories"); return text == "" && len(f.Told) == 2 })
+	if lines, err := r.opened.LastLines(50); err != nil || slices.ContainsFunc(lines, func(l project.Line) bool {
+		return strings.Contains(l.Text, "Codex: Off") || strings.Contains(l.Text, "Make the hours")
+	}) {
+		t.Errorf("a report would tell it: %+v %v", lines, err)
+	}
 	r.close()
 
 	r = o.opened(state)
@@ -311,15 +324,16 @@ func TestOldAutoRunWhileTheOldMarshalRuns(t *testing.T) {
 		return (text != "") == held && (button == leads) != held
 	}
 	f := p.until("the old one is open", func(f frame) bool { return is(f, true) && len(f.Told) == 4 })
+	run := func(f frame) string { text, _ := f.notice("An Auto run of the older Marshal"); return text }
 	check(f, true)
 	if !slices.ContainsFunc(f.Notices, func(s string) bool { return strings.HasPrefix(s, "Auto is locked") }) {
 		t.Errorf("the mode is not told: %q", f.Notices)
 	}
 	end()
-	f = p.until("it has ended", func(f frame) bool { return is(f, false) && len(f.Notices) == 2 })
+	f = p.until("it has ended", func(f frame) bool { return is(f, false) && strings.Contains(run(f), "not continued here") })
 	check(f, false)
-	if !strings.Contains(f.Notices[1], "not continued here") || !strings.Contains(f.Notices[1], "marshal/RUN-1/prices") {
-		t.Errorf("not the run: %q", f.Notices)
+	if !strings.Contains(run(f), "marshal/RUN-1/prices") {
+		t.Errorf("not the run: %q", run(f))
 	}
 
 	end = o.opens() // as one that is started later
@@ -328,10 +342,57 @@ func TestOldAutoRunWhileTheOldMarshalRuns(t *testing.T) {
 		t.Errorf("it still leads to %q", button)
 	}
 	end()
-	p.until("it has ended again", func(f frame) bool { return is(f, false) })
+	f = p.until("it has ended again", func(f frame) bool { return is(f, false) })
+	if run(f) == "" {
+		t.Error("the run is not told any more")
+	}
 	if after := o.files(); !maps.Equal(after, before) {
 		t.Errorf("the old files are not as they were:\n%v\n%v", before, after)
 	}
+}
+
+// What the old Marshal merges and finishes while it is open again is not told any more, and
+// what is left still is.
+func TestOldMarshalMergesInBetween(t *testing.T) {
+	o := newOldProject(t)
+	for _, name := range []string{"a", "b", "c"} {
+		o.branch("marshal/RUN-1/"+name, name+".txt")
+	}
+	o.base(`{"work_mode":"auto"}`, `{"State":"reviewing","Settings":{"work_mode":"auto"},"Tasks":[{"Branch":"marshal/RUN-1/a"}]}`)
+	r := o.opened(t.TempDir())
+	defer r.close()
+	between := func(sql string, branches ...string) {
+		t.Helper()
+		for _, b := range branches {
+			o.run("merge", "-q", "--no-edit", b)
+		}
+		db, err := openBase(o)
+		if err == nil {
+			_, err = db.Exec(sql)
+			db.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.lookAgain()
+	}
+	p := visit(t, r)
+	leads := func(f frame) (string, string) { return f.notice("Make ") }
+	f := p.until("all three", func(f frame) bool { text, _ := leads(f); return strings.Count(text, "Make ") >= 3 })
+	if text, _ := f.notice("An Auto run of the older Marshal"); text == "" {
+		t.Fatalf("the run is not told: %+v", f.Told)
+	}
+	between("SELECT 1", "marshal/RUN-1/a", "marshal/RUN-1/b")
+	f = p.until("only one", func(f frame) bool { text, _ := leads(f); return strings.Count(text, "Make ") == 1 })
+	if text, button := leads(f); text != workIsLeft+"\nMake c.txt" || button != "Look at it tasks/branches" {
+		t.Errorf("not what is left: %q %q", text, button)
+	}
+	between(`UPDATE marshal_runs SET data_json = '{"State":"closed","Settings":{"work_mode":"auto"},"Tasks":[]}'`, "marshal/RUN-1/c")
+	p.until("nothing", func(f frame) bool {
+		text, _ := leads(f)
+		run, _ := f.notice("An Auto run of the older Marshal")
+		return text == "" && run == ""
+	})
 }
 
 // Nobody looks for updates before it is known whether the user had said no, and closing does

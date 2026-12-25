@@ -32,6 +32,10 @@ type earlier struct {
 	over chan struct{} // closed when all is read and the settings are taken over
 	left chan struct{} // closed when nobody listens any more whether an earlier Marshal runs
 
+	// Only readEarlier has these two.
+	runs    []notice  // what was said of its Auto runs that did not end
+	offered []offered // its work that a notice leads to
+
 	mu     sync.Mutex
 	all    []conversation.Summary
 	mapped sync.Once     // the map was looked for
@@ -82,13 +86,14 @@ func (r *root) readEarlier() {
 	if runs {
 		r.before.say(isOpenInOlder)
 	}
-	held, offered := r.settleEarlier(runs)
+	held := r.settleEarlier(runs)
 	r.takeEarlierSettings() // the last thing, because it can ask an engine
 	close(r.before.over)
 	for runs := range changes {
 		if runs {
 			r.before.say(isOpenInOlder)
-			for _, n := range offered { // its work is not to be taken in half done
+			for _, o := range r.before.offered { // its work is not to be taken in half done
+				n := o.notice()
 				n.leads = nowhere
 				r.before.say(n)
 			}
@@ -97,22 +102,79 @@ func (r *root) readEarlier() {
 		for _, n := range append(held, isOpenInOlder) {
 			r.before.say(notice{id: n.id})
 		}
-		var more []notice
-		held, more = r.settleEarlier(false)
-		for _, n := range offered { // the work branch offers each only once
-			r.before.say(n)
-		}
-		offered = append(offered, more...)
+		r.lookAgain() // the earlier one can have merged or delivered in between
+		held = r.settleEarlier(false)
 	}
+}
+
+// offered is work of an earlier Marshal that a notice leads to.
+type offered struct {
+	text string
+	work []work.EarlierWork
+}
+
+const workIsLeft = "This work of the older Marshal is not merged into your branch yet."
+
+func (o offered) notice() notice {
+	n := notice{id: earlierWork + "/" + o.work[0].Branch, text: o.text, leads: toBranches}
+	if len(o.work) == 1 {
+		n.branch = o.work[0].Branch
+	}
+	if len(o.work) > 1 || o.text == workIsLeft {
+		n.lines = convert(o.work, func(w work.EarlierWork) string { return w.Title })
+	}
+	return n
+}
+
+// lookAgain puts right what was said of the runs and the work before. The work branch tells of
+// each only once.
+func (r *root) lookAgain() {
+	unfinished := r.opened.Earlier().Unfinished
+	r.before.runs = slices.DeleteFunc(r.before.runs, func(n notice) bool {
+		if namesRun(n.text, unfinished) {
+			return false
+		}
+		r.before.say(notice{id: n.id})
+		return true
+	})
+	there, err := r.work.Branches(context.Background())
+	if err != nil {
+		return // it stays without a button
+	}
+	var still []offered
+	for _, o := range r.before.offered {
+		id, was := o.notice().id, len(o.work)
+		o.work = slices.DeleteFunc(o.work, func(w work.EarlierWork) bool {
+			return !slices.ContainsFunc(there, func(b work.Branch) bool { return b.Name == w.Branch })
+		})
+		if len(o.work) < was {
+			o.text = workIsLeft
+		}
+		if len(o.work) == 0 || o.notice().id != id {
+			r.before.say(notice{id: id})
+		}
+		if len(o.work) > 0 {
+			r.before.say(o.notice())
+			still = append(still, o)
+		}
+	}
+	r.before.offered = still
+}
+
+// namesRun says whether a sentence tells of one of these runs.
+func namesRun(sentence string, runs []project.EarlierRun) bool {
+	return slices.ContainsFunc(runs, func(x project.EarlierRun) bool {
+		return slices.ContainsFunc(x.Branches, func(b string) bool { return strings.Contains(sentence, b) })
+	})
 }
 
 // settleEarlier settles the mode, the work and the memories with their branches, and reads
 // the conversations. Each branch tells what it has taken only once. held is what is true only
-// while the earlier Marshal has the folder open, and offered what leads to its work.
-func (r *root) settleEarlier(runs bool) (held, offered []notice) {
+// while the earlier Marshal has the folder open.
+func (r *root) settleEarlier(runs bool) (held []notice) {
 	found := r.opened.Earlier()
 	if !found.Found {
-		return nil, nil
+		return nil
 	}
 	a := r.work.TakeEarlier(context.Background(), work.Earlier{
 		Mode: found.Mode, Held: runs,
@@ -124,24 +186,22 @@ func (r *root) settleEarlier(runs bool) (held, offered []notice) {
 	})
 	for _, sentence := range a.Notes {
 		r.noteHere("earlier", "Something of an older Marshal was found.", sentence) // it can name a task
-		if !runs || !strings.Contains(sentence, "has this folder open") {
-			r.before.tell(sentence)
-			continue
-		}
 		n := notice{id: sentence, text: sentence}
+		switch {
+		case runs && strings.Contains(sentence, "has this folder open"):
+			held = append(held, n)
+		case namesRun(sentence, found.Unfinished):
+			r.before.runs = append(r.before.runs, n)
+		default:
+			n.id = "" // it stays true
+		}
 		r.before.say(n)
-		held = append(held, n)
 	}
 	if len(a.Work) > 0 {
-		n := notice{id: earlierWork + "/" + a.Work[0].Branch, text: cmp.Or(a.WorkText, "The work of the unfinished Auto run can be looked at."), leads: toBranches}
-		if len(a.Work) == 1 {
-			n.branch = a.Work[0].Branch
-		} else {
-			n.lines = convert(a.Work, func(w work.EarlierWork) string { return w.Title })
-		}
-		r.noteHere("earlier", "Work of an older Marshal is not merged.", n.text)
-		r.before.say(n)
-		offered = append(offered, n)
+		o := offered{cmp.Or(a.WorkText, "The work of the unfinished Auto run can be looked at."), a.Work}
+		r.noteHere("earlier", "Work of an older Marshal is not merged.", o.text)
+		r.before.say(o.notice())
+		r.before.offered = append(r.before.offered, o)
 	}
 	known := r.opened.EarlierKnown()
 	taken, err := r.memory.TakeOlder(convert(known.Memories, func(m project.EarlierMemory) memory.Older { return memory.Older(m) }))
@@ -161,7 +221,7 @@ func (r *root) settleEarlier(runs bool) (held, offered []notice) {
 		return conversation.Summary{ID: earlierMark + c.ID, Title: c.Title, Last: c.Time}
 	})
 	r.before.mu.Unlock()
-	return held, offered
+	return held
 }
 
 // takeEarlierSettings takes over what the user chose in an earlier Marshal, once. It can
@@ -204,7 +264,7 @@ func (r *root) takeEarlierSettings() {
 		OpenWeb: user.OpenWeb, Appearance: user.Appearance, Start: settings.Start(start), More: more})
 	all := taken.Sentences() // also with an error: what was done is not told again
 	for _, sentence := range all {
-		r.note("earlier", sentence)
+		r.noteHere("earlier", "The settings of the earlier Marshal were looked at.", sentence) // the values stay out of a report
 	}
 	if len(all) > 0 {
 		r.before.say(notice{id: earlierSettings, text: "This is what became of your settings of the earlier Marshal.", lines: all, leads: toSettings})

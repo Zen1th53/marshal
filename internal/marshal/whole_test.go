@@ -224,14 +224,14 @@ func TestEarlierConversationGoesOn(t *testing.T) {
 	defer func() { r.close() }()
 	p := visit(t, r)
 	f := p.until("the notices and the engines", func(f frame) bool {
-		return len(f.Notices) == 2 && f.Conversation.Facts.Model.Current == "opus"
+		return len(f.Notices) == 1 && len(f.Told) == 1 && f.Conversation.Facts.Model.Current == "opus"
 	})
-	notes := strings.Join(f.Notices, "\n")
+	notes := strings.Join(append(f.Notices, f.Told[0].Text), "\n")
 	if !strings.Contains(notes, "Manual") || !strings.Contains(notes, "marshal/run-1/a") {
 		t.Fatalf("not told: %q", notes)
 	}
 	says := r.needsOfTerminal(nil).Says(t.Context())
-	for range f.Notices {
+	for range 2 {
 		if other := next(t, says); !strings.Contains(notes, other.Text) || other.Text == "" {
 			t.Fatalf("not told in the terminal window: %+v", other)
 		}
