@@ -21,6 +21,10 @@ type began struct{ model, effort string }
 func (s *Session) SetModel(ctx context.Context, model, effort string) (Modes, error) {
 	ctx, cancel := context.WithTimeout(ctx, modelLimit)
 	defer cancel()
+	if s.changes(ctx) != nil {
+		return s.Modes(), &Problem{Text: s.changing()}
+	}
+	defer s.changed()
 	s.mu.Lock()
 	problem := ""
 	switch {
@@ -28,8 +32,6 @@ func (s *Session) SetModel(ctx context.Context, model, effort string) (Modes, er
 		problem = "This conversation with " + s.kind.title + " has ended."
 	case s.turn != nil:
 		problem = s.kind.title + " is still answering, so its model cannot be changed now."
-	case s.choosing:
-		problem = s.changing()
 	}
 	if problem != "" {
 		defer s.mu.Unlock()
@@ -60,6 +62,19 @@ func (s *Session) SetModel(ctx context.Context, model, effort string) (Modes, er
 	}
 	return s.told, known
 }
+
+// changes waits until no other change of the mode or the model runs, or for the end of ctx.
+// After it changed is called.
+func (s *Session) changes(ctx context.Context) error {
+	select {
+	case s.change <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *Session) changed() { <-s.change }
 
 func (s *Session) changing() string { return s.kind.title + " is still changing its model." }
 

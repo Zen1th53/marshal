@@ -20,7 +20,7 @@ func slowly(t *testing.T, many int) *Head {
 	for i := range many {
 		script += fmt.Sprintf("model: m%d | Model %d | | low, medium*\n", i, i)
 	}
-	script += "mode: ask | Ask first | | asks for everything\notherwise\n  wait: 1s\n  say: Well.\n"
+	script += "mode: ask | Ask first | | asks for everything\nmode: free | Free | | asks nothing\notherwise\n  wait: 1s\n  say: Well.\n"
 	if err := os.WriteFile(os.Getenv(playedVariable), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +140,52 @@ func TestListComesSecond(t *testing.T) {
 		// The session: its start and its model. Then the list: its start and one model.
 		if took := time.Since(began); took != 5*time.Second {
 			t.Errorf("both took %v", took)
+		}
+	})
+}
+
+// Changes that come quickly one after another are all done, in their order: a mode that is
+// chosen while the model is being changed stays, and the last model counts.
+func TestChangesInARow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := slowly(t, 4)
+		s := opened(t, h, Order{Mode: "ask"})
+		done := make(chan *Failure, 3)
+		model := func(id string) {
+			_, failed := h.SetModel(context.Background(), s, id, "")
+			done <- failed
+		}
+		go model("m1")
+		time.Sleep(300 * time.Millisecond)
+		go func() {
+			now, failed := h.SetMode(context.Background(), s, "free")
+			if now.Now != "free" {
+				t.Errorf("%+v", now)
+			}
+			done <- failed
+		}()
+		time.Sleep(300 * time.Millisecond)
+		go model("m2")
+		time.Sleep(time.Millisecond)
+		for range 3 {
+			if failed := <-done; failed != nil {
+				t.Error(failed.Text)
+			}
+		}
+		if now := h.Modes(s).Now; now != "free" {
+			t.Errorf("the mode is %q", now)
+		}
+		inTime(t, "after three changes", firstWord(t, h, s, "m2"))
+	})
+}
+
+// What was chosen for the first session is not told as usual.
+func TestSoonOfAChosenModel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := slowly(t, 3)
+		opened(t, h, Order{Model: "m2", Effort: "low"})
+		if soon := h.Engines()[3].Soon; len(soon.List) != 3 || soon.Usual != "" || soon.List[2].UsualEffort != "" || len(soon.List[2].Efforts) != 2 {
+			t.Errorf("%+v", soon)
 		}
 	})
 }

@@ -54,8 +54,8 @@ type Engine struct {
 	Models Models
 	// Soon are the models by name while Models is not read yet, from the first session on:
 	// the engine tells the names at once, but the efforts of a model only when it is set.
-	// So a model without Efforts may have some all the same. It is empty again when Models
-	// is read.
+	// So a model without Efforts may have some all the same. Usual and UsualEffort are ""
+	// where they are not known yet. It is empty again when Models is read.
 	Soon Models
 	// Modes are its permission modes: those that a session told last, and before that
 	// the ones that its adapter is known to have. Now is empty here.

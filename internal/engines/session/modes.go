@@ -60,7 +60,12 @@ func (s *Session) SetMode(ctx context.Context, mode string) (Modes, error) {
 	if s.order.Advises && mode != s.kind.reads {
 		return s.Modes(), &Problem{Text: s.kind.title + " only advises here, so it stays in the mode in which it only reads."}
 	}
-	if err := s.Choose(ctx, Mode, mode); err != nil {
+	err := s.changes(ctx)
+	if err == nil {
+		defer s.changed()
+		err = s.Choose(ctx, Mode, mode)
+	}
+	if err != nil {
 		var known *Problem
 		switch {
 		case errors.As(err, &known):

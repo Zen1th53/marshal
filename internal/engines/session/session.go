@@ -182,6 +182,7 @@ type Session struct {
 	proc   Process
 	client *wire.Client
 	over   chan struct{} // closed when the adapter says nothing more
+	change chan struct{} // full while SetMode or SetModel runs, so that one follows the other
 
 	mu       sync.Mutex
 	absent   []string // what is said about servers that are not there
@@ -244,7 +245,7 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 	if err != nil {
 		return nil, &Problem{Text: k.title + " could not be started.", Adapter: true}
 	}
-	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), news: make(chan struct{}, 1), asks: map[string]*ask{}}
+	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), change: make(chan struct{}, 1), news: make(chan struct{}, 1), asks: map[string]*ask{}}
 	s.client = wire.New(proc.Input(), func() { _ = proc.Stop() })
 	go s.listen()
 	limited, cancel := context.WithTimeout(ctx, openLimit)

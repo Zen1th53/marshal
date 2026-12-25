@@ -245,7 +245,7 @@ func (h *Head) try(ctx context.Context, who key, o session.Order, without string
 	if !o.Look {
 		h.reach.worked(o.Engine, launch.Version)
 		h.offers(who, o.Folder, talk.Modes())
-		h.told(who, talk)
+		h.told(who, o, talk)
 	}
 	release := sync.OnceFunc(launch.Release)
 	return &open{who: who, talk: talk, end: func() error {

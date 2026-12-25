@@ -65,10 +65,19 @@ func (h *Head) lists() *models.Book {
 	return h.book
 }
 
-// told keeps the models that a session told at its opening, for Engine.Soon.
-func (h *Head) told(who key, talk *session.Session) {
-	s := source{open: &open{talk: talk}}
-	h.lists().Tell(who.String(), models.Start(s))
+// told keeps the models that a session told at its opening, for Engine.Soon. What its order
+// or an earlier conversation brought with it is not what is usual.
+func (h *Head) told(who key, o session.Order, talk *session.Session) {
+	list := models.Start(source{open: &open{talk: talk}})
+	if o.Effort != "" || o.Resume != "" {
+		for i := range list.Models {
+			list.Models[i].Effort = ""
+		}
+	}
+	if o.Model != "" || o.Resume != "" {
+		list.Current = ""
+	}
+	h.lists().Tell(who.String(), list)
 }
 
 // SetModel changes the model and the effort of an open session between two messages, which
@@ -76,9 +85,10 @@ func (h *Head) told(who key, talk *session.Session) {
 // without them takes. Afterwards the session is as if it had been opened with them, in the
 // permission mode that it was in; a model can lack that one, so what holds is returned.
 //
-// After a failure the session can be set to anything: close it and open another one. While
-// a reply runs it fails and changes nothing. A message that is sent before it has returned
-// fails.
+// A change that comes while another one of the model or the mode runs follows after it. A
+// message that is sent before it has returned fails, so wait for it. It is not called while
+// a reply runs: then it fails and changes nothing. After any other failure the session can
+// be set to anything: close it and open another one.
 func (h *Head) SetModel(ctx context.Context, s Session, model, effort string) (Modes, *Failure) {
 	one := h.find(s)
 	if one == nil {
