@@ -265,6 +265,11 @@ func (w *window) askResults() {
 				return
 			}
 			w.resultsShown = ask
+			for _, r := range all { // first what worked: an older limit does not count then
+				if r.State == RunFinished || r.State == RunAccepted {
+					w.workedAt(r.Engine, r.Ended)
+				}
+			}
 			for _, r := range all {
 				if r.State == RunFailed || r.State == RunStopped {
 					w.meets(r.Limit, r.Ended)

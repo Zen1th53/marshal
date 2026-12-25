@@ -35,6 +35,7 @@ type talk struct {
 	signIns      map[int]SignInPlace // as well
 	turn         *turn               // nil while no reply is coming
 	trouble      bool                // the last reply failed
+	limited      bool                // with trouble: a used-up limit was all that was wrong
 	progress     string              // what is being done before the reply can begin
 	job          *job                // nil for the conversation
 	last         Message             // the last one that was sent here
@@ -174,7 +175,7 @@ func (w *window) begin(k *talk, t *turn, stream func() <-chan Event) {
 		t.since = w.now()
 	}
 	t.shown = w.now()
-	k.turn, k.trouble, w.moved = t, false, w.now() // Stop now stands in the place of Send
+	k.turn, k.trouble, k.limited, w.moved = t, false, false, w.now() // Stop now stands in the place of Send
 	go func() {
 		defer w.closeOnPanic()
 		defer close(t.closed)
@@ -432,6 +433,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			}
 		default:
 			w.fail(k, e.Text, e.Button, e.SignIn)
+			k.limited = e.Limited
 			if k.job != nil {
 				k.job.limited = e.Limit != nil
 				w.meets(e.Limit, w.now())
@@ -672,6 +674,7 @@ func (w *window) end(k *talk, t *turn) {
 		w.silent = nil
 		// What waits goes on when one of the two has answered.
 		good = good && t.ended && !t.unasked || b.turn.ended && !b.turn.halted && !b.trouble
+		k.limited = (k.limited || !k.trouble) && (b.limited || !b.trouble) // nothing else went wrong
 		k.trouble = !good && (k.trouble || b.trouble)
 		k.join(b)
 	}

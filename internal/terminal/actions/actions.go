@@ -53,6 +53,7 @@ type Now struct {
 	Functions bool // there are functions to use
 	Empty     bool // nothing was said yet
 	Trouble   bool // the last reply failed
+	Limited   bool // with Trouble: only because a limit is used up, so nothing is to be reported
 	Said      bool // something stands on the screen to find words in
 	Memory    bool // the memories can be shown
 	States    bool // it can be told how the engines and the computer stand
@@ -148,7 +149,7 @@ func Chips(now Now) []Entry {
 		return []Entry{Get(Conversations), Get(Engines), Get(Functions)}
 	case now.Empty:
 		return []Entry{Get(Conversations), Get(Engines)}
-	case now.Trouble && now.Report:
+	case now.Trouble && now.Report && !now.Limited:
 		return []Entry{Get(Engines), Get(New), Get(Report)}
 	case now.Trouble:
 		return []Entry{Get(Engines), Get(New)}

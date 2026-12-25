@@ -712,7 +712,7 @@ func (w *window) paint() {
 func (w *window) possible() actions.Now {
 	n := w.needs
 	return actions.Now{Running: w.stoppable(w.main), Bound: w.bound(), Web: w.web != "", Functions: n.Work.Functions != nil,
-		Empty: len(w.main.entries) == 0, Trouble: w.main.trouble, Said: len(w.at.entries) > 0,
+		Empty: len(w.main.entries) == 0, Trouble: w.main.trouble, Limited: w.main.limited, Said: len(w.at.entries) > 0,
 		Memory: n.Memory.Search != nil, States: n.EngineStates != nil || n.LimitList != nil || n.Computer != nil,
 		Permitted: len(w.engine(w.present().EngineID).Permissions) > 0, Activity: n.Journal != nil, Folder: n.Install.OpenFolder != nil,
 		Back:   n.CopyConversation != nil && w.main.conversation != "" && len(w.main.turns) > 0,

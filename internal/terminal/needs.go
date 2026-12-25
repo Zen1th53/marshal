@@ -424,6 +424,7 @@ type Event struct {
 	Button         *Button      // nil when no click helps
 	SignIn         *SignInPlace // with Failed: a sign-in helps there; nil when it does not
 	Limit          *UsedUp      // with Failed in the streams of Work: a used-up limit is the reason
+	Limited        bool         // with Failed of a conversation: a used-up limit is the reason, so there is nothing to report
 	Permission     string       // ID of the permission mode the engine is in now
 	Files          []File
 }

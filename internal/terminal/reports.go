@@ -105,7 +105,7 @@ func (w *window) openStates() {
 			}
 			if s.SignedOut && n.SignIn != nil {
 				r := push("Sign in to "+s.Name, func() {
-					w.openSignIn(s.Name, w.openStates, "Back to the engines", w.openStates, func() <-chan StepLine { return n.SignIn(w.ctx, s.ID) })
+					w.openSignIn(s.ID, s.Name, w.openStates, "Back to the engines", w.openStates, func() <-chan StepLine { return n.SignIn(w.ctx, s.ID) })
 				})
 				r.Indent = 2
 				rows = append(rows, r)
@@ -196,8 +196,8 @@ func span(d time.Duration) string {
 }
 
 // openSignIn signs in to an engine and shows what goes on. When it is over, the button
-// next does then.
-func (w *window) openSignIn(name string, back func(), next string, then func(), signIn func() <-chan StepLine) {
+// next does then. engine is its ID.
+func (w *window) openSignIn(engine, name string, back func(), next string, then func(), signIn func() <-chan StepLine) {
 	var lines []StepLine
 	over := false
 	p := w.openSheet(&sheet{title: strings.TrimSuffix("Sign in to "+name, " to "), wide: true, back: back, rows: func(width int) []row {
@@ -235,8 +235,13 @@ func (w *window) openSignIn(name string, back func(), next string, then func(), 
 			if !over {
 				lines, over = append(lines, StepLine{Line: "The sign-in broke off.", Failed: true}), true
 			}
-			if last := lines[len(lines)-1]; w.page != p {
+			last := lines[len(lines)-1]
+			if w.page != p {
 				w.notice = last.Line
+			}
+			if last.Done { // it can be another account now, with room of its own
+				w.works(engine)
+				w.askLimits()
 			}
 			w.loadEngines()
 			w.askFirstUse()

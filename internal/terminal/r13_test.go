@@ -101,6 +101,7 @@ func TestNoOldFiguresAtALimit(t *testing.T) {
 		"later":           func(w *window) { met(w); w.now = func() time.Time { return at.Add(time.Hour) } },
 		"it works again":  func(w *window) { met(w); w.works("one"); w.meets(used, at.Add(-time.Minute)) },
 		"one model only":  func(w *window) { w.meets(&UsedUp{Engine: "one", Until: used.Until, Model: true}, at) },
+		"a run since":     func(w *window) { met(w); w.workedAt("one", at.Add(time.Minute)) },
 		"nobody knows it": func(w *window) { w.meets(&UsedUp{Engine: "one"}, at) },
 	} {
 		if l := line(how); !strings.Contains(l, "58% left") || strings.Contains(l, "used up") {
@@ -121,10 +122,10 @@ func TestFirstScreenNamesWhatWasCutOff(t *testing.T) {
 		return []Conversation{{ID: "p", Title: "Pinned and old", Pinned: true, At: at.Add(-99 * time.Hour)}, {ID: "a", Title: "The harbour", At: at},
 			{ID: "b", Title: "The bridge", At: at.Add(-time.Hour)}, {ID: "c", Title: "The mill", At: at.Add(-2 * time.Hour)}}, nil
 	}
-	var settled kept[bool]
+	var settled, wentOn kept[bool]
 	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
 		lead, second := Past{Turn: "t", Text: "I began"}, Past{Turn: "t", BySecond: true, By: swift, Text: "My advice"}
-		lead.CutOff, second.CutOff = id == "a", id == "b" && !settled.get()
+		lead.CutOff, second.CutOff = id == "a" && !wentOn.get(), id == "b" && !settled.get()
 		return []Past{{FromUser: true, Turn: "t", Text: "Look at it"}, lead, second}, nil
 	}
 	news := make(chan News)
@@ -150,6 +151,14 @@ func TestFirstScreenNamesWhatWasCutOff(t *testing.T) {
 		t.Fatal(text)
 	}
 	s.show("FIRST")
+
+	wentOn.set(true)
+	news <- News{Conversation: "a", Kind: ReplyBegan}
+	s.loses("The reply in “The harbour”")
+	news <- News{Conversation: "a", Kind: ReplyEnded}
+	wentOn.set(false)
+	s.menu("New conversation")
+	s.sees("The reply in “The harbour”")
 
 	settled.set(true) // in the other window
 	news <- News{Conversation: "b", Kind: Settled}
@@ -316,5 +325,46 @@ func TestToldWhatWasCutOff(t *testing.T) {
 	s.sees("Build: Paint the door")
 	if got := built.get(); got != run.Task {
 		t.Fatal(got)
+	}
+}
+
+// Work that ended well after another met the limit tells that there is room again, also to
+// a window that is opened later.
+func TestOldLimitOfWorkHidesNoFigures(t *testing.T) {
+	_, needs := joined()
+	now := time.Now()
+	needs.Limits = func(context.Context) string { return "Engine One 5h limit 58% left" }
+	needs.Settings.Look = func(context.Context) <-chan Look {
+		looks := make(chan Look, 1)
+		looks <- Look{StatusLine: []string{"turn", "limits"}}
+		return looks
+	}
+	limited := Run{ID: "a", Engine: "one", Task: Task{Title: "Paint"}, State: RunFailed, Settled: true, Ended: now.Add(-2 * time.Hour), Limit: &UsedUp{Engine: "one", Until: now.Add(9 * time.Hour)}}
+	since := Run{ID: "b", Engine: "one", Task: Task{Title: "Dig"}, State: RunFinished, Empty: true, Branch: "b", Ended: now.Add(-time.Hour)}
+	for _, all := range [][]Run{{limited}, {limited, since}, {since, limited}} {
+		needs.Work.Runs = func() ([]Run, error) { return all, nil }
+		s := sit(t, needs)
+		if len(all) == 1 {
+			s.lastHas("Engine One limit used up until")
+		} else {
+			s.lastHas("58% left")
+		}
+	}
+}
+
+// A reply that a used-up limit ended is nothing to report; any other failure is.
+func TestLimitOfReplyIsNoProblem(t *testing.T) {
+	for _, limited := range []bool{true, false} {
+		w, needs := joined()
+		needs.Install.PrepareReport = func(string) (Report, error) { return Report{}, nil }
+		needs.Install.SendReport = func(context.Context, string) Outcome { return Outcome{} }
+		s := sit(t, needs)
+		s.say(w, "dig")
+		w.stream <- Event{Kind: Failed, Conversation: "c", Text: "It ended.", Limited: limited}
+		close(w.stream)
+		s.sees("[ New conversation ]")
+		if got := strings.Contains(s.glass.text(), "Report this"); got == limited {
+			t.Errorf("limited %v: %s", limited, s.glass.text())
+		}
 	}
 }

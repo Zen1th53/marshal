@@ -38,12 +38,18 @@ func (w *window) meets(l *UsedUp, at time.Time) {
 
 // works notes that an engine has answered to the end, so its limit has room again, as after
 // a change of the account.
-func (w *window) works(engine string) {
+func (w *window) works(engine string) { w.workedAt(engine, w.now()) }
+
+func (w *window) workedAt(engine string, at time.Time) {
 	if w.worked == nil {
 		w.worked = map[string]time.Time{}
 	}
-	w.worked[engine] = w.now()
-	delete(w.used, engine)
+	if at.After(w.worked[engine]) {
+		w.worked[engine] = at
+	}
+	if !w.used[engine].met.After(at) {
+		delete(w.used, engine)
+	}
 }
 
 // usedUp is a limit of an engine that is used up now.
