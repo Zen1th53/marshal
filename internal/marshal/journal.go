@@ -185,7 +185,11 @@ func endOfMap(ctx context.Context, finished, failed bool, why string) string {
 // chooseMemory carries out the click on a memory that waits, as the window saw it; without
 // a time as it is now.
 func (r *root) chooseMemory(id, choice string, seen time.Time) error {
-	return r.noteMemory(id, map[string]string{"keep": "kept", "drop": "dropped"}[choice], func() error { return r.memory.ChooseSeen(id, choice, seen) })
+	err := r.noteMemory(id, map[string]string{"keep": "kept", "drop": "dropped"}[choice], func() error { return r.memory.ChooseSeen(id, choice, seen) })
+	if err == nil { // the notice tells how many wait
+		r.before.say(notice{id: earlierMemories})
+	}
+	return err
 }
 
 func (r *root) forgetMemory(id, why string, seen time.Time) error {

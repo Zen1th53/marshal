@@ -74,7 +74,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	h.conversation.Connect(r.needsOfConversation())
 	r.followTurns()
 	r.beside.Go(r.followModes)
-	r.before.over = make(chan struct{})
+	r.before.over, r.before.left = make(chan struct{}), make(chan struct{})
 	go r.readEarlier()                        // it can take a while, and only the windows' notices wait for it
 	if is, _ := openElsewhere(r.opened); is { // before this window keeps its own port
 		r.other, _ = h.web.LinkOfRunning(r.life, r.needsOfWeb().Browsers)
@@ -103,8 +103,8 @@ func (r *root) close() {
 	}
 	r.beside.Wait()
 	r.engines.Stop()
-	if r.before.over != nil {
-		<-r.before.over // it writes into the project
+	if r.before.left != nil {
+		<-r.before.left // it writes into the project
 	}
 	if r.mapped != nil {
 		_ = r.mapped.Close()
@@ -323,6 +323,28 @@ func relay[A, B any](in <-chan A, one func(A) B) <-chan B {
 		defer close(out)
 		for a := range in {
 			out <- one(a)
+		}
+	}()
+	return out
+}
+
+// some is relayUntil for a reader who gets only what one says true for.
+func some[A, B any](ctx context.Context, in <-chan A, one func(A) (B, bool)) <-chan B {
+	out := make(chan B)
+	go func() {
+		defer close(out)
+		for a := range in {
+			b, is := one(a)
+			if !is {
+				continue
+			}
+			select {
+			case out <- b:
+			case <-ctx.Done():
+				for range in { // the sender ends with ctx as well
+				}
+				return
+			}
 		}
 	}()
 	return out

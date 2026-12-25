@@ -223,15 +223,17 @@ func TestEarlierConversationGoesOn(t *testing.T) {
 	r, engine := begin(t, folder, state)
 	defer func() { r.close() }()
 	p := visit(t, r)
-	f := p.until("the notices and the engines", func(f frame) bool { return len(f.Notices) == 3 && f.Conversation.Facts.Model.Current == "opus" })
+	f := p.until("the notices and the engines", func(f frame) bool {
+		return len(f.Notices) == 2 && f.Conversation.Facts.Model.Current == "opus"
+	})
 	notes := strings.Join(f.Notices, "\n")
 	if !strings.Contains(notes, "Manual") || !strings.Contains(notes, "marshal/run-1/a") {
 		t.Fatalf("not told: %q", notes)
 	}
-	told := r.needsOfTerminal(nil).Told(t.Context())
-	for _, sentence := range f.Notices {
-		if other := next(t, told); other != sentence {
-			t.Fatalf("not told in the terminal window: %q", other)
+	says := r.needsOfTerminal(nil).Says(t.Context())
+	for range f.Notices {
+		if other := next(t, says); !strings.Contains(notes, other.Text) || other.Text == "" {
+			t.Fatalf("not told in the terminal window: %+v", other)
 		}
 	}
 	list := p.conversation(f, "sessions", "")
@@ -272,7 +274,7 @@ func TestEarlierConversationGoesOn(t *testing.T) {
 	r.close()
 	r, _ = begin(t, folder, state)
 	<-r.before.over
-	if again := r.before.notes; len(again) != 0 {
+	if again := r.before.said(); again != "" {
 		t.Fatalf("told again: %q", again)
 	}
 	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), last.Conversation)

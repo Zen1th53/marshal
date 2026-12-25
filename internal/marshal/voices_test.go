@@ -569,7 +569,7 @@ func TestEndOfTwoReplies(t *testing.T) {
 	for e := range r.eachEnd(t.Context(), in, true) {
 		ends = append(ends, e.Kind)
 	}
-	if !slices.Equal(ends, []conversation.EventKind{conversation.Failed, conversation.Finished}) || next(t, told) != "Not saved." {
+	if !slices.Equal(ends, []conversation.EventKind{conversation.Failed, conversation.Finished}) || next(t, told).text != "Not saved." {
 		t.Fatalf("ended with %v", ends)
 	}
 }

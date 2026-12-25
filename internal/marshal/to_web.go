@@ -2,7 +2,6 @@ package marshal
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -125,16 +124,10 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		},
 		Open: func(id string) ([]web.Turn, error) {
 			turns, err := r.turns(id)
-			out := convert(turns, toWebTurn)
-			for i := range out { // the page tells its turns apart by their IDs
-				if out[i].ID == "" {
-					out[i].ID = beforeMark + strconv.Itoa(i)
-				}
-			}
-			return out, err
+			return convert(turns, toWebTurn), err
 		},
 		Find: func(text string) ([]web.Found, error) {
-			all, err := r.find(text)
+			all, err := r.find(r.life, text)
 			return convert(all, func(f conversation.Found) web.Found {
 				return web.Found{Conversation: f.Conversation, Title: f.Title, Excerpt: f.Excerpt,
 					Note: earlierNote(f.Conversation), ReadOnly: isEarlier(f.Conversation)}
@@ -161,7 +154,14 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			}
 			return p, nil
 		},
-		News: r.told,
+		News: func(ctx context.Context) <-chan string {
+			return some(ctx, r.told(ctx), func(n notice) (string, bool) { return n.text, n.id == "" })
+		},
+		Told: func(ctx context.Context) <-chan web.Notice {
+			return some(ctx, r.told(ctx), func(n notice) (web.Notice, bool) { // each needs an ID here
+				return web.Notice{ID: n.id, Text: n.text, Lines: n.lines, Place: toWebPlace[n.leads]}, n.id != ""
+			})
+		},
 		ModesMoved: func(ctx context.Context) <-chan web.ModeMoved {
 			out := make(chan web.ModeMoved)
 			go func() {
@@ -197,6 +197,8 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 	}
 	return needs
 }
+
+var toWebPlace = map[leads]web.NoticePlace{toSettings: web.ToSettings, toMemory: web.ToMemory, toBranches: web.ToBranches}
 
 func (r *root) toWebTalk(c project.EngineConversation) web.Talk {
 	out := web.Talk{ID: earlierMark + c.ID, Title: c.Title, Last: c.Time}

@@ -211,9 +211,14 @@ type frame struct {
 		Card   string
 		Tokens map[string]string
 	}
-	Top      struct{ Project string }
-	Marshal  struct{ Provider string }
-	Notices  []string
+	Top     struct{ Project string }
+	Marshal struct{ Provider string }
+	Notices []string
+	Told    []struct {
+		Number, Text string
+		Lines        []string
+		Look         *struct{ Button, Section, Detail string }
+	}
 	Activity []struct{ Kind, Text string }
 	Places   struct {
 		Settings struct {
@@ -272,9 +277,9 @@ type answer struct {
 	Status, Text, Session, Link string
 	Again                       any
 	Sessions                    []struct {
-		ID, Title, Note string
-		ReadOnly        bool
-		Pinned          bool
+		ID, Title, Note, Excerpt string
+		ReadOnly                 bool
+		Pinned                   bool
 	}
 }
 

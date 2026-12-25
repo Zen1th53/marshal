@@ -26,6 +26,11 @@ func (r *root) needsOfInstall() install.Needs {
 			return who.Name, who.Email
 		},
 		LookForUpdates: func() bool {
+			select { // else the first look comes before the "no" of an earlier Marshal is taken over
+			case <-r.before.over:
+			case <-r.life.Done(): // closing waits for the windows, and not for an engine's models
+				return false
+			}
 			now, _ := r.settings.Values()
 			return now.Updates
 		},

@@ -127,7 +127,11 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				return out
 			})
 		},
-		Told:         r.told,
+		Says: func(ctx context.Context) <-chan terminal.Said {
+			return relayUntil(ctx, r.told(ctx), func(n notice) terminal.Said { // a memory that waits has a card of its own there
+				return terminal.Said{ID: n.id, Text: n.text, More: strings.Join(n.lines, "\n"), Opens: toTerminalPlace[n.leads], Which: n.branch, Gone: n.text == ""}
+			})
+		},
 		Limits:       func(ctx context.Context) string { return limitWords(r.engines.Limits(ctx)) },
 		LimitList:    r.limitsOfTerminal,
 		EngineStates: r.engineStates,
@@ -164,8 +168,8 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			}
 			return ""
 		},
-		Conversations: func(_ context.Context, find string) ([]terminal.Conversation, error) {
-			return r.conversationsOfTerminal(find)
+		Conversations: func(ctx context.Context, find string) ([]terminal.Conversation, error) {
+			return r.conversationsOfTerminal(ctx, find)
 		},
 		OpenConversation: func(_ context.Context, id string) ([]terminal.Past, error) {
 			turns, err := r.turns(id)
@@ -252,7 +256,7 @@ func toTerminalFile(f conversation.File) terminal.File {
 
 // conversationsOfTerminal lists the conversations, or those in which a text
 // stands; one that was found in several places comes once.
-func (r *root) conversationsOfTerminal(find string) ([]terminal.Conversation, error) {
+func (r *root) conversationsOfTerminal(ctx context.Context, find string) ([]terminal.Conversation, error) {
 	row := func(id, title string, last time.Time) terminal.Conversation {
 		return terminal.Conversation{ID: id, Title: title, At: last, Note: earlierNote(id), ReadOnly: isEarlier(id)}
 	}
@@ -264,7 +268,7 @@ func (r *root) conversationsOfTerminal(find string) ([]terminal.Conversation, er
 			return one
 		}), err
 	}
-	found, err := r.find(find)
+	found, err := r.find(ctx, find)
 	var out []terminal.Conversation
 	seen := map[string]bool{}
 	for _, f := range found {
@@ -321,7 +325,8 @@ var (
 		conversation.TriesAgain:    terminal.Retry,
 		conversation.CommandQuiet:  terminal.Quiet,
 	}
-	toTerminalNews = map[conversation.NewsKind]terminal.NewsKind{
+	toTerminalPlace = map[leads]terminal.SaidPage{toSettings: terminal.SaidSettings, toBranches: terminal.SaidBranch}
+	toTerminalNews  = map[conversation.NewsKind]terminal.NewsKind{
 		conversation.NewsStarted:  terminal.ReplyBegan,
 		conversation.NewsAsked:    terminal.ReplyAsks,
 		conversation.NewsAnswered: terminal.ReplyGoesOn,

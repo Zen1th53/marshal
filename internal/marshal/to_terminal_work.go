@@ -149,7 +149,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			all, err := r.work.Leftovers(ctx)
 			return convert(all, func(l work.Leftover) terminal.Leftover {
 				return terminal.Leftover{ID: l.ID, Title: l.Title, State: toTerminalRunState[l.State], Ended: l.Ended, Folder: l.Folder, Size: l.Size,
-					Branch: l.Branch, Merged: l.Merged, Commits: l.Commits}
+					Branch: l.Branch, Merged: l.Merged, Commits: l.Commits, Older: l.Older}
 			}), err
 		},
 		RemoveLeftovers: func(ctx context.Context, ids []string, branches, lose bool) (terminal.Removed, error) {
@@ -159,6 +159,10 @@ func (r *root) workOfTerminal() terminal.Work {
 		Branches: func(ctx context.Context) ([]terminal.Branch, error) {
 			all, err := r.work.Branches(ctx)
 			return convert(all, func(b work.Branch) terminal.Branch { return terminal.Branch(b) }), err
+		},
+		BranchChanges: func(ctx context.Context, branch string) (terminal.Diff, error) {
+			d, err := r.work.BranchChanges(ctx, branch)
+			return toTerminalDiff(d), err
 		},
 		Bring: func(ctx context.Context, branch string) error {
 			_, err := r.work.Bring(ctx, branch)

@@ -457,7 +457,7 @@ func TestSecondStartFindsThePage(t *testing.T) {
 		t.Fatalf("no link to %s: %q", p.base, second.other)
 	}
 	visitLink(t, second.other).until("the page of the first one", func(f frame) bool { return f.Top.Project == filepath.Base(folder) })
-	if !slices.ContainsFunc(second.before.notes, func(s string) bool { return s == isOpenElsewhere }) {
+	if !slices.ContainsFunc(second.before.notes, func(n notice) bool { return n.text == isOpenElsewhere }) {
 		t.Fatal("the second one does not say it")
 	}
 }

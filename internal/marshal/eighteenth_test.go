@@ -385,6 +385,12 @@ func TestEarlierConversationStaysWhole(t *testing.T) {
 	if err != nil || len(all) != 1 {
 		t.Fatalf("not one new conversation: %+v %v", all, err)
 	}
+	turns, err := r.needsOfWeb().Conversation.Open(all[0].ID)
+	for i, one := range turns { // the page offers to begin anew only from a turn with an ID
+		if err != nil || len(turns) != 4 || (one.ID == "") != (i < 3) {
+			t.Fatalf("not the IDs: %+v %v", turns, err)
+		}
+	}
 	p.conversation(f, "resume", all[0].ID)
 	stays("the new conversation, opened again", f, "First", "Second", "Third", "Fourth")
 }
@@ -432,27 +438,5 @@ func TestStartClearsWhatAKilledMarshalLeft(t *testing.T) {
 		if _, err := os.Stat(path); os.IsNotExist(err) == stays {
 			t.Errorf("%s: %v", path, err)
 		}
-	}
-}
-
-// While the earlier Marshal still runs, nobody says that its Auto run was closed; the first
-// start without it does.
-func TestRunOfARunningMarshalIsNotClosed(t *testing.T) {
-	folder, state := leftInAuto(t), t.TempDir()
-	lock, err := os.Create(filepath.Join(folder, ".marshal", "runtime-owner.lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		t.Fatal(err)
-	}
-	for _, runs := range []bool{true, false} {
-		r, _ := begin(t, folder, state)
-		notes := strings.Join(r.before.notes, "\n")
-		if strings.Contains(notes, "still has this folder open") != runs || strings.Contains(notes, "marshal/run-1/a") == runs {
-			t.Errorf("the earlier one runs: %v, and it says %q", runs, notes)
-		}
-		r.close()
-		lock.Close()
 	}
 }

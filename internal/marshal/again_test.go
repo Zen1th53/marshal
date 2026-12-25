@@ -149,9 +149,7 @@ func TestAnotherFolderOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = next(t, starts)
-	r.before.mu.Lock()
-	told := strings.Join(r.before.notes, " ")
-	r.before.mu.Unlock()
+	told := r.before.said()
 	if r.opened.Folder != here || !strings.Contains(told, "could not open the folder") {
 		t.Fatalf("not back with a word about it: %s %q", r.opened.Folder, told)
 	}

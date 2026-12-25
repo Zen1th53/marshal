@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/memory"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/settings"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // What an earlier Marshal left in the project: its conversations stand in the
@@ -22,51 +24,124 @@ import (
 // slash in its id.
 const earlierMark = "earlier/"
 
-// beforeMark begins the ID that the page gets for a turn that is not kept in this Marshal. Its
-// place comes after it, which is the same in the conversation that goes on from it.
-const beforeMark = "before/"
-
 // errEarlier refuses what would change an earlier conversation.
 var errEarlier = errors.New("This conversation was not held in this Marshal, so it can only be read.")
 
-// earlier is what was found.
+// earlier is what was found, and all that Marshal says beside the replies.
 type earlier struct {
 	over chan struct{} // closed when all is read and the settings are taken over
+	left chan struct{} // closed when nobody listens any more whether an earlier Marshal runs
 
 	mu     sync.Mutex
 	all    []conversation.Summary
 	mapped sync.Once     // the map was looked for
-	notes  []string      // sentences about it for the user
+	notes  []notice      // all that was said, in order
 	more   chan struct{} // closed when another one has come; nil while nobody waits for that
 }
+
+// notice is something that Marshal says beside the replies. One with an ID takes the place of
+// the one before with this ID, and without a text it only takes that one back.
+type notice struct {
+	id, text string
+	lines    []string // a list under the text
+	leads    leads    // where its button leads
+	branch   string   // the only one that toBranches is about, or empty
+}
+
+type leads int
+
+const (
+	nowhere leads = iota
+	toSettings
+	toMemory
+	toBranches
+)
+
+// The IDs of the notices that change.
+const (
+	earlierWork     = "earlier-work"
+	earlierMemories = "earlier-memories"
+	earlierSettings = "earlier-settings"
+)
 
 // isOpenElsewhere is said when another Marshal has the project open.
 const isOpenElsewhere = "Marshal is already open in this folder, in another window or terminal."
 
-// readEarlier reads what is there, once, and settles the mode with the work branch.
+// isOpenInOlder is said for as long as it is so.
+var isOpenInOlder = notice{id: "earlier-open", text: "An older Marshal has this folder open too."}
+
+// readEarlier reads what is there, takes it over once, and then listens whether an earlier
+// Marshal starts or ends, until life ends.
 func (r *root) readEarlier() {
-	defer close(r.before.over)
-	defer r.takeEarlierSettings() // the last thing, because it can ask an engine
-	runs := r.opened.EarlierRunning()
-	if runs {
-		r.before.tell("An older Marshal still has this folder open.")
-	}
+	defer close(r.before.left)
 	if is, _ := openElsewhere(r.opened); is {
 		r.before.tell(isOpenElsewhere)
 	}
+	changes := r.opened.EarlierRuns(r.life)
+	runs := <-changes // the first one comes at once
+	if runs {
+		r.before.say(isOpenInOlder)
+	}
+	held, offered := r.settleEarlier(runs)
+	r.takeEarlierSettings() // the last thing, because it can ask an engine
+	close(r.before.over)
+	for runs := range changes {
+		if runs {
+			r.before.say(isOpenInOlder)
+			for _, n := range offered { // its work is not to be taken in half done
+				n.leads = nowhere
+				r.before.say(n)
+			}
+			continue
+		}
+		for _, n := range append(held, isOpenInOlder) {
+			r.before.say(notice{id: n.id})
+		}
+		var more []notice
+		held, more = r.settleEarlier(false)
+		for _, n := range offered { // the work branch offers each only once
+			r.before.say(n)
+		}
+		offered = append(offered, more...)
+	}
+}
+
+// settleEarlier settles the mode, the work and the memories with their branches, and reads
+// the conversations. Each branch tells what it has taken only once. held is what is true only
+// while the earlier Marshal has the folder open, and offered what leads to its work.
+func (r *root) settleEarlier(runs bool) (held, offered []notice) {
 	found := r.opened.Earlier()
 	if !found.Found {
-		return
+		return nil, nil
 	}
-	var branches []string
-	for _, run := range found.Unfinished {
-		if !runs { // else its runs can still go on there; a later start tells of those that did not
-			branches = append(branches, run.Branches...)
+	a := r.work.TakeEarlier(context.Background(), work.Earlier{
+		Mode: found.Mode, Held: runs,
+		Auto: convert(found.Unfinished, func(x project.EarlierRun) work.EarlierRun { return work.EarlierRun{ID: x.ID, Branches: x.Branches} }),
+		Finished: convert(found.Waiting, func(x project.EarlierTask) work.EarlierFinished {
+			return work.EarlierFinished{Title: x.Title, Branch: x.Branch}
+		}),
+		Tasks: convert(found.Planned, func(x project.EarlierPlanned) work.EarlierTask { return work.EarlierTask(x) }),
+	})
+	for _, sentence := range a.Notes {
+		r.noteHere("earlier", "Something of an older Marshal was found.", sentence) // it can name a task
+		if !runs || !strings.Contains(sentence, "has this folder open") {
+			r.before.tell(sentence)
+			continue
 		}
+		n := notice{id: sentence, text: sentence}
+		r.before.say(n)
+		held = append(held, n)
 	}
-	_, notes := r.work.FromEarlier(found.Mode, branches) // the mode is always Manual
-	for _, sentence := range notes {
-		r.note("earlier", sentence)
+	if len(a.Work) > 0 {
+		n := notice{id: earlierWork + "/" + a.Work[0].Branch, text: cmp.Or(a.WorkText, "The work of the unfinished Auto run can be looked at."), leads: toBranches}
+		if len(a.Work) == 1 {
+			n.branch = a.Work[0].Branch
+		} else {
+			n.lines = convert(a.Work, func(w work.EarlierWork) string { return w.Title })
+		}
+		r.noteHere("earlier", "Work of an older Marshal is not merged.", n.text)
+		r.before.say(n)
+		offered = append(offered, n)
 	}
 	known := r.opened.EarlierKnown()
 	taken, err := r.memory.TakeOlder(convert(known.Memories, func(m project.EarlierMemory) memory.Older { return memory.Older(m) }))
@@ -75,16 +150,18 @@ func (r *root) readEarlier() {
 	}
 	if taken.Sentence != "" {
 		r.note("earlier", taken.Sentence)
-		notes = append(notes, taken.Sentence)
+		n := notice{id: earlierMemories, text: taken.Sentence}
+		if taken.Waiting > 0 {
+			n.leads = toMemory
+		}
+		r.before.say(n)
 	}
 	r.before.mu.Lock()
 	r.before.all = convert(found.Conversations, func(c project.EarlierConversation) conversation.Summary {
 		return conversation.Summary{ID: earlierMark + c.ID, Title: c.Title, Last: c.Time}
 	})
 	r.before.mu.Unlock()
-	for _, sentence := range notes {
-		r.before.tell(sentence)
-	}
+	return held, offered
 }
 
 // takeEarlierSettings takes over what the user chose in an earlier Marshal, once. It can
@@ -95,16 +172,42 @@ func (r *root) takeEarlierSettings() {
 		r.note("earlier", "The settings of the earlier Marshal could not be read.")
 		return
 	}
-	start := r.opened.EarlierKnown().Start
-	start.Engine = fromWebEngineID(start.Engine) // an earlier Marshal called it "agy" as well
-	taken, err := r.settings.TakeOver(context.Background(), settings.Earlier{CrashReports: user.CrashReports,
-		OpenWeb: user.OpenWeb, Appearance: user.Appearance, Start: settings.Start(start)})
-	for _, name := range taken.Names {
-		r.note("earlier", "Taken over from the earlier Marshal: "+name+".")
+	known := r.opened.EarlierKnown() // an earlier Marshal called Antigravity "agy" as well
+	w := known.Work
+	more := &settings.EarlierMore{
+		Updates: user.Updates, Movement: user.Movement, GoneOfUser: user.Other,
+		Memory: known.Memory, Notices: known.Notices, Unread: known.Unread,
+		WorkersAtOnce: w.AtOnce, WorkerMinutes: w.Minutes,
+		WorkerSilence:   settings.Limit{Chosen: w.NeverSilent || w.Silent > 0, Most: w.Silent},
+		WorkersOfEngine: map[string]int{}, Workers: map[string]settings.Start{},
+		WorkersOff: convert(w.Off, fromWebEngineID), Leads: cmp.Or(fromWebEngineID(known.Leads), r.leading()),
+		TestCommand: w.TestCommand, Gone: w.Other,
 	}
-	for _, sentence := range taken.Left {
+	for engine, n := range w.OfEngine {
+		more.WorkersOfEngine[fromWebEngineID(engine)] = n
+	}
+	for engine, s := range w.Models {
+		more.Workers[fromWebEngineID(engine)] = settings.Start{Model: s.Model, Effort: s.Effort}
+	}
+	if user.CodexHome != "" {
+		account := user.CodexHome // one that is not found is told as not here
+		for _, a := range r.engines.Accounts() {
+			if a.Engine == "codex" && a.Name == user.CodexHome {
+				account = a.ID
+			}
+		}
+		more.Accounts = map[string]string{"codex": account}
+	}
+	start := known.Start
+	start.Engine = fromWebEngineID(start.Engine)
+	taken, err := r.settings.TakeOver(context.Background(), settings.Earlier{CrashReports: user.CrashReports,
+		OpenWeb: user.OpenWeb, Appearance: user.Appearance, Start: settings.Start(start), More: more})
+	all := taken.Sentences() // also with an error: what was done is not told again
+	for _, sentence := range all {
 		r.note("earlier", sentence)
-		r.before.tell(sentence)
+	}
+	if len(all) > 0 {
+		r.before.say(notice{id: earlierSettings, text: "This is what became of your settings of the earlier Marshal.", lines: all, leads: toSettings})
 	}
 	if err != nil {
 		r.note("earlier", err.Error())
@@ -134,20 +237,23 @@ func (r *root) earlierMap() {
 }
 
 // tell adds a sentence for the windows, the open ones too.
-func (e *earlier) tell(sentence string) {
+func (e *earlier) tell(sentence string) { e.say(notice{text: sentence}) }
+
+// say is tell for a notice.
+func (e *earlier) say(n notice) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.notes = append(e.notes, sentence)
+	e.notes = append(e.notes, n)
 	if e.more != nil {
 		close(e.more)
 		e.more = nil
 	}
 }
 
-// told gives a window the sentences that are there and then each new one, until ctx
-// ends.
-func (r *root) told(ctx context.Context) <-chan string {
-	out := make(chan string)
+// told gives a window the notices that are there and then each new one, until ctx ends. One
+// that another has taken the place of already is left out.
+func (r *root) told(ctx context.Context) <-chan notice {
+	out := make(chan notice)
 	go func() {
 		defer close(out)
 		for given := 0; ; {
@@ -158,10 +264,13 @@ func (r *root) told(ctx context.Context) <-chan string {
 			}
 			more := r.before.more
 			r.before.mu.Unlock()
-			for _, sentence := range left {
+			given += len(left)
+			for i, n := range left {
+				if n.id != "" && slices.ContainsFunc(left[i+1:], func(later notice) bool { return later.id == n.id }) {
+					continue
+				}
 				select {
-				case out <- sentence:
-					given++
+				case out <- n:
 				case <-ctx.Done():
 					return
 				}
@@ -209,13 +318,11 @@ func (r *root) conversations() ([]conversation.Summary, error) {
 	return all, err
 }
 
-// find looks in the present conversations, and in the titles of the earlier ones.
-func (r *root) find(text string) ([]conversation.Found, error) {
+// find looks in the present conversations and in the earlier ones.
+func (r *root) find(ctx context.Context, text string) ([]conversation.Found, error) {
 	found, err := r.conversation.Find(text)
-	for _, s := range r.before.conversations() {
-		if strings.Contains(strings.ToLower(s.Title), strings.ToLower(strings.TrimSpace(text))) {
-			found = append(found, conversation.Found{Conversation: s.ID, Title: s.Title, Last: s.Last})
-		}
+	for _, f := range r.opened.FindEarlier(ctx, text) {
+		found = append(found, conversation.Found{Conversation: earlierMark + f.ID, Title: f.Title, Excerpt: f.Excerpt, Last: f.Time})
 	}
 	return found, err
 }
@@ -275,7 +382,7 @@ func (r *root) pin(id string, on bool) error {
 }
 
 func (r *root) copyConversation(id, before string) (conversation.Copied, error) {
-	if isEarlier(id) || strings.HasPrefix(before, beforeMark) {
+	if isEarlier(id) {
 		return conversation.Copied{}, errEarlier
 	}
 	return r.conversation.Copy(id, before)
