@@ -349,9 +349,11 @@ function createConsoleComposer() {
     fit();
     controls();
   }
+  // Puts what is written among the drafts, when it can.
+  function aside() { return !!text().trim() && !!drafts?.put(text()); }
   // act carries out an action beside sending, under the same guard: one at a
   // time. With a text, a confirmed action clears the box. halt stops the reply,
   // whatever else is on its way.
-  return {element, tools, update, focus: () => input.focus(), fit, clear, act: invoke, halt, text, fill, add,
+  return {element, tools, update, focus: () => input.focus(), fit, clear, act: invoke, halt, text, fill, add, aside, say: words => { feedback.textContent = words; },
     dispose() { gone = true; drafts?.dispose(); }};
 }

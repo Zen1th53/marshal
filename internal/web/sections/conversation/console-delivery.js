@@ -83,7 +83,7 @@ function createConsoleDelivery(thread, host) {
   }
 
   // A new conversation with what was said before a message, which comes back into
-  // the box. The page can show the new one before this answer is here.
+  // its box. The page can show the new one before or after this answer is here.
   let going = false;
   async function goBack(turn) {
     if (!owner || !online || going) return;
@@ -93,20 +93,10 @@ function createConsoleDelivery(thread, host) {
     going = false;
     if (disposed) return;
     if (answer.status === "done" && answer.message) {
-      draftBox()?.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: answer.message}}));
-      given = {text: answer.message, to: answer.opened};
+      draftBox()?.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: answer.message, to: answer.opened}}));
     }
     host.told?.(answer.status === "done", answer.text || "");
     said.textContent = "";
-  }
-
-  // The message that going back put into the box belongs to the conversation it began.
-  // A new one without a word begins with an empty box, unless the user wrote in it.
-  let given = null;
-  function takeBack(id, turns) {
-    if (!given || id === given.to || turns?.length) return;
-    draftBox()?.dispatchEvent(new CustomEvent("marshal-draft", {detail: {back: given.text}}));
-    given = null;
   }
 
   let sessions;
@@ -374,7 +364,6 @@ function createConsoleDelivery(thread, host) {
     if ((talk?.id || "") !== conversation) {
       sessions?.close();
       conversation = talk?.id || "";
-      if (conversation) takeBack(conversation, frame.thread?.turns);
       past = []; live = []; shown = [];
       begins = said.textContent = start.textContent = "";
       editing = null;

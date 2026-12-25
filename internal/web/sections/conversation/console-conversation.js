@@ -1,8 +1,9 @@
 // The Console shell owns both slots and passes the Board controller helpers.
 // Call update(frame) on render, update(null) on disconnect and dispose() on
 // teardown. A rotated command token does not identify a new chat launch.
-// board.say(text) sends the owner's words while no chat launch is offered. board.draft(project[, text]) reads or keeps the
-// unsent text of a project. board.provider reaches the provider's own functions
+// board.say(text) sends the owner's words while no chat launch is offered. board.draft(at[, text]) reads or keeps the
+// unsent text of a place: the project and the kept conversation, or the project alone for a
+// conversation in which nothing was said yet. board.provider reaches the provider's own functions
 // for createConsoleProvider.
 function mountConsoleConversation(historySlot, dockSlot, board) {
   "use strict";
@@ -10,11 +11,17 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
   const said = new Map(); // by project, what was sent from this page
 
   // Another part of the page gives a message back for editing.
-  // It is added to the box; what is there stays.
+  // It is added to the box; what is there stays. One for a conversation that the page does
+  // not show yet waits for it.
+  let coming = null;
   function takeDraft(e) {
-    const text = e.detail?.text, back = e.detail?.back;
-    if (back && view?.composer.text().trim() === back.trim()) view.composer.clear();
+    const text = e.detail?.text, to = e.detail?.to;
     if (!view || typeof text !== "string" || !text.trim()) return;
+    if (to && view.conversation !== to) {
+      coming = {to, detail: e.detail};
+      return;
+    }
+    if (e === coming) coming = null;
     view.composer.add(text, e.detail.label);
     view.composer.focus();
   }
@@ -52,7 +59,9 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     return out.concat(own.slice(next));
   }
 
-  function create(project) {
+  const placeOf = (project, frame) => project + (frame?.conversation?.kept ? " " + frame.conversation.kept : "");
+
+  function create(project, at) {
     const thread = createConsoleThread(), composer = createConsoleComposer();
     historySlot.append(thread.element);
     dockSlot.append(composer.element);
@@ -60,10 +69,10 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     const panel = document.createElement("div");
     panel.className = "command-confirm";
     const input = composer.element.querySelector("textarea");
-    const session = {project, thread, composer, send, input};
-    input.value = board.draft?.(project) || "";
+    const session = {project, at, thread, composer, send, input};
+    input.value = session.read = board.draft?.(at) || "";
     composer.fit();
-    input.addEventListener("input", () => board.draft?.(project, composer.text()));
+    input.addEventListener("input", () => board.draft?.(session.at, composer.text()));
 
     function button(label, click) {
       const el = document.createElement("button");
@@ -120,7 +129,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
       const withdraw = thread.sent(draft);
       const result = await board.say(draft.trim());
       if (!result.replies) withdraw();
-      if (result.accepted) delivered(project, draft.trim());
+      if (result.accepted) delivered(project, draft.trim(), session.at);
       return result;
     }
 
@@ -128,7 +137,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
       // A command of the provider, or a message with files.
       const own = session.provider && await session.provider.take(draft);
       if (own) {
-        if (own.accepted) delivered(project, draft.trim());
+        if (own.accepted) delivered(project, draft.trim(), session.at);
         return own;
       }
       if (view === session && !session.cap && session.say) return say(draft);
@@ -166,7 +175,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
         }
         const result = await reconcile(body, receipt);
         if (!result.replies) withdraw();
-        if (result.accepted) delivered(project, body.payload.text);
+        if (result.accepted) delivered(project, body.payload.text, session.at);
         return result;
       } finally {
         session.cancelSend = null;
@@ -181,8 +190,8 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
 
   // A message can start a new chat, or be taken after a reload. Then
   // another editor holds its text, which must not be sent a second time.
-  function delivered(project, text) {
-    if (board.draft?.(project).trim() === text) board.draft(project, "");
+  function delivered(project, text, at = view?.project === project ? view.at : project) {
+    if (board.draft?.(at).trim() === text) board.draft(at, "");
     if (view?.project === project && view.composer.text().trim() === text) view.composer.clear();
   }
 
@@ -195,6 +204,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
 
   function update(frame) {
     if (disposed) return;
+    const told = []; // what became of an unsent message
     const project = frame?.settingsActions?.projectId;
     const cap = project && board.composerCapabilities(frame).find(c =>
       c.op === "run/chat.send" && c.token && c.attemptId && c.runId && c.runId === c.target.id);
@@ -205,18 +215,34 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     // Another engine chosen in this box goes on in the same box: its window
     // stays open for the thinking level, and Marshal's answer is shown there.
     // Its launch can come later than its conversation.
-    const other = !!(view && conversation && view.conversation && view.conversation !== conversation);
+    // After a restart of Marshal another one can have the same number.
+    const at = project && placeOf(project, frame), begun = view && view.at !== view.project;
+    const other = !!(view && conversation && view.conversation && (view.conversation !== conversation || begun && view.at !== at));
     const relaunched = !!(view && launch && view.launch && view.launch !== launch);
     if (view && project && view.project === project && (other || relaunched) &&
         (view.provider?.follows?.(frame) || view.awaitsLaunch && !other)) {
       view.cancelSend?.();
       view.cancelCheck?.();
       view.awaitsLaunch = other && !relaunched;
-    } else if (view && project && (view.project !== project || other || relaunched)) detach();
-    if (!view && project) view = create(project);
+    } else if (view && project && (view.project !== project || other || relaunched)) {
+      // What was written stays with its conversation. One in which nothing was said is
+      // not come back to, so its text goes to the drafts and not into the next one.
+      const left = other && view.project === project && !begun;
+      if (left && view.composer.aside()) {
+        board.draft?.(view.at, "");
+        told.push("What you had written was set aside. It stands under Drafts.");
+      }
+      if (left && view.provider?.leave?.()) told.push("The files that were not sent have to be attached again.");
+      detach();
+    }
+    if (!view && project) view = create(project, at);
     if (!view) return;
+    if (conversation && view.at !== at) move(at);
     if (launch) view.launch = launch;
-    if (conversation) view.conversation = conversation;
+    if (conversation) {
+      view.conversation = conversation;
+      view.known = true;
+    }
     view.cap = cap;
     view.say = !cap && !!board.say && !!frame?.act?.tokens?.say;
     if (!cap) view.cancelSend?.();
@@ -237,8 +263,9 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     // run/stop controls work, not an individual reply. A reply is stopped by
     // the provider's part, which only a conversation of the host has. The
     // messages that wait are drawn above this box, with their own buttons.
+    const mine = view; // an answer can come when another conversation is shown
     const state = {mode: frame?.console?.mode, send: (cap || view.say) && view.send,
-      reason: closedReason(frame), cleared: () => board.draft?.(view.project, ""),
+      reason: closedReason(frame), cleared: () => board.draft?.(mine.at, ""), keeps: view.at.slice(view.project.length),
       project: view.project, earlier: () => earlier(view.project),
       submitted: text => said.set(view.project, [...(said.get(view.project) || []), text].slice(-100))};
     if (!view.provider && frame?.conversation && board.provider && typeof createConsoleProvider === "function") {
@@ -249,6 +276,22 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     view.provider?.update(frame, state);
     if (board.composer) board.composer.update(frame, state);
     else view.composer.update(state);
+    if (told.length) view.composer.say(told.join(" "));
+    if (coming && coming.to === conversation) takeDraft(coming);
+  }
+
+  // The same box goes on as another conversation: its first message was kept, another
+  // engine answers in it, or the page hears only now which one it is.
+  function move(at) {
+    const text = view.composer.text(), from = view.at;
+    view.at = at;
+    if (!view.known && text === view.read) { // nobody has written in it
+      view.read = board.draft?.(at) || "";
+      if (view.read !== text) view.composer.fill(view.read);
+      return;
+    }
+    board.draft?.(from, "");
+    if (text) board.draft?.(at, text);
   }
 
   return {update, delivered, dispose() {

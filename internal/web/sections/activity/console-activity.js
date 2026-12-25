@@ -8,10 +8,15 @@ import {engineName, modelName} from "./console-engines.js";
 const hex = /\b(?:decision-)?[0-9a-f]{12,}\b/gi;
 const kinds = {
   work: {name: "Work", of: ["signal", "lane_admission", "build"]}, review: {name: "Reviews", of: ["review", "review_returned", "review_note"]},
-  merge: {name: "Finished", of: ["merge"]}, plan: {name: "Plan and architecture", of: ["plan", "arch", "map"]}, memory: {name: "Memory", of: ["memory"]}, marshal: {name: "The Marshal's steps", of: []}, request: {name: "Its questions", of: []}
+  merge: {name: "Finished", of: ["merge", "decline"]}, plan: {name: "Plan and architecture", of: ["plan", "arch", "map"]}, memory: {name: "Memory", of: ["memory"]}, marshal: {name: "The Marshal's steps", of: []}, request: {name: "Its questions", of: []}
 };
 const answers = {allow: "You allowed it", decline: "It was refused", expired: "It expired before it was answered", pending: "Waits for an answer"};
 const steps = {read: "Read", check: "Checked", draft: "Wrote", assign: "Gave", start: "Began"};
+
+// Work that really went into the project. The other lines of this kind tell that a merge
+// began or failed, or that a result was declined. A title is the user's own text, so the
+// end of the line decides.
+const came = e => e.kind === "merge" && /^(?:The work(?: of “.*”)? was merged(?: into [^“”]+)?|Merge(?: of “.*”)? finished)\.$/s.test(e.text || "");
 
 // Ids say nothing to a reader.
 export function plain(text) {
@@ -33,7 +38,7 @@ export function whoOf(event, frame) {
   if (/^You\b/.test(text) || event.kind === "arch" && /in browser$/.test(text)) return {you: true, name: "You", task};
   const lane = /\b(claude|codex|agy|antigravity|opencode)-\d+\b/.exec(text), named = /^(Claude|Codex|Antigravity|OpenCode)\b/.exec(text);
   let provider = lane?.[1] || (named && {Claude: "claude", Codex: "codex", Antigravity: "agy", OpenCode: "opencode"}[named[1]]) || "";
-  if (!provider && event.kind === "merge" && task) provider = task.writer;
+  if (!provider && ["merge", "decline"].includes(event.kind) && task) provider = task.writer;
   if (!provider && event.kind === "signal" && task) provider = task.writer;
   if (!provider) return {marshal: true, name: "Marshal", task};
   const at = lane && frame.lanes?.items?.find(l => l.name === lane[0]);
@@ -47,7 +52,7 @@ export function stream(frame) {
   (frame.activity || []).forEach((e, i) => {
     const group = Object.keys(kinds).find(k => kinds[k].of.includes(e.kind)) || "other";
     const exact = ["refused", "review_returned", "review_note", "chat-order"].includes(e.kind);
-    out.push({key: e.id || "a" + e.at + e.kind + e.text.slice(0, 40), at: Date.parse(e.last || e.at), first: Date.parse(e.at), group, tone: e.tone, count: e.count > 1 ? e.count : 0,
+    out.push({key: e.id || "a" + e.at + e.kind + e.text.slice(0, 40), at: Date.parse(e.last || e.at), first: Date.parse(e.at), group, tone: e.tone, merged: came(e), count: e.count > 1 ? e.count : 0,
       text: exact ? e.text : named(e.text), detail: e.detail || "", who: whoOf(e, frame), i});
   });
   for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text, at: Date.parse(s.at), group: "marshal", tone: s.state === "failed" ? "warn" : "", count: 0,
@@ -107,7 +112,7 @@ export function mountConsoleView(slot, board) {
   // What was merged in the last hour, in twelve parts of five minutes.
   function paintMerges(all) {
     const bars = Array(12).fill(0);
-    for (const e of all) if (e.group === "merge" && !loud(e) && now - e.at < 3600000) bars[11 - Math.max(0, Math.floor((now - e.at) / 300000))] += e.count || 1;
+    for (const e of all) if (e.merged && now - e.at < 3600000) bars[11 - Math.max(0, Math.floor((now - e.at) / 300000))] += e.count || 1;
     const sum = bars.reduce((a, b) => a + b, 0), most = Math.max(1, ...bars);
     merges.hidden = !sum;
     merged.textContent = plural(sum, "merge") + " in the last hour";

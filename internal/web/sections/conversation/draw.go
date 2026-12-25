@@ -163,7 +163,9 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	if c.pointed != nil {
 		facts["about"] = c.pointed.name
 	}
-	talking := fields{"id": t.page, "oldest": from + 1, "queue": c.drawWaiting(t), "sendNow": c.sendNow(t), "facts": facts}
+	// By kept the page keeps what is written and not sent; id is another one each time a
+	// conversation is opened.
+	talking := fields{"id": t.page, "kept": t.kept, "oldest": from + 1, "queue": c.drawWaiting(t), "sendNow": c.sendNow(t), "facts": facts}
 	if until := c.limited(t); time.Now().Before(until) {
 		talking["limit"] = fields{"until": stamp(until)}
 	}

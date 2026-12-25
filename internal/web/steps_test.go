@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"testing"
@@ -115,8 +116,8 @@ func TestAMissingEngineIsNotTriedAgain(t *testing.T) {
 	}
 }
 
-// What going back put into the box goes with the conversation it began, and only as
-// long as the user has not changed it.
+// What going back put into the box, and what the user made of it, stays with the
+// conversation it began.
 func TestANewConversationBeginsWithAnEmptyBox(t *testing.T) {
 	t.Parallel()
 	for _, wrote := range []string{"", "Old words, and mine"} {
@@ -142,10 +143,8 @@ func TestANewConversationBeginsWithAnEmptyBox(t *testing.T) {
 		feed()
 		box := `document.querySelector("#console-composer").querySelector("textarea")`
 		b.says(box+`.value`, "Old words")
-		want := ""
 		if wrote != "" {
 			b.run(`{ const box = ` + box + `; box.value = "` + wrote + `"; box.dispatchEvent(new Event("input", {bubbles: true})); }`)
-			want = wrote
 		}
 		before := at(p.json("GET", "/api/board", nil), "conversation.id")
 		p.json("POST", "/api/conversation", fields{"action": "new", "request": "r-new"})
@@ -153,8 +152,14 @@ func TestANewConversationBeginsWithAnEmptyBox(t *testing.T) {
 			t.Error("the press for a new conversation did nothing")
 		}
 		b.turns(feed)
-		if got := b.says(box + `.value`); got != want {
-			t.Errorf("the new conversation begins with %q, not %q", got, want)
+		if got := b.says(box + `.value`); got != "" {
+			t.Errorf("the new conversation begins with %q", got)
+		}
+		// Back in the one before, it stands there again.
+		p.json("POST", "/api/conversation", fields{"action": "resume", "target": "kept-3"})
+		b.turns(feed)
+		if got := b.says(box + `.value`); got != cmp.Or(wrote, "Old words") {
+			t.Errorf("the conversation that was left has %q", got)
 		}
 		b.calm()
 	}

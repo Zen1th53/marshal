@@ -138,7 +138,7 @@ export function createConsoleDrafts(project, box) {
   const elsewhere = e => { if (e.key === key || e.key === null) draw(); };
   window.addEventListener("storage", elsewhere);
 
-  return {list, buttons: [keep, show],
+  return {list, buttons: [keep, show], put: text => put(text, read()),
     update(canWrite) { writable = canWrite; draw(); },
     dispose() { window.removeEventListener("storage", elsewhere); }};
 }
