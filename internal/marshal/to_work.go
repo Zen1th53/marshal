@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -19,10 +20,20 @@ import (
 // can hold links, which do not belong in the state folder of a user.
 func (r *root) needsOfWork(state string) work.Needs {
 	needs := work.Needs{
-		Folder: r.opened.Folder,
-		Start:  func() work.EngineChoice { return work.EngineChoice(r.startOrLeading()) },
-		Worker: r.usualWorker,
-		Rules:  r.rulesOfWork,
+		Folder:       r.opened.Folder,
+		Start:        func() work.EngineChoice { return work.EngineChoice(r.startOrLeading()) },
+		Worker:       r.usualWorker,
+		Rules:        r.rulesOfWork,
+		Conversation: r.conversationForWork,
+		StartMode: func(engine string) work.Mode {
+			mode, err := r.startMode(engine)
+			if err != nil {
+				return work.Mode{} // then the worker is not opened, and says why
+			}
+			known := r.modesOf(engine)
+			return modeForWork(known.List, cmp.Or(mode, known.Usual))
+		},
+		Titles: r.titlesOf,
 		Known:  func(_ work.Role, task string) string { return r.knownFor(task) },
 		Engines: func() []work.Named {
 			var all []work.Named
@@ -51,7 +62,10 @@ func (r *root) needsOfWork(state string) work.Needs {
 		Engine: work.Engine{
 			OpenFor: func(ctx context.Context, o work.Opening) (work.Session, error) {
 				var s engines.Session
-				mode, failure := r.startModeOfWork(o.Engine.Engine)
+				mode, failure := o.Mode.ID, (*engines.Failure)(nil)
+				if mode == "" {
+					mode, failure = r.startModeOfWork(o.Engine.Engine)
+				}
 				if failure == nil {
 					s, failure = r.openSession(ctx, engines.Order{
 						Engine: o.Engine.Engine, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
@@ -93,6 +107,45 @@ func (r *root) needsOfWork(state string) work.Needs {
 		needs.WorkersFolder = filepath.Join(state, "worktrees")
 	}
 	return needs
+}
+
+// conversationForWork is how a conversation goes on now, from its open session. It does
+// not call the engines, see stepTitle.
+func (r *root) conversationForWork(id string) (work.Conversation, bool) {
+	r.talks.mu.Lock()
+	t, open := r.talks.ofConversation[id]
+	r.talks.mu.Unlock()
+	if !open {
+		return work.Conversation{}, false
+	}
+	t.mu.Lock()
+	mode := t.mode
+	t.mu.Unlock()
+	return work.Conversation{Engine: t.choice, Mode: modeForWork(t.modes, mode), Free: freeMode[t.choice.Engine+" "+mode],
+		EngineName: t.engineTitle, ModelName: t.modelTitle}, true
+}
+
+// freeMode are the modes in which an engine changes files without asking. Whatever is not
+// here counts as one that asks. Those of the played engine are of its script walk.play.
+var freeMode = map[string]bool{
+	"claude acceptEdits": true, "claude auto": true, "claude bypassPermissions": true,
+	"codex workspace-write": true, "codex agent": true, "codex agent-full-access": true,
+	"antigravity accept-edits": true, "antigravity auto": true,
+	"played edits": true, "played worker": true, "played free": true,
+}
+
+func modeForWork(all []engines.Mode, id string) work.Mode {
+	for _, m := range all {
+		if m.ID == id {
+			return work.Mode{ID: id, Name: m.Name}
+		}
+	}
+	return work.Mode{ID: id, Name: id}
+}
+
+// changedOnly leaves out the changes of one's own in which nothing is changed.
+func changedOnly(all []work.Source) []work.Source {
+	return slices.DeleteFunc(all, func(s work.Source) bool { return s.Empty })
 }
 
 // rulesOfWork are the limits for workers: the usual ones, and what was chosen instead.

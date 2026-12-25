@@ -37,7 +37,7 @@ func (r *root) chatTools(conversation string) []engines.ToolServer {
 	if err != nil {
 		return all
 	}
-	start, err := r.work.Tools(program)
+	start, err := r.work.ToolsFor(program, conversation)
 	if err != nil {
 		r.note("work", err.Error())
 		return all
@@ -86,6 +86,18 @@ func (h *heads) toolTitle(server, tool string, arguments []byte) string {
 		return h.work.ToolTitle(tool)
 	}
 	return ""
+}
+
+// stepTitle is toolTitle for a conversation, whose steps also say which engine, model and
+// permission mode a worker gets. It is asked while the session is locked, so nothing on
+// its way may call the engines.
+func (r *root) stepTitle(conversation string) func(server, tool string, arguments []byte) string {
+	return func(server, tool string, arguments []byte) string {
+		if server == "marshal-work" {
+			return r.work.StepTitle(conversation, tool, arguments)
+		}
+		return r.toolTitle(server, tool, arguments)
+	}
 }
 
 // serveTools runs the tool server that args ask for until in ends. asked is

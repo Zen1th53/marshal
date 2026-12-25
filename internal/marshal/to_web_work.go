@@ -77,7 +77,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		Arrange:    r.work.Arrange,
 		OwnIn: func(ctx context.Context, conversation string) ([]web.OwnChanges, error) {
 			all, err := r.ownSources(ctx, conversation)
-			return convert(all, func(s work.Source) web.OwnChanges {
+			return convert(changedOnly(all), func(s work.Source) web.OwnChanges {
 				return web.OwnChanges{ID: ownID(s), Name: s.Title, About: ownNote(s)}
 			}), err
 		},

@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/settings"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // The permission modes are the engines' own. The root carries the user's choice to
@@ -73,6 +74,11 @@ type talk struct {
 	moved   chan struct{} // the engine may be in another mode now, for the running reply
 	between atomic.Bool   // the same, for the time between two replies
 	check   func()        // lets followModes look
+
+	// What it was opened with, for the work that is ordered in it. It does not change.
+	choice                  work.EngineChoice
+	modes                   []engines.Mode
+	engineTitle, modelTitle string
 
 	mu   sync.Mutex
 	mode string

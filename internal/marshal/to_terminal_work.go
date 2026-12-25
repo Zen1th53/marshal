@@ -98,7 +98,7 @@ func (r *root) workOfTerminal() terminal.Work {
 		Arrange: r.work.Arrange,
 		Sources: func(ctx context.Context) ([]terminal.Source, error) {
 			all, err := r.work.Sources(ctx)
-			return convert(all, func(s work.Source) terminal.Source {
+			return convert(changedOnly(all), func(s work.Source) terminal.Source {
 				return terminal.Source{ID: ownID(s), Name: s.Title, Note: ownNote(s)}
 			}), err
 		},

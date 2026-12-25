@@ -347,8 +347,7 @@ func TestTwoModelsAnswer(t *testing.T) {
 	}
 
 	// Neither session is one that the user held with an engine itself.
-	c, _ := r.conversation.Conversations()
-	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), c[0].ID)
+	past, err := pastOf(t, r)
 	if err != nil || len(past) != 13 { // five messages, and both, one, both, one, both replies
 		t.Fatalf("%d entries in the terminal: %v", len(past), err)
 	}

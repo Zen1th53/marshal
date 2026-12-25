@@ -99,6 +99,7 @@ func TestWindowsHearEachOther(t *testing.T) {
 	p.until("the memory that the terminal dropped", func(f frame) bool { return len(f.Places.Memory.Waiting) == 0 })
 
 	// A saved copy.
+	looked := r.opened.CopiesChanged(t.Context())
 	if err := window.Copies.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +108,7 @@ func TestWindowsHearEachOther(t *testing.T) {
 		return func() bool { all, _, _ := window.Copies.List(); return len(all) == n }
 	}
 	hears("its own copy", copies(1))
+	next(t, looked) // the copies are looked at every two seconds; one that comes and goes between is told by nobody
 	p.do("copies", "remove", map[string]any{"id": shownIn(f).Places.Copies.Copies[0].ID})
 	hears("the copy that was removed", copies(0))
 	p.do("copies", "save", map[string]any{})
@@ -320,6 +322,20 @@ func TestSecondIsToldBefore(t *testing.T) {
 }
 
 // A step that Marshal refused is declined and not failed, in both windows.
+// pastOf is the only conversation as the terminal opens it, once its last reply is saved. The
+// page can show the end of a reply a moment before that.
+func pastOf(t *testing.T, r *root) (past []terminal.Past, err error) {
+	t.Helper()
+	c, _ := r.conversation.Conversations()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		past, err = r.needsOfTerminal(nil).OpenConversation(t.Context(), c[0].ID)
+		if err != nil || len(past) > 0 && !past[len(past)-1].Running {
+			break
+		}
+	}
+	return past, err
+}
+
 func TestRefusedStepIsDeclined(t *testing.T) {
 	r, _ := beginDuo(t, t.TempDir(), t.TempDir())
 	defer r.close()
@@ -330,8 +346,7 @@ func TestRefusedStepIsDeclined(t *testing.T) {
 	if turn.Second == nil || !slices.ContainsFunc(turn.Second.Blocks, func(b shownBlock) bool { return b.Kind == "tool_use" && b.State == "declined" }) {
 		t.Fatalf("not declined on the page: %+v", turn.Second)
 	}
-	c, _ := r.conversation.Conversations()
-	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), c[0].ID)
+	past, err := pastOf(t, r)
 	if err != nil || len(past) != 3 || !slices.ContainsFunc(past[2].Pieces, func(x terminal.PastPiece) bool {
 		return x.Activity != nil && x.Activity.State == terminal.ActivityRefused
 	}) {

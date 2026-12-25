@@ -199,11 +199,13 @@ type page struct {
 	t            *testing.T
 	base, bearer string
 	key          any // what the browser keeps to open the page again
+	browser      *http.Client
 	frames       chan frame
 }
 
 type frame struct {
-	raw string // all that the page got
+	raw string    // all that the page got
+	at  time.Time // when it came, before it was read
 
 	Act struct {
 		Card   string
@@ -249,6 +251,7 @@ type frame struct {
 	Thread struct {
 		Turns []struct {
 			ID, State, Prompt, Engine, Model string
+			Does                             string // what stands beside the clock
 			InputTokens, OutputTokens        int
 			Blocks                           []struct{ ID, Kind, State, Text string }
 		}
@@ -282,7 +285,7 @@ func (p *page) post(path string, body map[string]any) answer {
 	q.Header.Set("Authorization", "Bearer "+p.bearer)
 	q.Header.Set("Origin", p.base)
 	q.Header.Set("Content-Type", "application/json")
-	reply, err := http.DefaultClient.Do(q)
+	reply, err := cmp.Or(p.browser, http.DefaultClient).Do(q)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -348,13 +351,18 @@ func visitWindow(t *testing.T, w *web.Window) *page {
 
 func visitLink(t *testing.T, link string) *page {
 	t.Helper()
+	return visitWith(t, link, http.DefaultClient)
+}
+
+func visitWith(t *testing.T, link string, browser *http.Client) *page {
+	t.Helper()
 	base, secret, _ := strings.Cut(link, "/?t=")
-	p := &page{t: t, base: base, bearer: secret, frames: make(chan frame, 256)}
+	p := &page{t: t, base: base, bearer: secret, browser: browser, frames: make(chan frame, 256)}
 	session := p.post("/api/session", nil)
 	p.bearer, p.key = session.Session, session.Again
 	q, _ := http.NewRequest("GET", base+"/api/events", nil)
 	q.Header.Set("Authorization", "Bearer "+p.bearer)
-	stream, err := http.DefaultClient.Do(q)
+	stream, err := browser.Do(q)
 	if err != nil || stream.StatusCode != 200 {
 		t.Fatalf("no stream: %v %v", stream, err)
 	}
@@ -368,11 +376,11 @@ func visitLink(t *testing.T, link string) *page {
 				return
 			}
 			if data, ok := bytes.CutPrefix(line, []byte("data: ")); ok {
-				var f frame
+				f, at := frame{}, time.Now()
 				if err := json.Unmarshal(data, &f); err != nil {
 					t.Errorf("a frame does not fit: %v", err)
 				}
-				f.raw = string(data)
+				f.raw, f.at = string(data), at
 				p.frames <- f
 			}
 		}

@@ -48,7 +48,9 @@ func (r *root) openSession(ctx context.Context, o engines.Order, chat bool, say 
 	}
 	now, _ := r.settings.Values()
 	o.Account, o.Services = cmp.Or(o.Account, now.Accounts[o.Engine]), chat && now.ClaudeServices
-	o.ToolTitle = r.toolTitle
+	if o.ToolTitle == nil {
+		o.ToolTitle = r.toolTitle
+	}
 	s, failure := r.engines.OpenTelling(ctx, o, say)
 	if failure == nil {
 		// So that "conversations from elsewhere" does not list it. The work goes on without it.

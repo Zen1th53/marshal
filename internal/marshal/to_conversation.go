@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // What the conversation branch needs, answered by the engines and the project
@@ -58,7 +59,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 			t := r.newTalk()
 			order := engines.Order{
 				Engine: c.Engine, Account: r.accountHere(c.Engine, c.Account), Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume, Copy: c.ResumeCopy,
-				Tools: r.chatTools(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake,
+				Tools: r.chatTools(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake, ToolTitle: r.stepTitle(c.Conversation), TellStart: true,
 			}
 			if c.Advises {
 				order.Tools, order.Advises = r.lookupTools(), true
@@ -72,8 +73,12 @@ func (r *root) engineOfConversation() conversation.Engine {
 				return nil, toFailure(failure)
 			}
 			t.session, t.resumed = s, order.Resume != ""
-			t.knows(cmp.Or(c.PermissionMode, r.engines.Modes(s).Now))
-			if !c.Advises { // the conversation's talk is the lead's, and so is its mode
+			modes := r.engines.Modes(s)
+			t.knows(cmp.Or(c.PermissionMode, modes.Now))
+			model, effort := r.engines.Chosen(s) // a message that names just these goes on in this session
+			t.choice, t.modes = work.EngineChoice{Engine: c.Engine, Model: cmp.Or(c.Model, model), Effort: cmp.Or(c.Effort, effort)}, modes.List
+			t.engineTitle, t.modelTitle = r.titlesOf(c.Engine, t.choice.Model)
+			if !c.Advises && ctx.Err() == nil { // the conversation's talk is the lead's, and so is its mode; one opened early may be unwanted by now
 				r.talks.opened(c.Conversation, c.Engine, t)
 			}
 			return t, nil
@@ -86,6 +91,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 			t.knows(mode) // when the engine took another one, the reply tells it
 			return nil
 		},
+		Chosen: func(s conversation.Session) (model, effort string) { return r.engines.Chosen(s.(*talk).session) },
 		Modes: func(s conversation.Session) conversation.Modes {
 			now := r.engines.Modes(s.(*talk).session)
 			return conversation.Modes{Now: now.Now, List: convert(now.List, func(m engines.Mode) conversation.Mode { return conversation.Mode(m) })}
@@ -129,7 +135,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 }
 
 func toEngineMessage(m conversation.EngineMessage) engines.Message {
-	return engines.Message{Text: m.Text, Context: true, Steps: true,
+	return engines.Message{Text: m.Text, Context: true, Steps: true, Waits: true,
 		Files: convert(m.Files, func(f conversation.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} })}
 }
 
@@ -209,6 +215,8 @@ func fromEngine(e engines.Event) conversation.Event {
 		})}
 	case engines.KindRetry:
 		return conversation.Event{Kind: conversation.TriesAgain, Text: e.Retry}
+	case engines.KindWaits:
+		return conversation.Event{Kind: conversation.Progress, Text: e.Waits}
 	case engines.KindQuiet:
 		return conversation.Event{Kind: conversation.CommandQuiet, Quiet: conversation.Quiet(e.Quiet)}
 	case engines.KindContext:
