@@ -9,8 +9,6 @@ import (
 	"strings"
 )
 
-const startsOne = false
-
 func list(context.Context) string {
 	var out strings.Builder
 	files, _ := filepath.Glob("/proc/[0-9]*/stat")

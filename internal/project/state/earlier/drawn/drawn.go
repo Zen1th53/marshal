@@ -12,7 +12,6 @@ import (
 // Map is the accepted map as it was, without a change for what a map is today.
 type Map struct {
 	Purpose  string // what the project is for, in the words that were accepted
-	Revision int64
 	Accepted time.Time
 	Parts    []Part
 	Lines    []Line
@@ -66,11 +65,10 @@ type contract struct {
 // Read returns the map that counted last, or nil when none was ever accepted.
 func Read(db *sql.DB) (*Map, error) {
 	var data, made string
-	m := &Map{}
-	err := db.QueryRow(`SELECT r.contract_json, r.revision, r.created_at
+	err := db.QueryRow(`SELECT r.contract_json, r.created_at
 		FROM extreme_project_contract_active a JOIN extreme_project_contract_revisions r
 			ON r.project_id = a.project_id AND r.contract_id = a.contract_id AND r.revision = a.revision AND r.digest = a.digest
-		WHERE a.bootstrap_state = 'accepted' ORDER BY r.created_at DESC LIMIT 1`).Scan(&data, &m.Revision, &made)
+		WHERE a.bootstrap_state = 'accepted' ORDER BY r.created_at DESC LIMIT 1`).Scan(&data, &made)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -81,6 +79,7 @@ func Read(db *sql.DB) (*Map, error) {
 	if err := json.Unmarshal([]byte(data), &c); err != nil {
 		return nil, err
 	}
+	m := &Map{}
 	m.Accepted, _ = time.Parse(time.RFC3339Nano, made)
 	m.Purpose, m.Rules = c.Purpose, slices.Concat(c.Invariants, c.Prohibited)
 	there := map[string]bool{}

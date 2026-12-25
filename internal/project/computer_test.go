@@ -47,10 +47,8 @@ func TestHeatGuard(t *testing.T) {
 func TestWatchComputerEnds(t *testing.T) {
 	p := openIn(t, t.TempDir(), t.TempDir())
 	ctx, stop := context.WithCancel(t.Context())
-	w := computer.New(p.Folder)
-	w.WithoutPrograms()
 	out := make(chan Computer)
-	go p.watchComputer(ctx, w, out)
+	go p.watchComputer(ctx, &computer.Watcher{}, out)
 	if c := <-out; !c.MemoryKnown || !c.DiskKnown || len(c.Disks) == 0 || c.Time.IsZero() {
 		t.Errorf("%+v", c)
 	}

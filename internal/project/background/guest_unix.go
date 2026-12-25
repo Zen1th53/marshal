@@ -14,7 +14,7 @@ import (
 const longestHello = 64 << 10
 
 // receive reads the greeting. The files of the terminal come with it.
-func receive(conn *net.UnixConn, version string) (g *Guest, no string) {
+func receive(conn *net.UnixConn) (g *Guest, no string) {
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var said []byte
 	var files []*os.File
@@ -44,7 +44,7 @@ func receive(conn *net.UnixConn, version string) (g *Guest, no string) {
 		return nil, noSense
 	}
 	_ = conn.SetReadDeadline(time.Time{})
-	answer(conn, reply{Welcome: true, Version: version})
+	answer(conn, reply{Welcome: true})
 	g = &Guest{In: files[0], Out: files[1], env: h.Env, conn: conn, gone: make(chan struct{})}
 	go g.listen()
 	return g, ""

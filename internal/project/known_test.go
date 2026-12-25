@@ -17,7 +17,7 @@ import (
 func TestEarlierKnown(t *testing.T) {
 	o := newOldPlace(t)
 	p := openIn(t, t.TempDir(), o.folder)
-	if k := p.EarlierKnown(); !reflect.DeepEqual(k, EarlierKnown{}) || p.EarlierRunning() {
+	if k := p.EarlierKnown(); !reflect.DeepEqual(k, EarlierKnown{}) {
 		t.Errorf("never used, and yet %+v", k)
 	}
 
@@ -31,7 +31,7 @@ func TestEarlierKnown(t *testing.T) {
 		{"MEM-3", "Port", "Use 8080", "decision", true, at(3)},
 	})
 	same(t, "map", k.Map, &EarlierMap{
-		Purpose: "A shop", Revision: 2, Accepted: at(5), Rules: []string{"Prices are never negative", "The price list"},
+		Purpose: "A shop", Accepted: at(5), Rules: []string{"Prices are never negative", "The price list"},
 		Parts: []EarlierPart{
 			{"shop", "Sells", "", []string{"shop"}},
 			{"price", "Knows prices", "shop", []string{"shop/price/*"}},
@@ -80,9 +80,13 @@ func TestEarlierKnown(t *testing.T) {
 
 	lock := o.state("runtime-owner.lock")
 	o.write(lock, "")
-	if p.EarlierRunning() {
+	runs := func(ctx context.Context) <-chan bool { return state.Earlier(p.Folder).Runs(ctx, 5*time.Millisecond) }
+	free, stop := context.WithCancel(t.Context())
+	defer stop()
+	if <-runs(free) {
 		t.Error("running without a holder")
 	}
+	stop()
 	f, err := os.Open(lock)
 	if err != nil {
 		t.Fatal(err)
@@ -90,17 +94,14 @@ func TestEarlierKnown(t *testing.T) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	if !p.EarlierRunning() {
-		t.Error("not running although the lock is held")
-	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	runs := state.Earlier(p.Folder).Runs(ctx, 5*time.Millisecond)
-	if !<-runs {
-		t.Error("the first word is wrong")
+	news := runs(ctx)
+	if !<-news {
+		t.Error("not running although the lock is held")
 	}
 	f.Close()
-	if <-runs || p.EarlierRunning() {
+	if <-news {
 		t.Error("still running although the lock is free")
 	}
 	if f, err = os.Open(lock); err != nil { // as one that is started after this one
@@ -110,11 +111,11 @@ func TestEarlierKnown(t *testing.T) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	if !<-runs {
+	if !<-news {
 		t.Error("nobody noticed the one that was started later")
 	}
 	cancel()
-	for range runs { // until it is closed
+	for range news { // until it is closed
 	}
 }
 

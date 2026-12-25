@@ -40,7 +40,7 @@ func TestLostTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := Open(t.TempDir(), "")
+	d, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

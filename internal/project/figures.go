@@ -46,7 +46,7 @@ func (p *Project) KeepTime(kind FigureKind, about string, took time.Duration) er
 }
 
 // KeepMemory keeps the most memory that something held at once, in bytes. That of
-// Marshal with everything below it is kept by WatchComputer.
+// Marshal with everything below it is kept by WatchComputerWith.
 func (p *Project) KeepMemory(about string, bytes uint64) error {
 	return p.keepFigure(FigureMemory, about, int64(bytes))
 }

@@ -57,5 +57,5 @@ INSERT INTO marshal_runs VALUES
 	('run-old', 'PROJECT-local', 1, '{"State":"reviewing","Settings":{},"Tasks":[{"Branch":"marshal-extreme/run-old/a"}]}'),
 	('run-replaced', 'PROJECT-local', 1, '{"State":"drafting","PlanID":"P1","PlanVersion":1,"Settings":{"work_mode":"auto"}}'),
 	('run-draft', 'PROJECT-local', 1, '{"State":"drafting","PlanID":"P1","PlanVersion":2,"Tasks":[{"PlanTaskID":"x","State":"queued","Title":"Buy milk","ExpectedOutput":"milk"}],"Settings":{"work_mode":"auto"}}'),
-	('run-open', 'PROJECT-local', 4, '{"State":"awaiting_user","ArtifactRevision":2,"Settings":{"work_mode":"auto"},"GoalBinding":"Make a shop","Tasks":[{"Branch":"marshal/run-open/r2/a","State":"merged"},{"Branch":"marshal/run-open/r2/b"}]}'),
+	('run-open', 'PROJECT-local', 4, '{"State":"awaiting_user","ArtifactRevision":2,"Settings":{"work_mode":"auto"},"Tasks":[{"Branch":"marshal/run-open/r2/a","State":"merged"},{"Branch":"marshal/run-open/r2/b"}]}'),
 	('run-broken', 'PROJECT-local', 1, '{"State":');

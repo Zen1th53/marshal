@@ -69,7 +69,6 @@ func TestAnotherProject(t *testing.T) {
 	first := openIn(t, dir, folder)
 	in, err := first.Enter()
 	must(err)
-	must(in.TellWeb("http://127.0.0.1:1/"))
 	must(first.Put(Record{Kind: "turn", Key: "a", Bytes: []byte("first")}))
 
 	second := openIn(t, dir, next)
@@ -81,12 +80,13 @@ func TestAnotherProject(t *testing.T) {
 		t.Helper()
 		all, err := p.Running()
 		must(err)
-		if len(all) != 1 || all[0].Folder != p.Folder || !all[0].Same || all[0].Self != self ||
-			all[0].Web != "http://127.0.0.1:1/" || all[0].Started.IsZero() {
+		if len(all) != 1 || all[0].Folder != p.Folder || !all[0].Same || all[0].Self != self || all[0].Started.IsZero() {
 			t.Errorf("%+v", all)
 		}
 	}
-	must(in.Move(second))
+	in.Leave()
+	in, err = second.Enter()
+	must(err)
 	alone(second, true)
 	alone(openIn(t, dir, next), false) // as another program sees it
 
@@ -94,7 +94,9 @@ func TestAnotherProject(t *testing.T) {
 	c, err := second.SaveCopy()
 	must(err)
 	again := openIn(t, dir, next)
-	must(in.Move(again))
+	in.Leave()
+	in, err = again.Enter()
+	must(err)
 	alone(again, true)
 	_, err = again.RestoreCopy(c.ID)
 	must(err)
@@ -102,12 +104,6 @@ func TestAnotherProject(t *testing.T) {
 	in.Leave()
 	if all, err := again.Running(); err != nil || len(all) != 0 {
 		t.Errorf("after leaving: %+v, %v", all, err)
-	}
-
-	// A move that cannot be written down changes nothing. The file is closed by now.
-	other := openIn(t, dir, folder)
-	if in.Move(other) == nil || other.self.Load() != nil {
-		t.Error("a move after leaving")
 	}
 }
 

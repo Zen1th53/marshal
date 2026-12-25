@@ -16,8 +16,7 @@ import (
 type Copy struct {
 	ID     string // for the functions below; never show it
 	Made   time.Time
-	Folder string // the project's folder at that time
-	Name   string // the folder's own name
+	Name   string // of the project's folder at that time
 	Same   bool   // of this project, or of the same folder
 	Safety bool   // made by itself, just before another copy was brought back
 	Size   int64  // bytes
@@ -127,7 +126,7 @@ func (p *Project) RemoveCopy(id string) error {
 
 func (p *Project) outwardCopy(c backup.Copy) Copy {
 	return Copy{
-		ID: c.ID, Made: c.Made, Folder: c.Folder, Name: filepath.Base(c.Folder), Size: c.Size, Safety: c.Safety,
+		ID: c.ID, Made: c.Made, Name: filepath.Base(c.Folder), Size: c.Size, Safety: c.Safety,
 		Same: c.Project == p.ID || c.Folder == p.Folder,
 	}
 }

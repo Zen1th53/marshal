@@ -13,10 +13,9 @@ import (
 type Earlier struct {
 	Found bool   // an earlier Marshal was used in this folder
 	Mode  string // "manual", "auto", or "" when none was chosen
-	// Running says that an earlier Marshal has the folder open now. Its unfinished
-	// runs then go on there and can still be delivered by it: nothing was closed.
-	Running       bool
-	Unfinished    []EarlierRun          // Auto runs that were not closed, oldest first
+	// Unfinished are the Auto runs that were not closed, oldest first. While an earlier
+	// Marshal has the folder open they go on there and can still be delivered by it.
+	Unfinished    []EarlierRun
 	Waiting       []EarlierTask         // tasks finished in Manual and not merged, oldest first
 	Planned       []EarlierPlanned      // tasks without a result, oldest first
 	Conversations []EarlierConversation // newest first
@@ -27,25 +26,19 @@ type Earlier struct {
 type EarlierRun struct {
 	ID       string
 	Branches []string
-	Goal     string // what it was to do, one line; may be empty
-	// Joined is the one of Branches with all its finished tasks together, "" when no
-	// task got that far. Whole says that every task is in it.
-	Joined string
-	Whole  bool
 }
 
 // EarlierTask is work that a worker of an earlier Marshal finished in Manual, and that
 // waited there for a merge. The state of then is all that is known here: the branch may
-// be gone, and Commit may have been merged since by other means. Whoever has Git looks.
+// be gone, and the work may have been merged since by other means. Whoever has Git looks.
 type EarlierTask struct {
 	Title  string // one line
 	Branch string
-	Commit string // the finished work, on Branch
 }
 
 // EarlierPlanned is a task that was planned in an earlier Marshal and has no result: of a
-// Manual plan, or of an Auto plan that was not started. While Running, a worker there may
-// be at it just now.
+// Manual plan, or of an Auto plan that was not started. While that Marshal has the folder
+// open, a worker there may be at it just now.
 type EarlierPlanned struct {
 	ID    string   // the same each time, and of no other task here; never show it
 	Title string   // one line
@@ -88,10 +81,9 @@ type earlierState struct {
 // It reads files each time and can take a while: call it off the first screen's
 // path. Open does not call it.
 func (p *Project) Earlier() Earlier {
-	running := p.EarlierRunning() // before its state, which it may be changing
 	found, notes := state.Earlier(p.Folder).Read()
 	p.tell(notes)
-	e := Earlier{Found: found.Found, Running: running, Mode: found.Mode}
+	e := Earlier{Found: found.Found, Mode: found.Mode}
 	for _, t := range found.Waiting {
 		e.Waiting = append(e.Waiting, EarlierTask(t))
 	}

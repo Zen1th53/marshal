@@ -109,7 +109,6 @@ func (s *saved) readRuns(db *sql.DB) error {
 			PlanID           string
 			PlanVersion      int64
 			ArtifactRevision int64
-			GoalBinding      string
 			Tasks            []savedTask
 		}
 		if json.Unmarshal([]byte(data), &run) != nil || run.State == "" {
@@ -131,17 +130,9 @@ func (s *saved) readRuns(db *sql.DB) error {
 		if manual {
 			return nil
 		}
-		found := Run{ID: id, Goal: title(run.GoalBinding)}
+		found := Run{ID: id}
 		prefix := "marshal/"
-		in, all := 0, 0
 		for _, t := range run.Tasks {
-			switch t.State {
-			case "merged":
-				in, all = in+1, all+1
-			case "cancelled":
-			default:
-				all++
-			}
 			if t.Branch != "" && !slices.Contains(found.Branches, t.Branch) {
 				found.Branches = append(found.Branches, t.Branch)
 			}
@@ -155,9 +146,6 @@ func (s *saved) readRuns(db *sql.DB) error {
 			joined = fmt.Sprintf("%s%s/r%d/integration", prefix, id, run.ArtifactRevision)
 		}
 		found.Branches = append(found.Branches, joined)
-		if in > 0 {
-			found.Joined, found.Whole = joined, in == all
-		}
 		s.runs = append(s.runs, found)
 		return nil
 	}, "SELECT run_id, data_json FROM marshal_runs ORDER BY rowid")
@@ -186,7 +174,7 @@ func (s *saved) sort(run string, t savedTask) {
 		}
 		s.planned = append(s.planned, p)
 	case t.Branch != "" && (t.State == "handed_in" || t.State == "accepted"):
-		s.built = append(s.built, Built{name, t.Branch, t.ResultCommit})
+		s.built = append(s.built, Built{name, t.Branch})
 	}
 }
 

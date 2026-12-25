@@ -83,7 +83,7 @@ func TestSavedAndFoundAgain(t *testing.T) {
 	h := New()
 	h.KeepIn(dir)
 	recent, err := h.Recent()
-	if err != nil || len(recent) != 2 || recent[0].Name != filepath.Base(other) || recent[1].ID != p.ID {
+	if err != nil || len(recent) != 2 || recent[0].Name != filepath.Base(other) || recent[1].Folder != p.Folder {
 		t.Errorf("recent: %+v, %v", recent, err)
 	}
 }

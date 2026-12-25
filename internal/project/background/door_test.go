@@ -13,7 +13,7 @@ import (
 
 func TestLend(t *testing.T) {
 	// A path that is too long for a socket is no hindrance.
-	d, err := Open(filepath.Join(t.TempDir(), strings.Repeat("long", 25)), "1")
+	d, err := Open(filepath.Join(t.TempDir(), strings.Repeat("long", 25)))
 	if err != nil {
 		t.Fatal(err)
 	}
