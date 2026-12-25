@@ -254,13 +254,13 @@ func TestOrdersFollowTheConversation(t *testing.T) {
 
 	w.mu.Lock()
 	c := w.now["two"]
-	c.Mode, c.Free = manual, false
+	c.Mode, c.Free, c.Engine.Model, c.ModelName = manual, false, "haiku", "Haiku 5.5" // both were changed in the open conversation
 	w.now["two"] = c
 	w.mu.Unlock()
 	for i, one := range [][2]string{{"work_plan", `{"order":"Do a"}`}, {"work_design", `{"order":"Do a"}`}, {"work_check_plan", `{}`}} {
 		w.orders("two", one[0], one[1])
 		until(t, one[0], func() bool { return len(w.opens()) == 3+i && len(w.Jobs()) == 0 })
-		if o := w.opens()[2+i]; o.Engine != usual || o.Mode != manual {
+		if o := w.opens()[2+i]; o.Engine != (EngineChoice{Engine: "claude", Model: "haiku"}) || o.Mode != manual {
 			t.Errorf("%s: %+v", one[0], o)
 		}
 	}

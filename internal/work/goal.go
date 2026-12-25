@@ -151,6 +151,7 @@ func (h *Head) newPlanReview(ctx context.Context, engine EngineChoice, terms Ter
 			spoken = language.Of(g.Orders[len(g.Orders)-1])
 			text = "The user's orders:\n" + strings.Join(g.Orders, "\n") + "\n\n" + text
 		}
+		j.named = h.named(h.needs.Folder, "")
 		answer, last := h.converse(ctx, j, Reviewer, h.needs.Folder, choice, spoken, Message{Text: goal.Look(text, spoken.Ask())})
 		if last.Kind == Failed || last.Stopped {
 			return last
@@ -158,7 +159,7 @@ func (h *Head) newPlanReview(ctx context.Context, engine EngineChoice, terms Ter
 		if strings.TrimSpace(answer) == "" {
 			return Event{Kind: Failed, Text: "The reviewer ended without an answer."}
 		}
-		r := h.found(answer, choice, last, h.named(h.needs.Folder, ""))
+		r := h.found(answer, choice, last, j.named)
 		if err := h.changeGoal(func(g *Goal) { g.Review = r }); err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}

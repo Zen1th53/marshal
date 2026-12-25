@@ -134,6 +134,11 @@ func (h *Head) learn(ordered ...EngineChoice) learned {
 	return l
 }
 
+// LearnNames asks again for the names that StepTitle shows. Call it when the models of an
+// engine were read only after a conversation had been opened: until then a step names the
+// model that Settings has for workers by its ID. No engine may be locked.
+func (h *Head) LearnNames() { h.learn() }
+
 // namesOf are the names of an engine and its model as far as they are known.
 func (h *Head) namesOf(c EngineChoice, now Conversation, l learned) (engine, model string) {
 	engine = cmp.Or(l.engines[c.Engine], c.Engine)
