@@ -96,10 +96,8 @@ func (c *Chat) modeMoved(m ModeMoved) (moved bool) {
 		return false
 	}
 	held := map[*talk]bool{c.open: true}
-	for _, some := range []map[*talk]bool{c.replying, c.waiting} {
-		for t := range some {
-			held[t] = true
-		}
+	for t := range c.replying {
+		held[t] = true
 	}
 	for t := range held {
 		last := t.last()

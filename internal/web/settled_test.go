@@ -18,7 +18,7 @@ type cutOff struct {
 
 func (c *cutOff) needs() web.Needs {
 	needs := newOutside().needs()
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		return []web.Turn{c.turn}, nil

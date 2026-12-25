@@ -1298,7 +1298,6 @@
     if (f.system?.thermalGuard) return "The host is warm.";
     // A reply that waits for a limit does not work.
     if (c.run === "working") return (f.thread?.turns || []).at(-1)?.waits ? "Marshal is waiting." : "Marshal is working.";
-    if (f.conversation?.limit && queued.some(function (m) { return m.state === "intent" && !m.held; })) return "The limit is used up.";
     // The same that stands under it with its buttons, and in the memory.
     var elsewhere = f.waits || [], asks = elsewhere.filter(w => w.blocks).length, more = elsewhere.length;
     if (asks) return asks === 1 ? "One question waits in another place." : asks + " questions wait in other places.";

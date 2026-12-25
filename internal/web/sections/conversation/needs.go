@@ -51,12 +51,9 @@ type Needs struct {
 	// the following and not the reply. Nil: a reply that another window started is
 	// shown as far as it was kept.
 	Follow func(ctx context.Context, conversation string) (<-chan Event, bool)
-	// Notices are sentences of Marshal that belong to no reply. They stand over
-	// the conversation until the user closes them. Asked once, when the window
-	// opens. Nil: there are none.
-	Notices func() []string
-	// News are more such sentences, while the window is open, until ctx ends. One
-	// that stands there already is not shown twice. Nil: none come.
+	// News are sentences of Marshal that belong to no reply, until ctx ends. They stand
+	// over the conversation until the user closes them. One that stands there already is not
+	// shown twice. Nil: none come.
 	News func(ctx context.Context) <-chan string
 	// Told are sentences like News that can have lines under them and a button, and that
 	// can be changed or taken back: those there are when ctx begins, and each new one until
@@ -79,23 +76,14 @@ type Needs struct {
 	// first; an empty text gives any. more says that there are others. Nil: the
 	// message box offers none.
 	Files func(ctx context.Context, text string) (paths []string, more bool, err error)
-	// Steer adds words to the running reply. Nil: words written meanwhile wait for
-	// its end.
-	Steer func(conversation, text string) error
 	// AnswerWith is Answer with words of the user, such as why they said No. Nil: a
 	// question is answered without words.
 	AnswerWith func(conversation, question, choice, words string) error
-	// KeptWaiting gives back what KeepWaiting was given last, nothing when there is
-	// none: the messages that wait to be sent, one small record for the project.
-	// Nil: they are gone when Marshal closes.
-	KeptWaiting func() ([]byte, error)
-	KeepWaiting func([]byte) error
 	// Pin keeps a conversation at the top of the list, or no longer. Nil: it is not
 	// offered.
 	Pin func(conversation string, on bool) error
-	// Queue holds the messages that wait where every window sees them. Nil: this
-	// window holds its own, and KeptWaiting and KeepWaiting count. With it they do
-	// not, and Follow has to be set: what goes out is seen through it.
+	// Queue holds the messages that wait where every window sees them. It has to be set,
+	// and Follow too: what goes out is seen through it.
 	Queue *Queue
 	// SendAgain sends the message of a turn that has CutOff once more, with two models
 	// only to those whose reply was cut off, and Leave
@@ -266,9 +254,6 @@ type Message struct {
 	// are always those of the lead. Nil: only one model is chosen.
 	Second *Voice
 	Who    Who // to which of the two it goes; empty without Second
-	// Passed: Text passes the last reply of the second on to the lead, so the lead need
-	// not be told of that reply again.
-	Passed bool
 }
 
 // File is one file attached to a message.
@@ -337,11 +322,8 @@ type Event struct {
 	Button         Button
 	Mode           string // the ID of a permission mode
 	Commands       []Command
-	// Until comes with Failed and FailedWithButton when a limit of the engine was
-	// reached: then it is over. The message goes out again after it by itself.
-	Until time.Time
-	// Limited comes with the same two: a usage limit was the reason, so there is no fault
-	// to report. With Until it is not needed.
+	// Limited comes with Failed and FailedWithButton: a usage limit was the reason, so
+	// there is no fault to report.
 	Limited bool
 	Added   *AddedWords
 	Turn    string // the ID that the reply is kept under, as in Turn.ID; may be empty

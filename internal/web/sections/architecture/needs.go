@@ -35,12 +35,9 @@ type Needs struct {
 	// Logic are the drawings of what happens step by step. It is asked whenever the
 	// map is read.
 	Logic func() ([]Course, error)
-	// Create draws a new map after the user's wish, which may be empty. Answer
-	// answers a question in it.
-	Create func(ctx context.Context, wish string) <-chan Event
-	// CreateWith is Create by the engine and the model that the page names: those of the
-	// open conversation. Only with it the page says who draws, because Create alone
-	// does not tell. An empty Engine leaves it to the Marshal.
+	// CreateWith draws a new map after the user's wish, which may be empty, by the engine
+	// and the model that the page names: those of the open conversation. An empty Engine
+	// leaves it to the Marshal. Answer answers a question in it.
 	CreateWith func(ctx context.Context, wish string, who Builder) <-chan Event
 	Answer     func(question, choice string) error
 	Accept     func(revision int, digest string) error
@@ -58,13 +55,11 @@ type Needs struct {
 	Overview func(ctx context.Context, offset int) (Answer, error)
 	Lines    func(file string, from, to int) (Place, error)
 
-	// ReadPart asks an engine what happens in a part, by its ID; Functions and Logic
+	// ReadPartWith asks an engine what happens in a part, by its ID; Functions and Logic
 	// tell it after the end. Its questions go to Answer. It is not asked while a map
 	// is drawn. Inside says when that was done last; false when it never was.
-	ReadPart func(ctx context.Context, part string) <-chan Event
-	Inside   func(part string) (PartRead, bool, error)
-	// ReadPartWith is to ReadPart what CreateWith is to Create.
 	ReadPartWith func(ctx context.Context, part string, who Builder) <-chan Event
+	Inside       func(part string) (PartRead, bool, error)
 	// LastReport is the last answer of Conform, also after a restart; false when
 	// there is none. It is asked whenever the map is read.
 	LastReport func(ctx context.Context) (Report, bool, error)

@@ -24,7 +24,7 @@ func TestAMapThatCameOutTheSame(t *testing.T) {
 				Lines: []web.MapLine{{ID: "l1", From: "a", To: "b"}, {ID: "l2", From: "b", To: "c"}},
 				Areas: []web.MapArea{{ID: "x", Name: "What the visitor sees", Parts: []string{"a", "c"}}, {ID: "y", Name: "Money", Parts: []string{"b"}}}}, nil
 		},
-		Create: func(_ context.Context, words string) <-chan web.MapEvent {
+		CreateWith: func(_ context.Context, words string, _ web.MapBuilder) <-chan web.MapEvent {
 			if words == "new" {
 				revision <- 1 + <-revision
 			}

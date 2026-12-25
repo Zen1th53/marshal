@@ -16,10 +16,6 @@ type Needs struct {
 	Version func() string
 	// FirstUse says what is there and what is missing on this computer.
 	FirstUse func(ctx context.Context) []Check
-	// ChooseFolder carries out the button of a check that has a Step.
-	// The page itself carries out StepFolder and StepIdentity when their needs
-	// below are there; ChooseFolder gets every other one.
-	ChooseFolder func(ctx context.Context, step string) error
 
 	// Folders lists the folders that were opened before, the newest first. FoldersIn
 	// lists what is in one, and "" is where the user's folders are; it gives folders
@@ -43,10 +39,8 @@ type Needs struct {
 	// versions. It is asked for a press and may take seconds.
 	Inventory func(ctx context.Context) []InventoryLine
 
-	// PrepareReport shows what would be sent. Only SendReport sends it.
-	// PrepareReportWith is the same for a user who also says how to be reached; it
-	// takes the place of PrepareReport.
-	PrepareReport     func(words string) (Prepared, error)
+	// PrepareReportWith shows what would be sent. Only SendReport sends it. contact is how
+	// the user can be reached, and may be empty.
 	PrepareReportWith func(words, contact string) (Prepared, error)
 	// KeepReport writes a prepared report to a file on this computer and sends
 	// nothing. ReportFile gives it as a file for a download.
@@ -383,8 +377,8 @@ func (p *Page) Frame() any {
 		"update": p.update, "looking": p.looking, "installing": p.installing, "line": p.line,
 		"question": p.question, "outcome": p.outcome, "sent": sent, "sentTrouble": p.sentTrouble, "then": p.then,
 		"can": map[string]bool{"look": n.LookForUpdate != nil, "install": n.InstallUpdate != nil,
-			"report": (n.PrepareReport != nil || n.PrepareReportWith != nil) && n.SendReport != nil, "contact": n.PrepareReportWith != nil,
-			"keep": n.KeepReport != nil, "file": n.ReportFile != nil, "inventory": n.Inventory != nil, "answer": n.AnswerCrash != nil, "step": n.ChooseFolder != nil,
+			"report": n.PrepareReportWith != nil && n.SendReport != nil,
+			"keep":   n.KeepReport != nil, "file": n.ReportFile != nil, "inventory": n.Inventory != nil, "answer": n.AnswerCrash != nil,
 			"folder": n.OpenFolder != nil && (n.Folders != nil || n.FoldersIn != nil), "browse": n.FoldersIn != nil, "identity": n.SaveIdentity != nil},
 	}
 }
@@ -422,11 +416,6 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	switch {
 	case action == "check" && n.FirstUse != nil:
 		p.check()
-	case action == "step" && n.ChooseFolder != nil:
-		if err := n.ChooseFolder(p.ctx, q.ID); err != nil {
-			return refused(err)
-		}
-		p.check()
 	case action == "folder" && n.OpenFolder != nil:
 		return p.openFolder(q.ID)
 	case action == "identity" && n.SaveIdentity != nil:
@@ -452,12 +441,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 			return refused(errors.New("Look for a newer version first."))
 		}
 		p.install(version)
-	case action == "prepare" && (n.PrepareReportWith != nil || n.PrepareReport != nil):
-		prepare := n.PrepareReportWith
-		if prepare == nil {
-			prepare = func(words, _ string) (Prepared, error) { return n.PrepareReport(words) }
-		}
-		report, err := prepare(q.Words, strings.TrimSpace(q.Contact))
+	case action == "prepare" && n.PrepareReportWith != nil:
+		report, err := n.PrepareReportWith(q.Words, strings.TrimSpace(q.Contact))
 		if err != nil {
 			return refused(err)
 		}

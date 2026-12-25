@@ -58,7 +58,7 @@ func (c *Chat) nameOf(engine, model, other string) string {
 
 func (c *Chat) addTwo(t *talk, m *Message, with goods) {
 	if _, s := c.voices(t); s != nil {
-		m.Second, m.Who, m.Passed = s, cmp.Or(with.who, Both), with.passed
+		m.Second, m.Who = s, cmp.Or(with.who, Both)
 	}
 }
 

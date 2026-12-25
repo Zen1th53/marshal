@@ -24,7 +24,7 @@ func TestEveryPieceIsPassedOnAtOnce(t *testing.T) {
 			sent := make([]time.Time, pieces+1)
 			needs := newOutside().needs()
 			begin := make(chan bool)
-			needs.Send = func(context.Context, web.Message) <-chan web.Event {
+			needs.Conversation.Send = func(context.Context, web.Message) <-chan web.Event {
 				out := make(chan web.Event)
 				go func() {
 					defer close(out)

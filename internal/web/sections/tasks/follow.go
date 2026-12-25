@@ -62,28 +62,20 @@ func (p *Page) old() bool {
 	return now.words() != stood
 }
 
-// ownNow reads what was changed outside a run.
-func (p *Page) ownNow(talk string) ([]OwnChanges, error) {
-	if p.needs.OwnIn != nil {
-		return p.needs.OwnIn(p.ctx, talk)
-	}
-	return p.needs.Own(p.ctx)
-}
-
 // lookAtOwn reads only what was changed outside a run, for a page that is in view: the
 // user changes files without a word, and in a large project it takes too long to ask all
 // the time. One look runs at a time. After an error the list that is shown stays.
 func (p *Page) lookAtOwn() {
 	talk := p.talk()
 	p.mu.Lock()
-	if p.needs.OwnIn == nil && p.needs.Own == nil || p.looking || p.loading || !p.loaded || p.needs.OwnIn != nil && p.shown != talk {
+	if p.needs.OwnIn == nil || p.looking || p.loading || !p.loaded || p.shown != talk {
 		p.mu.Unlock()
 		return
 	}
 	p.looking = true
 	version := p.version
 	p.mu.Unlock()
-	own, err := p.ownNow(talk)
+	own, err := p.needs.OwnIn(p.ctx, talk)
 	p.mu.Lock()
 	p.looking = false
 	// What was read as a whole meanwhile is newer.

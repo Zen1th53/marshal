@@ -39,23 +39,19 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 
 	card := c.card()
 	tokens := fields{"say": sign(card, "say")}
-	run, attention, state := "ready", fields(nil), "READY"
+	run, attention := "ready", fields(nil)
 	var decision any
-	inbox := fields{"count": 0, "lines": []string{}, "next": ""}
-	work, fromYou := "none running", "nothing"
 	if r != nil {
-		run, state = "working", "WORKING"
+		run = "working"
 	}
 	if t.asked != nil {
 		title := "Marshal asks · " + lead(t.asked.Text)
-		run, state, fromYou = "needs-you", "YOUR TURN", title
-		attention = fields{"kind": "decision", "remaining": 0}
-		inbox = fields{"count": 1, "lines": []string{title}, "next": title}
-		actions, choices := []fields{}, []fields{}
+		run = "needs-you"
+		attention = fields{"remaining": 0}
+		choices := []fields{}
 		for i, choice := range t.asked.Choices {
 			key, value := strconv.Itoa(i+1), "ask:"+strconv.Itoa(i)
-			actions = append(actions, fields{"key": key, "label": choice.Label})
-			choices = append(choices, fields{"id": "card.choose", "value": value, "key": key, "label": choice.Label, "local": false, "no": choice.No, "onlyWords": onlyWords(t.asked.Question, choice)})
+			choices = append(choices, fields{"id": "card.choose", "value": value, "key": key, "label": choice.Label, "no": choice.No, "onlyWords": onlyWords(t.asked.Question, choice)})
 			tokens["choice:card.choose/"+value] = sign(card, "choice:card.choose/"+value)
 		}
 		first := fields{"text": t.asked.Text}
@@ -67,9 +63,9 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 			lines = append(lines, fields{"label": reasonLabel, "text": why})
 		}
 		decision = fields{
-			"kind": "ask", "title": title, "summary": "One press sends your answer.", "nodes": []any{},
-			"lines":   lines,
-			"actions": actions, "links": []any{}, "revision": card, "choices": choices,
+			"kind": "ask", "title": title, "summary": "One press sends your answer.",
+			"lines":    lines,
+			"revision": card, "choices": choices,
 			// Whether a No can say why.
 			"words": c.needs.AnswerWith != nil,
 			"since": stamp(t.asked.since),
@@ -81,12 +77,12 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
 		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": levelsOf(e, m)},
 		"mode":  c.drawMode(t, e),
-		"can":   fields{"stop": true, "steer": c.steers(t), "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
+		"can":   fields{"stop": true, "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
 	}
 	if name := c.lastName(t, e, m); name != "" {
 		facts["model"].(fields)["name"] = name
 	}
-	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil, "chatBound": true}
+	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil}
 	c.drawTwo(t, facts, marshal)
 	if t.size > 0 {
 		facts["context"] = fields{"used": t.used, "size": t.size}
@@ -136,7 +132,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		}
 	}
 	c.drawPresses(t, turns)
-	thread := fields{"available": true, "resync": false, "truncated": false, "turns": turns}
+	thread := fields{"turns": turns}
 	if len(t.turns) == 0 && c.trouble != "" {
 		thread["note"] = c.trouble
 	}
@@ -160,7 +156,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 			status["rate"] = speed
 		}
 	}
-	console := fields{"mode": "manual", "run": run, "status": status}
+	console := fields{"run": run, "status": status}
 	if attention != nil {
 		console["attention"] = attention
 	}
@@ -169,23 +165,18 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	}
 	// By kept the page keeps what is written and not sent; id is another one each time a
 	// conversation is opened.
-	talking := fields{"id": t.page, "kept": t.kept, "oldest": from + 1, "queue": c.drawWaiting(t), "sendNow": c.sendNow(t), "facts": facts}
-	if until := c.limited(t); time.Now().Before(until) {
-		talking["limit"] = fields{"until": stamp(until)}
-	}
+	talking := fields{"id": t.page, "kept": t.kept, "oldest": from + 1, "queue": c.drawWaiting(t), "facts": facts}
 	return fields{
 		"notices":      append([]string{}, c.notices...),
 		"told":         c.drawTold(),
 		"act":          fields{"card": card, "tokens": tokens, "sayMax": sayMax},
-		"top":          fields{"workMode": "manual", "project": c.project.Name, "run": "", "state": state},
+		"top":          fields{"project": c.project.Name},
 		"console":      console,
-		"nowLine":      fields{"marshal": e.ID, "work": work, "fromYou": fromYou, "fromYouOK": t.asked == nil},
 		"thread":       thread,
 		"conversation": talking,
 		"marshal":      marshal,
 		"engines":      engines,
 		"decision":     decision,
-		"inbox":        inbox,
 		"folder":       c.project.Folder,
 	}
 }
@@ -325,9 +316,6 @@ func (r *turn) advice() string {
 	why := ended(r.why())
 	if r.state != "failed" {
 		return why
-	}
-	if r.again {
-		return why + " Your message goes out again after the reset."
 	}
 	if r.missing {
 		return why // it is not here the next time either

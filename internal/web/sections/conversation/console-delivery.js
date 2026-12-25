@@ -44,8 +44,7 @@ function createConsoleDelivery(thread, host) {
 
   let conversation = "", owner = false, online = false, busy = false, disposed = false;
   let past = [], live = [], shown = [], loading = false, begins = "";
-  let now = "Send now"; // what sending a waiting message at once means
-  let queue = null, limit = null, drawn = "", editing = null, whole = "";
+  let queue = null, drawn = "", editing = null, whole = "";
 
   // One press is one request. A lost answer is asked for again under the same
   // ID, so that it never becomes a second action.
@@ -155,7 +154,7 @@ function createConsoleDelivery(thread, host) {
 
   function move(first, second) {
     return act({action: "move", message: first.id, revision: first.revision,
-      next: second.id, nextRevision: second.revision});
+      next: second.id});
   }
 
   async function edit(message) {
@@ -211,7 +210,7 @@ function createConsoleDelivery(thread, host) {
     if (next) named("Move down", () => move(message, next));
     if (draftBox()) named("Pull back", () => pull(message));
     named("Edit", () => edit(message));
-    named(now, () => act({action: "send-now", message: message.id, revision: message.revision}));
+    named("Send now", () => act({action: "send-now", message: message.id, revision: message.revision}));
     named("Remove", () => remove(message));
     return box;
   }
@@ -241,15 +240,9 @@ function createConsoleDelivery(thread, host) {
     fade();
   }
 
-  function when(at) {
-    const today = at.toDateString() === new Date().toDateString();
-    return at.toLocaleString([], {...(today ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
-  }
-
   function draw(force) {
     const messages = queue || [];
-    const reset = new Date(limit?.until || NaN), passed = reset <= Date.now();
-    const key = JSON.stringify([conversation, owner, messages, now, limit, passed, !!draftBox()]);
+    const key = JSON.stringify([conversation, owner, messages, !!draftBox()]);
     if (key === drawn && !force) return;
     const had = below.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     drawn = key;
@@ -270,7 +263,7 @@ function createConsoleDelivery(thread, host) {
           box.append(el);
         };
         answer("Leave it", {action: "arrived"});
-        answer("Send again", {action: "send-again", newId: host.id()});
+        answer("Send again", {action: "send-again"});
       }
       face.push(box);
     }
@@ -283,17 +276,10 @@ function createConsoleDelivery(thread, host) {
     }
     const rows = [], held = waits.filter(m => m.held);
     if (waits.length) rows.push(make("div", "cc-reason", waits.length === 1 ? "1 message waits" : waits.length + " messages wait"));
-    if (limit && waits.some(m => !m.held)) {
-      rows.push(make("div", "cc-reason", isNaN(reset)
-        ? "The provider's limit is reached, and it did not say when it resets. What waits stays here until you send it."
-        : passed ? "The provider's limit was due to reset at " + when(reset) + ". What waits goes out by itself shortly."
-        : "The provider's limit is reached. What waits goes out by itself after the reset at " +
-          when(reset) + "."));
-    }
     if (held.length && owner) {
       const box = make("div", "cc-item");
       box.append(make("span", "", "What is held goes out when you let it go on."));
-      const go = button("Let them go on", () => act({action: "continue", held: held.map(m => m.id)}));
+      const go = button("Let them go on", () => act({action: "continue"}));
       go.setAttribute("aria-label", "Let the held messages go on");
       box.append(go);
       rows.push(box);
@@ -368,8 +354,6 @@ function createConsoleDelivery(thread, host) {
     if (!owner) sessions?.close();
     older.disabled = loading;
     queue = talk?.queue || null;
-    limit = talk?.limit || null;
-    now = talk?.sendNow || "Send now";
     above.hidden = below.hidden = !talk;
     if (!talk) return frame;
     draw(false);

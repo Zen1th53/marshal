@@ -133,9 +133,9 @@ func (p *Page) read() {
 	}
 	var own []OwnChanges
 	talk := p.talk()
-	if p.needs.OwnIn != nil || p.needs.Own != nil {
+	if p.needs.OwnIn != nil {
 		var err error
-		own, err = p.ownNow(talk)
+		own, err = p.needs.OwnIn(p.ctx, talk)
 		failed = errors.Join(failed, err)
 	}
 	var reviews []OwnReview

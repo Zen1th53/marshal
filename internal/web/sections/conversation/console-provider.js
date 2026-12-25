@@ -90,7 +90,6 @@ function createConsoleProvider(composer, board, sent) {
   file.hidden = true;
   const attach = button("cp-pick cp-attach", "", () => canAttach() && file.click());
   attach.append(make("span", "cp-word", "Attach a file"), icon("M8 3.2v9.6M3.2 8h9.6"));
-  const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, composer.text()));
   const line = button("cp-facts", "", () => open("about", line));
   line.setAttribute("aria-haspopup", "dialog");
   bar.append(pair, ...(two ? [two.chip, two.who] : []), pick.mode, attach, file, ...(lists?.buttons || []), line);
@@ -103,8 +102,6 @@ function createConsoleProvider(composer, board, sent) {
   more.setAttribute("aria-expanded", "false");
   more.setAttribute("aria-label", "Conversation options");
   row.insertBefore(more, row.querySelector(".cc-submit"));
-  composer.tools.append(add);
-  add.hidden = true;
   const said = make("div", "cc-feedback cp-said");
   said.setAttribute("role", "status");
   const dialog = make("dialog", "cp-dialog");
@@ -255,10 +252,6 @@ function createConsoleProvider(composer, board, sent) {
     const answer = await once(JSON.stringify([conversation, draft, []]), id => request({action: "send", text: draft}, id));
     if (answer.status !== "done" || answer.waits) back();
     return result(answer);
-  }
-
-  function addToTurn(draft) {
-    return once(JSON.stringify([conversation, "add", draft]), id => request({action: "add", turn: running(), text: draft}, id)).then(result);
   }
 
   function stop() { return request({action: "stop", turn: running()}).then(result); }
@@ -732,7 +725,7 @@ function createConsoleProvider(composer, board, sent) {
     row("Context", c && c.used != null ? c.used.toLocaleString("en-US") + (c.size ? " of " + c.size.toLocaleString("en-US") : "") + " tokens" : "Not known yet.");
     row("Files", offers(can.files));
     row("Stop a turn", can.stop === true ? "Yes: Esc, or the stop button." : offers(can.stop));
-    row("Add to a running turn", can.steer === false ? who() + " does not offer it. Your message waits for its turn." : offers(can.steer));
+    row("Add to a running turn", who() + " does not offer it. Your message waits for its turn.");
     row("Copy the conversation", offers(can.copy));
     return [list];
   }
@@ -802,13 +795,12 @@ function createConsoleProvider(composer, board, sent) {
       full === null ? "" : "context " + full + "%",
       place?.folder || "", place?.branch || ""
     ];
-    const writes = owner && !!input.value.trim() && !files.length;
     const labels = Object.keys(kinds).map(kind => {
       // What is not known takes no room beside the box.
       const unknown = kind === "model" ? "Model" : chosen(kind) || !facts?.[kind]?.options?.length ? "" : kind === "mode" ? kinds.mode : "Thinking";
       return [kind, setting?.kind === kind && !setting.seat ? "setting…" : chosen(kind) || unknown];
     });
-    const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, setting?.seat, owner, online, labels, running(), facts?.can?.steer, writes]);
+    const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, setting?.seat, owner, online, labels]);
     if (key !== drawnBar) {
       drawnBar = key;
       line.replaceChildren(...parts.map((text, i) => {
@@ -837,8 +829,6 @@ function createConsoleProvider(composer, board, sent) {
       ring.style.setProperty?.("--rest", levels.length && level >= 0 ? String(1 - (level + 1) / levels.length) : "1");
       attach.hidden = !owner;
       attach.disabled = !online;
-      add.hidden = !(running() && facts.can?.steer === true && writes);
-      add.disabled = !online;
     }
     two?.update({facts, usable: owner && online, online, picked: whoNow, seat, setting: setting?.seat && setting.kind});
     paint();
@@ -886,7 +876,7 @@ function createConsoleProvider(composer, board, sent) {
       sit("second");
     } else if (!facts?.second && seat) sit("");
     if (!whoAsks) whoNow = "";
-    busy = !!(facts?.turn || now?.queue?.length || now?.limit || frame.decision?.kind === "ask");
+    busy = !!(facts?.turn || now?.queue?.length || frame.decision?.kind === "ask");
     quotas = frame.limits || [];
     engines = frame.settings?.engines || {};
     workers = frame.workers || [];
@@ -897,8 +887,7 @@ function createConsoleProvider(composer, board, sent) {
     most = frame.act?.sayMax || 0;
     above.hidden = bar.hidden = more.hidden = said.hidden = !conversation;
     if (!conversation) {
-      add.hidden = true;
-      return state;
+          return state;
     }
     // The agent can have changed the branch.
     if (!place && !placing || wasRunning && !running()) here();

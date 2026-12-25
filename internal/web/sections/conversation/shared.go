@@ -122,7 +122,7 @@ func (c *Chat) queueShared(t *talk, q request) reply {
 				next = all[at+1].ID
 			}
 			c.mu.Lock()
-			t.removed = &removed{id: q.Message, next: next, shared: &all[at]}
+			t.removed = &removed{id: q.Message, next: next, message: all[at]}
 			c.mu.Unlock()
 		}
 	case "continue":

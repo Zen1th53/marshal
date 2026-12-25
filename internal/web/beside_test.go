@@ -16,8 +16,8 @@ func TestBesideAPart(t *testing.T) {
 	t.Parallel()
 	o := newOutside()
 	needs := o.needs()
-	send := needs.Send
-	needs.Send = func(ctx context.Context, m web.Message) <-chan web.Event {
+	send := needs.Conversation.Send
+	needs.Conversation.Send = func(ctx context.Context, m web.Message) <-chan web.Event {
 		if m.Text == "wait" {
 			return send(ctx, m)
 		}
@@ -70,7 +70,7 @@ func TestBesideAPart(t *testing.T) {
 
 	// A message that waits says so there, and is gone when it was taken back.
 	p.tell(map[string]any{"action": "send", "text": "wait"})
-	p.waitFor("the message before it", func() bool { return p.waits() == "" })
+	p.shows("thread.turns.1.thinking", true)
 	p.says(p.do("map", "talk", place("And now?", "")), "done")
 	f := p.shows("places.map.talks.part:shop.1.state", "waits")
 	p.tell(map[string]any{"action": "remove", "message": at(f, "conversation.queue.0.id"), "revision": at(f, "conversation.queue.0.revision")})
@@ -90,7 +90,7 @@ func TestBesideAPartWithASharedList(t *testing.T) {
 	var all []web.Queued
 	turns := []web.Turn{{ID: "t1", Text: "wait", Engine: "claude", State: web.TurnFinished}}
 	follows := false
-	needs.Open = func(string) ([]web.Turn, error) { mu.Lock(); defer mu.Unlock(); return slices.Clone(turns), nil }
+	needs.Conversation.Open = func(string) ([]web.Turn, error) { mu.Lock(); defer mu.Unlock(); return slices.Clone(turns), nil }
 	needs.Conversation.Follow = func(context.Context, string) (<-chan web.Event, bool) {
 		mu.Lock()
 		defer mu.Unlock()

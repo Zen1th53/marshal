@@ -263,7 +263,7 @@ func TestMoreOfTheMemoryOnThePage(t *testing.T) {
 	  answers["/api/places/memory?what=gone"] = {status: "done", gone: [{title: "Port", kind: "fact", kept: true, why: "Wrong", at: "2026-01-01T09:00:00Z"}], trouble: ""};
 	  answers["/api/places/memory?what=told"] = {status: "done", hidden: [{reader: "", author: "codex"}], trouble: ""};
 	  answers["/api/places/memory?find"] = {entries: [m], trouble: ""};
-	  show({memory: {ready: true, waiting: [], trouble: "", version: 1, can: {edit: true, delete: true, why: true, history: true, bringback: true, gone: true, told: true, write: true, take: true}}})`)
+	  show({memory: {ready: true, waiting: [], trouble: "", version: 1, can: {edit: true, delete: true, history: true, bringback: true, gone: true, told: true, write: true, take: true}}})`)
 	b.run(`press(slot, "Open Tabs")`)
 	b.says(`slot.textContent`, "You changed it", "What it said until then", "Use spaces.")
 	b.run(`press(slot, "Bring this back")`)
@@ -344,7 +344,7 @@ func TestLastLineAndTeamFollowTheSettings(t *testing.T) {
 	look <- web.Look{StatusLine: []string{"branch", "workers", "resets", "tokens", "speed"}}
 	var off atomic.Bool
 	needs.Settings = web.SettingsNeeds{Look: func(context.Context) <-chan web.Look { return look }, Set: func(context.Context, string, string) error { off.Store(true); return nil }}
-	needs.Project = func() (web.Project, error) { return web.Project{Name: "notes", Branch: "main"}, nil }
+	needs.Conversation.Project = func() (web.Project, error) { return web.Project{Name: "notes", Branch: "main"}, nil }
 	needs.Limits.Limits = func(context.Context) ([]web.Account, error) {
 		return []web.Account{{Engine: "claude", Spans: []web.LimitSpan{{Length: 5 * time.Hour, Resets: time.Now().Add(2*time.Hour + time.Minute)}}}}, nil
 	}

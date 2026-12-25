@@ -152,14 +152,12 @@ func TestReportPage(t *testing.T) {
 	b := newBrowser(t)
 	b.section("report", "console-report.js")
 	b.says(`slot.textContent`, "Nothing here yet.")
-	b.run(`globalThis.install = {version: "1.2", checked: true, checking: false, checks: [{name: "Git", ready: true, sentence: ""}, {name: "Codex", ready: false, sentence: "It is not signed in.", button: {label: "Sign in", web: "", step: "codex"}}],
+	b.run(`globalThis.install = {version: "1.2", checked: true, checking: false, checks: [{name: "Git", ready: true, sentence: ""}, {name: "Codex", ready: false, sentence: "It is not signed in."}],
 	  update: {newer: true, version: "1.3", page: "https://example.org/new", sentence: ""}, looking: false, installing: false, line: null, outcome: null,
-	  question: {id: "c1", sentence: "Marshal ended by itself.", fields: [{name: "Version", value: "1.2"}], choices: [{id: "send", label: "Send it"}, {id: "never", label: "Never"}]}, can: {look: true, install: true, report: true, answer: true, step: true}}; show({install})`)
+	  question: {id: "c1", sentence: "Marshal ended by itself.", fields: [{name: "Version", value: "1.2"}], choices: [{id: "send", label: "Send it"}, {id: "never", label: "Never"}]}, can: {look: true, install: true, report: true, answer: true}}; show({install})`)
 	b.says(`slot.textContent`, "Marshal 1.2", "It is not signed in.")
 	b.run(`press(slot, "Update to 1.3")`)
 	b.last(`"install","install"`)
-	b.run(`press(slot, "Sign in")`)
-	b.last(`"step"`, `"codex"`)
 	b.run(`replies.prepare = {status: "done", report: {id: "p1", fields: [{name: "What went wrong", value: "It stopped"}], button: "Send it"}}; replies.send = {status: "done", outcome: {sentence: "It was sent.", sent: true}};
 	  slot.querySelector("textarea").value = "It stopped"; press(slot, "Show the report")`)
 	b.last(`"prepare",{"words":"It stopped"}`)

@@ -62,29 +62,25 @@ type Needs struct {
 	// Drift compares the work of a run with the accepted map. False: there is no
 	// accepted map to compare with.
 	Drift func(ctx context.Context, run string) ([]Departure, bool, error)
-	// Own lists what was changed outside a run and can be looked at: the user's
-	// folder, the open branch, the last commits. OwnDiff reads one of them, and
-	// ReviewOwn lets an engine read it; the text of its events is the review.
-	Own       func(ctx context.Context) ([]OwnChanges, error)
+	// OwnIn lists what was changed outside a run and can be looked at: the user's
+	// folder, the open branch, the last commits. It is told the open conversation, or ""
+	// before its first message, for what was changed since a moment of it. OwnDiff reads
+	// one of them, and ReviewOwn lets an engine read it; the text of its events is the review.
+	OwnIn     func(ctx context.Context, conversation string) ([]OwnChanges, error)
 	OwnDiff   func(ctx context.Context, id string) (Diff, error)
 	ReviewOwn func(ctx context.Context, id string, with With) <-chan Event
 	// OwnReviews are the reviews of ReviewOwn that are kept, the newest first. Nil:
 	// they are gone when Marshal closes.
 	OwnReviews func() ([]OwnReview, error)
-	// Default is what works when the user chose nothing here. An empty engine, or
-	// nil, leaves it to the engine of the open conversation.
-	// DefaultFor is the same for one kind of work, "plan", "build", "review" or
-	// "design", and takes the place of Default.
-	Default    func() With
+	// DefaultFor is what does one kind of work, "plan", "build", "review" or "design",
+	// when the user chose nothing here. An empty engine, or nil, leaves it to the engine of
+	// the open conversation.
 	DefaultFor func(what string) With
 
 	// Jobs is all that runs now, also what was ordered in the chat, which no window
 	// follows yet. The page follows that with Watch, by its ID. It is asked every
 	// few seconds, so it must not take long.
 	Jobs func() []Job
-	// OwnIn takes the place of Own. It is told the open conversation, or "" before
-	// its first message, for what was changed since a moment of it.
-	OwnIn func(ctx context.Context, conversation string) ([]OwnChanges, error)
 
 	// Check runs the tests of the project: on the work of a run, or on the user's
 	// branch when run is "". It ends with Finished also when the tests fail; then

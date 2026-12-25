@@ -15,7 +15,7 @@ func replying(t *testing.T, change func(*web.Needs)) (chan web.Event, *page) {
 	t.Helper()
 	needs := newOutside().needs()
 	events := make(chan web.Event, 8)
-	needs.Send = func(context.Context, web.Message) <-chan web.Event { return events }
+	needs.Conversation.Send = func(context.Context, web.Message) <-chan web.Event { return events }
 	if change != nil {
 		change(&needs)
 	}
@@ -123,8 +123,8 @@ func TestANewConversationBeginsWithAnEmptyBox(t *testing.T) {
 	for _, wrote := range []string{"", "Old words, and mine"} {
 		needs := newOutside().needs()
 		needs.Conversation.Copy = func(string, string) (web.Copied, error) { return web.Copied{ID: "kept-3", Text: "Old words"}, nil }
-		open := needs.Open
-		needs.Open = func(id string) ([]web.Turn, error) {
+		open := needs.Conversation.Open
+		needs.Conversation.Open = func(id string) ([]web.Turn, error) {
 			if id == "kept-3" {
 				return nil, nil // it was the first message
 			}

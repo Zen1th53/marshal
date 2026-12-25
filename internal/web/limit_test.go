@@ -77,9 +77,9 @@ func TestNoWhileTheMapIsDrawn(t *testing.T) {
 	needs := newOutside().needs()
 	events := make(chan web.MapEvent)
 	needs.Map = web.MapNeeds{
-		Show:   func(web.MapLook) (web.Drawing, error) { return web.Drawing{}, web.ErrNoMap },
-		Create: func(context.Context, string) <-chan web.MapEvent { return events },
-		Answer: func(string, string) error { return nil },
+		Show:       func(web.MapLook) (web.Drawing, error) { return web.Drawing{}, web.ErrNoMap },
+		CreateWith: func(context.Context, string, web.MapBuilder) <-chan web.MapEvent { return events },
+		Answer:     func(string, string) error { return nil },
 	}
 	_, p := openWith(t, needs)
 	p.shows("places.map.state", "none")

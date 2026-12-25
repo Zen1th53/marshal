@@ -28,12 +28,12 @@ func TestTurnsWithoutAnID(t *testing.T) {
 			needs := newOutside().needs()
 			var mu sync.Mutex
 			kept, read, last := append(slices.Clone(old), c.then...), 0, time.Now()
-			needs.Conversations = func() ([]web.Summary, error) {
+			needs.Conversation.Conversations = func() ([]web.Summary, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				return []web.Summary{{ID: "before", Title: "Before", Last: last}}, nil
 			}
-			needs.Open = func(string) ([]web.Turn, error) {
+			needs.Conversation.Open = func(string) ([]web.Turn, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				read++
@@ -80,7 +80,7 @@ func TestTurnsWithoutAnID(t *testing.T) {
 func TestATurnWithoutAnIDOffersNoWayBack(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{Text: "One"}, {ID: "t1", Text: "New"}}, nil
 	}
 	needs.Conversation.Copy = func(string, string) (web.Copied, error) { return web.Copied{}, nil }

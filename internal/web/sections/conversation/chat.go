@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation/pair"
-	"github.com/Zen1th53/marshal/internal/web/sections/conversation/waiting"
 )
 
 //go:embed *.js *.css
@@ -61,12 +60,7 @@ type Chat struct {
 	waits    []Waiting
 	cuts     []Waiting // conversations whose last reply was cut off
 	ends     []Ended
-	waiting  map[*talk]bool           // conversations in which messages wait
-	left     map[string][]keptMessage // what waited before the start, by kept ID
-	limits   map[string]time.Time     // by engine, when it takes messages again
 	wake     chan struct{}
-	keeping  sync.Mutex // orders what KeepWaiting gets
-	keptLast string
 	did      []*did
 	asks     []*asking
 	commands map[string][]Command // by engine, as they were told during a reply
@@ -95,10 +89,9 @@ type talk struct {
 	asked                 *question
 	was                   *question // the one that was asked last
 	lately                time.Time // when it was last used, as far as it was read
-	waits                 waiting.List[goods]
-	shared                []Queued // what waits in Needs.Queue
-	cutOff                string   // the kept ID of the last turn, when it was cut off
-	onlySecond            bool     // with cutOff: the lead had come to its end
+	shared                []Queued  // what waits in Needs.Queue
+	cutOff                string    // the kept ID of the last turn, when it was cut off
+	onlySecond            bool      // with cutOff: the lead had come to its end
 
 	second  *second // advises beside the lead; nil: one model. It is never changed, only replaced
 	who     Who     // which of the two the next message goes to; empty is both
@@ -158,16 +151,12 @@ type turn struct {
 	followed bool // another window sent the message
 	live     bool // it was still running when it was read
 	with     goods
-	tries    int       // how often the message went out before
-	until    time.Time // a limit was reached, and is over then
-	again    bool      // the message goes out once more by itself
-	thinking bool      // the engine thinks now
-	heard    bool      // something of the engine's own has come
-	real     string    // the model behind the engine's entry for its default
-	untimed  bool      // nobody told how long it took
-	second   *turn     // the reply of the second model
-	absent   bool      // only the second was asked, so there is no reply of the lead
-	halted   bool      // the user stopped the whole turn
+	thinking bool   // the engine thinks now
+	heard    bool   // something of the engine's own has come
+	real     string // the model behind the engine's entry for its default
+	untimed  bool   // nobody told how long it took
+	second   *turn  // the reply of the second model
+	absent   bool   // only the second was asked, so there is no reply of the lead
 }
 
 type block struct {
@@ -187,7 +176,6 @@ type block struct {
 	command  string        // the command in the text of a note
 	question bool          // a kept note with a question
 	quiet    time.Duration // a running command has printed nothing for so long
-	own      bool          // words added in this window, which the reply has not told yet
 }
 
 // New begins with an empty conversation.
@@ -195,7 +183,7 @@ func New(needs Needs) *Chat {
 	ctx, end := context.WithCancel(context.Background())
 	c := &Chat{needs: needs, ctx: ctx, end: end,
 		replying: map[*talk]bool{}, attached: map[string]File{}, answers: map[string]*settled{},
-		waiting: map[*talk]bool{}, left: map[string][]keptMessage{}, limits: map[string]time.Time{}, wake: make(chan struct{}, 1), lookNow: make(chan struct{}, 1), choosing: make(chan struct{}, 1), commands: map[string][]Command{}}
+		wake: make(chan struct{}, 1), lookNow: make(chan struct{}, 1), choosing: make(chan struct{}, 1), commands: map[string][]Command{}}
 	c.open = &talk{page: c.number("chat")}
 	return c
 }
@@ -218,17 +206,6 @@ func (c *Chat) Begin(changed func()) {
 	if project, err := c.needs.Project(); err == nil {
 		c.project = project
 	}
-	if c.needs.Notices != nil {
-		c.running.Add(1)
-		go func() {
-			defer c.running.Done()
-			notices := c.needs.Notices()
-			c.mu.Lock()
-			c.notices = append(notices, c.notices...)
-			c.mu.Unlock()
-			c.changed()
-		}()
-	}
 	if c.needs.News != nil {
 		c.running.Add(1)
 		go c.hear(c.needs.News(c.ctx))
@@ -243,14 +220,8 @@ func (c *Chat) Begin(changed func()) {
 	}
 	c.begin(c.open)
 	c.look()
-	if c.needs.Queue == nil {
-		c.readWaiting()
-		c.running.Add(1)
-		go c.sender()
-	} else {
-		c.running.Add(1)
-		go c.watchQueue()
-	}
+	c.running.Add(1)
+	go c.watchQueue()
 	if c.needs.Follow != nil {
 		c.running.Add(1)
 		go c.watch()
@@ -325,7 +296,7 @@ func (e Event) atLimit() bool {
 	case Asked:
 		return e.Question.Answer == "" && strings.HasPrefix(e.Question.Text, "The usage limit of your ")
 	case Failed, FailedWithButton:
-		return e.Limited || !e.Until.IsZero() || usageLimit(e.Text)
+		return e.Limited || usageLimit(e.Text)
 	}
 	return false
 }
@@ -363,13 +334,6 @@ func (c *Chat) Replies() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.replying) > 0
-}
-
-// Engines are the engines that are known now.
-func (c *Chat) Engines() []Engine {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return slices.Clone(c.engines)
 }
 
 // End stops every reply and does not wait. Close is still to be called.
@@ -472,10 +436,6 @@ func (c *Chat) named(t *talk, id string) {
 		c.commands[id] = c.commands[""]
 	}
 	delete(c.commands, "")
-	if first := c.limits[""]; first.After(c.limits[id]) {
-		c.limits[id] = first
-	}
-	delete(c.limits, "")
 }
 
 func (e Engine) offers(mode string) bool {
@@ -591,7 +551,6 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 	if strings.TrimSpace(text) == "" && len(with.files) == 0 {
 		return "Write a message first.", false
 	}
-	defer c.keepWaiting()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.ctx.Err() != nil {
@@ -613,21 +572,16 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 	if c.pointed != nil && with.about == "" && !with.passed {
 		with.about, with.name, c.pointed = c.pointed.text, c.pointed.name, nil
 	}
-	if c.needs.Queue != nil && (c.busy(t) || len(t.shared) > 0) {
+	if c.busy(t) || len(t.shared) > 0 {
 		return c.share(t, text, with)
 	}
-	if c.mustWait(t) {
-		c.wait(t, text, with)
-		c.changed()
-		return "", true
-	}
-	c.leave(t, text, with, 0)
+	c.leave(t, text, with)
 	c.changed()
 	return "", false
 }
 
 // leave gives a message to the engine. It needs mu.
-func (c *Chat) leave(t *talk, text string, with goods, tries int) {
+func (c *Chat) leave(t *talk, text string, with goods) {
 	// From its first message on a conversation keeps what it was sent with, also
 	// when the leading engine or a default changes later.
 	c.named(t, c.engineOf(t).ID)
@@ -639,7 +593,7 @@ func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 	ctx, cancel := context.WithCancel(c.ctx)
 	now := time.Now()
 	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model, real: realModel(c.engineOf(t), t.model),
-		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with, tries: tries}
+		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with}
 	c.askSecond(t, r, message)
 	t.turns = append(t.turns, r)
 	if t == c.open {
@@ -674,7 +628,7 @@ func attachedNote(attached []File) []*block {
 func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-chan Event) {
 	defer c.running.Done()
 	defer r.cancel()
-	settled := false // what waits: a message sent after the page showed the end is not held back by it
+	settled := false
 	for event := range events() {
 		c.mu.Lock()
 		if event.Conversation != "" {
@@ -690,7 +644,7 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 		}
 		if !settled && r.over(t) {
 			settled = true
-			c.afterEnd(t, r)
+			c.nudge()
 		}
 		late, engine := t.unkept && t.kept != "", cmp.Or(r.engine, c.engineOf(t).ID)
 		if (event.Second || r.absent) && r.second != nil {
@@ -723,12 +677,8 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	}
 	delete(c.replying, t)
 	c.keepEnd(t, r)
-	if !settled {
-		c.afterEnd(t, r)
-	}
 	c.nudge()
 	c.mu.Unlock()
-	c.keepWaiting()
 	c.askProject()
 	c.changed()
 	if c.ended != nil {
@@ -848,7 +798,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 	case Added:
 		if event.Added != nil {
-			r.addWords(*event.Added, c.number("part"), false)
+			r.addWords(*event.Added, c.number("part"))
 		}
 	case Finished:
 		r.facts = event.Facts
@@ -873,7 +823,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 	case ContextFigure:
 		t.fill(event.Facts)
 	case Failed, FailedWithButton:
-		r.failure, r.until = event.Text, event.Until
+		r.failure = event.Text
 		if f := event.Facts; f.TokensIn+f.TokensOut > 0 || f.Duration > 0 {
 			r.facts = f
 		}
@@ -890,25 +840,14 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 	}
 }
 
-// addWords writes down what the user added to the reply. Words of this window
-// stand there before the reply tells them, and are not written twice.
-func (r *turn) addWords(a AddedWords, id string, own bool) *block {
+// addWords writes down what the user added to the reply.
+func (r *turn) addWords(a AddedWords, id string) {
 	text := strings.TrimSpace(a.Text + with(a.Files))
 	if text == "" {
-		return nil
-	}
-	if !own {
-		for _, b := range r.blocks {
-			if b.own && b.text == text {
-				b.own = false
-				return b
-			}
-		}
+		return
 	}
 	r.settleText()
-	b := &block{id: id, kind: "added", state: "complete", text: text, started: time.Now(), own: own}
-	r.blocks = append(r.blocks, b)
-	return b
+	r.blocks = append(r.blocks, &block{id: id, kind: "added", state: "complete", text: text, started: time.Now()})
 }
 
 // settle writes the answer of a question down, unless it stands there already
@@ -1183,7 +1122,7 @@ func (c *Chat) stop(t *talk) string {
 		c.mu.Unlock()
 		return "The reply has already ended."
 	}
-	r.stopping, r.halted = r.goes(), true
+	r.stopping = r.goes()
 	if r.second != nil {
 		r.second.stopping = r.second.goes()
 	}
@@ -1199,14 +1138,12 @@ func (c *Chat) stop(t *talk) string {
 // resume opens a kept conversation. One whose reply is on its way is still here.
 func (c *Chat) resume(id string) string {
 	c.mu.Lock()
-	for _, some := range []map[*talk]bool{c.replying, c.waiting} {
-		for t := range some {
-			if t.kept == id || t.page == id {
-				c.open = t
-				c.mu.Unlock()
-				c.changed()
-				return ""
-			}
+	for t := range c.replying {
+		if t.kept == id || t.page == id {
+			c.open = t
+			c.mu.Unlock()
+			c.changed()
+			return ""
 		}
 	}
 	c.mu.Unlock()
@@ -1270,7 +1207,6 @@ func (c *Chat) read(id string) (*talk, error) {
 		}
 	}
 	t.goOn(next)
-	c.takeLeft(t)
 	return t, nil
 }
 

@@ -49,7 +49,7 @@ func TestMoreOfTheMap(t *testing.T) {
 		Inside: func(string) (web.MapPartRead, bool, error) {
 			return web.MapPartRead{Made: time.Now(), Old: true}, true, nil
 		},
-		ReadPart: func(_ context.Context, part string) <-chan web.MapEvent {
+		ReadPartWith: func(_ context.Context, part string, _ web.MapBuilder) <-chan web.MapEvent {
 			asked <- part
 			out := make(chan web.MapEvent, 2)
 			out <- web.MapEvent{Kind: web.MapProgress, Text: "Reading 3 files"}

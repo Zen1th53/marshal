@@ -112,7 +112,6 @@ function missing(checks, can, act, folder, who) {
     if (b.label && web(b.web)) row.append(outside(b.label, b.web, "cv-act first"));
     else if (b.label && b.step === "choose-folder" && can.folder) row.append(...folder.parts(b.label, can, "cv-act first"));
     else if (b.label && b.step === "git-identity" && can.identity) row.append(...who.parts(b.label));
-    else if (b.label && b.step && can.step) row.append(press(b.label, x => act(x, "step", {id: b.step}), "cv-act first"));
     return row;
   });
 }
@@ -258,7 +257,7 @@ export function mountConsoleView(slot, board) {
     if (can.report) {
       const acts = make("div", "ct-acts");
       acts.append(show);
-      report.append(make("h2", "", "Tell what went wrong"), words, ...(can.contact ? [contact] : []), acts, below);
+      report.append(make("h2", "", "Tell what went wrong"), words, contact, acts, below);
       head.say("You see the whole report before it goes.");
     } else {
       const none = make("div", "cv-none");

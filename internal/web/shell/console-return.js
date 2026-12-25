@@ -44,7 +44,7 @@ function snapshot(frame) {
   const rows = [];
   for (const e of frame.ended || []) rows.push({key: fingerprint([e.kind, e.id, e.at].join("|")), at: Date.parse(e.at), state: e.state, kind: e.kind});
   for (const e of frame.activity || []) {
-    if (e.tone === "bad" && !told.includes(e.kind)) rows.push({key: fingerprint([e.at, e.kind, e.text].join("|")), at: Date.parse(e.last || e.at), state: "error", kind: e.kind});
+    if (e.tone === "bad" && !told.includes(e.kind)) rows.push({key: fingerprint([e.at, e.kind, e.text].join("|")), at: Date.parse(e.at), state: "error", kind: e.kind});
   }
   return {at: Date.parse(frame.now), waiting: waitingCount(frame), all: allWaiting(frame), asks: (frame.waits || []).filter(w => w.blocks).map(w => fingerprint([w.place, w.id, w.text].join("|"))),
     rows: rows.filter(r => Number.isFinite(r.at))};

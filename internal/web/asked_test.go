@@ -14,7 +14,7 @@ import (
 // told is an engine that says what the test puts into the channel.
 func told(needs *web.Needs) chan web.Event {
 	events := make(chan web.Event)
-	needs.Send = func(ctx context.Context, _ web.Message) <-chan web.Event {
+	needs.Conversation.Send = func(ctx context.Context, _ web.Message) <-chan web.Event {
 		out := make(chan web.Event)
 		go func() {
 			defer close(out)
@@ -33,7 +33,7 @@ func told(needs *web.Needs) chan web.Event {
 		}()
 		return out
 	}
-	needs.Answer = func(string, string, string) error { return nil }
+	needs.Conversation.Answer = func(string, string, string) error { return nil }
 	return events
 }
 
@@ -129,7 +129,7 @@ func TestKeptNoIsNoFailure(t *testing.T) {
 	}
 	no := wants("q", change).Question
 	no.Answer = "n"
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{ID: "1", Text: "Old", About: "Shop", Engine: "codex", State: web.TurnFinished,
 			Reply: []web.Part{step("Read b.go"), {Text: "Hm."}, step("Change a.go"), {Question: &no}, {Text: "Then not."}, step("Read c.go")}}}, nil
 	}
@@ -190,7 +190,7 @@ func TestEveryEngineIsNamed(t *testing.T) {
 			return ctx.Err()
 		},
 	}
-	needs.Engines = func(context.Context) ([]web.Engine, error) {
+	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 		return []web.Engine{{ID: "codex", Model: "luna", Models: []web.Model{{ID: "luna", Name: "6 Luna"}}}}, nil
 	}
 	_, p := openWith(t, needs)
@@ -239,7 +239,7 @@ func TestSentPartIsShown(t *testing.T) {
 	needs := o.needs()
 	sent := make(chan web.Message, 2)
 	at0 := time.Now()
-	needs.Send = func(_ context.Context, m web.Message) <-chan web.Event {
+	needs.Conversation.Send = func(_ context.Context, m web.Message) <-chan web.Event {
 		sent <- m
 		out := make(chan web.Event, 2)
 		out <- web.Event{Conversation: "kept-1", Kind: web.TextPiece, Text: "Because."}
@@ -247,7 +247,7 @@ func TestSentPartIsShown(t *testing.T) {
 		close(out)
 		return out
 	}
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{ID: "0", Text: "Why?", Engine: "codex", State: web.TurnFinished, Facts: web.Facts{Sent: at0.Add(-time.Hour)}},
 			{ID: "1", Text: "Why?", Engine: "codex", State: web.TurnFinished, Facts: web.Facts{Sent: at0}}}, nil
 	}
@@ -305,7 +305,7 @@ func TestTasksThinkingOfEveryModel(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	low, high := web.Effort{ID: "low", Name: "Low"}, web.Effort{ID: "high", Name: "High"}
-	needs.Engines = func(context.Context) ([]web.Engine, error) {
+	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 		return []web.Engine{{ID: "claude", Model: "a", Models: []web.Model{{ID: "a", Name: "First", Effort: "low", Efforts: []web.Effort{low}},
 			{ID: "b", Name: "Second", Effort: "high", Efforts: []web.Effort{low, high}}, {ID: "c", Name: "Third"}}}}, nil
 	}

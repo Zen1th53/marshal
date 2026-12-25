@@ -44,7 +44,7 @@ func TestWaitsElsewhere(t *testing.T) {
 	p.shows("waits.0.id", "kept-1")
 	board := p.shows("waits.3.id", "r1")
 	for path, want := range map[string]any{"waits.0.name": "First words", "waits.0.text": "Change it?", "waits.0.blocks": true, "waits.1.id": "kept-9",
-		"waits.2.place": "architecture", "waits.2.blocks": false, "inbox.count": float64(2)} {
+		"waits.2.place": "architecture", "waits.2.blocks": false} {
 		if got := at(board, path); got != want {
 			t.Errorf("%s is %v, not %v", path, got, want)
 		}

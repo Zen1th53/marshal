@@ -135,19 +135,6 @@ type Needs struct {
 	Computer     computer.Needs
 	Copies       copies.Needs
 	Browsers     Browsers
-
-	// The needs of the conversation under their earlier names. One that is set
-	// here counts only while the same one of Conversation is not.
-	Send          func(context.Context, Message) <-chan Event
-	Answer        func(conversation, question, choice string) error
-	Stop          func(conversation string)
-	Conversations func() ([]Summary, error)
-	Open          func(conversation string) ([]Turn, error)
-	Find          func(text string) ([]Found, error)
-	Rename        func(conversation, title string) error
-	Delete        func(conversation string) error
-	Engines       func(context.Context) ([]Engine, error)
-	Project       func() (Project, error)
 }
 
 // Browsers keeps which browsers have had the page, and its port, so that an open
@@ -160,47 +147,11 @@ type Browsers struct {
 	Keep func([]byte) error
 }
 
-// joined are the needs of the conversation under either name.
-func (n Needs) joined() conversation.Needs {
-	c := n.Conversation
-	if c.Send == nil {
-		c.Send = n.Send
-	}
-	if c.Answer == nil {
-		c.Answer = n.Answer
-	}
-	if c.Stop == nil {
-		c.Stop = n.Stop
-	}
-	if c.Conversations == nil {
-		c.Conversations = n.Conversations
-	}
-	if c.Open == nil {
-		c.Open = n.Open
-	}
-	if c.Find == nil {
-		c.Find = n.Find
-	}
-	if c.Rename == nil {
-		c.Rename = n.Rename
-	}
-	if c.Delete == nil {
-		c.Delete = n.Delete
-	}
-	if c.Engines == nil {
-		c.Engines = n.Engines
-	}
-	if c.Project == nil {
-		c.Project = n.Project
-	}
-	return c
-}
-
 // Complete reports whether a conversation can be held at all.
 func (n Needs) Complete() bool {
-	c := n.joined()
+	c := n.Conversation
 	return c.Send != nil && c.Answer != nil && c.Stop != nil && c.Conversations != nil && c.Open != nil &&
-		c.Find != nil && c.Rename != nil && c.Delete != nil && c.Engines != nil && c.Project != nil
+		c.Find != nil && c.Rename != nil && c.Delete != nil && c.Engines != nil && c.Project != nil && c.Queue != nil
 }
 
 // page is a section beside the conversation. Frame never waits for anything
@@ -234,7 +185,7 @@ type Pages struct {
 
 // New makes the pages.
 func New(needs Needs) *Pages {
-	p := &Pages{chat: conversation.New(needs.joined()), settings: settings.New(needs.Settings), memory: memory.New(needs.Memory),
+	p := &Pages{chat: conversation.New(needs.Conversation), settings: settings.New(needs.Settings), memory: memory.New(needs.Memory),
 		install: report.New(needs.Install), logs: logs.New(needs.Logs),
 		limits: limits.New(needs.Limits), team: team.New(needs.Team), computer: computer.New(needs.Computer)}
 	p.work = tasks.New(needs.Work, func() tasks.With {
@@ -370,7 +321,6 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	}
 	// Locked: the frame only names them, so there is nothing to read or to press.
 	places["security"], places["auto"] = security.Frame(), auto.Frame()
-	none := []any{}
 	now := time.Now()
 	console := frame["console"].(fields)
 	if leads, _ := frame["marshal"].(fields)["provider"].(string); leads != "" {
@@ -382,17 +332,15 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	}
 	steps, asks := p.chat.Record()
 	rest := fields{
-		"v": 1, "now": now.UTC().Format(time.RFC3339Nano), "screen": "ready",
+		"v": 1, "now": now.UTC().Format(time.RFC3339Nano),
 		"places": places, "look": p.settings.Look(), "statusLine": p.settings.StatusLine(),
-		"settings": fields{"revision": 0, "rows": none, "changes": none, "engines": engines},
-		"plan":     fields{"stages": none, "total": 0, "done": 0},
+		"settings": fields{"engines": engines},
 		"lanes":    fields{"items": p.work.Lanes(now)},
 		"steps":    fields{"items": steps},
 		"system":   p.computer.System(),
-		"tasks":    none, "limits": p.limits.Accounts(now), "approvals": none,
+		"limits":   p.limits.Accounts(now),
 		"workers":  p.team.Workers(func(engine string) int { return p.limits.Left(engine, now) }),
-		"requests": asks, "activity": p.logs.Activity(), "keys": none,
-		"paused": nil, "waiting": nil,
+		"requests": asks, "activity": p.logs.Activity(),
 	}
 	p.waits(frame, console)
 	rest["ended"] = p.ended()

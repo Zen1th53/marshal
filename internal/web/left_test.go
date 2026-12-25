@@ -19,7 +19,7 @@ func TestModelsComeByThemselves(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	var here, gone atomic.Bool
-	needs.Engines = func(context.Context) ([]web.Engine, error) {
+	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 		if gone.Load() {
 			return nil, errors.New("Claude does not start.")
 		}
@@ -61,7 +61,7 @@ func TestGoOnWithATalkOfTheEngine(t *testing.T) {
 		}
 		return "kept-1", "Older pictures were left out.", nil
 	}
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{ID: "t1", Text: "Old words", Engine: "codex", State: web.TurnFinished, Reply: []web.Part{{Thought: "It weighs two ways."}, {Text: "Done."}}}}, nil
 	}
 	_, p := openWith(t, needs)
@@ -133,9 +133,9 @@ func TestWhyTheMapAsks(t *testing.T) {
 	needs := newOutside().needs()
 	events := make(chan web.MapEvent)
 	needs.Map = web.MapNeeds{
-		Show:   func(web.MapLook) (web.Drawing, error) { return web.Drawing{}, nil },
-		Create: func(context.Context, string) <-chan web.MapEvent { return events },
-		Answer: func(string, string) error { return nil },
+		Show:       func(web.MapLook) (web.Drawing, error) { return web.Drawing{}, nil },
+		CreateWith: func(context.Context, string, web.MapBuilder) <-chan web.MapEvent { return events },
+		Answer:     func(string, string) error { return nil },
 	}
 	_, p := openWith(t, needs)
 	p.says(p.do("map", "create", fields{"words": ""}), "done")
@@ -174,7 +174,7 @@ func TestMoreOfAJob(t *testing.T) {
 			return []web.Run{{ID: "r1", Task: web.Task{Title: "Greeting"}, Engine: "codex", State: web.RunFinished, Started: since, Into: "main",
 				Dropped: []web.WorkDropped{{Path: "own.go", Lines: []string{"mine := 1"}}, {Path: "logo.png"}}}}, nil
 		},
-		Own: func(context.Context) ([]web.OwnChanges, error) {
+		OwnIn: func(context.Context, string) ([]web.OwnChanges, error) {
 			return []web.OwnChanges{{ID: "folder/y", Name: "Looked at"}}, nil
 		},
 		ReviewOwn: func(context.Context, string, web.WorkWith) <-chan web.WorkEvent {

@@ -33,8 +33,6 @@ type request struct {
 	Message      string   `json:"message"`
 	Revision     int      `json:"revision"`
 	Next         string   `json:"next"`
-	NextRevision int      `json:"nextRevision"`
-	Held         []string `json:"held"`
 	Seat         string   `json:"seat"` // "second" for the second of two models
 }
 
@@ -197,8 +195,6 @@ func (c *Chat) carryOut(part string, q request) reply {
 		out := outcome(why)
 		out.Waits = waits
 		return out
-	case "provider add":
-		return outcome(c.steer(t, q.Text))
 	case "provider files":
 		return c.find(q.Text)
 	case "conversation text", "conversation edit", "conversation move", "conversation remove", "conversation send-now", "conversation continue",
@@ -315,10 +311,8 @@ func (c *Chat) remove(id string) reply {
 	}
 	c.mu.Lock()
 	gone := c.open.kept == id
-	c.forget(id)
 	c.beside = slices.DeleteFunc(c.beside, func(b *beside) bool { return b.talk.kept == id })
 	c.mu.Unlock()
-	c.keepWaiting()
 	if gone {
 		c.show(c.fresh())
 	}
@@ -357,7 +351,6 @@ func (c *Chat) pick(t *talk, id string, f func() (why string)) reply {
 			return refused(why)
 		}
 		t.picked = true
-		c.nudge() // another engine can have room for what waits
 	}
 	c.mu.Unlock()
 	if two {

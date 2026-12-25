@@ -9,22 +9,17 @@ import (
 	"github.com/Zen1th53/marshal/internal/web"
 )
 
-// Words added to a running reply stand there once and as the user's own, whichever of
-// the button and the reply tells them first. The other window's words come as well.
+// Words added to a running reply stand there as the user's own.
 func TestWordsAddedToAReply(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	events := make(chan web.Event, 4)
-	needs.Send = func(context.Context, web.Message) <-chan web.Event { return events }
-	needs.Conversation.Steer = func(conversation, text string) error {
-		events <- web.Event{Kind: web.Added, Added: &web.AddedWords{Text: text}}
-		return nil
-	}
+	needs.Conversation.Send = func(context.Context, web.Message) <-chan web.Event { return events }
 	_, p := openWith(t, needs)
 	p.tell(map[string]any{"action": "send", "text": "Begin"})
 	events <- web.Event{Kind: web.TextPiece, Text: "I look.", Conversation: "kept-1"}
 	p.shows("thread.turns.0.blocks.0.text", "I look.")
-	p.tell(map[string]any{"action": "add", "text": "Only Go"})
+	events <- web.Event{Kind: web.Added, Added: &web.AddedWords{Text: "Only Go"}}
 	events <- web.Event{Kind: web.Added, Added: &web.AddedWords{Text: "From the terminal", Files: []web.File{{Name: "a.txt"}}}}
 	board := p.shows("thread.turns.0.blocks.2.text", "From the terminal · With a.txt")
 	if at(board, "thread.turns.0.blocks.1.kind") != "added" || at(board, "thread.turns.0.blocks.1.text") != "Only Go" || at(board, "thread.turns.0.blocks.3") != nil {
