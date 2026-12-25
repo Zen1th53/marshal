@@ -26,6 +26,7 @@ type kept struct {
 	Lock string // the file that the Marshal it runs in holds
 
 	Choice     EngineChoice // as it was ordered; Run has the engine's name for the screen
+	Terms      Terms        // as it was ordered
 	Solve      []string     // files that had conflicts, which must have no marks when they are merged
 	ReviewLock string       // as Lock, for the review that runs
 
@@ -122,7 +123,7 @@ func triedWords(all []kept, run string) string {
 	switch {
 	case last.State == RunDeclined && last.Branch != "":
 		return "The version after it was declined, so this one counts again."
-	case last.Why == "" || last.Why == stoppedBefore:
+	case last.Why == "" || last.Why == stoppedBefore || last.Why == saidNo:
 	case last.State == RunFailed:
 		return "The last try to go on with it failed: " + last.Why
 	case last.State == RunStopped:

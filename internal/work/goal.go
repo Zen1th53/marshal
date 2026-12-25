@@ -95,8 +95,8 @@ func (h *Head) newDesign(ctx context.Context, o PlanOrder, chat bool) (*job, err
 	if strings.TrimSpace(o.Text) == "" && len(o.Files) == 0 {
 		return nil, errors.New("There is no order to design yet.")
 	}
-	return h.begin(ctx, about{what: "design", title: oneLine(o.Text, 80), chat: chat}, func(ctx context.Context, j *job) Event {
-		choice, err := h.settled(o.Engine)
+	return h.begin(ctx, about{what: "design", title: oneLine(o.Text, 80), chat: chat, terms: o.Terms}, func(ctx context.Context, j *job) Event {
+		choice, err := h.chosenFor(j, Designer, o.Engine)
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
@@ -121,14 +121,14 @@ func (h *Head) newDesign(ctx context.Context, o PlanOrder, chat bool) (*job, err
 // ReviewPlan lets a fresh session look at the open tasks and the design before
 // anything is built. What it finds is in Goal.Review.
 func (h *Head) ReviewPlan(ctx context.Context, engine EngineChoice) <-chan Event {
-	j, err := h.newPlanReview(ctx, engine, false)
+	j, err := h.newPlanReview(ctx, engine, Terms{}, false)
 	if err != nil {
 		return refuse(err.Error())
 	}
 	return j.watch(ctx, true)
 }
 
-func (h *Head) newPlanReview(ctx context.Context, engine EngineChoice, chat bool) (*job, error) {
+func (h *Head) newPlanReview(ctx context.Context, engine EngineChoice, terms Terms, chat bool) (*job, error) {
 	open, err := h.openTasks()
 	if err != nil {
 		return nil, err
@@ -140,8 +140,8 @@ func (h *Head) newPlanReview(ctx context.Context, engine EngineChoice, chat bool
 	if len(open) == 0 && g.Design == "" {
 		return nil, errors.New("There is no plan to look at yet.")
 	}
-	return h.begin(ctx, about{what: "review", title: "The plan", chat: chat}, func(ctx context.Context, j *job) Event {
-		choice, err := h.settled(engine)
+	return h.begin(ctx, about{what: "review", title: "The plan", chat: chat, terms: terms}, func(ctx context.Context, j *job) Event {
+		choice, err := h.chosenFor(j, Reviewer, engine)
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}

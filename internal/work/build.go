@@ -50,7 +50,7 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 		return nil, errors.New("This task has no text yet.")
 	}
 	o.Task = task
-	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk}, func(ctx context.Context, j *job) Event {
+	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, terms: o.Terms}, func(ctx context.Context, j *job) Event {
 		return h.build(ctx, j, o, from, told, solve)
 	})
 }
@@ -64,7 +64,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	if err != nil {
 		return fail(err)
 	}
-	if choice, err = h.settledFor(Worker, choice); err != nil {
+	if choice, err = h.chosenFor(j, Worker, choice); err != nil {
 		return fail(err)
 	}
 	j.does(choice)
@@ -77,8 +77,8 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	k := kept{
 		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, State: Running,
-			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
-		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, AfterRun: o.AfterRun,
+			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base, Conversation: o.Terms.Conversation},
+		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
 		Language: h.languageOf(task),
 	}
 	if from != nil {
@@ -96,16 +96,22 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	if err := h.save(k); err != nil {
 		return fail(err)
 	}
+	if o.Terms.ask {
+		yes, no := h.askFirst(ctx, j, o, from != nil, told.Note)
+		if no {
+			k.Why = saidNo
+			return h.endRun(k, Event{Kind: Finished, Stopped: true, Text: saidNo, Facts: Facts{Engine: choice.Engine, Model: choice.Model}})
+		}
+		if !yes {
+			return h.neverBegan(k, j)
+		}
+	}
 	turn, never := h.waitTurn(ctx, j, o, choice.Engine)
 	if never != "" {
 		return h.endRun(k, Event{Kind: Failed, Text: never})
 	}
 	if !turn {
-		k.Why = stoppedBefore
-		if j.why() != "" {
-			k.Why = "Marshal was closed before this worker started."
-		}
-		return h.endRun(k, Event{Kind: Finished, Stopped: true, Facts: Facts{Engine: choice.Engine, Model: choice.Model}})
+		return h.neverBegan(k, j)
 	}
 	defer h.leave(j.id)
 
@@ -228,6 +234,15 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 
 // stoppedBefore is the Why of a run that the user stopped while it waited for its start.
 const stoppedBefore = "It was stopped before it started."
+
+// neverBegan ends a run that was stopped while it waited for its start.
+func (h *Head) neverBegan(k kept, j *job) Event {
+	k.Why = stoppedBefore
+	if j.why() != "" {
+		k.Why = "Marshal was closed before this worker started."
+	}
+	return h.endRun(k, Event{Kind: Finished, Stopped: true, Facts: Facts{Engine: k.Choice.Engine, Model: k.Choice.Model}})
+}
 
 func marksLeft(files []string) string {
 	return "The conflicts are not solved: there are still conflict marks in " + strings.Join(files, ", ") + "."

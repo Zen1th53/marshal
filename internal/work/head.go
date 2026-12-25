@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/work/auto"
 	"github.com/Zen1th53/marshal/internal/work/awake"
@@ -37,9 +38,12 @@ type Head struct {
 	lock    string // the file held while this Marshal has runs, or empty
 	release func()
 
-	chat     sync.Mutex // guards the door
-	door     string     // where the tools of the chat reach this Marshal, or empty
-	shutDoor func()
+	chat  sync.Mutex      // guards the doors
+	doors map[string]door // where the tools of each conversation reach this Marshal
+
+	// engineNames are the engines as Needs.Engines named them last. A title is made while an
+	// engine may be locked, so nobody is asked for them then.
+	engineNames atomic.Pointer[[]Named]
 
 	runTests func(ctx context.Context, folder, command string, out io.Writer) int
 
@@ -66,7 +70,7 @@ type Info struct {
 // New returns the head of this branch.
 func New() *Head {
 	return &Head{jobs: map[string]*job{}, taken: map[string]string{}, moved: make(chan struct{}), runTests: check.Run,
-		askPull: repository.PullRequest, pulls: map[string]pullRequest{}, bells: map[chan struct{}]bool{}}
+		askPull: repository.PullRequest, pulls: map[string]pullRequest{}, bells: map[chan struct{}]bool{}, doors: map[string]door{}}
 }
 
 // Describe returns this branch's address and its node files.

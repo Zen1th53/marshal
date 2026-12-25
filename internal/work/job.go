@@ -36,9 +36,10 @@ type job struct {
 	grown   chan struct{} // closed and replaced when events or ended change
 	session Session       // nil when none is open
 
-	waits   string     // why it has not started yet
-	asked   []Question // what the engine waits for
-	heard   time.Time  // the last sign of life
+	waits   string        // why it has not started yet
+	asked   []Question    // what the engine waits for
+	start   chan<- string // takes the answer whether it may start; nil when nobody is asked that
+	heard   time.Time     // the last sign of life
 	silent  bool
 	helpers []Activity // those that the engine gave work to
 	printed int        // how much Output its events have, in bytes
@@ -61,6 +62,7 @@ type about struct {
 	chat  bool // ordered in the chat
 	keep  bool // its events are kept for Watch after its end
 	stays bool // it waits for words from its start
+	terms Terms
 }
 
 func newID() string {
@@ -92,8 +94,12 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 	go func() {
 		defer h.wait.Done()
 		defer cancel()
-		h.note(j.id, j.about, "started")
-		h.tell(j.about, "started")
+		first := "started"
+		if a.terms.ask {
+			first = asksWords
+		}
+		h.note(j.id, j.about, first)
+		h.tell(j.about, first)
 		last := do(inner, j)
 		if last.Stopped {
 			last.Text = cmp.Or(last.Text, j.why())
@@ -105,6 +111,8 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 			how = "failed: " + last.Text
 		case last.Closed:
 			how = closedWords
+		case last.Stopped && last.Text == saidNo:
+			how = noWords
 		case last.Stopped:
 			how = "stopped"
 		}
@@ -308,6 +316,9 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	if j == nil {
 		return errors.New("This question is not open any more.")
 	}
+	if j.clicked(question, choice) {
+		return nil
+	}
 	j.mu.Lock()
 	s := j.session
 	j.mu.Unlock()
@@ -326,6 +337,14 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	j.mu.Unlock()
 	h.changed()
 	return nil
+}
+
+// chosenFor is who does a job. The order of a conversation is complete.
+func (h *Head) chosenFor(j *job, role Role, c EngineChoice) (EngineChoice, error) {
+	if j.terms.Exact && c.Engine != "" {
+		return c, nil
+	}
+	return h.settledFor(role, c)
 }
 
 // settledFor is settled with the user's own choice for workers before the rest.
@@ -380,7 +399,7 @@ func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choic
 		}
 	}
 	if engine.OpenFor != nil {
-		return engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Say: say, Env: env, Resume: resume})
+		return engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume})
 	}
 	return engine.OpenTelling(ctx, folder, choice, say)
 }

@@ -44,8 +44,8 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 			return nil, errors.New("There is no open task to change.")
 		}
 	}
-	return h.begin(ctx, about{what: "plan", title: oneLine(o.Text, 80), chat: chat}, func(ctx context.Context, j *job) Event {
-		choice, err := h.settled(o.Engine)
+	return h.begin(ctx, about{what: "plan", title: oneLine(o.Text, 80), chat: chat, terms: o.Terms}, func(ctx context.Context, j *job) Event {
+		choice, err := h.chosenFor(j, Planner, o.Engine)
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}

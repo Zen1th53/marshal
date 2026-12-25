@@ -31,6 +31,20 @@ type Needs struct {
 	// Known is what an engine should know before it starts, for example the kept
 	// memories that fit the task. It is put into the message as it is.
 	Known func(role Role, task string) string
+	// Conversation tells how a conversation goes on now: its open session when it has one,
+	// else what its next message goes out with. known is false for one that is not there;
+	// then the user is asked before a worker starts. It is asked at every order from
+	// a conversation of ToolsFor and by StepTitle, so it must return at once and must not
+	// ask the engine: its session can be locked by whoever asks for the title. Without it
+	// the orders of the chat get what Start says, and nobody is asked first.
+	Conversation func(id string) (now Conversation, known bool)
+	// StartMode is the permission mode that the settings have for an engine, for work
+	// that is ordered with another engine than that of its conversation. It is empty when
+	// that is not known; then Opening.Mode is empty too.
+	StartMode func(engine string) Mode
+	// Titles are the names of an engine and one of its models for the screen; "" leaves
+	// the ID.
+	Titles func(engine, model string) (engineTitle, modelTitle string)
 	// Engines names the engines that an order in the chat can name.
 	Engines func() []Named
 	// Happened is told of every start and end of work here, and of every merge. It
@@ -68,7 +82,10 @@ type Opening struct {
 	Role   Role
 	Folder string // where it works; mostly not the project's own folder
 	Engine EngineChoice
-	Say    func(line string) // as in OpenTelling; never nil
+	// Mode is the permission mode to open it in. It counts before that of the settings,
+	// which is meant when its ID is empty.
+	Mode Mode
+	Say  func(line string) // as in OpenTelling; never nil
 	// Env are variables (NAME=value) that the commands of the engine get beside the
 	// usual ones; they count before those of the same name. They lead a worker's tools
 	// to caches that it may write. Empty for the other roles.
@@ -85,12 +102,17 @@ type Happening struct {
 	Run   string // the run it is about, or empty
 	Title string // the name of the task; empty when there is none
 	// Text is how it is: "started", "finished", "stopped", "failed: " and a sentence, or
-	// "ended before it was done, because Marshal was closed."
+	// "ended before it was done, because Marshal was closed." A worker that the user is
+	// asked about first begins with "waits for your Yes or No.", and then "started" or
+	// "was not started, because you said No." follows.
 	Text string
 	// Chat says that nobody else can tell of it: it was ordered in the chat, goes on by
 	// itself after a restart, or is a build or a review that an earlier Marshal could not
 	// end because it was killed.
 	Chat bool
+	// Conversation is where it was ordered, or empty. With is who does it, for the screen:
+	// engine, model, effort and permission mode; empty when no conversation is known.
+	Conversation, With string
 }
 
 // Session is an open engine session. This branch only hands it back.
@@ -363,6 +385,7 @@ type PlanOrder struct {
 	Text   string
 	Files  []File
 	Engine EngineChoice
+	Terms  Terms // leave it empty
 }
 
 // BuildOrder gives one task to one new worker.
@@ -380,6 +403,7 @@ type BuildOrder struct {
 	// AfterRun lets it wait until the work of that run, or a later version of it, is
 	// merged. When that work is put aside, this one does not start.
 	AfterRun string
+	Terms    Terms // leave it empty
 
 	same bool // see ReworkOrder.Same
 }
@@ -388,7 +412,8 @@ type BuildOrder struct {
 type Then struct {
 	Review   bool
 	Reviewer EngineChoice
-	Merge    bool // after a review only when it found nothing
+	Merge    bool  // after a review only when it found nothing
+	Terms    Terms // of the review; leave it empty
 }
 
 // ReworkOrder lets a new worker go on with the work of a run that has ended. It
@@ -409,13 +434,15 @@ type ReworkOrder struct {
 	Now       bool
 	NotBefore time.Time
 	Then      Then
+	Terms     Terms // leave it empty
 }
 
 // ReviewOrder gives the work of a run to a new reviewer.
 type ReviewOrder struct {
 	Run    string
 	Engine EngineChoice
-	Merge  bool // merge the work afterwards when nothing was found
+	Merge  bool  // merge the work afterwards when nothing was found
+	Terms  Terms // leave it empty
 }
 
 // RunState is how far a run is.
@@ -463,6 +490,8 @@ type Run struct {
 	// the work, also after a merge. A run that goes on from an earlier one has the Base
 	// of the whole work, as its Diff. It counts only when Commit is there.
 	Base string
+
+	Conversation string // where it was ordered; empty when no conversation is known
 
 	From string // the run it goes on from, or empty
 	Next string // the last run that goes on from this one, or empty

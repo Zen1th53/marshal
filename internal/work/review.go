@@ -65,7 +65,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 	if err != nil {
 		return nil, err
 	}
-	return h.begin(ctx, about{what: "review", run: k.ID, title: k.Task.Title, chat: chat}, func(ctx context.Context, j *job) Event {
+	return h.begin(ctx, about{what: "review", run: k.ID, title: k.Task.Title, chat: chat, terms: o.Terms}, func(ctx context.Context, j *job) Event {
 		lock, err := h.hold()
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
@@ -120,7 +120,7 @@ func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice) 
 func (h *Head) look(ctx context.Context, j *job, top, sub, from, to string, t Task, spoken language.Language, choice EngineChoice) (*Review, Event) {
 	whole := context.WithoutCancel(ctx)
 	fail := func(err error) (*Review, Event) { return nil, Event{Kind: Failed, Text: err.Error()} }
-	choice, err := h.settled(choice)
+	choice, err := h.chosenFor(j, Reviewer, choice)
 	if err != nil {
 		return fail(err)
 	}

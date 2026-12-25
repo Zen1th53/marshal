@@ -30,33 +30,51 @@ const (
 // here: it plans, builds, reviews, tests and merges when the user says so. program
 // is the absolute path of this same program, which has to call ServeTools with its
 // arguments. Workers and reviewers must not get these tools.
-func (h *Head) Tools(program string) (ToolStart, error) {
+//
+// It does not say which conversation orders, so what is left open in an order comes from
+// Needs.Start and nobody is asked first. Use ToolsFor.
+func (h *Head) Tools(program string) (ToolStart, error) { return h.ToolsFor(program, "") }
+
+// ToolsFor is Tools for the engine of one conversation. What it orders runs with the
+// engine, model, effort and permission mode of that conversation, which
+// Needs.Conversation tells at each order, unless the order or the setting for workers
+// names others. The user is asked before a worker starts, unless the mode is Free.
+func (h *Head) ToolsFor(program, conversation string) (ToolStart, error) {
 	h.chat.Lock()
 	defer h.chat.Unlock()
-	if h.door != "" {
-		if _, err := os.Stat(h.door); err != nil { // somebody has tidied it away
-			h.shutDoor()
-			h.door = ""
+	d, open := h.doors[conversation]
+	if open {
+		if _, err := os.Stat(d.path); err != nil { // somebody has tidied it away
+			d.shut()
+			open = false
 		}
 	}
-	if h.door == "" {
+	if !open {
 		path, shut, err := bridge.Listen(func(ctx context.Context, in io.Reader, out io.Writer) {
-			_ = h.ServeChat(ctx, in, out) // it ends with the engine
+			_ = h.ServeChat(context.WithValue(ctx, conversationKey{}, conversation), in, out) // it ends with the engine
 		})
 		if err != nil {
+			delete(h.doors, conversation)
 			return ToolStart{}, errors.New("The chat cannot order work now, because its tools could not be started.")
 		}
-		h.door, h.shutDoor = path, shut
+		d = door{path, shut}
+		h.doors[conversation] = d
 	}
-	return ToolStart{Name: toolsName, Command: program, Args: []string{toolsWord, h.door}}, nil
+	return ToolStart{Name: toolsName, Command: program, Args: []string{toolsWord, d.path}}, nil
+}
+
+// door is where the tools of one conversation reach this Marshal.
+type door struct {
+	path string
+	shut func()
 }
 
 func (h *Head) closeChat() {
 	h.chat.Lock()
 	defer h.chat.Unlock()
-	if h.door != "" {
-		h.shutDoor()
-		h.door = ""
+	for id, d := range h.doors {
+		d.shut()
+		delete(h.doors, id)
 	}
 }
 
@@ -78,7 +96,7 @@ func (h *Head) ServeChat(ctx context.Context, in io.Reader, out io.Writer) error
 // ToolTitle is what a window shows for the use of a tool, or empty when it is none
 // of this branch.
 func (h *Head) ToolTitle(tool string) string {
-	for _, t := range h.tools() {
+	for _, t := range h.toolsWith(nil) {
 		if t.Name == tool {
 			return t.Title
 		}
@@ -87,7 +105,8 @@ func (h *Head) ToolTitle(tool string) string {
 }
 
 const guide = "With these tools you order work in this project for the user: other engines plan, build, review and test it, each beside the user's folder on a branch of its own. " +
-	"Use them when the user asks for such work, or asks how it is going; for small things do the work yourself. " +
+	"Use them when the user asks for such work, or asks how it is going. Do everything else yourself, also a small change or a command that the user asks you for: your own tools for files and commands are there beside these, and if you do not see them at once, look for them before you say that you have none. A worker is no way around a tool that you miss. " +
+	"Before a worker starts, the user may be asked with a card; then nothing runs until the user has said Yes. When you have started something, name the engine, the model and the permission mode that the answer tells you. " +
 	"Do exactly what the user ordered and nothing beyond it: never merge, put aside, stop or drop anything that the user did not ask for. " +
 	"Work takes minutes or hours. Starting it returns at once; the user sees it in Marshal's own window. When the user orders several steps, such as build, review and then merge, give them all with the start by its arguments, and do not wait. " +
 	"Work that is to begin after another piece is merged gets that piece's id as after_run and can be ordered at once: for “review it, merge it, then build the next” call work_review with then_merge, and work_build with after_run. " +
@@ -95,12 +114,19 @@ const guide = "With these tools you order work in this project for the user: oth
 	"Questions of workers are answered by the user with a click, not by you."
 
 func (h *Head) tools() []tools.Tool {
+	if h.needs.Engines == nil {
+		return h.toolsWith(nil)
+	}
+	all := h.needs.Engines()
+	h.engineNames.Store(&all)
+	return h.toolsWith(all)
+}
+
+func (h *Head) toolsWith(engines []Named) []tools.Tool {
 	run := tools.Argument{Name: "run", About: "The id of the piece of work, from work_status. Left out: the only one that fits."}
-	engine := tools.Argument{Name: "engine", About: "The engine the user named; left out, the user's usual one."}
-	if h.needs.Engines != nil {
-		for _, e := range h.needs.Engines() {
-			engine.OneOf = append(engine.OneOf, e.ID)
-		}
+	engine := tools.Argument{Name: "engine", About: "The engine, only when the user named one. Left out, it is the one of this conversation, or the one that the user has set for workers."}
+	for _, e := range engines {
+		engine.OneOf = append(engine.OneOf, e.ID)
 	}
 	model := tools.Argument{Name: "model", About: "The model, only when the user named one."}
 	effort := tools.Argument{Name: "effort", About: "The effort, only when the user named one."}
@@ -142,7 +168,7 @@ func (h *Head) tools() []tools.Tool {
 			{Name: "task", About: "The id of a task from the list."},
 			{Name: "order", About: "Or, for work that is not in the list: what is to be done, complete and in the user's language. The worker does not see this conversation."},
 			{Name: "after_run", About: "The id of a piece of work that has to be merged first; this one then starts by itself. Only when the user ordered it so."}}, then...),
-			About: "Starts a new worker for one piece of work. For several pieces call it once for each."},
+			About: "Starts a new worker for one piece of work that the user wants a worker for. For several pieces call it once for each. The user may be asked first."},
 		{Name: "work_again", Title: "Send work back", Run: h.toolAgain, Arguments: with([]tools.Argument{run,
 			{Name: "note", About: "What the user wants changed or added, in the user's words."},
 			{Name: "findings", Kind: tools.Yes, About: "Also pass on what the review and the tests found."},
@@ -182,8 +208,12 @@ func choiceOf(c tools.Call) EngineChoice {
 	return EngineChoice{Engine: c.Text("engine"), Model: c.Text("model"), Effort: c.Text("effort")}
 }
 
-func (h *Head) thenOf(c tools.Call) Then {
-	return Then{Review: c.Yes("then_review") || c.Text("reviewer") != "", Reviewer: EngineChoice{Engine: c.Text("reviewer")}, Merge: c.Yes("then_merge")}
+func (h *Head) thenOf(ctx context.Context, c tools.Call) (then Then, err error) {
+	then = Then{Review: c.Yes("then_review") || c.Text("reviewer") != "", Merge: c.Yes("then_merge")}
+	if then.Review {
+		then.Reviewer, then.Terms, err = h.termsOf(ctx, Reviewer, EngineChoice{Engine: c.Text("reviewer")}, false)
+	}
+	return then, err
 }
 
 // begun waits a moment, so that what fails at once is an error of the call.
@@ -199,8 +229,17 @@ func begun(ctx context.Context, j *job, err error, sentence string) (string, err
 		if last.Kind == Failed {
 			return "", errors.New(last.Text)
 		}
+		if last.Stopped && last.Text == saidNo {
+			return "The user said No, so nothing was started. Do not order it again unless the user asks for it.", nil
+		}
 	case <-time.After(2 * time.Second):
 	case <-ctx.Done():
+	}
+	if j.isAsking() {
+		sentence = "Nothing has started yet: the user is asked first, with a card that has Yes and No. With the Yes it starts by itself, so do not order it again, do not do it yourself, and do not wait for it. Tell the user that the card waits."
+	}
+	if j.terms.who != "" {
+		sentence += " Who does it: " + j.terms.who + "."
 	}
 	return sentence + " Its id is " + j.id + ".", nil
 }
@@ -251,17 +290,29 @@ func (h *Head) toolPause(_ context.Context, c tools.Call) (string, error) {
 }
 
 func (h *Head) toolPlan(ctx context.Context, c tools.Call) (string, error) {
-	j, err := h.newPlan(context.Background(), PlanOrder{Text: c.Text("order"), Engine: choiceOf(c)}, c.Yes("change"), true)
+	who, terms, err := h.termsOf(ctx, Planner, choiceOf(c), false)
+	if err != nil {
+		return "", err
+	}
+	j, err := h.newPlan(context.Background(), PlanOrder{Text: c.Text("order"), Engine: who, Terms: terms}, c.Yes("change"), true)
 	return begun(ctx, j, err, "The planning has started.")
 }
 
 func (h *Head) toolDesign(ctx context.Context, c tools.Call) (string, error) {
-	j, err := h.newDesign(context.Background(), PlanOrder{Text: c.Text("order"), Engine: choiceOf(c)}, true)
+	who, terms, err := h.termsOf(ctx, Designer, choiceOf(c), false)
+	if err != nil {
+		return "", err
+	}
+	j, err := h.newDesign(context.Background(), PlanOrder{Text: c.Text("order"), Engine: who, Terms: terms}, true)
 	return begun(ctx, j, err, "The design is being written.")
 }
 
 func (h *Head) toolPlanReview(ctx context.Context, c tools.Call) (string, error) {
-	j, err := h.newPlanReview(context.Background(), choiceOf(c), true)
+	who, terms, err := h.termsOf(ctx, Reviewer, choiceOf(c), false)
+	if err != nil {
+		return "", err
+	}
+	j, err := h.newPlanReview(context.Background(), who, terms, true)
 	return begun(ctx, j, err, "Fresh eyes look at the plan now.")
 }
 
@@ -320,7 +371,7 @@ func (h *Head) toolTask(_ context.Context, c tools.Call) (string, error) {
 }
 
 func (h *Head) toolBuild(ctx context.Context, c tools.Call) (string, error) {
-	o := BuildOrder{Task: Task{Do: c.Text("order")}, Engine: choiceOf(c), Then: h.thenOf(c), AfterRun: c.Text("after_run")}
+	o := BuildOrder{Task: Task{Do: c.Text("order")}, AfterRun: c.Text("after_run")}
 	if o.AfterRun != "" {
 		if _, never := h.beforeRun(o.AfterRun); never != "" {
 			return "", errors.New(never)
@@ -346,6 +397,13 @@ func (h *Head) toolBuild(ctx context.Context, c tools.Call) (string, error) {
 		}
 		o.Task = list[at].Task
 	}
+	var err error
+	if o.Engine, o.Terms, err = h.termsOf(ctx, Worker, choiceOf(c), false); err != nil {
+		return "", err
+	}
+	if o.Then, err = h.thenOf(ctx, c); err != nil {
+		return "", err
+	}
 	j, err := h.newBuild(context.Background(), o, true)
 	return begun(ctx, j, err, "A worker has started.")
 }
@@ -355,8 +413,17 @@ func (h *Head) toolAgain(ctx context.Context, c tools.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	j, err := h.newRework(context.Background(), ReworkOrder{Run: r.ID, Note: c.Text("note"), Findings: c.Yes("findings"), Solve: c.Yes("conflicts"), Same: c.Yes("same"),
-		Engine: choiceOf(c), Then: h.thenOf(c)}, true)
+	o := ReworkOrder{Run: r.ID, Note: c.Text("note"), Findings: c.Yes("findings"), Solve: c.Yes("conflicts"), Same: c.Yes("same"), Engine: choiceOf(c)}
+	if o.Same {
+		o.Engine = inOwnSession(r.Ordered, o.Engine)
+	}
+	if o.Engine, o.Terms, err = h.termsOf(ctx, Worker, o.Engine, o.Same); err != nil {
+		return "", err
+	}
+	if o.Then, err = h.thenOf(ctx, c); err != nil {
+		return "", err
+	}
+	j, err := h.newRework(context.Background(), o, true)
 	return begun(ctx, j, err, "A worker goes on with the work on “"+r.Task.Title+"”.")
 }
 
@@ -369,15 +436,19 @@ func (h *Head) toolSay(_ context.Context, c tools.Call) (string, error) {
 }
 
 func (h *Head) toolReview(ctx context.Context, c tools.Call) (string, error) {
+	who, terms, err := h.termsOf(ctx, Reviewer, choiceOf(c), false)
+	if err != nil {
+		return "", err
+	}
 	if c.Yes("own") {
-		j, err := h.newLook(context.Background(), Source{Kind: "folder", Title: "Changes in no commit yet"}, "", choiceOf(c), true)
+		j, err := h.newLook(context.Background(), Source{Kind: "folder", Title: "Changes in no commit yet"}, "", who, terms, true)
 		return begun(ctx, j, err, "The review of the user's own changes has started.")
 	}
 	r, err := h.pick(c, waitsForWord)
 	if err != nil {
 		return "", err
 	}
-	j, err := h.newReview(context.Background(), ReviewOrder{Run: r.ID, Engine: choiceOf(c), Merge: c.Yes("then_merge")}, true)
+	j, err := h.newReview(context.Background(), ReviewOrder{Run: r.ID, Engine: who, Merge: c.Yes("then_merge"), Terms: terms}, true)
 	return begun(ctx, j, err, "The review of “"+r.Task.Title+"” has started.")
 }
 

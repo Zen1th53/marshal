@@ -75,6 +75,12 @@ func Commit(ctx context.Context, git Git, top, tree, parent string) (string, err
 	return strings.TrimSpace(out), nil
 }
 
+// Tree is the tree of a commit, or empty.
+func Tree(ctx context.Context, git Git, top, commit string) string {
+	out, _, _ := git(ctx, top, "rev-parse", "--verify", "--quiet", commit+"^{tree}")
+	return strings.TrimSpace(out)
+}
+
 // Known reports whether git still has something.
 func Known(ctx context.Context, git Git, top, object string) bool {
 	_, _, code := git(ctx, top, "cat-file", "-e", object+"^{tree}")
