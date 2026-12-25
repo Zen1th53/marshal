@@ -259,3 +259,33 @@ func TestOnlyTheSecondWasCutOff(t *testing.T) {
 	second.reply("late")
 	h.Close()
 }
+
+// A change that the second's own mode refused, without a question, is told and saved as
+// declined. What else fails, what was only cut off, and what fails for the lead, has failed.
+func TestAChangeThatItsModeRefusedIsDeclined(t *testing.T) {
+	d := newDuo()
+	h := connected(d.Needs)
+	events, id, lead, second := d.begun(t, h, "Edit it")
+	fails := func(of *seat, id, title, why string) {
+		of.says <- Event{Kind: ActivityStep, Activity: Activity{ID: id, Title: title, State: ActivityStarted}}
+		of.says <- Event{Kind: ActivityStep, Activity: Activity{ID: id, State: ActivityFailed, Output: why}}
+	}
+	fails(second, "s1", "Change a.md", "It did not work.")
+	fails(second, "s2", "Read a.md", "It did not work.")
+	fails(second, "s3", "Change b.md", "")
+	fails(lead, "l1", "Change a.md", "It did not work.")
+	second.reply("Better not.")
+	lead.reply("fine")
+	told := map[string]bool{}
+	for _, ev := range rest(t, events) {
+		if ev.Kind == ActivityStep && ev.Activity.State == ActivityFailed {
+			told[ev.Activity.ID] = ev.Activity.Declined
+		}
+	}
+	turn := last(t, h, id)
+	mine, other := turn.SecondReply.Reply, turn.Reply
+	if len(told) != 4 || !told["s1"] || told["s2"] || told["s3"] || told["l1"] || !mine[0].Activity.Declined || mine[1].Activity.Declined || mine[2].Activity.Declined || other[0].Activity.Declined {
+		t.Fatalf("%v %+v %+v", told, mine, other)
+	}
+	h.Close()
+}

@@ -244,7 +244,7 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 				continue
 			case ActivityStep:
 				ended := ev.Activity.State == ActivityDone || ev.Activity.State == ActivityFailed
-				declined := steps.Told(cmp.Or(ev.Activity.ID, ev.Activity.Title), ended, ev.Activity.State == ActivityFailed)
+				declined := steps.Told(cmp.Or(ev.Activity.ID, ev.Activity.Title), ev.Activity.Title, ev.Activity.Output, ended, ev.Activity.State == ActivityFailed)
 				ev.Activity.Declined = ev.Activity.State == ActivityFailed && (ev.Activity.Declined || declined)
 			case TextPiece:
 				steps.Said()
