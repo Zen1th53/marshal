@@ -43,7 +43,6 @@ func Engines(all []Engine) Check {
 		}
 	}
 	c.Ways = append(c.Ways, absent...)
-	c.Label, c.Web = c.Ways[0].Label, c.Ways[0].Web
 	c.Sentence = "No engine is ready yet: Marshal needs " + either(names) + ", signed in."
 	return c
 }

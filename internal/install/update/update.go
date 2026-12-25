@@ -20,7 +20,7 @@ type Updater struct {
 	API     string                 // the repository at the GitHub API
 	Pages   string                 // the repository on the website
 	Program func() (string, error) // the program file to replace
-	Wanted  func() bool            // whether Quiet may ask; nil means yes
+	Wanted  func() bool            // whether Quiet may ask
 
 	quiet  quiet.Looker
 	busy   sync.Mutex // held while an update is put in place

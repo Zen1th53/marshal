@@ -23,7 +23,7 @@ func TestAnswerIsGoodForAWhile(t *testing.T) {
 		ok    bool
 		asked int
 	}{{0, false, 1}, {0, true, 2}, {time.Hour, true, 2}, {24 * time.Hour, true, 3}} {
-		if _, ok := l.Look(start.Add(step.after), nil, ask); ok != step.ok || asked != step.asked {
+		if _, ok := l.Look(start.Add(step.after), func() bool { return true }, ask); ok != step.ok || asked != step.asked {
 			t.Errorf("step %d: %v, asked %d times", i, ok, asked)
 		}
 	}

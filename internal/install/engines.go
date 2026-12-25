@@ -13,7 +13,6 @@ import (
 type EngineState struct {
 	ID        string // for LookAtEngine; not for the screen
 	Name      string
-	Found     bool
 	Usable    bool
 	SignedOut bool    // signing in is what it needs
 	Sentence  string  // how it stands, in one plain sentence
@@ -33,12 +32,9 @@ type InventoryLine struct {
 // EngineStates returns every engine, also when another one can be used already.
 // It starts nothing and is good for every opening of a page.
 func (h *Head) EngineStates(ctx context.Context) []EngineState {
-	if h.engines == nil {
-		return nil
-	}
 	var all []EngineState
 	for _, e := range h.engines(ctx) {
-		all = append(all, state(e, false))
+		all = append(all, state(e, false, ""))
 	}
 	return all
 }
@@ -46,31 +42,22 @@ func (h *Head) EngineStates(ctx context.Context) []EngineState {
 // LookAtEngine looks at one engine anew, for a click. It returns false when there
 // is no engine with this ID.
 func (h *Head) LookAtEngine(ctx context.Context, id string) (EngineState, bool) {
-	if h.engines == nil {
-		return EngineState{}, false
-	}
-	failed, why := false, ""
-	if h.engine != nil {
-		e, err := h.engine(ctx, id)
-		if err == nil {
-			return state(e, false), true
-		}
-		failed, why = true, strings.TrimSpace(err.Error())
+	e, err := h.engine(ctx, id)
+	if err == nil {
+		return state(e, false, ""), true
 	}
 	for _, e := range h.engines(ctx) {
 		if e.ID == id {
-			if e.Why == "" {
-				e.Why = why
-			}
-			return state(e, failed), true
+			return state(e, true, strings.TrimSpace(err.Error())), true
 		}
 	}
 	return EngineState{}, false
 }
 
-func state(e Engine, failed bool) EngineState {
-	said := standing.Engine{Found: e.Found, Usable: e.Usable, SignedIn: e.SignedIn, Account: e.Account, Plan: e.Plan, Why: e.Why, Failed: failed}
-	s := EngineState{ID: e.ID, Name: e.Name, Found: e.Found, Usable: e.Usable, Account: e.Account, Adapter: e.Adapter}
+// state says how an engine stands. failed and why tell of a look at it that did not work.
+func state(e Engine, failed bool, why string) EngineState {
+	said := standing.Engine{Found: e.Found, Usable: e.Usable, SignedIn: e.SignedIn, Account: e.Account, Plan: e.Plan, Why: why, Failed: failed}
+	s := EngineState{ID: e.ID, Name: e.Name, Usable: e.Usable, Account: e.Account, Adapter: e.Adapter}
 	s.Sentence, s.SignedOut = standing.Say(said)
 	if e.Account != "" && e.Plan != "" {
 		s.Account += ", " + e.Plan
@@ -92,10 +79,8 @@ func (h *Head) Inventory(ctx context.Context) []InventoryLine {
 
 func (h *Head) inventory(ctx context.Context, c inventory.Computer, git bool) []InventoryLine {
 	var engines []inventory.Engine
-	if h.engines != nil {
-		for _, e := range h.engines(ctx) {
-			engines = append(engines, inventory.Engine{Name: e.Name, Found: e.Found, Adapter: e.Adapter})
-		}
+	for _, e := range h.engines(ctx) {
+		engines = append(engines, inventory.Engine{Name: e.Name, Found: e.Found, Adapter: e.Adapter})
 	}
 	var out []InventoryLine
 	for _, i := range c.List(ctx, git, engines) {

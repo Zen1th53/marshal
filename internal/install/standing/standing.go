@@ -9,7 +9,7 @@ type Engine struct {
 	SignedIn bool   // it is known to be signed in
 	Account  string // who is signed in, or ""
 	Plan     string
-	Why      string // why it cannot be used, when that is known
+	Why      string // what the last look at it said in place of an answer, or ""
 	Failed   bool   // it was looked at just now, and that did not work
 }
 

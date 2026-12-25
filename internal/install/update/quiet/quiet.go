@@ -27,10 +27,9 @@ type Looker struct {
 }
 
 // Look returns the newest release, or false when nobody may ask or no answer
-// came. What did not work is not remembered. wanted is the user's setting; nil
-// means yes.
+// came. What did not work is not remembered. wanted is the user's setting.
 func (l *Looker) Look(now time.Time, wanted func() bool, ask func() (Release, error)) (Release, bool) {
-	if off() || wanted != nil && !wanted() {
+	if off() || !wanted() {
 		return Release{}, false
 	}
 	l.mu.Lock()
