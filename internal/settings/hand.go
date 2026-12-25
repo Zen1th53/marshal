@@ -6,8 +6,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/settings/choices"
 )
 
-// Hand changes settings for one place, so that the history can name it. Its
-// functions are those of Head.
+// Hand changes settings for one place, so that the history can name it.
 type Hand struct {
 	h   *Head
 	who string
@@ -24,7 +23,9 @@ func (d Hand) do(f func(h *Head) error) error {
 	return d.h.change(func() error { return f(d.h) })
 }
 
-// Set is Head.Set.
+// Set keeps the clicked option of a setting. When this project has its own value
+// that one is changed, else the user's. What is chosen for one engine changes only
+// that engine's.
 func (d Hand) Set(ctx context.Context, id, optionID string) error {
 	if id == arrangement {
 		return d.changeLine(func(h *Head, _ []byte) ([]byte, bool) { return h.line.Arrange(optionID) },
@@ -50,12 +51,12 @@ func (d Hand) SetTestCommand(command string) error {
 	return d.do(func(h *Head) error { return h.box.Keep(choices.TestCommand, data) })
 }
 
-// ShowInStatusLine is Head.ShowInStatusLine.
+// ShowInStatusLine turns an item of the status line on or off.
 func (d Hand) ShowInStatusLine(itemID string, on bool) error {
 	return d.changeLine(func(h *Head, data []byte) ([]byte, bool) { return h.line.Show(data, itemID, on) }, noItem)
 }
 
-// MoveInStatusLine is Head.MoveInStatusLine.
+// MoveInStatusLine moves an item of the status line one place.
 func (d Hand) MoveInStatusLine(itemID string, earlier bool) error {
 	return d.changeLine(func(h *Head, data []byte) ([]byte, bool) { return h.line.Move(data, itemID, earlier) }, noItem)
 }
@@ -73,15 +74,17 @@ func (d Hand) changeLine(f func(*Head, []byte) ([]byte, bool), otherwise string)
 	})
 }
 
-// OnlyHere is Head.OnlyHere.
+// OnlyHere gives this project its own value of a setting, at first the present
+// one; with own false the user's value counts here again.
 func (d Hand) OnlyHere(id string, own bool) error {
 	return d.do(func(h *Head) error { return h.box.Here(record(id), own) })
 }
 
-// Reset is Head.Reset.
+// Reset puts one setting back to its default. When this project has its own
+// value, only that one is changed.
 func (d Hand) Reset(id string) error {
 	return d.do(func(h *Head) error { return h.box.Back(record(id)) })
 }
 
-// ResetAll is Head.ResetAll.
+// ResetAll puts every setting back to its default, the user's and this project's.
 func (d Hand) ResetAll() error { return d.do(func(h *Head) error { return h.box.BackAll() }) }

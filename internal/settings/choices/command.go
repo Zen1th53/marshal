@@ -17,7 +17,7 @@ var testCommand = own{
 		return json.Unmarshal(data, &s) == nil && s != nil && (*s == "" || goodCommand(*s))
 	},
 	draw: func(data []byte, o Offered) ([]Part, string, string) {
-		chosen, offered := text(data), slices.DeleteFunc(slices.Clone(o.commands), func(c string) bool { return !goodCommand(c) })
+		chosen, offered := Text(data), slices.DeleteFunc(slices.Clone(o.commands), func(c string) bool { return !goodCommand(c) })
 		if chosen != "" && !slices.Contains(offered, chosen) {
 			offered = append([]string{chosen}, offered...)
 		}
@@ -33,7 +33,7 @@ var testCommand = own{
 	},
 	// The history says that there was a command, not which: it may hold a secret.
 	words: func(data []byte) string {
-		if text(data) == "" {
+		if Text(data) == "" {
 			return foundCommand
 		}
 		return "A command that was chosen"

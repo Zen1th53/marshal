@@ -60,14 +60,6 @@ func (h *Head) book(inProject bool, id string) history.Book {
 	return history.Read(data)
 }
 
-// lastChange says when and where the present value was set.
-func (h *Head) lastChange(s *Setting) {
-	if entries := h.book(s.From == FromProject, s.ID).Entries; len(entries) > 0 {
-		last := entries[len(entries)-1]
-		s.Changed, s.ChangedBy = last.At, last.By
-	}
-}
-
 // outside returns the settings whose saved value is not what Marshal wrote last.
 func (h *Head) outside() map[string]bool {
 	look := func() map[string]bool {
@@ -101,7 +93,7 @@ func (h *Head) outside() map[string]bool {
 
 // History returns the last changes of the settings, the newest first: the user's
 // and those of this project, at most twenty of each setting. A change made outside
-// Marshal is not among them; Setting.Outside tells it.
+// Marshal is not among them; Setting.Note tells it.
 func (h *Head) History() []Past {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -109,7 +101,7 @@ func (h *Head) History() []Past {
 	for _, id := range choices.IDs() {
 		for inProject := range h.stores {
 			for _, e := range h.book(inProject, id).Entries {
-				all = append(all, Past{At: e.At, ID: id, Title: choices.Title(id), Was: e.Was, Is: e.Is, By: e.By, OnlyHere: inProject})
+				all = append(all, Past{At: e.At, Title: choices.Title(id), Was: e.Was, Is: e.Is, By: e.By, OnlyHere: inProject})
 			}
 		}
 	}

@@ -48,7 +48,6 @@ func (s state) values() Values {
 		StatusLine:     s.line.Shown(s.of[choices.StatusLine].data),
 		OpenWeb:        word(choices.OpenWeb) == "on",
 		CrashReports:   word(choices.CrashReports),
-		FileChanges:    word(choices.FileChanges),
 		Memory:         word(choices.Memory) == "on",
 		ClaudeServices: word(choices.ClaudeServices) == "on",
 		Movement:       word(choices.Movement) == "on",

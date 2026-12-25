@@ -144,8 +144,7 @@ func (h *Head) List(ctx context.Context) ([]Group, error) {
 				group.Settings = append(group.Settings, h.arrangements(s))
 			}
 			one := h.setting(s)
-			h.lastChange(&one)
-			if one.Outside = outside[s.ID]; one.Outside {
+			if outside[s.ID] {
 				one.Note = strings.TrimSpace(one.Note + " " + changedOutside)
 			}
 			group.Settings = append(group.Settings, one)
@@ -212,40 +211,17 @@ func (h *Head) setting(s choices.Setting) Setting {
 	return out
 }
 
-// Set keeps the clicked option of a setting. When this project has its own value
-// that one is changed, else the user's. What is chosen for one engine changes only
-// that engine's.
+// Set is Hand.Set for no place in particular.
 func (h *Head) Set(ctx context.Context, id, optionID string) error {
 	return h.As("").Set(ctx, id, optionID)
 }
 
-// ShowInStatusLine turns an item of the status line on or off.
-func (h *Head) ShowInStatusLine(itemID string, on bool) error {
-	return h.As("").ShowInStatusLine(itemID, on)
-}
-
-// MoveInStatusLine moves an item of the status line one place.
-func (h *Head) MoveInStatusLine(itemID string, earlier bool) error {
-	return h.As("").MoveInStatusLine(itemID, earlier)
-}
-
-// OnlyHere gives this project its own value of a setting, at first the present
-// one; with own false the user's value counts here again.
-func (h *Head) OnlyHere(id string, own bool) error { return h.As("").OnlyHere(id, own) }
-
-// Reset puts one setting back to its default. When this project has its own
-// value, only that one is changed.
-func (h *Head) Reset(id string) error { return h.As("").Reset(id) }
-
-// ResetAll puts every setting back to its default, the user's and this project's.
-func (h *Head) ResetAll() error { return h.As("").ResetAll() }
-
 // Values returns what counts now. With an error, what could not be read has its
-// default, except FileChanges, which is then "ask". No mode of an engine is safe
-// for all of them, so when the choice of modes is what could not be read,
-// Permissions is empty and PermissionsUnknown is true: do not start a conversation
-// on it without saying so. Memory, ClaudeServices and Updates that could not be read
-// are off, and such limits of workers are the usual ones.
+// default. No mode of an engine is safe for all of them, so when the choice of
+// modes is what could not be read, Permissions is empty and PermissionsUnknown is
+// true: do not start a conversation on it without saying so. Memory, ClaudeServices
+// and Updates that could not be read are off, and such limits of workers are the
+// usual ones.
 func (h *Head) Values() (Values, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

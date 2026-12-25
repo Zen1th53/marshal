@@ -14,9 +14,6 @@ const (
 	OpenWeb      = "open-web"
 	CrashReports = "crash-reports"
 	Permissions  = "permissions"
-	// FileChanges is replaced by Permissions. It is on no page, and stays only
-	// until the root has stopped reading it.
-	FileChanges = "file-changes"
 
 	// The later ones are on the page only when somebody obeys them.
 	Memory          = "memory"
@@ -58,7 +55,6 @@ type control struct {
 	kind                    Kind
 	perProject              bool     // a project may have its own value
 	projectOnly             bool     // only a project has a value
-	hidden                  bool     // not on the page
 	later                   bool     // on the page only when it is obeyed
 	options                 []Option // the first is the default; none when own is set
 	// unread is the option that counts when a value could not be read. "" lets the
@@ -93,8 +89,6 @@ var controls = []control{
 	{heading: "Conversations", id: Permissions, title: "Permissions for new conversations and workers", kind: Choice, perProject: true, own: &permissions,
 		lost: "which permissions a conversation starts with",
 		why:  "Change it if an engine should ask you more, or less, than it does at first. Workers, plans, reviews and the drawing of the map begin with it too; if it only lets them read, a worker stops and asks you before its first change."},
-	{heading: "Conversations", id: FileChanges, title: "File changes", kind: Choice, perProject: true, hidden: true, unread: "ask",
-		options: []Option{{ID: "free", Name: "Free"}, {ID: "ask", Name: "Ask first"}}},
 	{heading: "Conversations", id: Memory, title: "Tell a new conversation what the project remembers", kind: Choice, perProject: true, later: true, unread: "off",
 		why:     "Take No if a new conversation should begin without what was kept in the memory; new workers then begin without it too.",
 		options: yesNo},
@@ -196,7 +190,7 @@ func (b *Box) fits(c control, data []byte) bool {
 	case c.own != nil:
 		return c.own.fits(data)
 	}
-	return c.offers(text(data))
+	return c.offers(Text(data))
 }
 
 // Say puts a saved value into words, without asking anybody. A value that is not
@@ -212,7 +206,7 @@ func (b *Box) Say(id string, data []byte) string {
 		return c.own.words(data)
 	}
 	for _, o := range c.options {
-		if o.ID == text(data) {
+		if o.ID == Text(data) {
 			return o.Name
 		}
 	}
@@ -228,7 +222,8 @@ func (c control) offers(option string) bool {
 	return false
 }
 
-func text(data []byte) string {
+// Text returns a saved value that is one of the fixed options, or a command.
+func Text(data []byte) string {
 	var s string
 	_ = json.Unmarshal(data, &s) // anything else is "", which no control offers
 	return s
