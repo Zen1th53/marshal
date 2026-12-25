@@ -59,13 +59,14 @@ type job struct {
 
 // about says what a job is.
 type about struct {
-	what  string // as in Happening
-	run   string // the run it is about; a build is a run itself
-	title string
-	chat  bool // ordered in the chat
-	keep  bool // its events are kept for Watch after its end
-	stays bool // it waits for words from its start
-	terms Terms
+	what    string // as in Happening
+	run     string // the run it is about; a build is a run itself
+	title   string
+	chat    bool   // ordered in the chat
+	keep    bool   // its events are kept for Watch after its end
+	stays   bool   // it waits for words from its start
+	account string // see Opening.Account
+	terms   Terms
 }
 
 func newID() string {
@@ -397,7 +398,7 @@ func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choic
 			j.tell(Event{Kind: Progress, Text: line})
 		}
 	}
-	return h.needs.Engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume})
+	return h.needs.Engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Account: j.account, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume})
 }
 
 // modeOf is the permission mode of a job's session, or the last one it was in. A
