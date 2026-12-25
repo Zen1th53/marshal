@@ -39,6 +39,7 @@ func connected(t *testing.T, choice *string) (*Head, Needs, *[]received) {
 		Engines: func(context.Context) []Engine {
 			return []Engine{{Name: "Claude Code"}, {Name: "Codex", Usable: true, Found: true}}
 		},
+		GitIdentity: func(context.Context) (string, string) { return "A Name", "a@example.org" },
 		LastLines:   func() []string { return []string{"opened " + home(t) + "/project", "a \x1bturn failed\r"} },
 		CrashChoice: func() (string, error) { return *choice, nil },
 		KeepCrashChoice: func(c string) error {
@@ -247,23 +248,22 @@ func TestFirstUse(t *testing.T) {
 			t.Errorf("%+v", c)
 		}
 	}
-	h.engines = func(context.Context) []Engine {
-		return []Engine{{Name: "Claude Code"}, {Name: "Codex", Found: true}, {Name: "Antigravity"}, {Name: "Another"}}
-	}
-	for _, c := range h.FirstUse(t.Context(), filepath.Join(folder, "gone"))[1:] {
-		if c.Ready || c.Sentence == "" || c.Button == nil || (c.Button.Web == "") == (c.Button.Step == "") {
-			t.Errorf("%+v", c)
-		}
+	if c := h.FirstUse(t.Context(), filepath.Join(folder, "gone"))[1]; c.Ready || c.Sentence == "" || c.Button == nil || c.Button.Web != "" || c.Button.Step != "choose-folder" {
+		t.Errorf("%+v", c)
 	}
 }
 
 func TestEveryMissingEngineHasItsButton(t *testing.T) {
-	h := New()
+	choice := ""
+	h, _, _ := connected(t, &choice)
 	h.engines = func(context.Context) []Engine {
 		return []Engine{{Name: "Claude Code"}, {Name: "Codex", Found: true}, {Name: "Antigravity"}, {Name: "Another"}}
 	}
 	c := h.FirstUse(t.Context(), t.TempDir())[2]
 	t.Log(c.Sentence)
+	if c.Ready || c.Button != nil {
+		t.Errorf("%+v", c)
+	}
 	var got []string
 	for _, w := range c.Ways {
 		line := w.Name + ": " + w.Sentence

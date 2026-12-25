@@ -60,7 +60,7 @@ func release(t *testing.T, checksum string) (*Updater, string) {
 	}
 	return &Updater{
 		Current: "v1.9.0", API: server.URL + "/api", Pages: server.URL + "/pages",
-		Program: func() (string, error) { return program, nil },
+		Program: func() (string, error) { return program, nil }, Wanted: func() bool { return true },
 	}, program
 }
 

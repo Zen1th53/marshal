@@ -54,11 +54,9 @@ func (r *Reporter) Crashed(ctx context.Context) (*Question, *Outcome) {
 	if len(traces) == 0 {
 		return nil, nil
 	}
-	choice := ""
-	if r.Choice != nil {
-		if kept, err := r.Choice(); err == nil {
-			choice = kept
-		}
+	choice, err := r.Choice()
+	if err != nil {
+		choice = "" // then the user is asked
 	}
 	if choice == Never {
 		for _, t := range traces {
@@ -157,7 +155,7 @@ func (r *Reporter) Answer(ctx context.Context, id, choice string) Outcome {
 	}
 	// The choice is kept first: it holds also when the crash itself is settled.
 	forgot := ""
-	if choice != Once && (r.KeepChoice == nil || r.KeepChoice(choice) != nil) {
+	if choice != Once && r.KeepChoice(choice) != nil {
 		forgot = " Your choice could not be saved, so Marshal will ask again."
 	}
 	// Whoever removes the trace sends it, also among several programs.

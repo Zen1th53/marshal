@@ -10,6 +10,12 @@ import (
 	"github.com/Zen1th53/marshal/internal/install/update"
 )
 
+// The repository of Marshal, from where its releases come.
+const (
+	repositoryAPI   = "https://api.github.com/repos/Zen1th53/marshal"
+	repositoryPages = "https://github.com/Zen1th53/marshal"
+)
+
 // Version is the version of this build. Number is "dev" when it is no release.
 type Version struct{ Number, Commit, Date string }
 
@@ -21,11 +27,9 @@ type Button struct {
 	Step  Step   // something that Marshal does itself
 }
 
-// Step is something that Marshal can do for the user.
+// Step is something that Marshal can do for the user: "choose-folder" lets the
+// user choose another project folder, and there is StepGitName.
 type Step string
-
-// StepChooseFolder lets the user choose another project folder.
-const StepChooseFolder Step = setup.ChooseFolder
 
 // StepGitName asks the user for a name and an email, and gives them to Git. This
 // branch does not keep them; whoever carries out the step calls FirstUse again.
@@ -36,10 +40,10 @@ type Check struct {
 	Name     string
 	Ready    bool
 	Sentence string  // what is missing; empty when Ready
-	Button   *Button // nil when Ready, or when no click helps
+	Button   *Button // nil when Ready, when no click helps, or when Ways is set
 	// Ways is set when the check can be made ready in more than one way, and one
 	// of them is enough: one check for each engine, every one with its own Button.
-	// Show these in place of the check itself. Button is then that of the first.
+	// Show these in place of the check itself.
 	Ways []Check
 	// CanWait says that Marshal works without it, so nothing has to stop for it.
 	CanWait bool
@@ -106,21 +110,12 @@ type EarlierReport struct {
 // Connect gives the branch its needs. Call it once, before anything else but
 // Version.
 func (h *Head) Connect(n Needs) {
-	if n.Releases.API == "" {
-		n.Releases.API = "https://api.github.com/repos/Zen1th53/marshal"
-	}
-	if n.Releases.Pages == "" {
-		n.Releases.Pages = "https://github.com/Zen1th53/marshal"
-	}
-	if n.Program == nil {
-		n.Program = os.Executable
-	}
 	v := h.Version()
 	h.engines, h.engine, h.identity = n.Engines, n.LookAtEngine, n.GitIdentity
-	h.updater = &update.Updater{Current: v.Number, API: n.Releases.API, Pages: n.Releases.Pages, Program: n.Program, Wanted: n.LookForUpdates}
+	h.updater = &update.Updater{Current: v.Number, API: repositoryAPI, Pages: repositoryPages, Program: os.Executable, Wanted: n.LookForUpdates}
 	h.reporter = &report.Reporter{
 		Version: v.Number, Commit: v.Commit, Date: v.Date,
-		Folder: n.Folder, Address: n.ReportAddress, Pages: n.Releases.Pages, Lines: n.LastLines,
+		Folder: n.Folder, Address: n.ReportAddress, Pages: repositoryPages, Lines: n.LastLines,
 		Choice: n.CrashChoice, KeepChoice: n.KeepCrashChoice,
 	}
 }
@@ -138,15 +133,12 @@ func (h *Head) VersionLine() string { return setup.Line(setup.Version()) }
 // FirstUse looks at what Marshal needs on this computer and in this folder. It
 // leaves nothing behind and can be called again after a click.
 func (h *Head) FirstUse(ctx context.Context, folder string) []Check {
-	checks := []setup.Check{setup.Git(), setup.Folder(folder)}
-	if h.engines != nil {
-		var all []setup.Engine
-		for _, e := range h.engines(ctx) {
-			all = append(all, setup.Engine{Name: e.Name, Found: e.Found, Usable: e.Usable})
-		}
-		checks = append(checks, setup.Engines(all))
+	var all []setup.Engine
+	for _, e := range h.engines(ctx) {
+		all = append(all, setup.Engine{Name: e.Name, Found: e.Found, Usable: e.Usable})
 	}
-	if h.identity != nil && checks[0].Ready { // without Git its own check comes first
+	checks := []setup.Check{setup.Git(), setup.Folder(folder), setup.Engines(all)}
+	if checks[0].Ready { // without Git its own check comes first
 		checks = append(checks, setup.Identity(h.identity(ctx)))
 	}
 	return toChecks(checks)

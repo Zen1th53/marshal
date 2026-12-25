@@ -12,7 +12,7 @@ type Check struct {
 	Name     string
 	Ready    bool
 	Sentence string  // what is missing; empty when Ready
-	Label    string  // the text of the one button; empty when Ready
+	Label    string  // the text of the one button, or ""
 	Web      string  // the address the button opens, or ""
 	Step     string  // the step the button starts, or ""
 	Ways     []Check // see Engines
@@ -27,12 +27,8 @@ const GitName = "git-name"
 
 // Git looks for git. It starts nothing.
 func Git() Check {
-	return gitCheck(findGit())
-}
-
-func gitCheck(found bool) Check {
-	c := Check{Name: "Git", Ready: found}
-	if !found {
+	c := Check{Name: "Git", Ready: findGit()}
+	if !c.Ready {
 		c.Sentence = "Git is not installed, and Marshal needs it to keep track of changes."
 		c.Label, c.Web = "Get Git", "https://git-scm.com/downloads"
 	}

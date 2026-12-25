@@ -21,6 +21,16 @@ func put(t *testing.T, path, text string) string {
 	return path
 }
 
+// look plays a computer on which only these programs are found.
+func look(places map[string]string) func(string) (string, error) {
+	return func(name string) (string, error) {
+		if place, ok := places[name]; ok {
+			return place, nil
+		}
+		return "", exec.ErrNotFound
+	}
+}
+
 func TestList(t *testing.T) {
 	folder := t.TempDir()
 	codex := filepath.Join(folder, "node/22.0.0/lib/node_modules/@openai/codex")
@@ -34,12 +44,7 @@ func TestList(t *testing.T) {
 	c := Computer{
 		System: "linux", Processor: "amd64",
 		Release: []string{"/not/there", put(t, filepath.Join(folder, "os-release"), "ID=x\nPRETTY_NAME=\"Some Linux 12\"\n")},
-		Look: func(name string) (string, error) {
-			if place, ok := places[name]; ok {
-				return place, nil
-			}
-			return "", exec.ErrNotFound
-		},
+		Look:    look(places),
 		Run: func(_ context.Context, program string, args ...string) (string, error) {
 			switch program {
 			case "/x/git":
@@ -82,12 +87,7 @@ func TestListSaysWhereInPlainWords(t *testing.T) {
 	c := Computer{
 		System: "linux", Processor: "amd64",
 		Release: []string{put(t, filepath.Join(folder, "os-release"), "PRETTY_NAME=\"Some Linux 12\"\n")},
-		Look: func(name string) (string, error) {
-			if place, ok := places[name]; ok {
-				return place, nil
-			}
-			return "", exec.ErrNotFound
-		},
+		Look:    look(places),
 		Run: func(_ context.Context, program string, _ ...string) (string, error) {
 			if program == "/x/git" {
 				return "git version 2.43.0\n", nil

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/install/report/clean"
@@ -66,10 +67,7 @@ func (r *Reporter) Prepare(words, contact string) (Draft, error) {
 		const note = "\n[cut here]"
 		words = strings.ToValidUTF8(words[:maxWords-len(note)], "") + note
 	}
-	var last string
-	if r.Lines != nil {
-		last = lastLines(r.Lines())
-	}
+	last := lastLines(r.Lines())
 	first, _, _ := strings.Cut(words, "\n")
 	first = strings.TrimSpace(cut(first, maxSummary))
 	contact = strings.TrimSpace(cut(strings.ToValidUTF8(clean.Line(contact), ""), maxContact))
@@ -130,23 +128,22 @@ func lastLines(lines []string) string {
 
 // SendDraft sends a prepared report. It is called only for the user's click.
 func (r *Reporter) SendDraft(ctx context.Context, id string) Outcome {
-	r.mu.Lock()
-	var found *draft
-	for i, d := range r.drafts {
-		if d.id != id {
-			continue
-		}
-		if d.empty {
-			r.mu.Unlock()
-			return Outcome{Sentence: writeFirst}
-		}
-		found = &d
-		r.drafts = append(r.drafts[:i:i], r.drafts[i+1:]...)
-		break
-	}
-	r.mu.Unlock()
-	if found == nil {
-		return Outcome{Sentence: noLonger}
+	found, err := r.take(id)
+	if err != nil {
+		return Outcome{Sentence: err.Error()}
 	}
 	return r.deliver(ctx, "/v1/problem-reports", found.body, found.summary)
+}
+
+// take returns a report that can be sent, and closes it.
+func (r *Reporter) take(id string) (draft, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d, err := r.open(id)
+	if err != nil {
+		return draft{}, err
+	}
+	found := *d
+	r.drafts = slices.DeleteFunc(r.drafts, func(d draft) bool { return d.id == id })
+	return found, nil
 }

@@ -18,7 +18,7 @@ func TestEveryEngineIsShownAlsoWhenOneWorks(t *testing.T) {
 				{ID: "b", Name: "Codex", Found: true},
 				{ID: "c", Name: "Antigravity"},
 				{ID: "d", Name: "Another", Found: true, Usable: true},
-				{ID: "e", Name: "Codex", Found: true, SignedIn: true, Why: "The weekly limit is used up."},
+				{ID: "e", Name: "Codex", Found: true, SignedIn: true},
 			}
 		},
 		LookAtEngine: func(_ context.Context, id string) (Engine, error) {
@@ -42,7 +42,7 @@ func TestEveryEngineIsShownAlsoWhenOneWorks(t *testing.T) {
 		{"Installed, but not signed in.", "Sign in to Codex"},
 		{"Not installed on this computer.", "Get Antigravity"},
 		{"Installed. Whether it is signed in shows when it is used or looked at again.", ""},
-		{"The weekly limit is used up.", ""},
+		{"Installed and signed in, but it cannot be used now.", ""},
 	}
 	all := h.EngineStates(t.Context())
 	for i, s := range all {
@@ -102,7 +102,8 @@ func TestNameInGit(t *testing.T) {
 	if !setup.Git().Ready {
 		t.Skip("there is no Git here")
 	}
-	h := New()
+	choice := ""
+	h, _, _ := connected(t, &choice)
 	h.identity = func(context.Context) (string, string) { return "A Name", "" }
 	checks := h.FirstUse(t.Context(), t.TempDir())
 	if c := checks[len(checks)-1]; c.Ready || !c.CanWait || c.Sentence == "" || c.Button == nil || *c.Button != (Button{Label: "Tell Git your name", Step: StepGitName}) {
