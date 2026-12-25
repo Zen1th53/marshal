@@ -55,8 +55,8 @@ type Needs struct {
 	Sent func(ctx context.Context) ([]Sent, error)
 
 	// Crashed asks about an earlier crash, or says what became of its report, or
-	// neither. It may take seconds. It is asked again after an answer and every minute: a
-	// question that another window has settled goes.
+	// neither. It may take seconds. It is asked again after an answer and, while a question
+	// is open, every minute: one that another window has settled goes.
 	Crashed     func(ctx context.Context) (*CrashQuestion, *Outcome)
 	AnswerCrash func(ctx context.Context, question, choice string) Outcome
 }
@@ -242,7 +242,10 @@ func (p *Page) watch(every time.Duration) {
 			return
 		case <-tick.C:
 		}
-		if p.needs.Crashed != nil && p.askCrashed() {
+		p.mu.Lock()
+		open := p.question != nil
+		p.mu.Unlock()
+		if open && p.askCrashed() {
 			p.changed()
 		}
 	}

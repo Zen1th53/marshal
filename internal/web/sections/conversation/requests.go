@@ -90,7 +90,9 @@ func (c *Chat) Talk(ctx context.Context, part string, body []byte) any {
 	if json.Unmarshal(body, &q) != nil {
 		return refused("The request could not be read.")
 	}
-	if q.Request == "" {
+	// The list only reads. One whose page went away is cut off, and that is no answer to
+	// keep for when it is asked for again.
+	if q.Request == "" || part+" "+q.Action == "conversation sessions" {
 		return c.carryOut(ctx, part, q)
 	}
 	c.mu.Lock()

@@ -11,6 +11,7 @@ import (
 // newer Marshal. What a press here has found stays.
 func TestWhatAnotherWindowHasSettledGoes(t *testing.T) {
 	var settled atomic.Bool
+	var asked atomic.Int32
 	p := New(Needs{
 		NewVersion: func(context.Context) Update {
 			if settled.Load() {
@@ -19,6 +20,7 @@ func TestWhatAnotherWindowHasSettledGoes(t *testing.T) {
 			return Update{Newer: true, Version: "9.9.9"}
 		},
 		Crashed: func(context.Context) (*CrashQuestion, *Outcome) {
+			asked.Add(1)
 			if settled.Load() {
 				return nil, nil
 			}
@@ -30,6 +32,7 @@ func TestWhatAnotherWindowHasSettledGoes(t *testing.T) {
 	p.ctx = ctx
 	drawn := make(chan struct{}, 100)
 	p.changed = func() { drawn <- struct{}{} }
+	p.crashed()
 	p.running.Add(1)
 	go p.watch(time.Millisecond)
 	defer p.Wait()
@@ -53,6 +56,12 @@ func TestWhatAnotherWindowHasSettledGoes(t *testing.T) {
 	until("it is not asked", func() bool { return p.question != nil && p.update != nil })
 	settled.Store(true)
 	until("it is still asked", func() bool { return p.question == nil && p.update == nil })
+	// With no question open nobody asks: that can send a report.
+	was := asked.Load()
+	time.Sleep(20 * time.Millisecond)
+	if n := asked.Load(); n > was+1 {
+		t.Errorf("it was asked %d times more", n-was)
+	}
 	if len(drawn) > 5 {
 		t.Errorf("the page is drawn %d times for nothing new", len(drawn))
 	}

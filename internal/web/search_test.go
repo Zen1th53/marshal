@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/web"
@@ -13,10 +14,11 @@ import (
 func TestASearchThatNobodyWaitsForEnds(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	begun, ended := make(chan string, 2), make(chan struct{})
+	begun, ended := make(chan string, 3), make(chan struct{})
+	var again atomic.Bool
 	needs.Conversation.Search = func(ctx context.Context, text string) ([]web.Found, error) {
 		begun <- text
-		if text == "new" {
+		if text == "new" || again.Load() {
 			return []web.Found{{Conversation: "kept-2", Title: "Another"}}, nil
 		}
 		<-ctx.Done()
@@ -25,7 +27,7 @@ func TestASearchThatNobodyWaitsForEnds(t *testing.T) {
 	}
 	_, p := openWith(t, needs)
 	ctx, leave := context.WithCancel(context.Background())
-	q, _ := http.NewRequestWithContext(ctx, "POST", p.base+"/api/conversation", strings.NewReader(`{"action":"sessions","text":"old"}`))
+	q, _ := http.NewRequestWithContext(ctx, "POST", p.base+"/api/conversation", strings.NewReader(`{"action":"sessions","text":"old","request":"lost-0001"}`))
 	q.Header.Set("Authorization", "Bearer "+p.bearer)
 	q.Header.Set("Origin", p.base)
 	q.Header.Set("Content-Type", "application/json")
@@ -43,6 +45,11 @@ func TestASearchThatNobodyWaitsForEnds(t *testing.T) {
 	leave()
 	<-left
 	<-ended
+	// A page that only lost its connection asks once more under the same number.
+	again.Store(true)
+	if got := p.json("POST", "/api/conversation", fields{"action": "sessions", "text": "old", "request": "lost-0001"}); at(got, "sessions.0.title") != "Another" {
+		t.Errorf("the search that was cut off is answered with %v", got)
+	}
 }
 
 // Newer words do not wait for the search for the older ones.
