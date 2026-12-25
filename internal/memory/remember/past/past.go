@@ -43,13 +43,16 @@ func Add(steps []Step, s Step) []Step {
 
 // Gone is what stays of a memory that was dropped or forgotten. Its text does not.
 type Gone struct {
-	ID    string    `json:"id"`
-	Title string    `json:"title"`
-	Kind  string    `json:"kind"`
-	By    string    `json:"by"`
-	Kept  bool      `json:"kept"` // false: a proposal that was dropped
-	Why   string    `json:"why,omitempty"`
-	At    time.Time `json:"at"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Kind  string `json:"kind"`
+	By    string `json:"by"`
+	// Conversation is where it was proposed; empty also when it went before this was noted.
+	Conversation string `json:"conversation,omitempty"`
+
+	Kept bool      `json:"kept"` // false: a proposal that was dropped
+	Why  string    `json:"why,omitempty"`
+	At   time.Time `json:"at"`
 }
 
 // mostGone is how many of them a project keeps.

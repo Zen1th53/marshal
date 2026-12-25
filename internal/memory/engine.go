@@ -96,5 +96,7 @@ func (h *Head) proposeForEngine(t Text, conversation, replaces string) (string, 
 	if m.Kept {
 		return "The project already remembers this.", nil
 	}
-	return "Proposed. It is not remembered yet: it waits for the user's word in Marshal." + note + " Tell them so in a few words, and do not name a button or a place to press.", nil
+	return "Proposed. It is not remembered yet: it waits for the user's word in Marshal." + note + " Tell them so in a few words, and do not name a button or a place to press. " +
+		"The user can decide while you hear nothing of it: unless you were told since what became of it, " +
+		"call memory_recall before you say later what the memory holds or that this still waits.", nil
 }
