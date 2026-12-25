@@ -495,41 +495,135 @@ func TestTakeOverMore(t *testing.T) {
 	all := first
 	all.More = &EarlierMore{Updates: "off", Movement: "off", Accounts: map[string]string{"codex": "two", "claude": "gone"},
 		Memory: "off", Notices: "off", WorkersAtOnce: 5, WorkersOfEngine: map[string]int{"codex": 20, "claude": 0}, WorkerMinutes: 45,
-		Workers:    map[string]Start{"claude": {Model: "claude-big", Effort: "high"}, "codex": {Model: "gone"}, "opencode": {Model: "x"}},
-		WorkersOff: []string{"codex", "opencode"}, TestCommand: true}
+		WorkerSilence: Limit{true, 20},
+		Workers:       map[string]Start{"claude": {Model: "claude-big", Effort: "high"}, "codex": {Model: "gone"}, "opencode": {Model: "x"}},
+		WorkersOff:    []string{"claude", "codex", "opencode"}, TestCommand: true}
 
 	down := p.needs
 	down.Engines = func(context.Context) ([]Named, error) { return nil, errors.New("down") }
 	p.h.Connect(down)
 	got, err := p.h.TakeOver(t.Context(), all)
-	if err == nil || got.Left != nil || len(got.Names) != 5 { // what needs no engine: updates, memory, notices, two numbers
+	if err == nil || got.Left != nil || len(got.Names) != 6 { // what needs no engine: updates, memory, notices, three numbers
 		t.Fatalf("%+v %v", got, err)
 	}
 
 	p.h.Connect(p.needs)
 	got, err = p.h.TakeOver(t.Context(), all)
 	p.must(err)
-	if want := []string{"Account of an engine", "Workers of one engine at the same time", "Workers use"}; !reflect.DeepEqual(got.Names, want) {
-		t.Fatalf("%q", got.Names)
+	want := []string{
+		"Taken over from the earlier Marshal: Account of an engine (Codex: Two); Engines Marshal may use (Codex: Off); " +
+			"Workers of one engine at the same time (Codex: 8, in place of Codex: 20); Workers use (Claude · Big · High). You can change it in Settings.",
+		"Off only for workers in the earlier Marshal: Codex. Here that counts for conversations too; you can switch it on again in Settings.",
+		"The account of Claude that you chose in the earlier Marshal is not here now, so it was not taken over.",
+		"The earlier Marshal kept only the beginning of the test command, so it was not taken over. Choose the whole one in Settings.",
+		"Claude was switched off for workers in the earlier Marshal. Here an engine is switched off for conversations too, and your conversations use it, so it stayed on.",
+		"This Marshal does not work with OpenCode, so what you chose for it in the earlier Marshal was not taken over.",
+		"The model for workers of Codex from the earlier Marshal is not offered now, so it was not taken over.",
 	}
-	if len(got.Left) != 4 || !strings.Contains(got.Left[0], "account of Claude") || !strings.Contains(got.Left[1], "test command") ||
-		!strings.HasPrefix(got.Left[2], "Codex was switched off") || !strings.Contains(got.Left[3], "model for workers of Codex") {
-		t.Fatalf("%q", got.Left)
+	if s := got.Sentences(); !reflect.DeepEqual(s, want) || len(got.Names) != 4 || !reflect.DeepEqual(got.Left, want[2:]) {
+		t.Fatalf("%q\n%+v", s, got)
 	}
 	v := p.values()
-	want := Workers{AtOnce: Limit{true, 4}, Minutes: Limit{true, 60}, OfEngine: map[string]int{"codex": 8},
+	workers := Workers{AtOnce: Limit{true, 4}, Minutes: Limit{true, 60}, Silent: Limit{true, 15}, OfEngine: map[string]int{"codex": 8},
 		Of: map[string]Start{"claude": {"claude", "claude-big", "high"}}}
-	if !reflect.DeepEqual(v.Workers, want) || v.Updates || v.Memory || v.Notices || !v.Movement || v.EnginesOff != nil ||
+	if !reflect.DeepEqual(v.Workers, workers) || v.Updates || v.Memory || v.Notices || !v.Movement || !reflect.DeepEqual(v.EnginesOff, []string{"codex"}) ||
 		!reflect.DeepEqual(v.Accounts, map[string]string{"codex": "two"}) {
 		t.Fatalf("%+v", v)
 	}
-	if p.user["notices"] != nil {
-		t.Fatal("the notices of one project were switched off in all")
+	if p.user["notices"] != nil || p.user["engines"] != nil {
+		t.Fatal("what was off in one project was switched off in all")
 	}
 
 	p.must(p.h.ResetAll())
-	if got, err := p.h.TakeOver(t.Context(), all); err != nil || got.Names != nil || got.Left != nil || p.values().Workers.AtOnce.Chosen {
+	if got, err := p.h.TakeOver(t.Context(), all); err != nil || got.Names != nil || got.Sentences() != nil || p.values().Workers.AtOnce.Chosen {
 		t.Fatalf("taken twice: %+v %v", got, err)
+	}
+}
+
+// The fourteen choices of a real project of 1.0.8, on a computer without Codex.
+func TestTakeOverRealProject(t *testing.T) {
+	p := newPage(t)
+	p.needs.Engines = func(context.Context) ([]Named, error) { return []Named{{"claude", "Claude Code"}}, nil }
+	p.needs.Known = func() []Named {
+		return []Named{{"claude", "Claude Code"}, {"codex", "Codex"}, {"antigravity", "Antigravity"}}
+	}
+	p.needs.Models = func(context.Context, string) ([]Model, error) {
+		return []Model{{ID: "sonnet", Name: "Sonnet 5.6"}}, nil
+	}
+	p.h.Connect(p.needs)
+	old := Earlier{CrashReports: "never", OpenWeb: "on", Appearance: "light", Start: Start{Engine: "claude", Model: "sonnet"},
+		More: &EarlierMore{Updates: "off", Movement: "off", Memory: "off", Notices: "off", WorkersAtOnce: 5, WorkersOfEngine: map[string]int{"codex": 3},
+			WorkerMinutes: 45, WorkerSilence: Limit{Chosen: true}, Workers: map[string]Start{"claude": {Effort: "high"}}, WorkersOff: []string{"codex"}, Leads: "claude"}}
+	got, err := p.h.TakeOver(t.Context(), old)
+	p.must(err)
+	want := []string{
+		"Taken over from the earlier Marshal: Send crash reports (Never); Open the Web window when Marshal starts (Yes); Appearance (Light); " +
+			"Look for a newer Marshal (No); Movement in the terminal window (No); A new conversation starts with (Claude Code · Sonnet 5.6); " +
+			"Tell a new conversation what the project remembers (No); Call me when I look elsewhere (No); Workers at the same time (4, in place of 5); " +
+			"Longest time for a worker (1 hour, in place of 45 minutes); Tell me when a worker is silent for (Never tell me); " +
+			"Engines Marshal may use (Codex: Off); Workers of one engine at the same time (Codex: 3). You can change it in Settings.",
+		"Off only for workers in the earlier Marshal: Codex. Here that counts for conversations too; you can switch it on again in Settings.",
+		"The effort “high” for workers of Claude Code was chosen without a model in the earlier Marshal. Here an effort belongs to a model, so it was not taken over; choose both in Settings.",
+	}
+	if s := got.Sentences(); !reflect.DeepEqual(s, want) || len(got.Names) != 13 {
+		t.Fatalf("%q", s)
+	}
+	v := p.values()
+	if v.Updates || v.Movement || v.Memory || v.Notices || !v.OpenWeb || v.CrashReports != "never" || v.Appearance != "light" ||
+		v.Start != (Start{Engine: "claude", Model: "sonnet"}) || !reflect.DeepEqual(v.EnginesOff, []string{"codex"}) ||
+		!reflect.DeepEqual(v.Workers, Workers{AtOnce: Limit{true, 4}, Minutes: Limit{true, 60}, Silent: Limit{true, 0}, OfEngine: map[string]int{"codex": 3}}) {
+		t.Fatalf("%+v", v)
+	}
+	if got, err := p.h.TakeOver(t.Context(), old); err != nil || got.Sentences() != nil {
+		t.Fatalf("told twice: %+v %v", got, err)
+	}
+	p.must(p.click("engines", "Codex", "On")) // also while it is not installed
+	if v := p.values(); v.EnginesOff != nil {
+		t.Fatalf("%+v", v.EnginesOff)
+	}
+}
+
+// One engine that is here stays on, and an engine that is off here already is not said
+// to be on.
+func TestTakeOverEnginesOff(t *testing.T) {
+	old := Earlier{More: &EarlierMore{WorkersOff: []string{"claude", "codex"}}}
+	p := newPage(t)
+	got, err := p.h.TakeOver(t.Context(), old)
+	p.must(err)
+	if s := got.Sentences(); p.values().EnginesOff != nil || len(s) != 2 || !strings.Contains(s[0], "one engine must stay on") {
+		t.Fatalf("%q %v", s, p.values().EnginesOff)
+	}
+	p = newPage(t)
+	p.must(p.click("engines", "Codex", "Off"))
+	got, err = p.h.TakeOver(t.Context(), old)
+	p.must(err)
+	if s := got.Sentences(); s != nil || !reflect.DeepEqual(p.values().EnginesOff, []string{"codex"}) {
+		t.Fatalf("%q %v", s, p.values().EnginesOff)
+	}
+}
+
+// What has no counterpart is told by name.
+func TestTakeOverGone(t *testing.T) {
+	p := newPage(t)
+	got, err := p.h.TakeOver(t.Context(), Earlier{More: &EarlierMore{GoneOfUser: []string{"the look for high contrast"}, Gone: []string{"who reviews", "how often a task is tried"}}})
+	p.must(err)
+	const begin = "These choices from the earlier Marshal have no counterpart here, so they were not taken over: "
+	if s := got.Sentences(); !reflect.DeepEqual(s, []string{begin + "the look for high contrast.", begin + "who reviews; how often a task is tried."}) {
+		t.Fatalf("%q", s)
+	}
+}
+
+// Choices that could not be read are looked at again, and what was taken is told once.
+func TestTakeOverUnread(t *testing.T) {
+	p := newPage(t)
+	got, err := p.h.TakeOver(t.Context(), Earlier{More: &EarlierMore{Memory: "off", Unread: true}})
+	if err == nil || len(got.Sentences()) != 1 || p.values().Memory {
+		t.Fatalf("%q %v", got.Sentences(), err)
+	}
+	got, err = p.h.TakeOver(t.Context(), Earlier{Start: Start{Engine: "codex"}, More: &EarlierMore{Memory: "off", Notices: "off"}})
+	p.must(err)
+	if !reflect.DeepEqual(got.Names, []string{"A new conversation starts with", "Call me when I look elsewhere"}) {
+		t.Fatalf("%q", got.Names)
 	}
 }
 

@@ -63,7 +63,14 @@ func (h *Head) join(n Needs) {
 	})
 	h.stores = map[bool]Store{false: n.User, true: n.Project}
 	h.box.Wrote = h.wrote
-	h.asked = choices.Asked{Commands: n.TestCommands, Remembered: n.Remembered, Shown: map[string]bool{}}
+	h.asked = choices.Asked{Commands: n.TestCommands, Remembered: n.Remembered, Known: func() (all []choices.Named) {
+		if n.Known != nil {
+			for _, e := range n.Known() {
+				all = append(all, choices.Named(e))
+			}
+		}
+		return all
+	}, Shown: map[string]bool{}}
 	for _, id := range n.Obeyed {
 		h.asked.Shown[id] = true
 	}

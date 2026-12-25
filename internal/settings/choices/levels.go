@@ -245,6 +245,14 @@ func (b *Box) Take(inProject bool, id string, data []byte) (bool, error) {
 	if !ok || !b.fits(c, data) {
 		return false, nil
 	}
+	if fresh, err := b.Fresh(inProject, id); !fresh {
+		return false, err
+	}
+	return true, b.put(inProject, id, data)
+}
+
+// Fresh reports whether nothing was ever set here, for this level or for all projects.
+func (b *Box) Fresh(inProject bool, id string) (bool, error) {
 	for _, s := range []Store{b.user, b.level(inProject)} {
 		if s.Get == nil {
 			continue
@@ -257,5 +265,5 @@ func (b *Box) Take(inProject bool, id string, data []byte) (bool, error) {
 			return false, nil
 		}
 	}
-	return true, b.put(inProject, id, data)
+	return true, nil
 }

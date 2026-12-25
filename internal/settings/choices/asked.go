@@ -14,6 +14,8 @@ type Asked struct {
 	Commands   func(ctx context.Context) ([]string, error)
 	Remembered func(ctx context.Context) ([]string, error)
 
+	Known func() []Named // every engine, also those that are not installed; may be nil
+
 	Off   map[string]bool // the engines that are switched off
 	Shown map[string]bool // the later settings that are on the page
 }

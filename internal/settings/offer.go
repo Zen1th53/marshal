@@ -13,6 +13,10 @@ type Needs struct {
 
 	// Engines names the engines that can be used here. It should answer at once.
 	Engines func(ctx context.Context) ([]Named, error)
+	// Known names every engine that this Marshal can work with, also those that are
+	// not installed. What was chosen for them in an earlier Marshal is then taken over
+	// too. Without it only Engines are known.
+	Known func() []Named
 	// Models names the models of one engine. It is asked only about an engine
 	// that was chosen.
 	Models func(ctx context.Context, engineID string) ([]Model, error)
@@ -242,6 +246,9 @@ type EarlierMore struct {
 
 	Updates, Movement string            // "on" or "off"
 	Accounts          map[string]string // the id of the account, by engine
+	// GoneOfUser names choices that have no counterpart here, in plain words for the
+	// middle of a sentence, such as "the look for high contrast".
+	GoneOfUser []string
 
 	// For this project.
 
@@ -252,10 +259,19 @@ type EarlierMore struct {
 	WorkersAtOnce   int
 	WorkersOfEngine map[string]int
 	WorkerMinutes   int
-	Workers         map[string]Start // the model and effort for workers, by engine
-	// These two meant something else and are not taken over; the user is told so.
-	WorkersOff  []string // engines that were off for workers only
-	TestCommand bool     // the beginning of a test command was kept
+	// WorkerSilence is after how many silent minutes the user is told; a chosen 0 is
+	// never. It becomes the nearest option, never a later one.
+	WorkerSilence Limit
+	Workers       map[string]Start // the model and effort for workers, by engine
+	// WorkersOff are the engines that were off for workers. Here an engine is off for
+	// conversations too, so the one in Leads or Start stays on.
+	WorkersOff  []string
+	Leads       string   // the engine that the Marshal itself ran on
+	TestCommand bool     // the beginning of a test command was kept; it is not taken over
+	Gone        []string // as GoneOfUser, of the choices of this project
+	// Unread says that some choices of this project could not be read. What is here is
+	// taken, and the project is looked at again the next time.
+	Unread bool
 }
 
 // Start is what a new conversation starts with. "" leaves it to Marshal, or to

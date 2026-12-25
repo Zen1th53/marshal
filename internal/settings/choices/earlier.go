@@ -2,10 +2,12 @@ package choices
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/settings/choices/each"
 )
@@ -15,14 +17,25 @@ import (
 // error says that the engines could not be asked just now.
 
 // Number returns the option of a setting that is nearest to a number of then: never
-// more workers and never less time than was chosen.
-func Number(id string, n int) []byte {
+// more workers, never less time to work and never a later word about a silent worker.
+// was is the number of then in words, when the option is another one.
+func Number(id string, n int) (data []byte, was string) {
 	c, _ := find(id)
-	if option := nearest(c.options, n, id == WorkerMinutes); option != "" {
-		return write(option)
+	option := nearest(c.options, n, id == WorkerMinutes)
+	if option == "" {
+		return nil, ""
 	}
-	return nil
+	if option != strconv.Itoa(n) {
+		was = strconv.Itoa(n)
+		if id != WorkersAtOnce {
+			was += " minutes"
+		}
+	}
+	return write(option), was
 }
+
+// Never is the option of WorkerSilence that tells nothing.
+func Never() []byte { return write("0") }
 
 // nearest looks among the options that are numbers above 0, which stand in order. It
 // returns "" when n is no choice.
@@ -47,36 +60,107 @@ func nearest(options []Option, n int, orMore bool) string {
 	return found
 }
 
-// EarlierLimits is how many workers each engine may have.
-func (a Asked) EarlierLimits(ctx context.Context, most map[string]int) (data []byte, err error) {
-	engines, note := a.listed(ctx)
+// known are the engines that are here, and with them those that are not installed.
+func (a Asked) known(ctx context.Context) (here, all []Named, err error) {
+	here, note := a.listed(ctx)
 	if note != "" {
-		return nil, refuse(note)
+		return nil, nil, refuse(note)
 	}
-	for _, row := range limitRows(engines) {
+	all = slices.Clone(here)
+	if a.Known != nil {
+		for _, e := range a.Known() {
+			if _, there := name(all, e.ID); !there {
+				all = append(all, e)
+			}
+		}
+	}
+	return here, all, nil
+}
+
+// EarlierUnknown says which of these engines this Marshal does not work with at all.
+func (a Asked) EarlierUnknown(ctx context.Context, engines []string) (left []string, err error) {
+	_, all, err := a.known(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range slices.Compact(slices.Sorted(slices.Values(engines))) {
+		if _, there := name(all, id); there {
+			continue
+		}
+		called := "an engine that you had there"
+		if id == "opencode" {
+			called = "OpenCode"
+		}
+		left = append(left, "This Marshal does not work with "+called+", so what you chose for it in the earlier Marshal was not taken over.")
+	}
+	return left, nil
+}
+
+// EarlierOff switches off the engines that were off for workers, but none of those
+// that lead a conversation, and never all that are here. names are the ones that are
+// off now.
+func (a Asked) EarlierOff(ctx context.Context, off, leading []string) (data []byte, names, left []string, err error) {
+	here, all, err := a.known(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	const stays = " was switched off for workers in the earlier Marshal. Here an engine is switched off for conversations too, and "
+	is := func(e Named) bool { return slices.Contains(off, e.ID) && !slices.Contains(leading, e.ID) }
+	oneStays := slices.ContainsFunc(here, func(e Named) bool { return !is(e) })
+	for _, e := range all {
+		_, installed := name(here, e.ID)
+		switch {
+		case !slices.Contains(off, e.ID):
+		case !is(e):
+			left = append(left, e.Name+stays+"your conversations use it, so it stayed on.")
+		case installed && !oneStays:
+			left = append(left, e.Name+stays+"one engine must stay on, so it stayed on.")
+		default:
+			data = add(data, Engines, onOffRows([]Named{e})[0], "off")
+			names = append(names, e.Name)
+		}
+	}
+	return data, names, left, nil
+}
+
+// EarlierLimits is how many workers each engine may have. was names the numbers of
+// then that became another one.
+func (a Asked) EarlierLimits(ctx context.Context, most map[string]int) (data []byte, was string, err error) {
+	_, all, err := a.known(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	var others []string
+	for _, row := range limitRows(all) {
 		var options []Option
 		for _, o := range row.Options {
 			options = append(options, Option{ID: o.ID})
 		}
-		if value := nearest(options, most[row.Engine], false); value != "" {
-			data = add(data, WorkersOfEngine, row, value)
+		n := most[row.Engine]
+		value := nearest(options, n, false)
+		if value == "" {
+			continue
+		}
+		data = add(data, WorkersOfEngine, row, value)
+		if value != strconv.Itoa(n) {
+			others = append(others, fmt.Sprintf("%s: %d", row.Name, n))
 		}
 	}
-	return data, nil
+	return data, strings.Join(others, " · "), nil
 }
 
 // EarlierAccounts is the account of each engine, by its ID.
 func (a Asked) EarlierAccounts(ctx context.Context, chosen map[string]string) (data []byte, left []string, err error) {
-	engines, note := a.listed(ctx)
-	if note != "" {
-		return nil, nil, refuse(note)
+	here, known, err := a.known(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 	all, note := a.accounts(ctx)
 	if note != "" {
 		return nil, nil, refuse(note)
 	}
-	rows := everyAccount(engines, all)
-	for _, e := range engines {
+	rows := everyAccount(here, all)
+	for _, e := range known {
 		account := chosen[e.ID]
 		if account == "" {
 			continue
@@ -103,10 +187,23 @@ func add(data []byte, id string, row each.Row, option string) []byte {
 
 // EarlierWorkers is the model and effort for the workers of each engine.
 func (a Asked) EarlierWorkers(ctx context.Context, chosen map[string]Beginning) (data []byte, left []string, err error) {
+	here, all, err := a.known(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	h := Helpers{Of: map[string]Beginning{}}
 	for _, engine := range slices.Sorted(maps.Keys(chosen)) {
 		c := chosen[engine]
-		if c.Model == "" && c.Effort == "" {
+		called, known := name(all, engine)
+		if !known || c.Model == "" && c.Effort == "" {
+			continue // EarlierUnknown tells of an unknown one
+		}
+		if c.Model == "" {
+			left = append(left, EffortAlone(c.Effort, "for workers of "+called))
+			continue
+		}
+		if _, installed := name(here, engine); !installed {
+			left = append(left, called+" is not installed here, so the model for its workers from the earlier Marshal was not taken over.")
 			continue
 		}
 		found, err := a.Closest(ctx, engine, c.Model, c.Effort)
@@ -114,7 +211,7 @@ func (a Asked) EarlierWorkers(ctx context.Context, chosen map[string]Beginning) 
 			return nil, nil, err
 		}
 		if found == nil {
-			continue // an engine that is not here has no workers
+			continue // it went away meanwhile
 		}
 		b := ReadStart(found)
 		if b.Model != "" {
@@ -128,6 +225,22 @@ func (a Asked) EarlierWorkers(ctx context.Context, chosen map[string]Beginning) 
 		return nil, left, nil
 	}
 	return write(h), left, nil
+}
+
+// EffortAlone says why an effort without a model is not taken: not every model has
+// it, and an engine does not begin with one that its model lacks.
+func EffortAlone(effort, forWhat string) string {
+	return "The effort “" + effort + "” " + forWhat + " was chosen without a model in the earlier Marshal. Here an effort belongs to a model, so it was not taken over; choose both in Settings."
+}
+
+// WordsOfWorkers says what was taken for the workers of each engine.
+func WordsOfWorkers(data []byte) string {
+	var words []string
+	of := ReadWorkers(data).Of
+	for _, engine := range slices.Sorted(maps.Keys(of)) {
+		words = append(words, of[engine].words())
+	}
+	return strings.Join(words, "; ")
 }
 
 // Lost names what Closest had to leave out: "model", "effort" or nothing.
