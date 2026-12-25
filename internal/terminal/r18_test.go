@@ -2,6 +2,8 @@ package terminal
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -227,4 +229,53 @@ func TestPutAwayIsTold(t *testing.T) {
 	s.tap("[ All right ]")
 	s.did(away, "held")
 	s.loses("Good to know")
+}
+
+// Changes of the user that are in the way of a merge are committed or put aside with one
+// click, and the page says where they are.
+func TestOwnChangesInTheWay(t *testing.T) {
+	_, needs := joined()
+	var mu sync.Mutex
+	run := Run{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "worker-1"}
+	did := make(chan string, 2)
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return nil },
+		Runs:      func() ([]Run, error) { mu.Lock(); defer mu.Unlock(); return []Run{run}, nil },
+		Accept: func(context.Context, string) (Delivery, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			run.InTheWay = []string{"beds.txt"}
+			return Delivery{}, errors.New("Nothing was merged.")
+		},
+		AcceptPast: func(_ context.Context, id string, aside bool) (Delivery, string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			run.State, run.InTheWay = RunAccepted, nil
+			did <- fmt.Sprint(id, " ", aside)
+			return Delivery{Into: "main"}, "Your changes to beds.txt are put aside.", nil
+		},
+	}
+	s := sit(t, needs)
+	s.post(func(w *window) { w.openRun("r1", w.closePage) })
+	s.tap("[ Merge it into your branch ]")
+	s.sees("Nothing was merged.")
+	s.sees("beds.txt")
+	s.sees("[ Commit my changes, then merge ]")
+	s.show("IN THE WAY")
+	s.tap("[ Put my changes aside, then merge ]")
+	s.did(did, "r1 true")
+	s.sees("Your changes to beds.txt are put aside.")
+	s.loses("then merge ]")
+}
+
+// Work that has no yes to its start yet is not called at work.
+func TestNotStartedYet(t *testing.T) {
+	r := Run{State: RunRunning, Asks: true}
+	if said := r.word(); !strings.HasPrefix(said, "not started") {
+		t.Errorf("it says %q", said)
+	}
+	r.Asks = false
+	if said := r.word(); said != "at work" {
+		t.Errorf("it says %q", said)
+	}
 }

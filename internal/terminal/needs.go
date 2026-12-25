@@ -739,8 +739,12 @@ type Work struct {
 	Diff      func(ctx context.Context, run string) (Diff, error)
 	Accept    func(ctx context.Context, run string) (Delivery, error)
 	Decline   func(ctx context.Context, run string) (Delivery, error)
-	StopJob   func(job string)
-	AnswerJob func(job, question, choice string) error
+	// AcceptPast is Accept for a run with InTheWay: these files of the user are first
+	// committed or, with aside, put aside. said tells the user where they are now, also with
+	// an error; "" when nothing was in the way any more. It may be nil: then there is no button.
+	AcceptPast func(ctx context.Context, run string, aside bool) (d Delivery, said string, err error)
+	StopJob    func(job string)
+	AnswerJob  func(job, question, choice string) error
 
 	// All that follows may be nil: then its button is not there.
 
@@ -952,7 +956,10 @@ type Run struct {
 	// Dropped is what is in the user's branch and would go with a merge of this work, after
 	// a worker had brought the two together.
 	Dropped []Dropped
-	Warning string // one sentence, such as that it has said nothing for long
+	// InTheWay are the user's own files in no commit that keep this work from being merged.
+	InTheWay []string
+	Asks     bool   // with RunRunning: the user has not said yes to its start, so nothing is done yet
+	Warning  string // one sentence, such as that it has said nothing for long
 
 	Mode      Permission // the permission mode its engine has, or had last; empty: not known
 	ReviewWhy string     // why the last review did not come to its end, or ""

@@ -3,6 +3,7 @@ package terminal
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -73,6 +74,7 @@ func (w *window) openRun(id string, back func()) {
 	var run *Run
 	var p *page
 	with := w.pickFor("review")
+	moved := ""     // where the user's own files are that were in the way of a merge
 	merged := false // also when only something after the merge has failed
 	read := func() (func(), error) {
 		all, err := w.runs()
@@ -93,7 +95,14 @@ func (w *window) openRun(id string, back func()) {
 			}
 			w.load(p, "", func() (func(), error) {
 				d, err := do(w.ctx, id)
+				now := func() {}
+				if err != nil { // it can say now what is in the way
+					if again, failed := read(); failed == nil {
+						now = again
+					}
+				}
 				return func() {
+					now()
 					merged = merged || d.Into != ""
 					if err == nil {
 						w.notice = say(d)
@@ -120,6 +129,7 @@ func (w *window) openRun(id string, back func()) {
 			rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
 		}
 		rows = append(rows, words(r.Warning, screen.Wrong, 0, width)...)
+		rows = append(rows, words(moved, screen.Normal, 0, width)...)
 		if r.Empty {
 			rows = append(rows, words("It has changed nothing.", screen.Quiet, 0, width)...)
 		}
@@ -206,6 +216,25 @@ func (w *window) openRun(id string, back func()) {
 				label = "Merge this earlier version into " + into
 			}
 			rows = append(rows, push(label, decide(n.Accept, func(d Delivery) string { return "The work is now in " + d.Into + "." })))
+			if len(r.InTheWay) > 0 && n.AcceptPast != nil {
+				rows = append(rows, words("Changes of yours that are in no commit are in the way:", screen.Normal, 0, width)...)
+				for _, f := range r.InTheWay {
+					rows = append(rows, words(f, screen.Quiet, 2, width)...)
+				}
+				past := func(aside bool) func() {
+					said := ""
+					return decide(func(ctx context.Context, id string) (d Delivery, err error) {
+						if d, said, err = n.AcceptPast(ctx, id, aside); err != nil && said != "" {
+							err = errors.New(said + " " + err.Error()) // where the files are matters more now
+						}
+						return d, err
+					}, func(d Delivery) string {
+						moved = said
+						return "The work is now in " + d.Into + "."
+					})
+				}
+				rows = append(rows, push("Commit my changes, then merge", past(false)), push("Put my changes aside, then merge", past(true)))
+			}
 			if r.State != RunDeclined && !r.GoneOn {
 				aside()
 			}
