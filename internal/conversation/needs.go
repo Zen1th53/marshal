@@ -139,7 +139,8 @@ type Reading struct {
 	// not known yet. The session is opened in the one that only reads and plans.
 	Modes []Mode
 	// Holds says that in that mode the engine cannot change anything, also not without
-	// asking, because something other than the model's own word prevents it.
+	// asking, because something other than the model's own word prevents it. Without it the
+	// engine is refused as the second.
 	Holds bool
 }
 

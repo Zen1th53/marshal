@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/conversation/compose"
 	"github.com/Zen1th53/marshal/internal/conversation/pair"
@@ -139,8 +140,9 @@ func convertParts(parts []reply.Part, given func(question string) (answer, words
 	})
 }
 
-// facts completes what the engine told with what is known without it.
-func facts(result reply.Result, known Facts) Facts {
+// facts completes what the engine told with what is known without it. id is the model's, which
+// stands in known where nobody knows its title.
+func facts(result reply.Result, known Facts, id string) Facts {
 	told := result.Facts
 	known.TokensIn, known.TokensOut, known.EngineDuration = told.TokensIn, told.TokensOut, told.Duration
 	known.ContextUsed, known.ContextSize = result.Context.Used, result.Context.Size
@@ -148,10 +150,23 @@ func facts(result reply.Result, known Facts) Facts {
 	if told.Engine != "" {
 		known.Engine = told.Engine
 	}
-	if told.Model != "" {
+	if told.Model != "" && (known.Model == id || !sameName(told.Model, known.Model)) { // one model, one spelling
 		known.Model = told.Model
 	}
 	return known
+}
+
+// sameName reports whether two names differ only in capitals, spaces and signs.
+func sameName(a, b string) bool {
+	letters := func(name string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' {
+				return unicode.ToLower(r)
+			}
+			return -1
+		}, name)
+	}
+	return letters(a) == letters(b)
 }
 
 // toSaid keeps what both sides said in a turn: the user's message with the

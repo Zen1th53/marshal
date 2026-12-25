@@ -18,7 +18,7 @@ func Least(modes []Mode) (id string, ok bool) {
 	return quiet.Least(all)
 }
 
-// Steps follows which steps of the second were refused; see the node refused.
+// Steps follows which steps were refused; see the node refused.
 type Steps struct{ refused.Steps }
 
 // Model is one of the two, by its titles for the screen.
@@ -63,8 +63,11 @@ func Role(lead Model) string { return told.Role(lead.Whole()) }
 func Reminder() string { return told.Reminder }
 
 // NotSure is what the user is told before a model of an engine is added as the second, where
-// nothing surely keeps the engine from changing something.
+// nobody can say whether something keeps the engine from changing files.
 func NotSure(engine string) string { return told.NotSure(engine) }
+
+// Loose is why a model of an engine that nothing holds cannot be the second.
+func Loose(engine string) string { return told.Loose(engine) }
 
 // Unfit is why a model of an engine cannot be the second.
 func Unfit(engine string) string { return told.Unfit(engine) }
