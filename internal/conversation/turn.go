@@ -41,6 +41,7 @@ type running struct {
 	kept   bool // the turn is saved, so the message waits no more
 	again  bool // the message was sent before; see Head.SendAgain
 	free   bool // the turn failed, and what waits goes on nevertheless
+	chose  bool // another lead was chosen meanwhile; needs Head.mu
 	cutOff bool // the window or Marshal closed while the message waited for a limit
 
 	arrived string // what a limit left of the reply, for the engine
@@ -139,6 +140,9 @@ func (h *Head) run(stop context.Context, live *running, m Message, isNew bool) {
 	h.finish(m.Conversation, live)
 	live.end(last)
 	h.next(m.Conversation)
+	if live.chose {
+		h.PrepareFor(Message{Conversation: m.Conversation})
+	}
 	h.makeRoom()
 }
 
@@ -224,7 +228,9 @@ func (h *Head) begin(conversation string, live *running) (refusal string) {
 	if h.running[conversation] != nil {
 		return busySentence
 	}
-	h.running[conversation] = live
+	if h.running[conversation] = live; h.looked == conversation {
+		h.looked = ""
+	}
 	h.tidying.Add(1)
 	return ""
 }
@@ -344,9 +350,6 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 	}
 	earlier = toldOnce(earlier, m)
 	origin := originOf(m, earlier)
-	if !h.sessions.Ready(m.Conversation, choice) {
-		live.tell(Event{Kind: Progress, Text: h.startingLine(m.Engine)})
-	}
 	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, h.resume(earlier, origin, m), func(line string) {
 		if line != "" {
 			live.tell(Event{Kind: Progress, Text: line})

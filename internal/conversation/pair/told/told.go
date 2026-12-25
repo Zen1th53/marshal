@@ -18,12 +18,19 @@ func Role(lead string) string {
 Look at the project as much as you need, but change nothing: no file, no setting, nothing outside. Ask for no permission, because every such request is answered with no.
 The user reads your reply under the one of ` + lead + `. Write your advice as the reply itself, not as a plan to be approved. Say what you would do, and what you see otherwise.
 You have none of the tools with which the lead remembers something or orders work. Where a text below speaks of such a tool, it means the lead.
+What this project remembers is kept by Marshal. ` + memory + `
 Answer plainly and briefly.
 Never tell the user to type a command.`
 }
 
-// Reminder goes with each later message to the second.
-const Reminder = "[You are the second model in this conversation and only advise: change nothing, and ask for no permission.]"
+// memory keeps the second from taking another memory for the project's.
+const memory = `A memory folder of your own program is something else. When you are asked what the project remembers and neither a text here nor a tool of Marshal tells you, say that you cannot look there.`
+
+// Reminder goes with each later message to the second. lead is the name of the other one,
+// which can have changed since the session was told Role: the two may have changed places.
+func Reminder(lead string) string {
+	return "[You are the second model in this conversation and only advise: change nothing, and ask for no permission. The lead, which does the work and may change files, is " + lead + " now, whatever was said about that before. What this project remembers is kept by Marshal. " + memory + "]"
+}
 
 // Wrote is why Marshal ended a reply of the second. It is no promise that nothing else was
 // changed: what a command does is not told.

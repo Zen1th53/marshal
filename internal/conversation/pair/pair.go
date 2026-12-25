@@ -59,8 +59,8 @@ func Missed(turns []Turn, toLead bool) string {
 // Role is what the second is told first, and Reminder with each later message.
 func Role(lead Model) string { return told.Role(lead.Whole()) }
 
-// Reminder goes with each later message to the second.
-func Reminder() string { return told.Reminder }
+// Reminder goes with each later message to the second, and says who leads now.
+func Reminder(lead Model) string { return told.Reminder(lead.Whole()) }
 
 // NotSure is what the user is told before a model of an engine is added as the second, where
 // nobody can say whether something keeps the engine from changing files.

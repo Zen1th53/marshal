@@ -245,10 +245,16 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 	h.leaveOpen(conversation, c.GoesOn, lead)
 	h.board.Chosen(conversation)
 	h.mu.Lock()
-	runs := h.running[conversation] != nil
+	live := h.running[conversation]
+	if live != nil && lead != nil {
+		live.chose = true
+	}
 	h.mu.Unlock()
-	if !runs { // otherwise the end of the turn does it
+	if live == nil { // otherwise the end of the turn does it
 		h.dropSecond(conversation)
+		if lead != nil {
+			h.prepareOld(Message{Conversation: conversation})
+		}
 	}
 	return nil
 }

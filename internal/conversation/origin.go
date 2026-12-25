@@ -26,6 +26,7 @@ func (h *Head) BroughtBack() error {
 	if err != nil || h.needs.Store.Save(Record{Kind: broughtBackKind, Key: broughtBackKey, Time: now, Data: data}) != nil {
 		return errors.New("The engines may still know what was said after this copy was made.")
 	}
+	h.renew()
 	return nil
 }
 
