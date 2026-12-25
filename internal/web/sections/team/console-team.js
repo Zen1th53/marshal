@@ -178,7 +178,7 @@ export function mountConsoleView(slot, board) {
     const building = lanes.filter(l => !l.reviewing).length, reviewing = lanes.length - building;
     const here = workers.filter(w => standing(frame, w.provider, now).id !== "absent"), absent = workers.filter(w => !here.includes(w));
     const signin = here.filter(w => standing(frame, w.provider, now).id === "signin").map(w => engineName(w.provider));
-    head.say([lanes.length ? [building && building + (building === 1 ? " builds" : " build"), reviewing && reviewing + (reviewing === 1 ? " reviews" : " review")].filter(Boolean).join(", ") + "." : "Nobody works right now.",
+    head.say([frame.answering && "The Marshal is answering.", lanes.length ? [building && building + (building === 1 ? " builds" : " build"), reviewing && reviewing + (reviewing === 1 ? " reviews" : " review")].filter(Boolean).join(", ") + "." : frame.answering ? "" : "Nobody works right now.",
       signin.length ? signin.join(" and ") + (signin.length > 1 ? " need" : " needs") + " you to sign in." : ""].filter(Boolean).join(" "));
 
     paintSkills();

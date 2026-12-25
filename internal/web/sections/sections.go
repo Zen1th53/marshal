@@ -343,7 +343,7 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 		"system":   p.computer.System(),
 		"limits":   p.limits.Accounts(now),
 		"workers":  p.team.Workers(func(engine string) int { return p.limits.Left(engine, now) }),
-		"requests": asks, "activity": p.logs.Activity(),
+		"requests": asks, "activity": p.logs.Activity(), "answering": p.chat.Replies(),
 	}
 	p.waits(frame, console)
 	rest["ended"] = p.ended()

@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,7 +136,13 @@ func TestSignInButtons(t *testing.T) {
 	b.run(`globalThis.draw = (w, can) => page.update({marshal: {provider: "claude"}, workers: [{provider: "agy", ...w}], places: {team: {can}}}, view);
 	  draw({installed: true, signedIn: false, facts: {signIn: "not signed in"}, ways: [{id: "a", name: "Sign in with Google"}, {id: "b", name: "Use a key"}], button: {title: "", address: ""}}, {signin: true, check: true})`)
 	b.says(`slot.textContent`, "Needs you to sign in", "Use a key")
-	b.run(`press(slot, "Use a key: Antigravity")`)
+	b.says(`slot.textContent`, "Nobody works right now.")
+	b.run(`page.update({answering: true, marshal: {provider: "claude"}, workers: [{provider: "agy"}], places: {team: {}}}, view)`)
+	if got := b.says(`slot.textContent`, "The Marshal is answering."); strings.Contains(got, "Nobody works") {
+		t.Errorf("the page says %s", got)
+	}
+	b.run(`draw({installed: true, signedIn: false, ways: [{id: "a", name: "Sign in with Google"}, {id: "b", name: "Use a key"}]}, {signin: true, check: true})
+	  press(slot, "Use a key: Antigravity")`)
 	b.last(`"team","signin"`, `"engine":"agy"`, `"way":"b"`)
 	b.run(`draw({installed: true, signing: true, signedIn: false, facts: {signIn: "not signed in"}}, {signin: true, check: true}); press(slot, "Stop the sign-in: Antigravity")`)
 	b.last(`"team","stop"`)

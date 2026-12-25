@@ -35,7 +35,7 @@ export function mountWaits(slot, open, choose) {
     list.hidden = folds && !shown;
     rows(list, all || talking ? waits : waits.slice(0, Math.max(few, asks)), w => JSON.stringify([w.place, w.id, w.name, w.text, w.body, w.seen, w.choices, w.job, w.question]), w => {
       const li = make("li"), words = make("div"), name = make("b", "", w.name || "Without a title");
-      words.append(make("span", "", consoleAsk.brief(w.text)));
+      words.append(name, make("span", "", consoleAsk.brief(w.text)));
       const called = ": " + (w.name || "Without a title"), here = choose && w.choices?.length;
       if (here) {
         if (w.replaces) words.lastChild.textContent += " It takes the place of “" + w.replaces + "”.";
@@ -50,16 +50,18 @@ export function mountWaits(slot, open, choose) {
       // double-click is no answer to it.
       const acts = here ? w.choices.map((c, i) => press(c.label, (b, event) => event?.detail > 1 ? null : choose(b, w, c), i ? "cv-act" : "cv-act first", {"aria-label": c.label + called})) : [];
       acts.push(press(buttons[w.place] || "Open", b => open(w, b), here ? "cv-act quiet" : w.blocks ? "cv-act first" : "cv-act", {"aria-label": (buttons[w.place] || "Open") + called}));
-      // The answers stand at the top of a row: they are in sight however long the words are.
+      // What is asked is read first. It scrolls inside itself when it is long, so the answers
+      // below it are always in sight.
       if (here) {
-        const top = make("div", "cw-top");
-        top.append(name, ...acts);
+        const answers = make("div", "cw-acts");
+        answers.append(...acts);
         li.className = "cw-here";
-        li.append(top, words);
-      } else {
-        words.prepend(name);
-        li.append(words, ...acts);
-      }
+        words.className = "cw-words";
+        words.tabIndex = 0;
+        words.setAttribute("role", "group");
+        words.setAttribute("aria-label", "What is asked" + called);
+        li.append(words, answers);
+      } else li.append(words, ...acts);
       li.dataset.blocks = String(!!w.blocks);
       return li;
     }, () => {});

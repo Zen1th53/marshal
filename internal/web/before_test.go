@@ -168,5 +168,15 @@ func TestBranchesAreOpenedLater(t *testing.T) {
 	if got := b.run(`slot.textContent`).String(); strings.Count(got, "Take it in") != 1 {
 		t.Errorf("the page says %s", got)
 	}
+	// What an older Marshal can still go on with is named with the reason, and not offered.
+	b.run(`answers["/api/places/work?what=branches"] = {status: "done", branches: [], held: "Work of the older Marshal waits: “Make hours.txt”. It cannot be taken in now, because that Marshal still has this folder open."}; press(slot, "Look again")`)
+	if got := b.says(`slot.textContent`, "“Make hours.txt”. It cannot be taken in now"); strings.Contains(got, "Take it in") || strings.Contains(got, "There is none") {
+		t.Errorf("the page says %s", got)
+	}
+	// The number that an older Marshal gave its branch says nothing to the user.
+	b.run(`answers["/api/places/work?what=branches"] = {status: "done", branches: [{name: "marshal/RUN-17/make-hours", title: "Make hours.txt", ahead: 1}], held: ""}; press(slot, "Look again")`)
+	if got := b.says(`slot.textContent`, "Make hours.txt", "Take it in"); strings.Contains(got, "RUN-17") {
+		t.Errorf("the page says %s", got)
+	}
 	b.calm()
 }

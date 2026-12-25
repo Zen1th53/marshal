@@ -120,6 +120,10 @@ func TestTheCardShowsWhatIsAllowed(t *testing.T) {
 	  globalThis.word = {place: "tasks", id: "s", name: "Shop", text: "It is built."};
 	  box.update([ask, word, word, word, word], {lead: "", talking: true, card: false})`)
 	b.says(`host.textContent`, "Codex wants to change a.go", "old := 1", "now := 2", "It is old.")
+	// What is asked is read before the answers.
+	if words := b.says(`host.querySelector("li").textContent`); strings.Index(words, "now := 2") > strings.Index(words, "Yes") || strings.Index(words, "It is old.") > strings.Index(words, "Yes") {
+		t.Errorf("the answers stand before what is asked: %s", words)
+	}
 	// It holds a worker up, so it stays in sight; the list has all and scrolls.
 	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").hidden, host.querySelectorAll("li").length].join()`, "false,true,5")
 	// The card of the open conversation comes first and needs the room.
@@ -172,7 +176,7 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	_, plain := openWith(t, needs)
 	plain.shows("places.work.loaded", true)
 	plain.says(plain.do("work", "accept", fields{"id": "r"}), "refused", "a.md has changes")
-	if board := plain.shows("places.work.runs.0.inWay", true); at(board, "places.work.can.settle") != false {
+	if board := plain.shows("places.work.runs.0.myFiles.0", "a.md"); at(board, "places.work.can.settle") != false {
 		t.Error("it is offered although nobody can do it")
 	}
 	needs.Work.Settle = func(_ context.Context, run string, files []string, aside bool) (string, error) {
@@ -189,7 +193,7 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	if got := <-did; got != "r a.md aside" {
 		t.Errorf("settled %s", got)
 	}
-	p.shows("places.work.runs.0.inWay", false)
+	p.shows("places.work.runs.0.myFiles.0", nil)
 
 	// After a start the run itself says it. What could not be settled says why, and what
 	// is in the way now is what the run names then.
@@ -200,14 +204,15 @@ func TestOwnFilesInTheWay(t *testing.T) {
 		return "", errors.New("Nothing was moved: " + files[0] + " is open.")
 	}
 	_, p = openWith(t, needs)
-	p.shows("places.work.runs.0.refused", "You have changes that are in no commit in b.md. No worker can settle that.")
-	p.shows("places.work.runs.0.inWay", true)
+	if board := p.shows("places.work.runs.0.myFiles.0", "b.md"); at(board, "places.work.runs.0.refused") != "" {
+		t.Error("it says that an Accept was refused, and nobody pressed it")
+	}
 	p.says(p.do("work", "settle", fields{"id": "r"}), "refused", "b.md is open")
 
 	b := newBrowser(t)
 	b.section("tasks", "console-tasks.js")
 	b.run(`globalThis.draw = settle => show({work: {ready: true, loaded: true, version: 1, can: {accept: true, settle}, functions: [], tasks: [], own: [], jobs: [],
-	    runs: [{id: "r", title: "Page", state: "finished", yours: true, inWay: true, button: {}, started: "2026-01-02T09:00:00Z", into: "main", refused: "a.md has changes of yours. No worker can repair that."}]}});
+	    runs: [{id: "r", title: "Page", state: "finished", yours: true, inWay: true, myFiles: ["b.md"], button: {}, started: "2026-01-02T09:00:00Z", into: "main", refused: "a.md has changes of yours. No worker can repair that."}]}});
 	  draw(false)`)
 	if got := b.says(`slot.textContent`, "Accept into main"); strings.Contains(got, "Commit my changes") {
 		t.Errorf("it is offered: %s", got)
@@ -216,8 +221,8 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	b.last(`"settle",{"id":"r","on":true}`)
 	b.says(`slot.textContent`, "is in main now. They are aside.")
 	b.run(`show({work: {ready: true, loaded: true, version: 2, can: {accept: true, settle: true}, functions: [], tasks: [], own: [], jobs: [],
-	    runs: [{id: "r", title: "Page", state: "stopped", branch: "work/r", inWay: true, button: {}, started: "2026-01-02T09:00:00Z"}]}})`)
-	b.says(`slot.textContent`, "Accept what is there", "Commit my changes, then accept")
+	    runs: [{id: "r", title: "Page", state: "stopped", branch: "work/r", inWay: true, myFiles: ["b.md"], button: {}, started: "2026-01-02T09:00:00Z"}]}})`)
+	b.says(`slot.textContent`, "Accept what is there", "Commit my changes, then accept", "you have changes of your own in b.md")
 	b.calm()
 }
 
