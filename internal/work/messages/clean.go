@@ -50,18 +50,13 @@ func Clean(message string) string {
 		}
 		if says(text, signed) || signed && text == "" {
 			changed = true
-			// Nor does the empty line before it stay twice.
-			for len(kept) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" {
-				kept = kept[:len(kept)-1]
-			}
-			kept = append(kept, "")
 			continue
 		}
 		if signed {
 			line, changed = text, true
 		}
-		if changed && text == "" && (len(kept) == 0 || kept[len(kept)-1] == "") {
-			continue
+		if changed && text == "" && (len(kept) == 0 || strings.TrimSpace(kept[len(kept)-1]) == "") {
+			continue // the empty line before what went is there already
 		}
 		kept = append(kept, line)
 	}

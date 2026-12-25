@@ -18,6 +18,9 @@ func TestClean(t *testing.T) {
 		"Add hours\n\n---\n*Generated with Antigravity*\n":                                                                                  "Add hours\n",
 		"🤖 Add hours\n\n🤖 Made with Something New\n":                                                                                        "Add hours\n",
 		"🤖 Generated with Claude Code\n":                                                                                                    "",
+		// people on both sides stay in one block, else git does not take the first for a co-author
+		"Fix\n\nCo-Authored-By: Ann <ann@example.org>\nCo-Authored-By: Claude <noreply@anthropic.com>\nSigned-off-by: Bob <bob@example.org>\n":           "Fix\n\nCo-Authored-By: Ann <ann@example.org>\nSigned-off-by: Bob <bob@example.org>\n",
+		"Fix\r\n\r\nCo-Authored-By: Ann <ann@example.org>\r\nCo-Authored-By: Claude <noreply@anthropic.com>\r\nSigned-off-by: Bob <bob@example.org>\r\n": "Fix\r\n\r\nCo-Authored-By: Ann <ann@example.org>\r\nSigned-off-by: Bob <bob@example.org>\r\n",
 		// what stays, to the letter
 		"Add hours\n\nCo-Authored-By: Ann <ann@example.org>\n":                        "",
 		"Add hours\n\nCo-Authored-By: Claude Monet <claude@example.org>\n":            "",
