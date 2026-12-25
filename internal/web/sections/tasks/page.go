@@ -34,7 +34,8 @@ type Page struct {
 	trouble        string
 	loaded         bool
 	loading, again bool
-	version        int // grows with every reading
+	version        int  // grows with every reading
+	looking        bool // whether own is being read by itself
 	busy           map[string]bool
 	refused        map[string]string // by run, why its work could not be taken in
 	own            []OwnChanges
@@ -132,11 +133,7 @@ func (p *Page) read() {
 	talk := p.talk()
 	if p.needs.OwnIn != nil || p.needs.Own != nil {
 		var err error
-		if p.needs.OwnIn != nil {
-			own, err = p.needs.OwnIn(p.ctx, talk)
-		} else {
-			own, err = p.needs.Own(p.ctx)
-		}
+		own, err = p.ownNow(talk)
 		failed = errors.Join(failed, err)
 	}
 	var reviews []OwnReview
@@ -386,6 +383,10 @@ func (p *Page) Read(ask func(string) string) any {
 	}
 	if what := ask("what"); what == "steps" || what == "leftovers" || what == "branches" {
 		return p.more(what, ask("run"))
+	}
+	if ask("what") == "own" {
+		p.lookAtOwn()
+		return done()
 	}
 	if id := ask("own"); id != "" {
 		if p.needs.OwnDiff == nil {
