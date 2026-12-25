@@ -12,7 +12,6 @@ import (
 type Computer struct {
 	Time time.Time
 
-	Processor string // its name; may be empty
 	Threads   int
 	Load      [3]float64 // over 1, 5 and 15 minutes; Threads is a full load
 	LoadKnown bool
@@ -37,10 +36,9 @@ type Computer struct {
 	Drives []DriveHeat
 
 	// OwnMemory is held by Marshal with all programs below it, such as engines and
-	// checks; OwnPrograms counts them. What they share is counted for each.
-	OwnMemory   uint64 // bytes
-	OwnPrograms int
-	OwnKnown    bool
+	// checks. What they share is counted for each.
+	OwnMemory uint64 // bytes
+	OwnKnown  bool
 
 	Warnings []ComputerWarning // the most urgent first
 }
@@ -82,22 +80,16 @@ type ComputerWarning struct {
 	Advice  string // "Close programs you do not need, or use fewer workers"
 }
 
-// WatchComputer reads load, memory, disk and heat every 5 seconds, the first
+// WatchComputerWith reads load, memory, disk and heat every 5 seconds, the first
 // time at once, until ctx ends; then the channel is closed. A receiver that is
 // slow gets the next reading later. A warning that begins is also a line in the
 // journal, so it is known with no window open. One watch is enough for all.
-func (p *Project) WatchComputer(ctx context.Context) <-chan Computer {
-	return p.WatchComputerWith(ctx, nil)
-}
-
-// WatchComputerWith is WatchComputer with what the user chose about the warnings
-// of heat. chosen is asked at every reading, so that a change counts at once; nil
-// is as usual.
+//
+// chosen is what the user chose about the warnings of heat. It is asked at every
+// reading, so that a change counts at once.
 func (p *Project) WatchComputerWith(ctx context.Context, chosen func() HeatGuard) <-chan Computer {
 	w := computer.New(p.Folder)
-	if chosen != nil {
-		w.Guard = func() computer.Guard { return computer.Guard(chosen()) }
-	}
+	w.Guard = func() computer.Guard { return computer.Guard(chosen()) }
 	out := make(chan Computer)
 	go p.watchComputer(ctx, w, out)
 	return out
@@ -116,7 +108,7 @@ func (p *Project) watchComputer(ctx context.Context, w *computer.Watcher, out ch
 	for ctx.Err() == nil {
 		r := w.Look(ctx)
 		if r.OwnKnown {
-			most = max(most, r.Own.Bytes)
+			most = max(most, r.Own)
 		}
 		for _, b := range r.Begun {
 			line := Line{Kind: "computer", Text: b.Reason + ": " + b.Reading + "."}
@@ -140,7 +132,7 @@ func (p *Project) watchComputer(ctx context.Context, w *computer.Watcher, out ch
 
 func outward(r computer.Reading) Computer {
 	c := Computer{
-		Time: r.At, Processor: r.CPU, Threads: r.Threads, Load: r.Load, LoadKnown: r.LoadKnown, Busy: r.Busy, BusyKnown: r.BusyKnown,
+		Time: r.At, Threads: r.Threads, Load: r.Load, LoadKnown: r.LoadKnown, Busy: r.Busy, BusyKnown: r.BusyKnown,
 		MemoryTotal: r.MemoryTotal, MemoryFree: r.MemoryFree, MemoryKnown: r.MemoryKnown,
 		DiskTotal: r.DiskTotal, DiskFree: r.DiskFree, DiskKnown: r.DiskKnown,
 		Celsius: r.Celsius, CelsiusKnown: r.CelsiusKnown,
@@ -158,7 +150,7 @@ func outward(r computer.Reading) Computer {
 	for _, d := range r.Drives {
 		c.Drives = append(c.Drives, DriveHeat{Name: d.Name, Celsius: d.Celsius})
 	}
-	c.OwnMemory, c.OwnPrograms, c.OwnKnown = r.Own.Bytes, r.Own.Programs, r.OwnKnown
+	c.OwnMemory, c.OwnKnown = r.Own, r.OwnKnown
 	return c
 }
 

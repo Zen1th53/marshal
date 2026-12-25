@@ -42,15 +42,12 @@ const ( // from mach/host_info.h and mach/machine.h
 )
 
 type facts struct {
-	name    string
 	threads int
 	memory  uint64
 }
 
 var fixed = sync.OnceValue(func() facts {
 	var f facts
-	name, _ := unix.Sysctl("machdep.cpu.brand_string")
-	f.name = strings.TrimSpace(name)
 	// host_basic_info is twelve 32-bit words; the last two are the memory's size.
 	var basic [12]uint32
 	count := uint32(len(basic))
@@ -68,7 +65,7 @@ var fixed = sync.OnceValue(func() facts {
 
 func readSystem(s *Sample) {
 	f := fixed()
-	s.CPU, s.Threads = f.name, f.threads
+	s.Threads = f.threads
 
 	var ticks [4]uint32
 	count := uint32(len(ticks))

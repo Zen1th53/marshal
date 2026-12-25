@@ -54,7 +54,7 @@ func (h *Head) OpenDoor(version string) (*Door, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, err := background.Open(dir, version)
+	d, err := background.Open(dir)
 	if err != nil {
 		return nil, fmt.Errorf("Marshal cannot run in the background: %w", err)
 	}

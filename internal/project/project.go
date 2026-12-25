@@ -59,7 +59,6 @@ type Line struct {
 
 // Recent is a folder that was opened before.
 type Recent struct {
-	ID     string
 	Folder string
 	Name   string
 	Opened time.Time // the last time
@@ -112,7 +111,7 @@ func (h *Head) Recent() ([]Recent, error) {
 	}
 	var list []Recent
 	for _, p := range known {
-		list = append(list, Recent{ID: p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder), Opened: p.Opened})
+		list = append(list, Recent{Folder: p.Folder, Name: filepath.Base(p.Folder), Opened: p.Opened})
 	}
 	return list, nil
 }

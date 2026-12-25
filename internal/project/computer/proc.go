@@ -11,12 +11,8 @@ import (
 // can be tried everywhere.
 func readFrom(proc, sys string, s *Sample) {
 	for line := range lines(proc, "cpuinfo") {
-		key, value, _ := strings.Cut(line, ":")
-		switch strings.TrimSpace(key) {
-		case "processor":
+		if key, _, _ := strings.Cut(line, ":"); strings.TrimSpace(key) == "processor" {
 			s.Threads++
-		case "model name":
-			s.CPU = strings.TrimSpace(value)
 		}
 	}
 	for line := range lines(proc, "loadavg") {

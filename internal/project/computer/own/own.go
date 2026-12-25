@@ -11,33 +11,21 @@ import (
 // Every is the shortest time between two readings.
 const Every = 30 * time.Second
 
-// Memory is what Marshal holds together with all programs below it: engines,
-// their helpers and checks. What several programs share is counted for each.
-type Memory struct {
-	Bytes    uint64
-	Programs int // Marshal is one of them
-}
-
-// Reader reads it again and again. It is for one goroutine.
+// Reader reads again and again how many bytes Marshal holds together with all
+// programs below it: engines, their helpers and checks. What several programs share
+// is counted for each. It is for one goroutine. The zero value reads nothing.
 type Reader struct {
 	list  func(context.Context) string // a line for each program: its number, its father's, KiB
 	at    time.Time
-	last  Memory
+	last  uint64
 	known bool
 }
 
 // New returns a reader for this program.
-func New() *Reader { return &Reader{list: list} }
-
-// WithoutPrograms keeps the reader from starting a program.
-func (r *Reader) WithoutPrograms() {
-	if startsOne {
-		r.list = nil
-	}
-}
+func New() Reader { return Reader{list: list} }
 
 // Read returns the last reading, and makes a new one when that is old.
-func (r *Reader) Read(ctx context.Context) (Memory, bool) {
+func (r *Reader) Read(ctx context.Context) (bytes uint64, known bool) {
 	if r.list != nil && (r.at.IsZero() || time.Since(r.at) >= Every) {
 		r.last, r.known = below(os.Getpid(), r.list(ctx))
 		r.at = time.Now()
@@ -46,7 +34,7 @@ func (r *Reader) Read(ctx context.Context) (Memory, bool) {
 }
 
 // below adds up a program and everything that it started.
-func below(root int, out string) (Memory, bool) {
+func below(root int, out string) (bytes uint64, known bool) {
 	size, sons := map[int]uint64{}, map[int][]int{}
 	for line := range strings.Lines(out) {
 		f := strings.Fields(line)
@@ -62,17 +50,15 @@ func below(root int, out string) (Memory, bool) {
 		}
 	}
 	if _, there := size[root]; !there {
-		return Memory{}, false
+		return 0, false
 	}
-	var m Memory
 	seen := map[int]bool{}
 	for next := []int{root}; len(next) > 0; next = next[1:] {
 		if pid := next[0]; !seen[pid] {
 			seen[pid] = true
-			m.Bytes += size[pid]
-			m.Programs++
+			bytes += size[pid]
 			next = append(next, sons[pid]...)
 		}
 	}
-	return m, true
+	return bytes, true
 }

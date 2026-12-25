@@ -8,7 +8,7 @@ import (
 	"os"
 )
 
-func receive(*net.UnixConn, string) (*Guest, string) { return nil, noSense }
+func receive(*net.UnixConn) (*Guest, string) { return nil, noSense }
 
 func lend(*net.UnixConn, []byte, *os.File, *os.File) error {
 	return errors.New("this is not written for this system yet")

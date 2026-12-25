@@ -26,27 +26,6 @@ func (h *Head) GetUser(kind, key string) (Record, bool, error) {
 	return get(s, kind, key)
 }
 
-// ListUser returns the user's records of a kind, oldest first by their time,
-// then by key. When some cannot be read, the others are returned together with
-// the error.
-func (h *Head) ListUser(kind string) ([]Record, error) {
-	s, err := h.userRecords()
-	if err != nil {
-		return nil, err
-	}
-	return list(s, kind)
-}
-
-// DeleteUser removes a record of the user. Removing one that is not there is no
-// error.
-func (h *Head) DeleteUser(kind, key string) error {
-	s, err := h.userRecords()
-	if err != nil {
-		return err
-	}
-	return s.Delete(kind, key)
-}
-
 func (h *Head) userRecords() (state.Store, error) {
 	dir, err := h.kept()
 	if err != nil {

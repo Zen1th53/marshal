@@ -19,7 +19,6 @@ const Every = 5 * time.Second
 type Sample struct {
 	At time.Time
 
-	CPU       string // the processor's name; may be empty
 	Threads   int
 	Load      [3]float64 // over 1, 5 and 15 minutes
 	LoadKnown bool
@@ -49,15 +48,16 @@ type Reading struct {
 	Begun     []Warning // those that were not there at the look before
 }
 
-// Watcher looks at the computer again and again. It is for one goroutine.
+// Watcher looks at the computer again and again. It is for one goroutine. The zero
+// value starts none of the system's own programs, which know what no file tells.
 type Watcher struct {
 	// Guard is what the user chose now; nil is Usual. It is asked at every look.
 	Guard func() Guard
 
 	folder string
 	heat   func(context.Context) string // asks another program; nil where there is none
-	cards  *graphics.Reader
-	own    *own.Reader
+	cards  graphics.Reader
+	own    own.Reader
 
 	drivesAt time.Time
 	drives   []drives.Drive
@@ -73,19 +73,11 @@ func New(folder string) *Watcher {
 	return &Watcher{folder: folder, heat: askHeat, cards: graphics.New(), own: own.New()}
 }
 
-// WithoutPrograms keeps the watcher from starting the system's own programs, which
-// know what no file tells.
-func (w *Watcher) WithoutPrograms() {
-	w.heat = nil
-	w.cards.WithoutPrograms()
-	w.own.WithoutPrograms()
-}
-
 // Look reads everything once. What cannot be read is unknown.
 func (w *Watcher) Look(ctx context.Context) Reading {
 	s := Sample{At: time.Now()}
 	readSystem(&s)
-	s.DiskTotal, s.DiskFree, s.DiskKnown = diskOf(filepath.Clean(w.folder))
+	s.DiskTotal, s.DiskFree, s.DiskKnown = disks.Size(filepath.Clean(w.folder))
 	if w.heat != nil {
 		if w.heatAt.IsZero() || s.At.Sub(w.heatAt) >= time.Minute {
 			w.word, w.heatAt = w.heat(ctx), s.At

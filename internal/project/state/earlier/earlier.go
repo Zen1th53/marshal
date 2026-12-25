@@ -34,13 +34,10 @@ type Before struct {
 type Run struct {
 	ID       string
 	Branches []string
-	Goal     string // one line; what it was to do
-	Joined   string // of Branches, the one where finished tasks were put together; "" before the first
-	Whole    bool   // all its tasks are in Joined
 }
 
 // Built is a task that was finished in Manual and not merged.
-type Built struct{ Title, Branch, Commit string }
+type Built struct{ Title, Branch string }
 
 // Planned is a task that has no result yet.
 type Planned struct {
@@ -213,7 +210,7 @@ func missing(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 // title makes one short line of a message.
 func title(text string) string {
-	line := []rune(strings.Join(strings.Fields(text), " "))
+	line := []rune(oneLine(text))
 	if len(line) > 120 {
 		return strings.TrimSpace(string(line[:119])) + "…"
 	}

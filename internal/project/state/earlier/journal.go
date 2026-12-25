@@ -46,8 +46,7 @@ func (r Reader) readJournal(do func(*sql.DB) error) error {
 
 // left is what stays of records that were removed to make room.
 type left struct {
-	Title string    `json:"title"`
-	Last  time.Time `json:"last"`
+	Title string `json:"title"`
 	Notes []struct {
 		Kind    string          `json:"kind"`
 		Payload json.RawMessage `json:"payload"`

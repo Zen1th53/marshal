@@ -4,6 +4,4 @@ package own
 
 import "context"
 
-const startsOne = false
-
 func list(context.Context) string { return "" }

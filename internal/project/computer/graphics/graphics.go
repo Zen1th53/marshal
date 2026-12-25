@@ -27,7 +27,8 @@ const (
 	seldom = 5 * time.Minute  // the same, after it told nothing
 )
 
-// Reader reads the cards again and again. It is for one goroutine.
+// Reader reads the cards again and again. It is for one goroutine. The zero value
+// finds none.
 type Reader struct {
 	sys  string
 	ask  func(context.Context) []Card // starts a program; nil where there is none
@@ -36,10 +37,7 @@ type Reader struct {
 }
 
 // New returns a reader for this computer.
-func New() *Reader { return &Reader{sys: "/sys", ask: ask} }
-
-// WithoutPrograms keeps the reader from starting a program.
-func (r *Reader) WithoutPrograms() { r.ask = nil }
+func New() Reader { return Reader{sys: "/sys", ask: ask} }
 
 // Read returns the cards that tell something about themselves. A card that
 // sleeps is not woken for it, and is left out.

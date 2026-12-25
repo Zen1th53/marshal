@@ -83,9 +83,7 @@ func TestWarnings(t *testing.T) {
 
 // One look at the real computer, without the program that knows the heat.
 func TestLook(t *testing.T) {
-	w := New(t.TempDir())
-	w.WithoutPrograms()
-	w.heat = func(context.Context) string { return "nominal" }
+	w := &Watcher{folder: t.TempDir(), heat: func(context.Context) string { return "nominal" }}
 	r := w.Look(t.Context())
 	if !r.LoadKnown || !r.TicksKnown || !r.MemoryKnown || !r.DiskKnown || r.Threads < 1 ||
 		r.MemoryFree == 0 || r.MemoryFree > r.MemoryTotal || r.DiskFree > r.DiskTotal || r.Heat != "nominal" {
@@ -125,7 +123,7 @@ func TestLinuxFiles(t *testing.T) {
 	}
 	var got Sample
 	readFrom(filepath.Join(dir, "proc"), filepath.Join(dir, "sys"), &got)
-	want := Sample{CPU: "A Chip @ 3 GHz", Threads: 2, Load: [3]float64{1.5, 0.75, 0.25}, LoadKnown: true, Ticks: 100, Idle: 65, TicksKnown: true,
+	want := Sample{Threads: 2, Load: [3]float64{1.5, 0.75, 0.25}, LoadKnown: true, Ticks: 100, Idle: 65, TicksKnown: true,
 		MemoryTotal: 2000 << 10, MemoryFree: 1000 << 10, MemoryKnown: true, Celsius: 61.5, CelsiusKnown: true, Slowed: 9, SlowedKnown: true}
 	if got != want {
 		t.Errorf("got  %+v\nwant %+v", got, want)

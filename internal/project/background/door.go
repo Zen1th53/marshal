@@ -17,7 +17,6 @@ import (
 type Door struct {
 	Address string
 
-	version  string
 	listener *net.UnixListener
 	folder   string // made only for the door; "" when it lies where others do
 	guests   chan *Guest
@@ -36,8 +35,8 @@ const longestAddress = 103
 
 // Open opens a door in dir, or in the system's folder for passing files when the
 // path would be too long there.
-func Open(dir, version string) (*Door, error) {
-	d := &Door{version: version, guests: make(chan *Guest), done: make(chan struct{})}
+func Open(dir string) (*Door, error) {
+	d := &Door{guests: make(chan *Guest), done: make(chan struct{})}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -95,7 +94,7 @@ func (d *Door) greet(conn *net.UnixConn) {
 		conn.Close()
 		return
 	}
-	g, no := receive(conn, d.version)
+	g, no := receive(conn)
 	if g == nil {
 		answer(conn, reply{No: no})
 		conn.Close()
@@ -187,7 +186,6 @@ type reply struct {
 	Welcome bool   `json:"welcome,omitempty"`
 	Over    bool   `json:"over,omitempty"`
 	No      string `json:"no,omitempty"`
-	Version string `json:"version,omitempty"`
 }
 
 const (

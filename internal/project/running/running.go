@@ -100,18 +100,6 @@ func (e *Entry) TellDoor(door, version string) error {
 	return nil
 }
 
-// Move writes down that the program has another project open now. The rest stays.
-func (e *Entry) Move(project, folder string) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	m := e.says
-	m.Project, m.Folder = project, folder
-	if err := e.write(m); err != nil {
-		return fmt.Errorf("the change of the project cannot be written down: %w", err)
-	}
-	return nil
-}
-
 // write adds a line; the last whole one counts. When it fails, what was said
 // before still counts.
 func (e *Entry) write(m Marshal) error {
@@ -132,7 +120,7 @@ func (e *Entry) Leave() {
 }
 
 // List returns those that run now, the first started first, and removes what
-// others left behind. leftBy, which may be nil, is called once for each program that
+// others left behind. leftBy is called once for each program that
 // could not take its own away, because it was killed or the computer went off.
 func List(dir string, leftBy func(Marshal)) ([]Marshal, error) {
 	entries, err := os.ReadDir(dir)
@@ -160,7 +148,7 @@ func List(dir string, leftBy func(Marshal)) ([]Marshal, error) {
 			}
 			// Of several programs that look at once, one removes it. One that left in
 			// order has removed it before it let go of the lock.
-			if m, ok := last(data); os.Remove(file) == nil && ok && leftBy != nil {
+			if m, ok := last(data); os.Remove(file) == nil && ok {
 				leftBy(m)
 			}
 			continue

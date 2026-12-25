@@ -6,7 +6,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/project/computer/disks"
 	"github.com/Zen1th53/marshal/internal/project/computer/drives"
 	"github.com/Zen1th53/marshal/internal/project/computer/graphics"
-	"github.com/Zen1th53/marshal/internal/project/computer/own"
 )
 
 // Devices is what there can be several of, or none.
@@ -14,7 +13,7 @@ type Devices struct {
 	Disks    []disks.Disk
 	Cards    []graphics.Card
 	Drives   []drives.Drive
-	Own      own.Memory // of Marshal and the programs that it started
+	Own      uint64 // bytes that Marshal and the programs that it started hold
 	OwnKnown bool
 }
 

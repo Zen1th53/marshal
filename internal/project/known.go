@@ -39,7 +39,6 @@ type EarlierMemory struct {
 // EarlierMap is the map that the user accepted last, as it was then.
 type EarlierMap struct {
 	Purpose  string // what the project is for
-	Revision int64
 	Accepted time.Time
 	Parts    []EarlierPart
 	Lines    []EarlierLine
@@ -115,7 +114,7 @@ func (p *Project) EarlierKnown() EarlierKnown {
 		k.Memories = append(k.Memories, EarlierMemory(m))
 	}
 	if m := found.Map; m != nil {
-		k.Map = &EarlierMap{Purpose: m.Purpose, Revision: m.Revision, Accepted: m.Accepted, Rules: m.Rules}
+		k.Map = &EarlierMap{Purpose: m.Purpose, Accepted: m.Accepted, Rules: m.Rules}
 		for _, x := range m.Parts {
 			k.Map.Parts = append(k.Map.Parts, EarlierPart(x))
 		}
@@ -125,10 +124,6 @@ func (p *Project) EarlierKnown() EarlierKnown {
 	}
 	return k
 }
-
-// EarlierRunning reports whether an earlier Marshal has this folder open now.
-// It answers at once and stops nothing.
-func (p *Project) EarlierRunning() bool { return state.Earlier(p.Folder).Running() }
 
 // EarlierRuns tells at once whether an earlier Marshal has this folder open, and then
 // each time when that has changed: it can be started after this one. Of changes that

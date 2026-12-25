@@ -186,11 +186,11 @@ func TestEarlier(t *testing.T) {
 				t.Errorf("found %v, mode %q", e.Found, e.Mode)
 			}
 			same(t, "unfinished", e.Unfinished, []EarlierRun{
-				{"run-old", []string{"marshal-extreme/run-old/a", "marshal-extreme/run-old/integration"}, "", "", false},
-				{"run-draft", []string{"marshal/run-draft/integration"}, "", "", false},
-				{"run-open", []string{"marshal/run-open/r2/a", "marshal/run-open/r2/b", "marshal/run-open/r2/integration"}, "Make a shop", "marshal/run-open/r2/integration", false},
+				{"run-old", []string{"marshal-extreme/run-old/a", "marshal-extreme/run-old/integration"}},
+				{"run-draft", []string{"marshal/run-draft/integration"}},
+				{"run-open", []string{"marshal/run-open/r2/a", "marshal/run-open/r2/b", "marshal/run-open/r2/integration"}},
 			})
-			same(t, "waiting", e.Waiting, []EarlierTask{{"Sweep the floor", "marshal/run-manual/a", "c1"}, {"c", "marshal/run-manual/c", "c3"}})
+			same(t, "waiting", e.Waiting, []EarlierTask{{"Sweep the floor", "marshal/run-manual/a"}, {"c", "marshal/run-manual/c"}})
 			same(t, "planned", e.Planned, []EarlierPlanned{
 				{"run-manual/d", "Wash the car", "Use soap", "It shines\nIt is dry", []string{"run-manual/c"}, []string{"car.txt"}},
 				{"run-later/l", "Mend the gate", "", "", nil, nil},

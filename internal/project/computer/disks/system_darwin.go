@@ -47,11 +47,3 @@ func device(from, system string) string {
 	}
 	return from
 }
-
-func size(place string) (total, free uint64, known bool) {
-	var s unix.Statfs_t
-	if unix.Statfs(place, &s) != nil || s.Blocks == 0 {
-		return 0, 0, false
-	}
-	return s.Blocks * uint64(s.Bsize), s.Bavail * uint64(s.Bsize), true
-}

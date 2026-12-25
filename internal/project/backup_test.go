@@ -50,7 +50,7 @@ func TestCopies(t *testing.T) {
 	write("index/1", "old index")
 	c, err := p.SaveCopy("maps/kept", "missing")
 	must(err)
-	if !c.Same || c.Safety || c.Folder != p.Folder || c.Size == 0 || c.Made.IsZero() {
+	if !c.Same || c.Safety || c.Name != p.Name || c.Size == 0 || c.Made.IsZero() {
 		t.Errorf("%+v", c)
 	}
 	must(p.CheckCopy(c.ID))
@@ -85,7 +85,7 @@ func TestCopies(t *testing.T) {
 	far := openIn(t, t.TempDir(), t.TempDir())
 	taken, err := far.TakeCopy(bytes.NewReader(packed))
 	must(err)
-	if taken.Same || taken.Folder != p.Folder {
+	if taken.Same || taken.Name != p.Name {
 		t.Errorf("%+v", taken)
 	}
 	_, err = far.RestoreCopy(taken.ID)

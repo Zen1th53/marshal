@@ -27,7 +27,7 @@ type volume struct {
 
 // List returns the disks of this computer. Disks on other computers are not
 // asked, because one that does not answer would hold everything up.
-func List(project string) []Disk { return list(volumes(), project, goCache(), size) }
+func List(project string) []Disk { return list(volumes(), project, goCache(), Size) }
 
 func list(all []volume, project, cache string, size func(string) (total, free uint64, known bool)) []Disk {
 	holds := func(path string) string {

@@ -103,9 +103,6 @@ func (r Reader) Known() (Known, []string) {
 
 const settingsLeftOut = "The settings of this project from an earlier Marshal could not be read and were left out."
 
-// Running reports whether an earlier Marshal has the folder open now.
-func (r Reader) Running() bool { return held.By(r.Folder) }
-
 // Runs tells now, and again after each change, whether one has it open.
 func (r Reader) Runs(ctx context.Context, every time.Duration) <-chan bool {
 	return held.Changes(ctx, r.Folder, every)
