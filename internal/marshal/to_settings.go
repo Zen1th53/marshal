@@ -68,6 +68,7 @@ func (r *root) needsOfSettings() settings.Needs {
 			return r.work.TestCommands(), nil
 		},
 		Remembered: func(context.Context) ([]string, error) { return r.remembered() },
+		Degrees:    r.computer.tellsDegrees,
 	}
 }
 

@@ -68,7 +68,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 				}
 				if failure == nil {
 					s, failure = r.openSession(ctx, engines.Order{
-						Engine: o.Engine.Engine, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
+						Engine: o.Engine.Engine, Account: r.accountHere(o.Engine.Engine, o.Account), Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
 						Tools: r.workTools(o.Folder), Env: o.Env, Mode: mode, Resume: o.Resume,
 					}, false, o.Say)
 				}
@@ -109,8 +109,8 @@ func (r *root) needsOfWork(state string) work.Needs {
 	return needs
 }
 
-// conversationForWork is how a conversation goes on now, from its open session. It does
-// not call the engines, see stepTitle.
+// conversationForWork is how a conversation goes on now, from its open session. It asks
+// no session, see stepTitle.
 func (r *root) conversationForWork(id string) (work.Conversation, bool) {
 	r.talks.mu.Lock()
 	t, open := r.talks.ofConversation[id]
@@ -121,17 +121,8 @@ func (r *root) conversationForWork(id string) (work.Conversation, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	mode := t.mode
-	return work.Conversation{Engine: t.choice, Mode: modeForWork(t.modes, mode), Free: freeMode[t.choice.Engine+" "+mode],
+	return work.Conversation{Engine: t.choice, Mode: modeForWork(t.modes, mode), Free: r.engines.ChangesFreely(t.choice.Engine, mode),
 		EngineName: t.engineTitle, ModelName: t.modelTitle}, true
-}
-
-// freeMode are the modes in which an engine changes files without asking. Whatever is not
-// here counts as one that asks. Those of the played engine are of its script walk.play.
-var freeMode = map[string]bool{
-	"claude acceptEdits": true, "claude auto": true, "claude bypassPermissions": true,
-	"codex workspace-write": true, "codex agent": true, "codex agent-full-access": true,
-	"antigravity accept-edits": true, "antigravity auto": true,
-	"played edits": true, "played worker": true, "played free": true,
 }
 
 func modeForWork(all []engines.Mode, id string) work.Mode {
@@ -215,7 +206,7 @@ func toWorkEvent(e engines.Event) work.Event {
 	case engines.KindActivity:
 		return work.Event{Kind: work.ActivityStep, Activity: work.Activity{
 			ID: e.Activity.ID, Title: e.Activity.Title, State: toWorkState[e.Activity.State], Took: e.Activity.Took,
-			Output: e.Activity.Output, Cut: e.Activity.Cut, Why: e.Activity.Why, Helper: e.Activity.Helper, Of: e.Activity.Of}}
+			Output: e.Activity.Output, Cut: e.Activity.Cut, Change: e.Activity.Change, Why: e.Activity.Why, Helper: e.Activity.Helper, Of: e.Activity.Of}}
 	case engines.KindTodo:
 		return work.Event{Kind: work.ToDo, Steps: convert(e.Todo, func(s engines.TodoStep) work.Step {
 			return work.Step{Title: s.Text, State: toWorkState[s.State]}

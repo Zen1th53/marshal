@@ -294,8 +294,14 @@ func TestTwoModelsAnswer(t *testing.T) {
 	names := func(o engines.Order) []string {
 		return convert(o.Tools, func(s engines.ToolServer) string { return s.Name })
 	}
-	if got := names(second.order); !slices.Equal(got, []string{"marshal-lookup"}) {
+	if got := names(second.order); !slices.Equal(got, []string{"marshal-memory", "marshal-lookup"}) {
 		t.Fatalf("the second has the tools %v", got)
+	}
+	var out strings.Builder
+	t.Setenv(stateVariable, r.place)
+	if _, err := serveTools(second.order.Tools[0].Args, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), &out); err != nil ||
+		!strings.Contains(out.String(), "memory_recall") || strings.Contains(out.String(), "memory_remember") {
+		t.Fatalf("the second can do more than look in the memory: %v %s", err, out.String())
 	}
 	if got := names(lead.order); len(got) != 3 {
 		t.Fatalf("the lead has the tools %v", got)
@@ -343,7 +349,7 @@ func TestTwoModelsAnswer(t *testing.T) {
 	if turn.text() != "codex says yes." || turn.Second == nil || turn.Second.text() != "claude says yes." {
 		t.Fatalf("not changed: %+v", turn)
 	}
-	if lead, second := d.last(t, "codex"), d.last(t, "claude"); lead.mode != "asks" || second.mode != "look" || len(lead.order.Tools) != 3 || len(second.order.Tools) != 1 {
+	if lead, second := d.last(t, "codex"), d.last(t, "claude"); lead.mode != "asks" || second.mode != "look" || len(lead.order.Tools) != 3 || len(second.order.Tools) != 2 {
 		t.Fatalf("the lead works in %q with %d tools, the second in %q with %d", lead.mode, len(lead.order.Tools), second.mode, len(second.order.Tools))
 	}
 

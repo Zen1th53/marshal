@@ -89,7 +89,7 @@ func TestStartModeIsForAll(t *testing.T) {
 			controls = append(controls, s.ID)
 		}
 	}
-	if len(controls) != 20 || !slices.Contains(controls, "permissions") {
+	if len(controls) != 21 || !slices.Contains(controls, "permissions") {
 		t.Fatalf("not the controls: %q", controls)
 	}
 	p.do("settings", "set", map[string]any{"id": "permissions", "option": f.option(t, "permissions", "Edits")})
@@ -323,7 +323,7 @@ func TestSectionsAnswer(t *testing.T) {
 			kinds[s.Kind]++
 		}
 	}
-	if err != nil || kinds[terminal.SettingChoice]+kinds[terminal.SettingOnOff]+kinds[terminal.SettingItems] != 20 {
+	if err != nil || kinds[terminal.SettingChoice]+kinds[terminal.SettingOnOff]+kinds[terminal.SettingItems] != 21 {
 		t.Fatalf("not the controls: %v %v", kinds, err)
 	}
 	webLooks, looks := w.Settings.Look(ctx), c.Settings.Look(ctx)

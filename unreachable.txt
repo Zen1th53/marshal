@@ -8,6 +8,5 @@ internal/project: Head.OpenDoor, Head.runningDir, Door.Claim, Door.Tell, Door.Gu
 internal/project/running: Entry.TellWeb, Entry.TellDoor: the same; other Marshals find its page and its door with them.
 internal/project: Presence.TellWeb: the same.
 internal/project: Project.KeepTime, Project.Figures, Project.FollowSilence, Silence.Heard, Silence.Waiting, Silence.next, Silence.End: the figures of checks and silences; no window has a place for them yet.
-internal/project: Head.SaveHeatGuard: a saved choice counts already; no window offers it yet.
+internal/project: Head.SaveHeatGuard: the settings keep this choice now; the project branch can remove it.
 internal/terminal/device: Attach: the made-up terminal of the window's tests, which only another package can use.
-internal/memory: Head.Keep: left over; nothing calls it any more, and the memory branch can remove it.

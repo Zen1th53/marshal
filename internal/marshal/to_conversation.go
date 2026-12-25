@@ -25,7 +25,7 @@ func (r *root) needsOfConversation() conversation.Needs {
 		},
 		StartMode:      r.startMode,
 		UsualEffort:    r.usualEffort,
-		Titles:         r.titlesOf,
+		TitlesFor:      r.titlesFor,
 		KnownFor:       r.known,
 		KnownForSecond: r.knownForSecond,
 		Work:           r.workNow,
@@ -41,12 +41,18 @@ func (r *root) needsOfConversation() conversation.Needs {
 // known. An open session tells the names before the list of the models is read. It reads what
 // the engine told before and starts nothing.
 func (r *root) titlesOf(engine, model string) (engineTitle, modelTitle string) {
+	return r.titlesFor(engine, "", model)
+}
+
+// titlesFor is titlesOf for a conversation with an account of its own, which can have other
+// models than the one in Settings.
+func (r *root) titlesFor(engine, account, model string) (engineTitle, modelTitle string) {
 	for _, e := range r.engines.Engines() {
 		if e.Name != engine {
 			continue
 		}
 		engineTitle = e.Title
-		for _, m := range slices.Concat(e.Soon.List, e.Models.List, r.engines.Known(engine, r.accounts()[engine]).List) {
+		for _, m := range slices.Concat(e.Soon.List, e.Models.List, r.engines.Known(engine, cmp.Or(account, r.accounts()[engine])).List) {
 			if m.ID == model {
 				modelTitle = m.Name
 			}
@@ -94,7 +100,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 			t.knows(cmp.Or(c.PermissionMode, modes.Now))
 			model, effort := r.engines.Chosen(s) // a message that names just these goes on in this session
 			t.choice, t.modes = work.EngineChoice{Engine: c.Engine, Model: cmp.Or(c.Model, model), Effort: cmp.Or(c.Effort, effort)}, modes.List
-			t.engineTitle, t.modelTitle = r.titlesOf(c.Engine, t.choice.Model)
+			t.engineTitle, t.modelTitle = r.titlesFor(c.Engine, c.Account, t.choice.Model)
 			if !c.Advises && ctx.Err() == nil { // the conversation's talk is the lead's, and so is its mode; one opened early may be unwanted by now
 				r.talks.opened(c.Conversation, c.Engine, t)
 			}

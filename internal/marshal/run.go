@@ -13,7 +13,6 @@ import (
 	"syscall"
 
 	"github.com/Zen1th53/marshal/internal/install"
-	"github.com/Zen1th53/marshal/internal/project"
 )
 
 // Run carries out one command line and returns the exit code.
@@ -93,10 +92,7 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	over := make(chan struct{})
 	go func() {
 		defer close(over)
-		r.computer.watch(watching, r.opened, func() project.HeatGuard {
-			chosen, _ := r.project.HeatGuard() // the usual one with an error
-			return chosen
-		})
+		r.computer.watch(watching, r.opened, r.heatGuard)
 	}()
 	defer func() { // it has a program of its own, which is not to be left behind
 		unwatch()

@@ -23,8 +23,8 @@ func (r *root) goesOn(id string) (conversation.Settings, bool) {
 	if isEarlier(id) {
 		return conversation.Settings{}, false
 	}
-	c, err := r.conversation.Open(id)
-	return c.GoesOn, err == nil && c.GoesOn.Engine != ""
+	now, err := r.conversation.GoesOn(id)
+	return now, err == nil && now.Engine != ""
 }
 
 // advising is what the user should know before an engine becomes the second, the same in

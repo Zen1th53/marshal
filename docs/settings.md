@@ -10,7 +10,7 @@ history of the changes, and a way back to the default for each setting and for a
 | Setting | What it does | At first |
 |---|---|---|
 | A new conversation starts with | The engine, its model and how hard it thinks. | Marshal decides |
-| Permissions for new conversations and workers | The permission mode of each engine: what it may do without asking. **Workers, plans, reviews and the drawing of the map begin in it too.** With a mode that only reads, a worker asks at its first change. | The engine's own |
+| Permissions for new conversations and workers | The permission mode of each engine: what it may do without asking. **Workers, plans, reviews and the drawing of the map begin in it too.** Work that you order in a conversation keeps the mode of that conversation when it uses the same engine. With a mode that only reads, a worker asks at its first change. | The engine's own |
 | Tell a new conversation what the project remembers | Whether the engine gets what was kept in the memory. With No, new workers do not get it either. | Yes |
 | Services of your Claude account | Whether a conversation with Claude has the mail, drive and other services of your account. They can use many tokens. Workers never get them. It counts from the next conversation on. | No |
 
@@ -43,6 +43,7 @@ history of the changes, and a way back to the default for each setting and for a
 | Account of an engine | Which of your accounts it works with, from the next conversation or worker on. It is on the page only when an engine has more than one. | The usual one |
 | Open the Web window when Marshal starts | Whether a browser opens by itself. | No |
 | Call me when I look elsewhere | Whether the terminal calls you when a reply is done or a question waits. | Yes |
+| Warn me when the computer is hot | Whether Marshal warns of heat, on a computer that tells its temperature in degrees also from which temperature on and over which time it is measured. It only warns and holds no work back. | Yes |
 | Look for a newer Marshal | Whether it asks for one by itself. With No it does so only when you click. | Yes |
 | Send crash reports | Ask each time, always or never. When it asks, you see what is in the report before it goes. | Ask each time |
 

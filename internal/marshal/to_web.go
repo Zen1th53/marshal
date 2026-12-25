@@ -187,8 +187,8 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			now, known := r.goesOn(id)
 			return toWebGoesOn(now), known
 		},
-		Elsewhere: func(context.Context) ([]web.Talk, []string, error) {
-			all, notes := r.elsewhere()
+		Elsewhere: func(ctx context.Context) ([]web.Talk, []string, error) {
+			all, notes := r.elsewhere(ctx)
 			return convert(all, r.toWebTalk), notes, nil
 		},
 	}

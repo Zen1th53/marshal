@@ -49,6 +49,20 @@ func (c *computer) now(ctx context.Context) (project.Computer, error) {
 	return c.last, nil
 }
 
+// tellsDegrees says whether the system tells its temperature in degrees, false until the
+// first reading.
+func (c *computer) tellsDegrees() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.last.CelsiusKnown
+}
+
+// heatGuard is what the user chose about the warnings of heat, the usual with an error.
+func (r *root) heatGuard() project.HeatGuard {
+	now, _ := r.settings.Values()
+	return project.HeatGuard(now.Heat)
+}
+
 const measured = "this computer's system"
 
 func toWebReading(c project.Computer) web.Reading {

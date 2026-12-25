@@ -20,8 +20,7 @@ const stateVariable = "MARSHAL_STATE_DIR"
 func (r *root) toolServers(conversation string) []engines.ToolServer {
 	var all []engines.ToolServer
 	if start, err := r.memory.ToolsStart(r.opened.Folder, conversation); err == nil {
-		all = append(all, engines.ToolServer{Name: start.Name, Command: start.Command, Args: start.Args,
-			Env: []string{stateVariable + "=" + r.place}}) // an engine does not pass its own environment on
+		all = append(all, r.memoryServer(start))
 	}
 	if program, err := os.Executable(); err == nil && r.mapped != nil {
 		all = append(all, engines.ToolServer(r.mapped.Tools(program)))
@@ -49,11 +48,20 @@ func (r *root) chatTools(conversation string) []engines.ToolServer {
 // advises, and an engine never asks about the tools it is given, so it gets none that
 // orders work or keeps something.
 func (r *root) lookupTools() []engines.ToolServer {
-	program, err := os.Executable()
-	if err != nil || r.mapped == nil {
-		return nil
+	var all []engines.ToolServer
+	if start, err := r.memory.ToolsStartReading(r.opened.Folder); err == nil {
+		all = append(all, r.memoryServer(start))
 	}
-	return []engines.ToolServer{engines.ToolServer(r.mapped.Tools(program))}
+	if program, err := os.Executable(); err == nil && r.mapped != nil {
+		all = append(all, engines.ToolServer(r.mapped.Tools(program)))
+	}
+	return all
+}
+
+// memoryServer is a start of the memory tools with the place where everything is kept: an
+// engine does not pass its own environment on.
+func (r *root) memoryServer(start memory.Start) engines.ToolServer {
+	return engines.ToolServer{Name: start.Name, Command: start.Command, Args: start.Args, Env: []string{stateVariable + "=" + r.place}}
 }
 
 // workTools are the toolServers for a session of the work branch. Its folder is mostly a copy

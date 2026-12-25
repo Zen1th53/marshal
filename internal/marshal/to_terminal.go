@@ -150,8 +150,8 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		SignInAt: func(ctx context.Context, at terminal.SignInPlace) <-chan terminal.StepLine {
 			return r.signInOfTerminal(ctx, at.Engine, at.Account)
 		},
-		Elsewhere: func(context.Context) ([]terminal.Talk, []string, error) {
-			all, notes := r.elsewhere()
+		Elsewhere: func(ctx context.Context) ([]terminal.Talk, []string, error) {
+			all, notes := r.elsewhere(ctx)
 			return convert(all, func(c project.EngineConversation) terminal.Talk {
 				return terminal.Talk{ID: earlierMark + c.ID, Title: c.Title, Engine: c.Engine, At: c.Time}
 			}), notes, nil

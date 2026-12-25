@@ -73,7 +73,7 @@ func (r *root) known(conversation, engine string) string {
 	return r.knownWith(r.memory.ForNewSession, conversation, engine)
 }
 
-// knownForSecond is known for the second of two models, which has no memory tools.
+// knownForSecond is known for the second of two models, which can only look in the memory.
 func (r *root) knownForSecond(conversation, engine string) string {
 	return r.knownWith(r.memory.ForSecond, conversation, engine)
 }

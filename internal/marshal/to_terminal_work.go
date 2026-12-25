@@ -88,7 +88,15 @@ func (r *root) workOfTerminal() terminal.Work {
 		Mend: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
 			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c)}))
 		},
-		Tell: func(_ context.Context, run, words string) error { return r.work.Say(run, words, true) },
+		Tell:      func(_ context.Context, run, words string) error { return r.work.Say(run, words, true) },
+		Pause:     r.work.Pause,
+		Resume:    r.work.Resume,
+		PauseAll:  r.work.PauseAll,
+		ResumeAll: r.work.ResumeAll,
+		Reopen: func(ctx context.Context, run, words string) <-chan terminal.Event {
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Same: true, Talk: true, Note: words}))
+		},
+		LetFinish: func(run string) error { return r.work.Talk(run, false) },
 		Replan: func(ctx context.Context, words string, c terminal.Choice) <-chan terminal.Event {
 			return r.ofTerminal(r.replan(ctx, work.PlanOrder{Text: words, Engine: fromTerminalChoice(c)}))
 		},
@@ -117,11 +125,17 @@ func (r *root) workOfTerminal() terminal.Work {
 		ReviewChanges: func(ctx context.Context, id string, c terminal.Choice) <-chan terminal.Event {
 			return r.ofTerminal(r.reviewOwn(ctx, id, fromTerminalChoice(c)))
 		},
+		OwnReviews: func() ([]terminal.OwnReview, error) {
+			all, err := r.work.ReviewsOfChanges()
+			return convert(all, func(v work.ReviewedChanges) terminal.OwnReview {
+				return terminal.OwnReview{ID: ownID(v.Source), Name: v.Source.Title, Review: *toTerminalReview(&v.Review)}
+			}), err
+		},
 		Jobs: func() []terminal.WorkJob {
 			return convert(r.work.Jobs(), func(j work.Job) terminal.WorkJob {
 				out := terminal.WorkJob{ID: j.ID, What: j.What, Run: j.Run, Title: j.Title, Started: j.Started,
 					With: terminal.Choice{EngineID: j.With.Engine, ModelID: j.With.Model, Effort: j.With.Effort},
-					Mode: terminal.Permission{ID: j.Mode.ID, Name: j.Mode.Name}}
+					Mode: terminal.Permission{ID: j.Mode.ID, Name: j.Mode.Name}, Waits: j.Waits, Paused: j.Paused}
 				if j.Question != nil {
 					out.Asks = j.Question.ID
 				}
@@ -223,7 +237,7 @@ func toTerminalRun(k work.Run) terminal.Run {
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
 		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, From: k.From, Settled: k.Limit != nil && k.Wants == "", CutOff: k.Wants == work.WantsCut, Warning: k.Waits,
 		Mode: terminal.Permission{ID: k.Mode.ID, Name: k.Mode.Name}, ReviewWhy: k.ReviewWhy,
-		InTheWay: k.InTheWay, Asks: k.Asks,
+		InTheWay: k.InTheWay, Asks: k.Asks, Paused: k.Paused, Open: k.Talk, Reviewing: k.Reviewing, Reopens: k.Reopens,
 	}
 	out.Dropped = convert(k.Dropped, func(d work.Dropped) terminal.Dropped { return terminal.Dropped(d) })
 	out.Check, out.Review, out.Limit = toTerminalCheckRun(k.Check), toTerminalReview(k.Review), toTerminalLimit(k.Limit)
@@ -274,7 +288,7 @@ func toTerminalWorkEvent(e work.Event) terminal.Event {
 		out.Permission = e.Mode.ID
 	case work.ActivityStep:
 		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalWorkState[e.Activity.State], e.Activity.Output
-		out.Took = e.Activity.Took
+		out.Took, out.Change = e.Activity.Took, e.Activity.Change
 	case work.ToDo, work.Helpers:
 		out.Steps = convert(e.Steps, func(s work.Step) terminal.ToDoStep {
 			return terminal.ToDoStep{Text: s.Title, State: toTerminalWorkState[s.State]} // one that waits has none

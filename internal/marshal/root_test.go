@@ -31,6 +31,7 @@ type playedEngine struct {
 	answers chan string
 	order   engines.Order // the last one
 	stopped bool
+	talks   []engines.Talk
 	full    atomic.Bool  // its limit was reached once
 	mode    atomic.Value // the permission mode it is in
 }
@@ -148,6 +149,14 @@ func (p *playedEngine) Add(context.Context, engines.Session, engines.Message) *e
 
 func (p *playedEngine) EngineID(engines.Session) string { return "kept-1" }
 func (p *playedEngine) EndLeftovers() int               { return 0 }
+
+// Talks are what Claude tells that it has kept of the folder.
+func (p *playedEngine) Talks(_ context.Context, engine, _, _ string) ([]engines.Talk, bool, *engines.Failure) {
+	if engine != "claude" {
+		return nil, false, &engines.Failure{Text: "It tells none."}
+	}
+	return p.talks, false, nil
+}
 
 func (p *playedEngine) RoomFor(engine, account, _ string) bool {
 	return slices.ContainsFunc(p.Accounts(), func(a engines.Account) bool { return a.Engine == engine && !a.Full })

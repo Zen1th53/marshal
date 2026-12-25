@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -38,10 +39,11 @@ type earlier struct {
 
 	mu     sync.Mutex
 	all    []conversation.Summary
-	away   map[string]bool // the IDs of notices that the user has put away in the terminal window
-	mapped sync.Once       // the map was looked for
-	notes  []notice        // all that was said, in order
-	more   chan struct{}   // closed when another one has come; nil while nobody waits for that
+	away   map[string]bool                // the IDs of notices that the user has put away in the terminal window
+	mapped sync.Once                      // the map was looked for
+	notes  []notice                       // all that was said, in order
+	more   chan struct{}                  // closed when another one has come; nil while nobody waits for that
+	only   map[string]conversation.Origin // what was found that only its engine can read, by ID
 }
 
 // notice is something that Marshal says beside the replies. One with an ID takes the place of
@@ -116,6 +118,9 @@ type offered struct {
 	work []work.EarlierWork
 }
 
+// earlierRun and its ID name the notice of an Auto run that did not end.
+const earlierRun = "earlier-run/"
+
 const workIsLeft = "This work of the older Marshal is not merged into your branch yet."
 
 func (o offered) notice() notice {
@@ -134,7 +139,7 @@ func (o offered) notice() notice {
 func (r *root) lookAgain() {
 	unfinished := r.opened.Earlier().Unfinished
 	r.before.runs = slices.DeleteFunc(r.before.runs, func(n notice) bool {
-		if namesRun(n.text, unfinished) {
+		if slices.ContainsFunc(unfinished, func(x project.EarlierRun) bool { return n.id == earlierRun+x.ID }) {
 			return false
 		}
 		r.before.say(notice{id: n.id})
@@ -164,13 +169,6 @@ func (r *root) lookAgain() {
 	r.before.offered = still
 }
 
-// namesRun says whether a sentence tells of one of these runs.
-func namesRun(sentence string, runs []project.EarlierRun) bool {
-	return slices.ContainsFunc(runs, func(x project.EarlierRun) bool {
-		return slices.ContainsFunc(x.Branches, func(b string) bool { return strings.Contains(sentence, b) })
-	})
-}
-
 // settleEarlier settles the mode, the work and the memories with their branches, and reads
 // the conversations. Each branch tells what it has taken only once. held is what is true only
 // while the earlier Marshal has the folder open.
@@ -187,13 +185,14 @@ func (r *root) settleEarlier(runs bool) (held []notice) {
 		}),
 		Tasks: convert(found.Planned, func(x project.EarlierPlanned) work.EarlierTask { return work.EarlierTask(x) }),
 	})
-	for _, sentence := range a.Notes {
+	for i, sentence := range a.Notes {
 		r.noteHere("earlier", "Something of an older Marshal was found.", sentence) // it can name a task
 		n := notice{id: sentence, text: sentence}
 		switch {
-		case runs && strings.Contains(sentence, "has this folder open"):
+		case a.Marks[i].WhileOpen:
 			held = append(held, n)
-		case namesRun(sentence, found.Unfinished):
+		case a.Marks[i].Run != "":
+			n.id = earlierRun + a.Marks[i].Run
 			r.before.runs = append(r.before.runs, n)
 		default:
 			n.id = "" // it stays true
@@ -253,18 +252,13 @@ func (r *root) takeEarlierSettings() {
 		more.Workers[fromWebEngineID(engine)] = settings.Start{Model: s.Model, Effort: s.Effort}
 	}
 	if user.CodexHome != "" {
-		account := user.CodexHome // one that is not found is told as not here
-		for _, a := range r.engines.Accounts() {
-			if a.Engine == "codex" && a.Name == user.CodexHome {
-				account = a.ID
-			}
-		}
-		more.Accounts = map[string]string{"codex": account}
+		// One that is not found is told as not here.
+		more.Accounts = map[string]string{"codex": cmp.Or(r.engines.EarlierAccount(user.CodexHome), user.CodexHome)}
 	}
 	start := known.Start
 	start.Engine = fromWebEngineID(start.Engine)
 	taken, err := r.settings.TakeOver(context.Background(), settings.Earlier{CrashReports: user.CrashReports,
-		OpenWeb: user.OpenWeb, Appearance: user.Appearance, Start: settings.Start(start), More: more})
+		OpenWeb: user.OpenWeb, Appearance: user.Appearance, Start: settings.Start(start), More: more, Heat: r.earlierHeat()})
 	all := taken.Sentences() // also with an error: what was done is not told again
 	for _, sentence := range all {
 		r.noteHere("earlier", "The settings of the earlier Marshal were looked at.", sentence) // the values stay out of a report
@@ -275,6 +269,21 @@ func (r *root) takeEarlierSettings() {
 	if err != nil {
 		r.note("earlier", err.Error())
 	}
+}
+
+// earlierHeat is what the user chose about a hot computer in an earlier Marshal, and nil when
+// that is not known now; the next start then looks again.
+func (r *root) earlierHeat() *settings.Heat {
+	chosen, err := r.project.HeatGuard()
+	if err == nil && chosen != project.UsualHeatGuard { // then it matters whether this computer tells degrees
+		ctx, stop := context.WithTimeout(r.life, 10*time.Second)
+		defer stop()
+		_, err = r.computer.now(ctx)
+	}
+	if err != nil {
+		return nil
+	}
+	return (*settings.Heat)(&chosen)
 }
 
 // earlierMap takes over the map that was accepted in an earlier Marshal, once and only
@@ -437,6 +446,11 @@ func (r *root) turns(id string) ([]conversation.Turn, error) {
 			return t
 		}), c.Turns...), err
 	}
+	if o, _, is := r.onlyIn(id); is {
+		// Both windows send the next message to the engine of the last turn.
+		return []conversation.Turn{{Engine: o.Engine, State: conversation.TurnFinished, Reply: []conversation.Part{{
+			Text: "Only the engine can read what was said here. Write a message, and it goes on from there in a new conversation."}}}}, nil
+	}
 	said, err := r.opened.EarlierTurns(strings.TrimPrefix(id, earlierMark))
 	var turns []conversation.Turn
 	for _, s := range said {
@@ -483,7 +497,7 @@ func (r *root) copyConversation(id, before string) (conversation.Copied, error) 
 
 // elsewhere are the conversations that the user held with an engine itself in this
 // folder, without the sessions of this Marshal's own conversations.
-func (r *root) elsewhere() ([]project.EngineConversation, []string) {
+func (r *root) elsewhere(ctx context.Context) ([]project.EngineConversation, []string) {
 	ours := map[string]bool{}
 	all, _ := r.conversation.Conversations()
 	for _, s := range all {
@@ -495,13 +509,57 @@ func (r *root) elsewhere() ([]project.EngineConversation, []string) {
 			}
 		}
 	}
-	return r.opened.LookForConversations(func(engine, session string) bool { return ours[engine+" "+session] })
+	found, notes := r.opened.LookForConversations(func(engine, session string) bool { return ours[engine+" "+session] })
+	here, ok := r.opened.SessionsHere()
+	if !ok { // then nobody knows which of them only the engine can read
+		return found, notes
+	}
+	only := map[string]conversation.Origin{}
+	for _, e := range r.usable() {
+		name := toWebEngineID(e.Name)
+		account := r.accountOf(e.Name).ID
+		talks, _, failure := r.engines.Talks(ctx, e.Name, account, r.opened.Folder)
+		if failure != nil {
+			continue // most engines tell none, which is no news for the user
+		}
+		for _, t := range talks {
+			if ours[name+" "+t.ID] || here(name, t.ID) {
+				continue
+			}
+			id := onlyMark + name + "/" + t.ID
+			only[earlierMark+id] = conversation.Origin{Engine: e.Name, Account: account, Session: t.ID, Title: t.Title}
+			found = append(found, project.EngineConversation{ID: id, Title: t.Title, Engine: e.Title, Time: t.At})
+		}
+	}
+	r.before.mu.Lock()
+	r.before.only = only
+	r.before.mu.Unlock()
+	slices.SortStableFunc(found, func(a, b project.EngineConversation) int { return b.Time.Compare(a.Time) })
+	return found, notes
+}
+
+// onlyMark begins, after earlierMark, the ID of a conversation that only its engine can read.
+const onlyMark = "only/"
+
+// onlyIn is the conversation that only its engine can read. is says that the ID is of
+// such a one, and known that it was found since Marshal started.
+func (r *root) onlyIn(id string) (o conversation.Origin, known, is bool) {
+	r.before.mu.Lock()
+	defer r.before.mu.Unlock()
+	o, known = r.before.only[id]
+	return o, known, strings.HasPrefix(id, earlierMark+onlyMark)
 }
 
 // goingOn makes a message in an earlier conversation the first one of a new
 // conversation, whose engine is told what was said before.
 func (r *root) goingOn(m conversation.Message) (conversation.Message, error) {
 	if !isEarlier(m.Conversation) {
+		return m, nil
+	}
+	if o, known, is := r.onlyIn(m.Conversation); is && !known {
+		return m, errors.New("Look for the conversations held outside Marshal again, and open this one there.")
+	} else if is {
+		m.Conversation, m.Origin = "", &o
 		return m, nil
 	}
 	turns, err := r.turns(m.Conversation)

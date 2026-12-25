@@ -304,6 +304,37 @@ func TestConversationHeldElsewhere(t *testing.T) {
 	}
 }
 
+// What only the engine can read is listed too and goes on with that engine. What Marshal
+// opened itself, and what it can read, is not told as such.
+func TestConversationOnlyTheEngineReads(t *testing.T) {
+	r, engine := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	p, f := startPage(t, r)
+	p.say(f, "Our own words")
+	f = p.until("the reply", complete)
+	next(t, engine.got)
+	next(t, engine.opened)
+	if err := r.opened.OwnSession("claude", "review-1"); err != nil {
+		t.Fatal(err)
+	}
+	engine.talks = []engines.Talk{{ID: "kept-1", Title: "Ours"}, {ID: "review-1", Title: "A review"}, {ID: "only-1", Title: "Held with Claude", At: time.Now()}}
+	got := p.conversation(f, "elsewhere", "")
+	if len(got.Sessions) != 1 || got.Sessions[0].Title != "Held with Claude" {
+		t.Fatalf("not the one that only the engine reads: %+v", got)
+	}
+	p.conversation(f, "resume", got.Sessions[0].ID)
+	f = p.until("what can be told of it", func(f frame) bool { return len(f.Thread.Turns) == 1 && f.Thread.Turns[0].Prompt == "" })
+	p.say(f, "Go on here")
+	next(t, engine.got)
+	o := next(t, engine.opened)
+	for o.Resume == "" { // one that was made ready for a new conversation
+		o = next(t, engine.opened)
+	}
+	if o.Resume != "only-1" || !o.Copy || o.Engine != "claude" {
+		t.Fatalf("the engine did not go on from it: %+v", o)
+	}
+}
+
 func texts(list any) []string {
 	var out []string
 	all, _ := list.([]any)

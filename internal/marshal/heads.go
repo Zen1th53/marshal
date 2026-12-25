@@ -32,6 +32,8 @@ type engineBranch interface {
 	ModelsOf(ctx context.Context, engine, account string) (engines.Models, *engines.Failure)
 	Known(engine, account string) engines.Models
 	Accounts() []engines.Account
+	EarlierAccount(name string) (id string)
+	ChangesFreely(engine, mode string) bool
 	Check(ctx context.Context, engine, account string, say func(line string)) (engines.Account, *engines.Failure)
 	SignIn(ctx context.Context, engine, account string) (engines.Account, *engines.Failure)
 	OpenTelling(ctx context.Context, o engines.Order, say func(line string)) (engines.Session, *engines.Failure)
@@ -44,6 +46,7 @@ type engineBranch interface {
 	Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event
 	Add(ctx context.Context, s engines.Session, m engines.Message) *engines.Failure
 	Answer(s engines.Session, question, choice string) *engines.Failure
+	Talks(ctx context.Context, engine, account, folder string) ([]engines.Talk, bool, *engines.Failure)
 	EngineID(s engines.Session) string
 	Functions(s engines.Session) []engines.Function
 	Cancel(s engines.Session)
