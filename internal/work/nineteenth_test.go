@@ -78,8 +78,8 @@ func TestStatusByPages(t *testing.T) {
 	}
 	ask := regexp.MustCompile(`only “(\w+)”, after “(\w+)”`)
 	digest, _ := w.Digest()
-	if all := ask.FindAllStringSubmatch(digest, -1); len(all) != 2 || all[0][1] != "tasks" || all[1][1] != "work" {
-		t.Fatalf("the short state does not lead to the rest: %q", all)
+	if all := ask.FindAllStringSubmatch(digest, -1); len(all) != 1 || all[0][1] != "work" || !strings.Contains(digest, "Task no 119. (open)") {
+		t.Fatalf("the short state hides a task or does not lead to the older work: %q", all)
 	}
 	for only, name := range map[string]string{"tasks": "Task", "work": "Work", "events": "Event"} {
 		all, after := "", ""

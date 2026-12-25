@@ -84,6 +84,9 @@ func page(only, last string, all []pages.Entry, most int) (string, error) {
 	return text, nil
 }
 
+// mostTasks is how many tasks are on one page.
+const mostTasks = 50
+
 func (h *Head) taskPage(last string) (string, error) {
 	tasks, err := h.TaskList()
 	if err != nil {

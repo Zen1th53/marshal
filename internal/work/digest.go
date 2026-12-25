@@ -6,11 +6,8 @@ import (
 	"strings"
 )
 
-// mostRuns and mostTasks are how many of them a digest, or one page, tells of.
-const (
-	mostRuns  = 15
-	mostTasks = 50
-)
+// mostRuns is how many pieces of work a digest, or one page, tells of.
+const mostRuns = 15
 
 // Digest tells an engine in plain text how the work is: the tasks, what runs, what
 // waits for the user and what was found. It has ids in it, so it is not for a screen.
@@ -30,11 +27,7 @@ func (h *Head) Digest() (string, error) {
 	} else {
 		say("The task list:")
 	}
-	for i, t := range tasks {
-		if i == mostTasks {
-			say("(%d more. %s)", len(tasks)-i, nextPage(onlyTasks, tasks[i-1].Task.ID))
-			break
-		}
+	for _, t := range tasks { // all, because the open ones are mostly the last
 		b.WriteString(taskText(t, runs))
 	}
 	if len(runs) == 0 {
