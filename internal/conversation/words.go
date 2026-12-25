@@ -124,7 +124,8 @@ const (
 	// come: that the message is sent, the engine is started or installed, its first word
 	// is waited for. It is the first event of every reply, so a window has true words from
 	// the first moment, and Thinking comes only when the engine says that it thinks.
-	// A new line replaces the one before it. It holds until anything else of the reply comes, and it is not saved.
+	// A new line replaces the one before it. It holds until anything else of the reply
+	// comes, and it is not saved.
 	Progress EventKind = "progress"
 
 	// Answered says that a question has got its answer, in this window or in

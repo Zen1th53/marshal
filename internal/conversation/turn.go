@@ -90,12 +90,12 @@ func (live *running) tell(ev Event) {
 }
 
 // Take takes the user's message and returns the reply as a stream. The first
-// event comes at once and tells the conversation's id. Until the engine says something,
-// Progress tells what Marshal does: that it sends the message, starts the engine, waits for
-// the first word. The stream ends with one
-// Finished or Failed, after the turn was saved, and is then closed. An empty
-// message is not sent: its stream is closed without an event. The caller reads
-// to the end or cancels ctx, which stops the turn like Stop does.
+// event comes at once and tells the conversation's id. Until the engine says
+// something, Progress tells what happens: the message is sent, the engine is
+// started, its first word is waited for. The stream ends with one Finished or
+// Failed, after the turn was saved, and is then closed. An empty message is not
+// sent: its stream is closed without an event. The caller reads to the end or
+// cancels ctx, which stops the turn like Stop does.
 func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 	events := make(chan Event)
 	ready, send := compose.Ready(compose.Message{Text: m.Text, Files: convert(m.Files, toComposeFile)})

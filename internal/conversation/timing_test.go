@@ -450,12 +450,12 @@ func TestNothingIsHeldOrJoined(t *testing.T) {
 			}
 			events := h.Take(t.Context(), m)
 			first := <-events
-			idle, _ := h.Follow(t.Context(), first.Conversation) // it reads nothing more
-			<-idle
-			other, running := h.Follow(t.Context(), first.Conversation)
-			if !running {
+			idle, runs := h.Follow(t.Context(), first.Conversation) // it reads nothing more
+			other, stillRuns := h.Follow(t.Context(), first.Conversation)
+			if !runs || !stillRuns {
 				t.Fatal("the turn does not run")
 			}
+			<-idle
 			var windows sync.WaitGroup
 			windows.Go(func() { look("the window that sent", events) })
 			windows.Go(func() { look("another window", other) })
