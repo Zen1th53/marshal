@@ -93,7 +93,7 @@ func (s *saved) readMode(db *sql.DB) error {
 }
 
 func (s *saved) readRuns(db *sql.DB) error {
-	ready, err := readyPlans(db)
+	plans, err := readPlans(db)
 	if err != nil {
 		return err
 	}
@@ -116,12 +116,14 @@ func (s *saved) readRuns(db *sql.DB) error {
 			unclear = true
 			return nil
 		}
-		// A draft whose plan was replaced was never going to run.
-		if run.State == "closed" || run.State == "drafting" && !ready[plan{run.PlanID, run.PlanVersion}] {
+		manual := run.Settings.WorkMode == "manual" // without a mode it is from before there were two: Auto
+		// An Auto draft whose plan was replaced was never going to run. A Manual one could
+		// be built as long as its plan was not cancelled, also beside a newer plan.
+		of := plan{run.PlanID, run.PlanVersion}
+		if run.State == "closed" || run.State == "drafting" && (manual && plans.cancelled[of] || !manual && !plans.ready[of]) {
 			return nil
 		}
-		manual := run.Settings.WorkMode == "manual" // without a mode it is from before there were two: Auto
-		if manual || run.State == "drafting" {      // what an Auto run began with is only on its own branches
+		if manual || run.State == "drafting" { // what an Auto run began with is only on its own branches
 			for _, t := range run.Tasks {
 				s.sort(id, t)
 			}
@@ -193,22 +195,28 @@ type plan struct {
 	version int64
 }
 
-// readyPlans are the plans that a draft can still be started from.
-func readyPlans(db *sql.DB) (map[plan]bool, error) {
-	ready := map[plan]bool{}
+type plans struct {
+	ready     map[plan]bool // an Auto draft can still be started from it
+	cancelled map[plan]bool
+}
+
+func readPlans(db *sql.DB) (plans, error) {
+	all := plans{map[plan]bool{}, map[plan]bool{}}
 	for _, table := range []string{"execution_plans", "execution_plan_active"} {
 		if there, err := hasTable(db, table); err != nil || !there {
-			return ready, err
+			return all, err
 		}
 	}
-	return ready, each(db, func(scan func(...any) error) error {
+	return all, each(db, func(scan func(...any) error) error {
 		var p plan
-		err := scan(&p.id, &p.version)
-		ready[p] = true
+		var state string
+		var active bool
+		err := scan(&p.id, &p.version, &state, &active)
+		all.ready[p] = state == "READY" && active
+		all.cancelled[p] = state == "CANCELLED"
 		return err
-	}, `SELECT p.plan_id, p.version FROM execution_plans p JOIN execution_plan_active a
-		ON a.project_id = p.project_id AND a.plan_id = p.plan_id AND a.version = p.version
-		WHERE p.state = 'READY'`)
+	}, `SELECT p.plan_id, p.version, p.state, a.plan_id IS NOT NULL FROM execution_plans p LEFT JOIN execution_plan_active a
+		ON a.project_id = p.project_id AND a.plan_id = p.plan_id AND a.version = p.version`)
 }
 
 func (s *saved) readReads(db *sql.DB) error {

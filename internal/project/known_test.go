@@ -72,7 +72,8 @@ func TestEarlierKnown(t *testing.T) {
 	}
 	o.write(o.state("notify"), "off\n") // as the first versions wrote it
 	o.write(o.state("inject-channel"), `{"revision":1,"values":{"memory-channel":"off"}}`)
-	o.write(o.state("marshal-provider"), "claude\n")
+	o.write(o.state("marshal-provider"), "opencode\n")
+	o.write(o.state("default-provider"), "claude\n")
 	if k := set(`{`); k.Leads != "claude" || k.Memory != "off" || k.Notices != "off" || !k.Unread || len(k.Memories) != 3 {
 		t.Errorf("damaged settings: %+v", k)
 	}
@@ -101,6 +102,16 @@ func TestEarlierKnown(t *testing.T) {
 	f.Close()
 	if <-runs || p.EarlierRunning() {
 		t.Error("still running although the lock is free")
+	}
+	if f, err = os.Open(lock); err != nil { // as one that is started after this one
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if !<-runs {
+		t.Error("nobody noticed the one that was started later")
 	}
 	cancel()
 	for range runs { // until it is closed

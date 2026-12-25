@@ -193,6 +193,7 @@ func TestEarlier(t *testing.T) {
 			same(t, "waiting", e.Waiting, []EarlierTask{{"Sweep the floor", "marshal/run-manual/a", "c1"}, {"c", "marshal/run-manual/c", "c3"}})
 			same(t, "planned", e.Planned, []EarlierPlanned{
 				{"run-manual/d", "Wash the car", "Use soap", "It shines\nIt is dry", []string{"run-manual/c"}, []string{"car.txt"}},
+				{"run-later/l", "Mend the gate", "", "", nil, nil},
 				{"run-draft/x", "Buy milk", "", "milk", nil, nil},
 			})
 			texts := map[string][]string{}

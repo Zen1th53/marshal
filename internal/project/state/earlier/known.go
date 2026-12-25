@@ -90,7 +90,14 @@ func (r Reader) Known() (Known, []string) {
 			*one.to = value
 		}
 	}
-	k.Leads, _ = settings.ReadOne(r.path("marshal-provider"), "") // only a hint: without it nothing is lost
+	for _, name := range []string{"marshal-provider", "default-provider"} { // the second is from older versions
+		// OpenCode could be the default, but never the Marshal. A file that cannot be read
+		// is as none: this is only a hint.
+		if engine, err := settings.ReadOne(r.path(name), ""); err == nil && engine != "" && engine != "opencode" {
+			k.Leads = engine
+			break
+		}
+	}
 	return k, notes
 }
 

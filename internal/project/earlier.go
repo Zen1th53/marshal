@@ -123,7 +123,9 @@ func (p *Project) EarlierTurns(id string) ([]EarlierTurn, error) {
 
 // FindEarlier looks for a text in the titles and the words of the conversations that
 // Earlier lists, newest first, without regard to capital letters. The first search reads
-// them all and can take a while; later ones read only what is new. It ends early with ctx.
+// them all and can take a while. Later ones look through the list again, but not through
+// the long texts of Claude Code and Codex, unless something was added. So search when the
+// user has stopped typing, not at each letter. It ends early with ctx.
 func (p *Project) FindEarlier(ctx context.Context, text string) []EarlierFound {
 	hits, notes := state.Earlier(p.Folder).Find(ctx, text, &p.earlier.texts)
 	p.tell(notes)
