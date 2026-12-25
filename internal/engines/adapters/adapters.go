@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines/adapters/npm"
@@ -31,6 +32,9 @@ type Keeper struct {
 	Folder string   // absolute
 	Env    []string // Marshal's environment; its PATH finds node, npm and the engines
 	Run    npm.Run
+
+	mu   sync.Mutex
+	node string // the Node.js that was found; to ask for it takes a moment each time
 }
 
 // Problem says why there is no adapter to start: one sentence, and the page that
@@ -365,6 +369,12 @@ func (k *Keeper) findNode(ctx context.Context, a Adapter) (string, error) {
 	if node == "" {
 		return "", needs("this computer has none")
 	}
+	k.mu.Lock()
+	found := k.node
+	k.mu.Unlock()
+	if info, err := os.Stat(found); found != "" && err == nil && info.Mode().IsRegular() {
+		return found, nil
+	}
 	limited, cancel := context.WithTimeout(ctx, askLimit)
 	defer cancel()
 	var version, place string
@@ -385,6 +395,9 @@ func (k *Keeper) findNode(ctx context.Context, a Adapter) (string, error) {
 	}
 	if info, err := os.Stat(place); err == nil && filepath.IsAbs(place) && info.Mode().IsRegular() {
 		node = place
+		k.mu.Lock()
+		k.node = place
+		k.mu.Unlock()
 	}
 	return node, nil
 }

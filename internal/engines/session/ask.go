@@ -273,5 +273,6 @@ func (s *Session) Answer(question, choice, words string) error {
 	if !s.client.Answer(a.id, reply, nil) {
 		return &Problem{Text: s.kind.title + " does not take the answer any more."}
 	}
+	s.await(t)
 	return nil
 }

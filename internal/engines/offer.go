@@ -119,6 +119,9 @@ type Order struct {
 	// KindFailed. When the engine has no such mode, does not take it, or cannot be held in
 	// it, opening fails. See Engine.Advice.
 	Advises bool
+	// TellStart lets OpenTelling say "Starting Codex…" at once, also when nothing is
+	// installed. The engine starts then, until OpenTelling returns.
+	TellStart bool
 	// AskFirst does nothing any more; Mode took its place. It is here only until
 	// nobody sets it.
 	AskFirst bool
@@ -176,6 +179,8 @@ type Message struct {
 	Context bool
 	// Steps asks for KindTodo, KindRetry and KindQuiet events in the same way.
 	Steps bool
+	// Waits asks for KindWaits events in the same way. The first one comes at once.
+	Waits bool
 }
 
 // File is an attached file.
@@ -195,6 +200,7 @@ const (
 	KindTodo     Kind = "todo"    // this one and the next two only when Message.Steps asks for them
 	KindRetry    Kind = "retry"
 	KindQuiet    Kind = "quiet"
+	KindWaits    Kind = "waits" // only when Message.Waits asks for it
 )
 
 // Event is one step of a reply. The field for its Kind is set; the others are
@@ -211,6 +217,10 @@ type Event struct {
 	Todo     []TodoStep // KindTodo: the whole list each time; empty when there is none any more
 	Retry    string     // KindRetry: why the engine tries again by itself
 	Quiet    Quiet
+	// Waits is of KindWaits: what is waited for while the engine says nothing, in one plain
+	// line, such as "Waiting for the first word of Codex…". It holds until the next event of
+	// another kind than KindContext, and is told again where the silence goes on.
+	Waits string
 }
 
 // TodoStep is one line of the engine's own list of what there is to do.

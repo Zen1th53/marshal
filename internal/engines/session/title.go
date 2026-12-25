@@ -83,17 +83,24 @@ func (s *Session) words(o *tool) string {
 	return o.words(s.order.Folder, s.kind.plain)
 }
 
-// titleWait is how long a call is held back at most, so that its title can say more.
-const titleWait = 2 * time.Second
+// titleWait is how long a call is held back at most, so that its first title says more. It
+// is too short to be noticed: a call that is shown before gets its better title later.
+const titleWait = 150 * time.Millisecond
 
-// named reports whether the title of a call says what the tool is used on. It is shown
-// only once, and the input can still be on its way. Some titles never say more than what
-// the tool does, so after a moment such a call is shown as it is.
+// whole reports whether the title of a call says what the tool is used on, as far as the
+// title is Marshal's own. The input can still be on its way; some never say more.
+func (s *Session) whole(o *tool) bool {
+	title := s.titled(o, true)
+	return title == "" || title != s.titled(o, false)
+}
+
+// named reports whether a call can be shown with its last title. One that cannot is shown
+// after a moment as it is.
 func (s *Session) named(t *turn, o *tool) bool {
 	if o.shown {
 		return true
 	}
-	if title := s.titled(o, true); title == "" || title != s.titled(o, false) {
+	if s.whole(o) {
 		return true
 	}
 	if !o.waits {

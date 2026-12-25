@@ -66,7 +66,8 @@ type tool struct {
 	approval     bool      // and said that it is for a tool of a server
 	began, runs  time.Time // when it was told, and when it got its yes
 	label        string    // as it was shown
-	said         bool      // the label tells what the call does
+	known        bool      // the label tells what the call does
+	said         bool      // and will not say more
 	of           string    // the call of the helper that uses it
 	helper       bool      // it is such a call
 	private      bool      // it is about a file that the engine keeps for itself
@@ -132,12 +133,18 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 		s.showTo(t, one)
 	}
 	if one.shown && !one.ended && !one.said && one.says() {
-		// It had to be shown before the engine said what it does.
-		one.said = true
+		// It had to be shown before the engine said all of what it does.
+		known := one.known
+		one.known, one.said = true, s.whole(one)
 		if label := s.words(one); label != one.label {
-			one.label, one.began = label, time.Now() // until now it was only being written
+			one.label = label
+			if !known {
+				one.began = time.Now() // until now it was only being written
+			}
 			t.tell(Event{Kind: Activity, ID: one.id, Text: label, State: Started, Helper: one.helper, Of: one.of})
-			s.watch(t, one)
+			if !known {
+				s.watch(t, one)
+			}
 		}
 	}
 	if final && !one.ended {
@@ -152,6 +159,7 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 			t.planned(s.kind, one)
 			s.strays(t, one)
 		}
+		s.await(t)
 	}
 	return one
 }
@@ -178,7 +186,8 @@ func (s *Session) tellOf(t *turn, held []*tool) {
 		if one.began.IsZero() {
 			one.began = time.Now()
 		}
-		one.shown, one.said, one.label = true, one.says(), s.words(one)
+		one.shown, one.known, one.label = true, one.says(), s.words(one)
+		one.said = one.known && s.whole(one)
 		t.order, t.apart = append(t.order, one), true
 		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: Started, Helper: one.helper, Of: one.of})
 		s.watch(t, one)

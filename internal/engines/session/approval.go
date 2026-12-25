@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // An engine can write a plan into a file of its own, ask for a yes in words and end its
@@ -86,14 +87,44 @@ func (s *Session) approved(t *turn, no bool, words string) {
 	s.deliver(t, []any{map[string]any{"type": "text", "text": "This message is from Marshal, not typed by the user.\n" + text}})
 }
 
-// release puts the words on the stream that were held back since a plan was written,
-// without the sentences that the question for a yes makes needless.
+// sentences puts the words that follow a plan on the stream, each sentence as soon as it is
+// whole, without those that the question for a yes makes needless. Before its end nobody
+// knows whether a sentence is one of them.
+func (s *Session) sentences(t *turn, text string) {
+	t.rest += text
+	for {
+		at := sentenceEnd.FindStringIndex(t.rest)
+		if at == nil {
+			return
+		}
+		whole := t.rest[:at[1]]
+		t.rest = t.rest[at[1]:]
+		s.sentence(t, whole)
+	}
+}
+
+func (s *Session) sentence(t *turn, text string) {
+	if s.kind.shownAnyway(text) {
+		return
+	}
+	if t.apart {
+		t.gap, text = "", strings.TrimLeftFunc(text, unicode.IsSpace)
+	}
+	words := strings.TrimRightFunc(text, unicode.IsSpace)
+	if words == "" {
+		t.gap += text
+		return
+	}
+	s.write(t, t.gap+words)
+	t.gap = text[len(words):] // it is needless when nothing follows
+}
+
+// release puts the last words after a plan on the stream, because nothing more comes to
+// their sentence.
 func (s *Session) release(t *turn) {
-	text := t.rest
-	if t.rest = ""; len(t.plans) > 0 {
-		text = without(text, s.kind.shownAnyway)
+	if text := t.rest; text != "" {
+		t.rest = ""
+		s.sentence(t, text)
 	}
-	if strings.TrimSpace(text) != "" {
-		s.write(t, strings.TrimSpace(text))
-	}
+	t.gap = ""
 }

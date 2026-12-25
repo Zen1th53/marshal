@@ -112,7 +112,8 @@ func (h *Head) Open(ctx context.Context, o Order) (Session, *Failure) {
 // OpenTelling is Open, and tells say what happens while an adapter is being
 // installed or upgraded: one plain sentence at a time, each instead of the one
 // before, and never two within two seconds. When nothing is installed it says
-// nothing. say must return at once. It is called from other goroutines, but not
+// nothing, or with Order.TellStart that the engine starts, which comes at once and
+// waits for no other line. say must return at once. It is called from other goroutines, but not
 // any more once OpenTelling has returned.
 func (h *Head) OpenTelling(ctx context.Context, o Order, say func(line string)) (Session, *Failure) {
 	ctx, leave, ok := h.enter(ctx)
@@ -122,6 +123,9 @@ func (h *Head) OpenTelling(ctx context.Context, o Order, say func(line string)) 
 	defer leave()
 	if say != nil {
 		calm := &pace{say: say}
+		if o.TellStart {
+			calm.atOnce = starting(o.Engine)
+		}
 		defer calm.end()
 		say = calm.line
 	}
@@ -209,6 +213,9 @@ func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (
 			h.needs.Progress(o.Engine, "")
 		}
 	}()
+	if o.TellStart && say != nil {
+		say(starting(o.Engine)) // only here; the rest is for what is being installed
+	}
 	one, version, err := h.try(ctx, who, order, "", tell)
 	var problem *session.Problem
 	if errors.As(err, &problem) && problem.Adapter {
@@ -243,6 +250,9 @@ func (h *Head) try(ctx context.Context, who key, o session.Order, without string
 		return talk.Close()
 	}}, launch.Version, nil
 }
+
+// starting is the same line as the adapters have after an installation.
+func starting(engine string) string { return "Starting " + session.Title(engine) + "…" }
 
 func closing() *Failure { return &Failure{Text: "Marshal is closing."} }
 
@@ -321,6 +331,16 @@ func (h *Head) Now(s Session) (Model, Context) {
 	return Model{ID: facts.ModelID, Name: facts.Model}, Context(facts.Context)
 }
 
+// Chosen is the model and the effort that an open session is set to, by their IDs: also
+// where nobody chose one and the engine took its own. "" is what it does not tell.
+func (h *Head) Chosen(s Session) (model, effort string) {
+	one := h.find(s)
+	if one == nil {
+		return "", ""
+	}
+	return one.talk.Current(session.Model), one.talk.Current(session.Effort)
+}
+
 const notOpen = "This conversation with the engine is not open."
 
 // Send gives the engine a message and returns its reply. The channel is closed
@@ -348,12 +368,19 @@ func (h *Head) Send(ctx context.Context, s Session, m Message) <-chan Event {
 			if !m.Steps {
 				return
 			}
+		case session.Waits:
+			if !m.Waits {
+				return
+			}
 		case session.Failed:
 			if e.Limit.Reached {
 				h.usedUp(one.who, e.Limit, e.Facts.ModelID)
 				// Whoever hears of it looks at the figures next, so they come first. The
 				// session is not asked from here, see its Send.
 				go func() {
+					if m.Waits && one.talk.TellsLimits() {
+						q.put(Event{Kind: KindWaits, Waits: "A limit is reached. Reading how much is left…"})
+					}
 					h.askRefused(one)
 					q.put(event(e, one.who))
 				}()
@@ -412,6 +439,8 @@ func event(e session.Event, who key) Event {
 		return Event{Kind: KindRetry, Retry: e.Text}
 	case session.Quiet:
 		return Event{Kind: KindQuiet, Quiet: Quiet{Activity: e.ID, Title: e.Text, For: e.Took}}
+	case session.Waits:
+		return Event{Kind: KindWaits, Waits: e.Text}
 	case session.Finished:
 		return Event{Kind: KindFinished, Finished: Finished{Context: Context(e.Facts.Context),
 			Engine: e.Facts.Engine, Model: e.Facts.Model, ModelID: e.Facts.ModelID, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
