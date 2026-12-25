@@ -13,8 +13,8 @@ export function mountWaits(slot, open, choose) {
   const box = make("section", "cw-box", null, {"aria-label": "Waits for you elsewhere"});
   const title = make("h2"), list = make("ul"), more = press("", () => { all = !all; paint(); }, "cv-act quiet");
   // A conversation needs its room: beside it the list scrolls inside itself (see the
-  // styles). On a phone, or over the card of a question, it is one line until it is
-  // opened, unless something in it holds a worker up.
+  // styles). Over the card of a question, which is answered first, it is one line until
+  // it is opened; on a phone too, unless something in it holds a worker up.
   const fold = press("", () => { shown = !shown; paint(); }, "cv-act quiet cw-fold"), phone = matchMedia("(max-width:719px)");
   box.append(title, fold, list, more);
   let waits = [], all = false, shown = false, lead = "", talking = false, card = false, folded = false;
@@ -26,7 +26,7 @@ export function mountWaits(slot, open, choose) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + " in another place", rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your word)\.$/.test(lead);
-    const folds = talking && !asks && (phone.matches || card), what = waits.length === 1 ? "what waits for your word" : "the " + waits.length + " things that wait for your word";
+    const folds = talking && (card || phone.matches && !asks), what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (asks ? " in another place" : " for your word");
     if (folds !== folded) [folded, shown] = [folds, false];
     if (folds) title.hidden = true; // the button says it
     fold.hidden = !folds;

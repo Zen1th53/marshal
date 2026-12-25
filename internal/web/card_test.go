@@ -117,10 +117,15 @@ func TestTheCardShowsWhatIsAllowed(t *testing.T) {
 	  globalThis.box = cards.mountWaits(host, () => {}, () => {});
 	  globalThis.ask = {place: "tasks", id: "r", job: "job-1", question: "ask-1", name: "Page", text: ` + "`" + change + "`" + `, reason: "It is old.", blocks: true, choices: [{id: "y", label: "Yes"}, {id: "n", label: "No"}]};
 	  globalThis.word = {place: "tasks", id: "s", name: "Shop", text: "It is built."};
-	  box.update([ask, word, word, word, word], {lead: "", talking: true, card: true})`)
+	  box.update([ask, word, word, word, word], {lead: "", talking: true, card: false})`)
 	b.says(`host.textContent`, "Codex wants to change a.go", "old := 1", "now := 2", "It is old.")
 	// It holds a worker up, so it stays in sight; the list has all and scrolls.
 	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").hidden, host.querySelectorAll("li").length].join()`, "false,true,5")
+	// The card of the open conversation comes first and needs the room.
+	b.run(`box.update([ask, word], {lead: "", talking: true, card: true})`)
+	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").textContent].join()`, "true,Show the 2 things that wait in another place")
+	b.run(`box.update([ask, word], {lead: "", talking: true, card: false})`)
+	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").hidden].join()`, "false,true")
 	b.run(`box.update([word, word], {lead: "", talking: true, card: true})`)
 	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").textContent].join()`, "true,Show the 2 things that wait for your word")
 	b.calm()

@@ -36,7 +36,8 @@ type Needs struct {
 	// Settle takes files of the user that are in no commit, and only these, out of the way
 	// of a run, after Accept has answered with InTheWay: with a commit of their own on the
 	// user's branch, or aside, so that they can be had back. It answers with one sentence
-	// that says where they are now. The page then calls Accept again.
+	// that says where they are now. The page then calls Accept again. Files can be new to Git,
+	// or settled by the user meanwhile: nothing left to do is no error.
 	Settle func(ctx context.Context, run string, files []string, aside bool) (string, error)
 
 	// GoOn lets a worker go on from what a run has already, on the run's branch:

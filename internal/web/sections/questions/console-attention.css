@@ -276,6 +276,8 @@
 .cw-top { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; }
 .cw-top b { flex:1 1 200px; min-width:0; }
 .cw-box .cw-asked { margin-top:4px; }
+/* The list scrolls, so what is asked for does not scroll once more in it. */
+.cw-box .cw-asked :is(.cd-code, .ck-command) { max-height:none; overscroll-behavior:auto; }
 .cw-box li button { flex:none; max-width:min(100%,32ch); white-space:normal; }
 .cw-box .cw-body { max-height:9em; margin:4px 0 0; overflow:auto; font-size:14px; line-height:1.5; white-space:pre-line; overflow-wrap:anywhere; }
 @media (max-width:719px) { .cw-box li { flex-wrap:wrap; } .cw-box li > div { flex-basis:100%; } }
