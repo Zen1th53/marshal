@@ -190,6 +190,10 @@ type Engine struct {
 	// which may be a *Failure, is shown to the user. It may be nil: then another
 	// mode opens another session.
 	SetMode func(ctx context.Context, s Session, mode string) error
+	// Chosen tells the ids of the model and the effort that an open session is set to, also
+	// where the choice left them to the engine; "" is not known. It may be nil: then a
+	// message that names what an earlier one left open opens another session.
+	Chosen func(Session) (model, effort string)
 	// Modes tells the permission modes of an open session. The second of two models is put
 	// into the one that only reads and plans, and gets no message when the engine names
 	// none or is not in it. It may be nil: then no second model answers.
@@ -260,6 +264,10 @@ func (h *Head) Connect(n Needs) {
 	if n.Engine.SetMode != nil {
 		setMode = func(ctx context.Context, handle any, mode string) error { return n.Engine.SetMode(ctx, handle, mode) }
 	}
+	var chosen func(any) (string, string)
+	if n.Engine.Chosen != nil {
+		chosen = func(handle any) (string, string) { return n.Engine.Chosen(handle) }
+	}
 	keeper := func(advises bool) *session.Keeper {
 		return session.New(session.Engine{
 			SetMode: setMode,
@@ -273,8 +281,9 @@ func (h *Head) Connect(n Needs) {
 				}
 				return n.Engine.Open(ctx, choice)
 			},
-			Alive: func(handle any) bool { return n.Engine.Alive == nil || n.Engine.Alive(handle) },
-			Close: func(handle any) { n.Engine.Close(handle) },
+			Chosen: chosen,
+			Alive:  func(handle any) bool { return n.Engine.Alive == nil || n.Engine.Alive(handle) },
+			Close:  func(handle any) { n.Engine.Close(handle) },
 		})
 	}
 	h.sessions, h.seconds = keeper(false), keeper(true)

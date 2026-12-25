@@ -25,9 +25,10 @@ type Head struct {
 	book     *history.Book
 	board    *watch.Board[Question] // what Watch tells
 
-	mu      sync.Mutex
-	running map[string]*running // by conversation
-	closed  bool
+	mu       sync.Mutex
+	running  map[string]*running // by conversation
+	prepared string              // the conversation to come for which a session was opened; see Prepare
+	closed   bool
 
 	choosing sync.Mutex // held while a turn takes over who answers, and while that is changed
 

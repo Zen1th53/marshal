@@ -91,15 +91,16 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			goOn = true
 		}
 		goOn = goOn || choice == limit.Now
-		if choice == limit.Wait { // no engine thinks meanwhile, so none is said to
+		if choice == limit.Wait {
 			live.tell(Event{Kind: Progress, Text: limit.Waiting(until, time.Now())})
 			goOn = limit.Until(stop, until.Add(h.spare))
 		}
 		if goOn {
-			live.tell(Event{Kind: Thinking, On: true})
-			if choice == limit.Wait { // or the line about waiting would stand until the engine speaks
-				live.tell(Event{Kind: Progress, Text: limit.Over})
+			line := sendingLine
+			if choice == limit.Wait {
+				line = limit.Over
 			}
+			live.tell(Event{Kind: Progress, Text: line})
 		}
 		if stop.Err() != nil {
 			// Only Head.Stop is surely the user's word. A context also ends when a
