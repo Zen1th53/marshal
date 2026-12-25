@@ -165,14 +165,17 @@ func TestNoticesOfTheOldMarshalStay(t *testing.T) {
 	p := visit(t, r)
 	// The mode, the run, its work, the memories and the settings.
 	first := p.until("all of them", func(f frame) bool { return len(f.Told) == 5 })
-	again := func() frame {
+	again := func(notices int) frame {
 		t.Helper()
 		r.close()
 		r = o.opened(state)
 		p = visit(t, r)
-		return p.until("the page", func(f frame) bool { return len(f.Places.Settings.Groups) > 0 })
+		if all := strings.Split(r.before.said(), "\n"); len(all) != notices {
+			t.Errorf("%d notices are told, not %d: %q", len(all), notices, all)
+		}
+		return p.until("the notices on the page", func(f frame) bool { return len(f.Told) == notices })
 	}
-	f := again()
+	f := again(5)
 	if !slices.Equal(f.told(), first.told()) {
 		t.Fatalf("not the same after a restart:\n%q\n%q", first.told(), f.told())
 	}
@@ -198,8 +201,8 @@ func TestNoticesOfTheOldMarshalStay(t *testing.T) {
 		}
 	}
 	p.until("the other three", func(f frame) bool { return len(f.Told) == 3 })
-	f = again()
-	if all := strings.Join(f.told(), "\n"); len(f.Told) != 3 || strings.Contains(all, "Auto is locked") || strings.Contains(all, "your settings") {
+	f = again(3)
+	if all := strings.Join(f.told(), "\n"); strings.Contains(all, "Auto is locked") || strings.Contains(all, "your settings") {
 		t.Errorf("not the three that nobody put away: %q", all)
 	}
 
@@ -208,10 +211,10 @@ func TestNoticesOfTheOldMarshalStay(t *testing.T) {
 	o.run("merge", "-q", "--no-edit", "marshal/RUN-1/hours")
 	r = o.opened(state)
 	p = visit(t, r)
-	f = p.until("what is left", func(f frame) bool { return len(f.Told) == 3 })
-	if text, button := f.notice("Make prices.txt"); text != workIsLeft+"\nMake prices.txt" || button != "Look at it tasks/branches" {
-		t.Errorf("not what is left: %q %q", text, button)
-	}
+	p.until("what is left", func(f frame) bool {
+		text, button := f.notice("Make prices.txt")
+		return len(f.Told) == 3 && text == workIsLeft+"\nMake prices.txt" && button == "Look at it tasks/branches"
+	})
 
 	// An older Marshal that is open names its work as held, and nothing twice.
 	r.close()
@@ -219,8 +222,12 @@ func TestNoticesOfTheOldMarshalStay(t *testing.T) {
 	defer func() { end() }()
 	r = o.opened(state)
 	p = visit(t, r)
-	f = p.until("that it is open", func(f frame) bool { text, _ := f.notice("has this folder open too"); return text != "" })
-	if all := strings.Join(f.told(), "\n"); strings.Contains(all, workIsLeft) || strings.Contains(all, "not continued here") || strings.Count(all, "prices.txt") != 1 {
+	p.until("that it is open", func(f frame) bool {
+		is, _ := f.notice("has this folder open too")
+		held, _ := f.notice("prices.txt")
+		return is != "" && held != ""
+	})
+	if all := r.before.said(); strings.Contains(all, workIsLeft) || strings.Contains(all, "not continued here") || strings.Count(all, "prices.txt") != 1 {
 		t.Errorf("not once, and as held: %q", all)
 	}
 	end()

@@ -311,7 +311,8 @@ func (r *root) takeEarlierSettings() {
 		r.noteHere("earlier", "The settings of the earlier Marshal were looked at.", sentence) // the values stay out of a report
 	}
 	if len(all) > 0 {
-		all = append(r.before.linesOf(earlierSettings), all...) // an earlier start may have done a part
+		before := r.before.linesOf(earlierSettings) // an earlier start may have done a part, and can say a thing again
+		all = append(before, slices.DeleteFunc(all, func(s string) bool { return slices.Contains(before, s) })...)
 		r.before.say(notice{id: earlierSettings, text: "This is what became of your settings of the earlier Marshal.", lines: all, leads: toSettings, keep: true})
 	}
 	if err != nil {
