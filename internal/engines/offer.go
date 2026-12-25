@@ -150,7 +150,10 @@ type Failure struct {
 	// Missing says that the engine's program is not on this computer, so to send the same
 	// again does not help: the user gets it, or chooses another engine.
 	Missing bool
-	Limit   LimitReached
+	// AccountGone says that Order.Account is not on this computer any more. Nothing was
+	// opened with another one: the user chooses, for example one of Head.WithRoom.
+	AccountGone bool
+	Limit       LimitReached
 }
 
 // Button opens a page. Where SignIn is set, one click can do more: Head.SignIn with

@@ -197,7 +197,8 @@ func TestPlayedWalk(t *testing.T) {
 	}
 
 	r = hear(t, h, s, spoken("run"), "Yes")
-	has(t, "run", strings.Join(r.steps, "\n"), "started Run make check", "done Run make check\nchecking the format ... ok\n", "failed Run make pictures\ndrawing 3 pictures\n", "/It ended with exit code 1.")
+	has(t, "run", strings.Join(r.steps, "\n"), "started Run make check", "done Run make check\nchecking the format ... ok\n", "failed Run make pictures\ndrawing 3 pictures\n", "/It ended with exit code 1.",
+		"failed Look for the old pictures\n/There are no old pictures in this project")
 	if len(r.asked) != 1 || r.asked[0].Reason == "" {
 		t.Errorf("%+v", r.asked)
 	}
@@ -256,7 +257,7 @@ func TestPlayedWalk(t *testing.T) {
 		}
 		r.last = e
 	}
-	if !r.last.Failed.Stopped || pieces > 2000 {
+	if f := r.last.Failed; !f.Stopped || pieces > 2000 || f.TokensIn != 6000 || f.TokensOut != 5200 {
 		t.Errorf("%d pieces, %+v", pieces, r.last)
 	}
 	if failed := h.Close(s); failed != nil || (*servers)[0].stops.Load() == 0 || (*servers)[1].stops.Load() == 0 {

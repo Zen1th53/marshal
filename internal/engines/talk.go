@@ -289,7 +289,7 @@ func failure(err error, who key) *Failure {
 	case errors.As(err, &setup):
 		return &Failure{Text: setup.Text, Button: button(setup.Label, setup.Page, false, who), Missing: setup.Missing}
 	case errors.As(err, &problem):
-		return &Failure{Text: problem.Text, Button: button(problem.Label, problem.Page, problem.SignIn, who), Gone: problem.Gone, Limit: reached(problem.Limit, who)}
+		return &Failure{Text: problem.Text, Button: button(problem.Label, problem.Page, problem.SignIn, who), Gone: problem.Gone, AccountGone: problem == accountGone, Limit: reached(problem.Limit, who)}
 	case errors.Is(err, context.Canceled):
 		return &Failure{Text: "You stopped the opening of the engine."}
 	}

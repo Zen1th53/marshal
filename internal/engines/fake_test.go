@@ -253,6 +253,9 @@ func (f *fake) serve() {
 					f.mode = "default"
 					f.update("current_mode_update", object{"currentModeId": f.mode})
 				}
+				if f.engine == "codex" && value == "haiku" {
+					f.level = "medium" // it has no level to keep the one before
+				}
 			} else if m.Params["configId"] == "effort" {
 				f.level = value
 			} else if m.Params["configId"] == "mode" && !f.choose(value) {

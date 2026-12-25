@@ -80,8 +80,32 @@ func TestAccounts(t *testing.T) {
 	if err := os.RemoveAll(second); err != nil {
 		t.Fatal(err)
 	}
-	if _, failed = h.OpenTelling(context.Background(), Order{Engine: "codex", Account: all[1].ID, Folder: t.TempDir()}, nil); failed == nil {
-		t.Error("another account was used in place of the one that is gone")
+	if _, failed = h.OpenTelling(context.Background(), Order{Engine: "codex", Account: all[1].ID, Folder: t.TempDir()}, nil); failed == nil || !failed.AccountGone {
+		t.Errorf("another account was used in place of the one that is gone: %+v", failed)
+	}
+}
+
+// Nothing takes the place of an account that is gone; every other one with room can be
+// chosen then, the usual one too.
+func TestAccountIsGone(t *testing.T) {
+	h, _ := headWith(t, "codex", nil)
+	second := twoAccounts(t)
+	anew(h, "codex", func(*fake) {})
+	id := of(h, "codex")[1].ID
+	if _, failed := h.Check(t.Context(), "codex", "", nil); failed != nil {
+		t.Fatal(failed.Text)
+	}
+	if err := os.RemoveAll(second); err != nil {
+		t.Fatal(err)
+	}
+	if _, failed := h.OpenTelling(t.Context(), Order{Engine: "codex", Account: id, Folder: t.TempDir()}, nil); failed == nil || !failed.AccountGone || failed.Missing {
+		t.Errorf("%+v", failed)
+	}
+	if room := h.WithRoom("codex", id); len(room) != 1 || !room[0].Usual {
+		t.Errorf("%+v", room)
+	}
+	if room := h.WithRoom("codex", ""); len(room) != 0 {
+		t.Errorf("in the place of itself: %+v", room)
 	}
 }
 

@@ -152,8 +152,16 @@ func (h *Head) whose(engine, account string) (key, []string, error) {
 			}
 		}
 	}
-	return key{}, nil, &session.Problem{Text: "The account that was chosen is not on this computer any more. Choose another one."}
+	return key{}, nil, accountGone
 }
+
+var accountGone = &session.Problem{Text: "The account that was chosen is not on this computer any more. Choose another one."}
+
+// EarlierAccount is the ID of the Codex account that an earlier Marshal kept by the name of
+// its folder, such as "~/.codex-2", or "" when it is not here. That Marshal hid the whole of
+// an e-mail address in such a name; when the name then fits several folders it is "" too,
+// because nobody but the user chooses an account. It looks at names only.
+func (h *Head) EarlierAccount(name string) string { return accounts.Earlier(os.Environ(), name) }
 
 const codex = "codex"
 
@@ -256,13 +264,14 @@ func (a *Account) fill(f facts, now time.Time) {
 }
 
 // WithRoom lists the other accounts of an engine that can take over from one: they are
-// signed in and none of their limits is known to be used up. What was told can be old;
+// signed in and none of their limits is known to be used up. For an account that is gone,
+// see Failure.AccountGone, they are all that can. What was told can be old;
 // see Account.Checked and Limit.Asked. Nothing changes the account by itself: the user
 // chooses, and the next session is opened with Order.Account.
 func (h *Head) WithRoom(engine, account string) []Account {
-	who, _, _ := h.whose(engine, account)
+	who, _, gone := h.whose(engine, account)
 	return slices.DeleteFunc(h.Accounts(), func(a Account) bool {
-		return a.Engine != engine || a.key() == who.account || a.SignIn != SignedIn || a.Full
+		return a.Engine != engine || gone == nil && a.key() == who.account || a.SignIn != SignedIn || a.Full
 	})
 }
 

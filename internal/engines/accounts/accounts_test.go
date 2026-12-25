@@ -37,6 +37,30 @@ func TestList(t *testing.T) {
 	}
 }
 
+// A folder is found by the name that an earlier Marshal had for it, but never guessed.
+func TestEarlier(t *testing.T) {
+	home := t.TempDir()
+	add := func(folder string) {
+		if err := os.MkdirAll(filepath.Join(home, folder, "sessions"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(".codex")
+	add(".codex-2")
+	add(".codex-someone@example.org")
+	env := []string{"HOME=" + home}
+	all := List(env)
+	for name, want := range map[string]string{"~/.codex": all[0].ID, "~/.codex-2": all[1].ID, "~/.codex-…": all[2].ID, "~/.codex-3": "", "": ""} {
+		if got := Earlier(env, name); got != want {
+			t.Errorf("%q is %q instead of %q", name, got, want)
+		}
+	}
+	add(".codex-other@example.org")
+	if got := Earlier(env, "~/.codex-…"); got != "" {
+		t.Errorf("one of two was taken: %q", got)
+	}
+}
+
 func TestMasked(t *testing.T) {
 	for text, want := range map[string]string{"someone@example.org": "som…@example.org", "abc@example.org": "a…@example.org", "a@example.org": "…@example.org", "ChatGPT Plus": "ChatGPT Plus"} {
 		if got := Masked(text); got != want {

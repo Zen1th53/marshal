@@ -29,6 +29,14 @@ func Documented(engine string) (m Modes) {
 	return m
 }
 
+// Free reports whether an engine changes files in a mode without asking. A mode that is not
+// known counts as one that asks.
+func Free(engine, mode string) bool { return slices.Contains(kinds[engine].free, mode) }
+
+// Carries reports whether an engine keeps its effort when the model is changed, where the
+// other model has it too.
+func Carries(engine string) bool { return kinds[engine].carries }
+
 // Title is the name of an engine for the screen.
 func Title(engine string) string { return kinds[engine].title }
 

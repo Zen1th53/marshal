@@ -307,6 +307,56 @@ func TestSetModelWithoutAnEffort(t *testing.T) {
 	try("codex", false, "high", "medium")
 }
 
+// Without an effort a model runs with its own usual one and not with that of the first model:
+// while nobody knows it yet, and also after another one was chosen.
+func TestEffortOfAnotherModel(t *testing.T) {
+	ctx := context.Background()
+	h, _ := playedHead(t, "walk.play")
+	s, failed := h.OpenTelling(ctx, Order{Engine: playedEngine, Folder: t.TempDir()}, nil)
+	if failed != nil {
+		t.Fatal(failed.Text)
+	}
+	for _, listed := range []bool{false, true} {
+		if listed {
+			if _, failed := h.ModelsOf(ctx, playedEngine, ""); failed != nil {
+				t.Fatal(failed.Text)
+			}
+		}
+		for _, c := range [][3]string{{"middle", "", "medium"}, {"large", "", "high"}, {"large", "low", "low"}, {"middle", "", "medium"}, {"small", "", ""}, {"middle", "", "medium"}, {"", "", "high"}} {
+			if _, failed := h.SetModel(ctx, s, c[0], c[1]); failed != nil {
+				t.Fatalf("listed %v, %q: %s", listed, c, failed.Text)
+			}
+			if _, effort := h.Chosen(s); effort != c[2] {
+				t.Errorf("listed %v, %q: it runs with %q", listed, c, effort)
+			}
+		}
+	}
+}
+
+// Codex keeps its effort with another model. One that lacks it in between changes neither
+// what the list says nor what the session goes back to.
+func TestEffortThatIsKept(t *testing.T) {
+	ctx := context.Background()
+	h, _ := headWith(t, "codex", nil)
+	anew(h, "codex", func(f *fake) { f.level = "high" })
+	s, failed := h.OpenTelling(ctx, Order{Engine: "codex", Folder: t.TempDir()}, nil)
+	if failed != nil {
+		t.Fatal(failed.Text)
+	}
+	for _, id := range []string{"haiku", "fable"} {
+		if _, failed := h.SetModel(ctx, s, id, ""); failed != nil {
+			t.Fatal(failed.Text)
+		}
+	}
+	if _, effort := h.Chosen(s); effort != "high" {
+		t.Errorf("before the list is read it runs with %q", effort)
+	}
+	list, failed := h.ModelsOf(ctx, "codex", "")
+	if failed != nil || len(list.List) != 3 || list.List[1].UsualEffort != "" || list.List[2].UsualEffort != "high" {
+		t.Errorf("%+v %+v", list, failed)
+	}
+}
+
 // While a reply runs nothing is changed, and a session that only advises stays held.
 func TestSetModelRefused(t *testing.T) {
 	ctx := context.Background()

@@ -10,6 +10,29 @@ import (
 	"time"
 )
 
+// Which modes change files without asking; whatever is not known counts as one that asks.
+func TestChangesFreely(t *testing.T) {
+	h, _ := playedHead(t, "walk.play")
+	opened(t, h, Order{}) // it writes the script down
+	for engine, free := range map[string][]string{"claude": {"acceptEdits", "auto", "bypassPermissions"}, "codex": {"workspace-write", "agent", "agent-full-access"},
+		"antigravity": {"accept-edits", "auto"}, playedEngine: {"edits", "worker", "free"}} {
+		all := h.Engines()
+		list := all[slices.IndexFunc(all, func(e Engine) bool { return e.Name == engine })].Modes.List
+		var got []string
+		for _, m := range append(list, Mode{ID: "permission-profile:mine"}, Mode{}) {
+			if h.ChangesFreely(engine, m.ID) {
+				got = append(got, m.ID)
+			}
+		}
+		if !slices.Equal(got, free) {
+			t.Errorf("%s: %q", engine, got)
+		}
+	}
+	if h.ChangesFreely("other", "auto") {
+		t.Error("an engine that is not known")
+	}
+}
+
 // The modes of each engine arrive in its words and order, the chosen one reaches it at
 // the opening and in the open session, and what it changes itself is told.
 func TestModes(t *testing.T) {

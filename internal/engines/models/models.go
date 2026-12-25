@@ -33,6 +33,8 @@ type Source interface {
 	Models() (all []Item, current string)
 	Efforts() (all []Item, current string)
 	Choose(ctx context.Context, model string) error
+	// Carries says that the level stays when the model is changed, where the other one has it.
+	Carries() bool
 	Close()
 }
 
@@ -134,10 +136,15 @@ func (b *Book) Read(ctx context.Context, engine string) (List, error) {
 	}
 	defer source.Close()
 	list := Start(source)
+	_, first := source.Efforts()
 	for i := range list.Models {
 		m := &list.Models[i]
 		if _, now := source.Models(); now == m.ID || source.Choose(ctx, m.ID) == nil {
 			m.Efforts, m.Effort = source.Efforts()
+			// It can still have the level of the model asked before, which lacks the first one.
+			if source.Carries() && slices.ContainsFunc(m.Efforts, func(e Item) bool { return e.ID == first }) {
+				m.Effort = first
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return List{}, err

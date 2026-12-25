@@ -2,7 +2,9 @@ package engines
 
 import (
 	"context"
+	"os"
 
+	"github.com/Zen1th53/marshal/internal/engines/played"
 	"github.com/Zen1th53/marshal/internal/engines/session"
 )
 
@@ -51,6 +53,17 @@ func (h *Head) SetMode(ctx context.Context, s Session, mode string) (Modes, *Fai
 		return modes(now, true), failure(err, one.who)
 	}
 	return modes(now, true), nil
+}
+
+// ChangesFreely reports whether an engine changes files in one of its permission modes
+// without asking. A mode that is not known counts as one that asks, and so does a permission
+// profile of the user's own. It asks no engine, returns at once and can be called while a
+// session tells something.
+func (h *Head) ChangesFreely(engine, mode string) bool {
+	if engine == playedEngine {
+		return played.Free(os.Getenv(playedVariable), mode)
+	}
+	return session.Free(engine, mode)
 }
 
 func advice(engine string, m Modes) Advice {

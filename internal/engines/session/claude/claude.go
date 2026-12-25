@@ -33,6 +33,9 @@ var Modes = [][3]string{
 // UsualMode is the one that a session starts in when the user's settings name none.
 const UsualMode = "auto"
 
+// Free are the modes in which files are changed without asking.
+var Free = []string{"acceptEdits", "auto", "bypassPermissions"}
+
 // PlanTool asks whether a plan is all right. Its answers for good are the modes in
 // which Claude Code can go on.
 const PlanTool = "ExitPlanMode"

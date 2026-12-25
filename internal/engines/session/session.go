@@ -116,8 +116,10 @@ type kind struct {
 	member      func(meta json.RawMessage) bool // nil, or whether the reply to an opening shows a sign-in
 	own         func(server string, one *tool) bool
 	uses        func(server string, one *tool) (tool string, arguments any)
-	abort       string // the ID of a no that ends the engine's turn
-	model       string // taken when the user chose none
+	free        []string // the modes in which it changes files without asking
+	carries     bool     // with another model it keeps the effort, where that one has it too
+	abort       string   // the ID of a no that ends the engine's turn
+	model       string   // taken when the user chose none
 	family      func(model string) string
 	reserved    func(model string) bool
 	call        func(meta json.RawMessage) (tool, helper string)
@@ -149,19 +151,19 @@ func played(meta map[string]any) { meta["played"] = map[string]any{"asksBeforeCh
 
 var kinds = map[string]kind{
 	"claude": {
-		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, reads: claude.Reads, advice: claude.Advice, noShell: true, swaps: claude.Swaps, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
+		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, free: claude.Free, reads: claude.Reads, advice: claude.Advice, noShell: true, swaps: claude.Swaps, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
 		own: claudeTool, uses: claudeUse, helpers: claude.Helpers, services: claude.Services,
 		plain: claude.Plain, ownFile: claudeFile, answered: claude.Answered, standsFor: claude.StandsFor,
 	},
 	"codex": {
-		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, reads: codex.Reads, env: codex.Env, family: nothing,
+		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, free: codex.Free, carries: true, reads: codex.Reads, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, own: codexTool, uses: codexUse,
 		early: true, helpers: codex.Helpers, retry: codex.Retry, ways: codex.SignInWays, command: codex.Command, step: codex.Step,
 	},
 	"antigravity": {
-		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode, loose: antigravity.Loose,
+		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode, free: antigravity.Free, loose: antigravity.Loose,
 		member: antigravity.SignedIn, own: antigravityTool, uses: antigravityUse, ways: antigravity.SignInWays, limitWords: true, group: antigravity.Group, groups: antigravity.UsualGroups,
 		ownFile: func(_ []string, kind, path string) string { return antigravity.OwnFile(kind, path) }, wantsYes: antigravity.WantsYes, shownAnyway: antigravity.ShownAnyway,
 		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
