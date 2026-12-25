@@ -26,6 +26,7 @@ type played struct {
 type playedSession struct {
 	EngineChoice
 	model  string // what it runs
+	mode   string
 	key    string
 	closed bool
 }
@@ -47,7 +48,7 @@ func (p *played) head() *Head {
 	}
 	e := Engine{
 		Open: func(ctx context.Context, c EngineChoice) (Session, error) {
-			s := &playedSession{EngineChoice: c, model: cmp.Or(c.Model, "usual"), key: cmp.Or(c.Resume, "key of "+c.Conversation)}
+			s := &playedSession{EngineChoice: c, model: cmp.Or(c.Model, "usual"), mode: cmp.Or(c.PermissionMode, "manual"), key: cmp.Or(c.Resume, "key of "+c.Conversation)}
 			p.mu.Lock()
 			p.opened = append(p.opened, s)
 			p.mu.Unlock()
@@ -75,6 +76,12 @@ func (p *played) head() *Head {
 				out <- Event{Kind: Finished}
 			}()
 			return out
+		},
+		SetMode: func(_ context.Context, s Session, mode string) error {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			s.(*playedSession).mode = mode
+			return nil
 		},
 		Cancel:  func(Session) error { return nil },
 		Key:     func(s Session) string { return s.(*playedSession).key },
@@ -235,6 +242,35 @@ func TestTheWaitingEngineFollowsTheChoice(t *testing.T) {
 		id, _ := p.says(t, h, other, "other", p.word)
 		p.is(t, 2, id)
 	})
+}
+
+// A mode that was chosen in one window without a message does not hold for a message from
+// another window, which shows the mode of before. A message that names it gets it at once.
+func TestAModeIsNotSetBeforeAMessageBringsIt(t *testing.T) {
+	t.Parallel() // they mostly sleep
+	p := newPlayed(true)
+	h := p.head()
+	defer h.Close()
+	in := func(want string) {
+		t.Helper()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if now := p.opened[0].mode; now != want {
+			t.Errorf("it answered in the mode %q, not %q", now, want)
+		}
+	}
+	h.Prepare(Message{})
+	p.ready()
+	h.PrepareFor(Message{Engine: "fake", Model: "other", PermissionMode: "free"})
+	id, _ := p.says(t, h, Message{Engine: "fake", Model: "other"}, "other", p.word)
+	in("manual")
+	h.PrepareFor(Message{Conversation: id, PermissionMode: "free"})
+	p.says(t, h, Message{Conversation: id}, "other", p.word)
+	in("manual")
+	h.PrepareFor(Message{Conversation: id, PermissionMode: "free"})
+	p.says(t, h, Message{Conversation: id, PermissionMode: "free"}, "other", p.word)
+	in("free")
+	p.is(t, 1, id)
 }
 
 // Marshal opens the engine first and knows no model yet. Two seconds later the user sends a
