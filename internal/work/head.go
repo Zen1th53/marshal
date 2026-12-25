@@ -57,6 +57,7 @@ type Head struct {
 	noting  sync.Mutex // held while the list of events is read and written back
 	records sync.Mutex // held while a record is read and written back
 	folders sync.Mutex // held while git makes or removes a folder, or merges
+	looking sync.Mutex // held while a branch of an older Marshal is taken in
 }
 
 // Info is what this branch tells its father about itself.

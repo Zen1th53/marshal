@@ -1,0 +1,151 @@
+package work
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// older makes a branch as an older Marshal did, with a file of its own, and goes back.
+func (b *bench) older(branch, from, file string) {
+	b.t.Helper()
+	b.git("checkout", "-q", "-b", branch, from)
+	put(b.t, b.repo, file, file+"\n")
+	b.git("add", "-A")
+	b.git("commit", "-q", "-m", filepath.Base(branch)+": Make "+file)
+	b.git("checkout", "-q", "trunk")
+}
+
+// next is the head at the next start of Marshal.
+func (b *bench) next() *Head {
+	h := New()
+	h.Connect(b.needs)
+	b.t.Cleanup(h.Close)
+	return h
+}
+
+const oldRun = "marshal/RUN-17/"
+
+// autoRun leaves an Auto run of two tasks that were put together, as 1.0.8 does.
+func (b *bench) autoRun() []string {
+	b.older(oldRun+"prices", "trunk", "prices.txt")
+	b.git("branch", "marshal/lane-0a/prices", oldRun+"prices")
+	b.older(oldRun+"about", "trunk", "about.txt")
+	b.git("checkout", "-q", "-b", oldRun+"integration", oldRun+"prices")
+	b.git("merge", "-q", "--no-edit", oldRun+"about")
+	b.git("checkout", "-q", "trunk")
+	return []string{oldRun + "prices", oldRun + "about", oldRun + "integration"}
+}
+
+// One run is told as one, with the one branch that has all of it, and never as closed.
+func TestOneOlderRunIsOneSentence(t *testing.T) {
+	b := newBench(t)
+	branches := b.autoRun()
+	_, notes := b.next().FromEarlier("auto", branches)
+	if len(notes) != 2 || strings.Contains(notes[1], "closed") || !strings.HasSuffix(notes[1], "on the branch "+oldRun+"integration.") {
+		t.Errorf("%q", notes)
+	}
+	if _, notes = b.next().FromEarlier("auto", branches); len(notes) != 0 {
+		t.Errorf("told again: %q", notes)
+	}
+	// Without a repository the names are told as they came.
+	if _, notes = New().FromEarlier("", branches); len(notes) != 1 || !strings.Contains(notes[0], "prices, "+oldRun+"about and ") {
+		t.Errorf("%q", notes)
+	}
+}
+
+// While the older Marshal has the folder open its work is only told of. The first start
+// after it tells and offers all.
+func TestOlderStillOpen(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	e := Earlier{Mode: "auto", Held: true, Auto: []EarlierRun{{ID: "RUN-17", Branches: b.autoRun()}},
+		Tasks: []EarlierTask{{ID: "p/later", Title: "Later"}}}
+	b.older("marshal/RUN-18/hours", "trunk", "hours.txt")
+	for start, want := range []int{3, 2} { // the mode is told once
+		a := b.next().TakeEarlier(ctx, e)
+		if a.Mode != "manual" || len(a.Notes) != want || len(a.Work) != 0 || a.WorkText != "" ||
+			!strings.Contains(a.Notes[want-2], "left alone here, because the older Marshal still has this folder open") || !strings.Contains(a.Notes[want-1], "hours.txt") {
+			t.Errorf("start %d: %+v", start, a)
+		}
+	}
+	if tasks, _ := b.Tasks(); len(tasks) != 0 {
+		t.Errorf("taken over while it is open: %+v", tasks)
+	}
+	e.Held = false
+	a := b.next().TakeEarlier(ctx, e)
+	if len(a.Notes) != 2 || !strings.Contains(a.Notes[0], "not continued here") || len(a.Work) != 2 || a.Work[0].Auto == a.Work[1].Auto || strings.Contains(a.WorkText, "about") {
+		t.Errorf("%+v", a)
+	}
+	if a = b.next().TakeEarlier(ctx, e); len(a.Notes)+len(a.Work)+len(a.WorkText) != 0 {
+		t.Errorf("told again: %+v", a)
+	}
+}
+
+// Work that waits for a merge is named once and is one click away.
+func TestOlderWorkWaits(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	b.older("marshal/RUN-1/merged", "trunk", "merged.txt")
+	b.git("merge", "-q", "--no-ff", "--no-edit", "marshal/RUN-1/merged")
+	b.older("marshal/RUN-2/hours", "trunk", "hours.txt")
+	b.older("mine/own", "trunk", "own.txt")
+	refs := b.git("for-each-ref")
+	a := b.next().TakeEarlier(ctx, Earlier{Mode: "manual"})
+	if len(a.Notes) != 0 || len(a.Work) != 1 || a.Work[0] != (EarlierWork{Branch: "marshal/RUN-2/hours", Title: "hours: Make hours.txt"}) || !strings.Contains(a.WorkText, "“hours: Make hours.txt”") {
+		t.Fatalf("%+v", a)
+	}
+	one, err := b.LookAtEarlier(ctx, a.Work[0].Branch)
+	again, err2 := b.next().LookAtEarlier(ctx, a.Work[0].Branch)
+	if err != nil || err2 != nil || one.ID != again.ID || one.State != RunFinished || one.Added != 1 {
+		t.Errorf("%+v %v, %+v %v", one, err, again, err2)
+	}
+	if b.git("for-each-ref") != refs {
+		t.Error("a branch was changed")
+	}
+	if _, err := b.Accept(ctx, one.ID); err != nil || read(b.repo, "hours.txt") != "hours.txt\n" {
+		t.Errorf("%v", err)
+	}
+	if _, notes := b.next().FromEarlier("manual", nil); len(notes) != 0 {
+		t.Errorf("%q", notes)
+	}
+}
+
+// Tasks that nobody has built are in the list once; one that the user drops stays away.
+func TestOlderTasks(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	mine, _ := b.AddTask(Task{Title: "Mine"})
+	e := Earlier{Tasks: []EarlierTask{{ID: "p/b", Title: "Second", After: []string{"p/a", "p/gone"}, Files: []string{"b/"}}, {ID: "p/a", Do: "First\nof all", After: []string{"p/b"}}}}
+	if a := b.next().TakeEarlier(ctx, e); len(a.Notes) != 1 || !strings.HasPrefix(a.Notes[0], "2 tasks") {
+		t.Errorf("%+v", a)
+	}
+	list, err := b.TaskList()
+	if err != nil || len(list) != 3 || list[0].Task != mine || list[2].Task.Title != "First of all" || !slices.Equal(list[1].After, []string{list[2].Task.ID}) || len(list[2].After) != 0 || !slices.Equal(list[1].Files, []string{"b/"}) {
+		t.Fatalf("%+v %v", list, err)
+	}
+	b.DropTask(list[2].Task.ID)
+	if a := b.next().TakeEarlier(ctx, e); len(a.Notes) != 0 {
+		t.Errorf("%+v", a)
+	}
+	if tasks, _ := b.Tasks(); len(tasks) != 2 {
+		t.Errorf("%+v", tasks)
+	}
+}
+
+// The work folders of an older Marshal are named, and nothing takes them away.
+func TestOlderFoldersStay(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	path := filepath.Join(b.repo, ".marshal", "worktrees", "TASK-RUN-2-hours")
+	b.older("marshal/RUN-2/hours", "trunk", "hours.txt")
+	b.git("worktree", "add", "-q", path, "marshal/RUN-2/hours")
+	os.MkdirAll(filepath.Join(b.repo, ".marshal", "branches", "other"), 0o700)
+	all, err := b.Leftovers(ctx)
+	if err != nil || len(all) != 1 || all[0].Size == 0 || all[0].Folder || all[0].Branch != "" || !strings.HasPrefix(all[0].Title, "A work folder of the older Marshal") {
+		t.Fatalf("%+v %v", all, err)
+	}
+	done, err := b.RemoveLeftovers(ctx, []string{all[0].ID}, true, true)
+	if err != nil || done.Folders+done.Branches != 0 || len(done.Kept) != 1 || read(path, "hours.txt") == "" {
+		t.Errorf("%+v %v", done, err)
+	}
+}
