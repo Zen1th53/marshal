@@ -88,7 +88,7 @@ func (w *window) openRun(id string, back func()) {
 			}
 			return nil, err
 		}
-		return func() { run = &all[i] }, err
+		return func() { run, with.from = &all[i], all[i] }, err
 	}
 	list := func() { w.load(p, "", read) }
 	decide := func(do func(context.Context, string) (Delivery, error), say func(Delivery) string) func() {

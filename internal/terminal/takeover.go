@@ -19,7 +19,9 @@ func (w *window) openReopen(r Run, back func()) {
 			w.notice = "Write first what you have to say to it."
 			return
 		}
-		w.beginJob(job{what: "build", id: r.ID, title: "Build: " + r.name(), ran: r, open: true}, said, nil,
+		j := job{what: "build", id: r.ID, title: "Build: " + r.name(), open: true}
+		j.worker(r)
+		w.beginJob(j, said, nil,
 			func(ctx context.Context) <-chan Event { return w.needs.Work.Reopen(ctx, r.ID, said) })
 	}
 	w.openSheet(&sheet{title: "Go on in its own session", wide: true, back: back, field: text, label: "What do you say to the worker?", enter: start,
