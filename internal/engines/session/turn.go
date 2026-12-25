@@ -91,9 +91,7 @@ type turn struct {
 	refused  bool     // the engine got a no, and has said nothing since
 	noes     []string // what was refused since the engine got its last message
 	waits    bool     // the user will answer in the next message
-	left     bool     // something among noes was not done
 	strayed  string   // it did what a session that only advises must not do; see advice.go
-	words    bool     // noes has words of the user that the engine has to get in any case
 	over     bool
 	thinking bool
 	message  string // the engine's ID of the message whose text comes
@@ -174,12 +172,9 @@ func (s *Session) goOn(t *turn) bool {
 	}
 	s.settle(t, Broken)
 	text := "This message is from Marshal, not typed by the user.\n" + strings.Join(t.noes, "\n") +
-		"\nGo on with the task."
-	if t.left {
-		text = strings.TrimSuffix(text, "the task.") + "the rest of the task without it for now. " +
-			"When nothing is left to do, say in one sentence what was not done, and ask the user what to do instead."
-	}
-	t.noes, t.left, t.refused, t.words, t.apart = nil, false, false, false, true
+		"\nGo on with the rest of the task without it for now. " +
+		"When nothing is left to do, say in one sentence what was not done, and ask the user what to do instead."
+	t.noes, t.refused, t.apart = nil, false, true
 	s.deliver(t, []any{map[string]any{"type": "text", "text": text}})
 	return true
 }
@@ -279,7 +274,7 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 	_ = json.Unmarshal(raw, &reply)
 	t.in += max(0, reply.Usage.In) + max(0, reply.Usage.Read) + max(0, reply.Usage.Write)
 	t.out += max(0, reply.Usage.Out)
-	refused := reply.Reason == "cancelled" && (len(t.noes) > 0 || t.waits) || reply.Reason == "end_turn" && (t.refused || t.words)
+	refused := reply.Reason == "cancelled" && (len(t.noes) > 0 || t.waits) || reply.Reason == "end_turn" && t.refused
 	switch {
 	case t.stopped:
 		fail(stoppedText)

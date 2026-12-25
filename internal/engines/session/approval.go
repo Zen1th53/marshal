@@ -68,23 +68,17 @@ func (s *Session) asksForPlan(t *turn) bool {
 	return true
 }
 
-// approved goes on after the answer to asksForPlan. A no without words ends the answer:
-// what is to be different comes in the user's next message.
-func (s *Session) approved(t *turn, no bool, words string) {
+// approved goes on after the answer to asksForPlan. A no ends the answer: what is to be
+// different comes in the user's next message.
+func (s *Session) approved(t *turn, no bool) {
 	t.idle = false
-	if no && words == "" {
+	if no {
 		s.end(t, Event{Kind: Finished})
 		return
 	}
-	text := "The user has read your plan and approves it. Carry it out now."
-	if no {
-		text = "The user has read your plan and wants it changed before anything is done. Change the plan and ask for a yes to it again."
-	}
-	if words != "" {
-		text += "\nThe user says about it: " + words
-	}
 	t.apart = true
-	s.deliver(t, []any{map[string]any{"type": "text", "text": "This message is from Marshal, not typed by the user.\n" + text}})
+	s.deliver(t, []any{map[string]any{"type": "text", "text": "This message is from Marshal, not typed by the user.\n" +
+		"The user has read your plan and approves it. Carry it out now."}})
 }
 
 // sentences puts the words that follow a plan on the stream, each sentence as soon as it is

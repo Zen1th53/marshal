@@ -300,7 +300,7 @@ type Question struct {
 	// headings and lists; otherwise it is empty. Text has the whole plan too, as plain
 	// lines under its first line, so a window shows one of the two.
 	// Antigravity's stands in a file of its own and is asked about by Marshal, at the end of
-	// the reply: after a yes the same reply goes on, and after a no without words it ends.
+	// the reply: after a yes the same reply goes on, and after a no it ends.
 	Plan    string
 	Choices []Choice
 }

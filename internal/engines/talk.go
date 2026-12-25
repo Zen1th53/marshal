@@ -439,18 +439,11 @@ func event(e session.Event, who key) Event {
 // Answer gives the engine the user's choice. question and choice are the IDs of
 // an event KindQuestion.
 func (h *Head) Answer(s Session, question, choice string) *Failure {
-	return h.AnswerWith(s, question, choice, "")
-}
-
-// AnswerWith is Answer with words of the user, such as why it is a no or what to do
-// instead. The engine gets them at the latest when it would end its reply, and goes
-// on. words can be empty.
-func (h *Head) AnswerWith(s Session, question, choice, words string) *Failure {
 	one := h.find(s)
 	if one == nil {
 		return &Failure{Text: notOpen}
 	}
-	if err := one.talk.Answer(question, choice, words); err != nil {
+	if err := one.talk.Answer(question, choice); err != nil {
 		return failure(err, one.who)
 	}
 	return nil
