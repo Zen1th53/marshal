@@ -222,7 +222,7 @@ func (h *Head) keepSteps(j *job) {
 		case ActivityStep:
 			a := e.Activity
 			all = append(all, steps.Step{Kind: string(ActivityStep), ID: a.ID, Text: a.Title, State: string(a.State),
-				Took: a.Took, Output: a.Output, Cut: a.Cut, Why: a.Why, Helper: a.Helper, Of: a.Of})
+				Took: a.Took, Output: a.Output, Cut: a.Cut, Change: a.Change, Why: a.Why, Helper: a.Helper, Of: a.Of})
 		case ToDo, Helpers:
 			one := steps.Step{Kind: string(e.Kind), ID: "marshal-" + string(e.Kind)}
 			for _, s := range e.Steps {
@@ -249,7 +249,7 @@ func (h *Head) keepSteps(j *job) {
 // Marshal. It is shortened: the pieces of a text are one, questions are activities
 // that nobody can answer any more, and of a very long run the start is left out. Of
 // what the commands printed only the end is kept, and of long runs only that of the
-// last ones; Activity.Cut says so.
+// last ones; Activity.Cut says so. Of what was changed the beginning is kept.
 func (h *Head) Steps(run string) ([]Event, error) {
 	if j := h.job(run); j != nil && j.what == "build" {
 		h.keepSteps(j)
@@ -273,7 +273,7 @@ func (h *Head) Steps(run string) ([]Event, error) {
 			e = Event{Kind: ActivityStep, Job: run, Activity: Activity{ID: "marshal-cut", Title: "The steps before this were left out", State: ActivityDone}}
 		case string(ActivityStep):
 			e = Event{Kind: ActivityStep, Job: run, Activity: Activity{ID: s.ID, Title: s.Text, State: ActivityState(s.State),
-				Took: s.Took, Output: s.Output, Cut: s.Cut, Why: s.Why, Helper: s.Helper, Of: s.Of}}
+				Took: s.Took, Output: s.Output, Cut: s.Cut, Change: s.Change, Why: s.Why, Helper: s.Helper, Of: s.Of}}
 		case string(ToDo), string(Helpers):
 			for _, line := range s.List {
 				e.Steps = append(e.Steps, Step{Title: line.Text, State: ActivityState(line.State)})

@@ -155,3 +155,48 @@ func TestOrdersAboutNamedWork(t *testing.T) {
 	has("work_stop", named(long), "It is being stopped")
 	until(t, "the end", func() bool { return w.run(long).State != Running })
 }
+
+// A worker's step shows what it changed, also after a restart, and very long changes do not
+// pile up.
+func TestStepShowsItsChange(t *testing.T) {
+	b := newBench(t)
+	const short = "a.txt\n- one\n+ two"
+	long := "b.txt\n" + strings.Repeat("+ a line of a long file\n", 20_000)
+	b.says(func(string, EngineChoice) []Event {
+		all := []Event{}
+		for i := range 80 {
+			all = append(all, Event{Kind: ActivityStep, Activity: Activity{ID: fmt.Sprint("long", i), Title: "Edit b.txt", State: ActivityDone, Change: long}})
+		}
+		return append(all, Event{Kind: ActivityStep, Activity: Activity{ID: "short", Title: "Edit a.txt", State: ActivityDone, Change: short}}, Event{Kind: Finished})
+	})
+	id := b.build("Change").ID
+	look := func(events []Event, most int) {
+		t.Helper()
+		size, last, whole := 0, "", 0
+		for _, e := range events {
+			size += len(e.Activity.Change)
+			switch c := e.Activity.Change; {
+			case e.Activity.ID == "short":
+				last = c
+			case strings.HasPrefix(c, "b.txt\n+ a line of a long file\n") && strings.HasSuffix(c, "because it is long.)"):
+				whole++
+			case strings.HasPrefix(e.Activity.ID, "long") && !strings.Contains(c, "is left out"):
+				t.Errorf("a change is gone and nothing says so: %q", oneLine(c, 80))
+			}
+		}
+		if last != short || whole == 0 || size > most {
+			t.Errorf("%q, %d long ones, %d bytes in all", last, whole, size)
+		}
+	}
+	events, _ := b.Watch(context.Background(), id)
+	var all []Event
+	for e := range events {
+		all = append(all, e)
+	}
+	look(all, 5<<20)
+	kept, err := b.next().Steps(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look(kept, 150<<10)
+}

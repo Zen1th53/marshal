@@ -292,6 +292,10 @@ type Activity struct {
 	Output string
 	Cut    bool
 	Why    string // why it failed, in one sentence; empty when not told
+	// Change is what an ended one changed in files, or empty: lines that begin with "- ", "+ "
+	// or two spaces, with the path of the file over each change. A line in brackets at its
+	// end, or in its place, says that something was left out.
+	Change string
 	// Helper marks a helper that the engine gave work to. Of is the ID of the helper
 	// that does this, or empty when the engine does it itself or does not tell.
 	Helper bool

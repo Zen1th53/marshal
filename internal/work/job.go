@@ -44,7 +44,7 @@ type job struct {
 	heard   time.Time     // the last sign of life
 	silent  bool
 	helpers []Activity // those that the engine gave work to
-	printed int        // how much Output its events have, in bytes
+	printed int        // how much Output and Change its events have, in bytes
 
 	mode   Mode           // the permission mode that its session was in last
 	over   string         // why Marshal itself ended it
@@ -189,6 +189,10 @@ func (j *job) add(e Event, last bool) {
 		e.Activity.Cut = e.Activity.Cut || cut
 		j.printed += len(e.Activity.Output)
 	}
+	if e.Kind == ActivityStep && e.Activity.Change != "" {
+		e.Activity.Change = steps.Shortened(e.Activity.Change, mostOutput)
+		j.printed += len(e.Activity.Change)
+	}
 	j.events = append(j.events, e)
 	if j.printed > mostPrinted {
 		j.events, j.printed = thinned(j.events, mostPrinted/2)
@@ -201,28 +205,31 @@ func (j *job) add(e Event, last bool) {
 	j.grown = make(chan struct{})
 }
 
-// What the events of one job keep at most of what its commands printed, in bytes:
-// of one command, and of all. They stay as long as this Marshal runs.
+// What the events of one job keep at most of what its commands printed and of what was
+// changed, in bytes: of one step, and of all. They stay as long as this Marshal runs.
 const (
 	mostOutput  = 64 << 10
 	mostPrinted = 4 << 20
 )
 
-// thinned leaves out the output of the oldest commands, until the rest is at most
+// thinned leaves out what the oldest steps printed and changed, until the rest is at most
 // most bytes. The list is a new one, because a reader may be at the old one.
 func thinned(events []Event, most int) (all []Event, left int) {
 	all = slices.Clone(events)
 	full := false
 	for i := len(all) - 1; i >= 0; i-- {
 		a := &all[i].Activity
-		if a.Output == "" {
+		if a.Output == "" && (a.Change == "" || a.Change == steps.NoChange) {
 			continue
 		}
-		if full = full || left+len(a.Output) > most; full {
-			a.Output, a.Cut = "", true
+		if full = full || left+len(a.Output)+len(a.Change) > most; full {
+			a.Cut = a.Cut || a.Output != ""
+			if a.Output = ""; a.Change != "" {
+				a.Change = steps.NoChange
+			}
 			continue
 		}
-		left += len(a.Output)
+		left += len(a.Output) + len(a.Change)
 	}
 	return all, left
 }
