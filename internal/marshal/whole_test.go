@@ -107,6 +107,16 @@ func TestStartModeIsForAll(t *testing.T) {
 	if o := next(t, engine.opened); o.Mode != "edits" || o.Engine != "claude" {
 		t.Fatalf("not a plan's engine in the mode of the settings: %+v", o)
 	}
+	// The one chosen with an order counts before it, from either window.
+	for range r.needsOfTerminal(nil).Work.Plan(t.Context(), "Make a button", nil, terminal.Choice{EngineID: "claude", Permission: "asks"}) {
+	}
+	if o := next(t, engine.opened); o.Mode != "asks" {
+		t.Fatalf("not the mode of the order in the terminal: %+v", o)
+	}
+	p.do("work", "plan", map[string]any{"text": "Make a button", "engine": "claude", "mode": "asks"})
+	if o := next(t, engine.opened); o.Mode != "asks" {
+		t.Fatalf("not the mode of the order on the page: %+v", o)
+	}
 	p.do("map", "create", map[string]any{"words": "Three parts"})
 	if o := next(t, engine.opened); o.Mode != "edits" || o.Folder != r.opened.Folder {
 		t.Fatalf("not the map's engine in the mode of the settings: %+v", o)

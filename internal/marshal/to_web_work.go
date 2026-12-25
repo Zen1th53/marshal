@@ -22,7 +22,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		Prepare: r.work.Prepare,
 		Plan: func(ctx context.Context, text string, files []web.WorkFile, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromWebWith(with),
+			return relay(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode),
 				Files: convert(files, fromWebWorkFile)}), toWebWorkEvent)
 		},
 		Tasks: func() ([]web.Task, error) {
@@ -35,10 +35,10 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return convert(all, toWebTask), err
 		},
 		Build: func(ctx context.Context, t web.Task, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.build(ctx, work.BuildOrder{Task: fromWebTask(t), Engine: fromWebWith(with)}), toWebWorkEvent)
+			return relay(r.build(ctx, work.BuildOrder{Task: fromWebTask(t), Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
 		},
 		Review: func(ctx context.Context, run string, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromWebWith(with)}), toWebWorkEvent)
+			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
 		},
 		Runs: func() ([]web.Run, error) {
 			all, err := r.work.Runs()
@@ -75,14 +75,14 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return web.Delivery(d), err
 		},
 		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Solve: r.conflicts(run)}), toWebWorkEvent)
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode), Solve: r.conflicts(run)}), toWebWorkEvent)
 		},
 		GoOnAfter: func(ctx context.Context, run, note string, with web.WorkWith, at time.Time) <-chan web.WorkEvent {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Solve: r.conflicts(run), NotBefore: at}), toWebWorkEvent)
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode), Solve: r.conflicts(run), NotBefore: at}), toWebWorkEvent)
 		},
 		TellJob: func(job, text string) error { return r.work.Say(job, text, true) }, // the windows say that the worker has it
 		ChangePlan: func(ctx context.Context, comment string, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.replan(ctx, work.PlanOrder{Text: comment, Engine: fromWebWith(with)}), toWebWorkEvent)
+			return relay(r.replan(ctx, work.PlanOrder{Text: comment, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
 		},
 		RemoveTask: r.work.DropTask,
 		Arrange:    r.work.Arrange,
@@ -101,7 +101,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return toWebDiff(d), err
 		},
 		ReviewOwn: func(ctx context.Context, id string, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.reviewOwn(ctx, id, fromWebWith(with)), toWebWorkEvent)
+			return relay(r.reviewOwn(ctx, id, fromWebWith(with), r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)), toWebWorkEvent)
 		},
 		OwnReviews: func() ([]web.OwnReview, error) {
 			all, err := r.work.ReviewsOfChanges()
@@ -169,10 +169,10 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		SaveNotes:  r.work.SaveNotes,
 		ForgetGoal: r.work.ForgetGoal,
 		Design: func(ctx context.Context, text string, files []web.WorkFile, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.design(ctx, work.PlanOrder{Text: text, Engine: fromWebWith(with), Files: convert(files, fromWebWorkFile)}), toWebWorkEvent)
+			return relay(r.design(ctx, work.PlanOrder{Text: text, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode), Files: convert(files, fromWebWorkFile)}), toWebWorkEvent)
 		},
 		ReviewPlan: func(ctx context.Context, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.reviewPlan(ctx, fromWebWith(with)), toWebWorkEvent)
+			return relay(r.reviewPlan(ctx, fromWebWith(with), r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)), toWebWorkEvent)
 		},
 		Leftovers: func(ctx context.Context) ([]web.Leftover, error) {
 			all, err := r.work.Leftovers(ctx)

@@ -21,7 +21,7 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Prepare: r.work.Prepare,
 		Plan: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c),
+			return r.ofTerminal(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission),
 				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
 		},
 		Tasks: func() ([]terminal.Task, error) {
@@ -36,10 +36,10 @@ func (r *root) workOfTerminal() terminal.Work {
 			return convert(all, toTerminalTask), err
 		},
 		Build: func(ctx context.Context, t terminal.Task, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.build(ctx, work.BuildOrder{Task: work.Task(t), Engine: fromTerminalChoice(c)}))
+			return r.ofTerminal(r.build(ctx, work.BuildOrder{Task: work.Task(t), Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Review: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c)}))
+			return r.ofTerminal(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Runs: func() ([]terminal.Run, error) {
 			all, err := r.work.Runs()
@@ -77,16 +77,16 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		// What a reviewer found stands in the words already.
 		Return: func(ctx context.Context, run, words string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Note: words, Engine: fromTerminalChoice(c)}))
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Note: words, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		GoOn: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Engine: fromTerminalChoice(c)}))
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		GoOnAt: func(ctx context.Context, run string, at time.Time) <-chan terminal.Event {
 			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, NotBefore: at}))
 		},
 		Mend: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c)}))
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Tell:      func(_ context.Context, run, words string) error { return r.work.Say(run, words, true) },
 		Pause:     r.work.Pause,
@@ -98,7 +98,7 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		LetFinish: func(run string) error { return r.work.Talk(run, false) },
 		Replan: func(ctx context.Context, words string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.replan(ctx, work.PlanOrder{Text: words, Engine: fromTerminalChoice(c)}))
+			return r.ofTerminal(r.replan(ctx, work.PlanOrder{Text: words, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		RemoveTask: r.work.DropTask,
 		Arranged: func() ([]terminal.Arrangement, error) {
@@ -123,7 +123,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			return toTerminalDiff(d), err
 		},
 		ReviewChanges: func(ctx context.Context, id string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.reviewOwn(ctx, id, fromTerminalChoice(c)))
+			return r.ofTerminal(r.reviewOwn(ctx, id, fromTerminalChoice(c), r.modeOfOrder(c.EngineID, c.Permission)))
 		},
 		OwnReviews: func() ([]terminal.OwnReview, error) {
 			all, err := r.work.ReviewsOfChanges()
@@ -157,11 +157,11 @@ func (r *root) workOfTerminal() terminal.Work {
 		SaveNotes:  r.work.SaveNotes,
 		ForgetGoal: r.work.ForgetGoal,
 		Design: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.design(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c),
+			return r.ofTerminal(r.design(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission),
 				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
 		},
 		ReviewPlan: func(ctx context.Context, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.reviewPlan(ctx, fromTerminalChoice(c)))
+			return r.ofTerminal(r.reviewPlan(ctx, fromTerminalChoice(c), r.modeOfOrder(c.EngineID, c.Permission)))
 		},
 		Leftovers: func(ctx context.Context) ([]terminal.Leftover, error) {
 			all, err := r.work.Leftovers(ctx)

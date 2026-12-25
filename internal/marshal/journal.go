@@ -88,8 +88,8 @@ func (r *root) design(ctx context.Context, o work.PlanOrder) <-chan work.Event {
 	return noted(r, "plan", "Design", "Design", r.work.Design(ctx, o), endOfWork)
 }
 
-func (r *root) reviewPlan(ctx context.Context, c work.EngineChoice) <-chan work.Event {
-	return noted(r, "review", "Review of the plan", "Review of the plan", r.work.ReviewPlan(ctx, c), endOfWork)
+func (r *root) reviewPlan(ctx context.Context, c work.EngineChoice, mode work.Mode) <-chan work.Event {
+	return noted(r, "review", "Review of the plan", "Review of the plan", r.work.ReviewPlan(ctx, c, mode), endOfWork)
 }
 
 // noteOrdered notes what the chat ordered. What a click began is noted where the click

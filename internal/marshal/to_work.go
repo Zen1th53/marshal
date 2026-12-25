@@ -125,6 +125,14 @@ func (r *root) conversationForWork(id string) (work.Conversation, bool) {
 		EngineName: t.engineTitle, ModelName: t.modelTitle}, true
 }
 
+// modeOfOrder is the mode that a window sent with an order, by its ID; empty when it sent none.
+func (r *root) modeOfOrder(engine, id string) work.Mode {
+	if id == "" {
+		return work.Mode{}
+	}
+	return modeForWork(r.modesOf(engine).List, id)
+}
+
 func modeForWork(all []engines.Mode, id string) work.Mode {
 	for _, m := range all {
 		if m.ID == id {
@@ -182,7 +190,7 @@ func (r *root) ownSources(ctx context.Context, conversation string) ([]work.Sour
 
 func ownID(s work.Source) string { return s.Kind + "/" + s.Key }
 
-func (r *root) reviewOwn(ctx context.Context, id string, c work.EngineChoice) <-chan work.Event {
+func (r *root) reviewOwn(ctx context.Context, id string, c work.EngineChoice, mode work.Mode) <-chan work.Event {
 	s, err := r.ownChanges(ctx, id)
 	if err != nil {
 		out := make(chan work.Event, 1)
@@ -190,7 +198,7 @@ func (r *root) reviewOwn(ctx context.Context, id string, c work.EngineChoice) <-
 		close(out)
 		return out
 	}
-	return noted(r, "review", "Review", "Review of “"+s.Title+"”", r.work.ReviewChanges(ctx, s, "", c), endOfWork)
+	return noted(r, "review", "Review", "Review of “"+s.Title+"”", r.work.ReviewChanges(ctx, s, "", c, mode), endOfWork)
 }
 
 func toWorkRecord(p project.Record) work.Record {
