@@ -34,7 +34,8 @@ type Waiting struct {
 	// it is after Stop, after a reply that failed and after a restart.
 	Held bool
 
-	Who Seat // as in Message
+	AboutName string // as in Message
+	Who       Seat   // as in Message
 }
 
 // written is what is kept of a waiting message.
@@ -117,7 +118,7 @@ func (h *Head) Waiting(conversation string) ([]Waiting, error) {
 	items, err := h.line.List(conversation)
 	return convert(items, func(i waiting.Item) Waiting {
 		w := read(i.Body)
-		return Waiting{ID: i.ID, Held: i.Held, Text: w.Text, Files: w.Files, Who: w.Who}
+		return Waiting{ID: i.ID, Held: i.Held, Text: w.Text, Files: w.Files, AboutName: w.AboutName, Who: w.Who}
 	}), err
 }
 

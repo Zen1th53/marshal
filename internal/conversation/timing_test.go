@@ -159,14 +159,14 @@ func TestPreparedEngineAnswersAtOnce(t *testing.T) {
 // Marshal can close while the engine is being prepared, and a session nobody took is closed.
 func TestPreparedEngineIsLeftBehindByNobody(t *testing.T) {
 	t.Parallel() // they mostly sleep
-	h, e := slow()
+	h, _ := slow()
 	h.Prepare(Message{})
 	began := time.Now()
 	h.Close()
 	if took := time.Since(began); took > soon {
 		t.Errorf("closing waited %v for the opening", took)
 	}
-	h, e = slow()
+	h, e := slow()
 	h.Prepare(Message{})
 	time.Sleep(openingTakes + 100*time.Millisecond)
 	if h.Close(); e.closed != 1 {
