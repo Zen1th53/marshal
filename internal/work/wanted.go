@@ -8,10 +8,11 @@ type Wanted string
 const (
 	WantsWord  Wanted = "word"  // it is built: to be accepted, sent back or declined
 	WantsLimit Wanted = "limit" // its worker met a limit, and nobody has gone on with it yet
+	WantsCut   Wanted = "cut"   // the end of Marshal cut it off, and nobody has gone on with it yet
 )
 
-// wanted is the one rule for what waits for the user among the runs. k.Newer has to be
-// filled in.
+// wanted is the one rule for what waits for the user among the runs. Newer has to be
+// filled in for all of them.
 func wanted(all []kept, k kept) Wanted {
 	switch {
 	case k.Newer != "":
@@ -19,6 +20,13 @@ func wanted(all []kept, k kept) Wanted {
 		return WantsWord
 	case k.State == RunFailed && k.Limit != nil && !slices.ContainsFunc(all, k.takenUp):
 		return WantsLimit
+	case k.State == RunStopped && k.Closed && !slices.ContainsFunc(all, k.takenUp):
+		// One that never began to go on with earlier work is told of there, when that waits.
+		from := slices.IndexFunc(all, func(a kept) bool { return a.ID == k.From })
+		if k.Branch == "" && from >= 0 && wanted(all, all[from]) != "" {
+			return ""
+		}
+		return WantsCut
 	}
 	return ""
 }

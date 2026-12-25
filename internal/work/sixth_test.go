@@ -99,7 +99,7 @@ func TestOneWorkIsThereOnce(t *testing.T) {
 		t.Errorf("%s", b.lastVersions())
 	}
 	b.Decline(ctx, third.ID)
-	if b.lastVersions() != third.ID+" "+second.ID || b.run(first.ID).Newer != second.ID {
+	if one := b.run(second.ID); b.lastVersions() != third.ID || one.State != RunDeclined || one.Wants != "" || b.run(first.ID).Wants != "" {
 		t.Errorf("after the decline %s", b.lastVersions())
 	}
 	if _, err := b.Accept(ctx, second.ID); err != nil {

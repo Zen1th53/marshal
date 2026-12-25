@@ -97,9 +97,7 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		last := do(inner, j)
 		if last.Stopped {
 			last.Text = cmp.Or(last.Text, j.why())
-			j.mu.Lock()
-			last.Closed = j.closed
-			j.mu.Unlock()
+			last.Closed = j.cutOff()
 		}
 		how := "finished"
 		switch {
@@ -148,6 +146,13 @@ func (j *job) why() string {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.over
+}
+
+// cutOff reports whether that was the end of Marshal.
+func (j *job) cutOff() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.closed
 }
 
 func (j *job) does(with EngineChoice) {

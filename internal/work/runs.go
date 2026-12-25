@@ -45,9 +45,9 @@ type kept struct {
 	Met, Since string
 }
 
-// Runs returns every run, the newest first. A run whose Marshal was cut off is
-// ended here: what its worker made is put into its branch.
-func (h *Head) Runs() ([]Run, error) {
+// everyRun reads the runs as they are kept, with Newer. A run whose Marshal was cut off
+// is ended here: what its worker made is put into its branch.
+func (h *Head) everyRun() ([]kept, error) {
 	records, err := h.needs.Store.List(runKind)
 	if err != nil {
 		return nil, errors.New("The list of runs could not be read.")
@@ -66,10 +66,28 @@ func (h *Head) Runs() ([]Run, error) {
 		}
 		all = append(all, k)
 	}
-	runs, later := []Run{}, newer(all)
+	later := newer(all)
+	for i := range all {
+		all[i].Newer = later[all[i].ID]
+	}
+	return all, nil
+}
+
+// Runs returns every run, the newest first.
+func (h *Head) Runs() ([]Run, error) {
+	all, err := h.everyRun()
+	if err != nil {
+		return nil, err
+	}
+	for i := range all {
+		if l := all[i].Limit; l != nil && !l.Until.IsZero() && l.Until.Before(time.Now()) {
+			all[i].Why = limitOver // its own sentence names an hour that is past
+		}
+	}
+	runs := []Run{}
 	for _, k := range all {
 		h.live(&k.Run)
-		k.Ordered, k.Newer = k.Choice, later[k.ID]
+		k.Ordered = k.Choice
 		if k.Newer == "" && (k.State == RunFinished || k.State == RunStopped || k.State == RunFailed) {
 			k.Why = strings.TrimSpace(k.Why + " " + droppedWords(k.Dropped, k.Into))
 			if k.State != RunFailed { // that has a reason of its own, mostly the same one
@@ -86,6 +104,8 @@ func (h *Head) Runs() ([]Run, error) {
 	sort.SliceStable(runs, func(a, b int) bool { return runs[a].Started.After(runs[b].Started) })
 	return runs, nil
 }
+
+const limitOver = "A usage limit was reached while this worker was at it. It should be free again by now."
 
 // triedWords says why the last worker that was to go on with a run did not come to its
 // end. It is empty when there was none, or when the user has stopped it.
@@ -270,7 +290,7 @@ func (h *Head) settle(k kept) (_ kept, settled bool) {
 		return now, false // it ended in between
 	}
 	k = now
-	k.State, k.Ended = RunStopped, time.Now()
+	k.State, k.Ended, k.Closed = RunStopped, time.Now(), true
 	k.Why = "Marshal was closed while this worker was running."
 	if k.Path != "" {
 		if k.Caches {

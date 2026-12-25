@@ -140,7 +140,7 @@ func stateWords(r Run) string {
 		}
 		return "finished, waits for the user's word"
 	case RunStopped:
-		if r.Empty {
+		if r.Empty || r.Branch == "" {
 			return "stopped before it changed anything"
 		}
 		return "stopped, its work is kept"

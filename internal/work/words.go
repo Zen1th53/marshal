@@ -240,6 +240,7 @@ type Event struct {
 	Limit    *Limit  // only with Failed; nil when no limit is the reason
 	Steps    []Step  // only with ToDo and Helpers; an empty list takes the one before away
 	Review   *Review // only with Finished of a review: what it found
+	Design   string  // only with Finished of a design: the whole of it, as Goal.Design
 	Closed   bool    // with Stopped: the user did not stop it, Marshal was closed
 }
 
@@ -453,6 +454,7 @@ type Run struct {
 	Took                time.Duration // the time the engine needed; 0 when not known
 	Files               int           // how many files it changed
 	Added, Removed      int           // lines
+	Closed              bool          // with RunStopped: the user did not stop it, Marshal was closed; false in a run of an earlier version
 	Through             bool          // the worker came to its end by itself; stays after a merge; false in a run of an earlier version
 	CutAt               int           // it was ended after so many minutes, the longest the user lets one work; else 0
 	Empty               bool          // it ended, also by a stop, and changed nothing, so there is nothing to merge
@@ -462,16 +464,21 @@ type Run struct {
 	// of the whole work, as its Diff. It counts only when Commit is there.
 	Base string
 
-	From     string   // the run it goes on from, or empty
-	Next     string   // the last run that goes on from this one, or empty
-	Note     string   // what the user wrote for it when it was sent back
-	Conflict []string // the files in which the last merge was refused; a ReworkOrder with Solve helps
+	From string // the run it goes on from, or empty
+	Next string // the last run that goes on from this one, or empty
+	Note string // what the user wrote for it when it was sent back
+	// Conflict are the files in which the last merge was refused, because the user's branch
+	// has other changes at the same places. A ReworkOrder with Solve helps. When it is
+	// empty no worker can repair a refused merge, so offer none.
+	Conflict []string
 	// Newer is the run that has this work in a later version, or empty. Then this one is
-	// history: it waits for no word of the user, and when it is accepted, it was merged
-	// as a part of that one. Next can name one that came to nothing.
+	// history: it waits for no word of the user and needs no buttons, and when it is
+	// accepted, it was merged as a part of that one. For work that was stopped, failed or
+	// was declined, Newer can itself have ended so: go on from that one. Next can name one
+	// that came to nothing.
 	Newer string
 	// Wants says for what this run waits for the user, or is empty. Count and list what
-	// waits by it alone, in every window. A run with WantsLimit goes on with a
+	// waits by it alone, in every window. A run with WantsLimit or WantsCut goes on with a
 	// ReworkOrder; Head.Decline puts it aside, and then it waits no longer.
 	Wants Wanted
 	// Dropped is what is in the user's branch and this work would take out of it, after a

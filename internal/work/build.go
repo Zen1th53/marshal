@@ -274,6 +274,9 @@ func (h *Head) endRun(k kept, last Event) Event {
 		k.State, k.Why, k.Button, k.Limit = RunFailed, last.Text, last.Button, last.Limit
 	case last.Stopped:
 		k.State = RunStopped
+		if j := h.job(k.ID); j != nil {
+			k.Closed = j.cutOff()
+		}
 	default:
 		k.State, k.Through = RunFinished, true
 	}
