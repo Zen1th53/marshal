@@ -305,7 +305,10 @@ func TestAReopenedConversationHasItsEngine(t *testing.T) {
 
 	// Nothing is left of one that is removed or left while it opens.
 	h.PrepareFor(Message{Conversation: ids[0]})
+	time.Sleep(p.opening / 2)
 	must(t, h.Delete(ids[0]))
+	p.ready()
+	p.is(t, 10)
 	h.PrepareFor(Message{Conversation: ids[1]})
 	time.Sleep(p.opening / 2)
 	began := time.Now()
