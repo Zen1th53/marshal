@@ -64,6 +64,7 @@ func (e *slowEngine) engine() Engine {
 			}()
 			return out
 		},
+		Cancel: func(Session) error { return nil },
 		Close: func(Session) {
 			time.Sleep(e.closing)
 			e.mu.Lock()
