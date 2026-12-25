@@ -51,7 +51,7 @@ func (b *bench) refused(run string) {
 	}
 }
 
-// One click puts them aside and merges; another one brings them in again.
+// One click puts them aside and merges. They can be taken in again like the work of a worker.
 func TestOwnChangesPutAside(t *testing.T) {
 	b, r := blocked(t)
 	ctx := context.Background()
@@ -76,8 +76,12 @@ func TestOwnChangesPutAside(t *testing.T) {
 	if b.git("show", all[0].Name+":a.txt") != "mine" || b.git("show", all[0].Name+":new.txt") != "mine" || b.git("ls-tree", "--name-only", all[0].Name, "gone.txt") != "" {
 		t.Error("the changes are not whole")
 	}
-	if back, err := b.Bring(ctx, all[0].Name); err != nil || back.Files != 3 {
+	back, err := b.Bring(ctx, all[0].Name)
+	if err != nil || back.Files != 3 {
 		t.Errorf("%+v %v", back, err)
+	}
+	if _, err := b.Accept(ctx, back.ID); err == nil || len(b.run(back.ID).Conflict) != 3 { // a worker can solve it
+		t.Errorf("%+v %v", b.run(back.ID), err)
 	}
 }
 

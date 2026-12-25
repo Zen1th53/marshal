@@ -55,7 +55,8 @@ type OwnWay string
 const (
 	OwnCommit OwnWay = "commit" // they become a commit of the user's branch
 	// OwnAside puts them on a branch of their own and takes them out of the folder. That
-	// branch is among Branches, so Bring takes them in again.
+	// branch is among Branches. After Bring it is accepted like the work of a worker, and as
+	// both changed the same files, that can be a conflict, which a worker can solve.
 	OwnAside OwnWay = "aside"
 )
 

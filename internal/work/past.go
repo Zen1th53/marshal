@@ -54,5 +54,5 @@ func goPast(ctx context.Context, w *deliver.InTheWay, own OwnWay, merge func() (
 		}
 		return "", "", err
 	}
-	return into, fmt.Sprintf("Your changes in %s are on the branch %s now. It is among the branches under Tasks, where one click takes it in again.", names, branch), nil
+	return into, fmt.Sprintf("Your changes in %s are on the branch %s now. You find it under Tasks on the page and under Functions in the terminal: take it in there and accept it like the work of a worker. Where both changed the same places, a worker can bring them together.", names, branch), nil
 }
