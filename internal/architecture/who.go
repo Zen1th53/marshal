@@ -3,37 +3,65 @@ package architecture
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 // asking sends a text to the engine that does one piece of work.
 type asking = func(ctx context.Context, text string) (<-chan Event, func(question, choice string) error)
 
-// Who tells who draws a map or reads a part when nobody is named, so that a window can
-// say it before the start. known is false when it cannot be told. To get exactly this
-// one, give it to CreateWith or ReadPartWith.
-func (p *Project) Who() (who Worker, known bool) {
-	if p.who == nil || p.converseWith == nil {
-		return Worker{}, false
-	}
-	who = p.who()
-	return who, who.Engine != ""
-}
-
 // worker settles once who does a piece of work, so that all its texts go to the same
 // one. ask is nil when no engine is connected.
-func (p *Project) worker(chosen Worker) (who Worker, ask asking, err error) {
+func (p *Project) worker(chosen Worker) (who Worker, ask asking) {
 	if p.converseWith == nil {
-		if chosen != (Worker{}) {
-			return Worker{}, nil, errors.New("no engine can be chosen for this work")
-		}
-		return Worker{}, p.converse, nil
+		return chosen, nil
 	}
-	if who = chosen; who == (Worker{}) {
-		who, _ = p.Who()
+	if who = chosen; who == (Worker{}) && p.who != nil {
+		who = p.who()
 	}
 	return who, func(ctx context.Context, text string) (<-chan Event, func(question, choice string) error) {
 		return p.converseWith(ctx, who, text)
-	}, nil
+	}
+}
+
+// reply sends a text and collects the whole answer; what is not text goes to the user.
+func (p *Project) reply(ctx context.Context, ask asking, text string, facts *Finished, pass func(Event)) (string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	events, answer := ask(ctx, text)
+	var questions []string
+	defer func() {
+		cancel()
+		p.dropQuestions(questions)
+		go func() { // the engine's side must not wait for a reader
+			for range events {
+			}
+		}()
+	}()
+	var b strings.Builder
+	for e := range events {
+		if ctx.Err() != nil {
+			continue // stopped; the reply is still read to its end
+		}
+		switch e.Kind {
+		case KindText:
+			b.WriteString(e.Text) // JSON; the user never sees it
+		case KindFinished:
+			facts.Engine, facts.Model = e.Finished.Engine, e.Finished.Model
+			facts.TokensIn, facts.TokensOut = facts.TokensIn+e.Finished.TokensIn, facts.TokensOut+e.Finished.TokensOut
+			return b.String(), nil
+		case KindFailed:
+			return "", errors.New(e.Text)
+		case KindQuestion:
+			e.Question = p.keepQuestion(ctx, e.Question, answer) // before the user can click
+			questions = append(questions, e.Question.ID)
+			pass(e)
+		default:
+			pass(e)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return "", errors.New("the engine stopped without an answer")
 }
 
 // named begins a sentence about who works.

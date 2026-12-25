@@ -27,7 +27,6 @@ import (
 // Project is one opened project. It is safe for several goroutines.
 type Project struct {
 	folder, keep string
-	converse     asking                                                                                    // or nil
 	converseWith func(context.Context, Worker, string) (<-chan Event, func(question, choice string) error) // or nil
 	who          func() Worker                                                                             // or nil
 	index        *lookup.Index
@@ -67,13 +66,8 @@ func (h *Head) Open(n Needs) (*Project, error) {
 
 // project puts a project together. of is where the map is; keep has the rest.
 func project(folder, keep, of string, n Needs) *Project {
-	p := &Project{folder: folder, keep: keep, converse: n.Converse, converseWith: n.ConverseWith, who: n.Who, book: revisions.In(filepath.Join(of, "map")),
-		compared: problems.In(keep), looked: inside.In(filepath.Join(of, "inside")), builders: builders.In(of)}
-	if p.converse == nil && n.Ask != nil {
-		p.converse = func(ctx context.Context, text string) (<-chan Event, func(string, string) error) {
-			return n.Ask(ctx, text), nil
-		}
-	}
+	p := &Project{folder: folder, keep: keep, converseWith: n.ConverseWith, who: n.Who, book: revisions.In(filepath.Join(of, "map")),
+		compared: problems.In(keep, replace), looked: inside.In(filepath.Join(of, "inside"), replace), builders: builders.In(of, replace)}
 	p.index = lookup.At(filepath.Join(keep, "index"), lookup.Needs{
 		Files: func(ctx context.Context) ([]lookup.File, error) {
 			t, err := files.Folder(ctx, folder)
@@ -90,6 +84,27 @@ func project(folder, keep, of string, n Needs) *Project {
 		Tools: p.mapTools(),
 	})
 	return p
+}
+
+// replace writes a file whole or not at all, in place of the one before.
+func replace(file string, data []byte) error {
+	folder := filepath.Dir(file)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(folder, "new-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), file)
 }
 
 // resolve follows the links of a path as far as it exists.
@@ -182,27 +197,27 @@ func answer(a lookup.Answer, err error) (Answer, error) {
 
 // Find returns where a name is defined; "Type.Method" works too.
 func (p *Project) Find(ctx context.Context, name string, page Page) (Answer, error) {
-	return answer(p.index.Find(ctx, name, lookup.Page(page)))
+	return answer(p.index.Find(ctx, name, lookup.Page{Offset: page.Offset}))
 }
 
 // Uses returns every line on which a name is used.
 func (p *Project) Uses(ctx context.Context, name string, page Page) (Answer, error) {
-	return answer(p.index.Uses(ctx, name, lookup.Page(page)))
+	return answer(p.index.Uses(ctx, name, lookup.Page{Offset: page.Offset}))
 }
 
 // Related returns the files to look at together with a file.
 func (p *Project) Related(ctx context.Context, file string, page Page) (Answer, error) {
-	return answer(p.index.Related(ctx, file, lookup.Page(page)))
+	return answer(p.index.Related(ctx, file, lookup.Page{Offset: page.Offset}))
 }
 
 // Search finds plain text in names, paths and lines.
 func (p *Project) Search(ctx context.Context, text string, page Page) (Answer, error) {
-	return answer(p.index.Search(ctx, text, lookup.Page(page)))
+	return answer(p.index.Search(ctx, text, lookup.Page{Offset: page.Offset}))
 }
 
 // Overview returns one place for each folder with code.
 func (p *Project) Overview(ctx context.Context, page Page) (Answer, error) {
-	return answer(p.index.Overview(ctx, lookup.Page(page)))
+	return answer(p.index.Overview(ctx, lookup.Page{Offset: page.Offset}))
 }
 
 // Lines returns exactly these lines; to = 0 means to the end. It needs no index.
@@ -250,11 +265,6 @@ func (p *Project) ToolsIn(program, folder string) (Launch, error) {
 		return Launch{}, err
 	}
 	return Launch{Name: "marshal-lookup", Command: program, Args: []string{toolsWord, folder, keep, p.keep}}, nil
-}
-
-// HandleTool answers one MCP message in this process; nil means no answer.
-func (p *Project) HandleTool(ctx context.Context, message []byte) []byte {
-	return p.index.Handle(ctx, message)
 }
 
 // ServeTools runs the lookup tools over stdio until in ends. args are all the

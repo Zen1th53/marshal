@@ -1,4 +1,4 @@
-// Speaks MCP: one request in, one answer out, over stdio or in the same process.
+// Speaks MCP over stdio: one request in, one answer out.
 //
 // Address: architecture/lookup/server
 package server

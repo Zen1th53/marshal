@@ -19,14 +19,11 @@ type Part struct {
 	Files          []string
 }
 
-// Answer is what an engine read in a part. State is that of the part's files. Engine
-// and Model are who read it, for the screen.
+// Answer is what an engine read in a part. State is that of the part's files.
 type Answer struct {
 	Part      string     `json:"part"`
 	State     string     `json:"state"`
 	Made      time.Time  `json:"made"`
-	Engine    string     `json:"engine,omitempty"`
-	Model     string     `json:"model,omitempty"`
 	Functions []Function `json:"functions"`
 	Flows     []Flow     `json:"flows"`
 }
@@ -166,10 +163,15 @@ func parse(p Part, reply string) (Answer, []string) {
 }
 
 // Book keeps the last answer for each part in a folder.
-type Book struct{ folder string }
+type Book struct {
+	folder string
+	write  func(file string, data []byte) error // whole or not at all
+}
 
 // In returns the book in a folder. It does not touch the disk.
-func In(folder string) *Book { return &Book{folder: folder} }
+func In(folder string, write func(file string, data []byte) error) *Book {
+	return &Book{folder: folder, write: write}
+}
 
 // A part's id has only small letters, digits and hyphens.
 func (b *Book) file(part string) string { return filepath.Join(b.folder, part+".json") }
@@ -195,20 +197,5 @@ func (b *Book) Keep(a Answer) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(b.folder, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(b.folder, "new-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), b.file(a.Part))
+	return b.write(b.file(a.Part), data)
 }

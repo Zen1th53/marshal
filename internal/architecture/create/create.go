@@ -3,35 +3,9 @@ package create
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
-	"time"
 )
-
-// The kinds of an event that an engine sends.
-const (
-	Text     = "text"
-	Finished = "finished"
-	Failed   = "failed"
-)
-
-// Event is one event of the engine's reply. Pass is the event as the father
-// gave it; what is not text is handed on to the user untouched.
-type Event struct {
-	Kind          string
-	Text          string // a piece of text, or why it failed
-	Engine, Model string
-	In, Out       int
-	Pass          any
-}
-
-// Facts are the facts of all engine replies together.
-type Facts struct {
-	Engine, Model string
-	In, Out       int
-	Took          time.Duration
-}
 
 // Map is a whole map.
 type Map struct {
@@ -59,12 +33,6 @@ type Area struct {
 	Parts    []string
 }
 
-// File is a file of the project.
-type File struct {
-	Path   string
-	Source bool
-}
-
 // Use is one use between two files.
 type Use struct {
 	From, Name string
@@ -73,7 +41,7 @@ type Use struct {
 
 // Order says what to draw.
 type Order struct {
-	Files  []File
+	Files  []string // the paths of the project's files
 	Uses   []Use
 	Before *Map   // the map to revise, or nil
 	Wish   string // the user's sentence, or ""
@@ -81,10 +49,9 @@ type Order struct {
 
 // Needs is what a draft gets from its father.
 type Needs struct {
-	Ask   func(ctx context.Context, text string) <-chan Event
-	Check func(Map) []string // everything that is wrong with a map
-	Tell  func(line string)  // a plain line for the user
-	Pass  func(event any)    // an engine's event for the user
+	Ask   func(ctx context.Context, text string) (string, error) // the whole reply of the engine
+	Check func(Map) []string                                     // everything that is wrong with a map
+	Tell  func(line string)                                      // a plain line for the user
 }
 
 // rounds is how often the engine may correct its answer.
@@ -92,26 +59,23 @@ const rounds = 3
 
 // Draft asks an engine to divide the project into parts, and makes the exact map
 // from its answer: every file and every line comes from the code.
-func Draft(ctx context.Context, o Order, n Needs) (Map, Facts, error) {
-	begun := time.Now()
-	var facts Facts
+func Draft(ctx context.Context, o Order, n Needs) (Map, error) {
 	question := write(o)
 	text := question
 	for round := 1; ; round++ {
-		answer, err := reply(ctx, n, text, &facts)
-		facts.Took = time.Since(begun)
+		answer, err := n.Ask(ctx, text)
 		if err != nil {
-			return Map{}, facts, err
+			return Map{}, err
 		}
 		m, wrong := build(o, answer)
 		if len(wrong) == 0 {
 			wrong = n.Check(m)
 		}
 		if len(wrong) == 0 {
-			return m, facts, nil
+			return m, nil
 		}
 		if round == rounds {
-			return Map{}, facts, fmt.Errorf("the engine could not divide the project exactly: %s", wrong[0])
+			return Map{}, fmt.Errorf("the engine could not divide the project exactly: %s", wrong[0])
 		}
 		n.Tell(fmt.Sprintf("The draft was not exact yet (%d things); the engine corrects it.", len(wrong)))
 		if len(wrong) > 60 {
@@ -119,30 +83,6 @@ func Draft(ctx context.Context, o Order, n Needs) (Map, Facts, error) {
 		}
 		text = question + "\n\nYour last answer was:\n" + answer + "\n\nIt is refused, because:\n- " + strings.Join(wrong, "\n- ") + "\n\nAnswer again with the whole corrected JSON object."
 	}
-}
-
-func reply(ctx context.Context, n Needs, text string, facts *Facts) (string, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var b strings.Builder
-	for e := range n.Ask(ctx, text) {
-		switch e.Kind {
-		case Text:
-			b.WriteString(e.Text) // JSON; the user never sees it
-		case Finished:
-			facts.Engine, facts.Model = e.Engine, e.Model
-			facts.In, facts.Out = facts.In+e.In, facts.Out+e.Out
-			return b.String(), nil
-		case Failed:
-			return "", errors.New(e.Text)
-		default:
-			n.Pass(e.Pass)
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	return "", errors.New("the engine stopped without an answer")
 }
 
 type answered struct {
@@ -181,10 +121,10 @@ func build(o Order, text string) (Map, []string) {
 	claims := map[string]string{} // a file, or a folder with a closing slash, to a part
 	files, folders := map[string]bool{}, map[string]bool{"": true}
 	for _, f := range o.Files {
-		files[f.Path] = true
-		for i := range len(f.Path) {
-			if f.Path[i] == '/' {
-				folders[f.Path[:i+1]] = true
+		files[f] = true
+		for i := range len(f) {
+			if f[i] == '/' {
+				folders[f[:i+1]] = true
 			}
 		}
 	}
@@ -216,19 +156,19 @@ func build(o Order, text string) (Map, []string) {
 	}
 	owner := map[string]string{}
 	for _, f := range o.Files {
-		id, ok := claims[f.Path]
-		for i := len(f.Path) - 1; i >= 0 && !ok; i-- { // the nearest folder wins
-			if f.Path[i] == '/' {
-				id, ok = claims[f.Path[:i+1]]
+		id, ok := claims[f]
+		for i := len(f) - 1; i >= 0 && !ok; i-- { // the nearest folder wins
+			if f[i] == '/' {
+				id, ok = claims[f[:i+1]]
 			}
 		}
 		if !ok {
 			id, ok = claims[""]
 		}
 		if ok {
-			owner[f.Path] = id
+			owner[f] = id
 			p := &m.Parts[at[id]]
-			p.Files = append(p.Files, f.Path)
+			p.Files = append(p.Files, f)
 		}
 	}
 	m.Lines = lines(o, a, m, owner)

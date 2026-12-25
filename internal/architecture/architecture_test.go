@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/architecture/revisions"
 )
 
 // open copies the sample out of this repository, so that no Git is asked.
@@ -21,7 +23,13 @@ func open(t *testing.T, ask func(context.Context, string) <-chan Event) *Project
 	if err := os.CopyFS(folder, os.DirFS("testdata/sample")); err != nil {
 		t.Fatal(err)
 	}
-	p, err := New().Open(Needs{Folder: folder, Keep: t.TempDir(), Ask: ask})
+	n := Needs{Folder: folder, Keep: t.TempDir()}
+	if ask != nil {
+		n.ConverseWith = func(ctx context.Context, _ Worker, text string) (<-chan Event, func(string, string) error) {
+			return ask(ctx, text), nil
+		}
+	}
+	p, err := New().Open(n)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,20 +47,30 @@ func index(t *testing.T, p *Project) {
 	}
 }
 
-func handMap(t *testing.T, p *Project) Map {
+// save keeps a map that is right as the newest revision.
+func save(t *testing.T, p *Project, m revisions.Map, base int, why string) Map {
+	t.Helper()
+	if _, err := p.book.Save(m, base, why, revisions.By{}); err != nil {
+		t.Fatal(err)
+	}
+	return must(p.Map())
+}
+
+func sample(t *testing.T) (m revisions.Map) {
 	t.Helper()
 	data, err := os.ReadFile("testdata/map.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m Map
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m, err = p.Save(t.Context(), m, "by hand"); err != nil {
-		t.Fatal(err)
-	}
 	return m
+}
+
+func handMap(t *testing.T, p *Project) Map {
+	t.Helper()
+	return save(t, p, sample(t), 0, "by hand")
 }
 
 func change(t *testing.T, p *Project, file, old, now string) {
@@ -98,7 +116,7 @@ func TestLookup(t *testing.T) {
 		"cmd/shop/main.go:\tfmt.Println(price.Total(basket.Prices))", "internal/price/price_test.go:\tif got := Total([]int{100}); got != 112 {"}) {
 		t.Errorf("%q %v", spots(used.Places), err)
 	}
-	if one, _ := p.Uses(ctx, "Total", Page{Limit: 1}); one.Total != 2 || one.Next != 1 || len(one.Places) != 1 {
+	if one, _ := p.Uses(ctx, "Total", Page{Offset: 1}); one.Total != 2 || one.Next != 0 || len(one.Places) != 1 {
 		t.Errorf("%+v", one)
 	}
 	if ts, _ := p.Find(ctx, "start", Page{}); len(ts.Places) != 1 || ts.Places[0].From != 3 || ts.Places[0].To != 5 {
@@ -157,18 +175,18 @@ func TestLookup(t *testing.T) {
 func TestTools(t *testing.T) {
 	p := open(t, nil)
 	index(t, p)
-	list := string(p.HandleTool(t.Context(), []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)))
+	list := speak(t, p.Tools("marshal"), `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	for _, name := range []string{"project_overview", "find_symbol", "references", "related_files", "project_search", "code_context", "code_expand"} {
 		if !strings.Contains(list, `"name":"`+name+`"`) {
 			t.Errorf("%s is missing in %s", name, list)
 		}
 	}
 	const call = `{"jsonrpc":"2.0","id":"x","method":"tools/call","params":{"name":"find_symbol","arguments":{"query":"withTax"}}}`
-	answer := string(p.HandleTool(t.Context(), []byte(call)))
+	answer := speak(t, p.Tools("marshal"), call)
 	if !strings.Contains(answer, `internal/price/tax.go:5-7`) || !strings.Contains(answer, `"isError":false`) {
 		t.Error(answer)
 	}
-	if wrong := string(p.HandleTool(t.Context(), []byte(strings.Replace(call, "query", "name", 1)))); !strings.Contains(wrong, `"isError":true`) {
+	if wrong := speak(t, p.Tools("marshal"), strings.Replace(call, "query", "name", 1)); !strings.Contains(wrong, `"isError":true`) {
 		t.Error(wrong)
 	}
 	// A long answer is cut into pages that fit an agent, and nothing is lost between them.
@@ -179,18 +197,15 @@ func TestTools(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(p.folder, "internal/price/long.go"), []byte(long), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	many := string(p.HandleTool(t.Context(), []byte(strings.Replace(call, "withTax", "many", 1))))
+	many := speak(t, p.Tools("marshal"), strings.Replace(call, "withTax", "many", 1))
 	shown := strings.Count(many, "method T.many")
 	if len(many) > 30_000 || shown == 0 || shown >= 20 || !strings.Contains(many, fmt.Sprintf("60 places in all; the next page has offset %d.", shown)) {
 		t.Errorf("%d bytes, %d places", len(many), shown)
 	}
-	// The same over stdio, as an engine starts it.
-	var out bytes.Buffer
-	in := strings.NewReader(`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}` + "\n" +
-		`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" + call + "\n")
-	ok, err := New().ServeTools(t.Context(), p.Tools("marshal").Args, in, &out)
-	if !ok || err != nil || strings.Count(out.String(), "\n") != 2 || !strings.HasSuffix(out.String(), answer+"\n") {
-		t.Errorf("%v %v %s", ok, err, out.String())
+	// A notification gets no answer.
+	if both := speak(t, p.Tools("marshal"), `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`+"\n"+
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n"+call); strings.Count(both, "\n") != 2 || !strings.HasSuffix(both, answer) {
+		t.Error(both)
 	}
 }
 
@@ -198,29 +213,32 @@ func TestPoint(t *testing.T) {
 	p := open(t, nil)
 	index(t, p)
 	m := handMap(t, p)
-	files := func(x Pointed) []string {
-		var out []string
-		for _, s := range x.Places {
-			out = append(out, s.File)
-		}
-		return out
-	}
-	area := Selection{Kind: SelectArea, Parts: []string{"inside", "price"}, Lines: []string{"l1"}, Revision: m.Revision, Digest: m.Digest}
+	area := Selection{Kind: "area", Parts: []string{"inside", "price"}, Lines: []string{"l1"}, Revision: m.Revision, Digest: m.Digest}
 	got, err := p.Point(t.Context(), area, "make withTax round up")
-	if err != nil || !slices.Equal(files(got), []string{"internal/price/price.go", "internal/price/price_test.go", "internal/price/tax.go", "internal/store/store.go"}) {
-		t.Fatalf("%q %v", files(got), err)
+	const want = `The user chose an area on the project's map.
+Lines in it:
+- "Program" uses "Prices": asks for the total
+Named in the message and found here:
+- internal/price/tax.go:5-7 (function withTax)
+Part "Prices":
+- internal/price/price.go:1-11
+- internal/price/price_test.go:1-9
+- internal/price/tax.go:1-7
+Part "Store":
+- internal/store/store.go:1-12
+The user's message is about exactly these places.
+`
+	if err != nil || got.Text != want || len(got.Gone) != 0 {
+		t.Fatalf("%+v %v", got, err)
 	}
-	if len(got.Named) != 1 || got.Named[0].File != "internal/price/tax.go" || got.Named[0].From != 5 || got.Places[2].To != 7 {
-		t.Errorf("%+v", got)
-	}
-	t.Log("\n" + got.Text)
-	line, err := p.Point(t.Context(), Selection{Kind: SelectLine, ID: "l1", Revision: m.Revision, Digest: m.Digest}, "")
-	if err != nil || len(line.Places) != 1 || line.Places[0].File != "cmd/shop/main.go" || line.Places[0].From != 13 {
+	const total = "- cmd/shop/main.go:13-13 (uses price.Total of internal/price/price.go)\n"
+	line, err := p.Point(t.Context(), Selection{Kind: "line", ID: "l1", Revision: m.Revision, Digest: m.Digest}, "")
+	if err != nil || strings.Count(line.Text, "\n- ") != 1 || !strings.Contains(line.Text, total) {
 		t.Errorf("%+v %v", line, err)
 	}
 
-	crossing := Selection{Kind: SelectArea, Lines: []string{"l1", "l2"}, Revision: m.Revision, Digest: m.Digest}
-	if x, err := p.Point(t.Context(), crossing, ""); err != nil || !slices.Equal(files(x), []string{"cmd/shop/main.go", "cmd/shop/main.go"}) {
+	crossing := Selection{Kind: "area", Lines: []string{"l1", "l2"}, Revision: m.Revision, Digest: m.Digest}
+	if x, err := p.Point(t.Context(), crossing, ""); err != nil || strings.Count(x.Text, "\n- cmd/shop/main.go:") != 2 || !strings.Contains(x.Text, total) {
 		t.Errorf("%+v %v", x, err)
 	}
 
@@ -231,37 +249,31 @@ func TestPoint(t *testing.T) {
 	if _, err := p.Point(t.Context(), area, ""); err != nil {
 		t.Error(err)
 	}
-	m.Parts[0].Name = "Command"
-	if _, err := p.Save(t.Context(), m, "renamed"); err != nil {
-		t.Fatal(err)
-	}
+	next := sample(t)
+	next.Parts[0].Name = "Command"
+	save(t, p, next, 1, "renamed")
 	if _, err := p.Point(t.Context(), area, ""); !errors.Is(err, ErrMapChanged) || err.Error() != "the map changed; choose again" {
 		t.Errorf("an old selection: %v", err)
 	}
 	if h, err := p.History(); err != nil || len(h) != 2 || h[0].Accepted || !h[1].Accepted {
 		t.Errorf("%+v %v", h, err)
 	}
-	m.Parts[3].Files = nil // the program
-	m.Revision = 2
-	if _, err := p.Save(t.Context(), m, ""); err == nil || !strings.Contains(err.Error(), "has no files") {
-		t.Errorf("a part without files: %v", err)
-	}
 }
 
 func TestShow(t *testing.T) {
 	p := open(t, nil)
 	handMap(t, p)
-	d, err := p.Show(Look{Chosen: "inside"})
-	if err != nil || len(d.Parts) != 3 || len(d.Lines) != 2 {
+	d, err := p.Show(Look{})
+	if err != nil || len(d.Parts) != 3 || len(d.Lines) != 2 || len(d.Areas) != 1 {
 		t.Fatalf("%+v %v", d, err)
 	}
-	if in := d.Parts[0]; in.ID != "inside" || in.Files != 4 || in.Inner != 2 || !in.Lit {
+	if in := d.Parts[0]; in.ID != "inside" || in.Files != 4 || in.Inner != 2 {
 		t.Errorf("%+v", in)
 	}
-	if page := d.Parts[1]; page.ID != "page" || !page.Dim || d.Lines[0].To != "inside" || !d.Lines[0].Shown {
-		t.Errorf("%+v %+v", page, d.Lines[0])
+	if l := d.Lines[0]; l.To != "inside" || l.ToPart != "price" {
+		t.Errorf("%+v", l)
 	}
-	if d, err = p.Show(Look{Inside: "inside"}); err != nil || len(d.Parts) != 2 || len(d.Lines) != 0 || len(d.Beyond) != 2 || d.Path[0].Name != "Inside" {
+	if d, err = p.Show(Look{Inside: "inside"}); err != nil || len(d.Parts) != 2 || len(d.Lines) != 0 || len(d.Areas) != 0 {
 		t.Errorf("%+v %v", d, err)
 	}
 }
@@ -287,10 +299,10 @@ func TestCreateAndConform(t *testing.T) {
 	})
 	var last Event
 	seen := ""
-	for last = range p.Create(t.Context(), "") {
+	for last = range p.CreateWith(t.Context(), "", Worker{}) {
 		seen += last.Text
 	}
-	if last.Kind != KindFinished || last.Finished.Revision != 1 || last.Finished.TokensIn != 10 || strings.Contains(seen, "{") {
+	if last.Kind != KindFinished || last.Finished.TokensIn != 10 || strings.Contains(seen, "{") {
 		t.Fatalf("%+v %q", last, seen)
 	}
 	if !strings.Contains(asked[1], `the part "ghost" has no files`) || !strings.Contains(asked[1], "web/app.ts is in no part") {
@@ -355,9 +367,6 @@ func TestCreateAndConform(t *testing.T) {
 	if !slices.Equal(texts, want) {
 		t.Errorf("%q", texts)
 	}
-	if d, err := p.Show(Look{Layers: []string{LayerProblems}}); err != nil || d.Parts[0].Problems != 1 || !d.Parts[0].ShowProblems {
-		t.Errorf("%+v %v", d, err)
-	}
 }
 
 func TestCreateFails(t *testing.T) {
@@ -368,7 +377,7 @@ func TestCreateFails(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	var last Event
-	for last = range p.Create(ctx, "") {
+	for last = range p.CreateWith(ctx, "", Worker{}) {
 		cancel()
 	}
 	cancel()

@@ -23,10 +23,8 @@ type Function struct {
 
 // Inside is what happens in a part, as an engine read it in the code.
 type Inside struct {
-	Part      string // its id
 	Made      time.Time
 	Old       bool // files of the part have changed since
-	ReadBy    DrawnBy
 	Functions []Function
 	Flows     []Flow
 }
@@ -49,7 +47,6 @@ type FlowStep struct {
 	ID, Name string
 	Who      string // who or what does it
 	Kind     string // "step", "state" that something can be in, or "decision"
-	File     string // where it is in the code, or ""
 }
 
 // Move leads from one step to another.
@@ -60,7 +57,7 @@ type Move struct {
 
 // Functions tells for each part of the newest map, by its id, how far its functions
 // are; "" is what belongs to no part. They come from the project's own list,
-// docs/features.yaml, and from what ReadPart found. When the files of a part changed
+// docs/features.yaml, and from what ReadPartWith found. When the files of a part changed
 // after that, the state is "unknown".
 func (p *Project) Functions() (map[string][]Function, error) {
 	m, err := p.Map()
@@ -109,7 +106,7 @@ func (p *Project) Functions() (map[string][]Function, error) {
 	return out, nil
 }
 
-// Inside returns what ReadPart found last in a part. found is false when nobody
+// Inside returns what ReadPartWith found last in a part. found is false when nobody
 // asked for it yet.
 func (p *Project) Inside(part string) (in Inside, found bool, err error) {
 	m, err := p.Map()
@@ -119,7 +116,7 @@ func (p *Project) Inside(part string) (in Inside, found bool, err error) {
 	return p.insideOf(m, part)
 }
 
-// Logic returns the flows of all parts that ReadPart has read, in the order of the
+// Logic returns the flows of all parts that ReadPartWith has read, in the order of the
 // newest map's parts. Those of a part that has changed since are left out.
 func (p *Project) Logic() ([]PartFlow, error) {
 	m, err := p.Map()
@@ -149,14 +146,14 @@ func (p *Project) insideOf(m Map, part string) (Inside, bool, error) {
 	if err != nil || !found {
 		return Inside{}, false, err
 	}
-	out := Inside{Part: part, Made: a.Made, Old: a.State != p.partState(filesOf(m, part)), ReadBy: DrawnBy{Engine: a.Engine, Model: a.Model}}
+	out := Inside{Made: a.Made, Old: a.State != p.partState(filesOf(m, part))}
 	for i, f := range a.Functions {
 		out.Functions = append(out.Functions, Function{ID: fmt.Sprintf("%s-%d", part, i+1), Title: f.Name, Status: functions.State(f.Status)})
 	}
 	for _, f := range a.Flows {
 		flow := Flow{Name: f.Name}
 		for _, s := range f.Steps {
-			flow.Steps = append(flow.Steps, FlowStep{ID: s.ID, Name: s.Name, Who: s.Who, Kind: s.Kind, File: s.File})
+			flow.Steps = append(flow.Steps, FlowStep{ID: s.ID, Name: s.Name, Who: s.Who, Kind: s.Kind})
 		}
 		for _, x := range f.Moves {
 			flow.Moves = append(flow.Moves, Move(x))
@@ -196,15 +193,11 @@ func (p *Project) partState(list []string) string {
 	return stateOf(now)
 }
 
-// ReadPart asks an engine what happens in a part of the newest map: its functions
+// ReadPartWith asks an engine what happens in a part of the newest map: its functions
 // with their state, and its steps. Inside and Functions have the answer after
-// KindFinished. Questions in the stream wait for Answer, as with Create. It does not
-// run while a map is drawn. The engine and the model are those of Who.
-func (p *Project) ReadPart(ctx context.Context, part string) <-chan Event {
-	return p.ReadPartWith(ctx, part, Worker{})
-}
-
-// ReadPartWith is ReadPart with the engine and the model that the user chose for it.
+// KindFinished. Questions in the stream wait for Answer, as with CreateWith. It does
+// not run while a map is drawn. who is the engine and the model that the user chose for
+// it; an empty one stands for that of Needs.Who.
 func (p *Project) ReadPartWith(ctx context.Context, part string, who Worker) <-chan Event {
 	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) {
 		done, err := p.readPart(ctx, part, who, tell)
@@ -213,10 +206,7 @@ func (p *Project) ReadPartWith(ctx context.Context, part string, who Worker) <-c
 }
 
 func (p *Project) readPart(ctx context.Context, part string, who Worker, tell func(Event)) (Finished, error) {
-	who, ask, err := p.worker(who)
-	if err != nil {
-		return Finished{}, err
-	}
+	who, ask := p.worker(who)
 	if ask == nil {
 		return Finished{}, errors.New("no engine is connected, so the part cannot be read")
 	}
@@ -236,40 +226,15 @@ func (p *Project) readPart(ctx context.Context, part string, who Worker, tell fu
 	say(fmt.Sprintf("%s reads the %d files of %s.", named(who), len(list), x.Name))
 	var facts Finished
 	a, err := inside.Read(ctx, inside.Part{ID: x.ID, Name: x.Name, Does: x.Does, Files: list}, func(ctx context.Context, text string) (string, error) {
-		return p.wholeReply(ctx, ask, text, &facts, pass)
+		return p.reply(ctx, ask, text, &facts, pass)
 	})
 	if err != nil {
 		return Finished{}, err
 	}
-	a.State, a.Engine, a.Model = state, facts.Engine, facts.Model
+	a.State = state
 	if err := p.looked.Keep(a); err != nil {
 		return Finished{}, err
 	}
-	facts.Took, facts.Revision, facts.Digest = time.Since(begun), m.Revision, m.Digest
+	facts.Took = time.Since(begun)
 	return facts, nil
-}
-
-// wholeReply sends a text and collects the answer; what is not text goes to the user.
-func (p *Project) wholeReply(ctx context.Context, ask asking, text string, facts *Finished, tell func(Event)) (string, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var b strings.Builder
-	for e := range p.askInward(ctx, ask, text) {
-		switch Kind(e.Kind) {
-		case KindText:
-			b.WriteString(e.Text) // JSON; the user never sees it
-		case KindFinished:
-			facts.Engine, facts.Model = e.Engine, e.Model
-			facts.TokensIn, facts.TokensOut = facts.TokensIn+e.In, facts.TokensOut+e.Out
-			return b.String(), nil
-		case KindFailed:
-			return "", errors.New(e.Text)
-		default:
-			tell(e.Pass.(Event))
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	return "", errors.New("the engine stopped without an answer")
 }

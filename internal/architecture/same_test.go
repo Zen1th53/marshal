@@ -16,17 +16,16 @@ func TestSameMapAgain(t *testing.T) {
 		close(out)
 		return out
 	})
-	draw := func(revision int, says string) Event {
+	draw := func(revision int, says string) {
 		t.Helper()
-		last := lastOf(p.Create(t.Context(), "Split the largest part."))
-		if last.Kind != KindFinished || last.Text != says || last.Finished.Revision != revision || len(must(p.History())) != revision {
+		last := lastOf(p.CreateWith(t.Context(), "Split the largest part.", Worker{}))
+		if last.Kind != KindFinished || last.Text != says || len(must(p.History())) != revision {
 			t.Errorf("%+v", last)
 		}
-		return last
 	}
-	first := draw(1, "")
+	draw(1, "")
 	draw(1, "Engine A / Small drew the same map again, so there is no new revision. Revision 1 still waits for you to accept it.")
-	if err := p.Accept(1, first.Finished.Digest); err != nil {
+	if err := p.Accept(1, must(p.Map()).Digest); err != nil {
 		t.Fatal(err)
 	}
 	draw(1, "Engine A / Small drew the same map again, so there is no new revision. Revision 1 stays accepted.")

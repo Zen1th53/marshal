@@ -50,7 +50,8 @@ const mostGone = 200
 // Book keeps them in one file. All of it can be found again by comparing, so a
 // damaged file counts as none.
 type Book struct {
-	file string
+	file    string
+	replace func(file string, data []byte) error // whole or not at all
 
 	mu   sync.Mutex
 	held kept
@@ -58,7 +59,9 @@ type Book struct {
 }
 
 // In returns the book in a folder. It does not touch the disk.
-func In(folder string) *Book { return &Book{file: filepath.Join(folder, "compared.json")} }
+func In(folder string, replace func(file string, data []byte) error) *Book {
+	return &Book{file: filepath.Join(folder, "compared.json"), replace: replace}
+}
 
 func (b *Book) read() (kept, error) {
 	info, err := os.Stat(b.file)
@@ -88,23 +91,8 @@ func (b *Book) write(k kept) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(b.file), 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(b.file), "new-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
 	b.seen = nil
-	return os.Rename(f.Name(), b.file)
+	return b.replace(b.file, data)
 }
 
 // Last returns the last comparison, or nil.

@@ -18,12 +18,15 @@ type Builder struct {
 
 // Book keeps the choices in one file.
 type Book struct {
-	file string
-	mu   sync.Mutex
+	file  string
+	write func(file string, data []byte) error // whole or not at all
+	mu    sync.Mutex
 }
 
 // In returns the book in a folder. It does not touch the disk.
-func In(folder string) *Book { return &Book{file: filepath.Join(folder, "builders.json")} }
+func In(folder string, write func(file string, data []byte) error) *Book {
+	return &Book{file: filepath.Join(folder, "builders.json"), write: write}
+}
 
 // All returns the choices by the part's id.
 func (b *Book) All() (map[string]Builder, error) {
@@ -56,20 +59,5 @@ func (b *Book) Choose(part string, who Builder) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(b.file), 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(b.file), "new-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), b.file)
+	return b.write(b.file, data)
 }

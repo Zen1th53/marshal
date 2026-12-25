@@ -12,19 +12,25 @@ import (
 	"time"
 )
 
-// ask calls a tool over stdio, as an engine starts it.
-func ask(t *testing.T, l Launch, tool, arguments string) string {
+// speak sends messages to the tools over stdio, as an engine starts them.
+func speak(t *testing.T, l Launch, messages string) string {
 	t.Helper()
 	var out bytes.Buffer
-	in := strings.NewReader(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tool, arguments))
-	if ok, err := New().ServeTools(t.Context(), l.Args, in, &out); !ok || err != nil {
+	if ok, err := New().ServeTools(t.Context(), l.Args, strings.NewReader(messages+"\n"), &out); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
+	return out.String()
+}
+
+// ask calls a tool.
+func ask(t *testing.T, l Launch, tool, arguments string) string {
+	t.Helper()
+	out := speak(t, l, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tool, arguments))
 	var answer struct {
 		Result struct{ Content []struct{ Text string } }
 	}
-	if err := json.Unmarshal(out.Bytes(), &answer); err != nil || len(answer.Result.Content) != 1 {
-		t.Fatalf("%s %v", out.String(), err)
+	if err := json.Unmarshal([]byte(out), &answer); err != nil || len(answer.Result.Content) != 1 {
+		t.Fatalf("%s %v", out, err)
 	}
 	return answer.Result.Content[0].Text
 }
@@ -46,17 +52,14 @@ func TestMapTools(t *testing.T) {
 	if err := p.Accept(m.Revision, m.Digest); err != nil {
 		t.Fatal(err)
 	}
-	next := m
-	next.Parts = append([]Part(nil), m.Parts...)
+	next := sample(t)
 	for i := range next.Parts {
 		if next.Parts[i].ID == "program" {
 			next.Parts[i].Name = "Shop program"
 		}
 	}
-	next.Lines = m.Lines[:1]
-	if _, err := p.Save(t.Context(), next, "Shorter"); err != nil {
-		t.Fatal(err)
-	}
+	next.Lines = next.Lines[:1]
+	save(t, p, next, 1, "Shorter")
 	// The accepted map counts, not the newer draft.
 	has(ask(t, l, "project_map", `{}`), "revision 1, accepted by the user", "  Prices (price): Adds up. 3 files", "Program (program) uses Store (store): loads the basket")
 	has(ask(t, l, "project_map", `{"path":"internal/price/tax.go"}`), "Prices (price): Adds up.", "It lies in Inside (inside).", "Program (program) uses Prices (price)", "file internal/price/tax.go")
@@ -141,8 +144,8 @@ func TestTakeEarlier(t *testing.T) {
 	if got != want || !m.Accepted || m.Title != "Sells things" || len(m.Lines) != 2 || !m.Lines[1].Stated {
 		t.Errorf("%s%+v", got, m)
 	}
-	if m.Why != "Taken over from an earlier Marshal. Left out, because none of their files are in the project now: Gone. The rules it had then: Prices are never negative; The list of prices stays." {
-		t.Error(m.Why)
+	if why := must(p.History())[0].Why; why != "Taken over from an earlier Marshal. Left out, because none of their files are in the project now: Gone. The rules it had then: Prices are never negative; The list of prices stays." {
+		t.Error(why)
 	}
 	long := old // it does not fit into a title, and must not be lost
 	long.Purpose, long.Accepted, long.Rules = strings.Repeat("Sells things. ", 9), time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC), nil
@@ -150,8 +153,8 @@ func TestTakeEarlier(t *testing.T) {
 	if taken, err := other.TakeEarlier(t.Context(), long); !taken || err != nil {
 		t.Fatal(taken, err)
 	}
-	if m := must(other.Map()); m.Title != filepath.Base(other.folder) || !strings.Contains(m.Why, "accepted on 5 January 2026. What the project is for: Sells things. Sells") {
-		t.Errorf("%q %q", m.Title, m.Why)
+	if m, why := must(other.Map()), must(other.History())[0].Why; m.Title != filepath.Base(other.folder) || !strings.Contains(why, "accepted on 5 January 2026. What the project is for: Sells things. Sells") {
+		t.Errorf("%q %q", m.Title, why)
 	}
 	if r := must(p.Conform(t.Context(), "")); r.Matches { // the page is in no part
 		t.Errorf("%+v", r)

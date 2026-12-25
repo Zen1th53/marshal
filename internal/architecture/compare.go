@@ -28,7 +28,7 @@ func (p *Project) Conform(ctx context.Context, commit string) (Report, error) {
 			return Report{}, err
 		}
 	}
-	return report(r.of.Number, commit, r.made, r.found), nil
+	return report(r.of.Number, r.made, r.found), nil
 }
 
 // checked is a comparison that nobody has kept.
@@ -69,7 +69,7 @@ func (p *Project) ConformSince(ctx context.Context, base, commit string) (Report
 		old[f.Key] = true
 	}
 	after = slices.DeleteFunc(after, func(f problems.Finding) bool { return old[f.Key] })
-	return report(r.Number, commit, time.Now().UTC(), after), nil
+	return report(r.Number, time.Now().UTC(), after), nil
 }
 
 // LastReport returns the last comparison with the files in the folder, also after a
@@ -80,7 +80,7 @@ func (p *Project) LastReport(ctx context.Context) (last Report, found bool, err 
 	if err != nil || kept == nil {
 		return Report{}, false, err
 	}
-	out := report(kept.Revision, "", kept.Made, kept.Findings)
+	out := report(kept.Revision, kept.Made, kept.Findings)
 	r, err := p.accepted()
 	if err != nil {
 		return Report{}, false, err
@@ -102,7 +102,7 @@ func (p *Project) Problems() ([]Problem, error) {
 	}
 	var out []Problem
 	for _, f := range all {
-		x := Problem{ID: f.Key, Finding: plainFinding(f.Finding), State: ProblemOpen, Since: f.Since, Until: f.Gone}
+		x := Problem{ID: f.Key, Finding: plainFinding(f.Finding), State: ProblemOpen, Since: f.Since}
 		switch {
 		case !f.Gone.IsZero():
 			x.State = ProblemFixed
@@ -163,8 +163,8 @@ func (p *Project) compare(ctx context.Context, m revisions.Map, commit string) (
 	return out, stateOf(list), nil
 }
 
-func report(revision int, commit string, made time.Time, found []problems.Finding) Report {
-	out := Report{Revision: revision, Commit: commit, Made: made, Matches: true}
+func report(revision int, made time.Time, found []problems.Finding) Report {
+	out := Report{Revision: revision, Made: made, Matches: true}
 	for _, f := range found {
 		out.Findings = append(out.Findings, plainFinding(f))
 		out.Matches = out.Matches && f.Unknown

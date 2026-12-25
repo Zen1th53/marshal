@@ -65,7 +65,7 @@ func TestToolTitle(t *testing.T) {
 	var list struct {
 		Result struct{ Tools []struct{ Name string } }
 	}
-	if err := json.Unmarshal(open(t, nil).HandleTool(t.Context(), []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)), &list); err != nil || len(list.Result.Tools) != 10 {
+	if err := json.Unmarshal([]byte(speak(t, open(t, nil).Tools("marshal"), `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)), &list); err != nil || len(list.Result.Tools) != 10 {
 		t.Fatalf("%+v %v", list, err)
 	}
 	for _, tool := range list.Result.Tools {

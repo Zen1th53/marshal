@@ -48,11 +48,6 @@ func (x *Index) indexed(t Tool) Tool {
 	return t
 }
 
-// Handle answers one MCP message; nil means that it gets no answer.
-func (x *Index) Handle(ctx context.Context, message []byte) []byte {
-	return x.server().Handle(ctx, message)
-}
-
 // Serve speaks MCP over a pair of streams until in ends.
 func (x *Index) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	return x.server().Serve(ctx, in, out)

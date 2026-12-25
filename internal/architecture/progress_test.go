@@ -9,7 +9,7 @@ import (
 func TestProgress(t *testing.T) {
 	p := open(t, nil)
 	var answer string
-	p.converse = func(context.Context, string) (<-chan Event, func(string, string) error) {
+	p.converseWith = func(context.Context, Worker, string) (<-chan Event, func(string, string) error) {
 		out := make(chan Event, 3)
 		out <- Event{Kind: KindProgress, Text: "Installing the adapter."}
 		out <- Event{Kind: KindText, Text: answer}
@@ -35,11 +35,11 @@ func TestProgress(t *testing.T) {
 		return out
 	}
 	answer = `{"title":"Shop","parts":[{"id":"all","name":"All","files":["cmd/","internal/","web/"]}]}`
-	if got := lines(p.Create(t.Context(), "")); len(got) != 4 || got[0] != "Reading the project's files." || got[2] != "Installing the adapter." {
+	if got := lines(p.CreateWith(t.Context(), "", Worker{})); len(got) != 4 || got[0] != "Reading the project's files." || got[2] != "Installing the adapter." {
 		t.Errorf("%q", got)
 	}
 	answer = `{"functions":[{"name":"Add up","status":"works"}]}`
-	if got := lines(p.ReadPart(t.Context(), "all")); len(got) != 2 || !slices.Contains(got, "Installing the adapter.") {
+	if got := lines(p.ReadPartWith(t.Context(), "all", Worker{})); len(got) != 2 || !slices.Contains(got, "Installing the adapter.") {
 		t.Errorf("%q", got)
 	}
 }

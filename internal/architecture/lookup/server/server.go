@@ -77,7 +77,7 @@ func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 		if len(bytes.TrimSpace(lines.Bytes())) == 0 {
 			continue
 		}
-		if answer := s.Handle(ctx, lines.Bytes()); answer != nil {
+		if answer := s.handle(ctx, lines.Bytes()); answer != nil {
 			if _, err := out.Write(append(answer, '\n')); err != nil {
 				return err
 			}
@@ -86,8 +86,8 @@ func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	return lines.Err()
 }
 
-// Handle answers one message; nil means that it gets no answer.
-func (s *Server) Handle(ctx context.Context, message []byte) []byte {
+// handle answers one message; nil means that it gets no answer.
+func (s *Server) handle(ctx context.Context, message []byte) []byte {
 	answer := response{Version: "2.0", ID: json.RawMessage("null")}
 	var r request
 	if err := json.Unmarshal(message, &r); err != nil {

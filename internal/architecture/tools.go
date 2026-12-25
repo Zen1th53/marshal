@@ -117,7 +117,7 @@ func (p *Project) tellCheck(ctx context.Context, c lookup.Call) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	r := report(now.of.Number, c.Text("commit"), now.made, now.found)
+	r := report(now.of.Number, now.made, now.found)
 	head := fmt.Sprintf("The code departs from revision %d of the map:", r.Revision)
 	if r.Matches {
 		head = fmt.Sprintf("The code matches revision %d of the map.", r.Revision)
