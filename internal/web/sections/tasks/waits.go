@@ -56,13 +56,18 @@ func (p *Page) waitsForWord(r Run) bool {
 	})
 }
 
-// aside reports whether the user declined what a worker made of r later. The words of two
+// aside reports whether the user declined what a worker made of r last. The words of two
 // orders can be the same, so only a run that went on from r counts. It needs mu.
 func (p *Page) aside(r Run) bool {
-	return r.State == RunFinished && slices.ContainsFunc(p.runs, func(later Run) bool {
-		return later.State == RunDeclined && (later.ID == r.Next || later.From == r.ID ||
-			slices.ContainsFunc(p.jobs, func(j *job) bool { return j.from == r.ID && j.run == later.ID }))
-	})
+	var last Run
+	for _, later := range p.runs {
+		from := later.ID == r.Next || later.From == r.ID ||
+			slices.ContainsFunc(p.jobs, func(j *job) bool { return j.from == r.ID && j.run == later.ID })
+		if from && later.ID != r.ID && (last.ID == "" || later.Started.After(last.Started)) {
+			last = later
+		}
+	}
+	return r.State == RunFinished && last.State == RunDeclined
 }
 
 // lastTry is the last run that did the task of r anew, or went on with it. It needs mu.
@@ -82,14 +87,37 @@ func sameTask(a, b Task) bool {
 	return a.Do == b.Do && a.Title == b.Title
 }
 
-// replaced is the run in whose row an earlier try stands that came to nothing, or empty.
-// It needs mu.
+// replaced is the run in whose row an earlier try stands, or empty: one that did not finish
+// and that somebody went on with, or that came to nothing before the same task was done
+// anew. It needs mu.
 func (p *Page) replaced(r Run) string {
-	if r.State != RunFailed && r.State != RunStopped || r.Files > 0 || r.Added+r.Removed > 0 || p.held(r) {
+	if !p.tried(r) {
+		return ""
+	}
+	at := slices.IndexFunc(p.runs, func(next Run) bool { return next.ID == r.Next })
+	for seen := []string{r.ID}; at >= 0; {
+		next := p.runs[at]
+		if slices.Contains(seen, next.ID) {
+			return ""
+		}
+		if next.Next == "" || !p.tried(next) {
+			return next.ID
+		}
+		seen = append(seen, next.ID)
+		if at = slices.IndexFunc(p.runs, func(k Run) bool { return k.ID == next.Next }); at < 0 {
+			return next.ID
+		}
+	}
+	if r.Files > 0 || r.Added+r.Removed > 0 {
 		return ""
 	}
 	last, _ := p.lastTry(r)
 	return last.ID
+}
+
+// tried reports whether r did not finish and does not wait for the user. It needs mu.
+func (p *Page) tried(r Run) bool {
+	return (r.State == RunFailed || r.State == RunStopped) && !p.held(r) && !p.cut(r)
 }
 
 const (

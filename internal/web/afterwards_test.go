@@ -36,13 +36,12 @@ func TestFiguresAtALimit(t *testing.T) {
 			used.set(42)
 			events, p := replying(t, func(needs *web.Needs) {
 				needs.Limits.Limits = func(ctx context.Context) ([]web.Account, error) {
-					read := began
+					read := began // the last reading is stamped before the limit too, but it shows it
 					if wait := hold.get(); wait != nil {
 						select {
 						case <-wait:
 						case <-ctx.Done():
 						}
-						read = time.Now()
 					}
 					return []web.Account{{Engine: "claude", Name: "a", InUse: true, Read: read, Spans: []web.LimitSpan{{Name: "5h", Used: used.get(), Length: 5 * time.Hour}}}}, nil
 				}
@@ -55,6 +54,16 @@ func TestFiguresAtALimit(t *testing.T) {
 			hold.set(answer)
 			events <- met
 			board := p.shows("limits.0.stale", true)
+			if at(board, "limits.0.room.state") != "unknown" {
+				t.Errorf("the account has %v", at(board, "limits.0.room"))
+			}
+			b := newBrowser(t)
+			b.module("made", "console-health-adapter.js")
+			b.run(`globalThis.slot = document.createElement("div"); document.body.append(slot);
+			  made.mountConsoleHealth(slot, "limits", {press() {}}).update(` + p.text("/api/board") + `, Date.now())`)
+			if got := b.says(`slot.textContent`, "Old reading"); strings.Contains(got, "has room") || strings.Contains(got, "Has room") {
+				t.Errorf("Limits says %s", got)
+			}
 			if at(board, "console.status.limits.stale") != true {
 				t.Errorf("the status line says %v", at(board, "console.status.limits"))
 			}
@@ -147,10 +156,17 @@ func TestOneTaskStandsOnce(t *testing.T) {
 			{ID: "c1", Task: web.Task{Title: "Clash"}, State: web.RunFinished, Started: now.Add(-time.Hour)},
 			{ID: "a3", Task: task, State: web.RunFailed, Limit: &web.WorkLimit{}, Started: now},
 			{ID: "a2", Task: task, State: web.RunFailed, Why: "No.", Started: now.Add(-time.Minute)},
-			{ID: "a1", Task: task, State: web.RunFailed, Files: 2, Started: now.Add(-time.Hour)}}, nil
+			{ID: "a1", Task: task, State: web.RunFailed, Files: 2, Started: now.Add(-time.Hour)},
+			{ID: "d3", Task: web.Task{Title: "Bill"}, State: web.RunFinished, From: "d1", Started: now},
+			{ID: "d2", Task: web.Task{Title: "Bill, again"}, State: web.RunDeclined, From: "d1", Started: now.Add(-time.Minute)},
+			{ID: "d1", Task: web.Task{Title: "Bill"}, State: web.RunFinished, Next: "d3", Started: now.Add(-time.Hour)},
+			{ID: "e3", Task: web.Task{Title: "Menu"}, State: web.RunFinished, Started: now},
+			{ID: "e2", Task: web.Task{Title: "Menu 2"}, State: web.RunFailed, Next: "e3", Files: 1, Started: now.Add(-time.Minute)},
+			{ID: "e1", Task: web.Task{Title: "Menu 1"}, State: web.RunStopped, Next: "e2", Files: 1, Started: now.Add(-time.Hour)}}, nil
 	}, GoOn: func(context.Context, string, string, web.WorkWith) <-chan web.WorkEvent { return nil }}
 	_, p := openWith(t, needs)
-	board := p.shows("places.work.runs.4.id", "a1")
+	p.shows("places.work.loaded", true)
+	board := p.json("GET", "/api/board", nil)
 	row := func(id string) any {
 		for _, r := range at(board, "places.work.runs").([]any) {
 			if at(r, "id") == id {
@@ -164,6 +180,13 @@ func TestOneTaskStandsOnce(t *testing.T) {
 	}
 	if at(row("a2"), "later") != "a3" || at(row("a1"), "later") != "" || at(row("a3"), "held") != true {
 		t.Errorf("the tries are %v, %v and %v", row("a1"), row("a2"), row("a3"))
+	}
+
+	if at(row("d1"), "aside") != false || at(row("d1"), "yours") != false {
+		t.Errorf("what a later worker took over is %v", row("d1"))
+	}
+	if at(row("e1"), "later") != "e3" || at(row("e2"), "later") != "e3" {
+		t.Errorf("the tries that went on are %v and %v", row("e1"), row("e2"))
 	}
 
 	b := newBrowser(t)

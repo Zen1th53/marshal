@@ -29,7 +29,7 @@ func (p *Pages) waits(frame, console fields) {
 	blocking := len(out)
 	// What the end of Marshal cut off comes first: nothing else tells of it.
 	for _, r := range p.work.Cut() {
-		add("tasks", r.Run, r.Title, "Marshal was closed while a worker was building it. Choose how it goes on.", false)
+		add("tasks", r.Run, r.Title, "Marshal was closed before its worker was done. Choose how it goes on.", false)
 	}
 	if p.plan.Draft() {
 		add("architecture", "", "The map", "A new map is drawn and waits for your Accept.", false)

@@ -58,8 +58,11 @@ func (p *Page) old(a Account, now time.Time) bool {
 	if now.Sub(a.Read) >= freshFor {
 		return true
 	}
+	if !a.Read.Before(p.reached[a.Engine]) || slices.ContainsFunc(a.Spans, func(s Span) bool { return s.left() == 0 }) {
+		return false // figures that show the limit were read at it
+	}
 	used, there := p.inUse(a.Engine)
-	return there && used.Name == a.Name && a.Read.Before(p.reached[a.Engine])
+	return there && used.Name == a.Name
 }
 
 // Again reads the limits beside the page, once at a time.
@@ -198,6 +201,9 @@ func (p *Page) Accounts(now time.Time) []any {
 		}
 		if p.old(a, now) {
 			one["stale"] = true
+			if room := one["room"].(fields); room["state"] == "room" {
+				room["state"] = "unknown"
+			}
 		}
 		tight, rows := -1, []fields{}
 		for i, s := range a.Spans {
