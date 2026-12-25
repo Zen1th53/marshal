@@ -25,6 +25,7 @@ const (
 	methodNotFound = -32601
 	failed         = -32603
 	limitReached   = -32003
+	unknown        = -32002
 )
 
 // Agent plays one conversation. For the session it is the process of an adapter.
@@ -44,6 +45,7 @@ type Agent struct {
 
 	// Set before the first turn, and then only read.
 	id, folder string
+	awake      bool // the time that the start takes is over
 	servers    []server
 	held       bool                     // it asks before every change of a file, whatever the script says
 	clients    map[string]*tools.Client // only the running turn uses it, and Stop after it
@@ -139,6 +141,7 @@ type request struct {
 	Result json.RawMessage `json:"result"`
 	Params struct {
 		Folder  string   `json:"cwd"`
+		ID      string   `json:"sessionId"`
 		Servers []server `json:"mcpServers"`
 		Option  string   `json:"configId"`
 		Value   string   `json:"value"`
@@ -169,7 +172,28 @@ func (a *Agent) serve() {
 	}
 }
 
+// pause lets the time pass that the script says, or ends with the agent.
+func (a *Agent) pause(d time.Duration) {
+	if a.stage.Faster > 0 {
+		d /= time.Duration(a.stage.Faster)
+	}
+	if d <= 0 {
+		return
+	}
+	select {
+	case <-time.After(d):
+	case <-a.life.Done():
+	}
+}
+
+// ours is how the ID of every conversation of the played engine begins.
+const ours = "played-"
+
 func (a *Agent) handle(r request) {
+	if !a.awake {
+		a.awake = true
+		a.pause(a.script.Starts)
+	}
 	reply := func(result any) { a.write(object{"id": r.ID, "result": result}) }
 	refuse := func(code int, why string) {
 		a.write(object{"id": r.ID, "error": object{"code": code, "message": why}})
@@ -186,16 +210,27 @@ func (a *Agent) handle(r request) {
 			got <- r.Result
 		}
 	case "initialize":
+		sessions := object{"close": object{}, "systemPrompt": object{}}
+		if a.script.Remembers {
+			sessions["resume"] = object{}
+		}
 		reply(object{"protocolVersion": 1, "agentInfo": object{"name": "played", "title": "Played", "version": "1"}, "authMethods": []object{},
 			"agentCapabilities": object{"auth": object{"status": object{}}, "quota": object{}, "promptCapabilities": object{"image": true, "embeddedContext": true},
-				"sessionCapabilities": object{"close": object{}, "systemPrompt": object{}}}})
+				"sessionCapabilities": sessions}})
 		a.write(object{"method": "auth/status_update", "params": signedIn})
 	case "auth/status":
 		reply(signedIn)
 	case "quota/status":
 		reply(a.quota())
-	case "session/new":
-		a.id, a.servers, a.held = "played-"+signs(8), r.Params.Servers, r.Params.Meta.Played.Asks
+	case "session/new", "session/resume":
+		a.id, a.servers, a.held = ours+signs(8), r.Params.Servers, r.Params.Meta.Played.Asks
+		if r.Method == "session/resume" {
+			if !a.script.Remembers || !strings.HasPrefix(r.Params.ID, ours) {
+				refuse(unknown, "there is no such conversation")
+				return
+			}
+			a.id = r.Params.ID
+		}
 		if r.Params.Folder != "" {
 			a.folder = r.Params.Folder
 		}
@@ -205,6 +240,7 @@ func (a *Agent) handle(r request) {
 		reply(object{"sessionId": a.id, "configOptions": options})
 		a.room(a.script.Context)
 	case "session/set_config_option":
+		a.pause(a.script.Changes)
 		a.mu.Lock()
 		ok := a.choose(r.Params.Option, r.Params.Value)
 		options := a.options()

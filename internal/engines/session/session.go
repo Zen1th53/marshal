@@ -182,9 +182,15 @@ type Session struct {
 	proc   Process
 	client *wire.Client
 	over   chan struct{} // closed when the adapter says nothing more
-	notes  []string      // set before Open returns
+	change chan struct{} // full while SetMode or SetModel runs, so that one follows the other
 
 	mu       sync.Mutex
+	absent   []string // what is said about servers that are not there
+	notes    []string // what is said about the choices
+	first    began
+	wanted   string // the mode that the user chose, or the engine later; "" is none
+	pinned   bool   // an effort was chosen, so the engine does not take its own any more
+	choosing bool   // the model is being changed, see SetModel
 	id       string
 	can      abilities
 	options  []Option
@@ -239,7 +245,7 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 	if err != nil {
 		return nil, &Problem{Text: k.title + " could not be started.", Adapter: true}
 	}
-	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), news: make(chan struct{}, 1), asks: map[string]*ask{}}
+	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), change: make(chan struct{}, 1), news: make(chan struct{}, 1), asks: map[string]*ask{}}
 	s.client = wire.New(proc.Input(), func() { _ = proc.Stop() })
 	go s.listen()
 	limited, cancel := context.WithTimeout(ctx, openLimit)
@@ -361,8 +367,7 @@ func (s *Session) begin(ctx context.Context) error {
 	if wanted == "" {
 		wanted = s.kind.model
 	}
-	servers, notes := reachable(s.order.Servers)
-	s.notes = notes
+	servers, absent := reachable(s.order.Servers)
 	params := map[string]any{"cwd": s.order.Folder, "mcpServers": servers}
 	meta := map[string]any{}
 	if s.kind.meta != nil {
@@ -404,7 +409,9 @@ func (s *Session) begin(ctx context.Context) error {
 		s.id = s.order.Resume
 	}
 	s.adopt(raw)
+	s.absent, s.wanted = absent, s.order.Mode
 	s.usual = s.optionLocked(Mode).current // before a choice can change it
+	s.first = began{s.optionLocked(Model).current, s.optionLocked(Effort).current}
 	if s.kind.member != nil && s.kind.member(opened.Meta) {
 		s.signed(true)
 	}
@@ -413,11 +420,11 @@ func (s *Session) begin(ctx context.Context) error {
 	if signedOut { // Claude Code opens a session all the same, and refuses the first message
 		return s.signInProblem()
 	}
-	if err := s.pickModel(ctx, wanted); err != nil {
+	if err := s.pickModel(ctx, wanted, s.order.Model != ""); err != nil {
 		return err
 	}
-	if s.order.Effort != "" && s.Current(Effort) != s.order.Effort {
-		if err := s.Choose(ctx, Effort, s.order.Effort); err != nil {
+	if s.order.Effort != "" {
+		if err := s.pin(ctx, s.order.Effort); err != nil {
 			return err
 		}
 	}
@@ -433,26 +440,14 @@ func (s *Session) begin(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.ready, s.told = true, s.modes()
-	if s.order.Advises && s.told.Now != s.kind.reads {
-		return s.kind.noAdvice()
-	}
-	if s.kind.swaps != nil {
-		if sentence := s.kind.swaps(s.told.Now, wanted); sentence != "" {
-			s.notes = append(s.notes, sentence)
-		}
-	}
-	if wanted, now := s.order.Mode, s.told.Now; wanted != "" && now != wanted {
-		s.notes = append(s.notes, s.kind.title+" did not take the mode "+first(nameIn(s.told.List, wanted), wanted)+
-			" and is in "+first(nameIn(s.told.List, now), now)+" instead.")
-	}
-	return nil
+	s.ready = true
+	return s.chosen(wanted)
 }
 
 // pickModel sees to it that no message reaches another kind of model than the user chose,
 // and that a model which only the user may choose is not taken by itself.
-func (s *Session) pickModel(ctx context.Context, wanted string) error {
-	chosen, family := s.order.Model != "", s.kind.family(wanted)
+func (s *Session) pickModel(ctx context.Context, wanted string, chosen bool) error {
+	family := s.kind.family(wanted)
 	now := s.Current(Model)
 	list := s.Offered(Model)
 	in := func(id string) bool { return slices.ContainsFunc(list, func(c Choice) bool { return c.ID == id }) }

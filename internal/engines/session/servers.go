@@ -3,6 +3,7 @@ package session
 import (
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -49,4 +50,8 @@ func reachable(servers []Server) (found []mcpServer, notes []string) {
 }
 
 // Notes are sentences for the user about what the open session goes without.
-func (s *Session) Notes() []string { return append([]string(nil), s.notes...) }
+func (s *Session) Notes() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Concat(s.absent, s.notes)
+}

@@ -12,6 +12,10 @@
 // First comes what the engine is:
 //
 //	speed: 40ms                       the pause after each piece of text; 40ms when left out
+//	starts in: 2s                     how long it needs before it says anything; nothing when left out
+//	changes in: 1s                    how long it needs to change the model, the level or the mode
+//	remembers                         it goes on with an earlier conversation of its own, whose
+//	                                  words are not kept; without this line it has none
 //	model: ID | name | about | low, medium*, high
 //	                                  one line for each model, the usual one first; the levels
 //	                                  can be left out, and * marks the usual one

@@ -26,7 +26,8 @@ type Head struct {
 	known    map[key]*facts
 	modes    map[key]Modes // as a session told them last
 	looks    map[key]*look
-	doing    map[string]work // see doing.go
+	doing    map[string]work    // see doing.go
+	coming   map[string]*coming // see beside.go
 	book     *models.Book
 	stage    *played.Stage // see played.go; nil until it is needed
 	stopped  bool

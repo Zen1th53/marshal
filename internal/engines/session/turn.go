@@ -134,6 +134,8 @@ func (s *Session) Send(ctx context.Context, text string, files []File, tell func
 		problem = "This conversation with " + s.kind.title + " has ended."
 	case s.turn != nil:
 		problem = s.kind.title + " is still answering the message before this one."
+	case s.choosing:
+		problem = s.changing()
 	case ctx.Err() != nil:
 		problem = stoppedText
 	}

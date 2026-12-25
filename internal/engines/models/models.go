@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 )
@@ -42,6 +43,7 @@ type Book struct {
 	mu    sync.Mutex
 	pages map[string]*page
 	last  map[string]List
+	soon  map[string]List
 }
 
 type page struct {
@@ -58,12 +60,54 @@ func (b *Book) Last(engine string) List {
 	return b.last[engine]
 }
 
+// Start is what a session tells without a question: every model by its name, and the levels
+// of the one that is set.
+func Start(s Source) List {
+	items, current := s.Models()
+	list := List{Current: current, Read: true}
+	for _, item := range items {
+		m := Model{Item: item}
+		if item.ID == current {
+			m.Efforts, m.Effort = s.Efforts()
+		}
+		list.Models = append(list.Models, m)
+	}
+	return list
+}
+
+// Tell keeps what is known of a list that is not read yet. What was known before stays.
+func (b *Book) Tell(engine string, list List) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.soon[engine].Models) == 0 {
+		b.learned(engine, list)
+	}
+}
+
+// learned needs mu.
+func (b *Book) learned(engine string, list List) {
+	if b.soon == nil {
+		b.soon = map[string]List{}
+	}
+	list.Models = slices.Clone(list.Models)
+	b.soon[engine] = list
+}
+
+// Soon is what is known of the list of an engine while it is being read. The levels of a
+// model that was not asked about yet are missing.
+func (b *Book) Soon(engine string) List {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.soon[engine]
+}
+
 // Forget makes the next Read ask the engine again.
 func (b *Book) Forget(engine string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.pages, engine)
 	delete(b.last, engine)
+	delete(b.soon, engine)
 }
 
 // Read returns the list of an engine. The error is the one of Open, or the end of
@@ -89,17 +133,18 @@ func (b *Book) Read(ctx context.Context, engine string) (List, error) {
 		return List{}, err
 	}
 	defer source.Close()
-	items, current := source.Models()
-	list := List{Current: current, Read: true}
-	for _, item := range items {
-		m := Model{Item: item}
-		if _, now := source.Models(); now == item.ID || source.Choose(ctx, item.ID) == nil {
+	list := Start(source)
+	for i := range list.Models {
+		m := &list.Models[i]
+		if _, now := source.Models(); now == m.ID || source.Choose(ctx, m.ID) == nil {
 			m.Efforts, m.Effort = source.Efforts()
 		}
 		if err := ctx.Err(); err != nil {
 			return List{}, err
 		}
-		list.Models = append(list.Models, m)
+		b.mu.Lock()
+		b.learned(engine, list)
+		b.mu.Unlock()
 	}
 	if len(list.Models) > 0 {
 		p.list, p.at = list, time.Now()

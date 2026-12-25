@@ -42,6 +42,9 @@ type fake struct {
 	pools       []object          // instead of the usual limits
 	methods     []string          // every method that Marshal called, in order
 	models      []object          // instead of the usual ones
+	level       string            // the effort, which it carries over to another model
+	byItself    bool              // it also has the effort "default", which is its own choice
+	manual      string            // a model that takes it out of the mode "auto"
 	legacyOpts  bool              // report modes/models instead of configOptions for mode/model
 
 	mu      sync.Mutex
@@ -104,9 +107,13 @@ func (f *fake) modes() []Mode {
 	case "antigravity":
 		return []Mode{{"default", "Default", "One."}, {"accept-edits", "Accept edits", "Two."}, {"auto", "Auto", "Three."}, {"plan", "Plan", "Four."}}
 	}
-	return []Mode{{"default", "Manual", "Always ask before making changes"}, {"acceptEdits", "Accept edits", "Automatically accept all file edits"},
+	all := []Mode{{"default", "Manual", "Always ask before making changes"}, {"acceptEdits", "Accept edits", "Automatically accept all file edits"},
 		{"plan", "Plan", "Create a plan before making changes"}, {"auto", "Auto", "Claude handles permission decisions"},
 		{"bypassPermissions", "Bypass permissions", "Accepts all permissions"}}
+	if f.manual != "" && f.model == f.manual {
+		return slices.DeleteFunc(all, func(m Mode) bool { return m.ID == "auto" })
+	}
+	return all
 }
 
 // choose takes a mode, or the one that the test wants instead. The caller holds f.mu.
@@ -136,9 +143,12 @@ func (f *fake) options() []object {
 	if !f.legacyOpts {
 		list = append(list, object{"id": "model", "category": "model", "type": "select", "currentValue": f.model, "options": models})
 	}
+	levels := []object{{"value": "medium", "name": "Medium"}, {"value": "high", "name": "High"}}
+	if f.byItself {
+		levels = append(levels, object{"value": "default", "name": "Default"})
+	}
 	if f.model != "haiku" && f.model != "gemini-flash" {
-		list = append(list, object{"id": "effort", "category": "thought_level", "type": "select", "currentValue": "medium",
-			"options": []object{{"value": "medium", "name": "Medium"}, {"value": "high", "name": "High"}}})
+		list = append(list, object{"id": "effort", "category": "thought_level", "type": "select", "currentValue": f.level, "options": levels})
 	}
 	if !f.legacyOpts {
 		list = append(list, object{"id": "mode", "category": "mode", "type": "select", "currentValue": f.mode, "options": modes})
@@ -239,7 +249,12 @@ func (f *fake) serve() {
 			value := m.Params["value"].(string)
 			f.chosen = append(f.chosen, m.Params["configId"].(string)+"="+value)
 			if m.Params["configId"] == "model" {
-				f.model = value
+				if f.model = value; value == f.manual && f.mode == "auto" {
+					f.mode = "default"
+					f.update("current_mode_update", object{"currentModeId": f.mode})
+				}
+			} else if m.Params["configId"] == "effort" {
+				f.level = value
 			} else if m.Params["configId"] == "mode" && !f.choose(value) {
 				f.write(object{"id": m.ID, "error": object{"code": -32602, "message": "Invalid params"}})
 				break
@@ -273,7 +288,7 @@ func (f *fake) serve() {
 }
 
 func newFake(engine string, play func(*fake, <-chan struct{}) object) *fake {
-	f := &fake{engine: engine, play: play, model: "fable", mode: "auto", answers: map[string]chan json.RawMessage{}}
+	f := &fake{engine: engine, play: play, model: "fable", level: "medium", mode: "auto", answers: map[string]chan json.RawMessage{}}
 	switch engine {
 	case "codex":
 		f.model, f.mode = "opus", "agent"
