@@ -116,7 +116,9 @@ type Needs struct {
 
 	// Engines returns the engines to choose from and the choice to begin with,
 	// which can be empty: then it is the first engine with what is usual there.
-	// Once the user has chosen here, only that counts.
+	// Once the user has chosen here, only that counts. It may answer before it knows all
+	// that there is to know: an engine then says so with Coming, and while one does, Engines
+	// is asked again, so that the user can choose from what is there already.
 	Engines func(ctx context.Context) ([]Engine, Choice, error)
 	// Choose tells which engine, model and effort the user has chosen. It can be
 	// nil, since every message says it itself.
@@ -582,6 +584,9 @@ type Engine struct {
 	ID, Name string
 	Models   []Model
 	Usual    string // ID of the model that is used when none is chosen; "" when not known
+	// Coming says that more is being asked: Models may be missing, or lack their efforts and
+	// the usual ones. What is there can be chosen already.
+	Coming bool
 	// Permissions are the engine's own permission modes, in its order and with its
 	// words. None means that they are not known: then nothing about them is shown.
 	Permissions     []Permission

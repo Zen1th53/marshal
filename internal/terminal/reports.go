@@ -188,6 +188,9 @@ func (w *window) limitLine(l Limit) string {
 func span(d time.Duration) string {
 	switch {
 	case d >= 48*time.Hour:
+		if h := int(d.Hours()) % 24; h > 0 {
+			return fmt.Sprintf("%d days %d h", int(d.Hours())/24, h)
+		}
 		return fmt.Sprintf("%d days", int(d.Hours())/24)
 	case d >= time.Hour:
 		return fmt.Sprintf("%d h %d min", int(d.Hours()), int(d.Minutes())%60)
