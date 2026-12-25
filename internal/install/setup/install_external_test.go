@@ -134,8 +134,9 @@ func TestInstallScriptNewTerminalKnowsMarshal(t *testing.T) {
 			run.Dir = home
 			run.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home}
 			out, err := run.Output()
-			if got := strings.TrimSpace(string(out)); got != home+"/.local/bin/marshal" {
-				t.Errorf("it finds %q, error %v", got, err)
+			// The start files of the system may have said something before.
+			if !strings.HasSuffix("\n"+strings.TrimSpace(string(out)), "\n"+home+"/.local/bin/marshal") {
+				t.Errorf("it finds %q, error %v", out, err)
 			}
 		})
 	}
