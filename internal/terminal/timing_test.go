@@ -122,7 +122,10 @@ func TestPiecesArePaintedWhenTheyCome(t *testing.T) {
 		w, needs := joined()
 		s := sit(t, needs)
 		s.say(w, "Count")
-		w.stream <- Event{Kind: TextPiece, Text: strings.Repeat("Some **words** of a `long` reply.\n\n", 5000)}
+		for range 5 { // 170 KB, and the last 34 KB of it still grow
+			w.stream <- Event{Kind: Activity, Title: "Read a.md", State: ActivityDone}
+			w.stream <- Event{Kind: TextPiece, Text: strings.Repeat("Some **words** of a `long` reply.\n\n", 1000)}
+		}
 		s.streams(s.films(), w.stream, Event{})
 		s.ends(w, Event{Kind: Finished})
 	})
