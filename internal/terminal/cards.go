@@ -50,12 +50,7 @@ func (w *window) note() *note {
 	case w.designed != nil:
 		return w.designNote(w.designed)
 	case len(w.notices) > 0:
-		n := &note{entry: screen.Entry{Kind: screen.Question, Title: "Good to know", Text: w.notices[0]}}
-		if more := len(w.notices); more > 1 {
-			n.entry.Title += " · 1 of " + strconv.Itoa(more)
-		}
-		n.button("All right", func() { w.notices = w.notices[1:] })
-		return n
+		return w.saidNote(w.notices)
 	case w.crash != nil:
 		return w.crashNote(*w.crash)
 	case len(w.checks) > 0 && len(w.main.entries) == 0:
@@ -64,25 +59,6 @@ func (w *window) note() *note {
 		return w.memoryNote(w.waiting)
 	}
 	return nil
-}
-
-// askNotices asks what Marshal has to say that belongs to no reply.
-func (w *window) askNotices() {
-	if w.needs.Told != nil {
-		w.followTold()
-		return
-	}
-	if w.needs.Notices == nil {
-		return
-	}
-	w.later(func() func() {
-		all := slices.DeleteFunc(slices.Clone(w.needs.Notices(w.ctx)), func(s string) bool { return strings.TrimSpace(s) == "" })
-		return func() {
-			if w.notices = all; len(all) > 0 {
-				w.moved = w.now()
-			}
-		}
-	})
 }
 
 func (w *window) memoryNote(waiting []Candidate) *note {
@@ -199,27 +175,6 @@ func (w *window) followMemories(each time.Duration) {
 			w.post(func() {
 				if len(w.waiting) > 0 {
 					w.askMemories()
-				}
-			})
-		}
-	})
-}
-
-// followTold takes the sentences of Marshal as they come. The first one stays on
-// the card while others come behind it.
-func (w *window) followTold() {
-	w.stream(func(ctx context.Context) {
-		told := w.needs.Told(ctx)
-		if told == nil {
-			return
-		}
-		for s := range told {
-			if strings.TrimSpace(s) == "" {
-				continue
-			}
-			w.post(func() {
-				if w.notices = append(w.notices, s); len(w.notices) == 1 {
-					w.moved = w.now() // a card has come, or another one gave way
 				}
 			})
 		}

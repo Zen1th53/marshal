@@ -130,6 +130,9 @@ func (w *window) openLeftovers() {
 		var folders, merged []Leftover
 		bytes := int64(0)
 		for _, l := range all {
+			if l.Older {
+				continue // shown, and left alone
+			}
 			if l.Folder {
 				folders = append(folders, l)
 				bytes += l.Size
@@ -159,6 +162,12 @@ func (w *window) openLeftovers() {
 				}
 			}))
 			rows = append(rows, words(l.about(w), screen.Quiet, 2, width)...)
+			if l.Older {
+				if open == l.ID {
+					rows = append(rows, words(l.Branch, screen.Quiet, 2, width)...)
+				}
+				continue
+			}
 			if open != l.ID || n.RemoveLeftovers == nil {
 				continue
 			}
@@ -199,13 +208,16 @@ func (l Leftover) about(w *window) string {
 	if l.Folder {
 		parts = append(parts, "has its folder")
 	}
+	if l.Older {
+		parts = append(parts, "belongs to the earlier Marshal, so it stays as it is")
+	}
 	switch {
 	case l.Branch == "":
 	case l.Merged:
 		parts = append(parts, "you have the work of its branch")
 	case l.Commits:
 		parts = append(parts, "its work is only in its branch")
-	default:
+	case !l.Older: // that one is not told whether its branch is needed
 		parts = append(parts, "nothing would be lost with its branch")
 	}
 	return strings.Join(parts, between)
@@ -248,9 +260,14 @@ func (w *window) openBranches() {
 		if len(all) == 0 {
 			return words("There is no other branch with work of its own.", screen.Quiet, 0, width)
 		}
-		rows := append(words("A click puts a branch among the finished work, to be looked at, tested and merged. The branch itself stays as it is.", screen.Quiet, 0, width), gap())
+		does, click := "A click puts a branch among the finished work, to be looked at, tested and merged. The branch itself stays as it is.", bring
+		if n.BranchChanges != nil {
+			does = "A click shows what a branch has changed. There it can be put among the finished work, to be tested and merged."
+			click = func(b Branch) func() { return func() { w.openBranch(b.Name, w.openBranches) } }
+		}
+		rows := append(words(does, screen.Quiet, 0, width), gap())
 		for _, b := range all {
-			rows = append(rows, item(b.Name, fmt.Sprintf("%s  %s", count(b.Ahead, "commit", "commits"), w.clock(b.At)), bring(b)))
+			rows = append(rows, item(b.Name, fmt.Sprintf("%s  %s", count(b.Ahead, "commit", "commits"), w.clock(b.At)), click(b)))
 			rows = append(rows, words(b.Title, screen.Quiet, 2, width)...)
 		}
 		return rows
