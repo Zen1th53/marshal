@@ -35,8 +35,13 @@ func Now(ctx context.Context, git Git, with func(index string) Git, temporary fu
 		if path = strings.TrimSuffix(path, "\n"); !filepath.IsAbs(path) {
 			path = filepath.Join(top, path)
 		}
-		if data, err := os.ReadFile(path); err == nil {
-			_ = os.WriteFile(index, data, 0o600)
+		info, missing := os.Stat(path)
+		if data, err := os.ReadFile(path); missing == nil && err == nil && os.WriteFile(index, data, 0o600) == nil {
+			// By the age of the list git knows which files may have changed in the second
+			// in which it was written, and looks into those.
+			if os.Chtimes(index, info.ModTime(), info.ModTime()) != nil {
+				os.Remove(index)
+			}
 		}
 	}
 	own := with(index)

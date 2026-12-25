@@ -2,9 +2,11 @@ package work
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -119,4 +121,19 @@ func TestOwnChangesAreOfferedAtOnce(t *testing.T) {
 	offered(true, true)
 	put(t, b.repo, "a.txt", "one\n")
 	offered(true, false)
+}
+
+// Git writes down the time of a file in whole seconds on some computers. A change in the
+// same second as a commit, with the same size, is seen all the same.
+func TestChangeInTheSecondOfACommit(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second))) // a whole second is left
+	put(t, b.repo, "a.txt", "two\n")
+	b.git("add", "-A")
+	put(t, b.repo, "a.txt", "ten\n")
+	time.Sleep(1100 * time.Millisecond)
+	d, err := b.Changes(ctx, Source{Kind: "folder"})
+	if err != nil || len(d.Files) != 1 || len(d.Files[0].Lines) == 0 || !strings.Contains(fmt.Sprint(d.Files[0].Lines), "ten") {
+		t.Errorf("%+v %v", d, err)
+	}
 }
