@@ -18,6 +18,14 @@ const Guide = "This project has a memory that outlasts conversations. " +
 	"only the tool saves it, saying that you will remember it does not. The note then waits in Marshal until the user decides whether it is kept. " +
 	"Notes that matter are put in front of the first message, when there are any, so do not call memory_recall as a routine step before a task or an answer. " + whenToRecall
 
+// ReadingGuide is Guide for the second of two models, which can save nothing. It is also
+// true for one that has no tool at all.
+const ReadingGuide = "This project has a memory that outlasts conversations. You cannot save anything in it. " +
+	"When the user asks you to remember something, say that the first model of this conversation can save it, and do not say that you will remember it. " +
+	"If you have the tool memory_recall, it looks in this memory; no other place holds it. " + whenToRecall + noRoutine
+
+const noRoutine = " It is no routine step before a task or an answer."
+
 const whenToRecall = "Call it when the user asks what was decided, agreed or noted earlier and you do not have the answer, " +
 	"or when you were told that more notes are kept and the task may depend on them."
 
@@ -47,12 +55,12 @@ func (s Server) list() []map[string]any {
 	text := func(about string) property { return property{Type: "string", About: about} }
 	kind := text("What sort of note this is.")
 	kind.Enum = s.Kinds
-	return []map[string]any{
+	all := []map[string]any{
 		{
 			"name":  recallTool,
 			"title": Title(recallTool, nil),
 			"description": "Finds what the project remembers from earlier conversations: decisions, facts, preferences and warnings that the user confirmed. " +
-				whenToRecall + " It is no routine step before a task or an answer.",
+				whenToRecall + noRoutine,
 			"inputSchema": schema(recallArguments{
 				Question: text("The task or question, with the words that a fitting note would use."),
 			}, "question"),
@@ -76,6 +84,10 @@ func (s Server) list() []map[string]any {
 				"idempotentHint": true, "openWorldHint": false},
 		},
 	}
+	if s.Remember == nil {
+		return all[:1]
+	}
+	return all
 }
 
 func schema(properties any, required ...string) map[string]any {
@@ -93,7 +105,7 @@ func (s Server) call(ctx context.Context, params json.RawMessage) (any, *failure
 		return nil, &failure{invalidParams, "the call cannot be read"}
 	}
 	title := Title(asked.Name, asked.Arguments)
-	if title == "" {
+	if title == "" || asked.Name == rememberTool && s.Remember == nil {
 		return nil, &failure{invalidParams, "unknown tool " + asked.Name}
 	}
 	var with struct{ Question, Query, Title, Body, Kind, Replaces string }
