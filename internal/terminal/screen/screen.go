@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen/canvas"
+	"github.com/Zen1th53/marshal/internal/terminal/screen/pace"
 )
 
 const (
@@ -30,14 +31,19 @@ type Screen struct {
 	height int
 	starts map[int]int // the row each entry of the conversation begins on
 	goal   int         // the key of the entry to bring into view, or 0
+	whole  bool        // what is there at the next painting is shown whole
+	hides  bool        // some text was not shown yet at the last painting
 }
 
 type known struct {
 	rev, width int
 	lines      []line
-	mark       int       // the row of lines that a step stands on
-	state      StepState // of a step
-	ended      int       // the beat at which its end was seen here, -1 when it was not
+	mark       int        // the row of lines that a step stands on
+	state      StepState  // of a step
+	ended      int        // the beat at which its end was seen here, -1 when it was not
+	head       int        // rows of a reply before its text
+	letters    int        // of that text, as it is shown
+	pace       *pace.Pace // while it is written out
 }
 
 // Frame is a painted screen.
@@ -51,6 +57,8 @@ type Frame struct {
 	fieldFirst       int
 	page             place // where the page is, no width for none
 	pageRows         int
+
+	Hides bool // some text has come that is not shown yet: it wants to be painted again soon
 
 	PageFirst, PageRoom int // the page's top row, and how many fit
 }
@@ -90,6 +98,9 @@ func (s *Screen) Show(key int) { s.goal = key }
 
 // Follow goes to the end of the conversation and stays there.
 func (s *Screen) Follow() { s.scroll = 0 }
+
+// Whole shows at the next painting whatever has come by then, without writing it out.
+func (s *Screen) Whole() { s.whole = true }
 
 // Paint paints the view.
 func (s *Screen) Paint(v View) Frame {
@@ -139,6 +150,7 @@ func (s *Screen) Paint(v View) Frame {
 		}
 	}
 	s.paintBody(c, talk, topRows, talkEnd)
+	f.Hides = s.hides
 	if v.Page != nil {
 		if v.Page.Place == Over {
 			c.Fade(1, bodyEnd) // what lies behind the page is not for reading now

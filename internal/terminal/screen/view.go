@@ -187,26 +187,29 @@ type Page struct {
 
 // View is everything there is to show.
 type View struct {
-	Cols, Rows int
-	Colour     bool
-	Appearance string // "dark" or "light"; anything else leaves it to the terminal
-	OnLight    bool   // the terminal has a light ground of its own
-	Few        bool   // the terminal has only its own few colours
-	Plain      bool   // the terminal shows only the signs of ASCII
-	Place      string // what is shown when it is not the conversation
-	Calls      Button // something elsewhere that wants a look; "" ID for nothing
-	Quit       Button
-	Entries    []Entry
-	Beside     []Entry  // of the second model, whose reply comes beside the last one of Entries
-	Second     Moving   // the moving line of that one
-	Greeting   []string // while there are no entries
-	ToDo       []Entry  // what the engine still wants to do, over the moving line
-	Moving     Moving
-	Waiting    []Entry // messages that wait, in their order
-	Card       *Entry  // a question of Marshal itself, under the conversation
-	Chips      []Button
-	Notice     string
-	Writing    Writing
-	Status     Status
-	Page       *Page
+	Cols, Rows    int
+	Colour        bool
+	Appearance    string // "dark" or "light"; anything else leaves it to the terminal
+	OnLight       bool   // the terminal has a light ground of its own
+	Few           bool   // the terminal has only its own few colours
+	Plain         bool   // the terminal shows only the signs of ASCII
+	Place         string // what is shown when it is not the conversation
+	Calls         Button // something elsewhere that wants a look; "" ID for nothing
+	Quit          Button
+	Entries       []Entry
+	Beside        []Entry  // of the second model, whose reply comes beside the last one of Entries
+	Second        Moving   // the moving line of that one
+	Greeting      []string // while there are no entries
+	ToDo          []Entry  // what the engine still wants to do, over the moving line
+	Moving        Moving
+	Now           time.Time // for what is written out
+	Arrives       bool      // the last one of Entries is still coming: its text is written out
+	SecondArrives bool      // the same for Beside
+	Waiting       []Entry   // messages that wait, in their order
+	Card          *Entry    // a question of Marshal itself, under the conversation
+	Chips         []Button
+	Notice        string
+	Writing       Writing
+	Status        Status
+	Page          *Page
 }
