@@ -16,6 +16,7 @@ import (
 
 func (r *root) teamOfWeb() web.TeamNeeds {
 	return web.TeamNeeds{
+		Changed: r.moved.watch,
 		Engines: func(ctx context.Context) ([]web.TeamEngine, error) {
 			_, _ = r.offers(ctx) // by its models an engine tells whether somebody is signed in
 			return convert(r.engines.Engines(), r.toWebTeamEngine), nil
@@ -142,6 +143,7 @@ func (r *root) signInOfTerminal(ctx context.Context, engine, account string) <-c
 	out := make(chan terminal.StepLine)
 	go func() {
 		defer close(out)
+		defer r.moved.tell()
 		out <- terminal.StepLine{Line: "The sign-in opens in your browser."}
 		if _, failure := r.engines.SignIn(ctx, engine, account); failure != nil {
 			last := terminal.StepLine{Line: failure.Text, Failed: true}

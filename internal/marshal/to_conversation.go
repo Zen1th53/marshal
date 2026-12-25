@@ -196,7 +196,7 @@ func fromEngine(e engines.Event) conversation.Event {
 	case engines.KindActivity:
 		return conversation.Event{Kind: conversation.ActivityStep, Activity: conversation.Activity{
 			ID: e.Activity.ID, Title: e.Activity.Title, State: activityFromEngine[e.Activity.State],
-			Output: cmp.Or(e.Activity.Output, e.Activity.Why), Cut: e.Activity.Cut, Change: e.Activity.Change, Took: e.Activity.Took}}
+			Output: cmp.Or(e.Activity.Output, e.Activity.Why), Cut: e.Activity.Cut, Change: e.Activity.Change, Took: e.Activity.Took, Declined: e.Activity.Declined}}
 	case engines.KindQuestion:
 		return conversation.Event{Kind: conversation.Asked, Question: conversation.Question{
 			ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason, Plan: e.Question.Plan,

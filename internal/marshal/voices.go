@@ -28,13 +28,13 @@ func (r *root) goesOn(id string) (conversation.Settings, bool) {
 }
 
 // advising is what the user should know before an engine becomes the second, the same in
-// both windows. The engines branch knows best what an engine can do; an empty line of it
-// says that nothing has to be told.
+// both windows. The conversation branch decides, by what the engines branch says of it.
 func (r *root) advising(engine string) conversation.Advising {
-	if a := r.adviceOf(engine); a != (engines.Advice{}) {
-		return conversation.Advising{Possible: a.Can, Text: a.Line}
+	may := r.conversation.Advising(engine) // it refuses an engine that is not Sure
+	if a := r.adviceOf(engine); !may.Possible && !a.Can && a.Line != "" {
+		may.Text = a.Line
 	}
-	return r.conversation.Advising(engine)
+	return may
 }
 
 func (r *root) adviceOf(engine string) engines.Advice {

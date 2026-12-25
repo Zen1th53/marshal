@@ -318,7 +318,7 @@ func toWebEvent(e conversation.Event) web.Event {
 		Kind: toWebKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On, Mode: e.PermissionMode,
 		Activity: toWebActivity(e.Activity), Question: toWebQuestion(e.Question),
 		Facts: toWebFacts(e.Facts), Stopped: e.Stopped, EndedByMarshal: e.EndedByMarshal, Turn: e.Turn, Steps: convert(e.Steps, toWebStep), Quiet: web.Quiet(e.Quiet),
-		SignIn: toWebSignIn(e.SignIn), Missing: e.Missing, Second: e.Voice == conversation.SeatSecond,
+		SignIn: toWebSignIn(e.SignIn), Missing: e.Missing || e.Useless, Limited: e.Limited, Second: e.Voice == conversation.SeatSecond,
 	}
 	switch {
 	case e.Kind == conversation.AddedToTurn && e.Added != nil:
@@ -376,7 +376,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: toWebReply(t.Notes, t.Reply),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff, EndedByMarshal: t.EndedByMarshal,
-		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing, Steps: convert(t.Steps, toWebStep),
+		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless, Limited: t.Limited, Steps: convert(t.Steps, toWebStep),
 	}
 	if t.Second != nil {
 		out.Who = toWebWho[t.Who]
@@ -384,7 +384,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 	if by, s := t.Second, t.SecondReply; by != nil && s != nil {
 		out.Second = &web.Turn{Engine: toWebEngineID(by.Engine), Model: by.Model, Effort: by.Effort,
 			Reply: toWebReply(s.Notes, s.Reply), State: toWebTurnState[s.State], Failure: s.Failure, Button: toWebButton(s.Button), SignIn: toWebSignIn(s.SignIn),
-			Missing: s.Missing, Steps: convert(s.Steps, toWebStep), Facts: toWebFacts(s.Facts), CutOff: s.CutOff, EndedByMarshal: s.EndedByMarshal}
+			Missing: s.Missing || s.Useless, Limited: s.Limited, Steps: convert(s.Steps, toWebStep), Facts: toWebFacts(s.Facts), CutOff: s.CutOff, EndedByMarshal: s.EndedByMarshal}
 	}
 	return out
 }

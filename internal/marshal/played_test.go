@@ -14,13 +14,18 @@ import (
 // one it is not asked for. No program can start.
 func playedHere(t *testing.T, script string) (*root, *page) {
 	t.Helper()
+	return playedIn(t, script, t.TempDir(), t.TempDir())
+}
+
+func playedIn(t *testing.T, script, folder, state string) (*root, *page) {
+	t.Helper()
 	alone(t)
 	t.Setenv("MARSHAL_PLAYED_ENGINE", script)
 	head := engines.New()
 	head.StartWith(func(program string, _ []string, _ string, _ []string) (engines.Process, error) {
 		return nil, errors.New("nothing may start here: " + program)
 	})
-	r := beginWith(t, head, t.TempDir(), t.TempDir())
+	r := beginWith(t, head, folder, state)
 	return r, visit(t, r)
 }
 

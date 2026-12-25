@@ -26,7 +26,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 	needs := terminal.Needs{
 		Send: func(ctx context.Context, m terminal.Message) <-chan terminal.Event {
 			said := fromTerminalMessage(m)
-			return relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), toTerminalEvent)
+			return telling(&r.moved, relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), toTerminalEvent))
 		},
 		ProgressInReply: true,
 		Follow: func(ctx context.Context, id string) (<-chan terminal.Event, bool) {
@@ -88,6 +88,12 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		SendAgain: func(_ context.Context, conversation, turn string) error {
 			return r.sendAgain(conversation, turn)
 		},
+		CutOffs: func(context.Context) ([]terminal.CutReply, error) {
+			all, err := r.conversation.CutOffs()
+			return convert(all, func(c conversation.CutOff) terminal.CutReply {
+				return terminal.CutReply{Conversation: c.Conversation, Title: c.Title, Lead: c.Who != conversation.SeatSecond, Second: c.Who == conversation.SeatSecond}
+			}), err
+		},
 		Leave: func(_ context.Context, conversation, turn string) error {
 			return r.conversation.Leave(conversation, turn)
 		},
@@ -122,6 +128,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		LimitList:    r.limitsOfTerminal,
 		EngineStates: r.engineStates,
 		LookAtEngine: func(ctx context.Context, id string) (terminal.EngineState, error) {
+			defer r.moved.tell()
 			s, there := r.install.LookAtEngine(ctx, id)
 			if !there {
 				return terminal.EngineState{}, errors.New("There is no such engine.")
@@ -326,7 +333,7 @@ var (
 func toTerminalEvent(e conversation.Event) terminal.Event {
 	out := terminal.Event{Kind: toTerminalKind[e.Kind], Conversation: e.Conversation, Turn: e.Turn, Text: e.Text, On: e.On, Permission: e.PermissionMode,
 		Facts: toTerminalFacts(e.Facts), Stopped: e.Stopped, EndedByMarshal: e.EndedByMarshal, Used: e.Context.Used, Size: e.Context.Size, Button: toTerminalButton(e.Button),
-		SignIn: (*terminal.SignInPlace)(e.SignIn), Second: e.Voice == conversation.SeatSecond}
+		SignIn: (*terminal.SignInPlace)(e.SignIn), Second: e.Voice == conversation.SeatSecond, Limited: e.Limited}
 	switch e.Kind {
 	case conversation.ActivityStep:
 		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalActivity(e.Activity), e.Activity.Output
@@ -347,7 +354,7 @@ func toTerminalEvent(e conversation.Event) terminal.Event {
 		})
 		fallthrough
 	case conversation.Answered:
-		out.QuestionID, out.Answer = e.Question.ID, e.Question.Answer
+		out.QuestionID, out.Answer, out.Words = e.Question.ID, e.Question.Answer, e.Question.Words
 	}
 	return out
 }
@@ -423,7 +430,7 @@ func toTerminalPiece(p conversation.Part) terminal.PastPiece {
 		out.Added = &terminal.Message{Text: p.Added.Text, Files: convert(p.Added.Files, toTerminalFile)}
 	}
 	if p.Question != nil {
-		out.Question = &terminal.PastQuestion{Text: p.Question.Text, Plan: p.Question.Plan, Reason: p.Question.Reason}
+		out.Question = &terminal.PastQuestion{Text: p.Question.Text, Plan: p.Question.Plan, Reason: p.Question.Reason, Words: p.Question.Words}
 		for _, c := range p.Question.Choices {
 			if c.ID == p.Question.Answer {
 				out.Question.Answer, out.Question.No = c.Label, c.No

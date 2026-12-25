@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -203,6 +204,41 @@ func TestWindowsHearEachOther(t *testing.T) {
 	}
 }
 
+// signing is the played engine with a sign-in that changes who is signed in.
+type signing struct {
+	*playedEngine
+	in *atomic.Bool
+}
+
+func (s signing) Accounts() []engines.Account {
+	all := s.playedEngine.Accounts()
+	if s.in.Load() {
+		all[1].Email = "b…@example.org"
+	}
+	return all
+}
+
+func (s signing) SignIn(ctx context.Context, engine, account string) (engines.Account, *engines.Failure) {
+	s.in.Store(true)
+	return s.playedEngine.SignIn(ctx, engine, account)
+}
+
+// A sign-in in the terminal shows on the page without a press.
+func TestPageHearsOfASignIn(t *testing.T) {
+	alone(t)
+	played := &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}
+	r := beginWith(t, signing{played, &atomic.Bool{}}, t.TempDir(), t.TempDir())
+	defer r.close()
+	p := visit(t, r)
+	p.until("who is signed in", rawHas("a…@example.org"))
+	for l := range r.needsOfTerminal(nil).SignIn(t.Context(), "claude") {
+		if l.Failed {
+			t.Fatal(l.Line)
+		}
+	}
+	p.until("the sign-in of the terminal", rawHas("b…@example.org"))
+}
+
 // The second model of the played engine keeps to its reading mode: what it changes without
 // asking is not written, and reads as declined in both windows. The same words to the lead
 // write the file.
@@ -246,13 +282,11 @@ func TestSecondWritesNothing(t *testing.T) {
 	}
 }
 
-// Before a second is added both windows say the same about its engine.
+// An engine that is not sure is no second, and both windows say why.
 func TestSecondIsToldBefore(t *testing.T) {
 	r, d := beginDuo(t, t.TempDir(), t.TempDir())
 	defer r.close()
-	const line = "It can write."
-	d.advice.Store(&engines.Advice{Can: true, Line: line})
-	p := visit(t, r)
+	d.advice.Store(&engines.Advice{Can: true, Line: "It can write."})
 	says := func(want string) func(frame) bool {
 		return func(f frame) bool {
 			adds := drawn(f).Conversation.Facts.Adds
@@ -267,12 +301,14 @@ func TestSecondIsToldBefore(t *testing.T) {
 		}
 		return all[at]
 	}
-	p.until("the sentence", says(line))
-	if e := inTerminal(); e.AsSecond != line || e.NotSecond {
+	if e := inTerminal(); !strings.Contains(e.AsSecond, "nothing surely keeps it from changing files") || !e.NotSecond {
 		t.Fatalf("the terminal says %q, %v", e.AsSecond, e.NotSecond)
 	}
+	if may := r.needsOfWeb().Conversation.Two.Advising("codex"); may.Possible || may.Text == "" {
+		t.Fatalf("the page offers it: %+v", may)
+	}
 	d.advice.Store(&engines.Advice{Can: true, Sure: true})
-	p = visit(t, r)
+	p := visit(t, r)
 	p.until("no sentence", says(""))
 	if e := inTerminal(); e.AsSecond != "" || e.NotSecond {
 		t.Fatalf("the terminal says %q, %v", e.AsSecond, e.NotSecond)

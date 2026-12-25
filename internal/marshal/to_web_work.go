@@ -134,7 +134,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		Talk:       r.work.Talk,
 		Goal: func() (web.WorkGoal, error) {
 			g, err := r.work.Goal()
-			return web.WorkGoal{Orders: g.Orders, Requirements: g.Requirements, Design: g.Design, Review: toWebReview(g.Review)}, err
+			return web.WorkGoal{Orders: g.Orders, Requirements: g.Requirements, Design: g.Design, DesignFor: g.DesignFor, Review: toWebReview(g.Review)}, err
 		},
 		SaveNotes:  r.work.SaveNotes,
 		ForgetGoal: r.work.ForgetGoal,
@@ -271,7 +271,7 @@ func toWebRun(k work.Run) web.Run {
 		Button: toWebWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
 		Review: toWebReview(k.Review), ReviewWhy: k.ReviewWhy, Check: toWebCheck(k.Check), Files: k.Files, Mode: web.WorkMode(k.Mode),
-		Empty: k.Empty, Next: k.Newer, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit), AtLimit: k.Wants == work.WantsLimit,
+		Empty: k.Empty, Next: k.Newer, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit), AtLimit: k.Wants == work.WantsLimit, CutOff: k.Wants == work.WantsCut,
 		Dropped: convert(k.Dropped, func(d work.Dropped) web.WorkDropped { return web.WorkDropped(d) }),
 	}
 }
@@ -298,7 +298,7 @@ func toWebWorkEvent(e work.Event) web.WorkEvent {
 		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: e.Activity.Output,
 			Cut: e.Activity.Cut, Took: e.Activity.Took},
 		Steps:    convert(e.Steps, func(s work.Step) web.WorkStep { return web.WorkStep{Title: s.Title, State: string(s.State)} }),
-		Question: toWebWorkQuestion(e.Question), Mode: web.WorkMode(e.Mode),
+		Question: toWebWorkQuestion(e.Question), Mode: web.WorkMode(e.Mode), Design: e.Design,
 	}
 }
 
