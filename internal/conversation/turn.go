@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -89,7 +90,9 @@ func (live *running) tell(ev Event) {
 }
 
 // Take takes the user's message and returns the reply as a stream. The first
-// event comes at once and tells the conversation's id. The stream ends with one
+// event comes at once and tells the conversation's id. Until the engine says something,
+// Progress tells what Marshal does: that it sends the message, starts the engine, waits for
+// the first word. The stream ends with one
 // Finished or Failed, after the turn was saved, and is then closed. An empty
 // message is not sent: its stream is closed without an event. The caller reads
 // to the end or cancels ctx, which stops the turn like Stop does.
@@ -101,19 +104,21 @@ func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 		return events
 	}
 	isNew := m.Conversation == ""
-	if isNew {
-		m.Conversation = newID()
-	} else {
+	if !isNew {
 		m.Before, m.Origin = nil, nil
 	}
 	if m.Origin != nil && (m.Origin.Engine == "" || m.Origin.Session == "") {
 		m.Origin = nil
 	}
+	if isNew && m.Origin == nil { // the other one needs a session that knows the origin
+		m.Conversation = h.adopt()
+	}
+	m.Conversation = cmp.Or(m.Conversation, newID())
 	m.Text, m.Files = ready.Text, convert(ready.Files, fromComposeFile)
 
 	stop, end := context.WithCancel(ctx)
 	live := newRunning(newID(), m.Conversation, end)
-	live.tell(Event{Kind: Thinking, On: true})
+	live.tell(Event{Kind: Progress, Text: sendingLine})
 	if refusal := h.begin(m.Conversation, live); refusal != "" {
 		end()
 		live.end(Event{Kind: Failed, Text: refusal})
@@ -195,6 +200,7 @@ func (h *Head) Close() {
 	for _, live := range h.running {
 		all = append(all, live)
 	}
+	h.sessions.UnprepareAll()
 	h.mu.Unlock()
 	for _, live := range all {
 		live.stop()
@@ -331,13 +337,16 @@ func (h *Head) answers(stop context.Context, live *running, m Message, isNew boo
 // reply gets the engine's reply over the conversation's session. turn has what came before it.
 func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool, turn *Turn) reply.Result {
 	live.key = "" // of the engine before, after a limit
-	choice := session.Choice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
+	choice := choiceOf(m)
 	earlier, err := h.earlier(m.Conversation, live.turn, isNew)
 	if err != nil {
 		return reply.Result{Failure: err.Error()}
 	}
 	earlier = toldOnce(earlier, m)
 	origin := originOf(m, earlier)
+	if !h.sessions.Ready(m.Conversation, choice) {
+		live.tell(Event{Kind: Progress, Text: h.startingLine(m.Engine)})
+	}
 	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, h.resume(earlier, origin, m), func(line string) {
 		if line != "" {
 			live.tell(Event{Kind: Progress, Text: line})
@@ -413,6 +422,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 		}
 	}
 	s.Noted = true
+	word := firstWord{tell: live.tell}
 	engine := reply.Engine{
 		Send: func(ctx context.Context) <-chan reply.Event {
 			text := voice.Say(front, m.Text)
@@ -422,7 +432,9 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 			}
 			s.Told = work
 			live.replies(s.Handle)
-			return incoming(ctx, h.reading(s.Handle, h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files})))
+			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files})
+			word.sent()
+			return incoming(ctx, h.reading(s.Handle, events))
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
 		Added:  live.added,
@@ -433,12 +445,12 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 		if ev.Kind == reply.Asked { // open before it is shown, so that no click is too early
 			live.noteAsked(question(ev.Question))
 			live.desk.Open(ev.Question.ID, convert(ev.Question.Choices, func(c reply.Choice) string { return c.ID }), func() {
-				live.tell(fromReply(ev))
+				word.pass(fromReply(ev))
 				h.board.Ask(live.turn, ev.Question.ID, question(ev.Question))
 			})
 			return
 		}
-		live.tell(fromReply(ev))
+		word.pass(fromReply(ev))
 	})
 	result.Parts = append(result.Parts, live.replied()...)
 	result.Notes = append(notes, result.Notes...)

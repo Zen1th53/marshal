@@ -34,7 +34,7 @@ func (a *adviser) tell(ev Event) {
 func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool, lead Facts) SecondReply {
 	a := &adviser{live: live, facts: h.factsOfSecond(m.Second, live)}
 	a.tell(Event{Kind: VoiceStarted, Facts: a.facts})
-	a.tell(Event{Kind: Thinking, On: true})
+	a.tell(Event{Kind: Progress, Text: sendingLine})
 	stop, end := context.WithCancelCause(stop)
 	defer end(nil)
 	result, key := h.consult(stop, end, a, m, isNew, lead)
@@ -131,15 +131,18 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 	}
 	s.Noted = true
 
+	word := firstWord{tell: a.tell}
 	result = reply.Run(stop, reply.Engine{
 		Send: func(ctx context.Context) <-chan reply.Event {
 			s.Introduced, s.Told = true, work
-			return incoming(ctx, h.guarded(a.mode, s.Handle, end, h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files})))
+			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files})
+			word.sent()
+			return incoming(ctx, h.guarded(a.mode, s.Handle, end, events))
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
 		SoFar:  func(now reply.Result) { a.soFar(notes, now) },
 		Every:  h.every,
-	}, func(ev reply.Event) { a.tell(fromReply(ev)) })
+	}, func(ev reply.Event) { word.pass(fromReply(ev)) })
 	result.Notes = append(notes, result.Notes...)
 	key = h.used(h.seconds, m.Conversation, s, result, introducing)
 	if leftIn(stop, result) != nil { // it does not keep to what it may do
@@ -173,6 +176,9 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 	first := "" // the mode to open it in
 	if h.needs.Engine.Reads != nil {
 		first, _ = least(h.needs.Engine.Reads(v.Engine).Modes)
+	}
+	if !h.seconds.Ready(m.Conversation, choice) {
+		say(h.startingLine(v.Engine))
 	}
 	s, err := h.seconds.Get(stop, m.Conversation, choice, first, from, say)
 	if err != nil {

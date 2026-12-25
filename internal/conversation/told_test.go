@@ -161,7 +161,7 @@ func TestWhatEnginesTellBesideTheText(t *testing.T) {
 			t.Fatalf("event: %+v", ev)
 		}
 	}
-	want := []EventKind{Thinking, StepsTold, TriesAgain, Thinking, ActivityStep, CommandQuiet, ActivityStep, ActivityStep, Asked, StepsTold, Finished}
+	want := []EventKind{Progress, Progress, Progress, StepsTold, TriesAgain, ActivityStep, CommandQuiet, ActivityStep, ActivityStep, Asked, StepsTold, Finished}
 	if !slices.Equal(kinds, want) {
 		t.Fatalf("stream: %v", kinds)
 	}

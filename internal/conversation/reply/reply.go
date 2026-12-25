@@ -61,9 +61,9 @@ type run struct {
 
 // Run carries one turn: it sends, hands every event but the last to emit, and
 // returns when the engine is done. Cancelling stop asks the engine to stop;
-// what has arrived is kept. The caller has already shown that thinking is on.
+// what has arrived is kept. That the engine thinks is told only when the engine says so.
 func Run(stop context.Context, engine Engine, emit func(Event)) Result {
-	r := &run{emit: emit, thinking: true}
+	r := &run{emit: emit}
 	if stop.Err() != nil {
 		r.Stopped = true
 	} else {

@@ -255,7 +255,7 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 	stop, end := context.WithCancel(context.Background())
 	live := newRunning(item.ID, conversation, end)
 	live.queued, live.again, live.actsOn = true, w.Again, w.ActsOn
-	live.tell(Event{Kind: Thinking, On: true})
+	live.tell(Event{Kind: Progress, Text: sendingLine})
 	if refusal := h.begin(conversation, live); refusal != "" {
 		end()
 		h.line.Back(conversation, item.Held)

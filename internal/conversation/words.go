@@ -121,9 +121,10 @@ const (
 	Failed       EventKind = "failed"   // Text is one plain sentence; Button when one click helps
 
 	// Progress is a plain line, in Text, about what happens before the reply can
-	// come, such as an installation. A new line replaces the one before it.
-	// Thinking stays on meanwhile, except while the message waits for a limit, which can
-	// take hours. It holds until anything else of the reply comes, and it is not saved.
+	// come: that the message is sent, the engine is started or installed, its first word
+	// is waited for. It is the first event of every reply, so a window has true words from
+	// the first moment, and Thinking comes only when the engine says that it thinks.
+	// A new line replaces the one before it. It holds until anything else of the reply comes, and it is not saved.
 	Progress EventKind = "progress"
 
 	// Answered says that a question has got its answer, in this window or in

@@ -142,8 +142,9 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 			}
 		}
 	}
-	// thinking: at once, with its text, and off when the reply begins
-	want := "thinking thinking thinking text text activity activity question answered text finished"
+	// progress: the message is sent, the engine started, its first word waited for; thinking:
+	// when the engine does, with its text, and off when the reply begins
+	want := "progress progress progress thinking thinking text text activity activity question answered text finished"
 	if got := strings.Join(kinds, " "); got != want {
 		t.Fatalf("stream:\n%s\nwant:\n%s", got, want)
 	}

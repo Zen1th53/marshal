@@ -199,13 +199,13 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 	lead.reply("did it.")
 	<-done
 	all := rest(t, other)
-	if got := only(all, SeatSecond); got != "voice-started thinking thinking text text voice-ended" {
+	if got := only(all, SeatSecond); got != "voice-started progress progress progress text text voice-ended" {
 		t.Fatalf("the second told: %s", got)
 	}
-	if got := only(all, SeatLead); got != "voice-started thinking thinking text text voice-ended" {
+	if got := only(all, SeatLead); got != "voice-started progress progress progress text text voice-ended" {
 		t.Fatalf("the lead told: %s", got)
 	}
-	if got := only(all, ""); got != "thinking thinking finished" || all[len(all)-1].Kind != Finished || seen[len(seen)-1].Kind != Finished {
+	if got := only(all, ""); got != "progress finished" || all[len(all)-1].Kind != Finished || seen[len(seen)-1].Kind != Finished {
 		t.Fatalf("the whole turn told: %s", got)
 	}
 	eventually(t, "the second was told no", func() bool {

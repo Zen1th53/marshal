@@ -145,8 +145,8 @@ func TestContextNotesAndButtonStayWithTheTurn(t *testing.T) {
 			t.Fatalf("stream:\n%s\nwant:\n%s", got, want)
 		}
 	}
-	say("thinking note thinking context context note thinking failed ")
-	say("thinking thinking context context note thinking failed ") // the session is the same one
+	say("progress progress note progress thinking context context note thinking failed ")
+	say("progress progress thinking context context note thinking failed ") // the session is the same one
 	c, err := h.Open(id)
 	if err != nil || len(c.Turns) != 2 {
 		t.Fatalf("%+v %v", c, err)

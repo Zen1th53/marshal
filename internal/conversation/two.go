@@ -15,7 +15,6 @@ func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNe
 	live.paired = true
 	live.adding.Unlock()
 	live.both = asksLead && asksSecond
-	live.tell(Event{Kind: Thinking}) // from here on each has its own
 
 	// Both can be stopped before the first of them begins.
 	stops := map[Seat]context.Context{}
@@ -47,7 +46,7 @@ func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNe
 	if asksLead {
 		live.seat = SeatLead
 		live.tell(Event{Kind: VoiceStarted, Facts: turn.Facts})
-		live.tell(Event{Kind: Thinking, On: true})
+		live.tell(Event{Kind: Progress, Text: sendingLine})
 		last = h.answers(stops[SeatLead], live, m, isNew, noMode, turn)
 		live.ended(SeatLead)
 		if live.thinking {

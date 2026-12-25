@@ -187,9 +187,9 @@ func TestProgressAndButtonReachTheWindow(t *testing.T) {
 	}
 	all := say("Go")
 	want := []Event{
-		{Kind: Thinking, On: true},
+		{Kind: Progress, Text: sendingLine},
+		{Kind: Progress, Text: "Starting the engine…"},
 		{Kind: Progress, Text: "Installing"},
-		{Kind: Thinking},
 		{Kind: Failed, Text: "Node.js is missing.", Button: page},
 	}
 	if !reflect.DeepEqual(all, want) {
@@ -199,10 +199,11 @@ func TestProgressAndButtonReachTheWindow(t *testing.T) {
 	missing = false
 	all = say("Again")
 	want = []Event{
-		{Kind: Thinking, On: true},
+		{Kind: Progress, Text: sendingLine},
+		{Kind: Progress, Text: "Starting the engine…"},
 		{Kind: Progress, Text: "Installing"},
+		{Kind: Progress, Text: waitingLine},
 		{Kind: Progress, Text: "Starting"},
-		{Kind: Thinking},
 		{Kind: TextPiece, Text: "Hello"},
 		{Kind: Failed, Text: "Not signed in.", Button: page},
 	}

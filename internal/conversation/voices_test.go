@@ -129,23 +129,21 @@ func TestNobodyThinksWhileTheLimitIsWaitedFor(t *testing.T) {
 	h.spare = -time.Hour // waiting is offered, however slow this computer is, and is over at once
 	events := h.Take(context.Background(), Message{Text: "one"})
 	s.ends <- Event{Kind: Failed, Text: "Limit.", Limit: &Limit{Until: time.Now().Add(time.Hour)}}
-	thinking := false
 	read := func(end EventKind) (last Event) {
 		for last.Kind != end {
-			last, _ = next(t, events)
-			if last.Kind == Thinking {
-				thinking = last.On
+			if last, _ = next(t, events); last.Kind == Thinking {
+				t.Fatal("it is said to think, but the engine said nothing of that")
 			}
 		}
 		return last
 	}
 	asked := read(Asked)
 	must(t, h.Answer(asked.Conversation, asked.Question.ID, "wait"))
-	if line := read(Progress); thinking || !strings.HasPrefix(line.Text, "Waiting for the limit") {
-		t.Fatalf("thinking %v while %q", thinking, line.Text)
+	if line := read(Progress); !strings.HasPrefix(line.Text, "Waiting for the limit") {
+		t.Fatalf("told: %q", line.Text)
 	}
-	if line := read(Progress); !thinking || strings.HasPrefix(line.Text, "Waiting") {
-		t.Fatalf("thinking %v while %q", thinking, line.Text)
+	if line := read(Progress); strings.HasPrefix(line.Text, "Waiting") {
+		t.Fatalf("told: %q", line.Text)
 	}
 	s.ends <- Event{Kind: Finished}
 	rest(t, events)
