@@ -256,17 +256,13 @@ func (w *window) newConversation() {
 	if w.main.conversation == "" && len(w.main.entries) == 0 {
 		change = w.change // it is a new one already, and what is written is for it
 	}
-	change("The new conversation could not be started.", func() (func(), error) {
-		var err error
-		if w.needs.NewConversation != nil {
-			err = w.needs.NewConversation(w.ctx)
-		}
+	change("", func() (func(), error) { // it cannot fail
 		return func() {
 			w.show("", nil)
 			w.askLast()
 			w.askCuts()
 			w.loadEngines() // what a new one begins with may have changed
-		}, err
+		}, nil
 	})
 }
 
@@ -302,8 +298,8 @@ func (w *window) open(id string) {
 	w.openWith(change, id, w.needs.Follow)
 }
 
-// openFollowing reads the conversation on the screen again.
-func (w *window) openFollowing(id string, follow follower) { w.openWith(w.change, id, follow) }
+// openAgain reads the conversation on the screen again. No reply is coming there.
+func (w *window) openAgain(id string) { w.openWith(w.change, id, nil) }
 
 func (w *window) openWith(change func(string, func() (func(), error)), id string, follow follower) {
 	change("This conversation could not be opened.", func() (func(), error) {
@@ -358,14 +354,7 @@ func (w *window) put(conversation string, past []Past) {
 			}
 		}
 		first := len(k.entries)
-		pieces := m.Pieces
-		if len(pieces) == 0 {
-			for _, a := range m.Activities {
-				pieces = append(pieces, PastPiece{Activity: &a})
-			}
-			pieces = append(pieces, PastPiece{Text: m.Text})
-		}
-		for _, p := range pieces {
+		for _, p := range m.Pieces {
 			switch {
 			case p.Activity != nil:
 				w.step(k, t, "", *p.Activity)
@@ -560,9 +549,9 @@ func (w *window) actOn(id string) {
 			w.effortOfSecond(i)
 			return
 		}
-		if _, m, _ := w.chosen(); i < len(m.efforts()) {
+		if _, m, _ := w.chosen(); i < len(m.Levels) {
 			c := w.present() // the effort belongs to the model on the screen
-			c.Effort = m.efforts()[i].ID
+			c.Effort = m.Levels[i].ID
 			w.choose(c)
 		}
 	case choosePermission:
@@ -588,11 +577,7 @@ func (w *window) choose(c Choice) {
 		w.picks++
 		w.before, w.unsent = nil, true
 	}
-	w.change("The engine could not be changed.", func() (func(), error) {
-		var err error
-		if w.needs.Choose != nil {
-			err = w.needs.Choose(w.ctx, c)
-		}
+	w.change("", func() (func(), error) { // it cannot fail
 		return func() {
 			engine := w.present().EngineID
 			w.choice, w.held = c, Choice{}
@@ -609,7 +594,7 @@ func (w *window) choose(c Choice) {
 					w.allowed = allowed{engine: c.EngineID, id: w.engine(c.EngineID).UsualPermission, unsent: true}
 				}
 			}
-		}, err
+		}, nil
 	})
 }
 
@@ -695,19 +680,8 @@ func (m Model) name() string {
 	return m.Name + ", now " + m.Stands
 }
 
-func (m Model) efforts() []Effort {
-	if len(m.Levels) > 0 {
-		return m.Levels
-	}
-	var all []Effort
-	for _, id := range m.Efforts {
-		all = append(all, Effort{ID: id, Name: id})
-	}
-	return all
-}
-
 func (m Model) effort(id string) Effort {
-	for _, e := range m.efforts() {
+	for _, e := range m.Levels {
 		if e.ID == id {
 			return e
 		}
@@ -915,9 +889,9 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 				}
 			}
 		}
-		if len(model.efforts()) > 0 {
+		if len(model.Levels) > 0 {
 			v.Rows = append(v.Rows, screen.Row{Words: true}, screen.Row{Button: screen.Button{Label: "Effort"}, Head: true})
-			for i, effort := range model.efforts() {
+			for i, effort := range model.Levels {
 				row(numbered(chooseEffort, i), effort.Name, "")
 				v.Rows[len(v.Rows)-1].Mark = effort == present
 			}

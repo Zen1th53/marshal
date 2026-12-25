@@ -10,33 +10,18 @@ import (
 
 // What Marshal has to say that belongs to no reply: the card for it, and where that leads.
 
-// askNotices asks what there is to say, at the start and then as it comes.
+// askNotices listens to what there is to say, for as long as the window is open.
 func (w *window) askNotices() {
-	n := w.needs
-	switch {
-	case n.Says != nil:
-		w.stream(func(ctx context.Context) { hear(w, n.Says(ctx), func(s Said) Said { return s }) })
-	case n.Told != nil:
-		w.stream(func(ctx context.Context) { hear(w, n.Told(ctx), func(s string) Said { return Said{Text: s} }) })
-	case n.Notices != nil:
-		w.later(func() func() {
-			all := n.Notices(w.ctx)
-			return func() {
-				for _, s := range all {
-					w.takeSaid(Said{Text: s})
-				}
-			}
-		})
-	}
-}
-
-func hear[T any](w *window, told <-chan T, as func(T) Said) {
-	if told == nil {
+	if w.needs.Says == nil {
 		return
 	}
-	for one := range told {
-		w.post(func() { w.takeSaid(as(one)) })
-	}
+	w.stream(func(ctx context.Context) {
+		if told := w.needs.Says(ctx); told != nil {
+			for s := range told {
+				w.post(func() { w.takeSaid(s) })
+			}
+		}
+	})
 }
 
 // takeSaid puts one behind the others, or in the place of the one with its ID. The first one

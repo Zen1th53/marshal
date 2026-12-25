@@ -169,7 +169,7 @@ func TestReasonIsNotFolded(t *testing.T) {
 func TestDeclinedStep(t *testing.T) {
 	_, needs := joined()
 	text := frame(needs, 100, 30, func(w *window) {
-		w.show("c2", []Past{{FromUser: true, Text: "dig"}, {Activities: []PastActivity{{Title: "Change a.go", State: ActivityRefused, Took: 2 * time.Second}}, Text: "I may not."}})
+		w.show("c2", []Past{{FromUser: true, Text: "dig"}, {Pieces: []PastPiece{{Activity: &PastActivity{Title: "Change a.go", State: ActivityRefused, Took: 2 * time.Second}}, {Text: "I may not."}}}})
 	})
 	if !strings.Contains(text, "– Change a.go  declined") {
 		t.Fatal(text)
@@ -183,9 +183,9 @@ func TestBrokenAdvice(t *testing.T) {
 	needs.Leave = needs.SendAgain
 	broken := map[string]Past{"cut off": {CutOff: true}, "ended": {EndedByMarshal: true}, "failed": {Failure: "It broke."}}
 	for name, p := range broken {
-		p.BySecond, p.By, p.Turn, p.Text, p.Facts = true, swift, "t", "Half of it", Facts{Engine: "two", Model: "swift"}
+		p.BySecond, p.By, p.Turn, p.Pieces, p.Facts = true, swift, "t", inOne("Half of it"), Facts{Engine: "two", Model: "swift"}
 		past := pastOfTwo()[:1]
-		past = append(past, p, Past{By: past[0].Choice, Text: "Yes."})
+		past = append(past, p, Past{By: past[0].Choice, Pieces: inOne("Yes.")})
 		text := frame(needs, 100, 40, func(w *window) {
 			w.engines, _, _ = needs.Engines(context.Background())
 			w.show("c2", past)

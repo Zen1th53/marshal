@@ -100,7 +100,7 @@ func (w *window) openBack() {
 			if e.Kind != screen.You || turn == "" {
 				continue
 			}
-			text := strings.Join(strings.Fields(e.Text), " ")
+			text := oneLine(e.Text)
 			if text == "" {
 				text = strings.Join(e.Files, ", ")
 			}
@@ -248,7 +248,7 @@ func stepList(name string, all []ToDoStep) []screen.Entry {
 		if s.State != 0 {
 			state = stepState(s.State)
 		}
-		out = append(out, screen.Entry{Kind: screen.Step, Text: strings.Join(strings.Fields(s.Text), " "), State: state})
+		out = append(out, screen.Entry{Kind: screen.Step, Text: oneLine(s.Text), State: state})
 	}
 	return out
 }
@@ -263,7 +263,7 @@ func quietWords(e Event) string {
 		}
 	}
 	said += ", it may wait for somebody to type"
-	if title := strings.Join(strings.Fields(stepWords(e.Title)), " "); title != "" {
+	if title := oneLine(stepWords(e.Title)); title != "" {
 		said += ": " + title
 	}
 	return said

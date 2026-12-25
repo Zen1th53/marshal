@@ -14,7 +14,6 @@ func says(t *testing.T, change func(*Needs)) (*seat, chan Said) {
 	_, needs := joined()
 	told := make(chan Said)
 	needs.Says = func(context.Context) <-chan Said { return told }
-	needs.Told = func(context.Context) <-chan string { t.Error("asked for the sentences too"); return nil }
 	if change != nil {
 		change(&needs)
 	}

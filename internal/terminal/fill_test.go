@@ -170,7 +170,7 @@ func TestMemoryPage(t *testing.T) {
 		Waiting: func() ([]Candidate, error) {
 			return []Candidate{{ID: "w", Title: "Use the hose", Body: "It is long.", Kind: "fact", Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}, nil
 		},
-		Choose: func(id, choice string) error { did <- id + choice; return nil },
+		ChooseSeen: func(id, choice string, _ time.Time) error { did <- id + choice; return nil },
 		Search: func(text string) ([]Remembered, error) {
 			now := <-all
 			all <- now
@@ -179,9 +179,12 @@ func TestMemoryPage(t *testing.T) {
 			}
 			return nil, nil
 		},
-		Add:    func(title, body, kind string) error { did <- title + "|" + body + "|" + kind; return nil },
-		Edit:   func(id, title, body, kind string) error { did <- id + title + "|" + body + "|" + kind; return nil },
-		Delete: func(id string) error { <-all; all <- nil; did <- "forget " + id; return nil },
+		Add: func(title, body, kind string) error { did <- title + "|" + body + "|" + kind; return nil },
+		EditSeen: func(id, title, body, kind string, _ time.Time) error {
+			did <- id + title + "|" + body + "|" + kind
+			return nil
+		},
+		Forget: func(id, _ string, _ time.Time) error { <-all; all <- nil; did <- "forget " + id; return nil },
 	}
 	s := sit(t, needs)
 	s.sees("Remember this fact?")
@@ -585,8 +588,6 @@ func TestNoWithWords(t *testing.T) {
 // Who looks elsewhere is called once; who is here is not.
 func TestCalled(t *testing.T) {
 	w, needs := joined()
-	called := make(chan string, 4)
-	needs.Notify = func(_ context.Context, text string) error { called <- text; return errors.New("no notices here") }
 	s := sit(t, needs)
 	s.say(w, "dig")
 	s.press("\x1b[I")
@@ -597,10 +598,12 @@ func TestCalled(t *testing.T) {
 	w.stream <- Event{Kind: Answered, QuestionID: "q", Answer: "y"} // in another window
 	w.stream <- Event{Kind: Finished}
 	close(w.stream)
-	s.did(called, "Marshal is done.")
-	s.wrote("\a")
-	if len(called) > 0 {
-		t.Fatal("called for nothing")
+	s.wrote("\a") // this terminal has no notices of its own
+	s.taken()
+	s.glass.mu.Lock()
+	defer s.glass.mu.Unlock()
+	if n := strings.Count(s.glass.all.String(), "\a"); n != 1 {
+		t.Fatalf("called %d times", n)
 	}
 }
 
@@ -634,7 +637,7 @@ func TestPageBeside(t *testing.T) {
 // frame paints once without a terminal.
 func frame(needs Needs, cols, rows int, how func(*window)) string {
 	g := newGlass(cols, rows)
-	w := newWindow(needs, device.Attach(strings.NewReader(""), g, cols, rows), true)
+	w := newWindow(needs, device.Attach(strings.NewReader(""), g, cols, rows))
 	defer w.device.Close()
 	w.cols, w.rows, w.ctx = cols, rows, context.Background()
 	how(w)

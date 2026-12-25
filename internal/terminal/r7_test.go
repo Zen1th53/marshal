@@ -140,7 +140,7 @@ func TestGoBackKeepsTheChoice(t *testing.T) {
 		if id == "copy" {
 			return nil, nil
 		}
-		return []Past{{FromUser: true, Text: "Plant beans", Turn: "t1", Choice: Choice{EngineID: e.ID, ModelID: model.ID, Permission: to.ID}}, {Text: "Planted."}}, nil
+		return []Past{{FromUser: true, Text: "Plant beans", Turn: "t1", Choice: Choice{EngineID: e.ID, ModelID: model.ID, Permission: to.ID}}, {Pieces: inOne("Planted.")}}, nil
 	}
 	needs.CopyConversation = func(context.Context, string, string) (Copied, error) {
 		return Copied{ID: "copy", Text: "Plant beans"}, nil

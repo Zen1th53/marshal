@@ -23,9 +23,6 @@ type Needs struct {
 	Send func(ctx context.Context, m Message) <-chan Event
 	// AnswerIn gives the chosen choice of a question of a conversation back.
 	AnswerIn func(ctx context.Context, conversationID, questionID, choiceID string) error
-	// Answer does the same without the conversation. It is used only while
-	// AnswerIn is nil; one of the two is needed.
-	Answer func(ctx context.Context, questionID, choiceID string) error
 	// AnswerWith does what AnswerIn does and gives words of the user along with a
 	// no. Without it a no has no button for words.
 	AnswerWith func(ctx context.Context, conversationID, questionID, choiceID, words string) error
@@ -59,25 +56,14 @@ type Needs struct {
 	// several. Without it the window looks every few seconds. It may be nil.
 	// It ends with ctx.
 	Changed func(ctx context.Context) <-chan struct{}
-	// Notices are sentences of Marshal that belong to no reply. They are asked for
-	// once, at the start, and shown on a card until a click. It may be nil.
-	Notices func(ctx context.Context) []string
-	// Told gives the same sentences as a stream: first those that are there already,
-	// then each new one as it comes, until ctx ends. With it Notices is not asked.
-	Told func(ctx context.Context) <-chan string
-	// Says is Told with more to it: a sentence can lead to a page by a click, be put right
-	// and be taken back. With it neither Told nor Notices is asked. It may be nil.
+	// Says tells the sentences of Marshal that belong to no reply: first those that are
+	// there already, then each new one as it comes, until ctx ends. A sentence stands on a
+	// card until a click. It can lead to a page by a click, be put right and be taken back.
+	// It may be nil.
 	Says func(ctx context.Context) <-chan Said
 	// PutAway tells that the user has put away the sentence with that ID here, so that the
 	// other windows can take it away too. It may be nil.
 	PutAway func(ctx context.Context, id string)
-	// Notify calls the user who looks elsewhere, with a notice of this computer. It
-	// is used when the terminal has no notices of its own. When it is nil or fails,
-	// the terminal's bell rings.
-	Notify func(ctx context.Context, text string) error
-	// Copy puts a text on the clipboard of this computer. When it is nil or fails,
-	// the terminal is asked to do it, which not every terminal can.
-	Copy func(ctx context.Context, text string) error
 	// WorkGoesOn says that replies and workers go on after this window was left.
 	// Else a click on Quit asks first when something is at work.
 	WorkGoesOn bool
@@ -87,9 +73,6 @@ type Needs struct {
 	// OpenConversation returns what was said in a conversation. The messages after
 	// it name that conversation.
 	OpenConversation func(ctx context.Context, id string) ([]Past, error)
-	// NewConversation makes the next message begin a new conversation. It can be
-	// nil, since the message says so itself.
-	NewConversation func(ctx context.Context) error
 	// RenameConversation, DeleteConversation and PinConversation change one that is
 	// not ReadOnly. Each may be nil: then its button is not there.
 	RenameConversation func(ctx context.Context, id, title string) error
@@ -100,7 +83,7 @@ type Needs struct {
 	SendAgain func(ctx context.Context, conversation, turn string) error
 	Leave     func(ctx context.Context, conversation, turn string) error
 	// CutOffs tells which conversations wait for one of the two, so that the first screen
-	// can name them. When it is nil, the window looks for them in the newest ones itself.
+	// can name them. When it is nil, none is named.
 	CutOffs func(ctx context.Context) ([]CutReply, error)
 	// CopyConversation makes a new conversation with everything that was said in
 	// another one or, to go back, with what was said before the given turn. The first
@@ -126,9 +109,6 @@ type Needs struct {
 	// that there is to know: an engine then says so with Coming, and while one does, Engines
 	// is asked again, so that the user can choose from what is there already.
 	Engines func(ctx context.Context) ([]Engine, Choice, error)
-	// Choose tells which engine, model and effort the user has chosen. It can be
-	// nil, since every message says it itself.
-	Choose func(ctx context.Context, c Choice) error
 
 	// GetReady tells what the next message goes to, before it is written, so that the engine
 	// can be open for it: when a model, an effort, a permission mode or a second model is
@@ -368,9 +348,6 @@ type Message struct {
 	// name. Without an engine in it only one model is chosen.
 	Second Choice
 	To     Who // which of the two are to answer
-	// AdviceOfSecond says that Text gives the lead the second's last reply, so that the
-	// lead need not be told it once more.
-	AdviceOfSecond bool
 }
 
 // Next is what the next message goes to, in the fields that it will have itself, except that
@@ -509,17 +486,16 @@ type Conversation struct {
 
 // Past is one message of a conversation that was opened again.
 type Past struct {
-	FromUser   bool
-	At         time.Time
-	Text       string
-	Files      []File         // of the user
-	Activities []PastActivity // of a reply
-	Facts      Facts          // of a finished reply
-	Failure    string         // of a failed reply: one plain sentence
-	Button     *Button        // of a failed reply, or nil
-	SignIn     *SignInPlace   // of a failed reply: a sign-in helps there, or nil
-	Notes      []string       // of a reply: the sentences of its Note events
-	Stopped    bool           // the user stopped this reply
+	FromUser bool
+	At       time.Time
+	Text     string       // of the user; a reply has its Pieces
+	Files    []File       // of the user
+	Facts    Facts        // of a finished reply
+	Failure  string       // of a failed reply: one plain sentence
+	Button   *Button      // of a failed reply, or nil
+	SignIn   *SignInPlace // of a failed reply: a sign-in helps there, or nil
+	Notes    []string     // of a reply: the sentences of its Note events
+	Stopped  bool         // the user stopped this reply
 	// EndedByMarshal, with Stopped: it was not the user, Marshal itself ended. It stays
 	// after the user has decided about a CutOff.
 	EndedByMarshal bool
@@ -532,8 +508,7 @@ type Past struct {
 	Turn string
 	// Steps, on a reply: the engine's own list of what there was to do, as it was told last.
 	Steps []ToDoStep
-	// Pieces are the reply in the order it came. With them Text and Activities
-	// are not read.
+	// Pieces are the reply in the order it came.
 	Pieces []PastPiece
 	// Choice, on the user's message: what it was sent with. The last one is what
 	// the next message goes to. When it is empty, that is left to Send. Its
@@ -618,8 +593,7 @@ type Permission struct{ ID, Name, About string }
 type Model struct {
 	ID, Name    string
 	Levels      []Effort
-	UsualEffort string   // ID of the one that is used when none is chosen; "" when not known
-	Efforts     []string // efforts without names; used only while Levels is empty
+	UsualEffort string // ID of the one that is used when none is chosen; "" when not known
 	// Stands is the name of the model that this one stands for now, of an entry such as
 	// "Default"; "" when it is a model itself or the engine does not tell.
 	Stands string
@@ -632,8 +606,8 @@ type Effort struct{ ID, Name string }
 // the engine.
 type Choice struct {
 	EngineID, ModelID, Effort string
-	// Permission is the ID of a permission mode. Only Past.Choice carries it: it
-	// belongs to one conversation, so neither Engines, Choose nor Work use it.
+	// Permission is the ID of a permission mode. It belongs to one conversation, so
+	// neither Engines nor Work use it.
 	Permission string
 }
 
@@ -1022,30 +996,25 @@ type Delivery struct{ Branch, Into string }
 // Memory is what Marshal remembers of this project, and what waits for the user's
 // yes or no. Without Search there is no page of the memories.
 type Memory struct {
-	// Waiting is asked at the start, after every reply and, while a memory waits here,
-	// every few seconds: it can be decided in another window. The list counts also
-	// when there is an error.
+	// Waiting is asked at the start, after every reply and at each WaitingChanged. The
+	// list counts also when there is an error.
 	Waiting func() ([]Candidate, error)
-	// WaitingChanged signals that Waiting has another answer now, until ctx ends. With it
-	// nothing is asked every few seconds, and what is proposed elsewhere comes at once. It
-	// may be nil.
+	// WaitingChanged signals that Waiting has another answer now, until ctx ends: a memory
+	// can be proposed or decided in another window. It may be nil.
 	WaitingChanged func(ctx context.Context) <-chan struct{}
-	Choose         func(id, choice string) error
+	// ChooseSeen gives the user's yes or no. seen, here and below, is the Changed of the
+	// memory as the user saw it: when it was changed since, nothing is done and the error
+	// says so. The text of its errors is shown, and of those of all others but Search.
+	ChooseSeen func(id, choice string, seen time.Time) error
 
 	// Search returns the memories that are kept and fit the text, all for "".
 	Search func(text string) ([]Remembered, error)
 	// Add keeps a memory that the user has written; it does not wait.
-	Add    func(title, body, kind string) error
-	Edit   func(id, title, body, kind string) error
-	Delete func(id string) error
+	Add func(title, body, kind string) error
 
-	// All that follows may be nil. ChooseSeen, EditSeen and Forget then take the place of
-	// Choose, Edit and Delete. seen is the Changed of the memory as the user saw it: when
-	// it was changed since, they do nothing and the error says so. why may be "". The text
-	// of their errors, and of all that follows, is shown.
-	ChooseSeen func(id, choice string, seen time.Time) error
-	EditSeen   func(id, title, body, kind string, seen time.Time) error
-	Forget     func(id, why string, seen time.Time) error
+	// All that follows may be nil. why may be "".
+	EditSeen func(id, title, body, kind string, seen time.Time) error
+	Forget   func(id, why string, seen time.Time) error
 	// History is what happened to a memory, the oldest first. BringBack gives it the
 	// Before of the step with this At again.
 	History   func(id string) ([]MemoryStep, error)
@@ -1250,7 +1219,7 @@ type Outcome struct {
 }
 
 func (n Needs) check() error {
-	if n.Send == nil || n.Answer == nil && n.AnswerIn == nil || n.Conversations == nil || n.OpenConversation == nil ||
+	if n.Send == nil || n.AnswerIn == nil || n.Conversations == nil || n.OpenConversation == nil ||
 		n.Engines == nil || n.Project == nil || n.WebAddress == nil {
 		return errors.New("the terminal window is not connected to the rest of Marshal")
 	}

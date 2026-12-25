@@ -232,7 +232,7 @@ func TestMemoriesOneByOne(t *testing.T) {
 			return []Candidate{{ID: "1", Title: "Deploy on Mondays", Body: "The team said so.", Kind: "decision", Choices: choices},
 				{ID: "2", Title: "Tabs, not spaces", Choices: choices}}, nil
 		},
-		Choose: func(id, choice string) error { chosen <- id + choice; return nil },
+		ChooseSeen: func(id, choice string, _ time.Time) error { chosen <- id + choice; return nil },
 	}
 	s := sit(t, needs)
 	s.sees("Remember this decision? 1 of 2")

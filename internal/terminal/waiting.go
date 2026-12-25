@@ -34,7 +34,7 @@ func (w *window) line() []Queued {
 	return all
 }
 
-// kept reports whether somebody else keeps this one.
+// keptElsewhere reports whether somebody else keeps this one.
 func (w *window) keptElsewhere(id string) bool {
 	return slices.ContainsFunc(w.queued, func(q Queued) bool { return q.ID == id })
 }
@@ -117,7 +117,7 @@ func (w *window) enqueue(m Message) {
 	w.screen.Follow()
 }
 
-// named gives the messages that wait in a conversation without a name its name,
+// nameQueue gives the messages that wait in a conversation without a name its name,
 // and hands them over to whoever keeps them.
 func (w *window) nameQueue(conversation string) {
 	if len(w.queue.Of("")) == 0 {

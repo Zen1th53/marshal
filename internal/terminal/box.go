@@ -229,7 +229,7 @@ func (w *window) extras() []screen.Row {
 		add(extraAside, "Set this text aside", "")
 	}
 	for i, d := range w.aside {
-		add(extraBack+i, "Take back: "+strings.Join(strings.Fields(d.name()), " "), "set aside")
+		add(extraBack+i, "Take back: "+oneLine(d.name()), "set aside")
 	}
 	if e, _, _ := w.chosen(); w.needs.EngineFunctions != nil && e.ID != "" {
 		add(extraEngine, "What "+e.Name+" can do", "")
@@ -334,7 +334,7 @@ func (w *window) openEarlier() {
 		var rows []row
 		for _, text := range all {
 			if text != "" {
-				rows = append(rows, item(strings.Join(strings.Fields(text), " "), "", func() { w.again(text) }))
+				rows = append(rows, item(oneLine(text), "", func() { w.again(text) }))
 			}
 		}
 		return rows

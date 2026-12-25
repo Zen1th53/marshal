@@ -24,21 +24,9 @@ func (w *window) call() {
 	}
 	title, notice := w.presence.Tell(now, w.now())
 	w.device.Title(title)
-	if notice == "" || w.style.NoNotices || w.device.Notice(notice) {
-		return
-	}
-	if w.needs.Notify == nil {
+	if notice != "" && !w.style.NoNotices && !w.device.Notice(notice) {
 		w.device.Bell()
-		return
 	}
-	w.later(func() func() {
-		err := w.needs.Notify(w.ctx, notice)
-		return func() {
-			if err != nil {
-				w.device.Bell()
-			}
-		}
-	})
 }
 
 // count remembers that something has ended without a click of the user.

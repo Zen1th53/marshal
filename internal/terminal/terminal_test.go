@@ -136,7 +136,7 @@ func sit(t *testing.T, needs Needs) *seat {
 		t.Fatal(err)
 	}
 	s.device = device.Attach(in, s.glass, 100, 30)
-	w := newWindow(needs, s.device, true)
+	w := newWindow(needs, s.device)
 	w.now = func() time.Time {
 		s.late.Lock()
 		defer s.late.Unlock()
@@ -250,15 +250,14 @@ type world struct {
 	stream  chan Event
 	turn    chan context.Context
 	answers chan [2]string
-	chosen  chan Choice
 	opened  chan string
 	browser chan string
 }
 
 func newWorld(folder string) (*world, Needs) {
 	w := &world{make(chan Message, 1), make(chan Event), make(chan context.Context, 1), make(chan [2]string, 4),
-		make(chan Choice, 4), make(chan string, 4), make(chan string, 4)}
-	choice := Choice{EngineID: "one", ModelID: "large", Effort: "high"}
+		make(chan string, 4), make(chan string, 4)}
+	levels := []Effort{{"low", "low"}, {"high", "high"}}
 	return w, Needs{
 		Send: func(ctx context.Context, m Message) <-chan Event {
 			w.sent <- m
@@ -266,8 +265,8 @@ func newWorld(folder string) (*world, Needs) {
 			w.turn <- ctx
 			return stream
 		},
-		Answer: func(_ context.Context, question, choice string) error {
-			w.answers <- [2]string{question, choice}
+		AnswerIn: func(_ context.Context, conversation, question, choice string) error {
+			w.answers <- [2]string{conversation, question + "=" + choice}
 			return nil
 		},
 		Conversations: func(_ context.Context, find string) ([]Conversation, error) {
@@ -286,19 +285,17 @@ func newWorld(folder string) (*world, Needs) {
 			w.opened <- id
 			return []Past{
 				{FromUser: true, At: time.Date(2025, 12, 30, 9, 40, 0, 0, time.Local), Text: "Which date is wrong?"},
-				{At: time.Date(2025, 12, 30, 9, 41, 0, 0, time.Local), Text: "The one in the title.",
-					Activities: []PastActivity{{Title: "Read report.md", State: ActivityDone}}, Facts: Facts{Engine: "Engine One", Model: "Large"}},
+				{At: time.Date(2025, 12, 30, 9, 41, 0, 0, time.Local), Facts: Facts{Engine: "Engine One", Model: "Large"},
+					Pieces: []PastPiece{{Activity: &PastActivity{Title: "Read report.md", State: ActivityDone}}, {Text: "The one in the title."}}},
 			}, nil
 		},
-		NewConversation: func(context.Context) error { w.opened <- ""; return nil },
 		Engines: func(context.Context) ([]Engine, Choice, error) {
 			return []Engine{
 				{ID: "one", Name: "Engine One", Models: []Model{
-					{ID: "large", Name: "Large", Efforts: []string{"low", "high"}}, {ID: "small", Name: "Small"}}},
-				{ID: "two", Name: "Engine Two", Models: []Model{{ID: "swift", Name: "Swift", Efforts: []string{"low", "high"}}}},
-			}, choice, nil
+					{ID: "large", Name: "Large", Levels: levels}, {ID: "small", Name: "Small"}}},
+				{ID: "two", Name: "Engine Two", Models: []Model{{ID: "swift", Name: "Swift", Levels: levels}}},
+			}, Choice{EngineID: "one", ModelID: "large", Effort: "high"}, nil
 		},
-		Choose:      func(_ context.Context, c Choice) error { choice = c; w.chosen <- c; return nil },
 		Project:     func(context.Context) Project { return Project{"garden", folder} },
 		WebAddress:  func(context.Context) string { return "http://127.0.0.1:4100" },
 		OpenBrowser: func(_ context.Context, address string) error { w.browser <- address; return errors.New("no browser") },
@@ -343,7 +340,7 @@ func TestFirstPath(t *testing.T) {
 	s.show("QUESTION")
 	s.pass(time.Second)
 	s.click("[ Yes, write it ]")
-	if a := <-w.answers; a != [2]string{"q7", "y"} {
+	if a := <-w.answers; a != [2]string{"", "q7=y"} {
 		t.Fatalf("answered %q", a)
 	}
 	s.sees("  ✓ Yes, write it")
@@ -377,9 +374,6 @@ func TestFirstPath(t *testing.T) {
 	s.sees("Swift")
 	s.pass(time.Second)
 	s.click("Swift")
-	if c := <-w.chosen; c != (Choice{EngineID: "two", ModelID: "swift", Effort: "high"}) {
-		t.Fatalf("chose %+v", c)
-	}
 	s.sees("Engine Two Swift high")
 	s.show("MODEL AND EFFORT")
 	s.click("[ Close ]")
@@ -454,7 +448,7 @@ func TestDoubleClicks(t *testing.T) {
 	s.sees("Engine Two")
 	s.press("\x1b") // Escape closes the list; the clicks before it are done then
 	s.until("close the list", func() bool { return !strings.Contains(s.glass.text(), "Engine Two") })
-	if len(w.chosen) > 0 {
+	if !s.within(func(w *window) bool { return w.picks == 0 }) {
 		t.Fatal("a double click chose a model")
 	}
 
@@ -482,7 +476,7 @@ func TestSizes(t *testing.T) {
 	_, needs := newWorld("garden")
 	for cols := 1; cols <= 100; cols += 3 {
 		for rows := 1; rows <= 30; rows += 4 {
-			w := newWindow(needs, device.Attach(strings.NewReader(""), newGlass(cols, rows), cols, rows), true)
+			w := newWindow(needs, device.Attach(strings.NewReader(""), newGlass(cols, rows), cols, rows))
 			w.cols, w.rows, w.web = cols, rows, "x"
 			w.ctx = context.Background()
 			w.draft.Insert("宽字 👩‍👩‍👧 e\u0301 " + strings.Repeat("long ", 80))
@@ -535,15 +529,13 @@ func TestSizes(t *testing.T) {
 	}
 }
 
-// joined is a needs whose messages alone say where they go, as the root is to
-// connect it: nothing outside remembers the window's place.
+// inOne is a reply that came in one piece.
+func inOne(text string) []PastPiece { return []PastPiece{{Text: text}} }
+
+// joined is a needs whose efforts have names, and which leaves it to the window what is
+// chosen at first.
 func joined() (*world, Needs) {
 	w, needs := newWorld("garden")
-	needs.NewConversation, needs.Choose, needs.Answer = nil, nil, nil
-	needs.AnswerIn = func(_ context.Context, conversation, question, choice string) error {
-		w.answers <- [2]string{conversation, question + "=" + choice}
-		return nil
-	}
 	levels := []Effort{{"l", "Quick"}, {"h", "Thorough"}}
 	needs.Engines = func(context.Context) ([]Engine, Choice, error) {
 		return []Engine{

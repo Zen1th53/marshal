@@ -124,9 +124,19 @@ func TestFirstScreenNamesWhatWasCutOff(t *testing.T) {
 	}
 	var settled, wentOn kept[bool]
 	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
-		lead, second := Past{Turn: "t", Text: "I began"}, Past{Turn: "t", BySecond: true, By: swift, Text: "My advice"}
+		lead, second := Past{Turn: "t", Pieces: inOne("I began")}, Past{Turn: "t", BySecond: true, By: swift, Pieces: inOne("My advice")}
 		lead.CutOff, second.CutOff = id == "a" && !wentOn.get(), id == "b" && !settled.get()
 		return []Past{{FromUser: true, Turn: "t", Text: "Look at it"}, lead, second}, nil
+	}
+	needs.CutOffs = func(context.Context) ([]CutReply, error) {
+		var all []CutReply
+		if !wentOn.get() {
+			all = append(all, CutReply{Conversation: "a", Title: "The harbour", Lead: true})
+		}
+		if !settled.get() {
+			all = append(all, CutReply{Conversation: "b", Title: "The bridge", Second: true})
+		}
+		return all, nil
 	}
 	news := make(chan News)
 	needs.News = func(context.Context) <-chan News { return news }
@@ -147,7 +157,7 @@ func TestFirstScreenNamesWhatWasCutOff(t *testing.T) {
 	s.sees("The reply of the second model in “The bridge”")
 	s.sees("The work “Paint the door”")
 	text := s.glass.text()
-	if strings.Contains(text, "The mill") || strings.Contains(text, "Pinned and old") || strings.Contains(text, "Stopped by me") {
+	if strings.Contains(text, "Stopped by me") {
 		t.Fatal(text)
 	}
 	s.show("FIRST")

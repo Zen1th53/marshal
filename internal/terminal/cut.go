@@ -12,10 +12,7 @@ import (
 // piece of work, with the click that leads there. It stands there until the user has decided
 // about it, in whichever window, or wants to see it later.
 
-const (
-	cutsLooked = 3 // in how many of the last conversations it looks itself, without CutOffs
-	cutsNamed  = 4 // how many things the card names; the others are counted
-)
+const cutsNamed = 4 // how many things the card names; the others are counted
 
 // cut is one thing that was cut off.
 type cut struct {
@@ -56,59 +53,26 @@ func shortened(name string) string {
 	return string(all)
 }
 
-// cutIn tells which replies to the last message were cut off and wait for the user's word.
-func cutIn(past []Past) (lead, second bool) {
-	for _, p := range slices.Backward(past) {
-		if p.FromUser {
-			break
-		}
-		if p.CutOff && p.BySecond {
-			second = true
-		} else if p.CutOff {
-			lead = true
-		}
-	}
-	return lead, second
-}
-
 // askCuts looks for replies that were cut off. Without SendAgain nobody could decide about
 // one, so none is looked for.
 func (w *window) askCuts() {
-	if w.needs.SendAgain == nil {
+	if w.needs.SendAgain == nil || w.needs.CutOffs == nil {
 		return
 	}
 	w.cutsAsked++
 	ask := w.cutsAsked
 	w.later(func() func() {
-		if w.needs.CutOffs != nil {
-			all, err := w.needs.CutOffs(w.ctx)
-			return func() {
-				if err != nil || ask != w.cutsAsked {
-					return
-				}
-				w.putCuts(func() {
-					w.cutReplies = nil
-					for _, c := range all {
-						w.cutReplies = append(w.cutReplies, cut{id: c.Conversation, name: c.Title, lead: c.Lead, second: c.Second})
-					}
-				})
-			}
-		}
-		all, err := w.needs.Conversations(w.ctx, "")
-		all = slices.DeleteFunc(slices.Clone(all), func(c Conversation) bool { return c.ReadOnly || c.ID == "" })
-		slices.SortStableFunc(all, func(a, b Conversation) int { return b.At.Compare(a.At) }) // a pinned one can stand first
-		var found []cut
-		for _, c := range all[:min(len(all), cutsLooked)] {
-			past, err := w.needs.OpenConversation(w.ctx, c.ID)
-			if lead, second := cutIn(past); err == nil && (lead || second) {
-				found = append(found, cut{id: c.ID, name: c.Title, lead: lead, second: second})
-			}
-		}
+		all, err := w.needs.CutOffs(w.ctx)
 		return func() {
 			if err != nil || ask != w.cutsAsked {
 				return
 			}
-			w.putCuts(func() { w.cutReplies = found })
+			w.putCuts(func() {
+				w.cutReplies = nil
+				for _, c := range all {
+					w.cutReplies = append(w.cutReplies, cut{id: c.Conversation, name: c.Title, lead: c.Lead, second: c.Second})
+				}
+			})
 		}
 	})
 }

@@ -72,5 +72,5 @@ func (w *window) silenceBefore(t *turn, past []Past) silence {
 }
 
 func (p Past) says() bool {
-	return strings.TrimSpace(p.Text) != "" || slices.ContainsFunc(p.Pieces, func(x PastPiece) bool { return strings.TrimSpace(x.Text) != "" })
+	return slices.ContainsFunc(p.Pieces, func(x PastPiece) bool { return strings.TrimSpace(x.Text) != "" })
 }

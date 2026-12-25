@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
@@ -98,23 +97,15 @@ func (w *window) decideMemory(c Candidate, choice string) {
 	w.decided[c.ID] = true
 	w.waiting = slices.DeleteFunc(slices.Clone(w.waiting), func(o Candidate) bool { return o.ID == c.ID })
 	n := w.needs.Memory
-	if n.Choose == nil && n.ChooseSeen == nil {
+	if n.ChooseSeen == nil {
 		return
 	}
 	w.later(func() func() {
-		var err error
-		failed := "This memory could not be kept or dropped. It waits again."
-		if n.ChooseSeen != nil {
-			if err = n.ChooseSeen(c.ID, choice, c.Changed); err != nil {
-				failed = sentence(err)
-			}
-		} else {
-			err = n.Choose(c.ID, choice)
-		}
+		err := n.ChooseSeen(c.ID, choice, c.Changed)
 		return func() {
 			if err != nil {
 				delete(w.decided, c.ID)
-				w.notice = failed
+				w.notice = sentence(err)
 				w.askMemories()
 			}
 		}
@@ -148,38 +139,18 @@ func (w *window) askMemories() {
 	})
 }
 
-// memoriesEvery is how often it is looked whether a memory on the card still waits.
-const memoriesEvery = 2 * time.Second
-
 // followMemories keeps the card right when a memory is kept, dropped or proposed in
 // another window.
-func (w *window) followMemories(each time.Duration) {
+func (w *window) followMemories() {
 	n := w.needs.Memory
-	if n.Waiting == nil {
+	if n.Waiting == nil || n.WaitingChanged == nil {
 		return
 	}
 	w.stream(func(ctx context.Context) {
-		if n.WaitingChanged != nil {
-			if changed := n.WaitingChanged(ctx); changed != nil {
-				for range changed {
-					w.post(w.askMemories)
-				}
-				return
+		if changed := n.WaitingChanged(ctx); changed != nil {
+			for range changed {
+				w.post(w.askMemories)
 			}
-		}
-		every := time.NewTicker(each)
-		defer every.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-every.C:
-			}
-			w.post(func() {
-				if len(w.waiting) > 0 {
-					w.askMemories()
-				}
-			})
 		}
 	})
 }

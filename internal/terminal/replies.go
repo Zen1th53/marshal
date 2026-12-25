@@ -50,31 +50,14 @@ func replyText(all []screen.Entry) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// copy puts a text on the clipboard: through this computer, or else by asking the
-// terminal, which gives no answer.
+// copy asks the terminal to put a text on the clipboard. It gives no answer.
 func (w *window) copy(what, text string) {
 	if text == "" {
 		w.notice = "There is no text to copy."
 		return
 	}
-	ask := func() {
-		w.device.Copy(text)
-		w.notice = what + " was sent to your terminal's clipboard. Some terminals do not take it."
-	}
-	if w.needs.Copy == nil {
-		ask()
-		return
-	}
-	w.later(func() func() {
-		err := w.needs.Copy(w.ctx, text)
-		return func() {
-			if err != nil {
-				ask()
-			} else {
-				w.notice = what + " is on the clipboard."
-			}
-		}
-	})
+	w.device.Copy(text)
+	w.notice = what + " was sent to your terminal's clipboard. Some terminals do not take it."
 }
 
 // openDetails shows one reply with everything that is known of it.
@@ -220,7 +203,7 @@ func (w *window) openFind() {
 
 // around returns a text in one line, from a little before what was found in it.
 func around(text, find string) (string, bool) {
-	text = strings.Join(strings.Fields(text), " ")
+	text = oneLine(text)
 	at := strings.Index(strings.ToLower(text), find)
 	if at < 0 {
 		return "", false

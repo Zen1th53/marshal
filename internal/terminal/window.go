@@ -33,7 +33,6 @@ type window struct {
 	device *device.Device
 	screen *screen.Screen
 	now    func() time.Time
-	colour bool
 	able   device.Ability
 
 	ctx   context.Context
@@ -147,9 +146,9 @@ type window struct {
 	toggled time.Time         // when Actions was last pressed
 }
 
-func newWindow(n Needs, d *device.Device, colour bool) *window {
+func newWindow(n Needs, d *device.Device) *window {
 	k := &talk{}
-	return &window{needs: n, device: d, colour: colour, screen: &screen.Screen{}, now: time.Now,
+	return &window{needs: n, device: d, screen: &screen.Screen{}, now: time.Now,
 		main: k, at: k, decided: map[string]bool{}, putAway: map[string]bool{}, joining: map[string]bool{}, posts: make(chan func(), 256), gone: make(chan struct{})}
 }
 
@@ -173,7 +172,7 @@ func (w *window) run(ctx context.Context) {
 	w.askItems()
 	w.watchComputer()
 	w.watchLimits(limitsEvery)
-	w.followMemories(memoriesEvery)
+	w.followMemories()
 	w.followJobs()
 	w.followChanges(changesEvery)
 	ticker := time.NewTicker(beat)
@@ -614,7 +613,7 @@ func (w *window) progressed(line string) {
 	if !waiting {
 		line = ""
 	}
-	line = strings.Join(strings.Fields(line), " ")
+	line = oneLine(line)
 	if t == nil && (line == "") != (w.setup == "") {
 		w.moved = w.now() // the buttons below it move
 	}
@@ -648,7 +647,7 @@ func (w *window) paint() {
 		return screen.Button{ID: e.ID, Label: e.Label}
 	}
 	v := screen.View{
-		Cols: w.cols, Rows: w.rows, Colour: w.colour && !w.able.None, OnLight: w.able.Light, Few: w.able.Few, Plain: w.able.Plain, Appearance: w.style.Appearance,
+		Cols: w.cols, Rows: w.rows, Colour: !w.able.None, OnLight: w.able.Light, Few: w.able.Few, Plain: w.able.Plain, Appearance: w.style.Appearance,
 		Quit:    button(actions.Quit),
 		Calls:   w.calls(),
 		Entries: w.at.entries,

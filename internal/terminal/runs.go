@@ -16,10 +16,10 @@ var runWords = map[RunState]string{RunRunning: "at work", RunFinished: "finished
 	RunFailed: "failed", RunAccepted: "merged", RunDeclined: "put aside"}
 
 func (r Run) name() string {
-	if name := strings.Join(strings.Fields(r.Task.Title), " "); name != "" {
+	if name := oneLine(r.Task.Title); name != "" {
 		return name
 	}
-	return strings.Join(strings.Fields(r.Task.Do), " ")
+	return oneLine(r.Task.Do)
 }
 
 // openRuns lists the workers that fit, all when fits is nil.

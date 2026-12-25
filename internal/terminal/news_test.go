@@ -164,8 +164,13 @@ func TestOtherWindowWasFirst(t *testing.T) {
 
 func TestNotices(t *testing.T) {
 	_, needs := joined()
-	needs.Notices = func(context.Context) []string {
-		return []string{"This project was in Auto.", "", "It is in Manual now."}
+	needs.Says = func(context.Context) <-chan Said {
+		all := make(chan Said, 3)
+		all <- Said{Text: "This project was in Auto."}
+		all <- Said{}
+		all <- Said{Text: "It is in Manual now."}
+		close(all)
+		return all
 	}
 	s := sit(t, needs)
 	s.sees("Good to know · 1 of 2")

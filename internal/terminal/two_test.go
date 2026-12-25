@@ -119,7 +119,7 @@ func TestTwoModels(t *testing.T) {
 	s.tap("[ Let the lead act on this ]")
 	m = <-w.sent
 	<-w.turn
-	if m.To != OnlyLead || !m.AdviceOfSecond || m.Text != "Act on this advice of Engine Two Swift:\n\nBy the fence. Or not." || m.Conversation != "c9" {
+	if m.To != OnlyLead || m.Text != "Act on this advice of Engine Two Swift:\n\nBy the fence. Or not." || m.Conversation != "c9" {
 		t.Fatalf("sent %+v", m)
 	}
 	s.loses("[ Let the lead act on this ]")
@@ -422,7 +422,7 @@ func TestWhoAnswersARunningReply(t *testing.T) {
 func pastOfTwo() []Past {
 	lead := Choice{EngineID: "one", ModelID: "large", Effort: "high", Permission: "plan"}
 	return []Past{{FromUser: true, Text: "Before", Choice: lead, Second: swift},
-		{BySecond: true, By: swift, Text: "Old advice.", Facts: Facts{Engine: "two", Model: "swift"}},
+		{BySecond: true, By: swift, Pieces: inOne("Old advice."), Facts: Facts{Engine: "two", Model: "swift"}},
 		{By: lead, Failure: "It broke."}}
 }
 
@@ -461,7 +461,7 @@ func TestTwoInAnotherWindow(t *testing.T) {
 	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
 		if over.Load() {
 			return []Past{{FromUser: true, Text: "Before", Choice: Choice{EngineID: "one", ModelID: "large"}, Second: swift},
-				{By: Choice{EngineID: "one", ModelID: "large"}, Text: "Lead."}, {By: swift, BySecond: true, Text: "Advice."}}, nil
+				{By: Choice{EngineID: "one", ModelID: "large"}, Pieces: inOne("Lead.")}, {By: swift, BySecond: true, Pieces: inOne("Advice.")}}, nil
 		}
 		return []Past{{FromUser: true, Text: "Before", Choice: Choice{EngineID: "one", ModelID: "large"}, Second: swift, Running: true}}, nil
 	}
@@ -524,7 +524,7 @@ func TestLastWordOfTwoWindows(t *testing.T) {
 	needs.News = func(context.Context) <-chan News { return news }
 	needs.Two.Choose = func(context.Context, string, Choice, Choice) error { <-hold; return nil }
 	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
-		return []Past{{FromUser: true, Text: "first", Choice: Choice{EngineID: "one", ModelID: "large"}}, {Text: "Yes."}}, nil
+		return []Past{{FromUser: true, Text: "first", Choice: Choice{EngineID: "one", ModelID: "large"}}, {Pieces: inOne("Yes.")}}, nil
 	}
 	s := sit(t, needs)
 	s.sees("Engine One Large")
@@ -548,7 +548,7 @@ func TestOneModelStaysAsItWas(t *testing.T) {
 		return func(w *window) {
 			w.now = func() time.Time { return time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local) }
 			w.engines, w.choice, _ = with.Engines(context.Background())
-			w.show("c2", []Past{{FromUser: true, Text: "Before"}, {Text: "After.", Facts: Facts{Engine: "one", Model: "large"}}})
+			w.show("c2", []Past{{FromUser: true, Text: "Before"}, {Pieces: inOne("After."), Facts: Facts{Engine: "one", Model: "large"}}})
 			if page {
 				w.page = &page0
 			}
