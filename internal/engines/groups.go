@@ -50,10 +50,9 @@ func (h *Head) groupsOf(who key) (all []string) {
 	return all
 }
 
-// fillGroups adds the used-up groups. Only when no group is left the account is full,
-// until the first one is free again.
+// fillGroups adds the used-up groups. Only when no group is left the account is full.
 func (a *Account) fillGroups(f facts, groups []string, now time.Time) {
-	left, first, known := len(groups), time.Time{}, true
+	left := len(groups)
 	for _, group := range slices.Sorted(maps.Keys(f.spent)) {
 		s := f.spent[group]
 		if s.over(now) {
@@ -61,21 +60,12 @@ func (a *Account) fillGroups(f facts, groups []string, now time.Time) {
 		}
 		a.NoLimits = ""
 		a.Limits = append(a.Limits, Limit{Engine: a.Engine, Title: a.Title, Name: group + " models", Used: 100, Resets: s.free,
-			Account: a.key(), Pool: group, Source: "Told by " + a.Title + " when it refused a message", Asked: s.at})
-		if !slices.Contains(groups, group) {
-			continue
-		}
-		left--
-		if known = known && !s.free.IsZero(); known && (first.IsZero() || s.free.Before(first)) {
-			first = s.free
+			Pool: group, Source: "Told by " + a.Title + " when it refused a message", Asked: s.at})
+		if slices.Contains(groups, group) {
+			left--
 		}
 	}
-	if len(groups) == 0 || left > 0 || a.Full {
-		return
-	}
-	if a.Full = true; known {
-		a.Free = first
-	}
+	a.Full = a.Full || len(groups) > 0 && left == 0
 }
 
 // RoomFor reports whether a message to a model can be worth a try: no limit that would

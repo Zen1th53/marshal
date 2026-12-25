@@ -89,8 +89,9 @@ func TestToolTitle(t *testing.T) {
 			c.play(f)
 			return object{"stopReason": "end_turn"}
 		})
-		s, failed := h.Open(context.Background(), Order{Engine: c.engine, Folder: t.TempDir(), ToolTitle: c.titles,
-			Tools: []ToolServer{{Name: "marshal notes", Command: here}}})
+		s, failed := h.OpenTelling(context.Background(), Order{Engine: c.engine, Folder: t.TempDir(), ToolTitle: c.titles,
+			Tools: []ToolServer{{Name: "marshal notes", Command: here}}}, nil)
+
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -127,7 +128,7 @@ func TestToolTitleWaits(t *testing.T) {
 		return object{"stopReason": "cancelled"}
 	})
 	titles := func(_, tool string, arguments []byte) string { return ourTitles("marshal notes", tool, arguments) }
-	s, failed := h.Open(context.Background(), Order{Engine: "claude", Folder: t.TempDir(), ToolTitle: titles, Tools: []ToolServer{{Name: "notes", Command: here}}})
+	s, failed := h.OpenTelling(context.Background(), Order{Engine: "claude", Folder: t.TempDir(), ToolTitle: titles, Tools: []ToolServer{{Name: "notes", Command: here}}}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -202,7 +203,7 @@ func TestStartWith(t *testing.T) {
 		if got := seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), nil); len(got) == 0 || got[0] != "text Here." {
 			t.Errorf("%q", got)
 		}
-		if _, failed := h.Open(context.Background(), Order{Engine: "antigravity", Folder: t.TempDir()}); failed == nil {
+		if _, failed := h.OpenTelling(context.Background(), Order{Engine: "antigravity", Folder: t.TempDir()}, nil); failed == nil {
 			t.Error("it opened although the program did not start")
 		}
 		if started[0] != "agy acp" {

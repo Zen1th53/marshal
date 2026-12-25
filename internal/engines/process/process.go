@@ -96,7 +96,7 @@ func Start(o Order) (*Process, error) {
 	go func() {
 		p.exit = cmd.Wait()
 		close(exited)
-		if p.clear(insist) == nil { // what it left behind
+		if p.clear() == nil { // what it left behind
 			p.page.Close()
 		}
 		close(p.ended)
@@ -109,9 +109,6 @@ func (p *Process) Input() io.WriteCloser { return p.input }
 
 // Output is the program's standard output. The reader closes it at its end.
 func (p *Process) Output() io.ReadCloser { return p.output }
-
-// Ended is closed when the program and what it started are gone.
-func (p *Process) Ended() <-chan struct{} { return p.ended }
 
 // watch remembers what runs below the program. A tool that left the group is
 // still found after its father has ended, because it was seen before.
@@ -161,12 +158,12 @@ func (p *Process) signal(s syscall.Signal) {
 }
 
 // clear asks everything that still runs to end, and kills what does not.
-func (p *Process) clear(asked time.Duration) error {
+func (p *Process) clear() error {
 	if left, err := p.look(); err == nil && left == 0 {
 		return nil
 	}
 	p.signal(syscall.SIGTERM)
-	if p.quiet(asked) {
+	if p.quiet(insist) {
 		return nil
 	}
 	for deadline := time.Now().Add(force); time.Now().Before(deadline); {
@@ -186,7 +183,7 @@ func (p *Process) Stop() error {
 		_, _ = p.look()
 		_ = p.input.Close()
 		if !p.quiet(patience) {
-			p.stopErr = p.clear(insist)
+			p.stopErr = p.clear()
 		}
 		select {
 		case <-p.ended:
@@ -207,7 +204,7 @@ func Run(ctx context.Context, o Order, line func(string)) error {
 		return err
 	}
 	_ = p.input.Close()
-	defer context.AfterFunc(ctx, func() { _ = p.clear(insist) })()
+	defer context.AfterFunc(ctx, func() { _ = p.clear() })()
 	lines := bufio.NewScanner(p.output)
 	lines.Buffer(make([]byte, 4<<10), 1<<20)
 	for lines.Scan() {

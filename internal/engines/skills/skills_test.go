@@ -28,19 +28,15 @@ func TestFind(t *testing.T) {
 		"tools@market": []map[string]string{{"scope": "user", "installPath": filepath.Join(home, "cache", "p")}},
 		"other@market": []map[string]string{{"scope": "project", "projectPath": "/elsewhere", "installPath": filepath.Join(home, "cache", "p")}}}})
 	write(string(list), home, ".claude", "plugins", "installed_plugins.json")
-	short := func(env ...string) (out []Skill) {
-		for _, s := range Find(append(env, "HOME="+home), project) {
-			s.Path = ""
-			out = append(out, s)
-		}
-		return out
+	find := func(env ...string) []Skill {
+		return Find(append(env, "HOME="+home), project)
 	}
 	plain := Skill{Name: "plain", Engine: "codex", Whose: Project}
-	if got, want := short("CODEX_HOME="+moved), []Skill{{Name: "draw", About: "Draws a picture.", Engine: "claude", Whose: User},
+	if got, want := find("CODEX_HOME="+moved), []Skill{{Name: "draw", About: "Draws a picture.", Engine: "claude", Whose: User},
 		{Name: "check", Engine: "claude", Whose: Plugin, Plugin: "tools"}, plain, {Name: "ship", Engine: "codex", Whose: User}}; !slices.Equal(got, want) {
 		t.Errorf("%+v", got)
 	}
-	if got, want := short("CLAUDE_CONFIG_DIR="+moved), []Skill{{Name: "ship", Engine: "claude", Whose: User}, plain}; !slices.Equal(got, want) {
+	if got, want := find("CLAUDE_CONFIG_DIR="+moved), []Skill{{Name: "ship", Engine: "claude", Whose: User}, plain}; !slices.Equal(got, want) {
 		t.Errorf("with a folder that was moved: %+v", got)
 	}
 }

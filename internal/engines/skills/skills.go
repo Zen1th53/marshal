@@ -29,7 +29,6 @@ type Skill struct {
 	Engine      string // the engine that loads it by itself: "claude" or "codex"
 	Whose       string
 	Plugin      string // the name of the plug-in, or ""
-	Path        string // of its SKILL.md
 }
 
 // Find lists the skills that the engines find in their folders for a project. The
@@ -81,13 +80,12 @@ func in(folder string, like Skill) (all []Skill) {
 		if strings.HasPrefix(e.Name(), ".") || len(all) == most {
 			continue
 		}
-		path := filepath.Join(folder, e.Name(), "SKILL.md")
-		head, ok := read(path)
+		head, ok := read(filepath.Join(folder, e.Name(), "SKILL.md"))
 		if !ok {
 			continue
 		}
 		one := like
-		one.Path, one.Name, one.About = path, line(head["name"], 80), line(head["description"], 300)
+		one.Name, one.About = line(head["name"], 80), line(head["description"], 300)
 		if one.Name == "" {
 			one.Name = line(e.Name(), 80)
 		}
@@ -179,7 +177,6 @@ func plugins(folder, project string) (all []plugin) {
 		return nil
 	}
 	type install struct {
-		Scope   string `json:"scope"`
 		Path    string `json:"installPath"`
 		Project string `json:"projectPath"`
 	}

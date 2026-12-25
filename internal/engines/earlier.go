@@ -80,7 +80,6 @@ type Skill struct {
 	Engine      string // "claude" or "codex"
 	Whose       string // "user", "project" or "plug-in"
 	Plugin      string // the name of the plug-in, or ""
-	Path        string // of the file that describes it
 }
 
 // Skills lists the skills that the engines find for a project. It reads the disk only.

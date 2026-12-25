@@ -129,7 +129,7 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 			s.showSoon(t, one) // some calls never say more
 		}
 	}
-	if final || !s.kind.late || one.says() && s.named(t, one) {
+	if final || !s.kind.late || one.says() && s.named(one) {
 		s.showTo(t, one)
 	}
 	if one.shown && !one.ended && !one.said && one.says() {
@@ -197,7 +197,7 @@ func (s *Session) tellOf(t *turn, held []*tool) {
 // end is the last event of a call: with what a command printed, and with why it
 // failed, as far as the engine tells.
 func (o *tool) end(state string) Event {
-	e := Event{Kind: Activity, ID: o.id, Text: o.label, State: state, Took: o.took(state), Helper: o.helper, Of: o.of}
+	e := Event{Kind: Activity, ID: o.id, Text: o.label, State: state, Took: o.took(), Helper: o.helper, Of: o.of}
 	printed, cut := o.out.Text()
 	printed = mask.Secrets(printed)
 	runs := o.command() != "" || o.kind == "execute" && o.name != antigravity.ToolCall
@@ -223,7 +223,7 @@ func (o *tool) end(state string) Event {
 // took is how long an ended call ran, without the time in which it waited for its
 // yes. It is 0 where nobody knows: the call was refused, or its beginning and its end
 // were told at once.
-func (o *tool) took(state string) time.Duration {
+func (o *tool) took() time.Duration {
 	from := o.began
 	if o.asked {
 		from = o.runs

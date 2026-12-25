@@ -87,13 +87,17 @@ func variables(env []string) map[string]string {
 // settingsFiles are the user's settings in the order in which they count for
 // Claude Code.
 func settingsFiles(env map[string]string, folder string) []string {
-	home := env["CLAUDE_CONFIG_DIR"]
-	if home == "" {
-		home = filepath.Join(env["HOME"], ".claude")
-	}
 	return []string{
-		filepath.Join(folder, ".claude", "settings.local.json"), filepath.Join(folder, ".claude", "settings.json"), filepath.Join(home, "settings.json"),
+		filepath.Join(folder, ".claude", "settings.local.json"), filepath.Join(folder, ".claude", "settings.json"), filepath.Join(home(env), "settings.json"),
 	}
+}
+
+// home is the folder in which Claude Code keeps what belongs to the user.
+func home(env map[string]string) string {
+	if set := env["CLAUDE_CONFIG_DIR"]; set != "" {
+		return set
+	}
+	return filepath.Join(env["HOME"], ".claude")
 }
 
 // Env is the environment of the adapter: without the services of the claude.ai

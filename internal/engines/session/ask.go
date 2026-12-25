@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines/session/form"
@@ -142,7 +141,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 	one.approval = about.Meta.Server
 	own := slices.ContainsFunc(s.order.Servers, func(server Server) bool { return s.kind.own(server.Name, one) })
 	if own && yes >= 0 {
-		s.allow(t, a, options[yes])
+		s.allow(a, options[yes])
 		return nil
 	}
 	for _, o := range options {
@@ -166,7 +165,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 }
 
 // allow says yes to a request for one of Marshal's own tools.
-func (s *Session) allow(t *turn, a *ask, yes option) {
+func (s *Session) allow(a *ask, yes option) {
 	a.about.runs = time.Now()
 	s.client.Answer(a.id, selected(yes.ID), nil)
 }
@@ -212,9 +211,8 @@ func (s *Session) withdraw(match func(*ask) bool) {
 	}
 }
 
-// Answer gives the user's choice to the engine, and words that the user adds to it, if
-// there are any. The error is a *Problem.
-func (s *Session) Answer(question, choice, words string) error {
+// Answer gives the user's choice to the engine. The error is a *Problem.
+func (s *Session) Answer(question, choice string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, t := s.asks[question], s.turn
@@ -229,19 +227,9 @@ func (s *Session) Answer(question, choice, words string) error {
 		return &Problem{Text: s.kind.title + " only advises here, so it gets no yes."}
 	}
 	delete(s.asks, question)
-	if words = strings.TrimSpace(words); a.after {
-		s.approved(t, a.no[i], words)
+	if a.after {
+		s.approved(t, a.no[i])
 		return nil
-	}
-	if words != "" { // the protocol has no place for them in an answer
-		about := ""
-		if a.about != nil {
-			about = s.words(a.about)
-		} else {
-			about = oneLine(a.form.Questions[len(a.chosen)].Text, 200)
-		}
-		t.words = true
-		defer func() { t.noes = append(t.noes, "The user says about \""+about+"\": "+words) }()
 	}
 	reply := a.replies[i]
 	if a.form != nil && !a.no[i] {
@@ -256,14 +244,11 @@ func (s *Session) Answer(question, choice, words string) error {
 		switch {
 		case a.about != nil:
 			a.about.refused = true
-			t.left = true
 			t.noes = append(t.noes, "The user said no to this for now: "+s.words(a.about)+
 				". It was not done. The user can change their mind: when they want it later, ask for it again.")
-		case len(a.form.Questions[len(a.chosen)].Choices) == 0 && words != "":
 		case len(a.form.Questions[len(a.chosen)].Choices) == 0:
 			t.waits = true
 		default:
-			t.left = true
 			t.noes = append(t.noes, "The user skipped your question.")
 		}
 	}

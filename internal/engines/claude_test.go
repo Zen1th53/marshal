@@ -120,23 +120,24 @@ func TestModelThatAnswers(t *testing.T) {
 	models := []object{{"value": "default", "name": "Default (recommended)", "description": "Opus 5.6"},
 		{"value": "sonnet", "name": "Sonnet 5.6", "description": "Sonnet 5.6 · For simpler tasks"}}
 	f.models = models
-	s, failed := h.Open(context.Background(), Order{Engine: "claude", Folder: t.TempDir(), Model: "default"})
+	s, failed := h.OpenTelling(context.Background(), Order{Engine: "claude", Folder: t.TempDir(), Model: "default"}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
-	if now, _ := h.Now(s); now.Name != "Opus 5.6" || now.ID != "default" {
+	facts := h.find(s).talk.Facts
+	if now := facts(); now.Model != "Opus 5.6" || now.ModelID != "default" {
 		t.Errorf("before an answer: %+v", now)
 	}
 	for _, c := range [][3]string{{"", "Opus 5.6", "default"}, {"claude-sonnet-5-6", "Sonnet 5.6", "sonnet"}, {"claude-haiku-4-5-20251001", "Haiku 4.5", "default"}} {
 		ran = c[0]
 		for e := range h.Send(context.Background(), s, Message{Text: "Go."}) {
-			if e.Finished.Model != c[1] || e.Finished.ModelID != c[2] {
-				t.Errorf("%q: %+v", ran, e.Finished)
+			if e.Finished.Model != c[1] || facts().ModelID != c[2] {
+				t.Errorf("%q: %+v, %+v", ran, e.Finished, facts())
 			}
 		}
 	}
 	anew(h, "claude", func(f *fake) { f.models = models })
-	list, failed := h.Models(context.Background(), "claude")
+	list, failed := h.ModelsOf(context.Background(), "claude", "")
 	if failed != nil || !list.Read || list.List[0].Name != "Default (recommended)" || list.List[0].Runs != "Opus 5.6" || list.List[1].Runs != "Sonnet 5.6" {
 		t.Errorf("%+v, %+v", failed, list)
 	}
@@ -161,7 +162,7 @@ func TestDoing(t *testing.T) {
 		t.Errorf("before: %+v", e)
 	}
 	done := make(chan *Failure)
-	go func() { _, failed := h.Models(context.Background(), "claude"); done <- failed }()
+	go func() { _, failed := h.ModelsOf(context.Background(), "claude", ""); done <- failed }()
 	select {
 	case <-installing:
 	case <-time.After(10 * time.Second):

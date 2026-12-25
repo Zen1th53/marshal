@@ -46,7 +46,7 @@ func TestPrepare(t *testing.T) {
 	}
 	refused := func(engine, words string, button bool) {
 		t.Helper()
-		_, err := k.Prepare(context.Background(), engine, "", nil)
+		_, err := k.Prepare(context.Background(), engine, "", func(string) {})
 		var p *Problem
 		if !errors.As(err, &p) || !strings.Contains(p.Text, words) || button != (p.Page != "") {
 			t.Errorf("%v, want %q", err, words)
@@ -103,7 +103,7 @@ func TestBuiltIn(t *testing.T) {
 	if len(list) != 3 || list[2].Engine != "antigravity" || list[2].Title != "Antigravity" || list[2].Found || list[2].Version != "" {
 		t.Fatalf("without agy: %+v", list)
 	}
-	if _, err := k.Prepare(context.Background(), "antigravity", "", nil); err == nil {
+	if _, err := k.Prepare(context.Background(), "antigravity", "", func(string) {}); err == nil {
 		t.Fatal("prepared without agy")
 	} else {
 		var p *Problem
@@ -126,7 +126,7 @@ func TestBuiltIn(t *testing.T) {
 	}
 	l.Release()
 	k.Worked("antigravity", l.Version)
-	if _, err := k.Prepare(context.Background(), "antigravity", builtIn, nil); err == nil {
+	if _, err := k.Prepare(context.Background(), "antigravity", builtIn, func(string) {}); err == nil {
 		t.Error("retried built-in ACP when it was excluded")
 	}
 }

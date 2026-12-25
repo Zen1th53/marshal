@@ -33,8 +33,8 @@ func saysPlan(f *fake, file string) object {
 	return object{"stopReason": "end_turn", "usage": object{"inputTokens": 5, "outputTokens": 2}}
 }
 
-// A plan that Antigravity writes into a file of its own is asked about with buttons,
-// changed when the user wants it, and carried out after the yes, all in one reply.
+// A plan that Antigravity writes into a file of its own is asked about with buttons. A no
+// ends the reply, and the next message changes the plan; after the yes the same reply goes on.
 func TestPlanInAFile(t *testing.T) {
 	h, f := headWith(t, "antigravity", func(f *fake, _ <-chan struct{}) object {
 		file := filepath.Join(ownFolder(), "implementation_plan.md")
@@ -55,7 +55,7 @@ func TestPlanInAFile(t *testing.T) {
 	})
 	s := start(t, h, "antigravity")
 	var got, plans, changes []string
-	for e := range h.Send(context.Background(), s, Message{Text: "Go."}) {
+	hear := func(e Event) {
 		switch e.Kind {
 		case KindText:
 			got = append(got, "text "+e.Text)
@@ -66,38 +66,42 @@ func TestPlanInAFile(t *testing.T) {
 		case KindQuestion:
 			got = append(got, e.Question.Text+" "+e.Question.Choices[0].Label+"|"+e.Question.Choices[1].Label)
 			plans = append(plans, e.Question.Plan)
-			choice, words := e.Question.Choices[1], "Test it too."
+			choice := e.Question.Choices[1]
 			if len(plans) == 2 {
-				choice, words = e.Question.Choices[0], ""
+				choice = e.Question.Choices[0]
 			}
 			if choice.No != (len(plans) == 1) {
 				t.Errorf("%+v", choice)
 			}
-			if failed := h.AnswerWith(s, e.Question.ID, choice.ID, words); failed != nil {
+			if failed := h.Answer(s, e.Question.ID, choice.ID); failed != nil {
 				t.Fatal(failed.Text)
 			}
 		case KindFinished:
-			got = append(got, "finished")
-			if e.Finished.TokensIn != 10 {
+			if got = append(got, "finished"); e.Finished.TokensIn != 5 {
 				t.Errorf("%d tokens", e.Finished.TokensIn)
 			}
 		case KindFailed:
 			t.Fatal(e.Failed.Text)
 		}
 	}
+	for _, text := range []string{"Go.", "Test it too."} {
+		for e := range h.Send(context.Background(), s, Message{Text: text}) {
+			hear(e)
+		}
+	}
 	const asks = "Antigravity wants to go on with this plan:\nGoal\nCreate plan.txt."
-	same(t, got, "started Write down the plan", "done Write down the plan", "text It has one step.", asks+" Approve|Change it",
-		"started Write down the plan", "done Write down the plan", "text \n\nIt has one step.", asks+"\nThen test it. Approve|Change it",
+	same(t, got, "started Write down the plan", "done Write down the plan", "text It has one step.", asks+" Approve|Change it", "finished",
+		"started Write down the plan", "done Write down the plan", "text It has one step.", asks+"\nThen test it. Approve|Change it",
 		"started Change /p/demo/plan.txt", "done Change /p/demo/plan.txt", "started Write a note of its own", "done Write a note of its own",
 		"text \n\nDone. Reply to approve more.", "finished")
 	same(t, plans, "## Goal\nCreate plan.txt.", "## Goal\nCreate plan.txt.\nThen test it.")
 	same(t, changes, "+ hi", "+ Made it.")
-	if len(f.told) != 3 || !strings.Contains(f.told[1], "Test it too.") || !strings.Contains(f.told[2], "approves it") {
+	if len(f.told) != 3 || f.told[1] != "Test it too." || !strings.Contains(f.told[2], "approves it") {
 		t.Errorf("%q", f.told)
 	}
 }
 
-// A no without words ends the reply, and so does a stop, at once: the engine is idle then.
+// A no ends the reply, and so does a stop, at once: the engine is idle then.
 func TestPlanIsLeft(t *testing.T) {
 	for _, stop := range []bool{false, true} {
 		h, f := headWith(t, "antigravity", func(f *fake, _ <-chan struct{}) object {

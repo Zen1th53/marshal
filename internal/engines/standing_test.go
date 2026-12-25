@@ -54,7 +54,7 @@ func TestEnv(t *testing.T) {
 	t.Setenv("GOCACHE", "/home/cache")
 	order := Order{Engine: "codex", Account: of(h, "codex")[1].ID, Folder: t.TempDir(),
 		Env: []string{"GOCACHE=/work/cache", "npm_config_cache=/work/npm", "CODEX_HOME=/elsewhere", "CODEX_CONFIG={}"}}
-	if _, failed := h.Open(context.Background(), order); failed != nil {
+	if _, failed := h.OpenTelling(context.Background(), order, nil); failed != nil {
 		t.Fatal(failed.Text)
 	}
 	got := map[string]string{} // a program gets the last one of a name
@@ -66,7 +66,7 @@ func TestEnv(t *testing.T) {
 		t.Errorf("%q", f.env)
 	}
 	order.Env = []string{"GOCACHE"}
-	if _, failed := h.Open(context.Background(), order); failed == nil {
+	if _, failed := h.OpenTelling(context.Background(), order, nil); failed == nil {
 		t.Error("a variable without a value was taken")
 	}
 }

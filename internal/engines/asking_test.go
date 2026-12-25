@@ -77,6 +77,31 @@ func TestNoAfterAnAnswerPutOff(t *testing.T) {
 	}
 }
 
+// A form with two questions is asked one by one, and its answers go back together.
+func TestTwoQuestions(t *testing.T) {
+	var got object
+	h, _ := headWith(t, "claude", func(f *fake, _ <-chan struct{}) object {
+		pick := func(title string) object {
+			return object{"type": "string", "title": title, "oneOf": []object{{"const": "a", "title": "A"}, {"const": "b", "title": "B"}}}
+		}
+		got = f.ask("elicitation/create", object{"mode": "form", "message": "Choose.", "requestedSchema": object{"properties": object{"q1": pick("First"), "q2": pick("Second")}}})
+		return object{"stopReason": "end_turn"}
+	})
+	s := start(t, h, "claude")
+	answers := []string{"A", "B"}
+	seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(Question) string {
+		if len(answers) == 0 {
+			t.Fatal("a third question")
+		}
+		answer := answers[0]
+		answers = answers[1:]
+		return answer
+	})
+	if content, _ := got["content"].(object); len(answers) != 0 || got["action"] != "accept" || content["q1"] != "a" || content["q2"] != "b" {
+		t.Errorf("the engine got %v, not asked: %q", got, answers)
+	}
+}
+
 // A stop also ends an answer that goes on after a no.
 func TestStopAfterNo(t *testing.T) {
 	h, _ := headWith(t, "codex", func(f *fake, stop <-chan struct{}) object {
@@ -99,7 +124,7 @@ func TestStopAfterNo(t *testing.T) {
 		}
 		last = e
 	}
-	if last.Kind != KindFailed || !last.Failed.Stopped || last.Failed.Model != "Opus" || last.Failed.ModelID != "opus" || last.Failed.Engine != "Codex" {
+	if last.Kind != KindFailed || !last.Failed.Stopped || last.Failed.Model != "Opus" || last.Failed.Engine != "Codex" {
 		t.Errorf("%+v", last)
 	}
 }
@@ -115,16 +140,7 @@ func TestContext(t *testing.T) {
 	})
 	s := start(t, h, "codex")
 	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go.", Context: true}), nil), "context 1200 of 200000", "finished Codex Opus 0 0")
-	var all []Event
-	for e := range h.Send(context.Background(), s, Message{Text: "Go."}) {
-		all = append(all, e)
-	}
-	if want := (Context{1200, 200000}); len(all) != 1 || all[0].Finished.Context != want || all[0].Finished.ModelID != "opus" {
-		t.Errorf("%+v", all)
-	}
-	if model, room := h.Now(s); model.ID != "opus" || model.Name != "Opus" || room.Used != 1200 {
-		t.Errorf("%+v %+v", model, room)
-	}
+	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), nil), "finished Codex Opus 0 0")
 }
 
 // call is a request to use a tool, with the answers that Codex's adapter offers.
@@ -180,7 +196,7 @@ func TestOwnTools(t *testing.T) {
 			f.text("agent_message_chunk", "m1", "Done.")
 			return object{"stopReason": "end_turn"}
 		})
-		s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Tools: []ToolServer{{Name: "marshal memory", Command: here}}})
+		s, failed := h.OpenTelling(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Tools: []ToolServer{{Name: "marshal memory", Command: here}}}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}

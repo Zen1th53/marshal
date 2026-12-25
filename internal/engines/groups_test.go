@@ -13,7 +13,7 @@ func TestGroupsOfAntigravity(t *testing.T) {
 	h, f := headWith(t, "antigravity", func(*fake, <-chan struct{}) object { return object{"stopReason": "end_turn"} })
 	f.models = []object{{"value": "gemini-4-neon", "name": "Gemini Neon"}, {"value": "claude-opus-5-6", "name": "Opus"}}
 	f.model = "gemini-4-neon"
-	if _, failed := h.Models(context.Background(), "antigravity"); failed != nil {
+	if _, failed := h.ModelsOf(context.Background(), "antigravity", ""); failed != nil {
 		t.Fatal(failed.Text)
 	}
 	account := func() Account { return of(h, "antigravity")[0] }
@@ -29,7 +29,7 @@ func TestGroupsOfAntigravity(t *testing.T) {
 				one.refuse = map[string]object{"session/prompt": {"code": -32603, "message": refusal}}
 			}
 		})
-		s, failed := h.Open(context.Background(), Order{Engine: "antigravity", Model: model, Folder: t.TempDir()})
+		s, failed := h.OpenTelling(context.Background(), Order{Engine: "antigravity", Model: model, Folder: t.TempDir()}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -54,7 +54,7 @@ func TestGroupsOfAntigravity(t *testing.T) {
 		t.Error("an answer of Gemini freed the limit of Claude")
 	}
 	say("", "Individual quota reached. Resets in 2h.")
-	if a = account(); !a.Full || len(a.Limits) != 2 || time.Until(a.Free) > 2*time.Hour || h.RoomFor("antigravity", "", "") {
+	if a = account(); !a.Full || len(a.Limits) != 2 || h.RoomFor("antigravity", "", "") {
 		t.Errorf("%+v", a)
 	}
 	if say("claude-opus-5-6", ""); account().Full || len(account().Limits) != 1 {
@@ -111,7 +111,7 @@ func TestAccountStaysChosen(t *testing.T) {
 		t.Errorf("another engine was started: %q", used)
 	}
 	start(t, h, "codex")
-	s, failed := h.Open(context.Background(), Order{Engine: "codex", Account: other, Folder: t.TempDir()})
+	s, failed := h.OpenTelling(context.Background(), Order{Engine: "codex", Account: other, Folder: t.TempDir()}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}

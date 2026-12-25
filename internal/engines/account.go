@@ -36,10 +36,7 @@ type Account struct {
 	// TellsNone says that the engine offers no limits, so NoLimits is no failure and asking
 	// again does not help. One that is used up is in Limits once it has refused a message.
 	TellsNone bool
-	// Full says that a limit of the whole account is used up. Free is when it is free
-	// again; zero when that is not known.
-	Full bool
-	Free time.Time
+	Full      bool // a limit of the whole account is used up
 }
 
 func (a Account) key() string {
@@ -225,8 +222,8 @@ func (a *Account) fill(f facts, now time.Time) {
 		!slices.ContainsFunc(f.limits, func(l limits.Limit) bool { return l.Pool == "" && l.Used >= 100 && !past(l.Resets) })
 	when := "Told by " + a.Title + " when it refused a message"
 	if alone {
-		a.Full, a.Free = true, f.free
-		a.Limits = append(a.Limits, Limit{Engine: a.Engine, Title: a.Title, Name: "Usage limit", Used: 100, Resets: f.free, Account: a.key(), Source: when, Asked: f.fullAt})
+		a.Full = true
+		a.Limits = append(a.Limits, Limit{Engine: a.Engine, Title: a.Title, Name: "Usage limit", Used: 100, Resets: f.free, Source: when, Asked: f.fullAt})
 	}
 	for i, l := range f.limits {
 		if past(l.Resets) || l.Window > 0 && now.Sub(f.limitsAt) >= l.Window {
@@ -236,15 +233,12 @@ func (a *Account) fill(f facts, now time.Time) {
 			continue // one of these is wrong now, and nobody knows which
 		}
 		one := Limit{Engine: a.Engine, Title: a.Title, Name: l.Name, Used: l.Used, Window: l.Window, Resets: l.Resets,
-			Account: a.key(), Pool: l.Pool, Source: "Told by " + a.Title, Asked: f.limitsAt}
+			Pool: l.Pool, Source: "Told by " + a.Title, Asked: f.limitsAt}
 		if i == by && l.Used < 100 {
 			one.Used, one.Source, one.Asked = 100, when, f.fullAt
 		}
 		a.Limits = append(a.Limits, one)
 		if l.Pool == "" && one.Used >= 100 {
-			if !a.Full || l.Resets.IsZero() || !a.Free.IsZero() && l.Resets.After(a.Free) {
-				a.Free = l.Resets
-			}
 			a.Full = true
 		}
 	}

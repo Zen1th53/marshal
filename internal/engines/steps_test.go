@@ -102,44 +102,6 @@ func TestSilentCall(t *testing.T) {
 	}
 }
 
-// The user's words go with a no, also where the engine goes on by itself, and answer a
-// question that has nothing to choose from.
-func TestAnswerWith(t *testing.T) {
-	h, f := headWith(t, "claude", func(f *fake, _ <-chan struct{}) object {
-		if len(f.told) == 1 {
-			f.ask("session/request_permission", object{"toolCall": object{"toolCallId": "c1", "kind": "execute", "rawInput": object{"command": "rm a"}}, "options": []object{
-				{"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "no", "name": "No", "kind": "reject_once"}}})
-			f.text("agent_message_chunk", "m1", "Fine.")
-			pick := func(title string) object {
-				return object{"type": "string", "title": title, "oneOf": []object{{"const": "a", "title": "A"}}}
-			}
-			f.ask("elicitation/create", object{"mode": "form", "message": "Choose.", "requestedSchema": object{"properties": object{"q1": pick("First"), "q2": pick("Second")}}})
-			f.ask("elicitation/create", object{"mode": "form", "message": "Which name?", "requestedSchema": object{"properties": object{"name": object{"type": "string"}}}})
-		}
-		return object{"stopReason": "end_turn"}
-	})
-	s := start(t, h, "claude")
-	words := []string{"Keep that file.", "But not today.", "", "Call it b."}
-	for e := range h.Send(context.Background(), s, Message{Text: "Go."}) {
-		if e.Kind == KindQuestion {
-			choice := e.Question.Choices[len(e.Question.Choices)-1]
-			if e.Question.Choices[0].Label == "A" {
-				choice = e.Question.Choices[0]
-			}
-			if failed := h.AnswerWith(s, e.Question.ID, choice.ID, words[0]); failed != nil {
-				t.Fatal(failed.Text)
-			}
-			words = words[1:]
-		}
-	}
-	if len(words) != 0 || !strings.Contains(f.told[len(f.told)-1], "First\": But not today.") {
-		t.Errorf("words to one question of several: %q, %q", words, f.told)
-	}
-	if len(f.told) != 2 || !strings.Contains(f.told[1], `about "Run rm a": Keep that file.`) || !strings.Contains(f.told[1], `about "Which name?": Call it b.`) {
-		t.Errorf("%q", f.told)
-	}
-}
-
 // An earlier conversation goes on, is copied, or is told to be gone.
 func TestEarlier(t *testing.T) {
 	h, _ := headWith(t, "claude", nil)
@@ -149,7 +111,7 @@ func TestEarlier(t *testing.T) {
 	folder := t.TempDir()
 	open := func(o Order) (Session, *Failure) {
 		o.Engine, o.Folder, o.Instructions = "claude", folder, "You are the Marshal."
-		return h.Open(context.Background(), o)
+		return h.OpenTelling(context.Background(), o, nil)
 	}
 	s, failed := open(Order{Resume: "e1", Services: true})
 	if failed != nil || h.EngineID(s) != "e1" || !slices.Contains(last.methods, "session/resume") || last.opened["sessionId"] != "e1" || last.opened["systemPrompt"] == nil {

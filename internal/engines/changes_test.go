@@ -115,7 +115,7 @@ func TestEngineIsMissing(t *testing.T) {
 	h := New()
 	h.Connect(Needs{AdapterFolder: t.TempDir()})
 	t.Cleanup(h.Stop)
-	_, failed := h.Open(context.Background(), Order{Engine: "antigravity", Folder: t.TempDir()})
+	_, failed := h.OpenTelling(context.Background(), Order{Engine: "antigravity", Folder: t.TempDir()}, nil)
 	if failed == nil || !failed.Missing || failed.Button == nil || failed.Text != "Antigravity is not installed on this computer. Choose another engine, or install this one." {
 		t.Errorf("%+v", failed)
 	}

@@ -24,8 +24,8 @@ func Whole(pool string) bool {
 }
 
 // Read reads the answer to quota/status. Windows whose use the engine does not tell
-// are left out. ok is false when it is no such answer.
-func Read(raw json.RawMessage) (all []Limit, ok bool) {
+// are left out.
+func Read(raw json.RawMessage) (all []Limit) {
 	var in struct {
 		Pools []struct {
 			ID     string `json:"poolId"`
@@ -38,8 +38,8 @@ func Read(raw json.RawMessage) (all []Limit, ok bool) {
 			} `json:"meters"`
 		} `json:"pools"`
 	}
-	if json.Unmarshal(raw, &in) != nil || in.Pools == nil {
-		return nil, false
+	if json.Unmarshal(raw, &in) != nil {
+		return nil
 	}
 	// The plan's own pool has a name of its own at both adapters. The order says nothing;
 	// only where no pool has that name the first one is taken for it.
@@ -75,7 +75,7 @@ func Read(raw json.RawMessage) (all []Limit, ok bool) {
 			all = append(all, Limit{Pool: of, Name: name, Used: *m.Used, Window: span(m.Window), Resets: resets})
 		}
 	}
-	return all, true
+	return all
 }
 
 // span reads the lengths that are used here: PT5H, P7D.
