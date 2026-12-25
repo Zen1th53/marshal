@@ -129,6 +129,8 @@ func (r Run) met() bool {
 // word is how a run stands.
 func (r Run) word() string {
 	switch {
+	case r.State == RunRunning && r.Asks:
+		return "not started, it waits for your yes"
 	case r.GoneOn:
 		return "earlier version"
 	case r.takenUp:

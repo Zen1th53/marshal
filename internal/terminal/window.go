@@ -86,6 +86,7 @@ type window struct {
 	decided map[string]bool // memories the user has decided about here
 
 	asking  bool            // it is being asked what is at work
+	asked   int             // the key of the worker's question that stands in the conversation
 	joining map[string]bool // jobs that are about to be followed
 
 	updating bool         // Marshal is being updated
@@ -128,6 +129,7 @@ type window struct {
 	page    *page
 	picks   int               // how often an engine was chosen
 	unsent  bool              // no message has gone out with the last choice made here
+	held    Choice            // what a conversation goes on with whose effort nobody chose
 	before  *picked           // the choice from before a conversation was opened
 	allowed allowed           // the permission mode of the conversation on the screen
 	second  Choice            // the model that advises in it; without an engine there is none
@@ -639,6 +641,7 @@ func (w *window) paint() {
 	if w.cols == 0 {
 		return // the size is the first event
 	}
+	w.seeAsker()
 	now := w.possible()
 	button := func(id string) screen.Button {
 		e := actions.Get(id)

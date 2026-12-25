@@ -576,12 +576,12 @@ func (s *seat) sent(m Message, conversation, engine, model, effort string) {
 }
 
 // Every message says where it goes, an answer names its conversation, and what
-// is usual is shown by name but not sent as if it had been chosen.
+// is usual is sent as it is shown.
 func TestMessageSaysWhereItGoes(t *testing.T) {
 	w, needs := joined()
 	s := sit(t, needs)
 	s.sees("Engine One Large Thorough")
-	s.sent(s.say(w, "first"), "", "", "", "")
+	s.sent(s.say(w, "first"), "", "one", "large", "h")
 	w.stream <- Event{Kind: Question, Conversation: "c9", QuestionID: "q1", Text: "Go on?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}}
 	s.sees("[ Yes ]")
 	s.pass(time.Second)
@@ -649,7 +649,7 @@ func TestAddressAndStoppedReply(t *testing.T) {
 	s.click("Fix the date in the report")
 	s.sees("Which date is wrong?")
 	s.sees("Stopped")
-	s.sent(s.say(w, "next"), "c2", "", "", "")
+	s.sent(s.say(w, "next"), "c2", "one", "large", "h")
 	close(w.stream)
 	s.sees("Ready")
 }

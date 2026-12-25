@@ -68,6 +68,9 @@ type Needs struct {
 	// Says is Told with more to it: a sentence can lead to a page by a click, be put right
 	// and be taken back. With it neither Told nor Notices is asked. It may be nil.
 	Says func(ctx context.Context) <-chan Said
+	// PutAway tells that the user has put away the sentence with that ID here, so that the
+	// other windows can take it away too. It may be nil.
+	PutAway func(ctx context.Context, id string)
 	// Notify calls the user who looks elsewhere, with a notice of this computer. It
 	// is used when the terminal has no notices of its own. When it is nil or fails,
 	// the terminal's bell rings.
@@ -352,9 +355,9 @@ type Message struct {
 	Files []File
 
 	Conversation string // "" begins a new one
-	// IDs the user has chosen, or that the opened conversation was held with. What
-	// nobody chose is "": then the conversation goes on as in its last message, and
-	// a new one begins with what is usual.
+	// IDs of what the window shows: chosen by the user, or what the conversation was held
+	// with, or what is usual. "" is only what the window does not know (yet), such as the
+	// effort while Engine.Coming.
 	Engine, Model, Effort string
 	// Permission is the ID of the engine's permission mode: the chosen one, or after
 	// a change of the engine the one that engine begins in. Engine is then set too.
@@ -370,8 +373,8 @@ type Message struct {
 	AdviceOfSecond bool
 }
 
-// Next is what the next message goes to, in the fields that it will have itself: what
-// nobody chose is "".
+// Next is what the next message goes to, in the fields that it will have itself, except that
+// a Lead of which nobody chose anything yet is "": it is what is usual.
 type Next struct {
 	Conversation string // "" for a new one
 	Lead, Second Choice // Lead has its Permission
@@ -736,8 +739,12 @@ type Work struct {
 	Diff      func(ctx context.Context, run string) (Diff, error)
 	Accept    func(ctx context.Context, run string) (Delivery, error)
 	Decline   func(ctx context.Context, run string) (Delivery, error)
-	StopJob   func(job string)
-	AnswerJob func(job, question, choice string) error
+	// AcceptPast is Accept for a run with InTheWay: these files of the user are first
+	// committed or, with aside, put aside. said tells the user where they are now, also with
+	// an error; "" when nothing was in the way any more. It may be nil: then there is no button.
+	AcceptPast func(ctx context.Context, run string, aside bool) (d Delivery, said string, err error)
+	StopJob    func(job string)
+	AnswerJob  func(job, question, choice string) error
 
 	// All that follows may be nil: then its button is not there.
 
@@ -949,7 +956,10 @@ type Run struct {
 	// Dropped is what is in the user's branch and would go with a merge of this work, after
 	// a worker had brought the two together.
 	Dropped []Dropped
-	Warning string // one sentence, such as that it has said nothing for long
+	// InTheWay are the user's own files in no commit that keep this work from being merged.
+	InTheWay []string
+	Asks     bool   // with RunRunning: the user has not said yes to its start, so nothing is done yet
+	Warning  string // one sentence, such as that it has said nothing for long
 
 	Mode      Permission // the permission mode its engine has, or had last; empty: not known
 	ReviewWhy string     // why the last review did not come to its end, or ""

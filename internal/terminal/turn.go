@@ -112,6 +112,7 @@ func (w *window) sendMessage(m Message) {
 	k := w.main
 	m.Conversation = k.conversation
 	if k.turn != nil {
+		w.hold()
 		m = w.withChoice(m) // as it is chosen now
 		w.unsent = false
 		w.enqueue(m)
@@ -124,12 +125,10 @@ func (w *window) sendMessage(m Message) {
 // withChoice says in a message which engine it is for.
 func (w *window) withChoice(m Message) Message {
 	m = w.withSecond(m)
-	// Only what was chosen goes along. Naming what is usual would look like a
-	// choice, and would move a conversation when the usual changes.
-	if w.picks > 0 {
-		m.Engine, m.Model, m.Effort = w.choice.EngineID, w.choice.ModelID, w.choice.Effort
-	}
-	if w.paired() { // the pair was chosen, so both have their names in it
+	// With a choice everything goes along that the window shows, also the effort that is usual
+	// with the chosen model: an open engine would go on with the one it had before. A message
+	// that is sent always has a choice; see hold.
+	if w.picks > 0 || w.paired() {
 		c := w.present()
 		m.Engine, m.Model, m.Effort = c.EngineID, c.ModelID, c.Effort
 	}
@@ -142,6 +141,7 @@ func (w *window) withChoice(m Message) Message {
 // dispatch sends a message now.
 func (w *window) dispatch(m Message) {
 	k := w.main
+	w.hold()
 	m = w.withChoice(m)
 	w.unsent, w.next = false, nextOf(m)
 	begins := w.allowed.begins
@@ -772,7 +772,7 @@ func (k *talk) asking() *screen.Entry {
 // answerQuestion gives the clicked choice back. The card closes at once, so that
 // a second click cannot give a second answer.
 func (w *window) answerQuestion(key, choice int, with string) {
-	k := w.at
+	k := w.holder(key)
 	t := k.turn
 	if t == nil || t.stopped {
 		return
@@ -847,7 +847,7 @@ func (c QuestionChoice) no() string {
 
 // openWhy asks for the words that go with a no.
 func (w *window) openWhy(key, choice int) {
-	k := w.at
+	k := w.holder(key)
 	t := k.turn
 	if t == nil {
 		return
@@ -879,10 +879,8 @@ func (w *window) openWhy(key, choice int) {
 			w.notice = "The question does not wait any more. Your words are in the box."
 			return
 		}
-		if w.at == k {
-			w.closePage()
-			w.answerQuestion(key, choice, written)
-		}
+		w.closePage()
+		w.answerQuestion(key, choice, written)
 	}
 	w.openSheet(&sheet{why: key, title: title, wide: true, back: w.closePage, field: text, label: label, enter: send,
 		rows: func(int) []row { return []row{push(button, send)} }})
@@ -895,7 +893,7 @@ func (w *window) clickAnswer(key, choice int) {
 		w.closePage()
 	}
 	words := ""
-	if t := w.at.turn; t != nil && t.why[key] != nil {
+	if t := w.holder(key).turn; t != nil && t.why[key] != nil {
 		for _, q := range t.asked {
 			if q.entry == key && choice < len(q.choices) && saysNo(q.choices, choice) {
 				words = strings.TrimSpace(t.why[key].String())

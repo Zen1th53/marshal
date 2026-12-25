@@ -39,12 +39,44 @@ func (p *pick) now(w *window) Choice {
 }
 
 // whole names what is usual where nothing was chosen, so that a piece of work is done by
-// what the window says about it.
+// what the window says about it. An effort that the model is known not to have gives way to
+// its usual one.
 func (w *window) whole(c Choice) Choice {
 	e := w.engine(c.EngineID)
 	c.ModelID = cmp.Or(c.ModelID, e.Usual)
-	c.Effort = cmp.Or(c.Effort, e.model(c.ModelID).UsualEffort)
+	m := e.model(c.ModelID)
+	known := len(m.efforts()) > 0 || m.ID != "" && !e.Coming
+	if c.Effort == "" || known && m.effort(c.Effort).ID == "" {
+		c.Effort = m.UsualEffort
+	}
 	return c
+}
+
+// hold keeps with the conversation what the window shows when its message goes out and nobody
+// has chosen anything: what is usual can change later, and the conversation does not. A new
+// conversation begins with what is usual then.
+func (w *window) hold() {
+	c := w.present()
+	if w.picks > 0 || c.EngineID == "" {
+		return
+	}
+	if w.before == nil {
+		w.before = &picked{w.choice, w.picks}
+	}
+	if w.choice.Effort == "" {
+		w.held = c
+	}
+	w.choice, w.picks = c, 1
+}
+
+// chosenEffort is the effort that goes along to another model: only one that was chosen, not
+// one that was merely usual with the model before.
+func (w *window) chosenEffort() string {
+	c := w.choice
+	if c.Permission = ""; c == w.held {
+		return ""
+	}
+	return c.Effort
 }
 
 // nameOf is a choice in words, with what is usual for what nobody chose.
