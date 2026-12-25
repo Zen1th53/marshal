@@ -213,13 +213,13 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell[data-start] #console-composer .cc-row ~ .cc-feedback:empty { min-height:7px; }
 /* Notices and what waits can fill the page. Then nothing hangs below the box, where the
    status line would be. */
-#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > *, .cw-box) .console-column { padding-top:14px; }
-#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > *, .cw-box) #console-composer { margin-bottom:8px; }
-#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > *, .cw-box) #console-starts { position:static; padding:0 0 8px; }
-@media (max-height:600px) { #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > *, .cw-box) #console-starts { display:none; } }
+#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) .console-column { padding-top:14px; }
+#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-composer { margin-bottom:8px; }
+#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { position:static; padding:0 0 8px; }
+@media (max-height:600px) { #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { display:none; } }
 @media (max-width:640px) {
-  #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > *, .cw-box) #console-starts { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
-  #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > *, .cw-box) #console-starts button { flex:none; }
+  #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts button { flex:none; }
 }
 /* The steps that Marshal offers next stand under the box, quiet as the ways to begin. */
 #console-starts { position:absolute; inset:100% 20px auto; display:flex; flex-wrap:wrap; gap:8px; }
