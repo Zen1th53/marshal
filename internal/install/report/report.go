@@ -22,6 +22,7 @@ type Reporter struct {
 	Lines                 func() []string
 	Choice                func() (string, error)
 	KeepChoice            func(string) error
+	Settled               func() // called when a crash is answered, before its report is sent
 
 	looking sync.Mutex // held while the folder is searched for traces
 	mu      sync.Mutex

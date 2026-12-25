@@ -116,7 +116,7 @@ func (h *Head) Connect(n Needs) {
 	h.reporter = &report.Reporter{
 		Version: v.Number, Commit: v.Commit, Date: v.Date,
 		Folder: n.Folder, Address: n.ReportAddress, Pages: repositoryPages, Lines: n.LastLines,
-		Choice: n.CrashChoice, KeepChoice: n.KeepCrashChoice,
+		Choice: n.CrashChoice, KeepChoice: n.KeepCrashChoice, Settled: h.bell.Ring,
 	}
 }
 

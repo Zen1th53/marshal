@@ -165,6 +165,7 @@ func (r *Reporter) Answer(ctx context.Context, id, choice string) Outcome {
 	if choice == Never {
 		return Outcome{Sentence: "Nothing was sent." + forgot}
 	}
+	r.Settled() // sending can take a while, and the question is gone already
 	o := r.deliver(ctx, "/v1/crash-reports", found.body, crashed)
 	o.Sentence += forgot
 	return o
