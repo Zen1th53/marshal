@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/install"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // A second Web window, which shares nothing with the first but the root, gets the
@@ -72,7 +73,8 @@ func TestPageOpensAgain(t *testing.T) {
 	visitLink(t, old.base+link).until("the engines in the page that was opened again", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
 }
 
-// A build and its merge stand in Logs, and the merged task is not offered again.
+// A build and its merge stand in Logs, and the merged task is not offered again. A declined
+// result has a kind of its own there, so that nobody counts it as a merge.
 // This test starts git, and only git, in a temporary folder of its own.
 func TestBuildAndMergeAreLogged(t *testing.T) {
 	git, err := exec.LookPath("git")
@@ -117,13 +119,16 @@ func TestBuildAndMergeAreLogged(t *testing.T) {
 	const of = " of “Make the file”"
 	want := []string{"The work" + of + " was merged into main.", "Build" + of + " finished.", "Build" + of + " started.",
 		"The work" + of + " was declined.", "Build" + of + " finished.", "Build" + of + " started."}
-	p.until("the lines in Logs", func(f frame) bool {
+	f := p.until("the lines in Logs", func(f frame) bool {
 		var texts []string
 		for _, l := range f.Activity {
 			texts = append(texts, l.Text)
 		}
 		return slices.Equal(texts, want)
 	})
+	if merged, declined := f.Activity[0].Kind, f.Activity[3].Kind; merged != "merge" || declined != "decline" {
+		t.Fatalf("the merge is of the kind %q, what was declined %q", merged, declined)
+	}
 	for _, l := range r.needsOfInstall().LastLines() { // they go into a report
 		if strings.Contains(l, "Make the file") {
 			t.Fatalf("a report names the task: %q", l)
@@ -235,6 +240,34 @@ func TestOnlyAnAskedEngineTellsNoLimits(t *testing.T) {
 	for id, want := range map[string]string{"codex": "", "antigravity": "Antigravity does not tell its limits."} {
 		if got := r.toTerminalState(install.EngineState{ID: id}).NoLimits; got != want {
 			t.Errorf("%s: %q", id, got)
+		}
+	}
+}
+
+// What the chat merged and declined has the same two kinds, and a reason that names files
+// does not go into a report.
+func TestChatDeclineIsNoMerge(t *testing.T) {
+	r, _ := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	p := visit(t, r)
+	for _, h := range []work.Happening{{What: "decline", Text: "finished"}, {What: "merge", Text: "finished"}, {What: "decline", Text: "failed: secret.txt is gone"}} {
+		h.Chat, h.Title = true, "Greet"
+		r.noteOrdered(h)
+	}
+	kinds := map[string]string{"Putting aside of “Greet” finished.": "decline", "Merge of “Greet” finished.": "merge",
+		"Putting aside of “Greet” failed: secret.txt is gone": "decline"}
+	p.until("the lines of the chat", func(f frame) bool {
+		found := 0
+		for _, l := range f.Activity {
+			if kinds[l.Text] == l.Kind && l.Kind != "" {
+				found++
+			}
+		}
+		return found == len(kinds)
+	})
+	for _, l := range r.needsOfInstall().LastLines() {
+		if strings.Contains(l, "secret") || strings.Contains(l, "Greet") {
+			t.Fatalf("a report names it: %q", l)
 		}
 	}
 }

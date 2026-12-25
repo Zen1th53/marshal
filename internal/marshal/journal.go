@@ -93,18 +93,15 @@ func (r *root) noteOrdered(h work.Happening) {
 	}
 	kind, what := h.What, map[string]string{"plan": "Plan", "design": "Design", "build": "Build", "review": "Review", "check": "Test run",
 		"merge": "Merge", "decline": "Putting aside"}[h.What]
-	switch h.What {
-	case "design":
+	if kind == "design" {
 		kind = "plan"
-	case "decline":
-		kind = "merge"
 	}
 	how := h.Text
 	if h.Text == "started" || h.Text == "finished" || h.Text == "stopped" {
 		how += "."
 	}
 	short := how
-	if kind == "merge" && strings.HasPrefix(how, "failed") {
+	if (kind == "merge" || kind == "decline") && strings.HasPrefix(how, "failed") {
 		short = "failed." // the reason names files
 	}
 	r.noteHere(kind, what+" "+short, what+named(h.Title)+" "+how)
@@ -146,9 +143,9 @@ func (r *root) accept(ctx context.Context, run string) (work.Delivery, error) {
 func (r *root) decline(ctx context.Context, run string) (work.Delivery, error) {
 	d, err := r.work.Decline(ctx, run)
 	if d.Branch != "" { // as above
-		r.noteHere("merge", "The work of a build was declined.", "The work"+named(r.titleOf(run))+" was declined.")
+		r.noteHere("decline", "The work of a build was declined.", "The work"+named(r.titleOf(run))+" was declined.")
 	} else if err != nil {
-		r.noteHere("merge", "Declining failed.", "Declining"+named(r.titleOf(run))+" failed: "+err.Error())
+		r.noteHere("decline", "Declining failed.", "Declining"+named(r.titleOf(run))+" failed: "+err.Error())
 	}
 	return d, err
 }

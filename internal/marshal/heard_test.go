@@ -204,7 +204,8 @@ func TestWindowsHearEachOther(t *testing.T) {
 }
 
 // The second model of the played engine keeps to its reading mode: what it changes without
-// asking is not written. The same words to the lead write the file.
+// asking is not written, and reads as declined in both windows. The same words to the lead
+// write the file.
 func TestSecondWritesNothing(t *testing.T) {
 	r, p := playedHere(t, filepath.Join(t.TempDir(), "walk.play"))
 	defer r.close()
@@ -220,8 +221,17 @@ func TestSecondWritesNothing(t *testing.T) {
 	if turn.Second == nil || !turn.Absent || !strings.Contains(turn.Second.text(), "Now the real change") {
 		t.Fatalf("the second did not come to its change: %+v", turn)
 	}
-	if !slices.ContainsFunc(turn.Second.Blocks, func(b shownBlock) bool { return b.Kind == "tool_use" && b.State == "failed" }) {
+	if !slices.ContainsFunc(turn.Second.Blocks, func(b shownBlock) bool { return b.Kind == "tool_use" && b.State == "declined" }) {
 		t.Fatalf("no step was refused by the mode: %+v", turn.Second.Blocks)
+	}
+	c, _ := r.conversation.Conversations()
+	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), c[0].ID)
+	if err != nil || !slices.ContainsFunc(past, func(m terminal.Past) bool {
+		return slices.ContainsFunc(m.Pieces, func(x terminal.PastPiece) bool {
+			return x.Activity != nil && x.Activity.State == terminal.ActivityRefused
+		})
+	}) {
+		t.Fatalf("not declined in the terminal: %+v %v", past, err)
 	}
 	if _, err := os.Stat(written); !os.IsNotExist(err) {
 		t.Fatalf("the second wrote into the project: %v", err)
