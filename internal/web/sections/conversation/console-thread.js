@@ -703,7 +703,8 @@ function createConsoleThread() {
     match(snapshot.turns, snapshot.earlier || 0);
     for (const [at, turn] of snapshot.turns.entries()) {
       const past = at < (snapshot.earlier || 0);
-      add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
+      // A turn with neither words nor a moment was not begun by the user here.
+      if (turn.prompt || turn.about || turn.startedAt) add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
       // The replies of two models stand one under the other, each under its name.
       if (!turn.absent) reply(turn, past, turn.second && "lead");
       if (turn.second) reply(turn.second, past, "second");

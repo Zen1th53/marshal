@@ -93,6 +93,43 @@ func TestGoOnWithATalkOfTheEngine(t *testing.T) {
 	b.calm()
 }
 
+// A conversation that only its engine can read opens like every other one, with a sentence
+// in place of what was said, and a message goes on with it.
+func TestATalkWithNothingToShowGoesOn(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	needs.Conversation.Elsewhere = func(context.Context) ([]web.Talk, []string, error) {
+		return []web.Talk{{ID: "earlier/one", Title: "Closed", Engine: "codex"}}, nil, nil
+	}
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
+		return []web.Turn{{Engine: "codex", State: web.TurnFinished, Reply: []web.Part{{Text: "Only the engine can read what was said here."}}}}, nil
+	}
+	sent, send := make(chan web.Message, 1), needs.Conversation.Send
+	needs.Conversation.Send = func(ctx context.Context, m web.Message) <-chan web.Event {
+		sent <- m
+		return send(ctx, m)
+	}
+	_, p := openWith(t, needs)
+	if list := p.json("POST", "/api/conversation", fields{"action": "elsewhere"}); at(list, "sessions.0.id") != "earlier/one" || at(list, "sessions.0.ask") != nil {
+		t.Fatalf("the list is %v", list)
+	}
+	p.says(p.json("POST", "/api/conversation", fields{"action": "resume", "target": "earlier/one"}), "done")
+	p.shows("thread.turns.0.prompt", "")
+	b, feed := drawn(t, p)
+	b.says(`document.querySelector("#console-thread").textContent`, "Only the engine can read what was said here.")
+	if n := b.run(`document.querySelectorAll("#console-thread .ct-prompt").length`).ToInteger(); n != 0 {
+		t.Errorf("%d messages of the user stand there", n)
+	}
+	p.tell(map[string]any{"action": "send", "text": "bad button"})
+	if m := <-sent; m.Conversation != "earlier/one" || m.Text != "bad button" {
+		t.Errorf("sent %+v", m)
+	}
+	p.shows("thread.turns.1.prompt", "bad button")
+	feed()
+	b.says(`document.querySelector("#console-thread").textContent`, "Only the engine can read", "bad button")
+	b.calm()
+}
+
 // A page that heard that Marshal starts anew opens itself again; any other page that
 // is signed out waits for the user.
 func TestThePageOpensAgainByItself(t *testing.T) {
