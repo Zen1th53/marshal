@@ -176,9 +176,6 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			turns, err := r.turns(id)
 			var past []terminal.Past
 			for _, t := range turns {
-				if isEarlier(id) { // it can only be read
-					t.ID, t.CutOff = "", false
-				}
 				past = append(past, r.toTerminalPast(t)...)
 			}
 			// The last message says what the next one goes to, also when that was chosen since.

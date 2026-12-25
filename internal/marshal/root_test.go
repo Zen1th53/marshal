@@ -467,7 +467,7 @@ func TestQuestionIsAnswered(t *testing.T) {
 	if no.Label != "No" {
 		t.Fatalf("not the choices: %+v", f.Decision)
 	}
-	p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value, "cardRevision": f.Decision.Revision, "planDigest": ""})
+	p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value})
 	f = p.until("the end of the reply", complete)
 	if said(f) != "You chose n.All done." || f.Decision != nil {
 		t.Fatalf("not the reply to the answer: %+v", f.Thread)
@@ -609,7 +609,7 @@ func TestSettingsAndToolsReachTheEngine(t *testing.T) {
 	if err != nil || len(waiting) != 1 || waiting[0].Title != "Deploy on Mondays" {
 		t.Fatalf("the proposal does not wait here: %+v %v", waiting, err)
 	}
-	if err := r.memory.Keep(waiting[0].ID); err != nil {
+	if err := r.memory.ChooseSeen(waiting[0].ID, "keep", waiting[0].Changed); err != nil {
 		t.Fatal(err)
 	}
 	if got := ask(o.Tools[0], "tools/call", `{"name":"memory_recall","arguments":{"question":"When do we deploy?"}}`); !strings.Contains(got, "Deploy on Mondays") {

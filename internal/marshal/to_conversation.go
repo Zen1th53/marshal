@@ -128,7 +128,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 			return conversation.Modes{Now: now.Now, List: convert(now.List, func(m engines.Mode) conversation.Mode { return conversation.Mode(m) })}
 		},
 		Reads: func(engine string) conversation.Reading {
-			return conversation.Reading{Holds: r.adviceOf(engine).Sure,
+			return conversation.Reading{Holds: r.adviceOf(engine).Can,
 				Modes: convert(r.modesOf(engine).List, func(m engines.Mode) conversation.Mode { return conversation.Mode(m) })}
 		},
 		Notes: func(s conversation.Session) []string {
@@ -256,11 +256,11 @@ func fromEngine(e engines.Event) conversation.Event {
 	case engines.KindFinished:
 		return conversation.Event{Kind: conversation.Finished, Facts: conversation.Facts{
 			Engine: e.Finished.Engine, Model: e.Finished.Model,
-			TokensIn: int(e.Finished.TokensIn), TokensOut: int(e.Finished.TokensOut), Duration: e.Finished.Duration}}
+			TokensIn: int(e.Finished.TokensIn), TokensOut: int(e.Finished.TokensOut)}}
 	}
 	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text, Button: toButton(e.Failed.Button), SignIn: toSignIn(e.Failed.Button), Limit: toLimit(e.Failed.Limit),
 		Facts: conversation.Facts{Engine: e.Failed.Engine, Model: e.Failed.Model,
-			TokensIn: int(e.Failed.TokensIn), TokensOut: int(e.Failed.TokensOut), Duration: e.Failed.Duration}}
+			TokensIn: int(e.Failed.TokensIn), TokensOut: int(e.Failed.TokensOut)}}
 }
 
 var activityFromEngine = map[engines.State]conversation.ActivityState{

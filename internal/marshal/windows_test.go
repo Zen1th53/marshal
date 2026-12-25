@@ -39,7 +39,7 @@ func TestAnotherWindowFollows(t *testing.T) {
 	p.say(f, "Please ask")
 	g = other.until("the question in the other window", func(f frame) bool { return len(f.Thread.Turns) == 2 && f.Decision != nil })
 	yes := g.Decision.Choices[0]
-	other.act(g, "choice:"+yes.ID+"/"+yes.Value, map[string]any{"action": "decide", "choice": yes.ID, "value": yes.Value, "cardRevision": g.Decision.Revision, "planDigest": ""})
+	other.act(g, "choice:"+yes.ID+"/"+yes.Value, map[string]any{"action": "decide", "choice": yes.ID, "value": yes.Value})
 	for name, one := range map[string]*page{"first": p, "other": other} {
 		last := one.until("the reply in the "+name+" window", ended(2)).Thread.Turns[1]
 		text := ""

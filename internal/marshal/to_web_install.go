@@ -9,7 +9,7 @@ import (
 )
 
 // installOfWeb is what first use, updates and reports need in the Web window,
-// answered by the install and the project branch. ChooseFolder stays empty, because the page carries out every step itself.
+// answered by the install and the project branch.
 func (r *root) installOfWeb() web.InstallNeeds {
 	return web.InstallNeeds{
 		Version: version,

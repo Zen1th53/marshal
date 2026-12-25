@@ -24,8 +24,7 @@ func (p *page) decide(f frame, label, words string) {
 	p.t.Helper()
 	for _, c := range f.Decision.Choices {
 		if strings.HasPrefix(c.Label, label) {
-			p.act(f, "choice:"+c.ID+"/"+c.Value, map[string]any{"action": "decide", "choice": c.ID, "value": c.Value, "text": words,
-				"cardRevision": f.Decision.Revision, "planDigest": ""})
+			p.act(f, "choice:"+c.ID+"/"+c.Value, map[string]any{"action": "decide", "choice": c.ID, "value": c.Value, "text": words})
 			return
 		}
 	}

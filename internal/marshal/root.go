@@ -352,18 +352,5 @@ func some[A, B any](ctx context.Context, in <-chan A, one func(A) (B, bool)) <-c
 
 // relayUntil is relay for a reader that may leave by ending ctx.
 func relayUntil[A, B any](ctx context.Context, in <-chan A, one func(A) B) <-chan B {
-	out := make(chan B)
-	go func() {
-		defer close(out)
-		for a := range in {
-			select {
-			case out <- one(a):
-			case <-ctx.Done():
-				for range in { // the sender ends with ctx as well
-				}
-				return
-			}
-		}
-	}()
-	return out
+	return some(ctx, in, func(a A) (B, bool) { return one(a), true })
 }

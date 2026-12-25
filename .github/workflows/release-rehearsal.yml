@@ -25,6 +25,7 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go run ./tools/treecheck
+      - run: go run ./tools/deadcheck
       - run: go test ./...
       - run: ./release.sh "$VERSION" dist
       - name: Look at the checksums and at the program for this computer

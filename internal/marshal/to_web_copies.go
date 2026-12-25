@@ -30,18 +30,21 @@ func (r *root) copiesOfWeb() web.CopiesNeeds {
 		Check:   r.opened.CheckCopy,
 		Restore: func(id string) (string, error) { return startsAnew, r.restoreCopy(id) },
 		Remove:  r.opened.RemoveCopy,
-		Open: func(id string) (string, io.ReadCloser, error) {
-			all, _, _ := r.opened.Copies()
-			name := "project"
-			if at := slices.IndexFunc(all, func(c project.Copy) bool { return c.ID == id }); at >= 0 {
-				name = all[at].Name + " " + all[at].Made.Local().Format("2006-01-02 15.04")
-			}
-			content, err := r.opened.OpenCopy(id)
-			return name + ".marshal-copy", content, err
-		},
+		Open:    r.openCopy,
 		Take: func(from io.Reader) error {
 			_, err := r.opened.TakeCopy(from)
 			return err
 		},
 	}
+}
+
+// openCopy is a saved copy as a file, with its name, for both windows.
+func (r *root) openCopy(id string) (string, io.ReadCloser, error) {
+	all, _, _ := r.opened.Copies()
+	name := "project"
+	if at := slices.IndexFunc(all, func(c project.Copy) bool { return c.ID == id }); at >= 0 {
+		name = all[at].Name + " " + all[at].Made.Local().Format("2006-01-02 15.04")
+	}
+	content, err := r.opened.OpenCopy(id)
+	return name + ".marshal-copy", content, err
 }

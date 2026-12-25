@@ -132,7 +132,7 @@ func TestNoGoesOnAndIsKept(t *testing.T) {
 	p.say(f, "Please ask")
 	f = p.until("the question", func(f frame) bool { return f.Decision != nil })
 	no := f.Decision.Choices[1]
-	p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value, "cardRevision": f.Decision.Revision, "planDigest": ""})
+	p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value})
 	f = p.until("the end of the reply and its lines in the journal", func(f frame) bool { return ended(1)(f) && len(f.Activity) == 2 })
 	if said(f) != "You chose n.All done." {
 		t.Fatalf("nothing followed the No: %+v", f.Thread)

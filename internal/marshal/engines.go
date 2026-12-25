@@ -120,12 +120,7 @@ func (t *talks) all() map[string]*talk {
 }
 
 // lookAgain can be called from anywhere and never waits.
-func (t *talks) lookAgain() {
-	select {
-	case t.look <- struct{}{}:
-	default:
-	}
-}
+func (t *talks) lookAgain() { nudge(t.look) }
 
 func (r *root) functionsOf(engine string) []engines.Function {
 	r.talks.mu.Lock()

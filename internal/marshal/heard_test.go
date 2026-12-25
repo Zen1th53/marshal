@@ -288,7 +288,7 @@ func TestSecondWritesNothing(t *testing.T) {
 func TestSecondIsToldBefore(t *testing.T) {
 	r, d := beginDuo(t, t.TempDir(), t.TempDir())
 	defer r.close()
-	d.advice.Store(&engines.Advice{Can: true, Line: "It can write."})
+	d.advice.Store(&engines.Advice{Line: "It can write."})
 	says := func(want string) func(frame) bool {
 		return func(f frame) bool {
 			adds := drawn(f).Conversation.Facts.Adds
@@ -303,13 +303,13 @@ func TestSecondIsToldBefore(t *testing.T) {
 		}
 		return all[at]
 	}
-	if e := inTerminal(); !strings.Contains(e.AsSecond, "nothing surely keeps it from changing files") || !e.NotSecond {
+	if e := inTerminal(); e.AsSecond != "It can write." || !e.NotSecond {
 		t.Fatalf("the terminal says %q, %v", e.AsSecond, e.NotSecond)
 	}
 	if may := r.needsOfWeb().Conversation.Two.Advising("codex"); may.Possible || may.Text == "" {
 		t.Fatalf("the page offers it: %+v", may)
 	}
-	d.advice.Store(&engines.Advice{Can: true, Sure: true})
+	d.advice.Store(&engines.Advice{Can: true})
 	p := visit(t, r)
 	p.until("no sentence", says(""))
 	if e := inTerminal(); e.AsSecond != "" || e.NotSecond {

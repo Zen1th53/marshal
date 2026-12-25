@@ -83,3 +83,9 @@ your own methods beside them. Say in your hand-in what the root has to connect.
   `shared`, `core`, `types`, `model`, `helpers`, `lib` or `pkg`;
 - a folder without a `node.json`, a wrong `address`, or `children` that differ from the
   sub-folders; a third-party import that the branch head does not list.
+
+## What `go run ./tools/deadcheck` refuses
+
+- a function that nothing in the joined program reaches, on macOS or on Linux; `build.sh` and CI run it;
+- a name in `unreachable.txt`, the short list of what is unreachable on purpose, that is reached or gone.
+  Remove what nothing calls. If the root is yet to call it, say so in your hand-in: the root's keeper adds the line.

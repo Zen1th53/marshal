@@ -101,10 +101,7 @@ func (r *root) newTalk() *talk {
 func (t *talk) wake(engines.Modes) {
 	t.between.Store(true)
 	defer t.check()
-	select {
-	case t.moved <- struct{}{}:
-	default:
-	}
+	nudge(t.moved)
 }
 
 func (t *talk) knows(mode string) {

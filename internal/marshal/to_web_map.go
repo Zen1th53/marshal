@@ -29,11 +29,11 @@ func (r *root) mapOfWeb() web.MapNeeds {
 		},
 		Show: func(l web.MapLook) (web.Drawing, error) {
 			r.earlierMap()
-			d, err := m.Show(architecture.Look(l))
+			d, err := m.Show(architecture.Look{Inside: l.Inside})
 			return toWebDrawing(d), webMapError(err)
 		},
 		ShowAt: func(revision int, l web.MapLook) (web.Drawing, error) {
-			d, err := m.ShowAt(revision, architecture.Look(l))
+			d, err := m.ShowAt(revision, architecture.Look{Inside: l.Inside})
 			return toWebDrawing(d), webMapError(err)
 		},
 		Restore: func(revision int) error { return webMapError(m.Restore(revision)) },
@@ -146,7 +146,7 @@ func toWebDrawing(d architecture.Drawing) web.Drawing {
 			return web.MapBox{ID: b.ID, Name: b.Name, Does: b.Does, Files: b.Files, Inner: b.Inner}
 		}),
 		Lines: convert(d.Lines, func(l architecture.Edge) web.MapLine {
-			return web.MapLine{ID: l.ID, From: l.From, To: l.To, Label: l.Label, FromPart: l.FromPart, ToPart: l.ToPart, Stated: l.Stated}
+			return web.MapLine{ID: l.ID, From: l.From, To: l.To, Label: l.Label, Stated: l.Stated}
 		}),
 		Areas: convert(d.Areas, func(g architecture.Group) web.MapArea { return web.MapArea{ID: g.ID, Name: g.Name, Parts: g.Parts} }),
 	}

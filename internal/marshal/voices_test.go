@@ -48,7 +48,7 @@ func (d *duo) Engines() []engines.Engine {
 	all := d.playedEngine.Engines()
 	for i := range all {
 		all[i].Found, all[i].SignIn, all[i].Modes = true, engines.SignedIn, duoModes("")
-		all[i].Advice = engines.Advice{Can: true, Sure: true}
+		all[i].Advice = engines.Advice{Can: true}
 		if a := d.advice.Load(); a != nil && all[i].Name == "codex" {
 			all[i].Advice = *a
 		}

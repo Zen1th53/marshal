@@ -262,7 +262,7 @@ func TestMarshalAnswersNothing(t *testing.T) {
 			}
 		}
 		one := f.Decision.Choices[c.choice]
-		p.act(f, "choice:"+one.ID+"/"+one.Value, map[string]any{"action": "decide", "choice": one.ID, "value": one.Value, "cardRevision": f.Decision.Revision, "planDigest": ""})
+		p.act(f, "choice:"+one.ID+"/"+one.Value, map[string]any{"action": "decide", "choice": one.ID, "value": one.Value})
 		f = p.until("the reply after the click", ended(i+1))
 		if last := f.Thread.Turns[i].Blocks; last[len(last)-1].Text != "It got "+c.got+" and went on." {
 			t.Fatalf("%s: not the answer of the user: %+v", c.word, last)

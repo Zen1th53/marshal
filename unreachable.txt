@@ -1,0 +1,13 @@
+# Functions that the joined program does not reach, and why they stay. Everything else that
+# nothing reaches fails the check: go run ./tools/deadcheck
+#
+# folder: names: reason        (* is every function; "/..." is also what lies below)
+
+internal/project/background/...: *: Marshal in the background is built and tested; the root does not start it yet.
+internal/project: Head.OpenDoor, Head.runningDir, Door.Claim, Door.Tell, Door.Guests, Door.Idle, Door.idle, Door.takeBack, Door.Close, Project.Background, Project.StartBackground, Project.startBackground, Project.ShowBackground, Project.showBackground, IsTerminal, pause: the head of the same.
+internal/project/running: Entry.TellWeb, Entry.TellDoor: the same; other Marshals find its page and its door with them.
+internal/project: Presence.TellWeb: the same.
+internal/project: Project.KeepTime, Project.Figures, Project.FollowSilence, Silence.Heard, Silence.Waiting, Silence.next, Silence.End: the figures of checks and silences; no window has a place for them yet.
+internal/project: Head.SaveHeatGuard: a saved choice counts already; no window offers it yet.
+internal/terminal/device: Attach: the made-up terminal of the window's tests, which only another package can use.
+internal/memory: Head.Keep: left over; nothing calls it any more, and the memory branch can remove it.

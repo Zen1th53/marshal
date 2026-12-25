@@ -210,7 +210,7 @@ func (r *root) ofTerminal(in <-chan work.Event) <-chan terminal.Event {
 func toTerminalTask(t work.Task) terminal.Task { return terminal.Task(t) }
 
 func toTerminalDiff(d work.Diff) terminal.Diff {
-	return terminal.Diff{Added: d.Added, Removed: d.Removed, Files: convert(d.Files, func(c work.Changed) terminal.Changed {
+	return terminal.Diff{Files: convert(d.Files, func(c work.Changed) terminal.Changed {
 		return terminal.Changed{Path: c.Path, Was: c.Was, Change: c.Change, Added: c.Added, Removed: c.Removed, Binary: c.Binary,
 			Lines: convert(c.Lines, func(l work.Line) terminal.DiffLine { return terminal.DiffLine(l) })}
 	})}

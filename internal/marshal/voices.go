@@ -30,7 +30,7 @@ func (r *root) goesOn(id string) (conversation.Settings, bool) {
 // advising is what the user should know before an engine becomes the second, the same in
 // both windows. The conversation branch decides, by what the engines branch says of it.
 func (r *root) advising(engine string) conversation.Advising {
-	may := r.conversation.Advising(engine) // it refuses an engine that is not Sure
+	may := r.conversation.Advising(engine) // it refuses an engine that cannot be kept from changing files
 	if a := r.adviceOf(engine); !may.Possible && !a.Can && a.Line != "" {
 		may.Text = a.Line
 	}
