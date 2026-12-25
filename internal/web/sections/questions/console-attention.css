@@ -270,7 +270,23 @@
 .cw-box li:first-child { border-top:0; }
 .cw-box li > div { flex:1; min-width:0; display:grid; }
 .cw-box li b { font-weight:500; overflow-wrap:anywhere; }
-.cw-box li span { color:var(--muted); font-size:14px; overflow-wrap:anywhere; }
+/* A question of several lines keeps them. */
+.cw-box li span { color:var(--muted); font-size:14px; overflow-wrap:anywhere; white-space:pre-line; }
+.cw-box li.cw-here { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
+.cw-top { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; }
+.cw-top b { flex:1 1 200px; min-width:0; }
+.cw-box .cw-asked { margin-top:4px; }
+/* The list scrolls, so what is asked for does not scroll once more in it. */
+.cw-box .cw-asked :is(.cd-code, .ck-command) { max-height:none; overscroll-behavior:auto; }
 .cw-box li button { flex:none; max-width:min(100%,32ch); white-space:normal; }
 .cw-box .cw-body { max-height:9em; margin:4px 0 0; overflow:auto; font-size:14px; line-height:1.5; white-space:pre-line; overflow-wrap:anywhere; }
 @media (max-width:719px) { .cw-box li { flex-wrap:wrap; } .cw-box li > div { flex-basis:100%; } }
+/* Beside a conversation what waits takes a bounded part of the height and scrolls inside
+   itself. It takes less where a card or a notice of Marshal stands there too. */
+#console-waits { flex:none; min-width:0; }
+.console-column:has(.ct-list > li) .cw-box ul { max-height:19dvh; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.console-column:has(.ct-list > li):has(.ca-card, .return-note:not([hidden])) .cw-box ul { max-height:12dvh; }
+@media (max-width:719px) {
+  .cw-top b { flex-basis:100%; }
+  .console-column:has(.ct-list > li) .cw-box ul { max-height:14dvh; }
+}

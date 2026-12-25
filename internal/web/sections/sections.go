@@ -383,7 +383,7 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 		console["status"].(fields)["limits"] = p.limits.Line(leads, now)
 		console["status"].(fields)["resets"] = p.limits.Resets(leads, now)
 	}
-	if jobs, _ := p.work.Running(); jobs > 0 {
+	if jobs := p.work.Working(); jobs > 0 {
 		console["status"].(fields)["workers"] = jobs
 	}
 	steps, asks := p.chat.Record()

@@ -79,7 +79,10 @@ export function marks(frame) {
   const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length, held = (work.runs || []).filter(r => r.held).length, cut = (work.runs || []).filter(r => r.cut).length;
   if (asks) out.tasks = {needs: true, words: asks + (asks === 1 ? " question waits for you" : " questions wait for you")};
   else if (ready + held + cut) out.tasks = {needs: true, text: String(ready + held + cut), words: [ready && ready + (ready === 1 ? " result waits" : " results wait") + " for your word", held && held + (held === 1 ? " worker" : " workers") + " met a limit", cut && cut + (cut === 1 ? " worker was" : " workers were") + " cut off"].filter(Boolean).join(", ")};
-  else if (jobs.length) out.tasks = {text: String(jobs.length), words: jobs.length + (jobs.length === 1 ? " job runs" : " jobs run")};
+  else if (jobs.some(j => !j.waits)) {
+    const run = jobs.filter(j => !j.waits).length; // what has not begun does not run
+    out.tasks = {text: String(run), words: run + (run === 1 ? " job runs" : " jobs run")};
+  }
   const reviewing = jobs.filter(j => j.kind === "review").length;
   if (reviewing) out.reviews = {text: String(reviewing), words: reviewing + (reviewing === 1 ? " review runs" : " reviews run")};
   if (places.map?.drawing?.question) out.architecture = {needs: true, words: "a question waits for you"};

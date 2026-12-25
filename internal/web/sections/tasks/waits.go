@@ -13,8 +13,13 @@ type Item struct {
 	Kind  string // "plan", "build" or "review"
 	Title string
 	Text  string // its question
-	State string // "done" or "failed", when it has ended
-	At    time.Time
+	Card  string // names that question for an answer; ID is then the job
+	// Plan, Reason and Choices are those of the question.
+	Plan    string
+	Reason  string
+	Choices []Choice
+	State   string // "done" or "failed", when it has ended
+	At      time.Time
 }
 
 // Questions are the jobs that wait for an answer.
@@ -24,11 +29,15 @@ func (p *Page) Questions() []Item {
 	var out []Item
 	for _, j := range p.jobs {
 		if j.state == "running" && j.question != nil {
-			out = append(out, Item{ID: j.id, Run: j.run, Kind: j.kind, Title: j.title, Text: j.question.Text})
+			out = append(out, Item{ID: j.id, Run: j.run, Kind: j.kind, Title: j.title, Text: j.question.Text, Card: j.card,
+				Plan: strings.TrimSpace(j.question.Plan), Reason: strings.TrimSpace(j.question.Reason), Choices: j.question.Choices})
 		}
 	}
 	return out
 }
+
+// Answers reports whether a question can be answered here.
+func (p *Page) Answers() bool { return p.needs.AnswerJob != nil }
 
 // Finished are the runs that wait for an Accept or a Decline.
 func (p *Page) Finished() []Item {

@@ -62,9 +62,9 @@ func TestWhatWaitsIsOneLineOnAPhone(t *testing.T) {
 	  globalThis.box = cards.mountWaits(host, () => {}); globalThis.one = {place: "tasks", id: "r", name: "Greeting", text: "Finished."};
 	  globalThis.hid = s => host.querySelector(s).hidden;
 	  box.update([one], {lead: "One thing waits for your word.", talking: true})`)
-	b.says(`[hid("ul"), hid("h2"), hid(".cw-fold"), host.querySelector(".cw-fold").textContent].join()`, "true,true,false,Show it")
-	b.run(`press(host, "Show it")`)
-	b.says(`[hid("ul"), host.querySelector(".cw-fold").textContent].join()`, "false,Hide them")
+	b.says(`[hid("ul"), hid("h2"), hid(".cw-fold"), host.querySelector(".cw-fold").textContent].join()`, "true,true,false,Show what waits for your word")
+	b.run(`press(host, "Show what waits for your word")`)
+	b.says(`[hid("ul"), host.querySelector(".cw-fold").textContent].join()`, "false,Hide what waits for your word")
 	b.run(`box.update([one, {place: "chat", id: "c", name: "Other", text: "Which?", blocks: true}], {lead: "Marshal is working.", talking: false})`)
 	b.says(`[hid("ul"), hid("h2"), hid(".cw-fold")].join()`, "false,false,true")
 	b.calm()

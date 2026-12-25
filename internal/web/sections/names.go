@@ -28,6 +28,7 @@ type (
 	SettingPast       = settings.Past
 	WorkNeeds         = tasks.Needs
 	WorkWith          = tasks.With
+	WorkInTheWay      = tasks.InTheWay
 	WorkFile          = tasks.File
 	Function          = tasks.Function
 	Preparable        = tasks.Preparable

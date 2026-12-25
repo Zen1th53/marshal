@@ -33,6 +33,13 @@ type Needs struct {
 	Accept  func(ctx context.Context, run string) (Delivery, error)
 	Decline func(ctx context.Context, run string) (Delivery, error)
 
+	// Settle takes files of the user that are in no commit, and only these, out of the way
+	// of a run, after Accept has answered with InTheWay: with a commit of their own on the
+	// user's branch, or aside, so that they can be had back. It answers with one sentence
+	// that says where they are now. The page then calls Accept again. Files can be new to Git,
+	// or settled by the user meanwhile: nothing left to do is no error.
+	Settle func(ctx context.Context, run string, files []string, aside bool) (string, error)
+
 	// GoOn lets a worker go on from what a run has already, on the run's branch:
 	// after a stop or a failure, when the user sends the work back, or when it could
 	// not be merged. note is what the worker is told, and may be empty; with may
@@ -120,6 +127,15 @@ type Needs struct {
 	StopJob   func(job string)
 	AnswerJob func(job, question, choice string) error
 }
+
+// InTheWay is the error of an Accept that would write over files of the user that are in
+// no commit. Text is the whole sentence.
+type InTheWay struct {
+	Files []string
+	Text  string
+}
+
+func (e *InTheWay) Error() string { return e.Text }
 
 // Job is something that runs now.
 type Job struct {

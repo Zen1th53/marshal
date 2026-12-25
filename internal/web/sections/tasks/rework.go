@@ -166,6 +166,7 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 		})
 	p.mu.Lock()
 	delete(p.refused, q.ID)
+	delete(p.inWay, q.ID)
 	p.mu.Unlock()
 	return done()
 }

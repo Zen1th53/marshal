@@ -280,17 +280,17 @@ export function mountConsoleView(slot, board) {
       if (running && job.tell && can("tell")) acts.push({text: "Tell it something", quiet: true, run: () => write({id: job.id, action: "tell", hint: "The worker reads it while it works", go: "Send"})});
       const run = (state.runs || []).find(r => r.id === job.run);
       if (running && job.kind === "build" && run && can("talk")) acts.push({text: run.talk ? "Let it end by itself" : "Let it wait for my words", quiet: true, run: b => send(b, "talk", {id: run.id, on: !run.talk})});
-      // It has not started while it gave no sign of work.
-      const waits = running && !q && job.kind === "build" && !job.steps?.length && !job.text && run?.waits;
+      // It has not started: it is not allowed yet, or has no free place.
+      const waits = running && job.waits;
       if (running) acts.push({text: "Stop", quiet: true, run: b => send(b, "stop", {id: job.id})});
       const web = job.button?.title && /^https?:\/\//.test(job.button.address || "") && job.button;
       // A step that is done is not what it does now.
       const steps = job.steps || [], doing = steps.filter(s => s.state === "started").at(-1), todo = job.todo || [], done = todo.filter(s => s.state === "done").length;
       const quiet = running && !q && job.heard ? (at - Date.parse(job.heard)) / 1000 : 0, sign = {waits: "○ ", started: "● ", done: "✓ ", failed: "▲ ", declined: "– "};
-      const mark = waits ? "wait" : running ? q ? "you" : job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
-      return {mark, name: job.title || kinds[job.kind], result: waits ? "Waits" : running ? now[job.kind] || "Working" : words(kinds[job.kind], ends[job.state]?.[0].toLowerCase()),
+      const mark = q ? "you" : waits ? "wait" : running ? job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
+      return {mark, name: job.title || kinds[job.kind], result: waits ? q ? "Not started" : "Waits" : running ? now[job.kind] || "Working" : words(kinds[job.kind], ends[job.state]?.[0].toLowerCase()),
         asked: q && consoleAsk.read(q.text, q.plan), reason: q?.reason, why: q ? consoleAsk.read(q.text, q.plan).lead : waits || job.failure || job.why || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : ""), acts, link: web,
-        live: running && !waits && q ? ["Waits for your answer", span(Math.max(0, at - Date.parse(q.since || job.started)) / 1000)] : running && !waits && [job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || (doing ? consoleAsk.title(doing.title) : job.writing ? "Writing" : "Working")), span((at - Date.parse(job.started)) / 1000)],
+        live: running && q ? ["Waits for your answer", span(Math.max(0, at - Date.parse(q.since || job.started)) / 1000)] : running && !waits && [job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || (doing ? consoleAsk.title(doing.title) : job.writing ? "Writing" : "Working")), span((at - Date.parse(job.started)) / 1000)],
         engine: job.engine, who: words(engineName(job.engine), modelName(job.model), levelName(job.effort), job.mode),
         more: [job.order && job.order !== job.title && part("What was asked", make("p", "", job.order)), todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + consoleAsk.title(s.title)))), steps.length && part("Steps", stepList(steps, sign)), job.design && part("The design", reading(job.design)), job.run && triesOf(job.run), ...wrote(job)].filter(Boolean)};
     },
@@ -314,6 +314,8 @@ export function mountConsoleView(slot, board) {
       if (["stopped", "failed"].includes(run.state) && goes && !(run.cut && !run.branch) && !(holds && until)) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
       if (run.state === "finished" && !past) {
         if (can("accept") && !run.empty) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: !repairs && !run.aside, quiet: !!run.aside, off: busy, run: b => deliver(b, "accept", run)});
+        // The user's own files are in the way: either press settles that and accepts.
+        if (run.inWay && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, run: b => deliver(b, "settle", run, {on: aside})});
         if (goes) acts.push({text: "Send it back" + other, off: busy, run: () => write({id: "run:" + run.id, action: "goon", fields: () => ({...chosen(), id: run.id, findings: !!run.findings}), hint: run.findings ? "What the reviewer found goes with it. You can add words." : "What should be different?", empty: !!run.findings, go: "Send it back"})});
         if (can("decline")) acts.push({text: "Decline", off: busy, run: b => deliver(b, "decline", run)});
       } else if (["stopped", "failed"].includes(run.state) && run.branch && !run.empty && !past && can("accept")) acts.push({text: "Accept what is there", quiet: true, off: busy, run: b => deliver(b, "accept", run)});
@@ -644,10 +646,10 @@ export function mountConsoleView(slot, board) {
     if (open.startsWith("own:")) detailOf = "";
     paint();
   }
-  function deliver(b, action, run) {
-    return send(b, action, {id: run.id}).then(d => {
+  function deliver(b, action, run, more) {
+    return send(b, action, {id: run.id, ...more}).then(d => {
       if (!d) return;
-      told = action === "accept" ? "“" + run.title + "” is in " + (d.delivery?.into || run.into || "your branch") + " now." : "“" + run.title + "” was declined." + " Your own files stay as they were." + (d.delivery?.branch ? " What the worker made is kept: open it under “Built before”." : "");
+      told = action !== "decline" ? "“" + run.title + "” is in " + (d.delivery?.into || run.into || "your branch") + " now." + (d.text ? " " + d.text : "") : "“" + run.title + "” was declined." + " Your own files stay as they were." + (d.delivery?.branch ? " What the worker made is kept: open it under “Built before”." : "");
       paint();
     });
   }
@@ -710,8 +712,10 @@ export function mountConsoleView(slot, board) {
     });
     const all = lanes(), count = id => all.find(l => l.id === id)?.items.length || 0;
     const wait = (s.runs || []).filter(ready).length, held = (s.runs || []).filter(r => r.held).length, cut = (s.runs || []).filter(r => r.cut).length, asks = (s.jobs || []).filter(j => j.question).length;
+    // What has not begun does not run.
+    const still = reviews ? 0 : (s.jobs || []).filter(j => j.state === "running" && j.waits && !j.question).length, runs = count("now") - (reviews ? 0 : (s.jobs || []).filter(j => j.state === "running" && j.waits).length);
     paintSide(all);
-    head.say(!s.loaded ? "" : [count("now") && plural(count("now"), reviews ? "review runs" : "job runs", reviews ? "reviews run" : "jobs run"), asks && plural(asks, "question waits", "questions wait") + " for you", !reviews && wait && plural(wait, "result waits", "results wait") + " for your word", !reviews && held && plural(held, "worker") + " met a limit", !reviews && cut && plural(cut, "worker was", "workers were") + " cut off"].filter(Boolean).join(" · ") ||
+    head.say(!s.loaded ? "" : [runs && plural(runs, reviews ? "review runs" : "job runs", reviews ? "reviews run" : "jobs run"), still && plural(still, "job has", "jobs have") + " not begun", asks && plural(asks, "question waits", "questions wait") + " for you", !reviews && wait && plural(wait, "result waits", "results wait") + " for your word", !reviews && held && plural(held, "worker") + " met a limit", !reviews && cut && plural(cut, "worker was", "workers were") + " cut off"].filter(Boolean).join(" · ") ||
       (reviews ? "Another engine reads what a worker built." : "Say what should be done. You see every change before it is taken in."));
     if (!s.loaded || !all.length) {
       const key = s.loaded ? "empty" : "wait";
