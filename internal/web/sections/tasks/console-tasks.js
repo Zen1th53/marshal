@@ -20,8 +20,9 @@ const size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.roun
 
 const art = () => drawing("0 0 460 150", ["M40 30h150v90H40z", "M58 54h90", "M58 74h70", "M58 94h50", "M200 75h50", "m242 67 9 8-9 8", "M262 30h150v90H262z", "m318 76 14 14 28-32"], "pl-art");
 
-// The changes of a run: its files, and the lines of the one that is chosen.
-function changes(diff) {
+// The changes of a run: its files, and the lines of the one that is chosen. place keeps
+// which one that is and how far it was read, for when the same changes are drawn anew.
+function changes(diff, place) {
   const box = make("div", "cd"), files = make("div", "cd-files", null, {role: "group", "aria-label": "Changed files"});
   const code = make("pre", "cd-code", null, {tabindex: "0"}), rest = make("div", "cd-more");
   box.append(make("p", "cd-note", (diff.files || []).length ? words(plural(diff.files.length, "file"), "+" + diff.added + " −" + diff.removed) : "Nothing was changed."));
@@ -56,10 +57,14 @@ function changes(diff) {
       if (next < lines.length) rest.append(press("Show more lines", () => { more(); code.focus(); }));
     };
     more();
-    code.scrollTop = 0;
+    const top = place.path === f.path ? place.top : 0;
+    [place.path, place.top] = [f.path, top];
+    code.scrollTop = top;
+    if (top) requestAnimationFrame(() => { code.scrollTop = top; }); // it is not on the page yet
   }
+  code.onscroll = () => { if (code.isConnected) place.top = code.scrollTop; };
   box.append(files, code, rest);
-  show(diff.files[0]);
+  show(diff.files.find(f => f.path === place.path) || diff.files[0]);
   return box;
 }
 
@@ -82,6 +87,7 @@ export function mountConsoleView(slot, board) {
 
   let state = null, engines = {}, lead = {}, offline = false, at = Date.now(), gone = false;
   let open = "", detail = null, detailOf = "", asked = 0, wish = "", told = "";
+  let reached = {}, drawn = 0, looking = false, lookNext = 0; // where the open changes are read; when the user's own ones are looked for
   let mind = {engine: "", model: "", effort: ""};
   let lists = {}, picked = new Set(), steps = {}; // what was looked up by a press: old work, branches, the steps of a run
   let only = "", note = null; // the group that is shown alone; the row whose words are being written
@@ -557,6 +563,7 @@ export function mountConsoleView(slot, board) {
     fold.dataset.key = key;
     if (!mine) return void fold.replaceChildren(waiting("line", 3));
     if (mine.lost) return void fold.replaceChildren(make("p", "ct-muted", mine.lost), press("Try again", () => { detailOf = ""; read(); }, "cv-act"));
+    if (reached.id !== id) reached = {id};
     const r = mine.run || {}, out = [];
     if (r.task?.do && r.task.do !== r.task.title) out.push(part("What was asked", make("p", "", r.task.do)));
     if (r.dropped?.length) out.push(part("Lines of yours that it takes out or rewrites", ...r.dropped.flatMap(d => [make("p", "", d.path), d.lines?.length ? make("pre", "ct-out", d.lines.join("\n")) : make("p", "ct-muted", "The whole file, or one that is not text.")])));
@@ -575,7 +582,7 @@ export function mountConsoleView(slot, board) {
       }
       out.push(part("Against the accepted map", drift.departures.length ? ul : make("p", "ct-muted", "It is built as the map says.")));
     } else if (drift?.lost) out.push(part("Against the accepted map", make("p", "ct-muted", drift.lost)));
-    if (mine.diff) out.push(part("Changes", changes(mine.diff)));
+    if (mine.diff) out.push(part("Changes", changes(mine.diff, reached)));
     else if (mine.trouble) out.push(part("Changes", make("p", "ct-muted", mine.trouble)));
     if (r.branch) out.push(part("Where it is", make("p", "ct-muted", "Branch " + r.branch + (r.into ? ", for " + r.into : ""))));
     fold.replaceChildren(...out);
@@ -605,19 +612,36 @@ export function mountConsoleView(slot, board) {
     const mine = ++asked;
     const done = d => {
       if (gone || mine !== asked) return;
-      const key = JSON.stringify([d.run, d.diff?.added, d.diff?.removed, d.diff?.files?.length, d.trouble, d.lost, d.drift]);
-      if (detail?.id === id && detail.key === key) return;
-      detail = {...d, id, key};
+      // The user's own files change while they stand here, also with the same count of lines.
+      const same = JSON.stringify([d.run, own ? d.diff : [d.diff?.added, d.diff?.removed, d.diff?.files?.length], d.trouble, d.lost, d.drift]);
+      if (detail?.id === id && detail.same === same) return;
+      detail = {...d, id, same, key: ++drawn};
       paint();
     };
     // The comparison with the map can take longer than the rest.
     let first, drift;
     const both = () => { if (first) done(drift ? {...first, drift} : first); };
     if (!own && can("drift")) board.get("/api/places/work?what=drift&run=" + encodeURIComponent(id)).then(r => { drift = r.ok && r.d.status === "done" ? r.d : {lost: r.d?.text || "It could not be compared."}; both(); }, () => {});
-    board.get("/api/places/work?" + (own ? "own=" + encodeURIComponent(id.slice(4)) : "run=" + encodeURIComponent(id))).then(r => { first = r.ok && r.d.status === "done" ? r.d : {lost: r.d?.text || "This could not be read."}; both(); }, () => done({lost: "Marshal is not answering."}));
+    return board.get("/api/places/work?" + (own ? "own=" + encodeURIComponent(id.slice(4)) : "run=" + encodeURIComponent(id))).then(r => { first = r.ok && r.d.status === "done" ? r.d : {lost: r.d?.text || "This could not be read."}; both(); }, () => done({lost: "Marshal is not answering."}));
+  }
+  // Nobody tells when the user changes a file. While Tasks is in view it asks now and then,
+  // and less often where that takes long.
+  function look() {
+    if (reviews || looking || document.hidden || at < lookNext || !can("own")) return;
+    looking = true;
+    const began = board.now();
+    board.get("/api/places/work?what=own").then(() => {
+      if (gone || !open.startsWith("own:")) return;
+      detailOf = "";
+      return read();
+    }).catch(() => { /* The page says itself when Marshal is not answering. */ }).finally(() => {
+      looking = false;
+      lookNext = board.now() + Math.max(5000, 10 * (board.now() - began));
+    });
   }
   function turn(id) {
     open = open === id ? "" : id;
+    if (open.startsWith("own:")) detailOf = "";
     paint();
   }
   function deliver(b, action, run) {
@@ -748,6 +772,7 @@ export function mountConsoleView(slot, board) {
       offline = !!view.offline;
       at = view.now || Date.now();
       paint();
+      look();
     },
     // "function:build", or one run by its number.
     open(id) {
