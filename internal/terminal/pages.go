@@ -174,6 +174,9 @@ func (w *window) loadEngines() {
 				return // a newer list was faster
 			}
 			if err == nil {
+				if p != nil {
+					p.failed = ""
+				}
 				w.listed = list
 				if w.page != nil && (w.page.ofEngines() || w.page.kind == menuPage) && !reflect.DeepEqual(engines, w.engines) {
 					w.moved = w.now() // a click must not press what has just come there
@@ -210,9 +213,11 @@ func (w *window) askStates() {
 	if w.needs.EngineStates == nil {
 		return
 	}
+	w.stating++
 	w.later(func() func() {
 		states, err := w.needs.EngineStates(w.ctx)
 		return func() {
+			w.stating--
 			if err == nil || len(states) > 0 { // what is known counts also with an error
 				w.states = states
 				if w.page != nil && w.page.kind == enginesPage {
@@ -999,7 +1004,11 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 		v.FindText = p.find.String()
 		v.FindCol = p.find.Lines(1 << 30).Col
 	}
+	unlisted := p.kind == enginesPage && p.failed != "" && len(w.engines) == 0
 	switch {
+	case unlisted && len(v.Rows) > 0: // they say why
+	case unlisted && w.stating > 0:
+		v.Remark = "One moment…"
 	case p.failed != "":
 		v.Remark, v.RemarkBad = p.failed, true
 	case p.waiting && len(v.Rows) <= 1:

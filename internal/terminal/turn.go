@@ -143,7 +143,7 @@ func (w *window) withChoice(m Message) Message {
 func (w *window) dispatch(m Message) {
 	k := w.main
 	m = w.withChoice(m)
-	w.unsent = false
+	w.unsent, w.next = false, nextOf(m)
 	begins := w.allowed.begins
 	if m.Conversation == "" {
 		begins = ""
@@ -288,6 +288,9 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	}
 	if e.Conversation != "" && k.job == nil {
 		k.conversation = e.Conversation
+		if k == w.main && !t.followed { // it is the one that the message was for
+			w.next.Conversation = e.Conversation
+		}
 		w.nameQueue(e.Conversation)
 		if k == w.main && w.untold {
 			w.untold = false

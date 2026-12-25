@@ -557,20 +557,17 @@ var looks = map[prose.Look]canvas.Style{prose.Strong: canvas.Strong, prose.Code:
 func replyLines(text string, width int) []line {
 	var lines []line
 	for _, l := range prose.Lines(canvas.Clean(text)) {
+		if l.Table != nil {
+			lines = append(lines, tableLines(l.Table, width)...)
+			continue
+		}
 		if l.Code {
 			for _, row := range canvas.Wrap(l.Spans[0].Text, width-2) {
 				lines = append(lines, plain("  "+row, canvas.Name))
 			}
 			continue
 		}
-		var pieces line
-		for _, s := range l.Spans {
-			p := piece{text: s.Text, style: looks[s.Look]}
-			if s.Address != "" {
-				p.click = Open + s.Address
-			}
-			pieces = append(pieces, p)
-		}
+		pieces := piecesOf(l.Spans)
 		// The rows of an item of a list begin under its first word.
 		hang := l.Hang
 		if hang > width/2 {
@@ -584,6 +581,18 @@ func replyLines(text string, width int) []line {
 		}
 	}
 	return lines
+}
+
+func piecesOf(spans []prose.Span) line {
+	var pieces line
+	for _, s := range spans {
+		p := piece{text: s.Text, style: looks[s.Look]}
+		if s.Address != "" {
+			p.click = Open + s.Address
+		}
+		pieces = append(pieces, p)
+	}
+	return pieces
 }
 
 // wrapPieces breaks a line into rows, those after the first one narrower by hang;

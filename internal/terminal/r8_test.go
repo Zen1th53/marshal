@@ -150,7 +150,7 @@ func painted(w *window, beat int, text string) string {
 func words8(w *window) string {
 	var rows []string
 	for _, row := range w.frame.Painted {
-		rows = append(rows, screen.Words(row))
+		rows = append(rows, screen.Words(row, 100))
 	}
 	return strings.Join(rows, "\n")
 }

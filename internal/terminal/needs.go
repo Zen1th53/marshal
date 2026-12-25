@@ -122,6 +122,16 @@ type Needs struct {
 	// nil, since every message says it itself.
 	Choose func(ctx context.Context, c Choice) error
 
+	// GetReady tells what the next message goes to, before it is written, so that the engine
+	// can be open for it: when a model, an effort, a permission mode or a second model is
+	// chosen, also by another window, and when a conversation is opened or a new one is
+	// begun. At the start it is not called: then it is what is usual, which nobody needs to
+	// tell. It returns without waiting for the engine. The calls come one after the other;
+	// the newest counts, and what was got ready before and not used can go. The same can be
+	// told again, and what is open for it already then stays. Send need not wait for it, and
+	// says everything itself. It may be nil.
+	GetReady func(ctx context.Context, n Next)
+
 	// Project returns the project that is open.
 	Project func(ctx context.Context) Project
 	// WebAddress returns the address of the Web window, "" when there is none. It
@@ -353,6 +363,13 @@ type Message struct {
 	// AdviceOfSecond says that Text gives the lead the second's last reply, so that the
 	// lead need not be told it once more.
 	AdviceOfSecond bool
+}
+
+// Next is what the next message goes to, in the fields that it will have itself: what
+// nobody chose is "".
+type Next struct {
+	Conversation string // "" for a new one
+	Lead, Second Choice // Lead has its Permission
 }
 
 // File is a file that goes with a message.
