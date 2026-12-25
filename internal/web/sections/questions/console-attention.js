@@ -620,7 +620,7 @@ function mountNotify(menu) {
 
 // restRow is what else waits: this card only says that it is there.
 function restRow(f) {
-  const lines = [...f.inbox.lines, "Answer the first card. The next one then takes its place."];
+  const lines = [f.decision.title, "Answer the first card. The next one then takes its place."];
   return {identity: JSON.stringify(["rest", f.act.card, lines]), title: "Everything that waits on you", lines, actions: []};
 }
 

@@ -68,6 +68,47 @@ func TestWaitsElsewhere(t *testing.T) {
 	p.shows("ended.0.name", "First words")
 }
 
+// A card with others behind it says how many wait. One press shows that there are more, the
+// next one brings the card back, and neither answers anything.
+func TestOthersBehindTheCard(t *testing.T) {
+	t.Parallel()
+	o := newOutside()
+	needs := o.needs()
+	needs.Conversation.Waiting = func() ([]web.Waiting, error) {
+		return []web.Waiting{{Conversation: "kept-8", Title: "One window", Question: "Which name?"}, {Conversation: "kept-9", Title: "The other window", Question: "Which port?"}}, nil
+	}
+	_, p := openWith(t, needs)
+	t.Cleanup(func() {
+		select {
+		case o.answered <- "n":
+		case <-time.After(100 * time.Millisecond):
+		}
+	})
+	first := p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Provider == "claude" })
+	p.talk("/api/conversation/provider", map[string]any{"conversation": first.Conversation.ID, "action": "send", "text": "First words"})
+	p.shows("decision.lines.0.text", "Change it?")
+	p.shows("console.attention.remaining", 2)
+
+	b := newBrowser(t)
+	feed := b.whole(p)
+	for range 4 {
+		feed()
+		b.run(`timers()`)
+	}
+	card := `document.querySelector("#console-attention").textContent`
+	b.says(card, "Change it?", "3 wait for you")
+	b.run(`press(document.querySelector("#console-attention"), "3 wait for you")`)
+	b.says(card, "Everything that waits on you", "Marshal asks · Change it?", "Answer the first card. The next one then takes its place.")
+	b.run(`press(document.querySelector("#console-attention"), "Back to the first card")`)
+	b.says(card, "Change it?", "3 wait for you")
+	b.calm()
+	select {
+	case o.answered <- "y":
+	case <-time.After(5 * time.Second):
+		t.Error("the question was answered by a look at the others")
+	}
+}
+
 // While nobody looks, an end and a question are told once, and counted for the
 // way back.
 func TestAwayAndNotices(t *testing.T) {
