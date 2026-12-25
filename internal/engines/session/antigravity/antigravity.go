@@ -33,9 +33,10 @@ var Modes = [][3]string{
 // UsualMode is the one that a session starts in.
 const UsualMode = "default"
 
-// Reads is the mode in which Antigravity does least. It is told to change nothing there, but
-// nothing is known that would keep it from that.
-const Reads = "plan"
+// Loose is why nothing surely keeps Antigravity from changing files. In its mode Plan it is
+// only told so. In Default it asks, but "per your permission settings", as it says itself,
+// and agy acp takes no other settings than the user's own.
+const Loose = "its own settings decide what it changes without asking, so Marshal cannot surely hold it back. It can be the lead."
 
 // SignInWays are the sign-ins that the server does by itself: it opens the user's
 // browser and waits.

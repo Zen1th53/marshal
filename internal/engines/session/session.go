@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -103,9 +104,10 @@ type kind struct {
 	signInPage  string
 	modes       [][3]string // known without a session; see Documented
 	usualMode   string
-	reads       string                          // the mode in which it does least; see advice.go
-	sure        bool                            // with advice it surely changes nothing in that mode
-	advice      func(options map[string]any)    // nil, or what else a session needs that only advises
+	reads       string                          // the mode in which, with advice, nothing is changed without a yes; "" is none, see advice.go
+	loose       string                          // why there is none, when it only looks as if there were one
+	advice      func(meta map[string]any)       // nil, or what else a session needs that only advises
+	noShell     bool                            // advice takes the tool for commands away
 	swaps       func(mode, model string) string // nil, or a sentence about a mode that answers with another model than the chosen one
 	planTool    string                          // asks for the mode in which the engine goes on after a plan
 	meta        func(model, effort string) map[string]any
@@ -142,21 +144,24 @@ type kind struct {
 
 func nothing(string) string { return "" }
 
+// played lets the played engine ask before every change of a file, whatever its script says.
+func played(meta map[string]any) { meta["played"] = map[string]any{"asksBeforeChanges": true} }
+
 var kinds = map[string]kind{
 	"claude": {
-		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, reads: claude.Reads, sure: true, advice: claude.Advice, swaps: claude.Swaps, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
+		title: claude.Title, signInPage: claude.SignInPage, modes: claude.Modes, usualMode: claude.UsualMode, reads: claude.Reads, advice: claude.Advice, noShell: true, swaps: claude.Swaps, planTool: claude.PlanTool, meta: claude.Meta, env: claude.Env, model: claude.Model, family: claude.Family,
 		reserved: claude.Reserved, call: claude.Call, ownWords: claude.OwnWords, late: true,
 		own: claudeTool, uses: claudeUse, helpers: claude.Helpers, services: claude.Services,
 		plain: claude.Plain, ownFile: claudeFile, answered: claude.Answered, standsFor: claude.StandsFor,
 	},
 	"codex": {
-		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, reads: codex.Reads, sure: true, env: codex.Env, family: nothing,
+		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, reads: codex.Reads, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, own: codexTool, uses: codexUse,
 		early: true, helpers: codex.Helpers, retry: codex.Retry, ways: codex.SignInWays, command: codex.Command, step: codex.Step,
 	},
 	"antigravity": {
-		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode, reads: antigravity.Reads,
+		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode, loose: antigravity.Loose,
 		member: antigravity.SignedIn, own: antigravityTool, uses: antigravityUse, ways: antigravity.SignInWays, limitWords: true, group: antigravity.Group, groups: antigravity.UsualGroups,
 		ownFile: func(_ []string, kind, path string) string { return antigravity.OwnFile(kind, path) }, wantsYes: antigravity.WantsYes, shownAnyway: antigravity.ShownAnyway,
 		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
@@ -164,7 +169,7 @@ var kinds = map[string]kind{
 	},
 	// The engine for trials, see engines/played. Only its father can start it.
 	"played": {
-		title: "Played", reads: "look", sure: true, env: func(env []string, _ string) []string { return env }, family: nothing,
+		title: "Played", reads: "look", advice: played, env: func(env []string, _ string) []string { return env }, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		own: claudeTool, uses: claudeUse, early: true,
 	},
@@ -359,28 +364,25 @@ func (s *Session) begin(ctx context.Context) error {
 	servers, notes := reachable(s.order.Servers)
 	s.notes = notes
 	params := map[string]any{"cwd": s.order.Folder, "mcpServers": servers}
+	meta := map[string]any{}
 	if s.kind.meta != nil {
-		params["_meta"] = s.kind.meta(wanted, s.order.Effort)
+		meta = s.kind.meta(wanted, s.order.Effort)
 	}
 	if s.order.Advises && s.kind.advice != nil {
-		s.kind.advice(params["_meta"].(map[string]any))
+		s.kind.advice(meta)
 	}
 	if s.order.Instructions != "" {
 		switch {
 		case can.prompt:
 			params["systemPrompt"] = map[string]any{"mode": "append", "content": []map[string]string{{"type": "text", "text": s.order.Instructions}}}
 		case s.kind.promptMeta != nil:
-			meta, _ := params["_meta"].(map[string]any)
-			if meta == nil {
-				meta = map[string]any{}
-			}
-			for key, val := range s.kind.promptMeta(s.order.Instructions) {
-				meta[key] = val
-			}
-			params["_meta"] = meta
+			maps.Copy(meta, s.kind.promptMeta(s.order.Instructions))
 		default:
 			return &Problem{Text: "This version of the " + s.kind.title + " adapter does not take Marshal's instructions.", Adapter: true}
 		}
+	}
+	if len(meta) > 0 {
+		params["_meta"] = meta
 	}
 	method, err := s.earlier(can, params)
 	if err != nil {

@@ -188,25 +188,64 @@ func (h *Head) Accounts() (all []Account) {
 	return all
 }
 
+const (
+	// lagging is how long after a refusal the figures of an engine can still be those from
+	// before it.
+	lagging = 2 * time.Minute
+	// near is how far apart an engine can tell the time of one and the same reset.
+	near = 10 * time.Minute
+)
+
+// refusedBy is the window whose limit refused the last message, by the time at which it is
+// free again, or -1. It is used up, whatever the figures say.
+func (f facts) refusedBy() int {
+	by, best := -1, near
+	for i, l := range f.limits {
+		if l.Pool != "" || l.Resets.IsZero() || f.free.IsZero() {
+			continue
+		}
+		if apart := l.Resets.Sub(f.free).Abs(); apart < best {
+			by, best = i, apart
+		}
+	}
+	return by
+}
+
 func (a *Account) fill(f facts, now time.Time) {
 	a.SignIn, a.Email, a.Plan, a.Checked = f.signIn, f.email, f.plan, f.checked
 	past := func(at time.Time) bool { return !at.IsZero() && !at.After(now) }
-	for _, l := range f.limits {
+	refused := f.full && !spent{f.fullAt, f.free}.over(now)
+	by := -1
+	if refused {
+		by = f.refusedBy()
+	}
+	// Without its window a refusal counts until figures show room that are surely later.
+	alone := refused && by < 0 && f.limitsAt.Before(f.fullAt.Add(lagging)) &&
+		!slices.ContainsFunc(f.limits, func(l limits.Limit) bool { return l.Pool == "" && l.Used >= 100 && !past(l.Resets) })
+	when := "Told by " + a.Title + " when it refused a message"
+	if alone {
+		a.Full, a.Free = true, f.free
+		a.Limits = append(a.Limits, Limit{Engine: a.Engine, Title: a.Title, Name: "Usage limit", Used: 100, Resets: f.free, Account: a.key(), Source: when, Asked: f.fullAt})
+	}
+	for i, l := range f.limits {
 		if past(l.Resets) || l.Window > 0 && now.Sub(f.limitsAt) >= l.Window {
 			continue // the window that was told is over
 		}
-		a.Limits = append(a.Limits, Limit{Engine: a.Engine, Title: a.Title, Name: l.Name, Used: l.Used, Window: l.Window, Resets: l.Resets,
-			Account: a.key(), Pool: l.Pool, Source: "Told by " + a.Title, Asked: f.limitsAt})
-		if l.Pool == "" && l.Used >= 100 {
+		if alone && l.Pool == "" {
+			continue // one of these is wrong now, and nobody knows which
+		}
+		one := Limit{Engine: a.Engine, Title: a.Title, Name: l.Name, Used: l.Used, Window: l.Window, Resets: l.Resets,
+			Account: a.key(), Pool: l.Pool, Source: "Told by " + a.Title, Asked: f.limitsAt}
+		if i == by && l.Used < 100 {
+			one.Used, one.Source, one.Asked = 100, when, f.fullAt
+		}
+		a.Limits = append(a.Limits, one)
+		if l.Pool == "" && one.Used >= 100 {
 			if !a.Full || l.Resets.IsZero() || !a.Free.IsZero() && l.Resets.After(a.Free) {
 				a.Free = l.Resets
 			}
 			a.Full = true
 		}
-	}
-	// A refusal counts until its time has come, or until later figures show room.
-	if f.full && !past(f.free) && !a.Full && !f.limitsAt.After(f.fullAt) {
-		a.Full, a.Free = true, f.free
 	}
 	switch {
 	case len(a.Limits) > 0:

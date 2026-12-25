@@ -349,7 +349,16 @@ func (h *Head) Send(ctx context.Context, s Session, m Message) <-chan Event {
 				return
 			}
 		case session.Failed:
-			h.usedUp(one.who, e.Limit, e.Facts.ModelID)
+			if e.Limit.Reached {
+				h.usedUp(one.who, e.Limit, e.Facts.ModelID)
+				// Whoever hears of it looks at the figures next, so they come first. The
+				// session is not asked from here, see its Send.
+				go func() {
+					h.askRefused(one)
+					q.put(event(e, one.who))
+				}()
+				return
+			}
 		case session.Finished: // so there was room
 			h.answers(one.who, e.Facts.ModelID)
 		}
@@ -384,7 +393,7 @@ func event(e session.Event, who key) Event {
 		return Event{Kind: KindThinking, Thinking: Thinking{On: e.On, Text: e.Text}}
 	case session.Activity:
 		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Title: e.Text, State: State(e.State), Took: e.Took,
-			Output: e.Printed, Cut: e.Cut, Why: e.Why, Change: e.Change, Helper: e.Helper, Of: e.Of}}
+			Output: e.Printed, Cut: e.Cut, Why: e.Why, Change: e.Change, Declined: e.Declined, Helper: e.Helper, Of: e.Of}}
 	case session.Question:
 		q := Question{ID: e.ID, Text: e.Text, Reason: e.Reason, Plan: e.Plan}
 		for _, c := range e.Choices {

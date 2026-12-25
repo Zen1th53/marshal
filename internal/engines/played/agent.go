@@ -45,6 +45,7 @@ type Agent struct {
 	// Set before the first turn, and then only read.
 	id, folder string
 	servers    []server
+	held       bool                     // it asks before every change of a file, whatever the script says
 	clients    map[string]*tools.Client // only the running turn uses it, and Stop after it
 
 	mu                  sync.Mutex
@@ -144,6 +145,11 @@ type request struct {
 		Prompt  []struct {
 			Text string `json:"text"`
 		} `json:"prompt"`
+		Meta struct {
+			Played struct {
+				Asks bool `json:"asksBeforeChanges"`
+			} `json:"played"`
+		} `json:"_meta"`
 	} `json:"params"`
 }
 
@@ -189,7 +195,7 @@ func (a *Agent) handle(r request) {
 	case "quota/status":
 		reply(a.quota())
 	case "session/new":
-		a.id, a.servers = "played-"+signs(8), r.Params.Servers
+		a.id, a.servers, a.held = "played-"+signs(8), r.Params.Servers, r.Params.Meta.Played.Asks
 		if r.Params.Folder != "" {
 			a.folder = r.Params.Folder
 		}

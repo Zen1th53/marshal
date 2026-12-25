@@ -212,7 +212,7 @@ func (t *turn) uses(s script.Step) error {
 	because := func(why string) object {
 		return object{"content": []object{{"type": "content", "content": object{"type": "text", "text": why}}}}
 	}
-	if s.Asks && asks {
+	if s.Asks && asks || t.held && s.Kind == script.Edit {
 		delete(call, "sessionUpdate")
 		yes, err := t.permission(call, t.fill(s.Reason))
 		if err != nil {

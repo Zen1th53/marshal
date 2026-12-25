@@ -168,3 +168,56 @@ func TestWhyItFailed(t *testing.T) {
 		t.Errorf("%+v", out)
 	}
 }
+
+// When the end of a refused reply comes, the figures are new, and none of them says that
+// there is room where the engine has just refused.
+func TestFiguresAtALimit(t *testing.T) {
+	h, f := headWith(t, "codex", nil)
+	soon, week := time.Now().Add(time.Hour).UTC().Truncate(time.Second), time.Now().Add(72*time.Hour).UTC().Truncate(time.Second)
+	figures := func(five, weekly int) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.pools = []object{{"poolId": "codex", "meters": []object{
+			{"label": "5h limit", "usedPercent": five, "window": "PT5H", "resetsAt": soon.Format(time.RFC3339)},
+			{"label": "Weekly limit", "usedPercent": weekly, "window": "P7D", "resetsAt": week.Format(time.RFC3339)}}}}
+	}
+	refuse := func(resets any, quota object) {
+		f.mu.Lock()
+		f.refuse = map[string]object{"session/prompt": {"code": -32003, "message": "Quota exceeded", "data": object{"poolId": "codex", "resetsAt": resets}}}
+		if quota != nil {
+			f.refuse["quota/status"] = quota
+		}
+		f.mu.Unlock()
+	}
+	figures(42, 60)
+	s := start(t, h, "codex")
+	h.Limits(t.Context())
+	ends := func(what string, want ...float64) {
+		t.Helper()
+		for e := range h.Send(t.Context(), s, Message{Text: "Go."}) {
+			if e.Kind != KindFailed || !e.Failed.Limit.Reached {
+				t.Fatalf("%s: %+v", what, e)
+			}
+			a := of(h, "codex")[0]
+			var used []float64
+			for _, l := range a.Limits {
+				used = append(used, l.Used)
+			}
+			if !slices.Equal(used, want) || !a.Full || h.RoomFor("codex", "", "") {
+				t.Errorf("%s: %+v", what, a)
+			}
+		}
+	}
+	figures(100, 63)
+	refuse(soon.Format(time.RFC3339), nil)
+	ends("new figures", 100, 63)
+	figures(58, 63) // the engine has not counted the refusal yet
+	ends("late figures", 100, 63)
+	if h.Limits(t.Context()); !of(h, "codex")[0].Full {
+		t.Error("the same late figures, asked again, make room")
+	}
+	refuse(nil, nil)
+	ends("a refusal that does not say which limit", 100)
+	refuse(nil, object{"code": -32603, "message": "Internal error"})
+	ends("no figures", 100)
+}

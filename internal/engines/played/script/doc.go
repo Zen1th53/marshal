@@ -62,7 +62,8 @@
 //
 // Below read, run, edit and use can stand:
 //
-//	asks: REASON                      it asks for permission first, unless the mode asks for less
+//	asks: REASON                      it asks for permission first, unless the mode asks for less;
+//	                                  as the second of two models it asks before every edit
 //	yes, no                           the steps after the permission; "yes" also when it was not asked
 //	took: 2s                          how long it runs
 //	print: TEXT                       what a command prints, line by line in that time
