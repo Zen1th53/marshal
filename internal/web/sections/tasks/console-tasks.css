@@ -115,6 +115,9 @@
 /* New work, and the plan as text. */
 .cv .ct-new { display:grid; gap:10px; margin-top:20px; }
 .cv .ct-new[hidden] { display:none; }
+/* The names of modes say little without a word before them, and the chosen one has to be in sight. */
+.cv .ct-new .pl-choices[aria-label="Permissions"]:not(:empty)::before { content:"Permissions"; align-self:center; margin:0 6px 0 9px; color:var(--muted); font:13px/1.4 var(--sans); }
+@media (max-width:719px) { #console-shell .cv .ct-new .pl-choices[aria-label="Permissions"] { flex-wrap:wrap; overflow:visible; } }
 #console-shell .cv textarea.ct-field { min-height:88px; font:15px/1.55 var(--sans); }
 #console-shell .cv .ct-text textarea.ct-field { font:13px/1.6 var(--mono); }
 .cv .ct-text .ct-actions { padding-left:0; padding-top:12px; }

@@ -91,7 +91,7 @@ export function mountConsoleView(slot, board) {
   let state = null, engines = {}, lead = {}, offline = false, at = Date.now(), gone = false;
   let open = "", detail = null, detailOf = "", asked = 0, wish = "", told = "";
   let reached = {}, drawn = 0, looking = false, lookNext = 0; // where the open changes are read; when the user's own ones are looked for
-  let mind = {engine: "", model: "", effort: ""};
+  let mind = {engine: "", model: "", effort: "", mode: ""};
   let lists = {}, picked = new Set(), steps = {}; // what was looked up by a press: old work, branches, the steps of a run
   let only = "", note = null; // the group that is shown alone; the row whose words are being written
 
@@ -99,7 +99,9 @@ export function mountConsoleView(slot, board) {
   // What the last press did is no news after the next one.
   const send = (b, action, fields) => board.press(b, place, action, fields).then(d => { if (d) told = ""; return d; });
   const provider = () => mind.engine || lead.provider || Object.keys(engines)[0] || "";
-  const chosen = () => mind.engine ? {engine: mind.engine, model: mind.model || engines[mind.engine]?.model?.options?.[0]?.id || "", effort: mind.effort} : {};
+  const chosen = () => mind.engine ? {engine: mind.engine, model: mind.model || engines[mind.engine]?.model?.options?.[0]?.id || "", effort: mind.effort, mode: mind.mode || modes(mind.engine).now || ""} : {};
+  // The permission modes of an engine, and the one that its work begins in when nothing is chosen.
+  const modes = engine => state?.modes?.[engine] || {}, modeName = (engine, id) => modes(engine).options?.find(o => o.id === id)?.name;
   const works = id => (state?.functions || []).find(f => f.id === id)?.ready !== false;
 
   // ---- the box for new work. Its words stay while everything else is drawn anew.
@@ -139,7 +141,7 @@ export function mountConsoleView(slot, board) {
     const u = state?.usual || {}, of = [["plan", "plans"], ["build", "builds"], ["review", "reviews"], can("design") && ["design", "designs"]].filter(Boolean).filter(([k]) => u[k]?.engine);
     const different = new Set(of.map(([k]) => JSON.stringify(u[k]))).size > 1;
     usually.hidden = !!mind.engine || !different || ask.hidden;
-    text(usually, usually.hidden ? "" : "While you choose nothing: " + of.map(([k, does]) => words(engineName(u[k].engine), modelName(u[k].model)) + " " + does).join(", ") + ".");
+    text(usually, usually.hidden ? "" : "While you choose nothing: " + of.map(([k, does]) => words(engineName(u[k].engine), modelName(u[k].model), modeName(u[k].engine, modes(u[k].engine).now)) + " " + does).join(", ") + ".");
   }
   // Who does a kind of work when its button is pressed now.
   function named(kind) {
@@ -151,14 +153,16 @@ export function mountConsoleView(slot, board) {
     const ids = Object.keys(engines);
     host.hidden = !ids.length;
     if (!ids.length) return;
-    choices(host, "Engine", ids.map(id => ({id, name: engineName(id), provider: id})), provider(), id => { mind = {engine: id, model: "", effort: ""}; paint(); });
+    choices(host, "Engine", ids.map(id => ({id, name: engineName(id), provider: id})), provider(), id => { mind = {engine: id, model: "", effort: "", mode: ""}; paint(); });
     const own = engines[provider()] || {}, models = own.model?.options || [], efforts = own.level?.options || [];
     const model = mind.engine ? mind.model || models[0]?.id : lead.model;
     // Every model has its own efforts; one that the next model does not have goes.
     const levels = id => models.find(m => m.id === id)?.efforts || (id === models[0]?.id ? efforts : []);
     const kept = (id, effort) => levels(id).some(e => e.id === effort) ? effort : "";
-    choices(host, "Model", models.map(m => ({id: m.id, name: m.name || modelName(m.id)})), model, id => { mind = {engine: provider(), model: id, effort: kept(id, mind.effort || (mind.engine ? "" : lead.effort || ""))}; paint(); });
-    choices(host, "Thinking", levels(model).map(e => ({id: e.id, name: e.name || e.id})), mind.engine ? mind.effort : lead.effort, id => { mind = {engine: provider(), model: model || "", effort: id}; paint(); });
+    choices(host, "Model", models.map(m => ({id: m.id, name: m.name || modelName(m.id)})), model, id => { mind = {engine: provider(), model: id, effort: kept(id, mind.effort || (mind.engine ? "" : lead.effort || "")), mode: mind.mode}; paint(); });
+    choices(host, "Thinking", levels(model).map(e => ({id: e.id, name: e.name || e.id})), mind.engine ? mind.effort : lead.effort, id => { mind = {engine: provider(), model: model || "", effort: id, mode: mind.mode}; paint(); });
+    // What the engine asks about while it works. Settings say it for every engine.
+    choices(host, "Permissions", modes(provider()).options || [], mind.mode || modes(provider()).now, id => { mind = {engine: provider(), model: model || "", effort: mind.engine ? mind.effort : lead.effort || "", mode: id}; paint(); });
   }
 
   // The reason of a run at a limit names the moment of its end, which passes.
@@ -236,7 +240,7 @@ export function mountConsoleView(slot, board) {
     // What earlier workers suggest is only told; the press chooses it above.
     advice({advice: a}) {
       return {mark: "none", name: "What earlier workers suggest", result: words(a.engine && engineName(a.engine), a.minutes > 0 && plural(a.minutes, "minute") + " for a worker"), why: words(a.engine && a.engineWhy, a.minutes > 0 && a.minutesWhy),
-        acts: [a.engine && engines[a.engine] && mind.engine !== a.engine && {text: "Choose " + engineName(a.engine), quiet: true, run: () => { mind = {engine: a.engine, model: "", effort: ""}; paint(); }},
+        acts: [a.engine && engines[a.engine] && mind.engine !== a.engine && {text: "Choose " + engineName(a.engine), quiet: true, run: () => { mind = {engine: a.engine, model: "", effort: "", mode: ""}; paint(); }},
           a.minutes > 0 && {text: "Open Settings", quiet: true, run: () => board.show("settings")}].filter(Boolean)};
     },
     // The tests of the project, on the user's own branch.

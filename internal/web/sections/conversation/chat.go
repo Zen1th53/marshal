@@ -329,6 +329,39 @@ func (c *Chat) Leads() (engine, model, effort string) {
 	return c.settled(c.open)
 }
 
+// StartModes are the permission modes of each engine by its ID, for work that begins
+// anew. What was chosen in a conversation does not count for it.
+func (c *Chat) StartModes() map[string]StartModes {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	all := map[string]StartModes{}
+	for _, e := range c.engines {
+		all[e.ID] = StartModes{Set: c.startsIn(e), Own: e.startMode(), Modes: e.Modes}
+	}
+	return all
+}
+
+// LookAtStartModes asks again which modes Settings give, because another window can have
+// changed them, and reports whether they are others now.
+func (c *Chat) LookAtStartModes() bool {
+	if c.needs.StartModes == nil {
+		return false
+	}
+	now := maps.Clone(c.needs.StartModes())
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	moved := !maps.Equal(now, c.start.modes)
+	c.start.modes = now
+	return moved
+}
+
+// StartModes are the permission modes that work of one engine can begin in.
+type StartModes struct {
+	Set   string // the one of Settings; empty when nothing was chosen there
+	Own   string // the one the engine starts in by itself, when known
+	Modes []Mode // nil while they are not known
+}
+
 // Kept is the kept ID of the open conversation, or "" before its first message.
 func (c *Chat) Kept() string {
 	c.mu.Lock()
@@ -413,6 +446,12 @@ func (c *Chat) modeOf(t *talk, e Engine) string {
 	if m := t.modes[""]; t.early() && m.id != "" {
 		return m.id
 	}
+	return c.startsIn(e)
+}
+
+// startsIn is the permission mode that Settings give new work of e; empty when nothing
+// was chosen there. It needs mu.
+func (c *Chat) startsIn(e Engine) string {
 	id := c.start.modes[e.ID]
 	if id == "" || e.Modes == nil || e.offers(id) {
 		return id

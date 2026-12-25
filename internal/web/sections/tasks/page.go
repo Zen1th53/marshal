@@ -19,8 +19,10 @@ type Page struct {
 	needs   Needs
 	ctx     context.Context
 	changed func()
-	leads   func() With   // the engine of the open conversation
-	talk    func() string // the open conversation; empty before its first message
+	leads   func() With             // the engine of the open conversation
+	modes   func() map[string]Modes // by engine
+	moved   func() bool             // looks at Settings again, and reports whether modes is another now
+	talk    func() string           // the open conversation; empty before its first message
 	after   func()
 	limited func(engine string)
 	paths   FindFiles
@@ -55,7 +57,7 @@ type Page struct {
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
 	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]string{}, inWay: map[string][]string{},
-		talk: func() string { return "" }, following: map[string]bool{}}
+		talk: func() string { return "" }, modes: func() map[string]Modes { return nil }, moved: func() bool { return false }, following: map[string]bool{}}
 }
 
 // FindFiles finds files of the project by a piece of their path.
@@ -66,6 +68,10 @@ func (p *Page) Paths(find FindFiles) { p.paths = find }
 
 // Conversation names who knows the open conversation. Call it before Begin.
 func (p *Page) Conversation(id func() string) { p.talk = id }
+
+// Modes names who knows the permission modes of the engines, and who looks whether another
+// window has changed them in Settings. Call it before Begin.
+func (p *Page) Modes(all func() map[string]Modes, moved func() bool) { p.modes, p.moved = all, moved }
 
 // AfterJob is called at the end of every job.
 func (p *Page) AfterJob(call func()) { p.after = call }
@@ -210,7 +216,7 @@ func (p *Page) read() {
 
 // watch follows a run that another window has started.
 func (p *Page) watch(r Run) {
-	p.follow(r.ID, &job{kind: "build", title: name(r.Task), with: With{Engine: r.Engine, Model: r.Model}, run: r.ID, started: r.Started})
+	p.follow(r.ID, &job{kind: "build", title: name(r.Task), with: With{Engine: r.Engine, Model: r.Model}, mode: r.Mode.Name, run: r.ID, started: r.Started})
 }
 
 func name(t Task) string {
@@ -226,6 +232,10 @@ func name(t Task) string {
 
 // start follows a job to its end, whatever page is open meanwhile.
 func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
+	if j.real == "" && j.from == "" { // the engine has not told its mode yet
+		of := p.modes()[j.with.Engine]
+		j.mode = of.name(cmp.Or(j.with.Mode, of.Now))
+	}
 	ctx := p.ctx
 	if j.cancel == nil {
 		ctx, j.cancel = context.WithCancel(p.ctx)
@@ -339,7 +349,7 @@ func (p *Page) Lanes(now time.Time) []any {
 
 // Frame is what the page draws. Reports, reviews and changes are read on their own.
 func (p *Page) Frame() any {
-	leads := p.leads()
+	leads, modes := p.leads(), p.modes()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	jobs, runs := []any{}, []any{}
@@ -392,7 +402,7 @@ func (p *Page) Frame() any {
 	return map[string]any{
 		"ownReviews": p.keptReviews(),
 		"goal":       p.goal, "check": p.check, "command": p.command, "advice": p.advice,
-		"own": append([]OwnChanges{}, p.own...), "usual": usual,
+		"own": append([]OwnChanges{}, p.own...), "usual": usual, "modes": modes,
 		"ready": p.ready(), "loaded": p.loaded, "trouble": p.trouble, "version": p.version,
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
@@ -485,6 +495,7 @@ type request struct {
 	Engine   string `json:"engine"`
 	Model    string `json:"model"`
 	Effort   string `json:"effort"`
+	Mode     string `json:"mode"`
 	Findings bool   `json:"findings"` // what the reviewer found goes with the words
 	Repair   bool   `json:"repair"`   // why the work could not be merged goes with them
 
@@ -501,16 +512,23 @@ type request struct {
 	Lose         bool     `json:"lose"`
 }
 
+func (q request) with() With { return With{q.Engine, q.Model, q.Effort, q.Mode} }
+
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {
 	var q request
 	if json.Unmarshal(body, &q) != nil {
 		return refused(errors.New("The request could not be read."))
 	}
-	with := With{q.Engine, q.Model, q.Effort}
+	with := q.with()
 	if with.Engine == "" {
 		with = p.unchosen(whatIs[action])
 	}
+	of := p.modes()[with.Engine]
+	if with.Mode != "" && len(of.Options) > 0 && of.name(with.Mode) == "" {
+		return refused(errors.New("This permission mode is not offered now. Choose another one."))
+	}
+	with.Mode = cmp.Or(with.Mode, of.Set)
 	n := p.needs
 	if answer, known := p.beside(action, q); known {
 		return answer
