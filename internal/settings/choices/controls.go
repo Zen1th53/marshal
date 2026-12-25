@@ -29,6 +29,7 @@ const (
 	Engines         = "engines"
 	Accounts        = "accounts"
 	Updates         = "updates"
+	Heat            = "heat"
 )
 
 // Usual is the option that leaves a number to whoever obeys it.
@@ -88,7 +89,7 @@ var controls = []control{
 		why: "Change it if you keep choosing the same model by hand."},
 	{heading: "Conversations", id: Permissions, title: "Permissions for new conversations and workers", kind: Choice, perProject: true, own: &permissions,
 		lost: "which permissions a conversation starts with",
-		why:  "Change it if an engine should ask you more, or less, than it does at first. Workers, plans, reviews and the drawing of the map begin with it too; if it only lets them read, a worker stops and asks you before its first change."},
+		why:  "Change it if an engine should ask you more, or less, than it does at first. Workers, plans, reviews and the drawing of the map begin with it too, but work that you order in a conversation keeps the permissions of that conversation when it uses the same engine. If they only let it read, a worker stops and asks you before its first change."},
 	{heading: "Conversations", id: Memory, title: "Tell a new conversation what the project remembers", kind: Choice, perProject: true, later: true, unread: "off",
 		why:     "Take No if a new conversation should begin without what was kept in the memory; new workers then begin without it too.",
 		options: yesNo},
@@ -97,7 +98,7 @@ var controls = []control{
 		options: []Option{{ID: "off", Name: "No"}, {ID: "on", Name: "Yes"}}},
 
 	{heading: "Workers", id: Workers, title: "Workers use", kind: Choice, perProject: true, later: true, own: &workers,
-		why: "Change it if workers should use another engine or model than the conversation. Each engine keeps its own model. What workers may do without asking is chosen above, under Permissions."},
+		why: "Change it if workers should use another engine or model than the conversation. Each engine keeps its own model. What the order itself names counts first. What workers may do without asking comes from the conversation that orders them, or from Permissions above."},
 	{heading: "Workers", id: WorkersAtOnce, title: "Workers at the same time", kind: Choice, perProject: true, later: true, unread: Usual,
 		why: "Take fewer if the computer becomes slow; the others wait for a place.",
 		options: []Option{{ID: Usual, Name: "What this computer carries"}, {ID: "1", Name: "1"}, {ID: "2", Name: "2"}, {ID: "3", Name: "3"}, {ID: "4", Name: "4"},
@@ -139,6 +140,8 @@ var controls = []control{
 	{heading: "Marshal", id: Notices, title: "Call me when I look elsewhere", kind: OnOff, perProject: true, later: true,
 		why:     "Turn it off if the terminal should not call you when a reply is done or a question waits.",
 		options: yesNo},
+	{heading: "Marshal", id: Heat, title: "Warn me when the computer is hot", kind: Choice, later: true, own: &hot,
+		why: "Take No if these warnings disturb you. Marshal only warns; it holds no work back because of heat."},
 	{heading: "Marshal", id: Updates, title: "Look for a newer Marshal", kind: OnOff, later: true, unread: "off",
 		why:     "Turn it off if Marshal should ask for a newer version only when you click.",
 		options: yesNo},

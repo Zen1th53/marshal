@@ -13,11 +13,12 @@ import (
 // The names of the records that say that the settings of an earlier Marshal were
 // looked at. The user and each project have their own. Those of Earlier.More are
 // marked apart, because they were not always looked at, and so are the models for
-// workers, because an engine must answer for them.
+// workers, because an engine must answer for them, and the choice about heat.
 const (
 	taken        = "taken-from-earlier"
 	takenMore    = "taken-from-earlier-more"
 	takenWorkers = "taken-from-earlier-workers"
+	takenHeat    = "taken-from-earlier-heat"
 )
 
 // Taken is what became of the settings of an earlier Marshal.
@@ -52,6 +53,9 @@ func (h *Head) TakeOver(ctx context.Context, e Earlier) (Taken, error) {
 	})
 	if e.More != nil {
 		t.part(false, takenMore, func() error { return t.moreOfUser(*e.More) })
+	}
+	if e.Heat != nil {
+		t.part(false, takenHeat, func() error { return t.heat(*e.Heat) })
 	}
 	whole := func(look func() error) func() error {
 		return func() error {
@@ -228,6 +232,20 @@ func (t *taking) moreOfUser(m EarlierMore) error {
 	if err == nil {
 		_, err = t.take(false, choices.Accounts, data, "")
 	}
+	return err
+}
+
+func (t *taking) heat(old Heat) error {
+	fresh, err := t.fresh(false, choices.Heat)
+	if !fresh {
+		return err
+	}
+	degrees := t.asked.Degrees != nil && t.asked.Degrees()
+	data, lost := choices.EarlierHeat(old.Off, old.From, old.Until, int(old.Over.Seconds()), degrees)
+	if lost {
+		t.leave("This computer does not tell its temperature in degrees, so the temperatures that you chose for a hot computer in the earlier Marshal were not taken over.")
+	}
+	_, err = t.take(false, choices.Heat, data, "")
 	return err
 }
 

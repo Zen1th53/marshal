@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/settings/choices"
 	"github.com/Zen1th53/marshal/internal/settings/statusline"
@@ -61,6 +62,9 @@ func (s state) values() Values {
 			TestCommand: word(choices.TestCommand),
 		},
 	}
+	var seconds int
+	v.Heat.Off, v.Heat.From, v.Heat.Until, seconds = choices.ReadHeat(s.of[choices.Heat].data)
+	v.Heat.Over = time.Duration(seconds) * time.Second
 	off := func(engine string) bool { return slices.Contains(v.EnginesOff, engine) }
 	if start := choices.ReadStart(s.of[choices.Start].data); !off(start.Engine) {
 		v.Start = Start{start.Engine, start.Model, start.Effort}

@@ -14,6 +14,8 @@ type Asked struct {
 	Commands   func(ctx context.Context) ([]string, error)
 	Remembered func(ctx context.Context) ([]string, error)
 
+	Degrees func() bool // whether this computer tells how warm it is in degrees; may be nil
+
 	Known func() []Named // every engine, also those that are not installed; may be nil
 
 	Off   map[string]bool // the engines that are switched off
@@ -31,6 +33,7 @@ type Offered struct {
 	commands       []string
 	commandsNote   string
 	remembered     []string
+	degrees        bool
 
 	Off, Shown map[string]bool
 }
@@ -58,7 +61,7 @@ func (a Asked) on() Asked {
 // conversation and for workers. It asks all at once and takes as long as the
 // slowest answer.
 func (a Asked) All(ctx context.Context, startEngine, workerEngine string) Offered {
-	o := Offered{Off: a.Off, Shown: a.Shown}
+	o := Offered{Off: a.Off, Shown: a.Shown, degrees: a.Degrees != nil && a.Degrees()}
 	on := a.on()
 	var wait sync.WaitGroup
 	wait.Go(func() {

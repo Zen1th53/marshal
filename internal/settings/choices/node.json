@@ -2,6 +2,7 @@
   "address": "settings/choices",
   "does": "What the user may set, each with a one-line why.",
   "children": [
-    "each"
+    "each",
+    "heat"
   ]
 }

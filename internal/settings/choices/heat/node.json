@@ -1,0 +1,5 @@
+{
+  "address": "settings/choices/heat",
+  "does": "Whether Marshal warns of a hot computer, and from which temperature on.",
+  "children": []
+}
