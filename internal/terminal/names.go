@@ -133,6 +133,7 @@ var toolWords = map[string]string{
 }
 
 var (
+	changing = regexp.MustCompile(`^(?:Change|Write|Edit|Create|Delete|Move) `)
 	humps    = regexp.MustCompile(`^[A-Z][a-z]+(?:[A-Z][a-z]+)+$`)
 	hump     = regexp.MustCompile(`([a-z])([A-Z])`)
 	ownFile  = regexp.MustCompile(`^(Change|Write|Edit|Read) [^,]*/(?:\.claude/plans|` + brain + `)/([^/,]+)$`)
@@ -227,6 +228,12 @@ func stepWords(title string) string {
 		return m[1] + strings.ReplaceAll(m[3], `'\''`, "'")
 	}
 	return m[1] + strings.NewReplacer(`\"`, `"`, `\\`, `\`, `\$`, "$", "\\`", "`").Replace(m[2])
+}
+
+// changesFiles reports whether a step was to change files, by its title in plain words or
+// by the lines that it tells.
+func changesFiles(title, change string) bool {
+	return change != "" || changing.MatchString(title) && title != "Write to a helper"
 }
 
 // rename writes the lines of facts again, after the list of engines has come.

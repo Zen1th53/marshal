@@ -279,10 +279,47 @@ func (w *window) setAside() {
 	w.emptyBox()
 }
 
+const isAside = "What was in the box is set aside, behind [ + ]."
+
+// leaveBox sets aside what is in the box when the user goes to another conversation: it
+// was meant for the one that is left. It reports whether there was anything.
+func (w *window) leaveBox() bool {
+	if (draft{w.draft.String(), w.files, w.pasted}).name() == "" {
+		return false
+	}
+	w.setAside()
+	w.notice = isAside
+	return true
+}
+
+// leave changes to another conversation. The box is emptied at the click, so that what is
+// written while the change is on its way goes along. When it fails, the text comes back.
+func (w *window) leave(failed string, work func() (func(), error)) {
+	if w.busy {
+		return
+	}
+	left := w.leaveBox()
+	w.change(failed, func() (func(), error) {
+		done, err := work()
+		if err == nil {
+			return done, nil
+		}
+		return func() {
+			if n := len(w.aside) - 1; left && n >= 0 {
+				d := w.aside[n]
+				w.aside = w.aside[:n:n]
+				w.draft.Set(d.text + w.draft.String())
+				w.files, w.pasted = slices.Concat(d.files, w.files), slices.Concat(d.pasted, w.pasted)
+			}
+			w.notice = failed
+		}, nil
+	})
+}
+
 // again puts a text into the box; what was there is set aside.
 func (w *window) again(text string) {
 	if w.written() != "" || len(w.files) > 0 {
-		w.notice = "What was in the box is set aside, behind [ + ]."
+		w.notice = isAside
 	}
 	w.setAside()
 	w.draft.Set(text)

@@ -58,23 +58,36 @@ func (e Engine) permission(id string) Permission {
 }
 
 // atWork is what the last line says of the talk on the screen: its engine, and the
-// permission mode that is in. A worker has its own, whatever the conversation has.
-func (w *window) atWork() (string, Permission) {
+// permission mode that is in. A worker has its own, whatever the conversation has. shorter
+// are ways to say the engine that keep the name of the model whole, the longest first.
+func (w *window) atWork() (name string, shorter []string, mode Permission) {
 	j := w.at.job
 	if j == nil {
-		return w.engineName(), w.permission()
+		n := w.nameParts(w.present())
+		return w.engineName(), shorterNames(n.Engine, n.Model), w.permission()
 	}
 	e, name := w.engine(j.with.EngineID), w.nameOf(j.with)
+	n := w.nameParts(j.with)
+	shorter = shorterNames(n.Engine, n.Model)
 	if j.ran.ID != "" {
 		with := w.runWith(j.ran)
-		name = cmp.Or(inWords(with...), name)
+		if said := inWords(with...); said != "" {
+			name, shorter = said, shorterNames(with[0], with[1])
+		}
 		for _, one := range w.engines {
 			if one.Name == with[0] && j.with.EngineID != "" { // a run may call its engine by the name
 				e = one
 			}
 		}
 	}
-	return name, e.permission(cmp.Or(j.permission, e.WorkPermission))
+	return name, shorter, e.permission(cmp.Or(j.permission, e.WorkPermission))
+}
+
+func shorterNames(engine, model string) []string {
+	if model == "" {
+		return nil
+	}
+	return []string{inWords(engine, model), model}
 }
 
 func (w *window) choosePermission(i int) {

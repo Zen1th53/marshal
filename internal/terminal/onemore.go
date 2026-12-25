@@ -137,6 +137,10 @@ func (w *window) copyConversation(conversation, before string) {
 				return
 			}
 			keep, second := w.shown(), w.second
+			said := "This is the copy. The first conversation stays as it is."
+			if conversation != from && w.leaveBox() { // else what is written goes on in the copy
+				said = "This is the copy. " + isAside
+			}
 			w.show(c.ID, past)
 			if conversation == from {
 				w.second = second
@@ -145,10 +149,9 @@ func (w *window) copyConversation(conversation, before string) {
 				keep = c.GoesOn
 			}
 			w.goesOn(keep)
-			said := "This is the copy. The first conversation stays as it is."
 			if before != "" {
 				if w.written() != "" || len(w.files) > 0 {
-					said = "This is the copy. What was in the box is set aside, behind [ + ]."
+					said = "This is the copy. " + isAside
 				}
 				w.again(c.Text)
 				w.files = c.Files

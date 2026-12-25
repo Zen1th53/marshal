@@ -444,6 +444,9 @@ func (w *window) step(k *talk, t *turn, id string, a PastActivity) {
 	if a.Took >= time.Second { // less is not worth reading
 		note = took(a.Took)
 	}
+	if state == screen.Failed && t.by != nil && t.by.second && changesFiles(title, a.Change) {
+		state = screen.Refused // it only reads: its own mode has said no before anybody was asked
+	}
 	if state == screen.Refused {
 		note = "declined"
 	}

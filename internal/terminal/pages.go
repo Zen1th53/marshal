@@ -282,7 +282,11 @@ func (w *window) openFilesFor(folder string, choosing bool, purpose *want) {
 }
 
 func (w *window) newConversation() {
-	w.change("The new conversation could not be started.", func() (func(), error) {
+	change := w.leave
+	if w.main.conversation == "" && len(w.main.entries) == 0 {
+		change = w.change // it is a new one already, and what is written is for it
+	}
+	change("The new conversation could not be started.", func() (func(), error) {
 		var err error
 		if w.needs.NewConversation != nil {
 			err = w.needs.NewConversation(w.ctx)
@@ -319,10 +323,19 @@ func (w *window) change(failed string, work func() (func(), error)) {
 
 // open opens an earlier conversation. When its reply is still coming, that is
 // followed from its beginning.
-func (w *window) open(id string) { w.openFollowing(id, w.needs.Follow) }
+func (w *window) open(id string) {
+	change := w.leave
+	if id == w.main.conversation {
+		change = w.change
+	}
+	w.openWith(change, id, w.needs.Follow)
+}
 
-func (w *window) openFollowing(id string, follow follower) {
-	w.change("This conversation could not be opened.", func() (func(), error) {
+// openFollowing reads the conversation on the screen again.
+func (w *window) openFollowing(id string, follow follower) { w.openWith(w.change, id, follow) }
+
+func (w *window) openWith(change func(string, func() (func(), error)), id string, follow follower) {
+	change("This conversation could not be opened.", func() (func(), error) {
 		s, err := w.stands(id, follow, false)
 		return func() {
 			w.show(id, s.past)
