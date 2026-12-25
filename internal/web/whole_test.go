@@ -62,6 +62,7 @@ func (b *browser) whole(p *page) (feed func()) {
 	  globalThis.requests = [];
 	  let deliver = null;
 	  const waiting = [];
+	  globalThis.ringRest = () => { const go = deliver; deliver = null; go({value: "event: rest\ndata: {}\n\n"}); };
 	  globalThis.feed = () => { const block = "event: board\ndata: " + ask("GET", "/api/board", "").text + "\n\n"; if (deliver) { const go = deliver; deliver = null; go({value: block}); } else waiting.push({value: block}); };
 	  globalThis.fetch = async (path, {method = "GET", body = ""} = {}) => {
 	    if (path === "/api/events") return {ok: true, status: 200, headers: {get: () => ""}, body: {getReader: () => ({cancel() {}, read: () => waiting.length ? Promise.resolve(waiting.shift()) : new Promise(done => { deliver = done; })})}};

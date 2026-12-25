@@ -22,12 +22,15 @@ const (
 	// page sends a longer one through the conversation's own requests.
 	SayMax = 2000
 
-	maxActBody     = 64 << 10
-	maxTalkBody    = 1 << 20
-	maxFileBody    = 25 << 20
-	maxCopyBody    = 4 << 30
-	maxStreams     = 16
-	frameEvery     = 250 * time.Millisecond
+	maxActBody  = 64 << 10
+	maxTalkBody = 1 << 20
+	maxFileBody = 25 << 20
+	maxCopyBody = 4 << 30
+	maxStreams  = 16
+	// A browser opens at most six connections to one address, and each page keeps one for
+	// its stream. With more pages than this the ones that nobody sees give theirs back:
+	// otherwise nothing that is sent would leave any page.
+	roomStreams    = 4
 	heartbeatEvery = 15 * time.Second
 	writeTimeout   = 10 * time.Second
 
@@ -326,21 +329,45 @@ func (s *Server) serveCopy(w http.ResponseWriter, q *http.Request) {
 
 func (s *Server) frame() ([]byte, error) { return json.Marshal(s.site.Frame(s.sign)) }
 
-func (s *Server) subscribe() (chan struct{}, bool) {
+const restEvent = "event: rest\ndata: {}\n\n"
+
+func (s *Server) subscribe() (changed, rest chan struct{}, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.streams) >= maxStreams {
-		return nil, false
+		return nil, nil, false
 	}
-	ch := make(chan struct{}, 1)
-	s.streams[ch] = struct{}{}
-	return ch, true
+	if len(s.streams) >= roomStreams {
+		for _, other := range s.streams {
+			select {
+			case other <- struct{}{}:
+			default: // it is asked already
+			}
+		}
+	}
+	changed, rest = make(chan struct{}, 1), make(chan struct{}, 1)
+	s.streams[changed] = rest
+	return changed, rest, true
 }
 
-// serveEvents sends the frame now and after every change, at most four times a
-// second.
+// frameGap is how long the stream rests after a frame, so that a page is not drawn all the
+// time. A frame has the whole conversation in it: a long one takes longer to draw.
+func frameGap(size int) time.Duration {
+	return min(50*time.Millisecond+time.Duration(size>>11)*time.Millisecond, 200*time.Millisecond)
+}
+
+// crowded reports whether so many pages are open that some have to rest.
+func (s *Server) crowded() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.streams) > roomStreams
+}
+
+// serveEvents sends the frame now and after every change, many times a second while a
+// short conversation is told and at least five times in a long one. "rest" asks the page to give
+// its stream back while nobody sees it.
 func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
-	ch, ok := s.subscribe()
+	ch, rests, ok := s.subscribe()
 	if !ok {
 		deny(w, http.StatusServiceUnavailable, "Too many pages of Marshal are open.")
 		return
@@ -375,7 +402,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 		if err != nil || !write(fmt.Sprintf("id: %d\nevent: board\ndata: %s\n\n", seq, data)) {
 			return
 		}
-		rest := time.NewTimer(frameEvery)
+		rest := time.NewTimer(frameGap(len(data)))
 		select {
 		case <-q.Context().Done():
 			rest.Stop()
@@ -387,7 +414,16 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 			case <-q.Context().Done():
 				return
 			case <-beat.C:
-				if !write(": heartbeat\n\n") {
+				// A page that was looked at when it was asked can be out of sight by now.
+				said := ": heartbeat\n\n"
+				if s.crowded() {
+					said = restEvent
+				}
+				if !write(said) {
+					return
+				}
+			case <-rests:
+				if !write(restEvent) {
 					return
 				}
 			case <-ch:

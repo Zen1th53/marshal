@@ -248,11 +248,11 @@ function createConsoleThread() {
     row.append(mark, run, said);
     const clockText = document.createTextNode("");
     time.append(clockText);
-    return { row, mark, text() { return content.data; }, render(text) {
+    // now is what a running reply does, and for how long.
+    return { row, mark, text() { return content.data; }, render(text, state, grows, now) {
       write(content, text);
-      const now = /^(Working|Thinking|Waiting(?: for your answer)?) (\d.*)/.exec(text);
-      write(clockText, now ? now[2] : "");
-      if (now && below.data !== now[1]) { write(below, now[1]); word.textContent = now[1]; }
+      write(clockText, now?.time || "");
+      if (now?.does && below.data !== now.does) { write(below, now.does); word.textContent = now.does; }
     }};
   }
 
@@ -336,7 +336,13 @@ function createConsoleThread() {
     });
     top.append(name);
     row.append(top, words);
-    return {row, text: () => content.data, render(text, state) { label(name, state === "Running" ? "Thinking" : "Its thoughts"); write(content, text); }};
+    // While it thinks, the line that it is at stands there without a press.
+    const latest = text => text.split("\n").map(line => line.replace(/\*\*|^[#>\s-]+/g, "").trim()).filter(Boolean).at(-1);
+    return {row, text: () => content.data, render(text, state) {
+      const at = state === "Running" && latest(text);
+      label(name, state !== "Running" ? "Its thoughts" : at ? "Thinking · " + at : "Thinking");
+      write(content, text);
+    }};
   }
 
   // The way from what went wrong to a report of it.
@@ -540,7 +546,10 @@ function createConsoleThread() {
   }
 
   function tick() {
-    for (const {view, at, suffix, does} of running) view.render(does + " " + duration(Date.now() - at) + (suffix || ""));
+    for (const {view, at, suffix, does} of running) {
+      const time = duration(Date.now() - at) + (suffix || "");
+      view.render(does + " " + time, "Running", false, {does, time});
+    }
     for (const update of toolClocks) update();
     const active = running.length || toolClocks.length;
     if (active && ticker === null) ticker = setInterval(tick, 1000);
@@ -663,6 +672,7 @@ function createConsoleThread() {
         next.set(key, {view: rows.get(key) || two.name(), kind: "voice", text: two.nameOf(turn), state: "", past, data: {role, runs: replying(turn) && !snapshot.resync}});
       }
       for (const block of turn.blocks || []) {
+        if (block.inLine) continue; // it stands beside the clock
         if (turnsUI && ["note", "tool_group", "tool_use"].includes(block.kind)) {
           const data = past && block.hasOutput ? {...block, earlierTurn: turn.id} : block;
           add(turn, block.id, block.kind, turnsUI.summary(block), block.state, past, data);
@@ -705,7 +715,7 @@ function createConsoleThread() {
         const key = JSON.stringify([turn.id, null, "time"]);
         const view = rows.get(key) || clock();
         next.set(key, {view, kind: "time", text: time.text || "", state: time.state});
-        if (time.state) running.push({key, view, at: time.at, suffix: time.suffix, does: turn.waits || (turn.thinking ? "Thinking" : "Working")});
+        if (time.state) running.push({key, view, at: time.at, suffix: time.suffix, does: turn.waits || turn.does || "Working"});
       }
       const presses = two?.below(turn) || [];
       if (presses.length) {

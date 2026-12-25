@@ -166,10 +166,14 @@ func TestThoughtsAreShown(t *testing.T) {
 	play <- web.Event{Kind: web.Thinking, On: true}
 	p.shows("thread.turns.0.thinking", true)
 	b, draw := drawn(t, p)
-	b.says(theThread, "Thinking")
+	if got := b.says(theThread, "Waiting for the first word"); strings.Contains(got, "Thinking") {
+		t.Errorf("it thinks before anything came of the engine: %s", got)
+	}
 	play <- web.Event{Kind: web.Thinking, On: true, Text: "First I "}
 	play <- web.Event{Kind: web.Thinking, On: true, Text: "count."}
 	p.shows(lastBlocks+".0.text", "First I count.")
+	draw()
+	b.says(theThread, "Thinking · First I count.", "Thinking 00:")
 	play <- web.Event{Kind: web.TextPiece, Text: "Three."}
 	board := p.shows(lastBlocks+".1.text", "Three.")
 	if at(board, "thread.turns.0.thinking") != nil || at(board, lastBlocks+".0.state") != "complete" {

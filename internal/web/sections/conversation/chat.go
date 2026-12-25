@@ -157,6 +157,7 @@ type turn struct {
 	until    time.Time // a limit was reached, and is over then
 	again    bool      // the message goes out once more by itself
 	thinking bool      // the engine thinks now
+	heard    bool      // something of the engine's own has come
 	real     string    // the model behind the engine's entry for its default
 	untimed  bool      // nobody told how long it took
 	second   *turn     // the reply of the second model
@@ -666,14 +667,23 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 		if (event.Second || r.absent) && r.second != nil {
 			engine = r.second.engine
 		}
+		if late {
+			t.unkept = false
+		}
 		c.mu.Unlock()
+		// The page gets the event first. Nothing that is asked outside because of it may
+		// hold the next one.
+		c.changed()
 		if c.metLimit != nil && event.atLimit() {
 			c.metLimit(engine)
 		}
 		if late {
-			c.changeTwo(t, func() string { return "" })
+			c.running.Add(1)
+			go func() {
+				defer c.running.Done()
+				c.changeTwo(t, func() string { return "" })
+			}()
 		}
-		c.changed()
 	}
 	c.mu.Lock()
 	if r.finished.IsZero() && !r.absent {
@@ -720,6 +730,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 	}
 	r.think(event, c.number("part"))
+	r.heard = r.heard || r.tells(event)
 	switch event.Kind {
 	case TextPiece:
 		if event.Text == "" {
@@ -1259,7 +1270,7 @@ func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *
 
 // anew takes away what a reply had told.
 func (r *turn) anew() {
-	r.state, r.cut, r.finished, r.steps = "running", "", time.Time{}, nil
+	r.state, r.cut, r.finished, r.steps, r.thinking, r.heard = "running", "", time.Time{}, nil, false, false
 	r.failure, r.button, r.signIn, r.missing, r.facts, r.untimed = "", Button{}, nil, false, Facts{}, false
 	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
 }

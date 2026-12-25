@@ -7,8 +7,8 @@ import (
 )
 
 const (
-	watchEvery = 500 * time.Millisecond // how often a running reply is looked for
-	listEvery  = 10                     // and every how many times a reply that has ended already
+	watchEvery = 200 * time.Millisecond // how often a running reply is looked for
+	listEvery  = 25                     // and every how many times a reply that has ended already
 )
 
 // watch looks whether another window has started a reply in the conversation

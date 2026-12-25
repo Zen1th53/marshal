@@ -334,13 +334,13 @@ func (r *turn) advice() string {
 	return why + " Send your message again."
 }
 
-// waitsFor says what a running reply waits for, when the engine does not work now. A
-// line of progress that begins with "Waiting" says so, as the one about a limit does.
+// waitsFor says what a running reply waits for, when the engine does not work now: the
+// user, or a limit, which a line of progress tells.
 func (r *turn) waitsFor(asked *question) string {
 	if asked != nil {
 		return "Waiting for your answer"
 	}
-	if n := len(r.blocks); r.goes() && n > 0 && r.blocks[n-1].kind == "progress" && strings.HasPrefix(r.blocks[n-1].text, "Waiting ") {
+	if b := r.now(); b != nil && b.kind == "progress" && waitsForLimit(b.text) {
 		return "Waiting"
 	}
 	return ""
@@ -390,6 +390,7 @@ func (c *Chat) drawTurns(turns []*turn) []map[string]any {
 
 func drawTurn(r *turn) map[string]any {
 	blocks := []fields{}
+	now := r.now()
 	for _, b := range r.blocks {
 		at := fields{"id": b.id, "kind": b.kind, "state": b.state, "text": b.text}
 		if b.kind == "progress" || b.kind == "retry" {
@@ -409,6 +410,9 @@ func drawTurn(r *turn) map[string]any {
 			if b.state != "running" {
 				at["tookMs"] = b.took.Milliseconds()
 			}
+		}
+		if b == now && inLine(b) {
+			at["inLine"] = true
 		}
 		blocks = append(blocks, at)
 	}
@@ -431,6 +435,9 @@ func drawTurn(r *turn) map[string]any {
 	}
 	if r.thinking {
 		t["thinking"] = true
+	}
+	if r.goes() {
+		t["does"] = r.does()
 	}
 	if !r.started.IsZero() {
 		t["startedAt"] = stamp(r.started)
