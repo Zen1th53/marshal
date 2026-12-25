@@ -27,6 +27,8 @@ func TestTell(t *testing.T) {
 	tell(Now{Ended: 1, Working: 2}, "Working · Marshal", "")
 	tell(Now{Ended: 2, Working: 1}, "Working · Marshal", "One piece of work is done, Marshal goes on with the rest.")
 	tell(Now{Ended: 3, Failed: 1}, "● Failed · Marshal", "Something has failed in Marshal.")
+	tell(Now{Ended: 4, Failed: 1, Resting: 1}, "● Failed · Marshal", "One piece of work is done, the rest waits.")
+	tell(Now{Ended: 5, Failed: 1}, "● Failed · Marshal", "Marshal is done.")
 	w.Looks(true)
-	tell(Now{Ended: 3, Failed: 1}, "Marshal", "") // the user has come back
+	tell(Now{Ended: 5, Failed: 1}, "Marshal", "") // the user has come back
 }

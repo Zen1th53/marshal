@@ -3,6 +3,7 @@ package terminal
 import (
 	"cmp"
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 
 const (
 	beat      = 120 * time.Millisecond
+	step      = 16 * time.Millisecond // between two steps of a text that is written out
 	settles   = 300 * time.Millisecond
 	leaveWait = 5 * time.Second // for a stopped turn to end, on leaving
 )
@@ -80,6 +82,8 @@ type window struct {
 	notices []Said          // what Marshal has said and the user has not put away
 	putAway map[string]bool // the IDs of those that the user has
 	crash   *CrashQuestion
+	crashes int     // how often it was asked for or answered
+	looking bool    // it is being asked for
 	checks  []Check // what is missing for the first use
 	waiting []Candidate
 	decided map[string]bool // memories the user has decided about here
@@ -99,6 +103,7 @@ type window struct {
 	presence attention.Watch
 	ended    attention.Now // only what has ended is counted here
 	quitting *page         // the question before leaving
+	ends     bool          // the user wants all work to end with the window
 	counting bool          // the workers are being counted for it
 
 	last         Conversation // the newest one
@@ -113,6 +118,8 @@ type window struct {
 	worked       map[string]time.Time  // when an engine last answered to the end
 	designed     *design               // one that was written while the user looked at something else
 	newer        string                // a newer Marshal
+	versions     bool                  // it is being asked for
+	versionAt    time.Time             // when it was asked for last
 	warnings     []string              // what is too much on this computer
 	items        map[string]string     // texts of the status line that come from outside
 	tokens       Facts                 // of the last reply
@@ -153,7 +160,7 @@ func newWindow(n Needs, d *device.Device) *window {
 }
 
 func (w *window) run(ctx context.Context) {
-	ctx, stop := context.WithCancel(ctx)
+	ctx, stop := context.WithCancelCause(ctx)
 	w.ctx = ctx
 	defer w.device.Close()
 	w.refresh()
@@ -180,7 +187,10 @@ func (w *window) run(ctx context.Context) {
 	clock := time.NewTicker(time.Second)
 	defer clock.Stop()
 	for !w.leaving {
-		var ticks, seconds <-chan time.Time
+		var ticks, seconds, steps <-chan time.Time
+		if w.frame.Hides {
+			steps = time.After(step)
+		}
 		still := w.still()
 		if !still && (w.at.turn != nil || w.progress() != "" || w.page != nil && w.page.waiting) {
 			ticks = ticker.C
@@ -197,6 +207,7 @@ func (w *window) run(ctx context.Context) {
 		case <-ticks:
 			w.beat++
 		case <-seconds:
+		case <-steps:
 		}
 		w.takeWaiting()
 		if !w.leaving {
@@ -205,9 +216,18 @@ func (w *window) run(ctx context.Context) {
 			w.paint()
 		}
 	}
-	stop()
+	if w.needs.WorkGoesOn && !w.ends {
+		stop(ErrLeft)
+	}
+	stop(nil) // after a cause it changes nothing
 	close(w.gone)
 	w.device.Close()
+	if w.ends && w.needs.End != nil {
+		defer w.needs.End()
+	}
+	if errors.Is(context.Cause(ctx), ErrLeft) {
+		return
+	}
 	ended := time.After(leaveWait)
 	for _, k := range append([]*talk{w.main}, w.jobs...) {
 		if k.turn != nil {
@@ -632,6 +652,7 @@ func (w *window) progress() string {
 func (w *window) look(k *talk) {
 	if w.at != k {
 		w.at, w.moved = k, w.now()
+		w.screen.Whole()
 	}
 	w.screen.Follow()
 }
@@ -654,9 +675,12 @@ func (w *window) paint() {
 		ToDo:    w.at.toDo(),
 		Notice:  w.notice,
 		Moving:  w.moving(),
+		Now:     time.Now(), // of the motion only; what is told of times comes from w.now
+		Arrives: w.writesOut(w.at),
 	}
 	if b := w.at.beside; b != nil {
 		v.Beside, v.Second = b.entries, w.movingOf(b)
+		v.SecondArrives = w.writesOut(b)
 		v.ToDo = append(v.ToDo, b.toDo()...)
 	}
 	v.Status.Parts = w.status()
@@ -730,6 +754,14 @@ func (w *window) possible() actions.Now {
 // still reports whether nothing is to move.
 func (w *window) still() bool { return w.able.Still || w.style.Still }
 
+// writesOut reports whether the text that comes in a talk is written out evenly. That is
+// motion only: the entries hold what has come. A reply that has ended or was stopped, and
+// one that was begun elsewhere, is shown as it is.
+func (w *window) writesOut(k *talk) bool {
+	t := k.turn
+	return t != nil && !w.still() && !t.followed && !t.ended && !t.stopped && !t.ending
+}
+
 // newVersion is the button that a newer Marshal gets.
 const newVersion = "newer.0"
 
@@ -777,7 +809,7 @@ func (w *window) status() []screen.Part {
 		case "clock":
 			text = w.now().Local().Format("15:04")
 		case "workers":
-			if n := len(w.running()); n > 0 {
+			if n := len(w.atWorkNow()); n > 0 {
 				text = numbered("", n) + " at work"
 			}
 		case "tokens":
@@ -854,6 +886,10 @@ func (w *window) state(k *talk) string {
 		return "Stopping"
 	case k.asking() != nil:
 		return "Waiting for your answer" + w.waited(k)
+	case k.job != nil && k.job.paused:
+		return "Paused"
+	case k.rests():
+		return "Waiting"
 	case strings.HasPrefix(k.progress, "Waiting "): // for a limit, says the moving line
 		return "Waiting"
 	case k.progress != "" || k == w.main && w.setup != "":
@@ -892,7 +928,10 @@ func (w *window) movingOf(k *talk) screen.Moving {
 	if t == nil && line != "" {
 		return screen.Moving{Word: line, Beat: w.beat, Still: w.still(), For: w.now().Sub(w.listingFrom)}
 	}
-	if t == nil || !t.stopped && k.asking() != nil {
+	if t == nil || !t.stopped && (k.asking() != nil || k.rests()) {
+		if t != nil && k.asking() == nil && k.rests() { // it stands still, and says why
+			return screen.Moving{Reply: true, Word: cmp.Or(oneLine(k.job.standing), w.state(k)), Still: true, For: w.now().Sub(t.since)}
+		}
 		return screen.Moving{}
 	}
 	m := screen.Moving{Reply: true, Word: w.state(k), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since)}

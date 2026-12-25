@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -69,6 +70,16 @@ func (w *window) rework(r Run, with *pick, back func()) []row {
 		if n.Tell != nil {
 			rows = append(rows, push("Write to the worker", func() { w.openTell(r.ID, back) }))
 		}
+		if r.Open && n.LetFinish != nil {
+			rows = append(rows, push("Let it finish", func() { w.letFinish(r.ID, back) }))
+		}
+		if !r.Asks && w.pausable(r.Paused) {
+			label := "Pause it"
+			if r.Paused {
+				label = "Let it go on"
+			}
+			rows = append(rows, push(label, func() { w.setPaused(r.ID, !r.Paused, back) }))
+		}
 		return rows
 	}
 	if r.Branch == "" || r.takenUp {
@@ -82,6 +93,9 @@ func (w *window) rework(r Run, with *pick, back func()) []row {
 	}
 	if n.Return != nil && r.State != RunAccepted {
 		rows = append(rows, push("Send it back with a word", func() { w.openReturn(r, with, back) }))
+	}
+	if r.Reopens && n.Reopen != nil {
+		rows = append(rows, push("Go on in its own session", func() { w.openReopen(r, back) }))
 	}
 	return rows
 }
@@ -208,20 +222,22 @@ func (w *window) stopAll(also []Run) {
 // openSources lists the changes beside those of the workers.
 func (w *window) openSources() {
 	var all []Source
+	var reviews []OwnReview
 	read := false
 	p := w.openSheet(&sheet{title: "What has changed", back: w.openFunctions, rows: func(width int) []row {
-		if read && len(all) == 0 {
-			return words("Nothing has changed here.", screen.Quiet, 0, width)
-		}
 		var rows []row
+		if read && len(all) == 0 {
+			rows = words("Nothing has changed here.", screen.Quiet, 0, width)
+		}
 		for _, s := range all {
 			rows = append(rows, item(s.Name, s.Note, func() { w.openSource(s) }))
 		}
-		return rows
+		return append(rows, w.reviewItems(reviews)...)
 	}})
 	get := func() (func(), error) {
 		got, err := w.needs.Work.Sources(w.ctx)
-		return func() { all, read = got, err == nil }, err
+		found, err2 := w.ownReviews()
+		return func() { all, reviews, read = got, found, err == nil }, cmp.Or(err, err2)
 	}
 	p.sheet.again = func() func() (func(), error) { return get } // files change without Marshal
 	w.load(p, "", get)
@@ -239,7 +255,7 @@ func (w *window) openSource(s Source) {
 			return nil
 		}
 		return append(with.rows(w), push("Let fresh eyes look at it", func() {
-			w.startJob(job{what: "look", title: "Review: " + s.Name}, "Review: "+s.Name, nil, with.now(w),
+			w.startJob(job{what: "look", run: s.ID, title: "Review: " + s.Name}, "Review: "+s.Name, nil, with.now(w),
 				func(ctx context.Context, c Choice) <-chan Event { return n.ReviewChanges(ctx, s.ID, c) })
 		}), gap())
 	})

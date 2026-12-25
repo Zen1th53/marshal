@@ -343,13 +343,18 @@ func (w *window) askComputer() {
 
 // askVersion asks quietly for a newer Marshal.
 func (w *window) askVersion() {
-	if w.needs.Install.NewVersion == nil {
+	if w.needs.Install.NewVersion == nil || w.versions {
 		return
 	}
+	w.versions, w.versionAt = true, w.now()
 	w.later(func() func() {
 		u := w.needs.Install.NewVersion(w.ctx)
 		return func() {
-			if u.Newer && u.Version != "" {
+			w.versions = false
+			if !u.Newer {
+				u.Version = ""
+			}
+			if u.Version != w.newer {
 				w.newer, w.moved = u.Version, w.now()
 			}
 		}

@@ -29,6 +29,9 @@ func (w *window) openRuns(name string, fits func(Run) bool) {
 	p := w.openSheet(&sheet{title: name, wide: true, back: w.openFunctions, rows: func(width int) []row {
 		var rows []row
 		if n := len(slices.DeleteFunc(slices.Clone(runs), func(r Run) bool { return r.State != RunRunning })); n > 1 && w.needs.Work.StopJob != nil {
+			some := func(is func(Run) bool) bool { return slices.ContainsFunc(runs, is) }
+			rows = append(rows, w.pauseRows(some(func(r Run) bool { return r.State == RunRunning && !r.Asks && !r.Paused }),
+				some(func(r Run) bool { return r.State == RunRunning && r.Paused }), func() { w.readAgain() })...)
 			rows = append(rows, push("Stop all work", func() { w.stopAll(runs) }), gap())
 		}
 		earlier := 0
@@ -143,6 +146,9 @@ func (w *window) openRun(id string, back func()) {
 				rows = append(rows, push("Show the newest version", func() { w.openRun(r.Next, func() { w.openRun(id, back) }) }))
 			}
 		}
+		if r.Reviewing && r.State != RunRunning {
+			rows = append(rows, words("Somebody reviews it now. What is found stands here afterwards.", screen.Quiet, 0, width)...)
+		}
 		if r.takenUp {
 			rows = append(rows, words("A worker goes on with it now. You decide about it when that one has ended.", screen.Quiet, 0, width)...)
 		}
@@ -181,7 +187,7 @@ func (w *window) openRun(id string, back func()) {
 			rows = append(rows, with.rows(w)...)
 		}
 		rows = append(rows, again...)
-		if ended && n.Review != nil {
+		if ended && n.Review != nil && !r.Reviewing {
 			rows = append(rows, push("Let fresh eyes look at it", func() {
 				w.startJob(job{what: "review", run: id, title: "Review: " + r.name()}, "Review: "+r.name(), nil, with.now(w),
 					func(ctx context.Context, c Choice) <-chan Event { return n.Review(ctx, id, c) })

@@ -27,6 +27,9 @@ type job struct {
 	limited    bool   // it failed because a limit is used up
 	found      bool   // it was begun elsewhere, and came through Work.Jobs
 	asks       string // then the question that waits there now; see waits in jobs.go
+	standing   string // why nobody works at it now; see pausing.go
+	paused     bool   // the user has paused it
+	open       bool   // its session stays open for more words; see takeover.go
 }
 
 // openFunctions shows Plan, Build, Review and Deliver, and what is at work.
@@ -82,8 +85,15 @@ func (w *window) openFunctions() {
 				rows = append(rows, item(k.job.title, state, func() { w.page = nil; w.look(k) }))
 			}
 		}
-		if len(w.running()) > 1 {
-			rows = append(rows, gap(), push("Stop all work", func() { w.stopAll(nil) }))
+		var all []row
+		if running := w.running(); len(running) > 1 {
+			build := func(k *talk) bool { return k.job.what == "build" && k.job.told }
+			all = w.pauseRows(slices.ContainsFunc(running, func(k *talk) bool { return build(k) && !k.rests() }),
+				slices.ContainsFunc(running, func(k *talk) bool { return build(k) && k.job.paused }), func() {})
+			all = append(all, push("Stop all work", func() { w.stopAll(nil) }))
+		}
+		if len(all) > 0 {
+			rows = append(append(rows, gap()), all...)
 		}
 		more := []row{gap()}
 		add := func(there bool, label string, do func()) {
@@ -370,6 +380,9 @@ func (w *window) calls() screen.Button {
 		if w.waits(k) {
 			return screen.Button{ID: numbered(openJob, i), Label: "A worker asks"}
 		}
+		if k.rests() {
+			continue
+		}
 		at = i
 		running++
 	}
@@ -385,7 +398,10 @@ func (w *window) calls() screen.Button {
 		if more {
 			return screen.Button{ID: elsewhereID, Label: "At work in another conversation"}
 		}
-		return w.resultsButton()
+		if b := w.resultsButton(); b.ID != "" {
+			return b
+		}
+		return w.restingButton()
 	case 1:
 		return screen.Button{ID: numbered(openJob, at), Label: "1 at work"}
 	}
@@ -399,6 +415,8 @@ const (
 	jobResult
 	tellJob
 	reportJob
+	pauseJob
+	finishJob
 )
 
 func (w *window) jobChips(k *talk) []screen.Button {
@@ -408,6 +426,16 @@ func (w *window) jobChips(k *talk) []screen.Button {
 		chips = append(chips, screen.Button{ID: numbered(pressJob, stopJob), Label: "Stop this work"})
 		if k.job.what == "build" && k.job.id != "" && w.needs.Work.Tell != nil {
 			chips = append(chips, screen.Button{ID: numbered(pressJob, tellJob), Label: "Write to the worker"})
+		}
+		if k.job.open && k.job.told && w.needs.Work.LetFinish != nil {
+			chips = append(chips, screen.Button{ID: numbered(pressJob, finishJob), Label: "Let it finish"})
+		}
+		if k.job.what == "build" && k.job.told && w.pausable(k.job.paused) && (k.job.paused || k.asking() == nil) {
+			label := "Pause it"
+			if k.job.paused {
+				label = "Let it go on"
+			}
+			chips = append(chips, screen.Button{ID: numbered(pressJob, pauseJob), Label: label})
 		}
 	case k.turn == nil && k.trouble && k.job.limited && k.job.what == "build" && w.needs.Work.Runs != nil:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Wait for the limit, or go on with another engine"})
@@ -428,7 +456,11 @@ func (w *window) jobChips(k *talk) []screen.Button {
 		if w.needs.Work.Check != nil {
 			chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Show how they ended"})
 		}
-	case k.job.what != "plan" && k.job.what != "look" && w.needs.Work.Runs != nil:
+	case k.job.what == "look":
+		if w.needs.Work.OwnReviews != nil && w.needs.Work.Sources != nil {
+			chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Show the review"})
+		}
+	case k.job.what != "plan" && w.needs.Work.Runs != nil:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Show the result"})
 	}
 	return chips
@@ -447,6 +479,12 @@ func (w *window) pressOnJob(i int) {
 		w.openReport(k.failure(), w.closePage)
 	case i == stopJob:
 		w.stop(k)
+	case i == pauseJob:
+		w.setPaused(k.job.id, !k.job.paused, func() {})
+	case i == finishJob:
+		w.letFinish(k.job.id, func() {})
+	case k.job.what == "look":
+		w.showOwnReview(k.job.run)
 	case k.job.what == "plan":
 		w.openBuild()
 	case k.job.what == "design", k.job.what == "goal":

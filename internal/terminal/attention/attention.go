@@ -10,6 +10,7 @@ import (
 type Now struct {
 	Asks    int // questions that wait for the user
 	Working int // replies and workers that are at work
+	Resting int // workers that stand still: they wait, or are paused
 	Ended   int // how many have ended since the window was opened, without a click of the user
 	Failed  int // how many of those have failed
 }
@@ -68,6 +69,8 @@ func (w *Watch) Tell(now Now, at time.Time) (title, notice string) {
 			notice = "Marshal has a question for you."
 		case now.Failed > w.before.Failed:
 			notice = "Something has failed in Marshal."
+		case now.Ended > w.before.Ended && now.Working == 0 && now.Resting > 0:
+			notice = "One piece of work is done, the rest waits."
 		case now.Ended > w.before.Ended && now.Working == 0:
 			notice = "Marshal is done."
 		case now.Ended > w.before.Ended:

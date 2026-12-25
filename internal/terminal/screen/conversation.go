@@ -6,9 +6,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen/canvas"
 	"github.com/Zen1th53/marshal/internal/terminal/screen/motion"
+	"github.com/Zen1th53/marshal/internal/terminal/screen/pace"
 	"github.com/Zen1th53/marshal/internal/terminal/screen/prose"
 )
 
@@ -40,15 +42,33 @@ func (s *Screen) conversation(v View) []line {
 	for last > 0 && v.Entries[last].Kind != You {
 		last--
 	}
-	put := func(e Entry, m Moving, now bool) {
+	s.hides = false
+	put := func(e Entry, m Moving, now, arrives bool) {
 		k, ok := s.known[e.Key]
 		if !ok || k.rev != e.Rev || k.width != width {
 			k = s.know(e, width, m.Beat)
+		}
+		if !arrives || e.Kind != Reply {
+			k.pace = nil
+		} else if k.pace == nil {
+			switch {
+			case s.whole:
+				k.pace = pace.From(k.letters)
+			case ok:
+				k.pace = pace.From(s.known[e.Key].letters) // it was shown so far
+			default:
+				k.pace = pace.From(0)
+			}
 		}
 		seen[e.Key] = k
 		s.starts[e.Key] = len(lines)
 		if now { // a step that an earlier reply never ended stands still
 			k.lines = k.moved(e, m)
+		}
+		if k.pace != nil {
+			if hidden := k.letters - k.pace.Shown(v.Now, k.letters); hidden > 0 {
+				k.lines, s.hides = without(k.lines, k.head, hidden), true
+			}
 		}
 		lines = append(lines, k.lines...)
 	}
@@ -58,15 +78,15 @@ func (s *Screen) conversation(v View) []line {
 			open = append(open, e) // under both replies, where it is seen
 			continue
 		}
-		put(e, v.Moving, i >= last)
+		put(e, v.Moving, i >= last, v.Arrives && i == len(v.Entries)-1)
 	}
-	for _, e := range v.Beside {
-		put(e, v.Second, true)
+	for i, e := range v.Beside {
+		put(e, v.Second, true, v.SecondArrives && i == len(v.Beside)-1)
 	}
 	for _, e := range open {
-		put(e, v.Moving, true)
+		put(e, v.Moving, true, false)
 	}
-	s.known = seen
+	s.known, s.whole = seen, false
 	if len(v.Entries) == 0 {
 		lines = append(lines, nil)
 		for i, text := range v.Greeting {
@@ -106,7 +126,15 @@ func (s *Screen) conversation(v View) []line {
 // know breaks an entry into rows. The end of a step counts only when it was seen running.
 func (s *Screen) know(e Entry, width, beat int) known {
 	before, ok := s.known[e.Key]
-	k := known{rev: e.Rev, width: width, lines: entryLines(e, width), state: e.State, ended: -1}
+	k := known{rev: e.Rev, width: width, lines: entryLines(e, width), state: e.State, ended: -1, pace: before.pace}
+	if e.Kind == Reply {
+		if k.head = 1; e.At != "" {
+			k.head = 2
+		}
+		for _, l := range k.lines[k.head:] {
+			k.letters += l.letters()
+		}
+	}
 	if e.Kind != Step {
 		return k
 	}
@@ -120,6 +148,67 @@ func (s *Screen) know(e Entry, width, beat int) known {
 		k.mark++ // the name and the time stand above the first one
 	}
 	return k
+}
+
+// letters are the signs of a row that can be seen.
+func (l line) letters() int {
+	n := 0
+	for _, p := range l {
+		n += lettersOf(p.text)
+	}
+	return n
+}
+
+func lettersOf(text string) int {
+	n := 0
+	for _, r := range text {
+		if !unicode.IsSpace(r) {
+			n++
+		}
+	}
+	return n
+}
+
+// without are the rows of a reply without its last letters. The rows were made of all that
+// has come, so nothing changes its look or its place when more of them is shown.
+func without(lines []line, head, letters int) []line {
+	for len(lines) > head {
+		end := len(lines) - 1
+		l := lines[end]
+		n := l.letters()
+		if letters == 0 && n > 0 {
+			break
+		}
+		lines = lines[:end:end]
+		if letters >= n {
+			letters -= n
+			continue
+		}
+		return append(lines, l.first(n-letters))
+	}
+	return lines
+}
+
+// first is a row up to that many letters.
+func (l line) first(letters int) line {
+	var part line
+	for _, p := range l {
+		if n := lettersOf(p.text); n <= letters {
+			part, letters = append(part, p), letters-n
+			continue
+		}
+		var b strings.Builder
+		for _, char := range canvas.Chars(p.text) {
+			if letters <= 0 {
+				break
+			}
+			b.WriteString(char)
+			letters -= lettersOf(char)
+		}
+		p.text = b.String()
+		return append(part, p)
+	}
+	return part
 }
 
 // ofStep reports whether a row is the one with the sign and the title of a step.
