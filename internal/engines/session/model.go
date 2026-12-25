@@ -15,10 +15,11 @@ type began struct{ model, effort string }
 
 // SetModel changes the model and the effort of the open session, between two answers.
 // Afterwards it is as if it had been opened with them, in the mode that it was in: "" is
-// what an opening without them takes. A model can take another mode with it, so what holds
-// then is returned. The error is a *Problem; the session may then be set to anything, so
+// what an opening without them takes. usual tells the effort that is known to be the usual
+// one of a model, or "". A model can take another mode with it, so what holds then is
+// returned. The error is a *Problem; the session may then be set to anything, so
 // it is closed and another one opened.
-func (s *Session) SetModel(ctx context.Context, model, effort string) (Modes, error) {
+func (s *Session) SetModel(ctx context.Context, model, effort string, usual func(model string) string) (Modes, error) {
 	ctx, cancel := context.WithTimeout(ctx, modelLimit)
 	defer cancel()
 	if s.changes(ctx) != nil {
@@ -39,7 +40,7 @@ func (s *Session) SetModel(ctx context.Context, model, effort string) (Modes, er
 	}
 	s.choosing = true
 	s.mu.Unlock()
-	err := s.setModel(ctx, model, effort)
+	err := s.setModel(ctx, model, effort, usual)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.choosing = false
@@ -78,9 +79,10 @@ func (s *Session) changed() { <-s.change }
 
 func (s *Session) changing() string { return s.kind.title + " is still changing its model." }
 
-func (s *Session) setModel(ctx context.Context, model, effort string) error {
+func (s *Session) setModel(ctx context.Context, model, effort string, usual func(model string) string) error {
 	s.mu.Lock()
 	own, mode, chosen := s.first, s.wanted, s.wanted != ""
+	before := began{s.optionLocked(Model).current, s.optionLocked(Effort).current}
 	if !chosen {
 		mode = s.usual
 	}
@@ -92,7 +94,7 @@ func (s *Session) setModel(ctx context.Context, model, effort string) error {
 	if effort != "" {
 		err = s.pin(ctx, effort)
 	} else {
-		err = s.unpin(ctx, own.effort)
+		err = s.unpin(ctx, usual, own, before)
 	}
 	if err != nil {
 		return err
@@ -121,15 +123,17 @@ func (s *Session) pin(ctx context.Context, effort string) error {
 const byItself = "default"
 
 // unpin goes back to the effort that the engine takes by itself for the model that is set.
-// own is the one that it took at the opening, which it keeps where a model has it.
-func (s *Session) unpin(ctx context.Context, own string) error {
+// usual tells the one that is known of a model, or "". own is what it took at the opening,
+// and before is what was set until the model was changed.
+func (s *Session) unpin(ctx context.Context, usual func(model string) string, own, before began) error {
 	s.mu.Lock()
 	pinned, now := s.pinned, s.optionLocked(Effort)
 	s.mu.Unlock()
 	has := func(effort string) bool {
 		return slices.ContainsFunc(now.choices, func(c Choice) bool { return c.ID == effort })
 	}
-	want := own
+	model := s.Current(Model)
+	want := usual(model)
 	switch {
 	case len(now.choices) == 0 || !pinned && has(byItself):
 		return nil
@@ -137,9 +141,14 @@ func (s *Session) unpin(ctx context.Context, own string) error {
 		return &Problem{Text: s.kind.title + " cannot go back to its usual effort in this conversation."}
 	case has(byItself):
 		want = byItself
-	case !has(own) && pinned: // nobody knows which one it would take
+	case has(want):
+	case model != before.model && !s.kind.carries && (!pinned || now.current != before.effort):
+		want = now.current // it has just taken the one of this model
+	case has(own.effort) && (s.kind.carries || model == own.model):
+		want = own.effort
+	case pinned: // nobody knows which one it would take
 		return &Problem{Text: s.kind.title + " cannot go back to its usual effort in this conversation."}
-	case !has(own):
+	default:
 		return nil
 	}
 	if now.current != want {

@@ -33,6 +33,9 @@ var Modes = [][3]string{
 // UsualMode is the one that a session starts in.
 const UsualMode = "default"
 
+// Free are the modes in which files are changed without asking.
+var Free = []string{"accept-edits", "auto"}
+
 // Loose is why nothing surely keeps Antigravity from changing files. In its mode Plan it is
 // only told so. In Default it asks, but "per your permission settings", as it says itself,
 // and agy acp takes no other settings than the user's own.

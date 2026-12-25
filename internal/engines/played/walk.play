@@ -170,16 +170,18 @@ when: run
           | picture 2: the colour "greyish" is not known
         fails
       say: The pictures could not be drawn, because one colour has a wrong name.
+      use: Look for the old pictures
+        fails: There are no old pictures in this project
     no
       say: I did not check anything.
   usage: 7100 in, 240 out, 4200 cached
 
 when: long
   think: This becomes a long story.
+  usage: 6000 in, 5200 out
   repeat: 80
     say: Part {n} of 80. The river goes on through the plain, past the mill and the old bridge, and nobody on the bank is in a hurry. A boat drifts by, someone waves, and the water keeps its slow pace until the next bend.
     context: 52000 of 200000
-  usage: 6000 in, 5200 out
 
 when: fail
   say: I try to reach the model.

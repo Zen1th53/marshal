@@ -80,6 +80,21 @@ func (h *Head) told(who key, o session.Order, talk *session.Session) {
 	h.lists().Tell(who.String(), list)
 }
 
+// usualEffort is the effort that a model of an account takes by itself, or "" while that is
+// not known.
+func (h *Head) usualEffort(who key, model string) string {
+	list := h.lists().Last(who.String())
+	if !list.Read {
+		list = h.lists().Soon(who.String())
+	}
+	for _, m := range list.Models {
+		if m.ID == model {
+			return m.Effort
+		}
+	}
+	return ""
+}
+
 // SetModel changes the model and the effort of an open session between two messages, which
 // takes no new start of the engine. Both are IDs as in Order, and "" is what an Order
 // without them takes. Afterwards the session is as if it had been opened with them, in the
@@ -94,7 +109,7 @@ func (h *Head) SetModel(ctx context.Context, s Session, model, effort string) (M
 	if one == nil {
 		return Modes{}, &Failure{Text: notOpen}
 	}
-	now, err := one.talk.SetModel(ctx, model, effort)
+	now, err := one.talk.SetModel(ctx, model, effort, func(model string) string { return h.usualEffort(one.who, model) })
 	if err != nil {
 		return modes(now, true), failure(err, one.who)
 	}

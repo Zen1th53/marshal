@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -102,6 +103,16 @@ func (s *Stage) Read(path string) (*Play, error) {
 		return nil, bad(err.Error())
 	}
 	return &Play{read}, nil
+}
+
+// Free reports whether a mode of the script at a place changes files without asking.
+func Free(path, mode string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	read, err := script.Parse(string(data))
+	return err == nil && slices.ContainsFunc(read.Modes, func(m script.Mode) bool { return m.ID == mode && !m.Rest })
 }
 
 // writeNew writes a file at once, so that another Marshal never reads half of it.

@@ -32,6 +32,9 @@ var Modes = [][3]string{
 // UsualMode is the one that a session starts in when the user's settings name none.
 const UsualMode = "agent"
 
+// Free are the modes in which files are changed without asking.
+var Free = []string{"workspace-write", "agent", "agent-full-access"}
+
 // Reads is the mode with a sandbox in which nothing can be written without a yes.
 const Reads = "read-only"
 

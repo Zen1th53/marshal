@@ -184,6 +184,8 @@ func (s source) read(category string) (all []models.Item, current string) {
 func (s source) Models() ([]models.Item, string)  { return s.read(session.Model) }
 func (s source) Efforts() ([]models.Item, string) { return s.read(session.Effort) }
 
+func (s source) Carries() bool { return session.Carries(s.who.engine) }
+
 func (s source) Close() {
 	defer s.done()
 	select {
