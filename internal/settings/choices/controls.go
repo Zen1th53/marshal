@@ -29,6 +29,7 @@ const (
 	Engines         = "engines"
 	Accounts        = "accounts"
 	Updates         = "updates"
+	Heat            = "heat"
 )
 
 // Usual is the option that leaves a number to whoever obeys it.
@@ -139,6 +140,8 @@ var controls = []control{
 	{heading: "Marshal", id: Notices, title: "Call me when I look elsewhere", kind: OnOff, perProject: true, later: true,
 		why:     "Turn it off if the terminal should not call you when a reply is done or a question waits.",
 		options: yesNo},
+	{heading: "Marshal", id: Heat, title: "Warn me when the computer is hot", kind: Choice, later: true, own: &hot,
+		why: "Take No if these warnings disturb you. Marshal only warns; it holds no work back because of heat."},
 	{heading: "Marshal", id: Updates, title: "Look for a newer Marshal", kind: OnOff, later: true, unread: "off",
 		why:     "Turn it off if Marshal should ask for a newer version only when you click.",
 		options: yesNo},

@@ -637,3 +637,94 @@ func TestTakeOverNothing(t *testing.T) {
 		t.Fatalf("%+v %+v", got, p.values())
 	}
 }
+
+// The warnings of heat: the degrees are there only where the computer tells them, a
+// click changes only its own part, and what makes no sense is refused.
+func TestHeat(t *testing.T) {
+	p := newPage(t)
+	if _, there := p.find("heat"); there {
+		t.Fatal("on the page, though nobody obeys it")
+	}
+	degrees := false
+	p.needs.Degrees = func() bool { return degrees }
+	p.h.Connect(p.needs)
+	if s, _ := p.find("heat"); len(s.Parts) != 1 || s.Words != "Yes" || !s.Default || s.PerProject {
+		t.Fatalf("%+v", s)
+	}
+	degrees = true
+	p.must(p.click("heat", "From", "80 °C"))
+	p.must(p.click("heat", "Measured over", "10 seconds"))
+	p.must(p.click("heat", "", "No"))
+	if s, _ := p.find("heat"); len(s.Parts) != 1 || s.Words != "No" {
+		t.Fatalf("%+v", s)
+	}
+	p.must(p.click("heat", "", "Yes"))
+	if v := p.values().Heat; v != (Heat{From: 80, Over: 10 * time.Second}) {
+		t.Fatalf("%+v", v)
+	}
+	if h := p.h.History(); h[0].Is != "Yes, from 80 °C, measured over 10 seconds" {
+		t.Fatalf("%+v", h[0])
+	}
+	p.must(p.click("heat", "From", "90 °C"))
+	p.must(p.click("heat", "Measured over", "30 seconds"))
+	if s, _ := p.find("heat"); !s.Default || p.values().Heat != (Heat{}) {
+		t.Fatalf("the usual values are no default: %+v", s)
+	}
+	for _, id := range []string{"heat", "heat/from/20", "heat/from/x", "heat/over/61", "heat/over/0", "heat/until/80", "start/on"} {
+		if p.h.Set(t.Context(), "heat", id) == nil {
+			t.Errorf("%s was taken", id)
+		}
+	}
+	p.user["heat"] = []byte(`{"from":500}`)
+	if p.values().Heat != (Heat{}) {
+		t.Fatalf("%+v", p.values().Heat)
+	}
+}
+
+// The choice about heat comes over exactly, once, and also where the rest was taken
+// before it was looked at.
+func TestTakeOverHeat(t *testing.T) {
+	usual := Heat{From: 90, Until: 85, Over: 30 * time.Second}
+	for _, x := range []struct {
+		old     Heat
+		degrees bool
+		now     Heat
+		told    []string
+	}{
+		{usual, true, Heat{}, nil},
+		{Heat{From: 80, Until: 75, Over: 30 * time.Second}, true, Heat{From: 80}, []string{"(Yes, from 80 °C)"}},
+		{Heat{From: 92, Until: 70, Over: 45 * time.Second}, true, Heat{From: 92, Until: 70, Over: 45 * time.Second},
+			[]string{"(Yes, from 92 °C until it is below 70 °C, measured over 45 seconds)"}},
+		{Heat{Off: true, From: 92, Until: 85, Over: 30 * time.Second}, false, Heat{Off: true}, []string{"(No)", "does not tell its temperature"}},
+	} {
+		p := newPage(t)
+		p.needs.Degrees = func() bool { return x.degrees }
+		p.h.Connect(p.needs)
+		_, err := p.h.TakeOver(t.Context(), Earlier{More: &EarlierMore{}})
+		p.must(err)
+		got, err := p.h.TakeOver(t.Context(), Earlier{More: &EarlierMore{}, Heat: &x.old})
+		p.must(err)
+		all := got.Sentences()
+		if len(all) != len(x.told) || p.values().Heat != x.now {
+			t.Fatalf("%+v gave %+v and %q", x.old, p.values().Heat, all)
+		}
+		for i, words := range x.told {
+			if !strings.Contains(all[i], words) {
+				t.Errorf("%q does not say %q", all[i], words)
+			}
+		}
+		if s, _ := p.find("heat"); x.now.From == 92 {
+			if o := s.Parts[1].Options; len(o) != 5 || !o[3].Chosen || o[3].Name != "92 °C" {
+				t.Fatalf("the old value is not shown: %+v", o)
+			}
+			p.must(p.click("heat", "From", "85 °C"))
+			if v := p.values().Heat; v != (Heat{From: 85, Over: 45 * time.Second}) {
+				t.Fatalf("the old lower temperature stayed: %+v", v)
+			}
+		}
+		p.must(p.h.As("").ResetAll())
+		if got, err := p.h.TakeOver(t.Context(), Earlier{Heat: &x.old}); err != nil || got.Sentences() != nil || p.values().Heat != (Heat{}) {
+			t.Fatalf("taken twice: %+v %v", got, err)
+		}
+	}
+}

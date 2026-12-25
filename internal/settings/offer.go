@@ -43,6 +43,10 @@ type Needs struct {
 	// Remembered names, by their titles, the things that a new conversation is told
 	// from the memory. It is shown beside "memory".
 	Remembered func(ctx context.Context) ([]string, error)
+	// Degrees says whether this computer tells its temperature in degrees, as far as
+	// that is known now; it must answer at once. Only then the temperature and the time
+	// of "heat" can be chosen. Without it "heat" is not on the page.
+	Degrees func() bool
 }
 
 // Account is one account of an engine.
@@ -172,6 +176,16 @@ type Values struct {
 	// not here uses its usual one.
 	Accounts map[string]string
 	Workers  Workers
+	Heat     Heat
+}
+
+// Heat is what was chosen about the warnings of a hot computer. Every zero is the usual
+// value.
+type Heat struct {
+	Off   bool          // no warnings of heat
+	From  float64       // °C at which the warning comes
+	Until float64       // °C below which it goes
+	Over  time.Duration // the time over which the temperature is averaged
 }
 
 // Unread is a setting whose choice could not be read.
@@ -231,6 +245,9 @@ type Earlier struct {
 	Start                             Start  // for this project
 	// More is nil while nobody reads it; it is then looked at once somebody does.
 	More *EarlierMore
+	// Heat is for all projects; a usual value is as none. Give it once it is known what
+	// Needs.Degrees says, and nil until then: it is then looked at the next time.
+	Heat *Heat
 }
 
 // EarlierMore is the rest of what an earlier Marshal kept. Give only what the user
@@ -276,7 +293,7 @@ type Start struct{ Engine, Model, Effort string }
 // after the change.
 type Change struct {
 	// ID is "start", "permissions", "appearance", "navigation", "status-line",
-	// "open-web", "crash-reports" or one of Needs.Obeyed.
+	// "open-web", "crash-reports", "heat" or one of Needs.Obeyed.
 	ID  string
 	Now Values
 }
