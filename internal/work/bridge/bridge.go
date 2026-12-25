@@ -5,23 +5,22 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"sync"
 )
 
 // Listen makes a place that only this user can reach, and gives each program that
-// comes there to serve, until close is called. close waits for all of them.
-func Listen(serve func(ctx context.Context, in io.Reader, out io.Writer)) (path string, close func(), err error) {
-	// The system's own folder, because the name of such a place has to be short.
-	folder, err := os.MkdirTemp("", "marshal-")
+// comes there to serve, until close is called. close waits for all of them. temporary
+// makes the folder for it, whose path has to be short, and says how to remove it.
+func Listen(temporary func() (folder string, remove func(), err error), serve func(ctx context.Context, in io.Reader, out io.Writer)) (path string, close func(), err error) {
+	folder, remove, err := temporary()
 	if err != nil {
 		return "", nil, err
 	}
 	path = filepath.Join(folder, "work")
 	door, err := net.Listen("unix", path)
 	if err != nil {
-		os.RemoveAll(folder)
+		remove()
 		return "", nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -47,7 +46,7 @@ func Listen(serve func(ctx context.Context, in io.Reader, out io.Writer)) (path 
 		cancel()
 		door.Close()
 		all.Wait()
-		os.RemoveAll(folder)
+		remove()
 	}, nil
 }
 

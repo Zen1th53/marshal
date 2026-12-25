@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/temporary"
 )
 
 // Source is something in the user's own folder whose changes can be shown.
@@ -54,7 +55,7 @@ func (h *Head) Mark(ctx context.Context, name string) error {
 }
 
 func (h *Head) nowTree(ctx context.Context, top string) (string, error) {
-	return changes.Now(ctx, git.Run, func(index string) changes.Git { return git.With(index) }, top)
+	return changes.Now(ctx, git.Run, func(index string) changes.Git { return git.With(index) }, temporary.Make, top)
 }
 
 // Sources are the changes that can be looked at now. since names moments of Mark
