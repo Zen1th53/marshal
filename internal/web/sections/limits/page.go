@@ -27,10 +27,13 @@ type Page struct {
 	accounts       []Account
 	reading, again bool
 	trouble        string
+	reached        map[string]time.Time // by engine, when it said that a limit is reached
 }
 
 // New makes the page.
-func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}} }
+func New(needs Needs) *Page {
+	return &Page{needs: needs, changed: func() {}, reached: map[string]time.Time{}}
+}
 
 // Begin reads the limits once.
 func (p *Page) Begin(ctx context.Context, changed func()) {
@@ -40,6 +43,27 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 
 // Wait returns when nothing of the page runs any more.
 func (p *Page) Wait() { p.running.Wait() }
+
+// Reached reads the limits again because an engine says that one is reached. What was read
+// of its account before is old from now on.
+func (p *Page) Reached(engine string) {
+	p.mu.Lock()
+	p.reached[engine] = time.Now()
+	p.mu.Unlock()
+	p.Again()
+}
+
+// old reports whether the figures of an account do not hold any more. It needs mu.
+func (p *Page) old(a Account, now time.Time) bool {
+	if now.Sub(a.Read) >= freshFor {
+		return true
+	}
+	if !a.Read.Before(p.reached[a.Engine]) || slices.ContainsFunc(a.Spans, func(s Span) bool { return s.left() == 0 }) {
+		return false // figures that show the limit were read at it
+	}
+	used, there := p.inUse(a.Engine)
+	return there && used.Name == a.Name
+}
 
 // Again reads the limits beside the page, once at a time.
 func (p *Page) Again() {
@@ -175,6 +199,12 @@ func (p *Page) Accounts(now time.Time) []any {
 		if a.Why != "" {
 			one["err"] = a.Why
 		}
+		if p.old(a, now) {
+			one["stale"] = true
+			if room := one["room"].(fields); room["state"] == "room" {
+				room["state"] = "unknown"
+			}
+		}
 		tight, rows := -1, []fields{}
 		for i, s := range a.Spans {
 			if s.Model == "" && (tight < 0 || s.left() < a.Spans[tight].left()) {
@@ -212,7 +242,7 @@ func (p *Page) Line(engine string, now time.Time) any {
 	if !there {
 		return nil
 	}
-	out, full, brief := fields{"stale": a.Why != "" || now.Sub(a.Read) >= freshFor}, []string{}, []string{}
+	out, full, brief := fields{"stale": a.Why != "" || p.old(a, now)}, []string{}, []string{}
 	most, tight := -1.0, ""
 	for _, name := range []struct{ label, short, reset string }{{"5h", "5h", "reset5h"}, {"weekly", "wk", "resetWk"}} {
 		i := slices.IndexFunc(a.Spans, func(s Span) bool { return s.label() == name.label && s.Model == "" })
@@ -314,7 +344,7 @@ func (p *Page) Left(engine string, now time.Time) int {
 	defer p.mu.Unlock()
 	best := -1.0
 	for _, a := range p.accounts {
-		if a.Engine != engine || now.Sub(a.Read) >= freshFor {
+		if a.Engine != engine || p.old(a, now) {
 			continue
 		}
 		least := -1.0

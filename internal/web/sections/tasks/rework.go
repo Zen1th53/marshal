@@ -147,6 +147,12 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 	if q.Repair && refusal == "" && len(run.Conflict) > 0 {
 		refusal = "there are other changes at the same places in " + strings.Join(run.Conflict, ", ") + "."
 	}
+	if q.Repair && refusal != "" && len(run.Conflict) == 0 && !strings.Contains(refusal, "conflict marks") {
+		if !strings.Contains(refusal, "No worker") {
+			refusal = "No worker can settle this: " + refusal + " Settle it, then accept the work again."
+		}
+		return refused(errors.New(refusal))
+	}
 	if q.Repair && refusal != "" {
 		into := run.Into
 		if into == "" {

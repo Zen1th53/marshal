@@ -1,7 +1,7 @@
 // This computer and reports: which Marshal this is and whether there is a newer
 // one, what is missing on the computer, and a report of a problem. Nothing is
 // sent before the button that says so is pressed.
-import {make, press, heading} from "./console-places.js";
+import {make, press, heading, moment} from "./console-places.js";
 
 const web = address => /^https?:\/\//.test(address || "");
 
@@ -201,11 +201,11 @@ export function mountConsoleView(slot, board) {
     }), "cv-act quiet"));
     other.append(press("Save it as a file", b => can.file ? act(b, "file", {id: report.id}).then(d => { if (d?.content) save(d.name || "marshal-report.txt", d.content); }) : save("marshal-report.txt", written(report)), "cv-act quiet"));
     // What stands on a public page is only what the user writes there.
-    if (web(report.issue)) other.append(outside("Tell it in public", report.issue, "cv-act quiet"));
+    if (web(report.issue)) other.append(!words.value.trim() ? press("Tell it in public", () => words.focus(), "cv-act quiet") : outside("Tell it in public", report.issue, "cv-act quiet"));
     below.append(other);
     if (words.value.trim()) return outcome && below.append(told(outcome));
     const first = make("div", "ct-acts");
-    first.append(make("p", "rp-told", "Your own words are missing. It can be sent, kept or saved when you have written what went wrong.", {role: "status"}),
+    first.append(make("p", "rp-told", "Your own words are missing. It can be sent, kept, saved or told in public when you have written what went wrong.", {role: "status"}),
       press("Write it", () => words.focus(), "cv-act"));
     below.append(first);
   }
@@ -272,7 +272,7 @@ export function mountConsoleView(slot, board) {
       if (s.sentTrouble) sent.append(make("p", "rp-bad", s.sentTrouble));
       for (const one of s.sent || []) {
         const line = make("div", "rp-check"), said = make("div");
-        said.append(make("b", "", one.about || "A report"), make("p", "", [Date.parse(one.at) > 0 && new Date(one.at).toLocaleDateString(), one.state].filter(Boolean).join(" · ")));
+        said.append(make("b", "", one.about || "A report"), make("p", "", [moment(one.at), one.state].filter(Boolean).join(" · ")));
         line.append(said);
         if (one.file) line.append(press(opened === one.at ? "Close it" : "Open it", b => look(b, one), "cv-act quiet", {"aria-expanded": String(opened === one.at)}));
         if (opened === one.at && shown) line.append(fields(shown.fields), make("p", "rp-told", "It is in " + shown.file + "."));

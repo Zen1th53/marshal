@@ -42,9 +42,9 @@ func TestWaitsElsewhere(t *testing.T) {
 	p.shows("console.attention.remaining", 1)
 	p.talk("/api/conversation", map[string]any{"action": "new"})
 	p.shows("waits.0.id", "kept-1")
-	board := p.shows("waits.3.place", "architecture")
+	board := p.shows("waits.3.id", "r1")
 	for path, want := range map[string]any{"waits.0.name": "First words", "waits.0.text": "Change it?", "waits.0.blocks": true, "waits.1.id": "kept-9",
-		"waits.2.id": "r1", "waits.2.blocks": false, "inbox.count": float64(2)} {
+		"waits.2.place": "architecture", "waits.2.blocks": false, "inbox.count": float64(2)} {
 		if got := at(board, path); got != want {
 			t.Errorf("%s is %v, not %v", path, got, want)
 		}
@@ -88,6 +88,6 @@ func TestAwayAndNotices(t *testing.T) {
 	  tell(9, later); tell(10, later)`)
 	b.says(`notes.join("|") + "!"`, "A task is finished.|A task failed.|A reply is finished.|An error was reported. See Activity.|A question waits for your answer.!")
 	b.run(`document.hidden = false; document.dispatchEvent(new Event("visibilitychange"))`)
-	b.says(`document.querySelector("#console-return").textContent`, "While you were away: 1 reply finished, 1 task finished, 1 task failed, 1 error, 1 decision waits.")
+	b.says(`document.querySelector("#console-return").textContent`, "While you were away: 1 reply finished, 1 task finished, 1 task failed, 1 error, 1 thing waits for you.")
 	b.calm()
 }

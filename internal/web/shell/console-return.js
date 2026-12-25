@@ -33,7 +33,11 @@ function release(value, words) {
   };
 }
 
-// What waits: the question of the open conversation and those of other places.
+// Everything that waits for the user, as the list on the first page has it.
+const allWaiting = frame => (frame.console?.attention ? 1 : 0) + (frame.waits || []).length;
+const waitWords = n => n + (n === 1 ? " thing waits" : " things wait") + " for you";
+
+// What holds a worker up: the question of the open conversation and those of other places.
 const waitingCount = frame => (frame.console?.attention ? 1 : 0) + (frame.waits || []).filter(w => w.blocks).length;
 
 inbox.onclick = () => {
@@ -62,7 +66,7 @@ function snapshot(frame) {
   for (const e of frame.activity || []) {
     if (e.tone === "bad" && !told.includes(e.kind)) rows.push({key: fingerprint([e.at, e.kind, e.text].join("|")), at: Date.parse(e.last || e.at), state: "error", kind: e.kind});
   }
-  return {at: Date.parse(frame.now), waiting: waitingCount(frame), asks: (frame.waits || []).filter(w => w.blocks).map(w => fingerprint([w.place, w.id, w.text].join("|"))),
+  return {at: Date.parse(frame.now), waiting: waitingCount(frame), all: allWaiting(frame), asks: (frame.waits || []).filter(w => w.blocks).map(w => fingerprint([w.place, w.id, w.text].join("|"))),
     rows: rows.filter(r => Number.isFinite(r.at))};
 }
 
@@ -77,12 +81,12 @@ function revisit() {
   if (!latest || document.hidden) return;
   if (visit) {
     summary.hidden = true;
-    const since = latest.rows.filter(row => fresh(row, visit)), n = latest.waiting, parts = [];
+    const since = latest.rows.filter(row => fresh(row, visit)), n = latest.all, parts = [];
     for (const state of ["done", "failed"]) {
       parts.push(count(since, state, ["reply"], "reply", "replies"), count(since, state, ["build"], "task", "tasks"), count(since, state, ["plan"], "plan", "plans"), count(since, state, ["review"], "review", "reviews"), count(since, state, ["design"], "design", "designs"), count(since, state, ["check"], "run of the tests", "runs of the tests"));
     }
     const errors = since.filter(r => r.state === "error").length;
-    parts.push(errors && errors + (errors === 1 ? " error" : " errors"), n && n + (n === 1 ? " decision waits" : " decisions wait"));
+    parts.push(errors && errors + (errors === 1 ? " error" : " errors"), n && waitWords(n));
     const words = parts.filter(Boolean);
     if (words.length) {
       summary.querySelector("span").textContent = "While you were away: " + words.join(", ") + ".";
@@ -127,9 +131,9 @@ export function update(frame) {
   }
   latest = next;
   // What waited is told once; when it no longer does, the line goes.
-  if (!summary.hidden && /decisions? waits?/.test(summary.querySelector("span").textContent)) {
-    const text = summary.querySelector("span"), rest = text.textContent.replace(/(, )?\d+ decisions? waits?/,
-      (_, comma) => next.waiting ? (comma || "") + next.waiting + (next.waiting === 1 ? " decision waits" : " decisions wait") : "");
+  if (!summary.hidden && /things? waits? for you/.test(summary.querySelector("span").textContent)) {
+    const text = summary.querySelector("span"), rest = text.textContent.replace(/(, )?\d+ things? waits? for you/,
+      (_, comma) => next.all ? (comma || "") + waitWords(next.all) : "");
     if (/: \.$/.test(rest)) summary.hidden = true;
     else if (rest !== text.textContent) text.textContent = rest;
   }

@@ -76,9 +76,9 @@ export function marks(frame) {
   const waits = f.waits || [], here = f.console?.attention && !f.console.quietResult ? 1 : 0, talks = here + waits.filter(w => w.place === "chat").length;
   if (talks) out.chat = {needs: true, text: talks > 1 ? String(talks) : "", words: talks > 1 ? talks + " questions wait for you" : here ? "waits for you" : "a question waits in another conversation"};
   const places = f.places || {}, work = places.work || {}, jobs = (work.jobs || []).filter(j => j.state === "running");
-  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length, held = (work.runs || []).filter(r => r.held).length;
+  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length, held = (work.runs || []).filter(r => r.held).length, cut = (work.runs || []).filter(r => r.cut).length;
   if (asks) out.tasks = {needs: true, words: asks + (asks === 1 ? " question waits for you" : " questions wait for you")};
-  else if (ready + held) out.tasks = {needs: true, text: String(ready + held), words: [ready && ready + (ready === 1 ? " result waits" : " results wait") + " for your word", held && held + (held === 1 ? " worker" : " workers") + " met a limit"].filter(Boolean).join(", ")};
+  else if (ready + held + cut) out.tasks = {needs: true, text: String(ready + held + cut), words: [ready && ready + (ready === 1 ? " result waits" : " results wait") + " for your word", held && held + (held === 1 ? " worker" : " workers") + " met a limit", cut && cut + (cut === 1 ? " worker was" : " workers were") + " cut off"].filter(Boolean).join(", ")};
   else if (jobs.length) out.tasks = {text: String(jobs.length), words: jobs.length + (jobs.length === 1 ? " job runs" : " jobs run")};
   const reviewing = jobs.filter(j => j.kind === "review").length;
   if (reviewing) out.reviews = {text: String(reviewing), words: reviewing + (reviewing === 1 ? " review runs" : " reviews run")};

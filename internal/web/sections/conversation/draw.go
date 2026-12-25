@@ -83,6 +83,9 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"mode":  c.drawMode(t, e),
 		"can":   fields{"stop": true, "steer": c.steers(t), "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
 	}
+	if name := c.lastName(t, e, m); name != "" {
+		facts["model"].(fields)["name"] = name
+	}
 	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil, "chatBound": true}
 	c.drawTwo(t, facts, marshal)
 	if t.size > 0 {
@@ -106,6 +109,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 			if says := c.advisingOf(other.ID).Text; says != "" {
 				one["advises"] = says
 			}
+			one["unfit"] = c.unfit(other.ID) != ""
 		}
 		engines[other.ID] = one
 	}
@@ -446,6 +450,7 @@ func drawTurn(r *turn) map[string]any {
 	if r.state == "failed" || r.failure != "" {
 		t["advice"] = r.advice()
 		t["failure"] = r.failure
+		t["limited"] = r.limited || usageLimit(r.failure) // that is no fault to report
 		if r.button.Title != "" {
 			t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
 		}

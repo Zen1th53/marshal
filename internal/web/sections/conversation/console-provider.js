@@ -180,6 +180,8 @@ function createConsoleProvider(composer, board, sent) {
   // An engine that cannot be used here has its place too, with why and what helps,
   // and so has one about which nothing is known yet.
   const without = p => p !== sits() && !modelsOf(p).length;
+  // One that has no way to only read is not offered as the second.
+  const unfit = p => seat === "second" && !!engines[p]?.unfit;
   const lack = p => !modelsOf(p).length && globalThis.consoleNames?.lacking?.(workers.find(w => w.provider === p), team) || null;
   const makersKnown = () => ["claude", "codex", "agy", "antigravity", "opencode", provider, ...workers.map(w => w.provider)]
     .filter((p, i, all) => p && all.indexOf(p) === i && (p === provider || modelsOf(p).length || workers.some(w => w.provider === p)));
@@ -187,7 +189,7 @@ function createConsoleProvider(composer, board, sent) {
     if (kind !== "model") return (kind === "level" ? seen() : facts)?.[kind]?.options || [];
     const query = modelFilter.value.trim().toLowerCase();
     if (!query) return aside(maker) ? [] : modelsOf(looked());
-    return makersKnown().filter(p => !aside(p)).flatMap(modelsOf).filter(o =>
+    return makersKnown().filter(p => !aside(p) && !unfit(p)).flatMap(modelsOf).filter(o =>
       [names[o.provider || sits()], o.name, o.id, o.meaning].join(" ").toLowerCase().includes(query));
   }
 
@@ -395,7 +397,7 @@ function createConsoleProvider(composer, board, sent) {
     const c = of?.[kind], now = c?.options?.find(o => o.id === c.current);
     // A mode has the engine's name for it, or none.
     if (kind === "mode") return now?.name || "";
-    return now?.name || (kind === "model" && globalThis.consoleNames?.modelName(c?.current)) || c?.current || "";
+    return now?.name || c?.name || (kind === "model" && globalThis.consoleNames?.modelName(c?.current)) || c?.current || "";
   }
 
   // Whose model the window shows from now on.
@@ -556,7 +558,7 @@ function createConsoleProvider(composer, board, sent) {
     foot.replaceChildren(...(reason ? [make("p", "cp-hint", reason)] : [thinks, bar]));
     if (reason || !online || !owner || failed) foot.append(!online || !owner ? hint() : make("p", "cp-hint", failed || ""));
     // What holds of the second model stands here before it is chosen or swapped.
-    const says = seat === "second" ? engines[looked()]?.advises : facts?.second?.swapSays && "If you swap: " + facts.second.swapSays;
+    const says = seat === "second" ? !unfit(looked()) && engines[looked()]?.advises : facts?.second?.swapSays && "If you swap: " + facts.second.swapSays;
     if (says) foot.append(make("p", "cp-hint", says));
     if (dialog.getAttribute("data-kind") !== "models") {
       dialog.setAttribute("data-kind", "models");
@@ -629,6 +631,7 @@ function createConsoleProvider(composer, board, sent) {
 
   function choices(kind) {
     if (kind === "model" && !modelFilter.value.trim() && lack(looked())) return lackOf(lack(looked()));
+    if (kind === "model" && unfit(looked()) && !modelFilter.value.trim()) return [make("p", "", engines[looked()].advises || nameOf(looked()) + " cannot be the second model here.")];
     const reason = why(kind);
     if (reason) return [make("p", "", reason)];
     const options = optionsFor(kind);

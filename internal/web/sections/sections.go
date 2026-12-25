@@ -268,6 +268,9 @@ func (p *Pages) Begin(changed func()) {
 		p.logs.Look()
 		p.limits.Again()
 	})
+	// At a limit the figures from before it are wrong: they are read again at once.
+	p.chat.AtLimit(p.limits.Reached)
+	p.work.AtLimit(p.limits.Reached)
 	// A reply or a job spends from the limits; a sign-in brings models and limits.
 	p.work.AfterJob(p.limits.Again)
 	p.team.AfterChange(func() {
@@ -292,10 +295,15 @@ func (p *Pages) Begin(changed func()) {
 	}
 }
 
-// Close stops every reply and every job.
+// Close stops every reply and every job. A page that asks others to look again ends
+// before they are waited for: settings, team, conversation, work, then the rest.
 func (p *Pages) Close() {
 	p.end()
+	p.chat.End()
+	p.settings.Wait()
+	p.team.Wait()
 	p.chat.Close()
+	p.work.Wait()
 	for _, one := range p.places {
 		one.Wait()
 	}

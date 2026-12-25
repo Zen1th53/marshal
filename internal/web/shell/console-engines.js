@@ -20,6 +20,7 @@ export function learnModels(...lists) {
 export function modelName(id) {
   if (!id) return "";
   if (given.has(id)) return given.get(id);
+  if (/[A-Z ]/.test(id)) return id; // it is a name already
   return id.replace(/^(?:claude-|gpt-|opencode\/)/, "").replace(/-(\d+)-(\d+)(?=-|$)/, "-$1.$2")
     .split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }

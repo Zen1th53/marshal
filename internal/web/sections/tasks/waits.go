@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -44,14 +45,117 @@ func (p *Page) Finished() []Item {
 
 // waitsForWord is the one rule by which everything counts the results that wait for
 // the user: it is built, it changed something, and no other run took its place. One
-// that was stopped, failed or was declined took no place. It needs mu.
+// that was stopped or failed did not take it. One that was declined did: the user has said
+// No to the work. It needs mu.
 func (p *Page) waitsForWord(r Run) bool {
-	if r.State != RunFinished || r.Empty || p.goesOn(r) {
+	if r.State != RunFinished || r.Empty || p.goesOn(r) || p.aside(r) {
 		return false
 	}
 	return r.Next == "" || slices.ContainsFunc(p.runs, func(next Run) bool {
-		return next.ID == r.Next && (next.State == RunStopped || next.State == RunFailed || next.State == RunDeclined)
+		return next.ID == r.Next && (next.State == RunStopped || next.State == RunFailed)
 	})
+}
+
+// aside reports whether the user declined what a worker made of r last. The words of two
+// orders can be the same, so only a run that went on from r counts. It needs mu.
+func (p *Page) aside(r Run) bool {
+	var last Run
+	for _, later := range p.runs {
+		from := later.ID == r.Next || later.From == r.ID ||
+			slices.ContainsFunc(p.jobs, func(j *job) bool { return j.from == r.ID && j.run == later.ID })
+		if from && later.ID != r.ID && (last.ID == "" || later.Started.After(last.Started)) {
+			last = later
+		}
+	}
+	return r.State == RunFinished && last.State == RunDeclined
+}
+
+// lastTry is the last run that did the task of r anew, or went on with it. It needs mu.
+func (p *Page) lastTry(r Run) (last Run, there bool) {
+	for _, later := range p.runs {
+		if later.ID != r.ID && later.Started.After(r.Started) && sameTask(later.Task, r.Task) && (!there || later.Started.After(last.Started)) {
+			last, there = later, true
+		}
+	}
+	return last, there
+}
+
+func sameTask(a, b Task) bool {
+	if a.ID != "" || b.ID != "" {
+		return a.ID == b.ID
+	}
+	return a.Do == b.Do && a.Title == b.Title
+}
+
+// replaced is the run in whose row an earlier try stands, or empty: one that did not finish
+// and that somebody went on with, or that came to nothing before the same task was done
+// anew. It needs mu.
+func (p *Page) replaced(r Run) string {
+	if !p.tried(r) {
+		return ""
+	}
+	at := slices.IndexFunc(p.runs, func(next Run) bool { return next.ID == r.Next })
+	for seen := []string{r.ID}; at >= 0; {
+		next := p.runs[at]
+		if slices.Contains(seen, next.ID) {
+			return ""
+		}
+		if next.Next == "" || !p.tried(next) {
+			return next.ID
+		}
+		seen = append(seen, next.ID)
+		if at = slices.IndexFunc(p.runs, func(k Run) bool { return k.ID == next.Next }); at < 0 {
+			return next.ID
+		}
+	}
+	if r.Files > 0 || r.Added+r.Removed > 0 {
+		return ""
+	}
+	last, _ := p.lastTry(r)
+	return last.ID
+}
+
+// tried reports whether r did not finish and does not wait for the user. It needs mu.
+func (p *Page) tried(r Run) bool {
+	return (r.State == RunFailed || r.State == RunStopped) && !p.held(r) && !p.cut(r)
+}
+
+const (
+	closedWords = "Marshal was closed"
+	cutKept     = 7 * 24 * time.Hour // after that a worker that was cut off is history
+)
+
+// cut is the one rule for a worker that was cut off by the end of Marshal: the user has to
+// say how it goes on, until somebody works on it again or it is declined. It needs mu.
+func (p *Page) cut(r Run) bool {
+	if r.CutOff {
+		return !p.goesOn(r)
+	}
+	if r.State != RunStopped || !strings.HasPrefix(r.Why, closedWords) || r.Next != "" || p.goesOn(r) {
+		return false
+	}
+	ended := r.Ended
+	if ended.IsZero() {
+		ended = r.Started
+	}
+	_, again := p.lastTry(r)
+	return !again && time.Since(ended) < cutKept
+}
+
+// Cut are the runs that the end of Marshal cut off and that wait for the user's choice.
+func (p *Page) Cut() []Item { return p.items(p.cut) }
+
+// items are the runs of which it holds.
+func (p *Page) items(holds func(Run) bool) []Item {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []Item
+	for _, r := range p.runs {
+		if holds(r) {
+			out = append(out, Item{ID: r.ID, Run: r.ID, Kind: "build", Title: name(r.Task)})
+		}
+	}
+	return out
 }
 
 // goesOn reports whether a worker is being sent on with a run just now. It needs mu.
@@ -68,23 +172,12 @@ func (p *Page) held(r Run) bool {
 	if r.State != RunFailed || r.Limit == nil || r.Next != "" || p.needs.GoOn == nil && p.needs.GoOnAfter == nil || p.goesOn(r) {
 		return false
 	}
-	return !slices.ContainsFunc(p.runs, func(later Run) bool {
-		return later.Started.After(r.Started) && later.Task.ID == r.Task.ID && later.Task.Do == r.Task.Do && later.Task.Title == r.Task.Title
-	})
+	_, again := p.lastTry(r)
+	return !again
 }
 
 // Held are the runs that a limit stopped and that wait for the user's choice.
-func (p *Page) Held() []Item {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	var out []Item
-	for _, r := range p.runs {
-		if p.held(r) {
-			out = append(out, Item{ID: r.ID, Run: r.ID, Kind: "build", Title: name(r.Task)})
-		}
-	}
-	return out
-}
+func (p *Page) Held() []Item { return p.items(p.held) }
 
 // Ends are the runs and the other jobs that have come to an end by themselves.
 func (p *Page) Ends() []Item {
