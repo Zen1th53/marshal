@@ -30,10 +30,11 @@ func (s *Steps) No() {
 func (s *Steps) Said() { s.coming = 0 }
 
 // Told takes the news of one step and reports whether it ended because of a no. title is
-// empty where it is the one told before. A step that was to change files and failed counts
-// as refused also when nobody was asked: the second is in the mode in which it only reads,
-// and the engine does not tell that no apart from a failure.
-func (s *Steps) Told(step, title string, ended, failed bool) (declined bool) {
+// empty where it is the one told before, and why is the engine's reason for a failure. A
+// step that was to change files and failed for a reason counts as refused also when nobody
+// was asked: the second is in the mode in which it only reads, and the engine does not tell
+// that no apart from a failure. Without a reason it was only cut off with the reply.
+func (s *Steps) Told(step, title, why string, ended, failed bool) (declined bool) {
 	if title != "" {
 		if s.changing == nil {
 			s.changing = map[string]bool{}
@@ -54,7 +55,7 @@ func (s *Steps) Told(step, title string, ended, failed bool) (declined bool) {
 	if at >= 0 {
 		s.open = slices.Delete(s.open, at, at+1)
 	}
-	declined = failed && (s.no[step] || s.changing[step])
+	declined = failed && (s.no[step] || why != "" && s.changing[step])
 	delete(s.no, step)
 	delete(s.changing, step)
 	return declined
