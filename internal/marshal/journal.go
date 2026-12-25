@@ -148,17 +148,20 @@ func (r *root) acceptPast(ctx context.Context, run string, aside bool) (work.Del
 }
 
 // settle is acceptPast for the page, which accepts the run by itself afterwards and then
-// tells how that ended. So this only says what the page does not hear there. The work branch
-// touches no other files than those it has named.
-func (r *root) settle(ctx context.Context, run string, aside bool) string {
+// tells how that ended. So this only says what the page does not hear there. After an error
+// the page does not accept it. The work branch touches no other files than those it has named.
+func (r *root) settle(ctx context.Context, run string, aside bool) (string, error) {
 	d, said, err := r.pastOwn(ctx, run, aside)
 	if err == nil || d.Into != "" || len(r.runNamed(run).InTheWay) > 0 {
-		return said
+		return said, nil
 	}
 	if refusal := errors.Unwrap(err); refusal != nil { // what became of the changes stands before it
-		return strings.TrimSpace(strings.TrimSuffix(err.Error(), refusal.Error()))
+		said = strings.TrimSpace(strings.TrimSuffix(err.Error(), refusal.Error()))
+		r.noteOwn(said)
+		return said, nil
 	}
-	return err.Error()
+	r.noteMerge(run, d, err)
+	return "", err
 }
 
 func (r *root) pastOwn(ctx context.Context, run string, aside bool) (work.Delivery, string, error) {
@@ -168,9 +171,13 @@ func (r *root) pastOwn(ctx context.Context, run string, aside bool) (work.Delive
 	}
 	d, said, err := r.work.AcceptPast(ctx, run, own)
 	if said != "" {
-		r.noteHere("merge", "The user's own changes were taken out of the way of a merge.", said) // it names files
+		r.noteOwn(said)
 	}
 	return d, said, err
+}
+
+func (r *root) noteOwn(said string) {
+	r.noteHere("merge", "The user's own changes were taken out of the way of a merge.", said) // it names files
 }
 
 func (r *root) noteMerge(run string, d work.Delivery, err error) {

@@ -365,11 +365,33 @@ func TestOwnChangesMeetAConflict(t *testing.T) {
 	if status != "refused" || strings.Count(text, "are in a commit on your branch main now") != 1 || strings.Count(text, "Nothing was merged") != 1 || !strings.Contains(text, "both changed the same places") {
 		t.Fatalf("it says %q %q", status, text)
 	}
+	if n := w.noted("are in a commit on your branch"); n != 1 {
+		t.Errorf("the commit is noted %d times", n)
+	}
 	w.offers(false)
 	if !w.r.conflicts(w.run) {
 		t.Error("it is not shown as a conflict")
 	}
 	if got := w.file("list.txt"); got != "1\n2\n3\n4\n5\n6\nmine\n" {
+		t.Errorf("the folder has %q", got)
+	}
+}
+
+// A file that was staged and then changed again is not touched, and the page says why once.
+func TestOwnChangesInTwoVersionsStay(t *testing.T) {
+	w := beginInTheWay(t, "mine\n2\n3\n4\n5\n6\n7\n")
+	defer w.r.close()
+	w.refusedFirst()
+	w.o.run("add", "list.txt")
+	const later = "mine, later\n2\n3\n4\n5\n6\n7\n"
+	w.o.write(filepath.Join(w.o.folder, "list.txt"), later)
+	if status, text := w.press("settle", false); status != "refused" || strings.Count(text, "Nothing was merged") != 1 || !strings.Contains(text, "list.txt") {
+		t.Fatalf("it says %q %q", status, text)
+	}
+	if n := w.noted("failed: Nothing was merged"); n != 2 { // Accept and this press
+		t.Errorf("noted %d failures", n)
+	}
+	if got := w.file("list.txt"); got != later {
 		t.Errorf("the folder has %q", got)
 	}
 }

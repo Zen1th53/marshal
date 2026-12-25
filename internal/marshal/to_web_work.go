@@ -64,7 +64,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		// The files are left out: the work branch takes only those it named, which are the same.
 		Settle: func(ctx context.Context, run string, _ []string, aside bool) (string, error) {
-			return r.settle(ctx, run, aside), nil
+			return r.settle(ctx, run, aside)
 		},
 		Decline: func(ctx context.Context, run string) (web.Delivery, error) {
 			d, err := r.decline(ctx, run)
