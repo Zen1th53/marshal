@@ -1541,11 +1541,12 @@
     }
   }
 
-  // refresh reads the frame now, so the next click has a fresh token.
+  // refresh reads the frame now, so the next click has a fresh token. It gives true when
+  // one came.
   function refresh() {
     return boardFetch("/api/board", { headers: auth(), cache: "no-store", credentials: "omit" }).then(function (r) {
       if (!r.ok) return null;
-      return r.text().then(function (data) { onFrame(data, true); });
+      return r.text().then(function (data) { onFrame(data, true); return true; });
     }).catch(function () { return null; });
   }
 
@@ -1716,18 +1717,38 @@
   }
 
   // A browser has only a few connections for all pages of one address, and each page
-  // keeps one for its stream. When many are open, Marshal asks the ones that nobody sees
-  // to give theirs back; such a page connects again when it is looked at.
-  var leaveStream = null, resting = false;
+  // keeps one for its stream. When many are open, Marshal asks the others to give theirs
+  // back. A page that nobody sees then rests until it is looked at. One that is in view
+  // beside the page that is used asks for a frame each second instead, which holds a
+  // connection only for a moment. It connects again when it is used, and after a while,
+  // since the other pages can be closed by then.
+  var leaveStream = null, resting = false, asksFrames = null;
   function rest() {
-    if (!document.hidden || !leaveStream) return;
+    if (!leaveStream || !document.hidden && document.hasFocus()) return;
     resting = true;
     leaveStream();
+    if (!document.hidden) askFrames(30);
   }
   function wake() {
-    if (document.hidden || !resting) return;
+    if (!resting) return;
+    if (document.hidden) return clearTimeout(asksFrames);
+    resume();
+  }
+  function resume() {
+    if (!resting) return;
     resting = false;
+    clearTimeout(asksFrames);
     if (token) connect();
+  }
+  function askFrames(left) {
+    asksFrames = setTimeout(function () {
+      if (!left) return resume();
+      refresh().then(function (ok) {
+        if (!resting || document.hidden) return;
+        if (ok) askFrames(left - 1);
+        else resume(); // connecting says what is wrong
+      });
+    }, 1000);
   }
 
   // nothingMore resolves with false after what has arrived already was read. A timer would
@@ -1833,6 +1854,7 @@
     markAway();
     document.addEventListener("visibilitychange", markAway);
     document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", resume);
     fadeNotices();
     $("console-retry-now").onclick = retryNow;
     $("console-again").onclick = openAgain;

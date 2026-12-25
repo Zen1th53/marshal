@@ -169,7 +169,7 @@
     createDocumentFragment: () => new Element("fragment"),
     getElementById: id => page.documentElement.querySelector("#" + id),
     querySelector: s => page.documentElement.querySelector(s), querySelectorAll: s => page.documentElement.querySelectorAll(s),
-    contains: n => page.documentElement.contains(n), execCommand: () => false
+    contains: n => page.documentElement.contains(n), execCommand: () => false, hasFocus: () => true
   });
   page.documentElement.append(page.head, page.body);
   page.activeElement = page.body;
