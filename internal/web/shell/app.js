@@ -2934,7 +2934,8 @@
       else if (line.indexOf("data:") === 0) data.push(line.slice(5).replace(/^ /, ""));
     });
     if (frame && token) lastOK = new Date();
-    if (event === "board" && data.length) onFrame(data.join("\n"));
+    if (event === "rest") rest();
+    else if (event === "board" && data.length) onFrame(data.join("\n"));
     else if (event === "vitals" && data.length) onVitals(data.join("\n"));
   }
 
@@ -2953,6 +2954,32 @@
     s.memory = v.memory; s.disk = v.disk;
     frame.system = s;
     render(frame, true);
+  }
+
+  // A browser has only a few connections for all pages of one address, and each page
+  // keeps one for its stream. When many are open, Marshal asks the ones that nobody sees
+  // to give theirs back; such a page connects again when it is looked at.
+  var leaveStream = null, resting = false;
+  function rest() {
+    if (!document.hidden || !leaveStream) return;
+    resting = true;
+    leaveStream();
+  }
+  function wake() {
+    if (document.hidden || !resting) return;
+    resting = false;
+    if (token) connect();
+  }
+
+  // nothingMore resolves with false after what has arrived already was read. A timer would
+  // do so late on a page that nobody sees.
+  function nothingMore() {
+    if (typeof MessageChannel !== "function") return function () { return Promise.resolve(false); };
+    var channel = new MessageChannel(), told = null;
+    channel.port1.onmessage = function () { told(false); };
+    return function () {
+      return new Promise(function (resolve) { told = resolve; channel.port2.postMessage(0); });
+    };
   }
 
   // connect reads /api/events with fetch, since EventSource cannot send the
@@ -2980,6 +3007,12 @@
       retryTimer = setTimeout(connect, wait * 1000);
       disconnected(why);
     }
+    leaveStream = ctrl && function () {
+      ended = true;
+      leaveStream = null;
+      clearTimeout(watchdog);
+      ctrl.abort();
+    };
     var opts = { headers: auth(), cache: "no-store", credentials: "omit" };
     if (ctrl) opts.signal = ctrl.signal;
     boardFetch("/api/events", opts).then(function (r) {
@@ -2990,25 +3023,37 @@
       if (!r.ok || !r.body) { again("The Board answered " + r.status + "."); return; }
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = "";
       armWatch();
-      function pump() {
-        return reader.read().then(function (res) {
-          if (res.done) { again("The Board closed the connection."); return; }
-          armWatch();
-          buf += dec.decode(res.value, { stream: true }).replace(/\r\n?/g, "\n");
-          var i;
-          while ((i = buf.indexOf("\n\n")) >= 0) {
-            onBlock(buf.slice(0, i));
-            buf = buf.slice(i + 2);
-          }
+      // Each frame has everything in it. When a page draws more slowly than frames come,
+      // it leaves out those that a newer one has overtaken, and never falls behind.
+      var newest = null, quiet = nothingMore();
+      function draw() {
+        var block = newest;
+        newest = null;
+        if (block !== null) onBlock(block);
+      }
+      function take(res) {
+        if (res.done) { draw(); again("The Board closed the connection."); return; }
+        armWatch();
+        buf += dec.decode(res.value, { stream: true }).replace(/\r\n?/g, "\n");
+        var i;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          var block = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          if (/^event: board$/m.test(block)) newest = block;
+          else onBlock(block);
+        }
+        var next = reader.read();
+        return (newest === null ? Promise.resolve(true) : Promise.race([next.then(function () { return true; }), quiet()])).then(function (more) {
+          if (!more) draw();
           if (!token) {
             ended = true;
             clearTimeout(watchdog);
             return reader.cancel();
           }
-          return pump();
+          return next.then(take);
         });
       }
-      return pump();
+      return reader.read().then(take);
     }).catch(function () {
       again("Marshal is not answering.");
     });
@@ -3031,6 +3076,7 @@
     };
     markAway();
     document.addEventListener("visibilitychange", markAway);
+    document.addEventListener("visibilitychange", wake);
     fadeNotices();
     $("console-retry-now").onclick = retryNow;
     $("console-again").onclick = openAgain;

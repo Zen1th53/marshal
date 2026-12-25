@@ -41,13 +41,13 @@ type Server struct {
 	keeping sync.Mutex // held while the door is kept, so that the newest is kept last
 
 	mu      sync.Mutex
-	epoch   uint64               // rises with every accepted action, so that a button works once
-	token   string               // the bearer of the open pages; empty after a link was used twice
-	revoked string               // the last bearer that was taken back
-	links   map[string]time.Time // unused one-time links and their end
-	keys    []string             // hashes, one for each browser that opened a link; its key opens the page again
-	spent   map[string]string    // used links and the key of the browser that used it; empty once that is signed out
-	streams map[chan struct{}]struct{}
+	epoch   uint64                          // rises with every accepted action, so that a button works once
+	token   string                          // the bearer of the open pages; empty after a link was used twice
+	revoked string                          // the last bearer that was taken back
+	links   map[string]time.Time            // unused one-time links and their end
+	keys    []string                        // hashes, one for each browser that opened a link; its key opens the page again
+	spent   map[string]string               // used links and the key of the browser that used it; empty once that is signed out
+	streams map[chan struct{}]chan struct{} // what says that something changed, and what asks the page to rest
 }
 
 // Start listens on 127.0.0.1. Port 0 takes the one of the last time, so that an
@@ -87,7 +87,7 @@ func Start(port int, site Site) (*Server, error) {
 	s := &Server{
 		site: site, files: files, port: taken, ctx: ctx, cancel: cancel, done: make(chan struct{}),
 		actKey: actKey, token: token,
-		links: map[string]time.Time{}, keys: before.Keys, spent: map[string]string{}, streams: map[chan struct{}]struct{}{},
+		links: map[string]time.Time{}, keys: before.Keys, spent: map[string]string{}, streams: map[chan struct{}]chan struct{}{},
 	}
 	s.number, _ = strconv.Atoi(taken)
 	// No read or write timeout: the event stream is long-lived. The end of the
