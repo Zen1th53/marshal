@@ -38,9 +38,10 @@ type earlier struct {
 
 	mu     sync.Mutex
 	all    []conversation.Summary
-	mapped sync.Once     // the map was looked for
-	notes  []notice      // all that was said, in order
-	more   chan struct{} // closed when another one has come; nil while nobody waits for that
+	away   map[string]bool // the IDs of notices that the user has put away in the terminal window
+	mapped sync.Once       // the map was looked for
+	notes  []notice        // all that was said, in order
+	more   chan struct{}   // closed when another one has come; nil while nobody waits for that
 }
 
 // notice is something that Marshal says beside the replies. One with an ID takes the place of
@@ -50,6 +51,7 @@ type notice struct {
 	lines    []string // a list under the text
 	leads    leads    // where its button leads
 	branch   string   // the only one that toBranches is about, or empty
+	away     bool     // without a text: the user has put it away in the terminal, so only the page takes it back
 }
 
 type leads int
@@ -90,6 +92,7 @@ func (r *root) readEarlier() {
 	r.takeEarlierSettings() // the last thing, because it can ask an engine
 	close(r.before.over)
 	for runs := range changes {
+		r.work.OlderOpen(runs) // before lookAgain, which asks for the branches
 		if runs {
 			r.before.say(isOpenInOlder)
 			for _, o := range r.before.offered { // its work is not to be taken in half done
@@ -299,10 +302,40 @@ func (r *root) earlierMap() {
 // tell adds a sentence for the windows, the open ones too.
 func (e *earlier) tell(sentence string) { e.say(notice{text: sentence}) }
 
-// say is tell for a notice.
+// say is tell for a notice. One that the user has put away stays away until it is taken back.
 func (e *earlier) say(n notice) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if n.text == "" {
+		delete(e.away, n.id)
+	} else if n.id != "" && e.away[n.id] {
+		return
+	}
+	e.add(n)
+}
+
+// putAway is the click on a notice in the terminal window. One that was taken back meanwhile
+// is over, and the next one with its ID is new.
+func (e *earlier) putAway(id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, n := range slices.Backward(e.notes) {
+		if n.id != id {
+			continue
+		}
+		if n.text != "" {
+			if e.away == nil {
+				e.away = map[string]bool{}
+			}
+			e.away[id] = true
+			e.add(notice{id: id, away: true})
+		}
+		return
+	}
+}
+
+// add needs mu.
+func (e *earlier) add(n notice) {
 	e.notes = append(e.notes, n)
 	if e.more != nil {
 		close(e.more)

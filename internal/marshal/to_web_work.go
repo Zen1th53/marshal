@@ -57,7 +57,14 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		Accept: func(ctx context.Context, run string) (web.Delivery, error) {
 			d, err := r.accept(ctx, run)
+			if files := r.runNamed(run).InTheWay; err != nil && d.Into == "" && len(files) > 0 {
+				err = &web.WorkInTheWay{Files: files, Text: err.Error()}
+			}
 			return web.Delivery(d), err
+		},
+		// The files are left out: the work branch takes only those it named, which are the same.
+		Settle: func(ctx context.Context, run string, _ []string, aside bool) (string, error) {
+			return r.settle(ctx, run, aside), nil
 		},
 		Decline: func(ctx context.Context, run string) (web.Delivery, error) {
 			d, err := r.decline(ctx, run)

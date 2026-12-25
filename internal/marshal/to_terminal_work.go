@@ -60,6 +60,10 @@ func (r *root) workOfTerminal() terminal.Work {
 			d, err := r.accept(ctx, run)
 			return terminal.Delivery(d), err
 		},
+		AcceptPast: func(ctx context.Context, run string, aside bool) (terminal.Delivery, string, error) {
+			d, said, err := r.acceptPast(ctx, run, aside)
+			return terminal.Delivery(d), said, err
+		},
 		Decline: func(ctx context.Context, run string) (terminal.Delivery, error) {
 			d, err := r.decline(ctx, run)
 			return terminal.Delivery(d), err
@@ -219,6 +223,7 @@ func toTerminalRun(k work.Run) terminal.Run {
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
 		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, From: k.From, Settled: k.Limit != nil && k.Wants == "", CutOff: k.Wants == work.WantsCut, Warning: k.Waits,
 		Mode: terminal.Permission{ID: k.Mode.ID, Name: k.Mode.Name}, ReviewWhy: k.ReviewWhy,
+		InTheWay: k.InTheWay, Asks: k.Asks,
 	}
 	out.Dropped = convert(k.Dropped, func(d work.Dropped) terminal.Dropped { return terminal.Dropped(d) })
 	out.Check, out.Review, out.Limit = toTerminalCheckRun(k.Check), toTerminalReview(k.Review), toTerminalLimit(k.Limit)

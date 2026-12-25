@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -120,24 +121,64 @@ func named(title string) string {
 	return " of “" + title + "”"
 }
 
-func (r *root) titleOf(run string) string {
+func (r *root) titleOf(run string) string { return r.runNamed(run).Task.Title }
+
+// runNamed is the run with that ID, an empty one when it is not there.
+func (r *root) runNamed(id string) work.Run {
 	all, _ := r.work.Runs()
 	for _, k := range all {
-		if k.ID == run {
-			return k.Task.Title
+		if k.ID == id {
+			return k
 		}
 	}
-	return ""
+	return work.Run{}
 }
 
 func (r *root) accept(ctx context.Context, run string) (work.Delivery, error) {
 	d, err := r.work.Accept(ctx, run)
+	r.noteMerge(run, d, err)
+	return d, err
+}
+
+// acceptPast merges a run after the user's own changes were taken out of its way.
+func (r *root) acceptPast(ctx context.Context, run string, aside bool) (work.Delivery, string, error) {
+	d, said, err := r.pastOwn(ctx, run, aside)
+	r.noteMerge(run, d, err)
+	return d, said, err
+}
+
+// settle is acceptPast for the page, which accepts the run by itself afterwards and then
+// tells how that ended. So this only says what the page does not hear there. The work branch
+// touches no other files than those it has named.
+func (r *root) settle(ctx context.Context, run string, aside bool) string {
+	d, said, err := r.pastOwn(ctx, run, aside)
+	if err == nil || d.Into != "" || len(r.runNamed(run).InTheWay) > 0 {
+		return said
+	}
+	if refusal := errors.Unwrap(err); refusal != nil { // what became of the changes stands before it
+		return strings.TrimSpace(strings.TrimSuffix(err.Error(), refusal.Error()))
+	}
+	return err.Error()
+}
+
+func (r *root) pastOwn(ctx context.Context, run string, aside bool) (work.Delivery, string, error) {
+	own := work.OwnCommit
+	if aside {
+		own = work.OwnAside
+	}
+	d, said, err := r.work.AcceptPast(ctx, run, own)
+	if said != "" {
+		r.noteHere("merge", "The user's own changes were taken out of the way of a merge.", said) // it names files
+	}
+	return d, said, err
+}
+
+func (r *root) noteMerge(run string, d work.Delivery, err error) {
 	if d.Into != "" { // also with an error: then only the list of runs is behind
 		r.noteHere("merge", "The work of a build was merged.", "The work"+named(r.titleOf(run))+" was merged into "+d.Into+".")
 	} else if err != nil {
 		r.noteHere("merge", "Merge failed.", "Merge"+named(r.titleOf(run))+" failed: "+err.Error()) // it names files
 	}
-	return d, err
 }
 
 func (r *root) decline(ctx context.Context, run string) (work.Delivery, error) {

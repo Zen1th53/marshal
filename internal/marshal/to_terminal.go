@@ -128,10 +128,11 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			})
 		},
 		Says: func(ctx context.Context) <-chan terminal.Said {
-			return relayUntil(ctx, r.told(ctx), func(n notice) terminal.Said { // a memory that waits has a card of its own there
-				return terminal.Said{ID: n.id, Text: n.text, More: strings.Join(n.lines, "\n"), Opens: toTerminalPlace[n.leads], Which: n.branch, Gone: n.text == ""}
+			return some(ctx, r.told(ctx), func(n notice) (terminal.Said, bool) { // a memory that waits has a card of its own there
+				return terminal.Said{ID: n.id, Text: n.text, More: strings.Join(n.lines, "\n"), Opens: toTerminalPlace[n.leads], Which: n.branch, Gone: n.text == ""}, !n.away
 			})
 		},
+		PutAway:      func(_ context.Context, id string) { r.before.putAway(id) },
 		Limits:       func(ctx context.Context) string { return limitWords(r.engines.Limits(ctx)) },
 		LimitList:    r.limitsOfTerminal,
 		EngineStates: r.engineStates,

@@ -24,6 +24,7 @@ func (r *root) needsOfConversation() conversation.Needs {
 			return conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort}
 		},
 		StartMode:      r.startMode,
+		UsualEffort:    r.usualEffort,
 		Titles:         r.titlesOf,
 		KnownFor:       r.known,
 		KnownForSecond: r.knownForSecond,
@@ -52,6 +53,20 @@ func (r *root) titlesOf(engine, model string) (engineTitle, modelTitle string) {
 		}
 	}
 	return engineTitle, modelTitle
+}
+
+// usualEffort is the effort that the windows show for a model when none was chosen, "" when
+// it is not known. It says the same as asChosen, starts nothing and waits for no engine.
+func (r *root) usualEffort(engine, model string) string {
+	if start := r.start(); start.Engine == engine && start.Model == model && start.Effort != "" {
+		return start.Effort
+	}
+	for _, m := range r.engines.Known(engine, r.accounts()[engine]).List {
+		if m.ID == model {
+			return m.UsualEffort
+		}
+	}
+	return ""
 }
 
 func (r *root) engineOfConversation() conversation.Engine {
