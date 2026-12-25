@@ -1,6 +1,7 @@
 package work
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -21,6 +22,9 @@ type Earlier struct {
 	Mode string       // the mode it saved
 	Held bool         // it still has this folder open
 	Auto []EarlierRun // its Auto runs that did not end
+	// Finished is what it says was finished there and waited for a merge. It may be nil:
+	// what is not merged is found by git, and this only says more of it.
+	Finished []EarlierFinished
 	// Tasks are those that were planned there and that nobody has built, in their
 	// order. It may be nil.
 	Tasks []EarlierTask
@@ -31,6 +35,9 @@ type EarlierRun struct {
 	ID       string
 	Branches []string
 }
+
+// EarlierFinished is finished work. Its branch may be gone or be merged since.
+type EarlierFinished struct{ Title, Branch string }
 
 // EarlierTask is one task of an older Marshal.
 type EarlierTask struct {
@@ -44,6 +51,7 @@ type EarlierTask struct {
 type EarlierWork struct {
 	Branch string // for LookAtEarlier
 	Title  string
+	Done   bool // the older Marshal says that it is finished
 	Auto   bool // it is of an Auto run that did not end, and Notes tell of it
 }
 
@@ -100,7 +108,7 @@ func (h *Head) FromEarlier(savedMode string, unfinishedAuto []string) (mode stri
 // over or offered: that comes at the first start after it has ended. Nothing of the older
 // Marshal is changed. It runs git and may take a moment.
 func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
-	work, branches := h.earlierWork(ctx, e.Auto)
+	work, branches := h.earlierWork(ctx, e.Auto, e.Finished)
 
 	added := false
 	defer func() {
@@ -141,6 +149,7 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 	a.Mode, a.Notes = auto.Settle(mode, e.Held, runs)
 
 	var titles []string
+	allDone := true
 	for _, one := range work {
 		if !e.Held && slices.Contains(before.Work, one.Branch) {
 			continue
@@ -149,10 +158,14 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 		now.Work = append(now.Work, one.Branch)
 		if !one.Auto {
 			titles = append(titles, "“"+oneLine(one.Title, 80)+"”")
+			allDone = allDone && one.Done
 		}
 	}
 	if len(titles) > 0 {
 		a.WorkText = "Work of the older Marshal is not merged into your branch yet: " + someOf(titles) + "."
+		if allDone {
+			a.WorkText = "Finished work of the older Marshal waits to be merged into your branch: " + someOf(titles) + "."
+		}
 	}
 	if e.Held {
 		if a.WorkText != "" {
@@ -193,7 +206,7 @@ func someOf(names []string) string {
 // newest first, and for each of these runs the branches that have all of its work. A
 // branch whose work is in another one of them is left out. Where git tells nothing, a run
 // keeps the branches that it came with.
-func (h *Head) earlierWork(ctx context.Context, runs []EarlierRun) (work []EarlierWork, branches [][]string) {
+func (h *Head) earlierWork(ctx context.Context, runs []EarlierRun, finished []EarlierFinished) (work []EarlierWork, branches [][]string) {
 	for _, run := range runs {
 		branches = append(branches, run.Branches)
 	}
@@ -205,7 +218,8 @@ func (h *Head) earlierWork(ctx context.Context, runs []EarlierRun) (work []Earli
 		return nil, branches
 	}
 	named := func(name string) bool {
-		return slices.ContainsFunc(runs, func(r EarlierRun) bool { return slices.Contains(r.Branches, name) })
+		return slices.ContainsFunc(runs, func(r EarlierRun) bool { return slices.Contains(r.Branches, name) }) ||
+			slices.ContainsFunc(finished, func(f EarlierFinished) bool { return f.Branch == name })
 	}
 	list, err := bring.List(ctx, git.Run, place.Top, place.Branch, func(name string) bool { return older.Run(name) == "" && !named(name) })
 	if err != nil {
@@ -240,11 +254,11 @@ func (h *Head) earlierWork(ctx context.Context, runs []EarlierRun) (work []Earli
 	for _, b := range list {
 		taken := slices.ContainsFunc(here, func(r Run) bool { return r.Branch == b.Name })
 		if slices.Contains(whole, b.Name) && !taken {
-			title := b.Title
-			if title == "" {
-				title = b.Name
+			one := EarlierWork{Branch: b.Name, Title: cmp.Or(b.Title, b.Name), Auto: ofAuto[b.Name]}
+			if at := slices.IndexFunc(finished, func(f EarlierFinished) bool { return f.Branch == b.Name }); at >= 0 {
+				one.Title, one.Done = cmp.Or(finished[at].Title, one.Title), true
 			}
-			work = append(work, EarlierWork{Branch: b.Name, Title: title, Auto: ofAuto[b.Name]})
+			work = append(work, one)
 		}
 	}
 	return work, branches

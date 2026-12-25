@@ -96,6 +96,14 @@ func TestOlderWorkWaits(t *testing.T) {
 	if len(a.Notes) != 0 || len(a.Work) != 1 || a.Work[0] != (EarlierWork{Branch: "marshal/RUN-2/hours", Title: "hours: Make hours.txt"}) || !strings.Contains(a.WorkText, "“hours: Make hours.txt”") {
 		t.Fatalf("%+v", a)
 	}
+	told := New()
+	needs := b.needs
+	needs.Store = memory()
+	told.Connect(needs)
+	a = told.TakeEarlier(ctx, Earlier{Finished: []EarlierFinished{{"Merged", "marshal/RUN-1/merged"}, {"Hours", "marshal/RUN-2/hours"}, {"Gone", "marshal/RUN-3/gone"}}})
+	if len(a.Work) != 1 || a.Work[0].Title != "Hours" || !a.Work[0].Done || !strings.HasPrefix(a.WorkText, "Finished work") || strings.Contains(a.WorkText, "Gone") {
+		t.Errorf("%+v", a)
+	}
 	one, err := b.LookAtEarlier(ctx, a.Work[0].Branch)
 	again, err2 := b.next().LookAtEarlier(ctx, a.Work[0].Branch)
 	if err != nil || err2 != nil || one.ID != again.ID || one.State != RunFinished || one.Added != 1 {
