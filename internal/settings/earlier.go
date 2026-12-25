@@ -3,23 +3,41 @@ package settings
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/settings/choices"
 )
 
 // The names of the records that say that the settings of an earlier Marshal were
 // looked at. The user and each project have their own. Those of Earlier.More are
-// marked apart, because they were not always looked at.
+// marked apart, because they were not always looked at, and so are the models for
+// workers, because an engine must answer for them.
 const (
-	taken     = "taken-from-earlier"
-	takenMore = "taken-from-earlier-more"
+	taken        = "taken-from-earlier"
+	takenMore    = "taken-from-earlier-more"
+	takenWorkers = "taken-from-earlier-workers"
 )
 
 // Taken is what became of the settings of an earlier Marshal.
 type Taken struct {
 	Names []string // the titles of the settings that were taken over
 	Left  []string // a sentence for the user about each choice that could not be
+
+	values []string // what was taken, each with its value in words
+	hints  []string // sentences about what was taken but means more here
+}
+
+// Sentences are all that the user is to be told, once: first what was taken over, in
+// one sentence with the values, then what could not be. There are none when there was
+// nothing. Left is among them.
+func (t Taken) Sentences() []string {
+	var all []string
+	if len(t.values) > 0 {
+		all = append(all, "Taken over from the earlier Marshal: "+strings.Join(t.values, "; ")+". You can change it in Settings.")
+	}
+	return append(append(all, t.hints...), t.Left...)
 }
 
 // TakeEarlier takes over what the user had chosen in an earlier Marshal, once, and
@@ -43,9 +61,18 @@ func (h *Head) TakeOver(ctx context.Context, e Earlier) (Taken, error) {
 	if e.More != nil {
 		t.part(false, takenMore, func() error { return t.moreOfUser(*e.More) })
 	}
-	t.part(true, taken, func() error { return t.start(e.Start) })
+	whole := func(look func() error) func() error {
+		return func() error {
+			if err := look(); err != nil || e.More == nil || !e.More.Unread {
+				return err
+			}
+			return &choices.Problem{Sentence: "Some settings of the earlier Marshal could not be read, so they are looked at again at the next start."}
+		}
+	}
+	t.part(true, taken, whole(func() error { return t.start(e.Start) }))
 	if e.More != nil {
-		t.part(true, takenMore, func() error { return t.moreOfProject(*e.More) })
+		t.part(true, takenMore, whole(func() error { return t.moreOfProject(*e.More, e.Start.Engine) }))
+		t.part(true, takenWorkers, whole(func() error { return t.workers(*e.More) }))
 	}
 	return t.done, t.problem
 }
@@ -115,8 +142,9 @@ func (t *taking) mark(inProject bool, mark string) error {
 	return nil
 }
 
-// take saves one value, nil when there is none, and reports whether it was taken.
-func (t *taking) take(inProject bool, id string, data []byte) (bool, error) {
+// take saves one value, nil when there is none, and reports whether it was taken. was
+// is what was chosen then, in words, when the value is not quite that.
+func (t *taking) take(inProject bool, id string, data []byte, was string) (bool, error) {
 	if data == nil {
 		return false, nil
 	}
@@ -131,8 +159,27 @@ func (t *taking) take(inProject bool, id string, data []byte) (bool, error) {
 	is = is && err == nil
 	if is {
 		t.done.Names = append(t.done.Names, choices.Title(id))
+		words := t.box.Say(id, data)
+		if id == choices.Workers {
+			words = choices.WordsOfWorkers(data)
+		}
+		if was != "" {
+			words += ", in place of " + was
+		}
+		t.done.values = append(t.done.values, choices.Title(id)+" ("+words+")")
 	}
 	return is, err
+}
+
+// fresh reports whether nothing was ever chosen here, so that nobody is told of an old
+// choice that would not count anyway.
+func (t *taking) fresh(inProject bool, id string) (bool, error) {
+	t.h.mu.Lock()
+	defer t.h.mu.Unlock()
+	if t.h.box != t.box {
+		return false, otherProject
+	}
+	return t.box.Fresh(inProject, id)
 }
 
 func (t *taking) choose(inProject bool, all ...choice) error {
@@ -144,7 +191,7 @@ func (t *taking) choose(inProject bool, all ...choice) error {
 		if err != nil {
 			continue // a choice that is gone
 		}
-		if _, err := t.take(inProject, c.id, data); err != nil {
+		if _, err := t.take(inProject, c.id, data, ""); err != nil {
 			return err
 		}
 	}
@@ -155,82 +202,148 @@ func (t *taking) start(s Start) error {
 	if s.Engine == "" {
 		return nil
 	}
+	if fresh, err := t.fresh(true, choices.Start); !fresh {
+		return err
+	}
 	data, err := t.asked.Closest(t.ctx, s.Engine, s.Model, s.Effort)
 	if err != nil {
 		return err
 	}
 	if data == nil {
-		t.left = append(t.left, "The engine that conversations started with in the earlier Marshal is not here now, so it was not taken over.")
+		t.leave("The engine that conversations started with in the earlier Marshal is not here now, so it was not taken over.")
 		return nil
 	}
-	is, err := t.take(true, choices.Start, data)
+	is, err := t.take(true, choices.Start, data, "")
 	b := choices.ReadStart(data)
-	if lost := choices.Lost(b, s.Model, s.Effort); is && lost != "" {
-		t.left = append(t.left, fmt.Sprintf("The %s that conversations started with in the earlier Marshal is not offered by %s now, so the usual one is used.", lost, b.EngineName))
+	if lost := choices.Lost(b, s.Model, s.Effort); is && lost != "" && s.Model == "" {
+		t.leave(choices.EffortAlone(s.Effort, "for conversations with "+b.EngineName))
+	} else if is && lost != "" {
+		t.leave(fmt.Sprintf("The %s that conversations started with in the earlier Marshal is not offered by %s now, so the usual one is used.", lost, b.EngineName))
 	}
 	return err
 }
 
 func (t *taking) moreOfUser(m EarlierMore) error {
-	err := t.choose(false, choice{choices.Updates, m.Updates}, choice{choices.Movement, m.Movement})
-	if err != nil || len(m.Accounts) == 0 {
+	if err := t.choose(false, choice{choices.Updates, m.Updates}, choice{choices.Movement, m.Movement}); err != nil {
+		return err
+	}
+	t.gone(m.GoneOfUser)
+	fresh, err := t.fresh(false, choices.Accounts)
+	if !fresh || len(m.Accounts) == 0 {
 		return err
 	}
 	data, left, err := t.asked.EarlierAccounts(t.ctx, m.Accounts)
-	t.left = append(t.left, left...)
+	t.leave(left...)
 	if err == nil {
-		_, err = t.take(false, choices.Accounts, data)
+		_, err = t.take(false, choices.Accounts, data, "")
 	}
 	return err
 }
 
-// moreOfProject takes first what needs no engine.
-func (t *taking) moreOfProject(m EarlierMore) error {
+// leave adds sentences about what is not taken.
+func (t *taking) leave(sentences ...string) { t.left = append(t.left, sentences...) }
+
+// gone tells of choices that have no counterpart here.
+func (t *taking) gone(names []string) {
+	if len(names) > 0 {
+		t.leave("These choices from the earlier Marshal have no counterpart here, so they were not taken over: " + strings.Join(names, "; ") + ".")
+	}
+}
+
+// moreOfProject takes first what needs no engine. start is the engine that
+// conversations started with then.
+func (t *taking) moreOfProject(m EarlierMore, start string) error {
 	if err := t.choose(true, choice{choices.Memory, m.Memory}, choice{choices.Notices, m.Notices}); err != nil {
 		return err
+	}
+	silence := 0
+	if m.WorkerSilence.Chosen {
+		silence = m.WorkerSilence.Most
 	}
 	for _, x := range []struct {
 		id string
 		n  int
-	}{{choices.WorkersAtOnce, m.WorkersAtOnce}, {choices.WorkerMinutes, m.WorkerMinutes}} {
-		if _, err := t.take(true, x.id, choices.Number(x.id, x.n)); err != nil {
+	}{{choices.WorkersAtOnce, m.WorkersAtOnce}, {choices.WorkerMinutes, m.WorkerMinutes}, {choices.WorkerSilence, silence}} {
+		data, was := choices.Number(x.id, x.n)
+		if x.id == choices.WorkerSilence && m.WorkerSilence == (Limit{Chosen: true}) {
+			data = choices.Never()
+		}
+		if _, err := t.take(true, x.id, data, was); err != nil {
 			return err
 		}
 	}
+	t.gone(m.Gone)
 	if m.TestCommand {
-		t.left = append(t.left, "The earlier Marshal kept only the beginning of the test command, so it was not taken over. Choose the whole one in Settings.")
-	}
-	if len(m.WorkersOff) > 0 && t.asked.Engines != nil {
-		engines, err := t.asked.Engines(t.ctx)
+		fresh, err := t.fresh(true, choices.TestCommand)
 		if err != nil {
-			return &choices.Problem{Sentence: "The engines could not be listed just now.", Cause: err}
+			return err
 		}
-		for _, e := range engines {
-			if slices.Contains(m.WorkersOff, e.ID) {
-				t.left = append(t.left, e.Name+" was switched off for workers in the earlier Marshal. Here an engine is switched off for conversations too, so it stayed on. You can switch it off in Settings.")
-			}
+		if fresh {
+			t.leave("The earlier Marshal kept only the beginning of the test command, so it was not taken over. Choose the whole one in Settings.")
 		}
+	}
+	if err := t.enginesOff(m, start); err != nil {
+		return err
 	}
 	if len(m.WorkersOfEngine) > 0 {
-		data, err := t.asked.EarlierLimits(t.ctx, m.WorkersOfEngine)
+		data, was, err := t.asked.EarlierLimits(t.ctx, m.WorkersOfEngine)
 		if err != nil {
 			return err
 		}
-		if _, err := t.take(true, choices.WorkersOfEngine, data); err != nil {
+		if _, err := t.take(true, choices.WorkersOfEngine, data, was); err != nil {
 			return err
 		}
+	}
+	of := slices.Clone(m.WorkersOff)
+	for engine, n := range m.WorkersOfEngine {
+		if n > 0 {
+			of = append(of, engine)
+		}
+	}
+	of = slices.AppendSeq(of, maps.Keys(m.Workers))
+	if len(of) == 0 {
+		return nil
+	}
+	left, err := t.asked.EarlierUnknown(t.ctx, of)
+	t.leave(left...)
+	return err
+}
+
+// enginesOff switches off here what was off for workers, but nothing that
+// conversations started with, then or now.
+func (t *taking) enginesOff(m EarlierMore, start string) error {
+	fresh, err := t.fresh(true, choices.Engines)
+	if !fresh || len(m.WorkersOff) == 0 {
+		return err
+	}
+	t.h.mu.Lock()
+	now, _, _ := t.box.Value(choices.Start)
+	t.h.mu.Unlock()
+	data, names, left, err := t.asked.EarlierOff(t.ctx, m.WorkersOff, []string{m.Leads, start, choices.ReadStart(now).Engine})
+	if err != nil {
+		return err
+	}
+	t.leave(left...)
+	is, err := t.take(true, choices.Engines, data, "")
+	if is {
+		t.done.hints = append(t.done.hints, "Off only for workers in the earlier Marshal: "+strings.Join(names, ", ")+". Here that counts for conversations too; you can switch it on again in Settings.")
+	}
+	return err
+}
+
+func (t *taking) workers(m EarlierMore) error {
+	fresh, err := t.fresh(true, choices.Workers)
+	if !fresh || len(m.Workers) == 0 {
+		return err
 	}
 	chosen := map[string]choices.Beginning{}
 	for engine, s := range m.Workers {
 		chosen[engine] = choices.Beginning{Model: s.Model, Effort: s.Effort}
 	}
-	if len(chosen) == 0 {
-		return nil
-	}
 	data, left, err := t.asked.EarlierWorkers(t.ctx, chosen)
-	t.left = append(t.left, left...)
+	t.leave(left...)
 	if err == nil {
-		_, err = t.take(true, choices.Workers, data)
+		_, err = t.take(true, choices.Workers, data, "")
 	}
 	return err
 }
