@@ -21,7 +21,7 @@ export function standing(frame, provider, now) {
   const row = (q.rows || []).filter(r => !r.otherModel && known(r.percentLeft)).sort((a, b) => Number(!!b.drives) - Number(!!a.drives) || a.percentLeft - b.percentLeft)[0];
   const left = row && !(Date.parse(row.resetsAt) <= now) && !q.stale && !q.err ? Math.round(row.percentLeft) : null;
   const back = Date.parse(q.room?.returnsAt || row?.resetsAt);
-  if (q.room?.state === "limited" || q.state === "out" || left === 0) return {id: "out", text: "At its limit" + (back > now ? ", back in " + span((back - now) / 1000) : ""), left: 0};
+  if (q.room?.state === "limited" || left === 0) return {id: "out", text: "At its limit" + (back > now ? ", back in " + span((back - now) / 1000) : ""), left: 0};
   return {id: left !== null && left < 20 ? "low" : "ready", text: left !== null && left < 20 ? "Runs low" : "Ready", left};
 }
 
@@ -73,26 +73,24 @@ export function mountConsoleView(slot, board) {
       return li;
     }, (li, l) => {
       const what = li.children[1];
-      li.dataset.state = l.stale ? "quiet" : l.reviewing ? "review" : "build";
+      li.dataset.state = l.reviewing ? "review" : "build";
       const name = plain(l.task || ""), key = l.reviewing + name;
       if (what.dataset.key !== key) {
         what.dataset.key = key;
         what.replaceChildren(document.createTextNode(l.reviewing ? "Reviews " : "Builds "),
           press(name, () => board.show("tasks", l.run || ""), "pl-word", {"aria-label": "Open the task " + name}));
       }
-      say(li.lastChild, [modelName(l.model), levelName(l.effort), span(l.elapsedSec), l.stale ? "no sign for " + span(l.lastSignalSec) : ""].filter(Boolean).join(" · "));
+      say(li.lastChild, [modelName(l.model), levelName(l.effort), span(l.elapsedSec)].filter(Boolean).join(" · "));
     });
   }
 
   function paintMarshal(box, m) {
-    const c = frame.chat || {}, bound = m.chatBound || c.bound;
     look(box, m.provider, m.model, m.effort, m.inUse ? "working" : "idle");
     say(box.querySelector("h3"), engineName(m.provider));
-    say(box.querySelector(".tv-model"), [modelName(m.model) || "its own default model", m.modelDefault && m.model ? "its default" : "", levelName(m.effort)].filter(Boolean).join(" · "));
-    box.dataset.state = bound ? "ready" : "low";
-    say(box.querySelector(".tv-state"), bound ? "Connected" : "Not connected");
-    meter(box, known(m.contextPct) ? m.contextPct : null, m.contextPct + "% of its memory for this talk is used", m.contextPct >= 85 ? "bad" : m.contextPct >= 65 ? "warn" : "");
-    say(box.querySelector(".tv-note"), [m.doing && capital(plain(m.doing)) + ".", m.inputKnown && !m.inputClear ? "Its own message box holds words you have not sent; what you send here waits for them." : "", bound ? "" : "It connects with your next message."].filter(Boolean).join(" "));
+    say(box.querySelector(".tv-model"), [modelName(m.model) || "its own default model", levelName(m.effort)].filter(Boolean).join(" · "));
+    box.dataset.state = "ready";
+    say(box.querySelector(".tv-state"), "Connected");
+    meter(box, null);
     const acts = box.querySelector(".tv-acts");
     if (!acts.firstChild) acts.append(press("Talk to it", () => board.show("chat")));
   }
@@ -109,7 +107,7 @@ export function mountConsoleView(slot, board) {
   }
   function paintEngine(box, w) {
     const st = standing(frame, w.provider, now), lanes = (frame.lanes?.items || []).filter(l => l.provider === w.provider), mine = (frame.limits || []).filter(q => q.provider === w.provider);
-    const q = mine.find(x => x.dispatch) || mine[0], model = q?.model || lanes[0]?.model || "";
+    const q = mine.find(x => x.dispatch) || mine[0], model = lanes[0]?.model || "";
     look(box, w.provider, model, "", lanes.length ? "working" : "idle");
     say(box.querySelector("h3"), engineName(w.provider));
     say(box.querySelector(".tv-model"), modelName(model) || "");

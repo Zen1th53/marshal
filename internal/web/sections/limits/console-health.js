@@ -82,17 +82,17 @@ function staleAccount(quota, now) {
 // reset has passed waits for a new reading and never counts as room.
 function reading(row, quota, now) {
   const reset = Date.parse(row.resetsAt);
-  const left = row.exactLeft ?? row.percentLeft;
-  const observed = Date.parse(row.observedAt || quota.asOf);
+  const left = row.percentLeft;
+  const observed = Date.parse(quota.asOf);
   const passed = reset <= now;
-  const family = label(row.family), title = windowName(label(row.label) || label(row.window)) || "Limit";
+  const family = label(row.family), title = windowName(label(row.label)) || "Limit";
   const stale = staleAccount(quota, now) || passed;
   return {
     name: family && !title.includes(family) ? title + " · " + family : title,
     left: percent(left) && !passed ? left : null, stale, passed, reset: Number.isFinite(reset) && !passed ? reset : 0,
-    notStarted: !!row.notStarted && !passed, drives: !!row.drives, otherModel: !!row.otherModel,
-    comparable: !stale && !row.otherModel && !row.notStarted && percent(left),
-    source: join(windowName(label(row.label) || label(row.window)), label(row.source) || label(quota.from) || "source unknown",
+    drives: !!row.drives, otherModel: !!row.otherModel,
+    comparable: !stale && !row.otherModel && percent(left),
+    source: join(windowName(label(row.label)), label(row.source) || label(quota.from) || "source unknown",
       Number.isFinite(observed) && "read " + clock(observed, now), row.otherModel && "for another model than its workers use")
   };
 }
@@ -111,17 +111,14 @@ function account(quota, many, now) {
   // A later exhausted window can still be limiting after an earlier reset.
   const returning = room?.state === "limited" && back > now;
   const expired = back <= now || (!returning && rows.some(row => row.passed && !row.otherModel));
-  const state = label(quota.state);
   const why = label(quota.err).replace(/[.\s]+$/, ""), short = why && why.length <= 60;
   let kind = "unknown", says = "No reading yet";
-  if (state === "not installed") [kind, says] = ["absent", "Not installed"];
-  else if (state === "not signed in") [kind, says] = ["signin", "Not signed in"];
-  else if (stale && rows.length) says = join("Old reading", age(Date.parse(quota.readAt), now), quota.err && "the last one failed");
+  if (stale && rows.length) says = join("Old reading", age(Date.parse(quota.readAt), now), quota.err && "the last one failed");
   // What Marshal knows of the reason is said in its own words.
   else if (quota.err) says = short ? why : "No figures now";
   else if (expired) says = "Reset, waits for a new reading";
-  else if (room?.state === "limited" || (!room && state === "out")) [kind, says] = ["out", "At its limit"];
-  else if (room?.state === "room" || (!room && state === "usable")) [kind, says] = ["room", "Has room"];
+  else if (room?.state === "limited") [kind, says] = ["out", "At its limit"];
+  else if (room?.state === "room") [kind, says] = ["room", "Has room"];
 
   // The Board marks the driving window. Never predict consumption from a reset date.
   const comparable = rows.filter(row => row.comparable), driving = comparable.filter(row => row.drives);
@@ -129,16 +126,12 @@ function account(quota, many, now) {
   if (kind === "room" && least && comparable.length > 1 && least.left < 100 &&
       !comparable.some(row => row !== least && row.left === least.left)) least.first = true;
   if (kind === "room" && comparable.some(row => row.left < low && (row === least || !least))) [kind, says] = ["low", "Runs low"];
-  const count = quota.resetCredits;
   return {
     kind, says, back: kind === "out" && returning ? back : 0, rows, least,
     who: join(label(quota.plan) && label(quota.plan) + " plan", name || email, name && name !== email && email, folder),
-    does: join(quota.dispatch && many && "workers run here", quota.dispatch && label(quota.model) && modelName(label(quota.model))),
-    next: many && returning && !!room.resetsNext && !stale,
+    does: quota.dispatch && many ? "workers run here" : "",
     why: why && !short ? why + "." : "", silent: !rows.length && !why,
-    untold: quota.untold?.length ? "Not told this time: " + quota.untold.map(windowName).map(w => w.toLowerCase()).join(", ") + "." : "",
-    credits: quota.provider === "codex" && !stale && known(count) && count > 0 ?
-      (count === 1 ? "1 limit reset can still be used." : count + " limit resets can still be used.") : ""
+    untold: quota.untold?.length ? "Not told this time: " + quota.untold.map(windowName).map(w => w.toLowerCase()).join(", ") + "." : ""
   };
 }
 
@@ -150,7 +143,7 @@ function providerData(frame, provider, now) {
   const at = Date.parse(facts.verifiedAt);
   // An engine with a reading is here, whatever the last look for its program said.
   const told = accounts.some(a => a.rows.length);
-  const missing = accounts.length > 0 && accounts.every(a => a.kind === "absent") || worker?.installed === false && !told;
+  const missing = worker?.installed === false && !told;
   const signedOut = !missing && worker?.signedIn === false && facts.signIn !== "unknown" && !told;
   if (signedOut) for (const a of accounts) [a.kind, a.says] = ["signin", "Not signed in"];
   return {
@@ -178,8 +171,8 @@ function meter() {
   el.append(name, line, track, foot);
   let item, shape;
   function tick(now) {
-    const waits = !item.passed && !item.notStarted && item.reset > now;
-    setText(time, item.passed ? "Reset, waits for a new reading" : item.notStarted ? "Starts with the next task" :
+    const waits = !item.passed && item.reset > now;
+    setText(time, item.passed ? "Reset, waits for a new reading" :
       waits ? "Full again in " + until(item.reset, now) : "Reset not known");
     setText(at, waits ? clock(item.reset, now) : "");
   }
@@ -250,7 +243,7 @@ function engineRow(provider, act, show) {
     data = providerData(frame, provider, now);
     el.setAttribute("data-state", data.kind);
     setText(badge, data.active ? "the Marshal runs on it" : "");
-    const model = data.active ? frame.marshal?.model : frame.limits?.find(q => q.provider === provider)?.model;
+    const model = data.active ? frame.marshal?.model : undefined;
     if (model !== look) {
       look = model;
       engineMark(mark, {provider, model});
@@ -277,7 +270,7 @@ function engineRow(provider, act, show) {
       g.state.setAttribute("data-state", a.kind);
       a.rows.forEach((row, j) => g.meters[j].update(row, now));
       setText(g.note, a.kind === "signin" ? "It gets no task until you sign in to it once." :
-        join(a.why, a.next && "The next one to be full again.", a.credits, a.untold, a.silent && a.kind !== "absent" && "It has not said what is left."));
+        join(a.why, a.untold, a.silent && "It has not said what is left."));
     });
     const facts = data.facts;
     if (more.children.length !== facts.length) more.replaceChildren(...facts.map(() => node("p")));
