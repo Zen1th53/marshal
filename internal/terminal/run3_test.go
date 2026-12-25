@@ -102,7 +102,7 @@ func TestLastLineOfAWorker(t *testing.T) {
 	// One that was begun elsewhere, with an engine that does not say what its workers begin in.
 	s.menu("Functions")
 	s.tap("  All workers", "  Far", "[ Watch it work ]")
-	s.lastHas("Engine One Small · Thinking")
+	s.lastHas("Engine One Small · Working")
 	close(far)
 }
 

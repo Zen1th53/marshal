@@ -212,7 +212,7 @@ func TestFollowAndPieces(t *testing.T) {
 	events = make(chan Event)
 	open("Fix the date")
 	ctx := <-followed
-	s.sees("Thinking")
+	s.sees("Working")
 	open("Name the project")
 	s.sees("Something else")
 	<-ctx.Done() // it is left, not stopped

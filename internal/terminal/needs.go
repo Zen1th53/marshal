@@ -363,7 +363,7 @@ type EventKind int
 
 const (
 	TextPiece         EventKind = iota + 1 // Text is to be appended to the answer
-	Thinking                               // On, and Text when the engine shows its thinking
+	Thinking                               // On, and Text when the engine shows its thinking. At the start of a reply of a conversation On without Text only says that the message is under way: "Waiting for the first word"
 	Activity                               // Title and State of one use of a tool
 	Question                               // QuestionID, Text and Choices
 	Finished                               // Facts; the last event

@@ -851,7 +851,7 @@ func (w *window) state(k *talk) string {
 	case k.progress != "" || k == w.main && w.setup != "":
 		return "Getting ready"
 	default:
-		return t.word()
+		return t.word(k, w.now())
 	}
 }
 

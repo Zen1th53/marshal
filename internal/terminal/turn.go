@@ -59,6 +59,9 @@ type turn struct {
 	stopped  bool      // by a click here
 	halted   bool      // somebody stopped it, says its end
 	thinking bool
+	told     bool                 // something has come of its stream
+	silent   bool                 // but the engine itself has said and done nothing yet; see life.go
+	wrote    time.Time            // when the last piece of text came
 	thought  string               // what it has thought and no entry has yet
 	why      map[int]*editor.Text // what the user began to write with a no, by the key of the card
 	writing  bool                 // text was the last thing to come
@@ -83,16 +86,6 @@ type questionOnCard struct {
 	id      string
 	choices []QuestionChoice
 	at      time.Time // when it was asked, or zero
-}
-
-func (t *turn) word() string {
-	switch {
-	case t.thinking || !t.began:
-		return "Thinking"
-	case t.writing:
-		return "Writing"
-	}
-	return "Working"
 }
 
 // send gives what is written to the conversation, or lets it wait there for the
@@ -170,7 +163,7 @@ func (w *window) dispatch(m Message) {
 
 // begin reads a stream into a talk, to its end, also after a stop.
 func (w *window) begin(k *talk, t *turn, stream func() <-chan Event) {
-	t.closed = make(chan struct{})
+	t.closed, t.silent = make(chan struct{}), true
 	if t.since.IsZero() {
 		t.since = w.now()
 	}
@@ -305,6 +298,10 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		k.job.id, k.job.told = e.Job, true
 	}
 	k.name(t.you, e.Turn)
+	t.told = true
+	if k.beside != nil {
+		k.beside.turn.told = true
+	}
 	if e.Second || t.unasked && (e.Kind == Failed || e.Kind == Progress) {
 		if k == w.main {
 			w.takeSecond(k, t, e)
@@ -314,6 +311,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	if t.ended {
 		return
 	}
+	t.hears(k, e, w.now())
 	switch e.Kind {
 	case Progress:
 		if !t.stopped {
@@ -365,12 +363,12 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		}
 		return
 	}
-	// That the engine thinks is told before anything is made ready for it, so the
-	// first such event says nothing about the progress.
+	// In a conversation it is told that the engine thinks before anything is made ready for
+	// it, so the first such event says nothing about the progress.
 	if e.Kind != Thinking || !e.On && e.Text == "" {
 		w.keepThought(k, t)
 	}
-	if e.Kind != Thinking || e.Text != "" || t.thinking {
+	if e.Kind != Thinking || e.Text != "" || t.thinking || k.job != nil {
 		k.progress, t.hint = "", ""
 		if k == w.main {
 			w.setup = ""

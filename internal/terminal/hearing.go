@@ -45,6 +45,9 @@ func (w *window) followChanges(each time.Duration) {
 }
 
 func (w *window) lookAround() {
+	if w.needs.Work.Jobs != nil && w.needs.Work.Watch != nil {
+		w.askJobs() // one that has just begun is followed at once
+	}
 	w.askResults()
 	w.readAgain()
 }
