@@ -32,7 +32,7 @@ func (h *Head) saves(conversation string, t Turn, then func(Turn)) *meanwhile {
 
 // lead saves the turn without the reply of the second model.
 func (w *meanwhile) lead(t Turn) {
-	t.Reply, t.Notes, t.Silent = slices.Clone(t.Reply), slices.Clone(t.Notes), slices.Clone(t.Silent)
+	t.Reply, t.Notes = slices.Clone(t.Reply), slices.Clone(t.Notes)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	t.SecondReply = w.turn.SecondReply
@@ -64,7 +64,7 @@ func (live *running) leadSoFar(t Turn, notes []string, now reply.Result) {
 // soFar is leadSoFar for the second model.
 func (a *adviser) soFar(notes []string, now reply.Result) {
 	a.live.saved.second(SecondReply{
-		State: TurnStopped, CutOff: true, EndedByMarshal: true, PermissionMode: a.mode,
+		State: TurnStopped, CutOff: true, EndedByMarshal: true,
 		Notes: slices.Concat(notes, now.Notes), Steps: steps(now.Steps),
 		Reply: convertParts(now.Parts, func(string) (string, string) { return "", "" }), Facts: a.facts,
 	})

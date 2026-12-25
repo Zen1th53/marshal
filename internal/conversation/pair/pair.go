@@ -32,14 +32,6 @@ func (m Model) Whole() string {
 	return m.Engine + " (" + m.Name + ")"
 }
 
-// Short is the engine, and the model only where the other one has the same engine.
-func (m Model) Short(other Model) string {
-	if m.Engine != "" && m.Engine != other.Engine {
-		return m.Engine
-	}
-	return m.Whole()
-}
-
 // Turn is what a model did not hear of one turn. User is empty when it knows the message.
 type Turn struct {
 	User  string
@@ -79,11 +71,6 @@ const InMessage = told.InMessage
 
 // Beside marks a reply of the second among what was said earlier.
 func Beside(second Model, reply string) string { return told.Beside(second.Whole(), reply) }
-
-// Silent is what the user is told when one of the two gave no whole reply.
-func Silent(one Model, why string, other Model) (sentence, button string) {
-	return told.Silent(one.Short(other), why, other.Short(one))
-}
 
 // Shorten leaves out the middle of a very long text.
 func Shorten(text string) string { return told.Shorten(text) }

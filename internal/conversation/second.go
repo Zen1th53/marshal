@@ -47,7 +47,7 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 	}
 
 	r := SecondReply{
-		State: TurnFinished, PermissionMode: a.mode, Notes: result.Notes, Steps: steps(result.Steps), EngineSession: key,
+		State: TurnFinished, Notes: result.Notes, Steps: steps(result.Steps), EngineSession: key,
 		Reply: convertParts(result.Parts, func(string) (string, string) { return "", "" }), Facts: facts(result, a.facts, m.Second.Model),
 	}
 	ended := Event{Kind: VoiceEnded, Facts: r.Facts}
@@ -60,8 +60,7 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 		r.Missing, ended.Missing = result.Missing, result.Missing
 		r.Useless, ended.Useless = result.Useless, result.Useless
 		r.Limited, ended.Limited = result.Limit != nil, result.Limit != nil
-		ended.Text, ended.Button, ended.SignIn, ended.Limit = r.Failure, r.Button, r.SignIn, (*Limit)(result.Limit)
-		ended.Silent = silent(SeatSecond, r.Failure, Turn{Facts: lead}, r.Facts)
+		ended.Text, ended.Button, ended.SignIn = r.Failure, r.Button, r.SignIn
 	}
 	a.tell(ended)
 	return r

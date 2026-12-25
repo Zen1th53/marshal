@@ -32,7 +32,7 @@ func TestASecondThatWritesIsStopped(t *testing.T) {
 		second.says <- Event{Kind: ActivityStep, Activity: Activity{ID: "1", Title: "Change a.md", State: ActivityStarted, Change: "+ x"}}
 		second.says <- Event{Kind: ActivityStep, Activity: Activity{ID: "1", State: ActivityDone, Change: "+ x"}}
 		all := until(t, events, VoiceEnded)
-		if end := all[len(all)-1]; end.Voice != SeatSecond || !strings.Contains(end.Text, "changed a file") || end.Silent == nil || end.Silent.GoOnWith != SeatLead {
+		if end := all[len(all)-1]; end.Voice != SeatSecond || !strings.Contains(end.Text, "changed a file") {
 			t.Fatalf("%+v", end)
 		}
 		if h.seconds.Has(id) {

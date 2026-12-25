@@ -134,5 +134,4 @@ type Facts struct {
 	Model     string
 	TokensIn  int
 	TokensOut int
-	Duration  time.Duration
 }

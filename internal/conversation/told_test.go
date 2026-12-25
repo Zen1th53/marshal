@@ -49,7 +49,7 @@ func TestNameOfThePointedPartStays(t *testing.T) {
 	h = connected(Needs{Engine: s.Engine, Store: store}) // Marshal is started again
 	w, err := h.Waiting(id)
 	must(t, err)
-	if got := last(t, h, id); got.AboutName != "Shop" || len(w) != 1 || w[0].AboutName != "Cart" {
+	if got := last(t, h, id); got.AboutName != "Shop" || len(w) != 1 {
 		t.Fatalf("after a restart: %+v, waiting %+v", got, w)
 	}
 	must(t, h.GoOn(id))

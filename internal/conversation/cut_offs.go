@@ -7,7 +7,6 @@ import "encoding/json"
 type CutOff struct {
 	Conversation string
 	Title        string // of the conversation
-	Turn         string // for Head.SendAgain and Head.Leave
 	// Who is whose reply was cut off where two models were asked: SeatLead, SeatSecond, or
 	// empty for both, and always with one model.
 	Who Seat
@@ -34,7 +33,7 @@ func (h *Head) CutOffs() ([]CutOff, error) {
 			continue
 		}
 		if t = c.Turns[len(c.Turns)-1]; t.CutOff || t.secondCutOff() {
-			cuts = append(cuts, CutOff{Conversation: one.ID, Title: one.Title, Turn: t.ID, Who: t.unanswered()})
+			cuts = append(cuts, CutOff{Conversation: one.ID, Title: one.Title, Who: t.unanswered()})
 		}
 	}
 	return cuts, nil

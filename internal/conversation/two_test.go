@@ -236,7 +236,7 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 		return slices.Equal(d.answers, []string{"second b q=n"})
 	})
 	turn := last(t, h, id)
-	if turn.Reply[0].Text != "I did it." || turn.SecondReply.State != TurnFinished || turn.SecondReply.PermissionMode != "plan" ||
+	if turn.Reply[0].Text != "I did it." || turn.SecondReply.State != TurnFinished ||
 		turn.SecondReply.Facts.Model != "B1" || len(turn.SecondReply.Reply) != 1 || turn.PermissionMode != "ask" {
 		t.Fatalf("saved: %+v %+v", turn, turn.SecondReply)
 	}
@@ -341,15 +341,14 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	lead.says <- Event{Kind: Failed, Text: "The limit is reached.", Limit: &Limit{Until: time.Now().Add(time.Hour)}}
 	all := until(t, events, VoiceEnded)
 	end := all[len(all)-1]
-	want := Silent{Voice: SeatLead, Text: "A (A1) fell silent: The limit is reached.", GoOnWith: SeatSecond, Button: "Go on with A (A2) alone"}
-	if end.Voice != SeatLead || end.Silent == nil || *end.Silent != want || end.Limit == nil {
-		t.Fatalf("%+v %+v", end, end.Silent)
+	if end.Voice != SeatLead || end.Text != "The limit is reached." || !end.Limited {
+		t.Fatalf("%+v", end)
 	}
 	second.reply("Still here.")
-	if all = rest(t, events); all[len(all)-1].Kind != Failed || all[len(all)-1].Limit != nil || slices.ContainsFunc(all, func(e Event) bool { return e.Kind == Asked }) {
+	if all = rest(t, events); all[len(all)-1].Kind != Failed || slices.ContainsFunc(all, func(e Event) bool { return e.Kind == Asked }) {
 		t.Fatalf("%+v", all)
 	}
-	if turn := last(t, h, id); turn.State != TurnFailed || turn.SecondReply.State != TurnFinished || !slices.Equal(turn.Silent, []Silent{want}) {
+	if turn := last(t, h, id); turn.State != TurnFailed || turn.SecondReply.State != TurnFinished {
 		t.Fatalf("%+v", turn)
 	}
 
@@ -374,7 +373,7 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	_, _ = d.got(t, "second a", 3)
 	h.Stop(id)
 	rest(t, events)
-	if turn := last(t, h, id); turn.State != TurnStopped || turn.SecondReply.State != TurnStopped || turn.SecondReply.EndedByMarshal || turn.Silent != nil {
+	if turn := last(t, h, id); turn.State != TurnStopped || turn.SecondReply.State != TurnStopped || turn.SecondReply.EndedByMarshal {
 		t.Fatalf("%+v %+v", turn, turn.SecondReply)
 	}
 
@@ -436,7 +435,7 @@ func TestTheSecondOnlyAdvises(t *testing.T) {
 			second.says <- *c.says
 		}
 		all := until(t, events, VoiceEnded)
-		if end := all[len(all)-1]; end.Voice != SeatSecond || !strings.Contains(end.Text, c.failure) || end.Silent == nil || end.Silent.GoOnWith != SeatLead {
+		if end := all[len(all)-1]; end.Voice != SeatSecond || !strings.Contains(end.Text, c.failure) {
 			t.Errorf("%s: %+v", c.what, end)
 		}
 		lead.reply("fine")

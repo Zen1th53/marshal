@@ -273,7 +273,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, CutOff: true, EndedByMarshal: true, // what it is if Marshal itself ends before the turn does
-		Again: live.again, Second: m.Second, Who: m.Who,
+		Second: m.Second, Who: m.Who,
 		Facts: Facts{Sent: live.sent},
 	}
 	if m.Second != nil && m.Who != SeatLead {
@@ -331,9 +331,6 @@ func (h *Head) answers(stop context.Context, live *running, m Message, isNew boo
 		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn, Missing: turn.Missing, Limited: turn.Limited}
 	default:
 		turn.State = TurnFinished
-	}
-	if live.paired {
-		last.Limit = (*Limit)(result.Limit)
 	}
 	return last
 }

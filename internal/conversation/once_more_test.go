@@ -32,7 +32,7 @@ func TestCutOffMessageIsSentAgainOnlyByAClick(t *testing.T) {
 	if got := s.full[1]; !strings.Contains(got, "ended before the reply was complete") || !strings.HasSuffix(got, "one") {
 		t.Fatalf("the engine received %q", got)
 	}
-	if c, err = h.Open(id); err != nil || c.Turns[0].CutOff || c.Turns[1].State != TurnRunning || !c.Turns[1].Again {
+	if c, err = h.Open(id); err != nil || c.Turns[0].CutOff || c.Turns[1].State != TurnRunning {
 		t.Fatalf("while it runs: %+v %v", c.Turns, err)
 	}
 	s.ends <- Event{Kind: Finished}

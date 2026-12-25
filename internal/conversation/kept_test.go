@@ -112,11 +112,11 @@ func TestDurationCountsFromTheSend(t *testing.T) {
 	h := connected(Needs{Engine: engine, Store: memoryStore()})
 	all := rest(t, h.Take(context.Background(), Message{Text: "Go"}))
 	last := all[len(all)-1]
-	if last.Facts.Duration < 100*time.Millisecond || last.Facts.EngineDuration != time.Millisecond {
+	if last.Facts.Duration < 100*time.Millisecond {
 		t.Fatalf("facts: %+v", last.Facts)
 	}
 	c, err := h.Open(last.Conversation)
-	if err != nil || c.Turns[0].Facts.Duration != last.Facts.Duration || c.Turns[0].Facts.EngineDuration != time.Millisecond {
+	if err != nil || c.Turns[0].Facts.Duration != last.Facts.Duration {
 		t.Fatalf("saved: %+v %v", c, err)
 	}
 }

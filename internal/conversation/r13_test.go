@@ -17,7 +17,7 @@ func TestAnEngineThatNothingHoldsIsNotAsked(t *testing.T) {
 	_, lead := d.got(t, "lead a", 1)
 	all := until(t, events, VoiceEnded)
 	end := all[len(all)-1]
-	if end.Voice != SeatSecond || !strings.Contains(end.Text, "B cannot be the second model") || !end.Useless || end.Silent == nil || end.Silent.GoOnWith != SeatLead {
+	if end.Voice != SeatSecond || !strings.Contains(end.Text, "B cannot be the second model") || !end.Useless {
 		t.Fatalf("%+v", end)
 	}
 	lead.reply("fine")
@@ -149,7 +149,7 @@ func TestCutOffsAreNamed(t *testing.T) {
 			return nil
 		}))
 		cuts, err := h.CutOffs()
-		if want := (CutOff{Conversation: id, Title: "How?", Turn: last(t, h, id).ID, Who: c.who}); err != nil || len(cuts) != 1 || cuts[0] != want {
+		if want := (CutOff{Conversation: id, Title: "How?", Who: c.who}); err != nil || len(cuts) != 1 || cuts[0] != want {
 			t.Fatalf("%+v: %+v %v", c, cuts, err)
 		}
 	}

@@ -95,12 +95,6 @@ func Beside(name, reply string) string {
 	return "[" + name + ", the second model in this conversation, which only advises, said:]\n" + reply
 }
 
-// Silent is what the user is told when one of the two gave no whole reply, and the title
-// of the button that goes on with the other one alone.
-func Silent(name, why, other string) (sentence, button string) {
-	return name + " fell silent: " + why, "Go on with " + other + " alone"
-}
-
 // Shorten leaves out the middle of a very long text.
 func Shorten(text string) string {
 	all := []rune(text)

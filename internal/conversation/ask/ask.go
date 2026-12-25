@@ -90,16 +90,9 @@ func (d *Desk) Given(id string) string {
 	return ""
 }
 
-// Close ends all questions and returns the answers given, by question id.
-func (d *Desk) Close() map[string]string {
+// Close ends all questions. No answer is taken any more.
+func (d *Desk) Close() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.closed = true
-	answers := map[string]string{}
-	for id, q := range d.questions {
-		if q.taken {
-			answers[id] = q.answer
-		}
-	}
-	return answers
 }
