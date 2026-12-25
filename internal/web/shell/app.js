@@ -201,7 +201,8 @@
     return consoleDelivery.update(f);
   }
 
-  // The model window and the files, for the same conversations.
+  // The model window and the files, for the same conversations. The provider's script
+  // uses the list of files and commands, so that one is asked for first.
   var providerLoading;
   function loadConsoleProvider() {
     if (typeof createConsoleProvider === "function" || providerLoading) return;
@@ -231,7 +232,7 @@
     again: conversationPause
   };
 
-  var conversation, conversationProject, conversationOwner, conversationLoading, conversationClosed;
+  var conversation, conversationProject, conversationOwner, conversationLoading, conversationReady, conversationClosed;
   // An unsent message stays with its project in this tab, across a reload.
   function consoleDraft(project, text) {
     var key = "marshal-board-draft-" + project;
@@ -794,10 +795,13 @@
 
   // These plain scripts only declare factories. Load them once, then use
   // the current route and frame even if either changed during the download.
+  // They run in the order in which they are asked for, however they arrive: a
+  // script may use the ones before it, and has to ask whether a later one is there.
   function loadConversationScript(src) {
     return new Promise(function (resolve, reject) {
       var script = document.createElement("script");
       script.src = src;
+      script.async = false;
       script.onload = resolve;
       script.onerror = reject;
       document.head.appendChild(script);
@@ -870,9 +874,8 @@
     }
     if (!project || !document.head) return;
     var dock = $("console-composer"), slot = $("console-functions");
-    var loadChat = typeof mountConsoleConversation !== "function" || typeof createConsoleThread !== "function" ||
-      typeof createConsoleComposer !== "function";
-    if (loadChat) {
+    // Frames come while the scripts do. None is drawn before the last script ran.
+    if (!conversationReady) {
       if (!conversationLoading) {
         var scripts = ["/console-marks.js", "/console-ask.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-reading.js", "/console-pair.js", "/console-thread.js", "/console-composer.js", "/console-functions.js", "/console-conversation.js"];
         // The names of engines and models, for the scripts that import nothing.
@@ -882,8 +885,11 @@
         }, function () { /* The names stay as they came. */ });
         conversationLoading = Promise.all(scripts.map(loadConversationScript))
           .then(function () {
+            conversationReady = true;
+            setText("console-thread", "");
             if ($("offline").hidden) updateConsoleConversation(frame);
-          }).catch(function () {
+          }, function () { // only a script that did not come, never a fault in drawing
+            conversationLoading = null; // the next frame asks for them once more
             if (!conversationClosed && token && $("offline").hidden) {
               setText("console-thread", "Could not load the conversation. Reload this page.");
             }
@@ -907,6 +913,7 @@
         draft: consoleDraft, say: sayFromConsole, provider: providerFunctions
       });
     }
+    // It comes after the conversation is on the page, which takes it in when it is there.
     if (f.conversation) loadConsoleProvider();
     var drawn = withDelivery(f);
     createConsoleThread.goBack = consoleDelivery && f.act && f.conversation?.facts?.can?.copy ? turn => consoleDelivery.goBack(turn) : null;
@@ -1163,7 +1170,8 @@
       section.update(f, {now: boardNow(), offline: !!downAt});
       return;
     }
-    if (!slot.hidden) return;
+    // The names of the sections come with the way to them, which can arrive later.
+    if (!slot.hidden || !navModule) return;
     slot.hidden = false;
     slot.scrollTop = 0;
     loadSection(id, "");
@@ -1229,6 +1237,7 @@
       if (!navLoading) navLoading = import("/console-nav.js").then(function (module) {
         navModule = module;
         updateConsoleNav(frame);
+        if (sectionOpen && frame) updateSection(frame);
       }).catch(function () { navLoading = null; });
       return;
     }

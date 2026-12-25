@@ -137,7 +137,9 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
       reason: frame ? "Sending is unavailable for this conversation." : "Not connected to Marshal. The page tries again by itself.", cleared: () => board.draft(mine.at, ""), keeps: view.at.slice(view.project.length),
       project: view.project, earlier: () => earlier(view.project),
       submitted: text => said.set(view.project, [...(said.get(view.project) || []), text].slice(-100))};
-    if (!view.provider && frame?.conversation) {
+    // The shell loads createConsoleProvider after this script. Until it is there the
+    // conversation is shown without it; the shell updates again when it came.
+    if (!view.provider && frame?.conversation && typeof createConsoleProvider === "function") {
       view.provider = createConsoleProvider(view.composer, board.provider, view.thread.sent);
     }
     if (frame?.act) dockSlot.setAttribute("data-takes-draft", "true");
