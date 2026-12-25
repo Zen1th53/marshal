@@ -6,13 +6,13 @@ Marshal and `install.sh` take them from there. Below, 1.1.0 stands for the versi
 
 ## Two decisions that are open
 
-1. **From where is it published?** Marshal 1.0.8, `install.sh` and the update look
-   in `Zen1th53/marshal`.
+1. **From where is it published?** Marshal 1.0.8, `install.sh` and the update look in `Zen1th53/marshal`.
    - *The code moves there* (`main` gets it): no file changes. The two histories have no common commit:
      `git merge -s ours --allow-unrelated-histories <old main>` on the new code keeps both and needs no force.
-   - *The code stays elsewhere, only the files go there:* add the secret `RELEASE_TOKEN`, which may write
-     to that repository. Put `install.sh`, the README and the tag there by hand. The tag, and the source
-     archive GitHub makes of it, then show the old code.
+     `main` there requires the check "Runtime & Pack Verification", which goes with the old code: change that first.
+   - *The code stays elsewhere, only the files go there:* add the secret `RELEASE_TOKEN`, which may write to that
+     repository. **First remove the old `release.yml` there: it publishes the old code on any version tag.** Then put
+     `install.sh`, the README and the tag there by hand. The tag and its source archive show the old code.
    - *Another repository:* change `repo=` in `install.sh` and the two addresses in
      `internal/install/offer.go`. It has to be public. No 1.0.8 will hear of the release.
 2. **Does it go out without the governed edition?** This code has none.
@@ -30,8 +30,8 @@ Marshal and `install.sh` take them from there. Below, 1.1.0 stands for the versi
 ## The release
 
 - [ ] Do the rest in one sitting: once `install.sh` is on the public `main`, it belongs to the new version.
-- [ ] `git tag -a v1.1.0 -m "Marshal v1.1.0"`, then push the tag. The workflow `release` checks and
-      builds, and publishes nothing.
+- [ ] `git tag -a v1.1.0 -m "Marshal v1.1.0"`. Push it only to the repository that holds the code after decision 1;
+      look at `git remote -v` first, `origin` can be the public one. `release` then builds and publishes nothing.
 - [ ] It is green: start it again by hand, on the tag. On the page: Actions, release, Run workflow,
       the tag v1.1.0, the version 1.1.0, publish "yes". Or:
       `gh workflow run release.yml --ref v1.1.0 -f version=1.1.0 -f publish=yes`
@@ -56,4 +56,5 @@ What appears: the files in the run, under "release"; after "yes" the release wit
 
 ## What a user of 1.0.8 has to do
 
-Deliver an open Auto run, then close Marshal and everything it runs. Then `marshal update install`, or `install.sh`.
+Deliver an open Auto run, then close Marshal and everything it runs. For Claude Code and Codex install Node.js 22 or
+newer with npm. Then `marshal update install`, or `install.sh`.
