@@ -29,6 +29,8 @@ type kept struct {
 	Solve      []string     // files that had conflicts, which must have no marks when they are merged
 	ReviewLock string       // as Lock, for the review that runs
 
+	Refused bool // its merge was refused once
+
 	AskFindings, AskSolve bool // how it was sent back, for when it was stopped before it began
 
 	Language language.Language // of the user's order
@@ -108,7 +110,8 @@ func (h *Head) Runs() ([]Run, error) {
 const limitOver = "A usage limit was reached while this worker was at it. It should be free again by now."
 
 // triedWords says why the last worker that was to go on with a run did not come to its
-// end. It is empty when there was none, or when the user has stopped it.
+// end, or that the user has declined its work. It is empty when there was none, or when the
+// user has stopped it.
 func triedWords(all []kept, run string) string {
 	var last kept
 	for _, k := range all {
@@ -117,6 +120,8 @@ func triedWords(all []kept, run string) string {
 		}
 	}
 	switch {
+	case last.State == RunDeclined && last.Branch != "":
+		return "The version after it was declined, so this one counts again."
 	case last.Why == "" || last.Why == stoppedBefore:
 	case last.State == RunFailed:
 		return "The last try to go on with it failed: " + last.Why

@@ -133,3 +133,22 @@ func TestDesignIsThere(t *testing.T) {
 		t.Errorf("%+v", g)
 	}
 }
+
+// Repaired work that is declined does not bring back the version that could not be merged.
+func TestDeclinedRepairEndsTheWork(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	b.play.write = func(folder string) { put(t, folder, "a.txt", "worker\n") }
+	run := b.build("Change a")
+	put(t, b.repo, "a.txt", "mine\n")
+	b.git("commit", "-q", "-am", "mine")
+	if _, err := b.Accept(ctx, run.ID); err == nil || len(b.run(run.ID).Conflict) != 1 {
+		t.Fatalf("%v", err)
+	}
+	_, mended := b.last(b.Rework(ctx, ReworkOrder{Run: run.ID, Solve: true}))
+	if _, err := b.Decline(ctx, mended.ID); err != nil {
+		t.Fatal(err)
+	}
+	if old := b.run(run.ID); old.State != RunDeclined || old.Wants != "" {
+		t.Errorf("%+v", old)
+	}
+}

@@ -75,9 +75,7 @@ func (h *Head) accept(ctx context.Context, run string, chat bool) (_ Delivery, e
 		if errors.As(err, &conflict) {
 			files = conflict.Files
 		}
-		if len(files)+len(k.Conflict) > 0 {
-			_ = h.change(run, func(k *kept) { k.Conflict = files }) // the sentence has them too
-		}
+		_ = h.change(run, func(k *kept) { k.Conflict, k.Refused = files, true }) // the sentence has them too
 		return Delivery{}, err
 	}
 	h.clear(ctx, k)
@@ -92,8 +90,10 @@ func (h *Head) accept(ctx context.Context, run string, chat bool) (_ Delivery, e
 }
 
 // Decline leaves the user's branch as it is. The run's branch is kept and named, and is
-// empty when the run never began. The versions before this one are declined with it, so
-// that none of them waits again; each can still be accepted.
+// empty when the run never began. A result that this run went on from waits for the user
+// again, but not when its merge was refused and this run was to repair that: then it is
+// declined too, as are earlier tries that did not come to their end. Each can still be
+// accepted.
 func (h *Head) Decline(ctx context.Context, run string) (Delivery, error) {
 	return h.decline(ctx, run, false)
 }
@@ -112,7 +112,7 @@ func (h *Head) decline(ctx context.Context, run string, chat bool) (Delivery, er
 	h.clear(context.WithoutCancel(ctx), k)
 	err = h.change(run, func(k *kept) { k.State = RunDeclined })
 	for _, old := range all {
-		if err == nil && old.Newer == run && old.State != RunAccepted {
+		if err == nil && old.Newer == run && (old.Refused || old.State == RunStopped || old.State == RunFailed) {
 			h.clear(context.WithoutCancel(ctx), old)
 			_ = h.change(old.ID, func(k *kept) { k.State = RunDeclined })
 		}
