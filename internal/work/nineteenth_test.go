@@ -2,7 +2,11 @@ package work
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -59,4 +63,95 @@ func TestAnotherAccount(t *testing.T) {
 	if opened[3].Resume != "key" {
 		t.Errorf("the session of the same account is not opened again: %+v", opened[3])
 	}
+}
+
+// An engine reads the whole list of tasks, of the work and of what happened, page by page,
+// each thing once.
+func TestStatusByPages(t *testing.T) {
+	w := newTalks(t)
+	for i := range 120 {
+		if _, err := w.AddTask(Task{Title: fmt.Sprintf("Task no %d.", i)}); err != nil {
+			t.Fatal(err)
+		}
+		w.save(kept{Run: Run{ID: newID(), Task: Task{Title: fmt.Sprintf("Work no %d.", i)}, State: RunFailed, Started: time.Now()}})
+		w.happened(about{what: "merge", title: fmt.Sprintf("Event no %d.", i)}, "finished")
+	}
+	ask := regexp.MustCompile(`only “(\w+)”, after “(\w+)”`)
+	digest, _ := w.Digest()
+	if all := ask.FindAllStringSubmatch(digest, -1); len(all) != 2 || all[0][1] != "tasks" || all[1][1] != "work" {
+		t.Fatalf("the short state does not lead to the rest: %q", all)
+	}
+	for only, name := range map[string]string{"tasks": "Task", "work": "Work", "events": "Event"} {
+		all, after := "", ""
+		for pages := 0; ; pages++ {
+			text := w.orders("one", "work_status", fmt.Sprintf(`{"only":%q,"after":%q}`, only, after))
+			all += text
+			next := ask.FindStringSubmatch(text)
+			if next == nil {
+				break
+			}
+			if after = next[2]; next[1] != only || pages > 20 {
+				t.Fatalf("%s: %q", only, next)
+			}
+		}
+		for i := range 120 {
+			if n := strings.Count(all, fmt.Sprintf("%s no %d.", name, i)); n != 1 {
+				t.Errorf("%s no %d is there %d times", name, i, n)
+			}
+		}
+	}
+	for _, wrong := range []string{`{"after":"x"}`, `{"only":"tasks","after":"x"}`} {
+		if text := w.orders("one", "work_status", wrong); strings.Contains(text, "Task no") {
+			t.Errorf("%s: %s", wrong, text)
+		}
+	}
+}
+
+// The chat's orders about a named piece of work reach that one, also while another worker
+// is at work.
+func TestOrdersAboutNamedWork(t *testing.T) {
+	w := newTalks(t)
+	s := w.scripted(func(folder, text string, stop <-chan struct{}) string {
+		if strings.Contains(text, "The task: Endless") || strings.Contains(text, "Use one file") {
+			<-stop
+			return "Stopped."
+		}
+		put(t, folder, "made.txt", "made\n")
+		return "Done."
+	})
+	w.needs.Rules = func() Rules { return Rules{TestCommand: "make test"} }
+	tested := ""
+	w.runTests = func(_ context.Context, _, command string, out io.Writer) int {
+		tested = command
+		fmt.Fprint(out, "all is well")
+		return 0
+	}
+	has := func(tool, arguments, want string) {
+		t.Helper()
+		if got := w.orders("two", tool, arguments); !strings.Contains(got, want) {
+			t.Errorf("%s %s: %q is not in %s", tool, arguments, want, got)
+		}
+	}
+	one, two := w.build("One"), w.build("Two")
+	long := w.start(BuildOrder{Task: Task{Title: "Endless"}})
+	named := func(id string) string { return fmt.Sprintf(`{"run":%q}`, id) }
+
+	has("work_changes", `{}`, "pieces of work fit")
+	has("work_changes", named(one.ID), "made.txt: added, +1 -0")
+	has("work_test", named(one.ID), "The tests of “One” run")
+	until(t, "the tests", func() bool { return w.run(one.ID).Check != nil })
+	if c := w.run(one.ID).Check; c.State != CheckPassed || tested != "make test" || w.run(two.ID).Check != nil {
+		t.Errorf("%+v with %q", c, tested)
+	}
+	has("work_put_aside", named(two.ID), "kept on the branch "+two.Branch)
+	has("work_merge", named(one.ID), "“One” is now in trunk")
+	if a, b := w.run(one.ID).State, w.run(two.ID).State; a != RunAccepted || b != RunDeclined {
+		t.Errorf("%s and %s", a, b)
+	}
+
+	has("work_say", fmt.Sprintf(`{"run":%q,"text":"Use one file","now":true}`, long), "The worker gets it")
+	until(t, "the words", func() bool { return strings.Contains(s.texts(), "Use one file") })
+	has("work_stop", named("nothing"), "Nothing runs under this id")
+	has("work_stop", named(long), "It is being stopped")
+	until(t, "the end", func() bool { return w.run(long).State != Running })
 }

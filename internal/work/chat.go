@@ -139,7 +139,8 @@ func (h *Head) toolsWith(engines []Named) []tools.Tool {
 	}
 	return []tools.Tool{
 		{Name: "work_status", Title: "Look at the work", Reads: true, Run: h.toolStatus, Arguments: []tools.Argument{
-			{Name: "only", OneOf: []string{"waiting", "events", "engines", "advice"}, About: "Only one part: what waits for the user's word or click; the last things that happened, in order; the engines and who works now; or which time limit and engine earlier work suggests, which you only tell and never apply by yourself."}},
+			{Name: "only", OneOf: []string{"waiting", onlyTasks, onlyWork, onlyEvents, "engines", "advice"}, About: "Only one part: what waits for the user's word or click; the whole task list; all pieces of work, the newest first; the last things that happened, the newest first; the engines and who works now; or which time limit and engine earlier work suggests, which you only tell and never apply by yourself."},
+			{Name: "after", About: "Only with tasks, work or events, which come page by page: the word that the page before names for the next one."}},
 			About: "Shows the task list and all pieces of work with their ids: what runs, what waits for the user, what was found, tested and merged. Call it before you answer a question about the work."},
 		{Name: "work_receipt", Title: "Look up an order", Reads: true, Run: h.toolReceipt, Arguments: []tools.Argument{
 			{Name: "id", Needed: true, About: "The id that the order was answered with."}},
@@ -241,11 +242,19 @@ func begun(ctx context.Context, j *job, err error, sentence string) (string, err
 }
 
 func (h *Head) toolStatus(_ context.Context, c tools.Call) (string, error) {
-	switch c.Text("only") {
+	only, after := c.Text("only"), c.Text("after")
+	if after != "" && only != onlyTasks && only != onlyWork && only != onlyEvents {
+		return "", errors.New("The argument after goes only with one of these as only: tasks, work, events.")
+	}
+	switch only {
 	case "waiting":
 		return h.waiting()
-	case "events":
-		return h.happenings()
+	case onlyTasks:
+		return h.taskPage(after)
+	case onlyWork:
+		return h.workPage(after)
+	case onlyEvents:
+		return h.eventPage(after)
 	case "engines":
 		return h.hands(), nil
 	case "advice":

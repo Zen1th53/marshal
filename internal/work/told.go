@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/events"
+	"github.com/Zen1th53/marshal/internal/work/pages"
 )
 
 // What follows tells the engine of the chat single things, as Digest tells it all. It
@@ -56,30 +58,91 @@ func (h *Head) waiting() (string, error) {
 	return "This waits for the user:\n- " + strings.Join(all, "\n- "), nil
 }
 
-// happenings are the last things that happened, the newest first.
-func (h *Head) happenings() (string, error) {
-	all, err := h.lastEvents()
+// The lists that can be read page by page, by their names for the engine.
+const (
+	onlyTasks  = "tasks"
+	onlyWork   = "work"
+	onlyEvents = "events"
+)
+
+// nextPage tells the engine how to get what comes after the entry with this key.
+func nextPage(only, key string) string {
+	return fmt.Sprintf("The next page: only “%s”, after “%s”.", only, key)
+}
+
+// page is one page of a whole list, after the entry with the key last.
+func page(only, last string, all []pages.Entry, most int) (string, error) {
+	text, next, left, found := pages.After(all, last, most)
+	switch {
+	case !found:
+		return "", errors.New("The entry that this page comes after is not in the list any more. Ask again without after.")
+	case text == "":
+		return "Nothing comes after this.", nil
+	case next != "":
+		text += fmt.Sprintf("(%d more. %s)\n", left, nextPage(only, next))
+	}
+	return text, nil
+}
+
+func (h *Head) taskPage(last string) (string, error) {
+	tasks, err := h.TaskList()
 	if err != nil {
 		return "", err
 	}
-	if len(all) == 0 {
+	runs, err := h.Runs()
+	if err != nil {
+		return "", err
+	}
+	if len(tasks) == 0 {
+		return "The task list is empty.", nil
+	}
+	var all []pages.Entry
+	for _, t := range tasks {
+		all = append(all, pages.Entry{Key: t.Task.ID, Text: taskText(t, runs)})
+	}
+	return page(onlyTasks, last, all, mostTasks)
+}
+
+func (h *Head) workPage(last string) (string, error) {
+	runs, err := h.Runs()
+	if err != nil {
+		return "", err
+	}
+	if len(runs) == 0 {
+		return "No worker has been started yet.", nil
+	}
+	var all []pages.Entry
+	for _, r := range runs {
+		all = append(all, pages.Entry{Key: r.ID, Text: runText(r)})
+	}
+	return page(onlyWork, last, all, mostRuns)
+}
+
+// mostEvents is how many things that happened are on one page.
+const mostEvents = 40
+
+// eventPage has the last things that happened, the newest first.
+func (h *Head) eventPage(last string) (string, error) {
+	events, err := h.lastEvents()
+	if err != nil {
+		return "", err
+	}
+	if len(events) == 0 {
 		return "Nothing has happened yet.", nil
 	}
-	const most = 40
-	var b strings.Builder
-	b.WriteString("What happened, the newest first:\n")
-	for i, e := range slices.Backward(all) {
-		if i < len(all)-most {
-			fmt.Fprintf(&b, "(%d older ones are left out.)\n", i+1)
-			break
-		}
-		fmt.Fprintf(&b, "- %s: %s “%s” %s", clock(e.At), e.What, e.Title, oneLine(e.Text, 300))
+	var all []pages.Entry
+	for _, e := range slices.Backward(events) {
+		text := fmt.Sprintf("- %s: %s “%s” %s", clock(e.At), e.What, e.Title, oneLine(e.Text, 300))
 		if e.Run != "" {
-			fmt.Fprintf(&b, " (run %s)", e.Run)
+			text += " (run " + e.Run + ")"
 		}
-		b.WriteString("\n")
+		all = append(all, pages.Entry{Key: strconv.FormatInt(e.At.UnixNano(), 36), Text: text + "\n"})
 	}
-	return b.String(), nil
+	text, err := page(onlyEvents, last, all, mostEvents)
+	if err == nil && last == "" {
+		text = "What happened, the newest first:\n" + text
+	}
+	return text, err
 }
 
 func clock(at time.Time) string { return at.Local().Format("2 January 15:04") }
