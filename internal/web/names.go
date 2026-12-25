@@ -61,7 +61,6 @@ type (
 	MapActivity       = sections.MapActivity
 	MapQuestion       = sections.MapQuestion
 	MapChoice         = sections.MapChoice
-	MapButton         = sections.MapButton
 	Selection         = sections.Selection
 	Pointed           = sections.Pointed
 	MapReport         = sections.MapReport
@@ -104,7 +103,6 @@ type (
 	SignInWay         = sections.SignInWay
 	EngineSkill       = sections.EngineSkill
 	TeamButton        = sections.TeamButton
-	Known             = sections.Known
 	ComputerNeeds     = sections.ComputerNeeds
 	Reading           = sections.Reading
 	ComputerWarning   = sections.ComputerWarning

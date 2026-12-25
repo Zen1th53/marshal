@@ -15,18 +15,14 @@ import (
 type Needs struct {
 	// Waiting are the proposals that wait for the user.
 	Waiting func() ([]Candidate, error)
-	// Choose answers a proposal with the ID of one of its choices.
-	Choose func(id, choice string) error
 	// Search finds kept memories; "" gives all, the newest first.
 	Search func(text string) ([]Memory, error)
 	// Propose makes a proposal in the user's name. Kind is one of the kinds below.
 	Propose func(title, body, kind string) error
-	Edit    func(id, title, body, kind string) error
-	Delete  func(id string) error
 
-	// ChooseSeen, EditSeen and Forget take the place of Choose, Edit and Delete.
-	// seen is the Changed of the memory as the user saw it: when it was changed
-	// since, they do nothing and the error says so. why may be empty.
+	// ChooseSeen answers a proposal with the ID of one of its choices, EditSeen changes a
+	// memory and Forget takes it away. seen is the Changed of the memory as the user saw it:
+	// when it was changed since, they do nothing and the error says so. why may be empty.
 	ChooseSeen func(id, choice string, seen time.Time) error
 	EditSeen   func(id, title, body, kind string, seen time.Time) error
 	Forget     func(id, why string, seen time.Time) error
@@ -229,8 +225,8 @@ func (p *Page) Frame() any {
 	n := p.needs
 	return map[string]any{
 		"ready": n.Waiting != nil || n.Search != nil, "waiting": append([]Candidate{}, p.waiting...), "trouble": p.trouble, "version": p.version,
-		"can": map[string]bool{"choose": n.Choose != nil || n.ChooseSeen != nil, "propose": n.Propose != nil, "edit": n.Edit != nil || n.EditSeen != nil,
-			"delete": n.Delete != nil || n.Forget != nil, "why": n.Forget != nil, "history": n.History != nil, "bringback": n.BringBack != nil, "gone": n.Gone != nil,
+		"can": map[string]bool{"choose": n.ChooseSeen != nil, "propose": n.Propose != nil, "edit": n.EditSeen != nil,
+			"delete": n.Forget != nil, "history": n.History != nil, "bringback": n.BringBack != nil, "gone": n.Gone != nil,
 			"write": n.WriteFile != nil, "take": n.LookInFile != nil && n.TakeFromFile != nil, "told": n.NotTold != nil && n.Tell != nil},
 	}
 }
@@ -316,14 +312,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		more["found"] = append([]InFile{}, found...)
 	case action == "take" && n.TakeFromFile != nil:
 		more["taken"], err = n.TakeFromFile([]byte(q.Content), q.IDs)
-	case action == "choose" && n.Choose != nil:
-		err = n.Choose(q.ID, q.Choice)
 	case action == "propose" && n.Propose != nil:
 		err = n.Propose(q.Title, q.Body, q.Kind)
-	case action == "edit" && n.Edit != nil:
-		err = n.Edit(q.ID, q.Title, q.Body, q.Kind)
-	case action == "delete" && n.Delete != nil:
-		err = n.Delete(q.ID)
 	default:
 		err = errors.New("This is not offered here.")
 	}
@@ -345,4 +335,4 @@ func (p *Page) Waiting() []Candidate {
 }
 
 // Answers reports whether a press can answer one of them.
-func (p *Page) Answers() bool { return p.needs.Choose != nil || p.needs.ChooseSeen != nil }
+func (p *Page) Answers() bool { return p.needs.ChooseSeen != nil }

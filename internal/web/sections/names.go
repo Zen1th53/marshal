@@ -74,7 +74,6 @@ type (
 	MapActivity       = architecture.Activity
 	MapQuestion       = architecture.Question
 	MapChoice         = architecture.Choice
-	MapButton         = architecture.Button
 	Selection         = architecture.Selection
 	Pointed           = architecture.Pointed
 	MapReport         = architecture.Report
@@ -117,7 +116,6 @@ type (
 	SignInWay         = team.Way
 	EngineSkill       = team.Skill
 	TeamButton        = team.Button
-	Known             = team.Known
 	ComputerNeeds     = computer.Needs
 	Reading           = computer.Reading
 	ComputerWarning   = computer.Warning

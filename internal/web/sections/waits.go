@@ -50,10 +50,6 @@ func (p *Pages) waits(frame, console fields) {
 	if attention, _ := console["attention"].(fields); attention != nil {
 		attention["remaining"] = blocking
 	}
-	inbox, _ := frame["inbox"].(fields)
-	if n, _ := inbox["count"].(int); inbox != nil {
-		inbox["count"] = n + blocking
-	}
 }
 
 // ended is what has come to an end by itself, the newest first.

@@ -2,9 +2,6 @@ package web_test
 
 import (
 	"context"
-	"fmt"
-	"slices"
-	"sync"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/web"
@@ -19,7 +16,7 @@ func TestARemovedMessageComesBack(t *testing.T) {
 	feed := b.whole(p)
 	feed()
 	p.tell(map[string]any{"action": "send", "text": "wait"})
-	p.shows("console.run", "working")
+	p.shows("thread.turns.0.thinking", true)
 	p.tell(map[string]any{"action": "send", "text": "first"})
 	p.tell(map[string]any{"action": "send", "text": "then"})
 	p.waitFor("both messages", func() bool { return p.waits() == "first | then" })
@@ -40,10 +37,10 @@ func TestASentMessageShowsTheEnd(t *testing.T) {
 	b.module("consoleNames", "console-engines.js")
 	b.script("console-marks.js", "console-ask.js", "console-particles.js", "console-living.js", "console-level.js", "console-thread-turn.js", "console-reading.js", "console-thread.js")
 	b.run(`globalThis.host = document.createElement("div"); globalThis.thread = createConsoleThread(); host.append(thread.element); document.body.append(host);
-	  thread.update({available: true, turns: [{id: "t1", state: "complete", prompt: "Hello", blocks: []}]});
+	  thread.update({turns: [{id: "t1", state: "complete", prompt: "Hello", blocks: []}]});
 	  globalThis.port = host.querySelector(".ct-viewport"); Object.defineProperty(port, "scrollHeight", {value: 900, configurable: true}); Object.defineProperty(port, "clientHeight", {value: 100, configurable: true});
 	  port.scrollTop = 800; port.dispatchEvent(new Event("scroll")); port.scrollTop = 200; port.dispatchEvent(new Event("scroll"));
-	  thread.update({available: true, turns: [{id: "t1", state: "complete", prompt: "Hello", blocks: []}, {id: "t2", state: "streaming", prompt: "Other", blocks: []}]})`)
+	  thread.update({turns: [{id: "t1", state: "complete", prompt: "Hello", blocks: []}, {id: "t2", state: "streaming", prompt: "Other", blocks: []}]})`)
 	b.says(`port.scrollTop`, "200")
 	b.run(`thread.sent("More")`)
 	b.says(`port.scrollTop`, "900")
@@ -84,49 +81,19 @@ func TestAPlanNamesNoFolderOfTheEngine(t *testing.T) {
 func TestAnEmptyListIsStillComing(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	needs.Engines = func(context.Context) ([]web.Engine, error) {
+	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 		return []web.Engine{{ID: "claude", Models: []web.Model{}, Coming: "Marshal is installing the adapter."}}, nil
 	}
 	_, p := openWith(t, needs)
 	p.shows("conversation.facts.coming", "Marshal is installing the adapter.")
 }
 
-// The same with the list that every window sees: the message is added anew and moved to
+// In the list that every window sees the message is added anew and moved to
 // its place, and without a running reply its words go back to the message box.
 func TestARemovedMessageComesBackToTheSharedList(t *testing.T) {
 	t.Parallel()
 	o := newOutside()
 	needs := o.needs()
-	var mu sync.Mutex
-	var all []web.Queued
-	n := 0
-	place := func(id string) int { return slices.IndexFunc(all, func(q web.Queued) bool { return q.ID == id }) }
-	needs.Conversation.Queue = &web.Queue{
-		Add: func(m web.Message) error {
-			mu.Lock()
-			defer mu.Unlock()
-			n++
-			all = append(all, web.Queued{ID: fmt.Sprint("m", n), Text: m.Text})
-			return nil
-		},
-		List: func(string) ([]web.Queued, error) { mu.Lock(); defer mu.Unlock(); return slices.Clone(all), nil },
-		Edit: func(string, string, string) error { return nil },
-		Move: func(_, id, before string) error {
-			mu.Lock()
-			defer mu.Unlock()
-			one := all[place(id)]
-			all = slices.Delete(all, place(id), place(id)+1)
-			all = slices.Insert(all, place(before), one)
-			return nil
-		},
-		Remove: func(_, id string) error {
-			mu.Lock()
-			defer mu.Unlock()
-			all = slices.Delete(all, place(id), place(id)+1)
-			return nil
-		},
-		GoOn: func(string) error { return nil }, SendNow: func(string, string) error { return nil },
-	}
 	_, p := openWith(t, needs)
 	p.tell(map[string]any{"action": "send", "text": "wait"})
 	p.shows("thread.turns.0.thinking", true)

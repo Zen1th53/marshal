@@ -49,7 +49,7 @@ func TestMoreOfTheMap(t *testing.T) {
 		Inside: func(string) (web.MapPartRead, bool, error) {
 			return web.MapPartRead{Made: time.Now(), Old: true}, true, nil
 		},
-		ReadPart: func(_ context.Context, part string) <-chan web.MapEvent {
+		ReadPartWith: func(_ context.Context, part string, _ web.MapBuilder) <-chan web.MapEvent {
 			asked <- part
 			out := make(chan web.MapEvent, 2)
 			out <- web.MapEvent{Kind: web.MapProgress, Text: "Reading 3 files"}
@@ -90,7 +90,7 @@ func TestMoreOfTheMap(t *testing.T) {
 
 	place, _ := json.Marshal(fields{"ready": true, "state": "map", "can": fields{"point": true, "talk": true, "readpart": true, "inside": true, "plan": true, "builder": true}})
 	b := mountMap(t, m, fields{"places": fields{"map": json.RawMessage(place)}})
-	b.run(`globalThis.show = place => map.update({settingsActions: {projectId: "/p"}, settings: {engines: {claude: {model: {options: [{id: "opus", name: "Opus", efforts: [{id: "high", name: "High"}]}]}}, codex: {model: {options: [{id: "gpt", name: "GPT"}]}}}},
+	b.run(`globalThis.show = place => map.update({folder: "/p", settings: {engines: {claude: {model: {options: [{id: "opus", name: "Opus", efforts: [{id: "high", name: "High"}]}]}}, codex: {model: {options: [{id: "gpt", name: "GPT"}]}}}},
 	  places: {map: {version: ++version, trouble: "", busy: "", indexed: true, ...place}}}, {current: "architecture"});
 	  found = {status: "done", read: true, old: true, made: "2026-01-02T09:00:00Z"}; globalThis.here = ` + string(place) + `; show(here)`)
 	b.run(`press(slot, "Select Store")`)

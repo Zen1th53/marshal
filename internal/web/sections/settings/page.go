@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -47,7 +48,7 @@ type Past struct {
 type Look struct {
 	Appearance string   `json:"appearance"` // "system", "dark" or "light"
 	Navigation string   `json:"navigation"` // "menu" or "icons"
-	StatusLine []string `json:"statusLine"` // what is on, in order: the IDs in line, below
+	StatusLine []string `json:"-"`          // what is on, in order: the IDs in line, below
 }
 
 // Group is a heading with its settings.
@@ -279,32 +280,21 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 var line = [][2]string{{"project", "path"}, {"engine", "engine"}, {"turn", "turn"}, {"context", "ctx"}, {"limits", "limits"}, {"clock", "time"},
 	{"branch", "branch"}, {"workers", "workers"}, {"resets", "resets"}, {"tokens", "tokens"}, {"speed", "rate"}}
 
-// usualItems is how many of them stand on the line when nobody chose, from the first.
-const usualItems = 5
-
-// StatusLine is the arrangement of the status line for the carried page: what is
-// on in its order, then the rest.
-func (p *Page) StatusLine() any {
+// StatusLine is what stands on the status line, in its order, by the names of the
+// page. It is nil where nothing tells how the page looks.
+func (p *Page) StatusLine() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	usual := []map[string]any{}
-	for i, item := range line {
-		usual = append(usual, map[string]any{"id": item[1], "enabled": i < usualItems})
+	if p.look == nil {
+		return nil
 	}
-	layout, on := []map[string]any{}, map[string]bool{}
+	out := []string{}
 	for _, id := range p.look.StatusLine {
 		for _, item := range line {
-			if item[0] == id && !on[id] {
-				on[id] = true
-				layout = append(layout, map[string]any{"id": item[1], "enabled": true})
+			if item[0] == id && !slices.Contains(out, item[1]) {
+				out = append(out, item[1])
 			}
 		}
 	}
-	for _, item := range line {
-		if !on[item[0]] {
-			layout = append(layout, map[string]any{"id": item[1], "enabled": false})
-		}
-	}
-	return map[string]any{"revision": p.version, "preference": map[string]any{"layout": layout},
-		"presets": []map[string]any{{"id": "usual", "name": "Usual", "suggested": true, "layout": usual}}}
+	return out
 }

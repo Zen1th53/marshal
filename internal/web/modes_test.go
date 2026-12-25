@@ -13,7 +13,7 @@ import (
 // told its modes yet.
 func modesOutside(o *outside) web.Needs {
 	needs := o.needs()
-	needs.Engines = func(context.Context) ([]web.Engine, error) {
+	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 		one := func(id string) []web.Model { return []web.Model{{ID: id, Name: id}} }
 		return []web.Engine{
 			{ID: "claude", Model: "opus", Models: one("opus"), Modes: []web.Mode{
@@ -50,7 +50,7 @@ func TestPermissionModes(t *testing.T) {
 	o := newOutside()
 	needs := modesOutside(o)
 	report := make(chan web.Event)
-	needs.Send = func(_ context.Context, m web.Message) <-chan web.Event {
+	needs.Conversation.Send = func(_ context.Context, m web.Message) <-chan web.Event {
 		o.mu.Lock()
 		o.got = append(o.got, m)
 		o.mu.Unlock()
@@ -67,7 +67,7 @@ func TestPermissionModes(t *testing.T) {
 		}()
 		return out
 	}
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{ID: "1", Text: "Old", Engine: "claude", State: web.TurnFinished, Mode: "auto"}}, nil
 	}
 	var mu sync.Mutex

@@ -1,6 +1,6 @@
 // Unsent messages that were set aside. They stay in this browser, for one
-// project, and are never sent to Marshal. The browser keeps them by the Board's
-// address, and a Board that starts again has another port. Every text is written with
+// project, and are never sent to Marshal. The browser keeps them by the page's
+// address, and a Marshal that starts again can have another port. Every text is written with
 // textContent.
 //
 // box.text() is the whole message, box.fill(text) puts one into the message

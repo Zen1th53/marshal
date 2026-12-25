@@ -1,17 +1,16 @@
-// Activity: what happened here, who did it and with which model. The Board's
-// events, the Marshal's own steps and its questions stand in one stream. Every
+// Activity: what happened here, who did it and with which model. The lines of
+// the journal, the Marshal's own steps and its questions stand in one stream. Every
 // text comes from outside: textContent only.
 import "./console-ask.js";
 import {make, press, drawing, plural, capital, clock, span, ago, mark, heading, choices, rows, scene, waiting} from "./console-places.js";
 import {engineName, modelName} from "./console-engines.js";
 
-const hex = /\b(?:decision-)?[0-9a-f]{12,}\b/gi;
+const hex = /\b[0-9a-f]{12,}\b/gi;
 const kinds = {
-  work: {name: "Work", of: ["signal", "lane_admission", "build"]}, review: {name: "Reviews", of: ["review", "review_returned", "review_note"]},
-  merge: {name: "Finished", of: ["merge", "decline"]}, plan: {name: "Plan and architecture", of: ["plan", "arch", "map"]}, memory: {name: "Memory", of: ["memory"]}, marshal: {name: "The Marshal's steps", of: []}, request: {name: "Its questions", of: []}
+  work: {name: "Work", of: ["build"]}, review: {name: "Reviews", of: ["review"]},
+  merge: {name: "Finished", of: ["merge", "decline"]}, plan: {name: "Plan and architecture", of: ["plan", "map"]}, memory: {name: "Memory", of: ["memory"]}, marshal: {name: "The Marshal's steps", of: []}, request: {name: "Its questions", of: []}
 };
 const answers = {allow: "You allowed it", decline: "It was refused", expired: "It expired before it was answered", pending: "Waits for an answer"};
-const steps = {read: "Read", check: "Checked", draft: "Wrote", assign: "Gave", start: "Began"};
 
 // Work that really went into the project. The other lines of this kind tell that a merge
 // began or failed, or that a result was declined. A title is the user's own text, so the
@@ -19,47 +18,23 @@ const steps = {read: "Read", check: "Checked", draft: "Wrote", assign: "Gave", s
 const came = e => e.kind === "merge" && /^(?:The work(?: of “.*”)? was merged(?: into [^“”]+)?|Merge(?: of “.*”)? finished)\.$/s.test(e.text || "");
 
 // Ids say nothing to a reader.
-export function plain(text) {
-  text = String(text || "");
-  const asked = /^Marshal decision requested:\s*decision-[0-9a-z]+\s*(\S*)\s*(.*)$/i.exec(text.split("\n")[0]);
-  if (asked) {
-    const about = asked[2].replace(/\b[A-Z]+(?:-[A-Z]+)*-[0-9a-f]{8,}\b/g, "").replace(hex, "").trim();
-    return "The Marshal asked about " + (asked[1] || "a decision").replace(/[-_]/g, " ") + (about ? ": " + about : "");
-  }
-  return text.replace(/\bdecision-[0-9a-f]{6,}\b/gi, "a decision").replace(hex, "…")
-    .replace(/\b(claude|codex|agy|antigravity|opencode)-(\d+)\b/g, (_, engine, n) => engineName(engine) + " " + n)
-    .replace(/\b(turn with) (claude|codex|agy|antigravity|opencode)\b/g, (_, said, engine) => said + " " + engineName(engine));
-}
+export const plain = text => String(text || "").replace(hex, "…");
 
-// Who did it, as far as the Board says so; nothing is guessed.
-export function whoOf(event, frame) {
-  const text = String(event.text || ""), id = event.task || (/\bT\d{2,}\b/.exec(text) || [])[0] || "";
-  const task = (frame.tasks || []).find(t => t.id === id);
-  if (/^You\b/.test(text) || event.kind === "arch" && /in browser$/.test(text)) return {you: true, name: "You", task};
-  const lane = /\b(claude|codex|agy|antigravity|opencode)-\d+\b/.exec(text), named = /^(Claude|Codex|Antigravity|OpenCode)\b/.exec(text);
-  let provider = lane?.[1] || (named && {Claude: "claude", Codex: "codex", Antigravity: "agy", OpenCode: "opencode"}[named[1]]) || "";
-  if (!provider && ["merge", "decline"].includes(event.kind) && task) provider = task.writer;
-  if (!provider && event.kind === "signal" && task) provider = task.writer;
-  if (!provider) return {marshal: true, name: "Marshal", task};
-  const at = lane && frame.lanes?.items?.find(l => l.name === lane[0]);
-  const model = at?.model || (task?.writer === provider && !event.kind.startsWith("review") ? task.model : "");
-  return {provider, model: model || "", name: engineName(provider), task};
+// Who did it, as far as the line says so; nothing is guessed.
+function whoOf(event) {
+  const named = /^(Claude|Codex|Antigravity)\b/.exec(event.text || "");
+  const provider = named ? {Claude: "claude", Codex: "codex", Antigravity: "agy"}[named[1]] : "";
+  return provider ? {provider, model: "", name: engineName(provider)} : {marshal: true, name: "Marshal"};
 }
 
 export function stream(frame) {
-  const out = [], titles = new Map((frame.tasks || []).map(t => [t.id, t.title]));
-  const named = text => plain(text).replace(/\bT\d{2,}\b/g, id => titles.has(id) ? "“" + titles.get(id) + "”" : id);
-  (frame.activity || []).forEach((e, i) => {
-    const group = Object.keys(kinds).find(k => kinds[k].of.includes(e.kind)) || "other";
-    const exact = ["refused", "review_returned", "review_note", "chat-order"].includes(e.kind);
-    out.push({key: e.id || "a" + e.at + e.kind + e.text.slice(0, 40), at: Date.parse(e.last || e.at), first: Date.parse(e.at), group, tone: e.tone, merged: came(e), count: e.count > 1 ? e.count : 0,
-      text: exact ? e.text : named(e.text), detail: e.detail || "", who: whoOf(e, frame), i});
-  });
-  for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text, at: Date.parse(s.at), group: "marshal", tone: s.state === "failed" ? "warn" : "", count: 0,
-    text: !s.kind ? named(consoleAsk.title(s.text)) : s.kind === "assign" ? "Gave " + named(s.text).replace(/^gave /i, "") : (steps[s.kind] || capital(s.kind)) + " " + named(s.text).replace(/^(read|checked|wrote) /i, "").trim(), detail: "", who: {marshal: true, name: "Marshal", model: s.model || frame.steps.model || ""}});
-  for (const r of frame.requests || []) out.push({key: "r" + r.sent + r.what, at: Date.parse(r.sent), group: "request", count: 0, open: r.answer === "pending",
+  const out = (frame.activity || []).map(e => ({key: e.id, at: Date.parse(e.at), group: Object.keys(kinds).find(k => kinds[k].of.includes(e.kind)) || "other",
+    tone: e.tone, merged: came(e), text: plain(e.text), who: whoOf(e)}));
+  for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text, at: Date.parse(s.at), group: "marshal", tone: s.state === "failed" ? "warn" : "",
+    text: plain(consoleAsk.title(s.text)), who: {marshal: true, name: "Marshal", model: s.model || ""}});
+  for (const r of frame.requests || []) out.push({key: "r" + r.sent + r.what, at: Date.parse(r.sent), group: "request",
     tone: r.answer === "allow" ? "ok" : r.answer === "decline" || r.answer === "expired" || r.answer === "pending" ? "warn" : "",
-    text: "Asked: " + named(consoleAsk.brief(r.what)), detail: "", said: (answers[r.answer] || capital(r.answer)) + (r.latencySec ? " after " + span(r.latencySec) : ""), who: {marshal: true, name: "Marshal"}});
+    text: "Asked: " + plain(consoleAsk.brief(r.what)), said: (answers[r.answer] || capital(r.answer)) + (r.latencySec ? " after " + span(r.latencySec) : ""), who: {marshal: true, name: "Marshal"}});
   return out.filter(e => e.at > 0).sort((a, b) => b.at - a.at);
 }
 
@@ -97,7 +72,7 @@ export function mountConsoleView(slot, board) {
     for (const e of all) {
       const i = 47 - Math.floor((now - e.at) / part);
       if (i < 0 || i > 47) continue;
-      bars[i].n += e.count || 1;
+      bars[i].n++;
       if (loud(e) || !bars[i].tone) bars[i].tone = e.tone;
     }
     const most = Math.max(1, ...bars.map(b => b.n));
@@ -112,7 +87,7 @@ export function mountConsoleView(slot, board) {
   // What was merged in the last hour, in twelve parts of five minutes.
   function paintMerges(all) {
     const bars = Array(12).fill(0);
-    for (const e of all) if (e.merged && now - e.at < 3600000) bars[11 - Math.max(0, Math.floor((now - e.at) / 300000))] += e.count || 1;
+    for (const e of all) if (e.merged && now - e.at < 3600000) bars[11 - Math.max(0, Math.floor((now - e.at) / 300000))]++;
     const sum = bars.reduce((a, b) => a + b, 0), most = Math.max(1, ...bars);
     merges.hidden = !sum;
     merged.textContent = plural(sum, "merge") + " in the last hour";
@@ -121,14 +96,9 @@ export function mountConsoleView(slot, board) {
 
   function row(e) {
     const li = make("li", "av-row"), time = make("time"), text = make("div", "av-text"), says = make("p"), by = make("p", "av-by");
-    const sign = e.who.provider ? mark({provider: e.who.provider, model: e.who.model}) : make("i", "av-sign", e.who.you ? "you" : "M");
+    const sign = e.who.provider ? mark({provider: e.who.provider, model: e.who.model}) : make("i", "av-sign", "M");
     if (!e.who.provider) sign.setAttribute("aria-hidden", "true");
     text.append(says, by);
-    if (e.detail) {
-      const more = make("details");
-      more.append(make("summary", "", "What it said"), make("pre"));
-      text.append(more);
-    }
     li.append(time, sign, text);
     return li;
   }
@@ -138,35 +108,26 @@ export function mountConsoleView(slot, board) {
     time.dateTime = new Date(e.at).toISOString();
     time.textContent = clock(e.at);
     says.textContent = e.text;
-    const key = JSON.stringify([e.who.name, e.who.model, e.who.task?.title, e.count, e.said, e.count && e.first]);
+    const key = JSON.stringify([e.who.name, e.who.model, e.said]);
     if (by.dataset.key !== key) {
       by.dataset.key = key;
-      by.replaceChildren(make("span", "", [e.who.name, modelName(e.who.model), e.said, e.count ? e.count + " times since " + clock(e.first) : ""].filter(Boolean).join(" · ")));
-      const task = e.who.task;
-      if (task) by.append(press(e.text.includes(task.title) ? "Open the task" : task.title, () => board.show("tasks", task.id), "pl-word", {"aria-label": "Open the task " + task.title}));
+      by.replaceChildren(make("span", "", [e.who.name, modelName(e.who.model), e.said].filter(Boolean).join(" · ")));
     }
-    const pre = text.querySelector("pre");
-    if (pre && pre.textContent !== e.detail) pre.textContent = e.detail;
   }
 
   function paintChat() {
-    const c = frame.chat || {}, m = frame.marshal || {}, known = !!m.provider;
-    chat.hidden = !known;
-    if (!known) return;
-    const quiet = frame.steps?.quietSec, lines = [
-      c.stage === "failed" ? ["bad", "The chat stopped" + (c.error ? ": " + plain(c.error) : "") + ". Send the Marshal a message and it starts again."] :
-        c.bound || m.chatBound ? ["ok", "Connected to " + engineName(m.provider) + (m.model ? " " + modelName(m.model) : "") + "."] : ["warn", "Not connected. It connects with your next message."],
-      quiet ? ["", "It last used a tool " + span(quiet) + " ago."] : null,
-      c.answered ? ["", plural(c.answered, "question") + " answered."] : null,
-      c.resent ? ["", plural(c.resent, "message") + " had to be sent again."] : null,
-      c.restarts ? ["", "It was restarted " + plural(c.restarts, "time") + (c.reboundAt ? ", and was back at " + clock(c.reboundAt) : "") + "."] : null
-    ].filter(Boolean);
+    const m = frame.marshal || {};
+    chat.hidden = !m.provider;
+    if (!m.provider) return;
     if (!chat.firstChild) {
       const top = make("header");
       top.append(make("h2", "", "The Marshal's chat"));
       chat.append(top, make("ul"));
+      chat.lastChild.append(make("li"));
+      chat.lastChild.firstChild.dataset.tone = "ok";
     }
-    rows(chat.lastChild, lines, (l) => l[1].replace(/\d+/g, ""), () => make("li"), (li, [tone, text]) => { li.dataset.tone = tone; if (li.textContent !== text) li.textContent = text; });
+    const says = chat.lastChild.firstChild, text = "Connected to " + engineName(m.provider) + (m.model ? " " + modelName(m.model) : "") + ".";
+    if (says.textContent !== text) says.textContent = text;
   }
 
   function paint() {
@@ -192,13 +153,13 @@ export function mountConsoleView(slot, board) {
     choices(head.tools, "What", [{id: "", name: "Everything"}, ...(need.length ? [{id: "loud", name: "Needs a look", count: need.length, tone: "warn"}] : []),
       ...Object.keys(kinds).filter(count).map(id => ({id, name: kinds[id].name, count: count(id)}))], kind, id => { kind = id; much = 60; paint(); });
     const people = new Map();
-    for (const e of all) people.set(e.who.provider || (e.who.you ? "you" : "marshal"), e.who);
+    for (const e of all) people.set(e.who.provider || "marshal", e.who);
     if (who && !people.has(who)) who = "";
-    const order = ["marshal", "you", "claude", "codex", "agy", "antigravity", "opencode"];
+    const order = ["marshal", "claude", "codex", "agy"];
     if (people.size > 1) choices(head.tools, "Who", [{id: "", name: "Everybody"}, ...order.filter(id => people.has(id)).map(id => ({id, name: people.get(id).name, provider: people.get(id).provider}))],
       who, id => { who = id; much = 60; paint(); });
     if (body.dataset.state !== "list") { body.dataset.state = "list"; body.replaceChildren(); }
-    const fits = all.filter(e => (!kind || (kind === "loud" ? loud(e) : e.group === kind)) && (!who || (e.who.provider || (e.who.you ? "you" : "marshal")) === who));
+    const fits = all.filter(e => (!kind || (kind === "loud" ? loud(e) : e.group === kind)) && (!who || (e.who.provider || "marshal") === who));
     const days = [];
     for (const e of fits.slice(0, much)) {
       const name = dayName(e.at, now);

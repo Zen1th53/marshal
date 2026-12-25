@@ -114,7 +114,7 @@ func (p *Page) Frame() any {
 	return map[string]any{"ready": p.needs.LastLines != nil, "trouble": p.trouble}
 }
 
-// Activity are the lines in the form the carried page draws, the newest first.
+// Activity are the lines as the page draws them, the newest first.
 func (p *Page) Activity() []map[string]any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -122,8 +122,8 @@ func (p *Page) Activity() []map[string]any {
 	for i := len(p.lines) - 1; i >= 0; i-- {
 		l := p.lines[i]
 		at := l.Time.UTC().Format(time.RFC3339Nano)
-		out = append(out, map[string]any{"id": "line-" + strconv.Itoa(p.seen+i), "at": at, "last": at,
-			"kind": l.Kind, "text": l.Text, "detail": "", "count": 0, "tone": tone(l)})
+		out = append(out, map[string]any{"id": "line-" + strconv.Itoa(p.seen+i), "at": at,
+			"kind": l.Kind, "text": l.Text, "tone": tone(l)})
 	}
 	return out
 }

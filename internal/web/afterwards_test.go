@@ -84,7 +84,7 @@ func TestTheFirstPageNamesTheSecondThatWasCutOff(t *testing.T) {
 	c := &cutOff{turn: web.Turn{ID: "t1", Text: "Build it", Engine: "claude", State: web.TurnFinished, Who: web.Both, Reply: []web.Part{{Text: "Built."}},
 		Second: &web.Turn{Engine: "codex", Model: "gpt", State: web.TurnStopped, CutOff: true, EndedByMarshal: true}}}
 	needs := c.needs()
-	needs.Conversations = func() ([]web.Summary, error) { return []web.Summary{{ID: "kept-1", Title: "Build it"}}, nil }
+	needs.Conversation.Conversations = func() ([]web.Summary, error) { return []web.Summary{{ID: "kept-1", Title: "Build it"}}, nil }
 	needs.Conversation.Two = (&pairs{}).needs().Conversation.Two
 	_, p := openWith(t, needs)
 	board := p.shows("waits.0.id", "kept-1")

@@ -23,12 +23,12 @@ func TestFollowsTheOtherWindow(t *testing.T) {
 	turns := []web.Turn{{ID: "1", Text: "Old words", Engine: "codex", State: web.TurnFinished, Reply: []web.Part{{Text: "Old reply"}}}}
 	last := time.Now()
 	var events chan web.Event
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		return slices.Clone(turns), nil
 	}
-	needs.Conversations = func() ([]web.Summary, error) {
+	needs.Conversation.Conversations = func() ([]web.Summary, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		return []web.Summary{{ID: "kept-9", Title: "Shared", Last: last}}, nil
@@ -39,7 +39,7 @@ func TestFollowsTheOtherWindow(t *testing.T) {
 		return events, events != nil && id == "kept-9"
 	}
 	answered := make(chan string, 1)
-	needs.Answer = func(_, _, choice string) error { answered <- choice; return nil }
+	needs.Conversation.Answer = func(_, _, choice string) error { answered <- choice; return nil }
 	_, p := openWith(t, needs)
 	p.talk("/api/conversation", map[string]any{"action": "resume", "target": "kept-9"})
 	f := p.until("the kept words", func(f frame) bool { return len(f.Thread.Turns) == 1 })
@@ -175,13 +175,22 @@ func TestOpenAgainAfterRestart(t *testing.T) {
 	}
 }
 
+// news tells one sentence that belongs to no reply.
+func news(text string) func(context.Context) <-chan string {
+	return func(context.Context) <-chan string {
+		out := make(chan string, 1)
+		out <- text
+		return out
+	}
+}
+
 // What belongs to no reply is told until it is closed, and a conversation can
 // say of itself that it is only to be read.
 func TestNoticesAndNotes(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	needs.Conversation.Notices = func() []string { return []string{"The sound file is gone."} }
-	needs.Conversations = func() ([]web.Summary, error) {
+	needs.Conversation.News = news("The sound file is gone.")
+	needs.Conversation.Conversations = func() ([]web.Summary, error) {
 		return []web.Summary{{ID: "old", Title: "Older", Note: "From Marshal 1.0", ReadOnly: true, Last: time.Now()}}, nil
 	}
 	_, p := openWith(t, needs)
@@ -312,7 +321,7 @@ func TestAKeptMemoryStandsOnce(t *testing.T) {
 func TestOneFigureForTheContext(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{ID: "1", Text: "Hi", Engine: "claude", State: web.TurnFinished, Facts: web.Facts{ContextUsed: 9600, ContextSize: 200000}}}, nil
 	}
 	_, p := openWith(t, needs)
@@ -366,7 +375,7 @@ func TestMapNamesAndLayers(t *testing.T) {
 func TestTheWayBackIsSaid(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	needs.Conversation.Notices = func() []string { return []string{"Something to close."} }
+	needs.Conversation.News = news("Something to close.")
 	_, p := openWith(t, needs)
 	p.shows("notices.0", "Something to close.")
 	for name, c := range map[string]struct{ answer, want string }{

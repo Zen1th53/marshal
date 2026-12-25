@@ -144,10 +144,8 @@
   #console-shell .cc-row :is(.cp-more,.cc-functions) { align-self:start; }
   #console-shell .cc-row > .cc-context { align-self:start; margin-top:12px; }
 }
-#console-shell .console-compose .cp-doing:not([hidden]) { display:flex; flex-wrap:wrap; gap:0 14px; max-width:100%; text-align:start; font:13px/1.5 var(--sans); }
-#console-shell :is(.cp-facts,.cp-doing) > span { white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+#console-shell .cp-facts > span { white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
 #console-shell .cp-full { color:var(--bad); }
-#console-shell .cp-notes p { margin:2px 0; }
 /* The windows of the box stand right above it, at the button that opened them. */
 #console-shell .cp-dialog {
   --cp-wide:min(560px,calc(100vw - 24px));

@@ -15,12 +15,12 @@ func TestHelpOnThePage(t *testing.T) {
 	t.Parallel()
 	o := newOutside()
 	needs := o.needs()
-	needs.Project = func() (web.Project, error) {
+	needs.Conversation.Project = func() (web.Project, error) {
 		return web.Project{Name: "notes", Folder: "/work/notes", Branch: "main", Dirty: 3}, nil
 	}
 	needs.Install.Version = func() string { return "1.0.0" }
 	needs.Install.NewVersion = func(context.Context) web.Update { return web.Update{Newer: true, Version: "9.9.9"} }
-	needs.Install.PrepareReport = func(words string) (web.Report, error) {
+	needs.Install.PrepareReportWith = func(words, _ string) (web.Report, error) {
 		return web.Report{ID: "r", Fields: []web.Field{{Name: "What went wrong", Value: words}}, Issue: "https://example.org/issues/new?version=1"}, nil
 	}
 	needs.Install.SendReport = func(context.Context, string) web.Outcome { return web.Outcome{Sent: true, Sentence: "Sent."} }
@@ -86,7 +86,7 @@ func TestPinnedConversations(t *testing.T) {
 	o := newOutside()
 	needs := o.needs()
 	pinned := map[string]bool{}
-	needs.Conversations = func() ([]web.Summary, error) {
+	needs.Conversation.Conversations = func() ([]web.Summary, error) {
 		return []web.Summary{{ID: "a", Title: "New"}, {ID: "b", Title: "Old", Pinned: pinned["b"]}}, nil
 	}
 	needs.Conversation.Pin = func(id string, on bool) error { pinned[id] = on; return nil }

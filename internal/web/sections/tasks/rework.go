@@ -10,11 +10,8 @@ import (
 
 // standard is what works when the user chose nothing.
 func (p *Page) standard(what string) With {
-	switch {
-	case p.needs.DefaultFor != nil:
+	if p.needs.DefaultFor != nil {
 		return p.needs.DefaultFor(what)
-	case p.needs.Default != nil:
-		return p.needs.Default()
 	}
 	return With{}
 }

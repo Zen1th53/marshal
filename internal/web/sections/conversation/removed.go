@@ -5,11 +5,10 @@ import "slices"
 const notRemoved = "This message cannot be brought back any more."
 
 // removed is the message that the user took out of what waits last, so that one press
-// can bring it back as it was. One of the two is set.
+// can bring it back as it was.
 type removed struct {
 	id, next string // next is the one that stood behind it
-	own      *message
-	shared   *Queued
+	message  Queued
 }
 
 // bringBack puts a removed message where every window sees it again. When it would go
@@ -17,12 +16,12 @@ type removed struct {
 func (c *Chat) bringBack(t *talk, id string) reply {
 	c.mu.Lock()
 	r, kept := t.removed, t.kept
-	if r == nil || r.shared == nil || r.id != id {
+	if r == nil || r.id != id {
 		c.mu.Unlock()
 		return refused(notRemoved)
 	}
 	t.removed = nil
-	m := *r.shared
+	m := r.message
 	if m.Held || !c.busy(t) {
 		c.mu.Unlock()
 		out := reply{Status: "done", Message: m.Text}

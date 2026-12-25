@@ -34,7 +34,7 @@ func (s *starting) needs() web.Needs {
 			s.open, s.at = m, time.Now().Add(startTakes)
 		}
 	}
-	needs.Send = func(_ context.Context, m web.Message) <-chan web.Event {
+	needs.Conversation.Send = func(_ context.Context, m web.Message) <-chan web.Event {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.got = append(s.got, m)
@@ -108,7 +108,7 @@ func TestAMessageWhileTheModelsAreRead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := &starting{}
 			needs := s.needs()
-			needs.Engines = func(context.Context) ([]web.Engine, error) {
+			needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 				e := web.Engine{ID: "claude", Coming: "Reading its models."}
 				if choose {
 					e.Models = []web.Model{{ID: "opus"}, {ID: "sonnet"}}
@@ -156,8 +156,8 @@ func TestWhatIsToldToGetReady(t *testing.T) {
 	var mu sync.Mutex
 	var told []web.Message
 	needs.Conversation.GetReady = func(m web.Message) { mu.Lock(); defer mu.Unlock(); told = append(told, m) }
-	engines := needs.Engines
-	needs.Engines = func(ctx context.Context) ([]web.Engine, error) {
+	engines := needs.Conversation.Engines
+	needs.Conversation.Engines = func(ctx context.Context) ([]web.Engine, error) {
 		all, err := engines(ctx)
 		all[0].Modes = []web.Mode{{ID: "ask", Name: "Ask", Start: true}, {ID: "plan", Name: "Plan"}}
 		return all, err
@@ -245,7 +245,7 @@ func TestMoreModelsCome(t *testing.T) {
 	var told []web.Message
 	more := make(chan bool)
 	needs.Conversation.GetReady = func(m web.Message) { told = append(told, m) }
-	needs.Engines = func(context.Context) ([]web.Engine, error) {
+	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 		select {
 		case <-more:
 			levels := []web.Effort{{ID: "low"}, {ID: "high"}}

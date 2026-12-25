@@ -154,11 +154,11 @@ func (b *browser) calm() {
 const talkPage = `
   const at = {thread: document.createElement("div"), dock: document.createElement("div")};
   document.body.append(at.thread, at.dock);
-  const board = {composerCapabilities: () => [], draft: () => "", say: async () => ({accepted: true, message: ""}), settingReceipt: async () => null,
+  const board = {composer: {mount(box) { this.box = box; }, update(f, state) { this.box.update(state); }, dispose() {}}, draft: () => "", say: async () => ({accepted: true, message: ""}),
     provider: {post: async () => ({status: "done", text: ""}), id: () => "1", again: async () => {}}};
   const talk = mountConsoleConversation(at.thread, at.dock, board);
-  const frame = turns => ({settingsActions: {projectId: "/p", capabilities: []}, console: {mode: "manual"}, act: {tokens: {say: "x"}, sayMax: 2000}, marshal: {provider: "codex"},
-    settings: {}, thread: {available: true, turns}, conversation: {id: "chat-1", facts: {generation: 1, provider: "codex", model: {current: "gpt-6-luna", options: []}, level: {current: "", options: []}, can: {stop: true}}}});
+  const frame = turns => ({folder: "/p", console: {}, act: {tokens: {say: "x"}, sayMax: 2000}, marshal: {provider: "codex"},
+    settings: {}, thread: {turns}, conversation: {id: "chat-1", facts: {generation: 1, provider: "codex", model: {current: "gpt-6-luna", options: []}, level: {current: "", options: []}, can: {stop: true}}}});
 `
 
 // TestTalkSaysWhatHappened draws the conversation in the states a user met.

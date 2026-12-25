@@ -87,7 +87,7 @@ func TestFolderButtons(t *testing.T) {
 	b.last(`"identity"`, `"name":"Ann"`, `"email":"ann@example.org"`)
 
 	// At any other time the page of this computer offers it.
-	b.run(`page.update({places: {install: {...install, checks: []}}, settingsActions: {projectId: "/w/shop"}}, view)`)
+	b.run(`page.update({places: {install: {...install, checks: []}}, folder: "/w/shop"}, view)`)
 	b.says(`slot.textContent`, "The folder Marshal works in", "/w/shop")
 	b.run(`press(slot, "Choose another folder")`)
 	b.run(`press(slot, "Work in shop")`)

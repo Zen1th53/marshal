@@ -267,8 +267,7 @@ func assemble(levels map[string]Drawing, history []Revision, report *Report, pro
 			if l.Stated {
 				origin = "stated"
 			}
-			connections[l.ID] = fields{"from": l.From, "to": l.To, "carries": l.Label, "origin": origin, "stated": l.Stated,
-				"from_part": l.FromPart, "to_part": l.ToPart}
+			connections[l.ID] = fields{"from": l.From, "to": l.To, "carries": l.Label, "origin": origin, "stated": l.Stated}
 		}
 		layouts[view] = layeredView(ids, lines, names)
 		named := []fields{}
@@ -351,10 +350,10 @@ func (p *Page) Frame() any {
 	n := p.needs
 	out := fields{
 		"ready": n.Show != nil, "version": p.version, "state": p.state, "trouble": p.trouble, "busy": p.busy, "indexed": p.indexed, "talks": said,
-		"can": map[string]bool{"index": n.Index != nil, "create": n.Create != nil || n.CreateWith != nil, "accept": n.Accept != nil, "point": n.Point != nil, "talk": n.Point != nil, "order": n.Point != nil && p.around.Order != nil,
+		"can": map[string]bool{"index": n.Index != nil, "create": n.CreateWith != nil, "accept": n.Accept != nil, "point": n.Point != nil, "talk": n.Point != nil, "order": n.Point != nil && p.around.Order != nil,
 			"conform": n.Conform != nil, "earlier": n.ShowAt != nil, "restore": n.Restore != nil, "find": n.Find != nil, "uses": n.Uses != nil, "search": n.Search != nil,
 			"related": n.Related != nil, "overview": n.Overview != nil, "lines": n.Lines != nil,
-			"readpart": n.ReadPart != nil || n.ReadPartWith != nil, "inside": n.Inside != nil, "plan": n.Problems != nil && n.PlanProblem != nil, "builder": n.Builders != nil && n.ChooseBuilder != nil},
+			"readpart": n.ReadPartWith != nil, "inside": n.Inside != nil, "plan": n.Problems != nil && n.PlanProblem != nil, "builder": n.Builders != nil && n.ChooseBuilder != nil},
 	}
 	if p.index != nil {
 		out["index"] = fields{"text": p.index.Text, "done": p.index.Done, "total": p.index.Total, "finished": p.index.Finished, "failed": p.index.Failed}
@@ -498,10 +497,6 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	case action == "readpart" && n.ReadPartWith != nil && q.ID != "":
 		who := p.leads()
 		return p.draw(q.Name, who, func(ctx context.Context) <-chan Event { return n.ReadPartWith(ctx, q.ID, who) })
-	case action == "create" && n.Create != nil:
-		return p.draw("", Builder{}, func(ctx context.Context) <-chan Event { return n.Create(ctx, q.Words) })
-	case action == "readpart" && n.ReadPart != nil && q.ID != "":
-		return p.draw(q.Name, Builder{}, func(ctx context.Context) <-chan Event { return n.ReadPart(ctx, q.ID) })
 	case action == "plan" && n.PlanProblem != nil:
 		if err := n.PlanProblem(q.ID, q.On); err != nil {
 			return refused(err)

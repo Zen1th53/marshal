@@ -119,7 +119,7 @@ func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 		Files: append(pages.Files(), motion.Files()),
 		Frame: func(sign func(card, action string) string) any { return pages.Frame(sign, shell.SayMax) },
 		Card:  pages.Card,
-		Act: func(action, card, _, value, text string) shell.Reply {
+		Act: func(action, card, value, text string) shell.Reply {
 			why := ""
 			if action == "say" {
 				why = pages.Say(text)

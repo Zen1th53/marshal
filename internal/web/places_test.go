@@ -171,7 +171,7 @@ func TestFollowsARunningReply(t *testing.T) {
 	t.Parallel()
 	o := newOutside()
 	needs := o.needs()
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{ID: "1", Text: "From the other window", Engine: "codex", State: web.TurnRunning, Reply: []web.Part{{Text: "Hal"}}}}, nil
 	}
 	events := make(chan web.Event)
@@ -238,8 +238,8 @@ func TestSettings(t *testing.T) {
 	}
 	w, p := openWith(t, needs)
 	board := p.shows("look.appearance", "dark")
-	if at(board, "settingsActions.console.preference.layout.0.id") != "time" || at(board, "settingsActions.console.preference.layout.1.enabled") != true {
-		t.Fatalf("the status line is %v", at(board, "settingsActions.console"))
+	if at(board, "statusLine.0") != "time" || at(board, "statusLine.1") != "engine" || at(board, "statusLine.2") != nil {
+		t.Fatalf("the status line is %v", at(board, "statusLine"))
 	}
 	p.shows("places.settings.groups.0.settings.0.parts.0.options.1.chosen", true)
 	p.says(p.do("settings", "set", fields{"id": "permissions", "option": "plan"}), "done")
@@ -322,7 +322,7 @@ func TestMap(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	sent := make(chan web.Message, 1)
-	needs.Send = func(_ context.Context, m web.Message) <-chan web.Event {
+	needs.Conversation.Send = func(_ context.Context, m web.Message) <-chan web.Event {
 		sent <- m
 		out := make(chan web.Event, 1)
 		out <- web.Event{Kind: web.Finished}
@@ -359,7 +359,7 @@ func TestMap(t *testing.T) {
 		Functions: func() (map[string][]web.PartFunction, error) {
 			return map[string][]web.PartFunction{"store": {{ID: "save", Title: "Keeps an order", Status: "partial"}}}, nil
 		},
-		Create: func(context.Context, string) <-chan web.MapEvent {
+		CreateWith: func(context.Context, string, web.MapBuilder) <-chan web.MapEvent {
 			mu.Lock()
 			drawn = true
 			mu.Unlock()
@@ -455,8 +455,8 @@ func TestMemory(t *testing.T) {
 			defer mu.Unlock()
 			return waiting, errors.New("One could not be read.")
 		},
-		Choose: func(id, choice string) error { mu.Lock(); defer mu.Unlock(); waiting = nil; return nil },
-		Search: func(text string) ([]web.Memory, error) { return []web.Memory{{ID: "m2", Title: "Found " + text}}, nil },
+		ChooseSeen: func(string, string, time.Time) error { mu.Lock(); defer mu.Unlock(); waiting = nil; return nil },
+		Search:     func(text string) ([]web.Memory, error) { return []web.Memory{{ID: "m2", Title: "Found " + text}}, nil },
 	}
 	_, p := openWith(t, needs)
 	board := p.shows("places.memory.waiting.0.title", "Uses Go")

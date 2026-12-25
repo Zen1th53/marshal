@@ -23,9 +23,9 @@ type Site struct {
 	Frame func(sign func(card, action string) string) any
 	// Card names what the buttons of the present frame belong to.
 	Card func() string
-	// Act carries out a pressed button: "say" with a text, or "decide" with a
-	// choice and its value on card.
-	Act func(action, card, choice, value, text string) Reply
+	// Act carries out a pressed button: "say" with a text, or "decide" with the
+	// value of a choice on card.
+	Act func(action, card, value, text string) Reply
 	// Talk answers the conversation's own requests: part "conversation" or
 	// "provider", and the request as the page sent it.
 	Talk func(part string, body []byte) any

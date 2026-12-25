@@ -49,8 +49,7 @@ function createConsoleProvider(composer, board, sent) {
 
   const partIcons = {
     folder: ["M1.5 4.5v8h13v-7h-7l-1.500-2h-4.500z"],
-    branch: ["M4.500 5.200a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400ZM4.500 14.200a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400ZM11.500 6.700a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400Z", "M4.500 5.200v5.600M11.500 6.700c0 2.600-7 1.600-7 4.100"],
-    plan: ["M8 7.600a2.600 2.600 0 1 0 0-5.200 2.600 2.600 0 0 0 0 5.200ZM3 14c.4-3 2.400-4.600 5-4.600s4.600 1.600 5 4.600"]
+    branch: ["M4.500 5.200a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400ZM4.500 14.200a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400ZM11.500 6.700a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400Z", "M4.500 5.200v5.600M11.500 6.700c0 2.600-7 1.600-7 4.100"]
   };
   // How far the thinking goes, as a part of a ring.
   function ringMark() {
@@ -62,10 +61,6 @@ function createConsoleProvider(composer, board, sent) {
 
   const input = composer.element.querySelector("textarea"), row = input.parentElement;
   const above = make("div", "cp-above");
-  // What goes on beside the answer: the to-do list, sub-agents, commands.
-  const doing = button("cp-doing", "", () => open("about", doing));
-  doing.setAttribute("aria-haspopup", "dialog");
-  doing.hidden = true;
   const chips = make("div", "cc-queue cp-files");
   // Files of the project and the engine's own functions.
   const lists = typeof createConsoleBox === "function" ? createConsoleBox(input, {
@@ -73,7 +68,7 @@ function createConsoleProvider(composer, board, sent) {
     commands: () => facts?.commands || null, who: () => who(), say: text => { said.textContent = text; },
     open: () => owner && online && !!conversation, canFind: () => facts?.can?.find === true
   }) : null;
-  above.append(doing, ...(lists ? [lists.element] : []), chips);
+  above.append(...(lists ? [lists.element] : []), chips);
   const bar = make("div", "cp-bar");
   const pick = {}, value = {}, ring = ringMark();
   for (const kind of Object.keys(kinds)) {
@@ -95,7 +90,6 @@ function createConsoleProvider(composer, board, sent) {
   file.hidden = true;
   const attach = button("cp-pick cp-attach", "", () => canAttach() && file.click());
   attach.append(make("span", "cp-word", "Attach a file"), icon("M8 3.2v9.6M3.2 8h9.6"));
-  const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, composer.text()));
   const line = button("cp-facts", "", () => open("about", line));
   line.setAttribute("aria-haspopup", "dialog");
   bar.append(pair, ...(two ? [two.chip, two.who] : []), pick.mode, attach, file, ...(lists?.buttons || []), line);
@@ -108,21 +102,18 @@ function createConsoleProvider(composer, board, sent) {
   more.setAttribute("aria-expanded", "false");
   more.setAttribute("aria-label", "Conversation options");
   row.insertBefore(more, row.querySelector(".cc-submit"));
-  composer.tools.append(add);
-  add.hidden = true;
   const said = make("div", "cc-feedback cp-said");
   said.setAttribute("role", "status");
-  const notes = make("div", "cp-notes");
   const dialog = make("dialog", "cp-dialog");
   composer.element.insertBefore(above, row);
   row.insertBefore(bar, input.nextSibling || row.querySelector(".cc-functions"));
-  row.after(said, notes, dialog);
+  row.after(said, dialog);
 
   const store = createConsoleProvider.fileStore?.();
   let conversation = "", facts = null, quotas = [], engines = {}, workers = [], team = {}, dirty = 0, owner = false, online = false, disposed = false;
-  let most = 0;                // the Board's limit for a message
+  let most = 0;                // the limit for a message
   let busy = false;            // a message would wait now
-  let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]";
+  let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "";
   let setting = null;          // the pick that waits for the provider
   let waiting = null;          // the pick that follows it
   let files = [];              // {file, id, request, conversation}
@@ -168,28 +159,25 @@ function createConsoleProvider(composer, board, sent) {
     }
     return unsaid;
   }
-  // The models of one provider: the one that answers here, or another one the
-  // Board has a list of.
+  // The models of one provider: the one that answers here, or another one that
+  // has a list.
   function modelsOf(p) {
     const list = p === sits() && seen()?.model?.options || engines[p]?.model?.options;
     return (list || []).map(o => p === sits() ? o : {...o, provider: p});
   }
-  // An engine that only builds and reviews keeps its place in the window, and
-  // says there that it cannot lead a conversation.
-  const aside = p => p === "opencode" && p !== sits();
   // An engine that cannot be used here has its place too, with why and what helps,
   // and so has one about which nothing is known yet.
   const without = p => p !== sits() && !modelsOf(p).length;
   // One that has no way to only read is not offered as the second.
   const unfit = p => seat === "second" && !!engines[p]?.unfit;
   const lack = p => !modelsOf(p).length && globalThis.consoleNames?.lacking?.(workers.find(w => w.provider === p), team) || null;
-  const makersKnown = () => ["claude", "codex", "agy", "antigravity", "opencode", provider, ...workers.map(w => w.provider)]
+  const makersKnown = () => ["claude", "codex", "agy", "antigravity", provider, ...workers.map(w => w.provider)]
     .filter((p, i, all) => p && all.indexOf(p) === i && (p === provider || modelsOf(p).length || workers.some(w => w.provider === p)));
   function optionsFor(kind) {
     if (kind !== "model") return (kind === "level" ? seen() : facts)?.[kind]?.options || [];
     const query = modelFilter.value.trim().toLowerCase();
-    if (!query) return aside(maker) ? [] : modelsOf(looked());
-    return makersKnown().filter(p => !aside(p) && !unfit(p)).flatMap(modelsOf).filter(o =>
+    if (!query) return modelsOf(looked());
+    return makersKnown().filter(p => !unfit(p)).flatMap(modelsOf).filter(o =>
       [names[o.provider || sits()], o.name, o.id, o.meaning].join(" ").toLowerCase().includes(query));
   }
 
@@ -252,7 +240,7 @@ function createConsoleProvider(composer, board, sent) {
     if (files.length) return sendFiles(draft);
     // While the engine is busy a message waits. Only this way tells that it does.
     if (owner && busy) return sendWhole(draft);
-    // The Board's own way takes short messages only. This one takes them whole.
+    // The page's own way takes short messages only. This one takes them whole.
     return owner && most && draft.length > most ? sendWhole(draft) : null;
   }
 
@@ -261,10 +249,6 @@ function createConsoleProvider(composer, board, sent) {
     const answer = await once(JSON.stringify([conversation, draft, []]), id => request({action: "send", text: draft}, id));
     if (answer.status !== "done" || answer.waits) back();
     return result(answer);
-  }
-
-  function addToTurn(draft) {
-    return once(JSON.stringify([conversation, "add", draft]), id => request({action: "add", turn: running(), text: draft}, id)).then(result);
   }
 
   function stop() { return request({action: "stop", turn: running()}).then(result); }
@@ -486,27 +470,6 @@ function createConsoleProvider(composer, board, sent) {
     return "";
   }
 
-  // The line above the box, only with what the provider said.
-  function drawDoing() {
-    const todo = facts?.todo || [], done = todo.filter(t => t.state === "done").length;
-    const now = todo.find(t => t.state === "running") || todo.find(t => t.state !== "done");
-    const parts = [];
-    if (todo.length && (now || running())) parts.push(done + " of " + todo.length + (now ? " · " + now.step : " done"));
-    // A provider that does not say which kind it is has helpers.
-    const count = {agent: 0, background: 0, "": 0};
-    for (const h of facts?.helpers || []) if (h.state === "running") count[h.kind in count ? h.kind : ""]++;
-    const many = (n, one) => n + " " + one + (n === 1 ? "" : "s");
-    if (count.agent) parts.push(many(count.agent, "sub-agent"));
-    if (count[""]) parts.push(many(count[""], "helper") + " running");
-    if (count.background) parts.push(many(count.background, "background command") + (running() ? " running" : " still running"));
-    const key = JSON.stringify(parts);
-    if (key === drawnDoing) return;
-    drawnDoing = key;
-    doing.hidden = !parts.length;
-    doing.replaceChildren(...parts.map(text => make("span", "", text)));
-    doing.setAttribute("aria-label", "About this conversation: " + parts.join(", "));
-  }
-
   function paint() {
     if (!shown) return;
     const combined = shown === "model" || shown === "level";
@@ -533,11 +496,6 @@ function createConsoleProvider(composer, board, sent) {
     }
   }
   const hint = () => make("p", "cp-hint", !online ? "Disconnected." : owner ? "It counts for this conversation only." : "This page can only be read.");
-
-  // The conversation draws "Working" with the model that answers here.
-  function tell() {
-    globalThis.consoleLiving?.marshal({provider, model: facts?.model?.current, level: facts?.level?.current});
-  }
 
   function paintModels(activeElement, focused) {
     makers.replaceChildren(...providers());
@@ -589,7 +547,7 @@ function createConsoleProvider(composer, board, sent) {
     if (searching) light.style.opacity = "0";
     return [light, ...known.map(p => {
       const name = names[p] || p[0].toUpperCase() + p.slice(1), on = !searching && p === shownNow;
-      const el = button(aside(p) || without(p) ? "cp-maker cp-aside" : "cp-maker", "", () => {
+      const el = button(without(p) ? "cp-maker cp-aside" : "cp-maker", "", () => {
         maker = p;
         modelFilter.value = "";
         positions.model = Math.max(0, optionsFor("model").findIndex(o => !o.provider && o.id === seen()?.model?.current));
@@ -607,7 +565,6 @@ function createConsoleProvider(composer, board, sent) {
   }
   function roomLeft(p) {
     if (lack(p)) return ", " + lack(p).state;
-    if (aside(p)) return ", workers and reviews only";
     const mine = quotas.filter(q => q.provider === p);
     const least = mine.length === 1 && !mine[0].stale && !mine[0].err ?
       Math.min(...(mine[0].rows || []).filter(r => !r.otherModel && r.percentLeft >= 0 && !(Date.parse(r.resetsAt) <= Date.now())).map(r => r.percentLeft)) : Infinity;
@@ -635,7 +592,6 @@ function createConsoleProvider(composer, board, sent) {
     const reason = why(kind);
     if (reason) return [make("p", "", reason)];
     const options = optionsFor(kind);
-    if (kind === "model" && aside(maker) && !modelFilter.value.trim()) return [make("p", "", names[maker] + ": workers and reviews only. Another engine leads this conversation.")];
     if (!options.length) return [make("p", "", "No matching models.")];
     const c = (kind === "mode" ? facts : seen())?.[kind] || {}, list = make("div", "cp-list cp-list-" + kind);
     list.setAttribute("data-choice", kind);
@@ -650,12 +606,11 @@ function createConsoleProvider(composer, board, sent) {
       el.setAttribute("role", "option");
       const used = !o.provider && o.id === c.current;
       el.setAttribute("aria-selected", String(used));
-      if (!online || !owner || o.forbidden) el.setAttribute("aria-disabled", "true");
+      if (!online || !owner) el.setAttribute("aria-disabled", "true");
       el.append(make("strong", "", o.name || o.id));
       const next = setting?.kind === kind && setting.seat === seat && setting.option === o.id;
       if (next) el.setAttribute("data-next", "");
-      if (o.forbidden) el.append(make("span", "cp-meaning", "Not available: " + o.forbidden));
-      else if (o.meaning || o.provider && modelFilter.value.trim()) el.append(make("span", "cp-meaning", [modelFilter.value.trim() && names[o.provider || sits()], o.meaning].filter(Boolean).join(" · ")));
+      if (o.meaning || o.provider && modelFilter.value.trim()) el.append(make("span", "cp-meaning", [modelFilter.value.trim() && names[o.provider || sits()], o.meaning].filter(Boolean).join(" · ")));
       if (used) {
         // It draws itself when the choice is new, not each time the list is shown.
         const key = seat + kind, tick = make("span", ticked[key] && ticked[key] !== o.id ? "cp-of cp-drawn" : "cp-of");
@@ -676,7 +631,7 @@ function createConsoleProvider(composer, board, sent) {
   // stay keeps the window open: the thinking is tried out in it.
   // The window of the model stays: its thinking level is the next choice there.
   async function choose(kind, option, stay = kind === "model", of = kind === "mode" ? "" : seat) {
-    if (!owner || !online || option.forbidden) return paint();
+    if (!owner || !online) return paint();
     const c = factsOf(of)?.[kind] || {};
     if (!stay) {
       close();
@@ -728,17 +683,17 @@ function createConsoleProvider(composer, board, sent) {
     if (next?.conversation === conversation && optionsOf(next)) choose(next.kind, next.option, true, next.seat);
   }
 
-  // What is left of the limits of the account this conversation uses, as the
-  // Board's last frame has it; "" while that account's limits are not known.
+  // What is left of the limits of the account this conversation uses, as the last
+  // frame has it; "" while that account's limits are not known.
   function accountLimits() {
     const mine = quotas.filter(q => q.provider === provider);
-    const quota = mine.length > 1 ? facts?.account && mine.find(q => q.email === facts.account) : mine[0];
-    if (!quota || facts?.account && quota.email && quota.email !== facts.account) return "";
+    if (mine.length !== 1) return "";
+    const quota = mine[0];
     const lines = (quota.rows || []).filter(r => !r.otherModel).flatMap(r => {
-      const left = r.exactLeft ?? r.percentLeft, reset = Date.parse(r.resetsAt);
+      const left = r.percentLeft, reset = Date.parse(r.resetsAt);
       // After the reset the old figure says nothing.
       if (!(left >= 0) || reset <= Date.now()) return [];
-      return [(r.label || [r.family, r.window].filter(Boolean).join(" ")) + ": " + (left > 0 && left < 1 ? "less than 1" : Math.floor(left)) + "% left" +
+      return [r.label + ": " + (left > 0 && left < 1 ? "less than 1" : Math.floor(left)) + "% left" +
         (Number.isFinite(reset) ? ", resets " + new Date(reset).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}) : "")];
     });
     if (lines.length && (quota.stale || quota.err)) lines.push("This is an older reading.");
@@ -755,12 +710,7 @@ function createConsoleProvider(composer, board, sent) {
     const offers = can => can === true ? "Yes." : can === false ? who() + " does not offer it." : "Not known yet.";
     const f = facts || {}, can = f.can || {};
     const pickable = kind => chosen(kind) && chosen(kind) + (f[kind].chosenBy === "owner" ? " (chosen by you)" : "") || why(kind) || "Not known yet.";
-    row("Provider", (provider ? who() : "Not known yet.") + (f.cliVersion ? " " + f.cliVersion : ""));
-    row("Connection", !f.connection ? undefined : f.connection === "direct" ? "Marshal's own connection." : "Over the ACP adapter " + f.connection.replace(/^ACP /, "") + ".");
-    row("Title", f.title || undefined);
-    row("Signed in", f.signedIn === true ? "Yes." : f.signedIn === false ? "No. Limits shows how to sign in." : "Not known yet.");
-    row("Account", known(f.account));
-    row("Plan", known(f.plan));
+    row("Provider", (provider ? who() : "Not known yet."));
     row("Account limits", known(accountLimits()));
     row("Folder", known(place?.folder));
     row("Branch", known(place?.branch));
@@ -768,20 +718,10 @@ function createConsoleProvider(composer, board, sent) {
     if (f.second) row("Second model", [nameOf(f.second.provider), chosen("model", f.second), chosen("level", f.second)].filter(Boolean).join(" · ") + (!engines[f.second.provider] ? ". It only advises." : engines[f.second.provider].advises ? ". It only advises. " + engines[f.second.provider].advises : ". It advises and changes nothing."));
     const c = f.context;
     row("Context", c && c.used != null ? c.used.toLocaleString("en-US") + (c.size ? " of " + c.size.toLocaleString("en-US") : "") + " tokens" : "Not known yet.");
-    const u = f.usage;
-    row("Last answer", u && u.outputTokens != null ? u.outputTokens.toLocaleString("en-US") + " tokens" + (u.modelTime ? " in " + (u.modelTime / 1000).toFixed(1) + " s" : "") : "Not known yet.");
     row("Files", offers(can.files));
     row("Stop a turn", can.stop === true ? "Yes: Esc, or the stop button." : offers(can.stop));
-    row("Add to a running turn", can.steer === false ? who() + " does not offer it. Your message waits for its turn." : offers(can.steer));
-    row("Asks before it acts", offers(can.permission));
-    row("Questions with choices", offers(can.question));
-    row("Continue later", offers(can.resume));
+    row("Add to a running turn", who() + " does not offer it. Your message waits for its turn.");
     row("Copy the conversation", offers(can.copy));
-    row("Compact", offers(can.compact));
-    const items = (values, text) => values ? values.length ? values.map(text).join("\n") : "None." : "Not known yet.";
-    row("To-do list", items(f.todo, t => t.step + (t.state ? " (" + t.state.replace(/_/g, " ") + ")" : "")));
-    row("Helpers", items(f.helpers, h => h.name + (h.state ? " (" + h.state + ")" : "")));
-    row("Tool servers", items(f.toolServers, t => t.name + ": " + (t.connected === true ? "connected" : t.connected === false ? "failed" : "not known")));
     return [list];
   }
 
@@ -846,26 +786,22 @@ function createConsoleProvider(composer, board, sent) {
     const full = statusPct ?? contextPercent();
     // The first ones stay longest when there is no room.
     const parts = [
-      provider ? [who(), facts?.cliVersion].filter(Boolean).join(" ") : "",
+      provider ? who() : "",
       full === null ? "" : "context " + full + "%",
-      place?.folder || "", place?.branch || "",
-      facts?.signedIn === false ? "not signed in" : facts?.plan || "",
-      facts?.account || "", facts?.connection || ""
+      place?.folder || "", place?.branch || ""
     ];
-    const writes = owner && !!input.value.trim() && !files.length;
     const labels = Object.keys(kinds).map(kind => {
       // What is not known takes no room beside the box.
       const unknown = kind === "model" ? "Model" : chosen(kind) || !facts?.[kind]?.options?.length ? "" : kind === "mode" ? kinds.mode : "Thinking";
       return [kind, setting?.kind === kind && !setting.seat ? "setting…" : chosen(kind) || unknown];
     });
-    const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, setting?.seat, owner, online, labels, running(), facts?.can?.steer, writes]);
+    const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, setting?.seat, owner, online, labels]);
     if (key !== drawnBar) {
-      tell();
       drawnBar = key;
       line.replaceChildren(...parts.map((text, i) => {
         if (!text) return null;
         const el = make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "");
-        const part = ["provider", "context", "folder", "branch", "plan", "account", "connection"][i];
+        const part = ["provider", "context", "folder", "branch"][i];
         if (partIcons[part]) el.append(icon(...partIcons[part]));
         // A name of its own, so that a long folder ends with "…" and not in the middle of a letter.
         el.append(make("span", "cp-fact", text));
@@ -888,21 +824,9 @@ function createConsoleProvider(composer, board, sent) {
       ring.style.setProperty?.("--rest", levels.length && level >= 0 ? String(1 - (level + 1) / levels.length) : "1");
       attach.hidden = !owner;
       attach.disabled = !online;
-      add.hidden = !(running() && facts.can?.steer === true && writes);
-      add.disabled = !online;
     }
     two?.update({facts, usable: owner && online, online, picked: whoNow, seat, setting: setting?.seat && setting.kind});
     paint();
-  }
-
-  // What the host noted about this conversation, for example a file that did not
-  // go out with the message. Warnings about the computer have their own place.
-  function drawNotes() {
-    const own = (facts?.signals?.warnings || []).filter(w => w.rule === "message-files" || w.rule === "rule-refused" || w.rule.startsWith("choice-"));
-    const key = JSON.stringify(own);
-    if (key === drawnNotes) return;
-    drawnNotes = key;
-    notes.replaceChildren(...own.map(w => make("p", "cc-reason", [w.reason, w.reading, w.suggestion && w.suggestion + "."].filter(Boolean).join(" "))));
   }
 
   // Whether the frame belongs to the change to another engine that was chosen
@@ -947,19 +871,18 @@ function createConsoleProvider(composer, board, sent) {
       sit("second");
     } else if (!facts?.second && seat) sit("");
     if (!whoAsks) whoNow = "";
-    busy = !!(facts?.turn || now?.queue?.length || now?.limit || frame.decision?.kind === "ask");
+    busy = !!(facts?.turn || now?.queue?.length || frame.decision?.kind === "ask");
     quotas = frame.limits || [];
-    engines = {...frame.settings?.engines, ...frame.settings?.talked}; // what it offered when it talked comes first
+    engines = frame.settings?.engines || {};
     workers = frame.workers || [];
     team = frame.places?.team?.can || {};
     dirty = frame.console?.status?.repository?.dirty || 0;
     const pct = frame.console?.status?.contextPct;
     statusPct = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;
     most = frame.act?.sayMax || 0;
-    above.hidden = bar.hidden = more.hidden = said.hidden = notes.hidden = !conversation;
+    above.hidden = bar.hidden = more.hidden = said.hidden = !conversation;
     if (!conversation) {
-      add.hidden = true;
-      return state;
+          return state;
     }
     // The agent can have changed the branch.
     if (!place && !placing || wasRunning && !running()) here();
@@ -967,8 +890,6 @@ function createConsoleProvider(composer, board, sent) {
     settle();
     draw();
     lists?.update();
-    drawDoing();
-    drawNotes();
     state.contextPct = statusPct ?? contextPercent();
     if (contextPercent() !== null) state.contextWindow = facts.context.size;
     state.pickers = () => [

@@ -1,4 +1,4 @@
-// The input is the Board's masked thread, including any earlier pages.
+// The input is the server's masked thread, including any earlier pages.
 // Keep disclosure and copy feedback with the keyed row across frame updates.
 // Every time in a turn is the host's. hostNow() is the host's clock, which this
 // device's own can differ from.
@@ -22,11 +22,11 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
   }
 
   // The line under a reply: its clock while it runs, then what it took.
-  function footer(turn, local, gap) {
+  function footer(turn, local) {
     const start = Date.parse(turn.startedAt), end = Date.parse(turn.finishedAt);
     // A reply that was cut short says so where the reader is: at its end.
     const parts = turn.cut ? [turn.cut] : [];
-    const live = !gap && !turn.finishedAt && ["running", "streaming"].includes(turn.state);
+    const live = !turn.finishedAt && ["running", "streaming"].includes(turn.state);
     const at = live ? (Number.isFinite(start) ? start + Date.now() - hostNow() : local?.at) : undefined;
     if (valid(end - start)) parts.push("Took " + elapsed(end - start));
     else if (!local?.state && local?.text) parts.push(local.text);
@@ -44,18 +44,10 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
   }
 
   function summary(b) {
-    const detail = b.kind === "tool_group" ? b.text || b.detail || "" : b.detail || b.text || "";
-    if (b.kind === "tool_group") {
-      if (/^explored\b/i.test(detail)) return detail;
-      return "Explored" + (detail ? ": " + detail : valid(b.count) ? " · " + b.count + " calls" : "");
-    }
+    const detail = b.text || "";
     if (b.kind === "tool_use") return globalThis.consoleAsk?.title(detail) || detail;
-    if (b.kind !== "note") return detail;
     if (b.command && globalThis.consoleAsk) return detail.replace(b.command, () => consoleAsk.bare(b.command));
-    const title = {model: "Model changed", warning: "Warning", retry: "Retrying", compacted: "Context compacted"}[b.note];
-    const words = !title || !detail || detail.startsWith(title) || detail.startsWith("Codex ") ?
-      detail || title || "" : title + " · " + detail;
-    return b.count > 1 ? words + " ×" + b.count : words;
+    return b.note !== "retry" || /^(?:Retrying|Codex )/.test(detail) ? detail : detail ? "Retrying · " + detail : "Retrying";
   }
 
   function note() {
@@ -94,18 +86,17 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
         for (const b of one.blocks || []) {
           if (b.kind === "added") lines.push("You added: " + b.text);
           else if (b.kind === "text" && b.text) lines.push(who + ": " + b.text);
-          else if (["note", "tool_group", "tool_use"].includes(b.kind)) lines.push(summary(b));
+          else if (["note", "tool_use"].includes(b.kind)) lines.push(summary(b));
         }
         if (one.cut) lines.push(one.cut, ...(one.advice ? [one.advice] : []));
       }
-      if (turn.after) lines.push(turn.after);
     }
     return {text: lines.join("\n\n"), count: turns.length};
   }
 
   function outcome(state) {
     // Keep specific explanations such as a mode change or the owner's Stop intact.
-    if (state.startsWith("Cut off") || state === "Stopped by you" || state === "Refused") return {word: state};
+    if (state.startsWith("Cut off") || state === "Stopped by you") return {word: state};
     return globalThis.consoleMarks?.of?.(state) || {word: state};
   }
 
@@ -182,7 +173,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
   return {footer, summary, note, message, tool, copyButton, transcript, outcome};
 }
 
-// The Board reader supplies the session header. Keep opaque row keys intact.
+// The page's reader supplies the session header. Keep opaque row keys intact.
 async function readConsoleToolOutput(evGet, conversation, block, turn) {
   if (!conversation || !block) throw new Error("Missing output key");
   const query = new URLSearchParams({conversation, block});

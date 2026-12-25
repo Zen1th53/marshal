@@ -14,7 +14,7 @@ import (
 func scripted() (web.Needs, chan web.Event, *outside) {
 	o := newOutside()
 	needs, play := o.needs(), make(chan web.Event)
-	needs.Send = func(ctx context.Context, m web.Message) <-chan web.Event {
+	needs.Conversation.Send = func(ctx context.Context, m web.Message) <-chan web.Event {
 		o.mu.Lock()
 		o.got = append(o.got, m)
 		o.kept["kept-1"] = "First words"
@@ -175,7 +175,7 @@ func TestModeMovedBetweenReplies(t *testing.T) {
 	needs, play, o := scripted()
 	moves := make(chan web.ModeMoved)
 	needs.Conversation.ModesMoved = func(context.Context) <-chan web.ModeMoved { return moves }
-	needs.Engines = func(context.Context) ([]web.Engine, error) {
+	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 		return []web.Engine{{ID: "antigravity", Model: "neon", Models: []web.Model{{ID: "neon", Name: "Neon"}},
 			Modes: []web.Mode{{ID: "ask", Name: "Ask", Start: true}, {ID: "plan", Name: "Plan"}, {ID: "free", Name: "Free"}}}}, nil
 	}

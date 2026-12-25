@@ -21,8 +21,8 @@ func TestReworkOfARun(t *testing.T) {
 	hold := make(chan web.WorkEvent)
 	needs := newOutside().needs()
 	needs.Work = web.WorkNeeds{
-		Default: func() web.WorkWith { return web.WorkWith{Engine: "codex", Model: "gpt"} },
-		Tasks:   func() ([]web.Task, error) { return []web.Task{{ID: "t1", Title: "Page"}}, nil },
+		DefaultFor: func(string) web.WorkWith { return web.WorkWith{Engine: "codex", Model: "gpt"} },
+		Tasks:      func() ([]web.Task, error) { return []web.Task{{ID: "t1", Title: "Page"}}, nil },
 		Runs: func() ([]web.Run, error) {
 			return []web.Run{{ID: "r1", Task: web.Task{Title: "Greeting"}, Engine: "claude", Model: "opus", State: web.RunFinished, Into: "main", Conflict: []string{"a.go"}, TokensIn: 1200, Added: 4,
 				Review: &web.Review{Findings: []web.WorkFinding{{Place: "a.go:3", Wrong: "It is not checked."}}}}}, nil
@@ -39,7 +39,7 @@ func TestReworkOfARun(t *testing.T) {
 		Drift: func(context.Context, string) ([]web.Departure, bool, error) {
 			return []web.Departure{{Place: "Store", Text: "It uses the shop."}}, true, nil
 		},
-		Own: func(context.Context) ([]web.OwnChanges, error) {
+		OwnIn: func(context.Context, string) ([]web.OwnChanges, error) {
 			return []web.OwnChanges{{ID: "folder", Name: "Your folder"}}, nil
 		},
 		OwnDiff: func(_ context.Context, id string) (web.Diff, error) {

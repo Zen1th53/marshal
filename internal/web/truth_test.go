@@ -113,7 +113,7 @@ func TestWhoDrawsTheMap(t *testing.T) {
 func TestEndedWithMarshalIsNotStoppedByYou(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{ID: "t1", Text: "Build it", Engine: "claude", State: web.TurnStopped, EndedByMarshal: true, Facts: web.Facts{Sent: time.Now()}}}, nil
 	}
 	_, p := openWith(t, needs)
@@ -142,7 +142,7 @@ func TestAFollowedReplyEndsWithItsWindow(t *testing.T) {
 func TestModelsThatAreStillComing(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	needs.Engines = func(context.Context) ([]web.Engine, error) {
+	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 		return []web.Engine{{ID: "claude", Coming: "Its connection is being installed."}, {ID: "codex", Models: []web.Model{}}}, nil
 	}
 	_, p := openWith(t, needs)
@@ -366,7 +366,7 @@ func TestEveryLimitIsShown(t *testing.T) {
 func TestTheDefaultHasAName(t *testing.T) {
 	t.Parallel()
 	needs, play, _ := scripted()
-	needs.Engines = func(context.Context) ([]web.Engine, error) {
+	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 		return []web.Engine{{ID: "claude", Model: "default", Models: []web.Model{{ID: "default", Name: "Default (recommended)", Meaning: "Opus 5.6 · For hard work"}, {ID: "opus", Name: "Opus 5.6"}}}}, nil
 	}
 	_, p := openWith(t, needs)

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -26,7 +28,8 @@ type outside struct {
 }
 
 func (o *outside) needs() web.Needs {
-	return web.Needs{
+	return web.Needs{Conversation: web.ConversationNeeds{
+		Queue: waitingList(),
 		Send: func(ctx context.Context, m web.Message) <-chan web.Event {
 			o.mu.Lock()
 			o.got = append(o.got, m)
@@ -129,6 +132,41 @@ func (o *outside) needs() web.Needs {
 			}, nil
 		},
 		Project: func() (web.Project, error) { return web.Project{Name: "notes", Folder: "/work/notes"}, nil },
+	}}
+}
+
+// waitingList holds what waits. Nothing goes out of it by itself.
+func waitingList() *web.Queue {
+	var mu sync.Mutex
+	var all []web.Queued
+	n := 0
+	place := func(id string) int { return slices.IndexFunc(all, func(q web.Queued) bool { return q.ID == id }) }
+	return &web.Queue{
+		Add: func(m web.Message) error {
+			mu.Lock()
+			defer mu.Unlock()
+			n++
+			all = append(all, web.Queued{ID: "m" + strconv.Itoa(n), Text: m.Text, Files: m.Files, About: m.AboutName, Who: m.Who})
+			return nil
+		},
+		List: func(string) ([]web.Queued, error) { mu.Lock(); defer mu.Unlock(); return slices.Clone(all), nil },
+		Edit: func(_, _, _ string) error { return nil },
+		Move: func(_, id, before string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			one := all[place(id)]
+			all = slices.Delete(all, place(id), place(id)+1)
+			all = slices.Insert(all, place(before), one)
+			return nil
+		},
+		Remove: func(_, id string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			all = slices.Delete(all, place(id), place(id)+1)
+			return nil
+		},
+		GoOn:    func(string) error { return nil },
+		SendNow: func(_, _ string) error { return nil },
 	}
 }
 

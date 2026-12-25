@@ -1,31 +1,17 @@
-
-/* Tokens follow the visual direction: one accent, five state colours, one reserved "needs you" orange. */
+/* The colours, sizes and typefaces of the page: dark first. */
 :root {
   color-scheme:dark;
   --bg:#0d1016; --panel:#141821; --panel-2:#1b202b; --line:#2a3140; --line-2:#3a4254;
   --text:#e4e8ef; --muted:#a7b0c0; --dim:#8590a3;
-  --accent:#8fb3ff; --accent-ink:#0b1220; --accent-bg:rgba(143,179,255,.12); --accent-line:rgba(143,179,255,.5);
-  --working:#6fa8ff; --working-bg:rgba(111,168,255,.13); --working-line:rgba(111,168,255,.5);
-  --review:#c39bff; --review-bg:rgba(195,155,255,.13); --review-line:rgba(195,155,255,.5);
-  --amber:#e6c35c; --amber-bg:rgba(230,195,92,.13); --amber-line:rgba(230,195,92,.5);
-  --red:#f2677a; --red-bg:rgba(242,103,122,.13); --red-line:rgba(242,103,122,.5);
+  --accent:#8fb3ff;
+  --red:#f2677a;
   --ok:#7fd69a; --ok-bg:rgba(127,214,154,.12); --ok-line:rgba(127,214,154,.5);
-  --needs:#f0943f; --needs-bg:rgba(240,148,63,.12); --needs-line:rgba(240,148,63,.5);
-  --blue:#6fa8ff; --violet:#c39bff; --violet-bg:rgba(195,155,255,.13); --violet-line:rgba(195,155,255,.5);
-  --teal:#46b9b2; --pink:#ec7fb4; --pink-bg:rgba(236,127,180,.12); --pink-line:rgba(236,127,180,.5);
-  --blocker:#ff5a5a; --shadow:0 1px 0 rgba(0,0,0,.3);
-  --z-owner:#9aa3b5; --z-owner-bg:rgba(154,163,181,.05);
-  --z-ctrl:#d98c4a; --z-ctrl-bg:rgba(217,140,74,.06);
-  --z-exec:#b07ce8; --z-exec-bg:rgba(176,124,232,.07);
-  --z-rev:#5cc28a; --z-rev-bg:rgba(92,194,138,.06);
-  --z-state:#5b9cf0; --z-state-bg:rgba(91,156,240,.07);
-  --z-ext:#c48aa0; --z-ext-bg:rgba(196,138,160,.06);
-  --edge:#8f99ad; --pill-bg:#10131a; --node-bg:#171b23;
-  --focus:#8fb3ff;
+  --needs-line:rgba(240,148,63,.5);
+  --shadow:0 1px 0 rgba(0,0,0,.3);
   --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
   --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
   --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:32px; --space-7:48px;
-  --radius:10px; --radius-sm:6px; --pill-r:999px;
+  --radius:10px; --radius-sm:6px;
   --ctl:36px;
 }
 /* Explicit theme selection inherits through every surface, including diagrams. */
@@ -33,18 +19,11 @@
   color-scheme:light;
   --bg:#f6f7f9; --panel:#ffffff; --panel-2:#eef0f4; --line:#dcdfe6; --line-2:#c2c7d2;
   --text:#1d2330; --muted:#4d5768; --dim:#667085;
-  --accent:#2f5fc4; --accent-ink:#ffffff; --accent-bg:rgba(47,95,196,.08); --accent-line:rgba(47,95,196,.45);
-  --working:#1f5fbf; --working-bg:rgba(31,95,191,.08); --working-line:rgba(31,95,191,.45);
-  --review:#6b3fb0; --review-bg:rgba(107,63,176,.08); --review-line:rgba(107,63,176,.45);
-  --amber:#8a5a00; --amber-bg:rgba(138,90,0,.09); --amber-line:rgba(138,90,0,.45);
-  --red:#b3263a; --red-bg:rgba(179,38,58,.07); --red-line:rgba(179,38,58,.45);
+  --accent:#2f5fc4;
+  --red:#b3263a;
   --ok:#17734f; --ok-bg:rgba(23,115,79,.08); --ok-line:rgba(23,115,79,.45);
-  --needs:#b4510a; --needs-bg:rgba(180,81,10,.07); --needs-line:rgba(180,81,10,.45);
-  --blue:#1f5fbf; --violet:#6b3fb0; --violet-bg:rgba(107,63,176,.08); --violet-line:rgba(107,63,176,.45);
-  --teal:#16736e; --pink:#a73470; --pink-bg:rgba(167,52,112,.08); --pink-line:rgba(167,52,112,.5);
-  --blocker:#b3263a; --shadow:0 1px 2px rgba(20,28,45,.06);
-  --z-owner:#626d80; --z-ctrl:#91541f; --z-exec:#7745b5; --z-rev:#187354; --z-state:#245fb2; --z-ext:#94506b;
-  --edge:#626d80; --pill-bg:#f8f9fb; --node-bg:#ffffff; --focus:#2f5fc4;
+  --needs-line:rgba(180,81,10,.45);
+  --shadow:0 1px 2px rgba(20,28,45,.06);
 }
 /* Touch widths: 44px controls (WCAG 2.5.8 is met at both sizes). */
 @media (max-width:719px) { :root { --ctl:44px; } }
@@ -58,40 +37,24 @@ a { color: var(--accent); text-underline-offset: 3px; }
 h1 { font: 600 24px/1.2 var(--sans); letter-spacing: -.02em; margin: 0; }
 h2 { margin: 0; }
 p { margin: var(--space-1) 0; }
-p:empty, .plain:empty { display: none; }
+p:empty { display: none; }
 ul, ol { list-style: none; margin: 0; padding: 0; }
-.muted { color: var(--muted); } .faint { color: var(--dim); }
-/* Section label: plain small caps text. Never boxed, never a button. */
-.panel > h2, th { font: 600 11px/1.4 var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
-.panel > h2 { margin: 0 0 var(--space-2); }
+th { font: 600 11px/1.4 var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
 
 td, code, pre { font-variant-numeric: tabular-nums; }
-.tone-ok { color: var(--ok); } .tone-warn { color: var(--amber); }
 
-a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px; }
 
 main { padding: var(--space-5) var(--space-5) var(--space-7); max-width: 1120px; width: 100%; }
 
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: var(--space-4); min-width: 0; }
-
-.acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
-.acts:empty { display: none; }
-
-/* Controls, including generated settings and confirmation controls. One filled accent button per view. */
-button, input, select, textarea { font: inherit; }
+/* Controls, including generated settings and confirmation controls. */
+button, input, textarea { font: inherit; }
 button { cursor: pointer; min-height: var(--ctl); padding: var(--space-1) var(--space-3); border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); font-weight: 500; }
 button:where(:hover:not(:disabled)) { border-color: var(--dim); }
 button:disabled { cursor: progress; opacity: 1; color: var(--dim); border-color: var(--line); }
-.primary, .send { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font: 600 14px/1.4 var(--sans); }
-.primary { padding: var(--space-2) var(--space-4); }
-.send { padding: 0 var(--space-5); }
-.primary:hover:not(:disabled), .send:hover:not(:disabled) { border-color: var(--accent); filter: brightness(1.08); }
-.primary:disabled, .send:disabled { background: var(--panel-2); border-color: var(--line); color: var(--dim); }
 
-.ghost { min-height: var(--ctl); padding: var(--space-1) var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font-size: 14px; font-weight: 500; }
-
-input, select, textarea { min-height: var(--ctl); max-width: 100%; padding: var(--space-1) var(--space-3); border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); }
+input, textarea { min-height: var(--ctl); max-width: 100%; padding: var(--space-1) var(--space-3); border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); }
 input::placeholder, textarea::placeholder { color: var(--dim); opacity: 1; }
 input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: var(--accent); }
 
@@ -103,15 +66,9 @@ input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: va
 
 .feedback.wait { color: var(--muted); }
 
-#run-confirm:not(:empty) { margin: var(--space-4) var(--space-5) 0; }
-[id$="-confirm"]:not(:empty), .command-confirm, #command-recovery:not(:empty) { padding: var(--space-4); background: var(--panel); border: 1px solid var(--needs-line); border-radius: var(--radius); overflow-wrap: anywhere; }
-[id$="-confirm"] button, .command-confirm button, #command-recovery button { margin: var(--space-2) var(--space-2) 0 0; }
+.command-confirm { padding: var(--space-4); background: var(--panel); border: 1px solid var(--needs-line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.command-confirm button { margin: var(--space-2) var(--space-2) 0 0; }
 .command-confirm { flex: 1 0 100%; margin-block: var(--space-2); }
-.command-text { white-space: pre-wrap; }
-
-
-.plain li { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
-.plain li:last-child { border-bottom: 0; }
 
 /* The tables of an answer. */
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -122,28 +79,8 @@ tbody tr:last-child td { border-bottom: 0; }
 code, pre { font-family: var(--mono); }
 
 @media (max-width: 719px) {
-
   main { padding: var(--space-4) var(--space-4) 96px; }
-
-  .primary { width: 100%; }
-
-  .send { margin-left: auto; }
-
-  #run-confirm:not(:empty) { margin-inline: var(--space-4); }
 }
-
-.dr-diff [role="status"]:empty { display:none; }
-.dr-diff { margin-top:var(--space-3); overflow-wrap:anywhere; }
-
-.dr-diff-text { max-width:100%; max-height:18rem; overflow:auto; white-space:pre; margin:var(--space-2) 0; padding:var(--space-2); border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--bg); font:12px/1.6 var(--mono); }
-.dr-diff-text .diff-meta { color:var(--muted); }
-.dr-diff-text .diff-added { color:var(--ok); background:var(--ok-bg); }
-.dr-diff-text .diff-removed { color:var(--red); background:var(--red-bg); }
-.dr-diff button { margin:var(--space-2) var(--space-2) 0 0; }
-
-
-.ghost.strong { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
-.ghost.strong:hover:not(:disabled) { border-color: var(--accent); }
 
 /* Layout: every page is centred in the space beside the menu. Lists take the width, text stays in a readable column. */
 main { max-width: none; padding-inline: var(--space-6); }
@@ -159,10 +96,9 @@ main { max-width: none; padding-inline: var(--space-6); }
 :root { --motion-arrive:cubic-bezier(.16,1,.3,1); --motion-soft:cubic-bezier(.2,.7,.2,1); --motion-slow:320ms; }
 @media (prefers-reduced-motion:reduce) {
   :root { --motion-base:150ms; --motion-panel:150ms; --motion-slow:150ms; }
-
 }
 
-/* Console uses the Board's font stacks and browser theme choice. */
+/* Console uses the page's font stacks and browser theme choice. */
 #console-shell {
   --bg:#0b0d11; --panel:#111318; --panel-2:#181a1e; --line:#24272e;
   --control-edge:light-dark(#858994, #646973);
@@ -170,12 +106,11 @@ main { max-width: none; padding-inline: var(--space-6); }
   --ok:#4cc38a; --bad:#ff6b70; --add-bg:#12291d; --del-bg:#331517; --ok-bg:#143021;
   /* --line edges containers; a control's edge needs 3:1. */
   --line-2:var(--muted);
-  --radius:6px; --radius-sm:4px; --focus:var(--accent);
+  --radius:6px; --radius-sm:4px;
   /* Small parts, cards and windows, and what is round. */
   --radius-md:4px; --radius-lg:6px; --radius-round:999px;
   /* A control under the pointer, and one that is chosen. */
   --hover:color-mix(in oklab,var(--text) 6%,transparent); --chosen:color-mix(in oklab,var(--text) 11%,transparent);
-  --edge-soft:color-mix(in oklab,var(--text) 10%,transparent);
   --float:0 0 0 1px rgb(0 0 0 / .25), 0 24px 60px -16px rgb(0 0 0 / .7);
   /* The ground under a model's particles. */
   --ground:#0e1015;
@@ -192,9 +127,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   --float:0 0 0 1px rgb(20 28 45 / .04), 0 24px 60px -20px rgb(20 28 45 / .35); --ground:#f7f8fa;
 }
 #console-health { flex:1; min-height:0; overflow:auto; }
-/* The menu's link and the status line editor's preview are styled shell-wide. */
 #console-shell #console-section a { margin-left:0; }
-#console-shell #console-section .cs-preview { display:block; padding:0; border:0; background:none; font:inherit; }
 #console-logs:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
 #console-map { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
 #console-shell .console-scroll {
@@ -227,29 +160,26 @@ main { max-width: none; padding-inline: var(--space-6); }
 }
 #console-attention { flex:none; min-width:0; }
 #console-attention:has(.ca-card) { margin-bottom:10px; }
-#console-shell #console-why { max-width:60ch; margin:0; padding:0 0 10px; color:var(--muted); font:15px/1.55 var(--sans); overflow-wrap:anywhere; }
 /* One centred column: the composer and its results line up with the text above. */
 #console-composer {
   position:relative; flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 0;
 }
-/* The status line shows the engine and opens its choice. */
-#console-shell:has(#console-status .cs-line :is(.cs-item[data-id="engine"],.cs-alternate):not([hidden])) .console-functions > button.cf-engine { display:none; }
 #console-feedback {
   flex:none; width:100%; max-width:760px; margin:0 auto; padding-inline:20px;
   max-height:35vh; max-height:35dvh; overflow:auto; overscroll-behavior:contain;
 }
-#console-feedback .feedback, #console-feedback #run-confirm { margin:0; }
+#console-feedback .feedback { margin:0; }
 /* A short word floats over the message box and moves nothing. Questions and
    failures keep a place of their own. */
-#console-feedback:not(:has(.command-confirm,#run-confirm:not([hidden],:empty),#command-failure:not([hidden]))) { position:relative; z-index:6; overflow:visible; }
+#console-feedback:not(:has(.command-confirm,#command-failure:not([hidden]))) { position:relative; z-index:6; overflow:visible; }
 #console-feedback .feedback:is(.ok,.wait) {
   position:absolute; left:50%; bottom:10px; translate:-50% 0; width:max-content; max-width:calc(100% - 40px); padding:6px 16px;
   border:1px solid var(--line); border-radius:var(--radius-md); background:var(--panel-2); box-shadow:var(--float); font:500 13px/1.5 var(--sans);
 }
 /* A card's buttons stand right above the box: the word goes to the top then. */
 #console-shell:has(#console-attention .ca-card) #console-feedback .feedback:is(.ok,.wait) { position:fixed; top:14px; bottom:auto; }
-#console-shell:has(#console-attention .ca-card) #console-feedback:not(:has(.command-confirm,#run-confirm:not([hidden],:empty),#command-failure:not([hidden]))) { translate:none; transition:none; }
-@media (min-width:720px) { #console-shell:has(#console-attention .ca-card) #console-feedback .feedback:is(.ok,.wait) { left:auto; right:calc(var(--tools-at,0px) + 20px); translate:none; } }
+#console-shell:has(#console-attention .ca-card) #console-feedback:not(:has(.command-confirm,#command-failure:not([hidden]))) { translate:none; transition:none; }
+@media (min-width:720px) { #console-shell:has(#console-attention .ca-card) #console-feedback .feedback:is(.ok,.wait) { left:auto; right:20px; translate:none; } }
 /* While the page begins the word stands beside the question, not on it. */
 @media (min-width:720px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { left:auto; right:20px; translate:none; } }
 @media (max-width:719px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { bottom:56px; } }
@@ -261,7 +191,6 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-feedback #command-failure::before { content:""; flex:none; width:7px; height:7px; border-radius:50%; background:var(--bad); }
 #console-feedback #command-failure::after { content:"Dismiss"; flex:none; margin-left:auto; color:var(--accent); font:500 13px/1.5 var(--sans); }
 #console-feedback #command-failure:hover::after { text-decoration:underline; text-underline-offset:3px; }
-#console-feedback [data-console-repeat], #console-feedback #command-failure[data-console-repeat]:not([hidden]) { display:none; }
 #console-feedback button { min-height:44px; max-width:100%; white-space:normal; }
 /* A lost connection is one line over the page: nothing under it moves. */
 #console-lost { position:absolute; z-index:6; top:4px; right:14px; display:flex; align-items:center; gap:4px; box-sizing:border-box; max-width:calc(100% - 16px); padding:0 14px; border-radius:var(--radius-lg); background:var(--panel-2); box-shadow:inset 0 0 0 1px var(--line),var(--float); }
@@ -270,7 +199,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-shell #console-lost > button { flex:none; min-height:32px; margin:0 -10px 0 0; padding:0 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--text); font:500 13px/1.5 var(--sans); }
 #console-shell #console-lost > button:hover { background:var(--hover); }
 body.is-expired #console-shell .console-column { padding-top:66px; }
-@media (max-width:719px) { #console-lost { right:8px; } #console-shell[data-section]:not([data-section="chat"]) #console-lost { top:auto; bottom:calc(var(--status-high, 45px) + 8px); } #console-shell #console-lost > button { min-height:44px; } }
+@media (max-width:719px) { #console-lost { right:8px; } #console-shell[data-section]:not([data-section="chat"]) #console-lost { top:auto; bottom:53px; } #console-shell #console-lost > button { min-height:44px; } }
 /* The first screen: the question, the box and three ways to begin, in the middle. */
 #console-shell[data-start] #console-chat { flex:0 0 auto; margin-top:auto; overflow:visible; }
 #console-shell[data-start] .console-status-row { margin-top:auto; }
@@ -282,13 +211,12 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell[data-start] #console-thread .ct-list { padding-block:0; }
 #console-shell[data-start] #console-composer .cc-row ~ .cc-feedback:empty { min-height:7px; }
 /* The steps that Marshal offers next stand under the box, quiet as the ways to begin. */
-#console-steps:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:8px; }
 #console-starts { position:absolute; inset:100% 20px auto; display:flex; flex-wrap:wrap; gap:8px; }
 /* Beside a card the box stands at the foot of the page: its room is above it. */
 #console-shell:not([data-start]) #console-starts:not([hidden]) { position:static; padding:0 0 8px; }
 @media (max-width:640px) { #console-shell #console-starts { inset-inline:14px; } }
-#console-shell :is(#console-starts,#console-steps) button { padding:7px 11px; border:1px solid var(--line); border-radius:var(--radius-md); background:none; color:var(--muted); font:13px/1.55 var(--sans); text-align:left; }
-#console-shell :is(#console-starts,#console-steps) button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }
+#console-shell #console-starts button { padding:7px 11px; border:1px solid var(--line); border-radius:var(--radius-md); background:none; color:var(--muted); font:13px/1.55 var(--sans); text-align:left; }
+#console-shell #console-starts button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }
 #console-shell[data-start]:has(.cp-dialog[open]) #console-lead { opacity:0; }
 #console-functions { max-height:35dvh; overflow:auto; }
 /* Leave the status line below the sheet. */
@@ -307,11 +235,6 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-open-runs { padding-inline:12px; }
 @media (max-width:640px) { #console-look b { display:none; } #console-look:not([hidden]), #console-open-runs { padding-inline:8px; } }
 #console-menu .command-confirm { margin:4px 10px 8px; }
-#console-edit-status, #console-shell .cs-editor .cs-save button {
-  min-height:44px; padding-inline:8px; color:var(--accent); font:inherit;
-}
-#console-shell .cs-save { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-#console-shell .cs-save [role="status"] { flex-basis:100%; }
 #console-project { flex:none; padding:8px 10px; color:var(--muted); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #console-shell a {
   display:flex; align-items:center; margin-left:auto; padding:0 8px; min-height:44px;
@@ -414,7 +337,7 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 @keyframes console-lift { from { opacity:0; transform:translateY(8px); } }
 @media (prefers-reduced-motion:no-preference) {
   #console-look svg { transition:opacity var(--motion-base) ease-out, transform 260ms var(--motion-arrive); }
-  :is(#console-starts,#console-steps) button { transition:transform var(--motion-fast) var(--motion-arrive); }
+  #console-starts button { transition:transform var(--motion-fast) var(--motion-arrive); }
   #console-lead { transition:opacity 80ms ease-out; }
 }
 

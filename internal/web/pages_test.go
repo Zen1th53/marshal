@@ -152,14 +152,12 @@ func TestReportPage(t *testing.T) {
 	b := newBrowser(t)
 	b.section("report", "console-report.js")
 	b.says(`slot.textContent`, "Nothing here yet.")
-	b.run(`globalThis.install = {version: "1.2", checked: true, checking: false, checks: [{name: "Git", ready: true, sentence: ""}, {name: "Codex", ready: false, sentence: "It is not signed in.", button: {label: "Sign in", web: "", step: "codex"}}],
+	b.run(`globalThis.install = {version: "1.2", checked: true, checking: false, checks: [{name: "Git", ready: true, sentence: ""}, {name: "Codex", ready: false, sentence: "It is not signed in."}],
 	  update: {newer: true, version: "1.3", page: "https://example.org/new", sentence: ""}, looking: false, installing: false, line: null, outcome: null,
-	  question: {id: "c1", sentence: "Marshal ended by itself.", fields: [{name: "Version", value: "1.2"}], choices: [{id: "send", label: "Send it"}, {id: "never", label: "Never"}]}, can: {look: true, install: true, report: true, answer: true, step: true}}; show({install})`)
+	  question: {id: "c1", sentence: "Marshal ended by itself.", fields: [{name: "Version", value: "1.2"}], choices: [{id: "send", label: "Send it"}, {id: "never", label: "Never"}]}, can: {look: true, install: true, report: true, answer: true}}; show({install})`)
 	b.says(`slot.textContent`, "Marshal 1.2", "It is not signed in.")
 	b.run(`press(slot, "Update to 1.3")`)
 	b.last(`"install","install"`)
-	b.run(`press(slot, "Sign in")`)
-	b.last(`"step"`, `"codex"`)
 	b.run(`replies.prepare = {status: "done", report: {id: "p1", fields: [{name: "What went wrong", value: "It stopped"}], button: "Send it"}}; replies.send = {status: "done", outcome: {sentence: "It was sent.", sent: true}};
 	  slot.querySelector("textarea").value = "It stopped"; press(slot, "Show the report")`)
 	b.last(`"prepare",{"words":"It stopped"}`)
@@ -198,12 +196,12 @@ func mountMap(t *testing.T, m, board fields) *browser {
 	b.run(`globalThis.snapshot = ` + string(data) + `; globalThis.code = 204; globalThis.sent = []; globalThis.asked = []; globalThis.reply = {status: "done"}; globalThis.gone = [];
 	  globalThis.nav = document.createElement("div"); globalThis.slot = document.createElement("div"); document.body.append(nav, slot);
 	  globalThis.found = {};
-	  globalThis.outside = {feedback: (kind, text) => gone.push(text), open: {chat: () => gone.push("chat"), architecture() {}},
+	  globalThis.outside = {feedback: (kind, text) => gone.push(text), chat: () => gone.push("chat"),
 	    get: async path => { asked.push(path); return path === "/api/architecture" ? {ok: code === 200, code, d: code === 200 ? snapshot : {}} : {ok: true, code: 200, d: found}; },
 	    press: async (b, action, fields) => { sent.push(JSON.stringify([action, fields || {}])); return reply; }};
-	  globalThis.map = adapter.mountConsoleArchitecture({nav, map: slot}, component, outside);
+	  globalThis.map = adapter.mountConsoleArchitecture(slot, component, outside);
 	  globalThis.version = 0;
-	  globalThis.show = (place, again = true) => map.update({settingsActions: {projectId: "/p"}, places: {map: place && {version: again ? ++version : version, trouble: "", busy: "", indexed: true, can: {}, ...place}}}, {current: "architecture"});
+	  globalThis.show = (place, again = true) => map.update({folder: "/p", places: {map: place && {version: again ? ++version : version, trouble: "", busy: "", indexed: true, can: {}, ...place}}}, {current: "architecture"});
 	  globalThis.all = {index: true, create: true, accept: true, point: true, conform: true, find: true, uses: true, search: true, related: true, overview: true, lines: true};
 `)
 	place, err := json.Marshal(at(board, "places.map"))
@@ -218,7 +216,7 @@ func mountMap(t *testing.T, m, board fields) *browser {
 func pressMap(t *testing.T, m fields) {
 	b := mountMap(t, m, fields{})
 	b.run(`map.dispose(); slot.replaceChildren(); code = 204;
-	  globalThis.map = adapter.mountConsoleArchitecture({nav, map: slot}, component, outside);
+	  globalThis.map = adapter.mountConsoleArchitecture(slot, component, outside);
 	  show(null)`)
 	b.says(`slot.textContent`, "No architecture here yet")
 	b.run(`show({ready: true, state: "none", indexed: false, can: all, index: {text: "Reading the code", done: 3, total: 9}})`)

@@ -90,6 +90,5 @@ func (c *Chat) Besides() map[string][]Beside {
 
 // waits needs the mu of the Chat.
 func (b *beside) waits() bool {
-	return slices.ContainsFunc(b.talk.waits.All(), func(m *message) bool { return m.With.beside == b }) ||
-		slices.ContainsFunc(b.talk.shared, func(m Queued) bool { return m.Text == b.text })
+	return slices.ContainsFunc(b.talk.shared, func(m Queued) bool { return m.Text == b.text })
 }

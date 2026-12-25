@@ -3,10 +3,10 @@
 // messages above it, and below it one card for a message that may not have
 // arrived and the messages that wait. Every text is written with textContent.
 //
-// host.post(body) sends to the Board's server and resolves with its answer.
+// host.post(body) sends to the server and resolves with its answer.
 // host.id() gives a new ID, host.again() waits before a lost answer is asked
 // for again, and host.redraw() paints the last frame anew. host.begin() is the
-// press for a new conversation, where the Board offers one now.
+// press for a new conversation, where one is offered now.
 //
 // update(frame) draws and returns the frame whose thread has the earlier turns
 // that were loaded; lost() is for a dropped connection.
@@ -44,8 +44,7 @@ function createConsoleDelivery(thread, host) {
 
   let conversation = "", owner = false, online = false, busy = false, disposed = false;
   let past = [], live = [], shown = [], loading = false, begins = "";
-  let now = "Send now"; // what sending a waiting message at once means
-  let queue = null, limit = null, drawn = "", editing = null, whole = "";
+  let queue = null, drawn = "", editing = null, whole = "";
 
   // One press is one request. A lost answer is asked for again under the same
   // ID, so that it never becomes a second action.
@@ -125,7 +124,7 @@ function createConsoleDelivery(thread, host) {
 
   async function pull(message) {
     const box = draftBox();
-    if (!box || !owner || message.fromMarshal) return;
+    if (!box || !owner) return;
     // The frame can be shortened or masked. Only the editor's exact text
     // for the revision that was clicked may go back into the composer.
     const read = await act({action: "text", message: message.id});
@@ -155,7 +154,7 @@ function createConsoleDelivery(thread, host) {
 
   function move(first, second) {
     return act({action: "move", message: first.id, revision: first.revision,
-      next: second.id, nextRevision: second.revision});
+      next: second.id});
   }
 
   async function edit(message) {
@@ -191,7 +190,7 @@ function createConsoleDelivery(thread, host) {
   function row(message, previous, next) {
     const box = make("div", "cc-item cc-tools");
     const text = message.text.replace(/\s+/g, " ").trim();
-    const label = message.fromMarshal ? "Marshal's note: " : message.state === "refused" ? "Refused by the provider: " : message.held ? "Held: " : "";
+    const label = message.held ? "Held: " : "";
     // A long message is cut after a few lines. A press shows the rest of it.
     const long = (label + text).length > 160;
     const name = make(long ? "button" : "span", "cc-words", label + text);
@@ -209,11 +208,9 @@ function createConsoleDelivery(thread, host) {
     };
     if (previous) named("Move up", () => move(previous, message));
     if (next) named("Move down", () => move(message, next));
-    if (!message.fromMarshal && draftBox()) named("Pull back", () => pull(message));
-    if (!message.fromMarshal) named("Edit", () => edit(message));
-    if (!message.fromMarshal && message.state === "intent") {
-      named(now, () => act({action: "send-now", message: message.id, revision: message.revision}));
-    }
+    if (draftBox()) named("Pull back", () => pull(message));
+    named("Edit", () => edit(message));
+    named("Send now", () => act({action: "send-now", message: message.id, revision: message.revision}));
     named("Remove", () => remove(message));
     return box;
   }
@@ -243,20 +240,14 @@ function createConsoleDelivery(thread, host) {
     fade();
   }
 
-  function when(at) {
-    const today = at.toDateString() === new Date().toDateString();
-    return at.toLocaleString([], {...(today ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
-  }
-
   function draw(force) {
     const messages = queue || [];
-    const reset = new Date(limit?.until || NaN), passed = reset <= Date.now();
-    const key = JSON.stringify([conversation, owner, messages, now, limit, passed, !!draftBox()]);
+    const key = JSON.stringify([conversation, owner, messages, !!draftBox()]);
     if (key === drawn && !force) return;
     const had = below.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     drawn = key;
 
-    const lost = messages.find(m => m.state === "uncertain" && !m.fromMarshal);
+    const lost = messages.find(m => m.state === "uncertain");
     const face = [];
     if (lost) {
       const box = make("div", "command-confirm");
@@ -272,33 +263,23 @@ function createConsoleDelivery(thread, host) {
           box.append(el);
         };
         answer("Leave it", {action: "arrived"});
-        answer("Send again", {action: "send-again", newId: host.id()});
+        answer("Send again", {action: "send-again"});
       }
       face.push(box);
     }
     card.replaceChildren(...face);
 
-    const waits = messages.filter(m => m.state === "intent" || m.state === "refused");
+    const waits = messages.filter(m => m.state === "intent");
     if (editing && !waits.some(m => m.id === editing.id) && !editing.gone) {
       editing.gone = true;
       said.textContent = "This message does not wait any more. Your text is still in the box.";
     }
     const rows = [], held = waits.filter(m => m.held);
-    const refused = waits.filter(m => m.state === "refused").length, still = waits.length - refused;
-    const counts = [still && (still === 1 ? "1 message waits" : still + " messages wait"),
-      refused && (still ? refused : refused === 1 ? "1 message" : refused + " messages") + (refused === 1 ? " was" : " were") + " refused"];
-    if (waits.length) rows.push(make("div", "cc-reason", counts.filter(Boolean).join(", ")));
-    if (limit && waits.some(m => m.state === "intent" && !m.held)) {
-      rows.push(make("div", "cc-reason", isNaN(reset)
-        ? "The provider's limit is reached, and it did not say when it resets. What waits stays here until you send it."
-        : passed ? "The provider's limit was due to reset at " + when(reset) + ". What waits goes out by itself shortly."
-        : "The provider's limit is reached. What waits goes out by itself after the reset at " +
-          when(reset) + "."));
-    }
+    if (waits.length) rows.push(make("div", "cc-reason", waits.length === 1 ? "1 message waits" : waits.length + " messages wait"));
     if (held.length && owner) {
       const box = make("div", "cc-item");
       box.append(make("span", "", "What is held goes out when you let it go on."));
-      const go = button("Let them go on", () => act({action: "continue", held: held.map(m => m.id)}));
+      const go = button("Let them go on", () => act({action: "continue"}));
       go.setAttribute("aria-label", "Let the held messages go on");
       box.append(go);
       rows.push(box);
@@ -373,19 +354,17 @@ function createConsoleDelivery(thread, host) {
     if (!owner) sessions?.close();
     older.disabled = loading;
     queue = talk?.queue || null;
-    limit = talk?.limit || null;
-    now = talk?.sendNow || "Send now";
     above.hidden = below.hidden = !talk;
     if (!talk) return frame;
     draw(false);
     for (const el of below.querySelectorAll("button")) if (!busy && !editing?.gone) el.disabled = false;
-    if (!frame.thread?.available || frame.thread.resync) {
+    if (!frame.thread) {
       older.hidden = true;
       above.hidden = !owner;
       return frame;
     }
     join(frame.thread.turns || []);
-    older.hidden = !!begins || !(frame.thread.truncated || talk.oldest > 1 || past.length);
+    older.hidden = !!begins || !(talk.oldest > 1 || past.length);
     if (!begins && past.length >= pastLimit) {
       older.hidden = true;
       start.textContent = "No more earlier messages can be shown at once.";
@@ -393,10 +372,7 @@ function createConsoleDelivery(thread, host) {
     // What the button brings is not left out.
     const more = owner && !older.hidden;
     if (!past.length) return more ? {...frame, thread: {...frame.thread, more}} : frame;
-    // With every part loaded nothing is left out in front. A turn with as many
-    // parts as the Board sends can still be shortened.
-    const whole = begins === beginning && !live.some(t => t.blocks?.length >= 16);
-    return {...frame, thread: {...frame.thread, turns: shown, more, earlier: past.length, truncated: frame.thread.truncated && !whole}};
+    return {...frame, thread: {...frame.thread, turns: shown, more, earlier: past.length}};
   }
 
   function lost() {

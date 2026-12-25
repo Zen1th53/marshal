@@ -3,7 +3,6 @@
 #console-shell[data-sections="rail"] { --sections-w:60px; }
 #console-shell[data-sections] { padding-left:var(--sections-w); }
 /* The sections hold what this row held, and the mark of the row. */
-#console-shell #console-views,
 #console-shell[data-sections] .console-status-row > .console-mark { display:none; }
 
 #console-nav { font:14px/1.3 var(--sans); }
@@ -118,7 +117,7 @@
 #console-shell #console-nav[data-mode="sheet"] .cn-act { grid-column:auto; }
 #console-shell #console-nav[data-mode="sheet"][data-acts="1"] .cn-act,
 #console-shell #console-nav[data-mode="sheet"] .cn-end > .cn-item:last-child:nth-child(odd),
-#console-nav #console-menu:not(:has(> #console-edit-status:not([hidden]),> #console-inbox:not([hidden]))) > button:not([role="switch"]) { grid-column:1 / -1; }
+#console-nav #console-menu:not(:has(> #console-inbox:not([hidden]))) > button:not([role="switch"]) { grid-column:1 / -1; }
 #console-shell #console-nav #console-menu button:not([hidden]) {
   display:flex; align-items:center; gap:11px; width:100%; min-height:44px; padding:0 10px; border-radius:var(--radius);
 }

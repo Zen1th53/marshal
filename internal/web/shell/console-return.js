@@ -3,34 +3,15 @@
 import {notifyActivity} from "./console-attention.js";
 
 const byID = id => document.getElementById(id);
-const summary = byID("console-return"), news = byID("console-news");
+const summary = byID("console-return");
 const inbox = byID("console-inbox");
-let latest, visit, storageKey, version;
+let latest, visit, storageKey, openChat;
 
 function read(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 }
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* This tab still works. */ }
-}
-
-// The bar stands only with something to say: a version without words of what
-// is new in it shows nothing.
-function release(value, words) {
-  if (!value || value + words === version) return;
-  version = value + words;
-  const key = "marshal-news-" + value;
-  news.hidden = value === "dev" || !words || read(key) === true;
-  if (news.hidden) return;
-  const title = news.querySelector("strong");
-  title.textContent = "New in " + value.replace(/^v/, "") + ":";
-  const text = document.createElement("span");
-  text.textContent = " " + words;
-  news.querySelector("span").replaceChildren(title, text);
-  news.querySelector("button").onclick = () => {
-    news.hidden = true;
-    save(key, true);
-  };
 }
 
 // Everything that waits for the user, as the list on the first page has it.
@@ -41,8 +22,7 @@ const waitWords = n => n + (n === 1 ? " thing waits" : " things wait") + " for y
 const waitingCount = frame => (frame.console?.attention ? 1 : 0) + (frame.waits || []).filter(w => w.blocks).length;
 
 inbox.onclick = () => {
-  const views = byID("console-views").querySelectorAll("button");
-  Array.from(views).find(b => b.textContent === "Chat")?.click();
+  openChat();
   const card = byID("console-attention").querySelector(".ca-card") || byID("console-waits").querySelector("button");
   if (card) card.focus();
   else byID("console-lead").focus();
@@ -64,7 +44,7 @@ function snapshot(frame) {
   const rows = [];
   for (const e of frame.ended || []) rows.push({key: fingerprint([e.kind, e.id, e.at].join("|")), at: Date.parse(e.at), state: e.state, kind: e.kind});
   for (const e of frame.activity || []) {
-    if (e.tone === "bad" && !told.includes(e.kind)) rows.push({key: fingerprint([e.at, e.kind, e.text].join("|")), at: Date.parse(e.last || e.at), state: "error", kind: e.kind});
+    if (e.tone === "bad" && !told.includes(e.kind)) rows.push({key: fingerprint([e.at, e.kind, e.text].join("|")), at: Date.parse(e.at), state: "error", kind: e.kind});
   }
   return {at: Date.parse(frame.now), waiting: waitingCount(frame), all: allWaiting(frame), asks: (frame.waits || []).filter(w => w.blocks).map(w => fingerprint([w.place, w.id, w.text].join("|"))),
     rows: rows.filter(r => Number.isFinite(r.at))};
@@ -105,9 +85,10 @@ document.addEventListener("visibilitychange", () => {
 
 // Called only with accepted frames. A first frame establishes a baseline
 // for notifications, even when the tab starts in the background.
-export function update(frame) {
+export function update(frame, chat) {
+  openChat = chat; // opens the conversation
   const next = snapshot(frame);
-  const key = "marshal-visit-" + fingerprint(JSON.stringify([frame.top.project, frame.currentRunId || frame.top.run]));
+  const key = "marshal-visit-" + fingerprint(JSON.stringify([frame.top.project]));
   if (storageKey !== key) {
     storageKey = key;
     latest = null;
@@ -115,7 +96,6 @@ export function update(frame) {
     visit = read(key);
     if (!Array.isArray(visit?.rows)) visit = null;
   }
-  release(frame.top.version, typeof frame.top.releaseNote === "string" ? frame.top.releaseNote.trim() : "");
   inbox.hidden = !next.waiting;
   inbox.querySelector("span").textContent = next.waiting || "";
 

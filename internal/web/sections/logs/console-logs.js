@@ -1,72 +1,25 @@
 // Mount once per visible run. subscribe(update) connects the existing frame
 // controller and returns its detach function. Without it the view is static.
 // project may supply additional structured, redacted facts for each snapshot.
-import "./console-marks.js";
 import "./console-ask.js";
 
 const sources = ["run", "worker", "tool", "event"];
-const levels = ["debug", "info", "warn", "error"];
 const limit = 240;
 
-// What became of one attempt, from the outcomes Marshal records. A review that
-// ended is done whatever it advises, unless it left the decision to the owner.
-function attemptMark(a, finished) {
-  if (!finished) return consoleMarks[/^queued\b/.test(a.phase || "") ? "queued" : "running"];
-  const outcome = a.outcome || "";
-  if (outcome === "review needs your decision") return consoleMarks.needsYou;
-  if (/^(review waits|waiting) /.test(outcome)) return consoleMarks.queued;
-  if (/^review stopped\b/.test(outcome)) return consoleMarks.interrupted;
-  // A refused merge begins with the name of its task.
-  if (/^(\S+ )?not merged\b|^not delivered: |^did not accept the result$/.test(outcome)) return consoleMarks.failed;
-  if (/^(review|already) |^plan check fix /.test(outcome)) return consoleMarks.done;
-  return consoleMarks.of(outcome);
-}
-
-// A failed attempt is an error; one that was returned, stopped or waits for the
-// owner is a warning.
-function attemptLevel(a, mark) {
-  if (mark === consoleMarks.failed) return "error";
-  return mark === consoleMarks.needsYou || mark === consoleMarks.interrupted || mark === consoleMarks.stopped ||
-    /\breturned\b/.test(a.outcome || "") ? "warn" : "info";
-}
-
-// A heartbeat that stopped is an error. A quiet worker, or one Marshal cannot
-// see, is a warning.
-const signalLevels = {stale: "error", quiet: "warn", unverifiable: "warn"};
-
-// What the Board says about a worker when it begins, ends or hands in.
+// What the journal says about a worker when it begins, ends or hands in.
 const ofWorker = /^\S+ (?:started on|handed in for review)\b|\b(?:worker for task|worker exited)\b|^Task \S+ (?:attempt \d+ |was )handed in\b/;
 // The whole of a build, from its order to its end.
 const ofBuild = e => e.kind === "build" || /^Build (?:started|finished|failed|stopped)\b/.test(e.text || "");
 
-// Activity and steps arrive newest first. A folded event's last occurrence
-// determines its position, while the first occurrence identifies the row.
-export function logRows(frame) {
+// Activity and steps arrive newest first.
+function logRows(frame) {
   const rows = [];
   for (const e of (frame.activity || []).slice(0, limit).reverse()) {
-    const level = e.tone === "bad" ? "error" : e.tone === "warn" ? "warn" : "info";
-    rows.push({ source: ofBuild(e) ? "run" : ofWorker.test(e.text || "") || e.task && e.kind === "signal" ? "worker" : "event", id: e.id, task: e.task, branch: e.branch, at: e.last || e.at, first: e.at, kind: e.kind,
-      text: e.text, detail: e.detail, count: e.count, level });
+    rows.push({ source: ofBuild(e) ? "run" : ofWorker.test(e.text || "") ? "worker" : "event", id: e.id, at: e.at, kind: e.kind,
+      text: e.text, level: e.tone === "bad" ? "error" : e.tone === "warn" ? "warn" : "info" });
   }
   for (const step of (frame.steps?.items || []).slice(0, limit).reverse()) {
-    rows.push({ source: "tool", at: step.at, kind: step.kind, text: consoleAsk.title(step.text), level: "info" });
-  }
-  for (const lane of frame.lanes?.items || []) {
-    const signal = lane.signal;
-    if (!signal?.at || !signal.state || signal.state === "none") continue;
-    rows.push({ source: "worker", task: lane.task, at: signal.at, kind: signal.state,
-      level: signalLevels[signal.state] || "info",
-      text: [lane.name, signal.label || signal.state].filter(Boolean).join(" · ") });
-  }
-  for (const task of frame.tasks || []) {
-    for (const a of task.manualAttempts || []) {
-      const started = a.started?.startsWith("0001-") ? "" : a.started;
-      const finished = a.finished?.startsWith("0001-") ? "" : a.finished;
-      const mark = attemptMark(a, finished);
-      rows.push({ source: "run", task: a.taskId || task.id, first: started,
-        at: finished || started, kind: a.stage, text: [a.stage, a.phase].filter(Boolean).join(" · "),
-        mark, level: attemptLevel(a, mark), detail: a.outcome });
-    }
+    rows.push({ source: "tool", at: step.at, text: consoleAsk.title(step.text), level: "info" });
   }
   return rows;
 }
@@ -108,8 +61,7 @@ function display(value) {
   return text.length > 4000 ? text.slice(0, 4000) + "…" : text;
 }
 
-// The Board stamps some lines in UTC and some in its own zone. Show every
-// time on the page's clock, "2026-01-02 15:04:05", as the other pages do.
+// The server tells every time in UTC. Show it on the page's clock, "2026-01-02 15:04:05", as the other pages do.
 function local(value) {
   const date = new Date(value);
   if (isNaN(date)) return value;
@@ -122,24 +74,15 @@ function snapshot(input) {
   const occurrences = new Map();
   const rows = [];
   for (const item of input) {
-    if (!sources.includes(item.source)) continue;
-    const source = item.source;
-    const level = levels.includes(item.level) ? item.level : "";
-    const [task, branch, kind, text, detail, at, first] =
-      [item.task, item.branch, item.kind, item.text, item.detail, item.at, item.first].map(display);
+    const { source, level } = item, [kind, text, at] = [item.kind, item.text, item.at].map(display);
     if (!text && !kind) continue;
-    const count = Number.isSafeInteger(item.count) && item.count > 1 ? item.count : "";
-    const shown = local(at), began = local(first);
-    const base = JSON.stringify(item.id ? [source, item.id] : [source, task, branch, first || at, kind, text, detail]);
+    const shown = local(at), base = JSON.stringify(item.id ? [source, item.id] : [source, at, kind, text]);
     const nth = occurrences.get(base) || 0;
     occurrences.set(base, nth + 1);
-    const fields = { source, task, branch, level, kind, first: began !== shown ? began : "", at: shown, count, detail };
-    const info = Object.entries(fields).filter(([, v]) => v)
+    const info = Object.entries({ source, level, kind, at: shown }).filter(([, v]) => v)
       .map(([name, v]) => name.padEnd(9) + v).join("\n");
-    const mark = item.mark ? item.mark.glyph + " " + item.mark.word + " · " : "";
-    const message = mark + (text || kind) + (count ? " ×" + count : "");
-    rows.push({ key: base + nth, source, task, branch, level, message, info, detail, mark: !!item.mark,
-      day: shown.slice(0, 10), began: fields.first, at: shown,
+    const message = text || kind;
+    rows.push({ key: base + nth, source, level, message, info, day: shown.slice(0, 10), at: shown,
       clock: shown.match(/ (\d\d:\d\d:\d\d)$/)?.[1] || shown,
       time: Date.parse(at) || 0, search: (message + "\n" + info).toLowerCase() });
   }
@@ -308,12 +251,10 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
       toggle.setAttribute("aria-expanded", String(opened === row.key));
       add(toggle, "time", "", row.clock);
       add(toggle, "span", "cl-message", row.message);
-      add(toggle, "span", "cl-task", row.task.replace(/^review /, "").split(" ")[0]);
       if (["warn", "error"].includes(row.level)) toggle.setAttribute("aria-label", (row.level === "warn" ? "Warning. " : "Error. ") + row.clock + " " + row.message);
       if (opened === row.key) {
         const more = add(line, "div", "cl-more");
-        if (row.detail) add(more, "p", "cl-detail", row.detail);
-        add(more, "p", "", [sourceNames[row.source], row.task, row.branch, (row.began ? "from " + row.began.replace(row.day + " ", "") + " to " : "at ") + row.clock, row.day !== today && row.day].filter(Boolean).join(" · "));
+        add(more, "p", "", [sourceNames[row.source], "at " + row.clock, row.day !== today && row.day].filter(Boolean).join(" · "));
       }
       if (drawn && !drawn.has(row.key)) fresh.push(line);
     }

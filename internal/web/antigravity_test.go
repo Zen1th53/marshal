@@ -21,7 +21,7 @@ func TestAPlanIsApprovedOrChanged(t *testing.T) {
 			t.Parallel()
 			needs, play, _ := scripted()
 			got := make(chan string, 2)
-			needs.Answer = func(_, _, choice string) error { got <- choice + ": "; return nil }
+			needs.Conversation.Answer = func(_, _, choice string) error { got <- choice + ": "; return nil }
 			needs.Conversation.AnswerWith = func(_, _, choice, words string) error { got <- choice + ": " + words; return nil }
 			_, p := openWith(t, needs)
 			p.tell(fields{"action": "send", "text": "Look"})
@@ -95,7 +95,7 @@ func TestKeptStepsOfAntigravityAreReadable(t *testing.T) {
 		reply = append(reply, web.Part{Activity: &web.Activity{Title: s.raw, State: web.ActivityDone}})
 	}
 	needs := newOutside().needs()
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{ID: "1", Text: "Old", Engine: "antigravity", State: web.TurnFinished, Reply: reply}}, nil
 	}
 	_, p := openWith(t, needs)
@@ -119,7 +119,7 @@ func TestKeptStepsOfAntigravityAreReadable(t *testing.T) {
 func TestTheAnswerToAPlanIsOneLine(t *testing.T) {
 	t.Parallel()
 	for _, here := range []bool{true, false} {
-		events, p := replying(t, func(n *web.Needs) { n.Answer = func(_, _, _ string) error { return nil } })
+		events, p := replying(t, func(n *web.Needs) { n.Conversation.Answer = func(_, _, _ string) error { return nil } })
 		q := web.Question{ID: "q", Text: "Codex wants to go on with this plan:\nA new page", Plan: "# A new page",
 			Choices: []web.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}
 		events <- web.Event{Kind: web.TextPiece, Conversation: "kept-1", Text: "Here it is."}

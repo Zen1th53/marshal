@@ -29,22 +29,22 @@ type pairs struct {
 
 func (o *pairs) needs() web.Needs {
 	needs := newOutside().needs()
-	needs.Send = func(_ context.Context, m web.Message) <-chan web.Event {
+	needs.Conversation.Send = func(_ context.Context, m web.Message) <-chan web.Event {
 		o.mu.Lock()
 		defer o.mu.Unlock()
 		o.got, o.out = append(o.got, m), make(chan web.Event)
 		o.lead, o.second, o.known = web.Voice{Engine: m.Engine, Model: m.Model, Effort: m.Effort}, m.Second, true
 		return o.out
 	}
-	needs.Stop = func(string) { o.stop("all") }
-	needs.Answer = func(_, question, choice string) error {
+	needs.Conversation.Stop = func(string) { o.stop("all") }
+	needs.Conversation.Answer = func(_, question, choice string) error {
 		o.mu.Lock()
 		defer o.mu.Unlock()
 		o.answers = append(o.answers, question+" "+choice)
 		return nil
 	}
-	engines := needs.Engines
-	needs.Engines = func(ctx context.Context) ([]web.Engine, error) {
+	engines := needs.Conversation.Engines
+	needs.Conversation.Engines = func(ctx context.Context) ([]web.Engine, error) {
 		all, err := engines(ctx)
 		all[0].Models = append(all[0].Models, web.Model{ID: "sonnet", Name: "Sonnet"})
 		return all, err
@@ -174,7 +174,7 @@ func TestTwoModels(t *testing.T) {
 
 	// Its reply goes to the lead by one press, and the two change places by another.
 	p.says(p.press(fields{"action": "act-on", "turn": at(f, "thread.turns.1.second.id")}), "done")
-	p.waitFor("the order", func() bool { return o.last().Passed })
+	p.waitFor("the order", func() bool { return strings.HasPrefix(o.last().Text, "Act on this") })
 	if m := o.last(); m.Who != web.OnlyLead || m.Text != "Act on this reply of Codex:\n\nLeave it." {
 		t.Errorf("sent %+v", m)
 	}
@@ -221,7 +221,7 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	p.shows("conversation.facts.can.two", true)
 	p.says(p.press(fields{"action": "second", "value": "add"}), "done")
 	p.sendTo(o, "Hello")
-	o.say(words("Hi", true), web.Event{Kind: web.Failed, Text: "The limit of Claude is reached.", Until: time.Now().Add(time.Hour)})
+	o.say(words("Hi", true), web.Event{Kind: web.Failed, Text: "The limit of Claude is reached."})
 	p.shows("thread.turns.0.advice", "The limit of Claude is reached. Claude fell silent; Codex goes on.")
 	o.say(finished(true))
 	o.end()
@@ -263,7 +263,7 @@ func TestTwoModelsKept(t *testing.T) {
 	o := &pairs{lead: web.Voice{Engine: "claude", Model: "opus"}, second: &web.Voice{Engine: "claude", Model: "sonnet"}, known: true}
 	needs := o.needs()
 	live := web.Turn{ID: "2", Text: "Now", Engine: "claude", Model: "opus", Who: web.Both, State: web.TurnFinished, Second: &web.Turn{Engine: "claude", Model: "sonnet", State: web.TurnRunning}}
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{
 			{ID: "1", Text: "Old words", Engine: "claude", Model: "opus", Mode: "x", Who: web.OnlySecond, Second: &web.Turn{Engine: "claude", Model: "sonnet", State: web.TurnFinished, Reply: []web.Part{{Text: "Advice"}}}}, live}, nil
 	}
@@ -434,7 +434,7 @@ func TestSecondOfAnotherWindowHasItsName(t *testing.T) {
 	t.Parallel()
 	o := &pairs{lead: web.Voice{Engine: "claude", Model: "opus"}, second: &web.Voice{Engine: "codex", Model: "gpt"}, known: true}
 	needs := o.needs()
-	needs.Open = func(string) ([]web.Turn, error) {
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{ID: "1", Text: "Now", Engine: "claude", Model: "opus", State: web.TurnRunning}}, nil
 	}
 	follow := make(chan web.Event)
@@ -458,7 +458,7 @@ func TestStatusLineWithTwoModels(t *testing.T) {
 	b := newBrowser(t)
 	b.module("line", "console-status.js")
 	b.run(`const slot = document.createElement("div"); document.body.append(slot);
-	  globalThis.show = second => { slot.replaceChildren(); line.renderStatus(slot, {snapshot: {now: "2026-01-01T00:00:00Z", marshal: {provider: "claude", model: "opus", effort: "high", second}}, preference: {layout: [{id: "engine", enabled: true}]}, presets: [], callbacks: {}}); return slot.querySelector(".cs-line").textContent; }`)
+	  globalThis.show = second => { slot.replaceChildren(); line.renderStatus(slot, {snapshot: {now: "2026-01-01T00:00:00Z", marshal: {provider: "claude", model: "opus", effort: "high", second}}, layout: ["engine"], now: () => 0}); return slot.querySelector(".cs-line").textContent; }`)
 	b.says(`show({provider: "codex", model: "gpt-6-luna", effort: "low"})`, "Claude", "Opus · high", "+ Codex 6 Luna · low")
 	if got := b.says(`show()`); strings.Contains(got, "+") {
 		t.Errorf("one model: %s", got)
