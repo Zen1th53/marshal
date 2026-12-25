@@ -109,6 +109,8 @@ func (h *Head) hands() string {
 		fmt.Fprintf(&b, "- %s: %s “%s”, since %s", strings.TrimSpace(who+" "+j.With.Model+" "+j.With.Effort), j.What, j.Title, clock(j.Started))
 		if j.Paused {
 			b.WriteString(", paused")
+		} else if j.Asks {
+			b.WriteString(", has not started: it waits for the user's Yes")
 		}
 		fmt.Fprintf(&b, " (id %s)\n", j.ID)
 	}

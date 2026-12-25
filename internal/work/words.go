@@ -505,6 +505,10 @@ type Run struct {
 	// has other changes at the same places. A ReworkOrder with Solve helps. When it is
 	// empty no worker can repair a refused merge, so offer none.
 	Conflict []string
+	// InTheWay are the user's own files, with changes in no commit, for which the last merge
+	// was refused. Offer both ways of Head.AcceptPast then, each as one click. When it is
+	// empty, neither helps, and Accept says why.
+	InTheWay []string
 	// Newer is the run that has this work in a later version, or empty. Then this one is
 	// history: it waits for no word of the user and needs no buttons, and when it is
 	// accepted, it was merged as a part of that one. For work that was stopped, failed or
@@ -529,6 +533,7 @@ type Run struct {
 
 	// Only while it runs here:
 	Waits    string    // why it has not started yet or does not go on, or empty
+	Asks     bool      // the user has not said Yes to its start, so nothing is being built; Question asks it
 	Question *Question // what the worker asks the user; the first one when there are several
 	Heard    time.Time // the last sign of life; zero for a run of another Marshal
 	Silent   bool      // longer without a sign of life than Rules.Silent

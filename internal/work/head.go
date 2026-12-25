@@ -51,6 +51,8 @@ type Head struct {
 
 	awake awake.Keeper
 
+	olderOpen atomic.Bool // see OlderOpen
+
 	listening sync.Mutex // guards bells; nothing else is locked under it
 	bells     map[chan struct{}]bool
 

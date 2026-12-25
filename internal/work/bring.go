@@ -20,7 +20,8 @@ type Branch struct {
 	Ahead int // how many commits it has that the user's branch has not
 }
 
-// Branches are the branches that can be brought in, the newest first.
+// Branches are the branches that can be brought in, the newest first. Those of an older
+// Marshal that is still open are left out; see OlderOpen.
 func (h *Head) Branches(ctx context.Context) ([]Branch, error) {
 	place, err := h.workers.Look(ctx, h.needs.Folder)
 	if err != nil {
@@ -31,7 +32,7 @@ func (h *Head) Branches(ctx context.Context) ([]Branch, error) {
 		return nil, err
 	}
 	list, err := bring.List(ctx, git.Run, place.Top, place.Branch, func(name string) bool {
-		return slices.ContainsFunc(runs, func(r Run) bool { return r.Branch == name })
+		return h.leftToOlder(name) || slices.ContainsFunc(runs, func(r Run) bool { return r.Branch == name })
 	})
 	all := []Branch{}
 	for _, b := range list {
@@ -66,6 +67,9 @@ func (h *Head) BranchChanges(ctx context.Context, branch string) (Diff, error) {
 // be looked at, reviewed, tested, sent back and merged like that of a worker. The
 // branch itself is never changed or taken away.
 func (h *Head) Bring(ctx context.Context, branch string) (Run, error) {
+	if h.leftToOlder(branch) {
+		return Run{}, errors.New("The older Marshal still has this folder open and can go on with this work, so it is left alone here until that one is closed.")
+	}
 	list, err := h.Branches(ctx)
 	if err != nil {
 		return Run{}, err

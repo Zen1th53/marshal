@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -73,7 +74,8 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string) (strin
 			}
 		}
 		if len(files) > 0 {
-			return "", fmt.Errorf("Nothing was merged, because this work changes %s, and there you have changes of your own that are in no commit. No worker can repair that: commit your changes or put them aside, then accept this work again.", strings.Join(files, ", "))
+			slices.Sort(files)
+			return "", &InTheWay{Folder: folder, Into: into, Tip: ours, Files: files}
 		}
 		return "", refused(says)
 	}
@@ -91,6 +93,19 @@ type Conflict struct {
 
 func (c *Conflict) Error() string {
 	return fmt.Sprintf("Nothing was merged, because this work and your branch %s both changed the same places in %s.", c.Into, strings.Join(c.Files, ", "))
+}
+
+// InTheWay is the error of Merge when the user has changes in no commit in files that the
+// work changes too.
+type InTheWay struct {
+	Folder string // where the branch Into is open
+	Into   string
+	Tip    string // its last commit
+	Files  []string
+}
+
+func (w *InTheWay) Error() string {
+	return fmt.Sprintf("Nothing was merged, because this work changes %s, and there you have changes of your own that are in no commit. No worker can repair that: commit your changes or put them aside, then accept this work again.", strings.Join(w.Files, ", "))
 }
 
 // Has reports whether a commit is in the history of another one.

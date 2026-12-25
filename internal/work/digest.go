@@ -2,6 +2,7 @@ package work
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -28,7 +29,11 @@ func (h *Head) Digest() (string, error) {
 	}
 	words := map[TaskState]string{TaskOpen: "open", TaskRunning: "a worker is at it", TaskWaits: "built, waits for the user's word", TaskDone: "merged"}
 	for _, t := range tasks {
-		say("- task %s: %s (%s)", t.Task.ID, t.Task.Title, words[t.State])
+		how := words[t.State]
+		if t.State == TaskRunning && slices.ContainsFunc(runs, func(r Run) bool { return r.ID == t.Run && r.Asks }) {
+			how = "a worker for it waits for the user's Yes"
+		}
+		say("- task %s: %s (%s)", t.Task.ID, t.Task.Title, how)
 		if t.Claimed && t.State == TaskOpen {
 			say("  claimed: you do it yourself; drop it from the list when it is done, or release it")
 		}

@@ -129,7 +129,7 @@ func (h *Head) mergeAfter(run string, r *Review, chat bool) {
 	case h.takesOut(run):
 		h.followed(run, "It was not merged by itself, because it would take out lines that are in your branch.")
 	default:
-		if _, err := h.accept(context.Background(), run, chat); err != nil {
+		if _, _, err := h.accept(context.Background(), run, "", chat); err != nil {
 			h.followed(run, err.Error())
 			return
 		}
