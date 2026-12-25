@@ -234,9 +234,9 @@ func TestEarlierConversationGoesOn(t *testing.T) {
 	defer func() { r.close() }()
 	p := visit(t, r)
 	f := p.until("the notices and the engines", func(f frame) bool {
-		return len(f.Notices) == 1 && len(f.Told) == 1 && f.Conversation.Facts.Model.Current == "opus"
+		return len(f.Told) == 2 && f.Conversation.Facts.Model.Current == "opus"
 	})
-	notes := strings.Join(append(f.Notices, f.Told[0].Text), "\n")
+	notes := strings.Join(f.told(), "\n")
 	if !strings.Contains(notes, "Manual") || !strings.Contains(notes, "Its work is kept.") {
 		t.Fatalf("not told: %q", notes)
 	}
@@ -284,8 +284,8 @@ func TestEarlierConversationGoesOn(t *testing.T) {
 	r.close()
 	r, _ = begin(t, folder, state)
 	<-r.before.over
-	if again := r.before.said(); again != "" {
-		t.Fatalf("told again: %q", again)
+	if again := strings.Split(r.before.said(), "\n"); len(again) != 2 || !strings.Contains(notes, again[0]) || !strings.Contains(notes, again[1]) {
+		t.Fatalf("not told again, though nobody has put it away: %q", again)
 	}
 	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), last.Conversation)
 	if err != nil || len(past) != 4 || past[0].Text != "One more thing" || past[1].Pieces[0].Text != "Yes?" || past[2].Text != "And now?" {

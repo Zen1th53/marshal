@@ -59,6 +59,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	if r.opened, err = h.project.Open(folder); err != nil {
 		return nil, err
 	}
+	r.before.records = r.opened
 	r.here, _ = r.opened.Enter() // without it only the others do not know of this one
 	h.engines.Connect(engines.Needs{
 		AdapterFolder: filepath.Join(r.place, "adapters"),
@@ -76,6 +77,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	r.followTurns()
 	r.beside.Go(r.followModes)
 	r.before.over, r.before.left = make(chan struct{}), make(chan struct{})
+	r.tellKept()
 	go r.readEarlier()                        // it can take a while, and only the windows' notices wait for it
 	if is, _ := openElsewhere(r.opened); is { // before this window keeps its own port
 		r.other, _ = h.web.LinkOfRunning(r.life, r.needsOfWeb().Browsers)

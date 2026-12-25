@@ -3,6 +3,7 @@ package marshal
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -33,7 +34,9 @@ type earlier struct {
 	over chan struct{} // closed when all is read and the settings are taken over
 	left chan struct{} // closed when nobody listens any more whether an earlier Marshal runs
 
-	// Only readEarlier has these two.
+	records *project.Project // keeps the notices that stay until they are put away
+
+	// Only the start and then readEarlier have these two.
 	runs    []notice  // what was said of its Auto runs that did not end
 	offered []offered // its work that a notice leads to
 
@@ -54,11 +57,23 @@ type notice struct {
 	leads    leads    // where its button leads
 	branch   string   // the only one that toBranches is about, or empty
 	away     bool     // without a text: the user has put it away in the terminal, so only the page takes it back
+	keep     bool     // the next start tells it again, until it is put away or taken back
+	work     []work.EarlierWork
+}
+
+// A kept notice is a record with its ID as the key, because its branch tells it only once.
+const noticeKind = "notice"
+
+type keptNotice struct {
+	Text  string
+	Lines []string           `json:",omitempty"`
+	Leads leads              `json:",omitempty"`
+	Work  []work.EarlierWork `json:",omitempty"` // of offered
 }
 
 type leads int
 
-const (
+const ( // kept in records: a new one goes to the end
 	nowhere leads = iota
 	toSettings
 	toMemory
@@ -70,6 +85,7 @@ const (
 	earlierWork     = "earlier-work"
 	earlierMemories = "earlier-memories"
 	earlierSettings = "earlier-settings"
+	earlierSaid     = "earlier-said/" // and the sentence, for one that stays true
 )
 
 // isOpenElsewhere is said when another Marshal has the project open.
@@ -89,6 +105,9 @@ func (r *root) readEarlier() {
 	runs := <-changes // the first one comes at once
 	if runs {
 		r.before.say(isOpenInOlder)
+	}
+	if !runs { // else its work is told as held, and this comes when it ends
+		r.lookAgain()
 	}
 	held := r.settleEarlier(runs)
 	r.takeEarlierSettings() // the last thing, because it can ask an engine
@@ -124,7 +143,7 @@ const earlierRun = "earlier-run/"
 const workIsLeft = "This work of the older Marshal is not merged into your branch yet."
 
 func (o offered) notice() notice {
-	n := notice{id: earlierWork + "/" + o.work[0].Branch, text: o.text, leads: toBranches}
+	n := notice{id: earlierWork + "/" + o.work[0].Branch, text: o.text, leads: toBranches, keep: true, work: o.work}
 	if len(o.work) == 1 {
 		n.branch = o.work[0].Branch
 	}
@@ -134,12 +153,39 @@ func (o offered) notice() notice {
 	return n
 }
 
+// tellKept says again what an earlier start said and nobody has put away. The runs and the work
+// wait for lookAgain, which knows whether it is still so.
+func (r *root) tellKept() {
+	all, _ := r.opened.List(noticeKind) // one that cannot be read is not told
+	r.before.mu.Lock()
+	defer r.before.mu.Unlock()
+	for _, one := range all {
+		var k keptNotice
+		if json.Unmarshal(one.Bytes, &k) != nil {
+			continue
+		}
+		n := notice{id: one.Key, text: k.Text, lines: k.Lines, leads: k.Leads, keep: true}
+		switch {
+		case len(k.Work) > 0:
+			r.before.offered = append(r.before.offered, offered{k.Text, k.Work})
+		case strings.HasPrefix(n.id, earlierRun):
+			r.before.runs = append(r.before.runs, n)
+		default:
+			r.before.add(n)
+		}
+	}
+}
+
 // lookAgain puts right what was said of the runs and the work before. The work branch tells of
 // each only once.
 func (r *root) lookAgain() {
+	if len(r.before.runs) == 0 && len(r.before.offered) == 0 {
+		return
+	}
 	unfinished := r.opened.Earlier().Unfinished
 	r.before.runs = slices.DeleteFunc(r.before.runs, func(n notice) bool {
 		if slices.ContainsFunc(unfinished, func(x project.EarlierRun) bool { return n.id == earlierRun+x.ID }) {
+			r.before.say(n)
 			return false
 		}
 		r.before.say(notice{id: n.id})
@@ -192,10 +238,12 @@ func (r *root) settleEarlier(runs bool) (held []notice) {
 		case a.Marks[i].WhileOpen:
 			held = append(held, n)
 		case a.Marks[i].Run != "":
-			n.id = earlierRun + a.Marks[i].Run
+			n.id, n.keep = earlierRun+a.Marks[i].Run, true
 			r.before.runs = append(r.before.runs, n)
+		case strings.HasSuffix(sentence, "The next start tries it again."):
+			n.id = "" // that start knows how it went
 		default:
-			n.id = "" // it stays true
+			n.id, n.keep = earlierSaid+sentence, true
 		}
 		r.before.say(n)
 	}
@@ -212,7 +260,7 @@ func (r *root) settleEarlier(runs bool) (held []notice) {
 	}
 	if taken.Sentence != "" {
 		r.note("earlier", taken.Sentence)
-		n := notice{id: earlierMemories, text: taken.Sentence}
+		n := notice{id: earlierMemories, text: taken.Sentence, keep: true}
 		if taken.Waiting > 0 {
 			n.leads = toMemory
 		}
@@ -264,7 +312,8 @@ func (r *root) takeEarlierSettings() {
 		r.noteHere("earlier", "The settings of the earlier Marshal were looked at.", sentence) // the values stay out of a report
 	}
 	if len(all) > 0 {
-		r.before.say(notice{id: earlierSettings, text: "This is what became of your settings of the earlier Marshal.", lines: all, leads: toSettings})
+		all = append(r.before.linesOf(earlierSettings), all...) // an earlier start may have done a part
+		r.before.say(notice{id: earlierSettings, text: "This is what became of your settings of the earlier Marshal.", lines: all, leads: toSettings, keep: true})
 	}
 	if err != nil {
 		r.note("earlier", err.Error())
@@ -317,10 +366,32 @@ func (e *earlier) say(n notice) {
 	defer e.mu.Unlock()
 	if n.text == "" {
 		delete(e.away, n.id)
+		e.forget(n.id)
 	} else if n.id != "" && e.away[n.id] {
 		return
 	}
+	if n.keep {
+		data, err := json.Marshal(keptNotice{n.text, n.lines, n.leads, n.work})
+		if err == nil {
+			_ = e.records.Put(project.Record{Kind: noticeKind, Key: n.id, Bytes: data}) // else it is told only now
+		}
+	}
 	e.add(n)
+}
+
+// forget does not tell it at the next start. It needs mu, as add does.
+func (e *earlier) forget(id string) { _ = e.records.Delete(noticeKind, id) }
+
+// linesOf are the lines of a notice that stands there, nil when there is none.
+func (e *earlier) linesOf(id string) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, n := range slices.Backward(e.notes) {
+		if n.id == id {
+			return slices.Clone(n.lines)
+		}
+	}
+	return nil
 }
 
 // putAway is the click on a notice in one of the windows. One that was taken back meanwhile
@@ -337,6 +408,7 @@ func (e *earlier) putAway(id string, inTerminal bool) {
 				e.away = map[string]bool{}
 			}
 			e.away[id] = true
+			e.forget(id)
 			e.add(notice{id: id, away: inTerminal})
 		}
 		return

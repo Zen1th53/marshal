@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -176,6 +177,12 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Branches: func(ctx context.Context) ([]terminal.Branch, error) {
 			all, err := r.work.Branches(ctx)
+			if err == nil { // the terminal has no place of its own for it, and shows an error beside the list
+				var held string
+				if held, err = r.work.BranchesHeld(ctx); held != "" {
+					err = errors.New(held)
+				}
+			}
 			return convert(all, func(b work.Branch) terminal.Branch { return terminal.Branch(b) }), err
 		},
 		BranchChanges: func(ctx context.Context, branch string) (terminal.Diff, error) {

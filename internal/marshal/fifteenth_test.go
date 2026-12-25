@@ -74,6 +74,16 @@ func TestDisobedientSecondIsHeldBefore(t *testing.T) {
 	if n := len(steps); n < 2 || steps[0] != "declined" || steps[n-1] != "declined" {
 		t.Fatalf("its changes were not declined: %v", steps)
 	}
+	var s struct {
+		Steps struct {
+			Items []struct{ Text, State string }
+		}
+	}
+	_ = json.Unmarshal([]byte(f.raw), &s) // what Activity and Logs draw
+	refused := slices.DeleteFunc(s.Steps.Items, func(one struct{ Text, State string }) bool { return !strings.HasPrefix(one.Text, "Change ") })
+	if len(refused) == 0 || slices.ContainsFunc(refused, func(one struct{ Text, State string }) bool { return one.State != "declined" }) {
+		t.Fatalf("the page is not told in its steps that they were refused: %+v", s.Steps.Items)
+	}
 	if now, err := os.ReadFile(file); err != nil || string(now) != mine {
 		t.Fatalf("the second changed the file: %q %v", now, err)
 	}

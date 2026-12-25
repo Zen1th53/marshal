@@ -208,8 +208,8 @@ func TestProjectOfTheOldMarshalComesOver(t *testing.T) {
 	before, state := o.files(), t.TempDir()
 	r := o.opened(state)
 	p, f := startPage(t, r)
-	if whole := func(f frame) bool { return len(f.Told) == 3 && len(f.Places.Memory.Waiting) == 1 }; !whole(f) {
-		f = p.until("the three notices and the memory", whole)
+	if whole := func(f frame) bool { return len(f.Told) == 4 && len(f.Places.Memory.Waiting) == 1 }; !whole(f) {
+		f = p.until("the four notices and the memory", whole)
 	}
 
 	text, button := f.notice("your settings of the earlier Marshal")
@@ -238,8 +238,8 @@ func TestProjectOfTheOldMarshalComesOver(t *testing.T) {
 	if tasks, err := r.work.Tasks(); err != nil || len(tasks) != 1 || tasks[0].Title != "Wash the car" {
 		t.Errorf("not the planned task: %+v %v", tasks, err)
 	}
-	if !slices.ContainsFunc(f.Notices, func(s string) bool { return strings.HasPrefix(s, "One task that was planned") }) {
-		t.Errorf("the task is not told: %q", f.Notices)
+	if text, _ := f.notice("One task that was planned"); text == "" {
+		t.Errorf("the task is not told: %+v", f.Told)
 	}
 
 	// The terminal has the same, with the way to the one branch, and what the branch changes.
@@ -277,7 +277,7 @@ func TestProjectOfTheOldMarshalComesOver(t *testing.T) {
 	}
 	one := f.Places.Memory.Waiting[0]
 	p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
-	p.until("the memories are not told any more", func(f frame) bool { text, _ := f.notice("The memories"); return text == "" && len(f.Told) == 2 })
+	p.until("the memories are not told any more", func(f frame) bool { text, _ := f.notice("The memories"); return text == "" && len(f.Told) == 3 })
 	if lines, err := r.opened.LastLines(50); err != nil || slices.ContainsFunc(lines, func(l project.Line) bool {
 		return strings.Contains(l.Text, "Codex: Off") || strings.Contains(l.Text, "Make the hours")
 	}) {
@@ -286,8 +286,8 @@ func TestProjectOfTheOldMarshalComesOver(t *testing.T) {
 	r.close()
 
 	r = o.opened(state)
-	if again := r.before.said(); again != "" {
-		t.Errorf("told again: %q", again)
+	if again := r.before.said(); strings.Contains(again, "The memories") || strings.Count(again, "\n") != 2 {
+		t.Errorf("not the three that nobody has put away: %q", again)
 	}
 	r.close()
 	if after := o.files(); !maps.Equal(after, before) {
@@ -323,11 +323,11 @@ func TestOldAutoRunWhileTheOldMarshalRuns(t *testing.T) {
 		_, button := f.notice("The work of the unfinished Auto run")
 		return (text != "") == held && (button == leads) != held
 	}
-	f := p.until("the old one is open", func(f frame) bool { return is(f, true) && len(f.Told) == 4 })
+	f := p.until("the old one is open", func(f frame) bool { return is(f, true) && len(f.Told) == 5 })
 	run := func(f frame) string { text, _ := f.notice("An Auto run of the older Marshal"); return text }
 	check(f, true)
-	if !slices.ContainsFunc(f.Notices, func(s string) bool { return strings.HasPrefix(s, "Auto is locked") }) {
-		t.Errorf("the mode is not told: %q", f.Notices)
+	if text, _ := f.notice("Auto is locked"); text == "" {
+		t.Errorf("the mode is not told: %+v", f.Told)
 	}
 	end()
 	f = p.until("it has ended", func(f frame) bool { return is(f, false) && strings.Contains(run(f), "not continued here") })
