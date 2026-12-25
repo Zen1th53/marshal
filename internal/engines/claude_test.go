@@ -3,6 +3,7 @@ package engines
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -177,5 +178,21 @@ func TestDoing(t *testing.T) {
 	}
 	if e := now(); e.Doing != "" || !e.Models.Read || len(e.Models.List) == 0 {
 		t.Errorf("after: %+v", e)
+	}
+}
+
+// Claude Code is told to add no line about itself to commits and pull requests, however
+// its session is opened.
+func TestUnsigned(t *testing.T) {
+	for _, order := range []Order{{}, {Effort: "high"}, {Resume: "e1"}, {Resume: "e1", Copy: true}, {Advises: true}} {
+		h, f := headWith(t, "claude", nil)
+		order.Engine, order.Folder = "claude", t.TempDir()
+		if _, failed := h.OpenTelling(t.Context(), order, nil); failed != nil {
+			t.Fatal(failed.Text)
+		}
+		got := f.opened["_meta"].(object)["claudeCode"].(object)["options"].(object)["settings"]
+		if want := (object{"attribution": object{"commit": "", "pr": "", "sessionUrl": false}}); !reflect.DeepEqual(got, want) {
+			t.Errorf("%+v: %v", order, got)
+		}
 	}
 }

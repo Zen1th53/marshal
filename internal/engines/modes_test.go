@@ -161,7 +161,7 @@ func TestMarshalDecidesNothing(t *testing.T) {
 			}
 		}
 		if meta, _ := f.opened["_meta"].(object); engine == "claude" {
-			if options := meta["claudeCode"].(object)["options"].(object); len(options) != 1 || options["model"] != "opus" {
+			if options := meta["claudeCode"].(object)["options"].(object); len(options) != 2 || options["model"] != "opus" || len(options["settings"].(object)) != 1 { // that of TestUnsigned
 				t.Errorf("Claude Code gets %v", options)
 			}
 		}
