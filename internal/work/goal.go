@@ -19,6 +19,7 @@ type Goal struct {
 	Orders       []string // the orders that were planned, the oldest first
 	Requirements string   // what always holds; every planner, designer and worker is told
 	Design       string   // the design, which the user can change; they are told it too
+	DesignFor    string   // the order that the design was written for, in the user's words; may be empty
 	Review       *Review  // what fresh eyes found in the plan, or nil
 }
 
@@ -40,6 +41,9 @@ func (h *Head) Goal() (Goal, error) {
 func (h *Head) SaveNotes(requirements, design string) error {
 	return h.changeGoal(func(g *Goal) {
 		g.Requirements, g.Design = strings.TrimSpace(requirements), strings.TrimSpace(design)
+		if g.Design == "" {
+			g.DesignFor = ""
+		}
 	})
 }
 
@@ -77,7 +81,8 @@ func (h *Head) ordered(order string) {
 }
 
 // Design lets an engine write a design for an order. When the stream ends with
-// Finished and was not stopped, it is in Goal.Design, in the place of the old one.
+// Finished and was not stopped, it is in Event.Design and in Goal.Design, in the place of
+// the old one.
 func (h *Head) Design(ctx context.Context, o PlanOrder) <-chan Event {
 	j, err := h.newDesign(ctx, o, false)
 	if err != nil {
@@ -105,9 +110,10 @@ func (h *Head) newDesign(ctx context.Context, o PlanOrder, chat bool) (*job, err
 		if design == "" {
 			return Event{Kind: Failed, Text: "The engine ended without a design."}
 		}
-		if err := h.changeGoal(func(g *Goal) { g.Design = design }); err != nil {
+		if err := h.changeGoal(func(g *Goal) { g.Design, g.DesignFor = design, strings.TrimSpace(o.Text) }); err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
+		last.Design = design
 		return last
 	})
 }

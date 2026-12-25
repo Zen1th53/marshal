@@ -427,6 +427,9 @@ func (h *Head) toolDecline(ctx context.Context, c tools.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if d.Branch == "" {
+		return "The work is put aside. Nothing of it had begun.", nil
+	}
 	return "The work is put aside and kept on the branch " + d.Branch + ".", nil
 }
 

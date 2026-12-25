@@ -73,7 +73,7 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string) (strin
 			}
 		}
 		if len(files) > 0 {
-			return "", fmt.Errorf("Nothing was merged, because your folder has changes of your own that are in no commit in %s.", strings.Join(files, ", "))
+			return "", fmt.Errorf("Nothing was merged, because this work changes %s, and there you have changes of your own that are in no commit. No worker can repair that: commit your changes or put them aside, then accept this work again.", strings.Join(files, ", "))
 		}
 		return "", refused(says)
 	}

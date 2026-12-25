@@ -70,10 +70,12 @@ func (h *Head) accept(ctx context.Context, run string, chat bool) (_ Delivery, e
 	defer h.folders.Unlock()
 	into, err := deliver.Merge(ctx, git.Run, k.Top, k.Branch, k.Into, k.Task.Title)
 	if err != nil {
+		var files []string // none when it was refused for something that no worker can repair
 		var conflict *deliver.Conflict
 		if errors.As(err, &conflict) {
-			_ = h.change(run, func(k *kept) { k.Conflict = conflict.Files }) // the sentence has them too
+			files = conflict.Files
 		}
+		_ = h.change(run, func(k *kept) { k.Conflict, k.Refused = files, true }) // the sentence has them too
 		return Delivery{}, err
 	}
 	h.clear(ctx, k)
@@ -87,23 +89,34 @@ func (h *Head) accept(ctx context.Context, run string, chat bool) (_ Delivery, e
 	return Delivery{Branch: k.Branch, Into: into}, err
 }
 
-// Decline leaves the user's branch as it is. The run's branch is kept and named.
+// Decline leaves the user's branch as it is. The run's branch is kept and named, and is
+// empty when the run never began. A result that this run went on from waits for the user
+// again, but not when its merge was refused and this run was to repair that: then it is
+// declined too, as are earlier tries that did not come to their end. Each can still be
+// accepted.
 func (h *Head) Decline(ctx context.Context, run string) (Delivery, error) {
 	return h.decline(ctx, run, false)
 }
 
 func (h *Head) decline(ctx context.Context, run string, chat bool) (Delivery, error) {
 	k, err := h.ended(run)
-	if err != nil {
+	if err != nil && (k.Branch != "" || k.State != RunStopped && k.State != RunFailed) {
 		return Delivery{}, err
 	}
 	if k.State == RunAccepted {
 		return Delivery{}, errors.New("This work is already in your branch " + k.Into + ".")
 	}
+	all, _ := h.everyRun() // without it only the earlier versions stay as they are
 	h.folders.Lock()
 	defer h.folders.Unlock()
 	h.clear(context.WithoutCancel(ctx), k)
 	err = h.change(run, func(k *kept) { k.State = RunDeclined })
+	for _, old := range all {
+		if err == nil && old.Newer == run && (old.Refused || old.State == RunStopped || old.State == RunFailed) {
+			h.clear(context.WithoutCancel(ctx), old)
+			_ = h.change(old.ID, func(k *kept) { k.State = RunDeclined })
+		}
+	}
 	h.happened(about{what: "decline", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
 		err = errors.New("The work is put aside and kept, but the list of runs could not be saved and does not show it.")

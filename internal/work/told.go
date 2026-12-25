@@ -30,13 +30,15 @@ func (h *Head) waiting() (string, error) {
 		}
 	}
 	for _, r := range runs {
-		if !waitsForWord(r) || r.State == RunFinished && r.Empty {
+		if !waitsForWord(r) && r.Wants != WantsCut || r.State == RunFinished && r.Empty {
 			continue
 		}
 		line := fmt.Sprintf("“%s” (run %s): %s", r.Task.Title, r.ID, stateWords(r))
 		switch {
 		case r.Wants == WantsLimit:
 			line += "; its worker met a usage limit, and nobody has gone on with it yet: " + r.Why
+		case r.Wants == WantsCut:
+			line += "; Marshal was closed before it was done, and nobody has gone on with it yet"
 		case r.Reviewing:
 			line += "; it is being reviewed now"
 		case len(r.Conflict) > 0:

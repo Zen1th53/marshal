@@ -2,9 +2,11 @@ package work
 
 import "slices"
 
-// newer finds for each run the last one that has its work in a later version. A
-// version that was stopped, failed, changed nothing or was declined stands for none:
-// then the one before it counts again. A merged run is only stood for by a merged one.
+// newer finds for each run the last one that has its work in a later version. For a
+// result, a version that was stopped, failed, changed nothing or was declined stands for
+// none: then the result counts again. Work that is no result, because it did not come to
+// its end or was declined, is stood for by whatever went on from it, however that ended:
+// it began with all that was there. A merged run is only stood for by a merged one.
 func newer(all []kept) map[string]string {
 	next := map[string][]kept{}
 	at := map[string]kept{}
@@ -25,6 +27,7 @@ func newer(all []kept) map[string]string {
 	}
 	found := map[string]string{}
 	for _, k := range all {
+		unfinished := k.State == RunStopped || k.State == RunFailed || k.State == RunDeclined
 		var last kept
 		seen := map[string]bool{k.ID: true}
 		for look := slices.Clone(next[k.ID]); len(look) > 0; look = look[1:] {
@@ -34,7 +37,7 @@ func newer(all []kept) map[string]string {
 			}
 			seen[one.ID] = true
 			look = append(look, next[one.ID]...)
-			stands := one.State == RunAccepted || k.State != RunAccepted && (one.State == Running || one.State == RunFinished && !one.Empty)
+			stands := one.State == RunAccepted || k.State != RunAccepted && (unfinished || one.State == Running || one.State == RunFinished && !one.Empty)
 			if stands && (last.ID == "" || one.Started.After(last.Started)) {
 				last = one
 			}
