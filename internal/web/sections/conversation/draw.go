@@ -175,6 +175,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	}
 	return fields{
 		"notices":      append([]string{}, c.notices...),
+		"told":         c.drawTold(),
 		"act":          fields{"card": card, "tokens": tokens, "sayMax": sayMax},
 		"top":          fields{"workMode": "manual", "project": c.project.Name, "run": "", "state": state},
 		"console":      console,
@@ -416,7 +417,7 @@ func drawTurn(r *turn) map[string]any {
 		}
 		blocks = append(blocks, at)
 	}
-	t := fields{"id": r.id, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
+	t := fields{"id": r.id, "old": r.old, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
 	if len(r.steps) > 0 {
 		t["steps"] = r.drawSteps()
 	}

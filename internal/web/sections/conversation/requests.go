@@ -144,6 +144,9 @@ func (c *Chat) carryOut(part string, q request) reply {
 		c.mu.Unlock()
 		c.changed()
 		return done()
+	case "conversation close-told":
+		c.closeTold(q.Value)
+		return done()
 	case "conversation rename":
 		if strings.TrimSpace(q.Text) == "" {
 			return refused("A conversation needs a name.")

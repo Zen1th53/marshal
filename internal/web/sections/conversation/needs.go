@@ -58,6 +58,12 @@ type Needs struct {
 	// News are more such sentences, while the window is open, until ctx ends. One
 	// that stands there already is not shown twice. Nil: none come.
 	News func(ctx context.Context) <-chan string
+	// Told are sentences like News that can have lines under them and a button, and that
+	// can be changed or taken back: those there are when ctx begins, and each new one until
+	// it ends. Every one stands by itself until the user closes it. That it was closed is not
+	// kept: what is to be told once in a project is not given again after a start. Nil: none
+	// come.
+	Told func(ctx context.Context) <-chan Notice
 	// ModesMoved tells, until ctx ends, when an engine has put a conversation into
 	// another of its permission modes while no reply ran. The next message then goes
 	// out with that one, unless the user has picked one. Nil: it is not known here,
@@ -127,6 +133,29 @@ type Needs struct {
 	// and no Message has one.
 	Two *Two
 }
+
+// Notice is one sentence of Marshal that belongs to no reply.
+type Notice struct {
+	// ID tells it apart. Another one with the same ID takes its place, unless the user has
+	// closed it: then it stays closed. With an empty Text it is taken back, and a later one
+	// with this ID is new.
+	ID    string
+	Text  string
+	Lines []string // a list under the sentence, one short line each; may be empty
+	// Place is where its one button leads. Empty: it has none.
+	Place NoticePlace
+}
+
+// NoticePlace is a place in the window.
+type NoticePlace string
+
+// The places a Notice can lead to.
+const (
+	ToBranches NoticePlace = "branches" // Tasks, with the branches that WorkNeeds.Branches finds
+	ToTasks    NoticePlace = "tasks"
+	ToMemory   NoticePlace = "memory"
+	ToSettings NoticePlace = "settings"
+)
 
 // Two is what the window needs for two models in one conversation: the lead, which is
 // the Marshal of it, and the second, which only advises. Every function has to be set but

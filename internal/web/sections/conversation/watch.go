@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 )
@@ -93,13 +94,24 @@ func (c *Chat) catchUp(t *talk, follow func(last *turn) bool, leave func()) {
 		return
 	}
 	here := map[string]bool{}
+	old := 0 // how many are here that have no ID
 	for _, r := range t.turns {
-		here[r.kept] = true
+		if r.old {
+			old++
+		} else if r.kept != "" {
+			here[r.kept] = true
+		}
 	}
+	onlyOld := !slices.ContainsFunc(kept, func(k Turn) bool { return k.ID != "" })
 	var more []*turn
 	var again *turn // the one that was cut off, sent once more under its own ID
 	settled := false
-	for _, k := range kept {
+	for i, k := range kept {
+		// Without an ID only its place tells a turn. Such turns come first, and more of
+		// them can only have come where there are no others.
+		if k.ID == "" && (i < old || old > 0 && !onlyOld) {
+			continue
+		}
 		if here[k.ID] {
 			if k.ID == t.cutOff && !k.undecided() {
 				r := c.keptTurn(k)
@@ -166,7 +178,7 @@ func (t *talk) putBack(r *turn) {
 // sentHere is the turn of this window that was kept as k, whose ID nobody told.
 func (t *talk) sentHere(k Turn) *turn {
 	for _, r := range t.turns {
-		if r.kept == "" && strings.TrimSpace(r.prompt) == strings.TrimSpace(k.Text) {
+		if r.kept == "" && !r.old && strings.TrimSpace(r.prompt) == strings.TrimSpace(k.Text) {
 			return r
 		}
 	}
