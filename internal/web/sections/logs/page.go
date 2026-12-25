@@ -114,7 +114,7 @@ func (p *Page) Frame() any {
 	return map[string]any{"ready": p.needs.LastLines != nil, "trouble": p.trouble}
 }
 
-// Activity are the lines in the form the carried page draws, the newest first.
+// Activity are the lines as the page draws them, the newest first.
 func (p *Page) Activity() []map[string]any {
 	p.mu.Lock()
 	defer p.mu.Unlock()

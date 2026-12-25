@@ -162,7 +162,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 
 }
 
-/* Console uses the Board's font stacks and browser theme choice. */
+/* Console uses the page's font stacks and browser theme choice. */
 #console-shell {
   --bg:#0b0d11; --panel:#111318; --panel-2:#181a1e; --line:#24272e;
   --control-edge:light-dark(#858994, #646973);

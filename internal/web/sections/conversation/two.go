@@ -10,11 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation/pair"
 )
 
-const (
-	twoEvery = time.Second
-	// buildsOnly works and reviews, and does not take part in a conversation.
-	buildsOnly = "opencode"
-)
+const twoEvery = time.Second
 
 // second is the model that advises in a conversation.
 type second struct {
@@ -314,7 +310,7 @@ func (c *Chat) candidate(t *talk) *second {
 		return cmp.Compare(min(len(c.advisingOf(a.ID).Text), 1), min(len(c.advisingOf(b.ID).Text), 1))
 	})
 	for _, e := range engines {
-		if e.ID == lead.Engine || e.ID == buildsOnly || len(e.Models) == 0 {
+		if e.ID == lead.Engine || len(e.Models) == 0 {
 			continue
 		}
 		m := modelOf(e, "")
@@ -339,9 +335,6 @@ func (c *Chat) candidate(t *talk) *second {
 func (c *Chat) noneFit() string {
 	why, more := "", false
 	for _, e := range c.engines {
-		if e.ID == buildsOnly {
-			continue
-		}
 		one := c.unfit(e.ID)
 		if one == "" {
 			return ""
@@ -532,7 +525,7 @@ func (c *Chat) pickSecond(t *talk, engine, id string) reply {
 			engine = s.engine
 		}
 		m, offered := c.offered(engine, id)
-		if !offered || engine == buildsOnly {
+		if !offered {
 			return "This model is not offered now."
 		}
 		if lead, _ := c.voices(t); lead.Engine == engine && lead.Model == id {

@@ -5,10 +5,10 @@ import "./console-ask.js";
 import {make, press, drawing, plural, capital, clock, span, ago, mark, heading, choices, rows, scene, waiting} from "./console-places.js";
 import {engineName, modelName} from "./console-engines.js";
 
-const hex = /\b(?:decision-)?[0-9a-f]{12,}\b/gi;
+const hex = /\b[0-9a-f]{12,}\b/gi;
 const kinds = {
-  work: {name: "Work", of: ["signal", "lane_admission", "build"]}, review: {name: "Reviews", of: ["review", "review_returned", "review_note"]},
-  merge: {name: "Finished", of: ["merge", "decline"]}, plan: {name: "Plan and architecture", of: ["plan", "arch", "map"]}, memory: {name: "Memory", of: ["memory"]}, marshal: {name: "The Marshal's steps", of: []}, request: {name: "Its questions", of: []}
+  work: {name: "Work", of: ["build"]}, review: {name: "Reviews", of: ["review"]},
+  merge: {name: "Finished", of: ["merge", "decline"]}, plan: {name: "Plan and architecture", of: ["plan", "map"]}, memory: {name: "Memory", of: ["memory"]}, marshal: {name: "The Marshal's steps", of: []}, request: {name: "Its questions", of: []}
 };
 const answers = {allow: "You allowed it", decline: "It was refused", expired: "It expired before it was answered", pending: "Waits for an answer"};
 
@@ -18,30 +18,18 @@ const answers = {allow: "You allowed it", decline: "It was refused", expired: "I
 const came = e => e.kind === "merge" && /^(?:The work(?: of “.*”)? was merged(?: into [^“”]+)?|Merge(?: of “.*”)? finished)\.$/s.test(e.text || "");
 
 // Ids say nothing to a reader.
-export function plain(text) {
-  text = String(text || "");
-  const asked = /^Marshal decision requested:\s*decision-[0-9a-z]+\s*(\S*)\s*(.*)$/i.exec(text.split("\n")[0]);
-  if (asked) {
-    const about = asked[2].replace(/\b[A-Z]+(?:-[A-Z]+)*-[0-9a-f]{8,}\b/g, "").replace(hex, "").trim();
-    return "The Marshal asked about " + (asked[1] || "a decision").replace(/[-_]/g, " ") + (about ? ": " + about : "");
-  }
-  return text.replace(/\bdecision-[0-9a-f]{6,}\b/gi, "a decision").replace(hex, "…")
-    .replace(/\b(claude|codex|agy|antigravity|opencode)-(\d+)\b/g, (_, engine, n) => engineName(engine) + " " + n)
-    .replace(/\b(turn with) (claude|codex|agy|antigravity|opencode)\b/g, (_, said, engine) => said + " " + engineName(engine));
-}
+export const plain = text => String(text || "").replace(hex, "…");
 
 // Who did it, as far as the line says so; nothing is guessed.
-export function whoOf(event) {
-  const text = String(event.text || "");
-  if (/^You\b/.test(text) || event.kind === "arch" && /in browser$/.test(text)) return {you: true, name: "You"};
-  const lane = /\b(claude|codex|agy|antigravity|opencode)-\d+\b/.exec(text), named = /^(Claude|Codex|Antigravity|OpenCode)\b/.exec(text);
-  const provider = lane?.[1] || (named && {Claude: "claude", Codex: "codex", Antigravity: "agy", OpenCode: "opencode"}[named[1]]) || "";
+function whoOf(event) {
+  const named = /^(Claude|Codex|Antigravity)\b/.exec(event.text || "");
+  const provider = named ? {Claude: "claude", Codex: "codex", Antigravity: "agy"}[named[1]] : "";
   return provider ? {provider, model: "", name: engineName(provider)} : {marshal: true, name: "Marshal"};
 }
 
 export function stream(frame) {
   const out = (frame.activity || []).map(e => ({key: e.id, at: Date.parse(e.at), group: Object.keys(kinds).find(k => kinds[k].of.includes(e.kind)) || "other",
-    tone: e.tone, merged: came(e), text: ["refused", "review_returned", "review_note", "chat-order"].includes(e.kind) ? e.text : plain(e.text), who: whoOf(e)}));
+    tone: e.tone, merged: came(e), text: plain(e.text), who: whoOf(e)}));
   for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text, at: Date.parse(s.at), group: "marshal", tone: s.state === "failed" ? "warn" : "",
     text: plain(consoleAsk.title(s.text)), who: {marshal: true, name: "Marshal", model: s.model || ""}});
   for (const r of frame.requests || []) out.push({key: "r" + r.sent + r.what, at: Date.parse(r.sent), group: "request",
@@ -108,7 +96,7 @@ export function mountConsoleView(slot, board) {
 
   function row(e) {
     const li = make("li", "av-row"), time = make("time"), text = make("div", "av-text"), says = make("p"), by = make("p", "av-by");
-    const sign = e.who.provider ? mark({provider: e.who.provider, model: e.who.model}) : make("i", "av-sign", e.who.you ? "you" : "M");
+    const sign = e.who.provider ? mark({provider: e.who.provider, model: e.who.model}) : make("i", "av-sign", "M");
     if (!e.who.provider) sign.setAttribute("aria-hidden", "true");
     text.append(says, by);
     li.append(time, sign, text);
@@ -165,13 +153,13 @@ export function mountConsoleView(slot, board) {
     choices(head.tools, "What", [{id: "", name: "Everything"}, ...(need.length ? [{id: "loud", name: "Needs a look", count: need.length, tone: "warn"}] : []),
       ...Object.keys(kinds).filter(count).map(id => ({id, name: kinds[id].name, count: count(id)}))], kind, id => { kind = id; much = 60; paint(); });
     const people = new Map();
-    for (const e of all) people.set(e.who.provider || (e.who.you ? "you" : "marshal"), e.who);
+    for (const e of all) people.set(e.who.provider || "marshal", e.who);
     if (who && !people.has(who)) who = "";
-    const order = ["marshal", "you", "claude", "codex", "agy", "antigravity", "opencode"];
+    const order = ["marshal", "claude", "codex", "agy"];
     if (people.size > 1) choices(head.tools, "Who", [{id: "", name: "Everybody"}, ...order.filter(id => people.has(id)).map(id => ({id, name: people.get(id).name, provider: people.get(id).provider}))],
       who, id => { who = id; much = 60; paint(); });
     if (body.dataset.state !== "list") { body.dataset.state = "list"; body.replaceChildren(); }
-    const fits = all.filter(e => (!kind || (kind === "loud" ? loud(e) : e.group === kind)) && (!who || (e.who.provider || (e.who.you ? "you" : "marshal")) === who));
+    const fits = all.filter(e => (!kind || (kind === "loud" ? loud(e) : e.group === kind)) && (!who || (e.who.provider || "marshal") === who));
     const days = [];
     for (const e of fits.slice(0, much)) {
       const name = dayName(e.at, now);

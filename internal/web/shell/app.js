@@ -1583,7 +1583,7 @@
     if (consoleStatus) consoleStatus.tick();
     // Connected renders already advance the pane through update(frame).
     if (downAt && consoleHealth && !document.hidden) consoleHealth.tick(now.getTime());
-    // An idle Board sends no frame while nothing changes: draw the last
+    // An idle Marshal sends no frame while nothing changes: draw the last
     // one again, so what reads the time ("2m ago") moves as it did.
     if (frame && token && !downAt) render(frame, true);
   }
@@ -1691,7 +1691,7 @@
       returnLoading = import("/console-return.js").then(function (view) {
         returnModule = view;
         updateReturn();
-      }).catch(function () { /* The Board works without notices. */ });
+      }).catch(function () { /* The page works without notices. */ });
     }
   }
 
@@ -1872,7 +1872,7 @@
       disposeConsoleArchitecture();
       disposeConsoleConversation();
     });
-    // Back and Forward name the view first; another page of the Board is drawn
+    // Back and Forward name the view first; another section is drawn
     // by the change of the address that follows.
     window.addEventListener("popstate", function (event) {
       // An address from elsewhere has no state: it names the section itself.

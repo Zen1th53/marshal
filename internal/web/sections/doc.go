@@ -1,4 +1,4 @@
-// Conversation, Runs, Architecture, Logs, Tasks, Reviews, Limits, Host, Settings pages.
+// The pages of the window, joined into the one frame that is drawn.
 //
 // Address: web/sections
 package sections

@@ -1,6 +1,6 @@
 {
   "address": "web/sections",
-  "does": "Conversation, Runs, Architecture, Logs, Tasks, Reviews, Limits, Host, Settings pages.",
+  "does": "The pages of the window, joined into the one frame that is drawn.",
   "children": [
     "conversation",
     "box",

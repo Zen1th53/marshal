@@ -37,10 +37,10 @@ func TestASentMessageShowsTheEnd(t *testing.T) {
 	b.module("consoleNames", "console-engines.js")
 	b.script("console-marks.js", "console-ask.js", "console-particles.js", "console-living.js", "console-level.js", "console-thread-turn.js", "console-reading.js", "console-thread.js")
 	b.run(`globalThis.host = document.createElement("div"); globalThis.thread = createConsoleThread(); host.append(thread.element); document.body.append(host);
-	  thread.update({available: true, turns: [{id: "t1", state: "complete", prompt: "Hello", blocks: []}]});
+	  thread.update({turns: [{id: "t1", state: "complete", prompt: "Hello", blocks: []}]});
 	  globalThis.port = host.querySelector(".ct-viewport"); Object.defineProperty(port, "scrollHeight", {value: 900, configurable: true}); Object.defineProperty(port, "clientHeight", {value: 100, configurable: true});
 	  port.scrollTop = 800; port.dispatchEvent(new Event("scroll")); port.scrollTop = 200; port.dispatchEvent(new Event("scroll"));
-	  thread.update({available: true, turns: [{id: "t1", state: "complete", prompt: "Hello", blocks: []}, {id: "t2", state: "streaming", prompt: "Other", blocks: []}]})`)
+	  thread.update({turns: [{id: "t1", state: "complete", prompt: "Hello", blocks: []}, {id: "t2", state: "streaming", prompt: "Other", blocks: []}]})`)
 	b.says(`port.scrollTop`, "200")
 	b.run(`thread.sent("More")`)
 	b.says(`port.scrollTop`, "900")

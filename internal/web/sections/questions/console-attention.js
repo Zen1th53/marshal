@@ -534,7 +534,7 @@ function arrived(doc, frame, model) {
     const mine = note = new Notification((project ? project + ": " : "") + "Marshal waits for your answer", {
       // A title is masked already. One with an address in it stays out.
       body: /:\/\//.test(title) ? "" : Array.from(title).slice(0, 120).join(""),
-      // Two tabs of one Board show one notice.
+      // Two tabs of one page show one notice.
       tag: "marshal-" + digest(model.key), silent: !enabled("sound")
     });
     mine.onclick = () => {

@@ -3,10 +3,10 @@
 // messages above it, and below it one card for a message that may not have
 // arrived and the messages that wait. Every text is written with textContent.
 //
-// host.post(body) sends to the Board's server and resolves with its answer.
+// host.post(body) sends to the server and resolves with its answer.
 // host.id() gives a new ID, host.again() waits before a lost answer is asked
 // for again, and host.redraw() paints the last frame anew. host.begin() is the
-// press for a new conversation, where the Board offers one now.
+// press for a new conversation, where one is offered now.
 //
 // update(frame) draws and returns the frame whose thread has the earlier turns
 // that were loaded; lost() is for a dropped connection.

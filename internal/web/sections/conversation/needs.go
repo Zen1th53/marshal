@@ -516,7 +516,8 @@ type Part struct {
 }
 
 // Engine is one engine in the model window. The page draws "claude", "codex",
-// "antigravity" (also as "agy") and "opencode" with their own names.
+// "antigravity" (also as "agy") and, in a conversation of an earlier Marshal, "opencode"
+// with their own names.
 type Engine struct {
 	ID     string
 	Model  string  // the model it uses when none is chosen, when known

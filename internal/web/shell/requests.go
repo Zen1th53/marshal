@@ -35,7 +35,7 @@ const (
 	writeTimeout   = 10 * time.Second
 
 	policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
-		"frame-src http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		"object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 func answer(w http.ResponseWriter, status int, value any) {

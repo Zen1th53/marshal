@@ -1,4 +1,4 @@
-// Binds the Console's Logs view to the Board frames the page already
+// Binds the Console's Logs view to the frames the page already
 // receives. The view exists only while Logs is on screen: hidden, it keeps
 // no listener and does no work. What a line shows, and what is masked in it,
 // is the component's; this module adds no source and no request of its own.

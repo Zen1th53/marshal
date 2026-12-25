@@ -158,7 +158,7 @@ const talkPage = `
     provider: {post: async () => ({status: "done", text: ""}), id: () => "1", again: async () => {}}};
   const talk = mountConsoleConversation(at.thread, at.dock, board);
   const frame = turns => ({folder: "/p", console: {}, act: {tokens: {say: "x"}, sayMax: 2000}, marshal: {provider: "codex"},
-    settings: {}, thread: {available: true, turns}, conversation: {id: "chat-1", facts: {generation: 1, provider: "codex", model: {current: "gpt-6-luna", options: []}, level: {current: "", options: []}, can: {stop: true}}}});
+    settings: {}, thread: {turns}, conversation: {id: "chat-1", facts: {generation: 1, provider: "codex", model: {current: "gpt-6-luna", options: []}, level: {current: "", options: []}, can: {stop: true}}}});
 `
 
 // TestTalkSaysWhatHappened draws the conversation in the states a user met.

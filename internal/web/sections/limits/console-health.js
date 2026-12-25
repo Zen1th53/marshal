@@ -39,7 +39,7 @@ function setText(el, text) {
 
 // Use display fields only. Account IDs can be filesystem paths, and errors
 // and reasons can contain arbitrary provider output. One "/" alone is no
-// path: "Team/EU" is a name. The Board labels a second account by its folder
+// path: "Team/EU" is a name. Marshal labels a second account by its folder
 // in the home directory ("~/.codex-2"), which is shown as the folder's name.
 function label(value) {
   if (typeof value !== "string") return "";
@@ -120,7 +120,7 @@ function account(quota, many, now) {
   else if (room?.state === "limited") [kind, says] = ["out", "At its limit"];
   else if (room?.state === "room") [kind, says] = ["room", "Has room"];
 
-  // The Board marks the driving window. Never predict consumption from a reset date.
+  // Marshal marks the driving window. Never predict consumption from a reset date.
   const comparable = rows.filter(row => row.comparable), driving = comparable.filter(row => row.drives);
   const least = driving.length === 1 ? driving[0] : null;
   if (kind === "room" && least && comparable.length > 1 && least.left < 100 &&

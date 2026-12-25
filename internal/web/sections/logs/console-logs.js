@@ -61,8 +61,7 @@ function display(value) {
   return text.length > 4000 ? text.slice(0, 4000) + "…" : text;
 }
 
-// The Board stamps some lines in UTC and some in its own zone. Show every
-// time on the page's clock, "2026-01-02 15:04:05", as the other pages do.
+// The server tells every time in UTC. Show it on the page's clock, "2026-01-02 15:04:05", as the other pages do.
 function local(value) {
   const date = new Date(value);
   if (isNaN(date)) return value;

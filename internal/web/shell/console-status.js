@@ -22,7 +22,7 @@ function shortCount(n) {
   return size.toFixed(1).replace(/\.0$/, "") + unit;
 }
 
-// The time until end as the Board writes it: whole units, rounded down.
+// The time until end as the server writes it: whole units, rounded down.
 function left(end, now) {
   const secs = Math.floor(end / 1000) - Math.floor(now / 1000);
   if (secs <= 0) return "now";
@@ -52,7 +52,7 @@ function turnReading(turn, sent, now, received) {
   return short;
 }
 
-// The Board writes what is used. The page says what is left, everywhere.
+// The server writes what is used. The page says what is left, everywhere.
 const asLeft = text => text.replace(/(\d+)% used/g, (_, used) => Math.max(0, 100 - used) + "% left");
 
 // text with its countdown to end, written at sent, moved on to now.
@@ -62,7 +62,7 @@ function countdown(text, end, sent, now) {
   return text.includes("(" + was + ")") ? text.replace("(" + was + ")", "(" + is + ")") : text.replace(" " + was, " " + is);
 }
 
-// The Board writes the limits and resets texts, and sends no frame because a
+// The server writes the limits and resets texts, and sends no frame because a
 // minute passed. In between the page moves the countdowns, ages the reading
 // and takes back a figure whose reset has come: that is no fresh limit until
 // the provider reports again.
