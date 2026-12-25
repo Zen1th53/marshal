@@ -65,6 +65,9 @@ type Needs struct {
 	// Told gives the same sentences as a stream: first those that are there already,
 	// then each new one as it comes, until ctx ends. With it Notices is not asked.
 	Told func(ctx context.Context) <-chan string
+	// Says is Told with more to it: a sentence can lead to a page by a click, be put right
+	// and be taken back. With it neither Told nor Notices is asked. It may be nil.
+	Says func(ctx context.Context) <-chan Said
 	// Notify calls the user who looks elsewhere, with a notice of this computer. It
 	// is used when the terminal has no notices of its own. When it is nil or fails,
 	// the terminal's bell rings.
@@ -800,7 +803,36 @@ type Work struct {
 	// runs, as finished work.
 	Branches func(ctx context.Context) ([]Branch, error)
 	Bring    func(ctx context.Context, branch string) error
+	// BranchChanges is what one of the Branches has changed. Without it a branch shows its
+	// changes only when it was taken in.
+	BranchChanges func(ctx context.Context, branch string) (Diff, error)
 }
+
+// Said is something that Marshal has to say and that belongs to no reply. It stands on a card
+// until the user puts it away.
+type Said struct {
+	// ID names it, so that it can change: the next one with this ID takes its place, and one
+	// with Gone takes it away, because it is not true any more. What the user has put away
+	// does not come back by a change, but it can after a Gone. "" for one that never changes.
+	ID   string
+	Text string // one or two sentences
+	More string // the rest, such as a list with one thing in a line, or ""
+	// Opens is the page that a click on the card opens, "" for none. Which says what is to be
+	// shown there. The card stays, since looking settles nothing.
+	Opens SaidPage
+	Which string
+	Gone  bool
+}
+
+// SaidPage is a page that a card of Marshal can lead to.
+type SaidPage string
+
+const (
+	SaidSettings SaidPage = "settings"
+	// SaidBranch shows one branch, whose name is in Which, and takes it in by a click there.
+	// Without a name it lists all that can be taken in.
+	SaidBranch SaidPage = "branch"
+)
 
 // WorkJob is something that is at work now.
 type WorkJob struct {
@@ -832,6 +864,7 @@ type Leftover struct {
 	Branch    string
 	Merged    bool // the user's branch has all of it
 	Commits   bool // without the branch its work is lost
+	Older     bool // it belongs to an earlier Marshal: it is shown, and never removed here
 }
 
 // Removed is what RemoveLeftovers did.

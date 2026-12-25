@@ -338,24 +338,7 @@ func (w *window) openChanges(name string, back func(), get func(context.Context)
 		if above != nil {
 			rows = above()
 		}
-		for i, f := range diff.Files {
-			name := f.Path
-			if f.Was != "" && f.Was != f.Path {
-				name = f.Was + " → " + f.Path
-			}
-			rows = append(rows, item(name, fmt.Sprintf("%s  +%d −%d", f.Change, f.Added, f.Removed), func() {
-				if open == i {
-					open = -1
-				} else {
-					open = i
-				}
-				w.moved = w.now()
-			}))
-			if i == open {
-				rows = append(rows, lineRows(f, width)...)
-			}
-		}
-		return rows
+		return append(rows, w.fileRows(diff.Files, &open, width)...)
 	}})
 	w.load(p, "", func() (func(), error) {
 		d, err := get(w.ctx)
@@ -369,6 +352,29 @@ func (w *window) openChanges(name string, back func(), get func(context.Context)
 			}
 		}, nil
 	})
+}
+
+// fileRows are changed files, one of them with its lines when it is open.
+func (w *window) fileRows(files []Changed, open *int, width int) []row {
+	var rows []row
+	for i, f := range files {
+		name := f.Path
+		if f.Was != "" && f.Was != f.Path {
+			name = f.Was + " → " + f.Path
+		}
+		rows = append(rows, item(name, fmt.Sprintf("%s  +%d −%d", f.Change, f.Added, f.Removed), func() {
+			if *open == i {
+				*open = -1
+			} else {
+				*open = i
+			}
+			w.moved = w.now()
+		}))
+		if i == *open {
+			rows = append(rows, lineRows(f, width)...)
+		}
+	}
+	return rows
 }
 
 func lineRows(f Changed, width int) []row {

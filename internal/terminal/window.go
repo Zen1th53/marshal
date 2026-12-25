@@ -78,7 +78,8 @@ type window struct {
 	stale    bool    // what is on the screen of it is not right any more, though nothing is missing
 	catching bool    // that is being looked up
 
-	notices []string // sentences of Marshal the user has not seen yet
+	notices []Said          // what Marshal has said and the user has not put away
+	putAway map[string]bool // the IDs of those that the user has
 	crash   *CrashQuestion
 	checks  []Check // what is missing for the first use
 	waiting []Candidate
@@ -147,7 +148,7 @@ type window struct {
 func newWindow(n Needs, d *device.Device, colour bool) *window {
 	k := &talk{}
 	return &window{needs: n, device: d, colour: colour, screen: &screen.Screen{}, now: time.Now,
-		main: k, at: k, decided: map[string]bool{}, joining: map[string]bool{}, posts: make(chan func(), 256), gone: make(chan struct{})}
+		main: k, at: k, decided: map[string]bool{}, putAway: map[string]bool{}, joining: map[string]bool{}, posts: make(chan func(), 256), gone: make(chan struct{})}
 }
 
 func (w *window) run(ctx context.Context) {
