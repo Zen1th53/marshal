@@ -3,8 +3,6 @@
 // one request and one answer.
 import {engineName, modelName, levelName} from "./console-engines.js";
 
-export const ADVANCED_VIEWS = Object.freeze(["chat", "architecture", "logs", "tasks", "reviews", "limits", "host", "settings"]);
-
 // Which marks the map shows, kept in this browser. It is only how the page looks.
 function keptLayers() {
   try { return JSON.parse(localStorage.getItem("marshal-board-architecture-layers")); } catch (_) { return null; }
@@ -15,14 +13,12 @@ function keepLayers(layers) {
 
 const lookups = ["find", "uses", "search", "related", "overview", "lines"];
 
-// slots: {nav, map} elements reserved by the shell.
-// component: the module exports {advancedNavigation, architecture}.
+// slot: the element reserved by the shell.
+// component: the module exports {architecture}.
 // controller: {get(path), press(button, action, fields), feedback(kind, text),
-//   open: {chat, architecture, ...}}
-export function mountConsoleArchitecture(slots, component, controller) {
-  const open = Object.create(null);
-  for (const id of ADVANCED_VIEWS) if (typeof controller.open?.[id] === "function") open[id] = () => controller.open[id]();
-  const page = slots.map.ownerDocument, nav = component.advancedNavigation(slots.nav, open), reviewHost = page.createElement("div");
+//   chat()}, which opens the conversation
+export function mountConsoleArchitecture(slot, component, controller) {
+  const page = slot.ownerDocument;
   const notice = page.createElement("p");
   notice.setAttribute("role", "status");
   notice.hidden = true;
@@ -31,7 +27,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
   let snapshot = null, count = 0, phase = "loading", read = -1, sequence = 0, refreshing = false;
   // An earlier revision that is looked at, and one that the map is compared with.
   let past = null, compared = null;
-  let project, navKey = null, renderKey = null, told = "", pending = null, returnFocus = null, offered = "";
+  let project, renderKey = null, told = "", pending = null, returnFocus = null, offered = "";
 
   const press = (button, action, fields) => controller.press(button, action, fields).then(d => {
     // The map on screen is not the one that Marshal has: show the new one first.
@@ -55,7 +51,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
       if (!d || disposed) return;
       if (d.gone?.length) controller.feedback("bad", d.gone.length === 1 ? "One file of this place is not there any more." : d.gone.length + " files of this place are not there any more.");
       map.leave?.();
-      open.chat?.();
+      controller.chat();
     });
     const hand = action => (place, button) => press(button, action, {parts: [], lines: [], ...place, revision: snapshot.revision, digest: snapshot.digest});
     if (can.talk) out.talk = hand("talk");
@@ -99,7 +95,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
     if (map) map.dispose();
     const root = page.createElement("div");
     map = component.architecture(root, actions());
-    slots.map.replaceChildren(root, notice);
+    slot.replaceChildren(root, notice);
     renderKey = null;
   }
 
@@ -155,8 +151,8 @@ export function mountConsoleArchitecture(slots, component, controller) {
       draws: named(running ? job.who : state.draws), reads: named(state.reads),
       phase: now, job, index: state.index || null, indexed: state.indexed, busy: state.busy, trouble: state.trouble,
       looks: state.can || {}, refreshing, talks: state.talks || {}, engines: Object.keys(frame.settings?.engines || {}).map(id => ({id, name: engineName(id), models: frame.settings.engines[id]?.model?.options || [], levels: frame.settings.engines[id]?.level?.options || []})),
-      canAsk: !offline && !!state.can?.point && !!snapshot, compare: compared, review: null, desk: null,
-      accept: snapshot ? {revision: snapshot.revision, accepted: !!snapshot.accepted, pending: state.busy === "accept", blocked: false, reason: ""} : null
+      canAsk: !offline && !!state.can?.point && !!snapshot, compare: compared,
+      accept: snapshot ? {revision: snapshot.revision, accepted: !!snapshot.accepted, pending: state.busy === "accept"} : null
     };
     // How far a drawing or a reading is stands over the map. The map itself is
     // not drawn anew for it, so that a frame can be drawn on it meanwhile.
@@ -184,7 +180,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
   }
 
   function labelled(name) {
-    return [...slots.map.querySelectorAll("[aria-label]")].find(n => n.getAttribute("aria-label") === name);
+    return [...slot.querySelectorAll("[aria-label]")].find(n => n.getAttribute("aria-label") === name);
   }
 
   function update(next, view = {}) {
@@ -199,30 +195,20 @@ export function mountConsoleArchitecture(slots, component, controller) {
       offered = can;
       remount();
     }
-    const current = view.current, wasVisible = visible;
-    visible = current === "architecture";
+    const wasVisible = visible;
+    visible = view.current === "architecture";
     // Leaving with the focus inside: it goes to the view that opened, and back here later.
-    const leaving = wasVisible && !visible && slots.map.contains(page.activeElement);
+    const leaving = wasVisible && !visible && slot.contains(page.activeElement);
     if (leaving) returnFocus = page.activeElement.getAttribute("aria-label");
-    slots.map.hidden = !visible;
-    const key = JSON.stringify([current || "", view.filter || ""]);
-    if (key !== navKey) {
-      navKey = key;
-      nav.update({current, filter: view.filter || ""});
-    }
+    slot.hidden = !visible;
     if (!visible) {
       if (wasVisible) map.leave?.();
-      if (leaving) slots.nav.querySelector('[aria-current="page"]')?.focus();
       return;
     }
     if (state.ready && read !== state.version) load();
     render();
     if (returnFocus && pending === null) labelled(returnFocus)?.focus();
     returnFocus = null;
-  }
-
-  function activate(id) {
-    return !disposed && ADVANCED_VIEWS.includes(id) && nav.activate(id);
   }
 
   // #arch-<id> opens one place. Before the map is there the place is kept.
@@ -255,10 +241,9 @@ export function mountConsoleArchitecture(slots, component, controller) {
     map.dispose();
     page.removeEventListener("keydown", onKey);
     page.removeEventListener("fullscreenchange", onScreen);
-    slots.nav.replaceChildren();
-    slots.map.replaceChildren();
+    slot.replaceChildren();
   }
 
   remount();
-  return {update, activate, deepLink, reload, reviewHost, dispose};
+  return {update, deepLink, reload, dispose};
 }

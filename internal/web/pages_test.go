@@ -198,10 +198,10 @@ func mountMap(t *testing.T, m, board fields) *browser {
 	b.run(`globalThis.snapshot = ` + string(data) + `; globalThis.code = 204; globalThis.sent = []; globalThis.asked = []; globalThis.reply = {status: "done"}; globalThis.gone = [];
 	  globalThis.nav = document.createElement("div"); globalThis.slot = document.createElement("div"); document.body.append(nav, slot);
 	  globalThis.found = {};
-	  globalThis.outside = {feedback: (kind, text) => gone.push(text), open: {chat: () => gone.push("chat"), architecture() {}},
+	  globalThis.outside = {feedback: (kind, text) => gone.push(text), chat: () => gone.push("chat"),
 	    get: async path => { asked.push(path); return path === "/api/architecture" ? {ok: code === 200, code, d: code === 200 ? snapshot : {}} : {ok: true, code: 200, d: found}; },
 	    press: async (b, action, fields) => { sent.push(JSON.stringify([action, fields || {}])); return reply; }};
-	  globalThis.map = adapter.mountConsoleArchitecture({nav, map: slot}, component, outside);
+	  globalThis.map = adapter.mountConsoleArchitecture(slot, component, outside);
 	  globalThis.version = 0;
 	  globalThis.show = (place, again = true) => map.update({folder: "/p", places: {map: place && {version: again ? ++version : version, trouble: "", busy: "", indexed: true, can: {}, ...place}}}, {current: "architecture"});
 	  globalThis.all = {index: true, create: true, accept: true, point: true, conform: true, find: true, uses: true, search: true, related: true, overview: true, lines: true};
@@ -218,7 +218,7 @@ func mountMap(t *testing.T, m, board fields) *browser {
 func pressMap(t *testing.T, m fields) {
 	b := mountMap(t, m, fields{})
 	b.run(`map.dispose(); slot.replaceChildren(); code = 204;
-	  globalThis.map = adapter.mountConsoleArchitecture({nav, map: slot}, component, outside);
+	  globalThis.map = adapter.mountConsoleArchitecture(slot, component, outside);
 	  show(null)`)
 	b.says(`slot.textContent`, "No architecture here yet")
 	b.run(`show({ready: true, state: "none", indexed: false, can: all, index: {text: "Reading the code", done: 3, total: 9}})`)

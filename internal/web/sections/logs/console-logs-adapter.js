@@ -1,14 +1,12 @@
 // Binds the Console's Logs view to the Board frames the page already
-// receives. The view exists only while Advanced shows Logs: hidden, it keeps
+// receives. The view exists only while Logs is on screen: hidden, it keeps
 // no listener and does no work. What a line shows, and what is masked in it,
 // is the component's; this module adds no source and no request of its own.
 
-// slots: {logs, nav}. logs is the element reserved by the shell; nav is the
-//   Advanced navigation's element (optional), which takes the focus when the
-//   view closes under it.
+// host is the element reserved by the shell.
 // component: the module exports {mountConsoleLogs}.
-export function mountConsoleLogsView(slots, component) {
-  const host = slots.logs, doc = host.ownerDocument;
+export function mountConsoleLogsView(host, component) {
+  const doc = host.ownerDocument;
   let frame = null, run = null, leave = null, forward = null, disposed = false;
 
   function close() {
@@ -36,16 +34,12 @@ export function mountConsoleLogsView(slots, component) {
     host.hidden = !visible;
     if (!visible) {
       close();
-      if (focused) slots.nav?.querySelector('[aria-current="page"]')?.focus();
       return;
     }
-    // Lines, filters and the reading position belong to one run. Two runs can
-    // share a title, so their identities decide when both are known.
+    // Lines, filters and the reading position belong to one project.
     const last = run;
-    run = {project: next.top?.project, id: next.currentRunId || "", title: next.top?.run};
-    if (leave && last.project === run.project &&
-        (last.id && run.id ? last.id === run.id : last.title === run.title)) {
-      run.id ||= last.id;
+    run = next.top?.project;
+    if (leave && last === run) {
       if (changed) forward(next);
       return;
     }

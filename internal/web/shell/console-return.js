@@ -5,7 +5,7 @@ import {notifyActivity} from "./console-attention.js";
 const byID = id => document.getElementById(id);
 const summary = byID("console-return");
 const inbox = byID("console-inbox");
-let latest, visit, storageKey;
+let latest, visit, storageKey, openChat;
 
 function read(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
@@ -22,8 +22,7 @@ const waitWords = n => n + (n === 1 ? " thing waits" : " things wait") + " for y
 const waitingCount = frame => (frame.console?.attention ? 1 : 0) + (frame.waits || []).filter(w => w.blocks).length;
 
 inbox.onclick = () => {
-  const views = byID("console-views").querySelectorAll("button");
-  Array.from(views).find(b => b.textContent === "Chat")?.click();
+  openChat();
   const card = byID("console-attention").querySelector(".ca-card") || byID("console-waits").querySelector("button");
   if (card) card.focus();
   else byID("console-lead").focus();
@@ -86,7 +85,8 @@ document.addEventListener("visibilitychange", () => {
 
 // Called only with accepted frames. A first frame establishes a baseline
 // for notifications, even when the tab starts in the background.
-export function update(frame) {
+export function update(frame, chat) {
+  openChat = chat; // opens the conversation
   const next = snapshot(frame);
   const key = "marshal-visit-" + fingerprint(JSON.stringify([frame.top.project]));
   if (storageKey !== key) {

@@ -335,7 +335,6 @@
     goConsoleView(name);
     openDetail(name, asked.detail);
     if (asked.then) asked.then();
-    else if (asked.focus) $("console-views").querySelector('[aria-current="page"]')?.focus();
   }
 
   function disposeConsoleArchitecture() {
@@ -937,9 +936,9 @@
     var kept = viewHere ? consoleViewNow() : "chat";
     if (viewAsked) viewHere = true;
     var wanted = viewHere;
-    var nav = $("console-views"), map = $("console-map");
+    var map = $("console-map");
     if (consoleArchitecture && (!wanted || !project || project !== architectureProject || !!f.act !== architectureOwner)) {
-      var focused = map.contains(document.activeElement) || nav.contains(document.activeElement) ||
+      var focused = map.contains(document.activeElement) ||
         (logsOpen && $("console-logs").contains(document.activeElement)) ||
         (healthView && $("console-health").contains(document.activeElement)) ||
         (sectionOpen && $("console-section").contains(document.activeElement));
@@ -954,7 +953,6 @@
         if (healthView) {
           $("console-health").querySelectorAll("button").forEach(button => { button.hidden = true; });
         }
-        nav.hidden = true;
         // What is open stays to be read. It is asked for again afterwards.
         $("console-chat").hidden = architectureOpen || logsOpen || !!healthView || !!sectionOpen;
         updateConsoleViews(f, consoleViewNow());
@@ -983,37 +981,23 @@
       return;
     }
     loadMissingViews();
-    // The navigation offers what loaded when it was built. Build it again
-    // only while the conversation is on screen, so no open view is lost.
-    if (viewsCame && consoleArchitecture && !architectureOpen && !logsOpen && !healthView && !sectionOpen &&
-        !nav.contains(document.activeElement)) disposeConsoleArchitecture();
+    // Logs that came later are mounted with the map, while the conversation is on
+    // screen, so that no open view is lost.
+    if (viewsCame && consoleArchitecture && !architectureOpen && !logsOpen && !healthView && !sectionOpen) disposeConsoleArchitecture();
     if (!consoleArchitecture) {
       viewsCame = false;
       architectureProject = project;
       architectureOwner = !!f.act;
       var logs = architectureModules[2];
-      if (logs) consoleLogs = logs[1].mountConsoleLogsView({logs: $("console-logs"), nav}, logs[0]);
-      var instance = architectureModules[1].mountConsoleArchitecture({nav: nav, map: map}, architectureModules[0], {
+      if (logs) consoleLogs = logs[1].mountConsoleLogsView($("console-logs"), logs[0]);
+      consoleArchitecture = architectureModules[1].mountConsoleArchitecture(map, architectureModules[0], {
         get: evGet,
         // One press, for the map alone.
         press: (button, action, fields) => architectureOffline ? Promise.resolve(null) : pressPlace(button, "map", action, fields),
         feedback: feedback,
-        open: {
-          chat: () => switchView("chat"),
-          architecture: () => switchView("architecture"),
-          logs: consoleLogs && (() => switchView("logs")),
-          limits: architectureModules[3] && (() => switchView("limits")),
-          host: architectureModules[3] && (() => switchView("host"))
-        }
+        chat: () => goSection("chat")
       });
-      function switchView(current) {
-        if (instance !== consoleArchitecture || architectureOffline) return;
-        rememberConsoleView(current);
-        goConsoleView(current);
-      }
-      consoleArchitecture = instance;
     }
-    nav.hidden = false;
     if (architectureOffline) {
       architectureOffline = false;
       $("console-chat").hidden = architectureOpen || logsOpen || !!healthView || !!sectionOpen;
@@ -1024,9 +1008,7 @@
     if (viewAsked) openAskedView();
     // Back in the conversation, the views are over.
     if (viewHere && consoleViewNow() === "chat") {
-      var inside = nav.contains(document.activeElement);
       disposeConsoleArchitecture();
-      if (inside) focusConsoleHeading();
       return;
     }
     if (consoleArchitecture) updateConsoleViews(f, consoleViewNow());
@@ -1036,10 +1018,8 @@
     return architectureOpen ? "architecture" : logsOpen ? "logs" : healthView || sectionOpen || "chat";
   }
   function goConsoleView(current) {
-    var returnFocus = healthView && $("console-health").contains(document.activeElement);
     showConsoleView(current);
     renderConsole(frame);
-    if (returnFocus) $("console-views").querySelector('[aria-current="page"]')?.focus();
   }
   // The address names the section on screen, also when a button opened it.
   function keepAddress(now) {
@@ -1067,7 +1047,6 @@
   }
 
   function updateConsoleViews(f, current) {
-    // The navigation must mark the destination before Logs returns focus.
     consoleArchitecture.update(f, {current});
     consoleLogs?.update(f, {current});
     if (healthView && !architectureOffline) updateConsoleHealth(f);
@@ -1321,7 +1300,7 @@
     if (!consoleAttention) {
       attentionProject = project;
       attentionOwner = !!f.act;
-      consoleAttention = attentionModule.mountConsoleAttention(slot, {send: postAction, refresh});
+      consoleAttention = attentionModule.mountConsoleAttention(slot, {send: postAction, refresh, open: () => goSection("chat")});
     }
     consoleAttention.update(f);
   }
@@ -1739,7 +1718,7 @@
   var returnModule, returnLoading;
   function updateReturn() {
     if (!token || downAt || !frame) return;
-    try { returnModule.update(frame); }
+    try { returnModule.update(frame, () => goSection("chat")); }
     catch (e) { /* Optional notices must not interrupt the stream. */ }
   }
 

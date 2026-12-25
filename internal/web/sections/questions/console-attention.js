@@ -3,7 +3,8 @@
 //
 //   const attention = mountConsoleAttention(slot, {
 //     send,     // one authenticated POST /api/act, resolves the Response
-//     refresh   // reads the next frame; the shell passes it to update
+//     refresh,  // reads the next frame; the shell passes it to update
+//     open      // opens the conversation
 //   });
 //   attention.update(frame);  // every accepted frame
 //   attention.update(null);   // disconnected
@@ -29,9 +30,7 @@ export function mountConsoleAttention(slot, board) {
 
   // Another view can cover the conversation and its card.
   function reveal() {
-    if (!host.closest("[hidden]")) return;
-    const views = doc.getElementById("console-views")?.querySelectorAll("button") || [];
-    Array.from(views).find(b => b.textContent === "Chat")?.click();
+    if (host.closest("[hidden]")) board.open();
   }
 
   const changed = {status: "stale", text: "The card changed. Look it over and choose the action again."};
