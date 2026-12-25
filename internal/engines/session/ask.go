@@ -142,7 +142,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 	one.approval = about.Meta.Server
 	own := slices.ContainsFunc(s.order.Servers, func(server Server) bool { return s.kind.own(server.Name, one) })
 	if own && yes >= 0 {
-		s.allow(t, a, options[yes])
+		s.allow(a, options[yes])
 		return nil
 	}
 	for _, o := range options {
@@ -166,7 +166,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 }
 
 // allow says yes to a request for one of Marshal's own tools.
-func (s *Session) allow(t *turn, a *ask, yes option) {
+func (s *Session) allow(a *ask, yes option) {
 	a.about.runs = time.Now()
 	s.client.Answer(a.id, selected(yes.ID), nil)
 }

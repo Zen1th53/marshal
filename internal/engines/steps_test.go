@@ -149,7 +149,7 @@ func TestEarlier(t *testing.T) {
 	folder := t.TempDir()
 	open := func(o Order) (Session, *Failure) {
 		o.Engine, o.Folder, o.Instructions = "claude", folder, "You are the Marshal."
-		return h.Open(context.Background(), o)
+		return h.OpenTelling(context.Background(), o, nil)
 	}
 	s, failed := open(Order{Resume: "e1", Services: true})
 	if failed != nil || h.EngineID(s) != "e1" || !slices.Contains(last.methods, "session/resume") || last.opened["sessionId"] != "e1" || last.opened["systemPrompt"] == nil {

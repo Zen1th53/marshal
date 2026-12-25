@@ -36,7 +36,7 @@ func TestModes(t *testing.T) {
 			}
 		}
 		news := make(chan Modes, 5)
-		s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Mode: c.atOpening, ModesChanged: func(m Modes) { news <- m }})
+		s, failed := h.OpenTelling(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Mode: c.atOpening, ModesChanged: func(m Modes) { news <- m }}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -85,7 +85,7 @@ func TestAnotherMode(t *testing.T) {
 	for engine, instead := range map[string]string{"claude": "acceptEdits", "antigravity": "accept-edits"} {
 		h, f := headWith(t, engine, nil)
 		f.instead, f.legacyOpts = instead, engine == "antigravity"
-		s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Mode: "auto"})
+		s, failed := h.OpenTelling(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Mode: "auto"}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -97,7 +97,7 @@ func TestAnotherMode(t *testing.T) {
 		}
 	}
 	h, _ := headWith(t, "codex", nil)
-	if _, failed := h.Open(context.Background(), Order{Engine: "codex", Folder: t.TempDir(), Mode: "gone"}); failed == nil || failed.Text != "Codex does not offer the mode gone here." {
+	if _, failed := h.OpenTelling(context.Background(), Order{Engine: "codex", Folder: t.TempDir(), Mode: "gone"}, nil); failed == nil || failed.Text != "Codex does not offer the mode gone here." {
 		t.Errorf("%+v", failed)
 	}
 	h, f := headWith(t, "claude", nil)

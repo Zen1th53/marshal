@@ -52,7 +52,7 @@ func TestAccounts(t *testing.T) {
 		t.Fatalf("%+v", all)
 	}
 	usual, failed := h.Check(context.Background(), "codex", "", nil)
-	if failed != nil || usual.Email != "fir…@example.org" || usual.Plan != "ChatGPT Plus" || !usual.Full || usual.Free.Year() != 2099 || len(h.WithRoom("codex", "")) != 0 {
+	if failed != nil || usual.Email != "fir…@example.org" || usual.Plan != "ChatGPT Plus" || !usual.Full || usual.Limits[0].Resets.Year() != 2099 || len(h.WithRoom("codex", "")) != 0 {
 		t.Fatalf("%+v, %+v", usual, failed)
 	}
 	if slices.Contains(last.methods, "session/new") || last.stops.Load() == 0 {
@@ -69,18 +69,18 @@ func TestAccounts(t *testing.T) {
 		t.Errorf("without a session, the limits of the usual account were expected: %+v", limits)
 	}
 
-	s, failed := h.Open(context.Background(), Order{Engine: "codex", Account: all[1].ID, Folder: t.TempDir()})
+	s, failed := h.OpenTelling(context.Background(), Order{Engine: "codex", Account: all[1].ID, Folder: t.TempDir()}, nil)
 	if failed != nil || !slices.Contains(last.env, "CODEX_HOME="+second) {
 		t.Fatal("the session does not use the chosen account")
 	}
-	if limits := h.Limits(context.Background()); len(limits) != 2 || limits[0].Account != all[1].ID {
+	if limits := h.Limits(context.Background()); len(limits) != 2 || limits[0].Used != 12 {
 		t.Errorf("%+v", limits)
 	}
 	h.Close(s)
 	if err := os.RemoveAll(second); err != nil {
 		t.Fatal(err)
 	}
-	if _, failed = h.Open(context.Background(), Order{Engine: "codex", Account: all[1].ID, Folder: t.TempDir()}); failed == nil {
+	if _, failed = h.OpenTelling(context.Background(), Order{Engine: "codex", Account: all[1].ID, Folder: t.TempDir()}, nil); failed == nil {
 		t.Error("another account was used in place of the one that is gone")
 	}
 }
@@ -95,7 +95,7 @@ func TestModelsOfTheOpenAccount(t *testing.T) {
 	if now := h.Known("codex", account); len(now.List) != 0 || now.Read {
 		t.Errorf("before it was opened: %+v", now)
 	}
-	if _, failed := h.Open(t.Context(), Order{Engine: "codex", Account: account, Folder: t.TempDir()}); failed != nil {
+	if _, failed := h.OpenTelling(t.Context(), Order{Engine: "codex", Account: account, Folder: t.TempDir()}, nil); failed != nil {
 		t.Fatal(failed.Text)
 	}
 	if now := h.Known("codex", account); len(now.List) == 0 || now.List[0].Name == "" || now.Read {
@@ -169,7 +169,7 @@ func TestWhyItFailed(t *testing.T) {
 	if !out.Limit.Reached || out.Limit.Engine != "codex" || out.Limit.Resets.Year() != 2099 {
 		t.Errorf("%+v", out)
 	}
-	if a := of(h, "codex")[0]; !a.Full || a.Free.Year() != 2099 {
+	if a := of(h, "codex")[0]; !a.Full || a.Limits[0].Resets.Year() != 2099 {
 		t.Errorf("%+v", a)
 	}
 	f.mu.Lock()

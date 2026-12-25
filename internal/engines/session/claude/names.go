@@ -72,11 +72,7 @@ func split(name string) string {
 
 // OwnPlan reports whether a file is one in which Claude Code keeps its plans.
 func OwnPlan(env []string, path string) bool {
-	values := variables(env)
-	home := values["CLAUDE_CONFIG_DIR"]
-	if home == "" {
-		home = filepath.Join(values["HOME"], ".claude")
-	}
+	home := home(variables(env))
 	return filepath.IsAbs(home) && filepath.Dir(path) == filepath.Join(home, "plans") && filepath.Ext(path) == ".md"
 }
 

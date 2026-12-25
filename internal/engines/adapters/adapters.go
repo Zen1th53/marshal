@@ -61,14 +61,13 @@ type Status struct {
 	Found         bool   // the engine's own program is on this computer
 	Program       string // the version of that program, or "" when the disk does not tell it
 	Version       string // of the installed adapter, or ""
-	Tested        string // the one that Prepare installs, or "built-in"
 	Page          string // where the engine's own program is downloaded
 }
 
 // List reads the disk only and starts nothing.
 func (k *Keeper) List() (all []Status) {
 	for _, a := range Table {
-		s := Status{Engine: a.Engine, Title: a.Title, Tested: cmp.Or(a.Version, builtIn), Page: a.Page}
+		s := Status{Engine: a.Engine, Title: a.Title, Page: a.Page}
 		if path := k.lookPath(a.Program); path != "" {
 			s.Found, s.Program = true, version.Installed(version.Program{Path: path, Package: a.Own, Folders: a.Folders})
 		}
@@ -136,12 +135,8 @@ func (k *Keeper) home(a Adapter, version string) string {
 // Prepare returns the adapter to start. It installs the tested version when that
 // is not there. When it cannot, an older one that is there is used. without is a
 // version that has just failed to start. say is told in plain sentences what
-// happens while the user waits; it can be nil. The error is a *Problem or the end
-// of ctx.
+// happens while the user waits. The error is a *Problem or the end of ctx.
 func (k *Keeper) Prepare(ctx context.Context, engine, without string, say func(line string)) (*Launch, error) {
-	if say == nil {
-		say = func(string) {}
-	}
 	a, ok := lookup(engine)
 	if !ok {
 		return nil, &Problem{Text: "Marshal does not know this engine."}

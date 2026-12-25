@@ -77,7 +77,7 @@ func TestAntigravity(t *testing.T) {
 	// Models and efforts, plus legacy modes/models and _meta systemPrompt fallback.
 	h, f = headWith(t, "antigravity", nil)
 	f.noPromptCap, f.legacyOpts = true, true
-	list, failed := h.Models(context.Background(), "antigravity")
+	list, failed := h.ModelsOf(context.Background(), "antigravity", "")
 	if failed != nil || len(list.List) != 2 || list.Usual != "gemini-pro" || len(list.List[0].Efforts) != 2 || len(list.List[1].Efforts) != 0 {
 		t.Fatalf("models: %+v, %+v", list, failed)
 	}
@@ -96,7 +96,7 @@ func TestAntigravity(t *testing.T) {
 	// Signed-out button and stripping typed agy commands from errors.
 	h, f = headWith(t, "antigravity", nil)
 	f.refuse = map[string]object{"session/new": {"code": -32000, "message": "Authentication required"}}
-	if _, failed := h.Open(context.Background(), Order{Engine: "antigravity", Folder: t.TempDir()}); failed == nil ||
+	if _, failed := h.OpenTelling(context.Background(), Order{Engine: "antigravity", Folder: t.TempDir()}, nil); failed == nil ||
 		failed.Button == nil || failed.Button.Label != "How to sign in to Antigravity" || failed.Button.Page != "https://antigravity.google/docs/get-started" {
 		t.Errorf("signed out: %+v", failed)
 	}
@@ -105,7 +105,7 @@ func TestAntigravity(t *testing.T) {
 	}
 	h, f = headWith(t, "antigravity", nil)
 	f.refuse = map[string]object{"session/new": {"code": -32603, "message": "CLI is outdated. Run agy update to continue."}}
-	if _, failed := h.Open(context.Background(), Order{Engine: "antigravity", Folder: t.TempDir()}); failed == nil ||
+	if _, failed := h.OpenTelling(context.Background(), Order{Engine: "antigravity", Folder: t.TempDir()}, nil); failed == nil ||
 		failed.Text != "Antigravity reports a problem: CLI is outdated." {
 		t.Errorf("typing hint: %+v", failed)
 	}

@@ -59,7 +59,7 @@ func TestLeading(t *testing.T) {
 	if got := leads(h); got != "codex" {
 		t.Errorf("when only Codex is known to be signed in %q leads", got)
 	}
-	if _, failed := h.Models(context.Background(), "claude"); failed != nil {
+	if _, failed := h.ModelsOf(context.Background(), "claude", ""); failed != nil {
 		t.Fatal(failed.Text)
 	}
 	if got := leads(h); got != "claude" {
@@ -78,7 +78,7 @@ func TestStopEndsAList(t *testing.T) {
 		f.silent, f.reached = silent, make(chan struct{})
 		got := make(chan *Failure, 1)
 		go func() {
-			_, failed := h.Models(context.Background(), "claude")
+			_, failed := h.ModelsOf(context.Background(), "claude", "")
 			got <- failed
 		}()
 		<-f.reached
@@ -93,7 +93,7 @@ func TestStopEndsAList(t *testing.T) {
 		if failed := <-got; failed == nil || failed.Text != "Marshal is closing." {
 			t.Errorf("%s: %+v", silent, failed)
 		}
-		if _, failed := h.Models(context.Background(), "claude"); failed == nil || failed.Text != "Marshal is closing." {
+		if _, failed := h.ModelsOf(context.Background(), "claude", ""); failed == nil || failed.Text != "Marshal is closing." {
 			t.Errorf("after the stop: %+v", failed)
 		}
 	}
@@ -138,7 +138,7 @@ func TestSignInButton(t *testing.T) {
 	signedOut := object{"code": -32000, "message": "Authentication required"}
 	h, f := headWith(t, "codex", nil)
 	f.refuse = map[string]object{"session/new": signedOut}
-	_, failed := h.Open(context.Background(), Order{Engine: "codex", Folder: t.TempDir()})
+	_, failed := h.OpenTelling(context.Background(), Order{Engine: "codex", Folder: t.TempDir()}, nil)
 	if failed == nil || failed.Button == nil || !strings.HasPrefix(failed.Button.Page, "https://developers.openai.com/") {
 		t.Errorf("%+v", failed)
 	}
@@ -172,7 +172,7 @@ func TestNothingToType(t *testing.T) {
 	} {
 		h, f := headWith(t, "codex", nil)
 		f.refuse = map[string]object{"session/new": {"code": -32603, "message": said}}
-		if _, failed := h.Open(context.Background(), Order{Engine: "codex", Folder: t.TempDir()}); failed == nil || failed.Text != want {
+		if _, failed := h.OpenTelling(context.Background(), Order{Engine: "codex", Folder: t.TempDir()}, nil); failed == nil || failed.Text != want {
 			t.Errorf("%q became %+v", said, failed)
 		}
 	}

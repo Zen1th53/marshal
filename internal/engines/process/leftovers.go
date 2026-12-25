@@ -34,7 +34,7 @@ func EndLeft(book string) (ended int) {
 		if err != nil {
 			return
 		}
-		if p.clear(insist) == nil {
+		if p.clear() == nil {
 			ended += count
 			forget()
 		}

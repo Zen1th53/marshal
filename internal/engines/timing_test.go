@@ -194,8 +194,9 @@ func TestStepComesAtOnce(t *testing.T) {
 			f.update("tool_call_update", object{"toolCallId": "c2", "status": "completed"})
 			return object{"stopReason": "end_turn"}
 		})
-		s, failed := h.Open(context.Background(), Order{Engine: "claude", Folder: t.TempDir(), ToolTitle: ourTitles,
-			Tools: []ToolServer{{Name: "marshal notes", Command: here}}})
+		s, failed := h.OpenTelling(context.Background(), Order{Engine: "claude", Folder: t.TempDir(), ToolTitle: ourTitles,
+			Tools: []ToolServer{{Name: "marshal notes", Command: here}}}, nil)
+
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -285,7 +286,7 @@ func TestStartIsTold(t *testing.T) {
 // What an open session is set to is known, also where nobody chose it.
 func TestChosen(t *testing.T) {
 	h, _ := headWith(t, "claude", nil)
-	s, failed := h.Open(context.Background(), Order{Engine: "claude", Folder: t.TempDir(), Model: "opus"})
+	s, failed := h.OpenTelling(context.Background(), Order{Engine: "claude", Folder: t.TempDir(), Model: "opus"}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}

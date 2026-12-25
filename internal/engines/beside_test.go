@@ -41,7 +41,7 @@ func firstWord(t *testing.T, h *Head, s Session, model string) (after time.Durat
 			after = time.Since(sent)
 		}
 	}
-	if last.Kind != KindFinished || last.Finished.ModelID != model || after == 0 {
+	if last.Kind != KindFinished || last.Finished.Model != model || after == 0 {
 		t.Fatalf("%v, %+v", after, last)
 	}
 	return after
@@ -57,7 +57,7 @@ func inTime(t *testing.T, what string, after time.Duration) {
 func opened(t *testing.T, h *Head, o Order) Session {
 	t.Helper()
 	o.Engine, o.Folder = playedEngine, os.TempDir()
-	s, failed := h.Open(t.Context(), o)
+	s, failed := h.OpenTelling(t.Context(), o, nil)
 	if failed != nil {
 		t.Error(failed.Text)
 	}
@@ -80,7 +80,7 @@ func TestFirstWordOfAnotherModel(t *testing.T) {
 		if model, effort := h.Chosen(s); model != "m2" || effort != "low" {
 			t.Errorf("%q, %q", model, effort)
 		}
-		inTime(t, "another model", firstWord(t, h, s, "m2"))
+		inTime(t, "another model", firstWord(t, h, s, "Model 2"))
 	})
 }
 
@@ -92,7 +92,7 @@ func TestFirstWordSoonAfterTheStart(t *testing.T) {
 			h := slowly(t, 17)
 			began, listed := time.Now(), make(chan time.Duration, 1)
 			list := func() {
-				all, failed := h.Models(context.Background(), playedEngine)
+				all, failed := h.ModelsOf(context.Background(), playedEngine, "")
 				if failed != nil || len(all.List) != 17 || len(all.List[16].Efforts) != 2 {
 					t.Errorf("%+v %+v", all, failed)
 				}
@@ -115,7 +115,7 @@ func TestFirstWordSoonAfterTheStart(t *testing.T) {
 			}
 			sent := time.Now()
 			s := <-ready
-			after := time.Since(sent) + firstWord(t, h, s, "m0")
+			after := time.Since(sent) + firstWord(t, h, s, "Model 0")
 			inTime(t, "two seconds after the start", after)
 			if took := <-listed; took < 10*time.Second {
 				t.Errorf("the list was there after %v, so this shows nothing", took)
@@ -134,7 +134,7 @@ func TestListComesSecond(t *testing.T) {
 		began := time.Now()
 		go opened(t, h, Order{Model: "m1"})
 		synctest.Wait()
-		if _, failed := h.Models(t.Context(), playedEngine); failed != nil {
+		if _, failed := h.ModelsOf(t.Context(), playedEngine, ""); failed != nil {
 			t.Fatal(failed.Text)
 		}
 		// The session: its start and its model. Then the list: its start and one model.
@@ -175,7 +175,7 @@ func TestChangesInARow(t *testing.T) {
 		if now := h.Modes(s).Now; now != "free" {
 			t.Errorf("the mode is %q", now)
 		}
-		inTime(t, "after three changes", firstWord(t, h, s, "m2"))
+		inTime(t, "after three changes", firstWord(t, h, s, "Model 2"))
 	})
 }
 
@@ -196,14 +196,14 @@ func TestFirstWordOfAnOldConversation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := slowly(t, 2)
 		s := opened(t, h, Order{})
-		firstWord(t, h, s, "m0")
+		firstWord(t, h, s, "Model 0")
 		id := h.EngineID(s)
 		h.Close(s)
 		if s = opened(t, h, Order{Resume: id}); h.EngineID(s) != id {
 			t.Errorf("%q instead of %q", h.EngineID(s), id)
 		}
-		inTime(t, "an old conversation", firstWord(t, h, s, "m0"))
-		if _, failed := h.Open(t.Context(), Order{Engine: playedEngine, Folder: os.TempDir(), Resume: "other"}); failed == nil || !failed.Gone {
+		inTime(t, "an old conversation", firstWord(t, h, s, "Model 0"))
+		if _, failed := h.OpenTelling(t.Context(), Order{Engine: playedEngine, Folder: os.TempDir(), Resume: "other"}, nil); failed == nil || !failed.Gone {
 			t.Errorf("%+v", failed)
 		}
 	})
@@ -214,7 +214,7 @@ func TestSetModel(t *testing.T) {
 	ctx := context.Background()
 	h, f := headWith(t, "claude", nil)
 	f.model = "opus"
-	s, failed := h.Open(ctx, Order{Engine: "claude", Folder: t.TempDir(), Mode: "plan"})
+	s, failed := h.OpenTelling(ctx, Order{Engine: "claude", Folder: t.TempDir(), Mode: "plan"}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -248,7 +248,7 @@ func TestSetModelKeepsTheMode(t *testing.T) {
 		h, f := headWith(t, "claude", nil)
 		f.manual = "haiku"
 		news := make(chan Modes, 9)
-		s, failed := h.Open(ctx, Order{Engine: "claude", Folder: t.TempDir(), Mode: chosen, ModesChanged: func(m Modes) { news <- m }})
+		s, failed := h.OpenTelling(ctx, Order{Engine: "claude", Folder: t.TempDir(), Mode: chosen, ModesChanged: func(m Modes) { news <- m }}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -284,7 +284,7 @@ func TestSetModelWithoutAnEffort(t *testing.T) {
 		if f.byItself = byItself; byItself {
 			f.level = "default"
 		}
-		s, failed := h.Open(ctx, Order{Engine: engine, Folder: t.TempDir(), Effort: first})
+		s, failed := h.OpenTelling(ctx, Order{Engine: engine, Folder: t.TempDir(), Effort: first}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -314,7 +314,7 @@ func TestSetModelRefused(t *testing.T) {
 		<-stop
 		return object{"stopReason": "cancelled"}
 	})
-	s, failed := h.Open(ctx, Order{Engine: "claude", Folder: t.TempDir(), Advises: true})
+	s, failed := h.OpenTelling(ctx, Order{Engine: "claude", Folder: t.TempDir(), Advises: true}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}

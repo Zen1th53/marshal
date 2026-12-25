@@ -19,7 +19,7 @@ func TestAdvises(t *testing.T) {
 			f.text("agent_message_chunk", "m1", "Done.")
 			return object{"stopReason": "end_turn"}
 		})
-		s, failed := h.Open(t.Context(), Order{Engine: engine, Folder: t.TempDir(), Mode: "auto", Services: true, Advises: true})
+		s, failed := h.OpenTelling(t.Context(), Order{Engine: engine, Folder: t.TempDir(), Mode: "auto", Services: true, Advises: true}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -62,7 +62,7 @@ func TestAdvises(t *testing.T) {
 
 		h, f = headWith(t, engine, nil)
 		f.instead = "auto"
-		if _, failed := h.Open(t.Context(), Order{Engine: engine, Folder: t.TempDir(), Advises: true}); failed == nil || !strings.Contains(failed.Text, "cannot only advise") {
+		if _, failed := h.OpenTelling(t.Context(), Order{Engine: engine, Folder: t.TempDir(), Advises: true}, nil); failed == nil || !strings.Contains(failed.Text, "cannot only advise") {
 			t.Errorf("%s was opened in another mode: %+v", engine, failed)
 		}
 	}
@@ -89,7 +89,7 @@ func TestAdviserThatWrites(t *testing.T) {
 		return object{"stopReason": "cancelled"}
 	})
 	folder := t.TempDir()
-	s, failed := h.Open(t.Context(), Order{Engine: "claude", Folder: folder, Model: "haiku", Advises: true})
+	s, failed := h.OpenTelling(t.Context(), Order{Engine: "claude", Folder: folder, Model: "haiku", Advises: true}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -127,7 +127,7 @@ func TestAdvice(t *testing.T) {
 		if e.Name != "antigravity" {
 			continue
 		}
-		_, failed := h.Open(t.Context(), Order{Engine: e.Name, Folder: t.TempDir(), Advises: true})
+		_, failed := h.OpenTelling(t.Context(), Order{Engine: e.Name, Folder: t.TempDir(), Advises: true}, nil)
 		if failed == nil || failed.Text != e.Advice.Line || len(f.methods) != 0 {
 			t.Errorf("%+v, %q", failed, f.methods)
 		}
@@ -151,7 +151,7 @@ func TestDeclined(t *testing.T) {
 		f.text("agent_message_chunk", "m1", "Done.")
 		return object{"stopReason": "end_turn"}
 	})
-	s, failed := h.Open(t.Context(), Order{Engine: "codex", Folder: t.TempDir(), Mode: "workspace-write"})
+	s, failed := h.OpenTelling(t.Context(), Order{Engine: "codex", Folder: t.TempDir(), Mode: "workspace-write"}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -180,7 +180,7 @@ func TestPlayedAdvises(t *testing.T) {
 	for _, name := range []string{"walk.play", "quiet.play"} {
 		h, _ := playedHead(t, name)
 		folder := t.TempDir()
-		s, failed := h.Open(t.Context(), Order{Engine: "played", Folder: folder, Advises: true})
+		s, failed := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: folder, Advises: true}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -200,7 +200,7 @@ func TestPlayedAdvises(t *testing.T) {
 	}
 	for _, advises := range []bool{true, false} {
 		folder := t.TempDir()
-		s, failed := h.Open(t.Context(), Order{Engine: "played", Folder: folder, Advises: advises})
+		s, failed := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: folder, Advises: advises}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -212,7 +212,7 @@ func TestPlayedAdvises(t *testing.T) {
 	if err := os.WriteFile(os.Getenv(playedVariable), []byte("model: m | M\notherwise\n  say: Hi.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, failed := h.Open(t.Context(), Order{Engine: "played", Folder: t.TempDir(), Advises: true}); failed == nil || failed.Text != "Played has no mode here in which it only reads, so it cannot only advise." {
+	if _, failed := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: t.TempDir(), Advises: true}, nil); failed == nil || failed.Text != "Played has no mode here in which it only reads, so it cannot only advise." {
 		t.Errorf("%+v", failed)
 	}
 }
@@ -227,7 +227,7 @@ func TestPlanThatFails(t *testing.T) {
 		return object{"stopReason": "end_turn"}
 	})
 	folder := t.TempDir()
-	s, failed := h.Open(t.Context(), Order{Engine: "claude", Folder: folder, Mode: "plan"})
+	s, failed := h.OpenTelling(t.Context(), Order{Engine: "claude", Folder: folder, Mode: "plan"}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}

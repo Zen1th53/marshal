@@ -21,7 +21,7 @@ func (h *Head) Engines() []Engine {
 	var all []Engine
 	for _, s := range list {
 		usual := key{engine: s.Engine}
-		one := Engine{Name: s.Engine, Title: s.Title, Found: s.Found, Version: s.Program, Adapter: s.Version, Tested: s.Tested,
+		one := Engine{Name: s.Engine, Title: s.Title, Found: s.Found, Version: s.Program, Adapter: s.Version,
 			SignIn: SignInUnknown, SignsIn: session.SignsIn(s.Engine)}
 		one.Doing = h.doing[s.Engine].line
 		if f := h.known[usual]; f != nil {
@@ -84,15 +84,11 @@ func leading(all []Engine) int {
 	return 0
 }
 
-// Models lists what an engine offers. The first time it opens the engine, without
-// sending a message, and can install the adapter as Open does; then it answers at
+// ModelsOf lists what an engine offers. The first time it opens the engine, without
+// sending a message, and can install the adapter as OpenTelling does; then it answers at
 // once for an hour. Stop ends it. It is learned beside the sessions: one that is being
 // opened at this moment comes first, and none waits for the list. See also Engine.Soon.
-func (h *Head) Models(ctx context.Context, engine string) (Models, *Failure) {
-	return h.ModelsOf(ctx, engine, "")
-}
-
-// ModelsOf is Models for one account, by the ID of an Account.
+// account is the ID of an Account, or empty for the usual one.
 func (h *Head) ModelsOf(ctx context.Context, engine, account string) (Models, *Failure) {
 	ctx, leave, ok := h.enter(ctx)
 	if !ok {

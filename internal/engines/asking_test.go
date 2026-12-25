@@ -99,7 +99,7 @@ func TestStopAfterNo(t *testing.T) {
 		}
 		last = e
 	}
-	if last.Kind != KindFailed || !last.Failed.Stopped || last.Failed.Model != "Opus" || last.Failed.ModelID != "opus" || last.Failed.Engine != "Codex" {
+	if last.Kind != KindFailed || !last.Failed.Stopped || last.Failed.Model != "Opus" || last.Failed.Engine != "Codex" {
 		t.Errorf("%+v", last)
 	}
 }
@@ -115,16 +115,7 @@ func TestContext(t *testing.T) {
 	})
 	s := start(t, h, "codex")
 	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go.", Context: true}), nil), "context 1200 of 200000", "finished Codex Opus 0 0")
-	var all []Event
-	for e := range h.Send(context.Background(), s, Message{Text: "Go."}) {
-		all = append(all, e)
-	}
-	if want := (Context{1200, 200000}); len(all) != 1 || all[0].Finished.Context != want || all[0].Finished.ModelID != "opus" {
-		t.Errorf("%+v", all)
-	}
-	if model, room := h.Now(s); model.ID != "opus" || model.Name != "Opus" || room.Used != 1200 {
-		t.Errorf("%+v %+v", model, room)
-	}
+	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), nil), "finished Codex Opus 0 0")
 }
 
 // call is a request to use a tool, with the answers that Codex's adapter offers.
@@ -180,7 +171,7 @@ func TestOwnTools(t *testing.T) {
 			f.text("agent_message_chunk", "m1", "Done.")
 			return object{"stopReason": "end_turn"}
 		})
-		s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Tools: []ToolServer{{Name: "marshal memory", Command: here}}})
+		s, failed := h.OpenTelling(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Tools: []ToolServer{{Name: "marshal memory", Command: here}}}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}

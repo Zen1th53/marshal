@@ -58,7 +58,7 @@ type Process interface {
 // outside this branch can play one. It is called once, before anything is opened; before
 // or after Connect. The rest stays as it is: the engine's own program has to be found on
 // the PATH, and for Claude Code and Codex Node.js and npm are still started to prepare the
-// adapter. For Antigravity nothing is started any more.
+// adapter. For Antigravity nothing else is started.
 func (h *Head) StartWith(start func(program string, args []string, folder string, env []string) (Process, error)) {
 	h.reach.start = func(program string, args []string, folder string, env []string) (session.Process, error) {
 		p, err := start(program, args, folder, env)
@@ -102,18 +102,13 @@ func (h *Head) EndLeftovers() int {
 	return process.EndLeft(h.running())
 }
 
-// Open starts an engine in a folder. The first time it installs the adapter,
-// which can take minutes; see Needs.Progress. The end of ctx gives up the
-// opening; an open session does not depend on it.
-func (h *Head) Open(ctx context.Context, o Order) (Session, *Failure) {
-	return h.OpenTelling(ctx, o, nil)
-}
-
-// OpenTelling is Open, and tells say what happens while an adapter is being
+// OpenTelling starts an engine in a folder. The first time it installs the adapter,
+// which can take minutes. The end of ctx gives up the opening; an open session does not
+// depend on it. say is told what happens while an adapter is being
 // installed or upgraded: one plain sentence at a time, each instead of the one
 // before, and never two within two seconds. When nothing is installed it says
 // nothing, or with Order.TellStart that the engine starts, which comes at once and
-// waits for no other line. say must return at once. It is called from other goroutines, but not
+// waits for no other line. say can be nil and must return at once. It is called from other goroutines, but not
 // any more once OpenTelling has returned.
 func (h *Head) OpenTelling(ctx context.Context, o Order, say func(line string)) (Session, *Failure) {
 	ctx, leave, ok := h.enter(ctx)
@@ -323,17 +318,6 @@ func (h *Head) Notes(s Session) []string {
 	return nil
 }
 
-// Now is what is known about an open session at this moment: the model that it
-// uses, with its ID and Name, and how full its context is.
-func (h *Head) Now(s Session) (Model, Context) {
-	one := h.find(s)
-	if one == nil {
-		return Model{}, Context{}
-	}
-	facts := one.talk.Facts()
-	return Model{ID: facts.ModelID, Name: facts.Model}, Context(facts.Context)
-}
-
 // Chosen is the model and the effort that an open session is set to, by their IDs: also
 // where nobody chose one and the engine took its own. "" is what it does not tell.
 func (h *Head) Chosen(s Session) (model, effort string) {
@@ -445,11 +429,11 @@ func event(e session.Event, who key) Event {
 	case session.Waits:
 		return Event{Kind: KindWaits, Waits: e.Text}
 	case session.Finished:
-		return Event{Kind: KindFinished, Finished: Finished{Context: Context(e.Facts.Context),
-			Engine: e.Facts.Engine, Model: e.Facts.Model, ModelID: e.Facts.ModelID, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
+		return Event{Kind: KindFinished, Finished: Finished{
+			Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
 	}
 	return Event{Kind: KindFailed, Failed: Failed{Text: e.Text, Stopped: e.Stopped, Button: button(e.Label, e.Page, e.SignIn, who), Limit: reached(e.Limit, who),
-		Engine: e.Facts.Engine, Model: e.Facts.Model, ModelID: e.Facts.ModelID, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
+		Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: e.Facts.In, TokensOut: e.Facts.Out, Duration: e.Facts.Took}}
 }
 
 // Answer gives the engine the user's choice. question and choice are the IDs of

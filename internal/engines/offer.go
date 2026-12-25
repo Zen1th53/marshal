@@ -25,14 +25,13 @@ const (
 
 // Engine is one engine that Marshal can use.
 type Engine struct {
-	Name  string // for Order and Models: "claude", "codex", "antigravity"
+	Name  string // for Order and ModelsOf: "claude", "codex", "antigravity"
 	Title string // for the screen: "Claude Code", "Codex", "Antigravity"
 	Found bool   // the engine's own program is on this computer
 	// Version is that of the engine's own program, such as "2.1.358". It is read from
 	// where the program is installed; "" when that does not tell it.
 	Version string
-	Adapter string // the version of its installed adapter, "built-in", or ""; Open installs it
-	Tested  string // the version that this Marshal installs, or "built-in"
+	Adapter string // the version of its installed adapter, "built-in", or ""; OpenTelling installs it
 	SignIn  SignIn // of the usual account; for the others see Head.Accounts
 	// Line is how it stands with the engine, in one plain line for the screen.
 	Line string
@@ -49,7 +48,7 @@ type Engine struct {
 	// take some minutes."; "" when it does nothing. While it is set, an empty list of
 	// Models does not say that the engine offers none.
 	Doing string
-	// Models is what Head.Models read last, with the usual model and the usual
+	// Models is what Head.ModelsOf read last, with the usual model and the usual
 	// effort of each. It is empty until then; see Models.Read.
 	Models Models
 	// Soon are the models by name while Models is not read yet, from the first session on:
@@ -106,7 +105,7 @@ type Order struct {
 	// ModesChanged is told when the engine itself changed the mode of the open session
 	// or the list, also between two messages; a change by SetMode can come here too. It
 	// can be nil. It is called from another
-	// goroutine, one call at a time, possibly before Open has returned.
+	// goroutine, one call at a time, possibly before OpenTelling has returned.
 	ModesChanged func(Modes)
 	// Resume goes on with an earlier conversation of the engine, by the ID of
 	// Head.EngineID or of a Talk. When the engine does not have it any more, the Failure
@@ -128,9 +127,6 @@ type Order struct {
 	// TellStart lets OpenTelling say "Starting Codex…" at once, also when nothing is
 	// installed. The engine starts then, until OpenTelling returns.
 	TellStart bool
-	// AskFirst does nothing any more; Mode took its place. It is here only until
-	// nobody sets it.
-	AskFirst bool
 }
 
 // ToolServer is an MCP server over stdio, which the engine starts.
@@ -318,11 +314,9 @@ type Choice struct {
 // Finished are the facts of a reply. A count of 0 is not known.
 type Finished struct {
 	Engine, Model string // for the screen; Model is the one that has answered, never "Default"
-	ModelID       string // of that model, or of the chosen one where it has none of its own
 	TokensIn      int64  // with what came from the engine's cache
 	TokensOut     int64
 	Duration      time.Duration
-	Context       Context
 }
 
 // Failed is one sentence for the user.
@@ -332,8 +326,7 @@ type Failed struct {
 	Button  *Button // nil when no click helps
 
 	Engine, Model string // as in Finished; empty when no session was there
-	ModelID       string
-	TokensIn      int64 // until it ended, as in Finished
+	TokensIn      int64  // until it ended, as in Finished
 	TokensOut     int64
 	Duration      time.Duration
 	Limit         LimitReached

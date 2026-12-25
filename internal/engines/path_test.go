@@ -12,7 +12,7 @@ import (
 
 func start(t *testing.T, h *Head, engine string) Session {
 	t.Helper()
-	s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Instructions: "You are the Marshal."})
+	s, failed := h.OpenTelling(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Instructions: "You are the Marshal."}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -104,7 +104,7 @@ func TestStop(t *testing.T) {
 
 func TestModels(t *testing.T) {
 	h, f := headWith(t, "claude", nil)
-	list, failed := h.Models(context.Background(), "claude")
+	list, failed := h.ModelsOf(context.Background(), "claude", "")
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}

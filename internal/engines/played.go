@@ -22,7 +22,7 @@ const (
 func (h *Head) installed() []adapters.Status {
 	all := h.keeper().List()
 	if os.Getenv(playedVariable) != "" {
-		all = append(all, adapters.Status{Engine: playedEngine, Title: "Played", Found: true, Version: builtIn, Tested: builtIn})
+		all = append(all, adapters.Status{Engine: playedEngine, Title: "Played", Found: true, Version: builtIn})
 	}
 	return all
 }

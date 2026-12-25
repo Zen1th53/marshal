@@ -96,7 +96,7 @@ func (s *Session) whole(o *tool) bool {
 
 // named reports whether a call can be shown with its last title. One that cannot is shown
 // after a moment as it is.
-func (s *Session) named(t *turn, o *tool) bool {
+func (s *Session) named(o *tool) bool {
 	if o.shown {
 		return true
 	}

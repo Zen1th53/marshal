@@ -15,10 +15,9 @@ type Limit struct {
 	Window        time.Duration // 0 is not known
 	Resets        time.Time     // zero is not known
 
-	Account string    // ID of the Account; empty for the usual one
-	Pool    string    // what the window is for when it is not for all, such as "Fable" or "Extra usage"
-	Source  string    // who told the figure, for the screen
-	Asked   time.Time // when
+	Pool   string    // what the window is for when it is not for all, such as "Fable" or "Extra usage"
+	Source string    // who told the figure, for the screen
+	Asked  time.Time // when
 }
 
 const (
@@ -68,7 +67,7 @@ func (h *Head) askLimits(ctx context.Context, one *open) {
 	}
 	var found []limits.Limit
 	if err == nil {
-		found, _ = limits.Read(raw)
+		found = limits.Read(raw)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()

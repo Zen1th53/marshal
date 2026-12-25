@@ -145,7 +145,7 @@ func TestPlayedWalk(t *testing.T) {
 	if len(all) != 4 || one.Name != "played" || one.Title != "Played" || !one.Found || !one.Leads || one.Button != nil {
 		t.Fatalf("%+v", all)
 	}
-	list, failed := h.Models(t.Context(), "played")
+	list, failed := h.ModelsOf(t.Context(), "played", "")
 	if failed != nil || len(list.List) != 3 || list.Usual != "large" || list.List[0].UsualEffort != "high" || len(list.List[0].Efforts) != 4 || len(list.List[2].Efforts) != 0 {
 		t.Fatalf("%+v %+v", list, failed)
 	}
@@ -153,9 +153,10 @@ func TestPlayedWalk(t *testing.T) {
 	tool := func(name string) ToolServer {
 		return ToolServer{Name: name, Command: os.Args[0], Args: []string{"tools"}, Env: []string{"PLACE=here"}}
 	}
-	s, failed := h.Open(t.Context(), Order{Engine: "played", Folder: folder, Model: "middle", Effort: "low", Instructions: "Be brief.",
+	s, failed := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: folder, Model: "middle", Effort: "low", Instructions: "Be brief.",
 		Tools:     []ToolServer{tool("marshal-memory"), tool("marshal-lookup")},
-		ToolTitle: func(server, tool string, _ []byte) string { return "Title of " + server + " " + tool }})
+		ToolTitle: func(server, tool string, _ []byte) string { return "Title of " + server + " " + tool }}, nil)
+
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -166,7 +167,7 @@ func TestPlayedWalk(t *testing.T) {
 
 	r := hear(t, h, s, spoken("Hello"))
 	has(t, "hello", r.text, "You said: Hello\n")
-	if f := r.last.Finished; r.last.Kind != KindFinished || len(r.contexts) == 0 || f.Engine != "Played" || f.Model != "Played Middle" || f.TokensIn != 3600 || f.TokensOut != 60 || f.Context.Size != 200000 || r.thought == "" {
+	if f := r.last.Finished; r.last.Kind != KindFinished || len(r.contexts) == 0 || f.Engine != "Played" || f.Model != "Played Middle" || f.TokensIn != 3600 || f.TokensOut != 60 || r.contexts[0].Size != 200000 || r.thought == "" {
 		t.Errorf("%+v", r)
 	}
 
@@ -272,11 +273,11 @@ func TestPlayedScript(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, failed := h.Open(t.Context(), Order{Engine: "played", Folder: t.TempDir()}); failed == nil || !strings.Contains(failed.Text, "own.play: the file is not there") {
+	if _, failed := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: t.TempDir()}, nil); failed == nil || !strings.Contains(failed.Text, "own.play: the file is not there") {
 		t.Errorf("%+v", failed)
 	}
 	write("model: m | M\notherwise\n  dance\n")
-	if _, failed := h.Open(t.Context(), Order{Engine: "played", Folder: t.TempDir()}); failed == nil || !strings.Contains(failed.Text, `own.play: line 3: "dance" is not a step`) {
+	if _, failed := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: t.TempDir()}, nil); failed == nil || !strings.Contains(failed.Text, `own.play: line 3: "dance" is not a step`) {
 		t.Errorf("%+v", failed)
 	}
 	write(`model: m | M
@@ -293,7 +294,7 @@ otherwise
   run: rm it
     asks
 `)
-	s, failed := h.Open(t.Context(), Order{Engine: "played", Folder: t.TempDir()})
+	s, failed := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: t.TempDir()}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -318,7 +319,7 @@ otherwise
 // The script "quiet" only says something, and a script of one's own under that name stays.
 func TestPlayedQuiet(t *testing.T) {
 	h, _ := playedHead(t, "quiet.play")
-	s, failed := h.Open(t.Context(), Order{Engine: "played", Folder: t.TempDir()})
+	s, failed := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: t.TempDir()}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -328,7 +329,7 @@ func TestPlayedQuiet(t *testing.T) {
 	if err := os.WriteFile(os.Getenv(playedVariable), []byte("model: m | M\notherwise\n  say: Mine.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if s, failed = h.Open(t.Context(), Order{Engine: "played", Folder: t.TempDir()}); failed != nil {
+	if s, failed = h.OpenTelling(t.Context(), Order{Engine: "played", Folder: t.TempDir()}, nil); failed != nil {
 		t.Fatal(failed.Text)
 	}
 	if r := hear(t, h, s, "Hello"); r.text != "Mine." {
@@ -351,8 +352,8 @@ func TestPlayedHidden(t *testing.T) {
 			t.Errorf("%+v", a)
 		}
 	}
-	_, opened := h.Open(t.Context(), Order{Engine: "played", Folder: t.TempDir()})
-	_, asked := h.Models(t.Context(), "played")
+	_, opened := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: t.TempDir()}, nil)
+	_, asked := h.ModelsOf(t.Context(), "played", "")
 	for _, failed := range []*Failure{opened, asked} {
 		if failed == nil || failed.Text != "Marshal does not know this engine." || failed.Button != nil {
 			t.Errorf("%+v", failed)

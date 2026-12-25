@@ -16,11 +16,12 @@ func TestToolServers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, failed := h.Open(context.Background(), Order{Engine: "claude", Folder: t.TempDir(), Tools: []ToolServer{
+	s, failed := h.OpenTelling(context.Background(), Order{Engine: "claude", Folder: t.TempDir(), Tools: []ToolServer{
 		{Name: "memory", Command: here, Args: []string{"tools", "a b"}, Env: []string{"A=1", "B=x=y"}},
 		{Name: "gone", Command: "/nowhere/server"},
 		{Name: "architecture", Command: here},
-	}})
+	}}, nil)
+
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
