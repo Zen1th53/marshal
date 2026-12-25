@@ -40,15 +40,22 @@ func TestFirstQuestion(t *testing.T) {
 		Read:  func(string) ([]byte, error) { return []byte("package a\n\nfunc Near() {}\n"), nil },
 	})
 	defer x.Close()
-	question := []byte(`{"id":1,"method":"tools/call","params":{"name":"find_symbol","arguments":{"query":"Near"}}}`)
+	question := `{"id":1,"method":"tools/call","params":{"name":"find_symbol","arguments":{"query":"Near"}}}`
+	ask := func() string {
+		var out strings.Builder
+		if err := x.Serve(t.Context(), strings.NewReader(question), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
 	before := patience
 	patience = 0
-	soon := string(x.Handle(t.Context(), question))
+	soon := ask()
 	patience = before
 	if !strings.Contains(soon, "ask again") || x.Ready() {
 		t.Error(soon)
 	}
-	if now := string(x.Handle(t.Context(), question)); !strings.Contains(now, "a.go:3-3") {
+	if now := ask(); !strings.Contains(now, "a.go:3-3") {
 		t.Error(now)
 	}
 }

@@ -42,7 +42,7 @@ func (t *Tree) Each(ctx context.Context, paths []string, visit func(path string,
 // Folder lists the files as they are in the folder now. In a Git project these
 // are the tracked files and the new ones that Git does not ignore.
 func Folder(ctx context.Context, folder string) (*Tree, error) {
-	paths, err := list(ctx, folder)
+	paths, err := Names(ctx, folder)
 	if err != nil {
 		return nil, err
 	}
@@ -65,12 +65,9 @@ func Folder(ctx context.Context, folder string) (*Tree, error) {
 		}
 		return nil
 	}}
-	for i, p := range paths {
+	for _, p := range paths {
 		if err := ctx.Err(); err != nil {
 			return nil, err
-		}
-		if i > 0 && paths[i-1] == p || Hidden(p) {
-			continue
 		}
 		info, err := root.Lstat(filepath.FromSlash(p))
 		if err != nil || !info.Mode().IsRegular() {

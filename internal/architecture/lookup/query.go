@@ -41,12 +41,16 @@ type Answer struct {
 
 // Find returns the definitions of a name.
 func (x *Index) Find(ctx context.Context, name string, page Page) (Answer, error) {
-	name, owner := splitName(name)
 	return x.answer(ctx, page, true, func(db *sql.DB) ([]Place, string, error) {
-		found, err := places(ctx, db, `SELECT path, line, end_line, name, kind, receiver, places FROM entries JOIN files ON files.id=file_id
-WHERE name=? AND (?='' OR receiver=?) AND kind IN `+definitions+` ORDER BY path, line`, name, owner, owner)
+		found, err := defined(ctx, db, name)
 		return found, "", err
 	})
+}
+
+func defined(ctx context.Context, db *sql.DB, name string) ([]Place, error) {
+	name, owner := splitName(name)
+	return places(ctx, db, `SELECT path, line, end_line, name, kind, receiver, places FROM entries JOIN files ON files.id=file_id
+WHERE name=? AND (?='' OR receiver=?) AND kind IN `+definitions+` ORDER BY path, line`, name, owner, owner)
 }
 
 // Uses returns every line on which a name is used.
@@ -439,9 +443,7 @@ func (x *Index) Defined(ctx context.Context, names []string) ([]Place, error) {
 	}
 	var out []Place
 	for _, name := range names {
-		name, owner := splitName(name)
-		found, err := places(ctx, db, `SELECT path, line, end_line, name, kind, receiver, places FROM entries JOIN files ON files.id=file_id
-WHERE name=? AND (?='' OR receiver=?) AND kind IN `+definitions+` ORDER BY path, line`, name, owner, owner)
+		found, err := defined(ctx, db, name)
 		if err != nil {
 			return nil, err
 		}

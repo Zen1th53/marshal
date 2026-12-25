@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture/create"
 	"github.com/Zen1th53/marshal/internal/architecture/files"
@@ -37,7 +38,7 @@ func (p *Project) History() ([]Revision, error) {
 	}
 	var out []Revision
 	for _, r := range all {
-		out = append(out, Revision{Number: r.Number, Digest: r.Digest, Made: r.Made, Why: r.Why, Accepted: r.Accepted, DrawnBy: DrawnBy(r.By), Parts: len(r.Map.Parts), Lines: len(r.Map.Lines)})
+		out = append(out, Revision{Number: r.Number, Made: r.Made, Why: r.Why, Accepted: r.Accepted, DrawnBy: DrawnBy(r.By), Parts: len(r.Map.Parts), Lines: len(r.Map.Lines)})
 	}
 	return out, nil
 }
@@ -61,33 +62,6 @@ func (p *Project) Restore(revision int) error {
 // Accept marks the newest revision as the one that the code must match.
 func (p *Project) Accept(revision int, digest string) error { return p.book.Accept(revision, digest) }
 
-// Save keeps a map made by hand. m.Revision is the revision it was made from, 0
-// for the first map. Everything on it must be exact.
-func (p *Project) Save(ctx context.Context, m Map, why string) (Map, error) {
-	tree, err := files.Folder(ctx, p.folder)
-	if err != nil {
-		return Map{}, err
-	}
-	in := revisions.Map{Title: m.Title}
-	for _, x := range m.Parts {
-		in.Parts = append(in.Parts, revisions.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: x.Files})
-	}
-	for _, x := range m.Lines {
-		in.Lines = append(in.Lines, revisions.Line(x))
-	}
-	for _, x := range m.Areas {
-		in.Areas = append(in.Areas, revisions.Area(x))
-	}
-	if wrong := revisions.Check(in, sources(tree.Files)); len(wrong) > 0 {
-		return Map{}, fmt.Errorf("the map is not exact: %s", strings.Join(wrong[:min(5, len(wrong))], "; "))
-	}
-	r, err := p.book.Save(in, m.Revision, why, revisions.By{})
-	if err != nil {
-		return Map{}, err
-	}
-	return outward(r), nil
-}
-
 func sources(list []files.File) map[string]bool {
 	out := map[string]bool{}
 	for _, f := range list {
@@ -97,7 +71,7 @@ func sources(list []files.File) map[string]bool {
 }
 
 func outward(r revisions.Revision) Map {
-	m := Map{Revision: r.Number, Digest: r.Digest, Made: r.Made, Why: r.Why, Accepted: r.Accepted, DrawnBy: DrawnBy(r.By), Title: r.Map.Title}
+	m := Map{Revision: r.Number, Digest: r.Digest, Made: r.Made, Accepted: r.Accepted, Title: r.Map.Title}
 	for _, x := range r.Map.Parts {
 		m.Parts = append(m.Parts, Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: x.Files})
 	}
@@ -110,13 +84,13 @@ func outward(r revisions.Revision) Map {
 	return m
 }
 
-// Show computes what a window draws: one level, its layers and what lights up.
+// Show computes what a window draws: one level of the map.
 func (p *Project) Show(l Look) (Drawing, error) {
 	m, err := p.Map()
 	if err != nil {
 		return Drawing{}, err
 	}
-	return p.draw(m, l)
+	return draw(m, l)
 }
 
 // ShowAt is Show for one revision, for example an earlier one.
@@ -125,10 +99,10 @@ func (p *Project) ShowAt(revision int, l Look) (Drawing, error) {
 	if err != nil {
 		return Drawing{}, err
 	}
-	return p.draw(m, l)
+	return draw(m, l)
 }
 
-func (p *Project) draw(m Map, l Look) (Drawing, error) {
+func draw(m Map, l Look) (Drawing, error) {
 	var in show.Map
 	for _, x := range m.Parts {
 		in.Parts = append(in.Parts, show.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: len(x.Files)})
@@ -139,25 +113,11 @@ func (p *Project) draw(m Map, l Look) (Drawing, error) {
 	for _, x := range m.Areas {
 		in.Areas = append(in.Areas, show.Area(x))
 	}
-	// Without the marks the map can still be drawn.
-	if last, _ := p.compared.Last(); last != nil && last.Digest == m.Digest {
-		for _, f := range last.Findings {
-			if !f.Unknown {
-				in.Problems = append(in.Problems, show.Problem{Part: f.Part, Line: f.Line})
-			}
-		}
-	}
-	d, err := show.Draw(in, show.Options(l))
+	d, err := show.Draw(in, l.Inside)
 	if err != nil {
 		return Drawing{}, err
 	}
-	out := Drawing{Revision: m.Revision, Digest: m.Digest, Title: m.Title, Accepted: m.Accepted, DrawnBy: m.DrawnBy, Inside: d.Inside}
-	for _, x := range d.Path {
-		out.Path = append(out.Path, Step(x))
-	}
-	for _, x := range d.Layers {
-		out.Layers = append(out.Layers, Layer(x))
-	}
+	out := Drawing{Revision: m.Revision, Digest: m.Digest, Title: m.Title, Accepted: m.Accepted}
 	for _, x := range d.Parts {
 		out.Parts = append(out.Parts, Box(x))
 	}
@@ -166,9 +126,6 @@ func (p *Project) draw(m Map, l Look) (Drawing, error) {
 	}
 	for _, x := range d.Areas {
 		out.Areas = append(out.Areas, Group(x))
-	}
-	for _, x := range d.Beyond {
-		out.Beyond = append(out.Beyond, Exit(x))
 	}
 	return out, nil
 }
@@ -213,26 +170,15 @@ func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Poin
 	if err != nil {
 		return Pointed{}, err
 	}
-	out := Pointed{Gone: r.Gone, Text: r.Text}
-	for _, x := range r.Places {
-		out.Places = append(out.Places, Spot(x))
-	}
-	for _, x := range r.Named {
-		out.Named = append(out.Named, Spot(x))
-	}
-	return out, nil
+	return Pointed{Gone: r.Gone, Text: r.Text}, nil
 }
 
-// Create drafts the map with an engine's help, or revises the newest one when
+// CreateWith drafts the map with an engine's help, or revises the newest one when
 // there is one. wish is the user's sentence and may be empty. The new revision is
 // kept but not accepted. When the engine draws the same map again there is no new one,
 // and the Text of the last event says so. A question in the stream waits for Answer.
-// Only one map is drawn at a time. The engine and the model are those of Who.
-func (p *Project) Create(ctx context.Context, wish string) <-chan Event {
-	return p.CreateWith(ctx, wish, Worker{})
-}
-
-// CreateWith is Create with the engine and the model that the user chose for it.
+// Only one map is drawn at a time. who is the engine and the model that the user chose
+// for it; an empty one stands for that of Needs.Who.
 func (p *Project) CreateWith(ctx context.Context, wish string, who Worker) <-chan Event {
 	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) { return p.create(ctx, wish, who, tell) })
 }
@@ -266,10 +212,7 @@ func (p *Project) stream(ctx context.Context, work func(tell func(Event)) (Finis
 }
 
 func (p *Project) create(ctx context.Context, wish string, who Worker, tell func(Event)) (Finished, string, error) {
-	who, ask, err := p.worker(who)
-	if err != nil {
-		return Finished{}, "", err
-	}
+	who, ask := p.worker(who)
 	if ask == nil {
 		return Finished{}, "", errors.New("no engine is connected, so the map cannot be drawn")
 	}
@@ -288,7 +231,7 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	}
 	o := create.Order{Wish: strings.TrimSpace(wish)}
 	for _, f := range list {
-		o.Files = append(o.Files, create.File{Path: f.Path, Source: f.Source})
+		o.Files = append(o.Files, f.Path)
 	}
 	for _, u := range uses {
 		o.Uses = append(o.Uses, create.Use{From: u.From, Name: u.Name, To: u.To})
@@ -305,15 +248,17 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	}
 	say(fmt.Sprintf("Found %d files. %s divides them into parts.", len(list), named(who)))
 	source := sources(list)
-	drawn, facts, err := create.Draft(ctx, o, create.Needs{
-		Ask:   func(ctx context.Context, text string) <-chan create.Event { return p.askInward(ctx, ask, text) },
+	begun := time.Now()
+	var facts Finished
+	drawn, err := create.Draft(ctx, o, create.Needs{
+		Ask:   func(ctx context.Context, text string) (string, error) { return p.reply(ctx, ask, text, &facts, pass) },
 		Check: func(m create.Map) []string { return revisions.Check(inward(m), source) },
 		Tell:  say,
-		Pass:  func(e any) { pass(e.(Event)) },
 	})
 	if err != nil {
 		return Finished{}, "", err
 	}
+	facts.Took = time.Since(begun)
 	// The engine took its time; files may have come or gone meanwhile.
 	tree, err := files.Folder(ctx, p.folder)
 	if err != nil {
@@ -336,7 +281,7 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	} else {
 		say(fmt.Sprintf("The map has %d parts and %d lines.", len(r.Map.Parts), len(r.Map.Lines)))
 	}
-	return Finished{Engine: facts.Engine, Model: facts.Model, TokensIn: facts.In, TokensOut: facts.Out, Took: facts.Took, Revision: r.Number, Digest: r.Digest}, note, nil
+	return facts, note, nil
 }
 
 // same says that an engine drew the newest map once more, so that nothing new came.
@@ -360,27 +305,5 @@ func inward(m create.Map) revisions.Map {
 	for _, x := range m.Areas {
 		out.Areas = append(out.Areas, revisions.Area(x))
 	}
-	return out
-}
-
-func (p *Project) askInward(ctx context.Context, ask asking, text string) <-chan create.Event {
-	out := make(chan create.Event)
-	reply, answer := ask(ctx, text)
-	go func() {
-		defer close(out)
-		var questions []string
-		defer func() { p.dropQuestions(questions) }()
-		for e := range reply {
-			if e.Kind == KindQuestion && answer != nil {
-				e.Question = p.keepQuestion(ctx, e.Question, answer) // before the user can click
-				questions = append(questions, e.Question.ID)
-			}
-			x := create.Event{Kind: string(e.Kind), Text: e.Text, Pass: e}
-			if e.Kind == KindFinished {
-				x.Engine, x.Model, x.In, x.Out = e.Finished.Engine, e.Finished.Model, e.Finished.TokensIn, e.Finished.TokensOut
-			}
-			send(ctx, out, x) // after a cancel, the reply is still read to its end
-		}
-	}()
 	return out
 }

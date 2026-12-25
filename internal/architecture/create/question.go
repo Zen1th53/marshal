@@ -68,14 +68,14 @@ func listed(o Order, now map[string]string, withFiles bool) string {
 	folders := map[string]*folder{}
 	var order []string
 	for _, f := range o.Files {
-		dir := path.Dir(f.Path)
+		dir := path.Dir(f)
 		if folders[dir] == nil {
 			folders[dir] = &folder{}
 			order = append(order, dir)
 		}
 		d := folders[dir]
-		d.files = append(d.files, f.Path)
-		if id := now[f.Path]; !slices.Contains(d.parts, id) {
+		d.files = append(d.files, f)
+		if id := now[f]; !slices.Contains(d.parts, id) {
 			d.parts = append(d.parts, id)
 		}
 	}

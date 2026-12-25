@@ -11,11 +11,8 @@ import (
 
 func TestWhoWorks(t *testing.T) {
 	p := open(t, nil)
-	if _, known := p.Who(); known {
-		t.Error("nobody can be known without the needs")
-	}
 	if last := lastOf(p.CreateWith(t.Context(), "", Worker{Engine: "a"})); last.Kind != KindFailed {
-		t.Errorf("the choice was dropped without a word: %+v", last)
+		t.Errorf("drawn without an engine: %+v", last)
 	}
 
 	small := Worker{Engine: "a", Model: "small", Effort: "low", EngineName: "Engine A", ModelName: "Small"}
@@ -37,12 +34,9 @@ func TestWhoWorks(t *testing.T) {
 	}
 
 	answers = []string{"no map", `{"title":"Shop","parts":[{"id":"all","name":"All","files":["cmd/","internal/","web/"]}]}`}
-	if who, known := p.Who(); !known || who != small {
-		t.Errorf("%+v", who)
-	}
 	var said []string
 	var last Event
-	for last = range p.Create(t.Context(), "") {
+	for last = range p.CreateWith(t.Context(), "", Worker{}) {
 		if last.Kind == KindProgress {
 			said = append(said, last.Text)
 		}
@@ -55,8 +49,8 @@ func TestWhoWorks(t *testing.T) {
 		t.Errorf("%q", said)
 	}
 	middle := DrawnBy{Engine: "Engine A", Model: "Middle"}
-	if d, h := must(p.Show(Look{})), must(p.History()); d.DrawnBy != middle || h[0].DrawnBy != middle || must(p.Map()).DrawnBy != middle {
-		t.Errorf("%+v %+v", d.DrawnBy, h)
+	if h := must(p.History()); h[0].DrawnBy != middle {
+		t.Errorf("%+v", h)
 	}
 
 	asked, answers = nil, []string{"nothing", `{"functions":[{"name":"Add up","status":"works"}]}`}
@@ -64,21 +58,17 @@ func TestWhoWorks(t *testing.T) {
 	if last = lastOf(p.ReadPartWith(t.Context(), "all", other)); last.Kind != KindFinished || !slices.Equal(asked, []Worker{other, other}) {
 		t.Errorf("%+v, asked %+v", last, asked)
 	}
-	if in, _, err := p.Inside("all"); err != nil || in.ReadBy != middle {
-		t.Errorf("%+v %v", in, err)
-	}
 
-	// A map changed by hand was not drawn by an engine; one that is returned to was.
-	m := must(p.Map())
-	m.Title = "Another shop"
-	if m = must(p.Save(t.Context(), m, "renamed")); m.DrawnBy != (DrawnBy{}) {
-		t.Errorf("%+v", m.DrawnBy)
+	// A map that no engine drew says so; one that is returned to keeps who drew it.
+	save(t, p, sample(t), 1, "by hand")
+	if h := must(p.History()); h[0].DrawnBy != (DrawnBy{}) {
+		t.Errorf("%+v", h)
 	}
 	if data, err := os.ReadFile(filepath.Join(p.keep, "map", "000002.json")); err != nil || strings.Contains(string(data), `"by"`) {
 		t.Errorf("a revision without it no longer looks as before: %v", err)
 	}
-	if err := p.Restore(1); err != nil || must(p.Map()).DrawnBy != middle {
-		t.Errorf("%v %+v", err, must(p.Map()).DrawnBy)
+	if err := p.Restore(1); err != nil || must(p.History())[0].DrawnBy != middle {
+		t.Errorf("%v %+v", err, must(p.History()))
 	}
 }
 

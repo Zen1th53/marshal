@@ -59,7 +59,7 @@ func At(folder string, n Needs) *Index {
 }
 
 // Counts is what an index holds.
-type Counts struct{ Files, Names, Changed, Deleted int }
+type Counts struct{ Files, Names int }
 
 const tables = `
 CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, stamp INTEGER NOT NULL,
@@ -255,7 +255,7 @@ func (x *Index) update(ctx context.Context, db *sql.DB, progress func(done, tota
 		}
 		delete(old, f.Path)
 	}
-	c.Files, c.Changed, c.Deleted = len(files), len(changed), len(old)
+	c.Files = len(files)
 	if progress != nil {
 		progress(0, len(changed))
 	}

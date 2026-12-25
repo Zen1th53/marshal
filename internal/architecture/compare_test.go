@@ -51,7 +51,7 @@ func TestProblemsAreFollowed(t *testing.T) {
 	if _, err := p.Conform(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
-	if all, _ = p.Problems(); len(all) != 1 || all[0].State != ProblemFixed || all[0].Until.IsZero() {
+	if all, _ = p.Problems(); len(all) != 1 || all[0].State != ProblemFixed {
 		t.Errorf("%+v", all)
 	}
 	if p.PlanProblem(all[0].ID, true) == nil {

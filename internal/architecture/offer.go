@@ -9,25 +9,18 @@ import (
 type Needs struct {
 	Folder string // the user's project
 	Keep   string // where the index and the map are kept; outside Folder, one for each project
-	// Converse sends a text to an engine that works in Folder. It returns the reply
+	// ConverseWith sends a text to the engine that has to do the work, in Folder; it
+	// gets no other one for the whole of one map or one part. It returns the reply
 	// and the way back for the user's answers to the questions in it, with the
-	// engine's own ids. Only Create uses it, up to three times for one map, and
-	// ReadPart, up to twice; each text is complete in itself. Cancelling ctx stops
+	// engine's own ids. Only CreateWith uses it, up to three times for one map, and
+	// ReadPartWith, up to twice; each text is complete in itself. Cancelling ctx stops
 	// the reply. What happens before the reply can come in it as KindProgress. It may
-	// be nil: then no map can be drawn and no part be read.
-	Converse func(ctx context.Context, text string) (events <-chan Event, answer func(question, choice string) error)
-	// ConverseWith is Converse with the engine that has to do it; it gets no other one
-	// for the whole of one map or one part. It is used instead of Converse when it is
-	// there. Without it nobody can be named to CreateWith and ReadPartWith. A Worker
-	// without an engine leaves the choice to the root.
+	// be nil: then no map can be drawn and no part be read. A Worker without an engine
+	// leaves the choice to the root.
 	ConverseWith func(ctx context.Context, who Worker, text string) (events <-chan Event, answer func(question, choice string) error)
 	// Who tells which engine and model draw a map or read a part when none is named:
-	// those that the user chose. It is asked once for each piece of work, and whenever
-	// a window wants to say it before the start, so it must not wait long. It may be nil.
+	// those that the user chose. It is asked once for each piece of work. It may be nil.
 	Who func() Worker
-	// Ask is the older form, without a way back for answers. It is used only when
-	// Converse is nil.
-	Ask func(ctx context.Context, text string) <-chan Event
 }
 
 // Worker is the engine that draws a map or reads a part.
@@ -44,9 +37,8 @@ type Progress struct {
 	Finished, Failed bool
 }
 
-// Page says which part of a long answer is wanted: at most 200 places, 20 when
-// Limit is 0.
-type Page struct{ Offset, Limit int }
+// Page says where the wanted part of a long answer begins. It has 20 places.
+type Page struct{ Offset int }
 
 // Place is one exact place in the code.
 type Place struct {
@@ -79,18 +71,16 @@ type Map struct {
 	Revision int
 	Digest   string
 	Made     time.Time
-	Why      string // the user's sentence, or what it was made for
 	Accepted bool
 	Title    string
-	DrawnBy  DrawnBy
 	Parts    []Part
 	Lines    []Line
 	Areas    []Area
 }
 
-// DrawnBy is the engine and the model that drew a map or read a part, as the engine
-// itself told it afterwards, for the screen. It is empty for a map made by hand, one
-// of an earlier Marshal, and one from before this was kept.
+// DrawnBy is the engine and the model that drew a map, as the engine itself told it
+// afterwards, for the screen. It is empty for a map of an earlier Marshal, and for one
+// from before this was kept.
 type DrawnBy struct{ Engine, Model string }
 
 // Part is a piece of the project.
@@ -115,27 +105,20 @@ type Area struct {
 // Revision is one entry of the map's history.
 type Revision struct {
 	Number   int
-	Digest   string
 	Made     time.Time
-	Why      string
+	Why      string // the user's sentence, or what it was made for
 	Accepted bool
 	DrawnBy  DrawnBy
 	Parts    int
 	Lines    int
 }
 
-// The layers of the map. One that is off is still seen on what is chosen.
-const (
-	LayerLines    = "lines"
-	LayerAreas    = "areas"
-	LayerProblems = "problems"
-)
-
-// Look says what the user looks at.
+// Look says what the user looks at. Only Inside counts: a window switches the layers
+// and lights up what is chosen by itself.
 type Look struct {
-	Inside string   // the part whose inner parts are drawn; "" is the top
-	Layers []string // those that are on
-	Chosen string   // the id of a part or a line, or ""
+	Inside string // the part whose inner parts are drawn; "" is the top
+	Layers []string
+	Chosen string
 }
 
 // Drawing is one level of the map, ready to be placed and drawn by a window.
@@ -144,33 +127,16 @@ type Drawing struct {
 	Digest   string
 	Title    string
 	Accepted bool
-	DrawnBy  DrawnBy
-	Inside   string
-	Path     []Step // from the top to Inside
-	Layers   []Layer
 	Parts    []Box
 	Lines    []Edge
 	Areas    []Group
-	Beyond   []Exit // lines that leave this level
-}
-
-// Step is one part on the way down.
-type Step struct{ ID, Name string }
-
-// Layer is one switch.
-type Layer struct {
-	ID, Name string
-	On       bool
 }
 
 // Box is a part as it is drawn.
 type Box struct {
 	ID, Name, Does string
-	Files          int  // with those of the parts in it
-	Inner          int  // how many parts are directly in it
-	Lit, Dim       bool // both false when nothing is chosen
-	Problems       int
-	ShowProblems   bool
+	Files          int // with those of the parts in it
+	Inner          int // how many parts are directly in it
 }
 
 // Edge is a line as it is drawn, between two boxes of this level.
@@ -178,38 +144,17 @@ type Edge struct {
 	ID, From, To, Label string
 	FromPart, ToPart    string // the real ends, which may lie deeper
 	Stated              bool
-	Shown, Lit          bool
-	Problems            int
-	ShowProblems        bool
 }
 
-// Group is an area on this level.
+// Group is an area on this level, with the boxes that its parts are or lie in.
 type Group struct {
 	ID, Name string
 	Parts    []string
-	Shown    bool
 }
-
-// Exit is a line to a part outside this level.
-type Exit struct {
-	Line   string
-	Box    string // the box of this level
-	Part   string // the part on the other side
-	Name   string
-	Out    bool   // it goes from the box to the part
-	Inside string // the level on which that part is drawn
-}
-
-// The kinds of a selection.
-const (
-	SelectPart = "part"
-	SelectLine = "line"
-	SelectArea = "area"
-)
 
 // Selection is what the user chose on the drawn map.
 type Selection struct {
-	Kind     string
+	Kind     string   // "part", "line" or "area"
 	ID       string   // of the part or the line
 	Parts    []string // of an area: every part that it touches
 	Lines    []string // of an area: every line that it crosses
@@ -219,24 +164,13 @@ type Selection struct {
 
 // Pointed is what a selection stands for.
 type Pointed struct {
-	Places []Spot
-	Named  []Spot   // things in these files that the user's sentence names
-	Gone   []string // files on the map that are no longer in the project
-	Text   string   // to put in front of the user's message
-}
-
-// Spot is one exact place of a selection.
-type Spot struct {
-	Part     string // its name
-	File     string
-	From, To int
-	Why      string // "" for a file that simply belongs to the part
+	Gone []string // files on the map that are no longer in the project
+	Text string   // the exact places, to put in front of the user's message
 }
 
 // Report says whether the code matches the accepted map.
 type Report struct {
 	Revision int
-	Commit   string // "" for the files as they are now
 	Matches  bool
 	Findings []Finding
 	Made     time.Time
@@ -256,7 +190,6 @@ type Problem struct {
 	Finding Finding
 	State   string
 	Since   time.Time // the comparison that first had it
-	Until   time.Time // the one that no longer had it; zero while it is there
 }
 
 // Finding is one plain sentence about a place.
@@ -286,12 +219,12 @@ const (
 )
 
 // Event is one event of a reply, both of the engine's to this branch and of
-// Create's and ReadPart's to the user. The field named after the kind is set.
+// CreateWith's and ReadPartWith's to the user. The field named after the kind is set.
 type Event struct {
 	Kind Kind
 	// Text is a piece to append for KindText, and one plain sentence for KindFailed and
 	// KindProgress. For KindFinished it is mostly empty; it is a sentence for the user
-	// when Create ended without a new revision, because the same map was drawn again.
+	// when CreateWith ended without a new revision, because the same map was drawn again.
 	Text     string
 	Thinking Thinking
 	Activity Activity
@@ -312,7 +245,7 @@ type Activity struct {
 }
 
 // Question is asked by the engine while a map is drawn or a part is read.
-// Project.Answer takes the click. With Needs.Ask it must be answered at the engine instead.
+// Project.Answer takes the click.
 type Question struct {
 	ID, Text string
 	Reason   string // why the engine asks, in its own words, so it is no fact; mostly empty
@@ -334,6 +267,4 @@ type Finished struct {
 	Engine, Model       string
 	TokensIn, TokensOut int // 0 when not known
 	Took                time.Duration
-	Revision            int // of the newest map; after Create that is the new one, with its digest for Accept
-	Digest              string
 }

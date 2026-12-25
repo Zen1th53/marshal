@@ -45,7 +45,7 @@ func TestInside(t *testing.T) {
 	}
 	var last Event
 	seen := ""
-	for last = range p.ReadPart(t.Context(), "price") {
+	for last = range p.ReadPartWith(t.Context(), "price", Worker{}) {
 		seen += last.Text
 	}
 	if last.Kind != KindFinished || last.Finished.TokensOut != 6 || strings.Contains(seen, "{") || !strings.Contains(asked[1], `"Add up" needs a name`) {

@@ -17,7 +17,7 @@ func TestAnswerWhileDrawing(t *testing.T) {
 	var got []string
 	round, refuse := 0, true
 	// Both replies ask with the same id, as two engine sessions may do.
-	p.converse = func(ctx context.Context, _ string) (<-chan Event, func(string, string) error) {
+	p.converseWith = func(ctx context.Context, _ Worker, _ string) (<-chan Event, func(string, string) error) {
 		text := answers[round]
 		round++
 		out, clicked := make(chan Event), make(chan struct{})
@@ -44,7 +44,7 @@ func TestAnswerWhileDrawing(t *testing.T) {
 	}
 	var ids []string
 	var last Event
-	for last = range p.Create(t.Context(), "") {
+	for last = range p.CreateWith(t.Context(), "", Worker{}) {
 		if last.Kind != KindQuestion {
 			continue
 		}
@@ -57,7 +57,7 @@ func TestAnswerWhileDrawing(t *testing.T) {
 		}
 		if len(ids) == 0 {
 			var second Event
-			for second = range p.Create(t.Context(), "") {
+			for second = range p.CreateWith(t.Context(), "", Worker{}) {
 			}
 			if second.Kind != KindFailed || !strings.Contains(second.Text, "already") {
 				t.Errorf("a second drawing: %+v", second)
