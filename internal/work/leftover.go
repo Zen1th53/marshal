@@ -6,11 +6,13 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/leftover"
+	"github.com/Zen1th53/marshal/internal/work/older"
 )
 
 // Leftover is what an old run still takes on the disk.
@@ -24,10 +26,30 @@ type Leftover struct {
 	Branch  string
 	Merged  bool // the user's branch has all of its work, so its branch is not needed
 	Commits bool // it has work that is nowhere else: without its branch that is lost
+	Older   bool // it belongs to an older Marshal: show it and offer no removal
+}
+
+// earlierID is the one Leftover of an older Marshal. It has neither Folder nor Branch,
+// because there is nothing that RemoveLeftovers would take away.
+const earlierID = "earlier"
+
+// earlierFolders are the work folders of an older Marshal together. They are its own:
+// it finds them again when it is started again, so they are only named here.
+func (h *Head) earlierFolders(ctx context.Context) Leftover {
+	one := Leftover{ID: earlierID, Older: true, Title: "A work folder of the older Marshal. It stays, because it belongs to that Marshal"}
+	paths := older.Folders(h.needs.Folder)
+	if len(paths) > 1 {
+		one.Title = strconv.Itoa(len(paths)) + " work folders of the older Marshal. They stay, because they belong to that Marshal"
+	}
+	for _, path := range paths {
+		one.Size += leftover.Size(ctx, path)
+	}
+	return one
 }
 
 // Leftovers lists what old runs have left, the largest first. Runs that still run
-// are not in it, nor are branches that the user brought in.
+// are not in it, nor are branches that the user brought in. The work folders of an
+// older Marshal are one entry, which cannot be removed.
 func (h *Head) Leftovers(ctx context.Context) ([]Leftover, error) {
 	olds, err := h.olds()
 	if err != nil {
@@ -54,6 +76,9 @@ func (h *Head) Leftovers(ctx context.Context) ([]Leftover, error) {
 		for _, path := range leftover.Strays(ctx, git.Run, top, home, func(name string) bool { return names[name] }) {
 			all = append(all, Leftover{ID: "folder:" + filepath.Base(path), Title: "A folder that was left when Marshal was cut off", Folder: true, Size: leftover.Size(ctx, path)})
 		}
+	}
+	if one := h.earlierFolders(ctx); one.Size > 0 {
+		all = append(all, one)
 	}
 	if ctx.Err() != nil {
 		return nil, errors.New("The search was stopped.")
@@ -125,6 +150,9 @@ func (h *Head) RemoveLeftovers(ctx context.Context, ids []string, branches, lose
 	stays := func(title, why string) { done.Kept = append(done.Kept, "“"+title+"” "+why) }
 	homes := map[string]string{}
 	names := map[string]bool{}
+	if slices.Contains(ids, earlierID) {
+		done.Kept = append(done.Kept, "The work folders of the older Marshal stay, because they belong to that Marshal.")
+	}
 	for _, j := range h.running() {
 		names[j.id] = true
 	}
