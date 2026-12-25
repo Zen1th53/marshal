@@ -10,7 +10,7 @@ import (
 	"slices"
 )
 
-// Server offers the two memory tools over MCP.
+// Server offers the two memory tools over MCP, or only memory_recall when Remember is nil.
 type Server struct {
 	Kinds  []string                              // the kinds of memory an engine can choose from
 	Recall func(question string) (string, error) // the question may be empty
@@ -82,11 +82,15 @@ func (s Server) do(ctx context.Context, r request) (any, *failure) {
 		if slices.Contains(versions, asked.Version) {
 			version = asked.Version
 		}
+		guide := Guide
+		if s.Remember == nil {
+			guide = ReadingGuide
+		}
 		return map[string]any{
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]string{"name": "marshal-memory", "title": "Project memory", "version": "1"},
-			"instructions":    Guide,
+			"instructions":    guide,
 		}, nil
 	case "ping":
 		return map[string]any{}, nil

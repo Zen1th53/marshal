@@ -151,21 +151,22 @@ func TestAWindowHearsOfEveryChange(t *testing.T) {
 	}
 }
 
-// The second of two models has no memory tools, so it must not be told to use one.
-func TestTheSecondIsToldOfNoTools(t *testing.T) {
+// The second of two models can save nothing, so it must not be told to. It may have the
+// tool to look with, or none.
+func TestTheSecondIsToldThatItSavesNothing(t *testing.T) {
 	h := connected()
 	check := func(limit int) string {
 		t.Helper()
 		text := must[string](t)(h.ForSecond(limit))
-		if strings.Contains(text, "memory_") || strings.Contains(text, "tool") {
-			t.Errorf("a tool is named: %s", text)
+		if strings.Contains(strings.ReplaceAll(text, "If you have the tool memory_recall, it", ""), "memory_re") {
+			t.Errorf("a tool is named as if it were there: %s", text)
 		}
 		if n := utf8.RuneCountInString(text); n > limit {
 			t.Errorf("%d characters, but %d are allowed", n, limit)
 		}
 		return text
 	}
-	if text := check(3000); !strings.Contains(text, "You cannot save anything in it") {
+	if text := check(3000); !strings.Contains(text, "You cannot save anything in it") || !strings.Contains(text, "nothing to look up yet") {
 		t.Error(text)
 	}
 	for i := range 20 {
@@ -176,5 +177,38 @@ func TestTheSecondIsToldOfNoTools(t *testing.T) {
 	}
 	for limit := 200; limit < 1200; limit += 50 {
 		check(limit)
+	}
+}
+
+// The second of two models looks in the memory with a server that saves nothing.
+func TestToolsThatOnlyRead(t *testing.T) {
+	h := connected()
+	kept(t, h, "Port", "It is 8080.")
+	start := must[Start](t)(h.ToolsStartReading("/a project"))
+	folder, conversation, ok := ToolsStarted(start.Args)
+	if usual := must[Start](t)(h.ToolsStart("/a project", "c1")); !ok || folder != "/a project" || start.Name != usual.Name {
+		t.Fatal(start)
+	}
+	ask := func(conversation, method, params string) string {
+		t.Helper()
+		var out strings.Builder
+		message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method, params)
+		if err := h.ServeTools(t.Context(), conversation, strings.NewReader(message), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	const remember = `{"name":"memory_remember","arguments":{"title":"Day","body":"On Mondays.","kind":"fact"}}`
+	if said := ask(conversation, "initialize", "{}") + ask(conversation, "tools/list", "{}"); !strings.Contains(said, `"name":"memory_recall"`) || strings.Contains(said, "memory_remember") {
+		t.Error(said)
+	}
+	if found := ask(conversation, "tools/call", `{"name":"memory_recall","arguments":{"question":"Which port?"}}`); !strings.Contains(found, "8080") {
+		t.Error(found)
+	}
+	if said := ask(conversation, "tools/call", remember); !strings.Contains(said, `"error"`) || len(must[[]Candidate](t)(h.Waiting())) != 0 {
+		t.Error("it saved something:", said)
+	}
+	if said := ask("", "tools/call", remember); len(must[[]Candidate](t)(h.Waiting())) != 1 {
+		t.Error("a worker cannot propose any more:", said)
 	}
 }

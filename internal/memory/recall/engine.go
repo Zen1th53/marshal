@@ -19,7 +19,8 @@ const toolLimit = 6000
 type Engine struct {
 	Kept func() ([]Memory, error)
 	// Propose leaves a candidate for the user and returns the sentence for the engine.
-	// It gets the title of the memory that this one takes the place of, or "".
+	// It gets the title of the memory that this one takes the place of, or "". When it is
+	// nil, the engine can only look.
 	Propose func(title, body, kind, replaces string) (string, error)
 }
 
@@ -40,13 +41,23 @@ const (
 // most limit characters together. Without room for both the notes go alone. When
 // kept is known to be all, it also says when there is nothing to look up.
 func Introduce(kept []Memory, all bool, limit int) string {
-	text := introduce(tools.Guide, blockMore, kept, limit)
+	return introduce(tools.Guide, kept, all, limit)
+}
+
+// IntroduceToSecond is Introduce for the second of two models, which can save nothing and
+// may have no tool to look with.
+func IntroduceToSecond(kept []Memory, all bool, limit int) string {
+	return introduce(tools.ReadingGuide, kept, all, limit)
+}
+
+func introduce(guide string, kept []Memory, all bool, limit int) string {
+	text := guided(guide, kept, limit)
 	more := ""
 	switch {
 	case !all:
 	case len(kept) == 0 && text != "":
 		more = "\n\n" + nothingKept
-	case text == tools.Guide+"\n\n"+block(kept, math.MaxInt, blockMore):
+	case text == guide+"\n\n"+block(kept, math.MaxInt):
 		more = allGiven
 	}
 	if utf8.RuneCountInString(text+more) > limit {
@@ -55,23 +66,15 @@ func Introduce(kept []Memory, all bool, limit int) string {
 	return text + more
 }
 
-const withoutTools = "This project has a memory that outlasts conversations. You cannot save anything in it. " +
-	"When the user asks you to remember something, say that the first model of this conversation can save it, and do not say that you will remember it."
-
-// IntroduceWithoutTools is Introduce for the second of two models, which has neither
-// of the two tools.
-func IntroduceWithoutTools(kept []Memory, limit int) string {
-	return introduce(withoutTools, blockMorePlain, kept, limit)
-}
-
-func introduce(guide, left string, kept []Memory, limit int) string {
+// guided puts the notes that have room after the guide.
+func guided(guide string, kept []Memory, limit int) string {
 	room := limit - utf8.RuneCountInString(guide+"\n\n")
 	if room < 0 {
-		return block(kept, limit, left)
+		return block(kept, limit)
 	}
-	notes := block(kept, room, left)
+	notes := block(kept, room)
 	if notes == "" {
-		if alone := block(kept, limit, left); alone != "" {
+		if alone := block(kept, limit); alone != "" {
 			return alone
 		}
 		return guide
@@ -85,7 +88,7 @@ func (e Engine) recall(question string) (string, error) {
 		return "", err
 	}
 	if strings.TrimSpace(question) == "" { // some engines ask so; an error would only cost them another round
-		if notes := block(kept, toolLimit, blockMore); notes != "" {
+		if notes := block(kept, toolLimit); notes != "" {
 			return notes, nil
 		}
 		return nothingKept, nil

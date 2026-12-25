@@ -24,8 +24,18 @@ func (h *Head) ToolsStart(folder, conversation string) (Start, error) {
 	return Start{Name: "marshal-memory", Command: program, Args: []string{startWord, folder, conversation}}, nil
 }
 
+// onlyReading stands in the place of the conversation for tools that save nothing. No
+// conversation has this ID, and "" is that of a worker, which may propose.
+const onlyReading = "only-reading"
+
+// ToolsStartReading is ToolsStart for an engine that must save nothing, such as the
+// second of two models in a conversation: it gets memory_recall alone.
+func (h *Head) ToolsStartReading(folder string) (Start, error) {
+	return h.ToolsStart(folder, onlyReading)
+}
+
 // ToolsStarted reports whether this program was started with the arguments of
-// ToolsStart, and gives back what was in them.
+// ToolsStart or ToolsStartReading, and gives back what ServeTools needs.
 func ToolsStarted(args []string) (folder, conversation string, ok bool) {
 	if len(args) != 3 || args[0] != startWord {
 		return "", "", false
@@ -46,7 +56,7 @@ func (h *Head) ServeTools(ctx context.Context, conversation string, in io.Reader
 }
 
 func (h *Head) engine(conversation string) recall.Engine {
-	return recall.Engine{
+	e := recall.Engine{
 		Kept: func() ([]recall.Memory, error) {
 			kept, _, err := h.kept()
 			return kept, err
@@ -55,6 +65,10 @@ func (h *Head) engine(conversation string) recall.Engine {
 			return h.proposeForEngine(Text{title, body, Kind(kind)}, conversation, replaces)
 		},
 	}
+	if conversation == onlyReading {
+		e.Propose = nil
+	}
+	return e
 }
 
 // proposeForEngine adds a candidate and says to the engine what became of it. An

@@ -99,9 +99,6 @@ func (h *Head) ChooseSeen(id, choice string, seen time.Time) error {
 	return errors.New("this choice is not offered")
 }
 
-// Keep is ChooseSeen with the choice to keep, whatever the user saw.
-func (h *Head) Keep(id string) error { return h.ChooseSeen(id, keep, time.Time{}) }
-
 // EditSeen changes a candidate, which then still waits, or a kept memory. The text
 // it had stays in its History. seen is as in ChooseSeen.
 func (h *Head) EditSeen(id string, t Text, seen time.Time) error {
@@ -144,12 +141,12 @@ func (h *Head) ForNewSession(limit int) (string, error) {
 	return recall.Introduce(kept, err == nil, limit), err
 }
 
-// ForSecond is ForNewSession for an engine session without the memory tools, such as
-// that of the second of two models in a conversation, which only advises. It names no
-// tool, and says that this model can save nothing.
+// ForSecond is ForNewSession for the second of two models in a conversation, which only
+// advises: it says that this model can save nothing. It is right with the tools of
+// ToolsStartReading and without any.
 func (h *Head) ForSecond(limit int) (string, error) {
 	kept, _, err := h.kept()
-	return recall.IntroduceWithoutTools(kept, limit), err
+	return recall.IntroduceToSecond(kept, err == nil, limit), err
 }
 
 // kept returns the kept memories as recall takes them, and by ID as they are.
