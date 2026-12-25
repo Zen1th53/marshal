@@ -53,6 +53,7 @@ type Chat struct {
 	pointed  *pointed // what goes with the next message
 	about    []*aboutSent
 	ended    func() // called after every reply
+	metLimit func(engine string)
 	signs    func(SignIn) (Signing, bool)
 	start    start    // what a new conversation starts with, as it was told last
 	notices  []string // sentences that belong to no reply, until they are closed
@@ -290,6 +291,24 @@ func (c *Chat) Again() {
 
 // AfterReply names what is called when a reply has ended. Call it before Begin.
 func (c *Chat) AfterReply(f func()) { c.ended = f }
+
+// AtLimit names what is called when an engine says that its limit is reached, before the
+// reply has ended too. Call it before Begin.
+func (c *Chat) AtLimit(f func(engine string)) { c.metLimit = f }
+
+// atLimit reports whether an event says that a usage limit is reached. It can come as a
+// question, which has nothing but its words.
+func (e Event) atLimit() bool {
+	switch e.Kind {
+	case Asked:
+		return e.Question.Answer == "" && strings.HasPrefix(e.Question.Text, "The usage limit of your ")
+	case Failed, FailedWithButton:
+		return !e.Until.IsZero() || usageLimit(e.Text)
+	}
+	return false
+}
+
+func usageLimit(text string) bool { return strings.Contains(strings.ToLower(text), "usage limit") }
 
 // About keeps what the user pointed at for the next message: its name for the
 // page and its text for the engine. An empty text takes it back.
@@ -558,6 +577,11 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 			}
 		}()
 	}
+	if t.second != nil && with.who != OnlyLead {
+		if why := c.unfit(t.second.engine); why != "" {
+			return why + " Remove the second model or choose another one, then send your message.", false
+		}
+	}
 	if c.pointed != nil && with.about == "" && !with.passed {
 		with.about, with.name, c.pointed = c.pointed.text, c.pointed.name, nil
 	}
@@ -637,8 +661,14 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 			settled = true
 			c.afterEnd(t, r)
 		}
-		late := t.unkept && t.kept != ""
+		late, engine := t.unkept && t.kept != "", cmp.Or(r.engine, c.engineOf(t).ID)
+		if (event.Second || r.absent) && r.second != nil {
+			engine = r.second.engine
+		}
 		c.mu.Unlock()
+		if c.metLimit != nil && event.atLimit() {
+			c.metLimit(engine)
+		}
 		if late {
 			c.changeTwo(t, func() string { return "" })
 		}

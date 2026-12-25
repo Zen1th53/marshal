@@ -111,7 +111,7 @@ function liveLimits(limits, sent, now, aged) {
     const end = Date.parse(at);
     const used = text.match(/(\d+)% used/);
     if (end <= now || !used) {
-      const awaiting = name + " reset · awaiting reading";
+      const awaiting = (name === "wk" ? "week" : name) + " reset, no new figure yet";
       return { full: awaiting, brief: awaiting, used: -1, passed: end <= now };
     }
     return { full: countdown(text, end, sent, now), brief: name + " " + used[0], used: Number(used[1]), timed: end > now };
@@ -165,7 +165,7 @@ function accountLines(frame, now) {
   return named.filter(entry => entry.provider === (own[0] || named[0]).provider).map(({ room }) => {
     const back = Date.parse(room.returnsAt);
     const state = room.state === "room" ? "has room now" : room.state !== "limited" ? "unknown" :
-      back <= now ? "awaiting reading" :
+      back <= now ? "has reset, no new figure yet" :
       "limit reached" + (back > now ? " · back " + resetClock(back, now) + " (" + left(back, now) + ")" : "");
     return room.name + " · " + state;
   });

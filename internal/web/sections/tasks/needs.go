@@ -375,6 +375,12 @@ type Run struct {
 	// AtLimit says that it met a limit and waits for the user to say how it goes on. It
 	// can stay unset: then the page works it out from the runs.
 	AtLimit bool `json:"-"`
+	// EndedByMarshal says that it was cut off because Marshal ended, not by the user. It can
+	// stay unset: then a Why that begins with "Marshal was closed" says it.
+	EndedByMarshal bool `json:"-"`
+	// From is the run that this one went on from, or empty. When this one is declined, that
+	// one does not wait for the user again.
+	From string `json:"-"`
 
 	Dropped []Dropped `json:"dropped"` // what of the user's a merge would take away
 }

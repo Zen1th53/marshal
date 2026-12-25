@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ const (
 	waitsEvery = 5 * time.Second // how often other windows are asked for
 	cutsLooked = 3               // how many of the last conversations can have been cut off
 	cutWaits   = "Marshal was closed before the reply was done. What should happen with your message?"
+	cutSecond  = "Marshal was closed before the reply of the second model was done. What should happen with your message?"
 	endsKept   = 20
 )
 
@@ -107,16 +109,23 @@ func (c *Chat) askCuts() {
 	var cuts []Waiting
 	for _, s := range all[:min(len(all), cutsLooked)] {
 		if !s.ReadOnly {
-			cuts = append(cuts, Waiting{Conversation: s.ID, Title: s.Title, Question: cutWaits})
+			cuts = append(cuts, Waiting{Conversation: s.ID, Title: s.Title})
 		}
 	}
 	tick := time.NewTicker(waitsEvery)
 	defer tick.Stop()
 	for {
+		said := map[string]string{}
 		cuts = slices.DeleteFunc(cuts, func(w Waiting) bool {
 			turns, err := c.needs.Open(w.Conversation)
-			return err != nil || len(turns) == 0 || !turns[len(turns)-1].CutOff
+			if err == nil && len(turns) > 0 && turns[len(turns)-1].cutsSecond() {
+				said[w.Conversation] = cutSecond
+			}
+			return err != nil || len(turns) == 0 || !turns[len(turns)-1].undecided()
 		})
+		for i := range cuts {
+			cuts[i].Question = cmp.Or(said[cuts[i].Conversation], cutWaits)
+		}
 		c.mu.Lock()
 		same := slices.Equal(cuts, c.cuts)
 		c.cuts = slices.Clone(cuts)

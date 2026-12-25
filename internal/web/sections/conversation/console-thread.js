@@ -695,7 +695,7 @@ function createConsoleThread() {
         const key = JSON.stringify([turn.id, null, "help"]);
         next.set(key, {view: rows.get(key) || help(), kind: "time", text: turn.button.title, state: "", data: turn.button.address});
       }
-      if (turn.state === "failed" && createConsoleThread.report) {
+      if (turn.state === "failed" && !turn.limited && createConsoleThread.report) {
         const key = JSON.stringify([turn.id, null, "report"]);
         next.set(key, {view: rows.get(key) || telling(), kind: "time", text: "Report this", state: "", data: turn.failure || advice});
       }

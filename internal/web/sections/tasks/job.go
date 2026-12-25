@@ -21,6 +21,7 @@ type job struct {
 	id       string
 	kind     string // "plan", "build", "review", "design" or "check"
 	title    string
+	order    string // the whole words of the user, for a design: the plan needs them again
 	with     With
 	real     string // the Job of its events
 	task     string // the planned task that it builds
@@ -218,6 +219,9 @@ func (j *job) draw() map[string]any {
 	}
 	if !j.ended.IsZero() {
 		out["ended"] = j.ended
+	}
+	if j.order != "" {
+		out["order"] = j.order
 	}
 	if j.why != "" {
 		out["why"] = j.why

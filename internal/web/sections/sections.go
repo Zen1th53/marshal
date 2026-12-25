@@ -268,6 +268,9 @@ func (p *Pages) Begin(changed func()) {
 		p.logs.Look()
 		p.limits.Again()
 	})
+	// At a limit the figures from before it are wrong: they are read again at once.
+	p.chat.AtLimit(p.limits.Reached)
+	p.work.AtLimit(p.limits.Reached)
 	// A reply or a job spends from the limits; a sign-in brings models and limits.
 	p.work.AfterJob(p.limits.Again)
 	p.team.AfterChange(func() {

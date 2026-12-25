@@ -118,6 +118,9 @@ func (c *Chat) takeSecond(t *talk, r *turn, event Event) {
 	r.second.onlyAdvised()
 }
 
+// changing are the first words of the steps that change the project.
+var changing = []string{"Change", "Delete", "Move"}
+
 // onlyAdvised calls the changes declined that the second tried and that did not come
 // about: it only reads, so its own mode refused them. Mostly the engine tells that as a
 // failure of the step, with its reason. What was only cut off has none and stays a failure,
@@ -125,10 +128,18 @@ func (c *Chat) takeSecond(t *talk, r *turn, event Event) {
 func (r *turn) onlyAdvised() {
 	for _, b := range r.blocks {
 		what, _, _ := strings.Cut(b.text, " ")
-		if b.kind == "tool_use" && b.state == "failed" && b.output != "" && slices.Contains([]string{"Change", "Delete", "Move"}, what) {
+		if b.kind == "tool_use" && b.state == "failed" && b.output != "" && slices.Contains(changing, what) {
 			b.state = "declined"
 		}
 	}
+}
+
+// changed reports whether something of the project was changed before the reply ended.
+func (r *turn) changed() bool {
+	return slices.ContainsFunc(r.blocks, func(b *block) bool {
+		what, _, _ := strings.Cut(b.text, " ")
+		return b.kind == "tool_use" && b.state == "complete" && slices.Contains(changing, what)
+	})
 }
 
 // keptSecond adds what is kept of the reply of the second.
@@ -321,6 +332,42 @@ func (c *Chat) candidate(t *talk) *second {
 		}
 	}
 	return nil
+}
+
+// noneFit is why no engine here can be the second; empty when it is for another reason
+// that there is none. It needs mu.
+func (c *Chat) noneFit() string {
+	why, more := "", false
+	for _, e := range c.engines {
+		if e.ID == buildsOnly {
+			continue
+		}
+		one := c.unfit(e.ID)
+		if one == "" {
+			return ""
+		}
+		why, more = one, more || why != "" && why != one
+	}
+	if more {
+		return "No engine here can only read and advise, so none of them can be the second model."
+	}
+	return why
+}
+
+// lastName is the name under which a model answered here last. It is all that is known of
+// one whose engine does not tell its models any more. It needs mu.
+func (c *Chat) lastName(t *talk, e Engine, m Model) string {
+	if m.Name != "" {
+		return ""
+	}
+	for _, r := range slices.Backward(t.turns) {
+		for _, one := range []*turn{r, r.second} {
+			if one != nil && one.engine == e.ID && one.model == m.ID && one.facts.Model != "" {
+				return one.facts.Model
+			}
+		}
+	}
+	return ""
 }
 
 const noTwo = "There is no second model in this conversation any more."
@@ -536,7 +583,11 @@ func (c *Chat) drawTwo(t *talk, facts, marshal fields) {
 	}
 	s := t.second
 	if s == nil {
-		if would := c.candidate(t); would != nil {
+		if would := c.candidate(t); would == nil {
+			if why := c.noneFit(); why != "" {
+				facts["adds"] = fields{"says": why}
+			}
+		} else {
 			facts["can"].(fields)["two"] = true
 			facts["adds"] = fields{"model": cmp.Or(modelOf(c.engineNamed(would.engine), would.model).Name, would.model), "says": c.advisingOf(would.engine).Text}
 		}
@@ -552,6 +603,9 @@ func (c *Chat) drawTwo(t *talk, facts, marshal fields) {
 	}
 	if coming := c.coming(e); coming != "" {
 		one["coming"] = coming
+	}
+	if name := c.lastName(t, e, m); name != "" {
+		one["model"].(fields)["name"] = name
 	}
 	one["swapSays"] = c.advisingOf(lead.Engine).Text
 	facts["second"], facts["leads"], facts["who"] = one, c.nameOf(lead.Engine, lead.Model, v.Engine), cmp.Or(t.who, Both)
@@ -571,6 +625,9 @@ func (c *Chat) drawSecond(r *turn, out map[string]any) {
 		return
 	}
 	below := drawTurn(s)
+	if s.state == "failed" && s.changed() {
+		below["advice"] = ended(s.why()) // sent again, it could do once more what is done
+	}
 	out["second"] = below
 	if r.absent || (r.state == "failed") == (s.state == "failed") {
 		return

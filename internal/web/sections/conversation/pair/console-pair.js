@@ -97,10 +97,12 @@ globalThis.consolePair = (() => {
 
     // state: {facts, usable, online, picked, seat, setting}
     function update({facts, usable, online, picked, seat, setting}) {
-      const s = facts?.second, model = s && called(s.model.options, s.model.current, names()?.modelName), level = s && called(s.level.options, s.level.current, names()?.levelName);
+      const s = facts?.second, model = s && called(s.model.options, s.model.current, id => s.model.name || names()?.modelName(id)), level = s && called(s.level.options, s.level.current, names()?.levelName);
       chip.hidden = who.hidden = tabs.hidden = !s;
-      more.hidden = !!s || !facts?.can?.two || !usable;
       const adds = !s && facts?.adds;
+      // Where no engine can be the second, the reason stands there instead of the button.
+      more.hidden = !!s || !(facts?.can?.two || adds?.says) || !usable;
+      add.hidden = !facts?.can?.two;
       put(add, "Add a second model" + (adds?.model ? ": " + adds.model : ""));
       put(says, adds?.says || "");
       says.hidden = !adds?.says;
@@ -119,7 +121,7 @@ globalThis.consolePair = (() => {
         choices[one].setAttribute("aria-pressed", String((picked || facts.who) === one));
         choices[one].disabled = !usable;
       }
-      put(seats.lead, "Lead: " + (called(facts.model?.options, facts.model?.current, names()?.modelName) || facts.leads));
+      put(seats.lead, "Lead: " + (called(facts.model?.options, facts.model?.current, id => facts.model.name || names()?.modelName(id)) || facts.leads));
       put(seats.second, "Second: " + (model || engine));
       for (const one of Object.keys(seats)) seats[one].setAttribute("aria-pressed", String((seat || "lead") === one));
       swap.disabled = remove.disabled = !usable;

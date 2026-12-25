@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ type Page struct {
 	leads   func() With   // the engine of the open conversation
 	talk    func() string // the open conversation; empty before its first message
 	after   func()
+	limited func(engine string)
 	paths   FindFiles
 	running sync.WaitGroup
 
@@ -48,7 +50,7 @@ type Page struct {
 
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
-	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, busy: map[string]bool{}, refused: map[string]string{},
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]string{},
 		talk: func() string { return "" }, following: map[string]bool{}}
 }
 
@@ -63,6 +65,10 @@ func (p *Page) Conversation(id func() string) { p.talk = id }
 
 // AfterJob is called at the end of every job.
 func (p *Page) AfterJob(call func()) { p.after = call }
+
+// AtLimit names what is called when a worker has met a limit of an engine. Call it before
+// Begin.
+func (p *Page) AtLimit(call func(engine string)) { p.limited = call }
 
 // Begin reads what there is.
 func (p *Page) Begin(ctx context.Context, changed func()) {
@@ -156,7 +162,7 @@ func (p *Page) read() {
 		command = p.needs.CheckCommand()
 	}
 	usual := map[string]With{}
-	for _, what := range []string{"plan", "build", "review"} {
+	for _, what := range []string{"plan", "build", "review", "design"} {
 		usual[what] = p.standard(what)
 	}
 	now := stand{runs: runs, tasks: tasks}
@@ -165,7 +171,14 @@ func (p *Page) read() {
 	}
 	words := now.words()
 	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
+	var met []Run
 	p.mu.Lock()
+	for _, r := range runs {
+		known := slices.ContainsFunc(p.runs, func(k Run) bool { return k.ID == r.ID && k.State == r.State })
+		if p.loaded && !known && r.State == RunFailed && r.Limit != nil {
+			met = append(met, r)
+		}
+	}
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
 	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
 	p.trouble = ""
@@ -182,6 +195,9 @@ func (p *Page) read() {
 	p.mu.Unlock()
 	for _, r := range unseen {
 		p.watch(r)
+	}
+	for _, r := range met {
+		p.limited(cmp.Or(r.Limit.Engine, r.Engine))
 	}
 	p.jobsNow()
 }
@@ -284,6 +300,7 @@ func (p *Page) Lanes(now time.Time) []any {
 
 // Frame is what the page draws. Reports, reviews and changes are read on their own.
 func (p *Page) Frame() any {
+	leads := p.leads()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	jobs, runs := []any{}, []any{}
@@ -295,7 +312,7 @@ func (p *Page) Frame() any {
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID],
-			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
+			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "aside": p.aside(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk}
 		if l := r.Limit; l != nil {
 			limit := map[string]any{"engine": l.Engine, "model": l.Model}
@@ -323,6 +340,9 @@ func (p *Page) Frame() any {
 	}
 	usual := map[string]any{}
 	for what, w := range p.usual {
+		if w.Engine == "" {
+			w = leads // as unchosen
+		}
 		usual[what] = map[string]any{"engine": w.Engine, "model": w.Model, "effort": w.Effort}
 	}
 	n := p.needs
@@ -529,7 +549,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if p.underway("design", "") {
 			return refused(errors.New("A design is being written already."))
 		}
-		p.start(&job{kind: "design", title: name(Task{Do: text}), with: with},
+		p.start(&job{kind: "design", title: name(Task{Do: text}), order: text, with: with},
 			func(ctx context.Context) <-chan Event { return n.Design(ctx, q.Text, nil, with) })
 	case action == "reviewplan" && n.ReviewPlan != nil:
 		if p.underway("review", thePlan) {

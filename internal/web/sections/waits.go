@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/web/sections/memory"
 )
 
 // waits puts into the frame everything that waits for the user in another place:
@@ -25,25 +27,19 @@ func (p *Pages) waits(frame, console fields) {
 		add("architecture", "", "The map", question, true)
 	}
 	blocking := len(out)
+	// What the end of Marshal cut off comes first: nothing else tells of it.
+	for _, r := range p.work.Cut() {
+		add("tasks", r.Run, r.Title, "Marshal was closed while a worker was building it. Choose how it goes on.", false)
+	}
+	if p.plan.Draft() {
+		add("architecture", "", "The map", "A new map is drawn and waits for your Accept.", false)
+	}
+	p.memories(add, &out)
 	for _, r := range p.work.Finished() {
 		add("tasks", r.Run, r.Title, "It is built and waits for your word.", false)
 	}
 	for _, r := range p.work.Held() {
 		add("tasks", r.Run, r.Title, "Its worker met a limit. Choose how this work goes on.", false)
-	}
-	if p.plan.Draft() {
-		add("architecture", "", "The map", "A new map is drawn and waits for your Accept.", false)
-	}
-	for _, m := range p.memory.Waiting() {
-		add("memory", m.ID, cmp.Or(m.Title, "A memory"), "It is remembered only after your word.", false)
-		if p.memory.Answers() {
-			// The answer is given right here, so what would be kept has to stand here too.
-			one := out[len(out)-1].(fields)
-			one["body"], one["choices"], one["seen"] = m.Body, m.Choices, m.Changed
-			if m.Replaces != nil {
-				one["replaces"] = cmp.Or(m.Replaces.Title, "a memory")
-			}
-		}
 	}
 	frame["waits"] = out
 	if attention, _ := console["attention"].(fields); attention != nil {
@@ -74,4 +70,21 @@ func (p *Pages) ended() []any {
 		out = append(out, fields{"id": e.id, "kind": e.kind, "name": e.name, "state": e.state, "at": e.at.UTC().Format(time.RFC3339Nano)})
 	}
 	return out
+}
+
+// memories puts the proposed ones there, the newest first. Where they can be answered,
+// what would be kept stands there too.
+func (p *Pages) memories(add func(place, id, name, text string, blocks bool), out *[]any) {
+	waiting := p.memory.Waiting()
+	slices.SortStableFunc(waiting, func(a, b memory.Candidate) int { return b.Changed.Compare(a.Changed) })
+	for _, m := range waiting {
+		add("memory", m.ID, cmp.Or(m.Title, "A memory"), "It is remembered only after your word.", false)
+		if p.memory.Answers() {
+			one := (*out)[len(*out)-1].(fields)
+			one["body"], one["choices"], one["seen"] = m.Body, m.Choices, m.Changed
+			if m.Replaces != nil {
+				one["replaces"] = cmp.Or(m.Replaces.Title, "a memory")
+			}
+		}
+	}
 }
