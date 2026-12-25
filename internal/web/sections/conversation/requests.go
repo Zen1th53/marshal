@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/web/sections/conversation/attached"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation/pair"
 )
 
@@ -82,14 +84,16 @@ func (c *Chat) Say(text string) (why string) {
 // Decide answers the question on the page.
 func (c *Chat) Decide(card, value, words string) (why string) { return c.answer(card, value, words) }
 
-// Talk answers one request of the page.
-func (c *Chat) Talk(part string, body []byte) any {
+// Talk answers one request of the page. ctx ends when the page waits for the answer no more.
+func (c *Chat) Talk(ctx context.Context, part string, body []byte) any {
 	var q request
 	if json.Unmarshal(body, &q) != nil {
 		return refused("The request could not be read.")
 	}
-	if q.Request == "" {
-		return c.carryOut(part, q)
+	// The list only reads. One whose page went away is cut off, and that is no answer to
+	// keep for when it is asked for again.
+	if q.Request == "" || part+" "+q.Action == "conversation sessions" {
+		return c.carryOut(ctx, part, q)
 	}
 	c.mu.Lock()
 	known := c.answers[q.Request]
@@ -102,7 +106,7 @@ func (c *Chat) Talk(part string, body []byte) any {
 			c.order = c.order[1:]
 		}
 		c.mu.Unlock()
-		mine.reply = c.carryOut(part, q)
+		mine.reply = c.carryOut(ctx, part, q)
 		close(mine.done)
 		return mine.reply
 	}
@@ -111,14 +115,14 @@ func (c *Chat) Talk(part string, body []byte) any {
 	return known.reply
 }
 
-func (c *Chat) carryOut(part string, q request) reply {
+func (c *Chat) carryOut(ctx context.Context, part string, q request) reply {
 	c.mu.Lock()
 	t := c.open
 	c.mu.Unlock()
 	// The list is about all conversations, everything else about the open one.
 	switch part + " " + q.Action {
 	case "conversation sessions":
-		return c.list(q.Text)
+		return c.list(ctx, q.Text)
 	case "conversation resume":
 		return outcome(c.resume(q.Target))
 	case "conversation new":
@@ -250,7 +254,7 @@ func (c *Chat) keptID(id string) string {
 	return id
 }
 
-func (c *Chat) list(find string) reply {
+func (c *Chat) list(ctx context.Context, find string) reply {
 	var rows []map[string]any
 	c.mu.Lock()
 	page, kept := c.open.page, c.open.kept
@@ -264,7 +268,14 @@ func (c *Chat) list(find string) reply {
 		return r
 	}
 	if find = strings.TrimSpace(find); find != "" {
-		found, err := c.needs.Find(find)
+		ctx, stop := context.WithCancel(ctx)
+		defer stop()
+		defer context.AfterFunc(c.ctx, stop)()
+		search := c.needs.Search
+		if search == nil {
+			search = func(_ context.Context, text string) ([]Found, error) { return c.needs.Find(text) }
+		}
+		found, err := search(ctx, find)
 		if err != nil {
 			return refused(err.Error())
 		}
@@ -440,8 +451,8 @@ func (c *Chat) Attach(kind, name string, body []byte) any {
 	if len(c.attached) >= keptFiles {
 		return refused("Too many files were sent since Marshal started. Start it again to send more.")
 	}
-	if c.folder == "" {
-		folder, err := os.MkdirTemp("", "marshal-files-")
+	if c.folder == nil {
+		folder, err := attached.Make()
 		if err != nil {
 			return refused("The file could not be kept.")
 		}
@@ -449,7 +460,7 @@ func (c *Chat) Attach(kind, name string, body []byte) any {
 	}
 	id := c.number("file")
 	name = plainName(name, kind)
-	path := filepath.Join(c.folder, id, name)
+	path := filepath.Join(c.folder.Path, id, name)
 	if os.Mkdir(filepath.Dir(path), 0o700) != nil || os.WriteFile(path, body, 0o600) != nil {
 		return refused("The file could not be kept.")
 	}

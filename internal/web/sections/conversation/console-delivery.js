@@ -48,10 +48,11 @@ function createConsoleDelivery(thread, host) {
 
   // One press is one request. A lost answer is asked for again under the same
   // ID, so that it never becomes a second action.
-  async function ask(body) {
+  async function ask(body, signal) {
     const request = {conversation, request: host.id(), ...body};
     for (let tries = 0; ; tries++) {
-      const answer = await host.post(request).catch(() => null);
+      const answer = await host.post(request, signal).catch(() => null);
+      if (signal?.aborted) return {status: "refused", text: ""};
       if (answer?.status === "done" || answer?.status === "refused") return answer;
       if (disposed || tries === 20) return {status: "refused", text: "Not known whether this was done. Look at the conversation before you try again."};
       await host.again();

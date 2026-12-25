@@ -61,6 +61,11 @@
 .ch-trace polyline { fill:none; stroke:var(--muted); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
 .ch-gauge[data-state="low"] .ch-trace polyline { stroke:var(--warn); }
 .ch-gauge[data-state="low"] .ch-meter i { background:var(--warn); }
+#console-shell .cv .ch-devices { margin-top:16px; }
+#console-shell .cv .ch-devices[hidden] { display:none; }
+.ch-devices li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 24px; padding:4px 0; }
+.ch-devices b { font:500 14px/1.6 var(--sans); overflow-wrap:anywhere; }
+.ch-devices span { font:12px/1.8 var(--mono); color:var(--muted); font-variant-numeric:tabular-nums; }
 .ch-news { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; margin-top:12px; }
 #console-shell .cv .ch-news .ch-source { margin-top:0; }
 #console-shell .cv .ch-source { margin-top:12px; font:12px/1.6 var(--mono); color:var(--muted); font-variant-numeric:tabular-nums; }

@@ -428,6 +428,11 @@ func drawTurn(r *turn) map[string]any {
 	if r.goes() {
 		t["does"] = r.does()
 	}
+	// The page writes text out that comes in blocks, but not that of another window, nor
+	// what still comes after Stop.
+	if r.followed || r.stopping {
+		t["atOnce"] = true
+	}
 	if !r.started.IsZero() {
 		t["startedAt"] = stamp(r.started)
 	}

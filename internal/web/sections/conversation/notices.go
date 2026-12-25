@@ -63,13 +63,17 @@ func (c *Chat) takeNotice(n Notice) bool {
 
 func (c *Chat) closeTold(number string) {
 	c.mu.Lock()
+	id := ""
 	for _, n := range c.told {
-		if n.number == number {
-			n.closed = true
+		if n.number == number && !n.closed {
+			n.closed, id = true, n.ID
 		}
 	}
 	c.mu.Unlock()
 	c.changed()
+	if id != "" && c.needs.PutAway != nil {
+		c.needs.PutAway(id)
+	}
 }
 
 // drawTold needs mu.

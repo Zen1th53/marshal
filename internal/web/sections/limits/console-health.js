@@ -445,12 +445,13 @@ function hostSay(current, any) {
 }
 
 function hostPanel(root, act, show) {
-  const says = node("p", "cv-says"), work = node("p", "ch-work"), list = node("ul", "ch-gauges"), source = node("p", "ch-source");
+  const says = node("p", "cv-says"), work = node("p", "ch-work"), list = node("ul", "ch-gauges"), devices = node("ul", "ch-devices"), source = node("p", "ch-source");
   const about = node("p", "ch-source"), news = node("div", "ch-news");
   const more = show && press("See what is new", () => show("report"), "cv-act first");
   const gauges = metrics.map(gauge);
   list.append(...gauges.map(g => g.el));
-  root.append(node("h1", "", "This computer"), says, work, list, source, news);
+  root.append(node("h1", "", "This computer"), says, work, list, devices, source, news);
+  devices.setAttribute("aria-label", "Disks and graphics cards");
   news.append(about);
   if (more) news.append(more);
   let samples = [], current = {}, frame = {}, lastAt = -Infinity;
@@ -466,6 +467,16 @@ function hostPanel(root, act, show) {
     if (more) more.hidden = !update?.newer;
     const jobs = (frame.places?.work?.jobs || []).filter(j => j.state === "running"), builds = jobs.filter(j => j.kind === "build").length, reviews = jobs.filter(j => j.kind === "review").length;
     setText(work, [builds && builds + (builds === 1 ? " worker builds" : " workers build"), reviews && reviews + (reviews === 1 ? " reviews" : " review")].filter(Boolean).join(", ") + (builds || reviews ? "." : ""));
+    const others = current.devices || [], key = JSON.stringify(others);
+    devices.hidden = !others.length;
+    if (devices.dataset.key !== key) {
+      devices.dataset.key = key;
+      devices.replaceChildren(...others.map(d => {
+        const line = node("li"), size = space(d.space);
+        line.append(node("b", "", d.name), node("span", "", join(known(d.tempC) && d.tempC + " °C", percent(d.busyPct) && d.busyPct + "% in use", size, d.note) || "It does not say more"));
+        return line;
+      }));
+    }
     for (const g of gauges) g.draw(current, samples, now);
     setText(source, any && Number.isFinite(lastAt) ? join("Measured " + new Date(lastAt).toTimeString().slice(0, 8), label(current.source)) : "");
   }

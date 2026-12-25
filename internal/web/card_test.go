@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -190,6 +191,19 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	}
 	p.shows("places.work.runs.0.inWay", false)
 
+	// After a start the run itself says it. What could not be settled says why, and what
+	// is in the way now is what the run names then.
+	needs.Work.Runs = func() ([]web.Run, error) {
+		return []web.Run{{ID: "r", Task: web.Task{Title: "Page"}, State: web.RunStopped, InTheWay: []string{"b.md"}, Started: time.Now()}}, nil
+	}
+	needs.Work.Settle = func(_ context.Context, _ string, files []string, _ bool) (string, error) {
+		return "", errors.New("Nothing was moved: " + files[0] + " is open.")
+	}
+	_, p = openWith(t, needs)
+	p.shows("places.work.runs.0.refused", "You have changes that are in no commit in b.md. No worker can settle that.")
+	p.shows("places.work.runs.0.inWay", true)
+	p.says(p.do("work", "settle", fields{"id": "r"}), "refused", "b.md is open")
+
 	b := newBrowser(t)
 	b.section("tasks", "console-tasks.js")
 	b.run(`globalThis.draw = settle => show({work: {ready: true, loaded: true, version: 1, can: {accept: true, settle}, functions: [], tasks: [], own: [], jobs: [],
@@ -201,6 +215,9 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	b.run(`draw(true); replies.settle = {status: "done", delivery: {into: "main"}, text: "They are aside."}; press(slot, "Put my changes aside, then accept")`)
 	b.last(`"settle",{"id":"r","on":true}`)
 	b.says(`slot.textContent`, "is in main now. They are aside.")
+	b.run(`show({work: {ready: true, loaded: true, version: 2, can: {accept: true, settle: true}, functions: [], tasks: [], own: [], jobs: [],
+	    runs: [{id: "r", title: "Page", state: "stopped", branch: "work/r", inWay: true, button: {}, started: "2026-01-02T09:00:00Z"}]}})`)
+	b.says(`slot.textContent`, "Accept what is there", "Commit my changes, then accept")
 	b.calm()
 }
 

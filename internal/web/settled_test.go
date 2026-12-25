@@ -31,6 +31,11 @@ func (c *cutOff) needs() web.Needs {
 		}
 		return nil
 	}
+	needs.Conversation.CutOffs = func() ([]web.CutOff, error) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return []web.CutOff{{Conversation: "kept-1", Title: "The build", Second: !c.turn.CutOff}}, nil
+	}
 	needs.Conversation.SendAgain, needs.Conversation.Leave = settled, settled
 	needs.Conversation.Follow = func(context.Context, string) (<-chan web.Event, bool) {
 		c.mu.Lock()

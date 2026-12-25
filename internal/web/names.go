@@ -39,6 +39,7 @@ type (
 	WorkStep          = sections.WorkStep
 	WorkMode          = sections.WorkMode
 	WorkLimit         = sections.WorkLimit
+	WorkAdvice        = sections.WorkAdvice
 	WorkJob           = sections.WorkJob
 	WorkCheck         = sections.WorkCheck
 	WorkGoal          = sections.WorkGoal
@@ -106,6 +107,7 @@ type (
 	ComputerNeeds     = sections.ComputerNeeds
 	Reading           = sections.Reading
 	ComputerWarning   = sections.ComputerWarning
+	ComputerDevice    = sections.ComputerDevice
 	Space             = sections.Space
 	CopiesNeeds       = sections.CopiesNeeds
 	ProjectCopy       = sections.ProjectCopy

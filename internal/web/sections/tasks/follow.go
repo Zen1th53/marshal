@@ -101,7 +101,7 @@ func (s stand) words() string {
 	runs := []string{}
 	for _, r := range s.runs {
 		if r.State == RunRunning {
-			r = Run{ID: r.ID, State: r.State, Waits: r.Waits, Next: r.Next}
+			r = Run{ID: r.ID, State: r.State, Waits: r.Waits, Next: r.Next, Paused: r.Paused, Reviewing: r.Reviewing}
 		}
 		r.Report = ""
 		one, _ := json.Marshal(r)

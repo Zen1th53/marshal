@@ -54,29 +54,14 @@ func (p *Page) Finished() []Item {
 
 // waitsForWord is the one rule by which everything counts the results that wait for
 // the user: it is built, it changed something, and no other run took its place. One
-// that was stopped or failed did not take it. One that was declined did: the user has said
-// No to the work. It needs mu.
+// that was stopped, failed or was declined did not take it. It needs mu.
 func (p *Page) waitsForWord(r Run) bool {
-	if r.State != RunFinished || r.Empty || p.goesOn(r) || p.aside(r) {
+	if r.State != RunFinished || r.Empty || p.goesOn(r) {
 		return false
 	}
 	return r.Next == "" || slices.ContainsFunc(p.runs, func(next Run) bool {
-		return next.ID == r.Next && (next.State == RunStopped || next.State == RunFailed)
+		return next.ID == r.Next && (next.State == RunStopped || next.State == RunFailed || next.State == RunDeclined)
 	})
-}
-
-// aside reports whether the user declined what a worker made of r last. The words of two
-// orders can be the same, so only a run that went on from r counts. It needs mu.
-func (p *Page) aside(r Run) bool {
-	var last Run
-	for _, later := range p.runs {
-		from := later.ID == r.Next || later.From == r.ID ||
-			slices.ContainsFunc(p.jobs, func(j *job) bool { return j.from == r.ID && j.run == later.ID })
-		if from && later.ID != r.ID && (last.ID == "" || later.Started.After(last.Started)) {
-			last = later
-		}
-	}
-	return r.State == RunFinished && last.State == RunDeclined
 }
 
 // lastTry is the last run that did the task of r anew, or went on with it. It needs mu.

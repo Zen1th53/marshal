@@ -30,6 +30,13 @@ func (p *Page) beside(action string, q request) (answer any, known bool) {
 		return then(n.ChangeTask(task))
 	case action == "talk" && n.Talk != nil:
 		return then(n.Talk(q.ID, q.On))
+	case action == "pause" && n.Pause != nil:
+		return then(n.Pause(q.ID, q.On))
+	case action == "pauseall" && n.PauseAll != nil:
+		if n.PauseAll(q.On) == 0 {
+			return then(errors.New("There is no worker left for this."))
+		}
+		return then(nil)
 	case action == "notes" && n.SaveNotes != nil:
 		return then(n.SaveNotes(q.Requirements, q.Design))
 	case action == "forget" && n.ForgetGoal != nil:

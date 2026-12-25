@@ -25,7 +25,7 @@ func TestHelpOnThePage(t *testing.T) {
 	}
 	needs.Install.SendReport = func(context.Context, string) web.Outcome { return web.Outcome{Sent: true, Sentence: "Sent."} }
 	needs.Install.Sent = func(context.Context) ([]web.SentReport, error) {
-		return []web.SentReport{{At: time.Now(), About: "The map was empty", State: "Fixed in 1.0.1", Page: "https://example.org/1"}}, nil
+		return []web.SentReport{{At: time.Now(), Sent: true, About: "The map was empty", State: "Fixed in 1.0.1", Page: "https://example.org/1"}}, nil
 	}
 	_, p := openWith(t, needs)
 	p.waitFor("the newer version", func() bool { return at(p.json("GET", "/api/board", nil), "places.install.update.version") == "9.9.9" })

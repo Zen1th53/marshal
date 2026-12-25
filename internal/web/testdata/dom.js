@@ -169,7 +169,7 @@
     createDocumentFragment: () => new Element("fragment"),
     getElementById: id => page.documentElement.querySelector("#" + id),
     querySelector: s => page.documentElement.querySelector(s), querySelectorAll: s => page.documentElement.querySelectorAll(s),
-    contains: n => page.documentElement.contains(n), execCommand: () => false
+    contains: n => page.documentElement.contains(n), execCommand: () => false, hasFocus: () => true
   });
   page.documentElement.append(page.head, page.body);
   page.activeElement = page.body;
@@ -184,14 +184,14 @@
     requestAnimationFrame: f => (waiting.set(++ids, f), ids), cancelAnimationFrame: id => waiting.delete(id),
     // timers runs everything that waits, once.
     timers() { const all = [...waiting.values()]; waiting.clear(); for (const f of all) f(1); },
-    performance: {now: () => 0},
+    performance: {now: () => global.clock},
     matchMedia: () => ({matches: false, addEventListener() {}, removeEventListener() {}}),
     getComputedStyle: () => ({getPropertyValue: () => ""}),
     navigator: {clipboard: {writeText: async t => { global.copied = t; }}, platform: "", userAgent: ""},
     location: {hash: "", href: "http://127.0.0.1/", origin: "http://127.0.0.1"},
     localStorage: {getItem: () => null, setItem() {}, removeItem() {}}, sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}},
     console: {error(...a) { global.complaints.push(a.map(x => x?.stack || String(x)).join(" ")); }, log() {}, warn() {}},
-    complaints: [], crypto: {randomUUID: () => "00000000-0000-4000-8000-" + String(++ids).padStart(12, "0"), getRandomValues: all => all.map(() => ++ids % 256)}, Intl: Object.fromEntries(["DateTimeFormat", "NumberFormat", "RelativeTimeFormat"].map(n => [n, class { format(x) { return String(x); } formatToParts() { return []; } resolvedOptions() { return {}; } }])), ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, IntersectionObserver: class { observe() {} disconnect() {} },
+    complaints: [], clock: 0, crypto: {randomUUID: () => "00000000-0000-4000-8000-" + String(++ids).padStart(12, "0"), getRandomValues: all => all.map(() => ++ids % 256)}, Intl: Object.fromEntries(["DateTimeFormat", "NumberFormat", "RelativeTimeFormat"].map(n => [n, class { format(x) { return String(x); } formatToParts() { return []; } resolvedOptions() { return {}; } }])), ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, IntersectionObserver: class { observe() {} disconnect() {} },
     TextEncoder: class { encode(t) { return {length: unescape(encodeURIComponent(t)).length}; } }
   });
   if (!global.URLSearchParams) global.URLSearchParams = class {

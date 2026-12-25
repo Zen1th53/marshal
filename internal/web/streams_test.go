@@ -81,3 +81,42 @@ func TestAPageThatNobodySeesRests(t *testing.T) {
 	feed()
 	b.calm()
 }
+
+// Six pages in view at once hold every connection of the browser. Those beside the one that
+// is used give theirs back too, and ask for a frame each second until they are used.
+func TestAPageInViewBesideTheUsedOne(t *testing.T) {
+	_, p := openWith(t, newOutside().needs())
+	b := newBrowser(t)
+	b.run(`globalThis.left = 0; globalThis.AbortController = class { signal = {}; abort() { left++; } }`)
+	feed := b.whole(p)
+	feed()
+	b.run(`globalThis.streams = 0; globalThis.frames = 0; globalThis.answers = true; const plain = fetch;
+	  fetch = (path, ...rest) => { if (path === "/api/events") streams++; if (path === "/api/board") { frames++; if (!answers) return Promise.reject(new Error("gone")); } return plain(path, ...rest); };
+	  document.hasFocus = () => false;`)
+	is := func(when, want string) {
+		t.Helper()
+		if got := b.run(`left + " left, " + streams + " opened, " + frames + " asked, offline " + !document.getElementById("offline").hidden`).String(); got != want {
+			t.Errorf("%s: %s; want %s", when, got, want)
+		}
+	}
+	b.run(`ringRest()`)
+	is("asked to rest", "1 left, 0 opened, 0 asked, offline false")
+	b.run(`timers()`)
+	b.run(`timers()`)
+	is("two seconds later", "1 left, 0 opened, 2 asked, offline false")
+	b.run(`dispatchEvent(new Event("focus")); dispatchEvent(new Event("focus")); timers()`)
+	is("used again", "1 left, 1 opened, 2 asked, offline false")
+	feed()
+
+	b.run(`ringRest()`)
+	b.run(`document.hidden = true; document.dispatchEvent(new Event("visibilitychange")); timers()`)
+	is("out of view", "2 left, 1 opened, 2 asked, offline false")
+	b.run(`document.hidden = false; document.dispatchEvent(new Event("visibilitychange"))`)
+	is("in view again", "2 left, 2 opened, 2 asked, offline false")
+	feed()
+
+	b.run(`ringRest(); answers = false`)
+	b.run(`timers()`)
+	is("without an answer", "3 left, 3 opened, 3 asked, offline false") // connecting tells what is wrong
+	b.calm()
+}

@@ -267,7 +267,7 @@ export function mountConsoleView(slot, board) {
     show.disabled = offline;
     sent.replaceChildren();
     if (s.sent?.length || s.sentTrouble) {
-      sent.append(make("h2", "", !s.sent?.length || s.sent.every(one => !one.file) ? "What you sent" : s.sent.every(one => one.file) ? "Reports kept on this computer" : "Your reports"));
+      sent.append(make("h2", "", !s.sent?.length || s.sent.every(one => one.sent) ? "What you sent" : s.sent.every(one => !one.sent) ? "Reports kept on this computer" : "Your reports"));
       if (s.sentTrouble) sent.append(make("p", "rp-bad", s.sentTrouble));
       for (const one of s.sent || []) {
         const line = make("div", "rp-check"), said = make("div");

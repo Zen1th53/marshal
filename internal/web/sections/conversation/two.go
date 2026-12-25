@@ -505,6 +505,7 @@ func (c *Chat) stopOne(t *talk, who Who) string {
 	mine.stopping = true
 	kept := t.kept
 	c.mu.Unlock()
+	c.changed()
 	if err := c.needs.Two.Stop(kept, who); err != nil {
 		c.mu.Lock()
 		mine.stopping = false
@@ -618,6 +619,9 @@ func (c *Chat) drawSecond(r *turn, out map[string]any) {
 		return
 	}
 	below := drawTurn(s)
+	if r.followed {
+		below["atOnce"] = true
+	}
 	if s.state == "failed" && s.changed() {
 		below["advice"] = ended(s.why()) // sent again, it could do once more what is done
 	}

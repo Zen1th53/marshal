@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -9,7 +8,6 @@ import (
 
 const (
 	waitsEvery = 5 * time.Second // how often other windows are asked for
-	cutsLooked = 3               // how many of the last conversations can have been cut off
 	cutWaits   = "Marshal was closed before the reply was done. What should happen with your message?"
 	cutSecond  = "Marshal was closed before the reply of the second model was done. What should happen with your message?"
 	endsKept   = 20
@@ -97,35 +95,21 @@ func (t *talk) name() string {
 	return ""
 }
 
-// askCuts finds the conversations whose last reply was cut off by the end of Marshal,
-// so that the first page can say it. They are asked for until each is settled, in
-// whatever window.
+// askCuts lets the first page name the conversations whose last reply was cut off by the
+// end of Marshal. Each is looked at until it is settled, in whatever window.
 func (c *Chat) askCuts() {
 	defer c.running.Done()
-	all, err := c.needs.Conversations()
+	all, err := c.needs.CutOffs()
 	if err != nil {
 		return // each still says it when it is opened
 	}
 	var cuts []Waiting
-	for _, s := range all[:min(len(all), cutsLooked)] {
-		if !s.ReadOnly {
-			cuts = append(cuts, Waiting{Conversation: s.ID, Title: s.Title})
-		}
+	for _, one := range all {
+		cuts = append(cuts, Waiting{Conversation: one.Conversation, Title: one.Title, Question: cutSays(one.Second)})
 	}
 	tick := time.NewTicker(waitsEvery)
 	defer tick.Stop()
 	for {
-		said := map[string]string{}
-		cuts = slices.DeleteFunc(cuts, func(w Waiting) bool {
-			turns, err := c.needs.Open(w.Conversation)
-			if err == nil && len(turns) > 0 && turns[len(turns)-1].cutsSecond() {
-				said[w.Conversation] = cutSecond
-			}
-			return err != nil || len(turns) == 0 || !turns[len(turns)-1].undecided()
-		})
-		for i := range cuts {
-			cuts[i].Question = cmp.Or(said[cuts[i].Conversation], cutWaits)
-		}
 		c.mu.Lock()
 		same := slices.Equal(cuts, c.cuts)
 		c.cuts = slices.Clone(cuts)
@@ -141,7 +125,23 @@ func (c *Chat) askCuts() {
 			return
 		case <-tick.C:
 		}
+		var left []Waiting
+		for _, w := range cuts {
+			turns, err := c.needs.Open(w.Conversation)
+			if err == nil && len(turns) > 0 && turns[len(turns)-1].undecided() {
+				w.Question = cutSays(turns[len(turns)-1].cutsSecond())
+				left = append(left, w)
+			}
+		}
+		cuts = left
 	}
+}
+
+func cutSays(second bool) string {
+	if second {
+		return cutSecond
+	}
+	return cutWaits
 }
 
 // askWaits asks for the questions of other windows until the window closes.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -29,8 +30,9 @@ type Needs struct {
 	SaveIdentity func(ctx context.Context, name, email string) error
 
 	LookForUpdate func(ctx context.Context) Update
-	// NewVersion is a quiet look for a newer version, asked at the start and once a
-	// day. What it could not find out is not told. Nil: only a press looks.
+	// NewVersion is a quiet look for a newer version, asked every minute, so it has to keep
+	// what it was told by the network. When it names none, an offer of it goes again: the
+	// user has settled it in another window. Nil: only a press looks.
 	NewVersion func(ctx context.Context) Update
 	// InstallUpdate ends with one line that is Done or Failed.
 	InstallUpdate func(ctx context.Context, version string) <-chan UpdateLine
@@ -47,13 +49,14 @@ type Needs struct {
 	KeepReport func(id string) Outcome
 	ReportFile func(id string) (name string, content []byte, err error)
 	SendReport func(ctx context.Context, id string) Outcome
-	// Sent are the reports that were sent, the newest first, and what became of
+	// Sent are the reports that were sent or kept, the newest first, and what became of
 	// them. It is asked every few seconds, so that a report of the terminal is seen, and
 	// has to be quick. Nil: they are not listed.
 	Sent func(ctx context.Context) ([]Sent, error)
 
 	// Crashed asks about an earlier crash, or says what became of its report, or
-	// neither. It may take seconds, and is asked again after an answer.
+	// neither. It may take seconds. It is asked again after an answer and, while a question
+	// is open, every minute: one that another window has settled goes.
 	Crashed     func(ctx context.Context) (*CrashQuestion, *Outcome)
 	AnswerCrash func(ctx context.Context, question, choice string) Outcome
 }
@@ -139,9 +142,10 @@ type Field struct {
 	Value string `json:"value"`
 }
 
-// Sent is a report that was sent.
+// Sent is a report that was sent, or that is only kept on this computer.
 type Sent struct {
 	At    time.Time `json:"at"`
+	Sent  bool      `json:"sent"`  // it arrived; false says that it was only kept
 	About string    `json:"about"` // its first words
 	State string    `json:"state"` // a plain sentence, such as "Fixed in 1.2"
 	Page  string    `json:"page"`  // where it can be followed, or ""
@@ -176,12 +180,14 @@ type Page struct {
 	changed func()
 	running sync.WaitGroup
 
+	asking            sync.Mutex // one question about crashes at a time, and none beside an answer
 	reading           sync.Mutex // one reading of the reports at a time, so that the last one counts
 	mu                sync.Mutex
 	version           string
 	checks            []Check
 	checked, checking bool
 	update            *Update
+	quiet             bool // update is an offer that nobody asked for here
 	looking           bool
 	installing        bool
 	line              *UpdateLine
@@ -212,9 +218,9 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 	p.check()
 	p.crashed()
 	p.askSent()
-	if p.needs.NewVersion != nil {
+	if p.needs.NewVersion != nil || p.needs.Crashed != nil {
 		p.running.Add(1)
-		go p.watchVersion()
+		go p.watch(time.Minute)
 	}
 	if p.needs.Sent != nil {
 		p.running.Add(1)
@@ -222,16 +228,13 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 	}
 }
 
-// watchVersion looks for a newer version without a press.
-func (p *Page) watchVersion() {
+// watch looks for a newer version without a press, and for what another window has settled.
+func (p *Page) watch(every time.Duration) {
 	defer p.running.Done()
-	tick := time.NewTicker(24 * time.Hour)
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
-		if update := p.needs.NewVersion(p.ctx); update.Newer && !update.Failed {
-			p.mu.Lock()
-			p.update = &update
-			p.mu.Unlock()
+		if p.needs.NewVersion != nil && p.newer(p.needs.NewVersion(p.ctx)) {
 			p.changed()
 		}
 		select {
@@ -239,7 +242,31 @@ func (p *Page) watchVersion() {
 			return
 		case <-tick.C:
 		}
+		p.mu.Lock()
+		open := p.question != nil
+		p.mu.Unlock()
+		if open && p.askCrashed() {
+			p.changed()
+		}
 	}
+}
+
+// newer keeps what NewVersion says, and reports whether that is new. What a press has
+// found, or what is being installed, stays.
+func (p *Page) newer(update Update) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch there := update.Newer && !update.Failed; {
+	case p.ctx.Err() != nil || p.looking || p.installing || p.line != nil || p.update != nil && !p.quiet:
+		return false
+	case !there && p.update == nil || there && p.update != nil && *p.update == update:
+		return false
+	case !there:
+		p.update, p.quiet = nil, false
+	default:
+		p.update, p.quiet = &update, true
+	}
+	return true
 }
 
 // every is how often the page looks for a report that another window has sent or kept.
@@ -332,22 +359,29 @@ func (p *Page) crashed() {
 	if p.needs.Crashed == nil {
 		return
 	}
-	p.beside(nil, func() {
-		question, outcome := p.needs.Crashed(p.ctx)
-		p.mu.Lock()
-		p.question = question
-		if outcome != nil {
-			p.outcome = outcome
-		}
-		p.mu.Unlock()
-	})
+	p.beside(nil, func() { p.askCrashed() })
+}
+
+// askCrashed reports whether there is another answer than before.
+func (p *Page) askCrashed() bool {
+	p.asking.Lock()
+	defer p.asking.Unlock()
+	question, outcome := p.needs.Crashed(p.ctx)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	fresh := outcome != nil || !reflect.DeepEqual(question, p.question)
+	p.question = question
+	if outcome != nil {
+		p.outcome = outcome
+	}
+	return fresh
 }
 
 func (p *Page) lookForUpdate() {
 	p.beside(&p.looking, func() {
 		update := p.needs.LookForUpdate(p.ctx)
 		p.mu.Lock()
-		p.update = &update
+		p.update, p.quiet = &update, false
 		p.mu.Unlock()
 	})
 }
@@ -370,7 +404,7 @@ func (p *Page) Frame() any {
 	n := p.needs
 	sent := []any{}
 	for _, one := range p.sent {
-		sent = append(sent, map[string]any{"at": one.At, "about": one.About, "state": one.State, "page": one.Page, "file": one.File != ""})
+		sent = append(sent, map[string]any{"at": one.At, "about": one.About, "state": one.State, "page": one.Page, "sent": one.Sent, "file": one.File != ""})
 	}
 	return map[string]any{
 		"version": p.version, "checks": append([]Check{}, p.checks...), "checked": p.checked, "checking": p.checking,
@@ -471,7 +505,9 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if !open {
 			return refused(errors.New("This question is already settled."))
 		}
+		p.asking.Lock()
 		outcome := n.AnswerCrash(p.ctx, q.ID, q.Choice)
+		p.asking.Unlock()
 		p.mu.Lock()
 		p.outcome = &outcome
 		p.mu.Unlock()

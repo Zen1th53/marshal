@@ -143,6 +143,11 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (frame?.act) dockSlot.setAttribute("data-takes-draft", "true");
     else dockSlot.removeAttribute("data-takes-draft");
     view.provider?.update(frame, state);
+    const stop = state.stop;
+    if (stop) state.stop = () => {
+      mine.thread.writeAll();
+      return stop();
+    };
     board.composer.update(frame, state);
     if (told.length) view.composer.say(told.join(" "));
     if (coming && coming.to === conversation) takeDraft(coming);

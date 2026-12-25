@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/web/sections/conversation/attached"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation/pair"
 )
 
@@ -44,7 +45,7 @@ type Chat struct {
 	looking  bool   // the engines are asked, or will be again in a moment
 	lookNow  chan struct{}
 	project  Project
-	folder   string // where the attached files wait
+	folder   *attached.Folder // where the attached files wait; nil before the first one
 	attached map[string]File
 	answers  map[string]*settled
 	order    []string
@@ -90,6 +91,7 @@ type talk struct {
 	was                   *question // the one that was asked last
 	lately                time.Time // when it was last used, as far as it was read
 	shared                []Queued  // what waits in Needs.Queue
+	queued                []string  // the messages that this window has put there
 	cutOff                string    // the kept ID of the last turn, when it was cut off
 	onlySecond            bool      // with cutOff: the lead had come to its end
 
@@ -221,6 +223,11 @@ func (c *Chat) Begin(changed func()) {
 	c.begin(c.open)
 	c.look()
 	c.running.Add(1)
+	go func() {
+		defer c.running.Done()
+		attached.Clear(os.TempDir())
+	}()
+	c.running.Add(1)
 	go c.watchQueue()
 	if c.needs.Follow != nil {
 		c.running.Add(1)
@@ -230,7 +237,7 @@ func (c *Chat) Begin(changed func()) {
 		c.running.Add(1)
 		go c.askWaits()
 	}
-	if c.needs.SendAgain != nil && c.needs.Leave != nil {
+	if c.needs.CutOffs != nil && c.needs.SendAgain != nil && c.needs.Leave != nil {
 		c.running.Add(1)
 		go c.askCuts()
 	}
@@ -345,9 +352,9 @@ func (c *Chat) Close() {
 	c.running.Wait()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.folder != "" {
-		_ = os.RemoveAll(c.folder)
-		c.folder = ""
+	if c.folder != nil {
+		c.folder.Remove()
+		c.folder = nil
 	}
 }
 
@@ -1127,6 +1134,7 @@ func (c *Chat) stop(t *talk) string {
 		r.second.stopping = r.second.goes()
 	}
 	c.mu.Unlock()
+	c.changed()
 	if kept == "" {
 		r.cancel()
 	} else {
@@ -1220,7 +1228,12 @@ func (t *talk) last() *turn {
 // join shows a reply that another window started. The stream tells it from its
 // beginning, so what was kept of it makes room. It needs mu.
 func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *turn, events <-chan Event) {
-	r.live, r.cancel, r.followed = false, cancel, true
+	r.live, r.cancel = false, cancel
+	at := slices.Index(t.queued, strings.TrimSpace(r.prompt))
+	r.followed = at < 0
+	if at >= 0 {
+		t.queued = slices.Delete(t.queued, at, at+1)
+	}
 	if !r.absent {
 		r.anew()
 	}

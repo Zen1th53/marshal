@@ -25,7 +25,10 @@ type Needs struct {
 	// Open reads one conversation with its turns, oldest first.
 	Open func(conversation string) ([]Turn, error)
 	// Find lists the conversations a text stands in.
-	Find   func(text string) ([]Found, error)
+	Find func(text string) ([]Found, error)
+	// Search is Find that gives up when ctx ends: the user has written other words, or
+	// has closed the list. Nil: Find is asked, and goes on until it is done.
+	Search func(ctx context.Context, text string) ([]Found, error)
 	Rename func(conversation, title string) error
 	// Delete ends a running reply of the conversation as well.
 	Delete func(conversation string) error
@@ -61,6 +64,9 @@ type Needs struct {
 	// kept: what is to be told once in a project is not given again after a start. Nil: none
 	// come.
 	Told func(ctx context.Context) <-chan Notice
+	// PutAway tells the ID of a Notice that the user has closed here, so that it goes from
+	// the other windows too. It answers at once. Nil: it stays there.
+	PutAway func(id string)
 	// ModesMoved tells, until ctx ends, when an engine has put a conversation into
 	// another of its permission modes while no reply ran. The next message then goes
 	// out with that one, unless the user has picked one. Nil: it is not known here,
@@ -90,6 +96,10 @@ type Needs struct {
 	// lets it be. Nil: nothing is offered for such a turn.
 	SendAgain func(conversation, turn string) error
 	Leave     func(conversation, turn string) error
+	// CutOffs are all conversations whose last turn has CutOff, so that the first page can
+	// name them. It is asked once, at the start, together with SendAgain and Leave. Nil:
+	// such a turn is told only in its own conversation.
+	CutOffs func() ([]CutOff, error)
 	// Copy makes a new conversation with everything that was said in another one or,
 	// with the ID of a kept turn, with what was said before that turn. The other one
 	// stays as it is. Nil: neither is offered.
@@ -212,6 +222,13 @@ type Talk struct {
 	Title  string
 	Engine string // the ID of the engine
 	Last   time.Time
+}
+
+// CutOff is a conversation whose last reply was cut off by the end of Marshal.
+type CutOff struct {
+	Conversation string
+	Title        string
+	Second       bool // only the reply of the second of two models was
 }
 
 // Queue are the messages that wait in a conversation. Every function has to be set.

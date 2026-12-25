@@ -74,6 +74,7 @@ func (c *Chat) share(t *talk, text string, with goods) (why string, waits bool) 
 	if with.about != "" {
 		c.about = last(append(c.about, &aboutSent{talk: t, text: text, name: with.shownName(), about: with.about, sent: time.Now()}))
 	}
+	t.queued = last(append(t.queued, strings.TrimSpace(text)))
 	c.nudge()
 	return "", true
 }
@@ -110,6 +111,9 @@ func (c *Chat) queueShared(t *talk, q request) reply {
 			if err == nil && a.turn == nil && a.in(t) && a.text == all[at].Text {
 				a.text = q.Text
 			}
+		}
+		if i := slices.Index(t.queued, strings.TrimSpace(all[at].Text)); err == nil && i >= 0 {
+			t.queued[i] = strings.TrimSpace(q.Text)
 		}
 		c.mu.Unlock()
 	case "move":
@@ -155,5 +159,14 @@ func (c *Chat) decide(t *talk, q request) reply {
 		return refused(err.Error())
 	}
 	// The conversation is read anew: the turn can go on under its own ID.
-	return outcome(c.resume(kept))
+	why := c.resume(kept)
+	if q.Action == "send-again" {
+		c.mu.Lock()
+		if last := c.open.last(); last != nil && c.open.kept == kept {
+			last.followed = false // it was sent from here
+		}
+		c.mu.Unlock()
+		c.changed()
+	}
+	return outcome(why)
 }
