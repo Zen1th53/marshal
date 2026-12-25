@@ -25,6 +25,12 @@ func (s *script) texts() string {
 	return strings.Join(s.told, "\n=====\n")
 }
 
+func (s *script) text(at int) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.told[at]
+}
+
 func (b *bench) scripted(do func(folder, text string, stop <-chan struct{}) string) *script {
 	s := &script{do: do}
 	var mu sync.Mutex
