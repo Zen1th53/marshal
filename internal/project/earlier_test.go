@@ -186,9 +186,15 @@ func TestEarlier(t *testing.T) {
 				t.Errorf("found %v, mode %q", e.Found, e.Mode)
 			}
 			same(t, "unfinished", e.Unfinished, []EarlierRun{
-				{"run-old", []string{"marshal-extreme/run-old/a", "marshal-extreme/run-old/integration"}},
-				{"run-draft", []string{"marshal/run-draft/integration"}},
-				{"run-open", []string{"marshal/run-open/r2/a", "marshal/run-open/r2/b", "marshal/run-open/r2/integration"}},
+				{"run-old", []string{"marshal-extreme/run-old/a", "marshal-extreme/run-old/integration"}, "", "", false},
+				{"run-draft", []string{"marshal/run-draft/integration"}, "", "", false},
+				{"run-open", []string{"marshal/run-open/r2/a", "marshal/run-open/r2/b", "marshal/run-open/r2/integration"}, "Make a shop", "marshal/run-open/r2/integration", false},
+			})
+			same(t, "waiting", e.Waiting, []EarlierTask{{"Sweep the floor", "marshal/run-manual/a", "c1"}, {"c", "marshal/run-manual/c", "c3"}})
+			same(t, "planned", e.Planned, []EarlierPlanned{
+				{"run-manual/d", "Wash the car", "Use soap", "It shines\nIt is dry", []string{"run-manual/c"}, []string{"car.txt"}},
+				{"run-later/l", "Mend the gate", "", "", nil, nil},
+				{"run-draft/x", "Buy milk", "", "milk", nil, nil},
 			})
 			texts := map[string][]string{}
 			for _, c := range e.Conversations {
@@ -205,6 +211,21 @@ func TestEarlier(t *testing.T) {
 				"How is the weather?":   {"user: How is the weather?", "assistant: It rains."},
 				"Sort the shelf":        {"user: Sort the shelf", "assistant: Sorted."},
 			})
+			for range 2 { // the second time from what was kept
+				hits := map[string]string{}
+				for _, f := range p.FindEarlier(t.Context(), "  the FENCE is ") {
+					hits[f.Title] = f.Excerpt
+				}
+				same(t, "found in words", hits, map[string]string{"Paint the fence green": "The fence is green."})
+				for _, word := range []string{"kite", "SEVEN", "rains", "sorted", "my name"} { // one of each engine, and a title
+					if f := p.FindEarlier(t.Context(), word); len(f) != 1 || (f[0].Excerpt == "") != (word == "my name") {
+						t.Errorf("%q: %+v", word, f)
+					}
+				}
+			}
+			if f := append(p.FindEarlier(t.Context(), "private"), p.FindEarlier(t.Context(), " ")...); len(f) != 0 {
+				t.Errorf("found %+v", f)
+			}
 			p.Earlier() // tells nothing twice
 			lines, err := p.LastLines(10)
 			if err != nil || len(lines) != 3 { // the broken run, the broken entry, the broken line

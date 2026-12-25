@@ -1,6 +1,7 @@
 package earlier
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -15,10 +16,12 @@ const stateName = "state.db"
 
 // saved is what the old state file says.
 type saved struct {
-	mode  string
-	runs  []Run
-	reads []read
-	notes []string
+	mode    string
+	runs    []Run
+	built   []Built
+	planned []Planned
+	reads   []read
+	notes   []string
 
 	failed error // which folders the user forbade to read is not known
 }
@@ -90,7 +93,7 @@ func (s *saved) readMode(db *sql.DB) error {
 }
 
 func (s *saved) readRuns(db *sql.DB) error {
-	ready, err := readyPlans(db)
+	plans, err := readPlans(db)
 	if err != nil {
 		return err
 	}
@@ -106,21 +109,39 @@ func (s *saved) readRuns(db *sql.DB) error {
 			PlanID           string
 			PlanVersion      int64
 			ArtifactRevision int64
-			Tasks            []struct{ Branch string }
+			GoalBinding      string
+			Tasks            []savedTask
 		}
 		if json.Unmarshal([]byte(data), &run) != nil || run.State == "" {
 			unclear = true
 			return nil
 		}
-		// A run without a mode is from before there were two: it was Auto. A draft
-		// whose plan was replaced was never going to run.
-		if run.State == "closed" || run.Settings.WorkMode == "manual" ||
-			run.State == "drafting" && !ready[plan{run.PlanID, run.PlanVersion}] {
+		manual := run.Settings.WorkMode == "manual" // without a mode it is from before there were two: Auto
+		// An Auto draft whose plan was replaced was never going to run. A Manual one could
+		// be built as long as its plan was not cancelled, also beside a newer plan.
+		of := plan{run.PlanID, run.PlanVersion}
+		if run.State == "closed" || run.State == "drafting" && (manual && plans.cancelled[of] || !manual && !plans.ready[of]) {
 			return nil
 		}
-		found := Run{ID: id}
+		if manual || run.State == "drafting" { // what an Auto run began with is only on its own branches
+			for _, t := range run.Tasks {
+				s.sort(id, t)
+			}
+		}
+		if manual {
+			return nil
+		}
+		found := Run{ID: id, Goal: title(run.GoalBinding)}
 		prefix := "marshal/"
+		in, all := 0, 0
 		for _, t := range run.Tasks {
+			switch t.State {
+			case "merged":
+				in, all = in+1, all+1
+			case "cancelled":
+			default:
+				all++
+			}
 			if t.Branch != "" && !slices.Contains(found.Branches, t.Branch) {
 				found.Branches = append(found.Branches, t.Branch)
 			}
@@ -134,6 +155,9 @@ func (s *saved) readRuns(db *sql.DB) error {
 			joined = fmt.Sprintf("%s%s/r%d/integration", prefix, id, run.ArtifactRevision)
 		}
 		found.Branches = append(found.Branches, joined)
+		if in > 0 {
+			found.Joined, found.Whole = joined, in == all
+		}
 		s.runs = append(s.runs, found)
 		return nil
 	}, "SELECT run_id, data_json FROM marshal_runs ORDER BY rowid")
@@ -143,27 +167,56 @@ func (s *saved) readRuns(db *sql.DB) error {
 	return err
 }
 
+type savedTask struct {
+	Branch, State, Title, PlanTaskID, ResultCommit string
+	Instructions, ExpectedOutput                   string
+	Criteria, DependsOn, Files                     []string
+}
+
+// sort puts a task with those that are finished or with those that are only planned.
+func (s *saved) sort(run string, t savedTask) {
+	name := title(cmp.Or(t.Title, t.PlanTaskID, t.Branch))
+	switch {
+	case t.State == "merged" || t.State == "cancelled":
+	case t.ResultCommit == "":
+		p := Planned{ID: run + "/" + t.PlanTaskID, Title: name, Do: t.Instructions, Done: strings.Join(t.Criteria, "\n"), Files: t.Files}
+		p.Done = cmp.Or(p.Done, t.ExpectedOutput)
+		for _, id := range t.DependsOn {
+			p.After = append(p.After, run+"/"+id)
+		}
+		s.planned = append(s.planned, p)
+	case t.Branch != "" && (t.State == "handed_in" || t.State == "accepted"):
+		s.built = append(s.built, Built{name, t.Branch, t.ResultCommit})
+	}
+}
+
 type plan struct {
 	id      string
 	version int64
 }
 
-// readyPlans are the plans that a draft can still be started from.
-func readyPlans(db *sql.DB) (map[plan]bool, error) {
-	ready := map[plan]bool{}
+type plans struct {
+	ready     map[plan]bool // an Auto draft can still be started from it
+	cancelled map[plan]bool
+}
+
+func readPlans(db *sql.DB) (plans, error) {
+	all := plans{map[plan]bool{}, map[plan]bool{}}
 	for _, table := range []string{"execution_plans", "execution_plan_active"} {
 		if there, err := hasTable(db, table); err != nil || !there {
-			return ready, err
+			return all, err
 		}
 	}
-	return ready, each(db, func(scan func(...any) error) error {
+	return all, each(db, func(scan func(...any) error) error {
 		var p plan
-		err := scan(&p.id, &p.version)
-		ready[p] = true
+		var state string
+		var active bool
+		err := scan(&p.id, &p.version, &state, &active)
+		all.ready[p] = state == "READY" && active
+		all.cancelled[p] = state == "CANCELLED"
 		return err
-	}, `SELECT p.plan_id, p.version FROM execution_plans p JOIN execution_plan_active a
-		ON a.project_id = p.project_id AND a.plan_id = p.plan_id AND a.version = p.version
-		WHERE p.state = 'READY'`)
+	}, `SELECT p.plan_id, p.version, p.state, a.plan_id IS NOT NULL FROM execution_plans p LEFT JOIN execution_plan_active a
+		ON a.project_id = p.project_id AND a.plan_id = p.plan_id AND a.version = p.version`)
 }
 
 func (s *saved) readReads(db *sql.DB) error {

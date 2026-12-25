@@ -25,6 +25,8 @@ type Before struct {
 	Found         bool   // an earlier Marshal was used in this folder
 	Mode          string // "manual", "auto", or "" when none was chosen
 	Unfinished    []Run  // Auto runs that were not closed
+	Waiting       []Built
+	Planned       []Planned
 	Conversations []Conversation
 }
 
@@ -32,6 +34,18 @@ type Before struct {
 type Run struct {
 	ID       string
 	Branches []string
+	Goal     string // one line; what it was to do
+	Joined   string // of Branches, the one where finished tasks were put together; "" before the first
+	Whole    bool   // all its tasks are in Joined
+}
+
+// Built is a task that was finished in Manual and not merged.
+type Built struct{ Title, Branch, Commit string }
+
+// Planned is a task that has no result yet.
+type Planned struct {
+	ID, Title, Do, Done string
+	After, Files        []string
 }
 
 // Conversation is one entry of the list, without its text.
@@ -67,7 +81,7 @@ func (r Reader) Read() (Before, []string) {
 	b.Found = true
 	st := r.state()
 	notes = append(notes, st.notes...)
-	b.Mode, b.Unfinished = st.mode, st.runs
+	b.Mode, b.Unfinished, b.Waiting, b.Planned = st.mode, st.runs, st.built, st.planned
 
 	kept, unclear, err := r.journal()
 	if err != nil {

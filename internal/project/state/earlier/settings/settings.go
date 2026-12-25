@@ -15,6 +15,12 @@ type User struct {
 	CrashReports string // "ask", "always" or "never"
 	OpenWeb      string // "on" or "off"
 	Appearance   string // "light": the only choice of then that still has a like
+	Updates      string // look for newer versions: "on" or "off"
+	Movement     string // "on" or "off"
+	CodexHome    string // the folder of the chosen Codex account, such as "~/.codex-2"
+	// Other names in plain words what was chosen and has no like here, such as
+	// "the look for high contrast".
+	Other []string
 }
 
 // Start is what the Marshal's conversation of one project was started with.
@@ -31,7 +37,8 @@ func ReadUser() (User, error) {
 		return User{}, nil
 	}
 	var kept struct {
-		Values map[string]string `json:"values"`
+		Values  map[string]string `json:"values"`
+		Changes []change          `json:"changes"`
 	}
 	if err == nil {
 		err = json.Unmarshal(data, &kept)
@@ -45,10 +52,27 @@ func ReadUser() (User, error) {
 		}
 		return ""
 	}
+	var other []string
+	switch kept.Values["display-theme"] {
+	case "high-contrast":
+		other = append(other, "the look for high contrast")
+	case "no-color", "monochrome":
+		other = append(other, "the look without colours")
+	}
+	for key, usual := range map[string]string{"thermal-enabled": "on", "thermal-trigger": "90", "thermal-release": "85", "thermal-window": "30"} {
+		if v := kept.Values[key]; v != "" && v != usual {
+			other = append(other, "when a hot computer gets a rest")
+			break
+		}
+	}
 	return User{
 		CrashReports: one("crash-reports", "ask", "always", "never"),
 		OpenWeb:      one("web-auto-open", "on", "off"),
 		Appearance:   one("display-theme", "light"),
+		Updates:      one("update-check", "on", "off"),
+		Movement:     one("display-animation", "on", "off"),
+		CodexHome:    codexHome(kept.Values, kept.Changes),
+		Other:        other,
 	}, nil
 }
 

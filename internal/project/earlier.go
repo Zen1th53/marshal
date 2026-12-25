@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -10,9 +11,14 @@ import (
 
 // Earlier is what an earlier Marshal left for this folder.
 type Earlier struct {
-	Found         bool                  // an earlier Marshal was used in this folder
-	Mode          string                // "manual", "auto", or "" when none was chosen
+	Found bool   // an earlier Marshal was used in this folder
+	Mode  string // "manual", "auto", or "" when none was chosen
+	// Running says that an earlier Marshal has the folder open now. Its unfinished
+	// runs then go on there and can still be delivered by it: nothing was closed.
+	Running       bool
 	Unfinished    []EarlierRun          // Auto runs that were not closed, oldest first
+	Waiting       []EarlierTask         // tasks finished in Manual and not merged, oldest first
+	Planned       []EarlierPlanned      // tasks without a result, oldest first
 	Conversations []EarlierConversation // newest first
 }
 
@@ -21,6 +27,32 @@ type Earlier struct {
 type EarlierRun struct {
 	ID       string
 	Branches []string
+	Goal     string // what it was to do, one line; may be empty
+	// Joined is the one of Branches with all its finished tasks together, "" when no
+	// task got that far. Whole says that every task is in it.
+	Joined string
+	Whole  bool
+}
+
+// EarlierTask is work that a worker of an earlier Marshal finished in Manual, and that
+// waited there for a merge. The state of then is all that is known here: the branch may
+// be gone, and Commit may have been merged since by other means. Whoever has Git looks.
+type EarlierTask struct {
+	Title  string // one line
+	Branch string
+	Commit string // the finished work, on Branch
+}
+
+// EarlierPlanned is a task that was planned in an earlier Marshal and has no result: of a
+// Manual plan, or of an Auto plan that was not started. While Running, a worker there may
+// be at it just now.
+type EarlierPlanned struct {
+	ID    string   // the same each time, and of no other task here; never show it
+	Title string   // one line
+	Do    string   // what is to be done; may be empty
+	Done  string   // when it is done, a line for each point; may be empty
+	After []string // the IDs of those it waits for, also of finished ones that are not in the list
+	Files []string // relative to the project's folder; it was to keep to these
 }
 
 // EarlierConversation is an old conversation, without its text.
@@ -37,10 +69,18 @@ type EarlierTurn struct {
 	Time    time.Time // zero when it is not known
 }
 
-// earlierState remembers which sentences this handle has logged.
+// EarlierFound is an old conversation in which a text was found.
+type EarlierFound struct {
+	EarlierConversation
+	Excerpt string // one line around the first place; "" when only the title has it
+}
+
+// earlierState remembers which sentences this handle has logged, and the texts that
+// FindEarlier has read.
 type earlierState struct {
 	sync.Mutex
-	told map[string]bool
+	told  map[string]bool
+	texts state.EarlierTexts
 }
 
 // Earlier reads what an earlier Marshal left for this folder. It changes
@@ -48,9 +88,16 @@ type earlierState struct {
 // It reads files each time and can take a while: call it off the first screen's
 // path. Open does not call it.
 func (p *Project) Earlier() Earlier {
+	running := p.EarlierRunning() // before its state, which it may be changing
 	found, notes := state.Earlier(p.Folder).Read()
 	p.tell(notes)
-	e := Earlier{Found: found.Found, Mode: found.Mode}
+	e := Earlier{Found: found.Found, Running: running, Mode: found.Mode}
+	for _, t := range found.Waiting {
+		e.Waiting = append(e.Waiting, EarlierTask(t))
+	}
+	for _, t := range found.Planned {
+		e.Planned = append(e.Planned, EarlierPlanned(t))
+	}
 	for _, r := range found.Unfinished {
 		e.Unfinished = append(e.Unfinished, EarlierRun(r))
 	}
@@ -72,6 +119,21 @@ func (p *Project) EarlierTurns(id string) ([]EarlierTurn, error) {
 		turns = append(turns, EarlierTurn(t))
 	}
 	return turns, nil
+}
+
+// FindEarlier looks for a text in the titles and the words of the conversations that
+// Earlier lists, newest first, without regard to capital letters. The first search reads
+// them all and can take a while. Later ones look through the list again, but not through
+// the long texts of Claude Code and Codex, unless something was added. So search when the
+// user has stopped typing, not at each letter. It ends early with ctx.
+func (p *Project) FindEarlier(ctx context.Context, text string) []EarlierFound {
+	hits, notes := state.Earlier(p.Folder).Find(ctx, text, &p.earlier.texts)
+	p.tell(notes)
+	var all []EarlierFound
+	for _, h := range hits {
+		all = append(all, EarlierFound{EarlierConversation(h.Conversation), h.Excerpt})
+	}
+	return all
 }
 
 // tell logs each sentence once for this handle.
