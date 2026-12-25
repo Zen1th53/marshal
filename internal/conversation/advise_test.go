@@ -132,12 +132,8 @@ func TestWhatTheSecondCanPromiseIsToldBefore(t *testing.T) {
 			t.Errorf("opened in %q", c.PermissionMode)
 		}
 	}
-	if h.SetSecond(id, Voice{Engine: "d", Model: "d1"}) == nil {
-		t.Error("an engine that nothing holds was taken")
-	}
-	c := &Voice{Engine: "c", Model: "c1"}
-	for _, err := range []error{h.SetSecond(id, *c), h.SetVoices(id, Voice{Engine: "a", Model: "a1"}, c)} {
-		if err == nil || !strings.Contains(err.Error(), "C names no") {
+	for engine, why := range map[string]string{"d": "D cannot be the second model", "c": "C names no"} {
+		if err := h.SetVoices(id, Voice{Engine: "a", Model: "a1"}, &Voice{Engine: engine, Model: "x"}); err == nil || !strings.Contains(err.Error(), why) {
 			t.Errorf("%v", err)
 		}
 	}
@@ -254,7 +250,7 @@ func TestOnlyTheSecondWasCutOff(t *testing.T) {
 	h4.Close()
 
 	h3, d3 := killed() // the second is gone, so nothing is offered, and the lead is not asked anew
-	must(t, h3.RemoveSecond(id))
+	alone(t, h3, id, SeatLead)
 	if last(t, h3, id).SecondReply.CutOff || h3.SendAgain(id, turn.ID) == nil || len(d3.sent) != 0 {
 		t.Fatal("it is offered without a second")
 	}

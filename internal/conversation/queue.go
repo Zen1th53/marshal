@@ -56,7 +56,6 @@ type written struct {
 	Again          bool        `json:"again,omitempty"`
 	Second         *Voice      `json:"second,omitempty"`
 	Who            Seat        `json:"who,omitempty"`
-	ActsOn         string      `json:"actsOn,omitempty"`
 	Written        time.Time   `json:"written"`
 }
 
@@ -109,7 +108,7 @@ func (h *Head) wait(m Message, first, again bool) (id string, err error) {
 	body, err := json.Marshal(written{
 		Text: m.Text, Files: m.Files, Engine: m.Engine, Model: m.Model, Effort: m.Effort,
 		PermissionMode: m.PermissionMode, FileChanges: m.FileChanges, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: again,
-		Second: m.Second, Who: m.Who, ActsOn: m.actsOn, Written: time.Now(),
+		Second: m.Second, Who: m.Who, Written: time.Now(),
 	})
 	if err != nil {
 		return "", err
@@ -254,7 +253,7 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 	// No window waits for this turn, so none can end it by going away.
 	stop, end := context.WithCancel(context.Background())
 	live := newRunning(item.ID, conversation, end)
-	live.queued, live.again, live.actsOn = true, w.Again, w.ActsOn
+	live.queued, live.again = true, w.Again
 	live.tell(Event{Kind: Progress, Text: sendingLine})
 	if refusal := h.begin(conversation, live); refusal != "" {
 		end()
@@ -264,7 +263,7 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 	go h.run(stop, live, Message{
 		Conversation: conversation, Text: w.Text, Files: w.Files, Engine: w.Engine, Model: w.Model, Effort: w.Effort,
 		PermissionMode: w.PermissionMode, FileChanges: w.FileChanges, About: w.About, AboutName: w.AboutName, Account: w.Account,
-		Second: w.Second, Who: w.Who, actsOn: w.ActsOn,
+		Second: w.Second, Who: w.Who,
 	}, false)
 	return true, nil
 }

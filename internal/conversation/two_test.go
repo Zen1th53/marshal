@@ -138,6 +138,27 @@ func (s *seat) reply(text string) {
 	s.says <- Event{Kind: Finished}
 }
 
+// swap lets the two change places, as a window does it: it names no account and no mode.
+func swap(t *testing.T, h *Head, id string) {
+	t.Helper()
+	c, err := h.Open(id)
+	must(t, err)
+	now := c.GoesOn
+	must(t, h.SetVoices(id, Voice{Engine: now.Second.Engine, Model: now.Second.Model}, &Voice{Engine: now.Engine, Model: now.Model}))
+}
+
+// alone lets only one of the two go on.
+func alone(t *testing.T, h *Head, id string, keep Seat) {
+	t.Helper()
+	c, err := h.Open(id)
+	must(t, err)
+	lead := Voice{Engine: c.GoesOn.Engine, Model: c.GoesOn.Model}
+	if keep == SeatSecond {
+		lead = Voice{Engine: c.GoesOn.Second.Engine, Model: c.GoesOn.Second.Model}
+	}
+	must(t, h.SetVoices(id, lead, nil))
+}
+
 func only(all []Event, who Seat) string {
 	var kinds []string
 	for _, e := range all {
@@ -255,28 +276,11 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 	lead.reply("1")
 	second.reply("Do it so.")
 	rest(t, events)
-	turn = last(t, h, id)
-
-	// The lead acts on the second's reply, which it is told once.
-	acts, err := h.LetLeadAct(id, turn.ID)
-	must(t, err)
-	if again, err := h.LetLeadAct(id, turn.ID); err != nil || again != acts {
-		t.Fatalf("a second click: %q %v", again, err)
-	}
-	text, _ = d.got(t, "lead a", 4)
-	if contains(t, text, "wants you to act", "Do it so."); strings.Count(text, "Do it so.") != 1 {
-		t.Fatalf("told twice:\n%s", text)
-	}
-	lead.reply("Done.")
-	eventually(t, "it is over", func() bool { return last(t, h, id).State == TurnFinished })
-	if turn2 := last(t, h, id); turn2.ActsOn != turn.ID || turn2.Who != SeatLead || turn2.AboutName != "What B (B1) said" {
-		t.Fatalf("%+v", turn2)
-	}
 
 	// They change places, over a restart too; what waits follows.
 	free(t, h, id) // or the news begin with the turn that ends
 	news := h.Watch(context.Background())
-	must(t, h.Swap(id))
+	swap(t, h, id)
 	if n := <-news; n.Kind != NewsVoices || n.Conversation != id {
 		t.Fatalf("news: %+v", n)
 	}
@@ -302,8 +306,8 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 	if c, _ := h.Open(copied.ID); c.GoesOn.Second == nil || c.Turns[0].SecondReply.EngineSession != "" {
 		t.Fatalf("the copy: %+v", c.GoesOn)
 	}
-	must(t, h.RemoveSecond(copied.ID))
-	must(t, h.Swap(id)) // and back: the mode from before is there again
+	alone(t, h, copied.ID, SeatLead)
+	swap(t, h, id) // and back: the mode from before is there again
 	if c, _ := h.Open(id); c.GoesOn.Engine != "a" || c.GoesOn.PermissionMode != "ask" {
 		t.Fatalf("back: %+v", c.GoesOn)
 	}
@@ -379,7 +383,7 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	_, _ = d.got(t, "lead a", 4)
 	_, err := h.Queue(Message{Conversation: id, Text: "five", Engine: "a", Model: "a1", Who: SeatSecond})
 	must(t, err)
-	must(t, h.GoOnWithOne(id, SeatSecond))
+	alone(t, h, id, SeatSecond)
 	_, _ = d.got(t, "second a", 4)
 	lead.reply("1")
 	second.reply("2")
@@ -397,7 +401,7 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	if turn := last(t, h, id); turn.Second != nil || turn.Who != "" || turn.SecondReply != nil {
 		t.Fatalf("%+v", turn)
 	}
-	if h.Swap(id) != errNoSecond || h.SetSecond(id, Voice{Engine: "a", Model: "a2"}) != errSameModel {
+	if h.SetVoices(id, Voice{Engine: "a", Model: "a2"}, &Voice{Engine: "a", Model: "a2"}) != errSameModel {
 		t.Fatal("what makes no sense was done")
 	}
 	h.Close()
@@ -467,13 +471,13 @@ func TestModeStaysWhenTheSameEngineLeads(t *testing.T) {
 		id = rest(t, events)[0].Conversation
 	}
 	leads(Message{Engine: "a", Model: "a1", PermissionMode: "ask", Second: &Voice{Engine: "a", Model: "a2"}}, "a1", "ask")
-	must(t, h.Swap(id))
+	swap(t, h, id)
 	leads(Message{}, "a2", "ask")
 	leads(Message{PermissionMode: "plan"}, "a2", "plan")
-	must(t, h.Swap(id))
+	swap(t, h, id)
 	leads(Message{}, "a1", "plan") // not in the one it had before
 	leads(Message{PermissionMode: "ask"}, "a1", "ask")
-	must(t, h.GoOnWithOne(id, SeatSecond))
+	alone(t, h, id, SeatSecond)
 	leads(Message{}, "a2", "ask")
 	h.Close()
 }

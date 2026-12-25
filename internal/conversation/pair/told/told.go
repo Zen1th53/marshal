@@ -95,11 +95,6 @@ func Missed(turns []Turn, toLead bool) string {
 	return out
 }
 
-// ActOn is what the lead is told when the user wants it to act on a reply of the second.
-func ActOn(name, reply string) string {
-	return "[The user wants you to act on the reply below, which " + name + " gave as the second model in this conversation. Do what it advises. Where you see that it is wrong, say so and do what is right.]\n\n" + Shorten(reply)
-}
-
 // Beside marks a reply of the second among what was said earlier.
 func Beside(name, reply string) string {
 	return "[" + name + ", the second model in this conversation, which only advises, said:]\n" + reply

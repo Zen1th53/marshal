@@ -25,7 +25,7 @@ func (h *Head) SendAgain(conversation, turn string) error {
 	if err != nil {
 		return err
 	}
-	m := Message{Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Who: t.unanswered(), actsOn: t.ActsOn}
+	m := Message{Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Who: t.unanswered()}
 	if m.Who != SeatSecond { // otherwise the lead stays who it is now
 		m.Engine, m.Account, m.Model, m.Effort, m.PermissionMode, m.FileChanges = t.Engine, t.Account, t.Model, t.Effort, t.PermissionMode, t.FileChanges
 	}

@@ -81,9 +81,6 @@ const Again = told.Again
 // InMessage stands in the place of a reply that the message itself holds.
 const InMessage = told.InMessage
 
-// ActOn asks the lead to act on a reply of the second.
-func ActOn(second Model, reply string) string { return told.ActOn(second.Whole(), reply) }
-
 // Beside marks a reply of the second among what was said earlier.
 func Beside(second Model, reply string) string { return told.Beside(second.Whole(), reply) }
 

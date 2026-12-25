@@ -63,8 +63,6 @@ type running struct {
 	added  chan reply.Addition
 	paired bool // two models are chosen
 
-	actsOn string // as in Turn.ActsOn, from the start
-
 	saved *meanwhile // what has come of the turn; set when it begins
 
 	seat Seat // whose events tell tells; empty with one model
@@ -275,7 +273,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, CutOff: true, EndedByMarshal: true, // what it is if Marshal itself ends before the turn does
-		Again: live.again, Second: m.Second, Who: m.Who, ActsOn: m.actsOn,
+		Again: live.again, Second: m.Second, Who: m.Who,
 		Facts: Facts{Sent: live.sent},
 	}
 	if m.Second != nil && m.Who != SeatLead {

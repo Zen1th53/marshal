@@ -421,7 +421,7 @@ func TestTheSecondKnowsWhoLeadsAfterASwap(t *testing.T) {
 		contains(t, both(Message{Text: "One", Engine: "a", Model: "a1", Second: &Voice{Engine: "a", Model: "a2"}}, 1), "The first one, A (A1), is the Marshal", "memory folder")
 		id := func() string { all, _ := h.Conversations(); return all[0].ID }()
 		contains(t, both(Message{Conversation: id, Text: "Two"}, 2), "is A (A1) now")
-		must(t, h.Swap(id))
+		swap(t, h, id)
 		if restart {
 			h.Close()
 			h = connected(d.Needs)

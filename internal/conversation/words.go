@@ -51,13 +51,11 @@ type Message struct {
 
 	// Second is another model that answers beside the one above, which is the lead then.
 	// Where it is nil, an existing conversation keeps the second it has, and a new one has
-	// none; Head.RemoveSecond takes it away. A message whose lead is the present second
+	// none; Head.SetVoices takes it away. A message whose lead is the present second
 	// makes the two change places.
 	Second *Voice
 	// Who answers this message where two models are chosen: empty for both, or only one.
 	Who Seat
-
-	actsOn string // as in Turn.ActsOn
 
 	// Origin is a conversation that the user had with an engine itself and goes on with
 	// here, in a new conversation. Marshal cannot read what was said there, so the first
@@ -417,9 +415,6 @@ type Turn struct {
 	// Silent are those that failed. A window offers the click only in the last turn, and
 	// only while Conversation.GoesOn has a second.
 	Silent []Silent `json:"silent,omitempty"`
-	// ActsOn is the turn whose SecondReply the lead was to act on, see Head.LetLeadAct.
-	// Text is then empty, and AboutName says what was sent.
-	ActsOn string `json:"actsOn,omitempty"`
 }
 
 // SecondReply is the reply of Turn.Second. The fields are as in Turn.
@@ -472,8 +467,8 @@ type Conversation struct {
 
 // Settings is what a conversation goes on with: what its last turn was sent with,
 // or, in a copy in which nothing was said yet, what the first conversation went on
-// with when it was copied, or what was chosen since with Head.SetSecond, Head.RemoveSecond,
-// Head.Swap or Head.GoOnWithOne. The fields are as in Turn, and empty where nothing is known.
+// with when it was copied, or what was chosen since with Head.SetVoices. The fields are as in
+// Turn, and empty where nothing is known.
 type Settings struct {
 	Engine         string      `json:"engine,omitempty"`
 	Account        string      `json:"account,omitempty"`
