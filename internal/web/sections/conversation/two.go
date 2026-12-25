@@ -120,11 +120,12 @@ func (c *Chat) takeSecond(t *talk, r *turn, event Event) {
 
 // onlyAdvised calls the changes declined that the second tried and that did not come
 // about: it only reads, so its own mode refused them. Mostly the engine tells that as a
-// failure of the step. What it could not read or run stays a failure.
+// failure of the step, with its reason. What was only cut off has none and stays a failure,
+// and so does what it could not read or run.
 func (r *turn) onlyAdvised() {
 	for _, b := range r.blocks {
 		what, _, _ := strings.Cut(b.text, " ")
-		if b.kind == "tool_use" && b.state == "failed" && slices.Contains([]string{"Change", "Delete", "Move"}, what) {
+		if b.kind == "tool_use" && b.state == "failed" && b.output != "" && slices.Contains([]string{"Change", "Delete", "Move"}, what) {
 			b.state = "declined"
 		}
 	}

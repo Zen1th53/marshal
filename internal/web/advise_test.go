@@ -91,17 +91,17 @@ func TestTheSecondCannotChange(t *testing.T) {
 	o.end()
 
 	// The same after a restart.
-	step := func(title string) web.Part {
-		return web.Part{Activity: &web.Activity{ID: title, Title: title, State: web.ActivityFailed}}
+	step := func(title, why string) web.Part {
+		return web.Part{Activity: &web.Activity{ID: title, Title: title, State: web.ActivityFailed, Output: why}}
 	}
-	c := &cutOff{turn: web.Turn{ID: "t1", Text: "Build it", Engine: "claude", State: web.TurnFinished, Who: web.Both, Reply: []web.Part{step("Change a.go")},
-		Second: &web.Turn{Engine: "codex", Model: "gpt", State: web.TurnFinished, Reply: []web.Part{step("Delete a.go"), step("Read a.go")}}}}
+	c := &cutOff{turn: web.Turn{ID: "t1", Text: "Build it", Engine: "claude", State: web.TurnFinished, Who: web.Both, Reply: []web.Part{step("Change a.go", "No.")},
+		Second: &web.Turn{Engine: "codex", Model: "gpt", State: web.TurnFinished, Reply: []web.Part{step("Delete a.go", "No."), step("Read a.go", "No."), step("Change b.go", "")}}}}
 	needs := c.needs()
 	needs.Conversation.Two = (&pairs{}).needs().Conversation.Two
 	_, p = openWith(t, needs)
 	p.tell(map[string]any{"action": "resume", "target": "kept-1"})
 	f = p.shows("thread.turns.0.second.blocks.0.state", "declined")
-	if at(f, "thread.turns.0.second.blocks.1.state") != "failed" || at(f, "thread.turns.0.blocks.0.state") != "failed" {
+	if at(f, "thread.turns.0.second.blocks.1.state") != "failed" || at(f, "thread.turns.0.second.blocks.2.state") != "failed" || at(f, "thread.turns.0.blocks.0.state") != "failed" {
 		t.Errorf("the kept steps are %v and %v", at(f, "thread.turns.0.second.blocks"), at(f, "thread.turns.0.blocks"))
 	}
 	b, _ := drawn(t, p)
