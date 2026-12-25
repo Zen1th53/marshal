@@ -25,7 +25,10 @@ type Needs struct {
 	// Open reads one conversation with its turns, oldest first.
 	Open func(conversation string) ([]Turn, error)
 	// Find lists the conversations a text stands in.
-	Find   func(text string) ([]Found, error)
+	Find func(text string) ([]Found, error)
+	// Search is Find that gives up when ctx ends: the user has written other words, or
+	// has closed the list. Nil: Find is asked, and goes on until it is done.
+	Search func(ctx context.Context, text string) ([]Found, error)
 	Rename func(conversation, title string) error
 	// Delete ends a running reply of the conversation as well.
 	Delete func(conversation string) error

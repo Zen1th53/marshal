@@ -37,6 +37,17 @@ type Reading struct {
 	Heat     string
 	Warnings []Warning // the most urgent first; empty leaves the words to the page
 	Source   string    // where the figures come from, in a few words
+	// Devices are the other disks, the graphics cards and the drives with their heat.
+	Devices []Device
+}
+
+// Device is a disk, a graphics card or a drive. A nil figure is one that it does not tell.
+type Device struct {
+	Name        string   // "RTX 4090", or where a disk is: "/Volumes/Films"
+	Note        string   // what it is used for, such as "The system is on it"; may be empty
+	Busy        *float64 // percent
+	Temperature *float64 // °C
+	Space       *Space   // of a disk, or of the memory of a card
 }
 
 // Warning is a thing to tell the user. It holds nothing back.
@@ -170,6 +181,15 @@ func (p *Page) System() any {
 		warnings = append(warnings, fields{"kind": w.Kind, "reason": w.Reason, "reading": w.Reading, "advice": w.Advice})
 	}
 	out["warnings"] = warnings
+	devices := []fields{}
+	for _, d := range r.Devices {
+		one := fields{"name": d.Name, "note": d.Note, "busyPct": whole(d.Busy), "tempC": whole(d.Temperature)}
+		if d.Space != nil {
+			one["space"] = fields{"used": d.Space.Used, "total": d.Space.Total}
+		}
+		devices = append(devices, one)
+	}
+	out["devices"] = devices
 	if r.Memory != nil {
 		out["memory"] = fields{"used": r.Memory.Used, "total": r.Memory.Total}
 	}

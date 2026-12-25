@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -135,11 +136,15 @@ func TestHeatAndLoad(t *testing.T) {
 
 	needs := newOutside().needs()
 	needs.Computer.Read = func(context.Context) (web.Reading, error) {
-		return web.Reading{Heat: "high", Warnings: []web.ComputerWarning{{Kind: "load", Reason: "Busy"}}}, nil
+		return web.Reading{Heat: "high", Devices: []web.ComputerDevice{{Name: "RTX 4090", Busy: number(40), Temperature: number(62), Space: &web.Space{Used: 3e9, Total: 24e9}}, {Name: "/Volumes/Films"}}, Warnings: []web.ComputerWarning{{Kind: "load", Reason: "Busy"}}}, nil
 	}
 	_, p := openWith(t, needs)
 	if board := p.shows("system.heat", "high"); at(board, "system.warnings.0.reason") != "Busy" {
 		t.Errorf("the computer says %v", board["system"])
+	} else {
+		said, _ := json.Marshal(board)
+		b.run(`health.renderHealth(slot, {view: "host", now: Date.now(), frame: ` + string(said) + `})`)
+		b.says(`slot.textContent`, "RTX 409062 °C · 40% in use · 3 of 24 GB", "/Volumes/FilmsIt does not say more")
 	}
 	if strings.TrimSpace(b.says(`slot.textContent`)) == "" {
 		t.Error("nothing is drawn")

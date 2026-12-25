@@ -120,6 +120,7 @@ type (
 	ComputerNeeds     = computer.Needs
 	Reading           = computer.Reading
 	ComputerWarning   = computer.Warning
+	ComputerDevice    = computer.Device
 	Space             = computer.Space
 	CopiesNeeds       = copies.Needs
 	ProjectCopy       = copies.Copy

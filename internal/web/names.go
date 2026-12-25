@@ -107,6 +107,7 @@ type (
 	ComputerNeeds     = sections.ComputerNeeds
 	Reading           = sections.Reading
 	ComputerWarning   = sections.ComputerWarning
+	ComputerDevice    = sections.ComputerDevice
 	Space             = sections.Space
 	CopiesNeeds       = sections.CopiesNeeds
 	ProjectCopy       = sections.ProjectCopy

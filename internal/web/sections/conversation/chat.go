@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/web/sections/conversation/attached"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation/pair"
 )
 
@@ -44,7 +45,7 @@ type Chat struct {
 	looking  bool   // the engines are asked, or will be again in a moment
 	lookNow  chan struct{}
 	project  Project
-	folder   string // where the attached files wait
+	folder   *attached.Folder // where the attached files wait; nil before the first one
 	attached map[string]File
 	answers  map[string]*settled
 	order    []string
@@ -221,6 +222,11 @@ func (c *Chat) Begin(changed func()) {
 	c.begin(c.open)
 	c.look()
 	c.running.Add(1)
+	go func() {
+		defer c.running.Done()
+		attached.Clear(os.TempDir())
+	}()
+	c.running.Add(1)
 	go c.watchQueue()
 	if c.needs.Follow != nil {
 		c.running.Add(1)
@@ -345,9 +351,9 @@ func (c *Chat) Close() {
 	c.running.Wait()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.folder != "" {
-		_ = os.RemoveAll(c.folder)
-		c.folder = ""
+	if c.folder != nil {
+		c.folder.Remove()
+		c.folder = nil
 	}
 }
 

@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"io"
@@ -28,7 +29,7 @@ type Site struct {
 	Act func(action, card, value, text string) Reply
 	// Talk answers the conversation's own requests: part "conversation" or
 	// "provider", and the request as the page sent it.
-	Talk func(part string, body []byte) any
+	Talk func(ctx context.Context, part string, body []byte) any
 	// Attach keeps a file for the next message.
 	Attach func(kind, name string, body []byte) any
 	// Take adds a saved copy that the page sends as a file.

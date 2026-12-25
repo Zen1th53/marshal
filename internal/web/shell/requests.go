@@ -290,7 +290,7 @@ func (s *Server) serveTalk(w http.ResponseWriter, q *http.Request) {
 	if q.URL.Path != "/api/conversation" {
 		part = "provider"
 	}
-	answer(w, http.StatusOK, s.site.Talk(part, data))
+	answer(w, http.StatusOK, s.site.Talk(q.Context(), part, data))
 }
 
 func (s *Server) serveDo(w http.ResponseWriter, q *http.Request) {

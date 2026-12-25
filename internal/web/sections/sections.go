@@ -290,7 +290,9 @@ func (p *Pages) Decide(card, value, words string) (why string) {
 }
 
 // Talk answers the conversation's own requests.
-func (p *Pages) Talk(part string, body []byte) any { return p.chat.Talk(part, body) }
+func (p *Pages) Talk(ctx context.Context, part string, body []byte) any {
+	return p.chat.Talk(ctx, part, body)
+}
 
 // Attach keeps a file for the next message.
 func (p *Pages) Attach(kind, name string, body []byte) any {

@@ -1,0 +1,5 @@
+{
+  "address": "web/sections/conversation/attached",
+  "does": "The folder of the files that were sent with messages, and the end of those that a killed Marshal has left.",
+  "children": []
+}

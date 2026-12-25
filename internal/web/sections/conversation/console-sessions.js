@@ -21,9 +21,11 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
   dialog.append(header, field, status, list);
   parent.append(dialog);
 
-  let current, here, generation = 0, busy = false, wait;
+  let current, here, generation = 0, busy = false, wait, search = null; // what ends the search that is on its way
   function close() {
     generation++;
+    search?.abort();
+    search = null;
     clearTimeout(wait);
     if (dialog.open) dialog.close();
     list.replaceChildren();
@@ -32,8 +34,10 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
   dialog.addEventListener("click", event => { if (event.target === dialog) close(); });
 
   const listed = () => ({action: "sessions", ...(field.value.trim() ? {text: field.value.trim()} : {})});
-  // Words written while an answer is on its way are looked for after it.
+  // Newer words end the search for the older ones. Anything else that is on its way comes
+  // to its end first.
   function find() {
+    if (search) { search.abort(); search = null; busy = false; }
     if (busy) wait = setTimeout(find, 200);
     else request(listed());
   }
@@ -44,8 +48,11 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
     busy = true;
     status.textContent = body.action === "take-up" ? "The engine is asked for it. This can take a minute." : "Waiting for Marshal…";
     for (const el of list.querySelectorAll("button, input")) el.disabled = true;
-    let answer = await ask(body);
+    const own = body.action === "sessions" && body.text ? new AbortController() : null;
+    search = own;
+    let answer = await ask(body, own?.signal);
     if (generation !== mine) return;
+    search = null;
     if (answer.status === "done" && ["resume", "copy", "take-up"].includes(body.action)) {
       close();
       return;

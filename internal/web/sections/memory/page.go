@@ -15,6 +15,10 @@ import (
 type Needs struct {
 	// Waiting are the proposals that wait for the user.
 	Waiting func() ([]Candidate, error)
+	// Changed gives a sign, until ctx ends, whenever Waiting, or the kept memories that
+	// Search gives, may have another answer: also after a change of another window or of
+	// an engine. Nil: the page asks both every two seconds.
+	Changed func(ctx context.Context) <-chan struct{}
 	// Search finds kept memories; "" gives all, the newest first.
 	Search func(text string) ([]Memory, error)
 	// Propose makes a proposal in the user's name. Kind is one of the kinds below.
@@ -158,6 +162,14 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 // another window or by an engine.
 func (p *Page) look() {
 	defer p.running.Done()
+	if p.needs.Changed != nil {
+		for range p.needs.Changed(p.ctx) {
+			if p.ask(false) {
+				p.changed()
+			}
+		}
+		return
+	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {

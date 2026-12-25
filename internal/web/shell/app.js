@@ -167,9 +167,9 @@
   var consoleDelivery, deliveryLoading;
   function conversationRequestID() { return crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2); }
   function conversationPause() { return new Promise(function (resolve) { setTimeout(resolve, 1000); }); }
-  function conversationPost(body) {
+  function conversationPost(body, signal) {
     return boardFetch("/api/conversation", {
-      method: "POST", cache: "no-store", credentials: "omit", body: JSON.stringify(body),
+      method: "POST", cache: "no-store", credentials: "omit", body: JSON.stringify(body), signal,
       headers: Object.assign({ "Content-Type": "application/json" }, auth())
     }).then(function (r) { return r.json(); });
   }
