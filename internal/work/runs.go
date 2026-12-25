@@ -153,6 +153,7 @@ func (h *Head) live(r *Run) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	r.Waits, r.Heard, r.Silent, r.Talk, r.Paused = j.waits, j.heard, j.silent, j.talk, j.paused
+	r.Asks = j.terms.ask && !j.agreed
 	if j.paused {
 		r.Waits = pausedWords
 	}

@@ -100,6 +100,11 @@ func Card(o Order) string {
 	default:
 		lines = append(lines, "It works on a branch of its own. Yours stays as it is until you accept the work.")
 	}
+	for i, line := range lines { // a window can show them as one
+		if !strings.ContainsRune(".!?…", []rune(line)[len([]rune(line))-1]) {
+			lines[i] += "."
+		}
+	}
 	return strings.Join(lines, "\n")
 }
 

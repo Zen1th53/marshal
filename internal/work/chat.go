@@ -484,7 +484,7 @@ func (h *Head) toolMerge(ctx context.Context, c tools.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d, err := h.accept(ctx, r.ID, true)
+	d, _, err := h.accept(ctx, r.ID, "", true)
 	if err != nil {
 		return "", err
 	}

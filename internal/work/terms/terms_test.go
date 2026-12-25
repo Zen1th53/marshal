@@ -37,3 +37,11 @@ func TestSettle(t *testing.T) {
 		}
 	}
 }
+
+// A window can show the lines of the question as one, so each ends as a sentence does.
+func TestCardIsSentences(t *testing.T) {
+	const want = "Let a worker go on with this: Make a page.\nHow big?\nWhat is wanted now: Blue!\nWho does it: Played · Ask first.\nIt works on a branch of its own. Yours stays as it is until you accept the work."
+	if got := Card(Order{Title: "Make a page", Do: "How big?", Who: "Played · Ask first", Again: true, Note: "Blue!"}); got != want {
+		t.Error(got)
+	}
+}

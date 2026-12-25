@@ -108,6 +108,7 @@ func (h *Head) FromEarlier(savedMode string, unfinishedAuto []string) (mode stri
 // over or offered: that comes at the first start after it has ended. Nothing of the older
 // Marshal is changed. It runs git and may take a moment.
 func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
+	h.OlderOpen(e.Held)
 	work, branches := h.earlierWork(ctx, e.Auto, e.Finished)
 
 	added := false
@@ -196,6 +197,15 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 	}
 	return a
 }
+
+// OlderOpen says whether an older Marshal has this folder open now. As long as it has,
+// Branches leaves out the branches that it made, because their work may be half done, and
+// Bring refuses them. TakeEarlier says it by Earlier.Held; say it here when one is opened
+// later, and when it has ended before anybody asks for Branches again.
+func (h *Head) OlderOpen(open bool) { h.olderOpen.Store(open) }
+
+// leftToOlder reports whether a branch is of an older Marshal that is open now.
+func (h *Head) leftToOlder(branch string) bool { return h.olderOpen.Load() && older.Run(branch) != "" }
 
 // someOf names the first three.
 func someOf(names []string) string {

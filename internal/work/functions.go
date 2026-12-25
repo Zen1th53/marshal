@@ -21,7 +21,7 @@ func (h *Head) Functions(ctx context.Context) []Function {
 		}
 	}
 	why := "No worker has finished yet."
-	open := false
+	open, asks := false, false
 	runs, err := h.Runs()
 	if err != nil {
 		why = err.Error()
@@ -33,10 +33,12 @@ func (h *Head) Functions(ctx context.Context) []Function {
 				deliver.Ready = true
 			}
 		}
-		open = open || r.State == Running
+		open, asks = open || r.State == Running && !r.Asks, asks || r.Asks
 	}
 	if open {
 		why = "The worker is still running."
+	} else if asks {
+		why = "A worker waits for your Yes."
 	}
 	if !review.Ready {
 		review.Why = why

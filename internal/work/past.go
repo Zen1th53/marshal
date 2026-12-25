@@ -1,0 +1,58 @@
+package work
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/Zen1th53/marshal/internal/work/aside"
+	"github.com/Zen1th53/marshal/internal/work/deliver"
+	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/temporary"
+)
+
+func ownFiles(w *deliver.InTheWay) aside.Files {
+	return aside.Files{Git: git.Run, With: func(index string) aside.Git { return git.With(index) }, Temporary: temporary.Make,
+		Folder: w.Folder, Base: w.Tip, Names: w.Files}
+}
+
+func within(files, shown []string) bool {
+	return !slices.ContainsFunc(files, func(name string) bool { return !slices.Contains(shown, name) })
+}
+
+// goPast takes the user's own changes out of the way of a merge and then merges.
+func goPast(ctx context.Context, w *deliver.InTheWay, own OwnWay, merge func() (string, error)) (into, said string, err error) {
+	files, names := ownFiles(w), someOf(w.Files)
+	if !files.Fit(ctx) {
+		return "", "", w
+	}
+	title := "Changes to " + names
+	if own == OwnAside {
+		title = "Changes put aside: " + names
+	}
+	k, err := files.Keep(ctx, title)
+	if err != nil {
+		return "", "", err
+	}
+	if own == OwnCommit {
+		if err := files.Commit(ctx, k, w.Into); err != nil {
+			return "", "", err
+		}
+		said = fmt.Sprintf("Your changes in %s are in a commit on your branch %s now.", names, w.Into)
+		if into, err = merge(); err != nil {
+			return "", "", fmt.Errorf("%s %w", said, err)
+		}
+		return into, said, nil
+	}
+	branch := "put-aside-" + newID()
+	if err := files.Aside(ctx, k, branch); err != nil {
+		return "", "", err
+	}
+	if into, err = merge(); err != nil {
+		if back := files.Back(ctx, k, branch); back != nil {
+			err = fmt.Errorf("%w %w", err, back)
+		}
+		return "", "", err
+	}
+	return into, fmt.Sprintf("Your changes in %s are on the branch %s now. You find it under Tasks on the page and under Functions in the terminal: take it in there and accept it like the work of a worker. Where both changed the same places, a worker can bring them together.", names, branch), nil
+}
