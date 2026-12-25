@@ -36,6 +36,10 @@ func (h *Head) Engines() []Engine {
 		one.Advice = advice(s.Engine, one.Modes)
 		if h.book != nil {
 			one.Models = offered(s.Engine, h.book.Last(usual.String()))
+			if !one.Models.Read {
+				one.Soon = offered(s.Engine, h.book.Soon(usual.String()))
+				one.Soon.Read = false
+			}
 		}
 		all = append(all, one)
 	}
@@ -82,7 +86,8 @@ func leading(all []Engine) int {
 
 // Models lists what an engine offers. The first time it opens the engine, without
 // sending a message, and can install the adapter as Open does; then it answers at
-// once for an hour. Stop ends it.
+// once for an hour. Stop ends it. It is learned beside the sessions: one that is being
+// opened at this moment comes first, and none waits for the list. See also Engine.Soon.
 func (h *Head) Models(ctx context.Context, engine string) (Models, *Failure) {
 	return h.ModelsOf(ctx, engine, "")
 }
@@ -98,13 +103,7 @@ func (h *Head) ModelsOf(ctx context.Context, engine, account string) (Models, *F
 	if err != nil {
 		return Models{}, h.failure(err, key{engine: engine})
 	}
-	h.mu.Lock()
-	if h.book == nil {
-		h.book = &models.Book{Open: h.source}
-	}
-	book := h.book
-	h.mu.Unlock()
-	list, err := book.Read(ctx, who.String())
+	list, err := h.lists().Read(ctx, who.String())
 	if err != nil {
 		return Models{}, h.failure(err, who)
 	}
@@ -129,6 +128,10 @@ func (h *Head) source(ctx context.Context, page string) (models.Source, error) {
 	engine, account, _ := strings.Cut(page, "/")
 	done := h.does(engine)
 	h.says(engine, "Asking "+session.Title(engine)+" for its models…")
+	if err := h.letPass(ctx, engine); err != nil {
+		done()
+		return nil, err
+	}
 	one, err := h.apart(ctx, key{engine, account}, false, nil)
 	if err != nil {
 		done()

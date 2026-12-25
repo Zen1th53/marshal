@@ -75,13 +75,20 @@ func (s *Session) SetMode(ctx context.Context, mode string) (Modes, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.told = s.modes() // the caller learns it from here
+	s.wanted = s.told.Now
 	return s.told, nil
 }
 
 // moved tells a change that the engine made by itself. Session.mu is held, so another
 // goroutine does it; of changes in quick succession the last one is told.
 func (s *Session) moved() {
-	if !s.ready || s.order.ModesChanged == nil || s.modes().same(s.told) {
+	if !s.ready || s.choosing {
+		return
+	}
+	if now := s.optionLocked(Mode).current; now != s.told.Now {
+		s.wanted = now
+	}
+	if s.order.ModesChanged == nil || s.modes().same(s.told) {
 		return
 	}
 	go func() {

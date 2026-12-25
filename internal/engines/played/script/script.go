@@ -12,6 +12,9 @@ import (
 // Script is an engine to play.
 type Script struct {
 	Speed      time.Duration // the pause after each piece of text
+	Starts     time.Duration // how long the engine needs before it says anything
+	Changes    time.Duration // how long it needs to change a setting, such as the model
+	Remembers  bool          // it goes on with an earlier conversation
 	Models     []Model       // the usual one first
 	Modes      []Mode        // the usual one first; can be empty
 	Context    Room
@@ -128,6 +131,14 @@ func (s *Script) about(l *line) (err error) {
 	switch l.key {
 	case "speed":
 		s.Speed, err = span(l, l.value)
+	case "starts in":
+		s.Starts, err = span(l, l.value)
+	case "changes in":
+		s.Changes, err = span(l, l.value)
+	case "remembers":
+		if s.Remembers = true; l.value != "" {
+			return l.wrong("nothing stands behind \"remembers\"")
+		}
 	case "model":
 		m := Model{ID: p[0], Name: p[1], About: p[2]}
 		if m.ID == "" || m.Name == "" || slices.ContainsFunc(s.Models, func(other Model) bool { return other.ID == m.ID }) {
