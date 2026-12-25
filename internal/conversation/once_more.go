@@ -93,7 +93,7 @@ func (h *Head) settled(conversation string, cut Turn) error {
 // changeLast changes the last saved turn of a conversation. The caller holds h.mu,
 // so that two changes do not undo each other.
 func (h *Head) changeLast(conversation string, change func(*Turn) error) error {
-	body, err := h.book.Last(conversation)
+	_, body, err := h.book.Last(conversation)
 	if err != nil {
 		return err
 	}

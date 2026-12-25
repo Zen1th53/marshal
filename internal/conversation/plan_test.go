@@ -96,11 +96,11 @@ func TestEveryWindowHearsThatAnotherModelAnswers(t *testing.T) {
 	s.reply("Yes.")
 	rest(t, events)
 
-	// A window that did not know of the choice in the other one sends to the model from before.
+	// A message can name another model without a choice before it.
 	must(t, h.SetVoices(id, Voice{Engine: "a", Model: "a2"}, nil))
 	voices(id, "a", "a2")
-	events = h.Take(context.Background(), Message{Conversation: id, Text: "two", Engine: "a", Model: "a1"})
-	voices(id, "a", "a1")
+	events = h.Take(context.Background(), Message{Conversation: id, Text: "two", Engine: "a", Model: "a3"})
+	voices(id, "a", "a3")
 
 	// Another engine takes over, and that is told while it still answers.
 	_, s = d.got(t, "lead a", 2)

@@ -10,7 +10,7 @@ const (
 
 // startingLine is told while an engine is opened, which can take seconds.
 func (h *Head) startingLine(engine string) string {
-	title, _ := h.titles(engine, "")
+	title, _ := h.titles(engine, "", "")
 	if title == "" {
 		title = "the engine"
 	}

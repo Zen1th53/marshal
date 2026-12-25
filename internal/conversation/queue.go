@@ -92,6 +92,7 @@ func (h *Head) Queue(m Message) (id string, err error) {
 		}
 	}
 	m.Text, m.Files = ready.Text, convert(ready.Files, fromComposeFile)
+	m = h.heard(m)
 	if id, err = h.wait(m, false, false); err != nil {
 		return "", err
 	}
@@ -268,8 +269,18 @@ func (h *Head) holdAfter(live *running, last Event) {
 	if live.queued && !live.kept {
 		h.line.Back(live.conversation, true)
 	}
-	if last.Kind == Failed && !live.free || last.EndedByMarshal {
+	if last.Kind == Failed && !live.free && !live.holds || last.EndedByMarshal {
 		_ = h.line.Hold(live.conversation, true)
+	}
+}
+
+// holdWaiting is holdAfter at the moment when the windows are about to hear of the failure,
+// which can be long before the turn is over: another model still answers, or the turn is being
+// saved. What the user writes from then on is written with the failure in mind, so it goes out
+// in its turn.
+func (h *Head) holdWaiting(live *running) {
+	if !live.free && h.line.Hold(live.conversation, true) == nil {
+		live.holds = true
 	}
 }
 

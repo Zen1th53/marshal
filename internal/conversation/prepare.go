@@ -2,12 +2,12 @@ package conversation
 
 import "github.com/Zen1th53/marshal/internal/conversation/session"
 
-// Prepare opens the engine that a new conversation begins with, so that its first message
-// need not wait for that. m names what is chosen already; the rest is settled as for a
-// message. It returns without waiting for the engine. Only one session is prepared at a
-// time, and the next new conversation takes it; while one waits, Prepare does nothing. When
-// the opening fails nothing is told: the first message then opens the engine itself and says
-// what is wrong.
+// Prepare opens the engine that a new conversation begins with, and with m.Second that of the
+// second model too, so that its first message need not wait for them. m names what is chosen
+// already; the rest is settled as for a message. It returns without waiting for the engine.
+// Only one conversation is prepared at a time, and the next new one takes it; while one waits,
+// Prepare does nothing. When the opening fails nothing is told: the first message then opens
+// the engine itself and says what is wrong.
 func (h *Head) Prepare(m Message) {
 	m.Conversation = ""
 	h.prepareNew(m, false)
@@ -24,7 +24,10 @@ func (h *Head) Prepare(m Message) {
 //
 // An earlier conversation goes on in the engine's own session of it. Of those that were only
 // looked at, the last one keeps its session, and the one before is closed. Where a turn
-// runs nothing is done. A choice that is kept with SetVoices does this itself. Only the lead is made ready, not a second model.
+// runs nothing is done. A choice that is kept with SetVoices does this itself.
+//
+// Where two models are chosen, the second is made ready beside the lead, in the mode in which
+// it only reads and plans. Where it is taken away, its session is closed.
 //
 // A permission mode that m names is left out: a waiting session has the one that is saved,
 // because the message can come from another window, where nobody chose that mode. The message
@@ -44,9 +47,13 @@ func (h *Head) PrepareFor(m Message) {
 func (h *Head) prepareNew(m Message, follow bool) {
 	m.Before, m.Origin = nil, nil
 	m, noMode, err := h.settle(m, true)
+	if err == nil {
+		m, err = h.seated(m, true)
+	}
 	if noMode != nil || err != nil || m.Engine == "" {
 		return
 	}
+	mode, two := h.secondMode(m)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed || h.prepared != "" && !follow {
@@ -56,6 +63,32 @@ func (h *Head) prepareNew(m Message, follow bool) {
 		h.prepared = newID() // the engine's tools are told it
 	}
 	h.tidying.Go(h.sessions.Prepare(h.prepared, choiceOf(m), m.PermissionMode, session.Resume{}))
+	h.prepareSecond(h.prepared, m, two, mode, session.Resume{})
+}
+
+// secondMode is the mode to open the second model of a message in, and whether it may be
+// opened at all.
+func (h *Head) secondMode(m Message) (mode string, two bool) {
+	if m.Second == nil || !h.Advising(m.Second.Engine).Possible {
+		return "", false
+	}
+	return h.readingMode(m.Second.Engine), true
+}
+
+// prepareSecond makes the second model ready beside the lead, or closes the one that is not
+// wanted any more. It needs mu, and no turn of the conversation may run.
+func (h *Head) prepareSecond(conversation string, m Message, two bool, mode string, from session.Resume) {
+	if two {
+		h.tidying.Go(h.seconds.Prepare(conversation, m.Second.choice(), mode, from))
+	} else {
+		h.discardSecond(conversation)
+	}
+}
+
+func (h *Head) discardSecond(conversation string) {
+	if h.seconds.Has(conversation) {
+		h.tidying.Go(h.seconds.Discard(conversation))
+	}
 }
 
 // prepareOld is PrepareFor for a conversation that is there. It needs choosing.
@@ -65,6 +98,9 @@ func (h *Head) prepareOld(m Message) {
 		return
 	}
 	m, noMode, err := h.settle(m, false)
+	if err == nil {
+		m, err = h.seated(m, false)
+	}
 	if noMode != nil || err != nil || m.Engine == "" {
 		return
 	}
@@ -72,6 +108,11 @@ func (h *Head) prepareOld(m Message) {
 	from := h.resume(c.Turns, originOf(m, c.Turns), m)
 	if from.Copy { // each look would leave one more copy in the engine
 		return
+	}
+	mode, two := h.secondMode(m)
+	second := session.Resume{}
+	if two {
+		second = h.resumeSecond(c.Turns, *m.Second)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -81,10 +122,12 @@ func (h *Head) prepareOld(m Message) {
 	if !h.sessions.Has(m.Conversation) {
 		if h.looked != "" && h.looked != m.Conversation {
 			h.tidying.Go(h.sessions.Discard(h.looked))
+			h.discardSecond(h.looked)
 		}
 		h.looked = m.Conversation
 	}
 	h.tidying.Go(h.sessions.Prepare(m.Conversation, choiceOf(m), m.PermissionMode, from))
+	h.prepareSecond(m.Conversation, m, two, mode, second)
 }
 
 // Unprepare closes the session that waits for the next new conversation, and reports whether
@@ -98,6 +141,7 @@ func (h *Head) Unprepare() bool {
 	}
 	h.sessions.Unprepare(id)
 	h.sessions.Drop(id)
+	h.closeSecond(id)
 	return true
 }
 
@@ -110,6 +154,7 @@ func (h *Head) renew() {
 	}
 	if looked != "" {
 		h.tidying.Go(h.sessions.Discard(looked))
+		h.discardSecond(looked)
 	}
 	h.mu.Unlock()
 	if looked != "" {
@@ -127,4 +172,15 @@ func (h *Head) adopt() (id string) {
 
 func choiceOf(m Message) session.Choice {
 	return session.Choice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort}
+}
+
+func (v Voice) choice() session.Choice {
+	return session.Choice{Engine: v.Engine, Account: v.Account, Model: v.Model, Effort: v.Effort}
+}
+
+// readingMode is the mode in which an engine only reads and plans, or "" while its modes are
+// not known.
+func (h *Head) readingMode(engine string) string {
+	mode, _ := least(h.needs.Engine.Reads(engine).Modes)
+	return mode
 }

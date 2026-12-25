@@ -23,7 +23,7 @@ func (h *Head) CutOffs() ([]CutOff, error) {
 	}
 	var cuts []CutOff
 	for _, one := range all {
-		body, err := h.book.Last(one.ID)
+		_, body, err := h.book.Last(one.ID)
 		var t Turn
 		if err != nil || json.Unmarshal(body, &t) != nil || !t.CutOff && !t.secondCutOff() {
 			continue
