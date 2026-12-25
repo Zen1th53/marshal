@@ -31,11 +31,11 @@ type playedSession struct {
 
 func (p *played) engine() Engine {
 	return Engine{
-		Open: func(_ context.Context, folder string, c EngineChoice) (Session, error) {
+		OpenFor: func(_ context.Context, o Opening) (Session, error) {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			p.folders = append(p.folders, folder)
-			return &playedSession{folder, make(chan struct{}), make(chan string, 1)}, nil
+			p.folders = append(p.folders, o.Folder)
+			return &playedSession{o.Folder, make(chan struct{}), make(chan string, 1)}, nil
 		},
 		Send: func(ctx context.Context, s Session, m Message) <-chan Event {
 			out := make(chan Event)
@@ -120,7 +120,10 @@ func newBench(t *testing.T) *bench {
 	b.play = &played{write: func(folder string) { put(t, folder, "hello.txt", "hello\n") }}
 	os.Mkdir(b.repo, 0o700)
 	b.Connect(Needs{Engine: b.play.engine(), Store: memory(), Folder: b.repo, WorkersFolder: filepath.Join(base, "workers"),
-		Start: func() EngineChoice { return EngineChoice{Engine: "played", Model: "usual", Effort: "high"} }})
+		Start: func() EngineChoice { return EngineChoice{Engine: "played", Model: "usual", Effort: "high"} },
+		Conversation: func(string) (Conversation, bool) {
+			return Conversation{Engine: EngineChoice{Engine: "played", Model: "usual", Effort: "high"}, Mode: byItself, Free: true}, true
+		}})
 	t.Cleanup(b.Close)
 	if f := b.Functions(context.Background()); f[1].Ready || f[1].Why == "" || !f[0].Ready {
 		t.Errorf("without a repository: %+v", f)
@@ -273,10 +276,10 @@ func TestDeclineKeepsTheBranch(t *testing.T) {
 }
 
 func TestAutoIsLocked(t *testing.T) {
-	h := New()
-	mode, notes := h.FromEarlier("auto", []string{"old/work"})
-	if h.Auto() != "locked: soon" || mode != "manual" || len(notes) != 2 || !strings.Contains(notes[1], "old/work") {
-		t.Errorf("%q %q %q", h.Auto(), mode, notes)
+	b := newBench(t)
+	notes := b.TakeEarlier(context.Background(), Earlier{Mode: "auto", Auto: []EarlierRun{{ID: "old", Branches: []string{"old/work"}}}}).Notes
+	if len(notes) != 2 || !strings.Contains(notes[0], "Auto is locked and comes soon, so this project is now in Manual.") || !strings.HasPrefix(notes[1], "An Auto run of the older Marshal is not finished.") {
+		t.Errorf("%q", notes)
 	}
 }
 

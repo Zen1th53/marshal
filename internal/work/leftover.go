@@ -51,7 +51,7 @@ func (h *Head) earlierFolders(ctx context.Context) Leftover {
 // are not in it, nor are branches that the user brought in. The work folders of an
 // older Marshal are one entry, which cannot be removed.
 func (h *Head) Leftovers(ctx context.Context) ([]Leftover, error) {
-	olds, err := h.olds()
+	olds, err := h.everyRun()
 	if err != nil {
 		return nil, err
 	}
@@ -84,26 +84,6 @@ func (h *Head) Leftovers(ctx context.Context) ([]Leftover, error) {
 		return nil, errors.New("The search was stopped.")
 	}
 	slices.SortStableFunc(all, func(a, b Leftover) int { return cmp.Compare(b.Size, a.Size) })
-	return all, nil
-}
-
-// olds are all runs as they are kept. Those that still run count only by their
-// names.
-func (h *Head) olds() ([]kept, error) {
-	if _, err := h.Runs(); err != nil { // it also ends the runs that were cut off
-		return nil, err
-	}
-	records, err := h.needs.Store.List(runKind)
-	if err != nil {
-		return nil, errors.New("The list of runs could not be read.")
-	}
-	var all []kept
-	for _, r := range records {
-		var k kept
-		if readRecord(r, &k) == nil {
-			all = append(all, k)
-		}
-	}
 	return all, nil
 }
 
@@ -141,7 +121,7 @@ type Removed struct {
 // are in no commit stays. The list of runs keeps every run.
 func (h *Head) RemoveLeftovers(ctx context.Context, ids []string, branches, lose bool) (Removed, error) {
 	var done Removed
-	olds, err := h.olds()
+	olds, err := h.everyRun()
 	if err != nil {
 		return done, err
 	}

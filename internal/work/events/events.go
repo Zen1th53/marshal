@@ -13,7 +13,6 @@ type Entry struct {
 	Run   string `json:",omitempty"`
 	Title string `json:",omitempty"`
 	Text  string // "started", or how it ended
-	Chat  bool   `json:",omitempty"`
 }
 
 // most is how many entries are kept.

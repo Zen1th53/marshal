@@ -2,15 +2,12 @@ package auto
 
 import "strings"
 
-// Answer is what Auto always says.
-const Answer = "locked: soon"
-
 // Settle takes how an older Marshal left the project: the mode it saved, whether it
 // still has the folder open, and for each of its Auto runs that did not end the
-// branches with its work. It returns the mode the project has now, which is always
-// Manual, and one sentence for each thing the user should know. It is not known here
-// when an older Marshal that is not open will go on with a run, so none is called closed.
-func Settle(savedMode string, held bool, runs [][]string) (mode string, notes []string) {
+// branches with its work. The project is in Manual now, whatever was saved.
+// It returns one sentence for each thing the user should know. It is not known here when
+// an older Marshal that is not open will go on with a run, so none is called closed.
+func Settle(savedMode string, held bool, runs [][]string) (notes []string) {
 	if savedMode == "auto" {
 		note := "Auto is locked and comes soon, so this project is now in Manual."
 		if held {
@@ -31,5 +28,5 @@ func Settle(savedMode string, held bool, runs [][]string) (mode string, notes []
 		}
 		notes = append(notes, note)
 	}
-	return "manual", notes
+	return notes
 }

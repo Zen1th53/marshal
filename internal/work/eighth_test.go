@@ -330,8 +330,8 @@ func TestChatLooksThingsUp(t *testing.T) {
 	has(tool("work_status", map[string]any{"only": "advice"}), "no advice on the time")
 
 	put(t, b.repo, "a.txt", "mine\n")
-	own := id(tool("work_review", map[string]any{"own": true}))
-	until(t, "the review", func() bool { all, _ := b.ReviewsOfChanges(); return len(all) == 1 && all[0].ID == own })
+	tool("work_review", map[string]any{"own": true})
+	until(t, "the review", func() bool { all, _ := b.ReviewsOfChanges(); return len(all) == 1 && len(b.Jobs()) == 0 })
 	b.Close()
 	h = New()
 	h.Connect(b.needs)

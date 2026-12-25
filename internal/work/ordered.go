@@ -28,9 +28,8 @@ type Conversation struct {
 // Terms are what an order from a conversation is held to. They are filled in here; an
 // order of a window leaves them empty.
 type Terms struct {
-	Conversation string // where it was ordered
-	Exact        bool   // the engine, model and effort are settled: what is empty stays so
-	Mode         Mode   // the permission mode to begin in; empty: that of the settings
+	Exact bool // the engine, model and effort are settled: what is empty stays so
+	Mode  Mode // the permission mode to begin in; empty: that of the settings
 
 	who string // who does it, for the screen
 	ask bool   // the user is asked before it starts
@@ -42,10 +41,7 @@ type conversationKey struct{}
 // comes from. With exact the order itself is complete.
 func (h *Head) termsOf(ctx context.Context, role Role, ordered EngineChoice, exact bool) (EngineChoice, Terms, error) {
 	id, _ := ctx.Value(conversationKey{}).(string)
-	t := Terms{Conversation: id}
-	if id == "" || h.needs.Conversation == nil {
-		return ordered, t, nil
-	}
+	var t Terms
 	now, known := h.needs.Conversation(id)
 	known = known && now.Engine.Engine != ""
 	var err error
@@ -163,7 +159,7 @@ func (h *Head) StepTitle(conversation, tool string, arguments []byte) string {
 	roles := map[string]Role{"work_build": Worker, "work_again": Worker, "work_plan": Planner, "work_design": Designer, "work_check_plan": Reviewer, "work_review": Reviewer}
 	role, starts := roles[tool]
 	var c tools.Call
-	if !starts || conversation == "" || h.needs.Conversation == nil || json.Unmarshal(arguments, &c) != nil || c == nil {
+	if !starts || json.Unmarshal(arguments, &c) != nil || c == nil {
 		return title
 	}
 	now, known := h.needs.Conversation(conversation)

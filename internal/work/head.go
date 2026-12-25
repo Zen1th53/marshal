@@ -11,7 +11,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/Zen1th53/marshal/internal/work/auto"
 	"github.com/Zen1th53/marshal/internal/work/awake"
 	"github.com/Zen1th53/marshal/internal/work/check"
 	"github.com/Zen1th53/marshal/internal/work/git"
@@ -127,6 +126,3 @@ func (h *Head) Close() {
 		h.release = nil
 	}
 }
-
-// Auto is the answer to everybody who asks for Auto: "locked: soon".
-func (h *Head) Auto() string { return auto.Answer }
