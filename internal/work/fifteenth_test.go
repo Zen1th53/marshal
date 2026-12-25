@@ -31,7 +31,7 @@ func TestFindingsAreMarked(t *testing.T) {
 		return rest, found, clean, last
 	}
 	changes := func() <-chan Event {
-		return b.ReviewChanges(ctx, Source{Kind: "folder", Title: "Mine"}, "", EngineChoice{Engine: "script"})
+		return b.ReviewChanges(ctx, Source{Kind: "folder", Title: "Mine"}, "", EngineChoice{Engine: "script"}, Mode{})
 	}
 	rest, found, clean, last := look("I looked.\nFinding: high | FOLDER/stray.txt:1 | `hi` is short\nFinding: low | | No test", changes)
 	if last.Review == nil || len(found) != 2 || fmt.Sprint(found) != fmt.Sprint(last.Review.Findings) || found[0] != (Finding{"stray.txt:1", "hi is short", "high"}) || rest != "I looked.\n" || clean {
@@ -43,7 +43,7 @@ func TestFindingsAreMarked(t *testing.T) {
 	if _, err := b.AddTask(Task{Title: "Alpha", Do: "It"}); err != nil {
 		t.Fatal(err)
 	}
-	rest, found, _, last = look("Finding: low | Alpha | too short", func() <-chan Event { return b.ReviewPlan(ctx, EngineChoice{Engine: "script"}) })
+	rest, found, _, last = look("Finding: low | Alpha | too short", func() <-chan Event { return b.ReviewPlan(ctx, EngineChoice{Engine: "script"}, Mode{}) })
 	if rest != "" || len(found) != 1 || last.Review == nil || found[0] != last.Review.Findings[0] {
 		t.Errorf("%q %+v %+v", rest, found, last)
 	}

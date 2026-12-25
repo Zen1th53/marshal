@@ -1,6 +1,7 @@
 package work
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -150,7 +151,7 @@ func (h *Head) live(r *Run) {
 	if j == nil || r.State != Running {
 		return
 	}
-	r.Mode = h.modeOf(j)
+	r.Mode = cmp.Or(h.modeOf(j), r.Mode)
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	r.Waits, r.Silent, r.Talk, r.Paused = j.waits, j.silent, j.talk, j.paused
@@ -307,6 +308,7 @@ func (h *Head) settle(k kept) (_ kept, settled bool) {
 		if err := h.workers.Settle(context.Background(), k.folder(), k.Task.Title); err != nil {
 			k.Why += " " + err.Error()
 		}
+		_ = h.unsign(context.Background(), k) // when it fails, Accept tries it again and says so
 		h.measure(context.Background(), &k)
 		k.Dropped = h.missing(context.Background(), k)
 	}

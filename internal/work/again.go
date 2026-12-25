@@ -45,10 +45,12 @@ func (h *Head) newRework(ctx context.Context, o ReworkOrder, chat bool) (*job, e
 		o.Account = k.Account
 	}
 	if !o.Terms.Exact && o.Engine.Engine == k.Choice.Engine {
-		o.Terms.Exact, o.Terms.Mode = k.Terms.Exact, k.Terms.Mode // it was ordered in a conversation, and stays as it was there
+		o.Terms.Exact, o.Terms.Mode = k.Terms.Exact, cmp.Or(k.Mode, k.Terms.Mode) // it stays as it was
 	}
+	o.Terms = o.Terms.in(o.Mode)
 	if k.Branch == "" && k.From != "" {
 		// It was to go on with earlier work and never began, so that is still to do.
+		o.Mode = o.Terms.Mode // not that of the run before
 		o.Run, o.Note = k.From, cmp.Or(strings.TrimSpace(o.Note), k.Note)
 		o.Findings, o.Solve = o.Findings || k.AskFindings, o.Solve || k.AskSolve
 		return h.newRework(ctx, o, chat)

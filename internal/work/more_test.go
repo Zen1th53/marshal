@@ -90,7 +90,7 @@ func TestGoalAndReplan(t *testing.T) {
 	b.SaveNotes("No new modules", "")
 	b.read(b.Design(ctx, PlanOrder{Text: "Make it"}))
 	b.read(b.Plan(ctx, PlanOrder{Text: "Make it"}))
-	b.read(b.ReviewPlan(ctx, EngineChoice{}))
+	b.read(b.ReviewPlan(ctx, EngineChoice{}, Mode{}))
 	g, err := b.Goal()
 	if err != nil || g.Design != "Use one file." || len(g.Orders) != 1 || g.Review == nil || g.Review.Findings[0].Place != "Beta" {
 		t.Fatalf("%+v %v", g, err)
@@ -156,7 +156,7 @@ func TestChanges(t *testing.T) {
 	if got := names(sources[2]); got != "a.txt+1-0" {
 		t.Errorf("commit: %s", got)
 	}
-	if last := b.read(b.ReviewChanges(ctx, sources[0], "", EngineChoice{})); last.Kind != Finished {
+	if last := b.read(b.ReviewChanges(ctx, sources[0], "", EngineChoice{}, Mode{})); last.Kind != Finished {
 		t.Fatalf("%+v", last)
 	}
 	if all, err := b.ReviewsOfChanges(); err != nil || len(all) != 1 || all[0].Review.Findings[0].Wrong != "short" || seen != "new\n" {

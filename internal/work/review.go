@@ -65,7 +65,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 	if err != nil {
 		return nil, err
 	}
-	return h.begin(ctx, about{what: "review", run: k.ID, title: k.Task.Title, chat: chat, terms: o.Terms}, func(ctx context.Context, j *job) Event {
+	return h.begin(ctx, about{what: "review", run: k.ID, title: k.Task.Title, chat: chat, terms: o.Terms.in(o.Mode)}, func(ctx context.Context, j *job) Event {
 		lock, err := h.hold()
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}

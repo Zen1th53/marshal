@@ -535,7 +535,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 	j.session = s
 	j.mu.Unlock()
 	if mode, key := h.modeOf(j), h.keyOf(j, s); (mode != (Mode{}) || key != "") && j.what == "build" {
-		_ = h.change(j.run, func(k *kept) { k.Mode, k.Key = mode, key }) // for another Marshal, and for after a crash
+		_ = h.change(j.run, func(k *kept) { k.Mode, k.Key = cmp.Or(mode, k.Mode), key }) // for another Marshal, and for after a crash
 	}
 	h.awake.Works(j.id, true)
 	if j.what == "build" { // else the last step still speaks of the folder while it writes

@@ -1,6 +1,7 @@
 package work
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/messages"
 	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/rework"
 	"github.com/Zen1th53/marshal/internal/work/workers"
@@ -46,10 +48,12 @@ func TitleOf(t Task) string {
 func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rework.Told, solve, chat bool) (*job, error) {
 	task := o.Task
 	task.Title, task.Do = TitleOf(task), strings.TrimSpace(task.Do)
+	task.Title = cmp.Or(messages.Clean(task.Title), task.Title) // it names the branch and commits
 	if task.Title == "" {
 		return nil, errors.New("This task has no text yet.")
 	}
 	o.Task = task
+	o.Terms = o.Terms.in(o.Mode)
 	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, account: o.account, terms: o.Terms}, func(ctx context.Context, j *job) Event {
 		return h.build(ctx, j, o, from, told, solve)
 	})
@@ -68,6 +72,13 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return fail(err)
 	}
 	j.does(choice)
+	mode := o.Terms.Mode
+	if mode.ID == "" && h.needs.StartMode != nil {
+		mode = h.needs.StartMode(choice.Engine) // that of now, also when it has to wait
+	}
+	j.mu.Lock()
+	j.terms.Mode = mode
+	j.mu.Unlock()
 	if task.ID != "" {
 		_ = h.claim(task.ID, false) // whoever has claimed it, now a worker has it
 	}
@@ -76,7 +87,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return fail(err)
 	}
 	k := kept{
-		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Account: o.account, State: Running,
+		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
 		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
 		Language: h.languageOf(task),
@@ -123,6 +134,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	start := mine
 	k.Base = mine
 	if from != nil && !told.Merged {
+		_ = h.unsignEnded(whole, *from) // when it fails now, the end of this worker tries it again
 		if start, err = deliver.Tip(whole, git.Run, k.Top, from.Branch); err != nil {
 			return h.endRun(k, fail(err))
 		}
@@ -185,7 +197,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		caches.Drop(folder.Work)
 	}
 	j.mu.Lock()
-	k.Mode, k.Key, k.CutAt = j.mode, j.key, j.cutAt
+	k.Mode, k.Key, k.CutAt = cmp.Or(j.mode, k.Mode), j.key, j.cutAt
 	j.mu.Unlock()
 	k.Report = shortened(plain.Text(report, h.named(folder.Path, k.Sub)))
 	if last.Facts.Engine != "" {
@@ -206,6 +218,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	if err != nil {
 		last = fail(err)
 	}
+	_ = h.unsign(whole, k) // when it fails, Accept tries it again and says so
 	h.measure(whole, &k)
 	if told.Met && k.Commit != "" && deliver.Has(whole, git.Run, k.Top, mine, k.Commit) {
 		k.Base = mine // what came in from the user is not this worker's change
@@ -314,7 +327,7 @@ func (h *Head) named(top, sub string) []plain.Folder {
 
 // brief is what a worker is told.
 func brief(t Task, spoken language.Language) string {
-	text := `You do one task in a project. The folder you are in is a copy of the project made only for you, on its own Git branch. Work only in this folder and stay on this branch. You may commit; what you leave uncommitted is committed for you when you end. Do not push and do not merge.
+	text := `You do one task in a project. The folder you are in is a copy of the project made only for you, on its own Git branch. Work only in this folder and stay on this branch. You may commit; what you leave uncommitted is committed for you when you end. A commit message says only what was changed: no line about who or which tool made it, so no Co-Authored-By, no "Generated with" and no link to a session. Do not push and do not merge.
 ` + spoken.Ask() + `
 End with a few plain sentences for the user: what you did, and what you did not do or could not check. Name files relative to the project's folder, and use no Markdown.
 

@@ -95,7 +95,7 @@ func (h *Head) newDesign(ctx context.Context, o PlanOrder, chat bool) (*job, err
 	if strings.TrimSpace(o.Text) == "" && len(o.Files) == 0 {
 		return nil, errors.New("There is no order to design yet.")
 	}
-	return h.begin(ctx, about{what: "design", title: oneLine(o.Text, 80), chat: chat, terms: o.Terms}, func(ctx context.Context, j *job) Event {
+	return h.begin(ctx, about{what: "design", title: oneLine(o.Text, 80), chat: chat, terms: o.Terms.in(o.Mode)}, func(ctx context.Context, j *job) Event {
 		choice, err := h.chosenFor(j, Designer, o.Engine)
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
@@ -119,9 +119,9 @@ func (h *Head) newDesign(ctx context.Context, o PlanOrder, chat bool) (*job, err
 }
 
 // ReviewPlan lets a fresh session look at the open tasks and the design before
-// anything is built. What it finds is in Goal.Review.
-func (h *Head) ReviewPlan(ctx context.Context, engine EngineChoice) <-chan Event {
-	j, err := h.newPlanReview(ctx, engine, Terms{}, false)
+// anything is built. What it finds is in Goal.Review. mode is as PlanOrder.Mode.
+func (h *Head) ReviewPlan(ctx context.Context, engine EngineChoice, mode Mode) <-chan Event {
+	j, err := h.newPlanReview(ctx, engine, Terms{Mode: mode}, false)
 	if err != nil {
 		return refuse(err.Error())
 	}
