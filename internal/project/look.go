@@ -25,15 +25,36 @@ type EngineConversation struct {
 // engine ("claude", "codex", "agy") and the engine's own id of the session.
 func (p *Project) LookForConversations(known func(engine, session string) bool) ([]EngineConversation, []string) {
 	found, notes := state.Earlier(p.Folder).Look(func(engine, session string) bool {
-		// One that is there but damaged was written by OwnSession too.
-		_, ours, err := p.sessions.Get(engine, session)
-		return ours || err != nil || known != nil && known(engine, session)
+		return p.owns(engine, session) || known != nil && known(engine, session)
 	})
 	var all []EngineConversation
 	for _, c := range found {
 		all = append(all, EngineConversation{ID: c.ID, Title: c.Title, Engine: c.Engine, Time: c.Time})
 	}
 	return all, notes
+}
+
+// SessionsHere is for the conversations that an engine itself tells of. here says of
+// one, by the engine and its own id of the session as in LookForConversations, that it
+// is not to be offered as one that only the engine can read: Marshal opened it itself,
+// or an earlier one did, or its text can be read here. ok is false when that cannot be
+// known, because it is not known which folders Marshal may read; then offer none.
+//
+// It looks through the engines' histories as LookForConversations does, so only after a
+// click of the user, and it can take a while. here itself is quick.
+func (p *Project) SessionsHere() (here func(engine, session string) bool, ok bool) {
+	there, ok := state.Earlier(p.Folder).Sessions()
+	if !ok {
+		return nil, false
+	}
+	return func(engine, session string) bool { return there(engine, session) || p.owns(engine, session) }, true
+}
+
+// owns reports whether OwnSession was told of a session. One that is there but damaged
+// was written by it too.
+func (p *Project) owns(engine, session string) bool {
+	_, ours, err := p.sessions.Get(engine, session)
+	return ours || err != nil
 }
 
 // OwnSession remembers that Marshal itself opened this session of an engine, for

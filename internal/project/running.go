@@ -7,6 +7,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/project/logs"
 	"github.com/Zen1th53/marshal/internal/project/running"
+	"github.com/Zen1th53/marshal/internal/project/state"
 )
 
 // Running is a Marshal that runs on this computer now, for this user.
@@ -28,9 +29,11 @@ type Presence struct{ entry *running.Entry }
 
 // Enter lists this program as a Marshal that has the project open. Call it once
 // for a Marshal with windows; a helper that only reads the project does not. When the
-// Marshal before was killed here, the journal says so from now on.
+// Marshal before was killed here, the journal says so from now on. What a killed one left
+// among the system's temporary files is removed.
 func (p *Project) Enter() (*Presence, error) {
 	_, _ = running.List(p.running, p.cutOff) // before this one writes a line of its own
+	state.ClearEarlier()
 	e, err := running.Enter(p.running, running.Marshal{Project: p.ID, Folder: p.Folder, Started: time.Now().UTC()})
 	if err != nil {
 		return nil, err

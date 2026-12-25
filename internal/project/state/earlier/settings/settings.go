@@ -26,23 +26,31 @@ type User struct {
 // Start is what the Marshal's conversation of one project was started with.
 type Start struct{ Engine, Model, Effort string }
 
-// ReadUser reads the user's choices. Without a file there are none.
-func ReadUser() (User, error) {
+// preferences is the file with the user's choices.
+type preferences struct {
+	Values  map[string]string `json:"values"`
+	Changes []change          `json:"changes"`
+}
+
+// readPreferences reads it. Without a file nothing was chosen.
+func readPreferences() (kept preferences, err error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
-		return User{}, nil // then there was no place for them either
+		return kept, nil // then there was no place for them either
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "marshal", "preferences.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return User{}, nil
-	}
-	var kept struct {
-		Values  map[string]string `json:"values"`
-		Changes []change          `json:"changes"`
+		return kept, nil
 	}
 	if err == nil {
 		err = json.Unmarshal(data, &kept)
 	}
+	return kept, err
+}
+
+// ReadUser reads the user's choices, without the one of ReadHeat.
+func ReadUser() (User, error) {
+	kept, err := readPreferences()
 	if err != nil {
 		return User{}, err
 	}
@@ -58,12 +66,6 @@ func ReadUser() (User, error) {
 		other = append(other, "the look for high contrast")
 	case "no-color", "monochrome":
 		other = append(other, "the look without colours")
-	}
-	for key, usual := range map[string]string{"thermal-enabled": "on", "thermal-trigger": "90", "thermal-release": "85", "thermal-window": "30"} {
-		if v := kept.Values[key]; v != "" && v != usual {
-			other = append(other, "when a hot computer gets a rest")
-			break
-		}
 	}
 	return User{
 		CrashReports: one("crash-reports", "ask", "always", "never"),

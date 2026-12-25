@@ -42,7 +42,7 @@ func readOnce(path string, do func(*sql.DB) error) error {
 		}
 		return err
 	}
-	dir, err := os.MkdirTemp("", "marshal-earlier-*") // mode 0700
+	dir, err := os.MkdirTemp("", "marshal-earlier-*") // mode 0700; see Clear
 	if err != nil {
 		return err
 	}

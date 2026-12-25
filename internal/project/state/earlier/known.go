@@ -113,3 +113,9 @@ type Chosen = settings.User
 
 // ReadUser reads what the user had chosen for every project.
 func ReadUser() (Chosen, error) { return settings.ReadUser() }
+
+// Heat is what the user had chosen about a hot computer.
+type Heat = settings.Heat
+
+// ReadHeat reads what the user had chosen about a hot computer.
+func ReadHeat() (Heat, error) { return settings.ReadHeat() }
