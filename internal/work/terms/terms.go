@@ -29,7 +29,11 @@ func Settle(ordered Choice, from From) Choice {
 	base, usual := from.Conversation, worker("")
 	switch {
 	case usual.Engine != "" && (ordered.Engine == "" || ordered.Engine == usual.Engine):
-		base = usual
+		// An engine without a model says nothing of the model, and of the conversation's own
+		// engine that is the one it goes on with.
+		if usual.Model != "" || usual.Engine != base.Engine {
+			base = usual
+		}
 	case ordered.Engine != "" && ordered.Engine != base.Engine:
 		base = worker(ordered.Engine)
 		if base.Model == "" && from.Start.Engine == ordered.Engine {

@@ -160,7 +160,12 @@ func TestWorkerRunsAsTheConversation(t *testing.T) {
 // and is named.
 func TestSettingForWorkersCounts(t *testing.T) {
 	w := newTalks(t)
-	w.needs.Worker = func(string) EngineChoice { return EngineChoice{"claude", "sonnet", "high"} }
+	w.needs.Worker = func(engine string) EngineChoice {
+		if engine == "codex" {
+			return EngineChoice{Engine: engine}
+		}
+		return EngineChoice{"claude", "sonnet", "high"}
+	}
 	w.needs.Titles = func(_, model string) (string, string) {
 		return "", map[string]string{"sonnet": "Sonnet 5.6"}[model]
 	}
@@ -170,7 +175,13 @@ func TestSettingForWorkersCounts(t *testing.T) {
 	if !strings.Contains(said, who) || !strings.Contains(j.Question.Text, who) {
 		t.Errorf("%s\n%s", said, j.Question.Text)
 	}
-	if title := w.StepTitle("one", "work_build", []byte(`{"order":"Make made.txt"}`)); title != "Start a worker (Claude Code · sonnet · high effort · Manual): Make made.txt" {
+	if title := w.StepTitle("one", "work_build", []byte(`{"order":"Make made.txt"}`)); title != "Start a worker ("+who+"): Make made.txt" {
+		t.Error(title)
+	}
+	if title := w.StepTitle("one", "work_build", []byte(`{"order":"Make made.txt","engine":"codex"}`)); title != "Start a worker (Codex · its usual model · Usual): Make made.txt" {
+		t.Error(title)
+	}
+	if title := w.StepTitle("one", "work_build", nil); title != "Start a worker" {
 		t.Error(title)
 	}
 	w.Answer(j.ID, j.Question.ID, "yes")

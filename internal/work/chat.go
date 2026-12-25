@@ -40,6 +40,9 @@ func (h *Head) Tools(program string) (ToolStart, error) { return h.ToolsFor(prog
 // Needs.Conversation tells at each order, unless the order or the setting for workers
 // names others. The user is asked before a worker starts, unless the mode is Free.
 func (h *Head) ToolsFor(program, conversation string) (ToolStart, error) {
+	if conversation != "" {
+		h.learn()
+	}
 	h.chat.Lock()
 	defer h.chat.Unlock()
 	d, open := h.doors[conversation]
@@ -117,9 +120,7 @@ func (h *Head) tools() []tools.Tool {
 	if h.needs.Engines == nil {
 		return h.toolsWith(nil)
 	}
-	all := h.needs.Engines()
-	h.engineNames.Store(&all)
-	return h.toolsWith(all)
+	return h.toolsWith(h.needs.Engines())
 }
 
 func (h *Head) toolsWith(engines []Named) []tools.Tool {
@@ -235,7 +236,7 @@ func begun(ctx context.Context, j *job, err error, sentence string) (string, err
 	case <-time.After(2 * time.Second):
 	case <-ctx.Done():
 	}
-	if j.isAsking() {
+	if j.notAgreed() {
 		sentence = "Nothing has started yet: the user is asked first, with a card that has Yes and No. With the Yes it starts by itself, so do not order it again, do not do it yourself, and do not wait for it. Tell the user that the card waits."
 	}
 	if j.terms.who != "" {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"time"
 
@@ -68,11 +69,7 @@ func (h *Head) termsOf(ctx context.Context, role Role, ordered EngineChoice, exa
 	if t.Mode == (Mode{}) && h.needs.StartMode != nil {
 		t.Mode = h.needs.StartMode(ordered.Engine)
 	}
-	engine, model := h.namesOf(ordered, now)
-	if h.needs.Titles != nil && model == ordered.Model {
-		_, title := h.needs.Titles(ordered.Engine, ordered.Model)
-		model = cmp.Or(title, model)
-	}
+	engine, model := h.namesOf(ordered, now, h.learn(ordered))
 	t.who = terms.Who(engine, model, ordered.Effort, cmp.Or(t.Mode.Name, t.Mode.ID))
 	t.ask = role == Worker && !(known && now.Free && now.Mode != (Mode{}))
 	return ordered, t, nil
@@ -86,14 +83,61 @@ func (h *Head) settledBy(role Role, ordered EngineChoice, now Conversation, star
 	return EngineChoice(terms.Settle(terms.Choice(ordered), from))
 }
 
-// namesOf are the names of an engine and its model as far as they are at hand.
-func (h *Head) namesOf(c EngineChoice, now Conversation) (engine, model string) {
-	engine, model = c.Engine, c.Model
-	if all := h.engineNames.Load(); all != nil {
-		if at := slices.IndexFunc(*all, func(n Named) bool { return n.ID == c.Engine }); at >= 0 {
-			engine = (*all)[at].Name
+// learned is what StepTitle has to know of the engines before it is asked.
+type learned struct {
+	engines map[string]string    // their names
+	models  map[[2]string]string // the names of the models, by engine and model
+	modes   map[string]Mode      // the mode of the settings for each
+	start   EngineChoice
+}
+
+// learn asks for what StepTitle needs: of every engine, of what the settings have for
+// workers and for a new conversation, and of what is ordered now. No engine may be locked.
+func (h *Head) learn(ordered ...EngineChoice) learned {
+	l := learned{engines: map[string]string{}, models: map[[2]string]string{}, modes: map[string]Mode{}}
+	if old := h.learned.Load(); old != nil {
+		maps.Copy(l.models, old.models) // also those of earlier orders
+	}
+	all := slices.Clone(ordered)
+	if h.needs.Start != nil {
+		l.start = h.needs.Start()
+		all = append(all, l.start)
+	}
+	if h.needs.Worker != nil {
+		all = append(all, h.needs.Worker(""))
+	}
+	if h.needs.Engines != nil {
+		for _, e := range h.needs.Engines() {
+			l.engines[e.ID] = e.Name
+			all = append(all, EngineChoice{Engine: e.ID})
+			if h.needs.Worker != nil {
+				all = append(all, h.needs.Worker(e.ID))
+			}
 		}
 	}
+	for _, c := range all {
+		if c.Engine == "" {
+			continue
+		}
+		if _, asked := l.modes[c.Engine]; !asked && h.needs.StartMode != nil {
+			l.modes[c.Engine] = h.needs.StartMode(c.Engine)
+		}
+		if h.needs.Titles != nil {
+			engine, model := h.needs.Titles(c.Engine, c.Model)
+			l.engines[c.Engine] = cmp.Or(l.engines[c.Engine], engine)
+			if model != "" {
+				l.models[[2]string{c.Engine, c.Model}] = model
+			}
+		}
+	}
+	h.learned.Store(&l)
+	return l
+}
+
+// namesOf are the names of an engine and its model as far as they are known.
+func (h *Head) namesOf(c EngineChoice, now Conversation, l learned) (engine, model string) {
+	engine = cmp.Or(l.engines[c.Engine], c.Engine)
+	model = cmp.Or(l.models[[2]string{c.Engine, c.Model}], c.Model)
 	if c.Engine == now.Engine.Engine {
 		engine = cmp.Or(now.EngineName, engine)
 		if c.Model == now.Engine.Model {
@@ -107,7 +151,8 @@ func (h *Head) namesOf(c EngineChoice, now Conversation) (engine, model string) 
 // the engine, the model and the permission mode. arguments are the call's, as JSON; they
 // can be nil or not whole yet. It never waits and calls no engine, so it can be asked
 // while the session of the conversation is locked; of the needs it uses only Conversation,
-// Worker and the store.
+// Worker and the store, and beside them what was learned when the tools were given out and
+// at the last order.
 func (h *Head) StepTitle(conversation, tool string, arguments []byte) string {
 	title := h.ToolTitle(tool)
 	roles := map[string]Role{"work_build": Worker, "work_again": Worker, "work_plan": Planner, "work_design": Designer, "work_check_plan": Reviewer, "work_review": Reviewer}
@@ -119,6 +164,10 @@ func (h *Head) StepTitle(conversation, tool string, arguments []byte) string {
 	now, known := h.needs.Conversation(conversation)
 	if !known || now.Engine.Engine == "" {
 		return title
+	}
+	var l learned
+	if last := h.learned.Load(); last != nil {
+		l = *last
 	}
 	what, ordered := c.Text("order"), choiceOf(c)
 	if id := c.Text("task"); id != "" {
@@ -138,19 +187,16 @@ func (h *Head) StepTitle(conversation, tool string, arguments []byte) string {
 		}
 	}
 	if !c.Yes("same") {
-		ordered = h.settledBy(role, ordered, now, EngineChoice{})
+		ordered = h.settledBy(role, ordered, now, l.start)
 	} else if ordered.Engine == "" {
 		return title // the only one that fits; who that is, the answer says
 	}
-	if ordered.Engine != now.Engine.Engine && ordered.Model == "" {
-		return title // what a new conversation begins with may have one, and that cannot be asked here
+	mode := l.modes[ordered.Engine]
+	if ordered.Engine == now.Engine.Engine && now.Mode != (Mode{}) {
+		mode = now.Mode
 	}
-	mode := ""
-	if ordered.Engine == now.Engine.Engine {
-		mode = cmp.Or(now.Mode.Name, now.Mode.ID)
-	}
-	engine, model := h.namesOf(ordered, now)
-	title += " (" + terms.Who(engine, model, ordered.Effort, mode) + ")"
+	engine, model := h.namesOf(ordered, now, l)
+	title += " (" + terms.Who(engine, model, ordered.Effort, cmp.Or(mode.Name, mode.ID)) + ")"
 	if what != "" {
 		title += ": " + oneLine(what, 72)
 	}
@@ -195,7 +241,7 @@ func (h *Head) askFirst(ctx context.Context, j *job, o BuildOrder, again bool, n
 	case <-ctx.Done():
 	}
 	j.mu.Lock()
-	j.start, j.waits = nil, ""
+	j.start, j.waits, j.agreed = nil, "", said == sayYes
 	if ctx.Err() == nil { // else as with every question that a stop leaves behind
 		j.asked = nil
 	}
@@ -221,9 +267,10 @@ func (j *job) clicked(question, choice string) (mine bool) {
 	return true
 }
 
-// isAsking reports whether the user has not answered yet whether it may start.
-func (j *job) isAsking() bool {
+// notAgreed reports whether it needs a Yes that the user has not given yet, also before
+// the question is there.
+func (j *job) notAgreed() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.start != nil
+	return j.terms.ask && !j.agreed
 }

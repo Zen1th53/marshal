@@ -41,9 +41,7 @@ type Head struct {
 	chat  sync.Mutex      // guards the doors
 	doors map[string]door // where the tools of each conversation reach this Marshal
 
-	// engineNames are the engines as Needs.Engines named them last. A title is made while an
-	// engine may be locked, so nobody is asked for them then.
-	engineNames atomic.Pointer[[]Named]
+	learned atomic.Pointer[learned] // what the title of a step needs; see StepTitle
 
 	runTests func(ctx context.Context, folder, command string, out io.Writer) int
 

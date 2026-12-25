@@ -38,6 +38,7 @@ type job struct {
 
 	waits   string        // why it has not started yet
 	asked   []Question    // what the engine waits for
+	agreed  bool          // the user has said Yes to its start
 	start   chan<- string // takes the answer whether it may start; nil when nobody is asked that
 	heard   time.Time     // the last sign of life
 	silent  bool
