@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/memory/remember"
 )
 
 // soon is the longest that anything of this branch may hold something back.
@@ -129,7 +131,14 @@ func TestAProposalIsHeardAtOnce(t *testing.T) {
 func TestWhatAnEngineIsToldIsReadyAtOnce(t *testing.T) {
 	h := connected()
 	for i := range 300 {
-		kept(t, h, fmt.Sprint("Rule ", i), strings.Repeat("Prices are kept in cents. ", 40))
+		m := remember.Memory{ID: fmt.Sprint("m", i), Title: fmt.Sprint("Rule ", i), Body: strings.Repeat("Prices are kept in cents. ", 40), Kind: "fact", Kept: true}
+		data, err := json.Marshal(m)
+		if err == nil { // straight into the store: Propose compares each with all others
+			err = h.needs.Store.Put(Record{Kind: "memory", Key: m.ID, Bytes: data})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	needs := h.needs
 	needs.Conversations = func(most int) ([]Talk, error) {
