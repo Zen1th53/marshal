@@ -29,6 +29,33 @@ setup="github.com/Zen1th53/marshal/internal/install/setup"
 date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)
 flags="-s -w -X $setup.version=$version -X $setup.commit=$(git rev-parse HEAD) -X $setup.date=$date"
 
+# The licences of everything that is built into the program for one system.
+licences() {
+    cat NOTICES.md
+    printf '\n\n==== Go and its standard library\n\n'
+    cat "$(go env GOROOT)/LICENSE"
+    CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/marshal |
+        sort -u | sed '/^$/d' >"$work/modules"
+    [ -s "$work/modules" ] || return 1
+    while read -r module number folder; do
+        found=""
+        for file in "$folder"/*; do
+            case $(basename "$file" | tr '[:upper:]' '[:lower:]') in
+                *.go) ;;
+                licen[sc]e* | *-licen[sc]e* | copying* | notice* | patents*)
+                    printf '\n\n==== %s %s: %s\n\n' "$module" "$number" "$(basename "$file")"
+                    cat "$file"
+                    found=yes
+                    ;;
+            esac
+        done
+        [ -n "$found" ] || {
+            echo "release.sh: $module has no licence file" >&2
+            return 1
+        }
+    done <"$work/modules"
+}
+
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -36,8 +63,9 @@ for os in darwin linux; do
     for arch in amd64 arm64; do
         CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "$flags" -o "$work/marshal" ./cmd/marshal
         cp LICENSE "$work/LICENSE"
+        licences "$os" "$arch" >"$work/THIRD_PARTY_LICENSES.txt"
         # Without the variable macOS packs files of its own beside them.
-        COPYFILE_DISABLE=1 tar -czf "$out/marshal_${version}_${os}_${arch}.tar.gz" -C "$work" marshal LICENSE
+        COPYFILE_DISABLE=1 tar -czf "$out/marshal_${version}_${os}_${arch}.tar.gz" -C "$work" marshal LICENSE THIRD_PARTY_LICENSES.txt
     done
 done
 cd "$out"

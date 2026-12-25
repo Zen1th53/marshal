@@ -36,6 +36,8 @@ Build what a release consists of, for macOS and Linux on both processors, with
 
     ./release.sh 1.2.0
 
+The whole way of a release, and its rehearsal, are in [RELEASE.md](RELEASE.md).
+
 For users: [installing by hand and on Windows](docs/install.md), and
 [what each setting does](docs/settings.md).
 
