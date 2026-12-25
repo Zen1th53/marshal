@@ -15,6 +15,7 @@
 //
 // The menu gets the "Notify me" switch.
 import "./console-ask.js";
+import "./console-reading.js"; // for the plan in a question, which console-ask.js shows
 
 export function mountConsoleAttention(slot, board) {
   const doc = slot.ownerDocument;
@@ -642,5 +643,5 @@ function read(f) {
     if (d.words && c.no) actions.push({choice: c, label: onlyWords ? label : plan ? "Change it" : label + ", and say why", key: onlyWords ? key : undefined, name, why: label, plan});
   }
   const key = JSON.stringify([f.folder, d.revision]);
-  return {key, identity: key, title, asked: title === question.text ? null : asked, noticeTitle: d.title, lines, actions};
+  return {key, identity: key, title, asked: title === question.text && !asked.plan ? null : asked, noticeTitle: d.title, lines, actions};
 }

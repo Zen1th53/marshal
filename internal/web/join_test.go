@@ -114,8 +114,9 @@ func TestMoreOfTheWork(t *testing.T) {
 			}
 			return web.LeftoversRemoved{Folders: len(ids)}, nil
 		},
-		Branches: func(context.Context) ([]web.WorkBranch, error) { return []web.WorkBranch{{Name: "mine"}}, nil },
-		Bring:    func(_ context.Context, branch string) error { return say("bring " + branch) },
+		Branches:     func(context.Context) ([]web.WorkBranch, error) { return []web.WorkBranch{{Name: "mine"}}, nil },
+		BranchesHeld: func(context.Context) (string, error) { return "One waits.", nil },
+		Bring:        func(_ context.Context, branch string) error { return say("bring " + branch) },
 		OwnIn: func(_ context.Context, conversation string) ([]web.OwnChanges, error) {
 			return []web.OwnChanges{{ID: "since", Name: "Since the last message of " + conversation}}, nil
 		},
@@ -151,7 +152,7 @@ func TestMoreOfTheWork(t *testing.T) {
 	if got := p.json("GET", "/api/places/work?what=steps&run=r2", nil); at(got, "steps.0.text") != "I look." || at(got, "steps.1.state") != "done" || at(got, "steps.1.title") != "Read a.go" {
 		t.Errorf("the steps: %v", got)
 	}
-	if at(p.json("GET", "/api/places/work?what=leftovers", nil), "leftovers.0.id") != "r9" || at(p.json("GET", "/api/places/work?what=branches", nil), "branches.0.name") != "mine" {
+	if at(p.json("GET", "/api/places/work?what=leftovers", nil), "leftovers.0.id") != "r9" || at(p.json("GET", "/api/places/work?what=branches", nil), "branches.0.name") != "mine" || at(p.json("GET", "/api/places/work?what=branches", nil), "held") != "One waits." {
 		t.Error("the old work or the branches are not there")
 	}
 	// What was changed since the last message belongs to the open conversation.

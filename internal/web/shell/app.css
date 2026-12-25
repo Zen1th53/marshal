@@ -201,15 +201,26 @@ main { max-width: none; padding-inline: var(--space-6); }
 body.is-expired #console-shell .console-column { padding-top:66px; }
 @media (max-width:719px) { #console-lost { right:8px; } #console-shell[data-section]:not([data-section="chat"]) #console-lost { top:auto; bottom:53px; } #console-shell #console-lost > button { min-height:44px; } }
 /* The first screen: the question, the box and three ways to begin, in the middle. */
-#console-shell[data-start] #console-chat { flex:0 0 auto; margin-top:auto; overflow:visible; }
+/* When much waits here, that scrolls: the box is always in sight. */
+#console-shell[data-start] #console-chat { flex:0 1 auto; margin-top:auto; }
 #console-shell[data-start] .console-status-row { margin-top:auto; }
 #console-shell[data-start] #console-lead { padding-bottom:0; }
 /* A line of its own under the headline does not touch it. */
 #console-shell[data-start] #console-lead:has(~ .return-note:not([hidden]), ~ #console-told > *) { padding-bottom:14px; }
-#console-shell[data-start] .console-column { display:block; padding-top:0; padding-bottom:10px; }
+#console-shell[data-start] .console-column { display:flex; flex-direction:column; flex:0 1 auto; min-height:0; padding-top:0; padding-bottom:10px; }
 #console-shell[data-start] #console-composer { margin-bottom:7vh; }
 #console-shell[data-start] #console-thread .ct-list { padding-block:0; }
 #console-shell[data-start] #console-composer .cc-row ~ .cc-feedback:empty { min-height:7px; }
+/* Notices and what waits can fill the page. Then nothing hangs below the box, where the
+   status line would be. */
+#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) .console-column { padding-top:14px; }
+#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-composer { margin-bottom:8px; }
+#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { position:static; padding:0 0 8px; }
+@media (max-height:600px) { #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { display:none; } }
+@media (max-width:640px) {
+  #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts button { flex:none; }
+}
 /* The steps that Marshal offers next stand under the box, quiet as the ways to begin. */
 #console-starts { position:absolute; inset:100% 20px auto; display:flex; flex-wrap:wrap; gap:8px; }
 /* Beside a card the box stands at the foot of the page: its room is above it. */
@@ -274,12 +285,14 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
   border-radius: var(--radius);
   font-size: 14px;
 }
-/* Beside a conversation the notices scroll inside a bounded part of the height, and
-   the buttons of a long one stand at its beginning. */
-#console-told { flex: none; min-width: 0; }
+/* The notices scroll inside a bounded part of the height, less of it beside a
+   conversation, and the buttons of a long one stand at its beginning. */
+#console-told { flex: 0 1 auto; min-width: 0; max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* In a low window they give way first, down to one of them. */
+#console-told:has(> :not([hidden])) { min-height: 56px; }
 #console-told > .return-note:not([hidden]) { align-items: flex-start; }
 #console-told .told-words { padding-block: 7px; }
-.console-column:has(.ct-list > li) > #console-told { max-height: 20dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.console-column:has(.ct-list > li) > #console-told { max-height: 20dvh; }
 .console-column:has(.ct-list > li):has(.cw-box, .ca-card) > #console-told { max-height: 9dvh; }
 .told-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .told-words ul { margin: 4px 0 0; padding-inline-start: 18px; color: var(--muted); }

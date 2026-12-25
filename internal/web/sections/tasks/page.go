@@ -354,7 +354,7 @@ func (p *Page) Frame() any {
 		row := map[string]any{"id": r.ID, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
-			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refusal(r), "inWay": len(p.stands(r)) > 0,
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID], "inWay": len(p.stands(r)) > 0, "myFiles": append([]string{}, p.stands(r)...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
 		if l := r.Limit; l != nil {
@@ -766,15 +766,6 @@ func (p *Page) stands(r Run) []string {
 		return r.InTheWay
 	}
 	return p.inWay[r.ID]
-}
-
-// refusal is why a run could not be taken in, also when that was in another window or
-// before a start. It needs mu.
-func (p *Page) refusal(r Run) string {
-	if said := p.refused[r.ID]; said != "" || len(r.InTheWay) == 0 || r.State == RunAccepted || r.State == RunDeclined || r.State == RunRunning {
-		return said
-	}
-	return "You have changes that are in no commit in " + strings.Join(r.InTheWay, ", ") + ". No worker can settle that."
 }
 
 // settle takes what the user has in no commit out of the way of a run, then accepts it.

@@ -98,7 +98,11 @@ func (p *Page) more(what, run string) any {
 	case what == "branches" && n.Branches != nil:
 		var all []Branch
 		all, err = n.Branches(p.ctx)
-		out["branches"] = append([]Branch{}, all...)
+		held := ""
+		if err == nil && n.BranchesHeld != nil {
+			held, err = n.BranchesHeld(p.ctx)
+		}
+		out["branches"], out["held"] = append([]Branch{}, all...), held
 	default:
 		err = errors.New("This is not offered here.")
 	}

@@ -45,12 +45,32 @@ func (b *browser) whole(p *page) (feed func()) {
 		return map[string]any{"code": code, "text": text}
 	})
 	b.js.Set("html", string(html))
+	b.js.Set("late", b.late)
 	b.run(`
 	  write(html);
-	  globalThis.bring = async name => module(name);
+	  // In a browser a script that was put into the page runs later: at any time, or
+	  // after the ones before it when it is not async. A module can come at any time.
+	  const due = [];
+	  globalThis.arrive = () => {
+	    const first = due.findIndex(one => one.ordered), can = due.filter((one, i) => !one.ordered || i === first);
+	    const one = late === "newest" ? can.at(-1) : can[0];
+	    if (!one) return "";
+	    due.splice(due.indexOf(one), 1);
+	    one.go();
+	    return one.name;
+	  };
+	  globalThis.bring = late ? name => new Promise((done, failed) => due.push({name, go() { try { done(module(name)); } catch (error) { failed(error); } }})) : async name => module(name);
 	  const append = document.head.appendChild;
 	  document.head.appendChild = node => {
 	    append.call(document.head, node);
+	    if (late && node.localName === "script") {
+	      due.push({name: node.src, ordered: node.async === false, go() {
+	        if (globalThis.lost === node.src) { globalThis.lost = ""; node.onerror?.(); return; }
+	        plain(node.src);
+	        node.onload?.();
+	      }});
+	      return node;
+	    }
 	    if (node.localName === "script") plain(node.src);
 	    Promise.resolve().then(() => node.onload?.());
 	    return node;
@@ -63,6 +83,7 @@ func (b *browser) whole(p *page) (feed func()) {
 	  let deliver = null;
 	  const waiting = [];
 	  globalThis.ringRest = () => { const go = deliver; deliver = null; go({value: "event: rest\ndata: {}\n\n"}); };
+	  globalThis.cut = () => { const go = deliver; deliver = null; go({done: true}); };
 	  globalThis.feed = () => { const block = "event: board\ndata: " + ask("GET", "/api/board", "").text + "\n\n"; if (deliver) { const go = deliver; deliver = null; go({value: block}); } else waiting.push({value: block}); };
 	  globalThis.fetch = async (path, {method = "GET", body = ""} = {}) => {
 	    if (path === "/api/events") return {ok: true, status: 200, headers: {get: () => ""}, body: {getReader: () => ({cancel() {}, read: () => waiting.length ? Promise.resolve(waiting.shift()) : new Promise(done => { deliver = done; })})}};

@@ -127,6 +127,9 @@ type Needs struct {
 	// runs, as finished work.
 	Branches func(ctx context.Context) ([]Branch, error)
 	Bring    func(ctx context.Context, branch string) error
+	// BranchesHeld says in a sentence or two which work Branches leaves out now, and why: an
+	// older Marshal is open in this folder and can go on with it. Nil or empty: there is none.
+	BranchesHeld func(ctx context.Context) (string, error)
 
 	// StopJob and AnswerJob take the Job of an Event.
 	StopJob   func(job string)
@@ -415,9 +418,9 @@ type Run struct {
 	// or put it aside yet. It can stay unset: then the page works it out from the runs and
 	// from a Why that begins with "Marshal was closed".
 	CutOff bool `json:"-"`
-	// InTheWay are the files of the user, in no commit, that stood in the way when it was
-	// accepted last, until that is settled. It is what an Accept says with an InTheWay, and
-	// is still known in another window and after a start.
+	// InTheWay are the files of the user, in no commit, for which an Accept would be refused
+	// now, or was refused last, until that is settled. The page says it before the press, in
+	// every window and after a start. Settle has to take exactly these.
 	InTheWay []string `json:"inTheWay"`
 
 	Paused    bool `json:"paused"`    // the user holds it; Waits can say so too

@@ -1,4 +1,5 @@
 import "./console-ask.js";
+import "./console-reading.js"; // for the plan in a question, which console-ask.js shows
 
 function element(tag, text, attrs = {}, svg = false) {
   const node = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);

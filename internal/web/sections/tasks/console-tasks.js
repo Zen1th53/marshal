@@ -77,6 +77,9 @@ function part(title, ...inside) {
 // The commit that takes the work of a worker in names a branch that nobody else knows.
 const takenIn = name => String(name || "").replace(/^Merge marshal\/\S+?: /, "Taken in: ");
 
+// A branch by its name. One that an older Marshal made has a number there that says nothing.
+const branchName = one => /^marshal\/RUN-/.test(one.name) ? one.title ? "" : one.name.split("/").at(-1) : one.name;
+
 export function mountConsoleView(slot, board) {
   const reviews = board.id === "reviews";
   const root = make("section", "cv pl-root ct-panel");
@@ -195,7 +198,7 @@ export function mountConsoleView(slot, board) {
       lane("own", "Changed outside a task", can("own") ? (state.own || []).map(o => ({kind: "own", id: "own:" + o.id, own: o})) : []),
       lane("project", "The project", [can("check") && {kind: "check", id: "check", check: state.check, command: state.command, on: live.some(j => j.kind === "check" && j.task === "+branch")},
         (state.advice?.engine || state.advice?.minutes > 0) && {kind: "advice", id: "advice", advice: state.advice},
-        can("bring") && {kind: "branches", id: "branches", list: lists.branches}, can("leftovers") && {kind: "leftovers", id: "leftovers", list: lists.leftovers, picked: [...picked]}]),
+        can("bring") && {kind: "branches", id: "branches", list: lists.branches, held: lists.held}, can("leftovers") && {kind: "leftovers", id: "leftovers", list: lists.leftovers, picked: [...picked]}]),
       lane("runs", "Built before", rest.filter(r => !waitsFor(r)).map(run)),
       lane("can", "What Marshal can do here", (state.functions || []).map(f => ({kind: "function", id: "function:" + f.id, one: f})))].filter(l => l.items.length);
   }
@@ -242,11 +245,11 @@ export function mountConsoleView(slot, board) {
         acts: [{text: on ? "Running…" : check ? "Run them again" : "Run them", off: on, run: b => send(b, "check")}],
         more: (check || command) && [(check?.command || command) && part("The command", make("p", "", check?.command || command)), check?.output && part("What they printed", make("pre", "ct-out", check.output))].filter(Boolean)};
     },
-    branches({list: all}) {
-      return {mark: "none", name: "Branches that no worker here made", result: all ? String(all.length) : "", why: all && !all.length ? "There is none with work of its own." : "One that you take in is looked at, reviewed and accepted like the work of a worker.", acts: [{text: all ? "Look again" : "Look for them", quiet: true, run: b => lookUp(b, "branches")}],
+    branches({list: all, held}) {
+      return {mark: "none", name: "Branches that no worker here made", result: all ? String(all.length) : "", why: held || (all && !all.length ? "There is none that can be taken in now." : "One that you take in is looked at, reviewed and accepted like the work of a worker."), acts: [{text: all ? "Look again" : "Look for them", quiet: true, run: b => lookUp(b, "branches")}],
         more: all?.length && all.map(one => {
           const row = make("div", "ct-acts");
-          row.append(make("p", "", words(one.title || one.name, one.name, plural(one.ahead, "commit"), ago(one.at, at))), press("Take it in", b => send(b, "bring", {id: one.name}).then(d => { if (d) { lists.branches = all.filter(x => x !== one); paint(); } }), "cv-act", {"aria-label": "Take in " + one.name}));
+          row.append(make("p", "", words(one.title || branchName(one), one.title && branchName(one), plural(one.ahead, "commit"), ago(one.at, at))), press("Take it in", b => send(b, "bring", {id: one.name}).then(d => { if (d) { lists.branches = all.filter(x => x !== one); paint(); } }), "cv-act", {"aria-label": "Take in " + (branchName(one) || one.title)}));
           return row;
         })};
     },
@@ -323,7 +326,7 @@ export function mountConsoleView(slot, board) {
       // The user's own files are in the way: either press settles that and accepts.
       const settles = () => { if (run.inWay && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, run: b => deliver(b, "settle", run, {on: aside})}); };
       if (run.state === "finished" && !past) {
-        if (can("accept") && !run.empty) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: !repairs, off: busy, run: b => deliver(b, "accept", run)});
+        if (can("accept") && !run.empty) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: !repairs && !run.inWay, off: busy, run: b => deliver(b, "accept", run)});
         settles();
         if (goes) acts.push({text: "Send it back" + other, off: busy, run: () => write({id: "run:" + run.id, action: "goon", fields: () => ({...chosen(), id: run.id, findings: !!run.findings}), hint: run.findings ? "What the reviewer found goes with it. You can add words." : "What should be different?", empty: !!run.findings, go: "Send it back"})});
         if (can("decline")) acts.push({text: "Decline", off: busy, run: b => deliver(b, "decline", run)});
@@ -333,7 +336,7 @@ export function mountConsoleView(slot, board) {
       }
       if (["stopped", "failed", "declined"].includes(run.state) && !past && can("build")) acts.push({text: "Build it anew" + afresh, quiet: run.state !== "declined", off: busy || !works("build"), run: b => send(b, "again", {id: run.id, ...chosen()})});
       // The worker's own session knows everything that was said and done in it.
-      if (run.reopens && can("reopen") && run.state !== "running" && (!run.next || run.held || run.cut) && !past) acts.push({text: "Say something to this worker", quiet: true, off: busy, run: () => write({id: "run:" + run.id, action: "reopen", fields: () => ({id: run.id}), hint: "It remembers its work. What should it know or do?", go: "Send"})});
+      if (run.reopens && can("reopen") && run.state !== "running" && (!run.next || run.held || run.cut) && !past) acts.push({text: "Say something to this worker", quiet: true, off: busy, run: () => write({id: "run:" + run.id, action: "reopen", fields: () => ({id: run.id}), hint: "What should it know or do? It remembers its work if the engine still has the session.", go: "Send"})});
       if ((run.held || run.cut) && can("decline")) acts.push({text: "Decline", quiet: true, off: busy, run: b => deliver(b, "decline", run)});
       if (["finished", "stopped", "failed"].includes(run.state) && !past && can("review")) acts.push({text: reviewing ? "Reviewing…" : run.reviewed ? "Review again" : "Review", quiet: run.state !== "finished", off: reviewing || !works("review"), run: b => send(b, "review", {id: run.id, ...chosen()})});
       if (["finished", "stopped", "failed"].includes(run.state) && !run.empty && !past && can("check")) {
@@ -341,7 +344,9 @@ export function mountConsoleView(slot, board) {
         acts.push({text: on ? "Running the tests…" : "Run the tests", quiet: true, off: on, run: b => send(b, "check", {id: run.id})});
       }
       const next = run.next && (state.runs || []).find(r => r.id === run.next);
-      const why = past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? "It could not be taken in: " + run.refused + (repairs || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.") : words(clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
+      // Said before the press on Accept, and after a start: what is there now would refuse it.
+      const blocked = run.myFiles?.length > 0 && !past && can("accept") && ["finished", "stopped", "failed"].includes(run.state) && "It cannot be taken in as it is: you have changes of your own in " + run.myFiles.join(", ") + " that are in no commit. " + (can("settle") ? "Choose what becomes of them, then it is accepted." : "Commit them or put them aside, then accept this work.");
+      const why = past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? "It could not be taken in: " + run.refused + (repairs || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.") : words(blocked, clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
       const web = run.button?.title && /^https?:\/\//.test(run.button.address || "") && run.button;
       const took = run.ended && Date.parse(run.ended) > Date.parse(run.started) ? span((Date.parse(run.ended) - Date.parse(run.started)) / 1000) : "";
       return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why, acts, link: web, engine: run.engine,
@@ -373,7 +378,7 @@ export function mountConsoleView(slot, board) {
       if (b) b.disabled = false;
       if (gone) return;
       if (d?.status !== "done") return board.feedback("bad", d?.text || "Marshal is not answering.");
-      lists = {...lists, [what]: d[what]};
+      lists = {...lists, [what]: d[what], ...(what === "branches" && {held: d.held})};
       open = what;
       paint();
     });
