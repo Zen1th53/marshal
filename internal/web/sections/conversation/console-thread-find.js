@@ -126,10 +126,9 @@ export function mountThreadFind({element, viewport, node, label, turn, jump}) {
   });
 
   function update(snapshot, entries) {
-    turns = snapshot.available ? snapshot.turns || [] : [];
+    turns = snapshot.turns;
     bar.hidden = !wanted || !turns.length;
-    const partial = snapshot.truncated || snapshot.resync || snapshot.earlier;
-    label(copy.button, "Copy conversation" + (partial ? " (" + turns.length + " loaded)" : ""));
+    label(copy.button, "Copy conversation" + (snapshot.earlier ? " (" + turns.length + " loaded)" : ""));
     rows = [];
     prompts = [];
     for (const {view, kind} of entries.values()) {

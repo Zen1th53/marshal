@@ -1,12 +1,9 @@
 // Create one view per session. Mount element in a height-constrained slot
 // before calling update(snapshot). On session change call dispose() and
 // discard the view; it releases the resize listener or observer.
-// The wire adapter supplies ordered, bounded, display-safe vm.Thread snapshots
-// after validation and secret masking, never provider records or deltas:
-//   {available, resync, truncated, turns: [{id, state, prompt, cut, advice, after,
-//     blocks: [{id, kind: "text" | "tool_use" | "tool_group" | "note", state, text}]}]}
-// Keys are opaque strings (encode uint64 block IDs losslessly). On a gap
-// supply the projected prefix with resync until an authoritative rebuild.
+// The shell gives the server's bounded, masked turns, never provider records:
+//   {turns: [{id, state, prompt, cut, advice,
+//     blocks: [{id, kind: "text" | "tool_use" | "note" | "thought" | "added", state, text}]}]}
 // {earlier: n} says that the first n turns are history that was asked for: a
 // row of theirs that comes in is not news, so it is neither read out nor faded.
 // Journal times survive reload. For turns without them call sent(text) as
@@ -112,21 +109,17 @@ function createConsoleThread() {
   // Two models can answer one message.
   const two = globalThis.consolePair?.thread(node, label, () => createConsoleThread.two);
 
-  function outcome(state, kind, gap) {
+  function outcome(state, kind) {
     if (state === "stopped") return "Stopped";
     if (state === "interrupted") return "Interrupted";
     if (state === "complete") return "Complete";
     if (kind !== "text" && state === "failed") return "Failed";
     // The user said No to it, so nothing went wrong.
     if (kind === "tool_use" && state === "declined") return "Declined";
-    if (kind === "prompt" && state === "refused") return "Refused";
-    if (!gap) {
-      if (kind === "prompt" && state === "queued") return "Queued";
-      // The reply is on its way, also while its text comes or a card is open.
-      if (kind === "prompt" && state === "streaming") return "Running";
-      if (kind !== "text" && state === "running") return "Running";
-      if (kind === "text" && state === "streaming") return "Streaming";
-    }
+    // The reply is on its way, also while its text comes or a card is open.
+    if (kind === "prompt" && state === "streaming") return "Running";
+    if (kind !== "text" && state === "running") return "Running";
+    if (kind === "text" && state === "streaming") return "Streaming";
     return kind === "tool_use" ? "Outcome unavailable" : "Unavailable";
   }
 
@@ -217,9 +210,9 @@ function createConsoleThread() {
     return { row, text() { return nameText.data; }, render(text, state, grows, data) {
       write(nameText, text);
       if (!extras) write(statusText, state);
-      const name = data?.kind === "tool_group" && data.count ? data.count + " calls" : data?.text;
+      const name = data?.text;
       // The whole line of a command can be read here; any other name is the plain one.
-      write(detailName, data?.kind === "tool_use" ? /^Run /.test(name) ? name : text : name && name !== text ? name + "\n" + text : text);
+      write(detailName, /^Run /.test(name) ? name : text);
       write(detailState, extras ? turnsUI.outcome(state).word : state);
       const timer = extras?.render(data, state);
       if (timer) toolClocks.push(timer);
@@ -354,13 +347,6 @@ function createConsoleThread() {
     open.addEventListener("click", event => { if (!(event?.detail > 1)) createConsoleThread.report?.(why); });
     row.append(open);
     return {row, text: () => open.textContent, render(text, state, grows, said) { label(open, text); why = said; }};
-  }
-
-  // The line where another provider went on with the conversation.
-  function divide() {
-    const view = clock();
-    view.row.className = "ct-after";
-    return view;
   }
 
   function duration(ms) {
@@ -569,10 +555,9 @@ function createConsoleThread() {
   function match(turns, earlier) {
     // Without an earlier view, only the last turn can be the new one.
     const fresh = known ? turns.slice(earlier).filter(t => !known.has(t.id)) :
-      turns.slice(-1).filter(t => !clocks.has(t.id) && (t.state === "queued" || replying(t)));
+      turns.slice(-1).filter(t => !clocks.has(t.id) && replying(t));
     for (const turn of fresh) {
       if (!outgoing.length) break;
-      if (turn.fromMarshal) continue; // no message started it
       const words = plain(turn.prompt || "");
       const i = outgoing.findIndex(m => m.text === words);
       if (i >= 0) clocks.set(turn.id, outgoing[i]);
@@ -583,15 +568,10 @@ function createConsoleThread() {
   }
 
   // The time under a turn, or null. An end that passed unseen has no time.
-  function timing(turn, gap) {
+  function timing(turn) {
     const c = clocks.get(turn.id);
     if (!c) return null;
     if (c.took === undefined) {
-      if (gap) {
-        c.lost = true;
-        return null;
-      }
-      if (turn.state === "queued") return null;
       if (replying(turn)) {
         c.lost = false;
         return {state: "Running", at: c.at, text: "Working " + duration(Date.now() - c.at)};
@@ -635,26 +615,22 @@ function createConsoleThread() {
       .replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, "$1").replace(/`+([^`\n]+)`+/g, "$1");
   }
 
-  function announcement(kind, text, state, resync, who = "Marshal") {
+  function announcement(kind, text, state, who = "Marshal") {
     if (kind === "text") {
       if (state === "Streaming") return "";
-      if (state === "Unavailable" && resync) return "";
       text = aloud(text);
       if (state === "Complete") return who + ": " + (text || "Complete");
       return text ? who + ", " + state + ": " + text : who + ": " + state;
     }
-    if (kind === "note" || kind === "tool_group") return text;
-    if (kind === "tool_use") {
-      if (state === "Outcome unavailable" && resync) return "";
-      return "Tool " + text + ": " + state;
-    }
-    if (state === "Failed" || state === "Refused" || state === "Interrupted" || state.startsWith("Cut off") || state === "Stopped by you" || (state === "Unavailable" && !resync)) {
+    if (kind === "note") return text;
+    if (kind === "tool_use") return "Tool " + text + ": " + state;
+    if (state === "Failed" || state === "Interrupted" || state.startsWith("Cut off") || state === "Stopped by you" || state === "Unavailable") {
       return "Prompt: " + state;
     }
     return "";
   }
 
-  function update(snapshot, awaitingMode = false) {
+  function update(snapshot) {
     const next = new Map();
     toolClocks = [];
     function add(turn, id, kind, text, state, past, data) {
@@ -663,23 +639,23 @@ function createConsoleThread() {
       if (kind === "text" && state === "complete" && !text) return;
       const key = JSON.stringify([turn.id, id, kind]);
       const view = rows.get(key) || (kind === "note" ? turnsUI.note() :
-        kind === "tool_use" || kind === "tool_group" ? tool() : message(kind));
-      next.set(key, {view, kind, text, past, data, state: state === "interrupted" && turn.cut || outcome(state, kind, snapshot.resync)});
+        kind === "tool_use" ? tool() : message(kind));
+      next.set(key, {view, kind, text, past, data, state: state === "interrupted" && turn.cut || outcome(state, kind)});
     }
     function reply(turn, past, role) {
       if (role && two) {
         const key = JSON.stringify([turn.id, null, "voice"]);
-        next.set(key, {view: rows.get(key) || two.name(), kind: "voice", text: two.nameOf(turn), state: "", past, data: {role, runs: replying(turn) && !snapshot.resync}});
+        next.set(key, {view: rows.get(key) || two.name(), kind: "voice", text: two.nameOf(turn), state: "", past, data: {role, runs: replying(turn)}});
       }
       for (const block of turn.blocks || []) {
         if (block.inLine) continue; // it stands beside the clock
-        if (turnsUI && ["note", "tool_group", "tool_use"].includes(block.kind)) {
+        if (turnsUI && ["note", "tool_use"].includes(block.kind)) {
           const data = past && block.hasOutput ? {...block, earlierTurn: turn.id} : block;
           add(turn, block.id, block.kind, turnsUI.summary(block), block.state, past, data);
           if (block.quiet) add(turn, block.id + "/quiet", "note", block.quiet, "complete", past, {kind: "note"});
         } else if (block.kind === "thought") {
           const key = JSON.stringify([turn.id, block.id, "thought"]);
-          next.set(key, {view: rows.get(key) || thought(), kind: "thought", text: block.text, state: block.state === "running" && replying(turn) && !snapshot.resync ? "Running" : "", past});
+          next.set(key, {view: rows.get(key) || thought(), kind: "thought", text: block.text, state: block.state === "running" && replying(turn) ? "Running" : "", past});
         } else if (block.kind === "added") {
           // The user's own words, as those that began the turn.
           add(turn, block.id, "prompt", block.text, "complete", past, {startedAt: block.at, added: true});
@@ -692,7 +668,7 @@ function createConsoleThread() {
         next.set(key, {view: rows.get(key) || plan(), kind: "plan", text: done + " of " + turn.steps.length + " done", state: "", past, data: {steps: turn.steps, live: replying(turn)}});
       }
       // Why a reply ended early, and what helps, in the server's own words.
-      const advice = turn.advice || turn.state === "failed" && !turn.fromMarshal && "The engine stopped before it was done.";
+      const advice = turn.advice || turn.state === "failed" && "The engine stopped before it was done.";
       if (advice) {
         const key = JSON.stringify([turn.id, null, "cut"]);
         next.set(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});
@@ -709,8 +685,8 @@ function createConsoleThread() {
         const key = JSON.stringify([turn.id, null, "report"]);
         next.set(key, {view: rows.get(key) || telling(), kind: "time", text: "Report this", state: "", data: turn.failure || advice});
       }
-      const local = timing(turn, snapshot.resync);
-      const time = turnsUI ? turnsUI.footer(turn, local, snapshot.resync) : local;
+      const local = timing(turn);
+      const time = turnsUI ? turnsUI.footer(turn, local) : local;
       if (time) {
         const key = JSON.stringify([turn.id, null, "time"]);
         const view = rows.get(key) || clock();
@@ -722,30 +698,18 @@ function createConsoleThread() {
         const key = JSON.stringify([turn.id, null, "presses"]);
         next.set(key, {view: rows.get(key) || two.presses(), kind: "time", text: "", state: "", data: presses});
       }
-      if (turn.after) {
-        const key = JSON.stringify([turn.id, null, "after"]);
-        next.set(key, {view: rows.get(key) || divide(), kind: "after", text: turn.after, state: ""});
-      }
     }
     running = [];
-    if (!snapshot.available || snapshot.resync) {
-      for (const c of [...outgoing, ...clocks.values()]) c.lost = true;
-      known = null;
-    } else {
-      match(snapshot.turns || [], snapshot.earlier || 0);
-    }
-    if (snapshot.available) {
-      for (const [at, turn] of (snapshot.turns || []).entries()) {
-        const past = at < (snapshot.earlier || 0);
-        if (!turn.fromMarshal) add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
-        // The replies of two models stand one under the other, each under its name.
-        if (!turn.absent) reply(turn, past, turn.second && "lead");
-        if (turn.second) reply(turn.second, past, "second");
-      }
+    match(snapshot.turns, snapshot.earlier || 0);
+    for (const [at, turn] of snapshot.turns.entries()) {
+      const past = at < (snapshot.earlier || 0);
+      add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
+      // The replies of two models stand one under the other, each under its name.
+      if (!turn.absent) reply(turn, past, turn.second && "lead");
+      if (turn.second) reply(turn.second, past, "second");
     }
 
     track();
-    if (!snapshot.available) following = true;
     // Anchor to a surviving row before changing heights or evicting history.
     const follow = following;
     let anchor, top;
@@ -762,12 +726,7 @@ function createConsoleThread() {
       }
     }
 
-    const warnings = [];
-    if (snapshot.resync) warnings.push("A part of this conversation is missing, so the rest is not shown. Open it again under Conversations.");
-    else if (!snapshot.available && !awaitingMode) warnings.push("This conversation cannot be shown now. Open it again under Conversations.");
-    if (snapshot.truncated && !snapshot.more) warnings.push("Very long parts are shortened here.");
-    if (snapshot.note) warnings.push(snapshot.note);
-    label(notice, warnings.join(" "));
+    label(notice, snapshot.note || "");
 
     for (const [key, {row}] of rows) {
       if (next.has(key)) continue;
@@ -780,7 +739,7 @@ function createConsoleThread() {
     const announced = new Map();
     let busy = false, caret, ring;
     for (const [key, {view, kind, text, state, past, data}] of next) {
-      if (state === "Streaming" || state === "Running" || state === "Queued") busy = true;
+      if (state === "Streaming" || state === "Running") busy = true;
       const existed = rows.has(key);
       const prevText = existed ? view.text() : "";
       const prevSpoken = spoken.get(key);
@@ -795,7 +754,7 @@ function createConsoleThread() {
       if (cursor !== view.row) list.insertBefore(view.row, cursor);
       cursor = view.row.nextSibling;
       rows.set(key, view);
-      const msg = announcement(kind, text, state, snapshot.resync, data?.advises);
+      const msg = announcement(kind, text, state, data?.advises);
       if (msg && past && !existed) remember(key, state);
       else if (msg) {
         if (prevSpoken !== state || (existed && kind !== "prompt" && prevText !== text)) {
@@ -803,13 +762,13 @@ function createConsoleThread() {
           announced.set(key, state);
           remember(key, state);
         }
-      } else if (state === "Streaming" || state === "Queued" || (kind === "prompt" && state === "Running")) {
+      } else if (state === "Streaming" || (kind === "prompt" && state === "Running")) {
         spoken.delete(key);
       }
     }
     tick();
     lead([caret, ring].filter(Boolean));
-    whole = !!snapshot.available && !snapshot.resync;
+    whole = true;
     if (busy !== wasBusy) {
       wasBusy = busy;
       list.setAttribute("aria-busy", String(busy));
@@ -820,7 +779,7 @@ function createConsoleThread() {
       voiced = announced;
     } else {
       // Clear a statement whose row was removed or silently invalidated,
-      // such as by a gap or disconnect. Replays leave it untouched.
+      // such as by a disconnect. Replays leave it untouched.
       for (const [key, state] of voiced) {
         if (next.get(key)?.state !== state) {
           if (live.textContent) live.textContent = "";
