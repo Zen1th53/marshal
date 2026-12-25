@@ -60,6 +60,8 @@ type tool struct {
 
 	shown, ended bool
 	refused      bool      // the user said no to it
+	denied       bool      // its mode did, see Session.denied
+	taken        bool      // and the session may have no tool for it at all
 	asked        bool      // the engine asked before it
 	approval     bool      // and said that it is for a tool of a server
 	began, runs  time.Time // when it was told, and when it got its yes
@@ -142,7 +144,7 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 		one.ended = true
 		state := Done
 		if u.Status == "failed" {
-			state = Broken
+			state, one.denied, one.taken = Broken, s.denied(one), s.order.Advises
 		}
 		t.apart = true
 		t.tell(one.end(state))
@@ -193,11 +195,15 @@ func (o *tool) end(state string) Event {
 	if runs {
 		e.Printed, e.Cut = printed, cut
 	}
+	e.Declined = state == Broken && (o.refused || o.denied)
 	if state == Broken && !o.refused {
 		if !runs { // what it printed is not shown, and says more than a code
 			e.Why = plain(strings.NewReplacer("<tool_use_error>", "", "</tool_use_error>", "").Replace(printed), 300)
 		}
 		e.Why = first(e.Why, o.out.Why())
+		if o.denied && (o.taken || e.Why == "") {
+			e.Printed, e.Cut, e.Why = "", false, onlyReads
+		}
 	}
 	if state == Done && !o.refused {
 		e.Change = o.changed()

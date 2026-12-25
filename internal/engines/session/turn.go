@@ -41,14 +41,17 @@ type Event struct {
 	Cut     bool          // and its beginning is missing
 	Why     string        // an activity failed, as far as the engine tells
 	Change  string        // what an ended activity changed in files, line by line
-	Reason  string        // why the engine asks, in its own words; see tool.reason
-	Plan    string        // the plan that the question is about, as Markdown
-	Choices []Choice
-	Todos   []Step
-	Facts   Facts
-	Stopped bool // the user ended the answer
-	SignIn  bool // of a failure: a sign-in helps
-	Limit   Limit
+	// Declined is of a Broken activity: it did not go wrong, but got a no from the user, from
+	// Marshal, or from the mode in which the engine only reads.
+	Declined bool
+	Reason   string // why the engine asks, in its own words; see tool.reason
+	Plan     string // the plan that the question is about, as Markdown
+	Choices  []Choice
+	Todos    []Step
+	Facts    Facts
+	Stopped  bool // the user ended the answer
+	SignIn   bool // of a failure: a sign-in helps
+	Limit    Limit
 
 	Label, Page string // of a failure, as in Problem
 }

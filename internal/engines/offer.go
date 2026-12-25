@@ -61,12 +61,14 @@ type Engine struct {
 
 // Advice is what is known of an engine before it is opened with Order.Advises.
 type Advice struct {
-	Can bool // false: it has no mode for that, and Line says so
-	// Sure says that its file tools and its commands cannot change anything then. What the
-	// user's own tool servers do is not covered.
+	// Can is false when it has no mode for that, or when nothing but its own word would hold
+	// it there. Then it is not offered for it, and opening it so fails with Line.
+	Can bool
+	// Sure is the same as Can now: its file tools and its commands cannot change anything.
+	// With Codex a tool server of the user's own is not covered, where his settings allow it
+	// to change something without a question.
 	Sure bool
-	// Line is what the user has to be told before the engine is chosen for it, in plain
-	// words; "" when Sure.
+	// Line is why it is not offered, in one plain line; "" when Can.
 	Line string
 }
 
@@ -114,8 +116,8 @@ type Order struct {
 	// models. It is opened in the engine's own reading mode and stays there; Mode and Services
 	// do not count. A request gets no yes any more, except for the tools of Tools, so give it
 	// only tools that look things up. A reply that changes a file all the same is ended with
-	// KindFailed. When the engine has no such mode or does not take it, opening fails. See
-	// Engine.Advice.
+	// KindFailed. When the engine has no such mode, does not take it, or cannot be held in
+	// it, opening fails. See Engine.Advice.
 	Advises bool
 	// AskFirst does nothing any more; Mode took its place. It is here only until
 	// nobody sets it.
@@ -155,7 +157,8 @@ type Button struct {
 }
 
 // LimitReached says that a limit of the account is used up. Its zero value says that
-// this is not the reason.
+// this is not the reason. When a reply ends with it, the figures of the account have just
+// been asked for again, so Accounts and Limits tell nothing older than the refusal.
 type LimitReached struct {
 	Reached bool
 	Engine  string    // whose limit it is
@@ -264,6 +267,9 @@ type Activity struct {
 	// about it: lines that begin with "- ", "+ " or two spaces, as in the Text of a
 	// Question. With several changes the path of its file stands over each.
 	Change string
+	// Declined is of an activity that is Broken: it did not go wrong, but got a no from the
+	// user, from Marshal, or from the mode in which the engine only reads.
+	Declined bool
 	// Helper marks a helper that the engine gave work to. Of is the ID of the helper
 	// that does this, or "" when the engine does it itself or does not tell.
 	Helper bool

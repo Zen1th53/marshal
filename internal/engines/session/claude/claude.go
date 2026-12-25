@@ -51,10 +51,11 @@ var (
 		"EnterWorktree", "ExitWorktree", "CronCreate", "RemoteTrigger"}
 )
 
-// Advice adds to what Meta returned that the session only advises.
+// Advice adds to what Meta returned that the session only advises. The user's own tool
+// servers stay out, because his settings can allow their tools without a question.
 func Advice(meta map[string]any) {
 	options := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
-	options["tools"], options["disallowedTools"] = reading, changing
+	options["tools"], options["disallowedTools"], options["strictMcpConfig"] = reading, changing, true
 }
 
 // Swaps says that another model than the chosen one can answer in a mode, or "".

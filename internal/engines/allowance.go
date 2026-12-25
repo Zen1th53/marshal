@@ -26,6 +26,8 @@ const (
 	limitsWait = 8 * time.Second
 	// learnMore is how long a list of models waits for the limits.
 	learnMore = 2 * time.Second
+	// refusedWait is how long the end of a reply that a limit refused waits for them.
+	refusedWait = 3 * time.Second
 )
 
 // Limits asks the engines that have an open session for the limits of the account
@@ -75,6 +77,13 @@ func (h *Head) askLimits(ctx context.Context, one *open) {
 	if len(found) > 0 {
 		f.limits, f.limitsAt = found, time.Now()
 	}
+}
+
+// askRefused reads the figures of an account again that has just refused a message.
+func (h *Head) askRefused(one *open) {
+	ctx, cancel := context.WithTimeout(h.life, refusedWait)
+	defer cancel()
+	h.askLimits(ctx, one)
 }
 
 // learn asks one open engine for everything that it tells about the account.
