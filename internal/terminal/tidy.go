@@ -125,7 +125,7 @@ func (w *window) openLeftovers() {
 			rows = append(rows, gap())
 		}
 		if len(all) == 0 {
-			return append(rows, words("Nothing is left of old work.", screen.Quiet, 0, width)...)
+			return append(rows, words("Nothing is left of what was built in this Marshal.", screen.Quiet, 0, width)...)
 		}
 		var folders, merged []Leftover
 		bytes := int64(0)
