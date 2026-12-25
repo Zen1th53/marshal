@@ -4,6 +4,7 @@ import (
 	"embed"
 	"io/fs"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/memory/remember"
 )
@@ -18,6 +19,8 @@ type Head struct {
 	book  *remember.Book // nil until Connect
 	needs Needs
 	mu    sync.Mutex // held while a record of this folder itself is read and saved
+
+	changes atomic.Int64 // how often something was saved or removed; see news
 }
 
 // Info is what this branch tells its father about itself.

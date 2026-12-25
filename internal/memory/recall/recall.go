@@ -26,12 +26,21 @@ type Found struct {
 // characters. A memory is given whole or not at all; a shorter one further down
 // may take the room that a long one could not use.
 func Fit(kept []Memory, question string, limit int) Found {
+	return fill(fitting(kept, question), limit)
+}
+
+// ForTask is Fit for the first message of an engine: the text says when more fit.
+func ForTask(kept []Memory, task string, limit int) Found {
+	return fillSaying(fitting(kept, task), limit, blockMore)
+}
+
+func fitting(kept []Memory, question string) []Memory {
 	kept = newestFirst(kept)
-	var fitting []Memory
+	var list []Memory
 	for _, i := range match.Order(texts(kept), question) {
-		fitting = append(fitting, kept[i])
+		list = append(list, kept[i])
 	}
-	return fill(fitting, limit)
+	return list
 }
 
 // Search returns every memory that has all words of the text, the newest first.
@@ -64,19 +73,24 @@ func block(kept []Memory, limit int, left string) string {
 	slices.SortStableFunc(kept, func(a, b Memory) int {
 		return slices.Index(kindOrder, a.Kind) - slices.Index(kindOrder, b.Kind)
 	})
-	room := limit - utf8.RuneCountInString(blockStart)
-	found := fill(kept, room)
-	more := ""
-	if found.Left > 0 {
-		// The hint is worth its room only when a memory still fits beside it.
-		if less := fill(kept, room-utf8.RuneCountInString(left)); len(less.Memories) > 0 {
-			found, more = less, left
-		}
-	}
+	found := fillSaying(kept, limit-utf8.RuneCountInString(blockStart), left)
 	if len(found.Memories) == 0 {
 		return ""
 	}
-	return blockStart + found.Text + more
+	return blockStart + found.Text
+}
+
+// fillSaying is fill with the words in left at the end when not every note fits. They
+// are worth their room only when a memory still fits beside them.
+func fillSaying(memories []Memory, limit int, left string) Found {
+	found := fill(memories, limit)
+	if found.Left > 0 {
+		if less := fill(memories, limit-utf8.RuneCountInString(left)); len(less.Memories) > 0 {
+			less.Text += left
+			return less
+		}
+	}
+	return found
 }
 
 func fill(memories []Memory, limit int) Found {

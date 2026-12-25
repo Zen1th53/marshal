@@ -7,21 +7,38 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 )
 
 // connected returns a head on a store that is only a map.
 func connected() *Head {
-	saved := map[string]Record{}
 	h := New()
-	h.Connect(Needs{Store: Store{
-		Put: func(r Record) error { saved[r.Kind+"/"+r.Key] = r; return nil },
+	h.Connect(Needs{Store: inMemory()})
+	return h
+}
+
+// inMemory is a store that several heads can use at the same time.
+func inMemory() Store {
+	var mu sync.Mutex
+	saved := map[string]Record{}
+	return Store{
+		Put: func(r Record) error {
+			mu.Lock()
+			defer mu.Unlock()
+			saved[r.Kind+"/"+r.Key] = r
+			return nil
+		},
 		Get: func(kind, key string) (Record, bool, error) {
+			mu.Lock()
+			defer mu.Unlock()
 			r, ok := saved[kind+"/"+key]
 			return r, ok, nil
 		},
 		List: func(kind string) ([]Record, error) {
+			mu.Lock()
+			defer mu.Unlock()
 			var list []Record
 			for _, r := range saved {
 				if r.Kind == kind {
@@ -30,9 +47,13 @@ func connected() *Head {
 			}
 			return list, nil
 		},
-		Delete: func(kind, key string) error { delete(saved, kind+"/"+key); return nil },
-	}})
-	return h
+		Delete: func(kind, key string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			delete(saved, kind+"/"+key)
+			return nil
+		},
+	}
 }
 
 func must[T any](t *testing.T) func(T, error) T {
