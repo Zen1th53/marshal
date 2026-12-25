@@ -45,15 +45,15 @@ func TestOneOlderRunIsOneSentence(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	e := Earlier{Mode: "auto", Auto: []EarlierRun{{ID: "RUN-17", Branches: b.autoRun()}}}
 	notes := b.next().TakeEarlier(ctx, e).Notes
-	if len(notes) != 2 || strings.Contains(notes[1], "closed") || !strings.HasSuffix(notes[1], "on the branch "+oldRun+"integration.") {
+	if len(notes) != 2 || strings.Contains(notes[1], "closed") || !strings.HasSuffix(notes[1], "Its work is kept.") || strings.Contains(notes[1], oldRun) {
 		t.Errorf("%q", notes)
 	}
 	if a := b.next().TakeEarlier(ctx, e); len(a.Notes)+len(a.Work)+len(a.WorkText) != 0 {
 		t.Errorf("told again: %+v", a)
 	}
-	// Without a repository the names are told as they came.
+	// Without a repository git tells nothing, and the run is told all the same.
 	b.needs.Folder, b.needs.Store, e.Mode = t.TempDir(), memory(), ""
-	if notes = b.next().TakeEarlier(ctx, e).Notes; len(notes) != 1 || !strings.Contains(notes[0], "prices, "+oldRun+"about and ") {
+	if notes = b.next().TakeEarlier(ctx, e).Notes; len(notes) != 1 || !strings.HasSuffix(notes[0], "Its work is kept.") {
 		t.Errorf("%q", notes)
 	}
 }

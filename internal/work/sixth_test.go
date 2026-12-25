@@ -51,8 +51,8 @@ func TestRepairKeepsTheUsersLines(t *testing.T) {
 	b.StopAll()
 	_, stopped := b.last(events)
 	wait = false
-	if stopped.State != RunStopped || !strings.Contains(s.told[1], "the user's own word") {
-		t.Fatalf("%+v\n%s", stopped, s.told[1])
+	if stopped.State != RunStopped || !strings.Contains(s.text(1), "the user's own word") {
+		t.Fatalf("%+v\n%s", stopped, s.text(1))
 	}
 	if b.run(first.ID).Newer != "" {
 		t.Error("a stopped repair stands for the work before it")
@@ -60,7 +60,7 @@ func TestRepairKeepsTheUsersLines(t *testing.T) {
 
 	// It goes on without a word of the conflict, and writes over the user's line.
 	last, bad := b.last(b.Rework(ctx, ReworkOrder{Run: stopped.ID, Then: Then{Review: true, Merge: true}}))
-	if told := s.told[2]; !strings.Contains(told, "the user's own word") {
+	if told := s.text(2); !strings.Contains(told, "the user's own word") {
 		t.Errorf("told %s", told)
 	}
 	if len(bad.Dropped) != 1 || bad.Dropped[0].Path != "a.txt" || len(bad.Dropped[0].Lines) != 1 || bad.Dropped[0].Lines[0] != "my own line" ||
@@ -68,14 +68,14 @@ func TestRepairKeepsTheUsersLines(t *testing.T) {
 		t.Fatalf("%+v %+v", last, bad)
 	}
 	until(t, "the refusal", func() bool { return strings.Contains(b.run(bad.ID).Follow, "not merged by itself") })
-	if !strings.Contains(s.told[3], "my own line") {
+	if !strings.Contains(s.text(3), "my own line") {
 		t.Error("the reviewer does not know")
 	}
 
 	// Sent back, it learns what is missing.
 	write = "one\nmy own line\ntask\n"
 	_, good := b.last(b.Rework(ctx, ReworkOrder{Run: bad.ID}))
-	if told := s.told[4]; !strings.Contains(told, "my own line") || len(good.Dropped) != 0 || good.Why != "" {
+	if told := s.text(4); !strings.Contains(told, "my own line") || len(good.Dropped) != 0 || good.Why != "" {
 		t.Errorf("%+v\n%s", good, told)
 	}
 	if _, err := b.Accept(ctx, good.ID); err != nil || b.git("show", "trunk:a.txt") != "one\nmy own line\ntask" {

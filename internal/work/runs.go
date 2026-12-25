@@ -87,6 +87,7 @@ func (h *Head) Runs() ([]Run, error) {
 			all[i].Why = limitOver // its own sentence names an hour that is past
 		}
 	}
+	h.ownInWay(all)
 	runs := []Run{}
 	for _, k := range all {
 		h.live(&k.Run)

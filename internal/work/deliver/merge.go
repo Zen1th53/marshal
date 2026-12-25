@@ -17,12 +17,9 @@ import (
 // The merged commit is made beside every folder first. Only when it is whole
 // does the user's branch step forward to it, so nothing is ever half-merged.
 func Merge(ctx context.Context, git Git, top, branch, into, title string) (string, error) {
-	if into == "" { // no branch was open when the worker started
-		open, _, code := git(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD")
-		if code != 0 {
-			return "", errors.New("Your folder is on no branch, so there is nothing to merge this work into.")
-		}
-		into = strings.TrimSpace(open)
+	into, err := Into(ctx, git, top, into)
+	if err != nil {
+		return "", err
 	}
 	theirs, err := Tip(ctx, git, top, branch)
 	if err != nil {
@@ -82,6 +79,18 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string) (strin
 	return into, nil
 }
 
+// Into is the user's branch that work goes into: the one named, or else the one open now.
+func Into(ctx context.Context, git Git, top, named string) (string, error) {
+	if named != "" { // else no branch was open when the worker started
+		return named, nil
+	}
+	open, _, code := git(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if code != 0 {
+		return "", errors.New("Your folder is on no branch, so there is nothing to merge this work into.")
+	}
+	return strings.TrimSpace(open), nil
+}
+
 // Title is what the commit of a merge says.
 func Title(branch, title string) string { return "Merge " + branch + ": " + title }
 
@@ -137,22 +146,28 @@ func Tip(ctx context.Context, git Git, top, branch string) (string, error) {
 
 // openIn returns the folder in which a branch is open, or "".
 func openIn(ctx context.Context, git Git, top, branch string) (string, error) {
+	open, err := Open(ctx, git, top)
+	return open[branch], err
+}
+
+// Open are the folders in which branches are open, by branch.
+func Open(ctx context.Context, git Git, top string) (map[string]string, error) {
 	out, says, code := git(ctx, top, "worktree", "list", "--porcelain")
 	if code != 0 {
-		return "", refused(says)
+		return nil, refused(says)
 	}
-	folder := ""
+	folder, open := "", map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
 		if path, ok := strings.CutPrefix(line, "worktree "); ok {
 			folder = path
 		}
-		if line == "branch refs/heads/"+branch {
+		if branch, ok := strings.CutPrefix(line, "branch refs/heads/"); ok && open[branch] == "" {
 			if _, err := os.Stat(folder); err == nil {
-				return folder, nil
+				open[branch] = folder
 			}
 		}
 	}
-	return "", nil
+	return open, nil
 }
 
 // rebased reports whether some folder is in the middle of a rebase of a branch.
