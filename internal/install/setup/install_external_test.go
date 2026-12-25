@@ -40,13 +40,14 @@ esac
 var needed = strings.Fields("sh uname tar gzip sha256sum shasum perl mktemp cat cp chmod mv mkdir rm sed awk head grep id")
 
 // installed runs install.sh in a home folder of its own. The programs it looks for
-// are played too, so the outcome does not depend on this computer.
+// are played too, so the outcome does not depend on this computer. Each notes its
+// call in the file "called" of the home folder.
 func installed(t *testing.T, home string, played []string, more ...string) (string, error) {
 	t.Helper()
 	tools, play := t.TempDir(), t.TempDir()
 	programs := map[string]string{"curl": playedCurl}
 	for _, name := range played {
-		programs[name] = "#!/bin/sh\necho v22.1.0\n"
+		programs[name] = "#!/bin/sh\necho \"${0##*/} $*\" >>\"$HOME/called\"\necho \"${NODE:-v22.1.0}\"\n"
 	}
 	for name, script := range programs {
 		if err := os.WriteFile(filepath.Join(tools, name), []byte(script), 0o755); err != nil {
@@ -113,6 +114,33 @@ func TestInstallScriptStartFiles(t *testing.T) {
 	}
 }
 
+// A real shell of the user, started anew, has to know marshal.
+func TestInstallScriptNewTerminalKnowsMarshal(t *testing.T) {
+	bash := []string{"-i", "-c"}
+	if runtime.GOOS == "darwin" {
+		bash = []string{"-l", "-c"}
+	}
+	for name, args := range map[string][]string{"sh": {"-l", "-c"}, "bash": bash, "zsh": {"-i", "-c"}, "fish": {"-c"}} {
+		t.Run(name, func(t *testing.T) {
+			shell, err := exec.LookPath(name)
+			if err != nil {
+				t.Skip("it is not on this computer")
+			}
+			home := t.TempDir()
+			if _, err := installed(t, home, []string{"git"}, "SHELL="+shell); err != nil {
+				t.Fatal(err)
+			}
+			run := exec.Command(shell, append(args, "command -v marshal")...)
+			run.Dir = home
+			run.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home}
+			out, err := run.Output()
+			if got := strings.TrimSpace(string(out)); got != home+"/.local/bin/marshal" {
+				t.Errorf("it finds %q, error %v", got, err)
+			}
+		})
+	}
+}
+
 func TestInstallScriptLeavesTheStartFileAlone(t *testing.T) {
 	home := t.TempDir()
 	out, err := installed(t, home, []string{"git"}, "SHELL=/bin/zsh", "MARSHAL_NO_MODIFY_PATH=1")
@@ -165,5 +193,21 @@ func TestInstallScriptNamesWhatIsMissing(t *testing.T) {
 	out, err = installed(t, t.TempDir(), nil)
 	if err == nil || !strings.Contains(out, "Git is missing") {
 		t.Errorf("without git: error %v", err)
+	}
+}
+
+// What is missing is named with a way to get it, and nothing is installed.
+func TestInstallScriptInstallsNothingElse(t *testing.T) {
+	home := t.TempDir()
+	out, err := installed(t, home, []string{"apt-get", "brew", "sudo", "codex", "node", "npm"}, "NODE=v20.9.0")
+	way := "apt-get install git"
+	if runtime.GOOS == "darwin" {
+		way = "brew install git"
+	}
+	if err == nil || !strings.Contains(out, way) || !strings.Contains(out, "Node.js 22") {
+		t.Errorf("error %v", err)
+	}
+	if got := content(home, "called"); got != "node --version\n" {
+		t.Errorf("it called %q", got)
 	}
 }
