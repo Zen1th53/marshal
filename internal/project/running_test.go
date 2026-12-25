@@ -5,6 +5,7 @@ package project
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,7 @@ func TestRunning(t *testing.T) {
 	if all = list(second); len(all) != 2 || all[0].Self {
 		t.Errorf("after one left: %+v", all)
 	}
+	runtime.KeepAlive(in) // a Marshal that nobody holds any more is closed, and then it has left
 }
 
 // One program goes from one project to another, and opens one anew.
