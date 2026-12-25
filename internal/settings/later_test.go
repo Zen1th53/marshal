@@ -233,7 +233,7 @@ func TestTestCommandBelongsToTheProject(t *testing.T) {
 			t.Fatalf("the history tells the command: %+v", e)
 		}
 	}
-	p.must(p.h.Reset("test-command"))
+	p.must(p.h.As("").Reset("test-command"))
 	if p.values().Workers.TestCommand != "" {
 		t.Fatal("not back to the default")
 	}
@@ -250,7 +250,7 @@ func TestStatusArrangements(t *testing.T) {
 	if got := line(); !reflect.DeepEqual(got, []string{"project", "branch", "engine", "context", "tokens"}) {
 		t.Fatalf("%v", got)
 	}
-	p.must(p.h.ShowInStatusLine("speed", true))
+	p.must(p.h.As("").ShowInStatusLine("speed", true))
 	if s, _ := p.find("status-arrangement"); s.Words != "Your own" || s.Default {
 		t.Fatalf("%+v", s)
 	}
@@ -258,7 +258,7 @@ func TestStatusArrangements(t *testing.T) {
 	if s, _ := p.find("status-line"); len(s.Items) != 11 || len(line()) != 11 {
 		t.Fatalf("%v", line())
 	}
-	p.must(p.h.Reset("status-arrangement"))
+	p.must(p.h.As("").Reset("status-arrangement"))
 	if !reflect.DeepEqual(line(), usual) {
 		t.Fatalf("%v", line())
 	}
@@ -284,7 +284,7 @@ func TestArrangementsNameTheirItems(t *testing.T) {
 func TestHistoryAndOutsideChanges(t *testing.T) {
 	p := newPage(t)
 	p.user["navigation"] = []byte(`"icons"`) // saved before there was a history
-	if s, _ := p.find("navigation"); s.Outside || !s.Changed.IsZero() {
+	if s, _ := p.find("navigation"); s.Note != "" {
 		t.Fatalf("%+v", s)
 	}
 	p.must(p.click("appearance", "", "Dark"))
@@ -295,18 +295,17 @@ func TestHistoryAndOutsideChanges(t *testing.T) {
 		h[1].By != "Terminal window" || h[0].Title != "Appearance" || h[0].At.Before(h[2].At) {
 		t.Fatalf("%+v", h)
 	}
-	s, _ := p.find("appearance")
-	if s.ChangedBy != "Web window" || time.Since(s.Changed) > time.Minute || s.Outside {
-		t.Fatalf("%+v", s)
+	if s, _ := p.find("appearance"); time.Since(h[0].At) > time.Minute || s.Note != "" {
+		t.Fatalf("%+v %+v", h[0], s)
 	}
 
 	p.h.Connect(p.needs) // is no change of a setting
 	p.user["appearance"] = []byte(`"dark"`)
-	if s, _ := p.find("appearance"); !s.Outside || s.Note == "" || s.Words != "Dark" {
+	if s, _ := p.find("appearance"); s.Note != changedOutside || s.Words != "Dark" {
 		t.Fatalf("not noticed: %+v", s)
 	}
 	p.must(p.click("appearance", "", "Light"))
-	if s, _ := p.find("appearance"); s.Outside {
+	if s, _ := p.find("appearance"); s.Note != "" {
 		t.Fatal("still outside after a choice")
 	}
 
@@ -333,43 +332,43 @@ func TestHistoryAndOutsideChanges(t *testing.T) {
 	}
 }
 
-func TestTakeEarlier(t *testing.T) {
+func TestTakeOver(t *testing.T) {
 	p := newPage(t)
 	p.must(p.click("open-web", "", "Yes"))
-	p.must(p.h.Reset("open-web")) // taken back on purpose
+	p.must(p.h.As("").Reset("open-web")) // taken back on purpose
 	old := Earlier{CrashReports: "never", OpenWeb: "on", Appearance: "light", Start: Start{"claude", "gone", "high"}}
 
 	needs := p.needs
 	needs.Engines = func(context.Context) ([]Named, error) { return nil, errors.New("down") }
 	p.h.Connect(needs)
-	if names, err := p.h.TakeEarlier(t.Context(), old); err == nil || !reflect.DeepEqual(names, []string{"Send crash reports", "Appearance"}) {
-		t.Fatalf("%v %v", names, err)
+	if got, err := p.h.TakeOver(t.Context(), old); err == nil || !reflect.DeepEqual(got.values, []string{"Send crash reports (Never)", "Appearance (Light)"}) {
+		t.Fatalf("%v %v", got.values, err)
 	}
 	p.h.Connect(p.needs)
-	p.must(p.h.Reset("appearance"))
-	names, err := p.h.TakeEarlier(t.Context(), old)
+	p.must(p.h.As("").Reset("appearance"))
+	got, err := p.h.TakeOver(t.Context(), old)
 	p.must(err)
 	v := p.values()
-	if len(names) != 1 || v.Start != (Start{Engine: "claude"}) || v.CrashReports != "never" || v.OpenWeb || v.Appearance != "system" {
-		t.Fatalf("%v %+v", names, v)
+	if len(got.values) != 1 || v.Start != (Start{Engine: "claude"}) || v.CrashReports != "never" || v.OpenWeb || v.Appearance != "system" {
+		t.Fatalf("%v %+v", got.values, v)
 	}
-	if s, _ := p.find("start"); s.From != FromProject || s.ChangedBy != "Earlier Marshal" {
-		t.Fatalf("%+v", s)
+	if s, _ := p.find("start"); s.From != FromProject || p.h.History()[0].By != "Earlier Marshal" {
+		t.Fatalf("%+v %+v", s, p.h.History())
 	}
-	p.must(p.h.Reset("start"))
-	if names, err := p.h.TakeEarlier(t.Context(), old); err != nil || names != nil || p.values().Start != (Start{}) {
-		t.Fatalf("taken twice: %v %v", names, err)
+	p.must(p.h.As("").Reset("start"))
+	if got, err := p.h.TakeOver(t.Context(), old); err != nil || got.Sentences() != nil || p.values().Start != (Start{}) {
+		t.Fatalf("taken twice: %v %v", got, err)
 	}
 }
 
 // A start chosen for all projects is not overruled in an old project.
-func TestTakeEarlierLeavesTheUsersStart(t *testing.T) {
+func TestTakeOverLeavesTheUsersStart(t *testing.T) {
 	p := newPage(t)
 	p.must(p.click("start", "Engine", "Codex"))
-	names, err := p.h.TakeEarlier(t.Context(), Earlier{Start: Start{Engine: "claude"}})
+	got, err := p.h.TakeOver(t.Context(), Earlier{Start: Start{Engine: "claude"}})
 	p.must(err)
-	if names != nil || p.values().Start.Engine != "codex" || p.project["taken-from-earlier"] == nil {
-		t.Fatalf("%v %+v", names, p.values().Start)
+	if got.values != nil || p.values().Start.Engine != "codex" || p.project["taken-from-earlier"] == nil {
+		t.Fatalf("%v %+v", got.values, p.values().Start)
 	}
 }
 
@@ -503,7 +502,7 @@ func TestTakeOverMore(t *testing.T) {
 	down.Engines = func(context.Context) ([]Named, error) { return nil, errors.New("down") }
 	p.h.Connect(down)
 	got, err := p.h.TakeOver(t.Context(), all)
-	if err == nil || got.Left != nil || len(got.Names) != 6 { // what needs no engine: updates, memory, notices, three numbers
+	if err == nil || got.left != nil || len(got.values) != 6 { // what needs no engine: updates, memory, notices, three numbers
 		t.Fatalf("%+v %v", got, err)
 	}
 
@@ -520,7 +519,7 @@ func TestTakeOverMore(t *testing.T) {
 		"This Marshal does not work with OpenCode, so what you chose for it in the earlier Marshal was not taken over.",
 		"The model for workers of Codex from the earlier Marshal is not offered now, so it was not taken over.",
 	}
-	if s := got.Sentences(); !reflect.DeepEqual(s, want) || len(got.Names) != 4 || !reflect.DeepEqual(got.Left, want[2:]) {
+	if s := got.Sentences(); !reflect.DeepEqual(s, want) || len(got.values) != 4 || !reflect.DeepEqual(got.left, want[2:]) {
 		t.Fatalf("%q\n%+v", s, got)
 	}
 	v := p.values()
@@ -534,8 +533,8 @@ func TestTakeOverMore(t *testing.T) {
 		t.Fatal("what was off in one project was switched off in all")
 	}
 
-	p.must(p.h.ResetAll())
-	if got, err := p.h.TakeOver(t.Context(), all); err != nil || got.Names != nil || got.Sentences() != nil || p.values().Workers.AtOnce.Chosen {
+	p.must(p.h.As("").ResetAll())
+	if got, err := p.h.TakeOver(t.Context(), all); err != nil || got.Sentences() != nil || p.values().Workers.AtOnce.Chosen {
 		t.Fatalf("taken twice: %+v %v", got, err)
 	}
 }
@@ -565,7 +564,7 @@ func TestTakeOverRealProject(t *testing.T) {
 		"Off only for workers in the earlier Marshal: Codex. Here that counts for conversations too; you can switch it on again in Settings.",
 		"The effort “high” for workers of Claude Code was chosen without a model in the earlier Marshal. Here an effort belongs to a model, so it was not taken over; choose both in Settings.",
 	}
-	if s := got.Sentences(); !reflect.DeepEqual(s, want) || len(got.Names) != 13 {
+	if s := got.Sentences(); !reflect.DeepEqual(s, want) || len(got.values) != 13 {
 		t.Fatalf("%q", s)
 	}
 	v := p.values()
@@ -622,8 +621,8 @@ func TestTakeOverUnread(t *testing.T) {
 	}
 	got, err = p.h.TakeOver(t.Context(), Earlier{Start: Start{Engine: "codex"}, More: &EarlierMore{Memory: "off", Notices: "off"}})
 	p.must(err)
-	if !reflect.DeepEqual(got.Names, []string{"A new conversation starts with", "Call me when I look elsewhere"}) {
-		t.Fatalf("%q", got.Names)
+	if !reflect.DeepEqual(got.values, []string{"A new conversation starts with (Codex)", "Call me when I look elsewhere (No)"}) {
+		t.Fatalf("%q", got.values)
 	}
 }
 
@@ -633,7 +632,7 @@ func TestTakeOverNothing(t *testing.T) {
 	before := p.values()
 	got, err := p.h.TakeOver(t.Context(), Earlier{More: &EarlierMore{WorkersOfEngine: map[string]int{"codex": 0}, Accounts: map[string]string{"codex": "one"}}})
 	p.must(err)
-	if got.Names != nil || got.Left != nil || !reflect.DeepEqual(p.values(), before) {
+	if got.Sentences() != nil || !reflect.DeepEqual(p.values(), before) {
 		t.Fatalf("%+v %+v", got, p.values())
 	}
 }

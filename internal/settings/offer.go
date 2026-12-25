@@ -93,11 +93,7 @@ type Setting struct {
 	From       From
 	PerProject bool   // offer "only in this project" (OnlyHere)
 	Note       string // one plain sentence when something is missing; mostly ""
-
-	Changed   time.Time // when the present value was set; zero when that is not known
-	ChangedBy string    // where, in the words given to As; may be empty
-	Outside   bool      // it was changed by something else than Marshal; Note says so
-	OwnText   bool      // the user may also give a text of their own, with SetTestCommand
+	OwnText    bool   // the user may also give a text of their own, with SetTestCommand
 }
 
 // Kind says how a control is drawn.
@@ -158,9 +154,6 @@ type Values struct {
 	// Unread names each setting whose choice could not be read; nil when there is
 	// none. What counts in its place is in the other fields.
 	Unread []Unread
-	// FileChanges is replaced by Permissions and is no longer on the page. It stays
-	// until the root has stopped reading it.
-	FileChanges string
 
 	// The rest are the later settings. They have their values also when they are
 	// not in Needs.Obeyed.
@@ -223,7 +216,6 @@ type Limit struct {
 // Past is one change of a setting.
 type Past struct {
 	At       time.Time
-	ID       string // of the setting; not for the screen
 	Title    string
 	Was, Is  string // in words
 	By       string // where it was changed, in the words given to As; may be empty
@@ -282,8 +274,7 @@ type Start struct{ Engine, Model, Effort string }
 // after the change.
 type Change struct {
 	// ID is "start", "permissions", "appearance", "navigation", "status-line",
-	// "open-web", "crash-reports" or one of Needs.Obeyed; also "file-changes" until the root has stopped
-	// reading FileChanges.
+	// "open-web", "crash-reports" or one of Needs.Obeyed.
 	ID  string
 	Now Values
 }

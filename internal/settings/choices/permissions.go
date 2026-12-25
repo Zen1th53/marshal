@@ -91,7 +91,7 @@ func modeID(engine, mode string) string {
 
 // pickMode turns the id of an option back into the choice for one engine.
 func (a Asked) pickMode(ctx context.Context, option string) (map[string]Allowed, error) {
-	gone := refuse("This choice is not available just now.")
+	gone := refuse(notNow)
 	path := strings.Split(option, "/")
 	if len(path) != 3 || path[0] != Permissions || a.Engines == nil || a.Modes == nil {
 		return nil, gone

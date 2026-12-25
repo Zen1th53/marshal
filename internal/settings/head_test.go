@@ -92,7 +92,7 @@ func TestSettings(t *testing.T) {
 	must(err)
 	checkEight(groups)
 	first := values()
-	if want := (Values{Appearance: "system", Navigation: "menu", CrashReports: "ask", FileChanges: "free",
+	if want := (Values{Appearance: "system", Navigation: "menu", CrashReports: "ask",
 		Memory: true, Movement: true, Notices: true, Updates: true,
 		StatusLine: []string{"project", "engine", "turn", "context", "limits"}}); !reflect.DeepEqual(first, want) {
 		t.Fatalf("defaults %+v", first)
@@ -112,7 +112,7 @@ func TestSettings(t *testing.T) {
 	if told("navigation").Navigation != "icons" || values().Navigation != "icons" || find("navigation").From != FromUser {
 		t.Fatal("the click on the icon rail does not count")
 	}
-	if h.Set(ctx, "navigation", "nowhere") == nil || h.OnlyHere("navigation", true) == nil {
+	if h.Set(ctx, "navigation", "nowhere") == nil || h.As("").OnlyHere("navigation", true) == nil {
 		t.Fatal("an unknown option or a project's own navigation was taken")
 	}
 
@@ -127,27 +127,27 @@ func TestSettings(t *testing.T) {
 	}
 
 	// A project's own value wins, is named, and leaves the user's alone.
-	must(h.OnlyHere("start", true))
+	must(h.As("").OnlyHere("start", true))
 	told("start")
 	click("start", "Engine", "Codex")
 	if s := told("start").Start; s != (Start{Engine: "codex"}) || find("start").From != FromProject {
 		t.Fatalf("project start %+v", s)
 	}
-	must(h.Reset("start"))
+	must(h.As("").Reset("start"))
 	if told("start").Start != (Start{}) || !find("start").Default {
 		t.Fatal("start is not back to its default")
 	}
-	must(h.OnlyHere("start", false))
+	must(h.As("").OnlyHere("start", false))
 	if told("start").Start.Effort != "high" || find("start").From != FromUser {
 		t.Fatal("the user's own start does not count again")
 	}
 
 	// The status line.
-	must(h.ShowInStatusLine("clock", true))
+	must(h.As("").ShowInStatusLine("clock", true))
 	told("status-line")
-	must(h.MoveInStatusLine("clock", true))
+	must(h.As("").MoveInStatusLine("clock", true))
 	told("status-line")
-	must(h.ShowInStatusLine("project", false))
+	must(h.As("").ShowInStatusLine("project", false))
 	if got := told("status-line").StatusLine; !reflect.DeepEqual(got, []string{"engine", "turn", "context", "clock", "limits"}) {
 		t.Fatalf("status line %v", got)
 	}
@@ -178,25 +178,19 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("permissions %v", got)
 	}
 	// A project's own value wins, and goes back to the engines' start modes.
-	must(h.OnlyHere("permissions", true))
+	must(h.As("").OnlyHere("permissions", true))
 	told("permissions")
 	click("permissions", "Claude", "Ask")
 	if got := told("permissions").Permissions; got["claude"] != "claude/ask" || got["codex"] != "codex/ask" || find("permissions").From != FromProject {
 		t.Fatalf("project permissions %v", got)
 	}
-	must(h.Reset("permissions"))
+	must(h.As("").Reset("permissions"))
 	if told("permissions").Permissions != nil || !find("permissions").Default {
 		t.Fatal("permissions are not back to their default")
 	}
-	must(h.OnlyHere("permissions", false))
+	must(h.As("").OnlyHere("permissions", false))
 	if got := told("permissions").Permissions; !reflect.DeepEqual(got, both) {
 		t.Fatalf("the user's own permissions do not count again: %v", got)
-	}
-
-	// The old file changes control is off the page and still works for the root.
-	must(h.Set(ctx, "file-changes", "ask"))
-	if told("file-changes").FileChanges != "ask" {
-		t.Fatal("file changes is not kept")
 	}
 
 	// Without the modes, or when they fail, the saved names stay.
@@ -230,25 +224,22 @@ func TestSettings(t *testing.T) {
 	}
 
 	// One setting back, then all of them, also the project's.
-	must(h.Reset("navigation"))
+	must(h.As("").Reset("navigation"))
 	if values().Navigation != "menu" || find("navigation").From != FromDefault {
 		t.Fatal("navigation is not back to its default")
 	}
-	must(h.OnlyHere("status-line", true))
-	must(h.ResetAll())
+	must(h.As("").OnlyHere("status-line", true))
+	must(h.As("").ResetAll())
 	if !reflect.DeepEqual(values(), first) || find("status-line").From != FromDefault {
 		t.Fatalf("after all back %+v", values())
 	}
 
-	// A choice that cannot be read never turns into writing freely, nor into the
-	// user's mode where the project may have another.
+	// A choice that cannot be read never turns into the user's mode where the
+	// project may have another.
 	user["permissions"] = []byte(`{"claude":{"mode":"auto"}}`)
 	broken := needs
 	broken.Project.Get = func(string) ([]byte, error) { return nil, errors.New("unreadable") }
 	h.Connect(broken)
-	if v, err := h.Values(); err == nil || v.FileChanges != "ask" {
-		t.Fatalf("unreadable gave %q and %v", v.FileChanges, err)
-	}
 	if v, err := h.Values(); err == nil || v.Permissions != nil {
 		t.Fatalf("unreadable gave %v and %v", v.Permissions, err)
 	}

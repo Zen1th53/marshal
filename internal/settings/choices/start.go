@@ -58,21 +58,14 @@ type Offer struct {
 // Ask finds out what can be chosen when engineID is chosen. It may take long.
 func (a Asked) Ask(ctx context.Context, engineID string) Offer {
 	o := Offer{engine: engineID}
-	var err error
-	if a.Engines != nil {
-		o.engines, err = a.Engines(ctx)
-	}
-	if a.Engines == nil || err != nil {
-		o.note = "The engines could not be listed just now."
-		return o
-	}
-	if engineID == "" {
+	if o.engines, o.note = a.listed(ctx); o.note != "" || engineID == "" {
 		return o
 	}
 	if _, ok := name(o.engines, engineID); !ok {
 		o.note = "The chosen engine is not available just now."
 		return o
 	}
+	var err error
 	if a.Models != nil {
 		o.models, err = a.Models(ctx, engineID)
 	}
@@ -95,7 +88,7 @@ func optionID(parts ...string) string {
 // Pick turns the id of an option back into the choice, with its names. It asks
 // for the models only when one was chosen.
 func (a Asked) Pick(ctx context.Context, option string) (Beginning, error) {
-	gone := refuse("This choice is not available just now.")
+	gone := refuse(notNow)
 	path := strings.Split(option, "/")
 	if path[0] != Start || len(path) > 4 {
 		return Beginning{}, gone

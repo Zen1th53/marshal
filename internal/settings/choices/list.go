@@ -37,7 +37,7 @@ type Part struct {
 // when there is an error.
 func (b *Box) List(o Offered) (groups []Group, problem error) {
 	for _, c := range controls {
-		if c.hidden || c.later && !o.Shown[c.id] {
+		if c.later && !o.Shown[c.id] {
 			continue
 		}
 		data, from, err := b.Value(c.id)
@@ -56,7 +56,7 @@ func (b *Box) List(o Offered) (groups []Group, problem error) {
 		default:
 			options := make([]Option, len(c.options))
 			for i, option := range c.options {
-				option.Chosen = option.ID == text(data)
+				option.Chosen = option.ID == Text(data)
 				if option.Chosen {
 					s.Words = option.Name
 				}
@@ -97,6 +97,3 @@ func Chosen(ctx context.Context, a Asked, id, option string) ([]byte, error) {
 	}
 	return nil, refuse("Marshal does not have this choice.")
 }
-
-// Text returns a saved value that is one of the fixed options, or a command.
-func Text(data []byte) string { return text(data) }

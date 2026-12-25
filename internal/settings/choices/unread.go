@@ -9,7 +9,7 @@ func (b *Box) Look(id string) (value []byte, from From, note string, problem err
 
 func (b *Box) unread(id string, data []byte, from From, damaged bool, err error) string {
 	c, ok := find(id)
-	if !ok || c.hidden || err == nil && !damaged {
+	if !ok || err == nil && !damaged {
 		return ""
 	}
 	what, instead := c.lost, c.instead

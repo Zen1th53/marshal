@@ -22,34 +22,26 @@ const (
 
 // Taken is what became of the settings of an earlier Marshal.
 type Taken struct {
-	Names []string // the titles of the settings that were taken over
-	Left  []string // a sentence for the user about each choice that could not be
-
 	values []string // what was taken, each with its value in words
 	hints  []string // sentences about what was taken but means more here
+	left   []string // a sentence about each choice that could not be taken
 }
 
 // Sentences are all that the user is to be told, once: first what was taken over, in
 // one sentence with the values, then what could not be. There are none when there was
-// nothing. Left is among them.
+// nothing.
 func (t Taken) Sentences() []string {
 	var all []string
 	if len(t.values) > 0 {
 		all = append(all, "Taken over from the earlier Marshal: "+strings.Join(t.values, "; ")+". You can change it in Settings.")
 	}
-	return append(append(all, t.hints...), t.Left...)
+	return append(append(all, t.hints...), t.left...)
 }
 
-// TakeEarlier takes over what the user had chosen in an earlier Marshal, once, and
-// never in place of something that was ever chosen here. It returns the names of
-// the settings that were taken. When the engines cannot be asked just now, it
-// returns an error and looks at what depends on them again the next time.
-func (h *Head) TakeEarlier(ctx context.Context, e Earlier) ([]string, error) {
-	t, err := h.TakeOver(ctx, e)
-	return t.Names, err
-}
-
-// TakeOver is TakeEarlier, and tells also what could not be taken over.
+// TakeOver takes over what the user had chosen in an earlier Marshal, once, and
+// never in place of something that was ever chosen here. When the engines cannot be
+// asked just now, it returns an error and looks at what depends on them again the
+// next time.
 func (h *Head) TakeOver(ctx context.Context, e Earlier) (Taken, error) {
 	h.mu.Lock()
 	t := taking{ctx: ctx, h: h, box: h.box, asked: h.askedNow()}
@@ -104,7 +96,7 @@ func (t *taking) part(inProject bool, mark string, look func() error) {
 			err = t.mark(inProject, mark)
 		}
 		if err == nil {
-			t.done.Left = append(t.done.Left, t.left...)
+			t.done.left = append(t.done.left, t.left...)
 		}
 	}
 	if t.problem == nil {
@@ -158,7 +150,6 @@ func (t *taking) take(inProject bool, id string, data []byte, was string) (bool,
 	})
 	is = is && err == nil
 	if is {
-		t.done.Names = append(t.done.Names, choices.Title(id))
 		words := t.box.Say(id, data)
 		if id == choices.Workers {
 			words = choices.WordsOfWorkers(data)
