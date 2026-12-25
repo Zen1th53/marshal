@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/bridge"
+	"github.com/Zen1th53/marshal/internal/work/temporary"
 	"github.com/Zen1th53/marshal/internal/work/tools"
 )
 
@@ -53,7 +54,7 @@ func (h *Head) ToolsFor(program, conversation string) (ToolStart, error) {
 		}
 	}
 	if !open {
-		path, shut, err := bridge.Listen(func(ctx context.Context, in io.Reader, out io.Writer) {
+		path, shut, err := bridge.Listen(temporary.Make, func(ctx context.Context, in io.Reader, out io.Writer) {
 			_ = h.ServeChat(context.WithValue(ctx, conversationKey{}, conversation), in, out) // it ends with the engine
 		})
 		if err != nil {

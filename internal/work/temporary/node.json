@@ -1,0 +1,5 @@
+{
+  "address": "work/temporary",
+  "does": "Makes the temporary folders of this branch, and clears those that a killed Marshal has left.",
+  "children": []
+}

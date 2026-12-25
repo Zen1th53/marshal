@@ -20,22 +20,28 @@ const mostFile = 5 << 20
 
 // Now is the user's folder as it is, as a tree of git: with every changed and every
 // new file, but without those that git ignores. Neither the folder nor the user's
-// own list of files is touched. with gives a git with a list of its own.
-func Now(ctx context.Context, git Git, with func(index string) Git, top string) (tree string, err error) {
+// own list of files is touched. with gives a git with a list of its own, and temporary
+// makes the folder for that list and says how to remove it.
+func Now(ctx context.Context, git Git, with func(index string) Git, temporary func() (folder string, remove func(), err error), top string) (tree string, err error) {
 	failed := errors.New("Git could not read what is in your folder.")
-	folder, err := os.MkdirTemp("", "marshal-")
+	folder, remove, err := temporary()
 	if err != nil {
 		return "", failed
 	}
-	defer os.RemoveAll(folder)
+	defer remove()
 	index := filepath.Join(folder, "index")
 	// With a copy of the user's list git knows which files it need not read again.
 	if path, _, code := git(ctx, top, "rev-parse", "--git-path", "index"); code == 0 {
 		if path = strings.TrimSuffix(path, "\n"); !filepath.IsAbs(path) {
 			path = filepath.Join(top, path)
 		}
-		if data, err := os.ReadFile(path); err == nil {
-			_ = os.WriteFile(index, data, 0o600)
+		info, missing := os.Stat(path)
+		if data, err := os.ReadFile(path); missing == nil && err == nil && os.WriteFile(index, data, 0o600) == nil {
+			// By the age of the list git knows which files may have changed in the second
+			// in which it was written, and looks into those.
+			if os.Chtimes(index, info.ModTime(), info.ModTime()) != nil {
+				os.Remove(index)
+			}
 		}
 	}
 	own := with(index)
