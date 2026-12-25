@@ -292,10 +292,15 @@ func (p *Pages) Begin(changed func()) {
 	}
 }
 
-// Close stops every reply and every job.
+// Close stops every reply and every job. A page that asks others to look again ends
+// before they are waited for: settings, team, conversation, work, then the rest.
 func (p *Pages) Close() {
 	p.end()
+	p.chat.End()
+	p.settings.Wait()
+	p.team.Wait()
 	p.chat.Close()
+	p.work.Wait()
 	for _, one := range p.places {
 		one.Wait()
 	}

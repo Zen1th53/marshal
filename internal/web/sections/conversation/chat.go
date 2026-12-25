@@ -331,6 +331,9 @@ func (c *Chat) Engines() []Engine {
 	return slices.Clone(c.engines)
 }
 
+// End stops every reply and does not wait. Close is still to be called.
+func (c *Chat) End() { c.end() }
+
 // Close stops every reply and waits for its end.
 func (c *Chat) Close() {
 	c.end()
