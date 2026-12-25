@@ -72,7 +72,8 @@ func TestEarlierKnown(t *testing.T) {
 	}
 	o.write(o.state("notify"), "off\n") // as the first versions wrote it
 	o.write(o.state("inject-channel"), `{"revision":1,"values":{"memory-channel":"off"}}`)
-	if k := set(`{`); k.Memory != "off" || k.Notices != "off" || !k.Unread || len(k.Memories) != 3 {
+	o.write(o.state("marshal-provider"), "claude\n")
+	if k := set(`{`); k.Leads != "claude" || k.Memory != "off" || k.Notices != "off" || !k.Unread || len(k.Memories) != 3 {
 		t.Errorf("damaged settings: %+v", k)
 	}
 

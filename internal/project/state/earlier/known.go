@@ -19,6 +19,7 @@ type Known struct {
 	Map      *drawn.Map     // nil when none was accepted
 	Start    settings.Start // empty when nothing was chosen
 	Work     settings.Work
+	Leads    string // the engine that the Marshal itself ran on
 	// Memory and Notices are "off" when they were switched off here, else "".
 	Memory, Notices string
 	Unread          bool // some of the settings are there and could not be read
@@ -89,6 +90,7 @@ func (r Reader) Known() (Known, []string) {
 			*one.to = value
 		}
 	}
+	k.Leads, _ = settings.ReadOne(r.path("marshal-provider"), "") // only a hint: without it nothing is lost
 	return k, notes
 }
 

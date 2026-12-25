@@ -16,6 +16,9 @@ type EarlierKnown struct {
 	Map      *EarlierMap     // nil when no map was accepted
 	Start    EarlierStart    // empty when nothing was chosen
 	Work     EarlierWork
+	// Leads is the engine that the Marshal itself ran on here, chosen or not, with its
+	// name of then; "" when that is not known.
+	Leads string
 	// Memory and Notices are "off" when they were switched off in this project, else "".
 	Memory, Notices string
 	// Unread says that some of the settings are there and could not be read, so that
@@ -99,7 +102,7 @@ func (p *Project) EarlierKnown() EarlierKnown {
 	found, notes := state.Earlier(p.Folder).Known()
 	p.tell(notes)
 	w := found.Work
-	k := EarlierKnown{Start: EarlierStart(found.Start), Memory: found.Memory, Notices: found.Notices, Unread: found.Unread,
+	k := EarlierKnown{Start: EarlierStart(found.Start), Memory: found.Memory, Notices: found.Notices, Unread: found.Unread, Leads: found.Leads,
 		Work: EarlierWork{AtOnce: w.AtOnce, Minutes: w.Minutes, OfEngine: w.OfEngine, Silent: w.Silent, NeverSilent: w.NeverSilent,
 			Off: w.Off, TestCommand: w.TestCommand, Other: w.Other}}
 	for engine, s := range w.Models {
