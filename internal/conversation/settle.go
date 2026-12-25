@@ -8,9 +8,10 @@ import "cmp"
 // taken over only for its own engine and an effort only for its own model, and an
 // account only for its own engine. The permission mode also stays only with its
 // engine; for another one, and in a new conversation, it is what Needs.StartMode
-// says. Whether file changes are asked for is not a matter of the conversation: there the
-// present setting comes first. Both errors are sentences the user can read: with
-// noMode everything but the permission mode is settled.
+// says. A model that is left without an effort gets its usual one. Whether file changes
+// are asked for is not a matter of the conversation: there the present setting comes
+// first. Both errors are sentences the user can read: with noMode everything but the
+// permission mode is settled.
 func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error) {
 	if m.Engine != "" && m.Model != "" && m.Effort != "" && m.Account != "" && m.PermissionMode != "" && m.FileChanges != "" {
 		return m, nil, nil
@@ -41,6 +42,7 @@ func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error
 			m.Effort = cmp.Or(m.Effort, base.Effort)
 		}
 	}
+	m.Effort = h.effortOf(m.Engine, m.Model, m.Effort)
 	if m.PermissionMode == "" {
 		if goesOn && m.Engine == base.Engine {
 			m.PermissionMode = base.PermissionMode
@@ -52,4 +54,20 @@ func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error
 	}
 	m.FileChanges = changes
 	return m, noMode, nil
+}
+
+// effortOf is the effort to use with a model: the chosen one, or else the one that the
+// windows show as usual for it. An open session that is set to another model without an
+// effort can keep the one from the model before, and the turn would not tell it.
+func (h *Head) effortOf(engine, model, effort string) string {
+	if effort != "" || model == "" || h.needs.UsualEffort == nil {
+		return effort
+	}
+	return h.needs.UsualEffort(engine, model)
+}
+
+// whole is a voice with its effort named.
+func (h *Head) whole(v Voice) Voice {
+	v.Effort = h.effortOf(v.Engine, v.Model, v.Effort)
+	return v
 }
