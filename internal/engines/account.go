@@ -197,7 +197,7 @@ const (
 )
 
 // refusedBy is the window whose limit refused the last message, by the time at which it is
-// free again, or -1. It is used up, whatever the figures say.
+// free again, or -1.
 func (f facts) refusedBy() int {
 	by, best := -1, near
 	for i, l := range f.limits {
@@ -214,13 +214,14 @@ func (f facts) refusedBy() int {
 func (a *Account) fill(f facts, now time.Time) {
 	a.SignIn, a.Email, a.Plan, a.Checked = f.signIn, f.email, f.plan, f.checked
 	past := func(at time.Time) bool { return !at.IsZero() && !at.After(now) }
-	refused := f.full && !spent{f.fullAt, f.free}.over(now)
+	// A refusal counts until its time has come, or until figures that are surely later
+	// say something else.
+	refused := f.full && !(spent{f.fullAt, f.free}).over(now) && f.limitsAt.Before(f.fullAt.Add(lagging))
 	by := -1
 	if refused {
 		by = f.refusedBy()
 	}
-	// Without its window a refusal counts until figures show room that are surely later.
-	alone := refused && by < 0 && f.limitsAt.Before(f.fullAt.Add(lagging)) &&
+	alone := refused && by < 0 &&
 		!slices.ContainsFunc(f.limits, func(l limits.Limit) bool { return l.Pool == "" && l.Used >= 100 && !past(l.Resets) })
 	when := "Told by " + a.Title + " when it refused a message"
 	if alone {

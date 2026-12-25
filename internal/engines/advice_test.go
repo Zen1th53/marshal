@@ -216,3 +216,27 @@ func TestPlayedAdvises(t *testing.T) {
 		t.Errorf("%+v", failed)
 	}
 }
+
+// Claude Code may write its plan in its mode Plan, so when that fails it went wrong. For
+// what the mode did refuse the engine's own reason stays.
+func TestPlanThatFails(t *testing.T) {
+	path := ""
+	h, _ := headWith(t, "claude", func(f *fake, _ <-chan struct{}) object {
+		f.update("tool_call", object{"toolCallId": "w", "kind": "edit", "status": "in_progress", "rawInput": object{"file_path": path, "content": "x"}})
+		f.update("tool_call_update", object{"toolCallId": "w", "status": "failed", "content": []object{{"type": "content", "content": object{"type": "text", "text": "The disk is full."}}}})
+		return object{"stopReason": "end_turn"}
+	})
+	folder := t.TempDir()
+	s, failed := h.Open(t.Context(), Order{Engine: "claude", Folder: folder, Mode: "plan"})
+	if failed != nil {
+		t.Fatal(failed.Text)
+	}
+	for file, declined := range map[string]bool{filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "plans", "one.md"): false, filepath.Join(folder, "a.txt"): true} {
+		path = file
+		for e := range h.Send(t.Context(), s, Message{Text: "Go."}) {
+			if a := e.Activity; a.State == Broken && (a.Declined != declined || a.Why != "The disk is full.") {
+				t.Errorf("%s: %+v", file, a)
+			}
+		}
+	}
+}

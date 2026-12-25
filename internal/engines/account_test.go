@@ -216,6 +216,12 @@ func TestFiguresAtALimit(t *testing.T) {
 	if h.Limits(t.Context()); !of(h, "codex")[0].Full {
 		t.Error("the same late figures, asked again, make room")
 	}
+	h.mu.Lock()
+	h.known[key{engine: "codex"}].fullAt = time.Now().Add(-lagging - time.Minute)
+	h.mu.Unlock()
+	if now := h.Limits(t.Context()); len(now) != 2 || now[0].Used != 58 || of(h, "codex")[0].Full || !h.RoomFor("codex", "", "") {
+		t.Errorf("later figures do not count: %+v", now)
+	}
 	refuse(nil, nil)
 	ends("a refusal that does not say which limit", 100)
 	refuse(nil, object{"code": -32603, "message": "Internal error"})

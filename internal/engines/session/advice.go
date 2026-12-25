@@ -25,7 +25,8 @@ func (k kind) noAdvice() *Problem {
 	return &Problem{Text: k.title + " has no mode here in which it only reads, so it cannot only advise."}
 }
 
-// onlyReads is why such a change was not done. The engine's own words can name its tools.
+// onlyReads is why a change was not done that denied reports, where the engine gives no
+// reason, or one that can name a tool which was taken away.
 const onlyReads = "In this mode it only reads."
 
 // denied reports that a change which the engine never asked about failed in the mode in
@@ -35,7 +36,13 @@ func (s *Session) denied(o *tool) bool {
 	if s.order.Advises && s.kind.noShell && o.command() != "" { // the tool for it was taken away
 		changes = true
 	}
-	return changes && !o.asked && s.kind.reads != "" && s.optionLocked(Mode).current == s.kind.reads
+	return changes && !o.asked && !s.keeps(o) && s.kind.reads != "" && s.optionLocked(Mode).current == s.kind.reads
+}
+
+// keeps reports a call about a file that the engine keeps for itself, such as its plan.
+func (s *Session) keeps(o *tool) bool {
+	path := o.path()
+	return path != "" && s.kind.ownFile != nil && s.kind.ownFile(s.order.Env, o.kind, path) != ""
 }
 
 // strays ends the answer of a session that only advises when a call has changed a file
@@ -50,8 +57,8 @@ func (s *Session) strays(t *turn, o *tool) {
 	default:
 		return
 	}
-	if path := o.path(); path != "" && s.kind.ownFile != nil && s.kind.ownFile(s.order.Env, o.kind, path) != "" {
-		return // it keeps notes and plans of its own
+	if s.keeps(o) {
+		return
 	}
 	t.strayed = s.kind.title + " should only advise, but it did this without asking: " + s.words(o) + ". Marshal stopped it. What it did is not undone."
 	go s.stop(t)
