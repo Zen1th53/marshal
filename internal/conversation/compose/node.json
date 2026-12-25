@@ -1,6 +1,6 @@
 {
   "address": "conversation/compose",
-  "does": "Message box: text, +, attachments, send without Confirm.",
+  "does": "The message made ready to be sent: its text, its files, and what has changed in the project since the last one.",
   "children": [
     "state"
   ]

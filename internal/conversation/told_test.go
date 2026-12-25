@@ -20,7 +20,6 @@ func last(t *testing.T, h *Head, id string) Turn {
 func TestKnownForGetsConversationAndEngine(t *testing.T) {
 	s := newStage()
 	h := connected(Needs{Engine: s.Engine, Store: memoryStore(),
-		Known:    func() string { return "known to all" },
 		KnownFor: func(conversation, engine string) string { return "known for " + conversation + " and " + engine },
 	})
 	id := ""
@@ -28,7 +27,7 @@ func TestKnownForGetsConversationAndEngine(t *testing.T) {
 		events := h.Take(context.Background(), Message{Conversation: id, Text: "Go", Engine: engine})
 		s.ends <- Event{Kind: Finished}
 		id = rest(t, events)[0].Conversation
-		if !strings.Contains(s.full[n], "known for "+id+" and "+engine) || strings.Contains(s.full[n], "known to all") {
+		if !strings.Contains(s.full[n], "known for "+id+" and "+engine) {
 			t.Fatalf("the engine was told: %s", s.full[n])
 		}
 	}
@@ -64,7 +63,7 @@ func TestNameOfThePointedPartStays(t *testing.T) {
 func TestModeThatMovesBetweenRepliesIsToldAndStays(t *testing.T) {
 	var set, opened []string
 	s := newStage()
-	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	s.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		opened = append(opened, c.PermissionMode)
 		return "s", nil
 	}
@@ -184,7 +183,7 @@ func TestWhatEnginesTellBesideTheText(t *testing.T) {
 func TestAnotherAccountTakesOver(t *testing.T) {
 	s := newStage()
 	var opened []EngineChoice
-	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	s.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		opened = append(opened, c)
 		return c.Account, nil
 	}
@@ -260,7 +259,7 @@ func TestAnotherAccountTakesOver(t *testing.T) {
 func TestSignInIsToldWithTheFailure(t *testing.T) {
 	want := SignIn{Engine: "a", Account: "2"}
 	atOpen := scripted()
-	atOpen.Open = func(context.Context, EngineChoice) (Session, error) {
+	atOpen.OpenTelling = func(context.Context, EngineChoice, func(string)) (Session, error) {
 		return nil, &Failure{Text: "Nobody is signed in.", SignIn: &want}
 	}
 	for _, engine := range []Engine{atOpen, scripted(Event{Kind: Failed, Text: "Nobody is signed in.", SignIn: &want})} {

@@ -33,10 +33,6 @@ type Message struct {
 	// another mode, also the engine's start mode, by naming its id.
 	PermissionMode string
 
-	// FileChanges is replaced by PermissionMode and stays only until nobody sets
-	// it any more.
-	FileChanges FileChanges // empty is what Needs.Start says now, also in an existing conversation
-
 	// About is a text for the engine that the user did not type, such as what a
 	// chosen part of a drawing is. It goes in front of Text and is saved beside it.
 	About string
@@ -51,13 +47,11 @@ type Message struct {
 
 	// Second is another model that answers beside the one above, which is the lead then.
 	// Where it is nil, an existing conversation keeps the second it has, and a new one has
-	// none; Head.RemoveSecond takes it away. A message whose lead is the present second
+	// none; Head.SetVoices takes it away. A message whose lead is the present second
 	// makes the two change places.
 	Second *Voice
 	// Who answers this message where two models are chosen: empty for both, or only one.
 	Who Seat
-
-	actsOn string // as in Turn.ActsOn
 
 	// Origin is a conversation that the user had with an engine itself and goes on with
 	// here, in a new conversation. Marshal cannot read what was said there, so the first
@@ -99,15 +93,6 @@ type Said struct {
 	User  string `json:"user,omitempty"`
 	Reply string `json:"reply,omitempty"`
 }
-
-// FileChanges says whether the engine asks before it changes files. It is
-// replaced by the engines' own permission modes.
-type FileChanges string
-
-const (
-	ChangesFree     FileChanges = "free"      // it changes files in the project's folder by itself
-	ChangesAskFirst FileChanges = "ask-first" // every change is a question first
-)
 
 // EventKind says what an Event is.
 type EventKind string
@@ -157,7 +142,7 @@ const (
 	// VoiceStarted and VoiceEnded stand around the reply of one of two models: Voice says
 	// which, and Facts names it. They come only where two are chosen, for each that is
 	// asked. VoiceEnded has the facts line, Stopped as in Finished, or in Text why it
-	// failed, with Button, SignIn, Limit and Silent. It does not end the stream: that is
+	// failed, with Button and SignIn. It does not end the stream: that is
 	// done by one Finished or Failed for the whole turn, which is that of the lead where
 	// the lead was asked. A window shows no second line for that one.
 	VoiceStarted EventKind = "voice-started"
@@ -167,8 +152,8 @@ const (
 // Event is one event of a reply. The engine's stream and the stream Take
 // returns both use it; an engine leaves Conversation, Turn, Stopped, EndedByMarshal,
 // Question.At and Facts.Sent empty and never sends Answered. A Failed of an engine
-// may name engine and model in Facts, and then the tokens and the duration too: a stopped
-// reply has used some.
+// may name engine and model in Facts, and then the tokens too: a stopped reply has used
+// some. Facts.Duration of an engine is not used.
 type Event struct {
 	Kind           EventKind
 	Conversation   string // set on every event of Take
@@ -188,9 +173,9 @@ type Event struct {
 
 	PermissionMode string // the id of the engine's permission mode; only with ModeChanged
 
-	// Limit says that the message failed because a usage limit is reached. An
-	// engine sets it with Failed. The user is then asked what to do, inside the
-	// same turn, so the Failed itself is not passed on.
+	// Limit says that the message failed because a usage limit is reached. Only an
+	// engine sets it, with Failed. The user is then asked what to do, inside the
+	// same turn, so the Failed itself is not passed on; of two models Limited says it.
 	Limit *Limit
 	Added *Added // only with AddedToTurn
 
@@ -208,17 +193,7 @@ type Event struct {
 
 	// Voice says whose reply the event belongs to where two models are chosen. It is empty
 	// for what belongs to the whole turn, and always with one model.
-	Voice  Seat
-	Silent *Silent // only with VoiceEnded, when it failed
-}
-
-// Silent says that one of two models gave no whole reply, and offers to go on with the
-// other one alone: Head.GoOnWithOne(conversation, GoOnWith).
-type Silent struct {
-	Voice    Seat   `json:"voice"`
-	Text     string `json:"text"` // a plain sentence
-	GoOnWith Seat   `json:"goOnWith"`
-	Button   string `json:"button"` // the title of the click
+	Voice Seat
 }
 
 // Limit is a usage limit that is reached.
@@ -329,9 +304,6 @@ type Facts struct {
 	Duration  time.Duration `json:"duration"` // nanoseconds; what the user waited, from Sent to the end
 	Sent      time.Time     `json:"sent"`     // when the user's message was sent
 
-	// EngineDuration is the engine's own part of Duration, in nanoseconds: without
-	// an installation and the opening of the session. An engine tells it as Duration.
-	EngineDuration time.Duration `json:"engineDuration,omitempty"`
 	// The last ContextFilled of the turn. 0 is not known.
 	ContextUsed int `json:"contextUsed,omitempty"`
 	ContextSize int `json:"contextSize,omitempty"`
@@ -360,18 +332,17 @@ type Part struct {
 
 // Turn is one message of the user and the reply to it.
 type Turn struct {
-	ID          string      `json:"id"`
-	Text        string      `json:"text"`                // the user's message
-	About       string      `json:"about,omitempty"`     // as in Message: not typed by the user
-	AboutName   string      `json:"aboutName,omitempty"` // as in Message
-	Before      []Said      `json:"before,omitempty"`    // as in Message: only in a first turn
-	Origin      *Origin     `json:"origin,omitempty"`    // as in Message: only in a first turn
-	Files       []File      `json:"files,omitempty"`
-	Account     string      `json:"account,omitempty"` // as in Message
-	Engine      string      `json:"engine"`            // what this message was sent with, also when the user left it open
-	Model       string      `json:"model"`
-	Effort      string      `json:"effort"`
-	FileChanges FileChanges `json:"fileChanges,omitempty"` // replaced by PermissionMode
+	ID        string  `json:"id"`
+	Text      string  `json:"text"`                // the user's message
+	About     string  `json:"about,omitempty"`     // as in Message: not typed by the user
+	AboutName string  `json:"aboutName,omitempty"` // as in Message
+	Before    []Said  `json:"before,omitempty"`    // as in Message: only in a first turn
+	Origin    *Origin `json:"origin,omitempty"`    // as in Message: only in a first turn
+	Files     []File  `json:"files,omitempty"`
+	Account   string  `json:"account,omitempty"` // as in Message
+	Engine    string  `json:"engine"`            // what this message was sent with, also when the user left it open
+	Model     string  `json:"model"`
+	Effort    string  `json:"effort"`
 
 	// PermissionMode is the id of the engine's permission mode that the message
 	// was sent with, or of the one the engine went over to during the turn. The
@@ -394,8 +365,6 @@ type Turn struct {
 	// the message was closed. Unlike CutOff it stays after Head.SendAgain and
 	// Head.Leave, and in a copy. Without a known end Facts.Duration is 0.
 	EndedByMarshal bool `json:"endedByMarshal,omitempty"`
-	// Again says that the message had been sent before; see Head.SendAgain.
-	Again bool `json:"again,omitempty"`
 	// EngineSession is the engine's own name of the session, see Engine.Key.
 	EngineSession string `json:"engineSession,omitempty"`
 
@@ -414,23 +383,14 @@ type Turn struct {
 	Who    Seat   `json:"who,omitempty"` // as in Message
 	// SecondReply is what the second said; nil when it was not asked.
 	SecondReply *SecondReply `json:"secondReply,omitempty"`
-	// Silent are those that failed. A window offers the click only in the last turn, and
-	// only while Conversation.GoesOn has a second.
-	Silent []Silent `json:"silent,omitempty"`
-	// ActsOn is the turn whose SecondReply the lead was to act on, see Head.LetLeadAct.
-	// Text is then empty, and AboutName says what was sent.
-	ActsOn string `json:"actsOn,omitempty"`
 }
 
 // SecondReply is the reply of Turn.Second. The fields are as in Turn.
 type SecondReply struct {
-	// PermissionMode is the mode in which the engine only reads and plans; empty when it
-	// was not reached.
-	PermissionMode string    `json:"permissionMode,omitempty"`
-	Notes          []string  `json:"notes,omitempty"`
-	Steps          []Step    `json:"steps,omitempty"`
-	Reply          []Part    `json:"reply,omitempty"`
-	State          TurnState `json:"state"`
+	Notes []string  `json:"notes,omitempty"`
+	Steps []Step    `json:"steps,omitempty"`
+	Reply []Part    `json:"reply,omitempty"`
+	State TurnState `json:"state"`
 	// CutOff says that Marshal itself ended before the reply did. Where the lead was done,
 	// Turn.CutOff is false and this one is true, and Head.SendAgain and Head.Leave are
 	// offered all the same: the message then goes to the second alone. It is false again
@@ -455,7 +415,7 @@ type Summary struct {
 
 	Pinned  bool // it stands before the others; see Head.Pin
 	Waiting int  // how many messages wait in it; see Head.Waiting
-	Cleared bool // all but its last turn was removed to make room; see Needs.Room
+	Cleared bool // all but its last turn was removed to make room
 }
 
 // Conversation is one conversation with all its turns, in order.
@@ -472,16 +432,15 @@ type Conversation struct {
 
 // Settings is what a conversation goes on with: what its last turn was sent with,
 // or, in a copy in which nothing was said yet, what the first conversation went on
-// with when it was copied, or what was chosen since with Head.SetSecond, Head.RemoveSecond,
-// Head.Swap or Head.GoOnWithOne. The fields are as in Turn, and empty where nothing is known.
+// with when it was copied, or what was chosen since with Head.SetVoices. The fields are as in
+// Turn, and empty where nothing is known.
 type Settings struct {
-	Engine         string      `json:"engine,omitempty"`
-	Account        string      `json:"account,omitempty"`
-	Model          string      `json:"model,omitempty"`
-	Effort         string      `json:"effort,omitempty"`
-	PermissionMode string      `json:"permissionMode,omitempty"`
-	ModeUnknown    bool        `json:"modeUnknown,omitempty"` // Needs.StartMode is asked again
-	FileChanges    FileChanges `json:"fileChanges,omitempty"`
+	Engine         string `json:"engine,omitempty"`
+	Account        string `json:"account,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Effort         string `json:"effort,omitempty"`
+	PermissionMode string `json:"permissionMode,omitempty"`
+	ModeUnknown    bool   `json:"modeUnknown,omitempty"` // Needs.StartMode is asked again
 
 	Second *Voice `json:"second,omitempty"` // the model that answers beside this one; nil with one model
 }

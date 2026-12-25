@@ -36,6 +36,7 @@ type Head struct {
 	line     *waiting.Line
 	sending  sync.Mutex     // held while a waiting message is taken to be sent
 	making   sync.Mutex     // held while room is made
+	room     int64          // how many bytes the saved conversations may take
 	spare    time.Duration  // added to the reset of a limit
 	look     time.Duration  // how often a question about a limit looks whether the reset has come
 	every    time.Duration  // how often a reply is saved while it comes

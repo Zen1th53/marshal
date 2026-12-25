@@ -25,9 +25,9 @@ func (h *Head) SendAgain(conversation, turn string) error {
 	if err != nil {
 		return err
 	}
-	m := Message{Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Who: t.unanswered(), actsOn: t.ActsOn}
+	m := Message{Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Who: t.unanswered()}
 	if m.Who != SeatSecond { // otherwise the lead stays who it is now
-		m.Engine, m.Account, m.Model, m.Effort, m.PermissionMode, m.FileChanges = t.Engine, t.Account, t.Model, t.Effort, t.PermissionMode, t.FileChanges
+		m.Engine, m.Account, m.Model, m.Effort, m.PermissionMode = t.Engine, t.Account, t.Model, t.Effort, t.PermissionMode
 	}
 	id, err := h.wait(m, true, true)
 	if err != nil {
@@ -176,21 +176,18 @@ func (h *Head) Copy(conversation, before string) (Copied, error) {
 // before it, so that asking again and again leads through all that are still there.
 func (h *Head) CopiedFrom(conversation string) string { return h.book.CopiedFrom(conversation) }
 
-// usualRoom is Needs.Room when nothing else is said.
+// usualRoom is how many bytes the saved conversations of a project may take. Near it the
+// oldest ones lose all but their last turn.
 const usualRoom = 256 << 20
 
 // makeRoom removes old text when the conversations take too much room, and names
 // what it removed. Nothing is removed when nobody could be told.
 func (h *Head) makeRoom() {
-	limit := h.needs.Room
-	if limit == 0 {
-		limit = usualRoom
-	}
-	if limit < 0 || h.needs.Tell == nil || !h.making.TryLock() {
+	if h.needs.Tell == nil || !h.making.TryLock() {
 		return
 	}
 	defer h.making.Unlock()
-	cleared, err := h.book.MakeRoom(limit, func(id string) bool {
+	cleared, err := h.book.MakeRoom(h.room, func(id string) bool {
 		h.mu.Lock()
 		runs := h.running[id] != nil
 		h.mu.Unlock()

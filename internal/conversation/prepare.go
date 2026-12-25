@@ -24,8 +24,7 @@ func (h *Head) Prepare(m Message) {
 //
 // An earlier conversation goes on in the engine's own session of it. Of those that were only
 // looked at, the last one keeps its session, and the one before is closed. Where a turn
-// runs nothing is done. A choice that is kept with SetVoices, Swap or GoOnWithOne does this
-// itself. Only the lead is made ready, not a second model.
+// runs nothing is done. A choice that is kept with SetVoices does this itself. Only the lead is made ready, not a second model.
 //
 // A permission mode that m names is left out: a waiting session has the one that is saved,
 // because the message can come from another window, where nobody chose that mode. The message
@@ -127,5 +126,5 @@ func (h *Head) adopt() (id string) {
 }
 
 func choiceOf(m Message) session.Choice {
-	return session.Choice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
+	return session.Choice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort}
 }

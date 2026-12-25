@@ -30,7 +30,7 @@ func (k *keeping) head() *Head {
 		Start:       func() EngineChoice { return EngineChoice{Engine: "fake"} },
 		UsualEffort: func(_, model string) string { return usualOf[model] },
 		Engine: Engine{
-			Open: func(_ context.Context, c EngineChoice) (Session, error) {
+			OpenTelling: func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 				k.mu.Lock()
 				defer k.mu.Unlock()
 				k.opened++
@@ -52,6 +52,7 @@ func (k *keeping) head() *Head {
 			Modes: func(Session) Modes {
 				return Modes{Now: "plan", List: []Mode{{ID: "plan", Name: "Plan"}}}
 			},
+			Reads: func(string) Reading { return Reading{Holds: true} },
 			Send: func(_ context.Context, s Session, _ EngineMessage) <-chan Event {
 				k.mu.Lock()
 				defer k.mu.Unlock()

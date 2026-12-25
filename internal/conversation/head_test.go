@@ -62,7 +62,7 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 	var received []string
 	opened, closed := 0, 0
 	engine := Engine{
-		Open: func(context.Context, EngineChoice) (Session, error) { opened++; return "s1", nil },
+		OpenTelling: func(context.Context, EngineChoice, func(string)) (Session, error) { opened++; return "s1", nil },
 		Send: func(_ context.Context, _ Session, m EngineMessage) <-chan Event {
 			received = append(received, m.Text)
 			out := make(chan Event)
@@ -177,7 +177,7 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 func TestStopKeepsWhatArrived(t *testing.T) {
 	cancelled := make(chan struct{})
 	engine := Engine{
-		Open: func(context.Context, EngineChoice) (Session, error) { return "s1", nil },
+		OpenTelling: func(context.Context, EngineChoice, func(string)) (Session, error) { return "s1", nil },
 		Send: func(context.Context, Session, EngineMessage) <-chan Event {
 			out := make(chan Event)
 			go func() {

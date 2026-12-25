@@ -15,7 +15,7 @@ func planOf(text string) Event {
 // An engine that comes later knows the plan and what the user said to it.
 func TestAPlanAndItsAnswerAreToldToWhoComesLater(t *testing.T) {
 	d := newDuo()
-	d.OtherEngines = func(string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }
+	d.TakeOver = func(_, _ string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }
 	h := connected(d.Needs)
 	events := h.Take(context.Background(), Message{Text: "one", Engine: "a"})
 	_, s := d.got(t, "lead a", 1)
@@ -70,7 +70,7 @@ func TestTheSecondWritesNoPlansWithoutAnEnd(t *testing.T) {
 // The windows name a model with each message, so all hear when another one answers now.
 func TestEveryWindowHearsThatAnotherModelAnswers(t *testing.T) {
 	d := newDuo()
-	d.OtherEngines = func(string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }
+	d.TakeOver = func(_, _ string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }
 	h := connected(d.Needs)
 	news := h.Watch(context.Background())
 	voices := func(id, engine, model string) {

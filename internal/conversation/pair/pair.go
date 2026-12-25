@@ -32,14 +32,6 @@ func (m Model) Whole() string {
 	return m.Engine + " (" + m.Name + ")"
 }
 
-// Short is the engine, and the model only where the other one has the same engine.
-func (m Model) Short(other Model) string {
-	if m.Engine != "" && m.Engine != other.Engine {
-		return m.Engine
-	}
-	return m.Whole()
-}
-
 // Turn is what a model did not hear of one turn. User is empty when it knows the message.
 type Turn struct {
 	User  string
@@ -62,10 +54,6 @@ func Role(lead Model) string { return told.Role(lead.Whole()) }
 // Reminder goes with each later message to the second, and says who leads now.
 func Reminder(lead Model) string { return told.Reminder(lead.Whole()) }
 
-// NotSure is what the user is told before a model of an engine is added as the second, where
-// nobody can say whether something keeps the engine from changing files.
-func NotSure(engine string) string { return told.NotSure(engine) }
-
 // Loose is why a model of an engine that nothing holds cannot be the second.
 func Loose(engine string) string { return told.Loose(engine) }
 
@@ -81,16 +69,8 @@ const Again = told.Again
 // InMessage stands in the place of a reply that the message itself holds.
 const InMessage = told.InMessage
 
-// ActOn asks the lead to act on a reply of the second.
-func ActOn(second Model, reply string) string { return told.ActOn(second.Whole(), reply) }
-
 // Beside marks a reply of the second among what was said earlier.
 func Beside(second Model, reply string) string { return told.Beside(second.Whole(), reply) }
-
-// Silent is what the user is told when one of the two gave no whole reply.
-func Silent(one Model, why string, other Model) (sentence, button string) {
-	return told.Silent(one.Short(other), why, other.Short(one))
-}
 
 // Shorten leaves out the middle of a very long text.
 func Shorten(text string) string { return told.Shorten(text) }

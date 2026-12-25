@@ -81,13 +81,6 @@ func Run(stop context.Context, engine Engine, emit func(Event)) Result {
 }
 
 func (r *run) follow(stop context.Context, engine Engine) {
-	began := time.Now()
-	defer func() {
-		if r.Facts.Duration == 0 {
-			r.Facts.Duration = time.Since(began)
-		}
-	}()
-
 	// The engine's own context outlives stop, so that it can end its turn properly.
 	life, end := context.WithCancel(context.WithoutCancel(stop))
 	events := engine.Send(life)

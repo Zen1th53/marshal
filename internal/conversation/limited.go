@@ -45,13 +45,14 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		result.Parts = nil
 
 		id := fmt.Sprintf("limit-%s-%d", live.turn, round)
-		var q Question
+		text, choices := "", []limit.Choice(nil)
 		if result.Missing {
-			q = insteadQuestion(id, others, result)
+			text, choices = limit.Instead(result.Failure, others)
 		} else {
 			until = result.Limit.Until
-			q = limitQuestion(id, others, result)
+			text, choices = limit.Ask(result.Failure, until, time.Now(), others)
 		}
+		q := Question{ID: id, Text: text, At: time.Now(), Choices: convert(choices, func(c limit.Choice) Choice { return Choice(c) })}
 		asked := *turn
 		asked.Reply = slices.Concat(turn.Reply, []Part{{Question: &Question{ID: q.ID, Text: q.Text, Choices: q.Choices}}})
 		live.saved.lead(asked) // it can wait for hours
@@ -136,25 +137,10 @@ func (h *Head) lastWith(m Message, isNew bool) (model, effort string) {
 
 // takeOver returns what could go on with a message instead of its engine and account.
 func (h *Head) takeOver(m Message) []limit.Engine {
-	var others []OtherEngine
-	switch {
-	case h.needs.TakeOver != nil:
-		others = h.needs.TakeOver(m.Engine, m.Account)
-	case h.needs.OtherEngines != nil:
-		others = h.needs.OtherEngines(m.Engine)
+	if h.needs.TakeOver == nil {
+		return nil
 	}
-	return convert(others, func(e OtherEngine) limit.Engine { return limit.Engine(e) })
-}
-
-func limitQuestion(id string, others []limit.Engine, failed reply.Result) Question {
-	text, choices := limit.Ask(failed.Failure, failed.Limit.Until, time.Now(), others)
-	return Question{ID: id, Text: text, At: time.Now(), Choices: convert(choices, func(c limit.Choice) Choice { return Choice(c) })}
-}
-
-// insteadQuestion asks which other engine is to answer where the chosen one is not there.
-func insteadQuestion(id string, others []limit.Engine, failed reply.Result) Question {
-	text, choices := limit.Instead(failed.Failure, others)
-	return Question{ID: id, Text: text, At: time.Now(), Choices: convert(choices, func(c limit.Choice) Choice { return Choice(c) })}
+	return convert(h.needs.TakeOver(m.Engine, m.Account), func(e OtherEngine) limit.Engine { return limit.Engine(e) })
 }
 
 // askLimit asks and returns the chosen choice. It returns "" when the turn is

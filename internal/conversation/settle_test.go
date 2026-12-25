@@ -9,7 +9,7 @@ import (
 func TestWhatWasLeftOpenIsSettled(t *testing.T) {
 	var opened []EngineChoice
 	engine := scripted(Event{Kind: Finished})
-	engine.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	engine.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		opened = append(opened, c)
 		return "s", nil
 	}
@@ -27,7 +27,7 @@ func TestWhatWasLeftOpenIsSettled(t *testing.T) {
 	}
 
 	id, got := say(Message{})
-	want := EngineChoice{Engine: "codex", Model: "luna", Effort: "low", FileChanges: ChangesFree, Conversation: id}
+	want := EngineChoice{Engine: "codex", Model: "luna", Effort: "low", Conversation: id}
 	if got != want {
 		t.Fatalf("a new conversation: %+v", got)
 	}
@@ -36,23 +36,13 @@ func TestWhatWasLeftOpenIsSettled(t *testing.T) {
 	if _, got = say(Message{Conversation: id}); got != want || len(opened) != 1 {
 		t.Fatalf("the conversation was moved: %+v", opened)
 	}
-	// The setting for file changes counts from the next message on.
-	start.FileChanges = ChangesAskFirst
-	want.FileChanges = ChangesAskFirst
-	if _, got = say(Message{Conversation: id}); got != want || len(opened) != 2 {
-		t.Fatalf("file changes: %+v", opened)
-	}
-	c, err := h.Open(id)
-	if err != nil || c.Turns[2].Engine != "codex" || c.Turns[2].Model != "luna" || c.Turns[2].FileChanges != ChangesAskFirst {
-		t.Fatalf("saved: %+v %v", c, err)
-	}
 	// A model is not carried to another engine, nor an effort to another model.
-	want = EngineChoice{Engine: "claude", FileChanges: ChangesAskFirst, Conversation: id}
+	want = EngineChoice{Engine: "claude", Conversation: id}
 	if _, got = say(Message{Conversation: id, Engine: "claude"}); got != want {
 		t.Fatalf("another engine: %+v", got)
 	}
-	other, got := say(Message{Model: "sonnet", FileChanges: ChangesFree})
-	if want = (EngineChoice{Engine: "claude", Model: "sonnet", FileChanges: ChangesFree, Conversation: other}); got != want {
+	other, got := say(Message{Model: "sonnet"})
+	if want = (EngineChoice{Engine: "claude", Model: "sonnet", Conversation: other}); got != want {
 		t.Fatalf("another model: %+v", got)
 	}
 }
@@ -68,7 +58,7 @@ func TestEngineIsToldWhatIsKnownAndWhatTheMessageIsAbout(t *testing.T) {
 		return out
 	}
 	store := memoryStore()
-	needs := Needs{Engine: engine, Store: store, Known: func() string { return "Known: deploys are on Mondays." }}
+	needs := Needs{Engine: engine, Store: store, KnownFor: func(_, _ string) string { return "Known: deploys are on Mondays." }}
 	h := connected(needs)
 	id := ""
 	say := func(m Message) string {

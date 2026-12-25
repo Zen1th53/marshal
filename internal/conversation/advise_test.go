@@ -32,7 +32,7 @@ func TestASecondThatWritesIsStopped(t *testing.T) {
 		second.says <- Event{Kind: ActivityStep, Activity: Activity{ID: "1", Title: "Change a.md", State: ActivityStarted, Change: "+ x"}}
 		second.says <- Event{Kind: ActivityStep, Activity: Activity{ID: "1", State: ActivityDone, Change: "+ x"}}
 		all := until(t, events, VoiceEnded)
-		if end := all[len(all)-1]; end.Voice != SeatSecond || !strings.Contains(end.Text, "changed a file") || end.Silent == nil || end.Silent.GoOnWith != SeatLead {
+		if end := all[len(all)-1]; end.Voice != SeatSecond || !strings.Contains(end.Text, "changed a file") {
 			t.Fatalf("%+v", end)
 		}
 		if h.seconds.Has(id) {
@@ -96,12 +96,12 @@ func TestARefusedStepOfTheSecondIsDeclined(t *testing.T) {
 func TestWhatTheSecondCanPromiseIsToldBefore(t *testing.T) {
 	d := newDuo()
 	var opened []EngineChoice
-	open := d.Engine.Open
-	d.Engine.Open = func(ctx context.Context, c EngineChoice) (Session, error) {
+	open := d.Engine.OpenTelling
+	d.Engine.OpenTelling = func(ctx context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		d.mu.Lock()
 		opened = append(opened, c)
 		d.mu.Unlock()
-		return open(ctx, c)
+		return open(ctx, c, nil)
 	}
 	d.Engine.SetMode = func(_ context.Context, s Session, _ string) error { t.Error("the mode was set afterwards"); return nil }
 	d.Engine.Reads = func(engine string) Reading {
@@ -132,12 +132,8 @@ func TestWhatTheSecondCanPromiseIsToldBefore(t *testing.T) {
 			t.Errorf("opened in %q", c.PermissionMode)
 		}
 	}
-	if h.SetSecond(id, Voice{Engine: "d", Model: "d1"}) == nil {
-		t.Error("an engine that nothing holds was taken")
-	}
-	c := &Voice{Engine: "c", Model: "c1"}
-	for _, err := range []error{h.SetSecond(id, *c), h.SetVoices(id, Voice{Engine: "a", Model: "a1"}, c)} {
-		if err == nil || !strings.Contains(err.Error(), "C names no") {
+	for engine, why := range map[string]string{"d": "D cannot be the second model", "c": "C names no"} {
+		if err := h.SetVoices(id, Voice{Engine: "a", Model: "a1"}, &Voice{Engine: engine, Model: "x"}); err == nil || !strings.Contains(err.Error(), why) {
 			t.Errorf("%v", err)
 		}
 	}
@@ -254,7 +250,7 @@ func TestOnlyTheSecondWasCutOff(t *testing.T) {
 	h4.Close()
 
 	h3, d3 := killed() // the second is gone, so nothing is offered, and the lead is not asked anew
-	must(t, h3.RemoveSecond(id))
+	alone(t, h3, id, SeatLead)
 	if last(t, h3, id).SecondReply.CutOff || h3.SendAgain(id, turn.ID) == nil || len(d3.sent) != 0 {
 		t.Fatal("it is offered without a second")
 	}

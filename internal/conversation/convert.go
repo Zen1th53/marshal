@@ -74,7 +74,7 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 				Question: reply.Question{ID: ev.Question.ID, Text: ev.Question.Text, Reason: ev.Question.Reason, Plan: ev.Question.Plan, At: time.Now(), Choices: convert(ev.Question.Choices, toReplyChoice)},
 				Facts: reply.Facts{
 					Engine: ev.Facts.Engine, Model: ev.Facts.Model,
-					TokensIn: ev.Facts.TokensIn, TokensOut: ev.Facts.TokensOut, Duration: ev.Facts.Duration,
+					TokensIn: ev.Facts.TokensIn, TokensOut: ev.Facts.TokensOut,
 				},
 				Context: reply.Context(ev.Context),
 				Button:  (*reply.Button)(ev.Button),
@@ -144,7 +144,7 @@ func convertParts(parts []reply.Part, given func(question string) (answer, words
 // stands in known where nobody knows its title.
 func facts(result reply.Result, known Facts, id string) Facts {
 	told := result.Facts
-	known.TokensIn, known.TokensOut, known.EngineDuration = told.TokensIn, told.TokensOut, told.Duration
+	known.TokensIn, known.TokensOut = told.TokensIn, told.TokensOut
 	known.ContextUsed, known.ContextSize = result.Context.Used, result.Context.Size
 	known.Duration = time.Since(known.Sent)
 	if told.Engine != "" {

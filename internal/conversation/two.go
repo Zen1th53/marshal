@@ -1,10 +1,6 @@
 package conversation
 
-import (
-	"context"
-
-	"github.com/Zen1th53/marshal/internal/conversation/pair"
-)
+import "context"
 
 // answerInPair gets the replies to a message where two models are chosen, puts them into
 // the turn and returns the last event. Both run side by side in one stream, and the end of
@@ -54,20 +50,12 @@ func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNe
 		}
 		ended := last
 		ended.Kind, ended.Facts = VoiceEnded, turn.Facts
-		if turn.Failure != "" && turn.Second != nil {
-			ended.Silent = silent(SeatLead, turn.Failure, *turn, h.factsOfSecond(turn.Second, live))
-			turn.Silent = append(turn.Silent, *ended.Silent)
-		}
 		live.tell(ended)
-		last.Limit = nil
 		live.saved.lead(*turn) // the second may still go on
 	}
 	if asksSecond {
 		r := <-second
 		turn.SecondReply = &r
-		if r.Failure != "" {
-			turn.Silent = append(turn.Silent, *silent(SeatSecond, r.Failure, *turn, r.Facts))
-		}
 		if !asksLead {
 			live.desk.Close()
 			last = turn.onlySecond(r)
@@ -119,14 +107,4 @@ func (h *Head) factsOfSecond(v *Voice, live *running) Facts {
 	f := Facts{Sent: live.sent}
 	f.Engine, f.Model = h.titles(v.Engine, v.Model)
 	return f
-}
-
-// silent says which of the two gave no whole reply.
-func silent(who Seat, why string, t Turn, second Facts) *Silent {
-	one, other, goOn := pair.Model{Engine: t.Facts.Engine, Name: t.Facts.Model}, pair.Model{Engine: second.Engine, Name: second.Model}, SeatSecond
-	if who == SeatSecond {
-		one, other, goOn = other, one, SeatLead
-	}
-	text, button := pair.Silent(one, why, other)
-	return &Silent{Voice: who, Text: text, GoOnWith: goOn, Button: button}
 }

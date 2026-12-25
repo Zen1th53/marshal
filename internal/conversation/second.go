@@ -47,7 +47,7 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 	}
 
 	r := SecondReply{
-		State: TurnFinished, PermissionMode: a.mode, Notes: result.Notes, Steps: steps(result.Steps), EngineSession: key,
+		State: TurnFinished, Notes: result.Notes, Steps: steps(result.Steps), EngineSession: key,
 		Reply: convertParts(result.Parts, func(string) (string, string) { return "", "" }), Facts: facts(result, a.facts, m.Second.Model),
 	}
 	ended := Event{Kind: VoiceEnded, Facts: r.Facts}
@@ -60,8 +60,7 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 		r.Missing, ended.Missing = result.Missing, result.Missing
 		r.Useless, ended.Useless = result.Useless, result.Useless
 		r.Limited, ended.Limited = result.Limit != nil, result.Limit != nil
-		ended.Text, ended.Button, ended.SignIn, ended.Limit = r.Failure, r.Button, r.SignIn, (*Limit)(result.Limit)
-		ended.Silent = silent(SeatSecond, r.Failure, Turn{Facts: lead}, r.Facts)
+		ended.Text, ended.Button, ended.SignIn = r.Failure, r.Button, r.SignIn
 	}
 	a.tell(ended)
 	return r
@@ -112,13 +111,8 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 			note("The engine was told what was said so far, without the middle, which is too long.")
 		}
 		known := ""
-		switch {
-		case h.needs.KnownForSecond != nil:
+		if h.needs.KnownForSecond != nil {
 			known = h.needs.KnownForSecond(m.Conversation, m.Second.Engine)
-		case h.needs.KnownFor != nil:
-			known = h.needs.KnownFor(m.Conversation, m.Second.Engine)
-		case h.needs.Known != nil:
-			known = h.needs.Known()
 		}
 		text = voice.IntroduceAs(pair.Role(leads), known, before, inFront(state, again, m.About), m.Text)
 	} else {
@@ -157,11 +151,11 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 // that names no such mode, or does not go into it, gets no message: nothing else keeps it
 // from changing something.
 func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from session.Resume) (*session.Session, error) {
-	if h.needs.Engine.Modes == nil {
+	if !h.canTwo() {
 		return nil, errNoTwo
 	}
 	v := m.Second
-	choice := session.Choice{Engine: v.Engine, Account: v.Account, Model: v.Model, Effort: v.Effort, FileChanges: string(ChangesAskFirst)}
+	choice := session.Choice{Engine: v.Engine, Account: v.Account, Model: v.Model, Effort: v.Effort}
 	say := func(line string) {
 		if line != "" {
 			a.tell(Event{Kind: Progress, Text: line})
@@ -173,10 +167,7 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 		h.seconds.Drop(m.Conversation)
 		return nil, &leftRole{sentence: may.Text}
 	}
-	first := "" // the mode to open it in
-	if h.needs.Engine.Reads != nil {
-		first, _ = least(h.needs.Engine.Reads(v.Engine).Modes)
-	}
+	first, _ := least(h.needs.Engine.Reads(v.Engine).Modes) // the mode to open it in
 	s, err := h.seconds.Get(stop, m.Conversation, choice, first, from, say)
 	if err != nil {
 		return nil, err

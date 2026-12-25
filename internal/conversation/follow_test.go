@@ -35,7 +35,7 @@ func until(t *testing.T, events <-chan Event, kind EventKind) []Event {
 func TestOtherWindowsFollowARunningTurn(t *testing.T) {
 	answers := make(chan string, 1)
 	engine := Engine{
-		Open: func(context.Context, EngineChoice) (Session, error) { return "s", nil },
+		OpenTelling: func(context.Context, EngineChoice, func(string)) (Session, error) { return "s", nil },
 		Send: func(context.Context, Session, EngineMessage) <-chan Event {
 			out := make(chan Event)
 			go func() {
@@ -110,7 +110,7 @@ func TestDeadSessionIsReplacedAtOnce(t *testing.T) {
 	var opened, closed []int
 	alive, received := true, ""
 	engine := Engine{
-		Open: func(context.Context, EngineChoice) (Session, error) {
+		OpenTelling: func(context.Context, EngineChoice, func(string)) (Session, error) {
 			opened, alive = append(opened, len(opened)+1), true
 			return len(opened), nil
 		},

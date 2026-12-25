@@ -47,7 +47,7 @@ func (p *played) head() *Head {
 		}
 	}
 	e := Engine{
-		Open: func(ctx context.Context, c EngineChoice) (Session, error) {
+		OpenTelling: func(ctx context.Context, c EngineChoice, _ func(string)) (Session, error) {
 			s := &playedSession{EngineChoice: c, model: cmp.Or(c.Model, "usual"), mode: cmp.Or(c.PermissionMode, "manual"), key: cmp.Or(c.Resume, "key of "+c.Conversation)}
 			p.mu.Lock()
 			p.opened = append(p.opened, s)
@@ -421,7 +421,7 @@ func TestTheSecondKnowsWhoLeadsAfterASwap(t *testing.T) {
 		contains(t, both(Message{Text: "One", Engine: "a", Model: "a1", Second: &Voice{Engine: "a", Model: "a2"}}, 1), "The first one, A (A1), is the Marshal", "memory folder")
 		id := func() string { all, _ := h.Conversations(); return all[0].ID }()
 		contains(t, both(Message{Conversation: id, Text: "Two"}, 2), "is A (A1) now")
-		must(t, h.Swap(id))
+		swap(t, h, id)
 		if restart {
 			h.Close()
 			h = connected(d.Needs)

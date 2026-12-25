@@ -13,7 +13,7 @@ func TestPermissionModeStaysWithTheConversation(t *testing.T) {
 	var says []Event
 	sent := 0
 	engine := scripted()
-	engine.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	engine.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		opened = append(opened, c.Engine+":"+c.PermissionMode)
 		return "s", nil
 	}
@@ -126,7 +126,7 @@ func TestPermissionModeStaysWithTheConversation(t *testing.T) {
 func TestUnknownStartModeIsAskedForAgain(t *testing.T) {
 	var opened []EngineChoice
 	engine := scripted(Event{Kind: Finished})
-	engine.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	engine.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		opened = append(opened, c)
 		return "s", nil
 	}

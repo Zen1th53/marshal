@@ -36,7 +36,7 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 			t.State, t.CutOff, t.EndedByMarshal, t.Reply, t.Notes, t.Steps = TurnRunning, false, false, nil, nil, nil
 			if r := t.SecondReply; r != nil {
 				t.SecondReply = &SecondReply{State: TurnRunning, Facts: Facts{Engine: r.Facts.Engine, Model: r.Facts.Model, Sent: r.Facts.Sent}}
-				t.Silent, t.Failure, t.Button, t.SignIn, t.Missing, t.Useless, t.Limited = nil, "", nil, nil, false, false, false
+				t.Failure, t.Button, t.SignIn, t.Missing, t.Useless, t.Limited = "", nil, nil, false, false, false
 			}
 		} else if t.CutOff || t.State == TurnStopped && t.Facts.Duration == 0 {
 			// Saved before EndedByMarshal was there. A reply that came to an end, also by the
@@ -48,7 +48,7 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 		}
 		c.Turns = append(c.Turns, t)
 		c.GoesOn = Settings{Engine: t.Engine, Account: t.Account, Model: t.Model, Effort: t.Effort,
-			PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, FileChanges: t.FileChanges, Second: t.Second}
+			PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, Second: t.Second}
 	}
 	if len(c.Turns) > 0 {
 		c.Before, c.Origin = c.Turns[0].Before, c.Turns[0].Origin

@@ -12,7 +12,7 @@ import (
 // scripted is an engine that says the same events for every message.
 func scripted(events ...Event) Engine {
 	return Engine{
-		Open: func(context.Context, EngineChoice) (Session, error) { return "s", nil },
+		OpenTelling: func(context.Context, EngineChoice, func(string)) (Session, error) { return "s", nil },
 		Send: func(context.Context, Session, EngineMessage) <-chan Event {
 			out := make(chan Event, len(events))
 			for _, ev := range events {
@@ -112,11 +112,11 @@ func TestDurationCountsFromTheSend(t *testing.T) {
 	h := connected(Needs{Engine: engine, Store: memoryStore()})
 	all := rest(t, h.Take(context.Background(), Message{Text: "Go"}))
 	last := all[len(all)-1]
-	if last.Facts.Duration < 100*time.Millisecond || last.Facts.EngineDuration != time.Millisecond {
+	if last.Facts.Duration < 100*time.Millisecond {
 		t.Fatalf("facts: %+v", last.Facts)
 	}
 	c, err := h.Open(last.Conversation)
-	if err != nil || c.Turns[0].Facts.Duration != last.Facts.Duration || c.Turns[0].Facts.EngineDuration != time.Millisecond {
+	if err != nil || c.Turns[0].Facts.Duration != last.Facts.Duration {
 		t.Fatalf("saved: %+v %v", c, err)
 	}
 }

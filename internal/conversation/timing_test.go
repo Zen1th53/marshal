@@ -29,7 +29,7 @@ const (
 
 func (e *slowEngine) engine() Engine {
 	return Engine{
-		Open: func(ctx context.Context, c EngineChoice) (Session, error) {
+		OpenTelling: func(ctx context.Context, c EngineChoice, _ func(string)) (Session, error) {
 			e.mu.Lock()
 			e.opened = append(e.opened, c.Conversation)
 			if c.Model != "" {
@@ -159,14 +159,14 @@ func TestPreparedEngineAnswersAtOnce(t *testing.T) {
 // Marshal can close while the engine is being prepared, and a session nobody took is closed.
 func TestPreparedEngineIsLeftBehindByNobody(t *testing.T) {
 	t.Parallel() // they mostly sleep
-	h, e := slow()
+	h, _ := slow()
 	h.Prepare(Message{})
 	began := time.Now()
 	h.Close()
 	if took := time.Since(began); took > soon {
 		t.Errorf("closing waited %v for the opening", took)
 	}
-	h, e = slow()
+	h, e := slow()
 	h.Prepare(Message{})
 	time.Sleep(openingTakes + 100*time.Millisecond)
 	if h.Close(); e.closed != 1 {
@@ -369,7 +369,7 @@ func TestNothingIsHeldOrJoined(t *testing.T) {
 			var mu sync.Mutex
 			sent := map[string]time.Time{}
 			fake := (&slowEngine{}).engine()
-			fake.Open = func(_ context.Context, c EngineChoice) (Session, error) { return c.Engine, nil }
+			fake.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) { return c.Engine, nil }
 			fake.Modes = func(Session) Modes {
 				return Modes{List: []Mode{{ID: "plan", Name: "Plan"}, {ID: "default", Name: "Default"}}, Now: "plan"}
 			}
@@ -471,7 +471,7 @@ func TestFailedPreparingIsNotTheLastWord(t *testing.T) {
 	t.Parallel() // they mostly sleep
 	tries := 0
 	fake := (&slowEngine{sent: map[string]time.Time{}}).engine()
-	fake.Open = func(context.Context, EngineChoice) (Session, error) {
+	fake.OpenTelling = func(context.Context, EngineChoice, func(string)) (Session, error) {
 		tries++
 		return nil, errors.New("It is not signed in.")
 	}
