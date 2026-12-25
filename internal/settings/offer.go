@@ -145,7 +145,9 @@ type Values struct {
 	OpenWeb      bool     // open the Web window when Marshal starts
 	CrashReports string   // "ask", "always" or "never"
 	// Permissions is the mode that new conversations, workers, plans, reviews and
-	// the drawing of the map start with, by the id of the engine. An engine that is not here starts in its own start mode.
+	// the drawing of the map start with, by the id of the engine. An engine that is not
+	// here starts in its own start mode. Work that is ordered in a conversation with the
+	// same engine starts in the mode of that conversation instead.
 	Permissions map[string]string
 	// PermissionsUnknown says that a mode may have been chosen, but the choice could
 	// not be read; Permissions is then empty. Do not start a conversation without

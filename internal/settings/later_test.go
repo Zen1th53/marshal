@@ -372,13 +372,14 @@ func TestTakeOverLeavesTheUsersStart(t *testing.T) {
 	}
 }
 
-// The page says that what is chosen for new conversations counts for workers too:
-// one that may only read waits for the user.
+// The page says that what is chosen for new conversations counts for workers too, but
+// not for those ordered in a conversation, and that one that may only read waits for
+// the user.
 func TestSettingsSayWhatWorkersGet(t *testing.T) {
 	p := newPage(t)
 	for id, names := range map[string][]string{
-		"permissions": {"new conversations", "Workers", "plans", "reviews", "map", "asks you before its first change"},
-		"workers":     {"under Permissions"},
+		"permissions": {"new conversations", "Workers", "plans", "reviews", "map", "keeps the permissions of that conversation", "same engine", "asks you before its first change"},
+		"workers":     {"the order itself", "from the conversation that orders them", "from Permissions above"},
 		"memory":      {"new workers"},
 	} {
 		s, _ := p.find(id)
