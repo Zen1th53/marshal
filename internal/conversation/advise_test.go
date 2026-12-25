@@ -96,12 +96,12 @@ func TestARefusedStepOfTheSecondIsDeclined(t *testing.T) {
 func TestWhatTheSecondCanPromiseIsToldBefore(t *testing.T) {
 	d := newDuo()
 	var opened []EngineChoice
-	open := d.Engine.Open
-	d.Engine.Open = func(ctx context.Context, c EngineChoice) (Session, error) {
+	open := d.Engine.OpenTelling
+	d.Engine.OpenTelling = func(ctx context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		d.mu.Lock()
 		opened = append(opened, c)
 		d.mu.Unlock()
-		return open(ctx, c)
+		return open(ctx, c, nil)
 	}
 	d.Engine.SetMode = func(_ context.Context, s Session, _ string) error { t.Error("the mode was set afterwards"); return nil }
 	d.Engine.Reads = func(engine string) Reading {

@@ -12,7 +12,7 @@ func TestNewSessionIsToldTheEarlierTurns(t *testing.T) {
 	var received []string
 	answer := ""
 	engine := Engine{
-		Open: func(context.Context, EngineChoice) (Session, error) { return "s", nil },
+		OpenTelling: func(context.Context, EngineChoice, func(string)) (Session, error) { return "s", nil },
 		Send: func(_ context.Context, _ Session, m EngineMessage) <-chan Event {
 			received = append(received, m.Text)
 			out := make(chan Event, 4)

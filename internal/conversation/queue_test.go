@@ -22,7 +22,7 @@ type stage struct {
 func newStage() *stage {
 	s := &stage{ends: make(chan Event)}
 	s.Engine = Engine{
-		Open: func(context.Context, EngineChoice) (Session, error) { return "s", nil },
+		OpenTelling: func(context.Context, EngineChoice, func(string)) (Session, error) { return "s", nil },
 		Send: func(ctx context.Context, _ Session, m EngineMessage) <-chan Event {
 			_, typed, _ := strings.Cut(m.Text, "The user's message:\n\n")
 			s.mu.Lock()

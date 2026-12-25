@@ -11,13 +11,13 @@ import (
 func TestLimitAsksInsideTheTurn(t *testing.T) {
 	s := newStage()
 	var opened []string
-	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	s.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		opened = append(opened, c.Engine+"/"+c.Model)
 		return c.Engine, nil
 	}
 	h := New()
 	h.spare, h.look = time.Millisecond, 5*time.Millisecond
-	h.Connect(Needs{Engine: s.Engine, Store: memoryStore(), OtherEngines: func(from string) []OtherEngine {
+	h.Connect(Needs{Engine: s.Engine, Store: memoryStore(), TakeOver: func(from, _ string) []OtherEngine {
 		if from != "a" {
 			return nil
 		}
@@ -123,7 +123,7 @@ func TestLimitAsksInsideTheTurn(t *testing.T) {
 func TestAPartOfAReplyIsNotDoneTwice(t *testing.T) {
 	var received []string
 	h := connected(Needs{Store: memoryStore(), Engine: Engine{
-		Open: func(context.Context, EngineChoice) (Session, error) { return "s", nil },
+		OpenTelling: func(context.Context, EngineChoice, func(string)) (Session, error) { return "s", nil },
 		Send: func(_ context.Context, _ Session, m EngineMessage) <-chan Event {
 			received = append(received, m.Text)
 			out := make(chan Event, 3)
@@ -182,7 +182,7 @@ func TestAnotherEngineHearsWhatWasAddedAndGetsNoForeignKey(t *testing.T) {
 	s := newStage()
 	var opened []EngineChoice
 	broken := false
-	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	s.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		if opened = append(opened, c); broken {
 			return nil, &Failure{Text: "Not signed in."}
 		}
@@ -190,7 +190,7 @@ func TestAnotherEngineHearsWhatWasAddedAndGetsNoForeignKey(t *testing.T) {
 	}
 	s.Key = func(s Session) string { return "key of " + s.(string) }
 	s.Add = func(context.Context, Session, EngineMessage) error { return nil }
-	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), OtherEngines: func(string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }})
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), TakeOver: func(_, _ string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }})
 	events := h.Take(context.Background(), Message{Text: "one", Engine: "a"})
 	first, _ := next(t, events)
 	id := first.Conversation

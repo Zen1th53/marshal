@@ -43,20 +43,19 @@ type Waiting struct {
 
 // written is what is kept of a waiting message.
 type written struct {
-	Text           string      `json:"text"`
-	Files          []File      `json:"files,omitempty"`
-	Engine         string      `json:"engine,omitempty"`
-	Model          string      `json:"model,omitempty"`
-	Effort         string      `json:"effort,omitempty"`
-	PermissionMode string      `json:"permissionMode,omitempty"`
-	FileChanges    FileChanges `json:"fileChanges,omitempty"`
-	About          string      `json:"about,omitempty"`
-	AboutName      string      `json:"aboutName,omitempty"`
-	Account        string      `json:"account,omitempty"`
-	Again          bool        `json:"again,omitempty"`
-	Second         *Voice      `json:"second,omitempty"`
-	Who            Seat        `json:"who,omitempty"`
-	Written        time.Time   `json:"written"`
+	Text           string    `json:"text"`
+	Files          []File    `json:"files,omitempty"`
+	Engine         string    `json:"engine,omitempty"`
+	Model          string    `json:"model,omitempty"`
+	Effort         string    `json:"effort,omitempty"`
+	PermissionMode string    `json:"permissionMode,omitempty"`
+	About          string    `json:"about,omitempty"`
+	AboutName      string    `json:"aboutName,omitempty"`
+	Account        string    `json:"account,omitempty"`
+	Again          bool      `json:"again,omitempty"`
+	Second         *Voice    `json:"second,omitempty"`
+	Who            Seat      `json:"who,omitempty"`
+	Written        time.Time `json:"written"`
 }
 
 func (h *Head) newLine(store Store) *waiting.Line {
@@ -107,7 +106,7 @@ func (h *Head) Queue(m Message) (id string, err error) {
 func (h *Head) wait(m Message, first, again bool) (id string, err error) {
 	body, err := json.Marshal(written{
 		Text: m.Text, Files: m.Files, Engine: m.Engine, Model: m.Model, Effort: m.Effort,
-		PermissionMode: m.PermissionMode, FileChanges: m.FileChanges, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: again,
+		PermissionMode: m.PermissionMode, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: again,
 		Second: m.Second, Who: m.Who, Written: time.Now(),
 	})
 	if err != nil {
@@ -262,7 +261,7 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 	}
 	go h.run(stop, live, Message{
 		Conversation: conversation, Text: w.Text, Files: w.Files, Engine: w.Engine, Model: w.Model, Effort: w.Effort,
-		PermissionMode: w.PermissionMode, FileChanges: w.FileChanges, About: w.About, AboutName: w.AboutName, Account: w.Account,
+		PermissionMode: w.PermissionMode, About: w.About, AboutName: w.AboutName, Account: w.Account,
 		Second: w.Second, Who: w.Who,
 	}, false)
 	return true, nil

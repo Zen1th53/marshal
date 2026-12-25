@@ -126,5 +126,5 @@ func (h *Head) adopt() (id string) {
 }
 
 func choiceOf(m Message) session.Choice {
-	return session.Choice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
+	return session.Choice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort}
 }

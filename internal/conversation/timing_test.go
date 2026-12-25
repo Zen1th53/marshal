@@ -29,7 +29,7 @@ const (
 
 func (e *slowEngine) engine() Engine {
 	return Engine{
-		Open: func(ctx context.Context, c EngineChoice) (Session, error) {
+		OpenTelling: func(ctx context.Context, c EngineChoice, _ func(string)) (Session, error) {
 			e.mu.Lock()
 			e.opened = append(e.opened, c.Conversation)
 			if c.Model != "" {
@@ -369,7 +369,7 @@ func TestNothingIsHeldOrJoined(t *testing.T) {
 			var mu sync.Mutex
 			sent := map[string]time.Time{}
 			fake := (&slowEngine{}).engine()
-			fake.Open = func(_ context.Context, c EngineChoice) (Session, error) { return c.Engine, nil }
+			fake.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) { return c.Engine, nil }
 			fake.Modes = func(Session) Modes {
 				return Modes{List: []Mode{{ID: "plan", Name: "Plan"}, {ID: "default", Name: "Default"}}, Now: "plan"}
 			}
@@ -471,7 +471,7 @@ func TestFailedPreparingIsNotTheLastWord(t *testing.T) {
 	t.Parallel() // they mostly sleep
 	tries := 0
 	fake := (&slowEngine{sent: map[string]time.Time{}}).engine()
-	fake.Open = func(context.Context, EngineChoice) (Session, error) {
+	fake.OpenTelling = func(context.Context, EngineChoice, func(string)) (Session, error) {
 		tries++
 		return nil, errors.New("It is not signed in.")
 	}

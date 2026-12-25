@@ -44,7 +44,7 @@ func TestCopyGoBackAndPin(t *testing.T) {
 	engine := scripted(Event{Kind: TextPiece, Text: "Yes."}, Event{Kind: Finished})
 	engine.Key = func(Session) string { return "key" }
 	var resumed []string
-	engine.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	engine.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		resumed = append(resumed, c.Resume)
 		return "s", nil
 	}
@@ -145,7 +145,7 @@ func TestResumedSessionIsNotToldAgain(t *testing.T) {
 		received = append(received, m.Text)
 		return send(ctx, s, m)
 	}
-	engine.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	engine.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		resume = append(resume, c.Resume)
 		return c.Resume, nil
 	}
@@ -169,7 +169,8 @@ func TestResumedSessionIsNotToldAgain(t *testing.T) {
 func TestOldestConversationsMakeRoom(t *testing.T) {
 	var told []string
 	engine := scripted(Event{Kind: TextPiece, Text: strings.Repeat("x", 3000)}, Event{Kind: Finished})
-	h := connected(Needs{Engine: engine, Store: memoryStore(), Room: 30_000, Tell: func(s string) { told = append(told, s) }})
+	h := connected(Needs{Engine: engine, Store: memoryStore(), Tell: func(s string) { told = append(told, s) }})
+	h.room = 30_000
 	var ids []string
 	for _, name := range []string{"first", "second", "third"} {
 		id := ""
@@ -195,7 +196,7 @@ func TestOldestConversationsMakeRoom(t *testing.T) {
 func TestCopyGoesOnWithThePresentSettings(t *testing.T) {
 	var opened []EngineChoice
 	engine := scripted(Event{Kind: Finished})
-	engine.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	engine.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		opened = append(opened, c)
 		return "s", nil
 	}
@@ -209,7 +210,7 @@ func TestCopyGoesOnWithThePresentSettings(t *testing.T) {
 		all := rest(t, h.Take(context.Background(), m))
 		id, turns = all[0].Conversation, append(turns, all[0].Turn)
 	}
-	want := Settings{Engine: "claude", Model: "haiku", Effort: "high", PermissionMode: "acceptEdits", FileChanges: ChangesFree}
+	want := Settings{Engine: "claude", Model: "haiku", Effort: "high", PermissionMode: "acceptEdits"}
 	var copies []string
 	for _, before := range []string{turns[0], turns[1]} {
 		made, err := h.Copy(id, before)

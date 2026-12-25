@@ -72,7 +72,7 @@ func TestAModelChosenInOneWindowCountsInAll(t *testing.T) {
 func TestAnotherEngineAnswersWhereOneIsNotThere(t *testing.T) {
 	s := newStage()
 	var opened []string
-	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	s.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		opened = append(opened, c.Engine+"/"+c.Model)
 		if c.Engine == "gone" {
 			return nil, &Failure{Text: "Gone is not installed.", Missing: true}
@@ -155,7 +155,7 @@ func TestNobodyThinksWhileTheLimitIsWaitedFor(t *testing.T) {
 func TestAnEngineThatTakesOverGetsNoOldPermissions(t *testing.T) {
 	d := newDuo()
 	d.StartMode = func(string) (string, error) { return "ask", nil }
-	d.OtherEngines = func(string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }
+	d.TakeOver = func(_, _ string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }
 	h := connected(d.Needs)
 	events := h.Take(context.Background(), Message{Text: "one", Engine: "b", Model: "b2", PermissionMode: "auto"})
 	_, s := d.got(t, "lead b", 1)
@@ -196,13 +196,13 @@ func TestAWaitingMessageKeepsItsPermissions(t *testing.T) {
 
 func TestAnEngineThatWasNeverThereIsNotGoneOnFrom(t *testing.T) {
 	s := newStage()
-	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	s.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		if c.Engine == "gone" {
 			return nil, &Failure{Text: "Gone is not installed.", Missing: true}
 		}
 		return c.Engine, nil
 	}
-	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), OtherEngines: func(string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }})
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), TakeOver: func(_, _ string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "B"}} }})
 	events := h.Take(context.Background(), Message{Text: "one", Engine: "gone"})
 	all := until(t, events, Asked)
 	must(t, h.Answer(all[0].Conversation, all[len(all)-1].Question.ID, "engine:b"))

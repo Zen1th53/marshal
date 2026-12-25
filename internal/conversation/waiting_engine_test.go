@@ -47,7 +47,7 @@ func (p *played) head() *Head {
 		}
 	}
 	e := Engine{
-		Open: func(ctx context.Context, c EngineChoice) (Session, error) {
+		OpenTelling: func(ctx context.Context, c EngineChoice, _ func(string)) (Session, error) {
 			s := &playedSession{EngineChoice: c, model: cmp.Or(c.Model, "usual"), mode: cmp.Or(c.PermissionMode, "manual"), key: cmp.Or(c.Resume, "key of "+c.Conversation)}
 			p.mu.Lock()
 			p.opened = append(p.opened, s)

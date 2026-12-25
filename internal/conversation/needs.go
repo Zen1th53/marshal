@@ -18,10 +18,8 @@ type Needs struct {
 	Store  Store
 
 	// Start is what a new conversation starts with, where the message leaves it
-	// open. FileChanges of it also counts for existing conversations, so that a
-	// changed setting takes effect with the next message. It is asked for each
-	// message that leaves something open. It may be nil: then only the message and
-	// the last turn count.
+	// open. It is asked with each message. It may be nil: then only the message and the
+	// last turn count.
 	Start func() EngineChoice
 	// StartMode is the id of the permission mode a conversation starts in with an
 	// engine, where the message leaves it open; "" for the engine's own start
@@ -41,18 +39,15 @@ type Needs struct {
 	// the user chooses, so it has to be quick, and it may not call this head. It may be nil:
 	// then the effort stays open.
 	UsualEffort func(engine, model string) string
-	// Known is a text about the project, such as what is remembered of it, that
-	// every new engine session is told before the first message; "" for nothing.
-	// It may be nil.
-	Known func() string
-	// KnownFor is Known for one conversation and the engine whose session is told,
-	// so that the text can leave out this conversation, which the session is told
-	// anyway, and what this engine may not know. With it Known is not used. It may
-	// be nil.
+	// KnownFor is a text about the project, such as what is remembered of it, that every new
+	// engine session is told before the first message; "" for nothing. It is for one
+	// conversation and the engine whose session is told, so that it can leave out this
+	// conversation, which the session is told anyway, and what this engine may not know. It
+	// may be nil.
 	KnownFor func(conversation, engine string) string
 	// KnownForSecond is KnownFor for the second of two models. It has none of the tools with
 	// which the lead keeps memories or orders work, so the text should name none of them. It
-	// may be nil: then it is told KnownFor or Known, and that those tools are not its own.
+	// may be nil.
 	KnownForSecond func(conversation, engine string) string
 	// Work is a text about what goes on in the project now, in plain sentences:
 	// plans, builds, reviews and merges with their state, and what waits for the
@@ -60,20 +55,13 @@ type Needs struct {
 	// "" is nothing. It is asked before every message, so it has to be quick, and
 	// it should hold no running clock. It may be nil.
 	Work func() string
-	// OtherEngines are the engines that could go on when a limit of the given one
-	// is reached. It may be nil: then none is offered.
-	OtherEngines func(engine string) []OtherEngine
-	// TakeOver is OtherEngines for one account of the engine, as in
-	// EngineChoice.Account, and can also offer other accounts of the same engine.
-	// With it OtherEngines is not used. It may be nil.
+	// TakeOver are the engines that could go on when a limit of the given one is reached or
+	// it is not there, for one account of the engine, as in EngineChoice.Account. It can also
+	// offer other accounts of the same engine. It may be nil: then none is offered.
 	TakeOver func(engine, account string) []OtherEngine
 	// Tell gets a plain sentence for the user that belongs to no turn, such as
 	// that old conversations were removed. It may be nil: then none are removed.
 	Tell func(sentence string)
-	// Room is how many bytes the saved conversations of the project may take. 0 is
-	// 256 MiB, and less than 0 is no limit. Near it the oldest conversations lose
-	// all but their last turn.
-	Room int64
 }
 
 // OtherEngine is an engine that is offered to the user.
@@ -92,10 +80,9 @@ type Session any
 // conversation opens another session, except for another PermissionMode when
 // Engine.SetMode is set, and another Model or Effort when Engine.SetModel is.
 type EngineChoice struct {
-	Engine      string
-	Model       string      // empty is the engine's own default
-	Effort      string      // empty is the engine's own default
-	FileChanges FileChanges // never empty when a session is opened; replaced by PermissionMode
+	Engine string
+	Model  string // empty is the engine's own default
+	Effort string // empty is the engine's own default
 
 	// PermissionMode is the id of one of the engine's own permission modes. Empty
 	// is the one the engine starts in. Needs.Start leaves it empty, see StartMode.
@@ -157,7 +144,7 @@ type EngineMessage struct {
 	Files []File
 }
 
-// Failure is an error of Open or OpenTelling that one click can repair. Text is
+// Failure is an error of OpenTelling that one click can repair. Text is
 // one plain sentence.
 type Failure struct {
 	Text   string
@@ -171,17 +158,13 @@ type Failure struct {
 
 func (f *Failure) Error() string { return f.Text }
 
-// Engine reaches an engine. The text of an error from Open and of a Failed
+// Engine reaches an engine. The text of an error from OpenTelling and of a Failed
 // event is shown to the user, so it is one plain sentence. The error may be a
 // *Failure.
 type Engine struct {
-	// Open opens a session in the project's folder. The context lives as long as
-	// the session.
-	Open func(context.Context, EngineChoice) (Session, error)
-	// OpenTelling is Open, and says plain lines while it takes long, for example
-	// during an installation. They become Progress events. say never waits, and
-	// it can be called from any goroutine. When OpenTelling is set, Open is not
-	// used.
+	// OpenTelling opens a session in the project's folder. The context lives as long as the
+	// session. It says plain lines while it takes long, for example during an installation;
+	// they become Progress events. say never waits, and it can be called from any goroutine.
 	OpenTelling func(ctx context.Context, c EngineChoice, say func(line string)) (Session, error)
 	// Alive reports whether an open session still takes messages. It is asked
 	// before a session is used again, and a dead one is closed and replaced.
@@ -212,9 +195,8 @@ type Engine struct {
 	// none or is not in it. It may be nil: then no second model answers.
 	Modes func(Session) Modes
 	// Reads tells what holds of an engine as the second of two models, without a session. It
-	// is asked when the user chooses, so it has to be quick. It may be nil: then the session
-	// is opened in the engine's own start mode and put into the one that only reads
-	// afterwards, and Head.Advising is never sure.
+	// is asked when the user chooses, so it has to be quick. It may be nil: then no second
+	// model answers.
 	Reads func(engine string) Reading
 	// Send starts one turn. The stream ends with one Finished or Failed and is
 	// then closed, also after Cancel and when the context is cancelled.
@@ -294,13 +276,10 @@ func (h *Head) Connect(n Needs) {
 			Starting: h.startingLine,
 			Open: func(ctx context.Context, conversation string, c session.Choice, mode string, from session.Resume, say func(string)) (any, error) {
 				choice := EngineChoice{
-					Engine: c.Engine, Account: c.Account, Model: c.Model, Effort: c.Effort, FileChanges: FileChanges(c.FileChanges),
+					Engine: c.Engine, Account: c.Account, Model: c.Model, Effort: c.Effort,
 					PermissionMode: mode, Conversation: conversation, Resume: from.Session, ResumeCopy: from.Copy, Advises: advises,
 				}
-				if n.Engine.OpenTelling != nil {
-					return n.Engine.OpenTelling(ctx, choice, say)
-				}
-				return n.Engine.Open(ctx, choice)
+				return n.Engine.OpenTelling(ctx, choice, say)
 			},
 			Chosen: chosen,
 			Alive:  func(handle any) bool { return n.Engine.Alive == nil || n.Engine.Alive(handle) },
@@ -325,6 +304,7 @@ func (h *Head) Connect(n Needs) {
 		Delete: n.Store.Delete,
 	}, spokenText)
 	h.line = h.newLine(n.Store)
+	h.room = cmp.Or(h.room, usualRoom)
 	h.spare, h.look = cmp.Or(h.spare, limit.Spare), cmp.Or(h.look, 5*time.Second)
 	h.patience, h.every = cmp.Or(h.patience, 20*time.Second), cmp.Or(h.every, 2*time.Second)
 }

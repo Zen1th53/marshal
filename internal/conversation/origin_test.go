@@ -11,7 +11,7 @@ import (
 // opening is a stage that notes what is opened, and resumes what is not gone.
 func opening(gone *bool) (*stage, *[]EngineChoice) {
 	s, opened := newStage(), &[]EngineChoice{}
-	s.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+	s.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 		*opened = append(*opened, c)
 		return c, nil
 	}

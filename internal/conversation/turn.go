@@ -270,7 +270,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	}
 	turn := Turn{
 		ID: live.turn, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
-		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
+		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, CutOff: true, EndedByMarshal: true, // what it is if Marshal itself ends before the turn does
 		Again: live.again, Second: m.Second, Who: m.Who,
@@ -377,12 +377,8 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 	}
 	introducing := !s.Introduced
 	known, before := "", ""
-	switch {
-	case !introducing:
-	case h.needs.KnownFor != nil:
+	if introducing && h.needs.KnownFor != nil {
 		known = h.needs.KnownFor(m.Conversation, m.Engine)
-	case h.needs.Known != nil:
-		known = h.needs.Known()
 	}
 	var notes []string
 	if introducing {

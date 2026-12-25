@@ -91,7 +91,7 @@ func (v *Voice) keepMode(before *Voice) {
 // conversation.
 func (v Voice) lead(from Settings) Settings {
 	to := Settings{Engine: v.Engine, Account: v.Account, Model: v.Model, Effort: v.Effort,
-		PermissionMode: v.PermissionMode, ModeUnknown: v.PermissionMode == "", FileChanges: from.FileChanges}
+		PermissionMode: v.PermissionMode, ModeUnknown: v.PermissionMode == ""}
 	if v.Engine == from.Engine {
 		to.PermissionMode, to.ModeUnknown = from.PermissionMode, from.ModeUnknown
 	}
@@ -108,7 +108,7 @@ func (h *Head) SetVoices(conversation string, lead Voice, second *Voice) error {
 	if lead.Engine == "" || second != nil && second.Engine == "" {
 		return errNoModel
 	}
-	if second != nil && h.needs.Engine.Modes == nil {
+	if second != nil && !h.canTwo() {
 		return errNoTwo
 	}
 	return h.choose(conversation, func(now Settings) (chosen, error) {
@@ -298,27 +298,24 @@ type Advising struct {
 	// plans, or when nothing but the model's own word holds it there. SetVoices then refuses
 	// it with Text, and as the second of a message it gets nothing.
 	Possible bool
-	// Text is what to show before the model is added, in plain sentences: why it is not
-	// possible, or that it is not certain that the engine changes nothing. "" is nothing to say.
+	// Text is a plain sentence that says why it is not possible, and "" when it is.
 	Text string
 }
 
+// canTwo reports whether it can be known what an engine does as the second.
+func (h *Head) canTwo() bool { return h.needs.Engine.Modes != nil && h.needs.Engine.Reads != nil }
+
 // Advising tells it of an engine. It opens nothing, so a window can ask while it draws.
 func (h *Head) Advising(engine string) Advising {
-	if h.needs.Engine.Modes == nil {
+	if !h.canTwo() {
 		return Advising{Text: errNoTwo.Error()}
 	}
 	title, _ := h.titles(engine, "")
-	var of Reading
-	if h.needs.Engine.Reads != nil {
-		of = h.needs.Engine.Reads(engine)
-	}
+	of := h.needs.Engine.Reads(engine)
 	_, reads := least(of.Modes)
 	switch {
 	case len(of.Modes) > 0 && !reads:
 		return Advising{Text: pair.Unfit(title)}
-	case h.needs.Engine.Reads == nil:
-		return Advising{Possible: true, Text: pair.NotSure(title)}
 	case !of.Holds:
 		return Advising{Text: pair.Loose(title)}
 	}

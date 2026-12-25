@@ -8,14 +8,9 @@ import "cmp"
 // taken over only for its own engine and an effort only for its own model, and an
 // account only for its own engine. The permission mode also stays only with its
 // engine; for another one, and in a new conversation, it is what Needs.StartMode
-// says. A model that is left without an effort gets its usual one. Whether file changes
-// are asked for is not a matter of the conversation: there the present setting comes
-// first. Both errors are sentences the user can read: with noMode everything but the
-// permission mode is settled.
+// says. A model that is left without an effort gets its usual one. Both errors are
+// sentences the user can read: with noMode everything but the permission mode is settled.
 func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error) {
-	if m.Engine != "" && m.Model != "" && m.Effort != "" && m.Account != "" && m.PermissionMode != "" && m.FileChanges != "" {
-		return m, nil, nil
-	}
 	var start, base EngineChoice
 	goesOn := false
 	if h.needs.Start != nil {
@@ -28,9 +23,8 @@ func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error
 		}
 		last := c.GoesOn
 		goesOn = last.Engine != "" && !last.ModeUnknown
-		base = EngineChoice{Engine: last.Engine, Account: last.Account, Model: last.Model, Effort: last.Effort, FileChanges: last.FileChanges, PermissionMode: last.PermissionMode}
+		base = EngineChoice{Engine: last.Engine, Account: last.Account, Model: last.Model, Effort: last.Effort, PermissionMode: last.PermissionMode}
 	}
-	changes := cmp.Or(m.FileChanges, start.FileChanges, base.FileChanges, ChangesFree)
 	if base.Engine == "" {
 		base = start
 	}
@@ -52,7 +46,6 @@ func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error
 			}
 		}
 	}
-	m.FileChanges = changes
 	return m, noMode, nil
 }
 

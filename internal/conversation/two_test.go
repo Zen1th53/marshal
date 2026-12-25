@@ -43,7 +43,7 @@ func newDuo() *duo {
 	d.Needs = Needs{Store: memoryStore(), Titles: func(e, m string) (string, string) { return strings.ToUpper(e), strings.ToUpper(m) },
 		StartMode: func(string) (string, error) { return "auto", nil }}
 	d.Engine = Engine{
-		Open: func(_ context.Context, c EngineChoice) (Session, error) {
+		OpenTelling: func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
 			d.mu.Lock()
 			defer d.mu.Unlock()
 			s := &seat{EngineChoice: c, mode: c.PermissionMode, says: make(chan Event), name: c.Resume}
@@ -69,6 +69,7 @@ func newDuo() *duo {
 			defer d.mu.Unlock()
 			return Modes{List: d.modes, Now: s.(*seat).mode}
 		},
+		Reads: func(string) Reading { return Reading{Holds: true} }, // its modes are known when it is open
 		Send: func(ctx context.Context, s Session, m EngineMessage) <-chan Event {
 			one := s.(*seat)
 			d.mu.Lock()

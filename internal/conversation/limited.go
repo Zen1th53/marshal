@@ -136,14 +136,10 @@ func (h *Head) lastWith(m Message, isNew bool) (model, effort string) {
 
 // takeOver returns what could go on with a message instead of its engine and account.
 func (h *Head) takeOver(m Message) []limit.Engine {
-	var others []OtherEngine
-	switch {
-	case h.needs.TakeOver != nil:
-		others = h.needs.TakeOver(m.Engine, m.Account)
-	case h.needs.OtherEngines != nil:
-		others = h.needs.OtherEngines(m.Engine)
+	if h.needs.TakeOver == nil {
+		return nil
 	}
-	return convert(others, func(e OtherEngine) limit.Engine { return limit.Engine(e) })
+	return convert(h.needs.TakeOver(m.Engine, m.Account), func(e OtherEngine) limit.Engine { return limit.Engine(e) })
 }
 
 func limitQuestion(id string, others []limit.Engine, failed reply.Result) Question {

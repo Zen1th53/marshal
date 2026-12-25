@@ -62,10 +62,6 @@ func Role(lead Model) string { return told.Role(lead.Whole()) }
 // Reminder goes with each later message to the second, and says who leads now.
 func Reminder(lead Model) string { return told.Reminder(lead.Whole()) }
 
-// NotSure is what the user is told before a model of an engine is added as the second, where
-// nobody can say whether something keeps the engine from changing files.
-func NotSure(engine string) string { return told.NotSure(engine) }
-
 // Loose is why a model of an engine that nothing holds cannot be the second.
 func Loose(engine string) string { return told.Loose(engine) }
 

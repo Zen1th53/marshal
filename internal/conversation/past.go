@@ -48,7 +48,7 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 		}
 		c.Turns = append(c.Turns, t)
 		c.GoesOn = Settings{Engine: t.Engine, Account: t.Account, Model: t.Model, Effort: t.Effort,
-			PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, FileChanges: t.FileChanges, Second: t.Second}
+			PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, Second: t.Second}
 	}
 	if len(c.Turns) > 0 {
 		c.Before, c.Origin = c.Turns[0].Before, c.Turns[0].Origin

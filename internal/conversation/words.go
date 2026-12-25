@@ -33,10 +33,6 @@ type Message struct {
 	// another mode, also the engine's start mode, by naming its id.
 	PermissionMode string
 
-	// FileChanges is replaced by PermissionMode and stays only until nobody sets
-	// it any more.
-	FileChanges FileChanges // empty is what Needs.Start says now, also in an existing conversation
-
 	// About is a text for the engine that the user did not type, such as what a
 	// chosen part of a drawing is. It goes in front of Text and is saved beside it.
 	About string
@@ -97,15 +93,6 @@ type Said struct {
 	User  string `json:"user,omitempty"`
 	Reply string `json:"reply,omitempty"`
 }
-
-// FileChanges says whether the engine asks before it changes files. It is
-// replaced by the engines' own permission modes.
-type FileChanges string
-
-const (
-	ChangesFree     FileChanges = "free"      // it changes files in the project's folder by itself
-	ChangesAskFirst FileChanges = "ask-first" // every change is a question first
-)
 
 // EventKind says what an Event is.
 type EventKind string
@@ -358,18 +345,17 @@ type Part struct {
 
 // Turn is one message of the user and the reply to it.
 type Turn struct {
-	ID          string      `json:"id"`
-	Text        string      `json:"text"`                // the user's message
-	About       string      `json:"about,omitempty"`     // as in Message: not typed by the user
-	AboutName   string      `json:"aboutName,omitempty"` // as in Message
-	Before      []Said      `json:"before,omitempty"`    // as in Message: only in a first turn
-	Origin      *Origin     `json:"origin,omitempty"`    // as in Message: only in a first turn
-	Files       []File      `json:"files,omitempty"`
-	Account     string      `json:"account,omitempty"` // as in Message
-	Engine      string      `json:"engine"`            // what this message was sent with, also when the user left it open
-	Model       string      `json:"model"`
-	Effort      string      `json:"effort"`
-	FileChanges FileChanges `json:"fileChanges,omitempty"` // replaced by PermissionMode
+	ID        string  `json:"id"`
+	Text      string  `json:"text"`                // the user's message
+	About     string  `json:"about,omitempty"`     // as in Message: not typed by the user
+	AboutName string  `json:"aboutName,omitempty"` // as in Message
+	Before    []Said  `json:"before,omitempty"`    // as in Message: only in a first turn
+	Origin    *Origin `json:"origin,omitempty"`    // as in Message: only in a first turn
+	Files     []File  `json:"files,omitempty"`
+	Account   string  `json:"account,omitempty"` // as in Message
+	Engine    string  `json:"engine"`            // what this message was sent with, also when the user left it open
+	Model     string  `json:"model"`
+	Effort    string  `json:"effort"`
 
 	// PermissionMode is the id of the engine's permission mode that the message
 	// was sent with, or of the one the engine went over to during the turn. The
@@ -450,7 +436,7 @@ type Summary struct {
 
 	Pinned  bool // it stands before the others; see Head.Pin
 	Waiting int  // how many messages wait in it; see Head.Waiting
-	Cleared bool // all but its last turn was removed to make room; see Needs.Room
+	Cleared bool // all but its last turn was removed to make room
 }
 
 // Conversation is one conversation with all its turns, in order.
@@ -470,13 +456,12 @@ type Conversation struct {
 // with when it was copied, or what was chosen since with Head.SetVoices. The fields are as in
 // Turn, and empty where nothing is known.
 type Settings struct {
-	Engine         string      `json:"engine,omitempty"`
-	Account        string      `json:"account,omitempty"`
-	Model          string      `json:"model,omitempty"`
-	Effort         string      `json:"effort,omitempty"`
-	PermissionMode string      `json:"permissionMode,omitempty"`
-	ModeUnknown    bool        `json:"modeUnknown,omitempty"` // Needs.StartMode is asked again
-	FileChanges    FileChanges `json:"fileChanges,omitempty"`
+	Engine         string `json:"engine,omitempty"`
+	Account        string `json:"account,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Effort         string `json:"effort,omitempty"`
+	PermissionMode string `json:"permissionMode,omitempty"`
+	ModeUnknown    bool   `json:"modeUnknown,omitempty"` // Needs.StartMode is asked again
 
 	Second *Voice `json:"second,omitempty"` // the model that answers beside this one; nil with one model
 }

@@ -12,7 +12,7 @@ import (
 // scripted is an engine that says the same events for every message.
 func scripted(events ...Event) Engine {
 	return Engine{
-		Open: func(context.Context, EngineChoice) (Session, error) { return "s", nil },
+		OpenTelling: func(context.Context, EngineChoice, func(string)) (Session, error) { return "s", nil },
 		Send: func(context.Context, Session, EngineMessage) <-chan Event {
 			out := make(chan Event, len(events))
 			for _, ev := range events {
