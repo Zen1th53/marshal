@@ -30,6 +30,7 @@ type engineBranch interface {
 	Connect(engines.Needs)
 	Engines() []engines.Engine
 	ModelsOf(ctx context.Context, engine, account string) (engines.Models, *engines.Failure)
+	Known(engine, account string) engines.Models
 	Accounts() []engines.Account
 	Check(ctx context.Context, engine, account string, say func(line string)) (engines.Account, *engines.Failure)
 	SignIn(ctx context.Context, engine, account string) (engines.Account, *engines.Failure)

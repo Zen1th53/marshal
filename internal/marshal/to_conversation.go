@@ -45,7 +45,7 @@ func (r *root) titlesOf(engine, model string) (engineTitle, modelTitle string) {
 			continue
 		}
 		engineTitle = e.Title
-		for _, m := range slices.Concat(e.Soon.List, e.Models.List) {
+		for _, m := range slices.Concat(e.Soon.List, e.Models.List, r.engines.Known(engine, r.accounts()[engine]).List) {
 			if m.ID == model {
 				modelTitle = m.Name
 			}
@@ -74,6 +74,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 				return nil, toFailure(failure)
 			}
 			t.session, t.engine, t.resumed = s, c.Engine, order.Resume != ""
+			t.conversation, t.introduced = c.Conversation, t.resumed && !order.Copy
 			modes := r.engines.Modes(s)
 			t.knows(cmp.Or(c.PermissionMode, modes.Now))
 			model, effort := r.engines.Chosen(s) // a message that names just these goes on in this session
@@ -131,6 +132,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 		Alive: func(s conversation.Session) bool { return r.engines.Alive(s.(*talk).session) },
 		Send: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) <-chan conversation.Event {
 			t := s.(*talk)
+			m.Text = r.withMemory(t, m.Text)
 			return r.withModes(t, r.engines.Send(ctx, t.session, toEngineMessage(m)))
 		},
 		Add: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) error {

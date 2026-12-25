@@ -31,6 +31,7 @@ func (r *root) teamOfWeb() web.TeamNeeds {
 				account = r.accounts()[engine]
 			}
 			_, failure := r.engines.SignIn(ctx, engine, account)
+			r.asked.anew()
 			return failed(failure)
 		},
 		SignIn: func(ctx context.Context, id, _ string) error {
@@ -46,12 +47,14 @@ func (r *root) teamOfWeb() web.TeamNeeds {
 }
 
 func (r *root) signIn(ctx context.Context, engine string) (engines.Account, *engines.Failure) {
+	defer r.asked.anew()
 	return r.engines.SignIn(ctx, engine, r.accounts()[engine])
 }
 
 // checkEngine looks at one engine anew, with the account that it works with.
 func (r *root) checkEngine(ctx context.Context, engine string) (engines.Engine, error) {
 	_, failure := r.engines.Check(ctx, engine, r.accounts()[engine], nil)
+	r.asked.anew()
 	all := r.engines.Engines() // only now: Check can bring the adapter
 	at := slices.IndexFunc(all, func(e engines.Engine) bool { return e.Name == engine })
 	if at < 0 {
@@ -145,7 +148,9 @@ func (r *root) signInOfTerminal(ctx context.Context, engine, account string) <-c
 		defer close(out)
 		defer r.moved.tell()
 		out <- terminal.StepLine{Line: "The sign-in opens in your browser."}
-		if _, failure := r.engines.SignIn(ctx, engine, account); failure != nil {
+		_, failure := r.engines.SignIn(ctx, engine, account)
+		r.asked.anew()
+		if failure != nil {
 			last := terminal.StepLine{Line: failure.Text, Failed: true}
 			if failure.Button != nil {
 				last.Web = failure.Button.Page

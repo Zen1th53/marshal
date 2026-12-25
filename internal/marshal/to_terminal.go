@@ -191,12 +191,16 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			return past, err
 		},
 		Engines: func(ctx context.Context) ([]terminal.Engine, terminal.Choice, error) {
-			all, err := r.offers(ctx)
+			all, coming, err := r.offersSoon(ctx)
 			var choice terminal.Choice
-			if start := r.start(); err == nil && all[0].engine.Name == start.Engine {
+			if start := r.start(); err == nil && len(all) > 0 && all[0].engine.Name == start.Engine {
 				choice = terminal.Choice{EngineID: start.Engine, ModelID: start.Model, Effort: start.Effort}
 			}
-			return convert(all, r.toTerminalEngine), choice, err
+			return convert(all, func(o offer) terminal.Engine {
+				e := r.toTerminalEngine(o)
+				e.Coming = coming && !o.models.Read // the window asks again while one has it
+				return e
+			}), choice, err
 		},
 		Project: func(context.Context) terminal.Project {
 			return terminal.Project{Name: r.opened.Name, Folder: r.opened.Folder}

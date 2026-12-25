@@ -22,6 +22,10 @@ import (
 // slash in its id.
 const earlierMark = "earlier/"
 
+// beforeMark begins the ID that the page gets for a turn that is not kept in this Marshal. Its
+// place comes after it, which is the same in the conversation that goes on from it.
+const beforeMark = "before/"
+
 // errEarlier refuses what would change an earlier conversation.
 var errEarlier = errors.New("This conversation was not held in this Marshal, so it can only be read.")
 
@@ -43,7 +47,8 @@ const isOpenElsewhere = "Marshal is already open in this folder, in another wind
 func (r *root) readEarlier() {
 	defer close(r.before.over)
 	defer r.takeEarlierSettings() // the last thing, because it can ask an engine
-	if r.opened.EarlierRunning() {
+	runs := r.opened.EarlierRunning()
+	if runs {
 		r.before.tell("An older Marshal still has this folder open.")
 	}
 	if is, _ := openElsewhere(r.opened); is {
@@ -55,7 +60,9 @@ func (r *root) readEarlier() {
 	}
 	var branches []string
 	for _, run := range found.Unfinished {
-		branches = append(branches, run.Branches...)
+		if !runs { // else its runs can still go on there; a later start tells of those that did not
+			branches = append(branches, run.Branches...)
+		}
 	}
 	_, notes := r.work.FromEarlier(found.Mode, branches) // the mode is always Manual
 	for _, sentence := range notes {
@@ -221,8 +228,7 @@ func (r *root) turns(id string) ([]conversation.Turn, error) {
 		if len(c.Before) == 0 {
 			return c.Turns, err
 		}
-		// They get no ID, like those of an earlier conversation: the Web window
-		// tells by it that it has them already.
+		// They get no ID, like those of an earlier conversation.
 		return append(convert(c.Before, func(s conversation.Said) conversation.Turn {
 			t := conversation.Turn{Text: s.User, State: conversation.TurnFinished}
 			if s.Reply != "" {
@@ -269,7 +275,7 @@ func (r *root) pin(id string, on bool) error {
 }
 
 func (r *root) copyConversation(id, before string) (conversation.Copied, error) {
-	if isEarlier(id) {
+	if isEarlier(id) || strings.HasPrefix(before, beforeMark) {
 		return conversation.Copied{}, errEarlier
 	}
 	return r.conversation.Copy(id, before)

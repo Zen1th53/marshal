@@ -87,6 +87,22 @@ func (r *root) knownWith(remembered func(limit int) (string, error), conversatio
 	return strings.TrimSpace(kept + "\n\n" + last)
 }
 
+// withMemory puts before a message what its session does not know yet of the memory, such as
+// what the user kept since the last one.
+func (r *root) withMemory(t *talk, text string) string {
+	first := !t.sent && !t.introduced // then its introduction has just told it all
+	t.sent = true
+	if now, _ := r.settings.Values(); !now.Memory {
+		return text
+	}
+	news, told, _ := r.memory.Since(t.told, t.conversation, knownMost) // both are good also with an error
+	t.told = told
+	if first || news == "" {
+		return text
+	}
+	return news + "\n\n" + text
+}
+
 // knownMost is how many characters of the memories an engine is told.
 const knownMost = 3000
 

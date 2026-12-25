@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -124,7 +125,13 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		},
 		Open: func(id string) ([]web.Turn, error) {
 			turns, err := r.turns(id)
-			return convert(turns, toWebTurn), err
+			out := convert(turns, toWebTurn)
+			for i := range out { // the page tells its turns apart by their IDs
+				if out[i].ID == "" {
+					out[i].ID = beforeMark + strconv.Itoa(i)
+				}
+			}
+			return out, err
 		},
 		Find: func(text string) ([]web.Found, error) {
 			all, err := r.find(text)

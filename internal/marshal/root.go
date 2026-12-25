@@ -68,6 +68,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	if r.mapped, err = r.openMap(); err != nil { // everything else works without a map
 		r.note("map", "The map of this project is not available: "+err.Error())
 	}
+	h.work.ClearLeft() // before it makes folders of its own
 	h.work.Connect(r.needsOfWork(state))
 	h.install.Connect(r.needsOfInstall())
 	h.conversation.Connect(r.needsOfConversation())
@@ -232,6 +233,14 @@ type asking struct {
 	all   []offer
 	err   error
 	ended time.Time // when all and err came; zero once a window has them
+	old   bool      // something changed while they were asked, so that they are asked again
+}
+
+// anew sees to it that no window gets an answer from before a sign-in or a changed setting.
+func (a *asking) anew() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.old, a.ended = a.done != nil, time.Time{}
 }
 
 // offersSoon is offers for a window that does not wait: while the engines are still
@@ -244,11 +253,19 @@ func (r *root) offersSoon(ctx context.Context) (all []offer, coming bool, err er
 		done := make(chan struct{})
 		a.done = done
 		r.beside.Go(func() {
-			all, err := r.offers(r.life)
-			a.mu.Lock()
-			a.all, a.err, a.ended, a.done = all, err, time.Now(), nil
-			a.mu.Unlock()
-			close(done)
+			for {
+				all, err := r.offers(r.life)
+				a.mu.Lock()
+				if a.old { // what was read is read at once this time
+					a.old = false
+					a.mu.Unlock()
+					continue
+				}
+				a.all, a.err, a.ended, a.done = all, err, time.Now(), nil
+				a.mu.Unlock()
+				close(done)
+				return
+			}
 		})
 	}
 	done := a.done
@@ -259,13 +276,10 @@ func (r *root) offersSoon(ctx context.Context) (all []offer, coming bool, err er
 		case <-ctx.Done():
 			return nil, false, ctx.Err()
 		case <-time.After(300 * time.Millisecond):
+			accounts := r.accounts()
 			for _, e := range r.usable() {
 				if e.Found {
-					models := e.Models
-					if !models.Read && len(e.Soon.List) > 0 {
-						models = e.Soon
-					}
-					all = append(all, offer{e, models})
+					all = append(all, offer{e, r.engines.Known(e.Name, accounts[e.Name])})
 				}
 			}
 			if len(all) > 0 {

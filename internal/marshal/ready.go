@@ -95,6 +95,7 @@ func (r *root) openEarly() {
 			if !more {
 				return
 			}
+			r.asked.anew()
 			if r.conversation.Unprepare() {
 				opened = r.startOrLeading().Engine
 				r.prepareNew()

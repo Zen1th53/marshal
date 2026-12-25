@@ -181,11 +181,10 @@ func TestMemoryIsKeptAndTold(t *testing.T) {
 	}
 }
 
-// An earlier Marshal's conversation is in both lists, can be read, and goes on as
-// a new one whose engine knows it, also after a restart. What became of its Auto run
-// is told in both windows.
-func TestEarlierConversationGoesOn(t *testing.T) {
-	folder := t.TempDir()
+// leftInAuto is a project that an earlier Marshal left in Auto, with a run that did not end.
+func leftInAuto(t *testing.T) (folder string) {
+	t.Helper()
+	folder = t.TempDir()
 	old := filepath.Join(folder, ".marshal")
 	if err := os.Mkdir(old, 0o700); err != nil {
 		t.Fatal(err)
@@ -212,7 +211,14 @@ func TestEarlierConversationGoesOn(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return folder
+}
 
+// An earlier Marshal's conversation is in both lists, can be read, and goes on as
+// a new one whose engine knows it, also after a restart. What became of its Auto run
+// is told in both windows.
+func TestEarlierConversationGoesOn(t *testing.T) {
+	folder := leftInAuto(t)
 	state := t.TempDir()
 	r, engine := begin(t, folder, state)
 	defer func() { r.close() }()

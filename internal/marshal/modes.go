@@ -9,6 +9,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/memory"
 	"github.com/Zen1th53/marshal/internal/settings"
 	"github.com/Zen1th53/marshal/internal/work"
 )
@@ -77,6 +78,12 @@ type talk struct {
 	check   func()        // lets followModes look
 
 	engineTitle string
+
+	conversation string
+	introduced   bool // its engine gets no introduction, because it knows this conversation
+	// Only Send uses these, and a session answers one message at a time.
+	sent bool        // a message went to it
+	told memory.Told // what it knows of the memory
 
 	mu   sync.Mutex
 	mode string
