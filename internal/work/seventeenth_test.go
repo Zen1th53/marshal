@@ -110,10 +110,9 @@ func TestOlderWorkWaits(t *testing.T) {
 	if _, err := b.BranchChanges(ctx, "marshal/RUN-3/gone"); err == nil {
 		t.Error("a branch that is not there was shown")
 	}
-	one, err := b.LookAtEarlier(ctx, a.Work[0].Branch)
-	again, err2 := b.next().LookAtEarlier(ctx, a.Work[0].Branch)
-	if err != nil || err2 != nil || one.ID != again.ID || one.State != RunFinished || one.Added != 1 {
-		t.Errorf("%+v %v, %+v %v", one, err, again, err2)
+	one, err := b.Bring(ctx, a.Work[0].Branch)
+	if err != nil || one.State != RunFinished || one.Added != 1 {
+		t.Errorf("%+v %v", one, err)
 	}
 	if b.git("for-each-ref") != refs {
 		t.Error("a branch was changed")
@@ -123,6 +122,20 @@ func TestOlderWorkWaits(t *testing.T) {
 	}
 	if _, notes := b.next().FromEarlier("manual", nil); len(notes) != 0 {
 		t.Errorf("%q", notes)
+	}
+}
+
+// What is left of dropped tasks does not hide the finished work.
+func TestFinishedOlderWorkComesFirst(t *testing.T) {
+	b := newBench(t)
+	b.older("marshal/RUN-1/hours", "trunk", "hours.txt")
+	t.Setenv("GIT_COMMITTER_DATE", "2099-01-01T00:00:00Z") // the others are newer
+	for _, name := range []string{"a", "b", "c", "d"} {
+		b.older("marshal/RUN-2/"+name, "trunk", name+".txt")
+	}
+	a := b.next().TakeEarlier(context.Background(), Earlier{Finished: []EarlierFinished{{"", "marshal/RUN-1/hours"}}})
+	if len(a.Work) != 5 || !a.Work[0].Done || !strings.HasPrefix(a.WorkText, "Finished work of the older Marshal waits to be merged into your branch: “hours: Make hours.txt”. Other") || !strings.HasSuffix(a.WorkText, "and 1 more.") {
+		t.Errorf("%+v", a)
 	}
 }
 

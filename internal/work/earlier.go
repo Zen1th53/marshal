@@ -49,7 +49,7 @@ type EarlierTask struct {
 
 // EarlierWork is work of an older Marshal that is not in the user's branch.
 type EarlierWork struct {
-	Branch string // for LookAtEarlier
+	Branch string // as in Branches, for BranchChanges and Bring
 	Title  string
 	Done   bool // the older Marshal says that it is finished
 	Auto   bool // it is of an Auto run that did not end, and Notes tell of it
@@ -59,8 +59,8 @@ type EarlierWork struct {
 type EarlierAnswer struct {
 	Mode  string // always "manual"
 	Notes []string
-	// Work gets one button each, "Look at it", which calls LookAtEarlier. WorkText is
-	// one sentence about all of it that Notes do not tell; it may be empty.
+	// Work is what a click should lead to, the finished first. WorkText says in one or two
+	// sentences what of it is of no Auto run in Notes; it may be empty.
 	Work     []EarlierWork
 	WorkText string
 }
@@ -148,8 +148,7 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 	var a EarlierAnswer
 	a.Mode, a.Notes = auto.Settle(mode, e.Held, runs)
 
-	var titles []string
-	allDone := true
+	var done, other []string
 	for _, one := range work {
 		if !e.Held && slices.Contains(before.Work, one.Branch) {
 			continue
@@ -157,15 +156,20 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 		a.Work = append(a.Work, one)
 		now.Work = append(now.Work, one.Branch)
 		if !one.Auto {
-			titles = append(titles, "“"+oneLine(one.Title, 80)+"”")
-			allDone = allDone && one.Done
+			if title := "“" + oneLine(one.Title, 80) + "”"; one.Done {
+				done = append(done, title)
+			} else {
+				other = append(other, title)
+			}
 		}
 	}
-	if len(titles) > 0 {
-		a.WorkText = "Work of the older Marshal is not merged into your branch yet: " + someOf(titles) + "."
-		if allDone {
-			a.WorkText = "Finished work of the older Marshal waits to be merged into your branch: " + someOf(titles) + "."
+	if len(done) > 0 {
+		a.WorkText = "Finished work of the older Marshal waits to be merged into your branch: " + someOf(done) + "."
+		if len(other) > 0 {
+			a.WorkText += " Other work of it is not merged either: " + someOf(other) + "."
 		}
+	} else if len(other) > 0 {
+		a.WorkText = "Work of the older Marshal is not merged into your branch yet: " + someOf(other) + "."
 	}
 	if e.Held {
 		if a.WorkText != "" {
@@ -203,9 +207,10 @@ func someOf(names []string) string {
 }
 
 // earlierWork finds the work of an older Marshal that is not in the user's branch, the
-// newest first, and for each of these runs the branches that have all of its work. A
-// branch whose work is in another one of them is left out. Where git tells nothing, a run
-// keeps the branches that it came with.
+// finished and then the newest first, and for each of these runs the branches that have
+// all of its work. A branch whose work is in another one of them is left out, but not
+// one that is finished. Where git tells nothing, a run keeps the branches that it came
+// with.
 func (h *Head) earlierWork(ctx context.Context, runs []EarlierRun, finished []EarlierFinished) (work []EarlierWork, branches [][]string) {
 	for _, run := range runs {
 		branches = append(branches, run.Branches)
@@ -253,14 +258,24 @@ func (h *Head) earlierWork(ctx context.Context, runs []EarlierRun, finished []Ea
 	}
 	for _, b := range list {
 		taken := slices.ContainsFunc(here, func(r Run) bool { return r.Branch == b.Name })
-		if slices.Contains(whole, b.Name) && !taken {
+		at := slices.IndexFunc(finished, func(f EarlierFinished) bool { return f.Branch == b.Name })
+		if (at >= 0 || slices.Contains(whole, b.Name)) && !taken {
 			one := EarlierWork{Branch: b.Name, Title: cmp.Or(b.Title, b.Name), Auto: ofAuto[b.Name]}
-			if at := slices.IndexFunc(finished, func(f EarlierFinished) bool { return f.Branch == b.Name }); at >= 0 {
+			if at >= 0 {
 				one.Title, one.Done = cmp.Or(finished[at].Title, one.Title), true
 			}
 			work = append(work, one)
 		}
 	}
+	slices.SortStableFunc(work, func(a, b EarlierWork) int { // the finished first
+		switch {
+		case a.Done && !b.Done:
+			return -1
+		case b.Done && !a.Done:
+			return 1
+		}
+		return 0
+	})
 	return work, branches
 }
 
@@ -317,20 +332,4 @@ func (h *Head) takeEarlierTasks(olds []EarlierTask, before []string) (taken []st
 func idOfEarlier(id string) string {
 	sum := sha256.Sum256([]byte(id))
 	return hex.EncodeToString(sum[:4])
-}
-
-// LookAtEarlier is the click on one piece of EarlierWork: it puts the branch into the
-// list of runs as finished work, as Bring does, and gives back its run, to be opened. A
-// second click, also in another window, gives the same run.
-func (h *Head) LookAtEarlier(ctx context.Context, branch string) (Run, error) {
-	h.looking.Lock()
-	defer h.looking.Unlock()
-	runs, err := h.Runs()
-	if err != nil {
-		return Run{}, err
-	}
-	if at := slices.IndexFunc(runs, func(r Run) bool { return r.Branch == branch }); at >= 0 {
-		return runs[at], nil
-	}
-	return h.Bring(ctx, branch)
 }
