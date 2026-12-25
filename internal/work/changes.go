@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -80,7 +81,7 @@ func (h *Head) Sources(ctx context.Context, since ...Source) ([]Source, error) {
 		list = append(list, Source{Kind: "branch", Title: "Your branch " + cmp.Or(place.Branch, "(none)") + ", beside " + name, Empty: from == place.Base})
 	}
 	for _, c := range changes.Recent(ctx, git.Run, place.Top, 15, 200, h.ownMerge()) {
-		list = append(list, Source{Kind: "commit", Key: c.ID, Title: c.Title, At: c.At})
+		list = append(list, Source{Kind: "commit", Key: c.ID, Title: titleOf(c), At: c.At})
 	}
 	return list, nil
 }
@@ -98,6 +99,18 @@ func (h *Head) ownMerge() func(changes.One) bool {
 	return func(c changes.One) bool {
 		return c.Merge && slices.ContainsFunc(begins, func(begin string) bool { return strings.HasPrefix(c.Title, begin) })
 	}
+}
+
+// takenIn begins the title of a merge that Accept made; see deliver.Title.
+var takenIn = regexp.MustCompile(`^Merge marshal/\S+: `)
+
+// titleOf is the title of a commit without the name of a worker's branch, which says
+// nothing to the user. Such a merge is only among the sources when its run is not kept here.
+func titleOf(c changes.One) string {
+	if c.Merge {
+		return takenIn.ReplaceAllLiteralString(c.Title, "Taken in: ")
+	}
+	return c.Title
 }
 
 // Changes shows what one source has changed.

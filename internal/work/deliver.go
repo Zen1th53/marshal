@@ -98,7 +98,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 	}
 	into, err := merge()
 	var way *deliver.InTheWay
-	if own != "" && errors.As(err, &way) && within(way.Files, k.InTheWay) {
+	if own != "" && errors.As(err, &way) && within(way.Files, h.shown(k)) {
 		into, said, err = goPast(ctx, way, own, merge)
 	}
 	if err != nil {
@@ -111,6 +111,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 		if way = nil; errors.As(err, &way) && ownFiles(way).Fit(ctx) {
 			mine = way.Files
 		}
+		h.show(run, mine)
 		_ = h.change(run, func(k *kept) { k.Conflict, k.InTheWay, k.Refused = files, mine, true }) // the sentence has them too
 		return Delivery{}, "", err
 	}

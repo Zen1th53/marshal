@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/bring"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/older"
 )
 
 // Branch is one that no worker here has made and that has work of its own.
@@ -21,7 +22,7 @@ type Branch struct {
 }
 
 // Branches are the branches that can be brought in, the newest first. Those of an older
-// Marshal that is still open are left out; see OlderOpen.
+// Marshal that is still open are left out; see OlderOpen, and BranchesHeld for the words.
 func (h *Head) Branches(ctx context.Context) ([]Branch, error) {
 	place, err := h.workers.Look(ctx, h.needs.Folder)
 	if err != nil {
@@ -39,6 +40,40 @@ func (h *Head) Branches(ctx context.Context) ([]Branch, error) {
 		all = append(all, Branch(b))
 	}
 	return all, err
+}
+
+// BranchesHeld says in one or two sentences which work of an older Marshal Branches leaves
+// out now, and why. It is empty when there is none. Show it beside the list, also when the
+// list is empty: then it is the reason.
+func (h *Head) BranchesHeld(ctx context.Context) (string, error) {
+	if !h.olderOpen.Load() {
+		return "", nil
+	}
+	place, err := h.workers.Look(ctx, h.needs.Folder)
+	if err != nil {
+		return "", err
+	}
+	runs, err := h.Runs()
+	if err != nil {
+		return "", err
+	}
+	list, err := bring.List(ctx, git.Run, place.Top, place.Branch, func(name string) bool {
+		return older.Run(name) == "" || slices.ContainsFunc(runs, func(r Run) bool { return r.Branch == name })
+	})
+	if err != nil || len(list) == 0 {
+		return "", err
+	}
+	var names, titles []string
+	for _, b := range list {
+		names = append(names, b.Name)
+	}
+	whole := older.Look(ctx, git.Run, place.Top, names).Whole(names)
+	for _, b := range list {
+		if slices.Contains(whole, b.Name) {
+			titles = append(titles, "“"+oneLine(cmp.Or(b.Title, "Work without a title"), 80)+"”")
+		}
+	}
+	return "Work of the older Marshal waits: " + someOf(titles) + ". It cannot be taken in now, because that Marshal still has this folder open and can go on with it. Close that one, then look again.", nil
 }
 
 // BranchChanges shows what one of Branches has changed since it went off from the user's

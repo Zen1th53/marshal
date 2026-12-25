@@ -52,6 +52,9 @@ type Head struct {
 
 	olderOpen atomic.Bool // see OlderOpen
 
+	looking sync.Mutex // guards merges; nothing else is locked under it
+	merges  map[string]ahead
+
 	listening sync.Mutex // guards bells; nothing else is locked under it
 	bells     map[chan struct{}]bool
 
@@ -69,7 +72,7 @@ type Info struct {
 // New returns the head of this branch.
 func New() *Head {
 	return &Head{jobs: map[string]*job{}, taken: map[string]string{}, moved: make(chan struct{}), runTests: check.Run,
-		askPull: repository.PullRequest, pulls: map[string]pullRequest{}, bells: map[chan struct{}]bool{}, doors: map[string]door{}}
+		askPull: repository.PullRequest, pulls: map[string]pullRequest{}, bells: map[chan struct{}]bool{}, doors: map[string]door{}, merges: map[string]ahead{}}
 }
 
 // Describe returns this branch's address and its node files.

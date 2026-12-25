@@ -113,7 +113,7 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 	if before.Auto && now.Auto {
 		mode = ""
 	}
-	var runs [][]string
+	var runs []bool
 	var ids []string
 	for i, run := range e.Auto {
 		known := slices.Contains(before.Runs, run.ID) ||
@@ -121,7 +121,7 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 		if known && !e.Held {
 			continue
 		}
-		runs, ids = append(runs, branches[i]), append(ids, run.ID)
+		runs, ids = append(runs, len(branches[i]) > 0), append(ids, run.ID)
 		if !e.Held {
 			now.Runs = append(now.Runs, run.ID)
 			now.Branches = append(now.Branches, run.Branches...)

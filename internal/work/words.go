@@ -503,10 +503,12 @@ type Run struct {
 	// has other changes at the same places. A ReworkOrder with Solve helps. When it is
 	// empty no worker can repair a refused merge, so offer none.
 	Conflict []string
-	// InTheWay are the user's own files, with changes in no commit, for which the last merge
-	// was refused. Offer both ways of Head.AcceptPast then, each as one click, but only
-	// where Accept is offered too: a run keeps this after a decline and beside a newer one.
-	// When it is empty, neither helps, and Accept says why.
+	// InTheWay are the user's own files, with changes in no commit, for which a merge would
+	// be refused as things are now. It is there before any Accept, so say it without
+	// claiming that one was refused, and it goes when the user has settled it. Offer both
+	// ways of Head.AcceptPast then, each as one click, but only where Accept is offered
+	// too: a run keeps this after a decline and beside a newer one. When neither would
+	// help, it is empty and Why says it.
 	InTheWay []string
 	// Newer is the run that has this work in a later version, or empty. Then this one is
 	// history: it waits for no word of the user and needs no buttons, and when it is
