@@ -58,10 +58,17 @@ type EarlierWork struct {
 // EarlierAnswer is what a user should hear of it, each thing once.
 type EarlierAnswer struct {
 	Notes []string
+	Marks []EarlierMark // one for each of Notes, in their order
 	// Work is what a click should lead to, the finished first. WorkText says in one or two
 	// sentences what of it is of no Auto run in Notes; it may be empty.
 	Work     []EarlierWork
 	WorkText string
+}
+
+// EarlierMark says how long a note is true, so that a window can take it back.
+type EarlierMark struct {
+	WhileOpen bool   // only as long as the older Marshal has the folder open
+	Run       string // only as long as this EarlierRun has not ended, by its ID; else empty
 }
 
 const (
@@ -107,20 +114,29 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 		mode = ""
 	}
 	var runs [][]string
+	var ids []string
 	for i, run := range e.Auto {
 		known := slices.Contains(before.Runs, run.ID) ||
 			slices.ContainsFunc(run.Branches, func(b string) bool { return slices.Contains(before.Branches, b) })
 		if known && !e.Held {
 			continue
 		}
-		runs = append(runs, branches[i])
+		runs, ids = append(runs, branches[i]), append(ids, run.ID)
 		if !e.Held {
 			now.Runs = append(now.Runs, run.ID)
 			now.Branches = append(now.Branches, run.Branches...)
 		}
 	}
 	var a EarlierAnswer
-	a.Notes = auto.Settle(mode, e.Held, runs)
+	say := func(note string, m EarlierMark) { a.Notes, a.Marks = append(a.Notes, note), append(a.Marks, m) }
+	notes := auto.Settle(mode, e.Held, runs)
+	for i, note := range notes {
+		var m EarlierMark
+		if run := i - (len(notes) - len(ids)); run >= 0 { // those of the runs are the last ones
+			m = EarlierMark{WhileOpen: e.Held, Run: ids[run]}
+		}
+		say(note, m)
+	}
 
 	var done, other []string
 	for _, one := range work {
@@ -147,18 +163,18 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 	}
 	if e.Held {
 		if a.WorkText != "" {
-			a.Notes = append(a.Notes, a.WorkText+" It is left alone here as long as the older Marshal has this folder open.")
+			say(a.WorkText+" It is left alone here as long as the older Marshal has this folder open.", EarlierMark{WhileOpen: true})
 		}
 		a.Work, a.WorkText, now.Work = nil, "", before.Work
 	} else if readable {
 		taken, err := h.takeEarlierTasks(e.Tasks, before.Tasks)
 		if err != nil {
-			a.Notes = append(a.Notes, "The tasks that were planned in the older Marshal could not be taken over. The next start tries it again.")
+			say("The tasks that were planned in the older Marshal could not be taken over. The next start tries it again.", EarlierMark{})
 		}
 		if len(taken) == 1 {
-			a.Notes = append(a.Notes, "One task that was planned in the older Marshal and not built is in your task list now.")
+			say("One task that was planned in the older Marshal and not built is in your task list now.", EarlierMark{})
 		} else if len(taken) > 1 {
-			a.Notes = append(a.Notes, fmt.Sprintf("%d tasks that were planned in the older Marshal and not built are in your task list now.", len(taken)))
+			say(fmt.Sprintf("%d tasks that were planned in the older Marshal and not built are in your task list now.", len(taken)), EarlierMark{})
 		}
 		now.Tasks, added = append(now.Tasks, taken...), len(taken) > 0
 	}

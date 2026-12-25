@@ -41,6 +41,9 @@ func (h *Head) newRework(ctx context.Context, o ReworkOrder, chat bool) (*job, e
 			o.Engine.Effort = effort
 		}
 	}
+	if o.Account == "" && o.Engine.Engine == k.Choice.Engine {
+		o.Account = k.Account
+	}
 	if !o.Terms.Exact && o.Engine.Engine == k.Choice.Engine {
 		o.Terms.Exact, o.Terms.Mode = k.Terms.Exact, k.Terms.Mode // it was ordered in a conversation, and stays as it was there
 	}
@@ -50,7 +53,7 @@ func (h *Head) newRework(ctx context.Context, o ReworkOrder, chat bool) (*job, e
 		o.Findings, o.Solve = o.Findings || k.AskFindings, o.Solve || k.AskSolve
 		return h.newRework(ctx, o, chat)
 	}
-	order := BuildOrder{Task: k.Task, Engine: o.Engine, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, same: o.Same}
+	order := BuildOrder{Task: k.Task, Engine: o.Engine, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, same: o.Same, account: o.Account}
 	if k.State == RunStopped {
 		order.AfterRun = k.AfterRun // else what it waited for will not come any more
 	}

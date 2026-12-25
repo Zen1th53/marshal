@@ -50,7 +50,7 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 		return nil, errors.New("This task has no text yet.")
 	}
 	o.Task = task
-	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, terms: o.Terms}, func(ctx context.Context, j *job) Event {
+	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, account: o.account, terms: o.Terms}, func(ctx context.Context, j *job) Event {
 		return h.build(ctx, j, o, from, told, solve)
 	})
 }
@@ -76,7 +76,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return fail(err)
 	}
 	k := kept{
-		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, State: Running,
+		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Account: o.account, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
 		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
 		Language: h.languageOf(task),
@@ -140,7 +140,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	place = workers.Place{Top: k.Top, Sub: k.Sub, Base: start}
 	folder, key := workers.Folder{}, ""
 	if o.same && from != nil && !told.Merged {
-		folder, key = h.reopen(whole, j, from.ID, place, choice.Engine, task.Title)
+		folder, key = h.reopen(whole, j, from.ID, place, choice.Engine, o.account, task.Title)
 	}
 	if key == "" {
 		folder, err = h.workers.Start(whole, place, j.id, task.Title)
@@ -221,7 +221,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	if o.Then.Review || o.Then.Merge {
 		if well {
-			j.then = func() { h.follow(k.ID, o.Then, j.chat) }
+			j.then = func() { h.follow(k.ID, o.Then, j.unseen()) }
 		} else {
 			k.Follow = "What was to follow was left out, because the worker did not finish."
 		}

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// mostRuns is how many pieces of work a digest tells of.
+// mostRuns is how many pieces of work a digest, or one page, tells of.
 const mostRuns = 15
 
 // Digest tells an engine in plain text how the work is: the tasks, what runs, what
@@ -27,22 +27,8 @@ func (h *Head) Digest() (string, error) {
 	} else {
 		say("The task list:")
 	}
-	words := map[TaskState]string{TaskOpen: "open", TaskRunning: "a worker is at it", TaskWaits: "built, waits for the user's word", TaskDone: "merged"}
-	for _, t := range tasks {
-		how := words[t.State]
-		if t.State == TaskRunning && slices.ContainsFunc(runs, func(r Run) bool { return r.ID == t.Run && r.Asks }) {
-			how = "a worker for it waits for the user's Yes"
-		}
-		say("- task %s: %s (%s)", t.Task.ID, t.Task.Title, how)
-		if t.Claimed && t.State == TaskOpen {
-			say("  claimed: you do it yourself; drop it from the list when it is done, or release it")
-		}
-		if len(t.After) > 0 && t.State != TaskDone {
-			say("  waits for: %s", strings.Join(t.After, ", "))
-		}
-		if len(t.Shares) > 0 {
-			say("  touches the same files as: %s", strings.Join(t.Shares, ", "))
-		}
+	for _, t := range tasks { // all, because the open ones are mostly the last
+		b.WriteString(taskText(t, runs))
 	}
 	if len(runs) == 0 {
 		say("No worker has been started yet.")
@@ -51,46 +37,10 @@ func (h *Head) Digest() (string, error) {
 	}
 	for i, r := range runs {
 		if i >= mostRuns && r.State != Running {
-			say("(%d older ones are left out.)", len(runs)-i)
+			say("(%d older ones are left out. %s)", len(runs)-i, nextPage(onlyWork, runs[i-1].ID))
 			break
 		}
-		say("- run %s: %s: %s", r.ID, oneLine(r.Task.Title, 120), stateWords(r))
-		if r.Engine != "" {
-			say("  by %s", strings.TrimSpace(r.Engine+" "+r.Model))
-		}
-		if r.Branch != "" && r.State != Running {
-			say("  changed %d files, +%d -%d", r.Files, r.Added, r.Removed)
-		}
-		for _, one := range []struct{ what, text string }{
-			{"why", r.Why}, {"waits", r.Waits}, {"what followed", r.Follow}, {"no review", r.ReviewWhy},
-			{"the merge was refused for", strings.Join(r.Conflict, ", ")}, {"went on in run", r.Next},
-		} {
-			if one.text != "" {
-				say("  %s: %s", one.what, one.text)
-			}
-		}
-		if r.Question != nil {
-			say("  asks the user, who answers with a click: %s", oneLine(r.Question.Text, 300))
-		}
-		if r.Reviewing {
-			say("  is being reviewed")
-		}
-		if v := r.Review; v != nil && r.State != RunAccepted {
-			say("  the review by %s found: %d", v.Engine, len(v.Findings))
-			for n, f := range v.Findings {
-				if n == 10 {
-					say("    (more are left out)")
-					break
-				}
-				say("    %s %s: %s", f.Serious, f.Place, oneLine(f.Wrong, 300))
-			}
-		}
-		if c := r.Check; c != nil {
-			say("  the tests: %s. %s", c.State, c.Why)
-		}
-		if r.Report != "" && r.State != RunAccepted && r.Newer == "" {
-			say("  it wrote: %s", oneLine(r.Report, 600))
-		}
+		b.WriteString(runText(r))
 	}
 	for _, j := range h.Jobs() {
 		if j.What == "plan" || j.What == "design" || j.What == "check" || j.What == "review" && j.Run == "" {
@@ -121,6 +71,70 @@ func (h *Head) Digest() (string, error) {
 		}
 	}
 	return b.String(), nil
+}
+
+var taskWords = map[TaskState]string{TaskOpen: "open", TaskRunning: "a worker is at it", TaskWaits: "built, waits for the user's word", TaskDone: "merged"}
+
+func taskText(t Planned, runs []Run) string {
+	var b strings.Builder
+	how := taskWords[t.State]
+	if t.State == TaskRunning && slices.ContainsFunc(runs, func(r Run) bool { return r.ID == t.Run && r.Asks }) {
+		how = "a worker for it waits for the user's Yes"
+	}
+	fmt.Fprintf(&b, "- task %s: %s (%s)\n", t.Task.ID, t.Task.Title, how)
+	if t.Claimed && t.State == TaskOpen {
+		b.WriteString("  claimed: you do it yourself; drop it from the list when it is done, or release it\n")
+	}
+	if len(t.After) > 0 && t.State != TaskDone {
+		fmt.Fprintf(&b, "  waits for: %s\n", strings.Join(t.After, ", "))
+	}
+	if len(t.Shares) > 0 {
+		fmt.Fprintf(&b, "  touches the same files as: %s\n", strings.Join(t.Shares, ", "))
+	}
+	return b.String()
+}
+
+func runText(r Run) string {
+	var b strings.Builder
+	say := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	say("- run %s: %s: %s", r.ID, oneLine(r.Task.Title, 120), stateWords(r))
+	if r.Engine != "" {
+		say("  by %s", strings.TrimSpace(r.Engine+" "+r.Model))
+	}
+	if r.Branch != "" && r.State != Running {
+		say("  changed %d files, +%d -%d", r.Files, r.Added, r.Removed)
+	}
+	for _, one := range []struct{ what, text string }{
+		{"why", r.Why}, {"waits", r.Waits}, {"what followed", r.Follow}, {"no review", r.ReviewWhy},
+		{"the merge was refused for", strings.Join(r.Conflict, ", ")}, {"went on in run", r.Next},
+	} {
+		if one.text != "" {
+			say("  %s: %s", one.what, one.text)
+		}
+	}
+	if r.Question != nil {
+		say("  asks the user, who answers with a click: %s", oneLine(r.Question.Text, 300))
+	}
+	if r.Reviewing {
+		say("  is being reviewed")
+	}
+	if v := r.Review; v != nil && r.State != RunAccepted {
+		say("  the review by %s found: %d", v.Engine, len(v.Findings))
+		for n, f := range v.Findings {
+			if n == 10 {
+				say("    (more are left out)")
+				break
+			}
+			say("    %s %s: %s", f.Serious, f.Place, oneLine(f.Wrong, 300))
+		}
+	}
+	if c := r.Check; c != nil {
+		say("  the tests: %s. %s", c.State, c.Why)
+	}
+	if r.Report != "" && r.State != RunAccepted && r.Newer == "" {
+		say("  it wrote: %s", oneLine(r.Report, 600))
+	}
+	return b.String()
 }
 
 func stateWords(r Run) string {

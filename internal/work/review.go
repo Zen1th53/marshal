@@ -92,7 +92,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		if o.Merge {
-			j.then = func() { h.mergeAfter(k.ID, r, j.chat) }
+			j.then = func() { h.mergeAfter(k.ID, r, j.unseen()) }
 		}
 		last.Review = r
 		return last

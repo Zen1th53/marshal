@@ -82,6 +82,8 @@ type Opening struct {
 	Role   Role
 	Folder string // where it works; mostly not the project's own folder
 	Engine EngineChoice
+	// Account is the ReworkOrder.Account that this work goes on with; empty: that of the settings.
+	Account string
 	// Mode is the permission mode to open it in. It counts before that of the settings,
 	// which is meant when its ID is empty.
 	Mode Mode
@@ -108,8 +110,8 @@ type Happening struct {
 	// asked about first begins with "waits for your Yes or No.", and then "started" or
 	// "was not started, because you said No." follows.
 	Text string
-	// Chat says that nobody else can tell of it: it was ordered in the chat, goes on by
-	// itself after a restart, or is a build or a review that an earlier Marshal could not
+	// Chat says that nobody else can tell of it: it was ordered in the chat, goes on after its
+	// window was left (see ErrLeft) or by itself after a restart, or is a build or a review that an earlier Marshal could not
 	// end because it was killed.
 	Chat bool
 }
@@ -290,6 +292,10 @@ type Activity struct {
 	Output string
 	Cut    bool
 	Why    string // why it failed, in one sentence; empty when not told
+	// Change is what an ended one changed in files, or empty: lines that begin with "- ", "+ "
+	// or two spaces, with the path of the file over each change. A line in brackets at its
+	// end, or in its place, says that something was left out.
+	Change string
 	// Helper marks a helper that the engine gave work to. Of is the ID of the helper
 	// that does this, or empty when the engine does it itself or does not tell.
 	Helper bool
@@ -398,7 +404,8 @@ type BuildOrder struct {
 	AfterRun string
 	Terms    Terms // leave it empty
 
-	same bool // see ReworkOrder.Same
+	same    bool   // see ReworkOrder.Same
+	account string // see ReworkOrder.Account
 }
 
 // Then is what follows by itself when a worker has finished well.
@@ -423,7 +430,12 @@ type ReworkOrder struct {
 	Same bool
 	Talk bool // as in BuildOrder
 	// Engine may be another one than before. Left empty, it is the one of the run.
-	Engine    EngineChoice
+	Engine EngineChoice
+	// Account is the account of the engine to go on with, by its ID, for example when that of
+	// the run has met its limit. Nothing here changes it by itself: the user chooses it. Left
+	// empty, it is that of the run when the engine stays the same, else that of the settings;
+	// so name the usual one too when the user chooses it.
+	Account   string
 	NotBefore time.Time
 	Then      Then
 	Terms     Terms // leave it empty
@@ -468,6 +480,7 @@ type Run struct {
 	Review  *Review   // the last review, or nil
 
 	Mode                Mode          // the permission mode the worker has, or had last; empty: not known, so show none and not that of a conversation
+	Account             string        // the one that was chosen for it, as ReworkOrder.Account; empty: that of the settings
 	Effort              string        // as it was ordered
 	TokensIn, TokensOut int64         // 0 when not known
 	Took                time.Duration // the time the engine needed; 0 when not known

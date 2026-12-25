@@ -44,12 +44,13 @@ type job struct {
 	heard   time.Time     // the last sign of life
 	silent  bool
 	helpers []Activity // those that the engine gave work to
-	printed int        // how much Output its events have, in bytes
+	printed int        // how much Output and Change its events have, in bytes
 
 	mode   Mode           // the permission mode that its session was in last
 	over   string         // why Marshal itself ended it
 	cutAt  int            // after how many minutes it was ended for its time, or 0
 	closed bool           // that was the end of Marshal
+	left   bool           // the window that ordered it was left; see ErrLeft
 	with   EngineChoice   // who does it, as it is settled
 	named  []plain.Folder // how a reviewer's findings name files
 	then   func()         // what follows once it has ended
@@ -59,13 +60,14 @@ type job struct {
 
 // about says what a job is.
 type about struct {
-	what  string // as in Happening
-	run   string // the run it is about; a build is a run itself
-	title string
-	chat  bool // ordered in the chat
-	keep  bool // its events are kept for Watch after its end
-	stays bool // it waits for words from its start
-	terms Terms
+	what    string // as in Happening
+	run     string // the run it is about; a build is a run itself
+	title   string
+	chat    bool   // ordered in the chat
+	keep    bool   // its events are kept for Watch after its end
+	stays   bool   // it waits for words from its start
+	account string // see Opening.Account
+	terms   Terms
 }
 
 func newID() string {
@@ -77,15 +79,23 @@ func newID() string {
 // closedWords is how something ended that the end of Marshal cut off.
 const closedWords = "ended before it was done, because Marshal was closed."
 
+// ErrLeft is the cause with which the ctx of an order is ended when its window goes away and
+// the work shall go on: context.WithCancelCause gives such an end. Then only the stream
+// ends, without a last event, and the Job has Chat set, so that another window follows it.
+// Every other end of the ctx stops the work.
+var ErrLeft = errors.New("the window was left")
+
+func left(ctx context.Context) bool { return errors.Is(context.Cause(ctx), ErrLeft) }
+
 // begin runs do as a job. What do returns is the last event. Ending ctx stops the
-// job.
+// job, except with ErrLeft.
 func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job) Event) (*job, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
 		return nil, errors.New("Marshal is closing.")
 	}
-	inner, cancel := context.WithCancel(ctx)
+	inner, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	j := &job{about: a, id: newID(), ctx: inner, cancel: cancel, began: time.Now(), done: make(chan struct{}), grown: make(chan struct{}), heard: time.Now()}
 	j.talk = a.stays
 	j.poke, j.hurry = make(chan struct{}, 1), make(chan struct{}, 1)
@@ -93,10 +103,25 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		j.run = j.id
 	}
 	h.jobs[j.id] = j
+	ends := func() {
+		if !left(ctx) {
+			cancel()
+			return
+		}
+		j.mu.Lock()
+		j.left = true
+		j.mu.Unlock()
+		h.changed()
+	}
+	if ctx.Err() != nil {
+		ends()
+	}
+	unhook := context.AfterFunc(ctx, ends)
 	h.wait.Add(1)
 	go func() {
 		defer h.wait.Done()
 		defer cancel()
+		defer unhook()
 		first := "started"
 		if a.terms.ask {
 			first = asksWords
@@ -127,7 +152,9 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 			h.mu.Unlock()
 		}
 		h.wake()
-		h.tell(j.about, how)
+		over := j.about
+		over.chat = j.unseen()
+		h.tell(over, how)
 		if j.then != nil {
 			j.then()
 		}
@@ -166,6 +193,13 @@ func (j *job) cutOff() bool {
 	return j.closed
 }
 
+// unseen reports whether no window has its stream.
+func (j *job) unseen() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.chat || j.left
+}
+
 func (j *job) does(with EngineChoice) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -188,6 +222,10 @@ func (j *job) add(e Event, last bool) {
 		e.Activity.Cut = e.Activity.Cut || cut
 		j.printed += len(e.Activity.Output)
 	}
+	if e.Kind == ActivityStep && e.Activity.Change != "" {
+		e.Activity.Change = steps.Shortened(e.Activity.Change, mostOutput)
+		j.printed += len(e.Activity.Change)
+	}
 	j.events = append(j.events, e)
 	if j.printed > mostPrinted {
 		j.events, j.printed = thinned(j.events, mostPrinted/2)
@@ -200,28 +238,31 @@ func (j *job) add(e Event, last bool) {
 	j.grown = make(chan struct{})
 }
 
-// What the events of one job keep at most of what its commands printed, in bytes:
-// of one command, and of all. They stay as long as this Marshal runs.
+// What the events of one job keep at most of what its commands printed and of what was
+// changed, in bytes: of one step, and of all. They stay as long as this Marshal runs.
 const (
 	mostOutput  = 64 << 10
 	mostPrinted = 4 << 20
 )
 
-// thinned leaves out the output of the oldest commands, until the rest is at most
+// thinned leaves out what the oldest steps printed and changed, until the rest is at most
 // most bytes. The list is a new one, because a reader may be at the old one.
 func thinned(events []Event, most int) (all []Event, left int) {
 	all = slices.Clone(events)
 	full := false
 	for i := len(all) - 1; i >= 0; i-- {
 		a := &all[i].Activity
-		if a.Output == "" {
+		if a.Output == "" && (a.Change == "" || a.Change == steps.NoChange) {
 			continue
 		}
-		if full = full || left+len(a.Output) > most; full {
-			a.Output, a.Cut = "", true
+		if full = full || left+len(a.Output)+len(a.Change) > most; full {
+			a.Cut = a.Cut || a.Output != ""
+			if a.Output = ""; a.Change != "" {
+				a.Change = steps.NoChange
+			}
 			continue
 		}
-		left += len(a.Output)
+		left += len(a.Output) + len(a.Change)
 	}
 	return all, left
 }
@@ -231,11 +272,12 @@ func (j *job) step(id, title string, state ActivityState) {
 }
 
 // watch streams the events from the first one on. When ctx ends, the stream ends
-// at once, or, toEnd, still brings what is left to a reader who reads.
+// at once, or, toEnd, still brings what is left to a reader who reads, if there is one.
 func (j *job) watch(ctx context.Context, toEnd bool) <-chan Event {
 	out := make(chan Event)
 	go func() {
 		defer close(out)
+		over := ctx.Done()
 		for sent := 0; ; {
 			j.mu.Lock()
 			fresh, ended, grown := j.events[sent:], j.ended, j.grown
@@ -244,7 +286,7 @@ func (j *job) watch(ctx context.Context, toEnd bool) <-chan Event {
 				select {
 				case out <- e:
 				case <-ctx.Done():
-					if !toEnd {
+					if !toEnd || left(ctx) {
 						return
 					}
 					select {
@@ -258,14 +300,13 @@ func (j *job) watch(ctx context.Context, toEnd bool) <-chan Event {
 			if ended {
 				return
 			}
-			if toEnd {
-				<-grown
-				continue
-			}
 			select {
 			case <-grown:
-			case <-ctx.Done():
-				return
+			case <-over:
+				if !toEnd || left(ctx) {
+					return
+				}
+				over = nil // the last events come still
 			}
 		}
 	}()
@@ -397,7 +438,7 @@ func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choic
 			j.tell(Event{Kind: Progress, Text: line})
 		}
 	}
-	return h.needs.Engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume})
+	return h.needs.Engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Account: j.account, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume})
 }
 
 // modeOf is the permission mode of a job's session, or the last one it was in. A

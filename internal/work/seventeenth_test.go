@@ -65,8 +65,12 @@ func TestOlderStillOpen(t *testing.T) {
 	e := Earlier{Mode: "auto", Held: true, Auto: []EarlierRun{{ID: "RUN-17", Branches: b.autoRun()}},
 		Tasks: []EarlierTask{{ID: "p/later", Title: "Later"}}}
 	b.older("marshal/RUN-18/hours", "trunk", "hours.txt")
+	marks := []EarlierMark{{}, {WhileOpen: true, Run: "RUN-17"}, {WhileOpen: true}}
 	for start, want := range []int{3, 2} { // the mode is told once
 		a := b.next().TakeEarlier(ctx, e)
+		if !slices.Equal(a.Marks, marks[3-want:]) {
+			t.Errorf("start %d: %+v", start, a.Marks)
+		}
 		if len(a.Notes) != want || len(a.Work) != 0 || a.WorkText != "" ||
 			!strings.Contains(a.Notes[want-2], "left alone here, because the older Marshal still has this folder open") || !strings.Contains(a.Notes[want-1], "hours.txt") {
 			t.Errorf("start %d: %+v", start, a)
@@ -77,7 +81,8 @@ func TestOlderStillOpen(t *testing.T) {
 	}
 	e.Held = false
 	a := b.next().TakeEarlier(ctx, e)
-	if len(a.Notes) != 2 || !strings.Contains(a.Notes[0], "not continued here") || len(a.Work) != 2 || a.Work[0].Auto == a.Work[1].Auto || strings.Contains(a.WorkText, "about") {
+	if len(a.Notes) != 2 || !strings.Contains(a.Notes[0], "not continued here") || len(a.Work) != 2 || a.Work[0].Auto == a.Work[1].Auto || strings.Contains(a.WorkText, "about") ||
+		!slices.Equal(a.Marks, []EarlierMark{{Run: "RUN-17"}, {}}) {
 		t.Errorf("%+v", a)
 	}
 	if a = b.next().TakeEarlier(ctx, e); len(a.Notes)+len(a.Work)+len(a.WorkText) != 0 {
