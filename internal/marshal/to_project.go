@@ -85,6 +85,35 @@ func toWebReading(c project.Computer) web.Reading {
 		out.MemoryLow = out.MemoryLow || w.Kind == "memory"
 		out.DiskLow = out.DiskLow || w.Kind == "disk"
 	}
+	known := func(is bool, v float64) *float64 {
+		if !is {
+			return nil
+		}
+		return &v
+	}
+	for _, d := range c.Disks {
+		if d.Project { // it is the Disk above
+			continue
+		}
+		var used []string
+		if d.System {
+			used = append(used, "The system is on it")
+		}
+		if d.GoCache {
+			used = append(used, "Go keeps its builds on it")
+		}
+		out.Devices = append(out.Devices, web.ComputerDevice{Name: d.Place, Note: strings.Join(used, ". "), Space: &web.Space{Used: int64(d.Total - d.Free), Total: int64(d.Total)}})
+	}
+	for _, g := range c.Cards {
+		one := web.ComputerDevice{Name: g.Name, Busy: known(g.BusyKnown, g.Busy), Temperature: known(g.CelsiusKnown, g.Celsius)}
+		if g.MemoryKnown {
+			one.Space = &web.Space{Used: int64(g.Used), Total: int64(g.Total)}
+		}
+		out.Devices = append(out.Devices, one)
+	}
+	for _, d := range c.Drives {
+		out.Devices = append(out.Devices, web.ComputerDevice{Name: strings.TrimSpace("Drive " + d.Name), Temperature: &d.Celsius})
+	}
 	return out
 }
 

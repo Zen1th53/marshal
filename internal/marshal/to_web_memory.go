@@ -10,6 +10,7 @@ import (
 // memoryOfWeb is what the Web window's Memory needs, answered by the memory branch.
 func (r *root) memoryOfWeb() web.MemoryNeeds {
 	return web.MemoryNeeds{
+		Changed: r.memory.Changed,
 		Waiting: func() ([]web.Candidate, error) {
 			all, err := r.memory.Waiting()
 			return convert(all, func(c memory.Candidate) web.Candidate {

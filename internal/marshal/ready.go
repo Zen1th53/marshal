@@ -87,6 +87,9 @@ func (r *root) openEarly() {
 		select {
 		case <-read: // by its models an engine tells whether somebody is signed in, so another one may lead now
 			read = nil
+			if r.firsts.Load() > 0 { // it took the engine that waited, and another start beside it would only slow it down; its end opens the next
+				continue
+			}
 			if _, chosen := r.next.now(r.start()); !chosen && r.startOrLeading().Engine != opened {
 				r.conversation.Unprepare()
 			}

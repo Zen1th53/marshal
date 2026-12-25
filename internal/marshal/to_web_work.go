@@ -71,10 +71,10 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return web.Delivery(d), err
 		},
 		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: r.fromWebAgain(run, with), Solve: r.conflicts(run)}), toWebWorkEvent)
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Solve: r.conflicts(run)}), toWebWorkEvent)
 		},
 		GoOnAfter: func(ctx context.Context, run, note string, with web.WorkWith, at time.Time) <-chan web.WorkEvent {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: r.fromWebAgain(run, with), Solve: r.conflicts(run), NotBefore: at}), toWebWorkEvent)
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Solve: r.conflicts(run), NotBefore: at}), toWebWorkEvent)
 		},
 		TellJob: func(job, text string) error { return r.work.Say(job, text, true) }, // the windows say that the worker has it
 		ChangePlan: func(ctx context.Context, comment string, with web.WorkWith) <-chan web.WorkEvent {
@@ -139,6 +139,25 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		ChangeTask: func(t web.Task) error { return r.work.ChangeTask(fromWebTask(t)) },
 		Talk:       r.work.Talk,
+		Pause: func(run string, on bool) error {
+			if on {
+				return r.work.Pause(run)
+			}
+			return r.work.Resume(run)
+		},
+		PauseAll: func(on bool) int {
+			if on {
+				return r.work.PauseAll()
+			}
+			return r.work.ResumeAll()
+		},
+		Reopen: func(ctx context.Context, run, note string) <-chan web.WorkEvent {
+			return relay(r.reopen(ctx, run, note), toWebWorkEvent)
+		},
+		Advice: func() (web.WorkAdvice, error) {
+			a, err := r.work.Advice()
+			return web.WorkAdvice{Engine: toWebEngineID(a.Engine), EngineWhy: a.EngineWhy, Minutes: a.Minutes, MinutesWhy: a.MinutesWhy}, err
+		},
 		Goal: func() (web.WorkGoal, error) {
 			g, err := r.work.Goal()
 			return web.WorkGoal{Orders: g.Orders, Requirements: g.Requirements, Design: g.Design, DesignFor: g.DesignFor, Review: toWebReview(g.Review)}, err
@@ -155,7 +174,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			all, err := r.work.Leftovers(ctx)
 			return convert(all, func(l work.Leftover) web.Leftover {
 				return web.Leftover{ID: l.ID, Title: l.Title, State: toWebRunState[l.State], Ended: l.Ended, Folder: l.Folder, Size: l.Size,
-					Branch: l.Branch, Merged: l.Merged, Commits: l.Commits}
+					Branch: l.Branch, Merged: l.Merged, Commits: l.Commits, Older: l.Older}
 			}), err
 		},
 		RemoveLeftovers: func(ctx context.Context, ids []string, branches, lose bool) (web.LeftoversRemoved, error) {
@@ -224,18 +243,6 @@ func fromWebWith(w web.WorkWith) work.EngineChoice {
 	return work.EngineChoice{Engine: fromWebEngineID(w.Engine), Model: w.Model, Effort: w.Effort}
 }
 
-// fromWebAgain is who goes on with a run. The page names the one that worked on it by
-// what the run shows, where the model stands by its name: it is ordered as it was before.
-func (r *root) fromWebAgain(run string, w web.WorkWith) work.EngineChoice {
-	all, _ := r.work.Runs()
-	for _, k := range all {
-		if shown := toWebRun(k); k.ID == run && w == (web.WorkWith{Engine: shown.Engine, Model: shown.Model, Effort: shown.Effort}) {
-			return k.Ordered
-		}
-	}
-	return fromWebWith(w)
-}
-
 func fromWebTask(t web.Task) work.Task {
 	return work.Task{ID: t.ID, Title: t.Title, Do: t.Do, Done: t.Done}
 }
@@ -246,7 +253,7 @@ func toWebTask(t work.Task) web.Task {
 
 func toWebPlanned(p work.Planned) web.Task {
 	out := toWebTask(p.Task)
-	out.After, out.Files, out.Shares = p.After, p.Files, p.Shares
+	out.After, out.Files, out.Shares, out.Claimed = p.After, p.Files, p.Shares, p.Claimed
 	return out
 }
 
@@ -279,6 +286,7 @@ func toWebRun(k work.Run) web.Run {
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
 		Review: toWebReview(k.Review), ReviewWhy: k.ReviewWhy, Check: toWebCheck(k.Check), Files: k.Files, Mode: web.WorkMode(k.Mode),
 		Empty: k.Empty, Next: k.Newer, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit), AtLimit: k.Wants == work.WantsLimit, CutOff: k.Wants == work.WantsCut,
+		InTheWay: k.InTheWay, Paused: k.Paused, Reopens: k.Reopens, Reviewing: k.Reviewing,
 		Dropped: convert(k.Dropped, func(d work.Dropped) web.WorkDropped { return web.WorkDropped(d) }),
 	}
 }
@@ -308,7 +316,7 @@ func toWebWorkEvent(e work.Event) web.WorkEvent {
 	}
 	return web.WorkEvent{
 		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, Review: toWebReview(e.Review), Button: toWebWorkButton(e.Button),
-		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: e.Activity.Output,
+		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: outputWith(e.Activity.Output, e.Activity.Why),
 			Cut: e.Activity.Cut, Took: e.Activity.Took},
 		Steps:    convert(e.Steps, func(s work.Step) web.WorkStep { return web.WorkStep{Title: s.Title, State: string(s.State)} }),
 		Question: toWebWorkQuestion(e.Question), Mode: web.WorkMode(e.Mode), Design: e.Design,

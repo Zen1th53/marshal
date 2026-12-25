@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -94,7 +95,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 			if failure != nil {
 				return nil, toFailure(failure)
 			}
-			t.session, t.engine, t.resumed = s, c.Engine, order.Resume != ""
+			t.session, t.engine, t.account, t.resumed = s, c.Engine, c.Account, order.Resume != ""
 			t.conversation, t.introduced = c.Conversation, t.resumed && !order.Copy
 			modes := r.engines.Modes(s)
 			t.knows(cmp.Or(c.PermissionMode, modes.Now))
@@ -122,7 +123,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 			}
 			nowModel, nowEffort := r.engines.Chosen(t.session)
 			choice := work.EngineChoice{Engine: t.engine, Model: cmp.Or(model, nowModel), Effort: cmp.Or(effort, nowEffort)}
-			_, title := r.titlesOf(t.engine, choice.Model)
+			_, title := r.titlesFor(t.engine, t.account, choice.Model)
 			t.mu.Lock() // only now: a session can ask for these while it is locked, see stepTitle
 			defer t.mu.Unlock()
 			t.choice, t.modes, t.modelTitle = choice, now.List, title
@@ -240,7 +241,7 @@ func fromEngine(e engines.Event) conversation.Event {
 	case engines.KindActivity:
 		return conversation.Event{Kind: conversation.ActivityStep, Activity: conversation.Activity{
 			ID: e.Activity.ID, Title: e.Activity.Title, State: activityFromEngine[e.Activity.State],
-			Output: cmp.Or(e.Activity.Output, e.Activity.Why), Cut: e.Activity.Cut, Change: e.Activity.Change, Took: e.Activity.Took, Declined: e.Activity.Declined}}
+			Output: outputWith(e.Activity.Output, e.Activity.Why), Cut: e.Activity.Cut, Change: e.Activity.Change, Took: e.Activity.Took, Declined: e.Activity.Declined}}
 	case engines.KindQuestion:
 		return conversation.Event{Kind: conversation.Asked, Question: conversation.Question{
 			ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason, Plan: e.Question.Plan,
@@ -267,6 +268,14 @@ func fromEngine(e engines.Event) conversation.Event {
 	return conversation.Event{Kind: conversation.Failed, Text: e.Failed.Text, Button: toButton(e.Failed.Button), SignIn: toSignIn(e.Failed.Button), Limit: toLimit(e.Failed.Limit),
 		Facts: conversation.Facts{Engine: e.Failed.Engine, Model: e.Failed.Model,
 			TokensIn: int(e.Failed.TokensIn), TokensOut: int(e.Failed.TokensOut)}}
+}
+
+// outputWith is what a step shows when it is opened: what it printed, and why it failed.
+func outputWith(printed, why string) string {
+	if printed == "" || strings.Contains(printed, why) {
+		return cmp.Or(printed, why)
+	}
+	return strings.TrimRight(printed, "\n") + "\n" + why
 }
 
 var activityFromEngine = map[engines.State]conversation.ActivityState{

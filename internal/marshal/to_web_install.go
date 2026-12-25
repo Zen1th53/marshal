@@ -40,7 +40,7 @@ func (r *root) installOfWeb() web.InstallNeeds {
 		NewVersion:    func(ctx context.Context) web.Update { return web.Update(r.install.NewVersion(ctx)) },
 		Sent: func(context.Context) ([]web.SentReport, error) {
 			return convert(r.install.EarlierReports(), func(e install.EarlierReport) web.SentReport {
-				return web.SentReport{At: e.Time, About: e.About, State: e.Sentence, File: e.File}
+				return web.SentReport{At: e.Time, About: e.About, State: e.Sentence, File: e.File, Sent: e.Sent}
 			}), nil
 		},
 		InstallUpdate: func(ctx context.Context, version string) <-chan web.UpdateLine {

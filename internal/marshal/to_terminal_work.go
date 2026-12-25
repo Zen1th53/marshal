@@ -94,7 +94,7 @@ func (r *root) workOfTerminal() terminal.Work {
 		PauseAll:  r.work.PauseAll,
 		ResumeAll: r.work.ResumeAll,
 		Reopen: func(ctx context.Context, run, words string) <-chan terminal.Event {
-			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Same: true, Talk: true, Note: words}))
+			return r.ofTerminal(r.reopen(ctx, run, words))
 		},
 		LetFinish: func(run string) error { return r.work.Talk(run, false) },
 		Replan: func(ctx context.Context, words string, c terminal.Choice) <-chan terminal.Event {
@@ -287,7 +287,7 @@ func toTerminalWorkEvent(e work.Event) terminal.Event {
 	case work.ModeIs:
 		out.Permission = e.Mode.ID
 	case work.ActivityStep:
-		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalWorkState[e.Activity.State], e.Activity.Output
+		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalWorkState[e.Activity.State], outputWith(e.Activity.Output, e.Activity.Why)
 		out.Took, out.Change = e.Activity.Took, e.Activity.Change
 	case work.ToDo, work.Helpers:
 		out.Steps = convert(e.Steps, func(s work.Step) terminal.ToDoStep {

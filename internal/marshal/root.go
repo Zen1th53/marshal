@@ -27,6 +27,7 @@ type root struct {
 	before   earlier           // what an earlier Marshal left here
 	talks    talks             // the engine sessions of the conversations
 	next     nextNew           // what was chosen for the next new conversation
+	firsts   atomic.Int32      // how many replies to a first message run
 	heard    turnNews          // what the conversations tell without a window
 	computer computer          // the last reading of this computer
 	here     *project.Presence // tells other Marshals that this one runs; nil when it could not
@@ -126,10 +127,14 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 	}
 	if m.Conversation == "" { // it takes the engine that waits
 		r.next.forget()
+		r.firsts.Add(1)
 	}
 	in, out := r.conversation.Take(ctx, m), make(chan conversation.Event)
 	go func() {
 		defer close(out)
+		if m.Conversation == "" {
+			defer r.firsts.Add(-1)
+		}
 		started := false
 		for e := range in {
 			if !started {

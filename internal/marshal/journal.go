@@ -74,6 +74,12 @@ func (r *root) rework(ctx context.Context, o work.ReworkOrder) <-chan work.Event
 	return noted(r, "build", "Build", "Build"+named(r.titleOf(o.Run)), r.work.Rework(ctx, o), endOfWork)
 }
 
+// reopen goes on in the own session of an ended worker, which then waits for the user's
+// words after each answer.
+func (r *root) reopen(ctx context.Context, run, words string) <-chan work.Event {
+	return r.rework(ctx, work.ReworkOrder{Run: run, Same: true, Talk: true, Note: words})
+}
+
 func (r *root) replan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
 	return noted(r, "plan", "Plan", "Plan", r.work.Replan(ctx, o), endOfWork)
 }

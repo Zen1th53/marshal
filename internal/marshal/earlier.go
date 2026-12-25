@@ -39,7 +39,7 @@ type earlier struct {
 
 	mu     sync.Mutex
 	all    []conversation.Summary
-	away   map[string]bool                // the IDs of notices that the user has put away in the terminal window
+	away   map[string]bool                // the IDs of notices that the user has put away
 	mapped sync.Once                      // the map was looked for
 	notes  []notice                       // all that was said, in order
 	more   chan struct{}                  // closed when another one has come; nil while nobody waits for that
@@ -323,9 +323,9 @@ func (e *earlier) say(n notice) {
 	e.add(n)
 }
 
-// putAway is the click on a notice in the terminal window. One that was taken back meanwhile
+// putAway is the click on a notice in one of the windows. One that was taken back meanwhile
 // is over, and the next one with its ID is new.
-func (e *earlier) putAway(id string) {
+func (e *earlier) putAway(id string, inTerminal bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, n := range slices.Backward(e.notes) {
@@ -337,7 +337,7 @@ func (e *earlier) putAway(id string) {
 				e.away = map[string]bool{}
 			}
 			e.away[id] = true
-			e.add(notice{id: id, away: true})
+			e.add(notice{id: id, away: inTerminal})
 		}
 		return
 	}

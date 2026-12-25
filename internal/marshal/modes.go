@@ -72,6 +72,7 @@ func (r *root) modesOfSettings(_ context.Context, engine string) ([]settings.Mod
 type talk struct {
 	session engines.Session
 	engine  string
+	account string        // that the conversation chose, or empty
 	resumed bool          // it went on with what the engine had kept
 	moved   chan struct{} // the engine may be in another mode now, for the running reply
 	between atomic.Bool   // the same, for the time between two replies

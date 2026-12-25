@@ -132,7 +132,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				return terminal.Said{ID: n.id, Text: n.text, More: strings.Join(n.lines, "\n"), Opens: toTerminalPlace[n.leads], Which: n.branch, Gone: n.text == ""}, !n.away
 			})
 		},
-		PutAway:      func(_ context.Context, id string) { r.before.putAway(id) },
+		PutAway:      func(_ context.Context, id string) { r.before.putAway(id, true) },
 		Limits:       func(ctx context.Context) string { return limitWords(r.engines.Limits(ctx)) },
 		LimitList:    r.limitsOfTerminal,
 		EngineStates: r.engineStates,

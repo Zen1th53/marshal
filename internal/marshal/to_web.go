@@ -53,6 +53,13 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		}
 		return toWebEvent(e.Event)
 	}
+	search := func(ctx context.Context, text string) ([]web.Found, error) {
+		all, err := r.find(ctx, text)
+		return convert(all, func(f conversation.Found) web.Found {
+			return web.Found{Conversation: f.Conversation, Title: f.Title, Excerpt: f.Excerpt,
+				Note: earlierNote(f.Conversation), ReadOnly: isEarlier(f.Conversation)}
+		}), err
+	}
 	needs := web.ConversationNeeds{
 		Send: func(ctx context.Context, m web.Message) <-chan web.Event {
 			said := fromWebMessage(m)
@@ -92,7 +99,13 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		},
 		SendAgain: r.sendAgain,
 		Leave:     r.conversation.Leave,
-		Pin:       r.pin,
+		CutOffs: func() ([]web.CutOff, error) {
+			all, err := r.conversation.CutOffs()
+			return convert(all, func(c conversation.CutOff) web.CutOff {
+				return web.CutOff{Conversation: c.Conversation, Title: c.Title, Second: c.Who == conversation.SeatSecond}
+			}), err
+		},
+		Pin: r.pin,
 		Waiting: func() ([]web.Waiting, error) {
 			all, err := r.questions()
 			return convert(all, func(q waitingQuestion) web.Waiting { return web.Waiting(q) }), err
@@ -126,13 +139,8 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			turns, err := r.turns(id)
 			return convert(turns, toWebTurn), err
 		},
-		Find: func(text string) ([]web.Found, error) {
-			all, err := r.find(r.life, text)
-			return convert(all, func(f conversation.Found) web.Found {
-				return web.Found{Conversation: f.Conversation, Title: f.Title, Excerpt: f.Excerpt,
-					Note: earlierNote(f.Conversation), ReadOnly: isEarlier(f.Conversation)}
-			}), err
-		},
+		Find:   func(text string) ([]web.Found, error) { return search(r.life, text) }, // the window wants it beside Search, and does not ask it
+		Search: search,
 		Rename: r.rename,
 		Delete: r.delete,
 		Engines: func(ctx context.Context) ([]web.Engine, error) {
@@ -162,6 +170,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 				return web.Notice{ID: n.id, Text: n.text, Lines: n.lines, Place: toWebPlace[n.leads]}, n.id != ""
 			})
 		},
+		PutAway: func(id string) { r.before.putAway(id, false) },
 		ModesMoved: func(ctx context.Context) <-chan web.ModeMoved {
 			out := make(chan web.ModeMoved)
 			go func() {
