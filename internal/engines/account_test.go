@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -81,6 +82,37 @@ func TestAccounts(t *testing.T) {
 	}
 	if _, failed = h.Open(context.Background(), Order{Engine: "codex", Account: all[1].ID, Folder: t.TempDir()}); failed == nil {
 		t.Error("another account was used in place of the one that is gone")
+	}
+}
+
+// The models of the account that is open are known by name before their list is read, and
+// they are not told as those of another account.
+func TestModelsOfTheOpenAccount(t *testing.T) {
+	h, _ := headWith(t, "codex", nil)
+	twoAccounts(t)
+	anew(h, "codex", func(*fake) {})
+	account := of(h, "codex")[1].ID
+	if now := h.Known("codex", account); len(now.List) != 0 || now.Read {
+		t.Errorf("before it was opened: %+v", now)
+	}
+	if _, failed := h.Open(t.Context(), Order{Engine: "codex", Account: account, Folder: t.TempDir()}); failed != nil {
+		t.Fatal(failed.Text)
+	}
+	if now := h.Known("codex", account); len(now.List) == 0 || now.List[0].Name == "" || now.Read {
+		t.Errorf("open, and the list is not read: %+v", now)
+	}
+	if usual := h.Known("codex", ""); len(usual.List) != 0 {
+		t.Errorf("told of the usual account: %+v", usual)
+	}
+	list, failed := h.ModelsOf(t.Context(), "codex", account)
+	if failed != nil {
+		t.Fatal(failed.Text)
+	}
+	if now := h.Known("codex", account); !now.Read || !reflect.DeepEqual(now, list) {
+		t.Errorf("%+v instead of %+v", now, list)
+	}
+	if now := h.Known("codex", "gone"); len(now.List) != 0 || now.Read {
+		t.Errorf("an account that is not there: %+v", now)
 	}
 }
 
