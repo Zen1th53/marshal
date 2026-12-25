@@ -303,8 +303,7 @@ func TestWorkGoesBack(t *testing.T) {
 		t.Fatalf("not a worker with the tools of its own copy: %+v", o)
 	}
 	next(t, engine.got)
-	p.do("work", "reload", map[string]any{})
-	p.until("the run on the page", func(f frame) bool { return strings.Contains(f.raw, last.Job) })
+	p.showsEnded(last.Job)
 	p.do("work", "goon", map[string]any{"id": last.Job, "text": "Make it blue"})
 	if m := next(t, engine.got); !strings.Contains(m.Text, "Make it blue") {
 		t.Fatalf("the worker does not get the words: %q", m.Text)

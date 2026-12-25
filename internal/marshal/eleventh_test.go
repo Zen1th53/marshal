@@ -15,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/web"
 	"github.com/Zen1th53/marshal/internal/work"
 )
 
@@ -191,6 +192,36 @@ func (p *page) workAsks(title string) (job, question string) {
 	return job, question
 }
 
+// showsEnded waits until the page itself shows that this work has ended, and nothing of it
+// runs there any more. Only then has a user the button to send it back; the work branch
+// knows of the end a moment earlier.
+func (p *page) showsEnded(run string) {
+	p.t.Helper()
+	p.do("work", "reload", map[string]any{})
+	p.until("the ended work on the page", func(f frame) bool {
+		var d struct {
+			Places struct {
+				Work struct {
+					Jobs []struct{ Run, State string }
+					Runs []struct{ ID, State string }
+				}
+			}
+		}
+		_ = json.Unmarshal([]byte(f.raw), &d)
+		for _, j := range d.Places.Work.Jobs {
+			if j.Run == run && j.State == "running" {
+				return false
+			}
+		}
+		for _, k := range d.Places.Work.Runs {
+			if k.ID == run {
+				return k.State != web.RunRunning
+			}
+		}
+		return false
+	})
+}
+
 // Work that is sent back goes to the model that did it, by its ID, although the page
 // knows it by its name.
 func TestSentBackToItsModel(t *testing.T) {
@@ -219,6 +250,7 @@ func TestSentBackToItsModel(t *testing.T) {
 			run = all[0].ID
 			return len(r.work.Jobs()) == 0 && all[0].State != work.Running && all[0].Model == "Opus"
 		})
+		p.showsEnded(run)
 		p.do("work", "goon", map[string]any{"id": run, "text": "Greet louder"})
 		if o := order(); o.Model != with["model"] {
 			t.Fatalf("sent back to %q instead of %q", o.Model, with["model"])
@@ -258,8 +290,7 @@ func TestSentBackWithoutAChoice(t *testing.T) {
 		}
 		begin()
 		before := done(2*i + 1)
-		p.do("work", "reload", map[string]any{})
-		p.until("the work on the page", rawHas(before.ID))
+		p.showsEnded(before.ID)
 		for len(e.opened) > 0 {
 			<-e.opened
 		}
