@@ -56,7 +56,9 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		asked.Reply = slices.Concat(turn.Reply, []Part{{Question: &Question{ID: q.ID, Text: q.Text, Choices: q.Choices}}})
 		live.saved.lead(asked) // it can wait for hours
 		choice := h.askLimit(stop, live, q, until)
-		q.Answer = choice
+		if q.Answer = choice; choice != "" {
+			_, q.Words = live.given(q.ID)
+		}
 		turn.Reply = append(turn.Reply, Part{Question: &q})
 		live.saved.lead(*turn)
 		goOn := false

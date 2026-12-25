@@ -47,6 +47,7 @@ type Result struct {
 	SignIn  *SignIn // with Failure; nil when a sign-in is not what helps
 	Limit   *Limit  // with Failure, when it is a usage limit
 	Missing bool    // with Failure; the engine is not on this computer
+	Useless bool    // with Failure; the same message would fail again
 	Broken  bool    // the engine did not end its turn; its session is of no use any more
 }
 
@@ -71,7 +72,7 @@ func Run(stop context.Context, engine Engine, emit func(Event)) Result {
 	r.stopThinking()
 	r.Parts = keptThoughts(r.Parts)
 	if r.Stopped {
-		r.Failure, r.Button, r.SignIn, r.Limit, r.Missing = "", nil, nil, nil, false
+		r.Failure, r.Button, r.SignIn, r.Limit, r.Missing, r.Useless = "", nil, nil, nil, false, false
 	}
 	if r.Stopped || r.Failure != "" {
 		r.breakOpenActivities()

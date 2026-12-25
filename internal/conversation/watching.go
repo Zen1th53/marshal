@@ -13,7 +13,7 @@ const (
 	NewsStarted  NewsKind = "started"  // a turn runs: Open has the user's message, Follow the reply
 	NewsEnded    NewsKind = "ended"    // the turn is over and saved, and none of its questions waits any more
 	NewsAsked    NewsKind = "asked"    // Question waits for its answer; again when an answer did not reach the engine
-	NewsAnswered NewsKind = "answered" // Question has got its answer, Question.Answer
+	NewsAnswered NewsKind = "answered" // Question has got its answer, Question.Answer, and Question.Words
 	NewsWaiting  NewsKind = "waiting"  // what Head.Waiting returns for Conversation has changed; Turn is empty
 	NewsVoices   NewsKind = "voices"   // Conversation.GoesOn names other models for the next message, because they were chosen, a message named them or another engine took over; Turn is empty
 	NewsMode     NewsKind = "mode"     // the engine is in another permission mode, PermissionMode; Turn is the last one, which is over; see Head.ModeMoved
@@ -46,7 +46,7 @@ func (h *Head) Watch(ctx context.Context) <-chan News {
 		defer close(out)
 		for n := range in {
 			news := News{Kind: fromWatchKind[n.Kind], Conversation: n.Conversation, Turn: n.Turn, Question: n.Question, PermissionMode: n.Mode}
-			news.Question.Answer = n.Answer
+			news.Question.Answer, news.Question.Words = n.Answer, n.Words
 			select {
 			case out <- news:
 			case <-ctx.Done():

@@ -96,9 +96,10 @@ func (live *running) inPair() bool {
 func (t *Turn) onlySecond(r SecondReply) Event {
 	t.State, t.CutOff, t.EndedByMarshal = r.State, false, r.EndedByMarshal
 	t.Failure, t.Button, t.SignIn, t.Missing = r.Failure, r.Button, r.SignIn, r.Missing
+	t.Useless, t.Limited = r.Useless, r.Limited
 	t.Facts.Duration = r.Facts.Duration
 	if r.State == TurnFailed {
-		return Event{Kind: Failed, Text: r.Failure, Button: r.Button, SignIn: r.SignIn, Missing: r.Missing}
+		return Event{Kind: Failed, Text: r.Failure, Button: r.Button, SignIn: r.SignIn, Missing: r.Missing, Useless: r.Useless, Limited: r.Limited}
 	}
 	return Event{Kind: Finished, Facts: r.Facts, Stopped: r.State == TurnStopped, EndedByMarshal: r.EndedByMarshal}
 }

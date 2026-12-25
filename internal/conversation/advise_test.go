@@ -91,8 +91,8 @@ func TestARefusedStepOfTheSecondIsDeclined(t *testing.T) {
 	h.Close()
 }
 
-// The user is told before what is not certain; an engine without a reading mode is refused; a
-// known mode is the one the session is opened in.
+// An engine without a reading mode, or that nothing holds in it, is refused and the user is told
+// why; a known mode is the one the session is opened in.
 func TestWhatTheSecondCanPromiseIsToldBefore(t *testing.T) {
 	d := newDuo()
 	var opened []EngineChoice
@@ -117,7 +117,7 @@ func TestWhatTheSecondCanPromiseIsToldBefore(t *testing.T) {
 	}
 	h := connected(d.Needs)
 	for engine, want := range map[string]Advising{
-		"b": {Possible: true}, "c": {Text: "C names no"}, "d": {Possible: true, Text: "It is not certain"}, "a": {Possible: true, Text: "It is not certain"},
+		"b": {Possible: true}, "c": {Text: "C names no"}, "d": {Text: "D cannot be the second model"}, "a": {Text: "A cannot be the second model"},
 	} {
 		if got := h.Advising(engine); got.Possible != want.Possible || !strings.Contains(got.Text, want.Text) || (got.Text == "") != (want.Text == "") {
 			t.Errorf("%s: %+v", engine, got)
@@ -131,6 +131,9 @@ func TestWhatTheSecondCanPromiseIsToldBefore(t *testing.T) {
 		if c.Advises && c.PermissionMode != "plan" {
 			t.Errorf("opened in %q", c.PermissionMode)
 		}
+	}
+	if h.SetSecond(id, Voice{Engine: "d", Model: "d1"}) == nil {
+		t.Error("an engine that nothing holds was taken")
 	}
 	c := &Voice{Engine: "c", Model: "c1"}
 	for _, err := range []error{h.SetSecond(id, *c), h.SetVoices(id, Voice{Engine: "a", Model: "a1"}, c)} {

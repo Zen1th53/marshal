@@ -27,6 +27,7 @@ type News[Q any] struct {
 	Turn         string
 	Question     Q      // Asked and Answered
 	Answer       string // Answered
+	Words        string // Answered: what the user wrote with it
 	Mode         string // Moved
 }
 
@@ -95,8 +96,9 @@ func (b *Board[Q]) Ask(id, questionID string, q Q) {
 	b.tell(News[Q]{Kind: Asked, Conversation: t.conversation, Turn: id, Question: q})
 }
 
-// Answer tells that a question has got its answer, or with "" that it waits again.
-func (b *Board[Q]) Answer(id, questionID, answer string) {
+// Answer tells that a question has got its answer, with the words that the user wrote with it,
+// or with "" that it waits again.
+func (b *Board[Q]) Answer(id, questionID, answer, words string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	t := b.turn(id)
@@ -110,7 +112,7 @@ func (b *Board[Q]) Answer(id, questionID, answer string) {
 		q.answered = answer != ""
 		n := News[Q]{Kind: Asked, Conversation: t.conversation, Turn: id, Question: q.question}
 		if q.answered {
-			n.Kind, n.Answer = Answered, answer
+			n.Kind, n.Answer, n.Words = Answered, answer, words
 		}
 		b.tell(n)
 	}

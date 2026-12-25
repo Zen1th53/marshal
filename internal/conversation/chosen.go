@@ -219,7 +219,7 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 	if err != nil {
 		return err
 	}
-	if v := next.Second; v != nil && (c.GoesOn.Second == nil || c.GoesOn.Second.Engine != v.Engine) {
+	if v := next.Second; v != nil && (c.GoesOn.Second == nil || !v.is(Message{Engine: c.GoesOn.Second.Engine, Account: c.GoesOn.Second.Account, Model: c.GoesOn.Second.Model})) {
 		if a := h.Advising(v.Engine); !a.Possible {
 			return errors.New(a.Text)
 		}
@@ -395,8 +395,9 @@ func (h *Head) StopOne(conversation string, who Seat) {
 
 // Advising is what the user should know before a model becomes the second.
 type Advising struct {
-	// Possible is false when the engine is known to have no permission mode in which it only
-	// reads and plans. SetSecond, SetVoices and Swap then refuse it with Text.
+	// Possible is false when the engine has no permission mode in which it only reads and
+	// plans, or when nothing but the model's own word holds it there. SetSecond, SetVoices
+	// and Swap then refuse it with Text, and as the second of a message it gets nothing.
 	Possible bool
 	// Text is what to show before the model is added, in plain sentences: why it is not
 	// possible, or that it is not certain that the engine changes nothing. "" is nothing to say.
@@ -417,10 +418,12 @@ func (h *Head) Advising(engine string) Advising {
 	switch {
 	case len(of.Modes) > 0 && !reads:
 		return Advising{Text: pair.Unfit(title)}
-	case reads && of.Holds:
-		return Advising{Possible: true}
+	case h.needs.Engine.Reads == nil:
+		return Advising{Possible: true, Text: pair.NotSure(title)}
+	case !of.Holds:
+		return Advising{Text: pair.Loose(title)}
 	}
-	return Advising{Possible: true, Text: pair.NotSure(title)}
+	return Advising{Possible: true}
 }
 
 func least(modes []Mode) (id string, ok bool) {

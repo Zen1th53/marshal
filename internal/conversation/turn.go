@@ -167,7 +167,7 @@ func (h *Head) answer(conversation, question, choice, words string) error {
 			}
 			live.wrote(question, words)
 			live.tell(Event{Kind: Answered, Question: Question{ID: question, Answer: answer, Words: words}})
-			h.board.Answer(live.turn, question, answer)
+			h.board.Answer(live.turn, question, answer, words)
 		},
 		func() error { return live.passOn(question, choice) })
 }
@@ -310,15 +310,15 @@ func (h *Head) answers(stop context.Context, live *running, m Message, isNew boo
 	turn.Reply = append(turn.Reply, convertParts(result.Parts, live.given)...)
 	turn.CutOff, turn.EngineSession = live.cutOff, live.key
 	turn.EndedByMarshal = result.Stopped && !live.byUser()
-	turn.Facts = facts(result, turn.Facts)
+	turn.Facts = facts(result, turn.Facts, turn.Model)
 	last := Event{Kind: Finished, Facts: turn.Facts}
 	switch {
 	case result.Stopped:
 		last.Stopped, last.EndedByMarshal = true, turn.EndedByMarshal
 	case result.Failure != "":
 		turn.State, turn.Failure, turn.Button, turn.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
-		turn.Missing = result.Missing
-		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn, Missing: turn.Missing}
+		turn.Missing, turn.Limited = result.Missing, result.Limit != nil
+		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn, Missing: turn.Missing, Limited: turn.Limited}
 	default:
 		turn.State = TurnFinished
 	}
@@ -422,7 +422,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 			}
 			s.Told = work
 			live.replies(s.Handle)
-			return incoming(ctx, h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files}))
+			return incoming(ctx, h.reading(s.Handle, h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files})))
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
 		Added:  live.added,
@@ -453,6 +453,8 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 // failed is a message that could not be sent.
 func failed(err error) reply.Result {
 	result := reply.Result{Failure: err.Error()}
+	var left *leftRole
+	result.Useless = errors.As(err, &left)
 	var failure *Failure
 	if errors.As(err, &failure) {
 		result.Button, result.SignIn, result.Limit = (*reply.Button)(failure.Button), (*reply.SignIn)(failure.SignIn), (*reply.Limit)(failure.Limit)

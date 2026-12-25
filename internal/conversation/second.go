@@ -39,7 +39,7 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 	defer end(nil)
 	result, key := h.consult(stop, end, a, m, isNew, lead)
 	if why := leftIn(stop, result); why != nil {
-		result.Stopped, result.Failure = false, why.sentence
+		result.Stopped, result.Failure, result.Useless = false, why.sentence, !why.passing
 		result.Button, result.SignIn, result.Limit, result.Missing = nil, nil, nil, false
 	}
 	if a.thinking {
@@ -48,7 +48,7 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 
 	r := SecondReply{
 		State: TurnFinished, PermissionMode: a.mode, Notes: result.Notes, Steps: steps(result.Steps), EngineSession: key,
-		Reply: convertParts(result.Parts, func(string) (string, string) { return "", "" }), Facts: facts(result, a.facts),
+		Reply: convertParts(result.Parts, func(string) (string, string) { return "", "" }), Facts: facts(result, a.facts, m.Second.Model),
 	}
 	ended := Event{Kind: VoiceEnded, Facts: r.Facts}
 	switch {
@@ -58,6 +58,8 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 	case result.Failure != "":
 		r.State, r.Failure, r.Button, r.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
 		r.Missing, ended.Missing = result.Missing, result.Missing
+		r.Useless, ended.Useless = result.Useless, result.Useless
+		r.Limited, ended.Limited = result.Limit != nil, result.Limit != nil
 		ended.Text, ended.Button, ended.SignIn, ended.Limit = r.Failure, r.Button, r.SignIn, (*Limit)(result.Limit)
 		ended.Silent = silent(SeatSecond, r.Failure, Turn{Facts: lead}, r.Facts)
 	}
@@ -162,15 +164,15 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 			a.tell(Event{Kind: Progress, Text: line})
 		}
 	}
+	// A new conversation names its second itself, and an old one can have one that would not
+	// be taken now, so it is looked at here too.
+	if may := h.Advising(v.Engine); !may.Possible {
+		h.seconds.Drop(m.Conversation)
+		return nil, &leftRole{sentence: may.Text}
+	}
 	first := "" // the mode to open it in
 	if h.needs.Engine.Reads != nil {
-		known := h.needs.Engine.Reads(v.Engine).Modes
-		reads, ok := least(known)
-		if len(known) > 0 && !ok {
-			h.seconds.Drop(m.Conversation)
-			return nil, errors.New(pair.Unfit(a.facts.Engine))
-		}
-		first = reads
+		first, _ = least(h.needs.Engine.Reads(v.Engine).Modes)
 	}
 	s, err := h.seconds.Get(stop, m.Conversation, choice, first, from, say)
 	if err != nil {
@@ -180,7 +182,7 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 	mode, ok := least(now.List)
 	if !ok {
 		h.seconds.Drop(m.Conversation)
-		return nil, errors.New(pair.Unfit(a.facts.Engine))
+		return nil, &leftRole{sentence: pair.Unfit(a.facts.Engine)}
 	}
 	if now.Now != mode {
 		s.Mode = "" // so that it is set, whatever was known before
@@ -196,10 +198,11 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 	return s, nil
 }
 
-// leftRole is why Marshal itself ends a reply of the second model.
+// leftRole is why Marshal itself ends a reply of the second model, or does not ask it.
 type leftRole struct {
 	sentence string
 	sure     bool // it counts also when the engine ended its reply before it could be stopped
+	passing  bool // it may go well the next time
 }
 
 func (l *leftRole) Error() string { return l.sentence }
@@ -251,7 +254,7 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 			case Asked:
 				if ev.Question.Plan != "" && planned {
 					enough = true
-					deaf := &leftRole{sentence: "The second model did not end its reply, so Marshal stopped it."}
+					deaf := &leftRole{sentence: "The second model did not end its reply, so Marshal stopped it.", passing: true}
 					late := time.AfterFunc(h.patience, func() { end(deaf) })
 					defer late.Stop()
 					go func() { // the engine withdraws the question itself

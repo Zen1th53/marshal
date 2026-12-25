@@ -13,6 +13,27 @@ type Steps struct {
 	coming int // requests that were refused before their step was told
 
 	changing map[string]bool // whether an open step is to change files
+	asked    map[string]bool // whether the user decides about it
+	early    int             // questions to the user that came before their step was told
+}
+
+// Asks notes that the engine asked the user, whose answer counts then: when the step fails
+// after it, its mode did not refuse it.
+func (s *Steps) Asks() {
+	for _, step := range slices.Backward(s.open) {
+		if !s.asked[step] {
+			s.decides(step)
+			return
+		}
+	}
+	s.early++
+}
+
+func (s *Steps) decides(step string) {
+	if s.asked == nil {
+		s.asked = map[string]bool{}
+	}
+	s.asked[step] = true
 }
 
 // No notes that the engine asked for something and was told no.
@@ -27,7 +48,7 @@ func (s *Steps) No() {
 }
 
 // Said notes that the engine went on with its text: what fails later has another reason.
-func (s *Steps) Said() { s.coming = 0 }
+func (s *Steps) Said() { s.coming, s.early = 0, 0 }
 
 // Told takes the news of one step and reports whether it ended because of a no. title is
 // empty where it is the one told before, and why is the engine's reason for a failure. A
@@ -46,6 +67,10 @@ func (s *Steps) Told(step, title, why string, ended, failed bool) (declined bool
 		s.coming--
 		s.note(step)
 	}
+	if at < 0 && s.early > 0 {
+		s.early--
+		s.decides(step)
+	}
 	if !ended {
 		if at < 0 {
 			s.open = append(s.open, step)
@@ -55,9 +80,10 @@ func (s *Steps) Told(step, title, why string, ended, failed bool) (declined bool
 	if at >= 0 {
 		s.open = slices.Delete(s.open, at, at+1)
 	}
-	declined = failed && (s.no[step] || why != "" && s.changing[step])
+	declined = failed && (s.no[step] || why != "" && s.changing[step] && !s.asked[step])
 	delete(s.no, step)
 	delete(s.changing, step)
+	delete(s.asked, step)
 	return declined
 }
 

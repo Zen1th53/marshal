@@ -196,6 +196,14 @@ type Event struct {
 	// computer, so to send the message to it again does not help.
 	Missing bool
 
+	// Useless is with Failed, and with VoiceEnded that failed: to send the message again does
+	// not help for another reason, such as that the second changed a file and would do so
+	// again. Text says it, so no window should advise to send the message again.
+	Useless bool
+	// Limited is with the same events: a usage limit was the reason, so nothing is broken and
+	// there is nothing to report. Nothing goes out again by itself.
+	Limited bool
+
 	// Voice says whose reply the event belongs to where two models are chosen. It is empty
 	// for what belongs to the whole turn, and always with one model.
 	Voice  Seat
@@ -279,7 +287,8 @@ type Activity struct {
 	Change string `json:"change,omitempty"`
 	// Declined is with ActivityFailed: it did not go wrong, but was refused. It is told of
 	// the steps of the second of two models, whose requests Marshal answers with no and whose
-	// mode lets it change no file, and of others where the engine says so. A no of the user stands in Question.Answer.
+	// mode lets it change no file, of a change that nobody was asked about in a mode in which the
+	// engine only reads, and of others where the engine says so. A no of the user stands in Question.Answer.
 	Declined bool `json:"declined,omitempty"`
 	// Took is how long an ended activity ran, in nanoseconds. 0 is not known.
 	Took time.Duration `json:"took,omitempty"`
@@ -390,6 +399,8 @@ type Turn struct {
 
 	Failure string  `json:"failure,omitempty"` // one plain sentence
 	Missing bool    `json:"missing,omitempty"` // with Failure; as in Event
+	Useless bool    `json:"useless,omitempty"` // with Failure; as in Event
+	Limited bool    `json:"limited,omitempty"` // with Failure; as in Event
 	Button  *Button `json:"button,omitempty"`  // with Failure; nil when no click helps
 	SignIn  *SignIn `json:"signIn,omitempty"`  // with Failure; nil when a sign-in is not what helps
 	Facts   Facts   `json:"facts"`
@@ -427,6 +438,8 @@ type SecondReply struct {
 	EngineSession  string  `json:"engineSession,omitempty"`
 	Failure        string  `json:"failure,omitempty"`
 	Missing        bool    `json:"missing,omitempty"`
+	Useless        bool    `json:"useless,omitempty"`
+	Limited        bool    `json:"limited,omitempty"`
 	Button         *Button `json:"button,omitempty"`
 	SignIn         *SignIn `json:"signIn,omitempty"`
 	Facts          Facts   `json:"facts"`
