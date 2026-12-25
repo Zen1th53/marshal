@@ -115,6 +115,19 @@ func (c *Chat) takeSecond(t *talk, r *turn, event Event) {
 		}
 	}
 	c.take(&talk{}, r.second, event)
+	r.second.onlyAdvised()
+}
+
+// onlyAdvised calls the changes declined that the second tried and that did not come
+// about: it only reads, so its own mode refused them. Mostly the engine tells that as a
+// failure of the step. What it could not read or run stays a failure.
+func (r *turn) onlyAdvised() {
+	for _, b := range r.blocks {
+		what, _, _ := strings.Cut(b.text, " ")
+		if b.kind == "tool_use" && b.state == "failed" && slices.Contains([]string{"Change", "Delete", "Move"}, what) {
+			b.state = "declined"
+		}
+	}
 }
 
 // keptSecond adds what is kept of the reply of the second.
@@ -129,6 +142,7 @@ func (c *Chat) keptSecond(r *turn, k Turn) {
 	s := *k.Second
 	s.ID, s.Text, s.About, s.Files, s.Who, s.Second, s.CutOff = "", "", "", nil, "", nil, k.Second.CutOff
 	r.second = c.keptTurn(s)
+	r.second.onlyAdvised()
 	r.live = r.live || r.second.live
 }
 

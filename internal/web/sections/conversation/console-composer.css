@@ -12,7 +12,9 @@
 #console-shell .console-compose button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 #console-shell .console-compose button:hover { color:var(--text); background:var(--hover); }
 #console-shell .cp-bar { grid-area:2 / 1 / auto / 3; }
+/* Many of them take a second line, so that the name of the model keeps its room. */
 #console-shell .cc-tools { grid-area:2 / 3; display:flex; }
+#console-shell .cc-row > .cc-tools { flex-wrap:wrap; justify-content:flex-end; max-width:300px; }
 #console-shell .cp-more { grid-area:2 / 4; }
 #console-shell .cc-context { grid-area:2 / 5; }
 #console-shell .console-compose .cc-functions { grid-area:2 / 6 / auto / 8; margin:0 6px 5px 0; }
@@ -81,7 +83,7 @@
 #console-shell .cp-icon { flex:none; display:inline-flex; width:16px; height:16px; }
 #console-shell .cp-icon svg { width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
 #console-shell .cp-word { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-#console-shell .cp-bar { display:flex; align-items:center; min-width:0; gap:0 2px; padding:0 0 5px 6px; }
+#console-shell .cp-bar { display:flex; flex-wrap:wrap; align-items:center; min-width:0; gap:0 2px; padding:0 0 5px 6px; }
 #console-shell .console-compose .cp-pick { position:relative; display:inline-flex; align-items:center; gap:7px; max-width:100%; overflow:hidden; white-space:nowrap; }
 #console-shell .console-compose .cp-pick:disabled { opacity:.6; }
 #console-shell .cp-name { display:none; }
@@ -93,8 +95,9 @@
 #console-shell .cp-pair { display:inline-flex; min-width:0; max-width:100%; border-radius:var(--radius-md); }
 #console-shell .cp-pair:is(:hover,:has([aria-expanded="true"])) { background:var(--hover); }
 #console-shell .console-compose .cp-pair .cp-pick { background:none; }
-#console-shell .console-compose .cp-pair .cp-pick-model { min-width:0; padding-inline-end:4px; color:var(--text); font-weight:500; }
-
+#console-shell .console-compose .cp-pair .cp-pick-model { min-width:0; padding-inline-end:4px; color:var(--text); font-weight:500; text-align:start; }
+/* The name is never cut: where a whole line is too short for it, it takes a second one. */
+#console-shell .cp-pick-model .cp-value { white-space:normal; overflow-wrap:anywhere; }
 #console-shell .console-compose .cp-pair .cp-pick-level { flex:none; padding-inline-start:4px; }
 #console-shell .cp-pick-level::before {
   content:""; order:3; width:6px; height:6px; margin:-4px 3px 0 1px;
@@ -104,17 +107,16 @@
 #console-shell .cp-ring svg { stroke-width:2.4; }
 #console-shell .cp-ring path { stroke:color-mix(in oklab,var(--text) 20%,transparent); }
 #console-shell .cp-ring path + path { stroke:var(--accent); stroke-linecap:butt; stroke-dasharray:1; stroke-dashoffset:var(--rest,1); }
-/* The buttons keep their whole words; the folder and the branch give way to them. Only
-   when that is not enough the longest words end with dots, so that nothing leaves the bar
-   and lies on the ring beside it. */
-#console-shell .cp-bar > :is(.cp-pick-mode,.cp-attach,.cx-files) { flex:none; }
-#console-shell .cp-bar > .cx-functions:not([hidden]) { display:block; flex:0 2 auto; min-width:90px; text-overflow:ellipsis; }
-#console-shell .cp-bar > .cp-pair { flex:0 1 auto; min-width:110px; }
+/* The model and the permissions keep their whole words. The folder and the branch give way
+   first, then the words of the lists end with dots, and then the bar takes another line. */
+#console-shell .cp-bar > :is(.cp-pair,.cp-pick-mode,.cp-attach) { flex:none; }
+#console-shell .cp-bar > :is(.cx-files,.cx-functions):not([hidden]) { display:block; flex:1000 1 54px; max-width:max-content; text-overflow:ellipsis; }
+#console-shell .cp-bar > .cx-functions:not([hidden]) { flex-basis:90px; }
 #console-shell .console-compose .cp-attach { order:9; justify-content:center; padding:0; }
 #console-shell .cp-dirty { color:var(--warn); }
 /* A part that has no room goes as a whole, the last one first. What the status
    line under the box already shows is not said twice. */
-#console-shell .console-compose .cp-facts { flex:0 1000 auto; min-width:0; padding-inline-start:0; padding-inline-end:0; display:inline-flex; flex-wrap:wrap; align-content:flex-start; gap:0 16px; height:34px; overflow:hidden; text-align:start; }
+#console-shell .console-compose .cp-facts { flex:1 1 0; max-width:max-content; min-width:0; padding-inline-start:0; padding-inline-end:0; display:inline-flex; flex-wrap:wrap; align-content:flex-start; gap:0 16px; height:34px; overflow:hidden; text-align:start; }
 /* Its margin is a part that can go too, so that it can give way entirely. */
 #console-shell .console-compose .cp-facts::before { content:""; width:8px; height:34px; margin-inline-end:-16px; }
 #console-shell .cp-facts > :is([data-part="folder"],[data-part="branch"],[data-part="plan"],[data-part="context"]) { display:inline-flex; align-items:center; gap:7px; height:34px; }
@@ -129,12 +131,14 @@
 @media (max-width:640px) {
   /* The dots hold these too; beside the model they would push its name away. */
   #console-shell .cc-tools { grid-area:3 / 1 / auto / 8; padding-left:6px; }
+  #console-shell .cc-row > .cc-tools { justify-content:flex-start; max-width:none; }
   #console-shell .cc-row:not(:has(.cp-bar[data-open="true"])) .cc-tools { display:none; }
   #console-shell .console-compose .cp-more { display:block; }
   #console-shell .cp-bar:not([data-open="true"]) > :not(.cp-pair) { display:none; }
   #console-shell .cc-row:has(.cc-later:not([hidden])) .cc-tools { display:flex; }
   /* The rest comes below the chip, which stays where it is. */
-  #console-shell .cp-bar[data-open="true"] { grid-area:2 / 1 / auto / 8; flex-wrap:wrap; }
+  #console-shell .cp-bar[data-open="true"] { grid-area:2 / 1 / auto / 8; }
+  #console-shell .cp-bar[data-open="true"] > :is(.cx-files,.cx-functions,.cp-facts):not([hidden]) { flex:0 1 auto; max-width:100%; }
   #console-shell .cc-row > :is(.cp-more,.cc-context,.cc-functions) { position:relative; z-index:1; }
   #console-shell .cp-bar[data-open="true"] .cp-pair { flex:0 0 100%; }
   #console-shell .cc-row :is(.cp-more,.cc-functions) { align-self:start; }

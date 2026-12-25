@@ -195,8 +195,8 @@ function createConsoleProvider(composer, board, sent) {
   // and for every other engine, the Settings know what it offers.
   const looked = () => maker || sits() || makersKnown()[0] || "";
   const offered = kind => looked() === sits() && (kind === "mode" ? facts : seen())?.[kind]?.options || engines[looked()]?.[kind]?.options || null;
-  const nameOf = p => names[p] || (p ? p[0].toUpperCase() + p.slice(1) : "The provider");
-  const who = () => names[provider] || (provider ? provider[0].toUpperCase() + provider.slice(1) : "The provider");
+  const nameOf = p => names[p] || (p ? p[0].toUpperCase() + p.slice(1) : "The engine");
+  const who = () => names[provider] || (provider ? provider[0].toUpperCase() + provider.slice(1) : "The engine");
   const running = () => facts?.turn?.state === "running" && facts.turn.id ? facts.turn.id : "";
 
   // One press is one request. A lost answer is asked for again under the same
@@ -314,14 +314,25 @@ function createConsoleProvider(composer, board, sent) {
 
   // The files come back after a reload. A message that was sent takes them
   // out again, and what a closed tab left behind goes after a day.
-  store?.load().then(kept => {
-    if (disposed || !kept?.length || files.length) return;
-    files = kept.slice(0, maxFiles).map(file => ({file, name: calledOf(file)}));
-    drawFiles();
-  });
+  let keptAt = null; // the place in which they are kept
+  function filesOf(at) {
+    if (at === keptAt) return;
+    const before = keptAt;
+    keptAt = at;
+    if (before !== null) { // the same box goes on under another name
+      if (!files.length) return;
+      store?.save([], before);
+      return void store?.save(files.map(p => p.file), at);
+    }
+    store?.load(at).then(kept => {
+      if (disposed || !kept?.length || files.length) return;
+      files = kept.slice(0, maxFiles).map(file => ({file, name: calledOf(file)}));
+      drawFiles();
+    });
+  }
 
   function drawFiles() {
-    store?.save(files.map(p => p.file));
+    if (keptAt !== null) store?.save(files.map(p => p.file), keptAt);
     chips.replaceChildren(...files.map(p => {
       const chip = make("div", "cc-item");
       const remove = button("", "Remove", () => {
@@ -465,6 +476,7 @@ function createConsoleProvider(composer, board, sent) {
     if (lack(looked())) return "The choice comes as soon as " + nameOf(looked()) + " can be used.";
     const options = offered(kind);
     const many = {model: "models", level: "thinking levels", mode: "permission modes"}[kind];
+    if (!looked()) return kind === "model" ? "No engine is ready yet. The models stand here as soon as one is." : "The " + many + " come with the engine.";
     const coming = looked() === sits() && seen()?.coming || engines[looked()]?.coming;
     if (!options?.length && coming) return "The " + many + " of " + nameOf(looked()) + " are not here yet. " + coming;
     if (!options) return "The " + many + " of " + nameOf(looked()) + " are not known yet.";
@@ -923,6 +935,7 @@ function createConsoleProvider(composer, board, sent) {
       }
       if (!chosen) close();
     }
+    if (now) filesOf(state.keeps || "");
     facts = now?.facts || null;
     provider = (facts?.provider || frame.marshal?.provider || "").trim().toLowerCase();
     owner = !!frame.act;
@@ -991,7 +1004,13 @@ function createConsoleProvider(composer, board, sent) {
   composer.element.addEventListener("drop", onDrop);
   file.addEventListener("change", () => { keep([...file.files]); file.value = ""; });
 
-  return {update, take, follows, dispose() {
+  // leave is for a box that is not come back to: its files are not kept for the next one.
+  // It tells whether there were any.
+  function leave() {
+    if (keptAt !== null) store?.save([], keptAt);
+    return files.length > 0;
+  }
+  return {update, take, follows, leave, dispose() {
     disposed = true;
     lists?.dispose();
     close();
@@ -1002,7 +1021,8 @@ function createConsoleProvider(composer, board, sent) {
 // browser's database they last as long as the page.
 createConsoleProvider.fileStore = function () {
   "use strict";
-  let tab, last = Promise.resolve();
+  const own = createConsoleProvider.fileStore;
+  let tab;
   try {
     if (typeof indexedDB === "undefined") return null;
     tab = sessionStorage.getItem("marshal-board-tab");
@@ -1018,19 +1038,19 @@ createConsoleProvider.fileStore = function () {
     request.onupgradeneeded = () => request.result.createObjectStore("tabs");
     return done(request);
   }
-  // One after another, so that an older list never replaces a newer one.
+  // One after another, also of two boxes, so that an older list never replaces a newer one.
   function use(work) {
-    return last = last.then(async () => {
+    return own.last = (own.last || Promise.resolve()).then(async () => {
       const db = await open();
       try { return await work(db.transaction("tabs", "readwrite").objectStore("tabs")); } finally { db.close(); }
     }).catch(() => null);
   }
   return {
-    load: () => use(async tabs => {
+    load: at => use(async tabs => {
       const [keys, all] = await Promise.all([done(tabs.getAllKeys()), done(tabs.getAll())]);
-      keys.forEach((key, i) => { if (key !== tab && !(Date.now() - all[i].at < day)) tabs.delete(key); });
-      return all[keys.indexOf(tab)]?.files;
+      keys.forEach((key, i) => { if (key !== tab + at && !(Date.now() - all[i].at < day)) tabs.delete(key); });
+      return all[keys.indexOf(tab + at)]?.files;
     }),
-    save: files => use(tabs => done(files.length ? tabs.put({at: Date.now(), files}, tab) : tabs.delete(tab)))
+    save: (files, at) => use(tabs => done(files.length ? tabs.put({at: Date.now(), files}, tab + at) : tabs.delete(tab + at)))
   };
 };

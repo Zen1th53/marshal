@@ -70,6 +70,45 @@ func TestTheSecondIsDeclined(t *testing.T) {
 	}
 }
 
+// The second only reads: a change that its own mode refused did not go wrong. What it could
+// not read is a failure, and so is a change of the lead.
+func TestTheSecondCannotChange(t *testing.T) {
+	t.Parallel()
+	failed := func(id, title string, second bool) web.Event {
+		return web.Event{Kind: web.ActivityStep, Second: second, Activity: web.Activity{ID: id, Title: title, State: web.ActivityFailed, Output: "In this mode it only reads."}}
+	}
+	o := &pairs{}
+	_, p := openWith(t, o.needs())
+	p.shows("conversation.facts.can.two", true)
+	p.says(p.press(fields{"action": "second", "value": "add"}), "done")
+	p.sendTo(o, "Look at it")
+	o.say(failed("a", "Change a.go", false), failed("a", "Change a.go", true), failed("b", "Read b.go", true))
+	f := p.shows("thread.turns.0.second.blocks.1.state", "failed")
+	if at(f, "thread.turns.0.second.blocks.0.state") != "declined" || at(f, "thread.turns.0.blocks.0.state") != "failed" {
+		t.Errorf("the steps are %v and %v", at(f, "thread.turns.0.second.blocks"), at(f, "thread.turns.0.blocks"))
+	}
+	o.say(web.Event{Kind: web.Finished, Second: true}, finished(false))
+	o.end()
+
+	// The same after a restart.
+	step := func(title string) web.Part {
+		return web.Part{Activity: &web.Activity{ID: title, Title: title, State: web.ActivityFailed}}
+	}
+	c := &cutOff{turn: web.Turn{ID: "t1", Text: "Build it", Engine: "claude", State: web.TurnFinished, Who: web.Both, Reply: []web.Part{step("Change a.go")},
+		Second: &web.Turn{Engine: "codex", Model: "gpt", State: web.TurnFinished, Reply: []web.Part{step("Delete a.go"), step("Read a.go")}}}}
+	needs := c.needs()
+	needs.Conversation.Two = (&pairs{}).needs().Conversation.Two
+	_, p = openWith(t, needs)
+	p.tell(map[string]any{"action": "resume", "target": "kept-1"})
+	f = p.shows("thread.turns.0.second.blocks.0.state", "declined")
+	if at(f, "thread.turns.0.second.blocks.1.state") != "failed" || at(f, "thread.turns.0.blocks.0.state") != "failed" {
+		t.Errorf("the kept steps are %v and %v", at(f, "thread.turns.0.second.blocks"), at(f, "thread.turns.0.blocks"))
+	}
+	b, _ := drawn(t, p)
+	b.says(`document.querySelector("#console-thread").textContent`, "declined")
+	b.calm()
+}
+
 // Marshal was closed when only the second was still writing: that is said, and it can be
 // sent again.
 func TestTheSecondWasCutOff(t *testing.T) {
