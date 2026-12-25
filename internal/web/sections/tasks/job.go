@@ -21,6 +21,7 @@ type job struct {
 	id       string
 	kind     string // "plan", "build", "review", "design" or "check"
 	title    string
+	design   string // what came of it, for a design
 	order    string // the whole words of the user, for a design: the plan needs them again
 	with     With
 	real     string // the Job of its events
@@ -104,7 +105,7 @@ func (j *job) take(e Event, card string) {
 	case Helpers:
 		j.helpers = e.Steps
 	case Finished:
-		j.review = e.Review
+		j.review, j.design = e.Review, e.Design
 		if e.Stopped {
 			if e.EndedByMarshal {
 				if j.why = strings.TrimSpace(e.Text); j.why == "" {
@@ -219,6 +220,9 @@ func (j *job) draw() map[string]any {
 	}
 	if !j.ended.IsZero() {
 		out["ended"] = j.ended
+	}
+	if j.design != "" {
+		out["design"] = j.design
 	}
 	if j.order != "" {
 		out["order"] = j.order

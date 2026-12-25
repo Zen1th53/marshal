@@ -113,7 +113,7 @@ func TestAWorkerThatWasCutOffWaits(t *testing.T) {
 	runs.set([]web.Run{next, built, cut})
 	p.waitFor("the worker to go on", func() bool { return p.place("r1") == -1 })
 	// The work itself can say it, in whatever words.
-	cut.Why, cut.EndedByMarshal = "It ended.", true
+	cut.Why, cut.CutOff = "It ended.", true
 	runs.set([]web.Run{cut})
 	p.waitFor("the worker that was cut off", func() bool { return p.place("r1") == 0 })
 
@@ -121,11 +121,16 @@ func TestAWorkerThatWasCutOffWaits(t *testing.T) {
 	b.section("tasks", "console-tasks.js")
 	b.module("nav", "console-nav.js")
 	b.run(`globalThis.work = {ready: true, loaded: true, version: 1, can: {goon: true, decline: true}, functions: [], tasks: [], own: [], jobs: [],
-	  runs: [{id: "r", title: "Page", engine: "claude", state: "stopped", cut: true, why: "Marshal was closed while this worker was running.", button: {}, started: "2026-01-02T09:00:00Z"}]}; show({work})`)
+	  runs: [{id: "r", title: "Page", engine: "claude", state: "stopped", cut: true, branch: "work/r", why: "Marshal was closed while this worker was running.", button: {}, started: "2026-01-02T09:00:00Z"}]}; show({work})`)
 	b.says(`slot.textContent`, "1 worker was cut off", "Waits for you", "Cut off", "Marshal was closed while", "Go on")
 	b.says(`nav.marks({places: {work}}).tasks.words`, "1 worker was cut off")
 	b.run(`press(slot, "Decline")`)
 	b.last(`"decline",{"id":"r"}`)
+	// One that never began has nothing to go on with.
+	b.run(`show({work: {...work, version: 2, can: {goon: true, build: true}, runs: [{...work.runs[0], branch: ""}]}})`)
+	if got := b.says(`slot.textContent`, "Build it anew"); strings.Contains(got, "Go on") {
+		t.Errorf("a worker that never began is gone on with: %s", got)
+	}
 	b.calm()
 }
 
@@ -187,6 +192,10 @@ func TestOnlyWhatAWorkerCanRepair(t *testing.T) {
 		t.Errorf("a worker is offered: %s", got)
 	}
 	b.says(`[...slot.querySelectorAll(".first")].map(n => n.textContent).join()`, "Accept into main")
+	b.run(`draw("Your changes are in no commit. No worker can repair that.")`)
+	if got := b.says(`slot.textContent`, "No worker can repair that."); strings.Contains(got, "Settle it") {
+		t.Errorf("it is said twice: %s", got)
+	}
 	b.run(`draw("Nothing was merged. The conflicts are not solved: there are still conflict marks in a.go."); press(slot, "Let a worker repair it")`)
 	b.last(`"repair":true`)
 	b.calm()
@@ -208,6 +217,9 @@ func TestADesignIsShown(t *testing.T) {
 	if got := b.says(`slot.textContent`, "One page for each thing."); strings.Contains(got, "Make a plan from it") {
 		t.Errorf("the plan is offered again: %s", got)
 	}
+	// One that is of no goal here stands in its own row.
+	b.run(`show({work: {ready: true, loaded: true, version: 2, can: {}, functions: [], tasks: [], own: [], runs: [], jobs: [{id: "e", kind: "design", title: "A bar", state: "done", design: "One counter.", text: "", steps: [], button: {}, engine: "claude", started: "2026-01-02T09:00:00Z"}]}})`)
+	b.says(`slot.textContent`, "The design is written.", "One counter.")
 	b.calm()
 }
 
@@ -271,7 +283,7 @@ func TestNoEngineCanBeTheSecond(t *testing.T) {
 func TestSmallTruths(t *testing.T) {
 	t.Parallel()
 	events, p := replying(t, nil)
-	events <- web.Event{Kind: web.Failed, Text: "It is used up", Until: time.Now().Add(time.Hour)}
+	events <- web.Event{Kind: web.Failed, Text: "It is used up", Limited: true}
 	close(events)
 	p.shows("thread.turns.0.limited", true)
 	b, _ := drawn(t, p)

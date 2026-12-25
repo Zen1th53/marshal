@@ -45,7 +45,7 @@ func (p *Page) Finished() []Item {
 
 // waitsForWord is the one rule by which everything counts the results that wait for
 // the user: it is built, it changed something, and no other run took its place. One
-// that was stopped or failed took no place. One that was declined did: the user has said
+// that was stopped or failed did not take it. One that was declined did: the user has said
 // No to the work. It needs mu.
 func (p *Page) waitsForWord(r Run) bool {
 	if r.State != RunFinished || r.Empty || p.goesOn(r) || p.aside(r) {
@@ -100,7 +100,10 @@ const (
 // cut is the one rule for a worker that was cut off by the end of Marshal: the user has to
 // say how it goes on, until somebody works on it again or it is declined. It needs mu.
 func (p *Page) cut(r Run) bool {
-	if r.State != RunStopped || !r.EndedByMarshal && !strings.HasPrefix(r.Why, closedWords) || r.Next != "" || p.goesOn(r) {
+	if r.CutOff {
+		return !p.goesOn(r)
+	}
+	if r.State != RunStopped || !strings.HasPrefix(r.Why, closedWords) || r.Next != "" || p.goesOn(r) {
 		return false
 	}
 	ended := r.Ended

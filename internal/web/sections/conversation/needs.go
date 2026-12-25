@@ -301,10 +301,13 @@ type Event struct {
 	// Until comes with Failed and FailedWithButton when a limit of the engine was
 	// reached: then it is over. The message goes out again after it by itself.
 	Until time.Time
-	Added *AddedWords
-	Turn  string // the ID that the reply is kept under, as in Turn.ID; may be empty
-	Steps []Step
-	Quiet Quiet
+	// Limited comes with the same two: a usage limit was the reason, so there is no fault
+	// to report. With Until it is not needed.
+	Limited bool
+	Added   *AddedWords
+	Turn    string // the ID that the reply is kept under, as in Turn.ID; may be empty
+	Steps   []Step
+	Quiet   Quiet
 	// SignIn comes with Failed and FailedWithButton when a sign-in helps.
 	SignIn *SignIn
 	// Missing comes with Failed and FailedWithButton: the engine's program is not on this
@@ -464,6 +467,7 @@ type Turn struct {
 	Button  Button  // helps against the failure
 	SignIn  *SignIn // as in Event
 	Missing bool    // as in Event
+	Limited bool    // as in Event
 	Steps   []Step  // as they were told last
 	Facts   Facts
 	CutOff  bool // Marshal closed before the reply came, and nobody has decided about it yet
@@ -474,7 +478,7 @@ type Turn struct {
 	// also when only the second answered.
 	Who Who
 	// Second is the reply of the second model, with its Engine, Model, Effort, Reply,
-	// State, Failure, Button, SignIn, Missing, Steps, Facts, EndedByMarshal and CutOff; the
+	// State, Failure, Button, SignIn, Missing, Limited, Steps, Facts, EndedByMarshal and CutOff; the
 	// rest counts for nothing. With only its CutOff the lead was done: SendAgain and Leave
 	// then decide about the second alone. Nil: it was not asked. While it runs, Engine and Model are known already.
 	Second *Turn

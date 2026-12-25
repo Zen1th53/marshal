@@ -140,6 +140,7 @@ type turn struct {
 	button   Button // helps against the failure
 	signIn   *SignIn
 	missing  bool   // the engine's program is not here
+	limited  bool   // a usage limit was the reason
 	steps    []Step // what the engine wants to do, as it was told last
 	cut      string // why an interrupted turn ended
 	started  time.Time
@@ -303,7 +304,7 @@ func (e Event) atLimit() bool {
 	case Asked:
 		return e.Question.Answer == "" && strings.HasPrefix(e.Question.Text, "The usage limit of your ")
 	case Failed, FailedWithButton:
-		return !e.Until.IsZero() || usageLimit(e.Text)
+		return e.Limited || !e.Until.IsZero() || usageLimit(e.Text)
 	}
 	return false
 }
@@ -839,7 +840,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		if event.Kind == FailedWithButton && event.Button.opens() {
 			r.button = event.Button
 		}
-		r.signIn, r.missing = event.SignIn, event.Missing
+		r.signIn, r.missing, r.limited = event.SignIn, event.Missing, event.atLimit()
 		// A No is an answer, not a failure of the message.
 		state := "failed"
 		if r.refused {
@@ -1280,7 +1281,7 @@ func (r *turn) refuse() bool {
 
 func (c *Chat) keptTurn(k Turn) *turn {
 	r := &turn{id: c.number("turn"), kept: k.ID, prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
-		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
+		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, limited: k.Limited, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0
 	}

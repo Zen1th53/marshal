@@ -162,6 +162,8 @@ type Goal struct {
 	Requirements string   `json:"requirements"`
 	Design       string   `json:"design"`
 	Review       *Review  `json:"review"` // what an engine found in the plan, or nil
+	// DesignFor is the order that the design was written for; it may be empty.
+	DesignFor string `json:"designFor"`
 }
 
 // Leftover is what one ended run still has on the disk.
@@ -289,6 +291,7 @@ type Event struct {
 	Steps          []Step
 	Mode           Mode
 	Review         *Review // with Finished: what a review has found
+	Design         string  // with Finished of a design: the whole of it; it may be empty
 }
 
 // Activity is one use of a tool. State is "started", "done" or "failed".
@@ -375,9 +378,10 @@ type Run struct {
 	// AtLimit says that it met a limit and waits for the user to say how it goes on. It
 	// can stay unset: then the page works it out from the runs.
 	AtLimit bool `json:"-"`
-	// EndedByMarshal says that it was cut off because Marshal ended, not by the user. It can
-	// stay unset: then a Why that begins with "Marshal was closed" says it.
-	EndedByMarshal bool `json:"-"`
+	// CutOff says that the end of Marshal cut it off, and that nobody has gone on with it
+	// or put it aside yet. It can stay unset: then the page works it out from the runs and
+	// from a Why that begins with "Marshal was closed".
+	CutOff bool `json:"-"`
 	// From is the run that this one went on from, or empty. When this one is declined, that
 	// one does not wait for the user again.
 	From string `json:"-"`

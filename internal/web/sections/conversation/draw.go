@@ -450,7 +450,7 @@ func drawTurn(r *turn) map[string]any {
 	if r.state == "failed" || r.failure != "" {
 		t["advice"] = r.advice()
 		t["failure"] = r.failure
-		t["limited"] = !r.until.IsZero() || usageLimit(r.failure) // that is no fault to report
+		t["limited"] = r.limited || usageLimit(r.failure) // that is no fault to report
 		if r.button.Title != "" {
 			t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
 		}
