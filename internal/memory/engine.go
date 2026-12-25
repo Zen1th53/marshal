@@ -92,6 +92,7 @@ func (h *Head) proposeForEngine(t Text, conversation, replaces string) (string, 
 	if err != nil {
 		return "", err
 	}
+	h.tellNews(m)
 	if m.Kept {
 		return "The project already remembers this.", nil
 	}

@@ -12,8 +12,8 @@ import (
 
 // Server offers the two memory tools over MCP.
 type Server struct {
-	Kinds  []string // the kinds of memory an engine can choose from
-	Recall func(question string) (string, error)
+	Kinds  []string                              // the kinds of memory an engine can choose from
+	Recall func(question string) (string, error) // the question may be empty
 	// Remember gets in replaces the title of the note that this one takes the place
 	// of, as the engine wrote it, or "".
 	Remember func(title, body, kind, replaces string) (string, error)

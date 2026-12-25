@@ -13,6 +13,7 @@ var errNotConnected = errors.New("the memory of this project is not open")
 
 // Connect gives this branch the store of the open project.
 func (h *Head) Connect(n Needs) {
+	n.Store = h.counted(n.Store)
 	h.needs = n
 	put, get, list := n.Store.Put, n.Store.Get, n.Store.List
 	h.book = &remember.Book{Store: remember.Store{
@@ -150,10 +151,10 @@ func (h *Head) Search(text string) ([]Memory, error) {
 }
 
 // Recall returns the kept memories that fit a task or a question. Found.Text has
-// at most limit characters.
+// at most limit characters, and says so when more fit than it has room for.
 func (h *Head) Recall(task string, limit int) (Found, error) {
 	kept, byID, err := h.kept()
-	f := recall.Fit(kept, task, limit)
+	f := recall.ForTask(kept, task, limit)
 	return Found{pick(f.Memories, byID), f.Text, f.Left}, err
 }
 
@@ -170,7 +171,7 @@ func (h *Head) ForNewConversation(limit int) (string, error) {
 // an error.
 func (h *Head) ForNewSession(limit int) (string, error) {
 	kept, _, err := h.kept()
-	return recall.Introduce(kept, limit), err
+	return recall.Introduce(kept, err == nil, limit), err
 }
 
 // ForSecond is ForNewSession for an engine session without the memory tools, such as

@@ -16,7 +16,10 @@ const (
 const Guide = "This project has a memory that outlasts conversations. " +
 	"When the user asks you to remember something, or states a lasting decision, preference or rule, call memory_remember before you answer: " +
 	"only the tool saves it, saying that you will remember it does not. The note then waits in Marshal until the user decides whether it is kept. " +
-	"Before you answer a question about the project's past, and before you start on a task, call memory_recall."
+	"Notes that matter are put in front of the first message, when there are any, so do not call memory_recall as a routine step before a task or an answer. " + whenToRecall
+
+const whenToRecall = "Call it when the user asks what was decided, agreed or noted earlier and you do not have the answer, " +
+	"or when you were told that more notes are kept and the task may depend on them."
 
 // property is one argument of a tool.
 type property struct {
@@ -48,8 +51,8 @@ func (s Server) list() []map[string]any {
 		{
 			"name":  recallTool,
 			"title": Title(recallTool, nil),
-			"description": "Call this before you answer a question about this project's past, about what was decided, agreed or preferred, and before you start on a task. " +
-				"It finds what the project remembers from earlier conversations: decisions, facts, preferences and warnings that the user confirmed.",
+			"description": "Finds what the project remembers from earlier conversations: decisions, facts, preferences and warnings that the user confirmed. " +
+				whenToRecall + " It is no routine step before a task or an answer.",
 			"inputSchema": schema(recallArguments{
 				Question: text("The task or question, with the words that a fitting note would use."),
 			}, "question"),
@@ -66,7 +69,7 @@ func (s Server) list() []map[string]any {
 				Title: text("One line that says what the note is about, at most 120 characters. The user reads it, so write it in the language of the user's message."),
 				Body:  text("The note, at most 2000 characters, in the same language."),
 				Kind:  kind,
-				Replaces: text("Only when this note corrects or outdates one that is kept: the title of that one, exactly as memory_recall gives it. " +
+				Replaces: text("Only when this note corrects or outdates one that is kept: the title of that one, exactly as it stands in the notes you were given. " +
 					"When the user keeps this one, it takes the place of that one."),
 			}, "title", "body", "kind"),
 			"annotations": map[string]any{"title": Title(rememberTool, nil), "readOnlyHint": false, "destructiveHint": false,
@@ -93,7 +96,7 @@ func (s Server) call(ctx context.Context, params json.RawMessage) (any, *failure
 	if title == "" {
 		return nil, &failure{invalidParams, "unknown tool " + asked.Name}
 	}
-	var with struct{ Question, Title, Body, Kind, Replaces string }
+	var with struct{ Question, Query, Title, Body, Kind, Replaces string }
 	if len(asked.Arguments) > 0 {
 		if err := json.Unmarshal(asked.Arguments, &with); err != nil {
 			return result(title, "The arguments cannot be read; each of them is a text.", true), nil
@@ -107,15 +110,22 @@ func (s Server) call(ctx context.Context, params json.RawMessage) (any, *failure
 	var err error
 	if asked.Name == rememberTool {
 		text, err = s.Remember(with.Title, with.Body, with.Kind, with.Replaces)
-	} else if strings.TrimSpace(with.Question) == "" {
-		return result(title, "The question is empty.", true), nil
 	} else {
-		text, err = s.Recall(with.Question)
+		text, err = s.Recall(question(with.Question, with.Query))
 	}
 	if err != nil {
 		return result(title, err.Error(), true), nil
 	}
 	return result(title, text, false), nil
+}
+
+// question is what an engine asks. Engines that did not look at the arguments first call
+// it a query.
+func question(asked, query string) string {
+	if strings.TrimSpace(asked) == "" {
+		return query
+	}
+	return asked
 }
 
 // titleKey is where a result carries the title of its call for a window. It is not

@@ -13,11 +13,11 @@ const longestTitle = 120
 // Title says what a call of a tool does, for the user to read; "" for a tool that
 // is not of this server. The arguments may be missing or not yet complete.
 func Title(tool string, arguments []byte) string {
-	var with struct{ Question, Title, Body string }
+	var with struct{ Question, Query, Title, Body string }
 	_ = json.Unmarshal(arguments, &with) // what can be read is enough
 	switch tool {
 	case recallTool:
-		return named("Look in memory", with.Question)
+		return named("Look in memory", question(with.Question, with.Query))
 	case rememberTool:
 		if line(with.Title) == "" {
 			return named("Remember", with.Body)

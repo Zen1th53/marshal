@@ -5,10 +5,24 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/memory/remember"
 )
 
-// lookAgain is how often WaitingChanged and Changed look.
-const lookAgain = 2 * time.Second
+const (
+	// askNews is how often WaitingChanged and Changed ask whether there is news. That
+	// reads one small record, however much is remembered.
+	askNews = 100 * time.Millisecond
+	// lookAgain is how often they read everything, for what came without news.
+	lookAgain = 2 * time.Second
+)
+
+// The record with which the tools of an engine, which are another process, tell the
+// windows that a proposal came.
+const (
+	newsKind = "memory-news"
+	newsKey  = "last"
+)
 
 // WaitingChanged sends a signal each time when Waiting has another answer than
 // before: a proposal came, was changed, or was answered, also in another window or
@@ -18,7 +32,7 @@ func (h *Head) WaitingChanged(ctx context.Context) <-chan struct{} {
 }
 
 func (h *Head) waitingChanged(ctx context.Context, every time.Duration) <-chan struct{} {
-	return signals(ctx, every, h.waitingNow)
+	return h.signals(ctx, every, h.waitingNow)
 }
 
 // Changed is WaitingChanged for all that a window shows of the memory: also when a
@@ -26,16 +40,18 @@ func (h *Head) waitingChanged(ctx context.Context, every time.Duration) <-chan s
 func (h *Head) Changed(ctx context.Context) <-chan struct{} { return h.anyChanged(ctx, lookAgain) }
 
 func (h *Head) anyChanged(ctx context.Context, every time.Duration) <-chan struct{} {
-	return signals(ctx, every, h.allNow)
+	return h.signals(ctx, every, h.allNow)
 }
 
-// signals looks again and again, and signals when look says something else than before.
-func signals(ctx context.Context, every time.Duration, look func() []string) <-chan struct{} {
+// signals looks when there is news, and at least every so often, and signals when look
+// says something else than before.
+func (h *Head) signals(ctx context.Context, every time.Duration, look func() []string) <-chan struct{} {
 	changed := make(chan struct{}, 1)
+	heard, looked := h.news(), time.Now() // before the look, so that nothing falls between
 	before := look()
 	go func() {
 		defer close(changed)
-		tick := time.NewTicker(every)
+		tick := time.NewTicker(min(every, askNews))
 		defer tick.Stop()
 		for {
 			select {
@@ -43,6 +59,11 @@ func signals(ctx context.Context, every time.Duration, look func() []string) <-c
 				return
 			case <-tick.C:
 			}
+			news := h.news()
+			if news == heard && time.Since(looked) < every {
+				continue
+			}
+			heard, looked = news, time.Now()
 			now := look()
 			if slices.Equal(now, before) {
 				continue
@@ -55,6 +76,31 @@ func signals(ctx context.Context, every time.Duration, look func() []string) <-c
 		}
 	}()
 	return changed
+}
+
+// news is another text after each change in this process and after each proposal of an
+// engine. When it cannot be read, the look at everything finds the change.
+func (h *Head) news() string {
+	if h.book == nil {
+		return ""
+	}
+	r, _, _ := h.needs.Store.Get(newsKind, newsKey)
+	return fmt.Sprint(h.changes.Load(), " ", string(r.Bytes))
+}
+
+// tellNews lets the windows of another process know of a proposal at once. Without it
+// they find it a little later, so an error does not matter.
+func (h *Head) tellNews(m remember.Memory) {
+	what := m.ID + " " + m.Changed.Format(time.RFC3339Nano)
+	_ = h.needs.Store.Put(Record{Kind: newsKind, Key: newsKey, Bytes: []byte(what), Time: time.Now().UTC()})
+}
+
+// counted counts every change that goes through a store.
+func (h *Head) counted(s Store) Store {
+	put, remove := s.Put, s.Delete
+	s.Put = func(r Record) error { defer h.changes.Add(1); return put(r) }
+	s.Delete = func(kind, key string) error { defer h.changes.Add(1); return remove(kind, key) }
+	return s
 }
 
 // allNow is waitingNow for everything. A memory that went is not in it any more, so

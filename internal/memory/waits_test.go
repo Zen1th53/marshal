@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -65,7 +64,6 @@ func TestALateAnswerToAProposalThatReplacedOne(t *testing.T) {
 
 func TestAWindowHearsWhatChangedElsewhere(t *testing.T) {
 	h := connected()
-	shareable(h)
 	// A damaged memory must not make it deaf.
 	if err := h.needs.Store.Put(Record{Kind: "memory", Key: "bad", Bytes: []byte("{")}); err != nil {
 		t.Fatal(err)
@@ -106,23 +104,9 @@ func TestAWindowHearsWhatChangedElsewhere(t *testing.T) {
 	}
 }
 
-// shareable lets a second head and the look of a signal use the store at the same
-// time, as the other window and the engine's tools do.
-func shareable(h *Head) {
-	var mu sync.Mutex
-	store := h.needs.Store
-	h.Connect(Needs{Store: Store{
-		Put:    func(r Record) error { mu.Lock(); defer mu.Unlock(); return store.Put(r) },
-		Get:    func(k, id string) (Record, bool, error) { mu.Lock(); defer mu.Unlock(); return store.Get(k, id) },
-		List:   func(k string) ([]Record, error) { mu.Lock(); defer mu.Unlock(); return store.List(k) },
-		Delete: func(k, id string) error { mu.Lock(); defer mu.Unlock(); return store.Delete(k, id) },
-	}})
-}
-
 // What was done in one window must show in the other, not only what waits.
 func TestAWindowHearsOfEveryChange(t *testing.T) {
 	h := connected()
-	shareable(h)
 	elsewhere := New()
 	elsewhere.Connect(h.needs)
 	ctx, cancel := context.WithCancel(context.Background())
