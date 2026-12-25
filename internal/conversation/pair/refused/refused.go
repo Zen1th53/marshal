@@ -1,6 +1,9 @@
 package refused
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // Steps follows the steps of one reply. No request names its step, so it is taken for the
 // step that began last, or for the next one when none is open. The zero value is ready.
@@ -8,6 +11,8 @@ type Steps struct {
 	open   []string // those that have begun and not ended, in their order
 	no     map[string]bool
 	coming int // requests that were refused before their step was told
+
+	changing map[string]bool // whether an open step is to change files
 }
 
 // No notes that the engine asked for something and was told no.
@@ -24,8 +29,17 @@ func (s *Steps) No() {
 // Said notes that the engine went on with its text: what fails later has another reason.
 func (s *Steps) Said() { s.coming = 0 }
 
-// Told takes the news of one step and reports whether it ended because of a no.
-func (s *Steps) Told(step string, ended, failed bool) (declined bool) {
+// Told takes the news of one step and reports whether it ended because of a no. title is
+// empty where it is the one told before. A step that was to change files and failed counts
+// as refused also when nobody was asked: the second is in the mode in which it only reads,
+// and the engine does not tell that no apart from a failure.
+func (s *Steps) Told(step, title string, ended, failed bool) (declined bool) {
+	if title != "" {
+		if s.changing == nil {
+			s.changing = map[string]bool{}
+		}
+		s.changing[step] = changes(title)
+	}
 	at := slices.Index(s.open, step)
 	if at < 0 && s.coming > 0 && (!ended || failed) {
 		s.coming--
@@ -40,8 +54,9 @@ func (s *Steps) Told(step string, ended, failed bool) (declined bool) {
 	if at >= 0 {
 		s.open = slices.Delete(s.open, at, at+1)
 	}
-	declined = failed && s.no[step]
+	declined = failed && (s.no[step] || s.changing[step])
 	delete(s.no, step)
+	delete(s.changing, step)
 	return declined
 }
 
@@ -50,4 +65,17 @@ func (s *Steps) note(step string) {
 		s.no = map[string]bool{}
 	}
 	s.no[step] = true
+}
+
+// changes reports whether a title is that of a step that changes files. The engines title it
+// "Change" and the files, or with the tool's name alone while the files are not known.
+func changes(title string) bool {
+	verb, files, _ := strings.Cut(title, " ")
+	switch verb {
+	case "Change", "Delete", "Move":
+		return files != ""
+	case "Edit", "Write":
+		return files == ""
+	}
+	return false
 }

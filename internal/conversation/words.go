@@ -278,8 +278,8 @@ type Activity struct {
 	// lines that begin with "- ", "+ " or two spaces, as in Question.Text. Mostly empty.
 	Change string `json:"change,omitempty"`
 	// Declined is with ActivityFailed: it did not go wrong, but was refused. It is told of
-	// the steps of the second of two models, whose requests Marshal answers with no, and of
-	// others where the engine says so. A no of the user stands in Question.Answer.
+	// the steps of the second of two models, whose requests Marshal answers with no and whose
+	// mode lets it change no file, and of others where the engine says so. A no of the user stands in Question.Answer.
 	Declined bool `json:"declined,omitempty"`
 	// Took is how long an ended activity ran, in nanoseconds. 0 is not known.
 	Took time.Duration `json:"took,omitempty"`
