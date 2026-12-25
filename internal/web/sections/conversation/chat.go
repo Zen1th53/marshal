@@ -57,6 +57,7 @@ type Chat struct {
 	signs    func(SignIn) (Signing, bool)
 	start    start    // what a new conversation starts with, as it was told last
 	notices  []string // sentences that belong to no reply, until they are closed
+	told     []*told  // those that Needs.Told gives
 	waits    []Waiting
 	cuts     []Waiting // conversations whose last reply was cut off
 	ends     []Ended
@@ -135,6 +136,7 @@ type question struct {
 type turn struct {
 	id       string
 	kept     string // its kept ID, once it is known
+	old      bool   // it was read without an ID, as those of an earlier Marshal are
 	prompt   string
 	engine   string
 	model    string
@@ -230,6 +232,10 @@ func (c *Chat) Begin(changed func()) {
 	if c.needs.News != nil {
 		c.running.Add(1)
 		go c.hear(c.needs.News(c.ctx))
+	}
+	if c.needs.Told != nil {
+		c.running.Add(1)
+		go c.hearTold(c.needs.Told(c.ctx))
 	}
 	if c.needs.ModesMoved != nil {
 		c.running.Add(1)
@@ -1314,7 +1320,7 @@ func (r *turn) refuse() bool {
 }
 
 func (c *Chat) keptTurn(k Turn) *turn {
-	r := &turn{id: c.number("turn"), kept: k.ID, prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
+	r := &turn{id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
 		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, limited: k.Limited, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0

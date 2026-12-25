@@ -256,7 +256,7 @@ export function mountConsoleView(slot, board) {
       if (mine.some(x => x.folder)) acts.push({text: "Remove " + plural(mine.filter(x => x.folder).length, "folder"), run: go({})});
       if (branches.length > lost.length) acts.push({text: "Remove folders and branches", run: go({branches: true})});
       if (lost.length) acts.push({text: "Remove also work that is nowhere else", quiet: true, run: go({branches: true, lose: true})});
-      return {mark: "none", name: "What old work still takes on the disk", result: all?.length ? size(all.reduce((n, x) => n + x.size, 0)) : "", why: all && !all.length ? "Nothing is left of it." : lost.length ? plural(lost.length, "chosen one has", "chosen ones have") + " work that is nowhere else. Without its branch that is lost." : "", acts,
+      return {mark: "none", name: "What old work still takes on the disk", result: all?.length ? size(all.reduce((n, x) => n + x.size, 0)) : "", why: all && !all.length ? "Nothing is left of what was built in this Marshal." : lost.length ? plural(lost.length, "chosen one has", "chosen ones have") + " work that is nowhere else. Without its branch that is lost." : "", acts,
         more: all?.length && all.map(x => press(words(x.title, x.folder && size(x.size), x.branch && (x.merged ? "your branch has all of it" : x.commits ? "its work is nowhere else" : x.branch), ago(x.ended, at)), () => { if (!picked.delete(x.id)) picked.add(x.id); paint(); }, "cv-act quiet", {"aria-pressed": String(picked.has(x.id))}))};
     },
     function({one}) {
@@ -746,6 +746,13 @@ export function mountConsoleView(slot, board) {
   // Where a function is started from.
   function goFunction(id) {
     wish = "";
+    if (id === "branches") {
+      if (!can("bring")) return;
+      only = "";
+      return lookUp(null, id).then(() => {
+        if (!gone) [...body.querySelectorAll(".ct-row")].find(n => n.dataset.key === id)?.scrollIntoView?.({block: "center"});
+      });
+    }
     if (id === "plan" || id === "build") {
       only = "";
     if (ask.hidden) return;
@@ -774,8 +781,13 @@ export function mountConsoleView(slot, board) {
       paint();
       look();
     },
-    // "function:build", or one run by its number.
+    // "function:build", "branches", or one run by its number.
     open(id) {
+      if (id === "branches") {
+        wish = id;
+        if (state?.loaded) goFunction(wish);
+        return;
+      }
       if (!id.startsWith("function:")) {
         // A try that came to nothing, and a worker at its work, stand in another row.
         const run = (state?.runs || []).find(r => r.id === id)?.later || id, job = (state?.jobs || []).find(j => j.kind === "build" && j.run === run && j.state === "running");

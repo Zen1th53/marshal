@@ -1846,6 +1846,37 @@
     box.hidden = !told.length;
   }
 
+  // Those that stand by themselves, with a list or a button of their own.
+  function drawTold(f) {
+    var told = f && f.told || [];
+    if (!f || !changed("console-told", told)) return;
+    $("console-told").replaceChildren(...told.map(function (one) {
+      var box = el("div", "return-note"), words = el("div", "told-words"), shut = el("button", "", "Dismiss");
+      box.setAttribute("role", "status");
+      words.append(el("span", "", one.text));
+      if (one.lines.length) {
+        var list = el("ul");
+        list.append(...one.lines.map(function (line) { return el("li", "", line); }));
+        words.append(list);
+      }
+      box.append(words);
+      if (one.look) {
+        var look = el("button", "", one.look.button);
+        look.type = "button";
+        look.onclick = function () { goSection(one.look.section, one.look.detail); };
+        box.append(look);
+      }
+      shut.type = "button";
+      shut.setAttribute("aria-label", "Dismiss: " + one.text);
+      shut.onclick = function () {
+        box.hidden = true;
+        conversationPost({request: conversationRequestID(), action: "close-told", value: one.number}).then(refresh, function () { box.hidden = false; feedback("bad", "Marshal is not answering."); });
+      };
+      box.append(shut);
+      return box;
+    }));
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
     var calm = withoutEmptyAttention(f), lead = consoleLead(calm);
@@ -1865,6 +1896,7 @@
     updateConsoleArchitecture(f, display);
     updateConsoleNav(f);
     drawNotices(f);
+    drawTold(f);
     var choosing = renderPlanner(f);
     if (choosing && document.activeElement === $("console-lead")) focusConsoleHeading();
     // The card that asks for the engine keeps the page's heading above it.

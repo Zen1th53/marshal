@@ -46,6 +46,17 @@ type (
 	Voice      = sections.Voice
 	Who        = sections.Who
 	Advising   = sections.Advising
+
+	Notice      = sections.Notice
+	NoticePlace = sections.NoticePlace
+)
+
+// Where the button of a Notice leads.
+const (
+	ToBranches = sections.ToBranches
+	ToTasks    = sections.ToTasks
+	ToMemory   = sections.ToMemory
+	ToSettings = sections.ToSettings
 )
 
 // To which of two models a message goes.

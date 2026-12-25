@@ -275,7 +275,7 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell[data-start] .console-status-row { margin-top:auto; }
 #console-shell[data-start] #console-lead { padding-bottom:0; }
 /* A line of its own under the headline does not touch it. */
-#console-shell[data-start] #console-lead:has(~ .return-note:not([hidden])) { padding-bottom:14px; }
+#console-shell[data-start] #console-lead:has(~ .return-note:not([hidden]), ~ #console-told > *) { padding-bottom:14px; }
 #console-shell[data-start] .console-column { display:block; padding-top:0; padding-bottom:10px; }
 #console-shell[data-start] #console-composer { margin-bottom:7vh; }
 #console-shell[data-start] #console-thread .ct-list { padding-block:0; }
@@ -350,6 +350,8 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
   border-radius: var(--radius);
   font-size: 14px;
 }
+.told-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.told-words ul { margin: 4px 0 0; padding-inline-start: 18px; color: var(--muted); }
 .return-note button, .retry-now {
   flex: none;
   color: var(--accent);
