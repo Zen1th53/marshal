@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -145,13 +146,15 @@ func (b *browser) says(expression string, words ...string) string {
 	return got
 }
 
+var notThere = regexp.MustCompile(`.{0,60}(\bundefined\b|\bNaN\b|\[object |\bnull\b).{0,40}`)
+
 func (b *browser) calm() {
 	b.t.Helper()
 	if told := b.run("complaints.join('\\n')").String(); told != "" {
 		b.t.Errorf("a script complained: %s", told)
 	}
 	// A value that is not there must not be read out.
-	if odd := b.run(`document.body?.textContent?.match(/.{0,60}(\bundefined\b|\bNaN\b|\[object |\bnull\b).{0,40}/)?.[0] || ""`).String(); odd != "" {
+	if odd := notThere.FindString(b.run(`document.body?.textContent || ""`).String()); odd != "" {
 		b.t.Errorf("the page shows a value that is not there: %q", odd)
 	}
 }

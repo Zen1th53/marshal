@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"regexp"
 	"testing"
 
 	"github.com/dop251/goja"
@@ -71,6 +72,8 @@ func TestFirstLoad(t *testing.T) {
 	}
 }
 
+var notLoaded = regexp.MustCompile(`(?i).{0,40}could not (?:load|be loaded).{0,40}`)
+
 // firstLoad lets every script in and looks at the page after each one.
 func firstLoad(t *testing.T, p *page, order, hash, missing, small string) func(func(*browser)) {
 	t.Helper()
@@ -100,7 +103,7 @@ func firstLoad(t *testing.T, p *page, order, hash, missing, small string) func(f
 		for _, why := range unheard {
 			t.Errorf("nobody heard: %s", why)
 		}
-		words := b.run(`document.body.textContent.match(/.{0,40}(Could not load|could not be loaded).{0,40}/i)?.[0] || ""`).String()
+		words := notLoaded.FindString(b.run(`document.body.textContent`).String())
 		if words != "" && !couldNot {
 			t.Errorf("the page says %q", words)
 		}
