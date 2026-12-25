@@ -332,7 +332,7 @@ func TestOldAutoRunWhileTheOldMarshalRuns(t *testing.T) {
 	end()
 	f = p.until("it has ended", func(f frame) bool { return is(f, false) && strings.Contains(run(f), "not continued here") })
 	check(f, false)
-	if !strings.Contains(run(f), "marshal/RUN-1/prices") {
+	if !strings.Contains(run(f), "Its work is kept.") || strings.Contains(run(f), "marshal/RUN-1/") {
 		t.Errorf("not the run: %q", run(f))
 	}
 

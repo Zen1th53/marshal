@@ -210,15 +210,11 @@ func TestReopenOnThePage(t *testing.T) {
 	})
 }
 
-// When the terminal's click on merging was refused for the user's own files, the page has the
-// two buttons too, without a click on Accept there.
+// The page has the two buttons for the user's own files in the way without a click on Accept
+// in any window, and the first click on one of them does it.
 func TestOwnFilesInTheWayAreKnownOnThePage(t *testing.T) {
 	w := beginInTheWay(t, "mine\n2\n3\n4\n5\n6\n7\n")
 	defer w.r.close()
-	w.offers(false)
-	if _, err := w.window.Work.Accept(t.Context(), w.run); err == nil {
-		t.Fatal("not refused")
-	}
 	w.offers(true)
 	if status, text := w.press("settle", false); status != "done" {
 		t.Fatalf("not settled: %q %q", status, text)

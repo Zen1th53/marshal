@@ -323,7 +323,7 @@ func (w inTheWay) noted(part string) (n int) {
 
 func (w inTheWay) refusedFirst() {
 	w.t.Helper()
-	w.offers(false)
+	w.offers(true) // before anybody pressed Accept
 	if status, text := w.press("accept", false); status != "refused" || !strings.Contains(text, "list.txt") {
 		w.t.Fatalf("not refused: %q %q", status, text)
 	}
@@ -497,6 +497,9 @@ func TestBranchesOfAnOlderMarshalThatIsOpenedLater(t *testing.T) {
 	p.until("that it is open", rawHas("An older Marshal has this folder open too."))
 	if offered() {
 		t.Error("its half-done work is offered")
+	}
+	if said := p.get("/api/places/work?what=branches"); !strings.Contains(said, "Work of the older Marshal waits") {
+		t.Errorf("nothing says why it is not offered: %s", said)
 	}
 	if got := p.ask("/api/do", map[string]any{"section": "work", "action": "bring", "id": "marshal/RUN-1/hours"}); got["status"] != "refused" || !strings.Contains(got["text"].(string), "left alone here until that one is closed") {
 		t.Errorf("not refused: %v", got)

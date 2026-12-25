@@ -62,8 +62,12 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			}
 			return web.Delivery(d), err
 		},
-		// The files are left out: the work branch takes only those it named, which are the same.
-		Settle: func(ctx context.Context, run string, _ []string, aside bool) (string, error) {
+		// The work branch takes the files that it named last, which can be more than the page
+		// showed. Then none is taken, and the Accept that follows is refused and names them all.
+		Settle: func(ctx context.Context, run string, files []string, aside bool) (string, error) {
+			if slices.ContainsFunc(r.runNamed(run).InTheWay, func(f string) bool { return !slices.Contains(files, f) }) {
+				return "", nil
+			}
 			return r.settle(ctx, run, aside)
 		},
 		Decline: func(ctx context.Context, run string) (web.Delivery, error) {
@@ -185,6 +189,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			all, err := r.work.Branches(ctx)
 			return convert(all, func(b work.Branch) web.WorkBranch { return web.WorkBranch(b) }), err
 		},
+		BranchesHeld: r.work.BranchesHeld,
 		Bring: func(ctx context.Context, branch string) error {
 			_, err := r.work.Bring(ctx, branch)
 			return err

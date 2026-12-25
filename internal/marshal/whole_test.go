@@ -227,7 +227,7 @@ func TestEarlierConversationGoesOn(t *testing.T) {
 		return len(f.Notices) == 1 && len(f.Told) == 1 && f.Conversation.Facts.Model.Current == "opus"
 	})
 	notes := strings.Join(append(f.Notices, f.Told[0].Text), "\n")
-	if !strings.Contains(notes, "Manual") || !strings.Contains(notes, "marshal/run-1/a") {
+	if !strings.Contains(notes, "Manual") || !strings.Contains(notes, "Its work is kept.") {
 		t.Fatalf("not told: %q", notes)
 	}
 	says := r.needsOfTerminal(nil).Says(t.Context())

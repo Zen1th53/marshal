@@ -93,6 +93,7 @@ func TestWindowsHearEachOther(t *testing.T) {
 	p.do("memory", "propose", map[string]any{"title": "Use tabs", "body": "Everywhere.", "kind": web.MemoryPreference})
 	hears("the memory of the page", func() bool { all, _ := window.Memory.Waiting(); return len(all) == 1 })
 	all, _ := window.Memory.Waiting()
+	time.Sleep(300 * time.Millisecond) // the memories are looked at every 100 ms; one that comes and goes between is told by nobody
 	if err := window.Memory.ChooseSeen(all[0].ID, all[0].Choices[1].ID, all[0].Changed); err != nil {
 		t.Fatal(err)
 	}
@@ -122,9 +123,10 @@ func TestWindowsHearEachOther(t *testing.T) {
 		}
 		return last.Job
 	}
+	var last frame
 	onPage := func(what, run string, yours, held bool) {
 		t.Helper()
-		p.until(what, func(f frame) bool {
+		last = p.until(what, func(f frame) bool {
 			for _, k := range shownIn(f).Places.Work.Runs {
 				if k.ID == run {
 					return k.State != web.RunRunning && k.Yours == yours && k.Held == held
@@ -192,13 +194,16 @@ func TestWindowsHearEachOther(t *testing.T) {
 
 	// Each line of the log says what it is about, and the report about a problem does not.
 	const memory, named = "The memory “Use tabs” was dropped.", "Build of “Use it up once more” started."
-	p.until("the names in Logs", func(f frame) bool {
+	names := func(f frame) bool {
 		texts := map[string]bool{}
 		for _, l := range f.Activity {
 			texts[l.Text] = true
 		}
 		return texts[memory] && texts[named]
-	})
+	}
+	if !names(last) { // else no other frame has to come
+		p.until("the names in Logs", names)
+	}
 	for _, l := range r.needsOfInstall().LastLines() {
 		if strings.Contains(l, "Use ") {
 			t.Fatalf("a report names it: %q", l)
