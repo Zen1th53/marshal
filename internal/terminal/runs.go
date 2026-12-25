@@ -32,7 +32,7 @@ func (w *window) openRuns(name string, fits func(Run) bool) {
 		}
 		earlier := 0
 		for _, r := range runs {
-			if r.GoneOn {
+			if r.GoneOn || r.earlierTry() {
 				if earlier++; !old {
 					continue
 				}
@@ -115,7 +115,10 @@ func (w *window) openRun(id string, back func()) {
 		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{state, engine, model, r.Effort, r.Mode.Name, w.clock(r.Started)},
 			func(s string) bool { return s == "" }), " · "), screen.Quiet, 0, width)...)
 		rows = append(rows, words(w.figures(r), screen.Quiet, 0, width)...)
-		rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
+		limited := w.limitRows(r, width)
+		if len(limited) == 0 { // they say the same as it is now, and it can be long ago
+			rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
+		}
 		rows = append(rows, words(r.Warning, screen.Wrong, 0, width)...)
 		if r.Empty {
 			rows = append(rows, words("It has changed nothing.", screen.Quiet, 0, width)...)
@@ -138,7 +141,7 @@ func (w *window) openRun(id string, back func()) {
 		} else if ended && r.State != RunAccepted && !r.Empty && w.mends(r) {
 			rows = append(rows, words("This brings your own changes and those of a worker together. Where both had changed the same place, a line of yours may be gone. Look at the changes before you merge it.", screen.Wrong, 0, width)...)
 		}
-		rows = append(rows, w.limitRows(r, width)...)
+		rows = append(rows, limited...)
 		if b := r.Button; b != nil && w.needs.Press != nil {
 			rows = append(rows, push(b.Title, func() { w.press(*b) }))
 		}
@@ -182,7 +185,7 @@ func (w *window) openRun(id string, back func()) {
 				rows = append(rows, push("Put it aside", decide(n.Decline, func(Delivery) string { return "The work is put aside. It is not lost: it stays under All workers." })))
 			}
 		}
-		if ended && !merged && r.Empty && r.met() { // it does not wait any more then
+		if ended && !merged && r.Empty && (r.met() || r.waitsCut()) { // it does not wait any more then
 			aside()
 		}
 		if ended && !merged && !r.Empty && !r.takenUp && r.State != RunAccepted && n.Accept != nil {

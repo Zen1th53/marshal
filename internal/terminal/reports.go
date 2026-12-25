@@ -92,6 +92,13 @@ func (w *window) openStates() {
 			rows = append(rows, title(s.Name))
 			rows = append(rows, words(s.Sentence, tone, 2, width)...)
 			rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{s.Account, s.Version}, func(s string) bool { return s == "" }), between), screen.Quiet, 2, width)...)
+			if l, now := w.usedUp(s.ID); now && !usedUpIn(limits, s.Name) {
+				said := "A limit of it is used up. It is free again at " + w.clock(l.until) + "."
+				if tells(limits, s.Name) {
+					said += " These figures do not say so yet:"
+				}
+				rows = append(rows, words(said, screen.Wrong, 2, width)...)
+			}
 			of(s.Name)
 			if none := strings.TrimSpace(s.NoLimits); none != "" && s.Usable && n.LimitList != nil && !tells(limits, s.Name) {
 				rows, why = append(rows, words(none, screen.Quiet, 2, width)...), true
@@ -147,6 +154,11 @@ func (w *window) openStates() {
 // the account stands behind that of the engine.
 func tells(limits []Limit, engine string) bool {
 	return slices.ContainsFunc(limits, func(l Limit) bool { return l.Engine == engine || strings.HasPrefix(l.Engine, engine+" ") })
+}
+
+// usedUpIn reports whether the figures of an engine say themselves that a limit is used up.
+func usedUpIn(limits []Limit, engine string) bool {
+	return slices.ContainsFunc(limits, func(l Limit) bool { return l.Used >= 99.5 && tells([]Limit{l}, engine) })
 }
 
 // once takes away the second half of a name that says the same twice.

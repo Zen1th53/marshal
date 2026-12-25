@@ -43,7 +43,12 @@ func (w *window) note() *note {
 	if w.at != w.main || w.main.turn != nil || w.busy {
 		return nil
 	}
+	cuts := w.cuts()
 	switch {
+	case len(cuts) > 0 && w.main.conversation == "" && len(w.main.entries) == 0:
+		return w.cutNote(cuts)
+	case w.designed != nil:
+		return w.designNote(w.designed)
 	case len(w.notices) > 0:
 		n := &note{entry: screen.Entry{Kind: screen.Question, Title: "Good to know", Text: w.notices[0]}}
 		if more := len(w.notices); more > 1 {
@@ -316,7 +321,9 @@ func (w *window) goOnIn(folder string) {
 		return func() {
 			w.show("", nil)
 			w.web, w.waiting, w.jobs, w.results = "", nil, nil, nil
+			w.cutReplies, w.cutWork, w.designed = nil, nil, nil
 			w.askLast()
+			w.askCuts()
 			w.askResults()
 			w.refresh()
 			w.loadEngines()

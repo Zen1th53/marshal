@@ -183,6 +183,15 @@ func paintStatus(c *canvas.Canvas, v View) {
 			kept += canvas.Width(p.Text) + 3
 		}
 	}
+	parts = slices.DeleteFunc(parts, func(p Part) bool {
+		size := canvas.Width(p.Text) + 3
+		if p.Whole && kept+size-3 > end-1 {
+			return true
+		} else if p.Whole {
+			kept += size
+		}
+		return false
+	})
 	// A name is not cut while something else can be said in fewer words, or not at all.
 	less := func(i int, way string) {
 		if short := canvas.Width(way); kept-3 > end-1 && short < canvas.Width(parts[i].Text) {
@@ -220,6 +229,7 @@ func paintStatus(c *canvas.Canvas, v View) {
 			style = canvas.Good
 		case p.Main:
 			style = canvas.Accent
+		case p.Whole: // its room is kept
 		case p.Keep && len(p.Shorter) == 0:
 			text = canvas.Cut(text, max(canvas.Width(text)-missing, 0))
 		case p.Shorter != nil:

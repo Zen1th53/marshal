@@ -89,7 +89,7 @@ func (w *window) answeredElsewhere(k *talk, cards []questionOnCard, first string
 		if q.id == first {
 			return
 		}
-		w.answered(k, k.turn, q, "")
+		w.answered(k, k.turn, q, "", "")
 	}
 }
 

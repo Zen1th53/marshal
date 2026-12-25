@@ -324,7 +324,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		if at >= 0 && e.Answer == "" {
 			w.reopen(k, t, t.asked[at].entry)
 		} else if at >= 0 {
-			w.answered(k, t, t.asked[at], e.Answer)
+			w.answered(k, t, t.asked[at], e.Answer, e.Words)
 		}
 		return
 	case PermissionChanged:
@@ -411,6 +411,9 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		}
 		e.Facts.Model, t.cut = w.stoodFor(e.Facts), e.EndedByMarshal
 		w.sayFacts(k, e.Facts, t.stopped || t.halted && !e.EndedByMarshal)
+		if t.itself && !e.EndedByMarshal && !(k.job != nil && k.job.what == "check") {
+			w.works(w.engineOf(k, t))
+		}
 		if e.EndedByMarshal && !t.stopped {
 			w.sayEndedByMarshal(k)
 		}
@@ -431,6 +434,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			w.fail(k, e.Text, e.Button, e.SignIn)
 			if k.job != nil {
 				k.job.limited = e.Limit != nil
+				w.meets(e.Limit, w.now())
 			}
 			w.fellSilent(k, t, w.silenceOf(t))
 		}
@@ -513,9 +517,12 @@ func (w *window) question(k *talk, t *turn, e Event) {
 			w.moved = w.now()
 			w.screen.Follow()
 		}
+		if k == w.main && e.Answer == "" {
+			w.askLimits() // it can be about a used-up one, and then the old figures are wrong
+		}
 	}
 	if e.Answer != "" {
-		w.answered(k, t, t.asked[at], e.Answer)
+		w.answered(k, t, t.asked[at], e.Answer, e.Words)
 	}
 }
 
@@ -531,8 +538,8 @@ func (w *window) reopen(k *talk, t *turn, key int) {
 	t.no, t.refused, w.moved = false, nil, w.now()
 }
 
-// answered closes a card with the choice of that ID.
-func (w *window) answered(k *talk, t *turn, q questionOnCard, given string) {
+// answered closes a card with the choice of that ID and what the user wrote with it.
+func (w *window) answered(k *talk, t *turn, q questionOnCard, given, words string) {
 	card := k.entry(q.entry)
 	if card == nil || card.Answer != "" {
 		return
@@ -547,7 +554,7 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given string) {
 	if choice < 0 {
 		return
 	}
-	card.Answer = cmp.Or(strings.TrimSpace(q.choices[choice].Label), card.Answer)
+	card.Answer = withTheWords(cmp.Or(strings.TrimSpace(q.choices[choice].Label), card.Answer), words)
 	if !saysNo(q.choices, choice) {
 		return
 	}
@@ -558,6 +565,14 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given string) {
 			t.refused[e.Key] = true
 		}
 	}
+}
+
+// withTheWords is an answer with what the user wrote with it.
+func withTheWords(answer, words string) string {
+	if words = oneLine(words); words == "" {
+		return answer
+	}
+	return answer + ": " + words
 }
 
 func (k *talk) entry(key int) *screen.Entry {
@@ -764,14 +779,15 @@ func (w *window) answerQuestion(key, choice int, with string) {
 		return
 	}
 	q := t.asked[asked]
-	w.answered(k, t, q, q.choices[choice].ID)
 	conversation, id, job := k.conversation, q.choices[choice].ID, ""
-	if k.job != nil {
-		job = k.job.id
-		if !w.takesWords(k) {
-			with = ""
-		}
+	if !w.takesWords(k) {
+		with = ""
 	}
+	onCard := with
+	if k.job != nil {
+		job, onCard = k.job.id, "" // a worker gets them as a message of their own, which is shown
+	}
+	w.answered(k, t, q, id, onCard)
 	w.later(func() func() {
 		var err, untold error
 		switch {
@@ -792,6 +808,9 @@ func (w *window) answerQuestion(key, choice int, with string) {
 			switch {
 			case err != nil && k.turn == t:
 				w.reopen(k, t, key)
+			case err != nil && with != "":
+				w.again(with)
+				w.notice = "Your answer did not arrive any more. Your words are in the box."
 			case err != nil || with == "" || k.job == nil:
 			case untold != nil:
 				w.again(with)

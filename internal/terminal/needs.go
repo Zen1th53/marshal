@@ -412,6 +412,7 @@ type Event struct {
 	At      time.Time // of a question: when it was asked, however late this window hears of it; zero is not known
 	Choices []QuestionChoice
 	Answer  string // ID of the choice that was given, also with a Question that is answered already
+	Words   string // with Answer: what the user wrote with it, in whichever window, or ""
 	Facts   Facts
 	Stopped bool // with Finished: somebody stopped the turn
 	// EndedByMarshal, with Stopped: it was not the user, Marshal itself ended.
@@ -540,6 +541,7 @@ type PastPiece struct {
 // when none was given.
 type PastQuestion struct {
 	Text, Answer string
+	Words        string // what the user wrote with the answer, or ""
 	No           bool   // the answer said no
 	Reason       string // as in Event
 	Plan         string // as in Event
@@ -882,7 +884,9 @@ type Run struct {
 	Next                string // ID of the newest version, "" when it is not known
 	From                string // ID of the run it goes on from, or "": while it runs, that one does not wait for the user
 	Settled             bool   // it met a limit, but waits for nobody any more, as when its task was built anew
+	CutOff              bool   // it is stopped because Marshal itself ended, by accident or not, before the worker did
 	takenUp             bool   // such a one runs now
+	triedAgain          bool   // another run went on from this one or did its task anew, whatever came of that
 	// Dropped is what is in the user's branch and would go with a merge of this work, after
 	// a worker had brought the two together.
 	Dropped []Dropped

@@ -98,14 +98,21 @@ type window struct {
 	quitting *page         // the question before leaving
 	counting bool          // the workers are being counted for it
 
-	last         Conversation      // the newest one
-	results      []Run             // work that waits for the user: finished, or ended by a limit
-	resultsAsked int               // counts how often it was asked for
-	resultsShown int               // which of these is shown
-	newer        string            // a newer Marshal
-	warnings     []string          // what is too much on this computer
-	items        map[string]string // texts of the status line that come from outside
-	tokens       Facts             // of the last reply
+	last         Conversation // the newest one
+	results      []Run        // work that waits for the user: finished, or ended by a limit
+	resultsAsked int          // counts how often it was asked for
+	resultsShown int          // which of these is shown
+	cutReplies   []cut        // the replies that were cut off, and the work
+	cutWork      []cut
+	cutLater     map[string]bool       // those that the user wants to see later
+	cutsAsked    int                   // counts how often they were asked for
+	used         map[string]knownLimit // the limits that are used up, by the engine
+	worked       map[string]time.Time  // when an engine last answered to the end
+	designed     *design               // one that was written while the user looked at something else
+	newer        string                // a newer Marshal
+	warnings     []string              // what is too much on this computer
+	items        map[string]string     // texts of the status line that come from outside
+	tokens       Facts                 // of the last reply
 
 	place screen.Place // where a page is to stand
 	boxed bool         // the keys go to the message box beside it
@@ -153,6 +160,7 @@ func (w *window) run(ctx context.Context) {
 	w.askCrashed()
 	w.askMemories()
 	w.askLast()
+	w.askCuts()
 	w.askResults()
 	w.askVersion()
 	w.askItems()
@@ -757,7 +765,7 @@ func (w *window) status() []screen.Part {
 		case "context":
 			text = w.full
 		case "limits":
-			text, shorter = w.limits, shorterLimits(w.limits)
+			text, shorter = w.limitsNow()
 		case "clock":
 			text = w.now().Local().Format("15:04")
 		case "workers":
@@ -779,7 +787,7 @@ func (w *window) status() []screen.Part {
 			parts = append(parts, screen.Part{Text: text, Shorter: shorter, Less: less, Main: item == "turn", Keep: item == "engine", Calm: item == "turn" && text == "Ready"})
 		}
 		if item == "engine" && permission.Name != "" {
-			parts = append(parts, screen.Part{Text: permission.Name})
+			parts = append(parts, screen.Part{Text: permission.Name, Whole: true})
 		}
 		if item == "engine" && w.at.job == nil && w.paired() {
 			parts = append(parts, w.secondPart())

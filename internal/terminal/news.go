@@ -83,6 +83,7 @@ func (w *window) hear(n News) {
 			w.behind, w.stale = true, true
 			w.catchUp()
 		}
+		w.askCuts()
 		return
 	}
 	if n.Kind < ReplyBegan || n.Kind > ReplyEnded {
