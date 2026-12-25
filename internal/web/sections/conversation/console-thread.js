@@ -228,7 +228,7 @@ function createConsoleThread() {
   function clock() {
     const row = node("li", "ct-time");
     const content = document.createTextNode("");
-    const mark = node("i", "ct-living"), run = node("span", "ct-run"), time = node("span", "ct-clock"), said = node("span", "ct-said");
+    const run = node("span", "ct-run"), time = node("span", "ct-clock"), said = node("span", "ct-said");
     // The same words for the eye: a turning ring, the clock, and a light that passes over the word.
     const sweep = node("span", "ct-sweep"), light = node("span", "ct-light"), word = node("b", ""), below = document.createTextNode("Working");
     word.textContent = "Working";
@@ -236,13 +236,13 @@ function createConsoleThread() {
     light.append(word);
     sweep.append(light);
     run.append(node("i", "ct-spin"), time, node("i", "ct-rule"), sweep);
-    for (const drawn of [mark, run]) drawn.setAttribute("aria-hidden", "true");
+    run.setAttribute("aria-hidden", "true");
     said.append(content);
-    row.append(mark, run, said);
+    row.append(run, said);
     const clockText = document.createTextNode("");
     time.append(clockText);
     // now is what a running reply does, and for how long.
-    return { row, mark, text() { return content.data; }, render(text, state, grows, now) {
+    return { row, text() { return content.data; }, render(text, state, grows, now) {
       write(content, text);
       write(clockText, now?.time || "");
       if (now?.does && below.data !== now.does) { write(below, now.does); word.textContent = now.does; }
@@ -746,7 +746,6 @@ function createConsoleThread() {
       if (kind !== "time" || !state) view.render(text, state, whole && existed, data);
       if (kind === "time") {
         view.row.classList.toggle("ct-working", !!state);
-        if (state) globalThis.consoleLiving?.working(view.mark);
       }
       if (whole && !existed && !past && moves(view.row)) arrive(view.row, kind === "prompt");
       if (state === "Streaming") caret = view.row;

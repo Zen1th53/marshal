@@ -507,11 +507,6 @@ function createConsoleProvider(composer, board, sent) {
   }
   const hint = () => make("p", "cp-hint", !online ? "Disconnected." : owner ? "It counts for this conversation only." : "This page can only be read.");
 
-  // The conversation draws "Working" with the model that answers here.
-  function tell() {
-    globalThis.consoleLiving?.marshal({provider, model: facts?.model?.current, level: facts?.level?.current});
-  }
-
   function paintModels(activeElement, focused) {
     makers.replaceChildren(...providers());
     models.replaceChildren(...choices("model"));
@@ -815,7 +810,6 @@ function createConsoleProvider(composer, board, sent) {
     });
     const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, setting?.seat, owner, online, labels, running(), facts?.can?.steer, writes]);
     if (key !== drawnBar) {
-      tell();
       drawnBar = key;
       line.replaceChildren(...parts.map((text, i) => {
         if (!text) return null;

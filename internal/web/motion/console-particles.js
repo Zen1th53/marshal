@@ -1,6 +1,5 @@
 // Which particles a model has, and how strong it is. Data and one lookup, no drawing.
-// Plain script: it adds MarshalCharacters to the page (works from file:// and under
-// script-src 'self').
+// Plain script: it adds MarshalCharacters to the page.
 (function (root) {
   "use strict";
 
@@ -9,27 +8,22 @@
   // `size` is how many ribbons, threads, hairs or lines a family has: [weakest, strongest].
   const FAMILIES = {
     silk: {
-      title: "Silk", says: "a few wide, slow ribbons that fold over themselves",
       dark: ["#e2520a", "#ff9226", "#2468e0"], light: ["#d4550c", "#9c3400", "#1f55c4"],
       size: [1, 4], speed: .8, still: 11,
     },
     threads: {
-      title: "Threads", says: "many taut, fast threads that cross in knots",
       dark: ["#1b8fc4", "#b4f1ff", "#5a62e8"], light: ["#0b6f9e", "#063f66", "#3d45c9"],
       size: [6, 22], speed: 2.1, still: 5,
     },
     braid: {
-      title: "Braid", says: "three strands of fine hair that twist round each other, part and join",
       dark: ["#1c9a5c", "#86f0b4", "#1696ac"], light: ["#14744a", "#04482c", "#0a6f86"],
       size: [9, 24], speed: 1.2, still: 8,
     },
     lattice: {
-      title: "Lattice", says: "an open net that bends like a sail",
       dark: ["#9a3fe0", "#f39bff", "#e0457f"], light: ["#7a2cc0", "#54118f", "#b82a64"],
       size: [5, 13], speed: .9, still: 7,
     },
     drift: {
-      title: "Drift", says: "loose dust without a shape",
       dark: ["#8b919c", "#e6e9ee", "#a39a8c"], light: ["#6a7079", "#3d424a", "#7a7060"],
       size: [1, 1], speed: .6, still: 4,
     },
@@ -100,7 +94,7 @@
     const [least, most] = family.size;
     const dark = [own.body || family.dark[0], own.bright || family.dark[1], family.dark[2]];
     return {
-      kind, title, strength, known: !!rule, family: family.title, says: family.says,
+      kind, strength,
       dark, light: family.light, second: own.second || 0,
       count: Math.round(least + (most - least) * Math.max(0, (strength - .3) / .7)),
       speed: family.speed, still: family.still,
@@ -109,7 +103,7 @@
     };
   }
 
-  root.MarshalCharacters = {character, levelOf, FAMILIES, RULES, LEVELS, names: ["low", "medium", "high", "xhigh", "max"]};
+  root.MarshalCharacters = {character, levelOf};
 })(globalThis);
 
 // Marshal's living particles: the drawing of WHICH model thinks and HOW HARD.
@@ -242,7 +236,7 @@
   // ---------- the points ----------
   // An even sequence, not chance: any first part of it covers the ribbon evenly, so a
   // stronger level only adds points between those that are there.
-  const MOST = 480000;
+  const MOST = 480000, PLAIN_MOST = 14000; // the second where the graphics card does not draw
   let points = null;
   function pointData() {
     if (points) return points;
@@ -347,7 +341,7 @@ void main() {
   function openGL() {
     if (tried) return gl;
     tried = true;
-    if (typeof document === "undefined" || api.forceCanvas) return null;
+    if (typeof document === "undefined") return null;
     sheet = document.createElement("canvas");
     gl = sheet.getContext("webgl2", {alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true});
     if (!gl) return null;
@@ -444,7 +438,7 @@ void main() {
     out.fill(0);
     for (const layer of item.layers) {
       const d = layer.now, c = layer.c, move = MOTIONS[c.kind], K = linesIn(item, c), lay = item.lay[c.kind], full = lay.count;
-      const total = min(full, api.plainMost), many = min(1, d[0]) * total, gain = lay.gain * sqrt(full / total) * (layer.light ? 1.9 : 1.3);
+      const total = min(full, PLAIN_MOST), many = min(1, d[0]) * total, gain = lay.gain * sqrt(full / total) * (layer.light ? 1.9 : 1.3);
       const co = cos(lay.angle), si = sin(lay.angle), soft = min(.16, 26 * dpr / w);
       for (let i = 0; i < many; i++) {
         const o = i * 8, U = 1 / 65535, k = floor(data[o + 2] * U * K * .99999), rz = data[o + 6] * U, far = pow(rz, 9);
@@ -522,12 +516,7 @@ void main() {
       item.owed = 0;
       item.stale = false;
     }
-    if (list.length) {
-      const from = performance.now();
-      drawAll(list);
-      api.last = {ms: performance.now() - from, drawings: list.length};
-      api.onframe?.(api.last);
-    }
+    if (list.length) drawAll(list);
     if (more) { const keep = last; wake(); last = keep; }
   }
   function measure(item) {
@@ -633,15 +622,5 @@ void main() {
     };
   }
 
-  const api = root.MarshalParticles = {create, lookOf, plainMost: 14000, forceCanvas: false, last: null, onframe: null,
-    // For measuring: draws everything on screen n times and waits for the graphics card.
-    measure(n = 1) {
-      const list = [...all].filter(i => i.shown && measure(i)), px = new Uint8Array(4), from = performance.now();
-      for (let j = 0; j < n; j++) { for (const i of list) advance(i, 1 / 60, false); drawAll(list); }
-      if (gl) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      return (performance.now() - from) / n;
-    },
-    get quality() { return quality; },
-    get clockRuns() { return !!ticking; },
-    get usesGL() { return !!gl; }};
+  root.MarshalParticles = {create};
 })(globalThis);

@@ -318,8 +318,8 @@
   // A view asked for by an address or a button of the Console, until the views
   // are there. viewHere keeps them; Chat ends it.
   var viewAsked = null, viewHere = false;
-  function openConsoleView(name, then) {
-    viewAsked = {name: name, then: then, step: !!then};
+  function openConsoleView(name, step) {
+    viewAsked = {name: name, step: step};
     if (frame) renderConsole(frame);
   }
   function openAskedView() {
@@ -334,7 +334,6 @@
     if (asked.step) rememberConsoleView(name);
     goConsoleView(name);
     openDetail(name, asked.detail);
-    if (asked.then) asked.then();
   }
 
   function disposeConsoleArchitecture() {
@@ -505,8 +504,8 @@
     followed = now;
     if (look.appearance) consoleTheme?.follow(look.appearance);
     var form = look.navigation === "icons" ? "icons" : "menu";
-    if (look.navigation && sectionsForm.current() !== form) {
-      sectionsForm.now = form;
+    if (look.navigation && sectionsForm !== form) {
+      sectionsForm = form;
       if (consoleNav) consoleNav.layout();
     }
   }
@@ -1040,7 +1039,7 @@
     if (current === undefined || !frame ||
         current === consoleViewNow() || architectureOffline) return;
     if (!consoleArchitecture) {
-      if (consoleAskedBack && current !== "chat") openConsoleView(current);
+      if (consoleAskedBack && current !== "chat") openConsoleView(current, false);
       return;
     }
     goConsoleView(current);
@@ -1212,30 +1211,15 @@
       goConsoleView(id);
       openDetail(id, detail);
     } else if (!downAt) {
-      openConsoleView(id, function () {});
+      openConsoleView(id, true);
       if (viewAsked) viewAsked.detail = detail;
       else openDetail(id, detail);
     }
   }
 
-  // The owner's choice in Settings of how the sections stand: "menu" opens
-  // them from the M, "icons" keeps a rail of them in sight. This browser keeps
-  // it, as it keeps the theme. A phone always has the menu.
-  var sectionsForm = {
-    now: "",
-    current: function () {
-      if (!this.now) {
-        try { this.now = localStorage.getItem("marshal-board-sections"); } catch (e) { /* The menu. */ }
-        if (this.now !== "icons") this.now = "menu";
-      }
-      return this.now;
-    },
-    choose: function (form) {
-      this.now = form === "icons" ? "icons" : "menu";
-      if (!keepLook("navigation", this.now)) try { localStorage.setItem("marshal-board-sections", this.now); } catch (e) { /* Keep the choice for this page. */ }
-      if (consoleNav) consoleNav.layout();
-    }
-  };
+  // The user's choice in Settings of how the sections stand: "menu" opens them from
+  // the M, "icons" keeps a rail of them in sight. A phone always has the menu.
+  var sectionsForm = "menu";
 
   function updateConsoleNav(f) {
     var root = $("console-nav");
@@ -1249,7 +1233,7 @@
     }
     if (!consoleNav) {
       var phone = window.matchMedia("(max-width:719px)");
-      consoleNav = navModule.mountConsoleNav(root, {open: goSection, sheet: () => phone.matches || sectionsForm.current() === "menu",
+      consoleNav = navModule.mountConsoleNav(root, {open: goSection, sheet: () => phone.matches || sectionsForm === "menu",
         tools: conversationTools, menu: $("console-menu")});
     }
     var current = viewAsked?.step ? viewAsked.name : consoleViewNow();
@@ -1272,10 +1256,6 @@
       if (consoleAttention) {
         consoleAttention.update(null);
       }
-      return;
-    }
-    if (!consoleAttention && !f.console) {
-      if (slot.textContent) slot.textContent = "";
       return;
     }
     if (!attentionModule) {
@@ -1469,12 +1449,13 @@
     });
   }
 
-  // ---- render ------------------------------------------------------------------
+  // The raw answer: a message and an answer read it themselves.
   function postAction(body) {
     var headers = auth(); headers["Content-Type"] = "application/json";
     return boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
       body: JSON.stringify(body)});
   }
+  // ---- render ------------------------------------------------------------------
   // byItself: the owner did nothing that this drawing answers, so it can wait
   // for the end of a press.
   function render(f, byItself) {
@@ -1705,7 +1686,7 @@
     live("live");
     render(f, true);
 
-    // Only accepted frames advance the visit, never clock or vitals redraws.
+    // Only accepted frames advance the visit, never clock redraws.
     if (returnModule) updateReturn();
     else if (!returnLoading) {
       returnLoading = import("/console-return.js").then(function (view) {
