@@ -59,7 +59,13 @@ func (c *Chat) toReady() (m Message, fresh bool) {
 	if now.engine == "" || now == c.readied || c.copying || t.pairing || c.replying[t] {
 		return m, false
 	}
+	// What nobody chose is not told: at the start, and when only the usual one changes.
+	// It would take the place of what was chosen in another window.
+	usual := !t.picked && len(t.turns) == 0 && t.kept == "" && (c.readied.talk == nil || c.readied.talk == t)
 	c.readied = now
+	if usual {
+		return m, false
+	}
 	m = c.outgoing(t)
 	c.addTwo(t, &m, goods{})
 	m.Who = ""

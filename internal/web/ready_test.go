@@ -101,21 +101,31 @@ func TestAnotherModelIsReadyWhenItIsChosen(t *testing.T) {
 	s.firstWord(p)
 }
 
-// Nothing waits for the models of the engine, neither its start nor a message.
-func TestAnEngineStartsBeforeItsModelsAreKnown(t *testing.T) {
-	for name, begins := range map[string]bool{"chosen in the settings": true, "chosen by nobody": false} {
+// Nothing waits for the models of the engine, neither a message nor a choice: the usual
+// engine is opened outside at the start, and another one as soon as its name is known.
+func TestAMessageWhileTheModelsAreRead(t *testing.T) {
+	for name, choose := range map[string]bool{"the usual model": false, "another model": true} {
 		t.Run(name, func(t *testing.T) {
 			s := &starting{}
 			needs := s.needs()
-			if begins {
-				needs.Conversation.Start = func() (engine, model, effort string) { return "claude", "", "" }
-			}
 			needs.Engines = func(context.Context) ([]web.Engine, error) {
-				return []web.Engine{{ID: "claude", Coming: "Reading its models."}}, nil
+				e := web.Engine{ID: "claude", Coming: "Reading its models."}
+				if choose {
+					e.Models = []web.Model{{ID: "opus"}, {ID: "sonnet"}}
+				}
+				return []web.Engine{e}, nil
 			}
+			s.open, s.at = web.Message{Engine: "claude"}, time.Now().Add(startTakes)
 			_, p := openWith(t, needs)
+			if choose {
+				p.shows("conversation.facts.model.options.1.id", "sonnet")
+				p.says(p.press(fields{"action": "model", "value": "sonnet"}), "done")
+			}
 			time.Sleep(2 * time.Second)
 			s.firstWord(p)
+			if n := len(s.heard()); n > 0 != choose {
+				t.Errorf("told %d times", n)
+			}
 		})
 	}
 }
@@ -178,7 +188,7 @@ func TestWhatIsToldToGetReady(t *testing.T) {
 			t.Fatalf("told %d times, not %d, and last %+v with %+v, not %+v with %+v", len(told), count, got, second, m, want)
 		}
 	}
-	next(web.Message{Engine: "claude", Model: "opus", Effort: "low"})
+	time.Sleep(50 * time.Millisecond) // the usual one is not told: nobody chose it
 	p.says(p.press(fields{"action": "mode", "provider": "claude", "value": "plan"}), "done")
 	next(web.Message{Engine: "claude", Model: "opus", Effort: "low", Mode: "plan"})
 	p.says(p.press(fields{"action": "level", "value": "high"}), "done")
