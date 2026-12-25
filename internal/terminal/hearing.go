@@ -95,8 +95,26 @@ func (w *window) runs() ([]Run, error) {
 	all = slices.Clone(all)
 	for i := range all {
 		all[i].takenUp = slices.ContainsFunc(all, func(r Run) bool { return r.State == RunRunning && r.From != "" && r.From == all[i].ID })
+		all[i].triedAgain = slices.ContainsFunc(all, func(r Run) bool {
+			return r.ID != all[i].ID && (r.State == RunRunning || r.Branch != "") &&
+				(r.From != "" && r.From == all[i].ID || r.Started.After(all[i].Started) && r.Task.same(all[i].Task))
+		})
 	}
 	return all, err
+}
+
+// same reports whether it is the same task: by its ID, or by its words when it has none.
+func (t Task) same(o Task) bool {
+	if t.ID != "" || o.ID != "" {
+		return t.ID == o.ID
+	}
+	return t == o
+}
+
+// earlierTry reports whether a run met a limit and was taken up again since: nothing is to be
+// decided about it any more.
+func (r Run) earlierTry() bool {
+	return r.State == RunFailed && r.Limit != nil && r.Settled && r.triedAgain && !r.GoneOn && !r.takenUp
 }
 
 // met reports whether a limit has ended a run, which waits for the user to say how it goes
@@ -114,6 +132,10 @@ func (r Run) word() string {
 		return "being gone on with"
 	case r.met():
 		return "met a limit"
+	case r.earlierTry():
+		return "earlier try, met a limit"
+	case r.waitsCut():
+		return "cut off"
 	}
 	return runWords[r.State]
 }

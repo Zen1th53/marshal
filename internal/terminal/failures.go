@@ -40,7 +40,7 @@ func (w *window) signInHere(key int) {
 		text := asked.Text
 		next, back = "Write your message again", func() { w.again(text) }
 	}
-	w.openSignIn(w.engineTitle(at.Engine), w.closePage, next, back, func() <-chan StepLine { return w.needs.SignInAt(w.ctx, at) })
+	w.openSignIn(at.Engine, w.engineTitle(at.Engine), w.closePage, next, back, func() <-chan StepLine { return w.needs.SignInAt(w.ctx, at) })
 }
 
 // afterLimit is how much later than the end of a limit work goes on.

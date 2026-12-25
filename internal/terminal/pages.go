@@ -294,6 +294,7 @@ func (w *window) newConversation() {
 		return func() {
 			w.show("", nil)
 			w.askLast()
+			w.askCuts()
 			w.loadEngines() // what a new one begins with may have changed
 		}, err
 	})
@@ -477,7 +478,7 @@ func (w *window) askedBefore(k *talk, t *turn, q PastQuestion, first int) {
 	answer := strings.TrimSpace(q.Answer)
 	t.no = q.No || saysNo([]QuestionChoice{{Label: answer}}, 0)
 	text, plan := askWords(q.Text, q.Plan)
-	card := w.add(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, Changes: showsChange(text), More: reasonWords(q.Reason), Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
+	card := w.add(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, Changes: showsChange(text), More: reasonWords(q.Reason), Answer: withTheWords(cmp.Or(answer, "Not answered"), q.Words), No: t.no || answer == ""})
 	card.All.ID = numbered(showWhole, card.Key)
 	if !t.no {
 		return

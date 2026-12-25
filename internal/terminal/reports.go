@@ -92,13 +92,20 @@ func (w *window) openStates() {
 			rows = append(rows, title(s.Name))
 			rows = append(rows, words(s.Sentence, tone, 2, width)...)
 			rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{s.Account, s.Version}, func(s string) bool { return s == "" }), between), screen.Quiet, 2, width)...)
+			if l, now := w.usedUp(s.ID); now && !usedUpIn(limits, s.Name) {
+				said := "A limit of it is used up. It is free again at " + w.clock(l.until) + "."
+				if tells(limits, s.Name) {
+					said += " These figures do not say so yet:"
+				}
+				rows = append(rows, words(said, screen.Wrong, 2, width)...)
+			}
 			of(s.Name)
 			if none := strings.TrimSpace(s.NoLimits); none != "" && s.Usable && n.LimitList != nil && !tells(limits, s.Name) {
 				rows, why = append(rows, words(none, screen.Quiet, 2, width)...), true
 			}
 			if s.SignedOut && n.SignIn != nil {
 				r := push("Sign in to "+s.Name, func() {
-					w.openSignIn(s.Name, w.openStates, "Back to the engines", w.openStates, func() <-chan StepLine { return n.SignIn(w.ctx, s.ID) })
+					w.openSignIn(s.ID, s.Name, w.openStates, "Back to the engines", w.openStates, func() <-chan StepLine { return n.SignIn(w.ctx, s.ID) })
 				})
 				r.Indent = 2
 				rows = append(rows, r)
@@ -149,6 +156,11 @@ func tells(limits []Limit, engine string) bool {
 	return slices.ContainsFunc(limits, func(l Limit) bool { return l.Engine == engine || strings.HasPrefix(l.Engine, engine+" ") })
 }
 
+// usedUpIn reports whether the figures of an engine say themselves that a limit is used up.
+func usedUpIn(limits []Limit, engine string) bool {
+	return slices.ContainsFunc(limits, func(l Limit) bool { return l.Used >= 99.5 && tells([]Limit{l}, engine) })
+}
+
 // once takes away the second half of a name that says the same twice.
 func once(name string) string {
 	all := strings.Fields(name)
@@ -184,8 +196,8 @@ func span(d time.Duration) string {
 }
 
 // openSignIn signs in to an engine and shows what goes on. When it is over, the button
-// next does then.
-func (w *window) openSignIn(name string, back func(), next string, then func(), signIn func() <-chan StepLine) {
+// next does then. engine is its ID.
+func (w *window) openSignIn(engine, name string, back func(), next string, then func(), signIn func() <-chan StepLine) {
 	var lines []StepLine
 	over := false
 	p := w.openSheet(&sheet{title: strings.TrimSuffix("Sign in to "+name, " to "), wide: true, back: back, rows: func(width int) []row {
@@ -223,8 +235,13 @@ func (w *window) openSignIn(name string, back func(), next string, then func(), 
 			if !over {
 				lines, over = append(lines, StepLine{Line: "The sign-in broke off.", Failed: true}), true
 			}
-			if last := lines[len(lines)-1]; w.page != p {
+			last := lines[len(lines)-1]
+			if w.page != p {
 				w.notice = last.Line
+			}
+			if last.Done { // it can be another account now, with room of its own
+				w.works(engine)
+				w.askLimits()
 			}
 			w.loadEngines()
 			w.askFirstUse()

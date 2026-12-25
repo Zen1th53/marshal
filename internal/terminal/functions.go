@@ -332,6 +332,9 @@ func (w *window) jobEnded(k *talk, t *turn) {
 	if w.at == k {
 		return
 	}
+	if k.job.what == "design" && !k.trouble && !t.stopped && !t.halted {
+		w.showDesign(k.entries[0].Text) // the order
+	}
 	how := "has finished"
 	if k.job.what == "check" {
 		how = "have ended" // that does not say that they passed
@@ -408,7 +411,7 @@ func (w *window) jobChips(k *talk) []screen.Button {
 		}
 	case k.turn == nil && k.trouble && k.job.limited && k.job.what == "build" && w.needs.Work.Runs != nil:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Wait for the limit, or go on with another engine"})
-	case k.turn == nil && k.trouble && w.possible().Report:
+	case k.turn == nil && k.trouble && !k.job.limited && w.possible().Report:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, reportJob), Label: "Report this"})
 	case k.turn != nil || k.trouble:
 	case k.job.what == "plan" && w.needs.Work.Build != nil:

@@ -68,6 +68,7 @@ func (w *window) openAbout(c Conversation) {
 				w.show("", nil)
 			}
 			w.askLast()
+			w.askCuts()
 		})
 	}
 	s := &sheet{title: "Conversation", wide: true, back: w.openConversations, rows: func(width int) []row {

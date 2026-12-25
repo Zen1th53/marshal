@@ -83,10 +83,14 @@ func (w *window) hear(n News) {
 			w.behind, w.stale = true, true
 			w.catchUp()
 		}
+		w.askCuts()
 		return
 	}
 	if n.Kind < ReplyBegan || n.Kind > ReplyEnded {
 		return // not known here
+	}
+	if n.Kind != ReplyGoesOn && slices.ContainsFunc(w.cutReplies, func(c cut) bool { return c.id == n.Conversation }) {
+		w.askCuts() // it went on in another window
 	}
 	before := w.calls()
 	at := slices.IndexFunc(w.others, func(o other) bool { return o.id == n.Conversation })

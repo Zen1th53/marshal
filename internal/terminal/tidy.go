@@ -162,6 +162,7 @@ func (w *window) openLeftovers() {
 			if open != l.ID || n.RemoveLeftovers == nil {
 				continue
 			}
+			rows = append(rows, words(l.Branch, screen.Quiet, 2, width)...)
 			add := func(label string, do func()) {
 				r := push(label, do)
 				r.Indent = 2
@@ -203,7 +204,7 @@ func (l Leftover) about(w *window) string {
 	case l.Merged:
 		parts = append(parts, "you have the work of its branch")
 	case l.Commits:
-		parts = append(parts, "its work is only in the branch "+l.Branch)
+		parts = append(parts, "its work is only in its branch")
 	default:
 		parts = append(parts, "nothing would be lost with its branch")
 	}
