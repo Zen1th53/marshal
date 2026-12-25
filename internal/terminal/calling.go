@@ -10,6 +10,7 @@ func (w *window) call() {
 		case w.waits(k):
 			now.Asks++
 		case k.rests():
+			now.Resting++
 		default:
 			now.Working++
 		}

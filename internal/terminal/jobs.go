@@ -58,6 +58,9 @@ func (w *window) askJobs() {
 					w.join(j)
 				} else if k.turn != nil && !k.turn.stopped {
 					w.answeredElsewhere(k, open[k], j.Asks)
+					if k.job.paused != j.Paused { // another button stands in the place of the one there
+						w.moved = w.now()
+					}
 					k.job.asks, k.job.standing, k.job.paused = j.Asks, j.Waits, j.Paused
 				}
 			}

@@ -109,6 +109,22 @@ func TestPauseAndResume(t *testing.T) {
 	s.gone("[ Pause it ]")
 }
 
+// A pause from another window changes the button under the work on the screen, so a click that
+// was meant for the one before does not count.
+func TestPausedElsewhereHoldsClicksBack(t *testing.T) {
+	c := newCrew()
+	_, needs := c.needs()
+	frame(needs, 100, 30, func(w *window) {
+		k := &talk{job: &job{id: "r7", what: "build", told: true}, turn: &turn{cancel: func() {}}}
+		w.jobs, w.at = []*talk{k}, k
+		c.jobs[0].Paused = true
+		w.askJobs()
+		if (<-w.posts)(); !k.job.paused || w.moved.IsZero() {
+			t.Errorf("paused %v, held back %v", k.job.paused, !w.moved.IsZero())
+		}
+	})
+}
+
 // All workers are paused together, also those of another window; the buttons are there only
 // for what they can do.
 func TestPauseAll(t *testing.T) {
