@@ -81,6 +81,14 @@ func TestTheTextGoesOnWithItsBox(t *testing.T) {
 	b.says(`area().value`, "The next one")
 	b.run(`show("chat-2", "k2")`)
 	b.says(`JSON.stringify([area().value, kept["/p k1"], at.dock.textContent.includes("a.txt")])`, `["Given back","The next one",false]`)
+	// The answer to a message comes when another conversation is shown already.
+	b.run(`show("chat-3", "k1"); board.composer = {mount() {}, update: (f, state) => talkBox.update(state), dispose() {}}; globalThis.talkBox = null;
+		const making = createConsoleComposer; createConsoleComposer = () => talkBox = making();
+		let answer; board.say = () => new Promise(done => { answer = () => done({accepted: true, replies: true, message: ""}); });
+		show("chat-4", "k3"); type("Sent"); at.dock.querySelector(".cc-submit").click()`)
+	b.run(`show("chat-5", "k2")`)
+	b.run(`answer()`)
+	b.says(`JSON.stringify([area().value, kept["/p k2"], kept["/p k3"]])`, `["Given back","Given back",""]`)
 	// Marshal was started again, and counts from the beginning.
 	b.run(`show("chat-2")`)
 	b.says(`JSON.stringify([area().value, kept["/p k2"]])`, `["","Given back"]`)

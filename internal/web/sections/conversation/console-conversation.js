@@ -263,8 +263,9 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     // run/stop controls work, not an individual reply. A reply is stopped by
     // the provider's part, which only a conversation of the host has. The
     // messages that wait are drawn above this box, with their own buttons.
+    const mine = view; // an answer can come when another conversation is shown
     const state = {mode: frame?.console?.mode, send: (cap || view.say) && view.send,
-      reason: closedReason(frame), cleared: () => board.draft?.(view.at, ""), keeps: view.at.slice(view.project.length),
+      reason: closedReason(frame), cleared: () => board.draft?.(mine.at, ""), keeps: view.at.slice(view.project.length),
       project: view.project, earlier: () => earlier(view.project),
       submitted: text => said.set(view.project, [...(said.get(view.project) || []), text].slice(-100))};
     if (!view.provider && frame?.conversation && board.provider && typeof createConsoleProvider === "function") {
