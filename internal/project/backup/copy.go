@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -69,13 +70,18 @@ var (
 func single(place string) bool { return strings.Contains(place, ".") }
 
 // Shelf is the folder with the copies of all projects of this user.
-type Shelf struct{ Dir string }
+type Shelf struct {
+	Dir string
+
+	mu    sync.Mutex
+	wakes map[chan struct{}]bool // one for each Changed that runs
+}
 
 // Save copies the records, the journal and the named places from home, the
 // project's state place. A place is named as "architecture" or, for a folder in
 // it, "architecture/map". A last name with a dot is one file:
 // "architecture/map.json". Of one that is not there the copy says so.
-func (s Shelf) Save(home string, m Manifest) (Copy, error) {
+func (s *Shelf) Save(home string, m Manifest) (Copy, error) {
 	c, err := s.save(home, m)
 	if err != nil {
 		return Copy{}, fmt.Errorf("the copy cannot be saved: %w", err)
@@ -83,7 +89,7 @@ func (s Shelf) Save(home string, m Manifest) (Copy, error) {
 	return c, nil
 }
 
-func (s Shelf) save(home string, m Manifest) (Copy, error) {
+func (s *Shelf) save(home string, m Manifest) (Copy, error) {
 	m.Form, m.Made, m.Files, m.Absent = 1, time.Now().UTC(), nil, nil
 	var there []string
 	for _, p := range m.Places {
@@ -167,7 +173,7 @@ func put(z *zip.Writer, name, from string) (file, error) {
 }
 
 // keep writes a copy beside the others, checks it, and only then names it.
-func (s Shelf) keep(made time.Time, write func(*os.File) error) (Copy, error) {
+func (s *Shelf) keep(made time.Time, write func(*os.File) error) (Copy, error) {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return Copy{}, err
 	}
@@ -193,11 +199,12 @@ func (s Shelf) keep(made time.Time, write func(*os.File) error) (Copy, error) {
 	if err := os.Rename(f.Name(), s.file(id)); err != nil {
 		return Copy{}, err
 	}
+	s.wake()
 	return s.read(id)
 }
 
 // Take adds a copy that was carried here from elsewhere, when it is whole.
-func (s Shelf) Take(from io.Reader) (Copy, error) {
+func (s *Shelf) Take(from io.Reader) (Copy, error) {
 	c, err := s.keep(time.Time{}, func(f *os.File) error {
 		_, err := io.Copy(f, from)
 		return err
@@ -210,7 +217,7 @@ func (s Shelf) Take(from io.Reader) (Copy, error) {
 
 // List returns the copies, the newest first. Those that cannot be read are left
 // out, and counted.
-func (s Shelf) List() (all []Copy, unreadable int, err error) {
+func (s *Shelf) List() (all []Copy, unreadable int, err error) {
 	entries, err := os.ReadDir(s.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, nil
@@ -238,7 +245,7 @@ func (s Shelf) List() (all []Copy, unreadable int, err error) {
 }
 
 // read reads what a copy says about itself, without checking its files.
-func (s Shelf) read(id string) (Copy, error) {
+func (s *Shelf) read(id string) (Copy, error) {
 	file, err := s.find(id)
 	if err != nil {
 		return Copy{}, err
@@ -260,7 +267,7 @@ func (s Shelf) read(id string) (Copy, error) {
 }
 
 // Check reads a copy through and refuses one that is not whole.
-func (s Shelf) Check(id string) error {
+func (s *Shelf) Check(id string) error {
 	file, err := s.find(id)
 	if err == nil {
 		_, err = check(file, nil)
@@ -269,7 +276,7 @@ func (s Shelf) Check(id string) error {
 }
 
 // Open gives a copy as one file, to be carried elsewhere.
-func (s Shelf) Open(id string) (io.ReadCloser, error) {
+func (s *Shelf) Open(id string) (io.ReadCloser, error) {
 	file, err := s.find(id)
 	if err != nil {
 		return nil, err
@@ -278,20 +285,21 @@ func (s Shelf) Open(id string) (io.ReadCloser, error) {
 }
 
 // Remove removes a copy. Removing one that is not there is no error.
-func (s Shelf) Remove(id string) error {
+func (s *Shelf) Remove(id string) error {
 	file, err := s.find(id)
 	if errors.Is(err, ErrGone) {
 		return nil
 	}
 	if err == nil {
 		err = os.Remove(file)
+		s.wake()
 	}
 	return err
 }
 
-func (s Shelf) file(id string) string { return filepath.Join(s.Dir, id+suffix) }
+func (s *Shelf) file(id string) string { return filepath.Join(s.Dir, id+suffix) }
 
-func (s Shelf) find(id string) (string, error) {
+func (s *Shelf) find(id string) (string, error) {
 	if !copyID.MatchString(id) {
 		return "", ErrGone
 	}

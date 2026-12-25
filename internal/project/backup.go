@@ -57,7 +57,8 @@ func (p *Project) Copies() (all []Copy, unreadable int, err error) {
 const lookAgain = 2 * time.Second
 
 // CopiesChanged sends a signal each time when Copies has another answer than before: a
-// copy was saved, added or removed, also in another window or by another Marshal. Each
+// copy was saved, added or removed. What is done through this Project is told at once,
+// what another Marshal does within two seconds. Each
 // window takes a channel of its own, and calls Copies after that, so that it misses
 // none. Signals that are not taken become one. It is closed when ctx ends.
 func (p *Project) CopiesChanged(ctx context.Context) <-chan struct{} {

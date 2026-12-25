@@ -50,6 +50,22 @@ func TestCopiesChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	signal("a copy was removed")
+	// What is done here is not waited for, in no window.
+	first, second := here.copies.Changed(ctx, time.Hour), here.copies.Changed(ctx, time.Hour)
+	at := func(after string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, changed = range []<-chan struct{}{first, second} {
+			signal(after)
+		}
+	}
+	c, err = here.SaveCopy()
+	at("a copy was saved here", err)
+	before, err := here.RestoreCopy(c.ID)
+	at("a copy was brought back here", err)
+	at("a copy was removed here", here.RemoveCopy(before.ID))
 	cancel()
 	for range changed { // until it is closed
 	}

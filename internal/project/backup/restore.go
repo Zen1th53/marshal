@@ -19,7 +19,7 @@ import (
 //
 // The journal is brought back only when there is none: what happened since then
 // did happen. now says which project home belongs to.
-func (s Shelf) Restore(id, home string, now Manifest) (before Copy, err error) {
+func (s *Shelf) Restore(id, home string, now Manifest) (before Copy, err error) {
 	file, err := s.find(id)
 	if err != nil {
 		return Copy{}, err

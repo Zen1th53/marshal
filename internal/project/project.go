@@ -28,7 +28,7 @@ type Project struct {
 	figures  state.Store // what was measured here
 	figuring sync.Mutex  // one new figure at a time
 	journal  logs.Journal
-	copies   backup.Shelf
+	copies   *backup.Shelf
 	home     string                 // the project's own state place
 	running  string                 // where the running Marshals of this user are listed
 	self     atomic.Pointer[string] // this program's own entry there
@@ -92,7 +92,7 @@ func (h *Head) Open(folder string) (*Project, error) {
 		sessions: state.Store{Dir: filepath.Join(home, "sessions")},
 		figures:  state.Store{Dir: filepath.Join(home, "figures")},
 		journal:  logs.Journal{File: filepath.Join(home, "journal.jsonl")},
-		copies:   backup.Shelf{Dir: filepath.Join(filepath.Dir(dir), "copies")},
+		copies:   &backup.Shelf{Dir: filepath.Join(filepath.Dir(dir), "copies")},
 		home:     home,
 		running:  filepath.Join(filepath.Dir(dir), "running"),
 	}, nil
