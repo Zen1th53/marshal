@@ -18,10 +18,12 @@ func TestFirstLoad(t *testing.T) {
 		talk string // "open", "asks" for a plan to approve, or "none"
 		hash string
 		lost string // a script that does not come the first time
+		look string // a window that is narrow, light and wants no movement
 	}
 	visits := map[string]visit{
 		"a conversation": {talk: "open"}, "a question": {talk: "asks"}, "nothing said yet": {talk: "none"},
 		"a script that comes only the second time": {talk: "open", lost: "/console-thread.js"},
+		"a narrow window without movement":         {talk: "asks", look: "small"},
 	}
 	for _, id := range []string{"tasks", "reviews", "architecture", "memory", "team", "limits", "activity", "logs", "host", "settings", "report", "guide"} {
 		visits["the address of "+id] = visit{talk: "asks", hash: "#console/" + id}
@@ -46,10 +48,12 @@ func TestFirstLoad(t *testing.T) {
 						Choices: []web.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
 					p.until("the question", func(f frame) bool { return f.Decision != nil })
 				}
-				firstLoad(t, p, order, v.hash, v.lost)(func(b *browser) {
+				firstLoad(t, p, order, v.hash, v.lost, v.look)(func(b *browser) {
 					switch v.talk {
 					case "open":
 						b.says(theThread, "Old words", "Old reply")
+						// The provider's part of the box, with the list of files that it takes from an earlier script.
+						b.says(`["cp-pick-model", "cx-files"].map(c => document.querySelectorAll("#console-composer ." + c).length)`, "2,1") // the chip of a second model is there, unseen
 					case "asks":
 						b.says(theThread, "Look")
 						b.says(`document.querySelector("#console-attention").querySelectorAll(".ck-plan .rd-head").map(n => n.textContent).join()`, "Add a file")
@@ -68,12 +72,15 @@ func TestFirstLoad(t *testing.T) {
 }
 
 // firstLoad lets every script in and looks at the page after each one.
-func firstLoad(t *testing.T, p *page, order, hash, missing string) func(func(*browser)) {
+func firstLoad(t *testing.T, p *page, order, hash, missing, small string) func(func(*browser)) {
 	t.Helper()
 	b := newBrowser(t)
 	b.late = order
 	b.js.Set("lost", missing)
 	b.js.Get("location").ToObject(b.js).Set("hash", hash)
+	if small != "" {
+		b.run(`innerWidth = 380; matchMedia = asked => ({matches: /max-width|light|reduce\)/.test(asked), addEventListener() {}, removeEventListener() {}})`)
+	}
 	unheard := map[*goja.Promise]string{}
 	b.js.SetPromiseRejectionTracker(func(one *goja.Promise, now goja.PromiseRejectionOperation) {
 		if now == goja.PromiseRejectionHandle {
@@ -121,5 +128,17 @@ func firstLoad(t *testing.T, p *page, order, hash, missing string) func(func(*br
 	if len(came) < 15 {
 		t.Fatalf("only these scripts came: %v", came)
 	}
-	return func(more func(*browser)) { t.Helper(); more(b) }
+	return func(more func(*browser)) {
+		t.Helper()
+		more(b)
+		// Marshal goes and is there again: the page says so, and shows the same as before.
+		b.run(`cut()`)
+		b.says(`document.querySelector("#offline").hidden + " " + document.querySelector("#console-lead").textContent`, "false Showing the last known state.")
+		b.run(`timers()`)
+		feed()
+		feed()
+		b.run(`timers()`)
+		look(false)
+		more(b)
+	}
 }
