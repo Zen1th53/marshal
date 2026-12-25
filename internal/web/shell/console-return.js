@@ -88,7 +88,8 @@ function revisit() {
     const errors = since.filter(r => r.state === "error").length;
     parts.push(errors && errors + (errors === 1 ? " error" : " errors"), n && waitWords(n));
     const words = parts.filter(Boolean);
-    if (words.length) {
+    // What only waits is no news: the page shows it, with its buttons.
+    if (words.length > (n ? 1 : 0)) {
       summary.querySelector("span").textContent = "While you were away: " + words.join(", ") + ".";
       summary.hidden = false;
     }

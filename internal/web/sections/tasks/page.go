@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,7 +38,8 @@ type Page struct {
 	version        int  // grows with every reading
 	looking        bool // whether own is being read by itself
 	busy           map[string]bool
-	refused        map[string]string // by run, why its work could not be taken in
+	refused        map[string]string   // by run, why its work could not be taken in
+	inWay          map[string][]string // by run, the files of the user that stood in the way then
 	own            []OwnChanges
 	reviews        []OwnReview
 	usual          map[string]With // by kind, what works when nothing was chosen, as it was read last
@@ -51,7 +53,7 @@ type Page struct {
 
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
-	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]string{},
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]string{}, inWay: map[string][]string{},
 		talk: func() string { return "" }, following: map[string]bool{}}
 }
 
@@ -243,7 +245,8 @@ func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
 			p.mu.Lock()
 			p.next++
 			j.take(e, "ask-"+strconv.Itoa(p.next))
-			fresh := !named && j.run != ""
+			// Its run says whether it has begun: a build can ask for that first.
+			fresh := !named && j.run != "" || e.Kind == Asked && j.kind == "build" && len(j.steps) == 0
 			p.mu.Unlock()
 			p.changed()
 			if fresh {
@@ -281,13 +284,38 @@ func (p *Page) Running() (jobs int, asks bool) {
 	return jobs, asks
 }
 
+// waits is why a job has not begun: it is not allowed yet, or has no free place. It is
+// empty for one that works, also when that asks something. It needs mu.
+func (p *Page) waits(j *job) string {
+	if j.state != "running" || j.kind != "build" || j.run == "" || len(j.steps) > 0 || j.text != "" {
+		return ""
+	}
+	at := slices.IndexFunc(p.runs, func(r Run) bool { return r.ID == j.run })
+	if at < 0 {
+		return ""
+	}
+	return p.runs[at].Waits
+}
+
+// Working is how many jobs have begun and are on their way.
+func (p *Page) Working() (jobs int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, j := range p.jobs {
+		if j.state == "running" && p.waits(j) == "" {
+			jobs++
+		}
+	}
+	return jobs
+}
+
 // Lanes are the engines that build or review now, and what.
 func (p *Page) Lanes(now time.Time) []any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := []any{}
 	for _, j := range p.jobs {
-		if j.state == "running" && (j.kind == "build" || j.kind == "review") {
+		if j.state == "running" && (j.kind == "build" || j.kind == "review") && p.waits(j) == "" {
 			out = append(out, map[string]any{"name": j.id, "provider": j.with.Engine, "model": j.with.Model, "effort": j.with.Effort, "task": j.title,
 				"run": j.run, "reviewing": j.kind == "review", "elapsedSec": int(now.Sub(j.started).Seconds())})
 		}
@@ -302,13 +330,17 @@ func (p *Page) Frame() any {
 	defer p.mu.Unlock()
 	jobs, runs := []any{}, []any{}
 	for _, j := range p.jobs {
-		jobs = append(jobs, j.draw())
+		row := j.draw()
+		if why := p.waits(j); why != "" {
+			row["waits"] = why
+		}
+		jobs = append(jobs, row)
 	}
 	for _, r := range p.runs {
 		row := map[string]any{"id": r.ID, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
-			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID],
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID], "inWay": len(p.inWay[r.ID]) > 0,
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "aside": p.aside(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk}
 		if l := r.Limit; l != nil {
@@ -350,7 +382,7 @@ func (p *Page) Frame() any {
 		"ready": p.ready(), "loaded": p.loaded, "trouble": p.trouble, "version": p.version,
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
-			"accept": n.Accept != nil, "decline": n.Decline != nil, "prepare": n.Prepare != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
+			"accept": n.Accept != nil, "decline": n.Decline != nil, "settle": n.Settle != nil && n.Accept != nil, "prepare": n.Prepare != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
 			"goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
 			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil,
 			"notes": n.SaveNotes != nil, "forget": n.ForgetGoal != nil, "design": n.Design != nil, "reviewplan": n.ReviewPlan != nil,
@@ -502,6 +534,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return p.deliver(q.ID, n.Accept)
 	case action == "decline" && n.Decline != nil:
 		return p.deliver(q.ID, n.Decline)
+	case action == "settle" && n.Settle != nil && n.Accept != nil:
+		return p.settle(q.ID, q.On)
 	}
 	if p.ctx.Err() != nil {
 		return refused(errors.New("Marshal is closing."))
@@ -670,8 +704,12 @@ func (p *Page) answer(q request) any {
 	if j.question == asked {
 		j.question = nil
 	}
+	begins := p.waits(j) != ""
 	p.mu.Unlock()
 	p.changed()
+	if begins {
+		p.Again()
+	}
 	return done()
 }
 
@@ -689,8 +727,13 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 	p.mu.Lock()
 	delete(p.busy, run)
 	delete(p.refused, run)
+	delete(p.inWay, run)
 	if err != nil {
 		p.refused[run] = strings.ReplaceAll(err.Error(), "\n", " ")
+		var stands *InTheWay
+		if errors.As(err, &stands) {
+			p.inWay[run] = stands.Files
+		}
 	}
 	p.mu.Unlock()
 	p.Again()
@@ -699,6 +742,32 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 		return refused(err)
 	}
 	return map[string]any{"status": "done", "delivery": delivery}
+}
+
+// settle takes what the user has in no commit out of the way of a run, then accepts it.
+func (p *Page) settle(run string, aside bool) any {
+	p.mu.Lock()
+	files := slices.Clone(p.inWay[run])
+	p.mu.Unlock()
+	if len(files) == 0 {
+		return refused(errors.New("Nothing of yours is in the way any more. Accept the work again."))
+	}
+	said := ""
+	answer := p.deliver(run, func(ctx context.Context, run string) (Delivery, error) {
+		var err error
+		if said, err = p.needs.Settle(ctx, run, files, aside); err != nil {
+			return Delivery{}, &InTheWay{Files: files, Text: err.Error()} // it can be tried again
+		}
+		delivery, err := p.needs.Accept(ctx, run)
+		if err != nil {
+			err = fmt.Errorf("%s %w", said, err)
+		}
+		return delivery, err
+	})
+	if row, _ := answer.(map[string]any); row["status"] == "done" {
+		row["text"] = said
+	}
+	return answer
 }
 
 func done() any             { return map[string]any{"status": "done"} }

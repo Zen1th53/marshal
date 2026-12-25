@@ -167,7 +167,7 @@ func TestMoreOfTheWorkOnThePage(t *testing.T) {
 	  const run = {started: "2026-01-02T09:00:00Z", ended: "2026-01-02T09:10:00Z", engine: "codex", model: "gpt", why: "", button: {}, conflict: []};
 	  globalThis.work = {ready: true, loaded: true, version: 1, can, functions: [], own: [], tasks: [{id: "t1", title: "Page", do: "Make it", done: ""}], command: "go test", check: null,
 	    goal: {orders: ["A shop"], requirements: "Go only", design: "", review: {engine: "claude", findings: [{wrong: "A task is missing.", place: "", serious: ""}]}}, usual: {plan: {engine: "claude"}, build: {engine: "codex"}},
-	    jobs: [{id: "j1", kind: "build", title: "Waiter", run: "w", state: "running", started: run.started, steps: [], text: ""}],
+	    jobs: [{id: "j1", kind: "build", title: "Waiter", run: "w", state: "running", started: run.started, steps: [], text: "", waits: "It waits for a free place."}],
 	    runs: [{...run, id: "w", title: "Waiter", state: "running", waits: "It waits for a free place."}, {...run, id: "a", title: "Clash", state: "finished", yours: true, conflict: ["a.go"], check: "failed", mode: "Always Ask", follow: "A review follows."},
 	      {...run, id: "b", title: "Nothing", state: "finished", empty: true}, {...run, id: "c", title: "Older", state: "stopped", next: "a"}]}; show({work});
 	  globalThis.rowOf = name => slot.querySelectorAll(".ct-row").find(n => n.querySelector(".ct-name")?.textContent === name)`)

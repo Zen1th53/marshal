@@ -658,7 +658,8 @@
       if (!waitsLoading) waitsLoading = import("/console-waits.js").then(function (x) { waitsModule = x; updateWaits(frame); }).catch(function () { waitsLoading = null; });
       return;
     }
-    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen}));
+    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.question ? pressPlace(b, "work", "answer", {id: wait.job, question: wait.question, choice: choice.id}) :
+      pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen}));
     waitsHost.update(waits, waitsPage);
   }
   function openWait(wait, button) {
@@ -944,7 +945,7 @@
     var button = $("console-open-runs"), work = f?.places?.work;
     if (!button) return;
     button.hidden = !work?.ready;
-    var busy = (work?.jobs || []).filter(j => j.state === "running").length;
+    var busy = (work?.jobs || []).filter(j => j.state === "running" && !j.waits).length;
     var text = busy ? "Runs · " + busy : "Runs";
     if (button.textContent !== text) button.textContent = text;
   }
@@ -1910,7 +1911,7 @@
     setText("console-why", why);
     show("console-why", !!why);
     if (starting) lead = "What should Marshal build?";
-    waitsPage = {lead: $("console-lead").hidden ? "" : lead, talking: !!f?.thread?.turns?.length};
+    waitsPage = {lead: $("console-lead").hidden ? "" : lead, talking: !!f?.thread?.turns?.length, card: !!f?.console?.attention};
     updateWaits(f);
     if (!changed("console", [lead, project, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);

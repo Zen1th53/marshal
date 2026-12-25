@@ -17,9 +17,20 @@ globalThis.consolePair = (() => {
     // The name over a reply. It stands there from the first moment on.
     function name() {
       const row = node("li", "ct-time ct-voice"), who = node("b", "ct-voice-name"), role = node("span", "ct-voice-role"), stop = node("button", "ct-copy ct-voice-stop", "Stop");
-      let of;
+      let of, pressed = false;
+      const end = () => press()?.(stop, {action: "stop", value: of.role});
       stop.type = "button";
-      stop.addEventListener("click", once(() => press()?.(stop, {action: "stop", value: of.role})));
+      // The words above it grow while it is pressed, and a click that ends beside the
+      // button would be none. So it stops when the mouse goes down.
+      stop.addEventListener("pointerdown", event => {
+        pressed = event.button === 0 && event.pointerType !== "touch" && !stop.disabled;
+        if (pressed) end();
+      });
+      stop.addEventListener("click", event => {
+        const done = pressed && event.detail;
+        pressed = false;
+        if (!done) once(end)(event);
+      });
       row.append(who, role, stop);
       return {row, text: () => who.textContent + " " + role.textContent, render(text, state, grows, data) {
         of = data;

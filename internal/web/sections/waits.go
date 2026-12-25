@@ -10,7 +10,8 @@ import (
 
 // waits puts into the frame everything that waits for the user in another place:
 // first what holds an engine up, then what only waits for a word. Every entry is
-// opened with one press, and a memory can be answered where it stands. The question of the open conversation has its own card.
+// opened with one press, and a memory and the question of a worker can be answered where
+// they stand. The question of the open conversation has its own card.
 func (p *Pages) waits(frame, console fields) {
 	out := []any{}
 	add := func(place, id, name, text string, blocks bool) {
@@ -21,6 +22,10 @@ func (p *Pages) waits(frame, console fields) {
 	}
 	for _, q := range p.work.Questions() {
 		add("tasks", q.Run, q.Title, q.Text, true)
+		if p.work.Answers() && len(q.Choices) > 0 {
+			one := out[len(out)-1].(fields)
+			one["job"], one["question"], one["choices"], one["plan"], one["reason"] = q.ID, q.Card, q.Choices, q.Plan, q.Reason
+		}
 	}
 	question, asks := p.plan.Question()
 	if asks {

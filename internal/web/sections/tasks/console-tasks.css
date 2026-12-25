@@ -63,7 +63,7 @@
 .cv .ct-result.ct-ok { color:var(--ok); }
 .cv .ct-result.ct-warn { color:var(--warn); }
 .cv .ct-why, .cv .ct-live, .cv .ct-who { grid-column:2 / -1; }
-.cv .ct-why { color:var(--muted); font-size:14px; }
+.cv .ct-why { color:var(--muted); font-size:14px; white-space:pre-line; }
 .cv .ct-row[data-state="you"] .ct-why { color:var(--warn); }
 .ct-panel[class] .ct-row[data-state="none"] .ct-result { color:var(--muted); }
 .cv .ct-live > span { display:block; font:13px/1.7 var(--mono); }

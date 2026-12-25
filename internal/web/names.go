@@ -15,6 +15,7 @@ type (
 	SettingPast       = sections.SettingPast
 	WorkNeeds         = sections.WorkNeeds
 	WorkWith          = sections.WorkWith
+	WorkInTheWay      = sections.WorkInTheWay
 	WorkFile          = sections.WorkFile
 	Function          = sections.Function
 	Preparable        = sections.Preparable
