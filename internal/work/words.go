@@ -38,8 +38,9 @@ type Needs struct {
 	// Known is what an engine should know before it starts, for example the kept
 	// memories that fit the task. It is put into the message as it is.
 	Known func(role Role, task string) string
-	// StartMode is the permission mode that the settings have for an engine, for work
-	// that is ordered with another engine than that of its conversation. It is empty when
+	// StartMode is the permission mode that the settings have for an engine, for a worker
+	// whose order names none, and for work that is ordered in a conversation with another
+	// engine than its own. It is empty when
 	// that is not known; then Opening.Mode is empty too.
 	StartMode func(engine string) Mode
 	// Titles are the names of an engine and one of its models for the screen; "" leaves
@@ -386,13 +387,17 @@ type PlanOrder struct {
 	Text   string
 	Files  []File
 	Engine EngineChoice
-	Terms  Terms // leave it empty
+	// Mode is the permission mode to work in, one of the engine that the order names; empty:
+	// that of the settings for the engine.
+	Mode  Mode
+	Terms Terms // leave it empty
 }
 
 // BuildOrder gives one task to one new worker.
 type BuildOrder struct {
 	Task   Task
 	Engine EngineChoice
+	Mode   Mode // as PlanOrder.Mode
 	// NotBefore lets it wait until then, for example until a limit is free again.
 	NotBefore time.Time
 	Then      Then
@@ -431,6 +436,8 @@ type ReworkOrder struct {
 	Talk bool // as in BuildOrder
 	// Engine may be another one than before. Left empty, it is the one of the run.
 	Engine EngineChoice
+	// Mode is as PlanOrder.Mode; but empty, with the engine of the run, it is the Mode of the run.
+	Mode Mode
 	// Account is the account of the engine to go on with, by its ID, for example when that of
 	// the run has met its limit. Nothing here changes it by itself: the user chooses it. Left
 	// empty, it is that of the run when the engine stays the same, else that of the settings;
@@ -445,6 +452,7 @@ type ReworkOrder struct {
 type ReviewOrder struct {
 	Run    string
 	Engine EngineChoice
+	Mode   Mode  // as PlanOrder.Mode
 	Merge  bool  // merge the work afterwards when nothing was found
 	Terms  Terms // leave it empty
 }
@@ -479,7 +487,7 @@ type Run struct {
 	Report  string    // what the worker wrote, as plain text; files are named relative to the project
 	Review  *Review   // the last review, or nil
 
-	Mode                Mode          // the permission mode the worker has, or had last; empty: not known, so show none and not that of a conversation
+	Mode                Mode          // the permission mode the worker has, or had last, and before its session is open the one it will begin in; empty: not known, so show none and not that of a conversation
 	Account             string        // the one that was chosen for it, as ReworkOrder.Account; empty: that of the settings
 	Effort              string        // as it was ordered
 	TokensIn, TokensOut int64         // 0 when not known

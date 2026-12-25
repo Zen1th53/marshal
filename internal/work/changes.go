@@ -167,10 +167,10 @@ type ReviewedChanges struct {
 }
 
 // ReviewChanges lets a fresh session look at the changes of one source, also at what
-// the Marshal itself has done. order says what was wanted; it may be empty. The result is the first of
-// ReviewsOfChanges.
-func (h *Head) ReviewChanges(ctx context.Context, s Source, order string, engine EngineChoice) <-chan Event {
-	j, err := h.newLook(ctx, s, order, engine, Terms{}, false)
+// the Marshal itself has done. order says what was wanted; it may be empty. mode is as
+// PlanOrder.Mode. The result is the first of ReviewsOfChanges.
+func (h *Head) ReviewChanges(ctx context.Context, s Source, order string, engine EngineChoice, mode Mode) <-chan Event {
+	j, err := h.newLook(ctx, s, order, engine, Terms{Mode: mode}, false)
 	if err != nil {
 		return refuse(err.Error())
 	}

@@ -26,13 +26,21 @@ type Conversation struct {
 }
 
 // Terms are what an order from a conversation is held to. They are filled in here; an
-// order of a window leaves them empty.
+// order of a window leaves them empty and names its Mode beside them.
 type Terms struct {
 	Exact bool // the engine, model and effort are settled: what is empty stays so
 	Mode  Mode // the permission mode to begin in; empty: that of the settings
 
 	who string // who does it, for the screen
 	ask bool   // the user is asked before it starts
+}
+
+// in is these terms with the mode that an order names, when it names one.
+func (t Terms) in(m Mode) Terms {
+	if m.ID != "" {
+		t.Mode = m
+	}
+	return t
 }
 
 type conversationKey struct{}

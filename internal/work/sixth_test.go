@@ -125,7 +125,7 @@ func TestReviewIsReadable(t *testing.T) {
 			{Kind: Finished, Facts: Facts{Engine: "Script Engine", Model: "Model One"}}}
 	})
 	var events []Event
-	for e := range b.ReviewChanges(ctx, Source{Kind: "folder", Title: "Mine"}, "", EngineChoice{Engine: "script"}) {
+	for e := range b.ReviewChanges(ctx, Source{Kind: "folder", Title: "Mine"}, "", EngineChoice{Engine: "script"}, Mode{}) {
 		events = append(events, e)
 	}
 	last := events[len(events)-1]

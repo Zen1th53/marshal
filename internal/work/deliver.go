@@ -93,8 +93,11 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 	}
 	h.folders.Lock()
 	defer h.folders.Unlock()
+	if err := h.unsignEnded(ctx, k); err != nil {
+		return Delivery{}, "", fmt.Errorf("Nothing was merged. %w", err)
+	}
 	merge := func() (string, error) {
-		return deliver.Merge(ctx, git.Run, k.Top, k.Branch, k.Into, k.Task.Title)
+		return deliver.Merge(ctx, git.Run, k.Top, k.Branch, k.Into, titleFor(k))
 	}
 	into, err := merge()
 	var way *deliver.InTheWay
@@ -193,6 +196,7 @@ func (h *Head) acceptEarlier(ctx context.Context, k kept, into string) {
 		if old, err = h.load(k.From); err != nil || old.State == RunAccepted || old.State == Running || old.Branch == "" {
 			return
 		}
+		_ = h.unsignEnded(ctx, old) // an earlier version left it as it was, and then it is not the one that was merged
 		if at, err := deliver.Tip(ctx, git.Run, old.Top, old.Branch); err != nil || !deliver.Has(ctx, git.Run, old.Top, at, tip) {
 			return
 		}
