@@ -2,7 +2,6 @@ package web_test
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"sync"
 	"testing"
@@ -227,21 +226,37 @@ func TestWhatIsToldToGetReady(t *testing.T) {
 	p.waitFor("a new one", func() bool { mu.Lock(); defer mu.Unlock(); return told[len(told)-1].Conversation == "" })
 }
 
-// Models that are told while more are still being read are not the last word.
+// Models that are told while more is still being read are not the last word: the page asks
+// on, and does not say that they have no thinking levels.
 func TestMoreModelsCome(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	asked := 0
+	needs.Conversation.Start = func() (engine, model, effort string) { return "claude", "opus", "high" }
+	var told []web.Message
+	more := make(chan bool)
+	needs.Conversation.GetReady = func(m web.Message) { told = append(told, m) }
 	needs.Engines = func(context.Context) ([]web.Engine, error) {
-		asked++
-		switch asked {
-		case 1:
-			return []web.Engine{{ID: "claude", Models: []web.Model{{ID: "opus"}}, Coming: "Reading its models."}}, nil
-		case 2:
-			return []web.Engine{{ID: "claude", Models: []web.Model{{ID: "opus"}, {ID: "haiku"}}}}, nil
+		select {
+		case <-more:
+			levels := []web.Effort{{ID: "low"}, {ID: "high"}}
+			return []web.Engine{{ID: "claude", Models: []web.Model{{ID: "opus", Efforts: levels}, {ID: "haiku", Effort: "low", Efforts: levels}}}}, nil
+		default:
+			return []web.Engine{{ID: "claude", Models: []web.Model{{ID: "opus"}, {ID: "haiku"}}, Coming: "Reading its models."}}, nil
 		}
-		return nil, errors.New("asked once more")
 	}
-	_, p := openWith(t, needs)
+	w, p := openWith(t, needs)
 	p.shows("conversation.facts.model.options.1.id", "haiku")
+	p.says(p.press(fields{"action": "model", "value": "haiku"}), "done")
+	p.shows("conversation.facts.model.current", "haiku")
+	facts := p.json("GET", "/api/board", nil)
+	if options := at(facts, "conversation.facts.level.options"); options != nil {
+		t.Errorf("it knows the levels already: %v", options)
+	}
+	close(more)
+	p.shows("conversation.facts.level.options.1.id", "high")
+	p.shows("conversation.facts.level.current", "high") // chosen before it was known
+	w.Close()
+	if len(told) == 0 || told[len(told)-1].Model != "haiku" || told[len(told)-1].Effort != "high" {
+		t.Errorf("told %+v", told)
+	}
 }

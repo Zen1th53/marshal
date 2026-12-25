@@ -510,7 +510,8 @@ type Engine struct {
 	Model  string  // the model it uses when none is chosen, when known
 	Models []Model // nil while they are not known
 	// Coming says in one sentence what is done before the engine can tell its models,
-	// such as that its connection is being installed. Empty when nothing is.
+	// such as that its connection is being installed. Empty when nothing is. With Models it
+	// says that they are not all there yet, or that one without Efforts may have some.
 	Coming string
 	// Modes are its own permission modes, in its order and in its own words. Nil
 	// while they are not known: then none is shown.

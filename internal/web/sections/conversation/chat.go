@@ -508,10 +508,16 @@ func (c *Chat) settled(t *talk) (engine, model, effort string) {
 
 func settle(e Engine, model, effort string) (string, string, string) {
 	m := modelOf(e, model)
-	if e.Models == nil && effort != "" {
-		return e.ID, m.ID, effort // what the model offers is not known yet
+	if effort != "" && !e.levels(m) {
+		return e.ID, m.ID, effort
 	}
 	return e.ID, m.ID, effortOf(m, effort)
+}
+
+// levels reports whether it is known which efforts m has. An engine can tell the names of
+// its models before that.
+func (e Engine) levels(m Model) bool {
+	return len(m.Efforts) > 0 || e.Models != nil && e.Coming == ""
 }
 
 // The engine, the model and the effort a message of t goes out with. Until the

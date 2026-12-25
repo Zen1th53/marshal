@@ -272,9 +272,9 @@ func (c *Chat) coming(e Engine) string {
 	return "Marshal is asking the engine for them. The first time this can take a minute."
 }
 
-// levelsOf are the thinking levels of a model; nil while the models are not known.
+// levelsOf are the thinking levels of a model; nil while they are not known.
 func levelsOf(e Engine, m Model) []fields {
-	if e.Models == nil && m.Efforts == nil {
+	if !e.levels(m) {
 		return nil
 	}
 	return effortOptions(m)
