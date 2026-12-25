@@ -188,6 +188,14 @@ func (w *window) openRun(id string, back func()) {
 		if ended && !merged && r.Empty && (r.met() || r.waitsCut()) { // it does not wait any more then
 			aside()
 		}
+		if r.Branch == "" && r.waitsCut() {
+			rows = append(rows, words("The worker had not begun yet.", screen.Quiet, 0, width)...)
+			if n.Build != nil {
+				rows = append(rows, with.rows(w)...)
+				rows = append(rows, push("Build it now", func() { w.build(r.Task, with) }))
+			}
+			aside()
+		}
 		if ended && !merged && !r.Empty && !r.takenUp && r.State != RunAccepted && n.Accept != nil {
 			into := "your branch"
 			if r.Into != "" {

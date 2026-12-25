@@ -272,3 +272,49 @@ func TestLimitOfWorkIsNoProblem(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+// With CutOffs the window opens no conversation to find them, and older ones are named too.
+// Work that had not begun can be built or put aside.
+func TestToldWhatWasCutOff(t *testing.T) {
+	_, needs := joined()
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
+		t.Error("a conversation was opened")
+		return nil, nil
+	}
+	needs.SendAgain = func(context.Context, string, string) error { return nil }
+	needs.Leave = needs.SendAgain
+	needs.CutOffs = func(context.Context) ([]CutReply, error) {
+		return []CutReply{{Conversation: "a", Title: "The harbour"}, {Conversation: "b", Title: "The bridge", Lead: true, Second: true}}, nil
+	}
+	var runs kept[[]Run]
+	run := Run{ID: "r", Task: Task{ID: "1", Title: "Paint the door"}, State: RunStopped, CutOff: true}
+	runs.set([]Run{run})
+	needs.Work.Runs = func() ([]Run, error) { return runs.get(), nil }
+	var built kept[Task]
+	needs.Work.Build = func(_ context.Context, task Task, _ Choice) <-chan Event {
+		built.set(task)
+		done := make(chan Event)
+		close(done)
+		return done
+	}
+	needs.Work.Decline = func(context.Context, string) (Delivery, error) {
+		declined := run
+		declined.State = RunDeclined
+		runs.set([]Run{declined})
+		return Delivery{}, nil
+	}
+	s := sit(t, needs)
+	s.sees("The reply in “The harbour”")
+	s.sees("Both replies in “The bridge”")
+	s.tap("[ Show the work “Paint the door” ]")
+	s.sees("The worker had not begun yet.")
+	s.tap("[ Put it aside ]", "[ Close ]")
+	s.loses("Paint the door")
+	runs.set([]Run{run})
+	s.menu("Functions")
+	s.tap("  All workers", "  Paint the door", "[ Build it now ]")
+	s.sees("Build: Paint the door")
+	if got := built.get(); got != run.Task {
+		t.Fatal(got)
+	}
+}

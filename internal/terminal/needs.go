@@ -93,6 +93,9 @@ type Needs struct {
 	// leaves it as it is, so that nobody is asked about it any more. Both or neither.
 	SendAgain func(ctx context.Context, conversation, turn string) error
 	Leave     func(ctx context.Context, conversation, turn string) error
+	// CutOffs tells which conversations wait for one of the two, so that the first screen
+	// can name them. When it is nil, the window looks for them in the newest ones itself.
+	CutOffs func(ctx context.Context) ([]CutReply, error)
 	// CopyConversation makes a new conversation with everything that was said in
 	// another one or, to go back, with what was said before the given turn. The first
 	// one and the files of the project stay as they are. It may be nil.

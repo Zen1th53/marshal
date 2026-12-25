@@ -13,7 +13,7 @@ import (
 // about it, in whichever window, or wants to see it later.
 
 const (
-	cutsLooked = 3 // in how many of the last conversations a reply can have been cut off
+	cutsLooked = 3 // in how many of the last conversations it looks itself, without CutOffs
 	cutsNamed  = 4 // how many things the card names; the others are counted
 )
 
@@ -23,6 +23,15 @@ type cut struct {
 	work     bool // it is a run, else a conversation
 	lead     bool // whose reply was cut off
 	second   bool
+}
+
+// CutReply is a conversation whose last message waits for the user's word, because Marshal
+// ended before the reply did.
+type CutReply struct {
+	Conversation string
+	Title        string
+	// Whose reply was cut off, where two models were asked. Neither or only Lead with one.
+	Lead, Second bool
 }
 
 func (c cut) line() string {
@@ -71,6 +80,20 @@ func (w *window) askCuts() {
 	w.cutsAsked++
 	ask := w.cutsAsked
 	w.later(func() func() {
+		if w.needs.CutOffs != nil {
+			all, err := w.needs.CutOffs(w.ctx)
+			return func() {
+				if err != nil || ask != w.cutsAsked {
+					return
+				}
+				w.putCuts(func() {
+					w.cutReplies = nil
+					for _, c := range all {
+						w.cutReplies = append(w.cutReplies, cut{id: c.Conversation, name: c.Title, lead: c.Lead, second: c.Second})
+					}
+				})
+			}
+		}
 		all, err := w.needs.Conversations(w.ctx, "")
 		all = slices.DeleteFunc(slices.Clone(all), func(c Conversation) bool { return c.ReadOnly || c.ID == "" })
 		slices.SortStableFunc(all, func(a, b Conversation) int { return b.At.Compare(a.At) }) // a pinned one can stand first
