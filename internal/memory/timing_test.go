@@ -157,6 +157,7 @@ func TestWhatAnEngineIsToldIsReadyAtOnce(t *testing.T) {
 		"the notes":              func() (string, error) { return h.ForNewSession(3000) },
 		"the notes for a second": func() (string, error) { return h.ForSecond(3000) },
 		"the last conversations": func() (string, error) { return h.LastConversations("c1", "codex", 4000) },
+		"what is new":            func() (string, error) { text, _, err := h.Since(Told{}, "c1", 3000); return text, err },
 		"what fits a task":       func() (string, error) { f, err := h.Recall("the prices in cents", 3000); return f.Text, err },
 	} {
 		began := time.Now()

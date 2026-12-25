@@ -42,7 +42,7 @@ func (b *Book) Delete(id, why string, seen time.Time) error {
 // forget writes down that a memory goes and removes it. Gone leaves out one that
 // is still there, so it does not matter when only the first half happens.
 func (b *Book) forget(m Memory, why string) error {
-	g := past.Gone{ID: m.ID, Title: m.Title, Kind: m.Kind, By: m.By, Kept: m.Kept, Why: why, At: after(m.Changed)}
+	g := past.Gone{ID: m.ID, Title: m.Title, Kind: m.Kind, By: m.By, Conversation: m.Conversation, Kept: m.Kept, Why: why, At: after(m.Changed)}
 	data, err := json.Marshal(g)
 	if err == nil {
 		err = b.Store.Put(Record{Kind: goneKind, Key: m.ID, Bytes: data, Time: g.At})
