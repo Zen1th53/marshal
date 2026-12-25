@@ -23,18 +23,9 @@ type Engine struct {
 	Propose func(title, body, kind, replaces string) (string, error)
 }
 
-// Answer answers one MCP message; nil when it needs no answer.
-func (e Engine) Answer(ctx context.Context, message []byte) []byte {
-	return e.server().Answer(ctx, message)
-}
-
 // Serve answers MCP messages, one per line, until in ends or ctx is cancelled.
 func (e Engine) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
-	return e.server().Serve(ctx, in, out)
-}
-
-func (e Engine) server() tools.Server {
-	return tools.Server{Kinds: kindOrder, Remember: e.Propose, Recall: e.recall}
+	return tools.Server{Kinds: kindOrder, Remember: e.Propose, Recall: e.recall}.Serve(ctx, in, out)
 }
 
 // ToolTitle says what a call of one of the two tools does; "" for another tool.
@@ -45,7 +36,7 @@ const (
 	allGiven    = "All notes that are kept so far stand here, so there are no others to look up.\n"
 )
 
-// Introduce returns when to use the two tools, and after it the block of Block, at
+// Introduce returns when to use the two tools, and after it the kept memories, at
 // most limit characters together. Without room for both the notes go alone. When
 // kept is known to be all, it also says when there is nothing to look up.
 func Introduce(kept []Memory, all bool, limit int) string {
@@ -55,7 +46,7 @@ func Introduce(kept []Memory, all bool, limit int) string {
 	case !all:
 	case len(kept) == 0 && text != "":
 		more = "\n\n" + nothingKept
-	case text == tools.Guide+"\n\n"+Block(kept, math.MaxInt):
+	case text == tools.Guide+"\n\n"+block(kept, math.MaxInt, blockMore):
 		more = allGiven
 	}
 	if utf8.RuneCountInString(text+more) > limit {
@@ -94,12 +85,12 @@ func (e Engine) recall(question string) (string, error) {
 		return "", err
 	}
 	if strings.TrimSpace(question) == "" { // some engines ask so; an error would only cost them another round
-		if notes := Block(kept, toolLimit); notes != "" {
+		if notes := block(kept, toolLimit, blockMore); notes != "" {
 			return notes, nil
 		}
 		return nothingKept, nil
 	}
-	found := Fit(kept, question, toolLimit)
+	found := fill(fitting(kept, question), toolLimit)
 	switch {
 	case len(found.Memories) == 0:
 		return "Nothing that is kept fits this question.", nil

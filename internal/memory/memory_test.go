@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -66,6 +67,17 @@ func must[T any](t *testing.T) func(T, error) T {
 	}
 }
 
+// asked is the answer of the memory tools to one message of the engine of c1.
+func asked(t *testing.T, h *Head, method, params string) string {
+	t.Helper()
+	var out bytes.Buffer
+	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method, params)
+	if err := h.ServeTools(context.Background(), "c1", strings.NewReader(message), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
 func TestFromCandidateToMemory(t *testing.T) {
 	h := connected()
 	const fitting = "How do we deploy the site to production?"
@@ -81,7 +93,7 @@ func TestFromCandidateToMemory(t *testing.T) {
 	if again.ID != m.ID {
 		t.Fatal("the same text waits twice")
 	}
-	if recalled(fitting) != 0 || len(must[[]Memory](t)(h.Search(""))) != 0 || must[string](t)(h.ForNewConversation(1000)) != "" {
+	if recalled(fitting) != 0 || len(must[[]Memory](t)(h.Search(""))) != 0 || strings.Contains(must[string](t)(h.ForNewSession(1000)), note.Title) {
 		t.Fatal("a candidate is used before the user kept it")
 	}
 	waiting := must[[]Candidate](t)(h.Waiting())
@@ -89,7 +101,7 @@ func TestFromCandidateToMemory(t *testing.T) {
 		t.Fatalf("waiting: %+v", waiting)
 	}
 
-	if err := h.Choose(m.ID, waiting[0].Choices[0].ID); err != nil {
+	if err := h.ChooseSeen(m.ID, waiting[0].Choices[0].ID, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(must[[]Candidate](t)(h.Waiting())) != 0 || len(must[[]Memory](t)(h.Search(""))) != 1 || recalled(fitting) != 1 {
@@ -98,17 +110,17 @@ func TestFromCandidateToMemory(t *testing.T) {
 	if recalled(unrelated) != 0 || recalled("Let me go through the login code") != 0 {
 		t.Fatal("recalled for an unrelated question")
 	}
-	if h.Drop(m.ID) == nil {
+	if h.ChooseSeen(m.ID, drop, time.Time{}) == nil {
 		t.Fatal("a late Drop removed a kept memory")
 	}
 
-	if err := h.Edit(m.ID, Text{"Backups", "The database is copied every night.", Fact}); err != nil {
+	if err := h.EditSeen(m.ID, Text{"Backups", "The database is copied every night.", Fact}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if recalled(fitting) != 0 || recalled("Where are the databases copied?") != 1 || len(must[[]Memory](t)(h.Search("NIGHT data"))) != 1 {
 		t.Fatal("the edited text is not the one that is found")
 	}
-	if err := h.Delete(m.ID); err != nil {
+	if err := h.Forget(m.ID, "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(must[[]Memory](t)(h.Search(""))) != 0 {
@@ -116,7 +128,7 @@ func TestFromCandidateToMemory(t *testing.T) {
 	}
 
 	other := must[Memory](t)(h.Propose(note, User, ""))
-	if err := h.Choose(other.ID, "drop"); err != nil || len(must[[]Candidate](t)(h.Waiting())) != 0 {
+	if err := h.ChooseSeen(other.ID, "drop", time.Time{}); err != nil || len(must[[]Candidate](t)(h.Waiting())) != 0 {
 		t.Fatal("still waiting after Drop", err)
 	}
 }
@@ -126,13 +138,13 @@ func TestLimit(t *testing.T) {
 	for i := range 20 {
 		kind := []Kind{Fact, Warning}[i%2]
 		m := must[Memory](t)(h.Propose(Text{fmt.Sprintf("Café %d", i), strings.Repeat("café olé ", i+1), kind}, User, ""))
-		if err := h.Keep(m.ID); err != nil {
+		if err := h.ChooseSeen(m.ID, keep, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, limit := range []int{0, 100, 170, 400, 100000} {
 		f := must[Found](t)(h.Recall("café", limit))
-		block := must[string](t)(h.ForNewConversation(limit))
+		block := must[string](t)(h.ForNewSession(limit))
 		if utf8.RuneCountInString(f.Text) > limit || utf8.RuneCountInString(block) > limit {
 			t.Fatalf("limit %d is passed", limit)
 		}
@@ -147,10 +159,7 @@ func TestLimit(t *testing.T) {
 
 func TestTools(t *testing.T) {
 	h := connected()
-	ask := func(method, params string) string {
-		return fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":%q,"params":%s}`, method, params)
-	}
-	call := func(message string) (text string, failed bool) {
+	call := func(params string) (text string, failed bool) {
 		t.Helper()
 		var reply struct {
 			Result struct {
@@ -158,7 +167,7 @@ func TestTools(t *testing.T) {
 				IsError bool
 			}
 		}
-		if err := json.Unmarshal(h.AnswerTools(context.Background(), "c1", []byte(message)), &reply); err != nil || len(reply.Result.Content) != 1 {
+		if err := json.Unmarshal([]byte(asked(t, h, "tools/call", params)), &reply); err != nil || len(reply.Result.Content) != 1 {
 			t.Fatal("no result", err)
 		}
 		return reply.Result.Content[0].Text, reply.Result.IsError
@@ -167,15 +176,15 @@ func TestTools(t *testing.T) {
 	var listed struct {
 		Result struct{ Tools []struct{ Name string } }
 	}
-	if err := json.Unmarshal(h.AnswerTools(context.Background(), "c1", []byte(ask("tools/list", "{}"))), &listed); err != nil {
+	if err := json.Unmarshal([]byte(asked(t, h, "tools/list", "{}")), &listed); err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(listed.Result.Tools) != "[{memory_recall} {memory_remember}]" {
 		t.Fatal(listed.Result.Tools)
 	}
 
-	remember := ask("tools/call", `{"name":"memory_remember","arguments":{"title":"Port","body":"The server listens on port 8080.","kind":"fact","by":"user","kept":true}}`)
-	recall := ask("tools/call", `{"name":"memory_recall","arguments":{"question":"Which port does the server use?"}}`)
+	remember := `{"name":"memory_remember","arguments":{"title":"Port","body":"The server listens on port 8080.","kind":"fact","by":"user","kept":true}}`
+	recall := `{"name":"memory_recall","arguments":{"question":"Which port does the server use?"}}`
 	if text, failed := call(remember); failed || !strings.Contains(text, "waits for the user") {
 		t.Fatal(text)
 	}
@@ -183,21 +192,24 @@ func TestTools(t *testing.T) {
 		t.Fatal("an agent's proposal is recalled without the user")
 	}
 	waiting := must[[]Candidate](t)(h.Waiting())
-	if len(waiting) != 1 || waiting[0].By != Agent || waiting[0].Kept {
+	if len(waiting) != 1 || waiting[0].By != Agent {
 		t.Fatalf("waiting: %+v", waiting)
 	}
-	if err := h.Keep(waiting[0].ID); err != nil {
+	if err := h.ChooseSeen(waiting[0].ID, keep, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if text, _ := call(recall); !strings.Contains(text, "8080") {
 		t.Fatal(text)
 	}
-	if text, failed := call(ask("tools/call", `{"name":"memory_remember","arguments":{"title":"x","body":"y","kind":"order"}}`)); !failed {
+	if text, failed := call(`{"name":"memory_remember","arguments":{"title":"x","body":"y","kind":"order"}}`); !failed {
 		t.Fatal(text)
 	}
 
-	// The same over stdio, with the notification that needs no answer.
-	in := strings.Join([]string{ask("initialize", `{"protocolVersion":"2025-06-18"}`), `{"jsonrpc":"2.0","method":"notifications/initialized"}`, ask("server/discover", "{}"), recall}, "\n")
+	// Several messages, with the notification that needs no answer.
+	ask := func(method, params string) string {
+		return fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":%q,"params":%s}`, method, params)
+	}
+	in := strings.Join([]string{ask("initialize", `{"protocolVersion":"2025-06-18"}`), `{"jsonrpc":"2.0","method":"notifications/initialized"}`, ask("server/discover", "{}"), ask("tools/call", recall)}, "\n")
 	var out bytes.Buffer
 	if err := h.ServeTools(context.Background(), "c1", strings.NewReader(in), &out); err != nil {
 		t.Fatal(err)
@@ -241,7 +253,8 @@ func TestToolsHaveTitles(t *testing.T) {
 
 	h := connected()
 	answer := func(method, params string) string {
-		return string(h.AnswerTools(context.Background(), "c1", fmt.Appendf(nil, `{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method, params)))
+		t.Helper()
+		return asked(t, h, method, params)
 	}
 	for _, c := range []struct{ arguments, failed string }{
 		{`{"title":"Port","body":"It is 8080.","kind":"fact"}`, `"isError":false`},
@@ -278,7 +291,7 @@ func TestNewSessionKnowsTheTools(t *testing.T) {
 	if text := told(3000); !strings.Contains(text, "memory_remember") || strings.Contains(text, "Mondays") {
 		t.Fatal("with nothing kept:", text)
 	}
-	if err := h.Keep(m.ID); err != nil {
+	if err := h.ChooseSeen(m.ID, keep, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if text := told(3000); !strings.Contains(text, "memory_remember") || !strings.Contains(text, "Mondays") {

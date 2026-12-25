@@ -69,13 +69,12 @@ type Text struct {
 	Kind        Kind
 }
 
-// Memory is a kept memory, or a candidate while Kept is false.
+// Memory is a kept memory, or that of a Candidate.
 type Memory struct {
 	ID string // for the functions of this branch, not for the screen
 	Text
 	By           Proposer
 	Conversation string // where it was proposed; may be empty
-	Kept         bool
 	Made         time.Time
 	Changed      time.Time // the last time it was kept or edited; another one each time
 }

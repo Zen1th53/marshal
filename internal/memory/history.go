@@ -1,23 +1,11 @@
 package memory
 
-import (
-	"time"
+import "time"
 
-	"github.com/Zen1th53/marshal/internal/memory/remember"
-)
-
-// What says what happened to a memory.
+// What says what happened to a memory: "proposed", "kept", "changed" by the user,
+// "replaced" by a proposal that the user kept, "brought back" to an earlier text,
+// "taken over" from an older Marshal, or "from a file".
 type What string
-
-const (
-	Proposed    What = remember.Proposed
-	Kept        What = remember.Kept
-	Changed     What = remember.Changed     // the user edited it
-	Replaced    What = remember.Replaced    // the user kept a proposal in its place
-	BroughtBack What = remember.BroughtBack // the user took an earlier text again
-	TakenOver   What = remember.TakenOver   // it comes from an older Marshal
-	FromFile    What = remember.FromFile    // it comes from a file; see TakeFromFile
-)
 
 // Step is one thing that happened to a memory.
 type Step struct {

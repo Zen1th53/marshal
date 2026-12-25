@@ -45,12 +45,6 @@ func (h *Head) ServeTools(ctx context.Context, conversation string, in io.Reader
 	return h.engine(conversation).Serve(ctx, in, out)
 }
 
-// AnswerTools is the same server inside this process: one MCP message in, its
-// answer out, nil when the message needs none.
-func (h *Head) AnswerTools(ctx context.Context, conversation string, message []byte) []byte {
-	return h.engine(conversation).Answer(ctx, message)
-}
-
 func (h *Head) engine(conversation string) recall.Engine {
 	return recall.Engine{
 		Kept: func() ([]recall.Memory, error) {

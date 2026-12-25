@@ -16,7 +16,8 @@ func TestEnginesAreNotToldOfButtons(t *testing.T) {
 	h := connected()
 	kept(t, h, "Port", "It is 8080.")
 	answer := func(method, params string) string {
-		return string(h.AnswerTools(context.Background(), "c1", fmt.Appendf(nil, `{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method, params)))
+		t.Helper()
+		return asked(t, h, method, params)
 	}
 	propose := func(title, replaces string) string {
 		return answer("tools/call", fmt.Sprintf(`{"name":"memory_remember","arguments":{"title":%q,"body":"On Mondays.","kind":"fact","replaces":%q}}`, title, replaces))
@@ -57,7 +58,7 @@ func TestALateAnswerToAProposalThatReplacedOne(t *testing.T) {
 	}
 
 	c2 := must[Memory](t)(h.Propose(Text{"Ships", "On Mondays.", Fact}, Agent, "c1"))
-	if h.Drop(c2.ID) != nil || h.Drop(c2.ID) != nil {
+	if h.ChooseSeen(c2.ID, drop, time.Time{}) != nil || h.ChooseSeen(c2.ID, drop, time.Time{}) != nil {
 		t.Error("dropping twice is an error")
 	}
 }
@@ -73,7 +74,7 @@ func TestAWindowHearsWhatChangedElsewhere(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	changed := h.waitingChanged(ctx, time.Millisecond)
+	changed := h.signals(ctx, time.Millisecond, h.waitingNow)
 	hears := func(what string) {
 		t.Helper()
 		select {
@@ -84,7 +85,7 @@ func TestAWindowHearsWhatChangedElsewhere(t *testing.T) {
 	}
 	m := must[Memory](t)(elsewhere.Propose(Text{"Ships", "On Mondays.", Fact}, Agent, "c1"))
 	hears("a proposal")
-	if err := elsewhere.Choose(m.ID, "keep"); err != nil {
+	if err := elsewhere.ChooseSeen(m.ID, "keep", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	hears("the answer")
@@ -111,7 +112,7 @@ func TestAWindowHearsOfEveryChange(t *testing.T) {
 	elsewhere.Connect(h.needs)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	changed := h.anyChanged(ctx, time.Millisecond)
+	changed := h.signals(ctx, time.Millisecond, h.allNow)
 
 	var m Memory
 	for _, step := range []struct {
@@ -122,11 +123,11 @@ func TestAWindowHearsOfEveryChange(t *testing.T) {
 			if m, err = elsewhere.Propose(Text{"Ships", "On Mondays.", Fact}, User, ""); err != nil {
 				return err
 			}
-			return elsewhere.Choose(m.ID, "keep")
+			return elsewhere.ChooseSeen(m.ID, "keep", time.Time{})
 		}},
-		{"another text", func() error { return elsewhere.Edit(m.ID, Text{"Ships", "On Fridays.", Fact}) }},
+		{"another text", func() error { return elsewhere.EditSeen(m.ID, Text{"Ships", "On Fridays.", Fact}, time.Time{}) }},
 		{"what engines tell each other", func() error { return elsewhere.Tell("", "played", false) }},
-		{"a forgotten one", func() error { return elsewhere.Delete(m.ID) }},
+		{"a forgotten one", func() error { return elsewhere.Forget(m.ID, "", time.Time{}) }},
 	} {
 		before := h.allNow()
 		if err := step.do(); err != nil {
