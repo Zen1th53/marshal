@@ -69,7 +69,7 @@ function changes(diff, place) {
 }
 
 function part(title, ...inside) {
-  const box = make("div", "ct-part ct-wide");
+  const box = make("div", "ct-part");
   box.append(make("h3", "", title), ...inside);
   return box;
 }

@@ -117,7 +117,7 @@
 #console-shell #console-nav[data-mode="sheet"] .cn-act { grid-column:auto; }
 #console-shell #console-nav[data-mode="sheet"][data-acts="1"] .cn-act,
 #console-shell #console-nav[data-mode="sheet"] .cn-end > .cn-item:last-child:nth-child(odd),
-#console-nav #console-menu:not(:has(> #console-edit-status:not([hidden]),> #console-inbox:not([hidden]))) > button:not([role="switch"]) { grid-column:1 / -1; }
+#console-nav #console-menu:not(:has(> #console-inbox:not([hidden]))) > button:not([role="switch"]) { grid-column:1 / -1; }
 #console-shell #console-nav #console-menu button:not([hidden]) {
   display:flex; align-items:center; gap:11px; width:100%; min-height:44px; padding:0 10px; border-radius:var(--radius);
 }

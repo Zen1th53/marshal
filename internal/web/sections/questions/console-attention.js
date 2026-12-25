@@ -556,7 +556,7 @@ function digest(text) {
 
 // mountNotify puts the switch above the menu's last entry. The browser is
 // asked only when the owner turns it on, and never again after a refusal.
-export function mountNotify(menu) {
+function mountNotify(menu) {
   if (!menu || !permission() || control?.parentNode === menu) return;
   const doc = menu.ownerDocument;
   control = doc.createElement("button");

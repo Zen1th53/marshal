@@ -154,20 +154,6 @@
 @media (pointer: coarse), (max-width: 640px) { .console-thread .ct-open { min-height: 44px; } }
 .console-thread .ct-signin { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .console-thread .ct-signin [hidden] { display: none; }
-.console-thread .ct-after {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--ct-muted);
-  font: 12px/1.5 var(--ct-mono);
-}
-.console-thread .ct-after::before,
-.console-thread .ct-after::after {
-  content: "";
-  flex: 1 0 12px;
-  height: 1px;
-  background: var(--ct-line);
-}
 .console-thread .ct-list > li + .ct-tool { margin-top: 10px; }
 .console-thread .ct-list > .ct-tool + .ct-tool { margin-top: 0; }
 .console-thread .ct-tool { padding-left: 76px; }
@@ -317,7 +303,7 @@
   position: fixed;
   z-index: 4;
   top: 10px;
-  right: calc(var(--tools-at, 0px) + 14px);
+  right: 14px;
   display: flex;
   align-items: center;
   justify-content: flex-end;

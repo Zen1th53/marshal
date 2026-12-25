@@ -1,10 +1,5 @@
 @import url("console-places.css");
 /* Memory: cards in groups, and one of them in the drawer. */
-#console-shell .me-room { display:grid; gap:6px; width:170px; color:var(--muted); font:12px/1.5 var(--mono); text-align:right; }
-#console-shell .me-room i { position:relative; display:block; height:4px; overflow:hidden; border-radius:var(--radius-round); background:var(--chosen); }
-#console-shell .me-room i::before { content:""; position:absolute; inset:0; border-radius:inherit; background:var(--accent); transform:scaleX(var(--full,0)); transform-origin:left; }
-#console-shell .me-room[data-tone="warn"] i::before { background:var(--warn); }
-#console-shell .me-room[data-tone="bad"] i::before { background:var(--bad); }
 #console-shell .me-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:36px; }
 #console-shell .me-card { position:relative; display:flex; flex-direction:column; border-bottom:1px solid var(--line); }
 #console-shell .me-card::before { content:""; position:absolute; left:-12px; top:0; bottom:0; width:2px; border-radius:2px; background:var(--accent); opacity:0; }
@@ -22,7 +17,6 @@
 #console-shell .me-acts:empty { display:none; }
 #console-shell .me-card[data-state="past"] .me-open b { color:var(--muted); }
 #console-shell .me-none { display:grid; justify-items:start; gap:12px; padding:60px 0; color:var(--muted); }
-#console-shell .pl-root button.me-more { margin-top:24px; }
 @media (hover:hover) { #console-shell .me-card:hover .me-open::after { opacity:1; } }
 
 #console-shell .pl-root .pl-inside h2 { color:var(--text); font:600 19px/1.35 var(--sans); letter-spacing:-.02em; text-transform:none; }
@@ -30,7 +24,7 @@
 #console-shell .me-state { display:flex; align-items:center; gap:8px; margin-bottom:10px !important; color:var(--muted); font-size:13px; }
 #console-shell .me-state::before { content:""; width:8px; height:8px; border-radius:var(--radius-round); background:var(--muted); }
 #console-shell .me-is-confirmed::before { background:var(--ok); }
-#console-shell :is(.me-is-waits,.me-is-proposed)::before { background:var(--warn); }
+#console-shell .me-is-waits::before { background:var(--warn); }
 #console-shell .pl-inside .me-words { margin-top:10px; white-space:pre-wrap; }
 #console-shell .pl-inside .me-hint { margin-top:10px; color:var(--muted); font-size:13px; }
 #console-shell .me-hint:empty { display:none; }
@@ -47,19 +41,13 @@
 #console-shell .me-way b { font:500 14px/1.5 var(--sans); }
 #console-shell .me-way span:not([class]) { color:var(--muted); font-size:13px; }
 #console-shell .me-more-facts summary { min-height:36px; line-height:36px; color:var(--muted); font-size:13px; cursor:pointer; }
-#console-shell .me-facts { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 14px; font-size:13px; }
-#console-shell .me-facts dt { color:var(--muted); }
-#console-shell .me-facts dd { font:12.5px/1.6 var(--mono); }
 #console-shell .me-lost { margin:12px 0 !important; color:var(--muted); }
 @media (max-width:719px) {
-  #console-shell .pl-head:has(.me-room) { flex-wrap:wrap; }
-  #console-shell .me-room { width:100%; text-align:left; }
   #console-shell .me-group .me-cards.me-cards { grid-template-columns:minmax(0,1fr); }
   #console-shell .me-card footer { flex-wrap:wrap; }
   #console-shell .me-acts button { flex:1; min-width:96px; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  #console-shell .me-room i::before { transition:transform var(--motion-slow) var(--motion-arrive); }
   #console-shell .me-why { animation:pl-arrive var(--motion-panel) var(--motion-arrive); }
 }
 #console-shell .me-said { color:var(--text); font-weight:600; line-height:36px; }

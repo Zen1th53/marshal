@@ -12,7 +12,7 @@ const ofWorker = /^\S+ (?:started on|handed in for review)\b|\b(?:worker for tas
 const ofBuild = e => e.kind === "build" || /^Build (?:started|finished|failed|stopped)\b/.test(e.text || "");
 
 // Activity and steps arrive newest first.
-export function logRows(frame) {
+function logRows(frame) {
   const rows = [];
   for (const e of (frame.activity || []).slice(0, limit).reverse()) {
     rows.push({ source: ofBuild(e) ? "run" : ofWorker.test(e.text || "") ? "worker" : "event", id: e.id, at: e.at, kind: e.kind,

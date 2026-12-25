@@ -18,7 +18,7 @@
 #console-shell .console-logs :is(.cl-scroll,.cl-toggle):focus-visible { outline-offset:-2px; }
 .cl-day { padding:16px 10px 6px; font:600 11px/1.4 var(--sans); letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
 #console-shell .cv .cl-toggle { display:grid; grid-template-columns:68px minmax(0,1fr) auto; gap:0 14px; align-items:baseline; width:100%; min-height:30px; padding:4px 10px; font:12.5px/1.7 var(--mono); }
-.cl-toggle time, .cl-task { color:var(--muted); font-variant-numeric:tabular-nums; }
+.cl-toggle time { color:var(--muted); font-variant-numeric:tabular-nums; }
 .cl-message { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .cl-toggle[aria-expanded="true"] .cl-message { white-space:pre-wrap; }
 .cl-line { position:relative; }
@@ -28,7 +28,6 @@
 .cl-line[data-level="warn"] .cl-message { color:var(--warn); }
 .cl-line[data-level="error"] .cl-message { color:var(--bad); }
 .cl-more { margin:2px 10px 12px 92px; font:12px/1.7 var(--mono); color:var(--muted); }
-.cl-more .cl-detail { white-space:pre-wrap; color:var(--text); }
 @media (hover:hover) { #console-shell .cv .cl-toggle:hover { background:var(--hover); } }
 @media (max-width:640px), (pointer:coarse) {
   #console-shell .cv .cl-toggle { min-height:44px; padding-block:9px; }
@@ -36,7 +35,6 @@
 @media (max-width:640px) {
   #console-shell .cv .cl-toggle { grid-template-columns:62px minmax(0,1fr); }
   .cl-toggle .cl-message { white-space:normal; }
-  .cl-task { display:none; }
   .cl-more { margin-left:86px; }
 }
 @media (prefers-reduced-motion:no-preference) {
