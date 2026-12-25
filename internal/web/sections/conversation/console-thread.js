@@ -8,6 +8,8 @@
 // row of theirs that comes in is not news, so it is neither read out nor faded.
 // Journal times survive reload. For turns without them call sent(text) as
 // the message leaves, and the function it returns if it was not taken.
+// {atOnce} on a turn says that its text is not written out, but shown as it comes.
+// writeAll() shows at once what is still being written out.
 // Call lost() when the connection drops to stop the live clocks.
 function createConsoleThread() {
   "use strict";
@@ -50,6 +52,46 @@ function createConsoleThread() {
   function size(tree) {
     return tree.reduce((n, piece) => n + (piece.children ? size(piece.children) : piece.text.length), 0);
   }
+
+  // The first n letters of a tree. What they are part of is whole from the start, so no
+  // sign that only shapes the words is ever seen. A row of a table comes in one piece,
+  // and the mark of an item together with its first words.
+  function start(tree, n) {
+    const out = [];
+    for (const piece of tree) {
+      if (n <= 0) break;
+      const long = size([piece]);
+      if (long <= n || piece.tag === "tr") out.push(piece);
+      else if (!piece.children) out.push({...piece, text: piece.text.slice(0, between(piece.text, n))});
+      else {
+        const children = piece.tag !== "li" || n > size(piece.children.slice(0, 1)) ? start(piece.children, n) : [];
+        if (children.length) out.push({...piece, children});
+      }
+      n -= long;
+    }
+    return out;
+  }
+  // The first place from n on where a text can be cut without breaking a letter.
+  function between(text, n) {
+    while (n < text.length && (/[\p{M}\u200d\udc00-\udfff]/u.test(text[n]) || text[n - 1] === "\u200d")) n++;
+    return n;
+  }
+  // How many letters at the end are signs whose other half has not come yet, as in
+  // "[the pa". They wait for it as long as they may.
+  const half = /(?:\[[^\]\n]*(?:\](?:\([^()\n]*)?)?|\*\*(?=\S|$)[^*\n]*\*?|\*|`+[^`\n]*|(?<=^|\n)(?:[ \t]*(?:[-+*]|\d{1,9}[.)]?|#{1,6}|~+)[ \t]*|\|[^\n]*(?:\n[|:\- \t]*)?))$/;
+  function unfinished(text, tree) {
+    let last = tree.at(-1);
+    while (last?.children) last = last.children.at(-1);
+    const signs = last && (last.tag === "pre" ? /\n[ \t]*[`~]+$/ : half).exec(text)?.[0];
+    return signs && last.text.endsWith(signs) ? signs.length : 0;
+  }
+
+  // Engines can send a reply in blocks. A block of more letters than small is written out
+  // while the next one is on its way, in the time between the last two, and no letter
+  // waits longer than longest. Smaller pieces are there at once.
+  const small = 80, shortest = 100, longest = 250;
+  const writers = new Set(); // what ends the writing of each reply that is being written out
+  function writeAll() { for (const end of [...writers]) end(); }
 
   function leads(el, to) {
     if (el.getAttribute("href") === to) return;
@@ -107,7 +149,13 @@ function createConsoleThread() {
       () => createConsoleThread.now?.() ?? Date.now()) : null;
 
   // Two models can answer one message.
-  const two = globalThis.consolePair?.thread(node, label, () => createConsoleThread.two);
+  const two = globalThis.consolePair?.thread(node, label, () => {
+    const press = createConsoleThread.two;
+    return press && ((button, body) => {
+      if (body.action === "stop") writeAll();
+      return press(button, body);
+    });
+  });
 
   function outcome(state, kind) {
     if (state === "stopped") return "Stopped";
@@ -131,6 +179,65 @@ function createConsoleThread() {
     const body = node(kind === "prompt" ? "p" : "div", "ct-body");
     const parts = [];
     let shown = "", content, length = 0, fresh = [], fading = null;
+    // While it is written out: the letters that can be seen, and by when how many must be.
+    let tree = [], seen = 0, due = [], frame = 0, drawn = 0, came = -Infinity;
+    function end() {
+      seen = length;
+      show();
+      stop();
+    }
+    function show() { paint(body, parts, start(tree, Math.floor(seen)), {from: length, at: 0, fresh}); }
+    function stop() {
+      due = [];
+      cancelAnimationFrame(frame);
+      writers.delete(end);
+    }
+    function onward() {
+      // As with a new frame: nothing moves between the press on a button and its release.
+      if (!createConsoleThread.held?.()) {
+        advance(performance.now());
+        steady([...rows.values()], show);
+      }
+      if (due.length) frame = requestAnimationFrame(onward);
+      else stop();
+    }
+    function advance(now) {
+      let to = seen;
+      for (const d of due) {
+        if (now >= d.by) to = Math.max(to, d.to);
+        else if (!d.signs) to = Math.max(to, seen + (d.to - seen) * (now - drawn) / (d.by - drawn));
+      }
+      due = due.filter(d => d.to > to);
+      seen = to;
+      drawn = now;
+    }
+    // Takes the text that has come. False: it is not written out, but there at once.
+    function writes(text) {
+      const more = text.length - shown.length;
+      if (!text.startsWith(shown) || !moves(body) || matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+      if (!due.length && more <= small) return false;
+      if (!more) return true;
+      const now = performance.now(), pace = Math.min(longest, Math.max(shortest, 1.2 * (now - came)));
+      if (!due.length) {
+        seen = length;
+        drawn = now - 16; // the first letters are there with the row
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(onward);
+        writers.add(end);
+      }
+      tree = blocks(text);
+      length = size(tree);
+      // Signs that became a link or bold words take less room than before.
+      seen = Math.min(seen, length);
+      const whole = length - unfinished(text, tree);
+      const add = (to, by) => due.push({to, by, signs: to > whole});
+      for (const d of due.splice(0)) add(Math.min(d.to, length), d.by);
+      add(whole, now + pace);
+      if (length > whole) add(length, now + longest);
+      advance(now);
+      show();
+      return true;
+    }
     // Text that has faded in joins the node before it, so a selection and the
     // next chunk find one run of text.
     function settle() {
@@ -149,10 +256,11 @@ function createConsoleThread() {
     who.append(status);
     row.append(who, body);
     const extras = turnsUI?.message(who, kind, () => shown);
-    return { row, text() { return shown; }, render(text, state, grows, data) {
+    return { row, stop, text() { return shown; }, render(text, state, grows, data, smooth) {
       settle();
       if (content) write(content, text);
-      else {
+      else if (!smooth || !writes(text)) {
+        stop();
         // Only what was added at the end is new. Markdown can redraw what
         // stood before it, and that stays still.
         const tree = blocks(text), total = size(tree);
@@ -162,6 +270,7 @@ function createConsoleThread() {
         for (const {span} of fresh) fading = appear(span);
         if (fading) fading.onfinish = settle;
       }
+      if (text !== shown) came = performance.now();
       shown = text;
       if (kind === "text") write(named, data?.advises ? "second" : "marshal");
       extras?.(data, body);
@@ -434,6 +543,34 @@ function createConsoleThread() {
     lastTop = top;
   }
 
+  // Runs draw and keeps what the reader sees in its place: the end, or the first row of
+  // views that is in view.
+  function steady(views, draw) {
+    track();
+    // Anchor to a surviving row before changing heights or evicting history.
+    const follow = following;
+    let anchor, top;
+    if (!follow) {
+      const edge = viewport.getBoundingClientRect().top;
+      for (const view of views) {
+        if (view.row.parentNode !== list) continue;
+        const rect = view.row.getBoundingClientRect();
+        if (rect.bottom > edge) {
+          anchor = view.row;
+          top = rect.top - edge;
+          break;
+        }
+      }
+    }
+    draw();
+    if (follow) return pin();
+    if (anchor) {
+      viewport.scrollTop += anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - top;
+    }
+    lastTop = viewport.scrollTop;
+    syncJump();
+  }
+
   function onScroll() {
     track();
     syncJump();
@@ -478,6 +615,7 @@ function createConsoleThread() {
 
   function dispose() {
     disposed = true;
+    writeAll();
     pendingFind = null;
     toolClocks = [];
     if (observer) observer.disconnect();
@@ -517,6 +655,7 @@ function createConsoleThread() {
   }
 
   function lost() {
+    writeAll();
     for (const c of [...outgoing, ...clocks.values()]) c.lost = true;
     whole = false;
     lead([]);
@@ -640,7 +779,8 @@ function createConsoleThread() {
       const key = JSON.stringify([turn.id, id, kind]);
       const view = rows.get(key) || (kind === "note" ? turnsUI.note() :
         kind === "tool_use" ? tool() : message(kind));
-      next.set(key, {view, kind, text, past, data, state: state === "interrupted" && turn.cut || outcome(state, kind)});
+      const smooth = !past && replying(turn) && !turn.atOnce;
+      next.set(key, {view, kind, text, past, data, smooth, state: state === "interrupted" && turn.cut || outcome(state, kind)});
     }
     function reply(turn, past, role) {
       if (role && two) {
@@ -710,41 +850,29 @@ function createConsoleThread() {
       if (turn.second) reply(turn.second, past, "second");
     }
 
-    track();
-    // Anchor to a surviving row before changing heights or evicting history.
-    const follow = following;
-    let anchor, top;
-    if (!follow) {
-      const edge = viewport.getBoundingClientRect().top;
-      for (const {view} of next.values()) {
-        if (view.row.parentNode !== list) continue;
-        const rect = view.row.getBoundingClientRect();
-        if (rect.bottom > edge) {
-          anchor = view.row;
-          top = rect.top - edge;
-          break;
-        }
-      }
-    }
+    steady([...next.values()].map(({view}) => view), () => draw(snapshot, next));
+  }
 
+  function draw(snapshot, next) {
     label(notice, snapshot.note || "");
 
-    for (const [key, {row}] of rows) {
+    for (const [key, {row, stop}] of rows) {
       if (next.has(key)) continue;
       if (row.contains(document.activeElement)) viewport.focus({preventScroll: true});
       row.remove();
       rows.delete(key);
+      stop?.();
     }
     let cursor = list.firstChild;
     const announcements = [];
     const announced = new Map();
     let busy = false, caret, ring;
-    for (const [key, {view, kind, text, state, past, data}] of next) {
+    for (const [key, {view, kind, text, state, past, data, smooth}] of next) {
       if (state === "Streaming" || state === "Running") busy = true;
       const existed = rows.has(key);
       const prevText = existed ? view.text() : "";
       const prevSpoken = spoken.get(key);
-      if (kind !== "time" || !state) view.render(text, state, whole && existed, data);
+      if (kind !== "time" || !state) view.render(text, state, whole && existed, data, whole && smooth);
       if (kind === "time") {
         view.row.classList.toggle("ct-working", !!state);
       }
@@ -790,16 +918,7 @@ function createConsoleThread() {
     }
     if (find) find.update(snapshot, next);
     else if (turnsUI && !disposed) pendingFind = {snapshot, next};
-    if (follow) {
-      pin();
-    } else {
-      if (anchor) {
-        viewport.scrollTop += anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - top;
-      }
-      lastTop = viewport.scrollTop;
-      syncJump();
-    }
   }
 
-  return {element, update, sent, lost, dispose};
+  return {element, update, sent, lost, writeAll, dispose};
 }

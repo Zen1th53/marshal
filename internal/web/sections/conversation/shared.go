@@ -74,6 +74,7 @@ func (c *Chat) share(t *talk, text string, with goods) (why string, waits bool) 
 	if with.about != "" {
 		c.about = last(append(c.about, &aboutSent{talk: t, text: text, name: with.shownName(), about: with.about, sent: time.Now()}))
 	}
+	t.queued = last(append(t.queued, text))
 	c.nudge()
 	return "", true
 }
@@ -110,6 +111,9 @@ func (c *Chat) queueShared(t *talk, q request) reply {
 			if err == nil && a.turn == nil && a.in(t) && a.text == all[at].Text {
 				a.text = q.Text
 			}
+		}
+		if i := slices.Index(t.queued, all[at].Text); err == nil && i >= 0 {
+			t.queued[i] = q.Text
 		}
 		c.mu.Unlock()
 	case "move":

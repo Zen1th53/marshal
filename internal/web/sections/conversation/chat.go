@@ -91,6 +91,7 @@ type talk struct {
 	was                   *question // the one that was asked last
 	lately                time.Time // when it was last used, as far as it was read
 	shared                []Queued  // what waits in Needs.Queue
+	queued                []string  // the messages that this window has put there
 	cutOff                string    // the kept ID of the last turn, when it was cut off
 	onlySecond            bool      // with cutOff: the lead had come to its end
 
@@ -1133,6 +1134,7 @@ func (c *Chat) stop(t *talk) string {
 		r.second.stopping = r.second.goes()
 	}
 	c.mu.Unlock()
+	c.changed()
 	if kept == "" {
 		r.cancel()
 	} else {
@@ -1226,7 +1228,12 @@ func (t *talk) last() *turn {
 // join shows a reply that another window started. The stream tells it from its
 // beginning, so what was kept of it makes room. It needs mu.
 func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *turn, events <-chan Event) {
-	r.live, r.cancel, r.followed = false, cancel, true
+	r.live, r.cancel = false, cancel
+	at := slices.Index(t.queued, r.prompt)
+	r.followed = at < 0
+	if at >= 0 {
+		t.queued = slices.Delete(t.queued, at, at+1)
+	}
 	if !r.absent {
 		r.anew()
 	}

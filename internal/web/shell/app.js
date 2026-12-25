@@ -898,6 +898,7 @@
       createConsoleThread.readOutput = (block, turn) =>
         readConsoleToolOutput(evGet, frame?.conversation?.id, block, turn);
       createConsoleThread.now = boardNow;
+      createConsoleThread.held = function () { return pressing; };
       createConsoleThread.signIn = f.act ? function (button, action, fields) { return pressPlace(button, "team", action, fields); } : null;
       // What went wrong is written into the report. Nothing is sent by this.
       createConsoleThread.report = frame?.places?.install?.can?.report ? function (why) { goSection("report", "The reply ended early: " + why); } : null;
