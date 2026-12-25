@@ -15,7 +15,7 @@ const (
 )
 
 // look asks for the engines beside the page, which can take a while, until each has
-// told its models.
+// told its models, and for as long as one says that something is still being done.
 func (c *Chat) look() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -46,8 +46,8 @@ func (c *Chat) look() {
 			}
 			told := trouble != c.trouble || fresh
 			c.trouble = trouble
-			missing := err == nil && slices.ContainsFunc(engines, func(e Engine) bool { return e.Models == nil })
-			if fresh || slices.ContainsFunc(engines, func(e Engine) bool { return e.Models == nil && e.Coming != "" }) {
+			missing := err == nil && slices.ContainsFunc(engines, func(e Engine) bool { return e.Models == nil || e.Coming != "" })
+			if fresh || slices.ContainsFunc(engines, func(e Engine) bool { return e.Coming != "" }) {
 				wait, tries = lookSoon, 0
 			}
 			asked := false // for another look, while this one ran

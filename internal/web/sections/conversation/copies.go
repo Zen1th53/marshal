@@ -27,7 +27,14 @@ func (c *Chat) copy(target, turn string) reply {
 	open := left.page == target && left.engine != ""
 	two := left.second
 	engine, model, effort, chosen, leveled, modes := left.engine, left.model, left.effort, left.chosen, left.leveled, maps.Clone(left.modes)
+	c.copying = true
 	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.copying = false
+		c.mu.Unlock()
+		c.changed()
+	}()
 	made, err := c.needs.Copy(from, before)
 	if err != nil {
 		return refused(err.Error())
@@ -50,7 +57,6 @@ func (c *Chat) copy(target, turn string) reply {
 		// What cannot be kept now goes along with the next message.
 		c.changeTwo(t, func() string { t.second = two; return "" })
 	}
-	c.changed()
 	out := done()
 	if turn == "" {
 		return out

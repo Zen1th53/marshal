@@ -21,7 +21,7 @@
 #console-shell .console-compose :is(.cp-seat,.cp-seat-act,.cp-add) { font:13px var(--sans); }
 #console-shell .console-compose .cp-seat[aria-pressed="true"] { color:var(--text); background:color-mix(in oklab,var(--text) 8%,transparent); box-shadow:inset 0 -2px 0 var(--accent); }
 #console-shell .cp-seat + .cp-seat-act { margin-inline-start:auto; }
-#console-shell .cp-adding { grid-column:1 / -1; padding:4px 6px; border-top:1px solid var(--line); }
+#console-shell .cp-adding { grid-area:4 / 1 / auto / -1; padding:4px 6px; border-top:1px solid var(--line); }
 #console-shell .cp-dialog[data-kind="models"][data-two] { grid-template-rows:auto auto minmax(0,1fr) auto; }
 #console-shell .cp-dialog[data-two] > .cp-seats { grid-row:1; }
 #console-shell .cp-dialog[data-two] > .cp-seek { grid-row:2; }

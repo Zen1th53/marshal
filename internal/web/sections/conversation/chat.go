@@ -71,6 +71,9 @@ type Chat struct {
 	commands map[string][]Command // by engine, as they were told during a reply
 	asked    map[string]bool      // the talks that TakeUp may be asked for
 	advising map[string]Advising  // by engine, as Two.Advising told it last
+	choosing chan struct{}        // something changed that may be a choice
+	readied  choice               // what GetReady was told last, or a message went out with
+	copying  bool                 // a copy is being opened, and does not have its models yet
 }
 
 // pointed is a place on the map that the next message is about.
@@ -190,7 +193,7 @@ func New(needs Needs) *Chat {
 	ctx, end := context.WithCancel(context.Background())
 	c := &Chat{needs: needs, ctx: ctx, end: end,
 		replying: map[*talk]bool{}, attached: map[string]File{}, answers: map[string]*settled{},
-		waiting: map[*talk]bool{}, left: map[string][]keptMessage{}, limits: map[string]time.Time{}, wake: make(chan struct{}, 1), lookNow: make(chan struct{}, 1), commands: map[string][]Command{}}
+		waiting: map[*talk]bool{}, left: map[string][]keptMessage{}, limits: map[string]time.Time{}, wake: make(chan struct{}, 1), lookNow: make(chan struct{}, 1), choosing: make(chan struct{}, 1), commands: map[string][]Command{}}
 	c.open = &talk{page: c.number("chat")}
 	return c
 }
@@ -199,6 +202,17 @@ func New(needs Needs) *Chat {
 // is called whenever there is something new to draw.
 func (c *Chat) Begin(changed func()) {
 	c.changed = changed
+	if c.needs.GetReady != nil {
+		c.changed = func() {
+			changed()
+			select {
+			case c.choosing <- struct{}{}:
+			default:
+			}
+		}
+		c.running.Add(1)
+		go c.readier()
+	}
 	if project, err := c.needs.Project(); err == nil {
 		c.project = project
 	}
@@ -606,9 +620,9 @@ func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 	// when the leading engine or a default changes later.
 	c.named(t, c.engineOf(t).ID)
 	t.engine, t.model, t.effort = c.settled(t)
-	allowed := c.modeOf(t, c.engineOf(t))
-	t.setMode(t.engine, mode{id: allowed})
-	message := Message{Conversation: t.kept, Text: text, About: with.about, AboutName: with.name, Files: with.files, Engine: t.engine, Model: t.model, Effort: t.effort, Mode: allowed}
+	message := c.outgoing(t)
+	message.Text, message.About, message.AboutName, message.Files = text, with.about, with.name, with.files
+	t.setMode(t.engine, mode{id: message.Mode})
 	c.addTwo(t, &message, with)
 	ctx, cancel := context.WithCancel(c.ctx)
 	now := time.Now()
@@ -616,6 +630,9 @@ func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with, tries: tries}
 	c.askSecond(t, r, message)
 	t.turns = append(t.turns, r)
+	if t == c.open {
+		c.readied = c.chosenIn(t)
+	}
 	if with.beside != nil {
 		with.beside.turn = r
 	}
