@@ -1,7 +1,6 @@
 package memory
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -18,11 +17,10 @@ func TestAnOpenSessionIsToldWhatTheUserDecided(t *testing.T) {
 	propose := func(title, body, replaces string) Candidate {
 		t.Helper()
 		before := len(must[[]Candidate](t)(h.Waiting()))
-		answer := engine.AnswerTools(context.Background(), "c1", fmt.Appendf(nil,
-			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_remember","arguments":{"title":%q,"body":%q,"kind":"fact","replaces":%q}}}`, title, body, replaces))
+		answer := asked(t, engine, "tools/call", fmt.Sprintf(`{"name":"memory_remember","arguments":{"title":%q,"body":%q,"kind":"fact","replaces":%q}}`, title, body, replaces))
 		all := must[[]Candidate](t)(h.Waiting())
-		if len(all) != before+1 || !strings.Contains(string(answer), "call memory_recall before you say later") {
-			t.Fatal(string(answer))
+		if len(all) != before+1 || !strings.Contains(answer, "call memory_recall before you say later") {
+			t.Fatal(answer)
 		}
 		return all[before]
 	}
@@ -64,33 +62,33 @@ func TestAnOpenSessionIsToldWhatTheUserDecided(t *testing.T) {
 	if text := next(&told, "c1"); text != "" {
 		t.Error("what waits is told as news:", text)
 	}
-	do(h.Choose(cents.ID, "keep"))
+	do(h.ChooseSeen(cents.ID, "keep", time.Time{}))
 	for to, conversation := range map[*Told]string{&told: "c1", &other: "c2"} {
 		says(next(to, conversation), "Kept now", "- [fact] Prices: They are stored in cents.", "still waits, is out of date")
 	}
 
 	// Proposed and answered between two messages.
-	do(h.Choose(propose("Colour", "It is blue.", "").ID, "drop"))
+	do(h.ChooseSeen(propose("Colour", "It is blue.", "").ID, "drop", time.Time{}))
 	says(next(&told, "c1"), "decided not to keep the proposal “Colour”")
 	if text := next(&other, "c2"); text != "" {
 		t.Error("a proposal of another conversation:", text)
 	}
 
-	do(h.Choose(propose("Money", "It is stored in euros.", "Prices").ID, "keep"))
+	do(h.ChooseSeen(propose("Money", "It is stored in euros.", "Prices").ID, "keep", time.Time{}))
 	text := next(&told, "c1")
 	says(text, "“Prices” is now called “Money”", "It is stored in euros.")
 	if strings.Contains(text, "not to keep") || strings.Contains(text, "No longer") {
 		t.Error("a replacement is told as a refusal:", text)
 	}
 
-	do(h.Edit(cents.ID, Text{"Money", "It is stored in dollars.", Fact}))
+	do(h.EditSeen(cents.ID, Text{"Money", "It is stored in dollars.", Fact}, time.Time{}))
 	text = next(&told, "c1")
 	says(text, "in dollars")
 	if strings.Contains(text, "now called") {
 		t.Error(text)
 	}
 
-	do(h.Delete(cents.ID))
+	do(h.Forget(cents.ID, "", time.Time{}))
 	says(next(&told, "c1"), "No longer kept: “Money”")
 	says(next(&other, "c2"), "No longer kept")
 }
@@ -99,7 +97,7 @@ func TestAnOpenSessionIsToldWhatTheUserDecided(t *testing.T) {
 func TestASessionOfWhichNothingIsKnownIsToldAll(t *testing.T) {
 	h := connected()
 	c := must[Memory](t)(h.Propose(Text{"Colour", "It is blue.", Fact}, Agent, "c1"))
-	if err := h.Drop(c.ID); err != nil {
+	if err := h.ChooseSeen(c.ID, drop, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	text, _, err := h.Since(Told{}, "c1", 3000)
@@ -137,7 +135,7 @@ func TestNewsKeepToTheLimitAndAreNotLost(t *testing.T) {
 	for i := range 20 {
 		kept(t, h, fmt.Sprint("Rule ", i), strings.Repeat("Prices are kept in cents. ", 10))
 		c := must[Memory](t)(h.Propose(Text{fmt.Sprint("Refused ", i), "No.", Fact}, Agent, "c1"))
-		if err := h.Drop(c.ID); err != nil {
+		if err := h.ChooseSeen(c.ID, drop, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -199,7 +197,7 @@ func TestANoteForgottenBetweenTheTwoLooksIsToldLater(t *testing.T) {
 		found, err := list(kind)
 		if kind == "memory-gone" && forget {
 			forget = false
-			err = h.Delete(port.ID)
+			err = h.Forget(port.ID, "", time.Time{})
 		}
 		return found, err
 	}
@@ -218,7 +216,7 @@ func TestALongNoteIsNotLost(t *testing.T) {
 	_, told, _ := h.Since(Told{}, "c1", 3000)
 	for i := range 20 {
 		c := must[Memory](t)(h.Propose(Text{fmt.Sprint(strings.Repeat("Refused ", 12), i), "No.", Fact}, Agent, "c1"))
-		if err := h.Drop(c.ID); err != nil {
+		if err := h.ChooseSeen(c.ID, drop, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -256,7 +254,7 @@ func TestALongNoteIsNotLost(t *testing.T) {
 func TestAfterARestartASessionHearsThatNothingIsKeptAnyMore(t *testing.T) {
 	h := connected()
 	port := kept(t, h, "Port", "It is 8080.")
-	if err := h.Delete(port.ID); err != nil {
+	if err := h.Forget(port.ID, "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	text, now, err := h.Since(Told{}, "c1", 3000)

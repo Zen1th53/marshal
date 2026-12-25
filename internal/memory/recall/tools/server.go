@@ -47,8 +47,8 @@ type failure struct {
 	Message string `json:"message"`
 }
 
-// Answer answers one message; nil when the message needs no answer.
-func (s Server) Answer(ctx context.Context, message []byte) []byte {
+// answer answers one message; nil when the message needs no answer.
+func (s Server) answer(ctx context.Context, message []byte) []byte {
 	reply := response{Version: "2.0", ID: json.RawMessage("null")}
 	var r request
 	if err := json.Unmarshal(message, &r); err != nil {
@@ -132,7 +132,7 @@ func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 			}
 			return err
 		case line := <-lines:
-			if reply := s.Answer(ctx, line); reply != nil {
+			if reply := s.answer(ctx, line); reply != nil {
 				if _, err := out.Write(append(reply, '\n')); err != nil {
 					return err
 				}

@@ -109,10 +109,10 @@ func TestAProposalIsHeardAtOnce(t *testing.T) {
 					}
 				}
 				heard("a proposal of an engine", func() {
-					engine.AnswerTools(ctx, "c1", []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_remember","arguments":{"title":"Ships","body":"On Mondays.","kind":"fact"}}}`))
+					asked(t, engine, "tools/call", `{"name":"memory_remember","arguments":{"title":"Ships","body":"On Mondays.","kind":"fact"}}`)
 				})
 				heard("a click in the other window", func() {
-					if err := window.Choose(must[[]Candidate](t)(window.Waiting())[0].ID, "keep"); err != nil {
+					if err := window.ChooseSeen(must[[]Candidate](t)(window.Waiting())[0].ID, "keep", time.Time{}); err != nil {
 						t.Fatal(err)
 					}
 				})
@@ -175,7 +175,8 @@ func TestWhatAnEngineIsToldIsReadyAtOnce(t *testing.T) {
 func TestNoNeedlessLook(t *testing.T) {
 	h := connected()
 	answer := func(method, params string) string {
-		return string(h.AnswerTools(context.Background(), "c1", fmt.Appendf(nil, `{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method, params)))
+		t.Helper()
+		return asked(t, h, method, params)
 	}
 	recall := func(arguments string) string {
 		return answer("tools/call", `{"name":"memory_recall","arguments":`+arguments+`}`)

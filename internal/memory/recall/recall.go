@@ -22,14 +22,8 @@ type Found struct {
 	Left     int // how many more fit the question, but not the limit
 }
 
-// Fit returns the memories that fit a question. The text has at most limit
-// characters. A memory is given whole or not at all; a shorter one further down
-// may take the room that a long one could not use.
-func Fit(kept []Memory, question string, limit int) Found {
-	return fill(fitting(kept, question), limit)
-}
-
-// ForTask is Fit for the first message of an engine: the text says when more fit.
+// ForTask returns the memories that fit a task, for the first message of an engine. The
+// text has at most limit characters, and says when more fit.
 func ForTask(kept []Memory, task string, limit int) Found {
 	return fillSaying(fitting(kept, task), limit, blockMore)
 }
@@ -62,12 +56,10 @@ const (
 // kindOrder is what matters most when there is no question yet.
 var kindOrder = []string{"warning", "decision", "preference", "fact"}
 
-// Block returns the text to put in front of a new conversation, at most limit
+// block returns the text to put in front of a new conversation, at most limit
 // characters, or "" when nothing is kept or fits. Warnings come first, then
-// decisions, preferences and facts, and the newest first in each.
-func Block(kept []Memory, limit int) string { return block(kept, limit, blockMore) }
-
-// block is Block with the words for when not every note fits.
+// decisions, preferences and facts, and the newest first in each. The words in left
+// are for when not every note fits.
 func block(kept []Memory, limit int, left string) string {
 	kept = newestFirst(kept)
 	slices.SortStableFunc(kept, func(a, b Memory) int {
@@ -93,6 +85,8 @@ func fillSaying(memories []Memory, limit int, left string) Found {
 	return found
 }
 
+// fill writes as many memories as limit characters hold. A memory is given whole or not
+// at all; a shorter one further down may take the room that a long one could not use.
 func fill(memories []Memory, limit int) Found {
 	var f Found
 	var text strings.Builder

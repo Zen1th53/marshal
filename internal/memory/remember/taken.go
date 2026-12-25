@@ -6,6 +6,12 @@ import (
 	"github.com/Zen1th53/marshal/internal/memory/remember/past"
 )
 
+// Where the memories of TakeIn come from.
+const (
+	TakenOver = past.TakenOver
+	FromFile  = past.FromFile
+)
+
 // TakeIn adds memories from elsewhere with their own times, and says in their
 // history what brought them. An empty ID gets a new one. Left out is what is
 // there already, by its ID or its text, and an ID that the user forgot. But a

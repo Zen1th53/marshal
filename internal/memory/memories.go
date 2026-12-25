@@ -75,9 +75,6 @@ func (h *Head) Waiting() ([]Candidate, error) {
 	return waiting, err
 }
 
-// Choose carries out the choice that the user clicked for a candidate.
-func (h *Head) Choose(id, choice string) error { return h.ChooseSeen(id, choice, time.Time{}) }
-
 // short makes a title fit on a button.
 func short(title string) string {
 	if letters := []rune(title); len(letters) > 40 {
@@ -86,8 +83,9 @@ func short(title string) string {
 	return title
 }
 
-// ChooseSeen is Choose for the candidate as the user saw it: seen is its Changed.
-// When it was changed since then, nothing happens and the error says so.
+// ChooseSeen carries out the choice that the user clicked for a candidate, as they
+// saw it: seen is its Changed. When it was changed since then, nothing happens and the
+// error says so. A zero seen is not compared.
 func (h *Head) ChooseSeen(id, choice string, seen time.Time) error {
 	if h.book == nil {
 		return errNotConnected
@@ -101,28 +99,11 @@ func (h *Head) ChooseSeen(id, choice string, seen time.Time) error {
 	return errors.New("this choice is not offered")
 }
 
-// Keep makes a candidate a memory. When it takes the place of a kept one, that one
-// gets its text and the candidate goes. Only a click of the user may lead here.
-func (h *Head) Keep(id string) error {
-	if h.book == nil {
-		return errNotConnected
-	}
-	return h.book.Keep(id, time.Time{})
-}
+// Keep is ChooseSeen with the choice to keep, whatever the user saw.
+func (h *Head) Keep(id string) error { return h.ChooseSeen(id, keep, time.Time{}) }
 
-// Drop removes a candidate.
-func (h *Head) Drop(id string) error {
-	if h.book == nil {
-		return errNotConnected
-	}
-	return h.book.Drop(id, time.Time{})
-}
-
-// Edit changes a candidate, which then still waits, or a kept memory.
-// The text it had stays in its History.
-func (h *Head) Edit(id string, t Text) error { return h.EditSeen(id, t, time.Time{}) }
-
-// EditSeen is Edit for the memory as the user saw it, as ChooseSeen.
+// EditSeen changes a candidate, which then still waits, or a kept memory. The text
+// it had stays in its History. seen is as in ChooseSeen.
 func (h *Head) EditSeen(id string, t Text, seen time.Time) error {
 	if h.book == nil {
 		return errNotConnected
@@ -130,12 +111,8 @@ func (h *Head) EditSeen(id string, t Text, seen time.Time) error {
 	return h.book.Edit(id, t.Title, t.Body, string(t.Kind), seen)
 }
 
-// Delete removes a candidate or a kept memory with all its earlier texts. Its
-// title stays in Gone.
-func (h *Head) Delete(id string) error { return h.Forget(id, "", time.Time{}) }
-
-// Forget is Delete with the user's reason, which may be empty, for the memory as
-// the user saw it, as ChooseSeen.
+// Forget removes a candidate or a kept memory with all its earlier texts. Its title
+// stays in Gone, with the user's reason, which may be empty. seen is as in ChooseSeen.
 func (h *Head) Forget(id, why string, seen time.Time) error {
 	if h.book == nil {
 		return errNotConnected
@@ -158,16 +135,9 @@ func (h *Head) Recall(task string, limit int) (Found, error) {
 	return Found{pick(f.Memories, byID), f.Text, f.Left}, err
 }
 
-// ForNewConversation returns the text to put in front of the first message, with
-// at most limit characters; "" when there is nothing to say.
-func (h *Head) ForNewConversation(limit int) (string, error) {
-	kept, _, err := h.kept()
-	return recall.Block(kept, limit), err
-}
-
 // ForNewSession returns the text for the first message of an engine session that
-// has the memory tools: when to use them, also while nothing is kept, and what
-// ForNewConversation gives. It has at most limit characters. It is good also with
+// has the memory tools: when to use them, also while nothing is kept, and the kept
+// memories that matter most. It has at most limit characters. It is good also with
 // an error.
 func (h *Head) ForNewSession(limit int) (string, error) {
 	kept, _, err := h.kept()
@@ -209,6 +179,6 @@ func shown(m remember.Memory) Memory {
 	return Memory{
 		ID: m.ID, Text: Text{m.Title, m.Body, Kind(m.Kind)},
 		By: Proposer(m.By), Conversation: m.Conversation,
-		Kept: m.Kept, Made: m.Made, Changed: m.Changed,
+		Made: m.Made, Changed: m.Changed,
 	}
 }

@@ -1,6 +1,6 @@
 {
   "address": "memory/remember",
-  "does": "A candidate memory, confirmed by the user.",
+  "does": "The memories of the project: each is a proposal until the user keeps it.",
   "children": [
     "past"
   ]

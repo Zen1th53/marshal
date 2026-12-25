@@ -28,19 +28,13 @@ const (
 // before: a proposal came, was changed, or was answered, also in another window or
 // by another process. Signals that are not taken become one. It is closed when ctx ends.
 func (h *Head) WaitingChanged(ctx context.Context) <-chan struct{} {
-	return h.waitingChanged(ctx, lookAgain)
-}
-
-func (h *Head) waitingChanged(ctx context.Context, every time.Duration) <-chan struct{} {
-	return h.signals(ctx, every, h.waitingNow)
+	return h.signals(ctx, lookAgain, h.waitingNow)
 }
 
 // Changed is WaitingChanged for all that a window shows of the memory: also when a
 // memory was kept, edited or forgotten, and when Tell changed something.
-func (h *Head) Changed(ctx context.Context) <-chan struct{} { return h.anyChanged(ctx, lookAgain) }
-
-func (h *Head) anyChanged(ctx context.Context, every time.Duration) <-chan struct{} {
-	return h.signals(ctx, every, h.allNow)
+func (h *Head) Changed(ctx context.Context) <-chan struct{} {
+	return h.signals(ctx, lookAgain, h.allNow)
 }
 
 // signals looks when there is news, and at least every so often, and signals when look
