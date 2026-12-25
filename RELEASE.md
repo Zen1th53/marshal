@@ -6,7 +6,8 @@ Marshal and `install.sh` take them from there. Below, 1.1.0 stands for the versi
 
 ## Two decisions that are open
 
-1. **From where is it published?** Marshal 1.0.8, `install.sh` and the update look in `Zen1th53/marshal`.
+1. **From where is it published?** Marshal 1.0.8, `install.sh` and the update look
+   in `Zen1th53/marshal`.
    - *The code moves there* (`main` gets it): no file changes. The two histories have no common commit:
      `git merge -s ours --allow-unrelated-histories <old main>` on the new code keeps both and needs no force.
    - *The code stays elsewhere, only the files go there:* add the secret `RELEASE_TOKEN`, which may write
@@ -34,6 +35,7 @@ Marshal and `install.sh` take them from there. Below, 1.1.0 stands for the versi
 - [ ] It is green: start it again by hand, on the tag. On the page: Actions, release, Run workflow,
       the tag v1.1.0, the version 1.1.0, publish "yes". Or:
       `gh workflow run release.yml --ref v1.1.0 -f version=1.1.0 -f publish=yes`
+      The button is only there when `release.yml` is on the default branch.
 - [ ] It publishes only with that "yes", on the tag of the version and with the text in place. A version
       with a dash, such as 1.1.0-rc.1, becomes a prerelease, which nobody is offered.
 
