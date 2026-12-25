@@ -386,10 +386,6 @@ func (h *Head) settled(c EngineChoice) (EngineChoice, error) {
 
 // open opens a session. What the engine says until it is open goes to the reader.
 func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choice EngineChoice, env []string, resume string) (Session, error) {
-	engine := h.needs.Engine
-	if engine.OpenFor == nil && engine.OpenTelling == nil {
-		return engine.Open(ctx, folder, choice)
-	}
 	var mu sync.Mutex
 	opened := false
 	defer func() { mu.Lock(); opened = true; mu.Unlock() }()
@@ -401,10 +397,7 @@ func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choic
 			j.tell(Event{Kind: Progress, Text: line})
 		}
 	}
-	if engine.OpenFor != nil {
-		return engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume})
-	}
-	return engine.OpenTelling(ctx, folder, choice, say)
+	return h.needs.Engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume})
 }
 
 // modeOf is the permission mode of a job's session, or the last one it was in. A

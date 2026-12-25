@@ -57,7 +57,6 @@ type EarlierWork struct {
 
 // EarlierAnswer is what a user should hear of it, each thing once.
 type EarlierAnswer struct {
-	Mode  string // always "manual"
 	Notes []string
 	// Work is what a click should lead to, the finished first. WorkText says in one or two
 	// sentences what of it is of no Auto run in Notes; it may be empty.
@@ -79,29 +78,6 @@ type told struct {
 	Tasks    []string // the tasks that were taken over
 }
 
-// FromEarlier is TakeEarlier for a caller that does not know whether the older Marshal
-// is still open and that has no buttons. What it says is true in both cases.
-func (h *Head) FromEarlier(savedMode string, unfinishedAuto []string) (mode string, notes []string) {
-	e := Earlier{Mode: savedMode}
-	for _, branch := range unfinishedAuto {
-		id := older.Run(branch)
-		if id == "" {
-			id = branch
-		}
-		at := slices.IndexFunc(e.Auto, func(r EarlierRun) bool { return r.ID == id })
-		if at < 0 {
-			at = len(e.Auto)
-			e.Auto = append(e.Auto, EarlierRun{ID: id})
-		}
-		e.Auto[at].Branches = append(e.Auto[at].Branches, branch)
-	}
-	a := h.TakeEarlier(context.Background(), e)
-	if a.WorkText != "" {
-		a.Notes = append(a.Notes, a.WorkText+" You find it under Tasks on the page and under Functions in the terminal.")
-	}
-	return a.Mode, a.Notes
-}
-
 // TakeEarlier settles what an older Marshal left in this project, at the start. What was
 // told is kept and left out at the next start. While the older Marshal has the folder
 // open, all of its work is left alone and told of at every start, and nothing is taken
@@ -120,13 +96,10 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 	h.records.Lock()
 	defer h.records.Unlock()
 	var before told
-	readable := h.needs.Store.Load != nil
-	if readable {
-		r, found, err := h.needs.Store.Load(earlierKind, earlierKey)
-		readable = err == nil
-		if found && err == nil {
-			_ = json.Unmarshal(r.Data, &before) // a damaged note is told and written again
-		}
+	r, found, err := h.needs.Store.Load(earlierKind, earlierKey)
+	readable := err == nil
+	if found && readable {
+		_ = json.Unmarshal(r.Data, &before) // a damaged note is told and written again
 	}
 	now, mode := before, e.Mode
 	now.Auto = e.Mode == "auto"
@@ -147,7 +120,7 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 		}
 	}
 	var a EarlierAnswer
-	a.Mode, a.Notes = auto.Settle(mode, e.Held, runs)
+	a.Notes = auto.Settle(mode, e.Held, runs)
 
 	var done, other []string
 	for _, one := range work {
@@ -177,7 +150,7 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 			a.Notes = append(a.Notes, a.WorkText+" It is left alone here as long as the older Marshal has this folder open.")
 		}
 		a.Work, a.WorkText, now.Work = nil, "", before.Work
-	} else if readable && h.needs.Store.Save != nil {
+	} else if readable {
 		taken, err := h.takeEarlierTasks(e.Tasks, before.Tasks)
 		if err != nil {
 			a.Notes = append(a.Notes, "The tasks that were planned in the older Marshal could not be taken over. The next start tries it again.")
@@ -189,7 +162,7 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 		}
 		now.Tasks, added = append(now.Tasks, taken...), len(taken) > 0
 	}
-	if readable && h.needs.Store.Save != nil {
+	if readable {
 		data, err := json.Marshal(now)
 		if was, _ := json.Marshal(before); err == nil && string(was) != string(data) {
 			_ = h.needs.Store.Save(Record{Kind: earlierKind, Key: earlierKey, Data: data}) // else it is told once more
@@ -224,9 +197,6 @@ func someOf(names []string) string {
 func (h *Head) earlierWork(ctx context.Context, runs []EarlierRun, finished []EarlierFinished) (work []EarlierWork, branches [][]string) {
 	for _, run := range runs {
 		branches = append(branches, run.Branches)
-	}
-	if h.needs.Folder == "" {
-		return nil, branches
 	}
 	place, err := h.workers.Look(ctx, h.needs.Folder)
 	if err != nil {

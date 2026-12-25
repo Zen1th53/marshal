@@ -50,7 +50,7 @@ func (h *Head) newRework(ctx context.Context, o ReworkOrder, chat bool) (*job, e
 		o.Findings, o.Solve = o.Findings || k.AskFindings, o.Solve || k.AskSolve
 		return h.newRework(ctx, o, chat)
 	}
-	order := BuildOrder{Task: k.Task, Engine: o.Engine, Now: o.Now, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, same: o.Same}
+	order := BuildOrder{Task: k.Task, Engine: o.Engine, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, same: o.Same}
 	if k.State == RunStopped {
 		order.AfterRun = k.AfterRun // else what it waited for will not come any more
 	}

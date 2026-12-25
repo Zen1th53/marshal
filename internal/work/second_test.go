@@ -41,11 +41,10 @@ func TestProgressAndButton(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	var late func(string)
 	var got EngineChoice
-	b.needs.Engine.Open = nil
-	b.needs.Engine.OpenTelling = func(_ context.Context, _ string, c EngineChoice, say func(string)) (Session, error) {
-		got, late = c, say
-		say("Getting the adapter")
-		say("")
+	b.needs.Engine.OpenFor = func(_ context.Context, o Opening) (Session, error) {
+		got, late = o.Engine, o.Say
+		o.Say("Getting the adapter")
+		o.Say("")
 		return nil, &Failure{Text: "Node.js is missing.", Button: &Button{Title: "Get Node.js", Address: "https://nodejs.org/"}}
 	}
 	var lines []string

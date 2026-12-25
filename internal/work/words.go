@@ -19,6 +19,13 @@ type Needs struct {
 	// nil; then an order without an engine ends with a plain sentence.
 	Start func() EngineChoice
 
+	// Conversation tells how a conversation goes on now: its open session when it has one,
+	// else what its next message goes out with. known is false for one that is not there;
+	// then the user is asked before a worker starts. It is asked at every order from
+	// a conversation of ToolsFor and by StepTitle, so it must return at once and must not
+	// ask the engine: its session can be locked by whoever asks for the title.
+	Conversation func(id string) (now Conversation, known bool)
+
 	// Everything below may be nil.
 
 	// Worker says which model and effort a worker gets where the order leaves them
@@ -31,13 +38,6 @@ type Needs struct {
 	// Known is what an engine should know before it starts, for example the kept
 	// memories that fit the task. It is put into the message as it is.
 	Known func(role Role, task string) string
-	// Conversation tells how a conversation goes on now: its open session when it has one,
-	// else what its next message goes out with. known is false for one that is not there;
-	// then the user is asked before a worker starts. It is asked at every order from
-	// a conversation of ToolsFor and by StepTitle, so it must return at once and must not
-	// ask the engine: its session can be locked by whoever asks for the title. Without it
-	// the orders of the chat get what Start says, and nobody is asked first.
-	Conversation func(id string) (now Conversation, known bool)
 	// StartMode is the permission mode that the settings have for an engine, for work
 	// that is ordered with another engine than that of its conversation. It is empty when
 	// that is not known; then Opening.Mode is empty too.
@@ -85,7 +85,10 @@ type Opening struct {
 	// Mode is the permission mode to open it in. It counts before that of the settings,
 	// which is meant when its ID is empty.
 	Mode Mode
-	Say  func(line string) // as in OpenTelling; never nil
+	// Say takes plain lines while the opening takes long, for example during an
+	// installation. They become Progress events. It never waits, is never nil, and can be
+	// called from any goroutine.
+	Say func(line string)
 	// Env are variables (NAME=value) that the commands of the engine get beside the
 	// usual ones; they count before those of the same name. They lead a worker's tools
 	// to caches that it may write. Empty for the other roles.
@@ -99,7 +102,6 @@ type Opening struct {
 // Happening is one thing that happened here.
 type Happening struct {
 	What  string // "plan", "build", "review", "design", "check", "merge" or "decline"
-	Run   string // the run it is about, or empty
 	Title string // the name of the task; empty when there is none
 	// Text is how it is: "started", "finished", "stopped", "failed: " and a sentence, or
 	// "ended before it was done, because Marshal was closed." A worker that the user is
@@ -110,9 +112,6 @@ type Happening struct {
 	// itself after a restart, or is a build or a review that an earlier Marshal could not
 	// end because it was killed.
 	Chat bool
-	// Conversation is where it was ordered, or empty. With is who does it, for the screen:
-	// engine, model, effort and permission mode; empty when no conversation is known.
-	Conversation, With string
 }
 
 // Session is an open engine session. This branch only hands it back.
@@ -150,7 +149,7 @@ type Button struct {
 	Address string
 }
 
-// Failure is an error of Open or OpenTelling that one click can repair. Text is
+// Failure is an error of OpenFor that one click can repair. Text is
 // one plain sentence.
 type Failure struct {
 	Text   string
@@ -171,19 +170,11 @@ type Limit struct {
 
 func (f *Failure) Error() string { return f.Text }
 
-// Engine reaches an engine. The text of an error from Open and of a Failed event
+// Engine reaches an engine. The text of an error from OpenFor and of a Failed event
 // is shown to the user, so it is one plain sentence. The error may be a *Failure.
 type Engine struct {
-	// Open opens a session that works in the given folder. The context may end
-	// after Open has returned; the session lives until Close.
-	Open func(ctx context.Context, folder string, c EngineChoice) (Session, error)
-	// OpenTelling is Open, and says plain lines while it takes long, for example
-	// during an installation. They become Progress events. say never waits, and it
-	// can be called from any goroutine. When OpenTelling is set, Open is not used.
-	OpenTelling func(ctx context.Context, folder string, c EngineChoice, say func(line string)) (Session, error)
-	// OpenFor is OpenTelling that also says what the session is for, so that each
-	// role can get its own tools and permission mode. It may be nil. When it is
-	// set, the other two are not used.
+	// OpenFor opens a session. The context may end after it has returned; the session
+	// lives until Close.
 	OpenFor func(ctx context.Context, o Opening) (Session, error)
 	// Mode is the permission mode that a session is in now, or the empty one when that
 	// is not known. It may be nil. It is asked often, from any goroutine, also while the
@@ -377,7 +368,6 @@ type Planned struct {
 	Task  Task
 	State TaskState
 	Run   string // the run that State speaks of, or the last one that brought nothing; empty when there was none
-	Into  string // the branch that has the work; only with TaskDone
 
 	After   []string // the IDs of the tasks whose work has to be merged before this one starts
 	Files   []string // the files it should keep to; empty when nobody said
@@ -397,8 +387,6 @@ type PlanOrder struct {
 type BuildOrder struct {
 	Task   Task
 	Engine EngineChoice
-	// Now starts it without a wait for a free place or for the tasks before it.
-	Now bool
 	// NotBefore lets it wait until then, for example until a limit is free again.
 	NotBefore time.Time
 	Then      Then
@@ -436,7 +424,6 @@ type ReworkOrder struct {
 	Talk bool // as in BuildOrder
 	// Engine may be another one than before. Left empty, it is the one of the run.
 	Engine    EngineChoice
-	Now       bool
 	NotBefore time.Time
 	Then      Then
 	Terms     Terms // leave it empty
@@ -496,8 +483,6 @@ type Run struct {
 	// of the whole work, as its Diff. It counts only when Commit is there.
 	Base string
 
-	Conversation string // where it was ordered; empty when no conversation is known
-
 	From string // the run it goes on from, or empty
 	Next string // the last run that goes on from this one, or empty
 	Note string // what the user wrote for it when it was sent back
@@ -536,7 +521,6 @@ type Run struct {
 	Waits    string    // why it has not started yet or does not go on, or empty
 	Asks     bool      // the user has not said Yes to its start, so nothing is being built; Question asks it
 	Question *Question // what the worker asks the user; the first one when there are several
-	Heard    time.Time // the last sign of life; zero for a run of another Marshal
 	Silent   bool      // longer without a sign of life than Rules.Silent
 	Talk     bool      // it waits for the user's words after each answer; see Head.Talk
 	Paused   bool      // the user has paused it; Waits says so too. See Head.Pause

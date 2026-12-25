@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -46,7 +47,7 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 			why = pausedWords
 		} else if left := time.Until(o.NotBefore); left > 0 {
 			why, look = "Waits until "+o.NotBefore.Local().Format("Monday 15:04")+".", min(left, again)
-		} else if !o.Now {
+		} else {
 			if why, never = h.beforeRun(o.AfterRun); never != "" {
 				return false, never
 			}
@@ -58,13 +59,7 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 		if why == "" {
 			rules := h.rules()
 			h.mu.Lock()
-			if !o.Now {
-				var running []string
-				for _, e := range h.taken {
-					running = append(running, e)
-				}
-				why = pace.Full(running, engine, rules.AtOnce, rules.PerEngine)
-			}
+			why = pace.Full(slices.Collect(maps.Values(h.taken)), engine, rules.AtOnce, rules.PerEngine)
 			if why == "" {
 				h.taken[j.id] = engine
 			}
@@ -291,19 +286,18 @@ func (h *Head) Steps(run string) ([]Event, error) {
 
 // Job is something that runs here now.
 type Job struct {
-	ID           string // for Watch, Stop and Answer
-	What         string // "plan", "build", "review", "design" or "check"
-	Run          string // the run it is about, or empty
-	Title        string
-	Chat         bool // it was ordered in the chat, or goes on by itself, so no window has its stream yet
-	Started      time.Time
-	Question     *Question    // what it asks the user, or nil
-	Mode         Mode         // as Run.Mode
-	Paused       bool         // as Run.Paused
-	Conversation string       // where it was ordered; empty when no conversation is known
-	Asks         bool         // its Question is whether it may start at all; Answer takes the click as for every other
-	Waits        string       // as Run.Waits: when it is not empty, nobody works at it now, so do not count it among what runs
-	With         EngineChoice // who does it, as in an order; a model that is empty is the engine's usual one; empty for "check"
+	ID       string // for Watch, Stop and Answer
+	What     string // "plan", "build", "review", "design" or "check"
+	Run      string // the run it is about, or empty
+	Title    string
+	Chat     bool // it was ordered in the chat, or goes on by itself, so no window has its stream yet
+	Started  time.Time
+	Question *Question    // what it asks the user, or nil
+	Mode     Mode         // as Run.Mode
+	Paused   bool         // as Run.Paused
+	Asks     bool         // its Question is whether it may start at all; Answer takes the click as for every other
+	Waits    string       // as Run.Waits: when it is not empty, nobody works at it now, so do not count it among what runs
+	With     EngineChoice // who does it, as in an order; a model that is empty is the engine's usual one; empty for "check"
 }
 
 // Jobs returns what runs here now, the oldest first, also what was ordered in the
@@ -313,7 +307,7 @@ func (h *Head) Jobs() []Job {
 	for _, j := range h.running() {
 		mode := h.modeOf(j)
 		j.mu.Lock()
-		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode, With: j.with, Paused: j.paused, Conversation: j.terms.Conversation, Asks: j.start != nil, Waits: j.waits}
+		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode, With: j.with, Paused: j.paused, Asks: j.start != nil, Waits: j.waits}
 		if j.paused {
 			one.Waits = pausedWords
 		}

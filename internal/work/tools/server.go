@@ -24,10 +24,9 @@ type Argument struct {
 type Kind int
 
 const (
-	Text   Kind = iota
-	Yes         // true or false
-	Number      // a whole number
-	Texts       // a list of texts
+	Text  Kind = iota
+	Yes        // true or false
+	Texts      // a list of texts
 )
 
 // Tool is one tool. An error of Run is shown to the engine as text.
@@ -49,9 +48,6 @@ func (c Call) Text(name string) (s string) {
 
 // Yes returns a yes-or-no argument.
 func (c Call) Yes(name string) (yes bool) { _ = json.Unmarshal(c[name], &yes); return }
-
-// Number returns a number argument, or 0.
-func (c Call) Number(name string) (n int) { _ = json.Unmarshal(c[name], &n); return }
 
 // Texts returns a list. given is false when the engine left it out.
 func (c Call) Texts(name string) (list []string, given bool) {
@@ -104,7 +100,7 @@ func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 		calls.Add(1)
 		go func() {
 			defer calls.Done()
-			if answer := s.Answer(ctx, message); answer != nil {
+			if answer := s.answer(ctx, message); answer != nil {
 				writing.Lock()
 				defer writing.Unlock()
 				_, _ = out.Write(append(answer, '\n')) // when nobody reads, in ends too
@@ -114,8 +110,8 @@ func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	return lines.Err()
 }
 
-// Answer answers one message; nil when it needs none.
-func (s Server) Answer(ctx context.Context, message []byte) []byte {
+// answer answers one message; nil when it needs none.
+func (s Server) answer(ctx context.Context, message []byte) []byte {
 	answer := response{Version: "2.0", ID: json.RawMessage("null")}
 	var r request
 	if err := json.Unmarshal(message, &r); err != nil {
@@ -191,8 +187,6 @@ func (t Tool) run(ctx context.Context, c Call) (string, error) {
 		switch a.Kind {
 		case Yes:
 			into = new(bool)
-		case Number:
-			into = new(int)
 		case Texts:
 			into = new([]string)
 		}
@@ -209,7 +203,7 @@ func (t Tool) run(ctx context.Context, c Call) (string, error) {
 func (t Tool) listed() map[string]any {
 	properties, needed := map[string]any{}, []string{}
 	for _, a := range t.Arguments {
-		one := map[string]any{"description": a.About, "type": [...]string{"string", "boolean", "integer", "array"}[a.Kind]}
+		one := map[string]any{"description": a.About, "type": [...]string{"string", "boolean", "array"}[a.Kind]}
 		if a.Kind == Texts {
 			one["items"] = map[string]string{"type": "string"}
 		}

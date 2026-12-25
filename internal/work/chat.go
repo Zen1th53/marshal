@@ -27,23 +27,17 @@ const (
 	toolsWord = "work-tools"
 )
 
-// Tools says how the engine of the chat gets the tools with which it orders work
-// here: it plans, builds, reviews, tests and merges when the user says so. program
-// is the absolute path of this same program, which has to call ServeTools with its
-// arguments. Workers and reviewers must not get these tools.
+// ToolsFor says how the engine of one conversation gets the tools with which it orders
+// work here: it plans, builds, reviews, tests and merges when the user says so. program is
+// the absolute path of this same program, which has to call ServeTools with its arguments.
+// Workers and reviewers must not get these tools.
 //
-// It does not say which conversation orders, so what is left open in an order comes from
-// Needs.Start and nobody is asked first. Use ToolsFor.
-func (h *Head) Tools(program string) (ToolStart, error) { return h.ToolsFor(program, "") }
-
-// ToolsFor is Tools for the engine of one conversation. What it orders runs with the
-// engine, model, effort and permission mode of that conversation, which
-// Needs.Conversation tells at each order, unless the order or the setting for workers
-// names others. The user is asked before a worker starts, unless the mode is Free.
+// What it orders runs with the engine, model, effort and permission mode of that
+// conversation, which Needs.Conversation tells at each order, unless the order or the
+// setting for workers names others. The user is asked before a worker starts, unless the
+// mode is Free.
 func (h *Head) ToolsFor(program, conversation string) (ToolStart, error) {
-	if conversation != "" {
-		h.learn()
-	}
+	h.learn()
 	h.chat.Lock()
 	defer h.chat.Unlock()
 	d, open := h.doors[conversation]
@@ -55,7 +49,7 @@ func (h *Head) ToolsFor(program, conversation string) (ToolStart, error) {
 	}
 	if !open {
 		path, shut, err := bridge.Listen(temporary.Make, func(ctx context.Context, in io.Reader, out io.Writer) {
-			_ = h.ServeChat(context.WithValue(ctx, conversationKey{}, conversation), in, out) // it ends with the engine
+			_ = h.serveChat(context.WithValue(ctx, conversationKey{}, conversation), in, out) // it ends with the engine
 		})
 		if err != nil {
 			delete(h.doors, conversation)
@@ -82,7 +76,7 @@ func (h *Head) closeChat() {
 	}
 }
 
-// ServeTools is the program that Tools speaks of: it joins the engine with the
+// ServeTools is the program that ToolsFor speaks of: it joins the engine with the
 // Marshal that runs, until in ends. asked is false when args ask for something
 // else. It needs no Connect.
 func (h *Head) ServeTools(args []string, in io.Reader, out io.Writer) (asked bool, err error) {
@@ -92,8 +86,8 @@ func (h *Head) ServeTools(args []string, in io.Reader, out io.Writer) (asked boo
 	return true, bridge.Join(args[1], in, out)
 }
 
-// ServeChat answers the tool calls of one engine over a pair of streams.
-func (h *Head) ServeChat(ctx context.Context, in io.Reader, out io.Writer) error {
+// serveChat answers the tool calls of one engine over a pair of streams.
+func (h *Head) serveChat(ctx context.Context, in io.Reader, out io.Writer) error {
 	return tools.Server{Name: toolsName, Guide: guide, Tools: h.tools()}.Serve(ctx, in, out)
 }
 

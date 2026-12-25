@@ -50,8 +50,8 @@ func TestOwnMergesAreNoOutsideChanges(t *testing.T) {
 func TestFailedTryIsToldAtTheResult(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	run := b.build("Say hello")
-	open := b.needs.Engine.Open
-	b.needs.Engine.Open = func(context.Context, string, EngineChoice) (Session, error) {
+	open := b.needs.Engine.OpenFor
+	b.needs.Engine.OpenFor = func(context.Context, Opening) (Session, error) {
 		return nil, &Failure{Text: "The engine has no such model."}
 	}
 	if last := b.read(b.Rework(ctx, ReworkOrder{Run: run.ID, Note: "Louder"})); last.Kind != Failed {
@@ -67,7 +67,7 @@ func TestFailedTryIsToldAtTheResult(t *testing.T) {
 			t.Errorf("%q: %q", why, got)
 		}
 	}
-	b.needs.Engine.Open = open
+	b.needs.Engine.OpenFor = open
 	b.read(b.Rework(ctx, ReworkOrder{Run: run.ID, Note: "Louder"}))
 	if got := b.run(run.ID); got.Why != "" || got.Newer == "" {
 		t.Errorf("%+v", got)
@@ -124,7 +124,7 @@ func TestKilledWorkIsToldAsEnded(t *testing.T) {
 	_ = b.change(run.ID, func(k *kept) { k.Reviewing, k.ReviewLock = true, "gone" })
 	b.run(run.ID)
 	b.run(run.ID)
-	if len(told) != 2 || told[0] != (Happening{What: "build", Run: run.ID, Title: "Say hello", Text: closedWords, Chat: true}) || told[1].What != "review" || told[1].Text != closedWords {
+	if len(told) != 2 || told[0] != (Happening{What: "build", Title: "Say hello", Text: closedWords, Chat: true}) || told[1].What != "review" || told[1].Text != closedWords {
 		t.Errorf("%+v", told)
 	}
 	if text, err := b.receipt(run.ID); err != nil || !strings.Contains(text, closedWords) {

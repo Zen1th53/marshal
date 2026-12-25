@@ -15,8 +15,7 @@ import (
 
 // CheckOrder asks for one run of the project's tests.
 type CheckOrder struct {
-	Run     string // the work to test; empty: the user's branch, as it is committed
-	Command string // empty: that of the rules, else the usual one for such a project
+	Run string // the work to test; empty: the user's branch, as it is committed
 }
 
 const checkKind = "work-check"
@@ -78,7 +77,7 @@ func (h *Head) newCheck(ctx context.Context, o CheckOrder, chat bool) (*job, err
 		}
 	}
 	return h.begin(ctx, about{what: "check", run: o.Run, title: title, chat: chat}, func(ctx context.Context, j *job) Event {
-		c, last := h.check(ctx, j, place, commit, o.Command, from)
+		c, last := h.check(ctx, j, place, commit, from)
 		if last.Kind == Failed || last.Stopped {
 			return last
 		}
@@ -95,7 +94,7 @@ func (h *Head) newCheck(ctx context.Context, o CheckOrder, chat bool) (*job, err
 	})
 }
 
-func (h *Head) check(ctx context.Context, j *job, place workers.Place, commit, command string, from []string) (Check, Event) {
+func (h *Head) check(ctx context.Context, j *job, place workers.Place, commit string, from []string) (Check, Event) {
 	whole := context.WithoutCancel(ctx)
 	h.folders.Lock()
 	folder, err := h.workers.Show(whole, place, j.id, commit)
@@ -110,9 +109,7 @@ func (h *Head) check(ctx context.Context, j *job, place workers.Place, commit, c
 	if err != nil {
 		return Check{}, Event{Kind: Failed, Text: err.Error()}
 	}
-	if command == "" {
-		command = h.testCommand()
-	}
+	command := h.testCommand()
 	if command == "" {
 		command = check.Guess(folder.Work)
 	}

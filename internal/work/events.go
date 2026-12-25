@@ -23,13 +23,13 @@ func (h *Head) note(job string, a about, text string) {
 	h.noting.Lock()
 	defer h.noting.Unlock()
 	if all, err := h.lastEvents(); err == nil { // without it only the list for the chat lacks something
-		_ = h.saveJSON(eventsKind, eventsKey, events.Add(all, events.Entry{At: time.Now(), Job: job, What: a.what, Run: a.run, Title: a.title, Text: text, Chat: a.chat}))
+		_ = h.saveJSON(eventsKind, eventsKey, events.Add(all, events.Entry{At: time.Now(), Job: job, What: a.what, Run: a.run, Title: a.title, Text: text}))
 	}
 }
 
 func (h *Head) tell(a about, text string) {
 	if h.needs.Happened != nil {
-		h.needs.Happened(Happening{What: a.what, Run: a.run, Title: a.title, Text: text, Chat: a.chat, Conversation: a.terms.Conversation, With: a.terms.who})
+		h.needs.Happened(Happening{What: a.what, Title: a.title, Text: text, Chat: a.chat})
 	}
 }
 

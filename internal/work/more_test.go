@@ -289,7 +289,7 @@ func TestStrays(t *testing.T) {
 
 func TestIdentity(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
-	if who := b.Identity(ctx); who.Why == "" {
+	if who := b.Identity(ctx); who != (Identity{}) {
 		t.Errorf("%+v", who)
 	}
 	if b.SaveIdentity(ctx, "Somebody", "nowhere") == nil {
@@ -324,7 +324,7 @@ func TestChatOrders(t *testing.T) {
 	b.needs.Engines = func() []Named { return []Named{{"claude", "Claude Code"}, {"codex", "Codex"}} }
 	happened := make(chan Happening, 99)
 	b.needs.Happened = func(w Happening) { happened <- w }
-	start, err := b.Tools("/marshal")
+	start, err := b.ToolsFor("/marshal", "one")
 	if err != nil || start.Command != "/marshal" {
 		t.Fatalf("%+v %v", start, err)
 	}
@@ -394,7 +394,7 @@ func TestChatOrders(t *testing.T) {
 	var all []string
 	for len(happened) > 0 {
 		w := <-happened
-		if !w.Chat || w.Run == "" {
+		if !w.Chat || w.Title == "" {
 			t.Errorf("%+v", w)
 		}
 		all = append(all, w.What+" "+w.Text)

@@ -27,9 +27,6 @@ func (h *Head) TaskList() ([]Planned, error) {
 			}
 			if p.Run == "" || rank[state] > rank[p.State] {
 				p.State, p.Run = state, r.ID
-				if state == TaskDone {
-					p.Into = r.Into
-				}
 			}
 		}
 		list = append(list, p)

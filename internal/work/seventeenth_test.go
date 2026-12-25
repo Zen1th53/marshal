@@ -42,17 +42,18 @@ func (b *bench) autoRun() []string {
 
 // One run is told as one, with the one branch that has all of it, and never as closed.
 func TestOneOlderRunIsOneSentence(t *testing.T) {
-	b := newBench(t)
-	branches := b.autoRun()
-	_, notes := b.next().FromEarlier("auto", branches)
+	b, ctx := newBench(t), context.Background()
+	e := Earlier{Mode: "auto", Auto: []EarlierRun{{ID: "RUN-17", Branches: b.autoRun()}}}
+	notes := b.next().TakeEarlier(ctx, e).Notes
 	if len(notes) != 2 || strings.Contains(notes[1], "closed") || !strings.HasSuffix(notes[1], "on the branch "+oldRun+"integration.") {
 		t.Errorf("%q", notes)
 	}
-	if _, notes = b.next().FromEarlier("auto", branches); len(notes) != 0 {
-		t.Errorf("told again: %q", notes)
+	if a := b.next().TakeEarlier(ctx, e); len(a.Notes)+len(a.Work)+len(a.WorkText) != 0 {
+		t.Errorf("told again: %+v", a)
 	}
 	// Without a repository the names are told as they came.
-	if _, notes = New().FromEarlier("", branches); len(notes) != 1 || !strings.Contains(notes[0], "prices, "+oldRun+"about and ") {
+	b.needs.Folder, b.needs.Store, e.Mode = t.TempDir(), memory(), ""
+	if notes = b.next().TakeEarlier(ctx, e).Notes; len(notes) != 1 || !strings.Contains(notes[0], "prices, "+oldRun+"about and ") {
 		t.Errorf("%q", notes)
 	}
 }
@@ -66,7 +67,7 @@ func TestOlderStillOpen(t *testing.T) {
 	b.older("marshal/RUN-18/hours", "trunk", "hours.txt")
 	for start, want := range []int{3, 2} { // the mode is told once
 		a := b.next().TakeEarlier(ctx, e)
-		if a.Mode != "manual" || len(a.Notes) != want || len(a.Work) != 0 || a.WorkText != "" ||
+		if len(a.Notes) != want || len(a.Work) != 0 || a.WorkText != "" ||
 			!strings.Contains(a.Notes[want-2], "left alone here, because the older Marshal still has this folder open") || !strings.Contains(a.Notes[want-1], "hours.txt") {
 			t.Errorf("start %d: %+v", start, a)
 		}
@@ -120,8 +121,8 @@ func TestOlderWorkWaits(t *testing.T) {
 	if _, err := b.Accept(ctx, one.ID); err != nil || read(b.repo, "hours.txt") != "hours.txt\n" {
 		t.Errorf("%v", err)
 	}
-	if _, notes := b.next().FromEarlier("manual", nil); len(notes) != 0 {
-		t.Errorf("%q", notes)
+	if a := b.next().TakeEarlier(ctx, Earlier{Mode: "manual"}); len(a.Notes)+len(a.Work)+len(a.WorkText) != 0 {
+		t.Errorf("%+v", a)
 	}
 }
 

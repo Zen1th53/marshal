@@ -110,7 +110,7 @@ func TestWorkerRunsAsTheConversation(t *testing.T) {
 	if !strings.Contains(said, "Nothing has started yet") || !strings.Contains(said, who) || !strings.Contains(said, j.ID) {
 		t.Error(said)
 	}
-	if r := w.run(j.ID); r.Question == nil || r.Waits != waitsForIt || r.Branch != "" || r.Conversation != "one" || j.Conversation != "one" {
+	if r := w.run(j.ID); r.Question == nil || r.Waits != waitsForIt || r.Branch != "" {
 		t.Errorf("%+v", r)
 	}
 	q := j.Question
@@ -146,9 +146,6 @@ func TestWorkerRunsAsTheConversation(t *testing.T) {
 		h := <-happened
 		if h.What == "build" {
 			told = append(told, h.Text)
-			if h.Conversation != "one" || h.With != who {
-				t.Errorf("%+v", h)
-			}
 		}
 	}
 	if !slices.Equal(told, []string{asksWords, "started", "finished"}) {

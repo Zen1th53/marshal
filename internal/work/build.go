@@ -77,7 +77,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	k := kept{
 		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, State: Running,
-			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base, Conversation: o.Terms.Conversation},
+			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
 		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
 		Language: h.languageOf(task),
 	}
@@ -167,11 +167,8 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		k.Met = mine
 		k.Solve = append(slices.Clone(k.Solve), told.Conflict...)
 	}
-	var env []string
-	if h.needs.Engine.OpenFor != nil { // nothing else can pass them on
-		env = caches.Make(folder.Work, folder.Path)
-		k.Caches = len(env) > 0
-	}
+	env := caches.Make(folder.Work, folder.Path)
+	k.Caches = len(env) > 0
 	if err := h.save(k); err != nil {
 		return h.endRun(k, fail(err))
 	}

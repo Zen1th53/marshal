@@ -30,8 +30,8 @@ const (
 )
 
 type mark struct {
-	Tree, Commit string
-	At           time.Time
+	Tree string
+	At   time.Time
 }
 
 // Mark remembers the user's folder as it is now, under a name of the caller, for
@@ -48,7 +48,7 @@ func (h *Head) Mark(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if h.saveJSON(markKind, name, mark{Tree: tree, Commit: place.Base, At: time.Now()}) != nil {
+	if h.saveJSON(markKind, name, mark{Tree: tree, At: time.Now()}) != nil {
 		return errors.New("The state of your folder could not be remembered.")
 	}
 	return nil
@@ -149,7 +149,6 @@ func (h *Head) between(ctx context.Context, s Source) (top, sub, from, to string
 
 // ReviewedChanges is a review of changes that no worker made.
 type ReviewedChanges struct {
-	ID     string
 	Source Source
 	Review Review
 }
@@ -186,7 +185,7 @@ func (h *Head) newLook(ctx context.Context, s Source, order string, engine Engin
 		if r == nil {
 			return last
 		}
-		if h.saveJSON(lookKind, j.id, ReviewedChanges{ID: j.id, Source: s, Review: *r}) != nil {
+		if h.saveJSON(lookKind, j.id, ReviewedChanges{Source: s, Review: *r}) != nil {
 			return Event{Kind: Failed, Text: "The review could not be saved."}
 		}
 		last.Review = r
@@ -204,7 +203,6 @@ func (h *Head) ReviewsOfChanges() ([]ReviewedChanges, error) {
 	for _, r := range records {
 		var one ReviewedChanges
 		if readRecord(r, &one) == nil { // one damaged record must not hide the others
-			one.ID = r.Key // those of an earlier version have none
 			all = append(all, one)
 		}
 	}
