@@ -90,7 +90,7 @@ func TestMoreOfTheMap(t *testing.T) {
 
 	place, _ := json.Marshal(fields{"ready": true, "state": "map", "can": fields{"point": true, "talk": true, "readpart": true, "inside": true, "plan": true, "builder": true}})
 	b := mountMap(t, m, fields{"places": fields{"map": json.RawMessage(place)}})
-	b.run(`globalThis.show = place => map.update({settingsActions: {projectId: "/p"}, settings: {engines: {claude: {model: {options: [{id: "opus", name: "Opus", efforts: [{id: "high", name: "High"}]}]}}, codex: {model: {options: [{id: "gpt", name: "GPT"}]}}}},
+	b.run(`globalThis.show = place => map.update({folder: "/p", settings: {engines: {claude: {model: {options: [{id: "opus", name: "Opus", efforts: [{id: "high", name: "High"}]}]}}, codex: {model: {options: [{id: "gpt", name: "GPT"}]}}}},
 	  places: {map: {version: ++version, trouble: "", busy: "", indexed: true, ...place}}}, {current: "architecture"});
 	  found = {status: "done", read: true, old: true, made: "2026-01-02T09:00:00Z"}; globalThis.here = ` + string(place) + `; show(here)`)
 	b.run(`press(slot, "Select Store")`)

@@ -362,8 +362,7 @@ type fields = map[string]any
 // Frame is everything the page draws at once.
 func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	frame := p.chat.Draw(sign, sayMax)
-	folder, engines := frame["folder"], frame["engines"]
-	delete(frame, "folder")
+	engines := frame["engines"]
 	delete(frame, "engines")
 	places := fields{}
 	for name, one := range p.places {
@@ -372,11 +371,6 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	// Locked: the frame only names them, so there is nothing to read or to press.
 	places["security"], places["auto"] = security.Frame(), auto.Frame()
 	none := []any{}
-	actions := fields{"projectId": folder, "capabilities": none}
-	look := p.settings.Look()
-	if look != nil {
-		actions["console"] = p.settings.StatusLine()
-	}
 	now := time.Now()
 	console := frame["console"].(fields)
 	if leads, _ := frame["marshal"].(fields)["provider"].(string); leads != "" {
@@ -389,14 +383,13 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	steps, asks := p.chat.Record()
 	rest := fields{
 		"v": 1, "now": now.UTC().Format(time.RFC3339Nano), "screen": "ready",
-		"places": places, "look": look,
-		"settings":        fields{"revision": 0, "rows": none, "changes": none, "engines": engines},
-		"settingsActions": actions,
-		"plan":            fields{"stages": none, "total": 0, "done": 0},
-		"lanes":           fields{"items": p.work.Lanes(now)},
-		"steps":           fields{"items": steps},
-		"system":          p.computer.System(),
-		"tasks":           none, "limits": p.limits.Accounts(now), "approvals": none,
+		"places": places, "look": p.settings.Look(), "statusLine": p.settings.StatusLine(),
+		"settings": fields{"revision": 0, "rows": none, "changes": none, "engines": engines},
+		"plan":     fields{"stages": none, "total": 0, "done": 0},
+		"lanes":    fields{"items": p.work.Lanes(now)},
+		"steps":    fields{"items": steps},
+		"system":   p.computer.System(),
+		"tasks":    none, "limits": p.limits.Accounts(now), "approvals": none,
 		"workers":  p.team.Workers(func(engine string) int { return p.limits.Left(engine, now) }),
 		"requests": asks, "activity": p.logs.Activity(), "keys": none,
 		"paused": nil, "waiting": nil,

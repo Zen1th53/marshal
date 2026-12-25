@@ -203,7 +203,7 @@ func mountMap(t *testing.T, m, board fields) *browser {
 	    press: async (b, action, fields) => { sent.push(JSON.stringify([action, fields || {}])); return reply; }};
 	  globalThis.map = adapter.mountConsoleArchitecture({nav, map: slot}, component, outside);
 	  globalThis.version = 0;
-	  globalThis.show = (place, again = true) => map.update({settingsActions: {projectId: "/p"}, places: {map: place && {version: again ? ++version : version, trouble: "", busy: "", indexed: true, can: {}, ...place}}}, {current: "architecture"});
+	  globalThis.show = (place, again = true) => map.update({folder: "/p", places: {map: place && {version: again ? ++version : version, trouble: "", busy: "", indexed: true, can: {}, ...place}}}, {current: "architecture"});
 	  globalThis.all = {index: true, create: true, accept: true, point: true, conform: true, find: true, uses: true, search: true, related: true, overview: true, lines: true};
 `)
 	place, err := json.Marshal(at(board, "places.map"))

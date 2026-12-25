@@ -26,14 +26,12 @@ export function mountConsoleLogsView(slots, component) {
   }
 
   // Call on every frame and on every change of view.
-  // view: {current, advanced}; without advanced the saved switch decides.
+  // view: {current}
   function update(next, view = {}) {
     if (disposed || !next) return;
     const changed = next !== frame;
     frame = next;
-    const advanced = typeof view.advanced === "boolean" ? view.advanced :
-      next.settingsActions?.console?.preference?.advanced === true;
-    const visible = advanced && view.current === "logs";
+    const visible = view.current === "logs";
     const focused = host.contains(doc.activeElement);
     host.hidden = !visible;
     if (!visible) {

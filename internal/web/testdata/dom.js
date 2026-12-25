@@ -108,7 +108,7 @@
         remove: (...cs) => { el.className = el.classList.list().filter(c => !cs.includes(c)).join(" "); },
         toggle: (c, on = !el.classList.contains(c)) => (el.classList[on ? "add" : "remove"](c), on)
       };
-      Object.assign(this, {value: "", scrollTop: 0, scrollLeft: 0, scrollHeight: 400, clientHeight: 400, clientWidth: 800, offsetWidth: 800, offsetHeight: 40, offsetTop: 0, offsetLeft: 0, open: false, selectionStart: 0, selectionEnd: 0, tabIndex: -1, disabled: false});
+      Object.assign(this, {value: "", scrollTop: 0, scrollLeft: 0, scrollHeight: 400, clientHeight: 400, clientWidth: 800, scrollWidth: 800, offsetWidth: 800, offsetHeight: 40, offsetTop: 0, offsetLeft: 0, open: false, selectionStart: 0, selectionEnd: 0, tabIndex: -1, disabled: false});
     }
     get id() { return this.at.id || ""; } set id(v) { this.at.id = v; }
     get className() { return this.at.class || ""; } set className(v) { this.at.class = String(v); }

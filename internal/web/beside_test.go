@@ -158,7 +158,7 @@ func TestBesideAPartOnThePage(t *testing.T) {
 		"logic": fields{"layouts": fields{"An order": fields{"nodes": []any{node("s1", 0), node("s2", 300)}, "edges": []any{fields{"id": "w1", "points": []any{[]any{150, 30}, []any{300, 30}}, "label_at": []any{220, 20}, "caption": "it fits"}}, "width": 600, "height": 200}},
 			"labels": fields{"s1": "Ask", "s2": "Pay"}, "ends": fields{"w1": []any{"s1", "s2"}}, "actors": fields{"s1": "Buyer"}, "kinds": fields{}, "links": fields{"shop": []any{"An order"}}}}
 	b := mountMap(t, m, fields{"places": fields{"map": fields{"ready": true, "state": "map", "can": fields{"point": true, "talk": true, "order": true}}}})
-	b.run(`globalThis.tell = talks => map.update({settingsActions: {projectId: "/p"}, settings: {engines: {claude: {}, codex: {}}}, places: {map: {ready: true, state: "map", version, trouble: "", busy: "", indexed: true, can: {point: true, talk: true, order: true}, talks}}}, {current: "architecture"});
+	b.run(`globalThis.tell = talks => map.update({folder: "/p", settings: {engines: {claude: {}, codex: {}}}, places: {map: {ready: true, state: "map", version, trouble: "", busy: "", indexed: true, can: {point: true, talk: true, order: true}, talks}}}, {current: "architecture"});
 	  tell({}); slot.querySelectorAll(".ca-node").find(e => e.getAttribute("aria-label") === "Shop").onclick();
 	  globalThis.box = slot.querySelector(".ca-beside textarea"); box.value = "Why?"; box.oninput(); press(slot, "Ask here about Shop")`)
 	b.last(`"talk"`, `"id":"shop"`, `"words":"Why?"`, `"digest":"two"`)

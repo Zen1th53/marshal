@@ -238,8 +238,8 @@ func TestSettings(t *testing.T) {
 	}
 	w, p := openWith(t, needs)
 	board := p.shows("look.appearance", "dark")
-	if at(board, "settingsActions.console.preference.layout.0.id") != "time" || at(board, "settingsActions.console.preference.layout.1.enabled") != true {
-		t.Fatalf("the status line is %v", at(board, "settingsActions.console"))
+	if at(board, "statusLine.0") != "time" || at(board, "statusLine.1") != "engine" || at(board, "statusLine.2") != nil {
+		t.Fatalf("the status line is %v", at(board, "statusLine"))
 	}
 	p.shows("places.settings.groups.0.settings.0.parts.0.options.1.chosen", true)
 	p.says(p.do("settings", "set", fields{"id": "permissions", "option": "plan"}), "done")

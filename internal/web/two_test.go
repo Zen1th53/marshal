@@ -458,7 +458,7 @@ func TestStatusLineWithTwoModels(t *testing.T) {
 	b := newBrowser(t)
 	b.module("line", "console-status.js")
 	b.run(`const slot = document.createElement("div"); document.body.append(slot);
-	  globalThis.show = second => { slot.replaceChildren(); line.renderStatus(slot, {snapshot: {now: "2026-01-01T00:00:00Z", marshal: {provider: "claude", model: "opus", effort: "high", second}}, preference: {layout: [{id: "engine", enabled: true}]}, presets: [], callbacks: {}}); return slot.querySelector(".cs-line").textContent; }`)
+	  globalThis.show = second => { slot.replaceChildren(); line.renderStatus(slot, {snapshot: {now: "2026-01-01T00:00:00Z", marshal: {provider: "claude", model: "opus", effort: "high", second}}, layout: ["engine"], now: () => 0}); return slot.querySelector(".cs-line").textContent; }`)
 	b.says(`show({provider: "codex", model: "gpt-6-luna", effort: "low"})`, "Claude", "Opus · high", "+ Codex 6 Luna · low")
 	if got := b.says(`show()`); strings.Contains(got, "+") {
 		t.Errorf("one model: %s", got)

@@ -180,7 +180,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
       live.compare = null;
     }
     // While something runs that asks for the whole place, an old map stays.
-    map.update({settingsActions: {projectId: project, capabilities: []}, architecture: snapshot ? {accepted: !!snapshot.accepted, revision: snapshot.revision} : null}, shown, live);
+    map.update({folder: project, architecture: snapshot ? {accepted: !!snapshot.accepted, revision: snapshot.revision} : null}, shown, live);
   }
 
   function labelled(name) {
@@ -192,23 +192,23 @@ export function mountConsoleArchitecture(slots, component, controller) {
     frame = next;
     state = next.places?.map || {};
     offline = !!view.offline;
-    const id = next.settingsActions?.projectId || "", can = JSON.stringify(state.can || {});
+    const id = next.folder || "", can = JSON.stringify(state.can || {});
     if (project !== id || can !== offered) {
       if (project !== id) { snapshot = past = compared = null; count++; read = -1; phase = "loading"; }
       project = id;
       offered = can;
       remount();
     }
-    const advanced = view.advanced ?? next.settingsActions?.console?.preference?.advanced === true, current = view.current, wasVisible = visible;
+    const current = view.current, wasVisible = visible;
     visible = current === "architecture";
     // Leaving with the focus inside: it goes to the view that opened, and back here later.
     const leaving = wasVisible && !visible && slots.map.contains(page.activeElement);
     if (leaving) returnFocus = page.activeElement.getAttribute("aria-label");
     slots.map.hidden = !visible;
-    const key = JSON.stringify([advanced, current || "", view.filter || ""]);
+    const key = JSON.stringify([current || "", view.filter || ""]);
     if (key !== navKey) {
       navKey = key;
-      nav.update({advanced, current, filter: view.filter || ""});
+      nav.update({current, filter: view.filter || ""});
     }
     if (!visible) {
       if (wasVisible) map.leave?.();

@@ -318,7 +318,7 @@ export function mountConsoleView(slot, board) {
   }
 
   return {
-    update(frame, view) { state = frame.places?.install; project = frame.settingsActions?.projectId || ""; offline = !!view.offline; paintTop(); },
+    update(frame, view) { state = frame.places?.install; project = frame.folder || ""; offline = !!view.offline; paintTop(); },
     // Another part of the page tells what went wrong. What is written stays.
     open(text) { if (text && !words.value.trim()) { words.value = text; words.oninput(); } words.focus(); },
     dispose() { root.remove(); }

@@ -653,7 +653,7 @@ export function architecture(root, actions = {}) {
     // With its own address the review tells the state of the Accept itself.
     if (live.desk?.door && !live.desk.readOnly) live = { ...live, accept: live.desk.accept(!!code) };
     if (next && !next.selected && !next.proposal) past = next.history || [];
-    caps = frame.settingsActions?.capabilities || [];
+    caps = [];
     readOnly = !!(frame.review?.readOnly || snapshot?.read_only || snapshot?.selected || snapshot?.proposal);
     elements = new Map(Object.values(snapshot?.records?.elements || {}).filter(e => !e.tombstone).map(e => [e.key, e]));
     nodes = new Map();
@@ -837,7 +837,7 @@ export function architecture(root, actions = {}) {
     }, { "aria-label": "Draw " + id + " from its code", "aria-busy": String(wait), class: "ca-quiet ca-code-open" + (wait ? " ca-waiting" : "") }));
     if (codeSaid?.part === id) host.append(element("p", codeSaid.text, { class: "ca-muted", role: "status" }));
   }
-  const projectOf = frame => frame?.settingsActions?.projectId || "";
+  const projectOf = frame => frame?.folder || "";
   // An open list closes with the next click anywhere else.
   root.onclick = event => {
     if (!opened || event.target.closest?.(".ca-menu")) return;

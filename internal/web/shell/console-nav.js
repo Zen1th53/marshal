@@ -73,7 +73,7 @@ export function sectionIcon(id) {
 export function marks(frame) {
   const out = {}, f = frame || {};
   // The question of the open conversation, and those of the others.
-  const waits = f.waits || [], here = f.console?.attention && !f.console.quietResult ? 1 : 0, talks = here + waits.filter(w => w.place === "chat").length;
+  const waits = f.waits || [], here = f.console?.attention ? 1 : 0, talks = here + waits.filter(w => w.place === "chat").length;
   if (talks) out.chat = {needs: true, text: talks > 1 ? String(talks) : "", words: talks > 1 ? talks + " questions wait for you" : here ? "waits for you" : "a question waits in another conversation"};
   const places = f.places || {}, work = places.work || {}, jobs = (work.jobs || []).filter(j => j.state === "running");
   const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length, held = (work.runs || []).filter(r => r.held).length, cut = (work.runs || []).filter(r => r.cut).length;

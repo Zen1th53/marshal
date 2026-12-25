@@ -1,6 +1,6 @@
 // Keep one instance per thread. The caller supplies only authorized callbacks
 // for the current snapshot. Resolve a mutation with {accepted: true} only
-// after reconciling its receipt. No retry or mutation of the supplied queue.
+// after Marshal took it. No retry.
 //
 // The value of the textarea is not always the whole message: a long paste is
 // folded to one line there. Read the message with text() and set it with
@@ -21,7 +21,6 @@ function createConsoleComposer() {
   }
 
   const element = make("div", "console-compose");
-  const queue = make("div", "cc-queue");
   const row = make("div", "cc-row");
   const input = make("textarea", "cc-input");
   input.rows = 1;
@@ -68,7 +67,7 @@ function createConsoleComposer() {
   unfold.hidden = true;
   tools.append(unfold, later);
   row.append(input, functions, submit, context, tools);
-  element.append(queue, row, feedback, reason);
+  element.append(row, feedback, reason);
 
   // Folded pastes.
   const foldLines = 4, foldLength = 800;
@@ -212,7 +211,7 @@ function createConsoleComposer() {
   }
   function controls() {
     const stop = stopping();
-    functions.hidden = state.mode !== "manual" || !state.functions;
+    functions.hidden = !state.functions;
     submit.hidden = !stop && !state.send;
     submit.disabled = stop ? halting : busy || !input.value.trim();
     later.hidden = !stop || !state.send || !state.later || !input.value.trim();
@@ -229,7 +228,6 @@ function createConsoleComposer() {
     const why = !state.send && state.reason || "";
     if (reason.textContent !== why) reason.textContent = why;
     reason.hidden = !why;
-    for (const action of queue.querySelectorAll("button")) action.disabled = busy;
   }
   async function invoke(action, message) {
     if (busy || typeof action !== "function") return;
@@ -296,13 +294,6 @@ function createConsoleComposer() {
     }
   });
 
-  // A message that joins the queue fades in once. The queue is drawn anew on
-  // every change, so the messages it already showed stay as they are.
-  function appear(el) {
-    if (!document.hidden && typeof el.animate === "function") el.animate({opacity: [0, 1]}, {duration: 120, easing: "ease-out"});
-  }
-
-  let queueKey, queued = null;
   function update(next) {
     state = next;
     const pct = state.contextPct;
@@ -319,23 +310,6 @@ function createConsoleComposer() {
       context.setAttribute("aria-valuetext", pct + "% used" + (gauge ? " of " + size + " tokens" : ""));
     }
     prompt();
-    const items = state.queue || [];
-    const key = JSON.stringify([!!state.edit, !!state.remove, items.map(x => [x.id, x.text])]);
-    if (key !== queueKey) {
-      queueKey = key;
-      queue.replaceChildren();
-      for (const item of items) {
-        const chip = make("div", "cc-item");
-        const name = make("span", "");
-        name.textContent = item.text;
-        chip.append(name);
-        if (state.edit) chip.append(button("Edit", () => state.edit(item.id)));
-        if (state.remove) chip.append(button("Remove", () => invoke(() => state.remove(item.id))));
-        queue.append(chip);
-        if (queued && !queued.has(item.id)) appear(chip);
-      }
-      queued = new Set(items.map(x => x.id));
-    }
     controls();
     askDrafts();
   }

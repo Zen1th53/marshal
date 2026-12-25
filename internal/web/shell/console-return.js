@@ -3,34 +3,15 @@
 import {notifyActivity} from "./console-attention.js";
 
 const byID = id => document.getElementById(id);
-const summary = byID("console-return"), news = byID("console-news");
+const summary = byID("console-return");
 const inbox = byID("console-inbox");
-let latest, visit, storageKey, version;
+let latest, visit, storageKey;
 
 function read(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 }
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* This tab still works. */ }
-}
-
-// The bar stands only with something to say: a version without words of what
-// is new in it shows nothing.
-function release(value, words) {
-  if (!value || value + words === version) return;
-  version = value + words;
-  const key = "marshal-news-" + value;
-  news.hidden = value === "dev" || !words || read(key) === true;
-  if (news.hidden) return;
-  const title = news.querySelector("strong");
-  title.textContent = "New in " + value.replace(/^v/, "") + ":";
-  const text = document.createElement("span");
-  text.textContent = " " + words;
-  news.querySelector("span").replaceChildren(title, text);
-  news.querySelector("button").onclick = () => {
-    news.hidden = true;
-    save(key, true);
-  };
 }
 
 // Everything that waits for the user, as the list on the first page has it.
@@ -107,7 +88,7 @@ document.addEventListener("visibilitychange", () => {
 // for notifications, even when the tab starts in the background.
 export function update(frame) {
   const next = snapshot(frame);
-  const key = "marshal-visit-" + fingerprint(JSON.stringify([frame.top.project, frame.currentRunId || frame.top.run]));
+  const key = "marshal-visit-" + fingerprint(JSON.stringify([frame.top.project]));
   if (storageKey !== key) {
     storageKey = key;
     latest = null;
@@ -115,7 +96,6 @@ export function update(frame) {
     visit = read(key);
     if (!Array.isArray(visit?.rows)) visit = null;
   }
-  release(frame.top.version, typeof frame.top.releaseNote === "string" ? frame.top.releaseNote.trim() : "");
   inbox.hidden = !next.waiting;
   inbox.querySelector("span").textContent = next.waiting || "";
 
