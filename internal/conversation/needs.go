@@ -34,6 +34,13 @@ type Needs struct {
 	// It is asked in every turn, so it has to be quick; "" leaves the id. It may be
 	// nil: then it is the ids.
 	Titles func(engine, model string) (engineTitle, modelTitle string)
+	// UsualEffort is the id of the effort that the windows show for a model when none was
+	// chosen, by the ids of the engine and the model; "" when the model has none or it is not
+	// known. A message, a choice or a second model that names a model without an effort gets
+	// it, so that the engine does what the screen says. It is asked in every turn and while
+	// the user chooses, so it has to be quick, and it may not call this head. It may be nil:
+	// then the effort stays open.
+	UsualEffort func(engine, model string) string
 	// Known is a text about the project, such as what is remembered of it, that
 	// every new engine session is told before the first message; "" for nothing.
 	// It may be nil.

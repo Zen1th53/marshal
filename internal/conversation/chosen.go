@@ -132,17 +132,22 @@ func (h *Head) SetVoices(conversation string, lead Voice, second *Voice) error {
 			return v
 		}
 		explicit := lead.PermissionMode
-		to := whole(lead).lead(now)
+		to := h.whole(whole(lead)).lead(now)
 		if explicit != "" {
 			to.PermissionMode, to.ModeUnknown = explicit, false
 		}
 		next := chosen{Lead: &to, ModeStays: to.Engine == now.Engine && to.PermissionMode == now.PermissionMode}
 		if second != nil {
-			v := whole(*second)
+			v := h.whole(whole(*second))
 			if v.is(Message{Engine: to.Engine, Account: to.Account, Model: to.Model}) {
 				return chosen{}, errSameModel
 			}
 			next.Second = &v
+		}
+		now.Effort = h.effortOf(now.Engine, now.Model, now.Effort) // it can be from a time when none was named
+		if now.Second != nil {
+			before := h.whole(*now.Second)
+			now.Second = &before
 		}
 		same := to
 		same.Second = now.Second
@@ -167,6 +172,7 @@ func (h *Head) SetSecond(conversation string, v Voice) error {
 			return chosen{}, errSameModel
 		}
 		v.keepMode(now.Second)
+		v = h.whole(v)
 		return chosen{Second: &v}, nil
 	})
 }
@@ -311,7 +317,7 @@ func (h *Head) seated(m Message, isNew bool) (Message, error) {
 		}
 	}
 	if m.Second != nil {
-		own := *m.Second
+		own := h.whole(*m.Second)
 		own.keepMode(before.Second)
 		m.Second = &own
 	}
