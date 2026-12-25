@@ -193,17 +193,17 @@ func (b *Book) Open(conversation string) (Heading, [][]byte, error) {
 	return h, bodies, nil
 }
 
-// Last returns the body of a conversation's last turn, or nil when there is none.
-func (b *Book) Last(conversation string) ([]byte, error) {
+// Last returns a conversation and the body of its last turn, or nil when there is none.
+func (b *Book) Last(conversation string) (Heading, []byte, error) {
 	h, err := b.heading(conversation)
 	if err != nil || len(h.Turns) == 0 {
-		return nil, err
+		return h, nil, err
 	}
 	r, _, err := b.store.Load(kindTurn, turnKey(conversation, h.Turns[len(h.Turns)-1]))
 	if err != nil {
-		return nil, errRead
+		return Heading{}, nil, errRead
 	}
-	return r.Data, nil
+	return h, r.Data, nil
 }
 
 // Find returns every title and turn that holds the text, in any letter case.

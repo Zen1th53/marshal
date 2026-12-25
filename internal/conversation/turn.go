@@ -41,6 +41,7 @@ type running struct {
 	kept   bool // the turn is saved, so the message waits no more
 	again  bool // the message was sent before; see Head.SendAgain
 	free   bool // the turn failed, and what waits goes on nevertheless
+	holds  bool // the turn failed, and what waited then is held already
 	chose  bool // another lead was chosen meanwhile; needs Head.mu
 	cutOff bool // the window or Marshal closed while the message waited for a limit
 
@@ -105,6 +106,7 @@ func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 	isNew := m.Conversation == ""
 	if !isNew {
 		m.Before, m.Origin = nil, nil
+		m = h.heard(m)
 	}
 	if m.Origin != nil && (m.Origin.Engine == "" || m.Origin.Session == "") {
 		m.Origin = nil
@@ -203,6 +205,7 @@ func (h *Head) Close() {
 		all = append(all, live)
 	}
 	h.sessions.UnprepareAll()
+	h.seconds.UnprepareAll()
 	h.mu.Unlock()
 	for _, live := range all {
 		live.stop()
@@ -279,7 +282,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	if m.Second != nil && m.Who != SeatLead {
 		turn.SecondReply = &SecondReply{State: TurnStopped, CutOff: true, EndedByMarshal: true, Facts: h.factsOfSecond(m.Second, live)}
 	}
-	turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Model)
+	turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Account, m.Model)
 	moved := h.voicesOf(m.Conversation, isNew, turn)
 	// The message is saved before it is sent. If that fails, saving the whole
 	// turn below fails as well and the user is told there.
@@ -366,7 +369,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 	}
 	first := ""
 	if origin != nil {
-		first, _ = h.titles(origin.Engine, "")
+		first, _ = h.titles(origin.Engine, origin.Account, "")
 	}
 	if s.From.Copy && !s.KnowsFirst && !answered(earlier) { // it would answer without what the user goes on with
 		h.sessions.Drop(m.Conversation)

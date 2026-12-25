@@ -62,6 +62,9 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 		r.Limited, ended.Limited = result.Limit != nil, result.Limit != nil
 		ended.Text, ended.Button, ended.SignIn = r.Failure, r.Button, r.SignIn
 	}
+	if r.State == TurnFailed && m.Who == SeatSecond {
+		h.holdWaiting(live)
+	}
 	a.tell(ended)
 	return r
 }
@@ -103,7 +106,7 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 	if introducing {
 		told := append(convert(m.Before, toReplySaid), said(earlier)...)
 		if origin := originOf(m, earlier); origin != nil {
-			engine, _ := h.titles(origin.Engine, "")
+			engine, _ := h.titles(origin.Engine, origin.Account, "")
 			told = origin.tell(engine, told)
 		}
 		before, whole := reply.Before(told, contextOfSecond(earlier, *m.Second))
@@ -155,7 +158,7 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 		return nil, errNoTwo
 	}
 	v := m.Second
-	choice := session.Choice{Engine: v.Engine, Account: v.Account, Model: v.Model, Effort: v.Effort}
+	choice := v.choice()
 	say := func(line string) {
 		if line != "" {
 			a.tell(Event{Kind: Progress, Text: line})
@@ -164,11 +167,10 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 	// A new conversation names its second itself, and an old one can have one that would not
 	// be taken now, so it is looked at here too.
 	if may := h.Advising(v.Engine); !may.Possible {
-		h.seconds.Drop(m.Conversation)
+		h.closeSecond(m.Conversation)
 		return nil, &leftRole{sentence: may.Text}
 	}
-	first, _ := least(h.needs.Engine.Reads(v.Engine).Modes) // the mode to open it in
-	s, err := h.seconds.Get(stop, m.Conversation, choice, first, from, say)
+	s, err := h.seconds.Get(stop, m.Conversation, choice, h.readingMode(v.Engine), from, say)
 	if err != nil {
 		return nil, err
 	}

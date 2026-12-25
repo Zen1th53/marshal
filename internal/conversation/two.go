@@ -50,6 +50,9 @@ func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNe
 		}
 		ended := last
 		ended.Kind, ended.Facts = VoiceEnded, turn.Facts
+		if last.Kind == Failed {
+			h.holdWaiting(live)
+		}
 		live.tell(ended)
 		live.saved.lead(*turn) // the second may still go on
 	}
@@ -105,6 +108,6 @@ func (h *Head) keptSession(live *running, m Message, isNew bool) string {
 
 func (h *Head) factsOfSecond(v *Voice, live *running) Facts {
 	f := Facts{Sent: live.sent}
-	f.Engine, f.Model = h.titles(v.Engine, v.Model)
+	f.Engine, f.Model = h.titles(v.Engine, v.Account, v.Model)
 	return f
 }

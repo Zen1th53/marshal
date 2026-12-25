@@ -32,6 +32,9 @@ type Needs struct {
 	// It is asked in every turn, so it has to be quick; "" leaves the id. It may be
 	// nil: then it is the ids.
 	Titles func(engine, model string) (engineTitle, modelTitle string)
+	// TitlesFor is Titles for one account of the engine, as in EngineChoice.Account: accounts
+	// can have other models. Where it is set, Titles is not asked. It may be nil.
+	TitlesFor func(engine, account, model string) (engineTitle, modelTitle string)
 	// UsualEffort is the id of the effort that the windows show for a model when none was
 	// chosen, by the ids of the engine and the model; "" when the model has none or it is not
 	// known. A message, a choice or a second model that names a model without an effort gets
@@ -241,19 +244,23 @@ type Store struct {
 	Delete func(kind, key string) error        // no error when it is not there
 }
 
-// titles are Needs.Titles, or the ids.
-func (h *Head) titles(engine, model string) (string, string) {
-	if h.needs.Titles == nil || engine == "" {
-		return engine, model
+// titles are Needs.TitlesFor or Needs.Titles, or the ids.
+func (h *Head) titles(engine, account, model string) (string, string) {
+	engineTitle, modelTitle := "", ""
+	switch {
+	case engine == "":
+	case h.needs.TitlesFor != nil:
+		engineTitle, modelTitle = h.needs.TitlesFor(engine, account, model)
+	case h.needs.Titles != nil:
+		engineTitle, modelTitle = h.needs.Titles(engine, model)
 	}
-	engineTitle, modelTitle := h.needs.Titles(engine, model)
 	return cmp.Or(engineTitle, engine), cmp.Or(modelTitle, model)
 }
 
 // Connect gives the head what it needs. It is called once, before anything else.
 func (h *Head) Connect(n Needs) {
 	h.needs = n
-	h.running = map[string]*running{}
+	h.running, h.left = map[string]*running{}, map[string][]leftBehind{}
 	h.board = watch.New[Question]()
 	var setMode func(context.Context, any, string) error
 	if n.Engine.SetMode != nil {

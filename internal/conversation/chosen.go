@@ -61,8 +61,7 @@ func (h *Head) voicesOf(conversation string, isNew bool, t Turn) func(Turn) {
 	}
 	told := of(t.Engine, t.Account, t.Model, t.Effort, t.Second)
 	if !isNew {
-		if c, err := h.Open(conversation); err == nil {
-			now := c.GoesOn
+		if now, err := h.GoesOn(conversation); err == nil {
 			told = of(now.Engine, now.Account, now.Model, now.Effort, now.Second)
 		}
 	}
@@ -157,18 +156,18 @@ func (h *Head) SetVoices(conversation string, lead Voice, second *Voice) error {
 func (h *Head) choose(conversation string, change func(now Settings) (chosen, error)) error {
 	h.choosing.Lock()
 	defer h.choosing.Unlock()
-	c, err := h.Open(conversation)
+	now, err := h.GoesOn(conversation)
 	if err != nil {
 		return err
 	}
-	next, err := change(c.GoesOn)
+	next, err := change(now)
 	if err == errNoChange {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if v := next.Second; v != nil && (c.GoesOn.Second == nil || !v.is(Message{Engine: c.GoesOn.Second.Engine, Account: c.GoesOn.Second.Account, Model: c.GoesOn.Second.Model})) {
+	if v := next.Second; v != nil && (now.Second == nil || !v.is(Message{Engine: now.Second.Engine, Account: now.Second.Account, Model: now.Second.Model})) {
 		if a := h.Advising(v.Engine); !a.Possible {
 			return errors.New(a.Text)
 		}
@@ -187,7 +186,8 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 	if err != nil {
 		return err
 	}
-	h.leaveOpen(conversation, c.GoesOn, next.Lead)
+	h.leaveOpen(conversation, now, next.Lead)
+	h.leaves(conversation, now, next.on(now))
 	h.board.Chosen(conversation)
 	h.mu.Lock()
 	live := h.running[conversation]
@@ -229,20 +229,25 @@ func (h *Head) dropSecond(conversation string) {
 	if !h.seconds.Has(conversation) {
 		return
 	}
-	if c, err := h.Open(conversation); err != nil || c.GoesOn.Second == nil {
-		h.seconds.Drop(conversation)
+	if now, err := h.GoesOn(conversation); err != nil || now.Second == nil {
+		h.closeSecond(conversation)
 	}
+}
+
+// closeSecond closes the session of the second, also one that is just being made ready.
+func (h *Head) closeSecond(conversation string) {
+	h.seconds.Unprepare(conversation)
+	h.seconds.Drop(conversation)
 }
 
 // seated settles who answers a message beside its lead.
 func (h *Head) seated(m Message, isNew bool) (Message, error) {
 	var before Settings
 	if !isNew {
-		c, err := h.Open(m.Conversation)
-		if err != nil {
+		var err error
+		if before, err = h.GoesOn(m.Conversation); err != nil {
 			return m, err
 		}
-		before = c.GoesOn
 	}
 	if m.Second == nil {
 		m.Second = before.Second
@@ -310,7 +315,7 @@ func (h *Head) Advising(engine string) Advising {
 	if !h.canTwo() {
 		return Advising{Text: errNoTwo.Error()}
 	}
-	title, _ := h.titles(engine, "")
+	title, _ := h.titles(engine, "", "")
 	of := h.needs.Engine.Reads(engine)
 	_, reads := least(of.Modes)
 	switch {

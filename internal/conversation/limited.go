@@ -80,7 +80,7 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			m.Account = other.Account // also when that is empty
 			turn.Engine, turn.Account, turn.Model, turn.Effort, turn.PermissionMode = m.Engine, m.Account, m.Model, m.Effort, m.PermissionMode
 			turn.ModeUnknown = noMode != nil
-			turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Model)
+			turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Account, m.Model)
 			if turn.Second != nil && turn.Second.is(m) { // it leads now, so there is one
 				m.Second, turn.Second = nil, nil
 			}
@@ -90,6 +90,9 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			}
 			live.saved.lead(*turn)
 			goOn = true
+		}
+		if choice == limit.Stop {
+			h.holdWaiting(live)
 		}
 		goOn = goOn || choice == limit.Now
 		if choice == limit.Wait {

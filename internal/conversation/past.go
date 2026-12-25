@@ -47,22 +47,15 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 			r.CutOff = false // settled before that was noted here too
 		}
 		c.Turns = append(c.Turns, t)
-		c.GoesOn = Settings{Engine: t.Engine, Account: t.Account, Model: t.Model, Effort: t.Effort,
-			PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, Second: t.Second}
+		c.GoesOn = t.settings()
 	}
 	if len(c.Turns) > 0 {
 		c.Before, c.Origin = c.Turns[0].Before, c.Turns[0].Origin
 	}
-	var with carried
-	if len(heading.GoesOn) > 0 && json.Unmarshal(heading.GoesOn, &with) == nil {
-		if with.Chosen != nil {
-			c.GoesOn = with.Chosen.on(c.GoesOn)
-		} else {
-			c.GoesOn = with.Settings
-			if len(c.Turns) == 0 {
-				c.Before, c.Origin = with.Before, with.Origin
-			}
-		}
+	with := carriedBy(heading)
+	c.GoesOn = with.on(c.GoesOn)
+	if with != nil && with.Chosen == nil && len(c.Turns) == 0 {
+		c.Before, c.Origin = with.Before, with.Origin
 	}
 	if n := len(c.Turns); n > 0 && c.Turns[n-1].secondCutOff() {
 		if t, now := c.Turns[n-1], c.GoesOn.Second; now == nil || !t.Second.is(Message{Engine: now.Engine, Account: now.Account, Model: now.Model}) {
@@ -70,6 +63,27 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 		}
 	}
 	return c, nil
+}
+
+// GoesOn is Conversation.GoesOn. It reads only the last turn, so it is quick also in a long
+// conversation.
+func (h *Head) GoesOn(conversation string) (Settings, error) {
+	heading, body, err := h.book.Last(conversation)
+	if err != nil {
+		return Settings{}, err
+	}
+	var t Turn
+	if len(heading.Turns) > 0 && json.Unmarshal(body, &t) != nil { // the one before a damaged turn counts
+		c, err := h.Open(conversation)
+		return c.GoesOn, err
+	}
+	return carriedBy(heading).on(t.settings()), nil
+}
+
+// settings are what a turn was sent with.
+func (t Turn) settings() Settings {
+	return Settings{Engine: t.Engine, Account: t.Account, Model: t.Model, Effort: t.Effort,
+		PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, Second: t.Second}
 }
 
 // secondCutOff reports whether only the reply of the second was cut off.
@@ -84,6 +98,26 @@ type carried struct {
 	Chosen *chosen `json:"chosen,omitempty"`
 	Before []Said  `json:"before,omitempty"` // only in a copy without a turn
 	Origin *Origin `json:"origin,omitempty"` // the same
+}
+
+// carriedBy reads it from a conversation; nil when there is none.
+func carriedBy(heading history.Heading) *carried {
+	var with carried
+	if len(heading.GoesOn) == 0 || json.Unmarshal(heading.GoesOn, &with) != nil {
+		return nil
+	}
+	return &with
+}
+
+// on is what the conversation goes on with after a last turn that was sent with last.
+func (c *carried) on(last Settings) Settings {
+	switch {
+	case c == nil:
+		return last
+	case c.Chosen != nil:
+		return c.Chosen.on(last)
+	}
+	return c.Settings
 }
 
 // Find looks for a text, in any letter case, in titles, messages and replies.
@@ -112,7 +146,7 @@ func (h *Head) Delete(conversation string) error {
 	}
 	h.sessions.Unprepare(conversation)
 	h.sessions.Drop(conversation)
-	h.seconds.Drop(conversation)
+	h.closeSecond(conversation)
 	return h.book.Delete(conversation)
 }
 

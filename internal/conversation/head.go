@@ -26,9 +26,10 @@ type Head struct {
 	board    *watch.Board[Question] // what Watch tells
 
 	mu       sync.Mutex
-	running  map[string]*running // by conversation
-	prepared string              // the conversation to come for which a session was opened; see Prepare
-	looked   string              // an earlier conversation with a session that got no message yet; see PrepareFor
+	running  map[string]*running     // by conversation
+	prepared string                  // the conversation to come for which a session was opened; see Prepare
+	looked   string                  // an earlier conversation with a session that got no message yet; see PrepareFor
+	left     map[string][]leftBehind // what was chosen before, by conversation; see heard
 	closed   bool
 
 	choosing sync.Mutex // held while a turn takes over who answers, and while that is changed

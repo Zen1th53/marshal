@@ -17,11 +17,10 @@ func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error
 		start = h.needs.Start()
 	}
 	if !isNew {
-		c, err := h.Open(m.Conversation)
+		last, err := h.GoesOn(m.Conversation)
 		if err != nil {
 			return m, nil, err
 		}
-		last := c.GoesOn
 		goesOn = last.Engine != "" && !last.ModeUnknown
 		base = EngineChoice{Engine: last.Engine, Account: last.Account, Model: last.Model, Effort: last.Effort, PermissionMode: last.PermissionMode}
 	}
