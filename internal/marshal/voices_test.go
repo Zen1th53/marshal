@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -357,6 +358,19 @@ func TestTwoModelsAnswer(t *testing.T) {
 	}
 }
 
+// reallyOver waits until the last of so many turns is saved. The page shows its end a moment
+// before, and what is sent in that moment waits, held when the turn failed.
+func (r *root) reallyOver(t *testing.T, turns int) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		all, _ := r.conversation.Conversations()
+		if c, _ := r.conversation.Open(all[0].ID); len(c.Turns) == turns && c.Turns[turns-1].State != conversation.TurnRunning && !r.atWork() {
+			return
+		}
+	}
+	t.Fatal("the turn never ended")
+}
+
 // One falls silent or is stopped, and the other one goes on.
 func TestOneOfTwoFallsSilent(t *testing.T) {
 	r, d := beginDuo(t, t.TempDir(), t.TempDir())
@@ -374,6 +388,7 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 		t.Fatalf("the second did not go on, or nothing is offered: %+v %+v", turn, turn.Second)
 	}
 
+	r.reallyOver(t, 2)
 	p.say(f, "wait")
 	p.until("both at work", func(f frame) bool {
 		all := drawn(f).Thread.Turns
