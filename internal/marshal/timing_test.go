@@ -177,7 +177,9 @@ func timedRoot(t *testing.T, st *stage) *root {
 	folder, _ = filepath.EvalSymlinks(folder)
 	st.folder = folder
 	r := beginWith(t, head, folder, t.TempDir())
-	st.folder = r.opened.Folder
+	if st.folder != r.opened.Folder { // the program reads it already
+		t.Fatalf("the project is in %q", r.opened.Folder)
+	}
 	return r
 }
 

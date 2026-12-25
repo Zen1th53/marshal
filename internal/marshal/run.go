@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/install"
 	"github.com/Zen1th53/marshal/internal/project"
 )
@@ -136,45 +135,6 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "Marshal is open at %s\nThis link opens one page, within five minutes.\n", link)
 	<-ctx.Done()
 	return nil
-}
-
-// openEarly keeps the engine that a new conversation begins with open beside the windows, so
-// that no first message waits for its start: from the moment that engine has told what it
-// offers, and again after each reply, since a new conversation takes the one that waits.
-// After a change of a setting it is opened anew: an open session keeps the account and the
-// services that it began with.
-func (r *root) openEarly() {
-	changes := r.settings.Watch(r.life)
-	prepare := func() { r.conversation.Prepare(conversation.Message{Engine: r.startOrLeading().Engine}) }
-	for {
-		all, coming, err := r.offersSoon(r.life)
-		if err != nil { // the windows say why; the end of a first reply shows that it works now
-			break
-		}
-		if !coming || len(all) > 0 && all[0].models.Read { // it stands first, and nobody waits for the others
-			prepare()
-			break
-		}
-	}
-	news := r.conversation.Watch(r.life)
-	for {
-		select {
-		case _, more := <-changes:
-			if !more {
-				return
-			}
-			if r.conversation.Unprepare() {
-				prepare()
-			}
-		case n, more := <-news:
-			if !more {
-				return
-			}
-			if n.Kind == conversation.NewsEnded {
-				prepare()
-			}
-		}
-	}
 }
 
 // lifeOfWindow ends with ctx, but only after the work branch was told that Marshal closes:

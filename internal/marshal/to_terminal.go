@@ -29,6 +29,10 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			return telling(&r.moved, relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), toTerminalEvent))
 		},
 		ProgressInReply: true,
+		GetReady: func(_ context.Context, n terminal.Next) {
+			r.getReady(fromTerminalMessage(terminal.Message{Conversation: n.Conversation, Second: n.Second,
+				Engine: n.Lead.EngineID, Model: n.Lead.ModelID, Effort: n.Lead.Effort, Permission: n.Lead.Permission}))
+		},
 		Follow: func(ctx context.Context, id string) (<-chan terminal.Event, bool) {
 			events, runs := r.conversation.Follow(ctx, id)
 			if !runs {

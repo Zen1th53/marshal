@@ -26,6 +26,7 @@ type root struct {
 	window   *web.Window
 	before   earlier           // what an earlier Marshal left here
 	talks    talks             // the engine sessions of the conversations
+	next     nextNew           // what was chosen for the next new conversation
 	heard    turnNews          // what the conversations tell without a window
 	computer computer          // the last reading of this computer
 	here     *project.Presence // tells other Marshals that this one runs; nil when it could not
@@ -122,6 +123,9 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 		close(out)
 		return out
 	}
+	if m.Conversation == "" { // it takes the engine that waits
+		r.next.forget()
+	}
 	in, out := r.conversation.Take(ctx, m), make(chan conversation.Event)
 	go func() {
 		defer close(out)
@@ -200,6 +204,7 @@ func (r *root) offers(ctx context.Context) ([]offer, error) {
 		return nil, errors.New("No engine that Marshal can use is installed on this computer.")
 	}
 	r.asChosen(all) // only now: the lists have told who is signed in
+	r.work.LearnNames()
 	return all, nil
 }
 
@@ -230,7 +235,8 @@ type asking struct {
 }
 
 // offersSoon is offers for a window that does not wait: while the engines are still
-// asked, it returns them with the models that are known already, and coming is true.
+// asked, it returns them with the models that are known already, some only by their names,
+// and coming is true.
 func (r *root) offersSoon(ctx context.Context) (all []offer, coming bool, err error) {
 	a := &r.asked
 	a.mu.Lock()
@@ -255,7 +261,11 @@ func (r *root) offersSoon(ctx context.Context) (all []offer, coming bool, err er
 		case <-time.After(300 * time.Millisecond):
 			for _, e := range r.usable() {
 				if e.Found {
-					all = append(all, offer{e, e.Models})
+					models := e.Models
+					if !models.Read && len(e.Soon.List) > 0 {
+						models = e.Soon
+					}
+					all = append(all, offer{e, models})
 				}
 			}
 			if len(all) > 0 {

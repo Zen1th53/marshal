@@ -186,6 +186,7 @@ func TestChosenModelDrawsTheMap(t *testing.T) {
 	if f = p.pickModel(f, "haiku"); !rawHas(`"draws":{"engine":"claude","model":"haiku"`)(f) {
 		t.Fatalf("the page does not name who draws: %s", f.raw)
 	}
+	next(t, e.opened) // the one that waits for a message on that model
 	p.do("map", "create", map[string]any{"words": "Three parts"})
 	if o := next(t, e.opened); o.Engine != "claude" || o.Model != "haiku" {
 		t.Fatalf("another one draws: %+v", o)
@@ -204,8 +205,9 @@ func TestEmptyCopyKeepsItsModel(t *testing.T) {
 	f = p.until("the mode", func(f frame) bool { return f.Conversation.Facts.Mode.Current == "edits" })
 	p.say(f, "The first matter")
 	f = p.until("the reply", ended(1))
-	if o := next(t, e.opened); o.Model != "haiku" || o.Mode != "edits" {
-		t.Fatalf("not as chosen: %+v", o)
+	// It was opened when the model was chosen, and the message brought the mode.
+	if o := next(t, e.opened); o.Model != "haiku" || e.mode.Load() != "edits" || len(e.opened) > 0 {
+		t.Fatalf("not as chosen: %+v in %v", o, e.mode.Load())
 	}
 	first, err := r.needsOfWeb().Conversation.Conversations()
 	if err != nil || len(first) != 1 {

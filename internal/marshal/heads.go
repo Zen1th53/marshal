@@ -39,6 +39,7 @@ type engineBranch interface {
 	Chosen(s engines.Session) (model, effort string)
 	Modes(s engines.Session) engines.Modes
 	SetMode(ctx context.Context, s engines.Session, mode string) (engines.Modes, *engines.Failure)
+	SetModel(ctx context.Context, s engines.Session, model, effort string) (engines.Modes, *engines.Failure)
 	Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event
 	Add(ctx context.Context, s engines.Session, m engines.Message) *engines.Failure
 	Answer(s engines.Session, question, choice string) *engines.Failure

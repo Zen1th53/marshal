@@ -58,6 +58,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			said := fromWebMessage(m)
 			return relay(r.withFunctions(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said))), one)
 		},
+		GetReady:   func(m web.Message) { r.getReady(fromWebMessage(m)) },
 		Answer:     r.conversation.Answer,
 		AnswerWith: r.conversation.AnswerWith,
 		Stop:       r.conversation.Stop,
@@ -138,7 +139,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			all, coming, err := r.offersSoon(ctx)
 			return convert(all, func(o offer) web.Engine {
 				e := toWebEngine(o)
-				if coming && e.Models == nil && e.Coming == "" {
+				if coming && !o.models.Read && e.Coming == "" { // else the page would take the names for all there is to know
 					e.Coming = "It is being asked."
 				}
 				e.Commands = toWebCommands(r.functionsOf(o.engine.Name))

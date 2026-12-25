@@ -37,14 +37,15 @@ func (r *root) needsOfConversation() conversation.Needs {
 }
 
 // titlesOf are the names of an engine and a model for the screen, "" for one that is not
-// known. It reads what the engine told before and starts nothing.
+// known. An open session tells the names before the list of the models is read. It reads what
+// the engine told before and starts nothing.
 func (r *root) titlesOf(engine, model string) (engineTitle, modelTitle string) {
 	for _, e := range r.engines.Engines() {
 		if e.Name != engine {
 			continue
 		}
 		engineTitle = e.Title
-		for _, m := range e.Models.List {
+		for _, m := range slices.Concat(e.Soon.List, e.Models.List) {
 			if m.ID == model {
 				modelTitle = m.Name
 			}
@@ -72,7 +73,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 			if failure != nil {
 				return nil, toFailure(failure)
 			}
-			t.session, t.resumed = s, order.Resume != ""
+			t.session, t.engine, t.resumed = s, c.Engine, order.Resume != ""
 			modes := r.engines.Modes(s)
 			t.knows(cmp.Or(c.PermissionMode, modes.Now))
 			model, effort := r.engines.Chosen(s) // a message that names just these goes on in this session
@@ -90,6 +91,20 @@ func (r *root) engineOfConversation() conversation.Engine {
 			}
 			t.knows(mode) // when the engine took another one, the reply tells it
 			return nil
+		},
+		SetModel: func(ctx context.Context, s conversation.Session, model, effort string) error {
+			t := s.(*talk)
+			now, failure := r.engines.SetModel(ctx, t.session, model, effort)
+			if failure != nil {
+				return toFailure(failure)
+			}
+			nowModel, nowEffort := r.engines.Chosen(t.session)
+			choice := work.EngineChoice{Engine: t.engine, Model: cmp.Or(model, nowModel), Effort: cmp.Or(effort, nowEffort)}
+			_, title := r.titlesOf(t.engine, choice.Model)
+			t.mu.Lock() // only now: a session can ask for these while it is locked, see stepTitle
+			defer t.mu.Unlock()
+			t.choice, t.modes, t.modelTitle = choice, now.List, title
+			return nil // the conversation sets its permission mode again, or the next reply tells it
 		},
 		Chosen: func(s conversation.Session) (model, effort string) { return r.engines.Chosen(s.(*talk).session) },
 		Modes: func(s conversation.Session) conversation.Modes {

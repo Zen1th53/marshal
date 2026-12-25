@@ -119,8 +119,8 @@ func (r *root) conversationForWork(id string) (work.Conversation, bool) {
 		return work.Conversation{}, false
 	}
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	mode := t.mode
-	t.mu.Unlock()
 	return work.Conversation{Engine: t.choice, Mode: modeForWork(t.modes, mode), Free: freeMode[t.choice.Engine+" "+mode],
 		EngineName: t.engineTitle, ModelName: t.modelTitle}, true
 }

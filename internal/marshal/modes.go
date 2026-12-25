@@ -70,18 +70,20 @@ func (r *root) modesOfSettings(_ context.Context, engine string) ([]settings.Mod
 // conversation knows it to be in.
 type talk struct {
 	session engines.Session
+	engine  string
 	resumed bool          // it went on with what the engine had kept
 	moved   chan struct{} // the engine may be in another mode now, for the running reply
 	between atomic.Bool   // the same, for the time between two replies
 	check   func()        // lets followModes look
 
-	// What it was opened with, for the work that is ordered in it. It does not change.
-	choice                  work.EngineChoice
-	modes                   []engines.Mode
-	engineTitle, modelTitle string
+	engineTitle string
 
 	mu   sync.Mutex
 	mode string
+	// What it is set to, for the work that is ordered in it.
+	choice     work.EngineChoice
+	modes      []engines.Mode
+	modelTitle string
 }
 
 func (r *root) newTalk() *talk {

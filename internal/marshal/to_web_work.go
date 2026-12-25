@@ -293,6 +293,12 @@ func toWebWorkButton(b *work.Button) web.WorkButton {
 }
 
 func toWebWorkEvent(e work.Event) web.WorkEvent {
+	if e.Found != nil { // the page shows findings by themselves, and reads them out of the reviewer's own lines
+		e.Text = ""
+		for _, f := range e.Found {
+			e.Text += "Finding: " + f.Serious + " | " + f.Place + " | " + f.Wrong + "\n"
+		}
+	}
 	return web.WorkEvent{
 		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, Review: toWebReview(e.Review), Button: toWebWorkButton(e.Button),
 		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: e.Activity.Output,
