@@ -5,6 +5,7 @@
 // ms. Destroy on leaving the view. press(button, place, action, fields) carries a
 // button out, show(section, detail) opens another section; both may be missing.
 import { engineName, modelName, engineMark } from "./console-engines.js";
+import { span, plural } from "./console-places.js";
 
 const percent = value => Number.isFinite(value) && value >= 0 && value <= 100;
 const known = value => Number.isSafeInteger(value) && value >= 0;
@@ -444,13 +445,37 @@ function hostSay(current, any) {
   ].filter(Boolean).join(" ");
 }
 
+// What stands before each kind of figure of the project, and how long one is told.
+const figureNames = {check: "Check", silence: "Longest silence of a worker", limit: "Waiting for a limit", memory: "Most memory at once"};
+const measured = (kind, value) => kind !== "memory" ? span(value / 1e9) : value >= 1e9 ? Number((value / 1e9).toFixed(1)) + " GB" : Math.round(value / 1e6) + " MB";
+
+// A small list under a heading, drawn again only when it says something else. An item is
+// its name and what is said of it.
+function shortList(title) {
+  const box = node("section", "ch-short"), list = node("ul", "ch-devices");
+  box.append(node("h2", "", title), list);
+  let key;
+  return {box, draw(items) {
+    box.hidden = !items.length;
+    const next = JSON.stringify(items);
+    if (key === next) return;
+    key = next;
+    list.replaceChildren(...items.map(([name, says]) => {
+      const line = node("li");
+      line.append(node("b", "", name), node("span", "", says));
+      return line;
+    }));
+  }};
+}
+
 function hostPanel(root, act, show) {
   const says = node("p", "cv-says"), work = node("p", "ch-work"), list = node("ul", "ch-gauges"), devices = node("ul", "ch-devices"), source = node("p", "ch-source");
   const about = node("p", "ch-source"), news = node("div", "ch-news");
   const more = show && press("See what is new", () => show("report"), "cv-act first");
   const gauges = metrics.map(gauge);
   list.append(...gauges.map(g => g.el));
-  root.append(node("h1", "", "This computer"), says, work, list, devices, source, news);
+  const running = shortList("Marshals that run now"), figures = shortList("Measured in this project"), unread = node("p", "ch-source");
+  root.append(node("h1", "", "This computer"), says, work, list, devices, source, running.box, figures.box, unread, news);
   devices.setAttribute("aria-label", "Disks and graphics cards");
   news.append(about);
   if (more) news.append(more);
@@ -477,6 +502,13 @@ function hostPanel(root, act, show) {
         return line;
       }));
     }
+    // This one alone is nothing to tell.
+    const open = (current.running || []).some(m => !m.self) ? current.running : [];
+    running.draw(open.map(m => [m.name, join(m.self ? "this one" : m.same && "the same project", m.folder, m.background && "in the background", m.version && "version " + m.version, Date.parse(m.started) > 0 && "for " + span((now - Date.parse(m.started)) / 1000))]));
+    figures.draw((current.figures || []).map(f => [join(figureNames[f.kind], f.about),
+      f.count > 1 ? join("usually " + measured(f.kind, f.usual), "at most " + measured(f.kind, f.most), plural(f.count, "time", "times")) : measured(f.kind, f.most) + ", once"]));
+    unread.hidden = !current.unread;
+    setText(unread, current.unread || "");
     for (const g of gauges) g.draw(current, samples, now);
     setText(source, any && Number.isFinite(lastAt) ? join("Measured " + new Date(lastAt).toTimeString().slice(0, 8), label(current.source)) : "");
   }

@@ -133,6 +133,9 @@ func told(events []Event) []map[string]any {
 				if one["output"] == "" && out[i]["output"] != "" {
 					one["output"], one["cut"] = out[i]["output"], one["cut"] == true || out[i]["cut"] == true
 				}
+				if one["change"] == "" {
+					one["change"] = out[i]["change"]
+				}
 				out[i] = one
 				continue
 			}

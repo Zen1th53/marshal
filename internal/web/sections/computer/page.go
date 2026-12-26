@@ -3,7 +3,9 @@ package computer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 )
@@ -21,6 +23,39 @@ type Needs struct {
 	// Read measures this computer now. It is asked every five seconds while the
 	// page is open, and every thirty seconds otherwise.
 	Read func(ctx context.Context) (Reading, error)
+	// Running are the Marshals that run on this computer now, also this one. Figures are
+	// what was measured in this project. Both are asked together with Read, and only shown;
+	// each may be nil. What comes with an error is shown all the same.
+	Running func() ([]Running, error)
+	Figures func() ([]Figure, error)
+}
+
+// Running is a Marshal that runs on this computer.
+type Running struct {
+	Folder     string
+	Name       string // of the folder
+	Started    time.Time
+	Self       bool   // it is this one
+	Same       bool   // it has the same project open
+	Background bool   // it needs no terminal
+	Version    string // may be empty
+}
+
+// The kinds of a Figure.
+const (
+	FigureCheck   = "check"   // how long a check of the project took
+	FigureSilence = "silence" // how long a worker told nothing
+	FigureLimit   = "limit"   // how long an engine could not work because of its limit
+	FigureMemory  = "memory"  // the most memory that was held at once
+)
+
+// Figure sums up the last measurements of one thing. Usual and Most are bytes for memory
+// and nanoseconds for everything else.
+type Figure struct {
+	Kind        string
+	About       string // the check or the engine, in words for the screen
+	Count       int
+	Usual, Most int64
 }
 
 // Reading is one measurement. A nil figure is one that the computer does not tell.
@@ -72,12 +107,15 @@ type fields = map[string]any
 
 // Page keeps the readings of the last two minutes.
 type Page struct {
-	needs   Needs
-	running sync.WaitGroup
-	wake    chan struct{}
+	needs Needs
+	loop  sync.WaitGroup
+	wake  chan struct{}
 
 	mu       sync.Mutex
 	readings []Reading
+	running  []Running
+	figures  []Figure
+	unread   string    // one sentence when not all of these two could be read
 	asked    time.Time // when the open page asked last
 	trouble  string
 }
@@ -86,27 +124,55 @@ type Page struct {
 func New(needs Needs) *Page { return &Page{needs: needs, wake: make(chan struct{}, 1)} }
 
 // Begin measures until ctx ends. changed is called for the first reading, for a
-// warning that comes or goes, and every thirty seconds: the open page asks for
+// warning or another Marshal that comes or goes, and every thirty seconds: the open page asks for
 // what is between.
 func (p *Page) Begin(ctx context.Context, changed func()) {
 	if p.needs.Read == nil {
 		return
 	}
-	p.running.Add(1)
+	p.loop.Add(1)
 	go func() {
-		defer p.running.Done()
+		defer p.loop.Done()
 		var told time.Time
 		var warned string
 		for ctx.Err() == nil {
 			r, err := p.needs.Read(ctx)
 			now := time.Now()
-			if warns := p.keep(r, err, now); warns != warned || now.Sub(told) >= seldom {
+			others := p.look()
+			if warns := p.keep(r, err, now); others || warns != warned || now.Sub(told) >= seldom {
 				warned, told = warns, now
 				changed()
 			}
 			p.rest(ctx, now)
 		}
 	}()
+}
+
+// look reads what else runs and what was measured in the project, and reports whether other
+// Marshals run than before.
+func (p *Page) look() bool {
+	var running []Running
+	var figures []Figure
+	var failed error
+	if p.needs.Running != nil {
+		running, failed = p.needs.Running()
+	}
+	if p.needs.Figures != nil {
+		all, err := p.needs.Figures()
+		figures, failed = all, errors.Join(failed, err)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	fresh := !slices.EqualFunc(p.running, running, func(a, b Running) bool {
+		when := a.Started.Equal(b.Started)
+		a.Started = b.Started
+		return when && a == b
+	})
+	p.running, p.figures, p.unread = running, figures, ""
+	if failed != nil {
+		p.unread = "What else runs here, or what was measured in this project, could not all be read."
+	}
+	return fresh
 }
 
 func (p *Page) keep(r Reading, err error, now time.Time) (warns string) {
@@ -159,7 +225,7 @@ func (p *Page) rest(ctx context.Context, since time.Time) {
 }
 
 // Wait returns when nothing is measured any more.
-func (p *Page) Wait() { p.running.Wait() }
+func (p *Page) Wait() { p.loop.Wait() }
 
 // System is the last reading in the form the pages draw.
 func (p *Page) System() any {
@@ -190,6 +256,15 @@ func (p *Page) System() any {
 		devices = append(devices, one)
 	}
 	out["devices"] = devices
+	running := []fields{}
+	for _, m := range p.running {
+		running = append(running, fields{"folder": m.Folder, "name": m.Name, "started": m.Started, "self": m.Self, "same": m.Same, "background": m.Background, "version": m.Version})
+	}
+	figures := []fields{}
+	for _, f := range p.figures {
+		figures = append(figures, fields{"kind": f.Kind, "about": f.About, "count": f.Count, "usual": f.Usual, "most": f.Most})
+	}
+	out["running"], out["figures"], out["unread"] = running, figures, p.unread
 	if r.Memory != nil {
 		out["memory"] = fields{"used": r.Memory.Used, "total": r.Memory.Total}
 	}

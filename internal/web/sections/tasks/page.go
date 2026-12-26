@@ -383,6 +383,7 @@ func (p *Page) Frame() any {
 			if !l.Until.IsZero() {
 				limit["until"] = l.Until
 			}
+			limit["accounts"] = append([]Account{}, r.Accounts...)
 			row["limit"] = limit
 		}
 		if r.Check != nil {
@@ -504,6 +505,7 @@ type request struct {
 	Model    string `json:"model"`
 	Effort   string `json:"effort"`
 	Mode     string `json:"mode"`
+	Account  string `json:"account"`  // one of Run.Accounts
 	Findings bool   `json:"findings"` // what the reviewer found goes with the words
 	Repair   bool   `json:"repair"`   // why the work could not be merged goes with them
 
@@ -520,7 +522,7 @@ type request struct {
 	Lose         bool     `json:"lose"`
 }
 
-func (q request) with() With { return With{q.Engine, q.Model, q.Effort, q.Mode} }
+func (q request) with() With { return With{q.Engine, q.Model, q.Effort, q.Mode, q.Account} }
 
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {

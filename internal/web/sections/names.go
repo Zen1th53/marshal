@@ -52,6 +52,7 @@ type (
 	WorkStep          = tasks.Step
 	WorkMode          = tasks.Mode
 	WorkLimit         = tasks.Limit
+	WorkAccount       = tasks.Account
 	WorkAdvice        = tasks.Advice
 	WorkJob           = tasks.Job
 	WorkCheck         = tasks.Check
@@ -120,6 +121,8 @@ type (
 	ComputerNeeds     = computer.Needs
 	Reading           = computer.Reading
 	ComputerWarning   = computer.Warning
+	ComputerRunning   = computer.Running
+	ComputerFigure    = computer.Figure
 	ComputerDevice    = computer.Device
 	Space             = computer.Space
 	CopiesNeeds       = copies.Needs
@@ -145,6 +148,10 @@ const (
 	CheckPassed      = tasks.CheckPassed
 	CheckFailed      = tasks.CheckFailed
 	CheckNotRun      = tasks.CheckNotRun
+	FigureCheck      = computer.FigureCheck
+	FigureSilence    = computer.FigureSilence
+	FigureLimit      = computer.FigureLimit
+	FigureMemory     = computer.FigureMemory
 	StepFolder       = report.StepFolder
 	StepIdentity     = report.StepIdentity
 	RunRunning       = tasks.RunRunning

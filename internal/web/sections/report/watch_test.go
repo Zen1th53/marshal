@@ -71,3 +71,48 @@ func TestWhatAnotherWindowHasSettledGoes(t *testing.T) {
 		t.Error("what a press has found was taken back")
 	}
 }
+
+// A question that is settled in another window goes with the sign of it, long before the
+// next look. Without an open question the sign asks nothing: that can send a report.
+func TestASettledQuestionGoesAtOnce(t *testing.T) {
+	var settled atomic.Bool
+	var asked, looked atomic.Int32
+	told := make(chan struct{})
+	p := New(Needs{
+		NewVersion: func(context.Context) Update { looked.Add(1); return Update{} },
+		Changed:    func(context.Context) <-chan struct{} { return told },
+		Crashed: func(context.Context) (*CrashQuestion, *Outcome) {
+			asked.Add(1)
+			if settled.Load() {
+				return nil, nil
+			}
+			return &CrashQuestion{ID: "c"}, nil
+		},
+	})
+	ctx, end := context.WithCancel(context.Background())
+	p.ctx = ctx
+	drawn := make(chan struct{}, 10)
+	p.changed = func() { drawn <- struct{}{} }
+	p.askCrashed()
+	p.running.Add(1)
+	go p.watch(time.Hour)
+	defer p.Wait()
+	defer end()
+	settled.Store(true)
+	told <- struct{}{}
+	select {
+	case <-drawn:
+	case <-time.After(5 * time.Second):
+		t.Fatal("it is still asked")
+	}
+	was := asked.Load()
+	told <- struct{}{}
+	told <- struct{}{}
+	close(told)
+	p.mu.Lock()
+	open := p.question != nil
+	p.mu.Unlock()
+	if open || asked.Load() != was || looked.Load() != 1 {
+		t.Errorf("open %v, asked %d times more, looked for a version %d times", open, asked.Load()-was, looked.Load())
+	}
+}

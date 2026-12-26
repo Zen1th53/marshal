@@ -135,9 +135,12 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 		return refused(errors.New("This work is being taken in now."))
 	}
 	with := q.with()
+	if with.Account != "" && !slices.ContainsFunc(run.Accounts, func(a Account) bool { return a.ID == with.Account }) {
+		return refused(errors.New("This account cannot go on with it now. Choose another one."))
+	}
 	shown := with
-	if with.Engine == "" {
-		with, shown = With{}, With{Engine: run.Engine, Model: run.Model, Effort: run.Effort}
+	if with.Engine == "" || with.Account != "" {
+		with, shown = With{Account: with.Account}, With{Engine: run.Engine, Model: run.Model, Effort: run.Effort}
 	}
 	of, mode := p.modes()[shown.Engine], run.Mode.Name
 	if with.Mode != "" || shown.Engine != run.Engine {

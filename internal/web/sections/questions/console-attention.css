@@ -257,6 +257,8 @@
 .cw-box li b { font-weight:500; overflow-wrap:anywhere; }
 /* A question of several lines keeps them. */
 .cw-box li span { color:var(--muted); font-size:14px; overflow-wrap:anywhere; white-space:pre-line; }
+/* How long a worker has waited. */
+.cw-box .cw-since { color:var(--muted); font:12px/1.6 var(--mono); font-variant-numeric:tabular-nums; }
 /* One that is answered here is never higher than the list: its words scroll, and its
    answers stay in sight below them. Of the next one a little can be seen. */
 .cw-box li.cw-here { flex-flow:column nowrap; align-items:stretch; gap:8px; box-sizing:border-box; max-height:var(--cw-room); }

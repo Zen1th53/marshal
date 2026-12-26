@@ -2,6 +2,8 @@ package web_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +47,85 @@ func TestWorkAfterALimit(t *testing.T) {
 	events <- web.WorkEvent{Kind: web.WorkAsked, Question: web.WorkQuestion{ID: "q", Text: "Run it?", Reason: "It is needed.", Choices: []web.WorkChoice{{ID: "y", Label: "Yes"}}}}
 	p.shows("places.work.jobs.0.question.reason", "It is needed.")
 	close(events)
+}
+
+// Another account of the same engine goes on with one press. Only one that was offered for
+// this work is taken, and the engine and its model stay.
+func TestAnotherAccountGoesOn(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	went, events := make(chan web.WorkWith, 1), make(chan web.WorkEvent)
+	needs.Work = web.WorkNeeds{
+		Runs: func() ([]web.Run, error) {
+			return []web.Run{{ID: "r1", Task: web.Task{Title: "Page"}, Engine: "codex", Model: "gpt", State: "failed", Limit: &web.WorkLimit{Until: time.Now().Add(time.Hour)},
+				Accounts: []web.WorkAccount{{ID: "second", Name: "~/.codex-2"}}}}, nil
+		},
+		GoOn: func(_ context.Context, _, _ string, with web.WorkWith) <-chan web.WorkEvent {
+			went <- with
+			return events
+		},
+	}
+	_, p := openWith(t, needs)
+	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
+	board := p.shows("places.work.runs.0.limit.accounts.0.name", "~/.codex-2")
+	p.says(p.do("work", "goon", fields{"id": "r1", "account": "third"}), "refused", "Choose another one")
+	p.says(p.do("work", "goon", fields{"id": "r1", "account": "second"}), "done")
+	if with := <-went; with != (web.WorkWith{Account: "second"}) {
+		t.Errorf("it goes on with %+v", with)
+	}
+	p.shows("places.work.jobs.0.model", "gpt")
+	close(events)
+
+	b := newBrowser(t)
+	b.section("tasks", "console-tasks.js")
+	said, _ := json.Marshal(at(board, "places.work"))
+	b.run(`show({work: ` + string(said) + `}); press(slot, "Go on now with Codex, .codex-2")`)
+	b.last(`"goon",{"id":"r1","account":"second"}`)
+	b.calm()
+}
+
+// What a step of a worker changed in files stands under it, also when a later sign of the
+// step does not say it again, and once when the output only repeats it.
+func TestWhatAStepChanged(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	events, change := make(chan web.WorkEvent), "a.go\n  package a\n- old := 1\n+ now := 2"
+	step := func(a web.WorkActivity) web.WorkEvent {
+		return web.WorkEvent{Kind: web.WorkActivityStep, Job: "r1", Activity: a}
+	}
+	needs.Work = web.WorkNeeds{
+		Build: func(context.Context, web.Task, web.WorkWith) <-chan web.WorkEvent { return events },
+		Steps: func(string) ([]web.WorkEvent, error) {
+			return []web.WorkEvent{step(web.WorkActivity{ID: "1", Title: "Change a.go", State: "done", Change: change}), step(web.WorkActivity{ID: "1", State: "done", Took: time.Second})}, nil
+		},
+	}
+	_, p := openWith(t, needs)
+	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
+	p.says(p.do("work", "build", fields{"text": "A page"}), "done")
+	events <- step(web.WorkActivity{ID: "1", Title: "Change a.go", State: "done", Output: change, Change: change})
+	events <- step(web.WorkActivity{ID: "1", State: "done", Took: time.Second})
+	events <- step(web.WorkActivity{ID: "2", Title: "Change b.go", State: "done", Change: "b.go\n" + strings.Repeat("+ line\n", 2000)})
+	board := p.shows("places.work.jobs.0.steps.1.title", "Change b.go")
+	if one := at(board, "places.work.jobs.0.steps.0").(map[string]any); one["change"] != change || one["output"] != "" {
+		t.Errorf("the step is %v", one)
+	}
+	long, _ := at(board, "places.work.jobs.0.steps.1.change").(string)
+	if kept := strings.Count(long, "+ line\n"); len(long) > 4100 || !strings.HasSuffix(long, fmt.Sprintf("… and %d more lines", 2000-kept)) {
+		t.Errorf("%d lines stay of a long one, and it ends with %q", kept, long[max(0, len(long)-40):])
+	}
+	if got := at(p.json("GET", "/api/places/work?what=steps&run=r1", nil), "steps.0.change"); got != change {
+		t.Errorf("later the step says %v", got)
+	}
+	close(events)
+
+	b := newBrowser(t)
+	b.script("console-ask.js")
+	b.section("tasks", "console-tasks.js")
+	said, _ := json.Marshal(at(board, "places.work.jobs"))
+	b.run(`show({work: {ready: true, loaded: true, version: 1, can: {}, functions: [], tasks: [], own: [], runs: [], jobs: ` + string(said) + `}}); slot.querySelector(".ct-toggle").click()`)
+	b.says(`[...slot.querySelectorAll(".ct-changed")][0].textContent`, "What it changed", "a.go", "old := 1", "now := 2")
+	b.says(`[...slot.querySelectorAll(".cd-del")].map(x => x.getAttribute("data-s") + x.textContent).join()`, "−old := 1")
+	b.calm()
 }
 
 func TestLimitButtons(t *testing.T) {

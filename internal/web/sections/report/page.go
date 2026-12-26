@@ -56,9 +56,13 @@ type Needs struct {
 
 	// Crashed asks about an earlier crash, or says what became of its report, or
 	// neither. It may take seconds. It is asked again after an answer and, while a question
-	// is open, every minute: one that another window has settled goes.
+	// is open, every minute and with each sign of Changed: one that another window has
+	// settled goes.
 	Crashed     func(ctx context.Context) (*CrashQuestion, *Outcome)
 	AnswerCrash func(ctx context.Context, question, choice string) Outcome
+	// Changed tells when a question about a crash may have been settled, in whatever
+	// window. Nil: that is seen within a minute.
+	Changed func(ctx context.Context) <-chan struct{}
 }
 
 // Check is one thing Marshal needs.
@@ -233,14 +237,24 @@ func (p *Page) watch(every time.Duration) {
 	defer p.running.Done()
 	tick := time.NewTicker(every)
 	defer tick.Stop()
-	for {
-		if p.needs.NewVersion != nil && p.newer(p.needs.NewVersion(p.ctx)) {
+	var told <-chan struct{}
+	if p.needs.Changed != nil {
+		told = p.needs.Changed(p.ctx)
+	}
+	for look := true; ; {
+		if look && p.needs.NewVersion != nil && p.newer(p.needs.NewVersion(p.ctx)) {
 			p.changed()
 		}
 		select {
 		case <-p.ctx.Done():
 			return
 		case <-tick.C:
+			look = true
+		case _, more := <-told:
+			look = false
+			if !more {
+				told = nil
+			}
 		}
 		p.mu.Lock()
 		open := p.question != nil
