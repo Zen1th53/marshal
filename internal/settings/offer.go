@@ -25,16 +25,11 @@ type Needs struct {
 	// it should answer at once, with an error when it does not know yet.
 	Modes func(ctx context.Context, engineID string) ([]Mode, error)
 
-	// Obeyed names the optional settings whose values somebody obeys: "memory",
-	// "claude-services", "workers", "workers-at-once", "workers-of-engine",
-	// "worker-minutes", "worker-silence", "test-command", "movement", "notices",
-	// "engines", "accounts" and "updates". Those that are not here are not on the
-	// page, so that no click is without effect.
+	// Deprecated: This list is ignored. Settings offers all supported controls.
 	Obeyed []string
-	// LineItems names the optional items of the status line that a window can fill:
-	// "branch", "workers", "resets", "tokens" and "speed". The others are not
-	// offered.
+	// Deprecated: This list is ignored. All status line items are available.
 	LineItems []string
+
 	// Accounts names the accounts of all engines, for "accounts".
 	Accounts func(ctx context.Context) ([]Account, error)
 	// TestCommands names the test commands found in the project, the likeliest
@@ -145,7 +140,7 @@ type Values struct {
 	Start        Start
 	Appearance   string   // "system", "dark" or "light"
 	Navigation   string   // "menu" or "icons"
-	StatusLine   []string // what is on, in order: "project", "engine", "turn", "context", "limits", "clock" and Needs.LineItems
+	StatusLine   []string // IDs of the enabled status line items in display order
 	OpenWeb      bool     // open the Web window when Marshal starts
 	CrashReports string   // "ask", "always" or "never"
 	// Permissions is the mode that new conversations, workers, plans, reviews and
@@ -160,9 +155,6 @@ type Values struct {
 	// Unread names each setting whose choice could not be read; nil when there is
 	// none. What counts in its place is in the other fields.
 	Unread []Unread
-
-	// The rest are the optional settings. They have their values also when they are
-	// not in Needs.Obeyed.
 
 	Memory         bool // tell a new conversation what the project remembers
 	ClaudeServices bool // open a conversation with the services of the Claude account
@@ -292,8 +284,7 @@ type Start struct{ Engine, Model, Effort string }
 // Change is one changed setting. Its new value is in Now, which holds all values
 // after the change.
 type Change struct {
-	// ID is "start", "permissions", "appearance", "navigation", "status-line",
-	// "open-web", "crash-reports", "heat" or one of Needs.Obeyed.
+	// ID names the setting whose saved value changed.
 	ID  string
 	Now Values
 }

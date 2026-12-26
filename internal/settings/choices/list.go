@@ -37,7 +37,7 @@ type Part struct {
 // when there is an error.
 func (b *Box) List(o Offered) (groups []Group, problem error) {
 	for _, c := range controls {
-		if c.later && !o.Shown[c.id] {
+		if c.id == Heat && !o.heat {
 			continue
 		}
 		data, from, err := b.Value(c.id)

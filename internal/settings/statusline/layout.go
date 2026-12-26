@@ -2,7 +2,6 @@ package statusline
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 )
 
@@ -21,31 +20,11 @@ var known = []Item{
 	{ID: "context", Name: "Context used", On: true},
 	{ID: "limits", Name: "Limits left", On: true},
 	{ID: "clock", Name: "Clock"},
-}
-
-// later are items that are there only when a window can fill them. All are off
-// at first.
-var later = []Item{
 	{ID: "branch", Name: "Branch and pull request"},
 	{ID: "workers", Name: "Workers at work"},
 	{ID: "resets", Name: "When limits are full again"},
 	{ID: "tokens", Name: "Tokens"},
 	{ID: "speed", Name: "Speed"},
-}
-
-// Line knows which items there are. Give New the optional ones that can be filled.
-type Line struct{ known []Item }
-
-// New returns the line with the known items and those of the optional ones that are
-// named in filled.
-func New(filled []string) Line {
-	all := slices.Clone(known)
-	for _, item := range later {
-		if slices.Contains(filled, item.ID) {
-			all = append(all, item)
-		}
-	}
-	return Line{all}
 }
 
 // kept is an item as it is saved. Items that are off keep their place.
@@ -55,17 +34,17 @@ type kept struct {
 }
 
 // Default returns the first layout as it is saved.
-func (l Line) Default() []byte { return save(l.known) }
+func Default() []byte { return save(known) }
 
 // Read returns all items of a saved layout. An item the layout does not know is
 // added at the end, switched off; ok is false when this is no layout.
-func (l Line) Read(data []byte) (items []Item, ok bool) {
+func Read(data []byte) (items []Item, ok bool) {
 	var saved []kept
 	if json.Unmarshal(data, &saved) != nil || saved == nil {
 		return nil, false
 	}
 	left := map[string]Item{}
-	for _, item := range l.known {
+	for _, item := range known {
 		item.On = false
 		left[item.ID] = item
 	}
@@ -76,7 +55,7 @@ func (l Line) Read(data []byte) (items []Item, ok bool) {
 			delete(left, k.ID)
 		}
 	}
-	for _, item := range l.known {
+	for _, item := range known {
 		if item, is := left[item.ID]; is {
 			items = append(items, item)
 		}
@@ -88,8 +67,8 @@ func (l Line) Read(data []byte) (items []Item, ok bool) {
 }
 
 // Show returns the layout with one item turned on or off.
-func (l Line) Show(data []byte, id string, on bool) (changed []byte, ok bool) {
-	items, i := l.find(data, id)
+func Show(data []byte, id string, on bool) (changed []byte, ok bool) {
+	items, i := find(data, id)
 	if i < 0 {
 		return nil, false
 	}
@@ -99,8 +78,8 @@ func (l Line) Show(data []byte, id string, on bool) (changed []byte, ok bool) {
 
 // Move returns the layout with one item a place earlier or later. An item that
 // is already at that end stays.
-func (l Line) Move(data []byte, id string, earlier bool) (changed []byte, ok bool) {
-	items, i := l.find(data, id)
+func Move(data []byte, id string, earlier bool) (changed []byte, ok bool) {
+	items, i := find(data, id)
 	if i < 0 {
 		return nil, false
 	}
@@ -115,9 +94,9 @@ func (l Line) Move(data []byte, id string, earlier bool) (changed []byte, ok boo
 }
 
 // Shown returns the ids of the items that are on, in order.
-func (l Line) Shown(data []byte) []string {
+func Shown(data []byte) []string {
 	ids := []string{}
-	items, _ := l.Read(data)
+	items, _ := Read(data)
 	for _, item := range items {
 		if item.On {
 			ids = append(ids, item.ID)
@@ -141,8 +120,8 @@ func Words(items []Item) string {
 }
 
 // find returns the items and the place of one of them, -1 when it is not there.
-func (l Line) find(data []byte, id string) ([]Item, int) {
-	items, _ := l.Read(data)
+func find(data []byte, id string) ([]Item, int) {
+	items, _ := Read(data)
 	for i, item := range items {
 		if item.ID == id {
 			return items, i
