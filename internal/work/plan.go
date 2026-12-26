@@ -2,8 +2,10 @@ package work
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/work/goal"
@@ -112,24 +114,29 @@ func (h *Head) Tasks() ([]Task, error) {
 	return tasks, nil
 }
 
-// TasksText is the task list as plain text, for the user to edit.
-func (h *Head) TasksText() (string, error) {
+// TasksText returns editable text and the revision to send back with that edit.
+func (h *Head) TasksText() (text, revision string, err error) {
 	tasks, err := h.Tasks()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return plan.Write(toPlan(tasks)), nil
+	return plan.Write(toPlan(tasks)), taskRevision(tasks), nil
 }
 
-// SaveTasksText takes the edited text and returns the list it gives. Any text is
+func taskRevision(tasks []Task) string {
+	data, _ := json.Marshal(tasks)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+// SaveTasksText replaces the list only if the original revision still matches. Any text is
 // good: what stands in no task becomes one, and an empty text empties the list.
-func (h *Head) SaveTasksText(text string) ([]Task, error) {
+func (h *Head) SaveTasksText(text, revision string) ([]Task, error) {
 	before, tasks := plan.Read(text)
 	if before != "" {
 		title, do, _ := strings.Cut(before, "\n")
 		tasks = append([]plan.Task{{Title: strings.TrimSpace(title), Do: strings.TrimSpace(do)}}, tasks...)
 	}
-	return h.keepTasks(tasks)
+	return h.keepTasks(tasks, revision)
 }
 
 // addTasks puts tasks after those that are there. When those cannot be read,
@@ -152,12 +159,18 @@ func (h *Head) addTasks(list []Task, spoken language.Language) error {
 }
 
 // keepTasks saves a list in the place of the old one. A task whose title stayed keeps its ID.
-func (h *Head) keepTasks(list []plan.Task) ([]Task, error) {
+func (h *Head) keepTasks(list []plan.Task, revision string) ([]Task, error) {
 	defer h.wake()
 	h.records.Lock()
 	defer h.records.Unlock()
 	known := map[string][]Task{}
-	old, _ := h.Tasks() // a damaged list is replaced
+	old, err := h.Tasks()
+	if err != nil {
+		return nil, err
+	}
+	if taskRevision(old) != revision {
+		return nil, errors.New("The tasks changed while you were editing. Refresh the list before saving your changes.")
+	}
 	for _, t := range old {
 		known[t.Title] = append(known[t.Title], t)
 	}

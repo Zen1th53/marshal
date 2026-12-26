@@ -75,21 +75,24 @@ func (w *Workers) Unsaved(ctx context.Context, p Place) bool {
 	return status != ""
 }
 
-// Start makes a folder with a new branch for the worker with this id.
-func (w *Workers) Start(ctx context.Context, p Place, id, title string) (Folder, error) {
-	branch := w.branch(ctx, p.Top, id, title)
-	f, err := w.add(ctx, p, id, p.Base, "-b", branch)
-	f.Branch = branch
+// Plan names the folder and ref before Git creates either one.
+func (w *Workers) Plan(ctx context.Context, p Place, id, title string) Folder {
+	return Folder{Path: w.path(p, id), Branch: w.branch(ctx, p.Top, id, title)}
+}
+
+// Start creates the previously recorded worker folder and branch.
+func (w *Workers) Start(ctx context.Context, p Place, planned Folder) (Folder, error) {
+	f, err := w.add(ctx, p, planned.Path, p.Base, "-b", planned.Branch)
+	f.Branch = planned.Branch
 	return f, err
 }
 
-// Reuse puts the folder of an ended worker on a new branch for the worker with this id.
+// Reuse puts the folder of an ended worker on the planned branch.
 // Nothing may be left there that is in no commit.
-func (w *Workers) Reuse(ctx context.Context, p Place, path, id, title string) (Folder, error) {
+func (w *Workers) Reuse(ctx context.Context, p Place, path, branch string) (Folder, error) {
 	if status, says, code := w.Git(ctx, path, "status", "--porcelain"); code != 0 || status != "" {
 		return Folder{}, errors.New("The worker's folder cannot be used again: " + reason(says))
 	}
-	branch := w.branch(ctx, p.Top, id, title)
 	if _, says, code := w.Git(ctx, path, "checkout", "--quiet", "-b", branch, p.Base); code != 0 {
 		return Folder{}, errors.New("The worker's folder cannot be used again: " + reason(says))
 	}
@@ -109,12 +112,15 @@ func (w *Workers) branch(ctx context.Context, top, id, title string) string {
 
 // Show makes a folder without a branch in which the commit can be read.
 func (w *Workers) Show(ctx context.Context, p Place, id, commit string) (Folder, error) {
-	return w.add(ctx, p, id, commit, "--detach")
+	return w.add(ctx, p, w.path(p, id), commit, "--detach")
 }
 
-func (w *Workers) add(ctx context.Context, p Place, id, commit string, how ...string) (Folder, error) {
+func (w *Workers) path(p Place, id string) string {
 	sum := sha256.Sum256([]byte(p.Top))
-	path := filepath.Join(w.Root, fmt.Sprintf("%s-%x", name(filepath.Base(p.Top))+"project", sum[:4]), id)
+	return filepath.Join(w.Root, fmt.Sprintf("%s-%x", name(filepath.Base(p.Top))+"project", sum[:4]), id)
+}
+
+func (w *Workers) add(ctx context.Context, p Place, path, commit string, how ...string) (Folder, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return Folder{}, fmt.Errorf("A folder for the worker could not be made in %s.", w.Root)
 	}
@@ -137,34 +143,38 @@ func (w *Workers) Settle(ctx context.Context, f Folder, title string) error {
 	lost := func(says string) error {
 		return fmt.Errorf("The worker's files could not be put into its branch, they are still in %s: %s", f.Path, reason(says))
 	}
+	if !w.Owns(ctx, f) {
+		return lost("the worker left its branch. Check the folder before continuing.")
+	}
 	if _, says, code := w.Git(ctx, f.Path, "add", "--all"); code != 0 {
 		return lost(says)
 	}
-	if _, _, code := w.Git(ctx, f.Path, "diff", "--cached", "--quiet"); code != 0 {
+	_, _, merge := w.Git(ctx, f.Path, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+	_, says, code := w.Git(ctx, f.Path, "diff", "--cached", "--quiet")
+	if code != 0 && code != 1 {
+		return lost(says)
+	}
+	if merge == 0 || code == 1 {
+		if !w.Owns(ctx, f) {
+			return lost("the worker left its branch. Check the folder before continuing.")
+		}
+		if merge == 0 {
+			title = "Bring in the user's branch"
+		}
 		if _, says, code := w.Git(ctx, f.Path, "commit", "--quiet", "--no-verify", "--no-gpg-sign", "-m", title); code != 0 {
 			return lost(says)
 		}
 	}
-	head, says, code := w.Git(ctx, f.Path, "rev-parse", "--verify", "HEAD^{commit}")
-	if code != 0 {
-		return lost(says)
-	}
-	head = strings.TrimSpace(head)
-	ref := "refs/heads/" + f.Branch
-	tip, _, code := w.Git(ctx, f.Path, "rev-parse", "--verify", "--quiet", ref)
-	if tip = strings.TrimSpace(tip); code == 0 && tip == head {
-		return nil
-	}
-	// The worker went to another branch. Its own one follows when that loses nothing.
-	if code == 0 {
-		if _, _, code := w.Git(ctx, f.Path, "merge-base", "--is-ancestor", tip, head); code != 0 {
-			return lost("it left its branch " + f.Branch)
-		}
-	}
-	if _, says, code := w.Git(ctx, f.Path, "update-ref", ref, head, tip); code != 0 {
-		return lost(says)
+	if !w.Owns(ctx, f) {
+		return lost("the worker left its branch. Check the folder before continuing.")
 	}
 	return nil
+}
+
+// Owns checks the full symbolic name even when two branches share a tip.
+func (w *Workers) Owns(ctx context.Context, f Folder) bool {
+	ref, _, code := w.Git(ctx, f.Path, "symbolic-ref", "--quiet", "HEAD")
+	return code == 0 && f.Branch != "" && strings.TrimSpace(ref) == "refs/heads/"+f.Branch
 }
 
 // Clear removes a worker's folder; its branch stays. A folder with files that

@@ -35,15 +35,16 @@ type job struct {
 	mu      sync.Mutex
 	events  []Event
 	ended   bool
+	final   *kept         // unsaved final record, retried on the next read
 	done    chan struct{} // closed when ended
 	grown   chan struct{} // closed and replaced when events or ended change
 	session Session       // nil when none is open
 
-	waits   string        // why it has not started yet
-	asked   []Question    // what the engine waits for
-	agreed  bool          // the user has said Yes to its start
-	start   chan<- string // takes the answer whether it may start; nil when nobody is asked that
-	heard   time.Time     // the last sign of life
+	waits   string             // why it has not started yet
+	asked   []Question         // what the engine waits for
+	agreed  bool               // the user has said Yes to its start
+	start   chan<- startAnswer // takes the answer whether it may start; nil when nobody is asked that
+	heard   time.Time          // the last sign of life
 	silent  bool
 	helpers []Activity // those that the engine gave work to
 	printed int        // how much Output and Change its events have, in bytes
@@ -329,7 +330,7 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	if j == nil {
 		return errors.New("This question is not open any more.")
 	}
-	if j.clicked(question, choice) {
+	if j.clicked(question, startAnswer{choice: choice}) {
 		return nil
 	}
 	j.mu.Lock()

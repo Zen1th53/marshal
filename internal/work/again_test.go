@@ -205,7 +205,8 @@ func TestReworkSolvesAConflict(t *testing.T) {
 func TestEmptyWorkIsNotMerged(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	b.scripted(func(string, string, <-chan struct{}) string { return "Nothing to do." })
-	tasks, _ := b.SaveTasksText("Task: Look\nDo: look")
+	_, revision, _ := b.TasksText()
+	tasks, _ := b.SaveTasksText("Task: Look\nDo: look", revision)
 	_, run := b.last(b.Build(ctx, BuildOrder{Task: tasks[0]}))
 	if _, err := b.Accept(ctx, run.ID); !run.Empty || err == nil {
 		t.Errorf("%+v %v", run, err)

@@ -12,7 +12,9 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/work/alive"
 	"github.com/Zen1th53/marshal/internal/work/caches"
+	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/leftover"
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
@@ -34,7 +36,10 @@ type kept struct {
 	Solve      []string     // files that had conflicts, which must have no marks when they are merged
 	ReviewLock string       // as Lock, for the review that runs
 
-	Refused bool // its merge was refused once
+	ComparisonFailed           bool
+	ReviewID                   string
+	PendingInto, PendingSource string
+	Refused                    bool // its merge was refused once
 
 	AskFindings, AskSolve bool // how it was sent back, for when it was stopped before it began
 
@@ -52,6 +57,43 @@ type kept struct {
 	Met, Since string
 }
 
+func (k *kept) accepted(into string) {
+	k.State, k.Into, k.Conflict, k.InTheWay = RunAccepted, into, nil, nil
+	k.PendingInto, k.PendingSource = "", ""
+}
+
+// reconcile needs only the destination. Cleanup may have removed the source ref.
+func (h *Head) reconcile(k kept) (kept, error) {
+	h.records.Lock()
+	defer h.records.Unlock()
+	now, err := h.load(k.ID)
+	if err != nil {
+		return k, err
+	}
+	if now.PendingSource == "" {
+		return now, nil
+	}
+	ctx := context.Background()
+	git := deliver.Git(h.workers.Git)
+	tip, err := deliver.Tip(ctx, git, now.Top, now.PendingInto)
+	if err != nil {
+		return now, err
+	}
+	_, _, code := git(ctx, now.Top, "merge-base", "--is-ancestor", now.PendingSource, tip)
+	switch code {
+	case 0:
+		now.accepted(now.PendingInto)
+		if err := h.save(now); err != nil {
+			return k, err
+		}
+		return now, nil
+	case 1:
+		return now, nil
+	default:
+		return now, errors.New("Git could not verify the interrupted merge.")
+	}
+}
+
 // everyRun reads the runs as they are kept, with Newer. A run whose Marshal was cut off
 // is ended here: what its worker made is put into its branch.
 func (h *Head) everyRun() ([]kept, error) {
@@ -64,6 +106,12 @@ func (h *Head) everyRun() ([]kept, error) {
 		var k kept
 		if json.Unmarshal(r.Data, &k) != nil {
 			continue // one damaged record must not hide the others
+		}
+		if k.PendingSource != "" {
+			k, err = h.reconcile(k)
+			if err != nil {
+				k.Why = "Git could not verify the interrupted merge. Check the destination branch before continuing."
+			}
 		}
 		if h.lost(k) {
 			k = h.settleLost(k)
@@ -109,6 +157,9 @@ func (h *Head) runs(look bool) ([]Run, error) {
 		}
 		k.Ordered = k.Choice
 		if k.Newer == "" && (k.State == RunFinished || k.State == RunStopped || k.State == RunFailed) {
+			if k.ComparisonFailed {
+				k.Why = strings.TrimSpace(k.Why + " " + incomplete)
+			}
 			k.Why = strings.TrimSpace(k.Why + " " + droppedWords(k.Dropped, k.Into))
 			if k.State != RunFailed { // that has a reason of its own, mostly the same one
 				k.Why = strings.TrimSpace(k.Why + " " + triedWords(all, k.ID))
@@ -189,7 +240,7 @@ func (h *Head) lostReview(k kept) bool {
 		return !alive.Held(k.ReviewLock)
 	}
 	for _, j := range h.running() {
-		if j.what == "review" && j.run == k.ID {
+		if j.what == "review" && j.run == k.ID && (k.ReviewID == "" || k.ReviewID == j.id) {
 			return false
 		}
 	}
@@ -250,6 +301,9 @@ func (h *Head) change(id string, how func(*kept)) error {
 // ended loads a run that a reviewer or the user can look at.
 func (h *Head) ended(id string) (kept, error) {
 	k, err := h.load(id)
+	if err == nil && k.PendingSource != "" {
+		k, err = h.reconcile(k)
+	}
 	if err == nil && h.lost(k) {
 		k = h.settleLost(k)
 	}
@@ -271,7 +325,12 @@ func (h *Head) lost(k kept) bool {
 	mine := k.Lock == h.lock
 	h.mu.Unlock()
 	if mine {
-		return h.job(k.ID) == nil
+		if j := h.job(k.ID); j != nil {
+			j.mu.Lock()
+			defer j.mu.Unlock()
+			return j.ended
+		}
+		return true
 	}
 	return !alive.Held(k.Lock)
 }
@@ -313,10 +372,38 @@ func (h *Head) settle(k kept) (_ kept, settled bool) {
 	if !h.lost(now) {
 		return now, false // it ended in between
 	}
+	if j := h.job(now.ID); j != nil {
+		j.mu.Lock()
+		final := j.final
+		j.mu.Unlock()
+		if final != nil {
+			if h.save(*final) == nil {
+				j.mu.Lock()
+				j.final = nil
+				j.mu.Unlock()
+			}
+			return *final, false
+		}
+	}
 	k = now
 	k.State, k.Ended, k.Closed = RunStopped, time.Now(), true
 	k.Why = "Marshal was closed while this worker was running."
-	if k.Path != "" {
+	if k.Path != "" && !h.workers.Owns(context.Background(), k.folder()) {
+		if !leftover.There(k.Path) || k.From != "" && h.previousFolder(k) {
+			k.Path = ""
+		} else {
+			k.Why += " Git could not verify the worker branch in " + k.Path + ". The folder was left in place."
+		}
+		if _, err := deliver.Tip(context.Background(), deliver.Git(h.workers.Git), k.Top, k.Branch); err != nil {
+			k.Branch = ""
+		}
+	} else if k.Path != "" {
+		if k.From != "" {
+			if old, err := h.load(k.From); err == nil && old.Path == k.Path {
+				old.Path = ""
+				_ = h.save(old)
+			}
+		}
 		if k.Caches {
 			caches.Drop(k.folder().In(k.Sub))
 		}
@@ -330,9 +417,14 @@ func (h *Head) settle(k kept) (_ kept, settled bool) {
 				k.Why += " " + err.Error()
 			}
 		}
-		k.Dropped = h.missing(context.Background(), k)
+		k.Dropped, k.ComparisonFailed = h.missing(context.Background(), k)
 	}
 	return k, h.save(k) == nil // else the next look tries it again
+}
+
+func (h *Head) previousFolder(k kept) bool {
+	old, err := h.load(k.From)
+	return err == nil && old.Path == k.Path
 }
 
 func (k kept) folder() workers.Folder { return workers.Folder{Path: k.Path, Branch: k.Branch} }

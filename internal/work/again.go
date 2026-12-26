@@ -71,7 +71,9 @@ func (h *Head) newRework(ctx context.Context, o ReworkOrder, chat bool) (*job, e
 			return nil, errors.New("Neither a review nor the tests have found anything wrong with this work.")
 		}
 	}
-	if marked := rework.Marked(ctx, git.Run, k.Top, "refs/heads/"+k.Branch, k.Solve); len(marked) > 0 && !merged {
+	if marked, check := rework.Marked(ctx, git.Run, k.Top, "refs/heads/"+k.Branch, k.Solve); check != nil && !merged {
+		return nil, check
+	} else if len(marked) > 0 && !merged {
 		told.Findings = append(told.Findings, marksLeft(marked))
 	}
 	if merged && note == "" && len(told.Findings) == 0 {
@@ -106,9 +108,9 @@ func found(r Run) []string {
 }
 
 // follow does what was ordered to come after a worker that finished.
-func (h *Head) follow(run string, then Then, chat bool) {
+func (h *Head) follow(run, tip string, then Then, chat bool) {
 	if !then.Review {
-		h.mergeAfter(run, &Review{}, chat)
+		h.mergeAfter(run, &Review{}, chat, approval{tip: tip})
 		return
 	}
 	h.followed(run, "A review follows by itself.")
@@ -125,16 +127,14 @@ func (h *Head) follow(run string, then Then, chat bool) {
 
 // mergeAfter merges a run when its review found nothing; r is nil when the review
 // did not come to its end.
-func (h *Head) mergeAfter(run string, r *Review, chat bool) {
+func (h *Head) mergeAfter(run string, r *Review, chat bool, approved approval) {
 	switch {
 	case r == nil:
 		h.followed(run, "It was not merged, because the review did not come to its end.")
 	case len(r.Findings) > 0:
 		h.followed(run, fmt.Sprintf("It was not merged, because the review found something (%d).", len(r.Findings)))
-	case h.takesOut(run):
-		h.followed(run, "It was not merged by itself, because it would take out lines that are in your branch.")
 	default:
-		if _, _, err := h.accept(context.Background(), run, "", chat); err != nil {
+		if _, _, err := h.accept(context.Background(), run, "", chat, nil, &approved); err != nil {
 			h.followed(run, err.Error())
 			return
 		}
@@ -142,9 +142,20 @@ func (h *Head) mergeAfter(run string, r *Review, chat bool) {
 	}
 }
 
-func (h *Head) takesOut(run string) bool {
-	k, err := h.load(run)
-	return err == nil && len(k.Dropped) > 0
+type approval struct{ review, tip string }
+
+func (a approval) check(k kept) error {
+	switch {
+	case k.State == RunDeclined || k.Newer != "" || k.Reviewing || k.ReviewID != a.review:
+		return errors.New("The decision changed, so the work was not merged automatically.")
+	case k.ComparisonFailed || k.Met != "" && a.tip != k.Commit:
+		return errors.New(incomplete)
+	case len(k.Dropped) > 0:
+		return errors.New("It was not merged by itself, because it would take out lines that are in your branch.")
+	case a.tip == "":
+		return errors.New("Git could not verify the work to merge.")
+	}
+	return nil
 }
 
 func (h *Head) followed(run, sentence string) {

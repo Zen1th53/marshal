@@ -14,8 +14,6 @@ import (
 type ahead struct {
 	ours, theirs string   // the two commits that writes belongs to
 	writes       []string // the files it would write
-	shown        []string // the InTheWay that was given out last
-	told         bool     // shown counts, also when it is empty
 }
 
 // lookLong is the longest that a list of runs waits for git.
@@ -96,7 +94,6 @@ func (h *Head) ownInWay(all []kept) {
 				m.run.Why = strings.TrimSpace(m.run.Why + " This work also changes " + someOf(m.way.Files) +
 					", and there you have changes of your own that are in no commit. Commit them or put them aside yourself before you accept it.")
 			}
-			h.show(m.run.ID, m.run.InTheWay)
 		}
 	}
 }
@@ -118,23 +115,4 @@ func (h *Head) writes(ctx context.Context, k kept, ours, theirs string) ([]strin
 		h.merges[k.ID] = a
 	}
 	return files, known
-}
-
-// show keeps which files of the user a run was given out with: AcceptPast touches no others.
-func (h *Head) show(run string, files []string) {
-	h.looking.Lock()
-	defer h.looking.Unlock()
-	a := h.merges[run]
-	a.shown, a.told = files, true
-	h.merges[run] = a
-}
-
-// shown is what show has kept, and before that what the last merge was refused for.
-func (h *Head) shown(k kept) []string {
-	h.looking.Lock()
-	defer h.looking.Unlock()
-	if a := h.merges[k.ID]; a.told {
-		return a.shown
-	}
-	return k.InTheWay
 }

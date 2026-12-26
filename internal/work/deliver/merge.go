@@ -6,17 +6,21 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
+// Unverified leaves the delivery intent in place until ancestry can be checked.
+var Unverified = errors.New("Git updated the destination but could not verify it. Check the branch before trying again.")
+
+// SourceChanged requires a new decision for the new commit.
+var SourceChanged = errors.New("The source branch has changed. Review the new changes before merging.")
+
 // Merge joins the worker's branch into the user's branch and keeps the history
-// of both. It returns the name of the user's branch. The text of an error is a
-// sentence for the user, and then nothing was changed.
+// of both. It returns the name of the user's branch. The source must still be the checked commit.
 //
 // The merged commit is made beside every folder first. Only when it is whole
-// does the user's branch step forward to it, so nothing is ever half-merged.
-func Merge(ctx context.Context, git Git, top, branch, into, title string, checked func(base, result string) (string, error)) (string, error) {
+// does the user's branch step forward to it, using the expected old tip.
+func Merge(ctx context.Context, git Git, top, branch, into, title, source string, checked func(base, result string) (string, error)) (string, error) {
 	into, err := Into(ctx, git, top, into)
 	if err != nil {
 		return "", err
@@ -24,6 +28,9 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string, checke
 	theirs, err := Tip(ctx, git, top, branch)
 	if err != nil {
 		return "", err
+	}
+	if theirs == "" || theirs != source {
+		return "", SourceChanged
 	}
 	ours, err := Tip(ctx, git, top, into)
 	if err != nil {
@@ -56,31 +63,61 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string, checke
 	if err != nil {
 		return "", err
 	}
-	if folder == "" {
-		if rebased(ctx, git, top, into) {
-			return "", fmt.Errorf("Nothing was merged, because your branch %s is in the middle of a rebase.", into)
-		}
-		if _, says, code := git(ctx, top, "update-ref", "-m", "merge "+branch, "refs/heads/"+into, made, ours); code != 0 {
-			return "", refused(says)
-		}
-		return into, nil
+	if folder == "" && rebased(ctx, git, top, into) {
+		return "", fmt.Errorf("Nothing was merged, because your branch %s is in the middle of a rebase.", into)
 	}
-	_, says, code = git(ctx, folder, "merge", "--ff-only", "--no-squash", "--no-autostash", "--no-overwrite-ignore", "--quiet", made)
-	if code != 0 {
-		// Git names the files that are in the way on lines of their own.
-		var files []string
-		for _, line := range strings.Split(says, "\n") {
-			if file, ok := strings.CutPrefix(line, "\t"); ok {
-				files = append(files, file)
-			}
+	if current, err := Tip(ctx, git, top, branch); err != nil || current != source {
+		return "", SourceChanged
+	}
+	changed := errors.New("The destination changed. Check the open branch and its files before trying again.")
+	if folder != "" {
+		if !onBranch(ctx, git, folder, into, ours) {
+			return "", changed
+		}
+		out, _, code := git(ctx, folder, "diff-tree", "-r", "-z", "--name-only", "--no-renames", ours, made)
+		files, known := Own(ctx, git, folder, split(out))
+		if code != 0 || !known {
+			return "", errors.New("Git could not check the files in your folder.")
 		}
 		if len(files) > 0 {
-			slices.Sort(files)
 			return "", &InTheWay{Folder: folder, Into: into, Tip: ours, Files: files}
+		}
+		// Update the checkout without moving HEAD. Only the named ref below
+		// can advance, even if a different branch opens during the checkout.
+		if !onBranch(ctx, git, folder, into, ours) {
+			return "", changed
+		}
+		if _, says, code := git(ctx, folder, "read-tree", "-m", "-u", ours, made); code != 0 {
+			return "", refused(says)
+		}
+		if !onBranch(ctx, git, folder, into, ours) {
+			return "", changed
+		}
+	}
+	if _, says, code := git(ctx, top, "update-ref", "-m", "merge "+branch, "refs/heads/"+into, made, ours); code != 0 {
+		if folder != "" {
+			if onBranch(ctx, git, folder, into, ours) {
+				if _, _, back := git(ctx, folder, "read-tree", "-m", "-u", made, ours); back == 0 {
+					return "", refused(says)
+				}
+			}
+			return "", changed
 		}
 		return "", refused(says)
 	}
+	if now, err := Tip(ctx, git, top, into); err != nil || now != made {
+		return "", Unverified
+	}
 	return into, nil
+}
+
+func onBranch(ctx context.Context, git Git, folder, branch, tip string) bool {
+	ref, _, code := git(ctx, folder, "symbolic-ref", "--quiet", "HEAD")
+	if code != 0 || strings.TrimSpace(ref) != "refs/heads/"+branch {
+		return false
+	}
+	now, err := Tip(ctx, git, folder, branch)
+	return err == nil && now == tip
 }
 
 // Into is the user's branch that work goes into: the one named, or else the one open now.

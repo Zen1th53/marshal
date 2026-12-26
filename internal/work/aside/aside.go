@@ -21,13 +21,14 @@ type Files struct {
 	With      func(index string) Git
 	Temporary func() (folder string, remove func(), err error)
 
+	Branch string   // expected open branch
 	Folder string   // the top of the repository, where the branch is open
 	Base   string   // the last commit of that branch
 	Names  []string // relative to Folder
 }
 
 // Kept is a commit on top of Base with the files as they were. It is on no branch yet.
-type Kept struct{ Commit, tree string }
+type Kept struct{ Commit, tree, index string }
 
 // on is git with these files at the end, each taken by its letters alone.
 func (f Files) on(ctx context.Context, git Git, args ...string) (string, string, int) {
@@ -63,7 +64,11 @@ func (f Files) Keep(ctx context.Context, title string) (Kept, error) {
 	if code != 0 {
 		return Kept{}, failed
 	}
-	return Kept{strings.TrimSpace(made), tree}, nil
+	index, _, code := f.Git(ctx, f.Folder, "write-tree")
+	if code != 0 {
+		return Kept{}, failed
+	}
+	return Kept{strings.TrimSpace(made), tree, strings.TrimSpace(index)}, nil
 }
 
 // tree is Base with these files as they are now.
@@ -85,16 +90,21 @@ func (f Files) tree(ctx context.Context) (string, bool) {
 }
 
 // Commit puts the commit on the user's branch. The files stay as they are, and so does
-// everything else that is staged or changed. After an error nothing is changed.
+// everything else that is staged or changed.
 func (f Files) Commit(ctx context.Context, k Kept, branch string) error {
 	ref := "refs/heads/" + branch
+	if !f.open(ctx) || !f.matches(ctx, k.index) {
+		return errors.New("Another program changed the staged files. Check the files and try again.")
+	}
 	if _, _, code := f.Git(ctx, f.Folder, "update-ref", "-m", "commit", ref, k.Commit, f.Base); code != 0 {
 		return errors.New("Nothing was changed, because your branch " + branch + " has moved on meanwhile.")
 	}
 	if !f.unstage(ctx, k.Commit) {
 		f.Git(ctx, f.Folder, "update-ref", "-m", "commit undone", ref, f.Base, k.Commit)
-		f.unstage(ctx, f.Base)
-		return errors.New("Nothing was changed, because another Git program works in your folder now.")
+		if !f.unstage(ctx, k.index) {
+			return errors.New("Git could not restore the staged files in " + f.Folder + ".")
+		}
+		return errors.New("Another Git program is working in your folder.")
 	}
 	return nil
 }
@@ -106,65 +116,63 @@ func (f Files) unstage(ctx context.Context, commit string) bool {
 }
 
 // Aside puts the commit on a new branch, and then the files back to how they are in Base.
-// After an error the files are as before.
+// Keep the backup if Git cannot safely finish the checkout.
 func (f Files) Aside(ctx context.Context, k Kept, branch string) error {
 	if _, _, code := f.Git(ctx, f.Folder, "update-ref", "-m", "put aside", "refs/heads/"+branch, k.Commit, ""); code != 0 {
 		return errors.New("Nothing was changed, because Git could not make a branch for your changes.")
 	}
-	if now, ok := f.tree(ctx); !ok || now != k.tree {
+	if now, ok := f.tree(ctx); !ok || now != k.tree || !f.open(ctx) || !f.matches(ctx, k.index) {
 		f.drop(ctx, k, branch)
 		return errors.New("Nothing was changed, because your files were written just now. Try it again.")
 	}
-	if !f.put(ctx, f.Base) {
-		if err := f.Back(ctx, k, branch); err != nil {
-			return err
+	// Stage only the saved contents so a two-tree checkout can protect
+	// newer edits, including files which were untracked.
+	if _, _, code := f.on(ctx, f.Git, "add", "--all"); code != 0 || !f.matches(ctx, k.Commit) {
+		return f.kept(branch)
+	}
+	if _, _, code := f.Git(ctx, f.Folder, "read-tree", "-m", "-u", k.Commit, f.Base); code != 0 {
+		if f.matches(ctx, k.Commit) && f.unstage(ctx, k.index) {
+			return errors.New("Git could not put your changes aside. Your staging was restored and the backup remains on " + branch + ".")
 		}
-		return errors.New("Nothing was changed, because Git could not put your changes aside.")
+		return f.kept(branch)
 	}
 	return nil
 }
 
 // Back undoes Aside. After an error the branch is still there.
 func (f Files) Back(ctx context.Context, k Kept, branch string) error {
-	if !f.put(ctx, k.Commit) {
-		return errors.New("Your changes could not be put back into your folder. They are on the branch " + branch + ".")
+	// Check both the index and the folder, including new untracked files.
+	status, _, code := f.on(ctx, f.Git, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignored=traditional")
+	if code != 0 || status != "" || !f.open(ctx) || !f.matches(ctx, f.Base) {
+		return f.kept(branch)
 	}
-	f.unstage(ctx, f.Base) // else they are only staged
+	if _, _, code := f.Git(ctx, f.Folder, "read-tree", "-m", "-u", f.Base, k.Commit); code != 0 || !f.matches(ctx, k.Commit) || !f.unstage(ctx, k.index) {
+		return f.kept(branch)
+	}
 	f.drop(ctx, k, branch)
 	return nil
+}
+
+func (f Files) open(ctx context.Context) bool {
+	ref, _, code := f.Git(ctx, f.Folder, "symbolic-ref", "--quiet", "HEAD")
+	if code != 0 || strings.TrimSpace(ref) != "refs/heads/"+f.Branch {
+		return false
+	}
+	tip, _, code := f.Git(ctx, f.Folder, "rev-parse", "--verify", "HEAD^{commit}")
+	return code == 0 && strings.TrimSpace(tip) == f.Base
+}
+
+func (f Files) matches(ctx context.Context, tree string) bool {
+	_, _, code := f.on(ctx, f.Git, "diff", "--cached", "--quiet", tree)
+	return code == 0
 }
 
 func (f Files) drop(ctx context.Context, k Kept, branch string) {
 	f.Git(ctx, f.Folder, "update-ref", "-d", "refs/heads/"+branch, k.Commit)
 }
 
-// put makes the files, in the folder and in git's list, those of a commit.
-func (f Files) put(ctx context.Context, commit string) bool {
-	out, _, code := f.on(ctx, f.Git, "ls-tree", "-r", "-z", "--name-only", commit)
-	if code != 0 {
-		return false
-	}
-	there := f
-	there.Names = names(out)
-	if len(there.Names) > 0 {
-		if _, _, code := there.on(ctx, f.Git, "checkout", "--quiet", commit); code != 0 {
-			return false
-		}
-	}
-	gone := f
-	gone.Names = slices.DeleteFunc(slices.Clone(f.Names), func(name string) bool { return slices.Contains(there.Names, name) })
-	if len(gone.Names) == 0 {
-		return true
-	}
-	if _, _, code := gone.on(ctx, f.Git, "rm", "--cached", "--quiet", "--force", "--ignore-unmatch"); code != 0 {
-		return false
-	}
-	for _, name := range gone.Names {
-		if err := os.Remove(f.path(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return false
-		}
-	}
-	return true
+func (f Files) kept(branch string) error {
+	return errors.New("Your changes are on the branch " + branch + " because Git could not safely restore the files and staging in " + f.Folder + ".")
 }
 
 func (f Files) path(name string) string { return filepath.Join(f.Folder, filepath.FromSlash(name)) }

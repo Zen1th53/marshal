@@ -195,8 +195,8 @@ func TestFromPlanToDelivery(t *testing.T) {
 	if last := b.read(b.Plan(ctx, PlanOrder{Text: "Greet"})); last.Kind != Finished {
 		t.Fatalf("plan ended with %+v", last)
 	}
-	text, _ := b.TasksText()
-	tasks, err := b.SaveTasksText(text) // unchanged by the user
+	text, revision, _ := b.TasksText()
+	tasks, err := b.SaveTasksText(text, revision) // unchanged by the user
 	if err != nil || len(tasks) != 1 || tasks[0].Title != "Say hello" || tasks[0].Do != "Write hello.txt\n- in English" || tasks[0].Done != "the file is there" {
 		t.Fatalf("tasks %+v, %v", tasks, err)
 	}

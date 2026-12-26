@@ -41,3 +41,10 @@ func TestClean(t *testing.T) {
 		}
 	}
 }
+
+func TestCopilotChatAttribution(t *testing.T) {
+	const prose = "Describe GitHub Copilot Chat\n"
+	if got := Clean(prose + "\nGenerated with GitHub Copilot Chat\n"); got != prose {
+		t.Fatal(got)
+	}
+}

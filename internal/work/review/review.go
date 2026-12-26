@@ -39,7 +39,7 @@ The task: ` + title + "\nWhat was to be done: " + do + "\nIt is done when: " + d
 
 var (
 	finding = regexp.MustCompile(`(?i)^[\s\-*]*Finding\W*:\W*(high|medium|low)\W*?\|([^|]*)\|(.*)$`)
-	nothing = regexp.MustCompile(`(?im)^\W*no findings\W*$`)
+	nothing = regexp.MustCompile(`(?i)^\s*no findings\.?\s*$`)
 )
 
 // Read finds the findings in the reviewer's answer. An answer in another shape

@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/leftover"
 	"github.com/Zen1th53/marshal/internal/work/messages"
 	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/rework"
@@ -126,7 +127,14 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 			k.Into = from.Into
 		}
 	}
-	if err := h.save(k); err != nil {
+	if from != nil {
+		h.folders.Lock()
+	}
+	err = h.save(k)
+	if from != nil {
+		h.folders.Unlock()
+	}
+	if err != nil {
 		return fail(err)
 	}
 	if o.Terms.ask {
@@ -137,6 +145,18 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 		if !yes {
 			return h.neverBegan(k, j)
+		}
+		j.mu.Lock()
+		choice, mode, o.account = j.with, j.terms.Mode, j.account
+		j.mu.Unlock()
+		if o.Engine != choice || o.Terms.Mode != mode {
+			o.same = false
+		}
+		o.Engine, o.Terms.Mode = choice, mode
+		k.Engine, k.Model, k.Effort, k.Choice = choice.Engine, choice.Model, choice.Effort, choice
+		k.Mode, k.Account, k.Terms = mode, o.account, o.Terms
+		if err := h.save(k); err != nil {
+			return h.endRun(k, fail(err))
 		}
 	}
 	turn, never := h.waitTurn(ctx, j, o, choice.Engine, &k)
@@ -162,7 +182,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 		k.Base = from.Base
 		k.Solve = from.Solve // marks that are left there are still to be solved
-		if from.Met != "" && deliver.Has(whole, git.Run, k.Top, from.Met, start) {
+		if from.Met != "" {
 			k.Met, k.Since, told.Missing = from.Met, from.Since, droppedLines(from.Dropped)
 		}
 	}
@@ -174,10 +194,10 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	place = workers.Place{Top: k.Top, Sub: k.Sub, Base: start}
 	folder, key := workers.Folder{}, ""
 	if o.same && from != nil && !told.Merged {
-		folder, key = h.reopen(whole, j, from.ID, place, choice.Engine, o.account, task.Title)
+		folder, key = h.reopen(whole, j, &k, from.ID, place, choice.Engine, o.account, task.Title)
 	}
 	if key == "" {
-		folder, err = h.workers.Start(whole, place, j.id, task.Title)
+		folder, err = h.createFolder(whole, &k, place)
 	}
 	h.folders.Unlock()
 	if err != nil {
@@ -190,6 +210,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		_ = h.change(from.ID, func(old *kept) { old.Next = k.ID }) // else the older one only does not name it
 	}
 	if solve && !told.Merged {
+		k.Met = mine
+		k.ComparisonFailed = true
+		if err := h.save(k); err != nil {
+			return h.endRun(k, fail(err))
+		}
 		if told.Conflict, err = rework.Meet(whole, git.Run, folder.Path, mine); err != nil {
 			_ = h.workers.Settle(whole, folder, task.Title)
 			return h.endRun(k, fail(err))
@@ -198,7 +223,6 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		if k.Since == "" {
 			k.Since = deliver.Parted(whole, git.Run, k.Top, start, mine)
 		}
-		k.Met = mine
 		k.Solve = append(slices.Clone(k.Solve), told.Conflict...)
 	}
 	env := caches.Make(folder.Work, folder.Path)
@@ -236,10 +260,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		k.Why = j.why()
 		last.Text = k.Why
 	}
-	err = rework.Close(whole, git.Run, folder.Path)
-	if err == nil {
-		err = h.workers.Settle(whole, folder, task.Title)
-	}
+	err = h.workers.Settle(whole, folder, task.Title)
 	if err != nil {
 		last = fail(settleError(whole, folder.Path, err))
 	}
@@ -249,8 +270,10 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		k.Base = mine // what came in from the user is not this worker's change
 		h.measure(whole, &k)
 	}
-	k.Dropped = h.missing(whole, k)
-	if marked := rework.Marked(whole, git.Run, k.Top, k.Commit, k.Solve); len(marked) > 0 && last.Kind == Finished && !last.Stopped {
+	k.Dropped, k.ComparisonFailed = h.missing(whole, k)
+	if marked, check := rework.Marked(whole, git.Run, k.Top, k.Commit, k.Solve); check != nil && last.Kind == Finished && !last.Stopped {
+		last = Event{Kind: Failed, Text: check.Error(), Facts: last.Facts}
+	} else if len(marked) > 0 && last.Kind == Finished && !last.Stopped {
 		last = Event{Kind: Failed, Text: marksLeft(marked), Facts: last.Facts}
 	}
 	if err == nil {
@@ -264,10 +287,13 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	well := last.Kind == Finished && !last.Stopped
 	if well && last.Text == "" {
 		last.Text = droppedWords(k.Dropped, k.Into)
+		if k.ComparisonFailed {
+			last.Text = incomplete
+		}
 	}
 	if o.Then.Review || o.Then.Merge {
 		if well {
-			j.then = func() { h.follow(k.ID, o.Then, j.chat) }
+			j.then = func() { h.follow(k.ID, k.Commit, o.Then, j.chat) }
 		} else {
 			k.Follow = "What was to follow was left out, because the worker did not finish."
 		}
@@ -295,7 +321,7 @@ func marksLeft(files []string) string {
 // on no branch.
 func (h *Head) tipOf(ctx context.Context, top, branch string) (string, error) {
 	if branch != "" {
-		return deliver.Tip(ctx, git.Run, top, branch)
+		return deliver.Tip(ctx, deliver.Git(h.workers.Git), top, branch)
 	}
 	place, err := h.workers.Look(ctx, h.needs.Folder)
 	return place.Base, err
@@ -361,6 +387,12 @@ func (h *Head) endRun(k kept, last Event) Event {
 		k.Next = now.Next
 	}
 	if err := h.save(k); err != nil {
+		if j := h.job(k.ID); j != nil {
+			j.mu.Lock()
+			j.final = &k
+			j.then = nil
+			j.mu.Unlock()
+		}
 		return Event{Kind: Failed, Text: err.Error()}
 	}
 	return last
@@ -386,4 +418,22 @@ The task: ` + t.Title
 		text += "\nIt is done when: " + t.Done
 	}
 	return text
+}
+
+// createFolder records both names before worktree creation can leave either behind.
+func (h *Head) createFolder(ctx context.Context, k *kept, place workers.Place) (workers.Folder, error) {
+	plan := h.workers.Plan(ctx, place, k.ID, k.Task.Title)
+	k.Path, k.Branch = plan.Path, plan.Branch
+	if err := h.save(*k); err != nil {
+		k.Path, k.Branch = "", ""
+		return workers.Folder{}, err
+	}
+	folder, err := h.workers.Start(ctx, place, plan)
+	if err != nil && !leftover.There(k.Path) {
+		k.Path = ""
+		if _, gone := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch); gone != nil {
+			k.Branch = ""
+		}
+	}
+	return folder, err
 }

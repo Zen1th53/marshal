@@ -164,8 +164,8 @@ func TestShopPlanAndChat(t *testing.T) {
 			t.Fatal(answer)
 		}
 	}
-	text, _ := h.TasksText()
-	tasks, err := h.SaveTasksText(text)
+	text, revision, _ := h.TasksText()
+	tasks, err := h.SaveTasksText(text, revision)
 	if err != nil || len(tasks) != 2 || tasks[0].Head != "accounts" || tasks[1].Head != "orders" || tasks[1].Reference != "selection" || strings.Contains(text, "selection") {
 		t.Fatal(tasks, err)
 	}
@@ -260,7 +260,7 @@ func TestCombinedTreeBeforeDelivery(t *testing.T) {
 			return "", "", 1
 		}
 	}
-	_, err := deliver.Merge(t.Context(), git, n.Folder, "work", "main", "Join", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
+	_, err := deliver.Merge(t.Context(), git, n.Folder, "work", "main", "Join", "worker", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
 	if !errors.Is(err, outside) {
 		t.Fatal(err)
 	}
