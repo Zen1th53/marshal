@@ -77,16 +77,12 @@ globalThis.consolePair = (() => {
       chip.append(el);
       value[kind].pick = el;
     }
-    // Who should answer the message that is being written.
-    const who = make("span", "cp-who"), choices = {};
-    who.setAttribute("role", "group");
-    who.setAttribute("aria-label", "Who should answer?");
-    who.append(make("span", "cp-who-ask", "Who should answer?"));
+    const who = button("cp-who", "", () => act.openWho(who)), choices = {};
+    who.setAttribute("aria-haspopup", "dialog");
     for (const one of ["both", "lead", "second"]) {
       choices[one] = button("cp-who-one", "", () => act.who(one));
-      who.append(choices[one]);
     }
-    choices.both.textContent = "Both";
+    choices.both.textContent = "to both";
 
     // In the model window: whose model is chosen there, and the way to one or two.
     const tabs = make("div", "cp-seats"), seats = {};
@@ -126,18 +122,23 @@ globalThis.consolePair = (() => {
         pick.disabled = !online;
         pick.setAttribute("aria-label", (kind === "model" ? "Second model: " + engine + " " : "Thinking level of the second model: ") + (words || "not known yet"));
       }
-      put(choices.lead, "Only " + facts.leads);
-      put(choices.second, "Only " + s.name);
+      const lead = called(facts.model?.options, facts.model?.current, id => facts.model?.name || names()?.modelName(id));
+      put(choices.lead, "only " + (lead || "lead"));
+      put(choices.second, "only " + (model || "second"));
+      const selected = picked || facts.who || "both";
+      put(who, choices[selected].textContent);
+      who.title = who.textContent;
+      who.disabled = !usable;
       for (const one of Object.keys(choices)) {
-        choices[one].setAttribute("aria-pressed", String((picked || facts.who) === one));
+        choices[one].setAttribute("aria-pressed", String(selected === one));
         choices[one].disabled = !usable;
       }
-      put(seats.lead, "Lead: " + (called(facts.model?.options, facts.model?.current, id => facts.model.name || names()?.modelName(id)) || facts.leads));
+      put(seats.lead, "Lead: " + (lead || facts.leads));
       put(seats.second, "Second: " + (model || engine));
       for (const one of Object.keys(seats)) seats[one].setAttribute("aria-pressed", String((seat || "lead") === one));
       swap.disabled = remove.disabled = !usable;
     }
-    return {chip, who, tabs, more, update};
+    return {chip, who, recipients: Object.values(choices), tabs, more, update};
   }
 
   return Object.freeze({thread, controls, nameOf});

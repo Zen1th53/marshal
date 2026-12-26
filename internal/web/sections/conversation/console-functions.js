@@ -36,9 +36,8 @@ function createConsoleFunctions(composer) {
   trigger.setAttribute("aria-haspopup", "dialog");
   trigger.setAttribute("aria-expanded", "false");
   trigger.setAttribute("aria-keyshortcuts", "Control+k Meta+k");
-  trigger.setAttribute("aria-label", "Functions");
-  trigger.setAttribute("data-hint", "Ctrl K / Cmd K in the message box");
-  trigger.append(node("kbd", "Ctrl K"));
+  trigger.setAttribute("aria-label", "Add files and more");
+  trigger.title = "Add files and more (Ctrl K / Cmd K)";
 
   let opener, panel, catalog, composing = false;
 
@@ -80,7 +79,6 @@ function createConsoleFunctions(composer) {
         item(label, hint, () => { dismiss(); run(); }, extra, locked);
       }
       const tasks = tools.find(([label]) => label === "Tasks");
-      if (tasks) tool(tasks);
       for (const [label, control] of catalog.pickers?.() || []) {
         const now = (control.getAttribute?.("aria-label") || "").match(/^[^:]+: (.*)$/)?.[1] ?? control.textContent;
         item(label, now === label ? "" : now, () => {
@@ -88,13 +86,14 @@ function createConsoleFunctions(composer) {
           if (!control.hidden && !control.disabled) control.click();
         });
       }
+      if (tasks) tool(tasks);
       for (const entry of tools) if (entry !== tasks) tool(entry);
       const drafts = composer.tools?.querySelector("button[aria-controls=cc-drafts]");
       if (drafts && !drafts.hidden) item("Drafts", drafts.textContent, () => { dismiss(); drafts.click(); });
       item("Keys", "", () => open("help"));
       if (!list.children.length) list.append(node("p", "No matching functions."));
     } else {
-      list.append(node("p", "Ctrl K or Cmd K opens Functions. Use the arrow keys to move, Enter to choose and Esc to close."));
+      list.append(node("p", "Ctrl K or Cmd K opens this menu. Use the arrow keys to move, Enter to choose and Esc to close."));
       list.append(node("p", "Enter sends a message. Shift Enter adds a line. Up in an empty box recalls earlier messages."));
     }
     if (active && active !== document.activeElement && dialog.open) {

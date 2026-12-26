@@ -434,7 +434,16 @@ func (c *Chat) lead(t *talk, s second, other *second) {
 		delete(t.modes, s.engine) // as when another engine is picked
 	}
 	t.engine, t.model, t.effort, t.chosen, t.leveled = s.engine, s.model, s.effort, s.chosen, s.leveled
-	t.second, t.who = other, ""
+	t.second = other
+	// A swap changes the roles, but the selected model still gets the messages.
+	switch {
+	case other == nil:
+		t.who = ""
+	case t.who == OnlyLead:
+		t.who = OnlySecond
+	case t.who == OnlySecond:
+		t.who = OnlyLead
+	}
 }
 
 // alone goes on with one of the two.
