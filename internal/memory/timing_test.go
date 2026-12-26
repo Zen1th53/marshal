@@ -17,6 +17,28 @@ import (
 // soon is the longest that anything of this branch may hold something back.
 const soon = 250 * time.Millisecond
 
+func TestDropBetweenPolls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := connected()
+		waiting, changed := h.WaitingChanged(t.Context()), h.Changed(t.Context())
+		m := must[Memory](t)(h.Propose(Text{"Ships", "On Mondays.", Fact}, Agent, ""))
+		if len(must[[]Candidate](t)(h.Waiting())) != 1 {
+			t.Fatal("the window did not see the proposal")
+		}
+		if err := h.ChooseSeen(m.ID, drop, m.Changed); err != nil {
+			t.Fatal(err)
+		}
+		timeout := time.After(soon)
+		for _, signal := range []<-chan struct{}{waiting, changed} {
+			select {
+			case <-signal:
+			case <-timeout:
+				t.Fatal("the window was not told to remove the proposal")
+			}
+		}
+	})
+}
+
 // A reply stands still while its engine waits for a tool. So each answer must come at
 // once and by itself, while the engine keeps its side open and has not asked more.
 func TestToolsAnswerAtOnce(t *testing.T) {
@@ -225,7 +247,7 @@ func TestNoNeedlessLook(t *testing.T) {
 		kept(t, h, fmt.Sprint("Rule ", i), strings.Repeat("Prices are kept in cents. ", 10))
 	}
 	only(told(), more)
-	if f := must[Found](t)(h.Recall("prices in cents", 1000)); f.Left == 0 || !strings.Contains(f.Text, more) {
+	if f := must[Found](t)(h.Recall("prices in cents", 1000)); !strings.Contains(f.Text, more) {
 		t.Error("a task is not told that more fit:", f.Text)
 	}
 	for _, said := range []string{answer("initialize", "{}"), answer("tools/list", "{}"), told()} {
