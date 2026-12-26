@@ -40,7 +40,7 @@ Click any **part**, **connection**, or **area** on the map to open its details p
 - On a part you can also write in the box beside it and click **Ask here**, or **Give it to a worker**.
 - On a draft, **Ask for a change of this** asks for that part to be drawn differently.
 
-Use the toolbar above the map to **Find a part**, toggle **Connections**, **Problems**, **Functions**, and **Areas**, zoom (**- / Fit / +**), or switch to full screen.
+In the toolbar above the map you can **Find a part**, zoom (**- / Fit / +**) and switch to full screen. In the row **Show** below the map you switch **Connections**, **Problems**, **Functions** and **Areas** on and off.
 
 ## Checking the code against the map
 

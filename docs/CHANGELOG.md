@@ -20,7 +20,7 @@ New:
 
 Changed:
 
-- Projects from 1.0.x open in Manual, and their files are not changed. Conversations with Claude Code, memories, planned tasks, the accepted map and settings that still exist come over.
+- Projects from 1.0.x open in Manual, and 1.0.x's own files are not changed. Conversations with Claude Code, memories, planned tasks, the accepted map and some of the settings come over.
 - Closing Marshal stops running replies and workers. **Quit** asks once before it does.
 - What an engine may do without asking is decided by its own permission mode.
 

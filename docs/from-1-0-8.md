@@ -1,6 +1,6 @@
 # Coming from 1.0.8
 
-Marshal 1.1.0 is on `main` and not released yet. It takes over much of a 1.0.8 project and changes none of its files. Several features of 1.0.8 are gone on purpose.
+Marshal 1.1.0 is on `main` and not released yet; [build it from `main`](getting-started.md#build-110-from-main) to have it today. The install script gives you 1.0.8 again. 1.1.0 takes over much of what 1.0.8 kept of a project, and changes nothing in 1.0.8's own files. Several features of 1.0.8 are gone on purpose.
 
 ![Two notices after a 1.0.8 project was opened in 1.1.0](img/from-1-0-8.png)
 
@@ -18,7 +18,7 @@ When you open a 1.0.8 project in 1.1.0, Marshal keeps its own data in a new fold
 - **Memories:** confirmed memories come over as kept; unconfirmed ones wait for your **Keep** or **Drop**.
 - **Tasks not built yet:** tasks that were planned in 1.0.8 and never built are added to your task list.
 - **Accepted map:** your accepted architecture opens on the **Architecture** page.
-- **Settings that still exist:** Marshal imports settings that still have an equivalent in 1.1.0 and shows a notice naming which ones came over and which did not.
+- **Some settings:** a notice names which of them came over and which did not.
 
 ## What is not taken over
 

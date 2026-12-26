@@ -14,7 +14,7 @@ Marshal looks for `claude`, `codex`, and `agy` on your `PATH`.
 
 - Open **Team** on the Web (or **Actions → Engines and limits** in the terminal) to see how each engine stands.
 - If an engine says **Not installed on this computer**, install it first and make sure its command is on `PATH`, then click **Check it again** (in the terminal: **Look at ... now**).
-- If an engine says **Installed, but not signed in**, click **Sign in** or **How to sign in to ...**, whichever is shown, and sign in with your own account. Then click **Check it again** (in the terminal: **Look at ... now**).
+- If an engine says **Installed, but not signed in**, click **Sign in**, **Sign in to ...** or **How to sign in to ...**, whichever is shown, and sign in with your own account. Then click **Check it again** (in the terminal: **Look at ... now**).
 - Right after startup, Marshal asks installed engines for their model lists and may wait several seconds before every model appears.
 
 ## A usage limit is reached

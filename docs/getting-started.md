@@ -46,7 +46,7 @@ On the Web, click **Model** (or the name of the model) in the bottom row of the 
 ![The model window: Claude Code is installed, but not signed in](img/sign-in.png)
 
 - If an engine is **Not installed on this computer**, click **Get ...** to open its setup page and install it. Then click **Check it again** on the **Team** page, or **Look at ... now** under **Actions → Engines and limits** in the terminal.
-- If an engine is **Installed, but not signed in**, click the button for it. **How to sign in to ...** opens the engine's own guide. Some engines can also be signed in from Marshal on a Mac; the button is then **Sign in**. Use your own account, then have Marshal look again as above.
+- If an engine is **Installed, but not signed in**, click the button for it. **How to sign in to ...** opens the engine's own guide. **Sign in** (in the terminal **Sign in to ...**) starts the sign-in from Marshal. Where Marshal cannot do that, as on Linux, it says so and offers the guide. Use your own account, then have Marshal look again as above.
 - The first time you use Claude Code or Codex, Marshal installs its ACP adapter by itself. This needs Node.js 22 or newer with npm, and can take a minute. If Node.js is missing, Marshal says so, with a **Get Node.js** button.
 
 ## Your first conversation
