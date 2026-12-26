@@ -103,7 +103,7 @@
     };
   }
 
-  root.MarshalCharacters = {character, levelOf};
+  root.MarshalCharacters = {character, levelOf, orange: FAMILIES.silk.dark};
 })(globalThis);
 
 // Marshal's living particles: the drawing of WHICH model thinks and HOW HARD.
@@ -120,7 +120,7 @@
 // fewer points.
 (function (root) {
   "use strict";
-  const {character, levelOf} = root.MarshalCharacters;
+  const {character, levelOf, orange} = root.MarshalCharacters;
 
   // ---------- the motions ----------
   // Each function is read twice: as JavaScript, and as the text of a shader ("let" becomes
@@ -198,6 +198,16 @@
   };
   const ORDER = Object.keys(MOTIONS);
 
+  // Keep the model's motion inside a broad stream. The same points always
+  // form the bright core, so it flows with the surrounding particles.
+  function stream(l, v, s, T, q) {
+    let center = 0.17 * sin(l * 2.1 - T * 0.48 + q * 6.0);
+    let core = floor(s * 1.25);
+    X = mix(X, l, 0.8);
+    Y = center + mix(Y * 0.58 + v * 0.31, v * 0.047, core);
+    B = mix(0.47 + B * 0.42, 1.4, core);
+  }
+
   // ---------- strength ----------
   // The model's strength and the thinking level make one number; the look follows from it.
   function lookOf(options) {
@@ -209,18 +219,18 @@
       const grey = rgb[0] * .3 + rgb[1] * .59 + rgb[2] * .11, pale = light ? .35 + grey * .5 : grey * .9 + .1;
       return rgb.map(x => pale + (x - pale) * sat);
     };
-    const light = options.theme === "light", sat = (.46 + .54 * min(1, power * 1.2)) * act.colour;
-    const colours = (light ? c.light : c.dark).map(hex => tint(hex, sat, light));
+    const light = options.theme === "light";
+    const colours = orange.map(hex => tint(hex, act.colour, light));
     return {
       c, light, power,
       // Everything here is a number that moves softly to its new value.
       to: [
-        (.1 + .9 * pow(power, 1.5)) * act.points,      // 0 share of the points
-        (.7 + .42 * power) * act.bright,                   // 1 brightness
+        (.64 + .36 * power) * act.points,                 // 0 share of the points
+        (.92 + .2 * power) * act.bright,                   // 1 brightness
         c.speed * (.35 + .9 * power) * act.speed,         // 2 speed
-        (.66 + .34 * power) * act.reach,                  // 3 how far it spreads
+        (1.06 + .16 * power) * act.reach,                  // 3 how far it spreads
         act.gather, act.dust, act.breath,                 // 4 5 6
-        ...colours[0], ...colours[1], ...colours[2],      // 7..15
+        ...colours[0], ...colours[1], ...colours[0],      // 7..15
         options.fill === undefined ? 2 : options.fill,    // 16 how much of the width is filled
       ],
     };
@@ -270,10 +280,10 @@
     scale *= 1 + .25 * wide;
     if (small) { stretch = TIGHT[kind] || 1; scale *= 1.04; }
     let length = (w * abs(cos(angle)) + h * abs(sin(angle))) / (scale * stretch) + (small ? .1 : .5);
-    const area = w * h, count = min(MOST, 3.6 * pow(area, .86) * AMOUNT[kind] * (1 + 1.6 * exp(-area / 9000 / dpr)));
+    const area = w * h, count = min(MOST, 2.3 * area / pow(dpr, 1.5));
     // Few points on much room shine more, many on little room less.
     const gain = min(1.3, max(.62, 1.15 * sqrt(.27 * AMOUNT[kind] * area / count)));
-    return {stretch, angle, scale, length, count, gain: gain * SHINE[kind] * (small ? 2.1 : area < 60000 * dpr ? 1.25 : 1), side: min(small ? .16 * w : .12 * w, 46 * dpr), top: small ? .14 * h : .1 * h};
+    return {stretch, angle, scale, length, count, gain: gain * SHINE[kind] * (small ? 2.1 : area < 60000 * dpr ? 1.25 : 1), side: 5 * dpr, top: .04 * h};
   }
 
   // Lines closer than about three pixels would melt into a haze: a low box shows fewer.
@@ -308,7 +318,7 @@ void main() {
   vec2 at = vec2(X * lay.x, Y) + bell * (0.0022 + 0.05 * far * d[5] + 0.012 * max(0.0, d[5] - 1.0));
   float c = cos(lay.y), n = sin(lay.y);
   at = vec2(at.x * c - at.y * n, at.x * n + at.y * c) * lay.z;
-  float side = (at.x + box.x * 0.5) / box.x, soft = min(0.16, 26.0 * dpr / box.x);
+  float side = (at.x + box.x * 0.5) / box.x, soft = min(0.16, 5.0 * dpr / box.x);
   float front = d[16] - side;
   float rag = front / soft - r.z * r.z * 1.6;
   at.y += bell.y * lay.z * 0.05 * (1.0 - smoothstep(0.0, 2.2, front / soft));
@@ -360,9 +370,12 @@ void main() {
     };
     const fragment = shader(gl.FRAGMENT_SHADER, FRAGMENT);
     programs = {};
+    const source = fn => {
+      const text = fn.toString();
+      return text.slice(text.indexOf("{") + 1, text.lastIndexOf("}")).replace(/\blet\b/g, "float");
+    };
     for (const kind of ORDER) {
-      const text = MOTIONS[kind].toString();
-      const body = text.slice(text.indexOf("{") + 1, text.lastIndexOf("}")).replace(/\blet\b/g, "float");
+      const body = "{" + source(MOTIONS[kind]) + "}\n" + source(stream);
       const program = gl.createProgram();
       gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX.replace("BODY", () => body)));
       gl.attachShader(program, fragment);
@@ -439,11 +452,12 @@ void main() {
     for (const layer of item.layers) {
       const d = layer.now, c = layer.c, move = MOTIONS[c.kind], K = linesIn(item, c), lay = item.lay[c.kind], full = lay.count;
       const total = min(full, PLAIN_MOST), many = min(1, d[0]) * total, gain = lay.gain * sqrt(full / total) * (layer.light ? 1.9 : 1.3);
-      const co = cos(lay.angle), si = sin(lay.angle), soft = min(.16, 26 * dpr / w);
+      const co = cos(lay.angle), si = sin(lay.angle), soft = min(.16, 5 * dpr / w);
       for (let i = 0; i < many; i++) {
         const o = i * 8, U = 1 / 65535, k = floor(data[o + 2] * U * K * .99999), rz = data[o + 6] * U, far = pow(rz, 9);
         const a = fract(data[o] * U + layer.F * .05 * (.8 + .4 * data[o + 7] * U));
         move((a - .5) * lay.length, (data[o + 1] * U * 2 - 1) * (1 - d[4] * .75), k, K, data[o + 3] * U, layer.T, layer.F, c.seed);
+        stream((a - .5) * lay.length, data[o + 1] * U * 2 - 1, data[o + 3] * U, layer.T, c.seed);
         const wide = .0022 + .05 * far * d[5] + .012 * max(0, d[5] - 1);
         const x = X * lay.stretch + (data[o + 4] * U - .5) * 8 * wide;
         const most = .44 * h / lay.scale, y = most * Math.tanh(Y * d[3] * (1 + .05 * d[6] * sin(layer.T * 1.4)) * (1 - .35 * d[4]) / most) + (data[o + 5] * U - .5) * 8 * wide;
@@ -560,7 +574,7 @@ void main() {
   const seen = root.IntersectionObserver && new IntersectionObserver(entries => {
     for (const e of entries) { const i = e.target.marshalParticles; if (i) { i.shown = e.isIntersecting; i.stale = true; } }
     wake();
-  }, {rootMargin: "40px"});
+  });
   const sized = root.ResizeObserver && new ResizeObserver(entries => {
     for (const e of entries) {
       const i = e.target.marshalParticles;
