@@ -187,9 +187,11 @@ func onOffRows(engines []Named) []each.Row {
 	return rows(engines, "on", []each.Option{{ID: "on", Name: "On"}, {ID: "off", Name: "Off"}})
 }
 
+var limitOptions = []each.Option{{ID: "0", Name: "No limit of its own"}, {ID: "1", Name: "1"}, {ID: "2", Name: "2"},
+	{ID: "3", Name: "3"}, {ID: "4", Name: "4"}, {ID: "6", Name: "6"}, {ID: "8", Name: "8"}}
+
 func limitRows(engines []Named) []each.Row {
-	return rows(engines, "0", []each.Option{{ID: "0", Name: "No limit of its own"}, {ID: "1", Name: "1"}, {ID: "2", Name: "2"},
-		{ID: "3", Name: "3"}, {ID: "4", Name: "4"}, {ID: "6", Name: "6"}, {ID: "8", Name: "8"}})
+	return rows(engines, "0", limitOptions)
 }
 
 // accountRows has a row for each engine where there is something to choose: it has

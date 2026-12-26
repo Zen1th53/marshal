@@ -11,7 +11,7 @@ type Needs struct {
 	User    Store // the user's own settings, the same in every project
 	Project Store // this project's settings; empty when no project is open
 
-	// LockEngines serializes changes to engine settings across projects. Use
+	// LockEngines serializes all settings writes across projects. Use
 	// the same exclusive lock for every process sharing User. Without it only
 	// changes within this process are serialized. It must not call Settings.
 	LockEngines func() (unlock func(), err error)

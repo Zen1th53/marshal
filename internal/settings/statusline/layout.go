@@ -30,7 +30,7 @@ var known = []Item{
 // kept is an item as it is saved. Items that are off keep their place.
 type kept struct {
 	ID string `json:"id"`
-	On bool   `json:"on"`
+	On *bool  `json:"on"`
 }
 
 // Default returns the first layout as it is saved.
@@ -49,11 +49,13 @@ func Read(data []byte) (items []Item, ok bool) {
 		left[item.ID] = item
 	}
 	for _, k := range saved {
-		if item, is := left[k.ID]; is {
-			item.On = k.On
-			items = append(items, item)
-			delete(left, k.ID)
+		item, is := left[k.ID]
+		if !is || k.On == nil {
+			return nil, false
 		}
+		item.On = *k.On
+		items = append(items, item)
+		delete(left, k.ID)
 	}
 	for _, item := range known {
 		if item, is := left[item.ID]; is {
@@ -133,7 +135,7 @@ func find(data []byte, id string) ([]Item, int) {
 func save(items []Item) []byte {
 	saved := make([]kept, len(items))
 	for i, item := range items {
-		saved[i] = kept{item.ID, item.On}
+		saved[i] = kept{item.ID, &item.On}
 	}
 	data, _ := json.Marshal(saved) // plain strings and booleans: cannot fail
 	return data

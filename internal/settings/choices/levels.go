@@ -1,7 +1,7 @@
 package choices
 
 import (
-	"encoding/json"
+	"bytes"
 	"errors"
 )
 
@@ -69,56 +69,51 @@ func unkept(cause error) error {
 // Value returns the value that counts and where it comes from. It is usable also
 // when there is an error.
 func (b *Box) Value(id string) ([]byte, From, error) {
-	data, from, _, err := b.look(id)
-	return data, from, err
-}
-
-// look is Value. damaged says that a record that could count was read but holds no
-// value at all; that is no error, so that a click can still replace it.
-func (b *Box) look(id string) (value []byte, from From, damaged bool, problem error) {
 	c, ok := find(id)
 	if !ok {
-		return nil, FromDefault, false, refuse("Marshal does not have this setting.")
+		return nil, FromDefault, refuse("Marshal does not have this setting.")
 	}
+	var problem error
 	if c.perProject || c.projectOnly {
-		data, broken, err := b.read(b.project, c)
+		data, err := b.read(b.project, c)
 		if data != nil {
-			return data, FromProject, false, nil
+			return data, FromProject, nil
 		}
-		damaged, problem = broken, err
+		problem = err
 	}
 	var data []byte
 	var err error
 	if !c.projectOnly {
-		var broken bool
-		data, broken, err = b.read(b.user, c)
-		damaged = damaged || broken
+		data, err = b.read(b.user, c)
 	}
 	if err = errors.Join(problem, err); err != nil {
 		err = unread(err)
 		if c.unread != "" {
-			return write(c.unread), FromDefault, damaged, err
+			return write(c.unread), FromDefault, err
 		}
 		if c.own != nil && c.own.strict {
-			return b.first(c), FromDefault, damaged, err
+			return b.first(c), FromDefault, err
 		}
 	}
 	if data != nil {
-		return data, FromUser, damaged, err
+		return data, FromUser, err
 	}
-	return b.first(c), FromDefault, damaged, err
+	return b.first(c), FromDefault, err
 }
 
-// read returns nil when the level has no value, or none that fits any more.
-func (b *Box) read(s Store, c control) (value []byte, damaged bool, err error) {
+// Only an absent record or an explicit reset can be replaced as an empty value.
+func (b *Box) read(s Store, c control) ([]byte, error) {
 	if s.Get == nil {
-		return nil, false, nil
+		return nil, nil
 	}
 	data, err := s.Get(c.id)
-	if err != nil || !b.fits(c, data) {
-		return nil, err == nil && data != nil && !json.Valid(data), err
+	if err != nil || data == nil || bytes.Equal(bytes.TrimSpace(data), unset) {
+		return nil, err
 	}
-	return data, false, nil
+	if !b.fits(c, data) {
+		return nil, refuse("Marshal does not recognize this saved setting.")
+	}
+	return data, nil
 }
 
 // present is Value for a change, which must not build on a value that could not
@@ -139,9 +134,16 @@ func (b *Box) Keep(id string, data []byte) error {
 	if err != nil {
 		return err
 	}
+	return b.keep(id, data, saved, from)
+}
+
+func (b *Box) keep(id string, data, saved []byte, from From) error {
 	c, _ := find(id)
 	if c.own != nil && c.own.merge != nil {
 		data = c.own.merge(saved, data)
+		if data == nil {
+			return refuse(notNow)
+		}
 	}
 	if c.projectOnly && b.project.Put == nil {
 		return refuse("No project is open.")
@@ -155,7 +157,8 @@ func (b *Box) Here(id string, own bool) error {
 	if err != nil {
 		return err
 	}
-	if c, _ := find(id); !c.perProject {
+	c, _ := find(id)
+	if !c.perProject {
 		return refuse("This setting is the same in all projects.")
 	}
 	if b.project.Put == nil {
@@ -166,6 +169,9 @@ func (b *Box) Here(id string, own bool) error {
 		return nil
 	case own:
 		return b.put(true, id, data)
+	}
+	if _, err := b.read(b.user, c); err != nil {
+		return refuse("Marshal could not read your setting for all projects, so this project kept its own.")
 	}
 	return b.put(true, id, unset)
 }
@@ -205,7 +211,7 @@ func (b *Box) BackAll() error {
 }
 
 func (b *Box) clear(inProject bool, c control) error {
-	if data, damaged, err := b.read(b.level(inProject), c); data == nil && !damaged {
+	if data, err := b.read(b.level(inProject), c); data == nil {
 		return err
 	}
 	return b.put(inProject, c.id, unset)
@@ -224,12 +230,20 @@ func (b *Box) put(inProject bool, id string, data []byte) error {
 	if s.Put == nil {
 		return unkept(errors.New("no store is connected"))
 	}
-	var before []byte
-	if s.Get != nil {
-		before, _ = s.Get(id) // only for the history
+	if s.Get == nil {
+		return refuse("Marshal cannot check the saved setting, so it was left alone.")
 	}
-	if err := s.Put(id, data); err != nil {
+	c, _ := find(id)
+	if !bytes.Equal(data, unset) && !b.fits(c, data) {
+		return refuse("This choice cannot be saved.")
+	}
+	before, err := s.Get(id)
+	if err != nil || before != nil && !bytes.Equal(bytes.TrimSpace(before), unset) && !b.fits(c, before) {
 		return unkept(err)
+	}
+
+	if err := s.Put(id, data); err != nil {
+		return &Problem{"Marshal could not confirm that this setting was saved.", err}
 	}
 	if b.Wrote != nil {
 		b.Wrote(inProject, id, before, data)
@@ -266,4 +280,55 @@ func (b *Box) Fresh(inProject bool, id string) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// KeepAfter checks what changed while a choice was being looked up. A change
+// to another engine can be merged without undoing the newer choice.
+func (b *Box) KeepAfter(id string, data, before []byte, level From) error {
+	now, from, err := b.present(id)
+	if err != nil {
+		return err
+	}
+	stale := refuse("This setting changed. Please choose again.")
+	if (from == FromProject) != (level == FromProject) && id != TestCommand {
+		return stale
+	}
+	if bytes.Equal(before, now) || bytes.Equal(data, now) {
+		return b.keep(id, data, now, from)
+	}
+	switch id {
+	case Accounts, WorkersOfEngine:
+		previous, current := ReadEach(before), ReadEach(now)
+		for engine, value := range ReadEach(data) {
+			if previous[engine] != current[engine] && current[engine] != value {
+				return stale
+			}
+		}
+	case Permissions:
+		previous, current := ReadAllowed(before), ReadAllowed(now)
+		for engine, value := range ReadAllowed(data) {
+			if previous[engine] != current[engine] && current[engine] != value {
+				return stale
+			}
+		}
+	case Workers:
+		previous, current, pick := ReadWorkers(before), ReadWorkers(now), ReadWorkers(data)
+		engine := pick.Engine
+		if previous.Of[engine] != current.Of[engine] && pick.Of[engine] != current.Of[engine] {
+			return stale
+		}
+		if previous.Engine != current.Engine && engine != current.Engine {
+			// Two simultaneous model choices for different engines can both
+			// survive. Keep the newly selected engine in front.
+			if pick.Of[engine].Model == "" || current.Of[current.Engine] == previous.Of[current.Engine] {
+				return stale
+			}
+			pick.Engine, pick.EngineName = current.Engine, current.EngineName
+			data = write(pick)
+		}
+	case Heat: // A click changes only its own part.
+	default:
+		return stale
+	}
+	return b.keep(id, data, now, from)
 }

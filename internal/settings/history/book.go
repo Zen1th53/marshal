@@ -1,10 +1,13 @@
 package history
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // most is how many changes are kept for one setting; the oldest go first.
@@ -27,17 +30,34 @@ type Book struct {
 }
 
 // Read returns a saved book. What cannot be read is an empty one.
-func Read(data []byte) Book {
+func Read(data []byte) (Book, bool) {
+	if data == nil {
+		return Book{}, true
+	}
 	var b Book
 	if json.Unmarshal(data, &b) != nil {
-		return Book{}
+		return Book{}, false
 	}
-	return b
+	// A book is private to Marshal. Keep unfamiliar encodings intact.
+	saved, _ := json.Marshal(b)
+	mark, err := hex.DecodeString(b.Mark)
+	if err != nil || len(mark) != sha256.Size || len(b.Entries) > most || !bytes.Equal(data, saved) {
+		return Book{}, false
+	}
+	for _, e := range b.Entries {
+		if e.At.IsZero() || strings.ContainsFunc(e.Was+e.Is+e.By, unicode.IsControl) {
+			return Book{}, false
+		}
+	}
+	return b, true
 }
 
 // Add returns the book, to be saved, after Marshal wrote value. A value that was
 // only written again is no change.
 func (b Book) Add(e Entry, value []byte, changed bool) []byte {
+	if strings.ContainsFunc(e.By, unicode.IsControl) {
+		e.By = ""
+	}
 	if changed {
 		b.Entries = append(b.Entries, e)
 		b.Entries = b.Entries[max(0, len(b.Entries)-most):]

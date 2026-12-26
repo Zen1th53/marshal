@@ -22,15 +22,18 @@ var hot = own{
 		return parts, hotWords(data), ""
 	},
 	words: hotWords,
-	pick: func(_ context.Context, _ Asked, option string) ([]byte, error) {
-		if _, ok := (heat.Choice{}).Click(Heat, option); !ok {
-			return nil, refuse("Marshal does not have this choice.")
+	pick: func(_ context.Context, a Asked, option string) ([]byte, error) {
+		if a.Degrees == nil || !a.Degrees() && option != "heat/on" && option != "heat/off" {
+			return nil, refuse(notNow)
 		}
 		return write(option), nil
 	},
 	// What was picked is the clicked option, so that it changes only its own part.
 	merge: func(saved, picked []byte) []byte {
-		now, _ := heat.Read(saved).Click(Heat, Text(picked))
+		now, ok := heat.Read(saved).Click(Heat, Text(picked))
+		if !ok {
+			return nil
+		}
 		return now.Write()
 	},
 }

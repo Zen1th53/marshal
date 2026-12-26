@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -123,19 +124,26 @@ func (t *taking) marked(inProject bool, mark string) (bool, error) {
 	if err != nil {
 		return true, &choices.Problem{Sentence: "The settings of the earlier Marshal could not be taken over just now.", Cause: err}
 	}
+	if data != nil && !bytes.Equal(data, []byte("true")) {
+		return true, &choices.Problem{Sentence: "Marshal cannot tell whether the earlier settings were already taken over."}
+	}
 	return data != nil, nil
 }
 
 func (t *taking) mark(inProject bool, mark string) error {
-	t.h.mu.Lock()
-	defer t.h.mu.Unlock()
-	if t.h.box != t.box {
-		return otherProject
-	}
-	if err := t.h.stores[inProject].Put(mark, []byte(`true`)); err != nil {
-		return &choices.Problem{Sentence: "The settings of the earlier Marshal could not all be taken over.", Cause: err}
-	}
-	return nil
+	return t.h.As("").do(func(h *Head) error {
+		if h.box != t.box {
+			return otherProject
+		}
+		store := h.stores[inProject]
+		if data, err := store.Get(mark); err != nil || data != nil && !bytes.Equal(data, []byte("true")) {
+			return &choices.Problem{Sentence: "Marshal could not check whether the earlier settings were taken over.", Cause: err}
+		}
+		if err := store.Put(mark, []byte("true")); err != nil {
+			return &choices.Problem{Sentence: "Marshal could not record that the earlier settings were taken over.", Cause: err}
+		}
+		return nil
+	})
 }
 
 // take saves one value, nil when there is none, and reports whether it was taken. was
@@ -145,7 +153,7 @@ func (t *taking) take(inProject bool, id string, data []byte, was string) (bool,
 		return false, nil
 	}
 	var is bool
-	err := t.h.As("Earlier Marshal").do(id, func(h *Head) (err error) {
+	err := t.h.As("Earlier Marshal").do(func(h *Head) (err error) {
 		if h.box != t.box {
 			return otherProject
 		}
