@@ -113,12 +113,9 @@ type Revision struct {
 	Lines    int
 }
 
-// Look says what the user looks at. Only Inside counts: a window switches the layers
-// and lights up what is chosen by itself.
+// Look selects one level of the map.
 type Look struct {
 	Inside string // the part whose inner parts are drawn; "" is the top
-	Layers []string
-	Chosen string
 }
 
 // Drawing is one level of the map, ready to be placed and drawn by a window.
@@ -142,7 +139,6 @@ type Box struct {
 // Edge is a line as it is drawn, between two boxes of this level.
 type Edge struct {
 	ID, From, To, Label string
-	FromPart, ToPart    string // the real ends, which may lie deeper
 	Stated              bool
 }
 
