@@ -11,7 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Project is one folder Marshal was opened in.
@@ -33,22 +36,25 @@ func Open(dir, folder string) (Project, error) {
 		return Project{}, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return Project{}, fmt.Errorf("Marshal's own folder cannot be made: %w", err)
+		return Project{}, errors.New("Marshal's own folder cannot be made.")
 	}
 	// Finding and remembering are one step, so that two programs opening a new
 	// folder at once get one id.
 	unlock, err := lock(filepath.Join(dir, "open.lock"))
 	if err != nil {
-		return Project{}, fmt.Errorf("the list of projects cannot be locked: %w", err)
+		return Project{}, errors.New("The list of projects cannot be locked.")
 	}
 	defer unlock()
 
-	known, err := readAll(dir)
+	known, damaged, err := readAll(dir)
 	if err != nil {
 		return Project{}, err
 	}
 	seen := readMarker(folder)
 	p, found := find(known, folder, seen)
+	if !found && damaged {
+		return Project{}, errors.New("A saved project entry is damaged, so Marshal cannot identify this folder safely.")
+	}
 	if !found {
 		p = Project{ID: newID()}
 	}
@@ -58,16 +64,19 @@ func Open(dir, folder string) (Project, error) {
 		p.Marker = seen
 	}
 	if err := save(dir, p); err != nil {
-		return Project{}, fmt.Errorf("the project cannot be remembered: %w", err)
+		return Project{}, errors.New("The project cannot be remembered.")
 	}
 	return p, nil
 }
 
 // Recent returns the projects opened before, newest first, each folder once.
 func Recent(dir string) ([]Project, error) {
-	known, err := readAll(dir)
+	known, damaged, err := readAll(dir)
 	if err != nil {
 		return nil, err
+	}
+	if damaged {
+		return nil, errors.New("A saved project entry is damaged.")
 	}
 	listed := map[string]bool{}
 	return slices.DeleteFunc(known, func(p Project) bool {
@@ -112,11 +121,20 @@ func resolve(folder string) (string, error) {
 	if folder == "" {
 		return "", errors.New("No folder was chosen.")
 	}
-	asked, err := filepath.Abs(folder)
-	if err != nil {
-		return "", unusable(folder, err)
+	if !utf8.ValidString(folder) {
+		return "", errors.New("Marshal cannot save this folder name.")
 	}
-	if folder, err = filepath.EvalSymlinks(asked); err != nil {
+	// Resolve links before cleaning a following ".." component.
+	asked := folder
+	if !filepath.IsAbs(asked) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", unusable(folder, err)
+		}
+		asked = cwd + string(filepath.Separator) + folder
+	}
+	folder, err := filepath.EvalSymlinks(asked)
+	if err != nil {
 		return "", unusable(asked, err)
 	}
 	info, err := os.Stat(folder)
@@ -124,13 +142,14 @@ func resolve(folder string) (string, error) {
 		return "", unusable(asked, err)
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("%s is a file, not a folder.", asked)
+		return "", fmt.Errorf("%s is a file, not a folder.", display(asked))
 	}
 	return folder, nil
 }
 
 // unusable says in one sentence for the user why a folder cannot be opened.
 func unusable(folder string, err error) error {
+	folder = display(folder)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("There is no folder %s.", folder)
@@ -140,43 +159,61 @@ func unusable(folder string, err error) error {
 	return fmt.Errorf("The folder %s cannot be opened.", folder)
 }
 
+func display(folder string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, folder)
+}
+
 func newID() string {
 	b := make([]byte, 16)
 	rand.Read(b) // never fails
 	return hex.EncodeToString(b)
 }
 
-// readAll returns every known project, newest first. A damaged record hides
-// its own project only.
-func readAll(dir string) ([]Project, error) {
+// readAll returns known projects newest first. A damaged entry makes it
+// unsafe to assign a new identity to an unrecognized folder.
+func readAll(dir string) ([]Project, bool, error) {
+	damaged := false
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the list of projects cannot be read: %w", err)
+		return nil, false, errors.New("The list of projects cannot be read.")
 	}
 	var all []Project
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, e.Name(), recordName))
+		home := filepath.Join(dir, e.Name())
+		data, err := os.ReadFile(filepath.Join(home, recordName))
 		if errors.Is(err, fs.ErrNotExist) {
+			// A first opening can leave only an unpublished temporary file.
+			files, err := os.ReadDir(home)
+			if err != nil || slices.ContainsFunc(files, func(f fs.DirEntry) bool { return !strings.HasPrefix(f.Name(), ".new-") }) {
+				damaged = true
+			}
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("the list of projects cannot be read: %w", err)
+			return nil, false, errors.New("The list of projects cannot be read.")
 		}
 		var p Project
-		if json.Unmarshal(data, &p) == nil && p.ID == e.Name() {
+		if json.Unmarshal(data, &p) == nil && p.ID == e.Name() && filepath.IsAbs(p.Folder) && !p.Opened.IsZero() {
 			all = append(all, p)
+		} else {
+			damaged = true
 		}
 	}
 	slices.SortFunc(all, func(a, b Project) int {
 		return cmp.Or(b.Opened.Compare(a.Opened), cmp.Compare(a.ID, b.ID))
 	})
-	return all, nil
+	return all, damaged, nil
 }
 
 // save replaces the record of a project in one step.

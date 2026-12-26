@@ -17,7 +17,7 @@ import (
 )
 
 // Project is the handle of one opened folder. It may be used from several
-// goroutines, and several programs may hold the same project at once.
+// goroutines. Only one Marshal may Enter a project at a time.
 type Project struct {
 	ID     string // stays the same for this folder
 	Folder string // absolute, symbolic links resolved
@@ -33,6 +33,9 @@ type Project struct {
 	running  string                 // where the running Marshals of this user are listed
 	self     atomic.Pointer[string] // this program's own entry there
 
+	life    sync.RWMutex
+	owner   *Presence
+	closed  bool
 	earlier earlierState
 }
 
@@ -86,7 +89,7 @@ func (h *Head) Open(folder string) (*Project, error) {
 		return nil, err
 	}
 	home := filepath.Join(dir, p.ID)
-	return &Project{
+	opened := &Project{
 		ID: p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder),
 		records:  state.Store{Dir: filepath.Join(home, "records")},
 		sessions: state.Store{Dir: filepath.Join(home, "sessions")},
@@ -95,7 +98,11 @@ func (h *Head) Open(folder string) (*Project, error) {
 		copies:   &backup.Shelf{Dir: filepath.Join(filepath.Dir(dir), "copies")},
 		home:     home,
 		running:  filepath.Join(filepath.Dir(dir), "running"),
-	}, nil
+	}
+	if err := opened.recoverRestore(); err != nil {
+		return nil, err
+	}
+	return opened, nil
 }
 
 // Recent returns the folders opened before, newest first. A folder may be gone
@@ -121,18 +128,46 @@ func (h *Head) Recent() ([]Recent, error) {
 // not there. The name is a plain word: letters, digits and dashes; capital and
 // small letters name the same folder. The project never looks into the folder
 // and never removes it.
-func (p *Project) Place(name string) (string, error) { return places.Make(p.home, name) }
+func (p *Project) Place(name string) (string, error) {
+	release, err := p.access(true)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return places.Make(p.home, name)
+}
 
 // Put saves a record in one step, in place of the one with the same kind and
 // key. After a crash the old or the new one is there, never a half.
-func (p *Project) Put(r Record) error { return put(p.records, r) }
+func (p *Project) Put(r Record) error {
+	release, err := p.access(true)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return put(p.records, r)
+}
 
 // Get returns a record, and false when there is none.
-func (p *Project) Get(kind, key string) (Record, bool, error) { return get(p.records, kind, key) }
+func (p *Project) Get(kind, key string) (Record, bool, error) {
+	release, err := p.access(false)
+	if err != nil {
+		return Record{}, false, err
+	}
+	defer release()
+	return get(p.records, kind, key)
+}
 
 // List returns the records of a kind, oldest first by their time, then by key.
 // When some cannot be read, the others are returned together with the error.
-func (p *Project) List(kind string) ([]Record, error) { return list(p.records, kind) }
+func (p *Project) List(kind string) ([]Record, error) {
+	release, err := p.access(false)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return list(p.records, kind)
+}
 
 func put(s state.Store, r Record) error {
 	if r.Time.IsZero() {
@@ -157,7 +192,14 @@ func list(s state.Store, kind string) ([]Record, error) {
 }
 
 // Delete removes a record. Removing one that is not there is no error.
-func (p *Project) Delete(kind, key string) error { return p.records.Delete(kind, key) }
+func (p *Project) Delete(kind, key string) error {
+	release, err := p.access(true)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return p.records.Delete(kind, key)
+}
 
 // Log appends one line to the journal.
 func (p *Project) Log(l Line) error {
@@ -165,11 +207,21 @@ func (p *Project) Log(l Line) error {
 		l.Time = time.Now()
 	}
 	l.Time = l.Time.UTC()
+	release, err := p.access(true)
+	if err != nil {
+		return err
+	}
+	defer release()
 	return p.journal.Append(logs.Line(l))
 }
 
 // LastLines returns the last n lines of the journal, the newest at the end.
 func (p *Project) LastLines(n int) ([]Line, error) {
+	release, err := p.access(false)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	found, err := p.journal.Last(n)
 	var list []Line
 	for _, l := range found {

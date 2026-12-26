@@ -3,11 +3,15 @@
 package project
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/project/running"
 )
 
 func TestRunning(t *testing.T) {
@@ -24,8 +28,20 @@ func TestRunning(t *testing.T) {
 	if all := list(p); len(all) != 0 { // opening alone lists nothing
 		t.Fatalf("%+v", all)
 	}
-	var in []*Presence
+	var in []interface{ Leave() }
 	for _, one := range []*Project{p, second, other} {
+		if one == second {
+			if _, err := second.Enter(); !errors.Is(err, ErrOpenElsewhere) {
+				t.Fatalf("second launch: %v", err)
+			}
+			// An older version can still publish a separate listing for this folder.
+			legacy, err := running.Enter(second.running, running.Marshal{Project: second.ID, Folder: second.Folder, Started: time.Now().UTC()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			in = append(in, legacy)
+			continue
+		}
 		e, err := one.Enter()
 		if err != nil {
 			t.Fatal(err)
