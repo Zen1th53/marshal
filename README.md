@@ -1,20 +1,22 @@
 # Marshal
 
-Marshal is a local program for developers who work with Claude Code, Codex or Antigravity. It gives you one conversation in a Web window and a terminal window, a shared project memory, a code-based map of your repository, and workers that build on separate Git branches. Your own branch stays untouched until you accept their changes. Every choice inside Marshal is one mouse click; there are no commands to learn.
+Marshal is a local program for developers who use Claude Code, Codex or Antigravity. The Web and terminal windows share one conversation, a project memory and a map of your code. The lead model can edit your files directly. Workers build on separate Git branches. Their work reaches your branch when you accept it or when a merge you ordered in the conversation succeeds.
 
 This page describes **1.1.0**, the `main` branch, which is not released yet. The latest release is **1.0.8**, and it works differently: see [Install](#install-and-first-start).
 
-![The Web window: a conversation with Codex](docs/img/web-window.png)
+![The Web window in an earlier build, showing a conversation with Codex](docs/img/web-window.png)
+
+Click **Attach a file** on the Web or **+** in the terminal. On the Web, **Name a file** inserts a project file’s name into your message.
 
 ![The terminal window: Claude Code asks before it changes a file](docs/img/terminal-window.png)
 
 ## What you can do with it
 
 - **Talk to the Marshal with Claude Code, Codex or Antigravity** over ACP, choosing the engine, model, effort and permission mode per conversation.
-- **Put two models in one conversation.** One leads and may change files; the second only reads and advises, and one click swaps them or asks the lead to act on the advice.
+- **Put two models in one conversation.** One leads and the other reads and advises. You can ask the lead to act on the advice. After the lead finishes, you can swap roles if both models can advise.
 - **Plan, build, review and merge.** Workers run in their own Git worktrees and branches; you inspect the diff, have it reviewed, run tests, send it back, or accept it into your branch.
 - **Map your project and point to a place on it.** Marshal reads imports in Go, Python, JavaScript, TypeScript, Vue and Svelte, draws the parts and connections, and lets you select a part to talk about those exact files.
-- **Keep one project memory across engines.** An engine can propose something worth remembering; it is stored only when you click Keep, and every engine can recall it.
+- **Keep one project memory across engines.** Marshal saves an engine’s proposal as pending. Click **Keep** to add it to project memory or **Drop** to discard it.
 - **Use each engine's own permission modes.** In a conversation, when the engine has to ask, a card shows the change or the command, and you answer with one click. A worker ordered on the Tasks page uses the mode shown in its form.
 
 ## Install and first start
@@ -31,7 +33,9 @@ cd marshal
 go build -o marshal ./cmd/marshal
 ```
 
-Put the program `marshal` into a folder on your `PATH`, such as `~/.local/bin`. Then go to the folder of your project and start `marshal`. It does not scan or index your project.
+**Open only projects you trust.** Marshal can start an engine before your first message. Engines can load project settings and hooks as they start.
+
+Put `marshal` in a folder on your `PATH`, such as `~/.local/bin`. Then go to your project folder and start `marshal`.
 
 The terminal window opens. **Open in browser** at its bottom right opens the Web window. If Git, an engine or its sign-in is missing, Marshal says so, with a button for what to do. Choose a model and write your first message. The next steps are in [Getting started](docs/getting-started.md).
 
@@ -45,9 +49,9 @@ This installs **1.0.8**, not what this page describes. 1.0.8 needs tmux 3.3a or 
 
 ## The state of things today
 
-- **1.0.8 is the latest release; `main` is the coming 1.1.0**. Release history lives in the [changelog](docs/CHANGELOG.md).
-- **1.1.0 differs from 1.0.8 on purpose:** engines are reached only over ACP (Claude Code, Codex, Antigravity); every choice is a mouse click, without slash commands and without tmux; closing Marshal stops the replies and workers that run (**Quit** asks once before it does); **Auto** and **Security** are locked ("Soon"); there is no OpenCode and no governed edition. See [coming from 1.0.8](docs/from-1-0-8.md) before upgrading.
-- **Safety:** engines and workers run as your user under the engine's own permission mode. Marshal adds no sandbox of its own; do not open a project you do not trust.
+- **1.0.8 is the latest release.** The [changelog](docs/CHANGELOG.md) also covers unreleased 1.1.0 on `main`.
+- In 1.1.0 you choose actions by clicking. There are no slash commands, tmux, OpenCode or governed edition. Marshal’s **Auto** workflow and **Security** section are locked (**Soon**). Engines can still offer **Auto** as a permission mode. See [Coming from 1.0.8](docs/from-1-0-8.md).
+- Engines and workers run as your user under the engine’s permissions. Marshal adds no sandbox. Closing Marshal stops running replies and workers. **Quit** in the terminal [asks once before stopping them](docs/windows.md#starting-again-and-quitting), unless the window is too small.
 - **Not proved yet:** 1.1.0 has run with real engines on Linux, not yet on macOS. Nobody has tried it on Windows through WSL2.
 
 ## Documentation

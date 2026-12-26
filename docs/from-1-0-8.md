@@ -30,8 +30,8 @@ When you open a 1.0.8 project in 1.1.0, Marshal keeps its own data in a new fold
 
 | Removed from 1.0.8 | What replaces it in 1.1.0 |
 |---|---|
-| **Background work, `marshal serve` and tmux** | Closing Marshal stops running replies and workers; **Quit** asks once before it does. What a worker wrote stays on its branch, so you can go on next time. tmux is not used. |
-| **Auto mode** (requirements step, automatic retries, final check, Deliver card) | **Auto** is locked (**Soon**). You order each step yourself: plan, build, review, accept. |
+| **Background work, `marshal serve` and tmux** | Closing Marshal stops running replies and workers. **Quit** normally asks once. On restart, check **Tasks** for workers marked **Cut off** and use **Go on** if offered. tmux is no longer required. |
+| **Auto mode** (requirements step, automatic retries, final check, Deliver card) | Marshal’s **Auto** workflow is locked (**Soon**). Engines can still offer an **Auto** permission mode. |
 | **Typed commands and slash commands** (`/marshal`, `/view`, `/claude`, `/takeover`, and `marshal update`, `serve`, `board`, `init`, `doctor`, `report`, `architecture`) | Every choice inside Marshal is one mouse click. Only `marshal`, `marshal version` and `marshal tree` remain on the command line. |
 | **Terminal Board and old Web Board** | One Web window and one click-driven terminal window. The architecture map lives in the Web window only. |
 | **OpenCode** (and local models via OpenCode) | Only Claude Code, Codex and Antigravity over ACP. |
@@ -42,10 +42,10 @@ When you open a 1.0.8 project in 1.1.0, Marshal keeps its own data in a new fold
 
 ## Going back to 1.0.8
 
-1.1.0 leaves 1.0.8's files as they are, so you can go back. Close Marshal, then install 1.0.8:
+1.1.0 leaves the old Marshal data in place. Close Marshal, then install 1.0.8:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_VERSION=v1.0.8 sh
 ```
 
-1.0.8 opens your project as it left it (without the conversations and changes of 1.1.0). 1.0.8 needs tmux 3.3a or newer.
+1.0.8 needs tmux 3.3a or newer. It reads its earlier Marshal data again. Conversations created in 1.1.0 stay separate. Both versions use the same project files and Git repository, so reinstalling leaves your files, branches and merged changes in place.

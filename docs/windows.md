@@ -1,5 +1,7 @@
 # The two windows
 
+> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
+
 Marshal gives you two views of the same project at once: a **Web window** in your browser and a **terminal window** in the terminal where you ran `marshal`. Both talk to the same running Marshal.
 
 - Conversations, replies, waiting questions, workers, memories and settings appear in both windows.
@@ -8,9 +10,11 @@ Marshal gives you two views of the same project at once: a **Web window** in you
 
 ## The Web window
 
-![The Web window: a conversation with Codex](img/web-window.png)
+![The Web window in an earlier build, showing a conversation with Codex](img/web-window.png)
 
-Open it by clicking **Open in browser** at the bottom right of the terminal window, or automatically at startup by turning on **Open the Web window when Marshal starts** in **Settings**. Marshal serves the page only on `127.0.0.1` behind a one-use link.
+Click **Attach a file** on the Web or **+** in the terminal. On the Web, **Name a file** inserts a project file’s name into your message.
+
+Open the Web window by clicking **Open in browser** at the bottom right of the terminal window, or automatically at startup by turning on **Open the Web window when Marshal starts** in **Settings**. Marshal serves the page only on `127.0.0.1` behind a one-use link.
 
 ### Moving between pages
 
@@ -61,8 +65,8 @@ Every time you start Marshal, both windows open on a fresh conversation so you c
 
 **Closing Marshal stops the work that runs.** Replies and workers do not go on in the background.
 
-- When you click **Quit** in the terminal window and a worker or a reply is running, Marshal asks once: **Stay**, or **Stop everything and quit**.
+- If a worker or reply is running or a message is waiting, **Quit** in the terminal asks once. Choose **Stay** or **Stop everything and quit**. A very small terminal can skip the question. Unsent messages can be lost.
 - When you close the terminal itself, Marshal ends without asking.
-- Closing the browser page does not close Marshal.
+- The Web page has no **Quit** button. Closing the page leaves Marshal running.
 
-What a worker had already written stays on its branch. The next start names the work that was cut off, and you can go on from there.
+On restart, look on **Tasks** for workers marked **Cut off**. Click **Go on** if offered. **Accept what is there** requires a branch with changes. For an interrupted reply, reopen the conversation yourself.

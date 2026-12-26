@@ -1,5 +1,7 @@
 # Engines, models, effort and permission modes
 
+> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
+
 Marshal talks to coding agents only over **ACP** (the Agent Client Protocol). It does not use tmux, and it does not read an engine's terminal screen.
 
 ## Supported engines
@@ -18,7 +20,7 @@ To hide an engine you do not use, turn it off in **Settings → Engines Marshal 
 
 ![The model window with the models of Claude Code](img/models.png)
 
-- **Web window:** click the model name in the bottom row of the message box (or in the status line). Choose an engine on the left, a model on the right, and set the **Thinking** slider at the bottom. You can search the model list by typing in **Search models...**.
+- **Web window:** click the model name in the bottom row of the message box or in the status line. Choose an engine and a model. Use **Search models…** and the **Thinking** slider when they appear.
 - **Terminal window:** click **Model and effort** under a reply or inside **Actions**.
 
 Your choice applies to the current conversation. To set what every new conversation starts with (globally or only in one project), change **Settings → A new conversation starts with**.
@@ -27,7 +29,7 @@ Right after startup, Marshal asks the installed engines for their current model 
 
 ## Permission modes
 
-Each engine defines its own permission modes, and Marshal shows them under each engine's own names.
+Each engine names its own permission modes. An engine’s **Auto** mode controls what it can do without asking. Marshal’s **Auto** workflow and **Security** section are separate and both are locked (**Soon**).
 
 ![The permission modes of Claude Code](img/permission-modes.png)
 

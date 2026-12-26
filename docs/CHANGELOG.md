@@ -11,22 +11,22 @@ New:
 - Engine, model, effort and permission mode are chosen per conversation, under each engine's own permission mode names.
 - Two models can share one conversation: one leads and may change files, while the second reads and advises.
 - Permission cards show the change or the command, with the engine's reason if it gave one, and are answered with one click.
-- Messages wait in order while a reply is streaming. When a usage limit is reached, Marshal asks whether to switch engine/account, wait until reset, retry, or stop.
+- Messages wait in order while a reply streams. At a usage limit you can retry or stop, switch to another available engine or account, or wait if Marshal knows the next reset time.
 - Workers build in separate Git worktrees and branches; you inspect changes, run reviews and tests, send work back, or accept into your branch. Lines that name a coding tool are taken out of workers' commit messages.
 - The map of the project is drawn from real imports in Go, Python, JavaScript, TypeScript, Vue and Svelte, and a selected part can be sent straight into a conversation.
-- Memories proposed by an engine wait for your Keep or Drop, and can be edited, forgotten, saved to a file and taken from one.
+- Marshal saves proposed memories as pending. Choose Keep to add one to project memory or Drop to discard it. You can edit, forget, export and import kept memories.
 - Dedicated pages for Limits, Activity, Logs, This computer, Settings (including Saved copies), and Report a problem.
 - `install.sh` supports `--dry-run` and no longer asks for tmux. Release archives include third-party licences.
 
 Changed:
 
 - Projects from 1.0.x open in Manual, and 1.0.x's own files are not changed. Conversations with Claude Code, memories, planned tasks, the accepted map and some of the settings come over.
-- Closing Marshal stops running replies and workers. **Quit** asks once before it does.
+- Closing Marshal stops running replies and workers. **Quit** asks once unless the terminal is too small to show the question.
 - What an engine may do without asking is decided by its own permission mode.
 
 Removed:
 
-- Auto is locked and shown as "Soon"; unfinished Auto runs from 1.0.x are not continued (their branches remain in Git).
+- Marshal’s Auto workflow is locked and shown as "Soon". Unfinished Auto runs from 1.0.x are not continued. Their branches remain in Git.
 - Security section is locked and shown as "Soon".
 - tmux, the terminal Board, the old Web Board, and all slash commands.
 - All `marshal` subcommands except `marshal`, `marshal version` and `marshal tree` (gone are, for example, `update`, `serve`, `board`, `tui`, `run`, `init`, `doctor`, `report`, `memory`, `telemetry`, `architecture` and `mcp`).
@@ -2282,7 +2282,7 @@ First published release of the 0.2.18 changes below (v0.2.18 was tagged but not 
 
 ## 0.2.14
 
-The Claude Code restrictions below describe this historical release. Current final checks accept any qualified configured provider in a fresh session; the owner can pin a family with `final-provider`. See [provider policy](https://github.com/Zen1th53/marshal/blob/v1.0.8/docs/how-it-works.md).
+The Claude Code restrictions below describe this historical release. For final checks and provider choices in 1.0.8, see [the 1.0.8 provider policy](https://github.com/Zen1th53/marshal/blob/v1.0.8/docs/how-it-works.md).
 
 ### Fixed
 - ULTRA runs whose tasks are done by Antigravity or Claude finish their final check and deliver; the independent checker is now a provider that can name its model (Claude Code) instead of Codex, which always stopped with "REQUIRED_CONTEXT_REVIEW_PENDING". The check itself is unchanged.

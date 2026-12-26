@@ -41,8 +41,7 @@ What you need besides:
 
        export PATH="$HOME/.local/bin:$PATH"
 
-5. Go into the folder of your project and start `marshal`. In 1.1.0 everything
-   else is a click.
+5. Open only a project you trust. Go to its folder and start `marshal`.
 
 A browser on a Mac marks what it downloads, and macOS may then refuse to open the
 program. A download with `curl`, which `install.sh` uses, has no such mark.
@@ -58,8 +57,6 @@ There is no Marshal for Windows itself. The program for Linux should run in WSL2
 **Nobody has tried 1.1.0 there yet.**
 
 1. In PowerShell as administrator: `wsl --install`, then start the computer anew.
-2. Open the Linux that was installed, and do there what is written above for Linux. Git,
-   the engine and Node.js have to be installed inside it too; those of Windows do not count.
-3. Keep your projects inside Linux, such as in `~/projects`. Folders under `/mnt/c` are slow.
-4. When no browser opens by itself, take the link to the page from the terminal window. It
-   opens in the browser of Windows.
+2. Install Git and your engine inside Linux. Keep your projects there too, for example in `~/projects`.
+3. For **1.0.8**, install tmux 3.3a or newer inside Linux, use the Linux download above and follow [the 1.0.8 guide](https://github.com/Zen1th53/marshal/tree/v1.0.8).
+4. For **1.1.0**, [build from `main`](getting-started.md#build-110-from-main) inside Linux. Claude Code and Codex also need Node.js 22 or newer with npm. Start `marshal` in a trusted project folder and click **Open in browser** in the terminal window. If Marshal shows a link instead, try it in your Windows browser.

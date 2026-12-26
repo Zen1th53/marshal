@@ -1,5 +1,7 @@
 # The map of your project
 
+> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
+
 The **Architecture** page in the Web window draws a map of your project's parts and how they depend on each other, directly from your source code.
 
 *(The map is available in the Web window only; it is not shown in the terminal.)*
@@ -28,7 +30,7 @@ A newly drawn map is a **draft** until you approve it:
 - Click **Accept** to make it the accepted architecture of the project.
 - If a part is split awkwardly or named wrong, click **Change it** (or **Change the map** on an accepted map), write what you want adjusted, and click **Draw it anew**.
 
-Every accepted revision is kept. Use **History** or **Revision** in the toolbar to inspect earlier versions and compare which parts were added, changed, or removed.
+Click **Revision** for details of the displayed map. In **History**, click **Open it** to see an earlier revision or **Compare** to see how it differs from the current map.
 
 ## Exploring and pointing to a place
 
@@ -37,7 +39,7 @@ Click any **part**, **connection**, or **area** on the map to open its details p
 - For a part you see how many files it has, and which parts it receives from and sends to.
 - On a part, click **Read what happens in it** to ask an engine for a short explanation of the functions and steps inside that part.
 - Click **Ask the Marshal about this** to add the place to your next message. The engine then gets the files and the revision of what you chose, so you do not have to paste paths.
-- On a part you can also write in the box beside it and click **Ask here**, or **Give it to a worker**.
+- On a part you can also write in the box beside it and click **Ask here** or **Give it to a worker**. Check the [Git requirements for workers](workers.md#before-the-first-worker) first.
 - On a draft, **Ask for a change of this** asks for that part to be drawn differently.
 
 In the toolbar above the map you can **Find a part**, zoom (**- / Fit / +**) and switch to full screen. In the row **Show** below the map you switch **Connections**, **Problems**, **Functions** and **Areas** on and off.

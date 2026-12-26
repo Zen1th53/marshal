@@ -1,22 +1,24 @@
 # Working with workers
 
-For larger changes you can hand work to **workers**. They run beside you and do not touch your working folder.
+> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
+
+For larger changes you can hand work to **workers**. Each builds in a separate folder.
 
 Each worker gets:
 - Its own Git worktree under `~/.marshal-worktrees`
-- Its own Git branch (`marshal/...`), cut from your current `HEAD`
+- Its own Git branch (`marshal/...`) starting from your last commit. Uncommitted changes are left out.
 
-Your own folder and branch stay untouched until you review the result and click **Accept**.
+Your branch changes when you accept the result or when a merge you ordered in the conversation succeeds. If you include a merge in the order, Marshal can merge without asking again. The lead model can also edit your working files directly.
 
 ![The Tasks page: the form for new work, and a finished worker that waits for your word](img/tasks.png)
 
 ## Before the first worker
 
-Workers need a Git repository with at least one commit. If your folder is not a Git repository yet (or has no first commit), Marshal says so on **Tasks** and under **Functions**, and offers a one-click button to prepare it.
+Workers need a Git repository with at least one commit and a name and email address Git can use. If either setting is missing, Marshal refuses the order immediately, before a start card or worktree appears. One sentence tells you which settings to supply. [Set the missing Git details](troubleshooting.md#git-does-not-know-your-name-or-email-address) and retry without restarting Marshal.
 
-## Planning and starting work
+For a new folder, set your identity in Git first. Check which files Git will ignore before clicking **Prepare** on **Tasks** or under **Functions**. That click creates a repository if needed and makes the first commit with every file Git includes.
 
-You can start work in three ways:
+## Three places to start
 
 - **Tasks page (Web window):** click **Tasks** in the menu (or **Runs** in the bottom right, or **Functions** beside the message box). Describe what should be done, choose the engine, model, effort and **Permissions** mode, then click:
   - **Make a plan** — splits the work into tasks you can review, edit as text, reorder, or build one by one.
@@ -28,9 +30,9 @@ You can start work in three ways:
 
 ### Which engine and permission mode a worker uses
 
-- Work ordered **inside a conversation** takes that conversation's engine, model, effort, and permission mode (when it uses the same engine). In a mode that asks (such as Claude Code's **Manual**), Marshal shows a start card (**Yes, start it / No**) before launching the worker, and the worker asks before changing files or running commands.
-- Work ordered from the **Tasks** or **Build** form starts with the permission mode set in **Settings → Permissions for new conversations and workers**. The active mode is shown in the form so you can change it with one click before pressing **Build it now**.
-- You can set a separate default engine/model for workers under **Settings → Workers use**.
+- **In a conversation**, Marshal takes the engine, model and effort from the order first, then **Settings → Workers use**, then the conversation. A worker on the same engine inherits the conversation’s permission mode. On another engine it uses that engine’s configured mode.
+- If the lead needs permission to make changes, a card offers **Yes, start it** and **No**. Once work starts, the worker’s own mode determines when it asks.
+- **On a form**, check the starting mode set in **Settings → Permissions for new conversations and workers**. On the Web, choose **Permissions** and click **Build it now**. In the terminal’s **Build** form, open **Permissions for this**, choose a mode and click **Give it to a worker**.
 
 ## While workers are running
 
@@ -41,17 +43,17 @@ While a worker is running you can:
 - Click **Tell it something** (Web) or **Write to the worker** (terminal) to give it a hint while it works.
 - Pause, resume, or **Stop** a worker (or **Stop everything** / **Stop all work**).
 
-Closing Marshal stops all running workers. **Quit** in the terminal window asks once before that. What a worker already wrote is kept on its branch; on the next start, Marshal lists it as **Cut off** with **Go on**, **Accept what is there**, **Build it anew**, **Review**, or **Decline**.
+Closing Marshal stops running replies and workers. **Quit** in the terminal normally asks once. On restart, look for **Cut off** on **Tasks**. Click **Go on** when offered. **Accept what is there** requires a branch with changes. For an interrupted reply, reopen the conversation yourself.
 
 ## Reviewing, testing and accepting
 
-When a worker finishes, it appears under **Waits for you** (**Ready for you**):
+On the Web, open the finished worker’s task on **Tasks**.
 
-- **Look at the changes:** open the task to read the diff file by file.
+- **Changes** shows the diff file by file.
 - **Review:** runs a code review on the worker's branch. Findings appear on the task and on the **Reviews** page.
 - **Run the tests:** runs your project's test command (detected automatically, or configured in **Settings → Test command of this project**).
 - **Send it back:** tell a new worker what to change; it continues from the files the previous worker produced.
-- **Say something to this worker** (Web): goes on in the worker's own session after it has ended.
+- **Say something to this worker** lets you continue in the worker’s own session when it can be reopened.
 - **Decline:** puts the result aside. Your branch is not touched, and the worker's branch is kept.
 - **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept.
 
@@ -70,4 +72,4 @@ When workers commit, Marshal keeps lines that name a coding tool out of the comm
 
 ## Auto mode
 
-**Auto** (where Marshal plans, builds, reviews and delivers by itself) is locked in 1.1.0 and shown as **Soon**. You order each step — plan, build, review, accept — yourself.
+Marshal’s **Auto** workflow and **Security** section are locked in 1.1.0 and marked **Soon**. An engine’s [**Auto** permission mode](engines.md#permission-modes) controls what it may do without asking.

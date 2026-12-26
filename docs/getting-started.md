@@ -28,6 +28,8 @@ Put the program `marshal` into a folder on your `PATH`, such as `~/.local/bin`.
 
 ## First start
 
+**Open only projects you trust.** Marshal can start an engine before your first message. Engines can load project settings and hooks as they start.
+
 Go to your project folder and run `marshal`:
 
 ```sh
@@ -47,7 +49,7 @@ On the Web, click **Model** (or the name of the model) in the bottom row of the 
 
 - If an engine is **Not installed on this computer**, click **Get ...** to open its setup page and install it. Then click **Check it again** on the **Team** page, or **Look at ... now** under **Actions → Engines and limits** in the terminal.
 - If an engine is **Installed, but not signed in**, click the button for it. **How to sign in to ...** opens the engine's own guide. **Sign in** (in the terminal **Sign in to ...**) starts the sign-in from Marshal. Where Marshal cannot do that, as on Linux, it says so and offers the guide. Use your own account, then have Marshal look again as above.
-- The first time you use Claude Code or Codex, Marshal installs its ACP adapter by itself. This needs Node.js 22 or newer with npm, and can take a minute. If Node.js is missing, Marshal says so, with a **Get Node.js** button.
+- The first screen does not check Node.js. When Marshal first opens Claude Code or Codex, it offers **Get Node.js** if Node.js or npm is missing. Marshal installs the ACP adapter itself. This can take a minute.
 
 ## Your first conversation
 
@@ -59,9 +61,13 @@ As the engine works, Marshal shows when it is waiting, thinking, reading files, 
 
 ![A card in the Web window: Claude Code asks before it makes a file](img/permission-card.png)
 
-Click **Yes** to allow it, **No** to decline, or **No, and say why** to decline and say what to do instead. The words on the buttons are the engine's own, so with Codex and Antigravity they differ a little. Click **Stop** at any time to end a reply early.
+On this Claude Code card, **Yes** allows the change and **No** refuses it. Choose **No, and say why** to explain your refusal. Other cards can have different choices. To end a reply early, click **■** (Stop reply) on the Web or **Stop** in the terminal.
 
-**+** at the message box attaches a file, in both windows. On the Web, **Name a file** puts the name of a file of your project into the message. While a reply is streaming, any further message you send waits in order and goes out when the current reply finishes.
+Click **Attach a file** on the Web or **+** in the terminal. On the Web, **Name a file** inserts a project file’s name into your message. While a reply is streaming, further messages wait in order.
+
+## Closing Marshal
+
+The Web page has no **Quit** button. Closing the page leaves Marshal running. In the terminal, **Quit** asks once before stopping running replies and workers. A very small terminal can skip the question. Closing the terminal itself stops Marshal without asking. Unsent messages can be lost. See [The two windows](windows.md) for what happens on restart.
 
 ## The latest release, 1.0.8
 
@@ -71,9 +77,9 @@ The install script gives you the latest release, which is 1.0.8 today. **1.0.8 i
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
 ```
 
-The script downloads the release and `checksums.txt`, checks the SHA-256 checksum, and puts `marshal` into `~/.local/bin`. If that folder is not on your `PATH`, it adds it in the start file of your shell. It installs no other software and does not use `sudo`. At the end it names what is still missing: Git, Node.js or an engine. It does not check for tmux.
+The script downloads the release and `checksums.txt`, checks the SHA-256 checksum and puts `marshal` in `~/.local/bin`. If the folder is missing from `PATH`, the script tries to add it to your shell startup file or tells you how to start Marshal. It installs no other software and uses no `sudo`. It checks for Git and an engine, and checks Node.js and npm only if it finds Claude Code or Codex. It skips tmux.
 
-To see what the installer would do without downloading or changing anything:
+This dry run fetches the script and looks up the release without downloading the program or changing files.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh -s -- --dry-run

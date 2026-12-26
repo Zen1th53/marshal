@@ -3,7 +3,7 @@
 > **This guide describes Marshal 1.1.0, the `main` branch. It is not released yet.** To have it today, [build it from `main`](getting-started.md#build-110-from-main).
 > The install script and the releases page give **1.0.8**, which looks and works differently: it needs tmux 3.3a or newer, has slash commands, and keeps its data in `.marshal/` inside the project. Its own guide is [the README of 1.0.8](https://github.com/Zen1th53/marshal/tree/v1.0.8).
 
-Inside Marshal every choice is a mouse click. The only command you type is `marshal` in a project folder (there are also `marshal version` and `marshal tree`).
+Start Marshal in a project folder with `marshal`. Inside the windows, choose actions by clicking.
 
 ## Start here
 
