@@ -38,7 +38,7 @@ func (h *Head) heard(m Message) Message {
 	h.mu.Lock()
 	old := slices.ContainsFunc(h.left[m.Conversation], func(l leftBehind) bool { return time.Since(l.at) <= hearing && l.names(m) })
 	h.mu.Unlock()
-	if !old {
+	if !old || m.Who == SeatSecond {
 		return m
 	}
 	if now, err := h.GoesOn(m.Conversation); err != nil || now.Engine != m.Engine {

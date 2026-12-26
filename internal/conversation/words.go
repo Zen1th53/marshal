@@ -21,9 +21,8 @@ type Message struct {
 	Effort string
 
 	// Account is the id of one of the engine's accounts. Where it is left open, a
-	// conversation stays with the one that was chosen at a limit, as long as it
-	// stays with its engine; otherwise it is empty, which is the one
-	// that Marshal uses with the engine everywhere.
+	// conversation stays with its account on the same engine. Otherwise
+	// Needs.DefaultAccount supplies the account for a new session.
 	Account string
 
 	// PermissionMode is the id of one of the engine's own permission modes: what
@@ -204,6 +203,7 @@ type Limit struct {
 
 // Added is what the user added to a running turn.
 type Added struct {
+	ID    string `json:"id,omitempty"` // the waiting message, for recovery
 	Text  string `json:"text"`
 	Files []File `json:"files,omitempty"`
 }

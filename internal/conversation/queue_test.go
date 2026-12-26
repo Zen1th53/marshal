@@ -120,7 +120,7 @@ func TestMessagesWaitInOrderAndSurviveARestart(t *testing.T) {
 	for _, text := range []string{"two", "three", "four", "five"} {
 		queue(text)
 	}
-	must(t, h.EditWaiting(id, idOf(t, h, id, "two"), "2"))
+	must(t, h.EditWaiting(id, idOf(t, h, id, "two"), "two", "2"))
 	must(t, h.MoveWaiting(id, idOf(t, h, id, "four"), idOf(t, h, id, "2")))
 	must(t, h.RemoveWaiting(id, idOf(t, h, id, "three")))
 	if got := texts(t, h, id); got != "four 2 five" {
@@ -292,7 +292,7 @@ func TestUnconfirmedAdditionIsNotSentAgainByItself(t *testing.T) {
 	eventually(t, "the engine has it", func() bool { return len(s.received()) == 1 })
 	id, err := h.Queue(Message{Conversation: first.Conversation, Text: "two"})
 	must(t, err)
-	if err := h.SendNow(first.Conversation, id); !errors.Is(err, errUnsure) {
+	if err := h.SendNow(first.Conversation, id); !errors.Is(err, ErrUnconfirmed) {
 		t.Fatalf("send now: %v", err)
 	}
 	s.ends <- Event{Kind: Finished}

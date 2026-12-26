@@ -19,6 +19,7 @@ var (
 
 // Item is one message. Body is opaque here.
 type Item struct {
+	Turn string          `json:"turn,omitempty"` // the reply this message may have joined
 	ID   string          `json:"id"`
 	Held bool            `json:"held,omitempty"` // it goes out only after a click
 	Body json.RawMessage `json:"body"`
@@ -34,7 +35,7 @@ type Store struct {
 // Line is what waits in all conversations.
 type Line struct {
 	store Store
-	sent  func(conversation, id string) bool
+	sent  func(conversation string, item Item) bool
 	tell  func(conversation string)
 
 	mu     sync.Mutex
@@ -43,7 +44,8 @@ type Line struct {
 }
 
 type line struct {
-	items []Item
+	items   []Item
+	pending []Item // additions awaiting the final turn save
 	// going is the item that was taken and is not known to be sent. It stays in
 	// the record, so that a crash does not lose it.
 	going *Item
@@ -52,7 +54,7 @@ type line struct {
 
 // New returns what waits in store. sent says whether an item became a turn, and
 // tell is called after every change of what waits.
-func New(store Store, sent func(conversation, id string) bool, tell func(conversation string)) *Line {
+func New(store Store, sent func(conversation string, item Item) bool, tell func(conversation string)) *Line {
 	return &Line{store: store, sent: sent, tell: tell, all: map[string]*line{}}
 }
 
@@ -71,9 +73,10 @@ func (l *Line) load() error {
 		if json.Unmarshal(data, &items) != nil {
 			continue // one damaged record does not hide the others
 		}
-		items = slices.DeleteFunc(items, func(i Item) bool { return l.sent(conversation, i.ID) })
+		items = slices.DeleteFunc(items, func(i Item) bool { return l.sent(conversation, i) })
 		for n := range items {
 			items[n].Held = true
+			items[n].Turn = ""
 		}
 		if len(items) > 0 {
 			l.all[conversation] = &line{items: items}
@@ -107,7 +110,7 @@ func (l *Line) changeLoaded(conversation string, do func([]Item) ([]Item, error)
 	if err != nil {
 		return err
 	}
-	next := &line{items: items, going: now.going, place: min(now.place, len(items))}
+	next := &line{pending: now.pending, items: items, going: now.going, place: min(now.place, len(items))}
 	if err := l.save(conversation, next); err != nil {
 		return err
 	}
@@ -119,6 +122,9 @@ func (l *Line) save(conversation string, now *line) error {
 	items := now.items
 	if now.going != nil {
 		items = slices.Insert(slices.Clone(items), now.place, *now.going)
+	}
+	if len(now.pending) != 0 {
+		items = slices.Concat(items, now.pending)
 	}
 	if len(items) == 0 {
 		if l.store.Delete(kind, conversation) != nil {
@@ -161,13 +167,13 @@ func (l *Line) Edit(conversation, id string, edit func(body json.RawMessage) (js
 }
 
 // EditAll is Edit for every item. It does nothing where none waits.
-func (l *Line) EditAll(conversation string, edit func(body json.RawMessage) json.RawMessage) error {
+func (l *Line) EditAll(conversation string, edit func(*Item)) error {
 	if l.Count(conversation) == 0 {
 		return nil
 	}
 	return l.change(conversation, func(items []Item) ([]Item, error) {
 		for n := range items {
-			items[n].Body = edit(items[n].Body)
+			edit(&items[n])
 		}
 		return items, nil
 	})
@@ -209,15 +215,36 @@ func (l *Line) Remove(conversation, id string) error {
 // Hold holds everything that waits now, or lets it go on. What is added later is
 // not held.
 func (l *Line) Hold(conversation string, held bool) error {
-	if l.Count(conversation) == 0 {
+	l.mu.Lock()
+	if err := l.load(); err != nil {
+		l.mu.Unlock()
+		return err
+	}
+	now := l.all[conversation]
+	if now == nil || len(now.items) == 0 && now.going == nil {
+		l.mu.Unlock()
 		return nil
 	}
-	return l.change(conversation, func(items []Item) ([]Item, error) {
-		for n := range items {
-			items[n].Held = held
-		}
-		return items, nil
-	})
+	next := *now
+	next.items = slices.Clone(now.items)
+	for n := range next.items {
+		next.items[n].Held = held
+	}
+	if now.going != nil {
+		item := *now.going
+		item.Held = held
+		next.going = &item
+	}
+	err := l.save(conversation, &next)
+	// A stop takes effect even when the disk is full. Releasing it must succeed first.
+	if held || err == nil {
+		l.all[conversation] = &next
+	}
+	l.mu.Unlock()
+	if held || err == nil {
+		l.tell(conversation)
+	}
+	return err
 }
 
 // List returns what waits, in order.
@@ -270,9 +297,58 @@ func (l *Line) take(conversation, id string) (Item, bool, error) {
 		return Item{}, false, nil
 	}
 	item := now.items[n]
-	now.going, now.place = &item, n
+	going := item
+	going.Held = false // an explicit send releases a previous hold
+	now.going, now.place = &going, n
 	now.items = slices.Delete(slices.Clone(now.items), n, n+1)
 	return item, true, nil
+}
+
+// Mark records the possible destination before asking the engine to add a message.
+func (l *Line) Mark(conversation, turn string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.all[conversation]
+	if now == nil || now.going == nil {
+		return ErrGone
+	}
+	now.going.Turn = turn
+	return l.save(conversation, now)
+}
+
+// Added frees the line for another addition. The record still holds both.
+func (l *Line) Added(conversation string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.all[conversation]
+	if now == nil || now.going == nil { // the conversation was deleted during delivery
+		return
+	}
+	now.pending = append(now.pending, *now.going)
+	now.going = nil
+}
+
+// Finish releases additions after the final save. If it failed, only an
+// earlier saved copy of the addition can justify removing it.
+func (l *Line) Finish(conversation string, saved bool) {
+	l.mu.Lock()
+	now := l.all[conversation]
+	restored := false
+	if now != nil && len(now.pending) != 0 {
+		for _, item := range now.pending {
+			if !saved && !l.sent(conversation, item) {
+				item.Turn, item.Held = "", true
+				now.items = append(now.items, item)
+				restored = true
+			}
+		}
+		now.pending = nil
+		_ = l.save(conversation, now) // load also checks the saved turn
+	}
+	l.mu.Unlock()
+	if restored {
+		l.tell(conversation)
+	}
 }
 
 // Gone says that the taken item was sent and is saved elsewhere.
@@ -293,7 +369,8 @@ func (l *Line) Back(conversation string, held bool) {
 	back := now != nil && now.going != nil
 	if back {
 		item := *now.going
-		item.Held = held
+		item.Turn = ""
+		item.Held = item.Held || held
 		now.going = nil
 		now.items = slices.Insert(now.items, now.place, item)
 		_ = l.save(conversation, now) // it never left the record
