@@ -485,3 +485,29 @@ func TestDeliveryWithNewPlace(t *testing.T) {
 		t.Fatal(err, refreshed)
 	}
 }
+
+func TestConnectionReachesOnlyAcceptedBranch(t *testing.T) {
+	b := newBench(t)
+	b.says(func(folder string, _ EngineChoice) []Event {
+		put(t, folder, "hello.txt", "hello")
+		return []Event{{Kind: TextPiece, Text: "Join: a.txt include the greeting"}, {Kind: Finished}}
+	})
+	r := b.build("Greet")
+	b.says(func(folder string, _ EngineChoice) []Event {
+		put(t, folder, "a.txt", "connected")
+		return []Event{{Kind: Finished}}
+	})
+	if last := b.read(b.JoinTree(t.Context(), r.ID)); last.Kind != Finished {
+		t.Fatal(last)
+	}
+	if b.git("show", "HEAD:a.txt") != "one" || b.git("show", r.Branch+":a.txt") != "one" {
+		t.Fatal("branch changed before acceptance")
+	}
+	current := b.run(r.ID)
+	if _, _, err := b.Decide(t.Context(), r.ID, current.Decision, true, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if b.git("show", "HEAD:a.txt") != "connected" || b.git("show", "HEAD:hello.txt") != "hello" || b.git("show", r.Branch+":a.txt") != "one" {
+		t.Fatal("incorrect connection")
+	}
+}

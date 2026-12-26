@@ -510,7 +510,7 @@ func (h *Head) toolMerge(ctx context.Context, c tools.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d, _, err := h.accept(ctx, r.ID, "", true, nil, nil)
+	d, _, err := h.accept(ctx, r.ID, "", true, nil, nil, r.Decision)
 	if err != nil {
 		return "", err
 	}
@@ -522,7 +522,7 @@ func (h *Head) toolDecline(ctx context.Context, c tools.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d, err := h.decline(ctx, r.ID, true)
+	d, err := h.decline(ctx, r.ID, true, r.Decision)
 	if err != nil {
 		return "", err
 	}

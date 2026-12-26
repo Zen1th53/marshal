@@ -58,9 +58,10 @@ type Head struct {
 	listening sync.Mutex // guards bells; nothing else is locked under it
 	bells     map[chan struct{}]bool
 
-	noting  sync.Mutex // held while the list of events is read and written back
-	records sync.Mutex // held while a record is read and written back
-	folders sync.Mutex // held while git makes or removes a folder, or merges
+	noting     sync.Mutex // held while the list of events is read and written back
+	taskWrites sync.Mutex
+	records    sync.Mutex // held while a record is read and written back
+	folders    sync.Mutex // held while git makes or removes a folder, or merges
 }
 
 // Info is what this branch tells its father about itself.

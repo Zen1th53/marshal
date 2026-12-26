@@ -55,6 +55,9 @@ func (h *Head) ownInWay(all []kept) {
 		if !p.known || err != nil || ours == "" || theirs == "" {
 			continue
 		}
+		if k.Joined != "" && theirs == k.Commit {
+			theirs = k.Joined
+		}
 		writes, known := h.writes(ctx, *k, ours, theirs)
 		if !known {
 			continue

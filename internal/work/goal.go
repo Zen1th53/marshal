@@ -54,8 +54,13 @@ func (h *Head) ForgetGoal() error {
 }
 
 func (h *Head) changeGoal(how func(*Goal)) error {
-	h.records.Lock()
-	defer h.records.Unlock()
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
+	h.taskWrites.Lock()
+	defer h.taskWrites.Unlock()
 	g, err := h.Goal()
 	if err != nil {
 		return err
@@ -181,14 +186,14 @@ func (h *Head) Replan(ctx context.Context, o PlanOrder) <-chan Event {
 // replaceOpen puts new tasks in the place of the open ones, when these are still
 // as the engine has seen them. A task whose title stayed keeps its ID.
 func (h *Head) replaceOpen(seen []Task, list []Task, spoken language.Language) error {
-	open, err := h.openTasks()
-	if err != nil {
-		return err
-	}
-	if !slices.Equal(open, seen) {
-		return errors.New("The task list was changed in the meantime, so the new plan was not taken over.")
-	}
 	return h.changeTasks(func(tasks []Task) ([]Task, error) {
+		open, err := h.openTasks()
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Equal(open, seen) {
+			return nil, errors.New("The task list was changed in the meantime, so the new plan was not taken over.")
+		}
 		left := slices.Clone(seen)
 		var fresh []Task
 		var ids []string // of those that are new

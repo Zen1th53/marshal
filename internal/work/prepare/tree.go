@@ -12,7 +12,7 @@ import (
 
 // CommitTree accepts individual project files. Literal pathspecs keep names
 // with Git pattern characters exact. --only excludes unrelated staged work.
-func CommitTree(ctx context.Context, git Git, folder string, made, changed []string) error {
+func CommitTree(ctx context.Context, git Git, folder string, made, changed []string, before ...func() error) error {
 	files := slices.Concat(made, changed)
 	if len(files) == 0 {
 		return nil
@@ -29,6 +29,21 @@ func CommitTree(ctx context.Context, git Git, folder string, made, changed []str
 	if offer := Look(ctx, git, folder); offer != nil && offer.fresh {
 		if _, _, code := git(ctx, folder, "init", "--quiet"); code != 0 {
 			return errors.New("Git could not prepare this folder for the project tree.")
+		}
+	} else {
+		// A retry after a successful commit must leave even the index alone.
+		// Diff alone misses untracked files.
+		clean := func(args ...string) bool {
+			_, _, code := git(ctx, folder, append(append([]string{"--literal-pathspecs"}, args...), files...)...)
+			return code == 0
+		}
+		if clean("ls-files", "--error-unmatch", "--") && clean("diff", "--quiet", "--no-ext-diff", "HEAD", "--") {
+			return nil
+		}
+	}
+	for _, check := range before {
+		if err := check(); err != nil {
+			return err
 		}
 	}
 	if _, _, code := git(ctx, folder, append([]string{"--literal-pathspecs", "add", "--"}, files...)...); code != 0 {

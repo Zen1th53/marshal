@@ -63,3 +63,38 @@ func TestRollbackPreservesEditsAndIndex(t *testing.T) {
 		})
 	}
 }
+
+func TestCommitRollbackLeavesNewStagingAlone(t *testing.T) {
+	for _, undo := range []int{0, 1} {
+		checks, updates := 0, 0
+		f := Files{Folder: "project", Branch: "main", Base: "base", Names: []string{"a"}}
+		f.Git = func(_ context.Context, _ string, args ...string) (string, string, int) {
+			if args[0] == "--literal-pathspecs" {
+				args = args[1:]
+			}
+			switch args[0] {
+			case "symbolic-ref":
+				return "refs/heads/main", "", 0
+			case "rev-parse":
+				return "base", "", 0
+			case "diff":
+				checks++
+				if checks == 2 {
+					return "", "", 1
+				}
+			case "update-ref":
+				updates++
+				if updates == 2 {
+					return "", "", undo
+				}
+			default:
+				t.Fatal("unexpected index write", args)
+			}
+			return "", "", 0
+		}
+		err := f.Commit(t.Context(), Kept{Commit: "backup", index: "original"}, "main")
+		if err == nil || updates != 2 || strings.Contains(err.Error(), "was undone") != (undo == 0) {
+			t.Fatal(err)
+		}
+	}
+}

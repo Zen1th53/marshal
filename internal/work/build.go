@@ -127,13 +127,12 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 			k.Into = from.Into
 		}
 	}
-	if from != nil {
-		h.folders.Lock()
+	unlock, err := h.lockWork()
+	if err != nil {
+		return fail(err)
 	}
-	err = h.save(k)
-	if from != nil {
-		h.folders.Unlock()
-	}
+	err = h.register(k, from)
+	unlock()
 	if err != nil {
 		return fail(err)
 	}
@@ -190,6 +189,10 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		j.step("unsaved", "Starts from your last commit; changes you have not committed are not in it", ActivityDone)
 	}
 	j.step("folder", "Makes a folder and a branch for the worker", ActivityStarted)
+	unlock, err = h.lockWork()
+	if err != nil {
+		return h.endRun(k, fail(err))
+	}
 	h.folders.Lock()
 	place = workers.Place{Top: k.Top, Sub: k.Sub, Base: start}
 	folder, key := workers.Folder{}, ""
@@ -197,9 +200,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		folder, key = h.reopen(whole, j, &k, from.ID, place, choice.Engine, o.account, task.Title)
 	}
 	if key == "" {
+		k.Path, k.Branch = "", ""
 		folder, err = h.createFolder(whole, &k, place)
 	}
 	h.folders.Unlock()
+	unlock()
 	if err != nil {
 		j.step("folder", "Makes a folder and a branch for the worker", ActivityFailed)
 		return h.endRun(k, fail(err))
@@ -216,7 +221,6 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 			return h.endRun(k, fail(err))
 		}
 		if told.Conflict, err = rework.Meet(whole, git.Run, folder.Path, mine); err != nil {
-			_ = h.workers.Settle(whole, folder, task.Title)
 			return h.endRun(k, fail(err))
 		}
 		told.Met = true
@@ -317,6 +321,21 @@ func marksLeft(files []string) string {
 	return "The conflicts are not solved: there are still conflict marks in " + strings.Join(files, ", ") + "."
 }
 
+// register publishes the replacement while decisions on its predecessor are excluded.
+func (h *Head) register(k kept, from *kept) error {
+	if from != nil {
+		all, err := h.everyRun()
+		if err != nil {
+			return err
+		}
+		at := slices.IndexFunc(all, func(r kept) bool { return r.ID == from.ID })
+		if at < 0 || all[at].State != from.State {
+			return errors.New("This work changed. Check the latest version before sending it back.")
+		}
+	}
+	return h.save(k)
+}
+
 // tipOf is the last commit of the user's branch, or of what is open when that is
 // on no branch.
 func (h *Head) tipOf(ctx context.Context, top, branch string) (string, error) {
@@ -381,12 +400,8 @@ func (h *Head) endRun(k kept, last Event) Event {
 	if j := h.job(k.ID); j != nil {
 		h.keepSteps(j)
 	}
-	h.records.Lock()
-	defer h.records.Unlock()
-	if now, err := h.load(k.ID); err == nil {
-		k.Next = now.Next
-	}
-	if err := h.save(k); err != nil {
+	err := h.saveEnd(k)
+	if err != nil {
 		if j := h.job(k.ID); j != nil {
 			j.mu.Lock()
 			j.final = &k
@@ -396,6 +411,29 @@ func (h *Head) endRun(k kept, last Event) Event {
 		return Event{Kind: Failed, Text: err.Error()}
 	}
 	return last
+}
+
+// saveEnd never overwrites a damaged record with a result built from an older copy.
+func (h *Head) saveEnd(k kept) error {
+	unlock, err := h.lockRecords()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	h.records.Lock()
+	defer h.records.Unlock()
+	r, found, err := h.needs.Store.Load(runKind, k.ID)
+	var now kept
+	if err != nil || found && !decodeRun(r, k.ID, &now) {
+		return errors.New("The saved run could not be read. The worker's result could not be recorded.")
+	}
+	if found {
+		if now.State != Running {
+			return errors.New("The run already ended. Its saved result was left unchanged.")
+		}
+		k.Next = now.Next
+	}
+	return h.save(k)
 }
 
 // named is how files are named in what an engine wrote: relative to the project,

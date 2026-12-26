@@ -20,6 +20,9 @@ const (
 	planKey  = "tasks"
 )
 
+// ErrBranchDeferred tells Resolve callers the user chose to postpone this branch.
+var ErrBranchDeferred = errors.New("This branch was left for later.")
+
 // Plan lets an engine split an order into tasks. When the stream ends with
 // Finished and was not stopped, the new tasks stand after those that were there,
 // which stay as they are.
@@ -72,13 +75,21 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 		}
 		named := h.named(h.needs.Folder, "")
 		var resolved []Task
+		deferred := make(map[string]bool)
 		for _, t := range tasks {
 			if held && !ownership.Valid(t.Head) {
 				return Event{Kind: Failed, Text: "Each task needs one tree head. Your task list stays as it was."}
 			}
 			task := Task{Reference: o.Reference, Head: t.Head, Title: plain.Text(t.Title, named), Do: plain.Text(t.Do, named), Done: plain.Text(t.Done, named)}
 			if held {
+				if deferred[task.Head] {
+					continue
+				}
 				scope, err := h.resolve(ctx, task)
+				if errors.Is(err, ErrBranchDeferred) {
+					deferred[task.Head] = true
+					continue
+				}
 				if err != nil {
 					return Event{Kind: Failed, Text: err.Error()}
 				}
@@ -87,6 +98,12 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 				task.Head, task.Reference = "", ""
 			}
 			resolved = append(resolved, task)
+		}
+		if len(deferred) > 0 {
+			j.tell(Event{Kind: TextPiece, Text: "\nTasks for postponed branches were left out."})
+			if len(resolved) == 0 {
+				return last
+			}
 		}
 		if change {
 			err = h.replaceOpen(open, resolved, spoken)
@@ -108,8 +125,15 @@ func (h *Head) Tasks() ([]Task, error) {
 		return nil, errors.New("The task list could not be read.")
 	}
 	var tasks []Task
-	if found && json.Unmarshal(r.Data, &tasks) != nil {
+	if found && (json.Unmarshal(r.Data, &tasks) != nil || tasks == nil) {
 		return nil, errors.New("The saved task list is damaged.")
+	}
+	seen := map[string]bool{}
+	for _, task := range tasks {
+		if task.ID == "" || seen[task.ID] {
+			return nil, errors.New("The saved task list is damaged.")
+		}
+		seen[task.ID] = true
 	}
 	return tasks, nil
 }
@@ -142,8 +166,13 @@ func (h *Head) SaveTasksText(text, revision string) ([]Task, error) {
 // addTasks puts tasks after those that are there. When those cannot be read,
 // nothing is saved, so they are never lost to a new plan.
 func (h *Head) addTasks(list []Task, spoken language.Language) error {
-	h.records.Lock()
-	defer h.records.Unlock()
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
+	h.taskWrites.Lock()
+	defer h.taskWrites.Unlock()
 	tasks, err := h.Tasks()
 	if err != nil {
 		return errors.New(err.Error() + " The new tasks were not added.")
@@ -160,9 +189,14 @@ func (h *Head) addTasks(list []Task, spoken language.Language) error {
 
 // keepTasks saves a list in the place of the old one. A task whose title stayed keeps its ID.
 func (h *Head) keepTasks(list []plan.Task, revision string) ([]Task, error) {
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	defer unlock()
 	defer h.wake()
-	h.records.Lock()
-	defer h.records.Unlock()
+	h.taskWrites.Lock()
+	defer h.taskWrites.Unlock()
 	known := map[string][]Task{}
 	old, err := h.Tasks()
 	if err != nil {
@@ -193,6 +227,9 @@ func (h *Head) keepTasks(list []plan.Task, revision string) ([]Task, error) {
 }
 
 func (h *Head) storeTasks(tasks []Task) error {
+	if tasks == nil {
+		tasks = []Task{}
+	}
 	data, err := json.Marshal(tasks)
 	if err == nil {
 		err = h.put(Record{Kind: planKind, Key: planKey, Data: data})
