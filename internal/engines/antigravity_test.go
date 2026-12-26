@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// The whole path for Antigravity: thinking, tool calls, context, models with efforts,
-// sign-in button, legacy fallback,
-// environment filtering and command-hint stripping.
+// What a user has with Antigravity: thinking, tool calls, context, models with efforts and
+// a sign-in button. It also works with an older server, gets no keys from the environment,
+// and its hints to type a command are not shown.
 func TestAntigravity(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "not-for-agy")
 	t.Setenv("GOOGLE_API_KEY", "not-for-agy")
