@@ -13,7 +13,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/architecture/files"
 	"github.com/Zen1th53/marshal/internal/architecture/guard"
 	"github.com/Zen1th53/marshal/internal/architecture/tree"
-	"github.com/Zen1th53/marshal/internal/architecture/tree/proposal"
 )
 
 // StudyOffer is the one thing that Marshal offers in a project with code. Show says
@@ -138,18 +137,18 @@ func (p *Project) read(ctx context.Context) (Study, string, error) {
 	if len(code) == 0 {
 		return Study{}, "", errors.New("the project has no code yet")
 	}
-	root := proposal.Root(code)
+	root := tree.Divides(code)
 	found, links := guard.Directions(root, snapshot(all))
-	var breaks []proposal.Link
+	var breaks []tree.Link
 	unknown := 0
 	for _, f := range found {
 		if f.Direction() {
-			breaks = append(breaks, proposal.Link{File: f.File, Line: f.Line, From: f.From, To: f.To})
+			breaks = append(breaks, tree.Link{File: f.File, Line: f.Line, From: f.From, To: f.To})
 		} else {
 			unknown++
 		}
 	}
-	x := proposal.Build(root, code, breaks, links, unknown)
+	x := tree.Propose(root, code, breaks, links, unknown)
 	s := Study{Findings: treeFindings(found), Limits: limits(all, func(string) bool { return true })}
 	s.Proposal = TreeProposal{Shape: x.Shape, Root: x.Root, Folders: x.Folders, Alone: x.Alone, Sources: x.Sources, Breaks: x.Breaks, Unknown: x.Unknown,
 		Summary: x.Summary, Choice: x.Choice, Leave: x.Leave, Ask: x.Ask, Why: x.Why}
@@ -187,7 +186,7 @@ func (p *Project) ChooseTree(ctx context.Context, choice string) (state TreeStat
 		return TreeState{}, nil, errors.New("this is not one of the choices of the proposal")
 	}
 	k := treeKept{Folder: s.Proposal.Root, Choice: choice, Held: choice != s.Proposal.Leave}
-	if choice == proposal.Start {
+	if choice == tree.Starting {
 		if _, err := files.Read(p.folder, path.Join(k.Folder, tree.CardName)); err != nil {
 			if made, err = p.crown(ctx, k.Folder); err != nil {
 				return TreeState{}, nil, err
