@@ -186,3 +186,21 @@ func TestBuildVariantsOnMap(t *testing.T) {
 		t.Fatal(report)
 	}
 }
+
+func TestDraftWithRestoredTimestamp(t *testing.T) {
+	p := holding(t, map[string]string{"a.js": "import './b'", "b.js": ""})
+	file := filepath.Join(p.folder, "a.js")
+	stamp := must(os.Stat(file)).ModTime()
+	p.converseWith = func(ctx context.Context, w Worker, s string) (<-chan Event, func(string, string) error) {
+		if err := os.WriteFile(file, []byte("import './c'"), 0600); err != nil {
+			t.Error(err)
+		}
+		if err := os.Chtimes(file, stamp, stamp); err != nil {
+			t.Error(err)
+		}
+		return says(oneMap)(ctx, w, s)
+	}
+	if last := lastOf(p.CreateWith(t.Context(), "", Worker{})); last.Kind != KindFailed || len(must(p.History())) != 0 {
+		t.Fatal(last)
+	}
+}

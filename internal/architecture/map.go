@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"slices"
 	"strings"
 	"time"
 
@@ -234,7 +233,12 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	}
 	say, pass := lines(tell)
 	say("Reading the project's files.")
-	list, uses, _, err := p.code(ctx, "")
+	inputs, err := files.Folder(ctx, p.folder)
+	if err != nil {
+		return Finished{}, "", err
+	}
+	inputs.Watch()
+	list, uses, _, err := scanCode(ctx, inputs)
 	if err != nil {
 		return Finished{}, "", err
 	}
@@ -281,7 +285,9 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	if err != nil {
 		return Finished{}, "", err
 	}
-	if !slices.Equal(list, tree.Files) {
+	if same, err := inputs.Matches(ctx, tree); err != nil {
+		return Finished{}, "", err
+	} else if !same {
 		return Finished{}, "", errors.New("the project's files changed while the map was drawn; draw it again")
 	}
 	why := o.Wish

@@ -62,10 +62,15 @@ func TestFiles(t *testing.T) {
 }
 
 func TestToolTitle(t *testing.T) {
+	p := open(t, nil)
+	written(t, p.folder, map[string]string{"node.json": `{"address":"","does":"Runs the shop.","children":[]}`})
+	if !must(p.Tree()).Held {
+		t.Fatal("missing tree")
+	}
 	var list struct {
 		Result struct{ Tools []struct{ Name string } }
 	}
-	if err := json.Unmarshal([]byte(speak(t, open(t, nil).Tools("marshal"), `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)), &list); err != nil || len(list.Result.Tools) != 14 {
+	if err := json.Unmarshal([]byte(speak(t, p.Tools("marshal"), `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)), &list); err != nil || len(list.Result.Tools) != 14 {
 		t.Fatalf("%+v %v", list, err)
 	}
 	for _, tool := range list.Result.Tools {
