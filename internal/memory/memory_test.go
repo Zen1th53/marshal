@@ -78,6 +78,31 @@ func asked(t *testing.T, h *Head, method, params string) string {
 	return out.String()
 }
 
+// kept proposes a memory as the user and keeps it.
+func kept(t *testing.T, h *Head, title, body string) Memory {
+	t.Helper()
+	m := must[Memory](t)(h.Propose(Text{title, body, Fact}, User, ""))
+	if err := h.ChooseSeen(m.ID, keep, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range must[[]Memory](t)(h.Search("")) {
+		if k.ID == m.ID {
+			return k
+		}
+	}
+	t.Fatal("not kept")
+	return m
+}
+
+func one(t *testing.T, h *Head) Memory {
+	t.Helper()
+	all := must[[]Memory](t)(h.Search(""))
+	if len(all) != 1 {
+		t.Fatalf("%d memories, not one: %+v", len(all), all)
+	}
+	return all[0]
+}
+
 func TestFromCandidateToMemory(t *testing.T) {
 	h := connected()
 	const fitting = "How do we deploy the site to production?"
