@@ -10,9 +10,13 @@
 #   MARSHAL_VERSION         the release to install (default: the newest)
 #   MARSHAL_INSTALL_DIR     the folder to install into (default: ~/.local/bin)
 #   MARSHAL_NO_MODIFY_PATH  1 leaves the start file of your shell alone
+#
+# With --dry-run it only says what it would do: it downloads no program and
+# changes nothing. Through a pipe:  ... | sh -s -- --dry-run
 
 set -eu
 
+# The one place that says where releases are downloaded from.
 repo="Zen1th53/marshal"
 dir="${MARSHAL_INSTALL_DIR:-$HOME/.local/bin}"
 tag="${MARSHAL_VERSION:-}"
@@ -22,6 +26,13 @@ die() {
     say "marshal: $*"
     exit 1
 }
+
+dry=""
+case "$#:${1:-}" in
+    0:) ;;
+    1:--dry-run) dry=yes ;;
+    *) die "the only thing that can be said here is --dry-run" ;;
+esac
 
 case $(uname -s) in
     Linux) os="linux" ;;
@@ -67,6 +78,17 @@ fi
 archive="marshal_${tag#v}_${os}_${arch}.tar.gz"
 base="https://github.com/$repo/releases/download/$tag"
 
+if [ -n "$dry" ]; then
+    case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
+    say "This is a dry run: nothing is installed and nothing is changed."
+    say "Marshal $tag for $os/$arch would be installed like this:"
+    say "  download  $base/$archive"
+    say "  download  $base/checksums.txt"
+    say "  check     the archive against its line in checksums.txt, with $checksum"
+    say "  put       the program into $dir/marshal"
+    [ ! -e "$dir/marshal" ] || say "            in place of the one that is there; no copy of it is kept"
+else
+
 tmp=$(mktemp -d)
 new=""
 trap 'rm -rf "$tmp"; [ -z "$new" ] || rm -f "$new"' EXIT
@@ -95,6 +117,8 @@ new=""
 
 say ""
 say "Marshal $tag is installed: $dir/marshal"
+
+fi # dry run
 
 todo=""
 later() {
@@ -135,6 +159,8 @@ case ":$PATH:" in
         case "$dir" in *[\"\$\`\\:]*) plain="" ;; esac
         if [ -n "$plain" ] && [ -f "$start" ] && grep -F "$line" "$start" >/dev/null 2>&1; then
             now="$line"
+        elif [ -n "$dry" ] && [ -n "$plain" ] && [ -z "${MARSHAL_NO_MODIFY_PATH:-}" ]; then
+            say "  add       this line to $start: $line"
         elif [ -n "$plain" ] && [ -z "${MARSHAL_NO_MODIFY_PATH:-}" ] &&
             { mkdir -p "${start%/*}" && printf '\n# Added by the Marshal installer\n%s\n' "$line" >>"$start"; } 2>/dev/null; then
             say "$dir was added to your PATH in $start, so new terminals know marshal."
@@ -200,6 +226,7 @@ if [ -n "$todo" ]; then
     say ""
     say "Still to do:$todo"
 fi
+[ -z "$dry" ] || exit 0
 say ""
 if [ -z "$git" ]; then
     say "Marshal can work as soon as Git is there."

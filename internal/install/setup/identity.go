@@ -1,19 +1,18 @@
 package setup
 
-// Identity tells whether Git knows the name and the email that belong on the
-// user's commits. Marshal works without them.
+// Identity checks the Git settings for commits. A first message needs no commit.
 func Identity(name, email string) Check {
 	c := Check{Name: "Your name in Git", Ready: name != "" && email != "", CanWait: true}
-	missing := "name and email"
+	missing := "name and email address"
 	switch {
 	case c.Ready:
 		return c
 	case name != "":
-		missing = "email"
+		missing = "email address"
 	case email != "":
 		missing = "name"
 	}
-	c.Sentence = "Git does not know your " + missing + " yet, so commits made here can carry the name Marshal in place of yours."
+	c.Sentence = "Your Git settings are missing your " + missing + ". Workers cannot start unless Git knows your name and email address."
 	c.Label, c.Step = "Tell Git your name", GitName
 	return c
 }
