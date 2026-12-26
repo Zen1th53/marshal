@@ -107,3 +107,21 @@ func TestCommitTreeFiles(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestTreeRetryBeforeIdentityCheck(t *testing.T) {
+	b := newBench(t)
+	tip := b.git("rev-parse", "HEAD")
+	for _, key := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		os.Unsetenv(key)
+	}
+	if err := b.CommitTree(t.Context(), nil, []string{"a.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, b.repo, "node.json", "new")
+	if err := b.CommitTree(t.Context(), []string{"node.json"}, []string{"a.txt"}); err == nil || !strings.Contains(err.Error(), "Git does not know your name") {
+		t.Fatal(err)
+	}
+	if b.git("rev-parse", "HEAD") != tip || b.git("diff", "--cached", "--name-only") != "" {
+		t.Fatal("unexpected commit or staging")
+	}
+}

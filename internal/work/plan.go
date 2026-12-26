@@ -20,6 +20,9 @@ const (
 	planKey  = "tasks"
 )
 
+// ErrBranchDeferred tells Resolve callers the user chose to postpone this branch.
+var ErrBranchDeferred = errors.New("This branch was left for later.")
+
 // Plan lets an engine split an order into tasks. When the stream ends with
 // Finished and was not stopped, the new tasks stand after those that were there,
 // which stay as they are.
@@ -72,13 +75,21 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 		}
 		named := h.named(h.needs.Folder, "")
 		var resolved []Task
+		deferred := make(map[string]bool)
 		for _, t := range tasks {
 			if held && !ownership.Valid(t.Head) {
 				return Event{Kind: Failed, Text: "Each task needs one tree head. Your task list stays as it was."}
 			}
 			task := Task{Reference: o.Reference, Head: t.Head, Title: plain.Text(t.Title, named), Do: plain.Text(t.Do, named), Done: plain.Text(t.Done, named)}
 			if held {
+				if deferred[task.Head] {
+					continue
+				}
 				scope, err := h.resolve(ctx, task)
+				if errors.Is(err, ErrBranchDeferred) {
+					deferred[task.Head] = true
+					continue
+				}
 				if err != nil {
 					return Event{Kind: Failed, Text: err.Error()}
 				}
@@ -87,6 +98,12 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 				task.Head, task.Reference = "", ""
 			}
 			resolved = append(resolved, task)
+		}
+		if len(deferred) > 0 {
+			j.tell(Event{Kind: TextPiece, Text: "\nTasks for postponed branches were left out."})
+			if len(resolved) == 0 {
+				return last
+			}
 		}
 		if change {
 			err = h.replaceOpen(open, resolved, spoken)

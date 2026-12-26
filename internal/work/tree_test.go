@@ -42,6 +42,7 @@ func shop(t *testing.T) Needs {
 
 func TestShopReservations(t *testing.T) {
 	n := shop(t)
+	n.Rules = func() Rules { return Rules{AtOnce: 3} }
 	open := func() *Head { h := New(); h.Connect(n); t.Cleanup(h.Close); return h }
 	h := open()
 	live := open()
@@ -409,5 +410,191 @@ func TestEntryChoice(t *testing.T) {
 		if got, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err != nil || got != want {
 			t.Fatal(got, err)
 		}
+	}
+}
+
+func TestPostponedBranchAndWithdrawnQuestion(t *testing.T) {
+	n := shop(t)
+	resolve := n.Resolve
+	skipped := 0
+	n.Resolve = func(ctx context.Context, task Task) (TreeHead, error) {
+		if task.Head == "cart" {
+			skipped++
+			return TreeHead{}, ErrBranchDeferred
+		}
+		return resolve(ctx, task)
+	}
+	stream := make(chan Event, 5)
+	stream <- Event{Kind: Asked, Question: Question{ID: "first"}}
+	stream <- Event{Kind: Asked, Question: Question{ID: "second"}}
+	stream <- Event{Kind: Withdrawn, Question: Question{ID: "first"}}
+	n.Engine = Engine{
+		OpenFor: func(context.Context, Opening) (Session, error) { return "planner", nil },
+		Send:    func(context.Context, Session, Message) <-chan Event { return stream },
+		Answer: func(_ Session, q, c string) error {
+			if q != "second" {
+				t.Error(q)
+			}
+			return nil
+		},
+		Close: func(Session) {}, Cancel: func(Session) error { return nil },
+	}
+	h := New()
+	h.Connect(n)
+	defer h.Close()
+	var last Event
+	withdrawn := false
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	for last = range h.Plan(ctx, PlanOrder{Text: "Shop", Engine: EngineChoice{Engine: "played"}}) {
+		if last.Kind != Withdrawn {
+			continue
+		}
+		withdrawn = true
+		jobs := h.Jobs()
+		if last.Question.ID != "first" || len(jobs) != 1 || jobs[0].Question == nil || jobs[0].Question.ID != "second" {
+			t.Error(jobs, last)
+		}
+		if err := h.Answer(last.Job, "first", "yes"); err == nil || !strings.Contains(err.Error(), "not open") {
+			t.Error(err)
+		}
+		if err := h.Answer(last.Job, "second", "no"); err != nil {
+			t.Error(err)
+		}
+		stream <- Event{Kind: TextPiece, Text: "Task: Pay\nHead: orders\nTask: Add\nHead: cart\nTask: Remove\nHead: cart\nTask: Login\nHead: accounts"}
+		stream <- Event{Kind: Finished}
+		close(stream)
+	}
+	tasks, err := h.Tasks()
+	if !withdrawn || last.Kind != Finished || skipped != 1 || err != nil || len(tasks) != 2 || tasks[0].Head != "orders" || tasks[1].Head != "accounts" {
+		t.Fatal(last, skipped, tasks, err)
+	}
+}
+
+func TestConnectBeforeDelivery(t *testing.T) {
+	n := shop(t)
+	h := New()
+	n.Engine = Engine{
+		OpenFor: func(_ context.Context, o Opening) (Session, error) {
+			if o.Role != Worker || o.Engine.Engine != "played" || o.Folder == n.Folder {
+				t.Error(o)
+			}
+			return o.Folder, nil
+		},
+		Send: func(_ context.Context, s Session, m Message) <-chan Event {
+			if !h.folders.TryLock() {
+				t.Error("folder lock held")
+			} else {
+				h.folders.Unlock()
+			}
+			unlock, err := h.projectLock()
+			if err != nil {
+				t.Error(err)
+			} else {
+				unlock()
+			}
+			if !strings.Contains(m.Text, "main.go calls orders") {
+				t.Error(m.Text)
+			}
+			put(t, s.(string), "main.go", "connected")
+			ch := make(chan Event, 1)
+			ch <- Event{Kind: Finished}
+			close(ch)
+			return ch
+		},
+		Close: func(Session) {},
+	}
+	checked := 0
+	n.CheckTree = func(_ context.Context, c TreeChange) (string, error) {
+		checked++
+		if c.BeforeJoin == "" && c.Result == "combined" {
+			return "", nil
+		}
+		if c.BeforeJoin == "worker" && c.Result == "prepared" || c.BeforeJoin == "combined" && c.Result == "final" {
+			return "", nil
+		}
+		t.Error(c)
+		return "", placeChanged
+	}
+	h.Connect(n)
+	defer h.Close()
+	file := "main.go"
+	h.workers.Git = func(_ context.Context, dir string, args ...string) (string, string, int) {
+		switch args[0] {
+		case "rev-parse":
+			return "worker", "", 0
+		case "worktree":
+			return "", "", 0
+		case "add":
+			if data, err := os.ReadFile(filepath.Join(dir, "main.go")); err != nil || string(data) != "connected" {
+				t.Error(err)
+			}
+			return "", "", 0
+		case "write-tree":
+			return "edits", "", 0
+		case "commit-tree":
+			if args[1] == "edits" && args[3] == "worker" {
+				return "prepared", "", 0
+			}
+			if args[1] == "applied" && args[3] == "combined" {
+				return "final", "", 0
+			}
+		case "diff-tree":
+			return "M\x00" + file + "\x00", "", 0
+		case "merge-tree":
+			if args[2] == "combined" && args[3] == "prepared" {
+				return "applied", "", 0
+			}
+		}
+		t.Error(args)
+		return "", "", 1
+	}
+	k := kept{Run: Run{ID: "pay", Branch: "work", State: RunFinished, Commit: "worker", Join: []string{"main.go calls orders"}}, Scope: TreeHead{Folder: "src/orders"}, Choice: EngineChoice{Engine: "played"}, Top: n.Folder, Owner: "pay"}
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	run := func() Event {
+		var last Event
+		for last = range h.JoinTree(t.Context(), k.ID) {
+		}
+		return last
+	}
+	if last := run(); last.Kind != Finished || last.Job == k.ID {
+		t.Fatal(last)
+	}
+	saved, err := h.load(k.ID)
+	if err != nil || saved.Joined != "prepared" || saved.Commit != "worker" {
+		t.Fatal(saved, err)
+	}
+	if got, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err != nil || got != "final" || checked != 2 {
+		t.Fatal(got, err, checked)
+	}
+	saved.Review = &Review{}
+	saved.ReviewTip = "worker"
+	if err := h.save(saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Accept(t.Context(), k.ID); err == nil || !strings.Contains(err.Error(), "changed after review") {
+		t.Fatal(err)
+	}
+	if err := h.UndoJoin(k.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.setJoin(saved, saved.JoinJob, "late"); !errors.Is(err, staleDecision) {
+		t.Fatal(err)
+	}
+	file = "other.go"
+	if last := run(); last.Kind != Failed {
+		t.Fatal(last)
+	}
+	if err := h.AnswerJoin(k.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	separate, err := h.load(k.ID)
+	if err != nil || separate.Joined != "" {
+		t.Fatal(separate, err)
+	}
+	if got, err := h.checkedTree(t.Context(), &separate, "target", "combined", true); got != "combined" || err != nil {
+		t.Fatal(got, err)
 	}
 }

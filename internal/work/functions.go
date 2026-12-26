@@ -90,5 +90,5 @@ func (h *Head) prepare(ctx context.Context, saveIdentity func() error) error {
 func (h *Head) CommitTree(ctx context.Context, made, changed []string) error {
 	h.folders.Lock()
 	defer h.folders.Unlock()
-	return prepare.CommitTree(ctx, git.Run, h.needs.Folder, made, changed)
+	return prepare.CommitTree(ctx, git.Run, h.needs.Folder, made, changed, func() error { return h.nameless(ctx, "committed") })
 }

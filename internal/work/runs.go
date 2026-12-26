@@ -28,9 +28,10 @@ const runKind = "work-run"
 
 // kept is what the store has of a run.
 type kept struct {
-	ConnectBranch *bool // nil while a connection is undecided
-	Scope         TreeHead
-	Owner         string // first run of the reservation, empty until admitted
+	JoinJob, Joined string // choice generation and detached commit
+	ConnectBranch   *bool  // nil while a connection is undecided
+	Scope           TreeHead
+	Owner           string // first run of the reservation, empty until admitted
 	Run
 	Top  string // the user's repository
 	Sub  string // the project's folder in it
@@ -42,12 +43,12 @@ type kept struct {
 	Solve      []string     // files that had conflicts, which must have no marks when they are merged
 	ReviewLock string       // as Lock, for the review that runs
 
-	ComparisonFailed           bool
-	ReviewID, ReviewTip        string
-	PendingInto, PendingSource string
-	Checkout                   deliver.Checkout
-	LocalBranch                string // where an interrupted delivery was saving local files
-	Refused                    bool   // its merge was refused once
+	ComparisonFailed                bool
+	ReviewID, ReviewTip, ReviewJoin string
+	PendingInto, PendingSource      string
+	Checkout                        deliver.Checkout
+	LocalBranch                     string // where an interrupted delivery was saving local files
+	Refused                         bool   // its merge was refused once
 
 	AskFindings, AskSolve bool // how it was sent back, for when it was stopped before it began
 
@@ -172,7 +173,7 @@ func (h *Head) everyRun() ([]kept, error) {
 // decision includes the review and replacement the user saw, but not transient
 // progress or the local file list, which travels separately with the click.
 func (k kept) decision() string {
-	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ConnectBranch, k.Scope, k.PendingSource, k.LocalBranch, k.Refused, k.Check})
+	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Refused, k.Check})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -203,6 +204,7 @@ func (h *Head) runs(look bool) ([]Run, error) {
 			k.Why = strings.TrimSpace(k.Why + " Marshal started saving your local changes. Check the files, staging and branch " + k.LocalBranch + " before continuing.")
 		}
 		k.Decision = k.decision()
+		k.CanUndoJoin = k.ConnectBranch != nil && k.State != RunAccepted && k.State != RunDeclined
 		h.live(&k.Run)
 		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State != RunAccepted && k.State != RunDeclined && k.State != Running {
 			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}

@@ -100,8 +100,13 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 		if err != nil {
 			last = Event{Kind: Failed, Text: err.Error()}
 		} else {
-			r, last = h.review(ctx, j, k, o.Engine, tip)
+			reviewTip := tip
+			if k.Joined != "" && tip == k.Commit {
+				reviewTip = k.Joined
+			}
+			r, last = h.review(ctx, j, k, o.Engine, reviewTip)
 		}
+		reviewJoin := k.Joined
 		err = h.change(k.ID, func(k *kept) {
 			if k.ReviewID != j.id {
 				return
@@ -109,7 +114,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 			k.Reviewing = false
 			switch {
 			case r != nil:
-				k.Review, k.ReviewTip = r, tip
+				k.Review, k.ReviewTip, k.ReviewJoin = r, tip, reviewJoin
 			case last.Stopped:
 				k.ReviewWhy = cmp.Or(j.why(), "The review was stopped.")
 				k.ReviewAgain = j.why() != "" && tries == 0 // only the end of Marshal gives a review a why

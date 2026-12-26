@@ -321,7 +321,7 @@ func (h *Head) Steps(run string) ([]Event, error) {
 // Job is something that runs here now.
 type Job struct {
 	ID       string // for Watch, Stop and Answer
-	What     string // "plan", "build", "review", "design" or "check"
+	What     string // "plan", "build", "review", "design", "join" or "check"
 	Run      string // the run it is about, or empty
 	Title    string
 	Chat     bool // it was ordered in the chat, or goes on by itself, so no window has its stream yet

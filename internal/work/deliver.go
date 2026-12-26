@@ -21,6 +21,9 @@ func (h *Head) Diff(ctx context.Context, run string) (Diff, error) {
 	if err != nil {
 		return Diff{}, err
 	}
+	if k.Joined != "" && tip == k.Commit {
+		tip = k.Joined
+	}
 	files, err := deliver.Diff(ctx, git.Run, k.Top, k.Base, tip)
 	if err != nil {
 		return Diff{}, err
@@ -173,6 +176,18 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		k.Scope = TreeHead{}
 	}
 	expected := k.ReviewTip
+	if k.Review != nil && k.ReviewJoin != k.Joined {
+		return Delivery{}, "", errors.New("The connection changed after review. Review the work again before merging.")
+	}
+	if k.ConnectBranch != nil && *k.ConnectBranch {
+		if !held || k.Joined == "" || k.Commit == "" || k.Scope.Folder == "" || len(k.Join) == 0 {
+			return Delivery{}, "", errors.New("The connection is not ready. Connect the branch again or keep it separate.")
+		}
+		if expected != "" && expected != k.Commit || approved != nil && approved.tip != k.Commit {
+			return Delivery{}, "", deliver.SourceChanged
+		}
+		expected = k.Commit
+	}
 	if decision != "" && k.Review == nil {
 		expected = k.Commit
 		if expected == "" {

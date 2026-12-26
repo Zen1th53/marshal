@@ -335,13 +335,19 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	}
 	j.mu.Lock()
 	s := j.session
+	open := slices.ContainsFunc(j.asked, func(q Question) bool { return q.ID == question })
 	j.mu.Unlock()
-	if s == nil {
+	if s == nil || !open {
 		return errors.New("This question is not open any more.")
 	}
 	if err := h.needs.Engine.Answer(s, question, choice); err != nil {
 		return err
 	}
+	h.removeQuestion(j, question)
+	return nil
+}
+
+func (h *Head) removeQuestion(j *job, question string) {
 	j.mu.Lock()
 	j.asked = slices.DeleteFunc(j.asked, func(q Question) bool { return q.ID == question })
 	j.heard = time.Now()
@@ -350,7 +356,6 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	}
 	j.mu.Unlock()
 	h.changed()
-	return nil
 }
 
 // chosenFor is who does a job. The order of a conversation is complete.
@@ -629,7 +634,9 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 				apart = true
 				j.tellRest(plainly, "\n")
 				h.modeOf(j) // what the engine does or asks can change it
-				if e.Kind == Asked {
+				if e.Kind == Withdrawn {
+					h.removeQuestion(j, e.Question.ID)
+				} else if e.Kind == Asked {
 					e.Question.At = time.Now()
 					j.mu.Lock()
 					j.asked = append(j.asked, e.Question)
