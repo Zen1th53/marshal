@@ -34,6 +34,7 @@ function createConsoleComposer() {
   let state = {}, busy = false, composing = false, generation = 0;
   const functions = button("+", () => state.functions?.());
   functions.className = "cc-functions";
+  functions.setAttribute("aria-label", functions.title = "Files and functions");
   // Stop acts when the mouse goes down: while a reply is written the page moves,
   // and a press whose click gets lost would leave the reply running without a word.
   // The click after it does nothing, for the button can send by then.
