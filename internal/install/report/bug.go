@@ -35,6 +35,7 @@ const (
 )
 
 type draft struct {
+	address string
 	id      string
 	empty   bool
 	body    []byte
@@ -67,7 +68,10 @@ func (r *Reporter) Prepare(words, contact string) (Draft, error) {
 		const note = "\n[cut here]"
 		words = strings.ToValidUTF8(words[:maxWords-len(note)], "") + note
 	}
-	last := lastLines(r.Lines())
+	var last string
+	if r.Lines != nil {
+		last = lastLines(r.Lines())
+	}
 	first, _, _ := strings.Cut(words, "\n")
 	first = strings.TrimSpace(cut(first, maxSummary))
 	contact = strings.TrimSpace(cut(strings.ToValidUTF8(clean.Line(contact), ""), maxContact))
@@ -84,7 +88,8 @@ func (r *Reporter) Prepare(words, contact string) (Draft, error) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.drafts = append(r.drafts, draft{id: p.ID, empty: words == "", body: bytes.TrimSpace(body.Bytes()), summary: first})
+	address := send.Address(r.Address)
+	r.drafts = append(r.drafts, draft{address: address, id: p.ID, empty: words == "", body: bytes.TrimSpace(body.Bytes()), summary: first})
 	if len(r.drafts) > maxDrafts {
 		r.drafts = r.drafts[1:]
 	}
@@ -98,7 +103,7 @@ func (r *Reporter) Prepare(words, contact string) (Draft, error) {
 	if contact != "" {
 		d.Fields = append(d.Fields, Field{"How to reach you", contact})
 	}
-	if send.Address(r.Address) == "" {
+	if address == "" {
 		d.Button = "Write to a file"
 	}
 	return d, nil
@@ -113,17 +118,23 @@ func cut(text string, most int) string {
 
 // lastLines cleans the lines and keeps the newest ones that fit.
 func lastLines(lines []string) string {
+	// Clean adjacent lines together so that wrapping a link or a private key
+	// cannot leave the continuation exposed.
 	size, from := 0, len(lines)
-	cleaned := make([]string, len(lines))
-	for from > 0 {
-		cleaned[from-1] = strings.ToValidUTF8(clean.Line(lines[from-1]), "")
-		size += len(cleaned[from-1]) + 1
-		if size > maxLines {
-			break
-		}
+	for from > 0 && len(lines[from-1])+1 <= maxLines-size {
+		size += len(lines[from-1]) + 1
 		from--
 	}
-	return strings.Join(cleaned[from:], "\n")
+	text := clean.Text(strings.Join(lines[from:], "\n"))
+	cleaned := strings.Split(text, "\n")
+	for i, line := range cleaned {
+		cleaned[i] = strings.Join(strings.Fields(line), " ")
+	}
+	last := strings.TrimSpace(strings.Join(cleaned, "\n"))
+	if len(last) > maxLines {
+		return ""
+	}
+	return last
 }
 
 // SendDraft sends a prepared report. It is called only for the user's click.
@@ -132,7 +143,17 @@ func (r *Reporter) SendDraft(ctx context.Context, id string) Outcome {
 	if err != nil {
 		return Outcome{Sentence: err.Error()}
 	}
-	return r.deliver(ctx, "/v1/problem-reports", found.body, found.summary)
+	o := r.sendOrWrite(ctx, found.address, found.body)
+	if !o.Sent && o.File == "" {
+		r.mu.Lock()
+		if len(r.drafts) < maxDrafts {
+			r.drafts = append(r.drafts, found)
+		}
+		r.mu.Unlock()
+	} else {
+		r.remember(found.summary, &o)
+	}
+	return o
 }
 
 // take returns a report that can be sent, and closes it.

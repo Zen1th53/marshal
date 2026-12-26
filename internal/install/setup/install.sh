@@ -34,6 +34,11 @@ case "$#:${1:-}" in
     *) die "the only thing that can be said here is --dry-run" ;;
 esac
 
+case "${MARSHAL_CLOUD_ENDPOINT:-}" in
+    [Oo][Ff][Ff]|0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo][Nn][Ee]|[Dd][Ii][Ss][Aa][Bb][Ll][Ee][Dd])
+        [ -n "$dry" ] && [ -n "$tag" ] || die "Marshal downloads are switched off." ;;
+esac
+
 case $(uname -s) in
     Linux) os="linux" ;;
     Darwin) os="darwin" ;;
@@ -75,11 +80,16 @@ if [ -z "$tag" ]; then
 fi
 [ -n "$tag" ] || die "the newest release could not be found; check the internet connection and try again"
 
+case "$tag" in
+    *[!A-Za-z0-9._+-]*|.|..) die "The release name is invalid." ;;
+esac
+case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
+[ ! -d "$dir/marshal" ] || die "The destination for the program is a folder."
+
 archive="marshal_${tag#v}_${os}_${arch}.tar.gz"
 base="https://github.com/$repo/releases/download/$tag"
 
 if [ -n "$dry" ]; then
-    case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
     say "This is a dry run: nothing is installed and nothing is changed."
     say "Marshal $tag for $os/$arch would be installed like this:"
     say "  download  $base/$archive"
@@ -99,17 +109,20 @@ fetch -o "$tmp/$archive" "$base/$archive" || die "$archive could not be download
 fetch --max-time 60 -o "$tmp/checksums.txt" "$base/checksums.txt" ||
     die "the checksums of $tag could not be downloaded, so nothing was installed"
 
-want=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1; exit }' "$tmp/checksums.txt")
+want=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$tmp/checksums.txt")
 have=$($checksum "$tmp/$archive" | awk '{ print $1 }')
 [ -n "$want" ] && [ "$want" = "$have" ] ||
     die "the download does not match its checksum, so nothing was installed"
 
 tar -xzf "$tmp/$archive" -C "$tmp" marshal || die "$archive could not be unpacked"
 
+[ -s "$tmp/marshal" ] && [ -f "$tmp/marshal" ] && [ ! -L "$tmp/marshal" ] ||
+    die "The archive has no regular Marshal program."
+
 # The new file is made beside the old one and then takes its name in one step.
 mkdir -p "$dir" || die "the folder $dir could not be made"
 # The whole path, since a relative one means something else in another folder.
-dir=$(CDPATH="" cd -- "$dir" && pwd) || die "the folder for Marshal could not be opened"
+dir=$(CDPATH="" cd -- "$dir" && pwd -P) || die "the folder for Marshal could not be opened"
 new=$(mktemp "$dir/.marshal-install.XXXXXX") || die "files cannot be written in $dir"
 cat "$tmp/marshal" >"$new" && chmod 755 "$new" && mv -f "$new" "$dir/marshal" ||
     die "Marshal could not be put into $dir"
@@ -119,6 +132,19 @@ say ""
 say "Marshal $tag is installed: $dir/marshal"
 
 fi # dry run
+
+# Make the entire shell entry visible together, even after an interruption.
+add_path() {
+    mkdir -p "${start%/*}" || return 1
+    [ ! -L "$start" ] || return 1
+    new=$(mktemp "$start.marshal-path-new.XXXXXX") || return 1
+    if [ -e "$start" ]; then
+        [ -f "$start" ] && cp -p "$start" "$new" || return 1
+    fi
+    printf '\n# Added by the Marshal installer\n%s\n' "$line" >>"$new" &&
+        mv -f "$new" "$start" || return 1
+    new=""
+}
 
 todo=""
 later() {
@@ -157,12 +183,12 @@ case ":$PATH:" in
         # In a folder with these signs the line would mean something else.
         plain=yes
         case "$dir" in *[\"\$\`\\:]*) plain="" ;; esac
-        if [ -n "$plain" ] && [ -f "$start" ] && grep -F "$line" "$start" >/dev/null 2>&1; then
+        if [ -n "$plain" ] && [ -f "$start" ] && grep -Fx "$line" "$start" >/dev/null 2>&1; then
             now="$line"
         elif [ -n "$dry" ] && [ -n "$plain" ] && [ -z "${MARSHAL_NO_MODIFY_PATH:-}" ]; then
             say "  add       this line to $start: $line"
         elif [ -n "$plain" ] && [ -z "${MARSHAL_NO_MODIFY_PATH:-}" ] &&
-            { mkdir -p "${start%/*}" && printf '\n# Added by the Marshal installer\n%s\n' "$line" >>"$start"; } 2>/dev/null; then
+            add_path 2>/dev/null; then
             say "$dir was added to your PATH in $start, so new terminals know marshal."
             now="$line"
         else

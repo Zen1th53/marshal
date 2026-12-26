@@ -1,0 +1,5 @@
+{
+  "address": "install/uninstall",
+  "does": "Removes the installed program, its backups, reports and shell entries.",
+  "children": []
+}

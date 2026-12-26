@@ -24,8 +24,8 @@ type Reporter struct {
 	KeepChoice            func(string) error
 	Settled               func() // called when a crash is answered, before its report is sent
 
-	looking sync.Mutex // protects scans, pending questions and claims
-	crashes []pending
+	looking  sync.Mutex // protects scans, pending questions and claims
+	question *pending
 
 	mu     sync.Mutex
 	drafts []draft
@@ -48,27 +48,23 @@ func newID() string {
 	return "MR-" + base32.StdEncoding.EncodeToString(b[:])
 }
 
-// deliver sends a report, or writes it to a file when sending is switched off
-// or does not work. What became of it is remembered under about.
-func (r *Reporter) deliver(ctx context.Context, path string, body []byte, about string) Outcome {
-	o := r.sendOrWrite(ctx, path, body)
-	r.remember(about, o)
-	return o
-}
-
-// remember fails quietly: a report does not depend on its place in the list.
-func (r *Reporter) remember(about string, o Outcome) {
+func (r *Reporter) remember(about string, o *Outcome) {
 	if filepath.IsAbs(r.Folder) {
-		history.Add(r.Folder, history.Entry{Time: time.Now(), About: about, Sentence: o.Sentence, Sent: o.Sent, File: o.File})
+		if err := history.Add(r.Folder, history.Entry{Time: time.Now(), About: about, Sentence: o.Sentence, Sent: o.Sent, File: o.File}); err != nil {
+			o.Sentence += " Marshal could not update the report history."
+		}
 	}
 }
 
-func (r *Reporter) sendOrWrite(ctx context.Context, path string, body []byte) Outcome {
+func (r *Reporter) sendOrWrite(ctx context.Context, preview string, body []byte) Outcome {
 	address := send.Address(r.Address)
-	if address != "" && send.Post(ctx, address, path, body) == nil {
+	if preview != address {
+		address = ""
+	}
+	if address != "" && send.Post(ctx, address, "/v1/problem-reports", body) == nil {
 		return Outcome{Sentence: "The report was sent. Thank you.", Sent: true}
 	}
-	why := "Sending is switched off"
+	why := "Marshal kept this report offline"
 	if address != "" {
 		why = "The report could not be sent"
 	}
@@ -79,5 +75,5 @@ func (r *Reporter) sendOrWrite(ctx context.Context, path string, body []byte) Ou
 	if err != nil {
 		return Outcome{Sentence: why + ", and it could not be written to a file in " + r.Folder + "."}
 	}
-	return Outcome{Sentence: why + "; the report is only in the file " + file + ".", File: file}
+	return Outcome{Sentence: why + ". The report is in the file " + file + ".", File: file}
 }

@@ -33,9 +33,12 @@ func Text(text, removed string) string {
 	for range 8 { // one command can have several
 		masked := userPair.ReplaceAllString(text, with)
 		if masked == text {
-			break
+			return text
 		}
 		text = masked
+	}
+	if userPair.MatchString(text) {
+		return removed
 	}
 	return text
 }

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/install/update/replace"
@@ -23,6 +24,7 @@ const oldProgram, newProgram = "the old program", "the new program"
 // release plays GitHub with one release, v2.0.0, and returns an updater for a
 // program in a folder of its own.
 func release(t *testing.T, checksum string) (*Updater, string) {
+	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "")
 	t.Helper()
 	var packed bytes.Buffer
 	zipped := gzip.NewWriter(&packed)
@@ -234,5 +236,55 @@ func TestOlderThanPlaced(t *testing.T) {
 	u.placed = "v2.0.1"
 	if e := last(t, u.Install(t.Context(), "v2.0.0")); !e.Failed {
 		t.Fatal("downgraded the installed version")
+	}
+}
+
+func TestOfflineDisablesUpdateRequests(t *testing.T) {
+	u, program := release(t, "")
+	t.Setenv("MARSHAL_CLOUD_ENDPOINT", " OFF ")
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1); w.WriteHeader(503) }))
+	defer server.Close()
+	u.API, u.Pages = server.URL, server.URL
+	if u.Quiet(t.Context()).Newer || !u.Look(t.Context()).Failed || !last(t, u.Install(t.Context(), "v2.0.0")).Failed || hits.Load() != 0 || len(inFolder(t, program)) != 1 {
+		t.Fatal("offline update reached the server")
+	}
+}
+
+func TestAmbiguousReleaseIsRefused(t *testing.T) {
+	u, program := release(t, "")
+	for _, tag := range []string{"v0002.0.0", "v2.0.0\n", "v2.0.0-rc1", "v2.0.0/../", "v" + strings.Repeat("0", 100000) + "2.0.0"} {
+		if u.compare(tag, "").Newer {
+			t.Fatal("offered a malformed release")
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "HEAD" {
+			w.Header().Set("Location", "/releases/tag/v2.0.0")
+			w.WriteHeader(500)
+			return
+		}
+		fmt.Fprint(w, `{"tag_name":"v2.0.0"}garbage`)
+	}))
+	defer server.Close()
+	u.API, u.Pages = server.URL, server.URL
+	if !u.Look(t.Context()).Failed || len(inFolder(t, program)) != 1 {
+		t.Fatal("accepted a damaged response")
+	}
+}
+
+func TestTwoInstallersAndAnOldClick(t *testing.T) {
+	u, path := release(t, "")
+	other := &Updater{Current: u.Current, API: u.API, Pages: u.Pages, program: replace.Capture(path, nil)}
+	a, b := u.Install(t.Context(), "v2.0.0"), other.Install(t.Context(), "v2.0.0")
+	first, second := last(t, a), last(t, b)
+	if first.Done == second.Done {
+		t.Fatal("expected one installation")
+	}
+	if second.Done {
+		u, other = other, u
+	}
+	if !last(t, u.Install(t.Context(), "v2.0.0")).Done || !last(t, other.Install(t.Context(), "v2.0.0")).Failed || len(inFolder(t, path)) != 2 {
+		t.Fatal("repeated install changed files")
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -33,9 +32,15 @@ func Address(given string) string {
 
 // Post sends one report. Nothing but the report itself is sent with it.
 func Post(ctx context.Context, address, path string, body []byte) error {
+	if Address(address) != address || address == "" {
+		return errors.New("sending is disabled or the address changed")
+	}
 	u, err := url.Parse(address)
 	if err != nil {
 		return err
+	}
+	if u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("invalid report address")
 	}
 	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
 	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
@@ -70,7 +75,7 @@ func Write(folder string, body []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	file, err := os.CreateTemp(folder, "report-"+time.Now().Format("20060102-150405")+"-*.json")
+	file, err := os.CreateTemp(folder, "report-"+time.Now().Format("20060102-150405")+"-*.new")
 	if err != nil {
 		return "", err
 	}
@@ -85,7 +90,15 @@ func Write(folder string, body []byte) (string, error) {
 		os.Remove(file.Name())
 		return "", err
 	}
-	return filepath.Clean(file.Name()), nil
+	defer os.Remove(file.Name())
+	final := strings.TrimSuffix(file.Name(), ".new") + ".json"
+	if _, err := os.Lstat(final); !os.IsNotExist(err) {
+		return "", os.ErrExist
+	}
+	if err := os.Rename(file.Name(), final); err != nil {
+		return "", err
+	}
+	return final, nil
 }
 
 // Readable returns a report as it stands in a file: one field on each line.

@@ -45,7 +45,11 @@ func fromAPI(ctx context.Context, api string) (string, string, error) {
 		Tag  string `json:"tag_name"`
 		Page string `json:"html_url"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&release); err != nil {
+	data, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
+	if err != nil || len(data) > 1<<20 {
+		return "", "", errors.New("invalid release response")
+	}
+	if err := json.Unmarshal(data, &release); err != nil {
 		return "", "", err
 	}
 	if _, ok := parse(release.Tag); !ok {
@@ -56,7 +60,7 @@ func fromAPI(ctx context.Context, api string) (string, string, error) {
 
 // webPage lets only a web address through, since a click opens it.
 func webPage(address string) string {
-	if u, err := url.Parse(address); err != nil || u.Scheme != "https" && u.Scheme != "http" {
+	if u, err := url.Parse(address); err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" {
 		return ""
 	}
 	return address
@@ -73,6 +77,9 @@ func fromPages(ctx context.Context, pages string) (string, string, error) {
 		return "", "", err
 	}
 	response.Body.Close()
+	if response.StatusCode < 300 || response.StatusCode >= 400 {
+		return "", "", errors.New("no release redirect")
+	}
 	location, err := response.Location()
 	if err != nil {
 		return "", "", err
@@ -110,11 +117,17 @@ func Newer(current, candidate string) bool {
 // it into the wrong order would offer an older program as an update.
 func parse(version string) ([3]int, bool) {
 	var numbers [3]int
+	if len(version) > 33 {
+		return numbers, false
+	}
 	parts := strings.Split(strings.TrimPrefix(version, "v"), ".")
 	if len(parts) != 3 {
 		return numbers, false
 	}
 	for i, part := range parts {
+		if len(part) > 1 && part[0] == '0' {
+			return numbers, false
+		}
 		n, err := strconv.ParseUint(part, 10, 31)
 		if err != nil {
 			return numbers, false

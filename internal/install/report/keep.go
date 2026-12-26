@@ -1,7 +1,9 @@
 package report
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -22,16 +24,29 @@ func (r *Reporter) Keep(id string) Outcome {
 	if !filepath.IsAbs(r.Folder) {
 		return Outcome{Sentence: "There is no folder to write the report to."}
 	}
-	if _, err := os.Stat(d.file); d.file != "" && err == nil {
-		return kept(d.file)
+	if d.file != "" {
+		if info, err := os.Lstat(d.file); !errors.Is(err, os.ErrNotExist) {
+			if err == nil && info.Mode().IsRegular() {
+				if f, err := os.Open(d.file); err == nil {
+					defer f.Close()
+					want, _ := send.Readable(d.body)
+					data, err := io.ReadAll(io.LimitReader(f, int64(len(want)+1)))
+					if err == nil && bytes.Equal(data, want) {
+						return kept(d.file)
+					}
+				}
+			}
+			return Outcome{Sentence: "Marshal could not verify the saved report and left it unchanged."}
+		}
 	}
 	file, err := send.Write(r.Folder, d.body)
 	if err != nil {
 		return Outcome{Sentence: "The report could not be written to a file in " + r.Folder + "."}
 	}
 	d.file = file
-	r.remember(d.summary, kept(file))
-	return kept(file)
+	o := kept(file)
+	r.remember(d.summary, &o)
+	return o
 }
 
 func kept(file string) Outcome {
