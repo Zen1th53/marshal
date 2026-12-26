@@ -7,8 +7,26 @@ import (
 
 // Needs is what this branch needs from outside.
 type Needs struct {
-	Engine Engine
-	Store  Store
+	// Tree reads the current project choice and its instruction. Without
+	// this connection, ordinary projects keep their original workflow.
+	Tree func() (held bool, rule string, err error)
+	// Resolve finds one pre-created head, preserving any pinned reference.
+	Resolve func(context.Context, Task) (TreeHead, error)
+	// OpenWorker rechecks the reference in the actual copy, binds lookup to it
+	// and confines all writes, including shell commands, to TreeHead.Folder.
+	// Refuse the session if these conditions cannot be met.
+	OpenWorker func(context.Context, Opening, TreeHead) (Session, error)
+	// JoinTree prepares approved shared edits on top of Result in request
+	// order. Return the resulting commit without advancing any branch.
+	JoinTree func(context.Context, TreeChange, []string) (string, error)
+	// CheckTree checks the entire diff against the folder and tree rules.
+	// At delivery also verify the reference against the current target.
+	// Return a sentence for an unclear result and an error for a refusal.
+	CheckTree func(context.Context, TreeChange) (unclear string, err error)
+	// FollowTree refreshes the map after delivery, including merges ordered in chat.
+	FollowTree func(context.Context) error
+	Engine     Engine
+	Store      Store
 	// Folder is the absolute path of the project's folder.
 	Folder string
 	// WorkersFolder is an absolute path outside every project, where the workers'
@@ -355,10 +373,12 @@ type Preparation struct {
 // Task is one piece of work for one worker. A task that was not planned needs
 // only a Title or a Do.
 type Task struct {
-	ID    string
-	Title string
-	Do    string // what is to be done
-	Done  string // how one sees that it is done
+	Head      string // one tree address, "." for root, empty to resolve from the order
+	Reference string // opaque lookup reference, never displayed
+	ID        string
+	Title     string
+	Do        string // what is to be done
+	Done      string // how one sees that it is done
 }
 
 // TaskState is how far a task of the list is.
@@ -380,15 +400,16 @@ type Planned struct {
 
 	After   []string // the IDs of the tasks whose work has to be merged before this one starts
 	Files   []string // the files it should keep to; empty when nobody said
-	Claimed bool     // the Marshal in the chat does it itself; a worker can still be started and then has it
+	Claimed bool     // reserved in chat until released or sent to a worker
 	Shares  []string // the IDs of other tasks that are not done and name one of its Files
 }
 
 // PlanOrder is an order to split into tasks.
 type PlanOrder struct {
-	Text   string
-	Files  []File
-	Engine EngineChoice
+	Reference string // original selection shared by tasks on different heads
+	Text      string
+	Files     []File
+	Engine    EngineChoice
 	// Mode is the permission mode to work in, one of the engine that the order names; empty:
 	// that of the settings for the engine.
 	Mode  Mode
@@ -473,6 +494,9 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
+	Unclear     string      // what the tree check could not establish
+	Connection  *Connection // pending choice for Join, nil once answered
+	Join        []string    // requests for the joiner, separate from the worker's changes
 	ID          string
 	Task        Task
 	Engine      string       // for the screen once the engine has told its name, before that as in Ordered

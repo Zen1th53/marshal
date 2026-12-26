@@ -2,10 +2,10 @@ package work
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
-	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/own"
 )
 
@@ -19,19 +19,28 @@ type Dropped struct {
 // mostDropped is how many lines are kept of all files together.
 const mostDropped = 100
 
+const incomplete = "Git could not compare all your changes. Check the work before accepting it."
+
 // missing are the lines of the user's branch that a repair, or the work after it,
-// took out. Only what came into that branch beside this work counts.
-func (h *Head) missing(ctx context.Context, k kept) []Dropped {
-	if k.Since == "" || k.Met == "" || k.Commit == "" || !deliver.Has(ctx, git.Run, k.Top, k.Met, k.Commit) {
-		return nil
+// took out. The second result indicates an incomplete comparison.
+func (h *Head) missing(ctx context.Context, k kept) ([]Dropped, bool) {
+	git := deliver.Git(h.workers.Git)
+	if k.Met == "" {
+		return nil, false
 	}
-	worker, err := deliver.Diff(ctx, git.Run, k.Top, k.Met, k.Commit)
-	if err != nil || len(worker) == 0 {
-		return nil
+	if k.Since == "" || k.Commit == "" || !deliver.Has(ctx, git, k.Top, k.Met, k.Commit) {
+		return nil, true
 	}
-	user, err := deliver.Diff(ctx, git.Run, k.Top, k.Since, k.Met)
+	worker, err := compareChanges(ctx, git, k.Top, k.Met, k.Commit)
+	if err == nil && len(worker) == 0 {
+		return nil, false
+	}
 	if err != nil {
-		return nil
+		return nil, true
+	}
+	user, err := compareChanges(ctx, git, k.Top, k.Since, k.Met)
+	if err != nil {
+		return nil, true
 	}
 	var all []Dropped
 	left := mostDropped
@@ -46,7 +55,43 @@ func (h *Head) missing(ctx context.Context, k kept) []Dropped {
 		left -= len(d.Lines)
 		all = append(all, d)
 	}
-	return all
+	return all, false
+}
+
+// Retry large comparisons in smaller groups. Include both sides of a
+// rename so splitting it across groups still accounts for every line.
+func compareChanges(ctx context.Context, git deliver.Git, top, from, to string) ([]deliver.File, error) {
+	files, err := deliver.Diff(ctx, git, top, from, to)
+	if err == nil || ctx.Err() != nil {
+		return files, err
+	}
+	out, _, code := git(ctx, top, "diff", "--no-renames", "--name-only", "-z", from, to, "--")
+	if code != 0 || out == "" {
+		return nil, err
+	}
+	var all []deliver.File
+	paths := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	for some := range slices.Chunk(paths, 32) {
+		for len(some) > 0 {
+			n := len(some)
+			for {
+				batch := func(ctx context.Context, dir string, args ...string) (string, string, int) {
+					return git(ctx, dir, slices.Concat([]string{"--literal-pathspecs"}, args, some[:n])...)
+				}
+				part, failed := deliver.Diff(ctx, batch, top, from, to)
+				if failed == nil && len(part) > 0 {
+					all = append(all, part...)
+					some = some[n:]
+					break
+				}
+				if n == 1 || ctx.Err() != nil {
+					return nil, err
+				}
+				n /= 2
+			}
+		}
+	}
+	return all, nil
 }
 
 func toOwn(files []deliver.File) []own.File {

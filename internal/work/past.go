@@ -2,6 +2,7 @@ package work
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -13,7 +14,7 @@ import (
 
 func ownFiles(w *deliver.InTheWay) aside.Files {
 	return aside.Files{Git: git.Run, With: func(index string) aside.Git { return git.With(index) }, Temporary: temporary.Make,
-		Folder: w.Folder, Base: w.Tip, Names: w.Files}
+		Folder: w.Folder, Base: w.Tip, Names: w.Files, Branch: w.Into}
 }
 
 func within(files, shown []string) bool {
@@ -49,6 +50,9 @@ func goPast(ctx context.Context, w *deliver.InTheWay, own OwnWay, merge func() (
 		return "", "", err
 	}
 	if into, err = merge(); err != nil {
+		if errors.Is(err, deliver.Unverified) {
+			return "", "", fmt.Errorf("%w Your changes are on the branch %s.", err, branch)
+		}
 		if back := files.Back(ctx, k, branch); back != nil {
 			err = fmt.Errorf("%w %w", err, back)
 		}

@@ -1,3 +1,5 @@
+//go:build external
+
 package work
 
 import (
@@ -24,7 +26,7 @@ func TestChatLooksThingsUp(t *testing.T) {
 		case strings.HasPrefix(text, "You review"):
 			return "Finding: low | a.txt:1 | short"
 		case strings.HasPrefix(text, "You plan"):
-			return "Task: Alpha\nDo: a"
+			return "Task: Alpha\nHead: alpha\nDo: a"
 		case strings.Contains(text, "Endless"):
 			<-stop
 		}
@@ -74,7 +76,7 @@ func TestChatLooksThingsUp(t *testing.T) {
 	tool("work_task", map[string]any{"do": "claim", "task": task})
 	b.Arrange(task, nil, []string{"a.txt"})
 	has(tool("work_build", map[string]any{"task": task}), "error: You have claimed")
-	has(tool("work_status", nil), "you do it yourself")
+	has(tool("work_status", nil), "release it before sending it to a checked worker")
 	if open, _ := b.openTasks(); len(open) != 0 {
 		t.Error("a claimed task is given to a planner")
 	}

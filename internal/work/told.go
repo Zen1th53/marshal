@@ -217,7 +217,7 @@ func (h *Head) receipt(id string) (string, error) {
 	if at >= 0 {
 		r := runs[at]
 		fmt.Fprintf(&b, "The work: %s\n", stateWords(r))
-		for _, more := range []string{r.Waits, r.Why, r.Follow} {
+		for _, more := range []string{r.Waits, r.Why, r.Unclear, r.Follow} {
 			if more != "" {
 				b.WriteString(more + "\n")
 			}
@@ -243,6 +243,9 @@ func result(r Run) string {
 	}
 	if r.Why != "" {
 		say("%s", r.Why)
+	}
+	if r.Unclear != "" {
+		say("%s", r.Unclear)
 	}
 	if r.Report != "" {
 		say("\nWhat the worker wrote:\n%s", r.Report)

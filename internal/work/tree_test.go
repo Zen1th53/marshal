@@ -1,0 +1,413 @@
+//go:build unix
+
+package work
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/work/deliver"
+	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/tools"
+)
+
+func shop(t *testing.T) Needs {
+	folder := t.TempDir()
+	for _, name := range []string{"accounts", "orders", "orders/otp", "orders-old"} {
+		dir := filepath.Join(folder, "src", name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		put(t, dir, "node.json", `{"address":"`+name+`"}`)
+	}
+	return Needs{Folder: folder, WorkersFolder: t.TempDir(), Store: memory(),
+		Tree: func() (bool, string, error) { return true, "Keep old code in place.", nil },
+		Resolve: func(_ context.Context, task Task) (TreeHead, error) {
+			if _, err := os.Stat(filepath.Join(folder, "src", task.Head, "node.json")); err != nil {
+				return TreeHead{}, placeChanged
+			}
+			return TreeHead{Head: task.Head, Folder: "src/" + task.Head, Revision: 4, Digest: "shop", Reference: "selection"}, nil
+		},
+		OpenWorker: func(context.Context, Opening, TreeHead) (Session, error) {
+			return nil, errors.New("No worker expected.")
+		},
+		CheckTree: func(context.Context, TreeChange) (string, error) { return "", nil },
+	}
+}
+
+func TestShopReservations(t *testing.T) {
+	n := shop(t)
+	open := func() *Head { h := New(); h.Connect(n); t.Cleanup(h.Close); return h }
+	h := open()
+	live := open()
+	lock, err := live.hold()
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeRun := func(name string) kept {
+		return kept{Run: Run{ID: newID(), State: Running}, Scope: TreeHead{Folder: "src/" + name}, Lock: lock}
+	}
+	try := func(h *Head, k *kept, want bool) {
+		t.Helper()
+		why, err := h.reserve(k, "engine", Rules{AtOnce: 3})
+		if err != nil || (why == "") != want {
+			t.Fatalf("%s: wait %q, error %v", k.Scope.Folder, why, err)
+		}
+	}
+	orders := makeRun("orders")
+
+	try(h, &orders, true)
+	for _, head := range []string{"orders", "orders/otp", "accounts", "orders-old"} {
+		k := makeRun(head)
+		try(h, &k, head == "accounts" || head == "orders-old")
+	}
+	root := makeRun("root")
+	root.Scope.Folder = "."
+	try(h, &root, false)
+	orders.State, orders.Branch = RunFailed, "repair"
+	if err := h.save(orders); err != nil {
+		t.Fatal(err)
+	}
+	live.Close()
+	h.Close()
+	next := open()
+	child := makeRun("orders/otp")
+	try(next, &child, false)
+	repair := makeRun("orders")
+	repair.From = orders.ID
+	try(next, &repair, true)
+	repair.State, repair.Branch = RunFinished, "repaired"
+	if err := next.save(repair); err != nil {
+		t.Fatal(err)
+	}
+	try(next, &child, false)
+	j := &job{id: child.ID, grown: make(chan struct{})}
+	waiting := j.grown
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	started := make(chan bool, 1)
+	go func() { ok, _ := next.waitTurn(ctx, j, BuildOrder{}, "engine", &child); started <- ok }()
+	select {
+	case <-waiting:
+	case <-ctx.Done():
+		t.Fatal("no waiting message")
+	}
+	if _, err := next.Decline(t.Context(), repair.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !<-started {
+		t.Fatal("child did not start after discard")
+	}
+}
+
+func TestConcurrentAdmission(t *testing.T) {
+	n := shop(t)
+	start := make(chan struct{})
+	results := make(chan bool, 2)
+	for _, folder := range []string{"src/orders/otp", "src/orders"} {
+		h := New()
+		h.Connect(n)
+		t.Cleanup(h.Close)
+		go func() {
+			<-start
+			k := kept{Run: Run{ID: newID(), Branch: "pending", State: RunFinished}, Scope: TreeHead{Folder: folder}}
+			why, err := h.reserve(&k, "engine", Rules{})
+			if err != nil {
+				t.Error(err)
+			}
+			results <- why == ""
+		}()
+	}
+	close(start)
+	if <-results == <-results {
+		t.Fatal("exactly one overlapping request should start")
+	}
+}
+
+func TestShopPlanAndChat(t *testing.T) {
+	n := shop(t)
+	n.Conversation = func(string) (Conversation, bool) { return Conversation{}, false }
+	answer := "Task: Sign in\nHead: accounts\nDo: sign in\nTask: Pay\nHead: orders\nDo: pay"
+	n.Engine = Engine{
+		OpenFor: func(context.Context, Opening) (Session, error) { return "planner", nil },
+		Close:   func(Session) {},
+		Send: func(_ context.Context, _ Session, m Message) <-chan Event {
+			if !strings.Contains(m.Text, "Keep old code in place.") || !strings.Contains(m.Text, "exactly one head") {
+				t.Error(m.Text)
+			}
+			ch := make(chan Event, 2)
+			ch <- Event{Kind: TextPiece, Text: answer}
+			ch <- Event{Kind: Finished}
+			close(ch)
+			return ch
+		},
+	}
+	h := New()
+	h.Connect(n)
+	defer h.Close()
+	run := func() Event {
+		var last Event
+		for last = range h.Plan(t.Context(), PlanOrder{Text: "Open a shop", Engine: EngineChoice{Engine: "test"}, Reference: "selection"}) {
+		}
+		return last
+	}
+	if last := run(); last.Kind != Finished {
+		t.Fatal(last)
+	}
+	for _, answer = range []string{"Task: Missing", "Task: Both\nHead: orders\nHead: accounts", "Task: Bad\nHead: ../orders"} {
+		if run().Kind != Failed {
+			t.Fatal(answer)
+		}
+	}
+	text, revision, _ := h.TasksText()
+	tasks, err := h.SaveTasksText(text, revision)
+	if err != nil || len(tasks) != 2 || tasks[0].Head != "accounts" || tasks[1].Head != "orders" || tasks[1].Reference != "selection" || strings.Contains(text, "selection") {
+		t.Fatal(tasks, err)
+	}
+	if !strings.Contains(guide, "Send every change") {
+		t.Fatal(guide)
+	}
+	_, err = h.toolBuild(t.Context(), tools.Call{"engine": []byte(`"test"`), "head": []byte(`"orders"`), "reference": []byte(`"stale"`), "order": []byte(`"Pay"`)})
+	if !errors.Is(err, placeChanged) {
+		t.Fatal(err)
+	}
+}
+
+func TestShopWorkerMessages(t *testing.T) {
+	n := shop(t)
+	h := New()
+	var sent []string
+	n.OpenWorker = func(_ context.Context, o Opening, b TreeHead) (Session, error) {
+		if b.Reference != "selection" || b.Folder != "src/orders" {
+			t.Error(b)
+		}
+		return o.Folder, nil
+	}
+	n.Engine.Close = func(Session) {}
+	n.Engine.Send = func(_ context.Context, _ Session, m Message) <-chan Event {
+		sent = append(sent, m.Text)
+		ch := make(chan Event, 1)
+		ch <- Event{Kind: Finished}
+		close(ch)
+		return ch
+	}
+	h.Connect(n)
+	defer h.Close()
+	scope, err := h.resolve(t.Context(), Task{Head: "orders"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range []earlier{{}, {key: "session", text: "Open again"}} {
+		j := &job{about: about{what: "build"}, scope: scope, grown: make(chan struct{}), heard: time.Now()}
+		j.words = []said{{text: "One more"}}
+		_, last := h.converseFrom(t.Context(), j, old, Worker, n.Folder, EngineChoice{}, language.Language{}, Message{Text: "Fresh"})
+		if last.Kind != Finished {
+			t.Fatal(last)
+		}
+	}
+	if len(sent) != 4 || !strings.HasPrefix(sent[0], "Fresh") || !strings.HasPrefix(sent[2], "Open again") || !strings.HasPrefix(sent[3], "One more") {
+		t.Fatal(sent)
+	}
+	for _, m := range sent {
+		if !strings.Contains(m, "Your branch starts at orders. Read its card, if it has one. Revision 4 (shop).") || !strings.Contains(m, "Import only your direct children") {
+			t.Error(m)
+		}
+	}
+	if got := joins("Done.\nJoin: src/node.json needs orders\n"); len(got) != 1 || got[0] != "src/node.json needs orders" {
+		t.Fatal(got)
+	}
+}
+
+func TestCombinedTreeBeforeDelivery(t *testing.T) {
+	n := shop(t)
+	outside := errors.New("The worker changed accounts outside orders.")
+	n.JoinTree = func(_ context.Context, c TreeChange, requests []string) (string, error) {
+		if c.Result != "combined" || len(requests) != 2 || requests[0] != "card" || requests[1] != "entry" {
+			t.Fatal(c, requests)
+		}
+		return "joined", nil
+	}
+	n.CheckTree = func(_ context.Context, c TreeChange) (string, error) {
+		if c.Scope.Folder != "src/orders" || !c.Joining || c.Base != "target" || c.BeforeJoin != "combined" || c.Result != "joined" {
+			t.Error(c)
+		}
+		return "", outside
+	}
+	h := New()
+	h.Connect(n)
+	defer h.Close()
+	k := kept{Run: Run{Join: []string{"card", "entry"}}, ConnectBranch: new(true), Scope: TreeHead{Folder: "src/orders"}}
+	git := func(_ context.Context, _ string, args ...string) (string, string, int) {
+		switch args[0] {
+		case "rev-parse":
+			if strings.Contains(args[3], "main") {
+				return "target", "", 0
+			}
+			return "worker", "", 0
+		case "merge-base":
+			return "", "", 1
+		case "merge-tree":
+			return "tree", "", 0
+		case "commit-tree":
+			return "combined", "", 0
+		default:
+			t.Fatalf("unexpected delivery step %v", args)
+			return "", "", 1
+		}
+	}
+	_, err := deliver.Merge(t.Context(), git, n.Folder, "work", "main", "Join", "worker", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
+	if !errors.Is(err, outside) {
+		t.Fatal(err)
+	}
+}
+
+func TestOrdinaryPlanAndWorker(t *testing.T) {
+	n := shop(t)
+	n.Tree = func() (bool, string, error) { return false, "", nil }
+	n.Resolve = nil
+	n.OpenWorker = nil
+	n.CheckTree = nil
+	n.Engine = Engine{
+		OpenFor: func(_ context.Context, o Opening) (Session, error) { return o.Role, nil },
+		Close:   func(Session) {},
+		Send: func(_ context.Context, s Session, m Message) <-chan Event {
+			if strings.Contains(m.Text, "tree_find") || strings.Contains(m.Text, "Head:") || strings.Contains(m.Text, "Your branch starts") {
+				t.Error(m.Text)
+			}
+			ch := make(chan Event, 2)
+			if s == Planner {
+				ch <- Event{Kind: TextPiece, Text: "Task: Pay\nDo: Take payment"}
+			}
+			ch <- Event{Kind: Finished}
+			close(ch)
+			return ch
+		},
+	}
+	h := New()
+	h.Connect(n)
+	defer h.Close()
+	var last Event
+	for last = range h.Plan(t.Context(), PlanOrder{Text: "Shop", Engine: EngineChoice{Engine: "test"}}) {
+	}
+	tasks, err := h.Tasks()
+	if last.Kind != Finished || err != nil || len(tasks) != 1 || tasks[0].Head != "" {
+		t.Fatal(last, tasks, err)
+	}
+	k := kept{Run: Run{ID: "ordinary"}}
+	if why, err := h.reserve(&k, "test", Rules{}); err != nil || why != "" || k.Owner != "" {
+		t.Fatal(why, err, k)
+	}
+	j := &job{about: about{what: "build"}, grown: make(chan struct{}), heard: time.Now()}
+	_, last = h.converseFrom(t.Context(), j, earlier{}, Worker, n.Folder, EngineChoice{}, language.Language{}, Message{Text: "Pay"})
+	if last.Kind != Finished {
+		t.Fatal(last)
+	}
+	for _, joining := range []bool{false, true} {
+		if got, err := h.checkedTree(t.Context(), &k, "base", "result", joining); err != nil || got != "result" {
+			t.Fatal(got, err)
+		}
+	}
+}
+
+func TestUnclearRun(t *testing.T) {
+	const sentence = "Could not check the import in orders."
+	n := shop(t)
+	n.CheckTree = func(context.Context, TreeChange) (string, error) { return sentence, nil }
+	h := New()
+	h.Connect(n)
+	defer h.Close()
+	k := kept{Run: Run{ID: "orders", Branch: "work"}, Scope: TreeHead{Folder: "src/orders"}}
+	if _, err := h.checkedTree(t.Context(), &k, "base", "worker", false); err != nil {
+		t.Fatal(err)
+	}
+	if last := h.endRun(k, Event{Kind: Finished}); last.Kind != Finished {
+		t.Fatal(last)
+	}
+	runs, err := h.SavedRuns()
+	if err != nil || len(runs) != 1 || runs[0].State != RunFinished || runs[0].Unclear != sentence || !strings.Contains(result(runs[0]), sentence) {
+		t.Fatal(runs, err)
+	}
+	events, err := h.lastEvents()
+	if err != nil || len(events) != 1 || events[0].Run != k.ID || events[0].Text != sentence {
+		t.Fatal(events, err)
+	}
+}
+
+func TestChoosePlaceAfterRefusal(t *testing.T) {
+	n := shop(t)
+	n.CheckTree = func(_ context.Context, c TreeChange) (string, error) {
+		if c.Scope.Reference != "selection" {
+			return "", placeChanged
+		}
+		return "", nil
+	}
+	h := New()
+	h.Connect(n)
+	defer h.Close()
+	k := kept{Run: Run{ID: "pay", Task: Task{Head: "orders", Reference: "old"}, Branch: "work", State: RunFinished}, Scope: TreeHead{Head: "orders", Folder: "src/orders", Reference: "old"}, Owner: "pay"}
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.checkedTree(t.Context(), &k, "target", "combined", true); !errors.Is(err, placeChanged) {
+		t.Fatal(err)
+	}
+	if err := h.ChoosePlace(t.Context(), k.ID, "wrong"); !errors.Is(err, placeChanged) {
+		t.Fatal(err)
+	}
+	if err := h.ChoosePlace(t.Context(), k.ID, "selection"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := h.load(k.ID)
+	if err != nil || saved.Task.Reference != "selection" || saved.Owner != k.Owner || saved.Scope.Revision != 4 {
+		t.Fatal(saved, err)
+	}
+	if got, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err != nil || got != "combined" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestEntryChoice(t *testing.T) {
+	for _, connect := range []bool{false, true} {
+		n := shop(t)
+		n.JoinTree = func(_ context.Context, c TreeChange, lines []string) (string, error) {
+			if !connect || len(lines) != 1 || lines[0] != "main.go calls orders" {
+				t.Fatal(lines)
+			}
+			return "connected", nil
+		}
+		h := New()
+		h.Connect(n)
+		defer h.Close()
+		k := kept{Run: Run{ID: "pay", Branch: "work", State: RunFinished}, Scope: TreeHead{Folder: "src/orders"}}
+		k.keepReport(strings.Repeat("a", mostReport) + "\nJoin: main.go calls orders")
+		if err := h.save(k); err != nil {
+			t.Fatal(err)
+		}
+		runs, err := h.SavedRuns()
+		if err != nil || len(runs) != 1 || len(runs[0].Join) != 1 || runs[0].Connection == nil || runs[0].Connection.Connect != "Connect the branch" || runs[0].Connection.Separate != "Keep separate" {
+			t.Fatal(runs, err)
+		}
+		if _, err := h.checkedTree(t.Context(), &k, "target", "combined", true); err == nil {
+			t.Fatal("joined without a click")
+		}
+		if err := h.AnswerJoin(k.ID, connect); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := h.load(k.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "combined"
+		if connect {
+			want = "connected"
+		}
+		if got, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err != nil || got != want {
+			t.Fatal(got, err)
+		}
+	}
+}

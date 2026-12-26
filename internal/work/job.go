@@ -24,6 +24,8 @@ const patience = 5 * time.Second
 // job is one plan, build or review that runs. It keeps its events, so it never
 // waits for a reader, and a run can be watched again from its start.
 type job struct {
+	treeRule string
+	scope    TreeHead // set before opening a worker
 	about
 	id     string
 	ctx    context.Context // ended when it was stopped
@@ -33,15 +35,16 @@ type job struct {
 	mu      sync.Mutex
 	events  []Event
 	ended   bool
+	final   *kept         // unsaved final record, retried on the next read
 	done    chan struct{} // closed when ended
 	grown   chan struct{} // closed and replaced when events or ended change
 	session Session       // nil when none is open
 
-	waits   string        // why it has not started yet
-	asked   []Question    // what the engine waits for
-	agreed  bool          // the user has said Yes to its start
-	start   chan<- string // takes the answer whether it may start; nil when nobody is asked that
-	heard   time.Time     // the last sign of life
+	waits   string             // why it has not started yet
+	asked   []Question         // what the engine waits for
+	agreed  bool               // the user has said Yes to its start
+	start   chan<- startAnswer // takes the answer whether it may start; nil when nobody is asked that
+	heard   time.Time          // the last sign of life
 	silent  bool
 	helpers []Activity // those that the engine gave work to
 	printed int        // how much Output and Change its events have, in bytes
@@ -327,7 +330,7 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	if j == nil {
 		return errors.New("This question is not open any more.")
 	}
-	if j.clicked(question, choice) {
+	if j.clicked(question, startAnswer{choice: choice}) {
 		return nil
 	}
 	j.mu.Lock()
@@ -405,7 +408,11 @@ func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choic
 			j.tell(Event{Kind: Progress, Text: line})
 		}
 	}
-	return h.needs.Engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Account: j.account, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume})
+	opening := Opening{Role: role, Folder: folder, Engine: choice, Account: j.account, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume}
+	if role == Worker && j.scope.Folder != "" {
+		return h.needs.OpenWorker(ctx, opening, j.scope)
+	}
+	return h.needs.Engine.OpenFor(ctx, opening)
 }
 
 // modeOf is the permission mode of a job's session, or the last one it was in. A
@@ -486,6 +493,11 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 	if old.key != "" {
 		m.Text = old.text
 	}
+	instruction := ""
+	if role == Worker && j.scope.Folder != "" {
+		instruction = "\n\n" + strings.TrimSpace(j.treeRule+"\n"+j.scope.instruction())
+		m.Text += instruction
+	}
 	m.Text += "\n\n" + spoken.Remind()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -551,7 +563,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 			}
 			return text.String(), last
 		}
-		m = Message{Text: words}
+		m = Message{Text: words + instruction}
 	}
 }
 

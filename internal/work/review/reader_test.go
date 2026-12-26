@@ -33,3 +33,9 @@ func TestReader(t *testing.T) {
 		t.Errorf("%+v %d", found, none)
 	}
 }
+
+func TestCorrectionAfterCleanLine(t *testing.T) {
+	if len(Read("No findings.\nCorrection: saving deletes the draft.")) == 0 || len(Read(" No findings.\n")) != 0 {
+		t.Fatal("Only the complete verdict can clear the review")
+	}
+}

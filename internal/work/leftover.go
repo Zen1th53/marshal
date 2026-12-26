@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
-	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/leftover"
 	"github.com/Zen1th53/marshal/internal/work/older"
 )
@@ -18,6 +17,7 @@ import (
 // Leftover is what an old run still takes on the disk.
 type Leftover struct {
 	ID      string // for RemoveLeftovers
+	tip     string // exact commit checked for reachability
 	Title   string
 	State   RunState // empty for a folder of no run
 	Ended   time.Time
@@ -73,7 +73,7 @@ func (h *Head) Leftovers(ctx context.Context) ([]Leftover, error) {
 		names[j.id] = true
 	}
 	for home, top := range homes {
-		for _, path := range leftover.Strays(ctx, git.Run, top, home, func(name string) bool { return names[name] }) {
+		for _, path := range leftover.Strays(ctx, leftover.Git(h.workers.Git), top, home, func(name string) bool { return names[name] }) {
 			all = append(all, Leftover{ID: "folder:" + filepath.Base(path), Title: "A folder that was left when Marshal was cut off", Folder: true, Size: leftover.Size(ctx, path)})
 		}
 	}
@@ -96,13 +96,13 @@ func (h *Head) leftOf(ctx context.Context, k kept) Leftover {
 	if k.Branch == "" {
 		return one
 	}
-	tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
+	tip, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch)
 	if err != nil {
 		return one
 	}
-	one.Branch = k.Branch
+	one.Branch, one.tip = k.Branch, tip
 	if mine, err := h.tipOf(ctx, k.Top, k.Into); err == nil {
-		one.Merged = deliver.Has(ctx, git.Run, k.Top, tip, mine)
+		one.Merged = deliver.Has(ctx, deliver.Git(h.workers.Git), k.Top, tip, mine)
 	}
 	one.Commits = !one.Merged
 	return one
@@ -121,12 +121,12 @@ type Removed struct {
 // are in no commit stays. The list of runs keeps every run.
 func (h *Head) RemoveLeftovers(ctx context.Context, ids []string, branches, lose bool) (Removed, error) {
 	var done Removed
+	h.folders.Lock()
+	defer h.folders.Unlock()
 	olds, err := h.everyRun()
 	if err != nil {
 		return done, err
 	}
-	h.folders.Lock()
-	defer h.folders.Unlock()
 	stays := func(title, why string) { done.Kept = append(done.Kept, "“"+title+"” "+why) }
 	homes := map[string]string{}
 	names := map[string]bool{}
@@ -162,15 +162,14 @@ func (h *Head) RemoveLeftovers(ctx context.Context, ids []string, branches, lose
 			stays(one.Title, "keeps its branch, because its work is nowhere else.")
 			continue
 		}
-		tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
-		if err == nil && leftover.Branch(ctx, git.Run, k.Top, k.Branch, tip) {
+		if leftover.Branch(ctx, leftover.Git(h.workers.Git), k.Top, one.Branch, one.tip) {
 			done.Branches++
 		} else {
-			stays(one.Title, "keeps its branch, because it is in use.")
+			stays(one.Title, "keeps its branch, because it moved or is in use. Refresh the list.")
 		}
 	}
 	for home, top := range homes {
-		for _, path := range leftover.Strays(ctx, git.Run, top, home, func(name string) bool { return names[name] }) {
+		for _, path := range leftover.Strays(ctx, leftover.Git(h.workers.Git), top, home, func(name string) bool { return names[name] }) {
 			if slices.Contains(ids, "folder:"+filepath.Base(path)) {
 				size := leftover.Size(ctx, path)
 				if h.workers.Clear(ctx, top, path); !leftover.There(path) {

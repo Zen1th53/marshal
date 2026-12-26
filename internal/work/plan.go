@@ -2,12 +2,15 @@ package work
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/work/goal"
 	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/ownership"
 	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/plan"
 )
@@ -34,6 +37,10 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 	if strings.TrimSpace(o.Text) == "" && len(o.Files) == 0 {
 		return nil, errors.New("There is no order to plan yet.")
 	}
+	held, rule, err := h.tree()
+	if err != nil {
+		return nil, err
+	}
 	var open []Task
 	if change {
 		var err error
@@ -51,7 +58,7 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 		}
 		g, _ := h.Goal()
 		spoken := language.Of(o.Text)
-		text := plan.Brief(o.Text, spoken.Ask()) + g.notes()
+		text := plan.Brief(o.Text, spoken.Ask(), held, rule) + g.notes()
 		if change {
 			text += goal.Change(plan.Write(toPlan(open)))
 		}
@@ -64,12 +71,26 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 			return Event{Kind: Failed, Text: "The answer has no tasks in it, so your task list stays as it was."}
 		}
 		named := h.named(h.needs.Folder, "")
-		for i, t := range tasks {
-			tasks[i] = plan.Task{Title: plain.Text(t.Title, named), Do: plain.Text(t.Do, named), Done: plain.Text(t.Done, named)}
+		var resolved []Task
+		for _, t := range tasks {
+			if held && !ownership.Valid(t.Head) {
+				return Event{Kind: Failed, Text: "Each task needs one tree head. Your task list stays as it was."}
+			}
+			task := Task{Reference: o.Reference, Head: t.Head, Title: plain.Text(t.Title, named), Do: plain.Text(t.Do, named), Done: plain.Text(t.Done, named)}
+			if held {
+				scope, err := h.resolve(ctx, task)
+				if err != nil {
+					return Event{Kind: Failed, Text: err.Error()}
+				}
+				task.Reference = scope.Reference
+			} else {
+				task.Head, task.Reference = "", ""
+			}
+			resolved = append(resolved, task)
 		}
 		if change {
-			err = h.replaceOpen(open, tasks, spoken)
-		} else if err = h.addTasks(tasks, spoken); err == nil {
+			err = h.replaceOpen(open, resolved, spoken)
+		} else if err = h.addTasks(resolved, spoken); err == nil {
 			h.ordered(o.Text)
 		}
 		if err != nil {
@@ -93,29 +114,34 @@ func (h *Head) Tasks() ([]Task, error) {
 	return tasks, nil
 }
 
-// TasksText is the task list as plain text, for the user to edit.
-func (h *Head) TasksText() (string, error) {
+// TasksText returns editable text and the revision to send back with that edit.
+func (h *Head) TasksText() (text, revision string, err error) {
 	tasks, err := h.Tasks()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return plan.Write(toPlan(tasks)), nil
+	return plan.Write(toPlan(tasks)), taskRevision(tasks), nil
 }
 
-// SaveTasksText takes the edited text and returns the list it gives. Any text is
+func taskRevision(tasks []Task) string {
+	data, _ := json.Marshal(tasks)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+// SaveTasksText replaces the list only if the original revision still matches. Any text is
 // good: what stands in no task becomes one, and an empty text empties the list.
-func (h *Head) SaveTasksText(text string) ([]Task, error) {
+func (h *Head) SaveTasksText(text, revision string) ([]Task, error) {
 	before, tasks := plan.Read(text)
 	if before != "" {
 		title, do, _ := strings.Cut(before, "\n")
 		tasks = append([]plan.Task{{Title: strings.TrimSpace(title), Do: strings.TrimSpace(do)}}, tasks...)
 	}
-	return h.keepTasks(tasks)
+	return h.keepTasks(tasks, revision)
 }
 
 // addTasks puts tasks after those that are there. When those cannot be read,
 // nothing is saved, so they are never lost to a new plan.
-func (h *Head) addTasks(list []plan.Task, spoken language.Language) error {
+func (h *Head) addTasks(list []Task, spoken language.Language) error {
 	h.records.Lock()
 	defer h.records.Unlock()
 	tasks, err := h.Tasks()
@@ -124,30 +150,41 @@ func (h *Head) addTasks(list []plan.Task, spoken language.Language) error {
 	}
 	var ids []string
 	for _, t := range list {
-		ids = append(ids, newID())
-		tasks = append(tasks, Task{ID: ids[len(ids)-1], Title: t.Title, Do: t.Do, Done: t.Done})
+		t.ID = newID()
+		ids = append(ids, t.ID)
+		tasks = append(tasks, t)
 	}
 	h.keepLanguage(ids, spoken)
 	return h.storeTasks(tasks)
 }
 
 // keepTasks saves a list in the place of the old one. A task whose title stayed keeps its ID.
-func (h *Head) keepTasks(list []plan.Task) ([]Task, error) {
+func (h *Head) keepTasks(list []plan.Task, revision string) ([]Task, error) {
 	defer h.wake()
 	h.records.Lock()
 	defer h.records.Unlock()
-	known := map[string][]string{}
-	old, _ := h.Tasks() // a damaged list is replaced
+	known := map[string][]Task{}
+	old, err := h.Tasks()
+	if err != nil {
+		return nil, err
+	}
+	if taskRevision(old) != revision {
+		return nil, errors.New("The tasks changed while you were editing. Refresh the list before saving your changes.")
+	}
 	for _, t := range old {
-		known[t.Title] = append(known[t.Title], t.ID)
+		known[t.Title] = append(known[t.Title], t)
 	}
 	tasks := []Task{}
 	for _, t := range list {
 		id := newID()
+		reference := ""
 		if ids := known[t.Title]; len(ids) > 0 {
-			id, known[t.Title] = ids[0], ids[1:]
+			id, known[t.Title] = ids[0].ID, ids[1:]
+			if t.Head == ids[0].Head {
+				reference = ids[0].Reference
+			}
 		}
-		tasks = append(tasks, Task{ID: id, Title: t.Title, Do: t.Do, Done: t.Done})
+		tasks = append(tasks, Task{ID: id, Reference: reference, Head: t.Head, Title: t.Title, Do: t.Do, Done: t.Done})
 	}
 	if err := h.storeTasks(tasks); err != nil {
 		return nil, err

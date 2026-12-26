@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -101,36 +102,28 @@ func Meet(ctx context.Context, git Git, folder, commit string) (conflict []strin
 	return nil, nil
 }
 
-// Close commits a merge that is still open, also when its result is the same as
-// before: the commit is what says that the two sides have met.
-func Close(ctx context.Context, git Git, folder string) error {
-	if _, _, code := git(ctx, folder, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"); code != 0 {
-		return nil
-	}
-	for _, args := range [][]string{{"add", "--all"}, {"commit", "--quiet", "--no-verify", "--no-gpg-sign", "-m", "Bring in the user's branch"}} {
-		if _, _, code := git(ctx, folder, args...); code != 0 {
-			return errors.New("The merge in the worker's folder could not be committed.")
-		}
-	}
-	return nil
-}
-
-// Marked are those of the files that still have conflict marks in a commit.
-func Marked(ctx context.Context, git Git, top, commit string, files []string) []string {
-	if len(files) == 0 {
-		return nil
-	}
-	args := []string{"grep", "-l", "-z", "-e", "^<<<<<<< ", "-e", "^>>>>>>> ", commit, "--"}
-	for _, f := range files {
-		args = append(args, ":(top,literal)"+f)
-	}
-	out, _, code := git(ctx, top, args...)
-	if code != 0 { // 1: none has any
-		return nil
+// Marked checks every conflicted path. Only grep status 1 means no match.
+func Marked(ctx context.Context, git Git, top, commit string, files []string) ([]string, error) {
+	failed := errors.New("Git could not check all the files for conflict marks.")
+	if commit == "" && len(files) > 0 {
+		return nil, failed
 	}
 	var marked []string
-	for _, entry := range strings.Split(strings.Trim(out, "\x00"), "\x00") {
-		marked = append(marked, strings.TrimPrefix(entry, commit+":"))
+	for some := range slices.Chunk(files, 32) {
+		args := []string{"grep", "-l", "-z", "-e", "^<<<<<<< ", "-e", "^>>>>>>> ", commit, "--"}
+		for _, f := range some {
+			args = append(args, ":(top,literal)"+f)
+		}
+		out, _, code := git(ctx, top, args...)
+		if code == 1 {
+			continue
+		}
+		if code != 0 || out == "" {
+			return nil, failed
+		}
+		for _, entry := range strings.Split(strings.Trim(out, "\x00"), "\x00") {
+			marked = append(marked, strings.TrimPrefix(entry, commit+":"))
+		}
 	}
-	return marked
+	return marked, nil
 }

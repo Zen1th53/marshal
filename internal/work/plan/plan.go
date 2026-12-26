@@ -7,6 +7,7 @@ import (
 
 // Task is one piece of work for one worker.
 type Task struct {
+	Head  string
 	Title string
 	Do    string // what is to be done
 	Done  string // how one sees that it is done
@@ -14,15 +15,24 @@ type Task struct {
 
 // Brief is what the engine is told for an order. language is a sentence that says in
 // which language it writes.
-func Brief(order, language string) string {
+func Brief(order, language string, held bool, rule string) string {
+	format := `Write a task exactly like this. The three words Task, Do and Done stay as they are here, at the start of a line; Marshal reads them. Everything after them is in the language of the user's order:
+
+Task: a short title
+`
+	if held {
+		format = rule + "\n" + `Find each place with tree_find and read its card, if it has one. Give each task exactly one head. Split changes to separate heads into separate tasks. Leave parent cards, entry wiring, manifests and lockfiles outside that head to the joiner.
+Write a task exactly like this. The four words Task, Head, Do and Done stay as they are here, at the start of a line; Marshal reads them. Keep the address unchanged. Write the rest in the language of the user's order.
+
+Task: a short title
+Head: one slash address from the tree, or . for the root
+`
+	}
 	return `You plan work. ` + language + `
 The user's order stands at the end of this message. Name files relative to the project's folder, and use no Markdown.
 Read the project as far as you need and change nothing: no file, no commit.
 Split the order below into a short list of tasks. Each task goes to a different worker, who sees only its own task and starts from the project's last commit, without the work of the others. So make the tasks independent. One task is a good list when the work belongs together.
-Write a task exactly like this. The three words Task, Do and Done stay as they are here, at the start of a line; Marshal reads them. Everything after them is in the language of the user's order:
-
-Task: a short title
-Do: what is to be done, with the places in the project that matter
+` + format + `Do: what is to be done, with the places in the project that matter
 Done: how one sees that it is done
 
 Write nothing after the last task.
@@ -35,7 +45,7 @@ The user's order:
 }
 
 // label finds the start of a part, also when an engine decorates it.
-var label = regexp.MustCompile(`^\s*#*\s*(?:\d+[.)]\s*)?(?:\*\*)?(Task|Do|Done)(?: \d+)?(?:\*\*)?\s*:(?:\*\*)?\s*(.*)$`)
+var label = regexp.MustCompile(`^\s*#*\s*(?:\d+[.)]\s*)?(?:\*\*)?(Task|Head|Do|Done)(?: \d+)?(?:\*\*)?\s*:(?:\*\*)?\s*(.*)$`)
 
 // Read finds the tasks in a text. before is what stands before the first one.
 func Read(text string) (before string, tasks []Task) {
@@ -53,7 +63,7 @@ func Read(text string) (before string, tasks []Task) {
 			tasks = append(tasks, Task{})
 		}
 		task := &tasks[len(tasks)-1]
-		into = map[string]*string{"Task": &task.Title, "Do": &task.Do, "Done": &task.Done}[found[1]]
+		into = map[string]*string{"Head": &task.Head, "Task": &task.Title, "Do": &task.Do, "Done": &task.Done}[found[1]]
 		*into += found[2] + "\n"
 	}
 	for i := range tasks {
@@ -61,6 +71,7 @@ func Read(text string) (before string, tasks []Task) {
 		// Text under the title belongs to what is to be done.
 		title, rest, _ := strings.Cut(strings.TrimSpace(t.Title), "\n")
 		t.Title = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(title), "**"))
+		t.Head = strings.TrimSpace(t.Head)
 		t.Do = strings.TrimSpace(rest + "\n" + tidy(t.Do))
 		t.Done = tidy(t.Done)
 	}
@@ -83,7 +94,11 @@ func Write(tasks []Task) string {
 		if i > 0 {
 			b.WriteString("\n")
 		}
-		b.WriteString("Task: " + t.Title + "\nDo: " + t.Do + "\nDone: " + t.Done + "\n")
+		b.WriteString("Task: " + t.Title)
+		if t.Head != "" {
+			b.WriteString("\nHead: " + t.Head)
+		}
+		b.WriteString("\nDo: " + t.Do + "\nDone: " + t.Done + "\n")
 	}
 	return b.String()
 }
