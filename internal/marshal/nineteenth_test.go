@@ -374,7 +374,7 @@ func TestOldMarshalMergesInBetween(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.lookAgain()
+		r.lookAgain(true)
 	}
 	p := visit(t, r)
 	leads := func(f frame) (string, string) { return f.notice("Make ") }

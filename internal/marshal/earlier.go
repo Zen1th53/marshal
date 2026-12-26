@@ -39,6 +39,7 @@ type earlier struct {
 	// Only the start and then readEarlier have these two.
 	runs    []notice  // what was said of its Auto runs that did not end
 	offered []offered // its work that a notice leads to
+	rest    []notice  // what an earlier start said of other things
 
 	mu     sync.Mutex
 	all    []conversation.Summary
@@ -95,23 +96,41 @@ const isOpenElsewhere = "Marshal is already open in this folder, in another wind
 var isOpenInOlder = notice{id: "earlier-open", text: "An older Marshal has this folder open too."}
 
 // readEarlier reads what is there, takes it over once, and then listens whether an earlier
-// Marshal starts or ends, until life ends.
+// Marshal starts or ends, and whether its work was taken in here, until life ends.
 func (r *root) readEarlier() {
 	defer close(r.before.left)
 	if is, _ := openElsewhere(r.opened); is {
 		r.before.tell(isOpenElsewhere)
 	}
-	changes := r.opened.EarlierRuns(r.life)
+	changes, works := r.opened.EarlierRuns(r.life), r.work.Changed(r.life)
 	runs := <-changes // the first one comes at once
 	if runs {
 		r.before.say(isOpenInOlder) // its work is told as held, and lookAgain comes when it ends
 	} else {
-		r.lookAgain()
+		r.lookAgain(true)
+	}
+	for _, n := range r.before.rest { // after the work, which waits for the user
+		r.before.say(n)
 	}
 	held := r.settleEarlier(runs)
 	r.takeEarlierSettings() // the last thing, because it can ask an engine
 	close(r.before.over)
-	for runs := range changes {
+	for changes != nil || works != nil {
+		select {
+		case _, more := <-works:
+			if !more {
+				works = nil
+			} else if !runs { // else its work is not among the branches
+				r.lookAgain(false)
+			}
+			continue
+		case now, more := <-changes:
+			if !more {
+				changes = nil
+				continue
+			}
+			runs = now
+		}
 		r.work.OlderOpen(runs) // before lookAgain, which asks for the branches
 		if runs {
 			r.before.say(isOpenInOlder)
@@ -125,7 +144,7 @@ func (r *root) readEarlier() {
 		for _, n := range append(held, isOpenInOlder) {
 			r.before.say(notice{id: n.id})
 		}
-		r.lookAgain() // the earlier one can have merged or delivered in between
+		r.lookAgain(true) // the earlier one can have merged or delivered in between
 		held = r.settleEarlier(false)
 	}
 }
@@ -153,7 +172,7 @@ func (o offered) notice() notice {
 }
 
 // tellKept says again what an earlier start said and nobody has put away. The runs and the work
-// wait for lookAgain, which knows whether it is still so.
+// wait for lookAgain, which knows whether it is still so, and the rest comes after them.
 func (r *root) tellKept() {
 	all, _ := r.opened.List(noticeKind) // one that cannot be read is not told
 	r.before.mu.Lock()
@@ -170,26 +189,31 @@ func (r *root) tellKept() {
 		case strings.HasPrefix(n.id, earlierRun):
 			r.before.runs = append(r.before.runs, n)
 		default:
-			r.before.add(n)
+			r.before.rest = append(r.before.rest, n)
 		}
 	}
 }
 
 // lookAgain puts right what was said of the runs and the work before. The work branch tells of
-// each only once.
-func (r *root) lookAgain() {
-	if len(r.before.runs) == 0 && len(r.before.offered) == 0 {
+// each only once. all says again what is still so; else only what was taken in or merged since
+// is taken back.
+func (r *root) lookAgain(all bool) {
+	if all && len(r.before.runs) > 0 {
+		unfinished := r.opened.Earlier().Unfinished
+		r.before.runs = slices.DeleteFunc(r.before.runs, func(n notice) bool {
+			if slices.ContainsFunc(unfinished, func(x project.EarlierRun) bool { return n.id == earlierRun+x.ID }) {
+				r.before.say(n)
+				return false
+			}
+			r.before.say(notice{id: n.id})
+			return true
+		})
+	}
+	// What is left of one that the user has put away would come back under another ID.
+	r.before.offered = slices.DeleteFunc(r.before.offered, func(o offered) bool { return r.before.isAway(o.notice().id) })
+	if len(r.before.offered) == 0 {
 		return
 	}
-	unfinished := r.opened.Earlier().Unfinished
-	r.before.runs = slices.DeleteFunc(r.before.runs, func(n notice) bool {
-		if slices.ContainsFunc(unfinished, func(x project.EarlierRun) bool { return n.id == earlierRun+x.ID }) {
-			r.before.say(n)
-			return false
-		}
-		r.before.say(notice{id: n.id})
-		return true
-	})
 	there, err := r.work.Branches(context.Background())
 	if err != nil {
 		return // it stays without a button
@@ -207,7 +231,9 @@ func (r *root) lookAgain() {
 			r.before.say(notice{id: id})
 		}
 		if len(o.work) > 0 {
-			r.before.say(o.notice())
+			if all || len(o.work) < was {
+				r.before.say(o.notice())
+			}
 			still = append(still, o)
 		}
 	}
@@ -381,6 +407,13 @@ func (e *earlier) say(n notice) {
 
 // forget does not tell it at the next start. It needs mu, as add does.
 func (e *earlier) forget(id string) { _ = e.records.Delete(noticeKind, id) }
+
+// isAway reports whether the user has put a notice away.
+func (e *earlier) isAway(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.away[id]
+}
 
 // linesOf are the lines of a notice that stands there, nil when there is none.
 func (e *earlier) linesOf(id string) []string {
