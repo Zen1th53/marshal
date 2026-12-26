@@ -139,13 +139,22 @@ func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Poin
 	if err != nil {
 		return Pointed{}, err
 	}
+	return p.describePlace(ctx, m, s, sentence, "")
+}
+
+func pointMap(m Map) point.Map {
 	in := point.Map{Revision: m.Revision, Digest: m.Digest}
 	for _, x := range m.Parts {
-		in.Parts = append(in.Parts, point.Part{ID: x.ID, Name: x.Name, Parent: x.Parent, Files: x.Files})
+		in.Parts = append(in.Parts, point.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: x.Files})
 	}
 	for _, x := range m.Lines {
 		in.Lines = append(in.Lines, point.Line{ID: x.ID, From: x.From, To: x.To, Label: x.Label})
 	}
+	return in
+}
+
+func (p *Project) describePlace(ctx context.Context, m Map, s Selection, sentence, base string) (Pointed, error) {
+	in := pointMap(m)
 	chosen := point.Selection(s)
 	among, err := point.Files(in, chosen)
 	if errors.Is(err, point.ErrChanged) {
@@ -172,7 +181,12 @@ func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Poin
 	if err != nil {
 		return Pointed{}, err
 	}
-	return Pointed{Gone: r.Gone, Text: r.Text}, nil
+	out := Pointed{Gone: r.Gone, Text: r.Text}
+	if len(r.Gone) > 0 {
+		return out, nil
+	}
+	out.Reference, out.Heads, err = p.reference(ctx, m, s, p.folder, base)
+	return out, err
 }
 
 // CreateWith drafts the map with an engine's help, or revises the newest one when

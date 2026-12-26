@@ -27,6 +27,8 @@ import (
 // Project is one opened project. It is safe for several goroutines.
 type Project struct {
 	folder, keep string
+	identity     string
+	bound        *Reference
 	converseWith func(context.Context, Worker, string) (<-chan Event, func(question, choice string) error) // or nil
 	who          func() Worker                                                                             // or nil
 	index        *lookup.Index
@@ -66,7 +68,7 @@ func (h *Head) Open(n Needs) (*Project, error) {
 
 // project puts a project together. of is where the map is; keep has the rest.
 func project(folder, keep, of string, n Needs) *Project {
-	p := &Project{folder: folder, keep: keep, converseWith: n.ConverseWith, who: n.Who, book: revisions.In(filepath.Join(of, "map")),
+	p := &Project{identity: fingerprint(of), folder: folder, keep: keep, converseWith: n.ConverseWith, who: n.Who, book: revisions.In(filepath.Join(of, "map")),
 		compared: problems.In(keep, replace), looked: inside.In(filepath.Join(of, "inside"), replace), builders: builders.In(of, replace)}
 	p.index = lookup.At(filepath.Join(keep, "index"), lookup.Needs{
 		Files: func(ctx context.Context) ([]lookup.File, error) {
@@ -82,6 +84,7 @@ func project(folder, keep, of string, n Needs) *Project {
 		},
 		Read:  func(p string) ([]byte, error) { return files.Read(folder, p) },
 		Tools: p.mapTools(),
+		Guard: p.guard,
 	})
 	return p
 }
@@ -270,17 +273,22 @@ func (p *Project) ToolsIn(program, folder string) (Launch, error) {
 // ServeTools runs the lookup tools over stdio until in ends. args are all the
 // arguments of the program; ok is false when they do not ask for the tools.
 func (h *Head) ServeTools(ctx context.Context, args []string, in io.Reader, out io.Writer) (ok bool, err error) {
-	if len(args) != 3 && len(args) != 4 || args[0] != toolsWord {
+	if len(args) < 3 || len(args) > 5 || args[0] != toolsWord {
 		return false, nil
 	}
 	p, err := h.Open(Needs{Folder: args[1], Keep: args[2]})
 	if err != nil {
 		return true, err
 	}
-	if len(args) == 4 { // a copy; the map is that of the project
+	if len(args) >= 4 { // a copy; the map is that of the project
 		p = project(p.folder, p.keep, args[3], Needs{})
 	}
 	defer p.Close()
+	if len(args) == 5 {
+		if err := p.bind(args[4]); err != nil {
+			return true, err
+		}
+	}
 	return true, p.index.Serve(ctx, in, out)
 }
 

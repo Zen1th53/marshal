@@ -93,7 +93,13 @@ func (x *Index) server() *server.Server {
 				p, err := x.Lines(c.Text("path"), c.Number("from"), c.Number("to"))
 				return write(Answer{Places: []Place{p}, Total: 1}, err)
 			}})
-	return &server.Server{Name: "marshal-lookup", Tools: append(tools, x.needs.Tools...)}
+	tools = append(tools, x.needs.Tools...)
+	if x.needs.Guard != nil {
+		for i, t := range tools {
+			tools[i] = x.needs.Guard(t)
+		}
+	}
+	return &server.Server{Name: "marshal-lookup", Tools: tools}
 }
 
 func (x *Index) context(ctx context.Context, c server.Call) (string, error) {

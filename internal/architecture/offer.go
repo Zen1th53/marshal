@@ -151,17 +151,28 @@ type Group struct {
 // Selection is what the user chose on the drawn map.
 type Selection struct {
 	Kind     string   // "part", "line" or "area"
-	ID       string   // of the part or the line
+	ID       string   // of the part, line or named area
 	Parts    []string // of an area: every part that it touches
 	Lines    []string // of an area: every line that it crosses
 	Revision int      // of the Drawing on which it was made
 	Digest   string
 }
 
+// Reference travels beside the words. Only names and the words go on screen.
+type Reference struct {
+	Selection
+	Project string            // identity of the shared map store
+	Base    string            // source revision, or a digest of the selected inputs
+	Hashes  map[string]string // project-relative file and card paths
+	Scope   string            // identities and meaning on the drawing
+}
+
 // Pointed is what a selection stands for.
 type Pointed struct {
-	Gone []string // files on the map that are no longer in the project
-	Text string   // the exact places, to put in front of the user's message
+	Reference Reference
+	Heads     []string // top addresses touched, including both ends of lines
+	Gone      []string // files on the map that are no longer in the project
+	Text      string   // the exact places, to put in front of the user's message
 }
 
 // Report says whether the code matches the accepted map.
@@ -263,4 +274,15 @@ type Finished struct {
 	Engine, Model       string
 	TokensIn, TokensOut int // 0 when not known
 	Took                time.Duration
+}
+
+// Found gives the root one button per equally good match.
+type Found struct {
+	Reference Reference
+	Matches   []Candidate
+	Choices   []Choice
+}
+
+type Candidate struct {
+	ID, Name, Address, Evidence string
 }

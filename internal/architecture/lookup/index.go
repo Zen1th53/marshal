@@ -41,6 +41,7 @@ type File struct {
 type Needs struct {
 	Files func(context.Context) ([]File, error)
 	Read  func(path string) ([]byte, error)
+	Guard func(Tool) Tool
 	Tools []Tool // the father's own, offered after those of the index
 }
 
@@ -171,12 +172,22 @@ func (x *Index) Close() error {
 // Refresh builds the index, or reads again only the files that changed. It calls
 // progress with the number of files done.
 func (x *Index) Refresh(ctx context.Context, progress func(done, total int)) (Counts, error) {
+	return x.refresh(ctx, progress, nil)
+}
+
+// Verify refreshes selected files even when an edit preserved timestamps.
+func (x *Index) Verify(ctx context.Context, hashes map[string]string) error {
+	_, err := x.refresh(ctx, nil, hashes)
+	return err
+}
+
+func (x *Index) refresh(ctx context.Context, progress func(done, total int), hashes map[string]string) (Counts, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if progress == nil {
 		progress = func(int, int) {}
 	}
-	c, err := x.build(ctx, progress)
+	c, err := x.build(ctx, progress, hashes)
 	if err == nil || !damaged(err) {
 		return c, err
 	}
@@ -190,15 +201,15 @@ func (x *Index) Refresh(ctx context.Context, progress func(done, total int)) (Co
 			return c, err
 		}
 	}
-	return x.build(ctx, progress)
+	return x.build(ctx, progress, hashes)
 }
 
-func (x *Index) build(ctx context.Context, progress func(done, total int)) (Counts, error) {
+func (x *Index) build(ctx context.Context, progress func(done, total int), hashes map[string]string) (Counts, error) {
 	db, err := x.open(ctx, true)
 	if err != nil {
 		return Counts{}, err
 	}
-	return x.update(ctx, db, progress)
+	return x.update(ctx, db, progress, hashes)
 }
 
 func damaged(err error) bool {
@@ -219,27 +230,30 @@ func (x *Index) fresh(ctx context.Context) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = x.update(ctx, db, nil)
+	_, err = x.update(ctx, db, nil, nil)
 	return db, err
 }
 
-type kept struct{ id, size, stamp int64 }
+type kept struct {
+	id, size, stamp int64
+	hash            string
+}
 
-func (x *Index) update(ctx context.Context, db *sql.DB, progress func(done, total int)) (Counts, error) {
+func (x *Index) update(ctx context.Context, db *sql.DB, progress func(done, total int), hashes map[string]string) (Counts, error) {
 	var c Counts
 	files, err := x.needs.Files(ctx)
 	if err != nil {
 		return c, err
 	}
 	old := map[string]kept{}
-	rows, err := db.QueryContext(ctx, "SELECT id, path, size, stamp FROM files")
+	rows, err := db.QueryContext(ctx, "SELECT id, path, size, stamp, hash FROM files")
 	if err != nil {
 		return c, err
 	}
 	for rows.Next() {
 		var k kept
 		var p string
-		if err := rows.Scan(&k.id, &p, &k.size, &k.stamp); err != nil {
+		if err := rows.Scan(&k.id, &p, &k.size, &k.stamp, &k.hash); err != nil {
 			rows.Close()
 			return c, err
 		}
@@ -250,7 +264,7 @@ func (x *Index) update(ctx context.Context, db *sql.DB, progress func(done, tota
 	}
 	var changed []File
 	for _, f := range files {
-		if k, ok := old[f.Path]; !ok || k.size != f.Size || k.stamp != f.Stamp {
+		if k, ok := old[f.Path]; !ok || k.size != f.Size || k.stamp != f.Stamp || hashes[f.Path] != "" && hashes[f.Path] != k.hash {
 			changed = append(changed, f)
 		}
 		delete(old, f.Path)
