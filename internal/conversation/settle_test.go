@@ -100,3 +100,41 @@ func TestEngineIsToldWhatIsKnownAndWhatTheMessageIsAbout(t *testing.T) {
 		t.Fatalf("found what the user never saw: %+v", found)
 	}
 }
+
+// GoesOn says the same as the whole conversation, also where the last turn is damaged.
+func TestGoesOnIsThatOfTheConversation(t *testing.T) {
+	store := memoryStore()
+	h := connected(Needs{Engine: scripted(Event{Kind: Finished}), Store: store,
+		Titles:    func(string, string) (string, string) { return "asked", "asked" },
+		TitlesFor: func(engine, account, model string) (string, string) { return "", account + "'s " + model }})
+	defer h.Close()
+	id := rest(t, h.Take(context.Background(), Message{Text: "one", Engine: "a", Account: "work", Model: "a1"}))[0].Conversation
+	rest(t, h.Take(context.Background(), Message{Conversation: id, Text: "two", Model: "a2"}))
+	if f := last(t, h, id).Facts; f.Engine != "a" || f.Model != "work's a2" {
+		t.Errorf("named by another account: %+v", f)
+	}
+	same := func(model string) {
+		t.Helper()
+		c, err := h.Open(id)
+		must(t, err)
+		now, err := h.GoesOn(id)
+		must(t, err)
+		if now != c.GoesOn || now.Model != model {
+			t.Errorf("%+v, and the conversation says %+v", now, c.GoesOn)
+		}
+	}
+	same("a2")
+	must(t, h.SetVoices(id, Voice{Engine: "a", Model: "a3"}, nil))
+	same("a3")
+	rest(t, h.Take(context.Background(), Message{Conversation: id, Text: "three"}))
+	must(t, store.Save(Record{Kind: "turn", Key: id + "." + last(t, h, id).ID, Data: []byte("{")}))
+	same("a2")
+	copied, err := h.Copy(id, "")
+	must(t, err)
+	if now, err := h.GoesOn(copied.ID); err != nil || now != copied.GoesOn {
+		t.Errorf("a copy: %+v %v", now, err)
+	}
+	if _, err := h.GoesOn("none"); err == nil {
+		t.Error("a conversation that is not there goes on")
+	}
+}

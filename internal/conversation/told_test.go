@@ -324,3 +324,17 @@ func TestTimeOfAQuestionAndTitles(t *testing.T) {
 		h.Close()
 	}
 }
+
+// A model has one name on the screen: the title, however the engine spells it at the end.
+// Another model, and one without a title, is named as the engine does.
+func TestOneModelHasOneName(t *testing.T) {
+	for _, c := range [][3]string{{"Stand-in Middle", "Stand In Middle", "Stand-in Middle"}, {"Large 5.1", "Large 5.2", "Large 5.2"}, {"large-5", "Large 5", "Large 5"}} {
+		h := connected(Needs{Engine: scripted(Event{Kind: Finished, Facts: Facts{Engine: "A", Model: c[1]}}), Store: memoryStore(),
+			Titles: func(string, string) (string, string) { return "A", c[0] }})
+		all := rest(t, h.Take(context.Background(), Message{Text: "Go", Engine: "a", Model: "large-5"}))
+		if got := all[len(all)-1].Facts.Model; got != c[2] {
+			t.Errorf("%q and %q: %q", c[0], c[1], got)
+		}
+		h.Close()
+	}
+}

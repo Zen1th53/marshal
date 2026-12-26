@@ -302,3 +302,29 @@ func TestUnconfirmedAdditionIsNotSentAgainByItself(t *testing.T) {
 		t.Fatalf("waiting %q, sent %q", got, s.received())
 	}
 }
+
+// What waits when a reply fails is held. What the user writes after they were told of the
+// failure is not, also when the turn goes on.
+func TestWhatIsWrittenAfterAFailureGoesOut(t *testing.T) {
+	d := newDuo()
+	h := connected(d.Needs)
+	defer h.Close()
+	events := h.Take(context.Background(), Message{Text: "one", Engine: "a", Model: "a1", Second: &Voice{Engine: "b", Model: "b1"}})
+	_, lead := d.got(t, "lead a", 1)
+	_, second := d.got(t, "second b", 1)
+	id := until(t, events, VoiceStarted)[0].Conversation
+	_, err := h.Queue(Message{Conversation: id, Text: "before", Who: SeatLead})
+	must(t, err)
+	lead.says <- Event{Kind: Failed, Text: "Broken."}
+	until(t, events, VoiceEnded)
+	_, err = h.Queue(Message{Conversation: id, Text: "after", Who: SeatLead})
+	must(t, err)
+	second.reply("y")
+	rest(t, events)
+	text, lead := d.got(t, "lead a", 2)
+	contains(t, text, "after")
+	if got := texts(t, h, id); got != "before*" {
+		t.Errorf("waiting: %s", got)
+	}
+	lead.reply("x")
+}

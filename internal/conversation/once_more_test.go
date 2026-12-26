@@ -281,3 +281,35 @@ func TestAReplyThatMarshalEndedWasNotStoppedByTheUser(t *testing.T) {
 		h.Close()
 	}
 }
+
+// The first screen can name what was cut off, and whose reply it was, until it is decided.
+func TestCutOffsAreNamed(t *testing.T) {
+	d := newDuo()
+	h := connected(d.Needs)
+	events, id, lead, second := d.begun(t, h, "How?")
+	if cuts, err := h.CutOffs(); err != nil || len(cuts) != 0 {
+		t.Fatalf("while it runs: %+v %v", cuts, err)
+	}
+	lead.reply("1")
+	second.reply("2")
+	rest(t, events)
+	free(t, h, id)
+	for _, c := range []struct {
+		lead, second bool
+		who          Seat
+	}{{true, true, ""}, {true, false, SeatLead}, {false, true, SeatSecond}} {
+		must(t, h.changeLast(id, func(t *Turn) error {
+			t.State, t.CutOff, t.EndedByMarshal, t.SecondReply.CutOff = TurnFinished, c.lead, c.lead, c.second
+			return nil
+		}))
+		cuts, err := h.CutOffs()
+		if want := (CutOff{Conversation: id, Title: "How?", Who: c.who}); err != nil || len(cuts) != 1 || cuts[0] != want {
+			t.Fatalf("%+v: %+v %v", c, cuts, err)
+		}
+	}
+	must(t, h.Leave(id, last(t, h, id).ID))
+	if cuts, _ := h.CutOffs(); len(cuts) != 0 {
+		t.Fatalf("after it was left: %+v", cuts)
+	}
+	h.Close()
+}
