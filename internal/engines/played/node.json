@@ -1,0 +1,8 @@
+{
+  "address": "engines/played",
+  "does": "An engine for trials that plays a script instead of asking a model.",
+  "children": [
+    "script",
+    "tools"
+  ]
+}

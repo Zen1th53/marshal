@@ -1,0 +1,5 @@
+{
+  "address": "engines/process",
+  "does": "Starts one program and ends it with everything it started.",
+  "children": ["left"]
+}

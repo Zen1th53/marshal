@@ -1,0 +1,13 @@
+{
+  "address": "web",
+  "does": "The Web window. Only draws what it is given and passes clicks up.",
+  "children": [
+    "shell",
+    "sections",
+    "motion"
+  ],
+  "imports": [
+    "github.com/evanw/esbuild",
+    "github.com/dop251/goja"
+  ]
+}

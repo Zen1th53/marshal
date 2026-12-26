@@ -1,0 +1,164 @@
+package web
+
+import (
+	"errors"
+	"net/url"
+
+	"github.com/Zen1th53/marshal/internal/web/motion"
+	"github.com/Zen1th53/marshal/internal/web/sections"
+	"github.com/Zen1th53/marshal/internal/web/shell"
+)
+
+// What this branch needs from outside, and the words it speaks.
+type (
+	Needs      = sections.Needs
+	Message    = sections.Message
+	File       = sections.File
+	EventKind  = sections.EventKind
+	Event      = sections.Event
+	Activity   = sections.Activity
+	Question   = sections.Question
+	Choice     = sections.Choice
+	Facts      = sections.Facts
+	Summary    = sections.Summary
+	Found      = sections.Found
+	Turn       = sections.Turn
+	Part       = sections.Part
+	Engine     = sections.Engine
+	Model      = sections.Model
+	Effort     = sections.Effort
+	Mode       = sections.Mode
+	Project    = sections.Project
+	Button     = sections.Button
+	Waiting    = sections.Waiting
+	Command    = sections.Command
+	Queue      = sections.Queue
+	Queued     = sections.Queued
+	CutOff     = sections.CutOff
+	Copied     = sections.Copied
+	GoesOn     = sections.GoesOn
+	Talk       = sections.Talk
+	AddedWords = sections.AddedWords
+	SignIn     = sections.SignIn
+	Step       = sections.Step
+	Quiet      = sections.Quiet
+	ModeMoved  = sections.ModeMoved
+	Two        = sections.Two
+	Voice      = sections.Voice
+	Who        = sections.Who
+	Advising   = sections.Advising
+
+	Notice      = sections.Notice
+	NoticePlace = sections.NoticePlace
+)
+
+// Where the button of a Notice leads.
+const (
+	ToBranches = sections.ToBranches
+	ToTasks    = sections.ToTasks
+	ToMemory   = sections.ToMemory
+	ToSettings = sections.ToSettings
+)
+
+// To which of two models a message goes.
+const (
+	Both       = sections.Both
+	OnlyLead   = sections.OnlyLead
+	OnlySecond = sections.OnlySecond
+)
+
+// The kinds of events.
+const (
+	TextPiece    = sections.TextPiece
+	Thinking     = sections.Thinking
+	ActivityStep = sections.ActivityStep
+	Asked        = sections.Asked
+	Finished     = sections.Finished
+	Failed       = sections.Failed
+
+	Progress         = sections.Progress
+	FailedWithButton = sections.FailedWithButton
+	ContextFigure    = sections.ContextFigure
+	Answered         = sections.Answered
+	Note             = sections.Note
+	ModeChanged      = sections.ModeChanged
+	CommandsTold     = sections.CommandsTold
+	Added            = sections.Added
+	StepsTold        = sections.StepsTold
+	TriesAgain       = sections.TriesAgain
+	CommandQuiet     = sections.CommandQuiet
+)
+
+// The states of an Activity and of a kept Turn.
+const (
+	ActivityStarted = sections.ActivityStarted
+	ActivityDone    = sections.ActivityDone
+	ActivityFailed  = sections.ActivityFailed
+	StepWaiting     = sections.StepWaiting
+
+	TurnRunning  = sections.TurnRunning
+	TurnFinished = sections.TurnFinished
+	TurnStopped  = sections.TurnStopped
+	TurnFailed   = sections.TurnFailed
+)
+
+// Window is the Web window while it is served.
+type Window struct {
+	server *shell.Server
+	pages  *sections.Pages
+}
+
+// Serve starts the Web window on 127.0.0.1. Port 0 takes the one it had before,
+// when that is kept (Needs.Browsers), or a free one. It opens no browser: the
+// caller opens the address that Link returns.
+func (h *Head) Serve(port int, needs Needs) (*Window, error) {
+	if !needs.Complete() {
+		return nil, errors.New("the Web page is not connected to everything it needs")
+	}
+	pages := sections.New(needs)
+	server, err := shell.Start(port, shell.Site{
+		Files: append(pages.Files(), motion.Files()),
+		Frame: func(sign func(card, action string) string) any { return pages.Frame(sign, shell.SayMax) },
+		Card:  pages.Card,
+		Act: func(action, card, value, text string) shell.Reply {
+			why := ""
+			if action == "say" {
+				why = pages.Say(text)
+			} else {
+				why = pages.Decide(card, value, text)
+			}
+			if why != "" {
+				return shell.Reply{Status: "refused", Text: why}
+			}
+			return shell.Reply{Status: "done"}
+		},
+		Talk:   pages.Talk,
+		Attach: pages.Attach,
+		Take:   pages.TakeCopy,
+		Read: func(path string, query url.Values) (any, bool) {
+			value, found := pages.Read(path, query)
+			if f, is := value.(sections.CopyFile); is {
+				value = shell.Download(f)
+			}
+			return value, found
+		},
+		Do:   pages.Do,
+		Door: shell.Door(needs.Browsers),
+	})
+	if err != nil {
+		pages.Close()
+		return nil, err
+	}
+	pages.Begin(server.Wake)
+	return &Window{server: server, pages: pages}, nil
+}
+
+// Link is the address to open in a browser. It opens one tab, once, within five
+// minutes; ask for a new one for every tab.
+func (w *Window) Link() (string, error) { return w.server.Link() }
+
+// Close stops running replies, ends every open page and frees the port.
+func (w *Window) Close() {
+	w.server.Close()
+	w.pages.Close()
+}

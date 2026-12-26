@@ -1,0 +1,5 @@
+{
+  "address": "work/caches",
+  "does": "Gives a worker's tools caches in its own folder, where it may write.",
+  "children": []
+}

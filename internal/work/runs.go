@@ -1,0 +1,318 @@
+package work
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/work/alive"
+	"github.com/Zen1th53/marshal/internal/work/caches"
+	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/workers"
+)
+
+const runKind = "work-run"
+
+// kept is what the store has of a run.
+type kept struct {
+	Run
+	Top  string // the user's repository
+	Sub  string // the project's folder in it
+	Path string // the worker's folder
+	Lock string // the file that the Marshal it runs in holds
+
+	Choice     EngineChoice // as it was ordered; Run has the engine's name for the screen
+	Terms      Terms        // as it was ordered
+	Solve      []string     // files that had conflicts, which must have no marks when they are merged
+	ReviewLock string       // as Lock, for the review that runs
+
+	Refused bool // its merge was refused once
+
+	AskFindings, AskSolve bool // how it was sent back, for when it was stopped before it began
+
+	Language language.Language // of the user's order
+	Caches   bool              // its folder has caches that are to go
+	Key      string            // names its session for the engine
+	AfterRun string            // as it was ordered
+
+	Reviewed    ReviewOrder // the last review as it was ordered
+	ReviewAgain bool        // it was cut off by the end of Marshal
+	ReviewTries int         // how often it has gone on by itself
+
+	// The user's branch as it was brought into this work, and the commit where the two
+	// had parted; both empty when it never was.
+	Met, Since string
+}
+
+// everyRun reads the runs as they are kept, with Newer. A run whose Marshal was cut off
+// is ended here: what its worker made is put into its branch.
+func (h *Head) everyRun() ([]kept, error) {
+	records, err := h.needs.Store.List(runKind)
+	if err != nil {
+		return nil, errors.New("The list of runs could not be read.")
+	}
+	var all []kept
+	for _, r := range records {
+		var k kept
+		if json.Unmarshal(r.Data, &k) != nil {
+			continue // one damaged record must not hide the others
+		}
+		if h.lost(k) {
+			k = h.settleLost(k)
+		}
+		if k.Reviewing && h.lostReview(k) {
+			k = h.settleReview(k)
+		}
+		all = append(all, k)
+	}
+	later := newer(all)
+	for i := range all {
+		all[i].Newer = later[all[i].ID]
+	}
+	return all, nil
+}
+
+// Runs returns every run, the newest first.
+func (h *Head) Runs() ([]Run, error) {
+	all, err := h.everyRun()
+	if err != nil {
+		return nil, err
+	}
+	for i := range all {
+		if l := all[i].Limit; l != nil && !l.Until.IsZero() && l.Until.Before(time.Now()) {
+			all[i].Why = limitOver // its own sentence names an hour that is past
+		}
+	}
+	h.ownInWay(all)
+	runs := []Run{}
+	for _, k := range all {
+		h.live(&k.Run)
+		k.Ordered = k.Choice
+		if k.Newer == "" && (k.State == RunFinished || k.State == RunStopped || k.State == RunFailed) {
+			k.Why = strings.TrimSpace(k.Why + " " + droppedWords(k.Dropped, k.Into))
+			if k.State != RunFailed { // that has a reason of its own, mostly the same one
+				k.Why = strings.TrimSpace(k.Why + " " + triedWords(all, k.ID))
+			}
+		}
+		if k.State == RunStopped && k.Commit != "" && k.Files == 0 {
+			k.Empty = true // one of an earlier version does not say so
+		}
+		k.Wants = wanted(all, k)
+		k.Reopens = k.State != Running && k.State != RunAccepted && k.reopens()
+		runs = append(runs, k.Run)
+	}
+	sort.SliceStable(runs, func(a, b int) bool { return runs[a].Started.After(runs[b].Started) })
+	return runs, nil
+}
+
+const limitOver = "A usage limit was reached while this worker was at it. It should be free again by now."
+
+// triedWords says why the last worker that was to go on with a run did not come to its
+// end, or that the user has declined its work. It is empty when there was none, or when the
+// user has stopped it.
+func triedWords(all []kept, run string) string {
+	var last kept
+	for _, k := range all {
+		if k.From == run && k.Started.After(last.Started) {
+			last = k
+		}
+	}
+	switch {
+	case last.State == RunDeclined && last.Branch != "":
+		return "The version after it was declined, so this one counts again."
+	case last.Why == "" || last.Why == stoppedBefore || last.Why == saidNo:
+	case last.State == RunFailed:
+		return "The last try to go on with it failed: " + last.Why
+	case last.State == RunStopped:
+		return "The last try to go on with it was cut off: " + last.Why
+	}
+	return ""
+}
+
+// Watch streams a run from its start on, also while others watch it. When ctx
+// ends only the watching ends. ok is false for a run of an earlier start of
+// Marshal; its Report tells what the worker wrote.
+func (h *Head) Watch(ctx context.Context, run string) (events <-chan Event, ok bool) {
+	j := h.job(run)
+	if j == nil {
+		return nil, false
+	}
+	return j.watch(ctx, false), true
+}
+
+// live fills in what is known of a run only while it runs here.
+func (h *Head) live(r *Run) {
+	j := h.job(r.ID)
+	if j == nil || r.State != Running {
+		return
+	}
+	r.Mode = cmp.Or(h.modeOf(j), r.Mode)
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	r.Waits, r.Silent, r.Talk, r.Paused = j.waits, j.silent, j.talk, j.paused
+	r.Asks = j.terms.ask && !j.agreed
+	if j.paused {
+		r.Waits = pausedWords
+	}
+	if len(j.asked) > 0 {
+		q := j.asked[0]
+		r.Question = &q
+	}
+}
+
+// lostReview reports whether a run is saved as being reviewed and nobody does it.
+func (h *Head) lostReview(k kept) bool {
+	h.mu.Lock()
+	mine := k.ReviewLock == h.lock
+	h.mu.Unlock()
+	if !mine {
+		return !alive.Held(k.ReviewLock)
+	}
+	for _, j := range h.running() {
+		if j.what == "review" && j.run == k.ID {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *Head) settleReview(k kept) kept {
+	settled := false
+	err := h.change(k.ID, func(now *kept) {
+		if now.Reviewing && now.ReviewLock == k.ReviewLock && h.lostReview(*now) {
+			now.Reviewing, now.ReviewWhy = false, "Marshal was closed while the review was running."
+			now.ReviewAgain = now.ReviewTries == 0
+			settled = true
+		}
+		k = *now
+	})
+	if settled && err == nil {
+		h.happened(about{what: "review", run: k.ID, title: k.Task.Title, chat: true}, closedWords)
+	}
+	return k
+}
+
+func (h *Head) load(id string) (kept, error) {
+	var k kept
+	r, found, err := h.needs.Store.Load(runKind, id)
+	if err != nil || (found && json.Unmarshal(r.Data, &k) != nil) {
+		return k, errors.New("This run could not be read.")
+	}
+	if !found {
+		return k, errors.New("This run is not there any more.")
+	}
+	return k, nil
+}
+
+func (h *Head) save(k kept) error {
+	data, err := json.Marshal(k)
+	if err == nil {
+		err = h.put(Record{Kind: runKind, Key: k.ID, Time: k.Started, Data: data})
+	}
+	if err != nil {
+		return errors.New("The run could not be saved.")
+	}
+	return nil
+}
+
+// change reads a run, changes it and saves it, as one step.
+func (h *Head) change(id string, how func(*kept)) error {
+	h.records.Lock()
+	defer h.records.Unlock()
+	k, err := h.load(id)
+	if err != nil {
+		return err
+	}
+	how(&k)
+	return h.save(k)
+}
+
+// ended loads a run that a reviewer or the user can look at.
+func (h *Head) ended(id string) (kept, error) {
+	k, err := h.load(id)
+	if err == nil && h.lost(k) {
+		k = h.settleLost(k)
+	}
+	if err == nil && k.State == Running {
+		err = errors.New("This worker is still running.")
+	}
+	if err == nil && k.Branch == "" {
+		err = errors.New("This worker never started, so there is no work to look at.")
+	}
+	return k, err
+}
+
+// lost reports whether a run is saved as running and no Marshal runs it.
+func (h *Head) lost(k kept) bool {
+	if k.State != Running {
+		return false
+	}
+	h.mu.Lock()
+	mine := k.Lock == h.lock
+	h.mu.Unlock()
+	if mine {
+		return h.job(k.ID) == nil
+	}
+	return !alive.Held(k.Lock)
+}
+
+// hold takes the lock that tells other Marshals that the runs of this one live.
+func (h *Head) hold() (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.lock == "" {
+		path := filepath.Join(h.needs.WorkersFolder, "alive", newID())
+		release, err := alive.Hold(path)
+		if err != nil {
+			return "", errors.New("A worker cannot start, because Marshal cannot write to " + h.needs.WorkersFolder + ".")
+		}
+		h.lock, h.release = path, release
+	}
+	return h.lock, nil
+}
+
+// settleLost ends a run whose Marshal is gone, and tells of its end, which nobody else
+// could.
+func (h *Head) settleLost(k kept) kept {
+	k, settled := h.settle(k)
+	if settled {
+		a := about{what: "build", run: k.ID, title: k.Task.Title, chat: true}
+		h.note(k.ID, a, closedWords)
+		h.tell(a, closedWords)
+	}
+	return k
+}
+
+func (h *Head) settle(k kept) (_ kept, settled bool) {
+	h.records.Lock()
+	defer h.records.Unlock()
+	now, err := h.load(k.ID)
+	if err != nil {
+		return k, false
+	}
+	if !h.lost(now) {
+		return now, false // it ended in between
+	}
+	k = now
+	k.State, k.Ended, k.Closed = RunStopped, time.Now(), true
+	k.Why = "Marshal was closed while this worker was running."
+	if k.Path != "" {
+		if k.Caches {
+			caches.Drop(k.folder().In(k.Sub))
+		}
+		if err := h.workers.Settle(context.Background(), k.folder(), k.Task.Title); err != nil {
+			k.Why += " " + err.Error()
+		}
+		_ = h.unsign(context.Background(), k) // when it fails, Accept tries it again and says so
+		h.measure(context.Background(), &k)
+		k.Dropped = h.missing(context.Background(), k)
+	}
+	return k, h.save(k) == nil // else the next look tries it again
+}
+
+func (k kept) folder() workers.Folder { return workers.Folder{Path: k.Path, Branch: k.Branch} }

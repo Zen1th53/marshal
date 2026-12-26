@@ -1,0 +1,33 @@
+package marshal
+
+import (
+	"io"
+
+	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/terminal"
+)
+
+// copiesOfTerminal is what the saved copies need in the terminal window, answered by the
+// project branch.
+func (r *root) copiesOfTerminal() terminal.Copies {
+	return terminal.Copies{
+		List: func() ([]terminal.SavedCopy, int, error) {
+			all, unreadable, err := r.opened.Copies()
+			return convert(all, func(c project.Copy) terminal.SavedCopy {
+				return terminal.SavedCopy{ID: c.ID, Made: c.Made, Name: c.Name, Same: c.Same, Safety: c.Safety, Size: c.Size}
+			}), unreadable, err
+		},
+		Save: func() error {
+			_, err := r.opened.SaveCopy(inACopy...)
+			return err
+		},
+		Check:   r.opened.CheckCopy,
+		Restore: r.restoreCopy,
+		Remove:  r.opened.RemoveCopy,
+		Open:    r.openCopy,
+		Take: func(from io.Reader) error {
+			_, err := r.opened.TakeCopy(from)
+			return err
+		},
+	}
+}

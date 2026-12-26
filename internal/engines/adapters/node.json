@@ -1,0 +1,5 @@
+{
+  "address": "engines/adapters",
+  "does": "Install and upgrade the ACP adapters by Marshal itself.",
+  "children": ["npm", "version"]
+}

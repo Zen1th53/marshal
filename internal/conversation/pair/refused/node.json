@@ -1,0 +1,5 @@
+{
+  "address": "conversation/pair/refused",
+  "does": "Which steps did not go wrong but were refused, by Marshal or by a mode that only reads.",
+  "children": []
+}

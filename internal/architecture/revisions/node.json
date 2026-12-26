@@ -1,0 +1,5 @@
+{
+  "address": "architecture/revisions",
+  "does": "Keeps every revision of the map, its digest and which ones were accepted.",
+  "children": []
+}

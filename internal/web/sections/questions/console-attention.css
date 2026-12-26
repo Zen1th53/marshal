@@ -1,0 +1,281 @@
+.ca-slot {
+  --ca-bg: var(--bg);
+  --ca-panel: var(--panel);
+  --ca-raised: var(--panel-2);
+  --ca-line: var(--line);
+  --ca-text: var(--text);
+  --ca-muted: var(--muted);
+  --ca-accent: var(--accent);
+
+  --ca-add: var(--ok);
+
+  --ca-mono: var(--mono);
+  font: 15px/1.5 var(--sans);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ca-slot { position: relative; }
+.ca-slot:has(.ca-card) { margin-top: 26px; }
+.console-attention-host > .command-confirm { display: none; }
+/* In the More menu: the shared switch, its words in the middle. */
+#console-shell .ca-notify.cv-switch { min-height: 44px; align-items: center; gap: 12px; }
+#console-shell .ca-notify.cv-switch > i { margin-top: 0; }
+#console-shell .ca-notify[aria-disabled="true"] { cursor: default; color: var(--muted); }
+.ca-face :empty:is(div, p) { display: none; }
+.ca-face, .ca-face * { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.ca-face {
+  background: var(--ca-panel);
+  color: var(--ca-text);
+  border: 1px solid var(--ca-line);
+  border-top: 2px solid var(--ca-accent);
+  border-radius: var(--radius-lg);
+  padding: 14px 18px 16px;
+  box-shadow: var(--shadow);
+}
+.ca-head { display: flex; align-items: baseline; gap: 12px; }
+.ca-head h2 { margin: 0; color: inherit; font-family: inherit; font-size: 19px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
+.ca-wait { margin-left: auto; flex: none; white-space: nowrap; font: 12px var(--ca-mono); color: var(--ca-muted); font-variant-numeric: tabular-nums; }
+/* The way to the others takes no height, so that it moves nothing. */
+.ca-face .ca-pager { flex: none; display: flex; align-items: center; margin: -8px -8px -8px 0; }
+.ca-face .ca-pager button { min-width: 32px; min-height: 32px; padding: 4px 8px; border-color: transparent; font-size: 12px; color: var(--ca-muted); white-space: nowrap; }
+.ca-face .ca-pager .ca-count { color: var(--ca-accent); }
+/* What the pressed button already says is for a screen reader only: the card keeps its height. */
+.ca-face .ca-status.ca-same { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ca-face p { margin: 4px 0 0; color: var(--ca-muted); white-space: pre-wrap; }
+.ca-face .ca-status { margin-top: 12px; color: var(--ca-text); }
+.ca-face .ca-facts pre {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  color: var(--ca-text);
+  background: color-mix(in oklab, var(--ca-text) 6%, transparent);
+  font: 13px/1.5 var(--ca-mono);
+  white-space: pre-wrap;
+}
+.ca-facts { overflow: auto; max-height: min(27vh, 300px); }
+/* In a short window they leave the room that the card's title, its answers and the message box need. */
+.ca-facts:has(.ck-change,.ck-plan) { max-height: clamp(110px, 100dvh - var(--ca-rest, 376px), min(44vh, 380px)); }
+/* Beside a conversation they leave it its room as well: the last lines of it, the line of
+   what else waits, and the card's own title and answers, whatever the message box takes. */
+#console-shell:not([data-start]) .console-scroll:has(.ct-list > li):has(.ca-card) { container-type: size; }
+.console-column:has(.ct-list > li) .ca-facts:has(.ck-change,.ck-plan) { max-height: clamp(110px, 100cqh - 345px, min(30vh, 340px)); }
+.ca-face .ca-facts.ca-open, .console-column .ca-face .ca-facts.ca-open:has(.ck-change,.ck-plan) { max-height: none; }
+.ca-facts b { font-weight: 500; color: var(--ca-text); }
+.ca-face .ca-line { display: block; width: 100%; padding: 5px 0; min-height: 32px; border-width: 0; border-radius: 0; box-shadow: 0 1px var(--ca-line); border-color: transparent; font: inherit; text-align: left; color: var(--ca-muted); }
+.ca-face .ca-line:hover { color: var(--ca-text); background: transparent; box-shadow: 0 1px var(--ca-accent); }
+.ca-more { margin-top: 6px; border-top: 1px solid var(--ca-line); }
+.ca-face .ca-more button { width: 100%; min-height: 36px; border-color: transparent; color: var(--ca-muted); font-size: 13px; }
+.ca-actions, .ca-answers, .ca-picks, .ca-send { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ca-actions, .ca-note { margin-top: 12px; }
+.ca-note { display: grid; gap: 8px; }
+.ca-send { justify-content: flex-end; }
+.ca-face :is(button, textarea) {
+  color: var(--ca-text);
+  background: var(--ca-bg);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-md);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 12px;
+  font: inherit;
+  caret-color: var(--ca-accent);
+}
+.ca-face textarea { width: 100%; resize: vertical; }
+.ca-face button {
+  position: relative;
+  background: transparent;
+  min-height: 40px;
+  font: 500 13px/1.35 var(--ca-mono);
+  padding: 4px 14px;
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ca-face .ca-primary { color: var(--ca-bg); background: var(--ca-text); border-color: var(--ca-text); }
+.ca-face button:not(.ca-primary):hover { background: var(--hover); }
+.ca-face button:hover { border-color: var(--ca-accent); }
+.ca-face [aria-disabled="true"] { cursor: default; }
+.ca-face .ca-answers [aria-disabled="true"]:not([data-state]) { opacity: .45; }
+.ca-face [aria-pressed="true"], .ca-face .ca-answers [aria-expanded="true"]:not(.ca-primary) { background: var(--ca-raised); border-color: var(--control-edge); }
+/* Sending: a line runs along the pressed button. Done: a line that stays. */
+.ca-face [data-state]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--ca-accent);
+  transform-origin: 0 50%;
+}
+.ca-face [data-state="done"]::after { background: var(--ca-add); }
+/* A question: its answers stand under each other, each with its key. */
+.ca-face[data-list] .ca-actions, .ca-face[data-list] .ca-answers { display: grid; width: 100%; gap: 6px; }
+.ca-face[data-list] .ca-answers button { display: flex; align-items: center; gap: 12px; padding: 8px 12px; text-align: left; font: 15px/1.4 var(--sans); }
+/* Under a change or a plan, which needs the height, they stand side by side. */
+.ca-face[data-list]:has(.ck-change,.ck-plan) .ca-answers { display: flex; }
+.ca-face[data-list]:has(.ck-change,.ck-plan) .ca-answers button { flex: 1 1 auto; }
+.ca-face[data-list] .ca-answers button:hover { border-color: var(--ca-accent); }
+.ca-face [data-key]::before { content: attr(data-key); flex: none; font: 12px var(--ca-mono); color: var(--ca-muted); }
+.ca-face:not([data-list]) [data-key]::before { margin-right: 8px; }
+.ca-face:focus-visible, .ca-face :focus-visible { outline: 2px solid var(--ca-accent); outline-offset: 2px; }
+.ca-face .ca-facts:focus-visible { outline-offset: -2px; }
+
+/* A diff, on a card, in Runs and in Tasks: which one, its files, its lines. */
+.cd { display: grid; gap: 8px; min-width: 0; font: 13px/1.5 var(--mono); }
+.cd > :empty { display: none; }
+.cd .cd-note { margin: 0; color: var(--muted); font: 12px/1.6 var(--mono); }
+.cd-files { display: flex; flex-wrap: wrap; gap: 4px; }
+.cd-files { max-height: 16vh; overflow: auto; }
+.cd :is(.cd-files,.cd-more) button {
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font: 12.5px/1.4 var(--mono);
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.cd .cd-more button { border-color: var(--control-edge); color: var(--text); }
+.cd .cd-more button { width: 100%; text-align: center; }
+.cd .cd-files button:hover { color: var(--text); background: var(--hover); }
+.cd .cd-files [aria-pressed="true"] { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+.cd-plus, .cd-minus { margin-left: 8px; }
+.cd-plus { color: var(--ok); }
+.cd-minus { color: var(--bad); }
+.cd .cd-code {
+  margin: 0;
+  padding: 8px 0;
+  max-height: min(46vh, 420px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--text);
+  font: 12.5px/1.6 var(--mono);
+  white-space: pre;
+  tab-size: 2;
+}
+.cd-code span { display: block; width: max-content; min-width: 100%; max-width: none; padding-right: 12px; }
+.cd-code span::before { content: attr(data-s); display: inline-block; width: 28px; text-align: center; color: var(--muted); }
+.cd-code .cd-add { background: var(--add-bg); }
+.cd-code .cd-add::before { color: var(--ok); }
+.cd-code .cd-del { background: var(--del-bg); }
+.cd-code .cd-del::before { color: var(--bad); }
+.cd-code .cd-meta { color: var(--muted); }
+.cd-code .cd-meta::before { width: 12px; }
+.cd-code .cd-meta:not(:first-child) { margin-top: 6px; }
+.cd[aria-busy="true"] .cd-code { opacity: .55; }
+.cd :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* What an engine asks for (console-ask.js): the command, or the files with their
+   lines. In the card the facts scroll, so the lines do not scroll once more. */
+.ck-command { margin: 8px 0 0; padding: 8px 12px; max-height: min(27vh, 300px); overflow: auto; border-radius: var(--radius-md); color: var(--text); background: var(--panel-2); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ck-whole { margin-top: 4px; padding: 4px 0; min-height: 28px; border: 0; background: none; color: var(--muted); font: 12.5px/1.4 var(--sans); text-align: left; cursor: pointer; }
+.ck-whole:hover { color: var(--text); }
+.ck-change { margin-top: 10px; }
+.ck-plan { margin-top: 8px; color: var(--text); overflow-wrap: anywhere; }
+.ck-file { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+.ca-face .ca-facts .ck-command { max-height: none; }
+.ca-face .ca-facts .ck-whole { min-height: 32px; padding: 4px 0; border: 0; background: none; }
+.ca-face .ca-facts .cd-code { margin: 0; padding: 8px 0; max-height: none; background: var(--panel); font: 12.5px/1.6 var(--mono); white-space: pre; }
+/* On a laptop's short window the card's title and answers both stay in sight. */
+@media (max-height: 800px) { .cd .cd-code { max-height: 36vh; } }
+@media (pointer: coarse), (max-width: 640px) {
+  .ca-face textarea { font-size: 16px; }
+  .ca-face :is(.ca-answers,.ca-send,.ca-picks) button { min-height: 44px; }
+  .ca-face .ca-pager button, .cd :is(.cd-files,.cd-more) button { min-height: 44px; }
+  .cd .cd-code { max-height: 30vh; }
+}
+@media (max-width: 640px) {
+  .ca-face { --ca-rest: 440px; padding: 12px 14px 14px; }
+  .ca-head { flex-wrap: wrap; gap: 4px 12px; }
+  .ca-face .ca-pager { margin-right: -8px; }
+}
+
+/* Where the column is longer than the window, it opens at its end: the whole
+   card stays in sight above the message box, also while its reason grows.
+   The conversation starts from the room it needs at least and takes what is left.
+   What is answered in the box of waiting things stands so too. */
+#console-shell:not([data-start]) .console-scroll:has(#console-attention .ca-card, #console-waits .cw-here) { --ca-read: min(6rem, 24dvh); flex-direction: column-reverse; }
+#console-shell:not([data-start]) .console-scroll:has(#console-attention .ca-card, #console-waits .cw-here) .console-column { flex: 1 0 auto; }
+/* It has the message box's own edges and stands close on it. The box brings 18px of its own. */
+#console-shell #console-attention:has(.ca-card) { margin-bottom: -8px; }
+#console-shell:not([data-start]) .console-scroll:has(#console-attention .ca-card, #console-waits .cw-here) .ct-viewport:has(.ct-list > li) {
+  flex: 1 0 var(--ca-read);
+  min-height: 0;
+  max-height: max-content;
+}
+/* A short conversation leaves room below it. The card stands on the message box
+   there too, so that its answers keep their place when it grows. */
+#console-shell .console-scroll:has(#console-attention .ca-card) #console-attention { margin-top: auto; }
+/* A phone gives the card its room from the conversation, so that the heading
+   stays whole. */
+@media (max-width: 640px) {
+  #console-shell:not([data-start]) .console-scroll:has(#console-attention .ca-card, #console-waits .cw-here) { --ca-read: min(5.5rem, 24dvh); }
+}
+
+/* A new card rises into place. A gone one is a picture over the slot, so the
+   next card is there and answers at once. */
+.ca-ghost { position: absolute; z-index: 1; bottom: 0; left: 0; right: 0; pointer-events: none; }
+@keyframes ca-rise { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+@keyframes ca-run { from { transform: scaleX(0); } 60%, to { transform: scaleX(1); } to { opacity: 0; } }
+@keyframes ca-settle { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ca-appear { from { opacity: 0; } }
+@keyframes ca-leave { to { opacity: 0; transform: translateY(-6px) scale(.985); } }
+@keyframes ca-vanish { to { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ca-place[data-enter] { animation: ca-rise var(--motion-slow) var(--motion-arrive); transform-origin: 50% 100%; }
+  .ca-ghost { animation: ca-leave 110ms var(--motion-soft) forwards; }
+  .ca-face button { transition: transform var(--motion-fast) var(--motion-soft); }
+  .ca-face button:active { transform: scale(.97); }
+  .ca-face[data-list] .ca-answers button:active, .ca-face .ca-line:active { transform: scale(.995); }
+  .ca-face [data-state="sending"]::after { animation: ca-run 1.1s var(--motion-soft) infinite; }
+  .ca-note > * { animation: ca-settle var(--motion-panel) var(--motion-arrive); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ca-place[data-enter] { animation: ca-appear var(--motion-fast) var(--motion-ease); }
+  .ca-ghost { animation: ca-vanish 150ms var(--motion-ease) forwards; }
+}
+
+/* What waits in other places. */
+.cw-box { margin:18px 0 0; padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius, 10px); }
+.cw-box [hidden] { display:none; }
+/* Folded it is only its line, and leaves the room to the conversation. */
+.cw-box:has(> ul[hidden]) { margin-top:8px; padding:0; border:0; }
+#console-waits:has(ul[hidden]) + #console-attention .ca-slot:has(.ca-card) { margin-top:8px; }
+.cw-box .cw-fold { min-height:36px; }
+@media (pointer:coarse), (max-width:719px) { .cw-box .cw-fold { min-height:44px; } }
+.cw-box h2 { margin:0; font-size:14px; font-weight:600; }
+.cw-box ul { margin:6px 0 0; padding:0; list-style:none; }
+.cw-box li { display:flex; align-items:center; gap:12px; padding:8px 0; border-top:1px solid var(--line); }
+.cw-box li:first-child { border-top:0; }
+.cw-box li > div { flex:1; min-width:0; display:grid; }
+.cw-box li b { font-weight:500; overflow-wrap:anywhere; }
+/* A question of several lines keeps them. */
+.cw-box li span { color:var(--muted); font-size:14px; overflow-wrap:anywhere; white-space:pre-line; }
+/* One that is answered here is never higher than the list: its words scroll, and its
+   answers stay in sight below them. Of the next one a little can be seen. */
+.cw-box li.cw-here { flex-flow:column nowrap; align-items:stretch; gap:8px; box-sizing:border-box; max-height:var(--cw-room); }
+.cw-box li.cw-here:not(:only-child) { max-height:calc(var(--cw-room) - 22px); }
+.cw-box li.cw-here > .cw-words { flex:0 1 auto; align-content:start; min-height:0; overflow-y:auto; scrollbar-width:thin; }
+.cw-box li.cw-here > .cw-acts { flex:none; display:flex; flex-wrap:wrap; gap:8px; }
+.cw-box .cw-asked { margin-top:4px; }
+/* The words scroll, so what is asked for does not scroll once more in them. */
+.cw-box .cw-asked :is(.cd-code, .ck-command) { max-height:none; overscroll-behavior:auto; }
+.cw-box li button { flex:none; max-width:min(100%,32ch); white-space:normal; }
+.cw-box .cw-body { margin:4px 0 0; font-size:14px; line-height:1.5; white-space:pre-line; overflow-wrap:anywhere; }
+@media (max-width:719px) { .cw-box li { flex-wrap:wrap; } .cw-box li > div { flex-basis:100%; } }
+/* What waits takes a bounded part of the height and scrolls inside itself. Beside a
+   conversation it takes less, and least where a card or a notice of Marshal stands there
+   too. One that is answered here always has the room for some of its words and its answers. */
+#console-waits { flex:none; min-width:0; }
+.cw-box { --cw-room:34dvh; }
+.console-column:has(.ct-list > li) .cw-box { --cw-room:19dvh; }
+.console-column:has(.ct-list > li):has(.ca-card, .return-note:not([hidden])) .cw-box { --cw-room:12dvh; }
+@media (max-width:719px) { .console-column:has(.ct-list > li) .cw-box { --cw-room:14dvh; } }
+.cw-box ul:has(.cw-here) { --cw-room:clamp(150px,34dvh,320px); }
+.cw-box ul { max-height:var(--cw-room); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }

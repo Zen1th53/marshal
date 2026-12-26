@@ -1,0 +1,5 @@
+{
+  "address": "terminal/actions",
+  "does": "The Actions menu, and the next steps to click under a reply.",
+  "children": ["auto", "security"]
+}

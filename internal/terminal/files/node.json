@@ -1,0 +1,5 @@
+{
+  "address": "terminal/files",
+  "does": "Lists folders, and reads and writes a file that the user has chosen.",
+  "children": []
+}

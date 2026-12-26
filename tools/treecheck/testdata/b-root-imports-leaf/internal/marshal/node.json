@@ -1,0 +1,8 @@
+{
+  "address": "",
+  "does": "Does one thing.",
+  "children": [
+    "oak",
+    "elm"
+  ]
+}

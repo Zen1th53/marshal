@@ -1,0 +1,5 @@
+{
+  "address": "work/prepare",
+  "does": "Makes a folder ready for workers: a Git repository and a first commit.",
+  "children": []
+}

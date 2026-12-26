@@ -1,0 +1,158 @@
+//go:build unix
+
+package adapters
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+// The programs are empty files that are never started: run plays them.
+func TestPrepare(t *testing.T) {
+	programs := t.TempDir()
+	for _, name := range []string{"node", "npm", "codex"} {
+		if err := os.WriteFile(filepath.Join(programs, name), nil, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, _ := lookup("codex")
+	node, offline := "18.1.0", true
+	put := func(folder, version string) {
+		home := filepath.Join(folder, "node_modules", filepath.FromSlash(a.Package))
+		_ = os.MkdirAll(home, 0o700)
+		_ = os.WriteFile(filepath.Join(home, "package.json"), fmt.Appendf(nil, `{"name":%q,"version":%q,"bin":"main.js"}`, a.Package, version), 0o600)
+		_ = os.WriteFile(filepath.Join(home, "main.js"), nil, 0o600)
+	}
+	k := &Keeper{Folder: filepath.Join(t.TempDir(), "adapters"), Env: []string{"PATH=" + programs}}
+	k.Run = func(_ context.Context, program string, _ []string, folder string, _ []string, line func(string)) error {
+		switch {
+		case filepath.Base(program) == "node":
+			line("node " + node + " " + program)
+		case offline:
+			line("npm error code ENOTFOUND")
+			return errors.New("exit 1")
+		default:
+			put(folder, a.Version)
+		}
+		return nil
+	}
+	refused := func(engine, words string, button bool) {
+		t.Helper()
+		_, err := k.Prepare(context.Background(), engine, "", func(string) {})
+		var p *Problem
+		if !errors.As(err, &p) || !strings.Contains(p.Text, words) || button != (p.Page != "") {
+			t.Errorf("%v, want %q", err, words)
+		}
+	}
+	var said []string
+	ready := func(want string) *Launch {
+		t.Helper()
+		said = nil
+		l, err := k.Prepare(context.Background(), "codex", "", func(line string) { said = append(said, line) })
+		if err != nil || l.Version != want {
+			t.Fatalf("%+v, %v", l, err)
+		}
+		return l
+	}
+	refused("claude", "not installed", true)
+	refused("codex", "Node.js 22", true)
+	node = "22.5.0"
+	refused("codex", "there is no network", false)
+	put(k.home(a, "1.0.0"), "1.0.0")
+	old := ready("1.0.0") // the upgrade fails, so the old one goes on
+	const upgrading = "Upgrading what Codex needs. This can take some minutes."
+	if !slices.Equal(said, []string{upgrading, "The newer adapter for Codex could not be downloaded: there is no network. Marshal uses 1.0.0."}) {
+		t.Errorf("said %q", said)
+	}
+	offline = false
+	ready(a.Version).Release()
+	if !slices.Equal(said, []string{upgrading, "Starting Codex…"}) {
+		t.Errorf("said %q", said)
+	}
+	if ready(a.Version).Release(); len(said) != 0 {
+		t.Errorf("said %q about an adapter that is there", said)
+	}
+	if node = "18.1.0"; k.node == "" { // it was good, so it is not asked at every opening
+		t.Error("the Node.js that was found is not kept")
+	}
+	ready(a.Version).Release()
+	k.Worked("codex", a.Version)
+	if len(k.installed(a)) != 2 {
+		t.Error("a version in use was deleted")
+	}
+	old.Release()
+	k.Worked("codex", a.Version)
+	if have := k.installed(a); len(have) != 1 || have[0] != a.Version {
+		t.Errorf("installed: %v", have)
+	}
+}
+
+// Antigravity speaks ACP itself: no Node.js, no npm, no folder needed.
+func TestBuiltIn(t *testing.T) {
+	programs := t.TempDir()
+	k := &Keeper{Env: []string{"PATH=" + programs}}
+	list := k.List()
+	if len(list) != 3 || list[2].Engine != "antigravity" || list[2].Title != "Antigravity" || list[2].Found || list[2].Version != "" {
+		t.Fatalf("without agy: %+v", list)
+	}
+	if _, err := k.Prepare(context.Background(), "antigravity", "", func(string) {}); err == nil {
+		t.Fatal("prepared without agy")
+	} else {
+		var p *Problem
+		if !errors.As(err, &p) || p.Label != "Get Antigravity" || p.Page != "https://antigravity.google/download" {
+			t.Errorf("got %+v", err)
+		}
+	}
+	agy := filepath.Join(programs, "agy")
+	if err := os.WriteFile(agy, nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	list = k.List()
+	if !list[2].Found || list[2].Version != builtIn {
+		t.Fatalf("with agy: %+v", list[2])
+	}
+	var said []string
+	l, err := k.Prepare(context.Background(), "antigravity", "", func(line string) { said = append(said, line) })
+	if err != nil || l.Version != builtIn || l.Program != agy || !slices.Equal(l.Args, []string{"acp"}) || len(said) != 0 {
+		t.Fatalf("launch: %+v, err=%v, said=%q", l, err, said)
+	}
+	l.Release()
+	k.Worked("antigravity", l.Version)
+	if _, err := k.Prepare(context.Background(), "antigravity", builtIn, func(string) {}); err == nil {
+		t.Error("retried built-in ACP when it was excluded")
+	}
+}
+
+// Whoever waits while somebody else installs is told that it goes on.
+func TestWaitingTells(t *testing.T) {
+	programs, folder := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(programs, "npm"), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		k := &Keeper{Folder: folder, Env: []string{"PATH=" + programs}}
+		k.Run = func(context.Context, string, []string, string, []string, func(string)) error {
+			return errors.New("exit 1")
+		}
+		a, _ := lookup("claude")
+		unlock, err := lock(t.Context(), filepath.Join(folder, ".lock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(12*time.Second, unlock)
+		var said []string
+		_ = k.install(t.Context(), a, folder, func(line string) { said = append(said, line) })
+		if !slices.Equal(said, []string{"Installing what Claude Code needs. This can take some minutes.",
+			"Installing what Claude Code needs, 5 seconds so far.", "Installing what Claude Code needs, 10 seconds so far."}) {
+			t.Errorf("said %q", said)
+		}
+	})
+}

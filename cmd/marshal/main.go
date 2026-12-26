@@ -1,15 +1,12 @@
+// Command marshal starts the root of the tree.
 package main
 
 import (
-	"context"
 	"os"
-	"os/signal"
 
-	"github.com/Zen1th53/marshal/internal/cli"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	os.Exit(cli.Run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(marshal.Run(os.Args[1:], os.Stdout, os.Stderr))
 }

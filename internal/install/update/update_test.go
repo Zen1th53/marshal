@@ -1,0 +1,210 @@
+package update
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+const oldProgram, newProgram = "the old program", "the new program"
+
+// release plays GitHub with one release, v2.0.0, and returns an updater for a
+// program in a folder of its own.
+func release(t *testing.T, checksum string) (*Updater, string) {
+	t.Helper()
+	var packed bytes.Buffer
+	zipped := gzip.NewWriter(&packed)
+	files := tar.NewWriter(zipped)
+	for _, f := range [][2]string{{"README.md", "read me"}, {"marshal", newProgram}} {
+		if err := files.WriteHeader(&tar.Header{Name: f[0], Mode: 0o755, Size: int64(len(f[1])), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		files.Write([]byte(f[1]))
+	}
+	files.Close()
+	zipped.Close()
+	if checksum == "" {
+		checksum = fmt.Sprintf("%x", sha256.Sum256(packed.Bytes()))
+	}
+	name := fmt.Sprintf("marshal_2.0.0_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"tag_name":"v2.0.0","html_url":"https://example.org/v2.0.0"}`)
+	})
+	mux.HandleFunc("/pages/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/pages/releases/tag/v2.0.0", http.StatusFound)
+	})
+	mux.HandleFunc("/pages/releases/download/v2.0.0/"+name, func(w http.ResponseWriter, r *http.Request) {
+		w.Write(packed.Bytes())
+	})
+	mux.HandleFunc("/pages/releases/download/v2.0.0/checksums.txt", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%064d  other.tar.gz\n%s  %s\n", 0, checksum, name)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	program := filepath.Join(t.TempDir(), "marshal")
+	if err := os.WriteFile(program, []byte(oldProgram), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return &Updater{
+		Current: "v1.9.0", API: server.URL + "/api", Pages: server.URL + "/pages",
+		Program: func() (string, error) { return program, nil }, Wanted: func() bool { return true },
+	}, program
+}
+
+// last reads a stream to its end and returns its only final event.
+func last(t *testing.T, events <-chan Event) Event {
+	t.Helper()
+	var final []Event
+	for e := range events {
+		t.Log(e.Line)
+		if e.Done || e.Failed {
+			final = append(final, e)
+		}
+	}
+	if len(final) != 1 {
+		t.Fatalf("%d final events, want 1", len(final))
+	}
+	return final[0]
+}
+
+// inFolder returns name -> content of the folder that holds the program.
+func inFolder(t *testing.T, program string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Dir(program))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := map[string]string{}
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(filepath.Dir(program), e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		all[e.Name()] = string(data)
+	}
+	return all
+}
+
+func TestNewerReleaseIsPutInPlace(t *testing.T) {
+	u, program := release(t, "")
+	found := u.Look(t.Context())
+	if !found.Newer || found.Version != "v2.0.0" {
+		t.Fatalf("found %+v", found)
+	}
+	if e := last(t, u.Install(t.Context(), found.Version)); !e.Done {
+		t.Fatalf("ended with %+v", e)
+	}
+	files := inFolder(t, program)
+	if len(files) != 2 || files["marshal"] != newProgram {
+		t.Fatalf("the folder holds %v", files)
+	}
+	for name, content := range files {
+		if name != "marshal" && (!strings.HasPrefix(name, "marshal.") || content != oldProgram) {
+			t.Errorf("the old program is not kept: %s holds %q", name, content)
+		}
+	}
+	if info, _ := os.Stat(program); info.Mode().Perm() != 0o755 {
+		t.Errorf("the new program has the rights %v", info.Mode())
+	}
+	// This program still is v1.9.0, but the update must not be offered again.
+	if again := u.Look(t.Context()); again.Newer {
+		t.Errorf("offered again: %+v", again)
+	}
+}
+
+func TestWebsiteAnswersWhenTheAPIDoesNot(t *testing.T) {
+	u, _ := release(t, "")
+	u.API += "/nothing-here"
+	if found := u.Look(t.Context()); !found.Newer || found.Version != "v2.0.0" {
+		t.Fatalf("found %+v", found)
+	}
+}
+
+func TestNothingChanges(t *testing.T) {
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	for name, c := range map[string]struct {
+		ctx      context.Context
+		checksum string
+		version  string
+	}{
+		"wrong checksum": {t.Context(), strings.Repeat("0", 64), "v2.0.0"},
+		"stopped":        {stopped, "", "v2.0.0"},
+		"older version":  {t.Context(), "", "v1.8.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, program := release(t, c.checksum)
+			if e := last(t, u.Install(c.ctx, c.version)); !e.Failed {
+				t.Fatalf("ended with %+v", e)
+			}
+			if files := inFolder(t, program); len(files) != 1 || files["marshal"] != oldProgram {
+				t.Fatalf("the folder holds %v", files)
+			}
+		})
+	}
+}
+
+func TestFolderThatCannotBeWritten(t *testing.T) {
+	u, program := release(t, "")
+	folder := filepath.Dir(program)
+	os.Chmod(folder, 0o555)
+	t.Cleanup(func() { os.Chmod(folder, 0o755) })
+	if f, err := os.CreateTemp(folder, "x"); err == nil {
+		f.Close()
+		t.Skip("this user may write everywhere")
+	}
+	e := last(t, u.Install(t.Context(), "v2.0.0"))
+	if !e.Failed || !strings.Contains(e.Line, filepath.Base(folder)) {
+		t.Fatalf("ended with %+v", e)
+	}
+}
+
+func TestQuietLook(t *testing.T) {
+	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "")
+	u, _ := release(t, "")
+	if f := u.Quiet(t.Context()); !f.Newer || f.Version != "v2.0.0" || f.Page == "" {
+		t.Fatalf("found %+v", f)
+	}
+	api, pages := u.API, u.Pages
+	u.API, u.Pages = "http://127.0.0.1:1", "http://127.0.0.1:1"
+	if !u.Quiet(t.Context()).Newer {
+		t.Error("it was asked a second time")
+	}
+	u.API, u.Pages = api, pages
+	last(t, u.Install(t.Context(), "v2.0.0"))
+	if f := u.Quiet(t.Context()); f != (Found{}) {
+		t.Errorf("after the update: %+v", f)
+	}
+}
+
+func TestQuietLookSaysNothing(t *testing.T) {
+	for name, change := range map[string]func(*testing.T, *Updater){
+		"switched off by the environment": func(t *testing.T, _ *Updater) { t.Setenv("MARSHAL_NO_UPDATE_CHECK", "1") },
+		"switched off by the user":        func(_ *testing.T, u *Updater) { u.Wanted = func() bool { return false } },
+		"the newest is there":             func(_ *testing.T, u *Updater) { u.Current = "v2.0.0" },
+		"no release":                      func(_ *testing.T, u *Updater) { u.Current = "dev" },
+		"no answer":                       func(_ *testing.T, u *Updater) { u.API, u.Pages = "http://127.0.0.1:1", "http://127.0.0.1:1" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("MARSHAL_NO_UPDATE_CHECK", "false")
+			u, _ := release(t, "")
+			change(t, u)
+			if f := u.Quiet(t.Context()); f != (Found{}) {
+				t.Errorf("found %+v", f)
+			}
+		})
+	}
+}

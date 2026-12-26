@@ -1,0 +1,5 @@
+{
+  "address": "install/report/send",
+  "does": "Sends a report or writes it to a file.",
+  "children": []
+}

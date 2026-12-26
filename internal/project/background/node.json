@@ -1,0 +1,5 @@
+{
+  "address": "project/background",
+  "does": "A Marshal without a terminal of its own: others lend it theirs, and it ends when nobody needs it.",
+  "children": ["start"]
+}

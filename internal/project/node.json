@@ -1,0 +1,17 @@
+{
+  "address": "project",
+  "does": "A project's own data on disk, and what this computer tells about itself.",
+  "children": [
+    "open",
+    "state",
+    "logs",
+    "places",
+    "computer",
+    "running",
+    "backup",
+    "folders",
+    "background",
+    "figures"
+  ],
+  "imports": ["modernc.org/sqlite", "golang.org/x/sys"]
+}

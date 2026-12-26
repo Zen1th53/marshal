@@ -1,0 +1,134 @@
+/* The frame that the working views share (cv-), then Tasks and Reviews (ct-).
+   Type, spacing, lines and motion are the conversation's own. */
+#console-shell .cv { width:100%; max-width:900px; margin:0 auto; padding:26px 20px 48px; font:15px/1.55 var(--sans); color:var(--text); overflow-wrap:anywhere; }
+#console-shell .cv, #console-shell .cv * { box-sizing:border-box; min-width:0; }
+#console-shell .cv [hidden] { display:none; }
+#console-shell .cv :is(h1,h2,h3,p,ul,dl,dd) { margin:0; padding:0; list-style:none; }
+#console-shell .cv h1 { font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em; }
+#console-shell .cv h2 { font:600 11px/1.4 var(--sans); letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+#console-shell .cv-says { margin-top:6px; color:var(--muted); text-wrap:pretty; }
+/* The colour of a changed line goes to the edge, not only behind its words. */
+#console-shell .cv .cd-code > span { min-width:100%; }
+#console-shell .cv button { font:inherit; color:inherit; background:none; border:0; border-radius:var(--radius-sm); margin:0; padding:0; min-width:0; min-height:0; cursor:pointer; text-align:left; white-space:normal; }
+#console-shell .cv :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#console-shell .cv .cv-act { display:inline-flex; align-items:center; gap:8px; min-height:36px; padding:0 13px; border:1px solid var(--control-edge); font:500 13px/1.3 var(--mono); }
+#console-shell .cv .cv-act.first { background:var(--text); color:var(--bg); border-color:var(--text); }
+#console-shell .cv .cv-act.quiet { border-color:var(--line); color:var(--muted); }
+#console-shell .cv .cv-act:active { transform:scale(.97); }
+#console-shell .cv .cv-act:disabled { opacity:.55; cursor:default; }
+#console-shell .cv .cv-act[aria-expanded="true"] { border-color:var(--accent); }
+#console-shell .cv .cv-engine { position:relative; display:inline-grid; place-items:center; flex:none; width:20px; height:20px; overflow:hidden; border:1px solid var(--control-edge); border-radius:var(--radius-sm); font:500 11px/1 var(--mono); font-style:normal; color:var(--muted); }
+#console-shell .cv-filters { display:flex; flex-wrap:wrap; gap:2px; margin:18px 0 0 -9px; }
+#console-shell .cv .cv-filter { display:inline-flex; align-items:center; gap:7px; min-height:32px; padding:0 9px; font:12.5px var(--mono); color:var(--muted); }
+#console-shell .cv .cv-filter small:empty { display:none; }
+#console-shell .cv .cv-filter small { font:inherit; font-variant-numeric:tabular-nums; }
+#console-shell .cv .cv-filter[aria-pressed="true"] { color:var(--text); background:var(--chosen); }
+#console-shell .cv-none { padding:9vh 0 0; max-width:460px; color:var(--muted); }
+#console-shell .cv-none b { display:block; margin-bottom:4px; font-size:19px; font-weight:600; letter-spacing:-.02em; color:var(--text); }
+@media (hover:hover) {
+  #console-shell .cv .cv-act:not(:disabled):hover { border-color:var(--accent); }
+  #console-shell .cv .cv-filter:hover { color:var(--text); }
+}
+
+.ct-panel .ct-lane { padding-top:24px; }
+.ct-panel .ct-lane > ul { margin-top:4px; }
+.ct-panel .ct-row { position:relative; border-top:1px solid var(--line); }
+.ct-panel .ct-row:last-child { border-bottom:1px solid var(--line); }
+
+/* The light at the left edge of what is being worked on now. */
+.ct-panel .ct-row::before { content:""; position:absolute; left:-12px; top:0; bottom:0; width:2px; border-radius:2px; background:var(--accent); opacity:0; transform:scaleY(0); transform-origin:top; }
+.ct-panel .ct-row:is([data-state="run"],[data-state="look"],[data-state="you"])::before { opacity:1; transform:none; }
+.ct-panel .ct-row[data-state="you"]::before { background:var(--warn); }
+
+#console-shell .cv .ct-toggle {
+  position:relative; display:grid; grid-template-columns:16px minmax(0,1fr) auto; column-gap:14px; align-items:baseline;
+  width:calc(100% + 20px); margin:0 -10px; padding:13px 10px 14px; border-radius:var(--radius);
+}
+.cv .ct-toggle::after { content:""; position:absolute; inset:2px 0; border-radius:inherit; background:color-mix(in oklab,var(--accent) 20%,transparent); opacity:0; pointer-events:none; }
+.cv .ct-mark { align-self:start; margin-top:4px; }
+.cv .ct-name { font-weight:500; text-wrap:pretty; }
+.cv .ct-result { font:12px/1.7 var(--mono); color:var(--muted); text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.cv .ct-result:empty, .cv .ct-why:empty { display:none; }
+.cv .ct-result.ct-ok { color:var(--ok); }
+.cv .ct-why, .cv .ct-live, .cv .ct-who { grid-column:2 / -1; }
+.cv .ct-why { color:var(--muted); font-size:14px; white-space:pre-line; }
+.cv .ct-row[data-state="you"] .ct-why { color:var(--warn); }
+.ct-panel[class] .ct-row[data-state="none"] .ct-result { color:var(--muted); }
+.cv .ct-live > span { display:block; font:13px/1.7 var(--mono); }
+.cv .ct-live > span + span { color:var(--muted); }
+.cv .ct-live .ct-clock { color:var(--muted); font-variant-numeric:tabular-nums; }
+.cv .ct-who { display:flex; align-items:center; gap:8px; margin-top:5px; }
+.cv .ct-meta { font:12px/1.5 var(--mono); color:var(--muted); font-variant-numeric:tabular-nums; }
+@media (hover:hover) { #console-shell .cv .ct-toggle:hover { background:var(--hover); } }
+
+/* The mark of a state: turning, drawn tick, waiting circle. */
+.cv .ct-mark { position:relative; display:block; width:16px; height:16px; color:var(--muted); }
+.cv .ct-mark::before, .cv .ct-mark::after { content:""; position:absolute; box-sizing:border-box; }
+.cv .ct-mark::before { inset:2px; border:1.5px solid currentColor; border-radius:50%; }
+.cv .ct-mark.ct-wait::before { border-style:dotted; }
+.cv .ct-mark.ct-none::before { border-color:color-mix(in oklab,var(--muted) 60%,transparent); }
+.cv .ct-mark:is(.ct-run,.ct-look) { color:var(--accent); }
+.cv .ct-mark:is(.ct-run,.ct-look)::before { border-right-color:transparent; }
+.cv .ct-mark.ct-look::after { inset:6px; border-radius:50%; background:currentColor; }
+.cv .ct-mark.ct-you { color:var(--warn); }
+.cv .ct-mark.ct-you::after { inset:5px; border-radius:50%; background:currentColor; }
+.cv .ct-mark.ct-ok { color:var(--ok); }
+.cv .ct-mark.ct-ok::before { opacity:0; transform:scale(.5); }
+.cv .ct-mark.ct-ok::after { left:5px; top:1px; width:6px; height:11px; border:solid currentColor; border-width:0 1.8px 1.8px 0; transform:rotate(42deg); }
+.cv .ct-mark.ct-back { color:var(--warn); }
+.cv .ct-mark.ct-back::before { inset:3px 2px 4px 4px; border-width:0 0 1.6px 1.6px; border-radius:0 0 0 5px; }
+.cv .ct-mark.ct-back::after { left:1px; top:3px; width:6px; height:6px; border:solid currentColor; border-width:1.6px 0 0 1.6px; transform:rotate(45deg); }
+.cv .ct-mark.ct-stop::before { inset:4px; border-radius:2px; }
+@keyframes ct-turn { to { transform:rotate(1turn); } }
+
+/* A task opened in its place. */
+.cv .ct-fold { display:grid; gap:18px; padding:4px 0 24px 30px; }
+.cv .ct-actions, .cv .ct-acts { display:flex; flex-wrap:wrap; gap:8px; }
+.cv .ct-actions { flex-direction:column; padding:6px 0 18px 30px; flex-wrap:nowrap; }
+.cv .ct-actions:empty { display:none; }
+.cv .ct-part h3 { margin-bottom:3px; font:500 13px/1.6 var(--sans); color:var(--muted); }
+.cv .ct-part :is(li,p) { white-space:pre-wrap; }
+.cv .ct-findings li { padding:2px 0 2px 14px; border-left:2px solid var(--line); }
+.cv .ct-findings li + li { padding-top:7px; }
+.cv .ct-steps li { font:12.5px/1.75 var(--mono); }
+.cv .ct-muted { color:var(--muted); }
+
+@media (max-width:640px), (pointer:coarse) {
+  #console-shell .cv :is(.cv-act,.cv-filter) { min-height:44px; min-width:44px; }
+}
+/* Which groups there are is seen without pushing the row aside. */
+@media (max-width:719px) { #console-shell .ct-panel .pl-choices[aria-label="Show"] { flex-wrap:wrap; overflow:visible; } }
+@media (max-width:640px) {
+  #console-shell .cv { padding:18px 14px 32px; }
+  .ct-panel .ct-row::before { left:-9px; }
+  #console-shell .cv .ct-toggle { column-gap:12px; }
+  .cv .ct-result { grid-column:2 / -1; order:4; margin-top:3px; text-align:left; white-space:normal; }
+  .cv .ct-fold { padding-left:0; }
+  .cv .ct-actions { padding-left:28px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #console-shell .cv .cv-act { transition:transform var(--motion-fast) var(--motion-ease); }
+  :root:not([data-away]) .cv .ct-mark:is(.ct-run,.ct-look)::before { animation:ct-turn 1s linear infinite; }
+  .ct-panel .ct-row::before { transition:transform var(--motion-panel) var(--motion-arrive), opacity var(--motion-base) var(--motion-ease); }
+  .cv .ct-mark::before, .cv .ct-mark::after { transition:opacity var(--motion-base) ease-out, transform var(--motion-panel) var(--motion-arrive); }
+}
+/* New work, and the plan as text. */
+.cv .ct-new { display:grid; gap:10px; margin-top:20px; }
+.cv .ct-new[hidden] { display:none; }
+/* The names of modes say little without a word before them, and the chosen one has to be in sight. */
+.cv .ct-new .pl-choices[aria-label="Permissions"]:not(:empty)::before { content:"Permissions"; align-self:center; margin:0 6px 0 9px; color:var(--muted); font:13px/1.4 var(--sans); }
+@media (max-width:719px) { #console-shell .cv .ct-new .pl-choices[aria-label="Permissions"] { flex-wrap:wrap; overflow:visible; } }
+#console-shell .cv textarea.ct-field { min-height:88px; font:15px/1.55 var(--sans); }
+#console-shell .cv .ct-text textarea.ct-field { font:13px/1.6 var(--mono); }
+.cv .ct-text .ct-actions { padding-left:0; padding-top:12px; }
+#console-shell .cv .ct-toggle:disabled { cursor:default; }
+.cv .ct-row[data-state="none"] .ct-toggle:disabled { opacity:1; }
+.cv .ct-note { display:grid; gap:8px; padding:0 0 18px 30px; }
+.cv .ct-note[hidden] { display:none; }
+@media (max-width:719px) { .cv .ct-note { padding-left:28px; } }
+.cv .ct-note input.ct-field { min-height:40px; padding:6px 12px; border:1px solid var(--control-edge); border-radius:var(--radius-sm); background:var(--panel); color:var(--text); font:14px/1.5 var(--sans); }
+.cv .ct-note h3 { margin:6px 0 0; font:600 13px/1.4 var(--sans); }
+.cv .ct-note [aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+#console-shell .cv .ct-out { max-height:320px; overflow:auto; font:12.5px/1.6 var(--mono); white-space:pre-wrap; }
+#console-shell .cv .ct-fold > .cv-act { margin:3px 6px 3px 0; }
+#console-shell .cv .cv-act[aria-pressed="true"] { border-color:var(--accent); color:var(--text); }

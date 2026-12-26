@@ -1,0 +1,241 @@
+package files
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+// MaxBytes is the largest file that is read.
+const MaxBytes = 4 << 20
+
+// File is one file of the project.
+type File struct {
+	Path   string // relative to the project folder, with slashes
+	Size   int64
+	Stamp  int64 // changes when the file is written; 0 at a commit
+	Source bool  // code, not text or pictures
+}
+
+// Tree is the project's files at one moment.
+type Tree struct {
+	Files []File
+	each  func(ctx context.Context, paths []string, visit func(path string, data []byte, problem string)) error
+}
+
+// Each reads the named files in order. A file that cannot be read is visited
+// with the reason.
+func (t *Tree) Each(ctx context.Context, paths []string, visit func(path string, data []byte, problem string)) error {
+	return t.each(ctx, paths, visit)
+}
+
+// Folder lists the files as they are in the folder now. In a Git project these
+// are the tracked files and the new ones that Git does not ignore.
+func Folder(ctx context.Context, folder string) (*Tree, error) {
+	paths, err := Names(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	t := &Tree{each: func(ctx context.Context, paths []string, visit func(string, []byte, string)) error {
+		for _, p := range paths {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			data, err := Read(folder, p)
+			if err != nil {
+				visit(p, nil, err.Error())
+				continue
+			}
+			visit(p, data, "")
+		}
+		return nil
+	}}
+	for _, p := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		info, err := root.Lstat(filepath.FromSlash(p))
+		if err != nil || !info.Mode().IsRegular() {
+			continue // deleted, a link, or another repository inside this one
+		}
+		t.Files = append(t.Files, File{Path: p, Size: info.Size(), Stamp: info.ModTime().UnixNano(), Source: isSource(p)})
+	}
+	return t, nil
+}
+
+// Names lists the paths of Folder without looking at the files, which is much
+// faster. Some may be deleted or links; IsFile tells.
+func Names(ctx context.Context, folder string) ([]string, error) {
+	paths, err := list(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Compact(paths), Hidden), nil
+}
+
+// IsFile tells whether a path of Names is a file that is there.
+func IsFile(folder, p string) bool {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	info, err := root.Lstat(filepath.FromSlash(p))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// Read returns one file of the folder. It never leaves the folder, follows no
+// link and opens no file that Hidden names.
+func Read(folder, p string) ([]byte, error) {
+	if !fs.ValidPath(p) || p == "." {
+		return nil, fmt.Errorf("%q is not a path inside the project", p)
+	}
+	if Hidden(p) {
+		return nil, fmt.Errorf("%s is not shown: it is private or not part of the project's code", p)
+	}
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	for i := range len(p) + 1 {
+		if i < len(p) && p[i] != '/' {
+			continue
+		}
+		info, err := root.Lstat(filepath.FromSlash(p[:i]))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%s does not exist", p)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("%s is a link and is not followed", p[:i])
+		}
+		if i == len(p) && !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s is not a file", p)
+		}
+	}
+	f, err := root.Open(filepath.FromSlash(p))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxBytes {
+		return nil, fmt.Errorf("%s is larger than %d MB", p, MaxBytes>>20)
+	}
+	return data, nil
+}
+
+// list names candidates, sorted. Links and folders may still be among them.
+func list(ctx context.Context, folder string) ([]string, error) {
+	if inGit(folder) {
+		out, err := git(ctx, folder, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+		if err == nil && len(out) > 0 {
+			paths := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+			sort.Strings(paths)
+			return paths, nil
+		}
+		if err != nil && !errors.Is(err, exec.ErrNotFound) {
+			return nil, err
+		}
+		// No Git on this computer, or the folder is one that Git ignores.
+	}
+	var paths []string
+	err := filepath.WalkDir(folder, func(name string, d fs.DirEntry, err error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err != nil {
+			if name == folder {
+				return err
+			}
+			return nil // a folder that may not be read is left out
+		}
+		rel, err := filepath.Rel(folder, name)
+		if err != nil {
+			return err
+		}
+		if rel = filepath.ToSlash(rel); d.IsDir() {
+			if rel != "." && Hidden(rel) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		paths = append(paths, rel)
+		return nil
+	})
+	sort.Strings(paths)
+	return paths, err
+}
+
+func inGit(folder string) bool {
+	for {
+		if _, err := os.Lstat(filepath.Join(folder, ".git")); err == nil {
+			return true
+		}
+		father := filepath.Dir(folder)
+		if father == folder {
+			return false
+		}
+		folder = father
+	}
+}
+
+var hiddenFolders = map[string]bool{
+	".git": true, ".marshal": true, ".marshal-extreme": true, ".claude": true, ".codex": true, ".opencode": true,
+	".ssh": true, ".aws": true, ".gnupg": true, "node_modules": true, "vendor": true, "__pycache__": true,
+}
+
+var hiddenFiles = map[string]bool{
+	"credentials": true, "credentials.json": true, ".netrc": true, ".npmrc": true, ".pypirc": true, ".git-credentials": true,
+}
+
+// Hidden reports whether a path is never shown: sign-in files and keys, state
+// folders of tools, and code that belongs to others.
+func Hidden(p string) bool {
+	if strings.ContainsAny(p, "\r\n\x00") || !utf8.ValidString(p) {
+		return true
+	}
+	lower := strings.ToLower(p)
+	for part := range strings.SplitSeq(lower, "/") {
+		if hiddenFolders[part] {
+			return true
+		}
+	}
+	base := path.Base(lower)
+	if base == ".env" || strings.HasPrefix(base, ".env.") {
+		return base != ".env.example" && base != ".env.dist"
+	}
+	return hiddenFiles[base] || strings.HasPrefix(base, "id_rsa") || strings.HasPrefix(base, "id_ed25519") ||
+		strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key")
+}
+
+var sourceEndings = map[string]bool{}
+
+func init() {
+	for ending := range strings.FieldsSeq(".go .js .jsx .mjs .cjs .ts .tsx .mts .cts .vue .svelte .py .php .rb .rs .java .kt .kts .scala .swift .c .h .cc .cpp .cxx .hpp .m .mm .cs .fs .dart .ex .exs .erl .hs .lua .pl .r .jl .sh .bash .zsh .sql .css .scss .less .html .twig .proto .graphql .tf .zig") {
+		sourceEndings[ending] = true
+	}
+}
+
+func isSource(p string) bool { return sourceEndings[strings.ToLower(path.Ext(p))] }

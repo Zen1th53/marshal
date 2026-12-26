@@ -1,0 +1,5 @@
+{
+  "address": "terminal/screen/pace",
+  "does": "Says how much of a text that arrives in blocks is shown at a moment, so that it is written out evenly.",
+  "children": []
+}

@@ -1,0 +1,149 @@
+package report
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/install/report/clean"
+	"github.com/Zen1th53/marshal/internal/install/report/issue"
+	"github.com/Zen1th53/marshal/internal/install/report/send"
+)
+
+const (
+	maxWords   = 32 << 10 // bytes of the user's own text
+	maxLines   = 24 << 10 // bytes of the last journal lines
+	maxSummary = 200      // characters
+	maxContact = 200      // characters
+	maxDrafts  = 16       // the oldest one is forgotten after that
+)
+
+// Draft is a bug report as it will be sent.
+type Draft struct {
+	ID     string
+	Fields []Field
+	Button string // the text of the button that sends it
+	Issue  string // a page on which the user can tell it in public, or ""
+}
+
+const (
+	writeFirst = "Write what happened first."
+	noLonger   = "This report is no longer open; please start it again."
+)
+
+type draft struct {
+	id      string
+	empty   bool
+	body    []byte
+	summary string
+	file    string // where Keep has written it, or ""
+}
+
+// problem is a bug report as the server takes it: every field is always there.
+type problem struct {
+	ID        string `json:"id"`
+	Signature string `json:"signature"`
+	Kind      string `json:"kind"`
+	Version   string `json:"version"`
+	OS        string `json:"os"`
+	Arch      string `json:"arch"`
+	Edition   string `json:"edition"`
+	Summary   string `json:"summary"`
+	Details   string `json:"details"`
+	Report    string `json:"report"`
+	Contact   string `json:"contact"`
+	Security  bool   `json:"security"`
+}
+
+// Prepare makes a report from the user's words. contact is how to reach the user,
+// if the user wants that, or "". It sends nothing. What the fields show is what
+// SendDraft sends.
+func (r *Reporter) Prepare(words, contact string) (Draft, error) {
+	words = strings.ToValidUTF8(clean.Text(strings.TrimSpace(words)), "")
+	if len(words) > maxWords {
+		const note = "\n[cut here]"
+		words = strings.ToValidUTF8(words[:maxWords-len(note)], "") + note
+	}
+	last := lastLines(r.Lines())
+	first, _, _ := strings.Cut(words, "\n")
+	first = strings.TrimSpace(cut(first, maxSummary))
+	contact = strings.TrimSpace(cut(strings.ToValidUTF8(clean.Line(contact), ""), maxContact))
+	p := problem{
+		ID: newID(), Kind: "manual", Version: r.Version, OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Edition: "default", Summary: first, Details: words, Report: last, Contact: contact,
+	}
+	var body bytes.Buffer
+	out := json.NewEncoder(&body)
+	out.SetEscapeHTML(false)
+	if err := out.Encode(p); err != nil {
+		return Draft{}, err
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.drafts = append(r.drafts, draft{id: p.ID, empty: words == "", body: bytes.TrimSpace(body.Bytes()), summary: first})
+	if len(r.drafts) > maxDrafts {
+		r.drafts = r.drafts[1:]
+	}
+	system := runtime.GOOS + "/" + runtime.GOARCH
+	d := Draft{ID: p.ID, Button: "Send", Issue: issue.Address(r.Pages, r.Version, system, p.ID), Fields: []Field{
+		{"What happened", words},
+		{"Marshal", r.Version},
+		{"System", system},
+		{"Last lines of the journal", last},
+	}}
+	if contact != "" {
+		d.Fields = append(d.Fields, Field{"How to reach you", contact})
+	}
+	if send.Address(r.Address) == "" {
+		d.Button = "Write to a file"
+	}
+	return d, nil
+}
+
+func cut(text string, most int) string {
+	if runes := []rune(text); len(runes) > most {
+		return string(runes[:most])
+	}
+	return text
+}
+
+// lastLines cleans the lines and keeps the newest ones that fit.
+func lastLines(lines []string) string {
+	size, from := 0, len(lines)
+	cleaned := make([]string, len(lines))
+	for from > 0 {
+		cleaned[from-1] = strings.ToValidUTF8(clean.Line(lines[from-1]), "")
+		size += len(cleaned[from-1]) + 1
+		if size > maxLines {
+			break
+		}
+		from--
+	}
+	return strings.Join(cleaned[from:], "\n")
+}
+
+// SendDraft sends a prepared report. It is called only for the user's click.
+func (r *Reporter) SendDraft(ctx context.Context, id string) Outcome {
+	found, err := r.take(id)
+	if err != nil {
+		return Outcome{Sentence: err.Error()}
+	}
+	return r.deliver(ctx, "/v1/problem-reports", found.body, found.summary)
+}
+
+// take returns a report that can be sent, and closes it.
+func (r *Reporter) take(id string) (draft, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d, err := r.open(id)
+	if err != nil {
+		return draft{}, err
+	}
+	found := *d
+	r.drafts = slices.DeleteFunc(r.drafts, func(d draft) bool { return d.id == id })
+	return found, nil
+}

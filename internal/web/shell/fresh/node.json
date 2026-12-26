@@ -1,0 +1,5 @@
+{
+  "address": "web/shell/fresh",
+  "does": "Asks the Marshal that runs already for a fresh link to its page.",
+  "children": []
+}

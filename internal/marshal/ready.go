@@ -1,0 +1,126 @@
+package marshal
+
+import (
+	"slices"
+	"sync"
+
+	"github.com/Zen1th53/marshal/internal/conversation"
+	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/settings"
+)
+
+// The engine that a message goes to is open before the message is sent.
+
+// nextNew is what a window chose for the next new conversation. It is told once, so it is
+// kept until that conversation begins: whatever closes the engine that waits for it has to
+// open it again as it was chosen.
+type nextNew struct {
+	mu     sync.Mutex
+	chosen *conversation.Message
+	start  settings.Start // what the settings said then
+}
+
+func (n *nextNew) keep(m conversation.Message, start settings.Start) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.chosen, n.start = &m, start
+}
+
+func (n *nextNew) forget() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.chosen = nil
+}
+
+// now is what was chosen, as long as the settings say the same of a new conversation as
+// they did then: a window does not tell when only the usual changes.
+func (n *nextNew) now(start settings.Start) (m conversation.Message, is bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.chosen == nil || n.start != start {
+		return m, false
+	}
+	return *n.chosen, true
+}
+
+// getReady makes the engine ready for the message that a window will send next.
+func (r *root) getReady(m conversation.Message) {
+	if isEarlier(m.Conversation) { // a message in it begins a new one
+		m.Conversation = ""
+	}
+	if m.Conversation == "" {
+		if m.Engine == "" {
+			m.Engine = r.startOrLeading().Engine
+		}
+		r.next.keep(m, r.start())
+	}
+	r.conversation.PrepareFor(m)
+}
+
+// prepareNew opens the engine for the next new conversation, unless it waits already.
+func (r *root) prepareNew() {
+	if m, chosen := r.next.now(r.start()); chosen {
+		r.conversation.PrepareFor(m)
+		return
+	}
+	engine := r.startOrLeading().Engine
+	if slices.ContainsFunc(r.usable(), func(e engines.Engine) bool { return e.Name == engine && e.Found }) {
+		r.conversation.Prepare(conversation.Message{Engine: engine})
+	}
+}
+
+// openEarly keeps the engine that a new conversation begins with open beside the windows, so
+// that no first message waits for its start: from the start of Marshal on, and again after
+// each reply, since a new conversation takes the one that waits. The models are learnt beside
+// it, which can take many seconds. After a change of a setting it is opened anew: an open
+// session keeps the account and the services that it began with.
+func (r *root) openEarly() {
+	changes, news := r.settings.Watch(r.life), r.conversation.Watch(r.life)
+	opened := r.startOrLeading().Engine
+	r.prepareNew()
+	read := make(chan struct{})
+	r.beside.Go(func() {
+		defer close(read)
+		r.untilModels()
+	})
+	for {
+		select {
+		case <-read: // by its models an engine tells whether somebody is signed in, so another one may lead now
+			read = nil
+			if r.firsts.Load() > 0 { // it took the engine that waited, and another start beside it would only slow it down; its end opens the next
+				continue
+			}
+			if _, chosen := r.next.now(r.start()); !chosen && r.startOrLeading().Engine != opened {
+				r.conversation.Unprepare()
+			}
+			r.prepareNew()
+		case _, more := <-changes:
+			if !more {
+				return
+			}
+			r.asked.anew()
+			if r.conversation.Unprepare() {
+				opened = r.startOrLeading().Engine
+				r.prepareNew()
+			}
+		case n, more := <-news:
+			if !more {
+				return
+			}
+			if n.Kind == conversation.NewsEnded {
+				r.prepareNew()
+			}
+		}
+	}
+}
+
+// untilModels returns when the engine that stands first has told its models, or when none
+// can. Nobody waits for the others.
+func (r *root) untilModels() {
+	for {
+		all, coming, err := r.offersSoon(r.life)
+		if err != nil || !coming || len(all) > 0 && all[0].models.Read {
+			return
+		}
+	}
+}

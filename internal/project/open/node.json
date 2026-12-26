@@ -1,0 +1,5 @@
+{
+  "address": "project/open",
+  "does": "Opens in any folder; no scan until asked.",
+  "children": []
+}

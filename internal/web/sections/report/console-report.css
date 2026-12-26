@@ -1,0 +1,22 @@
+/* This computer and reports. The buttons, bands and words are the working
+   views' own (cv-, pl-). */
+#console-shell .rp-part { padding-top:28px; }
+#console-shell .rp-part:empty { display:none; }
+#console-shell .rp-check { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:12px 0; border-top:1px solid var(--line); }
+#console-shell .rp-part > h2 + .rp-check, #console-shell .rp-first > h2 + .rp-check { margin-top:7px; }
+#console-shell .rp-check > :first-child { flex:1 1 280px; }
+#console-shell .rp-check p { color:var(--muted); font-size:14px; }
+#console-shell .rp-check .rp-bad { color:var(--bad); }
+#console-shell .cv a.cv-act { text-decoration:none; }
+#console-shell .cv .rp-words { margin:10px 0 12px; }
+#console-shell .cv .rp-fields { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 14px; margin:10px 0 16px; padding:14px; border:1px solid var(--line); border-radius:var(--radius-md); font-size:13px; }
+#console-shell .cv .rp-fields dt { color:var(--muted); }
+#console-shell .cv .rp-fields dd { white-space:pre-wrap; font:12.5px/1.6 var(--mono); }
+#console-shell .rp-told { margin:16px 0; }
+#console-shell .rp-card { display:grid; gap:10px; padding:14px 0; border-top:1px solid var(--line); }
+/* Over the conversation it takes only the room of what it says. */
+#console-shell .cv.rp-first:empty { display:none; }
+#console-shell .cv.rp-first { max-width:760px; padding:18px 20px; }
+#console-shell .rp-check > .rp-folders { flex:1 1 100%; padding-left:14px; border-left:2px solid var(--line); }
+#console-shell .rp-folders[hidden], #console-shell .rp-folders [hidden] { display:none; }
+#console-shell .rp-folders .rp-check p { overflow-wrap:anywhere; }

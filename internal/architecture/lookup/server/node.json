@@ -1,0 +1,5 @@
+{
+  "address": "architecture/lookup/server",
+  "does": "Speaks MCP over stdio: one request in, one answer out.",
+  "children": []
+}

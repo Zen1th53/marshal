@@ -1,0 +1,19 @@
+{
+  "address": "terminal",
+  "does": "The terminal window. Every choice by one mouse click, no typed commands.",
+  "children": [
+    "screen",
+    "actions",
+    "device",
+    "editor",
+    "files",
+    "attention",
+    "queue",
+    "answers"
+  ],
+  "imports": [
+    "golang.org/x/term",
+    "golang.org/x/sys",
+    "github.com/rivo/uniseg"
+  ]
+}

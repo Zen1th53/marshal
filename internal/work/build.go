@@ -1,0 +1,342 @@
+package work
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/work/caches"
+	"github.com/Zen1th53/marshal/internal/work/deliver"
+	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/messages"
+	"github.com/Zen1th53/marshal/internal/work/plain"
+	"github.com/Zen1th53/marshal/internal/work/rework"
+	"github.com/Zen1th53/marshal/internal/work/workers"
+)
+
+// Build gives a task to a new worker: a new engine session in a folder and on a
+// branch of its own. Several can run at once, as many as Rules allow. The Job of
+// the events is the ID of the run. Nobody has to read the stream; the run goes on.
+func (h *Head) Build(ctx context.Context, o BuildOrder) <-chan Event {
+	j, err := h.newBuild(ctx, o, false)
+	if err != nil {
+		return refuse(err.Error())
+	}
+	return j.watch(ctx, true)
+}
+
+func (h *Head) newBuild(ctx context.Context, o BuildOrder, chat bool) (*job, error) {
+	return h.newWorker(ctx, o, nil, rework.Told{}, false, chat)
+}
+
+// TitleOf is the name that the work on a task gets: its title, or the beginning of what
+// is to be done. It is empty for a task without a text, which is not built.
+func TitleOf(t Task) string {
+	if title := strings.TrimSpace(t.Title); title != "" {
+		return title
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(t.Do), "\n")
+	return oneLine(first, 72)
+}
+
+// newWorker starts a worker. With from it goes on with the work of that run, and
+// is told what told says of it.
+func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rework.Told, solve, chat bool) (*job, error) {
+	task := o.Task
+	task.Title, task.Do = TitleOf(task), strings.TrimSpace(task.Do)
+	task.Title = cmp.Or(messages.Clean(task.Title), task.Title) // it names the branch and commits
+	if task.Title == "" {
+		return nil, errors.New("This task has no text yet.")
+	}
+	o.Task = task
+	o.Terms = o.Terms.in(o.Mode)
+	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, account: o.account, terms: o.Terms}, func(ctx context.Context, j *job) Event {
+		return h.build(ctx, j, o, from, told, solve)
+	})
+}
+
+func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told rework.Told, solve bool) Event {
+	// What has begun is ended and saved also after a stop.
+	whole := context.WithoutCancel(ctx)
+	task, choice := o.Task, o.Engine
+	fail := func(err error) Event { return Event{Kind: Failed, Text: err.Error()} }
+	place, err := h.workers.Look(whole, h.needs.Folder)
+	if err != nil {
+		return fail(err)
+	}
+	if choice, err = h.chosenFor(j, Worker, choice); err != nil {
+		return fail(err)
+	}
+	j.does(choice)
+	mode := o.Terms.Mode
+	if mode.ID == "" && h.needs.StartMode != nil {
+		mode = h.needs.StartMode(choice.Engine) // that of now, also when it has to wait
+	}
+	j.mu.Lock()
+	j.terms.Mode = mode
+	j.mu.Unlock()
+	if task.ID != "" {
+		_ = h.claim(task.ID, false) // whoever has claimed it, now a worker has it
+	}
+	lock, err := h.hold()
+	if err != nil {
+		return fail(err)
+	}
+	k := kept{
+		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
+			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
+		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
+		Language: h.languageOf(task),
+	}
+	if from != nil {
+		k.From, k.Top, k.Sub = from.ID, from.Top, from.Sub
+		k.AskFindings, k.AskSolve = len(told.Findings) > 0, solve && !told.Merged
+		if from.Language != (language.Language{}) {
+			k.Language = from.Language
+		} else if from.Brought { // its title is that of a commit or a branch
+			k.Language = language.Of(told.Note)
+		}
+		if from.Into != "" {
+			k.Into = from.Into
+		}
+	}
+	if err := h.save(k); err != nil {
+		return fail(err)
+	}
+	if o.Terms.ask {
+		yes, no := h.askFirst(ctx, j, o, from != nil, told.Note)
+		if no {
+			k.Why = saidNo
+			return h.endRun(k, Event{Kind: Finished, Stopped: true, Text: saidNo, Facts: Facts{Engine: choice.Engine, Model: choice.Model}})
+		}
+		if !yes {
+			return h.neverBegan(k, j)
+		}
+	}
+	turn, never := h.waitTurn(ctx, j, o, choice.Engine)
+	if never != "" {
+		return h.endRun(k, Event{Kind: Failed, Text: never})
+	}
+	if !turn {
+		return h.neverBegan(k, j)
+	}
+	defer h.leave(j.id)
+
+	// The user's branch can have moved on during the wait.
+	mine, err := h.tipOf(whole, k.Top, k.Into)
+	if err != nil {
+		return h.endRun(k, fail(err))
+	}
+	start := mine
+	k.Base = mine
+	if from != nil && !told.Merged {
+		_ = h.unsignEnded(whole, *from) // when it fails now, the end of this worker tries it again
+		if start, err = deliver.Tip(whole, git.Run, k.Top, from.Branch); err != nil {
+			return h.endRun(k, fail(err))
+		}
+		k.Base = from.Base
+		k.Solve = from.Solve // marks that are left there are still to be solved
+		if from.Met != "" && deliver.Has(whole, git.Run, k.Top, from.Met, start) {
+			k.Met, k.Since, told.Missing = from.Met, from.Since, droppedLines(from.Dropped)
+		}
+	}
+	if from == nil && h.workers.Unsaved(whole, workers.Place{Top: k.Top, Sub: k.Sub, Base: start}) {
+		j.step("unsaved", "Starts from your last commit; changes you have not committed are not in it", ActivityDone)
+	}
+	j.step("folder", "Makes a folder and a branch for the worker", ActivityStarted)
+	h.folders.Lock()
+	place = workers.Place{Top: k.Top, Sub: k.Sub, Base: start}
+	folder, key := workers.Folder{}, ""
+	if o.same && from != nil && !told.Merged {
+		folder, key = h.reopen(whole, j, from.ID, place, choice.Engine, o.account, task.Title)
+	}
+	if key == "" {
+		folder, err = h.workers.Start(whole, place, j.id, task.Title)
+	}
+	h.folders.Unlock()
+	if err != nil {
+		j.step("folder", "Makes a folder and a branch for the worker", ActivityFailed)
+		return h.endRun(k, fail(err))
+	}
+	j.step("folder", "Makes a folder and a branch for the worker", ActivityDone)
+	k.Branch, k.Path, k.Key = folder.Branch, folder.Path, key
+	if from != nil {
+		_ = h.change(from.ID, func(old *kept) { old.Next = k.ID }) // else the older one only does not name it
+	}
+	if solve && !told.Merged {
+		if told.Conflict, err = rework.Meet(whole, git.Run, folder.Path, mine); err != nil {
+			_ = h.workers.Settle(whole, folder, task.Title)
+			return h.endRun(k, fail(err))
+		}
+		told.Met = true
+		if k.Since == "" {
+			k.Since = deliver.Parted(whole, git.Run, k.Top, start, mine)
+		}
+		k.Met = mine
+		k.Solve = append(slices.Clone(k.Solve), told.Conflict...)
+	}
+	env := caches.Make(folder.Work, folder.Path)
+	k.Caches = len(env) > 0
+	if err := h.save(k); err != nil {
+		return h.endRun(k, fail(err))
+	}
+
+	text := brief(task, k.Language) + h.besideText(task.ID)
+	if from != nil {
+		told.Own = k.Met != ""
+		text += rework.Brief(told)
+	}
+	ended := h.mind(j)
+	report, last := h.converseFrom(ctx, j, earlier{key, rework.Again(told)}, Worker, folder.Work, choice, k.Language, Message{Text: text}, env...)
+	ended()
+	if k.Caches {
+		caches.Drop(folder.Work)
+	}
+	j.mu.Lock()
+	k.Mode, k.Key, k.CutAt = cmp.Or(j.mode, k.Mode), j.key, j.cutAt
+	j.mu.Unlock()
+	k.Report = shortened(plain.Text(report, h.named(folder.Path, k.Sub)))
+	if last.Facts.Engine != "" {
+		k.Engine = last.Facts.Engine
+	}
+	if last.Facts.Model != "" {
+		k.Model = last.Facts.Model
+	}
+	k.TokensIn, k.TokensOut, k.Took = last.Facts.TokensIn, last.Facts.TokensOut, last.Facts.Duration
+	if last.Stopped {
+		k.Why = j.why()
+		last.Text = k.Why
+	}
+	err = rework.Close(whole, git.Run, folder.Path)
+	if err == nil {
+		err = h.workers.Settle(whole, folder, task.Title)
+	}
+	if err != nil {
+		last = fail(err)
+	}
+	_ = h.unsign(whole, k) // when it fails, Accept tries it again and says so
+	h.measure(whole, &k)
+	if told.Met && k.Commit != "" && deliver.Has(whole, git.Run, k.Top, mine, k.Commit) {
+		k.Base = mine // what came in from the user is not this worker's change
+		h.measure(whole, &k)
+	}
+	k.Dropped = h.missing(whole, k)
+	if marked := rework.Marked(whole, git.Run, k.Top, k.Commit, k.Solve); len(marked) > 0 && last.Kind == Finished && !last.Stopped {
+		last = Event{Kind: Failed, Text: marksLeft(marked), Facts: last.Facts}
+	}
+	well := last.Kind == Finished && !last.Stopped
+	if well && last.Text == "" {
+		last.Text = droppedWords(k.Dropped, k.Into)
+	}
+	if o.Then.Review || o.Then.Merge {
+		if well {
+			j.then = func() { h.follow(k.ID, o.Then, j.unseen()) }
+		} else {
+			k.Follow = "What was to follow was left out, because the worker did not finish."
+		}
+	}
+	return h.endRun(k, last)
+}
+
+// stoppedBefore is the Why of a run that the user stopped while it waited for its start.
+const stoppedBefore = "It was stopped before it started."
+
+// neverBegan ends a run that was stopped while it waited for its start.
+func (h *Head) neverBegan(k kept, j *job) Event {
+	k.Why = stoppedBefore
+	if j.why() != "" {
+		k.Why = "Marshal was closed before this worker started."
+	}
+	return h.endRun(k, Event{Kind: Finished, Stopped: true, Facts: Facts{Engine: k.Choice.Engine, Model: k.Choice.Model}})
+}
+
+func marksLeft(files []string) string {
+	return "The conflicts are not solved: there are still conflict marks in " + strings.Join(files, ", ") + "."
+}
+
+// tipOf is the last commit of the user's branch, or of what is open when that is
+// on no branch.
+func (h *Head) tipOf(ctx context.Context, top, branch string) (string, error) {
+	if branch != "" {
+		return deliver.Tip(ctx, git.Run, top, branch)
+	}
+	place, err := h.workers.Look(ctx, h.needs.Folder)
+	return place.Base, err
+}
+
+// measure notes what the worker's branch has now.
+func (h *Head) measure(ctx context.Context, k *kept) {
+	tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
+	if err != nil {
+		return
+	}
+	k.Commit = tip
+	files, added, removed, err := deliver.Count(ctx, git.Run, k.Top, k.Base, tip)
+	if err == nil {
+		k.Files, k.Added, k.Removed, k.Empty = files, added, removed, files == 0
+	}
+}
+
+// mostReport is how much of a worker's report is kept, in bytes.
+const mostReport = 64 << 10
+
+func shortened(report string) string {
+	if len(report) <= mostReport {
+		return report
+	}
+	return strings.ToValidUTF8(report[:mostReport], "") + "\n…\n(The rest of this report was left out, because it is very long.)"
+}
+
+// endRun saves how a run ended and returns the last event of its stream.
+func (h *Head) endRun(k kept, last Event) Event {
+	k.Ended = time.Now()
+	switch {
+	case last.Kind == Failed:
+		k.State, k.Why, k.Button, k.Limit = RunFailed, last.Text, last.Button, last.Limit
+	case last.Stopped:
+		k.State = RunStopped
+		if j := h.job(k.ID); j != nil {
+			k.Closed = j.cutOff()
+		}
+	default:
+		k.State, k.Through = RunFinished, true
+	}
+	if j := h.job(k.ID); j != nil {
+		h.keepSteps(j)
+	}
+	h.records.Lock()
+	defer h.records.Unlock()
+	if now, err := h.load(k.ID); err == nil {
+		k.Next = now.Next
+	}
+	if err := h.save(k); err != nil {
+		return Event{Kind: Failed, Text: err.Error()}
+	}
+	return last
+}
+
+// named is how files are named in what an engine wrote: relative to the project,
+// whether they are in the folder it worked in or in the user's own.
+func (h *Head) named(top, sub string) []plain.Folder {
+	return append(plain.Folders(top, sub, h.needs.Folder), plain.Folders(h.needs.Folder, "", h.needs.Folder)...)
+}
+
+// brief is what a worker is told.
+func brief(t Task, spoken language.Language) string {
+	text := `You do one task in a project. The folder you are in is a copy of the project made only for you, on its own Git branch. Work only in this folder and stay on this branch. You may commit; what you leave uncommitted is committed for you when you end. A commit message says only what was changed: no line about who or which tool made it, so no Co-Authored-By, no "Generated with" and no link to a session. Do not push and do not merge.
+` + spoken.Ask() + `
+End with a few plain sentences for the user: what you did, and what you did not do or could not check. Name files relative to the project's folder, and use no Markdown.
+
+The task: ` + t.Title
+	if t.Do != "" {
+		text += "\nWhat is to be done: " + t.Do
+	}
+	if t.Done != "" {
+		text += "\nIt is done when: " + t.Done
+	}
+	return text
+}

@@ -1,0 +1,5 @@
+{
+  "address": "engines/process/left",
+  "does": "Remembers on the disk what runs, so that what a crash left behind is found.",
+  "children": []
+}

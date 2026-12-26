@@ -1,0 +1,314 @@
+#console-shell .console-compose { min-width:0; color:var(--text); }
+/* One box: the words and the square button, and under them what they go to. */
+#console-shell .cc-row {
+  position:relative; display:grid; grid-template-columns:auto minmax(0,1fr) repeat(4,auto) 46px; align-items:center;
+  border:1px solid var(--control-edge); background:var(--panel); border-radius:var(--radius-lg);
+}
+#console-shell .cc-row:focus-within { border-color:var(--accent); }
+#console-shell .cc-row::before { content:"›"; grid-area:1 / 1; align-self:start; padding:0 8px 0 12px; color:var(--accent); font:16px/46px var(--mono); }
+#console-shell .cc-input { grid-area:1 / 2 / auto / 7; min-width:0; width:100%; min-height:46px; max-height:142px; margin:0; resize:none; background:transparent; border:0; padding:11px 0; outline:none; font:16px/1.5 var(--mono); color:inherit; caret-color:var(--accent); }
+#console-shell .cc-input::placeholder { color:var(--muted); opacity:1; }
+#console-shell .console-compose button { min-height:34px; min-width:34px; padding:0 8px; border:0; background:transparent; color:var(--muted); border-radius:var(--radius-md); font:12.5px var(--mono); }
+#console-shell .console-compose button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+#console-shell .console-compose button:hover { color:var(--text); background:var(--hover); }
+#console-shell .cp-bar { grid-area:2 / 1 / auto / 3; }
+/* Many of them take a second line, so that the name of the model keeps its room. */
+#console-shell .cc-tools { grid-area:2 / 3; display:flex; }
+#console-shell .cc-row > .cc-tools { flex-wrap:wrap; justify-content:flex-end; max-width:300px; }
+#console-shell .cp-more { grid-area:2 / 4; }
+#console-shell .cc-context { grid-area:2 / 5; }
+#console-shell .console-compose .cc-functions { grid-area:2 / 6 / auto / 8; margin:0 6px 5px 0; }
+#console-shell :is(.cc-tools,.cc-context,.cp-more) { margin-bottom:5px; }
+/* The two marks lie on each other, so that one fades into the other. */
+#console-shell .console-compose .cc-submit {
+  position:relative; grid-area:1 / 7; align-self:end; width:46px; height:46px; font-size:0; color:var(--bg);
+  background:var(--text); background-clip:content-box; padding:6px; border-radius:10px;
+  transition:transform var(--motion-fast) var(--motion-ease), opacity var(--motion-base) var(--motion-soft);
+}
+#console-shell .console-compose .cc-submit:hover { color:var(--bg); background-color:var(--text); background-clip:content-box; }
+#console-shell .console-compose .cc-submit:disabled { opacity:1; cursor:default; }
+#console-shell .cc-submit::before, #console-shell .cc-submit::after {
+  content:""; position:absolute; inset:0; margin:auto; background:currentColor;
+  transition:opacity 100ms var(--motion-soft), transform var(--motion-base) var(--motion-arrive);
+}
+#console-shell .cc-submit::before { width:14px; height:15px; clip-path:polygon(50% 0,100% 46%,86% 60%,59% 33%,59% 100%,41% 100%,41% 33%,14% 60%,0 46%); }
+#console-shell .cc-submit::after { width:11px; height:11px; border-radius:2.5px; opacity:0; transform:scale(.5); }
+#console-shell .cc-submit[data-does="stop"]::before { opacity:0; transform:translateY(-5px); }
+#console-shell .cc-submit[data-does="stop"]::after { opacity:1; transform:none; }
+#console-shell .cc-queue { display:flex; gap:6px; flex-wrap:wrap; }
+#console-shell .cc-item { display:flex; align-items:center; max-width:100%; padding-inline-start:10px; border:1px solid var(--line); border-radius:var(--radius-md); margin-bottom:8px; }
+/* What waits stands in plain lines above the box: the words, then what can be done. */
+#console-shell .console-delivery .cc-item { flex-wrap:wrap; justify-content:flex-end; margin:0; padding:2px 0; border:0; border-top:1px solid var(--line); border-radius:0; }
+#console-shell .console-delivery .cc-item > .cc-words { flex:1 1 220px; min-width:0; min-height:0; margin:6px 0; padding:0; color:var(--text); font:13px/1.5 var(--sans); text-align:start; white-space:normal; overflow-wrap:anywhere; }
+#console-shell .console-delivery .cc-item > .cc-words[aria-expanded="false"] { display:-webkit-box; overflow:hidden; -webkit-box-orient:vertical; -webkit-line-clamp:3; }
+#console-shell .console-delivery .cc-item > .cc-words[aria-expanded="true"] { max-height:40dvh; overflow-y:auto; }
+#console-shell .console-delivery .cc-item button:not(.cc-words) { flex:none; white-space:nowrap; font:12.5px/1.4 var(--sans); }
+#console-shell .console-delivery .cc-reason { margin-bottom:4px; }
+/* The question about a lost message looks as every card does. */
+#console-shell .console-delivery .command-confirm {
+  display:flex; flex-wrap:wrap; gap:0 8px; margin:0 0 16px; padding:14px 18px 16px; background:var(--panel); color:var(--text);
+  border:1px solid var(--line); border-top:2px solid var(--accent); border-radius:var(--radius-lg); box-shadow:var(--shadow);
+}
+#console-shell .console-delivery .command-confirm > :is(strong,p) { flex:0 0 100%; margin:0 0 4px; }
+#console-shell .console-delivery .command-confirm > strong { font:600 19px/1.2 var(--sans); letter-spacing:-.02em; }
+#console-shell .console-delivery .command-confirm > button { min-height:40px; margin-top:8px; padding:4px 14px; border:1px solid var(--control-edge); color:var(--text); font:500 13px/1.35 var(--mono); }
+#console-shell .console-delivery .command-confirm > p + button { background:var(--text); border-color:var(--text); color:var(--bg); }
+@media (max-width:719px) { #console-shell .console-delivery .cc-item > .cc-words { flex-basis:100%; } }
+@media (min-width:701px) { #console-shell .console-delivery .command-confirm { margin-inline-start:76px; } }
+#console-shell .cc-drafts { flex-direction:column; align-items:flex-start; max-height:30dvh; overflow-y:auto; }
+#console-shell .cc-drafts .cc-item { flex:none; }
+/* What only sometimes has something to offer stands in the box's own row, so
+   that nothing moves when it comes. */
+/* The line under the box keeps its place while it is empty. */
+#console-shell .cc-row ~ .cc-feedback:not(.cp-said) { min-height:20px; padding-inline:4px; }
+/* Its words can already stand in the notice above. The place stays. */
+#console-shell .console-compose .cc-row ~ .cc-feedback:not(.cp-said)[hidden] { display:block !important; visibility:hidden; }
+#console-shell .cc-item span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#console-shell .cc-feedback, #console-shell .cc-reason, #console-shell .cc-item { color:var(--muted); font:13px/1.5 var(--sans); }
+#console-shell .console-compose [hidden] { display:none; }
+#console-shell .cc-submit:active { transform:scale(.94); }
+@media (prefers-reduced-motion:reduce) {
+  #console-shell .console-compose .cc-submit, #console-shell .cc-submit::before, #console-shell .cc-submit::after { transition:opacity 100ms; }
+  #console-shell .cc-submit:active { transform:none; }
+}
+/* The provider's functions: the menu at the caret, pictures, picks and facts. */
+#console-shell .cp-above { position:relative; min-width:0; }
+
+#console-shell .cp-row { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; min-height:44px; box-sizing:border-box; padding:6px 10px; border-radius:var(--radius); cursor:pointer; overflow-wrap:anywhere; }
+#console-shell .cp-row code { font:13px var(--mono); }
+#console-shell :is(.cp-row:hover,.cp-row.cp-at) { background:color-mix(in oklab,var(--text) 9%,transparent); }
+#console-shell .cp-meaning { flex:1 1 200px; min-width:0; color:var(--muted); }
+#console-shell .cp-of { margin-inline-start:auto; color:var(--muted); font-size:12px; }
+#console-shell .cp-row[aria-disabled="true"] { cursor:default; color:var(--muted); }
+#console-shell .cp-icon { flex:none; display:inline-flex; width:16px; height:16px; }
+#console-shell .cp-icon svg { width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+#console-shell .cp-word { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+#console-shell .cp-bar { display:flex; flex-wrap:wrap; align-items:center; min-width:0; gap:0 2px; padding:0 0 5px 6px; }
+#console-shell .console-compose .cp-pick { position:relative; display:inline-flex; align-items:center; gap:7px; max-width:100%; overflow:hidden; white-space:nowrap; }
+#console-shell .console-compose .cp-pick:disabled { opacity:.6; }
+#console-shell .cp-name { display:none; }
+#console-shell .cp-value { overflow:hidden; text-overflow:ellipsis; }
+@keyframes cp-new { from { opacity:.6; } }
+#console-shell .cp-pick[data-next]::after { content:attr(data-next); opacity:.6; }
+#console-shell .cp-pick[data-next] .cp-value { display:none; }
+/* The model and its thinking are one chip: a ring as full as the thinking is far. */
+#console-shell .cp-pair { display:inline-flex; min-width:0; max-width:100%; border-radius:var(--radius-md); }
+#console-shell .cp-pair:is(:hover,:has([aria-expanded="true"])) { background:var(--hover); }
+#console-shell .console-compose .cp-pair .cp-pick { background:none; }
+#console-shell .console-compose .cp-pair .cp-pick-model { min-width:0; padding-inline-end:4px; color:var(--text); font-weight:500; text-align:start; }
+/* The name is never cut: where a whole line is too short for it, it takes a second one. */
+#console-shell .cp-pick-model .cp-value { white-space:normal; overflow-wrap:anywhere; }
+#console-shell .console-compose .cp-pair .cp-pick-level { flex:none; padding-inline-start:4px; }
+#console-shell .cp-pick-level::before {
+  content:""; order:3; width:6px; height:6px; margin:-4px 3px 0 1px;
+  border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+}
+#console-shell .cp-ring { width:14px; height:14px; transform:rotate(-90deg); }
+#console-shell .cp-ring svg { stroke-width:2.4; }
+#console-shell .cp-ring path { stroke:color-mix(in oklab,var(--text) 20%,transparent); }
+#console-shell .cp-ring path + path { stroke:var(--accent); stroke-linecap:butt; stroke-dasharray:1; stroke-dashoffset:var(--rest,1); }
+/* Every button keeps its whole words. The folder and the branch give way first, and then the
+   bar takes another line. */
+#console-shell .cp-bar > :is(.cp-pair,.cp-pick-mode,.cp-attach,.cx-files,.cx-functions) { flex:none; }
+#console-shell .console-compose .cp-attach { order:9; justify-content:center; padding:0; }
+#console-shell .cp-dirty { color:var(--warn); }
+/* A part that has no room goes as a whole, the last one first. What the status
+   line under the box already shows is not said twice. */
+#console-shell .console-compose .cp-facts { flex:1 1 0; max-width:max-content; min-width:0; padding-inline-start:0; padding-inline-end:0; display:inline-flex; flex-wrap:wrap; align-content:flex-start; gap:0 16px; height:34px; overflow:hidden; text-align:start; }
+/* Its margin is a part that can go too, so that it can give way entirely. */
+#console-shell .console-compose .cp-facts::before { content:""; width:8px; height:34px; margin-inline-end:-16px; }
+#console-shell .cp-facts > :is([data-part="folder"],[data-part="branch"],[data-part="plan"],[data-part="context"]) { display:inline-flex; align-items:center; gap:7px; height:34px; }
+#console-shell .cp-facts .cp-fact { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+#console-shell .cp-facts .cp-fact ~ .cp-dirty, #console-shell .cp-facts > span > .cp-icon { flex:none; }
+#console-shell .cp-facts > .cp-icon { display:none; }
+#console-shell .cp-facts .cp-icon { width:13px; height:13px; }
+#console-shell .cp-facts > [data-part="provider"],
+#console-shell .cp-facts > [data-part="account"],
+#console-shell .cp-facts > [data-part="context"]:not(.cp-filling,.cp-full) { display:none; }
+#console-shell .console-compose .cp-more { display:none; }
+@media (max-width:640px) {
+  /* The dots hold these too; beside the model they would push its name away. */
+  #console-shell .cc-tools { grid-area:3 / 1 / auto / 8; padding-left:6px; }
+  #console-shell .cc-row > .cc-tools { justify-content:flex-start; max-width:none; }
+  #console-shell .cc-row:not(:has(.cp-bar[data-open="true"])) .cc-tools { display:none; }
+  #console-shell .console-compose .cp-more { display:block; }
+  #console-shell .cp-bar:not([data-open="true"]) > :not(.cp-pair) { display:none; }
+  #console-shell .cc-row:has(.cc-later:not([hidden])) .cc-tools { display:flex; }
+  /* The rest comes below the chip, which stays where it is. */
+  #console-shell .cp-bar[data-open="true"] { grid-area:2 / 1 / auto / 8; }
+  #console-shell .cp-bar[data-open="true"] > .cp-facts:not([hidden]) { flex:0 1 auto; max-width:100%; }
+  #console-shell .cc-row > :is(.cp-more,.cc-context,.cc-functions) { position:relative; z-index:1; }
+  #console-shell .cp-bar[data-open="true"] .cp-pair { flex:0 0 100%; }
+  #console-shell .cc-row :is(.cp-more,.cc-functions) { align-self:start; }
+  #console-shell .cc-row > .cc-context { align-self:start; margin-top:12px; }
+}
+#console-shell .cp-facts > span { white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+#console-shell .cp-full { color:var(--bad); }
+/* The windows of the box stand right above it, at the button that opened them. */
+#console-shell .cp-dialog {
+  --cp-wide:min(560px,calc(100vw - 24px));
+  position:fixed; inset:auto auto var(--cp-bottom,50%) clamp(12px,min(var(--cp-left,50vw),calc(var(--cp-edge,100vw) - var(--cp-wide))),calc(100vw - var(--cp-wide) - 12px));
+  box-sizing:border-box; width:var(--cp-wide); margin:0; padding:4px;
+  max-height:min(620px,calc(100dvh - var(--cp-bottom,24px) - 12px)); overflow:auto; overscroll-behavior:contain;
+  background:var(--panel-2); color:var(--text); border:1px solid var(--line); border-radius:var(--radius-lg);
+  box-shadow:var(--float); font:15px/1.55 var(--sans); transform-origin:60px 100%;
+}
+#console-shell .cp-dialog::backdrop { background:transparent; }
+/* When the window is short the modes scroll, and the line under them stays. */
+#console-shell .cp-dialog[data-kind="mode"] { --cp-wide:min(380px,calc(100vw - 24px)); overflow:hidden; }
+#console-shell .cp-dialog[data-kind="mode"][open] { display:flex; flex-direction:column; }
+#console-shell .cp-dialog[data-kind="mode"] > .cp-list { flex:0 1 auto; min-height:72px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+#console-shell .cp-dialog[data-kind="mode"] > .cp-hint { flex:none; }
+#console-shell .cp-dialog[data-kind="mode"] .cp-head { display:none; }
+#console-shell .cp-dialog[data-kind="about"] { padding:10px 18px 16px; }
+/* The conversations hang from their button in the corner. */
+#console-shell .cp-dialog[data-kind="talks"] { --cp-wide:min(520px,calc(100vw - 24px)); inset:auto auto 54px 8px; padding:6px; max-height:calc(100dvh - 120px); transform-origin:left bottom; }
+#console-shell .cp-dialog[data-kind="talks"] .cp-head { min-height:36px; padding:2px 4px 6px 12px; }
+#console-shell .cp-dialog[data-kind="talks"] > .cc-reason { margin:0; padding:2px 12px 8px; }
+#console-shell .cp-dialog[data-kind="talks"] > .cc-reason:empty { display:none; }
+#console-shell .cp-dialog[data-kind="talks"] button { min-height:32px; padding:4px 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--muted); font:12.5px/1.4 var(--sans); white-space:nowrap; }
+#console-shell .cp-dialog[data-kind="talks"] button:hover { background:color-mix(in oklab,var(--text) 9%,transparent); color:var(--text); }
+#console-shell .cc-find { box-sizing:border-box; width:100%; min-height:36px; margin:0 0 6px; padding:4px 10px; border:1px solid var(--control-edge); border-radius:var(--radius-md); background:transparent; color:var(--text); font:14px/1.5 var(--sans); }
+#console-shell .cc-talk { position:relative; display:flex; align-items:center; gap:2px; padding:7px 6px 8px 12px; border-radius:var(--radius-md); }
+#console-shell .cc-talk:has(.cc-talk-open:hover) { background:color-mix(in oklab,var(--text) 9%,transparent); }
+#console-shell .cc-talk-words { flex:1; min-width:0; }
+#console-shell .cc-talk-name { display:block; overflow:hidden; font-size:14.5px; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+#console-shell .cc-talk-facts { display:flex; flex-wrap:wrap; gap:2px 12px; color:var(--muted); font:12px/1.6 var(--mono); }
+#console-shell .cc-talk-facts > :first-child { white-space:nowrap; }
+#console-shell .cc-talk-here { color:var(--accent); }
+/* One press anywhere on the row opens it; the quiet ones stand above that. */
+#console-shell .cp-dialog[data-kind="talks"] .cc-talk-open { background:none; }
+#console-shell .cc-talk-open::after { content:""; position:absolute; inset:0; border-radius:inherit; }
+#console-shell .cc-talk > button:not(.cc-talk-open) { position:relative; z-index:1; }
+#console-shell .cc-talk > .cc-input { flex:1; min-width:0; min-height:36px; padding:4px 10px; border:1px solid var(--control-edge); border-radius:var(--radius-md); background:var(--bg); }
+@media (pointer:coarse) { #console-shell .cp-dialog[data-kind="talks"] button { min-height:44px; } }
+@media (max-width:719px) {
+  #console-shell .cp-dialog[data-kind="talks"] button { padding-inline:7px; }
+  /* The row itself is the button there; its word would only take the room. */
+  /* The name has a line of its own, so that nothing has to be pushed sideways. */
+  #console-shell .cc-talk:has(> .cc-talk-words) { flex-wrap:wrap; }
+  #console-shell .cc-talk > .cc-talk-words { flex:1 0 100%; }
+  #console-shell .cp-dialog[data-kind="talks"] .cc-talk-words + .cc-talk-open { width:0; min-width:0; padding:0; overflow:visible; color:transparent; }
+}
+#console-shell .cp-head { display:flex; align-items:center; }
+#console-shell .cp-head h2 { flex:1; margin:0; font:600 15px/1.25 var(--sans); letter-spacing:-.01em; }
+#console-shell .console-compose .cp-close { font-size:20px; }
+#console-shell .cp-hint { margin:6px 10px 4px; color:var(--muted); font-size:12.5px; }
+/* The model window: search on top, whose models at the side, the models, and
+   the thinking at its foot. It is as wide as the message box allows. */
+#console-shell .cp-dialog[data-kind="models"][open] { display:grid; }
+#console-shell .cp-dialog[data-kind="models"] {
+  --cp-wide:min(640px,calc(100vw - 24px)); left:max(12px,var(--cp-start,12px));
+  grid-template:auto minmax(0,1fr) auto / 136px minmax(0,1fr); padding:0; overflow:hidden;
+}
+/* Each part keeps its row, also while the search is not shown. */
+#console-shell .cp-seek { grid-area:1 / 1 / auto / -1; display:flex; align-items:center; gap:10px; padding:0 14px; color:var(--muted); border-bottom:1px solid var(--line); cursor:text; }
+#console-shell .cp-filter { flex:1; min-width:0; height:44px; padding:0; border:0; outline:0; background:transparent; color:var(--text); caret-color:var(--accent); font:15px var(--sans); -webkit-appearance:none; appearance:none; }
+#console-shell .cp-filter::placeholder { color:var(--muted); opacity:1; }
+#console-shell .cp-makers { position:relative; grid-row:2; padding:6px; border-inline-end:1px solid var(--line); overflow:hidden auto; }
+#console-shell .console-compose .cp-maker { position:relative; display:flex; align-items:center; gap:9px; width:100%; height:36px; font:13.5px var(--sans); text-align:start; }
+#console-shell .console-compose .cp-maker:hover { background:none; }
+#console-shell .console-compose .cp-aside :is(.cp-letter,.cp-maker-name) { opacity:.65; }
+#console-shell .console-compose .cp-maker[aria-selected="true"] { color:var(--text); }
+#console-shell .cp-letter { display:grid; place-items:center; flex:none; width:20px; height:20px; border:1px solid var(--control-edge); border-radius:var(--radius-md); font:500 11px/1 var(--mono); }
+#console-shell .cp-light { position:absolute; inset:6px 6px auto; height:36px; border-radius:var(--radius-md); background:color-mix(in oklab,var(--text) 8%,transparent); box-shadow:inset 2px 0 0 var(--accent); }
+#console-shell .cp-models { grid-area:2 / 2; height:228px; max-height:100%; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:6px; }
+#console-shell .cp-models > p { margin:7px 10px; color:var(--muted); }
+#console-shell .console-compose .cp-help { display:inline-flex; align-items:center; min-height:36px; margin:4px 10px; padding:0 13px; border:1px solid var(--control-edge); border-radius:var(--radius-md); background:none; color:var(--text); font:500 13px/1.3 var(--mono); text-decoration:none; }
+#console-shell .console-compose .cp-help:is(:hover,:focus-visible) { border-color:var(--accent); }
+#console-shell .console-compose .cp-help:disabled { opacity:.55; }
+#console-shell .cp-list { outline:0; }
+#console-shell .cp-dialog .cp-row { display:flex; flex-wrap:nowrap; align-items:baseline; gap:10px; min-height:36px; padding:7px 10px; border-radius:var(--radius-md); }
+#console-shell .cp-dialog .cp-row strong { flex:none; font-weight:500; white-space:nowrap; }
+#console-shell .cp-dialog .cp-row .cp-meaning { flex:0 1 auto; overflow:hidden; font-size:13.5px; text-overflow:ellipsis; white-space:nowrap; }
+#console-shell .cp-dialog .cp-row:is(:hover,.cp-at) { background:color-mix(in oklab,var(--text) 9%,transparent); }
+#console-shell .cp-dialog .cp-row[aria-selected="true"]:not(.cp-at,:hover) { background:none; }
+#console-shell .cp-dialog .cp-row .cp-of { display:inline-flex; flex:none; align-self:center; margin-inline-start:auto; color:var(--ok); }
+#console-shell .cp-row[data-next] strong { opacity:.6; }
+#console-shell .cp-dialog[data-kind="mode"] .cp-row { flex-direction:column; align-items:stretch; gap:0; position:relative; }
+#console-shell .cp-dialog[data-kind="mode"] .cp-meaning { white-space:normal; font-size:12.5px; }
+#console-shell .cp-dialog[data-kind="mode"] .cp-row[aria-selected="true"] strong { color:var(--accent); }
+#console-shell .cp-dialog[data-kind="mode"] .cp-of { display:none; }
+#console-shell .cp-foot { grid-area:3 / 1 / auto / -1; display:flex; flex-wrap:wrap; align-items:center; align-content:center; gap:0 12px; min-height:52px; padding:0 14px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
+#console-shell .cp-foot .cp-hint { margin:0; font-size:13px; }
+/* Marshal's answer stands under the bar, however long it is. */
+#console-shell .cl-track + .cp-hint { flex:1 0 100%; padding:2px 0 11px; }
+#console-shell .cp-foot:has(.cl-track + .cp-hint) { padding-top:11px; }
+#console-shell .cp-thinks { flex:none; }
+#console-shell .cp-unsaid { display:flex; flex:1; flex-wrap:wrap; align-items:center; gap:0 4px; min-width:0; }
+#console-shell .cp-unsaid > span { margin-right:6px; }
+#console-shell .console-compose .cp-level { min-height:32px; padding:2px 9px; border:0; border-radius:var(--radius-md); background:none; color:var(--text); font:500 12.5px/1.4 var(--mono); }
+@media (hover:hover) { #console-shell .console-compose .cp-level:hover { background:var(--hover); } }
+@media (max-width:640px) { #console-shell .console-compose .cp-level { min-height:44px; } }
+
+/* The thinking, filled by the particles of the model. */
+#console-shell .cl-track { position:relative; flex:1; min-width:0; height:28px; border-radius:var(--radius-round); cursor:ew-resize; touch-action:none; user-select:none; -webkit-user-select:none; }
+#console-shell .cl-track:focus-visible { outline-offset:3px; }
+#console-shell .cl-track[aria-disabled="true"] { cursor:default; opacity:.6; }
+#console-shell .cl-clip { position:absolute; inset:0; border-radius:var(--radius-round); overflow:hidden; background:var(--ground); box-shadow:inset 0 0 0 1px var(--line); }
+#console-shell .cl-fill { position:absolute; inset:0; }
+#console-shell .cl-dots i { position:absolute; bottom:5px; left:0; width:3px; height:3px; margin-left:-1.5px; border-radius:50%; background:var(--muted); }
+#console-shell .cl-name { position:absolute; inset:0; display:grid; place-items:center; color:var(--text); font:500 11.5px/20px var(--mono); pointer-events:none; }
+#console-shell .cl-name::before { content:""; grid-area:1 / 1; width:124px; height:28px; background:radial-gradient(closest-side,var(--ground) 45%,transparent); opacity:.86; }
+#console-shell .cl-word { grid-area:1 / 1; position:relative; }
+/* The handle on the chosen level. A finger finds it also just above and below the bar. */
+#console-shell .cl-track::before { content:""; position:absolute; inset:-6px 0; }
+#console-shell .cl-knob { position:absolute; top:4px; left:-10px; width:20px; height:20px; pointer-events:none; }
+#console-shell .cl-knob::before { content:""; position:absolute; inset:0; border-radius:var(--radius-round); background:var(--text); box-shadow:0 0 0 3px var(--ground); }
+#console-shell .cl-knob[hidden] { display:none; }
+#console-shell .cl-track[data-held] .cl-knob::before { transform:scale(1.1); }
+@media (max-width:640px) {
+  #console-shell .cp-dialog { --cp-wide:calc(100vw - 28px); }
+  #console-shell .cp-dialog[data-kind="models"] { --cp-wide:calc(100vw - 28px); left:14px; grid-template-columns:53px minmax(0,1fr); }
+  #console-shell .cp-maker-name, #console-shell .cp-thinks { display:none; }
+  #console-shell .cp-light { height:40px; }
+  #console-shell .console-compose .cp-maker { justify-content:center; padding:0; }
+  #console-shell .cp-dialog .cp-row { flex-wrap:wrap; gap:0 10px; }
+  #console-shell .cp-dialog .cp-row .cp-meaning { order:3; flex-basis:85%; white-space:normal; }
+  #console-shell .console-compose button { min-height:40px; min-width:40px; }
+  #console-shell .cp-facts > span:not(.cp-icon), #console-shell .console-compose .cp-facts { height:40px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #console-shell .cp-dialog[open] { animation:cp-open 180ms var(--motion-arrive); }
+  #console-shell .cp-value.cp-new { animation:cp-new var(--motion-base) var(--motion-soft); }
+  #console-shell .cp-dialog .cp-of.cp-drawn path { transform-box:fill-box; transform-origin:0 60%; animation:cp-tick 220ms var(--motion-arrive); }
+  #console-shell .cp-light { transition:transform var(--motion-base) var(--motion-arrive), opacity var(--motion-fast) ease-out; }
+  #console-shell .cl-name { transition:transform 160ms var(--motion-arrive); }
+  #console-shell .cl-knob::before { transition:transform var(--motion-fast) var(--motion-arrive); }
+  #console-shell .cl-turn { animation:cl-turn 160ms var(--motion-arrive); }
+}
+@keyframes cp-tick { from { opacity:0; transform:scale(.4); } }
+@keyframes cl-turn { from { opacity:0; transform:translateY(5px); } }
+@media (prefers-reduced-motion:reduce) {
+  #console-shell .cp-dialog[open] { animation:console-fade var(--motion-fast) ease-out; }
+}
+@keyframes cp-open { from { opacity:0; transform:translateY(4px) scale(.975); } }
+
+#console-shell .cp-about { display:grid; grid-template-columns:minmax(110px,max-content) 1fr; gap:6px 16px; margin:8px 0; }
+#console-shell .cp-about dt { color:var(--muted); }
+#console-shell .cp-about dd { margin:0; white-space:pre-line; overflow-wrap:anywhere; }
+/* An open window says the answer itself. */
+#console-shell:has(.cp-dialog[open]) .cp-said { visibility:hidden; }
+/* The messages that wait, next to the box. */
+#console-composer > .console-delivery { max-height:35dvh; overflow:auto; }
+
+/* How full the conversation is: a small ring beside the button. */
+#console-shell .cc-context {
+  flex:none; width:16px; height:16px; margin:0 8px 5px; border-radius:50%;
+  background:conic-gradient(var(--tone,var(--accent)) var(--used,0%),color-mix(in oklab,var(--text) 16%,transparent) 0);
+  mask:radial-gradient(circle,transparent 5.2px,#000 5.8px);
+}
+#console-shell .cc-context[data-tone="warn"] { --tone:var(--warn); }
+#console-shell .cc-context[data-tone="full"] { --tone:var(--bad); }
+
+#console-shell .cc-context[data-window]:not([data-window=""]) { display:none; }
+
+#console-shell .console-mark {
+  flex:none; align-self:center; width:13px; height:11px; margin-inline:14px;
+  font-size:0; background:var(--text);
+  clip-path:polygon(0 100%,0 0,12% 0,50% 49%,88% 0,100% 0,100% 100%,86% 100%,86% 27%,50% 74%,14% 27%,14% 100%);
+}
+@media (max-width:640px) {
+  #console-shell .console-mark { display:none; }
+}
+.console-compose .cp-preview { flex: none; max-width: 48px; max-height: 36px; margin-right: 8px; border-radius: 3px; }

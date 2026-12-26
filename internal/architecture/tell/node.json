@@ -1,0 +1,5 @@
+{
+  "address": "architecture/tell",
+  "does": "Tells an engine in plain text what is on the map.",
+  "children": []
+}

@@ -1,0 +1,390 @@
+/* The colours, sizes and typefaces of the page: dark first. */
+:root {
+  color-scheme:dark;
+  --bg:#0d1016; --panel:#141821; --panel-2:#1b202b; --line:#2a3140; --line-2:#3a4254;
+  --text:#e4e8ef; --muted:#a7b0c0; --dim:#8590a3;
+  --accent:#8fb3ff;
+  --red:#f2677a;
+  --ok:#7fd69a; --ok-bg:rgba(127,214,154,.12); --ok-line:rgba(127,214,154,.5);
+  --needs-line:rgba(240,148,63,.5);
+  --shadow:0 1px 0 rgba(0,0,0,.3);
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:32px; --space-7:48px;
+  --radius:10px; --radius-sm:6px;
+  --ctl:36px;
+}
+/* Explicit theme selection inherits through every surface, including diagrams. */
+[data-theme="light"] {
+  color-scheme:light;
+  --bg:#f6f7f9; --panel:#ffffff; --panel-2:#eef0f4; --line:#dcdfe6; --line-2:#c2c7d2;
+  --text:#1d2330; --muted:#4d5768; --dim:#667085;
+  --accent:#2f5fc4;
+  --red:#b3263a;
+  --ok:#17734f; --ok-bg:rgba(23,115,79,.08); --ok-line:rgba(23,115,79,.45);
+  --needs-line:rgba(180,81,10,.45);
+  --shadow:0 1px 2px rgba(20,28,45,.06);
+}
+/* Touch widths: 44px controls (WCAG 2.5.8 is met at both sizes). */
+@media (max-width:719px) { :root { --ctl:44px; } }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/1.5 var(--sans); }
+b { font-weight: 600; }
+a { color: var(--accent); text-underline-offset: 3px; }
+h1 { font: 600 24px/1.2 var(--sans); letter-spacing: -.02em; margin: 0; }
+h2 { margin: 0; }
+p { margin: var(--space-1) 0; }
+p:empty { display: none; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+th { font: 600 11px/1.4 var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
+
+td, code, pre { font-variant-numeric: tabular-nums; }
+
+a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; }
+
+main { padding: var(--space-5) var(--space-5) var(--space-7); max-width: 1120px; width: 100%; }
+
+/* Controls, including generated settings and confirmation controls. */
+button, input, textarea { font: inherit; }
+button { cursor: pointer; min-height: var(--ctl); padding: var(--space-1) var(--space-3); border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); font-weight: 500; }
+button:where(:hover:not(:disabled)) { border-color: var(--dim); }
+button:disabled { cursor: progress; opacity: 1; color: var(--dim); border-color: var(--line); }
+
+input, textarea { min-height: var(--ctl); max-width: 100%; padding: var(--space-1) var(--space-3); border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); }
+input::placeholder, textarea::placeholder { color: var(--dim); opacity: 1; }
+input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: var(--accent); }
+
+.feedback { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--space-4); padding: var(--space-2) var(--space-4); border-radius: var(--radius); border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); font-weight: 500; }
+.feedback.ok { border-color: var(--ok-line); color: var(--ok); }
+.feedback.bad { border-color: var(--red); color: var(--red); cursor: pointer; }
+.feedback.bad::after { content: "  (click to dismiss)"; font-size: 12px; color: var(--muted); }
+#command-failure { flex: 1 0 100%; grid-column: 1 / -1; margin: 0; max-height: 25vh; overflow: auto; }
+
+.feedback.wait { color: var(--muted); }
+
+.command-confirm { padding: var(--space-4); background: var(--panel); border: 1px solid var(--needs-line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.command-confirm button { margin: var(--space-2) var(--space-2) 0 0; }
+.command-confirm { flex: 1 0 100%; margin-block: var(--space-2); }
+
+/* The tables of an answer. */
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); vertical-align: baseline; }
+tbody tr:last-child td { border-bottom: 0; }
+
+code, pre { font-family: var(--mono); }
+
+@media (max-width: 719px) {
+  main { padding: var(--space-4) var(--space-4) 96px; }
+}
+
+/* Layout: every page is centred in the space beside the menu. Lists take the width, text stays in a readable column. */
+main { max-width: none; padding-inline: var(--space-6); }
+
+@media (max-width: 719px) { main { padding-inline: var(--space-4); } }
+
+/* == Motion ==
+   Only transform and opacity move: fast for feedback, base for what appears or changes, panel for panels.
+   With the system's Reduce motion on, movement jumps to its end and a fade lasts at most 150ms. The shorter
+   tokens only cap fades: anything that moves still needs its own guard, as console_motion_test.go checks. */
+:root { --motion-fast:120ms; --motion-base:180ms; --motion-panel:240ms; --motion-ease:ease-out; }
+/* Arrivals start fast and land softly; small changes are a little gentler. */
+:root { --motion-arrive:cubic-bezier(.16,1,.3,1); --motion-soft:cubic-bezier(.2,.7,.2,1); --motion-slow:320ms; }
+@media (prefers-reduced-motion:reduce) {
+  :root { --motion-base:150ms; --motion-panel:150ms; --motion-slow:150ms; }
+}
+
+/* Console uses the page's font stacks and browser theme choice. */
+#console-shell {
+  --bg:#0b0d11; --panel:#111318; --panel-2:#181a1e; --line:#24272e;
+  --control-edge:light-dark(#858994, #646973);
+  --text:#dfe5ec; --muted:#9ba0aa; --accent:#41b8ee; --warn:#edaf34;
+  --ok:#4cc38a; --bad:#ff6b70; --add-bg:#12291d; --del-bg:#331517; --ok-bg:#143021;
+  /* --line edges containers; a control's edge needs 3:1. */
+  --line-2:var(--muted);
+  --radius:6px; --radius-sm:4px;
+  /* Small parts, cards and windows, and what is round. */
+  --radius-md:4px; --radius-lg:6px; --radius-round:999px;
+  /* A control under the pointer, and one that is chosen. */
+  --hover:color-mix(in oklab,var(--text) 6%,transparent); --chosen:color-mix(in oklab,var(--text) 11%,transparent);
+  --float:0 0 0 1px rgb(0 0 0 / .25), 0 24px 60px -16px rgb(0 0 0 / .7);
+  /* The ground under a model's particles. */
+  --ground:#0e1015;
+  --shadow:0 1px 0 rgba(0,0,0,.05), 0 18px 40px -18px rgba(0,0,0,.45);
+  position:relative; display:flex; flex-direction:column; height:100vh; height:100dvh; padding:0;
+  background:var(--bg); color:var(--text); font:15px/1.55 var(--sans);
+  /* What slides in from outside must not become a place to scroll to. */
+  -webkit-font-smoothing:antialiased; overflow-wrap:anywhere; overflow:clip;
+}
+[data-theme="light"] #console-shell {
+  --bg:#f5f6f8; --panel:#ffffff; --panel-2:#ffffff; --line:#dcdfe5;
+  --text:#14171c; --muted:#586070; --accent:#09608f; --warn:#8a5a00;
+  --ok:#17734a; --bad:#c0262c; --add-bg:#e4f5ea; --del-bg:#fbe6e6; --ok-bg:#e1f3e8;
+  --float:0 0 0 1px rgb(20 28 45 / .04), 0 24px 60px -20px rgb(20 28 45 / .35); --ground:#f7f8fa;
+}
+#console-health { flex:1; min-height:0; overflow:auto; }
+#console-shell #console-section a { margin-left:0; }
+#console-logs:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
+#console-map { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+#console-shell .console-scroll {
+  /* Positioned, so that words only for a screen reader scroll along and never make the page longer. */
+  position:relative; flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  display:flex; flex-direction:column;
+}
+#console-shell .console-scroll .command-confirm { flex:none; }
+#console-shell .console-column { width:100%; max-width:760px; margin:0 auto; padding:26px 20px 18px; }
+#console-shell .console-column:has(#console-thread > *) {
+  display:flex; flex-direction:column; flex:1; min-height:0;
+}
+/* Short conversations end at the card. Long ones keep the thread's
+   scroll anchor, with room to read even under a tall review. */
+#console-thread, #console-thread .console-thread { display:contents; }
+#console-thread .console-thread > * { flex:none; min-width:0; }
+#console-thread .console-thread > .ct-viewport { flex:0 1 auto; overscroll-behavior-y:auto; }
+#console-thread .ct-viewport:has(.ct-list > li) { min-height:min(6rem,24dvh); }
+#console-thread .ct-list { padding-top:14px; }
+/* It lies on the end of the conversation, never on the card below, and takes no room. At
+   the right it covers no button of a reply. */
+#console-thread .ct-jump { position:relative; bottom:auto; align-self:flex-end; height:36px; margin:-46px 14px 10px 0; }
+@media (pointer:coarse), (max-width:640px) { #console-thread .ct-jump { height:44px; margin-top:-54px; } }
+#console-lead { flex:none; }
+/* The column already has the side padding. */
+#console-shell .console-column .ct-list { padding-inline:0; }
+#console-lead {
+  font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em;
+  text-wrap:balance; padding:0 0 10px;
+}
+#console-attention { flex:none; min-width:0; }
+#console-attention:has(.ca-card) { margin-bottom:10px; }
+/* One centred column: the composer and its results line up with the text above. */
+#console-composer {
+  position:relative; flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 0;
+}
+#console-feedback {
+  flex:none; width:100%; max-width:760px; margin:0 auto; padding-inline:20px;
+  max-height:35vh; max-height:35dvh; overflow:auto; overscroll-behavior:contain;
+}
+#console-feedback .feedback { margin:0; }
+/* A short word floats over the message box and moves nothing. Questions and
+   failures keep a place of their own. */
+#console-feedback:not(:has(.command-confirm,#command-failure:not([hidden]))) { position:relative; z-index:6; overflow:visible; }
+#console-feedback .feedback:is(.ok,.wait) {
+  position:absolute; left:50%; bottom:10px; translate:-50% 0; width:max-content; max-width:calc(100% - 40px); padding:6px 16px;
+  border:1px solid var(--line); border-radius:var(--radius-md); background:var(--panel-2); box-shadow:var(--float); font:500 13px/1.5 var(--sans);
+}
+/* A card's buttons stand right above the box: the word goes to the top then. */
+#console-shell:has(#console-attention .ca-card) #console-feedback .feedback:is(.ok,.wait) { position:fixed; top:14px; bottom:auto; }
+#console-shell:has(#console-attention .ca-card) #console-feedback:not(:has(.command-confirm,#command-failure:not([hidden]))) { translate:none; transition:none; }
+@media (min-width:720px) { #console-shell:has(#console-attention .ca-card) #console-feedback .feedback:is(.ok,.wait) { left:auto; right:20px; translate:none; } }
+/* While the page begins the word stands beside the question, not on it. */
+@media (min-width:720px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { left:auto; right:20px; translate:none; } }
+@media (max-width:719px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { bottom:56px; } }
+/* What failed is said in the frame of the page's other notices, and the whole line is its button. */
+#console-feedback #command-failure:not([hidden]) {
+  display:flex; align-items:center; gap:14px; margin:0 0 8px; padding:8px 12px; color:var(--text); background:var(--panel);
+  border:1px solid var(--line); border-radius:var(--radius-md); box-shadow:none; font:14px/1.5 var(--sans);
+}
+#console-feedback #command-failure::before { content:""; flex:none; width:7px; height:7px; border-radius:50%; background:var(--bad); }
+#console-feedback #command-failure::after { content:"Dismiss"; flex:none; margin-left:auto; color:var(--accent); font:500 13px/1.5 var(--sans); }
+#console-feedback #command-failure:hover::after { text-decoration:underline; text-underline-offset:3px; }
+#console-feedback button { min-height:44px; max-width:100%; white-space:normal; }
+/* A lost connection is one line over the page: nothing under it moves. */
+#console-lost { position:absolute; z-index:6; top:4px; right:14px; display:flex; align-items:center; gap:4px; box-sizing:border-box; max-width:calc(100% - 16px); padding:0 14px; border-radius:var(--radius-lg); background:var(--panel-2); box-shadow:inset 0 0 0 1px var(--line),var(--float); }
+#console-lost:not(:has(> :not([hidden]))) { visibility:hidden; box-shadow:none; }
+#console-lost > p { margin:0; padding:6px 0; color:var(--warn); font:13px/1.5 var(--sans); font-variant-numeric:tabular-nums; }
+#console-shell #console-lost > button { flex:none; min-height:32px; margin:0 -10px 0 0; padding:0 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--text); font:500 13px/1.5 var(--sans); }
+#console-shell #console-lost > button:hover { background:var(--hover); }
+body.is-expired #console-shell .console-column { padding-top:66px; }
+@media (max-width:719px) { #console-lost { right:8px; } #console-shell[data-section]:not([data-section="chat"]) #console-lost { top:auto; bottom:53px; } #console-shell #console-lost > button { min-height:44px; } }
+/* The first screen: the question, the box and three ways to begin, in the middle. */
+/* When much waits here, that scrolls: the box is always in sight. */
+#console-shell[data-start] #console-chat { flex:0 1 auto; margin-top:auto; }
+#console-shell[data-start] .console-status-row { margin-top:auto; }
+#console-shell[data-start] #console-lead { padding-bottom:0; }
+/* A line of its own under the headline does not touch it. */
+#console-shell[data-start] #console-lead:has(~ .return-note:not([hidden]), ~ #console-told > *) { padding-bottom:14px; }
+#console-shell[data-start] .console-column { display:flex; flex-direction:column; flex:0 1 auto; min-height:0; padding-top:0; padding-bottom:10px; }
+#console-shell[data-start] #console-composer { margin-bottom:7vh; }
+#console-shell[data-start] #console-thread .ct-list { padding-block:0; }
+#console-shell[data-start] #console-composer .cc-row ~ .cc-feedback:empty { min-height:7px; }
+/* Notices and what waits can fill the page. Then nothing hangs below the box, where the
+   status line would be. */
+#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) .console-column { padding-top:14px; }
+#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-composer { margin-bottom:8px; }
+#console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { position:static; padding:0 0 8px; }
+@media (max-height:600px) { #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts button:not(.go-on) { display:none; }
+  #console-shell[data-start]:has(.cw-box) #console-starts .go-on { margin-top:8px; } }
+/* Lower still, the answers of what waits need that line as well. */
+@media (max-height:540px) { #console-shell[data-start]:has(.cw-box) #console-starts { display:none; } }
+@media (max-width:640px) {
+  #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts button { flex:none; }
+}
+/* The steps that Marshal offers next stand under the box, quiet as the ways to begin. */
+#console-starts { position:absolute; inset:100% 20px auto; display:flex; flex-wrap:wrap; gap:8px; }
+/* Beside a card the box stands at the foot of the page: its room is above it. */
+#console-shell:not([data-start]) #console-starts:not([hidden]) { position:static; padding:0 0 8px; }
+@media (max-width:640px) { #console-shell #console-starts { inset-inline:14px; } }
+#console-shell #console-starts button { padding:7px 11px; border:1px solid var(--line); border-radius:var(--radius-md); background:none; color:var(--muted); font:13px/1.55 var(--sans); text-align:left; }
+#console-shell #console-starts button.go-on { color:var(--text); border-color:var(--control-edge); }
+#console-shell #console-starts button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }
+#console-shell[data-start]:has(.cp-dialog[open]) #console-lead { opacity:0; }
+#console-functions { max-height:35dvh; overflow:auto; }
+/* Leave the status line below the sheet. */
+.console-status-row { position:relative; display:flex; flex:none; border-top:1px solid var(--line); }
+#console-status { flex:1; min-width:0; }
+#console-open-runs, #console-look {
+  flex:none; min-width:44px; min-height:44px; padding-inline:8px; border:0; background:var(--bg);
+  color:var(--muted); font:12.5px var(--mono);
+}
+:is(#console-open-runs,#console-look):is(:hover,[aria-expanded="true"]) { color:var(--text); }
+#console-look:not([hidden]) { display:flex; align-items:center; gap:8px; padding-inline:12px; }
+#console-look b { font-weight:400; }
+#console-look span { position:relative; width:15px; height:15px; }
+#console-look svg { position:absolute; inset:0; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+[data-theme="dark"] #console-look svg + svg, [data-theme="light"] #console-look svg:first-child { opacity:0; transform:rotate(-60deg) scale(.6); }
+#console-open-runs { padding-inline:12px; }
+@media (max-width:640px) { #console-look b { display:none; } #console-look:not([hidden]), #console-open-runs { padding-inline:8px; } }
+#console-menu .command-confirm { margin:4px 10px 8px; }
+#console-project { flex:none; padding:8px 10px; color:var(--muted); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#console-shell a {
+  display:flex; align-items:center; margin-left:auto; padding:0 8px; min-height:44px;
+  flex:none; max-width:100%; border-radius:var(--radius-sm); transition:transform 120ms ease-out;
+}
+#console-shell a:hover { background:var(--panel-2); }
+#console-shell a:active { transform:scale(.98); }
+
+#console-shell :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+@media (max-width:640px) {
+  #console-shell .console-column { padding:18px 14px 20px; }
+  #console-composer { padding-inline:14px; }
+  #console-feedback { padding-inline:14px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #console-shell a { transition:none; }
+  #console-shell a:active { transform:none; }
+}
+
+.waiting-count {
+  margin-inline-start: 6px;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  font: 12px var(--mono);
+}
+#console-shell .waiting-count { color: var(--warn); }
+.return-note:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 14px;
+}
+/* The notices scroll inside a bounded part of the height, less of it beside a
+   conversation, and the buttons of a long one stand at its beginning. */
+#console-told { flex: 0 1 auto; min-width: 0; max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* In a low window they give way first, down to one of them. */
+#console-told:has(> :not([hidden])) { min-height: 56px; }
+#console-told > .return-note:not([hidden]) { align-items: flex-start; }
+#console-told .told-words { padding-block: 7px; }
+.console-column:has(.ct-list > li) > #console-told { max-height: 20dvh; }
+.console-column:has(.ct-list > li):has(.cw-box, .ca-card) > #console-told { max-height: 9dvh; }
+.told-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.told-words ul { margin: 4px 0 0; padding-inline-start: 18px; color: var(--muted); }
+.return-note button, .retry-now {
+  flex: none;
+  color: var(--accent);
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  min-height: 36px;
+  padding-inline: 10px;
+}
+.retry-now { align-self: flex-start; margin: 4px 12px; }
+
+#console-shell .console-theme {
+  box-sizing:border-box; width:min(360px,calc(100vw - 24px)); padding:16px;
+  max-height:calc(100dvh - 24px); overflow:auto; border:1px solid var(--line);
+  border-radius:var(--radius-lg); color:var(--text); background:var(--panel-2); box-shadow:var(--float);
+}
+/* The page behind it is the preview, so it stays as it is. */
+#console-shell .console-theme::backdrop { background:transparent; }
+#console-shell .console-theme h2 { margin:0; font:600 16px var(--sans); }
+#console-shell .console-theme p { color:var(--muted); font:14px/1.5 var(--sans); }
+#console-shell .console-theme button {
+  display:block; width:100%; min-height:44px; padding:6px 10px; text-align:left;
+  border:0; border-radius:var(--radius-md); background:transparent; color:inherit; font:inherit;
+}
+#console-shell .console-theme button[aria-pressed=true] { background:var(--chosen); }
+#console-shell .console-theme button[aria-pressed=true]::after { content:"✓"; float:right; color:var(--accent); }
+#console-shell .console-theme button:not([aria-pressed=true]):hover { background:var(--hover); }
+#console-shell .console-hint {
+  position:fixed; z-index:30; pointer-events:none; padding:5px 9px;
+  max-width:min(340px,calc(100vw - 32px)); box-sizing:border-box;
+  border:1px solid var(--muted); border-radius:4px; background:var(--panel-2);
+  color:var(--text); font:13px/1.45 var(--sans); overflow-wrap:anywhere;
+}
+#console-shell .ca-card .ca-head { flex-wrap:wrap; }
+#console-shell .cs-line:has(.cs-item[aria-haspopup]:is(:hover,:focus)) + .cs-info::after { content:" · Enter"; }
+#console-shell .ca-wait { font-variant-numeric:tabular-nums; }
+@media (prefers-reduced-motion:no-preference) {
+  #console-shell { --motion-ease:cubic-bezier(.25,1,.5,1); }
+  #console-shell :is(.console-theme,.console-functions dialog:not(.cf-functions))[open]:not([inert]) {
+    animation:console-open 120ms var(--motion-ease);
+  }
+  #console-shell :is(.console-hint,.cp-doing:not([hidden])) { animation:console-fade 120ms ease-out; }
+  #console-shell .ct-icon::before, #console-shell .ct-icon::after { transition:opacity 150ms ease-out; }
+  #console-shell .cs-info:not([hidden]) { animation:console-fade 120ms 500ms backwards; }
+  #console-shell[data-quick-hint=true] .cs-info:not([hidden]) { animation-delay:0ms; }
+  #console-feedback .feedback:is(.ok,.wait):not([hidden]) { animation:console-lift var(--motion-panel) var(--motion-arrive); }
+  :root:has(#console-shell:not([hidden]))::view-transition-old(root),
+  :root:has(#console-shell:not([hidden]))::view-transition-new(root) { animation-duration:180ms; }
+}
+@keyframes console-open { from { opacity:0; transform:scale(.98); } }
+@keyframes console-fade { from { opacity:0; } }
+@keyframes console-lift { from { opacity:0; transform:translateY(8px); } }
+@media (prefers-reduced-motion:no-preference) {
+  #console-look svg { transition:opacity var(--motion-base) ease-out, transform 260ms var(--motion-arrive); }
+  #console-starts button { transition:transform var(--motion-fast) var(--motion-arrive); }
+  #console-lead { transition:opacity 80ms ease-out; }
+}
+
+/* ---- shared by the sections: one switch and one search field */
+#console-shell button.cv-switch { display:flex; align-items:flex-start; gap:14px; padding:4px 0; border:0; background:none; color:var(--text); text-align:start; }
+#console-shell .cv-switch > i { position:relative; flex:none; width:34px; height:20px; margin-top:2px; box-sizing:border-box; border:1px solid var(--control-edge); border-radius:var(--radius-round); background:var(--panel); }
+#console-shell .cv-switch > i::before { content:""; position:absolute; left:3px; top:3px; width:12px; height:12px; border-radius:var(--radius-round); background:var(--muted); }
+#console-shell .cv-switch[aria-checked="true"] > i { border-color:var(--accent); }
+#console-shell .cv-switch[aria-checked="true"] > i::before { background:var(--accent); transform:translateX(14px); }
+#console-shell input.cv-find { box-sizing:border-box; min-width:0; height:40px; min-height:40px; margin:0; padding:0 12px; color:var(--text); background:var(--panel); border:1px solid var(--control-edge); border-radius:var(--radius-sm); font:14px/1.5 var(--sans); }
+#console-shell input.cv-find::placeholder { color:var(--muted); opacity:1; }
+#console-shell input.cv-find:focus { border-color:var(--accent); outline:0; }
+@media (max-width:719px) { #console-shell input.cv-find { height:44px; font-size:16px; } }
+@media (prefers-reduced-motion:no-preference) { #console-shell .cv-switch > i::before { transition:transform var(--motion-fast) var(--motion-arrive); } }
+
+/* What the next message is about, over the box that takes it. */
+#console-about:not([hidden]) { display:flex; align-items:center; gap:8px; width:fit-content; max-width:100%; margin:0 0 8px; padding:2px 4px 2px 12px; border:1px solid var(--line); border-radius:var(--radius); font-size:13px; color:var(--muted); }
+#console-about span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#console-about button { min-width:32px; min-height:32px; border:0; background:none; color:inherit; font:inherit; font-size:16px; cursor:pointer; }
+#console-about button:hover { color:var(--text); }
+
+/* The first stop of the Tab key: past the sections, to what is open. */
+#console-skip { position:absolute; left:8px; top:-60px; z-index:30; padding:10px 14px; background:var(--accent); color:var(--bg); border-radius:var(--radius); font:14px var(--sans); }
+#console-skip:focus { top:8px; }
+/* Faint dots in the corner of the empty page. */
+#console-shell { isolation:isolate; }
+#console-dots {
+  position:absolute; right:0; bottom:0; z-index:-1; width:min(62%,760px); height:58%; pointer-events:none;
+  background-image:radial-gradient(var(--accent) 1px,transparent 1.3px), radial-gradient(var(--muted) 1px,transparent 1.3px);
+  background-size:6px 6px,9px 9px; background-position:0 0,3px 4px; opacity:.3;
+  mask-image:linear-gradient(to top left,#000,transparent 62%);
+}
+#console-dots[hidden] { display:none; }

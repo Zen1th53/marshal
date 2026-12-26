@@ -1,0 +1,15 @@
+{
+  "address": "engines",
+  "does": "Claude, Codex and others, only over ACP.",
+  "children": [
+    "adapters",
+    "session",
+    "models",
+    "limits",
+    "process",
+    "accounts",
+    "skills",
+    "played"
+  ],
+  "imports": ["golang.org/x/sys"]
+}

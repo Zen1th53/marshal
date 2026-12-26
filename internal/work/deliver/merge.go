@@ -1,0 +1,204 @@
+package deliver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// Merge joins the worker's branch into the user's branch and keeps the history
+// of both. It returns the name of the user's branch. The text of an error is a
+// sentence for the user, and then nothing was changed.
+//
+// The merged commit is made beside every folder first. Only when it is whole
+// does the user's branch step forward to it, so nothing is ever half-merged.
+func Merge(ctx context.Context, git Git, top, branch, into, title string) (string, error) {
+	into, err := Into(ctx, git, top, into)
+	if err != nil {
+		return "", err
+	}
+	theirs, err := Tip(ctx, git, top, branch)
+	if err != nil {
+		return "", err
+	}
+	ours, err := Tip(ctx, git, top, into)
+	if err != nil {
+		return "", err
+	}
+	if _, _, code := git(ctx, top, "merge-base", "--is-ancestor", theirs, ours); code == 0 {
+		return into, nil // it is in there already
+	}
+	out, says, code := git(ctx, top, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
+	parts := strings.Split(strings.TrimRight(out, "\x00\n"), "\x00")
+	switch {
+	case code == 1:
+		return "", &Conflict{Into: into, Files: parts[1:]}
+	case code == 129:
+		return "", errors.New("Nothing was merged, because the Git on this computer is too old; version 2.38 or newer is needed.")
+	case code != 0:
+		return "", refused(says)
+	}
+	made, says, code := git(ctx, top, "commit-tree", parts[0], "-p", ours, "-p", theirs, "-m", Title(branch, title))
+	if code != 0 {
+		return "", refused(says)
+	}
+	made = strings.TrimSpace(made)
+
+	folder, err := openIn(ctx, git, top, into)
+	if err != nil {
+		return "", err
+	}
+	if folder == "" {
+		if rebased(ctx, git, top, into) {
+			return "", fmt.Errorf("Nothing was merged, because your branch %s is in the middle of a rebase.", into)
+		}
+		if _, says, code := git(ctx, top, "update-ref", "-m", "merge "+branch, "refs/heads/"+into, made, ours); code != 0 {
+			return "", refused(says)
+		}
+		return into, nil
+	}
+	_, says, code = git(ctx, folder, "merge", "--ff-only", "--no-squash", "--no-autostash", "--no-overwrite-ignore", "--quiet", made)
+	if code != 0 {
+		// Git names the files that are in the way on lines of their own.
+		var files []string
+		for _, line := range strings.Split(says, "\n") {
+			if file, ok := strings.CutPrefix(line, "\t"); ok {
+				files = append(files, file)
+			}
+		}
+		if len(files) > 0 {
+			slices.Sort(files)
+			return "", &InTheWay{Folder: folder, Into: into, Tip: ours, Files: files}
+		}
+		return "", refused(says)
+	}
+	return into, nil
+}
+
+// Into is the user's branch that work goes into: the one named, or else the one open now.
+func Into(ctx context.Context, git Git, top, named string) (string, error) {
+	if named != "" { // else no branch was open when the worker started
+		return named, nil
+	}
+	open, _, code := git(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if code != 0 {
+		return "", errors.New("Your folder is on no branch, so there is nothing to merge this work into.")
+	}
+	return strings.TrimSpace(open), nil
+}
+
+// Title is what the commit of a merge says.
+func Title(branch, title string) string { return "Merge " + branch + ": " + title }
+
+// Conflict is the error of Merge when both sides changed the same places.
+type Conflict struct {
+	Into  string
+	Files []string
+}
+
+func (c *Conflict) Error() string {
+	return fmt.Sprintf("Nothing was merged, because this work and your branch %s both changed the same places in %s.", c.Into, strings.Join(c.Files, ", "))
+}
+
+// InTheWay is the error of Merge when the user has changes in no commit in files that the
+// work changes too.
+type InTheWay struct {
+	Folder string // where the branch Into is open
+	Into   string
+	Tip    string // its last commit
+	Files  []string
+}
+
+func (w *InTheWay) Error() string {
+	return fmt.Sprintf("Nothing was merged, because this work changes %s, and there you have changes of your own that are in no commit. No worker can repair that: commit your changes or put them aside, then accept this work again.", strings.Join(w.Files, ", "))
+}
+
+// Has reports whether a commit is in the history of another one.
+func Has(ctx context.Context, git Git, top, commit, in string) bool {
+	_, _, code := git(ctx, top, "merge-base", "--is-ancestor", commit, in)
+	return code == 0
+}
+
+// Parted is the last commit that two have in common, or empty.
+func Parted(ctx context.Context, git Git, top, one, other string) string {
+	out, _, code := git(ctx, top, "merge-base", one, other)
+	if code != 0 {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// Tip is the last commit of a branch.
+func Tip(ctx context.Context, git Git, top, branch string) (string, error) {
+	out, _, code := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
+	if code != 0 {
+		if strings.HasPrefix(branch, "marshal/") { // a worker's, whose name says nothing to the user
+			return "", errors.New("The branch with this work is not there any more.")
+		}
+		return "", fmt.Errorf("The branch %s is not there any more.", branch)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// openIn returns the folder in which a branch is open, or "".
+func openIn(ctx context.Context, git Git, top, branch string) (string, error) {
+	open, err := Open(ctx, git, top)
+	return open[branch], err
+}
+
+// Open are the folders in which branches are open, by branch.
+func Open(ctx context.Context, git Git, top string) (map[string]string, error) {
+	out, says, code := git(ctx, top, "worktree", "list", "--porcelain")
+	if code != 0 {
+		return nil, refused(says)
+	}
+	folder, open := "", map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		if path, ok := strings.CutPrefix(line, "worktree "); ok {
+			folder = path
+		}
+		if branch, ok := strings.CutPrefix(line, "branch refs/heads/"); ok && open[branch] == "" {
+			if _, err := os.Stat(folder); err == nil {
+				open[branch] = folder
+			}
+		}
+	}
+	return open, nil
+}
+
+// rebased reports whether some folder is in the middle of a rebase of a branch.
+// Git does not list the branch as open there, and moves it when the rebase ends.
+func rebased(ctx context.Context, git Git, top, branch string) bool {
+	out, _, _ := git(ctx, top, "worktree", "list", "--porcelain")
+	for _, line := range strings.Split(out, "\n") {
+		folder, ok := strings.CutPrefix(line, "worktree ")
+		if !ok {
+			continue
+		}
+		for _, name := range []string{"rebase-merge/head-name", "rebase-apply/head-name"} {
+			path, _, code := git(ctx, folder, "rev-parse", "--git-path", name)
+			if code != 0 {
+				continue
+			}
+			if path = strings.TrimSuffix(path, "\n"); !filepath.IsAbs(path) {
+				path = filepath.Join(folder, path)
+			}
+			if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == "refs/heads/"+branch {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func refused(says string) error {
+	line, _, _ := strings.Cut(strings.TrimSpace(says), "\n")
+	for _, mark := range []string{"fatal: ", "error: "} {
+		line = strings.TrimPrefix(line, mark)
+	}
+	return errors.New("Nothing was merged, because Git refused it: " + line)
+}

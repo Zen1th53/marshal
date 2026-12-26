@@ -1,0 +1,5 @@
+{
+  "address": "settings/statusline",
+  "does": "What the status line shows.",
+  "children": []
+}

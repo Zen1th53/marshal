@@ -1,182 +1,83 @@
-name: Release Engineering
+name: release
 
+# By a tag it only checks and builds, and so it does by hand. It publishes only when it
+# is started by hand, on the tag of the version, with "publish" set to "yes".
+# The steps of a release are in RELEASE.md.
 on:
   push:
-    # Any release tag, not one literal version. Pinning a single tag here meant
-    # the workflow never woke for a later release at all, which is quieter and
-    # more confusing than a build that runs and refuses.
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+    tags: ['v[0-9]*']
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v0.2.0)'
+        description: The version without a "v", such as 1.2.0
         required: true
+        type: string
+      publish:
+        description: Publish it for everybody
+        required: true
+        type: choice
+        options: ['no', 'yes']
+        default: 'no'
 
 permissions:
-  actions: read
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  VERSION: ${{ inputs.version }}
 
 jobs:
-  build-release:
-    name: Build & Publish Release Artifacts
-    # Ubuntu 24.04 hosted runners restrict the user namespaces required by bwrap.
-    runs-on: ubuntu-22.04
-    timeout-minutes: 180
-    env:
-      MARSHAL_CLOUD_ENDPOINT: 'off'
-      GOFLAGS: -buildvcs=false
-
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.version || github.ref }}
-          fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: 'go.mod'
+          go-version-file: go.mod
           cache: false
-
-      # The latest build cache CI saved on main, which built and vetted both
-      # editions; restored only, a tag never saves one.
-      - name: Restore Go build and module cache
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - name: Check, build and pack
+        run: |
+          version="${VERSION:-${GITHUB_REF_NAME#v}}"
+          tools/release-rehearsal.sh "$version" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-checks-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            go-checks-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
-            go-checks-${{ runner.os }}-
+          name: release
+          path: dist/
+          if-no-files-found: error
 
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      # Only needed when the release goes to another repository than this one.
+      OTHER: ${{ secrets.RELEASE_TOKEN }}
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refuse what is not ready
+        run: |
+          refuse() { echo "::error::$*"; exit 1; }
+          [ "$GITHUB_REF" = "refs/tags/v$VERSION" ] || refuse "start it on the tag v$VERSION, not on $GITHUB_REF"
+          [ -s "docs/releases/$VERSION.md" ] || refuse "docs/releases/$VERSION.md with the release text is missing"
+          to=$(sed -n 's/^repo="\(.*\)"$/\1/p' install.sh)
+          [ -n "$to" ] || refuse "install.sh names no repository"
+          grep -qF "\"https://github.com/$to\"" internal/install/offer.go || refuse "the update inside Marshal looks in another repository than $to"
+          [ "$to" = "$GITHUB_REPOSITORY" ] || [ -n "$OTHER" ] || refuse "publishing to $to needs the secret RELEASE_TOKEN"
+          echo "TO=$to" >>"$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          python-version: '3.11'
-
-      # The release gate below takes the test suites from the commit's CI run
-      # (MARSHAL_RELEASE_SUITE_FROM_CI), so this job runs no tests and needs
-      # neither tmux, bubblewrap nor socat. A full local qualification without
-      # that variable does need them.
-      - name: Install release dependencies
+          name: release
+          path: dist
+      - name: Publish
         run: |
-          python -m pip install --upgrade pip
-          pip install cryptography==49.0.0
-          go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
-
-      - name: Determine Version
-        id: version
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG_NAME="${{ github.event.inputs.version }}"
-          else
-            TAG_NAME="${GITHUB_REF#refs/tags/}"
-          fi
-          VERSION_NUM="${TAG_NAME#v}"
-          # Validate the tag's shape rather than a literal version. Pinning one
-          # release number here meant every later tag failed this step and
-          # published nothing, which reads as a broken build rather than a
-          # refused one.
-          printf '%s' "$TAG_NAME" | grep -Eq "^v[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$"
-          test "$(git cat-file -t "$TAG_NAME")" = "tag"
-          test "$(git rev-parse "$TAG_NAME^{commit}")" = "$(git rev-parse HEAD)"
-          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION_NUM}" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          RELEASE_NOTES="release/RELEASE_NOTES_${VERSION_NUM}.md"
-          test -f "$RELEASE_NOTES"
-          echo "release_notes=${RELEASE_NOTES}" >> "$GITHUB_OUTPUT"
-          COMMIT_EPOCH=$(git show -s --format=%ct HEAD)
-          BUILD_DATE=$(date -u -d "@${COMMIT_EPOCH}" +%Y-%m-%dT%H:%M:%SZ)
-          echo "build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
-          # A tag carrying a prerelease suffix is published as one. Marking it
-          # is what keeps install.sh and /update from offering a candidate to
-          # someone who asked for a release: both follow the latest release,
-          # and a prerelease is not it.
-          case "$TAG_NAME" in
-            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
-            *)   echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
-          esac
-
-      # Only a commit whose own CI run passed is released. A tag may be pushed
-      # while that run is still going, so this step waits for it instead of
-      # failing at once. Only runs from pushes count: a pull request run tests
-      # the merge ref rather than this commit and skips the governed edition.
-      # The commit is the tag's (on a manual dispatch github.sha is the branch
-      # head, not the tag).
-      - name: Require a successful CI run on this commit
-        timeout-minutes: 50
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          COMMIT: ${{ steps.version.outputs.commit }}
-        run: |
-          deadline=$((SECONDS + 45 * 60))
-          appear_deadline=$((SECONDS + 10 * 60))
-          while :; do
-            runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&per_page=100" \
-              --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion // "none")"')
-            if printf '%s\n' "$runs" | grep -q ' completed success$'; then
-              printf '%s\n' "$runs" | grep ' completed success$' | head -n 1 | sed 's/^/successful CI run: /'
-              exit 0
-            fi
-            if [ -z "$runs" ]; then
-              if [ "$SECONDS" -ge "$appear_deadline" ]; then
-                echo "::error::no CI run from a push exists for $COMMIT; release a commit on main that CI has run on"
-                exit 1
-              fi
-              echo "no CI run for $COMMIT yet; waiting"
-            elif ! printf '%s\n' "$runs" | grep -qv ' completed '; then
-              printf '%s\n' "$runs"
-              echo "::error::every CI run for $COMMIT finished without success; re-run CI, then this release"
-              exit 1
-            else
-              printf '%s\n' "$runs" | grep -v ' completed ' | sed 's/^/waiting for CI run: /'
-            fi
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::CI on $COMMIT did not finish within 45 minutes"
-              exit 1
-            fi
-            sleep 30
-          done
-
-      - name: Run Marshal release gates
-        env:
-          MARSHAL_RELEASE_SUITE_FROM_CI: "1"
-        run: scripts/community-release-gate.sh
-
-      - name: Build release artifacts
-        run: |
-          tools/build_release.sh \
-            "${{ steps.version.outputs.tag_name }}" \
-            "${{ steps.version.outputs.commit }}" \
-            "${{ steps.version.outputs.build_date }}" \
-            dist
-
-      - name: Generate and verify release manifest
-        run: |
-          python3 tools/release_trust.py generate-manifest --dist dist --commit "${{ steps.version.outputs.commit }}" --version "${{ steps.version.outputs.tag_name }}" --output dist/RELEASE-MANIFEST.json
-          python3 tools/release_trust.py verify --manifest dist/RELEASE-MANIFEST.json --dist dist
           (cd dist && sha256sum -c checksums.txt)
-
-      - name: Generate Artifact Attestation
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
-        with:
-          subject-path: 'dist/*'
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag_name }}
-          name: "Marshal ${{ steps.version.outputs.tag_name }}"
-          body_path: ${{ steps.version.outputs.release_notes }}
-          prerelease: ${{ steps.version.outputs.prerelease }}
-          fail_on_unmatched_files: true
-          files: 'dist/*'
+          case "$VERSION" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "v$VERSION" dist/* -R "$TO" --verify-tag "$kind" \
+            --title "Marshal v$VERSION" --notes-file "docs/releases/$VERSION.md"

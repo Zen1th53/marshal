@@ -1,0 +1,23 @@
+{
+  "address": "web/sections",
+  "does": "The pages of the window, joined into the one frame that is drawn.",
+  "children": [
+    "conversation",
+    "box",
+    "questions",
+    "tasks",
+    "architecture",
+    "memory",
+    "team",
+    "activity",
+    "logs",
+    "limits",
+    "computer",
+    "settings",
+    "copies",
+    "report",
+    "guide",
+    "security",
+    "auto"
+  ]
+}

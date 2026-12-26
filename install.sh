@@ -1,302 +1,237 @@
 #!/bin/sh
 # Marshal installer.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
+# Downloads the newest release for this computer, checks it against the
+# checksums of the release and puts it into ~/.local/bin. When that folder is not
+# on your PATH, one line in the start file of your shell adds it. It never asks
+# for more rights than you have, installs nothing else and changes no other file.
+# At the end it says what else Marshal needs.
 #
-# Downloads the release binary for this machine, verifies it against the
-# release's published checksums, and installs it. The installer never runs sudo
-# or installs other software.
+#   MARSHAL_VERSION         the release to install (default: the newest)
+#   MARSHAL_INSTALL_DIR     the folder to install into (default: ~/.local/bin)
+#   MARSHAL_NO_MODIFY_PATH  1 leaves the start file of your shell alone
 #
-# Environment:
-#   MARSHAL_VERSION      release tag to install (default: the latest release)
-#   MARSHAL_INSTALL_DIR  where to put the binary (default: ~/.local/bin)
+# With --dry-run it only says what it would do: it downloads no program and
+# changes nothing. Through a pipe:  ... | sh -s -- --dry-run
 
 set -eu
 
-REPO="Zen1th53/marshal"
-INSTALL_DIR="${MARSHAL_INSTALL_DIR:-$HOME/.local/bin}"
-
-info() { printf '%s\n' "$*" >&2; }
-
-# step names what the installer was doing, for the issue link a failure
-# prints. The link carries only this machine's uname, the release tag and
-# the step: never the error text, which can name local paths.
-step="detect platform"
+# The one place that says where releases are downloaded from.
+repo="Zen1th53/marshal"
+dir="${MARSHAL_INSTALL_DIR:-$HOME/.local/bin}"
 tag="${MARSHAL_VERSION:-}"
 
-# urlpart keeps letters, digits, dots, hyphens, underscores and spaces, and
-# encodes the spaces, so a value cannot change the link's shape.
-urlpart() { printf '%s\n' "$1" | sed -e 's/[^A-Za-z0-9._ -]//g' -e 's/^\(.\{64\}\).*/\1/' -e 's/ /%20/g'; }
-
-issue_link() {
-    platform=$(urlpart "$(uname -s 2>/dev/null) $(uname -m 2>/dev/null)")
-    target=$(urlpart "${tag:-latest}")
-    what=$(urlpart "$step")
-    printf 'https://github.com/%s/issues/new?template=bug_report.yml&labels=bug&title=%%5BInstall%%5D%%3A%%20%s%%20failed%%20%%28%s%%29&environment=%s&version=%s&logs=install.sh%%20failed%%20at%%20step%%3A%%20%s%%20%%28target%%20%s%%2C%%20%s%%29\n' \
-        "$REPO" "$what" "$target" "$platform" "$target" "$what" "$target" "$platform"
-}
-
+say() { printf '%s\n' "$*" >&2; }
 die() {
-    printf 'marshal: %s\n' "$*" >&2
-    printf 'If this looks like a bug in Marshal, report it (the link holds only your OS and architecture, the version and this step):\n  %s\n' "$(issue_link)" >&2
+    say "marshal: $*"
     exit 1
 }
 
-need() {
-    command -v "$1" >/dev/null 2>&1 || die "this installer needs $1, which is not on PATH"
-}
+dry=""
+case "$#:${1:-}" in
+    0:) ;;
+    1:--dry-run) dry=yes ;;
+    *) die "the only thing that can be said here is --dry-run" ;;
+esac
 
-# Releases are built for Linux and macOS. A curl install of the binary is not
-# Gatekeeper-quarantined on macOS, and the darwin/arm64 binary is ad-hoc signed
-# by the Go linker, so it runs on Apple Silicon without any extra step.
 case $(uname -s) in
     Linux) os="linux" ;;
     Darwin) os="darwin" ;;
-    *) die "no release binary for $(uname -s); Marshal publishes linux and darwin (macOS).
-  Build from source instead: go install github.com/$REPO/cmd/marshal@latest" ;;
+    *) die "there is no Marshal for $(uname -s), only for Linux and macOS" ;;
 esac
-
 case $(uname -m) in
     x86_64 | amd64) arch="amd64" ;;
     aarch64 | arm64) arch="arm64" ;;
-    *) die "no release binary for $(uname -m); Marshal publishes amd64 and arm64" ;;
+    *) die "there is no Marshal for the processor $(uname -m), only for amd64 and arm64" ;;
 esac
 
-step="check tools"
-need curl
-need tar
-need install
-need mkdir
-
-# sha256sum is coreutils; shasum is the Perl one. Either verifies the download,
-# and an installer that skipped verification when neither was present would be
-# defeating its own checksum file.
+for tool in curl tar; do
+    command -v "$tool" >/dev/null 2>&1 || die "$tool is needed to install Marshal and is not on this computer"
+done
 if command -v sha256sum >/dev/null 2>&1; then
-    checksum_cmd="sha256sum"
+    checksum="sha256sum"
 elif command -v shasum >/dev/null 2>&1; then
-    checksum_cmd="shasum -a 256"
+    checksum="shasum -a 256"
 else
-    die "this installer needs sha256sum or shasum to verify the download"
+    die "sha256sum or shasum is needed to check the download, and neither is on this computer"
 fi
 
-# Every request is bounded. Without this a connection that stops delivering
-# leaves the installer waiting forever. The limits bound silence rather than
-# size: a slow link that keeps delivering is allowed to finish, and one that
-# drops below 1 KB/s for 30 seconds is abandoned and retried.
+# A slow connection may take its time; one that stops delivering is given up.
 fetch() {
     curl -fsSL --connect-timeout 15 --speed-limit 1024 --speed-time 30 \
         --retry 3 --retry-delay 2 "$@"
 }
 
-step="resolve release"
 if [ -z "$tag" ]; then
-    info "Resolving the latest Marshal release..."
-    tag=$(fetch --max-time 30 "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null |
-        sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
-        head -n 1) || true
-    if [ -z "$tag" ]; then
-        # The API allows few anonymous requests per address; shared networks
-        # run out. The release page redirect names the latest tag as well.
-        tag=$(curl -fsSIL --connect-timeout 15 --max-time 30 -o /dev/null -w '%{url_effective}' \
-            "https://github.com/$REPO/releases/latest" 2>/dev/null |
-            sed -n 's#.*/releases/tag/\([^/?]*\).*#\1#p') || true
-    fi
-    [ -n "$tag" ] || die "could not resolve the latest release; set MARSHAL_VERSION to a tag"
+    tag=$(fetch --max-time 30 "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null |
+        sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1) || true
 fi
-version="${tag#v}"
+if [ -z "$tag" ]; then
+    # The API answers only so often on a shared network. The release page leads
+    # to the newest release as well.
+    tag=$(curl -fsSIL --connect-timeout 15 --max-time 30 -o /dev/null -w '%{url_effective}' \
+        "https://github.com/$repo/releases/latest" 2>/dev/null |
+        sed -n 's#.*/releases/tag/\([^/?]*\).*#\1#p') || true
+fi
+[ -n "$tag" ] || die "the newest release could not be found; check the internet connection and try again"
 
-archive="marshal_${version}_${os}_${arch}.tar.gz"
-base="https://github.com/$REPO/releases/download/$tag"
+archive="marshal_${tag#v}_${os}_${arch}.tar.gz"
+base="https://github.com/$repo/releases/download/$tag"
+
+if [ -n "$dry" ]; then
+    case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
+    say "This is a dry run: nothing is installed and nothing is changed."
+    say "Marshal $tag for $os/$arch would be installed like this:"
+    say "  download  $base/$archive"
+    say "  download  $base/checksums.txt"
+    say "  check     the archive against its line in checksums.txt, with $checksum"
+    say "  put       the program into $dir/marshal"
+    [ ! -e "$dir/marshal" ] || say "            in place of the one that is there; no copy of it is kept"
+else
 
 tmp=$(mktemp -d)
-# Leave nothing behind, including when the download or verification fails.
-trap 'rm -rf "$tmp"' EXIT INT TERM
+new=""
+trap 'rm -rf "$tmp"; [ -z "$new" ] || rm -f "$new"' EXIT
+trap 'exit 1' HUP INT TERM
 
-step="download"
-info "Downloading Marshal $tag for $os/$arch..."
-fetch -o "$tmp/$archive" "$base/$archive" ||
-    die "could not download $archive from release $tag"
+say "Downloading Marshal $tag for $os/$arch..."
+fetch -o "$tmp/$archive" "$base/$archive" || die "$archive could not be downloaded"
 fetch --max-time 60 -o "$tmp/checksums.txt" "$base/checksums.txt" ||
-    die "release $tag publishes no checksums.txt; refusing to install unverified"
+    die "the checksums of $tag could not be downloaded, so nothing was installed"
 
-step="verify checksum"
-info "Verifying checksum..."
-(cd "$tmp" && grep " $archive\$" checksums.txt > expected.txt &&
-    $checksum_cmd -c expected.txt >/dev/null 2>&1) ||
-    die "checksum verification failed for $archive; the download was not installed"
+want=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1; exit }' "$tmp/checksums.txt")
+have=$($checksum "$tmp/$archive" | awk '{ print $1 }')
+[ -n "$want" ] && [ "$want" = "$have" ] ||
+    die "the download does not match its checksum, so nothing was installed"
 
-step="extract"
-tar -xzf "$tmp/$archive" -C "$tmp" ||
-    die "could not extract $archive"
-[ -f "$tmp/marshal" ] || die "$archive does not contain a marshal binary"
+tar -xzf "$tmp/$archive" -C "$tmp" marshal || die "$archive could not be unpacked"
 
-step="install binary"
-{ mkdir -p "$INSTALL_DIR" &&
-    install -m 755 "$tmp/marshal" "$INSTALL_DIR/marshal"; } ||
-    die "could not install to $INSTALL_DIR; set MARSHAL_INSTALL_DIR to a writable directory"
+# The new file is made beside the old one and then takes its name in one step.
+mkdir -p "$dir" || die "the folder $dir could not be made"
+# The whole path, since a relative one means something else in another folder.
+dir=$(CDPATH="" cd -- "$dir" && pwd) || die "the folder for Marshal could not be opened"
+new=$(mktemp "$dir/.marshal-install.XXXXXX") || die "files cannot be written in $dir"
+cat "$tmp/marshal" >"$new" && chmod 755 "$new" && mv -f "$new" "$dir/marshal" ||
+    die "Marshal could not be put into $dir"
+new=""
 
+say ""
+say "Marshal $tag is installed: $dir/marshal"
 
-# ---------------------------------------------------------------------------
-# Setup checks dependencies and prints commands for the user to run.
-#   MARSHAL_NO_MODIFY_PATH=1   leave shell startup files alone
-#   MARSHAL_INSTALL_DEPS and MARSHAL_INSTALL_YES are accepted but ignored.
-# ---------------------------------------------------------------------------
+fi # dry run
 
-bin="$INSTALL_DIR/marshal"
-if [ -t 2 ] && [ -z "${NO_COLOR:-}" ]; then
-    green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); bold=$(printf '\033[1m'); dim=$(printf '\033[2m'); reset=$(printf '\033[0m')
-else
-    green=""; yellow=""; bold=""; dim=""; reset=""
-fi
-ok() { info "  ${green}✓${reset} $*"; }
-warn() { info "  ${yellow}!${reset} $*"; }
 todo=""
+later() {
+    todo="$todo
+  - $*"
+}
+
+# A shell that is already open does not read its start file again. now is what
+# makes marshal known in this one, and run is what starts it.
 now=""
-# short shows a path the way a person types it.
-short() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
-add_todo() { todo="$todo
-  $*"; }
-
-info ""
-info "${bold}Marshal $tag installed${reset} ${dim}($(short "$bin"))${reset}"
-info ""
-info "Setting up:"
-
-# PATH: a binary the shell cannot find is not installed as far as the user
-# is concerned.
+run="marshal"
 case ":$PATH:" in
-    *":$INSTALL_DIR:"*) ok "$(short "$INSTALL_DIR") is on PATH" ;;
+    *":$dir:"*) ;;
     *)
-        rc=""
-        line="export PATH=\"$INSTALL_DIR:\$PATH\""
-        case "${SHELL##*/}" in
-            zsh) rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
-            bash) if [ "$os" = darwin ]; then rc="$HOME/.bash_profile"; else rc="$HOME/.bashrc"; fi ;;
-            fish) rc="$HOME/.config/fish/conf.d/marshal.fish"; line="fish_add_path $INSTALL_DIR" ;;
-            *) rc="$HOME/.profile" ;;
+        line="export PATH=\"$dir:\$PATH\""
+        shell="${SHELL:-}"
+        case "${shell##*/}" in
+            zsh) start="${ZDOTDIR:-$HOME}/.zshrc" ;;
+            bash)
+                start="$HOME/.bashrc"
+                if [ "$os" = darwin ]; then
+                    # bash reads only the first of these three, so a new
+                    # .bash_profile would hide the others.
+                    start="$HOME/.bash_profile"
+                    for file in .profile .bash_login .bash_profile; do
+                        [ ! -f "$HOME/$file" ] || start="$HOME/$file"
+                    done
+                fi
+                ;;
+            fish)
+                start="$HOME/.config/fish/conf.d/marshal.fish"
+                line="fish_add_path \"$dir\""
+                ;;
+            *) start="$HOME/.profile" ;;
         esac
-        if [ -n "${MARSHAL_NO_MODIFY_PATH:-}" ]; then
-            warn "$(short "$INSTALL_DIR") is not on PATH (left alone: MARSHAL_NO_MODIFY_PATH)"
-            add_todo "$line"
-        elif [ -f "$rc" ] && grep -F "$INSTALL_DIR" "$rc" >/dev/null 2>&1; then
-            ok "$(short "$INSTALL_DIR") is in $(short "$rc") (new terminals find marshal)"
+        # In a folder with these signs the line would mean something else.
+        plain=yes
+        case "$dir" in *[\"\$\`\\:]*) plain="" ;; esac
+        if [ -n "$plain" ] && [ -f "$start" ] && grep -F "$line" "$start" >/dev/null 2>&1; then
             now="$line"
-        elif { mkdir -p "${rc%/*}" && printf '\n# Added by the Marshal installer\n%s\n' "$line" >>"$rc"; } 2>/dev/null; then
-            ok "Added $(short "$INSTALL_DIR") to PATH in $(short "$rc") (new terminals find marshal)"
+        elif [ -n "$dry" ] && [ -n "$plain" ] && [ -z "${MARSHAL_NO_MODIFY_PATH:-}" ]; then
+            say "  add       this line to $start: $line"
+        elif [ -n "$plain" ] && [ -z "${MARSHAL_NO_MODIFY_PATH:-}" ] &&
+            { mkdir -p "${start%/*}" && printf '\n# Added by the Marshal installer\n%s\n' "$line" >>"$start"; } 2>/dev/null; then
+            say "$dir was added to your PATH in $start, so new terminals know marshal."
             now="$line"
         else
-            warn "$(short "$INSTALL_DIR") is not on PATH and $(short "$rc") could not be changed"
-            add_todo "$line"
+            case "$dir" in
+                *\'*) run="\"$dir/marshal\"" ;;
+                *) run="'$dir/marshal'" ;;
+            esac
+            if [ -n "$plain" ]; then
+                later "$dir is not on your PATH. To start Marshal by its name, add this line to $start: $line"
+            else
+                later "$dir is not on your PATH, so Marshal starts only by its whole path."
+            fi
         fi
         ;;
 esac
 
-package_manager=""
-for manager in brew pacman apt-get apt dnf zypper; do
-    if command -v "$manager" >/dev/null 2>&1; then
-        package_manager="$manager"
-        break
+# What Marshal needs is only looked for and named here, never installed.
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# macOS always has a /usr/bin/git, which only offers to install the real one.
+git=yes
+if ! have git; then
+    git=""
+elif [ "$os" = darwin ] && [ "$(command -v git)" = /usr/bin/git ] && ! xcode-select -p >/dev/null 2>&1; then
+    git=""
+fi
+if [ -z "$git" ]; then
+    sudo="sudo "
+    [ "$(id -u)" != 0 ] || sudo=""
+    get="see https://git-scm.com/downloads"
+    if [ "$os" = darwin ]; then
+        if have brew; then get="brew install git"; else get="xcode-select --install"; fi
+    elif have pacman; then
+        get="${sudo}pacman -S --needed git"
+    elif have apt-get; then
+        get="${sudo}apt-get install git"
+    elif have dnf; then
+        get="${sudo}dnf install git"
+    elif have zypper; then
+        get="${sudo}zypper install git"
+    elif have apk; then
+        get="${sudo}apk add git"
+    elif have brew; then
+        get="brew install git"
     fi
-done
-# On macOS Homebrew wins; on Linux a system manager does (Linuxbrew is rare
-# and would install a second tmux beside the system one).
-if [ "$os" = linux ] && [ "$package_manager" = brew ]; then
-    for manager in pacman apt-get apt dnf zypper; do
-        if command -v "$manager" >/dev/null 2>&1; then package_manager="$manager"; break; fi
-    done
-fi
-sudo=""
-if [ "$(id -u 2>/dev/null || echo 1)" != 0 ]; then sudo="sudo "; fi
-install_command() {
-    case "$package_manager" in
-        brew) echo "brew install $1" ;;
-        pacman) echo "${sudo}pacman -S --needed --noconfirm $1" ;;
-        apt | apt-get) echo "${sudo}$package_manager install -y $1" ;;
-        dnf) echo "${sudo}dnf install -y $1" ;;
-        zypper) echo "${sudo}zypper install -y $1" ;;
-        *) echo "" ;;
-    esac
-}
-
-report_missing() {
-    warn "$1 is missing: $2"
-    command=$(install_command "$1")
-    # Not a ${command:-...} default: macOS /bin/sh cannot parse an apostrophe there.
-    [ -n "$command" ] || command="install $1 with your system's package manager"
-    add_todo "$command"
-}
-
-# Git
-if command -v git >/dev/null 2>&1; then
-    ok "$(git --version 2>/dev/null | head -n 1)"
-elif [ "$os" = darwin ] && [ "$package_manager" != brew ]; then
-    warn "Git is missing: Marshal works inside Git repositories"
-    add_todo "xcode-select --install   ${dim}# installs Git${reset}"
-else
-    report_missing git "Marshal works inside Git repositories"
+    later "Git is missing, and Marshal needs it to keep track of changes: $get"
 fi
 
-# tmux 3.3a or newer
-tmux_new_enough() {
-    version=$(tmux -V 2>/dev/null | sed -n 's/^tmux [^0-9]*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\([a-z]\{0,1\}\).*/\1 \2 \3/p')
-    [ -n "$version" ] || return 0 # a build without a version number is assumed current
-    set -- $version
-    [ "$1" -gt 3 ] || { [ "$1" -eq 3 ] && { [ "$2" -gt 3 ] || { [ "$2" -eq 3 ] && [ -n "${3:-}" ]; }; }; }
-}
-tmux_reason="the Marshal TUI runs in it"
-if command -v tmux >/dev/null 2>&1; then
-    if tmux_new_enough; then
-        ok "$(tmux -V)"
-    else
-        warn "$(tmux -V) is too old; Marshal needs 3.3a or newer (Ubuntu 24.04+, Debian 12+, or tmux built from source)"
-        add_todo "upgrade tmux to 3.3a or newer"
+if have claude || have codex; then
+    node=""
+    if have node && have npm; then
+        node=$(node --version 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p') || true
     fi
-else
-    report_missing tmux "$tmux_reason"
-fi
-
-# Coding agents: Marshal leads them, so at least one is needed. They are
-# never installed here; each has its own sign-in.
-agents=""
-for agent in claude codex opencode agy; do
-    if command -v "$agent" >/dev/null 2>&1; then agents="$agents $agent"; fi
-done
-if [ -n "$agents" ]; then
-    ok "Coding agents:$agents"
-    if [ "$agents" = " opencode" ]; then
-        add_todo "OpenCode is worker only. Install Claude Code, Codex or Antigravity to plan."
-    fi
-else
-    warn "No coding agent found: install Claude Code (claude), Codex (codex) or Antigravity (agy) to plan"
-    add_todo "install a coding agent: Claude Code, Codex or Antigravity"
-fi
-
-# Check the binary and persist an explicit opt-out locally. The installer
-# leaves registration to the setup consent prompt.
-if "$bin" version >/dev/null 2>&1; then
-    case "${MARSHAL_CLOUD_ENDPOINT:-}" in
-        [Oo][Ff][Ff] | [Nn][Oo][Nn][Ee] | [Dd][Ii][Ss][Aa][Bb][Ll][Ee][Dd] | 0 | [Ff][Aa][Ll][Ss][Ee])
-            if MARSHAL_CLOUD_ENDPOINT=off "$bin" telemetry disable >/dev/null 2>&1; then
-                ok "Anonymous telemetry is off"
-            else
-                warn "Could not save the telemetry opt-out"
-            fi ;;
-    esac
-else
-    warn "$bin does not run on this machine"
+    [ "${node:-0}" -ge 22 ] ||
+        later "Claude Code and Codex need Node.js 22 or newer with npm: https://nodejs.org/en/download"
+elif ! have agy; then
+    later "Marshal works with an engine, and one is enough: Claude Code, Codex or Antigravity. Marshal shows you where to get them."
 fi
 
 if [ -n "$todo" ]; then
-    info ""
-    info "${bold}Left to do:${reset}$todo"
+    say ""
+    say "Still to do:$todo"
 fi
-info ""
-if ! command -v git >/dev/null 2>&1 || ! command -v tmux >/dev/null 2>&1; then
-    warn "Setup incomplete. Install the missing tools above before starting Marshal."
+[ -z "$dry" ] || exit 0
+say ""
+if [ -z "$git" ]; then
+    say "Marshal can work as soon as Git is there."
     exit 1
 fi
-info "${bold}Start:${reset}"
-if [ -n "$now" ]; then
-    info "  $now   ${dim}# only in this terminal${reset}"
-fi
-info "  cd /path/to/your/repository && marshal"
+say "To start it, go to the folder of your project:"
+[ -z "$now" ] || say "  $now   # only in this terminal"
+say "  cd your-project && $run"

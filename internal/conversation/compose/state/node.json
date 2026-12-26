@@ -1,0 +1,5 @@
+{
+  "address": "conversation/compose/state",
+  "does": "What goes on in the project, told to the engine when it has changed.",
+  "children": []
+}

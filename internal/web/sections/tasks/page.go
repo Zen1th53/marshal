@@ -1,0 +1,824 @@
+package tasks
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Page keeps the jobs of this window and what was read last of the tasks and the
+// runs.
+type Page struct {
+	needs   Needs
+	ctx     context.Context
+	changed func()
+	leads   func() With             // the engine of the open conversation
+	modes   func() map[string]Modes // by engine
+	moved   func() bool             // looks at Settings again, and reports whether modes is another now
+	talk    func() string           // the open conversation; empty before its first message
+	after   func()
+	limited func(engine string)
+	paths   FindFiles
+	running sync.WaitGroup
+
+	mu             sync.Mutex
+	next           int
+	jobs           []*job // the newest first
+	functions      []Function
+	tasks          []Task
+	runs           []Run
+	trouble        string
+	loaded         bool
+	loading, again bool
+	version        int  // grows with every reading
+	looking        bool // whether own is being read by itself
+	busy           map[string]bool
+	refused        map[string]string   // by run, why its work could not be taken in
+	inWay          map[string][]string // by run, the files of the user that stood in the way then
+	own            []OwnChanges
+	reviews        []OwnReview
+	usual          map[string]With // by kind, what works when nothing was chosen, as it was read last
+	goal           *Goal
+	check          *Check // the last tests of the user's branch
+	command        string // what those tests are
+	advice         Advice
+	shown          string // the conversation for which own was read
+	following      map[string]bool
+	stand          string // the words of what was read last
+}
+
+// New makes the page. leads names the engine that is used when none was chosen.
+func New(needs Needs, leads func() With) *Page {
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]string{}, inWay: map[string][]string{},
+		talk: func() string { return "" }, modes: func() map[string]Modes { return nil }, moved: func() bool { return false }, following: map[string]bool{}}
+}
+
+// FindFiles finds files of the project by a piece of their path.
+type FindFiles = func(ctx context.Context, text string) (paths []string, more bool, err error)
+
+// Paths names who finds the files that a task can keep to. Nil: none are offered.
+func (p *Page) Paths(find FindFiles) { p.paths = find }
+
+// Conversation names who knows the open conversation. Call it before Begin.
+func (p *Page) Conversation(id func() string) { p.talk = id }
+
+// Modes names who knows the permission modes of the engines, and who looks whether another
+// window has changed them in Settings. Call it before Begin.
+func (p *Page) Modes(all func() map[string]Modes, moved func() bool) { p.modes, p.moved = all, moved }
+
+// AfterJob is called at the end of every job.
+func (p *Page) AfterJob(call func()) { p.after = call }
+
+// AtLimit names what is called when a worker has met a limit of an engine. Call it before
+// Begin.
+func (p *Page) AtLimit(call func(engine string)) { p.limited = call }
+
+// Begin reads what there is.
+func (p *Page) Begin(ctx context.Context, changed func()) {
+	p.ctx, p.changed = ctx, changed
+	p.Again()
+	if p.needs.Jobs != nil || p.needs.OwnIn != nil || p.needs.Runs != nil || p.needs.Tasks != nil {
+		p.running.Add(1)
+		go p.look()
+	}
+}
+
+// Wait returns when every job has ended.
+func (p *Page) Wait() { p.running.Wait() }
+
+func (p *Page) ready() bool { return p.needs.Functions != nil || p.needs.Runs != nil }
+
+// Again reads the functions, the tasks and the runs beside the page. One reading
+// runs at a time.
+func (p *Page) Again() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.ready() || p.ctx.Err() != nil {
+		return
+	}
+	if p.loading {
+		p.again = true
+		return
+	}
+	p.loading = true
+	p.running.Add(1)
+	go func() {
+		defer p.running.Done()
+		for more := true; more; {
+			p.read()
+			p.mu.Lock()
+			more = p.again && p.ctx.Err() == nil
+			p.again, p.loading = false, more
+			p.mu.Unlock()
+			p.changed()
+		}
+	}()
+}
+
+func (p *Page) read() {
+	var functions []Function
+	var tasks []Task
+	var runs []Run
+	var failed error
+	if p.needs.Functions != nil {
+		functions = p.needs.Functions(p.ctx)
+	}
+	if p.needs.Tasks != nil {
+		tasks, failed = p.needs.Tasks()
+	}
+	if p.needs.Runs != nil {
+		var err error
+		runs, err = p.needs.Runs()
+		failed = errors.Join(failed, err)
+	}
+	var own []OwnChanges
+	talk := p.talk()
+	if p.needs.OwnIn != nil {
+		var err error
+		own, err = p.needs.OwnIn(p.ctx, talk)
+		failed = errors.Join(failed, err)
+	}
+	var reviews []OwnReview
+	if p.needs.OwnReviews != nil {
+		var err error
+		reviews, err = p.needs.OwnReviews()
+		failed = errors.Join(failed, err)
+	}
+	var goal *Goal
+	if p.needs.Goal != nil {
+		g, err := p.needs.Goal()
+		failed = errors.Join(failed, err)
+		goal = &g
+	}
+	var check *Check
+	if p.needs.LastCheck != nil {
+		var err error
+		check, err = p.needs.LastCheck()
+		failed = errors.Join(failed, err)
+	}
+	command := ""
+	if p.needs.CheckCommand != nil {
+		command = p.needs.CheckCommand()
+	}
+	var advice Advice
+	if p.needs.Advice != nil {
+		var err error
+		advice, err = p.needs.Advice()
+		failed = errors.Join(failed, err)
+	}
+	usual := map[string]With{}
+	for _, what := range []string{"plan", "build", "review", "design"} {
+		usual[what] = p.standard(what)
+	}
+	now := stand{runs: runs, tasks: tasks}
+	if goal != nil {
+		now.goal = *goal
+	}
+	words := now.words()
+	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
+	var met []Run
+	p.mu.Lock()
+	for _, r := range runs {
+		known := slices.ContainsFunc(p.runs, func(k Run) bool { return k.ID == r.ID && k.State == r.State })
+		if p.loaded && !known && r.State == RunFailed && r.Limit != nil {
+			met = append(met, r)
+		}
+	}
+	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
+	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
+	p.advice, p.trouble = advice, ""
+	if failed != nil {
+		p.trouble = strings.ReplaceAll(failed.Error(), "\n", " ")
+	}
+	p.version++
+	var unseen []Run
+	for _, r := range runs {
+		if r.State == RunRunning && !slices.ContainsFunc(p.jobs, func(j *job) bool { return j.run == r.ID && j.state == "running" }) {
+			unseen = append(unseen, r)
+		}
+	}
+	p.mu.Unlock()
+	for _, r := range unseen {
+		p.watch(r)
+	}
+	for _, r := range met {
+		p.limited(cmp.Or(r.Limit.Engine, r.Engine))
+	}
+	p.jobsNow()
+}
+
+// watch follows a run that another window has started.
+func (p *Page) watch(r Run) {
+	p.follow(r.ID, &job{kind: "build", title: name(r.Task), with: With{Engine: r.Engine, Model: r.Model}, mode: r.Mode.Name, run: r.ID, started: r.Started})
+}
+
+func name(t Task) string {
+	if t.Title != "" {
+		return t.Title
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(t.Do), "\n")
+	if short := []rune(first); len(short) > 80 {
+		return string(short[:79]) + "…"
+	}
+	return first
+}
+
+// start follows a job to its end, whatever page is open meanwhile.
+func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
+	if j.real == "" && j.from == "" { // the engine has not told its mode yet
+		of := p.modes()[j.with.Engine]
+		j.mode = of.name(cmp.Or(j.with.Mode, of.Now))
+	}
+	ctx := p.ctx
+	if j.cancel == nil {
+		ctx, j.cancel = context.WithCancel(p.ctx)
+	}
+	p.mu.Lock()
+	p.next++
+	j.id, j.state = "job-"+strconv.Itoa(p.next), "running"
+	if j.started.IsZero() {
+		j.started = time.Now()
+	}
+	p.jobs = append([]*job{j}, p.jobs...)
+	for i := len(p.jobs) - 1; i >= 0 && len(p.jobs) > jobsKept; i-- {
+		if p.jobs[i].state != "running" {
+			p.jobs = slices.Delete(p.jobs, i, i+1)
+		}
+	}
+	p.running.Add(1)
+	p.mu.Unlock()
+	go func() {
+		defer p.running.Done()
+		defer j.cancel()
+		named := j.run != ""
+		for e := range open(ctx) {
+			p.mu.Lock()
+			p.next++
+			j.take(e, "ask-"+strconv.Itoa(p.next))
+			// Its run says whether it has begun: a build can ask for that first.
+			fresh := !named && j.run != "" || e.Kind == Asked && j.kind == "build" && len(j.steps) == 0
+			p.mu.Unlock()
+			p.changed()
+			if fresh {
+				named = true
+				p.Again()
+			}
+		}
+		p.mu.Lock()
+		if j.state == "running" {
+			if j.stopping || p.ctx.Err() != nil {
+				j.end("stopped")
+			} else {
+				j.failure = "It ended before it was done."
+				j.end("failed")
+			}
+		}
+		p.mu.Unlock()
+		p.changed()
+		p.Again()
+		p.after()
+	}()
+	p.changed()
+}
+
+// Running is how many jobs are on their way, and whether one waits for the user.
+func (p *Page) Running() (jobs int, asks bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, j := range p.jobs {
+		if j.state == "running" {
+			jobs++
+			asks = asks || j.question != nil
+		}
+	}
+	return jobs, asks
+}
+
+// waits is why nobody works at a job now: it is not allowed yet, has no free place, or the
+// user has paused it. It is empty for one that works, also when that asks something. It
+// needs mu.
+func (p *Page) waits(j *job) string {
+	if j.state != "running" || j.kind != "build" || j.run == "" {
+		return ""
+	}
+	at := slices.IndexFunc(p.runs, func(r Run) bool { return r.ID == j.run })
+	if at < 0 {
+		return ""
+	}
+	if p.runs[at].Paused {
+		return cmp.Or(p.runs[at].Waits, "You have paused it. It goes on when you say so.")
+	}
+	if len(j.steps) > 0 || j.text != "" {
+		return "" // it has begun
+	}
+	return p.runs[at].Waits
+}
+
+// Working is how many jobs have begun and are on their way.
+func (p *Page) Working() (jobs int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, j := range p.jobs {
+		if j.state == "running" && p.waits(j) == "" {
+			jobs++
+		}
+	}
+	return jobs
+}
+
+// Lanes are the engines that build or review now, and what.
+func (p *Page) Lanes(now time.Time) []any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := []any{}
+	for _, j := range p.jobs {
+		if j.state == "running" && (j.kind == "build" || j.kind == "review") && p.waits(j) == "" {
+			out = append(out, map[string]any{"name": j.id, "provider": j.with.Engine, "model": j.with.Model, "effort": j.with.Effort, "task": j.title,
+				"run": j.run, "reviewing": j.kind == "review", "elapsedSec": int(now.Sub(j.started).Seconds())})
+		}
+	}
+	return out
+}
+
+// Frame is what the page draws. Reports, reviews and changes are read on their own.
+func (p *Page) Frame() any {
+	leads, modes := p.leads(), p.modes()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	jobs, runs := []any{}, []any{}
+	for _, j := range p.jobs {
+		row := j.draw()
+		if why := p.waits(j); why != "" {
+			row["waits"] = why
+		}
+		jobs = append(jobs, row)
+	}
+	for _, r := range p.runs {
+		row := map[string]any{"id": r.ID, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
+			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
+			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID], "inWay": len(p.stands(r)) > 0, "myFiles": append([]string{}, p.stands(r)...),
+			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
+			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
+		if l := r.Limit; l != nil {
+			limit := map[string]any{"engine": l.Engine, "model": l.Model}
+			if limit["engine"] == "" {
+				limit["engine"] = r.Engine
+			}
+			if !l.Until.IsZero() {
+				limit["until"] = l.Until
+			}
+			row["limit"] = limit
+		}
+		if r.Check != nil {
+			row["check"] = r.Check.State
+		}
+		if !r.Ended.IsZero() {
+			row["ended"] = r.Ended
+		}
+		if len(r.Dropped) > 0 {
+			row["dropped"] = len(r.Dropped)
+		}
+		if r.Review != nil {
+			row["findings"] = len(r.Review.Findings)
+		}
+		runs = append(runs, row)
+	}
+	usual := map[string]any{}
+	for what, w := range p.usual {
+		if w.Engine == "" {
+			w = leads // as unchosen
+		}
+		usual[what] = map[string]any{"engine": w.Engine, "model": w.Model, "effort": w.Effort}
+	}
+	n := p.needs
+	return map[string]any{
+		"ownReviews": p.keptReviews(),
+		"goal":       p.goal, "check": p.check, "command": p.command, "advice": p.advice,
+		"own": append([]OwnChanges{}, p.own...), "usual": usual, "modes": modes,
+		"ready": p.ready(), "loaded": p.loaded, "trouble": p.trouble, "version": p.version,
+		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
+		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
+			"accept": n.Accept != nil, "decline": n.Decline != nil, "settle": n.Settle != nil && n.Accept != nil, "prepare": n.Prepare != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
+			"goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
+			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil, "pause": n.Pause != nil, "pauseall": n.PauseAll != nil, "reopen": n.Reopen != nil,
+			"notes": n.SaveNotes != nil, "forget": n.ForgetGoal != nil, "design": n.Design != nil, "reviewplan": n.ReviewPlan != nil,
+			"leftovers": n.Leftovers != nil && n.RemoveLeftovers != nil, "bring": n.Branches != nil && n.Bring != nil},
+	}
+}
+
+// Read answers one run with its report, its review and its changes, the
+// tasks as one text, how far a run departs from the map, or changes outside a run.
+func (p *Page) Read(ask func(string) string) any {
+	if ask("what") == "text" {
+		if p.needs.TasksText == nil {
+			return refused(errors.New("This is not offered here."))
+		}
+		text, err := p.needs.TasksText()
+		if err != nil {
+			return refused(err)
+		}
+		return map[string]any{"status": "done", "text": text}
+	}
+	if ask("what") == "files" {
+		if p.paths == nil {
+			return refused(errors.New("This is not offered here."))
+		}
+		found, more, err := p.paths(p.ctx, ask("text"))
+		if err != nil {
+			return refused(err)
+		}
+		return map[string]any{"status": "done", "files": append([]string{}, found...), "more": more}
+	}
+	if what := ask("what"); what == "steps" || what == "leftovers" || what == "branches" {
+		return p.more(what, ask("run"))
+	}
+	if ask("what") == "own" {
+		p.lookAtOwn()
+		return done()
+	}
+	if id := ask("own"); id != "" {
+		if p.needs.OwnDiff == nil {
+			return refused(errors.New("This is not offered here."))
+		}
+		diff, err := p.needs.OwnDiff(p.ctx, id)
+		if err != nil {
+			return refused(err)
+		}
+		return map[string]any{"status": "done", "diff": diff}
+	}
+	id := ask("run")
+	if ask("what") == "drift" {
+		if p.needs.Drift == nil {
+			return refused(errors.New("This is not offered here."))
+		}
+		found, compared, err := p.needs.Drift(p.ctx, id)
+		if err != nil {
+			return refused(err)
+		}
+		return map[string]any{"status": "done", "compared": compared, "departures": append([]Departure{}, found...)}
+	}
+	p.mu.Lock()
+	at := slices.IndexFunc(p.runs, func(r Run) bool { return r.ID == id })
+	var run Run
+	if at >= 0 {
+		run = p.runs[at]
+	}
+	p.mu.Unlock()
+	if at < 0 {
+		return refused(errors.New("This run is not here any more."))
+	}
+	out := map[string]any{"status": "done", "run": run}
+	if p.needs.Diff != nil {
+		diff, err := p.needs.Diff(p.ctx, id)
+		if err != nil {
+			out["trouble"] = err.Error()
+		} else {
+			out["diff"] = diff
+		}
+	}
+	return out
+}
+
+type request struct {
+	ID       string `json:"id"` // of a run, a task or a job
+	Text     string `json:"text"`
+	Question string `json:"question"`
+	Choice   string `json:"choice"`
+	Engine   string `json:"engine"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
+	Mode     string `json:"mode"`
+	Findings bool   `json:"findings"` // what the reviewer found goes with the words
+	Repair   bool   `json:"repair"`   // why the work could not be merged goes with them
+
+	After []string `json:"after"`
+	Files []string `json:"files"`
+
+	Title        string   `json:"title"`
+	Done         string   `json:"done"`
+	On           bool     `json:"on"`
+	Requirements string   `json:"requirements"`
+	Design       string   `json:"design"`
+	IDs          []string `json:"ids"`
+	Branches     bool     `json:"branches"`
+	Lose         bool     `json:"lose"`
+}
+
+func (q request) with() With { return With{q.Engine, q.Model, q.Effort, q.Mode} }
+
+// Do carries out one press.
+func (p *Page) Do(action string, body json.RawMessage) any {
+	var q request
+	if json.Unmarshal(body, &q) != nil {
+		return refused(errors.New("The request could not be read."))
+	}
+	with := q.with()
+	if with.Engine == "" {
+		with = p.unchosen(whatIs[action])
+	}
+	of := p.modes()[with.Engine]
+	if with.Mode != "" && len(of.Options) > 0 && of.name(with.Mode) == "" {
+		return refused(errors.New("This permission mode is not offered now. Choose another one."))
+	}
+	with.Mode = cmp.Or(with.Mode, of.Set)
+	n := p.needs
+	if answer, known := p.beside(action, q); known {
+		return answer
+	}
+	switch {
+	case action == "reload":
+		p.Again()
+		return done()
+	case action == "prepare" && n.Prepare != nil:
+		err := n.Prepare(p.ctx)
+		p.Again()
+		return outcome(err)
+	case action == "text" && n.SaveTasks != nil:
+		_, err := n.SaveTasks(q.Text)
+		p.Again()
+		return outcome(err)
+	case action == "stop":
+		return p.stop(q.ID)
+	case action == "stopall":
+		return p.stopAll()
+	case action == "tell" && n.TellJob != nil:
+		return p.tell(q.ID, q.Text)
+	case action == "remove" && n.RemoveTask != nil:
+		if p.underway("build", q.ID) {
+			return refused(errors.New("A worker is building this task. Stop it first."))
+		}
+		err := n.RemoveTask(q.ID)
+		p.Again()
+		return outcome(err)
+	case action == "arrange" && n.Arrange != nil:
+		return p.arrange(q)
+	case action == "answer":
+		return p.answer(q)
+	case action == "accept" && n.Accept != nil:
+		return p.deliver(q.ID, n.Accept)
+	case action == "decline" && n.Decline != nil:
+		return p.deliver(q.ID, n.Decline)
+	case action == "settle" && n.Settle != nil && n.Accept != nil:
+		return p.settle(q.ID, q.On)
+	}
+	if p.ctx.Err() != nil {
+		return refused(errors.New("Marshal is closing."))
+	}
+	if action == "check" && n.Check != nil {
+		return p.test(q.ID)
+	}
+	if with.Engine == "" {
+		return refused(errors.New("No engine is known yet. Wait a moment, then press again."))
+	}
+	text := strings.TrimSpace(q.Text)
+	switch {
+	case action == "plan" && n.Plan != nil:
+		if text == "" {
+			return refused(errors.New("Write first what is to be planned."))
+		}
+		if p.underway("plan", "") {
+			return refused(errors.New("A plan is being made already."))
+		}
+		p.start(&job{kind: "plan", title: name(Task{Do: text}), with: with},
+			func(ctx context.Context) <-chan Event { return n.Plan(ctx, q.Text, nil, with) })
+	case action == "build" && n.Build != nil:
+		task := Task{Do: q.Text}
+		if q.ID != "" {
+			if p.underway("build", q.ID) {
+				return refused(errors.New("A worker is building this task already."))
+			}
+			p.mu.Lock()
+			at := slices.IndexFunc(p.tasks, func(t Task) bool { return t.ID == q.ID })
+			if at >= 0 {
+				task = p.tasks[at]
+			}
+			p.mu.Unlock()
+			if at < 0 {
+				return refused(errors.New("This task is not in the plan any more."))
+			}
+		} else if text == "" {
+			return refused(errors.New("Write first what is to be built."))
+		}
+		p.start(&job{kind: "build", title: name(task), task: q.ID, with: with},
+			func(ctx context.Context) <-chan Event { return n.Build(ctx, task, with) })
+	case action == "design" && n.Design != nil:
+		if text == "" {
+			return refused(errors.New("Write first what is to be designed."))
+		}
+		if p.underway("design", "") {
+			return refused(errors.New("A design is being written already."))
+		}
+		p.start(&job{kind: "design", title: name(Task{Do: text}), order: text, with: with},
+			func(ctx context.Context) <-chan Event { return n.Design(ctx, q.Text, nil, with) })
+	case action == "reviewplan" && n.ReviewPlan != nil:
+		if p.underway("review", thePlan) {
+			return refused(errors.New("The plan is being reviewed already."))
+		}
+		p.start(&job{kind: "review", title: "The plan", task: thePlan, own: thePlan, with: with},
+			func(ctx context.Context) <-chan Event { return n.ReviewPlan(ctx, with) })
+	case action == "change" && n.ChangePlan != nil:
+		if text == "" {
+			return refused(errors.New("Write first what should be different."))
+		}
+		if p.underway("plan", "") {
+			return refused(errors.New("A plan is being made already."))
+		}
+		p.start(&job{kind: "plan", title: name(Task{Do: text}), with: with},
+			func(ctx context.Context) <-chan Event { return n.ChangePlan(ctx, text, with) })
+	case action == "again" && n.Build != nil:
+		run, there := p.run(q.ID)
+		if !there {
+			return refused(errors.New("This work is not kept any more."))
+		}
+		p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, with: with},
+			func(ctx context.Context) <-chan Event { return n.Build(ctx, run.Task, with) })
+	case action == "goon" && n.GoOn != nil:
+		return p.goOn(q)
+	case action == "reopen" && n.Reopen != nil:
+		return p.reopen(q)
+	case action == "goonafter" && n.GoOnAfter != nil:
+		return p.goOnAfter(q)
+	case action == "reviewown" && n.ReviewOwn != nil:
+		if p.underway("review", q.ID) {
+			return refused(errors.New("This is being reviewed already."))
+		}
+		title := "Your changes"
+		p.mu.Lock()
+		for _, o := range p.own {
+			if o.ID == q.ID {
+				title = o.Name
+			}
+		}
+		p.mu.Unlock()
+		p.start(&job{kind: "review", title: title, task: q.ID, own: q.ID, with: with},
+			func(ctx context.Context) <-chan Event { return n.ReviewOwn(ctx, q.ID, with) })
+	case action == "review" && n.Review != nil:
+		if run, _ := p.run(q.ID); run.Reviewing || p.underway("review", q.ID) {
+			return refused(errors.New("This work is being reviewed already."))
+		}
+		p.mu.Lock()
+		title := ""
+		for _, r := range p.runs {
+			if r.ID == q.ID {
+				title = name(r.Task)
+			}
+		}
+		p.mu.Unlock()
+		p.start(&job{kind: "review", title: title, run: q.ID, with: with},
+			func(ctx context.Context) <-chan Event { return n.Review(ctx, q.ID, with) })
+	default:
+		return refused(errors.New("This is not offered here."))
+	}
+	return done()
+}
+
+// underway reports whether a job of the kind is on its way, for one run or task or for any.
+func (p *Page) underway(kind, of string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.ContainsFunc(p.jobs, func(j *job) bool {
+		return j.kind == kind && j.state == "running" && (of == "" || j.run == of || j.from == of || j.task == of)
+	})
+}
+
+func (p *Page) find(id string) *job {
+	for _, j := range p.jobs {
+		if j.id == id && j.state == "running" {
+			return j
+		}
+	}
+	return nil
+}
+
+func (p *Page) stop(id string) any {
+	p.mu.Lock()
+	j := p.find(id)
+	var real string
+	if j != nil {
+		j.stopping, real = true, j.real
+	}
+	p.mu.Unlock()
+	switch {
+	case j == nil:
+		return refused(errors.New("It has already ended."))
+	case real != "" && p.needs.StopJob != nil:
+		p.needs.StopJob(real)
+	default:
+		j.cancel()
+	}
+	return done()
+}
+
+func (p *Page) answer(q request) any {
+	p.mu.Lock()
+	j := p.find(q.ID)
+	if j == nil || j.question == nil || j.card != q.Question || p.needs.AnswerJob == nil {
+		p.mu.Unlock()
+		return refused(errors.New("This question is already settled."))
+	}
+	asked, real := j.question, j.real
+	j.say(slices.ContainsFunc(asked.Choices, func(c Choice) bool { return c.ID == q.Choice && c.refuses() }))
+	p.mu.Unlock()
+	if err := p.needs.AnswerJob(real, asked.ID, q.Choice); err != nil {
+		p.mu.Lock()
+		j.unsaid()
+		p.mu.Unlock()
+		return refused(err)
+	}
+	p.mu.Lock()
+	j.settled = asked.ID
+	if j.question == asked {
+		j.question = nil
+	}
+	begins := p.waits(j) != ""
+	p.mu.Unlock()
+	p.changed()
+	if begins {
+		p.Again()
+	}
+	return done()
+}
+
+// deliver accepts or declines the work of a run, once at a time.
+func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, error)) any {
+	p.mu.Lock()
+	if p.busy[run] {
+		p.mu.Unlock()
+		return refused(errors.New("This is being done already."))
+	}
+	p.busy[run] = true
+	p.mu.Unlock()
+	p.changed()
+	delivery, err := how(p.ctx, run)
+	p.mu.Lock()
+	delete(p.busy, run)
+	delete(p.refused, run)
+	delete(p.inWay, run)
+	if err != nil {
+		p.refused[run] = strings.ReplaceAll(err.Error(), "\n", " ")
+		var stands *InTheWay
+		if errors.As(err, &stands) {
+			p.inWay[run] = stands.Files
+		}
+	}
+	p.mu.Unlock()
+	p.Again()
+	p.changed()
+	if err != nil {
+		return refused(err)
+	}
+	return map[string]any{"status": "done", "delivery": delivery}
+}
+
+// stands are the files of the user that are in the way of a run. It needs mu.
+func (p *Page) stands(r Run) []string {
+	if len(r.InTheWay) > 0 {
+		return r.InTheWay
+	}
+	return p.inWay[r.ID]
+}
+
+// settle takes what the user has in no commit out of the way of a run, then accepts it.
+func (p *Page) settle(run string, aside bool) any {
+	kept, _ := p.run(run)
+	p.mu.Lock()
+	files := slices.Clone(p.stands(kept))
+	p.mu.Unlock()
+	if len(files) == 0 {
+		return refused(errors.New("Nothing of yours is in the way any more. Accept the work again."))
+	}
+	said := ""
+	answer := p.deliver(run, func(ctx context.Context, run string) (Delivery, error) {
+		var err error
+		if said, err = p.needs.Settle(ctx, run, files, aside); err != nil {
+			return Delivery{}, err // the run says what is in the way now
+		}
+		delivery, err := p.needs.Accept(ctx, run)
+		if err != nil {
+			err = fmt.Errorf("%s %w", said, err)
+		}
+		return delivery, err
+	})
+	if row, _ := answer.(map[string]any); row["status"] == "done" {
+		row["text"] = said
+	}
+	return answer
+}
+
+func done() any             { return map[string]any{"status": "done"} }
+func refused(err error) any { return map[string]any{"status": "refused", "text": err.Error()} }
+
+func outcome(err error) any {
+	if err != nil {
+		return refused(err)
+	}
+	return done()
+}

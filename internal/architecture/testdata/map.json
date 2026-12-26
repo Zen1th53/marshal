@@ -1,0 +1,15 @@
+{
+  "Title": "Shop",
+  "Parts": [
+    {"ID": "program", "Name": "Program", "Does": "Prints the total.", "Files": ["cmd/shop/main.go"]},
+    {"ID": "inside", "Name": "Inside", "Does": "What the program needs.", "Files": []},
+    {"ID": "price", "Name": "Prices", "Does": "Adds up.", "Parent": "inside", "Files": ["internal/price/price.go", "internal/price/price_test.go", "internal/price/tax.go"]},
+    {"ID": "store", "Name": "Store", "Does": "Keeps baskets.", "Parent": "inside", "Files": ["internal/store/store.go"]},
+    {"ID": "page", "Name": "Page", "Does": "Shows the total.", "Files": ["web/app.ts", "web/draw.ts"]}
+  ],
+  "Lines": [
+    {"ID": "l1", "From": "program", "To": "price", "Label": "asks for the total"},
+    {"ID": "l2", "From": "program", "To": "store", "Label": "loads the basket"}
+  ],
+  "Areas": [{"ID": "a1", "Name": "Seen by the user", "Parts": ["program", "page"]}]
+}

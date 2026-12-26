@@ -1,0 +1,339 @@
+package marshal
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/work"
+)
+
+// workOfTerminal is what the functions need in the terminal window, answered
+// by the work branch.
+func (r *root) workOfTerminal() terminal.Work {
+	return terminal.Work{
+		Functions: func(ctx context.Context) []terminal.Function {
+			return convert(r.work.Functions(ctx), func(f work.Function) terminal.Function {
+				return terminal.Function{ID: f.ID, Name: f.Name, Does: f.Does, Ready: f.Ready, Why: f.Why, Prepare: (*terminal.Preparation)(f.Prepare)}
+			})
+		},
+		Prepare: r.work.Prepare,
+		Plan: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
+			return r.ofTerminal(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission),
+				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
+		},
+		Tasks: func() ([]terminal.Task, error) {
+			all, err := r.work.TaskList()
+			// This window offers Build at everything it lists, so what is merged stays out.
+			all = slices.DeleteFunc(all, func(p work.Planned) bool { return p.State == work.TaskDone })
+			return convert(all, func(p work.Planned) terminal.Task { return toTerminalTask(p.Task) }), err
+		},
+		TasksText: r.work.TasksText,
+		SaveTasks: func(text string) ([]terminal.Task, error) {
+			all, err := r.work.SaveTasksText(text)
+			return convert(all, toTerminalTask), err
+		},
+		Build: func(ctx context.Context, t terminal.Task, c terminal.Choice) <-chan terminal.Event {
+			return r.ofTerminal(r.build(ctx, work.BuildOrder{Task: work.Task(t), Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+		},
+		Review: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
+			return r.ofTerminal(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+		},
+		Runs: func() ([]terminal.Run, error) {
+			all, err := r.work.Runs()
+			return convert(all, toTerminalRun), err
+		},
+		Watch: func(ctx context.Context, run string) (<-chan terminal.Event, bool) {
+			events, runs := r.work.Watch(ctx, run)
+			if !runs {
+				return nil, false
+			}
+			return relayUntil(ctx, events, toTerminalWorkEvent), true
+		},
+		Diff: func(ctx context.Context, run string) (terminal.Diff, error) {
+			d, err := r.work.Diff(ctx, run)
+			return toTerminalDiff(d), err
+		},
+		Accept: func(ctx context.Context, run string) (terminal.Delivery, error) {
+			d, err := r.accept(ctx, run)
+			return terminal.Delivery(d), err
+		},
+		AcceptPast: func(ctx context.Context, run string, aside bool) (terminal.Delivery, string, error) {
+			d, said, err := r.acceptPast(ctx, run, aside)
+			return terminal.Delivery(d), said, err
+		},
+		Decline: func(ctx context.Context, run string) (terminal.Delivery, error) {
+			d, err := r.decline(ctx, run)
+			return terminal.Delivery(d), err
+		},
+		Usual: func(what string) terminal.Choice {
+			if what != "build" { // the setting speaks of workers
+				return terminal.Choice{}
+			}
+			w := r.usualWorker("")
+			return terminal.Choice{EngineID: w.Engine, ModelID: w.Model, Effort: w.Effort}
+		},
+		// What a reviewer found stands in the words already.
+		Return: func(ctx context.Context, run, words string, c terminal.Choice) <-chan terminal.Event {
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Note: words, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+		},
+		GoOn: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+		},
+		GoOnAt: func(ctx context.Context, run string, at time.Time) <-chan terminal.Event {
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, NotBefore: at}))
+		},
+		Mend: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+		},
+		Tell:      func(_ context.Context, run, words string) error { return r.work.Say(run, words, true) },
+		Pause:     r.work.Pause,
+		Resume:    r.work.Resume,
+		PauseAll:  r.work.PauseAll,
+		ResumeAll: r.work.ResumeAll,
+		Reopen: func(ctx context.Context, run, words string) <-chan terminal.Event {
+			return r.ofTerminal(r.reopen(ctx, run, words))
+		},
+		LetFinish: func(run string) error { return r.work.Talk(run, false) },
+		Replan: func(ctx context.Context, words string, c terminal.Choice) <-chan terminal.Event {
+			return r.ofTerminal(r.replan(ctx, work.PlanOrder{Text: words, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+		},
+		RemoveTask: r.work.DropTask,
+		Arranged: func() ([]terminal.Arrangement, error) {
+			all, err := r.work.TaskList()
+			return convert(all, func(p work.Planned) terminal.Arrangement {
+				return terminal.Arrangement{Task: p.Task.ID, After: p.After, Files: p.Files, Shares: p.Shares}
+			}), err
+		},
+		Arrange: r.work.Arrange,
+		Sources: func(ctx context.Context) ([]terminal.Source, error) {
+			all, err := r.work.Sources(ctx)
+			return convert(changedOnly(all), func(s work.Source) terminal.Source {
+				return terminal.Source{ID: ownID(s), Name: s.Title, Note: ownNote(s)}
+			}), err
+		},
+		Changes: func(ctx context.Context, id string) (terminal.Diff, error) {
+			s, err := r.ownChanges(ctx, id)
+			if err != nil {
+				return terminal.Diff{}, err
+			}
+			d, err := r.work.Changes(ctx, s)
+			return toTerminalDiff(d), err
+		},
+		ReviewChanges: func(ctx context.Context, id string, c terminal.Choice) <-chan terminal.Event {
+			return r.ofTerminal(r.reviewOwn(ctx, id, fromTerminalChoice(c), r.modeOfOrder(c.EngineID, c.Permission)))
+		},
+		OwnReviews: func() ([]terminal.OwnReview, error) {
+			all, err := r.work.ReviewsOfChanges()
+			return convert(all, func(v work.ReviewedChanges) terminal.OwnReview {
+				return terminal.OwnReview{ID: ownID(v.Source), Name: v.Source.Title, Review: *toTerminalReview(&v.Review)}
+			}), err
+		},
+		Jobs: func() []terminal.WorkJob {
+			return convert(r.work.Jobs(), func(j work.Job) terminal.WorkJob {
+				out := terminal.WorkJob{ID: j.ID, What: j.What, Run: j.Run, Title: j.Title, Started: j.Started,
+					With: terminal.Choice{EngineID: j.With.Engine, ModelID: j.With.Model, Effort: j.With.Effort},
+					Mode: terminal.Permission{ID: j.Mode.ID, Name: j.Mode.Name}, Waits: j.Waits, Paused: j.Paused}
+				if j.Question != nil {
+					out.Asks = j.Question.ID
+				}
+				return out
+			})
+		},
+		Check: func(ctx context.Context, run string) <-chan terminal.Event {
+			return r.ofTerminal(r.check(ctx, run))
+		},
+		LastCheck: func() (*terminal.TestRun, error) {
+			c, err := r.work.LastCheck()
+			return toTerminalCheckRun(c), err
+		},
+		CheckCommand: r.work.CheckCommand,
+		Goal: func() (terminal.Goal, error) {
+			g, err := r.work.Goal()
+			return terminal.Goal{Orders: g.Orders, Requirements: g.Requirements, Design: g.Design, Review: toTerminalReview(g.Review)}, err
+		},
+		SaveNotes:  r.work.SaveNotes,
+		ForgetGoal: r.work.ForgetGoal,
+		Design: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
+			return r.ofTerminal(r.design(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission),
+				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
+		},
+		ReviewPlan: func(ctx context.Context, c terminal.Choice) <-chan terminal.Event {
+			return r.ofTerminal(r.reviewPlan(ctx, fromTerminalChoice(c), r.modeOfOrder(c.EngineID, c.Permission)))
+		},
+		Leftovers: func(ctx context.Context) ([]terminal.Leftover, error) {
+			all, err := r.work.Leftovers(ctx)
+			return convert(all, func(l work.Leftover) terminal.Leftover {
+				return terminal.Leftover{ID: l.ID, Title: l.Title, State: toTerminalRunState[l.State], Ended: l.Ended, Folder: l.Folder, Size: l.Size,
+					Branch: l.Branch, Merged: l.Merged, Commits: l.Commits, Older: l.Older}
+			}), err
+		},
+		RemoveLeftovers: func(ctx context.Context, ids []string, branches, lose bool) (terminal.Removed, error) {
+			gone, err := r.work.RemoveLeftovers(ctx, ids, branches, lose)
+			return terminal.Removed(gone), err
+		},
+		Branches: func(ctx context.Context) ([]terminal.Branch, error) {
+			all, err := r.work.Branches(ctx)
+			if err == nil { // the terminal has no place of its own for it, and shows an error beside the list
+				var held string
+				if held, err = r.work.BranchesHeld(ctx); held != "" {
+					err = errors.New(held)
+				}
+			}
+			return convert(all, func(b work.Branch) terminal.Branch { return terminal.Branch(b) }), err
+		},
+		BranchChanges: func(ctx context.Context, branch string) (terminal.Diff, error) {
+			d, err := r.work.BranchChanges(ctx, branch)
+			return toTerminalDiff(d), err
+		},
+		Bring: func(ctx context.Context, branch string) error {
+			_, err := r.work.Bring(ctx, branch)
+			return err
+		},
+		StopJob:   r.work.Stop,
+		AnswerJob: r.work.Answer,
+	}
+}
+
+// begunInTerminal are the IDs of the jobs that the terminal window began. Only the root
+// knows of both windows, and the page follows by itself only what no window has shown.
+type begunInTerminal struct {
+	mu  sync.Mutex
+	ids map[string]bool
+}
+
+func (b *begunInTerminal) add(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ids == nil {
+		b.ids = map[string]bool{}
+	}
+	b.ids[id] = true
+}
+
+func (b *begunInTerminal) has(id string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.ids[id]
+}
+
+// ofTerminal converts the events of a job that the terminal window begins.
+func (r *root) ofTerminal(in <-chan work.Event) <-chan terminal.Event {
+	return relay(in, func(e work.Event) terminal.Event {
+		r.begun.add(e.Job)
+		return toTerminalWorkEvent(e)
+	})
+}
+
+func toTerminalTask(t work.Task) terminal.Task { return terminal.Task(t) }
+
+func toTerminalDiff(d work.Diff) terminal.Diff {
+	return terminal.Diff{Files: convert(d.Files, func(c work.Changed) terminal.Changed {
+		return terminal.Changed{Path: c.Path, Was: c.Was, Change: c.Change, Added: c.Added, Removed: c.Removed, Binary: c.Binary,
+			Lines: convert(c.Lines, func(l work.Line) terminal.DiffLine { return terminal.DiffLine(l) })}
+	})}
+}
+
+func toTerminalRun(k work.Run) terminal.Run {
+	out := terminal.Run{
+		ID: k.ID, Task: terminal.Task(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
+		Button: toTerminalWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
+		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
+		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, From: k.From, Settled: k.Limit != nil && k.Wants == "", CutOff: k.Wants == work.WantsCut, Warning: k.Waits,
+		Mode: terminal.Permission{ID: k.Mode.ID, Name: k.Mode.Name}, ReviewWhy: k.ReviewWhy,
+		InTheWay: k.InTheWay, Asks: k.Asks, Paused: k.Paused, Open: k.Talk, Reviewing: k.Reviewing, Reopens: k.Reopens,
+	}
+	out.Dropped = convert(k.Dropped, func(d work.Dropped) terminal.Dropped { return terminal.Dropped(d) })
+	out.Check, out.Review, out.Limit = toTerminalCheckRun(k.Check), toTerminalReview(k.Review), toTerminalLimit(k.Limit)
+	if k.Silent {
+		out.Warning = "It has said nothing for a long time."
+	}
+	return out
+}
+
+func toTerminalLimit(l *work.Limit) *terminal.UsedUp {
+	if l == nil {
+		return nil
+	}
+	return &terminal.UsedUp{Until: l.Until, Engine: l.Engine, Model: l.Model}
+}
+
+func toTerminalCheckRun(c *work.Check) *terminal.TestRun {
+	if c == nil {
+		return nil
+	}
+	return &terminal.TestRun{Command: c.Command, State: string(c.State), Why: c.Why, Output: c.Output, At: c.At, Took: c.Took}
+}
+
+func toTerminalReview(v *work.Review) *terminal.Review {
+	if v == nil {
+		return nil
+	}
+	return &terminal.Review{Engine: v.Engine, Model: v.Model, At: v.At,
+		Findings: convert(v.Findings, func(f work.Finding) terminal.Finding { return terminal.Finding(f) })}
+}
+
+func fromTerminalChoice(c terminal.Choice) work.EngineChoice {
+	return work.EngineChoice{Engine: c.EngineID, Model: c.ModelID, Effort: c.Effort}
+}
+
+func toTerminalWorkButton(b *work.Button) *terminal.Button {
+	if b == nil {
+		return nil
+	}
+	return &terminal.Button{Title: b.Title, Does: b.Address}
+}
+
+func toTerminalWorkEvent(e work.Event) terminal.Event {
+	out := terminal.Event{Kind: toTerminalWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, Button: toTerminalWorkButton(e.Button), Limit: toTerminalLimit(e.Limit),
+		Facts: terminal.Facts{Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: int(e.Facts.TokensIn), TokensOut: int(e.Facts.TokensOut), Took: e.Facts.Duration}}
+	switch e.Kind {
+	case work.ModeIs:
+		out.Permission = e.Mode.ID
+	case work.ActivityStep:
+		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalWorkState[e.Activity.State], outputWith(e.Activity.Output, e.Activity.Why)
+		out.Took, out.Change = e.Activity.Took, e.Activity.Change
+	case work.ToDo, work.Helpers:
+		out.Steps = convert(e.Steps, func(s work.Step) terminal.ToDoStep {
+			return terminal.ToDoStep{Text: s.Title, State: toTerminalWorkState[s.State]} // one that waits has none
+		})
+	case work.Asked:
+		out.QuestionID, out.Text, out.Plan, out.Reason = e.Question.ID, e.Question.Text, e.Question.Plan, e.Question.Reason
+		out.At = e.Question.At
+		out.Choices = convert(e.Question.Choices, func(c work.Choice) terminal.QuestionChoice {
+			return terminal.QuestionChoice(c)
+		})
+	}
+	return out
+}
+
+var (
+	toTerminalRunState = map[work.RunState]terminal.RunState{
+		work.Running:     terminal.RunRunning,
+		work.RunFinished: terminal.RunFinished,
+		work.RunStopped:  terminal.RunStopped,
+		work.RunFailed:   terminal.RunFailed,
+		work.RunAccepted: terminal.RunAccepted,
+		work.RunDeclined: terminal.RunDeclined,
+	}
+	toTerminalWorkKind = map[work.EventKind]terminal.EventKind{
+		work.TextPiece:    terminal.TextPiece,
+		work.Thinking:     terminal.Thinking,
+		work.ActivityStep: terminal.Activity,
+		work.Asked:        terminal.Question,
+		work.Progress:     terminal.Progress,
+		work.ModeIs:       terminal.PermissionChanged,
+		work.ToDo:         terminal.ToDo,
+		work.Helpers:      terminal.Helpers,
+		work.Finished:     terminal.Finished,
+		work.Failed:       terminal.Failed,
+	}
+	toTerminalWorkState = map[work.ActivityState]terminal.ActivityState{
+		work.ActivityStarted: terminal.ActivityStarted,
+		work.ActivityDone:    terminal.ActivityDone,
+		work.ActivityFailed:  terminal.ActivityFailed,
+	}
+)

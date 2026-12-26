@@ -1,0 +1,5 @@
+{
+  "address": "terminal/screen",
+  "does": "Conversation, status line, cards.",
+  "children": ["canvas", "motion", "pace", "prose"]
+}

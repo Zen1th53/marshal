@@ -1,0 +1,5 @@
+{
+  "address": "project/state/user",
+  "does": "Where the user's own records are kept, apart from every project.",
+  "children": []
+}
