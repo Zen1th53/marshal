@@ -315,7 +315,7 @@ func (h *Head) settle(k kept) (_ kept, settled bool) {
 			caches.Drop(k.folder().In(k.Sub))
 		}
 		if err := h.workers.Settle(context.Background(), k.folder(), k.Task.Title); err != nil {
-			k.Why += " " + err.Error()
+			k.Why += " " + settleError(context.Background(), k.Path, err).Error()
 		}
 		_ = h.unsign(context.Background(), k) // when it fails, Accept tries it again and says so
 		h.measure(context.Background(), &k)

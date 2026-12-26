@@ -6,9 +6,10 @@ import "slices"
 type Wanted string
 
 const (
-	WantsWord  Wanted = "word"  // it is built: to be accepted, sent back or declined
-	WantsLimit Wanted = "limit" // its worker met a limit, and nobody has gone on with it yet
-	WantsCut   Wanted = "cut"   // the end of Marshal cut it off, and nobody has gone on with it yet
+	WantsWord    Wanted = "word"    // it is built: to be accepted, sent back or declined
+	WantsAccount Wanted = "account" // the chosen account is gone and another is needed
+	WantsLimit   Wanted = "limit"   // its worker met a limit, and nobody has gone on with it yet
+	WantsCut     Wanted = "cut"     // the end of Marshal cut it off, and nobody has gone on with it yet
 )
 
 // wanted is the one rule for what waits for the user among the runs. Newer has to be
@@ -18,7 +19,10 @@ func wanted(all []kept, k kept) Wanted {
 	case k.Newer != "":
 	case k.State == RunFinished && !k.Empty:
 		return WantsWord
-	case k.State == RunFailed && k.Limit != nil && !slices.ContainsFunc(all, k.takenUp):
+	case k.State == RunFailed && (k.AccountGone || k.Limit != nil) && !slices.ContainsFunc(all, k.takenUp):
+		if k.AccountGone {
+			return WantsAccount
+		}
 		return WantsLimit
 	case k.State == RunStopped && k.Closed && !slices.ContainsFunc(all, k.takenUp):
 		// One that never began to go on with earlier work is told of there, when that waits.

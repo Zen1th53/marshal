@@ -19,13 +19,22 @@ func Read(ctx context.Context, git Git, folder string) (name, email string) {
 	return one("user.name"), one("user.email")
 }
 
-// Write keeps a name and an email for this repository only.
-func Write(ctx context.Context, git Git, folder, name, email string) error {
+// Validate checks both fields before any change to the project.
+func Validate(name, email string) error {
 	name, email = strings.TrimSpace(name), strings.TrimSpace(email)
 	at := strings.IndexByte(email, '@')
 	if name == "" || at < 1 || at == len(email)-1 || strings.ContainsAny(name+email, "<>\n\r") || strings.ContainsAny(email, " \t") {
 		return errors.New("Git needs a name and an email address, such as name@example.org.")
 	}
+	return nil
+}
+
+// Write keeps a name and an email for this repository only.
+func Write(ctx context.Context, git Git, folder, name, email string) error {
+	if err := Validate(name, email); err != nil {
+		return err
+	}
+	name, email = strings.TrimSpace(name), strings.TrimSpace(email)
 	for _, pair := range [][2]string{{"user.name", name}, {"user.email", email}} {
 		if _, _, code := git(ctx, folder, "config", "--local", pair[0], pair[1]); code != 0 {
 			return errors.New("Git could not keep the name for this project.")

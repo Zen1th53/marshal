@@ -474,7 +474,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 	}
 	h.hear(j)
 	s, err := h.open(ctx, j, role, folder, choice, env, old.key)
-	if failure := (*Failure)(nil); old.key != "" && errors.As(err, &failure) && failure.Gone {
+	if failure := (*Failure)(nil); old.key != "" && errors.As(err, &failure) && failure.Gone && !failure.AccountGone {
 		j.step("reopen", "The engine does not have the worker's own session any more, so a new one gets its report", ActivityDone)
 		old = earlier{}
 		j.mu.Lock()
@@ -494,6 +494,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 		last := Event{Kind: Failed, Text: err.Error()}
 		var failure *Failure
 		if errors.As(err, &failure) {
+			last.AccountGone = failure.AccountGone
 			last.Button, last.Limit = failure.Button, limitOf(failure.Limit, choice.Engine)
 		}
 		return "", last

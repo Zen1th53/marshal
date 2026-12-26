@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/identity"
 	"github.com/Zen1th53/marshal/internal/work/prepare"
 )
 
@@ -56,15 +57,30 @@ func (h *Head) Functions(ctx context.Context) []Function {
 // project's folder where there is none, and a first commit of every file there.
 // Where nothing is to be prepared any more it does nothing.
 func (h *Head) Prepare(ctx context.Context) error {
+	return h.prepare(ctx, nil)
+}
+
+// PrepareAs prepares the folder with the supplied identity for this repository only.
+// Like Prepare, it leaves a repository that already has a commit alone.
+func (h *Head) PrepareAs(ctx context.Context, name, email string) error {
+	if err := identity.Validate(name, email); err != nil {
+		return err
+	}
+	return h.prepare(ctx, func() error {
+		return identity.Write(ctx, git.Run, h.needs.Folder, name, email)
+	})
+}
+
+func (h *Head) prepare(ctx context.Context, saveIdentity func() error) error {
 	h.folders.Lock()
 	defer h.folders.Unlock()
 	if _, err := h.workers.Look(ctx, h.needs.Folder); err == nil {
 		return nil
 	}
-	if prepare.Look(ctx, git.Run, h.needs.Folder) != nil {
+	if saveIdentity == nil && prepare.Look(ctx, git.Run, h.needs.Folder) != nil {
 		if err := h.nameless(ctx, "prepared"); err != nil {
 			return err
 		}
 	}
-	return prepare.Do(ctx, git.Run, h.needs.Folder)
+	return prepare.Do(ctx, git.Run, h.needs.Folder, saveIdentity)
 }

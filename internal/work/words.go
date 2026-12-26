@@ -155,10 +155,11 @@ type Button struct {
 // Failure is an error of OpenFor that one click can repair. Text is
 // one plain sentence.
 type Failure struct {
-	Text   string
-	Button *Button
-	Limit  *Limit // set when a used-up limit is the reason
-	Gone   bool   // the engine does not have the session of Opening.Resume any more
+	Text        string
+	Button      *Button
+	Limit       *Limit // set when a used-up limit is the reason
+	AccountGone bool   // the chosen account is no longer available
+	Gone        bool   // the engine does not have the session of Opening.Resume any more
 }
 
 // Limit says that an allowance of the engine's account is used up. The work can go
@@ -243,21 +244,22 @@ const (
 
 // Event is one event of a reply. The engine leaves Job empty.
 type Event struct {
-	Kind     EventKind
-	Job      string // set on every event of this branch: for Stop and Answer
-	Text     string
-	On       bool
-	Activity Activity
-	Question Question
-	Facts    Facts
-	Stopped  bool
-	Button   *Button // only with Failed; nil when no click helps
-	Mode     Mode    // only with ModeIs
-	Limit    *Limit  // only with Failed; nil when no limit is the reason
-	Steps    []Step  // only with ToDo and Helpers; an empty list takes the one before away
-	Review   *Review // only with Finished of a review: what it found
-	Design   string  // only with Finished of a design: the whole of it, as Goal.Design
-	Closed   bool    // with Stopped: the user did not stop it, Marshal was closed
+	Kind        EventKind
+	Job         string // set on every event of this branch: for Stop and Answer
+	Text        string
+	On          bool
+	Activity    Activity
+	Question    Question
+	Facts       Facts
+	Stopped     bool
+	Button      *Button // only with Failed; nil when no click helps
+	Mode        Mode    // only with ModeIs
+	Limit       *Limit  // only with Failed; nil when no limit is the reason
+	AccountGone bool    // the chosen account is no longer available
+	Steps       []Step  // only with ToDo and Helpers; an empty list takes the one before away
+	Review      *Review // only with Finished of a review: what it found
+	Design      string  // only with Finished of a design: the whole of it, as Goal.Design
+	Closed      bool    // with Stopped: the user did not stop it, Marshal was closed
 	// Found is only with a TextPiece of a review whose Text puts into words what Review
 	// tells again at the end: one finding, or an empty list where the Text says that
 	// nothing is wrong. A window that shows findings by themselves leaves that Text out.
@@ -471,21 +473,22 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
-	ID      string
-	Task    Task
-	Engine  string       // for the screen once the engine has told its name, before that as in Ordered
-	Model   string       // the one that really worked, by its name; before that as in Ordered
-	Ordered EngineChoice // what it was started with, as in an order; what is empty was the engine's usual one
-	State   RunState
-	Why     string  // for a run that failed or was cut off, and for one that waits when a later try to go on with it failed or was cut off
-	Button  *Button // the click that helps after a failure, or nil
-	Limit   *Limit  // set when it failed because a limit is used up
-	Started time.Time
-	Ended   time.Time // zero while it runs
-	Branch  string    // the worker's branch
-	Into    string    // the user's branch it is merged into; empty: the one open then
-	Report  string    // what the worker wrote, as plain text; files are named relative to the project
-	Review  *Review   // the last review, or nil
+	ID          string
+	Task        Task
+	Engine      string       // for the screen once the engine has told its name, before that as in Ordered
+	Model       string       // the one that really worked, by its name; before that as in Ordered
+	Ordered     EngineChoice // what it was started with, as in an order; what is empty was the engine's usual one
+	State       RunState
+	Why         string  // for a run that failed or was cut off, and for one that waits when a later try to go on with it failed or was cut off
+	Button      *Button // the click that helps after a failure, or nil
+	Limit       *Limit  // set when it failed because a limit is used up
+	AccountGone bool    // the chosen account is no longer available
+	Started     time.Time
+	Ended       time.Time // zero while it runs
+	Branch      string    // the worker's branch
+	Into        string    // the user's branch it is merged into; empty: the one open then
+	Report      string    // what the worker wrote, as plain text; files are named relative to the project
+	Review      *Review   // the last review, or nil
 
 	Mode                Mode          // the permission mode the worker has, or had last, and before its session is open the one it will begin in; empty: not known, so show none and not that of a conversation
 	Account             string        // the one that was chosen for it, as ReworkOrder.Account; empty: that of the settings
@@ -525,8 +528,8 @@ type Run struct {
 	// that came to nothing.
 	Newer string
 	// Wants says for what this run waits for the user, or is empty. Count and list what
-	// waits by it alone, in every window. A run with WantsLimit or WantsCut goes on with a
-	// ReworkOrder; Head.Decline puts it aside, and then it waits no longer.
+	// waits by it alone, in every window. For WantsAccount, WantsLimit or WantsCut, use a
+	// ReworkOrder to go on. Head.Decline puts it aside, and then it waits no longer.
 	Wants Wanted
 	// Dropped is what is in the user's branch and this work would take out of it, after a
 	// worker had brought the two together. Why says it in one sentence as long as the

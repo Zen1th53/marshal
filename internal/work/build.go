@@ -219,7 +219,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		err = h.workers.Settle(whole, folder, task.Title)
 	}
 	if err != nil {
-		last = fail(err)
+		last = fail(settleError(whole, folder.Path, err))
 	}
 	_ = h.unsign(whole, k) // when it fails, Accept tries it again and says so
 	h.measure(whole, &k)
@@ -299,6 +299,7 @@ func (h *Head) endRun(k kept, last Event) Event {
 	k.Ended = time.Now()
 	switch {
 	case last.Kind == Failed:
+		k.AccountGone = last.AccountGone
 		k.State, k.Why, k.Button, k.Limit = RunFailed, last.Text, last.Button, last.Limit
 	case last.Stopped:
 		k.State = RunStopped

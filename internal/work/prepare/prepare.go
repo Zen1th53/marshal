@@ -57,7 +57,8 @@ func Look(ctx context.Context, git Git, folder string) *Offer {
 
 // Do does what Look offers. After an error nothing was committed, and it can be
 // done again. The text of an error is a sentence for the user.
-func Do(ctx context.Context, git Git, folder string) error {
+// If supplied, saveIdentity sets the author in the repository before the first commit.
+func Do(ctx context.Context, git Git, folder string, saveIdentity func() error) error {
 	offer := Look(ctx, git, folder)
 	if offer == nil {
 		return errors.New("Marshal cannot prepare this folder for workers.")
@@ -94,6 +95,11 @@ func Do(ctx context.Context, git Git, folder string) error {
 	}
 	if len(inner) > 0 {
 		return fmt.Errorf("Nothing was committed, because this folder has other Git repositories in it, which workers would not see: %s. Open one of them as the project instead.", strings.Join(inner, ", "))
+	}
+	if saveIdentity != nil {
+		if err := saveIdentity(); err != nil {
+			return err
+		}
 	}
 	_, err = run("commit", "--quiet", "--allow-empty", "--no-verify", "--no-gpg-sign", "-m", "First commit")
 	return err
