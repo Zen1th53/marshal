@@ -4,34 +4,19 @@ A release is four archives (macOS and Linux, each for amd64 and arm64) and `chec
 on the releases page of the repository that `repo=` in `install.sh` names. The update inside
 Marshal and `install.sh` take them from there. Below, 1.1.0 stands for the version.
 
-## Two decisions that are open
-
-1. **From where is it published?** Marshal 1.0.8, `install.sh` and the update look in `Zen1th53/marshal`.
-   - *The code moves there* (`main` gets it): no file changes. The two histories have no common commit:
-     `git merge -s ours --allow-unrelated-histories <old main>` on the new code keeps both and needs no force.
-     `main` there requires the check "Runtime & Pack Verification", which goes with the old code: change that first.
-   - *The code stays elsewhere, only the files go there:* add the secret `RELEASE_TOKEN`, which may write to that
-     repository. **First remove the old `release.yml` there: it publishes the old code on any version tag.** Then put
-     `install.sh`, the README and the tag there by hand. The tag and its source archive show the old code.
-   - *Another repository:* change `repo=` in `install.sh` and the two addresses in
-     `internal/install/offer.go`. It has to be public. No 1.0.8 will hear of the release.
-2. **Does it go out without the governed edition?** This code has none.
-   - *Yes:* nothing changes; the release text says so.
-   - *No:* the release waits until that edition is built, and then `release.sh` has to pack it.
-
 ## Before
 
-- [ ] Both decisions are made, and the candidate was tried with real engines on macOS and Linux.
+- [ ] The program was tried with real engines on macOS and Linux.
 - [ ] Everything is committed, and the workflow `tree` is green on this commit.
-- [ ] The approved release text is in `docs/releases/1.1.0.md`, the entry in `docs/CHANGELOG.md`, and the README is the approved one.
+- [ ] The release text is in `docs/releases/1.1.0.md`, the entry in `docs/CHANGELOG.md`, and the README fits the version.
 - [ ] `tools/release-rehearsal.sh 1.1.0 <new folder>` ends with "Nothing was published."
 - [ ] `sh install.sh --dry-run` names the right repository.
 
 ## The release
 
-- [ ] Do the rest in one sitting: once `install.sh` is on the public `main`, it belongs to the new version.
-- [ ] `git tag -a v1.1.0 -m "Marshal v1.1.0"`. Push it only to the repository that holds the code after decision 1;
-      look at `git remote -v` first, `origin` can be the public one. `release` then builds and publishes nothing.
+- [ ] Do the rest in one sitting: once `install.sh` is on `main`, it belongs to the new version.
+- [ ] `git tag -a v1.1.0 -m "Marshal v1.1.0"`. Push it only to the repository that
+      holds this code; look at `git remote -v` first. `release` then builds and publishes nothing.
 - [ ] It is green: start it again by hand, on the tag. On the page: Actions, release, Run workflow,
       the tag v1.1.0, the version 1.1.0, publish "yes". Or:
       `gh workflow run release.yml --ref v1.1.0 -f version=1.1.0 -f publish=yes`

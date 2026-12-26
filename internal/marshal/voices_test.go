@@ -609,7 +609,6 @@ func TestSecondIsToldBefore(t *testing.T) {
 	}
 }
 
-// A step that Marshal refused is declined and not failed, in both windows.
 // pastOf is the only conversation as the terminal opens it, once its last reply is saved. The
 // page can show the end of a reply a moment before that.
 func pastOf(t *testing.T, r *root) (past []terminal.Past, err error) {
@@ -624,6 +623,7 @@ func pastOf(t *testing.T, r *root) (past []terminal.Past, err error) {
 	return past, err
 }
 
+// A step that Marshal refused is declined and not failed, in both windows.
 func TestRefusedStepIsDeclined(t *testing.T) {
 	r, _ := beginDuo(t, t.TempDir(), t.TempDir())
 	defer r.close()

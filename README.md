@@ -1,10 +1,10 @@
 # Marshal
 
 Marshal drives coding-agent command-line programs and shows their work in a Web
-window and in a terminal window. This branch holds Marshal rebuilt as a strict
-tree: one root, branches that only go downward, one folder for each node.
+window and in a terminal window. Its code is a strict tree: one root, branches
+that only go downward, one folder for each node.
 
-All ten branches are connected in the root. A message goes from either window to
+A message goes from either window to
 Claude Code, Codex or Antigravity, the reply streams back into both windows, and
 the conversation is kept. Settings, plans, workers, reviews, merges, memories, the
 map of the project, logs, updates and reports are in the windows, each by a click.

@@ -1,8 +1,8 @@
 # Installing Marshal by hand
 
 `install.sh` downloads Marshal, checks it and puts it into a folder. This page does the
-same without it. It describes a finished release of Marshal; the program built from this
-branch has none yet, and until then you build it yourself (see the [README](../README.md)).
+same without it. It describes a finished release of Marshal. How to build the
+program yourself is in the [README](../README.md).
 
 You need Git, and one engine: Claude Code, Codex or Antigravity. Claude Code and Codex
 also need Node.js 22 or newer with npm. The first page of Marshal says what is missing.

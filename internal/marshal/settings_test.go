@@ -110,8 +110,9 @@ func TestStartModeIsForAll(t *testing.T) {
 	}
 }
 
-// Choices on the Settings page that came later are obeyed.
-func TestLaterSettingsCount(t *testing.T) {
+// What is chosen on the Settings page about the memory, the services, movement and the workers
+// is obeyed.
+func TestChosenSettingsAreObeyed(t *testing.T) {
 	r, engine := begin(t, t.TempDir(), t.TempDir())
 	defer r.close()
 	p, f := startPage(t, r)

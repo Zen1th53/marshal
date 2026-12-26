@@ -65,7 +65,7 @@ jobs:
         run: |
           refuse() { echo "::error::$*"; exit 1; }
           [ "$GITHUB_REF" = "refs/tags/v$VERSION" ] || refuse "start it on the tag v$VERSION, not on $GITHUB_REF"
-          [ -s "docs/releases/$VERSION.md" ] || refuse "docs/releases/$VERSION.md with the approved text is missing"
+          [ -s "docs/releases/$VERSION.md" ] || refuse "docs/releases/$VERSION.md with the release text is missing"
           to=$(sed -n 's/^repo="\(.*\)"$/\1/p' install.sh)
           [ -n "$to" ] || refuse "install.sh names no repository"
           grep -qF "\"https://github.com/$to\"" internal/install/offer.go || refuse "the update inside Marshal looks in another repository than $to"

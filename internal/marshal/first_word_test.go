@@ -327,8 +327,8 @@ func TestTheEngineThatLeadsNowWaits(t *testing.T) {
 }
 
 // The terminal names what it shows in the first message too, but no permission mode that
-// nobody chose. That is no other choice than the
-// engine that was opened before anybody chose: the first word comes without a new start.
+// nobody chose. That is no other choice than the engine that was opened before anybody chose:
+// the first word comes without a new start.
 func TestFirstWordWhenTheTerminalNamesTheUsual(t *testing.T) {
 	r, e := slowly(t, t.TempDir(), t.TempDir())
 	defer r.close()
