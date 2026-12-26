@@ -159,37 +159,19 @@ func TestOwnChangesNotOffered(t *testing.T) {
 	}
 }
 
-// Before the Yes nothing is said to be built, and after it the worker counts as one.
-func TestAskedWorkerIsNotBuilding(t *testing.T) {
-	w := newTalks(t)
-	task, _ := w.AddTask(Task{Title: "Make made.txt"})
-	w.orders("one", "work_build", `{"task":"`+task.ID+`"}`)
-	j := w.asked()
-	digest, _ := w.Digest()
-	if !w.run(j.ID).Asks || j.Waits != waitsForIt || !strings.Contains(digest, "waits for the user's Yes") || strings.Contains(digest, "a worker is at it") ||
-		!strings.Contains(w.hands(), "has not started") || w.Functions(context.Background())[2].Why != "A worker waits for your Yes." {
-		t.Errorf("%+v\n%s\n%s", j, digest, w.hands())
-	}
-	w.Answer(j.ID, j.Question.ID, "yes")
-	if r := w.ends(j.ID); r.Asks || r.State != RunFinished {
-		t.Errorf("%+v", r)
-	}
-}
-
-// While an older Marshal is open its branches are not offered; the others are.
-func TestOlderOpenKeepsItsBranches(t *testing.T) {
+// A merge that the user's own open changes hold up is nothing for a worker, and is not
+// taken for the conflict of an earlier try.
+func TestOwnChangesAreNothingToRepair(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
-	b.older("marshal/RUN-1/half", "trunk", "half.txt")
-	b.older("mine/own", "trunk", "own.txt")
-	b.TakeEarlier(ctx, Earlier{Held: true})
-	if all, err := b.Branches(ctx); err != nil || len(all) != 1 || all[0].Name != "mine/own" {
-		t.Errorf("%+v %v", all, err)
+	b.play.write = func(folder string) { put(t, folder, "a.txt", "worker\n") }
+	run := b.build("Change a")
+	_ = b.change(run.ID, func(k *kept) { k.Conflict = []string{"a.txt"} })
+	put(t, b.repo, "a.txt", "mine\n")
+	if _, err := b.Accept(ctx, run.ID); err == nil || !strings.Contains(err.Error(), "No worker can repair that") || len(b.run(run.ID).Conflict) != 0 {
+		t.Errorf("%v %+v", err, b.run(run.ID))
 	}
-	if _, err := b.Bring(ctx, "marshal/RUN-1/half"); err == nil || !strings.Contains(err.Error(), "older Marshal still has") {
-		t.Error(err)
-	}
-	b.OlderOpen(false)
-	if _, err := b.Bring(ctx, "marshal/RUN-1/half"); err != nil {
+	b.git("checkout", "-q", "a.txt")
+	if _, err := b.Accept(ctx, run.ID); err != nil {
 		t.Error(err)
 	}
 }

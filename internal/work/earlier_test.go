@@ -182,3 +182,63 @@ func TestOlderFoldersStay(t *testing.T) {
 		t.Errorf("%+v %v", done, err)
 	}
 }
+
+// As long as the older Marshal is open, its work is named with the reason why it is not
+// offered, each work once.
+func TestHeldBranchesAreExplained(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	b.autoRun()
+	b.older("marshal/RUN-18/hours", "trunk", "hours.txt")
+	if said, err := b.BranchesHeld(ctx); said != "" || err != nil {
+		t.Errorf("%q %v", said, err)
+	}
+	b.OlderOpen(true)
+	said, err := b.BranchesHeld(ctx)
+	if err != nil || strings.Count(said, "“") != 2 || !strings.Contains(said, "hours.txt”") || !strings.Contains(said, "still has this folder open") {
+		t.Errorf("%q %v", said, err)
+	}
+	if all, _ := b.Branches(ctx); len(all) != 0 {
+		t.Errorf("%+v", all)
+	}
+	b.OlderOpen(false)
+	if said, _ := b.BranchesHeld(ctx); said != "" {
+		t.Errorf("%q", said)
+	}
+}
+
+// While an older Marshal is open its branches are not offered; the others are.
+func TestOlderOpenKeepsItsBranches(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	b.older("marshal/RUN-1/half", "trunk", "half.txt")
+	b.older("mine/own", "trunk", "own.txt")
+	b.TakeEarlier(ctx, Earlier{Held: true})
+	if all, err := b.Branches(ctx); err != nil || len(all) != 1 || all[0].Name != "mine/own" {
+		t.Errorf("%+v %v", all, err)
+	}
+	if _, err := b.Bring(ctx, "marshal/RUN-1/half"); err == nil || !strings.Contains(err.Error(), "older Marshal still has") {
+		t.Error(err)
+	}
+	b.OlderOpen(false)
+	if _, err := b.Bring(ctx, "marshal/RUN-1/half"); err != nil {
+		t.Error(err)
+	}
+}
+
+// What an earlier Marshal left is told once, and what is new is still told.
+func TestEarlierIsToldOnce(t *testing.T) {
+	b := newBench(t)
+	tell := func(want int, branches ...string) {
+		t.Helper()
+		var runs []EarlierRun
+		for _, branch := range branches {
+			runs = append(runs, EarlierRun{ID: branch, Branches: []string{branch}})
+		}
+		if a := b.next().TakeEarlier(context.Background(), Earlier{Mode: "auto", Auto: runs}); len(a.Notes) != want || slices.Contains(a.Notes, "") {
+			t.Errorf("%q, not %d notes", a.Notes, want)
+		}
+	}
+	tell(2, "old/one")
+	tell(0, "old/one")
+	tell(1, "old/one", "old/two")
+	tell(0, "old/one", "old/two")
+}

@@ -52,7 +52,7 @@ type Needs struct {
 	// is called from any goroutine and must not wait.
 	Happened func(Happening)
 	// Awake keeps a Mac from falling asleep by itself while an engine or a test works
-	// here. It starts a program of the system, so leave it false in a trial or a test.
+	// here. It starts a program of the system, so leave it false in a test.
 	Awake bool
 }
 
