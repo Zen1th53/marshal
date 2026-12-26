@@ -46,6 +46,13 @@ func (o *outside) texts() string {
 	return strings.Join(all, " | ")
 }
 
+// rests waits until the last reply is over: its stream has ended, not only its words.
+// Until then a message goes to those that wait.
+func (p *page) rests() {
+	p.t.Helper()
+	p.shows("answering", false)
+}
+
 func (p *page) tell(more map[string]any) reply {
 	p.t.Helper()
 	more["conversation"] = at(p.json("GET", "/api/board", nil), "conversation.id")
@@ -132,6 +139,7 @@ func TestTheNextMessageKeepsWhatWasToldEarly(t *testing.T) {
 			if name == "with a pick" {
 				p.says(p.press(fields{"action": "model", "provider": "claude", "value": "opus"}), "done")
 			}
+			p.rests()
 			p.tell(map[string]any{"action": "send", "text": "two"})
 			if m := <-sent; m.Mode != "plan" || m.Engine != "claude" {
 				t.Errorf("the next message goes to %s in the mode %q", m.Engine, m.Mode)

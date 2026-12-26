@@ -107,6 +107,7 @@ func TestPermissionModes(t *testing.T) {
 		t.Helper()
 		report <- web.Event{Kind: web.Finished}
 		p.shows("conversation.facts.turn", nil)
+		p.rests()
 	}
 
 	// Nobody chose: the engine's own start mode is left to the engine.

@@ -140,6 +140,7 @@ func TestARemovedMessageComesBackToTheSharedList(t *testing.T) {
 	p.waitFor("the message to go again", func() bool { return p.waits() == "then" })
 	o.stopped <- ""
 	p.shows("console.run", "ready")
+	p.rests()
 	if r := p.tell(map[string]any{"action": "bring-back", "message": "m3"}); r.Status != "done" || r.Message != "first" {
 		t.Errorf("without a reply it is not given back to the box: %+v", r)
 	}

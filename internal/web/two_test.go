@@ -106,6 +106,7 @@ func (p *page) press(more fields) fields {
 
 func (p *page) sendTo(o *pairs, text string) web.Message {
 	p.t.Helper()
+	p.rests()
 	p.says(p.press(fields{"action": "send", "text": text}), "done")
 	p.waitFor("the message "+text, func() bool { return strings.HasSuffix(o.last().Text, text) })
 	return o.last()
@@ -173,6 +174,7 @@ func TestTwoModels(t *testing.T) {
 	p.shows("console.run", "ready")
 
 	// Its reply goes to the lead by one press, and the two change places by another.
+	p.rests()
 	p.says(p.press(fields{"action": "act-on", "turn": at(f, "thread.turns.1.second.id")}), "done")
 	p.waitFor("the order", func() bool { return strings.HasPrefix(o.last().Text, "Act on this") })
 	if m := o.last(); m.Who != web.OnlyLead || m.Text != "Act on this reply of Codex:\n\nLeave it." {
@@ -518,6 +520,10 @@ func TestOneModelPickedInTheFirstReply(t *testing.T) {
 			o.say(words("Hello.", false), finished(false))
 			o.end()
 			p.shows("console.run", "ready")
+			// It stays, also when the window looks what is kept.
+			looks := func() int { o.mu.Lock(); defer o.mu.Unlock(); return o.looks }
+			first := looks()
+			p.waitFor("two looks", func() bool { return looks() > first+2 })
 			p.shows("marshal.model", "sonnet")
 			o.mu.Lock()
 			if trouble == nil && (o.keeps != 1 || o.lead.Model != "sonnet" || o.second != nil) {

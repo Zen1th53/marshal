@@ -677,7 +677,7 @@ func attachedNote(attached []File) []*block {
 func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-chan Event) {
 	defer c.running.Done()
 	defer r.cancel()
-	settled := false
+	settled, kept := false, false
 	for event := range events() {
 		c.mu.Lock()
 		if event.Conversation != "" {
@@ -695,13 +695,11 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 			settled = true
 			c.nudge()
 		}
-		late, engine := t.unkept && t.kept != "", cmp.Or(r.engine, c.engineOf(t).ID)
+		late, engine := t.unkept && t.kept != "" && !kept, cmp.Or(r.engine, c.engineOf(t).ID)
 		if (event.Second || r.absent) && r.second != nil {
 			engine = r.second.engine
 		}
-		if late {
-			t.unkept = false
-		}
+		kept = kept || late // until changeTwo has begun, unkept holds off what was kept before
 		c.mu.Unlock()
 		// The page gets the event first. Nothing that is asked outside because of it may
 		// hold the next one.

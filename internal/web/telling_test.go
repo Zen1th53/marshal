@@ -186,9 +186,8 @@ func TestModeMovedBetweenReplies(t *testing.T) {
 		t.Helper()
 		p.tell(fields{"action": "send", "text": text})
 		play <- web.Event{Kind: web.Finished}
-		p.waitFor("the end", func() bool {
-			return at(p.json("GET", "/api/board", nil), "console.run") == "ready"
-		})
+		p.shows("console.run", "ready")
+		p.rests()
 		o.mu.Lock()
 		defer o.mu.Unlock()
 		if got := o.got[len(o.got)-1]; got.Mode != want || got.Engine != "antigravity" {

@@ -279,6 +279,7 @@ func TestSentPartIsShown(t *testing.T) {
 	b.says(`document.querySelector(".ct-prompt .ct-about").textContent`, "About Shop")
 	b.calm()
 
+	p.rests()
 	p.tell(map[string]any{"action": "new"})
 	p.until("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 })
 	p.tell(map[string]any{"action": "resume", "target": "kept-1"})
