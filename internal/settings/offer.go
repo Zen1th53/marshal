@@ -11,6 +11,11 @@ type Needs struct {
 	User    Store // the user's own settings, the same in every project
 	Project Store // this project's settings; empty when no project is open
 
+	// LockEngines serializes changes to engine settings across projects. Use
+	// the same exclusive lock for every process sharing User. Without it only
+	// changes within this process are serialized. It must not call Settings.
+	LockEngines func() (unlock func(), err error)
+
 	// Engines names the engines that can be used here. It should answer at once.
 	Engines func(ctx context.Context) ([]Named, error)
 	// Known names every engine that this Marshal can work with, also those that are
@@ -24,11 +29,6 @@ type Needs struct {
 	// its own words. It is asked about every engine each time the list is made, so
 	// it should answer at once, with an error when it does not know yet.
 	Modes func(ctx context.Context, engineID string) ([]Mode, error)
-
-	// Deprecated: This list is ignored. Settings offers all supported controls.
-	Obeyed []string
-	// Deprecated: This list is ignored. All status line items are available.
-	LineItems []string
 
 	// Accounts names the accounts of all engines, for "accounts".
 	Accounts func(ctx context.Context) ([]Account, error)
