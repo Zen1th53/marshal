@@ -1,12 +1,12 @@
 # Settings
 
 Every setting is on one page, in the Web window and in the terminal window, and each is
-changed by a click. What you change counts for all your projects. Where it can also have a
+changed by a click. Only a test command of your own is typed. What you change counts for all your projects. Where it can also have a
 value of its own in one project, the page offers **Only in this project** at the setting.
 The page has the history of the changes, and a way back to the default for each setting
 and for all.
 
-![Settings page in dark theme](img/settings.png)
+![The top of the Settings page](img/settings.png)
 
 ## Conversations
 
@@ -34,7 +34,7 @@ and for all.
 |---|---|---|
 | Appearance | Dark, light or as the system. | As the system |
 | Navigation in the Web window | A menu behind the M, or a rail of icons. | Menu from the M |
-| Arrangement of the status line | A ready choice of its items, if you do not want to arrange them yourself. | A ready one |
+| Arrangement of the status line | A ready choice of its items: Usual, Little, Repository or Everything. | Usual |
 | Status line | Its single items: which are shown, and in which order. | The usual items |
 | Movement in the terminal window | Whether signs move there. | Yes |
 
@@ -46,7 +46,7 @@ and for all.
 | Account of an engine | Which of your accounts it works with, from the next conversation or worker on. It is on the page only when an engine has more than one. | The usual one |
 | Open the Web window when Marshal starts | Whether a browser opens by itself. | No |
 | Call me when I look elsewhere | Whether the terminal calls you when a reply is done or a question waits. | Yes |
-| Warn me when the computer is hot | Whether Marshal warns of heat, on a computer that tells its temperature in degrees also from which temperature on and over which time it is measured. It only warns and holds no work back. | Yes |
+| Warn me when the computer is hot | Whether Marshal warns you. If the computer tells its temperature in degrees, you also choose from which temperature on (80 to 95 °C) and over which time it is measured (10 to 60 seconds). Marshal only warns; it holds no work back. | Yes |
 | Look for a newer Marshal | Whether it asks for one by itself. With No it does so only when you click. | Yes |
 | Send crash reports | Ask each time, always or never. When it asks, you see what is in the report before it goes. | Ask each time |
 

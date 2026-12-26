@@ -4,7 +4,7 @@ Marshal keeps one project memory shared across every conversation, engine and wo
 
 Memories are stored in Marshal's own state folder outside your project files.
 
-![Memory page in dark theme](img/memory.png)
+![The Memory page: one proposed memory waits for Keep or Drop](img/memory.png)
 
 ## Nothing is saved without your word
 
@@ -18,17 +18,18 @@ When an engine notices a decision, convention or preference worth remembering, i
 Open **Memory** in the Web window (or **Actions → Memory** in the terminal) to view and manage everything stored for the project:
 
 - **Add a memory:** write a memory yourself at any time.
-- **Search and filter:** search by text or filter by kind (such as **Decisions**).
-- **Edit or forget:** click any kept memory to **Edit** it, **Open the conversation** it came from, or click **Forget it** (**Yes, forget it**).
-- **Bring back a forgotten memory:** click **What was forgotten** and press **Bring this back** on any entry you want restored.
-- **See what engines receive:** click **What engines tell each other** to inspect the exact memory summary passed to engines.
+- **Search and filter:** search by text or filter by kind (such as **Decision**).
+- **Edit or forget:** click any kept memory to **Edit** it, **Open the conversation** it came from, or click **Forget it** and then **Yes, forget it**. Forgetting is final: a forgotten memory cannot be brought back.
+- **See what was forgotten:** **What was forgotten** lists the names of forgotten memories. Their words are gone.
+- **Bring back an earlier wording:** open a kept memory that was changed. Under **Where it comes from**, open **What it said until then** and click **Bring this back**.
+- **Choose what engines tell each other:** a new conversation starts with a few lines about what was done in the last ones. Under **What engines tell each other** you choose, for each engine, which engines are told what it did.
 
 ## Moving memories between projects
 
 You can export a project's memory and import it into another project or share it with a teammate:
 
 - Click **Save the memory as a file** to export your kept memories.
-- Click **Take memories from a file** in another project to pick a memory file. Entries already present are marked **Is here already**; select the ones you want and click **Keep it**.
+- Click **Take memories from a file** in another project to pick a memory file. What you have already is marked **Is here already**. All others are chosen at first; click **Keep it** on one to leave it out. Then click **Keep ... memories**.
 
 ## Turning recall off
 

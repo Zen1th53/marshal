@@ -1,6 +1,6 @@
 # Working with workers
 
-For larger changes, Marshal hands work to **workers** that run beside you instead of editing your working folder directly.
+For larger changes you can hand work to **workers**. They run beside you and do not touch your working folder.
 
 Each worker gets:
 - Its own Git worktree under `~/.marshal-worktrees`
@@ -8,7 +8,7 @@ Each worker gets:
 
 Your own folder and branch stay untouched until you review the result and click **Accept**.
 
-![Tasks page showing the build form and a finished worker ready to accept](img/tasks.png)
+![The Tasks page: the form for new work, and a finished worker that waits for your word](img/tasks.png)
 
 ## Before the first worker
 
@@ -38,10 +38,10 @@ Several workers can run at the same time; extras wait for a free slot. You can a
 
 While a worker is running you can:
 - Watch its steps and answer any permission card it raises (in either window).
-- Click **Say something to this worker** (Web) or **Write to the worker** (terminal) to give guidance mid-run.
+- Click **Tell it something** (Web) or **Write to the worker** (terminal) to give it a hint while it works.
 - Pause, resume, or **Stop** a worker (or **Stop everything** / **Stop all work**).
 
-Closing Marshal stops all running workers. Anything a worker already wrote is committed onto its branch so you do not lose it; on the next start, Marshal lists it as **Cut off** with **Go on**, **Accept what is there**, **Build it anew**, **Review**, or **Decline**.
+Closing Marshal stops all running workers. **Quit** in the terminal window asks once before that. What a worker already wrote is kept on its branch; on the next start, Marshal lists it as **Cut off** with **Go on**, **Accept what is there**, **Build it anew**, **Review**, or **Decline**.
 
 ## Reviewing, testing and accepting
 
@@ -51,19 +51,20 @@ When a worker finishes, it appears under **Waits for you** (**Ready for you**):
 - **Review:** runs a code review on the worker's branch. Findings appear on the task and on the **Reviews** page.
 - **Run the tests:** runs your project's test command (detected automatically, or configured in **Settings → Test command of this project**).
 - **Send it back:** tell a new worker what to change; it continues from the files the previous worker produced.
-- **Decline:** discard the result without touching your branch.
-- **Accept into \<branch\>:** merges the worker's branch into your current branch and removes its temporary worktree folder.
+- **Say something to this worker** (Web): goes on in the worker's own session after it has ended.
+- **Decline:** puts the result aside. Your branch is not touched, and the worker's branch is kept.
+- **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept.
 
-If you have uncommitted changes in your own working folder that would conflict with the merge, Marshal tells you before accepting and offers **Put my changes aside, then accept** (which saves your uncommitted edits on a separate branch first).
+If you have uncommitted changes in files that the worker changed too, Marshal says so and merges nothing. You then choose **Commit my changes, then accept**, or **Put my changes aside, then accept**, which moves your changes to a branch of their own.
 
 There is no Undo button after you accept a merge; use Git if you want to revert a merged commit.
 
 ## Commit messages and attribution lines
 
-Marshal keeps your Git history clean when workers commit:
+When workers commit, Marshal keeps lines that name a coding tool out of the commit messages:
 
 - Claude Code is started with attribution disabled for commits and pull requests.
-- Before a worker's branch is accepted, Marshal strips tool attribution lines from the worker's commit messages — including `Co-Authored-By:` lines for coding agents/AI tools, `Generated with ...` footers, and session links — while keeping human co-authors intact.
+- Before a worker's branch is accepted, Marshal takes such lines out of the worker's commit messages: `Co-Authored-By:` lines of coding tools, `Generated with ...` lines, and links to sessions. Co-authors who are people stay.
 
 *(Note: commits made directly inside a conversation without a worker, or external branches brought in with **Take it in**, are not rewritten.)*
 

@@ -5,30 +5,30 @@ You can bring a second model into any conversation so that two models look at th
 - **The lead** is the Marshal of the conversation. It can edit files, run commands (within your chosen permission mode), and order workers.
 - **The second** only advises. It reads the project and writes its reply under the lead's reply, but changes nothing.
 
-With one model selected, none of the two-model controls appear on screen.
+With one model, the only sign of this is the **Add a second model** button in the model window.
 
-![Two models answering in the same conversation](img/two-models.png)
+![The terminal window: Haiku leads, Sonnet is the second and advises](img/two-models.png)
 
 ## Which engines can be the second model
 
 Any ready engine can **lead**. Only **Claude Code** and **Codex** can be the **second** model:
 
-- For **Claude Code**, Marshal runs the second model in its read-only Plan mode without write, edit, command, or sub-agent tools, and without your personal MCP servers.
+- For **Claude Code**, Marshal runs the second model in Plan mode and takes away its tools for writing, editing, running commands and starting sub-agents. Your personal MCP servers are left out too.
 - For **Codex**, Marshal runs the second model in **Read-only** mode and declines any permission request to change files or run commands.
 - **Antigravity** cannot be the second model because its own settings decide what it may change without asking, so Marshal cannot reliably keep it read-only. It can still be the lead while Claude Code or Codex advises.
 
 ## Adding, changing and removing the second model
 
-- **Web window:** open the model window below the message box and click **Add a second model**. Once two models are active, the model window shows **Lead** and **Second** tabs at the top (plus **Swap** and **Remove the second model**), and a second model chip appears next to the lead chip beside the message box.
+- **Web window:** open the model window from the message box and click **Add a second model**. Once two models are active, the model window shows **Lead** and **Second** tabs at the top (plus **Swap** and **Remove the second model**), and the second model's name appears next to the lead's in the message box.
 - **Terminal window:** open **Model and effort**, click **Add a second model**, and pick the engine, model and effort.
 
 You can pair two models from the same engine (for example Claude Opus and Claude Sonnet, or Claude Haiku and Claude Sonnet) or models from two different engines (for example Claude Code and Codex). Your pairing and who leads are saved with the conversation across restarts.
 
 ## Talking to both, or just one
 
-Once a second model is added, a row labeled **Who should answer?** appears beside the message box in both windows:
+Once there is a second model, a row appears at the message box: **Who should answer?** in the Web window, **Who answers:** in the terminal window.
 
-- **Both** — both models receive your message and stream their replies, each under its own name (**leads** / **advises**) with its own time and token line.
+- **Both** — both models receive your message and stream their replies, each under its own name, with its own time and tokens. The Web window marks them **leads** and **advises**, the terminal window **the lead** and **the second**.
 - **Only \<lead\>** — only the lead answers.
 - **Only \<second\>** — only the adviser answers.
 

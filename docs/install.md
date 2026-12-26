@@ -1,11 +1,16 @@
 # Installing Marshal by hand
 
-`install.sh` downloads Marshal, checks it and puts it into a folder. This page does the
-same without it. It describes a finished release of Marshal. How to build the
-program yourself is in the [README](../README.md).
+> **This guide describes Marshal 1.1.0, the `main` branch. It is not released yet.** To have it today, [build it from `main`](getting-started.md#build-110-from-main).
+> The install script and the releases page give **1.0.8**, which looks and works differently: it needs tmux 3.3a or newer, has slash commands, and keeps its data in `.marshal/` inside the project. Its own guide is [the README of 1.0.8](https://github.com/Zen1th53/marshal/tree/v1.0.8).
 
-You need Git, and one engine: Claude Code, Codex or Antigravity. Claude Code and Codex
-also need Node.js 22 or newer with npm. The first page of Marshal says what is missing.
+`install.sh` downloads a release, checks it and puts it into a folder. This page does the
+same by hand. The steps are the same for 1.0.8 today and for 1.1.0 once it is released.
+
+What you need besides:
+
+- **1.1.0:** Git, and one engine: Claude Code, Codex or Antigravity. Claude Code and Codex
+  also need Node.js 22 or newer with npm.
+- **1.0.8:** Git, tmux 3.3a or newer, and an engine; see [its README](https://github.com/Zen1th53/marshal/tree/v1.0.8).
 
 ## macOS and Linux
 
@@ -36,19 +41,21 @@ also need Node.js 22 or newer with npm. The first page of Marshal says what is m
 
        export PATH="$HOME/.local/bin:$PATH"
 
-5. Go into the folder of your project and start `marshal`. Everything else is a click.
+5. Go into the folder of your project and start `marshal`. In 1.1.0 everything
+   else is a click.
 
 A browser on a Mac marks what it downloads, and macOS may then refuse to open the
 program. A download with `curl`, which `install.sh` uses, has no such mark.
 
-To remove Marshal, delete the program. What it keeps of you and your projects lies in
+To remove Marshal, delete the program. What 1.1.0 keeps of you and your projects lies in
 `~/Library/Application Support/Marshal/tree` on a Mac and in `~/.local/state/marshal/tree`
-on Linux. Deleting that folder deletes your conversations with Marshal too.
+on Linux (or `$XDG_STATE_HOME/marshal/tree` when that is set). Deleting that folder deletes
+your conversations with Marshal too. 1.0.8 keeps its data in `.marshal/` inside each project.
 
 ## Windows, through WSL2
 
 There is no Marshal for Windows itself. The program for Linux should run in WSL2.
-**Nobody has tried this Marshal there yet.**
+**Nobody has tried 1.1.0 there yet.**
 
 1. In PowerShell as administrator: `wsl --install`, then start the computer anew.
 2. Open the Linux that was installed, and do there what is written above for Linux. Git,

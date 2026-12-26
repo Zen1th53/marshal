@@ -1,6 +1,6 @@
 # Engines, models, effort and permission modes
 
-Marshal talks to coding agents only over **ACP** (the Agent Client Protocol). It does not drive CLIs through tmux or scrape terminal output.
+Marshal talks to coding agents only over **ACP** (the Agent Client Protocol). It does not use tmux, and it does not read an engine's terminal screen.
 
 ## Supported engines
 
@@ -16,22 +16,22 @@ To hide an engine you do not use, turn it off in **Settings → Engines Marshal 
 
 ## Choosing engine, model and effort
 
-![Model and thinking-level window for Claude Code](img/models.png)
+![The model window with the models of Claude Code](img/models.png)
 
-- **Web window:** click the model name below the message box (or in the bottom status line). Choose an engine on the left, a model on the right, and set the **Thinking** slider at the bottom. You can search the model list by typing in **Search models...**.
+- **Web window:** click the model name in the bottom row of the message box (or in the status line). Choose an engine on the left, a model on the right, and set the **Thinking** slider at the bottom. You can search the model list by typing in **Search models...**.
 - **Terminal window:** click **Model and effort** under a reply or inside **Actions**.
 
 Your choice applies to the current conversation. To set what every new conversation starts with (globally or only in one project), change **Settings → A new conversation starts with**.
 
-Right after startup, Marshal asks the installed engines for their current model lists; this can take a few seconds. You can still type and send right away using the default.
+Right after startup, Marshal asks the installed engines for their current model lists; this can take some seconds, a little longer in the terminal window. You can still type and send right away using the default.
 
 ## Permission modes
 
 Each engine defines its own permission modes, and Marshal shows them under each engine's own names.
 
-![Claude Code permission modes menu](img/permission-modes.png)
+![The permission modes of Claude Code](img/permission-modes.png)
 
-- **Web window:** click the current permission mode next to the model name below the message box.
+- **Web window:** click the permission mode beside the model name in the message box.
 - **Terminal window:** open **Actions → Permissions**.
 - **Defaults:** set the starting mode per engine in **Settings → Permissions for new conversations and workers**.
 
@@ -64,16 +64,16 @@ If your Codex configuration defines custom permission profiles, the live session
 
 | Mode | What it does |
 |---|---|
-| **Default** *(default)* | Follows your Antigravity permission settings. |
-| **Accept edits** | Automatically accepts file edits. |
-| **Auto** | Handles permission decisions automatically. |
-| **Plan** | Planning mode. |
+| **Default** *(default)* | Ask before edits and commands, per your permission settings. |
+| **Accept edits** | Approve file edits in the workspace without asking. |
+| **Auto** | Approve edits and safe commands; ask before irreversible actions. |
+| **Plan** | Plan carefully before executing a task. |
 
-Antigravity supplies full mode descriptions once a session opens.
+These descriptions are Antigravity's own. Marshal shows them once a session is open; before that it shows only the names.
 
 ## Safety
 
-Engines and workers run as your own user account. What an engine can do without asking is decided solely by its permission mode and its own settings. Marshal adds no OS sandbox of its own, and a repository can contain project-level engine settings, hooks, or MCP configurations that an engine reads. **Do not open a project that you do not trust.**
+Engines and workers run as your own user account. What an engine can do without asking is decided by its permission mode and its own settings. Marshal adds no OS sandbox of its own, and a repository can contain project-level engine settings, hooks, or MCP configurations that an engine reads. **Do not open a project that you do not trust.**
 
 ## Accounts and limits
 
