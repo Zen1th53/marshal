@@ -18,6 +18,9 @@ type Item struct {
 	Plan    string
 	Reason  string
 	Choices []Choice
+	Start   bool
+	Change  bool
+	No      string
 	State   string    // "done" or "failed", when it has ended
 	At      time.Time // when it asked, or when it ended
 }
@@ -29,15 +32,31 @@ func (p *Page) Questions() []Item {
 	var out []Item
 	for _, j := range p.jobs {
 		if j.state == "running" && j.question != nil {
-			out = append(out, Item{ID: j.id, Run: j.run, Kind: j.kind, Title: j.title, Text: j.question.Text, Card: j.card, At: j.question.At,
-				Plan: strings.TrimSpace(j.question.Plan), Reason: strings.TrimSpace(j.question.Reason), Choices: j.question.Choices})
+			item := Item{ID: j.id, Run: j.run, Kind: j.kind, Title: j.title, Text: j.question.Text, Card: j.card, At: j.question.At,
+				Start: j.startQuestion(), Change: p.needs.AnswerJobWith != nil,
+				Plan: strings.TrimSpace(j.question.Plan), Reason: strings.TrimSpace(j.question.Reason), Choices: j.question.Choices}
+			if item.Start {
+				for _, choice := range item.Choices {
+					if choice.refuses() {
+						item.No = choice.ID
+					}
+				}
+			}
+			out = append(out, item)
 		}
 	}
 	return out
 }
 
+// Only the initial build question offers a different worker.
+func (j *job) startQuestion() bool {
+	choices := j.question.Choices
+	return j.kind == "build" && strings.HasPrefix(j.question.Text, "Start a worker for this:") &&
+		len(choices) == 2 && choices[0].refuses() != choices[1].refuses()
+}
+
 // Answers reports whether a question can be answered here.
-func (p *Page) Answers() bool { return p.needs.AnswerJob != nil }
+func (p *Page) Answers() bool { return p.needs.AnswerJob != nil || p.needs.AnswerJobWith != nil }
 
 // Finished are the runs that wait for an Accept or a Decline.
 func (p *Page) Finished() []Item {

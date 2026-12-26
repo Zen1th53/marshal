@@ -1,11 +1,100 @@
 // What waits for the user in other places stands here together, first what holds
-// an engine up. One press opens the place, and the question is answered there. A
-// memory and the question of a worker are answered right here.
+// an engine up. Work and memory decisions can be made on their cards.
 import "./console-ask.js";
-import {make, press, rows, plural, ago} from "./console-places.js";
+import {make, press, rows, plural, ago, choices} from "./console-places.js";
+import {engineName, modelName, levelName} from "./console-engines.js";
 
 const buttons = {chat: "Open the conversation", tasks: "Open in Tasks", architecture: "Open Architecture", memory: "Open Memory"};
 const few = 3;
+
+// The proposed worker stays unchanged until an option is pressed. The selection
+// belongs to this question alone, even when two orders have the same words.
+function worker(words, w) {
+  const at = w.text.lastIndexOf("Who does it: ");
+  const order = at < 0 ? w.text : w.text.slice(0, at).trimEnd();
+  const who = at < 0 ? "" : w.text.slice(at + "Who does it: ".length);
+  const [proposed, note] = who.split(/\s+(?=It works on a branch of its own)/, 2);
+  const description = make("span", "cw-order", order);
+  words.append(description);
+  if (order.length > 130 || order.split("\n").length > 3) {
+    const toggle = press("Show all", b => {
+      const expanded = b.getAttribute("aria-expanded") !== "true";
+      b.setAttribute("aria-expanded", String(expanded));
+      b.textContent = expanded ? "Show less" : "Show all";
+      description.classList.toggle("cw-long", !expanded);
+    }, "cv-act quiet", {"aria-expanded": "false"});
+    description.classList.add("cw-long");
+    words.append(toggle);
+  }
+  const summary = make("span"), options = make("div", "cv cw-options");
+  words.append(summary, options);
+  if (w.reason) words.append(make("span", "", w.reason));
+  if (note) words.append(make("span", "", note));
+  const {proposed: job, modes, engines} = w;
+  let engine = job?.engine || Object.keys(engines)[0], model = job?.model, effort = job?.effort, mode = job?.modeID, changed = false;
+  function draw() {
+    const own = engines[engine], models = own?.model?.options || [], permissions = modes[engine] || {};
+    model ||= models[0]?.id;
+    mode ||= permissions.now;
+    const current = models.find(m => m.id === model);
+    const levels = current?.efforts || (model === models[0]?.id ? own?.level?.options : null) || [];
+    const title = [engineName(engine), current?.name || modelName(model) || "Default model",
+      effort ? levelName(effort) + " effort" : "Default effort", permissions.options?.find(o => o.id === mode)?.name || (!changed && job?.mode) || "Default"].filter(Boolean);
+    summary.textContent = "Who does it: " + (!changed && proposed || title.join(" · "));
+    if (!w.change) return;
+    const pick = (label, items, value, set) => choices(options, label, items, value, id => { changed = true; set(id); draw(); });
+    pick("Engine", Object.keys(engines).map(id => ({id, name: engineName(id)})), engine, id => {
+      if (engine !== id) { engine = id; model = effort = mode = ""; }
+    });
+    pick("Model", models.map(m => ({id: m.id, name: m.name || modelName(m.id)})), model, id => {
+      if (model !== id) { model = id; effort = ""; }
+    });
+    pick("Effort", levels.map(e => ({id: e.id, name: e.name || levelName(e.id)})), effort, id => { effort = id; });
+    pick("Permissions", permissions.options || [], mode, id => { mode = id; });
+  }
+  draw();
+  return () => changed ? {engine, model, effort, mode} : {};
+}
+
+// The actions use the same run and fields as Tasks, including the review and
+// the reason an earlier Accept could not finish.
+function result(words, w) {
+  const {run, can} = w, actions = [];
+  if (!run) return actions;
+  if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
+  const add = (label, action, fields) => actions.push({label, action, fields});
+  const goes = can.goon && (!run.next || run.cut || run.held);
+  if (run.refused) words.append(make("span", "", run.refused));
+  if (run.conflict?.length) words.append(make("span", "", "Conflicts in " + run.conflict.join(", ")));
+  if (goes && (run.conflict?.length || /conflict marks/.test(run.refused))) add("Let a worker repair it", "goon", {repair: true});
+  if (run.reviewWhy) words.append(make("span", "", "Review incomplete. " + run.reviewWhy));
+  if (run.reviewed) {
+    words.append(make("span", "", run.findings ? plural(run.findings, "finding") : "Reviewed, nothing found"));
+    for (const f of run.issues || []) words.append(make("p", "cw-body", [f.serious, f.place, f.wrong].filter(Boolean).join(" · ")));
+    if (goes && run.findings) add("Send back with findings", "goon", {findings: true});
+  }
+  const finished = run.state === "finished";
+  if (run.cut || run.held) {
+    if (w.waiting && can.goonafter) add("Go on after the limit resets", "goonafter");
+    if (goes && !w.waiting && !(run.cut && !run.branch)) add("Go on", "goon");
+    if (goes && run.held) {
+      for (const engine of w.alternatives) add("Go on with " + engineName(engine), "goon", {engine});
+      for (const a of run.limit?.accounts || []) add("Go on with " + a.name, "goon", {account: a.id});
+    }
+    if (can.build) add("Build it anew", "again");
+  }
+  if (can.accept && !run.empty && (finished || run.branch)) {
+    if (run.myFiles?.length) words.append(make("span", "", "Your uncommitted changes are in " + run.myFiles.join(", ")));
+    if (run.inWay && can.settle) {
+      add("Commit my changes, then accept", "settle", {on: false});
+      add("Put my changes aside, then accept", "settle", {on: true});
+    }
+    add(!finished ? "Accept what is there" : run.into ? "Accept into " + run.into : "Accept", "accept");
+  }
+  if (can.decline) add("Decline", "decline");
+  if (can.review && !run.reviewing) add(run.reviewed ? "Review again" : "Review", "review");
+  return actions;
+}
 
 // open(wait, button) opens the place of one of them; choose(button, wait, choice)
 // answers one that has its choices with it.
@@ -23,7 +112,7 @@ export function mountWaits(slot, open, choose) {
     if (!waits.length) return box.remove();
     if (!box.isConnected) slot.append(box);
     // One that is answered right here does not wait in another place.
-    const asks = waits.filter(w => w.blocks).length, rest = waits.length - asks, away = !waits.some(w => w.blocks && w.choices?.length);
+    const asks = waits.filter(w => w.blocks).length, rest = waits.length - asks, away = !waits.some(w => w.blocks && (w.place === "tasks" || w.choices?.length));
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
@@ -34,12 +123,15 @@ export function mountWaits(slot, open, choose) {
     fold.textContent = (shown ? "Hide " : "Show ") + what;
     fold.setAttribute("aria-expanded", String(shown));
     list.hidden = folds && !shown;
-    rows(list, all || talking ? waits : waits.slice(0, Math.max(few, asks)), w => JSON.stringify([w.place, w.id, w.name, w.text, w.body, w.seen, w.choices, w.job, w.question]), w => {
+    rows(list, all || talking ? waits : waits.slice(0, Math.max(few, asks)), w => JSON.stringify(w), w => {
       const li = make("li"), words = make("div"), name = make("b", "", w.name || "Without a title");
-      words.append(name, make("span", "", consoleAsk.brief(w.text)));
-      const asked = words.lastChild;
-      const called = ": " + (w.name || "Without a title"), here = choose && w.choices?.length;
-      if (here) {
+      words.append(name);
+      const asked = !w.start && make("span", "", consoleAsk.brief(w.text));
+      const selected = w.start && worker(words, w);
+      if (!w.start) words.append(asked);
+      const answers = w.choices || result(words, w);
+      const called = ": " + (w.name || "Without a title"), here = choose && answers.length;
+      if (w.choices?.length && !w.start) {
         if (w.replaces) asked.textContent += " It takes the place of “" + w.replaces + "”.";
         if (w.body && w.body !== w.name) words.append(make("p", "cw-body", w.body));
         // Whoever says Yes here has to see what it is said to.
@@ -50,7 +142,16 @@ export function mountWaits(slot, open, choose) {
       }
       // After an answer the next one moves up under the pointer: the second click of a
       // double-click is no answer to it.
-      const acts = here ? w.choices.map((c, i) => press(c.label, (b, event) => event?.detail > 1 ? null : choose(b, w, c), i ? "cv-act" : "cv-act first", {"aria-label": c.label + called})) : [];
+      const acts = here ? answers.map((c, i) => {
+        const no = w.start && c.id === w.no;
+        const label = !w.start ? c.label : no ? "Not now" : "Start";
+        const button = press(label, (b, event) => {
+          if (event?.detail > 1) return;
+          choose(b, w, selected && !no ? {...c, fields: selected()} : c);
+        }, i ? "cv-act" : "cv-act first", {"aria-label": label + called});
+        button.disabled = !!w.run?.busy;
+        return button;
+      }) : [];
       acts.push(press(buttons[w.place] || "Open", b => open(w, b), here ? "cv-act quiet" : w.blocks ? "cv-act first" : "cv-act", {"aria-label": (buttons[w.place] || "Open") + called}));
       // What is asked is read first. It scrolls inside itself when it is long, so the answers
       // below it are always in sight.
@@ -58,6 +159,7 @@ export function mountWaits(slot, open, choose) {
         const answers = make("div", "cw-acts");
         answers.append(...acts);
         li.className = "cw-here";
+        if (w.run || w.start) li.classList.add("cw-work");
         words.className = "cw-words";
         words.tabIndex = 0;
         words.setAttribute("role", "group");
@@ -77,7 +179,20 @@ export function mountWaits(slot, open, choose) {
   // page tells what its heading says, whether a conversation stands over the box,
   // whether the card of a question does, and what time it is.
   return {update(next, page) {
-    waits = next || [];
+    const work = page?.work;
+    waits = (next || []).map(w => {
+      if (w.place !== "tasks") return w;
+      if (w.start) {
+        const j = work?.jobs?.find(j => j.id === w.job);
+        return {...w, proposed: j && {engine: j.engine, model: j.model, effort: j.effort, modeID: j.modeID, mode: j.mode},
+          engines: page?.engines || {}, modes: work?.modes || {}};
+      }
+      if (w.blocks) return w;
+      const run = work?.runs?.find(r => r.id === w.id);
+      const waiting = run?.held && Date.parse(run.limit?.until) > (page?.now || Date.now());
+      const alternatives = run?.held ? Object.keys(page?.engines || {}).filter(id => id !== (run.limit?.engine || run.engine)) : [];
+      return {...w, run, waiting, alternatives, can: work?.can || {}};
+    });
     lead = page?.lead || "";
     [talking, card, now] = [!!page?.talking, !!page?.card, page?.now || Date.now()];
     paint();

@@ -32,7 +32,7 @@ globalThis.consolePair = (() => {
         if (!done) once(end)(event);
       });
       row.append(who, role, stop);
-      return {row, text: () => who.textContent + " " + role.textContent, render(text, state, grows, data) {
+      return {row, button: stop, text: () => who.textContent + " " + role.textContent, render(text, state, grows, data) {
         of = data;
         label(who, text);
         label(role, data.role === "lead" ? "leads" : "advises");
@@ -64,7 +64,17 @@ globalThis.consolePair = (() => {
         ...(turn.swap ? [["Swap", {action: "swap"}, turn.swapSays]] : [])
       ];
     }
-    return {name, presses, below, nameOf};
+    function columns() {
+      const pair = {row: node("li", "ct-pair")};
+      for (const role of ["lead", "second"]) {
+        const box = node("section", "ct-column ct-" + role + "-column"), list = node("ol", "ct-list");
+        box.append(list);
+        pair.row.append(box);
+        pair[role] = {box, list, pair};
+      }
+      return pair;
+    }
+    return {name, presses, below, nameOf, columns};
   }
 
   function controls(make, button, act) {

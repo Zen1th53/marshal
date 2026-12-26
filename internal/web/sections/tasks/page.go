@@ -224,7 +224,7 @@ func (p *Page) read() {
 
 // watch follows a run that another window has started.
 func (p *Page) watch(r Run) {
-	p.follow(r.ID, &job{kind: "build", title: name(r.Task), with: With{Engine: r.Engine, Model: r.Model}, mode: r.Mode.Name, run: r.ID, started: r.Started})
+	p.follow(r.ID, &job{kind: "build", title: name(r.Task), with: With{Engine: r.Engine, Model: r.Model, Effort: r.Effort, Mode: r.Mode.ID}, mode: r.Mode.Name, run: r.ID, started: r.Started})
 }
 
 func name(t Task) string {
@@ -397,6 +397,9 @@ func (p *Page) Frame() any {
 		}
 		if r.Review != nil {
 			row["findings"] = len(r.Review.Findings)
+			if p.waitsForWord(r) {
+				row["issues"] = r.Review.Findings
+			}
 		}
 		runs = append(runs, row)
 	}
@@ -728,22 +731,41 @@ func (p *Page) stop(id string) any {
 }
 
 func (p *Page) answer(q request) any {
+	mode := p.modes()[q.Engine].name(q.Mode)
 	p.mu.Lock()
 	j := p.find(q.ID)
-	if j == nil || j.question == nil || j.card != q.Question || p.needs.AnswerJob == nil {
+	if j == nil || j.question == nil || j.card != q.Question || j.answering || !p.Answers() {
 		p.mu.Unlock()
 		return refused(errors.New("This question is already settled."))
 	}
 	asked, real := j.question, j.real
-	j.say(slices.ContainsFunc(asked.Choices, func(c Choice) bool { return c.ID == q.Choice && c.refuses() }))
+	at := slices.IndexFunc(asked.Choices, func(c Choice) bool { return c.ID == q.Choice })
+	with := q.with()
+	change := with != (With{})
+	if at < 0 || change && (p.needs.AnswerJobWith == nil || !j.startQuestion() || asked.Choices[at].refuses() || with.Engine == "" || with.Account != "") {
+		p.mu.Unlock()
+		return refused(errors.New("This choice is not offered."))
+	}
+	j.answering = true
+	j.say(asked.Choices[at].refuses())
 	p.mu.Unlock()
-	if err := p.needs.AnswerJob(real, asked.ID, q.Choice); err != nil {
-		p.mu.Lock()
+	var err error
+	if change || p.needs.AnswerJob == nil {
+		err = p.needs.AnswerJobWith(real, asked.ID, q.Choice, with)
+	} else {
+		err = p.needs.AnswerJob(real, asked.ID, q.Choice)
+	}
+	p.mu.Lock()
+	j.answering = false
+	if err != nil {
 		j.unsaid()
 		p.mu.Unlock()
 		return refused(err)
 	}
-	p.mu.Lock()
+	if change {
+		j.with = with
+		j.mode = mode
+	}
 	j.settled = asked.ID
 	if j.question == asked {
 		j.question = nil
