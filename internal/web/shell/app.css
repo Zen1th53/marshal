@@ -216,7 +216,10 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) .console-column { padding-top:14px; }
 #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-composer { margin-bottom:8px; }
 #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { position:static; padding:0 0 8px; }
-@media (max-height:600px) { #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { display:none; } }
+@media (max-height:600px) { #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts button:not(.go-on) { display:none; }
+  #console-shell[data-start]:has(.cw-box) #console-starts .go-on { margin-top:8px; } }
+/* Lower still, the answers of what waits need that line as well. */
+@media (max-height:540px) { #console-shell[data-start]:has(.cw-box) #console-starts { display:none; } }
 @media (max-width:640px) {
   #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
   #console-shell[data-start]:has(.return-note:not([hidden]), #console-first > :not(:empty), .cw-box) #console-starts button { flex:none; }
@@ -227,6 +230,7 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell:not([data-start]) #console-starts:not([hidden]) { position:static; padding:0 0 8px; }
 @media (max-width:640px) { #console-shell #console-starts { inset-inline:14px; } }
 #console-shell #console-starts button { padding:7px 11px; border:1px solid var(--line); border-radius:var(--radius-md); background:none; color:var(--muted); font:13px/1.55 var(--sans); text-align:left; }
+#console-shell #console-starts button.go-on { color:var(--text); border-color:var(--control-edge); }
 #console-shell #console-starts button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }
 #console-shell[data-start]:has(.cp-dialog[open]) #console-lead { opacity:0; }
 #console-functions { max-height:35dvh; overflow:auto; }

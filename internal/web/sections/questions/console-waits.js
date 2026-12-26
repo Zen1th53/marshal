@@ -10,7 +10,7 @@ const few = 3;
 // open(wait, button) opens the place of one of them; choose(button, wait, choice)
 // answers one that has its choices with it.
 export function mountWaits(slot, open, choose) {
-  const box = make("section", "cw-box", null, {"aria-label": "Waits for you elsewhere"});
+  const box = make("section", "cw-box", null, {"aria-label": "Waits for you"});
   const title = make("h2"), list = make("ul"), more = press("", () => { all = !all; paint(); }, "cv-act quiet");
   // A conversation needs its room: beside it the list scrolls inside itself (see the
   // styles). Over the card of a question, which is answered first, it is one line until
@@ -22,11 +22,12 @@ export function mountWaits(slot, open, choose) {
   function paint() {
     if (!waits.length) return box.remove();
     if (!box.isConnected) slot.append(box);
-    const asks = waits.filter(w => w.blocks).length, rest = waits.length - asks;
-    title.textContent = [asks && plural(asks, "question waits", "questions wait") + " in another place", rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
+    // One that is answered right here does not wait in another place.
+    const asks = waits.filter(w => w.blocks).length, rest = waits.length - asks, away = !waits.some(w => w.blocks && w.choices?.length);
+    title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
-    title.hidden = !(asks && rest) && /(in another place|in other places|for your word)\.$/.test(lead);
-    const folds = talking && (card || phone.matches && !asks), what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (asks ? " in another place" : " for your word");
+    title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
+    const folds = talking && (card || phone.matches && !asks), what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
     if (folds !== folded) [folded, shown] = [folds, false];
     if (folds) title.hidden = true; // the button says it
     fold.hidden = !folds;

@@ -90,7 +90,7 @@ func (c *Chat) askSecond(t *talk, r *turn, m Message) {
 	s := *t.second
 	s.engine, s.model, s.effort = m.Second.Engine, m.Second.Model, m.Second.Effort
 	t.second = &s
-	r.second = &turn{id: c.number("turn"), engine: s.engine, model: s.model, real: realModel(c.engineNamed(s.engine), s.model), state: "running", started: r.started}
+	r.second = &turn{id: c.number("turn"), engine: s.engine, model: s.model, real: realModel(c.engineNamed(s.engine), s.model), advises: true, state: "running", started: r.started}
 	if m.Who == OnlySecond {
 		r.absent, r.state = true, "complete"
 	}
@@ -105,7 +105,7 @@ func (c *Chat) takeSecond(t *talk, r *turn, event Event) {
 	}
 	if r.second == nil {
 		// Another window sent the message, and the kept turn did not say who answers.
-		r.second = &turn{id: c.number("turn"), engine: event.Facts.Engine, model: event.Facts.Model, state: "running", started: time.Now()}
+		r.second = &turn{id: c.number("turn"), engine: event.Facts.Engine, model: event.Facts.Model, advises: true, state: "running", started: time.Now()}
 		if _, v := c.voices(t); v != nil && r.second.engine == "" {
 			r.second.engine, r.second.model = v.Engine, v.Model
 		}
@@ -150,6 +150,7 @@ func (c *Chat) keptSecond(r *turn, k Turn) {
 	s := *k.Second
 	s.ID, s.Text, s.About, s.Files, s.Who, s.Second, s.CutOff = "", "", "", nil, "", nil, k.Second.CutOff
 	r.second = c.keptTurn(s)
+	r.second.advises = true
 	r.second.onlyAdvised()
 	r.live = r.live || r.second.live
 }

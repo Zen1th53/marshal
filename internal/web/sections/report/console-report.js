@@ -238,11 +238,12 @@ export function mountConsoleView(slot, board) {
     if (s.checked) {
       computer.append(make("h2", "", "This computer"));
       const bad = missing(s.checks, can, act, folder, who);
-      if (can.inventory) computer.append(installed());
-      computer.append(...(bad.length ? bad : [make("p", "cv-says", "Everything Marshal needs is there.")]));
       const b = press(s.checking ? "Looking…" : "Look again", x => act(x, "check"), "cv-act quiet");
       b.disabled = s.checking || offline;
-      computer.append(b);
+      const line = make("div", "rp-check");
+      line.append(make("p", "", bad.length ? "Is it there now?" : "Everything Marshal needs is there."), b);
+      computer.append(...bad, line);
+      if (can.inventory) computer.append(installed());
     }
     // Another project can be chosen at any time.
     if (can.folder && !(s.checked && s.checks.some(c => !c.ready && c.button?.step === "choose-folder"))) {
@@ -294,7 +295,7 @@ export function mountConsoleView(slot, board) {
   }
   // The system and the programs that Marshal uses, with their versions.
   function installed() {
-    const box = make("div", "rp-installed"), list = make("div");
+    const box = make("div"), line = make("div", "rp-check"), list = make("div");
     const draw = () => list.replaceChildren(...programs.map(p => {
       const row = make("div", "rp-check"), said = make("div");
       said.append(make("b", "", p.name + (p.value ? " · " + p.value : "")), make("p", p.problem ? "rp-bad" : "", p.problem || p.from || ""));
@@ -302,7 +303,7 @@ export function mountConsoleView(slot, board) {
       if (p.button?.label && web(p.button.web)) row.append(outside(p.button.label, p.button.web, "cv-act"));
       return row;
     }));
-    box.append(press(programs ? "Look at the programs again" : "Show the programs and versions", b => {
+    line.append(make("p", "", "The programs that Marshal uses, with their versions."), press(programs ? "Look at the programs again" : "Show the programs and versions", b => {
       b.disabled = true;
       return board.get("/api/places/install?what=inventory").then(r => r.d, () => null).then(d => {
         b.disabled = false;
@@ -311,7 +312,8 @@ export function mountConsoleView(slot, board) {
         b.textContent = "Look at the programs again";
         draw();
       });
-    }, "cv-act quiet"), list);
+    }, "cv-act quiet"));
+    box.append(line, list);
     if (programs) draw();
     return box;
   }

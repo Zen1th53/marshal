@@ -106,6 +106,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     const at = project && placeOf(project, frame), begun = view && view.at !== view.project;
     const other = !!(view && conversation && view.conversation && (view.conversation !== conversation || begun && view.at !== at));
     const goesOn = other && view.project === project && view.provider?.follows(frame);
+    const typing = !!view?.composer.element.contains(document.activeElement);
     if (view && project && !goesOn && (view.project !== project || other)) {
       // What was written stays with its conversation. One in which nothing was said is
       // not come back to, so its text goes to the drafts and not into the next one.
@@ -117,7 +118,10 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
       if (left && view.provider?.leave()) told.push("The files that were not sent have to be attached again.");
       detach();
     }
-    if (!view && project) view = create(project, at);
+    if (!view && project) {
+      view = create(project, at);
+      if (typing) view.composer.focus();
+    }
     if (!view) return;
     if (conversation && view.at !== at) move(at);
     if (conversation) {

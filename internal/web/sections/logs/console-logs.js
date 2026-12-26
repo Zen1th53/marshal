@@ -19,7 +19,8 @@ function logRows(frame) {
       text: e.text, level: e.tone === "bad" ? "error" : e.tone === "warn" ? "warn" : "info" });
   }
   for (const step of (frame.steps?.items || []).slice(0, limit).reverse()) {
-    rows.push({ source: "tool", at: step.at, text: consoleAsk.title(step.text), level: "info" });
+    const came = step.state === "declined" ? ", refused" : step.state === "failed" ? ", failed" : "";
+    rows.push({ source: "tool", id: step.at + step.text + (step.second ? " second" : ""), at: step.at, text: consoleAsk.title(step.text) + came, level: "info" });
   }
   return rows;
 }

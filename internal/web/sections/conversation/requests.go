@@ -132,6 +132,7 @@ func (c *Chat) carryOut(ctx context.Context, part string, q request) reply {
 		c.mu.Unlock()
 		if used {
 			c.show(c.fresh())
+			c.askLast()
 		}
 		c.changed()
 		return done()
@@ -327,6 +328,7 @@ func (c *Chat) remove(id string) reply {
 	if gone {
 		c.show(c.fresh())
 	}
+	c.askLast()
 	c.changed()
 	return done()
 }

@@ -55,7 +55,11 @@
 .ca-facts { overflow: auto; max-height: min(27vh, 300px); }
 /* In a short window they leave the room that the card's title, its answers and the message box need. */
 .ca-facts:has(.ck-change,.ck-plan) { max-height: clamp(110px, 100dvh - var(--ca-rest, 376px), min(44vh, 380px)); }
-.ca-face .ca-facts.ca-open { max-height: none; }
+/* Beside a conversation they leave it its room as well: the last lines of it, the line of
+   what else waits, and the card's own title and answers, whatever the message box takes. */
+#console-shell:not([data-start]) .console-scroll:has(.ct-list > li):has(.ca-card) { container-type: size; }
+.console-column:has(.ct-list > li) .ca-facts:has(.ck-change,.ck-plan) { max-height: clamp(110px, 100cqh - 345px, min(30vh, 340px)); }
+.ca-face .ca-facts.ca-open, .console-column .ca-face .ca-facts.ca-open:has(.ck-change,.ck-plan) { max-height: none; }
 .ca-facts b { font-weight: 500; color: var(--ca-text); }
 .ca-face .ca-line { display: block; width: 100%; padding: 5px 0; min-height: 32px; border-width: 0; border-radius: 0; box-shadow: 0 1px var(--ca-line); border-color: transparent; font: inherit; text-align: left; color: var(--ca-muted); }
 .ca-face .ca-line:hover { color: var(--ca-text); background: transparent; box-shadow: 0 1px var(--ca-accent); }
@@ -107,6 +111,9 @@
 /* A question: its answers stand under each other, each with its key. */
 .ca-face[data-list] .ca-actions, .ca-face[data-list] .ca-answers { display: grid; width: 100%; gap: 6px; }
 .ca-face[data-list] .ca-answers button { display: flex; align-items: center; gap: 12px; padding: 8px 12px; text-align: left; font: 15px/1.4 var(--sans); }
+/* Under a change or a plan, which needs the height, they stand side by side. */
+.ca-face[data-list]:has(.ck-change,.ck-plan) .ca-answers { display: flex; }
+.ca-face[data-list]:has(.ck-change,.ck-plan) .ca-answers button { flex: 1 1 auto; }
 .ca-face[data-list] .ca-answers button:hover { border-color: var(--ca-accent); }
 .ca-face [data-key]::before { content: attr(data-key); flex: none; font: 12px var(--ca-mono); color: var(--ca-muted); }
 .ca-face:not([data-list]) [data-key]::before { margin-right: 8px; }
@@ -237,7 +244,11 @@
 /* What waits in other places. */
 .cw-box { margin:18px 0 0; padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius, 10px); }
 .cw-box [hidden] { display:none; }
-.cw-box .cw-fold { min-height:44px; }
+/* Folded it is only its line, and leaves the room to the conversation. */
+.cw-box:has(> ul[hidden]) { margin-top:8px; padding:0; border:0; }
+#console-waits:has(ul[hidden]) + #console-attention .ca-slot:has(.ca-card) { margin-top:8px; }
+.cw-box .cw-fold { min-height:36px; }
+@media (pointer:coarse), (max-width:719px) { .cw-box .cw-fold { min-height:44px; } }
 .cw-box h2 { margin:0; font-size:14px; font-weight:600; }
 .cw-box ul { margin:6px 0 0; padding:0; list-style:none; }
 .cw-box li { display:flex; align-items:center; gap:12px; padding:8px 0; border-top:1px solid var(--line); }

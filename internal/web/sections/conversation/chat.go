@@ -59,6 +59,7 @@ type Chat struct {
 	notices  []string // sentences that belong to no reply, until they are closed
 	told     []*told  // those that Needs.Told gives
 	waits    []Waiting
+	last     Summary   // the conversation that was used last, as an empty one offers it
 	cuts     []Waiting // conversations whose last reply was cut off
 	ends     []Ended
 	wake     chan struct{}
@@ -158,6 +159,7 @@ type turn struct {
 	real     string // the model behind the engine's entry for its default
 	untimed  bool   // nobody told how long it took
 	second   *turn  // the reply of the second model
+	advises  bool   // it is such a reply
 	absent   bool   // only the second was asked, so there is no reply of the lead
 }
 
@@ -237,6 +239,8 @@ func (c *Chat) Begin(changed func()) {
 		c.running.Add(1)
 		go c.askWaits()
 	}
+	c.running.Add(1)
+	go c.keepLast()
 	if c.needs.CutOffs != nil && c.needs.SendAgain != nil && c.needs.Leave != nil {
 		c.running.Add(1)
 		go c.askCuts()
