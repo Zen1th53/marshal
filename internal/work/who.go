@@ -2,7 +2,9 @@ package work
 
 import (
 	"context"
+	"fmt"
 
+	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/identity"
 )
@@ -12,8 +14,8 @@ type Identity struct {
 	Name, Email string // empty when Git does not know it
 }
 
-// Identity says whether Git knows the user. When it does not, work goes on, and commits
-// that Marshal makes carry the name "Marshal".
+// Identity is what the settings of Git say of the user. Git can know a name from elsewhere
+// too, so this does not tell whether an order is refused for want of one.
 func (h *Head) Identity(ctx context.Context) Identity {
 	name, email := identity.Read(ctx, git.Run, h.needs.Folder)
 	return Identity{Name: name, Email: email}
@@ -25,4 +27,42 @@ func (h *Head) SaveIdentity(ctx context.Context, name, email string) error {
 		return err
 	}
 	return identity.Write(ctx, git.Run, h.needs.Folder, name, email)
+}
+
+// nameless is why something that needs a commit is not begun, or nil when Git knows whose
+// commits they are. Marshal makes up no name. what was not done is a word such as "started".
+func (h *Head) nameless(ctx context.Context, what string) error {
+	if !git.Nameless(ctx, h.needs.Folder) {
+		return nil
+	}
+	missing, settings := "your name and your email address", "user.name and user.email"
+	switch who := h.Identity(ctx); {
+	case who.Name != "" && who.Email == "":
+		missing, settings = "your email address", "user.email"
+	case who.Name == "" && who.Email != "":
+		missing, settings = "your name", "user.name"
+	}
+	return fmt.Errorf("Nothing was %s, because Git does not know %s, which every commit needs: set %s in the settings of Git, then try again.", what, missing, settings)
+}
+
+// namelessWork is nameless for an order that starts an engine. What else is wrong with the
+// folder is said where the work begins.
+func (h *Head) namelessWork(ctx context.Context) error {
+	if _, err := h.workers.Look(ctx, h.needs.Folder); err != nil {
+		return nil
+	}
+	return h.nameless(ctx, "started")
+}
+
+// namelessMerge is nameless for the merge of a run. Work that is in the user's branch
+// already needs no commit.
+func (h *Head) namelessMerge(ctx context.Context, k kept) error {
+	err := h.nameless(ctx, "merged")
+	if err == nil {
+		return nil
+	}
+	if into, gone := deliver.Into(ctx, git.Run, k.Top, k.Into); gone == nil && deliver.Has(ctx, git.Run, k.Top, "refs/heads/"+k.Branch, "refs/heads/"+into) {
+		return nil
+	}
+	return err
 }

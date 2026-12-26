@@ -36,20 +36,19 @@ func start(ctx context.Context, dir string, more []string, input string, args []
 	// Hooks are left out: a worker shares the repository with the user and could
 	// have written one, and a hook may wait for somebody at a keyboard.
 	flags := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false"}
-	if len(args) > 0 && (args[0] == "commit" || args[0] == "commit-tree") && !hasIdentity(ctx, dir) {
-		flags = append(flags, "-c", "user.name=Marshal", "-c", "user.email=marshal@localhost")
-	}
 	return run(ctx, dir, more, input, append(flags, args...))
 }
 
-// hasIdentity reports whether git knows whose name a commit gets.
-func hasIdentity(ctx context.Context, dir string) bool {
+// Nameless reports whether git refuses to make a commit in dir because it does not know
+// whose it is. Git itself is asked, because it also takes a name from elsewhere than its
+// settings. It is false when git did not run.
+func Nameless(ctx context.Context, dir string) bool {
 	for _, who := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
-		if _, _, code := run(ctx, dir, nil, "", []string{"var", who}); code != 0 {
-			return false
+		if _, _, code := Run(ctx, dir, "var", who); code > 0 {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // Most is how much of what git prints is read, in bytes. More of it ends git.

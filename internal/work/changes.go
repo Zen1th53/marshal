@@ -193,6 +193,11 @@ func (h *Head) ReviewChanges(ctx context.Context, s Source, engine EngineChoice,
 }
 
 func (h *Head) newLook(ctx context.Context, s Source, engine EngineChoice, terms Terms, chat bool) (*job, error) {
+	if s.Kind == "folder" || s.Kind == "since" { // the reviewer's folder is made of a commit
+		if err := h.namelessWork(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return h.begin(ctx, about{what: "review", title: s.Title, chat: chat, terms: terms}, func(ctx context.Context, j *job) Event {
 		fail := func(err error) Event { return Event{Kind: Failed, Text: err.Error()} }
 		top, sub, from, to, err := h.between(ctx, s)
