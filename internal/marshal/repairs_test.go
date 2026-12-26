@@ -598,3 +598,38 @@ func TestPlannedTreeIsLeftAsItIs(t *testing.T) {
 		t.Fatal(why)
 	}
 }
+
+// lostAccount has two accounts, and a worker finds the one that was chosen gone.
+type lostAccount struct{ engineBranch }
+
+func (l lostAccount) Accounts() []engines.Account {
+	return []engines.Account{{Engine: "played", ID: "played", Title: "Played", Name: "~/.one", Email: "a…@example.org", Usual: true, SignIn: engines.SignedIn},
+		{Engine: "played", ID: "second", Title: "Played", Name: "~/.second", Email: "b…@example.org", SignIn: engines.SignedIn}}
+}
+
+func (l lostAccount) WithRoom(_, account string) []engines.Account {
+	return slices.DeleteFunc(l.Accounts(), func(a engines.Account) bool { return a.ID == account })
+}
+
+func (l lostAccount) OpenTelling(ctx context.Context, o engines.Order, say func(string)) (engines.Session, *engines.Failure) {
+	if user, _ := os.Getwd(); o.Folder != user {
+		return "", &engines.Failure{Text: goneLine, AccountGone: true}
+	}
+	return l.engineBranch.OpenTelling(ctx, o, say)
+}
+
+// A worker that lost its account calls from the bar at the top of the terminal, whatever
+// stands below it, and one click there shows the other account.
+func TestLostAccountCallsFromTheTopBar(t *testing.T) {
+	g, r, _ := inTerminalWith(t, t.TempDir(), t.TempDir(), func(e *engines.Head) engineBranch { return lostAccount{e} })
+	g.sees("Ready")
+	p := visit(t, r)
+	p.until("the played engine", usesModel("large"))
+	p.do("work", "build", map[string]any{"text": "Write a page", "engine": "played", "mode": "worker"})
+	soonTrue(t, "the lost account", func() bool {
+		all, _ := r.work.Runs()
+		return len(all) == 1 && all[0].AccountGone
+	})
+	g.click("[ A worker needs another account ]")
+	g.sees(", account ")
+}
