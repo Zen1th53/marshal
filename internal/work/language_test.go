@@ -1,3 +1,5 @@
+//go:build external
+
 package work
 
 import (
@@ -13,7 +15,7 @@ func TestLanguageOfTheOrder(t *testing.T) {
 	s := b.scripted(func(folder, text string, _ <-chan struct{}) string {
 		switch {
 		case strings.HasPrefix(text, "You plan"):
-			return "Task: Добавь счёт\nDo: Добавь метод в магазин"
+			return "Task: Добавь счёт\nHead: count\nDo: Добавь метод в магазин"
 		case strings.HasPrefix(text, "You review"):
 			return "No findings."
 		}

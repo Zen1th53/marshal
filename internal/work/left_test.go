@@ -48,7 +48,7 @@ func TestClearLeft(t *testing.T) {
 	age(foreign)
 	stays := []string{foreign, age(socket("marshal-6", true)), socket("marshal-7", false), with("marshal-8", "index"),
 		age(with("marshal-9", "work")), age(socket("marshal-door-1", false)), age(with("marshal-operator-501", "index"))}
-	w := newTalks(t)
+	w := New()
 	tools, err := w.ToolsFor("marshal", "one")
 	if err != nil {
 		t.Fatal(err)

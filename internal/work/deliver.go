@@ -80,6 +80,11 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 			h.happened(about{what: "merge", run: run, title: title, chat: chat}, "failed: "+err.Error())
 		}
 	}()
+	unlock, err := h.projectLock()
+	if err != nil {
+		return Delivery{}, "", err
+	}
+	defer unlock()
 	k, err := h.ended(run)
 	if err != nil {
 		return Delivery{}, "", err
@@ -87,6 +92,18 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 	title = k.Task.Title
 	ctx = context.WithoutCancel(ctx) // a merge is not left half way
 	if k.State != RunAccepted {
+		if k.Owner == "" {
+			if k.Scope, err = h.resolve(ctx, k.Task); err != nil {
+				return Delivery{}, "", err
+			}
+		}
+		owner, err := h.reservation(k)
+		if err != nil {
+			return Delivery{}, "", err
+		}
+		if owner == "" {
+			return Delivery{}, "", errors.New("Another worker has this branch. Merge or put aside its work first.")
+		}
 		if err := h.mergeable(ctx, k); err != nil {
 			return Delivery{}, "", err
 		}
@@ -100,7 +117,9 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 		return Delivery{}, "", fmt.Errorf("Nothing was merged. %w", err)
 	}
 	merge := func() (string, error) {
-		return deliver.Merge(ctx, git.Run, k.Top, k.Branch, k.Into, titleFor(k))
+		return deliver.Merge(ctx, git.Run, k.Top, k.Branch, k.Into, titleFor(k), func(base, result string) (string, error) {
+			return h.checkedTree(ctx, k, base, result, true)
+		})
 	}
 	into, err := merge()
 	var way *deliver.InTheWay
@@ -142,6 +161,12 @@ func (h *Head) Decline(ctx context.Context, run string) (Delivery, error) {
 }
 
 func (h *Head) decline(ctx context.Context, run string, chat bool) (Delivery, error) {
+	unlock, err := h.projectLock()
+	if err != nil {
+		return Delivery{}, err
+	}
+	defer unlock()
+	defer h.wake()
 	k, err := h.ended(run)
 	if err != nil && (k.Branch != "" || k.State != RunStopped && k.State != RunFailed) {
 		return Delivery{}, err

@@ -20,6 +20,8 @@ const runKind = "work-run"
 
 // kept is what the store has of a run.
 type kept struct {
+	Scope TreeHead
+	Owner string // first run of the reservation, empty until admitted
 	Run
 	Top  string // the user's repository
 	Sub  string // the project's folder in it
@@ -319,6 +321,11 @@ func (h *Head) settle(k kept) (_ kept, settled bool) {
 		}
 		_ = h.unsign(context.Background(), k) // when it fails, Accept tries it again and says so
 		h.measure(context.Background(), &k)
+		if k.Owner != "" {
+			if _, err := h.checkedTree(context.Background(), k, k.Base, k.Commit, false); err != nil {
+				k.Why += " " + err.Error()
+			}
+		}
 		k.Dropped = h.missing(context.Background(), k)
 	}
 	return k, h.save(k) == nil // else the next look tries it again

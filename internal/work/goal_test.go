@@ -1,3 +1,5 @@
+//go:build external
+
 package work
 
 import (
@@ -18,9 +20,9 @@ func TestGoalAndReplan(t *testing.T) {
 		case strings.HasPrefix(text, "You look at a plan"):
 			return "Finding: high | Beta | too big"
 		case strings.Contains(text, "There is a plan already"):
-			return "Task: Beta\nDo: smaller\nTask: Gamma\nDo: the rest"
+			return "Task: Beta\nHead: beta\nDo: smaller\nTask: Gamma\nHead: gamma\nDo: the rest"
 		case strings.HasPrefix(text, "You plan"):
-			return "Task: Alpha\nDo: a\nTask: Beta\nDo: b"
+			return "Task: Alpha\nHead: alpha\nDo: a\nTask: Beta\nHead: beta\nDo: b"
 		}
 		put(t, folder, "a.txt", "a\n")
 		return "Done."

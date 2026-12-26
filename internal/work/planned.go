@@ -18,7 +18,7 @@ func (h *Head) TaskList() ([]Planned, error) {
 	for _, t := range tasks {
 		p := Planned{Task: t, State: TaskOpen}
 		for _, r := range runs { // the newest first
-			if r.Task.ID != t.ID || !same(r.Task.Do, t.Do) || !same(r.Task.Done, t.Done) {
+			if r.Task.ID != t.ID || t.Head != "" && r.Task.Head != t.Head || !same(r.Task.Do, t.Do) || !same(r.Task.Done, t.Done) {
 				continue
 			}
 			state := stateOf(r.State)

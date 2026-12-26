@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/work/goal"
 	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/ownership"
 	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/plan"
 )
@@ -64,12 +65,22 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 			return Event{Kind: Failed, Text: "The answer has no tasks in it, so your task list stays as it was."}
 		}
 		named := h.named(h.needs.Folder, "")
-		for i, t := range tasks {
-			tasks[i] = plan.Task{Title: plain.Text(t.Title, named), Do: plain.Text(t.Do, named), Done: plain.Text(t.Done, named)}
+		var resolved []Task
+		for _, t := range tasks {
+			if !ownership.Valid(t.Head) {
+				return Event{Kind: Failed, Text: "Each task needs one tree head. Your task list stays as it was."}
+			}
+			task := Task{Reference: o.Reference, Head: t.Head, Title: plain.Text(t.Title, named), Do: plain.Text(t.Do, named), Done: plain.Text(t.Done, named)}
+			scope, err := h.resolve(ctx, task)
+			if err != nil {
+				return Event{Kind: Failed, Text: err.Error()}
+			}
+			task.Reference = scope.Reference
+			resolved = append(resolved, task)
 		}
 		if change {
-			err = h.replaceOpen(open, tasks, spoken)
-		} else if err = h.addTasks(tasks, spoken); err == nil {
+			err = h.replaceOpen(open, resolved, spoken)
+		} else if err = h.addTasks(resolved, spoken); err == nil {
 			h.ordered(o.Text)
 		}
 		if err != nil {
@@ -115,7 +126,7 @@ func (h *Head) SaveTasksText(text string) ([]Task, error) {
 
 // addTasks puts tasks after those that are there. When those cannot be read,
 // nothing is saved, so they are never lost to a new plan.
-func (h *Head) addTasks(list []plan.Task, spoken language.Language) error {
+func (h *Head) addTasks(list []Task, spoken language.Language) error {
 	h.records.Lock()
 	defer h.records.Unlock()
 	tasks, err := h.Tasks()
@@ -124,8 +135,9 @@ func (h *Head) addTasks(list []plan.Task, spoken language.Language) error {
 	}
 	var ids []string
 	for _, t := range list {
-		ids = append(ids, newID())
-		tasks = append(tasks, Task{ID: ids[len(ids)-1], Title: t.Title, Do: t.Do, Done: t.Done})
+		t.ID = newID()
+		ids = append(ids, t.ID)
+		tasks = append(tasks, t)
 	}
 	h.keepLanguage(ids, spoken)
 	return h.storeTasks(tasks)
@@ -136,18 +148,22 @@ func (h *Head) keepTasks(list []plan.Task) ([]Task, error) {
 	defer h.wake()
 	h.records.Lock()
 	defer h.records.Unlock()
-	known := map[string][]string{}
+	known := map[string][]Task{}
 	old, _ := h.Tasks() // a damaged list is replaced
 	for _, t := range old {
-		known[t.Title] = append(known[t.Title], t.ID)
+		known[t.Title] = append(known[t.Title], t)
 	}
 	tasks := []Task{}
 	for _, t := range list {
 		id := newID()
+		reference := ""
 		if ids := known[t.Title]; len(ids) > 0 {
-			id, known[t.Title] = ids[0], ids[1:]
+			id, known[t.Title] = ids[0].ID, ids[1:]
+			if t.Head == ids[0].Head {
+				reference = ids[0].Reference
+			}
 		}
-		tasks = append(tasks, Task{ID: id, Title: t.Title, Do: t.Do, Done: t.Done})
+		tasks = append(tasks, Task{ID: id, Reference: reference, Head: t.Head, Title: t.Title, Do: t.Do, Done: t.Done})
 	}
 	if err := h.storeTasks(tasks); err != nil {
 		return nil, err
