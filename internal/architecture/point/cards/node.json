@@ -1,0 +1,5 @@
+{
+  "address": "architecture/point/cards",
+  "does": "Matches map parts to their tree addresses and orders children by their father's card.",
+  "children": []
+}

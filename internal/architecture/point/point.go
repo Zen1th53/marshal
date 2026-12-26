@@ -33,12 +33,6 @@ type Map struct {
 	Lines    []Line
 }
 
-// Part has its own files, without those of the parts in it.
-type Part struct {
-	ID, Name, Parent string
-	Files            []string
-}
-
 // Line joins two parts.
 type Line struct{ ID, From, To, Label string }
 
@@ -78,6 +72,30 @@ func Files(m Map, s Selection) ([]string, error) {
 		out = append(out, p.Files...)
 	}
 	return out, nil
+}
+
+// Scope includes both endpoints even for a frame that also touches boxes.
+func Scope(m Map, s Selection) ([]string, error) {
+	parts, crossed, err := chosen(m, s)
+	if err != nil {
+		return nil, err
+	}
+	selected := make(map[string]bool, len(parts))
+	for _, p := range parts {
+		selected[p.ID] = true
+	}
+	var ends []string
+	for _, l := range crossed {
+		ends = append(ends, l.From, l.To)
+	}
+	parent := parents(m)
+	var ids []string
+	for _, p := range m.Parts {
+		if selected[p.ID] || within(parent, p.ID, ends) {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids, nil
 }
 
 // Resolve turns a selection into exact places. lines tells how many lines a file
