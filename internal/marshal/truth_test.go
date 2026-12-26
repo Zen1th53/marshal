@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/terminal"
@@ -234,5 +235,37 @@ func TestLateClickReachesNoOtherQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range in {
+	}
+}
+
+// Two open questions of one reply can have the same words. The answer to one leaves the other
+// one waiting, and the end of the reply leaves none.
+func TestTwoQuestionsWithTheSameWords(t *testing.T) {
+	r, _ := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	one := conversation.News{Kind: conversation.NewsAsked, Conversation: "c", Turn: "t", Question: conversation.Question{ID: "session-1/question-1", Text: "Change notes.txt?"}}
+	two := one
+	two.Question.ID = "session-1/question-2"
+	r.hear(one)
+	r.hear(two)
+	r.hear(two) // told again, because an answer did not arrive
+	waits := func() int {
+		all, err := r.questions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(all)
+	}
+	if n := waits(); n != 2 {
+		t.Fatalf("%d wait", n)
+	}
+	one.Kind = conversation.NewsAnswered
+	r.hear(one)
+	if all, _ := r.questions(); len(all) != 1 || all[0].ID != two.Question.ID {
+		t.Fatalf("after one answer: %+v", all)
+	}
+	r.hear(conversation.News{Kind: conversation.NewsEnded, Conversation: "c", Turn: "t"})
+	if n := waits(); n != 0 {
+		t.Fatalf("%d wait after the end", n)
 	}
 }

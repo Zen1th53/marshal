@@ -126,7 +126,9 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		Pin: r.pin,
 		Waiting: func() ([]web.Waiting, error) {
 			all, err := r.questions()
-			return convert(all, func(q waitingQuestion) web.Waiting { return web.Waiting(q) }), err
+			return convert(all, func(q waitingQuestion) web.Waiting {
+				return web.Waiting{Conversation: q.Conversation, Title: q.Title, Question: q.Question}
+			}), err
 		},
 		Follow: func(ctx context.Context, id string) (<-chan web.Event, bool) {
 			events, runs := r.conversation.Follow(ctx, id)

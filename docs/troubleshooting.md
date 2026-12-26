@@ -29,7 +29,7 @@ Marshal looks for `claude`, `codex`, and `agy` on your `PATH`.
 
 - **In a conversation** you can **Try again now** or **Stop**. **Go on with** appears for available alternatives, such as another engine or account. If Marshal knows a future reset time, **Wait until** retries your message then.
 - **In a worker:** the worker pauses as **Met a limit** and waits on **Tasks** (or under **Functions** in the terminal) for you to choose how it continues.
-- **With Antigravity:** when a model group hits its limit, Marshal tells you which group is limited and when it resets; models in other groups stay usable. Antigravity does not tell how much of a group is left, so Marshal cannot show it.
+- **With Antigravity:** when a model group hits its limit, Marshal tells you which group is limited and when it resets; models in other groups stay usable. Before that Marshal can show what is left only from a saved reading of the last 30 minutes, because Antigravity does not tell it.
 - Open **Limits** (Web) or **Actions → Engines and limits** (terminal) to check remaining windows and reset times.
 
 ## The chosen account is not on this computer any more

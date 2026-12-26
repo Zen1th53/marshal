@@ -12,13 +12,13 @@ Marshal gives you two views of the same project at once: a **Web window** in you
 
 ![The Web window in an earlier build, showing a conversation with Codex](img/web-window.png)
 
-Click **+** at the message box in either window for more: on the Web it holds **Attach a file**, **Name a file** (puts the name of a project file into your message) and **Functions of** your engine, among others.
+Click **+** at the message box in either window for more: on the Web it holds **Attach a file** and **Name a file** (puts the name of a project file into your message). The functions of your engine have a button of their own beside the model; with two models they are under **+**.
 
 Open the Web window by clicking **Open in browser** at the bottom right of the terminal window, or automatically at startup by turning on **Open the Web window when Marshal starts** in **Settings**. Marshal serves the page only on `127.0.0.1` behind a one-use link.
 
 ### Moving between pages
 
-Click **M** at the bottom left to open the menu of sections, or switch to the permanent **Icon rail** under **Settings → Navigation in the Web window**.
+Click **M** at the top left to open the menu of sections, or switch to the permanent **Icon rail** under **Settings → Navigation in the Web window**.
 
 | Section | What it is for |
 |---|---|
