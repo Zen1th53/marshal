@@ -21,7 +21,6 @@ type Head struct {
 	reach reach // how an adapter is found and started; a test puts its own here
 
 	mu       sync.Mutex
-	last     int
 	sessions map[Session]*open
 	known    map[key]*facts
 	modes    map[key]Modes // as a session told them last

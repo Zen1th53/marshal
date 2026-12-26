@@ -2,12 +2,12 @@ package engines
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -140,8 +140,7 @@ func (h *Head) OpenTelling(ctx context.Context, o Order, say func(line string)) 
 		_ = one.end()
 		return "", closing()
 	}
-	h.last++
-	id := Session("session-" + strconv.Itoa(h.last))
+	id := Session("session-" + rand.Text())
 	if h.sessions == nil {
 		h.sessions = map[Session]*open{}
 	}
@@ -187,6 +186,11 @@ func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (
 	order := session.Order{Engine: o.Engine, Env: os.Environ(), Extra: extra, Commands: o.Env, Folder: o.Folder, Model: o.Model, Effort: o.Effort,
 		Mode: o.Mode, Resume: o.Resume, Copy: o.Copy, Services: o.Services, Advises: o.Advises, ToolTitle: o.ToolTitle, Look: bare, Quiet: h.reach.quiet,
 		SignedIn: func(in bool, a *session.Account) { h.signed(who, in, a) }}
+	for _, a := range adapters.Table {
+		if a.Engine == o.Engine {
+			order.Download = a.Page
+		}
+	}
 	for _, tool := range o.Tools {
 		order.Servers = append(order.Servers, session.Server(tool))
 	}
@@ -215,10 +219,12 @@ func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (
 	}
 	one, version, err := h.try(ctx, who, order, "", tell)
 	var problem *session.Problem
-	if errors.As(err, &problem) && problem.Adapter {
+	if errors.As(err, &problem) && problem.Adapter && ctx.Err() == nil {
 		// The version before it may still be there.
 		if older, _, again := h.try(ctx, who, order, version, tell); again == nil {
 			return older, nil
+		} else if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
 	}
 	return one, err

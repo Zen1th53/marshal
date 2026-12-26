@@ -493,21 +493,22 @@ func (o *tool) reason(told string) string {
 	return plain(mask.Secrets(strings.TrimPrefix(told, "Reason: ")), 600)
 }
 
-// visible keeps the lines of a text and takes out what a screen would not show.
-func visible(text string) string {
-	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")
-	for i, line := range lines {
-		lines[i] = strings.Map(func(r rune) rune {
-			if r == '\t' {
-				return ' '
-			}
-			if r < ' ' || r == 0x7f || r >= 0x80 && r < 0xa0 || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
-				return '·'
-			}
+// safeText preserves line breaks and tabs across streamed pieces.
+func safeText(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\t' || r == '\n' {
 			return r
-		}, line)
-	}
-	return strings.Join(lines, "\n")
+		}
+		if r < ' ' || r == 0x7f || r >= 0x80 && r < 0xa0 || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
+			return '·'
+		}
+		return r
+	}, text)
+}
+
+func visible(text string) string {
+	text = strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	return strings.ReplaceAll(safeText(text), "\t", " ")
 }
 
 // lines shows a change with "-" before the old lines and "+" before the new.

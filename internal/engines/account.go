@@ -64,15 +64,17 @@ type facts struct {
 	identity    [32]byte  // distinguish addresses with the same masked spelling
 	changed     time.Time // discard readings from before a change of sign-in
 
-	checked  time.Time
-	limits   []limits.Limit
-	limitsAt time.Time
-	mute     bool // the engine has no way to tell its limits
-	silent   bool // it was asked for them and had none
-	full     bool // it refused a message because of a limit
-	fullAt   time.Time
-	free     time.Time
-	spent    map[string]spent // by the group of models whose limit it is; see groups.go
+	checked    time.Time
+	limits     []limits.Limit
+	askedAt    time.Time // start of the latest completed check
+	unreadable bool
+	limitsAt   time.Time
+	mute       bool // the engine has no way to tell its limits
+	silent     bool // it was asked for them and had none
+	full       bool // it refused a message because of a limit
+	fullAt     time.Time
+	free       time.Time
+	spent      map[string]spent // by the group of models whose limit it is; see groups.go
 }
 
 // factsOf needs Head.mu.
@@ -114,7 +116,7 @@ func (h *Head) signed(who key, in bool, a *session.Account) {
 func (f *facts) forgetLimits() {
 	f.limits, f.full, f.spent = nil, false, nil
 	f.limitsAt, f.changed = time.Time{}, time.Now()
-	f.silent = false
+	f.silent, f.unreadable = false, false
 }
 
 // usedUp keeps that an engine refused a message because of a limit of the account. That
@@ -283,6 +285,8 @@ func (a *Account) fill(f facts, now time.Time) {
 	}
 	switch {
 	case len(a.Limits) > 0:
+	case f.unreadable:
+		a.NoLimits, a.TellsNone = "Marshal could not read the saved Antigravity limits.", true
 	case f.mute:
 		a.NoLimits, a.TellsNone = a.Title+" does not report remaining limits over ACP.", true
 	case f.silent:

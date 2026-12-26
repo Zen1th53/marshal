@@ -67,6 +67,21 @@ func TestSavedAntigravity(t *testing.T) {
 	if got, why := a.LimitsFor("unknown"); len(got) != 0 || why == "" {
 		t.Fatal(got, why)
 	}
+	save(at.Add(-time.Second))
+	if got := h.Limits(t.Context()); len(got) != 0 {
+		t.Fatal("adopted an older report", got)
+	}
+	path := filepath.Join(dir, "agy-usage.json")
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Limits(t.Context()); len(got) != 0 || account().NoLimits != "Marshal could not read the saved Antigravity limits." {
+		t.Fatal(got, account().NoLimits)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "{" {
+		t.Fatal("damaged report replaced")
+	}
+	save(at)
 	for range h.Send(t.Context(), s, Message{Text: "Go."}) {
 	}
 	h.Limits(t.Context())

@@ -47,3 +47,43 @@ func TestLeft(t *testing.T) {
 		t.Error("a process without an identity was written down")
 	}
 }
+
+func TestInterruptedPage(t *testing.T) {
+	b := Book{Folder: t.TempDir(), Boot: "boot", Owner: Mark{10, "one"}}
+	first := Mark{11, "two"}
+	p := b.Open(first)
+	if p == nil {
+		t.Fatal("no record")
+	}
+	data, err := os.ReadFile(p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := func(Mark) (bool, error) { return false, nil }
+	for i := range len(data) {
+		if err := os.WriteFile(p.path+".new", data[:i], 0600); err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		b.Left(runs, func(m []Mark, _ func()) {
+			count++
+			if !slices.Equal(m, []Mark{first}) {
+				t.Fatal(i, m)
+			}
+		})
+		if count != 1 {
+			t.Fatal(i, count)
+		}
+	}
+	if err := os.WriteFile(p.path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b.Left(runs, func([]Mark, func()) { t.Fatal("damaged page used") })
+	if got, err := os.ReadFile(p.path); err != nil || string(got) != "{" {
+		t.Fatal("damaged page discarded")
+	}
+	b.Folder = p.path
+	if b.Open(first) != nil {
+		t.Fatal("wrote through a file")
+	}
+}

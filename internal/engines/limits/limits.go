@@ -81,7 +81,7 @@ func span(text string) time.Duration {
 	}{{"PT", "H", time.Hour}, {"PT", "M", time.Minute}, {"P", "D", 24 * time.Hour}, {"P", "W", 7 * 24 * time.Hour}} {
 		if number, ok := strings.CutPrefix(text, unit.before); ok {
 			if number, ok = strings.CutSuffix(number, unit.after); ok {
-				if n, err := strconv.Atoi(number); err == nil && n > 0 {
+				if n, err := strconv.Atoi(number); err == nil && n > 0 && int64(n) <= int64((1<<63-1)/unit.one) {
 					return time.Duration(n) * unit.one
 				}
 			}
@@ -94,11 +94,11 @@ func span(text string) time.Duration {
 const FreshFor = antigravity.FreshFor
 
 // SavedAntigravity gives the windows as percentages used, like quota/status.
-func SavedAntigravity(now time.Time) ([]Limit, time.Time) {
-	windows, at := antigravity.Saved(now)
+func SavedAntigravity(now time.Time) ([]Limit, time.Time, bool) {
+	windows, at, broken := antigravity.Saved(now)
 	var all []Limit
 	for _, w := range windows {
 		all = append(all, Limit{Pool: w.Group, Name: w.Name, Used: w.Used, Window: w.Span, Resets: w.Reset})
 	}
-	return all, at
+	return all, at, broken
 }

@@ -10,6 +10,10 @@ const smallest = "model: m | M\n"
 // Whoever writes a script is told the line that is wrong.
 func TestWrongLines(t *testing.T) {
 	for text, want := range map[string]string{
+		"model: m | M | Model | low,":                                    "line 1: each effort",
+		"model: m | M | Model | *":                                       "line 1: each effort",
+		smallest + "allowance: Window | NaN | 5h | 2h":                   "line 2: an allowance",
+		smallest + "otherwise\n  repeat: 999999999":                      "nothing to repeat",
 		"otherwise\n  say: Yes.":                                         "no model",
 		smallest + "when: a\n  say: Yes.":                                "no \"otherwise\"",
 		smallest + "otherwise":                                           "last reply has no steps",

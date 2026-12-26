@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strings"
 	"time"
 
@@ -85,9 +86,11 @@ type Room struct{ Used, Size int64 }
 
 // turn is one answer on its way. Session.mu guards it.
 type turn struct {
-	tell    func(Event)
-	began   time.Time
-	written chan struct{} // closed when the last message is with the engine, or lost
+	tell           func(Event)
+	began          time.Time
+	accountAtStart uint64
+	unwatch        func() bool
+	written        chan struct{} // closed when the last message is with the engine, or lost
 
 	stopped  bool     // the user ended it
 	refused  bool     // the engine got a no, and has said nothing since
@@ -112,8 +115,9 @@ type turn struct {
 	gap   string    // the space after the sentence before them
 	idle  bool      // the engine has ended its turn, and Marshal asks about them
 
-	steps  int    // how many events were told that show the engine at work
-	awaits string // what is waited for, as it was told, until the next of them
+	silence *time.Timer
+	steps   int    // how many events were told that show the engine at work
+	awaits  string // what is waited for, as it was told, until the next of them
 }
 
 // Send gives the engine a message. tell gets every event of the answer in order,
@@ -134,6 +138,8 @@ func (s *Session) Send(ctx context.Context, text string, files []File, tell func
 		problem = "This conversation with " + s.kind.title + " has ended."
 	case s.turn != nil:
 		problem = s.kind.title + " is still answering the message before this one."
+	case s.order.Advises && s.optionLocked(Mode).current != s.kind.reads:
+		problem = s.kind.title + " left its read-only mode, so the message was not sent."
 	case s.choosing:
 		problem = s.changing()
 	case ctx.Err() != nil:
@@ -146,14 +152,15 @@ func (s *Session) Send(ctx context.Context, text string, files []File, tell func
 	}
 	s.turn = t
 	s.deliver(t, prompt)
+	t.unwatch = context.AfterFunc(ctx, func() { s.stop(t) })
 	s.mu.Unlock()
-	context.AfterFunc(ctx, func() { s.stop(t) })
 }
 
 // deliver gives the engine a message of a turn: the user's, or one of goOn.
 func (s *Session) deliver(t *turn, prompt []any) {
 	written := make(chan struct{})
 	t.written = written
+	t.accountAtStart = s.accountRevision
 	s.await(t) // before anything that the engine can say
 	go func() {
 		// Without the user's ctx: a message cannot be taken back half written.
@@ -224,11 +231,16 @@ func (s *Session) stop(t *turn) {
 	}()
 	time.AfterFunc(stopLimit, func() {
 		s.mu.Lock()
-		deaf := !t.over
-		s.mu.Unlock()
-		if deaf {
-			_ = s.proc.Stop() // the reader then ends the turn
+		if t.over {
+			s.mu.Unlock()
+			return
 		}
+		// Retire the session before releasing the lock. A late reply cannot
+		// admit another turn just as its process is being stopped.
+		s.gone = true
+		s.lost()
+		s.mu.Unlock()
+		_ = s.proc.Stop()
 	})
 }
 
@@ -258,7 +270,7 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 			group := s.kind.group(s.optionLocked(Model).current)
 			why = s.limitedFor(group, group, l.Resets)
 		}
-		if why.signedOut {
+		if why.signedOut && t.accountAtStart == s.accountRevision {
 			s.signed(false)
 		}
 		if why.signedOut && !t.stopped {
@@ -270,21 +282,50 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 		if limit = why.limit; t.stopped {
 			text, limit = stoppedText, Limit{}
 		}
+		if !t.stopped && why.page != "" {
+			s.end(t, Event{Kind: Failed, Text: text, Label: why.label, Page: why.page})
+			return
+		}
 		fail(text)
 		return
 	}
-	_ = json.Unmarshal(raw, &reply)
-	t.in += max(0, reply.Usage.In) + max(0, reply.Usage.Read) + max(0, reply.Usage.Write)
-	t.out += max(0, reply.Usage.Out)
+	invalid := func() {
+		if t.stopped {
+			fail(stoppedText)
+		} else {
+			fail(name + " sent an unreadable result for this answer.")
+		}
+	}
+	if json.Unmarshal(raw, &reply) != nil {
+		invalid()
+		return
+	}
+	total := t.in
+	for _, n := range []int64{reply.Usage.In, reply.Usage.Read, reply.Usage.Write} {
+		if n < 0 || n > math.MaxInt64-total {
+			invalid()
+			return
+		}
+		total += n
+	}
+	if reply.Usage.Out < 0 || reply.Usage.Out > math.MaxInt64-t.out {
+		invalid()
+		return
+	}
+	t.in, t.out = total, t.out+reply.Usage.Out
 	refused := reply.Reason == "cancelled" && (len(t.noes) > 0 || t.waits) || reply.Reason == "end_turn" && t.refused
 	switch {
 	case t.stopped:
 		fail(stoppedText)
 	case refused && s.goOn(t):
 	case !t.waits && reply.Reason == "end_turn" && s.asksForPlan(t):
-		s.signed(true)
+		if t.accountAtStart == s.accountRevision {
+			s.signed(true)
+		}
 	case refused || reply.Reason == "end_turn":
-		s.signed(true)
+		if t.accountAtStart == s.accountRevision {
+			s.signed(true)
+		}
 		s.end(t, Event{Kind: Finished})
 	case reply.Reason == "max_tokens":
 		fail("The answer reached the longest length that the model can write.")
@@ -311,6 +352,7 @@ func (s *Session) end(t *turn, last Event) {
 	}
 	s.settle(t, state)
 	t.over = true
+	t.unwatch()
 	if s.turn == t {
 		s.turn = nil
 	}
@@ -410,6 +452,7 @@ func (s *Session) Notification(method string, params json.RawMessage) {
 }
 
 func (s *Session) signed(in bool) {
+	s.accountRevision++
 	s.signedIn = &in
 	if s.order.SignedIn != nil {
 		who := &s.account
@@ -482,6 +525,7 @@ func (s *Session) update(raw json.RawMessage) {
 			return // the words of a helper are not the answer
 		}
 		_ = json.Unmarshal(in.Content, &part)
+		part.Text = safeText(part.Text)
 		if part.Type != "text" {
 			part.Text = ""
 		}
