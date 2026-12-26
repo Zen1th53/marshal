@@ -153,3 +153,29 @@ func TestUnknownStartModeIsAskedForAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestSilentModeChangeBetweenReplies(t *testing.T) {
+	for _, requested := range []string{"read", ""} {
+		e := scripted(Event{Kind: Finished})
+		mode := "read"
+		e.Modes = func(Session) Modes { return Modes{Now: mode} }
+		e.SetMode = func(_ context.Context, _ Session, next string) error {
+			mode = next
+			return nil
+		}
+		var sent []string
+		send := e.Send
+		e.Send = func(ctx context.Context, s Session, m EngineMessage) <-chan Event {
+			sent = append(sent, mode)
+			return send(ctx, s, m)
+		}
+		h := connected(Needs{Engine: e, Store: memoryStore()})
+		first := rest(t, h.Take(context.Background(), Message{Engine: "a", Text: "one", PermissionMode: requested}))
+		mode = "write"
+		rest(t, h.Take(context.Background(), Message{Conversation: first[0].Conversation, Text: "two"}))
+		h.Close()
+		if !reflect.DeepEqual(sent, []string{"read", "read"}) {
+			t.Errorf("requested %q, sent in %q", requested, sent)
+		}
+	}
+}

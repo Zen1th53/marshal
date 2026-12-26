@@ -60,6 +60,7 @@ type running struct {
 
 	adding sync.Mutex   // held while something is added, and while the reply begins and ends
 	target EngineChoice // what the lead is answering with, protected by adding
+	mode   string       // session mode, including the engine's default
 	handle Session      // while the engine replies
 	added  chan reply.Addition
 	paired bool // two models are chosen
@@ -184,17 +185,34 @@ func (h *Head) answer(conversation, question, choice, words string) error {
 // then ends with Finished and Stopped. What waits in the conversation is held.
 func (h *Head) Stop(conversation string) {
 	h.mu.Lock()
-	live := h.running[conversation]
-	h.mu.Unlock()
-	if live != nil {
-		live.mu.Lock()
-		live.held = true
-		live.mu.Unlock()
-		if err := h.line.Hold(conversation, true); err != nil {
-			live.told.Add(Event{Conversation: conversation, Turn: live.turn, Kind: Note, Text: "Waiting messages are held, but the change could not be saved."})
-		}
-		live.stop()
+	defer h.mu.Unlock()
+	if live := h.running[conversation]; live != nil {
+		h.stopLocked(live)
 	}
+}
+
+// StopTurn stops only the turn shown in the window. It returns false if that
+// turn is no longer running, leaving the current reply and queue alone.
+func (h *Head) StopTurn(conversation, turn string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	live := h.running[conversation]
+	if live == nil || live.turn != turn {
+		return false
+	}
+	h.stopLocked(live)
+	return true
+}
+
+// Keep finish from starting the next turn until its queue is held.
+func (h *Head) stopLocked(live *running) {
+	live.mu.Lock()
+	live.held = true
+	live.mu.Unlock()
+	if err := h.line.Hold(live.conversation, true); err != nil {
+		live.told.Add(Event{Conversation: live.conversation, Turn: live.turn, Kind: Note, Text: "Waiting messages are held, but the change could not be saved."})
+	}
+	live.stop()
 }
 
 // Close stops all turns, waits until they are saved and closes all sessions.
@@ -386,10 +404,17 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 	if err != nil {
 		return failed(err)
 	}
-	if modes := h.needs.Engine.Modes; m.PermissionMode != "" && modes != nil && modes(s.Handle).Now != m.PermissionMode {
-		if set := h.needs.Engine.SetMode; set == nil || set(stop, s.Handle, m.PermissionMode) != nil || modes(s.Handle).Now != m.PermissionMode {
-			h.sessions.Drop(m.Conversation)
-			return reply.Result{Failure: "The engine did not confirm the requested permission mode, so the message was not sent."}
+	// Remember the engine's default on this session without making it a user choice.
+	if modes := h.needs.Engine.Modes; modes != nil {
+		now := modes(s.Handle).Now
+		if s.Mode == "" {
+			s.Mode = now
+		} else if now != s.Mode {
+			set := h.needs.Engine.SetMode
+			if set == nil || set(stop, s.Handle, s.Mode) != nil || modes(s.Handle).Now != s.Mode {
+				h.sessions.Drop(m.Conversation)
+				return reply.Result{Failure: "The engine did not confirm the requested permission mode, so the message was not sent."}
+			}
 		}
 	}
 	if !s.Noted && h.needs.Engine.Resumed != nil && h.needs.Engine.Resumed(s.Handle) {
@@ -476,7 +501,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 				s.Introduced = true
 			}
 			s.Told = work
-			live.replies(s.Handle, m)
+			live.replies(s.Handle, s.Mode, m)
 			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files})
 			word.sent()
 			return incoming(ctx, h.reading(s.Handle, events))
@@ -497,7 +522,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 		}
 		if ev.Kind == reply.ModeChanged {
 			live.adding.Lock()
-			live.target.PermissionMode = ev.Mode
+			live.target.PermissionMode, live.mode = ev.Mode, ev.Mode
 			live.adding.Unlock()
 		}
 		if ev.Kind == reply.Asked { // open before it is shown, so that no click is too early

@@ -364,7 +364,7 @@ func (h *Head) matches(live *running, w written) bool {
 	target := live.target
 	if m.Engine != target.Engine || m.Account != target.Account ||
 		m.Model == "" && target.Model != "" || m.Effort == "" && target.Effort != "" ||
-		m.PermissionMode == "" && target.PermissionMode != "" {
+		m.PermissionMode != target.PermissionMode {
 		return false
 	}
 	if chosen := h.needs.Engine.Chosen; chosen != nil {
@@ -372,14 +372,15 @@ func (h *Head) matches(live *running, w written) bool {
 	} else if m.Model != "" || m.Effort != "" {
 		return false
 	}
-	if modes := h.needs.Engine.Modes; modes != nil {
-		target.PermissionMode = modes(live.handle).Now
-	} else if m.PermissionMode != "" {
-		return false
+	// A default mode can change silently too. Never switch modes during a reply.
+	if live.mode != "" {
+		modes := h.needs.Engine.Modes
+		if modes == nil || modes(live.handle).Now != live.mode {
+			return false
+		}
 	}
 	return (m.Model == "" || m.Model == target.Model) &&
-		(m.Effort == "" || m.Effort == target.Effort) &&
-		m.PermissionMode == target.PermissionMode
+		(m.Effort == "" || m.Effort == target.Effort)
 }
 
 // holdAfter holds what waits when a turn did not end well: it would most likely
