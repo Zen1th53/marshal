@@ -21,7 +21,20 @@ import (
 
 // Clicks on what has changed meanwhile, and small things that both windows must do alike.
 
-// A merge is one lasting line in the conversation from which it was accepted.
+// remarks are the lines that the page draws below each message of the open conversation.
+func remarks(f frame) (all [][]string) {
+	var d struct {
+		Thread struct{ Turns []struct{ After []string } }
+	}
+	_ = json.Unmarshal([]byte(f.raw), &d)
+	for _, turn := range d.Thread.Turns {
+		all = append(all, turn.After)
+	}
+	return all
+}
+
+// A merge is one lasting line in the conversation from which it was accepted. The window
+// where it was accepted shows it at once, the terminal also when that was the page.
 func TestMergeIsALineInItsConversation(t *testing.T) {
 	for _, from := range []string{"page", "terminal"} {
 		t.Run(from, func(t *testing.T) {
@@ -34,17 +47,21 @@ func TestMergeIsALineInItsConversation(t *testing.T) {
 			}
 			w.p.do("work", "build", map[string]any{"text": "Add a greeting"})
 			k := w.run("the work", "greeting", finished)
-			if from == "page" {
-				if got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "accept", "id": k.ID, "conversation": all[0].ID}); got["status"] != "done" {
-					t.Fatalf("%v", got)
-				}
-			} else {
-				w.onGlass(k)
-				if _, err := w.r.needsOfTerminal(nil).Work.Accept(t.Context(), k.ID, all[0].ID); err != nil {
-					t.Fatal(err)
+			news := w.r.needsOfTerminal(nil).News(t.Context())
+			accept := func() {
+				t.Helper()
+				if from == "page" {
+					w.p.ask("/api/do", map[string]any{"section": "work", "action": "accept", "id": k.ID, "conversation": all[0].ID})
+				} else {
+					w.onGlass(k)
+					_, _ = w.r.needsOfTerminal(nil).Work.Accept(t.Context(), k.ID, all[0].ID)
 				}
 			}
 			line := "The work of “" + k.Task.Title + "” was merged into main."
+			once := func(f frame) bool {
+				below := remarks(f)
+				return len(below) == 1 && slices.Equal(below[0], []string{line})
+			}
 			holds := func(when string) {
 				t.Helper()
 				past, err := w.r.needsOfTerminal(nil).OpenConversation(t.Context(), all[0].ID)
@@ -52,15 +69,22 @@ func TestMergeIsALineInItsConversation(t *testing.T) {
 					t.Fatalf("%s, in the terminal: %+v %v", when, past, err)
 				}
 			}
+			accept()
 			holds("after the merge")
-			w.p.shows("the line on the page", rawHas(line))
+			for n := next(t, news); n.Kind != terminal.Remarked; n = next(t, news) {
+			}
+			if from == "page" {
+				w.p.shows("the line below the message", once)
+			}
 			w.run("the merged work", "greeting", func(k web.Run) bool { return k.State == web.RunAccepted })
-			w.accept(k) // once more: it is merged already
+			accept() // it is merged already
+			holds("after a second click")
 			w.restart()
+			accept()
 			holds("after a restart")
 			f := w.p.shows("the page", func(f frame) bool { return f.Conversation.ID != "" })
 			w.p.conversation(f, "resume", all[0].ID)
-			w.p.shows("the line after a restart", rawHas(line))
+			w.p.shows("the line after a restart", once)
 		})
 	}
 }
