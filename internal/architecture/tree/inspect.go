@@ -72,7 +72,7 @@ func Inspect(folders, files []string, uses []Use, unknown []Finding) Reading {
 			case from == "" || strings.HasPrefix(to, from+"/"):
 				reason = "skipped level"
 			}
-			r.Breaks = append(r.Breaks, Finding{u.From, u.Line, target, reason})
+			r.Breaks = append(r.Breaks, Finding{File: u.From, Line: u.Line, Target: target, Reason: reason})
 		}
 	}
 	return r
