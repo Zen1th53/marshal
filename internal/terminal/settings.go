@@ -92,6 +92,9 @@ func (w *window) openSettings() {
 		if changed && n.Reset != nil {
 			rows = append(rows, gap(), push("Everything back to the default", func() { change(func() error { return n.Reset("") }) }))
 		}
+		if w.needs.Install.Uninstall != nil && !w.removed && !w.removing {
+			rows = append(rows, gap(), push("Remove Marshal from this computer", w.confirmRemoval))
+		}
 		return rows
 	}})
 	if n.List == nil {
@@ -231,4 +234,34 @@ func (w *window) stream(read func(ctx context.Context)) {
 		defer w.closeOnPanic()
 		read(w.ctx)
 	}()
+}
+
+func (w *window) confirmRemoval() {
+	var p *page
+	remove := func() {
+		if w.removing || w.removed {
+			return
+		}
+		w.removing = true
+		w.load(p, "", func() (func(), error) {
+			err := w.needs.Install.Uninstall()
+			return func() {
+				w.removing = false
+				w.removed = err == nil
+				if w.page != p && err != nil {
+					w.notice = sentence(err)
+				}
+			}, err
+		})
+	}
+	p = w.openSheet(&sheet{title: "Remove Marshal?", back: w.openSettings, rows: func(width int) []row {
+		if w.removed {
+			return words("Marshal was removed.", screen.Fine, 0, width)
+		}
+		if w.removing {
+			return words("Removing Marshal…", screen.Quiet, 0, width)
+		}
+		rows := words("This removes Marshal and its local reports from this computer. Your projects stay in place.", screen.Wrong, 0, width)
+		return append(rows, push("Cancel", w.openSettings), push("Yes, remove Marshal", remove))
+	}})
 }

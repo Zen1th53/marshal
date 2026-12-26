@@ -75,8 +75,8 @@ func (w *window) openFunctions() {
 				rows = append(rows, gap())
 			}
 			rows = append(append(rows, r), words(does, screen.Quiet, 2, width)...)
-			if b := f.Prepare; !f.Ready && b != nil && (n.Prepare != nil || n.PrepareAs != nil) {
-				if len(f.GitNames) > 0 {
+			if b := f.Prepare; !f.Ready && b != nil {
+				if f.NeedsIdentity || len(f.GitNames) > 0 {
 					rows = append(rows, words(b.Does, screen.Normal, 2, width)...)
 					rows = append(rows, title("Which name should Git use in this folder?"))
 					if n.PrepareAs != nil {
@@ -85,7 +85,10 @@ func (w *window) openFunctions() {
 								rows = append(rows, push(name.Label, func() { prepare(name.ID) }))
 							}
 						}
-					} else {
+					}
+					if n.PrepareWithIdentity != nil {
+						rows = append(rows, push("Set name and email", func() { w.prepareIdentity(*b) }))
+					} else if n.PrepareAs == nil || len(f.GitNames) == 0 {
 						rows = append(rows, words("Git names are unavailable.", screen.Wrong, 2, width)...)
 					}
 					continue
@@ -566,3 +569,45 @@ func (w *window) pressOnJob(i int) {
 }
 
 var errGone = errors.New("This work is not there any more.")
+
+// prepareIdentity keeps both commit fields visible while either is edited.
+func (w *window) prepareIdentity(b Preparation) {
+	name, email := &editor.Text{}, &editor.Text{}
+	var edit func(bool)
+	edit = func(address bool) {
+		field, other, label, swap := name, email, "Name for Git", "Email address"
+		if address {
+			field, other, label, swap = email, name, swap, label
+		}
+		var p *page
+		submit := func() {
+			if p.waiting {
+				return
+			}
+			who, where := oneLine(name.String()), oneLine(email.String())
+			if who == "" || where == "" {
+				w.notice = "A name and email are required."
+				return
+			}
+			w.load(p, "", func() (func(), error) {
+				err := w.needs.Work.PrepareWithIdentity(w.ctx, who, where)
+				return func() {
+					if err == nil && w.page == p {
+						w.openFunctions()
+					}
+				}, err
+			})
+		}
+		change := func() {
+			if !p.waiting {
+				edit(!address)
+			}
+		}
+		p = w.openSheet(&sheet{title: "Git identity", back: w.openFunctions, field: field, label: label, enter: change, rows: func(width int) []row {
+			rows := words(b.Does, screen.Normal, 0, width)
+			rows = append(rows, words("Anyone who sees the commit can see this name and email.", screen.Quiet, 0, width)...)
+			return append(rows, item(swap, oneLine(other.String()), change), push(b.Button, submit))
+		}})
+	}
+	edit(false)
+}

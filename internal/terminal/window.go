@@ -41,10 +41,11 @@ type window struct {
 	posts chan func()
 	gone  chan struct{} // closed when nobody takes posts any more
 
-	cols, rows int
-	frame      screen.Frame
-	beat       int
-	leaving    bool
+	cols, rows        int
+	frame             screen.Frame
+	beat              int
+	leaving           bool
+	removing, removed bool
 
 	project Project
 	web     string

@@ -23,7 +23,8 @@ type Tree struct {
 	Grow        func(ctx context.Context, address, feature string) error
 	Map         func(ctx context.Context, revision int) (TreeMap, error)
 	ChoosePlace func(ctx context.Context, run, part string) error
-	Join        func(ctx context.Context, run, connection string, connect bool) error
+	Join        func(ctx context.Context, run, decision, connection string, connect bool) error
+	UndoJoin    func(ctx context.Context, run, decision string) error
 }
 
 type TreeState struct {
@@ -72,9 +73,8 @@ type architectureView struct {
 	TreeState
 	buttons                            []func()
 	planning, reconsider               bool
-	joining                            map[string]string
+	joining                            map[string]joinChoice
 	joiningNow                         int
-	joinFailure                        map[string]string
 	busy, hidden, why, breaks, editing bool
 	failure, progress                  string
 	cancel                             context.CancelFunc
@@ -90,11 +90,12 @@ type architectureView struct {
 	part, feature                      string
 	suggestion                         *TreeSuggestion
 	work                               []Run
-	details, dismissed                 map[string]bool
+	details                            map[string]bool
+	dismissed                          map[string]joinChoice
 }
 
 func (w *window) openTree() {
-	w.tree = &architectureView{joining: map[string]string{}, joinFailure: map[string]string{}, details: map[string]bool{}, dismissed: map[string]bool{}}
+	w.tree = &architectureView{joining: map[string]joinChoice{}, details: map[string]bool{}, dismissed: map[string]joinChoice{}}
 	if w.needs.Tree.Open != nil {
 		w.readTree(false)
 	}

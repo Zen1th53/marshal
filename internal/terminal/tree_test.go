@@ -210,10 +210,10 @@ func TestTreeWork(t *testing.T) {
 			if joined.Load() != 0 {
 				return nil, nil
 			}
-			return []Run{{ID: "private-key", Task: Task{Title: "Orders"}, TreeCheck: &check, State: RunFailed}, {ID: "cart", Task: Task{Title: "Cart"}, Connections: []TreeJoin{{"private-key", "main.js — Import the new cart."}}, State: RunFinished}}, nil
+			return []Run{{ID: "private-key", Task: Task{Title: "Orders"}, TreeCheck: &check, State: RunFailed}, {ID: "cart", Decision: "displayed", Task: Task{Title: "Cart"}, Connections: []TreeJoin{{"private-key", "main.js — Import the new cart."}}, State: RunFinished}}, nil
 		}
-		n.Tree.Join = func(_ context.Context, r, id string, yes bool) error {
-			if r != "cart" || id != "private-key" || yes != connect {
+		n.Tree.Join = func(_ context.Context, r, decision, id string, yes bool) error {
+			if decision != "displayed" || r != "cart" || id != "private-key" || yes != connect {
 				t.Error("wrong connection")
 			}
 			joined.Add(1)
@@ -243,4 +243,66 @@ func TestTreeUnclear(t *testing.T) {
 			t.Error(id)
 		}
 	}
+}
+
+func TestChooseAgainOrClose(t *testing.T) {
+	_, n := newWorld("shop")
+	var stage atomic.Int32
+	n.Work.Runs = func() ([]Run, error) {
+		r := Run{ID: "cart", Task: Task{Title: "Cart"}, State: RunFinished, Connections: []TreeJoin{{"link", "Import cart."}}}
+		switch stage.Load() {
+		case 0:
+			r.Decision = "first"
+		case 1:
+			r.Decision = "second"
+			r.CanUndoJoin = true
+		case 2:
+			r.Decision = "third"
+		}
+		return []Run{r}, nil
+	}
+	n.Tree.Join = func(_ context.Context, run, decision, link string, connect bool) error {
+		if run != "cart" || link != "link" || connect || decision != "first" || !stage.CompareAndSwap(0, 1) {
+			t.Error("wrong choice")
+		}
+		return nil
+	}
+	n.Tree.UndoJoin = func(_ context.Context, run, decision string) error {
+		if run != "cart" || decision != "second" || !stage.CompareAndSwap(1, 2) {
+			t.Error("wrong undo")
+		}
+		return nil
+	}
+	s := sit(t, n)
+	s.treeClick("Keep separate")
+	s.treeScreen("chosen", "Choose again", "Keep separate")
+	s.sees("[ Close ]")
+	s.treeClick("Choose again")
+	s.treeScreen("reopened", "Connect the branch", "Choose again")
+	stage.Store(1)
+	s.post((*window).lookAround)
+	s.sees("Choose again")
+	s.treeClick("[ Close ]")
+	s.loses("Import cart.")
+	s.post((*window).lookAround)
+	s.loses("Choose again")
+}
+
+func TestStaleConnectionRefusal(t *testing.T) {
+	_, n := newWorld("shop")
+	var gone atomic.Bool
+	n.Work.Runs = func() ([]Run, error) {
+		if gone.Load() {
+			return nil, nil
+		}
+		return []Run{{ID: "cart", State: RunFinished, Task: Task{Title: "Cart"}, Decision: "private-key", Connections: []TreeJoin{{"link", "Import cart."}}}}, nil
+	}
+	n.Tree.Join = func(context.Context, string, string, string, bool) error {
+		gone.Store(true)
+		return errors.New("This choice has changed.")
+	}
+	s := sit(t, n)
+	s.treeClick("Connect the branch")
+	s.loses("Import cart.")
+	s.treeScreen("refusal", "This choice has changed.", "Keep separate")
 }
