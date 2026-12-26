@@ -17,7 +17,8 @@
     "tell",
     "builders",
     "paths",
-    "title"
+    "title",
+    "tree"
   ],
   "imports": [
     "modernc.org/sqlite",

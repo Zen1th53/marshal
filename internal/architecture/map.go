@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/architecture/point"
 	"github.com/Zen1th53/marshal/internal/architecture/revisions"
 	"github.com/Zen1th53/marshal/internal/architecture/show"
+	"github.com/Zen1th53/marshal/internal/architecture/tree"
 )
 
 var (
@@ -306,4 +308,53 @@ func inward(m create.Map) revisions.Map {
 		out.Areas = append(out.Areas, revisions.Area(x))
 	}
 	return out
+}
+
+// TreeNeeds connects the read-only planner, choice card, first Git setup
+// and the lookup that suggests a parent for an existing project.
+type TreeNeeds = tree.Needs
+type TreeGrowth = tree.Growth
+type TreeBranch = tree.Branch
+type TreeReading = tree.Reading
+type TreeResult = tree.Result
+
+// FirstFeature is called on the first feature request, never on Open.
+// The approved map survives a Git setup error. Existing projects
+// keep their own drawings and get a separate provisional reading.
+func (p *Project) FirstFeature(ctx context.Context, request string, n TreeNeeds) (TreeResult, Map, error) {
+	empty, err := tree.Empty(p.folder)
+	if err != nil {
+		return TreeResult{}, Map{}, err
+	}
+	if !empty {
+		before, err := p.inspectTree(ctx)
+		if err != nil {
+			return TreeResult{}, Map{}, err
+		}
+		r, err := tree.Existing(ctx, p.folder, request, before, n)
+		return r, Map{}, err
+	}
+	if _, err := p.Map(); !errors.Is(err, ErrNoMap) {
+		if err == nil {
+			err = ErrMapChanged
+		}
+		return TreeResult{}, Map{}, err
+	}
+	r, err := tree.Start(ctx, p.folder, request, n)
+	if err != nil || r.Choice != "Start this tree" {
+		return r, Map{}, err
+	}
+	m := revisions.Map{Title: r.Parts[0].Name}
+	for _, part := range r.Parts {
+		m.Parts = append(m.Parts, revisions.Part{ID: part.ID, Name: part.Name, Does: part.Does, Parent: part.Parent, Files: part.Files})
+	}
+	saved, err := p.book.Save(m, 0, "Started the project tree", revisions.By{})
+	if err != nil {
+		return r, Map{}, err
+	}
+	if err := p.Accept(saved.Number, saved.Digest); err != nil {
+		return r, Map{}, err
+	}
+	saved.Accepted = true
+	return r, outward(saved), n.Prepare(ctx, slices.Clone(r.Files))
 }
