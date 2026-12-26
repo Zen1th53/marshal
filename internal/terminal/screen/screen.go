@@ -17,6 +17,7 @@ const (
 	wideMost   = 110
 	fieldMost  = 5  // rows
 	askedMost  = 12 // rows of an open question before the rest is folded
+	askedLeast = 4  // where there is little room
 	topRows    = 2
 	leastBody  = 3
 	leastTotal = 10
@@ -37,6 +38,7 @@ type Screen struct {
 
 type known struct {
 	rev, width int
+	fold       int // of the entry
 	lines      []line
 	mark       int        // the row of lines that a step stands on
 	state      StepState  // of a step
@@ -397,8 +399,8 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 // paintBody paints the end of the conversation, or where it is scrolled to,
 // between two rows.
 func (s *Screen) paintBody(c *canvas.Canvas, v View, top, bottom int) {
-	lines := s.conversation(v)
 	s.height = bottom - top
+	lines := s.conversation(v)
 	if s.scroll > 0 && len(lines) > s.total {
 		s.scroll += len(lines) - s.total // hold still what is being read
 	}

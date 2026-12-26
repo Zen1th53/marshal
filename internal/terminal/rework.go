@@ -294,6 +294,7 @@ func (w *window) askResults() {
 				}
 			}
 			w.putCuts(func() { w.cutWork = cutRuns(all) })
+			w.settleWork(all)
 			before := w.calls()
 			if w.results = waiting; w.calls() != before {
 				w.moved = w.now()

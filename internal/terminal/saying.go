@@ -24,14 +24,14 @@ func (w *window) askNotices() {
 	})
 }
 
-// takeSaid puts one behind the others, or in the place of the one with its ID. The first one
-// stays on the card while others come behind it.
+// takeSaid puts one behind the others, or in the place of the one with its ID. Work that waits
+// comes before what is only good to know.
 func (w *window) takeSaid(s Said) {
 	at := -1
 	if s.ID != "" {
 		at = slices.IndexFunc(w.notices, func(o Said) bool { return o.ID == s.ID })
 	}
-	switch gone := s.Gone || strings.TrimSpace(s.Text) == ""; {
+	switch gone := s.Gone || strings.TrimSpace(s.Text) == "" || w.merged[s.Which]; {
 	case gone:
 		delete(w.putAway, s.ID)
 		if at < 0 {
@@ -46,12 +46,40 @@ func (w *window) takeSaid(s Said) {
 	case w.putAway[s.ID]:
 		return
 	default:
-		w.notices = append(w.notices, s)
-		at = len(w.notices) - 1
+		at = len(w.notices)
+		if s.Opens == SaidBranch {
+			if other := slices.IndexFunc(w.notices, func(o Said) bool { return o.Opens != SaidBranch }); other >= 0 {
+				at = other
+			}
+		}
+		w.notices = slices.Insert(w.notices, at, s)
 	}
 	if at == 0 {
 		w.moved = w.now() // another card is there now, or none
 	}
+}
+
+// settleWork takes the notices about work away that the user has accepted since: as it was
+// brought in, or what went on from it.
+func (w *window) settleWork(all []Run) {
+	w.merged = map[string]bool{}
+	for _, r := range all {
+		for from := r.ID; r.State == RunAccepted && from != ""; {
+			at := slices.IndexFunc(all, func(o Run) bool { return o.ID == from })
+			if at < 0 || w.merged[all[at].Branch] {
+				break
+			}
+			if all[at].Branch != "" {
+				w.merged[all[at].Branch] = true
+			}
+			from = all[at].From
+		}
+	}
+	over := func(s Said) bool { return w.merged[s.Which] }
+	if len(w.notices) > 0 && over(w.notices[0]) {
+		w.moved = w.now() // another card is there now, or none
+	}
+	w.notices = slices.DeleteFunc(w.notices, over)
 }
 
 func (w *window) saidNote(all []Said) *note {

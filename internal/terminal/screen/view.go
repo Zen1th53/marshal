@@ -71,6 +71,8 @@ type Entry struct {
 	Output   string   // of a step: what it printed; its last rows are shown until Whole
 	Change   string   // of a step: what it changed, in lines that begin with "- ", "+ " or two spaces; shown when Whole
 	Steps    []Entry  // of a list: its lines, shown when Whole
+
+	fold int // of a question: the rows that are shown of it; of what waits: 1 for a single row
 }
 
 // Moving is the line that moves while the engine is at work.

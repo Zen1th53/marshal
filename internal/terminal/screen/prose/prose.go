@@ -33,6 +33,7 @@ type Line struct {
 	Code  bool   // in a block of code
 	Table *Table // takes the place of Spans
 	Hang  int    // cells before the first word of an item of a list
+	Quote bool   // it is quoted; Spans are without the mark for that
 }
 
 var (
@@ -40,6 +41,7 @@ var (
 	bullet  = regexp.MustCompile(`^(\s*)[-*+] +(\S)`)
 	item    = regexp.MustCompile(`^\s*(?:•|\d{1,3}[.)]) +`)
 	between = regexp.MustCompile(`^ {0,3}(?:(?:- *){3,}|(?:\* *){3,}|(?:_ *){3,})$`)
+	quoted  = regexp.MustCompile(`^ {0,3}>(?: {0,3}>)* ?`)
 	fence   = regexp.MustCompile("^\\s*(?:```|~~~)")
 	// A target may hold spaces and one pair of brackets, and a title behind it.
 	link     = regexp.MustCompile(`^!?\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(\s*<?((?:[^()<>\n]|\([^()\n]*\))*?)>?(?:\s+"[^"\n]*")?\s*\)`)
@@ -94,12 +96,13 @@ func Lines(text string) []Line {
 				lines = append(lines, Line{Spans: spans(m[3], Plain)})
 			}
 		default:
-			look := Plain
+			look, quote := Plain, quoted.FindString(row)
+			row = row[len(quote):]
 			row = bullet.ReplaceAllString(row, "${1}• ${2}")
 			if m := heading.FindStringSubmatch(row); m != nil {
 				look, row = Strong, m[1]
 			}
-			lines = append(lines, Line{Spans: spans(row, look), Hang: utf8.RuneCountInString(item.FindString(row))})
+			lines = append(lines, Line{Spans: spans(row, look), Hang: utf8.RuneCountInString(item.FindString(row)), Quote: quote != ""})
 		}
 	}
 	return lines

@@ -1,6 +1,9 @@
 package prose
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestWords(t *testing.T) {
 	for in, want := range map[string]string{
@@ -22,5 +25,24 @@ func TestWords(t *testing.T) {
 	lines := Lines("# Title\n\n\n\n```go\n[a](b)\n```\nend")
 	if len(lines) != 4 || lines[0].Spans[0] != (Span{Text: "Title", Look: Strong}) || !lines[2].Code || lines[2].Spans[0].Text != "[a](b)" {
 		t.Errorf("lines %+v", lines)
+	}
+}
+
+// A quoted line is told as one, without its mark.
+func TestQuotes(t *testing.T) {
+	lines := Lines("He said:\n> Make **one** file.\n>\n> - and test it\n\na > b")
+	var got []string
+	for _, l := range lines {
+		row := ""
+		for _, s := range l.Spans {
+			row += s.Text
+		}
+		if l.Quote {
+			row = "│" + row
+		}
+		got = append(got, row)
+	}
+	if want := []string{"He said:", "│Make one file.", "│", "│• and test it", "", "a > b"}; !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
 	}
 }
