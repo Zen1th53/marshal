@@ -306,7 +306,7 @@ func (c *Chat) changeTwo(t *talk, f func() (why string)) reply {
 	return outcome(why)
 }
 
-// candidate is the model that "Add a second model" adds: the usual one of another
+// candidate suggests a second model: the usual one of another
 // engine, or another one of the same engine. An engine that surely only reads goes
 // before one of which that is not certain. Nil when there is none. It needs mu.
 func (c *Chat) candidate(t *talk) *second {
@@ -384,6 +384,9 @@ func (c *Chat) two(t *talk, q request) reply {
 		return c.changeTwo(t, func() string {
 			if t.second != nil {
 				return ""
+			}
+			if q.Provider != "" {
+				return c.setSecond(t, second{}, q.Provider, q.Target)
 			}
 			if t.second = c.candidate(t); t.second == nil {
 				return "No other model can be used here now."
@@ -530,31 +533,35 @@ func (c *Chat) pickSecond(t *talk, engine, id string) reply {
 		if t.second == nil {
 			return noTwo
 		}
-		s := *t.second
 		if engine == "" {
-			engine = s.engine
+			engine = t.second.engine
 		}
-		m, offered := c.offered(engine, id)
-		if !offered {
-			return "This model is not offered now."
-		}
-		if lead, _ := c.voices(t); lead.Engine == engine && lead.Model == id {
-			return "It is the lead of this conversation already."
-		}
-		if why := c.unfit(engine); why != "" {
-			return why
-		}
-		s.engine, s.model, s.chosen = engine, id, true
-		if s.leveled && c.engineNamed(engine).levels(m) && effortOf(m, s.effort) != s.effort {
-			s.effort, s.leveled = "", false
-		}
-		t.second = &s
-		return ""
+		return c.setSecond(t, *t.second, engine, id)
 	})
 	if out.Status == "done" {
 		out.Current = id
 	}
 	return out
+}
+
+// setSecond checks a new or changed adviser before saving the pair. It needs mu.
+func (c *Chat) setSecond(t *talk, s second, engine, id string) string {
+	m, offered := c.offered(engine, id)
+	if !offered {
+		return "This model is not offered now."
+	}
+	if lead, _ := c.voices(t); lead.Engine == engine && lead.Model == id {
+		return "It is the lead of this conversation already."
+	}
+	if why := c.unfit(engine); why != "" {
+		return why
+	}
+	s.engine, s.model, s.chosen = engine, id, true
+	if s.leveled && c.engineNamed(engine).levels(m) && effortOf(m, s.effort) != s.effort {
+		s.effort, s.leveled = "", false
+	}
+	t.second = &s
+	return ""
 }
 
 // levelSecond chooses the thinking level of the second.
@@ -592,7 +599,7 @@ func (c *Chat) drawTwo(t *talk, facts, marshal fields) {
 			}
 		} else {
 			facts["can"].(fields)["two"] = true
-			facts["adds"] = fields{"model": cmp.Or(modelOf(c.engineNamed(would.engine), would.model).Name, would.model), "says": c.advisingOf(would.engine).Text}
+			facts["adds"] = fields{"provider": would.engine, "id": would.model, "model": cmp.Or(modelOf(c.engineNamed(would.engine), would.model).Name, would.model), "says": c.advisingOf(would.engine).Text}
 		}
 		return
 	}

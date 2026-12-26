@@ -206,6 +206,10 @@ func TestEveryEngineIsNamed(t *testing.T) {
 	b.run(`document.querySelectorAll(".cp-maker").find(n => n.title.startsWith("Antigravity")).click()`)
 	b.says(`document.querySelector(".cp-models").textContent`, "Antigravity is not installed on this computer.", "Get Antigravity")
 	b.says(`document.querySelector(".cp-help").getAttribute("href")`, "https://example.org/agy")
+	b.says(`document.querySelectorAll(".cp-maker").map(n => n.textContent).join()`, "Claude,Codex,Antigravity")
+	b.says(`document.querySelector(".cp-makers [aria-selected=true]").textContent`, "Antigravity")
+	b.run(`const searchModels = document.querySelector(".cp-seek .cp-filter"); searchModels.value = "luna"; searchModels.dispatchEvent(new Event("input"))`)
+	b.says(`document.querySelector(".cp-models").textContent`, "6 Luna")
 	b.run(`document.querySelectorAll(".cp-maker").find(n => n.title.startsWith("Claude")).click()`)
 	if got := b.says(`document.querySelector(".cp-models").textContent`, "You are not signed in to Claude.", "Sign in with Claude"); strings.Contains(got, "Use a key") {
 		t.Errorf("more than one press: %s", got)
