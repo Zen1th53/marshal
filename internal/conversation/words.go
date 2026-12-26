@@ -181,7 +181,8 @@ type Event struct {
 
 	// Missing is with Failed, and with VoiceEnded that failed: the engine is not on this
 	// computer, so to send the message to it again does not help.
-	Missing bool
+	Missing     bool
+	AccountGone bool // the chosen account is gone, but the engine may have others
 
 	// Useless is with Failed, and with VoiceEnded that failed: to send the message again does
 	// not help for another reason, such as that the second changed a file and would do so
@@ -355,10 +356,9 @@ type Turn struct {
 	Steps []Step    `json:"steps,omitempty"` // the engine's list of what there is to do, as it was told last
 	Reply []Part    `json:"reply,omitempty"` // in the order it arrived
 	State TurnState `json:"state"`
-	// CutOff says that Marshal itself ended before the turn did, so nobody knows
-	// how far the engine came (Reply has what had come up to about two seconds before), or that the message was still waiting for a limit
-	// when its window or Marshal closed. State is then TurnStopped. While such a turn is the
-	// last one, a window offers two clicks: Head.SendAgain and Head.Leave.
+	// CutOff says the window or Marshal closed while the reply was coming or
+	// waiting for a limit. Reply keeps what arrived before the last save. While
+	// this is the last turn, a window offers Head.SendAgain and Head.Leave.
 	CutOff bool `json:"cutOff,omitempty"`
 	// EndedByMarshal says of a turn with TurnStopped that the user did not stop it:
 	// Marshal ended, by accident or because it was closed, or the window that sent
@@ -368,13 +368,14 @@ type Turn struct {
 	// EngineSession is the engine's own name of the session, see Engine.Key.
 	EngineSession string `json:"engineSession,omitempty"`
 
-	Failure string  `json:"failure,omitempty"` // one plain sentence
-	Missing bool    `json:"missing,omitempty"` // with Failure; as in Event
-	Useless bool    `json:"useless,omitempty"` // with Failure; as in Event
-	Limited bool    `json:"limited,omitempty"` // with Failure; as in Event
-	Button  *Button `json:"button,omitempty"`  // with Failure; nil when no click helps
-	SignIn  *SignIn `json:"signIn,omitempty"`  // with Failure; nil when a sign-in is not what helps
-	Facts   Facts   `json:"facts"`
+	Failure     string  `json:"failure,omitempty"`     // one plain sentence
+	Missing     bool    `json:"missing,omitempty"`     // with Failure; as in Event
+	AccountGone bool    `json:"accountGone,omitempty"` // with Failure; as in Event
+	Useless     bool    `json:"useless,omitempty"`     // with Failure; as in Event
+	Limited     bool    `json:"limited,omitempty"`     // with Failure; as in Event
+	Button      *Button `json:"button,omitempty"`      // with Failure; nil when no click helps
+	SignIn      *SignIn `json:"signIn,omitempty"`      // with Failure; nil when a sign-in is not what helps
+	Facts       Facts   `json:"facts"`
 
 	// Second is the model that was chosen beside the lead, or nil with one model. All
 	// fields above are then the lead's, also when only the second was asked; State,
@@ -400,6 +401,7 @@ type SecondReply struct {
 	EngineSession  string  `json:"engineSession,omitempty"`
 	Failure        string  `json:"failure,omitempty"`
 	Missing        bool    `json:"missing,omitempty"`
+	AccountGone    bool    `json:"accountGone,omitempty"` // with Failure; as in Event
 	Useless        bool    `json:"useless,omitempty"`
 	Limited        bool    `json:"limited,omitempty"`
 	Button         *Button `json:"button,omitempty"`
@@ -415,7 +417,6 @@ type Summary struct {
 
 	Pinned  bool // it stands before the others; see Head.Pin
 	Waiting int  // how many messages wait in it; see Head.Waiting
-	Cleared bool // all but its last turn was removed to make room
 }
 
 // Conversation is one conversation with all its turns, in order.

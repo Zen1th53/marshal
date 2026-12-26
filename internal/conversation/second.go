@@ -40,7 +40,7 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 	result, key := h.consult(stop, end, a, m, isNew, lead)
 	if why := leftIn(stop, result); why != nil {
 		result.Stopped, result.Failure, result.Useless = false, why.sentence, !why.passing
-		result.Button, result.SignIn, result.Limit, result.Missing = nil, nil, nil, false
+		result.Button, result.SignIn, result.Limit, result.Missing, result.AccountGone = nil, nil, nil, false, false
 	}
 	if a.thinking {
 		a.tell(Event{Kind: Thinking})
@@ -54,10 +54,12 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 	switch {
 	case result.Stopped:
 		r.State, r.EndedByMarshal = TurnStopped, !live.stoppedByUser(SeatSecond)
+		r.CutOff = r.EndedByMarshal
 		ended.Stopped, ended.EndedByMarshal = true, r.EndedByMarshal
 	case result.Failure != "":
 		r.State, r.Failure, r.Button, r.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
 		r.Missing, ended.Missing = result.Missing, result.Missing
+		r.AccountGone, ended.AccountGone = result.AccountGone, result.AccountGone
 		r.Useless, ended.Useless = result.Useless, result.Useless
 		r.Limited, ended.Limited = result.Limit != nil, result.Limit != nil
 		ended.Text, ended.Button, ended.SignIn = r.Failure, r.Button, r.SignIn

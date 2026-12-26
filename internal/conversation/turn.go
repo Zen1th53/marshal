@@ -43,7 +43,6 @@ type running struct {
 	free   bool // the turn failed, and what waits goes on nevertheless
 	holds  bool // the turn failed, and what waited then is held already
 	chose  bool // another lead was chosen meanwhile; needs Head.mu
-	cutOff bool // the window or Marshal closed while the message waited for a limit
 
 	arrived string // what a limit left of the reply, for the engine
 	from    left   // what a limit made the user leave
@@ -321,8 +320,9 @@ func (h *Head) answers(stop context.Context, live *running, m Message, isNew boo
 	}
 	live.desk.Close()
 	turn.Reply = append(turn.Reply, convertParts(result.Parts, live.given)...)
-	turn.CutOff, turn.EngineSession = live.cutOff, live.key
+	turn.EngineSession = live.key
 	turn.EndedByMarshal = result.Stopped && !live.byUser()
+	turn.CutOff = turn.EndedByMarshal
 	turn.Facts = facts(result, turn.Facts, turn.Model)
 	last := Event{Kind: Finished, Facts: turn.Facts}
 	switch {
@@ -330,8 +330,8 @@ func (h *Head) answers(stop context.Context, live *running, m Message, isNew boo
 		last.Stopped, last.EndedByMarshal = true, turn.EndedByMarshal
 	case result.Failure != "":
 		turn.State, turn.Failure, turn.Button, turn.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
-		turn.Missing, turn.Limited = result.Missing, result.Limit != nil
-		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn, Missing: turn.Missing, Limited: turn.Limited}
+		turn.Missing, turn.AccountGone, turn.Limited = result.Missing, result.AccountGone, result.Limit != nil
+		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn, Missing: turn.Missing, AccountGone: turn.AccountGone, Limited: turn.Limited}
 	default:
 		turn.State = TurnFinished
 	}
@@ -467,7 +467,7 @@ func failed(err error) reply.Result {
 	var failure *Failure
 	if errors.As(err, &failure) {
 		result.Button, result.SignIn, result.Limit = (*reply.Button)(failure.Button), (*reply.SignIn)(failure.SignIn), (*reply.Limit)(failure.Limit)
-		result.Missing = failure.Missing
+		result.Missing, result.AccountGone = failure.Missing, failure.AccountGone
 	}
 	return result
 }

@@ -186,7 +186,7 @@ func TestOldestConversationsMakeRoom(t *testing.T) {
 		t.Fatalf("turns left: %d %d %d, told %q", count(ids[0]), count(ids[1]), count(ids[2]), told)
 	}
 	list, _ := h.Conversations()
-	if last := list[len(list)-1]; last.ID != ids[0] || !last.Cleared {
+	if last := list[len(list)-1]; last.ID != ids[0] {
 		t.Fatalf("list: %+v", list)
 	}
 }
@@ -279,6 +279,13 @@ func TestAReplyThatMarshalEndedWasNotStoppedByTheUser(t *testing.T) {
 		}
 		expect(h, id, !byUser)
 		h.Close()
+		after := connected(needs)
+		cuts, err := after.CutOffs()
+		must(t, err)
+		if byUser && len(cuts) != 0 || !byUser && (len(cuts) != 1 || cuts[0].Conversation != id) {
+			t.Fatalf("stopped by user %v, offered %+v", byUser, cuts)
+		}
+		after.Close()
 	}
 }
 
