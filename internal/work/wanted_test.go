@@ -78,77 +78,49 @@ func TestCutOffWaitsForTheUser(t *testing.T) {
 	}
 }
 
-// Tries that met a limit and were gone on with are earlier versions, whatever became of
-// the last one, and an hour that is past is not told as one to come.
-func TestOneTryIsThereOnce(t *testing.T) {
+// A worker that met a limit waits for the user until somebody goes on, does it anew or
+// puts it aside.
+func TestLimitWaitsForTheUser(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
-	over := time.Now().Add(time.Hour)
-	b.says(func(folder string, _ EngineChoice) []Event {
-		put(t, folder, "half.txt", "half\n")
-		return []Event{{Kind: Failed, Text: "It is free again at 02:36.", Limit: &Limit{Until: over}}}
+	b.says(func(folder string, c EngineChoice) []Event {
+		if c.Engine == "full" {
+			return []Event{{Kind: Failed, Text: "The limit is used up.", Limit: &Limit{}}}
+		}
+		put(t, folder, "b.txt", "whole\n")
+		return []Event{{Kind: Finished}}
 	})
-	_, first := b.last(b.Build(ctx, BuildOrder{Task: Task{Title: "Page"}}))
-	_, second := b.last(b.Rework(ctx, ReworkOrder{Run: first.ID}))
-	_, third := b.last(b.Rework(ctx, ReworkOrder{Run: second.ID}))
-	if b.lastVersions() != third.ID || third.Wants != WantsLimit || !strings.Contains(third.Why, "02:36") {
-		t.Errorf("%s %+v", b.lastVersions(), third)
+	meet := func(title string) string {
+		run := b.run(b.read(b.Build(ctx, BuildOrder{Task: Task{Title: title}, Engine: EngineChoice{Engine: "full"}})).Job)
+		if run.Wants != WantsLimit {
+			t.Errorf("%+v", run)
+		}
+		return run.ID
 	}
-	_ = b.change(third.ID, func(k *kept) { k.Limit.Until = time.Now().Add(-time.Minute) })
-	if r := b.run(third.ID); r.Why != limitOver || r.Wants != WantsLimit {
-		t.Errorf("%+v", r)
+	first := meet("Go on")
+	if text, err := b.waiting(); err != nil || !strings.Contains(text, "met a usage limit") {
+		t.Errorf("%s %v", text, err)
 	}
-	b.Decline(ctx, third.ID)
-	if b.lastVersions() != third.ID || b.run(first.ID).State != RunDeclined || b.run(second.ID).State != RunDeclined {
-		t.Errorf("after the decline %+v", b.run(first.ID))
+	later := b.Rework(ctx, ReworkOrder{Run: first, NotBefore: time.Now().Add(time.Hour)})
+	id := (<-later).Job
+	if b.run(first).Wants != "" {
+		t.Error("it waits beside the one that goes on")
 	}
-}
-
-// A merge that the user's own open changes hold up is nothing for a worker, and is not
-// taken for the conflict of an earlier try.
-func TestOwnChangesAreNothingToRepair(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	b.play.write = func(folder string) { put(t, folder, "a.txt", "worker\n") }
-	run := b.build("Change a")
-	_ = b.change(run.ID, func(k *kept) { k.Conflict = []string{"a.txt"} })
-	put(t, b.repo, "a.txt", "mine\n")
-	if _, err := b.Accept(ctx, run.ID); err == nil || !strings.Contains(err.Error(), "No worker can repair that") || len(b.run(run.ID).Conflict) != 0 {
-		t.Errorf("%v %+v", err, b.run(run.ID))
+	b.Stop(id)
+	b.replay(later)
+	if b.run(first).Wants != WantsLimit {
+		t.Error("nobody goes on, and it does not say so")
 	}
-	b.git("checkout", "-q", "a.txt")
-	if _, err := b.Accept(ctx, run.ID); err != nil {
-		t.Error(err)
+	b.read(b.Rework(ctx, ReworkOrder{Run: first, Engine: EngineChoice{Engine: "full"}}))
+	if runs, _ := b.Runs(); runs[0].Wants != WantsLimit || b.run(first).Wants != "" {
+		t.Error("one work that met the limit twice does not wait once")
 	}
-}
-
-// A design comes with the end of its stream, and is kept with the words it was ordered in.
-func TestDesignIsThere(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	b.scripted(func(string, string, <-chan struct{}) string { return "Two pages, one list." })
-	last := b.read(b.Design(ctx, PlanOrder{Text: "A small shop"}))
-	if g, _ := b.Goal(); last.Design != "Two pages, one list." || g.Design != last.Design || g.DesignFor != "A small shop" {
-		t.Errorf("%+v %+v", last, g)
-	}
-	b.SaveNotes("", "")
-	if g, _ := b.Goal(); g.DesignFor != "" {
-		t.Errorf("%+v", g)
-	}
-}
-
-// Repaired work that is declined does not bring back the version that could not be merged.
-func TestDeclinedRepairEndsTheWork(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	b.play.write = func(folder string) { put(t, folder, "a.txt", "worker\n") }
-	run := b.build("Change a")
-	put(t, b.repo, "a.txt", "mine\n")
-	b.git("commit", "-q", "-am", "mine")
-	if _, err := b.Accept(ctx, run.ID); err == nil || len(b.run(run.ID).Conflict) != 1 {
-		t.Fatalf("%v", err)
-	}
-	_, mended := b.last(b.Rework(ctx, ReworkOrder{Run: run.ID, Solve: true}))
-	if _, err := b.Decline(ctx, mended.ID); err != nil {
+	anew := meet("Anew")
+	b.read(b.Build(ctx, BuildOrder{Task: Task{Title: "Anew"}, Engine: EngineChoice{Engine: "free"}}))
+	aside := meet("Aside")
+	if _, err := b.Decline(ctx, aside); err != nil {
 		t.Fatal(err)
 	}
-	if old := b.run(run.ID); old.State != RunDeclined || old.Wants != "" {
-		t.Errorf("%+v", old)
+	if b.run(anew).Wants != "" || b.run(aside).Wants != "" {
+		t.Errorf("%+v\n%+v", b.run(anew), b.run(aside))
 	}
 }

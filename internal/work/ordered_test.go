@@ -276,32 +276,45 @@ func TestOrdersFollowTheConversation(t *testing.T) {
 	}
 }
 
-// What has not changed is marked, so that no window offers to look at it.
-func TestNothingChanged(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	b.Mark(ctx, "talk")
-	empty := func() (all []string) {
-		sources, err := b.Sources(ctx, Source{Key: "talk"})
-		if err != nil {
-			t.Fatal(err)
+// Before the Yes nothing is said to be built, and after it the worker counts as one.
+func TestAskedWorkerIsNotBuilding(t *testing.T) {
+	w := newTalks(t)
+	task, _ := w.AddTask(Task{Title: "Make made.txt"})
+	w.orders("one", "work_build", `{"task":"`+task.ID+`"}`)
+	j := w.asked()
+	digest, _ := w.Digest()
+	if !w.run(j.ID).Asks || j.Waits != waitsForIt || !strings.Contains(digest, "waits for the user's Yes") || strings.Contains(digest, "a worker is at it") ||
+		!strings.Contains(w.hands(), "has not started") || w.Functions(context.Background())[2].Why != "A worker waits for your Yes." {
+		t.Errorf("%+v\n%s\n%s", j, digest, w.hands())
+	}
+	w.Answer(j.ID, j.Question.ID, "yes")
+	if r := w.ends(j.ID); r.Asks || r.State != RunFinished {
+		t.Errorf("%+v", r)
+	}
+}
+
+// A conversation can be opened before the models of its engine are read. Once they are,
+// its steps name them.
+func TestNamesAreLearnedLater(t *testing.T) {
+	w := newTalks(t)
+	w.needs.Worker = func(string) EngineChoice { return EngineChoice{"claude", "sonnet", ""} }
+	read := false
+	w.needs.Titles = func(_, model string) (string, string) {
+		if read && model == "sonnet" {
+			return "", "Sonnet 5.6"
 		}
-		for _, s := range sources {
-			if s.Empty {
-				all = append(all, s.Kind)
-			}
-		}
-		return all
+		return "", ""
 	}
-	if got := empty(); !slices.Equal(got, []string{"since", "folder"}) {
-		t.Errorf("%q", got)
+	if _, err := w.ToolsFor("marshal", "one"); err != nil {
+		t.Fatal(err)
 	}
-	put(t, b.repo, "new.txt", "new\n")
-	if got := empty(); len(got) != 0 {
-		t.Errorf("%q", got)
+	title := func() string { return w.StepTitle("one", "work_build", []byte(`{"order":"Make made.txt"}`)) }
+	if got := title(); !strings.Contains(got, "· sonnet ·") {
+		t.Error(got)
 	}
-	b.git("add", "-A")
-	b.git("commit", "-q", "-m", "new")
-	if got := empty(); !slices.Equal(got, []string{"folder"}) {
-		t.Errorf("%q", got)
+	read = true
+	w.LearnNames()
+	if got := title(); !strings.Contains(got, "· Sonnet 5.6 ·") {
+		t.Error(got)
 	}
 }

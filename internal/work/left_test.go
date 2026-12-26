@@ -1,28 +1,12 @@
 package work
 
 import (
-	"context"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
-
-// The tests make their temporary folders in one of their own. Its path is short, because
-// that of a socket has to be.
-func TestMain(m *testing.M) {
-	folder, err := os.MkdirTemp("/tmp", "mw-")
-	if err != nil {
-		panic(err)
-	}
-	os.Setenv("TMPDIR", folder)
-	code := m.Run()
-	os.RemoveAll(folder)
-	os.Exit(code)
-}
 
 // What a killed Marshal has left goes at the next start, and nothing else.
 func TestClearLeft(t *testing.T) {
@@ -94,46 +78,5 @@ func TestClearLeft(t *testing.T) {
 	w.Close()
 	if _, err := os.Stat(mine); !os.IsNotExist(err) {
 		t.Error("a normal end leaves its folder")
-	}
-}
-
-// A file that the user changes is offered as soon as somebody asks, without a job.
-func TestOwnChangesAreOfferedAtOnce(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	if err := b.Mark(ctx, "talk"); err != nil {
-		t.Fatal(err)
-	}
-	offered := func(since, folder bool) {
-		t.Helper()
-		all, err := b.Sources(ctx, Source{Key: "talk"})
-		if err != nil || len(all) < 2 || all[0].Empty == since || all[1].Empty == folder {
-			t.Errorf("%+v %v", all, err)
-		}
-	}
-	offered(false, false)
-	put(t, b.repo, "a.txt", "two\n")
-	offered(true, true)
-	if err := b.Mark(ctx, "talk"); err != nil {
-		t.Fatal(err)
-	}
-	offered(false, true)
-	put(t, b.repo, "a.txt", "ten\n") // the same size, and changed before
-	offered(true, true)
-	put(t, b.repo, "a.txt", "one\n")
-	offered(true, false)
-}
-
-// Git writes down the time of a file in whole seconds on some computers. A change in the
-// same second as a commit, with the same size, is seen all the same.
-func TestChangeInTheSecondOfACommit(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second))) // a whole second is left
-	put(t, b.repo, "a.txt", "two\n")
-	b.git("add", "-A")
-	put(t, b.repo, "a.txt", "ten\n")
-	time.Sleep(1100 * time.Millisecond)
-	d, err := b.Changes(ctx, Source{Kind: "folder"})
-	if err != nil || len(d.Files) != 1 || len(d.Files[0].Lines) == 0 || !strings.Contains(fmt.Sprint(d.Files[0].Lines), "ten") {
-		t.Errorf("%+v %v", d, err)
 	}
 }

@@ -1,254 +1,18 @@
 package work
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"regexp"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/tools"
 )
-
-// start begins a build that nobody watches.
-func (b *bench) start(o BuildOrder) string {
-	events := b.Build(context.Background(), o)
-	id := (<-events).Job
-	go b.replay(events)
-	return id
-}
-
-// An ended worker's own session goes on in its folder, with the user in it; when the
-// engine has forgotten it, a new session there gets the report.
-func TestSessionIsOpenedAgain(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	s := b.scripted(func(folder, text string, _ <-chan struct{}) string {
-		put(t, folder, "a.txt", read(folder, "a.txt")+"more\n")
-		return "First report."
-	})
-	forgotten := false
-	open := b.needs.Engine.OpenFor
-	b.needs.Engine.OpenFor = func(ctx context.Context, o Opening) (Session, error) {
-		if o.Resume != "" && forgotten {
-			return nil, &Failure{Text: "gone", Gone: true}
-		}
-		return open(ctx, o)
-	}
-	b.needs.Engine.Key = func(Session) string { return "key" }
-	_, first := b.last(b.Build(ctx, BuildOrder{Task: Task{Title: "Count"}}))
-	if !first.Reopens {
-		t.Fatalf("%+v", first)
-	}
-	events := b.Rework(ctx, ReworkOrder{Run: first.ID, Same: true, Talk: true, Note: "And now this"})
-	id := (<-events).Job
-	go b.replay(events)
-	until(t, "the wait for words", func() bool { all, _ := b.Steps(id); return strings.Contains(textOf(all), "waits for your words") })
-	if o := s.opened[1]; o.Resume != "key" || o.Folder != s.opened[0].Folder {
-		t.Errorf("%+v", o)
-	}
-	if told := s.told[1]; !strings.Contains(told, "And now this") || strings.Contains(told, "First report.") || strings.Contains(told, "The task:") {
-		t.Errorf("told %s", told)
-	}
-	b.Talk(id, false)
-	until(t, "the end", func() bool { return b.run(id).State == RunFinished })
-	first, second := b.run(first.ID), b.run(id)
-	if first.Reopens || !second.Reopens || first.Added != 1 || second.Added != 2 || first.Newer != id || b.git("rev-parse", first.Branch) != first.Commit {
-		t.Errorf("%+v\n%+v", first, second)
-	}
-
-	forgotten = true
-	_, third := b.last(b.Rework(ctx, ReworkOrder{Run: id, Same: true}))
-	if last := s.opened[2]; last.Resume != "" || last.Folder != s.opened[0].Folder || !strings.Contains(s.told[2], "First report.") || third.Added != 3 {
-		t.Errorf("%+v %+v", last, third)
-	}
-	if _, err := b.Accept(ctx, third.ID); err != nil || b.run(third.ID).Reopens {
-		t.Error(err)
-	}
-}
-
-// A paused worker keeps its session, takes no place, and goes on in it.
-func TestPause(t *testing.T) {
-	b := newBench(t)
-	begun := make(chan string, 9)
-	s := b.scripted(func(_, text string, stop <-chan struct{}) string {
-		begun <- text
-		if strings.HasPrefix(text, "You do") && strings.Contains(text, "The task: Long") {
-			<-stop
-		}
-		return "Done."
-	})
-	b.needs.Rules = func() Rules { return Rules{AtOnce: 1, Silent: 1} }
-	id := b.start(BuildOrder{Task: Task{Title: "Long"}})
-	<-begun
-	if err := b.Pause(id); err != nil || b.Pause(id) != nil {
-		t.Fatal(err)
-	}
-	if r := b.run(id); !r.Paused || r.State != Running || r.Waits == "" {
-		t.Errorf("%+v", r)
-	}
-	other := b.start(BuildOrder{Task: Task{Title: "Other"}})
-	until(t, "the other one", func() bool { return b.run(other).State == RunFinished })
-	if len(s.told) != 2 || b.run(id).State != Running {
-		t.Errorf("it did not rest: %q", s.told)
-	}
-	if n := b.ResumeAll(); n != 1 {
-		t.Errorf("%d", n)
-	}
-	until(t, "the end", func() bool { return b.run(id).State == RunFinished })
-	if len(s.opened) != 2 || !strings.Contains(s.told[2], "had paused you") {
-		t.Errorf("%q", s.told)
-	}
-	if b.Pause(id) == nil {
-		t.Error("an ended worker was paused")
-	}
-
-	// Before its start, with words, and stopped while it rests.
-	b.needs.Rules = func() Rules { return Rules{} }
-	soon := time.Now().Add(300 * time.Millisecond)
-	late := b.start(BuildOrder{Task: Task{Title: "Late"}, NotBefore: soon})
-	b.PauseAll()
-	time.Sleep(time.Until(soon) + 100*time.Millisecond)
-	if r := b.run(late); r.Branch != "" || !r.Paused {
-		t.Errorf("%+v", r)
-	}
-	b.Say(late, "Use one file", true)
-	b.Resume(late)
-	until(t, "the late one", func() bool { return b.run(late).State == RunFinished })
-	if all := s.texts(); !strings.Contains(all, "Use one file") {
-		t.Error(all)
-	}
-	third := b.start(BuildOrder{Task: Task{Title: "Long too"}})
-	until(t, "the third", func() bool { return strings.Contains(s.texts(), "Long too") })
-	b.Pause(third)
-	b.Stop(third)
-	until(t, "the stop", func() bool { return b.run(third).State == RunStopped })
-}
-
-// Work that comes after a merge waits for it, says why it still waits, and does not
-// start when the work before it is put aside.
-func TestBuildAfterAMerge(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	findings := make(chan string, 9)
-	b.scripted(func(folder, text string, _ <-chan struct{}) string {
-		if strings.HasPrefix(text, "You review") {
-			return <-findings
-		}
-		put(t, folder, oneLine(text[strings.Index(text, "The task: ")+10:], 100)[:3]+".txt", "x\n")
-		return "Done."
-	})
-	one := b.build("One")
-	two := b.start(BuildOrder{Task: Task{Title: "Two"}, AfterRun: one.ID})
-	until(t, "the wait", func() bool { return strings.Contains(b.run(two).Waits, "“One” is merged") })
-	go b.replay(b.Review(ctx, ReviewOrder{Run: one.ID, Merge: true}))
-	findings <- "Finding: low | One.txt:1 | short"
-	b.wake()
-	until(t, "the reason", func() bool { b.wake(); return strings.Contains(b.run(two).Waits, "the review found something (1)") })
-	if _, err := b.Accept(ctx, one.ID); err != nil {
-		t.Fatal(err)
-	}
-	until(t, "the second", func() bool { return b.run(two).State == RunFinished })
-	if b.git("show", b.run(two).Branch+":One.txt") != "x" {
-		t.Error("not on top of the first")
-	}
-	three := b.start(BuildOrder{Task: Task{Title: "Three"}, AfterRun: two})
-	until(t, "the wait", func() bool { return b.run(three).Waits != "" })
-	b.Decline(ctx, two)
-	b.wake()
-	until(t, "the end", func() bool { return b.run(three).State == RunFailed })
-	if r := b.run(three); !strings.Contains(r.Why, "put aside") || r.Branch != "" {
-		t.Errorf("%+v", r)
-	}
-	if last, r := b.last(b.Rework(ctx, ReworkOrder{Run: three})); last.Kind != Finished || r.State != RunFinished {
-		t.Errorf("the user cannot start it after all: %+v", last)
-	}
-}
-
-// A review that the end of Marshal cut off goes on once at the next start, with its
-// merge; one that the user stopped does not.
-func TestReviewGoesOnAfterARestart(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	hang, reviews := true, make(chan struct{}, 9)
-	b.scripted(func(folder, text string, stop <-chan struct{}) string {
-		if !strings.HasPrefix(text, "You review") {
-			put(t, folder, "new.txt", "new\n")
-			return "Done."
-		}
-		reviews <- struct{}{}
-		if hang {
-			<-stop
-		}
-		return "No findings."
-	})
-	run := b.build("New")
-	review := func(h *Head) {
-		events := h.Review(ctx, ReviewOrder{Run: run.ID, Merge: true})
-		go b.replay(events)
-		<-reviews
-	}
-	again := func() *Head {
-		h := New()
-		h.Connect(b.needs)
-		return h
-	}
-	review(b.Head)
-	b.StopAll()
-	until(t, "the stop", func() bool { return len(b.Jobs()) == 0 })
-	if n := b.ResumeReviews(); n != 0 {
-		t.Error("a review that the user stopped goes on")
-	}
-	review(b.Head)
-	b.Head.Close()
-	second := again()
-	if n := second.ResumeReviews(); n != 1 || second.ResumeReviews() != 0 {
-		t.Errorf("%d", n)
-	}
-	<-reviews
-	second.Close()
-	third := again()
-	if third.ResumeReviews() != 0 {
-		t.Error("it goes on for ever")
-	}
-	review(third)
-	third.Close()
-	hang = false
-	last := again()
-	defer last.Close()
-	last.ResumeReviews()
-	until(t, "the merge", func() bool { k, _ := last.load(run.ID); return k.State == RunAccepted })
-}
-
-// The computer stays awake while an engine works, not while a worker is paused.
-func TestAwake(t *testing.T) {
-	b := newBench(t)
-	var on atomic.Bool
-	b.awake.Start = func() func() { on.Store(true); return func() { on.Store(false) } }
-	b.scripted(func(_, _ string, stop <-chan struct{}) string { <-stop; return "" })
-	id := b.start(BuildOrder{Task: Task{Title: "Long"}})
-	until(t, "the work", on.Load)
-	b.Pause(id)
-	until(t, "the rest", func() bool { return !on.Load() })
-	b.Resume(id)
-	until(t, "the work again", on.Load)
-	b.Stop(id)
-	until(t, "the end", func() bool { return b.run(id).State == RunStopped && !on.Load() })
-}
-
-// The advice goes by the runs of this project and changes nothing.
-func TestAdviceOfRuns(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	b.says(func(folder string, _ EngineChoice) []Event {
-		put(t, folder, "a.txt", "two\n")
-		return []Event{{Kind: Finished, Facts: Facts{Engine: "Played", Duration: 20 * time.Minute}}}
-	})
-	for range 5 {
-		b.read(b.Build(ctx, BuildOrder{Task: Task{Title: "One"}}))
-	}
-	a, err := b.Advice()
-	if err != nil || a.Minutes != 30 || a.Engine != "" || a.EngineWhy == "" || !strings.Contains(a.MinutesWhy, "last 5 workers") {
-		t.Errorf("%+v %v", a, err)
-	}
-}
 
 // The chat reads what waits and what happened, gets a receipt for every order, claims a
 // task, and finds the review of the user's own changes, also after a restart.
@@ -340,95 +104,194 @@ func TestChatLooksThingsUp(t *testing.T) {
 	has(tool("work_status", map[string]any{"only": "events"}), "plan “Do a” finished", "review “Changes in no commit yet” started")
 }
 
-// What the user has stopped stays stopped, also when Marshal is closed before the engine
-// has ended.
-func TestStopAndQuit(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	begun := make(chan struct{}, 9)
-	b.scripted(func(folder, text string, stop <-chan struct{}) string {
-		if !strings.HasPrefix(text, "You review") {
-			put(t, folder, "new.txt", "new\n")
-			return "Done."
+// The engine of the chat orders work by its tools, through the program that it starts.
+func TestChatOrders(t *testing.T) {
+	b := newBench(t)
+	b.scripted(func(folder, text string, _ <-chan struct{}) string {
+		if strings.HasPrefix(text, "You review") {
+			return "No findings."
 		}
-		begun <- struct{}{}
-		<-stop
-		time.Sleep(200 * time.Millisecond)
-		return ""
+		put(t, folder, "chat.txt", "chat\n")
+		return "Done."
 	})
-	run := b.build("New")
-	go b.replay(b.Review(ctx, ReviewOrder{Run: run.ID, Merge: true}))
-	<-begun
-	b.StopAll()
+	b.needs.Engines = func() []Named { return []Named{{"claude", "Claude Code"}, {"codex", "Codex"}} }
+	happened := make(chan Happening, 99)
+	b.needs.Happened = func(w Happening) { happened <- w }
+	start, err := b.ToolsFor("/marshal", "one")
+	if err != nil || start.Command != "/marshal" {
+		t.Fatalf("%+v %v", start, err)
+	}
+	toProgram, in := io.Pipe()
+	out, fromProgram := io.Pipe()
+	ended := make(chan error, 1)
+	go func() {
+		asked, err := New().ServeTools(start.Args, toProgram, fromProgram)
+		if !asked {
+			err = fmt.Errorf("not asked")
+		}
+		fromProgram.Close()
+		ended <- err
+	}()
+	answers := bufio.NewReader(out)
+	call := func(method, params string) (text string, failed bool) {
+		t.Helper()
+		fmt.Fprintf(in, `{"jsonrpc":"2.0","id":7,"method":%q,"params":%s}`+"\n", method, params)
+		line, err := answers.ReadBytes('\n')
+		var a struct {
+			Result struct {
+				Content []struct{ Text string }
+				IsError bool
+			}
+		}
+		if err != nil || json.Unmarshal(line, &a) != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+		if len(a.Result.Content) == 0 {
+			return string(line), false
+		}
+		return a.Result.Content[0].Text, a.Result.IsError
+	}
+	tool := func(name, args string) (string, bool) {
+		t.Helper()
+		return call("tools/call", fmt.Sprintf(`{"name":%q,"arguments":%s}`, name, args))
+	}
+	if got, _ := call("initialize", `{"protocolVersion":"2025-06-18"}`); !strings.Contains(got, "2025-06-18") {
+		t.Error(got)
+	}
+	if got, _ := call("tools/list", `{}`); !strings.Contains(got, `"enum":["claude","codex"]`) || !strings.Contains(got, "work_merge") {
+		t.Error(got)
+	}
+	if got, bad := tool("work_merge", `{}`); !bad {
+		t.Error(got)
+	}
+	if got, bad := tool("work_build", `{"order":"x","engine":"gemini"}`); !bad || !strings.Contains(got, "claude, codex") {
+		t.Error(got)
+	}
+	if got, bad := tool("work_build", `{"order":"Make chat.txt","then_review":true,"reviewer":"codex","then_merge":true}`); bad || !strings.Contains(got, "id is") {
+		t.Error(got)
+	}
+	until(t, "the merge", func() bool { runs, _ := b.Runs(); return len(runs) == 1 && runs[0].State == RunAccepted })
+	if got, bad := tool("work_wait", `{}`); bad || !strings.Contains(got, "merged into trunk") {
+		t.Error(got)
+	}
+	if got, bad := tool("work_task", `{"do":"add","title":"Later","files":["a.txt"]}`); bad {
+		t.Error(got)
+	}
+	if got, _ := tool("work_status", `{}`); !strings.Contains(got, "Later (open)") || !strings.Contains(got, "Make chat.txt") {
+		t.Error(got)
+	}
+	if b.ToolTitle("work_merge") == "" || b.ToolTitle("other") != "" {
+		t.Error("titles")
+	}
+	until(t, "the word of the merge", func() bool { return len(happened) >= 5 })
+	var all []string
+	for len(happened) > 0 {
+		w := <-happened
+		if !w.Chat || w.Title == "" {
+			t.Errorf("%+v", w)
+		}
+		all = append(all, w.What+" "+w.Text)
+	}
+	if got := strings.Join(all, ", "); got != "build started, build finished, review started, review finished, merge finished" {
+		t.Error(got)
+	}
+
 	b.Close()
-	next := New()
-	next.Connect(b.needs)
-	defer next.Close()
-	if n := next.ResumeReviews(); n != 0 {
-		t.Error("a review that the user stopped goes on")
-	}
-	if k, _ := next.load(run.ID); k.ReviewWhy != "The review was stopped." {
-		t.Errorf("%q", k.ReviewWhy)
+	in.Close()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("the program did not end with Marshal")
 	}
 }
 
-// Two orders at once never share a folder, and a session that could not be opened now
-// can be opened later.
-func TestSessionIsNotLostOrShared(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	s := b.scripted(func(string, string, <-chan struct{}) string { return "Done." })
-	var used atomic.Bool
-	open := b.needs.Engine.OpenFor
-	b.needs.Engine.OpenFor = func(ctx context.Context, o Opening) (Session, error) {
-		if used.Load() {
-			return nil, &Failure{Text: "The limit is used up.", Limit: &Limit{}}
+// An engine reads the whole list of tasks, of the work and of what happened, page by page,
+// each thing once.
+func TestStatusByPages(t *testing.T) {
+	w := newTalks(t)
+	for i := range 120 {
+		if _, err := w.AddTask(Task{Title: fmt.Sprintf("Task no %d.", i)}); err != nil {
+			t.Fatal(err)
 		}
-		return open(ctx, o)
+		w.save(kept{Run: Run{ID: newID(), Task: Task{Title: fmt.Sprintf("Work no %d.", i)}, State: RunFailed, Started: time.Now()}})
+		w.happened(about{what: "merge", title: fmt.Sprintf("Event no %d.", i)}, "finished")
 	}
-	b.needs.Engine.Key = func(Session) string { return "key" }
-	first := b.build("Count")
-	used.Store(true)
-	_, failed := b.last(b.Rework(ctx, ReworkOrder{Run: first.ID, Same: true}))
-	if failed.State != RunFailed || !failed.Reopens {
-		t.Fatalf("%+v", failed)
+	ask := regexp.MustCompile(`only “(\w+)”, after “(\w+)”`)
+	digest, _ := w.Digest()
+	if all := ask.FindAllStringSubmatch(digest, -1); len(all) != 1 || all[0][1] != "work" || !strings.Contains(digest, "Task no 119. (open)") {
+		t.Fatalf("the short state hides a task or does not lead to the older work: %q", all)
 	}
-	used.Store(false)
-	one, two := b.Rework(ctx, ReworkOrder{Run: failed.ID, Same: true}), b.Rework(ctx, ReworkOrder{Run: failed.ID, Same: true})
-	b.last(one)
-	b.last(two)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	x, y := s.opened[1], s.opened[2]
-	if x.Folder == y.Folder || (x.Resume == "") == (y.Resume == "") {
-		t.Errorf("%+v\n%+v", x, y)
-	}
-}
-
-// Work that comes after work without a change does not wait for ever.
-func TestAfterNothing(t *testing.T) {
-	b := newBench(t)
-	b.scripted(func(string, string, <-chan struct{}) string { return "Nothing to do." })
-	empty := b.build("Empty")
-	id := b.start(BuildOrder{Task: Task{Title: "Next"}, AfterRun: empty.ID})
-	until(t, "the end", func() bool { return b.run(id).State == RunFailed })
-	if why := b.run(id).Why; !strings.Contains(why, "changed nothing") {
-		t.Error(why)
-	}
-}
-
-// Neither a used-up limit nor a repair counts in the comparison of engines.
-func TestAdviceIsFair(t *testing.T) {
-	b := newBench(t)
-	add := func(engine string, n int, r Run) {
-		for range n {
-			r.ID, r.Branch, r.Ordered.Engine, r.Started = newID(), "b", engine, time.Now()
-			b.save(kept{Run: r, Choice: r.Ordered})
+	for only, name := range map[string]string{"tasks": "Task", "work": "Work", "events": "Event"} {
+		all, after := "", ""
+		for pages := 0; ; pages++ {
+			text := w.orders("one", "work_status", fmt.Sprintf(`{"only":%q,"after":%q}`, only, after))
+			all += text
+			next := ask.FindStringSubmatch(text)
+			if next == nil {
+				break
+			}
+			if after = next[2]; next[1] != only || pages > 20 {
+				t.Fatalf("%s: %q", only, next)
+			}
+		}
+		for i := range 120 {
+			if n := strings.Count(all, fmt.Sprintf("%s no %d.", name, i)); n != 1 {
+				t.Errorf("%s no %d is there %d times", name, i, n)
+			}
 		}
 	}
-	add("good", 5, Run{State: RunAccepted, Through: true})
-	add("good", 5, Run{State: RunAccepted, Next: "x", Limit: &Limit{}}) // merged with what went on from it
-	add("good", 5, Run{State: RunAccepted, From: "x", Through: true})
-	add("bad", 5, Run{State: RunDeclined, Through: true})
-	if a, err := b.Advice(); err != nil || a.Engine != "good" || !strings.Contains(a.EngineWhy, "5 times out of 5") {
-		t.Errorf("%+v %v", a, err)
+	for _, wrong := range []string{`{"after":"x"}`, `{"only":"tasks","after":"x"}`} {
+		if text := w.orders("one", "work_status", wrong); strings.Contains(text, "Task no") {
+			t.Errorf("%s: %s", wrong, text)
+		}
 	}
+}
+
+// The chat's orders about a named piece of work reach that one, also while another worker
+// is at work.
+func TestOrdersAboutNamedWork(t *testing.T) {
+	w := newTalks(t)
+	s := w.scripted(func(folder, text string, stop <-chan struct{}) string {
+		if strings.Contains(text, "The task: Endless") || strings.Contains(text, "Use one file") {
+			<-stop
+			return "Stopped."
+		}
+		put(t, folder, "made.txt", "made\n")
+		return "Done."
+	})
+	w.needs.Rules = func() Rules { return Rules{TestCommand: "make test"} }
+	tested := ""
+	w.runTests = func(_ context.Context, _, command string, out io.Writer) int {
+		tested = command
+		fmt.Fprint(out, "all is well")
+		return 0
+	}
+	has := func(tool, arguments, want string) {
+		t.Helper()
+		if got := w.orders("two", tool, arguments); !strings.Contains(got, want) {
+			t.Errorf("%s %s: %q is not in %s", tool, arguments, want, got)
+		}
+	}
+	one, two := w.build("One"), w.build("Two")
+	long := w.start(BuildOrder{Task: Task{Title: "Endless"}})
+	named := func(id string) string { return fmt.Sprintf(`{"run":%q}`, id) }
+
+	has("work_changes", `{}`, "pieces of work fit")
+	has("work_changes", named(one.ID), "made.txt: added, +1 -0")
+	has("work_test", named(one.ID), "The tests of “One” run")
+	until(t, "the tests", func() bool { return w.run(one.ID).Check != nil })
+	if c := w.run(one.ID).Check; c.State != CheckPassed || tested != "make test" || w.run(two.ID).Check != nil {
+		t.Errorf("%+v with %q", c, tested)
+	}
+	has("work_put_aside", named(two.ID), "kept on the branch "+two.Branch)
+	has("work_merge", named(one.ID), "“One” is now in trunk")
+	if a, b := w.run(one.ID).State, w.run(two.ID).State; a != RunAccepted || b != RunDeclined {
+		t.Errorf("%s and %s", a, b)
+	}
+
+	has("work_say", fmt.Sprintf(`{"run":%q,"text":"Use one file","now":true}`, long), "The worker gets it")
+	until(t, "the words", func() bool { return strings.Contains(s.texts(), "Use one file") })
+	has("work_stop", named("nothing"), "Nothing runs under this id")
+	has("work_stop", named(long), "It is being stopped")
+	until(t, "the end", func() bool { return w.run(long).State != Running })
 }

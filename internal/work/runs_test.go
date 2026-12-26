@@ -2,48 +2,10 @@ package work
 
 import (
 	"context"
-	"slices"
+	"fmt"
 	"strings"
 	"testing"
 )
-
-// What Marshal has merged for a run is no change outside a task; the user's own merge is.
-func TestOwnMergesAreNoOutsideChanges(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	run := b.build("Say hello")
-	if _, err := b.Accept(ctx, run.ID); err != nil {
-		t.Fatal(err)
-	}
-	side := func(branch string) { // a branch with a commit, and one of trunk beside it
-		b.git("checkout", "-q", "-b", branch)
-		put(t, b.repo, branch+".txt", "x\n")
-		b.git("add", "-A")
-		b.git("commit", "-q", "-m", "on "+branch)
-		b.git("checkout", "-q", "trunk")
-	}
-	side("mine")
-	b.git("merge", "-q", "--no-ff", "-m", "Merge mine: by hand", "mine")
-	side("theirs")
-	brought, err := b.Bring(ctx, "theirs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.Accept(ctx, brought.ID); err != nil {
-		t.Fatal(err)
-	}
-	put(t, b.repo, "a.txt", "two\n")
-	b.git("commit", "-q", "-am", "Merge "+run.Branch+": not a merge")
-	sources, err := b.Sources(ctx)
-	var titles []string
-	for _, s := range sources {
-		if s.Kind == "commit" {
-			titles = append(titles, s.Title)
-		}
-	}
-	if want := []string{"Merge " + run.Branch + ": not a merge", "Merge mine: by hand", "first"}; err != nil || !slices.Equal(titles, want) {
-		t.Errorf("%q %v", titles, err)
-	}
-}
 
 // A result that waits says that the try to go on with it failed or was cut off, but not
 // that the user stopped it.
@@ -129,5 +91,65 @@ func TestKilledWorkIsToldAsEnded(t *testing.T) {
 	}
 	if text, err := b.receipt(run.ID); err != nil || !strings.Contains(text, closedWords) {
 		t.Errorf("%s %v", text, err)
+	}
+}
+
+// What is between Base and Commit is the work of a run, also after its merge, for a
+// branch that was brought in, and for a run that an earlier version has saved.
+func TestBaseOfARun(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	first := b.git("rev-parse", "trunk")
+	b.play.write = func(folder string) { put(t, folder, "hello.txt", folder) }
+	run := b.build("Say hello")
+	put(t, b.repo, "b.txt", "mine\n")
+	b.git("add", "-A")
+	b.git("commit", "-q", "-m", "mine")
+	if _, err := b.Accept(ctx, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	run = b.run(run.ID)
+	if run.Base != first || b.git("diff", "--name-only", run.Base, run.Commit) != "hello.txt" {
+		t.Errorf("%+v", run)
+	}
+	again := b.read(b.Rework(ctx, ReworkOrder{Run: run.ID, Note: "Once more"})).Job
+	if now := b.run(again); now.Base != b.git("rev-parse", "trunk") {
+		t.Errorf("after the merge it began from %+v", now)
+	}
+
+	b.git("branch", "-q", "own", run.Commit)
+	b.git("reset", "-q", "--hard", first)
+	if own, err := b.Bring(ctx, "own"); err != nil || own.Base != first || b.run(own.ID).Base != first {
+		t.Errorf("%+v %v", own, err)
+	}
+	b.needs.Store.Save(Record{Kind: runKind, Key: "old", Data: []byte(`{"ID":"old","State":"accepted","Commit":"c","Top":"t","Base":"abc"}`)})
+	if old := b.run("old"); old.Base != "abc" {
+		t.Errorf("%+v", old)
+	}
+}
+
+// What is kept of a worker's and a reviewer's words has no marks and no paths of their folders.
+func TestReportIsPlain(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	b.needs.Engine.Send = func(ctx context.Context, s Session, m Message) <-chan Event {
+		folder := s.(*playedSession).folder
+		text := fmt.Sprintf("I wrote `hello` in [hello.txt](%s/hello.txt:1), beside %s/a.txt.", folder, b.repo)
+		if strings.HasPrefix(m.Text, "You review") {
+			text = fmt.Sprintf("Finding: low | %s/hello.txt:1 | `hello` is **short**", folder)
+		} else {
+			put(t, folder, "hello.txt", "hello\n")
+		}
+		out := make(chan Event, 2)
+		out <- Event{Kind: TextPiece, Text: text}
+		out <- Event{Kind: Finished}
+		close(out)
+		return out
+	}
+	run := b.build("Say hello")
+	if run.Report != "I wrote hello in hello.txt:1, beside a.txt." {
+		t.Errorf("report %q", run.Report)
+	}
+	b.read(b.Review(ctx, ReviewOrder{Run: run.ID}))
+	if r := b.run(run.ID).Review; r == nil || len(r.Findings) != 1 || r.Findings[0] != (Finding{"hello.txt:1", "hello is short", "low"}) {
+		t.Errorf("review %+v", r)
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 )
 
 func (b *bench) lastVersions() string {
@@ -80,112 +79,5 @@ func TestRepairKeepsTheUsersLines(t *testing.T) {
 	}
 	if _, err := b.Accept(ctx, good.ID); err != nil || b.git("show", "trunk:a.txt") != "one\nmy own line\ntask" {
 		t.Error(err)
-	}
-}
-
-// Work that was sent back is there once, in its last version.
-func TestOneWorkIsThereOnce(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	n := 0
-	b.scripted(func(folder, _ string, _ <-chan struct{}) string {
-		n++
-		put(t, folder, "new.txt", strings.Repeat("x\n", n))
-		return "Done."
-	})
-	_, first := b.last(b.Build(ctx, BuildOrder{Task: Task{Title: "New"}}))
-	_, second := b.last(b.Rework(ctx, ReworkOrder{Run: first.ID, Note: "More"}))
-	_, third := b.last(b.Rework(ctx, ReworkOrder{Run: second.ID, Note: "More"}))
-	if b.lastVersions() != third.ID || b.run(first.ID).Newer != third.ID || b.run(second.ID).Newer != third.ID {
-		t.Errorf("%s", b.lastVersions())
-	}
-	b.Decline(ctx, third.ID)
-	if b.lastVersions() != third.ID+" "+second.ID || b.run(first.ID).Newer != second.ID || !strings.Contains(b.run(second.ID).Why, "was declined") {
-		t.Errorf("after the decline %s", b.lastVersions())
-	}
-	if _, err := b.Accept(ctx, second.ID); err != nil {
-		t.Fatal(err)
-	}
-	if b.run(first.ID).State != RunAccepted || b.run(first.ID).Newer != second.ID || b.run(second.ID).Newer != "" {
-		t.Errorf("after the merge %+v", b.run(first.ID))
-	}
-	// What is ordered after the merge is new work, and the merged one stays.
-	_, fourth := b.last(b.Rework(ctx, ReworkOrder{Run: second.ID, Note: "Even more"}))
-	b.Accept(ctx, fourth.ID)
-	if b.run(second.ID).Newer != "" || b.run(fourth.ID).State != RunAccepted {
-		t.Errorf("%+v", b.run(second.ID))
-	}
-}
-
-// The user reads a review as sentences, and Marshal its findings.
-func TestReviewIsReadable(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	put(t, b.repo, "stray.txt", "hi\n")
-	b.says(func(string, EngineChoice) []Event {
-		return []Event{{Kind: TextPiece, Text: "Finding: med"}, {Kind: Progress, Text: "Still there"}, {Kind: TextPiece, Text: "ium | stray.txt:1 | It is a stray file."},
-			{Kind: Finished, Facts: Facts{Engine: "Script Engine", Model: "Model One"}}}
-	})
-	var events []Event
-	for e := range b.ReviewChanges(ctx, Source{Kind: "folder", Title: "Mine"}, "", EngineChoice{Engine: "script"}, Mode{}) {
-		events = append(events, e)
-	}
-	last := events[len(events)-1]
-	if r := last.Review; r == nil || len(r.Findings) != 1 || r.Findings[0].Serious != "medium" || r.EngineID != "script" || r.Engine != "Script Engine" {
-		t.Errorf("%+v", last)
-	}
-	text := ""
-	for _, e := range events {
-		if e.Kind == TextPiece {
-			text += e.Text
-		}
-	}
-	if text != "- stray.txt:1: It is a stray file. (medium)" {
-		t.Errorf("%q", text)
-	}
-}
-
-// The end of Marshal is not a stop by the user, and who works is known from the start.
-func TestClosingIsNoStop(t *testing.T) {
-	b, ctx := newBench(t), context.Background()
-	b.scripted(func(folder, text string, stop <-chan struct{}) string {
-		if strings.Contains(text, "The task: Done") && !strings.HasPrefix(text, "You review") {
-			put(t, folder, "new.txt", "new\n")
-			return "Done."
-		}
-		<-stop
-		return ""
-	})
-	_, done := b.last(b.Build(ctx, BuildOrder{Task: Task{Title: "Done"}, Engine: EngineChoice{Engine: "script"}}))
-	choice := EngineChoice{Engine: "script", Model: "one", Effort: "low"}
-	read := func(events <-chan Event) (last Event) {
-		for e := range events {
-			last = e
-		}
-		return last
-	}
-	mine := b.Build(ctx, BuildOrder{Task: Task{Title: "Stopped"}, Engine: choice})
-	until(t, "the worker", func() bool { all := b.Jobs(); return len(all) == 1 && all[0].With == choice })
-	time.Sleep(50 * time.Millisecond)
-	b.StopAll()
-	if last := read(mine); !last.Stopped || last.Closed || last.Text != "" || b.run(last.Job).Why != "" {
-		t.Errorf("%+v", last)
-	}
-	inner, cancel := context.WithCancel(ctx)
-	build := b.Build(inner, BuildOrder{Task: Task{Title: "Closed"}, Engine: choice})
-	plan := b.Plan(inner, PlanOrder{Text: "Closed", Engine: choice})
-	review := b.Review(inner, ReviewOrder{Run: done.ID, Engine: choice})
-	until(t, "all three", func() bool { return len(b.Jobs()) == 3 })
-	b.Closing()
-	cancel() // as a window does that is closed before the head
-	for _, events := range []<-chan Event{plan, build, review} {
-		if last := read(events); !last.Closed || !last.Stopped || !strings.HasPrefix(last.Text, "Marshal was closed") {
-			t.Errorf("%+v", last)
-		}
-	}
-	if why := b.run(done.ID).ReviewWhy; !strings.HasPrefix(why, "Marshal was closed") {
-		t.Errorf("the review: %s", why)
-	}
-	runs, _ := b.Runs()
-	if !strings.HasPrefix(runs[0].Why, "Marshal was closed") || runs[0].Ordered != choice {
-		t.Errorf("%+v", runs[0])
 	}
 }

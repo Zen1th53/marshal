@@ -358,3 +358,88 @@ func TestStopKeepsTheWork(t *testing.T) {
 		t.Errorf("%+v", run)
 	}
 }
+
+// start begins a build that nobody watches.
+func (b *bench) start(o BuildOrder) string {
+	events := b.Build(context.Background(), o)
+	id := (<-events).Job
+	go b.replay(events)
+	return id
+}
+
+// says lets the engine answer each message with these events.
+func (b *bench) says(answer func(folder string, c EngineChoice) []Event) {
+	type session struct {
+		folder string
+		choice EngineChoice
+	}
+	b.needs.Engine = Engine{
+		OpenFor: func(_ context.Context, o Opening) (Session, error) { return session{o.Folder, o.Engine}, nil },
+		Send: func(_ context.Context, s Session, _ Message) <-chan Event {
+			all := answer(s.(session).folder, s.(session).choice)
+			out := make(chan Event, len(all))
+			for _, e := range all {
+				out <- e
+			}
+			close(out)
+			return out
+		},
+		Cancel: func(Session) error { return nil },
+		Close:  func(Session) {},
+	}
+}
+
+// Another project in the same Marshal: the head of the first is closed, a new one is
+// connected, and what was in the first is there when it is opened again.
+func TestAnotherProject(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	b.play.hang = true
+	events := b.Build(ctx, BuildOrder{Task: Task{Title: "Say hello"}})
+	id := ""
+	for e := range events {
+		if id = e.Job; e.Kind == Asked {
+			b.Answer(e.Job, "q", "y")
+		}
+		if e.Kind == TextPiece {
+			go b.Close()
+		}
+	}
+	b.Close()
+
+	folder := filepath.Join(filepath.Dir(b.repo), "second")
+	os.Mkdir(folder, 0o700)
+	git.Run(ctx, folder, "init", "-q", "-b", "main")
+	put(t, folder, "z.txt", "z\n")
+	git.Run(ctx, folder, "add", "-A")
+	git.Run(ctx, folder, "commit", "-q", "-m", "z")
+	b.play.hang = false
+	open := func(folder string, store Store) *bench {
+		needs := b.needs
+		needs.Folder, needs.Store = folder, store
+		other := &bench{Head: New(), t: t, repo: folder, play: b.play}
+		other.Connect(needs)
+		t.Cleanup(other.Close)
+		return other
+	}
+	second := open(folder, memory())
+	if run := second.build("There"); run.State != RunFinished || run.Into != "main" {
+		t.Errorf("%+v", run)
+	}
+	second.Close()
+	if run := open(b.repo, b.needs.Store).run(id); run.State != RunStopped || b.git("show", run.Branch+":hello.txt") != "hello" {
+		t.Errorf("%+v", run)
+	}
+}
+
+// The tests make their temporary folders in one of their own. Its path is short, because
+// that of a socket has to be.
+func TestMain(m *testing.M) {
+	folder, err := os.MkdirTemp("/tmp", "mw-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("TMPDIR", folder)
+	code := m.Run()
+	os.RemoveAll(folder)
+	os.Exit(code)
+}
