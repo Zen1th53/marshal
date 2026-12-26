@@ -24,9 +24,9 @@ const (
 	newsKey  = "last"
 )
 
-// WaitingChanged sends a signal each time when Waiting has another answer than
-// before: a proposal came, was changed, or was answered, also in another window or
-// by another process. Signals that are not taken become one. It is closed when ctx ends.
+// WaitingChanged asks the window to read Waiting again when a proposal may have
+// arrived, changed or been answered. Pending signals become one. The channel
+// closes when ctx ends.
 func (h *Head) WaitingChanged(ctx context.Context) <-chan struct{} {
 	return h.signals(ctx, lookAgain, h.waitingNow)
 }
@@ -37,8 +37,8 @@ func (h *Head) Changed(ctx context.Context) <-chan struct{} {
 	return h.signals(ctx, lookAgain, h.allNow)
 }
 
-// signals looks when there is news, and at least every so often, and signals when look
-// says something else than before.
+// signals always reports news because a window may have seen a proposal that
+// came and went between polls. Periodic checks also catch changes without news.
 func (h *Head) signals(ctx context.Context, every time.Duration, look func() []string) <-chan struct{} {
 	changed := make(chan struct{}, 1)
 	heard, looked := h.news(), time.Now() // before the look, so that nothing falls between
@@ -54,12 +54,13 @@ func (h *Head) signals(ctx context.Context, every time.Duration, look func() []s
 			case <-tick.C:
 			}
 			news := h.news()
-			if news == heard && time.Since(looked) < every {
+			hasNews := news != heard
+			if !hasNews && time.Since(looked) < every {
 				continue
 			}
 			heard, looked = news, time.Now()
 			now := look()
-			if slices.Equal(now, before) {
+			if !hasNews && slices.Equal(now, before) {
 				continue
 			}
 			before = now

@@ -88,3 +88,33 @@ func TestQuitAsksForWhatWasNotKept(t *testing.T) {
 	s.sees("1 message has not been sent yet and would be lost.")
 	s.loses("Closing Marshal stops")
 }
+
+// A map can be the only work running. The warning survives a resize in either direction.
+func TestQuitWhileDrawing(t *testing.T) {
+	_, needs := joined()
+	needs.Busy = func() bool { return true }
+	s := sit(t, needs)
+	s.sees("Ready")
+	s.device.Resize(24, 9)
+	s.sees("Marshal needs more room")
+	s.tap("[ Quit ]")
+	s.sees("Quit stops work.")
+	s.tap("[ Stay ]")
+	s.sees("Marshal needs more room")
+	s.tap("[ Quit ]")
+	s.sees("Quit stops work.")
+	s.device.Resize(100, 30)
+	s.sees("Closing Marshal stops the work that is running.")
+	s.device.Resize(18, 1)
+	s.sees("Enlarge to quit")
+	s.press("\x03")
+	s.taken() // The interrupt belongs to the frame that cannot show the warning.
+	s.device.Resize(80, 8)
+	s.sees("Quit stops work.")
+	s.tap("[ Quit ]")
+	select {
+	case <-s.left:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the window stays")
+	}
+}

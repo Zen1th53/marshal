@@ -224,7 +224,7 @@ func (p *Page) read() {
 
 // watch follows a run that another window has started.
 func (p *Page) watch(r Run) {
-	p.follow(r.ID, &job{kind: "build", title: name(r.Task), with: With{Engine: r.Engine, Model: r.Model}, mode: r.Mode.Name, run: r.ID, started: r.Started})
+	p.follow(r.ID, &job{kind: "build", title: name(r.Task), with: With{Engine: r.Engine, Model: r.Model, Effort: r.Effort, Mode: r.Mode.ID}, mode: r.Mode.Name, run: r.ID, started: r.Started})
 }
 
 func name(t Task) string {
@@ -375,7 +375,10 @@ func (p *Page) Frame() any {
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID].words(), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
-		if l := r.Limit; l != nil {
+		if r.AccountGone {
+			row["accountGone"] = true
+			row["accounts"] = append([]Account{}, r.Accounts...)
+		} else if l := r.Limit; l != nil {
 			limit := map[string]any{"engine": l.Engine, "model": l.Model}
 			if limit["engine"] == "" {
 				limit["engine"] = r.Engine
@@ -397,6 +400,9 @@ func (p *Page) Frame() any {
 		}
 		if r.Review != nil {
 			row["findings"] = len(r.Review.Findings)
+			if p.waitsForWord(r) {
+				row["issues"] = r.Review.Findings
+			}
 		}
 		runs = append(runs, row)
 	}
@@ -728,22 +734,41 @@ func (p *Page) stop(id string) any {
 }
 
 func (p *Page) answer(q request) any {
+	mode := p.modes()[q.Engine].name(q.Mode)
 	p.mu.Lock()
 	j := p.find(q.ID)
-	if j == nil || j.question == nil || j.card != q.Question || p.needs.AnswerJob == nil {
+	if j == nil || j.question == nil || j.card != q.Question || j.answering || !p.Answers() {
 		p.mu.Unlock()
 		return refused(errors.New("This question is already settled."))
 	}
 	asked, real := j.question, j.real
-	j.say(slices.ContainsFunc(asked.Choices, func(c Choice) bool { return c.ID == q.Choice && c.refuses() }))
+	at := slices.IndexFunc(asked.Choices, func(c Choice) bool { return c.ID == q.Choice })
+	with := q.with()
+	change := with != (With{})
+	if at < 0 || change && (p.needs.AnswerJobWith == nil || !j.startQuestion() || asked.Choices[at].refuses() || with.Engine == "" || with.Account != "") {
+		p.mu.Unlock()
+		return refused(errors.New("This choice is not offered."))
+	}
+	j.answering = true
+	j.say(asked.Choices[at].refuses())
 	p.mu.Unlock()
-	if err := p.needs.AnswerJob(real, asked.ID, q.Choice); err != nil {
-		p.mu.Lock()
+	var err error
+	if change || p.needs.AnswerJob == nil {
+		err = p.needs.AnswerJobWith(real, asked.ID, q.Choice, with)
+	} else {
+		err = p.needs.AnswerJob(real, asked.ID, q.Choice)
+	}
+	p.mu.Lock()
+	j.answering = false
+	if err != nil {
 		j.unsaid()
 		p.mu.Unlock()
 		return refused(err)
 	}
-	p.mu.Lock()
+	if change {
+		j.with = with
+		j.mode = mode
+	}
 	j.settled = asked.ID
 	if j.question == asked {
 		j.question = nil
@@ -829,7 +854,7 @@ func (p *Page) settle(run string, aside bool) any {
 			return Delivery{}, err // the run says what is in the way now
 		}
 		delivery, err := p.needs.Accept(ctx, run)
-		if err != nil {
+		if err != nil && said != "" {
 			err = fmt.Errorf("%s %w", said, err)
 		}
 		return delivery, err

@@ -215,13 +215,7 @@
       method: "POST", cache: "no-store", credentials: "omit", body: body, headers: Object.assign({ "Content-Type": type }, auth())
     }).then(function (r) { return r.json(); });
   }
-  var conversationPlace;
   var providerFunctions = {
-    place: function (id, place) {
-      if (frame?.conversation?.id !== id) return;
-      conversationPlace = {id, project: frame.folder, place};
-      updateConsoleStatus(frame);
-    },
     post: function (body) { return providerFetch("/api/conversation/provider", "application/json", JSON.stringify(body)); },
     attach: function (id, request, file) {
       return providerFetch("/api/conversation/file?" + new URLSearchParams({ conversation: id, request: request, name: file.name || "" }), file.type || "application/octet-stream", file);
@@ -254,7 +248,6 @@
     });
   }
   function disposeConsoleConversation() {
-    conversationPlace = null;
     if (consoleDelivery) consoleDelivery.dispose();
     consoleDelivery = null;
     if (conversation) conversation.dispose();
@@ -540,9 +533,10 @@
       if (!waitsLoading) waitsLoading = import("/console-waits.js").then(function (x) { waitsModule = x; updateWaits(frame); }).catch(function () { waitsLoading = null; });
       return;
     }
-    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.question ? pressPlace(b, "work", "answer", {id: wait.job, question: wait.question, choice: choice.id}) :
+    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.place === "tasks" ?
+      pressPlace(b, "work", choice.action || "answer", choice.action ? {id: wait.id, ...choice.fields} : {id: wait.job, question: wait.question, choice: choice.id, ...choice.fields}) :
       pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen}));
-    waitsHost.update(waits, waitsPage);
+    waitsHost.update(waits, {...waitsPage, work: f?.places?.work, engines: f?.settings?.engines});
   }
   function openWait(wait, button) {
     if (wait.place !== "chat") return goSection(wait.place, wait.id);
@@ -573,42 +567,6 @@
     host.append(el("span", "", "About " + about), away);
   }
 
-  var consoleStatus, statusLoading;
-  function updateConsoleStatus(f) {
-    if (consoleStatus) {
-      var here = conversationPlace;
-      if (here && (here.id !== f?.conversation?.id || here.project !== f?.folder)) {
-        here = conversationPlace = null;
-      }
-      consoleStatus.update(f, $("offline").hidden, downAt && boardNow() - (performance.now() - downAt), here?.place);
-      return;
-    }
-    if (statusLoading || !f?.statusLine) return;
-    statusLoading = import("/console-status-controller.js").then(function (module) {
-      consoleStatus = module.mountStatus($("console-status"), {
-        now: boardNow,
-        engine: function () {
-          if (!$("offline").hidden) return false;
-          if ($("console-composer").hidden) {
-            showConsoleView("chat");
-            renderConsole(frame);
-          }
-          var pick = $("console-composer").querySelector(".cp-pick-model");
-          if (!pick || pick.disabled || !pick.getClientRects().length) {
-            goSection("settings");
-            return true;
-          }
-          pick.click();
-          return true;
-        }
-      });
-      updateConsoleStatus(frame);
-    }).catch(function () {
-      setText("console-offline", "Could not load the status line. Reload this page.");
-      show("console-offline", true);
-    });
-  }
-
   function closeConsoleMenu(focus) {
     if (consoleNav) consoleNav.close(focus);
   }
@@ -631,7 +589,6 @@
         tip.remove();
         tip = null;
       }
-      if (target?.matches(".cs-item") && !shell.querySelector(".cs-info")?.hidden) last = performance.now();
       target = null;
     }
     function showHint(event) {
@@ -641,16 +598,10 @@
       var button = event.target.closest?.("button");
       if (!button || button === target || button.disabled || button.dataset.hint === "none") return;
       // What a button already says in words is not said twice.
-      if (!button.matches(".cs-item") && !button.dataset.hint && !button.getAttribute("aria-keyshortcuts") &&
+      if (!button.dataset.hint && !button.getAttribute("aria-keyshortcuts") &&
         /\w{2}/.test(button.innerText)) return;
       hide();
       target = button;
-      // Status already has a disclosure with the full, live reading.
-      if (button.matches(".cs-item")) {
-        shell.dataset.quickHint = String(performance.now() - last < 350);
-        timer = setTimeout(function () { last = performance.now(); }, 500);
-        return;
-      }
       timer = setTimeout(function () {
         if (!button.isConnected || !button.getClientRects().length) return;
         var name = nameOf(button);
@@ -763,15 +714,11 @@
 
   function setupConsoleMenu() {
     setupConsoleHints();
-    var menu = $("console-menu"), look = $("console-look");
+    var menu = $("console-menu");
     if (!menu) return;
-    if (look && consoleTheme) {
-      look.hidden = false;
-      look.onclick = function () { consoleTheme.set(document.documentElement.dataset.theme === "light" ? "dark" : "light"); };
-    }
     setupOwnPage(menu);
     if (consoleTheme && menu.appendChild) {
-      var theme = el("button", "", "Theme");
+      var theme = el("button", "", "Theme options");
       theme.type = "button";
       theme.setAttribute("aria-haspopup", "dialog");
       theme.onclick = consoleTheme;
@@ -808,15 +755,26 @@
     });
   }
 
-  // The button beside the status line opens what the workers do.
-  function updateRunsButton(f) {
-    var button = $("console-open-runs"), work = f?.places?.work;
-    if (!button) return;
-    button.hidden = !work?.ready;
-    var busy = (work?.jobs || []).filter(j => j.state === "running" && !j.waits).length;
-    var text = busy ? "Runs · " + busy : "Runs";
-    if (button.textContent !== text) button.textContent = text;
-  }
+  // Ask at the time of the press, even if the last frame showed no work.
+  var closeButton = $("console-close");
+  closeButton.onclick = function () {
+    if (downAt) return;
+    pressPlace(closeButton, "window", "close").then(function (reply) {
+      if (!reply?.confirm || downAt) return;
+      var dialog = el("dialog", "console-theme");
+      dialog.setAttribute("aria-label", "Close Marshal");
+      var stay = el("button", "", "Stay"), stop = el("button", "", "Stop the work and close");
+      dialog.append(el("h2", "", "Closing Marshal stops the work that is running."), stay, stop);
+      stay.onclick = function () { dialog.close(); };
+      stop.onclick = function () {
+        dialog.close();
+        if (!downAt) pressPlace(closeButton, "window", "stopAndClose");
+      };
+      dialog.onclose = function () { dialog.remove(); };
+      $("console-shell").appendChild(dialog);
+      dialog.showModal();
+    });
+  };
 
   function consoleTools(f) {
     var items = [];
@@ -850,6 +808,7 @@
         state.tools = () => f ? consoleTools(f) : [];
         state.empty = !!f && !f.thread?.turns?.length && !f.decision;
         state.contextWindow ??= f?.marshal?.contextWindow;
+        state.tokens = f?.console?.status?.tokens;
         state.contextPct ??= f?.console?.status?.contextPct;
         // Offline the draft stays, without anything to choose.
         functions.update(state, !!f);
@@ -1244,6 +1203,7 @@
     if (!consoleNav) {
       var phone = window.matchMedia("(max-width:719px)");
       consoleNav = navModule.mountConsoleNav(root, {open: goSection, sheet: () => phone.matches || sectionsForm === "menu",
+        theme: () => consoleTheme.set(document.documentElement.dataset.theme === "light" ? "dark" : "light"),
         tools: conversationTools, menu: $("console-menu")});
     }
     var current = viewAsked?.step ? viewAsked.name : consoleViewNow();
@@ -1310,7 +1270,7 @@
     if (c.run === "working") return (f.thread?.turns || []).at(-1)?.waits ? "Marshal is waiting." : "Marshal is working.";
     // The same that stands under it with its buttons, and in the memory.
     var elsewhere = f.waits || [], asks = elsewhere.filter(w => w.blocks).length, more = elsewhere.length;
-    if (asks && elsewhere.some(w => w.blocks && w.choices?.length)) return (asks === 1 ? "One question waits" : asks + " questions wait") + " for your answer.";
+    if (asks && elsewhere.some(w => w.blocks && (w.place === "tasks" || w.choices?.length))) return (asks === 1 ? "One question waits" : asks + " questions wait") + " for your answer.";
     if (asks) return asks === 1 ? "One question waits in another place." : asks + " questions wait in other places.";
     var proposed = Math.max(elsewhere.filter(w => w.place === "memory").length, (f.places?.memory?.waiting || []).length);
     if (proposed && proposed >= more) return (proposed === 1 ? "One memory waits" : proposed + " memories wait") + " for your word.";
@@ -1430,8 +1390,7 @@
     var offline = $("offline"), lead = consoleLead(f);
     document.title = consoleTitle(f);
     var project = f && f.top.project;
-    updateConsoleStatus(f);
-    updateRunsButton(f);
+    closeButton.hidden = !f?.canClose || !offline.hidden;
     updateFirst(f);
     updateAbout(f);
     updateNews(f);
@@ -1608,7 +1567,6 @@
   function tick() {
     if (retryTimer !== null) paintRetry();
     var now = new Date(boardNow());
-    if (consoleStatus) consoleStatus.tick();
     // Connected renders already advance the pane through update(frame).
     if (downAt && consoleHealth && !document.hidden) consoleHealth.tick(now.getTime());
     // An idle Marshal sends no frame while nothing changes: draw the last
@@ -1886,7 +1844,6 @@
     $("console-retry-now").onclick = retryNow;
     $("console-again").onclick = openAgain;
     setupFeedback();
-    $("console-open-runs")?.addEventListener("click", function () { if (!downAt) goSection("tasks"); });
     // A link to what the address names already opens it once more.
     document.addEventListener("click", function (event) {
       var link = event.target.closest?.("a[href^='#console/']");

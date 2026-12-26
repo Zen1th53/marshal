@@ -71,8 +71,8 @@ func TestSettings(t *testing.T) {
 		return v
 	}
 
-	// Exactly the eight controls, each with a why, all at their defaults.
-	checkEight := func(groups []Group) {
+	// The controls stay in order even when the engines are unavailable.
+	checkControls := func(groups []Group) {
 		t.Helper()
 		var ids []string
 		for _, g := range groups {
@@ -83,14 +83,17 @@ func TestSettings(t *testing.T) {
 				}
 			}
 		}
-		want := []string{"start", "permissions", "appearance", "navigation", "status-arrangement", "status-line", "open-web", "crash-reports"}
+		want := []string{"start", "permissions", "memory", "claude-services",
+			"workers", "workers-at-once", "workers-of-engine", "worker-minutes", "worker-silence", "test-command",
+			"appearance", "navigation", "status-arrangement", "status-line", "movement",
+			"engines", "accounts", "open-web", "notices", "updates", "crash-reports"}
 		if !reflect.DeepEqual(ids, want) || len(groups) > 4 {
 			t.Fatalf("settings %v under %d headings", ids, len(groups))
 		}
 	}
 	groups, err := h.List(ctx)
 	must(err)
-	checkEight(groups)
+	checkControls(groups)
 	first := values()
 	if want := (Values{Appearance: "system", Navigation: "menu", CrashReports: "ask",
 		Memory: true, Movement: true, Notices: true, Updates: true,
@@ -151,7 +154,7 @@ func TestSettings(t *testing.T) {
 	if got := told("status-line").StatusLine; !reflect.DeepEqual(got, []string{"engine", "turn", "context", "clock", "limits"}) {
 		t.Fatalf("status line %v", got)
 	}
-	if items := find("status-line").Items; len(items) != 6 || items[0].Earlier || !items[0].Later || items[5].Later {
+	if items := find("status-line").Items; len(items) != 11 || items[0].Earlier || !items[0].Later || items[len(items)-1].Later {
 		t.Fatalf("items %+v", items)
 	}
 
@@ -201,14 +204,14 @@ func TestSettings(t *testing.T) {
 		h.Connect(without)
 		groups, err = h.List(ctx)
 		must(err)
-		checkEight(groups)
+		checkControls(groups)
 		if s := find("permissions"); s.Words != "Claude: Auto · Codex: Ask" || s.Note == "" || len(s.Parts) != 2 || chosen(0) != "Claude: Auto, " {
 			t.Fatalf("without modes %+v", s)
 		}
 	}
 	h.Connect(needs)
 
-	// Kept over a restart; eight controls and the names also without the engines.
+	// Kept over a restart; controls and names also without the engines.
 	kept := values()
 	needs.Engines = func(context.Context) ([]Named, error) { return nil, errors.New("down") }
 	h = New()
@@ -218,7 +221,7 @@ func TestSettings(t *testing.T) {
 	}
 	groups, err = h.List(ctx)
 	must(err)
-	checkEight(groups)
+	checkControls(groups)
 	if s := find("start"); s.Words != "Claude · Big · High" || s.Note == "" {
 		t.Fatalf("without engines %+v", s)
 	}

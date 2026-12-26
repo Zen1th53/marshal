@@ -3,8 +3,9 @@
 // sheet. The shell owns the routes; this file only draws where the owner is
 // and asks for another place:
 //
-//   mountConsoleNav(root, {open, sheet, tools, menu}) -> {update, layout, close, focus, dispose}
+//   mountConsoleNav(root, {open, sheet, tools, menu, theme}) -> {update, layout, close, focus, dispose}
 //   open(id)                    asks the shell for a section
+//   theme()                     switches between light and dark
 //   sheet()                     the sheet, else the rail; layout() after a change
 //   tools                       [{id, name, ready(), run()}], what belongs to the conversation
 //   menu                        an element with the page's own switches: last in the sheet,
@@ -13,6 +14,9 @@
 const paths = {
   chat: "M4 5.5h16v10.5H11l-4.5 4v-4H4z",
   tasks: "M4 6.5l1.5 1.5L8 5M11 6.5h9M4 12.5L5.5 14 8 11M11 12.5h9M4 18.5L5.5 20 8 17M11 18.5h9",
+  runs: "M21 12a9 9 0 11-18 0 9 9 0 0118 0M10 8l6 4-6 4z",
+  sun: "M16 12a4 4 0 11-8 0 4 4 0 018 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
+  theme: "M21 13a9 9 0 11-10-10 8 8 0 0010 10z",
   reviews: "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
   architecture: "M9 4h6v5H9zM3.5 15.5h6v5h-6zM14.5 15.5h6v5h-6zM12 9v3.2M6.5 15.5v-3.3h11v3.3",
   memory: "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3",
@@ -76,9 +80,9 @@ export function marks(frame) {
   const waits = f.waits || [], here = f.console?.attention ? 1 : 0, talks = here + waits.filter(w => w.place === "chat").length;
   if (talks) out.chat = {needs: true, text: talks > 1 ? String(talks) : "", words: talks > 1 ? talks + " questions wait for you" : here ? "waits for you" : "a question waits in another conversation"};
   const places = f.places || {}, work = places.work || {}, jobs = (work.jobs || []).filter(j => j.state === "running");
-  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length, held = (work.runs || []).filter(r => r.held).length, cut = (work.runs || []).filter(r => r.cut).length;
+  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length, held = (work.runs || []).filter(r => r.held && !r.accountGone).length, missing = (work.runs || []).filter(r => r.held && r.accountGone).length, cut = (work.runs || []).filter(r => r.cut).length;
   if (asks) out.tasks = {needs: true, words: asks + (asks === 1 ? " question waits for you" : " questions wait for you")};
-  else if (ready + held + cut) out.tasks = {needs: true, text: String(ready + held + cut), words: [ready && ready + (ready === 1 ? " result waits" : " results wait") + " for your word", held && held + (held === 1 ? " worker" : " workers") + " met a limit", cut && cut + (cut === 1 ? " worker was" : " workers were") + " cut off"].filter(Boolean).join(", ")};
+  else if (ready + held + missing + cut) out.tasks = {needs: true, text: String(ready + held + missing + cut), words: [missing && missing + (missing === 1 ? " worker needs" : " workers need") + " another account", ready && ready + (ready === 1 ? " result waits" : " results wait") + " for your word", held && held + (held === 1 ? " worker" : " workers") + " met a limit", cut && cut + (cut === 1 ? " worker was" : " workers were") + " cut off"].filter(Boolean).join(", ")};
   else if (jobs.some(j => !j.waits)) {
     const run = jobs.filter(j => !j.waits).length; // what has not begun does not run
     out.tasks = {text: String(run), words: run + (run === 1 ? " job runs" : " jobs run")};
@@ -100,7 +104,7 @@ export function marks(frame) {
   return out;
 }
 
-export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
+export function mountConsoleNav(root, {open, sheet, tools = [], menu, theme}) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const shell = root.parentElement;
   const items = new Map(), acts = [], all = [];
@@ -138,7 +142,27 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
     }, true);
   }
 
-  let group, box = list;
+  function shortcut(id, icon, title, run) {
+    const button = make("button", "cn-item");
+    button.type = "button";
+    button.id = id;
+    button.setAttribute("aria-label", title);
+    const mark = make("span", "cn-icon");
+    mark.append(sectionIcon(icon));
+    if (icon === "theme") mark.append(sectionIcon("sun"));
+    button.append(mark, make("span", "cn-name", title));
+    button.onclick = () => {
+      if (button.getAttribute("aria-disabled") === "true") return;
+      close(true);
+      run();
+    };
+    all.push(button);
+    box.append(button);
+    return button;
+  }
+
+  let group, box = list, runs;
+  const count = make("span", "cn-note cn-count");
   for (const section of sections) {
     if (section.group !== group) {
       group = section.group;
@@ -168,6 +192,11 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
     items.set(section.id, {item, note, section});
     all.push(item);
     box.append(item);
+    if (section.id === "tasks") {
+      runs = shortcut("console-open-runs", "runs", "Runs", () => open("tasks"));
+      runs.append(count);
+      runs.hidden = true;
+    }
     if (section.id === "chat") for (const tool of tools) {
       const act = make("button", "cn-item cn-act");
       act.type = "button";
@@ -185,8 +214,25 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
     }
   }
 
+  const look = theme && shortcut("console-look", "theme", "Theme", theme), quick = make("div", "cn-quick"), end = box;
+  root.append(quick);
+
+  // Runs and the theme stay one press away. The rail has them in sight; with the menu
+  // they stand under the M, where the window has room beside the page.
+  function near(mode) {
+    const wide = mode === "sheet" && shell.offsetWidth >= 960;
+    if (wide === (runs.parentNode === quick)) return;
+    if (wide) quick.append(...[runs, look].filter(Boolean));
+    else {
+      items.get("tasks").item.after(runs);
+      if (look) end.append(look);
+    }
+    for (const button of [runs, look]) if (button) button.tabIndex = wide ? 0 : -1;
+  }
+
   function layout() {
     const mode = sheet() ? "sheet" : "rail";
+    near(mode);
     if (root.dataset.mode === mode) return;
     root.dataset.mode = shell.dataset.sections = mode;
     close(false);
@@ -266,7 +312,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
       close(true);
       return;
     }
-    const stops = all.filter(x => !x.hidden && !(rail() && x.dataset.tool)), index = stops.indexOf(event.target);
+    const stops = all.filter(x => !x.hidden && x.parentNode !== quick && !(rail() && x.dataset.tool)), index = stops.indexOf(event.target);
     if (index < 0) return;
     const step = {ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1}[event.key];
     const next = event.key === "Home" ? 0 : event.key === "End" ? stops.length - 1 : step && index + step;
@@ -276,10 +322,10 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
   });
   // Tab enters the rail once, at the place the owner is in or was last.
   root.addEventListener("focusin", event => {
-    if (event.target.classList.contains("cn-item") && !(rail() && event.target.dataset.tool)) rove(event.target);
+    if (event.target.classList.contains("cn-item") && event.target.parentNode !== quick && !(rail() && event.target.dataset.tool)) rove(event.target);
   });
   function rove(stop) {
-    for (const item of all) item.tabIndex = item === stop || rail() && item.dataset.tool ? 0 : -1;
+    for (const item of all) item.tabIndex = item === stop || item.parentNode === quick || rail() && item.dataset.tool ? 0 : -1;
   }
   const rail = () => root.dataset.mode === "rail";
   function name() {
@@ -288,6 +334,21 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
   }
 
   function update(frame, view) {
+    const work = frame?.places?.work;
+    // A lost connection leaves nobody to say what still runs.
+    const busy = view.offline ? 0 : (work?.jobs || []).filter(j => j.state === "running" && !j.waits).length;
+    const label = busy ? "Runs · " + busy : "Runs";
+    if (runs.getAttribute("aria-label") !== label) {
+      runs.setAttribute("aria-label", label);
+      count.textContent = busy ? String(busy) : "";
+    }
+    if (view.offline) runs.setAttribute("aria-disabled", "true"); else runs.removeAttribute("aria-disabled");
+    const hideRuns = !work?.ready;
+    if (runs.hidden !== hideRuns) {
+      runs.hidden = hideRuns;
+      if (runs.hidden && runs.tabIndex === 0 && runs.parentNode !== quick) rove(items.get("tasks").item);
+      place(true);
+    }
     const moved = view.current !== current;
     offline = !!view.offline;
     if (moved) {
@@ -304,7 +365,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
       place(false);
     }
     offer();
-    const say = marks(frame), key = JSON.stringify([say, offline, current]);
+    const say = offline ? {} : marks(frame), key = JSON.stringify([say, offline, current]);
     if (key === shown) return;
     shown = key;
     for (const [id, {item, note, section}] of items) {

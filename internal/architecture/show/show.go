@@ -33,7 +33,7 @@ type Area struct {
 // Drawing is what a window draws. It has no positions: the window places it.
 type Drawing struct {
 	Parts []Box
-	Lines []Edge
+	Lines []Line // between the boxes on this level
 	Areas []Area // with the boxes of this level that its parts are or lie in
 }
 
@@ -42,14 +42,6 @@ type Box struct {
 	ID, Name, Does string
 	Files          int // with those of the parts in it
 	Inner          int // how many parts are directly in it
-}
-
-// Edge is a line as it is drawn: between two boxes of this level. FromPart and
-// ToPart are its real ends, which may lie deeper.
-type Edge struct {
-	ID, From, To, Label string
-	FromPart, ToPart    string
-	Stated              bool
 }
 
 // Draw computes one level of the map. inside is the part whose inner parts are
@@ -89,7 +81,8 @@ func Draw(m Map, inside string) (Drawing, error) {
 	}
 	for _, l := range m.Lines {
 		if from, to := box(l.From), box(l.To); from != "" && to != "" && from != to {
-			d.Lines = append(d.Lines, Edge{ID: l.ID, From: from, To: to, Label: l.Label, FromPart: l.From, ToPart: l.To, Stated: l.Stated})
+			l.From, l.To = from, to
+			d.Lines = append(d.Lines, l)
 		}
 	}
 	for _, a := range m.Areas {

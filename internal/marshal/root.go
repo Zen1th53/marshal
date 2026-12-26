@@ -37,7 +37,10 @@ type root struct {
 	marks    sync.Mutex     // one look at the user's folder at a time
 	underWay atomic.Int32   // how many plans, builds, map drawings and the like run; see noted
 	again    chan after     // what is to be done for the next start; see again.go
-	asked    asking         // the question to all engines that is under way
+	quit     chan struct{}  // closed when a window closes Marshal
+	ending   ending         // whether that, or the next start, was asked for
+	merges   deliveries
+	asked    asking // the question to all engines that is under way
 	begun    begunInTerminal
 	held     heldUp
 	moved    moved  // the terminal changed how an engine stands or what a limit has left
@@ -48,7 +51,7 @@ type root struct {
 // window. state is where everything is kept, or empty for the project branch's
 // own place.
 func open(h *heads, folder, state string, port int) (*root, error) {
-	r := &root{heads: h, talks: newTalks(), again: make(chan after, 1), computer: computer{there: make(chan struct{})}}
+	r := &root{heads: h, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}}
 	r.life, r.end = context.WithCancel(context.Background())
 	if state != "" {
 		h.project.KeepIn(state)
@@ -97,6 +100,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 func (r *root) close() {
 	r.work.Closing() // what the windows had started is not stopped by the user
 	r.end()
+	r.merges.close() // a merge that began comes to its end, and says where the user's changes are
 	if r.window != nil {
 		r.window.Close()
 	}

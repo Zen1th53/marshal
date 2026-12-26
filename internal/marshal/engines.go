@@ -3,8 +3,10 @@ package marshal
 import (
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -38,6 +40,25 @@ func (r *root) accountOf(engine string) engines.Account {
 		}
 	}
 	return engines.Account{Engine: engine, ID: chosen, SignIn: engines.SignInUnknown}
+}
+
+// ofSession is an event whose question has a name of its own in the whole program. An engine
+// numbers the questions of each session anew, and a click can arrive when another session
+// asks already.
+func ofSession(s engines.Session, e engines.Event) engines.Event {
+	if e.Kind == engines.KindQuestion {
+		e.Question.ID = string(s) + "/" + e.Question.ID
+	}
+	return e
+}
+
+// answer passes a click on to the session that asked, and to no other one.
+func (r *root) answer(s engines.Session, question, choice string) error {
+	asked, its := strings.CutPrefix(question, string(s)+"/")
+	if !its {
+		return errors.New("This question is no longer open.")
+	}
+	return failed(r.engines.Answer(s, asked, choice))
 }
 
 // openSession opens an engine as the settings say. chat is true only for a
@@ -83,15 +104,6 @@ func (r *root) takeOver(engine, account string) []conversation.OtherEngine {
 		all = append(all, one)
 	}
 	return append(all, r.otherEngines(engine)...)
-}
-
-// accountHere is the account that was chosen for a conversation or for work. When it is gone
-// it is "", which is the one of the settings, and gone says so to the user.
-func (r *root) accountHere(engine, account string) (id, gone string) {
-	if account == "" || slices.ContainsFunc(r.engines.Accounts(), func(a engines.Account) bool { return a.Engine == engine && a.ID == account }) {
-		return account, ""
-	}
-	return "", "The account that was chosen here is not on this computer any more. " + r.titleOfEngine(engine) + " goes on with the account of Settings."
 }
 
 func (r *root) titleOfEngine(engine string) string {

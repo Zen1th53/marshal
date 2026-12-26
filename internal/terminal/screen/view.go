@@ -5,17 +5,18 @@ import "time"
 // What a click on a fixed part of the screen means. Everything else that can be
 // clicked is a Button, whose ID comes back as it was given.
 const (
-	Actions = "screen.actions"
-	Attach  = "screen.attach"
-	Send    = "screen.send"
-	Box     = "screen.box"     // the text being written
-	Newest  = "screen.newest"  // back to the end of the conversation
-	Close   = "screen.close"   // the open page, or beside it
-	Back    = "screen.back"    // from a page to the menu
-	Earlier = "screen.earlier" // rows of a page
-	Later   = "screen.later"
-	Field   = "screen.field" // the text being written on a page
-	Open    = "screen.open." // and an address in the Web behind it
+	ConfirmQuit = "screen.confirmQuit"
+	Actions     = "screen.actions"
+	Attach      = "screen.attach"
+	Send        = "screen.send"
+	Box         = "screen.box"     // the text being written
+	Newest      = "screen.newest"  // back to the end of the conversation
+	Close       = "screen.close"   // the open page, or beside it
+	Back        = "screen.back"    // from a page to the menu
+	Earlier     = "screen.earlier" // rows of a page
+	Later       = "screen.later"
+	Field       = "screen.field" // the text being written on a page
+	Open        = "screen.open." // and an address in the Web behind it
 
 	inside = "screen.inside" // an empty place of a page: nothing happens
 )
@@ -54,6 +55,7 @@ const (
 type Entry struct {
 	Key, Rev int
 	Kind     EntryKind
+	Second   bool   // on Named, marks the second model
 	At       string // clock time at the beginning of a message or reply, else ""
 	Title    string // of a card; "" is "Question"
 	Text     string
@@ -99,8 +101,11 @@ type Writing struct {
 	Hint     string   // in the box while it is empty
 	// Who are the buttons that choose who answers, in several ways, the longest first; none
 	// while there is nothing to choose. WhoNow is the place of the chosen one.
-	Who    [][]Button
-	WhoNow int
+	Who       [][]Button
+	WhoNow    int
+	Opener    Button
+	Choosing  bool
+	Highlight int
 }
 
 // Status is the last line.
@@ -198,8 +203,11 @@ type View struct {
 	Place         string // what is shown when it is not the conversation
 	Calls         Button // something elsewhere that wants a look; "" ID for nothing
 	Quit          Button
+	QuitWarning   string
 	Entries       []Entry
-	Beside        []Entry  // of the second model, whose reply comes beside the last one of Entries
+	Beside        []Entry // of the second model, whose reply comes beside the last one of Entries
+	Together      bool    // both were asked and at least one is still working
+	SecondToDo    []Entry
 	Second        Moving   // the moving line of that one
 	Greeting      []string // while there are no entries
 	ToDo          []Entry  // what the engine still wants to do, over the moving line

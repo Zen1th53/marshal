@@ -206,6 +206,10 @@ func TestEveryEngineIsNamed(t *testing.T) {
 	b.run(`document.querySelectorAll(".cp-maker").find(n => n.title.startsWith("Antigravity")).click()`)
 	b.says(`document.querySelector(".cp-models").textContent`, "Antigravity is not installed on this computer.", "Get Antigravity")
 	b.says(`document.querySelector(".cp-help").getAttribute("href")`, "https://example.org/agy")
+	b.says(`document.querySelectorAll(".cp-maker").map(n => n.textContent).join()`, "Claude,Codex,Antigravity")
+	b.says(`document.querySelector(".cp-makers [aria-selected=true]").textContent`, "Antigravity")
+	b.run(`const searchModels = document.querySelector(".cp-seek .cp-filter"); searchModels.value = "luna"; searchModels.dispatchEvent(new Event("input"))`)
+	b.says(`document.querySelector(".cp-models").textContent`, "6 Luna")
 	b.run(`document.querySelectorAll(".cp-maker").find(n => n.title.startsWith("Claude")).click()`)
 	if got := b.says(`document.querySelector(".cp-models").textContent`, "You are not signed in to Claude.", "Sign in with Claude"); strings.Contains(got, "Use a key") {
 		t.Errorf("more than one press: %s", got)
@@ -444,4 +448,18 @@ func TestAccountGetsItsName(t *testing.T) {
 	if all, _ := at(board, "limits").([]any); len(all) != 2 {
 		t.Errorf("the accounts are %v", all)
 	}
+}
+
+func TestActivityKeepsTheChosenAnswer(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	events := told(&needs)
+	_, p := openWith(t, needs)
+	p.tell(fields{"action": "send", "text": "Begin"})
+	q := wants("q", "Greet by name?")
+	q.Question.Choices[1].No = false
+	q.Question.Choices = append(q.Question.Choices, web.Choice{ID: "skip", Label: "Skip this question", No: true})
+	events <- q
+	p.choose(p.until("the question", func(f frame) bool { return f.Decision != nil }), "ask:1")
+	p.shows("requests.0.answer", "You answered “No”")
 }

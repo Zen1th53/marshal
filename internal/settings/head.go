@@ -23,7 +23,6 @@ type Head struct {
 	mu     sync.Mutex // held while the stores are used, never while an engine is asked
 	box    *choices.Box
 	asked  choices.Asked
-	line   statusline.Line
 	stores map[bool]Store // the user's, and with true the project's
 	who    string         // who makes the change that is being made
 	news   changes.Board[Change]
@@ -54,12 +53,10 @@ func (h *Head) Connect(n Needs) {
 }
 
 func (h *Head) join(n Needs) {
-	line := statusline.New(n.LineItems)
-	h.line = line
 	h.box = choices.NewBox(choices.Store(n.User), choices.Store(n.Project), choices.Line{
-		Default: line.Default(),
-		Fits:    func(data []byte) bool { _, ok := line.Read(data); return ok },
-		Words:   func(data []byte) string { items, _ := line.Read(data); return statusline.Words(items) },
+		Default: statusline.Default(),
+		Fits:    func(data []byte) bool { _, ok := statusline.Read(data); return ok },
+		Words:   func(data []byte) string { items, _ := statusline.Read(data); return statusline.Words(items) },
 	})
 	h.stores = map[bool]Store{false: n.User, true: n.Project}
 	h.box.Wrote = h.wrote
@@ -70,10 +67,7 @@ func (h *Head) join(n Needs) {
 			}
 		}
 		return all
-	}, Shown: map[string]bool{choices.Heat: n.Degrees != nil}}
-	for _, id := range n.Obeyed {
-		h.asked.Shown[id] = true
-	}
+	}}
 	if n.Accounts != nil {
 		h.asked.Accounts = func(ctx context.Context) ([]choices.Account, error) {
 			accounts, err := n.Accounts(ctx)
@@ -141,9 +135,9 @@ func (h *Head) List(ctx context.Context) ([]Group, error) {
 		group := Group{Heading: g.Heading}
 		for _, s := range g.Settings {
 			if s.ID == choices.StatusLine {
-				group.Settings = append(group.Settings, h.arrangements(s))
+				group.Settings = append(group.Settings, arrangements(s))
 			}
-			one := h.setting(s)
+			one := setting(s)
 			if outside[s.ID] {
 				one.Note = strings.TrimSpace(one.Note + " " + changedOutside)
 			}
@@ -166,12 +160,12 @@ func (h *Head) askedNow() choices.Asked {
 // of the status line. It has no value of its own.
 const arrangement = "status-arrangement"
 
-func (h *Head) arrangements(line choices.Setting) Setting {
+func arrangements(line choices.Setting) Setting {
 	s := Setting{ID: arrangement, Title: "Arrangement of the status line", Kind: KindChoice, Words: "Your own",
 		Why:     "Take a ready one if you do not want to arrange the items yourself.",
 		Default: line.Default, From: From(line.From), PerProject: line.PerProject}
 	part := Part{About: map[string]string{}}
-	for _, r := range h.line.Arrangements(line.Value) {
+	for _, r := range statusline.Arrangements(line.Value) {
 		part.Options = append(part.Options, Option{r.ID, r.Name, r.Chosen})
 		part.About[r.ID] = r.Shows
 		if r.Chosen {
@@ -190,7 +184,7 @@ func record(id string) string {
 	return id
 }
 
-func (h *Head) setting(s choices.Setting) Setting {
+func setting(s choices.Setting) Setting {
 	out := Setting{ID: s.ID, Title: s.Title, Why: s.Why, Kind: Kind(s.Kind), Words: s.Words,
 		Default: s.Default, From: From(s.From), PerProject: s.PerProject, Note: s.Note,
 		OwnText: s.ID == choices.TestCommand}
@@ -202,7 +196,7 @@ func (h *Head) setting(s choices.Setting) Setting {
 		out.Parts = append(out.Parts, part)
 	}
 	if s.ID == choices.StatusLine {
-		items, _ := h.line.Read(s.Value)
+		items, _ := statusline.Read(s.Value)
 		for _, item := range items {
 			out.Items = append(out.Items, Item(item))
 		}

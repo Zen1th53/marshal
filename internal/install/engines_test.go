@@ -3,10 +3,11 @@ package install
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/install/inventory"
-	"github.com/Zen1th53/marshal/internal/install/setup"
 )
 
 func TestEveryEngineIsShownAlsoWhenOneWorks(t *testing.T) {
@@ -96,17 +97,35 @@ func TestInventoryHasTheEngines(t *testing.T) {
 }
 
 func TestNameInGit(t *testing.T) {
-	if c := setup.Identity("A Name", "a@example.org"); !c.Ready || c.Sentence != "" || c.Label != "" || c.Step != "" {
-		t.Errorf("%+v", c)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "git"), nil, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if !setup.Git().Ready {
-		t.Skip("there is no Git here")
+	t.Setenv("PATH", dir)
+	folder := t.TempDir()
+	var name, email string
+	h := New()
+	h.Connect(Needs{
+		Engines:     func(context.Context) []Engine { return nil },
+		GitIdentity: func(context.Context) (string, string) { return name, email },
+	})
+	check := func() Check {
+		checks := h.FirstUse(t.Context(), folder)
+		return checks[len(checks)-1]
 	}
-	choice := ""
-	h, _, _ := connected(t, &choice)
-	h.identity = func(context.Context) (string, string) { return "A Name", "" }
-	checks := h.FirstUse(t.Context(), t.TempDir())
-	if c := checks[len(checks)-1]; c.Ready || !c.CanWait || c.Sentence == "" || c.Button == nil || *c.Button != (Button{Label: "Tell Git your name", Step: StepGitName}) {
-		t.Errorf("%+v", c)
+	for _, tc := range []struct{ name, email, missing string }{
+		{"", "", "name and email address"},
+		{"", "a@example.org", "name"},
+		{"A Name", "", "email address"},
+	} {
+		name, email = tc.name, tc.email
+		want := "Your Git settings are missing your " + tc.missing + ". Workers cannot start unless Git knows your name and email address."
+		if c := check(); c.Ready || !c.CanWait || c.Sentence != want || c.Button == nil || *c.Button != (Button{Label: "Tell Git your name", Step: StepGitName}) {
+			t.Errorf("%+v", c)
+		}
+	}
+	name, email = "A Name", "a@example.org"
+	if c := check(); !c.Ready || c.Sentence != "" || c.Button != nil {
+		t.Errorf("after updating Git settings: %+v", c)
 	}
 }

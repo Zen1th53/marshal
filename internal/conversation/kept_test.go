@@ -182,7 +182,7 @@ func TestThoughtsStayWithTheReply(t *testing.T) {
 	if got := r[3].Thought; len(got) > 16_100 || !strings.HasPrefix(got, "…\nso on") || !strings.HasSuffix(got, "the end") {
 		t.Fatalf("a long thought: %d characters, %.40q", len(got), got)
 	}
-	if found, err := h.Find("count."); err != nil || len(found) != 0 {
+	if found, err := h.Find(context.Background(), "count."); err != nil || len(found) != 0 {
 		t.Fatalf("found: %+v %v", found, err)
 	}
 }

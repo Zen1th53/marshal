@@ -17,7 +17,7 @@ func TestGroupsOfAntigravity(t *testing.T) {
 		t.Fatal(failed.Text)
 	}
 	account := func() Account { return of(h, "antigravity")[0] }
-	if a := account(); len(a.Limits) != 0 || !strings.Contains(a.NoLimits, "does not tell") {
+	if a := account(); len(a.Limits) != 0 || !strings.Contains(a.NoLimits, "does not report") {
 		t.Errorf("%+v", a)
 	}
 	say := func(model, refusal string) Event {

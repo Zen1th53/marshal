@@ -9,7 +9,7 @@ New:
 - The Web window and the terminal window show the same conversations, waiting questions, workers, memories and settings.
 - Claude Code, Codex and Antigravity are reached only over ACP. Marshal installs and upgrades the ACP adapters for Claude Code and Codex itself; both require Node.js 22 or newer with npm.
 - Engine, model, effort and permission mode are chosen per conversation, under each engine's own permission mode names.
-- Two models can share one conversation: one leads and may change files, while the second reads and advises.
+- Two models can share one conversation: one leads and may change files, while the second reads and advises. A button beside Send says who gets the message. Their replies stand side by side while both write.
 - Permission cards show the change or the command, with the engine's reason if it gave one, and are answered with one click.
 - Messages wait in order while a reply streams. At a usage limit you can retry or stop, switch to another available engine or account, or wait if Marshal knows the next reset time.
 - Workers build in separate Git worktrees and branches; you inspect changes, run reviews and tests, send work back, or accept into your branch. Lines that name a coding tool are taken out of workers' commit messages.
@@ -21,7 +21,7 @@ New:
 Changed:
 
 - Projects from 1.0.x open in Manual, and 1.0.x's own files are not changed. Conversations with Claude Code, memories, planned tasks, the accepted map and some of the settings come over.
-- Closing Marshal stops running replies and workers. **Quit** asks once unless the terminal is too small to show the question.
+- Closing Marshal stops running replies and workers. **Quit** in the terminal and **Close Marshal** on the Web ask once.
 - What an engine may do without asking is decided by its own permission mode.
 
 Removed:

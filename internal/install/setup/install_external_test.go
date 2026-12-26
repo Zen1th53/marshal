@@ -44,6 +44,11 @@ var needed = strings.Fields("sh uname tar gzip sha256sum shasum perl mktemp cat 
 // call in the file "called" of the home folder.
 func installed(t *testing.T, home string, played []string, more ...string) (string, error) {
 	t.Helper()
+	return runInstaller(t, home, played, nil, more...)
+}
+
+func runInstaller(t *testing.T, home string, played, args []string, more ...string) (string, error) {
+	t.Helper()
 	tools, play := t.TempDir(), t.TempDir()
 	programs := map[string]string{"curl": playedCurl}
 	for _, name := range played {
@@ -65,7 +70,7 @@ func installed(t *testing.T, home string, played []string, more ...string) (stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := exec.Command("/bin/sh", script)
+	run := exec.Command("/bin/sh", append([]string{script}, args...)...)
 	run.Dir = home
 	// Without SHELL a bash that runs as sh would name the shell of whoever runs the test.
 	run.Env = append([]string{"PATH=" + tools, "HOME=" + home, "PLAY=" + play, "SHELL=/bin/sh"}, more...)
@@ -91,6 +96,17 @@ func TestInstallScript(t *testing.T) {
 	want := "\n# Added by the Marshal installer\nexport PATH=\"" + home + "/.local/bin:$PATH\"\n"
 	if got := content(home, ".profile"); got != want {
 		t.Errorf(".profile holds %q", got)
+	}
+}
+
+func TestInstallScriptDryRun(t *testing.T) {
+	home := t.TempDir()
+	out, err := runInstaller(t, home, []string{"git"}, []string{"--dry-run"}, "MARSHAL_VERSION=v2.0.0")
+	if err != nil || !strings.Contains(out, "marshal_2.0.0_") || !strings.Contains(out, home+"/.local/bin/marshal") || !strings.Contains(out, home+"/.profile") {
+		t.Errorf("missing installation preview: %v", err)
+	}
+	if files, err := os.ReadDir(home); err != nil || len(files) != 0 {
+		t.Errorf("home after dry run: %v, %v", files, err)
 	}
 }
 

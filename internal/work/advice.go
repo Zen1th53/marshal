@@ -32,7 +32,7 @@ func (h *Head) Advice() (Advice, error) {
 		p := advice.Past{Engine: r.Ordered.Engine, Name: cmp.Or(r.Engine, r.Ordered.Engine), Took: r.Took, CutAt: r.CutAt, Whole: r.Through}
 		// A repair says nothing about who repairs, a used-up limit or a missing sign-in
 		// nothing about the engine's work, and a stop was the user's own.
-		if r.From == "" && r.Limit == nil && r.Button == nil {
+		if r.From == "" && !r.AccountGone && r.Limit == nil && r.Button == nil {
 			p.Decided = r.State == RunFailed || r.Through && (r.State == RunAccepted || r.State == RunDeclined || r.Next != "" || r.Empty)
 			p.Good = p.Decided && r.State == RunAccepted && r.Next == ""
 		}

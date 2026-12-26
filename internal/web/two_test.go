@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 	"sync"
@@ -141,6 +142,7 @@ func TestTwoModels(t *testing.T) {
 		web.Event{Kind: web.ContextFigure, Second: true, Facts: web.Facts{ContextUsed: 9, ContextSize: 10}},
 		web.Event{Kind: web.Finished, Second: true, Facts: web.Facts{Engine: "codex", Model: "gpt", TokensOut: 7, Duration: time.Second}})
 	f := p.shows("thread.turns.0.second.state", "complete")
+	p.shows("thread.turns.0.second.rate", 7)
 	if at(f, "thread.turns.0.blocks.0.text") != "I will look." || at(f, "thread.turns.0.second.blocks.0.text") != "I would wait." || at(f, "thread.turns.0.second.outputTokens") != 7.0 {
 		t.Errorf("the replies are mixed up: %v", at(f, "thread.turns.0"))
 	}
@@ -158,13 +160,13 @@ func TestTwoModels(t *testing.T) {
 	o.end()
 	p.shows("console.run", "ready")
 
-	// For one message only the second answers; the lead stays the lead.
+	// The second keeps answering until the choice changes.
 	p.says(p.press(fields{"action": "who", "value": "second"}), "done")
 	p.shows("conversation.facts.who", "second")
 	if m := p.sendTo(o, "And you?"); m.Who != web.OnlySecond || m.Engine != "claude" {
 		t.Errorf("sent %+v", m)
 	}
-	p.shows("conversation.facts.who", "both")
+	p.shows("conversation.facts.who", "second")
 	o.say(words("Leave it.", true), finished(true))
 	o.end()
 	f = p.shows("thread.turns.1.second.state", "complete")
@@ -188,6 +190,9 @@ func TestTwoModels(t *testing.T) {
 	if at(f, "conversation.facts.second.provider") != "claude" || at(f, "conversation.facts.level.current") != "high" || o.lead.Engine != "codex" {
 		t.Errorf("not swapped: %v, kept %+v", at(f, "conversation.facts.second"), o.lead)
 	}
+
+	p.shows("conversation.facts.who", "lead")
+	p.says(p.press(fields{"action": "who", "value": "both"}), "done")
 
 	// The lead ends first. The other one still runs and can be stopped.
 	p.sendTo(o, "Once more")
@@ -345,31 +350,44 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	seen := func(selector string) string {
 		return `document.querySelectorAll("` + selector + `").filter(n => !n.closest("[hidden]")).map(n => n.textContent).join("|")`
 	}
-	b.says(seen(".cp-who, .cp-two, .cp-seats, .ct-voice")+` + "."`, ".")
-	if got := b.says(seen(".cp-who, .cp-two, .cp-seats, .ct-voice")); got != "" {
+	b.says(seen(".cp-who, .cp-two, .cp-adviser, .ct-voice")+` + "."`, ".")
+	if got := b.says(seen(".cp-who, .cp-two, .cp-adviser, .ct-voice")); got != "" {
 		t.Errorf("with one model there is %q", got)
 	}
-	b.run(`document.querySelector(".cp-pick-model").click(); press(document.querySelector(".cp-dialog"), "Add a second model: GPT")`)
+	b.run(`document.querySelector(".cp-pick-model").click(); press(document.querySelector(".cp-dialog"), "+ Add a model that advises")`)
+	b.says(seen(".cp-adviser"), "Choose the model that advises")
+	b.says(`document.querySelector(".cp-models .cp-row").textContent`, "Nobody")
+	b.says(`document.querySelector(".cp-models .cp-at").textContent`, "GPT", "Suggested")
 	feed()
-	b.says(seen(".cp-seats"), "Lead: Opus", "Second: GPT", "Swap", "Remove the second model")
-	b.says(seen(".cp-two"), "GPT")
-	b.says(`document.querySelectorAll(".cp-seat").map(n => n.getAttribute("aria-pressed")).join()`, "false,true")
-	// The window shows the models of the second now. Another one is one press away.
+	p.shows("conversation.facts.can.two", true)
 	b.run(`press(document.querySelector(".cp-makers"), "Claude"); document.querySelectorAll(".cp-models .cp-row").find(n => n.textContent.includes("Sonnet")).click()`)
 	p.shows("conversation.facts.second.model.current", "sonnet")
 	feed()
-	b.says(seen(".cp-seats"), "Second: Sonnet")
+	b.says(seen(".cp-adding"), "Advises: Sonnet · change", "Swap", "remove")
+	b.run(`press(document.querySelector(".cp-adding"), "remove")`)
+	p.shows("conversation.facts.can.two", true)
+	feed()
+	b.run(`document.querySelector(".cp-add").click(); document.querySelector(".cp-models .cp-at").click()`)
+	p.shows("conversation.facts.second.model.current", "gpt")
+	feed()
+	b.says(seen(".cp-two"), "GPT")
+	b.run(`press(document.querySelector(".cp-adding"), "Advises: GPT · change"); press(document.querySelector(".cp-makers"), "Claude")
+	  document.querySelectorAll(".cp-models .cp-row").find(n => n.textContent.includes("Sonnet")).click()`)
+	p.shows("conversation.facts.second.model.current", "sonnet")
+	feed()
+	b.says(seen(".cp-adding"), "Advises: Sonnet · change")
 	b.says(seen(".cp-two"), "Sonnet")
 	if got := b.says(seen(".cp-two")); strings.Contains(got, "setting") {
 		t.Errorf("the pick never ends: %s", got)
 	}
-	b.run(`press(document.querySelector(".cp-dialog"), "Lead: Opus")`)
 	b.says(`document.querySelector(".cp-models [aria-selected=true]").textContent`, "Opus")
-	b.says(seen(".cp-who"), "Who should answer?", "Both", "Only Opus", "Only Sonnet")
+	b.says(seen(".cp-who"), "to both")
+	b.run(`document.querySelector(".cp-dialog").dispatchEvent(new Event("cancel")); document.querySelector(".cp-who").click()`)
+	b.says(seen(".cp-who-one"), "to both", "only Opus", "only Sonnet")
 
 	// Who answers is told before the message goes.
 	b.run(`globalThis.write2 = text => { const box = document.querySelector(".cc-input"); box.value = text; box.dispatchEvent(new Event("input", {bubbles: true})); };
-	  press(document.querySelector(".cp-who"), "Only Sonnet"); write2("Hello"); press(document.getElementById("console-composer"), "Send")`)
+	  press(document.querySelector(".cp-dialog"), "only Sonnet"); write2("Hello"); press(document.getElementById("console-composer"), "Send")`)
 	p.waitFor("the message", func() bool { return o.last().Text == "Hello" })
 	if m := o.last(); m.Who != web.OnlySecond {
 		t.Errorf("sent %+v", m)
@@ -378,20 +396,39 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	o.end()
 	p.shows("console.run", "ready")
 	feed()
+	b.says(seen(".cp-who"), "only Sonnet")
 	b.says(`document.getElementById("console-thread").textContent`, "Hello", "Claude / Sonnet", "advises", "Advice.", "Let the lead act on this", "Swap")
 
+	b.run(`document.querySelector(".cp-who").click(); press(document.querySelector(".cp-dialog"), "to both")`)
+	p.shows("conversation.facts.who", "both")
 	p.sendTo(o, "Both now")
 	o.say(words("One.", false), words("Two.", true))
 	p.shows("thread.turns.1.second.state", "streaming")
 	feed()
-	b.says(`document.getElementById("console-thread").textContent`, "Claude / Opus", "leads", "One.", "Two.")
-	b.run(`press(document.getElementById("console-thread"), "Stop Claude / Sonnet")`)
+	b.run(`globalThis.split = document.querySelector(".ct-split");
+	  globalThis.left = split.querySelector(".ct-lead-column"); globalThis.right = split.querySelector(".ct-second-column");`)
+	b.says(`split.querySelectorAll(".ct-voice-name").map(n => n.textContent).join()`, "Opus,Sonnet")
+	b.says(`left.textContent`, "leads", "One.")
+	b.says(`right.textContent`, "advises", "Two.")
+	b.says(`[left.querySelector("#console-attention") != null, split.querySelectorAll(".ct-working .ct-voice-stop").length, split.querySelectorAll(".ct-streaming.ct-lead").length].join()`, "true,2,2")
+	o.say(web.Event{Kind: web.Asked, Question: web.Question{ID: "q", Text: "Change it?", Choices: []web.Choice{{ID: "y", Label: "Yes"}}}})
+	p.shows("decision.lines.0.text", "Change it?")
+	feed()
+	b.says(`left.querySelector(".ca-card").textContent`, "Change it?")
+	b.run(`globalThis.clock += 600; press(left.querySelector(".ca-card"), "Yes")`)
+	p.shows("decision", nil)
+	b.run(`press(right, "Stop Claude / Sonnet")`)
 	p.waitFor("the stop of one", func() bool { o.mu.Lock(); defer o.mu.Unlock(); return slices.Equal(o.stops, []string{"second"}) })
-	o.say(web.Event{Kind: web.Finished, Second: true, Stopped: true}, web.Event{Kind: web.Failed, Text: "It broke."})
+	o.say(web.Event{Kind: web.Finished, Second: true, Stopped: true})
+	p.shows("thread.turns.1.second.state", "interrupted")
+	feed()
+	b.says(`[split.classList.contains("ct-split"), split.querySelectorAll(".ct-working").length].join()`, "true,1")
+	o.say(web.Event{Kind: web.Failed, Text: "It broke."})
 	o.end()
 	p.shows("console.run", "ready")
 	feed()
-	b.says(`document.getElementById("console-thread").textContent`, "Stopped by you", "Opus fell silent", "Go on with Sonnet only")
+	b.says(`[split.classList.contains("ct-split"), left.isConnected, right.isConnected, split.contains(document.getElementById("console-attention"))].join()`, "false,true,true,false")
+	b.says(`document.getElementById("console-thread").textContent`, "One.", "Two.", "Stopped by you", "Opus fell silent", "Go on with Sonnet only")
 	b.run(`press(document.getElementById("console-thread"), "Swap")`)
 	p.shows("conversation.facts.leads", "Sonnet")
 	feed()
@@ -401,7 +438,42 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	if got := b.says(seen(".cp-who, .cp-two, .ct-presses")); got != "" {
 		t.Errorf("with one model there is %q", got)
 	}
+
+	// The mark on its chip takes the second away in one press.
+	p.says(p.press(fields{"action": "second", "value": "add"}), "done")
+	feed()
+	b.says(seen(".cp-two"), "GPT")
+	b.run(`document.querySelector(".cp-two-off").click()`)
+	p.shows("conversation.facts.second", nil)
+	feed()
+	if got := b.says(seen(".cp-who, .cp-two, .cp-two-off")); got != "" {
+		t.Errorf("after the mark there is %q", got)
+	}
 	b.calm()
+}
+
+// Two columns stand side by side only where the conversation is wide enough: on a phone
+// both are under each other from the start, each with its bar.
+func TestColumnsOfANarrowPage(t *testing.T) {
+	t.Parallel()
+	style, err := fs.ReadFile(web.New().Describe().Nodes, "sections/conversation/pair/console-pair.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, wide, found := strings.Cut(string(style), "@container (min-width:640px) {")
+	if !found || !strings.Contains(before, ".ct-frame { container-type:inline-size; }") || !strings.Contains(before, ".ct-pair { display:grid; gap:22px; align-items:start; grid-template-columns:minmax(0,1fr); }") {
+		t.Errorf("the narrow page has no single column:\n%s", before)
+	}
+	wide, after, _ := strings.Cut(wide, "\n}\n")
+	if !strings.Contains(wide, ".ct-split { grid-template-columns:repeat(2,minmax(0,1fr)); }") {
+		t.Errorf("the wide page has no two columns:\n%s", wide)
+	}
+	if strings.Contains(before+after, "repeat(2") {
+		t.Error("two columns stand on a narrow page too")
+	}
+	if !strings.Contains(after, ".ct-column { --voice:var(--ct-accent); min-width:0; border-left:3px solid var(--voice);") {
+		t.Error("a column has no bar of its own")
+	}
 }
 
 // A sign-in helps the one that failed. The other one has the message, so it is not sent again.
@@ -454,18 +526,6 @@ func TestSecondOfAnotherWindowHasItsName(t *testing.T) {
 	follow <- finished(true)
 	close(follow)
 	p.shows("console.run", "ready")
-}
-
-func TestStatusLineWithTwoModels(t *testing.T) {
-	b := newBrowser(t)
-	b.module("line", "console-status.js")
-	b.run(`const slot = document.createElement("div"); document.body.append(slot);
-	  globalThis.show = second => { slot.replaceChildren(); line.renderStatus(slot, {snapshot: {now: "2026-01-01T00:00:00Z", marshal: {provider: "claude", model: "opus", effort: "high", second}}, layout: ["engine"], now: () => 0}); return slot.querySelector(".cs-line").textContent; }`)
-	b.says(`show({provider: "codex", model: "gpt-6-luna", effort: "low"})`, "Claude", "Opus · high", "+ Codex 6 Luna · low")
-	if got := b.says(`show()`); strings.Contains(got, "+") {
-		t.Errorf("one model: %s", got)
-	}
-	b.calm()
 }
 
 // With one model a press counts in every window at once, not only with the next message.
@@ -535,4 +595,41 @@ func TestOneModelPickedInTheFirstReply(t *testing.T) {
 			p.shows("marshal.model", "gpt")
 		})
 	}
+}
+
+func TestMessageBoxFilesAndLimits(t *testing.T) {
+	t.Parallel()
+	b := newBrowser(t)
+	b.script("console-composer.js", "console-box.js", "console-provider.js", "console-functions.js", "console-level.js", "console-pair.js")
+	b.run(`
+	  const box = createConsoleComposer(), menu = createConsoleFunctions(box), sent = [];
+	  const provider = createConsoleProvider(box, {
+	    id: () => "1", attach: async () => ({status: "done", file: "attached"}),
+	    post: async body => { sent.push(body); return {status: "done", place: {folder: "/project/demo", branch: "main"}}; }
+	  }, () => () => {});
+	  document.body.append(box.element, menu.element);
+	  const state = {send: text => provider.take(text)};
+	  const voice = provider => ({provider, model: {current: "test"}, level: {}, can: {find: true}});
+	  const lead = voice("codex");
+	  lead.second = voice("claude");
+	  provider.update({act: {}, conversation: {id: "chat", facts: lead}, console: {status: {contextPct: 4}}, limits: [
+	    {provider: "codex", rows: [{label: "5h", percentLeft: 12}]},
+	    {provider: "codex", dispatch: true, rows: [{label: "5h", percentLeft: 92}]},
+	    {provider: "claude", rows: [{label: "weekly", percentLeft: 28, resetsAt: "2099-01-01T00:00:00Z"}]}
+	  ]}, state);
+	  menu.update(state, true);
+	  const arrow = box.element.querySelector(".cc-submit"), line = box.element.querySelector(".cp-facts");
+	  press(box.element, "+")`)
+	b.says(`menu.element.textContent`, "Attach a file", "Name a file")
+	b.says(`line.querySelector("[data-part=folder]").title`, "/project/demo")
+	b.says(`line.textContent`, "demo", "main", "ctx 4%", "Codex", "5h 92%", "Claude", "week 28%")
+	b.says(`line.querySelector(".cp-low").parentElement.title`, "resets")
+	b.says(`String(arrow.disabled)`, "true")
+	b.run(`press(menu.element, "Attach a file"); const picker = box.element.querySelector(".cp-bar input");
+	  picker.files = [{name: "note.txt", type: "text/plain", size: 12}]; picker.dispatchEvent(new Event("change"))`)
+	b.says(`String(arrow.disabled)`, "false")
+	b.run(`arrow.click()`)
+	b.says(`sent.find(body => body.action === "send").files.join()`, "attached")
+	b.says(`String(arrow.disabled)`, "true")
+	b.calm()
 }

@@ -40,7 +40,7 @@ func (s *seat) place() string {
 
 func newDuo() *duo {
 	d := &duo{modes: []Mode{{"ask", "Manual", "Always ask before making changes"}, {"plan", "Plan", ""}, {"auto", "Auto", ""}}}
-	d.Needs = Needs{Store: memoryStore(), Titles: func(e, m string) (string, string) { return strings.ToUpper(e), strings.ToUpper(m) },
+	d.Needs = Needs{Store: memoryStore(), TitlesFor: func(e, _, m string) (string, string) { return strings.ToUpper(e), strings.ToUpper(m) },
 		StartMode: func(string) (string, error) { return "auto", nil }}
 	d.Engine = Engine{
 		OpenTelling: func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
@@ -240,7 +240,7 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 		turn.SecondReply.Facts.Model != "B1" || len(turn.SecondReply.Reply) != 1 || turn.PermissionMode != "ask" {
 		t.Fatalf("saved: %+v %+v", turn, turn.SecondReply)
 	}
-	if found, _ := h.Find("better not"); len(found) != 1 {
+	if found, _ := h.Find(context.Background(), "better not"); len(found) != 1 {
 		t.Fatal("the second's reply is not found")
 	}
 

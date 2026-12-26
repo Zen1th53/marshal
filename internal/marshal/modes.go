@@ -46,6 +46,15 @@ func (r *root) modesOf(engine string) engines.Modes {
 	return engines.Modes{}
 }
 
+func nameOfMode(all engines.Modes, id string) string {
+	for _, m := range all.List {
+		if m.ID == id {
+			return m.Name
+		}
+	}
+	return id
+}
+
 // modeIn is the permission mode that a conversation goes on in. Without one it stays in
 // what its engine starts in, whatever the settings say now; when that was unknown its
 // next message begins as a new conversation does, and it is "".
@@ -72,8 +81,7 @@ func (r *root) modesOfSettings(_ context.Context, engine string) ([]settings.Mod
 type talk struct {
 	session engines.Session
 	engine  string
-	account string        // that the conversation chose, or empty
-	gone    string        // what the user is told when that one is not here any more
+	account string        // the one it was opened with, or empty for the usual one
 	resumed bool          // it went on with what the engine had kept
 	moved   chan struct{} // the engine may be in another mode now, for the running reply
 	between atomic.Bool   // the same, for the time between two replies
@@ -184,7 +192,7 @@ func (r *root) withModes(t *talk, in <-chan engines.Event) <-chan conversation.E
 				}
 				tell()
 				r.measureLimit(e, t.engine, t.account)
-				out <- fromEngine(e)
+				out <- fromEngine(ofSession(t.session, e))
 				if e.Kind == engines.KindFinished || e.Kind == engines.KindFailed {
 					for range in { // nobody listens any more, so a later change waits for the next reply
 					}

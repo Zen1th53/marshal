@@ -16,7 +16,7 @@ type Check struct {
 	Web      string  // the address the button opens, or ""
 	Step     string  // the step the button starts, or ""
 	Ways     []Check // see Engines
-	CanWait  bool    // Marshal works without it
+	CanWait  bool    // the first message can go ahead without it
 }
 
 // ChooseFolder is the step "let the user choose another project folder".

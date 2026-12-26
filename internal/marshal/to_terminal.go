@@ -132,8 +132,9 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				return terminal.Said{ID: n.id, Text: n.text, More: strings.Join(n.lines, "\n"), Opens: toTerminalPlace[n.leads], Which: n.branch, Gone: n.text == ""}, !n.away
 			})
 		},
+		Busy:         r.atWork,
 		PutAway:      func(_ context.Context, id string) { r.before.putAway(id, true) },
-		Limits:       func(ctx context.Context) string { return limitWords(r.engines.Limits(ctx)) },
+		Limits:       func(ctx context.Context) string { return limitWords(r.limitsNow(ctx)) },
 		LimitList:    r.limitsOfTerminal,
 		EngineStates: r.engineStates,
 		LookAtEngine: func(ctx context.Context, id string) (terminal.EngineState, error) {
@@ -159,7 +160,9 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		Copies: r.copiesOfTerminal(),
 		Computer: func(ctx context.Context) ([]terminal.Reading, error) {
 			now, err := r.computer.now(ctx)
-			return toTerminalReadings(now), err
+			others, err2 := r.opened.Running()
+			figures, err3 := r.opened.Figures()
+			return slices.Concat(toTerminalReadings(now), othersOfTerminal(others), convert(figures, toTerminalFigure)), cmp.Or(err, err2, err3)
 		},
 		Journal:    r.journalOfTerminal,
 		StatusItem: r.statusItem,
@@ -280,10 +283,8 @@ func (r *root) conversationsOfTerminal(ctx context.Context, find string) ([]term
 	return out, err
 }
 
-// limitWords says what is left of each limit: "Codex 5h limit 58% left". The page has
-// also those that are for single models only.
+// limitWords says what is left of each limit: "Codex 5h limit 58% left".
 func limitWords(all []engines.Limit) string {
-	all = slices.DeleteFunc(slices.Clone(all), func(l engines.Limit) bool { return l.Pool != "" })
 	return strings.Join(convert(all, func(l engines.Limit) string {
 		return fmt.Sprintf("%s %s %.0f%% left", l.Title, l.Name, max(100-l.Used, 0))
 	}), " · ")
@@ -460,7 +461,7 @@ func (r *root) statusItem(ctx context.Context, item string) string {
 		now, _ := r.work.Repository(ctx)
 		return branchWords(now)
 	case "resets":
-		return resetWords(r.engines.Limits(ctx), r.leading(), time.Now())
+		return resetWords(r.limitsNow(ctx), r.leading(), time.Now())
 	}
 	return ""
 }
@@ -484,7 +485,7 @@ func branchWords(now work.Repository) string {
 func resetWords(all []engines.Limit, engine string, now time.Time) string {
 	var first time.Time
 	for _, l := range all {
-		if l.Engine == engine && l.Pool == "" && l.Resets.After(now) && (first.IsZero() || l.Resets.Before(first)) {
+		if l.Engine == engine && l.Resets.After(now) && (first.IsZero() || l.Resets.Before(first)) {
 			first = l.Resets
 		}
 	}

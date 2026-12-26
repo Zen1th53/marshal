@@ -93,7 +93,6 @@ type Choice struct{ ID, Label string }
 type Found struct {
 	Memories []Memory // the best first
 	Text     string   // the same as text for an engine, within the limit
-	Left     int      // how many more fit the task, but not the limit
 }
 
 // Start is how an engine starts the MCP server of this branch over stdio.

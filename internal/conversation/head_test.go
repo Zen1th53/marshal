@@ -162,7 +162,7 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Title != "My parser" {
 		t.Fatalf("list: %+v %v", list, err)
 	}
-	found, err := h.Find("the parser")
+	found, err := h.Find(context.Background(), "the parser")
 	if err != nil || len(found) != 1 || found[0].Conversation != id || found[0].Turn == "" || !found[0].Last.Equal(list[0].Last) {
 		t.Fatalf("found: %+v %v", found, err)
 	}
@@ -221,4 +221,28 @@ func TestStopKeepsWhatArrived(t *testing.T) {
 		t.Fatalf("saved turn: %+v", turn)
 	}
 	h.Close()
+}
+
+func TestFindStopsReadingTurnsWhenCancelled(t *testing.T) {
+	store := memoryStore()
+	h := connected(Needs{Engine: scripted(Event{Kind: Finished}), Store: store})
+	id := rest(t, h.Take(context.Background(), Message{Text: "one"}))[0].Conversation
+	rest(t, h.Take(context.Background(), Message{Conversation: id, Text: "two"}))
+	h.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	load, reads := store.Load, 0
+	store.Load = func(kind, key string) (Record, bool, error) {
+		if kind == "turn" {
+			reads++
+			cancel()
+		}
+		return load(kind, key)
+	}
+	h = connected(Needs{Store: store})
+	defer h.Close()
+	if found, err := h.Find(ctx, "one"); err != context.Canceled || reads != 1 || len(found) != 0 {
+		t.Fatalf("read %d turns, got %+v, %v", reads, found, err)
+	}
 }

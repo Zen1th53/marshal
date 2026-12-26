@@ -121,7 +121,7 @@ func TestAdviserThatWrites(t *testing.T) {
 func TestAdvice(t *testing.T) {
 	h, f := headWith(t, "antigravity", nil)
 	for _, e := range h.Engines() {
-		if held := e.Name != "antigravity"; e.Advice.Can != held || e.Advice.Sure != held || (e.Advice.Line == "") != held {
+		if held := e.Name != "antigravity"; e.Advice.Can != held || (e.Advice.Line == "") != held {
 			t.Errorf("%s: %+v", e.Name, e.Advice)
 		}
 		if e.Name != "antigravity" {

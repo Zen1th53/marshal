@@ -21,12 +21,12 @@ var arrangements = []struct {
 }
 
 // Arrangements returns the ready arrangements.
-func (l Line) Arrangements(data []byte) []Ready {
-	now := l.Shown(data)
+func Arrangements(data []byte) []Ready {
+	now := Shown(data)
 	ready := func(id, name string) Ready {
-		layout, _ := l.Arrange(id)
-		items, _ := l.Read(layout)
-		return Ready{id, name, Words(items), slices.Equal(now, l.Shown(layout))}
+		layout, _ := Arrange(id)
+		items, _ := Read(layout)
+		return Ready{id, name, Words(items), slices.Equal(now, Shown(layout))}
 	}
 	all := []Ready{ready("usual", "Usual")}
 	for _, a := range arrangements {
@@ -37,9 +37,9 @@ func (l Line) Arrangements(data []byte) []Ready {
 
 // Arrange returns the layout of a ready arrangement. The items that it does not
 // show stand after the others, off.
-func (l Line) Arrange(id string) (layout []byte, ok bool) {
+func Arrange(id string) (layout []byte, ok bool) {
 	if id == "usual" {
-		return l.Default(), true
+		return Default(), true
 	}
 	for _, a := range arrangements {
 		if a.id != id {
@@ -47,14 +47,14 @@ func (l Line) Arrange(id string) (layout []byte, ok bool) {
 		}
 		var items []Item
 		for _, wanted := range a.items {
-			for _, item := range l.known {
+			for _, item := range known {
 				if item.ID == wanted {
 					item.On = true
 					items = append(items, item)
 				}
 			}
 		}
-		for _, item := range l.known {
+		for _, item := range known {
 			if !slices.Contains(a.items, item.ID) {
 				item.On = a.items == nil
 				items = append(items, item)

@@ -20,6 +20,8 @@ const (
 
 // job is a plan, a build or a review while it runs, and its end.
 type job struct {
+	answering bool // an answer is on its way from either view
+
 	id       string
 	kind     string // "plan", "build", "review", "design" or "check"
 	title    string
@@ -260,6 +262,7 @@ func (j *job) draw() map[string]any {
 		out["findings"] = append([]Finding{}, j.review.Findings...)
 	}
 	if j.question != nil {
+		out["modeID"] = j.with.Mode
 		out["question"] = map[string]any{"id": j.card, "since": j.question.At, "text": j.question.Text, "plan": strings.TrimSpace(j.question.Plan), "reason": strings.TrimSpace(j.question.Reason), "choices": j.question.Choices}
 	}
 	return out

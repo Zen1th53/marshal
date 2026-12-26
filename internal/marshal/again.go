@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/project"
@@ -70,10 +71,10 @@ func (p program) once(ctx context.Context, o opening) (*opening, error) {
 		select {
 		case a := <-r.again:
 			then = &a
-			select { // the page gets its answer first
-			case <-time.After(300 * time.Millisecond):
-			case <-shown.Done():
-			}
+			r.answerFirst(shown)
+			end()
+		case <-r.quit:
+			r.answerFirst(shown)
 			end()
 		case <-shown.Done():
 		}
@@ -131,21 +132,52 @@ func (r *root) keepBrowsers(folder string) {
 	}
 }
 
+// answerFirst gives the page a moment for the answer to its press.
+func (r *root) answerFirst(shown context.Context) {
+	select {
+	case <-time.After(300 * time.Millisecond):
+	case <-shown.Done():
+	}
+}
+
+// ending is what a window has asked for: only one end of this start is carried out.
+type ending struct {
+	mu    sync.Mutex
+	asked string // what is said to everybody who asks after that
+}
+
+func (e *ending) ask(is string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.asked != "" {
+		return errors.New(e.asked)
+	}
+	e.asked = is
+	return nil
+}
+
+// leave ends Marshal as Quit in the terminal window does. It returns at once. When the next
+// start was asked for already, that one comes and can be closed.
+func (r *root) leave() {
+	if r.ending.ask("Marshal is being closed.") == nil {
+		close(r.quit)
+	}
+}
+
 // startAgain asks for the next start. It returns at once.
 func (r *root) startAgain(a after) error {
 	if r.atWork() {
 		return errors.New("Something still runs in this Marshal. Wait for its end or stop it, then press again.")
 	}
-	select {
-	case r.again <- a:
-		return nil
-	default:
-		return errors.New("Marshal starts anew already.")
+	if err := r.ending.ask("Marshal starts anew already."); err != nil {
+		return err
 	}
+	r.again <- a // it has room for the one
+	return nil
 }
 
-// atWork says that a reply, a job or the drawing of the map runs, whichever window or
-// chat began it.
+// atWork says that a reply, a job, a merge or the drawing of the map runs, whichever window
+// or chat began it.
 func (r *root) atWork() bool {
 	r.heard.mu.Lock()
 	replies := len(r.heard.running)

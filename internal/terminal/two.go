@@ -15,6 +15,7 @@ import (
 // a part of it.
 
 const (
+	recipients = "recipients"
 	whoAnswers = "to."      // the place in answers.All
 	stopOne    = "stopone." // 1 is the second
 	letLeadAct = "act."     // the key of the facts of the second's reply
@@ -65,7 +66,7 @@ func (w *window) nameParts(c Choice) answers.Name {
 }
 
 func (w *window) addHead(k *talk, h head, at string) {
-	e := w.add(k, screen.Entry{Kind: screen.Named, Text: h.text(), At: at})
+	e := w.add(k, screen.Entry{Kind: screen.Named, Second: h.second, Text: h.text(), At: at})
 	if k.heads == nil {
 		k.heads = map[int]head{}
 	}
@@ -332,7 +333,9 @@ func (w *window) takePair(lead, second Choice) {
 			}
 			w.modes[now.EngineID] = w.permission().ID
 		}
-		w.who = Both // "only the lead" would be another one now
+		if lead.EngineID != now.EngineID || lead.ModelID != now.ModelID {
+			w.who = Both // "only the lead" would be another one now
+		}
 		allowed := w.allowed
 		lead.Permission = mode
 		w.goesOn(lead)
@@ -340,6 +343,7 @@ func (w *window) takePair(lead, second Choice) {
 			w.allowed = allowed
 		}
 	}
+	w.choosing = false
 	if w.second = second; !w.paired() {
 		w.who = Both
 	}
@@ -620,4 +624,9 @@ func (w *window) effortOfSecond(i int) {
 		c.Effort = m.Levels[i].ID
 		w.setPair(w.present(), c)
 	}
+}
+
+// recipientsForDraft keeps painting, cursor movement and pointer placement on the same grid.
+func (w *window) recipientsForDraft() screen.Writing {
+	return screen.Writing{Who: w.whoButtons(), WhoNow: w.who.At(), Opener: screen.Button{ID: recipients}, Choosing: w.choosing, Highlight: w.highlight}
 }

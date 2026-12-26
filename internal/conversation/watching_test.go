@@ -88,11 +88,11 @@ func TestWatchTellsWhatTheOtherWindowStarted(t *testing.T) {
 		leave()
 
 		answered := waits
-		answered.Kind, answered.Question.Answer = NewsAnswered, "y"
-		if h.Answer(id, "q", "y") == nil {
+		answered.Kind, answered.Question.Answer = NewsAnswered, asked.Choices[round].ID
+		if h.Answer(id, "q", answered.Question.Answer) == nil {
 			t.Fatal("an answer that did not arrive was taken")
 		}
-		if err := h.Answer(id, "q", "y"); err != nil {
+		if err := h.Answer(id, "q", answered.Question.Answer); err != nil {
 			t.Fatal(err)
 		}
 		for _, want := range []News{answered, waits, answered, {Kind: NewsEnded, Conversation: id, Turn: turn}} {

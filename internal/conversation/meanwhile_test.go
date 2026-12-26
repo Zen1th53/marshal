@@ -98,10 +98,6 @@ func TestWhatBothModelsSaidIsThereAfterACrash(t *testing.T) {
 	h := quick(d.Needs)
 	events := h.Take(context.Background(), Message{Text: "one", Engine: "a", Second: &Voice{Engine: "b"}})
 	first, _ := next(t, events)
-	go func() {
-		for range events {
-		}
-	}()
 	_, lead := d.got(t, "lead a", 1)
 	_, second := d.got(t, "second b", 1)
 	second.says <- Event{Kind: TextPiece, Text: "I would wait"}
@@ -116,6 +112,7 @@ func TestWhatBothModelsSaidIsThereAfterACrash(t *testing.T) {
 		return last.CutOff && last.Reply[0].Text == "I do it" && last.SecondReply.State == TurnFinished && !last.SecondReply.CutOff
 	})
 	lead.reply(".")
+	rest(t, events)
 	h.Close()
 	if last := saved(t, d.Store, first.Conversation); last.CutOff || last.Reply[0].Text != "I do it." || last.SecondReply.Reply[0].Text != "I would wait." {
 		t.Fatalf("at the end: %+v", last)

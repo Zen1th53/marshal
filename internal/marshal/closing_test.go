@@ -176,13 +176,19 @@ func (g *glass) click(text string) {
 	g.sees(text)
 	time.Sleep(600 * time.Millisecond) // a second click at once would count as a double one
 	x, y, _ := g.find(text)
-	at := ";" + strconv.Itoa(x+1) + ";" + strconv.Itoa(y)
+	at := ";" + strconv.Itoa(x+utf8.RuneCountInString(text)/2) + ";" + strconv.Itoa(y)
 	_, _ = io.WriteString(g.keys, "\x1b[<0"+at+"M\x1b[<0"+at+"m")
 }
 
 // inTerminal runs the whole program in a repository, with its terminal window and the played
 // engine, until the user leaves.
 func inTerminal(t *testing.T, folder, state string) (g *glass, r *root, over <-chan error) {
+	t.Helper()
+	return inTerminalWith(t, folder, state, func(e *engines.Head) engineBranch { return e })
+}
+
+// inTerminalWith does so with what is made of the engines.
+func inTerminalWith(t *testing.T, folder, state string, made func(*engines.Head) engineBranch) (g *glass, r *root, over <-chan error) {
 	t.Helper()
 	git := gitHere(t)
 	alone(t)
@@ -200,7 +206,7 @@ func inTerminal(t *testing.T, folder, state string) (g *glass, r *root, over <-c
 			e.StartWith(func(program string, _ []string, _ string, _ []string) (engines.Process, error) {
 				return nil, errors.New("nothing may start here: " + program)
 			})
-			h.engines = e
+			h.engines = made(e)
 			return h
 		}, show: func(ctx context.Context, r *root, again bool) error {
 			opened <- r

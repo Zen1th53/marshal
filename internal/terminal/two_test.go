@@ -3,10 +3,14 @@ package terminal
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/terminal/device"
 )
 
 type told struct {
@@ -42,7 +46,7 @@ func (s *seat) add() {
 	s.sees("The second: Engine Two Swift")
 	s.tap("[ Close ]")
 	s.gone("[ Close ]")
-	s.sees("Who answers:")
+	s.sees("[ to both ▾ ]")
 }
 
 func (s *seat) order(first, then string) {
@@ -86,7 +90,7 @@ func TestTwoModels(t *testing.T) {
 	w.stream <- Event{Kind: TextPiece, Text: "gate."}
 	s.sees("gate.")
 	s.sees("By the fence.")
-	s.sees("Engine Two Swift: ")
+	s.sees("[ Stop this one ]")
 	s.show("BOTH STREAM")
 	s.order("Engine One Large · the lead", "At the")
 	s.order("gate.", "Engine Two Swift · the second")
@@ -128,23 +132,33 @@ func TestTwoModels(t *testing.T) {
 	}
 }
 
-// Who answers counts for one message, and the one that was not asked has not failed.
+// The recipient stays selected across sends, including messages that wait.
 func TestWhoAnswers(t *testing.T) {
 	w, needs, _, _ := two()
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "garden.md"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	needs.Project = func(context.Context) Project { return Project{"garden", folder} }
 	s := sit(t, needs)
 	s.sees("Engine One Large")
 	s.add()
-	s.tap("[ Only Engine Two Swift ]")
-	s.sees("[●Only Engine Two Swift ]")
-	if m := s.say(w, "first"); m.To != OnlySecond {
-		t.Fatalf("to %q", m.To)
+	s.tap("[ + ]", "Name a file")
+	s.sees("A file of this project")
+	s.tap("  garden.md")
+	s.sees("@garden.md")
+	s.tap("[ to both ▾ ]", "[ only Swift ]")
+	s.sees("[ only Swift ▾ ]")
+	if m := s.say(w, "first"); m.To != OnlySecond || m.Text != "@garden.md first" || len(m.Files) != 1 {
+		t.Fatalf("sent %+v", m)
 	}
-	s.sees("[●Both ]")
+	s.sees("[ only Swift ▾ ]")
 	w.stream <- Event{Kind: TextPiece, Second: true, Conversation: "c9", Text: "Hm."}
 	s.sees("Hm.")
 	// One that waits keeps whom it is for.
 	s.press("second")
-	s.tap("[ Only Engine One Large ]", "[ Later ]")
+	s.tap("[ only Swift ▾ ]", "[ only Large ]", "[ Later ]")
+	s.sees("[ only Large ▾ ]")
 	s.sees("Waits for the end")
 	old := w.stream
 	old <- Event{Kind: Finished, Second: true}
@@ -190,7 +204,7 @@ func TestOneFallsSilent(t *testing.T) {
 		if c.conversation != "c9" || c.second != (Choice{}) || (c.lead.EngineID == "one") != second {
 			t.Fatalf("chose %+v", c)
 		}
-		s.loses("Who answers")
+		s.loses(" ▾ ]")
 		s.loses("[ Go on with")
 		old := w.stream
 		old <- Event{Kind: Finished, Second: !second}
@@ -231,12 +245,17 @@ func TestStopOneAndBoth(t *testing.T) {
 	s.say(w, "first")
 	w.stream <- Event{Kind: TextPiece, Conversation: "c9", Text: "Lead."}
 	w.stream <- Event{Kind: TextPiece, Second: true, Text: "Advice."}
-	s.sees("Engine Two Swift: Writing")
+	s.sees("Advice.")
+	s.sees("Writing")
 	s.pass(time.Second)
 	// The lower one is that of the second.
 	s.until("press the lower Stop", func() bool {
+		second := false
 		for y, row := range strings.Split(s.glass.text(), "\n") {
-			if at := strings.Index(row, "[ Stop this one ]"); at >= 0 && strings.Contains(row, "Engine Two") {
+			if strings.Contains(row, "· the second") {
+				second = true
+			}
+			if at := strings.Index(row, "[ Stop this one ]"); at >= 0 && second {
 				x := len([]rune(row[:at])) + 4
 				click := "\x1b[<0;" + numbered("", x) + ";" + numbered("", y+1)
 				s.press(click + "M" + click + "m")
@@ -246,7 +265,7 @@ func TestStopOneAndBoth(t *testing.T) {
 		return false
 	})
 	s.did(stopped, "c9 second")
-	s.sees("Engine Two Swift: Stopping")
+	s.sees("Stopping")
 	w.stream <- Event{Kind: Finished, Second: true, Stopped: true}
 	s.sees("Stopped · Engine Two · Swift")
 	w.stream <- Event{Kind: TextPiece, Text: " And on."}
@@ -319,7 +338,7 @@ func TestSwap(t *testing.T) {
 		t.Fatalf("chose %+v", c)
 	}
 	s.loses("Two models answer")
-	s.loses("Who answers")
+	s.loses(" ▾ ]")
 }
 
 // The effort is chosen for each, and the two are never the same model.
@@ -431,7 +450,7 @@ func TestTwoAfterARestart(t *testing.T) {
 		w.show("c2", pastOfTwo())
 	})
 	for _, want := range []string{"Engine One Large · the lead", "Engine Two Swift · the second", "[ Let the lead act on this ]", "[ Swap ]",
-		"Engine One Large fell silent.", "[ Go on with Engine Two Swift only ]", "+ Engine Two Swift", "Who answers:", "Plan Mode"} {
+		"Engine One Large fell silent.", "[ Go on with Engine Two Swift only ]", "+ Engine Two Swift", "[ to both ▾ ]", "Plan Mode"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%q is missing:\n%s", want, text)
 		}
@@ -499,7 +518,7 @@ func TestTwoInAnotherWindow(t *testing.T) {
 	news <- News{Conversation: "c1", Kind: PairChanged, Lead: Choice{EngineID: "two", ModelID: "swift", Permission: "ask"}, Second: Choice{EngineID: "one", ModelID: "small"}}
 	s.lastHas("On Request · + Engine One Small")
 	news <- News{Conversation: "c1", Kind: PairChanged, Lead: Choice{EngineID: "two", ModelID: "swift", Permission: "ask"}}
-	s.loses("Who answers")
+	s.loses(" ▾ ]")
 	m := s.say(w, "next")
 	if m.Engine != "two" || m.Permission != "ask" || m.Second != (Choice{}) {
 		t.Fatalf("sent %+v", m)
@@ -717,4 +736,98 @@ func TestSecondThatCanWrite(t *testing.T) {
 	s.tap("[ Swap ]") // the lead would become the second
 	s.sees("Engine One cannot advise only.")
 	s.sees("The lead: Engine One Large")
+}
+
+func TestLiveColumns(t *testing.T) {
+	_, needs, _, _ := two()
+	g := newGlass(120, 26)
+	w := newWindow(needs, device.Attach(strings.NewReader(""), g, 120, 26))
+	defer w.device.Close()
+	w.ctx = context.Background()
+	w.now = func() time.Time { return time.Date(2026, 1, 5, 14, 2, 15, 0, time.Local) }
+	w.engines, w.choice, _ = needs.Engines(w.ctx)
+	w.main.conversation = "c9"
+	draw := func(name string, cols int) string {
+		t.Helper()
+		w.happened(device.Event{Kind: device.Resized, Cols: cols, Rows: 26}, true)
+		w.screen.Whole()
+		w.paint()
+		text := g.text()
+		if name != "" {
+			t.Logf("SCREEN %s\n%s\nENDSCREEN", name, text)
+		}
+		if strings.Contains(text, "Who answers:") {
+			t.Fatal(text)
+		}
+		return text
+	}
+	if text := draw("one", 120); strings.Contains(text, "▾") {
+		t.Fatal(text)
+	}
+	w.second = swift
+	if text := draw("idle", 120); !strings.Contains(text, "[ to both ▾ ] [ Send ]") {
+		t.Fatal(text)
+	}
+	for _, key := range []device.Kind{device.Menu, device.Down, device.Enter} {
+		w.happened(device.Event{Kind: key}, true)
+		w.paint()
+	}
+	if text := draw("open", 120); !strings.Contains(text, "[ only Large ] [ only Swift ]") {
+		t.Fatal(text)
+	}
+	w.happened(device.Event{Kind: device.Right}, true)
+	w.happened(device.Event{Kind: device.Enter}, true)
+	if w.who != OnlyLead || w.choosing {
+		t.Fatal("recipient was not selected")
+	}
+	w.who = Both
+	tt := &turn{cancel: func() {}, since: w.now().Add(-15 * time.Second)}
+	tt.you = w.addYou(w.main, "Where should we put the new path?", nil, "14:02")
+	w.main.turn = tt
+	w.asks(w.main, tt, w.present(), w.second, Both)
+	for _, e := range []Event{
+		{Kind: Activity, Title: "Read the garden plan", State: ActivityDone},
+		{Kind: Activity, Second: true, Title: "Check the slope", State: ActivityDone},
+		{Kind: TextPiece, Second: true, Text: "Keep clear of the fence. Water collects there after heavy rain."},
+		{Kind: TextPiece, Text: "Start at the gate and follow the wall to the pond."},
+	} {
+		w.take(w.main, tt, e)
+	}
+	check := func(name string, cols int, wide bool) {
+		t.Helper()
+		text := draw(name, cols)
+		x, y, lead := g.find("▌ Engine One Large · the lead")
+		a, b, second := g.find("▌ Engine Two Swift · the second")
+		if !lead || !second || wide && (y != b || a <= x) || !wide && (b <= y || a != x) || !strings.Contains(text, "Start at the gate") || !strings.Contains(text, "Keep clear") {
+			t.Fatal(text)
+		}
+	}
+	check("wide", 120, true)
+	check("narrow", 72, false)
+	check("", 109, false)
+	check("", 110, true)
+	w.take(w.main, tt, Event{Kind: Finished, Second: true, Facts: Facts{TokensOut: 14}})
+	check("", 120, true)
+	x, y, ok := g.find("[ Copy ]")
+	if !ok || x < 60 || !strings.HasPrefix(w.frame.At(x-1, y-1), copyReply) {
+		t.Fatal(g.text())
+	}
+	w.take(w.main, tt, Event{Kind: Finished, Facts: Facts{TokensOut: 11}})
+	w.end(w.main, tt)
+	check("finished", 120, false)
+
+	// The shorter reply and its Stop stay visible, even after the other fills the screen.
+	tt = &turn{cancel: func() {}, since: w.now()}
+	tt.you = w.addYou(w.main, "And then?", nil, "14:03")
+	w.main.turn = tt
+	w.asks(w.main, tt, w.present(), w.second, Both)
+	w.take(w.main, tt, Event{Kind: TextPiece, Second: true, Text: "Check the drainage."})
+	w.take(w.main, tt, Event{Kind: TextPiece, Text: strings.Repeat("Follow the wall.\n", 40)})
+	if text := draw("", 120); strings.Count(text, "[ Stop this one ]") != 2 || !strings.Contains(text, "Check the drainage.") {
+		t.Fatal(text)
+	}
+	w.screen.Scroll(100)
+	if text := draw("", 120); !strings.Contains(text, "Where should we put") || !strings.Contains(text, "Newest") {
+		t.Fatal(text)
+	}
 }

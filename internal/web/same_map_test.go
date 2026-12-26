@@ -106,3 +106,24 @@ func TestTheMenuTakesTheFrontPlace(t *testing.T) {
 	b.says(`list.open`, "false")
 	b.calm()
 }
+
+// Beside a wide page Runs and the theme are one press away under the M. In a narrow window
+// and in the row of icons they stand in their places among the others.
+func TestRunsAndThemeInOnePress(t *testing.T) {
+	t.Parallel()
+	b := newBrowser(t)
+	b.module("nav", "console-nav.js")
+	b.run(`{ const shell = document.createElement("div"), root = document.createElement("div"), menu = document.createElement("div");
+		shell.append(root, menu); document.body.append(shell); globalThis.root = root; globalThis.pressed = [];
+		let sheet = true;
+		const made = nav.mountConsoleNav(root, {open: (...a) => pressed.push(a[0]), sheet: () => sheet, menu, theme: () => pressed.push("theme")});
+		globalThis.lay = (width, form) => { shell.offsetWidth = width; sheet = form; made.layout(); };
+		globalThis.quick = () => root.querySelector(".cn-quick").children.map(n => n.id || n.dataset.section || n.textContent).length; }`)
+	b.says(`(lay(800, true), quick())`, "0")
+	b.says(`(lay(1200, true), quick())`, "2")
+	b.run(`for (const n of root.querySelector(".cn-quick").children) n.click()`)
+	b.says(`pressed.length + " " + pressed.includes("theme") + " " + root.querySelector(".cn-opener").getAttribute("aria-expanded")`, "2 true false")
+	b.says(`(lay(1200, false), quick())`, "0")
+	b.says(`root.querySelectorAll("#console-look").length`, "1")
+	b.calm()
+}

@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
-	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 )
@@ -99,36 +99,146 @@ func TestAnotherAccountGoesOnWithTheWork(t *testing.T) {
 	}
 }
 
-// When the chosen account is not here any more, a conversation and a worker say so in one line
-// and go on with the account of the settings.
-func TestGoneAccountIsTold(t *testing.T) {
-	git, folder := gitHere(t), t.TempDir()
-	r, e := beginBuilder(t, folder, t.TempDir())
-	defer r.close()
-	repository(t, git, folder)
-	const line = "The account that was chosen here is not on this computer any more. Claude Code goes on with the account of Settings."
-	told := false
-	for ev := range r.take(t.Context(), conversation.Message{Text: "Begin", Engine: "claude", Account: "second"}) {
-		told = told || ev.Kind == conversation.Note && ev.Text == line
-	}
-	if !told || next(t, e.opened).Account != "" {
-		t.Error("not told in the conversation")
-	}
-	p, _ := startPage(t, r)
-	p.shows("the line on the page", rawHas("goes on with the account of Settings"))
+// goesAway is twoHomes whose second account is gone from the moment when it is to be used.
+type goesAway struct {
+	twoHomes
+	gone *atomic.Bool
+}
 
-	window := r.needsOfTerminal(nil).Work
-	for range window.Build(t.Context(), terminal.Task{Title: "Make made.txt", Do: "Make made.txt"}, terminal.Choice{}) {
+func (h goesAway) Accounts() []engines.Account {
+	all := h.twoHomes.Accounts()
+	for i := range all {
+		if all[i].Usual {
+			all[i].ID = all[i].Engine
+		}
 	}
-	runs, err := r.work.Runs()
-	if err != nil || len(runs) != 1 {
-		t.Fatalf("%+v %v", runs, err)
+	if h.gone.Load() {
+		all = slices.DeleteFunc(all, func(a engines.Account) bool { return a.ID == "second" })
 	}
-	told = false
-	for ev := range window.GoOnWith(t.Context(), runs[0].ID, "second") {
-		told = told || ev.Text == line
+	return all
+}
+
+func (h goesAway) WithRoom(engine, account string) []engines.Account {
+	return slices.DeleteFunc(h.Accounts(), func(a engines.Account) bool { return a.Engine != engine || a.ID == account })
+}
+
+func (h goesAway) OpenTelling(ctx context.Context, o engines.Order, say func(string)) (engines.Session, *engines.Failure) {
+	if o.Account == "second" {
+		h.gone.Store(true)
+		return "", &engines.Failure{Text: goneLine, AccountGone: true}
 	}
-	if !told {
-		t.Error("not told by the worker")
+	return h.twoHomes.OpenTelling(ctx, o, say)
+}
+
+const goneLine = "The account that was chosen is not on this computer any more. Choose another one."
+
+// beginGone chose the second account in Settings, and it went away since.
+func beginGone(t *testing.T, folder string) (*root, goesAway) {
+	t.Helper()
+	alone(t)
+	e := goesAway{twoHomes{builder{planning{&playedEngine{Head: engines.New(), got: make(chan engines.Message, 99), opened: make(chan engines.Order, 99), answers: make(chan string)},
+		make(chan struct{}, 9), true, make(chan struct{}, 9)}, make(chan struct{}, 9)}}, new(atomic.Bool)}
+	r := beginWith(t, e, folder, t.TempDir())
+	p, f := startPage(t, r)
+	p.do("settings", "set", map[string]any{"id": "accounts", "option": f.partOption(t, "accounts", "Claude Code", "b…@example.org")})
+	e.gone.Store(true)
+	return r, e
+}
+
+// When the chosen account is not here any more, a conversation asks with one click for each
+// other account, sends nothing before, and goes on with the chosen one.
+func TestGoneAccountIsAskedInTheConversation(t *testing.T) {
+	r, e := beginGone(t, t.TempDir())
+	defer r.close()
+	p, f := startPage(t, r)
+	p.say(f, "Begin")
+	f = p.until("the question", asks)
+	if !strings.Contains(f.raw, goneLine) || len(e.got) != 0 || len(e.opened) != 0 {
+		t.Fatalf("not asked before something went out: %d messages, %d sessions, %+v", len(e.got), len(e.opened), f.Decision)
+	}
+	p.decide(f, "Go on with Claude Code (a…@example.org)", "")
+	f = p.until("the reply", complete)
+	if o := next(t, e.opened); o.Account != "claude" || said(f) != "All done." {
+		t.Errorf("opened with %q: %q", o.Account, said(f))
+	}
+
+	// The terminal window gets the same question.
+	window, answered := r.needsOfTerminal(nil), false
+	for ev := range window.Send(t.Context(), terminal.Message{Text: "Another matter", Engine: "claude"}) {
+		if ev.Kind == terminal.Question {
+			if !strings.Contains(ev.Text, goneLine) || !strings.Contains(ev.Choices[0].Label, "a…@example.org") {
+				t.Fatalf("not the question: %+v", ev)
+			}
+			if err := window.AnswerIn(t.Context(), ev.Conversation, ev.QuestionID, ev.Choices[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			answered = true
+		}
+	}
+	if o := next(t, e.opened); !answered || o.Account != "claude" {
+		t.Errorf("asked: %v, opened with %q", answered, o.Account)
+	}
+}
+
+// A worker whose account is gone does nothing with another one. It waits, and in each window
+// one click gives it another account.
+func TestGoneAccountIsAskedForAWorker(t *testing.T) {
+	for _, where := range []string{"page", "terminal"} {
+		t.Run(where, func(t *testing.T) {
+			git, folder := gitHere(t), t.TempDir()
+			r, e := beginGone(t, folder)
+			defer r.close()
+			repository(t, git, folder)
+			p, _ := startPage(t, r)
+			p.do("work", "build", map[string]any{"text": "Make made.txt"})
+			var d struct {
+				Places struct {
+					Work struct {
+						Runs []struct {
+							ID                string
+							AccountGone, Held bool
+							Limit             any
+							Accounts          []struct{ ID, Name string }
+						}
+					}
+				}
+			}
+			soonTrue(t, "the other account on the page", func() bool {
+				_ = json.Unmarshal([]byte(p.get("/api/board")), &d)
+				runs := d.Places.Work.Runs
+				return len(runs) == 1 && runs[0].AccountGone && runs[0].Held && len(runs[0].Accounts) == 1
+			})
+			run := d.Places.Work.Runs[0]
+			if run.Limit != nil || run.Accounts[0].ID != "claude" || run.Accounts[0].Name != "a…@example.org" || len(e.opened) != 0 {
+				t.Fatalf("offered: %+v, %d sessions", run, len(e.opened))
+			}
+			over := make(chan struct{})
+			if where == "page" {
+				close(over)
+				p.do("work", "goon", map[string]any{"id": run.ID, "account": "claude"})
+			} else {
+				window := r.needsOfTerminal(nil).Work
+				all, err := window.Runs()
+				if err != nil || len(all) != 1 || !all[0].AccountGone || all[0].Settled {
+					t.Fatalf("not in the terminal: %+v %v", all, err)
+				}
+				if a := window.Accounts(run.ID); len(a) != 1 || a[0].ID != "claude" {
+					t.Fatalf("the terminal offers %+v", a)
+				}
+				go func() {
+					defer close(over)
+					for range window.GoOnWith(context.Background(), run.ID, "claude") {
+					}
+				}()
+			}
+			if o := next(t, e.opened); o.Engine != "claude" || o.Account != "claude" {
+				t.Fatalf("opened with %q %q", o.Engine, o.Account)
+			}
+			soonTrue(t, "the end", func() bool {
+				all, _ := r.work.Runs()
+				return len(all) == 2 && len(r.work.Jobs()) == 0
+			})
+			<-over
+		})
 	}
 }

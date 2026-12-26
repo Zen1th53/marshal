@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/terminal"
@@ -163,6 +164,39 @@ func toTerminalReadings(c project.Computer) []terminal.Reading {
 		}
 	}
 	return all
+}
+
+// othersOfTerminal are the other Marshals that run on this computer now.
+func othersOfTerminal(all []project.Running) (rows []terminal.Reading) {
+	for _, m := range all {
+		if m.Self {
+			continue
+		}
+		where := m.Folder + ", since " + m.Started.Local().Format("2 January, 15:04")
+		if m.Same {
+			where = "the same project, " + where
+		}
+		rows = append(rows, terminal.Reading{Name: "Marshal in " + m.Name, Value: where})
+	}
+	return rows
+}
+
+var figureNames = map[project.FigureKind]string{project.FigureCheck: "Check", project.FigureSilence: "Longest silence of a worker",
+	project.FigureLimit: "Waiting for a limit", project.FigureMemory: "Most memory at once"}
+
+// toTerminalFigure says what was measured in this project, in the words of the page.
+func toTerminalFigure(f project.Figure) terminal.Reading {
+	tell := func(took time.Duration, memory uint64) string {
+		if f.Kind == project.FigureMemory {
+			return fmt.Sprintf("%.1f GB", float64(memory)/1e9)
+		}
+		return took.Round(time.Second).String()
+	}
+	says := tell(f.Longest, f.LargestMemory) + ", once"
+	if f.Count > 1 {
+		says = fmt.Sprintf("usually %s, at most %s, %d times", tell(f.Usual, f.UsualMemory), tell(f.Longest, f.LargestMemory), f.Count)
+	}
+	return terminal.Reading{Name: strings.TrimSpace(figureNames[f.Kind] + " " + f.About), Value: says, From: "measured in this project"}
 }
 
 func (r *root) journalOfTerminal(_ context.Context, most int) ([]terminal.JournalLine, error) {

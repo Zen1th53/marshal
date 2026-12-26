@@ -34,6 +34,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
     for (const [tokens, way] of [[turn.inputTokens, " in"], [turn.outputTokens, " out"]]) {
       if (valid(tokens)) parts.push((tokens >= 1000 ? +(tokens / 1000).toFixed(1) + "k" : tokens) + way);
     }
+    if (turn.rate > 0) parts.push(turn.rate + " tokens/s");
     const names = globalThis.consoleNames;
     const model = [names ? names.engineName(turn.engine) : turn.engine, names ? names.modelName(turn.model) : turn.model].filter(Boolean).join(" / ");
     if (model) parts.push(model);

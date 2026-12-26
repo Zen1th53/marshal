@@ -134,6 +134,9 @@ type Needs struct {
 	// StopJob and AnswerJob take the Job of an Event.
 	StopJob   func(job string)
 	AnswerJob func(job, question, choice string) error
+	// AnswerJobWith answers the same question and applies a different worker
+	// in one operation. An empty With leaves the proposed worker unchanged.
+	AnswerJobWith func(job, question, choice string, with With) error
 }
 
 // InTheWay is the error of an Accept that would write over files of the user that are in
@@ -438,8 +441,10 @@ type Run struct {
 	Waits     string   `json:"waits"`     // why it has not started yet, or empty
 	Talk      bool     `json:"talk"`      // it waits for the user's words after each answer
 	Limit     *Limit   `json:"limit"`     // it failed because a limit was used up; or nil
+	// AccountGone means the chosen account is no longer available.
+	AccountGone bool `json:"accountGone"`
 	// Accounts are the other accounts of the same engine that can go on with it now: they are
-	// signed in and have something left. Only a run with a Limit needs them.
+	// signed in and have something left. Set for a Limit or AccountGone.
 	Accounts []Account `json:"accounts"`
 	// AtLimit says that it met a limit and waits for the user to say how it goes on. It
 	// can stay unset: then the page works it out from the runs.

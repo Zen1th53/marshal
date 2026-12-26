@@ -174,7 +174,7 @@ func TestWhatEnginesTellBesideTheText(t *testing.T) {
 		t.Fatalf("saved: %+v %+v %+v", a, b, got.Reply[2].Question)
 	}
 	must(t, h.Pin(id, true))
-	if found, err := h.Find("go"); err != nil || len(found) != 2 || !found[0].Pinned || !found[1].Pinned {
+	if found, err := h.Find(context.Background(), "go"); err != nil || len(found) != 2 || !found[0].Pinned || !found[1].Pinned {
 		t.Fatalf("found: %+v %v", found, err)
 	}
 }
@@ -292,7 +292,7 @@ func TestTimeOfAQuestionAndTitles(t *testing.T) {
 			}()
 			return out
 		}
-		h := connected(Needs{Engine: engine, Store: memoryStore(), Titles: func(engine, model string) (string, string) {
+		h := connected(Needs{Engine: engine, Store: memoryStore(), TitlesFor: func(engine, _, model string) (string, string) {
 			return map[string]string{"claude": "Claude Code"}[engine], map[string]string{"haiku": "Haiku 5.5"}[model]
 		}})
 		before := time.Now()
@@ -330,7 +330,7 @@ func TestTimeOfAQuestionAndTitles(t *testing.T) {
 func TestOneModelHasOneName(t *testing.T) {
 	for _, c := range [][3]string{{"Stand-in Middle", "Stand In Middle", "Stand-in Middle"}, {"Large 5.1", "Large 5.2", "Large 5.2"}, {"large-5", "Large 5", "Large 5"}} {
 		h := connected(Needs{Engine: scripted(Event{Kind: Finished, Facts: Facts{Engine: "A", Model: c[1]}}), Store: memoryStore(),
-			Titles: func(string, string) (string, string) { return "A", c[0] }})
+			TitlesFor: func(string, string, string) (string, string) { return "A", c[0] }})
 		all := rest(t, h.Take(context.Background(), Message{Text: "Go", Engine: "a", Model: "large-5"}))
 		if got := all[len(all)-1].Facts.Model; got != c[2] {
 			t.Errorf("%q and %q: %q", c[0], c[1], got)

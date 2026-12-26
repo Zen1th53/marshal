@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/engines/limits/antigravity"
 )
 
 // Limit is one window of an account's allowance.
@@ -41,17 +43,10 @@ func Read(raw json.RawMessage) (all []Limit) {
 	if json.Unmarshal(raw, &in) != nil {
 		return nil
 	}
-	// The plan's own pool has a name of its own at both adapters. The order says nothing;
-	// only where no pool has that name the first one is taken for it.
-	plan := 0
-	for i, pool := range in.Pools {
-		if pool.ID == "codex" || pool.ID == "plan" {
-			plan = i
-		}
-	}
-	for i, pool := range in.Pools {
+	// A model can be the only pool in the reply.
+	for _, pool := range in.Pools {
 		for _, m := range pool.Meters {
-			if m.Used == nil {
+			if m.Used == nil || *m.Used < 0 || *m.Used > 100 {
 				continue
 			}
 			name := m.Label
@@ -61,7 +56,7 @@ func Read(raw json.RawMessage) (all []Limit) {
 			// The windows of the other pools have the same names as those of the plan, so
 			// theirs comes before; the weekly pool of a model says it all by itself.
 			of := ""
-			if i != plan {
+			if pool.ID != "codex" && pool.ID != "plan" && pool.ID != "" {
 				if of = pool.Label; of == "" {
 					of = "Another limit"
 				}
@@ -93,4 +88,17 @@ func span(text string) time.Duration {
 		}
 	}
 	return 0
+}
+
+// FreshFor bounds the age of a saved Antigravity report.
+const FreshFor = antigravity.FreshFor
+
+// SavedAntigravity gives the windows as percentages used, like quota/status.
+func SavedAntigravity(now time.Time) ([]Limit, time.Time) {
+	windows, at := antigravity.Saved(now)
+	var all []Limit
+	for _, w := range windows {
+		all = append(all, Limit{Pool: w.Group, Name: w.Name, Used: w.Used, Window: w.Span, Resets: w.Reset})
+	}
+	return all, at
 }

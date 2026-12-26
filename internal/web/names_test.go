@@ -17,12 +17,12 @@ import (
 var builtNames = map[string]string{
 	"ca-": "stop note", "ca-dot-": "warn info", "ca-dot-fn-": "bad warn ok muted", "ca-key-": "bad area logic", "ca-layer-": "problems",
 	"ca-pill-": "bad warn info ok muted", "ca-problem-": "bad warn", "ca-row-": "bad warn info ok",
-	"cf-": "functions", "cp-pick-": "model level mode", "cs-": "bad warn", "ct-": "ok none wait back look run stop you prompt text", "ct-plan-": "done started",
+	"cf-": "functions", "cp-pick-": "model level mode", "ct-": "ok none wait back look run stop you prompt text", "ct-plan-": "done started",
 	"me-is-": "waits confirmed", "rd-": "head code", "ca-arrow-": "", "cp-": "", "cp-list-": "", "pl-waiting-": "", "tv-": "",
 }
 
 // Names without a style, by which scripts find an element again or which only say what it is.
-var plainNames = strings.Fields(`ch-accounts cn-arriving-says cp-files cp-list-model cs-branch-name cs-dir ct-help ct-in ct-lanes
+var plainNames = strings.Fields(`ch-accounts cn-arriving-says cp-files cp-list-model ct-help ct-in ct-lanes
 	ct-plan ct-thought me-beside me-body rp-more tv-body tv-root`)
 
 // TestNamesOfThePage compares the names in the scripts with the styles and the page,

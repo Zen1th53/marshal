@@ -285,7 +285,7 @@ func TestTheLinesOfAPreparedOpeningAreTold(t *testing.T) {
 		return "s", nil
 	}
 	h := New()
-	h.Connect(Needs{Engine: fake, Store: memoryStore(), Titles: func(string, string) (string, string) { return "Fake Code", "" }})
+	h.Connect(Needs{Engine: fake, Store: memoryStore(), TitlesFor: func(string, string, string) (string, string) { return "Fake Code", "" }})
 	defer h.Close()
 	h.Prepare(Message{Engine: "fake"})
 	<-said

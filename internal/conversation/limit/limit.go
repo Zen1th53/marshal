@@ -54,13 +54,17 @@ func Ask(sentence string, until, now time.Time, others []Engine) (text string, c
 	return text, append(choices, Choice{ID: Now, Label: "Try again now"}, Choice{ID: Stop, Label: "Stop", No: true})
 }
 
-// Instead returns the question where the engine is not on this computer, which no waiting
+// Instead returns the question where the engine or account is gone, which no waiting
 // and no second try repairs. sentence says so.
-func Instead(sentence string, others []Engine) (text string, choices []Choice) {
+func Instead(sentence string, others []Engine, accountGone bool) (text string, choices []Choice) {
 	for _, e := range others {
 		choices = append(choices, Choice{ID: e.choice(), Label: "Go on with " + e.Title})
 	}
-	return strings.TrimSpace(sentence + "\nWhich engine should answer your message instead?"),
+	question := "Which engine should answer your message instead?"
+	if accountGone {
+		question = "Which account or engine should answer your message instead?"
+	}
+	return strings.TrimSpace(sentence + "\n" + question),
 		append(choices, Choice{ID: Stop, Label: "None", No: true})
 }
 
@@ -76,7 +80,7 @@ func Chosen(choice string, others []Engine) (chosen Engine, ok bool) {
 
 // Waiting is the line that is shown while the message waits.
 func Waiting(until, now time.Time) string {
-	return "Waiting for the limit until " + Clock(until, now) + ". Your message then goes out by itself."
+	return "Waiting for the limit until " + Clock(until, now) + ". Marshal will send your message then if it stays open."
 }
 
 // Over is the line that takes the place of Waiting when the reset has come.

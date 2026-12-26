@@ -274,10 +274,10 @@
 #console-shell .ca-inside dt { color:var(--muted); font-size:13px; }
 #console-shell .ca-inside dd { margin:0 0 10px; font:12.5px/1.6 var(--mono); white-space:pre-line; }
 
-/* The map alone: the sections, the status line and the title fold away. What
+/* The map alone: the sections and the title fold away. What
    the page answers or asks stays on the screen. */
 #console-shell:has(#console-map:not([hidden]) .ca-root[data-wide]) { padding-left:0; }
-#console-shell:has(#console-map:not([hidden]) .ca-root[data-wide]) :is(#console-nav,.console-status-row) { display:none; }
+#console-shell:has(#console-map:not([hidden]) .ca-root[data-wide]) #console-nav { display:none; }
 #console-map:has(.ca-root[data-wide]):not([hidden]) { display:flex; flex-direction:column; padding:8px 12px 12px; overflow:hidden; }
 #console-shell .ca-root[data-wide], #console-shell .ca-root[data-wide] :is(.ca-panel,.ca-graph) { flex:1; min-height:0; display:flex; flex-direction:column; }
 #console-shell .ca-root[data-wide] .ca-title { display:none; }

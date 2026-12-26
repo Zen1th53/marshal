@@ -28,7 +28,7 @@ func (r *root) measured(w worker, one func(engines.Event) work.Event) func(engin
 			silence.Heard()
 		}
 		r.measureLimit(e, w.engine, w.account)
-		return one(e)
+		return one(ofSession(w.session, e))
 	}
 }
 

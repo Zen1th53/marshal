@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/terminal/actions"
 	"github.com/Zen1th53/marshal/internal/terminal/files"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
@@ -31,6 +32,8 @@ const (
 	extraEarlier = iota
 	extraAside
 	extraEngine
+	extraName
+	extraPermission
 	extraBack // and those after it: the texts set aside
 )
 
@@ -168,8 +171,12 @@ func (w *window) mention() {
 	if head := strings.TrimSuffix(before, "@"); head != "" && !strings.HasSuffix(head, " ") && !strings.HasSuffix(head, "\n") {
 		return
 	}
+	w.projectFiles(false)
+}
+
+func (w *window) projectFiles(fromButton bool) {
 	folder := w.project.Folder
-	p := &page{kind: filesPage, show: -1, folder: folder, mention: true, waiting: true, keys: true}
+	p := &page{kind: filesPage, nameFile: fromButton, show: -1, folder: folder, mention: true, waiting: true, keys: true}
 	w.page, w.boxed, w.moved = p, false, w.now()
 	w.later(func() func() {
 		items, err := files.All(w.ctx, folder)
@@ -186,7 +193,7 @@ func (w *window) mention() {
 // mentioned closes the list again when what is typed can be no file of it.
 func (w *window) mentioned() {
 	p := w.page
-	if p == nil || !p.mention || p.waiting {
+	if p == nil || !p.mention || p.nameFile || p.waiting {
 		return
 	}
 	find := p.find.String()
@@ -221,6 +228,14 @@ func (w *window) extras() []screen.Row {
 	var rows []screen.Row
 	add := func(i int, label, note string) {
 		rows = append(rows, screen.Row{Button: screen.Button{ID: numbered(extra, i), Label: label}, Note: note})
+	}
+	if w.paired() {
+		if w.project.Folder != "" {
+			add(extraName, "Name a file", "")
+		}
+		if mode := w.permission(); mode.Name != "" {
+			add(extraPermission, mode.Name, "Permissions")
+		}
 	}
 	if len(w.main.said()) > 0 {
 		add(extraEarlier, "An earlier message", "to send it again")
@@ -259,6 +274,10 @@ func (w *window) pressExtra(i int) {
 	case i == extraAside:
 		w.setAside()
 		w.closePage()
+	case i == extraName:
+		w.projectFiles(true)
+	case i == extraPermission:
+		w.act(actions.Permissions)
 	case i == extraEngine:
 		w.openEngineFunctions()
 	case i-extraBack < len(w.aside):

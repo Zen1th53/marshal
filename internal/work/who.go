@@ -32,17 +32,23 @@ func (h *Head) SaveIdentity(ctx context.Context, name, email string) error {
 // nameless is why something that needs a commit is not begun, or nil when Git knows whose
 // commits they are. Marshal makes up no name. what was not done is a word such as "started".
 func (h *Head) nameless(ctx context.Context, what string) error {
-	if !git.Nameless(ctx, h.needs.Folder) {
+	return missingIdentity(ctx, h.needs.Folder, "Nothing was "+what)
+}
+
+// missingIdentity checks the folder where Git needs to make the commit.
+func missingIdentity(ctx context.Context, folder, what string) error {
+	if !git.Nameless(ctx, folder) {
 		return nil
 	}
 	missing, settings := "your name and your email address", "user.name and user.email"
-	switch who := h.Identity(ctx); {
-	case who.Name != "" && who.Email == "":
+	name, email := identity.Read(ctx, git.Run, folder)
+	switch {
+	case name != "" && email == "":
 		missing, settings = "your email address", "user.email"
-	case who.Name == "" && who.Email != "":
+	case name == "" && email != "":
 		missing, settings = "your name", "user.name"
 	}
-	return fmt.Errorf("Nothing was %s, because Git does not know %s, which every commit needs: set %s in the settings of Git, then try again.", what, missing, settings)
+	return fmt.Errorf("%s, because Git does not know %s, which every commit needs: set %s in the settings of Git, then try again.", what, missing, settings)
 }
 
 // namelessWork is nameless for an order that starts an engine. What else is wrong with the
@@ -63,6 +69,14 @@ func (h *Head) namelessMerge(ctx context.Context, k kept) error {
 	}
 	if into, gone := deliver.Into(ctx, git.Run, k.Top, k.Into); gone == nil && deliver.Has(ctx, git.Run, k.Top, "refs/heads/"+k.Branch, "refs/heads/"+into) {
 		return nil
+	}
+	return err
+}
+
+// settleError explains a lost identity without showing Git's diagnostic or the worker's path.
+func settleError(ctx context.Context, folder string, err error) error {
+	if why := missingIdentity(ctx, folder, "The worker's changes remain in its folder without a commit"); why != nil {
+		return why
 	}
 	return err
 }

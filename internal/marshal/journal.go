@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
@@ -147,16 +148,60 @@ func runIn(all []work.Run, id string) work.Run {
 	return work.Run{}
 }
 
+// deliveries are the merges and the like that run. They are no jobs of the work branch, so
+// the end of Marshal waits for them here.
+type deliveries struct {
+	mu     sync.Mutex
+	closed bool
+	run    sync.WaitGroup
+}
+
+func (d *deliveries) begin() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return errors.New("Marshal is being closed, so nothing was done.")
+	}
+	d.run.Add(1)
+	return nil
+}
+
+// close lets none begin any more and waits for the others.
+func (d *deliveries) close() {
+	d.mu.Lock()
+	d.closed = true
+	d.mu.Unlock()
+	d.run.Wait()
+}
+
+// delivers carries out a click on the work of a run. Until it is done, Marshal is at work.
+func delivers[A any](r *root, do func() (A, error)) (out A, err error) {
+	if err := r.merges.begin(); err != nil {
+		return out, err
+	}
+	defer r.merges.run.Done()
+	r.underWay.Add(1)
+	defer r.underWay.Add(-1)
+	return do()
+}
+
 func (r *root) accept(ctx context.Context, run string) (work.Delivery, error) {
-	d, err := r.work.Accept(ctx, run)
-	r.noteMerge(run, d, err)
-	return d, err
+	return delivers(r, func() (work.Delivery, error) {
+		d, err := r.work.Accept(ctx, run)
+		r.noteMerge(run, d, err)
+		return d, err
+	})
 }
 
 // acceptPast merges a run after the user's own changes were taken out of its way.
 func (r *root) acceptPast(ctx context.Context, run string, aside bool) (work.Delivery, string, error) {
-	d, said, err := r.pastOwn(ctx, run, aside)
-	r.noteMerge(run, d, err)
+	said := ""
+	d, err := delivers(r, func() (work.Delivery, error) {
+		d, words, err := r.pastOwn(ctx, run, aside)
+		said = words
+		r.noteMerge(run, d, err)
+		return d, err
+	})
 	return d, said, err
 }
 
@@ -164,17 +209,19 @@ func (r *root) acceptPast(ctx context.Context, run string, aside bool) (work.Del
 // tells how that ended. So this only says what the page does not hear there. After an error
 // the page does not accept it. The work branch touches no other files than those it has named.
 func (r *root) settle(ctx context.Context, run string, aside bool) (string, error) {
-	d, said, err := r.pastOwn(ctx, run, aside)
-	if err == nil || d.Into != "" || len(r.runNamed(run).InTheWay) > 0 {
-		return said, nil
-	}
-	if refusal := errors.Unwrap(err); refusal != nil { // what became of the changes stands before it
-		said = strings.TrimSpace(strings.TrimSuffix(err.Error(), refusal.Error()))
-		r.noteOwn(said)
-		return said, nil
-	}
-	r.noteMerge(run, d, err)
-	return "", err
+	return delivers(r, func() (string, error) {
+		d, said, err := r.pastOwn(ctx, run, aside)
+		if err == nil || d.Into != "" || len(r.runNamed(run).InTheWay) > 0 {
+			return said, nil
+		}
+		if refusal := errors.Unwrap(err); refusal != nil { // what became of the changes stands before it
+			said = strings.TrimSpace(strings.TrimSuffix(err.Error(), refusal.Error()))
+			r.noteOwn(said)
+			return said, nil
+		}
+		r.noteMerge(run, d, err)
+		return "", err
+	})
 }
 
 func (r *root) pastOwn(ctx context.Context, run string, aside bool) (work.Delivery, string, error) {
@@ -202,13 +249,15 @@ func (r *root) noteMerge(run string, d work.Delivery, err error) {
 }
 
 func (r *root) decline(ctx context.Context, run string) (work.Delivery, error) {
-	d, err := r.work.Decline(ctx, run)
-	if d.Branch != "" { // as above
-		r.noteHere("decline", "The work of a build was declined.", "The work"+named(r.titleOf(run))+" was declined.")
-	} else if err != nil {
-		r.noteHere("decline", "Declining failed.", "Declining"+named(r.titleOf(run))+" failed: "+err.Error())
-	}
-	return d, err
+	return delivers(r, func() (work.Delivery, error) {
+		d, err := r.work.Decline(ctx, run)
+		if d.Branch != "" { // as above
+			r.noteHere("decline", "The work of a build was declined.", "The work"+named(r.titleOf(run))+" was declined.")
+		} else if err != nil {
+			r.noteHere("decline", "Declining failed.", "Declining"+named(r.titleOf(run))+" failed: "+err.Error())
+		}
+		return d, err
+	})
 }
 
 func (r *root) drawMap(ctx context.Context, wish string, who architecture.Worker) <-chan architecture.Event {

@@ -173,8 +173,8 @@ func TestLimit(t *testing.T) {
 		if utf8.RuneCountInString(f.Text) > limit || utf8.RuneCountInString(block) > limit {
 			t.Fatalf("limit %d is passed", limit)
 		}
-		if len(f.Memories)+f.Left != 20 || limit >= 100 && len(f.Memories) == 0 {
-			t.Fatalf("limit %d: %d given, %d left", limit, len(f.Memories), f.Left)
+		if limit >= 100 && len(f.Memories) == 0 || limit == 100000 && len(f.Memories) != 20 {
+			t.Fatalf("limit %d: %d memories returned", limit, len(f.Memories))
 		}
 		if limit == 100000 && strings.Index(block, "[fact]") < strings.LastIndex(block, "[warning]") {
 			t.Fatal("a fact stands before a warning")

@@ -80,7 +80,11 @@ func TestTheButtonsOfAHeldWorker(t *testing.T) {
 	    runs: [run("Page", "running", {paused: true}), run("Shop", "running"), run("Menu", "stopped", {reopens: true, reviewing: true, branch: "work/m"})],
 	    jobs: [job("Page", {waits: "You have paused it."}), job("Shop")]}; show({work})`)
 	b.says(`slot.textContent`, "1 job runs · 1 worker is paused", "Paused", "You have paused it.", "Marshal does it itself", "Let a worker build it", "Reviewing…", "Codex · 45 minutes for a worker", "4 of 5 were accepted.")
-	b.run(`press(slot, "Let it go on")`)
+	b.run(`view.offline = true; show({work})`)
+	if got := b.says(`slot.textContent`, "Showing the last known state.", "Status unknown"); strings.Contains(got, "job runs") {
+		t.Error("the disconnected page still reports a running job")
+	}
+	b.run(`view.offline = false; show({work}); press(slot, "Let it go on")`)
 	b.last(`"pause",{"id":"Page","on":false}`)
 	b.run(`press(slot, "Pause")`)
 	b.last(`"pause",{"id":"Shop","on":true}`)

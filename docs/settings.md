@@ -35,8 +35,8 @@ You can view the history of changes and restore the defaults for one setting or 
 |---|---|---|
 | Appearance | Dark, light or as the system. | As the system |
 | Navigation in the Web window | A menu behind the M, or a rail of icons. | Menu from the M |
-| Arrangement of the status line | A ready choice of its items: Usual, Little, Repository or Everything. | Usual |
-| Status line | Its single items: which are shown, and in which order. | The usual items |
+| Arrangement of the status line | For the bottom bar of the terminal window. A ready choice of its items: Usual, Little, Repository or Everything. | Usual |
+| Status line | The single items of that bar: which are shown, and in which order. | The usual items |
 | Movement in the terminal window | Whether signs move there. | Yes |
 
 ## Marshal

@@ -52,11 +52,27 @@ func (r *root) needsOfInstall() install.Needs {
 	return needs
 }
 
+// firstUse are the checks of the first use. To an engine that is switched off nobody has to
+// sign in.
+func (r *root) firstUse(ctx context.Context) []install.Check {
+	all := r.install.FirstUse(ctx, r.opened.Folder)
+	for _, c := range all {
+		for i := range c.Ways {
+			for _, e := range r.engines.Engines() {
+				if e.Title == c.Ways[i].Name && e.Found && r.off(e.Name) {
+					c.Ways[i].Sentence, c.Ways[i].Button = "It is switched off in Settings. Switch it on there to use it.", nil
+				}
+			}
+		}
+	}
+	return all
+}
+
 // checks are the checks of the first use, with one line for each engine in the
 // place of the one check for engines.
 func (r *root) checks(ctx context.Context) []install.Check {
 	var all []install.Check
-	for _, c := range r.install.FirstUse(ctx, r.opened.Folder) {
+	for _, c := range r.firstUse(ctx) {
 		if len(c.Ways) > 0 {
 			all = append(all, c.Ways...)
 		} else {

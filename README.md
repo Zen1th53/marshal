@@ -49,7 +49,7 @@ This installs **1.0.8**, not what this page describes. 1.0.8 needs tmux 3.3a or 
 
 - **1.0.8 is the latest release.** The [changelog](docs/CHANGELOG.md) also covers unreleased 1.1.0 on `main`.
 - In 1.1.0 you choose actions by clicking. There are no slash commands, tmux, OpenCode or governed edition. Marshal’s **Auto** workflow and **Security** section are locked (**Soon**). Engines can still offer **Auto** as a permission mode. See [Coming from 1.0.8](docs/from-1-0-8.md).
-- Engines and workers run as your user under the engine’s permissions. Marshal adds no sandbox. Closing Marshal stops running replies and workers. **Quit** in the terminal [asks once before stopping them](docs/windows.md#starting-again-and-quitting), unless the window is too small.
+- Engines and workers run as your user under the engine’s permissions. Marshal adds no sandbox. Closing Marshal stops running replies and workers. Both windows [ask once before stopping them](docs/windows.md#starting-again-and-quitting).
 - **Not proved yet:** 1.1.0 has run with real engines on Linux, not yet on macOS. Nobody has tried it on Windows through WSL2.
 
 ## Documentation

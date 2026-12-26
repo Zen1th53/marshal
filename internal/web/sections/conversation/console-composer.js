@@ -32,8 +32,9 @@ function createConsoleComposer() {
   // What only sometimes has something to offer: folded text and drafts.
   const tools = make("div", "cc-tools");
   let state = {}, busy = false, composing = false, generation = 0;
-  const functions = button("Functions", () => state.functions?.());
+  const functions = button("+", () => state.functions?.());
   functions.className = "cc-functions";
+  functions.setAttribute("aria-label", functions.title = "Files and functions");
   // Stop acts when the mouse goes down: while a reply is written the page moves,
   // and a press whose click gets lost would leave the reply running without a word.
   // The click after it does nothing, for the button can send by then.
@@ -66,7 +67,10 @@ function createConsoleComposer() {
   unfold.setAttribute("aria-label", "Unfold: show the whole text");
   unfold.hidden = true;
   tools.append(unfold, later);
-  row.append(input, functions, submit, context, tools);
+  const sendBox = make("div", "cc-send"), base = make("div", "cc-base");
+  sendBox.append(submit);
+  base.append(tools, context, functions);
+  row.append(input, sendBox, base);
   element.append(row, feedback, reason);
 
   // Folded pastes.
@@ -210,11 +214,11 @@ function createConsoleComposer() {
     input.style.height = Math.min(142, Math.max(46, input.scrollHeight)) + "px";
   }
   function controls() {
-    const stop = stopping();
+    const stop = stopping(), ready = input.value.trim() || state.attached?.();
     functions.hidden = !state.functions;
     submit.hidden = !stop && !state.send;
-    submit.disabled = stop ? halting : busy || !input.value.trim();
-    later.hidden = !stop || !state.send || !state.later || !input.value.trim();
+    submit.disabled = stop ? halting : busy || !ready;
+    later.hidden = !stop || !state.send || !state.later || !ready;
     later.disabled = busy;
     if (later.textContent !== (state.later || "")) later.textContent = state.later || "";
     drafts?.update(!!state.send);
@@ -266,7 +270,7 @@ function createConsoleComposer() {
   }
   function send() {
     const message = text();
-    if (composing || !message.trim()) return;
+    if (composing || !message.trim() && !state.attached?.()) return;
     if (!busy) state.submitted?.(message);
     return invoke(state.send, message);
   }
@@ -305,9 +309,10 @@ function createConsoleComposer() {
       context.setAttribute("data-used", pct + "%");
       context.setAttribute("data-tone", pct >= 85 ? "full" : pct >= 60 ? "warn" : "");
       context.style.cssText = "--used:" + pct + "%";
-      context.title = pct + "% of this conversation's room is used";
+      const total = state.tokens > 0 ? " · " + state.tokens + " tokens in the last reply" : "";
+      context.title = pct + "% of this conversation's room is used" + total;
       context.setAttribute("aria-valuenow", String(pct));
-      context.setAttribute("aria-valuetext", pct + "% used" + (gauge ? " of " + size + " tokens" : ""));
+      context.setAttribute("aria-valuetext", pct + "% used" + (gauge ? " of " + size + " tokens" : "") + total);
     }
     prompt();
     controls();
@@ -328,6 +333,6 @@ function createConsoleComposer() {
   // act carries out an action beside sending, under the same guard: one at a
   // time. With a text, a confirmed action clears the box. halt stops the reply,
   // whatever else is on its way.
-  return {element, tools, update, focus: () => input.focus(), fit, clear, act: invoke, halt, text, fill, add, aside, say: words => { feedback.textContent = words; },
+  return {element, tools, controls, update, focus: () => input.focus(), fit, clear, act: invoke, halt, text, fill, add, aside, say: words => { feedback.textContent = words; },
     dispose() { gone = true; drafts?.dispose(); }};
 }

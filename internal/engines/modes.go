@@ -72,5 +72,5 @@ func advice(engine string, m Modes) Advice {
 		known.List = append(known.List, session.Choice{ID: one.ID, Name: one.Name})
 	}
 	can, line := session.Advice(engine, known)
-	return Advice{Can: can, Sure: can, Line: line}
+	return Advice{Can: can, Line: line}
 }

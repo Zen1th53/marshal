@@ -109,12 +109,49 @@ func (r *root) allLimits(ctx context.Context) []engines.Account {
 	})
 }
 
+// limitsNow are the limits that count for the next message of each engine. Where an engine
+// counts by groups of models, they are those of the model that its last conversation has. The
+// page has also those that are for other models only.
+func (r *root) limitsNow(ctx context.Context) []engines.Limit {
+	return slices.DeleteFunc(slices.Clone(r.engines.Limits(ctx)), func(l engines.Limit) bool { return !countsNow(l, r.modelNow(l.Engine)) })
+}
+
+// countsNow says whether a limit counts for that model.
+func countsNow(l engines.Limit, model string) bool {
+	if l.Engine != antigravity {
+		return l.Pool == ""
+	}
+	mine, _ := engines.Account{Engine: l.Engine, Limits: []engines.Limit{l}}.LimitsFor(model)
+	return len(mine) > 0
+}
+
+// modelNow is the model that an engine works with: that of its last conversation, or else what
+// a new one starts with.
+func (r *root) modelNow(engine string) string {
+	r.talks.mu.Lock()
+	s, open := r.talks.ofEngine[engine]
+	r.talks.mu.Unlock()
+	if open {
+		if model, _ := r.engines.Chosen(s); model != "" {
+			return model
+		}
+	}
+	if start := r.start(); start.Engine == engine && start.Model != "" {
+		return start.Model
+	}
+	return r.engines.Known(engine, r.accounts()[engine]).Usual
+}
+
 func (r *root) toWebAccount(a engines.Account) web.Account {
 	out := web.Account{Engine: toWebEngineID(a.Engine), Name: a.Name, Plan: a.Plan, Why: a.NoLimits,
-		InUse: r.accountOf(a.Engine).ID == a.ID,
-		Spans: convert(a.Limits, func(l engines.Limit) web.LimitSpan {
-			return web.LimitSpan{Name: l.Name, Used: l.Used, Length: l.Window, Resets: l.Resets, Model: l.Pool}
-		})}
+		InUse: r.accountOf(a.Engine).ID == a.ID}
+	model := r.modelNow(a.Engine)
+	out.Spans = convert(a.Limits, func(l engines.Limit) web.LimitSpan {
+		if countsNow(l, model) && l.Pool != "" { // it stands beside the box too, by its own name, which says the group
+			return web.LimitSpan{Name: l.Name, Used: l.Used, Resets: l.Resets}
+		}
+		return web.LimitSpan{Name: l.Name, Used: l.Used, Length: l.Window, Resets: l.Resets, Model: l.Pool}
+	})
 	if a.Email != "" {
 		out.Name = a.Email
 	}
@@ -186,7 +223,7 @@ func (r *root) toInstallEngine(e engines.Engine) install.Engine {
 	a := r.accountOf(e.Name)
 	return install.Engine{
 		ID: e.Name, Name: e.Title, Found: e.Found, Adapter: e.Adapter,
-		Usable: e.Found && a.SignIn != engines.SignedOut, SignedIn: a.SignIn == engines.SignedIn,
+		Usable: e.Found && a.SignIn != engines.SignedOut && !r.off(e.Name), SignedIn: a.SignIn == engines.SignedIn,
 		Account: a.Email, Plan: a.Plan,
 	}
 }

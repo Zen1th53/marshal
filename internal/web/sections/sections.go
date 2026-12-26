@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/web/sections/activity"
@@ -125,6 +126,11 @@ const (
 // Needs is what the Web window needs from outside, by section. A section whose
 // needs are not set says that it has nothing yet.
 type Needs struct {
+	// Close asks Marshal to end its window lifetime. It must return without
+	// waiting for the Web server to stop. Busy includes work in other windows.
+	Close func()
+	Busy  func() bool
+
 	Conversation conversation.Needs
 	Settings     settings.Needs
 	Work         tasks.Needs
@@ -180,6 +186,8 @@ type Pages struct {
 	computer *computer.Page
 	copies   *copies.Page
 	places   map[string]page
+	quit     func()
+	busy     func() bool
 
 	ctx context.Context
 	end context.CancelFunc
@@ -187,9 +195,12 @@ type Pages struct {
 
 // New makes the pages.
 func New(needs Needs) *Pages {
-	p := &Pages{chat: conversation.New(needs.Conversation), settings: settings.New(needs.Settings), memory: memory.New(needs.Memory),
+	p := &Pages{busy: needs.Busy, chat: conversation.New(needs.Conversation), settings: settings.New(needs.Settings), memory: memory.New(needs.Memory),
 		install: report.New(needs.Install), logs: logs.New(needs.Logs),
 		limits: limits.New(needs.Limits), team: team.New(needs.Team), computer: computer.New(needs.Computer)}
+	if needs.Close != nil {
+		p.quit = sync.OnceFunc(needs.Close)
+	}
 	p.work = tasks.New(needs.Work, func() tasks.With {
 		engine, model, effort := p.chat.Leads()
 		return tasks.With{Engine: engine, Model: model, Effort: effort}
@@ -317,10 +328,21 @@ func (p *Pages) TakeCopy(from io.Reader) any { return p.copies.Take(from) }
 // Do carries out one press in a section.
 func (p *Pages) Do(body []byte) any {
 	var q struct{ Section, Action string }
-	if json.Unmarshal(body, &q) != nil || p.places[q.Section] == nil {
-		return fields{"status": "refused", "text": "The request could not be read."}
+	if json.Unmarshal(body, &q) == nil {
+		if q.Section == "window" && p.quit != nil && (q.Action == "close" || q.Action == "stopAndClose") {
+			jobs, _ := p.work.Running()
+			if q.Action == "close" && (jobs > 0 || p.chat.Replies() || p.plan.Running() || p.busy != nil && p.busy()) {
+				return fields{"status": "done", "confirm": true}
+			}
+			p.quit()
+			return fields{"status": "done"}
+		}
+		if place := p.places[q.Section]; place != nil {
+			return place.Do(q.Action, body)
+		}
 	}
-	return p.places[q.Section].Do(q.Action, body)
+
+	return fields{"status": "refused", "text": "The request could not be read."}
 }
 
 type fields = map[string]any
@@ -347,7 +369,7 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	}
 	steps, asks := p.chat.Record()
 	rest := fields{
-		"v": 1, "now": now.UTC().Format(time.RFC3339Nano),
+		"canClose": p.quit != nil, "v": 1, "now": now.UTC().Format(time.RFC3339Nano),
 		"places": places, "look": p.settings.Look(), "statusLine": p.settings.StatusLine(),
 		"settings": fields{"engines": engines},
 		"lanes":    fields{"items": p.work.Lanes(now)},

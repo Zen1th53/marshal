@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,5 +72,44 @@ func TestClosingWhileAnotherWindowTells(t *testing.T) {
 				<-ended
 			}
 		})
+	}
+}
+
+func TestCloseMarshal(t *testing.T) {
+	t.Parallel()
+	var closed atomic.Int32
+	needs := newOutside().needs()
+	needs.Close = func() { closed.Add(1) }
+	events := told(&needs)
+	_, p := openWith(t, needs)
+	p.tell(fields{"action": "send", "text": "Begin"})
+	events <- web.Event{Kind: web.TextPiece, Text: "Here"}
+	p.shows("answering", true)
+	b := newBrowser(t)
+	b.whole(p)
+	b.run(`document.querySelector("#console-close").click()`)
+	b.says(`document.body.textContent`, "Closing Marshal stops the work that is running.")
+	b.run(`press(document.body, "Stay")`)
+	if closed.Load() != 0 {
+		t.Fatal("Stay closed Marshal")
+	}
+	b.run(`document.querySelector("#console-close").click()`)
+	b.run(`press(document.body, "Stop the work and close")`)
+	if closed.Load() != 1 {
+		t.Fatal("the window did not ask Marshal to close")
+	}
+	b.calm()
+
+	var busy atomic.Bool
+	needs.Busy = busy.Load
+	_, other := openWith(t, needs)
+	busy.Store(true)
+	if other.do("window", "close", nil)["confirm"] != true || closed.Load() != 1 {
+		t.Fatal("work in another window was not protected")
+	}
+	busy.Store(false)
+	other.says(other.do("window", "close", nil), "done")
+	if closed.Load() != 2 {
+		t.Fatal("idle Marshal did not close")
 	}
 }

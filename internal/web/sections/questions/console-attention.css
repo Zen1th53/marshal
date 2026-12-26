@@ -200,11 +200,11 @@
    card stays in sight above the message box, also while its reason grows.
    The conversation starts from the room it needs at least and takes what is left.
    What is answered in the box of waiting things stands so too. */
-#console-shell:not([data-start]) .console-scroll:has(#console-attention .ca-card, #console-waits .cw-here) { --ca-read: min(6rem, 24dvh); flex-direction: column-reverse; }
-#console-shell:not([data-start]) .console-scroll:has(#console-attention .ca-card, #console-waits .cw-here) .console-column { flex: 1 0 auto; }
+#console-shell:not([data-start]) .console-scroll:has(.console-column > #console-attention .ca-card, #console-waits .cw-here) { --ca-read: min(6rem, 24dvh); flex-direction: column-reverse; }
+#console-shell:not([data-start]) .console-scroll:has(.console-column > #console-attention .ca-card, #console-waits .cw-here) .console-column { flex: 1 0 auto; }
 /* It has the message box's own edges and stands close on it. The box brings 18px of its own. */
 #console-shell #console-attention:has(.ca-card) { margin-bottom: -8px; }
-#console-shell:not([data-start]) .console-scroll:has(#console-attention .ca-card, #console-waits .cw-here) .ct-viewport:has(.ct-list > li) {
+#console-shell:not([data-start]) .console-scroll:has(.console-column > #console-attention .ca-card, #console-waits .cw-here) .ct-viewport:has(.ct-list > li) {
   flex: 1 0 var(--ca-read);
   min-height: 0;
   max-height: max-content;
@@ -212,10 +212,11 @@
 /* A short conversation leaves room below it. The card stands on the message box
    there too, so that its answers keep their place when it grows. */
 #console-shell .console-scroll:has(#console-attention .ca-card) #console-attention { margin-top: auto; }
-/* A phone gives the card its room from the conversation, so that the heading
-   stays whole. */
+/* Leave room for the last message above a wrapped status and the other
+   questions. The change scrolls inside the card until Show all is pressed. */
 @media (max-width: 640px) {
-  #console-shell:not([data-start]) .console-scroll:has(#console-attention .ca-card, #console-waits .cw-here) { --ca-read: min(5.5rem, 24dvh); }
+  #console-shell:not([data-start]) .console-scroll:has(.console-column > #console-attention .ca-card, #console-waits .cw-here) { --ca-read: min(11rem, 34dvh); }
+  .console-column:has(.ct-list > li) .ca-facts:has(.ck-change,.ck-plan) { max-height: clamp(100px, 100cqh - 520px, 22dvh); }
 }
 
 /* A new card rises into place. A gone one is a picture over the slot, so the
@@ -281,3 +282,32 @@
 @media (max-width:719px) { .console-column:has(.ct-list > li) .cw-box { --cw-room:14dvh; } }
 .cw-box ul:has(.cw-here) { --cw-room:clamp(150px,34dvh,320px); }
 .cw-box ul { max-height:var(--cw-room); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.cw-box .cw-order.cw-long { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+.cw-box .cw-words > button { justify-self:start; }
+#console-shell .cw-options .pl-choices { flex-wrap:wrap; align-items:center; gap:2px 4px; margin:0; overflow:visible; }
+#console-shell .cw-options .pl-choices:empty { display:none; }
+.cw-options .pl-choices:not(:empty)::before { content:attr(aria-label); font:12.5px var(--mono); color:var(--muted); min-width:12ch; }
+.cw-options .cv-filter[aria-pressed=true] span { color:var(--accent); }
+/* The answers look as those of Tasks do. The way to the other place is only a link. */
+#console-shell .cw-box .cw-acts button { min-height:36px; padding:0 13px; border:1px solid var(--control-edge); font:500 13px/1.3 var(--mono); }
+#console-shell .cw-box .cw-acts .first { background:var(--text); border-color:var(--text); color:var(--bg); }
+#console-shell .cw-box .cw-acts button:not(.quiet):hover { border-color:var(--accent); }
+#console-shell .cw-box :is(.cw-acts .quiet,.cw-words > button) { padding-inline:4px; border-color:transparent; background:none; color:var(--muted); font:12.5px/1.3 var(--sans); text-decoration:underline; text-underline-offset:3px; }
+#console-shell .cw-box :is(.cw-acts .quiet,.cw-words > button):hover { color:var(--text); }
+#console-shell .cw-box .cw-acts .quiet { margin-inline-start:auto; }
+#console-shell .cw-box .cw-words > button { min-height:28px; margin-inline-start:-5px; }
+@media (pointer:coarse), (max-width:719px) { #console-shell .cw-box .cw-acts button { min-height:44px; } }
+/* Several actions can wrap on a phone. Let the list scroll before they
+   squeeze the description out of view. */
+#console-shell .cw-box .cw-options { display:grid; gap:4px; padding:0; }
+.cw-box li.cw-work.cw-here, .cw-box li.cw-work.cw-here:not(:only-child) { max-height:none; }
+.cw-box li.cw-work > .cw-words { max-height:max(8rem,calc(var(--cw-room) - 5rem)); min-height:5rem; }
+.cw-box .cw-options .cv-filter span { font:inherit; }
+.cw-box .cw-options + span { margin-top:6px; }
+/* A worker that is to start shows who does it without scrolling, where there is room. */
+.cw-box ul:has(.cw-start) { --cw-room:clamp(220px,56dvh,460px); }
+@media (max-width:719px) { .cw-box ul:has(.cw-start) { --cw-room:clamp(220px,50dvh,430px); } #console-shell .cw-box .cw-options button { min-height:40px; }
+  /* Beside so tall a card the conversation keeps its last lines, and the heading its place. */
+  #console-shell:not([data-start]) .console-scroll:has(.console-column > #console-waits .cw-start) { --ca-read:min(4rem,10dvh); } }
+/* The rows below say the same for the eye. */
+.cw-box .cw-who { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }

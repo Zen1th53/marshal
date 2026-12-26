@@ -155,6 +155,7 @@ func TestReportPage(t *testing.T) {
 	b.run(`globalThis.install = {version: "1.2", checked: true, checking: false, checks: [{name: "Git", ready: true, sentence: ""}, {name: "Codex", ready: false, sentence: "It is not signed in."}],
 	  update: {newer: true, version: "1.3", page: "https://example.org/new", sentence: ""}, looking: false, installing: false, line: null, outcome: null,
 	  question: {id: "c1", sentence: "Marshal ended by itself.", fields: [{name: "Version", value: "1.2"}], choices: [{id: "send", label: "Send it"}, {id: "never", label: "Never"}]}, can: {look: true, install: true, report: true, answer: true}}; show({install})`)
+	b.last(`"install","check"`)
 	b.says(`slot.textContent`, "Marshal 1.2", "It is not signed in.")
 	b.run(`press(slot, "Update to 1.3")`)
 	b.last(`"install","install"`)

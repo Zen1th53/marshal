@@ -272,7 +272,7 @@ function createConsoleThread() {
       }
       if (text !== shown) came = performance.now();
       shown = text;
-      if (kind === "text") write(named, data?.advises ? "second" : "marshal");
+      if (kind === "text") write(named, data?.voice ? "" : "marshal");
       extras?.(data, body);
       const item = turnsUI?.outcome(state);
       label(status, item?.glyph ? item.glyph + " " + item.word : state);
@@ -556,23 +556,30 @@ function createConsoleThread() {
     track();
     // Anchor to a surviving row before changing heights or evicting history.
     const follow = following;
-    let anchor, top;
+    let anchor, top, fraction = 0;
     if (!follow) {
       const edge = viewport.getBoundingClientRect().top;
+      // Prefer the voice under the pointer or keyboard focus when both are visible.
+      const reading = pairs.size && list.querySelector(".ct-split .ct-column:focus-within, .ct-split .ct-column:hover");
       for (const view of views) {
-        if (view.row.parentNode !== list) continue;
+        if (!list.contains(view.row)) continue;
         const rect = view.row.getBoundingClientRect();
         if (rect.bottom > edge) {
+          if (anchor && (!reading.contains(view.row) || rect.top > edge + 8)) continue;
           anchor = view.row;
           top = rect.top - edge;
-          break;
+          // When two columns fold, the same passage may be fewer lines down.
+          fraction = top < 0 && rect.height && anchor.closest(".ct-split") ? -top / rect.height : 0;
+          if (!reading || !anchor.closest(".ct-split") || reading.contains(anchor)) break;
         }
       }
     }
     draw();
     if (follow) return pin();
     if (anchor) {
-      viewport.scrollTop += anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - top;
+      const rect = anchor.getBoundingClientRect();
+      if (fraction && !anchor.closest(".ct-split")) top = -fraction * rect.height;
+      viewport.scrollTop += rect.top - viewport.getBoundingClientRect().top - top;
     }
     stand();
     syncJump();
@@ -621,6 +628,7 @@ function createConsoleThread() {
   }
 
   function dispose() {
+    dockQuestion();
     disposed = true;
     writeAll();
     pendingFind = null;
@@ -731,8 +739,7 @@ function createConsoleThread() {
     return {state: "", text: "Took " + (c.took < 1000 ? "less than a second" : duration(c.took))};
   }
 
-  // One caret and one ring move at a time: those of the last text and the last
-  // tool still at work. None moves on what may be out of date.
+  // Each voice has its own last text and last tool still at work.
   let leading = [];
   function lead(next) {
     for (const row of leading) row.classList.toggle("ct-lead", false);
@@ -776,9 +783,19 @@ function createConsoleThread() {
     return "";
   }
 
+  // Keep the same lists, rows and writers when the last voice finishes.
+  const pairs = new Map();
+  const attention = document.getElementById("console-attention");
+  const home = attention?.parentNode;
+  function dockQuestion(host = home) {
+    if (attention && host && attention.parentNode !== host) host.append(attention);
+  }
+
   function update(snapshot) {
     const next = new Map();
     toolClocks = [];
+    let lane;
+    const put = (key, item) => next.set(key, {...item, lane});
     function add(turn, id, kind, text, state, past, data) {
       // A reply whose whole text was withheld has nothing to show. Its
       // block completing says nothing about the turn.
@@ -787,12 +804,12 @@ function createConsoleThread() {
       const view = rows.get(key) || (kind === "note" ? turnsUI.note() :
         kind === "tool_use" ? tool() : message(kind));
       const smooth = !past && replying(turn) && !turn.atOnce;
-      next.set(key, {view, kind, text, past, data, smooth, state: state === "interrupted" && turn.cut || outcome(state, kind)});
+      put(key, {view, kind, text, past, data, smooth, state: state === "interrupted" && turn.cut || outcome(state, kind)});
     }
     function reply(turn, past, role) {
       if (role && two) {
         const key = JSON.stringify([turn.id, null, "voice"]);
-        next.set(key, {view: rows.get(key) || two.name(), kind: "voice", text: two.nameOf(turn), state: "", past, data: {role, runs: replying(turn)}});
+        put(key, {view: rows.get(key) || two.name(), kind: "voice", text: two.nameOf(turn), state: "", past, data: {role, runs: replying(turn), name: two.modelOf(turn)}});
       }
       for (const block of turn.blocks || []) {
         if (block.inLine) continue; // it stands beside the clock
@@ -802,48 +819,48 @@ function createConsoleThread() {
           if (block.quiet) add(turn, block.id + "/quiet", "note", block.quiet, "complete", past, {kind: "note"});
         } else if (block.kind === "thought") {
           const key = JSON.stringify([turn.id, block.id, "thought"]);
-          next.set(key, {view: rows.get(key) || thought(), kind: "thought", text: block.text, state: block.state === "running" && replying(turn) ? "Running" : "", past});
+          put(key, {view: rows.get(key) || thought(), kind: "thought", text: block.text, state: block.state === "running" && replying(turn) ? "Running" : "", past});
         } else if (block.kind === "added") {
           // The user's own words, as those that began the turn.
           add(turn, block.id, "prompt", block.text, "complete", past, {startedAt: block.at, added: true});
         } else if (block.kind === "text" || block.kind === "tool_use") {
-          add(turn, block.id, block.kind, block.text, block.state, past, role === "second" ? {...block, advises: two?.nameOf(turn) || "Second"} : block);
+          add(turn, block.id, block.kind, block.text, block.state, past, role ? {...block, voice: two?.nameOf(turn)} : block);
         }
       }
       if (turn.steps?.length) {
         const key = JSON.stringify([turn.id, null, "plan"]), done = turn.steps.filter(s => s.state === "done").length;
-        next.set(key, {view: rows.get(key) || plan(), kind: "plan", text: done + " of " + turn.steps.length + " done", state: "", past, data: {steps: turn.steps, live: replying(turn)}});
+        put(key, {view: rows.get(key) || plan(), kind: "plan", text: done + " of " + turn.steps.length + " done", state: "", past, data: {steps: turn.steps, live: replying(turn)}});
       }
       // Why a reply ended early, and what helps, in the server's own words.
       const advice = turn.advice || turn.state === "failed" && "The engine stopped before it was done.";
       if (advice) {
         const key = JSON.stringify([turn.id, null, "cut"]);
-        next.set(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});
+        put(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});
       }
       if (turn.signIn) {
         const key = JSON.stringify([turn.id, null, "signin"]);
-        next.set(key, {view: rows.get(key) || signing(), kind: "time", text: turn.signIn.state || "", state: "", data: turn.signIn});
+        put(key, {view: rows.get(key) || signing(), kind: "time", text: turn.signIn.state || "", state: "", data: turn.signIn});
       }
       if (turn.button) {
         const key = JSON.stringify([turn.id, null, "help"]);
-        next.set(key, {view: rows.get(key) || help(), kind: "time", text: turn.button.title, state: "", data: turn.button.address});
+        put(key, {view: rows.get(key) || help(), kind: "time", text: turn.button.title, state: "", data: turn.button.address});
       }
       if (turn.state === "failed" && !turn.limited && createConsoleThread.report) {
         const key = JSON.stringify([turn.id, null, "report"]);
-        next.set(key, {view: rows.get(key) || telling(), kind: "time", text: "Report this", state: "", data: turn.failure || advice});
+        put(key, {view: rows.get(key) || telling(), kind: "time", text: "Report this", state: "", data: turn.failure || advice});
       }
       const local = timing(turn);
       const time = turnsUI ? turnsUI.footer(turn, local) : local;
       if (time) {
         const key = JSON.stringify([turn.id, null, "time"]);
         const view = rows.get(key) || clock();
-        next.set(key, {view, kind: "time", text: time.text || "", state: time.state});
-        if (time.state) running.push({key, view, at: time.at, suffix: time.suffix, does: turn.waits || turn.does || "Working"});
+        put(key, {view, kind: "time", text: time.text || "", state: time.state});
+        if (time.state) running.push({key, view, at: time.at, suffix: role ? "" : time.suffix, does: turn.waits || turn.does || "Working"});
       }
       const presses = two?.below(turn) || [];
       if (presses.length) {
         const key = JSON.stringify([turn.id, null, "presses"]);
-        next.set(key, {view: rows.get(key) || two.presses(), kind: "time", text: "", state: "", data: presses});
+        put(key, {view: rows.get(key) || two.presses(), kind: "time", text: "", state: "", data: presses});
       }
     }
     running = [];
@@ -852,9 +869,21 @@ function createConsoleThread() {
       const past = at < (snapshot.earlier || 0);
       // A turn with neither words nor a moment was not begun by the user here.
       if (turn.prompt || turn.about || turn.startedAt) add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
-      // The replies of two models stand one under the other, each under its name.
-      if (!turn.absent) reply(turn, past, turn.second && "lead");
-      if (turn.second) reply(turn.second, past, "second");
+      if (!turn.second || !two) {
+        if (!turn.absent) reply(turn, past);
+        if (turn.second) reply(turn.second, past);
+        continue;
+      }
+      const pair = pairs.get(turn.id) || two.columns();
+      pairs.set(turn.id, pair);
+      pair.split = !turn.absent && (replying(turn) || replying(turn.second));
+      if (!turn.absent) {
+        lane = pair.lead;
+        reply(turn, past, "lead");
+      }
+      lane = pair.second;
+      reply(turn.second, past, "second");
+      lane = null;
     }
 
     steady([...next.values()].map(({view}) => view), () => draw(snapshot, next));
@@ -870,11 +899,17 @@ function createConsoleThread() {
       rows.delete(key);
       stop?.();
     }
-    let cursor = list.firstChild;
+    const cursors = new Map(), used = new Set(), active = new Map();
+    function place(host, row) {
+      const cursor = cursors.has(host) ? cursors.get(host) : host.firstChild;
+      if (cursor !== row) host.insertBefore(row, cursor);
+      cursors.set(host, row.nextSibling);
+    }
+    let questionHost;
     const announcements = [];
     const announced = new Map();
-    let busy = false, caret, ring;
-    for (const [key, {view, kind, text, state, past, data, smooth}] of next) {
+    let busy = false;
+    for (const [key, {view, kind, text, state, past, data, smooth, lane}] of next) {
       if (state === "Streaming" || state === "Running") busy = true;
       const existed = rows.has(key);
       const prevText = existed ? view.text() : "";
@@ -884,12 +919,23 @@ function createConsoleThread() {
         view.row.classList.toggle("ct-working", !!state);
       }
       if (whole && !existed && !past && moves(view.row)) arrive(view.row, kind === "prompt");
-      if (state === "Streaming") caret = view.row;
-      if (state === "Running" && kind === "tool_use") ring = view.row;
-      if (cursor !== view.row) list.insertBefore(view.row, cursor);
-      cursor = view.row.nextSibling;
+      const host = lane?.list || list;
+      if (lane && !used.has(lane.pair)) {
+        const pair = lane.pair;
+        used.add(pair);
+        pair.row.classList.toggle("ct-split", pair.split);
+        pair.lead.box.hidden = lane !== pair.lead;
+        if (pair.split) questionHost = pair.lead.box;
+        place(list, pair.row);
+      }
+      if (kind === "voice" && lane) lane.button = view.button;
+      if (kind === "time" && state && lane?.button && lane.button.parentNode !== view.row) view.row.append(lane.button);
+      if (!active.has(host)) active.set(host, {});
+      if (state === "Streaming") active.get(host).caret = view.row;
+      if (state === "Running" && kind === "tool_use") active.get(host).ring = view.row;
+      place(host, view.row);
       rows.set(key, view);
-      const msg = announcement(kind, text, state, data?.advises);
+      const msg = announcement(kind, text, state, data?.voice);
       if (msg && past && !existed) remember(key, state);
       else if (msg) {
         if (prevSpoken !== state || (existed && kind !== "prompt" && prevText !== text)) {
@@ -902,7 +948,13 @@ function createConsoleThread() {
       }
     }
     tick();
-    lead([caret, ring].filter(Boolean));
+    dockQuestion(questionHost);
+    for (const [id, pair] of pairs) {
+      if (used.has(pair)) continue;
+      pair.row.remove();
+      pairs.delete(id);
+    }
+    lead([...active.values()].flatMap(one => Object.values(one)));
     whole = true;
     if (busy !== wasBusy) {
       wasBusy = busy;

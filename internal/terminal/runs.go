@@ -88,7 +88,7 @@ func (w *window) openRun(id string, back func()) {
 			}
 			return nil, err
 		}
-		if r := &all[i]; r.Limit != nil && n.Accounts != nil && n.GoOnWith != nil {
+		if r := &all[i]; (r.Limit != nil || r.AccountGone) && n.Accounts != nil && n.GoOnWith != nil {
 			r.accounts = n.Accounts(id)
 		}
 		return func() { run, with.from = &all[i], all[i] }, err

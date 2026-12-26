@@ -13,7 +13,7 @@ func (r *root) installOfTerminal() terminal.Install {
 	return terminal.Install{
 		Version: version,
 		FirstUse: func(ctx context.Context) []terminal.Check {
-			return convert(r.install.FirstUse(ctx, r.opened.Folder), toTerminalCheck)
+			return convert(r.firstUse(ctx), toTerminalCheck)
 		},
 		SaveGitName:   r.work.SaveIdentity,
 		OpenFolder:    func(_ context.Context, folder string) error { return r.openFolder(folder) },
@@ -23,7 +23,7 @@ func (r *root) installOfTerminal() terminal.Install {
 			return relay(r.install.InstallUpdate(ctx, version), func(p install.Progress) terminal.UpdateLine { return terminal.UpdateLine(p) })
 		},
 		PrepareReport: func(words string) (terminal.Report, error) {
-			b, err := r.install.PrepareBugReport(words)
+			b, err := r.install.PrepareReportWithContact(words, "")
 			return terminal.Report{ID: b.ID, Fields: convert(b.Fields, toTerminalField), Button: b.Button}, err
 		},
 		SendReport: func(ctx context.Context, id string) terminal.Outcome {

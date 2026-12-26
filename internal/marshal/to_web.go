@@ -15,6 +15,8 @@ import (
 
 func (r *root) needsOfWeb() web.Needs {
 	return web.Needs{
+		Close:        r.leave,
+		Busy:         r.atWork,
 		Conversation: r.conversationOfWeb(),
 		Settings:     r.settingsOfWeb(),
 		Work:         r.workOfWeb(),
@@ -124,7 +126,9 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		Pin: r.pin,
 		Waiting: func() ([]web.Waiting, error) {
 			all, err := r.questions()
-			return convert(all, func(q waitingQuestion) web.Waiting { return web.Waiting(q) }), err
+			return convert(all, func(q waitingQuestion) web.Waiting {
+				return web.Waiting{Conversation: q.Conversation, Title: q.Title, Question: q.Question}
+			}), err
 		},
 		Follow: func(ctx context.Context, id string) (<-chan web.Event, bool) {
 			events, runs := r.conversation.Follow(ctx, id)
@@ -258,9 +262,10 @@ func toWebCommands(all []engines.Function) []web.Command {
 }
 
 // The Web page knows Antigravity as "agy".
+const antigravity = "antigravity"
 
 func toWebEngineID(id string) string {
-	if id == "antigravity" {
+	if id == antigravity {
 		return "agy"
 	}
 	return id
@@ -268,7 +273,7 @@ func toWebEngineID(id string) string {
 
 func fromWebEngineID(id string) string {
 	if id == "agy" {
-		return "antigravity"
+		return antigravity
 	}
 	return id
 }
@@ -352,7 +357,7 @@ func toWebEvent(e conversation.Event) web.Event {
 		Kind: toWebKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On, Mode: e.PermissionMode,
 		Activity: toWebActivity(e.Activity), Question: toWebQuestion(e.Question),
 		Facts: toWebFacts(e.Facts), Stopped: e.Stopped, EndedByMarshal: e.EndedByMarshal, Turn: e.Turn, Steps: convert(e.Steps, toWebStep), Quiet: web.Quiet(e.Quiet),
-		SignIn: toWebSignIn(e.SignIn), Missing: e.Missing || e.Useless, Limited: e.Limited, Second: e.Voice == conversation.SeatSecond,
+		SignIn: toWebSignIn(e.SignIn), Missing: e.Missing || e.Useless || e.AccountGone, Limited: e.Limited, Second: e.Voice == conversation.SeatSecond,
 	}
 	switch {
 	case e.Kind == conversation.AddedToTurn && e.Added != nil:
@@ -410,7 +415,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: toWebReply(t.Notes, t.Reply),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff, EndedByMarshal: t.EndedByMarshal,
-		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless, Limited: t.Limited, Steps: convert(t.Steps, toWebStep),
+		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Steps: convert(t.Steps, toWebStep),
 	}
 	if t.Second != nil {
 		out.Who = toWebWho[t.Who]
@@ -418,7 +423,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 	if by, s := t.Second, t.SecondReply; by != nil && s != nil {
 		out.Second = &web.Turn{Engine: toWebEngineID(by.Engine), Model: by.Model, Effort: by.Effort,
 			Reply: toWebReply(s.Notes, s.Reply), State: toWebTurnState[s.State], Failure: s.Failure, Button: toWebButton(s.Button), SignIn: toWebSignIn(s.SignIn),
-			Missing: s.Missing || s.Useless, Limited: s.Limited, Steps: convert(s.Steps, toWebStep), Facts: toWebFacts(s.Facts), CutOff: s.CutOff, EndedByMarshal: s.EndedByMarshal}
+			Missing: s.Missing || s.Useless || s.AccountGone, Limited: s.Limited, Steps: convert(s.Steps, toWebStep), Facts: toWebFacts(s.Facts), CutOff: s.CutOff, EndedByMarshal: s.EndedByMarshal}
 	}
 	return out
 }

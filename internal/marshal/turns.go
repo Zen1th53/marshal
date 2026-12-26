@@ -26,7 +26,7 @@ type turnNews struct {
 }
 
 // waitingQuestion is a question that waits for a click.
-type waitingQuestion struct{ Conversation, Title, Question string }
+type waitingQuestion struct{ ID, Conversation, Title, Question string }
 
 // followTurns listens until the conversation branch is closed.
 func (r *root) followTurns() {
@@ -80,11 +80,11 @@ func (r *root) hear(e conversation.News) {
 	switch e.Kind {
 	case conversation.NewsAsked, conversation.NewsAnswered, conversation.NewsEnded:
 		n.waiting = slices.DeleteFunc(n.waiting, func(q waitingQuestion) bool {
-			return q.Conversation == e.Conversation && (e.Kind == conversation.NewsEnded || q.Question == e.Question.Text)
+			return q.Conversation == e.Conversation && (e.Kind == conversation.NewsEnded || q.ID == e.Question.ID)
 		})
 	}
 	if e.Kind == conversation.NewsAsked {
-		n.waiting = append(n.waiting, waitingQuestion{Conversation: e.Conversation, Question: e.Question.Text})
+		n.waiting = append(n.waiting, waitingQuestion{ID: e.Question.ID, Conversation: e.Conversation, Question: e.Question.Text})
 	}
 	n.mu.Unlock()
 	if !ours || e.Kind != conversation.NewsStarted && e.Kind != conversation.NewsEnded {

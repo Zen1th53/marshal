@@ -310,14 +310,16 @@ func TestTwoModelsAnswer(t *testing.T) {
 		t.Fatalf("the lead has the tools %v", got)
 	}
 
-	// Only the lead, for one message.
+	// Only the lead, until the user chooses again.
 	p.press(f, map[string]any{"action": "who", "value": "lead"})
 	f = p.until("who answers", func(f frame) bool { return drawn(f).Conversation.Facts.Who == "lead" })
 	p.say(f, "Only you")
 	f, turn = p.both("the lead alone", 2)
-	if turn.text() != "claude says yes." || turn.Second != nil || d.count("codex") != 1 || drawn(f).Conversation.Facts.Who != "both" {
+	if turn.text() != "claude says yes." || turn.Second != nil || d.count("codex") != 1 || drawn(f).Conversation.Facts.Who != "lead" {
 		t.Fatalf("not only the lead: %+v", turn)
 	}
+	p.press(f, map[string]any{"action": "who", "value": "both"})
+	f = p.until("both again", func(f frame) bool { return drawn(f).Conversation.Facts.Who == "both" })
 
 	// Both want to change something. Only the lead's question reaches the user.
 	p.say(f, "may I")
