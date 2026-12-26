@@ -30,6 +30,7 @@ type Head struct {
 	prepared string                  // the conversation to come for which a session was opened; see Prepare
 	looked   string                  // an earlier conversation with a session that got no message yet; see PrepareFor
 	left     map[string][]leftBehind // what was chosen before, by conversation; see heard
+	deleting map[string]bool
 	closed   bool
 
 	choosing sync.Mutex // held while a turn takes over who answers, and while that is changed

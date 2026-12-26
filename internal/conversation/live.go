@@ -33,29 +33,15 @@ func (live *running) stoppedByUser(who Seat) bool {
 	return live.held || live.halted[who]
 }
 
-func (live *running) noteAsked(q Question) {
-	live.mu.Lock()
-	defer live.mu.Unlock()
-	live.asked[q.ID] = q
+type request struct {
+	Question
+	target EngineChoice
 }
 
-// reach says how an answer reaches the engine.
-func (live *running) reach(pass func(question, choice string) error) {
+func (live *running) noteAsked(q Question, target EngineChoice) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
-	live.pass = pass
-}
-
-// passOn gives an answer to who asked: Marshal itself or the engine.
-func (live *running) passOn(question, choice string) error {
-	live.mu.Lock()
-	own, pass := live.asking[question], live.pass
-	live.mu.Unlock()
-	if own != nil {
-		own <- choice // there is room for the one answer
-		return nil
-	}
-	return pass(question, choice)
+	live.asked[q.ID] = request{q, target}
 }
 
 // replies says that the engine has got the message, so that something can be added.

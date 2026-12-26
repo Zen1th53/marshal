@@ -25,6 +25,8 @@ type question struct {
 	choices []string
 	answer  string
 	taken   bool
+	retired bool
+	pass    func(string) error
 }
 
 // New returns a desk without questions.
@@ -32,10 +34,10 @@ func New() *Desk { return &Desk{questions: map[string]*question{}} }
 
 // Open notes a question and the ids of its choices, and calls tell, which must
 // not call the desk. No answer is taken before tell has returned.
-func (d *Desk) Open(id string, choices []string, tell func()) {
+func (d *Desk) Open(id string, choices []string, pass func(string) error, tell func()) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.questions[id] = &question{choices: choices}
+	d.questions[id] = &question{choices: choices, pass: pass}
 	tell()
 }
 
@@ -43,20 +45,21 @@ func (d *Desk) Open(id string, choices []string, tell func()) {
 // fails is the question open again. tell gets the answer before it is passed
 // down, and "" when the question is open again; it is never called after Close
 // and must not call the desk.
-func (d *Desk) Answer(id, choice string, tell func(answer string), pass func() error) error {
+func (d *Desk) Answer(id, choice string, tell func(answer string)) error {
 	q, err := d.take(id, choice, tell)
 	if err != nil {
 		return err
 	}
-	if pass() == nil {
+	if q.pass(choice) == nil {
 		return nil
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	q.taken, q.answer = false, ""
-	if !d.closed {
-		tell("")
+	if d.closed || q.retired {
+		return ErrNotOpen
 	}
+	tell("")
 	return ErrNotReached
 }
 
@@ -64,7 +67,7 @@ func (d *Desk) take(id, choice string, tell func(string)) (*question, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	q := d.questions[id]
-	if q == nil || d.closed {
+	if q == nil || d.closed || q.retired {
 		return nil, ErrNotOpen
 	}
 	if q.taken {
@@ -95,4 +98,16 @@ func (d *Desk) Close() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.closed = true
+}
+
+// Retire stops accepting answers once the session ends. Already given answers stay.
+func (d *Desk) Retire(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	q := d.questions[id]
+	if q == nil || q.retired {
+		return false
+	}
+	q.retired = true
+	return !q.taken
 }

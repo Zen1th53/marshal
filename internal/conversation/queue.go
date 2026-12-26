@@ -20,7 +20,7 @@ import (
 
 var (
 	errEmpty   = errors.New("A message needs text or a file.")
-	errNotAdds = errors.New("This message cannot join the current reply. It will go first when the reply ends.")
+	errNotAdds = errors.New("This message cannot join the current reply. It is first in the queue.")
 	errPending = errors.New("The message could not be saved for delivery, so it is held.")
 	// ErrUnconfirmed is returned by Engine.Add when delivery is uncertain.
 	ErrUnconfirmed = errors.New("It is not known whether the engine got this message. It is held, and goes out only when you send it.")
@@ -51,6 +51,8 @@ type written struct {
 	About          string `json:"about,omitempty"`
 	AboutName      string `json:"aboutName,omitempty"`
 	Account        string `json:"account,omitempty"`
+	WithAnswer     bool   `json:"withAnswer,omitempty"`
+	RetryOf        string `json:"retryOf,omitempty"`
 	Again          bool   `json:"again,omitempty"`
 	Second         *Voice `json:"second,omitempty"`
 	Who            Seat   `json:"who,omitempty"`
@@ -61,33 +63,51 @@ func (h *Head) newLine(store Store) *waiting.Line {
 		Save: func(kind, key string, at time.Time, data []byte) error {
 			return store.Save(Record{Kind: kind, Key: key, Time: at, Data: data})
 		},
-		List: func(kind string) (map[string][]byte, error) {
-			all, err := store.List(kind)
-			byKey := map[string][]byte{}
-			for _, r := range all {
-				byKey[r.Key] = r.Data
-			}
-			return byKey, err
+		Load: func(kind, key string) ([]byte, bool, error) {
+			r, found, err := store.Load(kind, key)
+			return r.Data, found, err
 		},
 		Delete: store.Delete,
 	}, h.sent, h.board.Waits)
 }
 
 // A waiting message can become a turn of its own or part of another turn.
-func (h *Head) sent(conversation string, item waiting.Item) bool {
-	if h.book.HasTurn(conversation, item.ID) {
-		return true
+func (h *Head) sent(conversation string, item waiting.Item) (bool, error) {
+	var w written
+	if json.Unmarshal(item.Body, &w) != nil || strings.TrimSpace(w.Text) == "" && len(w.Files) == 0 || w.Who != "" && w.Who != SeatLead && w.Who != SeatSecond {
+		return false, errEmpty
 	}
-	if item.Turn == "" {
-		return false
+	id := item.ID
+	if item.Turn != "" {
+		id = item.Turn
+	}
+	body, err := h.book.Body(conversation, id)
+	if err != nil {
+		return false, err
+	}
+	if body == nil {
+		if w.RetryOf == "" {
+			return false, nil
+		}
+		// The retry is committed only when the interrupted turn names it.
+		original, err := h.book.Body(conversation, w.RetryOf)
+		if err != nil {
+			return false, err
+		}
+		var cut Turn
+		if json.Unmarshal(original, &cut) != nil || cut.ID != w.RetryOf {
+			return false, errors.New("The interrupted message could not be read.")
+		}
+		return cut.Retry != item.ID, nil
 	}
 	var turn Turn
-	if json.Unmarshal(h.book.Body(conversation, item.Turn), &turn) != nil {
-		return false
+	if json.Unmarshal(body, &turn) != nil || turn.ID != id {
+		return false, errors.New("The saved message could not be read.")
 	}
-	return slices.ContainsFunc(turn.Reply, func(p Part) bool {
-		return p.Added != nil && p.Added.ID == item.ID
-	})
+	if item.Turn == "" {
+		return true, nil
+	}
+	return slices.ContainsFunc(turn.Reply, func(p Part) bool { return p.Added != nil && p.Added.ID == item.ID }), nil
 }
 
 // Queue takes a message that waits until the running turn and the messages
@@ -100,15 +120,33 @@ func (h *Head) Queue(m Message) (id string, err error) {
 		return "", errEmpty
 	}
 	h.mu.Lock()
-	runs, closed := h.running[m.Conversation] != nil, h.closed
+	live, closed := h.running[m.Conversation], h.closed
 	h.mu.Unlock()
 	if closed {
 		return "", errors.New(closingSentence)
 	}
-	if !runs { // a new conversation is saved a moment after its turn began
-		if err := h.book.Has(m.Conversation); err != nil {
-			return "", err
-		}
+	// A new queue needs a durable heading so it can be found after restart.
+	if live != nil {
+		<-live.ready
+	}
+	h.choosing.Lock()
+	id, err = h.queueReady(m, ready)
+	h.choosing.Unlock()
+	if err == nil {
+		h.next(m.Conversation)
+	}
+	return id, err
+}
+
+func (h *Head) queueReady(m Message, ready compose.Message) (string, error) {
+	h.mu.Lock()
+	deleting := h.deleting[m.Conversation]
+	h.mu.Unlock()
+	if deleting {
+		return "", errors.New("This conversation is being deleted.")
+	}
+	if err := h.book.Has(m.Conversation); err != nil {
+		return "", err
 	}
 	m.Text, m.Files = ready.Text, convert(ready.Files, fromComposeFile)
 	m = h.heard(m)
@@ -123,23 +161,23 @@ func (h *Head) Queue(m Message) (id string, err error) {
 			}
 		}
 	}
-	if id, err = h.wait(m, false, false); err != nil {
-		return "", err
-	}
-	h.next(m.Conversation)
-	return id, nil
+	return h.wait(m, false, false)
 }
 
 func (h *Head) wait(m Message, first, again bool) (id string, err error) {
-	body, err := json.Marshal(written{
+	return h.enqueue(m, first, written{Again: again})
+}
+
+func (h *Head) enqueue(m Message, first bool, flags written) (string, error) {
+	body, err := json.Marshal(written{RetryOf: flags.RetryOf, WithAnswer: flags.WithAnswer,
 		Text: m.Text, Files: m.Files, Engine: m.Engine, Model: m.Model, Effort: m.Effort,
-		PermissionMode: m.PermissionMode, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: again,
+		PermissionMode: m.PermissionMode, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: flags.Again,
 		Second: m.Second, Who: m.Who,
 	})
 	if err != nil {
 		return "", err
 	}
-	id = newID()
+	id := newID()
 	return id, h.line.Add(m.Conversation, waiting.Item{ID: id, Body: body}, first)
 }
 
@@ -195,6 +233,9 @@ func (h *Head) GoOn(conversation string) error {
 // Otherwise it becomes the first that goes out, and the error says so: the
 // engine is never interrupted for it.
 func (h *Head) SendNow(conversation, id string) error {
+	if id == "" {
+		return waiting.ErrGone
+	}
 	h.sending.Lock()
 	defer h.sending.Unlock()
 	h.mu.Lock()
@@ -269,7 +310,7 @@ func (h *Head) next(conversation string) {
 	h.sending.Lock()
 	defer h.sending.Unlock()
 	h.mu.Lock()
-	busy := h.closed || h.running[conversation] != nil
+	busy := h.closed || h.deleting[conversation] || h.running[conversation] != nil
 	h.mu.Unlock()
 	if !busy {
 		_, _ = h.send(conversation, "") // it still waits when this fails
@@ -309,7 +350,7 @@ func (w written) message(conversation string) Message {
 // Only a message for this lead alone can join its reply. Resolve omitted
 // settings just as an independent turn would, including changes in another window.
 func (h *Head) matches(live *running, w written) bool {
-	if w.Who == SeatSecond || live.paired && w.Who != SeatLead {
+	if w.Again || w.Who == SeatSecond || live.paired && w.Who != SeatLead {
 		return false
 	}
 	m, noMode, err := h.settle(w.message(live.conversation), false)
@@ -387,12 +428,10 @@ func (h *Head) AnswerWith(conversation, question, choice, words string) error {
 	if n := slices.IndexFunc(q.Choices, func(c Choice) bool { return c.ID == choice }); n >= 0 {
 		label = q.Choices[n].Label
 	}
-	who := Seat("")
-	if live.inPair() { // only the lead asks
-		who = SeatLead
-	}
-	id, err := h.wait(Message{Conversation: conversation, Text: words, Who: who,
-		About: "[The user chose \"" + label + "\" for the question below and wrote the message with that answer.]\n" + shortened(q.Text)}, true, false)
+	target := q.target
+	id, err := h.enqueue(Message{Conversation: conversation, Text: words, Who: SeatLead,
+		Engine: target.Engine, Model: target.Model, Account: target.Account, Effort: target.Effort, PermissionMode: target.PermissionMode,
+		About: "[The user chose \"" + label + "\" for the question below and wrote the message with that answer.]\n" + shortened(q.Text)}, true, written{WithAnswer: true})
 	if err != nil {
 		return errUnsaved
 	}

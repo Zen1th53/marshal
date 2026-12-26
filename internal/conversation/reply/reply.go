@@ -14,9 +14,10 @@ const grace = 5 * time.Second
 
 // Engine is the open engine session, as far as one turn needs it.
 type Engine struct {
-	Send   func(context.Context) <-chan Event
-	Cancel func() error
-	Added  <-chan Addition // what the user adds meanwhile; it may be nil
+	Send       func(context.Context) <-chan Event
+	Cancel     func() error
+	QuestionID func(string) string // gives each request its public ID
+	Added      <-chan Addition     // what the user adds meanwhile; it may be nil
 
 	// SoFar gets what has arrived, not more often than Every and only when something came.
 	// The caller may keep nothing of it but copies. It may be nil.
@@ -54,17 +55,19 @@ type Result struct {
 
 type run struct {
 	Result
-	emit     func(Event)
-	thinking bool
-	open     bool // the last part is a thought that goes on
-	more     bool // something came since SoFar was called last
+	emit          func(Event)
+	questionID    func(string) string
+	text, thought strings.Builder
+	thinking      bool
+	open          bool // the last part is a thought that goes on
+	more          bool // something came since SoFar was called last
 }
 
 // Run carries one turn: it sends, hands every event but the last to emit, and
 // returns when the engine is done. Cancelling stop asks the engine to stop;
 // what has arrived is kept. That the engine thinks is told only when the engine says so.
 func Run(stop context.Context, engine Engine, emit func(Event)) Result {
-	r := &run{emit: emit}
+	r := &run{emit: emit, questionID: engine.QuestionID}
 	if stop.Err() != nil {
 		r.Stopped = true
 	} else {
@@ -190,6 +193,9 @@ func (r *run) take(ev Event) bool {
 			return false
 		}
 		r.stopThinking()
+		if r.questionID != nil {
+			ev.Question.ID = r.questionID(ev.Question.ID)
+		}
 		q := ev.Question
 		r.Parts = append(r.Parts, Part{Question: &q})
 	case Finished:
@@ -224,9 +230,11 @@ func (r *run) addThought(piece string) {
 	}
 	if !r.open {
 		r.open = true
+		r.thought.Reset()
 		r.Parts = append(r.Parts, Part{})
 	}
-	r.Parts[len(r.Parts)-1].Thought += piece
+	r.thought.WriteString(piece)
+	r.Parts[len(r.Parts)-1].Thought = r.thought.String()
 }
 
 // keptThoughts leaves of the thoughts what is saved.
@@ -239,11 +247,12 @@ func keptThoughts(parts []Part) []Part {
 }
 
 func (r *run) addText(piece string) {
-	if n := len(r.Parts); n > 0 && r.Parts[n-1].Text != "" {
-		r.Parts[n-1].Text += piece
-		return
+	if n := len(r.Parts); n == 0 || r.Parts[n-1].Text == "" {
+		r.text.Reset()
+		r.Parts = append(r.Parts, Part{})
 	}
-	r.Parts = append(r.Parts, Part{Text: piece})
+	r.text.WriteString(piece)
+	r.Parts[len(r.Parts)-1].Text = r.text.String()
 }
 
 // addActivity adds an activity, or brings the same one up to date. Without an id

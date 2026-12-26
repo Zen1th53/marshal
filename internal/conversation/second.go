@@ -249,6 +249,8 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 				ev.Activity.Declined = ev.Activity.State == ActivityFailed && (ev.Activity.Declined || declined)
 			case TextPiece:
 				steps.Said()
+			case Withdrawn:
+				continue // its questions never go to a window
 			case Asked:
 				if ev.Question.Plan != "" && planned {
 					enough = true
