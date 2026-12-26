@@ -726,7 +726,7 @@ func next[A any](t *testing.T, from <-chan A) A {
 // commits, which is not one of this computer.
 func repository(t *testing.T, git, folder string) {
 	t.Helper()
-	t.Setenv("PATH", filepath.Dir(git))
+	onlyGit(t, git)
 	for _, who := range []string{"AUTHOR", "COMMITTER"} {
 		t.Setenv("GIT_"+who+"_NAME", "Test")
 		t.Setenv("GIT_"+who+"_EMAIL", "test@example.org")
@@ -742,6 +742,17 @@ func repository(t *testing.T, git, folder string) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
+}
+
+// onlyGit lets Git be found and nothing else: in its own folder there can be a real engine, and
+// npm, with which Marshal would install what that engine needs.
+func onlyGit(t *testing.T, git string) {
+	t.Helper()
+	programs := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(programs, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", programs)
 }
 
 func gitHere(t *testing.T) string {

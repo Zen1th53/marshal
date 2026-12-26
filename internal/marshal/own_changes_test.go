@@ -179,22 +179,44 @@ func TestOwnChangesMeetAConflict(t *testing.T) {
 	}
 }
 
-// A file that was staged and then changed again is not touched, and the page says why once.
+// A file that was staged and then changed again is not touched, and the reason is said once:
+// when the press comes before anybody has looked again, and after it. The page has no button
+// for it any more then, and says what to do.
 func TestOwnChangesInTwoVersionsStay(t *testing.T) {
-	w := beginInTheWay(t, "mine\n2\n3\n4\n5\n6\n7\n")
-	defer w.r.close()
-	w.refusedFirst()
-	w.o.run("add", "list.txt")
-	const later = "mine, later\n2\n3\n4\n5\n6\n7\n"
-	w.o.write(filepath.Join(w.o.folder, "list.txt"), later)
-	if status, text := w.press("settle", false); status != "refused" || strings.Count(text, "Nothing was merged") != 1 || !strings.Contains(text, "list.txt") {
-		t.Fatalf("it says %q %q", status, text)
-	}
-	if n := w.noted("failed: Nothing was merged"); n != 2 { // Accept and this press
-		t.Errorf("noted %d failures", n)
-	}
-	if got := w.file("list.txt"); got != later {
-		t.Errorf("the folder has %q", got)
+	for name, looked := range map[string]bool{"before a look": false, "after a look": true} {
+		t.Run(name, func(t *testing.T) {
+			w := beginInTheWay(t, "mine\n2\n3\n4\n5\n6\n7\n")
+			defer w.r.close()
+			w.refusedFirst()
+			w.o.run("add", "list.txt")
+			const later = "mine, later\n2\n3\n4\n5\n6\n7\n"
+			w.o.write(filepath.Join(w.o.folder, "list.txt"), later)
+			if looked {
+				if runs, err := w.window.Work.Runs(); err != nil || len(runs[0].InTheWay) != 0 {
+					t.Fatalf("it is offered: %+v %v", runs, err)
+				}
+			}
+			// As the page does it for its button. The page itself can look at any moment.
+			needs := w.r.needsOfWeb().Work
+			_, err := needs.Settle(t.Context(), w.run, []string{"list.txt"}, false)
+			if err == nil {
+				_, err = needs.Accept(t.Context(), w.run)
+			}
+			if err == nil || strings.Count(err.Error(), "Nothing was merged") != 1 || !strings.Contains(err.Error(), "list.txt") {
+				t.Fatalf("it says %v", err)
+			}
+			if n := w.noted("failed: Nothing was merged"); n != 2 { // Accept and this press
+				t.Errorf("noted %d failures", n)
+			}
+			if got := w.file("list.txt"); got != later {
+				t.Errorf("the folder has %q", got)
+			}
+			w.p.do("work", "reload", map[string]any{})
+			w.offers(false)
+			soonTrue(t, "what to do", func() bool {
+				return strings.Contains(w.p.get("/api/board"), "Commit them or put them aside yourself before you accept it.")
+			})
+		})
 	}
 }
 

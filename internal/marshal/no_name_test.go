@@ -126,7 +126,7 @@ func TestPrepareWithoutANameInGit(t *testing.T) {
 	git, folder := gitHere(t), t.TempDir()
 	r, _ := begin(t, folder, t.TempDir())
 	defer r.close()
-	t.Setenv("PATH", filepath.Dir(git))
+	onlyGit(t, git)
 	nobody(t)
 	p, window := visit(t, r), r.needsOfTerminal(nil).Work
 	prepare := func() (status, text any) {

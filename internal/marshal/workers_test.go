@@ -53,7 +53,7 @@ func beginBuilder(t *testing.T, folder, state string) (*root, builder) {
 func beginBuilderAgain(t *testing.T, git, folder, state string) (*root, builder) {
 	t.Helper()
 	alone(t)
-	t.Setenv("PATH", filepath.Dir(git))
+	onlyGit(t, git)
 	return startBuilder(t, folder, state)
 }
 

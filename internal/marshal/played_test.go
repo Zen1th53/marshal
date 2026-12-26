@@ -97,6 +97,8 @@ func TestPlayedEngineAnswersTwice(t *testing.T) {
 			defer r.close()
 			f := p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "large" })
 			if !c.reads {
+				// The page learns what an engine can be a moment after its models.
+				f = p.shows("why it cannot be the second", rawHas("has no mode here in which it only reads"))
 				if got := p.ask("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "second", "value": "add"}); got["status"] != "refused" {
 					t.Fatalf("not refused: %v", got)
 				}

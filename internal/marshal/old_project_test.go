@@ -197,9 +197,9 @@ func TestProjectOfTheOldMarshalComesOver(t *testing.T) {
 	if button != "Open Settings settings/" {
 		t.Errorf("the button is %q", button)
 	}
-	if !f.chosen("updates", "", "No") || !f.chosen("notices", "", "No") || !f.chosen("engines", "Codex", "Off") {
-		t.Errorf("not taken over: %+v", f.Places.Settings)
-	}
+	f = p.shows("the settings that were taken over", func(f frame) bool {
+		return len(f.Told) == 4 && f.chosen("updates", "", "No") && f.chosen("notices", "", "No") && f.chosen("engines", "Codex", "Off")
+	})
 	if r.needsOfInstall().LookForUpdates() {
 		t.Error("it would look for updates")
 	}
