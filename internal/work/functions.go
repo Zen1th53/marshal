@@ -84,3 +84,11 @@ func (h *Head) prepare(ctx context.Context, saveIdentity func() error) error {
 	}
 	return prepare.Do(ctx, git.Run, h.needs.Folder, saveIdentity)
 }
+
+// CommitTree commits only the files agreed for a new tree or branch. Call it
+// after the user's Git choice and before returning the head for dispatch.
+func (h *Head) CommitTree(ctx context.Context, made, changed []string) error {
+	h.folders.Lock()
+	defer h.folders.Unlock()
+	return prepare.CommitTree(ctx, git.Run, h.needs.Folder, made, changed)
+}

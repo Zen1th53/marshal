@@ -7,6 +7,9 @@ import (
 
 // Needs is what this branch needs from outside.
 type Needs struct {
+	// Tree reads the current project choice and its instruction. Without
+	// this connection, ordinary projects keep their original workflow.
+	Tree func() (held bool, rule string, err error)
 	// Resolve finds one pre-created head, preserving any pinned reference.
 	Resolve func(context.Context, Task) (TreeHead, error)
 	// OpenWorker rechecks the reference in the actual copy, binds lookup to it
@@ -18,9 +21,12 @@ type Needs struct {
 	JoinTree func(context.Context, TreeChange, []string) (string, error)
 	// CheckTree checks the entire diff against the folder and tree rules.
 	// At delivery also verify the reference against the current target.
-	CheckTree func(context.Context, TreeChange) error
-	Engine    Engine
-	Store     Store
+	// Return a sentence for an unclear result and an error for a refusal.
+	CheckTree func(context.Context, TreeChange) (unclear string, err error)
+	// FollowTree refreshes the map after delivery, including merges ordered in chat.
+	FollowTree func(context.Context) error
+	Engine     Engine
+	Store      Store
 	// Folder is the absolute path of the project's folder.
 	Folder string
 	// WorkersFolder is an absolute path outside every project, where the workers'
@@ -488,7 +494,9 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
-	Join        []string // requests for the joiner, separate from the worker's changes
+	Unclear     string      // what the tree check could not establish
+	Connection  *Connection // pending choice for Join, nil once answered
+	Join        []string    // requests for the joiner, separate from the worker's changes
 	ID          string
 	Task        Task
 	Engine      string       // for the screen once the engine has told its name, before that as in Ordered

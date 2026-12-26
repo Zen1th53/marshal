@@ -80,11 +80,17 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 			h.happened(about{what: "merge", run: run, title: title, chat: chat}, "failed: "+err.Error())
 		}
 	}()
-	unlock, err := h.projectLock()
+	held, _, err := h.tree()
 	if err != nil {
 		return Delivery{}, "", err
 	}
-	defer unlock()
+	if held {
+		unlock, err := h.projectLock()
+		if err != nil {
+			return Delivery{}, "", err
+		}
+		defer unlock()
+	}
 	k, err := h.ended(run)
 	if err != nil {
 		return Delivery{}, "", err
@@ -92,17 +98,21 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 	title = k.Task.Title
 	ctx = context.WithoutCancel(ctx) // a merge is not left half way
 	if k.State != RunAccepted {
-		if k.Owner == "" {
-			if k.Scope, err = h.resolve(ctx, k.Task); err != nil {
+		if held {
+			if k.Owner == "" {
+				if k.Scope, err = h.resolve(ctx, k.Task); err != nil {
+					return Delivery{}, "", err
+				}
+			}
+			owner, err := h.reservation(k)
+			if err != nil {
 				return Delivery{}, "", err
 			}
-		}
-		owner, err := h.reservation(k)
-		if err != nil {
-			return Delivery{}, "", err
-		}
-		if owner == "" {
-			return Delivery{}, "", errors.New("Another worker has this branch. Merge or put aside its work first.")
+			if owner == "" {
+				return Delivery{}, "", errors.New("Another worker has this branch. Merge or put aside its work first.")
+			}
+		} else {
+			k.Scope = TreeHead{}
 		}
 		if err := h.mergeable(ctx, k); err != nil {
 			return Delivery{}, "", err
@@ -118,7 +128,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 	}
 	merge := func() (string, error) {
 		return deliver.Merge(ctx, git.Run, k.Top, k.Branch, k.Into, titleFor(k), func(base, result string) (string, error) {
-			return h.checkedTree(ctx, k, base, result, true)
+			return h.checkedTree(ctx, &k, base, result, true)
 		})
 	}
 	into, err := merge()
@@ -127,6 +137,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 		into, said, err = goPast(ctx, way, own, merge)
 	}
 	if err != nil {
+		unclear := k.Unclear
 		var files []string // none when it was refused for something that no worker can repair
 		var conflict *deliver.Conflict
 		if errors.As(err, &conflict) {
@@ -137,12 +148,21 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 			mine = way.Files
 		}
 		h.show(run, mine)
-		_ = h.change(run, func(k *kept) { k.Conflict, k.InTheWay, k.Refused = files, mine, true }) // the sentence has them too
+		_ = h.change(run, func(k *kept) { k.Unclear = unclear; k.Conflict, k.InTheWay, k.Refused = files, mine, true }) // the sentence has them too
 		return Delivery{}, "", err
 	}
 	h.clear(ctx, k)
-	err = h.change(run, func(k *kept) { k.State, k.Into, k.Conflict, k.InTheWay = RunAccepted, into, nil, nil })
+	unclear := k.Unclear
+	err = h.change(run, func(k *kept) {
+		k.Unclear = unclear
+		k.State, k.Into, k.Conflict, k.InTheWay = RunAccepted, into, nil, nil
+	})
 	h.acceptEarlier(ctx, k, into)
+	if held && h.needs.FollowTree != nil {
+		if refresh := h.needs.FollowTree(ctx); refresh != nil {
+			h.happened(about{what: "merge", run: run, title: title, chat: chat}, "The branch was merged, but the map could not be refreshed.")
+		}
+	}
 	h.wake() // work that waits for this one can start
 	h.happened(about{what: "merge", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
@@ -161,11 +181,17 @@ func (h *Head) Decline(ctx context.Context, run string) (Delivery, error) {
 }
 
 func (h *Head) decline(ctx context.Context, run string, chat bool) (Delivery, error) {
-	unlock, err := h.projectLock()
+	held, _, err := h.tree()
 	if err != nil {
 		return Delivery{}, err
 	}
-	defer unlock()
+	if held {
+		unlock, err := h.projectLock()
+		if err != nil {
+			return Delivery{}, err
+		}
+		defer unlock()
+	}
 	defer h.wake()
 	k, err := h.ended(run)
 	if err != nil && (k.Branch != "" || k.State != RunStopped && k.State != RunFailed) {

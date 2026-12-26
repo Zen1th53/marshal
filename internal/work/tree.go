@@ -31,6 +31,13 @@ type TreeChange struct {
 
 var placeChanged = errors.New("This place changed. Choose it again.")
 
+func (h *Head) tree() (bool, string, error) {
+	if h.needs.Tree == nil {
+		return false, "", nil
+	}
+	return h.needs.Tree()
+}
+
 func (h *Head) resolve(ctx context.Context, t Task) (TreeHead, error) {
 	if h.needs.Resolve == nil || h.needs.OpenWorker == nil || h.needs.CheckTree == nil {
 		return TreeHead{}, errors.New("Marshal cannot start a checked worker in this project yet.")
@@ -47,7 +54,7 @@ func (h *Head) resolve(ctx context.Context, t Task) (TreeHead, error) {
 }
 
 func (b TreeHead) instruction() string {
-	return fmt.Sprintf("Your branch starts at %s. Read its card at revision %d (%s). Change only its folder and what lies below it. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Send any connection outside your head to the joiner. Run the tree check and report what you could not verify.\nYour folder is %s. Report each needed parent card, entry point, manifest or lockfile change on a separate line beginning with Join: followed by the file and change.", b.Head, b.Revision, b.Digest, b.Folder)
+	return fmt.Sprintf("Your branch starts at %s. Read its card, if it has one. Revision %d (%s). Change only its folder and what lies below it. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Send any connection outside your head to the joiner. Run the tree check and report what you could not verify.\nYour folder is %s. Report each needed parent card, entry point, manifest or lockfile change on a separate line beginning with Join: followed by the file and change.", b.Head, b.Revision, b.Digest, b.Folder)
 }
 
 func joins(report string) []string {
@@ -103,23 +110,88 @@ func (h *Head) reservation(k kept) (string, error) {
 	return k.Owner, nil
 }
 
-func (h *Head) checkedTree(ctx context.Context, k kept, base, result string, joining bool) (string, error) {
+func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, joining bool) (string, error) {
+	if k.Scope.Folder == "" {
+		return result, nil
+	}
 	c := TreeChange{Scope: k.Scope, Repository: k.Top, Sub: k.Sub, Base: base, Result: result, Joining: joining}
-	if joining && len(k.Join) != 0 {
-		if h.needs.JoinTree == nil {
-			return "", errors.New("This work still needs a connection outside its branch.")
+	if joining && len(k.Join) > 0 {
+		if k.ConnectBranch == nil {
+			return "", errors.New("Choose whether to connect the branch before merging.")
 		}
-		joined, err := h.needs.JoinTree(ctx, c, k.Join)
-		if err != nil {
-			return "", err
+		if *k.ConnectBranch {
+			if h.needs.JoinTree == nil {
+				return "", errors.New("This work still needs a connection outside its branch.")
+			}
+			joined, err := h.needs.JoinTree(ctx, c, k.Join)
+			if err != nil {
+				return "", err
+			}
+			c.BeforeJoin, c.Result = result, joined
 		}
-		c.BeforeJoin, c.Result = result, joined
 	}
 	if h.needs.CheckTree == nil || base == "" || c.Result == "" {
 		return "", errors.New("Marshal could not check the changes against the project tree.")
 	}
-	if err := h.needs.CheckTree(ctx, c); err != nil {
+	unclear, err := h.needs.CheckTree(ctx, c)
+	if err != nil {
 		return "", err
 	}
+	if unclear != "" && unclear != k.Unclear {
+		k.Unclear = unclear
+		a := about{what: "build", run: k.ID, title: k.Task.Title}
+		if joining {
+			a.what = "merge"
+		}
+		h.happened(a, unclear)
+	}
 	return c.Result, nil
+}
+
+// Connection gives the window the question and labels for the run's Join lines.
+type Connection struct {
+	Question, Connect, Separate string
+}
+
+// AnswerJoin records one click for all the requested connections on a run.
+func (h *Head) AnswerJoin(run string, connect bool) error {
+	unlock, err := h.projectLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	k, err := h.ended(run)
+	if err != nil {
+		return err
+	}
+	if len(k.Join) == 0 || k.ConnectBranch != nil || k.State == RunAccepted || k.State == RunDeclined {
+		return errors.New("There is no connection waiting for a choice.")
+	}
+	return h.change(run, func(k *kept) { k.ConnectBranch = &connect })
+}
+
+// ChoosePlace replaces a stale reference without moving a worker's reservation.
+func (h *Head) ChoosePlace(ctx context.Context, run, reference string) error {
+	unlock, err := h.projectLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	k, err := h.ended(run)
+	if err != nil {
+		return err
+	}
+	if reference == "" || k.State == RunAccepted || k.Scope.Folder == "" {
+		return placeChanged
+	}
+	task := k.Task
+	task.Reference = reference
+	scope, err := h.resolve(ctx, task)
+	if err != nil {
+		return err
+	}
+	if scope.Head != k.Scope.Head || scope.Folder != k.Scope.Folder {
+		return placeChanged
+	}
+	return h.change(run, func(k *kept) { k.Task.Reference = reference; k.Scope = scope })
 }

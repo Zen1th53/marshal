@@ -88,7 +88,15 @@ func (h *Head) ServeTools(args []string, in io.Reader, out io.Writer) (asked boo
 
 // serveChat answers the tool calls of one engine over a pair of streams.
 func (h *Head) serveChat(ctx context.Context, in io.Reader, out io.Writer) error {
-	return tools.Server{Name: toolsName, Guide: guide, Tools: h.tools()}.Serve(ctx, in, out)
+	held, rule, err := h.tree()
+	if err != nil {
+		return err
+	}
+	instructions := guideStart + "Use them when the user asks for such work, or asks how it is going. Do everything else yourself, also a small change or a command that the user asks you for: your own tools for files and commands are there beside these, and if you do not see them at once, look for them before you say that you have none. A worker is no way around a tool that you miss. " + guideEnd
+	if held {
+		instructions = guide + " " + rule
+	}
+	return tools.Server{Name: toolsName, Guide: instructions, Tools: h.tools()}.Serve(ctx, in, out)
 }
 
 // ToolTitle is what a window shows for the use of a tool, or empty when it is none
@@ -102,9 +110,10 @@ func (h *Head) ToolTitle(tool string) string {
 	return ""
 }
 
-const guide = "With these tools you order work in this project for the user: other engines plan, build, review and test it, each beside the user's folder on a branch of its own. " +
-	"Find the place before changing code. Send every change, even a small one, through the checked work path. Keep project files read-only yourself. Use tree_find and give work_build one head per task and the lookup reference. " +
-	"Before a worker starts, the user may be asked with a card; then nothing runs until the user has said Yes. When you have started something, name the engine, the model and the permission mode that the answer tells you. " +
+const guideStart = "With these tools you order work in this project for the user: other engines plan, build, review and test it, each beside the user's folder on a branch of its own. "
+const guide = guideStart +
+	"Find the place before changing code. Send every change, even a small one, through the checked work path. Keep project files read-only yourself. Use tree_find and give work_build one head per task and the lookup reference. " + guideEnd
+const guideEnd = "Before a worker starts, the user may be asked with a card; then nothing runs until the user has said Yes. When you have started something, name the engine, the model and the permission mode that the answer tells you. " +
 	"Do exactly what the user ordered and nothing beyond it: never merge, put aside, stop or drop anything that the user did not ask for. " +
 	"Work takes minutes or hours. Starting it returns at once; the user sees it in Marshal's own window. When the user orders several steps, such as build, review and then merge, give them all with the start by its arguments, and do not wait. " +
 	"Work that is to begin after another piece is merged gets that piece's id as after_run and can be ordered at once: for “review it, merge it, then build the next” call work_review with then_merge, and work_build with after_run. " +
@@ -167,7 +176,7 @@ func (h *Head) toolsWith(engines []Named) []tools.Tool {
 			{Name: "task", About: "The id of a task from the list."},
 			{Name: "order", About: "Or, for work that is not in the list: what is to be done, complete and in the user's language. The worker does not see this conversation."},
 			{Name: "after_run", About: "The id of a piece of work that has to be merged first; this one then starts by itself. Only when the user ordered it so."}}, then...),
-			About: "Starts a checked worker for one head of the project. For several pieces call it once for each. The user may be asked first."},
+			About: "Starts a worker for one task. For several pieces call it once for each. The user may be asked first."},
 		{Name: "work_again", Title: "Send work back", Run: h.toolAgain, Arguments: with([]tools.Argument{run,
 			{Name: "note", About: "What the user wants changed or added, in the user's words."},
 			{Name: "findings", Kind: tools.Yes, About: "Also pass on what the review and the tests found."},

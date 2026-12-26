@@ -35,6 +35,10 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 	if strings.TrimSpace(o.Text) == "" && len(o.Files) == 0 {
 		return nil, errors.New("There is no order to plan yet.")
 	}
+	held, rule, err := h.tree()
+	if err != nil {
+		return nil, err
+	}
 	var open []Task
 	if change {
 		var err error
@@ -52,7 +56,7 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 		}
 		g, _ := h.Goal()
 		spoken := language.Of(o.Text)
-		text := plan.Brief(o.Text, spoken.Ask()) + g.notes()
+		text := plan.Brief(o.Text, spoken.Ask(), held, rule) + g.notes()
 		if change {
 			text += goal.Change(plan.Write(toPlan(open)))
 		}
@@ -67,15 +71,19 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 		named := h.named(h.needs.Folder, "")
 		var resolved []Task
 		for _, t := range tasks {
-			if !ownership.Valid(t.Head) {
+			if held && !ownership.Valid(t.Head) {
 				return Event{Kind: Failed, Text: "Each task needs one tree head. Your task list stays as it was."}
 			}
 			task := Task{Reference: o.Reference, Head: t.Head, Title: plain.Text(t.Title, named), Do: plain.Text(t.Do, named), Done: plain.Text(t.Done, named)}
-			scope, err := h.resolve(ctx, task)
-			if err != nil {
-				return Event{Kind: Failed, Text: err.Error()}
+			if held {
+				scope, err := h.resolve(ctx, task)
+				if err != nil {
+					return Event{Kind: Failed, Text: err.Error()}
+				}
+				task.Reference = scope.Reference
+			} else {
+				task.Head, task.Reference = "", ""
 			}
-			task.Reference = scope.Reference
 			resolved = append(resolved, task)
 		}
 		if change {

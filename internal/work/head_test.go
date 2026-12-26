@@ -110,6 +110,7 @@ func newBench(t *testing.T) *bench {
 	b.play = &played{write: func(folder string) { put(t, folder, "hello.txt", "hello\n") }}
 	os.Mkdir(b.repo, 0o700)
 	b.Connect(Needs{
+		Tree: func() (bool, string, error) { return true, "Keep old code in place.", nil },
 		Resolve: func(_ context.Context, t Task) (TreeHead, error) {
 			head := t.Head
 			if head == "" {
@@ -120,7 +121,7 @@ func newBench(t *testing.T) *bench {
 		OpenWorker: func(ctx context.Context, o Opening, _ TreeHead) (Session, error) {
 			return b.needs.Engine.OpenFor(ctx, o)
 		},
-		CheckTree: func(context.Context, TreeChange) error { return nil },
+		CheckTree: func(context.Context, TreeChange) (string, error) { return "", nil },
 		Engine:    b.play.engine(), Store: memory(), Folder: b.repo, WorkersFolder: filepath.Join(base, "workers"),
 		Start: func() EngineChoice { return EngineChoice{Engine: "played", Model: "usual", Effort: "high"} },
 		Conversation: func(string) (Conversation, bool) {
@@ -424,5 +425,63 @@ func TestAnotherProject(t *testing.T) {
 	second.Close()
 	if run := open(b.repo, b.needs.Store).run(id); run.State != RunStopped || b.git("show", run.Branch+":hello.txt") != "hello" {
 		t.Errorf("%+v", run)
+	}
+}
+
+func TestOrdinaryBuildAndMerge(t *testing.T) {
+	for _, choice := range []string{"never studied", "left as it is"} {
+		t.Run(choice, func(t *testing.T) {
+			b := newBench(t)
+			b.needs.Tree = nil
+			if choice == "left as it is" {
+				b.needs.Tree = func() (bool, string, error) { return false, "", nil }
+			}
+			b.needs.Resolve = nil
+			b.needs.OpenWorker = nil
+			b.needs.CheckTree = nil
+			run := b.build("Say hello")
+			k, err := b.load(run.ID)
+			if err != nil || k.Owner != "" || k.Scope.Folder != "" || k.Task.Head != "" {
+				t.Fatal(k, err)
+			}
+			if _, err := b.Accept(t.Context(), run.ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := b.git("show", "HEAD:hello.txt"); got != "hello" {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestDeliveryWithNewPlace(t *testing.T) {
+	b := newBench(t)
+	refreshed := false
+	b.needs.Resolve = func(_ context.Context, task Task) (TreeHead, error) {
+		ref := task.Reference
+		if ref == "" {
+			ref = "old"
+		}
+		return TreeHead{Head: "orders", Folder: "orders", Revision: 2, Digest: "shop", Reference: ref}, nil
+	}
+	b.needs.CheckTree = func(_ context.Context, c TreeChange) (string, error) {
+		if c.Joining && c.Scope.Reference != "fresh" {
+			return "", placeChanged
+		}
+		return "Could not check an import.", nil
+	}
+	b.needs.FollowTree = func(context.Context) error { refreshed = true; return nil }
+	r := b.build("Say hello")
+	if r.State != RunFinished || r.Unclear == "" {
+		t.Fatal(r)
+	}
+	if _, err := b.Accept(t.Context(), r.ID); err != placeChanged || refreshed {
+		t.Fatal(err, refreshed)
+	}
+	if err := b.ChoosePlace(t.Context(), r.ID, "fresh"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Accept(t.Context(), r.ID); err != nil || !refreshed || b.run(r.ID).State != RunAccepted {
+		t.Fatal(err, refreshed)
 	}
 }

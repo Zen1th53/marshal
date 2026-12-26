@@ -20,8 +20,9 @@ const runKind = "work-run"
 
 // kept is what the store has of a run.
 type kept struct {
-	Scope TreeHead
-	Owner string // first run of the reservation, empty until admitted
+	ConnectBranch *bool // nil while a connection is undecided
+	Scope         TreeHead
+	Owner         string // first run of the reservation, empty until admitted
 	Run
 	Top  string // the user's repository
 	Sub  string // the project's folder in it
@@ -103,6 +104,9 @@ func (h *Head) runs(look bool) ([]Run, error) {
 	runs := []Run{}
 	for _, k := range all {
 		h.live(&k.Run)
+		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State != RunAccepted && k.State != RunDeclined && k.State != Running {
+			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}
+		}
 		k.Ordered = k.Choice
 		if k.Newer == "" && (k.State == RunFinished || k.State == RunStopped || k.State == RunFailed) {
 			k.Why = strings.TrimSpace(k.Why + " " + droppedWords(k.Dropped, k.Into))
@@ -322,7 +326,7 @@ func (h *Head) settle(k kept) (_ kept, settled bool) {
 		_ = h.unsign(context.Background(), k) // when it fails, Accept tries it again and says so
 		h.measure(context.Background(), &k)
 		if k.Owner != "" {
-			if _, err := h.checkedTree(context.Background(), k, k.Base, k.Commit, false); err != nil {
+			if _, err := h.checkedTree(context.Background(), &k, k.Base, k.Commit, false); err != nil {
 				k.Why += " " + err.Error()
 			}
 		}

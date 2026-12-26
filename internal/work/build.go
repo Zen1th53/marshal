@@ -52,12 +52,19 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 	if task.Title == "" {
 		return nil, errors.New("This task has no text yet.")
 	}
-	scope, err := h.resolve(ctx, task)
+	held, rule, err := h.tree()
 	if err != nil {
 		return nil, err
 	}
-	if from != nil && from.Owner != "" && from.Scope != scope {
-		return nil, placeChanged
+	var scope TreeHead
+	if held {
+		scope, err = h.resolve(ctx, task)
+		if err != nil {
+			return nil, err
+		}
+		if from != nil && from.Owner != "" && from.Scope != scope {
+			return nil, placeChanged
+		}
 	}
 	if err := h.namelessWork(ctx); err != nil {
 		return nil, err
@@ -67,6 +74,9 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 	o.Terms = o.Terms.in(o.Mode)
 	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, account: o.account, terms: o.Terms}, func(ctx context.Context, j *job) Event {
 		j.scope = scope
+		if held {
+			j.treeRule = rule
+		}
 		return h.build(ctx, j, o, from, told, solve)
 	})
 }
@@ -211,15 +221,10 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	j.mu.Lock()
 	k.Mode, k.Key, k.CutAt = cmp.Or(j.mode, k.Mode), j.key, j.cutAt
 	j.mu.Unlock()
-	k.Report = shortened(plain.Text(report, h.named(folder.Path, k.Sub)))
-	if from != nil && !told.Merged {
+	if from != nil && !told.Merged && k.Scope.Folder != "" {
 		k.Join = slices.Clone(from.Join)
 	}
-	for _, request := range joins(k.Report) {
-		if !slices.Contains(k.Join, request) {
-			k.Join = append(k.Join, request)
-		}
-	}
+	k.keepReport(plain.Text(report, h.named(folder.Path, k.Sub)))
 	if last.Facts.Engine != "" {
 		k.Engine = last.Facts.Engine
 	}
@@ -249,9 +254,12 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		last = Event{Kind: Failed, Text: marksLeft(marked), Facts: last.Facts}
 	}
 	if err == nil {
-		if _, check := h.checkedTree(whole, k, k.Base, k.Commit, false); check != nil {
+		if _, check := h.checkedTree(whole, &k, k.Base, k.Commit, false); check != nil {
 			last = Event{Kind: Failed, Text: check.Error(), Facts: last.Facts}
 		}
+	}
+	if k.Unclear != "" {
+		j.step("tree", k.Unclear, ActivityDone)
 	}
 	well := last.Kind == Finished && !last.Stopped
 	if well && last.Text == "" {
@@ -303,6 +311,19 @@ func (h *Head) measure(ctx context.Context, k *kept) {
 	files, added, removed, err := deliver.Count(ctx, git.Run, k.Top, k.Base, tip)
 	if err == nil {
 		k.Files, k.Added, k.Removed, k.Empty = files, added, removed, files == 0
+	}
+}
+
+// Read complete requests before cutting the report for display.
+func (k *kept) keepReport(report string) {
+	k.Report = shortened(report)
+	if k.Scope.Folder == "" {
+		return
+	}
+	for _, request := range joins(report) {
+		if !slices.Contains(k.Join, request) {
+			k.Join = append(k.Join, request)
+		}
 	}
 }
 

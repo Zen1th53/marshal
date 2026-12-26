@@ -89,17 +89,20 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 // reserve takes capacity and the subtree together. Never hold an engine
 // slot while waiting for a different writer to finish.
 func (h *Head) reserve(k *kept, engine string, rules Rules) (string, error) {
-	unlock, err := h.projectLock()
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	owner, err := h.reservation(*k)
-	if err != nil {
-		return "", err
-	}
-	if owner == "" {
-		return "Waits until the work on this branch is merged or put aside.", nil
+	owner := ""
+	if k.Scope.Folder != "" {
+		unlock, err := h.projectLock()
+		if err != nil {
+			return "", err
+		}
+		defer unlock()
+		owner, err = h.reservation(*k)
+		if err != nil {
+			return "", err
+		}
+		if owner == "" {
+			return "Waits until the work on this branch is merged or put aside.", nil
+		}
 	}
 	h.mu.Lock()
 	why := pace.Full(slices.Collect(maps.Values(h.taken)), engine, rules.AtOnce, rules.PerEngine)
@@ -107,7 +110,7 @@ func (h *Head) reserve(k *kept, engine string, rules Rules) (string, error) {
 		h.taken[k.ID] = engine
 	}
 	h.mu.Unlock()
-	if why != "" {
+	if why != "" || owner == "" {
 		return why, nil
 	}
 	k.Owner = owner

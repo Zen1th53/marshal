@@ -15,17 +15,24 @@ type Task struct {
 
 // Brief is what the engine is told for an order. language is a sentence that says in
 // which language it writes.
-func Brief(order, language string) string {
-	return `You plan work. ` + language + `
-The user's order stands at the end of this message. Name files relative to the project's folder, and use no Markdown.
-Read the project as far as you need and change nothing: no file, no commit.
-Split the order below into a short list of tasks. Each task goes to a different worker, who sees only its own task and starts from the project's last commit, without the work of the others. So make the tasks independent. One task is a good list when the work belongs together.
-Find each place with tree_find and read its card. Give each task exactly one head. Split changes to separate heads into separate tasks. Leave parent cards, entry wiring, manifests and lockfiles outside that head to the joiner.
+func Brief(order, language string, held bool, rule string) string {
+	format := `Write a task exactly like this. The three words Task, Do and Done stay as they are here, at the start of a line; Marshal reads them. Everything after them is in the language of the user's order:
+
+Task: a short title
+`
+	if held {
+		format = rule + "\n" + `Find each place with tree_find and read its card, if it has one. Give each task exactly one head. Split changes to separate heads into separate tasks. Leave parent cards, entry wiring, manifests and lockfiles outside that head to the joiner.
 Write a task exactly like this. The four words Task, Head, Do and Done stay as they are here, at the start of a line; Marshal reads them. Keep the address unchanged. Write the rest in the language of the user's order.
 
 Task: a short title
 Head: one slash address from the tree, or . for the root
-Do: what is to be done, with the places in the project that matter
+`
+	}
+	return `You plan work. ` + language + `
+The user's order stands at the end of this message. Name files relative to the project's folder, and use no Markdown.
+Read the project as far as you need and change nothing: no file, no commit.
+Split the order below into a short list of tasks. Each task goes to a different worker, who sees only its own task and starts from the project's last commit, without the work of the others. So make the tasks independent. One task is a good list when the work belongs together.
+` + format + `Do: what is to be done, with the places in the project that matter
 Done: how one sees that it is done
 
 Write nothing after the last task.
