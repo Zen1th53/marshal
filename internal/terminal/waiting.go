@@ -136,13 +136,19 @@ func (w *window) nameQueue(conversation string) {
 
 // passQueue passes a click on, one after the other, and reads again what waits.
 func (w *window) passQueue(do func(context.Context) error, failed func()) {
+	w.queueRequest(do, func(err error) {
+		if err != nil {
+			failed()
+		}
+	})
+}
+
+func (w *window) queueRequest(do func(context.Context) error, done func(error)) {
 	w.queueing = append(w.queueing, func() {
 		w.later(func() func() {
 			err := do(w.ctx)
 			return func() {
-				if err != nil {
-					failed()
-				}
+				done(err)
 				w.queueing = w.queueing[1:]
 				if len(w.queueing) > 0 {
 					w.queueing[0]()
@@ -224,29 +230,45 @@ func (w *window) changeQueued(q Queued) {
 	id := w.main.conversation
 	text := &editor.Text{}
 	text.Set(q.Text)
+	var p *page
 	save := func() {
+		if p.waiting {
+			return
+		}
 		written := strings.TrimRight(text.String(), " \n")
 		if strings.TrimSpace(written) == "" {
 			w.notice = "Write something, or take the message out."
 			return
 		}
-		w.closePage()
+		const changed = "The waiting message changed or was sent. Your edit is still here."
 		if w.keptElsewhere(q.ID) {
-			w.passQueue(func(ctx context.Context) error { return w.needs.Queue.Change(ctx, id, q.ID, written) },
-				func() { w.notice = "The message was sent already, or could not be changed." })
+			p.waiting, p.failed = true, ""
+			w.queueRequest(func(ctx context.Context) error {
+				return w.needs.Queue.Change(ctx, id, q.ID, q.Text, written)
+			}, func(err error) {
+				p.waiting = false
+				if err != nil {
+					p.failed = "The message could not be changed. Your edit is still here."
+				} else if w.page == p {
+					q.Text = written
+					if strings.TrimRight(text.String(), " \n") == written {
+						w.closePage()
+					}
+				}
+			})
 			return
 		}
 		for _, i := range w.queue.Of(id) {
-			if i.ID == q.ID {
+			if i.ID == q.ID && i.Message.Text == q.Text {
 				i.Message.Text = written
 				w.queue.Set(q.ID, i.Message)
+				w.closePage()
 				return
 			}
 		}
-		w.draft.Set(written) // it went out in the meantime: nothing written is lost
-		w.notice = "The message was sent already. Your new text is in the box."
+		p.failed = changed
 	}
-	w.openSheet(&sheet{title: "A message that waits", wide: true, back: w.closePage, field: text, label: "Message", enter: save,
+	p = w.openSheet(&sheet{title: "A message that waits", wide: true, back: w.closePage, field: text, label: "Message", enter: save,
 		rows: func(int) []row { return []row{push("Save it", save)} }})
 }
 

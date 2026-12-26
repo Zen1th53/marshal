@@ -74,6 +74,9 @@ type Entry struct {
 	Change   string   // of a step: what it changed, in lines that begin with "- ", "+ " or two spaces; shown when Whole
 	Steps    []Entry  // of a list: its lines, shown when Whole
 
+	ChoiceLabels []string // names beside the first buttons of a card
+	QuietLines   []string // limitations below a card
+
 	fold int // of a question: the rows that are shown of it; of what waits: 1 for a single row
 }
 
@@ -216,7 +219,8 @@ type View struct {
 	Arrives       bool      // the last one of Entries is still coming: its text is written out
 	SecondArrives bool      // the same for Beside
 	Waiting       []Entry   // messages that wait, in their order
-	Card          *Entry    // a question of Marshal itself, under the conversation
+	Cards         []Entry
+	Card          *Entry // a question of Marshal itself, under the conversation
 	Chips         []Button
 	Notice        string
 	Writing       Writing

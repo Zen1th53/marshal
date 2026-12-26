@@ -71,7 +71,7 @@ func TestQuitAsksForWhatWasNotKept(t *testing.T) {
 	no := func(context.Context, string, string) error { return nil }
 	needs.Queue = Queue{List: func(context.Context, string) ([]Queued, error) { return nil, nil },
 		Add:    func(context.Context, Message) error { return errors.New("no room") },
-		Change: func(context.Context, string, string, string) error { return nil },
+		Change: func(context.Context, string, string, string, string) error { return nil },
 		Move:   func(context.Context, string, string, string) error { return nil }, Remove: no, SendNow: no}
 	s := sit(t, needs)
 	s.say(w, "first")

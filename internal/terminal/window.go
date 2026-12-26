@@ -30,6 +30,7 @@ const limitsEvery = time.Minute
 // window is the state of the terminal window. Only run's goroutine touches it;
 // what takes time runs in goroutines of its own and posts its result.
 type window struct {
+	tree   *architectureView
 	needs  Needs
 	device *device.Device
 	screen *screen.Screen
@@ -168,6 +169,7 @@ func (w *window) run(ctx context.Context) {
 	ctx, stop := context.WithCancel(ctx)
 	w.ctx = ctx
 	defer w.device.Close()
+	w.openTree()
 	w.refresh()
 	w.loadEngines()
 	w.followLook()
@@ -566,6 +568,10 @@ func (w *window) act(id string) {
 		w.openSettings()
 	case actions.Help:
 		w.openHelp()
+	case "treeMap":
+		w.treeMap(0)
+	case architecture:
+		w.openArchitecture()
 	case actions.Memory:
 		w.openMemories()
 	case actions.States:
@@ -730,6 +736,7 @@ func (w *window) paint() {
 	default:
 		v.Waiting = w.waitingEntries()
 		v.Card = w.card()
+		v.Cards = w.treeCards()
 		for _, a := range actions.Chips(now) {
 			v.Chips = append(v.Chips, screen.Button{ID: a.ID, Label: a.Label})
 		}
@@ -750,6 +757,8 @@ func (w *window) paint() {
 	v.Writing.Ready, v.Writing.Label, v.Writing.Hint = w.ready(), "Message", "Write to the Marshal"
 	if w.at != w.main {
 		v.Writing.Label = "Message to the conversation"
+	} else if w.tree != nil && w.tree.growing {
+		v.Writing.Label, v.Writing.Hint = "Grow a branch", "What would you like this branch to do?"
 	}
 	for i, file := range w.files {
 		v.Writing.Files = append(v.Writing.Files, screen.Button{ID: numbered(removeFile, i), Label: file.Name})
@@ -812,7 +821,12 @@ func (w *window) writesOut(k *talk) bool {
 const newVersion = "newer.0"
 
 // ready reports whether there is a message to send now, or to let wait.
-func (w *window) ready() bool { return !w.busy && (w.written() != "" || len(w.files) > 0) }
+func (w *window) ready() bool {
+	if v := w.tree; v != nil && v.growing {
+		return !w.busy && !v.busy && v.suggestion == nil && len(w.files) == 0 && w.written() != ""
+	}
+	return !w.busy && (w.written() != "" || len(w.files) > 0)
+}
 
 // usualLine is what the last line shows until the settings say something else.
 var usualLine = []string{"project", "engine", "context", "turn"}

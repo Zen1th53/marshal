@@ -505,6 +505,11 @@ func (w *window) actOn(id string) {
 		}
 	case signInHere:
 		w.signInHere(i)
+	case treeButton:
+		if v := w.tree; v != nil && i >= 0 && i < len(v.buttons) {
+			w.moved = w.now()
+			v.buttons[i]()
+		}
 	case pressCard:
 		w.pressOnCard(i)
 	case pressRow:
@@ -827,6 +832,9 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 	case menuPage:
 		v.Title, v.Back, v.Find, none = "Actions", false, true, "Nothing found. Try another word."
 		menu := actions.Menu(now)
+		if w.needs.Tree.Open != nil {
+			menu = append([]actions.Entry{{ID: architecture, Label: "Architecture"}}, menu...)
+		}
 		if w.paired() {
 			menu = append([]actions.Entry{{ID: recipients, Label: "Message recipients"}}, menu...)
 		}

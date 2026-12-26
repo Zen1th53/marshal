@@ -12,6 +12,7 @@ func TestCutPaste(t *testing.T) {
 	long := strings.Repeat("line\r", pasteMost/5+100)
 	for name, chunks := range map[string][]string{
 		"stalled": {pasteStart + "text\r", "", "more\rte\xc3", "\xa9xt\r\x1b[20", "1~x"},
+		"single":  {pasteStart + "first", "", "x", "\rsecond", "\x1b[20", "", "1~x"},
 		"long":    {pasteStart + long, long + pasteEnd + "x"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -50,5 +51,31 @@ func TestCutPaste(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAnotherPasteRecoversLostEnd(t *testing.T) {
+	d := newDevice(io.Discard)
+	defer d.Close()
+	chunks := make(chan []byte, 3)
+	chunks <- []byte(pasteStart + strings.Repeat("a", pasteMost))
+	chunks <- []byte("\r\x1b[20")
+	chunks <- []byte("0~more" + pasteEnd + "x")
+	close(chunks)
+	d.pump(chunks)
+	var text strings.Builder
+	for {
+		e := <-d.Events()
+		switch e.Kind {
+		case Pasted:
+			text.WriteString(e.Text)
+		case Typed:
+			if e.Text != "x" || !strings.HasSuffix(text.String(), "\rmore") {
+				t.Fatal("lost paste text")
+			}
+			return
+		default:
+			t.Fatalf("unexpected event %d", e.Kind)
+		}
 	}
 }

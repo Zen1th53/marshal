@@ -9,7 +9,8 @@
     "files",
     "attention",
     "queue",
-    "answers"
+    "answers",
+    "tree"
   ],
   "imports": [
     "golang.org/x/term",

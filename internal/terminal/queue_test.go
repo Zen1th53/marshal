@@ -14,7 +14,7 @@ func TestHeldMessagesGo(t *testing.T) {
 	kept <- []Queued{{ID: "a", Text: "first", Held: true}, {ID: "b", Text: "second", Held: true}}
 	no := func(context.Context, string, string) error { return nil }
 	three := func(context.Context, string, string, string) error { return nil }
-	needs.Queue = Queue{Add: func(context.Context, Message) error { return nil }, Change: three, Move: three, Remove: no, SendNow: no,
+	needs.Queue = Queue{Add: func(context.Context, Message) error { return nil }, Change: func(context.Context, string, string, string, string) error { return nil }, Move: three, Remove: no, SendNow: no,
 		List: func(context.Context, string) ([]Queued, error) { k := <-kept; kept <- k; return k, nil },
 		GoOn: func(_ context.Context, c string) error { <-kept; kept <- nil; did <- "go on " + c; return nil }}
 	s := sit(t, needs)
@@ -79,7 +79,7 @@ func TestQueueElsewhere(t *testing.T) {
 	kept := make(chan []Queued, 1)
 	kept <- nil
 	needs.Queue = Queue{
-		Change: func(context.Context, string, string, string) error { return nil },
+		Change: func(context.Context, string, string, string, string) error { return nil },
 		Move:   func(context.Context, string, string, string) error { return nil },
 		Remove: func(context.Context, string, string) error { return nil },
 		List:   func(context.Context, string) ([]Queued, error) { k := <-kept; kept <- k; return k, nil },
@@ -109,4 +109,40 @@ func TestQueueElsewhere(t *testing.T) {
 	s.tap("[ Stop ]") // it is said, and not only the context ended
 	s.did(did, "stop c5")
 	close(w.stream)
+}
+
+func TestRemovedMessageKeepsDraft(t *testing.T) {
+	w := newWindow(Needs{}, nil)
+	w.draft.Set("draft")
+	w.files = []File{{Name: "draft.txt"}}
+	w.pasted = []string{"long paste"}
+	w.queued = []Queued{{ID: "q", Text: "waiting"}}
+	w.changeQueued(w.queued[0])
+	w.page.sheet.field.Insert("!")
+	w.queued = nil
+	w.page.sheet.enter()
+	if w.draft.String() != "draft" || len(w.files) != 1 || len(w.pasted) != 1 || w.page == nil || w.page.sheet.field.String() != "waiting!" {
+		t.Fatal("the draft and the removed message must remain separate")
+	}
+}
+
+func TestQueuedChangeChecksOriginal(t *testing.T) {
+	w := newWindow(Needs{}, nil)
+	w.ctx = context.Background()
+	w.queued = []Queued{{ID: "q", Text: "original"}}
+	w.needs.Queue.Change = func(_ context.Context, _, id, original, text string) error {
+		if id != "q" || original != "original" || text != "original!" {
+			t.Errorf("change %q from %q to %q", id, original, text)
+		}
+		return context.Canceled
+	}
+	w.changeQueued(w.queued[0])
+	p := w.page
+	p.sheet.field.Insert("!")
+	w.queued[0].Text = "newer"
+	p.sheet.enter()
+	(<-w.posts)()
+	if w.page != p || p.failed == "" || p.sheet.field.String() != "original!" || w.queued[0].Text != "newer" {
+		t.Fatal("lost a conflicting edit")
+	}
 }

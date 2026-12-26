@@ -434,3 +434,28 @@ func TestWorkerWithoutItsAccount(t *testing.T) {
 	s.tap("[ Go on with Engine One, account Other ]")
 	s.did(did, "ra")
 }
+
+func TestMissingAccountCallsFromWorker(t *testing.T) {
+	_, needs := joined()
+	stream := make(chan Event)
+	needs.Work.Runs = func() ([]Run, error) {
+		return []Run{{ID: "r", Engine: "one", State: RunFailed, Branch: "b", AccountGone: true}}, nil
+	}
+	needs.Work.Accounts = func(string) []Account { return []Account{{ID: "a", Name: "Other"}} }
+	needs.Work.GoOnWith = func(context.Context, string, string) <-chan Event { return nil }
+	s := sit(t, needs)
+	s.tap("[ A worker needs another account ]")
+	s.sees("needs another account")
+	s.sees("[ Go on with Engine One, account Other ]")
+	s.post(func(w *window) {
+		w.beginJob(job{what: "build", title: "Water"}, "Water", nil, func(context.Context) <-chan Event { return stream })
+	})
+	stream <- Event{Kind: Failed, Job: "r", Text: "The account is gone.", AccountGone: true}
+	close(stream)
+	s.sees("[ Choose another account ]")
+	if !s.within(func(w *window) bool { return w.at.job != nil && w.at.job.accountGone }) {
+		t.Fatal("the worker lost the reason it stopped")
+	}
+	s.tap("[ Choose another account ]")
+	s.sees("[ Go on with Engine One, account Other ]")
+}

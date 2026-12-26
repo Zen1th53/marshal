@@ -199,24 +199,24 @@ func mouse(seq string) Event {
 	return Event{Kind: kinds[button&^held], X: column - 1, Y: row - 1}
 }
 
-// restOfPaste reads what comes of a paste that was too long or too slow to be
-// taken at once. Its line breaks are text and must never become Enter, which
-// sends. over says that the paste has ended: by its mark or, when the mark was
-// lost, by one key alone, which is what b holds then; not when more is sure.
-func restOfPaste(b []byte, sure bool) (text string, n int, over bool) {
-	if i := bytes.Index(b, []byte(pasteEnd)); i >= 0 {
-		return strings.ToValidUTF8(string(b[:i]), ""), i + len(pasteEnd), true
-	}
-	if event, n := parse(b); !sure && n == len(b) {
-		if event.Kind == Enter {
-			return "\n", n, true
+// restOfPaste streams a long or stalled paste. Only an end marker restores
+// normal input. If it was lost, starting another paste lets its end marker
+// finish both without treating anything in between as a key.
+func restOfPaste(b []byte) (text string, n int, over bool) {
+	for i, c := range b {
+		if c != 0x1b {
+			continue
 		}
-		return "", 0, true
+		switch {
+		case bytes.HasPrefix(b[i:], []byte(pasteEnd)):
+			return strings.ToValidUTF8(string(b[:i]), ""), i + len(pasteEnd), true
+		case bytes.HasPrefix(b[i:], []byte(pasteStart)):
+			return strings.ToValidUTF8(string(b[:i]), ""), i + len(pasteStart), false
+		case bytes.HasPrefix([]byte(pasteEnd), b[i:]), bytes.HasPrefix([]byte(pasteStart), b[i:]):
+			return strings.ToValidUTF8(string(b[:i]), ""), i, false
+		}
 	}
 	n = len(b)
-	if i := bytes.IndexByte(b, 0x1b); i >= 0 {
-		n = i // perhaps the first part of the mark
-	}
 	for i := 1; i < utf8.UTFMax && i <= n; i++ {
 		if utf8.RuneStart(b[n-i]) {
 			if !utf8.FullRune(b[n-i : n]) {
