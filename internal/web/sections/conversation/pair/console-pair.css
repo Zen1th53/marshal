@@ -43,16 +43,12 @@
 #console-shell .console-compose .cp-who-one[aria-pressed="true"] { color:var(--text); background:var(--hover); font-weight:500; }
 
 /* In the model window. */
-#console-shell .cp-seats { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; padding:6px; border-bottom:1px solid var(--line); }
-#console-shell .console-compose :is(.cp-seat,.cp-seat-act,.cp-add) { font:13px var(--sans); }
-#console-shell .console-compose .cp-seat[aria-pressed="true"] { color:var(--text); background:color-mix(in oklab,var(--text) 8%,transparent); box-shadow:inset 0 -2px 0 var(--accent); }
-#console-shell .cp-seat + .cp-seat-act { margin-inline-start:auto; }
-#console-shell .cp-adding { grid-area:4 / 1 / auto / -1; padding:4px 6px; border-top:1px solid var(--line); }
-#console-shell .cp-dialog[data-kind="models"][data-two] { grid-template-rows:auto auto minmax(0,1fr) auto; }
-#console-shell .cp-dialog[data-two] > .cp-seats { grid-row:1; }
-#console-shell .cp-dialog[data-two] > .cp-seek { grid-row:2; }
-#console-shell .cp-dialog[data-two] > :is(.cp-makers,.cp-models) { grid-row:3; }
-#console-shell .cp-dialog[data-two] > .cp-foot { grid-row:4; }
+#console-shell .cp-adviser, #console-shell .cp-adding { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; padding:4px 8px; font:13px var(--sans); }
+#console-shell .cp-adding { border-top:1px solid var(--line); }
+#console-shell .console-compose :is(.cp-back,.cp-seat-act,.cp-add) { font:13px var(--sans); }
+#console-shell .console-compose .cp-add { color:var(--text); border:1px solid var(--control-edge); padding-inline:10px; overflow-wrap:anywhere; }
+#console-shell .console-compose .cp-add:hover { border-color:var(--accent); }
+#console-shell .cp-seat-act + .cp-seat-act { margin-inline-start:auto; }
 
 /* On a phone each of them has a line of its own, and none is behind the dots. */
 @media (max-width:640px) {

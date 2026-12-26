@@ -349,28 +349,36 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	seen := func(selector string) string {
 		return `document.querySelectorAll("` + selector + `").filter(n => !n.closest("[hidden]")).map(n => n.textContent).join("|")`
 	}
-	b.says(seen(".cp-who, .cp-two, .cp-seats, .ct-voice")+` + "."`, ".")
-	if got := b.says(seen(".cp-who, .cp-two, .cp-seats, .ct-voice")); got != "" {
+	b.says(seen(".cp-who, .cp-two, .cp-adviser, .ct-voice")+` + "."`, ".")
+	if got := b.says(seen(".cp-who, .cp-two, .cp-adviser, .ct-voice")); got != "" {
 		t.Errorf("with one model there is %q", got)
 	}
-	b.run(`document.querySelector(".cp-pick-model").click(); press(document.querySelector(".cp-dialog"), "Add a second model: GPT")`)
+	b.run(`document.querySelector(".cp-pick-model").click(); press(document.querySelector(".cp-dialog"), "+ Add a model that advises")`)
+	b.says(seen(".cp-adviser"), "Choose the model that advises")
+	b.says(`document.querySelector(".cp-models .cp-row").textContent`, "Nobody")
+	b.says(`document.querySelector(".cp-models .cp-at").textContent`, "GPT", "Suggested")
 	feed()
-	b.says(seen(".cp-seats"), "Lead: Opus", "Second: GPT", "Swap", "Remove the second model")
-	b.says(seen(".cp-two"), "GPT")
-	b.run(`document.querySelector(".cp-dialog").dispatchEvent(new Event("cancel")); document.querySelector(".cp-who").click()`)
-	b.says(seen(".cp-who-one"), "only Opus", "only GPT")
-	b.run(`press(document.querySelector(".cp-dialog"), "to both"); document.querySelector(".cp-two .cp-pick-model").click()`)
-	b.says(`document.querySelectorAll(".cp-seat").map(n => n.getAttribute("aria-pressed")).join()`, "false,true")
-	// The window shows the models of the second now. Another one is one press away.
+	p.shows("conversation.facts.can.two", true)
 	b.run(`press(document.querySelector(".cp-makers"), "Claude"); document.querySelectorAll(".cp-models .cp-row").find(n => n.textContent.includes("Sonnet")).click()`)
 	p.shows("conversation.facts.second.model.current", "sonnet")
 	feed()
-	b.says(seen(".cp-seats"), "Second: Sonnet")
+	b.says(seen(".cp-adding"), "Advises: Sonnet · change", "Swap", "remove")
+	b.run(`press(document.querySelector(".cp-adding"), "remove")`)
+	p.shows("conversation.facts.can.two", true)
+	feed()
+	b.run(`document.querySelector(".cp-add").click(); document.querySelector(".cp-models .cp-at").click()`)
+	p.shows("conversation.facts.second.model.current", "gpt")
+	feed()
+	b.says(seen(".cp-two"), "GPT")
+	b.run(`press(document.querySelector(".cp-adding"), "Advises: GPT · change"); press(document.querySelector(".cp-makers"), "Claude")
+	  document.querySelectorAll(".cp-models .cp-row").find(n => n.textContent.includes("Sonnet")).click()`)
+	p.shows("conversation.facts.second.model.current", "sonnet")
+	feed()
+	b.says(seen(".cp-adding"), "Advises: Sonnet · change")
 	b.says(seen(".cp-two"), "Sonnet")
 	if got := b.says(seen(".cp-two")); strings.Contains(got, "setting") {
 		t.Errorf("the pick never ends: %s", got)
 	}
-	b.run(`press(document.querySelector(".cp-dialog"), "Lead: Opus")`)
 	b.says(`document.querySelector(".cp-models [aria-selected=true]").textContent`, "Opus")
 	b.says(seen(".cp-who"), "to both")
 	b.run(`document.querySelector(".cp-dialog").dispatchEvent(new Event("cancel")); document.querySelector(".cp-who").click()`)

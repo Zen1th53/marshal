@@ -1,5 +1,5 @@
 {
   "address": "web/motion",
-  "does": "Thinking bar with living particles per model, round handle.",
+  "does": "Thinking bar with living particles per model, draggable level pill.",
   "children": []
 }

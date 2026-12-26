@@ -276,7 +276,13 @@ func levelsOf(e Engine, m Model) []fields {
 	if !e.levels(m) {
 		return nil
 	}
-	return effortOptions(m)
+	options := effortOptions(m)
+	for _, option := range options {
+		if option["id"] == m.Effort {
+			option["isDefault"] = true
+		}
+	}
+	return options
 }
 
 // modelOptions is nil while the models are not known.
