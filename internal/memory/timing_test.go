@@ -198,7 +198,7 @@ func TestNoNeedlessLook(t *testing.T) {
 	}
 	kept(t, h, "Tea", "It costs 350 cents.")
 	only(told(), all)
-	// What engines were seen to ask before they had looked at the arguments.
+	// An engine that has not looked at the arguments may call the question a query, or leave it out.
 	for _, arguments := range []string{`{"query":"tea price"}`, `{}`} {
 		if got := recall(arguments); !strings.Contains(got, "350") || !strings.Contains(got, `"isError":false`) {
 			t.Error(arguments, got)

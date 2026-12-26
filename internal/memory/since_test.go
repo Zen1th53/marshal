@@ -9,7 +9,8 @@ import (
 	"unicode/utf8"
 )
 
-// A user pressed Keep, and the open session said that nothing is kept yet.
+// What a session was told at its start goes out of date when the user keeps, changes or
+// forgets a note, so its next message brings the difference, and only once.
 func TestAnOpenSessionIsToldWhatTheUserDecided(t *testing.T) {
 	h := connected()
 	engine := New() // the tools are another process
