@@ -45,8 +45,11 @@ type stage struct {
 }
 
 func (p *slowAgy) Input() io.WriteCloser { return p.toIt }
+
 func (p *slowAgy) Output() io.ReadCloser { return p.out }
-func (p *slowAgy) Stop() error           { p.toIt.Close(); return p.fromIt.Close() }
+
+func (p *slowAgy) Stop() error { p.toIt.Close(); return p.fromIt.Close() }
+
 func (p *slowAgy) write(m object) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -54,6 +57,7 @@ func (p *slowAgy) write(m object) {
 	b, _ := json.Marshal(m)
 	p.fromIt.Write(append(b, '\n'))
 }
+
 func (p *slowAgy) opts() []object {
 	return []object{
 		{"id": "model", "category": "model", "type": "select", "currentValue": p.model, "options": []object{{"value": "neon", "name": "Neon"}, {"value": "hydrogen", "name": "Hydrogen"}}},
@@ -68,9 +72,11 @@ func (p *slowAgy) tell(name string, update object) {
 	p.st.mu.Unlock()
 	p.write(object{"method": "session/update", "params": object{"sessionId": "s1", "update": update}})
 }
+
 func (p *slowAgy) chunk(text string) {
 	p.tell(text, object{"sessionUpdate": "agent_message_chunk", "messageId": "m", "content": object{"type": "text", "text": text}})
 }
+
 func (p *slowAgy) serve() {
 	defer p.fromIt.Close()
 	lines := bufio.NewScanner(p.in)

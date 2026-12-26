@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -14,11 +13,12 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/work"
 )
 
-// Work that is ordered in the chat runs as its conversation does. The played engine orders it
-// through the real tools, which run inside this process.
+// Work that is ordered in the chat or in a form runs as its conversation or its form says.
+// The played engine orders it through the real tools, which run inside this process.
 
 // piped is one of Marshal's own tool servers without a program.
 type piped struct {
@@ -27,8 +27,10 @@ type piped struct {
 }
 
 func (p piped) Input() io.WriteCloser { return p.in }
+
 func (p piped) Output() io.ReadCloser { return p.out }
-func (p piped) Stop() error           { _ = p.in.Close(); return p.out.Close() }
+
+func (p piped) Stop() error { _ = p.in.Close(); return p.out.Close() }
 
 func serveHere(program string, args []string, _ string, _ []string) (engines.Process, error) {
 	if self, _ := os.Executable(); program != self {
@@ -177,32 +179,224 @@ when: builder
 	}
 }
 
-// Changes of one's own in which nothing is changed are offered for a review in no window.
-func TestNothingChangedIsNotOffered(t *testing.T) {
+// A build that is ordered on the page runs in the mode of Settings for its engine, whatever
+// the conversation stands on, and the page has the modes for its form. One that is chosen
+// there is the one it runs in.
+func TestOrderedBuildHasTheModeOfItsForm(t *testing.T) {
 	git, folder := gitHere(t), t.TempDir()
-	r, _ := begin(t, folder, t.TempDir())
+	r, e := begin(t, folder, t.TempDir())
 	defer r.close()
 	repository(t, git, folder)
 	p, f := startPage(t, r)
-	p.say(f, "Hello")
-	id := p.until("the reply", ended(1)).Conversation.ID
-	offered := func() (page, terminal int) {
-		t.Helper()
-		own, err := r.needsOfWeb().Work.OwnIn(t.Context(), id)
-		all, err2 := r.needsOfTerminal(nil).Work.Sources(t.Context())
-		if err != nil || err2 != nil {
-			t.Fatal(err, err2)
+	p.say(f, "Begin") // in "asks", as the engine does by itself; Settings change after it
+	f = p.until("the reply", ended(1))
+	if o := next(t, e.opened); o.Mode != "asks" && o.Mode != "" || f.Conversation.Facts.Mode.Current != "asks" {
+		t.Fatalf("the conversation began in %q, the page has %q", o.Mode, f.Conversation.Facts.Mode.Current)
+	}
+	p.do("settings", "set", map[string]any{"id": "permissions", "option": f.option(t, "permissions", "Edits")})
+
+	type shown struct {
+		Places struct {
+			Work struct {
+				Modes map[string]struct {
+					Now     string
+					Options []struct{ ID, Name string }
+				}
+				Jobs []struct{ Run, Mode string }
+				Runs []struct{ ID, Mode string }
+			}
 		}
-		return len(own), len(all)
 	}
-	// The commit is there to be reviewed, and nothing else.
-	if a, b := offered(); a != 1 || b != 1 {
-		t.Fatalf("%d on the page and %d in the terminal, and nothing was changed", a, b)
+	read := func(f frame) (s shown) {
+		_ = json.Unmarshal([]byte(f.raw), &s)
+		return s
 	}
-	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package other\n"), 0o600); err != nil {
-		t.Fatal(err)
+	f = p.until("the mode of Settings in the form", func(f frame) bool { return read(f).Places.Work.Modes["claude"].Now == "edits" })
+	if list := read(f).Places.Work.Modes["claude"].Options; len(list) != 3 || list[2].Name != "Plans" {
+		t.Errorf("not the modes of the engine: %+v", list)
 	}
-	if a, b := offered(); a < 2 || b < 2 {
-		t.Fatalf("%d on the page and %d in the terminal of a real change", a, b)
+	if f.Conversation.Facts.Mode.Current != "asks" {
+		t.Error("the conversation has changed its mode")
 	}
+	for i, one := range []struct{ chosen, id, name string }{{"", "edits", "Edits"}, {"plans", "plans", "Plans"}} {
+		p.do("work", "build", map[string]any{"text": "Make it", "engine": "claude", "mode": one.chosen})
+		if o := next(t, e.opened); o.Mode != one.id || o.Folder == folder {
+			t.Errorf("with %q chosen the worker is opened in %q", one.chosen, o.Mode)
+		}
+		p.until("the run with its mode", func(f frame) bool {
+			runs := read(f).Places.Work.Runs
+			return len(runs) == i+1 && slices.ContainsFunc(runs, func(k struct{ ID, Mode string }) bool { return k.Mode == one.name }) && len(r.work.Jobs()) == 0
+		})
+	}
+}
+
+// orders opens Marshal in a repository with the played engine, which can order a worker.
+func orders(t *testing.T) (*root, *openings) {
+	t.Helper()
+	git, folder := gitHere(t), t.TempDir()
+	alone(t)
+	t.Setenv("MARSHAL_PLAYED_ENGINE", walk(t, "# What the user can say.\n", `# What the user can say.
+
+when: builder
+  call: marshal-work work_build
+    order: Write one page
+  say: The tools answered: {result}
+`))
+	e := &openings{Head: engines.New()}
+	e.StartWith(serveHere)
+	r := beginWith(t, e, folder, t.TempDir())
+	repository(t, git, folder)
+	r.beside.Go(r.openEarly) // as in root.show
+	return r, e
+}
+
+func soonTrue(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); !is(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("never came: %s", what)
+		}
+	}
+}
+
+// A worker that is ordered from the terminal has the effort that its screen shows for the
+// chosen model, though the engine was opened with another model and its effort: when the
+// window names it, and when a message comes without one.
+func TestWorkerHasTheEffortOfTheScreen(t *testing.T) {
+	for _, named := range []string{"medium", ""} {
+		t.Run("named "+named, func(t *testing.T) {
+			r, e := orders(t)
+			defer r.close()
+			window := r.needsOfTerminal(nil)
+			shown := ""
+			soonTrue(t, "the efforts in the terminal", func() bool {
+				all, _, err := window.Engines(t.Context())
+				if err != nil || len(all) != 1 || all[0].Coming {
+					return false
+				}
+				for _, m := range all[0].Models {
+					if m.ID == "middle" {
+						shown = m.UsualEffort
+					}
+				}
+				return shown != ""
+			})
+			if shown != "medium" {
+				t.Fatalf("the screen shows %q", shown)
+			}
+			soonTrue(t, "the engine that waits", func() bool { return len(e.chats(r.opened.Folder)) > 0 })
+			had := len(e.workers(r.opened.Folder))
+			conversation, steps := "", ""
+			for ev := range window.Send(t.Context(), terminal.Message{Text: "builder", Engine: "played", Model: "middle", Effort: named, Permission: "free"}) {
+				conversation, steps = ev.Conversation, steps+ev.Title+"\n"
+				if ev.Kind == terminal.Failed {
+					t.Fatal(ev.Text)
+				}
+			}
+			soonTrue(t, "the worker", func() bool { return len(e.workers(r.opened.Folder)) > had })
+			if o := e.workers(r.opened.Folder)[had]; o.Model != "middle" || o.Effort != "medium" || o.Mode != "free" {
+				t.Errorf("the worker runs with %+v", o)
+			}
+			if want := "Start a worker (Played · Played Middle · medium effort · Full access)"; !strings.Contains(steps, want) {
+				t.Errorf("the conversation does not say %q: %s", want, steps)
+			}
+			if now, known := r.conversationForWork(conversation); !known || now.Engine.Effort != "medium" {
+				t.Errorf("the conversation itself runs with %+v", now)
+			}
+			if past, err := window.OpenConversation(t.Context(), conversation); err != nil || past[0].Choice.Effort != "medium" {
+				t.Errorf("kept as %+v %v", past, err)
+			}
+		})
+	}
+}
+
+// cardShown is one of the things that wait, as the conversation shows it beside itself.
+type cardShown struct {
+	Place, ID, Job, Question, Text string
+	Blocks                         bool
+	Choices                        []struct{ ID, Label string }
+}
+
+func (f frame) cards() []cardShown {
+	var d struct{ Waits []cardShown }
+	_ = json.Unmarshal([]byte(f.raw), &d)
+	return slices.DeleteFunc(d.Waits, func(c cardShown) bool { return len(c.Choices) == 0 })
+}
+
+// A worker that was ordered in the chat is allowed or refused there with one click: the card
+// has all that the click needs. Before it no window says that the worker builds.
+func TestWorkerIsAnsweredInTheConversation(t *testing.T) {
+	r, e := orders(t)
+	defer r.close()
+	window := r.needsOfTerminal(nil)
+	p := visit(t, r)
+	f := p.until("the played engine", func(f frame) bool { return usesModel("large")(f) && f.Conversation.Facts.Mode.Current == "careful" })
+	soonTrue(t, "the models", func() bool {
+		all, _, err := window.Engines(t.Context())
+		return err == nil && len(all) == 1 && !all[0].Coming
+	})
+	had := len(e.workers(r.opened.Folder))
+	for i, c := range []struct {
+		label  string
+		opened int
+	}{{"No", 0}, {"Yes, start it", 1}} {
+		p.say(f, "builder")
+		f = p.until("the card and the end of the reply", func(f frame) bool { return len(f.cards()) == 1 && ended(i+1)(f) })
+		card := f.cards()[0]
+		if card.Place != "tasks" || !card.Blocks || !strings.Contains(card.Text, "Who does it: Played · Played Large · high effort · Ask first.") || !strings.Contains(card.Text, "Write one page") {
+			t.Fatalf("the card says %+v", card)
+		}
+		job := p.job(card.Job)
+		if job.Waits == "" {
+			t.Errorf("Tasks says that it builds: %+v", job)
+		}
+		runs, err := window.Work.Runs()
+		if err != nil || !slices.ContainsFunc(runs, func(k terminal.Run) bool { return k.ID == card.ID && k.Asks }) {
+			t.Errorf("the terminal says that it builds: %+v %v", runs, err)
+		}
+		if n := len(e.workers(r.opened.Folder)) - had; n != 0 {
+			t.Fatalf("%d workers before the answer", n)
+		}
+		at := slices.IndexFunc(card.Choices, func(o struct{ ID, Label string }) bool { return o.Label == c.label })
+		if at < 0 {
+			t.Fatalf("the card has no %q: %+v", c.label, card.Choices)
+		}
+		p.do("work", "answer", map[string]any{"id": card.Job, "question": card.Question, "choice": card.Choices[at].ID})
+		if c.opened > 0 {
+			soonTrue(t, "the worker", func() bool { return len(e.workers(r.opened.Folder)) == had+1 })
+		} else {
+			p.until("that it was not started", rawHas("You said No, so this worker was not started."))
+		}
+		f = p.until("the card is gone", func(f frame) bool {
+			return !slices.ContainsFunc(f.cards(), func(o cardShown) bool { return o.Question == card.Question && o.Job == card.Job })
+		})
+		runs, _ = window.Work.Runs()
+		if slices.ContainsFunc(runs, func(k terminal.Run) bool { return k.ID == card.ID && k.Asks }) {
+			t.Errorf("it still waits for a yes: %+v", runs)
+		}
+	}
+	if n := len(e.workers(r.opened.Folder)) - had; n != 1 {
+		t.Errorf("%d workers after one No and one Yes", n)
+	}
+}
+
+type jobShown struct{ ID, Waits string }
+
+// job is a piece of work as Tasks shows it.
+func (p *page) job(id string) (job jobShown) {
+	p.t.Helper()
+	var d struct {
+		Places struct{ Work struct{ Jobs []jobShown } }
+	}
+	raw := p.get("/api/board")
+	if err := json.Unmarshal([]byte(raw), &d); err != nil {
+		p.t.Fatal(err)
+	}
+	for _, j := range d.Places.Work.Jobs {
+		if j.ID == id {
+			return j
+		}
+	}
+	p.t.Fatalf("Tasks has no job %q: %+v", id, d.Places.Work.Jobs)
+	return job
 }

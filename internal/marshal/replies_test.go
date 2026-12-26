@@ -1,51 +1,15 @@
 package marshal
 
 import (
-	"encoding/json"
-	"io"
-	"net/http"
-	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"context"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
-	"github.com/Zen1th53/marshal/internal/work"
 )
-
-// What the branches offer and a window asks for, through the requests of the Web page.
-
-// decide presses the choice with that label on the question of the page.
-func (p *page) decide(f frame, label, words string) {
-	p.t.Helper()
-	for _, c := range f.Decision.Choices {
-		if strings.HasPrefix(c.Label, label) {
-			p.act(f, "choice:"+c.ID+"/"+c.Value, map[string]any{"action": "decide", "choice": c.ID, "value": c.Value, "text": words})
-			return
-		}
-	}
-	p.t.Fatalf("no choice %q: %+v", label, f.Decision)
-}
-
-func asks(f frame) bool { return f.Decision != nil }
-
-// get reads what the page reads beside its stream.
-func (p *page) get(path string) string {
-	p.t.Helper()
-	q, _ := http.NewRequest("GET", p.base+path, nil)
-	q.Header.Set("Authorization", "Bearer "+p.bearer)
-	reply, err := http.DefaultClient.Do(q)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	defer reply.Body.Close()
-	body, _ := io.ReadAll(reply.Body)
-	return string(body)
-}
 
 // A message that is written during a reply waits, both windows show it, and it goes out
 // by itself.
@@ -82,28 +46,6 @@ func TestNoWithWords(t *testing.T) {
 	p.decide(p.until("the question", asks), "No", "Use the other file")
 	if m := next(t, engine.got); !strings.Contains(m.Text, "Use the other file") {
 		t.Fatalf("the engine does not get the words: %q", m.Text)
-	}
-}
-
-// A used up limit is a question, not a failure: with one click the message is tried again.
-func TestLimitIsAQuestion(t *testing.T) {
-	r, engine := begin(t, t.TempDir(), t.TempDir())
-	defer r.close()
-	p, f := startPage(t, r)
-	p.say(f, "This is too much")
-	f = p.until("the question about the limit", asks)
-	next(t, engine.got)
-	var labels []string
-	for _, c := range f.Decision.Choices {
-		labels = append(labels, c.Label)
-	}
-	if len(labels) < 2 || strings.Contains(strings.Join(labels, "\n"), "Codex") {
-		t.Fatalf("not the choices, Codex is not here: %q", labels)
-	}
-	p.decide(f, "Try again", "")
-	f = p.until("the reply", complete)
-	if said(f) != "All done." {
-		t.Fatalf("not the reply: %+v", f.Thread)
 	}
 }
 
@@ -158,164 +100,166 @@ func TestKeptOverARestart(t *testing.T) {
 	}
 }
 
-// Team has every engine, also one that is not here, and Limits what is left.
-func TestTeamAndLimits(t *testing.T) {
-	r, _ := begin(t, t.TempDir(), t.TempDir())
-	defer r.close()
-	p := visit(t, r)
-	var team struct {
-		Workers []struct {
-			Provider  string
-			Installed *bool
-			SignedIn  bool
-			LeftPct   int
-			Facts     struct{ Account string }
+// stepping is an engine that tells its list, that it tries again and that a command is
+// quiet, before it says the rest.
+type stepping struct {
+	*playedEngine
+	goOn chan struct{}
+}
+
+func (s stepping) Send(ctx context.Context, to engines.Session, m engines.Message) <-chan engines.Event {
+	out := make(chan engines.Event)
+	go func() {
+		defer close(out)
+		if m.Steps {
+			out <- engines.Event{Kind: engines.KindTodo, Todo: []engines.TodoStep{{Text: "Look", State: engines.Done}, {Text: "Change", State: engines.Waiting}}}
+			out <- engines.Event{Kind: engines.KindRetry, Retry: "The service is busy. It tries again."}
+			<-s.goOn
+			out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: "1", Title: "make all", State: engines.Started}}
+			out <- engines.Event{Kind: engines.KindQuiet, Quiet: engines.Quiet{Activity: "1", Title: "make all", For: 2 * time.Minute}}
+			<-s.goOn
 		}
-	}
-	f := p.until("the engines and their limits", func(f frame) bool {
-		_ = json.Unmarshal([]byte(f.raw), &team)
-		return len(team.Workers) == 2 && team.Workers[1].LeftPct == 58
-	})
-	codex, claude := team.Workers[0], team.Workers[1]
-	if codex.Provider != "codex" || codex.Installed == nil || *codex.Installed || !claude.SignedIn || claude.Facts.Account != "a…@example.org" {
-		t.Fatalf("not how they stand: %s", f.raw)
-	}
-	p.do("team", "check", map[string]any{"engine": "claude"})
-	states, err := r.needsOfTerminal(nil).EngineStates(t.Context())
-	if err != nil || len(states) != 2 || states[0].Usable || !states[1].Usable || !strings.Contains(states[1].Account, "Max") {
-		t.Fatalf("not how they stand in the terminal window: %+v %v", states, err)
-	}
-	limits, err := r.needsOfTerminal(nil).LimitList(t.Context())
-	if err != nil || len(limits) != 1 || limits[0].Used != 42 || limits[0].Engine != "Claude Code" {
-		t.Fatalf("not the limits of the terminal window: %+v %v", limits, err)
-	}
+		for e := range s.playedEngine.Send(ctx, to, m) {
+			out <- e
+		}
+	}()
+	return out
 }
 
-// Choices on the Settings page that came later are obeyed.
-func TestLaterSettingsCount(t *testing.T) {
-	r, engine := begin(t, t.TempDir(), t.TempDir())
-	defer r.close()
-	p, f := startPage(t, r)
-	p.say(f, "The first matter")
-	f = p.until("the reply", complete)
-	next(t, engine.got)
-	for id, option := range map[string]string{"memory": "off", "claude-services": "on", "movement": "off", "worker-minutes": f.option(t, "worker-minutes", "30 minutes")} {
-		p.do("settings", "set", map[string]any{"id": id, "option": option})
-	}
-	next(t, engine.opened)
-	p.conversation(f, "new", "")
-	f = p.until("an empty conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 })
-	p.say(f, "The second matter")
-	p.until("the reply", complete)
-	if m := next(t, engine.got); strings.Contains(m.Text, "The first matter") {
-		t.Fatalf("it was told although Settings say no: %q", m.Text)
-	}
-	if o := next(t, engine.opened); !o.Services {
-		t.Fatalf("without the services: %+v", o)
-	}
-	if look := <-r.needsOfTerminal(nil).Settings.Look(t.Context()); !look.Still {
-		t.Fatalf("the terminal window still moves: %+v", look)
-	}
-	if rules := r.rulesOfWork(); rules.Minutes != 30 || rules.AtOnce != work.UsualRules().AtOnce {
-		t.Fatalf("not the rules for workers: %+v", rules)
-	}
-	if past := r.settings.History(); len(past) != 4 || !strings.Contains(past[0].By, "Web window") {
-		t.Fatalf("not in the history: %+v", past)
-	}
-}
-
-// twoEngines has Codex on this computer too.
-type twoEngines struct{ *playedEngine }
-
-func (e twoEngines) Engines() []engines.Engine {
-	all := e.playedEngine.Engines()
-	all[0].Found = true
-	return all
-}
-
-// An engine that is switched off opens for nobody, another one leads then, and it can be
-// switched on again.
-func TestSwitchedOffEngine(t *testing.T) {
+// The list, the retry and the quiet command are shown and end nothing: the reply goes on.
+func TestStepsDoNotEndTheReply(t *testing.T) {
 	alone(t)
-	r := beginWith(t, twoEngines{&playedEngine{Head: engines.New(), opened: make(chan engines.Order, 9)}}, t.TempDir(), t.TempDir())
+	engine := stepping{&playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9)}, make(chan struct{})}
+	r := beginWith(t, engine, t.TempDir(), t.TempDir())
 	defer r.close()
 	p, f := startPage(t, r)
-	if _, failure := r.openSession(t.Context(), engines.Order{Engine: "claude"}, false, nil); failure != nil || r.leading() != "claude" {
-		t.Fatalf("not open: %v, %q leads", failure, r.leading())
+	p.say(f, "Begin")
+	p.until("the list and why it tries again", rawHas("The service is busy. It tries again.", `"Change"`))
+	engine.goOn <- struct{}{}
+	p.until("the quiet command", rawHas("This command has printed nothing for", "make all"))
+	engine.goOn <- struct{}{}
+	f = p.until("the reply", complete)
+	if said(f) != "All done." || strings.Contains(f.raw, "has printed nothing") || strings.Contains(f.raw, "It tries again") {
+		t.Fatalf("not only the reply: %+v", f.Thread)
 	}
-	p.do("settings", "set", map[string]any{"id": "engines", "option": f.partOption(t, "engines", "Claude Code", "Off")})
-	if _, failure := r.openSession(t.Context(), engines.Order{Engine: "claude"}, false, nil); failure == nil || r.leading() != "codex" {
-		t.Fatalf("it was opened, and %q leads", r.leading())
-	}
-	p.do("team", "check", map[string]any{"engine": "claude"})
-	p.until("both engines in Settings, and why in Team", func(f frame) bool {
-		return f.has("engines", "On") && strings.Contains(f.raw, "It is switched off in Settings.")
-	})
-}
 
-func (f frame) partOption(t *testing.T, setting, part, name string) string {
-	t.Helper()
-	for _, g := range f.Places.Settings.Groups {
-		for _, s := range g.Settings {
-			for _, p := range s.Parts {
-				for _, o := range p.Options {
-					if s.ID == setting && p.Title == part && o.Name == name {
-						return o.ID
-					}
-				}
-			}
+	var kinds []terminal.EventKind
+	go func() { engine.goOn <- struct{}{}; engine.goOn <- struct{}{} }()
+	for e := range r.needsOfTerminal(nil).Send(t.Context(), terminal.Message{Text: "Again"}) {
+		kinds = append(kinds, e.Kind)
+		if e.Kind == terminal.ToDo && (len(e.Steps) != 2 || e.Steps[1].Text != "Change") {
+			t.Fatalf("not the list: %+v", e)
 		}
 	}
-	t.Fatalf("Settings has no %q for %q", name, part)
-	return ""
+	has := map[terminal.EventKind]bool{}
+	for _, k := range kinds {
+		has[k] = true
+	}
+	if !has[terminal.ToDo] || !has[terminal.Retry] || !has[terminal.Quiet] || kinds[len(kinds)-1] != terminal.Finished {
+		t.Fatalf("not in the terminal window: %v", kinds)
+	}
 }
 
-// Finished work goes back to the worker with the user's words, from the page. This test
-// starts git, and only git, in a temporary folder of its own.
-func TestWorkGoesBack(t *testing.T) {
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("there is no git here")
+// The engine's own list stands with its reply in the terminal after a restart too.
+func TestToDoAfterARestartInTheTerminal(t *testing.T) {
+	alone(t)
+	folder, state := t.TempDir(), t.TempDir()
+	engine := stepping{&playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9)}, make(chan struct{}, 2)}
+	engine.goOn <- struct{}{}
+	engine.goOn <- struct{}{}
+	r, id := beginWith(t, engine, folder, state), ""
+	for e := range r.needsOfTerminal(nil).Send(t.Context(), terminal.Message{Text: "Begin"}) {
+		id = e.Conversation
 	}
-	folder := t.TempDir()
-	r, engine := begin(t, folder, t.TempDir())
+	r.close()
+
+	r = beginWith(t, engine, folder, state)
 	defer r.close()
-	repository(t, git, folder)
-	p, _ := startPage(t, r)
-	c := r.needsOfTerminal(nil).Work
-	if _, err := c.SaveTasks("Task: Make the file\nDo: Write made.txt\nDone: It is there\n"); err != nil {
-		t.Fatal(err)
+	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), id)
+	if err != nil || len(past) != 2 {
+		t.Fatalf("not the conversation: %+v %v", past, err)
 	}
-	tasks, _ := c.Tasks()
-	var last terminal.Event
-	for last = range c.Build(t.Context(), tasks[0], terminal.Choice{}) {
+	if want := []terminal.ToDoStep{{Text: "Look", State: terminal.ActivityDone}, {Text: "Change"}}; !slices.Equal(past[1].Steps, want) {
+		t.Fatalf("not the list: %+v", past[1].Steps)
 	}
-	if last.Kind != terminal.Finished {
-		t.Fatalf("not built: %+v", last)
+}
+
+// A No is an answer: more of the reply follows, it ends well, and it is kept so.
+func TestNoGoesOnAndIsKept(t *testing.T) {
+	folder, state := t.TempDir(), t.TempDir()
+	r, _ := begin(t, folder, state)
+	p, f := startPage(t, r)
+	p.say(f, "Please ask")
+	f = p.until("the question", func(f frame) bool { return f.Decision != nil })
+	no := f.Decision.Choices[1]
+	p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value})
+	f = p.until("the end of the reply and its lines in the journal", func(f frame) bool { return ended(1)(f) && len(f.Activity) == 2 })
+	if said(f) != "You chose n.All done." {
+		t.Fatalf("nothing followed the No: %+v", f.Thread)
 	}
-	o := next(t, engine.opened)
-	own, err := filepath.EvalSymlinks(o.Folder)
-	if err != nil {
-		t.Fatal(err)
+	if f.Activity[1].Text != "A turn with Claude Code started." || !strings.HasPrefix(f.Activity[0].Text, "The turn finished after ") {
+		t.Fatalf("not the lines of this turn: %+v", f.Activity)
 	}
-	if o.Folder == r.opened.Folder || o.Services || len(o.Tools) != 2 || !slices.Contains(o.Tools[1].Args, own) || slices.Contains(o.Tools[1].Args, r.opened.Folder) {
-		t.Fatalf("not a worker with the tools of its own copy: %+v", o)
+	r.close()
+
+	r, _ = begin(t, folder, state)
+	defer r.close()
+	all, err := r.conversations()
+	if err != nil || len(all) != 1 {
+		t.Fatalf("not kept: %+v %v", all, err)
 	}
-	next(t, engine.got)
-	p.showsEnded(last.Job)
-	p.do("work", "goon", map[string]any{"id": last.Job, "text": "Make it blue"})
-	if m := next(t, engine.got); !strings.Contains(m.Text, "Make it blue") {
-		t.Fatalf("the worker does not get the words: %q", m.Text)
+	turns, err := r.turns(all[0].ID)
+	if err != nil || len(turns) != 1 || turns[0].State != "finished" || turns[0].Failure != "" || turns[0].Facts.ContextUsed != 250 {
+		t.Fatalf("not kept as finished: %+v %v", turns, err)
 	}
-	if err := os.WriteFile(filepath.Join(folder, "own.txt"), []byte("mine\n"), 0o600); err != nil {
-		t.Fatal(err)
+}
+
+// An opened step shows what it changed, now and later, in both windows.
+func TestStepShowsItsChange(t *testing.T) {
+	r, _ := beginDuo(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	p, f := startPage(t, r)
+	p.say(f, "change it")
+	f, turn := p.both("the reply", 1)
+	at := slices.IndexFunc(turn.Blocks, func(b shownBlock) bool { return b.Kind == "tool_use" })
+	if at < 0 {
+		t.Fatalf("no step: %+v", turn)
 	}
-	changes, err := c.Sources(t.Context())
-	if err != nil || len(changes) == 0 {
-		t.Fatalf("no changes of one's own: %+v %v", changes, err)
+	if got := p.get("/api/conversation/output?conversation=" + f.Conversation.ID + "&block=" + turn.Blocks[at].ID); !strings.Contains(got, "+ new line") {
+		t.Fatalf("not on the page: %s", got)
 	}
-	if got := p.get("/api/places/work?own=" + url.QueryEscape(changes[0].ID)); !strings.Contains(got, "own.txt") || !strings.Contains(got, "mine") {
-		t.Fatalf("the page does not show the own change: %s", got)
+	all, _ := r.conversation.Conversations()
+	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), all[0].ID)
+	if err != nil || !slices.ContainsFunc(past[1].Pieces, func(x terminal.PastPiece) bool {
+		return x.Activity != nil && x.Activity.Change == "- old line\n+ new line"
+	}) {
+		t.Fatalf("not in the terminal: %+v %v", past, err)
 	}
-	p.until("the second run at its end", func(f frame) bool { return strings.Count(f.raw, "Build of “Make the file” finished.") >= 2 })
+}
+
+// Stop on the page ends a reply that was sent from the terminal window and writes already.
+func TestPageStopsAReplyOfTheTerminal(t *testing.T) {
+	r, e := beginPlanning(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	needs := r.needsOfTerminal(nil)
+	p, f := startPage(t, r)
+	p.say(f, "Begin")
+	f = p.until("the first reply", ended(1))
+	all, _ := r.conversation.Conversations()
+	over := make(chan terminal.Event, 1)
+	go func() {
+		var last terminal.Event
+		for last = range needs.Send(context.Background(), terminal.Message{Conversation: all[0].ID, Text: "Go on for ever"}) {
+		}
+		over <- last
+	}()
+	next(t, e.begun)
+	f = p.until("its text on the page", func(f frame) bool {
+		return len(f.Thread.Turns) == 2 && f.Thread.Turns[1].State == "streaming" && strings.Contains(f.raw, "I begin.")
+	})
+	p.post("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "stop", "turn": f.Thread.Turns[1].ID, "request": "stop"})
+	if last := next(t, over); !last.Stopped {
+		t.Fatalf("not stopped: %+v", last)
+	}
+	p.until("the end on the page", func(f frame) bool { return len(f.Thread.Turns) == 2 && f.Thread.Turns[1].State != "streaming" })
 }

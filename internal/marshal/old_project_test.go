@@ -22,17 +22,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/terminal"
 )
 
-// said is all that was said beside the replies, a notice in a line.
-func (e *earlier) said() string {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	var all []string
-	for _, n := range e.notes {
-		all = append(all, n.text)
-	}
-	return strings.Join(all, "\n")
-}
-
 // oldProject is one of the published Marshal 1.0.8, with the user's settings of then.
 type oldProject struct {
 	t           *testing.T
@@ -164,20 +153,6 @@ func (o oldProject) files() map[string]string {
 func (o oldProject) opened(state string) *root {
 	o.t.Helper()
 	return beginWith(o.t, &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}, o.folder, state)
-}
-
-// notice is the text and the lines of one that the page shows, and the button with where it
-// leads; "" when it is not there.
-func (f frame) notice(part string) (text, button string) {
-	for _, n := range f.Told {
-		if text = strings.Join(append([]string{n.Text}, n.Lines...), "\n"); strings.Contains(text, part) {
-			if n.Look != nil {
-				button = n.Look.Button + " " + n.Look.Section + "/" + n.Look.Detail
-			}
-			return text, button
-		}
-	}
-	return "", ""
 }
 
 func (f frame) chosen(setting, part, option string) bool {
@@ -417,5 +392,304 @@ func TestLookForUpdatesWaitsForTheOldChoice(t *testing.T) {
 	starting.end()
 	if look() {
 		t.Error("it looks while it closes")
+	}
+}
+
+func (o oldProject) says(args ...string) string {
+	o.t.Helper()
+	cmd := exec.Command(o.git, args...)
+	cmd.Dir = o.folder
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		o.t.Fatalf("git %v: %v %s", args, err, out)
+	}
+	return string(out)
+}
+
+// The terminal says why the work of an older Marshal is not in its list, too.
+func TestTerminalSaysWhyOlderWorkIsHeld(t *testing.T) {
+	o := newOldProject(t)
+	o.branch("marshal/RUN-1/hours", "hours.txt")
+	o.base(`{"work_mode":"manual"}`, `{"State":"dispatching","Settings":{"work_mode":"manual"},"Tasks":[{"Branch":"marshal/RUN-1/hours","State":"handed_in","Title":"Make the hours","ResultCommit":"c1"}]}`)
+	o.run("branch", "mine", "marshal/RUN-1/hours")
+	o.run("checkout", "-q", "mine")
+	o.write(filepath.Join(o.folder, "more.txt"), "more\n")
+	o.run("add", "more.txt")
+	o.run("commit", "-q", "-m", "More")
+	o.run("checkout", "-q", "main")
+	end := o.opens()
+	r := o.opened(t.TempDir())
+	defer r.close()
+	list := r.needsOfTerminal(nil).Work.Branches
+	names := func(all []terminal.Branch) []string {
+		return convert(all, func(b terminal.Branch) string { return b.Name })
+	}
+	all, err := list(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "of the older Marshal waits") || !slices.Equal(names(all), []string{"mine"}) {
+		t.Errorf("held: %q %v", names(all), err)
+	}
+	end()
+	soonTrue(t, "the list without a reason", func() bool {
+		all, err = list(t.Context())
+		return err == nil && slices.Contains(names(all), "marshal/RUN-1/hours")
+	})
+}
+
+// What a user of 1.0.8 chose about a hot computer comes over and is told, counts for the
+// warnings, and a click on the page changes it. Back to default it does not come again.
+func TestHeatIsASetting(t *testing.T) {
+	o := newOldProject(t)
+	o.write(o.preferences, `{"revision":2,"values":{"thermal-trigger":"80","thermal-release":"70","thermal-window":"10"},"changes":[]}`)
+	o.base(`{"work_mode":"manual"}`, `{}`)
+	h := newHeads()
+	h.engines = &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}
+	r, err := open(h, o.folder, t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.close()
+	// The first reading comes after the start; until then nobody knows whether there are degrees.
+	r.computer.mu.Lock()
+	r.computer.last = project.Computer{CelsiusKnown: true, Celsius: 50}
+	r.computer.mu.Unlock()
+	close(r.computer.there)
+	<-r.before.over
+	p, f := startPage(t, r)
+	told := func(f frame) bool { text, _ := f.notice("Warn me when the computer is hot"); return text != "" }
+	if !told(f) {
+		f = p.until("the notice", told)
+	}
+	if text, _ := f.notice("Warn me when the computer is hot"); !strings.Contains(text, "(Yes, from 80 °C until it is below 70 °C, measured over 10 seconds)") {
+		t.Errorf("told: %s", text)
+	}
+	if g := r.heatGuard(); g != (project.HeatGuard{From: 80, Until: 70, Over: 10 * time.Second}) {
+		t.Errorf("not what was chosen: %+v", g)
+	}
+
+	p.do("settings", "reload", map[string]any{})
+	f = p.until("the temperatures", func(f frame) bool { return f.chosen("heat", "From", "80 °C") })
+	p.do("settings", "set", map[string]any{"id": "heat", "option": f.partOption(t, "heat", "From", "95 °C")})
+	p.until("the click", func(f frame) bool { return f.chosen("heat", "From", "95 °C") })
+	if g := r.heatGuard(); g != (project.HeatGuard{From: 95, Over: 10 * time.Second}) {
+		t.Errorf("the click does not count: %+v", g)
+	}
+	p.do("settings", "reset", map[string]any{"id": "heat"})
+	p.until("the default", func(f frame) bool { return f.chosen("heat", "From", "90 °C") })
+	if g := r.heatGuard(); g != (project.HeatGuard{}) {
+		t.Errorf("the old choice came again: %+v", g)
+	}
+	found := false
+	groups, err := r.needsOfTerminal(nil).Settings.List(t.Context())
+	for _, g := range groups {
+		for _, s := range g.Settings {
+			found = found || s.ID == "heat" && len(s.Parts) == 3 && s.Kind == terminal.SettingChoice
+		}
+	}
+	if err != nil || !found {
+		t.Errorf("not in the terminal: %v", err)
+	}
+}
+
+// An earlier Marshal's conversation stays whole on the page while it is open, and so does the
+// new one that went on from it, also when it is opened again.
+func TestEarlierConversationStaysWhole(t *testing.T) {
+	folder := t.TempDir()
+	old := filepath.Join(folder, ".marshal")
+	if err := os.Mkdir(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "marshal-chat-tail.json"), []byte(`{"messages":[{"role":"owner","text":"First"},{"role":"marshal","text":"One."},`+
+		`{"role":"owner","text":"Second"},{"role":"marshal","text":"Two."},{"role":"owner","text":"Third"},{"role":"marshal","text":"Three."}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := begin(t, folder, t.TempDir())
+	defer r.close()
+	p, f := startPage(t, r)
+	stays := func(what string, f frame, want ...string) frame {
+		t.Helper()
+		shown := func(f frame) (all []string) {
+			for _, one := range f.Thread.Turns {
+				all = append(all, one.Prompt)
+			}
+			return all
+		}
+		if !slices.Equal(shown(f), want) { // a frame comes only when something is new
+			f = p.until(what, func(f frame) bool { return slices.Equal(shown(f), want) })
+		}
+		for end := time.After(2500 * time.Millisecond); ; { // the page is brought up to date each second
+			select {
+			case f = <-p.frames:
+				if got := shown(f); !slices.Equal(got, want) {
+					t.Fatalf("%s: %q", what, got)
+				}
+			case <-end:
+				return f
+			}
+		}
+	}
+	p.conversation(f, "resume", p.conversation(f, "sessions", "").Sessions[0].ID)
+	f = stays("the old conversation", f, "First", "Second", "Third")
+	p.say(f, "Fourth")
+	f = p.until("the reply", ended(4))
+	f = stays("the new conversation", f, "First", "Second", "Third", "Fourth")
+	p.conversation(f, "new", "")
+	f = p.until("an empty conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 })
+	all, err := r.conversation.Conversations()
+	if err != nil || len(all) != 1 {
+		t.Fatalf("not one new conversation: %+v %v", all, err)
+	}
+	turns, err := r.needsOfWeb().Conversation.Open(all[0].ID)
+	for i, one := range turns { // the page offers to begin anew only from a turn with an ID
+		if err != nil || len(turns) != 4 || (one.ID == "") != (i < 3) {
+			t.Fatalf("not the IDs: %+v %v", turns, err)
+		}
+	}
+	p.conversation(f, "resume", all[0].ID)
+	stays("the new conversation, opened again", f, "First", "Second", "Third", "Fourth")
+}
+
+// The branches of an older Marshal are not offered while it is open, also when it is opened
+// after this one, and taking one in is refused. When it ends they are there again.
+func TestBranchesOfAnOlderMarshalThatIsOpenedLater(t *testing.T) {
+	o := newOldProject(t)
+	o.branch("marshal/RUN-1/hours", "hours.txt")
+	o.base(`{"work_mode":"manual"}`, `{"State":"dispatching","Settings":{"work_mode":"manual"},"Tasks":[{"Branch":"marshal/RUN-1/hours","State":"handed_in","Title":"Make the hours","ResultCommit":"c1"}]}`)
+	r := o.opened(t.TempDir())
+	defer r.close()
+	p, _ := startPage(t, r)
+	offered := func() bool { return strings.Contains(p.get("/api/places/work?what=branches"), "marshal/RUN-1/hours") }
+	if !offered() {
+		t.Fatal("it is not offered at all")
+	}
+	end := o.opens()
+	p.until("that it is open", rawHas("An older Marshal has this folder open too."))
+	if offered() {
+		t.Error("its half-done work is offered")
+	}
+	if said := p.get("/api/places/work?what=branches"); !strings.Contains(said, "Work of the older Marshal waits") {
+		t.Errorf("nothing says why it is not offered: %s", said)
+	}
+	if got := p.ask("/api/do", map[string]any{"section": "work", "action": "bring", "id": "marshal/RUN-1/hours"}); got["status"] != "refused" || !strings.Contains(got["text"].(string), "left alone here until that one is closed") {
+		t.Errorf("not refused: %v", got)
+	}
+	end()
+	f := p.until("that it has ended", func(f frame) bool {
+		text, _ := f.notice("An older Marshal has this folder open too.")
+		return text == ""
+	})
+	if !offered() {
+		t.Error("it is not offered again")
+	}
+	f = p.until("the way to it", func(f frame) bool {
+		_, button := f.notice("Make the hours")
+		return button == "Look at it tasks/branches"
+	})
+	if len(f.Told) == 0 {
+		t.Error("nothing is told")
+	}
+	if lines, err := r.opened.LastLines(50); err != nil || slices.ContainsFunc(lines, func(l project.Line) bool { return strings.Contains(l.Text, "Make the hours") }) {
+		t.Errorf("a report would tell it: %+v %v", lines, err)
+	}
+}
+
+// leftInAuto is a project that an earlier Marshal left in Auto, with a run that did not end.
+func leftInAuto(t *testing.T) (folder string) {
+	t.Helper()
+	folder = t.TempDir()
+	old := filepath.Join(folder, ".marshal")
+	if err := os.Mkdir(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "marshal-chat-tail.json"),
+		[]byte(`{"messages":[{"role":"owner","text":"One more thing"},{"role":"marshal","text":"Yes?"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(old, "state.db")) // the project branch brings the driver
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE projects (project_id TEXT PRIMARY KEY, repository TEXT NOT NULL);
+		CREATE TABLE marshal_settings (project_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, data_json TEXT NOT NULL);
+		CREATE TABLE marshal_runs (run_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, revision INTEGER NOT NULL, data_json TEXT NOT NULL);
+		CREATE TABLE execution_plans (plan_id TEXT, version INTEGER, project_id TEXT, state TEXT);
+		CREATE TABLE execution_plan_active (project_id TEXT PRIMARY KEY, plan_id TEXT, version INTEGER);
+		CREATE TABLE operator_read_grants (project_identity TEXT, folder TEXT, allowed INTEGER);
+		INSERT INTO projects VALUES ('P', '/sample');
+		INSERT INTO marshal_settings VALUES ('P', 1, '{"work_mode":"auto"}');
+		INSERT INTO marshal_runs VALUES ('run-1', 'P', 1, '{"State":"reviewing","Settings":{"work_mode":"auto"},"Tasks":[{"Branch":"marshal/run-1/a"}]}');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return folder
+}
+
+// An earlier Marshal's conversation is in both lists, can be read, and goes on as
+// a new one whose engine knows it, also after a restart. What became of its Auto run
+// is told in both windows.
+func TestEarlierConversationGoesOn(t *testing.T) {
+	folder := leftInAuto(t)
+	state := t.TempDir()
+	r, engine := begin(t, folder, state)
+	defer func() { r.close() }()
+	p := visit(t, r)
+	f := p.until("the notices and the engines", func(f frame) bool {
+		return len(f.Told) == 2 && f.Conversation.Facts.Model.Current == "opus"
+	})
+	notes := strings.Join(f.told(), "\n")
+	if !strings.Contains(notes, "Manual") || !strings.Contains(notes, "Its work is kept.") {
+		t.Fatalf("not told: %q", notes)
+	}
+	says := r.needsOfTerminal(nil).Says(t.Context())
+	for range 2 {
+		if other := next(t, says); !strings.Contains(notes, other.Text) || other.Text == "" {
+			t.Fatalf("not told in the terminal window: %+v", other)
+		}
+	}
+	list := p.conversation(f, "sessions", "")
+	if len(list.Sessions) != 1 || list.Sessions[0].Note != "earlier version" || !list.Sessions[0].ReadOnly {
+		t.Fatalf("not in the list: %+v", list)
+	}
+	p.conversation(f, "resume", list.Sessions[0].ID)
+	f = p.until("the old turn", complete)
+	if f.Thread.Turns[0].Prompt != "One more thing" || said(f) != "Yes?" {
+		t.Fatalf("not the old turn: %+v", f.Thread)
+	}
+	p.say(f, "Rename the file")
+	f = p.until("the reply", ended(2))
+	m := next(t, engine.got)
+	for _, part := range []string{"One more thing", "Yes?", "Rename the file"} {
+		at := strings.Index(m.Text, part)
+		if at < 0 {
+			t.Fatalf("the engine does not know %q: %s", part, m.Text)
+		}
+		m.Text = m.Text[at:]
+	}
+
+	rows, err := r.needsOfTerminal(nil).Conversations(t.Context(), "")
+	if err != nil || len(rows) != 2 || rows[0].Title != "Rename the file" || rows[0].Note != "" || rows[1].Note != "earlier version" {
+		t.Fatalf("not the list of the terminal: %+v %v", rows, err)
+	}
+	var last terminal.Event
+	for e := range r.needsOfTerminal(nil).Send(t.Context(), terminal.Message{Text: "And now?", Conversation: rows[1].ID}) {
+		last = e
+	}
+	if last.Kind != terminal.Finished || last.Conversation == rows[1].ID {
+		t.Fatalf("not a new conversation: %+v", last)
+	}
+	if r.rename(rows[1].ID, "x") == nil || r.delete(rows[1].ID) == nil {
+		t.Fatal("an earlier conversation was changed")
+	}
+
+	r.close()
+	r, _ = begin(t, folder, state)
+	<-r.before.over
+	if again := strings.Split(r.before.said(), "\n"); len(again) != 2 || !strings.Contains(notes, again[0]) || !strings.Contains(notes, again[1]) {
+		t.Fatalf("not told again, though nobody has put it away: %q", again)
+	}
+	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), last.Conversation)
+	if err != nil || len(past) != 4 || past[0].Text != "One more thing" || past[1].Pieces[0].Text != "Yes?" || past[2].Text != "And now?" {
+		t.Fatalf("the old turns are not in the new conversation: %+v %v", past, err)
 	}
 }

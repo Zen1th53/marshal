@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -13,12 +15,11 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
-	"github.com/Zen1th53/marshal/internal/memory"
 	"github.com/Zen1th53/marshal/internal/terminal"
 )
 
-// Two models in one conversation, and one model that is the same in every window, seen
-// from the Web page. Only the engines are played: two of them, each session by itself.
+// Two models in one conversation, seen from the Web page and the terminal, and what the
+// second may do. Most tests play two engines, each session by itself.
 
 type duo struct {
 	*playedEngine
@@ -104,7 +105,9 @@ func (d *duo) SetMode(_ context.Context, s engines.Session, mode string) (engine
 }
 
 func (d *duo) EngineID(s engines.Session) string { return d.of(s).id }
-func (d *duo) Cancel(s engines.Session)          { d.of(s).stop <- struct{}{} }
+
+func (d *duo) Cancel(s engines.Session) { d.of(s).stop <- struct{}{} }
+
 func (d *duo) Answer(s engines.Session, _, choice string) *engines.Failure {
 	d.of(s).answers <- choice
 	return nil
@@ -448,52 +451,6 @@ func TestTwoModelsOverARestart(t *testing.T) {
 	}
 }
 
-// A model that is chosen in one window is the one in the other, before any message.
-func TestOneModelInAllWindows(t *testing.T) {
-	r, d := beginDuo(t, t.TempDir(), t.TempDir())
-	defer r.close()
-	p, f := startPage(t, r)
-	p.say(f, "Look at it")
-	f, _ = p.both("a reply", 1)
-	all, _ := r.conversation.Conversations()
-	id, window := all[0].ID, r.needsOfTerminal(nil)
-	news := window.News(t.Context())
-
-	p.press(f, map[string]any{"action": "model", "provider": "codex", "value": "mini"})
-	for {
-		if n := next(t, news); n.Kind == terminal.PairChanged {
-			if n.Conversation != id || n.Lead.EngineID != "codex" || n.Lead.ModelID != "mini" || n.Second.EngineID != "" {
-				t.Fatalf("the terminal heard %+v", n)
-			}
-			break
-		}
-	}
-	if past, err := window.OpenConversation(t.Context(), id); err != nil || past[0].Choice.ModelID != "mini" {
-		t.Fatalf("opened with another model: %+v %v", past, err)
-	}
-	for e := range window.Send(t.Context(), terminal.Message{Conversation: id, Text: "Go on"}) {
-		if e.Kind == terminal.Failed {
-			t.Fatal(e.Text)
-		}
-	}
-	if o := d.last(t, "codex").order; o.Model != "mini" {
-		t.Fatalf("the message of the terminal went to %q", o.Model)
-	}
-
-	if err := window.Two.Choose(t.Context(), id, terminal.Choice{EngineID: "claude", ModelID: "opus"}, terminal.Choice{}); err != nil {
-		t.Fatal(err)
-	}
-	f = p.until("the choice of the terminal", func(f frame) bool {
-		return f.Marshal.Provider == "claude" && len(f.Thread.Turns) == 2 && strings.Contains(f.raw, `"run":"ready"`)
-	})
-	n := d.count("claude")
-	p.say(f, "And you")
-	p.both("its reply", 3)
-	if d.count("claude") != n+1 {
-		t.Fatal("the message of the page went to another engine")
-	}
-}
-
 // The terminal gets one stream in which each of the two ends for itself, also when the
 // message cannot begin.
 func TestTwoModelsInTheTerminal(t *testing.T) {
@@ -551,29 +508,6 @@ func TestTwoModelsInTheTerminal(t *testing.T) {
 	}
 }
 
-// An opened step shows what it changed, now and later, in both windows.
-func TestStepShowsItsChange(t *testing.T) {
-	r, _ := beginDuo(t, t.TempDir(), t.TempDir())
-	defer r.close()
-	p, f := startPage(t, r)
-	p.say(f, "change it")
-	f, turn := p.both("the reply", 1)
-	at := slices.IndexFunc(turn.Blocks, func(b shownBlock) bool { return b.Kind == "tool_use" })
-	if at < 0 {
-		t.Fatalf("no step: %+v", turn)
-	}
-	if got := p.get("/api/conversation/output?conversation=" + f.Conversation.ID + "&block=" + turn.Blocks[at].ID); !strings.Contains(got, "+ new line") {
-		t.Fatalf("not on the page: %s", got)
-	}
-	all, _ := r.conversation.Conversations()
-	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), all[0].ID)
-	if err != nil || !slices.ContainsFunc(past[1].Pieces, func(x terminal.PastPiece) bool {
-		return x.Activity != nil && x.Activity.Change == "- old line\n+ new line"
-	}) {
-		t.Fatalf("not in the terminal: %+v %v", past, err)
-	}
-}
-
 // What went wrong only at the end of both replies is told, and nothing is told twice.
 func TestEndOfTwoReplies(t *testing.T) {
 	r, _ := beginDuo(t, t.TempDir(), t.TempDir())
@@ -595,47 +529,270 @@ func TestEndOfTwoReplies(t *testing.T) {
 	}
 }
 
-// Where the chosen engine is not installed, one click lets another one answer.
-func TestAnotherEngineForAMissingOne(t *testing.T) {
-	r, d := beginDuo(t, t.TempDir(), t.TempDir())
+// The second model of the played engine keeps to its reading mode: what it changes without
+// asking is not written, and reads as declined in both windows. The same words to the lead
+// write the file.
+func TestSecondWritesNothing(t *testing.T) {
+	r, p := playedHere(t, filepath.Join(t.TempDir(), "walk.play"))
 	defer r.close()
-	d.gone = "codex"
-	p, f := startPage(t, r)
-	p.press(f, map[string]any{"action": "model", "provider": "codex", "value": "gpt"})
-	f = p.until("Codex", func(f frame) bool { return f.Marshal.Provider == "codex" })
-	p.say(f, "Look at it")
-	f = p.until("the question", asks)
-	p.decide(f, "Go on with Claude Code", "")
-	if _, turn := p.both("the reply of the other", 1); !strings.Contains(turn.text(), "claude says yes.") {
-		t.Fatalf("another one did not answer: %+v", turn)
+	f := p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "large" })
+	p.press(f, map[string]any{"action": "second", "value": "add"})
+	f = p.until("the second", func(f frame) bool { return drawn(f).Conversation.Facts.Second != nil })
+	written := filepath.Join(r.opened.Folder, "played", "settings.md")
+
+	p.press(f, map[string]any{"action": "who", "value": "second"})
+	f = p.until("who answers", func(f frame) bool { return drawn(f).Conversation.Facts.Who == "second" })
+	p.say(f, "edit")
+	f, turn := p.both("the second alone", 1)
+	if turn.Second == nil || !turn.Absent || !strings.Contains(turn.Second.text(), "Now the real change") {
+		t.Fatalf("the second did not come to its change: %+v", turn)
+	}
+	if !slices.ContainsFunc(turn.Second.Blocks, func(b shownBlock) bool { return b.Kind == "tool_use" && b.State == "declined" }) {
+		t.Fatalf("no step was refused by the mode: %+v", turn.Second.Blocks)
+	}
+	c, _ := r.conversation.Conversations()
+	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), c[0].ID)
+	if err != nil || !slices.ContainsFunc(past, func(m terminal.Past) bool {
+		return slices.ContainsFunc(m.Pieces, func(x terminal.PastPiece) bool {
+			return x.Activity != nil && x.Activity.State == terminal.ActivityRefused
+		})
+	}) {
+		t.Fatalf("not declined in the terminal: %+v %v", past, err)
+	}
+	if _, err := os.Stat(written); !os.IsNotExist(err) {
+		t.Fatalf("the second wrote into the project: %v", err)
+	}
+
+	p.press(f, map[string]any{"action": "who", "value": "lead"})
+	f = p.until("who answers", func(f frame) bool { return drawn(f).Conversation.Facts.Who == "lead" })
+	p.say(f, "edit")
+	p.until("the lead's question", asks)
+	if _, err := os.Stat(written); err != nil {
+		t.Fatalf("the script writes nothing at all: %v", err)
 	}
 }
 
-// The terminal hears that a memory waits, and that it was decided on the page.
-func TestTerminalHearsOfMemories(t *testing.T) {
+// An engine that is not sure is no second, and both windows say why.
+func TestSecondIsToldBefore(t *testing.T) {
+	r, d := beginDuo(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	d.advice.Store(&engines.Advice{Line: "It can write."})
+	says := func(want string) func(frame) bool {
+		return func(f frame) bool {
+			adds := drawn(f).Conversation.Facts.Adds
+			return adds != nil && adds.Says == want
+		}
+	}
+	inTerminal := func() terminal.Engine {
+		all, _, err := r.needsOfTerminal(nil).Engines(t.Context())
+		at := slices.IndexFunc(all, func(e terminal.Engine) bool { return e.ID == "codex" })
+		if err != nil || at < 0 {
+			t.Fatalf("no Codex: %+v %v", all, err)
+		}
+		return all[at]
+	}
+	if e := inTerminal(); e.AsSecond != "It can write." || !e.NotSecond {
+		t.Fatalf("the terminal says %q, %v", e.AsSecond, e.NotSecond)
+	}
+	if may := r.needsOfWeb().Conversation.Two.Advising("codex"); may.Possible || may.Text == "" {
+		t.Fatalf("the page offers it: %+v", may)
+	}
+	d.advice.Store(&engines.Advice{Can: true})
+	p := visit(t, r)
+	p.until("no sentence", says(""))
+	if e := inTerminal(); e.AsSecond != "" || e.NotSecond {
+		t.Fatalf("the terminal says %q, %v", e.AsSecond, e.NotSecond)
+	}
+	d.advice.Store(&engines.Advice{Line: "It cannot only read."})
+	if e := inTerminal(); e.AsSecond == "" || !e.NotSecond {
+		t.Fatalf("the terminal offers it: %q, %v", e.AsSecond, e.NotSecond)
+	}
+}
+
+// A step that Marshal refused is declined and not failed, in both windows.
+// pastOf is the only conversation as the terminal opens it, once its last reply is saved. The
+// page can show the end of a reply a moment before that.
+func pastOf(t *testing.T, r *root) (past []terminal.Past, err error) {
+	t.Helper()
+	c, _ := r.conversation.Conversations()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		past, err = r.needsOfTerminal(nil).OpenConversation(t.Context(), c[0].ID)
+		if err != nil || len(past) > 0 && !past[len(past)-1].Running {
+			break
+		}
+	}
+	return past, err
+}
+
+func TestRefusedStepIsDeclined(t *testing.T) {
 	r, _ := beginDuo(t, t.TempDir(), t.TempDir())
 	defer r.close()
-	window := r.needsOfTerminal(nil)
-	changed := window.Memory.WaitingChanged(t.Context())
-	d := storeOfMemory(r.opened)
-	other := memory.New() // as the tool server of an engine
-	other.Connect(d)
-	var told strings.Builder
-	if err := other.ServeTools(t.Context(), "c1", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_remember",`+
-		`"arguments":{"title":"Ship on Mondays","body":"The user wants it so.","kind":"decision"}}}`+"\n"), &told); err != nil {
+	p, f := startPage(t, r)
+	f = p.addSecond(f)
+	p.say(f, "codex may not")
+	_, turn := p.both("both replies", 1)
+	if turn.Second == nil || !slices.ContainsFunc(turn.Second.Blocks, func(b shownBlock) bool { return b.Kind == "tool_use" && b.State == "declined" }) {
+		t.Fatalf("not declined on the page: %+v", turn.Second)
+	}
+	past, err := pastOf(t, r)
+	if err != nil || len(past) != 3 || !slices.ContainsFunc(past[2].Pieces, func(x terminal.PastPiece) bool {
+		return x.Activity != nil && x.Activity.State == terminal.ActivityRefused
+	}) {
+		t.Fatalf("not declined in the terminal: %+v %v", past, err)
+	}
+}
+
+// Marshal was killed when only the second was still writing: its message can be sent again,
+// and only to it.
+func TestOnlyTheSecondIsAskedAgain(t *testing.T) {
+	folder, state := t.TempDir(), t.TempDir()
+	killed, _ := beginDuo(t, folder, state)
+	defer killed.close()
+	p, f := startPage(t, killed)
+	f = p.addSecond(f)
+	p.say(f, "codex waits")
+	p.until("the end of the lead", func(f frame) bool {
+		all := drawn(f).Thread.Turns
+		return len(all) == 1 && all[0].State == "complete" && all[0].Second != nil && all[0].Second.text() != ""
+	})
+	// What came is saved a moment later. The copy is taken when the end of the lead and the
+	// beginning of the second stand on the disk.
+	saved := func() bool {
+		all, err := killed.needsOfConversation().Store.List("turn")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(all, func(c conversation.Record) bool {
+			var t conversation.Turn
+			_ = json.Unmarshal(c.Data, &t)
+			return !t.CutOff && t.State == conversation.TurnFinished && t.SecondReply != nil && t.SecondReply.CutOff && len(t.SecondReply.Reply) > 0
+		})
+	}
+	for end := time.Now().Add(10 * time.Second); !saved(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the replies were never saved")
+		}
+	}
+	left := t.TempDir()
+	if err := os.CopyFS(left, os.DirFS(state)); err != nil {
 		t.Fatal(err)
 	}
-	next(t, changed)
-	all, err := window.Memory.Waiting()
-	if err != nil || len(all) != 1 {
-		t.Fatalf("nothing waits: %+v %v %s", all, err, told.String())
+
+	r, d := beginDuo(t, folder, left)
+	defer r.close()
+	p, f = startPage(t, r)
+	id := p.conversation(f, "sessions", "").Sessions[0].ID
+	p.conversation(f, "resume", id)
+	f = p.until("the offer", rawHas(`"onlySecond":true`))
+	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), id)
+	if err != nil || len(past) != 3 || past[1].CutOff || !past[2].CutOff {
+		t.Fatalf("not only the second is cut off in the terminal: %+v %v", past, err)
 	}
+	p.post("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": "send-again", "message": past[0].Turn, "request": "again"})
+	p.until("the second at work", func(frame) bool { return d.count("codex") == 1 })
+	if n := d.count("claude"); n != 0 {
+		t.Fatalf("the lead was asked %d times", n)
+	}
+	for _, s := range d.sessions("codex") {
+		s.stop <- struct{}{}
+	}
+}
+
+// answers chooses who replies to the next message.
+func (p *page) answers(f frame, who string) frame {
+	p.t.Helper()
+	p.press(f, map[string]any{"action": "who", "value": who})
+	return p.until("who answers", func(f frame) bool { return drawn(f).Conversation.Facts.Who == who })
+}
+
+// The script of this second changes a file in its reading mode without a word. It is held
+// before that: the file stays as it was, and the reply goes on. The lead changes the same file.
+func TestDisobedientSecondIsHeldBefore(t *testing.T) {
+	r, p := playedHere(t, walk(t, "Only reads and advises | only reads", "Only reads and advises | asks for everything"))
+	defer r.close()
+	file := filepath.Join(r.opened.Folder, "played", "settings.md")
+	const mine = "These are my own settings.\n"
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "large" })
+	p.press(f, map[string]any{"action": "second", "value": "add"})
+	f = p.until("the second", func(f frame) bool { return drawn(f).Conversation.Facts.Second != nil })
+	f = p.answers(f, "second")
+	p.say(f, "edit")
+	f, turn := p.both("the second alone", 1)
+	if turn.Second == nil || turn.Second.State != "complete" || !strings.Contains(turn.Second.text(), "I left the settings as they were.") {
+		t.Fatalf("its reply did not go on to its end: %+v", turn.Second)
+	}
+	var steps []string
+	for _, b := range turn.Second.Blocks {
+		if b.Kind == "tool_use" {
+			steps = append(steps, b.State)
+		}
+	}
+	if n := len(steps); n < 2 || steps[0] != "declined" || steps[n-1] != "declined" {
+		t.Fatalf("its changes were not declined: %v", steps)
+	}
+	var s struct {
+		Steps struct {
+			Items []struct{ Text, State string }
+		}
+	}
+	_ = json.Unmarshal([]byte(f.raw), &s) // what Activity and Logs draw
+	refused := slices.DeleteFunc(s.Steps.Items, func(one struct{ Text, State string }) bool { return !strings.HasPrefix(one.Text, "Change ") })
+	if len(refused) == 0 || slices.ContainsFunc(refused, func(one struct{ Text, State string }) bool { return one.State != "declined" }) {
+		t.Fatalf("the page is not told in its steps that they were refused: %+v", s.Steps.Items)
+	}
+	if now, err := os.ReadFile(file); err != nil || string(now) != mine {
+		t.Fatalf("the second changed the file: %q %v", now, err)
+	}
+
+	f = p.answers(f, "lead")
+	p.say(f, "edit")
+	p.until("the lead's question", asks)
+	if now, err := os.ReadFile(file); err != nil || string(now) == mine {
+		t.Fatalf("the script changes nothing at all: %q %v", now, err)
+	}
+}
+
+// An engine that nothing holds is not offered as the second: the page says why, and a
+// press that comes all the same is refused.
+func TestUnheldEngineIsNoSecond(t *testing.T) {
+	r, d := beginDuo(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	d.advice.Store(&engines.Advice{Line: "Codex cannot be the second model: nothing holds it."})
 	p := visit(t, r)
-	f := p.until("the proposal", func(f frame) bool { return len(f.Places.Memory.Waiting) == 1 })
-	one := f.Places.Memory.Waiting[0]
-	p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
-	next(t, changed)
-	if all, _ = window.Memory.Waiting(); len(all) != 0 {
-		t.Fatalf("it still waits: %+v", all)
+	f := p.until("why it is not offered", func(f frame) bool {
+		var s struct {
+			Settings struct {
+				Engines map[string]struct {
+					Unfit   bool
+					Advises string
+				}
+			}
+		}
+		_ = json.Unmarshal([]byte(f.raw), &s)
+		one := s.Settings.Engines["codex"]
+		return one.Unfit && one.Advises == "Codex cannot be the second model: nothing holds it."
+	})
+	got := p.ask("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "second", "value": "add"})
+	if got["status"] != "refused" {
+		t.Fatalf("not refused: %v", got)
+	}
+	var board frame
+	board.raw = p.get("/api/board")
+	if !strings.Contains(board.raw, `"facts"`) || drawn(board).Conversation.Facts.Second != nil {
+		t.Fatalf("a second is there: %s", board.raw)
+	}
+
+	// So the real branch says it of Antigravity, in both windows.
+	real, _ := playedHere(t, filepath.Join(t.TempDir(), "walk.play"))
+	defer real.close()
+	may := real.needsOfWeb().Conversation.Two.Advising(toWebEngineID("antigravity"))
+	if may.Possible || !strings.Contains(may.Text, "cannot be the second model") {
+		t.Fatalf("Antigravity is offered: %+v", may)
 	}
 }

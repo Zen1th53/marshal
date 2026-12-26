@@ -2,7 +2,6 @@ package marshal
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -327,56 +326,57 @@ func TestTheEngineThatLeadsNowWaits(t *testing.T) {
 	}
 }
 
-// finder is a reviewer that finds one thing, and writes it with marks.
-type finder struct{ *playedEngine }
-
-func (e finder) Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event {
-	if !strings.HasPrefix(m.Text, "You review") {
-		return e.playedEngine.Send(ctx, s, m)
-	}
-	out := make(chan engines.Event, 2)
-	out <- engines.Event{Kind: engines.KindText, Text: "I read it.\nFinding: high | mine.txt:1 | `mine` says nothing"}
-	out <- engines.Event{Kind: engines.KindFinished, Finished: engines.Finished{Engine: "Claude Code", Model: "Opus"}}
-	close(out)
-	return out
-}
-
-// A finding comes to the page in the form by which the page takes it out of the reviewer's
-// words, also when it has marks in it. In other words it would stand there twice.
-func TestFindingStandsOnceOnThePage(t *testing.T) {
-	git, folder := gitHere(t), t.TempDir()
-	alone(t)
-	e := finder{&playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}}
-	r := beginWith(t, e, folder, t.TempDir())
+// The terminal names what it shows in the first message too, but no permission mode that
+// nobody chose. That is no other choice than the
+// engine that was opened before anybody chose: the first word comes without a new start.
+func TestFirstWordWhenTheTerminalNamesTheUsual(t *testing.T) {
+	r, e := slowly(t, t.TempDir(), t.TempDir())
 	defer r.close()
-	repository(t, git, folder)
-	p, _ := startPage(t, r)
-	if err := os.WriteFile(filepath.Join(folder, "mine.txt"), []byte("mine\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	own, err := r.ownSources(t.Context(), "")
-	if err != nil || len(own) == 0 {
-		t.Fatalf("no changes: %+v %v", own, err)
-	}
-	p.do("work", "reviewown", map[string]any{"id": ownID(own[0])})
-	type job struct {
-		Kind, State, Text string
-		Findings          []struct{ Place, Wrong, Serious string }
-	}
-	var done job
-	p.until("the end of the review", func(f frame) bool {
-		var d struct {
-			Places struct{ Work struct{ Jobs []job } }
-		}
-		_ = json.Unmarshal([]byte(f.raw), &d)
-		for _, j := range d.Places.Work.Jobs {
-			if j.Kind == "review" && len(j.Findings) > 0 {
-				done = j
+	window := r.needsOfTerminal(nil)
+	soonTrue(t, "the models", r.modelsRead)
+	e.opens(t, r.opened.Folder, 1)
+	began, first := time.Now(), time.Duration(0)
+	for ev := range window.Send(t.Context(), terminal.Message{Text: "one", Engine: "played", Model: "large", Effort: "high"}) {
+		if ev.Kind == terminal.TextPiece && ev.Text != "" && first == 0 {
+			first = time.Since(began)
+			if all := e.chats(r.opened.Folder); len(all) != 1 || all[0].Model != "" {
+				t.Errorf("not the engine that waited: %+v", all)
 			}
 		}
-		return done.Kind != ""
-	})
-	if done.Findings[0].Wrong != "mine says nothing" || strings.TrimSpace(done.Text) != "I read it.\nFinding: high | mine.txt:1 | mine says nothing" {
-		t.Fatalf("%+v", done)
 	}
+	t.Logf("the first word came after %v", first)
+	if first == 0 || first > playedWord+soon {
+		t.Errorf("the first word came after %v", first)
+	}
+}
+
+// A first message that leaves while the models are still read has the engine for itself: the
+// one for the next conversation starts only when the reply has ended.
+func TestNothingStartsBesideTheFirstReply(t *testing.T) {
+	st := &stage{list: time.Second}
+	r := timedRoot(t, st)
+	defer r.close()
+	r.beside.Go(r.openEarly) // as in root.show
+	st.ready(t, r, 1)
+	window := r.needsOfTerminal(nil)
+	modelsRead := func() bool {
+		return slices.ContainsFunc(r.engines.Engines(), func(e engines.Engine) bool { return e.Name == "antigravity" && e.Models.Read })
+	}
+	if modelsRead() {
+		t.Fatal("the models were read too soon for this test")
+	}
+	read, pieces := false, 0
+	for e := range window.Send(t.Context(), terminal.Message{Text: "long"}) { // three seconds
+		if e.Kind != terminal.TextPiece {
+			continue
+		}
+		pieces++
+		if read = modelsRead(); st.opened() != 1 {
+			t.Fatalf("%d sessions were opened during the reply", st.opened())
+		}
+	}
+	if !read || pieces < 10 {
+		t.Fatalf("the reply had %d pieces, and the models were read during it: %v", pieces, read)
+	}
+	st.ready(t, r, 2)
 }

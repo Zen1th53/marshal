@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 )
 
@@ -66,5 +67,21 @@ func TestStoppedReplyTellsItsTokens(t *testing.T) {
 	}
 	if !last.Stopped || last.Facts.TokensIn != 6000 || last.Facts.TokensOut != 5200 {
 		t.Errorf("the terminal hears %+v", last)
+	}
+}
+
+// A step that failed after it had printed something says both, in a reply and of a worker.
+func TestFailedStepSaysBoth(t *testing.T) {
+	for _, one := range []struct{ printed, why, want string }{
+		{"FAIL one\n", "It ended with exit code 1.", "FAIL one\nIt ended with exit code 1."},
+		{"", "There is no such page.", "There is no such page."},
+		{"There is no such page.\n", "There is no such page.", "There is no such page.\n"},
+		{"done\n", "", "done\n"},
+	} {
+		told := engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{State: engines.Broken, Output: one.printed, Why: one.why}}
+		reply, worker := fromEngine(told), toWorkEvent(told)
+		if a, b, c := reply.Activity.Output, toWebWorkEvent(worker).Activity.Output, toTerminalWorkEvent(worker).Output; a != one.want || b != one.want || c != one.want {
+			t.Errorf("%q and %q: %q, %q, %q", one.printed, one.why, a, b, c)
+		}
 	}
 }

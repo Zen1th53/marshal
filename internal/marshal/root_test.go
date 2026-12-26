@@ -6,8 +6,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +18,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines"
-	"github.com/Zen1th53/marshal/internal/settings"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
 )
@@ -148,7 +149,8 @@ func (p *playedEngine) Add(context.Context, engines.Session, engines.Message) *e
 }
 
 func (p *playedEngine) EngineID(engines.Session) string { return "kept-1" }
-func (p *playedEngine) EndLeftovers() int               { return 0 }
+
+func (p *playedEngine) EndLeftovers() int { return 0 }
 
 // Talks are what Claude tells that it has kept of the folder.
 func (p *playedEngine) Talks(_ context.Context, engine, _, _ string) ([]engines.Talk, bool, *engines.Failure) {
@@ -167,7 +169,8 @@ func (p *playedEngine) Functions(engines.Session) []engines.Function {
 }
 
 func (p *playedEngine) Close(engines.Session) *engines.Failure { return nil }
-func (p *playedEngine) Stop()                                  { p.stopped = true }
+
+func (p *playedEngine) Stop() { p.stopped = true }
 
 // begin builds the real root with only the engines branch played.
 func begin(t *testing.T, folder, state string) (*root, *playedEngine) {
@@ -558,97 +561,154 @@ func TestTerminalGoesOnInItsConversation(t *testing.T) {
 	}
 }
 
-// What was set is what a new conversation starts with, and the engine gets the
-// two tool servers, which work on what this Marshal keeps.
-func TestSettingsAndToolsReachTheEngine(t *testing.T) {
-	folder, state := t.TempDir(), t.TempDir()
-	r, engine := begin(t, folder, state)
-	defer func() { r.close() }()
-	ctx := t.Context()
-	for _, name := range []string{"Claude Code", "Opus", "High"} {
-		groups, err := r.settings.List(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := r.settings.Set(ctx, "start", optionNamed(groups, name)); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
+// ask posts what may be refused, and gives the whole answer.
+func (p *page) ask(path string, body map[string]any) map[string]any {
+	p.t.Helper()
+	data, _ := json.Marshal(body)
+	q, _ := http.NewRequest("POST", p.base+path, bytes.NewReader(data))
+	q.Header.Set("Authorization", "Bearer "+p.bearer)
+	q.Header.Set("Origin", p.base)
+	q.Header.Set("Content-Type", "application/json")
+	reply, err := http.DefaultClient.Do(q)
+	if err != nil {
+		p.t.Fatal(err)
 	}
-	// The Web window asks for the start when it opens its empty conversation.
-	r.close()
-	r, engine = begin(t, folder, state)
+	defer reply.Body.Close()
+	var out map[string]any
+	if err := json.NewDecoder(reply.Body).Decode(&out); err != nil {
+		p.t.Fatalf("%s %s: %v", path, data, err)
+	}
+	return out
+}
 
-	p := visit(t, r)
-	f := p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
-	for i, text := range []string{"Begin", "Go on"} {
-		p.act(f, "say", map[string]any{"action": "say", "text": text})
-		f = p.until("the end of the reply", func(f frame) bool {
-			return len(f.Thread.Turns) == i+1 && f.Thread.Turns[i].State == "complete"
-		})
-	}
-	o := <-engine.opened
-	if o.Engine != "claude" || o.Model != "opus" || o.Effort != "high" {
-		t.Fatalf("not what was set: %+v", o)
-	}
-	if len(engine.opened) != 0 {
-		t.Fatalf("the second message opened another session: %+v", <-engine.opened)
-	}
-	if _, choice, err := r.needsOfTerminal(nil).Engines(ctx); err != nil || choice != (terminal.Choice{EngineID: "claude", ModelID: "opus", Effort: "high"}) {
-		t.Fatalf("not what the terminal window begins with: %+v %v", choice, err)
-	}
-
-	if len(o.Tools) != 3 || o.Tools[0].Name != "marshal-memory" || o.Tools[1].Name != "marshal-lookup" || o.Tools[2].Name != "marshal-work" {
-		t.Fatalf("not the tool servers: %+v", o.Tools)
-	}
-	for _, variable := range o.Tools[0].Env {
-		name, value, _ := strings.Cut(variable, "=")
-		t.Setenv(name, value)
-	}
-	ask := func(server engines.ToolServer, method, params string) string {
-		t.Helper()
-		var out bytes.Buffer
-		asked, err := serveTools(server.Args, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+"}\n"), &out)
-		if !asked || err != nil || strings.Contains(out.String(), `"error"`) {
-			t.Fatalf("%s: %v %v %s", server.Name, asked, err, out.String())
+func rawHas(parts ...string) func(frame) bool {
+	return func(f frame) bool {
+		for _, one := range parts {
+			if !strings.Contains(f.raw, one) {
+				return false
+			}
 		}
-		return out.String()
-	}
-	ask(o.Tools[0], "tools/call", `{"name":"memory_remember","arguments":{"title":"Deploy on Mondays","body":"The user wants it so.","kind":"decision"}}`)
-	waiting, err := r.memory.Waiting()
-	if err != nil || len(waiting) != 1 || waiting[0].Title != "Deploy on Mondays" {
-		t.Fatalf("the proposal does not wait here: %+v %v", waiting, err)
-	}
-	if err := r.memory.ChooseSeen(waiting[0].ID, "keep", waiting[0].Changed); err != nil {
-		t.Fatal(err)
-	}
-	if got := ask(o.Tools[0], "tools/call", `{"name":"memory_recall","arguments":{"question":"When do we deploy?"}}`); !strings.Contains(got, "Deploy on Mondays") {
-		t.Fatalf("not recalled: %s", got)
-	}
-	if got := ask(o.Tools[1], "tools/list", `{}`); !strings.Contains(got, "find_symbol") {
-		t.Fatalf("not the lookup tools: %s", got)
-	}
-	if got := ask(o.Tools[2], "tools/list", `{}`); !strings.Contains(got, "work_status") {
-		t.Fatalf("not the tools that order work: %s", got)
-	}
-	if got := ask(o.Tools[2], "tools/call", `{"name":"work_status","arguments":{}}`); strings.Contains(got, `"isError":true`) {
-		t.Fatalf("the chat cannot see the work: %s", got)
-	}
-	if of := r.workTools(folder); slices.ContainsFunc(of, func(s engines.ToolServer) bool { return s.Name == "marshal-work" }) {
-		t.Fatalf("a worker could order work: %+v", of)
+		return true
 	}
 }
 
-func optionNamed(groups []settings.Group, name string) string {
-	for _, g := range groups {
-		for _, s := range g.Settings {
-			for _, part := range s.Parts {
-				for _, o := range part.Options {
-					if s.ID == "start" && o.Name == name {
-						return o.ID
-					}
-				}
-			}
+func texts(list any) []string {
+	var out []string
+	all, _ := list.([]any)
+	for _, one := range all {
+		s, _ := one.(string)
+		out = append(out, s)
+	}
+	return out
+}
+
+// walk writes the script of the played engine with one thing changed.
+func walk(t *testing.T, old, new string) string {
+	t.Helper()
+	plain, err := os.ReadFile("../engines/played/walk.play")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(plain), old) != 1 {
+		t.Fatalf("not once in the script: %q", old)
+	}
+	script := filepath.Join(t.TempDir(), "changed.play")
+	if err := os.WriteFile(script, []byte(strings.Replace(string(plain), old, new, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
+// The temporary folders of the tests are made in one of their own, because a start of Marshal
+// clears what a killed one left there. Its path is short, as that of a socket has to be.
+func TestMain(m *testing.M) {
+	folder, err := os.MkdirTemp("/tmp", "mr-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("TMPDIR", folder)
+	code := m.Run()
+	os.RemoveAll(folder)
+	os.Exit(code)
+}
+
+// decide presses the choice with that label on the question of the page.
+func (p *page) decide(f frame, label, words string) {
+	p.t.Helper()
+	for _, c := range f.Decision.Choices {
+		if strings.HasPrefix(c.Label, label) {
+			p.act(f, "choice:"+c.ID+"/"+c.Value, map[string]any{"action": "decide", "choice": c.ID, "value": c.Value, "text": words})
+			return
 		}
 	}
-	return ""
+	p.t.Fatalf("no choice %q: %+v", label, f.Decision)
+}
+
+func asks(f frame) bool { return f.Decision != nil }
+
+// get reads what the page reads beside its stream.
+func (p *page) get(path string) string {
+	p.t.Helper()
+	q, _ := http.NewRequest("GET", p.base+path, nil)
+	q.Header.Set("Authorization", "Bearer "+p.bearer)
+	reply, err := http.DefaultClient.Do(q)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer reply.Body.Close()
+	body, _ := io.ReadAll(reply.Body)
+	return string(body)
+}
+
+func (p *page) say(f frame, text string) {
+	p.t.Helper()
+	p.act(f, "say", map[string]any{"action": "say", "text": text})
+}
+
+// ended is a conversation with so many turns, the last of which is complete.
+func ended(turns int) func(frame) bool {
+	return func(f frame) bool {
+		return len(f.Thread.Turns) == turns && f.Thread.Turns[turns-1].State == "complete"
+	}
+}
+
+// next does not wait for ever.
+func next[A any](t *testing.T, from <-chan A) A {
+	t.Helper()
+	select {
+	case a := <-from:
+		return a
+	case <-time.After(10 * time.Second):
+		t.Fatal("it never came")
+		panic("not reached")
+	}
+}
+
+// repository makes the folder a project with one commit.
+func repository(t *testing.T, git, folder string) {
+	t.Helper()
+	t.Setenv("PATH", filepath.Dir(git))
+	for _, who := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+who+"_NAME", "Test")
+		t.Setenv("GIT_"+who+"_EMAIL", "test@example.org")
+	}
+	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"commit", "-q", "-m", "Begin"}} {
+		cmd := exec.Command(git, args...)
+		cmd.Dir = folder
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+}
+
+func gitHere(t *testing.T) string {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("there is no git here")
+	}
+	return git
 }

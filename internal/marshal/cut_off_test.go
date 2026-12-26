@@ -1,126 +1,24 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/terminal"
-	"github.com/Zen1th53/marshal/internal/web"
 	"github.com/Zen1th53/marshal/internal/work"
 )
 
-// What the first run with a real Claude Code found, seen from the Web page. Only the
-// engines are played.
-
-// planning is the played engine with two models. It asks a yes to a plan after "plan",
-// and goes on until it is ended after "for ever" and at every task.
-type planning struct {
-	*playedEngine
-	begun  chan struct{}
-	choice bool // it has models to choose from
-	ends   chan struct{}
-}
-
-func (e planning) Cancel(engines.Session) { e.ends <- struct{}{} }
-
-const planShown = "# Greet\n\n## Steps\n1. Write it."
-
-func (e planning) ModelsOf(ctx context.Context, engine, account string) (engines.Models, *engines.Failure) {
-	all, failure := e.playedEngine.ModelsOf(ctx, engine, account)
-	if failure == nil {
-		all.Read = true
-		all.List = append(all.List, engines.Model{ID: "haiku", Name: "Haiku"})
-		if !e.choice {
-			all.Usual, all.List = "", nil
-		}
-	}
-	return all, failure
-}
-
-func (e planning) Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event {
-	plans, stays := strings.HasSuffix(m.Text, "plan"), strings.HasSuffix(m.Text, "for ever") || strings.Contains(m.Text, "Stay at it")
-	if !plans && !stays {
-		return e.playedEngine.Send(ctx, s, m)
-	}
-	out := make(chan engines.Event)
-	go func() {
-		defer close(out)
-		if plans {
-			out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "q", Plan: planShown,
-				Text: "Claude Code wants to go on with this plan:\nGreet\n\nSteps\n1. Write it.", Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
-			<-e.answers
-			out <- engines.Event{Kind: engines.KindFinished, Finished: engines.Finished{Engine: "Claude Code", Model: "Opus"}}
-			return
-		}
-		out <- engines.Event{Kind: engines.KindText, Text: "I begin."}
-		e.begun <- struct{}{}
-		select {
-		case <-e.ends:
-		case <-ctx.Done():
-		}
-		out <- engines.Event{Kind: engines.KindFailed, Failed: engines.Failed{Text: "Stopped.", Stopped: true}}
-	}()
-	return out
-}
-
-func beginPlanning(t *testing.T, folder, state string) (*root, planning) {
-	t.Helper()
-	alone(t)
-	e := planning{&playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}, make(chan struct{}, 9), true, make(chan struct{}, 9)}
-	return beginWith(t, e, folder, state), e
-}
-
-func (p *page) pickModel(f frame, model string) frame {
-	p.t.Helper()
-	p.post("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "request": "model" + model, "action": "model", "provider": f.Marshal.Provider, "value": model})
-	return p.until("the chosen model", func(f frame) bool { return f.Conversation.Facts.Model.Current == model })
-}
-
-// A plan that the engine wants a yes to comes to both windows as it was written, and the
-// page counts from when it was asked.
-func TestPlanComesAsItWasWritten(t *testing.T) {
-	r, _ := beginPlanning(t, t.TempDir(), t.TempDir())
-	defer r.close()
-	p, f := startPage(t, r)
-	p.say(f, "Make a plan")
-	const shown = `"plan":"# Greet\n\n## Steps\n1. Write it."`
-	f = p.until("the plan", func(f frame) bool { return asks(f) && rawHas(shown)(f) })
-	all, err := r.conversation.Conversations()
-	if err != nil || len(all) != 1 {
-		t.Fatalf("not one conversation: %+v %v", all, err)
-	}
-	events, runs := r.conversation.Follow(t.Context(), all[0].ID)
-	if !runs {
-		t.Fatal("no reply runs")
-	}
-	var asked time.Time
-	for e := range events {
-		if asked = e.Question.At; !asked.IsZero() {
-			break
-		}
-	}
-	_, since, _ := strings.Cut(f.raw, `"since":"`)
-	since, _, _ = strings.Cut(since, `"`)
-	if at, err := time.Parse(time.RFC3339Nano, since); err != nil || asked.Sub(at).Abs() > time.Microsecond {
-		t.Fatalf("asked at %v, and the page counts from %q", asked, since)
-	}
-	p.decide(f, "Approve", "")
-	p.until("the end", ended(1))
-	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), all[0].ID)
-	if err != nil || !slices.ContainsFunc(past, func(b terminal.Past) bool {
-		return slices.ContainsFunc(b.Pieces, func(k terminal.PastPiece) bool { return k.Question != nil && k.Question.Plan == planShown })
-	}) {
-		t.Fatalf("not in the terminal window: %+v %v", past, err)
-	}
-}
+// Replies and work that ended with Marshal, also when it was killed: they are not called
+// stopped by the user, and the first page names them.
 
 // A reply that ended with Marshal is not called stopped by the user in the journal.
 func TestEndOfMarshalIsNoStop(t *testing.T) {
@@ -174,126 +72,6 @@ func TestKilledIsNoStop(t *testing.T) {
 	}
 }
 
-// The page names who draws the map before the press, and that one draws it.
-func TestChosenModelDrawsTheMap(t *testing.T) {
-	folder := t.TempDir()
-	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r, e := beginPlanning(t, folder, t.TempDir())
-	defer r.close()
-	p, f := startPage(t, r)
-	if f = p.pickModel(f, "haiku"); !rawHas(`"draws":{"engine":"claude","model":"haiku"`)(f) {
-		t.Fatalf("the page does not name who draws: %s", f.raw)
-	}
-	next(t, e.opened) // the one that waits for a message on that model
-	p.do("map", "create", map[string]any{"words": "Three parts"})
-	if o := next(t, e.opened); o.Engine != "claude" || o.Model != "haiku" {
-		t.Fatalf("another one draws: %+v", o)
-	}
-	p.do("map", "stop", map[string]any{})
-}
-
-// A copy from before the first message has nothing that says what was used. Opened later it
-// goes on with the model and the mode all the same.
-func TestEmptyCopyKeepsItsModel(t *testing.T) {
-	folder, state := t.TempDir(), t.TempDir()
-	r, e := beginPlanning(t, folder, state)
-	p, f := startPage(t, r)
-	f = p.pickModel(f, "haiku")
-	p.pickMode(f, "edits")
-	f = p.until("the mode", func(f frame) bool { return f.Conversation.Facts.Mode.Current == "edits" })
-	p.say(f, "The first matter")
-	f = p.until("the reply", ended(1))
-	// It was opened when the model was chosen, and the message brought the mode.
-	if o := next(t, e.opened); o.Model != "haiku" || e.mode.Load() != "edits" || len(e.opened) > 0 {
-		t.Fatalf("not as chosen: %+v in %v", o, e.mode.Load())
-	}
-	first, err := r.needsOfWeb().Conversation.Conversations()
-	if err != nil || len(first) != 1 {
-		t.Fatalf("not one: %+v %v", first, err)
-	}
-	p.post("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": "copy", "target": f.Conversation.ID, "turn": f.Thread.Turns[0].ID, "request": "copy"})
-	f = p.until("the empty copy", func(f frame) bool { return len(f.Thread.Turns) == 0 })
-	all, _ := r.needsOfWeb().Conversation.Conversations()
-	at := slices.IndexFunc(all, func(s web.Summary) bool { return s.ID != first[0].ID })
-	if at < 0 {
-		t.Fatalf("no copy: %+v", all)
-	}
-	r.close()
-
-	r, _ = beginPlanning(t, folder, state)
-	defer r.close()
-	p, f = startPage(t, r)
-	p.conversation(f, "resume", all[at].ID)
-	p.until("the copy with its own choice", func(f frame) bool {
-		return f.Conversation.Facts.Model.Current == "haiku" && f.Conversation.Facts.Mode.Current == "edits"
-	})
-}
-
-// An engine that has told its list and has no choice of models is not one that is still asked.
-func TestNoChoiceOfModels(t *testing.T) {
-	alone(t)
-	r := beginWith(t, planning{playedEngine: &playedEngine{Head: engines.New()}}, t.TempDir(), t.TempDir())
-	defer r.close()
-	p := visit(t, r)
-	p.until("a list without models", func(f frame) bool {
-		_, model, _ := strings.Cut(f.raw, `"model":{"chosenBy"`)
-		model, _, _ = strings.Cut(model, "}")
-		return f.Marshal.Provider == "claude" && strings.Contains(model, `"options":[]`)
-	})
-	if e := toWebEngine(offer{}); e.Models != nil {
-		t.Fatalf("one that was not asked has a list: %+v", e)
-	}
-}
-
-// Work that was sent back waits once, in its last version, and the one before counts again
-// when the last one is declined. A worker that ended with Marshal was not stopped by the user.
-func TestLastVersionWaits(t *testing.T) {
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("there is no git here")
-	}
-	folder, state := t.TempDir(), t.TempDir()
-	r, e := beginPlanning(t, folder, state)
-	repository(t, git, folder)
-	p, _ := startPage(t, r)
-	runs := func() (first, second work.Run) {
-		all, err := r.work.Runs() // the newest first
-		if err != nil || len(all) != 2 {
-			t.Fatalf("not two runs: %+v %v", all, err)
-		}
-		return all[1], all[0]
-	}
-	finished := func(n int) func(frame) bool {
-		return func(f frame) bool {
-			all, _ := r.work.Runs()
-			return len(all) == n && !slices.ContainsFunc(all, func(k work.Run) bool { return k.State != work.RunFinished })
-		}
-	}
-	p.do("work", "build", map[string]any{"text": "Make made.txt"})
-	p.until("the first version", finished(1))
-	all, _ := r.work.Runs()
-	p.showsEnded(all[0].ID)
-	p.do("work", "goon", map[string]any{"id": all[0].ID, "text": "Make it blue"})
-	p.until("the second version", finished(2))
-	first, second := runs()
-	p.do("work", "reload", map[string]any{})
-	p.until("which one is the last", rawHas(`"next":"`+second.ID+`"`))
-	p.do("work", "decline", map[string]any{"id": second.ID})
-	p.until("the first one again", func(f frame) bool { return !rawHas(`"next":"`+second.ID+`"`)(f) && rawHas(first.ID)(f) })
-
-	p.do("work", "build", map[string]any{"text": "Stay at it"})
-	next(t, e.begun)
-	r.close()
-	r, _ = beginPlanning(t, folder, state)
-	defer r.close()
-	all, err = r.work.Runs()
-	if err != nil || len(all) != 3 || all[0].State == work.Running || !strings.Contains(all[0].Why, "Marshal was closed") {
-		t.Fatalf("not ended with Marshal: %+v %v", all, err)
-	}
-}
-
 // When Marshal is told to end, the work that the terminal window began is not stopped by the
 // user, and the journal says so.
 func TestToldToEndIsNoStop(t *testing.T) {
@@ -323,4 +101,147 @@ func TestToldToEndIsNoStop(t *testing.T) {
 	if err != nil || len(lines) != 1 || !strings.HasSuffix(lines[0].Text, "because Marshal was closed.") {
 		t.Fatalf("not in the journal: %+v %v", lines, err)
 	}
+}
+
+// waiting is what the first page names, by its ID.
+func waiting(f frame) map[string]string {
+	var s struct{ Waits []struct{ ID, Text string } }
+	_ = json.Unmarshal([]byte(f.raw), &s)
+	all := map[string]string{}
+	for _, w := range s.Waits {
+		all[w.ID] = w.Text
+	}
+	return all
+}
+
+// killed is the state as a hard end would leave it: a copy while everything still runs,
+// taken when ready says that what has to be there is written.
+func killed(t *testing.T, state string, ready func() bool) string {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); !ready(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it was never written")
+		}
+	}
+	left := t.TempDir()
+	if err := os.CopyFS(left, os.DirFS(state)); err != nil {
+		t.Fatal(err)
+	}
+	return left
+}
+
+// After a hard end the first page names the replies that were cut off before anything is
+// pressed, also that of the second alone, and the terminal is told the same.
+func TestFirstPageNamesCutOffReplies(t *testing.T) {
+	folder, state := t.TempDir(), t.TempDir()
+	before, _ := beginDuo(t, folder, state)
+	defer before.close()
+	p, f := startPage(t, before)
+	p.say(f, "First wait") // its lead is cut off
+	f = p.until("the first reply", rawHas("claude says "))
+	p.conversation(f, "new", "")
+	f = p.until("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 && f.Conversation.ID != "" })
+	f = p.addSecond(f)
+	p.say(f, "Then codex waits") // only its second is
+	p.until("the end of the lead", func(f frame) bool {
+		all := drawn(f).Thread.Turns
+		return len(all) == 1 && all[0].State == "complete" && all[0].Second != nil && all[0].Second.text() != ""
+	})
+	left := killed(t, state, func() bool {
+		all, err := before.needsOfConversation().Store.List("turn")
+		done := 0
+		for _, c := range all {
+			if s := string(c.Data); strings.Contains(s, "claude says ") && (strings.Contains(s, "First wait") || strings.Contains(s, "codex says ") && strings.Contains(s, "yes.")) {
+				done++
+			}
+		}
+		return err == nil && done == 2
+	})
+
+	r, _ := beginDuo(t, folder, left)
+	defer r.close()
+	cuts, err := r.needsOfTerminal(nil).CutOffs(t.Context())
+	if err != nil || len(cuts) != 2 {
+		t.Fatalf("the terminal is told of %+v %v", cuts, err)
+	}
+	slices.SortFunc(cuts, func(a, b terminal.CutReply) int { return cmp.Compare(a.Title, b.Title) })
+	lead, second := cuts[0], cuts[1]
+	if !lead.Lead || lead.Second || second.Lead || !second.Second {
+		t.Fatalf("not whose reply it was: %+v", cuts)
+	}
+	visit(t, r).until("both on the first page", func(f frame) bool {
+		all := waiting(f)
+		return strings.Contains(all[lead.Conversation], "before the reply was done") && strings.Contains(all[second.Conversation], "the reply of the second model")
+	})
+}
+
+// So is a build that was cut off, until somebody decides about it.
+func TestFirstPageNamesACutOffBuild(t *testing.T) {
+	git, folder, state := gitHere(t), t.TempDir(), t.TempDir()
+	before, e := beginPlanning(t, folder, state)
+	repository(t, git, folder)
+	p, _ := startPage(t, before)
+	p.do("work", "build", map[string]any{"text": "Stay at it"})
+	next(t, e.begun)
+	left := killed(t, state, func() bool {
+		all, _ := before.work.Runs()
+		return len(all) == 1 && all[0].State == work.Running && all[0].Branch != ""
+	})
+	before.close() // the copy does not know of it
+
+	r, _ := beginPlanning(t, folder, left)
+	defer r.close()
+	runs, err := r.needsOfWeb().Work.Runs()
+	if err != nil || len(runs) != 1 || !runs[0].CutOff {
+		t.Fatalf("the page is not told: %+v %v", runs, err)
+	}
+	inTerminal := func() terminal.Run {
+		all, err := r.needsOfTerminal(nil).Work.Runs()
+		if err != nil || len(all) != 1 {
+			t.Fatalf("not one: %+v %v", all, err)
+		}
+		return all[0]
+	}
+	if !inTerminal().CutOff {
+		t.Fatal("the terminal is not told")
+	}
+	p = visit(t, r)
+	p.until("the build on the first page", func(f frame) bool { return strings.Contains(waiting(f)[runs[0].ID], "Marshal was closed") })
+	p.do("work", "decline", map[string]any{"id": runs[0].ID})
+	p.until("nothing that waits", func(f frame) bool { _, there := waiting(f)[runs[0].ID]; return !there })
+	if inTerminal().CutOff {
+		t.Fatal("it still waits in the terminal")
+	}
+}
+
+// The first page names a reply that was cut off also when many conversations are newer.
+func TestOldCutOffIsNamed(t *testing.T) {
+	folder, state := t.TempDir(), t.TempDir()
+	before, _ := beginDuo(t, folder, state)
+	defer before.close()
+	p, f := startPage(t, before)
+	p.say(f, "First wait")
+	p.until("the reply", rawHas("claude says "))
+	left := killed(t, state, func() bool {
+		all, err := before.needsOfConversation().Store.List("turn")
+		return err == nil && slices.ContainsFunc(all, func(c conversation.Record) bool { return strings.Contains(string(c.Data), "claude says ") })
+	})
+
+	r, _ := beginDuo(t, folder, left)
+	window := r.needsOfTerminal(nil)
+	cuts, err := window.CutOffs(t.Context())
+	if err != nil || len(cuts) != 1 {
+		t.Fatalf("not cut off: %+v %v", cuts, err)
+	}
+	for range 5 {
+		for range window.Send(t.Context(), terminal.Message{Text: "Something newer"}) {
+		}
+	}
+	r.close()
+
+	r, _ = beginDuo(t, folder, left)
+	defer r.close()
+	visit(t, r).until("the old one on the first page", func(f frame) bool {
+		return strings.Contains(waiting(f)[cuts[0].Conversation], "before the reply was done")
+	})
 }

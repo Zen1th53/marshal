@@ -1,39 +1,12 @@
 package marshal
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
-	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/work"
 )
-
-// The engine's own list stands with its reply in the terminal after a restart too.
-func TestToDoAfterARestartInTheTerminal(t *testing.T) {
-	alone(t)
-	folder, state := t.TempDir(), t.TempDir()
-	engine := stepping{&playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9)}, make(chan struct{}, 2)}
-	engine.goOn <- struct{}{}
-	engine.goOn <- struct{}{}
-	r, id := beginWith(t, engine, folder, state), ""
-	for e := range r.needsOfTerminal(nil).Send(t.Context(), terminal.Message{Text: "Begin"}) {
-		id = e.Conversation
-	}
-	r.close()
-
-	r = beginWith(t, engine, folder, state)
-	defer r.close()
-	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), id)
-	if err != nil || len(past) != 2 {
-		t.Fatalf("not the conversation: %+v %v", past, err)
-	}
-	if want := []terminal.ToDoStep{{Text: "Look", State: terminal.ActivityDone}, {Text: "Change"}}; !slices.Equal(past[1].Steps, want) {
-		t.Fatalf("not the list: %+v", past[1].Steps)
-	}
-}
 
 // A worker that waits for its first yes is told as waiting, and a paused one as paused.
 func TestStandingWorkerInTheTerminal(t *testing.T) {
@@ -66,28 +39,6 @@ func TestStandingWorkerInTheTerminal(t *testing.T) {
 		t.Errorf("%+v %v", all, err)
 	}
 	r.work.StopAll()
-}
-
-// The reviews of the user's own changes come to the terminal, under the ID of what they are of.
-func TestOwnReviewsInTheTerminal(t *testing.T) {
-	git, folder := gitHere(t), t.TempDir()
-	r, e := beginBuilder(t, folder, t.TempDir())
-	defer r.close()
-	repository(t, git, folder)
-	if err := os.WriteFile(filepath.Join(folder, "mine.txt"), []byte("mine\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	window := r.needsOfTerminal(nil).Work
-	of, err := window.Sources(t.Context())
-	if err != nil || len(of) == 0 {
-		t.Fatalf("no changes: %+v %v", of, err)
-	}
-	e.look <- struct{}{}
-	for range window.ReviewChanges(t.Context(), of[0].ID, terminal.Choice{}) {
-	}
-	if all, err := window.OwnReviews(); err != nil || len(all) != 1 || all[0].ID != of[0].ID || all[0].Review.At.IsZero() {
-		t.Fatalf("not kept: %+v %v", all, err)
-	}
 }
 
 // An ended worker's own session is opened again with the user's words, and stays open until
@@ -125,6 +76,72 @@ func TestReopenFromTheTerminal(t *testing.T) {
 	}
 	<-ended
 	soonTrue(t, "the end", func() bool {
+		all, _ := r.work.Runs()
+		return !slices.ContainsFunc(all, func(k work.Run) bool { return k.State == work.Running })
+	})
+}
+
+// A worker is held with a press on the page and goes on with another, one or all.
+func TestPauseOnThePage(t *testing.T) {
+	git, folder := gitHere(t), t.TempDir()
+	r, e := beginBuilder(t, folder, t.TempDir())
+	defer r.close()
+	repository(t, git, folder)
+	p, _ := startPage(t, r)
+	for i, press := range []string{"pause", "pauseall"} {
+		p.do("work", "build", map[string]any{"text": "Stay at it"})
+		next(t, e.begun)
+		run := ""
+		is := func(state string, paused bool) func() bool {
+			return func() bool {
+				for _, k := range p.board().Work.Runs {
+					if (run == "" || k.ID == run) && k.State == state && k.Paused == paused {
+						run = k.ID
+						return true
+					}
+				}
+				return false
+			}
+		}
+		soonTrue(t, "the worker on the page", is("running", false))
+		p.do("work", press, map[string]any{"id": run, "on": true})
+		soonTrue(t, press, is("running", true))
+		p.do("work", press, map[string]any{"id": run, "on": false})
+		soonTrue(t, "that it goes on to its end", is("finished", false))
+		if all := p.board().Work.Runs; len(all) != i+1 {
+			t.Fatalf("not the same worker: %+v", all)
+		}
+	}
+}
+
+// An ended worker is spoken to in its own session from the page, until it may finish.
+func TestReopenOnThePage(t *testing.T) {
+	git, folder := gitHere(t), t.TempDir()
+	r, _ := beginBuilder(t, folder, t.TempDir())
+	defer r.close()
+	repository(t, git, folder)
+	p, _ := startPage(t, r)
+	p.do("work", "build", map[string]any{"text": "Make made.txt"})
+	first, second := "", ""
+	soonTrue(t, "the ended worker", func() bool {
+		for _, k := range p.board().Work.Runs {
+			if k.State == "finished" && k.Reopens {
+				first = k.ID
+			}
+		}
+		return first != ""
+	})
+	p.do("work", "reopen", map[string]any{"id": first, "text": "And why?"})
+	soonTrue(t, "the open session", func() bool {
+		for _, k := range p.board().Work.Runs {
+			if k.ID != first && k.State == "running" && k.Talk {
+				second = k.ID
+			}
+		}
+		return second != ""
+	})
+	p.do("work", "talk", map[string]any{"id": second, "on": false})
+	soonTrue(t, "its end", func() bool {
 		all, _ := r.work.Runs()
 		return !slices.ContainsFunc(all, func(k work.Run) bool { return k.State == work.Running })
 	})

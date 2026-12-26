@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/project"
 )
 
-// Marshal that starts itself anew, seen from the Web page, with only the engines played.
+// Marshal that starts itself anew, and its saved copies, seen from the Web page, with only
+// the engines played.
 
 // living runs the program until the end of the test. Each start of it comes out of starts.
 func living(t *testing.T, folder, state string) (starts <-chan *root) {
@@ -187,5 +189,33 @@ func damage(t *testing.T, state, key string) {
 	})
 	if found != 1 {
 		t.Fatalf("%d records %q", found, key)
+	}
+}
+
+// A copy of the project's records is made with one press, stands in the list, can be
+// checked, taken away as a file, brought in again and removed.
+func TestSavedCopies(t *testing.T) {
+	r, _ := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	p, f := startPage(t, r)
+	p.say(f, "Keep this")
+	p.until("the reply", complete)
+	p.do("copies", "save", map[string]any{})
+	all, unreadable, err := r.needsOfWeb().Copies.List()
+	if err != nil || unreadable != 0 || len(all) != 1 || !all[0].Same || all[0].Size == 0 {
+		t.Fatalf("not one copy: %+v %d %v", all, unreadable, err)
+	}
+	p.until("the copy on the page, with a way to bring it back", rawHas(all[0].ID, `"restore":true`))
+	p.do("copies", "check", map[string]any{"id": all[0].ID})
+	file := p.get("/api/places/copies?what=file&id=" + url.QueryEscape(all[0].ID))
+	if int64(len(file)) != all[0].Size {
+		t.Fatalf("not the whole file: %d of %d bytes", len(file), all[0].Size)
+	}
+	p.do("copies", "remove", map[string]any{"id": all[0].ID})
+	if err := r.needsOfWeb().Copies.Take(strings.NewReader(file)); err != nil {
+		t.Fatal(err)
+	}
+	if again, _, _ := r.needsOfWeb().Copies.List(); len(again) != 1 || !again[0].Same {
+		t.Fatalf("not taken in: %+v", again)
 	}
 }

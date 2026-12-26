@@ -51,8 +51,10 @@ var threeModes = []object{
 }
 
 func (p *playedProgram) Input() io.WriteCloser { return p.toIt }
+
 func (p *playedProgram) Output() io.ReadCloser { return p.out }
-func (p *playedProgram) Stop() error           { _ = p.toIt.Close(); return p.fromIt.Close() }
+
+func (p *playedProgram) Stop() error { _ = p.toIt.Close(); return p.fromIt.Close() }
 
 func play(heard chan<- prompt) *playedProgram {
 	p := &playedProgram{permission: make(chan string, 1), heard: heard, mode: "careful"}
