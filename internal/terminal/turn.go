@@ -95,6 +95,9 @@ func (w *window) send() {
 		return
 	}
 	m := Message{Text: w.written(), Files: w.files, To: w.who}
+	if w.treeMessage(&m) {
+		return
+	}
 	w.choosing = false
 	w.emptyBox()
 	if w.covers() {
@@ -314,6 +317,25 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	if t.ended {
 		return
 	}
+	planningFailed := false
+	if v := w.tree; k == w.main && v != nil && (e.TreePlan != nil || v.planning) {
+		switch e.Kind {
+		case Progress:
+			if !t.stopped {
+				v.hidden, v.planning, v.progress, v.failure = false, true, e.Text, ""
+			}
+			return
+		case Finished, Failed:
+			planningFailed = e.Kind == Failed && !t.stopped
+			v.planning, v.progress = false, ""
+			if planningFailed {
+				v.failure, v.hidden = e.Text, false
+			}
+			if e.Kind == Finished && e.TreePlan != nil && !t.stopped && !e.Stopped {
+				v.hidden, v.Plan, v.progress, v.failure = false, e.TreePlan, e.Text, ""
+			}
+		}
+	}
 	t.hears(k, e, w.now())
 	switch e.Kind {
 	case Progress:
@@ -433,7 +455,11 @@ func (w *window) take(k *talk, t *turn, e Event) {
 				w.say(k, screen.Entry{Kind: screen.Reply, Text: e.Text})
 			}
 		default:
-			w.fail(k, e.Text, e.Button, e.SignIn)
+			if planningFailed {
+				k.trouble = true
+			} else {
+				w.fail(k, e.Text, e.Button, e.SignIn)
+			}
 			k.limited = e.Limited
 			if k.job != nil {
 				k.job.limited = e.Limit != nil
@@ -625,6 +651,14 @@ func (w *window) fail(k *talk, sentence string, b *Button, at *SignInPlace) {
 		sentence = "The reply broke off."
 	}
 	k.trouble = true
+	if sentence == stalePlace || sentence == uncommittedPlace {
+		card := screen.Entry{Kind: screen.Question, Title: "Architecture", Text: sentence}
+		if sentence == stalePlace && w.needs.Tree.Map != nil {
+			card.Choices = []screen.Button{{ID: "treeMap", Label: "Open the map"}}
+		}
+		w.say(k, card)
+		return
+	}
 	entry := w.say(k, screen.Entry{Kind: screen.Trouble, Text: sentence})
 	if at != nil && w.needs.SignInAt != nil {
 		label := "Sign in"
@@ -688,6 +722,9 @@ func (w *window) end(k *talk, t *turn) {
 		w.moved = w.now()
 	}
 	if k == w.main {
+		if v := w.tree; v != nil && v.planning {
+			v.planning, v.progress = false, ""
+		}
 		w.freed = w.now() // Send is back in the place of Stop
 	}
 	if !t.stopped {

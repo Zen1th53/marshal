@@ -121,6 +121,8 @@ var shell = regexp.MustCompile(`(?s)^((?:\S+ )?)(?:/\S*/)?(?:ba|z|da)?sh -l?c (?
 
 // toolWords say what the engines' own tools do. Their names mean nothing to a user.
 var toolWords = map[string]string{
+	"tree_find": "Find the place in the tree", "tree_card": "Read the node card",
+	"tree_branch": "Look through the branch", "tree_grow": "Find where to grow a branch",
 	"Terminal": "Run a command", "Bash": "Run a command", "BashOutput": "Look at what a command printed",
 	"KillShell": "Stop a command", "KillBash": "Stop a command", "TaskOutput": "Look at the work of a helper", "TaskStop": "Stop a helper",
 	"Task": "Give a helper work", "Agent": "Give a helper work",
