@@ -171,7 +171,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 		Key:     func(s conversation.Session) string { return r.engines.EngineID(s.(*talk).session) },
 		Resumed: func(s conversation.Session) bool { return s.(*talk).resumed },
 		Answer: func(s conversation.Session, question, choice string) error {
-			return failed(r.engines.Answer(s.(*talk).session, question, choice))
+			return r.answer(s.(*talk).session, question, choice)
 		},
 		Cancel: func(s conversation.Session) error {
 			r.engines.Cancel(s.(*talk).session)

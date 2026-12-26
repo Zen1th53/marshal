@@ -106,10 +106,10 @@ func (r *root) converse(ctx context.Context, who architecture.Worker, text strin
 			out <- architecture.Event{Kind: architecture.KindProgress}
 		}
 		for e := range r.engines.Send(ctx, s, engines.Message{Text: text}) {
-			out <- toMapEvent(e)
+			out <- toMapEvent(ofSession(s, e))
 		}
 	}()
-	return out, func(question, choice string) error { return failed(r.engines.Answer(s, question, choice)) }
+	return out, func(question, choice string) error { return r.answer(s, question, choice) }
 }
 
 func toMapEvent(e engines.Event) architecture.Event {

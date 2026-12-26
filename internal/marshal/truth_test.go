@@ -200,3 +200,39 @@ func TestComputerOfTheTerminalIsWhole(t *testing.T) {
 		}
 	}
 }
+
+// A click on a question of one engine says nothing to another one that asks in the same
+// conversation later, although both number their questions from the start.
+func TestLateClickReachesNoOtherQuestion(t *testing.T) {
+	r, d := beginDuo(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	window := r.needsOfTerminal(nil)
+	ask := func(id, engine string) (terminal.Event, <-chan terminal.Event) {
+		in := window.Send(t.Context(), terminal.Message{Conversation: id, Text: engine + " may not", Engine: engine})
+		for e := range in {
+			if e.Kind == terminal.Question {
+				return e, in
+			}
+		}
+		t.Fatalf("%s did not ask", engine)
+		return terminal.Event{}, nil
+	}
+	first, in := ask("", "claude")
+	if err := window.AnswerIn(t.Context(), first.Conversation, first.QuestionID, "n"); err != nil {
+		t.Fatal(err)
+	}
+	for range in {
+	}
+	second, in := ask(first.Conversation, "codex")
+	if err := window.AnswerIn(t.Context(), first.Conversation, first.QuestionID, "y"); err == nil || !strings.Contains(err.Error(), "no longer open") {
+		t.Fatalf("the late click: %v", err)
+	}
+	if n := len(d.sessions("codex")[0].answers); n != 0 {
+		t.Fatal("Codex got the yes that was meant for Claude Code")
+	}
+	if err := window.AnswerIn(t.Context(), first.Conversation, second.QuestionID, "n"); err != nil {
+		t.Fatal(err)
+	}
+	for range in {
+	}
+}

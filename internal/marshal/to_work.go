@@ -101,7 +101,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 				}), r.measured(w, toWorkEvent))
 			},
 			Answer: func(s work.Session, question, choice string) error {
-				return failed(r.engines.Answer(s.(worker).session, question, choice))
+				return r.answer(s.(worker).session, question, choice)
 			},
 			Cancel: func(s work.Session) error {
 				r.engines.Cancel(s.(worker).session)

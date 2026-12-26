@@ -192,7 +192,7 @@ func (r *root) withModes(t *talk, in <-chan engines.Event) <-chan conversation.E
 				}
 				tell()
 				r.measureLimit(e, t.engine, t.account)
-				out <- fromEngine(e)
+				out <- fromEngine(ofSession(t.session, e))
 				if e.Kind == engines.KindFinished || e.Kind == engines.KindFailed {
 					for range in { // nobody listens any more, so a later change waits for the next reply
 					}
