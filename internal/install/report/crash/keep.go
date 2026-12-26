@@ -1,6 +1,7 @@
 package crash
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,9 +14,15 @@ import (
 
 const maxTrace = 1 << 20
 
+// Build is the first line of a trace, written before crash output is armed.
+type Build struct{ Version, Commit, Date, GoVersion string }
+
 // Trace is what one crash left behind. Only what may be reported is read from
-// it: the kind of crash and the names of Marshal's own functions.
+// it, including the build, failure class and names of Marshal's own functions.
 type Trace struct {
+	Build
+	older []Trace
+	info  os.FileInfo
 	File  string // the file it was kept in
 	Time  time.Time
 	Class string
@@ -24,7 +31,7 @@ type Trace struct {
 
 // Keep lets the trace of a crash of this program be written to a new file in
 // folder. stop ends that and removes the file; call it when Marshal ends well.
-func Keep(folder string) (stop func(), err error) {
+func Keep(folder string, build Build) (stop func(), err error) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return nil, err
 	}
@@ -41,6 +48,9 @@ func Keep(folder string) (stop func(), err error) {
 		return nil, err
 	}
 	if err := lock(file); err != nil {
+		return fail(err)
+	}
+	if err := json.NewEncoder(file).Encode(build); err != nil {
 		return fail(err)
 	}
 	ready := strings.TrimSuffix(name, ".new") + ".trace"
@@ -68,7 +78,24 @@ func Left(folder string) []Trace {
 		}
 	}
 	sort.SliceStable(traces, func(i, j int) bool { return traces[i].Time.After(traces[j].Time) })
-	return traces
+	// Report repeated crashes once per build. Keep the older traces until
+	// the newest one has been handled.
+	type key struct {
+		Build
+		signature string
+	}
+	seen := map[key]int{}
+	var distinct []Trace
+	for _, t := range traces {
+		k := key{t.Build, t.Signature()}
+		if i, ok := seen[k]; ok {
+			distinct[i].older = append(distinct[i].older, t)
+			continue
+		}
+		seen[k] = len(distinct)
+		distinct = append(distinct, t)
+	}
+	return distinct
 }
 
 // read returns false for a file that is still in use, and removes one that was
@@ -90,12 +117,67 @@ func read(name string) (Trace, bool) {
 	if err != nil {
 		return Trace{}, false
 	}
-	class, stack, ok := parse(string(data))
+	trace := string(data)
+	var build Build
+	if header, rest, ok := strings.Cut(trace, "\n"); ok && strings.HasPrefix(header, "{") {
+		if json.Unmarshal([]byte(header), &build) != nil {
+			build = Build{}
+		}
+		trace = rest
+	}
+	class, stack, ok := parse(trace)
 	if !ok {
 		os.Remove(name)
 		return Trace{}, false
 	}
-	return Trace{File: name, Time: info.ModTime(), Class: class, Stack: stack}, true
+	return Trace{Build: build.clean(), info: info, File: name, Time: info.ModTime(), Class: class, Stack: stack}, true
+}
+
+// Claim holds the exact trace seen in the preview until the caller closes it.
+func (t Trace) Claim() (*os.File, error) {
+	f, err := os.Open(t.File)
+	if err != nil {
+		return nil, err
+	}
+	if err = lock(f); err == nil {
+		err = t.check()
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func (t Trace) check() error {
+	info, err := os.Lstat(t.File)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(t.info, info) || info.Size() != t.info.Size() || !info.ModTime().Equal(t.info.ModTime()) {
+		return os.ErrInvalid
+	}
+	return nil
+}
+
+// Retire removes a claimed trace and earlier occurrences still on disk.
+func (t Trace) Retire() error {
+	if err := t.check(); err != nil {
+		return err
+	}
+	if err := os.Remove(t.File); err != nil {
+		return err
+	}
+	for _, old := range t.older {
+		if f, err := old.Claim(); err == nil {
+			err = os.Remove(old.File)
+			f.Close()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // lock takes the file for this program, or fails when another one that is still

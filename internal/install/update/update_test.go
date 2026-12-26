@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/install/update/replace"
 )
 
 const oldProgram, newProgram = "the old program", "the new program"
@@ -60,7 +62,7 @@ func release(t *testing.T, checksum string) (*Updater, string) {
 	}
 	return &Updater{
 		Current: "v1.9.0", API: server.URL + "/api", Pages: server.URL + "/pages",
-		Program: func() (string, error) { return program, nil }, Wanted: func() bool { return true },
+		program: replace.Capture(program, nil), Wanted: func() bool { return true },
 	}, program
 }
 
@@ -206,5 +208,31 @@ func TestQuietLookSaysNothing(t *testing.T) {
 				t.Errorf("found %+v", f)
 			}
 		})
+	}
+}
+
+func TestOldOfferCannotReplaceAnotherInstallation(t *testing.T) {
+	u, program := release(t, "")
+	offer := u.Look(t.Context())
+	if !offer.Newer {
+		t.Fatal(offer)
+	}
+	next := program + ".next"
+	if err := os.WriteFile(next, []byte("newer installation"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(next, program); err != nil {
+		t.Fatal(err)
+	}
+	if e := last(t, u.Install(t.Context(), offer.Version)); !e.Failed || inFolder(t, program)["marshal"] != "newer installation" {
+		t.Fatal("an old offer replaced another installation")
+	}
+}
+
+func TestOlderThanPlaced(t *testing.T) {
+	u, _ := release(t, "")
+	u.placed = "v2.0.1"
+	if e := last(t, u.Install(t.Context(), "v2.0.0")); !e.Failed {
+		t.Fatal("downgraded the installed version")
 	}
 }

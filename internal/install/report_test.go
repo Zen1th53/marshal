@@ -46,7 +46,7 @@ func TestReportIsKeptAndDownloadedWithoutSending(t *testing.T) {
 		t.Error("a file that is gone is still offered")
 	}
 
-	empty, _ := h.PrepareBugReport("")
+	empty, _ := h.PrepareReportWithContact("", "")
 	if o := h.KeepBugReport(empty.ID); o.File != "" || o.Sentence == "" {
 		t.Errorf("an empty report: %+v", o)
 	}

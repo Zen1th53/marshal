@@ -58,13 +58,11 @@ func findGit() bool {
 }
 
 // Folder looks whether files can be written in the project folder. Only trying
-// it tells the truth on every system, so it makes an empty file and removes it.
+// it tells the truth on every system. Git ignores empty directories.
 func Folder(folder string) Check {
 	c := Check{Name: "Project folder"}
 	if folder != "" {
-		if f, err := os.CreateTemp(folder, ".marshal-check-*"); err == nil {
-			f.Close()
-			os.Remove(f.Name())
+		if dir, err := trialFolder(folder); err == nil && os.Remove(dir) == nil {
 			c.Ready = true
 			return c
 		}
@@ -72,4 +70,8 @@ func Folder(folder string) Check {
 	c.Sentence = "Marshal cannot write files in this folder."
 	c.Label, c.Step = "Choose another folder", ChooseFolder
 	return c
+}
+
+func trialFolder(folder string) (string, error) {
+	return os.MkdirTemp(folder, ".marshal-check-*")
 }

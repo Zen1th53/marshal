@@ -75,6 +75,9 @@ func Write(folder string, body []byte) (string, error) {
 		return "", err
 	}
 	_, err = file.Write(readable)
+	if err == nil {
+		err = file.Sync()
+	}
 	if closing := file.Close(); err == nil {
 		err = closing
 	}
