@@ -273,9 +273,10 @@ type JournalLine struct {
 type Queue struct {
 	List func(ctx context.Context, conversation string) ([]Queued, error)
 	Add  func(ctx context.Context, m Message) error // at the end of m.Conversation, which is never ""
-	// Change gives one another text. Move puts one in front of another, or at the
-	// end when before is "". SendNow sends one at once, whatever is under way.
-	Change  func(ctx context.Context, conversation, id, text string) error
+	// Change replaces the text only if it still matches original.
+	// Move puts one in front of another, or at the end when before is "".
+	// SendNow sends one at once, whatever is under way.
+	Change  func(ctx context.Context, conversation, id, original, text string) error
 	Move    func(ctx context.Context, conversation, id, before string) error
 	Remove  func(ctx context.Context, conversation, id string) error
 	SendNow func(ctx context.Context, conversation, id string) error
@@ -426,6 +427,7 @@ type Event struct {
 	Used, Size     int          // tokens
 	Button         *Button      // nil when no click helps
 	SignIn         *SignInPlace // with Failed: a sign-in helps there; nil when it does not
+	AccountGone    bool         // with Failed in the streams of Work: the chosen account is unavailable
 	Limit          *UsedUp      // with Failed in the streams of Work: a used-up limit is the reason
 	Limited        bool         // with Failed of a conversation: a used-up limit is the reason, so there is nothing to report
 	Permission     string       // ID of the permission mode the engine is in now
@@ -707,8 +709,10 @@ type Work struct {
 	Prepare   func(ctx context.Context) error // the click on Function.Prepare
 	Plan      func(ctx context.Context, text string, files []File, c Choice) <-chan Event
 	Tasks     func() ([]Task, error)
-	TasksText func() (string, error)
-	SaveTasks func(text string) ([]Task, error)
+	// TasksText reads the text and its revision together. SaveTasks must
+	// reject a changed revision under the same lock as the write.
+	TasksText func() (text, revision string, err error)
+	SaveTasks func(text, revision string) ([]Task, error)
 	Build     func(ctx context.Context, t Task, c Choice) <-chan Event
 	Review    func(ctx context.Context, run string, c Choice) <-chan Event
 	Runs      func() ([]Run, error)

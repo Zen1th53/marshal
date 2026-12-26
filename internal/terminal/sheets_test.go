@@ -121,9 +121,9 @@ func TestFunctions(t *testing.T) {
 			return streams["p"]
 		},
 		Tasks:     func() ([]Task, error) { return []Task{{ID: "1", Title: "Water the beds", Do: "Every evening"}}, nil },
-		TasksText: func() (string, error) { return "Water the beds\n", nil },
+		TasksText: func() (string, string, error) { return "Water the beds\n", "one", nil },
 		Prepare:   func(context.Context) error { prepared <- true; return nil },
-		SaveTasks: func(text string) ([]Task, error) { saving <- true; did <- text; return nil, nil },
+		SaveTasks: func(text, revision string) ([]Task, error) { saving <- true; did <- text; return nil, nil },
 		Build:     func(_ context.Context, t Task, _ Choice) <-chan Event { did <- t.ID; return streams["b"] },
 		Review:    func(_ context.Context, run string, _ Choice) <-chan Event { did <- run; return streams["r"] },
 		Runs:      func() ([]Run, error) { r := <-runs; runs <- r; return []Run{r}, nil },
@@ -310,4 +310,25 @@ func TestInstall(t *testing.T) {
 		t.Fatal(id)
 	}
 	s.sees("Thank you.")
+}
+
+func TestChangedTaskListKeepsEditor(t *testing.T) {
+	w := newWindow(Needs{}, nil)
+	w.ctx = context.Background()
+	w.needs.Work.TasksText = func() (string, string, error) { return "Water\n", "first", nil }
+	w.needs.Work.SaveTasks = func(text, revision string) ([]Task, error) {
+		if text != "Water daily" || revision != "first" {
+			t.Errorf("save %q from %q", text, revision)
+		}
+		return nil, errors.New("The tasks changed.")
+	}
+	w.openTasks()
+	(<-w.posts)()
+	p := w.page
+	p.sheet.field.Insert(" daily")
+	p.sheet.rows(80)[0].do()
+	(<-w.posts)()
+	if w.page != p || p.failed == "" || p.sheet.field.String() != "Water daily" {
+		t.Fatal("lost a conflicting task edit")
+	}
 }

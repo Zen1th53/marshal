@@ -268,7 +268,7 @@ func (r Run) waits() bool {
 
 const pressResult = "result.0"
 
-// askResults looks for work that waits for the user: a result, or a worker that met a limit.
+// askResults looks for work that waits for the user: a result, a limit or a missing account.
 func (w *window) askResults() {
 	if w.needs.Work.Runs == nil {
 		return

@@ -290,3 +290,20 @@ func TestChangeHasItsColours(t *testing.T) {
 		}
 	})
 }
+
+func TestAnswerWinsBeforeRejectedClickReturns(t *testing.T) {
+	w := newWindow(Needs{AnswerIn: func(context.Context, string, string, string) error {
+		return context.Canceled
+	}}, nil)
+	w.ctx = context.Background()
+	k := w.main
+	k.turn = &turn{}
+	w.question(k, k.turn, Event{QuestionID: "q", Text: "Go ahead?", Choices: []QuestionChoice{{ID: "yes", Label: "Yes"}, {ID: "no", Label: "No", No: true}}})
+	key := k.asking().Key
+	w.answerQuestion(key, 1, "")
+	w.take(k, k.turn, Event{Kind: Answered, QuestionID: "q", Answer: "yes"})
+	(<-w.posts)()
+	if card := k.entry(key); card.Answer != "Yes" || card.No || k.turn.no || k.asking() != nil {
+		t.Fatalf("winning answer lost: %+v", card)
+	}
+}

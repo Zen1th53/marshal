@@ -19,17 +19,18 @@ type job struct {
 	run   string // of a review and of the tests: the run it looks at
 	title string
 
-	with       Choice // what it was given to
-	ran        Run    // or the run that it follows, when that alone says what it was given to
-	permission string // the mode its engine went into since
-	told       bool   // its events have told the ID, so it is not that of an earlier one
-	mends      bool   // it brings changes together after a refused merge
-	limited    bool   // it failed because a limit is used up
-	found      bool   // it was begun elsewhere, and came through Work.Jobs
-	asks       string // then the question that waits there now; see waits in jobs.go
-	standing   string // why nobody works at it now; see pausing.go
-	paused     bool   // the user has paused it
-	open       bool   // its session stays open for more words; see takeover.go
+	with        Choice // what it was given to
+	ran         Run    // or the run that it follows, when that alone says what it was given to
+	permission  string // the mode its engine went into since
+	told        bool   // its events have told the ID, so it is not that of an earlier one
+	mends       bool   // it brings changes together after a refused merge
+	accountGone bool
+	limited     bool   // it failed because a limit is used up
+	found       bool   // it was begun elsewhere, and came through Work.Jobs
+	asks        string // then the question that waits there now; see waits in jobs.go
+	standing    string // why nobody works at it now; see pausing.go
+	paused      bool   // the user has paused it
+	open        bool   // its session stays open for more words; see takeover.go
 }
 
 // openFunctions shows Plan, Build, Review and Deliver, and what is at work.
@@ -309,6 +310,7 @@ func (w *window) openTasks() {
 	n := w.needs.Work
 	text := &editor.Text{}
 	read := false
+	var revision string
 	var p *page
 	save := func() {
 		if !read || p.waiting {
@@ -316,7 +318,7 @@ func (w *window) openTasks() {
 		}
 		written := text.String() // it can still be written on
 		w.load(p, "", func() (func(), error) {
-			_, err := n.SaveTasks(written)
+			_, err := n.SaveTasks(written, revision)
 			return func() {
 				if err == nil && w.page == p {
 					w.openBuild()
@@ -329,11 +331,11 @@ func (w *window) openTasks() {
 		enter: func() { text.Insert("\n") },
 		rows:  func(int) []row { return []row{push("Save the tasks", save)} }})
 	w.load(p, "", func() (func(), error) {
-		got, err := n.TasksText()
+		got, seen, err := n.TasksText()
 		return func() {
 			if err == nil {
 				text.Set(strings.TrimRight(got, "\n"))
-				read = true
+				revision, read = seen, true
 			}
 		}, err
 	})
@@ -391,6 +393,8 @@ func (w *window) jobEnded(k *talk, t *turn) {
 		if k.job.what == "check" {
 			how = "were stopped"
 		}
+	} else if k.trouble && k.job.accountGone {
+		how = "needs another account"
 	} else if k.trouble && k.job.limited {
 		how = "has met a limit and waits for your word"
 	} else if k.trouble {
@@ -427,7 +431,7 @@ func (w *window) calls() screen.Button {
 	if o.asks {
 		return screen.Button{ID: elsewhereID, Label: "A question waits"}
 	}
-	if w.limited() > 0 { // that work stands still, whatever else goes on
+	if slices.ContainsFunc(w.results, Run.met) { // that work stands still, whatever else goes on
 		return w.resultsButton()
 	}
 	switch running {
@@ -474,6 +478,9 @@ func (w *window) jobChips(k *talk) []screen.Button {
 			}
 			chips = append(chips, screen.Button{ID: numbered(pressJob, pauseJob), Label: label})
 		}
+	case k.turn == nil && k.trouble && k.job.what == "build" && w.needs.Work.Runs != nil &&
+		(k.job.accountGone || slices.ContainsFunc(w.results, func(r Run) bool { return r.ID == k.job.id && r.AccountGone })):
+		chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Choose another account"})
 	case k.turn == nil && k.trouble && k.job.limited && k.job.what == "build" && w.needs.Work.Runs != nil:
 		chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Wait for the limit, or go on with another engine"})
 	case k.turn == nil && k.trouble && !k.job.limited && w.possible().Report:

@@ -66,13 +66,14 @@ type turn struct {
 	why      map[int]*editor.Text // what the user began to write with a no, by the key of the card
 	writing  bool                 // text was the last thing to come
 	asked    []questionOnCard
-	no       bool           // the user said no, and nothing new has come since
-	refused  map[int]bool   // steps that were under way at that no, by key
-	steps    map[string]int // the keys of the steps, by the ID that the engine gave them
-	you      int            // the key of the message it answers
-	todo     []ToDoStep     // the engine's own list
-	helpers  []ToDoStep     // those that the engine gave work to
-	hint     string         // why nothing comes just now, until something does
+	pending  map[int]*string // local answers awaiting a result or a stream event, by card
+	no       bool            // the user said no, and nothing new has come since
+	refused  map[int]bool    // steps that were under way at that no, by key
+	steps    map[string]int  // the keys of the steps, by the ID that the engine gave them
+	you      int             // the key of the message it answers
+	todo     []ToDoStep      // the engine's own list
+	helpers  []ToDoStep      // those that the engine gave work to
+	hint     string          // why nothing comes just now, until something does
 
 	// These are for a turn while two models are chosen; see two.go.
 	by      *head // whose reply it is; nil while one model is chosen
@@ -346,6 +347,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	case Answered:
 		at := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.id == e.QuestionID })
 		if at >= 0 && e.Answer == "" {
+			delete(t.pending, t.asked[at].entry)
 			w.reopen(k, t, t.asked[at].entry)
 		} else if at >= 0 {
 			w.answered(k, t, t.asked[at], e.Answer, e.Words)
@@ -462,7 +464,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			}
 			k.limited = e.Limited
 			if k.job != nil {
-				k.job.limited = e.Limit != nil
+				k.job.limited, k.job.accountGone = e.Limit != nil, e.AccountGone
 				w.meets(e.Limit, w.now())
 			}
 			w.fellSilent(k, t, w.silenceOf(t))
@@ -570,9 +572,10 @@ func (w *window) reopen(k *talk, t *turn, key int) {
 // answered closes a card with the choice of that ID and what the user wrote with it.
 func (w *window) answered(k *talk, t *turn, q questionOnCard, given, words string) {
 	card := k.entry(q.entry)
-	if card == nil || card.Answer != "" {
+	if card == nil || card.Answer != "" && t.pending[q.entry] == nil {
 		return
 	}
+	delete(t.pending, q.entry)
 	card.Answer = "Answered"
 	if card.Plan != "" {
 		card.Whole = false // it was read
@@ -831,7 +834,15 @@ func (w *window) answerQuestion(key, choice int, with string) {
 	if k.job != nil {
 		job, onCard = k.job.id, "" // a worker gets them as a message of their own, which is shown
 	}
-	w.answered(k, t, q, id, onCard)
+	// Close the buttons while the request is in flight. Only a confirmed
+	// refusal should affect the state of running tools.
+	if t.pending == nil {
+		t.pending = make(map[int]*string)
+	}
+	t.pending[key] = &id
+	card.Answer = "Sending…"
+	card.Rev++
+	w.moved = w.now()
 	w.later(func() func() {
 		var err, untold error
 		switch {
@@ -847,9 +858,22 @@ func (w *window) answerQuestion(key, choice int, with string) {
 			err = w.needs.AnswerIn(w.ctx, conversation, q.id, id)
 		}
 		return func() {
+			if t.pending[key] == &id {
+				if err == nil {
+					w.answered(k, t, q, id, onCard)
+				} else {
+					delete(t.pending, key)
+					if k.turn == t {
+						w.reopen(k, t, key)
+						return
+					}
+					if card := k.entry(key); card != nil {
+						card.Answer, card.No = "Not answered", true
+						card.Rev++
+					}
+				}
+			}
 			switch {
-			case err != nil && k.turn == t:
-				w.reopen(k, t, key)
 			case err != nil && with != "":
 				w.again(with)
 				w.notice = "Your answer did not arrive any more. Your words are in the box."
