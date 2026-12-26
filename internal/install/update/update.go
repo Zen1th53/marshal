@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,10 +53,23 @@ type Event struct {
 	Failed bool
 }
 
+func offline() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MARSHAL_CLOUD_ENDPOINT"))) {
+	case "off", "none", "disabled", "0", "false":
+		return true
+	}
+	return false
+}
+
+const disabled = "Marshal cannot check for or download updates while network access is switched off."
+
 // Look asks for the newest release. It changes nothing.
 func (u *Updater) Look(ctx context.Context) Found {
 	if !find.IsRelease(u.Current) {
 		return Found{Sentence: "This Marshal was not built as a release, so it does not update itself."}
+	}
+	if offline() {
+		return Found{Failed: true, Sentence: disabled}
 	}
 	version, page, err := find.Newest(ctx, u.API, u.Pages)
 	if err != nil {
@@ -127,6 +141,9 @@ func (u *Updater) install(ctx context.Context, version string, line func(string)
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" || runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return errors.New("There is no Marshal release for this computer.")
 	}
+	if offline() {
+		return errors.New(disabled)
+	}
 	place, err := u.program.Prepare()
 	if err != nil {
 		return err
@@ -139,7 +156,7 @@ func (u *Updater) install(ctx context.Context, version string, line func(string)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	kept, err := place.Put(content, time.Now())
+	kept, err := place.Put(ctx, content, time.Now())
 	if err != nil {
 		return err
 	}

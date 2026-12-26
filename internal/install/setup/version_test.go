@@ -14,3 +14,12 @@ func TestLine(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionIsOneLine(t *testing.T) {
+	if got := Line("v1.2.3\n", "12345678\U0001f600", "\x1b"); got != "v1.2.3, commit 12345678\U0001f600" {
+		t.Fatal(got)
+	}
+	if Identity(" \t", "x").Ready {
+		t.Error("blank name accepted")
+	}
+}

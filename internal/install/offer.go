@@ -239,7 +239,7 @@ func (h *Head) Crashed(ctx context.Context) (*CrashQuestion, *Outcome) {
 	}
 	return &CrashQuestion{
 		ID:       q.ID,
-		Sentence: "Marshal ended unexpectedly last time. May it send this report, so that it can be repaired?",
+		Sentence: "Marshal ended unexpectedly. May it send this report, so that it can be repaired?",
 		Fields:   fields(q.Fields),
 		Choices: []Choice{
 			{report.Once, "Send this one"},
