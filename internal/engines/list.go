@@ -145,7 +145,7 @@ func (h *Head) source(ctx context.Context, page string) (models.Source, error) {
 		done()
 		return nil, err
 	}
-	one, err := h.apart(ctx, key{engine, account}, false, nil)
+	one, err := h.apart(ctx, key{engine, account}, false)
 	if err != nil {
 		done()
 		return nil, err
@@ -161,11 +161,11 @@ func (h *Head) source(ctx context.Context, page string) (models.Source, error) {
 
 // apart opens an engine beside every conversation, in the folder of the adapters.
 // With bare only its adapter is started, without a session.
-func (h *Head) apart(ctx context.Context, who key, bare bool, say func(string)) (*open, error) {
+func (h *Head) apart(ctx context.Context, who key, bare bool) (*open, error) {
 	if h.needs.AdapterFolder != "" {
 		_ = os.MkdirAll(h.needs.AdapterFolder, 0o700)
 	}
-	return h.open(ctx, Order{Engine: who.engine, Account: who.account, Folder: h.needs.AdapterFolder}, bare, say)
+	return h.open(ctx, Order{Engine: who.engine, Account: who.account, Folder: h.needs.AdapterFolder}, bare, nil)
 }
 
 type source struct {

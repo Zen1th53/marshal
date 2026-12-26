@@ -58,7 +58,7 @@ func (h *Head) Talks(ctx context.Context, engine, account, folder string) (all [
 	}
 	one := h.openOf(who)
 	if one == nil {
-		if one, err = h.apart(ctx, who, true, nil); err != nil {
+		if one, err = h.apart(ctx, who, true); err != nil {
 			return nil, false, h.failure(err, who)
 		}
 		defer func() { _ = one.end() }()
