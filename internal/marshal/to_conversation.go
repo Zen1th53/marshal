@@ -80,8 +80,9 @@ func (r *root) engineOfConversation() conversation.Engine {
 	return conversation.Engine{
 		OpenTelling: func(ctx context.Context, c conversation.EngineChoice, say func(line string)) (conversation.Session, error) {
 			t := r.newTalk()
+			account, gone := r.accountHere(c.Engine, c.Account)
 			order := engines.Order{
-				Engine: c.Engine, Account: r.accountHere(c.Engine, c.Account), Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume, Copy: c.ResumeCopy,
+				Engine: c.Engine, Account: account, Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume, Copy: c.ResumeCopy,
 				Tools: r.chatTools(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake, ToolTitle: r.stepTitle(c.Conversation), TellStart: true,
 			}
 			if c.Advises {
@@ -96,6 +97,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 				return nil, toFailure(failure)
 			}
 			t.session, t.engine, t.account, t.resumed = s, c.Engine, c.Account, order.Resume != ""
+			t.gone = gone
 			t.conversation, t.introduced = c.Conversation, t.resumed && !order.Copy
 			modes := r.engines.Modes(s)
 			t.knows(cmp.Or(c.PermissionMode, modes.Now))
@@ -140,6 +142,9 @@ func (r *root) engineOfConversation() conversation.Engine {
 		},
 		Notes: func(s conversation.Session) []string {
 			notes := slices.Clone(r.engines.Notes(s.(*talk).session))
+			if gone := s.(*talk).gone; gone != "" {
+				notes = append(notes, gone)
+			}
 			now, _ := r.settings.Values()
 			for _, u := range now.Unread { // a conversation starts all the same, and one line says so
 				if slices.Contains([]string{"accounts", "engines", "claude-services", "memory"}, u.ID) {

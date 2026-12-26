@@ -114,6 +114,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		},
 		Changed: r.changed,
 		News: func(ctx context.Context) <-chan terminal.News {
+			r.begun.window.Store(&ctx) // the window follows them as long as it is there
 			return relayUntil(ctx, r.conversation.Watch(ctx), func(n conversation.News) terminal.News {
 				out := terminal.News{Conversation: n.Conversation, Kind: toTerminalNews[n.Kind], Permission: n.PermissionMode}
 				if n.Kind == conversation.NewsVoices {

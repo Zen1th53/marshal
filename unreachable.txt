@@ -3,10 +3,7 @@
 #
 # folder: names: reason        (* is every function; "/..." is also what lies below)
 
-internal/project/background/...: *: Marshal in the background is built and tested; the root does not start it yet.
-internal/project: Head.OpenDoor, Head.runningDir, Door.Claim, Door.Tell, Door.Guests, Door.Idle, Door.idle, Door.takeBack, Door.Close, Project.Background, Project.StartBackground, Project.startBackground, Project.ShowBackground, Project.showBackground, IsTerminal, pause: the head of the same.
-internal/project/running: Entry.TellWeb, Entry.TellDoor: the same; other Marshals find its page and its door with them.
+internal/project/running: Entry.TellWeb: the address of a Marshal's page in the list of those that run; no window shows it, because each link to a page works only once.
 internal/project: Presence.TellWeb: the same.
-internal/project: Project.KeepTime, Project.Figures, Project.FollowSilence, Silence.Heard, Silence.Waiting, Silence.next, Silence.End: the figures of checks and silences; no window has a place for them yet.
 internal/project: Head.SaveHeatGuard: the settings keep this choice; only the choice of an older Marshal is read there.
 internal/terminal/device: Attach: the made-up terminal of the window's tests, which only another package can use.

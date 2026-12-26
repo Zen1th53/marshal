@@ -85,12 +85,18 @@ func (r *root) takeOver(engine, account string) []conversation.OtherEngine {
 	return append(all, r.otherEngines(engine)...)
 }
 
-// accountHere is the account that a conversation chose, "" when it is gone.
-func (r *root) accountHere(engine, account string) string {
-	if slices.ContainsFunc(r.engines.Accounts(), func(a engines.Account) bool { return a.Engine == engine && a.ID == account }) {
-		return account
+// accountHere is the account that was chosen for a conversation or for work. When it is gone
+// it is "", which is the one of the settings, and gone says so to the user.
+func (r *root) accountHere(engine, account string) (id, gone string) {
+	if account == "" || slices.ContainsFunc(r.engines.Accounts(), func(a engines.Account) bool { return a.Engine == engine && a.ID == account }) {
+		return account, ""
 	}
-	return ""
+	return "", "The account that was chosen here is not on this computer any more. " + r.titleOfEngine(engine) + " goes on with the account of Settings."
+}
+
+func (r *root) titleOfEngine(engine string) string {
+	title, _ := r.titlesOf(engine, "")
+	return cmp.Or(title, engine)
 }
 
 // talks are the last sessions that conversations opened. An engine tells its own

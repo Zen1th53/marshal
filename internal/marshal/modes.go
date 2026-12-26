@@ -73,6 +73,7 @@ type talk struct {
 	session engines.Session
 	engine  string
 	account string        // that the conversation chose, or empty
+	gone    string        // what the user is told when that one is not here any more
 	resumed bool          // it went on with what the engine had kept
 	moved   chan struct{} // the engine may be in another mode now, for the running reply
 	between atomic.Bool   // the same, for the time between two replies
@@ -182,6 +183,7 @@ func (r *root) withModes(t *talk, in <-chan engines.Event) <-chan conversation.E
 					return
 				}
 				tell()
+				r.measureLimit(e, t.engine, t.account)
 				out <- fromEngine(e)
 				if e.Kind == engines.KindFinished || e.Kind == engines.KindFailed {
 					for range in { // nobody listens any more, so a later change waits for the next reply

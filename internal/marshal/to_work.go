@@ -44,8 +44,13 @@ func (r *root) needsOfWork(state string) work.Needs {
 			}
 			return all
 		},
-		Happened: r.noteOrdered,
-		Awake:    state == "", // a trial has a state folder of its own and starts no program for this
+		Happened: func(h work.Happening) {
+			if h.What == "check" && h.Text == "finished" {
+				r.measureCheck()
+			}
+			r.noteOrdered(h)
+		},
+		Awake: state == "", // a trial has a state folder of its own and starts no program for this
 		Store: work.Store{
 			Save: func(w work.Record) error {
 				return r.opened.Put(project.Record{Kind: w.Kind, Key: w.Key, Bytes: w.Data, Time: w.Time})
@@ -62,23 +67,28 @@ func (r *root) needsOfWork(state string) work.Needs {
 		Engine: work.Engine{
 			OpenFor: func(ctx context.Context, o work.Opening) (work.Session, error) {
 				var s engines.Session
+				account, gone := r.accountHere(o.Engine.Engine, o.Account)
+				if gone != "" {
+					r.note("engine", gone)
+					o.Say(gone)
+				}
 				mode, failure := o.Mode.ID, (*engines.Failure)(nil)
 				if mode == "" {
 					mode, failure = r.startModeOfWork(o.Engine.Engine)
 				}
 				if failure == nil {
 					s, failure = r.openSession(ctx, engines.Order{
-						Engine: o.Engine.Engine, Account: r.accountHere(o.Engine.Engine, o.Account), Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
+						Engine: o.Engine.Engine, Account: account, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
 						Tools: r.workTools(o.Folder), Env: o.Env, Mode: mode, Resume: o.Resume,
 					}, false, o.Say)
 				}
 				if failure != nil {
 					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit), Gone: failure.Gone}
 				}
-				return s, nil
+				return worker{s, o.Engine.Engine, account}, nil
 			},
 			Mode: func(s work.Session) work.Mode {
-				now := r.engines.Modes(s.(engines.Session))
+				now := r.engines.Modes(s.(worker).session)
 				for _, m := range now.List {
 					if m.ID == now.Now {
 						return work.Mode{ID: m.ID, Name: m.Name}
@@ -86,27 +96,35 @@ func (r *root) needsOfWork(state string) work.Needs {
 				}
 				return work.Mode{ID: now.Now, Name: now.Now}
 			},
-			Key: func(s work.Session) string { return r.engines.EngineID(s.(engines.Session)) },
+			Key: func(s work.Session) string { return r.engines.EngineID(s.(worker).session) },
 			Send: func(ctx context.Context, s work.Session, m work.Message) <-chan work.Event {
-				return relay(r.engines.Send(ctx, s.(engines.Session), engines.Message{
+				w := s.(worker)
+				return relay(r.engines.Send(ctx, w.session, engines.Message{
 					Text: m.Text, Steps: true,
 					Files: convert(m.Files, func(f work.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} }),
-				}), toWorkEvent)
+				}), r.measured(w, toWorkEvent))
 			},
 			Answer: func(s work.Session, question, choice string) error {
-				return failed(r.engines.Answer(s.(engines.Session), question, choice))
+				return failed(r.engines.Answer(s.(worker).session, question, choice))
 			},
 			Cancel: func(s work.Session) error {
-				r.engines.Cancel(s.(engines.Session))
+				r.engines.Cancel(s.(worker).session)
 				return nil
 			},
-			Close: func(s work.Session) { _ = r.engines.Close(s.(engines.Session)) },
+			Close: func(s work.Session) { _ = r.engines.Close(s.(worker).session) },
 		},
 	}
 	if state != "" {
 		needs.WorkersFolder = filepath.Join(state, "worktrees")
 	}
 	return needs
+}
+
+// worker is an open session of the work branch.
+type worker struct {
+	session engines.Session
+	engine  string
+	account string // that was chosen for it, or empty
 }
 
 // conversationForWork is how a conversation goes on now, from its open session. It asks

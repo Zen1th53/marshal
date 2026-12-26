@@ -128,7 +128,7 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	if is, _ := openElsewhere(r.opened); is {
 		fmt.Fprintln(stdout, isOpenElsewhere)
 	}
-	fmt.Fprintf(stdout, "Marshal is open at %s\nThis link opens one page, within five minutes.\n", link)
+	fmt.Fprintf(stdout, "Marshal is open at %s\nThis link opens one page, within five minutes.\nClosing Marshal stops the work that is running.\n", link)
 	<-ctx.Done()
 	return nil
 }
