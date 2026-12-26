@@ -6,8 +6,6 @@ This page describes **1.1.0**, the `main` branch, which is not released yet. The
 
 ![The Web window in an earlier build, showing a conversation with Codex](docs/img/web-window.png)
 
-Click **Attach a file** on the Web or **+** in the terminal. On the Web, **Name a file** inserts a project file’s name into your message.
-
 ![The terminal window: Claude Code asks before it changes a file](docs/img/terminal-window.png)
 
 ## What you can do with it
