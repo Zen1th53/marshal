@@ -123,7 +123,7 @@ func TestNoOldFiguresAtALimit(t *testing.T) {
 // that is ahead, and an earlier try of it stands with the earlier versions.
 func TestLimitOfWorkIsNoProblem(t *testing.T) {
 	_, needs := joined()
-	needs.Install.PrepareReport = func(string) (Report, error) { return Report{}, nil }
+	needs.Install.PrepareReport = func(string, string) (Report, error) { return Report{}, nil }
 	needs.Install.SendReport = func(context.Context, string) Outcome { return Outcome{} }
 	at := time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)
 	for _, limited := range []bool{true, false} {
@@ -180,7 +180,7 @@ func TestOldLimitOfWorkHidesNoFigures(t *testing.T) {
 func TestLimitOfReplyIsNoProblem(t *testing.T) {
 	for _, limited := range []bool{true, false} {
 		w, needs := joined()
-		needs.Install.PrepareReport = func(string) (Report, error) { return Report{}, nil }
+		needs.Install.PrepareReport = func(string, string) (Report, error) { return Report{}, nil }
 		needs.Install.SendReport = func(context.Context, string) Outcome { return Outcome{} }
 		s := sit(t, needs)
 		s.say(w, "dig")
@@ -201,7 +201,7 @@ func TestLimitedWorkerWaits(t *testing.T) {
 	runs.set([]Run{limited})
 	needs.Work.Runs = func() ([]Run, error) { return runs.get(), nil }
 	did := make(chan string, 1)
-	needs.Work.Accept = func(context.Context, string) (Delivery, error) { return Delivery{}, nil }
+	needs.Work.Accept = func(context.Context, string, string) (Delivery, error) { return Delivery{}, nil }
 	needs.Work.Decline = func(_ context.Context, id string) (Delivery, error) {
 		declined := limited
 		declined.State = RunDeclined

@@ -44,12 +44,18 @@ func (w *window) openFunctions() {
 			return func() { all = got }, nil
 		})
 	}
-	prepare := func() {
+	prepare := func(identity string) {
 		if p.waiting {
 			return
 		}
 		w.load(p, "", func() (func(), error) {
-			if err := n.Prepare(w.ctx); err != nil {
+			var err error
+			if identity != "" {
+				err = n.PrepareAs(w.ctx, identity)
+			} else {
+				err = n.Prepare(w.ctx)
+			}
+			if err != nil {
 				return nil, err
 			}
 			got := n.Functions(w.ctx)
@@ -69,8 +75,25 @@ func (w *window) openFunctions() {
 				rows = append(rows, gap())
 			}
 			rows = append(append(rows, r), words(does, screen.Quiet, 2, width)...)
-			if b := f.Prepare; !f.Ready && b != nil && n.Prepare != nil {
-				r := push(b.Button, prepare)
+			if b := f.Prepare; !f.Ready && b != nil && (n.Prepare != nil || n.PrepareAs != nil) {
+				if len(f.GitNames) > 0 {
+					rows = append(rows, words(b.Does, screen.Normal, 2, width)...)
+					rows = append(rows, title("Which name should Git use in this folder?"))
+					if n.PrepareAs != nil {
+						for _, name := range f.GitNames {
+							if name.ID != "" {
+								rows = append(rows, push(name.Label, func() { prepare(name.ID) }))
+							}
+						}
+					} else {
+						rows = append(rows, words("Git names are unavailable.", screen.Wrong, 2, width)...)
+					}
+					continue
+				}
+				if n.Prepare == nil {
+					continue
+				}
+				r := push(b.Button, func() { prepare("") })
 				r.Indent = 2
 				rows = append(append(rows, words(b.Does, screen.Normal, 2, width)...), r)
 			}

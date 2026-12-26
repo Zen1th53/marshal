@@ -46,3 +46,10 @@ func TestQuotes(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestRepeatedRowsKeepTheirContext(t *testing.T) {
+	rows := Lines("**one** | two\n```\n**one** | two\n```\n**one** | two\n--- | ---\nA | B\n\n**one** | two")
+	if len(rows) != 5 || !rows[1].Code || rows[1].Spans[0].Text != "**one** | two" || rows[2].Table == nil || rows[0].Spans[0].Look != Strong || !slices.Equal(rows[0].Spans, rows[4].Spans) {
+		t.Fatalf("%+v", rows)
+	}
+}

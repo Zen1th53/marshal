@@ -79,3 +79,50 @@ func TestAnotherPasteRecoversLostEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestKeysAndMouse(t *testing.T) {
+	for b, kind := range controls {
+		if e, n := parse([]byte{b}); e.Kind != kind || n != 1 {
+			t.Errorf("control %d: %v", b, e)
+		}
+	}
+	for seq, kind := range sequences {
+		in := "\x1b[" + seq
+		for i := 1; i < len(in); i++ {
+			if _, n := parse([]byte(in[:i])); n != 0 {
+				t.Errorf("incomplete key %q", in[:i])
+			}
+		}
+		if e, n := parse([]byte(in)); e.Kind != kind || n != len(in) {
+			t.Errorf("%q: %v", in, e)
+		}
+	}
+	for seq, kind := range map[string]Kind{"0;2;3M": Click, "4;2;3M": Click, "0;2;3m": Ignored, "32;2;3M": Ignored, "64;2;3M": WheelUp, "65;2;3M": WheelDown, "0;0;3M": Ignored, "1;2;3M": Ignored} {
+		in := "\x1b[<" + seq
+		if e, n := parse([]byte(in)); n != len(in) || e.Kind != kind || kind != Ignored && (e.X != 1 || e.Y != 2) {
+			t.Errorf("%q: %v", in, e)
+		}
+	}
+}
+
+// An incomplete frame cannot be used as the basis of the next update.
+type shortOutput struct{ strings.Builder }
+
+func (out *shortOutput) WriteString(s string) (int, error) {
+	if out.Len() == 0 {
+		return out.Builder.WriteString(s[:len(s)/2])
+	}
+	return out.Builder.WriteString(s)
+}
+
+func TestIncompleteFrameIsRedrawn(t *testing.T) {
+	out := &shortOutput{}
+	d := newDevice(out)
+	defer d.Close()
+	for range 2 {
+		d.Paint([]string{"first", "last"}, 10, 1, 1)
+	}
+	if !strings.Contains(out.String(), "last") {
+		t.Fatal("the incomplete frame was cached")
+	}
+}

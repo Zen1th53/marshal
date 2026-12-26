@@ -87,7 +87,9 @@ type window struct {
 	looking bool    // it is being asked for
 	checks  []Check // what is missing for the first use
 	waiting []Candidate
-	decided map[string]bool // memories the user has decided about here
+
+	memoryRead int
+	decided    map[string]bool // memories the user has decided about here
 
 	asking  bool            // it is being asked what is at work
 	asked   int             // the key of the worker's question that stands in the conversation

@@ -2,6 +2,8 @@ package terminal
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
@@ -11,16 +13,17 @@ import (
 // Tree is optional. All text and errors are display words supplied by the root.
 // Send handles first requests and returns a TreePlan on the planning events.
 type Tree struct {
-	Open       func(context.Context) (TreeState, error)
-	DeferStudy func(context.Context) error
-	Study      func(context.Context) <-chan Event
-	Answer     func(ctx context.Context, question, choice string) error
-	Choose     func(ctx context.Context, choice string) error
-	Start      func(context.Context) error
-	Suggest    func(ctx context.Context, feature, part string) (TreeSuggestion, error)
-	Grow       func(ctx context.Context, address, feature string) error
-	Map        func(ctx context.Context, revision int) (TreeMap, error)
-	Join       func(ctx context.Context, run, connection string, connect bool) error
+	Open        func(context.Context) (TreeState, error)
+	DeferStudy  func(context.Context) error
+	Study       func(context.Context) <-chan Event
+	Answer      func(ctx context.Context, question, choice string) error
+	Choose      func(ctx context.Context, choice string) error
+	Start       func(context.Context) error
+	Suggest     func(ctx context.Context, feature, part string) (TreeSuggestion, error)
+	Grow        func(ctx context.Context, address, feature string) error
+	Map         func(ctx context.Context, revision int) (TreeMap, error)
+	ChoosePlace func(ctx context.Context, run, part string) error
+	Join        func(ctx context.Context, run, connection string, connect bool) error
 }
 
 type TreeState struct {
@@ -75,6 +78,11 @@ type architectureView struct {
 	busy, hidden, why, breaks, editing bool
 	failure, progress                  string
 	cancel                             context.CancelFunc
+	reading, refresh                   bool
+	revision                           uint64
+	placeRun                           string
+	questions                          []*Event
+	seen                               map[string]bool
 	question                           *Event
 	answering                          bool
 	drawing                            *TreeMap
@@ -98,6 +106,7 @@ func (w *window) treeCall(call func() error, done func()) {
 	if v.busy {
 		return
 	}
+	v.revision++
 	v.busy, v.failure = true, ""
 	w.later(func() func() {
 		err := call()
@@ -106,9 +115,10 @@ func (w *window) treeCall(call func() error, done func()) {
 				return
 			}
 			v.busy = false
+			defer w.refreshPending()
 			w.moved = w.now()
 			if err != nil {
-				v.failure = err.Error()
+				v.failure = sentence(err)
 				v.hidden = false
 				return
 			}
@@ -134,6 +144,59 @@ func (w *window) readTree(afterStudy bool) {
 	})
 }
 
+// Coalesce changes during a read. A local action invalidates earlier reads.
+func (w *window) refreshPending() {
+	if v := w.tree; v != nil && v.refresh && !v.busy && !v.planning && !v.reading {
+		w.refreshTree()
+	}
+}
+
+func (w *window) refreshTree() {
+	v := w.tree
+	if v == nil || w.needs.Tree.Open == nil {
+		return
+	}
+	if v.busy || v.planning || v.reading {
+		v.refresh = true
+		return
+	}
+	v.reading, v.refresh = true, false
+	revision := v.revision
+	w.later(func() func() {
+		state, err := w.needs.Tree.Open(w.ctx)
+		return func() {
+			if v != w.tree {
+				return
+			}
+			v.reading = false
+			defer w.refreshPending()
+			if v.revision != revision {
+				v.refresh = true
+				return
+			}
+			if err != nil {
+				w.notice = sentence(err)
+				return
+			}
+			if reflect.DeepEqual(state, v.TreeState) {
+				return
+			}
+			if !reflect.DeepEqual(state.Plan, v.Plan) && v.editing {
+				v.editing = false
+				w.notice = "The plan changed. Your words are still in the box."
+			}
+			v.TreeState = state
+			v.reconsider, v.breaks = false, false
+			if !v.growing && v.drawing == nil {
+				v.why = false
+				v.hidden = state.Plan == nil && state.Study == nil && !state.Offer.Show
+				v.failure, v.progress = "", ""
+			}
+			w.moved = w.now()
+		}
+	})
+}
+
 func (w *window) treeChat() {
 	if w.tree.growing {
 		w.tree.why = false
@@ -152,6 +215,9 @@ func (w *window) studyProject() {
 	}
 	w.treeChat()
 	ctx, cancel := context.WithCancel(w.ctx)
+	v.revision++
+	v.questions = nil
+	v.seen = map[string]bool{}
 	v.busy, v.cancel, v.progress, v.failure = true, cancel, "", ""
 	v.why, v.breaks, v.answering = false, false, false
 	w.stream(func(context.Context) {
@@ -170,13 +236,21 @@ func (w *window) studyProject() {
 					if v != w.tree || v.cancel == nil {
 						return
 					}
+					defer w.refreshPending()
 					switch e.Kind {
 					case Progress:
 						v.progress = e.Text
-					case Question:
-						v.question, v.answering = &e, false
-					case Answered:
-						v.question = nil
+					case Question, Answered:
+						if e.Withdrawn || e.Kind == Answered || e.Answer != "" {
+							v.retire(e.QuestionID)
+						} else if !v.seen[e.QuestionID] {
+							v.seen[e.QuestionID] = true
+							if v.question == nil {
+								v.question = &e
+							} else {
+								v.questions = append(v.questions, &e)
+							}
+						}
 					case Finished, Failed:
 						v.busy, v.cancel, v.question = false, nil, nil
 						v.progress, v.failure = e.Text, ""
@@ -185,6 +259,9 @@ func (w *window) studyProject() {
 							v.progress = "Stopped."
 						case e.Kind == Failed:
 							v.failure, v.progress = e.Text, ""
+							if strings.TrimSpace(v.failure) == "" {
+								v.failure = "The study could not finish."
+							}
 						default:
 							w.readTree(true)
 						}
@@ -198,6 +275,7 @@ func (w *window) studyProject() {
 		}
 		w.post(func() {
 			if v == w.tree && v.cancel != nil {
+				defer w.refreshPending()
 				v.cancel, v.busy, v.question, v.progress = nil, false, nil, "Stopped."
 				w.moved = w.now()
 			}
@@ -205,8 +283,23 @@ func (w *window) studyProject() {
 	})
 }
 
+func (v *architectureView) retire(id string) {
+	v.seen[id] = true
+	v.questions = slices.DeleteFunc(v.questions, func(q *Event) bool { return q.QuestionID == id })
+	if v.question != nil && v.question.QuestionID == id {
+		v.question, v.answering = nil, false
+		if len(v.questions) > 0 {
+			v.question, v.questions = v.questions[0], v.questions[1:]
+		}
+	}
+}
+
 func (w *window) studyAnswer(q *Event, id string) {
 	v := w.tree
+	if v.question != q {
+		w.notice = noQuestion
+		return
+	}
 	if v.answering || w.needs.Tree.Answer == nil {
 		return
 	}
@@ -215,13 +308,19 @@ func (w *window) studyAnswer(q *Event, id string) {
 		err := w.needs.Tree.Answer(w.ctx, q.QuestionID, id)
 		return func() {
 			if v.question != q {
+				if err != nil && w.tree == v {
+					w.notice = noQuestion
+				}
 				return
 			}
 			v.answering = false
 			if err != nil {
-				v.failure = err.Error()
+				v.failure = sentence(err)
+				if v.failure == noQuestion {
+					v.retire(q.QuestionID)
+				}
 			} else {
-				v.question = nil
+				v.retire(q.QuestionID)
 			}
 		}
 	})
@@ -267,7 +366,9 @@ func (w *window) openArchitecture() {
 	}})
 }
 
-func (w *window) treeMap(revision int) {
+func (w *window) treeMap(revision int) { w.placeMap(revision, "") }
+
+func (w *window) placeMap(revision int, run string) {
 	if w.tree.busy {
 		return
 	}
@@ -280,7 +381,7 @@ func (w *window) treeMap(revision int) {
 		var err error
 		drawing, err = w.needs.Tree.Map(w.ctx, revision)
 		return err
-	}, func() { v.drawing = &drawing })
+	}, func() { v.drawing, v.placeRun = &drawing, run })
 }
 
 func (w *window) beginGrowth(part string) {

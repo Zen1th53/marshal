@@ -54,7 +54,7 @@ type Needs struct {
 	News func(ctx context.Context) <-chan News
 	// Changed signals that something was changed that every window shows and News does not
 	// tell: a result was accepted or declined, a worker has ended or met a limit, a copy, a
-	// task or a memory came or went. It does not say what, and one signal can stand for
+	// task, tree choice or memory came or went. It does not say what, and one signal can stand for
 	// several. Without it the window looks every few seconds. It may be nil.
 	// It ends with ctx.
 	Changed func(ctx context.Context) <-chan struct{}
@@ -319,6 +319,7 @@ const (
 	PairChanged
 	// Settled: the user has decided about a reply with Past.CutOff, in whichever window.
 	Settled
+	Remarked // the saved lines after a turn changed
 )
 
 // News is one thing that has happened in a conversation.
@@ -412,6 +413,9 @@ type Event struct {
 	Steps        []ToDoStep
 	Turn         string // the reply it belongs to, for SendAgain, Leave and CopyConversation; "" when not known
 	QuestionID   string
+	Withdrawn    bool   // Question with this ID is no longer open
+	StartID      string // choice that starts the job, with the proposed settings below
+	StartWith    Choice
 	Reason       string // of a question: why the engine asks, in its own words, or ""
 	// Plan, of a question: the plan that the engine wants to be approved, whole and with
 	// its lines, in Markdown. Of Text only the first line is shown then.
@@ -497,6 +501,7 @@ type Past struct {
 	Failure  string       // of a failed reply: one plain sentence
 	Button   *Button      // of a failed reply, or nil
 	SignIn   *SignInPlace // of a failed reply: a sign-in helps there, or nil
+	After    []string     // quiet lines after the entire turn, supplied once
 	Notes    []string     // of a reply: the sentences of its Note events
 	Stopped  bool         // the user stopped this reply
 	// EndedByMarshal, with Stopped: it was not the user, Marshal itself ended. It stays
@@ -706,7 +711,8 @@ type SettingItem struct {
 // job, except with Watch, where only the watching ends.
 type Work struct {
 	Functions func(ctx context.Context) []Function
-	Prepare   func(ctx context.Context) error // the click on Function.Prepare
+	PrepareAs func(ctx context.Context, identity string) error // one of Function.GitNames
+	Prepare   func(ctx context.Context) error                  // the click on Function.Prepare
 	Plan      func(ctx context.Context, text string, files []File, c Choice) <-chan Event
 	Tasks     func() ([]Task, error)
 	// TasksText reads the text and its revision together. SaveTasks must
@@ -718,16 +724,17 @@ type Work struct {
 	Runs      func() ([]Run, error)
 	Watch     func(ctx context.Context, run string) (<-chan Event, bool)
 	Diff      func(ctx context.Context, run string) (Diff, error)
-	Accept    func(ctx context.Context, run string) (Delivery, error)
+	Accept    func(ctx context.Context, run, conversation string) (Delivery, error)
 	Decline   func(ctx context.Context, run string) (Delivery, error)
 	// AcceptPast is Accept for a run with InTheWay: these files of the user are first
 	// committed or, with aside, put aside. files are those that the user has seen on the page.
 	// When another one is in the way by now, nothing is done, the error says so, and InTheWay
 	// names them all. said tells the user where they are now, also with an error; "" when
 	// nothing was in the way any more. It may be nil: then there is no button.
-	AcceptPast func(ctx context.Context, run string, files []string, aside bool) (d Delivery, said string, err error)
-	StopJob    func(job string)
-	AnswerJob  func(job, question, choice string) error
+	AcceptPast    func(ctx context.Context, run, conversation string, files []string, aside bool) (d Delivery, said string, err error)
+	StopJob       func(job string)
+	AnswerJobWith func(job, question, choice string, with Choice) error
+	AnswerJob     func(job, question, choice string) error
 
 	// All that follows may be nil: then its button is not there.
 
@@ -934,8 +941,9 @@ type Source struct{ ID, Name, Note string }
 type Function struct {
 	ID, Name, Does string
 	Ready          bool
-	Why            string       // one sentence when it is not ready
-	Prepare        *Preparation // the one click that makes it ready, or nil; it calls Work.Prepare
+	Why            string           // one sentence when it is not ready
+	GitNames       []QuestionChoice // available Git identities when preparation needs a name
+	Prepare        *Preparation     // calls Prepare, or PrepareAs with one of GitNames
 }
 
 // Preparation is a click that makes a function ready, with what it does to the
@@ -1064,10 +1072,11 @@ type Memory struct {
 	// WaitingChanged signals that Waiting has another answer now, until ctx ends: a memory
 	// can be proposed or decided in another window. It may be nil.
 	WaitingChanged func(ctx context.Context) <-chan struct{}
-	// ChooseSeen gives the user's yes or no. seen, here and below, is the Changed of the
+	// ChooseSeen checks both the proposal and the displayed replacement target.
+	// seen, here and below, is the Changed of the
 	// memory as the user saw it: when it was changed since, nothing is done and the error
 	// says so. The text of its errors is shown, and of those of all others but Search.
-	ChooseSeen func(id, choice string, seen time.Time) error
+	ChooseSeen func(id, choice string, seen time.Time, replaces string, replacedAt time.Time) error
 
 	// Search returns the memories that are kept and fit the text, all for "".
 	Search func(text string) ([]Remembered, error)
@@ -1187,7 +1196,7 @@ type Install struct {
 	// button on the empty first screen, and nothing else is said. It may be nil.
 	NewVersion    func(ctx context.Context) Update
 	InstallUpdate func(ctx context.Context, version string) <-chan UpdateLine
-	PrepareReport func(words string) (Report, error)
+	PrepareReport func(words, contact string) (Report, error)
 	SendReport    func(ctx context.Context, id string) Outcome
 	// KeepReport writes a prepared report to a file and sends nothing; it can still be
 	// sent afterwards. EarlierReports tells what became of the last ones, the newest

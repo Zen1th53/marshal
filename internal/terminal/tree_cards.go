@@ -90,6 +90,8 @@ func (w *window) projectCard() *note {
 					}
 				}
 			}
+		} else if v.failure != "" && v.feature != "" {
+			button("Try again", func() { w.suggestBranch(v.part) })
 		} else {
 			line("What would you like this branch to do?")
 		}
@@ -98,7 +100,17 @@ func (w *window) projectCard() *note {
 		d := v.drawing
 		n.entry.Text = d.Text
 		for _, p := range d.Parts {
-			if !v.busy && t.Suggest != nil && t.Grow != nil && v.Plan == nil {
+			if run := v.placeRun; !v.busy && run != "" && t.ChoosePlace != nil {
+				n.entry.ChoiceLabels = append(n.entry.ChoiceLabels, p.Label)
+				button("Choose this place", func() {
+					w.treeCall(func() error { return t.ChoosePlace(w.ctx, run, p.ID) }, func() {
+						v.drawing = nil
+						v.hidden = true
+						w.askResults()
+						w.openRun(run, w.closePage)
+					})
+				})
+			} else if !v.busy && t.Suggest != nil && t.Grow != nil && v.Plan == nil {
 				n.entry.ChoiceLabels = append(n.entry.ChoiceLabels, p.Label)
 				button("Grow a branch", func() { w.beginGrowth(p.ID) })
 			} else {
@@ -106,9 +118,15 @@ func (w *window) projectCard() *note {
 			}
 		}
 		for _, r := range d.Earlier {
+			if v.placeRun != "" && t.ChoosePlace != nil {
+				break
+			}
 			button(r.Title, func() { w.treeMap(r.Revision) })
 		}
-		button("Close", func() { v.drawing = nil; closeCard() })
+		button("Close", func() {
+			v.drawing = nil
+			v.hidden = v.Plan == nil && (v.Study == nil || v.Choice != "") && !v.Offer.Show
+		})
 	case v.Plan != nil:
 		p := v.Plan
 		line(p.Text)
@@ -182,7 +200,7 @@ func (w *window) workTreeCard(r Run) *note {
 		n.entry.Text = r.Why
 	}
 	if r.Why == stalePlace && w.needs.Tree.Map != nil {
-		n.button("Open the map", func() { w.treeMap(0) })
+		n.button("Open the map", func() { w.placeMap(0, r.ID) })
 	}
 	if len(r.Connections) > 0 && w.needs.Tree.Join != nil {
 		j := r.Connections[0]
@@ -207,7 +225,7 @@ func (w *window) workTreeCard(r Run) *note {
 						}
 						if err != nil {
 							delete(v.joining, r.ID)
-							v.joinFailure[r.ID] = err.Error()
+							v.joinFailure[r.ID] = sentence(err)
 						} else {
 							w.askResults()
 						}

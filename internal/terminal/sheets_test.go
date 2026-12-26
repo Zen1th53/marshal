@@ -131,7 +131,7 @@ func TestFunctions(t *testing.T) {
 			return Diff{Files: []Changed{{Path: "beds.txt", Change: "changed", Added: 1, Removed: 1,
 				Lines: []DiffLine{{"removed", 1, 0, "dry"}, {"added", 0, 1, "wet"}}}}}, nil
 		},
-		Accept: func(context.Context, string) (Delivery, error) {
+		Accept: func(context.Context, string, string) (Delivery, error) {
 			var err error
 			change(func(r *Run) {
 				if r.Why == "" {
@@ -252,7 +252,9 @@ func TestInstall(t *testing.T) {
 			close(lines)
 			return lines
 		},
-		PrepareReport: func(w string) (Report, error) { return Report{"7", []ReportField{{"Your words", w}}, "Send this"}, nil },
+		PrepareReport: func(w string, _ string) (Report, error) {
+			return Report{"7", []ReportField{{"Your words", w}}, "Send this"}, nil
+		},
 		SendReport: func(_ context.Context, id string) Outcome {
 			words <- id
 			return Outcome{Sentence: "Thank you.", Sent: true}

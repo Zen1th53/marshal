@@ -2,9 +2,11 @@ package files
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/iotest"
 )
@@ -29,5 +31,50 @@ func TestSaveAndRead(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(dir); len(left) != 3 {
 		t.Fatal(left)
+	}
+}
+
+// Check the same directory another window would see between writes.
+type interrupted struct {
+	path string
+	t    *testing.T
+}
+
+func (r interrupted) Read([]byte) (int, error) {
+	if _, err := os.Stat(r.path); !os.IsNotExist(err) {
+		r.t.Error("a partial export is visible")
+	}
+	return 0, errors.New("interrupted")
+}
+
+func TestExportPublication(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "copy")
+	for _, part := range []string{"", "half", "complete"} {
+		if _, err := Save(dir, "copy", io.MultiReader(strings.NewReader(part), interrupted{path, t})); err == nil {
+			t.Fatal("lost read error")
+		}
+	}
+	var wg sync.WaitGroup
+	for _, text := range []string{"Сохранено", "Saqlandi"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			where, err := Save(dir, "copy", strings.NewReader(text))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if b, err := os.ReadFile(where); err != nil || string(b) != text {
+				t.Error("export lost", err)
+			}
+		}()
+	}
+	wg.Wait()
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
+		t.Fatal(entries, err)
+	}
+	if _, err := Save(path, "other", strings.NewReader("no")); err == nil {
+		t.Fatal("write to a file as a folder succeeded")
 	}
 }
