@@ -2,6 +2,7 @@ package memory
 
 import (
 	"embed"
+	"errors"
 	"io/fs"
 	"sync"
 	"sync/atomic"
@@ -18,7 +19,6 @@ var nodes embed.FS
 type Head struct {
 	book  *remember.Book // nil until Connect
 	needs Needs
-	mu    sync.Mutex // held while a record of this folder itself is read and saved
 
 	changes atomic.Int64 // how often something was saved or removed; see news
 }
@@ -34,3 +34,22 @@ func New() *Head { return &Head{} }
 
 // Describe returns this branch's address and its node files.
 func (h *Head) Describe() Info { return Info{Address: "memory", Nodes: nodes} }
+
+// Separate heads may share a store. Hold the lock from the first read until
+// the last write, including the check of what the user saw.
+var localWrites sync.Mutex
+
+func (h *Head) beginChange() (func(), error) {
+	if h.book == nil {
+		return nil, errNotConnected
+	}
+	if lock := h.needs.Lock; lock != nil {
+		release, err := lock()
+		if err != nil || release == nil {
+			return nil, errors.New("the project memory could not be locked for changes")
+		}
+		return release, nil
+	}
+	localWrites.Lock()
+	return localWrites.Unlock, nil
+}

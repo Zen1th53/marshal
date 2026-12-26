@@ -1,7 +1,7 @@
 package memory
 
 import (
-	"fmt"
+	"errors"
 	"slices"
 	"time"
 
@@ -39,7 +39,7 @@ func (h *Head) LastConversations(conversation, engine string, limit int) (string
 	own := h.ownLine(conversation)
 	found, unread := h.needs.Conversations(mostTalks + len(own))
 	if unread != nil {
-		unread = fmt.Errorf("the last conversations could not all be read: %w", unread)
+		unread = errors.New("the last conversations could not all be read")
 	}
 	var talks []recall.Talk
 	for _, t := range found {
@@ -91,11 +91,12 @@ func (h *Head) NotTold() ([]Hidden, error) {
 // engine reader, or to all with an empty reader. Telling all also ends what was
 // hidden from single ones; and what is hidden from all stays hidden from each.
 func (h *Head) Tell(reader, author string, told bool) error {
-	if h.book == nil {
-		return errNotConnected
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return lockErr
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	defer release()
+
 	now, err := h.choice()
 	if err != nil {
 		return err
@@ -105,15 +106,15 @@ func (h *Head) Tell(reader, author string, told bool) error {
 		err = h.needs.Store.Put(Record{Kind: toldKind, Key: toldKey, Bytes: next, Time: time.Now().UTC()})
 	}
 	if err != nil {
-		return fmt.Errorf("the choice could not be saved: %w", err)
+		return errors.New("the choice could not be saved")
 	}
 	return nil
 }
 
 func (h *Head) choice() (recall.Choice, error) {
-	r, _, err := h.needs.Store.Get(toldKind, toldKey)
-	if err != nil {
-		return nil, fmt.Errorf("the choice of whose work is told could not be read: %w", err)
+	r, found, err := h.needs.Store.Get(toldKind, toldKey)
+	if err != nil || found && len(r.Bytes) == 0 {
+		return nil, errors.New("the choice of whose work is told could not be read")
 	}
 	return recall.Choice(r.Bytes), nil
 }

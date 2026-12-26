@@ -18,17 +18,18 @@ const (
 // candidate with the text of a kept one is kept then, and counts as added. What
 // was added is returned also with an error.
 func (b *Book) TakeIn(list []Memory, what string) (added []Memory, err error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	var known []Memory
 	for _, kept := range []bool{true, false} {
 		some, err := b.All(kept)
-		if err != nil && len(some) == 0 { // one that is damaged stops nothing
+		if err != nil { // An unread record may have the same ID.
 			return nil, err
 		}
 		known = append(known, some...)
 	}
-	gone, _ := b.traces()
+	gone, err := b.traces()
+	if err != nil {
+		return nil, err
+	}
 	ids := map[string]bool{}
 	for _, g := range gone {
 		ids[g.ID] = true
