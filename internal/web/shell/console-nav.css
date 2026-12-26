@@ -69,11 +69,16 @@
 #console-nav[data-mode="rail"] .cn-note { position:absolute; top:3px; right:0; padding:0 3px; border-radius:4px; background:var(--bg); font-size:10px; }
 #console-nav[data-mode="rail"] .cn-note.cn-point { top:7px; right:7px; padding:0; }
 [data-theme="dark"] #console-nav #console-look svg + svg, [data-theme="light"] #console-nav #console-look svg:first-child { display:none; }
-#console-nav[data-mode="sheet"] .cn-count:not(:empty)::before { content:"· "; }
+/* With the menu, a wide window has room under the M for what takes one press. */
+#console-nav .cn-quick:empty { display:none; }
+#console-nav .cn-quick { position:absolute; z-index:6; left:0; top:44px; display:grid; }
+#console-shell #console-nav .cn-quick .cn-item { width:44px; height:40px; padding:0; justify-content:center; }
+#console-nav .cn-quick .cn-name { display:none; }
+#console-nav .cn-quick .cn-note { position:absolute; top:5px; left:29px; padding:0 3px; border-radius:4px; background:var(--bg); font-size:10px; }
 #console-nav[data-mode="rail"] .cn-note:not(.cn-needs,.cn-warn,.cn-count) { display:none; }
 
 /* Leave room beside the heading for the menu on narrow screens. */
-#console-shell[data-sections="sheet"] :is(.cv h1,.ca-title) { padding-left:30px; }
+@media (max-width:959px) { #console-shell[data-sections="sheet"] :is(.cv h1,.ca-title) { padding-left:30px; } }
 @media (max-width:820px) {
   #console-shell[data-sections="sheet"]:not([data-start]) #console-lead { padding-left:30px; }
 }

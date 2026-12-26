@@ -26,7 +26,7 @@ function worker(words, w) {
     description.classList.add("cw-long");
     words.append(toggle);
   }
-  const summary = make("span"), options = make("div", "cv cw-options");
+  const summary = make("span", w.change ? "cw-who" : ""), options = make("div", "cv cw-options");
   words.append(summary, options);
   if (w.reason) words.append(make("span", "", w.reason));
   if (note) words.append(make("span", "", note));
@@ -93,6 +93,9 @@ function result(words, w) {
   }
   if (can.decline) add("Decline", "decline");
   if (can.review && !run.reviewing) add(run.reviewed ? "Review again" : "Review", "review");
+  // What can be accepted as it stands is offered first, as in Tasks.
+  const accept = finished && !run.conflict?.length && !run.inWay ? actions.findIndex(a => a.action === "accept") : -1;
+  if (accept > 0) actions.unshift(...actions.splice(accept, 1));
   return actions;
 }
 
@@ -160,6 +163,7 @@ export function mountWaits(slot, open, choose) {
         answers.append(...acts);
         li.className = "cw-here";
         if (w.run || w.start) li.classList.add("cw-work");
+        if (w.start) li.classList.add("cw-start");
         words.className = "cw-words";
         words.tabIndex = 0;
         words.setAttribute("role", "group");

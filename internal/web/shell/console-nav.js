@@ -214,10 +214,25 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu, theme}) {
     }
   }
 
-  if (theme) shortcut("console-look", "theme", "Theme", theme);
+  const look = theme && shortcut("console-look", "theme", "Theme", theme), quick = make("div", "cn-quick"), end = box;
+  root.append(quick);
+
+  // Runs and the theme stay one press away. The rail has them in sight; with the menu
+  // they stand under the M, where the window has room beside the page.
+  function near(mode) {
+    const wide = mode === "sheet" && shell.offsetWidth >= 960;
+    if (wide === (runs.parentNode === quick)) return;
+    if (wide) quick.append(...[runs, look].filter(Boolean));
+    else {
+      items.get("tasks").item.after(runs);
+      if (look) end.append(look);
+    }
+    for (const button of [runs, look]) if (button) button.tabIndex = wide ? 0 : -1;
+  }
 
   function layout() {
     const mode = sheet() ? "sheet" : "rail";
+    near(mode);
     if (root.dataset.mode === mode) return;
     root.dataset.mode = shell.dataset.sections = mode;
     close(false);
@@ -297,7 +312,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu, theme}) {
       close(true);
       return;
     }
-    const stops = all.filter(x => !x.hidden && !(rail() && x.dataset.tool)), index = stops.indexOf(event.target);
+    const stops = all.filter(x => !x.hidden && x.parentNode !== quick && !(rail() && x.dataset.tool)), index = stops.indexOf(event.target);
     if (index < 0) return;
     const step = {ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1}[event.key];
     const next = event.key === "Home" ? 0 : event.key === "End" ? stops.length - 1 : step && index + step;
@@ -307,10 +322,10 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu, theme}) {
   });
   // Tab enters the rail once, at the place the owner is in or was last.
   root.addEventListener("focusin", event => {
-    if (event.target.classList.contains("cn-item") && !(rail() && event.target.dataset.tool)) rove(event.target);
+    if (event.target.classList.contains("cn-item") && event.target.parentNode !== quick && !(rail() && event.target.dataset.tool)) rove(event.target);
   });
   function rove(stop) {
-    for (const item of all) item.tabIndex = item === stop || rail() && item.dataset.tool ? 0 : -1;
+    for (const item of all) item.tabIndex = item === stop || item.parentNode === quick || rail() && item.dataset.tool ? 0 : -1;
   }
   const rail = () => root.dataset.mode === "rail";
   function name() {
@@ -331,7 +346,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu, theme}) {
     const hideRuns = !work?.ready;
     if (runs.hidden !== hideRuns) {
       runs.hidden = hideRuns;
-      if (runs.hidden && runs.tabIndex === 0) rove(items.get("tasks").item);
+      if (runs.hidden && runs.tabIndex === 0 && runs.parentNode !== quick) rove(items.get("tasks").item);
       place(true);
     }
     const moved = view.current !== current;

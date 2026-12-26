@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 	"sync"
@@ -404,9 +405,9 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	o.say(words("One.", false), words("Two.", true))
 	p.shows("thread.turns.1.second.state", "streaming")
 	feed()
-	b.says(`document.getElementById("console-thread").textContent`, "Claude / Opus", "leads", "One.", "Two.")
 	b.run(`globalThis.split = document.querySelector(".ct-split");
 	  globalThis.left = split.querySelector(".ct-lead-column"); globalThis.right = split.querySelector(".ct-second-column");`)
+	b.says(`split.querySelectorAll(".ct-voice-name").map(n => n.textContent).join()`, "Opus,Sonnet")
 	b.says(`left.textContent`, "leads", "One.")
 	b.says(`right.textContent`, "advises", "Two.")
 	b.says(`[left.querySelector("#console-attention") != null, split.querySelectorAll(".ct-working .ct-voice-stop").length, split.querySelectorAll(".ct-streaming.ct-lead").length].join()`, "true,2,2")
@@ -437,7 +438,42 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	if got := b.says(seen(".cp-who, .cp-two, .ct-presses")); got != "" {
 		t.Errorf("with one model there is %q", got)
 	}
+
+	// The mark on its chip takes the second away in one press.
+	p.says(p.press(fields{"action": "second", "value": "add"}), "done")
+	feed()
+	b.says(seen(".cp-two"), "GPT")
+	b.run(`document.querySelector(".cp-two-off").click()`)
+	p.shows("conversation.facts.second", nil)
+	feed()
+	if got := b.says(seen(".cp-who, .cp-two, .cp-two-off")); got != "" {
+		t.Errorf("after the mark there is %q", got)
+	}
 	b.calm()
+}
+
+// Two columns stand side by side only where the conversation is wide enough: on a phone
+// both are under each other from the start, each with its bar.
+func TestColumnsOfANarrowPage(t *testing.T) {
+	t.Parallel()
+	style, err := fs.ReadFile(web.New().Describe().Nodes, "sections/conversation/pair/console-pair.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, wide, found := strings.Cut(string(style), "@container (min-width:640px) {")
+	if !found || !strings.Contains(before, ".ct-frame { container-type:inline-size; }") || !strings.Contains(before, ".ct-pair { display:grid; gap:22px; align-items:start; grid-template-columns:minmax(0,1fr); }") {
+		t.Errorf("the narrow page has no single column:\n%s", before)
+	}
+	wide, after, _ := strings.Cut(wide, "\n}\n")
+	if !strings.Contains(wide, ".ct-split { grid-template-columns:repeat(2,minmax(0,1fr)); }") {
+		t.Errorf("the wide page has no two columns:\n%s", wide)
+	}
+	if strings.Contains(before+after, "repeat(2") {
+		t.Error("two columns stand on a narrow page too")
+	}
+	if !strings.Contains(after, ".ct-column { --voice:var(--ct-accent); min-width:0; border-left:3px solid var(--voice);") {
+		t.Error("a column has no bar of its own")
+	}
 }
 
 // A sign-in helps the one that failed. The other one has the message, so it is not sent again.

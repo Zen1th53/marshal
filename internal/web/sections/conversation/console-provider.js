@@ -956,8 +956,8 @@ function createConsoleProvider(composer, board, sent) {
       ...(lists ? [["Name a file", lists.buttons[0]]] : []),
       ...Object.keys(kinds).map(kind => [kinds[kind], pick[kind]]),
       ...(facts?.second ? [["Second model", two?.chip.querySelector("button")]].filter(([, control]) => control) : []),
-      ["About this conversation", line],
-      ...(lists ? [["Functions of " + who(), lists.buttons[1]]] : [])
+      ["About this conversation", line, [...line.querySelectorAll("[data-part] > .cp-fact")].map(n => n.textContent).join(" · ")],
+      ...(lists ? [["Functions of " + who(), lists.buttons[1], ""]] : [])
     ].filter(([, control]) => !control.disabled && !control.hidden);
     state.attached = () => files.length > 0;
     state.key = owner ? key : null;

@@ -11,7 +11,10 @@
 #console-shell #console-thread .ct-column #console-attention { margin:0; }
 #console-thread .ct-column .ct-list { width:100%; padding:0; }
 .console-thread .ct-column :is(.ct-tool,.ct-time) { padding-left:0; }
-.console-thread .ct-column .ct-toggle { width:100%; margin-left:0; padding-inline:4px; }
+.console-thread .ct-column .ct-toggle { width:100%; margin-left:0; padding-inline:0 4px; }
+/* The line with the clock says that it writes; the caret has the colour of the voice. */
+.console-thread .ct-split .ct-streaming .ct-state { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.console-thread .ct-column .ct-streaming .ct-body::after { background:var(--voice); }
 .console-thread .ct-column .ct-message { grid-template-columns:minmax(0,1fr); }
 .console-thread .ct-column .ct-about { grid-column:1; }
 .console-thread .ct-column .ct-text .ct-who { order:1; }
@@ -38,13 +41,22 @@
   border-inline-end:1px solid currentColor; border-radius:0; padding-inline-end:24px; position:relative;
 }
 #console-shell .cp-who::after { content:"⌄"; position:absolute; right:8px; }
+#console-shell .console-compose .cp-two-off { min-width:28px; padding:0 4px; font-size:16px; }
 #console-shell .cp-dialog[data-kind="recipients"] { --cp-wide:min(260px,calc(100vw - 24px)); }
 #console-shell .console-compose .cp-who-one { display:block; width:100%; text-align:start; overflow-wrap:anywhere; }
-#console-shell .console-compose .cp-who-one[aria-pressed="true"] { color:var(--text); background:var(--hover); font-weight:500; }
+#console-shell .console-compose .cp-who-one[aria-pressed="true"] { color:var(--text); font-weight:500; }
+#console-shell .cp-who-one[aria-pressed="true"]::after { content:"✓"; float:inline-end; color:var(--ok); }
+/* Two models fill the row. The functions of the lead's engine are behind the +, and
+   so are the permissions while a message can be sent after the reply. How full the
+   conversation is stands under the box too. */
+#console-shell .cp-bar:has(.cp-two:not([hidden])) > .cx-functions,
+#console-shell .cc-base:has(.cp-two:not([hidden])):has(.cc-later:not([hidden])) :is(.cp-pick-mode,.cc-context) { display:none; }
 
 /* In the model window. */
 #console-shell .cp-adviser, #console-shell .cp-adding { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; padding:4px 8px; font:13px var(--sans); }
 #console-shell .cp-adding { border-top:1px solid var(--line); }
+/* On a phone the list keeps this room: the next step says the same before anything is chosen. */
+@media (max-width:719px) { #console-shell .cp-adding .cp-hint { display:none; } }
 #console-shell .console-compose :is(.cp-back,.cp-seat-act,.cp-add) { font:13px var(--sans); }
 #console-shell .console-compose .cp-add { color:var(--text); border:1px solid var(--control-edge); padding-inline:10px; overflow-wrap:anywhere; }
 #console-shell .console-compose .cp-add:hover { border-color:var(--accent); }

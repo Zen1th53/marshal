@@ -10,6 +10,7 @@ globalThis.consolePair = (() => {
   "use strict";
   const names = () => globalThis.consoleNames;
   const nameOf = turn => [names()?.engineName(turn.engine) || turn.engine, names()?.modelName(turn.model) || turn.model].filter(Boolean).join(" / ");
+  const modelOf = turn => names()?.modelName(turn.model) || turn.model || names()?.engineName(turn.engine) || turn.engine;
   // The second click of a double-click is no second press.
   const once = f => event => { if (!(event?.detail > 1)) f(); };
 
@@ -34,7 +35,8 @@ globalThis.consolePair = (() => {
       row.append(who, role, stop);
       return {row, button: stop, text: () => who.textContent + " " + role.textContent, render(text, state, grows, data) {
         of = data;
-        label(who, text);
+        label(who, data.name || text);
+        who.title = text;
         label(role, data.role === "lead" ? "leads" : "advises");
         stop.hidden = !data.runs || !press();
         stop.setAttribute("aria-label", "Stop " + text);
@@ -61,7 +63,7 @@ globalThis.consolePair = (() => {
       return [
         ...(turn.alone ? [["Go on with " + turn.alone.name + " only", {action: "alone", value: turn.alone.who}]] : []),
         ...(turn.act ? [["Let the lead act on this", {action: "act-on", turn: turn.id}]] : []),
-        ...(turn.swap ? [["Swap", {action: "swap"}, turn.swapSays]] : [])
+        ...(turn.swap ? [["Swap", {action: "swap"}, turn.swapSays && "If you swap: " + turn.swapSays]] : [])
       ];
     }
     function columns() {
@@ -74,7 +76,7 @@ globalThis.consolePair = (() => {
       }
       return pair;
     }
-    return {name, presses, below, nameOf, columns};
+    return {name, presses, below, nameOf, modelOf, columns};
   }
 
   function controls(make, button, act) {
@@ -87,6 +89,10 @@ globalThis.consolePair = (() => {
       chip.append(el);
       value[kind].pick = el;
     }
+    const off = button("cp-two-off", "×", () => act.send({action: "second", value: "remove"}));
+    off.title = "Remove the model that advises";
+    off.setAttribute("aria-label", off.title);
+    chip.append(off);
     const who = button("cp-who", "", () => act.openWho(who)), choices = {};
     who.setAttribute("aria-haspopup", "dialog");
     for (const one of ["both", "lead", "second"]) {
@@ -132,6 +138,7 @@ globalThis.consolePair = (() => {
         pick.disabled = !online;
         pick.setAttribute("aria-label", (kind === "model" ? "Second model: " + engine + " " : "Thinking level of the second model: ") + (words || "not known yet"));
       }
+      off.disabled = !usable;
       const lead = called(facts.model?.options, facts.model?.current, id => facts.model?.name || names()?.modelName(id));
       put(choices.lead, "only " + (lead || "lead"));
       put(choices.second, "only " + (model || "second"));

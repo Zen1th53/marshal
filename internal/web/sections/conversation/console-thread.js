@@ -809,7 +809,7 @@ function createConsoleThread() {
     function reply(turn, past, role) {
       if (role && two) {
         const key = JSON.stringify([turn.id, null, "voice"]);
-        put(key, {view: rows.get(key) || two.name(), kind: "voice", text: two.nameOf(turn), state: "", past, data: {role, runs: replying(turn)}});
+        put(key, {view: rows.get(key) || two.name(), kind: "voice", text: two.nameOf(turn), state: "", past, data: {role, runs: replying(turn), name: two.modelOf(turn)}});
       }
       for (const block of turn.blocks || []) {
         if (block.inLine) continue; // it stands beside the clock

@@ -79,8 +79,8 @@ function createConsoleFunctions(composer) {
         item(label, hint, () => { dismiss(); run(); }, extra, locked);
       }
       const tasks = tools.find(([label]) => label === "Tasks");
-      for (const [label, control] of catalog.pickers?.() || []) {
-        const now = (control.getAttribute?.("aria-label") || "").match(/^[^:]+: (.*)$/)?.[1] ?? control.textContent;
+      for (const [label, control, says] of catalog.pickers?.() || []) {
+        const now = says ?? ((control.getAttribute?.("aria-label") || "").match(/^[^:]+: (.*)$/)?.[1] ?? control.textContent);
         item(label, now === label ? "" : now, () => {
           dismiss();
           if (!control.hidden && !control.disabled) control.click();
