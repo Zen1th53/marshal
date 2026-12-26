@@ -272,7 +272,7 @@ func TestTheListThatEveryWindowSees(t *testing.T) {
 			return nil
 		},
 		List:    func(string) ([]web.Queued, error) { mu.Lock(); defer mu.Unlock(); return slices.Clone(all), nil },
-		Edit:    func(c, id, text string) error { return note("edit", c, id, text) },
+		Edit:    func(c, id, original, text string) error { return note("edit", c, id, original, text) },
 		Move:    func(c, id, before string) error { return note("move", c, id, before) },
 		Remove:  func(c, id string) error { return note("remove", c, id) },
 		GoOn:    func(c string) error { return note("go on", c) },
@@ -295,7 +295,7 @@ func TestTheListThatEveryWindowSees(t *testing.T) {
 	p.tell(map[string]any{"action": "continue"})
 	p.tell(map[string]any{"action": "remove", "message": "ma", "revision": ra})
 	mu.Lock()
-	if got := strings.Join(did, "; "); got != "move kept-1 mb ma; edit kept-1 ma c; now kept-1 mb; go on kept-1; remove kept-1 ma" {
+	if got := strings.Join(did, "; "); got != "move kept-1 mb ma; edit kept-1 ma a c; now kept-1 mb; go on kept-1; remove kept-1 ma" {
 		t.Errorf("did: %s", got)
 	}
 	mu.Unlock()

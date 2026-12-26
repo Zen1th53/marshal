@@ -329,13 +329,14 @@ export function mountConsoleView(slot, board) {
       if (holds || (run.accountGone && goes)) acts.push(...alternatives(run, limit || {engine: run.engine, accounts: run.accounts}, until, busy));
       if (["stopped", "failed"].includes(run.state) && goes && !(run.cut && !run.branch) && !(holds && until) && !run.accountGone) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
       // The user's own files are in the way: either press settles that and accepts.
-      const settles = () => { if (run.inWay && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, run: b => deliver(b, "settle", run, {on: aside})}); };
+      const eligible = !run.tree?.Refused && !run.join;
+      const settles = () => { if (eligible && run.inWay && run.myFiles?.length && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, files: run.myFiles, run: b => deliver(b, "settle", run, {on: aside, files: run.myFiles})}); };
       if (run.state === "finished" && !past) {
-        if (can("accept") && !run.empty) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: !repairs && !run.inWay, off: busy, run: b => deliver(b, "accept", run)});
+        if (eligible && can("accept") && !run.empty) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: !repairs && !run.inWay, off: busy, run: b => deliver(b, "accept", run)});
         settles();
         if (goes) acts.push({text: "Send it back" + other, off: busy, run: () => write({id: "run:" + run.id, action: "goon", fields: () => ({...chosen(), id: run.id, findings: !!run.findings}), hint: run.findings ? "What the reviewer found goes with it. You can add words." : "What should be different?", empty: !!run.findings, go: "Send it back"})});
         if (can("decline")) acts.push({text: "Decline", off: busy, run: b => deliver(b, "decline", run)});
-      } else if (["stopped", "failed"].includes(run.state) && run.branch && !run.empty && !past && can("accept")) {
+      } else if (["stopped", "failed"].includes(run.state) && eligible && run.branch && !run.empty && !past && can("accept")) {
         acts.push({text: "Accept what is there", quiet: true, off: busy, run: b => deliver(b, "accept", run)});
         settles();
       }
@@ -351,7 +352,7 @@ export function mountConsoleView(slot, board) {
       const next = run.next && (state.runs || []).find(r => r.id === run.next);
       // Said before the press on Accept, and after a start: what is there now would refuse it.
       const blocked = run.myFiles?.length > 0 && !past && can("accept") && ["finished", "stopped", "failed"].includes(run.state) && "It cannot be taken in as it is: you have changes of your own in " + run.myFiles.join(", ") + " that are in no commit. " + (can("settle") ? "Choose what becomes of them, then it is accepted." : "Commit them or put them aside, then accept this work.");
-      const why = past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? "It could not be taken in: " + run.refused + (repairs || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.") : words(blocked, clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
+      const why = run.tree?.Refused ? run.tree.First : past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? words(blocked, "It could not be taken in: " + run.refused + (repairs || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.")) : words(blocked, clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
       const web = run.button?.title && /^https?:\/\//.test(run.button.address || "") && run.button;
       const took = run.ended && Date.parse(run.ended) > Date.parse(run.started) ? span((Date.parse(run.ended) - Date.parse(run.started)) / 1000) : "";
       return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why, acts, link: web, engine: run.engine,
@@ -484,13 +485,13 @@ export function mountConsoleView(slot, board) {
       text(who.children[1], f.who);
     }
     // The buttons are only made anew when they changed: one may be pressed now.
-    const all = f.acts || [], key = JSON.stringify([all.map(a => [a.text, a.off, a.first, a.quiet]), f.link, item.job?.question?.id]);
+    const all = f.acts || [], key = JSON.stringify([all.map(a => [a.text, a.off, a.first, a.quiet]), f.link, item.job?.question?.id, item.run?.myFiles]);
     node.acts = all;
     if (acts.dataset.key !== key) {
       acts.dataset.key = key;
       const line = make("div", "ct-acts");
       all.forEach((a, i) => {
-        const b = press(a.text, x => node.acts[i]?.run(x), "cv-act" + (a.first ? " first" : a.quiet ? " quiet" : ""));
+        const b = press(a.text, x => a.files ? a.run(x) : node.acts[i]?.run(x), "cv-act" + (a.first ? " first" : a.quiet ? " quiet" : ""));
         b.disabled = !!a.off;
         line.append(b);
       });
@@ -692,7 +693,7 @@ export function mountConsoleView(slot, board) {
         if (!r.ok || r.d.status !== "done") return board.feedback("bad", r.d?.text || "The plan could not be read.");
         const area = make("textarea", "ct-field", null, {rows: "14", "aria-label": "The plan"}), acts = make("div", "ct-acts");
         area.value = r.d.text;
-        acts.append(press("Save", x => send(x, "text", {text: area.value}).then(d => { if (d) close(); }), "cv-act first"), press("Leave it as it was", close, "cv-act"));
+        acts.append(press("Save", x => send(x, "text", {text: area.value, revision: r.d.revision}).then(d => { if (d) close(); }), "cv-act first"), press("Leave it as it was", close, "cv-act"));
         box.replaceChildren(area, acts);
         area.focus();
       }, () => { b.disabled = false; board.feedback("bad", "Marshal is not answering."); });

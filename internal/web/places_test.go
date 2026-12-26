@@ -238,7 +238,7 @@ func TestSettings(t *testing.T) {
 	}
 	w, p := openWith(t, needs)
 	board := p.shows("look.appearance", "dark")
-	if at(board, "statusLine.0") != "time" || at(board, "statusLine.1") != "engine" || at(board, "statusLine.2") != nil {
+	if at(board, "statusLine") != nil {
 		t.Fatalf("the status line is %v", at(board, "statusLine"))
 	}
 	p.shows("places.settings.groups.0.settings.0.parts.0.options.1.chosen", true)
@@ -455,8 +455,13 @@ func TestMemory(t *testing.T) {
 			defer mu.Unlock()
 			return waiting, errors.New("One could not be read.")
 		},
-		ChooseSeen: func(string, string, time.Time) error { mu.Lock(); defer mu.Unlock(); waiting = nil; return nil },
-		Search:     func(text string) ([]web.Memory, error) { return []web.Memory{{ID: "m2", Title: "Found " + text}}, nil },
+		ChooseSeen: func(string, string, time.Time, string, time.Time) error {
+			mu.Lock()
+			defer mu.Unlock()
+			waiting = nil
+			return nil
+		},
+		Search: func(text string) ([]web.Memory, error) { return []web.Memory{{ID: "m2", Title: "Found " + text}}, nil },
 	}
 	_, p := openWith(t, needs)
 	board := p.shows("places.memory.waiting.0.title", "Uses Go")

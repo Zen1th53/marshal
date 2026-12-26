@@ -56,7 +56,7 @@ export function mountConsoleView(slot, board) {
   }
 
   function answer(b, e, choice) {
-    return send(b, "choose", {id: e.id, choice: choice.id, seen: e.changed}).then(d => {
+    return send(b, "choose", {id: e.id, choice: choice.id, seen: e.changed, target: e.replaces?.id, targetSeen: e.replaces?.changed}).then(d => {
       if (!d || gone) return;
       settled.set(e.id, {e, text: choice.label + " ✓"});
       if (open === e.id) side.close(false);

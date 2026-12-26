@@ -271,6 +271,16 @@ const (
 	signedOutText = "This page is not signed in."
 )
 
+// SessionDigest identifies the current session without granting access.
+func (s *Server) SessionDigest() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.token == "" {
+		return ""
+	}
+	return hashed(s.token)
+}
+
 // sessionRequired sets the headers of a 401 and returns its text.
 func (s *Server) sessionRequired(w http.ResponseWriter, q *http.Request) string {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="marshal-board"`)
@@ -280,6 +290,9 @@ func (s *Server) sessionRequired(w http.ResponseWriter, q *http.Request) string 
 	if revoked {
 		w.Header().Set("X-Marshal-Board-Link-Reused", "1")
 		return spentLinkText
+	}
+	if previous := s.site.PreviousSession; previous != "" && equalSecret(previous, hashed(bearer(q))) {
+		w.Header().Set("X-Marshal-Restart", "1")
 	}
 	return signedOutText
 }

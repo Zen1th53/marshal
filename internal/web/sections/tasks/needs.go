@@ -10,7 +10,9 @@ import (
 // nil: then the section, or the button, is not offered. The contexts are those of
 // the window and not of a page; the end of one stops the job, except in Watch.
 type Needs struct {
-	Functions func(ctx context.Context) []Function
+	// JoinBranch checks that the same connection still waits on this run.
+	JoinBranch func(ctx context.Context, run, join string, connect bool) error
+	Functions  func(ctx context.Context) []Function
 	// Prepare is the button of a function that cannot be pressed yet.
 	Prepare func(ctx context.Context) error
 
@@ -18,8 +20,9 @@ type Needs struct {
 	Plan  func(ctx context.Context, text string, files []File, with With) <-chan Event
 	Tasks func() ([]Task, error)
 	// TasksText and SaveTasks are for changing the tasks as one text.
-	TasksText func() (string, error)
-	SaveTasks func(text string) ([]Task, error)
+	TasksText func() (text, revision string, err error)
+	// SaveTasks compares the revision under the same lock as the write.
+	SaveTasks func(text, revision string) ([]Task, error)
 
 	// Build gives a task to a new worker. A task that nobody planned has only a Do.
 	Build  func(ctx context.Context, task Task, with With) <-chan Event
@@ -410,6 +413,10 @@ const (
 
 // Run is one worker with its task.
 type Run struct {
+	Tree   *TreeCheck `json:"tree,omitempty"`
+	JoinID string     `json:"-"`
+	Join   string     `json:"join,omitempty"` // the proposed connection to an old file
+
 	ID      string    `json:"id"`
 	Task    Task      `json:"task"`
 	Engine  string    `json:"engine"`
@@ -531,4 +538,18 @@ type Line struct {
 type Delivery struct {
 	Branch string `json:"branch"`
 	Into   string `json:"into"` // empty after a decline
+}
+
+// TreeCheck keeps the first new finding beside the decision on a run.
+type TreeCheck struct {
+	Refused, Unclear bool
+	First            string
+	Findings         []TreeFinding
+	Limits           []string
+}
+
+// Text includes the file and line where known.
+type TreeFinding struct {
+	Text              string
+	Existing, Unknown bool
 }

@@ -73,8 +73,12 @@ func outcome(why string) reply {
 }
 
 // Say sends a message of the page's own message box.
-func (c *Chat) Say(text string) (why string) {
+func (c *Chat) Say(card, text string) (why string) {
 	c.mu.Lock()
+	if card != c.card() {
+		c.mu.Unlock()
+		return "The conversation changed. Check it before sending."
+	}
 	t := c.open
 	c.mu.Unlock()
 	why, _ = c.send(t, text, nil)
@@ -231,8 +235,12 @@ func (c *Chat) carryOut(ctx context.Context, part string, q request) reply {
 func (c *Chat) askProject() {
 	if project, err := c.needs.Project(); err == nil {
 		c.mu.Lock()
+		changed := c.project != project
 		c.project = project
 		c.mu.Unlock()
+		if changed {
+			c.changed()
+		}
 	}
 }
 
@@ -448,7 +456,10 @@ func (c *Chat) Attach(kind, name string, body []byte) any {
 		return refused("Too many files were sent since Marshal started. Start it again to send more.")
 	}
 	if c.folder == nil {
-		folder, err := attached.Make()
+		if c.uploads == "" {
+			return refused("Project storage is unavailable. The file could not be kept.")
+		}
+		folder, err := attached.Make(c.uploads)
 		if err != nil {
 			return refused("The file could not be kept.")
 		}

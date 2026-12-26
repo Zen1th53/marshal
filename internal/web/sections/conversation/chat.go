@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/url"
-	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +45,7 @@ type Chat struct {
 	looking  bool   // the engines are asked, or will be again in a moment
 	lookNow  chan struct{}
 	project  Project
+	uploads  string
 	folder   *attached.Folder // where the attached files wait; nil before the first one
 	attached map[string]File
 	answers  map[string]*settled
@@ -88,12 +89,12 @@ type talk struct {
 	turns                 []*turn
 	used, size            int
 	asked                 *question
-	was                   *question // the one that was asked last
-	lately                time.Time // when it was last used, as far as it was read
-	shared                []Queued  // what waits in Needs.Queue
-	queued                []string  // the messages that this window has put there
-	cutOff                string    // the kept ID of the last turn, when it was cut off
-	onlySecond            bool      // with cutOff: the lead had come to its end
+	questions             []*question // in arrival order, including answers that may be retried
+	lately                time.Time   // when it was last used, as far as it was read
+	shared                []Queued    // what waits in Needs.Queue
+	queued                []string    // the messages that this window has put there
+	cutOff                string      // the kept ID of the last turn, when it was cut off
+	onlySecond            bool        // with cutOff: the lead had come to its end
 
 	second  *second // advises beside the lead; nil: one model. It is never changed, only replaced
 	who     Who     // which of the two the next message goes to; empty is both
@@ -188,6 +189,14 @@ func New(needs Needs) *Chat {
 		replying: map[*talk]bool{}, attached: map[string]File{}, answers: map[string]*settled{},
 		wake: make(chan struct{}, 1), lookNow: make(chan struct{}, 1), choosing: make(chan struct{}, 1), commands: map[string][]Command{}}
 	c.open = &talk{page: c.number("chat")}
+	if c.needs.Uploads != nil {
+		if dir, paths, err := c.needs.Uploads(); err == nil && filepath.IsAbs(dir) {
+			c.uploads = dir
+			if paths != nil {
+				attached.Clear(dir, paths)
+			}
+		}
+	}
 	return c
 }
 
@@ -223,11 +232,6 @@ func (c *Chat) Begin(changed func()) {
 	}
 	c.begin(c.open)
 	c.look()
-	c.running.Add(1)
-	go func() {
-		defer c.running.Done()
-		attached.Clear(os.TempDir())
-	}()
 	c.running.Add(1)
 	go c.watchQueue()
 	if c.needs.Follow != nil {
@@ -389,7 +393,7 @@ func (c *Chat) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.folder != nil {
-		c.folder.Remove()
+		c.folder.Release()
 		c.folder = nil
 	}
 }
@@ -738,6 +742,45 @@ func (c *Chat) endEarly(ctx context.Context, t *talk, r *turn) {
 	c.finish(t, r, "failed")
 }
 
+func (t *talk) question(id string) *question {
+	for _, q := range t.questions {
+		if q.ID == id {
+			return q
+		}
+	}
+	return nil
+}
+
+func (t *talk) promote() {
+	t.asked = nil
+	for _, q := range t.questions {
+		if !q.Withdrawn && q.Answer == "" {
+			t.asked = q
+			return
+		}
+	}
+}
+
+func (c *Chat) resolve(t *talk, r *turn, q *question, answer string) {
+	if q.Answer != "" || q.Withdrawn {
+		return
+	}
+	visible := t.asked == q
+	if r != nil && visible {
+		r.waitedFor(q)
+	}
+	q.Answer = answer
+	for _, choice := range q.Choices {
+		if choice.ID == answer {
+			c.noteAnswer(q, choice)
+		}
+	}
+	t.promote()
+	if visible && t.asked != nil {
+		t.asked.counted = time.Now()
+	}
+}
+
 // take adds one event to the turn. It needs mu.
 func (c *Chat) take(t *talk, r *turn, event Event) {
 	if !r.finished.IsZero() {
@@ -796,42 +839,39 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		event.Question = planYes(event.Question)
 		r.dropProgress()
 		r.settleText()
+		q := t.question(event.Question.ID)
 		if event.Question.Answer != "" {
-			if t.asked != nil && t.asked.ID == event.Question.ID {
-				r.waitedFor(t.asked)
-				t.asked = nil
+			if q != nil {
+				c.resolve(t, r, q, event.Question.Answer)
 			}
 			r.settle(event.Question, c.number("part"))
-			return
+		} else if q == nil {
+			q = &question{Question: event.Question, card: c.number("ask"), since: event.Question.At}
+			if q.since.IsZero() {
+				q.since = time.Now()
+			}
+			t.questions = append(t.questions, q)
+			t.promote()
+			c.noteAsked(q)
 		}
-		t.asked = &question{Question: event.Question, card: c.number("ask"), since: event.Question.At}
-		if t.asked.since.IsZero() {
-			t.asked.since = time.Now()
-		}
-		t.was = t.asked
-		c.noteAsked(t.asked)
 	case Answered:
-		if event.Question.Answer == "" {
-			// The answer did not arrive: the question is open again.
-			if t.was != nil && t.was.ID == event.Question.ID {
-				t.asked = t.was
-				r.unanswered()
-				c.noteAnswer(t.was, Choice{})
-				r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.kind == "note" && b.asked == event.Question.ID })
-			}
+		q := t.question(event.Question.ID)
+		if q == nil || q.Withdrawn {
 			return
 		}
-		if t.asked != nil && t.asked.ID == event.Question.ID {
-			q := t.asked.Question
-			q.Answer = event.Question.Answer
-			for _, choice := range q.Choices {
-				if choice.ID == q.Answer {
-					c.noteAnswer(t.asked, choice)
-				}
-			}
-			r.waitedFor(t.asked)
-			t.asked = nil
-			r.settle(q, c.number("part"))
+		if event.Question.Withdrawn {
+			q.Withdrawn = true
+			c.noteEnded(q)
+			t.promote()
+		} else if event.Question.Answer == "" {
+			q.Answer = ""
+			t.promote()
+			r.unanswered()
+			c.noteAnswer(q, Choice{})
+			r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.kind == "note" && b.asked == q.ID })
+		} else {
+			c.resolve(t, r, q, event.Question.Answer)
+			r.settle(q.Question, c.number("part"))
 		}
 	case Note:
 		if event.Text != "" {
@@ -1053,10 +1093,10 @@ func (c *Chat) finish(t *talk, r *turn, state string) {
 			r.cut = "Ended after your No"
 		}
 	}
-	if t.asked != nil {
-		c.noteEnded(t.asked)
+	for _, q := range t.questions {
+		c.noteEnded(q)
 	}
-	t.was = nil
+	t.questions = nil
 	r.finished = time.Now()
 	if r.facts.Duration > 0 {
 		r.finished = r.started.Add(r.facts.Duration)
@@ -1111,9 +1151,8 @@ func (c *Chat) answer(card, value, words string) string {
 		return err.Error()
 	}
 	c.mu.Lock()
-	c.noteAnswer(asked, choice)
 	if t.asked == asked {
-		t.asked = nil
+		c.resolve(t, r, asked, choice.ID)
 	}
 	c.mu.Unlock()
 	c.changed()

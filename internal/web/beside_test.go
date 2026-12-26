@@ -114,7 +114,7 @@ func TestBesideAPartWithASharedList(t *testing.T) {
 			return nil
 		},
 		List: func(string) ([]web.Queued, error) { mu.Lock(); defer mu.Unlock(); return slices.Clone(all), nil },
-		Edit: func(string, string, string) error { return nil }, Move: func(string, string, string) error { return nil },
+		Edit: func(string, string, string, string) error { return nil }, Move: func(string, string, string) error { return nil },
 		Remove: no, GoOn: func(string) error { return nil }, SendNow: no,
 	}
 	needs.Map = web.MapNeeds{

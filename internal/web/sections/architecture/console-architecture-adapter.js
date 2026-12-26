@@ -95,7 +95,9 @@ export function mountConsoleArchitecture(slot, component, controller) {
     if (map) map.dispose();
     const root = page.createElement("div");
     map = component.architecture(root, actions());
-    slot.replaceChildren(root, notice);
+    const tree = page.createElement("div");
+    tree.className = "tree-slot";
+    slot.replaceChildren(tree, root, notice);
     renderKey = null;
   }
 
@@ -148,6 +150,7 @@ export function mountConsoleArchitecture(slot, component, controller) {
     const now = !state.ready ? "missing" : running ? "drawing" : offline && !snapshot ? "offline" : phase || (state.state === "loading" ? "loading" : state.state === "failed" ? "failed" : "");
     const named = who => who?.engine ? [engineName(who.engine), modelName(who.model), levelName(who.effort)].filter(Boolean).join(" · ") : "";
     const live = {
+      grow: !past && !offline && frame.places?.tree?.CanGrow && !frame.places.tree.Suggestion && !frame.places.tree.Running ? controller.grow : null,
       draws: named(running ? job.who : state.draws), reads: named(state.reads),
       phase: now, job, index: state.index || null, indexed: state.indexed, busy: state.busy, trouble: state.trouble,
       looks: state.can || {}, refreshing, talks: state.talks || {}, engines: Object.keys(frame.settings?.engines || {}).map(id => ({id, name: engineName(id), models: frame.settings.engines[id]?.model?.options || [], levels: frame.settings.engines[id]?.level?.options || []})),
@@ -156,7 +159,7 @@ export function mountConsoleArchitecture(slot, component, controller) {
     };
     // How far a drawing or a reading is stands over the map. The map itself is
     // not drawn anew for it, so that a frame can be drawn on it meanwhile.
-    const still = {...live, talks: null, job: [job?.state, job?.part], index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index, live.talks]);
+    const still = {...live, grow: !!live.grow, talks: null, job: [job?.state, job?.part], index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index, live.talks]);
     if (key === renderKey) {
       if (news !== told) { told = news; map.tell(live); }
       return;

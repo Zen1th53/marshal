@@ -1,0 +1,169 @@
+package web_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/web"
+)
+
+func TestTreeCards(t *testing.T) {
+	updates := make(chan web.TreeState, 1)
+	clicks := make(chan web.TreeAction, 8)
+	n := newOutside().needs()
+	n.Tree = web.TreeNeeds{
+		Watch: func(context.Context) <-chan web.TreeState { return updates },
+		Act: func(_ context.Context, a web.TreeAction) error {
+			clicks <- a
+			if a.Kind == "start" {
+				return errors.New("There is a folder orders already.")
+			}
+			return nil
+		},
+	}
+	n.Map.Show = func(web.MapLook) (web.Drawing, error) {
+		return web.Drawing{Revision: 1, Accepted: true, Digest: "old", Parts: []web.MapBox{{ID: "shop", Name: "Shop"}}}, nil
+	}
+	_, p := openWith(t, n)
+	p.shows("places.map.state", "map")
+	b := newBrowser(t)
+	feed := b.whole(p)
+	for range 3 {
+		feed()
+		b.run("timers()")
+	}
+	b.run(`globalThis.chatTree=document.querySelector("#console-tree");globalThis.arch=document.querySelector("#console-map")`)
+	version := 0
+	show := func(s web.TreeState, words string) {
+		t.Helper()
+		version++
+		s.Version = version
+		updates <- s
+		p.shows("places.tree.Version", version)
+		feed()
+		if text := b.says("chatTree.textContent", words); strings.Count(text, words) != 1 {
+			t.Fatal(text)
+		}
+	}
+	click := func(root, label, kind string) web.TreeAction {
+		t.Helper()
+		b.run(`press(` + root + `, "` + label + `")`)
+		select {
+		case a := <-clicks:
+			if a.Kind != kind || a.Version != version || len(clicks) != 0 {
+				t.Fatal(a)
+			}
+			return a
+		default:
+			t.Fatalf("missing %s", kind)
+			return web.TreeAction{}
+		}
+	}
+	offer := web.TreeOffer{Show: true, Text: "I can study this project.", Study: "Study this project", Later: "Not now"}
+	show(web.TreeState{Offer: offer}, offer.Text)
+	click("chatTree", offer.Later, "later")
+	offer.Show = false
+	version++
+	updates <- web.TreeState{Version: version, Offer: offer}
+	p.shows("places.tree.Version", version)
+	feed()
+	if b.run("chatTree.textContent").String() != "" {
+		t.Fatal("the deferred offer came back")
+	}
+	p.says(p.json("POST", "/api/do", fields{"section": "tree", "action": "study", "version": version - 1}), "refused")
+	b.run(`document.querySelector('[data-section="architecture"]').click()`)
+	feed()
+	click("arch", offer.Study, "study")
+	b.run(`document.querySelector('[data-section="chat"]').click()`)
+	feed()
+	show(web.TreeState{Running: true, Progress: "Reading the project's files.", Question: &web.TreeQuestion{ID: "secret", Text: "Read this?", Choices: []web.TreeChoice{{ID: "yes", Label: "Yes"}}}}, "Read this?")
+	if a := click("chatTree", "Yes", "answer"); a.Question != "secret" || a.Choice != "yes" {
+		t.Fatal(a)
+	}
+	click("chatTree", "Stop", "stop")
+	show(web.TreeState{Progress: "Stopped."}, "Stopped.")
+	proposal := web.TreeProposal{Summary: "This project is a tree.", Choice: "Keep it a tree", Leave: "Leave it as it is", Ask: "Why this way?", Why: "I found 2 main folders."}
+	study := &web.TreeStudy{Proposal: proposal, Findings: []string{"old link"}, Limits: []string{"unknown use"}}
+	show(web.TreeState{Study: study}, proposal.Summary)
+	if strings.Contains(b.run("chatTree.textContent").String(), proposal.Why) {
+		t.Fatal("reason opened by itself")
+	}
+	b.run(`press(chatTree,"Why this way?");press(chatTree,"Show tree breaks")`)
+	feed()
+	b.says("chatTree.textContent", proposal.Why, "old link", "unknown use")
+	if a := click("chatTree", proposal.Choice, "choose"); a.Choice != proposal.Choice {
+		t.Fatal(a)
+	}
+	show(web.TreeState{Study: study, Chosen: proposal.Choice, CanGrow: true}, "✓ "+proposal.Choice)
+	b.run(`press(chatTree,"Open the map")`)
+	feed()
+	b.says("arch.textContent", "Study again", "Grow a branch")
+	click("arch", proposal.Leave, "choose")
+	click("arch", "Study again", "study")
+	b.run(`arch.querySelector(".ca-node").dispatchEvent(new Event("click", {bubbles:true}));press(arch.querySelector(".ca-inside"),"Grow a branch")`)
+	b.run(`arch.querySelector(".tree-card input").value="A basket"`)
+	if a := click("arch", "Grow a branch", "suggest"); a.Words != "A basket" || a.Part != "shop" || a.Revision != 1 {
+		t.Fatal(a)
+	}
+	b.run(`document.querySelector('[data-section="chat"]').click()`)
+	feed()
+	show(web.TreeState{Plan: &web.TreePlan{Text: "Shop\norders: Takes orders.", Start: "Start this tree", Change: "Change the plan"}}, "Takes orders.")
+	click("chatTree", "Start this tree", "start")
+	b.says("chatTree.textContent", "There is a folder orders already.")
+	click("chatTree", "Change the plan", "change")
+	if !b.run(`document.activeElement === document.querySelector(".cc-input")`).ToBoolean() {
+		t.Fatal("no cursor")
+	}
+	show(web.TreeState{Suggestion: &web.TreeSuggestion{Question: "Where does this belong?", Choices: []web.TreeChoice{{ID: "part", Label: "Orders"}}}}, "Where does this belong?")
+	if a := click("chatTree", "Orders", "father"); a.Choice != "part" {
+		t.Fatal(a)
+	}
+	show(web.TreeState{Suggestion: &web.TreeSuggestion{Question: "Grow orders/cart under orders?", Yes: "Grow this branch", No: "Not now", Why: "chosen by the user"}}, "Grow orders/cart")
+	if strings.Contains(b.run("chatTree.textContent").String(), "chosen by the user") {
+		t.Fatal("reason opened by itself")
+	}
+	b.run(`press(chatTree,"Why this way?")`)
+	b.says("chatTree.textContent", "chosen by the user")
+	click("chatTree", "Grow this branch", "grow")
+	click("chatTree", "Not now", "cancel")
+	show(web.TreeState{Failure: "This place changed. Choose it again.", Stale: true}, "Open the map")
+	b.calm()
+}
+
+func TestTreeResultCard(t *testing.T) {
+	n := newOutside().needs()
+	const first = "cart/a.go, line 3: cart points sideways to orders/pay. Only orders may use orders/pay."
+	joined := make(chan bool, 2)
+	n.Work = web.WorkNeeds{Runs: func() ([]web.Run, error) {
+		return []web.Run{
+			{ID: "r", Task: web.Task{Title: "Basket"}, State: web.RunFailed, Tree: &web.TreeCheck{First: first, Refused: true, Findings: []web.TreeFinding{{Text: first}, {Text: "old break", Existing: true}, {Text: "unknown", Unknown: true}}, Limits: []string{"scripts only"}}},
+			{ID: "j", Task: web.Task{Title: "Connect"}, State: web.RunFinished, JoinID: "link", Join: "main.js — Import the new cart.", Tree: &web.TreeCheck{Unclear: true, First: "Could not check the file."}},
+		}, nil
+	}, JoinBranch: func(_ context.Context, run, join string, on bool) error {
+		if run == "j" && join == "link" {
+			joined <- on
+		}
+		return nil
+	}}
+	_, p := openWith(t, n)
+	p.shows("places.work.loaded", true)
+	b := newBrowser(t)
+	feed := b.whole(p)
+	feed()
+	b.run(`globalThis.cards=document.querySelector("#console-waits")`)
+	text := b.says("cards.textContent", first, "scripts only", "Not checked", "Could not check the file.", "main.js")
+	if strings.Contains(text, "old break") || strings.Count(text, first) != 1 {
+		t.Fatal(text)
+	}
+	b.run(`press(cards,"Show all")`)
+	b.says("cards.textContent", "They were there before", "old break", "unknown")
+	for label, on := range map[string]bool{"Connect the branch": true, "Keep separate": false} {
+		b.run(`press(cards,"` + label + `")`)
+		if len(joined) != 1 || <-joined != on {
+			t.Fatal(label)
+		}
+	}
+	b.calm()
+}

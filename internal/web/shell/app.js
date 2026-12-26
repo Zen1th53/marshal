@@ -53,7 +53,7 @@
       .catch(function () { button.disabled = false; disconnected("Marshal is not answering.", true); });
   }
 
-  function loseSession() {
+  function loseSession(restarted, revoked) {
     token = null;
     disposeConsoleAttention();
     disposeConsoleConversation();
@@ -61,7 +61,7 @@
     cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
     // Marshal said that it starts anew, and is back: that is no sign-out.
-    if (startsAnew() && againKey()) { openAgain(); return; }
+    if (!revoked && (restarted || startsAnew()) && againKey()) { openAgain(); return; }
     disconnected(startsAnew() ? "Marshal has started anew, so this page has to be opened again." : "This page is signed out.", false, true);
   }
 
@@ -69,7 +69,7 @@
   // then starts anew and does not know the open pages; each opens itself again.
   function startsAnew() {
     var places = frame?.places || {};
-    return !!(places.copies?.then || places.install?.then);
+    return !!(frame?.restarting || places.copies?.then || places.install?.then);
   }
 
   // Marshal's clock counts down to a reset, also on a device whose own clock
@@ -86,7 +86,7 @@
     var sent = options?.headers?.Authorization;
     return fetch(path, options).then(function (r) {
       if (r.status === 401 && token && sent === auth().Authorization) {
-        loseSession();
+        loseSession(r.headers?.get?.("X-Marshal-Restart") === "1", r.headers?.get?.("X-Marshal-Board-Link-Reused") === "1");
       }
       var at = Date.parse(r.headers?.get?.("Date"));
       if (at) clockOff = Math.abs(at - Date.now()) > 90000 ? at - Date.now() : 0;
@@ -526,6 +526,30 @@
   // What waits for the user in other places. One press opens the place.
   var waitsModule, waitsLoading, waitsHost;
   var waitsPage = {};
+  var treeModule, treeLoading, chatTree, mapTree, mapSlot;
+  function updateTree(f) {
+    const state = !downAt && f?.places?.tree;
+    if (!treeModule) {
+      if (state && !treeLoading) treeLoading = import("/console-tree.js").then(m => {
+        treeModule = m;
+        updateTree(frame);
+      }).catch(() => { treeLoading = null; });
+      return;
+    }
+    const send = (b, action, fields) => pressPlace(b, "tree", action, fields);
+    if (!chatTree) chatTree = treeModule.mountTree($("console-tree"), false, send,
+      () => goSection("architecture"), () => $("console-composer").querySelector(".cc-input")?.focus());
+    chatTree.update(state, f?.folder);
+    const slot = $("console-map").querySelector(".tree-slot");
+    if (slot !== mapSlot) {
+      mapSlot = slot;
+      mapTree = slot && treeModule.mountTree(slot, true, send, () => {
+        consoleArchitecture?.reload();
+        $("console-map").querySelector(".ca-root")?.scrollIntoView?.({block: "start"});
+      });
+    }
+    mapTree?.update(architectureOpen && state, f?.folder);
+  }
   function updateWaits(f) {
     var waits = f && !downAt && f.waits || [];
     if (!waits.length && !waitsHost) return;
@@ -535,7 +559,7 @@
     }
     if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.place === "tasks" ?
       pressPlace(b, "work", choice.action || "answer", choice.action ? {id: wait.id, ...choice.fields} : {id: wait.job, question: wait.question, choice: choice.id, ...choice.fields}) :
-      pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen}));
+      pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen, target: wait.target, targetSeen: wait.targetSeen}));
     waitsHost.update(waits, {...waitsPage, work: f?.places?.work, engines: f?.settings?.engines});
   }
   function openWait(wait, button) {
@@ -936,7 +960,7 @@
           .then(function (modules) {
             architectureModules = modules;
             viewsAskedAt = Date.now();
-            if (frame) updateConsoleArchitecture(frame);
+            if (frame) { updateConsoleArchitecture(frame); updateTree(frame); }
           }, function () {
             if (!conversationClosed && token) {
               setText("console-offline", "Could not load Architecture. Reload this page.");
@@ -961,6 +985,7 @@
         // One press, for the map alone.
         press: (button, action, fields) => architectureOffline ? Promise.resolve(null) : pressPlace(button, "map", action, fields),
         feedback: feedback,
+        grow: (...args) => mapTree?.grow(...args),
         chat: () => goSection("chat")
       });
     }
@@ -1088,6 +1113,7 @@
     if (button) button.disabled = true;
     return postJSON("/api/do", Object.assign({}, fields, {section: place, action: action})).then(function (r) {
       if (r.ok && r.d.status === "done") { feedback("", ""); forgetFailure(); return r.d; }
+      if ((place === "tree" || action === "joinbranch") && r.d?.text) return r.d;
       if (!r.d?.state) feedback("bad", r.d?.text || "Marshal is not answering.");
       return r.d?.state ? r.d : null;
     }, function () { feedback("bad", "Marshal is not answering."); return null; }).finally(function () { if (button) button.disabled = false; });
@@ -1269,7 +1295,12 @@
     // A reply that waits for a limit does not work.
     if (c.run === "working") return (f.thread?.turns || []).at(-1)?.waits ? "Marshal is waiting." : "Marshal is working.";
     // The same that stands under it with its buttons, and in the memory.
+    var tree = f.places?.tree;
+    var decision = tree && (tree.Offer.Show || tree.Plan || tree.Suggestion || tree.Study && !tree.Study.Saved && !tree.Chosen);
     var elsewhere = f.waits || [], asks = elsewhere.filter(w => w.blocks).length, more = elsewhere.length;
+    if (tree?.Question) return asks ? "More than one thing waits on you." : "One question waits for your answer.";
+    if (tree?.Running && !more) return "Marshal is working.";
+    if (decision && !tree.Running) more++;
     if (asks && elsewhere.some(w => w.blocks && (w.place === "tasks" || w.choices?.length))) return (asks === 1 ? "One question waits" : asks + " questions wait") + " for your answer.";
     if (asks) return asks === 1 ? "One question waits in another place." : asks + " questions wait in other places.";
     var proposed = Math.max(elsewhere.filter(w => w.place === "memory").length, (f.places?.memory?.waiting || []).length);
@@ -1337,7 +1368,7 @@
     if (!$("offline").hidden) return "Disconnected · Marshal";
     var c = f && f.console || {}, left = c.attention && c.attention.remaining;
     if (c.attention) return (left > 0 ? left + 1 + " need you" : "1 needs you") + " · Marshal";
-    var others = (f && f.waits || []).filter(w => w.blocks).length;
+    var others = (f && f.waits || []).filter(w => w.blocks).length + (f?.places?.tree?.Question ? 1 : 0);
     if (others) return (others === 1 ? "1 needs you" : others + " need you") + " · Marshal";
     return (c.run === "working" ? "Working · " : "") + "Marshal";
   }
@@ -1405,6 +1436,7 @@
     drawDots(starting);
     if (starting) lead = "What should Marshal build?";
     waitsPage = {lead: lead, talking: !!f?.thread?.turns?.length, card: !!f?.decision, now: boardNow()};
+    updateTree(f);
     updateWaits(f);
     if (!changed("console", [lead, project, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);

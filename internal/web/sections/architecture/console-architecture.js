@@ -1782,6 +1782,10 @@ export function architecture(root, actions = {}) {
     const detail = snapshot.parts?.[id];
     topic(host, nameOf(id), () => nodes.get(id)?.group);
     askButton(host, nameOf(id), { kind: "part", id });
+    if (live.grow) host.append(button("Grow a branch", () => {
+      if (slides) clear();
+      live.grow(id, nameOf(id), snapshot.revision);
+    }, {class: "ca-quiet ca-small-btn"}));
     drawTalk(host, id);
     if (changeOf(id)) host.append(element("p", changeOf(id) === "new" ? "New in this map" : cap1(changeOf(id)) + " in this map", { class: "ca-badge" }));
     if (detail?.purpose) host.append(element("p", detail.purpose));

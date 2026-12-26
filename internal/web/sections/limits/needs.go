@@ -8,6 +8,8 @@ import (
 // Needs is what the Limits page needs from outside. It may be nil: then the page
 // says that no engine has told anything.
 type Needs struct {
+	// LimitsFor selects the limit group of the displayed engine and model.
+	LimitsFor func(ctx context.Context, engine, model string) ([]Account, error)
 	// Limits asks the engines what is left. It may take seconds and is asked when
 	// the window opens, after a reply and for a press on "Refresh limits".
 	Limits func(ctx context.Context) ([]Account, error)

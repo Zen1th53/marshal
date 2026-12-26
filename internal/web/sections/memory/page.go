@@ -27,7 +27,8 @@ type Needs struct {
 	// ChooseSeen answers a proposal with the ID of one of its choices, EditSeen changes a
 	// memory and Forget takes it away. seen is the Changed of the memory as the user saw it:
 	// when it was changed since, they do nothing and the error says so. why may be empty.
-	ChooseSeen func(id, choice string, seen time.Time) error
+	// For a replacement, target and targetSeen identify the displayed kept memory.
+	ChooseSeen func(id, choice string, seen time.Time, target string, targetSeen time.Time) error
 	EditSeen   func(id, title, body, kind string, seen time.Time) error
 	Forget     func(id, why string, seen time.Time) error
 
@@ -292,14 +293,16 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		Body   string `json:"body"`
 		Kind   string `json:"kind"`
 
-		Seen    time.Time `json:"seen"`
-		At      time.Time `json:"at"`
-		Why     string    `json:"why"`
-		Content string    `json:"content"`
-		IDs     []string  `json:"ids"`
-		Reader  string    `json:"reader"`
-		Author  string    `json:"author"`
-		Told    bool      `json:"told"`
+		Target     string    `json:"target"`
+		TargetSeen time.Time `json:"targetSeen"`
+		Seen       time.Time `json:"seen"`
+		At         time.Time `json:"at"`
+		Why        string    `json:"why"`
+		Content    string    `json:"content"`
+		IDs        []string  `json:"ids"`
+		Reader     string    `json:"reader"`
+		Author     string    `json:"author"`
+		Told       bool      `json:"told"`
 	}
 	err := json.Unmarshal(body, &q)
 	n := p.needs
@@ -309,7 +312,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		err = errors.New("The request could not be read.")
 	case action == "reload":
 	case action == "choose" && n.ChooseSeen != nil:
-		err = n.ChooseSeen(q.ID, q.Choice, q.Seen)
+		err = n.ChooseSeen(q.ID, q.Choice, q.Seen, q.Target, q.TargetSeen)
 	case action == "edit" && n.EditSeen != nil:
 		err = n.EditSeen(q.ID, q.Title, q.Body, q.Kind, q.Seen)
 	case action == "delete" && n.Forget != nil:
