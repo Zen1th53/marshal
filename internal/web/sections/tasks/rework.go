@@ -129,7 +129,7 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 		return refused(errors.New("A worker is building this already."))
 	}
 	p.mu.Lock()
-	busy, refusal := p.busy[q.ID], p.refused[q.ID]
+	busy, refusal := p.busy[q.ID], p.refused[q.ID].words()
 	p.mu.Unlock()
 	if busy {
 		return refused(errors.New("This work is being taken in now."))
@@ -180,7 +180,6 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 		})
 	p.mu.Lock()
 	delete(p.refused, q.ID)
-	delete(p.inWay, q.ID)
 	p.mu.Unlock()
 	return done()
 }

@@ -47,49 +47,18 @@ func TestModelsComeByThemselves(t *testing.T) {
 	}
 }
 
-// A conversation that only its engine can read is opened by a press, and what the
-// engine thought in it is shown.
-func TestGoOnWithATalkOfTheEngine(t *testing.T) {
+// What an engine thought is shown in a kept conversation too.
+func TestTheThoughtsOfAKeptReplyAreShown(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
-	needs.Conversation.Elsewhere = func(context.Context) ([]web.Talk, []string, error) {
-		return []web.Talk{{Title: "Closed", Engine: "codex", Ask: "codex/one"}, {Title: "Lost", Engine: "codex", Ask: "codex/two"}}, nil, nil
-	}
-	needs.Conversation.TakeUp = func(_ context.Context, ask string) (string, string, error) {
-		if ask != "codex/one" {
-			return "", "", errors.New("Codex does not have it any more.")
-		}
-		return "kept-1", "Older pictures were left out.", nil
-	}
 	needs.Conversation.Open = func(string) ([]web.Turn, error) {
 		return []web.Turn{{ID: "t1", Text: "Old words", Engine: "codex", State: web.TurnFinished, Reply: []web.Part{{Thought: "It weighs two ways."}, {Text: "Done."}}}}, nil
 	}
 	_, p := openWith(t, needs)
-	press := func(target string) fields {
-		return p.json("POST", "/api/conversation", fields{"action": "take-up", "target": target})
-	}
-	p.says(press("codex/one"), "refused", "not in the list")
-	list := p.json("POST", "/api/conversation", fields{"action": "elsewhere"})
-	if at(list, "sessions.0.ask") != "codex/one" {
-		t.Fatalf("the list is %v", list)
-	}
-	p.says(press("codex/two"), "refused", "does not have it")
-	p.says(press("codex/one"), "done")
+	p.says(p.json("POST", "/api/conversation", fields{"action": "resume", "target": "kept-1"}), "done")
 	p.shows("thread.turns.0.prompt", "Old words")
 	b, _ := drawn(t, p)
-	b.says(`document.body.textContent`, "Older pictures were left out.", "It weighs two ways.", "Done.")
-	b.run(`globalThis.slot = document.createElement("div"); globalThis.did = [];`)
-	b.module("talks", "console-sessions.js")
-	b.run(`const make = (tag, cls, text) => { const el = document.createElement(tag); el.className = cls || ""; if (text) el.textContent = text; return el; };
-	  const button = (label, click) => { const el = make("button", "", label); el.addEventListener("click", click); return el; };
-	  const row = {id: "", title: "Closed", provider: "codex", readOnly: true, ask: "codex/one"};
-	  globalThis.dialog = talks.createConsoleSessions(slot, make, button, async body => { did.push(body.action + (body.target || "")); return {status: "done", others: true, sessions: body.action === "elsewhere" ? [row] : []}; });
-	  slot.querySelector("dialog").showModal = function () { this.open = true; }; slot.querySelector("dialog").close = function () { this.open = false; };
-	  dialog.open("here")`)
-	b.run(`press(slot, "Show those held without Marshal")`)
-	b.says(`slot.textContent`, "Only the engine can read it")
-	b.run(`press(slot, "Go on with Codex")`)
-	b.says(`did.at(-1) + slot.querySelector("dialog").open`, "take-upcodex/one", "false")
+	b.says(`document.body.textContent`, "It weighs two ways.", "Done.")
 	b.calm()
 }
 
@@ -110,7 +79,7 @@ func TestATalkWithNothingToShowGoesOn(t *testing.T) {
 		return send(ctx, m)
 	}
 	_, p := openWith(t, needs)
-	if list := p.json("POST", "/api/conversation", fields{"action": "elsewhere"}); at(list, "sessions.0.id") != "earlier/one" || at(list, "sessions.0.ask") != nil {
+	if list := p.json("POST", "/api/conversation", fields{"action": "elsewhere"}); at(list, "sessions.0.id") != "earlier/one" {
 		t.Fatalf("the list is %v", list)
 	}
 	p.says(p.json("POST", "/api/conversation", fields{"action": "resume", "target": "earlier/one"}), "done")

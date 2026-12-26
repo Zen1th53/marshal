@@ -164,10 +164,16 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	var clean kept[bool]
+	stands := func() []string {
+		if clean.get() {
+			return nil
+		}
+		return []string{"a.md"}
+	}
 	did := make(chan string, 1)
 	needs.Work = web.WorkNeeds{
 		Runs: func() ([]web.Run, error) {
-			return []web.Run{{ID: "r", Task: web.Task{Title: "Page"}, State: web.RunFinished, Into: "main", Started: time.Now()}}, nil
+			return []web.Run{{ID: "r", Task: web.Task{Title: "Page"}, State: web.RunFinished, Into: "main", InTheWay: stands(), Started: time.Now()}}, nil
 		},
 		Accept: func(context.Context, string) (web.Delivery, error) {
 			if !clean.get() {
@@ -182,6 +188,14 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	if board := plain.shows("places.work.runs.0.myFiles.0", "a.md"); at(board, "places.work.can.settle") != false {
 		t.Error("it is offered although nobody can do it")
 	}
+	plain.shows("places.work.runs.0.refused", "Nothing was merged: a.md has changes of yours.")
+	// The user commits the file without a press here: then nothing is refused any more.
+	clean.set(true)
+	board := plain.shows("places.work.runs.0.refused", "")
+	if at(board, "places.work.runs.0.inWay") != false {
+		t.Error("a file of the user still stands in the way")
+	}
+	clean.set(false)
 	needs.Work.Settle = func(_ context.Context, run string, files []string, aside bool) (string, error) {
 		clean.set(true)
 		did <- run + " " + strings.Join(files, ",") + map[bool]string{true: " aside", false: " commit"}[aside]
@@ -189,7 +203,6 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	}
 	_, p := openWith(t, needs)
 	p.shows("places.work.loaded", true)
-	p.says(p.do("work", "settle", fields{"id": "r"}), "refused", "Nothing of yours")
 	p.says(p.do("work", "accept", fields{"id": "r"}), "refused")
 	answer := p.do("work", "settle", fields{"id": "r", "on": true})
 	p.says(answer, "done", "commit of their own")
@@ -197,6 +210,7 @@ func TestOwnFilesInTheWay(t *testing.T) {
 		t.Errorf("settled %s", got)
 	}
 	p.shows("places.work.runs.0.myFiles.0", nil)
+	p.says(p.do("work", "settle", fields{"id": "r"}), "refused", "Nothing of yours")
 
 	// After a start the run itself says it. What could not be settled says why, and what
 	// is in the way now is what the run names then.

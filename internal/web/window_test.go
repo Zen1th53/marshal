@@ -109,7 +109,7 @@ func (o *outside) needs() web.Needs {
 			return []web.Turn{{ID: "1", Text: "Old words", Engine: "codex", Model: "gpt", State: web.TurnFinished,
 				Reply: []web.Part{{Text: "Old reply"}}, Facts: web.Facts{Sent: time.Now(), Duration: time.Second}}}, nil
 		},
-		Find: func(text string) ([]web.Found, error) {
+		Search: func(_ context.Context, text string) ([]web.Found, error) {
 			return []web.Found{{Conversation: "kept-2", Title: "Another", Excerpt: "with " + text}}, nil
 		},
 		Rename: func(conversation, title string) error {
@@ -375,8 +375,7 @@ func TestFirstPath(t *testing.T) {
 		t.Fatalf("not the running reply: %+v", f)
 	}
 	no := f.Decision.Choices[1]
-	if code, answered := p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value,
-		"cardRevision": f.Decision.Revision, "planDigest": ""}); code != 200 || answered.Status != "done" {
+	if code, answered := p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value}); code != 200 || answered.Status != "done" {
 		t.Fatalf("not answered: %d %+v", code, answered)
 	}
 	f = p.until("the end", func(f frame) bool { return len(f.Thread.Turns) == 1 && f.Thread.Turns[0].State == "complete" })
@@ -632,7 +631,7 @@ func TestNoIsAnAnswer(t *testing.T) {
 		t.Fatalf("no context during the reply: %+v", c)
 	}
 	no := f.Decision.Choices[0]
-	p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value, "cardRevision": f.Decision.Revision})
+	p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value})
 	turn := p.until("the end", func(f frame) bool { return f.Conversation.Facts.Turn == nil }).Thread.Turns[0]
 	if turn.State != "interrupted" || turn.Cut != "Ended after your No" || turn.Advice != "The engine stopped." || turn.Blocks[0].Text != "Delete it? · No" {
 		t.Fatalf("a No became a failure: %+v", turn)

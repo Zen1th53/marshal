@@ -220,17 +220,14 @@ func jsonBody(w http.ResponseWriter, q *http.Request, limit int64) ([]byte, bool
 	return body(w, q, limit)
 }
 
-// press is a pressed button as the page sends it. CardRevision and PlanDigest may come
-// with it and say nothing more: Card names the question.
+// press is a pressed button as the page sends it. Card names the question.
 type press struct {
-	Action       string `json:"action"`
-	Card         string `json:"card"`
-	Token        string `json:"token"`
-	Text         string `json:"text"`
-	Choice       string `json:"choice"`
-	Value        string `json:"value"`
-	CardRevision string `json:"cardRevision"`
-	PlanDigest   string `json:"planDigest"`
+	Action string `json:"action"`
+	Card   string `json:"card"`
+	Token  string `json:"token"`
+	Text   string `json:"text"`
+	Choice string `json:"choice"`
+	Value  string `json:"value"`
 }
 
 func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {

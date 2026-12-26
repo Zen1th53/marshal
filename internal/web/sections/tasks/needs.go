@@ -137,7 +137,8 @@ type Needs struct {
 }
 
 // InTheWay is the error of an Accept that would write over files of the user that are in
-// no commit. Text is the whole sentence.
+// no commit. Text is the whole sentence. It is told until Run.InTheWay names other files, or
+// none.
 type InTheWay struct {
 	Files []string
 	Text  string

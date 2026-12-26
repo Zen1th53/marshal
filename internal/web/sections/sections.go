@@ -153,7 +153,7 @@ type Browsers struct {
 func (n Needs) Complete() bool {
 	c := n.Conversation
 	return c.Send != nil && c.Answer != nil && c.Stop != nil && c.Conversations != nil && c.Open != nil &&
-		c.Find != nil && c.Rename != nil && c.Delete != nil && c.Engines != nil && c.Project != nil && c.Queue != nil
+		c.Search != nil && c.Rename != nil && c.Delete != nil && c.Engines != nil && c.Project != nil && c.Queue != nil
 }
 
 // page is a section beside the conversation. Frame never waits for anything

@@ -47,6 +47,28 @@ func TestASentMessageShowsTheEnd(t *testing.T) {
 	b.calm()
 }
 
+// A conversation opens at its end also when the page takes its place anew around it: the
+// view gets more room, which moves it up, and then less. What the reader moves stays.
+func TestAConversationOpensAtItsEnd(t *testing.T) {
+	t.Parallel()
+	b := newBrowser(t)
+	b.module("consoleNames", "console-engines.js")
+	b.script("console-marks.js", "console-ask.js", "console-particles.js", "console-living.js", "console-level.js", "console-thread-turn.js", "console-reading.js", "console-thread.js")
+	b.run(`globalThis.host = document.createElement("div"); globalThis.thread = createConsoleThread(); host.append(thread.element); document.body.append(host);
+	  globalThis.port = host.querySelector(".ct-viewport"); globalThis.top = 0; globalThis.long = 900; globalThis.high = 300;
+	  globalThis.most = () => long - high;
+	  Object.defineProperty(port, "scrollHeight", {get: () => long}); Object.defineProperty(port, "clientHeight", {get: () => high});
+	  Object.defineProperty(port, "scrollTop", {get: () => top = Math.min(top, most()), set: to => { top = Math.max(0, Math.min(to, most())); }});
+	  globalThis.turns = [{id: "t1", state: "complete", prompt: "Hello", blocks: []}];
+	  thread.update({turns})`)
+	b.says(`port.scrollTop`, "600")
+	b.run(`high = 400; port.scrollTop; high = 340; port.dispatchEvent(new Event("scroll")); long = 960; thread.update({turns})`)
+	b.says(`port.scrollTop + " " + host.querySelector(".ct-jump").hidden`, "620 true")
+	b.run(`port.scrollTop = 200; port.dispatchEvent(new Event("scroll")); long = 1000; thread.update({turns})`)
+	b.says(`port.scrollTop + " " + host.querySelector(".ct-jump").hidden`, "200 false")
+	b.calm()
+}
+
 // On a phone what waits elsewhere takes one line of a conversation, and the box does not
 // repeat the heading.
 func TestWhatWaitsIsOneLineOnAPhone(t *testing.T) {
