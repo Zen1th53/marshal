@@ -60,7 +60,8 @@ type Frame struct {
 	page             place // where the page is, no width for none
 	pageRows         int
 
-	Hides bool // some text has come that is not shown yet: it wants to be painted again soon
+	QuitBlocked bool // the warning could not be shown
+	Hides       bool // some text has come that is not shown yet: it wants to be painted again soon
 
 	PageFirst, PageRoom int // the page's top row, and how many fit
 }
@@ -130,8 +131,7 @@ func (s *Screen) Paint(v View) Frame {
 		return c.Painted(colours)
 	}
 	if v.Rows < leastTotal || v.Cols < 30 {
-		c.Put(0, 0, canvas.Cut("Marshal needs more room", v.Cols), canvas.Strong, "")
-		c.Put(0, 1, "[ "+v.Quit.Label+" ]", canvas.Press, v.Quit.ID)
+		f.QuitBlocked = paintSmall(c, v)
 		f.Painted = painted()
 		return f
 	}
@@ -164,6 +164,27 @@ func (s *Screen) Paint(v View) Frame {
 	}
 	f.Painted = painted()
 	return f
+}
+
+// Keep the destructive choice off screen unless the whole warning fits.
+func paintSmall(c *canvas.Canvas, v View) bool {
+	if v.QuitWarning == "" {
+		c.Put(0, 0, canvas.Cut("Marshal needs more room", v.Cols), canvas.Strong, "")
+		c.Put(0, 1, "[ "+v.Quit.Label+" ]", canvas.Press, v.Quit.ID)
+		return false
+	}
+	lines := canvas.Wrap(v.QuitWarning, max(1, v.Cols))
+	if v.Cols < 8 || len(lines)+1 > v.Rows || v.Cols < 17 && len(lines)+2 > v.Rows {
+		c.Put(0, 0, canvas.Cut("Enlarge to quit", v.Cols), canvas.Strong, "")
+		c.Put(0, 1, "[ Stay ]", canvas.Press, Close)
+		return true
+	}
+	for y, line := range lines {
+		c.Put(0, y, line, canvas.Strong, "")
+	}
+	c.Put(0, len(lines), "[ Stay ]", canvas.Press, Close)
+	c.Put(v.Cols-8, v.Rows-1, "[ Quit ]", canvas.Press, ConfirmQuit)
+	return false
 }
 
 func (s *Screen) paintTop(c *canvas.Canvas, v View) {

@@ -5,17 +5,18 @@ import "time"
 // What a click on a fixed part of the screen means. Everything else that can be
 // clicked is a Button, whose ID comes back as it was given.
 const (
-	Actions = "screen.actions"
-	Attach  = "screen.attach"
-	Send    = "screen.send"
-	Box     = "screen.box"     // the text being written
-	Newest  = "screen.newest"  // back to the end of the conversation
-	Close   = "screen.close"   // the open page, or beside it
-	Back    = "screen.back"    // from a page to the menu
-	Earlier = "screen.earlier" // rows of a page
-	Later   = "screen.later"
-	Field   = "screen.field" // the text being written on a page
-	Open    = "screen.open." // and an address in the Web behind it
+	ConfirmQuit = "screen.confirmQuit"
+	Actions     = "screen.actions"
+	Attach      = "screen.attach"
+	Send        = "screen.send"
+	Box         = "screen.box"     // the text being written
+	Newest      = "screen.newest"  // back to the end of the conversation
+	Close       = "screen.close"   // the open page, or beside it
+	Back        = "screen.back"    // from a page to the menu
+	Earlier     = "screen.earlier" // rows of a page
+	Later       = "screen.later"
+	Field       = "screen.field" // the text being written on a page
+	Open        = "screen.open." // and an address in the Web behind it
 
 	inside = "screen.inside" // an empty place of a page: nothing happens
 )
@@ -198,6 +199,7 @@ type View struct {
 	Place         string // what is shown when it is not the conversation
 	Calls         Button // something elsewhere that wants a look; "" ID for nothing
 	Quit          Button
+	QuitWarning   string
 	Entries       []Entry
 	Beside        []Entry  // of the second model, whose reply comes beside the last one of Entries
 	Second        Moving   // the moving line of that one

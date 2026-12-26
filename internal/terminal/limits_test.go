@@ -415,3 +415,22 @@ func TestLimitIsSaidOnce(t *testing.T) {
 		t.Fatalf("another sentence is lost:\n%s", text)
 	}
 }
+
+func TestWorkerWithoutItsAccount(t *testing.T) {
+	_, needs := joined()
+	did := make(chan string, 1)
+	needs.Work.Runs = func() ([]Run, error) {
+		return []Run{{ID: "r", Engine: "one", State: RunFailed, Branch: "b", AccountGone: true}}, nil
+	}
+	needs.Work.Accounts = func(string) []Account { return []Account{{ID: "a", Name: "Other"}} }
+	needs.Work.GoOnWith = func(_ context.Context, run, account string) <-chan Event {
+		did <- run + account
+		return nil
+	}
+	s := sit(t, needs)
+	s.sees("Ready")
+	s.post(func(w *window) { w.openRun("r", w.closePage) })
+	s.sees("The chosen account is no longer available.")
+	s.tap("[ Go on with Engine One, account Other ]")
+	s.did(did, "ra")
+}

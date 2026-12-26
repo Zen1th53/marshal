@@ -291,6 +291,7 @@ func (w *window) openBranches() {
 			return func() { all, held, read = got, why, err == nil || len(got) > 0 }, cmp.Or(err, err2)
 		})
 	}
+	p.sheet.branchReady = list
 	list()
 }
 

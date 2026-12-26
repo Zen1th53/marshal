@@ -100,10 +100,11 @@ type window struct {
 	queueing []func()            // clicks on those, on their way
 	first    string              // the one to send when the reply has ended
 
-	presence attention.Watch
-	ended    attention.Now // only what has ended is counted here
-	quitting *page         // the question before leaving
-	counting bool          // the workers are being counted for it
+	presence    attention.Watch
+	ended       attention.Now // only what has ended is counted here
+	quitting    *page         // the question before leaving
+	quitWarning string        // short enough for a small window
+	counting    bool          // the workers are being counted for it
 
 	last         Conversation // the newest one
 	results      []Run        // work that waits for the user: finished, or ended by a limit
@@ -370,7 +371,7 @@ func (w *window) happened(e device.Event, open bool) {
 		return
 	case device.Interrupt:
 		if w.quitting != nil && w.page == w.quitting {
-			w.leaving = true // asked for twice
+			w.leaving = !w.frame.QuitBlocked // asked for twice
 		} else if t := w.at.turn; t != nil && !t.stopped && w.stoppable(w.at) {
 			w.stop(w.at)
 		} else if t := w.main.turn; t != nil && !t.stopped && w.stoppable(w.main) {
@@ -494,6 +495,10 @@ func (w *window) click(id string, e device.Event) {
 		}
 	case turnPage:
 		w.place, w.moved = w.nextPlace(), w.now()
+	case screen.ConfirmQuit:
+		if w.quitting != nil && w.page == w.quitting {
+			w.leaving = true
+		}
 	case screen.Close:
 		w.closePage()
 	case screen.Back:
@@ -730,6 +735,9 @@ func (w *window) paint() {
 	if w.page != nil {
 		v.Page = w.page.view(w, now)
 		v.Page.Place, v.Page.Turn, v.Page.Asleep = w.placed(), w.turnButton(), w.toBox()
+	}
+	if w.quitting != nil && w.page == w.quitting {
+		v.QuitWarning = w.quitWarning
 	}
 	before := w.frame
 	w.frame = w.screen.Paint(v)

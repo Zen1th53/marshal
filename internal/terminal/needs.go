@@ -16,6 +16,10 @@ import (
 // is never shown as it is: the window says in its own words what failed. Work and
 // Install are the exception, and say so.
 type Needs struct {
+	// Busy reports work in either window, including reading or drawing the map.
+	// Without it Quit counts only the replies and jobs it knows about.
+	Busy func() bool
+
 	// Send gives a message to the conversation that it names and returns the reply
 	// as a stream: any events, then exactly one Finished or Failed, then the
 	// sender closes the channel. Cancelling ctx stops the turn; the window reads
@@ -730,7 +734,7 @@ type Work struct {
 	// GoOnAt is GoOn with the same engine as before, but not before at, which is a few
 	// seconds after the UsedUp.Until of the run.
 	GoOnAt func(ctx context.Context, run string, at time.Time) <-chan Event
-	// Accounts are the other accounts with room of the engine with which a run met its limit.
+	// Accounts are the other accounts with room of the engine when a run met a limit or lost its account.
 	// GoOnWith is GoOn with one of them, by its ID, and with the engine, model, effort and
 	// permission mode of the run. Both or neither.
 	Accounts func(run string) []Account
@@ -984,10 +988,11 @@ type Run struct {
 	Reopens   bool   // it has ended, and its own session can be opened again
 	Warning   string // one sentence, such as that it has said nothing for long
 
-	Mode      Permission // the permission mode its engine has, or had last; empty: not known
-	ReviewWhy string     // why the last review did not come to its end, or ""
-	Check     *TestRun   // the last run of the project's tests on it, or nil
-	Limit     *UsedUp    // set when it failed because a limit is used up
+	Mode        Permission // the permission mode its engine has, or had last; empty: not known
+	ReviewWhy   string     // why the last review did not come to its end, or ""
+	Check       *TestRun   // the last run of the project's tests on it, or nil
+	Limit       *UsedUp    // set when it failed because a limit is used up
+	AccountGone bool       // the chosen account is no longer available
 
 	accounts []Account // see Work.Accounts
 }

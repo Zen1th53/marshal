@@ -19,11 +19,8 @@ func (w *window) quit() {
 	switch {
 	case w.quitting != nil && w.page == w.quitting:
 		return // it is asked already, and its buttons answer
-	case w.cols < 30 || w.rows < 10: // the question would not fit
-		w.leaving = true
-		return
-	case w.needs.Work.Runs == nil:
-		w.quitWith(0, true)
+	case w.needs.Work.Runs == nil && w.needs.Busy == nil:
+		w.quitWith(0, true, false)
 		return
 	case w.counting:
 		return
@@ -36,18 +33,28 @@ func (w *window) quit() {
 		}
 	}
 	w.later(func() func() {
-		found := make(chan int, 1)
+		type activity struct {
+			workers int
+			busy    bool
+		}
+		found := make(chan activity, 1)
 		go func() {
 			defer w.closeOnPanic()
-			found <- w.runsBeside(here)
+			var a activity
+			if w.needs.Work.Runs != nil {
+				a.workers = w.runsBeside(here)
+			}
+			a.busy = w.needs.Busy != nil && w.needs.Busy()
+			found <- a
 		}()
-		more, known := 0, true
+		var more activity
+		known := true
 		select {
 		case more = <-found:
 		case <-time.After(askWait):
 			known = false
 		}
-		return func() { w.counting = false; w.quitWith(more, known) }
+		return func() { w.counting = false; w.quitWith(more.workers, known, more.busy) }
 	})
 }
 
@@ -78,7 +85,7 @@ func (w *window) runsBeside(here []string) int {
 }
 
 // quitWith leaves, or asks when something is at work.
-func (w *window) quitWith(workers int, known bool) {
+func (w *window) quitWith(workers int, known, busy bool) {
 	replies, waiting := 0, w.queue.Len() // what somebody else keeps is not in it
 	for _, k := range w.jobs {
 		if k.turn != nil {
@@ -93,7 +100,8 @@ func (w *window) quitWith(workers int, known bool) {
 			replies++
 		}
 	}
-	if known && workers+replies+waiting == 0 {
+	running := busy || !known || workers+replies > 0
+	if !running && waiting == 0 {
 		w.leaving = true
 		return
 	}
@@ -102,6 +110,13 @@ func (w *window) quitWith(workers int, known bool) {
 			return nil
 		}
 		return []string{count(n, one, more)}
+	}
+	w.quitWarning = "Quit stops work."
+	if waiting > 0 {
+		w.quitWarning = "Quit loses unsent messages."
+		if running {
+			w.quitWarning = "Quit stops work and loses unsent messages."
+		}
 	}
 	w.quitting = w.openSheet(&sheet{title: "Quit Marshal?", back: w.closePage, rows: func(width int) []row {
 		var rows []row
@@ -113,7 +128,7 @@ func (w *window) quitWith(workers int, known bool) {
 		if !known {
 			rows = append(rows, words("It could not be found out in time whether workers are at work.", screen.Normal, 0, width)...)
 		}
-		if !known || workers+replies > 0 {
+		if running {
 			rows = append(rows, words("Closing Marshal stops the work that is running.", screen.Normal, 0, width)...)
 		}
 		return append(rows, gap(), push("Stay", w.closePage), push("Stop everything and quit", func() { w.leaving = true }))
