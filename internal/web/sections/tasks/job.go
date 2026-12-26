@@ -155,22 +155,27 @@ func (j *job) say(no bool) {
 // unsaid takes that back: the answer did not arrive.
 func (j *job) unsaid() { j.no, j.refused = false, nil }
 
+// after adds what an earlier sign of the same step has told and this one does not.
+func (a Activity) after(s Activity) Activity {
+	if a.Title == "" {
+		a.Title = s.Title
+	}
+	if a.Output == "" {
+		a.Output, a.Cut = s.Output, a.Cut || s.Cut
+	}
+	if a.Took == 0 {
+		a.Took = s.Took
+	}
+	if a.Change == "" {
+		a.Change = s.Change
+	}
+	return a
+}
+
 func (j *job) step(a Activity) {
 	for i, s := range j.steps {
 		if a.ID != "" && s.ID == a.ID || a.ID == "" && s.Title == a.Title && s.State == "started" {
-			if a.Title == "" {
-				a.Title = s.Title
-			}
-			if a.Output == "" {
-				a.Output, a.Cut = s.Output, a.Cut || s.Cut
-			}
-			if a.Took == 0 {
-				a.Took = s.Took
-			}
-			if a.Change == "" {
-				a.Change = s.Change
-			}
-			j.steps[i] = a
+			j.steps[i] = a.after(s)
 			return
 		}
 	}

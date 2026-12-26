@@ -96,7 +96,7 @@ func TestWhatAStepChanged(t *testing.T) {
 	needs.Work = web.WorkNeeds{
 		Build: func(context.Context, web.Task, web.WorkWith) <-chan web.WorkEvent { return events },
 		Steps: func(string) ([]web.WorkEvent, error) {
-			return []web.WorkEvent{step(web.WorkActivity{ID: "1", Title: "Change a.go", State: "done", Change: change}), step(web.WorkActivity{ID: "1", State: "done", Took: time.Second})}, nil
+			return []web.WorkEvent{step(web.WorkActivity{ID: "1", Title: "Change a.go", State: "started", Output: change}), step(web.WorkActivity{ID: "1", State: "done", Change: change}), step(web.WorkActivity{ID: "1", State: "done", Took: time.Second})}, nil
 		},
 	}
 	_, p := openWith(t, needs)
@@ -113,8 +113,9 @@ func TestWhatAStepChanged(t *testing.T) {
 	if kept := strings.Count(long, "+ line\n"); len(long) > 4100 || !strings.HasSuffix(long, fmt.Sprintf("… and %d more lines", 2000-kept)) {
 		t.Errorf("%d lines stay of a long one, and it ends with %q", kept, long[max(0, len(long)-40):])
 	}
-	if got := at(p.json("GET", "/api/places/work?what=steps&run=r1", nil), "steps.0.change"); got != change {
-		t.Errorf("later the step says %v", got)
+	later := p.json("GET", "/api/places/work?what=steps&run=r1", nil)
+	if one := at(later, "steps.0").(map[string]any); one["change"] != change || one["output"] != "" || one["title"] != "Change a.go" || at(later, "steps.1") != nil {
+		t.Errorf("later the steps are %v", at(later, "steps"))
 	}
 	close(events)
 

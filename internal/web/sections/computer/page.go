@@ -32,13 +32,11 @@ type Needs struct {
 
 // Running is a Marshal that runs on this computer.
 type Running struct {
-	Folder     string
-	Name       string // of the folder
-	Started    time.Time
-	Self       bool   // it is this one
-	Same       bool   // it has the same project open
-	Background bool   // it needs no terminal
-	Version    string // may be empty
+	Folder  string
+	Name    string // of the folder
+	Started time.Time
+	Self    bool // it is this one
+	Same    bool // it has the same project open
 }
 
 // The kinds of a Figure.
@@ -258,7 +256,7 @@ func (p *Page) System() any {
 	out["devices"] = devices
 	running := []fields{}
 	for _, m := range p.running {
-		running = append(running, fields{"folder": m.Folder, "name": m.Name, "started": m.Started, "self": m.Self, "same": m.Same, "background": m.Background, "version": m.Version})
+		running = append(running, fields{"folder": m.Folder, "name": m.Name, "started": m.Started, "self": m.Self, "same": m.Same})
 	}
 	figures := []fields{}
 	for _, f := range p.figures {

@@ -116,6 +116,7 @@ func (p *Page) more(what, run string) any {
 // as it ended.
 func told(events []Event) []map[string]any {
 	out, at := []map[string]any{}, map[string]int{}
+	steps := map[string]Activity{}
 	for _, e := range events {
 		switch e.Kind {
 		case TextPiece:
@@ -125,22 +126,14 @@ func told(events []Event) []map[string]any {
 				out = append(out, map[string]any{"text": e.Text})
 			}
 		case ActivityStep:
-			one := e.Activity.draw()
-			if i, there := at[e.Activity.ID]; there && e.Activity.ID != "" {
-				if one["title"] == "" {
-					one["title"] = out[i]["title"]
-				}
-				if one["output"] == "" && out[i]["output"] != "" {
-					one["output"], one["cut"] = out[i]["output"], one["cut"] == true || out[i]["cut"] == true
-				}
-				if one["change"] == "" {
-					one["change"] = out[i]["change"]
-				}
-				out[i] = one
-				continue
+			step := e.Activity
+			i, there := at[step.ID]
+			if !there || step.ID == "" {
+				i, out = len(out), append(out, nil)
+			} else {
+				step = step.after(steps[step.ID])
 			}
-			at[e.Activity.ID] = len(out)
-			out = append(out, one)
+			at[step.ID], steps[step.ID], out[i] = i, step, step.draw()
 		}
 	}
 	return out

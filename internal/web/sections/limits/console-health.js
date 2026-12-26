@@ -504,7 +504,7 @@ function hostPanel(root, act, show) {
     }
     // This one alone is nothing to tell.
     const open = (current.running || []).some(m => !m.self) ? current.running : [];
-    running.draw(open.map(m => [m.name, join(m.self ? "this one" : m.same && "the same project", m.folder, m.background && "in the background", m.version && "version " + m.version, Date.parse(m.started) > 0 && "for " + span((now - Date.parse(m.started)) / 1000))]));
+    running.draw(open.map(m => [m.name, join(m.self ? "this one" : m.same && "the same project", m.folder, Date.parse(m.started) > 0 && "for " + span((now - Date.parse(m.started)) / 1000))]));
     figures.draw((current.figures || []).map(f => [join(figureNames[f.kind], f.about),
       f.count > 1 ? join("usually " + measured(f.kind, f.usual), "at most " + measured(f.kind, f.most), plural(f.count, "time", "times")) : measured(f.kind, f.most) + ", once"]));
     unread.hidden = !current.unread;

@@ -55,7 +55,7 @@ func TestWhatRunsAndWasMeasured(t *testing.T) {
 		Read: func(context.Context) (web.Reading, error) { return web.Reading{Processor: number(10)}, nil },
 		Running: func() ([]web.ComputerRunning, error) {
 			return []web.ComputerRunning{{Name: "shop", Folder: "/work/shop", Self: true, Same: true, Started: time.Now().Add(-time.Hour)},
-				{Name: "films", Folder: "/work/films", Background: true, Version: "1.2", Started: time.Now().Add(-2 * time.Hour)}}, nil
+				{Name: "films", Folder: "/work/films", Started: time.Now().Add(-2 * time.Hour)}}, nil
 		},
 		Figures: func() ([]web.ComputerFigure, error) {
 			return []web.ComputerFigure{{Kind: web.FigureCheck, About: "go test ./...", Count: 12, Usual: int64(2 * time.Minute), Most: int64(5 * time.Minute)},
@@ -69,7 +69,7 @@ func TestWhatRunsAndWasMeasured(t *testing.T) {
 	b.run(`globalThis.slot = document.createElement("div"); globalThis.board = ` + string(said) + `;
 	  globalThis.page = health.renderHealth(slot, {view: "host", now: Date.now(), frame: board});
 	  globalThis.lists = () => [...slot.querySelectorAll(".ch-short")].filter(x => !x.hidden).map(x => x.textContent).join(" | ")`)
-	b.says(`lists()`, "shopthis one · /work/shop · for 1 h", "films/work/films · in the background · version 1.2 · for 2 h",
+	b.says(`lists()`, "shopthis one · /work/shop · for 1 h", "films/work/films · for 2 h",
 		"Check · go test ./...usually 2 min · at most 5 min · 12 times", "Most memory at once · Marshal3.5 GB, once")
 	b.says(`slot.textContent`, "could not all be read")
 	// This one alone is not told, and nothing measured leaves no heading behind.

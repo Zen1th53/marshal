@@ -366,7 +366,7 @@ export function mountConsoleView(slot, board) {
   function afterLimit(run, limit, until, busy) {
     const out = [], go = with_ => b => send(b, "goon", {id: run.id, ...with_});
     if (until && can("goonafter")) out.push({text: "Wait until " + clock(until) + ", then go on", first: true, off: busy, run: b => send(b, "goonafter", {id: run.id})});
-    for (const a of limit.accounts || []) out.push({text: "Go on now with " + engineName(limit.engine) + ", " + a.name.replace(/^~\//, ""), off: busy, run: go({account: a.id})});
+    for (const a of limit.accounts || []) out.push({text: "Go on now with " + engineName(run.engine) + ", " + a.name.replace(/^~\//, ""), off: busy, run: go({account: a.id})});
     const model = limit.model && (engines[limit.engine]?.model?.options || []).find(m => ![m.id, m.name, modelName(m.id)].includes(run.model));
     if (model) out.push({text: "Go on now with " + (model.name || modelName(model.id)), off: busy, run: go({engine: limit.engine, model: model.id, effort: ""})});
     for (const id of Object.keys(engines)) {
