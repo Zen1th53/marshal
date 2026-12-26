@@ -52,9 +52,7 @@ func (w *window) lookAround() {
 		w.askJobs() // one that has just begun is followed at once
 	}
 	w.askResults()
-	if w.last.ID == "" && w.main.conversation == "" && len(w.main.entries) == 0 {
-		w.askLast() // those of an earlier Marshal are read only after the start
-	}
+	w.lookForLast()
 	w.readAgain()
 	if w.crash != nil { // it can be answered in another window
 		w.askCrashed()

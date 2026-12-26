@@ -39,9 +39,6 @@ type Needs struct {
 	// window sent itself the context of Send ends right after it; one that it only
 	// follows has no Stop here without it.
 	StopReply func(ctx context.Context, conversation string) error
-	// ProgressInReply says that the replies carry their own Progress events. What
-	// comes through Head.Progress is then shown only for the list of engines.
-	ProgressInReply bool
 
 	// News tells what goes on in the conversations, whichever window began it:
 	// first one ReplyBegan (or ReplyAsks) for each reply that is coming now, then
@@ -64,14 +61,6 @@ type Needs struct {
 	// PutAway tells that the user has put away the sentence with that ID here, so that the
 	// other windows can take it away too. It may be nil.
 	PutAway func(ctx context.Context, id string)
-	// WorkGoesOn says that replies and workers go on after this window was left. What it
-	// began then ends its contexts with the cause ErrLeft, which must not stop anything, and
-	// Quit has two ways: to close this window only, or to end everything. Without it, all that
-	// the window began stops with it.
-	WorkGoesOn bool
-	// End ends Marshal itself, with all its work, because the user wants it: with WorkGoesOn
-	// it is called when the window has closed. Without it Quit has only the first way.
-	End func()
 
 	// Conversations lists the newest first; find is "" for all of them.
 	Conversations func(ctx context.Context, find string) ([]Conversation, error)
@@ -721,9 +710,11 @@ type Work struct {
 	Accept    func(ctx context.Context, run string) (Delivery, error)
 	Decline   func(ctx context.Context, run string) (Delivery, error)
 	// AcceptPast is Accept for a run with InTheWay: these files of the user are first
-	// committed or, with aside, put aside. said tells the user where they are now, also with
-	// an error; "" when nothing was in the way any more. It may be nil: then there is no button.
-	AcceptPast func(ctx context.Context, run string, aside bool) (d Delivery, said string, err error)
+	// committed or, with aside, put aside. files are those that the user has seen on the page.
+	// When another one is in the way by now, nothing is done, the error says so, and InTheWay
+	// names them all. said tells the user where they are now, also with an error; "" when
+	// nothing was in the way any more. It may be nil: then there is no button.
+	AcceptPast func(ctx context.Context, run string, files []string, aside bool) (d Delivery, said string, err error)
 	StopJob    func(job string)
 	AnswerJob  func(job, question, choice string) error
 
@@ -739,6 +730,11 @@ type Work struct {
 	// GoOnAt is GoOn with the same engine as before, but not before at, which is a few
 	// seconds after the UsedUp.Until of the run.
 	GoOnAt func(ctx context.Context, run string, at time.Time) <-chan Event
+	// Accounts are the other accounts with room of the engine with which a run met its limit.
+	// GoOnWith is GoOn with one of them, by its ID, and with the engine, model, effort and
+	// permission mode of the run. Both or neither.
+	Accounts func(run string) []Account
+	GoOnWith func(ctx context.Context, run, account string) <-chan Event
 	// Mend lets a worker bring together what a merge could not (Run.Conflict).
 	Mend func(ctx context.Context, run string, c Choice) <-chan Event
 	// Tell writes to a worker that is at work. Words that the user gives with a no to one of
@@ -770,6 +766,9 @@ type Work struct {
 	// OwnReviews are the reviews that ReviewChanges has made, also before this start, the
 	// newest first.
 	OwnReviews func() ([]OwnReview, error)
+
+	// Advice is what earlier workers of the project suggest for the next one.
+	Advice func() (Advice, error)
 
 	// Jobs is all that is at work now, also what was ordered in the chat or in another
 	// window. The window follows each one with Watch by its ID, and shows and answers its
@@ -803,6 +802,9 @@ type Work struct {
 	// runs, as finished work.
 	Branches func(ctx context.Context) ([]Branch, error)
 	Bring    func(ctx context.Context, branch string) error
+	// BranchesHeld says in a sentence or two which work Branches leaves out now, and why, such
+	// as that an older Marshal is still open and can go on with it; "" when there is none.
+	BranchesHeld func(ctx context.Context) (string, error)
 	// BranchChanges is what one of the Branches has changed. Without it a branch shows its
 	// changes only when it was taken in.
 	BranchChanges func(ctx context.Context, branch string) (Diff, error)
@@ -897,6 +899,20 @@ type Branch struct {
 type Arrangement struct {
 	Task                 string
 	After, Files, Shares []string
+	// Claimed says that the Marshal in the chat does the task itself. When a worker is
+	// started for it all the same, that one has it.
+	Claimed bool
+}
+
+// Account is an account of an engine. Name is for the user, such as its email.
+type Account struct{ ID, Name string }
+
+// Advice is what earlier workers suggest. It is only told, and chosen with a click.
+type Advice struct {
+	Minutes    int // how long a worker may work; 0 when there is nothing to suggest
+	MinutesWhy string
+	Engine     string // its ID; "" when there is nothing to suggest
+	EngineWhy  string
 }
 
 // Source is a set of changes that can be looked at.
@@ -972,6 +988,8 @@ type Run struct {
 	ReviewWhy string     // why the last review did not come to its end, or ""
 	Check     *TestRun   // the last run of the project's tests on it, or nil
 	Limit     *UsedUp    // set when it failed because a limit is used up
+
+	accounts []Account // see Work.Accounts
 }
 
 // Dropped are lines of the user in one file; none for a file that has no lines to show.
@@ -1001,10 +1019,7 @@ type Review struct {
 type Finding struct{ Place, Wrong, Serious string }
 
 // Diff is what a run changed.
-type Diff struct {
-	Files          []Changed
-	Added, Removed int
-}
+type Diff struct{ Files []Changed }
 
 // Changed is one changed file.
 type Changed struct {

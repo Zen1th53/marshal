@@ -88,6 +88,9 @@ func (w *window) openRun(id string, back func()) {
 			}
 			return nil, err
 		}
+		if r := &all[i]; r.Limit != nil && n.Accounts != nil && n.GoOnWith != nil {
+			r.accounts = n.Accounts(id)
+		}
 		return func() { run, with.from = &all[i], all[i] }, err
 	}
 	list := func() { w.load(p, "", read) }
@@ -230,7 +233,7 @@ func (w *window) openRun(id string, back func()) {
 				past := func(aside bool) func() {
 					said := ""
 					return decide(func(ctx context.Context, id string) (d Delivery, err error) {
-						if d, said, err = n.AcceptPast(ctx, id, aside); err != nil && said != "" {
+						if d, said, err = n.AcceptPast(ctx, id, r.InTheWay, aside); err != nil && said != "" {
 							err = errors.New(said + " " + err.Error()) // where the files are matters more now
 						}
 						return d, err

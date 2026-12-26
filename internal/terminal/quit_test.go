@@ -7,36 +7,28 @@ import (
 	"time"
 )
 
-// Where work goes on without the window, closing it stops nothing: the end of its contexts has
-// ErrLeft as its cause. The other way ends everything and Marshal too.
-func TestTwoWaysToQuit(t *testing.T) {
-	for label, left := range map[string]bool{"[ Close this window, the work goes on ]": true, "[ Stop everything and quit ]": false} {
-		w, needs := joined()
-		ended := make(chan bool, 1)
-		needs.WorkGoesOn, needs.End = true, func() { ended <- true }
-		s := sit(t, needs)
-		s.say(w, "dig")
-		var turn context.Context
-		s.within(func(k *window) bool { turn = k.ctx; return true })
-		s.tap("[ Quit ]")
-		s.sees("1 reply is still coming.")
-		s.show("QUIT")
-		s.tap(label)
-		if !left {
-			<-turn.Done()
-			close(w.stream)
-		}
-		select {
-		case <-s.left:
-		case <-time.After(3 * time.Second):
-			t.Fatal("the window stays")
-		}
-		if errors.Is(context.Cause(turn), ErrLeft) != left || (len(ended) == 0) != left {
-			t.Errorf("%s: the cause is %v, Marshal ended %v", label, context.Cause(turn), len(ended) == 1)
-		}
-		if left {
-			close(w.stream)
-		}
+// Quit says that closing stops the work, and one click does both.
+func TestQuitStopsTheWork(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	s.say(w, "dig")
+	var turn context.Context
+	s.within(func(k *window) bool { turn = k.ctx; return true })
+	s.tap("[ Quit ]")
+	s.sees("1 reply is still coming.")
+	s.sees("Closing Marshal stops the work that is running.")
+	s.show("QUIT")
+	s.tap("[ Stop everything and quit ]")
+	select {
+	case <-turn.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("the work goes on")
+	}
+	close(w.stream)
+	select {
+	case <-s.left:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the window stays")
 	}
 }
 
@@ -94,4 +86,5 @@ func TestQuitAsksForWhatWasNotKept(t *testing.T) {
 	s.sees("Not sent yet")
 	s.tap("[ Quit ]")
 	s.sees("1 message has not been sent yet and would be lost.")
+	s.loses("Closing Marshal stops")
 }

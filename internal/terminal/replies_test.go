@@ -66,7 +66,6 @@ func TestFollowAndPieces(t *testing.T) {
 	_, needs := joined()
 	events, stopped := make(chan Event), make(chan string, 1)
 	followed := make(chan context.Context, 1)
-	needs.ProgressInReply = true
 	needs.StopReply = func(_ context.Context, conversation string) error { stopped <- conversation; return nil }
 	needs.Follow = func(ctx context.Context, _ string) (<-chan Event, bool) { followed <- ctx; return events, true }
 	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {

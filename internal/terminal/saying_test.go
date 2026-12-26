@@ -112,6 +112,45 @@ func TestSaidLeadsToBranch(t *testing.T) {
 	s.sees("Taken in.")
 }
 
+// A branch that an open older Marshal still holds is not said to be gone. The page says why it
+// waits, and looks again with one click.
+func TestBranchIsHeld(t *testing.T) {
+	const why = "Hours wait. The older Marshal still has this folder open."
+	var held kept[string]
+	held.set(why)
+	hours := []Branch{{Name: "old/hours", Title: "Make hours.txt", Ahead: 1}}
+	s, told := says(t, func(n *Needs) {
+		n.Work.Branches = func(context.Context) ([]Branch, error) {
+			if held.get() != "" {
+				return nil, nil
+			}
+			return hours, nil
+		}
+		n.Work.BranchesHeld = func(context.Context) (string, error) { return held.get(), nil }
+	})
+	told <- Said{ID: "waits", Text: "Work waits.", Opens: SaidBranch, Which: "old/hours"}
+	s.tap("[ Look at it ]")
+	s.sees(why)
+	if text := s.glass.text(); strings.Contains(text, "not there any more") {
+		t.Fatal(text)
+	}
+	held.set("")
+	s.tap("[ Look again ]")
+	s.sees("Make hours.txt")
+	s.loses(why)
+
+	held.set(why)
+	s.post((*window).openBranches)
+	s.sees(why)
+	if text := s.glass.text(); strings.Contains(text, "There is no other branch") {
+		t.Fatal(text)
+	}
+	held.set("")
+	s.tap("[ Look again ]")
+	s.sees("old/hours")
+	s.loses(why)
+}
+
 // What is put away here is told, so that it can go in the other windows too.
 func TestPutAwayIsTold(t *testing.T) {
 	away := make(chan string, 2)

@@ -595,9 +595,10 @@ func TestProgressOfTheListEndsWithIt(t *testing.T) {
 	engines, listed := needs.Engines, make(chan struct{})
 	needs.Engines = func(ctx context.Context) ([]Engine, Choice, error) { <-listed; return engines(ctx) }
 	s := sit(t, needs)
-	s.sent(s.say(w, "early"), "", "", "", "")
+	s.sees("Ready")
 	s.head.Progress("Setting up Engine Two…")
 	s.sees("Setting up Engine Two…")
+	s.sent(s.say(w, "early"), "", "", "", "")
 	w.stream <- Event{Kind: Thinking, On: true}
 	s.press("x")
 	s.sees(" x")
@@ -632,7 +633,8 @@ func TestProgressAndButton(t *testing.T) {
 	s.head.Progress("Nobody waits for this")
 
 	s.say(w, "hello")
-	s.head.Progress("Installing what Engine One needs…")
+	s.head.Progress("Nobody waits for this")
+	w.stream <- Event{Kind: Progress, Text: "Installing what Engine One needs…"}
 	s.sees("Getting ready")
 	w.stream <- Event{Kind: Thinking, On: true}
 	s.pass(90 * time.Second)
@@ -643,9 +645,9 @@ func TestProgressAndButton(t *testing.T) {
 	s.show("PROGRESS")
 	w.stream <- Event{Kind: Thinking, On: true, Text: "Hm"}
 	gone("Installing")
-	s.head.Progress("Installing once more")
+	w.stream <- Event{Kind: Progress, Text: "Installing once more"}
 	s.sees("Installing once more")
-	s.head.Progress("")
+	w.stream <- Event{Kind: Progress}
 	gone("Installing")
 	help := Button{"Get Node.js", "page https://example.org"}
 	w.stream <- Event{Kind: Failed, Text: "Engine One needs Node.js.", Button: &help}

@@ -195,11 +195,15 @@ func TestOwnChangesInTheWay(t *testing.T) {
 			run.InTheWay = []string{"beds.txt"}
 			return Delivery{}, errors.New("Nothing was merged.")
 		},
-		AcceptPast: func(_ context.Context, id string, aside bool) (Delivery, string, error) {
+		AcceptPast: func(_ context.Context, id string, files []string, aside bool) (Delivery, string, error) {
 			mu.Lock()
 			defer mu.Unlock()
+			if len(files) == 1 { // another one is in the way since
+				run.InTheWay = []string{"beds.txt", "paths.txt"}
+				return Delivery{}, "", errors.New("Another file is in the way.")
+			}
 			run.State, run.InTheWay = RunAccepted, nil
-			did <- fmt.Sprint(id, " ", aside)
+			did <- fmt.Sprint(id, " ", files, " ", aside)
 			return Delivery{Into: "main"}, "Your changes to beds.txt are put aside.", nil
 		},
 	}
@@ -211,7 +215,10 @@ func TestOwnChangesInTheWay(t *testing.T) {
 	s.sees("[ Commit my changes, then merge ]")
 	s.show("IN THE WAY")
 	s.tap("[ Put my changes aside, then merge ]")
-	s.did(did, "r1 true")
+	s.sees("Another file is in the way.")
+	s.sees("paths.txt")
+	s.tap("[ Put my changes aside, then merge ]")
+	s.did(did, "r1 [beds.txt paths.txt] true")
 	s.sees("Your changes to beds.txt are put aside.")
 	s.loses("then merge ]")
 }

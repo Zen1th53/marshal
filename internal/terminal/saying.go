@@ -124,7 +124,8 @@ func (w *window) openBranch(name string, back func()) {
 	var branch *Branch
 	var diff *Diff
 	var p *page
-	read, open := false, -1
+	read, open, held := false, -1, ""
+	var look func()
 	// taken opens the work that was made of the branch, if there is one.
 	taken := func() func() {
 		if n.Runs == nil {
@@ -164,6 +165,9 @@ func (w *window) openBranch(name string, back func()) {
 			return nil
 		}
 		rows := words(name, screen.Normal, 0, width)
+		if branch == nil && held != "" {
+			return append(rows, heldRows(held, look, width)...)
+		}
 		if branch == nil {
 			return append(rows, words("This branch is not there any more, or you have all of its work.", screen.Quiet, 0, width)...)
 		}
@@ -178,22 +182,32 @@ func (w *window) openBranch(name string, back func()) {
 		}
 		return rows
 	}})
-	w.load(p, "", func() (func(), error) {
-		if show := taken(); show != nil {
-			return show, nil
+	look = func() {
+		if p.waiting {
+			return
 		}
-		all, err := n.Branches(w.ctx)
-		at := slices.IndexFunc(all, func(b Branch) bool { return b.Name == name })
-		if at < 0 {
-			return func() { read = err == nil }, err
-		}
-		var got *Diff
-		if err = nil; n.BranchChanges != nil {
-			var d Diff
-			if d, err = n.BranchChanges(w.ctx, name); err == nil {
-				got = &d
+		w.load(p, "", func() (func(), error) {
+			if show := taken(); show != nil {
+				return show, nil
 			}
-		}
-		return func() { branch, diff, read = &all[at], got, true }, err
-	})
+			all, err := n.Branches(w.ctx)
+			at := slices.IndexFunc(all, func(b Branch) bool { return b.Name == name })
+			if at < 0 {
+				why := ""
+				if err == nil {
+					why, err = w.branchesHeld()
+				}
+				return func() { held, read = why, err == nil }, err
+			}
+			var got *Diff
+			if err = nil; n.BranchChanges != nil {
+				var d Diff
+				if d, err = n.BranchChanges(w.ctx, name); err == nil {
+					got = &d
+				}
+			}
+			return func() { branch, diff, read = &all[at], got, true }, err
+		})
+	}
+	look()
 }
