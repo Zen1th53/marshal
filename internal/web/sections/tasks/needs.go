@@ -137,7 +137,8 @@ type Needs struct {
 }
 
 // InTheWay is the error of an Accept that would write over files of the user that are in
-// no commit. Text is the whole sentence.
+// no commit. Text is the whole sentence. It is told until Run.InTheWay names other files, or
+// none.
 type InTheWay struct {
 	Files []string
 	Text  string
@@ -233,7 +234,10 @@ type Branch struct {
 // mode that the work has to run in, whatever the open conversation has. When it is empty,
 // work that goes on with the same engine keeps the mode it had, and any other begins in
 // the mode of Settings for its engine.
-type With struct{ Engine, Model, Effort, Mode string }
+//
+// Account is the ID of one of Run.Accounts, when the user chose it for work that goes on;
+// the engine is then empty and stays that of the run. Otherwise it is empty.
+type With struct{ Engine, Model, Effort, Mode, Account string }
 
 // Modes are the permission modes of one engine.
 type Modes struct {
@@ -358,6 +362,9 @@ type Activity struct {
 	Output string
 	Cut    bool
 	Took   time.Duration // how long an ended one ran; 0 is not known
+	// Change is what an ended one changed in files, or empty: lines that begin with "- ",
+	// "+ " or two spaces, with the path of the file over each change.
+	Change string
 }
 
 // Question is answered with one press.
@@ -431,6 +438,9 @@ type Run struct {
 	Waits     string   `json:"waits"`     // why it has not started yet, or empty
 	Talk      bool     `json:"talk"`      // it waits for the user's words after each answer
 	Limit     *Limit   `json:"limit"`     // it failed because a limit was used up; or nil
+	// Accounts are the other accounts of the same engine that can go on with it now: they are
+	// signed in and have something left. Only a run with a Limit needs them.
+	Accounts []Account `json:"accounts"`
 	// AtLimit says that it met a limit and waits for the user to say how it goes on. It
 	// can stay unset: then the page works it out from the runs.
 	AtLimit bool `json:"-"`
@@ -463,6 +473,12 @@ type Limit struct {
 	Engine  string    `json:"engine"` // whose limit it is; empty is the engine of the run
 	Account string    `json:"account"`
 	Model   bool      `json:"model"` // another model of the same engine can go on
+}
+
+// Account is one account of an engine.
+type Account struct {
+	ID   string `json:"id"`   // for With; never empty, also not for the usual one
+	Name string `json:"name"` // for a button
 }
 
 // Review is what a reviewer found. No findings: nothing is wrong.

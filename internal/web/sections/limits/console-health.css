@@ -63,6 +63,11 @@
 .ch-gauge[data-state="low"] .ch-meter i { background:var(--warn); }
 #console-shell .cv .ch-devices { margin-top:16px; }
 #console-shell .cv .ch-devices[hidden] { display:none; }
+#console-shell .cv .ch-short { margin-top:26px; }
+#console-shell .cv .ch-short[hidden] { display:none; }
+#console-shell .cv .ch-short h2 { font:500 15px/1.5 var(--sans); letter-spacing:0; text-transform:none; color:var(--text); }
+#console-shell .cv .ch-short .ch-devices { margin-top:4px; }
+.ch-short span { min-width:0; overflow-wrap:anywhere; }
 .ch-devices li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 24px; padding:4px 0; }
 .ch-devices b { font:500 14px/1.6 var(--sans); overflow-wrap:anywhere; }
 .ch-devices span { font:12px/1.8 var(--mono); color:var(--muted); font-variant-numeric:tabular-nums; }

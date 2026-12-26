@@ -39,6 +39,7 @@ type (
 	WorkStep          = sections.WorkStep
 	WorkMode          = sections.WorkMode
 	WorkLimit         = sections.WorkLimit
+	WorkAccount       = sections.WorkAccount
 	WorkAdvice        = sections.WorkAdvice
 	WorkJob           = sections.WorkJob
 	WorkCheck         = sections.WorkCheck
@@ -107,6 +108,8 @@ type (
 	ComputerNeeds     = sections.ComputerNeeds
 	Reading           = sections.Reading
 	ComputerWarning   = sections.ComputerWarning
+	ComputerRunning   = sections.ComputerRunning
+	ComputerFigure    = sections.ComputerFigure
 	ComputerDevice    = sections.ComputerDevice
 	Space             = sections.Space
 	CopiesNeeds       = sections.CopiesNeeds
@@ -132,6 +135,10 @@ const (
 	CheckPassed      = sections.CheckPassed
 	CheckFailed      = sections.CheckFailed
 	CheckNotRun      = sections.CheckNotRun
+	FigureCheck      = sections.FigureCheck
+	FigureSilence    = sections.FigureSilence
+	FigureLimit      = sections.FigureLimit
+	FigureMemory     = sections.FigureMemory
 	StepFolder       = sections.StepFolder
 	StepIdentity     = sections.StepIdentity
 	RunRunning       = sections.RunRunning

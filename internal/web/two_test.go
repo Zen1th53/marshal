@@ -150,7 +150,7 @@ func TestTwoModels(t *testing.T) {
 		t.Errorf("no buttons under the second: %v", at(f, "thread.turns.0.second"))
 	}
 	q := p.until("the question", func(f frame) bool { return f.Decision != nil })
-	if _, done := p.act(q, "choice:card.choose/ask:0", map[string]any{"action": "decide", "choice": "card.choose", "value": "ask:0", "cardRevision": q.Decision.Revision}); done.Status != "done" || !slices.Equal(o.answers, []string{"q y"}) {
+	if _, done := p.act(q, "choice:card.choose/ask:0", map[string]any{"action": "decide", "choice": "card.choose", "value": "ask:0"}); done.Status != "done" || !slices.Equal(o.answers, []string{"q y"}) {
 		t.Errorf("not answered: %+v %v", done, o.answers)
 	}
 	o.say(finished(false))

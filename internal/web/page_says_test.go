@@ -65,8 +65,7 @@ func TestFollowsTheOtherWindow(t *testing.T) {
 	running <- web.Event{Kind: web.Answered, Question: web.Question{ID: "q"}}
 	f = p.until("the question again", func(f frame) bool { return f.Decision != nil })
 	yes := f.Decision.Choices[0]
-	if code, out := p.act(f, "choice:"+yes.ID+"/"+yes.Value, map[string]any{"action": "decide", "choice": yes.ID, "value": yes.Value,
-		"cardRevision": f.Decision.Revision, "planDigest": ""}); code != 200 || <-answered != "y" {
+	if code, out := p.act(f, "choice:"+yes.ID+"/"+yes.Value, map[string]any{"action": "decide", "choice": yes.ID, "value": yes.Value}); code != 200 || <-answered != "y" {
 		t.Fatalf("not answered from here: %d %+v", code, out)
 	}
 	mu.Lock()

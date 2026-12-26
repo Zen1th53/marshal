@@ -47,7 +47,7 @@ func wants(id, text string) web.Event {
 
 func (p *page) choose(f frame, value string) {
 	p.t.Helper()
-	if code, r := p.act(f, "choice:card.choose/"+value, map[string]any{"action": "decide", "choice": "card.choose", "value": value, "cardRevision": f.Decision.Revision}); code != 200 || r.Status != "done" {
+	if code, r := p.act(f, "choice:card.choose/"+value, map[string]any{"action": "decide", "choice": "card.choose", "value": value}); code != 200 || r.Status != "done" {
 		p.t.Fatalf("not answered: %d %+v", code, r)
 	}
 }

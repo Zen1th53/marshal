@@ -66,7 +66,6 @@ type Chat struct {
 	did      []*did
 	asks     []*asking
 	commands map[string][]Command // by engine, as they were told during a reply
-	asked    map[string]bool      // the talks that TakeUp may be asked for
 	advising map[string]Advising  // by engine, as Two.Advising told it last
 	choosing chan struct{}        // something changed that may be a choice
 	readied  choice               // what GetReady was told last, or a message went out with

@@ -2,7 +2,7 @@
 // an engine up. One press opens the place, and the question is answered there. A
 // memory and the question of a worker are answered right here.
 import "./console-ask.js";
-import {make, press, rows, plural} from "./console-places.js";
+import {make, press, rows, plural, ago} from "./console-places.js";
 
 const buttons = {chat: "Open the conversation", tasks: "Open in Tasks", architecture: "Open Architecture", memory: "Open Memory"};
 const few = 3;
@@ -17,7 +17,7 @@ export function mountWaits(slot, open, choose) {
   // it is opened; on a phone too, unless something in it holds a worker up.
   const fold = press("", () => { shown = !shown; paint(); }, "cv-act quiet cw-fold"), phone = matchMedia("(max-width:719px)");
   box.append(title, fold, list, more);
-  let waits = [], all = false, shown = false, lead = "", talking = false, card = false, folded = false;
+  let waits = [], all = false, shown = false, lead = "", talking = false, card = false, folded = false, now = 0;
   phone.addEventListener?.("change", paint);
   function paint() {
     if (!waits.length) return box.remove();
@@ -37,14 +37,15 @@ export function mountWaits(slot, open, choose) {
     rows(list, all || talking ? waits : waits.slice(0, Math.max(few, asks)), w => JSON.stringify([w.place, w.id, w.name, w.text, w.body, w.seen, w.choices, w.job, w.question]), w => {
       const li = make("li"), words = make("div"), name = make("b", "", w.name || "Without a title");
       words.append(name, make("span", "", consoleAsk.brief(w.text)));
+      const asked = words.lastChild;
       const called = ": " + (w.name || "Without a title"), here = choose && w.choices?.length;
       if (here) {
-        if (w.replaces) words.lastChild.textContent += " It takes the place of “" + w.replaces + "”.";
+        if (w.replaces) asked.textContent += " It takes the place of “" + w.replaces + "”.";
         if (w.body && w.body !== w.name) words.append(make("p", "cw-body", w.body));
         // Whoever says Yes here has to see what it is said to.
-        const asked = w.question ? consoleAsk.show(consoleAsk.read(w.text, w.plan)) : [];
-        if (asked.length) words.append(make("div", "cw-asked"));
-        words.lastChild.append(...asked);
+        const shown = w.question ? consoleAsk.show(consoleAsk.read(w.text, w.plan)) : [];
+        if (shown.length) words.append(make("div", "cw-asked"));
+        words.lastChild.append(...shown);
         if (w.reason) words.append(make("span", "", "The engine says: " + w.reason));
       }
       // After an answer the next one moves up under the pointer: the second click of a
@@ -64,17 +65,21 @@ export function mountWaits(slot, open, choose) {
         li.append(words, answers);
       } else li.append(words, ...acts);
       li.dataset.blocks = String(!!w.blocks);
+      if (w.since) words.append(make("small", "cw-since"));
       return li;
-    }, () => {});
+    }, (li, w) => {
+      const since = li.querySelector(".cw-since"), when = since && ago(w.since, now);
+      if (since && since.textContent !== when) since.textContent = when && "Asked " + when;
+    });
     more.hidden = list.hidden || talking || waits.length <= Math.max(few, asks);
     more.textContent = all ? "Show fewer" : "Show all " + waits.length;
   }
-  // page tells what its heading says, whether a conversation stands over the box, and
-  // whether the card of a question does.
+  // page tells what its heading says, whether a conversation stands over the box,
+  // whether the card of a question does, and what time it is.
   return {update(next, page) {
     waits = next || [];
     lead = page?.lead || "";
-    [talking, card] = [!!page?.talking, !!page?.card];
+    [talking, card, now] = [!!page?.talking, !!page?.card, page?.now || Date.now()];
     paint();
   }};
 }

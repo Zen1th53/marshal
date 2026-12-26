@@ -499,7 +499,7 @@ function createConsoleThread() {
       find = mountThreadFind({element, viewport, node, label, turn: turnsUI, jump(delta) {
         viewport.scrollTop += delta;
         following = atEnd() && viewport.scrollHeight > viewport.clientHeight && delta > 0;
-        lastTop = viewport.scrollTop;
+        stand();
         syncJump();
       }});
       if (pendingFind) find.update(pendingFind.snapshot, pendingFind.next);
@@ -511,7 +511,11 @@ function createConsoleThread() {
   }
 
   let following = true;
-  let lastTop = 0;
+  let lastTop = 0, long = 0, high = 0; // where the view stood last, and the sizes then
+
+  function stand() {
+    [lastTop, long, high] = [viewport.scrollTop, viewport.scrollHeight, viewport.clientHeight];
+  }
 
   function atEnd() {
     return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1;
@@ -526,21 +530,24 @@ function createConsoleThread() {
 
   function pin() {
     viewport.scrollTop = viewport.scrollHeight;
-    lastTop = viewport.scrollTop;
+    stand();
     syncJump();
   }
 
   // A manual scroll can move the viewport before its scroll event is
   // delivered. Reconcile intent from the position itself, so an update in
-  // between never pins the view back to the end.
+  // between never pins the view back to the end. The browser moves the view up too, when
+  // more room or fewer words leave less to scroll, and what comes next can take that room
+  // again: the page does so when it leaves its beginning. So a view that moved while the
+  // sizes changed is not one that the reader moved.
   function track() {
     const top = viewport.scrollTop;
     if (atEnd()) {
       if (top > lastTop) following = true;
-    } else if (top < lastTop) {
+    } else if (top < lastTop && viewport.scrollHeight === long && viewport.clientHeight === high) {
       following = false;
     }
-    lastTop = top;
+    stand();
   }
 
   // Runs draw and keeps what the reader sees in its place: the end, or the first row of
@@ -567,7 +574,7 @@ function createConsoleThread() {
     if (anchor) {
       viewport.scrollTop += anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - top;
     }
-    lastTop = viewport.scrollTop;
+    stand();
     syncJump();
   }
 
@@ -591,7 +598,7 @@ function createConsoleThread() {
       pin();
       if (room && list.offsetHeight >= Math.max(room, viewport.clientHeight)) slide(room - viewport.clientHeight);
     } else {
-      lastTop = viewport.scrollTop;
+      stand();
       syncJump();
     }
     room = viewport.clientHeight;

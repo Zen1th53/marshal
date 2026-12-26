@@ -162,8 +162,6 @@ func (c *Chat) carryOut(ctx context.Context, part string, q request) reply {
 		return failure(c.needs.Pin(c.keptID(q.Target), q.Value == "on"))
 	case "conversation elsewhere":
 		return c.elsewhere()
-	case "conversation take-up":
-		return c.takeUp(q.Target)
 	case "conversation copy":
 		return c.copy(q.Target, q.Turn)
 	case "conversation delete":
@@ -272,11 +270,7 @@ func (c *Chat) list(ctx context.Context, find string) reply {
 		ctx, stop := context.WithCancel(ctx)
 		defer stop()
 		defer context.AfterFunc(c.ctx, stop)()
-		search := c.needs.Search
-		if search == nil {
-			search = func(_ context.Context, text string) ([]Found, error) { return c.needs.Find(text) }
-		}
-		found, err := search(ctx, find)
+		found, err := c.needs.Search(ctx, find)
 		if err != nil {
 			return refused(err.Error())
 		}

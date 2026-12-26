@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,8 +41,7 @@ type Page struct {
 	version        int  // grows with every reading
 	looking        bool // whether own is being read by itself
 	busy           map[string]bool
-	refused        map[string]string   // by run, why its work could not be taken in
-	inWay          map[string][]string // by run, the files of the user that stood in the way then
+	refused        map[string]*refusal // by run, why its work could not be taken in
 	own            []OwnChanges
 	reviews        []OwnReview
 	usual          map[string]With // by kind, what works when nothing was chosen, as it was read last
@@ -56,7 +56,7 @@ type Page struct {
 
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
-	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]string{}, inWay: map[string][]string{},
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]*refusal{},
 		talk: func() string { return "" }, modes: func() map[string]Modes { return nil }, moved: func() bool { return false }, following: map[string]bool{}}
 }
 
@@ -123,6 +123,9 @@ func (p *Page) Again() {
 }
 
 func (p *Page) read() {
+	p.mu.Lock()
+	refused := maps.Clone(p.refused) // what is refused from now on is newer than this reading
+	p.mu.Unlock()
 	var functions []Function
 	var tasks []Task
 	var runs []Run
@@ -189,6 +192,11 @@ func (p *Page) read() {
 		known := slices.ContainsFunc(p.runs, func(k Run) bool { return k.ID == r.ID && k.State == r.State })
 		if p.loaded && !known && r.State == RunFailed && r.Limit != nil {
 			met = append(met, r)
+		}
+	}
+	for _, r := range runs {
+		if why := refused[r.ID]; why != nil && why == p.refused[r.ID] && why.settled(r) {
+			delete(p.refused, r.ID)
 		}
 	}
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
@@ -364,7 +372,7 @@ func (p *Page) Frame() any {
 		row := map[string]any{"id": r.ID, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
-			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID], "inWay": len(p.stands(r)) > 0, "myFiles": append([]string{}, p.stands(r)...),
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID].words(), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
 		if l := r.Limit; l != nil {
@@ -375,6 +383,7 @@ func (p *Page) Frame() any {
 			if !l.Until.IsZero() {
 				limit["until"] = l.Until
 			}
+			limit["accounts"] = append([]Account{}, r.Accounts...)
 			row["limit"] = limit
 		}
 		if r.Check != nil {
@@ -496,6 +505,7 @@ type request struct {
 	Model    string `json:"model"`
 	Effort   string `json:"effort"`
 	Mode     string `json:"mode"`
+	Account  string `json:"account"`  // one of Run.Accounts
 	Findings bool   `json:"findings"` // what the reviewer found goes with the words
 	Repair   bool   `json:"repair"`   // why the work could not be merged goes with them
 
@@ -512,7 +522,7 @@ type request struct {
 	Lose         bool     `json:"lose"`
 }
 
-func (q request) with() With { return With{q.Engine, q.Model, q.Effort, q.Mode} }
+func (q request) with() With { return With{q.Engine, q.Model, q.Effort, q.Mode, q.Account} }
 
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {
@@ -761,13 +771,13 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 	p.mu.Lock()
 	delete(p.busy, run)
 	delete(p.refused, run)
-	delete(p.inWay, run)
 	if err != nil {
-		p.refused[run] = strings.ReplaceAll(err.Error(), "\n", " ")
+		why := &refusal{text: strings.ReplaceAll(err.Error(), "\n", " ")}
 		var stands *InTheWay
 		if errors.As(err, &stands) {
-			p.inWay[run] = stands.Files
+			why.files = stands.Files
 		}
+		p.refused[run] = why
 	}
 	p.mu.Unlock()
 	p.Again()
@@ -778,20 +788,37 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 	return map[string]any{"status": "done", "delivery": delivery}
 }
 
-// stands are the files of the user that are in the way of a run. It needs mu.
-func (p *Page) stands(r Run) []string {
-	if len(r.InTheWay) > 0 {
-		return r.InTheWay
+// refusal is why the work of a run could not be taken in. It is told until that is settled,
+// or until the next press.
+type refusal struct {
+	text            string
+	files, conflict []string // what stood in the way then: files of the user, and places with other changes
+	read            bool     // the run has been read since
+}
+
+func (w *refusal) words() string {
+	if w == nil {
+		return ""
 	}
-	return p.inWay[r.ID]
+	return w.text
+}
+
+// settled reports whether what stood in the way is no longer there as it was. r was read
+// after the refusal. A refusal for another reason stays: nobody tells when that is over.
+func (w *refusal) settled(r Run) bool {
+	if !w.read {
+		w.read, w.conflict = true, r.Conflict
+		if len(w.files) == 0 {
+			w.files = r.InTheWay
+		}
+	}
+	return !slices.Equal(w.files, r.InTheWay) || !slices.Equal(w.conflict, r.Conflict)
 }
 
 // settle takes what the user has in no commit out of the way of a run, then accepts it.
 func (p *Page) settle(run string, aside bool) any {
 	kept, _ := p.run(run)
-	p.mu.Lock()
-	files := slices.Clone(p.stands(kept))
-	p.mu.Unlock()
+	files := slices.Clone(kept.InTheWay)
 	if len(files) == 0 {
 		return refused(errors.New("Nothing of yours is in the way any more. Accept the work again."))
 	}
