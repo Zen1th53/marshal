@@ -10,7 +10,7 @@ const kinds = {
   work: {name: "Work", of: ["build"]}, review: {name: "Reviews", of: ["review"]},
   merge: {name: "Finished", of: ["merge", "decline"]}, plan: {name: "Plan and architecture", of: ["plan", "map"]}, memory: {name: "Memory", of: ["memory"]}, marshal: {name: "The Marshal's steps", of: []}, request: {name: "Its questions", of: []}
 };
-const answers = {allow: "You allowed it", decline: "It was refused", expired: "It expired before it was answered", pending: "Waits for an answer"};
+const answers = {decline: "It was refused", expired: "It expired before it was answered", pending: "Waits for an answer"};
 
 // Work that really went into the project. The other lines of this kind tell that a merge
 // began or failed, or that a result was declined. A title is the user's own text, so the
@@ -33,7 +33,7 @@ export function stream(frame) {
   for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text + (s.second ? " second" : ""), at: Date.parse(s.at), group: "marshal", tone: s.state === "failed" ? "warn" : "",
     text: plain(consoleAsk.title(s.text)), said: s.state === "declined" ? "It was refused" : s.state === "failed" ? "It failed" : "", who: {marshal: true, name: "Marshal", model: s.model || ""}});
   for (const r of frame.requests || []) out.push({key: "r" + r.sent + r.what, at: Date.parse(r.sent), group: "request",
-    tone: r.answer === "allow" ? "ok" : r.answer === "decline" || r.answer === "expired" || r.answer === "pending" ? "warn" : "",
+    tone: r.answer === "decline" || r.answer === "expired" || r.answer === "pending" ? "warn" : "",
     text: "Asked: " + plain(consoleAsk.brief(r.what)), said: (answers[r.answer] || capital(r.answer)) + (r.latencySec ? " after " + span(r.latencySec) : ""), who: {marshal: true, name: "Marshal"}});
   return out.filter(e => e.at > 0).sort((a, b) => b.at - a.at);
 }

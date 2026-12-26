@@ -445,3 +445,17 @@ func TestAccountGetsItsName(t *testing.T) {
 		t.Errorf("the accounts are %v", all)
 	}
 }
+
+func TestActivityKeepsTheChosenAnswer(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	events := told(&needs)
+	_, p := openWith(t, needs)
+	p.tell(fields{"action": "send", "text": "Begin"})
+	q := wants("q", "Greet by name?")
+	q.Question.Choices[1].No = false
+	q.Question.Choices = append(q.Question.Choices, web.Choice{ID: "skip", Label: "Skip this question", No: true})
+	events <- q
+	p.choose(p.until("the question", func(f frame) bool { return f.Decision != nil }), "ask:1")
+	p.shows("requests.0.answer", "You answered “No”")
+}

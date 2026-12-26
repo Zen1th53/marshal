@@ -318,10 +318,22 @@ export function mountConsoleView(slot, board) {
     return box;
   }
 
+  // Git settings can change outside Marshal while this page is open.
+  function refresh() {
+    if (!offline && state?.checked && !state.checking) act(null, "check");
+  }
+  window.addEventListener("focus", refresh);
   return {
-    update(frame, view) { state = frame.places?.install; project = frame.folder || ""; offline = !!view.offline; paintTop(); },
+    update(frame, view) {
+      const opening = !state || offline;
+      state = frame.places?.install;
+      project = frame.folder || "";
+      offline = !!view.offline;
+      if (opening) refresh();
+      paintTop();
+    },
     // Another part of the page tells what went wrong. What is written stays.
     open(text) { if (text && !words.value.trim()) { words.value = text; words.oninput(); } words.focus(); },
-    dispose() { root.remove(); }
+    dispose() { window.removeEventListener("focus", refresh); root.remove(); }
   };
 }

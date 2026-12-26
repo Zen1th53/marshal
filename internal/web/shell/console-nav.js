@@ -76,9 +76,9 @@ export function marks(frame) {
   const waits = f.waits || [], here = f.console?.attention ? 1 : 0, talks = here + waits.filter(w => w.place === "chat").length;
   if (talks) out.chat = {needs: true, text: talks > 1 ? String(talks) : "", words: talks > 1 ? talks + " questions wait for you" : here ? "waits for you" : "a question waits in another conversation"};
   const places = f.places || {}, work = places.work || {}, jobs = (work.jobs || []).filter(j => j.state === "running");
-  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length, held = (work.runs || []).filter(r => r.held).length, cut = (work.runs || []).filter(r => r.cut).length;
+  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length, held = (work.runs || []).filter(r => r.held && !r.accountGone).length, missing = (work.runs || []).filter(r => r.held && r.accountGone).length, cut = (work.runs || []).filter(r => r.cut).length;
   if (asks) out.tasks = {needs: true, words: asks + (asks === 1 ? " question waits for you" : " questions wait for you")};
-  else if (ready + held + cut) out.tasks = {needs: true, text: String(ready + held + cut), words: [ready && ready + (ready === 1 ? " result waits" : " results wait") + " for your word", held && held + (held === 1 ? " worker" : " workers") + " met a limit", cut && cut + (cut === 1 ? " worker was" : " workers were") + " cut off"].filter(Boolean).join(", ")};
+  else if (ready + held + missing + cut) out.tasks = {needs: true, text: String(ready + held + missing + cut), words: [missing && missing + (missing === 1 ? " worker needs" : " workers need") + " another account", ready && ready + (ready === 1 ? " result waits" : " results wait") + " for your word", held && held + (held === 1 ? " worker" : " workers") + " met a limit", cut && cut + (cut === 1 ? " worker was" : " workers were") + " cut off"].filter(Boolean).join(", ")};
   else if (jobs.some(j => !j.waits)) {
     const run = jobs.filter(j => !j.waits).length; // what has not begun does not run
     out.tasks = {text: String(run), words: run + (run === 1 ? " job runs" : " jobs run")};
@@ -304,7 +304,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
       place(false);
     }
     offer();
-    const say = marks(frame), key = JSON.stringify([say, offline, current]);
+    const say = offline ? {} : marks(frame), key = JSON.stringify([say, offline, current]);
     if (key === shown) return;
     shown = key;
     for (const [id, {item, note, section}] of items) {

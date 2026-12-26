@@ -45,7 +45,11 @@ func (p *Pages) waits(frame, console fields) {
 		add("tasks", r.Run, r.Title, "It is built and waits for your word.", false)
 	}
 	for _, r := range p.work.Held() {
-		add("tasks", r.Run, r.Title, "Its worker met a limit. Choose how this work goes on.", false)
+		why := "Its worker met a limit."
+		if r.AccountGone {
+			why = "The chosen account is no longer available."
+		}
+		add("tasks", r.Run, r.Title, why+" Choose how this work goes on.", false)
 	}
 	frame["waits"] = out
 	if attention, _ := console["attention"].(fields); attention != nil {

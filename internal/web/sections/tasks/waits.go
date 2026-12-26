@@ -20,6 +20,8 @@ type Item struct {
 	Choices []Choice
 	State   string    // "done" or "failed", when it has ended
 	At      time.Time // when it asked, or when it ended
+
+	AccountGone bool // the chosen account is no longer available
 }
 
 // Questions are the jobs that wait for an answer.
@@ -146,7 +148,7 @@ func (p *Page) items(holds func(Run) bool) []Item {
 	var out []Item
 	for _, r := range p.runs {
 		if holds(r) {
-			out = append(out, Item{ID: r.ID, Run: r.ID, Kind: "build", Title: name(r.Task)})
+			out = append(out, Item{AccountGone: r.AccountGone, ID: r.ID, Run: r.ID, Kind: "build", Title: name(r.Task)})
 		}
 	}
 	return out
@@ -157,20 +159,20 @@ func (p *Page) goesOn(r Run) bool {
 	return slices.ContainsFunc(p.jobs, func(j *job) bool { return j.from == r.ID && j.state == "running" })
 }
 
-// held is the one rule for the work that a used-up limit stopped: the user has to say
+// held is the one rule for work stopped by a limit or a missing account: the user has to say
 // how it goes on, until somebody works on it again. It needs mu.
 func (p *Page) held(r Run) bool {
 	if r.AtLimit {
 		return !p.goesOn(r)
 	}
-	if r.State != RunFailed || r.Limit == nil || r.Next != "" || p.needs.GoOn == nil && p.needs.GoOnAfter == nil || p.goesOn(r) {
+	if r.State != RunFailed || (r.Limit == nil && !r.AccountGone) || r.Next != "" || p.needs.GoOn == nil && p.needs.GoOnAfter == nil || p.goesOn(r) {
 		return false
 	}
 	_, again := p.lastTry(r)
 	return !again
 }
 
-// Held are the runs that a limit stopped and that wait for the user's choice.
+// Held are the runs stopped by a limit or a missing account and that wait for the user's choice.
 func (p *Page) Held() []Item { return p.items(p.held) }
 
 // Ends are the runs and the other jobs that have come to an end by themselves.

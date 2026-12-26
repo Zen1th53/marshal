@@ -808,6 +808,27 @@
     });
   }
 
+  // Ask at the time of the press, even if the last frame showed no work.
+  var closeButton = $("console-close");
+  closeButton.onclick = function () {
+    if (downAt) return;
+    pressPlace(closeButton, "window", "close").then(function (reply) {
+      if (!reply?.confirm || downAt) return;
+      var dialog = el("dialog", "console-theme");
+      dialog.setAttribute("aria-label", "Close Marshal");
+      var stay = el("button", "", "Stay"), stop = el("button", "", "Stop the work and close");
+      dialog.append(el("h2", "", "Closing Marshal stops the work that is running."), stay, stop);
+      stay.onclick = function () { dialog.close(); };
+      stop.onclick = function () {
+        dialog.close();
+        if (!downAt) pressPlace(closeButton, "window", "stopAndClose");
+      };
+      dialog.onclose = function () { dialog.remove(); };
+      $("console-shell").appendChild(dialog);
+      dialog.showModal();
+    });
+  };
+
   // The button beside the status line opens what the workers do.
   function updateRunsButton(f) {
     var button = $("console-open-runs"), work = f?.places?.work;
@@ -1431,7 +1452,8 @@
     document.title = consoleTitle(f);
     var project = f && f.top.project;
     updateConsoleStatus(f);
-    updateRunsButton(f);
+    closeButton.hidden = !f?.canClose || !offline.hidden;
+    updateRunsButton(offline.hidden ? f : null);
     updateFirst(f);
     updateAbout(f);
     updateNews(f);

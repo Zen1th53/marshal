@@ -212,10 +212,11 @@
 /* A short conversation leaves room below it. The card stands on the message box
    there too, so that its answers keep their place when it grows. */
 #console-shell .console-scroll:has(#console-attention .ca-card) #console-attention { margin-top: auto; }
-/* A phone gives the card its room from the conversation, so that the heading
-   stays whole. */
+/* Leave room for the last message above a wrapped status and the other
+   questions. The change scrolls inside the card until Show all is pressed. */
 @media (max-width: 640px) {
-  #console-shell:not([data-start]) .console-scroll:has(#console-attention .ca-card, #console-waits .cw-here) { --ca-read: min(5.5rem, 24dvh); }
+  #console-shell:not([data-start]) .console-scroll:has(#console-attention .ca-card, #console-waits .cw-here) { --ca-read: min(11rem, 34dvh); }
+  .console-column:has(.ct-list > li) .ca-facts:has(.ck-change,.ck-plan) { max-height: clamp(100px, 100cqh - 520px, 22dvh); }
 }
 
 /* A new card rises into place. A gone one is a picture over the slot, so the

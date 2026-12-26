@@ -225,6 +225,15 @@ func TestOwnFilesInTheWay(t *testing.T) {
 		t.Error("it says that an Accept was refused, and nobody pressed it")
 	}
 	p.says(p.do("work", "settle", fields{"id": "r"}), "refused", "b.md is open")
+	needs.Work.Settle = func(context.Context, string, []string, bool) (string, error) { return "", nil }
+	needs.Work.Accept = func(context.Context, string) (web.Delivery, error) {
+		return web.Delivery{}, errors.New("Nothing was merged.")
+	}
+	_, p = openWith(t, needs)
+	p.shows("places.work.loaded", true)
+	if got := p.do("work", "settle", fields{"id": "r"})["text"]; got != "Nothing was merged." {
+		t.Errorf("Accept says %q", got)
+	}
 
 	b := newBrowser(t)
 	b.section("tasks", "console-tasks.js")

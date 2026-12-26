@@ -53,11 +53,22 @@ func TestWorkAfterALimit(t *testing.T) {
 // this work is taken, and the engine and its model stay.
 func TestAnotherAccountGoesOn(t *testing.T) {
 	t.Parallel()
+	t.Run("limit", func(t *testing.T) { anotherAccount(t, false) })
+	t.Run("missing account", func(t *testing.T) { anotherAccount(t, true) })
+}
+
+func anotherAccount(t *testing.T, missing bool) {
 	needs := newOutside().needs()
+	var limit *web.WorkLimit
+	path := "places.work.runs.0.accounts.0.name"
+	if !missing {
+		limit = &web.WorkLimit{Until: time.Now().Add(time.Hour)}
+		path = "places.work.runs.0.limit.accounts.0.name"
+	}
 	went, events := make(chan web.WorkWith, 1), make(chan web.WorkEvent)
 	needs.Work = web.WorkNeeds{
 		Runs: func() ([]web.Run, error) {
-			return []web.Run{{ID: "r1", Task: web.Task{Title: "Page"}, Engine: "codex", Model: "gpt", State: "failed", Limit: &web.WorkLimit{Until: time.Now().Add(time.Hour)},
+			return []web.Run{{ID: "r1", Task: web.Task{Title: "Page"}, Engine: "codex", Model: "gpt", State: "failed", Limit: limit, AccountGone: missing,
 				Accounts: []web.WorkAccount{{ID: "second", Name: "~/.codex-2"}}}}, nil
 		},
 		GoOn: func(_ context.Context, _, _ string, with web.WorkWith) <-chan web.WorkEvent {
@@ -67,7 +78,10 @@ func TestAnotherAccountGoesOn(t *testing.T) {
 	}
 	_, p := openWith(t, needs)
 	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
-	board := p.shows("places.work.runs.0.limit.accounts.0.name", "~/.codex-2")
+	board := p.shows(path, "~/.codex-2")
+	if missing {
+		p.shows("waits.0.text", "The chosen account is no longer available. Choose how this work goes on.")
+	}
 	p.says(p.do("work", "goon", fields{"id": "r1", "account": "third"}), "refused", "Choose another one")
 	p.says(p.do("work", "goon", fields{"id": "r1", "account": "second"}), "done")
 	if with := <-went; with != (web.WorkWith{Account: "second"}) {

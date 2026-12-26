@@ -375,7 +375,10 @@ func (p *Page) Frame() any {
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID].words(), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
-		if l := r.Limit; l != nil {
+		if r.AccountGone {
+			row["accountGone"] = true
+			row["accounts"] = append([]Account{}, r.Accounts...)
+		} else if l := r.Limit; l != nil {
 			limit := map[string]any{"engine": l.Engine, "model": l.Model}
 			if limit["engine"] == "" {
 				limit["engine"] = r.Engine
@@ -829,7 +832,7 @@ func (p *Page) settle(run string, aside bool) any {
 			return Delivery{}, err // the run says what is in the way now
 		}
 		delivery, err := p.needs.Accept(ctx, run)
-		if err != nil {
+		if err != nil && said != "" {
 			err = fmt.Errorf("%s %w", said, err)
 		}
 		return delivery, err

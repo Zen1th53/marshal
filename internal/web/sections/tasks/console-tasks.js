@@ -190,12 +190,12 @@ export function mountConsoleView(slot, board) {
     const rest = runs.filter(r => !seen.has(r.id) && !r.later);
     if (reviews) {
       const mine = j => j.kind === "review" || j.kind === "check";
-      return [lane("now", "Now", live.filter(mine).map(job)), lane("ended", "Ended early", ended.filter(j => mine(j) && j.state !== "done").slice(0, 3).map(job)),
+      return [lane("now", offline ? "Before disconnection" : "Now", live.filter(mine).map(job)), lane("ended", "Ended early", ended.filter(j => mine(j) && j.state !== "done").slice(0, 3).map(job)),
         lane("read", "Reviewed", [...ended.filter(j => mine(j) && j.state === "done").map(job), ...(state.ownReviews || []).map(r => ({kind: "kept", id: "kept:" + r.id + "/" + r.review.at, kept: r})), ...rest.filter(r => r.reviewed && !older(r)).map(run)]),
         lane("unread", "Not reviewed", rest.filter(r => !r.reviewed && ready(r)).map(run)),
         lane("runs", "Earlier versions", rest.filter(r => r.reviewed && older(r)).map(run))].filter(l => l.items.length);
     }
-    return [lane("now", "Now", live.map(job)), lane("ended", "Ended last", ended.slice(0, 3).map(job)),
+    return [lane("now", offline ? "Before disconnection" : "Now", live.map(job)), lane("ended", "Ended last", ended.slice(0, 3).map(job)),
       lane("you", "Waits for you", rest.filter(waitsFor).map(run)),
       lane("goal", "What it is for", [state.goal && {kind: "goal", id: "goal", goal: state.goal, tasks: (state.tasks || []).length}]),
       lane("plan", "Plan", [...(state.tasks || []).map(t => ({kind: "task", id: "task:" + t.id, task: t})), can("text") && {kind: "text", id: "+text"}]),
@@ -290,6 +290,7 @@ export function mountConsoleView(slot, board) {
     },
     job({job}) {
       const running = job.state === "running", q = job.question, acts = [];
+      if (offline && running) return {mark: "none", name: job.title || kinds[job.kind], result: "Status unknown"};
       for (const c of q?.choices || []) acts.push({text: c.label, run: b => send(b, "answer", {id: job.id, question: q.id, choice: c.id})});
       if (running && job.tell && can("tell")) acts.push({text: "Tell it something", quiet: true, run: () => write({id: job.id, action: "tell", hint: "The worker reads it while it works", go: "Send"})});
       const run = (state.runs || []).find(r => r.id === job.run);
@@ -310,9 +311,9 @@ export function mountConsoleView(slot, board) {
         more: [job.order && job.order !== job.title && part("What was asked", make("p", "", job.order)), todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + consoleAsk.title(s.title)))), steps.length && part("Steps", stepList(steps, sign)), job.design && part("The design", reading(job.design)), job.run && triesOf(job.run), ...wrote(job)].filter(Boolean)};
     },
     run({run}) {
-      const reviewing = run.reviewing || (state.jobs || []).some(j => j.kind === "review" && j.run === run.id && j.state === "running");
+      const reviewing = !offline && (run.reviewing || (state.jobs || []).some(j => j.kind === "review" && j.run === run.id && j.state === "running"));
       const past = older(run), mixed = run.state === "finished" && (state.runs || []).find(r => r.next === run.id && r.conflict?.length);
-      const [result, mark] = past ? ["An earlier version", "none"] : run.held ? ["Met a limit", "you"] : run.cut ? ["Cut off", "you"] : ends[run.state] || [run.state, "none"], acts = [], busy = run.busy;
+      const [result, mark] = past ? ["An earlier version", "none"] : run.held ? [run.accountGone ? "Account unavailable" : "Met a limit", "you"] : run.cut ? ["Cut off", "you"] : ends[run.state] || [run.state, "none"], acts = [], busy = run.busy;
       // The model that worked on it goes on, unless another one is chosen above. Work
       // that is built anew begins with the one that builds usually. The button says who.
       const by = w => " with " + words(engineName(w.engine), modelName(w.model)).replace(" · ", ", ");
@@ -325,8 +326,8 @@ export function mountConsoleView(slot, board) {
       const repairs = clash || /conflict marks/.test(run.refused || "");
       if (repairs && goes) acts.push({text: "Let a worker repair it" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, repair: true, ...chosen()})});
       const limit = run.state === "failed" && goes && run.limit, until = Date.parse(limit?.until), holds = limit && !(until <= at);
-      if (holds && !past) acts.push(...afterLimit(run, limit, until, busy));
-      if (["stopped", "failed"].includes(run.state) && goes && !(run.cut && !run.branch) && !(holds && until)) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
+      if (holds || (run.accountGone && goes)) acts.push(...alternatives(run, limit || {engine: run.engine, accounts: run.accounts}, until, busy));
+      if (["stopped", "failed"].includes(run.state) && goes && !(run.cut && !run.branch) && !(holds && until) && !run.accountGone) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
       // The user's own files are in the way: either press settles that and accepts.
       const settles = () => { if (run.inWay && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, run: b => deliver(b, "settle", run, {on: aside})}); };
       if (run.state === "finished" && !past) {
@@ -361,9 +362,8 @@ export function mountConsoleView(slot, board) {
 
   const clock = until => new Date(until).toLocaleString([], {...(new Date(until).toDateString() === new Date(at).toDateString() ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 
-  // A limit stopped the run: it goes on when the limit is over, or at once with
-  // somebody else.
-  function afterLimit(run, limit, until, busy) {
+  // Choose another account or engine, or wait for a known reset.
+  function alternatives(run, limit, until, busy) {
     const out = [], go = with_ => b => send(b, "goon", {id: run.id, ...with_});
     if (until && can("goonafter")) out.push({text: "Wait until " + clock(until) + ", then go on", first: true, off: busy, run: b => send(b, "goonafter", {id: run.id})});
     for (const a of limit.accounts || []) out.push({text: "Go on now with " + engineName(run.engine) + ", " + a.name.replace(/^~\//, ""), off: busy, run: go({account: a.id})});
@@ -741,11 +741,11 @@ export function mountConsoleView(slot, board) {
       if (x.button) node.lastChild.disabled = !can("prepare");
     });
     const all = lanes(), count = id => all.find(l => l.id === id)?.items.length || 0;
-    const wait = (s.runs || []).filter(ready).length, held = (s.runs || []).filter(r => r.held).length, cut = (s.runs || []).filter(r => r.cut).length, asks = (s.jobs || []).filter(j => j.question).length;
+    const wait = (s.runs || []).filter(ready).length, held = (s.runs || []).filter(r => r.held && !r.accountGone).length, missing = (s.runs || []).filter(r => r.held && r.accountGone).length, cut = (s.runs || []).filter(r => r.cut).length, asks = (s.jobs || []).filter(j => j.question).length;
     // What has not begun does not run.
     const still = reviews ? 0 : (s.jobs || []).filter(j => j.state === "running" && j.waits && !j.question && !pausedJob(j)).length, rests = reviews ? 0 : (s.jobs || []).filter(pausedJob).length, runs = count("now") - (reviews ? 0 : (s.jobs || []).filter(j => j.state === "running" && j.waits).length);
     paintSide(all);
-    head.say(!s.loaded ? "" : [runs && plural(runs, reviews ? "review runs" : "job runs", reviews ? "reviews run" : "jobs run"), still && plural(still, "job has", "jobs have") + " not begun", rests && plural(rests, "worker is", "workers are") + " paused", asks && plural(asks, "question waits", "questions wait") + " for you", !reviews && wait && plural(wait, "result waits", "results wait") + " for your word", !reviews && held && plural(held, "worker") + " met a limit", !reviews && cut && plural(cut, "worker was", "workers were") + " cut off"].filter(Boolean).join(" · ") ||
+    head.say(offline ? "Showing the last known state." : !s.loaded ? "" : [runs && plural(runs, reviews ? "review runs" : "job runs", reviews ? "reviews run" : "jobs run"), still && plural(still, "job has", "jobs have") + " not begun", rests && plural(rests, "worker is", "workers are") + " paused", asks && plural(asks, "question waits", "questions wait") + " for you", !reviews && wait && plural(wait, "result waits", "results wait") + " for your word", !reviews && missing && plural(missing, "worker needs", "workers need") + " another account", !reviews && held && plural(held, "worker") + " met a limit", !reviews && cut && plural(cut, "worker was", "workers were") + " cut off"].filter(Boolean).join(" · ") ||
       (reviews ? "Another engine reads what a worker built." : "Say what should be done. You see every change before it is taken in."));
     if (!s.loaded || !all.length) {
       const key = s.loaded ? "empty" : "wait";
@@ -757,7 +757,7 @@ export function mountConsoleView(slot, board) {
       return;
     }
     if (body.dataset.state !== "list") { body.dataset.state = "list"; body.replaceChildren(); }
-    rows(body, only ? all.filter(l => l.id === only) : all, l => l.id, l => {
+    rows(body, only ? all.filter(l => l.id === only) : all, l => l.id + l.title, l => {
       const section = make("section", "ct-lane", null, {"aria-label": l.title});
       section.append(make("h2", "", l.title), make("ul"));
       return section;
