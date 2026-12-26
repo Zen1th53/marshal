@@ -75,7 +75,8 @@ func (r *root) hear(e conversation.News) {
 	}
 	ours := n.waited[e.Turn]
 	if e.Kind == conversation.NewsEnded {
-		r.talks.lookAgain() // what the engine changed just at the end
+		r.talks.lookAgain()                       // what the engine changed just at the end
+		r.beside.Go(func() { r.lookAtTree(nil) }) // it can have written the first files
 	}
 	switch e.Kind {
 	case conversation.NewsAsked, conversation.NewsAnswered, conversation.NewsEnded:
@@ -190,11 +191,15 @@ func (r *root) sendAgain(id, turn string) error {
 // workNow tells the engine of a conversation how the work is, and nothing while there
 // is none.
 func (r *root) workNow() string {
+	tree := r.leadsTree()
 	tasks, err := r.work.Tasks()
 	runs, bad := r.work.SavedRuns()
 	if err != nil || bad != nil || len(tasks) == 0 && len(runs) == 0 {
-		return ""
+		return tree
 	}
 	text, _ := r.work.Digest()
-	return text
+	if tree != "" && text != "" {
+		tree += "\n\n"
+	}
+	return tree + text
 }

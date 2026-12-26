@@ -24,7 +24,7 @@ func (r *root) uploads() (folder string, named []string, err error) {
 		return folder, nil, nil
 	}
 	found := map[string]bool{}
-	for _, kind := range []string{"conversation", "turn", "waiting"} {
+	for _, kind := range []string{"conversation", "turn", "waiting", treeKind} {
 		all, bad := r.opened.List(kind)
 		if bad != nil {
 			return folder, nil, nil

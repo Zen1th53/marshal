@@ -603,6 +603,9 @@ func leftInAuto(t *testing.T) (folder string) {
 	if err := os.Mkdir(old, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(old, "marshal-chat-tail.json"),
 		[]byte(`{"messages":[{"role":"owner","text":"One more thing"},{"role":"marshal","text":"Yes?"}]}`), 0o600); err != nil {
 		t.Fatal(err)

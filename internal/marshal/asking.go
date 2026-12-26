@@ -1,0 +1,297 @@
+package marshal
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/architecture"
+	"github.com/Zen1th53/marshal/internal/conversation"
+	"github.com/Zen1th53/marshal/internal/work"
+)
+
+// Where a piece of work belongs in the tree. When no branch fits, or the one that was named
+// is not there yet, the user is asked where the work was ordered: in the reply of the
+// conversation, or in the plan or the worker's own stream. Both windows show such a question
+// like one of an engine.
+
+// asker puts a question and waits for the click. The answer is false when nobody will click
+// any more.
+type asker func(ctx context.Context, text, why string, choices []work.Choice) (choice string, ok bool)
+
+type askerKey struct{}
+
+// treeAsks begins the name of each question that is put here.
+const treeAsks = "tree-"
+
+// put opens a question. Its name goes with it to the window.
+func (b *branches) put() (id string, answer chan string) {
+	id, answer = treeAsks+rand.Text(), make(chan string, 1)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.asks[id] = answer
+	return id, answer
+}
+
+func (b *branches) away(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if to, open := b.asks[id]; open {
+		delete(b.asks, id)
+		close(to)
+	}
+}
+
+// answered takes a click on one of these questions; is is false when it is another one.
+func (b *branches) answered(id, choice string) (is bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	to, is := b.asks[id]
+	if is {
+		delete(b.asks, id)
+		to <- choice
+	}
+	return is
+}
+
+// asking gives the work that start begins a way to ask in its own stream. In a project that
+// is not kept as a tree nothing is asked, and nothing comes between.
+func (r *root) asking(ctx context.Context, start func(ctx context.Context) <-chan work.Event) <-chan work.Event {
+	if held, _, _ := r.treeOfWork(); !held {
+		return start(ctx)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	asks, over, begun := make(chan work.Event), make(chan struct{}), make(chan (<-chan work.Event), 1)
+	own := treeAsks + rand.Text() // the name of the job until the work branch has one
+	r.branches.provisional(own, cancel)
+	var ask asker = func(ctx context.Context, text, why string, choices []work.Choice) (string, bool) {
+		id, answer := r.branches.put()
+		defer r.branches.away(id)
+		select {
+		case asks <- work.Event{Kind: work.Asked, Question: work.Question{ID: id, Text: text, Reason: why, Choices: choices, At: time.Now()}}:
+		case <-over:
+			return "", false
+		case <-ctx.Done():
+			return "", false
+		}
+		select {
+		case choice := <-answer:
+			return choice, true
+		case <-over:
+		case <-ctx.Done():
+		}
+		return "", false
+	}
+	go func() { begun <- start(context.WithValue(ctx, askerKey{}, ask)) }()
+	out := make(chan work.Event)
+	go func() {
+		defer close(out)
+		defer cancel()
+		defer r.branches.away(own)
+		defer close(over)
+		var in <-chan work.Event
+		job := own
+		for {
+			select {
+			case in = <-begun:
+				begun = nil
+			case e := <-asks:
+				e.Job = job
+				out <- e
+			case e, more := <-in:
+				if !more {
+					return
+				}
+				job = cmp.Or(e.Job, job)
+				out <- e
+			}
+		}
+	}()
+	return out
+}
+
+// provisional lets the job be stopped by its name before the work branch knows it.
+func (b *branches) provisional(id string, stop context.CancelFunc) {
+	answer := make(chan string, 1)
+	b.mu.Lock()
+	b.asks[id] = answer
+	b.mu.Unlock()
+	go func() {
+		if _, stopped := <-answer; stopped {
+			stop()
+		}
+	}()
+}
+
+func (r *root) answerJob(job, question, choice string) error {
+	if r.branches.answered(question, choice) {
+		return nil
+	}
+	return r.work.Answer(job, question, choice)
+}
+
+func (r *root) stopJob(job string) {
+	if !r.branches.answered(job, "stop") {
+		r.work.Stop(job)
+	}
+}
+
+// askInChat is the asker of the conversation whose engine orders the work, or nil when it is
+// not known which one that is.
+func (r *root) askInChat() asker {
+	r.heard.mu.Lock()
+	var running []string
+	for id := range r.heard.running {
+		running = append(running, id)
+	}
+	r.heard.mu.Unlock()
+	r.branches.mu.Lock()
+	orderer := r.branches.orderer
+	r.branches.mu.Unlock()
+	if len(running) == 1 {
+		orderer = running[0]
+	} else if !slices.Contains(running, orderer) {
+		return nil
+	}
+	t := r.talks.all()[orderer]
+	if t == nil {
+		return nil
+	}
+	return func(ctx context.Context, text, why string, choices []work.Choice) (string, bool) {
+		t.mu.Lock()
+		over := t.over
+		t.mu.Unlock()
+		if over == nil {
+			return "", false
+		}
+		id, answer := r.branches.put()
+		defer r.branches.away(id)
+		select {
+		case t.asks <- conversation.Event{Kind: conversation.Asked, Question: conversation.Question{ID: id, Text: text, Reason: why,
+			Choices: convert(choices, func(c work.Choice) conversation.Choice {
+				return conversation.Choice{ID: c.ID, Label: c.Label, No: c.No}
+			})}}:
+		case <-over:
+			return "", false
+		}
+		select {
+		case choice := <-answer:
+			return choice, true
+		case <-over:
+			return "", false
+		}
+	}
+}
+
+// asksNobody is for the calls under which nothing may wait for a click.
+func asksNobody(ctx context.Context) context.Context {
+	var nobody asker = func(context.Context, string, string, []work.Choice) (string, bool) { return "", false }
+	return context.WithValue(ctx, askerKey{}, nobody)
+}
+
+// Without a click there is nowhere to begin.
+var errNoPlace = errors.New("This work has no branch in the project's tree yet, so it was not started. Open Architecture and press Grow a branch.")
+
+const notNow = "The branch was not grown, so nothing was started."
+
+// resolve finds the one head for a task, and asks when there is none. The work branch keeps
+// the project locked while it merges, so for a run that is there already nobody is asked.
+func (r *root) resolve(ctx context.Context, t work.Task) (work.TreeHead, error) {
+	address, reference := t.Head, t.Reference
+	if address == "" && reference == "" {
+		if r.unplaced(t) {
+			address = "." // it was begun before the project was kept as a tree
+		} else {
+			reference = r.placeIn(t.Title + "\n" + t.Do)
+		}
+	}
+	if address != "" || reference != "" {
+		head, err := r.treeHead(ctx, address, reference)
+		if !errors.Is(err, architecture.ErrNoBranch) || address == "" {
+			return toWorkHead(head), plainly(err)
+		}
+	}
+	ask, _ := ctx.Value(askerKey{}).(asker)
+	if ask == nil {
+		ask = r.askInChat()
+	}
+	words := cmp.Or(t.Title, work.TitleOf(t))
+	if address == "" {
+		s, found, err := r.placeFor(ctx, words, t.Do, ask)
+		if err != nil {
+			return work.TreeHead{}, err
+		}
+		if found != "" {
+			head, err := r.treeHead(ctx, found, "")
+			return toWorkHead(head), plainly(err)
+		}
+		address = s.Address
+	}
+	if ask == nil {
+		return work.TreeHead{}, errNoPlace
+	}
+	yes, ok := ask(ctx, "Grow the branch "+address+" for “"+words+"”?", "", []work.Choice{{ID: "grow", Label: "Grow this branch"}, {ID: "no", Label: "Not now", No: true}})
+	if !ok || yes != "grow" {
+		return work.TreeHead{}, errors.New(notNow)
+	}
+	head, err := delivers(r, func() (architecture.TreeHead, error) {
+		return r.grow(context.WithoutCancel(ctx), address, words)
+	})
+	return toWorkHead(head), err
+}
+
+// placeFor looks where work belongs that names no branch: the one that fits, or where a new
+// one would grow.
+func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s architecture.TreeSuggestion, address string, err error) {
+	if _, err = r.mapped.Map(); errors.Is(err, architecture.ErrNoMap) {
+		_, err = r.mapped.FollowTree(ctx)
+	}
+	if err != nil {
+		return s, "", plainly(err)
+	}
+	found, err := r.mapped.FindPlace(ctx, title)
+	if err == nil && len(found.Matches) == 0 && do != "" && do != title {
+		found, err = r.mapped.FindPlace(ctx, do)
+	}
+	if err != nil {
+		return s, "", plainly(err)
+	}
+	at := func(id string) string {
+		for _, m := range found.Matches {
+			if m.ID == id {
+				return cmp.Or(m.Address, ".")
+			}
+		}
+		return ""
+	}
+	switch {
+	case len(found.Choices) > 0:
+		if ask == nil {
+			return s, "", errNoPlace
+		}
+		choice, ok := ask(ctx, "Where does “"+title+"” belong?", "", convert(found.Choices, func(c architecture.Choice) work.Choice { return work.Choice{ID: c.ID, Label: c.Label} }))
+		if !ok || at(choice) == "" {
+			return s, "", errors.New(notNow)
+		}
+		return s, at(choice), nil
+	case len(found.Matches) > 0:
+		return s, at(found.Matches[0].ID), nil
+	}
+	s, err = r.mapped.SuggestBranch(ctx, title, "")
+	return s, "", plainly(err)
+}
+
+// unplaced says whether a run of this task was begun before the project was kept as a tree.
+func (r *root) unplaced(t work.Task) bool {
+	all, _ := r.work.SavedRuns()
+	return slices.ContainsFunc(all, func(k work.Run) bool {
+		return k.Task.Head == "" && k.State != work.Running && k.Task.ID == t.ID && k.Task.Title == t.Title && k.Task.Do == t.Do
+	})
+}
+
+func toWorkHead(h architecture.TreeHead) work.TreeHead {
+	return work.TreeHead{Head: h.Address, Folder: h.Folder, Revision: h.Revision, Digest: h.Digest, Reference: h.Reference}
+}

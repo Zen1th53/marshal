@@ -99,7 +99,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 				return nil, toFailure(failure)
 			}
 			t.session, t.engine, t.account, t.resumed = s, c.Engine, account, order.Resume != ""
-			t.conversation, t.introduced = c.Conversation, t.resumed && !order.Copy
+			t.conversation, t.introduced, t.advises = c.Conversation, t.resumed && !order.Copy, c.Advises
 			modes := r.engines.Modes(s)
 			t.knows(cmp.Or(c.PermissionMode, modes.Now))
 			model, effort := r.engines.Chosen(s) // a message that names just these goes on in this session
@@ -163,8 +163,14 @@ func (r *root) engineOfConversation() conversation.Engine {
 		Alive: func(s conversation.Session) bool { return r.engines.Alive(s.(*talk).session) },
 		Send: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) <-chan conversation.Event {
 			t := s.(*talk)
-			m.Text = r.withMemory(t, m.Text)
-			return r.withModes(t, r.engines.Send(ctx, t.session, toEngineMessage(m)))
+			ordinary := func() <-chan conversation.Event {
+				m.Text = r.withPlace(r.withMemory(t, m.Text))
+				return r.withModes(t, r.engines.Send(ctx, t.session, toEngineMessage(m)))
+			}
+			if r.plansTree(t) {
+				return r.planFirst(ctx, t, ordinary)
+			}
+			return ordinary()
 		},
 		Add: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) error {
 			failure := r.engines.Add(ctx, s.(*talk).session, toEngineMessage(m))
@@ -176,9 +182,17 @@ func (r *root) engineOfConversation() conversation.Engine {
 		Key:     func(s conversation.Session) string { return r.engines.EngineID(s.(*talk).session) },
 		Resumed: func(s conversation.Session) bool { return s.(*talk).resumed },
 		Answer: func(s conversation.Session, question, choice string) error {
-			return r.answer(s.(*talk).session, question, choice)
+			t := s.(*talk)
+			if r.branches.answered(question, choice) {
+				return nil
+			}
+			if asked, err := r.answerPlan(t, question, choice); asked {
+				return err
+			}
+			return r.answer(t.session, question, choice)
 		},
 		Cancel: func(s conversation.Session) error {
+			s.(*talk).stopPlan()
 			r.engines.Cancel(s.(*talk).session)
 			return nil
 		},

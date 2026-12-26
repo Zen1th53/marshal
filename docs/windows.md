@@ -53,11 +53,11 @@ When you start `marshal` in a terminal, the terminal window opens immediately. I
 - **Top bar:** click **Actions** to open the full menu, or **Quit** to close Marshal. Whenever something waits out of sight (a question in another conversation, a worker asking for permission, or a finished result), a highlighted button appears beside **Actions** to jump straight to it.
 - **Actions menu:** opens **New conversation**, **Conversations**, **Go back to an earlier message**, **Model and effort**, **Permissions**, **Find in this conversation**, **Functions** (Plan, Build, Review, Deliver, tests, branches, leftovers), **Memory**, **Engines and limits**, **Activity**, **Settings**, **Another project**, **Help and updates**, **Open in browser**, and **Quit** (plus the locked **Auto** and **Security** entries). If you type a word while the menu is open, the list gets shorter; you still choose by a click.
 - **Buttons under a reply:** click **Copy**, **Details**, **New conversation**, **Conversations**, or **Model and effort** directly without opening **Actions**.
-- **Bottom bar:** shows the project folder name, active engine, model, effort, permission mode, status, context/limit info, and **Open in browser**. You can pick its items and their order under **Settings → Status line**.
+- **Bottom bar:** shows the project folder, the engine with its model and effort, the permission mode, how full the context is, the status, and **Open in browser**. Under **Settings → Status line** you add others, such as what is left of the limits, and change the order. The Web window has no such bar; there this setting is marked **Terminal only**.
 
 ## What is only in one window
 
-Almost everything works in both windows. The main difference is **Architecture**, the map of the project: it is in the Web window only.
+Almost everything works in both windows. The main difference is **Architecture**, the drawn map of the project: it is in the Web window only. The cards of a project that is [built as a tree](tree.md) are in both windows; the terminal shows a choice made on the page after its next start.
 
 Some things have another name in the terminal. To look at your own changes and have them reviewed, use **Changed outside a task** on the **Tasks** page of the Web window, or **Actions → Functions → What has changed** in the terminal.
 

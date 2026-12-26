@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -59,11 +60,12 @@ func endOfWork(e work.Event) string {
 }
 
 func (r *root) plan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
-	return noted(r, "plan", "Plan", "Plan", r.work.Plan(ctx, o), endOfWork)
+	o.Reference = cmp.Or(o.Reference, r.placeIn(o.Text))
+	return noted(r, "plan", "Plan", "Plan", r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Plan(ctx, o) }), endOfWork)
 }
 
 func (r *root) build(ctx context.Context, o work.BuildOrder) <-chan work.Event {
-	return noted(r, "build", "Build", "Build"+named(work.TitleOf(o.Task)), r.work.Build(ctx, o), endOfWork)
+	return noted(r, "build", "Build", "Build"+named(work.TitleOf(o.Task)), r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Build(ctx, o) }), endOfWork)
 }
 
 func (r *root) review(ctx context.Context, o work.ReviewOrder) <-chan work.Event {
@@ -72,7 +74,7 @@ func (r *root) review(ctx context.Context, o work.ReviewOrder) <-chan work.Event
 
 // rework lets a worker go on from what a run has.
 func (r *root) rework(ctx context.Context, o work.ReworkOrder) <-chan work.Event {
-	return noted(r, "build", "Build", "Build"+named(r.titleOf(o.Run)), r.work.Rework(ctx, o), endOfWork)
+	return noted(r, "build", "Build", "Build"+named(r.titleOf(o.Run)), r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Rework(ctx, o) }), endOfWork)
 }
 
 // reopen goes on in the own session of an ended worker, which then waits for the user's
@@ -82,7 +84,7 @@ func (r *root) reopen(ctx context.Context, run, words string) <-chan work.Event 
 }
 
 func (r *root) replan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
-	return noted(r, "plan", "Plan", "Plan", r.work.Replan(ctx, o), endOfWork)
+	return noted(r, "plan", "Plan", "Plan", r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Replan(ctx, o) }), endOfWork)
 }
 
 func (r *root) design(ctx context.Context, o work.PlanOrder) <-chan work.Event {
@@ -187,7 +189,7 @@ func delivers[A any](r *root, do func() (A, error)) (out A, err error) {
 
 func (r *root) accept(ctx context.Context, run string) (work.Delivery, error) {
 	return delivers(r, func() (work.Delivery, error) {
-		d, err := r.work.Accept(ctx, run)
+		d, err := r.work.Accept(ofRun(ctx, run), run)
 		r.noteMerge(run, d, err)
 		return d, err
 	})
@@ -230,7 +232,7 @@ func (r *root) pastOwn(ctx context.Context, run string, files []string, aside bo
 	if aside {
 		own = work.OwnAside
 	}
-	d, said, err := r.work.AcceptPast(ctx, run, own, files)
+	d, said, err := r.work.AcceptPast(ofRun(ctx, run), run, own, files)
 	if said != "" {
 		r.noteOwn(said)
 	}

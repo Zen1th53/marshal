@@ -209,7 +209,24 @@ func settingsOfGit(t *testing.T, more string) {
 	}
 }
 
+// open is a first start.
+func open(h *heads, folder, state string, port int) (*root, error) {
+	return openAfter(h, folder, state, port, "")
+}
+
+// beginWith opens a project that has code already: the first message in an empty folder is
+// planned as a tree, see first_tree_test.go.
 func beginWith(t *testing.T, engine engineBranch, folder, state string) *root {
+	t.Helper()
+	if all, err := os.ReadDir(folder); err == nil && len(all) == 0 {
+		if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return beginEmpty(t, engine, folder, state)
+}
+
+func beginEmpty(t *testing.T, engine engineBranch, folder, state string) *root {
 	t.Helper()
 	h := newHeads()
 	h.engines = engine

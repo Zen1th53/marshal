@@ -1,0 +1,98 @@
+# The engine of the tests about projects that are built as a tree. Each reply is the least
+# that Marshal can go on with. The format is described in engines/played/script.
+
+speed: 1ms
+model: large | Played Large | Plays every part
+mode: worker | Work alone | Asks nothing inside the project folder | asks nothing
+mode: look | Read only | Only reads and advises | only reads
+
+message from: The user's message:
+paragraph from: The task:
+
+when it begins: This message is from Marshal, not typed by the user.
+  say: Good.
+
+when it begins: Plan the first folders of a new software project as a tree
+  wait: 300ms
+  say
+    | {"name":"Shop","does":"Runs the shop.","language":"go","branches":[
+    | {"name":"accounts","does":"Keeps the customers.","imports":[]},
+    | {"name":"orders","does":"Takes orders.","imports":[]}]}
+
+when it begins: Divide this software project into the parts
+  wait: 1500ms
+  say
+    | {"title":"Shop","parts":[
+    | {"id":"start","name":"Start","does":"Starts the shop.","files":["main.js"]},
+    | {"id":"screens","name":"Screens","does":"Shows the shop.","files":["screens/"]},
+    | {"id":"lists","name":"Lists","does":"Keeps the goods.","files":["lists/"]}],
+    | "lines":[{"from":"start","to":"screens","label":"opens the shop"}]}
+
+when it begins: You plan work.
+  say
+    | Task: Pay by card
+    | Head: payments
+    | Do: Take the money of an order.
+    | Done: An order can be paid.
+
+# What the user says to the engine of the conversation.
+
+when: start
+  call: marshal-work work_build
+    head: accounts
+    order: Keep customers by their name
+  say: A worker keeps the customers now.
+
+when: refund
+  call: marshal-work work_build
+    head: refunds
+    order: Give refunds
+  say: {result}
+
+when: chosen
+  say: I look there.
+
+# What a worker is told to do.
+
+when: customers
+  edit: src/accounts/customers.go
+    | package accounts
+    |
+    | // Customers are the names of all who bought something.
+    | var Customers []string
+  say: The customers are kept.
+
+when: basket
+  edit: basket/index.js
+    | import '../lists/goods.js'
+    | export const basket = []
+  say: The basket is there.
+
+when: refunds
+  edit: refunds/index.js
+    | export const refunds = []
+  say: Refunds are there.
+
+when: greeting
+  edit: screens/greeting.js
+    | export const greeting = 'Welcome'
+  say: The greeting is there.
+
+when: puzzle
+  edit: screens/puzzle.js
+    | export const load = name => import(name)
+  say: Whatever it is called, it is loaded.
+
+when: slow
+  wait: 3s
+  edit: screens/slow.js
+    | export const slow = true
+  say: It took its time.
+
+when: second
+  edit: screens/second.js
+    | export const second = true
+  say: The second one is there.
+
+otherwise
+  say: Hello to you too.

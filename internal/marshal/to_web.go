@@ -22,6 +22,7 @@ func (r *root) needsOfWeb() web.Needs {
 		Settings:        r.settingsOfWeb(),
 		Work:            r.workOfWeb(),
 		Map:             r.mapOfWeb(),
+		Tree:            r.treeOfWeb(),
 		Memory:          r.memoryOfWeb(),
 		Copies:          r.copiesOfWeb(),
 		Install:         r.installOfWeb(),

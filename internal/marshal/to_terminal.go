@@ -26,7 +26,10 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 	needs := terminal.Needs{
 		Send: func(ctx context.Context, m terminal.Message) <-chan terminal.Event {
 			said := fromTerminalMessage(m)
-			return telling(&r.moved, relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), toTerminalEvent))
+			if m.ChangePlan {
+				r.expectChange()
+			}
+			return telling(&r.moved, relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), r.withPlan(toTerminalEvent)))
 		},
 		GetReady: func(_ context.Context, n terminal.Next) {
 			r.getReady(fromTerminalMessage(terminal.Message{Conversation: n.Conversation, Second: n.Second,
@@ -37,7 +40,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			if !runs {
 				return nil, false
 			}
-			return relayUntil(ctx, r.eachEnd(ctx, events, false), toTerminalEvent), true
+			return relayUntil(ctx, r.eachEnd(ctx, events, false), r.withPlan(toTerminalEvent)), true
 		},
 		StopReply: func(_ context.Context, id string) error {
 			r.conversation.Stop(id)
@@ -50,7 +53,12 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			return r.conversation.AnswerWith(conversation, question, choice, words)
 		},
 		Queue: terminal.Queue{
-			Add: func(_ context.Context, m terminal.Message) error { return r.queue(fromTerminalMessage(m)) },
+			Add: func(_ context.Context, m terminal.Message) error {
+				if m.ChangePlan {
+					r.expectChange()
+				}
+				return r.queue(fromTerminalMessage(m))
+			},
 			List: func(_ context.Context, id string) ([]terminal.Queued, error) {
 				all, err := r.waitingIn(id)
 				return convert(all, func(w conversation.Waiting) terminal.Queued {
@@ -216,6 +224,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		},
 		Settings: r.settingsOfTerminal(),
 		Work:     r.workOfTerminal(),
+		Tree:     r.treeOfTerminal(),
 		Memory:   r.memoryOfTerminal(),
 		Install:  r.installOfTerminal(),
 	}

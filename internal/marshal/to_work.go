@@ -20,6 +20,7 @@ import (
 // can hold links, which do not belong in the state folder of a user.
 func (r *root) needsOfWork(state string) work.Needs {
 	needs := work.Needs{
+		Tree:         r.treeOfWork,
 		Folder:       r.opened.Folder,
 		Start:        func() work.EngineChoice { return work.EngineChoice(r.startOrLeading()) },
 		Worker:       r.usualWorker,
@@ -66,22 +67,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 		},
 		Engine: work.Engine{
 			OpenFor: func(ctx context.Context, o work.Opening) (work.Session, error) {
-				var s engines.Session
-				mode, failure := o.Mode.ID, (*engines.Failure)(nil)
-				if mode == "" {
-					mode, failure = r.startModeOfWork(o.Engine.Engine)
-				}
-				account := cmp.Or(o.Account, r.accounts()[o.Engine.Engine]) // it keeps this one
-				if failure == nil {
-					s, failure = r.openSession(ctx, engines.Order{
-						Engine: o.Engine.Engine, Account: account, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
-						Tools: r.workTools(o.Folder), Env: o.Env, Mode: mode, Resume: o.Resume,
-					}, false, o.Say)
-				}
-				if failure != nil {
-					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit), Gone: failure.Gone, AccountGone: failure.AccountGone}
-				}
-				return worker{s, o.Engine.Engine, account}, nil
+				return r.openWorker(ctx, o, r.workTools(o.Folder))
 			},
 			Mode: func(s work.Session) work.Mode {
 				now := r.engines.Modes(s.(worker).session)
@@ -111,10 +97,33 @@ func (r *root) needsOfWork(state string) work.Needs {
 			Close: func(s work.Session) { _ = r.engines.Close(s.(worker).session) },
 		},
 	}
+	if r.mapped != nil {
+		needs.Resolve, needs.OpenWorker, needs.CheckTree, needs.FollowTree = r.resolve, r.openInBranch, r.checkTree, r.followTree
+	}
 	if state != "" {
 		needs.WorkersFolder = filepath.Join(state, "worktrees")
 	}
 	return needs
+}
+
+// openWorker opens a session of the work branch with these tools.
+func (r *root) openWorker(ctx context.Context, o work.Opening, tools []engines.ToolServer) (work.Session, error) {
+	var s engines.Session
+	mode, failure := o.Mode.ID, (*engines.Failure)(nil)
+	if mode == "" {
+		mode, failure = r.startModeOfWork(o.Engine.Engine)
+	}
+	account := cmp.Or(o.Account, r.accounts()[o.Engine.Engine]) // it keeps this one
+	if failure == nil {
+		s, failure = r.openSession(ctx, engines.Order{
+			Engine: o.Engine.Engine, Account: account, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
+			Tools: tools, Env: o.Env, Mode: mode, Resume: o.Resume,
+		}, false, o.Say)
+	}
+	if failure != nil {
+		return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit), Gone: failure.Gone, AccountGone: failure.AccountGone}
+	}
+	return worker{s, o.Engine.Engine, account}, nil
 }
 
 // placed gives a task back its place in the project's tree. The windows do not carry it: it

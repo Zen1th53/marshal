@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
@@ -45,7 +46,10 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			all, err := r.work.Runs()
 			return convert(all, func(k work.Run) web.Run {
 				out := toWebRun(k)
-				out.Accounts = r.accountsFor(k)
+				out.Accounts, out.Tree = r.accountsFor(k), toWebTreeCheck(r.checkOf(k))
+				if k.Connection != nil {
+					out.JoinID, out.Join = joinOnly, strings.Join(k.Join, "\n")
+				}
 				return out
 			}), err
 		},
@@ -192,9 +196,13 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			_, err := r.work.Bring(ctx, branch)
 			return err
 		},
-		StopJob:   r.work.Stop,
-		AnswerJob: r.work.Answer,
+		JoinBranch: func(_ context.Context, run, _ string, connect bool) error { return r.joinBranch(run, connect) },
+		StopJob:    r.stopJob,
+		AnswerJob:  r.answerJob,
 		AnswerJobWith: func(job, question, choice string, with web.WorkWith) error {
+			if r.branches.answered(question, choice) {
+				return nil
+			}
 			return r.work.AnswerWith(job, question, choice, fromWebWith(with), r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode))
 		},
 	}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -46,7 +47,14 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Runs: func() ([]terminal.Run, error) {
 			all, err := r.work.Runs()
-			return convert(all, toTerminalRun), err
+			return convert(all, func(k work.Run) terminal.Run {
+				out := toTerminalRun(k)
+				out.TreeCheck = toTerminalTreeCheck(r.checkOf(k))
+				if k.Connection != nil {
+					out.Connections = []terminal.TreeJoin{{ID: joinOnly, Text: strings.Join(k.Join, "\n")}}
+				}
+				return out
+			}), err
 		},
 		Watch: func(ctx context.Context, run string) (<-chan terminal.Event, bool) {
 			events, runs := r.work.Watch(ctx, run)
@@ -207,8 +215,8 @@ func (r *root) workOfTerminal() terminal.Work {
 			_, err := r.work.Bring(ctx, branch)
 			return err
 		},
-		StopJob:   r.work.Stop,
-		AnswerJob: r.work.Answer,
+		StopJob:   r.stopJob,
+		AnswerJob: r.answerJob,
 	}
 }
 
