@@ -45,7 +45,7 @@ type Check struct {
 	// of them is enough: one check for each engine, every one with its own Button.
 	// Show these in place of the check itself.
 	Ways []Check
-	// CanWait says that Marshal works without it, so nothing has to stop for it.
+	// CanWait means the user can send a first message without this.
 	CanWait bool
 }
 
