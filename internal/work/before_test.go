@@ -11,6 +11,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
+	"github.com/Zen1th53/marshal/internal/work/tools"
 )
 
 // What is said before an Accept is what the Accept is then refused for.
@@ -98,5 +99,42 @@ func TestOwnChangesSaidInWords(t *testing.T) {
 	b.git("reset", "-q", "--hard")
 	if now := b.run(r.ID); now.Why != "" {
 		t.Errorf("%q", now.Why)
+	}
+}
+
+// What is asked for at every message does not start git; the list for a window does. An
+// Accept keeps to the files that the window was given.
+func TestSavedRunsDoNotAskGit(t *testing.T) {
+	b := newBench(t)
+	b.play.write = func(folder string) { put(t, folder, "a.txt", "one\nworker\n") }
+	r := b.build("Work")
+	put(t, b.repo, "a.txt", "staged\n")
+	b.git("add", "a.txt")
+	put(t, b.repo, "a.txt", "loose\n")
+	in := t.TempDir()
+	started := filepath.Join(in, "started")
+	put(t, in, "git", "#!/bin/sh\necho >> '"+started+"'\nexit 1\n")
+	if err := os.Chmod(filepath.Join(in, "git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", in+string(os.PathListSeparator)+path)
+	all, err := b.SavedRuns()
+	if err != nil || len(all) != 1 || all[0].ID != r.ID || all[0].Wants != WantsWord || all[0].Why != "" {
+		t.Errorf("%+v %v", all, err)
+	}
+	if text, err := b.Digest(); err != nil || !strings.Contains(text, r.ID) {
+		t.Errorf("%s %v", text, err)
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Error("git was started")
+	}
+	b.Runs()
+	if _, err := os.Stat(started); err != nil {
+		t.Error("git was not seen, so this test shows nothing")
+	}
+	t.Setenv("PATH", path)
+	if text, err := b.toolStatus(context.Background(), tools.Call{}); err != nil || !strings.Contains(text, "also changes a.txt") {
+		t.Errorf("%s %v", text, err)
 	}
 }

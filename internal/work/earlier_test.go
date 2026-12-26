@@ -2,6 +2,7 @@ package work
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,7 +83,7 @@ func TestOlderStillOpen(t *testing.T) {
 	e.Held = false
 	a := b.next().TakeEarlier(ctx, e)
 	if len(a.Notes) != 2 || !strings.Contains(a.Notes[0], "not continued here") || len(a.Work) != 2 || a.Work[0].Auto == a.Work[1].Auto || strings.Contains(a.WorkText, "about") ||
-		!slices.Equal(a.Marks, []EarlierMark{{Run: "RUN-17"}, {}}) {
+		!slices.Equal(a.Marks, []EarlierMark{{Run: "RUN-17"}, {Tasks: true}}) {
 		t.Errorf("%+v", a)
 	}
 	if a = b.next().TakeEarlier(ctx, e); len(a.Notes)+len(a.Work)+len(a.WorkText) != 0 {
@@ -241,4 +242,45 @@ func TestEarlierIsToldOnce(t *testing.T) {
 	tell(0, "old/one")
 	tell(1, "old/one", "old/two")
 	tell(0, "old/one", "old/two")
+}
+
+// The tasks that were taken over are told of as long as one of them is not built.
+func TestOlderTasksAreBuilt(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	if said, err := b.EarlierTasks(); said != "" || err != nil {
+		t.Errorf("%q %v", said, err)
+	}
+	a := b.TakeEarlier(ctx, Earlier{Tasks: []EarlierTask{{ID: "p/a", Title: "First"}, {ID: "p/b", Title: "Second"}}})
+	if said, err := b.EarlierTasks(); err != nil || !slices.Equal(a.Notes, []string{said}) || !slices.Equal(a.Marks, []EarlierMark{{Tasks: true}}) {
+		t.Errorf("%q %v, but %+v", said, err, a)
+	}
+	b.AddTask(Task{Title: "Mine"}) // is not counted
+	tasks, _ := b.Tasks()
+	b.read(b.Build(ctx, BuildOrder{Task: tasks[0], Engine: EngineChoice{Engine: "played"}}))
+	if said, _ := b.EarlierTasks(); !strings.HasPrefix(said, "One task ") {
+		t.Errorf("%q", said)
+	}
+	b.DropTask(tasks[1].ID)
+	if said, err := b.EarlierTasks(); said != "" || err != nil {
+		t.Errorf("%q %v", said, err)
+	}
+}
+
+// Tasks that could not be taken over are marked, and the next start takes them.
+func TestOlderTasksAreTriedAgain(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	e, save := Earlier{Tasks: []EarlierTask{{ID: "p/a", Title: "First"}}}, b.needs.Store.Save
+	b.needs.Store.Save = func(r Record) error {
+		if r.Kind == planKind {
+			return errors.New("full")
+		}
+		return save(r)
+	}
+	if a := b.next().TakeEarlier(ctx, e); !slices.Equal(a.Marks, []EarlierMark{{Again: true}}) || !strings.HasSuffix(a.Notes[0], "tries it again.") {
+		t.Errorf("%+v", a)
+	}
+	b.needs.Store.Save = save
+	if a := b.next().TakeEarlier(ctx, e); !slices.Equal(a.Marks, []EarlierMark{{Tasks: true}}) {
+		t.Errorf("%+v", a)
+	}
 }

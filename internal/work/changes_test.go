@@ -57,7 +57,7 @@ func TestChanges(t *testing.T) {
 	if got := names(sources[2]); got != "a.txt+1-0" {
 		t.Errorf("commit: %s", got)
 	}
-	if last := b.read(b.ReviewChanges(ctx, sources[0], "", EngineChoice{}, Mode{})); last.Kind != Finished {
+	if last := b.read(b.ReviewChanges(ctx, sources[0], EngineChoice{}, Mode{})); last.Kind != Finished {
 		t.Fatalf("%+v", last)
 	}
 	if all, err := b.ReviewsOfChanges(); err != nil || len(all) != 1 || all[0].Review.Findings[0].Wrong != "short" || seen != "new\n" {
@@ -205,5 +205,51 @@ func TestOwnMergesAreNoOutsideChanges(t *testing.T) {
 	}
 	if want := []string{"Merge " + run.Branch + ": not a merge", "Merge mine: by hand", "first"}; err != nil || !slices.Equal(titles, want) {
 		t.Errorf("%q %v", titles, err)
+	}
+}
+
+// Work that is accepted after a moment is no change of the user since then. What is
+// changed beside it is still shown, also between two merges.
+func TestAcceptedWorkIsNotSinceAMoment(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	put(t, b.repo, "a.txt", "mine\n") // in no commit when the moment is
+	if err := b.Mark(ctx, "talk"); err != nil {
+		t.Fatal(err)
+	}
+	since := func() string {
+		t.Helper()
+		all, err := b.Sources(ctx, Source{Key: "talk"})
+		if err != nil || all[0].Kind != "since" {
+			t.Fatalf("%+v %v", all, err)
+		}
+		d, err := b.Changes(ctx, all[0])
+		if err != nil || all[0].Empty != (len(d.Files) == 0) {
+			t.Fatalf("%+v %+v %v", all[0], d, err)
+		}
+		var names []string
+		for _, f := range d.Files {
+			names = append(names, f.Path)
+		}
+		return strings.Join(names, " ")
+	}
+	accept := func(file string) {
+		t.Helper()
+		b.play.write = func(folder string) { put(t, folder, file, "work\n") }
+		if _, err := b.Accept(ctx, b.build("Write "+file).ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	accept("one.txt")
+	accept("two.txt")
+	if got := since(); got != "" {
+		t.Errorf("after two merges: %s", got)
+	}
+	put(t, b.repo, "own.txt", "own\n")
+	b.git("add", "own.txt")
+	b.git("commit", "-q", "-m", "own")
+	accept("three.txt")
+	put(t, b.repo, "one.txt", "work, and mine\n")
+	if got := since(); got != "one.txt own.txt" {
+		t.Errorf("after changes of one's own: %s", got)
 	}
 }

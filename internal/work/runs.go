@@ -77,8 +77,15 @@ func (h *Head) everyRun() ([]kept, error) {
 	return all, nil
 }
 
-// Runs returns every run, the newest first.
-func (h *Head) Runs() ([]Run, error) {
+// Runs returns every run, the newest first. To know what of the user stands in the way of
+// a merge it asks git, which takes a moment, so read SavedRuns where that does not matter.
+func (h *Head) Runs() ([]Run, error) { return h.runs(true) }
+
+// SavedRuns is Runs without a look into the user's folder. InTheWay is then what the last
+// Accept was refused for, and Why does not tell of changes that no click settles.
+func (h *Head) SavedRuns() ([]Run, error) { return h.runs(false) }
+
+func (h *Head) runs(look bool) ([]Run, error) {
 	all, err := h.everyRun()
 	if err != nil {
 		return nil, err
@@ -88,7 +95,9 @@ func (h *Head) Runs() ([]Run, error) {
 			all[i].Why = limitOver // its own sentence names an hour that is past
 		}
 	}
-	h.ownInWay(all)
+	if look {
+		h.ownInWay(all)
+	}
 	runs := []Run{}
 	for _, k := range all {
 		h.live(&k.Run)

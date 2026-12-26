@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -69,6 +70,8 @@ type EarlierAnswer struct {
 type EarlierMark struct {
 	WhileOpen bool   // only as long as the older Marshal has the folder open
 	Run       string // only as long as this EarlierRun has not ended, by its ID; else empty
+	Tasks     bool   // about the tasks that were taken over: only as long as EarlierTasks says something
+	Again     bool   // the next start tries it again and says how it went, so do not keep it
 }
 
 const (
@@ -169,12 +172,10 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 	} else if readable {
 		taken, err := h.takeEarlierTasks(e.Tasks, before.Tasks)
 		if err != nil {
-			say("The tasks that were planned in the older Marshal could not be taken over. The next start tries it again.", EarlierMark{})
+			say("The tasks that were planned in the older Marshal could not be taken over. The next start tries it again.", EarlierMark{Again: true})
 		}
-		if len(taken) == 1 {
-			say("One task that was planned in the older Marshal and not built is in your task list now.", EarlierMark{})
-		} else if len(taken) > 1 {
-			say(fmt.Sprintf("%d tasks that were planned in the older Marshal and not built are in your task list now.", len(taken)), EarlierMark{})
+		if len(taken) > 0 {
+			say(tasksTaken(len(taken)), EarlierMark{Tasks: true})
 		}
 		now.Tasks, added = append(now.Tasks, taken...), len(taken) > 0
 	}
@@ -185,6 +186,42 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 		}
 	}
 	return a
+}
+
+// EarlierTasks says in one sentence how many tasks of the older Marshal are in the list and
+// not built yet, as the note with EarlierMark.Tasks did when they were taken over. It is
+// empty when none is left: each was built, or the user has dropped it. Ask again at every
+// start and after Changed.
+func (h *Head) EarlierTasks() (string, error) {
+	var before told
+	if _, err := h.loadJSON(earlierKind, earlierKey, &before); err != nil {
+		return "", errors.New("What an older Marshal left could not be read.")
+	}
+	if len(before.Tasks) == 0 {
+		return "", nil
+	}
+	list, err := h.TaskList()
+	if err != nil {
+		return "", err
+	}
+	left := 0
+	for _, old := range before.Tasks {
+		id := idOfEarlier(old)
+		if slices.ContainsFunc(list, func(p Planned) bool { return p.Task.ID == id && (p.State == TaskOpen || p.State == TaskRunning) }) {
+			left++
+		}
+	}
+	if left == 0 {
+		return "", nil
+	}
+	return tasksTaken(left), nil
+}
+
+func tasksTaken(n int) string {
+	if n == 1 {
+		return "One task that was planned in the older Marshal and not built is in your task list now."
+	}
+	return fmt.Sprintf("%d tasks that were planned in the older Marshal and not built are in your task list now.", n)
 }
 
 // OlderOpen says whether an older Marshal has this folder open now. As long as it has,
@@ -248,7 +285,7 @@ func (h *Head) earlierWork(ctx context.Context, runs []EarlierRun, finished []Ea
 	if len(whole) == 0 {
 		return nil, branches
 	}
-	here, err := h.Runs()
+	here, err := h.SavedRuns()
 	if err != nil {
 		return nil, branches
 	}

@@ -28,7 +28,7 @@ func (h *Head) Branches(ctx context.Context) ([]Branch, error) {
 	if err != nil {
 		return nil, err
 	}
-	runs, err := h.Runs()
+	runs, err := h.SavedRuns()
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func (h *Head) BranchesHeld(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	runs, err := h.Runs()
+	runs, err := h.SavedRuns()
 	if err != nil {
 		return "", err
 	}
