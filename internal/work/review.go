@@ -36,7 +36,7 @@ func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, e
 // only once; a review that the user stopped stays stopped, and so does one of work that
 // has been decided since. No window has its stream, so its Job has Chat set.
 func (h *Head) ResumeReviews() (n int) {
-	runs, _ := h.Runs() // it also ends the reviews that were cut off
+	runs, _ := h.SavedRuns() // it also ends the reviews that were cut off
 	for _, r := range runs {
 		if !waitsForWord(r) || r.Reviewing {
 			continue

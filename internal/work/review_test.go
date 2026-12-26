@@ -31,7 +31,7 @@ func TestFindingsAreMarked(t *testing.T) {
 		return rest, found, clean, last
 	}
 	changes := func() <-chan Event {
-		return b.ReviewChanges(ctx, Source{Kind: "folder", Title: "Mine"}, "", EngineChoice{Engine: "script"}, Mode{})
+		return b.ReviewChanges(ctx, Source{Kind: "folder", Title: "Mine"}, EngineChoice{Engine: "script"}, Mode{})
 	}
 	rest, found, clean, last := look("I looked.\nFinding: high | FOLDER/stray.txt:1 | `hi` is short\nFinding: low | | No test", changes)
 	if last.Review == nil || len(found) != 2 || fmt.Sprint(found) != fmt.Sprint(last.Review.Findings) || found[0] != (Finding{"stray.txt:1", "hi is short", "high"}) || rest != "I looked.\n" || clean {
@@ -112,7 +112,7 @@ func TestReviewIsReadable(t *testing.T) {
 			{Kind: Finished, Facts: Facts{Engine: "Script Engine", Model: "Model One"}}}
 	})
 	var events []Event
-	for e := range b.ReviewChanges(ctx, Source{Kind: "folder", Title: "Mine"}, "", EngineChoice{Engine: "script"}, Mode{}) {
+	for e := range b.ReviewChanges(ctx, Source{Kind: "folder", Title: "Mine"}, EngineChoice{Engine: "script"}, Mode{}) {
 		events = append(events, e)
 	}
 	last := events[len(events)-1]

@@ -11,12 +11,15 @@ const mostRuns = 15
 
 // Digest tells an engine in plain text how the work is: the tasks, what runs, what
 // waits for the user and what was found. It has ids in it, so it is not for a screen.
-func (h *Head) Digest() (string, error) {
+// It is made of SavedRuns and does not wait for git.
+func (h *Head) Digest() (string, error) { return h.digest(false) }
+
+func (h *Head) digest(look bool) (string, error) {
 	tasks, err := h.TaskList()
 	if err != nil {
 		return "", err
 	}
-	runs, err := h.Runs()
+	runs, err := h.runs(look)
 	if err != nil {
 		return "", err
 	}

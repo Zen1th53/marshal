@@ -10,7 +10,7 @@ func (h *Head) TaskList() ([]Planned, error) {
 	if err != nil {
 		return nil, err
 	}
-	runs, err := h.Runs()
+	runs, err := h.SavedRuns()
 	if err != nil {
 		return nil, err
 	}

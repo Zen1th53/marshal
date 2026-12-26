@@ -94,7 +94,7 @@ func (h *Head) beforeRun(run string) (why, never string) {
 	if run == "" {
 		return "", ""
 	}
-	runs, err := h.Runs()
+	runs, err := h.SavedRuns()
 	if err != nil {
 		return "Waits until the list of runs can be read.", ""
 	}

@@ -501,7 +501,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 		return "", stopped
 	}
 	if h.needs.Known != nil {
-		if known := strings.TrimSpace(h.needs.Known(role, m.Text)); known != "" {
+		if known := strings.TrimSpace(h.needs.Known(m.Text)); known != "" {
 			m.Text += "\n\nWhat Marshal remembers of this project:\n" + known
 		}
 	}

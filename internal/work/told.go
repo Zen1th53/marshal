@@ -18,7 +18,7 @@ import (
 
 // waiting is what waits for the user, or for the user's word to go on.
 func (h *Head) waiting() (string, error) {
-	runs, err := h.Runs()
+	runs, err := h.SavedRuns()
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +92,7 @@ func (h *Head) taskPage(last string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	runs, err := h.Runs()
+	runs, err := h.SavedRuns()
 	if err != nil {
 		return "", err
 	}

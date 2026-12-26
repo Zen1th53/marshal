@@ -22,7 +22,7 @@ func (h *Head) Functions(ctx context.Context) []Function {
 	}
 	why := "No worker has finished yet."
 	open, asks := false, false
-	runs, err := h.Runs()
+	runs, err := h.SavedRuns()
 	if err != nil {
 		why = err.Error()
 	}
