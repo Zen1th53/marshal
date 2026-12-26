@@ -306,7 +306,7 @@
 .cw-box .cw-options + span { margin-top:6px; }
 /* A worker that is to start shows who does it without scrolling, where there is room. */
 .cw-box ul:has(.cw-start) { --cw-room:clamp(220px,56dvh,460px); }
-@media (max-width:719px) { .cw-box ul:has(.cw-start) { --cw-room:clamp(220px,50dvh,430px); } #console-shell .cw-box .cw-options button { min-height:40px; }
+@media (max-width:719px) { .cw-box ul:has(.cw-start) { --cw-room:clamp(164px,34dvh,320px); } #console-shell .cw-box .cw-options button { min-height:40px; }
   /* Beside so tall a card the conversation keeps its last lines, and the heading its place. */
   #console-shell:not([data-start]) .console-scroll:has(.console-column > #console-waits .cw-start) { --ca-read:min(4rem,10dvh); } }
 /* The rows below say the same for the eye. */

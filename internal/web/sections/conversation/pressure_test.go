@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -22,6 +23,30 @@ func TestLateStop(t *testing.T) {
 		if got := c.Talk(context.Background(), "provider", body).(reply); got.Status != "refused" || r.stopping {
 			t.Error("old stop accepted")
 		}
+	}
+}
+
+func TestStopComparesSavedTurn(t *testing.T) {
+	calls := 0
+	stop := func(chat, turn string) error {
+		calls++
+		if chat != "chat" || turn != "original" {
+			t.Fatal(chat, turn)
+		}
+		return errors.New("The reply has already ended.")
+	}
+	c := New(Needs{StopTurn: stop, Two: &Two{StopTurn: func(chat, turn string, who Who) error {
+		if who != OnlySecond {
+			t.Fatal(who)
+		}
+		return stop(chat, turn)
+	}}})
+	defer c.Close()
+	c.changed = func() {}
+	r := &turn{id: "shown", kept: "original", state: "running", second: &turn{state: "running"}}
+	c.open.kept, c.open.turns = "chat", []*turn{r}
+	if c.stop(c.open, r.id) == "" || c.stopOne(c.open, OnlySecond, r.id) == "" || calls != 2 || r.stopping || r.second.stopping {
+		t.Error("a stale cancellation was accepted")
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,15 +24,16 @@ const (
 
 // Server is the local server of the Web window.
 type Server struct {
-	site   Site
-	files  map[string]file
-	port   string
-	number int // the port
-	http   *http.Server
-	ctx    context.Context
-	cancel context.CancelFunc
-	done   chan struct{}
-	stop   sync.Once
+	site    Site
+	files   map[string]file
+	port    string
+	number  int // the port
+	http    *http.Server
+	ctx     context.Context
+	cancel  context.CancelFunc
+	done    chan struct{}
+	stop    sync.Once
+	closing atomic.Bool
 
 	// actMu lets one action through at a time.
 	actMu  sync.Mutex
@@ -103,6 +105,12 @@ func Start(port int, site Site) (*Server, error) {
 		_ = s.http.Serve(ln)
 	}()
 	return s, nil
+}
+
+// Closing gives current and polling pages a final snapshot.
+func (s *Server) Closing() {
+	s.closing.Store(true)
+	s.Wake()
 }
 
 // Close ends every open stream and stops the server.

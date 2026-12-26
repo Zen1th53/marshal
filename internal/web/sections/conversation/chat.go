@@ -134,6 +134,7 @@ type question struct {
 }
 
 type turn struct {
+	after    []string
 	id       string
 	kept     string // its kept ID, once it is known
 	old      bool   // it was read without an ID, as those of an earlier Marshal are
@@ -880,9 +881,16 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			return
 		}
 		if event.Question.Withdrawn {
+			visible := t.asked == q
+			if visible {
+				r.waitedFor(q)
+			}
 			q.Withdrawn = true
 			c.noteEnded(q)
 			t.promote()
+			if visible && t.asked != nil {
+				t.asked.counted = time.Now()
+			}
 		} else if event.Question.Answer == "" {
 			q.Answer = ""
 			t.promote()
@@ -1132,7 +1140,7 @@ func (c *Chat) answer(card, value, words string) string {
 	at, err := strconv.Atoi(strings.TrimPrefix(value, "ask:"))
 	if asked == nil || asked.card != card || err != nil || at < 0 || at >= len(asked.Choices) {
 		c.mu.Unlock()
-		return "This question is already settled."
+		return "This question is no longer open."
 	}
 	choice := asked.Choices[at]
 	kept := t.kept
@@ -1223,6 +1231,11 @@ func (c *Chat) stop(t *talk, id string) string {
 		c.mu.Unlock()
 		return "The reply has already ended."
 	}
+	turnID := r.kept
+	if kept != "" && c.needs.StopTurn != nil && turnID == "" {
+		c.mu.Unlock()
+		return "The reply has only just begun. Press again in a moment."
+	}
 	r.stopping = r.goes()
 	if r.second != nil {
 		r.second.stopping = r.second.goes()
@@ -1231,6 +1244,17 @@ func (c *Chat) stop(t *talk, id string) string {
 	c.changed()
 	if kept == "" {
 		r.cancel()
+	} else if c.needs.StopTurn != nil {
+		if err := c.needs.StopTurn(kept, turnID); err != nil {
+			c.mu.Lock()
+			r.stopping = false
+			if r.second != nil {
+				r.second.stopping = false
+			}
+			c.mu.Unlock()
+			c.changed()
+			return err.Error()
+		}
 	} else {
 		c.needs.Stop(kept)
 	}
@@ -1363,7 +1387,7 @@ func (r *turn) refuse() bool {
 }
 
 func (c *Chat) keptTurn(k Turn) *turn {
-	r := &turn{id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
+	r := &turn{after: slices.Clone(k.After), id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
 		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, limited: k.Limited, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0

@@ -463,3 +463,19 @@ func TestActivityKeepsTheChosenAnswer(t *testing.T) {
 	p.choose(p.until("the question", func(f frame) bool { return f.Decision != nil }), "ask:1")
 	p.shows("requests.0.answer", "You answered “No”")
 }
+
+func TestWithdrawnChatCard(t *testing.T) {
+	needs := newOutside().needs()
+	events := told(&needs)
+	_, p := openWith(t, needs)
+	p.tell(fields{"action": "send", "text": "Begin"})
+	events <- wants("one", "Continue?")
+	shown := p.until("question", func(f frame) bool { return f.Decision != nil })
+	events <- web.Event{Kind: web.Answered, Question: web.Question{ID: "one", Withdrawn: true}}
+	p.until("withdrawal", func(f frame) bool { return f.Decision == nil })
+	code, r := p.act(shown, "choice:card.choose/ask:0", fields{"action": "decide", "choice": "card.choose", "value": "ask:0"})
+	if code != 409 || r.Text != "This question is no longer open." {
+		t.Fatal(code, r.Text)
+	}
+	events <- web.Event{Kind: web.Finished}
+}

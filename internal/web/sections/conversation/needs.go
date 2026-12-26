@@ -19,6 +19,8 @@ type Needs struct {
 	Answer func(conversation, question, choice string) error
 	// Stop ends the running reply.
 	Stop func(conversation string)
+	// StopTurn, when connected, compares the saved turn ID before cancelling.
+	StopTurn func(conversation, turn string) error
 
 	// Conversations lists what is kept, last used first.
 	Conversations func() ([]Summary, error)
@@ -166,6 +168,8 @@ type Two struct {
 	// Stop ends one of two running replies, who is OnlyLead or OnlySecond. The other
 	// one goes on. Needs.Stop ends both.
 	Stop func(conversation string, who Who) error
+	// StopTurn compares the saved turn ID before stopping one model.
+	StopTurn func(conversation, turn string, who Who) error
 	// Advising tells what the user should know before a model of this engine becomes the
 	// second. It is asked every second and answers at once. Nil: the page says of every
 	// engine that it is not certain that it changes nothing.
@@ -487,6 +491,7 @@ const (
 
 // Turn is one kept message and the reply to it.
 type Turn struct {
+	After   []string // Saved lines below both replies, oldest first.
 	ID      string
 	Text    string
 	About   string // the AboutName of the Message; empty when there was none, or it is not kept

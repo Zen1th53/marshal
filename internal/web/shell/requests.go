@@ -267,6 +267,10 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	card := s.site.Card()
+	if p.Action == "decide" && strings.HasPrefix(p.Value, "ask:") && p.Card != card {
+		refuse(w, http.StatusConflict, "This question is no longer open.")
+		return
+	}
 	if !s.authorized(q) || p.Card != card || !hmac.Equal([]byte(p.Token), []byte(s.sign(card, action))) {
 		refuse(w, http.StatusConflict, "The page has changed since then. Look again and press once more.")
 		return
@@ -364,7 +368,14 @@ func (c copyBody) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-func (s *Server) frame() ([]byte, error) { return json.Marshal(s.site.Frame(s.sign)) }
+const closingFrame = `{"v":1,"closing":true}`
+
+func (s *Server) frame() ([]byte, error) {
+	if s.closing.Load() {
+		return []byte(closingFrame), nil
+	}
+	return json.Marshal(s.site.Frame(s.sign))
+}
 
 const restEvent = "event: rest\ndata: {}\n\n"
 
@@ -432,10 +443,16 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 	if !write("retry: 2000\n\n") {
 		return
 	}
+	// Close may cancel the stream during the gap before the next frame.
+	defer func() {
+		if s.closing.Load() {
+			write("event: board\ndata: " + closingFrame + "\n\n")
+		}
+	}()
 	beat := time.NewTicker(heartbeatEvery)
 	defer beat.Stop()
-	for seq := 1; ; seq++ {
-		data, err := s.frame()
+	for seq := 1; !s.closing.Load(); seq++ {
+		data, err := json.Marshal(s.site.Frame(s.sign))
 		if err != nil || !write(fmt.Sprintf("id: %d\nevent: board\ndata: %s\n\n", seq, data)) {
 			return
 		}

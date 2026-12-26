@@ -81,6 +81,50 @@ func (c *Chat) wentOn(t *talk) bool {
 	return false
 }
 
+// RefreshRemarks reads lines saved at Accept without replacing a streaming reply.
+func (c *Chat) RefreshRemarks(id string) {
+	if c.Kept() != id {
+		return
+	}
+	kept, err := c.needs.Open(id)
+	c.mu.Lock()
+	changed := err == nil && c.open.kept == id && c.open.remarks(kept)
+	c.mu.Unlock()
+	if changed {
+		c.changed()
+	}
+}
+
+// Lines are appended. An older concurrent read cannot shorten the list.
+func (t *talk) remarks(kept []Turn) bool {
+	byID := make(map[string]*turn)
+	for _, r := range t.turns {
+		if r.kept != "" {
+			byID[r.kept] = r
+		}
+	}
+	changed := false
+	for i, k := range kept {
+		if len(k.After) == 0 {
+			continue
+		}
+		r := byID[k.ID]
+		if k.ID == "" && i < len(t.turns) && t.turns[i].old {
+			r = t.turns[i]
+		} else if k.ID != "" && r == nil && i < len(t.turns) {
+			// A locally sent turn may still be waiting for its saved ID.
+			if candidate := t.turns[i]; !candidate.old && candidate.kept == "" && strings.TrimSpace(candidate.prompt) == strings.TrimSpace(k.Text) {
+				r = candidate
+			}
+		}
+		if r != nil && len(k.After) > len(r.after) {
+			r.after = slices.Clone(k.After)
+			changed = true
+		}
+	}
+	return changed
+}
+
 // catchUp adds the turns that were kept since t was read; those that are here
 // stay as they are, but for one that was cut off and that another window has
 // settled since. follow takes the last of the new ones when its reply still
@@ -105,7 +149,7 @@ func (c *Chat) catchUp(t *talk, follow func(last *turn) bool, leave func()) {
 	onlyOld := !slices.ContainsFunc(kept, func(k Turn) bool { return k.ID != "" })
 	var more []*turn
 	var again *turn // the one that was cut off, sent once more under its own ID
-	settled := false
+	settled := t.remarks(kept)
 	for i, k := range kept {
 		// Without an ID only its place tells a turn. Such turns come first, and more of
 		// them can only have come where there are no others.

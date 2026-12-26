@@ -789,12 +789,29 @@
     });
   }
 
+  function closed() {
+    if (!token) return;
+    token = null;
+    retrying = resting = false;
+    cancelRetry();
+    clearTimeout(asksFrames);
+    leaveStream?.();
+    downAt = performance.now() || 1;
+    offlineMessage = "Marshal is closed. Start it again in this folder to go on.";
+    $("console-again").hidden = true;
+    $("offline").hidden = false;
+    $("offline").textContent = offlineMessage;
+    live("down");
+  }
+
   // Ask at the time of the press, even if the last frame showed no work.
   var closeButton = $("console-close");
   closeButton.onclick = function () {
     if (downAt) return;
     pressPlace(closeButton, "window", "close").then(function (reply) {
-      if (!reply?.confirm || downAt) return;
+      if (reply?.status !== "done") return;
+      if (!reply.confirm) return closed();
+      if (downAt) return;
       var dialog = el("dialog", "console-theme");
       dialog.setAttribute("aria-label", "Close Marshal");
       var stay = el("button", "", "Stay"), stop = el("button", "", "Stop the work and close");
@@ -802,7 +819,9 @@
       stay.onclick = function () { dialog.close(); };
       stop.onclick = function () {
         dialog.close();
-        if (!downAt) pressPlace(closeButton, "window", "stopAndClose");
+        if (!downAt) pressPlace(closeButton, "window", "stopAndClose").then(reply => {
+          if (reply?.status === "done") closed();
+        });
       };
       dialog.onclose = function () { dialog.remove(); };
       $("console-shell").appendChild(dialog);
@@ -1123,6 +1142,7 @@
   function pressPlace(button, place, action, fields) {
     if (button) button.disabled = true;
     const target = {section: place, action: action};
+    if (place === "work" && (action === "accept" || action === "settle")) target.conversation = displayed?.conversation?.kept;
     if (place === "map" && (action === "talk" || action === "point")) target.conversation = displayed?.conversation?.id;
     return postJSON("/api/do", Object.assign({}, fields, target)).then(function (r) {
       if (r.ok && r.d.status === "done") { feedback("", ""); forgetFailure(); return r.d; }
@@ -1289,7 +1309,7 @@
     if (!consoleAttention) {
       attentionProject = project;
       attentionOwner = !!f.act;
-      consoleAttention = attentionModule.mountConsoleAttention(slot, {send: postAction, refresh, open: () => goSection("chat")});
+      consoleAttention = attentionModule.mountConsoleAttention(slot, {send: postAction, refresh, feedback, open: () => goSection("chat")});
     }
     consoleAttention.update(f);
   }
@@ -1711,6 +1731,7 @@
     var f;
     try { f = JSON.parse(data); } catch (e) { return; }
     if (!f || f.v !== 1) { disconnected("This page is older than Marshal. Reload it."); return; }
+    if (f.closing) return closed();
     if (f.sequence <= frame?.sequence) return;
     retrying = false;
     frame = f; lastOK = new Date(); retry = 0; downAt = 0;

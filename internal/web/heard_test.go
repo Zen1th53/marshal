@@ -142,7 +142,7 @@ func TestSentBackIsNotOffered(t *testing.T) {
 			return []web.Run{{ID: "old", Task: web.Task{Title: "Page"}, Engine: "codex", State: web.RunFinished}}, nil
 		},
 		GoOn:   func(context.Context, string, string, web.WorkWith) <-chan web.WorkEvent { return events },
-		Accept: func(context.Context, string) (web.Delivery, error) { return web.Delivery{}, nil },
+		Accept: func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{}, nil },
 	}
 	_, p := openWith(t, needs)
 	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })

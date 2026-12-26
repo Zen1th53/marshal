@@ -70,6 +70,12 @@ func (j *job) take(e Event, card string) {
 	if j.state != "running" || e.Kind == "" {
 		return
 	}
+	if e.Kind == Asked && e.Question.Withdrawn {
+		if j.question == nil || j.question.ID == e.Question.ID {
+			j.question, j.settled = nil, e.Question.ID
+		}
+		return
+	}
 	if e.Kind == ModeIs {
 		j.mode = e.Mode.Name
 		return

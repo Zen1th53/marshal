@@ -180,7 +180,8 @@ type page struct {
 }
 
 type frame struct {
-	Act struct {
+	Closing bool
+	Act     struct {
 		Card   string
 		Tokens map[string]string
 	}

@@ -184,6 +184,9 @@ func (w *Window) Restarting() string {
 // minutes; ask for a new one for every tab.
 func (w *Window) Link() (string, error) { return w.server.Link() }
 
+// Closing announces a deliberate shutdown to the open pages before Close.
+func (w *Window) Closing() { w.server.Closing() }
+
 // Close stops running replies, ends every open page and frees the port.
 func (w *Window) Close() {
 	w.server.Close()
