@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -425,5 +426,184 @@ func TestRefusedExport(t *testing.T) {
 	s.sees("The file could not be written there.")
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatal(entries, err)
+	}
+}
+
+func TestClosedQuestionKeepsUnsentReason(t *testing.T) {
+	peer, n := joined()
+	defer close(peer.stream)
+	n.AnswerWith = func(context.Context, string, string, string, string) error {
+		return errors.New(noQuestion)
+	}
+	s := sit(t, n)
+	s.say(peer, "dig")
+	peer.stream <- Event{Kind: Question, Conversation: "c", QuestionID: "q", Text: "Dig now?", Choices: []QuestionChoice{{ID: "n", Label: "Not now", No: true}}}
+	s.tap("[ Not now, and say why ]")
+	s.press("After the rain.")
+	s.sees("After the rain.")
+	s.press("\r")
+	s.sees(noQuestion)
+	s.gone("Dig now?")
+	s.sees("[ + ] After the rain.")
+}
+
+func TestStartBeforeModesArrive(t *testing.T) {
+	_, n, _ := orders()
+	o := &ordered{asks: "q", stream: make(chan Event, 1), did: make(chan string, 1)}
+	defer close(o.stream)
+	n.Engines = func(ctx context.Context) ([]Engine, Choice, error) {
+		<-ctx.Done()
+		return nil, Choice{}, ctx.Err()
+	}
+	n.Work = o.work()
+	n.Work.AnswerJobWith = func(_, _, _ string, c Choice) error {
+		o.did <- c.Permission
+		return nil
+	}
+	e := o.question("q", "Start reading?")
+	e.StartID = "y"
+	e.StartWith = Choice{"two", "swift", "l", "read"}
+	o.stream <- e
+	s := sit(t, n)
+	s.tap("[ Yes ]")
+	s.did(o.did, "read")
+}
+
+func TestLateQueueSnapshot(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var reads atomic.Int32
+	_, n := joined()
+	n.Queue = connectedQueue()
+	n.Queue.List = func(context.Context, string) ([]Queued, error) {
+		if reads.Add(1) == 1 {
+			close(started)
+			<-release
+			return []Queued{{ID: "q", Text: "Old words", Held: true}}, nil
+		}
+		return []Queued{{ID: "q", Text: "Corrected words", Held: true}}, nil
+	}
+	w := newWindow(n, nil)
+	w.ctx = context.Background()
+	w.main.conversation = "c"
+	change := News{Kind: QueueChanged, Conversation: "c"}
+	w.hear(change)
+	<-started
+	w.hear(change)
+	(<-w.posts)()
+	close(release)
+	(<-w.posts)()
+	if rows := w.waitingEntries(); len(rows) != 1 || rows[0].Text != "Corrected words" {
+		t.Fatal("older read replaced the corrected message")
+	}
+}
+
+func TestLargeWaitingList(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large queue")
+	}
+	w := newWindow(Needs{}, nil)
+	for i := range 1000 {
+		id := fmt.Sprint(i)
+		w.queued = append(w.queued, Queued{ID: id, Text: "Savol " + id, Held: true})
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	rows := w.waitingEntries()
+	t.Log("1000 waiting messages", time.Since(start))
+	runtime.ReadMemStats(&after)
+	if len(rows) != 1000 || rows[999].Text != "Savol 999" {
+		t.Fatal("missing messages")
+	}
+	// A paint must not allocate a copy of the entire queue for each row.
+	size := after.TotalAlloc - before.TotalAlloc
+	t.Log(size, "bytes allocated")
+	if size > 32<<20 {
+		t.Errorf("one waiting list used %d bytes", size)
+	}
+}
+
+func TestReconnectAfterMissedChanges(t *testing.T) {
+	_, n := joined()
+	first, second := make(chan News), make(chan News)
+	defer close(second)
+	var connections atomic.Int32
+	n.News = func(context.Context) <-chan News {
+		if connections.Add(1) == 1 {
+			return first
+		}
+		return second
+	}
+	n.OpenConversation = func(context.Context, string) ([]Past, error) {
+		p := Past{FromUser: true, Text: "Build a shop"}
+		if connections.Load() > 1 {
+			p.After = []string{"Merged the cart."}
+		}
+		return []Past{p}, nil
+	}
+	n.Queue = connectedQueue()
+	n.Queue.List = func(context.Context, string) ([]Queued, error) {
+		if connections.Load() > 1 {
+			return []Queued{{ID: "q", Text: "Check the shop", Held: true}}, nil
+		}
+		return nil, nil
+	}
+	s := sit(t, n)
+	s.open("Fix the date")
+	s.sees("Build a shop")
+	s.press("draft")
+	s.sees("draft")
+	close(first)
+	s.sees("Merged the cart.")
+	s.sees("Check the shop")
+	s.sees("draft")
+}
+
+func TestQuitDuringQueueSave(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	peer, n := joined()
+	n.Queue = connectedQueue()
+	n.Queue.List = func(context.Context, string) ([]Queued, error) { return nil, nil }
+	n.Queue.Add = func(context.Context, Message) error {
+		close(started)
+		<-release
+		return errors.New("no room")
+	}
+	s := sit(t, n)
+	s.say(peer, "first")
+	peer.stream <- Event{Kind: TextPiece, Conversation: "c", Text: "Reading."}
+	s.sees("Reading.")
+	s.press("Save this")
+	s.sees("Save this")
+	s.press("\r")
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("queue save did not begin")
+	}
+	peer.stream <- Event{Kind: Finished, Conversation: "c"}
+	close(peer.stream)
+	s.gone("[ Stop ]")
+	s.tap("[ Quit ]")
+	s.sees("A change to waiting messages may be lost.")
+	s.tap("[ Stay ]")
+}
+
+func TestPartialQueue(t *testing.T) {
+	_, n := joined()
+	n.Queue = Queue{List: func(context.Context, string) ([]Queued, error) { return nil, nil }}
+	if n.check() == nil {
+		t.Fatal("accepted waiting messages with no way to answer their buttons")
+	}
+}
+
+func connectedQueue() Queue {
+	no := func(context.Context, string, string) error { return nil }
+	return Queue{
+		Add:    func(context.Context, Message) error { return nil },
+		Change: func(context.Context, string, string, string, string) error { return nil },
+		Move:   func(context.Context, string, string, string) error { return nil },
+		Remove: no, SendNow: no,
 	}
 }

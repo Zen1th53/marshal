@@ -27,13 +27,18 @@ func (w *window) followNews() {
 		return
 	}
 	w.stream(func(ctx context.Context) {
-		for ctx.Err() == nil {
+		for reconnect := false; ctx.Err() == nil; reconnect = true {
 			news := w.needs.News(ctx)
 			if news == nil {
 				return
 			}
 			w.post(func() { // they begin with what is under way
 				w.others = nil
+				if reconnect {
+					// A merge or a queue edit can leave the same messages in the chat.
+					w.stale = true
+					w.askQueue()
+				}
 				w.behind = true
 				w.catchUp()
 			})

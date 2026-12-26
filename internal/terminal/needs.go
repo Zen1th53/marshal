@@ -1294,7 +1294,9 @@ func (n Needs) check() error {
 		n.Engines == nil || n.Project == nil || n.WebAddress == nil {
 		return errors.New("the terminal window is not connected to the rest of Marshal")
 	}
-	if q := n.Queue; q.Add != nil && (q.List == nil || q.Change == nil || q.Move == nil || q.Remove == nil || q.SendNow == nil) {
+	q := n.Queue
+	connected := q.List != nil || q.Add != nil || q.Change != nil || q.Move != nil || q.Remove != nil || q.SendNow != nil || q.GoOn != nil
+	if connected && (q.List == nil || q.Add == nil || q.Change == nil || q.Move == nil || q.Remove == nil || q.SendNow == nil) {
 		return errors.New("the terminal window is connected with a part of the waiting messages only")
 	}
 	if (n.SendAgain == nil) != (n.Leave == nil) || (n.Work.Arranged == nil) != (n.Work.Arrange == nil) ||

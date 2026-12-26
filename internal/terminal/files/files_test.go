@@ -78,3 +78,34 @@ func TestExportPublication(t *testing.T) {
 		t.Fatal("write to a file as a folder succeeded")
 	}
 }
+
+func TestExportAfterInterruption(t *testing.T) {
+	dir := t.TempDir()
+	const content = "Oʻzbekcha Ўзбекча Привет 👩🏽‍💻"
+	path := filepath.Join(dir, "copy")
+	for i := 0; i <= len(content); i++ {
+		if _, err := Save(dir, "copy", io.MultiReader(strings.NewReader(content[:i]), interrupted{path, t})); err == nil {
+			t.Fatalf("published interrupted copy at byte %d", i)
+		}
+	}
+	// A hard stop before publication can leave a hidden temporary file.
+	if err := os.WriteFile(filepath.Join(dir, ".marshal-export-old"), []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Save(dir, "copy", strings.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := List(dir)
+	if err != nil || len(items) != 2 {
+		t.Fatal(items, err)
+	}
+	for name, want := range map[string]string{path: "damaged", got: content} {
+		if b, err := Read(name, 100); err != nil || string(b) != want {
+			t.Fatal(name, err)
+		}
+	}
+}
