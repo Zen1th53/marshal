@@ -51,7 +51,7 @@ func (w *window) leaveMention() {
 // closePage closes the open page. What was typed after an @ without choosing a
 // file is text like any other.
 func (w *window) closePage() {
-	if p := w.page; p != nil && p.mention {
+	if p := w.page; p != nil && p.mention && !p.nameFile {
 		w.draft.Insert(p.find.String())
 	}
 	w.page, w.boxed = nil, false

@@ -69,7 +69,8 @@ type page struct {
 	items         []files.Item
 	choosing      bool  // a folder is looked for, not a file
 	want          *want // what the file or the folder is for; nil: as described at openFiles
-	mention       bool  // it came with an @ in the message, and shows the whole project
+	mention       bool  // shows the whole project
+	nameFile      bool  // opened by button, without an @ in the draft
 
 	ofSecond bool // of the models: a click chooses the second one
 
@@ -555,7 +556,7 @@ func (w *window) actOn(id string) {
 		w.choosePermission(i)
 	case whoAnswers:
 		if i < len(answers.All) && w.paired() {
-			w.who = answers.All[i]
+			w.who, w.choosing = answers.All[i], false
 		}
 	case stopOne:
 		w.stopOne(i == 1)
@@ -626,6 +627,12 @@ func (w *window) pick(i int) {
 	}
 	if p.mention { // the text names the file, and the file goes along
 		p.find.Set("")
+		if p.nameFile {
+			if before := w.draft.Before(); before != "" && !strings.HasSuffix(before, " ") && !strings.HasSuffix(before, "\n") {
+				w.draft.Insert(" ")
+			}
+			w.draft.Insert("@")
+		}
 		w.draft.Insert(item.Name + " ")
 	}
 	w.closePage()
@@ -740,7 +747,7 @@ func (w *window) pageKey(e device.Event) {
 		if p.ofEngines() || p.kind == sheetPage && p.sheet.look == nil {
 			return
 		}
-		if p.mention && e.Kind == device.Backspace && p.find.String() == "" { // the @ itself goes
+		if p.mention && !p.nameFile && e.Kind == device.Backspace && p.find.String() == "" { // the @ itself goes
 			w.closePage()
 			w.draft.Backspace()
 			return
@@ -819,7 +826,11 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 	switch p.kind {
 	case menuPage:
 		v.Title, v.Back, v.Find, none = "Actions", false, true, "Nothing found. Try another word."
-		for _, a := range actions.Search(actions.Menu(now), p.find.String()) {
+		menu := actions.Menu(now)
+		if w.paired() {
+			menu = append([]actions.Entry{{ID: recipients, Label: "Message recipients"}}, menu...)
+		}
+		for _, a := range actions.Search(menu, p.find.String()) {
 			v.Rows = append(v.Rows, screen.Row{Button: screen.Button{ID: a.ID, Label: a.Label}, Note: a.Note, Off: a.Off, Locked: a.Locked})
 		}
 	case conversationsPage:
@@ -930,7 +941,7 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 		none = "Nothing found."
 		for n, i := range p.fitting(find) {
 			if n == filesMost && p.mention {
-				v.Remark = "There are more. Write a part of the name."
+				v.Remark = "More files are available through Find."
 				break
 			}
 			note := ""

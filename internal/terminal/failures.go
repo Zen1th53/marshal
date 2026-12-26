@@ -46,12 +46,18 @@ func (w *window) signInHere(key int) {
 // afterLimit is how much later than the end of a limit work goes on.
 const afterLimit = 5 * time.Second
 
-// limitRows say that a run met a limit, with the ways on: to wait, another account of the same
-// engine, or another engine.
+// limitRows offers ways to resume after a limit or the loss of an account.
 func (w *window) limitRows(r Run, width int) []row {
 	n, l := w.needs.Work, r.Limit
-	if l == nil || r.State != RunFailed && r.State != RunStopped || r.GoneOn || r.takenUp {
+	if l == nil && !r.AccountGone || r.State != RunFailed && r.State != RunStopped || r.GoneOn || r.takenUp {
 		return nil
+	}
+	if r.AccountGone {
+		rows := words(cmp.Or(r.Why, "The chosen account is no longer available."), screen.Wrong, 0, width)
+		if r.Branch == "" {
+			return rows
+		}
+		return w.otherAccounts(rows, r, r.Engine)
 	}
 	name := w.engineTitle(l.Engine)
 	free := !l.Until.IsZero() && !l.Until.After(w.now())
@@ -92,6 +98,12 @@ func (w *window) limitRows(r Run, width int) []row {
 				func(ctx context.Context) <-chan Event { return n.GoOnAt(ctx, r.ID, at) })
 		}))
 	}
+	return w.otherAccounts(rows, r, l.Engine)
+}
+
+// otherAccounts offers a new account or a different engine for the same work.
+func (w *window) otherAccounts(rows []row, r Run, engine string) []row {
+	n := w.needs.Work
 	for _, a := range r.accounts {
 		label := "Go on with " + cmp.Or(inWords(w.runWith(r)...), "the same engine") + ", account " + oneLine(a.Name)
 		if r.Mode.Name != "" {
@@ -108,7 +120,7 @@ func (w *window) limitRows(r Run, width int) []row {
 		return rows
 	}
 	for _, e := range w.engines {
-		if e.ID == l.Engine {
+		if e.ID == engine {
 			continue
 		}
 		c := w.whole(Choice{EngineID: e.ID})

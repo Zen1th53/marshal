@@ -28,6 +28,10 @@ type sheet struct {
 	// again returns how to read once more what the page shows, for when something was changed
 	// elsewhere; nil where that changes nothing. See readAgain.
 	again func() func() (func(), error)
+
+	// Refresh a held branch when it becomes available, even during a read.
+	branchReady   func()
+	branchPending bool
 }
 
 type row struct {
@@ -62,6 +66,10 @@ func (w *window) load(p *page, failed string, get func() (func(), error)) {
 			before := p.shown
 			if put != nil {
 				put()
+			}
+			if w.page == p && p.sheet != nil && p.sheet.branchPending {
+				p.sheet.branchPending = false
+				p.sheet.branchReady()
 			}
 			// Only rows that move can come under a second click.
 			if !slices.EqualFunc(before, p.view(w, actions.Now{}).Rows, func(a, b screen.Row) bool { return a.Label == b.Label }) {

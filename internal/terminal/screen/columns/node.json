@@ -1,0 +1,5 @@
+{
+  "address": "terminal/screen/columns",
+  "does": "Fits two live replies side by side and aligns their rows.",
+  "children": []
+}

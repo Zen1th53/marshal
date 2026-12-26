@@ -149,6 +149,14 @@ func TestBranchIsHeld(t *testing.T) {
 	s.tap("[ Look again ]")
 	s.sees("old/hours")
 	s.loses(why)
+
+	held.set(why)
+	s.post((*window).openBranches)
+	s.sees(why)
+	held.set("")
+	told <- Said{ID: "ready", Text: "Hours can be taken in.", Opens: SaidBranch, Which: "old/hours"}
+	s.sees("old/hours")
+	s.loses(why)
 }
 
 // What is put away here is told, so that it can go in the other windows too.

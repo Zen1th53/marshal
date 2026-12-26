@@ -26,6 +26,7 @@ const (
 // Screen paints the window. It remembers only where the conversation is
 // scrolled to and the rows it broke before.
 type Screen struct {
+	pair   pairRows
 	known  map[int]known
 	total  int // rows of the conversation at the last painting
 	scroll int // rows below the window, 0 at the end
@@ -60,7 +61,8 @@ type Frame struct {
 	page             place // where the page is, no width for none
 	pageRows         int
 
-	Hides bool // some text has come that is not shown yet: it wants to be painted again soon
+	QuitBlocked bool // the warning could not be shown
+	Hides       bool // some text has come that is not shown yet: it wants to be painted again soon
 
 	PageFirst, PageRoom int // the page's top row, and how many fit
 }
@@ -87,7 +89,13 @@ func (f Frame) FieldPlace(x, y int) (row, col int) {
 }
 
 // BoxWidth is the width the text being written has on a screen of cols cells.
-func BoxWidth(cols int) int { return max(cols-boxLeft-boxRight, 2) }
+func (w Writing) BoxWidth(cols int) int {
+	room := cols - boxLeft - boxRight
+	if label := w.recipient(cols); label != "" {
+		room -= canvas.Width(label) + 1
+	}
+	return max(room, 2)
+}
 
 // Scroll moves the conversation; up is positive.
 func (s *Screen) Scroll(rows int) { s.scroll = max(s.scroll+rows, 0) }
@@ -130,8 +138,7 @@ func (s *Screen) Paint(v View) Frame {
 		return c.Painted(colours)
 	}
 	if v.Rows < leastTotal || v.Cols < 30 {
-		c.Put(0, 0, canvas.Cut("Marshal needs more room", v.Cols), canvas.Strong, "")
-		c.Put(0, 1, "[ "+v.Quit.Label+" ]", canvas.Press, v.Quit.ID)
+		f.QuitBlocked = paintSmall(c, v)
 		f.Painted = painted()
 		return f
 	}
@@ -164,6 +171,27 @@ func (s *Screen) Paint(v View) Frame {
 	}
 	f.Painted = painted()
 	return f
+}
+
+// Keep the destructive choice off screen unless the whole warning fits.
+func paintSmall(c *canvas.Canvas, v View) bool {
+	if v.QuitWarning == "" {
+		c.Put(0, 0, canvas.Cut("Marshal needs more room", v.Cols), canvas.Strong, "")
+		c.Put(0, 1, "[ "+v.Quit.Label+" ]", canvas.Press, v.Quit.ID)
+		return false
+	}
+	lines := canvas.Wrap(v.QuitWarning, max(1, v.Cols))
+	if v.Cols < 8 || len(lines)+1 > v.Rows || v.Cols < 17 && len(lines)+2 > v.Rows {
+		c.Put(0, 0, canvas.Cut("Enlarge to quit", v.Cols), canvas.Strong, "")
+		c.Put(0, 1, "[ Stay ]", canvas.Press, Close)
+		return true
+	}
+	for y, line := range lines {
+		c.Put(0, y, line, canvas.Strong, "")
+	}
+	c.Put(0, len(lines), "[ Stay ]", canvas.Press, Close)
+	c.Put(v.Cols-8, v.Rows-1, "[ Quit ]", canvas.Press, ConfirmQuit)
+	return false
 }
 
 func (s *Screen) paintTop(c *canvas.Canvas, v View) {
@@ -280,9 +308,6 @@ func paintSend(c *canvas.Canvas, v View) {
 	case w.Stop.ID != "":
 		c.Put(v.Cols-9, y, "[ "+w.Stop.Label+" ]", canvas.Press, w.Stop.ID)
 		if above := y - 1; w.Later && w.Ready && len(w.Rows) > 0 {
-			if len(w.Rows) == 1 && len(w.Files)+len(w.Folded) == 0 && whoWidth(v) > v.Cols-12 {
-				above-- // there the buttons of who answers need the whole row
-			}
 			c.Put(v.Cols-10, above, "[ Later ]", canvas.Press, Send)
 		}
 	case w.Ready:
@@ -292,45 +317,56 @@ func paintSend(c *canvas.Canvas, v View) {
 	}
 }
 
-const whoAnswers = "Who answers: "
+func (w Writing) recipient(cols int) string {
+	for _, way := range w.Who {
+		label := "[ " + way[w.WhoNow].Label + " ▾ ]"
+		if canvas.Width(label)+1 <= min(cols-boxLeft-boxRight-2, max(11, cols/2)) {
+			return label
+		}
+	}
+	return ""
+}
 
-// whoWay is the first way to show who answers that has room, the shortest one if none has.
-func whoWay(v View) []Button {
-	if len(v.Writing.Who) == 0 {
+// Put the choices above the draft only while the opener is active.
+// Leave the last ten cells clear for Later.
+func (w Writing) choices(cols, most int) []line {
+	if !w.Choosing {
 		return nil
 	}
-	for _, way := range v.Writing.Who {
-		if waysWidth(way) <= v.Cols-12 { // Later can stand at the end of the row
-			return way
+	room := cols - 2
+	if w.Later && w.Ready {
+		room -= 10
+	}
+	for _, way := range w.Who {
+		var rows []line
+		used := room
+		for i, b := range way {
+			text := "[ " + b.Label + " ]"
+			if i == w.Highlight {
+				text = "[●" + b.Label + " ]"
+			}
+			size := canvas.Width(text)
+			if size > room {
+				rows = nil
+				break
+			}
+			if used+1+size > room {
+				rows = append(rows, nil)
+				used = 0
+			} else {
+				j := len(rows) - 1
+				rows[j] = append(rows[j], piece{text: " "})
+				used++
+			}
+			j := len(rows) - 1
+			rows[j] = append(rows[j], piece{text, canvas.Press, b.ID})
+			used += size
+		}
+		if len(rows) > 0 && len(rows) <= most {
+			return rows
 		}
 	}
-	return v.Writing.Who[len(v.Writing.Who)-1]
-}
-
-func whoWidth(v View) int { return waysWidth(whoWay(v)) }
-
-func waysWidth(way []Button) int {
-	width := 0
-	for _, b := range way {
-		width += canvas.Width(b.Label) + 5
-	}
-	return width
-}
-
-// paintWho paints the choice of who answers. The sign of the chosen one takes the place
-// of a space, so that no button moves when another one is chosen.
-func paintWho(c *canvas.Canvas, v View, y int) {
-	way, x := whoWay(v), 1
-	if waysWidth(way)+len(whoAnswers) <= v.Cols-12 {
-		x = c.Put(x, y, whoAnswers, canvas.Dim, "")
-	}
-	for i, b := range way {
-		sign := " "
-		if i == v.Writing.WhoNow {
-			sign = "●"
-		}
-		x = c.Put(x, y, "["+sign+b.Label+" ]", canvas.Press, b.ID) + 1
-	}
+	return nil
 }
 
 // paintBox paints the message box and returns the row it begins on.
@@ -351,11 +387,9 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 		used += width
 	}
 	most := max(v.Rows-1-1-topRows-leastBody, 1)
-	who := 0
-	if len(w.Who) > 0 {
-		who = 1
-		most = max(most-1, 1)
-	}
+	choices := w.choices(v.Cols, most-1)
+	who := len(choices)
+	most -= who
 	height := min(len(w.Rows), boxMost, most)
 	if room := most - height; len(fileRows) > room {
 		fileRows = fileRows[len(fileRows)-room:]
@@ -375,8 +409,12 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 			x = c.Put(x, top+1+i, "[ "+file.Label+" ]", canvas.Press, file.ID) + 1
 		}
 	}
-	if who > 0 {
-		paintWho(c, v, top+1+len(fileRows))
+	for i, row := range choices {
+		end := v.Cols - 1
+		if w.Later && w.Ready {
+			end -= 10
+		}
+		row.paint(c, max(1, end-canvas.Width(row.text())), top+1+len(fileRows)+i)
 	}
 	y := top + 1 + len(fileRows) + who
 	c.Clear(0, y, v.Cols, height, Box)
@@ -384,11 +422,15 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 		c.Put(boxLeft, y+i, w.Rows[first+i], canvas.Plain, Box)
 	}
 	if len(w.Rows) == 1 && w.Rows[0] == "" {
-		c.Put(boxLeft, y, canvas.Cut(w.Hint, BoxWidth(v.Cols)), canvas.Dim, Box)
+		c.Put(boxLeft, y, canvas.Cut(w.Hint, w.BoxWidth(v.Cols)), canvas.Dim, Box)
 	}
 	last := y + height - 1
 	c.Clear(0, last, boxLeft, 1, "")
-	c.Clear(v.Cols-boxRight, last, boxRight, 1, "")
+	right := boxLeft + w.BoxWidth(v.Cols)
+	c.Clear(right, last, v.Cols-right, 1, "")
+	if label := w.recipient(v.Cols); label != "" {
+		c.Put(right+1, last, label, canvas.Press, w.Opener.ID)
+	}
 	c.Put(1, last, "[ + ]", canvas.Press, Attach)
 	paintSend(c, v)
 	f.boxX, f.boxY, f.boxFirst = boxLeft, y, first
@@ -412,7 +454,12 @@ func (s *Screen) paintBody(c *canvas.Canvas, v View, top, bottom int) {
 	s.scroll = min(s.scroll, max(len(lines)-s.height, 0))
 	first := max(len(lines)-s.height-s.scroll, 0)
 	for i, l := range lines[first:min(first+s.height, len(lines))] {
-		l.paint(c, top+i)
+		if p, at := s.pair, first+i; at >= p.start && at < p.end {
+			height := min(first+s.height, p.end) - max(first, p.start)
+			p.paint(c, top+i, at, first, height, s.scroll == 0)
+		} else {
+			l.paint(c, 1, top+i)
+		}
 	}
 	if s.scroll > 0 {
 		label := "[ ↓ Newest ]"

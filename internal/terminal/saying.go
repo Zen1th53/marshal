@@ -31,7 +31,8 @@ func (w *window) takeSaid(s Said) {
 	if s.ID != "" {
 		at = slices.IndexFunc(w.notices, func(o Said) bool { return o.ID == s.ID })
 	}
-	switch gone := s.Gone || strings.TrimSpace(s.Text) == "" || w.merged[s.Which]; {
+	gone := s.Gone || strings.TrimSpace(s.Text) == "" || w.merged[s.Which]
+	switch {
 	case gone:
 		delete(w.putAway, s.ID)
 		if at < 0 {
@@ -53,6 +54,13 @@ func (w *window) takeSaid(s Said) {
 			}
 		}
 		w.notices = slices.Insert(w.notices, at, s)
+	}
+	if p := w.page; !gone && s.Opens == SaidBranch && p != nil && p.sheet != nil && p.sheet.branchReady != nil {
+		if p.waiting {
+			p.sheet.branchPending = true
+		} else {
+			p.sheet.branchReady()
+		}
 	}
 	if at == 0 {
 		w.moved = w.now() // another card is there now, or none
@@ -208,6 +216,11 @@ func (w *window) openBranch(name string, back func()) {
 			}
 			return func() { branch, diff, read = &all[at], got, true }, err
 		})
+	}
+	p.sheet.branchReady = func() {
+		if branch == nil {
+			look()
+		}
 	}
 	look()
 }

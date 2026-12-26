@@ -28,25 +28,11 @@ func (w Who) At() int {
 // Name is how one of the two is called.
 type Name struct{ Engine, Model string }
 
-func (n Name) whole() string {
-	if n.Engine == "" || n.Model == "" {
-		return n.Engine + n.Model
-	}
-	return n.Engine + " " + n.Model
-}
-
-// Labels are the words of the three buttons, the longest way first. The names of the
-// engines alone are used only when they tell the two apart, else those of the models.
+// Labels prefer model names. Roles distinguish identical or unknown names.
 func Labels(lead, second Name) [][3]string {
-	short := [2]string{lead.Engine, second.Engine}
-	if short[0] == short[1] {
-		short = [2]string{lead.Model, second.Model}
-	}
 	var ways [][3]string
-	for _, two := range [][2]string{{lead.whole(), second.whole()}, short} {
-		if two[0] != "" && two[1] != "" && two[0] != two[1] {
-			ways = append(ways, [3]string{"Both", "Only " + two[0], "Only " + two[1]})
-		}
+	if lead.Model != "" && second.Model != "" && lead.Model != second.Model {
+		ways = append(ways, [3]string{"to both", "only " + lead.Model, "only " + second.Model})
 	}
-	return append(ways, [3]string{"Both", "Only the lead", "Only the second"}, [3]string{"Both", "Lead", "Second"}, [3]string{"Both", "1st", "2nd"})
+	return append(ways, [3]string{"to both", "only the lead", "only the second"}, [3]string{"both", "lead", "second"}, [3]string{"both", "1st", "2nd"})
 }
