@@ -4,303 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/terminal/device"
+	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
-
-// Why an engine asks stands on the card as its own words, and a reply that failed for
-// want of a sign-in has the button for it.
-func TestReasonAndSignIn(t *testing.T) {
-	w, needs := joined()
-	did := make(chan string, 4)
-	needs.SignInAt = func(_ context.Context, at SignInPlace) <-chan StepLine {
-		did <- at.Engine + "/" + at.Account
-		out := make(chan StepLine, 1)
-		out <- StepLine{Line: "You are signed in.", Done: true}
-		close(out)
-		return out
-	}
-	s := sit(t, needs)
-	s.say(w, "dig")
-	w.stream <- Event{Kind: Question, Conversation: "c9", QuestionID: "q", Text: "May I dig?", Reason: "The bed is dry.", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}}
-	s.sees("The engine says why: “The bed is dry.”")
-	s.tap("[ Yes ]")
-	s.show("REASON")
-	w.stream <- Event{Kind: Failed, Text: "Nobody is signed in.", SignIn: &SignInPlace{Engine: "two", Account: "a2"}}
-	close(w.stream)
-	s.tap("[ Sign in to Engine Two ]")
-	s.did(did, "two/a2")
-	s.sees("You are signed in.")
-	s.tap("[ Write your message again ]")
-	s.sees("[ + ] dig")
-}
-
-// A mode that the engine went into between two replies goes with the next message. News
-// that this window does not know changes nothing.
-func TestPermissionMovedBetweenReplies(t *testing.T) {
-	w, needs := permitted()
-	news := make(chan News)
-	needs.News = func(context.Context) <-chan News { return news }
-	needs.OpenConversation = func(context.Context, string) ([]Past, error) { return nil, nil }
-	s := sit(t, needs)
-	s.say(w, "hello")
-	s.ends(w, Event{Kind: Thinking, Conversation: "c9", On: true}, Event{Kind: Finished})
-	engines, _, _ := needs.Engines(context.Background())
-	to := engines[0].Permissions[len(engines[0].Permissions)-1]
-	news <- News{Conversation: "elsewhere", Kind: PermissionMoved, Permission: engines[0].Permissions[0].ID}
-	news <- News{Conversation: "c9", Kind: PermissionMoved + 40}
-	news <- News{Conversation: "c9", Kind: PermissionMoved, Permission: to.ID}
-	s.lastHas(to.Name)
-	s.sees("Ready")
-	if strings.Contains(s.glass.text(), "At work in another conversation") {
-		t.Fatal("news of a mode was taken for a reply")
-	}
-	w.stream = make(chan Event)
-	if m := s.say(w, "again"); m.Permission != to.ID {
-		t.Fatalf("sent with %q", m.Permission)
-	}
-	close(w.stream)
-}
-
-// A worker that met a limit can wait for its end or go on with another engine.
-func TestWorkerAtALimit(t *testing.T) {
-	_, needs := joined()
-	did := make(chan string, 4)
-	until := time.Date(2026, 1, 5, 16, 30, 0, 0, time.Local)
-	stream := make(chan Event)
-	needs.Work = Work{
-		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
-		Build:     func(context.Context, Task, Choice) <-chan Event { return stream },
-		Runs: func() ([]Run, error) {
-			return []Run{{ID: "r1", Task: Task{Title: "Water"}, Engine: "one", State: RunFailed, Branch: "b1", Why: "The limit is reached.",
-				Limit: &UsedUp{Until: until, Engine: "one"}}}, nil
-		},
-		GoOn: func(_ context.Context, run string, c Choice) <-chan Event {
-			did <- run + " with " + c.EngineID
-			return nil
-		},
-		GoOnAt: func(_ context.Context, run string, at time.Time) <-chan Event {
-			did <- run + " at " + at.Format("15:04:05")
-			return nil
-		},
-	}
-	s := sit(t, needs)
-	s.menu("Functions")
-	s.tap("  Build")
-	s.press("water")
-	s.tap("[ Give it to a worker ]")
-	stream <- Event{Kind: Failed, Job: "r1", Text: "The limit is reached.", Limit: &UsedUp{Until: until, Engine: "one"}}
-	close(stream)
-	s.tap("[ Wait for the limit, or go on with another engine ]")
-	s.sees("A limit of Engine One is used up. It is free again at 16:30.")
-	s.show("LIMIT")
-	if strings.Contains(s.glass.text(), "Go on with Engine One") {
-		t.Fatal("the engine without room is offered")
-	}
-	s.tap("[ Go on with Engine Two ]")
-	s.did(did, "r1 with two")
-	s.menu("Functions")
-	s.tap("  All workers", "  Water", "[ Wait until 16:30, then go on with Engine One ]")
-	s.did(did, "r1 at 16:30:05")
-}
-
-// Work that was ordered elsewhere is found without taking the screen, and its question is
-// answered here. One that has its answer already, or gets it elsewhere, calls nobody.
-func TestWorkOrderedInTheChat(t *testing.T) {
-	_, needs := joined()
-	did := make(chan string, 4)
-	var mu sync.Mutex
-	asks, watched := "q2", 0
-	set := func(id string) { mu.Lock(); defer mu.Unlock(); asks = id }
-	stream := make(chan Event)
-	yes := []QuestionChoice{{ID: "y", Label: "Yes"}}
-	needs.Work = Work{
-		Functions: func(context.Context) []Function { return nil },
-		Jobs: func() []WorkJob {
-			mu.Lock()
-			defer mu.Unlock()
-			return []WorkJob{{ID: "r7", What: "build", Run: "r7", Title: "Dig a pond", Asks: asks}}
-		},
-		Runs: func() ([]Run, error) {
-			return []Run{{ID: "r7", Engine: "two", Model: "swift", State: RunRunning}}, nil
-		},
-		Watch: func(_ context.Context, id string) (<-chan Event, bool) {
-			mu.Lock()
-			defer mu.Unlock()
-			watched++
-			return stream, id == "r7"
-		},
-		AnswerJob: func(job, question, choice string) error { did <- job + question + choice; set(""); return nil },
-		StopJob:   func(string) {},
-	}
-	s := sit(t, needs)
-	s.sees("[ 1 at work ]")
-	s.sees("A new conversation") // the screen stays
-	stream <- Event{Kind: Question, Job: "r7", QuestionID: "q1", Text: "Here?", Choices: yes}
-	stream <- Event{Kind: Question, Job: "r7", QuestionID: "q2", Text: "How deep?", Choices: yes}
-	s.tap("[ A worker asks ]")
-	s.sees("How deep?")
-	s.lastHas("Engine Two Swift")
-	s.sees("Answered") // the first one
-	s.show("A JOB OF THE CHAT")
-	s.tap("[ Yes ]")
-	s.did(did, "r7q2y")
-	s.sees("✓ Yes")
-	s.tap("[ Back to the conversation ]")
-	set("q3")
-	stream <- Event{Kind: Question, Job: "r7", QuestionID: "q3", Text: "How wide?", Choices: yes}
-	s.sees("[ A worker asks ]")
-	set("") // the other window was first
-	s.sees("[ 1 at work ]")
-	stream <- Event{Kind: Finished, Job: "r7"}
-	close(stream)
-	s.sees("Build: Dig a pond has finished.")
-	mu.Lock()
-	defer mu.Unlock()
-	if watched != 1 {
-		t.Fatalf("followed %d times", watched)
-	}
-}
-
-func TestHelpers(t *testing.T) {
-	w, needs := joined()
-	s := sit(t, needs)
-	s.say(w, "dig")
-	w.stream <- Event{Kind: Helpers, Steps: []ToDoStep{{"Look for stones", ActivityStarted}, {"Fetch the spade", ActivityDone}}}
-	s.sees("Helpers: 1 of 2 done")
-	s.sees("• Look for stones")
-	w.stream <- Event{Kind: Helpers}
-	s.loses("Helpers")
-	w.stream <- Event{Kind: Finished}
-	close(w.stream)
-}
-
-func TestGitName(t *testing.T) {
-	_, needs := joined()
-	did := make(chan string, 4)
-	needs.Install = Install{
-		FirstUse: func(context.Context) []Check {
-			return []Check{{Name: "Your name in Git", Sentence: "Git does not know it.", CanWait: true, Button: &CheckButton{Label: "Tell Git your name", Step: StepGitName}}}
-		},
-		SaveGitName: func(_ context.Context, name, email string) error { did <- name + "|" + email; return nil },
-	}
-	s := sit(t, needs)
-	s.menu("Help and updates")
-	s.tap("  Is everything ready here", "[ Tell Git your name ]")
-	s.press("Ada Gardener")
-	s.tap("[ Save it ]")
-	s.sees("your email in the line under it")
-	s.press("\rada@example.org")
-	s.tap("[ Save it ]")
-	s.did(did, "Ada Gardener|ada@example.org")
-	s.sees("Git knows your name now.")
-}
-
-// What a memory says now is changed or forgotten only as the user has seen it.
-func TestMemoryAsSeen(t *testing.T) {
-	_, needs := joined()
-	did := make(chan string, 8)
-	seen := time.Date(2026, 1, 4, 9, 0, 0, 0, time.Local)
-	hidden := make(chan []NotTold, 1)
-	hidden <- nil
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	stale := true
-	needs.Memory = Memory{
-		Waiting: func() ([]Candidate, error) {
-			return []Candidate{{ID: "w", Title: "Use the hose", Changed: seen, Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}, nil
-		},
-		ChooseSeen: func(id, choice string, at time.Time) error {
-			did <- id + choice + at.Format("15:04")
-			if stale {
-				stale = false
-				return errors.New("this memory was changed in the meantime; look at it again first")
-			}
-			return nil
-		},
-		Search: func(string) ([]Remembered, error) {
-			return []Remembered{{ID: "m1", Title: "Water at dusk", Body: "Never at noon.", Kind: "decision", Made: seen, Changed: seen}}, nil
-		},
-		EditSeen: func(id, title, body, kind string, at time.Time) error {
-			did <- id + title + "|" + body + at.Format("15:04")
-			return nil
-		},
-		Forget: func(id, why string, at time.Time) error { did <- id + why + at.Format("15:04"); return nil },
-		History: func(string) ([]MemoryStep, error) {
-			return []MemoryStep{{What: "kept", At: seen}, {What: "changed", At: seen.Add(time.Hour), By: "you", Before: &MemoryText{"Water at dawn", "Early.", "fact"}}}, nil
-		},
-		BringBack: func(id string, at time.Time) error { did <- "back " + id + at.Format("15:04"); return nil },
-		Gone: func() ([]MemoryGone, error) {
-			return []MemoryGone{{Title: "Old hose", Kind: "fact", Kept: true, Why: "It leaked", At: seen}}, nil
-		},
-		WriteFile: func() (string, []byte, error) { return "memories.json", []byte("all of it"), nil },
-		LookInFile: func(content []byte) ([]MemoryInFile, error) {
-			if string(content) != "all of it" {
-				return nil, errors.New("another file")
-			}
-			return []MemoryInFile{{ID: "f1", Title: "Sow in May"}, {ID: "f2", Title: "Rake"}, {ID: "f3", Title: "Water", Known: true}}, nil
-		},
-		TakeFromFile: func(_ []byte, ids []string) (int, error) {
-			did <- "take " + strings.Join(ids, ",")
-			return len(ids), nil
-		},
-		NotTold: func() ([]NotTold, error) { h := <-hidden; hidden <- h; return h, nil },
-		Tell: func(reader, author string, told bool) error {
-			did <- fmt.Sprint(reader, "<", author, told)
-			<-hidden
-			hidden <- []NotTold{{reader, author}}
-			return nil
-		},
-	}
-	s := sit(t, needs)
-	s.tap("[ Keep ]")
-	s.did(did, "wkeep09:00")
-	s.sees("This memory was changed in the meantime; look at it again first.")
-	s.tap("[ Keep ]") // it waits again
-	s.did(did, "wkeep09:00")
-	s.menu("Memory")
-	s.tap("  Water at dusk", "[ What happened to it ]")
-	s.sees("Water at dawn")
-	s.show("HISTORY")
-	s.tap("[ Bring this text back ]")
-	s.did(did, "back m110:00")
-	s.tap("  Water at dusk", "[ Change it ]")
-	s.press("!")
-	s.tap("[ Remember it ]")
-	s.did(did, "m1Water at dusk|Never at noon.!09:00")
-	s.tap("  Water at dusk", "[ Forget it ]")
-	s.press("Too wet")
-	s.tap("[ Yes, forget it ]")
-	s.did(did, "m1Too wet09:00")
-
-	s.tap("[ Forgotten ones, files and engines ]", "  What was forgotten")
-	s.sees("“It leaked”")
-	s.tap("[ Back ]", "  Save all memories in a file")
-	s.tap("[ Save the memories in this folder ]")
-	s.sees("It is saved in")
-	if got, err := os.ReadFile(filepath.Join(home, "memories.json")); err != nil || string(got) != "all of it" {
-		t.Fatalf("%q %v", got, err)
-	}
-	s.tap("[ Back ]", "  Take memories from a file", "  memories.json")
-	s.sees("is here already")
-	s.show("A FILE WITH MEMORIES")
-	s.tap("● Rake", "[ Keep 1 memory ]") // the file is outside the message
-	s.did(did, "take f1")
-	s.sees("1 memory is new here.")
-	s.tap("[ Forgotten ones, files and engines ]", "  Which engine is told of whose work")
-	s.sees("What Engine Two did is told to")
-	s.tap("● Engine Two")
-	s.did(did, "two<onefalse")
-	s.show("WHO IS TOLD")
-}
 
 func TestTestsGoalLeftoversAndBranches(t *testing.T) {
 	_, needs := joined()
@@ -409,101 +119,6 @@ func TestTestsGoalLeftoversAndBranches(t *testing.T) {
 	s.did(did, "bring spring")
 }
 
-type shut struct {
-	io.Reader
-	closed chan string
-}
-
-func (s shut) Close() error { s.closed <- "closed"; return nil }
-
-func TestCopiesAndTalks(t *testing.T) {
-	w, needs := joined()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	if err := os.WriteFile(filepath.Join(home, "garden.marshal-copy"), []byte("older"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	did := make(chan string, 8)
-	needs.Copies = Copies{
-		List: func() ([]SavedCopy, int, error) {
-			return []SavedCopy{{ID: "k1", Name: "garden", Same: true, Size: 2e6}}, 1, nil
-		},
-		Save:   func() error { did <- "save"; return nil },
-		Check:  func(id string) error { did <- "check " + id; return errors.New("this copy is damaged") },
-		Remove: func(id string) error { did <- "remove " + id; return nil },
-		Open: func(id string) (string, io.ReadCloser, error) {
-			return "garden.marshal-copy", shut{strings.NewReader("whole"), did}, nil
-		},
-		Take: func(from io.Reader) error { all, _ := io.ReadAll(from); did <- "take " + string(all); return nil },
-	}
-	needs.Elsewhere = func(context.Context) ([]Talk, []string, error) {
-		return []Talk{{ID: "far", Title: "Which seeds", Engine: "Engine Two"}, {Title: "Too old"}}, []string{"One folder could not be read."}, nil
-	}
-	s := sit(t, needs)
-	s.menu("Help and updates")
-	s.tap("  Saved copies of what Marshal keeps")
-	s.sees("1 copy cannot be read.")
-	s.tap("[ Save a copy now ]")
-	s.did(did, "save")
-	s.sees("The copy is saved.")
-	s.show("COPIES")
-	s.tap("  garden", "[ Is it whole? ]")
-	s.did(did, "check k1")
-	s.sees("This copy is damaged.")
-	s.tap("[ Save it as a file, for another disk or computer ]", "[ Save the copy in this folder ]")
-	s.did(did, "closed")
-	s.sees("2.marshal-copy") // the other file stays
-	if got, _ := os.ReadFile(filepath.Join(home, "garden.marshal-copy")); string(got) != "older" {
-		t.Fatalf("overwritten with %q", got)
-	}
-	s.tap("[ Back ]", "[ Remove it ]", "[ Yes, remove it ]")
-	s.did(did, "remove k1")
-	s.tap("[ Add a copy from a file ]", "  garden 2.marshal-copy")
-	s.did(did, "take whole")
-	s.sees("The copy is in the list.")
-	s.tap("[ Close ]")
-	s.menu("Conversations")
-	s.tap("[ Conversations held outside Marshal ]")
-	s.sees("One folder could not be read.")
-	s.sees("It cannot be shown here.")
-	s.show("ELSEWHERE")
-	s.tap("  Which seeds")
-	s.did(w.opened, "far")
-	s.sees("The one in the title.")
-}
-
-// No size breaks the new rows, also with few signs.
-func TestSizesOfRound6(t *testing.T) {
-	_, needs := joined()
-	needs.SignInAt = func(context.Context, SignInPlace) <-chan StepLine { return nil }
-	needs.Elsewhere = func(context.Context) ([]Talk, []string, error) { return nil, nil, nil }
-	long := strings.Repeat("宽 words ", 30)
-	engines, _, _ := needs.Engines(context.Background())
-	for _, cols := range []int{1, 9, 23, 30, 51, 77, 100, 121} {
-		for _, rows := range []int{1, 9, 14, 30, 70} {
-			for _, able := range []device.Ability{{}, {Plain: true, Few: true, Still: true}} {
-				frame(needs, cols, rows, func(w *window) {
-					w.able, w.engines = able, engines
-					w.main.turn = &turn{began: true, cancel: func() {}, helpers: slices.Repeat([]ToDoStep{{long, ActivityStarted}, {long, 0}}, 5)}
-					w.question(w.main, w.main.turn, Event{QuestionID: "q", Text: long, Reason: long, Choices: []QuestionChoice{{ID: "y", Label: long}}})
-					w.fail(w.main, long, &Button{Title: long}, &SignInPlace{Engine: "one"})
-					w.paint()
-					w.openSheet(&sheet{title: long, rows: func(width int) []row {
-						return w.limitRows(Run{ID: "r", State: RunFailed, Branch: "b", Limit: &UsedUp{Engine: "one", Model: true}}, width)
-					}})
-					w.paint()
-					w.page = &page{kind: filesPage, show: -1, folder: "/", choosing: true, want: &want{title: long, button: long}}
-					w.paint()
-					w.page = &page{kind: conversationsPage, show: -1}
-					w.paint()
-					w.page.kind, w.page.want = sheetPage, nil
-					w.page.sheet = &sheet{title: "x", rows: func(width int) []row { return w.reviewRows(&Review{Findings: []Finding{{long, long, "high"}}}, width) }}
-				})
-			}
-		}
-	}
-}
-
 // What could not be read is not said to be empty.
 func TestNotReadIsNotNothing(t *testing.T) {
 	_, needs := joined()
@@ -542,4 +157,312 @@ func TestNotReadIsNotNothing(t *testing.T) {
 	s.sees("The folders cannot be listed.")
 	s.sees("1 folder and 0 branches removed")
 	not("Nothing is left")
+}
+
+func TestRunTellsTestsReviewAndMode(t *testing.T) {
+	_, needs := joined()
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return nil },
+		Runs: func() ([]Run, error) {
+			return []Run{{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Mode: Permission{ID: "e", Name: "Accept edits"},
+				ReviewWhy: "The review was stopped.",
+				Check:     &TestRun{Command: "go test ./...", State: "not run", Why: "Go is missing.", Output: "no go here\n", Took: 2 * time.Second}}}, nil
+		},
+	}
+	s := sit(t, needs)
+	s.tap("[ A result waits for you ]")
+	s.sees("Accept edits")
+	s.sees("tests not run")
+	s.sees("The last review did not come to its end. The review was stopped.")
+	s.sees("They did not run.")
+	s.sees("no go here")
+	s.show("A RUN")
+}
+
+// Changes of the user that are in the way of a merge are committed or put aside with one
+// click, and the page says where they are.
+func TestOwnChangesInTheWay(t *testing.T) {
+	_, needs := joined()
+	var mu sync.Mutex
+	run := Run{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "worker-1"}
+	did := make(chan string, 2)
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return nil },
+		Runs:      func() ([]Run, error) { mu.Lock(); defer mu.Unlock(); return []Run{run}, nil },
+		Accept: func(context.Context, string) (Delivery, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			run.InTheWay = []string{"beds.txt"}
+			return Delivery{}, errors.New("Nothing was merged.")
+		},
+		AcceptPast: func(_ context.Context, id string, aside bool) (Delivery, string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			run.State, run.InTheWay = RunAccepted, nil
+			did <- fmt.Sprint(id, " ", aside)
+			return Delivery{Into: "main"}, "Your changes to beds.txt are put aside.", nil
+		},
+	}
+	s := sit(t, needs)
+	s.post(func(w *window) { w.openRun("r1", w.closePage) })
+	s.tap("[ Merge it into your branch ]")
+	s.sees("Nothing was merged.")
+	s.sees("beds.txt")
+	s.sees("[ Commit my changes, then merge ]")
+	s.show("IN THE WAY")
+	s.tap("[ Put my changes aside, then merge ]")
+	s.did(did, "r1 true")
+	s.sees("Your changes to beds.txt are put aside.")
+	s.loses("then merge ]")
+}
+
+// A design that is written while the user is in the conversation comes there.
+func TestDesignComesToTheUser(t *testing.T) {
+	_, needs := joined()
+	stream := make(chan Event)
+	var now kept[string]
+	text := "# The beds\n\n" + strings.Repeat("- one more bed\n", 20) + "- the last bed"
+	needs.Work = Work{Functions: func(context.Context) []Function { return nil },
+		Design: func(context.Context, string, []File, Choice) <-chan Event { return stream },
+		Goal:   func() (Goal, error) { return Goal{Orders: []string{"Make a garden"}, Design: now.get()}, nil }}
+	s := sit(t, needs)
+	s.menu("Functions")
+	s.tap("  What the tasks are for", "[ Let an engine write the design ]", "[ Write the design ]")
+	stream <- Event{Kind: TextPiece, Job: "d", Text: "I look at the beds."}
+	s.sees("I look at the beds.") // what the engine writes stands where it was ordered
+	s.tap("[ Back to the conversation ]")
+	now.set(text)
+	stream <- Event{Kind: Finished, Job: "d"}
+	close(stream)
+	s.sees("The design is written")
+	s.sees("Make a garden")
+	s.sees("one more bed")
+	s.show("DESIGN")
+	s.tap("more lines ]")
+	s.sees("the last bed")
+	s.tap("[ All right ]")
+	s.loses("the last bed")
+}
+
+// The open page of what has changed sees files that the user changes himself.
+func TestSourcesAreReadAgain(t *testing.T) {
+	_, needs := joined()
+	var mu sync.Mutex
+	var changed []Source
+	needs.Work.Functions = func(context.Context) []Function { return nil }
+	needs.Work.Sources = func(context.Context) ([]Source, error) { mu.Lock(); defer mu.Unlock(); return changed, nil }
+	s := sit(t, needs)
+	s.within(func(w *window) bool { w.openSources(); return true })
+	s.sees("Nothing has changed here.")
+	mu.Lock()
+	changed = []Source{{ID: "w", Name: "Changes in no commit yet"}}
+	mu.Unlock()
+	s.within(func(w *window) bool { w.readAgain(); return true })
+	s.sees("Changes in no commit yet")
+}
+
+// While a review runs the page says so and offers no second one.
+func TestUnderReview(t *testing.T) {
+	c := newCrew()
+	c.jobs, c.runs = nil, []Run{{ID: "r1", Task: Task{Title: "Rake"}, State: RunFinished, Branch: "b1", Reviewing: true}}
+	_, needs := c.needs()
+	needs.Work.Review = func(context.Context, string, Choice) <-chan Event { return nil }
+	s := c.sit(t, needs)
+	s.tap("[ A result waits for you ]")
+	s.sees("being reviewed")
+	if strings.Contains(s.glass.text(), "fresh eyes") {
+		t.Error("a second review is offered")
+	}
+	c.change(func() { c.runs[0].Reviewing = false })
+	s.sees("[ Let fresh eyes look at it ]")
+}
+
+// The reviews of the user's own changes are found again, also when nothing has changed since,
+// and the one that has just ended is opened by its button.
+func TestReviewsOfOwnChanges(t *testing.T) {
+	c := newCrew()
+	c.jobs, c.runs = nil, nil
+	_, needs := c.needs()
+	needs.Work.Sources = func(context.Context) ([]Source, error) {
+		return []Source{{ID: "folder", Name: "Not committed yet"}}, nil
+	}
+	needs.Work.Changes = func(context.Context, string) (Diff, error) { return Diff{Files: []Changed{{Path: "a.txt"}}}, nil }
+	needs.Work.ReviewChanges = func(context.Context, string, Choice) <-chan Event { return c.stream }
+	needs.Work.OwnReviews = func() ([]OwnReview, error) {
+		return []OwnReview{{ID: "gone", Name: "An old commit"},
+			{ID: "folder", Name: "Not committed yet", Review: Review{Engine: "one", Findings: []Finding{{Place: "a.txt:3", Wrong: "The gate is open."}}}}}, nil
+	}
+	s := sit(t, needs)
+	s.tap("[ Actions ]", "  Functions", "  What has changed")
+	s.sees("1 finding")
+	s.show("REVIEWS")
+	s.tap("  An old commit")
+	s.sees("Nothing is wrong.")
+	s.post(func(w *window) { w.openSource(Source{ID: "folder", Name: "Not committed yet"}) })
+	s.tap("[ Let fresh eyes look at it ]")
+	c.stream <- Event{Kind: Finished, Job: "j1"}
+	close(c.stream)
+	s.tap("[ Show the review ]")
+	s.sees("The gate is open.")
+}
+
+// The user goes on in an ended worker's own session, which stays open until a click.
+func TestReopen(t *testing.T) {
+	c := newCrew()
+	c.jobs, c.runs = nil, []Run{{ID: "r1", Task: Task{Title: "Rake"}, State: RunFinished, Branch: "b1", Reopens: true}}
+	_, needs := c.needs()
+	needs.Work.Reopen = func(_ context.Context, run, words string) <-chan Event { c.did <- run + " " + words; return c.stream }
+	needs.Work.LetFinish = func(run string) error { c.did <- "finish " + run; return nil }
+	s := sit(t, needs)
+	s.tap("[ A result waits for you ]", "[ Go on in its own session ]")
+	s.press("Why the left side?")
+	s.sees("Why the left side?")
+	s.tap("[ Go on with it ]")
+	s.did(c.did, "r1 Why the left side?")
+	c.stream <- Event{Kind: TextPiece, Job: "r9", Text: "It was dry."}
+	s.sees("It was dry.")
+	s.tap("[ Let it finish ]")
+	s.did(c.did, "finish r9")
+	s.gone("[ Let it finish ]")
+	c.stream <- Event{Kind: Finished, Job: "r9"}
+	close(c.stream)
+}
+
+// Of one task only the newest version stands in the lists, and a merge that was mended
+// says that the user's own lines may be gone.
+func TestVersionsOfATask(t *testing.T) {
+	_, needs := joined()
+	at := time.Date(2026, 1, 5, 13, 0, 0, 0, time.Local)
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return []Function{{ID: "deliver", Name: "Deliver", Ready: true}} },
+		Runs: func() ([]Run, error) {
+			return []Run{{ID: "r3", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b3", Started: at, Dropped: []Dropped{{Path: "greet.go", Lines: []string{"\treturn \"HELLO\""}}}},
+				{ID: "r2", Task: Task{Title: "Water"}, State: RunAccepted, Branch: "b2", Started: at.Add(-time.Hour), GoneOn: true, Next: "r3"},
+				{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Started: at.Add(-2 * time.Hour), GoneOn: true, Next: "r3"}}, nil
+		},
+		Accept: func(context.Context, string) (Delivery, error) { return Delivery{}, nil },
+	}
+	s := sit(t, needs)
+	s.menu("Functions")
+	s.tap("  Deliver")
+	s.sees("finished  13:00")
+	if text := s.glass.text(); strings.Contains(text, "11:00") || strings.Contains(text, "earlier") {
+		t.Fatalf("an earlier version is offered:\n%s", text)
+	}
+	s.tap("  Water")
+	s.sees(`− return "HELLO"`)
+	s.sees("[ Merge it into your branch ]")
+	s.show("MENDED")
+	s.tap("[ Close ]")
+	s.menu("Functions")
+	s.tap("  All workers", "[ Show 2 earlier versions ]")
+	s.sees("earlier version  12:00")
+	s.sees("earlier version  11:00")
+	if strings.Contains(s.glass.text(), "merged") {
+		t.Fatal("an earlier version is called merged")
+	}
+	s.show("VERSIONS")
+	s.tap("earlier version  11:00")
+	s.sees("Another worker went on from this work.")
+	s.tap("[ Show the newest version ]")
+	s.sees("this goes that stands in your branch now")
+}
+
+// Findings are read as findings where a reviewer writes them.
+func TestFindingsInTheReview(t *testing.T) {
+	_, needs := joined()
+	text := frame(needs, 100, 30, func(w *window) {
+		w.add(w.main, screen.Entry{Kind: screen.Reply, Text: "Finding: medium | a.txt:1 | It is left over.\nFinding: low | b.md:4 | It promises too"})
+	})
+	if strings.Contains(text, "Finding:") || strings.Contains(text, "|") || !strings.Contains(text, "Medium  a.txt:1\n") || !strings.Contains(text, "It is left over.") {
+		t.Fatal(text)
+	}
+}
+
+// What an earlier Marshal has left is shown, and no click here removes it.
+func TestOlderLeftoversStay(t *testing.T) {
+	_, needs := joined()
+	needs.Work.Functions = func(context.Context) []Function { return nil }
+	needs.Work.Leftovers = func(context.Context) ([]Leftover, error) {
+		return []Leftover{{ID: "o", Title: "Hours", Folder: true, Size: 2048, Branch: "old/hours", Older: true}}, nil
+	}
+	needs.Work.RemoveLeftovers = func(context.Context, []string, bool, bool) (Removed, error) {
+		t.Error("removed")
+		return Removed{}, nil
+	}
+	s := sit(t, needs)
+	s.tap("[ Functions ]", "  What old work has left")
+	s.sees("belongs to the earlier Marshal, so it stays as it is")
+	s.tap("  Hours")
+	s.sees("old/hours")
+	s.show("LEFT BY AN EARLIER ONE")
+	if strings.Contains(s.glass.text(), "Remove") {
+		t.Error("it can be removed")
+	}
+}
+
+// A result that waits has a button until it is decided. It goes back with the
+// findings, to another engine; tasks go by one click; a worker can be told.
+func TestMoreWorkOnAResult(t *testing.T) {
+	_, needs := joined()
+	did := make(chan string, 8)
+	streams := make(chan chan Event, 4)
+	stream := func(what string, c Choice) <-chan Event {
+		did <- what + " " + c.EngineID + "/" + c.ModelID
+		one := make(chan Event)
+		streams <- one
+		return one
+	}
+	tasks := make(chan []Task, 1)
+	tasks <- []Task{{ID: "t1", Title: "Weed"}}
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
+		Tasks:     func() ([]Task, error) { l := <-tasks; tasks <- l; return l, nil },
+		Build:     func(_ context.Context, t Task, c Choice) <-chan Event { return stream("build "+t.Do, c) },
+		Runs: func() ([]Run, error) {
+			return []Run{{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Files: 2, Added: 5, Removed: 1, TokensOut: 1200,
+				Review: &Review{Findings: []Finding{{Place: "a.go:3", Wrong: "It leaks."}}}}}, nil
+		},
+		Review:     func(_ context.Context, _ string, c Choice) <-chan Event { return stream("review", c) },
+		Return:     func(_ context.Context, run, words string, c Choice) <-chan Event { return stream(run+": "+words, c) },
+		Tell:       func(_ context.Context, run, words string) error { did <- run + " < " + words; return nil },
+		RemoveTask: func(id string) error { <-tasks; tasks <- nil; did <- "remove " + id; return nil },
+		StopJob:    func(job string) { did <- "stop " + job },
+		Usual:      func(what string) Choice { return Choice{EngineID: "one", ModelID: "small"} },
+	}
+	s := sit(t, needs)
+	s.tap("[ A result waits for you ]")
+	s.sees("2 files changed, +5 −1 · 1,200 tokens out")
+	s.show("A RESULT")
+	s.tap("Engine One Small", "  Swift", "[ Send it back with a word ]")
+	s.sees("The reviewer's findings go along")
+	s.press("Less water.")
+	s.show("SEND IT BACK")
+	s.tap("[ Send it back ]")
+	s.did(did, "r1: Less water.\n\nA reviewer found:\n- a.go:3 It leaks. two/swift")
+	one := <-streams
+	one <- Event{Kind: Thinking, Job: "r1", On: true}
+	s.tap("[ Write to the worker ]")
+	s.press("Use the can.")
+	s.tap("[ Send it ]")
+	s.did(did, "r1 < Use the can.")
+	s.sees("▌ Use the can.")
+	s.tap("[ Actions ]", "  Functions")
+	s.tap("  Build")
+	s.sees("Engine One Small") // the choice from before was for that work only
+	s.tap("[ Remove ]")
+	s.did(did, "remove t1")
+	s.loses("Weed")
+	s.press("Dig")
+	s.tap("[ Give it to a worker ]")
+	s.did(did, "build Dig one/small")
+	two := <-streams
+	two <- Event{Kind: Thinking, Job: "r2", On: true}
+	s.tap("[ Actions ]", "  Functions")
+	s.tap("[ Stop all work ]")
+	for range 2 {
+		<-did
+	}
+	close(one)
+	close(two)
 }

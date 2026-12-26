@@ -1,0 +1,112 @@
+package terminal
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+// Held messages go out in their order by one click.
+func TestHeldMessagesGo(t *testing.T) {
+	_, needs := joined()
+	did := make(chan string, 4)
+	kept := make(chan []Queued, 1)
+	kept <- []Queued{{ID: "a", Text: "first", Held: true}, {ID: "b", Text: "second", Held: true}}
+	no := func(context.Context, string, string) error { return nil }
+	three := func(context.Context, string, string, string) error { return nil }
+	needs.Queue = Queue{Add: func(context.Context, Message) error { return nil }, Change: three, Move: three, Remove: no, SendNow: no,
+		List: func(context.Context, string) ([]Queued, error) { k := <-kept; kept <- k; return k, nil },
+		GoOn: func(_ context.Context, c string) error { <-kept; kept <- nil; did <- "go on " + c; return nil }}
+	s := sit(t, needs)
+	s.tap("[ Go on with: Name the project's parts ]")
+	s.sees("Not sent yet")
+	if n := strings.Count(s.glass.text(), "Send all"); n != 1 {
+		t.Fatalf("%d buttons:\n%s", n, s.glass.text())
+	}
+	s.tap("[ Send all, one after the other ]")
+	s.did(did, "go on c1")
+	s.loses("Not sent yet")
+}
+
+// What is written during a reply waits, can be changed, moved and taken out, and
+// goes out by itself after a good end.
+func TestMessagesWait(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	s.say(w, "first")
+	for _, text := range []string{"second", "third", "fourth"} {
+		s.press(text)
+		s.sees("[ + ] " + text)
+		s.press("\r")
+		s.sees("  " + text)
+	}
+	s.show("WAITING")
+	w.stream <- Event{Kind: TextPiece, Conversation: "c5", Text: "Hm."}
+	s.sees("Hm.")
+	s.tap("[ Earlier ]") // the third one goes before the second
+	s.tap("[ Change ]")
+	s.sees("A message that waits")
+	s.press("!")
+	s.tap("[ Save it ]")
+	s.sees("third!")
+	old := w.stream
+	w.stream = make(chan Event)
+	old <- Event{Kind: Finished, Conversation: "c5"}
+	close(old)
+	if m := <-w.sent; m.Text != "third!" || m.Conversation != "c5" {
+		t.Fatalf("sent %+v", m)
+	}
+	<-w.turn
+	s.sees("[ Stop ]")
+	s.tap("[ Take it out ]")
+	s.loses("  second")
+	s.tap("[ Stop ]") // after a stop nothing goes out by itself
+	close(w.stream)
+	s.sees("Not sent yet")
+	w.stream = make(chan Event)
+	s.tap("[ Send now ]")
+	if m := <-w.sent; m.Text != "fourth" {
+		t.Fatalf("sent %+v", m)
+	}
+	<-w.turn
+	close(w.stream)
+}
+
+// Somebody else keeps what waits: the window only shows it and passes clicks on.
+func TestQueueElsewhere(t *testing.T) {
+	w, needs := joined()
+	did := make(chan string, 8)
+	kept := make(chan []Queued, 1)
+	kept <- nil
+	needs.Queue = Queue{
+		Change: func(context.Context, string, string, string) error { return nil },
+		Move:   func(context.Context, string, string, string) error { return nil },
+		Remove: func(context.Context, string, string) error { return nil },
+		List:   func(context.Context, string) ([]Queued, error) { k := <-kept; kept <- k; return k, nil },
+		Add: func(_ context.Context, m Message) error {
+			kept <- append(<-kept, Queued{ID: m.Text, Text: m.Text})
+			did <- m.Conversation + "+" + m.Text
+			return nil
+		},
+		SendNow: func(_ context.Context, c, id string) error { <-kept; kept <- nil; did <- c + "!" + id; return nil },
+	}
+	needs.StopReply = func(_ context.Context, id string) error { did <- "stop " + id; return nil }
+	s := sit(t, needs)
+	s.say(w, "first")
+	s.press("early")
+	s.sees(" early")
+	s.press("\r")
+	s.sees("Waits for the end")
+	w.stream <- Event{Kind: TextPiece, Conversation: "c5", Text: "Hm."}
+	s.did(did, "c5+early") // as soon as the conversation has a name
+	s.tap("[ Send now ]")
+	s.did(did, "c5!early")
+	s.loses("Waits for the end")
+	w.stream <- Event{Kind: AddedMessage, Text: "early"}
+	w.stream <- Event{Kind: TextPiece, Text: "Seen."}
+	s.sees("▌ early")
+	s.sees("Seen.")
+	s.tap("[ Stop ]") // it is said, and not only the context ended
+	s.did(did, "stop c5")
+	close(w.stream)
+}

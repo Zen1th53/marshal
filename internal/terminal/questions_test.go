@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,45 +10,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/terminal/device"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
-
-const pond = "# Dig a pond\n\n## Why\nThe garden is **dry**.\n\n## Steps\n- Mark the edge\n- Dig\n- Line it\n- Fill it\n- Plant reeds\n\n## Check\nNo water is lost."
-
-// A plan is read with its headings and lists before it is approved, and again afterwards.
-func TestPlanCard(t *testing.T) {
-	w, needs := joined()
-	s := sit(t, needs)
-	s.say(w, "dig")
-	w.stream <- Event{Kind: Question, Conversation: "c9", QuestionID: "q", Text: "Engine One wants to use ExitPlanMode:", Plan: pond,
-		Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No, keep planning", No: true}}}
-	s.sees("Engine One has made a plan. Is it to go ahead?")
-	s.sees("│ • Mark the edge")
-	s.show("PLAN")
-	if text := s.glass.text(); strings.Contains(text, "#") || strings.Contains(text, "ExitPlanMode") || strings.Contains(text, "**") {
-		t.Fatalf("the plan is raw:\n%s", text)
-	}
-	s.pass(time.Second)
-	s.tap("more lines ]")
-	s.sees("No water is lost.")
-	s.tap("[ Approve ]")
-	s.loses("No water is lost.")
-	s.tap("[ Show the plan ]")
-	s.sees("No water is lost.")
-	s.tap("[ Hide the plan ]")
-	s.loses("No water is lost.")
-	close(w.stream)
-}
-
-// A card that is no plan keeps its signs.
-func TestOtherCardsAreNoMarkdown(t *testing.T) {
-	_, needs := joined()
-	text := frame(needs, 100, 40, func(w *window) {
-		w.main.turn = &turn{began: true, cancel: func() {}}
-		w.question(w.main, w.main.turn, Event{QuestionID: "q", Text: "Engine One wants to change a.md:\n+ ## Rules\n- **old**", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}})
-	})
-	if !strings.Contains(text, "+ ## Rules") || !strings.Contains(text, "- **old**") {
-		t.Fatal(text)
-	}
-}
 
 func TestAskWords(t *testing.T) {
 	flat := "Claude Code wants to use ExitPlanMode:\nplan: # Create a.txt ## Why It is missing.\nplanFilePath: /home/me/.claude/plans/x.md"
@@ -70,150 +32,6 @@ func TestAskWords(t *testing.T) {
 		if got := stepWords(title); got != want {
 			t.Errorf("%s: %s", title, got)
 		}
-	}
-}
-
-// IDs are never shown, neither before the list of the engines has come nor afterwards.
-func TestNamesNotIDs(t *testing.T) {
-	w := &window{main: &talk{}}
-	if got := w.factsLine(Facts{Engine: "claude", Model: "haiku"}); got != "Claude Code · Haiku" {
-		t.Error(got)
-	}
-	w.engines = []Engine{{ID: "claude", Name: "Claude Code", Models: []Model{{ID: "default", Name: "Default", Stands: "Opus 5.6"}, {ID: "opus", Name: "Opus 5.6"}, {ID: "h", Name: "Haiku 5.5"}}}}
-	for model, want := range map[string]string{"claude-opus-5-6": "Opus 5.6", "claude-haiku-5-5-20261001": "Haiku 5.5", "claude-opus-4-1": "Claude Opus 4.1", "h": "Haiku 5.5"} {
-		if _, got := w.named("claude", model); got != want {
-			t.Errorf("%s: %s", model, got)
-		}
-	}
-	if got := w.stoodFor(Facts{Engine: "claude", Model: "Default"}); got != "Opus 5.6" {
-		t.Error(got)
-	}
-	if got := w.nameOf(Choice{EngineID: "claude", ModelID: "default"}); got != "Claude Code Default, now Opus 5.6" {
-		t.Error(got)
-	}
-	if got := w.journalWords("A turn with claude started."); got != "A turn with Claude Code started." {
-		t.Error(got)
-	}
-	if got := w.journalWords("Work on claude started."); got != "Work on claude started." {
-		t.Error(got)
-	}
-	if a, b := once("Fable weekly Fable weekly"), once("5h limit"); a != "Fable weekly" || b != "5h limit" {
-		t.Error(a, b)
-	}
-}
-
-// What an engine thought can be read later, in the place where it came.
-func TestThoughtStays(t *testing.T) {
-	w, needs := joined()
-	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
-		return []Past{{FromUser: true, Text: "Plant beans"}, {Pieces: []PastPiece{{Thought: "Beans like sun."}, {Text: "Planted."}}}}, nil
-	}
-	s := sit(t, needs)
-	s.say(w, "dig")
-	w.stream <- Event{Kind: Thinking, Conversation: "c9", On: true}
-	w.stream <- Event{Kind: Thinking, On: true, Text: "Where is "}
-	w.stream <- Event{Kind: Thinking, On: true, Text: "it wet?"}
-	s.sees("Thinking")
-	s.sees("Where is it wet?")
-	w.stream <- Event{Kind: TextPiece, Text: "By the wall."}
-	s.sees("By the wall.")
-	s.loses("Where is it wet?")
-	s.tap("[ Show it ]")
-	s.sees("Where is it wet?")
-	s.tap("[ Hide it ]")
-	s.loses("Where is it wet?")
-	w.stream <- Event{Kind: Finished}
-	close(w.stream)
-	s.tap("[ New conversation ]", "[ Go on with: Name the project's parts ]", "[ Show it ]")
-	s.sees("Beans like sun.")
-}
-
-// Going back changes neither the engine, the model nor the permission mode, also when
-// nothing is left in the copy. A new conversation afterwards begins as ever.
-func TestGoBackKeepsTheChoice(t *testing.T) {
-	w, needs := permitted()
-	engines, _, _ := needs.Engines(context.Background())
-	e := engines[1]
-	to := e.Permissions[len(e.Permissions)-1]
-	model := e.Models[len(e.Models)-1]
-	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
-		if id == "copy" {
-			return nil, nil
-		}
-		return []Past{{FromUser: true, Text: "Plant beans", Turn: "t1", Choice: Choice{EngineID: e.ID, ModelID: model.ID, Permission: to.ID}}, {Pieces: inOne("Planted.")}}, nil
-	}
-	needs.CopyConversation = func(context.Context, string, string) (Copied, error) {
-		return Copied{ID: "copy", Text: "Plant beans"}, nil
-	}
-	s := sit(t, needs)
-	s.sees("Engine One")
-	s.tap("[ Go on with: Name the project's parts ]")
-	s.lastHas(e.Name)
-	s.tap("[ Actions ]", "  Go back to an earlier message", "  Plant beans")
-	s.sees("[ + ] Plant beans")
-	s.lastHas(e.Name)
-	s.lastHas(to.Name)
-	s.tap("[ Send ]")
-	m := <-w.sent
-	if m.Conversation != "copy" || m.Engine != e.ID || m.Model != model.ID || m.Permission != to.ID {
-		t.Fatalf("sent %+v", m)
-	}
-	<-w.turn
-	w.stream <- Event{Kind: Finished}
-	close(w.stream)
-	s.sees("Ready")
-	s.tap("[ New conversation ]")
-	s.lastHas("Engine One")
-}
-
-// Of one task only the newest version stands in the lists, and a merge that was mended
-// says that the user's own lines may be gone.
-func TestVersionsOfATask(t *testing.T) {
-	_, needs := joined()
-	at := time.Date(2026, 1, 5, 13, 0, 0, 0, time.Local)
-	needs.Work = Work{
-		Functions: func(context.Context) []Function { return []Function{{ID: "deliver", Name: "Deliver", Ready: true}} },
-		Runs: func() ([]Run, error) {
-			return []Run{{ID: "r3", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b3", Started: at, Dropped: []Dropped{{Path: "greet.go", Lines: []string{"\treturn \"HELLO\""}}}},
-				{ID: "r2", Task: Task{Title: "Water"}, State: RunAccepted, Branch: "b2", Started: at.Add(-time.Hour), GoneOn: true, Next: "r3"},
-				{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Started: at.Add(-2 * time.Hour), GoneOn: true, Next: "r3"}}, nil
-		},
-		Accept: func(context.Context, string) (Delivery, error) { return Delivery{}, nil },
-	}
-	s := sit(t, needs)
-	s.menu("Functions")
-	s.tap("  Deliver")
-	s.sees("finished  13:00")
-	if text := s.glass.text(); strings.Contains(text, "11:00") || strings.Contains(text, "earlier") {
-		t.Fatalf("an earlier version is offered:\n%s", text)
-	}
-	s.tap("  Water")
-	s.sees(`− return "HELLO"`)
-	s.sees("[ Merge it into your branch ]")
-	s.show("MENDED")
-	s.tap("[ Close ]")
-	s.menu("Functions")
-	s.tap("  All workers", "[ Show 2 earlier versions ]")
-	s.sees("earlier version  12:00")
-	s.sees("earlier version  11:00")
-	if strings.Contains(s.glass.text(), "merged") {
-		t.Fatal("an earlier version is called merged")
-	}
-	s.show("VERSIONS")
-	s.tap("earlier version  11:00")
-	s.sees("Another worker went on from this work.")
-	s.tap("[ Show the newest version ]")
-	s.sees("this goes that stands in your branch now")
-}
-
-// Findings are read as findings where a reviewer writes them.
-func TestFindingsInTheReview(t *testing.T) {
-	_, needs := joined()
-	text := frame(needs, 100, 30, func(w *window) {
-		w.add(w.main, screen.Entry{Kind: screen.Reply, Text: "Finding: medium | a.txt:1 | It is left over.\nFinding: low | b.md:4 | It promises too"})
-	})
-	if strings.Contains(text, "Finding:") || strings.Contains(text, "|") || !strings.Contains(text, "Medium  a.txt:1\n") || !strings.Contains(text, "It is left over.") {
-		t.Fatal(text)
 	}
 }
 
@@ -252,104 +70,223 @@ func TestWordsOfANoAreKept(t *testing.T) {
 	close(w.stream)
 }
 
-// What Marshal ended itself was not stopped by the user.
-func TestEndedByMarshal(t *testing.T) {
+// An answer that begins with "No" is none where another one is the no, whose words name it.
+func TestSkipIsTheNo(t *testing.T) {
+	choices := []QuestionChoice{{Label: "Yes — New words"}, {Label: "No — The same words"}, {Label: "Skip this question", No: true}}
+	var labels []string
+	for _, b := range answerButtons(1, choices, true) {
+		labels = append(labels, b.Label)
+	}
+	if got := strings.Join(labels, "|"); got != "Yes — New words|No — The same words|Skip this question|Skip this question, and say why" {
+		t.Error(got)
+	}
+	if saysNo(choices, 1) || saysNo([]QuestionChoice{{Label: "No — The same words"}}, 0) || !saysNo([]QuestionChoice{{Label: "No, never"}}, 0) {
+		t.Error("the wrong one says no")
+	}
+}
+
+// Why an engine asks stands above what it wants to change, so it is seen while the card is
+// folded.
+func TestReasonIsNotFolded(t *testing.T) {
 	_, needs := joined()
-	text := frame(needs, 100, 30, func(w *window) {
-		w.put("c", []Past{{FromUser: true, Text: "dig"}, {Stopped: true, EndedByMarshal: true, Facts: Facts{Engine: "claude", Model: "haiku"}}})
+	text := frame(needs, 100, 40, func(w *window) {
+		w.main.turn = &turn{began: true}
+		w.question(w.main, w.main.turn, Event{Kind: Question, QuestionID: "q", Reason: "The date is wrong.",
+			Text: "Engine One wants to change a.go:\n" + strings.Repeat("+ line\n", 30), Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}})
 	})
-	if strings.Contains(text, "Stopped") || !strings.Contains(text, "Marshal ended before this reply was complete.") || !strings.Contains(text, "Claude Code · Haiku") {
+	if at := strings.Index(text, "The date is wrong."); at < 0 || at > strings.Index(text, "+ line") || !strings.Contains(text, "more lines ]") {
 		t.Fatal(text)
 	}
 }
 
-// While the engines are being asked, nothing is said to be missing.
-func TestEnginesStillAsked(t *testing.T) {
-	_, needs := joined()
-	show := func(listing int, setup string) string {
-		return frame(needs, 100, 30, func(w *window) {
-			w.listing, w.setup = listing, setup
-			w.engines = []Engine{{ID: "one", Name: "Engine One"}}
-			w.states = []EngineState{{ID: "two", Name: "Engine Two", Usable: true}}
-			w.page = &page{kind: enginesPage, show: -1}
-		})
-	}
-	if text := show(1, ""); strings.Count(text, "Its models are still being asked for.") != 2 || strings.Contains(text, "could not") {
-		t.Fatal(text)
-	}
-	if text := show(1, "Installing Engine Two"); strings.Count(text, "Installing Engine Two") < 2 {
-		t.Fatal(text)
-	}
-	if text := show(0, ""); !strings.Contains(text, "It has not told its models.") || !strings.Contains(text, "Its models could not be read.") {
-		t.Fatal(text)
-	}
-	if text := frame(needs, 100, 30, func(w *window) { w.listing = 1 }); !strings.Contains(text, "Looking for the engines") {
-		t.Fatal(text)
-	}
-}
-
-func TestSizesOfRound7(t *testing.T) {
-	_, needs := joined()
-	long := strings.Repeat("宽 words ", 30)
-	plan := pond + "\n" + long + "\n- " + long + "\n```\n" + long + "\n```"
-	for _, cols := range []int{1, 9, 23, 30, 51, 77, 100, 121} {
-		for _, rows := range []int{1, 9, 30, 70} {
-			for _, able := range []device.Ability{{}, {Plain: true, Few: true, Still: true}} {
-				frame(needs, cols, rows, func(w *window) {
-					w.able = able
-					w.main.turn = &turn{began: true, cancel: func() {}, thought: plan}
-					w.keepThought(w.main, w.main.turn)
-					w.main.entries[0].Whole = true
-					w.question(w.main, w.main.turn, Event{QuestionID: "q", Text: long, Plan: plan, Reason: long, Choices: []QuestionChoice{{ID: "y", Label: long}}})
-					w.paint()
-					card := &w.main.entries[1]
-					card.Whole, card.Rev = true, card.Rev+1
-					w.paint()
-					card.Answer, card.Rev = long, card.Rev+1
-					w.add(w.main, screen.Entry{Kind: screen.Reply, Text: "Finding: high | " + long + " | " + long})
-				})
+// The last line tells how long a question waits, counted from when it was asked.
+func TestHowLongAQuestionWaits(t *testing.T) {
+	now := time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)
+	for ago, want := range map[time.Duration]string{0: "answer", 59 * time.Second: "answer", 3*time.Minute + 5*time.Second: "answer, 3 min",
+		65 * time.Minute: "answer, 1 h 5 min", -time.Hour: "answer", -1: "answer"} {
+		_, needs := joined()
+		text := frame(needs, 100, 30, func(w *window) {
+			w.now = func() time.Time { return now }
+			w.main.turn = &turn{began: true, cancel: func() {}}
+			at := now.Add(-ago)
+			if ago == -1 {
+				at = time.Time{} // nobody knows it
 			}
+			w.question(w.main, w.main.turn, Event{QuestionID: "q", Text: "Here?", At: at, Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}})
+		})
+		rows := strings.Split(text, "\n")
+		if last := rows[len(rows)-1]; !strings.HasSuffix(last, "Waiting for your "+want) {
+			t.Fatalf("%v: %q", ago, last)
 		}
 	}
 }
 
-// A step whose better title comes late is one step, also beside one with the same title.
-func TestStepsGoByTheirID(t *testing.T) {
+// Where an engine keeps its own files is not shown.
+func TestOwnFilesOfEngines(t *testing.T) {
+	notes := "../../.gemini/antigravity-cli/brain/0000-aa/walkthrough.md"
+	for in, want := range map[string]string{
+		"Change " + brainPlan: "Write down its plan",
+		"Read " + brainPlan:   "Read its plan",
+		"Change " + notes:     "Write down its notes",
+		"Read " + strings.Replace(notes, "walkthrough", "explanation", 1): "Read its notes",
+		"Read /home/me/.claude/plans/x-y.md":                              "Read its plan",
+		"Change /home/me/brain/walkthrough.md":                            "Change /home/me/brain/walkthrough.md",
+		"Change a.md, /home/me/.claude/plans/x.md":                        "Change a.md, /home/me/.claude/plans/x.md",
+	} {
+		if got := stepWords(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+	text, _ := askWords("Antigravity wants to change "+brainPlan+":\n+ # Goal", "")
+	if text != "Antigravity wants to change its own plan:\n+ # Goal" || !showsChange(text) {
+		t.Error(text)
+	}
+}
+
+// After a no the reply goes on, and nothing is shown as failed because of it.
+func TestNoIsNoFailure(t *testing.T) {
 	w, needs := joined()
 	s := sit(t, needs)
-	s.say(w, "dig")
-	step := func(id, title string, state ActivityState) {
-		w.stream <- Event{Kind: Activity, Conversation: "c9", StepID: id, Title: title, State: state}
+	s.say(w, "hello")
+	w.stream <- Event{Kind: Activity, Title: "Change two.txt", State: ActivityStarted}
+	w.stream <- Event{Kind: Question, QuestionID: "q", Text: "Change two.txt?",
+		Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No, leave it", No: true}}}
+	s.sees("[ No, leave it ]")
+	s.pass(time.Second)
+	s.click("[ No, leave it ]")
+	<-w.answers
+	w.stream <- Event{Kind: Activity, Title: "Change two.txt", State: ActivityFailed}
+	s.sees("– Change two.txt")
+	w.stream <- Event{Kind: TextPiece, Text: "I left it."}
+	s.sees("I left it.")
+	w.stream <- Event{Kind: Activity, Title: "Read three.txt", State: ActivityFailed}
+	s.sees("✗ Read three.txt") // a failure of its own stays one
+	w.stream <- Event{Kind: Question, QuestionID: "q2", Text: "Then this?", Choices: []QuestionChoice{{ID: "n", Label: "Nor this", No: true}}}
+	s.sees("[ Nor this ]")
+	s.pass(time.Second)
+	s.click("[ Nor this ]")
+	<-w.answers
+	w.stream <- Event{Kind: Failed, Text: "You said no, and it stopped there."}
+	close(w.stream)
+	s.sees("You said no, and it stopped there.")
+	s.sees("[ Conversations ]")
+	if strings.Contains(s.glass.text(), "! You") {
+		t.Fatal("a no was shown as a failure")
 	}
-	step("a", "Run a command", ActivityStarted)
-	step("b", "Run a command", ActivityStarted)
-	step("b", "Run ls -la", ActivityStarted)
-	step("a", "Run make", ActivityFailed)
-	s.sees("Run ls -la")
-	s.sees("Run make")
-	s.loses("Run a command")
-	step("b", "Run ls -la", ActivityDone)
-	w.stream <- Event{Kind: Finished}
+	s.show("AFTER A NO")
+}
+
+// Why an engine asks stands on the card as its own words, and a reply that failed for
+// want of a sign-in has the button for it.
+func TestReasonAndSignIn(t *testing.T) {
+	w, needs := joined()
+	did := make(chan string, 4)
+	needs.SignInAt = func(_ context.Context, at SignInPlace) <-chan StepLine {
+		did <- at.Engine + "/" + at.Account
+		out := make(chan StepLine, 1)
+		out <- StepLine{Line: "You are signed in.", Done: true}
+		close(out)
+		return out
+	}
+	s := sit(t, needs)
+	s.say(w, "dig")
+	w.stream <- Event{Kind: Question, Conversation: "c9", QuestionID: "q", Text: "May I dig?", Reason: "The bed is dry.", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}}
+	s.sees("The engine says why: “The bed is dry.”")
+	s.tap("[ Yes ]")
+	s.show("REASON")
+	w.stream <- Event{Kind: Failed, Text: "Nobody is signed in.", SignIn: &SignInPlace{Engine: "two", Account: "a2"}}
+	close(w.stream)
+	s.tap("[ Sign in to Engine Two ]")
+	s.did(did, "two/a2")
+	s.sees("You are signed in.")
+	s.tap("[ Write your message again ]")
+	s.sees("[ + ] dig")
+}
+
+// A long question leaves some rows to the conversation, and is whole itself also when messages
+// and a list wait under it and the window is low. A click still shows all of it.
+func TestLongQuestionLeavesRoom(t *testing.T) {
+	change := "It wants to change a.md:"
+	for i := range 40 {
+		change += fmt.Sprintf("\n+ line %d", i)
+	}
+	for _, rows := range []int{36, 30, 24} {
+		for waiting := range 3 {
+			_, needs := joined()
+			g := newGlass(100, rows)
+			w := newWindow(needs, device.Attach(strings.NewReader(""), g, 100, rows))
+			w.ctx, w.cols, w.rows = context.Background(), 100, rows
+			k, one := w.main, &turn{cancel: func() {}}
+			k.turn = one
+			w.add(k, screen.Entry{Kind: screen.You, Text: "Please edit it"})
+			w.take(k, one, Event{Kind: TextPiece, Text: strings.Repeat("What was said before.\n\n", 20)})
+			if waiting > 0 {
+				w.take(k, one, Event{Kind: ToDo, Steps: []ToDoStep{{Text: "Read it"}, {Text: "Change it"}}})
+			}
+			w.take(k, one, Event{Kind: Question, QuestionID: "q", Text: change, Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No"}}})
+			for range waiting {
+				w.queue.Add("", Message{Text: strings.Repeat("Then the other page. ", 40)})
+			}
+			w.paint()
+			text := g.text()
+			before, card, found := strings.Cut(text, "┌ Question")
+			if !found || !strings.Contains(card, "[ Yes ]") || !strings.Contains(card, "+ line 1") || strings.Count(card, "[ Take it out ]") != waiting {
+				t.Errorf("%d rows, %d waiting: something is missing\n%s", rows, waiting, text)
+			} else if left := strings.Count(before, "\n") - 2; left < 5 && (rows > 24 || waiting == 0) {
+				t.Errorf("%d rows, %d waiting: %d rows of the conversation are left\n%s", rows, waiting, left, text)
+			}
+			w.act(k.asking().All.ID)
+			if w.paint(); !strings.Contains(g.text(), "+ line 39") {
+				t.Errorf("%d rows, %d waiting: a click does not show the rest\n%s", rows, waiting, g.text())
+			}
+			w.device.Close()
+		}
+	}
+}
+
+// A no can carry words.
+func TestNoWithWords(t *testing.T) {
+	w, needs := joined()
+	did := make(chan string, 1)
+	needs.AnswerWith = func(_ context.Context, c, q, choice, words string) error { did <- c + q + choice + words; return nil }
+	s := sit(t, needs)
+	s.say(w, "dig")
+	w.stream <- Event{Kind: Question, Conversation: "c", QuestionID: "q", Text: "May I?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "Not now", No: true}}}
+	s.tap("[ Not now, and say why ]")
+	s.press("It rains.")
+	s.sees("It rains.")
+	s.press("\r")
+	s.did(did, "cqnIt rains.")
+	s.sees("→ Not now")
 	close(w.stream)
 }
 
-// The end of a worker that is not on the screen does not take away a click on an open page.
-func TestEndOfOtherWorkTakesNoClick(t *testing.T) {
-	_, needs := permitted()
-	stream := make(chan Event)
-	needs.Work.Functions = func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} }
-	needs.Work.Usual = func(string) Choice { return Choice{EngineID: "two", ModelID: "swift"} }
-	needs.Work.Build = func(context.Context, Task, Choice) <-chan Event { return stream }
-	needs.Work.Runs = func() ([]Run, error) { return nil, nil }
-	s := sit(t, needs)
-	s.menu("Functions")
-	s.tap("  Build")
-	s.press("a pond")
-	s.tap("[ Give it to a worker ]", "[ Back to the conversation ]", "[ Actions ]")
-	s.sees("  Help and updates")
-	s.pass(time.Second)
-	close(stream)
-	s.sees("has failed")
-	s.click("  Functions")
-	s.sees("  All workers")
+// What goes is red and what comes is green, on the card of a change and on no other one.
+func TestChangeHasItsColours(t *testing.T) {
+	_, needs := joined()
+	const red, green = "\x1b[31m", "\x1b[32m"
+	ask := func(text string) func(*window) {
+		return func(w *window) {
+			w.main.turn = &turn{began: true, cancel: func() {}}
+			w.question(w.main, w.main.turn, Event{QuestionID: "q", Text: text, Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}})
+		}
+	}
+	long := strings.Repeat("a long line ", 12) + "its end"
+	frame(needs, 100, 40, func(w *window) {
+		ask("Codex wants to change a.md, b.md:\na.md\n  same\n- - old rule\n+ " + long + "\nb.md\n+")(w)
+		for text, want := range map[string]string{"- - old rule": red, "+ a long line": green, "its end": green} {
+			if row := painted(w, 0, text); !strings.Contains(row, want) {
+				t.Errorf("%q: %q", text, row)
+			}
+		}
+		if row := painted(w, 0, "  same"); strings.Contains(row, red) || strings.Contains(row, green) {
+			t.Errorf("%q", row)
+		}
+	})
+	frame(needs, 100, 40, func(w *window) {
+		ask("Codex wants to run this command:\nprintf '\n- a\n+ b'")(w)
+		if row := painted(w, 0, "- a"); strings.Contains(row, red) {
+			t.Errorf("a command: %q", row)
+		}
+	})
 }

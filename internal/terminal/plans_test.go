@@ -67,98 +67,39 @@ func TestPlanButtons(t *testing.T) {
 	}
 }
 
-// Where an engine keeps its own files is not shown.
-func TestOwnFilesOfEngines(t *testing.T) {
-	notes := "../../.gemini/antigravity-cli/brain/0000-aa/walkthrough.md"
-	for in, want := range map[string]string{
-		"Change " + brainPlan: "Write down its plan",
-		"Read " + brainPlan:   "Read its plan",
-		"Change " + notes:     "Write down its notes",
-		"Read " + strings.Replace(notes, "walkthrough", "explanation", 1): "Read its notes",
-		"Read /home/me/.claude/plans/x-y.md":                              "Read its plan",
-		"Change /home/me/brain/walkthrough.md":                            "Change /home/me/brain/walkthrough.md",
-		"Change a.md, /home/me/.claude/plans/x.md":                        "Change a.md, /home/me/.claude/plans/x.md",
-	} {
-		if got := stepWords(in); got != want {
-			t.Errorf("%q: %q", in, got)
-		}
-	}
-	text, _ := askWords("Antigravity wants to change "+brainPlan+":\n+ # Goal", "")
-	if text != "Antigravity wants to change its own plan:\n+ # Goal" || !showsChange(text) {
-		t.Error(text)
-	}
-}
-
-// An engine that tells no limits says so in one sentence. Without that, nothing untrue is
-// promised.
-func TestLimitsThatAreNotTold(t *testing.T) {
-	for _, why := range []string{"Antigravity does not tell its limits.", ""} {
-		_, needs := joined()
-		asked := make(chan string, 8)
-		needs.LimitList = func(context.Context) ([]Limit, error) { asked <- "limits"; return nil, nil }
-		needs.EngineStates = func(context.Context) ([]EngineState, error) {
-			asked <- "states"
-			return []EngineState{{ID: "antigravity", Name: "Antigravity", Usable: true, Sentence: "Ready.", NoLimits: why}, {ID: "codex", Name: "Codex", Sentence: "Not installed.", NoLimits: "Not asked yet."}}, nil
-		}
-		s := sit(t, needs)
-		s.tap("[ Actions ]", "  Engines and limits")
-		s.did(asked, "limits")
-		s.did(asked, "states")
-		if s.sees("Ready."); why == "" {
-			s.sees("No engine has told its limits. Some tell them")
-			continue
-		}
-		s.sees(why)
-		if text := s.glass.text(); strings.Contains(text, "never do") || strings.Contains(text, "Not asked yet") {
-			t.Fatal(text)
-		}
-	}
-}
-
-// A model that is chosen while the first reply is coming is kept as soon as the conversation
-// has an ID, so the page shows it too.
-func TestModelChosenInTheFirstReply(t *testing.T) {
-	w, needs, chosen, _ := two()
+// A plan is read with its headings and lists before it is approved, and again afterwards.
+func TestPlanCard(t *testing.T) {
+	w, needs := joined()
 	s := sit(t, needs)
-	s.sees("Engine One Large")
-	s.say(w, "first")
-	s.post(func(w *window) { w.choose(Choice{EngineID: "one", ModelID: "small"}) }) // in a list that is open beside
-	s.lastHas("Engine One Small")
-	select {
-	case c := <-chosen:
-		t.Fatalf("told without a conversation: %+v", c)
-	default:
+	s.say(w, "dig")
+	w.stream <- Event{Kind: Question, Conversation: "c9", QuestionID: "q", Text: "Engine One wants to use ExitPlanMode:", Plan: pond,
+		Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No, keep planning", No: true}}}
+	s.sees("Engine One has made a plan. Is it to go ahead?")
+	s.sees("│ • Mark the edge")
+	s.show("PLAN")
+	if text := s.glass.text(); strings.Contains(text, "#") || strings.Contains(text, "ExitPlanMode") || strings.Contains(text, "**") {
+		t.Fatalf("the plan is raw:\n%s", text)
 	}
-	w.stream <- Event{Kind: TextPiece, Conversation: "c1", Text: "Yes."}
-	if c := <-chosen; c.conversation != "c1" || c.lead.ModelID != "small" {
-		t.Fatalf("told %+v", c)
-	}
-	s.ends(w, Event{Kind: Finished, Conversation: "c1"})
+	s.pass(time.Second)
+	s.tap("more lines ]")
+	s.sees("No water is lost.")
+	s.tap("[ Approve ]")
+	s.loses("No water is lost.")
+	s.tap("[ Show the plan ]")
+	s.sees("No water is lost.")
+	s.tap("[ Hide the plan ]")
+	s.loses("No water is lost.")
+	close(w.stream)
 }
 
-// What the page chooses for a conversation that is open here counts for the next message
-// from here, also when it comes while something is being changed.
-func TestModelOfThePage(t *testing.T) {
-	w, needs, _, _ := two()
-	news := make(chan News)
-	defer close(news)
-	needs.News = func(context.Context) <-chan News { return news }
-	needs.Follow = func(context.Context, string) (<-chan Event, bool) { return nil, false }
-	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
-		return []Past{{FromUser: true, Text: "Before", Choice: Choice{EngineID: "one", ModelID: "large"}}, {Pieces: inOne("Yes.")}}, nil
+// A card that is no plan keeps its signs.
+func TestOtherCardsAreNoMarkdown(t *testing.T) {
+	_, needs := joined()
+	text := frame(needs, 100, 40, func(w *window) {
+		w.main.turn = &turn{began: true, cancel: func() {}}
+		w.question(w.main, w.main.turn, Event{QuestionID: "q", Text: "Engine One wants to change a.md:\n+ ## Rules\n- **old**", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}})
+	})
+	if !strings.Contains(text, "+ ## Rules") || !strings.Contains(text, "- **old**") {
+		t.Fatal(text)
 	}
-	s := sit(t, needs)
-	s.tap("[ Go on with: Name the project's parts ]")
-	s.sees("Yes.")
-	s.lastHas("Engine One Large")
-	hold := make(chan bool)
-	s.post(func(w *window) { w.change("", func() (func(), error) { <-hold; return func() {}, nil }) })
-	news <- News{Conversation: "c1", Kind: PairChanged, Lead: Choice{EngineID: "one", ModelID: "small"}}
-	time.Sleep(20 * time.Millisecond) // it is heard while the change is on its way
-	close(hold)
-	s.lastHas("Engine One Small")
-	if m := s.say(w, "next"); m.Engine != "one" || m.Model != "small" {
-		t.Fatalf("sent %+v", m)
-	}
-	s.ends(w, Event{Kind: Finished})
 }

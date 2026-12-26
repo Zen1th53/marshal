@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -196,5 +197,70 @@ func TestPermissionOfTheNextMessage(t *testing.T) {
 	w.permissionFrom(past)
 	if got := w.permission().Name; got != "Manual" {
 		t.Fatalf("the choice became %q", got)
+	}
+}
+
+// The name of the permission mode is shown whole or not at all, and before the project.
+func TestPermissionIsNotCut(t *testing.T) {
+	_, needs := joined()
+	engines, _, _ := needs.Engines(context.Background())
+	engines[0].Permissions, engines[0].UsualPermission = []Permission{{ID: "ask", Name: "Ask first"}}, "ask"
+	seen := false
+	for cols := 30; cols <= 120; cols++ {
+		rows := strings.Split(frame(needs, cols, 30, func(w *window) {
+			w.engines, w.project.Name, w.web = engines, "demo", "x"
+			w.main.turn = &turn{began: true, cancel: func() {}, since: w.now()}
+			w.question(w.main, w.main.turn, Event{Kind: Question, QuestionID: "q", Text: "Dig?", Choices: limitChoices})
+		}), "\n")
+		l := rows[len(rows)-1]
+		whole := strings.Contains(l, "Ask first")
+		if strings.Contains(l, "Ask") && !whole || seen && !whole || !strings.Contains(l, "Large") {
+			t.Errorf("%d: %q", cols, l)
+		}
+		seen = seen || whole
+		if cols == 80 && !whole {
+			t.Errorf("80: %q", l)
+		}
+	}
+}
+
+// A mode that the engine went into between two replies goes with the next message. News
+// that this window does not know changes nothing.
+func TestPermissionMovedBetweenReplies(t *testing.T) {
+	w, needs := permitted()
+	news := make(chan News)
+	needs.News = func(context.Context) <-chan News { return news }
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) { return nil, nil }
+	s := sit(t, needs)
+	s.say(w, "hello")
+	s.ends(w, Event{Kind: Thinking, Conversation: "c9", On: true}, Event{Kind: Finished})
+	engines, _, _ := needs.Engines(context.Background())
+	to := engines[0].Permissions[len(engines[0].Permissions)-1]
+	news <- News{Conversation: "elsewhere", Kind: PermissionMoved, Permission: engines[0].Permissions[0].ID}
+	news <- News{Conversation: "c9", Kind: PermissionMoved + 40}
+	news <- News{Conversation: "c9", Kind: PermissionMoved, Permission: to.ID}
+	s.lastHas(to.Name)
+	s.sees("Ready")
+	if strings.Contains(s.glass.text(), "At work in another conversation") {
+		t.Fatal("news of a mode was taken for a reply")
+	}
+	w.stream = make(chan Event)
+	if m := s.say(w, "again"); m.Permission != to.ID {
+		t.Fatalf("sent with %q", m.Permission)
+	}
+	close(w.stream)
+}
+
+// Permissions stand in Actions by themselves, and wait like the model for the end
+// of a reply.
+func TestPermissionsInActions(t *testing.T) {
+	at := func(now actions.Now) int {
+		return slices.IndexFunc(actions.Menu(now), func(e actions.Entry) bool { return e.ID == actions.Permissions })
+	}
+	if at(actions.Now{}) >= 0 || at(actions.Now{Permitted: true}) < 0 || !actions.Menu(actions.Now{Permitted: true, Bound: true})[3].Off {
+		t.Fatal("the entry is not there as it should be")
+	}
+	if found := actions.Search(actions.Menu(actions.Now{Permitted: true}), "permission"); len(found) != 1 || found[0].ID != actions.Permissions {
+		t.Fatalf("found %v", found)
 	}
 }

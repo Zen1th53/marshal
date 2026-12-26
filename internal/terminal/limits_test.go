@@ -3,9 +3,15 @@ package terminal
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/rivo/uniseg"
+
+	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
 var limitChoices = []QuestionChoice{{ID: "now", Label: "Try again now"}, {ID: "stop", Label: "Stop", No: true}}
@@ -113,152 +119,6 @@ func TestNoOldFiguresAtALimit(t *testing.T) {
 	}
 }
 
-// The first screen names every reply and every piece of work that was cut off, with a click
-// that leads there, until the user has decided.
-func TestFirstScreenNamesWhatWasCutOff(t *testing.T) {
-	_, needs := joined()
-	at := time.Date(2026, 1, 5, 13, 0, 0, 0, time.Local)
-	needs.Conversations = func(context.Context, string) ([]Conversation, error) {
-		return []Conversation{{ID: "p", Title: "Pinned and old", Pinned: true, At: at.Add(-99 * time.Hour)}, {ID: "a", Title: "The harbour", At: at},
-			{ID: "b", Title: "The bridge", At: at.Add(-time.Hour)}, {ID: "c", Title: "The mill", At: at.Add(-2 * time.Hour)}}, nil
-	}
-	var settled, wentOn kept[bool]
-	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
-		lead, second := Past{Turn: "t", Pieces: inOne("I began")}, Past{Turn: "t", BySecond: true, By: swift, Pieces: inOne("My advice")}
-		lead.CutOff, second.CutOff = id == "a" && !wentOn.get(), id == "b" && !settled.get()
-		return []Past{{FromUser: true, Turn: "t", Text: "Look at it"}, lead, second}, nil
-	}
-	needs.CutOffs = func(context.Context) ([]CutReply, error) {
-		var all []CutReply
-		if !wentOn.get() {
-			all = append(all, CutReply{Conversation: "a", Title: "The harbour", Lead: true})
-		}
-		if !settled.get() {
-			all = append(all, CutReply{Conversation: "b", Title: "The bridge", Second: true})
-		}
-		return all, nil
-	}
-	news := make(chan News)
-	needs.News = func(context.Context) <-chan News { return news }
-	needs.SendAgain = func(context.Context, string, string) error { return nil }
-	needs.Leave = needs.SendAgain
-	var runs kept[[]Run]
-	run := Run{ID: "r", Task: Task{Title: "Paint the door"}, State: RunStopped, CutOff: true, Branch: "b", Empty: true, Started: at}
-	runs.set([]Run{run, {ID: "s", Task: Task{Title: "Stopped by me"}, State: RunStopped, Branch: "b"}})
-	needs.Work.Runs = func() ([]Run, error) { return runs.get(), nil }
-	needs.Work.Decline = func(context.Context, string) (Delivery, error) {
-		declined := run
-		declined.State = RunDeclined
-		runs.set([]Run{declined})
-		return Delivery{}, nil
-	}
-	s := sit(t, needs)
-	s.sees("The reply in “The harbour”")
-	s.sees("The reply of the second model in “The bridge”")
-	s.sees("The work “Paint the door”")
-	text := s.glass.text()
-	if strings.Contains(text, "Stopped by me") {
-		t.Fatal(text)
-	}
-	s.show("FIRST")
-
-	wentOn.set(true)
-	news <- News{Conversation: "a", Kind: ReplyBegan}
-	s.loses("The reply in “The harbour”")
-	news <- News{Conversation: "a", Kind: ReplyEnded}
-	wentOn.set(false)
-	s.menu("New conversation")
-	s.sees("The reply in “The harbour”")
-
-	settled.set(true) // in the other window
-	news <- News{Conversation: "b", Kind: Settled}
-	s.loses("The bridge")
-	s.tap("[ Show the work “Paint the door” ]")
-	s.sees("cut off")
-	s.tap("[ Put it aside ]", "[ Close ]")
-	s.loses("Paint the door")
-	s.tap("[ Open “The harbour” ]")
-	s.sees("[ Send it again ]")
-	s.menu("New conversation")
-	s.sees("The reply in “The harbour”")
-	s.tap("[ Later ]")
-	s.loses("The harbour”")
-	close(news)
-}
-
-// Work that was cut off and that somebody has gone on with since is not named any more.
-func TestCutWorkGoneOnWith(t *testing.T) {
-	at := time.Date(2026, 1, 5, 13, 0, 0, 0, time.Local)
-	cutOne := Run{ID: "r", Task: Task{Title: "Paint"}, State: RunStopped, CutOff: true, Started: at}
-	for name, c := range map[string]struct {
-		more []Run
-		want int
-	}{
-		"alone":        {nil, 1},
-		"gone on with": {[]Run{{ID: "s", From: "r", State: RunFailed, Branch: "b"}}, 0},
-		"done anew":    {[]Run{{ID: "s", Task: Task{Title: "Paint"}, State: RunFinished, Branch: "b", Started: at.Add(time.Hour)}}, 0},
-		"other work":   {[]Run{{ID: "s", Task: Task{Title: "Dig"}, State: RunFinished, Branch: "b", Started: at.Add(time.Hour)}}, 1},
-	} {
-		w := &window{needs: Needs{Work: Work{Runs: func() ([]Run, error) { return append([]Run{cutOne}, c.more...), nil }}}}
-		all, _ := w.runs()
-		if got := len(cutRuns(all)); got != c.want {
-			t.Errorf("%s: %d", name, got)
-		}
-	}
-}
-
-// A design that is written while the user is in the conversation comes there.
-func TestDesignComesToTheUser(t *testing.T) {
-	_, needs := joined()
-	stream := make(chan Event)
-	var now kept[string]
-	text := "# The beds\n\n" + strings.Repeat("- one more bed\n", 20) + "- the last bed"
-	needs.Work = Work{Functions: func(context.Context) []Function { return nil },
-		Design: func(context.Context, string, []File, Choice) <-chan Event { return stream },
-		Goal:   func() (Goal, error) { return Goal{Orders: []string{"Make a garden"}, Design: now.get()}, nil }}
-	s := sit(t, needs)
-	s.menu("Functions")
-	s.tap("  What the tasks are for", "[ Let an engine write the design ]", "[ Write the design ]")
-	stream <- Event{Kind: TextPiece, Job: "d", Text: "I look at the beds."}
-	s.sees("I look at the beds.") // what the engine writes stands where it was ordered
-	s.tap("[ Back to the conversation ]")
-	now.set(text)
-	stream <- Event{Kind: Finished, Job: "d"}
-	close(stream)
-	s.sees("The design is written")
-	s.sees("Make a garden")
-	s.sees("one more bed")
-	s.show("DESIGN")
-	s.tap("more lines ]")
-	s.sees("the last bed")
-	s.tap("[ All right ]")
-	s.loses("the last bed")
-}
-
-// The name of the permission mode is shown whole or not at all, and before the project.
-func TestPermissionIsNotCut(t *testing.T) {
-	_, needs := joined()
-	engines, _, _ := needs.Engines(context.Background())
-	engines[0].Permissions, engines[0].UsualPermission = []Permission{{ID: "ask", Name: "Ask first"}}, "ask"
-	seen := false
-	for cols := 30; cols <= 120; cols++ {
-		rows := strings.Split(frame(needs, cols, 30, func(w *window) {
-			w.engines, w.project.Name, w.web = engines, "demo", "x"
-			w.main.turn = &turn{began: true, cancel: func() {}, since: w.now()}
-			w.question(w.main, w.main.turn, Event{Kind: Question, QuestionID: "q", Text: "Dig?", Choices: limitChoices})
-		}), "\n")
-		l := rows[len(rows)-1]
-		whole := strings.Contains(l, "Ask first")
-		if strings.Contains(l, "Ask") && !whole || seen && !whole || !strings.Contains(l, "Large") {
-			t.Errorf("%d: %q", cols, l)
-		}
-		seen = seen || whole
-		if cols == 80 && !whole {
-			t.Errorf("80: %q", l)
-		}
-	}
-}
-
 // Work at its limit offers no report of a problem, says when it is free again only while
 // that is ahead, and an earlier try of it stands with the earlier versions.
 func TestLimitOfWorkIsNoProblem(t *testing.T) {
@@ -290,50 +150,6 @@ func TestLimitOfWorkIsNoProblem(t *testing.T) {
 	if text := s.glass.text(); strings.Contains(text, "It is free again at") {
 		t.Fatal(text)
 	}
-}
-
-// With CutOffs the window opens no conversation to find them, and older ones are named too.
-// Work that had not begun can be built or put aside.
-func TestToldWhatWasCutOff(t *testing.T) {
-	_, needs := joined()
-	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
-		t.Error("a conversation was opened")
-		return nil, nil
-	}
-	needs.SendAgain = func(context.Context, string, string) error { return nil }
-	needs.Leave = needs.SendAgain
-	needs.CutOffs = func(context.Context) ([]CutReply, error) {
-		return []CutReply{{Conversation: "a", Title: "The harbour"}, {Conversation: "b", Title: "The bridge", Lead: true, Second: true}}, nil
-	}
-	var runs kept[[]Run]
-	run := Run{ID: "r", Task: Task{ID: "1", Title: "Paint the door"}, State: RunStopped, CutOff: true}
-	runs.set([]Run{run})
-	needs.Work.Runs = func() ([]Run, error) { return runs.get(), nil }
-	var built kept[Task]
-	needs.Work.Build = func(_ context.Context, task Task, _ Choice) <-chan Event {
-		built.set(task)
-		done := make(chan Event)
-		close(done)
-		return done
-	}
-	needs.Work.Decline = func(context.Context, string) (Delivery, error) {
-		declined := run
-		declined.State = RunDeclined
-		runs.set([]Run{declined})
-		return Delivery{}, nil
-	}
-	s := sit(t, needs)
-	s.sees("The reply in “The harbour”")
-	s.sees("Both replies in “The bridge”")
-	s.tap("[ Show the work “Paint the door” ]")
-	s.sees("The worker had not begun yet.")
-	s.tap("[ Put it aside ]", "[ Close ]")
-	s.loses("Paint the door")
-	runs.set([]Run{run})
-	s.menu("Functions")
-	s.tap("  All workers", "  Paint the door", "[ Build it now ]")
-	s.sees("Build: Paint the door")
-	s.until("build the task", func() bool { return built.get() == run.Task }) // its title is there a moment before
 }
 
 // Work that ended well after another met the limit tells that there is room again, also to
@@ -374,5 +190,220 @@ func TestLimitOfReplyIsNoProblem(t *testing.T) {
 		if got := strings.Contains(s.glass.text(), "Report this"); got == limited {
 			t.Errorf("limited %v: %s", limited, s.glass.text())
 		}
+	}
+}
+
+// A worker that met a limit waits for the user, until another one goes on from it.
+func TestLimitedWorkerWaits(t *testing.T) {
+	_, needs := joined()
+	limited := Run{ID: "a", Task: Task{Title: "Dig a pond"}, State: RunFailed, Branch: "b", Empty: true, Limit: &UsedUp{Engine: "one"}}
+	var runs kept[[]Run]
+	runs.set([]Run{limited})
+	needs.Work.Runs = func() ([]Run, error) { return runs.get(), nil }
+	did := make(chan string, 1)
+	needs.Work.Accept = func(context.Context, string) (Delivery, error) { return Delivery{}, nil }
+	needs.Work.Decline = func(_ context.Context, id string) (Delivery, error) {
+		declined := limited
+		declined.State = RunDeclined
+		runs.set([]Run{declined})
+		did <- id
+		return Delivery{Branch: "marshal/raw-name"}, nil
+	}
+	s := sit(t, needs)
+	s.tap("[ A worker met a limit ]")
+	s.sees("A limit of Engine One is used up.")
+	runs.set([]Run{limited, {ID: "n", From: "a", State: RunRunning, Task: limited.Task}})
+	s.post((*window).lookAround)
+	s.loses("[ A worker met a limit ]")
+	s.sees("A worker goes on with it now.")
+	s.loses("[ Put it aside ]")
+	runs.set([]Run{limited})
+	s.post((*window).lookAround)
+	s.tap("[ Put it aside ]")
+	s.did(did, "a")
+	s.sees("The work is put aside.")
+	s.loses("[ A worker met a limit ]")
+	if text := s.glass.text(); strings.Contains(text, "raw-name") {
+		t.Fatal(text)
+	}
+}
+
+// The last line asks again as soon as the list knows better than it does.
+func TestUsedUpLimitIsAskedAgain(t *testing.T) {
+	_, needs := joined()
+	var asked kept[int]
+	needs.Limits = func(context.Context) string {
+		asked.set(asked.get() + 1)
+		if asked.get() == 1 {
+			return "Engine One 5h 0% left"
+		}
+		return "Engine One 5h 58% left"
+	}
+	needs.LimitList = func(context.Context) ([]Limit, error) {
+		return []Limit{{Engine: "Engine One", Name: "5h limit", Used: 42}}, nil
+	}
+	needs.Settings.Look = func(context.Context) <-chan Look {
+		looks := make(chan Look, 1)
+		looks <- Look{StatusLine: []string{"engine", "turn", "limits"}}
+		return looks
+	}
+	s := sit(t, needs)
+	s.lastHas("5h 0% left")
+	s.lastHas("5h 58% left")
+}
+
+func TestSpan(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		71 * time.Hour: "2 days 23 h", 72*time.Hour + time.Minute: "3 days", 47 * time.Hour: "47 h 0 min", time.Second: "1 min",
+	} {
+		if got := span(d); got != want {
+			t.Errorf("%v is %q, not %q", d, got, want)
+		}
+	}
+}
+
+// An engine that tells no limits says so in one sentence. Without that, nothing untrue is
+// promised.
+func TestLimitsThatAreNotTold(t *testing.T) {
+	for _, why := range []string{"Antigravity does not tell its limits.", ""} {
+		_, needs := joined()
+		asked := make(chan string, 8)
+		needs.LimitList = func(context.Context) ([]Limit, error) { asked <- "limits"; return nil, nil }
+		needs.EngineStates = func(context.Context) ([]EngineState, error) {
+			asked <- "states"
+			return []EngineState{{ID: "antigravity", Name: "Antigravity", Usable: true, Sentence: "Ready.", NoLimits: why}, {ID: "codex", Name: "Codex", Sentence: "Not installed.", NoLimits: "Not asked yet."}}, nil
+		}
+		s := sit(t, needs)
+		s.tap("[ Actions ]", "  Engines and limits")
+		s.did(asked, "limits")
+		s.did(asked, "states")
+		if s.sees("Ready."); why == "" {
+			s.sees("No engine has told its limits. Some tell them")
+			continue
+		}
+		s.sees(why)
+		if text := s.glass.text(); strings.Contains(text, "never do") || strings.Contains(text, "Not asked yet") {
+			t.Fatal(text)
+		}
+	}
+}
+
+// A worker that met a limit can wait for its end or go on with another engine.
+func TestWorkerAtALimit(t *testing.T) {
+	_, needs := joined()
+	did := make(chan string, 4)
+	until := time.Date(2026, 1, 5, 16, 30, 0, 0, time.Local)
+	stream := make(chan Event)
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
+		Build:     func(context.Context, Task, Choice) <-chan Event { return stream },
+		Runs: func() ([]Run, error) {
+			return []Run{{ID: "r1", Task: Task{Title: "Water"}, Engine: "one", State: RunFailed, Branch: "b1", Why: "The limit is reached.",
+				Limit: &UsedUp{Until: until, Engine: "one"}}}, nil
+		},
+		GoOn: func(_ context.Context, run string, c Choice) <-chan Event {
+			did <- run + " with " + c.EngineID
+			return nil
+		},
+		GoOnAt: func(_ context.Context, run string, at time.Time) <-chan Event {
+			did <- run + " at " + at.Format("15:04:05")
+			return nil
+		},
+	}
+	s := sit(t, needs)
+	s.menu("Functions")
+	s.tap("  Build")
+	s.press("water")
+	s.tap("[ Give it to a worker ]")
+	stream <- Event{Kind: Failed, Job: "r1", Text: "The limit is reached.", Limit: &UsedUp{Until: until, Engine: "one"}}
+	close(stream)
+	s.tap("[ Wait for the limit, or go on with another engine ]")
+	s.sees("A limit of Engine One is used up. It is free again at 16:30.")
+	s.show("LIMIT")
+	if strings.Contains(s.glass.text(), "Go on with Engine One") {
+		t.Fatal("the engine without room is offered")
+	}
+	s.tap("[ Go on with Engine Two ]")
+	s.did(did, "r1 with two")
+	s.menu("Functions")
+	s.tap("  All workers", "  Water", "[ Wait until 16:30, then go on with Engine One ]")
+	s.did(did, "r1 at 16:30:05")
+}
+
+// A limit is never cut in the middle, and the one that runs out first goes last.
+func TestLimitsInTheLastLine(t *testing.T) {
+	const both = "Codex 5h limit 99% left · Codex Weekly limit 5% left"
+	for _, c := range []struct {
+		cols       int
+		has, hasNo string
+	}{{160, both, "…"}, {120, "· Codex Weekly 5% left · 5h 99% left  ", "…"}, {105, "· Codex Weekly 5% left  ", "99%"}, {80, "context 7%  ", "Codex W"}} {
+		status := screen.Status{Web: screen.Button{ID: "w", Label: "Open in browser"}, Parts: []screen.Part{{Text: "demo"},
+			{Text: "Codex 6.3 Astra Low", Keep: true}, {Text: "Read-only"}, {Text: "Ready", Main: true}, {Text: "context 7%"},
+			{Text: both, Shorter: shorterLimits(both)}}}
+		f := (&screen.Screen{}).Paint(screen.View{Cols: c.cols, Rows: 30, Status: status, Writing: screen.Writing{Rows: []string{""}}})
+		line := regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(f.Painted[len(f.Painted)-1], "")
+		if !strings.Contains(line, c.has) || strings.Contains(line, c.hasNo) || uniseg.StringWidth(line) > c.cols {
+			t.Errorf("%d cells: %q", c.cols, line)
+		}
+	}
+	if got := shorterLimits("Claude Code 5h limit 80% left · Codex Weekly limit 9% left · Codex 5h limit 50% left"); got[0] != "Codex Weekly 9% left · 5h 50% left · Claude Code 5h 80% left" {
+		t.Errorf("three limits are %q", got)
+	}
+	if got := shorterLimits("all is well"); got == nil || len(got) > 0 {
+		t.Errorf("other words became %q", got)
+	}
+}
+
+// A limit that is free again goes from the last line without a reply here.
+func TestOldLimitGoes(t *testing.T) {
+	_, needs := joined()
+	var mu sync.Mutex
+	left := "Engine One 5h 0% left"
+	needs.Limits = func(context.Context) string { mu.Lock(); defer mu.Unlock(); return left }
+	needs.Settings.Look = func(context.Context) <-chan Look {
+		looks := make(chan Look, 1)
+		looks <- Look{StatusLine: []string{"engine", "turn", "limits"}}
+		return looks
+	}
+	s := sit(t, needs)
+	s.lastHas("5h 0% left")
+	mu.Lock()
+	left = ""
+	mu.Unlock()
+	s.post(func(w *window) { w.watchLimits(5 * time.Millisecond) })
+	s.until("lose the old limit", func() bool { return !strings.Contains(s.last(), "0% left") })
+}
+
+const usedUp = "The usage limit of your account is reached. It is free again at 18:34."
+
+// The button at a used-up limit says Stop, and its sentence stands there once, also when
+// the conversation is opened again.
+func TestLimitIsSaidOnce(t *testing.T) {
+	w, needs := joined()
+	needs.AnswerWith = func(context.Context, string, string, string, string) error { return nil }
+	card := usedUp + "\nWhat should happen with your message?"
+	s := sit(t, needs)
+	s.say(w, "dig")
+	w.stream <- Event{Kind: Question, Conversation: "c", QuestionID: "q", Text: card, Choices: []QuestionChoice{{ID: "now", Label: "Try again now"}, {ID: "stop", Label: "Stop", No: true}}}
+	s.sees("[ Stop, and say why ]")
+	w.stream <- Event{Kind: Answered, QuestionID: "q", Answer: "stop"}
+	s.sees("→ Stop")
+	w.stream <- Event{Kind: Failed, Text: usedUp}
+	close(w.stream)
+	s.lastHas("Ready")
+	if text := s.glass.text(); strings.Count(text, "is reached") != 1 {
+		t.Fatal(text)
+	}
+	text := frame(needs, 100, 30, func(w *window) {
+		w.show("c2", []Past{{FromUser: true, Text: "dig"}, {Pieces: []PastPiece{{Question: &PastQuestion{Text: card, Answer: "Stop", No: true}}}, Failure: usedUp}})
+	})
+	if strings.Count(text, "is reached") != 1 {
+		t.Fatal(text)
+	}
+	text = frame(needs, 100, 30, func(w *window) {
+		w.show("c2", []Past{{FromUser: true, Text: "dig"}, {Pieces: []PastPiece{{Question: &PastQuestion{Text: "May I?", Answer: "No", No: true}}}, Failure: usedUp}})
+	})
+	if strings.Count(text, "is reached") != 1 {
+		t.Fatalf("another sentence is lost:\n%s", text)
 	}
 }

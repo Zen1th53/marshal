@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,7 +17,6 @@ import (
 	"github.com/rivo/uniseg"
 
 	"github.com/Zen1th53/marshal/internal/terminal/device"
-	"github.com/Zen1th53/marshal/internal/terminal/editor"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
@@ -302,8 +302,9 @@ func newWorld(folder string) (*world, Needs) {
 	}
 }
 
-// The first path, by mouse, at 100x30.
-func TestFirstPath(t *testing.T) {
+// From the start to Quit by mouse, at 100x30: a message, its reply with a question, an
+// earlier conversation, another model and the address of the Web window.
+func TestFromTheStartToQuit(t *testing.T) {
 	w, needs := newWorld("garden")
 	s := sit(t, needs)
 	s.sees("Engine One Large high")
@@ -467,65 +468,6 @@ func TestDoubleClicks(t *testing.T) {
 	s.sees("two!")
 	if len(w.sent) > 0 {
 		t.Fatal("a click on Stop sent the next message")
-	}
-}
-
-// No size and no strange text breaks the window; nothing is wider than the
-// screen (glass panics on that).
-func TestSizes(t *testing.T) {
-	_, needs := newWorld("garden")
-	for cols := 1; cols <= 100; cols += 3 {
-		for rows := 1; rows <= 30; rows += 4 {
-			w := newWindow(needs, device.Attach(strings.NewReader(""), newGlass(cols, rows), cols, rows))
-			w.cols, w.rows, w.web = cols, rows, "x"
-			w.ctx = context.Background()
-			w.draft.Insert("宽字 👩‍👩‍👧 e\u0301 " + strings.Repeat("long ", 80))
-			w.files = []File{{"a", strings.Repeat("name", 30)}, {"b", "宽"}}
-			k, t := w.main, &turn{cancel: func() {}}
-			k.turn = t
-			w.add(k, screen.Entry{Kind: screen.You, Text: "宽 question", Files: []string{"a"}})
-			w.take(k, t, Event{Kind: TextPiece, Text: "# 标题\n```\ncode\there\n```\n[宽 " + strings.Repeat("宽字", 90) + "](https://example.org/" + strings.Repeat("x", 90) + ")"})
-			w.take(k, t, Event{Kind: Question, Text: "Which?", Choices: []QuestionChoice{
-				{ID: "1", Label: strings.Repeat("a long choice ", 20)}, {ID: "2", Label: "b"}, {ID: "3", Label: "c"}}})
-			w.paint()
-			w.needs.Press = func(context.Context, Button) string { return "" }
-			w.fail(k, "It failed.", &Button{Title: strings.Repeat("宽 button ", 20)}, &SignInPlace{Engine: "one"})
-			q := k.asking() // while it is open nothing moves
-			q.Answer = "b"
-			q.Rev++
-			t.began, w.setup = false, strings.Repeat("宽 installing ", 20)
-			w.style, w.styled = Look{Appearance: "light", StatusLine: []string{"clock", "turn", "engine", "project", "context", "limits"}}, true
-			w.full, w.limits = "context 12%", strings.Repeat("宽", 60)
-			w.paint()
-			w.screen.Scroll(5)
-			for _, kind := range []pageKind{menuPage, conversationsPage, enginesPage, filesPage} {
-				w.page = &page{kind: kind, conversations: make([]Conversation, 60)}
-				w.page.find.Insert(strings.Repeat("宽find", 20))
-				w.paint()
-			}
-			long := strings.Repeat("宽 words ", 30)
-			field := &editor.Text{}
-			field.Set(strings.Repeat(long+"\n", 8))
-			for _, f := range []*editor.Text{nil, field} {
-				w.openSheet(&sheet{title: long, wide: f != nil, field: f, label: long, rows: func(width int) []row {
-					deep := push(long, func() {})
-					deep.Indent = 40
-					rows := append(words(long, screen.Wrong, 4, width), item(long, long, nil), push(long, nil), title(long), deep, gap())
-					return append(rows, lineRows(Changed{Lines: []DiffLine{{"added", 0, 1, long}, {"same", 1, 2, "\tx"}}}, width)...)
-				}})
-				w.paint()
-				w.page.move(1)
-				w.page.scroll(3)
-				w.paint()
-			}
-			w.page, k.turn = nil, nil
-			w.waiting = []Candidate{{ID: "m", Title: long, Body: long, Kind: long, Choices: []QuestionChoice{{ID: "k", Label: long}}}}
-			w.paint()
-			w.jobs = []*talk{{job: &job{title: long}, turn: t}, {job: &job{title: long}, turn: t}}
-			w.at = w.jobs[0]
-			w.paint()
-			w.device.Close()
-		}
 	}
 }
 
@@ -719,4 +661,105 @@ func TestProgressAndButton(t *testing.T) {
 		t.Fatalf("pressed %+v", b)
 	}
 	s.sees("The page is open.")
+}
+
+// kept is what another window changes while this one is open.
+type kept[T any] struct {
+	mu  sync.Mutex
+	now T
+}
+
+func (k *kept[T]) set(v T) { k.mu.Lock(); defer k.mu.Unlock(); k.now = v }
+
+func (k *kept[T]) get() T { k.mu.Lock(); defer k.mu.Unlock(); return k.now }
+
+// painted is the row with a text, with its looks, at a beat.
+func painted(w *window, beat int, text string) string {
+	w.beat = beat
+	w.paint()
+	return w.frame.Painted[slices.IndexFunc(strings.Split(frameWords(w), "\n"), func(row string) bool { return strings.Contains(row, text) })]
+}
+
+// frameWords is the frame without its looks.
+func frameWords(w *window) string {
+	var rows []string
+	for _, row := range w.frame.Painted {
+		rows = append(rows, screen.Words(row, 100))
+	}
+	return strings.Join(rows, "\n")
+}
+
+const pond = "# Dig a pond\n\n## Why\nThe garden is **dry**.\n\n## Steps\n- Mark the edge\n- Dig\n- Line it\n- Fill it\n- Plant reeds\n\n## Check\nNo water is lost."
+
+func (s *seat) loses(what string) {
+	s.t.Helper()
+	s.until("lose "+what, func() bool { return !strings.Contains(s.glass.text(), what) })
+}
+
+// go to a page of the Actions menu.
+func (s *seat) menu(entry string) {
+	s.t.Helper()
+	s.pass(time.Second)
+	s.click("[ Actions ]")
+	s.sees("  Help and updates")
+	s.pass(time.Second)
+	s.click("  " + entry)
+	s.pass(time.Second)
+}
+
+func (s *seat) last() string {
+	rows := strings.Split(s.glass.text(), "\n")
+	return rows[len(rows)-1]
+}
+
+func (s *seat) lastHas(what string) {
+	s.t.Helper()
+	s.until("see in the last line "+what, func() bool { return strings.Contains(s.last(), what) })
+}
+
+// tap clicks as a user does who has looked first.
+func (s *seat) tap(labels ...string) {
+	s.t.Helper()
+	for _, label := range labels {
+		s.sees(label)
+		s.pass(time.Second)
+		s.click(label)
+	}
+}
+
+func (s *seat) did(from chan string, want string) {
+	s.t.Helper()
+	select {
+	case got := <-from:
+		if got != want {
+			s.t.Fatalf("did %q, not %q", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		s.t.Fatalf("did not do %q:\n%s", want, s.glass.text())
+	}
+}
+
+func (s *seat) wrote(what string) {
+	s.t.Helper()
+	s.until("write "+what, func() bool {
+		s.glass.mu.Lock()
+		defer s.glass.mu.Unlock()
+		return strings.Contains(s.glass.all.String(), what)
+	})
+}
+
+// frame paints once without a terminal.
+func frame(needs Needs, cols, rows int, how func(*window)) string {
+	g := newGlass(cols, rows)
+	w := newWindow(needs, device.Attach(strings.NewReader(""), g, cols, rows))
+	defer w.device.Close()
+	w.cols, w.rows, w.ctx = cols, rows, context.Background()
+	how(w)
+	w.paint()
+	return g.text()
+}
+
+func (s *seat) post(do func(*window)) {
+	w := s.head.window.Load()
+	w.post(func() { do(w) })
 }

@@ -112,24 +112,12 @@ func TestSaidLeadsToBranch(t *testing.T) {
 	s.sees("Taken in.")
 }
 
-// What an earlier Marshal has left is shown, and no click here removes it.
-func TestOlderLeftoversStay(t *testing.T) {
-	_, needs := joined()
-	needs.Work.Functions = func(context.Context) []Function { return nil }
-	needs.Work.Leftovers = func(context.Context) ([]Leftover, error) {
-		return []Leftover{{ID: "o", Title: "Hours", Folder: true, Size: 2048, Branch: "old/hours", Older: true}}, nil
-	}
-	needs.Work.RemoveLeftovers = func(context.Context, []string, bool, bool) (Removed, error) {
-		t.Error("removed")
-		return Removed{}, nil
-	}
-	s := sit(t, needs)
-	s.tap("[ Functions ]", "  What old work has left")
-	s.sees("belongs to the earlier Marshal, so it stays as it is")
-	s.tap("  Hours")
-	s.sees("old/hours")
-	s.show("LEFT BY AN EARLIER ONE")
-	if strings.Contains(s.glass.text(), "Remove") {
-		t.Error("it can be removed")
-	}
+// What is put away here is told, so that it can go in the other windows too.
+func TestPutAwayIsTold(t *testing.T) {
+	away := make(chan string, 2)
+	s, told := says(t, func(n *Needs) { n.PutAway = func(_ context.Context, id string) { away <- id } })
+	told <- Said{ID: "held", Text: "An older Marshal has this folder open too."}
+	s.tap("[ All right ]")
+	s.did(away, "held")
+	s.loses("Good to know")
 }

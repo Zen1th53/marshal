@@ -7,9 +7,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/Zen1th53/marshal/internal/terminal/device"
-	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
 type told struct {
@@ -585,56 +582,121 @@ func TestBothInTheLastLine(t *testing.T) {
 	}
 }
 
-// No size breaks the new rows.
-func TestSizesOfTwo(t *testing.T) {
+// A change that the second's own reading mode refused did not go wrong. What really failed
+// stays failed: a command of the second, and a change of the lead.
+func TestReadingModeDeclines(t *testing.T) {
 	_, needs, _, _ := two()
-	long := strings.Repeat("宽 words é ", 30)
-	for _, cols := range []int{1, 9, 23, 30, 37, 51, 77, 100, 121} {
-		t.Run(numbered("", cols), func(t *testing.T) {
-			t.Parallel()
-			for _, rows := range []int{1, 9, 10, 11, 30, 70} {
-				for _, able := range []device.Ability{{}, {Plain: true, Few: true, Still: true}} {
-					frame(needs, cols, rows, func(w *window) {
-						w.able = able
-						w.engines, w.choice, _ = needs.Engines(context.Background())
-						w.show("c2", pastOfTwo())
-						tt := &turn{cancel: func() {}, since: w.now()}
-						w.addYou(w.main, long, nil, "14:02")
-						w.main.turn = tt
-						w.asks(w.main, tt, w.present(), w.second, Both)
-						for _, second := range []bool{false, true} {
-							w.take(w.main, tt, Event{Kind: Activity, Second: second, Title: long, State: ActivityStarted, Output: long})
-							w.take(w.main, tt, Event{Kind: ToDo, Second: second, Steps: []ToDoStep{{Text: long}}})
-							w.paint()
-							w.take(w.main, tt, Event{Kind: Thinking, Second: second, On: true, Text: long})
-							w.paint()
-						}
-						w.draft.Set("x")
-						w.paint()
-						if cols >= 30 && rows >= 10 {
-							find := func(id string) bool {
-								for y := range rows {
-									for x := range cols {
-										if w.frame.At(x, y) == id {
-											return true
-										}
-									}
-								}
-								return false
-							}
-							for _, id := range []string{"to.0", "to.1", "to.2", screen.Send, "stop"} {
-								if !find(id) {
-									t.Errorf("%dx%d has no %s:\n%s", cols, rows, id, words8(w))
-								}
-							}
-						}
-						w.draft.Set(long)
-						w.paint()
-						w.page = &page{kind: enginesPage, show: -1, ofSecond: true}
-						w.paint()
-					})
-				}
-			}
-		})
+	steps := []PastActivity{{Title: "Change a.go", State: ActivityFailed, Output: "It only reads."}, {Title: "Run make check", State: ActivityFailed}}
+	is := func(name, text string) {
+		t.Helper()
+		lead, second, _ := strings.Cut(text, "· the second")
+		if !strings.Contains(lead, "✗ Change a.go") || !strings.Contains(second, "– Change a.go  declined") ||
+			strings.Contains(second, "It only reads.") || !strings.Contains(second, "✗ Run make check") {
+			t.Errorf("%s:\n%s", name, text)
+		}
 	}
+	is("opened again", frame(needs, 100, 40, func(w *window) {
+		w.engines, _, _ = needs.Engines(context.Background())
+		past := pastOfTwo()[:1]
+		did := []PastPiece{{Activity: &steps[0]}, {Activity: &steps[1]}, {Text: "Done."}}
+		w.show("c2", append(past, Past{By: past[0].Choice, Pieces: did}, Past{BySecond: true, By: swift, Pieces: did}))
+	}))
+	is("as it comes", frame(needs, 100, 40, func(w *window) {
+		w.engines, w.choice, _ = needs.Engines(context.Background())
+		w.second = swift
+		tt := &turn{cancel: func() {}, since: w.now()}
+		w.main.turn = tt
+		w.asks(w.main, tt, w.present(), w.second, Both)
+		for _, second := range []bool{false, true} {
+			for _, a := range steps {
+				w.take(w.main, tt, Event{Kind: Activity, Second: second, StepID: a.Title, Title: a.Title, State: ActivityStarted})
+				w.take(w.main, tt, Event{Kind: Activity, Second: second, StepID: a.Title, Title: a.Title, State: a.State, Output: a.Output})
+			}
+		}
+	}))
+}
+
+// What Marshal has declined for the second is not shown as an error.
+func TestDeclinedStep(t *testing.T) {
+	_, needs := joined()
+	text := frame(needs, 100, 30, func(w *window) {
+		w.show("c2", []Past{{FromUser: true, Text: "dig"}, {Pieces: []PastPiece{{Activity: &PastActivity{Title: "Change a.go", State: ActivityRefused, Took: 2 * time.Second}}, {Text: "I may not."}}}})
+	})
+	if !strings.Contains(text, "– Change a.go  declined") {
+		t.Fatal(text)
+	}
+}
+
+// A reply of the second that broke off is no advice to act on, and can be sent again.
+func TestBrokenAdvice(t *testing.T) {
+	_, needs, _, _ := two()
+	needs.SendAgain = func(context.Context, string, string) error { return nil }
+	needs.Leave = needs.SendAgain
+	broken := map[string]Past{"cut off": {CutOff: true}, "ended": {EndedByMarshal: true}, "failed": {Failure: "It broke."}}
+	for name, p := range broken {
+		p.BySecond, p.By, p.Turn, p.Pieces, p.Facts = true, swift, "t", inOne("Half of it"), Facts{Engine: "two", Model: "swift"}
+		past := pastOfTwo()[:1]
+		past = append(past, p, Past{By: past[0].Choice, Pieces: inOne("Yes.")})
+		text := frame(needs, 100, 40, func(w *window) {
+			w.engines, _, _ = needs.Engines(context.Background())
+			w.show("c2", past)
+		})
+		if strings.Contains(text, "Let the lead act") || strings.Contains(text, "[ Send it again ]") != p.CutOff {
+			t.Errorf("%s:\n%s", name, text)
+		}
+		if strings.Contains(text, "Engine Two Swift fell silent. Engine One Large has answered.") != (p.Failure != "") {
+			t.Errorf("%s:\n%s", name, text)
+		}
+	}
+}
+
+// The line about the one that fell silent says what the other one does.
+func TestTheOtherGoesOn(t *testing.T) {
+	w, needs, _, _ := two()
+	s := sit(t, needs)
+	s.sees("Engine One Large")
+	s.add()
+	s.say(w, "first")
+	w.stream <- Event{Kind: Failed, Second: true, Conversation: "c9", Text: "It broke."}
+	s.sees("Engine Two Swift fell silent. Engine One Large goes on.")
+	s.ends(w, Event{Kind: TextPiece, Text: "Yes."}, Event{Kind: Finished})
+	s.sees("Engine Two Swift fell silent. Engine One Large has answered.")
+}
+
+// Before an engine that nothing keeps from changing files is added as the second, the list
+// says so under its name.
+func TestSecondThatCanWrite(t *testing.T) {
+	_, needs, _, _ := two()
+	list := needs.Engines
+	const warning = "Nothing keeps this engine from changing files."
+	needs.Engines = func(ctx context.Context) ([]Engine, Choice, error) {
+		all, c, err := list(ctx)
+		for i := range all {
+			if all[i].ID == "two" {
+				all[i].AsSecond = warning
+			}
+		}
+		return all, c, err
+	}
+	s := sit(t, needs)
+	s.sees("Engine One Large")
+	s.menu("Model and effort")
+	s.sees("Swift")
+	if text := s.glass.text(); strings.Contains(text, warning) {
+		t.Fatalf("it is no matter of the lead:\n%s", text)
+	}
+	s.tap("[ Add a second model ]")
+	s.sees(warning)
+	if text := s.glass.text(); strings.Contains(text, "changes nothing") {
+		t.Fatal(text)
+	}
+	s.tap("Swift")
+	s.sees("The second: Engine Two Swift")
+	s.sees(warning)
+	s.post(func(w *window) {
+		w.engines[0].NotSecond, w.engines[0].AsSecond = true, "Engine One cannot advise only."
+	})
+	s.tap("[ Swap ]") // the lead would become the second
+	s.sees("Engine One cannot advise only.")
+	s.sees("The lead: Engine One Large")
 }

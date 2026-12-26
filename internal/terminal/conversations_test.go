@@ -3,44 +3,8 @@ package terminal
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
-	"time"
 )
-
-// A change that the second's own reading mode refused did not go wrong. What really failed
-// stays failed: a command of the second, and a change of the lead.
-func TestReadingModeDeclines(t *testing.T) {
-	_, needs, _, _ := two()
-	steps := []PastActivity{{Title: "Change a.go", State: ActivityFailed, Output: "It only reads."}, {Title: "Run make check", State: ActivityFailed}}
-	is := func(name, text string) {
-		t.Helper()
-		lead, second, _ := strings.Cut(text, "· the second")
-		if !strings.Contains(lead, "✗ Change a.go") || !strings.Contains(second, "– Change a.go  declined") ||
-			strings.Contains(second, "It only reads.") || !strings.Contains(second, "✗ Run make check") {
-			t.Errorf("%s:\n%s", name, text)
-		}
-	}
-	is("opened again", frame(needs, 100, 40, func(w *window) {
-		w.engines, _, _ = needs.Engines(context.Background())
-		past := pastOfTwo()[:1]
-		did := []PastPiece{{Activity: &steps[0]}, {Activity: &steps[1]}, {Text: "Done."}}
-		w.show("c2", append(past, Past{By: past[0].Choice, Pieces: did}, Past{BySecond: true, By: swift, Pieces: did}))
-	}))
-	is("as it comes", frame(needs, 100, 40, func(w *window) {
-		w.engines, w.choice, _ = needs.Engines(context.Background())
-		w.second = swift
-		tt := &turn{cancel: func() {}, since: w.now()}
-		w.main.turn = tt
-		w.asks(w.main, tt, w.present(), w.second, Both)
-		for _, second := range []bool{false, true} {
-			for _, a := range steps {
-				w.take(w.main, tt, Event{Kind: Activity, Second: second, StepID: a.Title, Title: a.Title, State: ActivityStarted})
-				w.take(w.main, tt, Event{Kind: Activity, Second: second, StepID: a.Title, Title: a.Title, State: a.State, Output: a.Output})
-			}
-		}
-	}))
-}
 
 // What was written and not sent stays behind with a click, and is not lost. What is written
 // after the click is for the other conversation. When that fails, nothing has happened.
@@ -105,42 +69,142 @@ func TestUnsentTextStaysBehind(t *testing.T) {
 	box("here")
 }
 
-// The last line says everything else in fewer words before it cuts the name of a model.
-func TestModelIsNotCut(t *testing.T) {
-	_, needs, _, _ := two()
-	line := func(cols int, how func(*window)) string {
-		rows := strings.Split(frame(needs, cols, 30, func(w *window) {
-			w.engines, w.choice, _ = needs.Engines(context.Background())
-			w.project.Name, w.web, w.full = "garden-with-a-long-name", "x", "context 12%"
-			for i := range w.engines {
-				w.engines[i].Models[0].Name = "Remarkable " + w.engines[i].Models[0].Name
-			}
-			asked := w.now().Add(-80 * time.Minute)
-			w.main.turn = &turn{began: true, cancel: func() {}, since: asked}
-			w.question(w.main, w.main.turn, Event{Kind: Question, QuestionID: "q", Text: "Dig?", At: asked, Choices: []QuestionChoice{{ID: "y", Label: "Yes"}}})
-			w.draft.Set("some words")
-			how(w)
-		}), "\n")
-		return rows[len(rows)-1]
-	}
-	one := func(*window) {}
-	pair := func(w *window) { w.second = swift }
-	worker := func(w *window) {
-		k := &talk{job: &job{title: "Build", with: swift}, turn: w.main.turn, entries: w.main.entries}
-		w.jobs, w.at = []*talk{k}, k
-	}
-	for cols := 30; cols <= 160; cols++ {
-		if l := line(cols, one); !strings.Contains(l, "Remarkable Large") {
-			t.Errorf("one, %d: %q", cols, l)
+// Going back makes a copy: its message stands in the box, and what stood there is
+// set aside.
+func TestGoBack(t *testing.T) {
+	w, needs := joined()
+	did := make(chan string, 4)
+	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
+		if id == "copy" {
+			return []Past{{FromUser: true, Text: "Plant beans", Turn: "n1"}, {Pieces: inOne("Planted.")}}, nil
 		}
-		if l := line(cols, worker); !strings.Contains(l, "Remarkable Swift") {
-			t.Errorf("worker, %d: %q", cols, l)
-		}
-		if l := line(cols, pair); cols >= 44 && (!strings.Contains(l, "Remarkable Large") || !strings.Contains(l, "+ ") || !strings.Contains(l, "Remarkable Swift")) {
-			t.Errorf("two, %d: %q", cols, l)
-		}
+		return []Past{{FromUser: true, Text: "Plant beans", Turn: "t1"}, {Pieces: inOne("Planted.")},
+			{FromUser: true, Text: "Now peas", Turn: "t2"}, {Pieces: inOne("Peas too."), Facts: Facts{Engine: "one"}}}, nil
 	}
-	for _, cols := range []int{30, 44, 60, 80, 100, 130} {
-		t.Logf("%d\n%s\n%s\n%s", cols, line(cols, one), line(cols, pair), line(cols, worker))
+	needs.CopyConversation = func(_ context.Context, id, before string) (Copied, error) {
+		did <- id + "<" + before
+		if before == "t2" {
+			return Copied{ID: "copy", Text: "Now peas"}, nil
+		}
+		return Copied{ID: "copy"}, nil
 	}
+	s := sit(t, needs)
+	s.tap("[ Go on with: Name the project's parts ]")
+	s.sees("Peas too.")
+	s.press("half a thought")
+	s.sees("half a thought")
+	s.tap("[ Actions ]", "  Go back to an earlier message")
+	s.sees("  Plant beans")
+	s.show("GO BACK")
+	s.tap("  Now peas")
+	s.did(did, "c1<t2")
+	s.sees("[ + ] Now peas")
+	s.sees("What was in the box is set aside")
+	s.loses("Peas too.")
+	s.sees("Planted.")
+	s.tap("[ Send ]")
+	if m := <-w.sent; m.Conversation != "copy" || m.Text != "Now peas" {
+		t.Fatalf("sent %+v", m)
+	}
+	<-w.turn
+	w.stream <- Event{Kind: TextPiece, Conversation: "copy", Turn: "n2", Text: "Again."}
+	w.stream <- Event{Kind: Finished, Facts: Facts{Engine: "one"}}
+	close(w.stream)
+	s.tap("[ Details ]", "[ Go back to before this message ]") // a reply that came here knows its turn too
+	s.did(did, "copy<n2")
+	s.loses("Again.")
+	s.tap("[ Conversations ]", "[ Change ]", "[ Go on in a copy ]")
+	s.did(did, "c1<")
+}
+
+// A conversation that was opened says what it goes on with before any list has come.
+func TestOpenedConversationNamesItsEngine(t *testing.T) {
+	_, needs := permitted()
+	listed := make(chan struct{})
+	t.Cleanup(func() { close(listed) })
+	needs.Engines = func(context.Context) ([]Engine, Choice, error) { <-listed; return nil, Choice{}, errors.New("over") }
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
+		return []Past{{FromUser: true, Text: "Which?", Choice: Choice{EngineID: "claude", ModelID: "claude-haiku-5-5"}}, {Pieces: inOne("This one.")}}, nil
+	}
+	s := sit(t, needs)
+	s.sees("Looking for the engines")
+	s.menu("Conversations")
+	s.tap("Fix the date")
+	s.sees("Claude Code Claude Haiku 5.5")
+	s.loses("Looking for the engines")
+}
+
+// Deleting the conversation on the screen says both: that it is gone, and where the text is.
+func TestDeletedWithTextInTheBox(t *testing.T) {
+	_, needs := joined()
+	needs.DeleteConversation = func(context.Context, string) error { return nil }
+	s := sit(t, needs)
+	s.tap("[ Go on with: Name the project's parts ]")
+	s.sees("The one in the title.")
+	s.press("half a thought")
+	s.sees("half a thought")
+	s.post(func(w *window) { w.openAbout(Conversation{ID: "c1", Title: "Name the project's parts"}) })
+	s.tap("[ Delete it ]", "[ Yes, delete it ]")
+	s.sees("It is deleted. " + isAside)
+}
+
+// Going back changes neither the engine, the model nor the permission mode, also when
+// nothing is left in the copy. A new conversation afterwards begins as ever.
+func TestGoBackKeepsTheChoice(t *testing.T) {
+	w, needs := permitted()
+	engines, _, _ := needs.Engines(context.Background())
+	e := engines[1]
+	to := e.Permissions[len(e.Permissions)-1]
+	model := e.Models[len(e.Models)-1]
+	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
+		if id == "copy" {
+			return nil, nil
+		}
+		return []Past{{FromUser: true, Text: "Plant beans", Turn: "t1", Choice: Choice{EngineID: e.ID, ModelID: model.ID, Permission: to.ID}}, {Pieces: inOne("Planted.")}}, nil
+	}
+	needs.CopyConversation = func(context.Context, string, string) (Copied, error) {
+		return Copied{ID: "copy", Text: "Plant beans"}, nil
+	}
+	s := sit(t, needs)
+	s.sees("Engine One")
+	s.tap("[ Go on with: Name the project's parts ]")
+	s.lastHas(e.Name)
+	s.tap("[ Actions ]", "  Go back to an earlier message", "  Plant beans")
+	s.sees("[ + ] Plant beans")
+	s.lastHas(e.Name)
+	s.lastHas(to.Name)
+	s.tap("[ Send ]")
+	m := <-w.sent
+	if m.Conversation != "copy" || m.Engine != e.ID || m.Model != model.ID || m.Permission != to.ID {
+		t.Fatalf("sent %+v", m)
+	}
+	<-w.turn
+	w.stream <- Event{Kind: Finished}
+	close(w.stream)
+	s.sees("Ready")
+	s.tap("[ New conversation ]")
+	s.lastHas("Engine One")
+}
+
+func TestConversationsChange(t *testing.T) {
+	w, needs := joined()
+	did := make(chan string, 8)
+	needs.RenameConversation = func(_ context.Context, id, title string) error { did <- id + "=" + title; return nil }
+	needs.DeleteConversation = func(_ context.Context, id string) error { did <- "delete " + id; return nil }
+	needs.PinConversation = func(_ context.Context, id string, on bool) error { did <- "pin " + id; return nil }
+	s := sit(t, needs)
+	s.tap("[ Go on with: Name the project's parts ]")
+	s.did(w.opened, "c1")
+	s.sees("Which date is wrong?")
+	s.tap("[ Conversations ]")
+	s.show("CONVERSATIONS WITH BUTTONS")
+	s.tap("[ Change ]")
+	s.press(" again")
+	s.tap("[ Save the name ]")
+	s.did(did, "c1=Name the project's parts again")
+	s.tap("[ Change ]", "[ Keep it at the top ]")
+	s.did(did, "pin c1")
+	s.tap("[ Change ]", "[ Delete it ]", "[ Yes, delete it ]")
+	s.did(did, "delete c1")
+	s.loses("Which date is wrong?") // it was on the screen
 }

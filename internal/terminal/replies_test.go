@@ -2,26 +2,16 @@ package terminal
 
 import (
 	"context"
+	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rivo/uniseg"
+
+	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
-
-func (s *seat) loses(what string) {
-	s.t.Helper()
-	s.until("lose "+what, func() bool { return !strings.Contains(s.glass.text(), what) })
-}
-
-// go to a page of the Actions menu.
-func (s *seat) menu(entry string) {
-	s.t.Helper()
-	s.pass(time.Second)
-	s.click("[ Actions ]")
-	s.sees("  Help and updates")
-	s.pass(time.Second)
-	s.click("  " + entry)
-	s.pass(time.Second)
-}
 
 // The button Stop stops at once, whatever page is open, however long that is.
 func TestStopWithAPageOpen(t *testing.T) {
@@ -52,41 +42,6 @@ func TestStopWithAPageOpen(t *testing.T) {
 	}
 }
 
-// One mark says what is chosen; the keys have another one, only after a key.
-func TestOneMarkForWhatIsChosen(t *testing.T) {
-	_, needs := newWorld("garden")
-	s := sit(t, needs)
-	s.sees("Engine One Large")
-	s.pass(time.Second)
-	s.click("[ Model and effort ]")
-	s.sees("● Large")
-	s.pass(time.Second)
-	s.click("Swift")
-	s.sees("● Swift")
-	s.sees("● high")
-	if n := strings.Count(s.glass.text(), "●"); n != 2 || strings.Contains(s.glass.text(), "›") || strings.Contains(s.glass.all.String(), "\x1b[7m") {
-		t.Fatalf("more than one mark for the model and one for the effort:\n%s", s.glass.text())
-	}
-	s.press("\x1b[B")
-	s.sees("›")
-}
-
-func TestOneNameForAModel(t *testing.T) {
-	w := &window{main: &talk{}, engines: []Engine{{ID: "codex", Name: "Codex", Models: []Model{
-		{ID: "gpt-5.6-luna", Name: "5.6 Luna"}, {ID: "gpt-6-luna", Name: "6 Luna"}}}}}
-	for _, model := range []string{"gpt-6-luna", "GPT 6 Luna", "6 Luna"} {
-		if got := w.factsLine(Facts{Engine: "codex", Model: model}); got != "Codex · 6 Luna" {
-			t.Errorf("%s: %s", model, got)
-		}
-	}
-	if got := w.factsLine(Facts{Engine: "Codex", Model: "GPT 5.6 Luna"}); got != "Codex · 5.6 Luna" {
-		t.Error(got)
-	}
-	if got := w.factsLine(Facts{Engine: "other", Model: "GPT 7"}); got != "other · GPT 7" {
-		t.Error(got)
-	}
-}
-
 // A link is read as words; a click on a page opens it.
 func TestLinks(t *testing.T) {
 	w, needs := joined()
@@ -102,39 +57,6 @@ func TestLinks(t *testing.T) {
 	s.sees("The page is at https://example.org/a")
 	close(w.stream)
 	s.sees("Ready")
-}
-
-// After a no the reply goes on, and nothing is shown as failed because of it.
-func TestNoIsNoFailure(t *testing.T) {
-	w, needs := joined()
-	s := sit(t, needs)
-	s.say(w, "hello")
-	w.stream <- Event{Kind: Activity, Title: "Change two.txt", State: ActivityStarted}
-	w.stream <- Event{Kind: Question, QuestionID: "q", Text: "Change two.txt?",
-		Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No, leave it", No: true}}}
-	s.sees("[ No, leave it ]")
-	s.pass(time.Second)
-	s.click("[ No, leave it ]")
-	<-w.answers
-	w.stream <- Event{Kind: Activity, Title: "Change two.txt", State: ActivityFailed}
-	s.sees("– Change two.txt")
-	w.stream <- Event{Kind: TextPiece, Text: "I left it."}
-	s.sees("I left it.")
-	w.stream <- Event{Kind: Activity, Title: "Read three.txt", State: ActivityFailed}
-	s.sees("✗ Read three.txt") // a failure of its own stays one
-	w.stream <- Event{Kind: Question, QuestionID: "q2", Text: "Then this?", Choices: []QuestionChoice{{ID: "n", Label: "Nor this", No: true}}}
-	s.sees("[ Nor this ]")
-	s.pass(time.Second)
-	s.click("[ Nor this ]")
-	<-w.answers
-	w.stream <- Event{Kind: Failed, Text: "You said no, and it stopped there."}
-	close(w.stream)
-	s.sees("You said no, and it stopped there.")
-	s.sees("[ Conversations ]")
-	if strings.Contains(s.glass.text(), "! You") {
-		t.Fatal("a no was shown as a failure")
-	}
-	s.show("AFTER A NO")
 }
 
 // A running reply of another window is followed: with its question, which that
@@ -223,28 +145,216 @@ func TestFollowAndPieces(t *testing.T) {
 	close(events)
 }
 
-func TestMemoriesOneByOne(t *testing.T) {
-	_, needs := joined()
-	chosen := make(chan string, 2)
-	choices := []QuestionChoice{{ID: "keep", Label: "Keep it"}, {ID: "drop", Label: "Forget it"}}
-	needs.Memory = Memory{
-		Waiting: func() ([]Candidate, error) {
-			return []Candidate{{ID: "1", Title: "Deploy on Mondays", Body: "The team said so.", Kind: "decision", Choices: choices},
-				{ID: "2", Title: "Tabs, not spaces", Choices: choices}}, nil
-		},
-		ChooseSeen: func(id, choice string, _ time.Time) error { chosen <- id + choice; return nil },
+// How long a step took, the engine's own list, and why nothing comes just now.
+func TestWhatTheEngineTells(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	s.say(w, "dig")
+	w.stream <- Event{Kind: ToDo, Steps: []ToDoStep{{"Measure", ActivityDone}, {"Dig", ActivityStarted}, {"Fill", 0}}}
+	s.sees("To do: 1 of 3 done")
+	s.sees("◦ Fill")
+	w.stream <- Event{Kind: Activity, Title: "Run dig", State: ActivityStarted}
+	w.stream <- Event{Kind: Quiet, Title: "Run dig", Took: 3 * time.Minute}
+	s.sees("Nothing printed for 3 min, it may wait for somebody to type: Run dig")
+	s.show("QUIET")
+	w.stream <- Event{Kind: Activity, Title: "Run dig", State: ActivityDone, Took: 72 * time.Second}
+	s.sees("✓ Run dig  1 min 12 s")
+	s.loses("Nothing printed")
+	w.stream <- Event{Kind: Retry, Text: "The engine is busy and tries again."}
+	s.sees("The engine is busy and tries again.")
+	w.stream <- Event{Kind: TextPiece, Text: "Dug."}
+	s.loses("tries again")
+	w.stream <- Event{Kind: Finished}
+	close(w.stream)
+	s.lastHas("Ready")
+	s.sees("To do: 1 of 3 done") // it stays, and nothing is being done any more
+	s.sees("◦ Dig")
+}
+
+// What an engine thought can be read later, in the place where it came.
+func TestThoughtStays(t *testing.T) {
+	w, needs := joined()
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
+		return []Past{{FromUser: true, Text: "Plant beans"}, {Pieces: []PastPiece{{Thought: "Beans like sun."}, {Text: "Planted."}}}}, nil
 	}
 	s := sit(t, needs)
-	s.sees("Remember this decision? 1 of 2")
-	s.show("A MEMORY WAITS")
-	s.pass(time.Second)
-	s.click("[ Keep it ]")
-	s.sees("Tabs, not spaces")
-	s.loses("Deploy on Mondays")
-	s.pass(time.Second)
-	s.click("[ Forget it ]")
-	s.loses("Remember this")
-	if a, b := <-chosen, <-chosen; a+b != "1keep2drop" && a+b != "2drop1keep" {
-		t.Fatalf("chose %s %s", a, b)
+	s.say(w, "dig")
+	w.stream <- Event{Kind: Thinking, Conversation: "c9", On: true}
+	w.stream <- Event{Kind: Thinking, On: true, Text: "Where is "}
+	w.stream <- Event{Kind: Thinking, On: true, Text: "it wet?"}
+	s.sees("Thinking")
+	s.sees("Where is it wet?")
+	w.stream <- Event{Kind: TextPiece, Text: "By the wall."}
+	s.sees("By the wall.")
+	s.loses("Where is it wet?")
+	s.tap("[ Show it ]")
+	s.sees("Where is it wet?")
+	s.tap("[ Hide it ]")
+	s.loses("Where is it wet?")
+	w.stream <- Event{Kind: Finished}
+	close(w.stream)
+	s.tap("[ New conversation ]", "[ Go on with: Name the project's parts ]", "[ Show it ]")
+	s.sees("Beans like sun.")
+}
+
+// A step whose better title comes late is one step, also beside one with the same title.
+func TestStepsGoByTheirID(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	s.say(w, "dig")
+	step := func(id, title string, state ActivityState) {
+		w.stream <- Event{Kind: Activity, Conversation: "c9", StepID: id, Title: title, State: state}
 	}
+	step("a", "Run a command", ActivityStarted)
+	step("b", "Run a command", ActivityStarted)
+	step("b", "Run ls -la", ActivityStarted)
+	step("a", "Run make", ActivityFailed)
+	s.sees("Run ls -la")
+	s.sees("Run make")
+	s.loses("Run a command")
+	step("b", "Run ls -la", ActivityDone)
+	w.stream <- Event{Kind: Finished}
+	close(w.stream)
+}
+
+// A table stands in columns, without its bars, at every width.
+func TestTable(t *testing.T) {
+	want := strings.Join([]string{
+		"Here:",
+		"",
+		"Animal            Legs  Where",
+		"────────────────  ────  ─────",
+		"Dog                  4   a|b",
+		"猫                   4",
+		"A bird (bird.md)     2  x | y",
+		"After.",
+	}, "\n")
+	if got := screen.Words("Here:\n\n"+animals+"\nAfter.", 80); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	for width := 2; width < 60; width++ {
+		text := screen.Words(animals, width)
+		for _, row := range strings.Split(text, "\n") {
+			if n := uniseg.StringWidth(row); n > width {
+				t.Fatalf("at %d a row takes %d: %q", width, n, row)
+			}
+		}
+	}
+	if narrow := screen.Words(animals, 14); !strings.Contains(narrow, "Animal: Dog\nLegs: 4") {
+		t.Errorf("narrow:\n%s", narrow)
+	}
+	for _, plain := range []string{"```\n| a | b |\n|---|---|\n```", "| a | b |", "a | b\nc | d", "| a | b |\n|---|"} {
+		if got := screen.Words(plain, 80); strings.Contains(got, "─") {
+			t.Errorf("%q became a table:\n%s", plain, got)
+		}
+	}
+	t.Logf("\n%s", screen.Words(animals, 27))
+}
+
+// It is so in a reply too, while it is coming, and its links can be pressed.
+func TestTableInAReply(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	s.say(w, "Count the legs")
+	w.stream <- Event{Kind: TextPiece, Text: "| Animal | Legs |\n|---|---|\n| [Dog](https://example.org/dog) | 4 |\n"}
+	s.sees("Animal")
+	s.loses("|")
+	w.stream <- Event{Kind: TextPiece, Text: "| Human | 2 |\n"}
+	s.sees("Human")
+	s.show("A TABLE")
+	s.ends(w, Event{Kind: Finished})
+	s.tap("Dog (https")
+	if a := <-w.browser; a != "https://example.org/dog" {
+		t.Fatalf("opened %q", a)
+	}
+}
+
+func TestHelpers(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	s.say(w, "dig")
+	w.stream <- Event{Kind: Helpers, Steps: []ToDoStep{{"Look for stones", ActivityStarted}, {"Fetch the spade", ActivityDone}}}
+	s.sees("Helpers: 1 of 2 done")
+	s.sees("• Look for stones")
+	w.stream <- Event{Kind: Helpers}
+	s.loses("Helpers")
+	w.stream <- Event{Kind: Finished}
+	close(w.stream)
+}
+
+// A reply can be copied, its details opened with what a command printed, and a
+// word in it found.
+func TestRepliesCopyDetailsFind(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	s.say(w, "count them")
+	w.stream <- Event{Kind: Activity, Title: "Run wc", State: ActivityStarted}
+	w.stream <- Event{Kind: Activity, Title: "Run wc", State: ActivityStarted, Output: "one"}
+	w.stream <- Event{Kind: Activity, Title: "Run wc", State: ActivityFailed, Output: "one\ntwo\nthree\nfour\nfive\n"}
+	s.sees("[ Show 2 more lines ]")
+	s.loses("    two")
+	w.stream <- Event{Kind: TextPiece, Text: "There are **five** beds."}
+	w.stream <- Event{Kind: Finished, Facts: Facts{Engine: "one", TokensOut: 50, Took: 2 * time.Second}}
+	close(w.stream)
+	s.sees("[ Details ]")
+	s.show("A REPLY WITH BUTTONS")
+	s.tap("[ Show 2 more lines ]")
+	s.sees("    two")
+	s.tap("[ Copy ]")
+	s.wrote("\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte("There are **five** beds.")) + "\a")
+	s.tap("[ Details ]")
+	s.sees("What it did")
+	s.show("DETAILS")
+	s.tap("[ Write your message again ]")
+	s.sees("[ + ] count them")
+	s.tap("[ Actions ]", "  Find in this conversation")
+	s.press("BEDS")
+	s.sees("Marshal  14:02")
+	s.show("FIND")
+	s.tap("  There are **five** beds.")
+	s.loses("Find in this")
+}
+
+// A step shows what it changed after a click, also in an earlier reply.
+func TestStepShowsItsChange(t *testing.T) {
+	_, needs := joined()
+	frame(needs, 100, 40, func(w *window) {
+		w.show("c2", []Past{{FromUser: true, Text: "Before"}, {Pieces: []PastPiece{{Activity: &PastActivity{Title: "Change a.md", State: ActivityDone, Change: "- old\n+ new\n+ more"}}}}})
+		w.paint()
+		if text := frameWords(w); !strings.Contains(text, "[ Show the change, +2 −1 ]") || strings.Contains(text, "+ new") {
+			t.Fatal(text)
+		}
+		e := &w.main.entries[1]
+		e.Whole, e.Rev = true, e.Rev+1
+		if row := painted(w, 0, " new"); !strings.Contains(row, "\x1b[32m") {
+			t.Errorf("%q", row)
+		}
+		if !strings.Contains(frameWords(w), "[ Hide the change ]") {
+			t.Error(frameWords(w))
+		}
+	})
+}
+
+// The engine's list is there after a restart too. A long one opens by a click.
+func TestListStays(t *testing.T) {
+	_, needs := joined()
+	steps := []ToDoStep{{"Read", ActivityDone}, {"Write", ActivityDone}, {"Check", ActivityStarted}}
+	past := func(steps []ToDoStep) []Past {
+		return []Past{{FromUser: true, Text: "todo"}, {Pieces: inOne("All done."), Steps: steps, Facts: Facts{Engine: "one", Model: "large"}}}
+	}
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
+		return past(append(slices.Clone(steps), ToDoStep{"Four", 0}, ToDoStep{"Five", 0}, ToDoStep{"Six", 0}, ToDoStep{"Seven", 0})), nil
+	}
+	text := frame(needs, 100, 30, func(w *window) { w.show("c2", past(steps)) })
+	if !strings.Contains(text, "To do: 2 of 3 done") || !strings.Contains(text, "✓ Write") || !strings.Contains(text, "◦ Check") {
+		t.Fatal(text)
+	}
+	s := sit(t, needs)
+	s.tap("[ Go on with: Name the project's parts ]")
+	s.sees("To do: 2 of 7 done")
+	s.loses("◦ Seven")
+	s.tap("[ Show the list ]")
+	s.sees("◦ Seven")
+	s.tap("[ Hide the list ]")
+	s.loses("◦ Seven")
 }

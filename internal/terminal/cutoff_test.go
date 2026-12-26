@@ -8,9 +8,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/Zen1th53/marshal/internal/terminal/device"
-	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
 const cutWords = "Marshal ended before this reply was complete."
@@ -81,293 +78,163 @@ func TestCutOff(t *testing.T) {
 	close(events)
 }
 
-// Held messages go out in their order by one click.
-func TestHeldMessagesGo(t *testing.T) {
+// The first screen names every reply and every piece of work that was cut off, with a click
+// that leads there, until the user has decided.
+func TestFirstScreenNamesWhatWasCutOff(t *testing.T) {
 	_, needs := joined()
-	did := make(chan string, 4)
-	kept := make(chan []Queued, 1)
-	kept <- []Queued{{ID: "a", Text: "first", Held: true}, {ID: "b", Text: "second", Held: true}}
-	no := func(context.Context, string, string) error { return nil }
-	three := func(context.Context, string, string, string) error { return nil }
-	needs.Queue = Queue{Add: func(context.Context, Message) error { return nil }, Change: three, Move: three, Remove: no, SendNow: no,
-		List: func(context.Context, string) ([]Queued, error) { k := <-kept; kept <- k; return k, nil },
-		GoOn: func(_ context.Context, c string) error { <-kept; kept <- nil; did <- "go on " + c; return nil }}
-	s := sit(t, needs)
-	s.tap("[ Go on with: Name the project's parts ]")
-	s.sees("Not sent yet")
-	if n := strings.Count(s.glass.text(), "Send all"); n != 1 {
-		t.Fatalf("%d buttons:\n%s", n, s.glass.text())
+	at := time.Date(2026, 1, 5, 13, 0, 0, 0, time.Local)
+	needs.Conversations = func(context.Context, string) ([]Conversation, error) {
+		return []Conversation{{ID: "p", Title: "Pinned and old", Pinned: true, At: at.Add(-99 * time.Hour)}, {ID: "a", Title: "The harbour", At: at},
+			{ID: "b", Title: "The bridge", At: at.Add(-time.Hour)}, {ID: "c", Title: "The mill", At: at.Add(-2 * time.Hour)}}, nil
 	}
-	s.tap("[ Send all, one after the other ]")
-	s.did(did, "go on c1")
-	s.loses("Not sent yet")
-}
-
-// Going back makes a copy: its message stands in the box, and what stood there is
-// set aside.
-func TestGoBack(t *testing.T) {
-	w, needs := joined()
-	did := make(chan string, 4)
+	var settled, wentOn kept[bool]
 	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
-		if id == "copy" {
-			return []Past{{FromUser: true, Text: "Plant beans", Turn: "n1"}, {Pieces: inOne("Planted.")}}, nil
+		lead, second := Past{Turn: "t", Pieces: inOne("I began")}, Past{Turn: "t", BySecond: true, By: swift, Pieces: inOne("My advice")}
+		lead.CutOff, second.CutOff = id == "a" && !wentOn.get(), id == "b" && !settled.get()
+		return []Past{{FromUser: true, Turn: "t", Text: "Look at it"}, lead, second}, nil
+	}
+	needs.CutOffs = func(context.Context) ([]CutReply, error) {
+		var all []CutReply
+		if !wentOn.get() {
+			all = append(all, CutReply{Conversation: "a", Title: "The harbour", Lead: true})
 		}
-		return []Past{{FromUser: true, Text: "Plant beans", Turn: "t1"}, {Pieces: inOne("Planted.")},
-			{FromUser: true, Text: "Now peas", Turn: "t2"}, {Pieces: inOne("Peas too."), Facts: Facts{Engine: "one"}}}, nil
-	}
-	needs.CopyConversation = func(_ context.Context, id, before string) (Copied, error) {
-		did <- id + "<" + before
-		if before == "t2" {
-			return Copied{ID: "copy", Text: "Now peas"}, nil
+		if !settled.get() {
+			all = append(all, CutReply{Conversation: "b", Title: "The bridge", Second: true})
 		}
-		return Copied{ID: "copy"}, nil
+		return all, nil
 	}
-	s := sit(t, needs)
-	s.tap("[ Go on with: Name the project's parts ]")
-	s.sees("Peas too.")
-	s.press("half a thought")
-	s.sees("half a thought")
-	s.tap("[ Actions ]", "  Go back to an earlier message")
-	s.sees("  Plant beans")
-	s.show("GO BACK")
-	s.tap("  Now peas")
-	s.did(did, "c1<t2")
-	s.sees("[ + ] Now peas")
-	s.sees("What was in the box is set aside")
-	s.loses("Peas too.")
-	s.sees("Planted.")
-	s.tap("[ Send ]")
-	if m := <-w.sent; m.Conversation != "copy" || m.Text != "Now peas" {
-		t.Fatalf("sent %+v", m)
-	}
-	<-w.turn
-	w.stream <- Event{Kind: TextPiece, Conversation: "copy", Turn: "n2", Text: "Again."}
-	w.stream <- Event{Kind: Finished, Facts: Facts{Engine: "one"}}
-	close(w.stream)
-	s.tap("[ Details ]", "[ Go back to before this message ]") // a reply that came here knows its turn too
-	s.did(did, "copy<n2")
-	s.loses("Again.")
-	s.tap("[ Conversations ]", "[ Change ]", "[ Go on in a copy ]")
-	s.did(did, "c1<")
-}
-
-// What an option does stands under it, and a click on that chooses too.
-func TestSettingsSayWhatAnOptionDoes(t *testing.T) {
-	_, needs := joined()
-	set := make(chan string, 4)
-	needs.Settings = Settings{
-		Set: func(_ context.Context, id, option string) error { set <- id + "=" + option; return nil },
-		List: func(context.Context) ([]SettingGroup, error) {
-			return []SettingGroup{{Heading: "Begin", Settings: []Setting{
-				{ID: "m", Title: "Permissions", Kind: SettingChoice, Words: "Ask", Default: true, Parts: []SettingPart{{Title: "Engine One",
-					Options: []SettingOption{{ID: "ask", Name: "Ask", Chosen: true}, {ID: "free", Name: "Free"}},
-					About:   map[string]string{"free": "Asks for nothing at all."}}}},
-				{ID: "k", Title: "Memory", Kind: SettingOnOff, Words: "On", Default: true, Parts: []SettingPart{{
-					Options: []SettingOption{{ID: "on", Name: "On", Chosen: true}, {ID: "off", Name: "Off"}}, About: map[string]string{"on": "Water at dusk"}}}},
-			}}}, nil
-		},
-	}
-	s := sit(t, needs)
-	s.tap("[ Actions ]", "  Settings")
-	s.sees("Water at dusk")
-	s.tap("  Permissions")
-	s.sees("Asks for nothing at all.")
-	s.show("SETTINGS")
-	s.tap("Asks for nothing at all.")
-	s.did(set, "m=free")
-}
-
-// What can wait does not stand before the first message. A report can be kept, and
-// still be sent; the earlier ones and what Marshal uses have pages.
-func TestInstallPages(t *testing.T) {
-	_, needs := joined()
-	did := make(chan string, 4)
-	needs.Install = Install{
-		FirstUse: func(context.Context) []Check {
-			return []Check{{Name: "Your name in Git", Sentence: "Git does not know it.", CanWait: true}}
-		},
-		Inventory: func(context.Context) []InventoryLine {
-			return []InventoryLine{{Name: "Git", Value: "2.50", From: "git --version"},
-				{Name: "Node.js", Value: "18", Problem: "It is too old.", Button: &CheckButton{Label: "Get Node.js", Web: "https://example.org"}}}
-		},
-		PrepareReport: func(string) (Report, error) { return Report{ID: "r", Button: "Send it"}, nil },
-		KeepReport: func(id string) Outcome {
-			did <- "keep " + id
-			return Outcome{Sentence: "Nothing was sent.", File: "/tmp/r.txt"}
-		},
-		SendReport: func(_ context.Context, id string) Outcome {
-			did <- "send " + id
-			return Outcome{Sentence: "It was sent.", Sent: true}
-		},
-		EarlierReports: func() []EarlierReport {
-			return []EarlierReport{{About: "It broke", Sentence: "It arrived.", Sent: true}}
-		},
-	}
-	s := sit(t, needs)
-	s.sees("Ready")
-	s.tap("[ Actions ]", "  Help and updates", "  Is everything ready here")
-	s.sees("– Your name in Git, which can wait")
-	s.tap("[ Close ]")
-	s.loses("Your name in Git") // there is no card about it
-	s.tap("[ Actions ]", "  Help and updates", "  What Marshal uses here")
-	s.sees("Git: 2.50")
-	s.sees("It is too old.")
-	s.sees("[ Get Node.js ]")
-	s.show("WHAT MARSHAL USES")
-	s.tap("[ Close ]", "[ Actions ]", "  Help and updates", "  Earlier reports")
-	s.sees("It arrived.")
-	s.tap("[ Close ]", "[ Actions ]", "  Help and updates", "  Report a problem", "[ Next ]", "[ Keep it in a file and send nothing ]")
-	s.did(did, "keep r")
-	s.sees("It is kept in /tmp/r.txt")
-	s.tap("[ Send it ]")
-	s.did(did, "send r")
-	s.sees("It was sent.")
-	s.loses("[ Send it ]")
-}
-
-// Which memory goes is said before the click. A sentence of Marshal that comes while
-// the window is open waits behind the first one.
-func TestReplacesAndTold(t *testing.T) {
-	_, needs := joined()
-	told := make(chan Said)
-	needs.Says = func(context.Context) <-chan Said { return told }
-	needs.Memory.Waiting = func() ([]Candidate, error) {
-		return []Candidate{{ID: "n", Title: "Water at dawn", Body: "It is cooler.", Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}},
-			Replaces: &Remembered{Title: "Water at dusk", Body: "Never at noon."}}}, nil
-	}
-	s := sit(t, needs)
-	s.sees("It takes the place of “Water at dusk”, which says: Never at noon.")
-	s.show("REPLACES")
-	told <- Said{Text: "Old text was removed."}
-	s.sees("Old text was removed.")
-	told <- Said{Text: "The disk is full."}
-	s.sees("Good to know · 1 of 2")
-	s.tap("[ All right ]")
-	s.sees("The disk is full.")
-	s.tap("[ All right ]")
-	s.sees("[ Keep ]")
-	close(told)
-}
-
-// A task waits for another one after a click, and keeps to the files that are
-// written; the other half stays as it was.
-func TestArrange(t *testing.T) {
-	_, needs := joined()
-	did := make(chan string, 4)
-	now := make(chan Arrangement, 1)
-	now <- Arrangement{Task: "t2", Files: []string{"beds/"}, After: []string{"gone"}}
-	needs.Work = Work{
-		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
-		Tasks:     func() ([]Task, error) { return []Task{{ID: "t1", Title: "Weed"}, {ID: "t2", Title: "Sow"}}, nil },
-		Build:     func(context.Context, Task, Choice) <-chan Event { return nil },
-		Arranged:  func() ([]Arrangement, error) { a := <-now; now <- a; return []Arrangement{a}, nil },
-		Arrange: func(task string, after, files []string) error {
-			<-now
-			now <- Arrangement{Task: task, After: after, Files: files}
-			did <- task + " after " + strings.Join(after, ",") + " files " + strings.Join(files, ",")
-			return nil
-		},
-	}
-	s := sit(t, needs)
-	s.tap("[ Actions ]", "  Functions", "  Build")
-	s.sees("keeps to beds/")
-	s.tap("[ Arrange the tasks ]", "  Sow", "  Weed")
-	s.did(did, "t2 after gone,t1 files beds/")
-	s.sees("● Weed")
-	s.sees("after Weed · keeps to beds/")
-	s.show("ARRANGE")
-	s.press("\rtool.go")
-	s.sees("tool.go")
-	s.tap("[ Save the files ]")
-	s.did(did, "t2 after gone,t1 files beds/,tool.go")
-	s.sees("keeps to beds/, tool.go")
-	s.tap("● Weed")
-	s.did(did, "t2 after gone files beds/,tool.go")
-}
-
-func TestLookAtOneEngine(t *testing.T) {
-	_, needs := joined()
-	looked := make(chan string, 1)
-	needs.EngineStates = func(context.Context) ([]EngineState, error) {
-		return []EngineState{{ID: "one", Name: "Engine One", Usable: true, Sentence: "Ready."}, {ID: "two", Name: "Engine Two", Sentence: "Not looked at yet."}}, nil
-	}
-	needs.LookAtEngine = func(_ context.Context, id string) (EngineState, error) {
-		looked <- id
-		return EngineState{ID: "two", Name: "Engine Two", Usable: true, Sentence: "Signed in."}, nil
-	}
-	s := sit(t, needs)
-	s.tap("[ Actions ]", "  Engines and limits", "[ Look at Engine Two now ]")
-	s.did(looked, "two")
-	s.sees("Signed in.")
-	s.sees("Ready.")
-	s.loses("Not looked at yet.")
-}
-
-// How long a step took, the engine's own list, and why nothing comes just now.
-func TestWhatTheEngineTells(t *testing.T) {
-	w, needs := joined()
-	s := sit(t, needs)
-	s.say(w, "dig")
-	w.stream <- Event{Kind: ToDo, Steps: []ToDoStep{{"Measure", ActivityDone}, {"Dig", ActivityStarted}, {"Fill", 0}}}
-	s.sees("To do: 1 of 3 done")
-	s.sees("◦ Fill")
-	w.stream <- Event{Kind: Activity, Title: "Run dig", State: ActivityStarted}
-	w.stream <- Event{Kind: Quiet, Title: "Run dig", Took: 3 * time.Minute}
-	s.sees("Nothing printed for 3 min, it may wait for somebody to type: Run dig")
-	s.show("QUIET")
-	w.stream <- Event{Kind: Activity, Title: "Run dig", State: ActivityDone, Took: 72 * time.Second}
-	s.sees("✓ Run dig  1 min 12 s")
-	s.loses("Nothing printed")
-	w.stream <- Event{Kind: Retry, Text: "The engine is busy and tries again."}
-	s.sees("The engine is busy and tries again.")
-	w.stream <- Event{Kind: TextPiece, Text: "Dug."}
-	s.loses("tries again")
-	w.stream <- Event{Kind: Finished}
-	close(w.stream)
-	s.lastHas("Ready")
-	s.sees("To do: 1 of 3 done") // it stays, and nothing is being done any more
-	s.sees("◦ Dig")
-}
-
-func TestRunTellsTestsReviewAndMode(t *testing.T) {
-	_, needs := joined()
-	needs.Work = Work{
-		Functions: func(context.Context) []Function { return nil },
-		Runs: func() ([]Run, error) {
-			return []Run{{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Mode: Permission{ID: "e", Name: "Accept edits"},
-				ReviewWhy: "The review was stopped.",
-				Check:     &TestRun{Command: "go test ./...", State: "not run", Why: "Go is missing.", Output: "no go here\n", Took: 2 * time.Second}}}, nil
-		},
-	}
-	s := sit(t, needs)
-	s.tap("[ A result waits for you ]")
-	s.sees("Accept edits")
-	s.sees("tests not run")
-	s.sees("The last review did not come to its end. The review was stopped.")
-	s.sees("They did not run.")
-	s.sees("no go here")
-	s.show("A RUN")
-}
-
-// No size breaks the new rows (glass panics on one that is too long), and few signs
-// draw them too.
-func TestSizesOfRound5(t *testing.T) {
-	_, needs := joined()
+	news := make(chan News)
+	needs.News = func(context.Context) <-chan News { return news }
 	needs.SendAgain = func(context.Context, string, string) error { return nil }
 	needs.Leave = needs.SendAgain
-	long := strings.Repeat("宽 words ", 30)
-	for _, cols := range []int{1, 9, 23, 30, 38, 51, 77, 100, 121} {
-		for _, rows := range []int{1, 9, 10, 14, 30, 70} {
-			for _, able := range []device.Ability{{}, {Plain: true, Few: true, Still: true}} {
-				frame(needs, cols, rows, func(w *window) {
-					w.able = able
-					w.addYou(w.main, long, nil, "")
-					w.add(w.main, screen.Entry{Kind: screen.Step, Text: long, Note: long, State: screen.Done})
-					w.sayCutOff(w.main, "t", true)
-					w.paint()
-					w.main.turn = &turn{began: true, hint: long, cancel: func() {}, todo: slices.Repeat([]ToDoStep{{long, ActivityDone}, {long, 0}}, 9)}
-				})
-			}
+	var runs kept[[]Run]
+	run := Run{ID: "r", Task: Task{Title: "Paint the door"}, State: RunStopped, CutOff: true, Branch: "b", Empty: true, Started: at}
+	runs.set([]Run{run, {ID: "s", Task: Task{Title: "Stopped by me"}, State: RunStopped, Branch: "b"}})
+	needs.Work.Runs = func() ([]Run, error) { return runs.get(), nil }
+	needs.Work.Decline = func(context.Context, string) (Delivery, error) {
+		declined := run
+		declined.State = RunDeclined
+		runs.set([]Run{declined})
+		return Delivery{}, nil
+	}
+	s := sit(t, needs)
+	s.sees("The reply in “The harbour”")
+	s.sees("The reply of the second model in “The bridge”")
+	s.sees("The work “Paint the door”")
+	text := s.glass.text()
+	if strings.Contains(text, "Stopped by me") {
+		t.Fatal(text)
+	}
+	s.show("FIRST")
+
+	wentOn.set(true)
+	news <- News{Conversation: "a", Kind: ReplyBegan}
+	s.loses("The reply in “The harbour”")
+	news <- News{Conversation: "a", Kind: ReplyEnded}
+	wentOn.set(false)
+	s.menu("New conversation")
+	s.sees("The reply in “The harbour”")
+
+	settled.set(true) // in the other window
+	news <- News{Conversation: "b", Kind: Settled}
+	s.loses("The bridge")
+	s.tap("[ Show the work “Paint the door” ]")
+	s.sees("cut off")
+	s.tap("[ Put it aside ]", "[ Close ]")
+	s.loses("Paint the door")
+	s.tap("[ Open “The harbour” ]")
+	s.sees("[ Send it again ]")
+	s.menu("New conversation")
+	s.sees("The reply in “The harbour”")
+	s.tap("[ Later ]")
+	s.loses("The harbour”")
+	close(news)
+}
+
+// Work that was cut off and that somebody has gone on with since is not named any more.
+func TestCutWorkGoneOnWith(t *testing.T) {
+	at := time.Date(2026, 1, 5, 13, 0, 0, 0, time.Local)
+	cutOne := Run{ID: "r", Task: Task{Title: "Paint"}, State: RunStopped, CutOff: true, Started: at}
+	for name, c := range map[string]struct {
+		more []Run
+		want int
+	}{
+		"alone":        {nil, 1},
+		"gone on with": {[]Run{{ID: "s", From: "r", State: RunFailed, Branch: "b"}}, 0},
+		"done anew":    {[]Run{{ID: "s", Task: Task{Title: "Paint"}, State: RunFinished, Branch: "b", Started: at.Add(time.Hour)}}, 0},
+		"other work":   {[]Run{{ID: "s", Task: Task{Title: "Dig"}, State: RunFinished, Branch: "b", Started: at.Add(time.Hour)}}, 1},
+	} {
+		w := &window{needs: Needs{Work: Work{Runs: func() ([]Run, error) { return append([]Run{cutOne}, c.more...), nil }}}}
+		all, _ := w.runs()
+		if got := len(cutRuns(all)); got != c.want {
+			t.Errorf("%s: %d", name, got)
 		}
 	}
+}
+
+// With CutOffs the window opens no conversation to find them, and older ones are named too.
+// Work that had not begun can be built or put aside.
+func TestToldWhatWasCutOff(t *testing.T) {
+	_, needs := joined()
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
+		t.Error("a conversation was opened")
+		return nil, nil
+	}
+	needs.SendAgain = func(context.Context, string, string) error { return nil }
+	needs.Leave = needs.SendAgain
+	needs.CutOffs = func(context.Context) ([]CutReply, error) {
+		return []CutReply{{Conversation: "a", Title: "The harbour"}, {Conversation: "b", Title: "The bridge", Lead: true, Second: true}}, nil
+	}
+	var runs kept[[]Run]
+	run := Run{ID: "r", Task: Task{ID: "1", Title: "Paint the door"}, State: RunStopped, CutOff: true}
+	runs.set([]Run{run})
+	needs.Work.Runs = func() ([]Run, error) { return runs.get(), nil }
+	var built kept[Task]
+	needs.Work.Build = func(_ context.Context, task Task, _ Choice) <-chan Event {
+		built.set(task)
+		done := make(chan Event)
+		close(done)
+		return done
+	}
+	needs.Work.Decline = func(context.Context, string) (Delivery, error) {
+		declined := run
+		declined.State = RunDeclined
+		runs.set([]Run{declined})
+		return Delivery{}, nil
+	}
+	s := sit(t, needs)
+	s.sees("The reply in “The harbour”")
+	s.sees("Both replies in “The bridge”")
+	s.tap("[ Show the work “Paint the door” ]")
+	s.sees("The worker had not begun yet.")
+	s.tap("[ Put it aside ]", "[ Close ]")
+	s.loses("Paint the door")
+	runs.set([]Run{run})
+	s.menu("Functions")
+	s.tap("  All workers", "  Paint the door", "[ Build it now ]")
+	s.sees("Build: Paint the door")
+	s.until("build the task", func() bool { return built.get() == run.Task }) // its title is there a moment before
+}
+
+// What another window has decided about a cut-off reply takes the buttons away here.
+func TestCutOffSettledElsewhere(t *testing.T) {
+	_, needs := joined()
+	var mu sync.Mutex
+	past := []Past{{FromUser: true, Text: "Dig", Turn: "t1"}, {Turn: "t1", CutOff: true, Pieces: inOne("I began")}}
+	news := make(chan News)
+	defer close(news)
+	needs.News = func(context.Context) <-chan News { return news }
+	needs.Follow = func(context.Context, string) (<-chan Event, bool) { return nil, false }
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) { mu.Lock(); defer mu.Unlock(); return past, nil }
+	needs.SendAgain = func(context.Context, string, string) error { return nil }
+	needs.Leave = needs.SendAgain
+	s := sit(t, needs)
+	s.tap("[ Go on with: Name the project's parts ]")
+	s.sees("[ Send it again ]")
+	mu.Lock()
+	past = []Past{past[0], {Turn: "t1", EndedByMarshal: true, Pieces: inOne("I began")}}
+	mu.Unlock()
+	news <- News{Conversation: "c1", Kind: Settled}
+	s.loses("[ Send it again ]")
+	s.sees("I began")
 }

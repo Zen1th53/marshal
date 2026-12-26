@@ -1,0 +1,230 @@
+package terminal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// Which memory goes is said before the click. A sentence of Marshal that comes while
+// the window is open waits behind the first one.
+func TestReplacesAndTold(t *testing.T) {
+	_, needs := joined()
+	told := make(chan Said)
+	needs.Says = func(context.Context) <-chan Said { return told }
+	needs.Memory.Waiting = func() ([]Candidate, error) {
+		return []Candidate{{ID: "n", Title: "Water at dawn", Body: "It is cooler.", Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}},
+			Replaces: &Remembered{Title: "Water at dusk", Body: "Never at noon."}}}, nil
+	}
+	s := sit(t, needs)
+	s.sees("It takes the place of “Water at dusk”, which says: Never at noon.")
+	s.show("REPLACES")
+	told <- Said{Text: "Old text was removed."}
+	s.sees("Old text was removed.")
+	told <- Said{Text: "The disk is full."}
+	s.sees("Good to know · 1 of 2")
+	s.tap("[ All right ]")
+	s.sees("The disk is full.")
+	s.tap("[ All right ]")
+	s.sees("[ Keep ]")
+	close(told)
+}
+
+func TestMemoriesOneByOne(t *testing.T) {
+	_, needs := joined()
+	chosen := make(chan string, 2)
+	choices := []QuestionChoice{{ID: "keep", Label: "Keep it"}, {ID: "drop", Label: "Forget it"}}
+	needs.Memory = Memory{
+		Waiting: func() ([]Candidate, error) {
+			return []Candidate{{ID: "1", Title: "Deploy on Mondays", Body: "The team said so.", Kind: "decision", Choices: choices},
+				{ID: "2", Title: "Tabs, not spaces", Choices: choices}}, nil
+		},
+		ChooseSeen: func(id, choice string, _ time.Time) error { chosen <- id + choice; return nil },
+	}
+	s := sit(t, needs)
+	s.sees("Remember this decision? 1 of 2")
+	s.show("A MEMORY WAITS")
+	s.pass(time.Second)
+	s.click("[ Keep it ]")
+	s.sees("Tabs, not spaces")
+	s.loses("Deploy on Mondays")
+	s.pass(time.Second)
+	s.click("[ Forget it ]")
+	s.loses("Remember this")
+	if a, b := <-chosen, <-chosen; a+b != "1keep2drop" && a+b != "2drop1keep" {
+		t.Fatalf("chose %s %s", a, b)
+	}
+}
+
+// What a memory says now is changed or forgotten only as the user has seen it.
+func TestMemoryAsSeen(t *testing.T) {
+	_, needs := joined()
+	did := make(chan string, 8)
+	seen := time.Date(2026, 1, 4, 9, 0, 0, 0, time.Local)
+	hidden := make(chan []NotTold, 1)
+	hidden <- nil
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	stale := true
+	needs.Memory = Memory{
+		Waiting: func() ([]Candidate, error) {
+			return []Candidate{{ID: "w", Title: "Use the hose", Changed: seen, Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}, nil
+		},
+		ChooseSeen: func(id, choice string, at time.Time) error {
+			did <- id + choice + at.Format("15:04")
+			if stale {
+				stale = false
+				return errors.New("this memory was changed in the meantime; look at it again first")
+			}
+			return nil
+		},
+		Search: func(string) ([]Remembered, error) {
+			return []Remembered{{ID: "m1", Title: "Water at dusk", Body: "Never at noon.", Kind: "decision", Made: seen, Changed: seen}}, nil
+		},
+		EditSeen: func(id, title, body, kind string, at time.Time) error {
+			did <- id + title + "|" + body + at.Format("15:04")
+			return nil
+		},
+		Forget: func(id, why string, at time.Time) error { did <- id + why + at.Format("15:04"); return nil },
+		History: func(string) ([]MemoryStep, error) {
+			return []MemoryStep{{What: "kept", At: seen}, {What: "changed", At: seen.Add(time.Hour), By: "you", Before: &MemoryText{"Water at dawn", "Early.", "fact"}}}, nil
+		},
+		BringBack: func(id string, at time.Time) error { did <- "back " + id + at.Format("15:04"); return nil },
+		Gone: func() ([]MemoryGone, error) {
+			return []MemoryGone{{Title: "Old hose", Kind: "fact", Kept: true, Why: "It leaked", At: seen}}, nil
+		},
+		WriteFile: func() (string, []byte, error) { return "memories.json", []byte("all of it"), nil },
+		LookInFile: func(content []byte) ([]MemoryInFile, error) {
+			if string(content) != "all of it" {
+				return nil, errors.New("another file")
+			}
+			return []MemoryInFile{{ID: "f1", Title: "Sow in May"}, {ID: "f2", Title: "Rake"}, {ID: "f3", Title: "Water", Known: true}}, nil
+		},
+		TakeFromFile: func(_ []byte, ids []string) (int, error) {
+			did <- "take " + strings.Join(ids, ",")
+			return len(ids), nil
+		},
+		NotTold: func() ([]NotTold, error) { h := <-hidden; hidden <- h; return h, nil },
+		Tell: func(reader, author string, told bool) error {
+			did <- fmt.Sprint(reader, "<", author, told)
+			<-hidden
+			hidden <- []NotTold{{reader, author}}
+			return nil
+		},
+	}
+	s := sit(t, needs)
+	s.tap("[ Keep ]")
+	s.did(did, "wkeep09:00")
+	s.sees("This memory was changed in the meantime; look at it again first.")
+	s.tap("[ Keep ]") // it waits again
+	s.did(did, "wkeep09:00")
+	s.menu("Memory")
+	s.tap("  Water at dusk", "[ What happened to it ]")
+	s.sees("Water at dawn")
+	s.show("HISTORY")
+	s.tap("[ Bring this text back ]")
+	s.did(did, "back m110:00")
+	s.tap("  Water at dusk", "[ Change it ]")
+	s.press("!")
+	s.tap("[ Remember it ]")
+	s.did(did, "m1Water at dusk|Never at noon.!09:00")
+	s.tap("  Water at dusk", "[ Forget it ]")
+	s.press("Too wet")
+	s.tap("[ Yes, forget it ]")
+	s.did(did, "m1Too wet09:00")
+
+	s.tap("[ Forgotten ones, files and engines ]", "  What was forgotten")
+	s.sees("“It leaked”")
+	s.tap("[ Back ]", "  Save all memories in a file")
+	s.tap("[ Save the memories in this folder ]")
+	s.sees("It is saved in")
+	if got, err := os.ReadFile(filepath.Join(home, "memories.json")); err != nil || string(got) != "all of it" {
+		t.Fatalf("%q %v", got, err)
+	}
+	s.tap("[ Back ]", "  Take memories from a file", "  memories.json")
+	s.sees("is here already")
+	s.show("A FILE WITH MEMORIES")
+	s.tap("● Rake", "[ Keep 1 memory ]") // the file is outside the message
+	s.did(did, "take f1")
+	s.sees("1 memory is new here.")
+	s.tap("[ Forgotten ones, files and engines ]", "  Which engine is told of whose work")
+	s.sees("What Engine Two did is told to")
+	s.tap("● Engine Two")
+	s.did(did, "two<onefalse")
+	s.show("WHO IS TOLD")
+}
+
+func TestMemoryPage(t *testing.T) {
+	_, needs := joined()
+	did := make(chan string, 8)
+	all := make(chan []Remembered, 1)
+	all <- []Remembered{{ID: "m1", Title: "Water at dusk", Body: "Never at noon.", Kind: "decision", By: "Claude"}}
+	needs.Memory = Memory{
+		Waiting: func() ([]Candidate, error) {
+			return []Candidate{{ID: "w", Title: "Use the hose", Body: "It is long.", Kind: "fact", Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}, nil
+		},
+		ChooseSeen: func(id, choice string, _ time.Time) error { did <- id + choice; return nil },
+		Search: func(text string) ([]Remembered, error) {
+			now := <-all
+			all <- now
+			if len(now) > 0 && strings.Contains(now[0].Title, text) {
+				return now, nil
+			}
+			return nil, nil
+		},
+		Add: func(title, body, kind string) error { did <- title + "|" + body + "|" + kind; return nil },
+		EditSeen: func(id, title, body, kind string, _ time.Time) error {
+			did <- id + title + "|" + body + "|" + kind
+			return nil
+		},
+		Forget: func(id, _ string, _ time.Time) error { <-all; all <- nil; did <- "forget " + id; return nil },
+	}
+	s := sit(t, needs)
+	s.sees("Remember this fact?")
+	s.tap("[ Actions ]", "  Memory")
+	s.sees("Water at dusk")
+	s.show("MEMORY")
+	s.press("xyz")
+	s.sees("Nothing found.")
+	s.press("\x7f\x7f\x7f")
+	s.tap("  Use the hose", "[ Keep ]")
+	s.did(did, "wkeep")
+	s.tap("[ Write one down ]", "Preference")
+	s.press("Short words\rNo long ones.")
+	s.tap("[ Remember it ]")
+	s.did(did, "Short words|No long ones.|preference")
+	s.tap("  Water at dusk")
+	s.sees("Never at noon.")
+	s.sees("from Claude")
+	s.tap("[ Change it ]")
+	s.press("!")
+	s.tap("[ Remember it ]")
+	s.did(did, "m1Water at dusk|Never at noon.!|decision")
+	s.tap("  Water at dusk", "[ Forget it ]", "[ Yes, forget it ]")
+	s.did(did, "forget m1")
+	s.sees("Nothing is remembered yet.")
+}
+
+// A memory that was kept in another window does not ask here any more.
+func TestMemoryKeptElsewhere(t *testing.T) {
+	_, needs := joined()
+	var mu sync.Mutex
+	waiting := []Candidate{{ID: "1", Title: "We ship on Mondays", Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}
+	needs.Memory.Waiting = func() ([]Candidate, error) { mu.Lock(); defer mu.Unlock(); return waiting, nil }
+	changed := make(chan struct{})
+	needs.Memory.WaitingChanged = func(context.Context) <-chan struct{} { return changed }
+	s := sit(t, needs)
+	s.sees("[ Keep ]")
+	mu.Lock()
+	waiting = nil
+	mu.Unlock()
+	changed <- struct{}{}
+	s.loses("We ship on Mondays")
+	close(changed)
+}

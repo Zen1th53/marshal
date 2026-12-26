@@ -2,14 +2,10 @@ package terminal
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/Zen1th53/marshal/internal/terminal/device"
-	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
 // A click at once after the start counts, although other things come in that moment. Where
@@ -93,45 +89,4 @@ func TestWaitingWorkIsToldFirst(t *testing.T) {
 	s.tap("[ All right ]")
 	s.sees("1 kept.")
 	s.loses("1 of 2")
-}
-
-// A long question leaves some rows to the conversation, and is whole itself also when messages
-// and a list wait under it and the window is low. A click still shows all of it.
-func TestLongQuestionLeavesRoom(t *testing.T) {
-	change := "It wants to change a.md:"
-	for i := range 40 {
-		change += fmt.Sprintf("\n+ line %d", i)
-	}
-	for _, rows := range []int{36, 30, 24} {
-		for waiting := range 3 {
-			_, needs := joined()
-			g := newGlass(100, rows)
-			w := newWindow(needs, device.Attach(strings.NewReader(""), g, 100, rows))
-			w.ctx, w.cols, w.rows = context.Background(), 100, rows
-			k, one := w.main, &turn{cancel: func() {}}
-			k.turn = one
-			w.add(k, screen.Entry{Kind: screen.You, Text: "Please edit it"})
-			w.take(k, one, Event{Kind: TextPiece, Text: strings.Repeat("What was said before.\n\n", 20)})
-			if waiting > 0 {
-				w.take(k, one, Event{Kind: ToDo, Steps: []ToDoStep{{Text: "Read it"}, {Text: "Change it"}}})
-			}
-			w.take(k, one, Event{Kind: Question, QuestionID: "q", Text: change, Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No"}}})
-			for range waiting {
-				w.queue.Add("", Message{Text: strings.Repeat("Then the other page. ", 40)})
-			}
-			w.paint()
-			text := g.text()
-			before, card, found := strings.Cut(text, "┌ Question")
-			if !found || !strings.Contains(card, "[ Yes ]") || !strings.Contains(card, "+ line 1") || strings.Count(card, "[ Take it out ]") != waiting {
-				t.Errorf("%d rows, %d waiting: something is missing\n%s", rows, waiting, text)
-			} else if left := strings.Count(before, "\n") - 2; left < 5 && (rows > 24 || waiting == 0) {
-				t.Errorf("%d rows, %d waiting: %d rows of the conversation are left\n%s", rows, waiting, left, text)
-			}
-			w.act(k.asking().All.ID)
-			if w.paint(); !strings.Contains(g.text(), "+ line 39") {
-				t.Errorf("%d rows, %d waiting: a click does not show the rest\n%s", rows, waiting, g.text())
-			}
-			w.device.Close()
-		}
-	}
 }
