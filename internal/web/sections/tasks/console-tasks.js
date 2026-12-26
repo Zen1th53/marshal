@@ -446,7 +446,7 @@ export function mountConsoleView(slot, board) {
         li.append(more);
       }
       if (s.change) {
-        const more = make("details", "ct-changed");
+        const more = make("details");
         more.append(make("summary", "", "What it changed"), ...consoleAsk.changed(s.change));
         li.append(more);
       }

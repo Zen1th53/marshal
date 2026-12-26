@@ -123,7 +123,7 @@ func TestWhatAStepChanged(t *testing.T) {
 	b.section("tasks", "console-tasks.js")
 	said, _ := json.Marshal(at(board, "places.work.jobs"))
 	b.run(`show({work: {ready: true, loaded: true, version: 1, can: {}, functions: [], tasks: [], own: [], runs: [], jobs: ` + string(said) + `}}); slot.querySelector(".ct-toggle").click()`)
-	b.says(`[...slot.querySelectorAll(".ct-changed")][0].textContent`, "What it changed", "a.go", "old := 1", "now := 2")
+	b.says(`slot.querySelector(".ct-steps details").textContent`, "What it changed", "a.go", "old := 1", "now := 2")
 	b.says(`[...slot.querySelectorAll(".cd-del")].map(x => x.getAttribute("data-s") + x.textContent).join()`, "−old := 1")
 	b.calm()
 }
