@@ -47,7 +47,7 @@ func (f Folder) In(sub string) string { return filepath.Join(f.Path, filepath.Fr
 func (w *Workers) Look(ctx context.Context, project string) (Place, error) {
 	top, says, code := w.Git(ctx, project, "rev-parse", "--show-toplevel")
 	if code < 0 {
-		return Place{}, errors.New(says)
+		return Place{}, errors.New("Git could not open the project folder.")
 	}
 	if code != 0 {
 		if strings.Contains(says, "dubious ownership") {
@@ -141,7 +141,7 @@ func (w *Workers) add(ctx context.Context, p Place, path, commit string, how ...
 // git itself. The worker must have ended.
 func (w *Workers) Settle(ctx context.Context, f Folder, title string) error {
 	lost := func(says string) error {
-		return fmt.Errorf("The worker's files could not be put into its branch, they are still in %s: %s", f.Path, reason(says))
+		return fmt.Errorf("Check the worker folder %s: %s", f.Path, reason(says))
 	}
 	if !w.Owns(ctx, f) {
 		return lost("the worker left its branch. Check the folder before continuing.")
@@ -149,7 +149,10 @@ func (w *Workers) Settle(ctx context.Context, f Folder, title string) error {
 	if _, says, code := w.Git(ctx, f.Path, "add", "--all"); code != 0 {
 		return lost(says)
 	}
-	_, _, merge := w.Git(ctx, f.Path, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+	_, diagnostic, merge := w.Git(ctx, f.Path, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+	if merge != 0 && merge != 1 {
+		return lost(diagnostic)
+	}
 	_, says, code := w.Git(ctx, f.Path, "diff", "--cached", "--quiet")
 	if code != 0 && code != 1 {
 		return lost(says)
@@ -202,15 +205,18 @@ func name(title string) string {
 	return s + "-"
 }
 
-// reason is the line in which git says why.
+// Only known diagnostics are safe to show. Git can echo arbitrary file contents.
 func reason(says string) string {
-	lines := strings.Split(strings.TrimSpace(says), "\n")
-	for _, line := range lines {
-		for _, mark := range []string{"fatal: ", "error: "} {
-			if text, ok := strings.CutPrefix(line, mark); ok {
-				return text
-			}
-		}
+	switch {
+	case strings.Contains(says, "No space left on device"):
+		return "the disk is full."
+	case strings.Contains(says, "Permission denied"):
+		return "Git does not have permission."
+	case strings.Contains(says, "index.lock"):
+		return "the Git index is locked."
+	case strings.HasPrefix(says, "the worker left its branch."):
+		return "the worker left its branch. Check the folder before continuing."
+	default:
+		return "Git could not complete the operation."
 	}
-	return lines[len(lines)-1]
 }

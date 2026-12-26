@@ -108,8 +108,15 @@ func (h *Head) Tasks() ([]Task, error) {
 		return nil, errors.New("The task list could not be read.")
 	}
 	var tasks []Task
-	if found && json.Unmarshal(r.Data, &tasks) != nil {
+	if found && (json.Unmarshal(r.Data, &tasks) != nil || tasks == nil) {
 		return nil, errors.New("The saved task list is damaged.")
+	}
+	seen := map[string]bool{}
+	for _, task := range tasks {
+		if task.ID == "" || seen[task.ID] {
+			return nil, errors.New("The saved task list is damaged.")
+		}
+		seen[task.ID] = true
 	}
 	return tasks, nil
 }
@@ -142,8 +149,13 @@ func (h *Head) SaveTasksText(text, revision string) ([]Task, error) {
 // addTasks puts tasks after those that are there. When those cannot be read,
 // nothing is saved, so they are never lost to a new plan.
 func (h *Head) addTasks(list []Task, spoken language.Language) error {
-	h.records.Lock()
-	defer h.records.Unlock()
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
+	h.taskWrites.Lock()
+	defer h.taskWrites.Unlock()
 	tasks, err := h.Tasks()
 	if err != nil {
 		return errors.New(err.Error() + " The new tasks were not added.")
@@ -160,9 +172,14 @@ func (h *Head) addTasks(list []Task, spoken language.Language) error {
 
 // keepTasks saves a list in the place of the old one. A task whose title stayed keeps its ID.
 func (h *Head) keepTasks(list []plan.Task, revision string) ([]Task, error) {
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	defer unlock()
 	defer h.wake()
-	h.records.Lock()
-	defer h.records.Unlock()
+	h.taskWrites.Lock()
+	defer h.taskWrites.Unlock()
 	known := map[string][]Task{}
 	old, err := h.Tasks()
 	if err != nil {
@@ -193,6 +210,9 @@ func (h *Head) keepTasks(list []plan.Task, revision string) ([]Task, error) {
 }
 
 func (h *Head) storeTasks(tasks []Task) error {
+	if tasks == nil {
+		tasks = []Task{}
+	}
 	data, err := json.Marshal(tasks)
 	if err == nil {
 		err = h.put(Record{Kind: planKind, Key: planKey, Data: data})

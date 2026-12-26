@@ -46,14 +46,14 @@ func Own(ctx context.Context, git Git, folder string, files []string) (own []str
 			return nil, false
 		}
 		for _, line := range split(out) {
-			// Git writes a file again that is only gone from the folder.
-			if len(line) > 3 && line[:2] != " D" && slices.Contains(some, line[3:]) {
+			// An unstaged deletion is also a change the user owns.
+			if len(line) > 3 && slices.Contains(some, line[3:]) {
 				own = append(own, line[3:])
 			}
 		}
 	}
 	slices.Sort(own)
-	return own, true
+	return slices.Compact(own), true
 }
 
 func split(out string) []string {

@@ -3,9 +3,13 @@ package work
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +19,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/language"
 	"github.com/Zen1th53/marshal/internal/work/leftover"
+	"github.com/Zen1th53/marshal/internal/work/ownership"
+	"github.com/Zen1th53/marshal/internal/work/rework"
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
@@ -37,9 +43,11 @@ type kept struct {
 	ReviewLock string       // as Lock, for the review that runs
 
 	ComparisonFailed           bool
-	ReviewID                   string
+	ReviewID, ReviewTip        string
 	PendingInto, PendingSource string
-	Refused                    bool // its merge was refused once
+	Checkout                   deliver.Checkout
+	LocalBranch                string // where an interrupted delivery was saving local files
+	Refused                    bool   // its merge was refused once
 
 	AskFindings, AskSolve bool // how it was sent back, for when it was stopped before it began
 
@@ -58,12 +66,25 @@ type kept struct {
 }
 
 func (k *kept) accepted(into string) {
+	if k.PendingSource != "" {
+		k.Commit = k.PendingSource
+	}
 	k.State, k.Into, k.Conflict, k.InTheWay = RunAccepted, into, nil, nil
+	k.clearPending()
+}
+
+func (k *kept) clearPending() {
 	k.PendingInto, k.PendingSource = "", ""
+	k.Checkout = deliver.Checkout{}
 }
 
 // reconcile needs only the destination. Cleanup may have removed the source ref.
 func (h *Head) reconcile(k kept) (kept, error) {
+	unlock, lockErr := h.lockRecords()
+	if lockErr != nil {
+		return k, lockErr
+	}
+	defer unlock()
 	h.records.Lock()
 	defer h.records.Unlock()
 	now, err := h.load(k.ID)
@@ -88,6 +109,26 @@ func (h *Head) reconcile(k kept) (kept, error) {
 		}
 		return now, nil
 	case 1:
+		if c := now.Checkout; c.Folder != "" {
+			if tip != c.Base {
+				return now, errors.New("The destination changed after an interrupted merge. Check the branch and staged files.")
+			}
+			if !deliver.Has(ctx, git, now.Top, c.Base, c.Result) || !deliver.Has(ctx, git, now.Top, now.PendingSource, c.Result) {
+				return now, errors.New("Git could not verify the saved merge result.")
+			}
+			done, err := c.Finish(ctx, git, now.PendingInto)
+			if err != nil {
+				return now, err
+			}
+			if done {
+				now.accepted(now.PendingInto)
+			} else {
+				now.clearPending()
+			}
+			if err := h.save(now); err != nil {
+				return k, err
+			}
+		}
 		return now, nil
 	default:
 		return now, errors.New("Git could not verify the interrupted merge.")
@@ -104,13 +145,13 @@ func (h *Head) everyRun() ([]kept, error) {
 	var all []kept
 	for _, r := range records {
 		var k kept
-		if json.Unmarshal(r.Data, &k) != nil {
-			continue // one damaged record must not hide the others
+		if !decodeRun(r, r.Key, &k) {
+			return nil, errors.New("A saved run is damaged. The list of runs could not be verified.")
 		}
 		if k.PendingSource != "" {
 			k, err = h.reconcile(k)
 			if err != nil {
-				k.Why = "Git could not verify the interrupted merge. Check the destination branch before continuing."
+				k.Why = err.Error() + " Check the destination branch before continuing."
 			}
 		}
 		if h.lost(k) {
@@ -126,6 +167,13 @@ func (h *Head) everyRun() ([]kept, error) {
 		all[i].Newer = later[all[i].ID]
 	}
 	return all, nil
+}
+
+// decision includes the review and replacement the user saw, but not transient
+// progress or the local file list, which travels separately with the click.
+func (k kept) decision() string {
+	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ConnectBranch, k.Scope, k.PendingSource, k.LocalBranch, k.Refused, k.Check})
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 // Runs returns every run, the newest first. To know what of the user stands in the way of
@@ -151,6 +199,10 @@ func (h *Head) runs(look bool) ([]Run, error) {
 	}
 	runs := []Run{}
 	for _, k := range all {
+		if k.LocalBranch != "" {
+			k.Why = strings.TrimSpace(k.Why + " Marshal started saving your local changes. Check the files, staging and branch " + k.LocalBranch + " before continuing.")
+		}
+		k.Decision = k.decision()
 		h.live(&k.Run)
 		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State != RunAccepted && k.State != RunDeclined && k.State != Running {
 			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}
@@ -266,8 +318,8 @@ func (h *Head) settleReview(k kept) kept {
 func (h *Head) load(id string) (kept, error) {
 	var k kept
 	r, found, err := h.needs.Store.Load(runKind, id)
-	if err != nil || (found && json.Unmarshal(r.Data, &k) != nil) {
-		return k, errors.New("This run could not be read.")
+	if err != nil || (found && !decodeRun(r, id, &k)) {
+		return kept{}, errors.New("This run could not be read.")
 	}
 	if !found {
 		return k, errors.New("This run is not there any more.")
@@ -286,8 +338,49 @@ func (h *Head) save(k kept) error {
 	return nil
 }
 
+func decodeRun(r Record, id string, k *kept) bool {
+	if json.Unmarshal(r.Data, k) != nil || id == "" || k.ID != id || k.From == id {
+		return false
+	}
+	if (k.PendingInto == "") != (k.PendingSource == "") {
+		return false
+	}
+	if k.Checkout.Folder != "" && (k.PendingSource == "" || k.Checkout.Base == "" || k.Checkout.Result == "") {
+		return false
+	}
+	switch k.State {
+	case Running, RunFinished, RunStopped, RunFailed, RunAccepted, RunDeclined:
+		return true
+	}
+	return false
+}
+
+// Run updates can occur inside a delivery or during a read of the list.
+// Use a separate lock so neither operation needs to retake the project lock.
+func (h *Head) lockRecords() (func(), error) {
+	if h.needs.Folder == "" {
+		return func() {}, nil
+	}
+	project := filepath.Clean(h.needs.Folder)
+	if real, err := filepath.EvalSymlinks(project); err == nil {
+		project = real
+	}
+	path := filepath.Join(h.needs.WorkersFolder, "records", fmt.Sprintf("%x", sha256.Sum256([]byte(project))))
+	if os.MkdirAll(path, 0700) == nil {
+		if unlock, err := ownership.Lock(path); err == nil {
+			return unlock, nil
+		}
+	}
+	return nil, errors.New("Marshal could not lock the saved runs for an update.")
+}
+
 // change reads a run, changes it and saves it, as one step.
 func (h *Head) change(id string, how func(*kept)) error {
+	unlock, lockErr := h.lockRecords()
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
 	h.records.Lock()
 	defer h.records.Unlock()
 	k, err := h.load(id)
@@ -308,7 +401,11 @@ func (h *Head) ended(id string) (kept, error) {
 		k = h.settleLost(k)
 	}
 	if err == nil && k.State == Running {
-		err = errors.New("This worker is still running.")
+		if k.Why != "" && h.lost(k) {
+			err = errors.New(k.Why)
+		} else {
+			err = errors.New("This worker is still running.")
+		}
 	}
 	if err == nil && k.Branch == "" {
 		err = errors.New("This worker never started, so there is no work to look at.")
@@ -363,10 +460,17 @@ func (h *Head) settleLost(k kept) kept {
 }
 
 func (h *Head) settle(k kept) (_ kept, settled bool) {
+	unlock, lockErr := h.lockRecords()
+	if lockErr != nil {
+		k.Why = lockErr.Error()
+		return k, false
+	}
+	defer unlock()
 	h.records.Lock()
 	defer h.records.Unlock()
 	now, err := h.load(k.ID)
 	if err != nil {
+		k.Why = err.Error()
 		return k, false
 	}
 	if !h.lost(now) {
@@ -377,11 +481,13 @@ func (h *Head) settle(k kept) (_ kept, settled bool) {
 		final := j.final
 		j.mu.Unlock()
 		if final != nil {
-			if h.save(*final) == nil {
-				j.mu.Lock()
-				j.final = nil
-				j.mu.Unlock()
+			if h.save(*final) != nil {
+				now.Why = "The worker ended, but its result could not be saved."
+				return now, false
 			}
+			j.mu.Lock()
+			j.final = nil
+			j.mu.Unlock()
 			return *final, false
 		}
 	}
@@ -404,6 +510,23 @@ func (h *Head) settle(k kept) (_ kept, settled bool) {
 				_ = h.save(old)
 			}
 		}
+		if k.AskSolve {
+			paths, err := rework.Unmerged(context.Background(), rework.Git(h.workers.Git), k.Path)
+			if err != nil {
+				now.Why = err.Error()
+				return now, false
+			}
+			if len(paths) > 0 {
+				now.Solve = append(now.Solve, paths...)
+				sort.Strings(now.Solve)
+				now.Solve = slices.Compact(now.Solve)
+				if err := h.save(now); err != nil {
+					now.Why = err.Error()
+					return now, false
+				}
+				k.Solve = now.Solve
+			}
+		}
 		if k.Caches {
 			caches.Drop(k.folder().In(k.Sub))
 		}
@@ -419,7 +542,11 @@ func (h *Head) settle(k kept) (_ kept, settled bool) {
 		}
 		k.Dropped, k.ComparisonFailed = h.missing(context.Background(), k)
 	}
-	return k, h.save(k) == nil // else the next look tries it again
+	if err := h.save(k); err != nil {
+		now.Why = err.Error()
+		return now, false
+	}
+	return k, true
 }
 
 func (h *Head) previousFolder(k kept) bool {

@@ -195,3 +195,12 @@ func (h *Head) ChoosePlace(ctx context.Context, run, reference string) error {
 	}
 	return h.change(run, func(k *kept) { k.Task.Reference = reference; k.Scope = scope })
 }
+
+// lockWork also covers ordinary repositories. Store-only callers have no
+// project folder, so their in-memory records use the head's mutexes.
+func (h *Head) lockWork() (func(), error) {
+	if h.needs.Folder == "" {
+		return func() {}, nil
+	}
+	return h.projectLock()
+}

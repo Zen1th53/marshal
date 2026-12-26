@@ -70,14 +70,27 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
+		unlock, err := h.lockWork()
+		if err != nil {
+			return Event{Kind: Failed, Text: err.Error()}
+		}
+		started := false
 		h.folders.Lock()
 		err = h.change(k.ID, func(k *kept) {
+			if k.Reviewing {
+				return
+			}
+			started = true
 			k.ReviewID = j.id
 			k.Reviewing, k.ReviewWhy, k.ReviewLock = true, "", lock
 			k.Reviewed, k.ReviewAgain, k.ReviewTries = o, false, tries
 			k.Reviewed.Run = k.ID
 		})
 		h.folders.Unlock()
+		unlock()
+		if err == nil && !started {
+			return Event{Kind: Failed, Text: "This work is already being reviewed."}
+		}
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
@@ -96,7 +109,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 			k.Reviewing = false
 			switch {
 			case r != nil:
-				k.Review = r
+				k.Review, k.ReviewTip = r, tip
 			case last.Stopped:
 				k.ReviewWhy = cmp.Or(j.why(), "The review was stopped.")
 				k.ReviewAgain = j.why() != "" && tries == 0 // only the end of Marshal gives a review a why

@@ -494,6 +494,7 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
+	Decision    string      `json:"-"` // opaque version returned by Runs and SavedRuns for Decide
 	Unclear     string      // what the tree check could not establish
 	Connection  *Connection // pending choice for Join, nil once answered
 	Join        []string    // requests for the joiner, separate from the worker's changes

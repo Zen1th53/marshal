@@ -167,7 +167,7 @@ func (h *Head) before(task string) string {
 	}
 	list, err := h.TaskList()
 	if err != nil {
-		return "" // a list that cannot be read must not hold work back for ever
+		return "Waits until the task list and its dependencies can be read."
 	}
 	at := slices.IndexFunc(list, func(p Planned) bool { return p.Task.ID == task })
 	if at < 0 {
@@ -365,7 +365,12 @@ func (h *Head) loadJSON(kind, key string, to any) (found bool, err error) {
 	return found, err
 }
 
-func readRecord(r Record, to any) error { return json.Unmarshal(r.Data, to) }
+func readRecord(r Record, to any) error {
+	if strings.TrimSpace(string(r.Data)) == "null" {
+		return errors.New("The saved record is empty.")
+	}
+	return json.Unmarshal(r.Data, to)
+}
 
 func (h *Head) saveJSON(kind, key string, what any) error {
 	data, err := json.Marshal(what)

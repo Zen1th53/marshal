@@ -50,22 +50,33 @@ var label = regexp.MustCompile(`^\s*#*\s*(?:\d+[.)]\s*)?(?:\*\*)?(Task|Head|Do|D
 // Read finds the tasks in a text. before is what stands before the first one.
 func Read(text string) (before string, tasks []Task) {
 	into := &before
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") && (len(tasks) == 0 || strings.TrimSpace(*into) == "") {
+	var part strings.Builder
+	flush := func() { *into += part.String(); part.Reset() }
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if rest, ok := strings.CutPrefix(line, "\\"); ok && quoted(rest) && len(tasks) > 0 {
+			part.WriteString(rest)
+			part.WriteByte('\n')
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "```") && (len(tasks) == 0 || strings.TrimSpace(part.String()) == "") {
 			continue // a fence around the list
 		}
 		found := label.FindStringSubmatch(line)
 		if found == nil || (found[1] != "Task" && len(tasks) == 0) {
-			*into += line + "\n"
+			part.WriteString(line)
+			part.WriteByte('\n')
 			continue
 		}
+		flush()
 		if found[1] == "Task" {
 			tasks = append(tasks, Task{})
 		}
 		task := &tasks[len(tasks)-1]
 		into = map[string]*string{"Head": &task.Head, "Task": &task.Title, "Do": &task.Do, "Done": &task.Done}[found[1]]
-		*into += found[2] + "\n"
+		part.WriteString(found[2])
+		part.WriteByte('\n')
 	}
+	flush()
 	for i := range tasks {
 		t := &tasks[i]
 		// Text under the title belongs to what is to be done.
@@ -87,6 +98,21 @@ func tidy(s string) string {
 	return s
 }
 
+// Protect continuation lines that would otherwise start another field.
+func quoted(line string) bool {
+	return strings.HasPrefix(line, "\\") || label.MatchString(line)
+}
+
+func body(text string) string {
+	lines := strings.Split(text, "\n")
+	for i := 1; i < len(lines); i++ {
+		if quoted(lines[i]) {
+			lines[i] = "\\" + lines[i]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // Write is the text of a list, which Read reads back.
 func Write(tasks []Task) string {
 	var b strings.Builder
@@ -98,7 +124,7 @@ func Write(tasks []Task) string {
 		if t.Head != "" {
 			b.WriteString("\nHead: " + t.Head)
 		}
-		b.WriteString("\nDo: " + t.Do + "\nDone: " + t.Done + "\n")
+		b.WriteString("\nDo: " + body(t.Do) + "\nDone: " + body(t.Done) + "\n")
 	}
 	return b.String()
 }
