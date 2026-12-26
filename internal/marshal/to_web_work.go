@@ -226,7 +226,7 @@ func fromWebWorkFile(f web.WorkFile) work.File { return work.File(f) }
 
 func toWebJob(j work.Job) web.WorkJob {
 	out := web.WorkJob{ID: j.ID, What: j.What, Run: j.Run, Title: j.Title, Chat: j.Chat, Started: j.Started,
-		With: web.WorkWith{Engine: toWebEngineID(j.With.Engine), Model: j.With.Model, Effort: j.With.Effort}}
+		With: web.WorkWith{Engine: toWebEngineID(j.With.Engine), Model: j.With.Model, Effort: j.With.Effort, Mode: j.Mode.ID}}
 	if j.Question != nil {
 		q := toWebWorkQuestion(*j.Question)
 		out.Question = &q
@@ -289,10 +289,11 @@ func ownNote(s work.Source) string {
 	return s.At.Local().Format("2 January, 15:04")
 }
 
-// accountsFor are the other accounts of its engine that a run at its limit can go on with.
+// accountsFor are the other accounts of its engine with which a run can go on that met a
+// limit or whose account is gone.
 func (r *root) accountsFor(k work.Run) []web.WorkAccount {
 	engine := k.Ordered.Engine
-	if k.Limit == nil || r.off(engine) {
+	if k.Limit == nil && !k.AccountGone || r.off(engine) {
 		return nil
 	}
 	return convert(r.engines.WithRoom(engine, cmp.Or(k.Account, r.accountOf(engine).ID)), func(a engines.Account) web.WorkAccount {
@@ -306,7 +307,7 @@ func toWebRun(k work.Run) web.Run {
 		Button: toWebWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
 		Review: toWebReview(k.Review), ReviewWhy: k.ReviewWhy, Check: toWebCheck(k.Check), Files: k.Files, Mode: web.WorkMode(k.Mode),
-		Empty: k.Empty, Next: k.Newer, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit), AtLimit: k.Wants == work.WantsLimit, CutOff: k.Wants == work.WantsCut,
+		Empty: k.Empty, Next: k.Newer, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit), AccountGone: k.AccountGone, AtLimit: k.Wants == work.WantsLimit, CutOff: k.Wants == work.WantsCut,
 		InTheWay: k.InTheWay, Paused: k.Paused, Reopens: k.Reopens, Reviewing: k.Reviewing,
 		Dropped: convert(k.Dropped, func(d work.Dropped) web.WorkDropped { return web.WorkDropped(d) }),
 	}

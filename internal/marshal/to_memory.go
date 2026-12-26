@@ -127,7 +127,8 @@ func (r *root) remembered() ([]string, error) {
 	all, err := r.memory.Search("")
 	var titles []string
 	for _, m := range all {
-		if strings.Contains(text, m.Title) { // what found no room is not told
+		// Each stands there whole, on a line of its own, or it found no room and is not told.
+		if strings.Contains("\n"+text+"\n", "\n- ["+string(m.Kind)+"] "+m.Title+": "+strings.ReplaceAll(m.Body, "\n", "\n  ")+"\n") {
 			titles = append(titles, m.Title)
 		}
 	}

@@ -3,7 +3,6 @@
 #
 # folder: names: reason        (* is every function; "/..." is also what lies below)
 
-internal/project/running: Entry.TellWeb: the address of a Marshal's page in the list of those that run; no window shows it, because each link to a page works only once.
-internal/project: Presence.TellWeb: the same.
-internal/project: Head.SaveHeatGuard: the settings keep this choice; only the choice of an older Marshal is read there.
 internal/terminal/device: Attach: the made-up terminal of the window's tests, which only another package can use.
+internal/install: Head.PrepareBugReport: the short form of PrepareReportWithContact, which its own tests still call.
+internal/work: Head.PrepareAs: makes a folder without a repository ready with a name for Git; no window asks for that name yet.

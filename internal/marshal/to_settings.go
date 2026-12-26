@@ -55,10 +55,6 @@ func (r *root) needsOfSettings() settings.Needs {
 			}), failed(failure)
 		},
 		Modes: r.modesOfSettings,
-		// Each of these is used somewhere; a setting without effect is not on the page.
-		Obeyed: []string{"memory", "claude-services", "workers", "workers-at-once", "workers-of-engine", "worker-minutes",
-			"worker-silence", "test-command", "movement", "notices", "engines", "accounts", "updates"},
-		LineItems: []string{"branch", "workers", "resets", "tokens", "speed"},
 		Accounts: func(context.Context) ([]settings.Account, error) {
 			return convert(r.engines.Accounts(), func(a engines.Account) settings.Account {
 				return settings.Account{Engine: a.Engine, ID: a.ID, Name: cmp.Or(a.Email, a.Name), About: a.Plan, Usual: a.Usual}

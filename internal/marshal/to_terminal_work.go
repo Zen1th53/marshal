@@ -278,9 +278,9 @@ func toTerminalRun(k work.Run) terminal.Run {
 		ID: k.ID, Task: terminal.Task(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
 		Button: toTerminalWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
-		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, From: k.From, Settled: k.Limit != nil && k.Wants == "", CutOff: k.Wants == work.WantsCut, Warning: k.Waits,
+		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, From: k.From, Settled: (k.Limit != nil || k.AccountGone) && k.Wants == "", CutOff: k.Wants == work.WantsCut, Warning: k.Waits,
 		Mode: terminal.Permission{ID: k.Mode.ID, Name: k.Mode.Name}, ReviewWhy: k.ReviewWhy,
-		InTheWay: k.InTheWay, Asks: k.Asks, Paused: k.Paused, Open: k.Talk, Reviewing: k.Reviewing, Reopens: k.Reopens,
+		AccountGone: k.AccountGone, InTheWay: k.InTheWay, Asks: k.Asks, Paused: k.Paused, Open: k.Talk, Reviewing: k.Reviewing, Reopens: k.Reopens,
 	}
 	out.Dropped = convert(k.Dropped, func(d work.Dropped) terminal.Dropped { return terminal.Dropped(d) })
 	out.Check, out.Review, out.Limit = toTerminalCheckRun(k.Check), toTerminalReview(k.Review), toTerminalLimit(k.Limit)

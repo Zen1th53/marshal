@@ -67,15 +67,11 @@ func (r *root) needsOfWork(state string) work.Needs {
 		Engine: work.Engine{
 			OpenFor: func(ctx context.Context, o work.Opening) (work.Session, error) {
 				var s engines.Session
-				account, gone := r.accountHere(o.Engine.Engine, o.Account)
-				if gone != "" {
-					r.note("engine", gone)
-					o.Say(gone)
-				}
 				mode, failure := o.Mode.ID, (*engines.Failure)(nil)
 				if mode == "" {
 					mode, failure = r.startModeOfWork(o.Engine.Engine)
 				}
+				account := cmp.Or(o.Account, r.accounts()[o.Engine.Engine]) // it keeps this one
 				if failure == nil {
 					s, failure = r.openSession(ctx, engines.Order{
 						Engine: o.Engine.Engine, Account: account, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
@@ -83,7 +79,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 					}, false, o.Say)
 				}
 				if failure != nil {
-					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit), Gone: failure.Gone}
+					return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit), Gone: failure.Gone, AccountGone: failure.AccountGone}
 				}
 				return worker{s, o.Engine.Engine, account}, nil
 			},
@@ -124,7 +120,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 type worker struct {
 	session engines.Session
 	engine  string
-	account string // that was chosen for it, or empty
+	account string // the one it was opened with, or empty for the usual one
 }
 
 // conversationForWork is how a conversation goes on now, from its open session. It asks

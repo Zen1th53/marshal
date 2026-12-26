@@ -80,7 +80,8 @@ func (r *root) engineOfConversation() conversation.Engine {
 	return conversation.Engine{
 		OpenTelling: func(ctx context.Context, c conversation.EngineChoice, say func(line string)) (conversation.Session, error) {
 			t := r.newTalk()
-			account, gone := r.accountHere(c.Engine, c.Account)
+			// The session keeps the account that it begins with, whatever is chosen in Settings since.
+			account := cmp.Or(c.Account, r.accounts()[c.Engine])
 			order := engines.Order{
 				Engine: c.Engine, Account: account, Folder: r.opened.Folder, Model: c.Model, Effort: c.Effort, Resume: c.Resume, Copy: c.ResumeCopy,
 				Tools: r.chatTools(c.Conversation), Mode: c.PermissionMode, ModesChanged: t.wake, ToolTitle: r.stepTitle(c.Conversation), TellStart: true,
@@ -89,7 +90,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 				order.Tools, order.Advises = r.lookupTools(), true
 			}
 			s, failure := r.openSession(ctx, order, true, say)
-			if failure != nil && failure.Gone { // the engine has forgotten it, so it is told again what was said
+			if failure != nil && failure.Gone && !failure.AccountGone { // the engine has forgotten it, so it is told again what was said
 				order.Resume, order.Copy = "", false
 				s, failure = r.openSession(ctx, order, true, say)
 			}
@@ -97,7 +98,6 @@ func (r *root) engineOfConversation() conversation.Engine {
 				return nil, toFailure(failure)
 			}
 			t.session, t.engine, t.account, t.resumed = s, c.Engine, account, order.Resume != ""
-			t.gone = gone
 			t.conversation, t.introduced = c.Conversation, t.resumed && !order.Copy
 			modes := r.engines.Modes(s)
 			t.knows(cmp.Or(c.PermissionMode, modes.Now))
@@ -111,10 +111,16 @@ func (r *root) engineOfConversation() conversation.Engine {
 		},
 		SetMode: func(ctx context.Context, s conversation.Session, mode string) error {
 			t := s.(*talk)
-			if _, failure := r.engines.SetMode(ctx, t.session, mode); failure != nil {
+			now, failure := r.engines.SetMode(ctx, t.session, mode)
+			if failure != nil {
 				return toFailure(failure)
 			}
-			t.knows(mode) // when the engine took another one, the reply tells it
+			if now.Now != "" && now.Now != mode { // it may allow more than the user has chosen
+				t.wake(now) // the windows show the one that holds as soon as this message is over
+				return &conversation.Failure{Text: t.engineTitle + " did not take the permission mode “" + nameOfMode(now, mode) + "” and is in “" +
+					nameOfMode(now, now.Now) + "”, so nothing was sent. Choose the mode for this conversation, then send your message again."}
+			}
+			t.knows(mode)
 			return nil
 		},
 		SetModel: func(ctx context.Context, s conversation.Session, model, effort string) error {
@@ -142,9 +148,6 @@ func (r *root) engineOfConversation() conversation.Engine {
 		},
 		Notes: func(s conversation.Session) []string {
 			notes := slices.Clone(r.engines.Notes(s.(*talk).session))
-			if gone := s.(*talk).gone; gone != "" {
-				notes = append(notes, gone)
-			}
 			now, _ := r.settings.Values()
 			for _, u := range now.Unread { // a conversation starts all the same, and one line says so
 				if slices.Contains([]string{"accounts", "engines", "claude-services", "memory"}, u.ID) {
@@ -213,7 +216,7 @@ func failed(f *engines.Failure) error {
 }
 
 func toFailure(f *engines.Failure) *conversation.Failure {
-	return &conversation.Failure{Text: f.Text, Button: toButton(f.Button), SignIn: toSignIn(f.Button), Limit: toLimit(f.Limit), Missing: f.Missing}
+	return &conversation.Failure{Text: f.Text, Button: toButton(f.Button), SignIn: toSignIn(f.Button), Limit: toLimit(f.Limit), Missing: f.Missing, AccountGone: f.AccountGone}
 }
 
 func toLimit(l engines.LimitReached) *conversation.Limit {

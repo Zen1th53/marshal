@@ -115,7 +115,8 @@ func (r *root) readEarlier() {
 	}
 	r.lookAtTasks()
 	held := r.settleEarlier(runs)
-	r.takeEarlierSettings() // the last thing, because it can ask an engine
+	settled := r.takeEarlierSettings() // it can ask an engine
+	r.takeEarlierMemories(settled)     // only now: they may have been switched off
 	close(r.before.over)
 	for changes != nil || works != nil {
 		select {
@@ -151,6 +152,7 @@ func (r *root) readEarlier() {
 		}
 		r.lookAgain(true) // the earlier one can have merged or delivered in between
 		held = r.settleEarlier(false)
+		r.takeEarlierMemories(settled)
 	}
 }
 
@@ -299,7 +301,22 @@ func (r *root) settleEarlier(runs bool) (held []notice) {
 		r.before.say(o.notice())
 		r.before.offered = append(r.before.offered, o)
 	}
+	r.before.mu.Lock()
+	r.before.all = convert(found.Conversations, func(c project.EarlierConversation) conversation.Summary {
+		return conversation.Summary{ID: earlierMark + c.ID, Title: c.Title, Last: c.Time}
+	})
+	r.before.mu.Unlock()
+	return held
+}
+
+// takeEarlierMemories takes over what the project remembered. No conversation is told of it
+// before the user's "no" to that has come over too; settled says that all settings have. Else
+// the next start tries again.
+func (r *root) takeEarlierMemories(settled bool) {
 	known := r.opened.EarlierKnown()
+	if now, _ := r.settings.Values(); known.Memory == "off" && now.Memory && !settled {
+		return
+	}
 	taken, err := r.memory.TakeOlder(convert(known.Memories, func(m project.EarlierMemory) memory.Older { return memory.Older(m) }))
 	if err != nil {
 		r.note("earlier", "Not all memories of an older Marshal are here: "+err.Error())
@@ -312,21 +329,16 @@ func (r *root) settleEarlier(runs bool) (held []notice) {
 		}
 		r.before.say(n)
 	}
-	r.before.mu.Lock()
-	r.before.all = convert(found.Conversations, func(c project.EarlierConversation) conversation.Summary {
-		return conversation.Summary{ID: earlierMark + c.ID, Title: c.Title, Last: c.Time}
-	})
-	r.before.mu.Unlock()
-	return held
 }
 
-// takeEarlierSettings takes over what the user chose in an earlier Marshal, once. It can
-// ask an engine for its models, so the windows do not wait for it.
-func (r *root) takeEarlierSettings() {
+// takeEarlierSettings takes over what the user chose in an earlier Marshal, once, and reports
+// whether all of it is settled. It can ask an engine for its models, so the windows do not
+// wait for it.
+func (r *root) takeEarlierSettings() bool {
 	user, err := r.project.EarlierSettings()
 	if err != nil { // the next start tries again
 		r.note("earlier", "The settings of the earlier Marshal could not be read.")
-		return
+		return false
 	}
 	known := r.opened.EarlierKnown() // an earlier Marshal called Antigravity "agy" as well
 	w := known.Work
@@ -365,6 +377,7 @@ func (r *root) takeEarlierSettings() {
 	if err != nil {
 		r.note("earlier", err.Error())
 	}
+	return err == nil
 }
 
 // earlierHeat is what the user chose about a hot computer in an earlier Marshal, and nil when
@@ -560,7 +573,7 @@ func (r *root) conversations() ([]conversation.Summary, error) {
 
 // find looks in the present conversations and in the earlier ones.
 func (r *root) find(ctx context.Context, text string) ([]conversation.Found, error) {
-	found, err := r.conversation.Find(text)
+	found, err := r.conversation.Find(ctx, text)
 	for _, f := range r.opened.FindEarlier(ctx, text) {
 		found = append(found, conversation.Found{Conversation: earlierMark + f.ID, Title: f.Title, Excerpt: f.Excerpt, Last: f.Time})
 	}
