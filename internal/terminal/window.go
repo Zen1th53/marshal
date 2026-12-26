@@ -98,10 +98,11 @@ type window struct {
 	updating bool         // Marshal is being updated
 	updated  []UpdateLine // what that has said
 
-	queue    queue.Line[Message] // messages that wait and that this window keeps
-	queued   []Queued            // those of the conversation on the screen that somebody else keeps
-	queueing []func()            // clicks on those, on their way
-	first    string              // the one to send when the reply has ended
+	queue     queue.Line[Message] // messages that wait and that this window keeps
+	queued    []Queued            // those of the conversation on the screen that somebody else keeps
+	queueing  []func()            // clicks on those, on their way
+	queueRead uint64
+	first     string // the one to send when the reply has ended
 
 	presence    attention.Watch
 	ended       attention.Now // only what has ended is counted here

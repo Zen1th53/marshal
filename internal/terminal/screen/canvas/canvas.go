@@ -114,10 +114,10 @@ func (c *Canvas) Put(x, y int, text string, style Style, click string) int {
 func (c *Canvas) set(x, y int, new cell) {
 	i := y*c.Cols + x
 	if x+1 < c.Cols && c.cells[i+1].text == "" {
-		c.cells[i+1].text = " "
+		c.cells[i+1] = cell{text: " "}
 	}
 	if new.text != "" && c.cells[i].text == "" && x > 0 {
-		c.cells[i-1].text = " "
+		c.cells[i-1] = cell{text: " "}
 	}
 	c.cells[i] = new
 }
@@ -267,7 +267,7 @@ func Clean(text string) string {
 }
 
 func steers(r rune) bool {
-	return r != '\n' && unicode.IsControl(r) || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069
+	return r != '\n' && unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
 }
 
 func escapeLength(s string) int {

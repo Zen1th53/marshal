@@ -103,7 +103,8 @@ func (w *window) quitWith(workers int, known, busy bool) {
 		}
 	}
 	running := busy || !known || workers+replies > 0 || w.tree != nil && (w.tree.cancel != nil || w.tree.joiningNow > 0)
-	if !running && waiting == 0 {
+	pending := len(w.queueing) > 0
+	if !running && waiting == 0 && !pending {
 		w.leaving = true
 		return
 	}
@@ -114,6 +115,9 @@ func (w *window) quitWith(workers int, known, busy bool) {
 		return []string{count(n, one, more)}
 	}
 	w.quitWarning = "Quit stops work."
+	if pending {
+		w.quitWarning = "Quit may lose changes."
+	}
 	if waiting > 0 {
 		w.quitWarning = "Quit loses unsent messages."
 		if running {
@@ -126,6 +130,9 @@ func (w *window) quitWith(workers int, known, busy bool) {
 			some(replies, "reply is still coming.", "replies are still coming."),
 			some(waiting, "message has not been sent yet and would be lost.", "messages have not been sent yet and would be lost.")) {
 			rows = append(rows, words(s, screen.Normal, 0, width)...)
+		}
+		if pending {
+			rows = append(rows, words("A change to waiting messages may be lost.", screen.Normal, 0, width)...)
 		}
 		if !known {
 			rows = append(rows, words("Marshal could not check whether workers are at work.", screen.Normal, 0, width)...)

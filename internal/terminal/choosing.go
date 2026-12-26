@@ -41,7 +41,8 @@ func (p *pick) now(w *window) Choice {
 		p.choice.EngineID = w.present().EngineID
 	}
 	c := w.whole(p.choice)
-	c.Permission = p.mode(w).ID
+	// Keep an explicit mode even while the engine list is unavailable.
+	c.Permission = cmp.Or(p.choice.Permission, p.mode(w).ID)
 	return c
 }
 

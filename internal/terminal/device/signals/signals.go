@@ -61,7 +61,7 @@ func Copy(text string) string {
 // line is one short line without anything that would end or steer a sequence.
 func line(text string) string {
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return ' '
 		}
 		return r

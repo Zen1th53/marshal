@@ -941,6 +941,9 @@ func (w *window) answerQuestion(key, choice int, with string) {
 					if k.turn == t {
 						if sentence(err) == noQuestion {
 							w.question(k, t, Event{QuestionID: q.id, Withdrawn: true})
+							if with != "" {
+								w.again(with)
+							}
 							w.notice = noQuestion
 						} else {
 							w.reopen(k, t, key)

@@ -43,6 +43,7 @@ func (w *window) waitingEntries() []screen.Entry {
 	var out []screen.Entry
 	free := w.canLetGo()
 	for i, q := range w.line() {
+		remote := i < len(w.queued)
 		e := screen.Entry{Kind: screen.Waits, Title: "Waits for the end of the reply", Text: q.Text}
 		if q.Held {
 			e.Title = "Not sent yet"
@@ -53,17 +54,17 @@ func (w *window) waitingEntries() []screen.Entry {
 		button := func(what int, label string) {
 			e.Choices = append(e.Choices, screen.Button{ID: fmt.Sprintf("%s%d.%d", pressQueue, i, what), Label: label})
 		}
-		if w.main.turn == nil || w.keptElsewhere(q.ID) { // whoever keeps it knows how
+		if w.main.turn == nil || remote { // whoever keeps it knows how
 			button(sendQueued, "Send now")
 		} else if w.stoppable(w.main) {
 			button(sendQueued, "Send now, end this reply")
 		}
 		button(changeQueued, "Change")
-		if i > 0 && w.keptElsewhere(q.ID) == w.keptElsewhere(w.line()[i-1].ID) {
+		if i > 0 && i != len(w.queued) {
 			button(liftQueued, "Earlier")
 		}
 		button(removeQueued, "Take it out")
-		if free != "" && q.Held && w.keptElsewhere(q.ID) { // once, at the first of them
+		if free != "" && q.Held && remote { // once, at the first of them
 			e.Choices = append(e.Choices, screen.Button{ID: letGo + "0", Label: free})
 			free = ""
 		}
@@ -165,6 +166,8 @@ func (w *window) queueRequest(do func(context.Context) error, done func(error)) 
 
 // askQueue reads what waits in the conversation on the screen.
 func (w *window) askQueue() {
+	w.queueRead++
+	read := w.queueRead
 	id := w.main.conversation
 	if w.needs.Queue.List == nil {
 		return
@@ -176,10 +179,12 @@ func (w *window) askQueue() {
 	w.later(func() func() {
 		all, err := w.needs.Queue.List(w.ctx, id)
 		return func() {
-			if err != nil || w.main.conversation != id {
+			if read != w.queueRead || err != nil || w.main.conversation != id {
 				return
 			}
-			if !slices.EqualFunc(all, w.queued, func(a, b Queued) bool { return a.ID == b.ID && a.Held == b.Held }) {
+			if !slices.EqualFunc(all, w.queued, func(a, b Queued) bool {
+				return a.ID == b.ID && a.Held == b.Held && a.Text == b.Text && slices.Equal(a.Files, b.Files)
+			}) {
 				w.moved = w.now()
 			}
 			w.queued = all
