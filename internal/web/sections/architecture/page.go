@@ -469,6 +469,7 @@ func (p *Page) Read(ask func(string) string) any {
 }
 
 type request struct {
+	Conversation string `json:"conversation"`
 	Selection
 	Name     string `json:"name"`
 	Words    string `json:"words"`
@@ -546,7 +547,9 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if err != nil {
 			return p.failed(err)
 		}
-		p.around.Pointed(q.Name, pointed.Text)
+		if why := p.around.Pointed(q.Conversation, q.Name, pointed.Text); why != "" {
+			return refused(errors.New(why))
+		}
 		return fields{"status": "done", "gone": append([]string{}, pointed.Gone...)}
 	default:
 		return refused(errors.New("This is not offered here."))

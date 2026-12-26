@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/url"
+	"sync"
 	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/web/motion"
@@ -119,11 +120,18 @@ func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 	}
 	pages := sections.New(needs)
 	w := &Window{pages: pages}
+	// Stream and refresh responses may arrive in either order.
+	var drawing sync.Mutex
+	var sequence uint64
 	server, err := shell.Start(port, shell.Site{
 		PreviousSession: needs.PreviousSession,
 		Files:           append(pages.Files(), motion.Files()),
 		Frame: func(sign func(card, action string) string) any {
+			drawing.Lock()
+			defer drawing.Unlock()
 			frame := pages.Frame(sign, shell.SayMax)
+			sequence++
+			frame["sequence"] = sequence
 			if w.restarting.Load() {
 				frame["restarting"] = true
 			}

@@ -39,7 +39,8 @@ type Needs struct {
 	// after every reply.
 	Project func() (Project, error)
 	// Uploads names a private project directory and all upload paths still in use.
-	// Called once on opening. A nil list skips cleanup. An error disables uploads.
+	// Called on opening and again before cleanup of inactive folders.
+	// A nil list skips cleanup. An initial error disables uploads.
 	Uploads func() (directory string, referenced []string, err error)
 
 	// Start tells what a new conversation starts with. An empty value leaves it

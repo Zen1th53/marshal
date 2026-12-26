@@ -324,8 +324,8 @@ func (p *Pages) Talk(ctx context.Context, part string, body []byte) any {
 }
 
 // Attach keeps a file for the next message.
-func (p *Pages) Attach(kind, name string, body []byte) any {
-	return p.chat.Attach(kind, name, body)
+func (p *Pages) Attach(conversation, request, kind, name string, body []byte) any {
+	return p.chat.Attach(conversation, request, kind, name, body)
 }
 
 // TakeCopy adds a saved copy that comes from a file.

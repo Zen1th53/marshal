@@ -499,11 +499,11 @@ func (r *turn) said() string {
 }
 
 // stopOne ends one of two running replies.
-func (c *Chat) stopOne(t *talk, who Who) string {
+func (c *Chat) stopOne(t *talk, who Who, id string) string {
 	const ended = "The reply has already ended."
 	c.mu.Lock()
 	r := t.running()
-	if r == nil {
+	if r == nil || id != "" && r.id != id {
 		c.mu.Unlock()
 		return ended
 	}
@@ -517,7 +517,7 @@ func (c *Chat) stopOne(t *talk, who Who) string {
 	}
 	if other == nil || !other.goes() {
 		c.mu.Unlock()
-		return c.stop(t)
+		return c.stop(t, r.id)
 	}
 	if t.kept == "" || c.needs.Two == nil {
 		c.mu.Unlock()

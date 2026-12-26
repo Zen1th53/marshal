@@ -2,13 +2,16 @@ package conversation
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation/attached"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation/pair"
@@ -58,8 +61,9 @@ type reply struct {
 }
 
 type settled struct {
-	done  chan struct{}
-	reply reply
+	digest [32]byte
+	done   chan struct{}
+	reply  reply
 }
 
 func done() reply               { return reply{Status: "done"} }
@@ -99,30 +103,62 @@ func (c *Chat) Talk(ctx context.Context, part string, body []byte) any {
 	if q.Request == "" || part+" "+q.Action == "conversation sessions" {
 		return c.carryOut(ctx, part, q)
 	}
+	if len(q.Request) > 256 {
+		return refused("The request could not be read.")
+	}
+	data, _ := json.Marshal(q)
+	digest := sha256.Sum256(append(data, part...))
 	c.mu.Lock()
 	known := c.answers[q.Request]
 	if known == nil {
-		mine := &settled{done: make(chan struct{})}
+		if c.expired[sha256.Sum256([]byte(q.Request))] {
+			c.mu.Unlock()
+			return refused("The result of that earlier request is no longer available. Check the conversation.")
+		}
+		mine := &settled{done: make(chan struct{}), digest: digest}
 		c.answers[q.Request] = mine
+		c.mu.Unlock()
+		mine.reply = c.carryOut(ctx, part, q)
+		c.mu.Lock()
+		close(mine.done)
 		c.order = append(c.order, q.Request)
 		if len(c.order) > keptAnswers {
+			// Keep only the identifier after dropping a potentially large reply.
+			c.expired[sha256.Sum256([]byte(c.order[0]))] = true
 			delete(c.answers, c.order[0])
 			c.order = c.order[1:]
 		}
 		c.mu.Unlock()
-		mine.reply = c.carryOut(ctx, part, q)
-		close(mine.done)
 		return mine.reply
 	}
 	c.mu.Unlock()
-	<-known.done
-	return known.reply
+	if known.digest != digest {
+		return refused("This request was already used for something else.")
+	}
+	select {
+	case <-known.done:
+		return known.reply
+	case <-ctx.Done():
+		return refused("The request was interrupted. Check the conversation.")
+	}
 }
 
 func (c *Chat) carryOut(ctx context.Context, part string, q request) reply {
+	if part == "conversation" {
+		switch q.Action {
+		case "new", "resume", "copy", "delete", "rename", "pin", "arrived", "send-again":
+			if !c.switching.TryLock() {
+				return refused("Another conversation change is in progress. Try again in a moment.")
+			}
+			defer c.switching.Unlock()
+		}
+	}
 	c.mu.Lock()
 	t := c.open
 	c.mu.Unlock()
+	if q.Conversation != "" && q.Conversation != t.page && q.Action != "sessions" {
+		return refused("Another conversation is open now.")
+	}
 	// The list is about all conversations, everything else about the open one.
 	switch part + " " + q.Action {
 	case "conversation sessions":
@@ -144,9 +180,11 @@ func (c *Chat) carryOut(ctx context.Context, part string, q request) reply {
 		// One that came since the page was drawn has not been read yet.
 		c.mu.Lock()
 		read, err := strconv.Atoi(q.Value)
-		if err != nil || read < 0 || read > len(c.notices) {
-			read = len(c.notices)
+		if err != nil || read < 0 || read > len(c.notices) || q.Revision != c.dismissed {
+			c.mu.Unlock()
+			return refused("The notices have changed.")
 		}
+		c.dismissed += read
 		c.notices = slices.Clone(c.notices[read:])
 		c.mu.Unlock()
 		c.changed()
@@ -184,20 +222,31 @@ func (c *Chat) carryOut(ctx context.Context, part string, q request) reply {
 		defer c.mu.Unlock()
 		return reply{Status: "done", Place: map[string]any{"folder": c.project.Folder, "branch": c.project.Branch}}
 	case "provider unpoint":
-		c.About("", "")
-		return done()
+		return outcome(c.About(q.Conversation, "", ""))
 	case "provider send":
-		attached := make([]File, 0, len(q.Files))
+		if len(q.Files) > 8 {
+			return refused("A message takes at most eight files.")
+		}
+		files := make([]upload, 0, len(q.Files))
+		seen := map[string]bool{}
 		c.mu.Lock()
 		for _, id := range q.Files {
 			f, ok := c.attached[id]
-			if !ok {
+			if !ok || f.chat != t.page || seen[id] {
 				c.mu.Unlock()
-				return refused("A file is not here any more. Send the message again.")
+				return refused("An attachment is missing, repeated or belongs to another conversation. Check the files before sending again.")
 			}
-			attached = append(attached, f)
+			seen[id] = true
+			files = append(files, f)
 		}
 		c.mu.Unlock()
+		attached := make([]File, 0, len(files))
+		for _, f := range files {
+			if !f.intact() {
+				return refused("An attached file has changed or cannot be read. Attach it again.")
+			}
+			attached = append(attached, f.File)
+		}
 		why, waits := c.send(t, q.Text, attached)
 		out := outcome(why)
 		out.Waits = waits
@@ -211,9 +260,9 @@ func (c *Chat) carryOut(ctx context.Context, part string, q request) reply {
 		return c.two(t, q)
 	case "provider stop":
 		if who, one := pair.Of(q.Value); one && who != Both {
-			return outcome(c.stopOne(t, who))
+			return outcome(c.stopOne(t, who, q.Turn))
 		}
-		return outcome(c.stop(t))
+		return outcome(c.stop(t, q.Turn))
 	case "provider model":
 		if q.Seat == string(OnlySecond) {
 			return c.pickSecond(t, q.Provider, q.Value)
@@ -443,14 +492,50 @@ func (c *Chat) pickMode(t *talk, engine, id string) reply {
 	return reply{Status: "done", Current: id}
 }
 
-// Attach keeps a file until its message goes. A browser never tells where a file
-// lies, so the engine gets the path of this copy. The copy has the file's own
-// name, because the engine reads what it is from that.
-func (c *Chat) Attach(kind, name string, body []byte) any {
+type upload struct {
+	File
+	chat, request string
+	digest        [32]byte
+}
+
+func (u upload) intact() bool {
+	info, err := os.Lstat(u.Path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	f, err := os.Open(u.Path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sum := sha256.New()
+	_, err = io.Copy(sum, f)
+	return err == nil && slices.Equal(sum.Sum(nil), u.digest[:])
+}
+
+// Attach keeps a private copy with the original file name. A retry must
+// identify the same contents and conversation.
+func (c *Chat) Attach(chat, request, kind, name string, body []byte) any {
+	if chat == "" || request == "" || len(request) > 256 {
+		return refused("The file request could not be read.")
+	}
+	digest := sha256.Sum256(body)
+	name = plainName(name, kind)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.ctx.Err() != nil {
 		return refused("Marshal is closing.")
+	}
+	if chat != c.open.page {
+		return refused("Another conversation is open now.")
+	}
+	for id, f := range c.attached {
+		if f.request == request {
+			if f.chat != chat || f.Name != name || f.digest != digest {
+				return refused("That upload was for another file or conversation.")
+			}
+			return reply{Status: "done", File: id}
+		}
 	}
 	if len(c.attached) >= keptFiles {
 		return refused("Too many files were sent since Marshal started. Start it again to send more.")
@@ -466,12 +551,11 @@ func (c *Chat) Attach(kind, name string, body []byte) any {
 		c.folder = folder
 	}
 	id := c.number("file")
-	name = plainName(name, kind)
 	path := filepath.Join(c.folder.Path, id, name)
 	if os.Mkdir(filepath.Dir(path), 0o700) != nil || os.WriteFile(path, body, 0o600) != nil {
 		return refused("The file could not be kept.")
 	}
-	c.attached[id] = File{Path: path, Name: name}
+	c.attached[id] = upload{File: File{Path: path, Name: name}, chat: c.open.page, request: request, digest: digest}
 	return reply{Status: "done", File: id}
 }
 
@@ -479,7 +563,7 @@ func (c *Chat) Attach(kind, name string, body []byte) any {
 // pasted picture has none.
 func plainName(name, kind string) string {
 	name = strings.Map(func(r rune) rune {
-		if r < ' ' || strings.ContainsRune(`<>:"|?*`, r) {
+		if unicode.IsControl(r) || strings.ContainsRune(`<>:"|?*`, r) {
 			return '_'
 		}
 		return r

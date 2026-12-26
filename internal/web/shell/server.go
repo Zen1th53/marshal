@@ -6,7 +6,6 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
@@ -65,7 +64,7 @@ func Start(port int, site Site) (*Server, error) {
 	if _, err := rand.Read(actKey); err != nil {
 		return nil, err
 	}
-	before := site.Door.read()
+	before, _ := site.Door.read()
 	listen := func(port int) (net.Listener, error) {
 		return net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	}
@@ -80,7 +79,7 @@ func Start(port int, site Site) (*Server, error) {
 		return nil, errors.New("the Web page could not start, because this place does not let programs open a page on this computer. Start Marshal in an ordinary terminal window")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the Web page could not start: %w", err)
+		return nil, errors.New("The Web page could not start at this address. It may already be in use.")
 	}
 	_, taken, _ := net.SplitHostPort(ln.Addr().String())
 	ctx, cancel := context.WithCancel(context.Background())
@@ -329,14 +328,15 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 		used, revoked := s.refusedLink(link, key)
 		again := s.known(key)
 		s.mu.Unlock()
+		var warning string
 		if revoked {
 			s.spend()
-			s.remember()
+			warning = s.remember()
 		}
 		text, code := goneLinkText, "link-unavailable"
 		switch {
 		case revoked:
-			text, code = spentLinkText, "link-already-used"
+			text, code = strings.TrimSpace(spentLinkText+" "+warning), "link-already-used"
 		case used:
 			text, code = ownLinkText, "link-already-used"
 		}
@@ -354,6 +354,6 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	s.spent[link] = key
 	token := s.token
 	s.mu.Unlock()
-	s.remember()
-	answer(w, http.StatusOK, map[string]string{"session": token, "again": key})
+	warning := s.remember()
+	answer(w, http.StatusOK, map[string]string{"session": token, "again": key, "warning": warning})
 }

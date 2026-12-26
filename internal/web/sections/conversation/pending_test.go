@@ -51,7 +51,7 @@ func TestWaitingFileSurvivesClose(t *testing.T) {
 	dir := t.TempDir()
 	needs := Needs{Uploads: func() (string, []string, error) { return dir, []string{}, nil }}
 	c := New(needs)
-	id := c.Attach("", "plan.txt", []byte("plan")).(reply).File
+	id := c.Attach(c.open.page, "request", "", "plan.txt", []byte("plan")).(reply).File
 	file := c.attached[id]
 	c.Close()
 	needs.Uploads = func() (string, []string, error) { return dir, []string{file.Path}, nil }

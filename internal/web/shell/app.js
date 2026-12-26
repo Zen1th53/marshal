@@ -5,7 +5,7 @@
 "use strict";
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var frame = null, lastOK = null;
+  var frame = null, displayed = null, lastOK = null;
   var retry = 0, retryTimer = null;
 
   // The link's secret (?t=…) works once: it is taken out of the address bar
@@ -45,6 +45,11 @@
         return r.json().catch(function () { return {}; }).then(function (d) {
           if (r.ok && /^\/\?t=[\w-]+$/.test(d.link)) { location.replace(d.link + location.hash); return; }
           // Another tab can have got a newer key meanwhile.
+          if (r.status !== 401) {
+            button.disabled = false;
+            disconnected("Marshal could not reopen this page. Try again.", false);
+            return;
+          }
           if (againKey() === key) againKey(null);
           button.disabled = false;
           disconnected("This page could not be opened again.", false, true);
@@ -111,6 +116,7 @@
           token = x.d.session;
           try { sessionStorage.setItem(tokenKey, token); } catch (e) { /* in memory only */ }
           if (x.d.again) againKey(x.d.again);
+          if (x.d.warning) showFailure(x.d.warning);
           next();
           return;
         }
@@ -189,8 +195,12 @@
       id: conversationRequestID,
       again: conversationPause,
       begin: function () {
-        return frame && frame.act && function () {
-          return conversationPost({request: conversationRequestID(), action: "new"}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
+        const conversation = displayed?.conversation?.id;
+        return conversation && displayed.act && function () {
+          return conversationPost({conversation, request: conversationRequestID(), action: "new"}).then(function (reply) {
+            if (reply.status !== "done") feedback("bad", reply.text || "The conversation could not be opened.");
+            return refresh();
+          }, function () { feedback("bad", "Marshal is not answering."); });
         };
       },
       told: function (good, text) { feedback(good ? "" : "bad", text); refresh(); },
@@ -584,7 +594,7 @@
     away.setAttribute("aria-label", "Do not send this place");
     away.onclick = function () {
       away.disabled = true;
-      postJSON("/api/conversation/provider", {conversation: frame?.conversation?.id, request: conversationRequestID(), action: "unpoint"})
+      postJSON("/api/conversation/provider", {conversation: displayed?.conversation?.id, request: conversationRequestID(), action: "unpoint"})
         .then(refresh, function () { feedback("bad", "Marshal is not answering."); })
         .finally(function () { away.disabled = false; });
     };
@@ -907,7 +917,8 @@
   // One press about the two models of the conversation. A lost answer is asked for
   // again under the same ID, so that it never becomes a second press.
   function pressTwo(button, body) {
-    var whole = {conversation: frame?.conversation?.id, request: conversationRequestID(), ...body};
+    var whole = {conversation: displayed?.conversation?.id, request: conversationRequestID(), ...body};
+    if (body.action === "stop") whole.turn = displayed?.conversation?.facts?.turn?.id;
     button.disabled = true;
     (async function () {
       for (var tries = 0; tries < 20; tries++) {
@@ -1111,7 +1122,9 @@
 
   function pressPlace(button, place, action, fields) {
     if (button) button.disabled = true;
-    return postJSON("/api/do", Object.assign({}, fields, {section: place, action: action})).then(function (r) {
+    const target = {section: place, action: action};
+    if (place === "map" && (action === "talk" || action === "point")) target.conversation = displayed?.conversation?.id;
+    return postJSON("/api/do", Object.assign({}, fields, target)).then(function (r) {
       if (r.ok && r.d.status === "done") { feedback("", ""); forgetFailure(); return r.d; }
       if ((place === "tree" || action === "joinbranch") && r.d?.text) return r.d;
       if (!r.d?.state) feedback("bad", r.d?.text || "Marshal is not answering.");
@@ -1377,11 +1390,11 @@
   // closed, then in no window any more.
   function drawNotices(f) {
     var told = f && f.notices || [], box = $("console-notice");
-    if (!f || !changed("console-notice", told)) return;
+    if (!f || !changed("console-notice", [f.dismissed, told])) return;
     box.querySelector("span").textContent = told.join(" ");
     box.querySelector("button").onclick = function () {
       box.hidden = true;
-      conversationPost({request: conversationRequestID(), action: "noticed", value: String(told.length)}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
+      conversationPost({request: conversationRequestID(), action: "noticed", revision: f.dismissed, value: String(told.length)}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
     };
     box.hidden = !told.length;
   }
@@ -1479,6 +1492,7 @@
     if (!f) return;
     if (byItself && pressing) { frameWaits = true; return; }
     window.consoleNames?.learnModels(Object.values(f.settings?.engines || {}).flatMap(e => e.model?.options || []), f.conversation?.facts?.model?.options || []);
+    displayed = f;
     renderConsole(f);
     updateConsoleAttention(f);
   }
@@ -1571,22 +1585,22 @@
   // act sends the words of the message box, with the frame's one-use token.
   function act(text) {
     if (pending) return Promise.resolve();
-    if (!frame || !frame.act) { feedback("bad", "Not connected to Marshal yet."); return Promise.resolve(); }
+    if (!displayed?.act) { feedback("bad", "Not connected to Marshal yet."); return Promise.resolve(); }
     pending = true;
     render(frame);
     feedback("wait", "Sending…");
-    return postAction({action: "say", text: text, card: frame.act.card, token: frame.act.tokens.say}).then(function (r) {
+    return postAction({action: "say", text: text, card: displayed.act.card, token: displayed.act.tokens.say}).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (res) {
         if (r.status === 401) { feedback("bad", "Refused: this page is signed out."); return false; }
-        if (r.status !== 200 || res.status === "refused") {
-          feedback("bad", res.text || "Marshal answered " + r.status + ".");
+        if (r.status !== 200 || res.status !== "done") {
+          feedback("bad", res.text || "The reply was incomplete. Check the conversation before sending again.");
           return false;
         }
         feedback("", "");
         return true;
       });
     })
-      .catch(function () { feedback("bad", "Not sent: Marshal is not answering."); return false; })
+      .catch(function () { feedback("bad", "Marshal is not answering. Check the conversation before sending again."); return false; })
       .then(function (ok) {
         return refresh().then(function () {
           pending = false;
@@ -1697,6 +1711,7 @@
     var f;
     try { f = JSON.parse(data); } catch (e) { return; }
     if (!f || f.v !== 1) { disconnected("This page is older than Marshal. Reload it."); return; }
+    if (f.sequence <= frame?.sequence) return;
     retrying = false;
     frame = f; lastOK = new Date(); retry = 0; downAt = 0;
     $("offline").hidden = true;

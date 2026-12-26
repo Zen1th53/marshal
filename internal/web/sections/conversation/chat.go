@@ -36,6 +36,9 @@ type Chat struct {
 	end     context.CancelFunc
 	running sync.WaitGroup
 
+	switching sync.Mutex // one change of the open conversation at a time
+	dismissed int        // number of notices dismissed since opening
+
 	mu       sync.Mutex
 	open     *talk
 	replying map[*talk]bool
@@ -47,11 +50,11 @@ type Chat struct {
 	project  Project
 	uploads  string
 	folder   *attached.Folder // where the attached files wait; nil before the first one
-	attached map[string]File
+	attached map[string]upload
+	expired  map[[32]byte]bool
 	answers  map[string]*settled
 	order    []string
 	beside   []*beside
-	pointed  *pointed // what goes with the next message
 	about    []*aboutSent
 	ended    func() // called after every reply
 	metLimit func(engine string)
@@ -79,6 +82,7 @@ type pointed struct{ name, text string }
 // talk is one conversation in the page. Its page id stays the same from the
 // first word on; the kept one is known only when the reply begins.
 type talk struct {
+	pointed               *pointed // what goes with the next message
 	page                  string
 	kept                  string
 	engine, model, effort string
@@ -186,14 +190,22 @@ type block struct {
 func New(needs Needs) *Chat {
 	ctx, end := context.WithCancel(context.Background())
 	c := &Chat{needs: needs, ctx: ctx, end: end,
-		replying: map[*talk]bool{}, attached: map[string]File{}, answers: map[string]*settled{},
+		replying: map[*talk]bool{}, attached: map[string]upload{}, expired: map[[32]byte]bool{}, answers: map[string]*settled{},
 		wake: make(chan struct{}, 1), lookNow: make(chan struct{}, 1), choosing: make(chan struct{}, 1), commands: map[string][]Command{}}
 	c.open = &talk{page: c.number("chat")}
 	if c.needs.Uploads != nil {
 		if dir, paths, err := c.needs.Uploads(); err == nil && filepath.IsAbs(dir) {
 			c.uploads = dir
 			if paths != nil {
-				attached.Clear(dir, paths)
+				// A second window can save a file and close while the first
+				// inventory is being read. Only collect folders already idle
+				// before reading the references again.
+				idle := attached.Inactive(dir)
+				if len(idle) > 0 {
+					if same, current, err := needs.Uploads(); err == nil && same == dir && current != nil {
+						idle.Clear(current)
+					}
+				}
 			}
 		}
 	}
@@ -319,14 +331,19 @@ func usageLimit(text string) bool { return strings.Contains(strings.ToLower(text
 
 // About keeps what the user pointed at for the next message: its name for the
 // page and its text for the engine. An empty text takes it back.
-func (c *Chat) About(name, text string) {
+func (c *Chat) About(conversation, name, text string) string {
 	c.mu.Lock()
-	c.pointed = nil
+	if conversation != "" && conversation != c.open.page {
+		c.mu.Unlock()
+		return "Another conversation is open now."
+	}
+	c.open.pointed = nil
 	if text != "" {
-		c.pointed = &pointed{name: name, text: text}
+		c.open.pointed = &pointed{name: name, text: text}
 	}
 	c.mu.Unlock()
 	c.changed()
+	return ""
 }
 
 // Leads is the engine, the model and the effort of the open conversation.
@@ -609,6 +626,9 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 	if c.ctx.Err() != nil {
 		return "Marshal is closing.", false
 	}
+	if t != c.open {
+		return "Another conversation is open now.", false
+	}
 	if t.second != nil && with.who == "" {
 		with.who = cmp.Or(t.who, Both)
 	}
@@ -617,8 +637,8 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 			return why + " Remove the second model or choose another one, then send your message.", false
 		}
 	}
-	if c.pointed != nil && with.about == "" && !with.passed {
-		with.about, with.name, c.pointed = c.pointed.text, c.pointed.name, nil
+	if c.open.pointed != nil && with.about == "" && !with.passed {
+		with.about, with.name, c.open.pointed = c.open.pointed.text, c.open.pointed.name, nil
 	}
 	if c.busy(t) || len(t.shared) > 0 {
 		return c.share(t, text, with)
@@ -1196,10 +1216,10 @@ func oneLine(text string) string {
 }
 
 // stop ends the running reply of t.
-func (c *Chat) stop(t *talk) string {
+func (c *Chat) stop(t *talk, id string) string {
 	c.mu.Lock()
 	r, kept := t.running(), t.kept
-	if r == nil {
+	if r == nil || id != "" && r.id != id {
 		c.mu.Unlock()
 		return "The reply has already ended."
 	}
