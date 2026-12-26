@@ -218,8 +218,8 @@ func (c *Chat) adopt(t *talk, k keptTwo) (fresh bool) {
 		return false
 	}
 	t.seen = k.key()
-	lead, _ := c.voices(t)
-	if k.second == nil && t.second == nil && k.lead == lead {
+	lead, advises := c.voices(t)
+	if k.lead == lead && (k.second == advises || k.second != nil && advises != nil && *k.second == *advises) {
 		return false // who picked it stays as it is
 	}
 	if v := k.lead; v.Engine != "" {
@@ -284,12 +284,20 @@ func (c *Chat) changeTwo(t *talk, f func() (why string)) reply {
 		t.pairing = true
 		c.mu.Unlock()
 		err := c.needs.Two.Keep(kept, lead, advises)
+		var old keptTwo
+		if err != nil {
+			old = c.askTwo(kept)
+		}
 		c.mu.Lock()
 		t.pairing = false
 		t.changes++
-		if err != nil && (was.second != nil || t.second != nil) {
+		switch {
+		case err == nil:
+		case was.second != nil || t.second != nil:
 			why = err.Error()
 			t.engine, t.model, t.effort, t.chosen, t.leveled, t.second, t.who = was.engine, was.model, was.effort, was.chosen, was.leveled, was.second, was.who
+		case old.known:
+			t.seen = old.key() // what is still kept is no news, and does not undo the change
 		}
 	}
 	c.nudge()
