@@ -127,20 +127,25 @@ func TestExistingFeature(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	actions := []string{"Show tree breaks", "Leave as it is", "Grow a branch", "Connect the branch"}
+	p.converseWith = studyEngine
+	if last := lastOf(p.StudyWith(ctx, Worker{})); last.Kind != KindFinished {
+		t.Fatal(last)
+	}
+	study := must(p.LastStudy())
+	report := study.Reading.Report()
+	for _, want := range []string{"a/ui.js:1 — upward", "a/ui.js:2 — sideways", "main.js:1 — skipped level", "Could not check", "other.rb"} {
+		if !strings.Contains(report, want) {
+			t.Fatal(report)
+		}
+	}
+	must(p.ChooseTree(study.Proposal.Recommendation))
+	actions := []string{"Connect the branch"}
 	n := TreeNeeds{
 		Choose: func(_ context.Context, q string, options []string) (string, error) {
 			answer := actions[0]
 			actions = actions[1:]
 			if !slices.Contains(options, answer) {
 				t.Fatal(options)
-			}
-			if answer == "Leave as it is" {
-				for _, want := range []string{"a/ui.js:1 — upward", "a/ui.js:2 — sideways", "main.js:1 — skipped level", "Could not check", "other.rb"} {
-					if !strings.Contains(q, want) {
-						t.Fatal(q)
-					}
-				}
 			}
 			if answer == "Connect the branch" && q != "main.js — Import the new cart." {
 				t.Fatal(q)
@@ -154,11 +159,7 @@ func TestExistingFeature(t *testing.T) {
 			return TreeGrowth{Parent: "a/empty", Language: "javascript", Branch: TreeBranch{Name: "cart", Does: "Holds items."}, JoinFile: "main.js", JoinChange: "Import the new cart."}, nil
 		},
 	}
-	r, _, err := p.FirstFeature(ctx, "Add a cart", n)
-	if err != nil || len(r.Before.Breaks) != 3 || len(must(os.ReadDir(filepath.Join(p.folder, "a/empty")))) != 0 {
-		t.Fatal(r, err)
-	}
-	r, _, err = p.FirstFeature(ctx, "Add a cart", n)
+	r, err := p.GrowBranch(ctx, "Add a cart", n)
 	if err != nil || r.Head != "a/empty/cart" || r.JoinFile != "main.js" || len(actions) != 0 || len(r.Files) != 2 {
 		t.Fatal(r, err)
 	}
@@ -170,18 +171,17 @@ func TestExistingFeature(t *testing.T) {
 			t.Fatal(file)
 		}
 	}
-	n.Choose = func(context.Context, string, []string) (string, error) { return "Grow a branch", nil }
 	n.Suggest = func(context.Context, string, TreeReading) (TreeGrowth, error) {
 		return TreeGrowth{Language: "python", Branch: TreeBranch{Name: "orders", Does: "Takes orders."}}, nil
 	}
-	separate, _, err := p.FirstFeature(ctx, "Take orders", n)
+	separate, err := p.GrowBranch(ctx, "Take orders", n)
 	if err != nil || separate.Head != "orders" || separate.JoinFile != "" || !strings.Contains(separate.Note, "separate") || !slices.Contains(separate.Files, "orders/__init__.py") {
 		t.Fatal(separate, err)
 	}
 	if !reflect.DeepEqual(must(p.TreeBaseline()), r.Before) {
 		t.Fatal("lost the original reading")
 	}
-	if _, err := p.Map(); !errors.Is(err, ErrNoMap) {
-		t.Fatal(err)
+	if m := must(p.Map()); m.Accepted || m.Revision != study.Revision {
+		t.Fatal(m)
 	}
 }

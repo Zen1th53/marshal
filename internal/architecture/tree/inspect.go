@@ -8,6 +8,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/architecture/tree/proposal"
 )
 
 // Reading is a provisional hierarchy, independent of any accepted map.
@@ -16,10 +18,12 @@ type Reading struct {
 	Breaks, Unknown []Finding
 }
 
-type Finding struct {
-	File           string
-	Line           int
-	Target, Reason string
+type Finding = proposal.Finding
+type Proposal = proposal.Proposal
+type Policy = proposal.Policy
+
+func Recommend(sources []string, r Reading) Proposal {
+	return proposal.Build(sources, r.Breaks, r.Unknown)
 }
 
 type Use struct {
@@ -74,7 +78,7 @@ func Inspect(folders, files []string, uses []Use, unknown []Finding) Reading {
 	return r
 }
 
-func (r Reading) report() string {
+func (r Reading) Report() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Tree breaks found — %d", len(r.Breaks))
 	for _, f := range r.Breaks {
@@ -101,22 +105,10 @@ type Growth struct {
 	JoinFile, JoinChange string
 }
 
-// Existing offers the first reading without changing the old project.
-func Existing(ctx context.Context, folder, feature string, before Reading, n Needs) (Result, error) {
-	if n.Choose == nil {
-		return Result{}, errors.New("The branch choices are unavailable.")
-	}
-	q := "Grow a branch for this feature? Existing files will stay as they are."
-	choices := []string{"Show tree breaks", "Grow a branch", "Leave as it is"}
-	choice, err := n.Choose(ctx, q, choices)
-	if err == nil && choice == choices[0] {
-		choice, err = n.Choose(ctx, before.report(), choices[1:])
-	}
-	r := Result{Choice: choice, Before: before}
-	if err != nil || choice == choices[2] {
-		return r, err
-	}
-	if choice != choices[1] || n.Suggest == nil {
+// Existing grows a feature after the project choice has been made.
+func Existing(ctx context.Context, folder, feature string, before Reading, policy Policy, n Needs) (Result, error) {
+	r := Result{Choice: policy.Choice, Before: before}
+	if n.Suggest == nil {
 		return r, errors.New("The new branch could not be placed.")
 	}
 	g, err := n.Suggest(ctx, feature, before)
@@ -140,7 +132,7 @@ func Existing(ctx context.Context, folder, feature string, before Reading, n Nee
 	r.Parts = []Part{part}
 	r.Note = "The new branch is separate. Existing files are unchanged."
 	if g.JoinFile != "" {
-		if !entry || !oneLine(g.JoinChange) {
+		if n.Choose == nil || !entry || !oneLine(g.JoinChange) {
 			return r, errors.New("The connection needs an existing file and an exact change.")
 		}
 		answer, err := n.Choose(ctx, g.JoinFile+" — "+g.JoinChange, []string{"Connect the branch", "Keep separate"})

@@ -182,7 +182,7 @@ func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Poin
 // Only one map is drawn at a time. who is the engine and the model that the user chose
 // for it; an empty one stands for that of Needs.Who.
 func (p *Project) CreateWith(ctx context.Context, wish string, who Worker) <-chan Event {
-	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) { return p.create(ctx, wish, who, tell) })
+	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) { return p.create(ctx, wish, who, tell, false) })
 }
 
 // stream runs one piece of work with an engine. It refuses a second one, for example
@@ -213,7 +213,7 @@ func (p *Project) stream(ctx context.Context, work func(tell func(Event)) (Finis
 	return out
 }
 
-func (p *Project) create(ctx context.Context, wish string, who Worker, tell func(Event)) (Finished, string, error) {
+func (p *Project) create(ctx context.Context, wish string, who Worker, tell func(Event), study bool) (Finished, string, error) {
 	who, ask := p.worker(who)
 	if ask == nil {
 		return Finished{}, "", errors.New("no engine is connected, so the map cannot be drawn")
@@ -224,12 +224,25 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	}
 	say, pass := lines(tell)
 	say("Reading the project's files.")
-	list, uses, _, err := p.code(ctx, "")
+	list, uses, unread, err := p.code(ctx, "")
 	if err != nil {
 		return Finished{}, "", err
 	}
 	if len(list) == 0 {
 		return Finished{}, "", errors.New("the project has no files yet")
+	}
+	var result Study
+	if study {
+		say("Checking how the folders use each other.")
+		result.Reading, err = p.inspectTree(ctx, list, uses, unread)
+		if err != nil {
+			return Finished{}, "", err
+		}
+		for _, f := range list {
+			if f.Source {
+				result.Sources = append(result.Sources, f.Path)
+			}
+		}
 	}
 	o := create.Order{Wish: strings.TrimSpace(wish)}
 	for _, f := range list {
@@ -269,6 +282,12 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	if len(revisions.Check(inward(drawn), sources(tree.Files))) > 0 {
 		return Finished{}, "", errors.New("the project's files changed while the map was drawn; draw it again")
 	}
+	if study && stateOf(list) != stateOf(tree.Files) {
+		return Finished{}, "", ErrMapChanged
+	}
+	if err := ctx.Err(); err != nil {
+		return Finished{}, "", err
+	}
 	why := o.Wish
 	if why == "" {
 		why = "Drawn from the code"
@@ -276,6 +295,12 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	r, err := p.book.Save(inward(drawn), before.Revision, why, revisions.By{Engine: facts.Engine, Model: facts.Model})
 	if err != nil {
 		return Finished{}, "", err
+	}
+	if study {
+		result.Revision = r.Number
+		if err := p.saveStudy(result); err != nil {
+			return Finished{}, "", err
+		}
 	}
 	note := ""
 	if r.Number == before.Revision {
@@ -318,21 +343,15 @@ type TreeBranch = tree.Branch
 type TreeReading = tree.Reading
 type TreeResult = tree.Result
 
-// FirstFeature is called on the first feature request, never on Open.
-// The approved map survives a Git setup error. Existing projects
-// keep their own drawings and get a separate provisional reading.
+// FirstFeature starts an empty project. Existing projects use StudyWith
+// and GrowBranch separately.
 func (p *Project) FirstFeature(ctx context.Context, request string, n TreeNeeds) (TreeResult, Map, error) {
 	empty, err := tree.Empty(p.folder)
 	if err != nil {
 		return TreeResult{}, Map{}, err
 	}
 	if !empty {
-		before, err := p.inspectTree(ctx)
-		if err != nil {
-			return TreeResult{}, Map{}, err
-		}
-		r, err := tree.Existing(ctx, p.folder, request, before, n)
-		return r, Map{}, err
+		return TreeResult{}, Map{}, nil
 	}
 	if _, err := p.Map(); !errors.Is(err, ErrNoMap) {
 		if err == nil {

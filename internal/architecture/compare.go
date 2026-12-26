@@ -183,15 +183,19 @@ func plainFinding(f problems.Finding) Finding {
 
 // inspectTree keeps empty folders in the provisional tree even though
 // they have no entry in the code reader's list of files.
-func (p *Project) inspectTree(ctx context.Context) (TreeReading, error) {
-	list, uses, unread, err := p.code(ctx, "")
-	if err != nil {
-		return TreeReading{}, err
-	}
+func (p *Project) inspectTree(ctx context.Context, list []files.File, uses []links.Use, unread []links.Problem) (TreeReading, error) {
+	var unknown []tree.Finding
 	var folders, names []string
-	err = filepath.WalkDir(p.folder, func(name string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(p.folder, func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			if name == p.folder {
+				return err
+			}
+			rel, e := filepath.Rel(p.folder, name)
+			if e == nil && !files.Hidden(filepath.ToSlash(rel)) {
+				unknown = append(unknown, tree.Finding{File: filepath.ToSlash(rel), Reason: "This folder could not be read."})
+			}
+			return nil
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -216,7 +220,6 @@ func (p *Project) inspectTree(ctx context.Context) (TreeReading, error) {
 	if err != nil {
 		return TreeReading{}, err
 	}
-	var unknown []tree.Finding
 	for _, f := range list {
 		names = append(names, f.Path)
 		if f.Source && !links.Reads(f.Path) && !links.UsesNothing(f.Path) {
@@ -230,19 +233,20 @@ func (p *Project) inspectTree(ctx context.Context) (TreeReading, error) {
 	for _, u := range uses {
 		resolved = append(resolved, tree.Use(u))
 	}
-	reading := tree.Inspect(folders, names, resolved, unknown)
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	return tree.Inspect(folders, names, resolved, unknown), ctx.Err()
+}
+
+func (p *Project) keepBaseline(reading TreeReading) error {
 	if _, err := p.TreeBaseline(); errors.Is(err, fs.ErrNotExist) {
 		data, err := json.Marshal(reading)
 		if err != nil {
-			return TreeReading{}, err
+			return err
 		}
-		return reading, replace(filepath.Join(p.keep, "tree-start.json"), data)
+		return replace(filepath.Join(p.keep, "tree-start.json"), data)
 	} else if err != nil {
-		return TreeReading{}, err
+		return err
 	}
-	return reading, nil
+	return nil
 }
 
 // TreeBaseline returns the first provisional reading, even after growth.
