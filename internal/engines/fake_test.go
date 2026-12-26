@@ -275,7 +275,7 @@ func (f *fake) serve() {
 				reply(object{"pools": f.pools})
 				break
 			}
-			reply(object{"pools": []object{{"poolId": "p", "label": "Plan", "meters": []object{
+			reply(object{"pools": []object{{"poolId": "plan", "label": "Plan", "meters": []object{
 				{"meterId": "primary", "label": "5h limit", "usedPercent": 42, "window": "PT5H", "resetsAt": "2099-10-06T18:00:00Z"},
 				{"meterId": "secondary", "usedPercent": 7.5, "window": "P7D"}, {"meterId": "balance"}}}}})
 		case "session/close":
@@ -314,7 +314,7 @@ func anew(h *Head, engine string, set func(f *fake)) {
 func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) object) (*Head, *fake) {
 	t.Helper()
 	home := t.TempDir() // and not the settings of whoever runs the test
-	for _, name := range []string{"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
+	for _, name := range []string{"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CACHE_HOME"} {
 		t.Setenv(name, home)
 	}
 	f := newFake(engine, play)
