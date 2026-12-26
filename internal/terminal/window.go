@@ -80,6 +80,7 @@ type window struct {
 	catching bool    // that is being looked up
 
 	notices []Said          // what Marshal has said and the user has not put away
+	merged  map[string]bool // the branches whose work the user has accepted
 	putAway map[string]bool // the IDs of those that the user has
 	crash   *CrashQuestion
 	crashes int     // how often it was asked for or answered
@@ -150,6 +151,8 @@ type window struct {
 	ahead   bool              // GetReady is under way
 	freed   time.Time         // when Send last came back in the place of Stop
 	moved   time.Time         // when buttons last came to where others were
+	noticed time.Time         // the moved of the last painting
+	stood   screen.Frame      // what was there before they began to come
 	toggled time.Time         // when Actions was last pressed
 }
 
@@ -467,7 +470,8 @@ func (w *window) click(id string, e device.Event) {
 	} else if id == screen.Actions {
 		last = w.toggled
 	}
-	if w.now().Sub(last) < settles && id != actions.Quit && id != screen.Box && id != screen.Newest && id != screen.Field {
+	if w.now().Sub(last) < settles && id != actions.Quit && id != screen.Box && id != screen.Newest && id != screen.Field &&
+		!(opensList(id) && w.stood.At(e.X, e.Y) == id) {
 		return
 	}
 	w.notice = "" // only by a click that counts
@@ -511,6 +515,13 @@ func (w *window) click(id string, e device.Event) {
 	default:
 		w.act(id)
 	}
+}
+
+// opensList reports whether a button always opens the same list. When it stood in its place
+// all the time, a click on it counts whatever has just come beside it, as at the start. The
+// IDs of other buttons can mean another thing in the same place.
+func opensList(id string) bool {
+	return id == actions.Conversations || id == actions.Engines || id == actions.Functions
 }
 
 // act carries out an entry of the menu, a chip or a row of a page.
@@ -733,7 +744,16 @@ func (w *window) paint() {
 		v.Page = w.page.view(w, now)
 		v.Page.Place, v.Page.Turn, v.Page.Asleep = w.placed(), w.turnButton(), w.toBox()
 	}
+	before := w.frame
 	w.frame = w.screen.Paint(v)
+	if before.Painted == nil {
+		w.stood, w.noticed = w.frame, w.moved
+	} else if w.moved != w.noticed {
+		if w.moved.Sub(w.noticed) >= settles { // else more comes in the same moment
+			w.stood = before
+		}
+		w.noticed = w.moved
+	}
 	if w.page != nil {
 		w.page.first, w.page.show = w.frame.PageFirst, -1
 	}

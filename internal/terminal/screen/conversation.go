@@ -43,9 +43,15 @@ func (s *Screen) conversation(v View) []line {
 		last--
 	}
 	s.hides = false
+	under := underLines(v, width)
+	// The rest is for the frame, the buttons and some rows of the conversation.
+	fold := min(max(s.height-13-len(under), askedLeast), askedMost)
 	put := func(e Entry, m Moving, now, arrives bool) {
+		if e.Kind == Question {
+			e.fold = fold
+		}
 		k, ok := s.known[e.Key]
-		if !ok || k.rev != e.Rev || k.width != width {
+		if !ok || k.rev != e.Rev || k.width != width || k.fold != e.fold {
 			k = s.know(e, width, m.Beat)
 		}
 		if !arrives || e.Kind != Reply {
@@ -99,6 +105,22 @@ func (s *Screen) conversation(v View) []line {
 			}
 		}
 	}
+	lines = append(lines, under...)
+	if v.Card != nil {
+		card := *v.Card
+		card.fold = fold
+		lines = append(lines, entryLines(card, width)...)
+	}
+	if len(v.Chips) > 0 {
+		lines = append(append(lines, nil), buttonLines(v.Chips, nil, width)...)
+	}
+	return append(lines, nil) // a free line over the message box
+}
+
+// underLines are what stands under the conversation: the engine's list, the moving lines and the
+// messages that wait. These take little room while a question is open.
+func underLines(v View, width int) []line {
+	var lines []line
 	for _, e := range v.ToDo {
 		lines = append(lines, known{lines: entryLines(e, width), mark: 0, ended: -1}.moved(e, v.Moving)...)
 	}
@@ -111,22 +133,25 @@ func (s *Screen) conversation(v View) []line {
 		}
 		lines = append(lines, movingLines(v.Second, width)...)
 	}
-	for _, e := range v.Waiting {
-		lines = append(lines, entryLines(e, width)...)
+	open := func(e Entry) bool { return e.Kind == Question && e.Answer == "" }
+	asked := v.Card != nil && open(*v.Card) || slices.ContainsFunc(v.Entries, open) || slices.ContainsFunc(v.Beside, open)
+	for i, e := range v.Waiting {
+		if asked {
+			e.fold = 1
+		}
+		rows := entryLines(e, width)
+		if asked && i > 0 {
+			rows = rows[1:] // no free line between them
+		}
+		lines = append(lines, rows...)
 	}
-	if v.Card != nil {
-		lines = append(lines, entryLines(*v.Card, width)...)
-	}
-	if len(v.Chips) > 0 {
-		lines = append(append(lines, nil), buttonLines(v.Chips, nil, width)...)
-	}
-	return append(lines, nil) // a free line over the message box
+	return lines
 }
 
 // know breaks an entry into rows. The end of a step counts only when it was seen running.
 func (s *Screen) know(e Entry, width, beat int) known {
 	before, ok := s.known[e.Key]
-	k := known{rev: e.Rev, width: width, lines: entryLines(e, width), state: e.State, ended: -1, pace: before.pace}
+	k := known{rev: e.Rev, width: width, fold: e.fold, lines: entryLines(e, width), state: e.State, ended: -1, pace: before.pace}
 	if e.Kind == Reply {
 		if k.head = 1; e.At != "" {
 			k.head = 2
@@ -318,6 +343,18 @@ func entryLines(e Entry, width int) []line {
 		wrapped("", "", e.Text, canvas.Dim, canvas.Dim)
 		lines = append(lines, buttonLines(e.Choices, nil, width)...)
 	case Waits:
+		if e.fold > 0 {
+			text := strings.Join(strings.Fields(e.Title+": "+e.Text), " ")
+			files := ""
+			if n := len(e.Files); n == 1 {
+				files = "  + 1 file"
+			} else if n > 1 {
+				files = fmt.Sprintf("  + %d files", n)
+			}
+			lines = append(lines, line{{text: "◦ ", style: canvas.Accent}, {text: canvas.Cut(text, width-2-canvas.Width(files)) + files, style: canvas.Dim}})
+			lines = append(lines, buttonLines(e.Choices, line{{text: "  "}}, width)...)
+			break
+		}
 		wrapped("◦ ", "  ", e.Title, canvas.Accent, canvas.Dim)
 		wrapped("  ", "  ", e.Text, canvas.Plain, canvas.Plain)
 		for _, name := range e.Files {
@@ -500,12 +537,12 @@ func questionLines(e Entry, width int) []line {
 	title := "┌ " + canvas.Cut(cmp.Or(e.Title, "Question"), width-5) + " "
 	lines = append(lines, plain(title+strings.Repeat("─", max(width-canvas.Width(title)-1, 0))+"┐", canvas.Accent))
 	folded := 0
-	if n := len(head) + len(body); !e.Whole && e.All.ID != "" && n > askedMost+2 {
-		folded = n - askedMost
-		if len(head) > askedMost {
-			head, body = head[:askedMost], nil
+	if n := len(head) + len(body); !e.Whole && e.All.ID != "" && n > e.fold+2 {
+		folded = n - e.fold
+		if len(head) > e.fold {
+			head, body = head[:e.fold], nil
 		} else {
-			body = body[:askedMost-len(head)]
+			body = body[:e.fold-len(head)]
 		}
 	}
 	for _, row := range head {
@@ -662,9 +699,16 @@ func replyLines(text string, width int) []line {
 		if hang > width/2 {
 			hang = 0
 		}
-		for i, row := range wrapPieces(pieces, width, hang) {
+		room := width
+		if l.Quote {
+			room = max(width-2, 2)
+		}
+		for i, row := range wrapPieces(pieces, room, hang) {
 			if i > 0 && hang > 0 {
 				row = append(line{{text: strings.Repeat(" ", hang)}}, row...)
+			}
+			if l.Quote {
+				row = append(line{{text: "│ ", style: canvas.Dim}}, row...)
 			}
 			lines = append(lines, row)
 		}
