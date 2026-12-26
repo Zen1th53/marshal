@@ -99,7 +99,7 @@ func TestAnotherAccountGoesOnWithTheWork(t *testing.T) {
 	}
 }
 
-// goesAway is twoHomes whose second account can go away.
+// goesAway is twoHomes whose second account is gone from the moment when it is to be used.
 type goesAway struct {
 	twoHomes
 	gone *atomic.Bool
@@ -123,7 +123,8 @@ func (h goesAway) WithRoom(engine, account string) []engines.Account {
 }
 
 func (h goesAway) OpenTelling(ctx context.Context, o engines.Order, say func(string)) (engines.Session, *engines.Failure) {
-	if o.Account == "second" && h.gone.Load() {
+	if o.Account == "second" {
+		h.gone.Store(true)
 		return "", &engines.Failure{Text: goneLine, AccountGone: true}
 	}
 	return h.twoHomes.OpenTelling(ctx, o, say)
@@ -211,7 +212,9 @@ func TestGoneAccountIsAskedForAWorker(t *testing.T) {
 			if run.Limit != nil || run.Accounts[0].ID != "claude" || run.Accounts[0].Name != "a…@example.org" || len(e.opened) != 0 {
 				t.Fatalf("offered: %+v, %d sessions", run, len(e.opened))
 			}
+			over := make(chan struct{})
 			if where == "page" {
+				close(over)
 				p.do("work", "goon", map[string]any{"id": run.ID, "account": "claude"})
 			} else {
 				window := r.needsOfTerminal(nil).Work
@@ -223,6 +226,7 @@ func TestGoneAccountIsAskedForAWorker(t *testing.T) {
 					t.Fatalf("the terminal offers %+v", a)
 				}
 				go func() {
+					defer close(over)
 					for range window.GoOnWith(context.Background(), run.ID, "claude") {
 					}
 				}()
@@ -230,6 +234,11 @@ func TestGoneAccountIsAskedForAWorker(t *testing.T) {
 			if o := next(t, e.opened); o.Engine != "claude" || o.Account != "claude" {
 				t.Fatalf("opened with %q %q", o.Engine, o.Account)
 			}
+			soonTrue(t, "the end", func() bool {
+				all, _ := r.work.Runs()
+				return len(all) == 2 && len(r.work.Jobs()) == 0
+			})
+			<-over
 		})
 	}
 }

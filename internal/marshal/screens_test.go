@@ -13,7 +13,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/work"
 )
 
-// movedOut is the played engine with two accounts, of which the second can go away.
+// movedOut is the played engine with two accounts. The second one is gone from the moment when
+// it is to be used, so that no session is opened with it before.
 type movedOut struct {
 	*engines.Head
 	gone *atomic.Bool
@@ -44,7 +45,8 @@ func (m movedOut) ModelsOf(ctx context.Context, engine, _ string) (engines.Model
 }
 
 func (m movedOut) OpenTelling(ctx context.Context, o engines.Order, say func(string)) (engines.Session, *engines.Failure) {
-	if o.Account == "second" && m.gone.Load() {
+	if o.Account == "second" {
+		m.gone.Store(true)
 		return "", &engines.Failure{Text: goneLine, AccountGone: true}
 	}
 	o.Account = ""
