@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/terminal/screen/canvas"
+	paired "github.com/Zen1th53/marshal/internal/terminal/screen/columns"
 	"github.com/Zen1th53/marshal/internal/terminal/screen/motion"
 	"github.com/Zen1th53/marshal/internal/terminal/screen/pace"
 	"github.com/Zen1th53/marshal/internal/terminal/screen/prose"
@@ -23,8 +24,7 @@ type piece struct {
 	click string
 }
 
-func (l line) paint(c *canvas.Canvas, y int) {
-	x := 1
+func (l line) paint(c *canvas.Canvas, x, y int) {
 	for _, p := range l {
 		x = c.Put(x, y, p.text, p.style, p.click)
 	}
@@ -38,18 +38,61 @@ func (s *Screen) conversation(v View) []line {
 	var lines []line
 	seen := make(map[int]known, len(v.Entries))
 	s.starts = make(map[int]int, len(v.Entries))
+	s.hides = false
+	split := 0
+	start := You
+	if v.Together {
+		// A message added mid-turn can follow the lead's head.
+		start = Named
+		split = paired.Width(v.Cols, textMost)
+	}
 	last := len(v.Entries) - 1
-	for last > 0 && v.Entries[last].Kind != You {
+	for last > 0 && v.Entries[last].Kind != start {
 		last--
 	}
-	s.hides = false
-	under := underLines(v, width)
+	under := waitingLines(v, width)
+	s.pair = pairRows{}
+	var bar canvas.Style
+	base := 0
+	inColumns := false
+	room := func() int {
+		if inColumns {
+			return split
+		}
+		if bar == canvas.Plain {
+			return width
+		}
+		return width - 2
+	}
+	appendRows := func(rows []line) {
+		if bar == canvas.Plain {
+			lines = append(lines, rows...)
+			return
+		}
+		for _, row := range rows {
+			lines = append(lines, append(line{{text: "▌ ", style: bar}}, row...))
+		}
+	}
+	if len(v.Beside) == 0 {
+		under = append(liveLines(v.Moving, v.ToDo, width), under...)
+	}
 	// The rest is for the frame, the buttons and some rows of the conversation.
 	fold := min(max(s.height-13-len(under), askedLeast), askedMost)
 	put := func(e Entry, m Moving, now, arrives bool) {
-		if e.Kind == Question {
+		switch e.Kind {
+		case You:
+			if !v.Together || !now {
+				bar = canvas.Plain
+			}
+		case Named:
+			bar = canvas.Accent
+			if e.Second {
+				bar = canvas.Second
+			}
+		case Question:
 			e.fold = fold
 		}
+		width := room()
 		k, ok := s.known[e.Key]
 		if !ok || k.rev != e.Rev || k.width != width || k.fold != e.fold {
 			k = s.know(e, width, m.Beat)
@@ -67,7 +110,7 @@ func (s *Screen) conversation(v View) []line {
 			}
 		}
 		seen[e.Key] = k
-		s.starts[e.Key] = len(lines)
+		s.starts[e.Key] = base + len(lines)
 		if now { // a step that an earlier reply never ended stands still
 			k.lines = k.moved(e, m)
 		}
@@ -76,19 +119,41 @@ func (s *Screen) conversation(v View) []line {
 				k.lines, s.hides = without(k.lines, k.head, hidden), true
 			}
 		}
-		lines = append(lines, k.lines...)
+		if e.Kind == Named {
+			lines = append(lines, nil)
+			k.lines = k.lines[1:]
+		}
+		appendRows(k.lines)
 	}
 	var open []Entry
+	var history, left []line
 	for i, e := range v.Entries {
 		if len(v.Beside) > 0 && i >= last && e.Kind == Question && e.Answer == "" {
 			open = append(open, e) // under both replies, where it is seen
 			continue
 		}
+		if split > 0 && i >= last && e.Kind == Named {
+			history, base, lines = lines, len(lines), nil
+			inColumns = true
+		}
 		put(e, v.Moving, i >= last, v.Arrives && i == len(v.Entries)-1)
+	}
+	if len(v.Beside) > 0 {
+		appendRows(liveLines(v.Moving, v.ToDo, room()))
+	}
+	if inColumns {
+		left, lines = lines, nil
 	}
 	for i, e := range v.Beside {
 		put(e, v.Second, true, v.SecondArrives && i == len(v.Beside)-1)
 	}
+	appendRows(liveLines(v.Second, v.SecondToDo, room()))
+	if inColumns {
+		height := max(len(left), len(lines))
+		s.pair = pairRows{start: base, end: base + height, right: split + 5, leftRows: left, rightRows: lines}
+		lines = append(history, make([]line, height)...)
+	}
+	base, bar = 0, canvas.Plain
 	for _, e := range open {
 		put(e, v.Moving, true, false)
 	}
@@ -117,22 +182,39 @@ func (s *Screen) conversation(v View) []line {
 	return append(lines, nil) // a free line over the message box
 }
 
-// underLines are what stands under the conversation: the engine's list, the moving lines and the
-// messages that wait. These take little room while a question is open.
-func underLines(v View, width int) []line {
-	var lines []line
-	for _, e := range v.ToDo {
-		lines = append(lines, known{lines: entryLines(e, width), mark: 0, ended: -1}.moved(e, v.Moving)...)
+func liveLines(m Moving, todo []Entry, width int) []line {
+	var rows []line
+	for _, e := range todo {
+		rows = append(rows, known{lines: entryLines(e, width), mark: 0, ended: -1}.moved(e, m)...)
 	}
-	if v.Moving.Word != "" {
-		lines = append(append(lines, nil), movingLines(v.Moving, width)...)
+	if m.Word != "" {
+		rows = append(append(rows, nil), movingLines(m, width)...)
 	}
-	if v.Second.Word != "" {
-		if v.Moving.Word == "" {
-			lines = append(lines, nil)
+	return rows
+}
+
+// The conversation reserves the height of the taller reply. Paint each
+// column directly so that wide glyphs and links keep their own cells.
+type pairRows struct {
+	start, end, right   int
+	leftRows, rightRows []line
+}
+
+func (p pairRows) paint(c *canvas.Canvas, y, at, first, height int, following bool) {
+	from := max(0, first-p.start)
+	paint := func(x int, rows []line) {
+		i := paired.Row(at-p.start, from, height, len(rows), following)
+		if i < len(rows) {
+			rows[i].paint(c, x, y)
 		}
-		lines = append(lines, movingLines(v.Second, width)...)
 	}
+	paint(1, p.leftRows)
+	paint(p.right, p.rightRows)
+}
+
+// Waiting messages take less room while a question is open.
+func waitingLines(v View, width int) []line {
+	var lines []line
 	open := func(e Entry) bool { return e.Kind == Question && e.Answer == "" }
 	asked := v.Card != nil && open(*v.Card) || slices.ContainsFunc(v.Entries, open) || slices.ContainsFunc(v.Beside, open)
 	for i, e := range v.Waiting {
@@ -276,7 +358,14 @@ func entryLines(e Entry, width int) []line {
 		if e.At != "" {
 			at = "  " + e.At
 		}
-		return []line{nil, {{text: canvas.Cut(e.Text, width-canvas.Width(at)), style: canvas.Strong}, {text: at, style: canvas.Dim}}}
+		if canvas.Width(e.Text+at) > width {
+			at = ""
+		}
+		lines = append(lines, nil)
+		for _, row := range canvas.Wrap(e.Text, width) {
+			lines = append(lines, line{{text: row, style: canvas.Strong}, {text: at, style: canvas.Dim}})
+		}
+		return lines
 	}
 	if e.At != "" && e.Kind != You {
 		lines = append(lines, nil, line{{text: "Marshal", style: canvas.Strong}, {text: "  " + e.At, style: canvas.Dim}})
@@ -629,7 +718,7 @@ func movingLines(m Moving, width int) []line {
 	}
 	stop := piece{"[ " + m.Stop.Label + " ]", canvas.Press, m.Stop.ID}
 	room := canvas.Width(stop.text) + 2
-	if width-room < 40 {
+	if width-room < 31 {
 		return []line{movingLine(m, width), {{text: "  "}, stop}}
 	}
 	return []line{append(movingLine(m, width-room), piece{text: "  "}, stop)}

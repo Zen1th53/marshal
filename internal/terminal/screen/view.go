@@ -55,6 +55,7 @@ const (
 type Entry struct {
 	Key, Rev int
 	Kind     EntryKind
+	Second   bool   // on Named, marks the second model
 	At       string // clock time at the beginning of a message or reply, else ""
 	Title    string // of a card; "" is "Question"
 	Text     string
@@ -100,8 +101,11 @@ type Writing struct {
 	Hint     string   // in the box while it is empty
 	// Who are the buttons that choose who answers, in several ways, the longest first; none
 	// while there is nothing to choose. WhoNow is the place of the chosen one.
-	Who    [][]Button
-	WhoNow int
+	Who       [][]Button
+	WhoNow    int
+	Opener    Button
+	Choosing  bool
+	Highlight int
 }
 
 // Status is the last line.
@@ -201,7 +205,9 @@ type View struct {
 	Quit          Button
 	QuitWarning   string
 	Entries       []Entry
-	Beside        []Entry  // of the second model, whose reply comes beside the last one of Entries
+	Beside        []Entry // of the second model, whose reply comes beside the last one of Entries
+	Together      bool    // both were asked and at least one is still working
+	SecondToDo    []Entry
 	Second        Moving   // the moving line of that one
 	Greeting      []string // while there are no entries
 	ToDo          []Entry  // what the engine still wants to do, over the moving line

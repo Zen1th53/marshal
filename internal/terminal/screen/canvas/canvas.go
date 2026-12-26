@@ -18,8 +18,9 @@ const (
 	Press // something to click
 	Good
 	Bad
-	Name // of a file, or a piece of code
-	Link // a page in the Web, to click
+	Name   // of a file, or a piece of code
+	Second // the bar beside advice
+	Link   // a page in the Web, to click
 )
 
 // Colours says which colours the painted rows have.
@@ -38,17 +39,17 @@ const (
 // them every cell needs its code, plain ones as well.
 var codes = [...]map[Style]string{
 	None: {Dim: "2", Strong: "1", Press: "1", Bad: "1", Link: "4"},
-	System: {Dim: "2", Strong: "1", Accent: "36", Press: "1;36", Good: "32", Bad: "31",
+	System: {Second: "35", Dim: "2", Strong: "1", Accent: "36", Press: "1;36", Good: "32", Bad: "31",
 		Name: "36", Link: "4;36"},
-	Dark: {Plain: "38;5;252;48;5;234", Dim: "38;5;245;48;5;234", Strong: "1;38;5;255;48;5;234",
+	Dark: {Second: "38;5;183;48;5;234", Plain: "38;5;252;48;5;234", Dim: "38;5;245;48;5;234", Strong: "1;38;5;255;48;5;234",
 		Accent: "38;5;80;48;5;234", Press: "1;38;5;80;48;5;234", Good: "38;5;114;48;5;234",
 		Bad: "38;5;210;48;5;234", Name: "38;5;152;48;5;234", Link: "4;38;5;80;48;5;234"},
-	Light: {Plain: "38;5;236;48;5;255", Dim: "38;5;242;48;5;255", Strong: "1;38;5;232;48;5;255",
+	Light: {Second: "38;5;91;48;5;255", Plain: "38;5;236;48;5;255", Dim: "38;5;242;48;5;255", Strong: "1;38;5;232;48;5;255",
 		Accent: "38;5;24;48;5;255", Press: "1;38;5;24;48;5;255", Good: "38;5;22;48;5;255",
 		Bad: "38;5;124;48;5;255", Name: "38;5;60;48;5;255", Link: "4;38;5;24;48;5;255"},
-	OnLight: {Dim: "38;5;242", Strong: "1", Accent: "38;5;24", Press: "1;38;5;24", Good: "38;5;22",
+	OnLight: {Second: "35", Dim: "38;5;242", Strong: "1", Accent: "38;5;24", Press: "1;38;5;24", Good: "38;5;22",
 		Bad: "38;5;124", Name: "38;5;60", Link: "4;38;5;24"},
-	FewOnLight: {Dim: "2", Strong: "1", Accent: "34", Press: "1;34", Good: "32", Bad: "31",
+	FewOnLight: {Second: "35", Dim: "2", Strong: "1", Accent: "34", Press: "1;34", Good: "32", Bad: "31",
 		Name: "34", Link: "4;34"},
 }
 
@@ -312,7 +313,7 @@ func (c *Canvas) Fade(from, to int) {
 // Marshal's own.
 var ascii = map[string]string{"─": "-", "│": "|", "┌": "+", "┐": "+", "└": "+", "┘": "+", "├": "+", "┤": "+",
 	"●": "*", "•": "*", "·": ".", "◦": "o", "✓": "+", "✗": "x", "–": "-", "−": "-", "→": ">", "▌": "|", "…": "~",
-	"↑": "^", "↓": "v", "×": "x", "›": ">", "█": "#", "░": "-", "’": "'"}
+	"▾": "v", "↑": "^", "↓": "v", "×": "x", "›": ">", "█": "#", "░": "-", "’": "'"}
 
 // ToASCII puts plain signs in the place of Marshal's own. Each takes one cell,
 // so nothing moves. Letters of the user stay as they are.

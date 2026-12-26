@@ -95,7 +95,7 @@ func (w *window) send() {
 		return
 	}
 	m := Message{Text: w.written(), Files: w.files, To: w.who}
-	w.who = Both // it counts for one message
+	w.choosing = false
 	w.emptyBox()
 	if w.covers() {
 		w.page = nil

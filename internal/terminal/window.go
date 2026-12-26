@@ -153,6 +153,9 @@ type window struct {
 	noticed time.Time         // the moved of the last painting
 	stood   screen.Frame      // what was there before they began to come
 	toggled time.Time         // when Actions was last pressed
+
+	choosing  bool // the recipient choices are open
+	highlight int  // keyboard position among them
 }
 
 func newWindow(n Needs, d *device.Device) *window {
@@ -370,6 +373,7 @@ func (w *window) happened(e device.Event, open bool) {
 		}
 		return
 	case device.Interrupt:
+		w.choosing = false
 		if w.quitting != nil && w.page == w.quitting {
 			w.leaving = !w.frame.QuitBlocked // asked for twice
 		} else if t := w.at.turn; t != nil && !t.stopped && w.stoppable(w.at) {
@@ -381,10 +385,28 @@ func (w *window) happened(e device.Event, open bool) {
 		}
 		return
 	case device.Menu:
+		w.choosing = false
 		w.toggleMenu()
 		return
 	}
 	w.notice = ""
+	if w.choosing && w.paired() {
+		switch e.Kind {
+		case device.Up, device.Left:
+			w.highlight = (w.highlight + 2) % 3
+			return
+		case device.Down, device.Right:
+			w.highlight = (w.highlight + 1) % 3
+			return
+		case device.Enter:
+			w.act(numbered(whoAnswers, w.highlight))
+			return
+		case device.Escape:
+			w.choosing = false
+			return
+		}
+	}
+	w.choosing = false
 	if w.toBox() {
 		w.writeKey(e)
 	} else {
@@ -393,7 +415,7 @@ func (w *window) happened(e device.Event, open bool) {
 }
 
 func (w *window) writeKey(e device.Event) {
-	width := screen.BoxWidth(w.cols)
+	width := w.recipientsForDraft().BoxWidth(w.cols)
 	switch e.Kind {
 	case device.Escape:
 		w.closePage()
@@ -465,6 +487,9 @@ func (w *window) click(id string, e device.Event) {
 		!(opensList(id) && w.stood.At(e.X, e.Y) == id) {
 		return
 	}
+	if id != recipients {
+		w.choosing = false
+	}
 	w.notice = "" // only by a click that counts
 	if !w.frame.OnPage(e.X, e.Y) {
 		w.leaveMention()
@@ -487,7 +512,7 @@ func (w *window) click(id string, e device.Event) {
 		w.screen.Follow()
 	case screen.Box:
 		row, col := w.frame.Place(e.X, e.Y)
-		w.draft.Place(screen.BoxWidth(w.cols), row, col)
+		w.draft.Place(w.recipientsForDraft().BoxWidth(w.cols), row, col)
 	case screen.Field:
 		if w.page != nil && w.page.written() {
 			row, col := w.frame.FieldPlace(e.X, e.Y)
@@ -522,6 +547,11 @@ func opensList(id string) bool {
 // act carries out an entry of the menu, a chip or a row of a page.
 func (w *window) act(id string) {
 	switch id {
+	case recipients:
+		if w.paired() {
+			w.closePage()
+			w.choosing, w.highlight = !w.choosing, w.who.At()
+		}
 	case actions.Quit:
 		w.quit()
 	case actions.Stop:
@@ -684,7 +714,8 @@ func (w *window) paint() {
 	if b := w.at.beside; b != nil {
 		v.Beside, v.Second = b.entries, w.movingOf(b)
 		v.SecondArrives = w.writesOut(b)
-		v.ToDo = append(v.ToDo, b.toDo()...)
+		v.SecondToDo = b.toDo()
+		v.Together = !w.at.turn.unasked && (!w.at.turn.ended || !b.turn.ended)
 	}
 	v.Status.Parts = w.status()
 	// Its rows are there at once, so that nothing below them moves later.
@@ -713,9 +744,10 @@ func (w *window) paint() {
 	if w.web != "" {
 		v.Status.Web = button(actions.Web)
 	}
-	lines := w.draft.Lines(screen.BoxWidth(w.cols))
-	v.Writing = screen.Writing{Rows: lines.Rows, Row: lines.Row, Col: lines.Col, Ready: w.ready(),
-		Label: "Message", Hint: "Write to the Marshal"}
+	v.Writing = w.recipientsForDraft()
+	lines := w.draft.Lines(v.Writing.BoxWidth(w.cols))
+	v.Writing.Rows, v.Writing.Row, v.Writing.Col = lines.Rows, lines.Row, lines.Col
+	v.Writing.Ready, v.Writing.Label, v.Writing.Hint = w.ready(), "Message", "Write to the Marshal"
 	if w.at != w.main {
 		v.Writing.Label = "Message to the conversation"
 	}
@@ -731,7 +763,6 @@ func (w *window) paint() {
 	if w.main.turn != nil {
 		v.Writing.Later = true
 	}
-	v.Writing.Who, v.Writing.WhoNow = w.whoButtons(), w.who.At()
 	if w.page != nil {
 		v.Page = w.page.view(w, now)
 		v.Page.Place, v.Page.Turn, v.Page.Asleep = w.placed(), w.turnButton(), w.toBox()
@@ -958,7 +989,7 @@ func (w *window) movingOf(k *talk) screen.Moving {
 		m.Thought = t.thought
 	}
 	if t.by != nil && (k.beside != nil || k != w.at) {
-		m.Word, m.Stop = t.by.name+": "+m.Word, w.stopButton(k)
+		m.Stop = w.stopButton(k)
 	}
 	return m
 }
