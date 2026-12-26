@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -232,4 +233,117 @@ func (l *lockedText) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.text.String()
+}
+
+// A Marshal that is killed while it brings a saved copy back leaves the memories of the copy
+// or those from before it, never a mixture, and the next start mends what was half done.
+func TestKilledWhileACopyComesBack(t *testing.T) {
+	folder, state := os.Getenv("MARSHAL_TEST_FOLDER"), os.Getenv(stateVariable)
+	if os.Getenv("MARSHAL_TEST_ROLE") != "" {
+		m := remembers(t, folder, state)
+		m.r.endAll()
+		fmt.Println("saved is the copy")
+		told, back := m.r.bringBack(os.Getenv("MARSHAL_TEST_COPY"))
+		if !back {
+			t.Fatal(told)
+		}
+		fmt.Println("whole")
+		time.Sleep(time.Minute) // it is killed
+		return
+	}
+	const notes = 40
+	folder, state = t.TempDir(), t.TempDir()
+	m := remembers(t, folder, state)
+	sides := []string{"first", "second"}
+	copies := map[string]string{}
+	for at, side := range sides {
+		for n := range notes {
+			title := fmt.Sprint("Note ", n)
+			if at == 0 {
+				if err := m.r.needsOfTerminal(nil).Memory.Add(title, side, "fact"); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			c := m.one(title)
+			m.press("edit", map[string]any{"id": c.ID, "title": title, "body": side, "kind": "fact", "seen": c.Changed})
+		}
+		c, err := m.r.opened.SaveCopy(inACopy...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copies[side] = c.ID
+	}
+	now, changed, halves := "second", 0, 0
+	half := func() bool {
+		all, _ := filepath.Glob(filepath.Join(state, "projects", "*", ".restoring"))
+		return len(all) > 0
+	}
+	var whole time.Duration // how long the first one takes, which is not killed before its end
+	for round := range 30 {
+		other := sides[0]
+		if now == other {
+			other = sides[1]
+		}
+		m.r.close()
+		cmd := anotherProcess(t, "restorer", "MARSHAL_TEST_FOLDER="+folder, stateVariable+"="+state, "MARSHAL_TEST_COPY="+copies[other])
+		said := &lockedText{first: make(chan struct{})}
+		cmd.Stdout, cmd.Stderr = said, said
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-said.first:
+		case <-time.After(20 * time.Second):
+			_ = cmd.Process.Kill()
+			t.Fatalf("it never began: %s", said)
+		}
+		if began := time.Now(); round == 0 {
+			for !strings.Contains(said.String(), "whole") {
+				if time.Since(began) > 20*time.Second {
+					_ = cmd.Process.Kill()
+					t.Fatalf("it never ended: %s", said)
+				}
+				time.Sleep(time.Millisecond)
+			}
+			whole = time.Since(began)
+		} else if round%3 == 0 { // anywhere
+			time.Sleep(whole * time.Duration(round) / 28)
+		} else { // from the moment when the data are being changed
+			for !half() && !strings.Contains(said.String(), "whole") {
+				time.Sleep(20 * time.Microsecond)
+			}
+			time.Sleep(time.Duration(round%3-1) * time.Duration(round) * 100 * time.Microsecond)
+		}
+		if err := cmd.Process.Signal(syscall.SIGKILL); err != nil {
+			t.Fatalf("it ended by itself: %v %s", err, said)
+		}
+		_ = cmd.Wait()
+		confirmed := strings.Contains(said.String(), "whole")
+		if half() {
+			halves++
+		}
+		m.open()
+		all, err := m.r.needsOfTerminal(nil).Memory.Search("")
+		if err != nil || len(all) != notes {
+			t.Fatalf("round %d: %d memories, %v", round, len(all), err)
+		}
+		is := all[0].Body
+		for _, one := range all {
+			if one.Body != is || is != now && is != other {
+				t.Fatalf("round %d: %q beside %q", round, one.Body, is)
+			}
+		}
+		if confirmed && is != other {
+			t.Fatalf("round %d: it was brought back, and now it is %q again", round, is)
+		}
+		if is != now {
+			changed++
+		}
+		now = is
+	}
+	if changed == 0 || changed == 30 || halves == 0 {
+		t.Errorf("not tried in the middle: %d changed, %d in the middle", changed, halves)
+	}
+	t.Logf("30 hard ends within %v: %d after the copy was there, %d before, %d in the middle", whole, changed, 30-changed, halves)
 }

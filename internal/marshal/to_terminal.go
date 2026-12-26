@@ -188,6 +188,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			var past []terminal.Past
 			for _, t := range turns {
 				past = append(past, r.toTerminalPast(t)...)
+				past[len(past)-1].After = t.After
 			}
 			// The last message says what the next one goes to, also when that was chosen since.
 			for i := len(past) - 1; i >= 0; i-- {

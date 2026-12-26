@@ -216,7 +216,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 }
 
 // beginWith opens a project that has code already: the first message in an empty folder is
-// planned as a tree, see first_tree_test.go.
+// planned as a tree, see trees_test.go.
 func beginWith(t *testing.T, engine engineBranch, folder, state string) *root {
 	t.Helper()
 	if all, err := os.ReadDir(folder); err == nil && len(all) == 0 {

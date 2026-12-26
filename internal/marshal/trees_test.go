@@ -197,7 +197,12 @@ func (w *wood) accept(k web.Run) (refused string) {
 func (w *wood) study() web.TreeState {
 	w.Helper()
 	w.click(w.tree("the offer", func(s web.TreeState) bool { return s.Offer.Study != "" }), "study", nil)
-	return w.tree("the proposal", func(s web.TreeState) bool { return s.Study != nil && !s.Running })
+	return w.tree("the proposal", func(s web.TreeState) bool {
+		if !s.Running && s.Failure != "" {
+			w.Fatalf("not studied: %s", s.Failure)
+		}
+		return s.Study != nil && !s.Running
+	})
 }
 
 // An empty folder: the first message is planned as a tree, nothing is written before the
