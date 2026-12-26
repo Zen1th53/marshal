@@ -32,6 +32,13 @@ Marshal looks for `claude`, `codex`, and `agy` on your `PATH`.
 - **With Antigravity:** when a model group hits its limit, Marshal tells you which group is limited and when it resets; models in other groups stay usable. Antigravity does not tell how much of a group is left, so Marshal cannot show it.
 - Open **Limits** (Web) or **Actions → Engines and limits** (terminal) to check remaining windows and reset times.
 
+## The chosen account is not on this computer any more
+
+If you chose an account under **Settings → Account of an engine** and it is gone, Marshal does not switch by itself.
+
+- **In a conversation** it asks before anything is sent. Click **Go on with ...** for another account or engine.
+- **A worker** waits. On the Web, open it on **Tasks** and click the account to go on with. In the terminal, open **Actions → Functions → All workers**, click the worker, then **Go on with ...**.
+
 ## Another Marshal or an older 1.0.8 Marshal is still open
 
 - **Another 1.1.0 Marshal in the same folder:** the second one opens too and says **Marshal is already open in this folder, in another window or terminal.** Close one of them. Started without a terminal, the second one only prints a link to the page of the first and ends.

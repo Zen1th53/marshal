@@ -63,11 +63,11 @@ As the engine works, Marshal shows when it is waiting, thinking, reading files, 
 
 On this Claude Code card, **Yes** allows the change and **No** refuses it. Choose **No, and say why** to explain your refusal. Other cards can have different choices. To end a reply early, click **■** (Stop reply) on the Web or **Stop** in the terminal.
 
-Click **Attach a file** on the Web or **+** in the terminal. On the Web, **Name a file** inserts a project file’s name into your message. While a reply is streaming, further messages wait in order.
+Click **+** at the message box to attach a file. On the Web, **+ → Name a file** puts the name of a project file into your message. While a reply is streaming, further messages wait in order.
 
 ## Closing Marshal
 
-The Web page has no **Quit** button. Closing the page leaves Marshal running. In the terminal, **Quit** asks once before stopping running replies and workers. A very small terminal can skip the question. Closing the terminal itself stops Marshal without asking. Unsent messages can be lost. See [The two windows](windows.md) for what happens on restart.
+Click **Quit** in the terminal or **M → Close Marshal** on the Web. Both ask once before stopping running replies and workers. Closing only the page leaves Marshal running. Closing the terminal itself stops Marshal without asking. Unsent messages can be lost. See [The two windows](windows.md) for what happens on restart.
 
 ## The latest release, 1.0.8
 

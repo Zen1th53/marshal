@@ -30,7 +30,7 @@ When you open a 1.0.8 project in 1.1.0, Marshal keeps its own data in a new fold
 
 | Removed from 1.0.8 | What replaces it in 1.1.0 |
 |---|---|
-| **Background work, `marshal serve` and tmux** | Closing Marshal stops running replies and workers. **Quit** normally asks once. On restart, check **Tasks** for workers marked **Cut off** and use **Go on** if offered. tmux is no longer required. |
+| **Background work, `marshal serve` and tmux** | Closing Marshal stops running replies and workers. It asks once before, in either window. On restart, check **Tasks** for workers marked **Cut off** and use **Go on** if offered. tmux is no longer required. |
 | **Auto mode** (requirements step, automatic retries, final check, Deliver card) | Marshal’s **Auto** workflow is locked (**Soon**). Engines can still offer an **Auto** permission mode. |
 | **Typed commands and slash commands** (`/marshal`, `/view`, `/claude`, `/takeover`, and `marshal update`, `serve`, `board`, `init`, `doctor`, `report`, `architecture`) | Every choice inside Marshal is one mouse click. Only `marshal`, `marshal version` and `marshal tree` remain on the command line. |
 | **Terminal Board and old Web Board** | One Web window and one click-driven terminal window. The architecture map lives in the Web window only. |

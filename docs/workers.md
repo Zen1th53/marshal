@@ -20,7 +20,7 @@ For a new folder, set your identity in Git first. Check which files Git will ign
 
 ## Three places to start
 
-- **Tasks page (Web window):** click **Tasks** in the menu (or **Runs** in the bottom right, or **Functions** beside the message box). Describe what should be done, choose the engine, model, effort and **Permissions** mode, then click:
+- **Tasks page (Web window):** click **Tasks** in the **M** menu, or **Runs** under the **M** at the left. Describe what should be done, choose the engine, model, effort and **Permissions** mode, then click:
   - **Make a plan** — splits the work into tasks you can review, edit as text, reorder, or build one by one.
   - **Build it now** — sends the task straight to a worker.
   - **Design it first** — writes down a design before turning it into tasks.
@@ -43,7 +43,7 @@ While a worker is running you can:
 - Click **Tell it something** (Web) or **Write to the worker** (terminal) to give it a hint while it works.
 - Pause, resume, or **Stop** a worker (or **Stop everything** / **Stop all work**).
 
-Closing Marshal stops running replies and workers. **Quit** in the terminal normally asks once. On restart, look for **Cut off** on **Tasks**. Click **Go on** when offered. **Accept what is there** requires a branch with changes. For an interrupted reply, reopen the conversation yourself.
+Closing Marshal stops running replies and workers. It asks once before, in either window. On restart, look for **Cut off** on **Tasks**. Click **Go on** when offered. **Accept what is there** requires a branch with changes. A reply that was interrupted is offered again in its conversation.
 
 ## Reviewing, testing and accepting
 

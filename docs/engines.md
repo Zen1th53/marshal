@@ -20,7 +20,7 @@ To hide an engine you do not use, turn it off in **Settings → Engines Marshal 
 
 ![The model window with the models of Claude Code](img/models.png)
 
-- **Web window:** click the model name in the bottom row of the message box or in the status line. Choose an engine and a model. Use **Search models…** and the **Thinking** slider when they appear.
+- **Web window:** click the model name in the bottom row of the message box. Choose an engine and a model. Use **Search models…** and the **Thinking** slider when they appear.
 - **Terminal window:** click **Model and effort** under a reply or inside **Actions**.
 
 Your choice applies to the current conversation. To set what every new conversation starts with (globally or only in one project), change **Settings → A new conversation starts with**.
@@ -35,6 +35,7 @@ Each engine names its own permission modes. An engine’s **Auto** mode controls
 
 - **Web window:** click the permission mode beside the model name in the message box.
 - **Terminal window:** open **Actions → Permissions**.
+- If an engine does not take the mode you chose, Marshal says in which mode it is and does not send your message. Choose a mode and send it again.
 - **Defaults:** set the starting mode per engine in **Settings → Permissions for new conversations and workers**.
 
 ### Claude Code
@@ -80,5 +81,5 @@ Engines and workers run as your own user account. What an engine can do without 
 ## Accounts and limits
 
 - Open **Team** on the Web (or **Actions → Engines and limits** in the terminal) to check whether each engine is ready, signed in, or busy.
-- Open **Limits** on the Web (or **Actions → Engines and limits** in the terminal) to see remaining usage windows and reset times. Antigravity's ACP server does not report remaining percentages before a limit is hit; when one of its model groups hits a limit, Marshal shows which group is limited and when it resets, while models in other groups stay usable.
-- If you have more than one account set up for an engine on your computer, **Settings → Account of an engine** appears so you can choose which account new conversations and workers use.
+- Open **Limits** on the Web (or **Actions → Engines and limits** in the terminal) to see remaining usage windows and reset times. Antigravity counts its limits for groups of models and does not tell Marshal what is left before one is used up. When a group is used up, Marshal shows which one and, if Antigravity tells it, when it resets; models of other groups stay usable. At the message box you see only the group of the model you talk with.
+- If you have more than one account set up for an engine on your computer, **Settings → Account of an engine** appears so you can choose which account new conversations and workers use. If the chosen account is not on this computer any more, Marshal sends nothing with another one by itself: a conversation asks which account or engine should answer, and a worker waits until you give it another account.
