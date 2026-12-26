@@ -31,19 +31,9 @@ func Imports(paths []string, data map[string]string, read Reader, emit func(stri
 			continue
 		}
 		text := data[file]
-		masked, whole := mask(ext, text)
+		found, masked, whole := scan(file, text)
 		if !whole {
 			emit(file, 0, "script imports", "", "")
-		}
-		found := sites(file, text, masked)
-		if ext == ".vue" || ext == ".svelte" {
-			for _, m := range scriptSource.FindAllStringSubmatchIndex(text, -1) {
-				for i := 2; i < len(m); i += 2 {
-					if m[i] >= 0 {
-						found = append(found, site{line: 1 + strings.Count(text[:m[i]], "\n"), spec: text[m[i]:m[i+1]]})
-					}
-				}
-			}
 		}
 		for _, m := range customLoad.FindAllStringIndex(masked, -1) {
 			emit(file, 1+strings.Count(text[:m[0]], "\n"), "custom loader", "", "")
@@ -53,6 +43,13 @@ func Imports(paths []string, data map[string]string, read Reader, emit func(stri
 			if s.computed || strings.Contains(spec, "!") || spec == "" {
 				emit(file, s.line, s.spec, "", "")
 				continue
+			}
+			if relative(spec) {
+				target := path.Join(path.Dir(file), spec)
+				if target == ".." || strings.HasPrefix(target, "../") {
+					emit(file, s.line, s.spec, "..", "")
+					continue
+				}
 			}
 			targets, external := r.targets(file, spec)
 			if external {

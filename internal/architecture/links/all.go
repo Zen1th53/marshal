@@ -2,6 +2,7 @@ package links
 
 import (
 	"context"
+	"crypto/sha256"
 	"path"
 	"strings"
 
@@ -26,11 +27,45 @@ func UsesNothing(p string) bool {
 
 // Read finds the uses between the files among paths, language by language.
 func Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, error) {
-	uses, problems, err := readGo(ctx, paths, read)
+	var c Cache
+	return c.Read(ctx, paths, read)
+}
+
+// Cache keeps only the last scan of each file. Resolution always runs against
+// the current file list because even an unchanged import can change targets.
+type Cache struct {
+	goFiles map[string]entry[goScan]
+	scripts map[string]entry[script.Scan]
+	modules map[string]entry[python.Scan]
+}
+
+type entry[T any] struct {
+	sum  [32]byte
+	scan T
+}
+
+func reuse[T any](cache *map[string]entry[T], parse func(string, []byte) T) func(string, []byte) T {
+	old := *cache
+	next := make(map[string]entry[T], len(old))
+	*cache = next
+	return func(file string, data []byte) T {
+		sum := sha256.Sum256(data)
+		e, ok := old[file]
+		if !ok || e.sum != sum {
+			e = entry[T]{sum, parse(file, data)}
+		}
+		next[file] = e
+		return e.scan
+	}
+}
+
+// Read reuses unchanged syntax. Only one caller may update a cache at once.
+func (c *Cache) Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, error) {
+	uses, problems, err := readGo(ctx, paths, read, reuse(&c.goFiles, scanGo))
 	if err != nil {
 		return nil, nil, err
 	}
-	scripts, unclear, err := script.Read(ctx, paths, script.Reader(read))
+	scripts, unclear, err := script.Read(ctx, paths, script.Reader(read), reuse(&c.scripts, script.Parse))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -40,7 +75,7 @@ func Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, e
 	for _, p := range unclear {
 		problems = append(problems, Problem(p))
 	}
-	pythons, unknown, err := python.Read(ctx, paths, python.Reader(read))
+	pythons, unknown, err := python.Read(ctx, paths, python.Reader(read), reuse(&c.modules, python.Parse))
 	if err != nil {
 		return nil, nil, err
 	}

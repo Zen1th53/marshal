@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 
@@ -232,7 +233,12 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	}
 	say, pass := lines(tell)
 	say("Reading the project's files.")
-	list, uses, _, err := p.code(ctx, "")
+	inputs, err := files.Folder(ctx, p.folder)
+	if err != nil {
+		return Finished{}, "", err
+	}
+	inputs.Watch()
+	list, uses, _, err := scanCode(ctx, inputs)
 	if err != nil {
 		return Finished{}, "", err
 	}
@@ -261,9 +267,14 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	begun := time.Now()
 	var facts Finished
 	drawn, err := create.Draft(ctx, o, create.Needs{
-		Ask:   func(ctx context.Context, text string) (string, error) { return p.reply(ctx, ask, text, &facts, pass) },
-		Check: func(m create.Map) []string { return revisions.Check(inward(m), source) },
-		Tell:  say,
+		Ask: func(ctx context.Context, text string) (string, error) { return p.reply(ctx, ask, text, &facts, pass) },
+		Check: func(m create.Map) []string {
+			if wrong := revisions.Check(inward(m), source); len(wrong) > 0 {
+				return wrong
+			}
+			return checkStatements(m)
+		},
+		Tell: say,
 	})
 	if err != nil {
 		return Finished{}, "", err
@@ -274,7 +285,9 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	if err != nil {
 		return Finished{}, "", err
 	}
-	if len(revisions.Check(inward(drawn), sources(tree.Files))) > 0 {
+	if same, err := inputs.Matches(ctx, tree); err != nil {
+		return Finished{}, "", err
+	} else if !same {
 		return Finished{}, "", errors.New("the project's files changed while the map was drawn; draw it again")
 	}
 	why := o.Wish
@@ -316,4 +329,38 @@ func inward(m create.Map) revisions.Map {
 		out.Areas = append(out.Areas, revisions.Area(x))
 	}
 	return out
+}
+
+// A stated connection can describe communication between runtimes, such as
+// a browser calling a server. Within a runtime, require evidence in the code.
+func checkStatements(m create.Map) []string {
+	families := map[string]map[string]bool{}
+	for _, part := range m.Parts {
+		set := map[string]bool{}
+		for _, file := range part.Files {
+			switch path.Ext(file) {
+			case ".go":
+				set["go"] = true
+			case ".py":
+				set["python"] = true
+			case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
+				set["script"] = true
+			}
+		}
+		families[part.ID] = set
+	}
+	for _, l := range m.Lines {
+		if !l.Stated {
+			continue
+		}
+		for family := range families[l.From] {
+			if families[l.To][family] {
+				return []string{fmt.Sprintf("The code does not show a link from %s to %s.", l.From, l.To)}
+			}
+		}
+		if strings.TrimSpace(l.Label) == "" || len(families[l.From]) == 0 || len(families[l.To]) == 0 {
+			return []string{"A stated connection needs two runtimes and a description."}
+		}
+	}
+	return nil
 }

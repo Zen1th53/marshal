@@ -116,3 +116,52 @@ func TestIndexed(t *testing.T) {
 		t.Error("not indexed after the repair")
 	}
 }
+
+func TestWithdrawDuringStudy(t *testing.T) {
+	p := holding(t, map[string]string{"app.js": ""})
+	var answered string
+	p.converseWith = func(context.Context, Worker, string) (<-chan Event, func(string, string) error) {
+		out := make(chan Event, 6)
+		for _, id := range []string{"first", "second"} {
+			out <- Event{Kind: KindQuestion, Question: Question{ID: id, Choices: []Choice{{ID: "yes"}}}}
+		}
+		out <- Event{Kind: KindWithdrawn, Question: Question{ID: "first"}}
+		out <- Event{Kind: KindWithdrawn, Question: Question{ID: "first"}}
+		out <- Event{Kind: KindWithdrawn, Question: Question{ID: "unknown"}}
+		out <- Event{Kind: KindProgress, Text: "Waiting for the second answer."}
+		return out, func(id, choice string) error {
+			answered = id
+			out <- Event{Kind: KindText, Text: oneMap}
+			out <- Event{Kind: KindFinished}
+			close(out)
+			return nil
+		}
+	}
+	var ids []string
+	var gone int
+	var last Event
+	for last = range p.StudyWith(t.Context(), Worker{}) {
+		switch last.Kind {
+		case KindQuestion:
+			ids = append(ids, last.Question.ID)
+		case KindProgress:
+			if last.Text == "Waiting for the second answer." && gone == 0 {
+				t.Fatal("withdrawal missing")
+			}
+		case KindWithdrawn:
+			gone++
+			if gone != 1 || len(ids) != 2 || last.Question.ID != ids[0] || ids[0] == "first" {
+				t.Fatalf("withdrawal %d: %+v for %v", gone, last, ids)
+			}
+			if err := p.Answer(ids[0], "yes"); err == nil || err.Error() != "this question is no longer open" || answered != "" {
+				t.Fatalf("late click: %v, sent to %q", err, answered)
+			}
+			if err := p.Answer(ids[1], "yes"); err != nil || answered != "second" {
+				t.Fatalf("other click: %v, sent to %q", err, answered)
+			}
+		}
+	}
+	if gone != 1 || last.Kind != KindFinished {
+		t.Fatal(gone, last)
+	}
+}

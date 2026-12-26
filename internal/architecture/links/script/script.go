@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
 )
 
@@ -34,12 +33,21 @@ var endings = map[string]bool{
 // Reads reports whether a file is in one of these languages.
 func Reads(p string) bool { return endings[path.Ext(p)] && !strings.HasSuffix(p, ".min.js") }
 
-// outside is a component's script that lies in a file of its own.
-var outside = regexp.MustCompile(`<script\b[^>]*\ssrc=["']([^"']+)["']`)
+// Scan holds syntax before names are resolved against the project.
+type Scan struct {
+	found []site
+	whole bool
+}
+
+// Parse collects the imports of one file.
+func Parse(file string, data []byte) Scan {
+	found, _, whole := scan(file, string(data))
+	return Scan{found, whole}
+}
 
 // Read finds the uses between the files among paths. What is not among them, such
 // as an installed package, is no use.
-func Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, error) {
+func Read(ctx context.Context, paths []string, read Reader, parse func(string, []byte) Scan) ([]Use, []Problem, error) {
 	var code []string
 	for _, p := range paths {
 		if Reads(p) {
@@ -60,14 +68,8 @@ func Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, e
 			problems = append(problems, Problem{File: file, Text: problem})
 			return
 		}
-		text, ending := string(data), path.Ext(file)
-		masked, whole := mask(ending, text)
-		found := sites(file, text, masked)
-		if ending == ".vue" || ending == ".svelte" {
-			for _, m := range outside.FindAllStringSubmatchIndex(text, -1) {
-				found = append(found, site{line: 1 + strings.Count(text[:m[2]], "\n"), spec: text[m[2]:m[3]]})
-			}
-		}
+		parsed := parse(file, data)
+		found, whole := parsed.found, parsed.whole
 		var first Problem
 		more := 0
 		wrong := func(line int, say string) {
@@ -111,15 +113,21 @@ func Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, e
 	return uses, problems, err
 }
 
-// mask leaves only the code of a file. In plain JavaScript, tags are only tried.
-func mask(ending, text string) (string, bool) {
-	switch ending {
+// scan collects inline imports and external scripts from the same tags.
+func scan(file, text string) ([]site, string, bool) {
+	var masked string
+	var whole bool
+	var sources []site
+	switch ext := path.Ext(file); ext {
 	case ".vue", ".svelte":
-		return maskScripts(text)
+		masked, sources, whole = maskScripts(text)
 	case ".js", ".jsx", ".tsx":
-		if masked, ok := maskCode(text, true); ok || ending != ".js" {
-			return masked, ok
+		masked, whole = maskCode(text, true)
+		if !whole && ext == ".js" {
+			masked, whole = maskCode(text, false)
 		}
+	default:
+		masked, whole = maskCode(text, false)
 	}
-	return maskCode(text, false)
+	return append(sites(file, text, masked), sources...), masked, whole
 }

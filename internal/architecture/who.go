@@ -50,6 +50,10 @@ func (p *Project) reply(ctx context.Context, ask asking, text string, facts *Fin
 			return b.String(), nil
 		case KindFailed:
 			return "", errors.New(e.Text)
+		case KindWithdrawn:
+			if id := p.withdraw(questions, e.Question.ID); id != "" {
+				pass(Event{Kind: KindWithdrawn, Question: Question{ID: id}})
+			}
 		case KindQuestion:
 			e.Question = p.keepQuestion(ctx, e.Question, answer) // before the user can click
 			questions = append(questions, e.Question.ID)

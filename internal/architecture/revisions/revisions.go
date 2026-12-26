@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -274,11 +275,11 @@ func (b *Book) Save(m Map, base int, why string, by By) (Revision, error) {
 		return newest, nil
 	}
 	r := Revision{Number: base + 1, Digest: digest, Made: time.Now().UTC(), Why: why, By: by, Map: m}
-	data, err := json.MarshalIndent(r, "", " ")
-	if err != nil {
-		return Revision{}, err
-	}
-	return r, b.write(b.file(r.Number, ".json"), data)
+	return r, b.write(b.file(r.Number, ".json"), func(w io.Writer) error {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", " ")
+		return enc.Encode(r)
+	})
 }
 
 // Accept marks a revision as the one the user agreed to.
@@ -293,7 +294,7 @@ func (b *Book) Accept(number int, digest string) error {
 	if r.Accepted {
 		return nil
 	}
-	return b.write(b.file(number, ".accepted"), []byte(digest))
+	return b.write(b.file(number, ".accepted"), func(w io.Writer) error { _, err := io.WriteString(w, digest); return err })
 }
 
 func (b *Book) file(number int, ending string) string {
@@ -302,7 +303,7 @@ func (b *Book) file(number int, ending string) string {
 
 // write makes a new file, whole or not at all. A file that exists already means
 // that another program was faster.
-func (b *Book) write(name string, data []byte) error {
+func (b *Book) write(name string, encode func(io.Writer) error) error {
 	if err := os.MkdirAll(b.folder, 0o700); err != nil {
 		return err
 	}
@@ -311,7 +312,7 @@ func (b *Book) write(name string, data []byte) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.Write(data)
+	err = encode(f)
 	if err == nil {
 		err = f.Sync()
 	}
@@ -338,7 +339,13 @@ func (b *Book) read(number int) (Revision, error) {
 	if err := json.Unmarshal(data, &r); err != nil || r.Number != number || Digest(r.Map) != r.Digest {
 		return Revision{}, fmt.Errorf("revision %d of the map is damaged", number)
 	}
-	_, err = os.Stat(b.file(number, ".accepted"))
+	mark, err := os.ReadFile(b.file(number, ".accepted"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Revision{}, err
+	}
+	if err == nil && string(mark) != r.Digest {
+		return Revision{}, fmt.Errorf("the acceptance of map revision %d is damaged", number)
+	}
 	r.Accepted = err == nil
 	return r, nil
 }

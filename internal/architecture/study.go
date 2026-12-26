@@ -23,32 +23,38 @@ type StudyOffer struct {
 	Show               bool
 }
 
-// OfferStudy reads no code. The offer is shown in one session of a project, in every
-// window of it, until the user clicks; it does not come back by itself.
+// OfferStudy reads no code. An unanswered offer stays visible across restarts.
+// A tree recognized from its cards has the study button on Architecture only.
 func (p *Project) OfferStudy() (StudyOffer, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	s, err := p.Tree()
-	if err != nil || s.Empty || s.Held || s.Studied || s.Choice != "" {
+	if err != nil || s.Empty || s.Studied || (!s.Held && s.Choice != "") {
 		return StudyOffer{}, err
 	}
 	o := StudyOffer{Text: "I can study this project: how its folders use each other, and how new work fits in best.", Study: "Study this project", Later: "Not now"}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if _, err := os.Stat(p.treeFile("offered")); errors.Is(err, fs.ErrNotExist) {
-		if err := replace(p.treeFile("offered"), nil); err != nil {
-			return StudyOffer{}, err
-		}
-		p.shown = true
+	if s.Held && s.Choice == "" {
+		return o, nil
 	}
-	o.Show = p.shown
+	file := p.treeFile("offered")
+	reply, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = replace(file, nil)
+	}
+	if err != nil {
+		return StudyOffer{}, err
+	}
+	o.Show = len(reply) == 0
 	return o, nil
 }
 
 // DeferStudy is the click on "Not now".
-func (p *Project) DeferStudy() error {
+func (p *Project) DeferStudy() error { return p.dismissOffer() }
+
+func (p *Project) dismissOffer() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.shown = false
-	return replace(p.treeFile("offered"), nil)
+	return replace(p.treeFile("offered"), []byte("answered"))
 }
 
 // TreeProposal is the one way that Marshal proposes after a study.
@@ -86,9 +92,9 @@ type Study struct {
 // user makes another.
 func (p *Project) StudyWith(ctx context.Context, who Worker) <-chan Event {
 	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) {
-		p.mu.Lock()
-		p.shown = false
-		p.mu.Unlock()
+		if err := p.dismissOffer(); err != nil {
+			return Finished{}, "", err
+		}
 		say, _ := lines(tell)
 		say("Checking how the folders use each other.")
 		found, state, err := p.read(ctx)
@@ -103,7 +109,9 @@ func (p *Project) StudyWith(ctx context.Context, who Worker) <-chan Event {
 		if err != nil {
 			return Finished{}, "", err
 		}
-		if stateOf(now.Files) != state {
+		if same, err := state.Matches(ctx, now); err != nil {
+			return Finished{}, "", err
+		} else if !same {
 			return Finished{}, "", errors.New("the project's files changed while it was studied; study it again")
 		}
 		m, err := p.Map()
@@ -119,14 +127,15 @@ func (p *Project) StudyWith(ctx context.Context, who Worker) <-chan Event {
 }
 
 // read is the part of a study that needs no engine.
-func (p *Project) read(ctx context.Context) (Study, string, error) {
+func (p *Project) read(ctx context.Context) (Study, *files.Tree, error) {
 	list, err := files.Folder(ctx, p.folder)
 	if err != nil {
-		return Study{}, "", err
+		return Study{}, nil, err
 	}
+	list.Watch()
 	all, err := filesNow(ctx, list)
 	if err != nil {
-		return Study{}, "", err
+		return Study{}, nil, err
 	}
 	var code []string
 	for _, f := range list.Files {
@@ -135,7 +144,7 @@ func (p *Project) read(ctx context.Context) (Study, string, error) {
 		}
 	}
 	if len(code) == 0 {
-		return Study{}, "", errors.New("the project has no code yet")
+		return Study{}, nil, errors.New("the project has no code yet")
 	}
 	root := tree.Divides(code)
 	found, links := guard.Directions(root, snapshot(all))
@@ -155,7 +164,7 @@ func (p *Project) read(ctx context.Context) (Study, string, error) {
 	for _, k := range x.Knots {
 		s.Proposal.Knots = append(s.Proposal.Knots, TreeKnot(k))
 	}
-	return s, stateOf(list.Files), nil
+	return s, list, nil
 }
 
 // ErrNoStudy says that the project was not studied yet.

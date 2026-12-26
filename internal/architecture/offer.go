@@ -206,12 +206,13 @@ type Finding struct {
 type Kind string
 
 const (
-	KindText     Kind = "text"
-	KindThinking Kind = "thinking"
-	KindActivity Kind = "activity"
-	KindQuestion Kind = "question"
-	KindFinished Kind = "finished"
-	KindFailed   Kind = "failed"
+	KindText      Kind = "text"
+	KindThinking  Kind = "thinking"
+	KindActivity  Kind = "activity"
+	KindQuestion  Kind = "question"
+	KindWithdrawn Kind = "withdrawn" // only Question.ID is set
+	KindFinished  Kind = "finished"
+	KindFailed    Kind = "failed"
 	// KindProgress is one plain line, in Text, about what happens before the reply,
 	// such as an adapter that is being installed. It takes the place of the line
 	// before and is no part of the answer; an empty one of the engine's brings back

@@ -42,7 +42,7 @@ type Needs struct {
 	Files func(context.Context) ([]File, error)
 	Read  func(path string) ([]byte, error)
 	Guard func(Tool) Tool
-	Tools []Tool // the father's own, offered after those of the index
+	Tools func() []Tool // the father's own, offered after those of the index
 }
 
 // Index is the SQLite index of one project.

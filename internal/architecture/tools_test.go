@@ -235,3 +235,39 @@ func TestPages(t *testing.T) {
 		}
 	}
 }
+
+func TestToolsFollowTreeChoice(t *testing.T) {
+	p := holding(t, map[string]string{"a/app.js": "", "b/app.js": ""})
+	checkList := func(held bool) {
+		t.Helper()
+		var list struct {
+			Result struct{ Tools []struct{ Name string } }
+		}
+		if err := json.Unmarshal([]byte(speak(t, p.Tools("marshal"), `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)), &list); err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, tool := range list.Result.Tools {
+			if strings.HasPrefix(tool.Name, "tree_") {
+				names = append(names, tool.Name)
+			}
+		}
+		want := ""
+		if held {
+			want = "tree_find tree_card tree_branch tree_grow"
+		}
+		if len(list.Result.Tools) != 10+len(names) || strings.Join(names, " ") != want {
+			t.Errorf("held %v: %+v", held, list)
+		}
+	}
+	checkList(false)
+	finished(t, p.StudyWith(t.Context(), Worker{}))
+	proposal := must(p.LastStudy()).Proposal
+	for _, choice := range []string{proposal.Choice, proposal.Leave} {
+		state, _, err := p.ChooseTree(t.Context(), choice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkList(state.Held)
+	}
+}
