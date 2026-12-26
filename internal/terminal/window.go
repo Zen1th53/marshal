@@ -3,7 +3,6 @@ package terminal
 import (
 	"cmp"
 	"context"
-	"errors"
 	"regexp"
 	"slices"
 	"strconv"
@@ -104,7 +103,6 @@ type window struct {
 	presence attention.Watch
 	ended    attention.Now // only what has ended is counted here
 	quitting *page         // the question before leaving
-	ends     bool          // the user wants all work to end with the window
 	counting bool          // the workers are being counted for it
 
 	last         Conversation // the newest one
@@ -163,7 +161,7 @@ func newWindow(n Needs, d *device.Device) *window {
 }
 
 func (w *window) run(ctx context.Context) {
-	ctx, stop := context.WithCancelCause(ctx)
+	ctx, stop := context.WithCancel(ctx)
 	w.ctx = ctx
 	defer w.device.Close()
 	w.refresh()
@@ -220,18 +218,9 @@ func (w *window) run(ctx context.Context) {
 			w.paint()
 		}
 	}
-	if w.needs.WorkGoesOn && !w.ends {
-		stop(ErrLeft)
-	}
-	stop(nil) // after a cause it changes nothing
+	stop()
 	close(w.gone)
 	w.device.Close()
-	if w.ends && w.needs.End != nil {
-		defer w.needs.End()
-	}
-	if errors.Is(context.Cause(ctx), ErrLeft) {
-		return
-	}
 	ended := time.After(leaveWait)
 	for _, k := range append([]*talk{w.main}, w.jobs...) {
 		if k.turn != nil {

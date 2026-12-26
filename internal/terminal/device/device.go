@@ -45,18 +45,16 @@ type Device struct {
 
 	knows signals.Knows
 	title string // as it was set last
-	far   bool   // it is on another computer
 }
 
 // Ability is what a terminal can show.
 type Ability = ability.Ability
 
-// Abilities reads from the environment of a terminal what it can show.
-func Abilities(getenv func(string) string) Ability { return ability.Of(getenv) }
+// Abilities reads from the environment what the terminal can show.
+func Abilities() Ability { return ability.Of(os.Getenv) }
 
-// Open takes over a real terminal, whose environment getenv reads. Close gives it back as it
-// was.
-func Open(in, out *os.File, getenv func(string) string) (*Device, error) {
+// Open takes over a real terminal. Close gives it back as it was.
+func Open(in, out *os.File) (*Device, error) {
 	fd := int(in.Fd())
 	if !term.IsTerminal(fd) || !term.IsTerminal(int(out.Fd())) {
 		return nil, ErrNoTerminal
@@ -70,15 +68,14 @@ func Open(in, out *os.File, getenv func(string) string) (*Device, error) {
 		return nil, ErrNoTerminal
 	}
 	d := newDevice(out)
-	d.knows = signals.Of(getenv)
-	d.far = getenv("SSH_CONNECTION") != ""
+	d.knows = signals.Of(os.Getenv)
 	d.giveBack = func() {
 		d.reader.Wait() // one reader at a time
 		dropLateReports(fd)
 		_ = term.Restore(fd, before)
 	}
 	fmt.Fprint(out, modesOn)
-	if able := Abilities(getenv); d.knows.Titles && !able.None {
+	if able := Abilities(); d.knows.Titles && !able.None {
 		fmt.Fprint(out, signals.AskGround)
 	}
 	d.start(cols, rows, func(chunks chan<- []byte) { readTerminal(d.ctx, fd, chunks) })
@@ -205,7 +202,7 @@ func (d *Device) Copy(text string) { fmt.Fprint(d.out, signals.Copy(text)) }
 // pump turns the bytes that arrive into events.
 func (d *Device) pump(chunks <-chan []byte) {
 	quiet := 30 * time.Millisecond
-	if d.far {
+	if os.Getenv("SSH_CONNECTION") != "" {
 		quiet = 100 * time.Millisecond // the bytes of one key arrive further apart
 	}
 	var buf []byte

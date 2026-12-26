@@ -61,14 +61,6 @@ type Needs struct {
 	// PutAway tells that the user has put away the sentence with that ID here, so that the
 	// other windows can take it away too. It may be nil.
 	PutAway func(ctx context.Context, id string)
-	// WorkGoesOn says that replies and workers go on after this window was left. What it
-	// began then ends its contexts with the cause ErrLeft, which must not stop anything, and
-	// Quit has two ways: to close this window only, or to end everything. Without it, all that
-	// the window began stops with it.
-	WorkGoesOn bool
-	// End ends Marshal itself, with all its work, because the user wants it: with WorkGoesOn
-	// it is called when the window has closed. Without it Quit has only the first way.
-	End func()
 
 	// Conversations lists the newest first; find is "" for all of them.
 	Conversations func(ctx context.Context, find string) ([]Conversation, error)
