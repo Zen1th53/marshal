@@ -9,7 +9,6 @@
 <link rel="icon" href="/marshal.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/console-attention.css">
-<link rel="stylesheet" href="/console-status.css">
 <link rel="stylesheet" href="/console-thread.css">
 <link rel="stylesheet" href="/console-composer.css">
 <link rel="stylesheet" href="/console-pair.css">
@@ -66,20 +65,14 @@
     <div id="console-functions"></div>
     <div id="console-starts" role="group" aria-label="Ways to begin" hidden></div>
   </div>
-  <div class="console-status-row">
-    <span class="console-mark" aria-hidden="true">M</span>
-    <div id="console-status"></div>
-    <button type="button" id="console-look" aria-label="Theme" hidden><span aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M13.500 9.800A5.700 5.700 0 0 1 6.200 2.500a5.700 5.700 0 1 0 7.300 7.300Z"/></svg><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.800"/><path d="M8 1.500v1.200M8 13.300v1.200M1.500 8h1.200M13.300 8h1.200M3.400 3.400l.85.85M11.750 11.750l.85.85M12.600 3.400l-.85.85M4.250 11.750l-.85.85"/></svg></span><b>Theme</b></button>
-    <button type="button" id="console-open-runs" hidden></button>
-    <div id="console-menu" role="group" aria-label="This page" hidden>
-      <span id="console-project"></span>
-      <button id="console-inbox" type="button" hidden>Inbox <span class="waiting-count"></span></button>
-      <div id="notice-options" hidden>
-        <button type="button" role="switch" data-notice="decision">Needs you</button>
-        <button type="button" role="switch" data-notice="done">Finished</button>
-        <button type="button" role="switch" data-notice="error">Errors</button>
-        <button type="button" role="switch" data-notice="sound">Sound</button>
-      </div>
+  <div id="console-menu" role="group" aria-label="This page" hidden>
+    <span id="console-project"></span>
+    <button id="console-inbox" type="button" hidden>Inbox <span class="waiting-count"></span></button>
+    <div id="notice-options" hidden>
+      <button type="button" role="switch" data-notice="decision">Needs you</button>
+      <button type="button" role="switch" data-notice="done">Finished</button>
+      <button type="button" role="switch" data-notice="error">Errors</button>
+      <button type="button" role="switch" data-notice="sound">Sound</button>
     </div>
   </div>
   <!-- Not on screen: the full words of a lost connection. -->

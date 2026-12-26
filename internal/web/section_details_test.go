@@ -338,17 +338,15 @@ func TestReportsAndPrograms(t *testing.T) {
 	b.calm()
 }
 
-// What Settings can switch on in the last line stands there, and the Team is looked
-// at again after a change.
-func TestLastLineAndTeamFollowTheSettings(t *testing.T) {
+func TestReplyAndRunsWithSavedSettings(t *testing.T) {
 	t.Parallel()
 	o := newOutside()
 	needs := o.needs()
 	look := make(chan web.Look, 1)
-	look <- web.Look{StatusLine: []string{"branch", "workers", "resets", "tokens", "speed"}}
+	look <- web.Look{Navigation: "icons", StatusLine: []string{"branch", "workers", "resets", "tokens", "speed"}}
 	var off atomic.Bool
 	needs.Settings = web.SettingsNeeds{Look: func(context.Context) <-chan web.Look { return look }, Set: func(context.Context, string, string) error { off.Store(true); return nil }}
-	needs.Conversation.Project = func() (web.Project, error) { return web.Project{Name: "notes", Branch: "main"}, nil }
+	needs.Conversation.Project = func() (web.Project, error) { return web.Project{Name: "notes", Folder: "/notes", Branch: "main"}, nil }
 	needs.Limits.Limits = func(context.Context) ([]web.Account, error) {
 		return []web.Account{{Engine: "claude", Spans: []web.LimitSpan{{Length: 5 * time.Hour, Resets: time.Now().Add(2*time.Hour + time.Minute)}}}}, nil
 	}
@@ -382,7 +380,13 @@ func TestLastLineAndTeamFollowTheSettings(t *testing.T) {
 		feed()
 		b.run(`timers()`)
 	}
-	b.says(`document.querySelector("#console-status").textContent`, "main", "1 at work", "5h resets in 2h", "940 tokens", "13 tokens/s")
+	b.calm()
+	b.says(`document.querySelector("#console-thread").textContent`, "13 tokens/s")
+	b.says(`document.querySelector(".cc-context").title`, "940 tokens")
+	b.says(`document.querySelector("#console-nav").dataset.mode`, "rail")
+	b.says(`document.querySelector("#console-nav #console-open-runs").getAttribute("aria-label")`, "Runs · 1")
+	b.run(`document.querySelector("#console-open-runs").click(); timers()`)
+	b.says(`document.querySelector("#console-shell").dataset.section`, "tasks")
 	b.calm()
 	p.shows("workers.0.reason", "")
 	p.says(p.do("settings", "set", fields{"id": "engines"}), "done")

@@ -3,8 +3,9 @@
 // sheet. The shell owns the routes; this file only draws where the owner is
 // and asks for another place:
 //
-//   mountConsoleNav(root, {open, sheet, tools, menu}) -> {update, layout, close, focus, dispose}
+//   mountConsoleNav(root, {open, sheet, tools, menu, theme}) -> {update, layout, close, focus, dispose}
 //   open(id)                    asks the shell for a section
+//   theme()                     switches between light and dark
 //   sheet()                     the sheet, else the rail; layout() after a change
 //   tools                       [{id, name, ready(), run()}], what belongs to the conversation
 //   menu                        an element with the page's own switches: last in the sheet,
@@ -13,6 +14,9 @@
 const paths = {
   chat: "M4 5.5h16v10.5H11l-4.5 4v-4H4z",
   tasks: "M4 6.5l1.5 1.5L8 5M11 6.5h9M4 12.5L5.5 14 8 11M11 12.5h9M4 18.5L5.5 20 8 17M11 18.5h9",
+  runs: "M21 12a9 9 0 11-18 0 9 9 0 0118 0M10 8l6 4-6 4z",
+  sun: "M16 12a4 4 0 11-8 0 4 4 0 018 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
+  theme: "M21 13a9 9 0 11-10-10 8 8 0 0010 10z",
   reviews: "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
   architecture: "M9 4h6v5H9zM3.5 15.5h6v5h-6zM14.5 15.5h6v5h-6zM12 9v3.2M6.5 15.5v-3.3h11v3.3",
   memory: "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3",
@@ -100,7 +104,7 @@ export function marks(frame) {
   return out;
 }
 
-export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
+export function mountConsoleNav(root, {open, sheet, tools = [], menu, theme}) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const shell = root.parentElement;
   const items = new Map(), acts = [], all = [];
@@ -138,7 +142,27 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
     }, true);
   }
 
-  let group, box = list;
+  function shortcut(id, icon, title, run) {
+    const button = make("button", "cn-item");
+    button.type = "button";
+    button.id = id;
+    button.setAttribute("aria-label", title);
+    const mark = make("span", "cn-icon");
+    mark.append(sectionIcon(icon));
+    if (icon === "theme") mark.append(sectionIcon("sun"));
+    button.append(mark, make("span", "cn-name", title));
+    button.onclick = () => {
+      if (button.getAttribute("aria-disabled") === "true") return;
+      close(true);
+      run();
+    };
+    all.push(button);
+    box.append(button);
+    return button;
+  }
+
+  let group, box = list, runs;
+  const count = make("span", "cn-note cn-count");
   for (const section of sections) {
     if (section.group !== group) {
       group = section.group;
@@ -168,6 +192,11 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
     items.set(section.id, {item, note, section});
     all.push(item);
     box.append(item);
+    if (section.id === "tasks") {
+      runs = shortcut("console-open-runs", "runs", "Runs", () => open("tasks"));
+      runs.append(count);
+      runs.hidden = true;
+    }
     if (section.id === "chat") for (const tool of tools) {
       const act = make("button", "cn-item cn-act");
       act.type = "button";
@@ -184,6 +213,8 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
       box.append(act);
     }
   }
+
+  if (theme) shortcut("console-look", "theme", "Theme", theme);
 
   function layout() {
     const mode = sheet() ? "sheet" : "rail";
@@ -288,6 +319,20 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
   }
 
   function update(frame, view) {
+    const work = frame?.places?.work;
+    const busy = (work?.jobs || []).filter(j => j.state === "running" && !j.waits).length;
+    const label = busy ? "Runs · " + busy : "Runs";
+    if (runs.getAttribute("aria-label") !== label) {
+      runs.setAttribute("aria-label", label);
+      count.textContent = busy ? String(busy) : "";
+    }
+    if (view.offline) runs.setAttribute("aria-disabled", "true"); else runs.removeAttribute("aria-disabled");
+    const hideRuns = !work?.ready;
+    if (runs.hidden !== hideRuns) {
+      runs.hidden = hideRuns;
+      if (runs.hidden && runs.tabIndex === 0) rove(items.get("tasks").item);
+      place(true);
+    }
     const moved = view.current !== current;
     offline = !!view.offline;
     if (moved) {

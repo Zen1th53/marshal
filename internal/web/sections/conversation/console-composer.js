@@ -305,9 +305,10 @@ function createConsoleComposer() {
       context.setAttribute("data-used", pct + "%");
       context.setAttribute("data-tone", pct >= 85 ? "full" : pct >= 60 ? "warn" : "");
       context.style.cssText = "--used:" + pct + "%";
-      context.title = pct + "% of this conversation's room is used";
+      const total = state.tokens > 0 ? " · " + state.tokens + " tokens in the last reply" : "";
+      context.title = pct + "% of this conversation's room is used" + total;
       context.setAttribute("aria-valuenow", String(pct));
-      context.setAttribute("aria-valuetext", pct + "% used" + (gauge ? " of " + size + " tokens" : ""));
+      context.setAttribute("aria-valuetext", pct + "% used" + (gauge ? " of " + size + " tokens" : "") + total);
     }
     prompt();
     controls();
