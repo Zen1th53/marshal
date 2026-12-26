@@ -108,6 +108,7 @@ func TestQuitWhileDrawing(t *testing.T) {
 	s.device.Resize(18, 1)
 	s.sees("Enlarge to quit")
 	s.press("\x03")
+	s.taken() // The interrupt belongs to the frame that cannot show the warning.
 	s.device.Resize(80, 8)
 	s.sees("Quit stops work.")
 	s.tap("[ Quit ]")
