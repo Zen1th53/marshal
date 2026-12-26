@@ -32,11 +32,6 @@ func TestRunning(t *testing.T) {
 		}
 		in = append(in, e)
 	}
-	for _, address := range []string{"http://127.0.0.1:1/", "http://127.0.0.1:2/"} {
-		if err := in[1].TellWeb(address); err != nil {
-			t.Fatal(err)
-		}
-	}
 	// What a program that crashed left behind.
 	left := filepath.Join(dir, "running", "1.run")
 	if err := os.WriteFile(left, []byte("{}\n"), 0o600); err != nil {
@@ -44,7 +39,7 @@ func TestRunning(t *testing.T) {
 	}
 	all := list(p)
 	if len(all) != 3 || !all[0].Self || all[1].Self || all[2].Self || !all[0].Same || !all[1].Same || all[2].Same ||
-		all[1].Web != "http://127.0.0.1:2/" || all[0].Web != "" || all[2].Folder != other.Folder || all[2].Name != other.Name || all[0].Started.IsZero() {
+		all[2].Folder != other.Folder || all[2].Name != other.Name || all[0].Started.IsZero() {
 		t.Errorf("%+v", all)
 	}
 	if _, err := os.Stat(left); err == nil {

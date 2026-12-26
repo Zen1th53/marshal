@@ -25,8 +25,8 @@ var UsualHeatGuard = HeatGuard(computer.Usual)
 
 const heatKind, heatKey = "computer", "heat"
 
-// HeatGuard returns what the user chose, with every value filled in. Until something is
-// saved here, the choice in an earlier Marshal counts. With an error it is the usual one.
+// HeatGuard returns what the user chose, with every value filled in. If there is no
+// saved record, the choice in an earlier Marshal counts. With an error it is the usual one.
 func (h *Head) HeatGuard() (HeatGuard, error) {
 	r, found, err := h.GetUser(heatKind, heatKey)
 	if err != nil {
@@ -51,17 +51,4 @@ func earlierHeat() computer.Guard {
 		return computer.Guard{}
 	}
 	return computer.Guard{Off: old.Off, From: float64(old.From), Until: float64(old.Until), Over: time.Duration(old.Seconds) * time.Second}
-}
-
-// SaveHeatGuard saves what the user chose, for all projects. HeatGuard{} is back to
-// the usual one. What makes no sense is refused with one sentence for the user.
-func (h *Head) SaveHeatGuard(g HeatGuard) error {
-	if err := computer.Guard(g).Check(); err != nil {
-		return err
-	}
-	data, err := json.Marshal(g)
-	if err != nil {
-		return err
-	}
-	return h.PutUser(Record{Kind: heatKind, Key: heatKey, Bytes: data})
 }

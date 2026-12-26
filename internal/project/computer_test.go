@@ -25,20 +25,9 @@ func TestNameOfADevice(t *testing.T) {
 
 func TestHeatGuard(t *testing.T) {
 	newOldPlace(t) // no choice of a real earlier Marshal
-	h, dir := New(), t.TempDir()
-	h.KeepIn(dir)
+	h := New()
+	h.KeepIn(t.TempDir())
 	if g, err := h.HeatGuard(); err != nil || g != UsualHeatGuard {
-		t.Errorf("%+v, %v", g, err)
-	}
-	if err := h.SaveHeatGuard(HeatGuard{From: 80, Until: 90}); err == nil {
-		t.Error("the warning would never go")
-	}
-	if err := h.SaveHeatGuard(HeatGuard{Off: true, From: 80}); err != nil {
-		t.Fatal(err)
-	}
-	again := New()
-	again.KeepIn(dir)
-	if g, err := again.HeatGuard(); err != nil || g != (HeatGuard{Off: true, From: 80, Until: 75, Over: 30 * time.Second}) {
 		t.Errorf("%+v, %v", g, err)
 	}
 }

@@ -6,18 +6,24 @@ import (
 )
 
 // Changes tells at once whether an earlier Marshal has the folder open, and then each
-// time when that has changed. It looks that often. One that is not taken gives way to
-// the next. The channel is closed when ctx ends.
+// time that changes. Only the latest state is kept. The channel closes when ctx ends.
 //
-// Each look holds the lock for a moment, and an earlier Marshal that starts in that
-// moment takes itself for the second one. So look seldom.
+// While the folder is free, probe sparingly. A shared lock can briefly prevent
+// an earlier Marshal from starting. While it holds the exclusive lock, probes
+// cannot take the lock and can check more often for its release.
 func Changes(ctx context.Context, folder string, every time.Duration) <-chan bool {
 	news := make(chan bool, 1)
 	go func() {
 		defer close(news)
 		is := By(folder)
 		news <- is
-		tick := time.NewTicker(every)
+		interval := func(held bool) time.Duration {
+			if held {
+				return min(every, 250*time.Millisecond)
+			}
+			return every
+		}
+		tick := time.NewTicker(interval(is))
 		defer tick.Stop()
 		for {
 			select {
@@ -30,6 +36,7 @@ func Changes(ctx context.Context, folder string, every time.Duration) <-chan boo
 				continue
 			}
 			is = now
+			tick.Reset(interval(is))
 			select {
 			case <-news:
 			default:
