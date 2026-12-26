@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -20,7 +19,6 @@ type Marshal struct {
 	Project string    `json:"project"`
 	Folder  string    `json:"folder"`
 	Started time.Time `json:"started"`
-	Web     string    `json:"web,omitempty"` // the address of its Web window, when it told one
 
 	File string `json:"-"` // tells one from another
 }
@@ -33,9 +31,6 @@ const suffix = ".run"
 type Entry struct {
 	File string
 	f    *os.File
-
-	mu   sync.Mutex
-	says Marshal
 }
 
 // Enter writes down that this program runs. dir holds a file for each.
@@ -59,7 +54,7 @@ func enter(dir string, m Marshal) (*Entry, error) {
 	// It gets its name only when it is locked and whole: one with a name and no
 	// lock was left behind.
 	if err = hold(f); err == nil {
-		err = e.write(m)
+		err = json.NewEncoder(f).Encode(m)
 	}
 	if err == nil {
 		err = os.Rename(f.Name(), e.File)
@@ -70,31 +65,6 @@ func enter(dir string, m Marshal) (*Entry, error) {
 		return nil, err
 	}
 	return e, nil
-}
-
-// TellWeb writes down the address of the Web window. "" takes it back.
-func (e *Entry) TellWeb(address string) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	m := e.says
-	m.Web = address
-	if err := e.write(m); err != nil {
-		return fmt.Errorf("the address of the Web window cannot be written down: %w", err)
-	}
-	return nil
-}
-
-// write adds a line; the last whole one counts. When it fails, what was said
-// before still counts.
-func (e *Entry) write(m Marshal) error {
-	data, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	if _, err = e.f.Write(append(data, '\n')); err == nil {
-		e.says = m
-	}
-	return err
 }
 
 // Leave takes the entry away.
@@ -147,6 +117,7 @@ func List(dir string, leftBy func(Marshal)) ([]Marshal, error) {
 	return all, nil
 }
 
+// Older entries can contain several lines. Ignore an incomplete final line.
 func last(data []byte) (m Marshal, ok bool) {
 	for line := range bytes.Lines(data) {
 		var one Marshal

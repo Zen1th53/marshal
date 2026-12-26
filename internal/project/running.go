@@ -15,9 +15,8 @@ type Running struct {
 	Folder  string
 	Name    string // for a title: the folder's own name
 	Started time.Time
-	Web     string // the address of its Web window; "" when it told none
-	Same    bool   // it has this project open
-	Self    bool   // it is this program
+	Same    bool // it has this project open
+	Self    bool // it is this program
 }
 
 // Presence says to others that this program runs. The system takes it away
@@ -39,10 +38,6 @@ func (p *Project) Enter() (*Presence, error) {
 	return &Presence{e}, nil
 }
 
-// TellWeb tells the address of this program's Web window, so that another start
-// can open it. Only this user can read it. "" takes it back.
-func (p *Presence) TellWeb(address string) error { return p.entry.TellWeb(address) }
-
 // Leave takes this program off the list. Call it once, at the end.
 func (p *Presence) Leave() { p.entry.Leave() }
 
@@ -58,7 +53,7 @@ func (p *Project) Running() ([]Running, error) {
 	var all []Running
 	for _, m := range found {
 		all = append(all, Running{
-			Folder: m.Folder, Name: filepath.Base(m.Folder), Started: m.Started, Web: m.Web,
+			Folder: m.Folder, Name: filepath.Base(m.Folder), Started: m.Started,
 			Same: m.Project == p.ID, Self: self != nil && *self == m.File,
 		})
 	}

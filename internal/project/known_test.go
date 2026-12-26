@@ -98,10 +98,22 @@ func TestEarlierKnown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	news := runs(ctx)
+	changes := p.EarlierRuns(ctx)
+	if !<-changes {
+		t.Fatal("the earlier Marshal was not seen")
+	}
 	if !<-news {
 		t.Error("not running although the lock is held")
 	}
 	f.Close()
+	select {
+	case held, ok := <-changes:
+		if !ok || held {
+			t.Fatal("the earlier Marshal did not leave")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("still waiting for the earlier Marshal to leave")
+	}
 	if <-news {
 		t.Error("still running although the lock is free")
 	}
@@ -138,7 +150,7 @@ func TestEarlierSettings(t *testing.T) {
 		t.Errorf("%+v, %v", s, err)
 	}
 
-	// The choice about heat counts by itself, until one is made here.
+	// The choice about heat counts by itself, unless a saved record takes precedence.
 	h.KeepIn(t.TempDir())
 	guard := func(what string, want HeatGuard) {
 		t.Helper()
@@ -155,10 +167,10 @@ func TestEarlierSettings(t *testing.T) {
 		t.Errorf("%+v, %v", s, err)
 	}
 	o.write(file, `{"values":{"thermal-enabled":"off"}}`)
-	if err := h.SaveHeatGuard(HeatGuard{}); err != nil {
+	if err := h.PutUser(Record{Kind: "computer", Key: "heat", Bytes: []byte(`{"From":80}`)}); err != nil {
 		t.Fatal(err)
 	}
-	guard("back to the usual one here", UsualHeatGuard)
+	guard("saved here", HeatGuard{From: 80, Until: 75, Over: 30 * time.Second})
 	o.write(file, "{")
 	if _, err := h.EarlierSettings(); err == nil {
 		t.Error("a damaged file was read")
