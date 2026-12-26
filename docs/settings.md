@@ -2,8 +2,11 @@
 
 Every setting is on one page, in the Web window and in the terminal window, and each is
 changed by a click. What you change counts for all your projects. Where it can also have a
-value of its own in one project, the page offers that at the setting. The page has the
-history of the changes, and a way back to the default for each setting and for all.
+value of its own in one project, the page offers **Only in this project** at the setting.
+The page has the history of the changes, and a way back to the default for each setting
+and for all.
+
+![Settings page in dark theme](img/settings.png)
 
 ## Conversations
 
@@ -46,6 +49,14 @@ history of the changes, and a way back to the default for each setting and for a
 | Warn me when the computer is hot | Whether Marshal warns of heat, on a computer that tells its temperature in degrees also from which temperature on and over which time it is measured. It only warns and holds no work back. | Yes |
 | Look for a newer Marshal | Whether it asks for one by itself. With No it does so only when you click. | Yes |
 | Send crash reports | Ask each time, always or never. When it asks, you see what is in the report before it goes. | Ask each time |
+
+## Saved copies
+
+At the bottom of **Settings** in the Web window (and under **Actions → Help and updates** in the terminal), **Saved copies** lets you back up and restore what Marshal keeps for this project — conversations, memory and the map — without touching your own repository files:
+
+- Click **Save a copy now** to make a snapshot.
+- On any saved copy, click **Bring it back** (Marshal saves a safety copy of your current state first), **Check it**, **Save it as a file**, or **Remove**.
+- Click **Add a copy from a file** to import a snapshot file.
 
 ## For one start
 
