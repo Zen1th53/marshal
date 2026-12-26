@@ -5,6 +5,9 @@ import "time"
 // Needs is what this branch gets from outside.
 type Needs struct {
 	Store Store
+	// Lock takes the project memory write lock across processes and returns its release.
+	// Without it only heads in this process serialize their changes.
+	Lock func() (unlock func(), err error)
 	// Conversations returns the last conversations, at most so many. It is asked
 	// for every LastConversations and may be nil: then there is nothing to tell. A
 	// list can be good also with an error.

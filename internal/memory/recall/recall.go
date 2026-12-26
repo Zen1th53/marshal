@@ -76,7 +76,7 @@ func block(kept []Memory, limit int) Found {
 func fillSaying(memories []Memory, limit int, left string) Found {
 	found := fill(memories, limit)
 	if found.Left > 0 {
-		if less := fill(memories, limit-utf8.RuneCountInString(left)); len(less.Memories) > 0 {
+		if less := fill(memories, limit-utf8.RuneCountInString(left)); len(less.Memories) > 0 && less.Memories[0].ID == found.Memories[0].ID {
 			less.Text += left
 			return less
 		}
@@ -84,13 +84,16 @@ func fillSaying(memories []Memory, limit int, left string) Found {
 	return found
 }
 
+// Keep each continuation inside the note, even with Unicode line separators.
+var continuations = strings.NewReplacer("\n", "\n ", "\u2028", "\n ", "\u2029", "\n ")
+
 // fill writes as many memories as limit characters hold. A memory is given whole or not
 // at all; a shorter one further down may take the room that a long one could not use.
 func fill(memories []Memory, limit int) Found {
 	var f Found
 	var text strings.Builder
 	for _, m := range memories {
-		line := "- [" + m.Kind + "] " + m.Title + ": " + strings.ReplaceAll(m.Body, "\n", "\n  ") + "\n"
+		line := "- [" + m.Kind + "] " + m.Title + ": " + continuations.Replace(m.Body) + "\n"
 		size := utf8.RuneCountInString(line)
 		if size > limit {
 			f.Left++

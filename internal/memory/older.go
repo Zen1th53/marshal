@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -36,17 +37,18 @@ const (
 // text is lost; it becomes several memories.
 func (h *Head) TakeOlder(all []Older) (OlderTaken, error) {
 	var taken OlderTaken
-	if h.book == nil {
-		return taken, errNotConnected
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return taken, lockErr
 	}
+	defer release()
+
 	if len(all) == 0 {
 		return taken, nil
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	saved, _, err := h.needs.Store.Get(olderKind, olderKey)
-	if err != nil {
-		return taken, fmt.Errorf("it cannot be read which memories of an older Marshal are here already: %w", err)
+	saved, found, err := h.needs.Store.Get(olderKind, olderKey)
+	if err != nil || found && len(saved.Bytes) == 0 {
+		return taken, errors.New("it cannot be read which memories of an older Marshal are here already")
 	}
 	var old []earlier.Memory
 	for _, m := range all {
@@ -101,7 +103,7 @@ func (h *Head) TakeOlder(all []Older) (OlderTaken, error) {
 		err = h.needs.Store.Put(Record{Kind: olderKind, Key: olderKey, Bytes: marks, Time: time.Now().UTC()})
 	}
 	if err != nil {
-		err = fmt.Errorf("it could not be saved which memories of an older Marshal are here now: %w", err)
+		err = errors.New("it could not be saved which memories of an older Marshal are here now")
 	}
 	return taken, err
 }

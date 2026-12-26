@@ -75,9 +75,12 @@ func (h *Head) engine(conversation string) recall.Engine {
 // engine knows a kept memory only by its title. It does not know what the user's
 // window shows, so it is told not to describe it.
 func (h *Head) proposeForEngine(t Text, conversation, replaces string) (string, error) {
-	if h.book == nil {
-		return "", errNotConnected
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return "", lockErr
 	}
+	defer release()
+
 	var old []Memory
 	if replaces = strings.Join(strings.Fields(replaces), " "); replaces != "" {
 		_, kept, _ := h.kept() // one that cannot be read cannot be replaced

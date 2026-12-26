@@ -2,13 +2,13 @@ package remember
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -65,10 +65,9 @@ var (
 )
 
 // Book holds the candidates and the kept memories of one project. It keeps no
-// copy of its own, because another process may add candidates to the same store.
+// copy of its own. The caller serializes changes across heads and processes.
 type Book struct {
 	Store Store
-	mu    sync.Mutex // one change at a time
 }
 
 // All returns the candidates or the kept memories, the oldest first. Those that
@@ -76,7 +75,7 @@ type Book struct {
 func (b *Book) All(kept bool) ([]Memory, error) {
 	records, err := b.Store.List(recordKind)
 	if err != nil {
-		err = fmt.Errorf("the memories could not all be read: %w", err)
+		err = errors.New("the memories could not all be read")
 	}
 	var list []Memory
 	for _, r := range records {
@@ -104,8 +103,6 @@ func (b *Book) Propose(title, body, kind, by, conversation, replaces string) (Me
 	if err != nil {
 		return Memory{}, err
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	var targetChanged time.Time
 	for _, kept := range []bool{true, false} {
 		known, _ := b.All(kept) // one that cannot be read cannot be compared
@@ -138,8 +135,6 @@ type Target struct {
 // Keep checks both records under the same lock. Without a displayed target,
 // a dated answer can only replace the version at the time of the proposal.
 func (b *Book) Keep(id string, seen time.Time, displayed *Target) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	m, err := b.load(id)
 	if errors.Is(err, errGone) && !b.wasForgotten(id) {
 		return errAnswered
@@ -181,8 +176,6 @@ func (b *Book) Keep(id string, seen time.Time, displayed *Target) error {
 // Drop removes a candidate. It does not touch a memory that is kept by now, and
 // says so when the candidate took the place of one.
 func (b *Book) Drop(id string, seen time.Time) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	m, err := b.get(id)
 	if errors.Is(err, errGone) {
 		if !b.wasForgotten(id) {
@@ -209,8 +202,6 @@ func (b *Book) Edit(id, title, body, kind string, seen time.Time) error {
 	if err != nil {
 		return err
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	m, err := b.get(id)
 	if err != nil {
 		return err
@@ -223,8 +214,6 @@ func (b *Book) Edit(id, title, body, kind string, seen time.Time) error {
 
 // BringBack gives a memory the text again that it had before the step of that time.
 func (b *Book) BringBack(id string, before time.Time) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	m, err := b.get(id)
 	if err != nil {
 		return err
@@ -284,10 +273,13 @@ func (b *Book) get(id string) (Memory, error) {
 func (b *Book) load(id string) (Memory, error) {
 	r, ok, err := b.Store.Get(recordKind, id)
 	if err != nil {
-		return Memory{}, fmt.Errorf("the memory could not be read: %w", err)
+		return Memory{}, errors.New("the memory could not be read")
 	}
 	if !ok {
 		return Memory{}, errGone
+	}
+	if r.Key != id {
+		return Memory{}, errors.New("a saved memory is damaged and cannot be read")
 	}
 	return read(r)
 }
@@ -334,27 +326,66 @@ func (b *Book) cleanup(m Memory) error {
 func (b *Book) save(m Memory) error {
 	data, err := json.Marshal(m)
 	if err == nil {
+		data, err = json.Marshal(savedMemory{Memory: m, Sum: fmt.Sprintf("%x", sha256.Sum256(data))})
+	}
+	if err == nil {
 		err = b.Store.Put(Record{Kind: recordKind, Key: m.ID, Bytes: data, Time: m.Made})
 	}
 	if err != nil {
-		return fmt.Errorf("the memory could not be saved: %w", err)
+		return errors.New("the memory could not be saved")
 	}
 	return nil
 }
 
 func (b *Book) remove(id string) error {
 	if err := b.Store.Delete(recordKind, id); err != nil {
-		return fmt.Errorf("the memory could not be removed: %w", err)
+		return errors.New("the memory could not be removed")
 	}
 	return nil
 }
 
+// Earlier records have no checksum. Keep their fields at the same level so
+// older readers can still open new records.
+type savedMemory struct {
+	Memory
+	Sum string `json:"sum,omitempty"`
+}
+
 func read(r Record) (Memory, error) {
-	var m Memory
-	if json.Unmarshal(r.Bytes, &m) != nil || m.ID != r.Key {
-		return Memory{}, errors.New("a saved memory is damaged and cannot be read")
+	damaged := errors.New("a saved memory is damaged and cannot be read")
+	var saved struct {
+		savedMemory
+		Kept *bool `json:"kept"`
+	}
+	if !utf8.Valid(r.Bytes) || json.Unmarshal(r.Bytes, &saved) != nil || saved.Kept == nil {
+		return Memory{}, damaged
+	}
+	m := saved.Memory
+	m.Kept = *saved.Kept
+	if saved.Sum != "" {
+		data, err := json.Marshal(m)
+		if err != nil || saved.Sum != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			return Memory{}, damaged
+		}
+	}
+	if r.Kind != recordKind || m.ID == "" || m.ID != r.Key || !validText(m.Title, m.Body, m.Kind) ||
+		m.Changed.Before(m.Made) || m.Kept && m.Replaces != "" || !m.Kept && m.Consumed != "" {
+		return Memory{}, damaged
+	}
+	for _, step := range m.Past {
+		if (step.Title != "" || step.Body != "" || step.Kind != "") && !validText(step.Title, step.Body, step.Kind) {
+			return Memory{}, damaged
+		}
 	}
 	return m, nil
+}
+
+func validText(title, body, kind string) bool {
+	return validTitle(title) && slices.Contains(kinds, kind) && strings.TrimSpace(body) != "" && utf8.RuneCountInString(body) <= longestBody && visible(body) == body
+}
+
+func validTitle(title string) bool {
+	return title != "" && utf8.RuneCountInString(title) <= longestTitle && strings.Join(strings.Fields(visible(title)), " ") == title
 }
 
 // Clean checks a memory's text. It takes out signs that a window does not show
