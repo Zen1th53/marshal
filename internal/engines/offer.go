@@ -68,23 +68,20 @@ type Engine struct {
 type Advice struct {
 	// Can is false when it has no mode for that, or when nothing but its own word would hold
 	// it there. Then it is not offered for it, and opening it so fails with Line.
-	Can bool
-	// Sure is the same as Can now: its file tools and its commands cannot change anything.
 	// With Codex a tool server of the user's own is not covered, where his settings allow it
 	// to change something without a question.
-	Sure bool
+	Can bool
 	// Line is why it is not offered, in one plain line; "" when Can.
 	Line string
 }
 
 // Order says what to open.
 type Order struct {
-	Engine       string
-	Account      string // ID of an Account; empty for the usual one
-	Folder       string // where the engine works; an absolute path
-	Model        string // ID of a Model; empty for the usual one
-	Effort       string // ID of an Effort; empty for the usual one
-	Instructions string // added to the engine's own instructions; may be empty
+	Engine  string
+	Account string // ID of an Account; empty for the usual one
+	Folder  string // where the engine works; an absolute path
+	Model   string // ID of a Model; empty for the usual one
+	Effort  string // ID of an Effort; empty for the usual one
 	// Tools are the tool servers that the engine may use. One that is not there
 	// does not keep the session from opening; see Head.Notes.
 	Tools []ToolServer
@@ -304,7 +301,10 @@ type Question struct {
 	// lines under its first line, so a window shows one of the two.
 	// Antigravity's stands in a file of its own and is asked about by Marshal, at the end of
 	// the reply: after a yes the same reply goes on, and after a no it ends.
-	Plan    string
+	Plan string
+	// Form marks a request for information. Its answers are values, even when
+	// labelled Yes or No. Only skipping the question sets Choice.No.
+	Form    bool
 	Choices []Choice
 }
 

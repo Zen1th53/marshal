@@ -74,13 +74,3 @@ func Env(env []string, _ string) (out []string) {
 	}
 	return out
 }
-
-// SystemPrompt formats Marshal's instructions for agy acp's _meta extension
-// when the server does not advertise the standard systemPrompt capability.
-func SystemPrompt(instructions string) map[string]any {
-	return map[string]any{
-		"antigravity": map[string]any{
-			"systemPrompt": map[string]any{"append": instructions},
-		},
-	}
-}

@@ -12,7 +12,7 @@ import (
 
 func start(t *testing.T, h *Head, engine string) Session {
 	t.Helper()
-	s, failed := h.OpenTelling(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Instructions: "You are the Marshal."}, nil)
+	s, failed := h.OpenTelling(context.Background(), Order{Engine: engine, Folder: t.TempDir()}, nil)
 	if failed != nil {
 		t.Fatal(failed.Text)
 	}
@@ -64,7 +64,7 @@ func TestReply(t *testing.T) {
 	if got, _ := chosen["content"].(object); chosen["action"] != "accept" || got["question_0"] != "b" {
 		t.Errorf("the engine got %v", chosen)
 	}
-	if f.mode != "auto" || slices.ContainsFunc(f.chosen, func(c string) bool { return strings.HasPrefix(c, "mode=") }) || f.model != "opus" || f.opened["systemPrompt"] == nil {
+	if f.mode != "auto" || slices.ContainsFunc(f.chosen, func(c string) bool { return strings.HasPrefix(c, "mode=") }) || f.model != "opus" {
 		t.Errorf("mode %s, model %s", f.mode, f.model)
 	}
 	if !slices.Contains(f.env, "ENABLE_CLAUDEAI_MCP_SERVERS=false") {

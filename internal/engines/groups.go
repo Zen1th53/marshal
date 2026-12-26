@@ -8,8 +8,24 @@ import (
 	"github.com/Zen1th53/marshal/internal/engines/session"
 )
 
-// Antigravity gives each group of its models a limit of its own and tells no figures. All
-// that is known of one is that it refused a message, and mostly when it is free again.
+// LimitsFor selects a conversation's windows from this account. Pass the
+// resolved model ID. An unknown Antigravity model has no known allowance.
+func (a Account) LimitsFor(model string) ([]Limit, string) {
+	if a.Engine != "antigravity" || len(a.Limits) == 0 {
+		return a.Limits, a.NoLimits
+	}
+	group := session.Group(a.Engine, model)
+	var found []Limit
+	for _, l := range a.Limits {
+		if group != "" && l.Pool == group {
+			found = append(found, l)
+		}
+	}
+	if len(found) == 0 {
+		return nil, "No limits are available for this model."
+	}
+	return found, ""
+}
 
 // spent is a group whose limit is used up. free is zero when that was not told.
 type spent struct{ at, free time.Time }
@@ -52,6 +68,9 @@ func (h *Head) groupsOf(who key) (all []string) {
 
 // fillGroups adds the used-up groups. Only when no group is left the account is full.
 func (a *Account) fillGroups(f facts, groups []string, now time.Time) {
+	if a.SignIn == SignedOut {
+		return
+	}
 	left := len(groups)
 	for _, group := range slices.Sorted(maps.Keys(f.spent)) {
 		s := f.spent[group]

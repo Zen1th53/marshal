@@ -23,6 +23,10 @@ func TestRead(t *testing.T) {
 	if len(all) != 2 || all[0].Pool == "" || all[0].Name != "Another limit: 5h limit" || all[1].Pool != "" || all[1].Name != "5h limit" {
 		t.Errorf("the plan was not found by its name: %+v", all)
 	}
+	all = Read(json.RawMessage(`{"pools":[{"poolId":"spark","label":"Spark","meters":[{"usedPercent":100},{"usedPercent":-1}]}]}`))
+	if len(all) != 1 || all[0].Pool != "Spark" {
+		t.Fatalf("model counted as plan: %+v", all)
+	}
 	if all = Read(json.RawMessage(`{}`)); len(all) != 0 {
 		t.Error("an answer without pools was read")
 	}

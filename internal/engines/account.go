@@ -2,6 +2,7 @@ package engines
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"maps"
 	"os"
@@ -60,15 +61,18 @@ func (k key) String() string {
 type facts struct {
 	signIn      SignIn
 	email, plan string
-	checked     time.Time
-	limits      []limits.Limit
-	limitsAt    time.Time
-	mute        bool // the engine has no way to tell its limits
-	silent      bool // it was asked for them and had none
-	full        bool // it refused a message because of a limit
-	fullAt      time.Time
-	free        time.Time
-	spent       map[string]spent // by the group of models whose limit it is; see groups.go
+	identity    [32]byte  // distinguish addresses with the same masked spelling
+	changed     time.Time // discard readings from before a change of sign-in
+
+	checked  time.Time
+	limits   []limits.Limit
+	limitsAt time.Time
+	mute     bool // the engine has no way to tell its limits
+	silent   bool // it was asked for them and had none
+	full     bool // it refused a message because of a limit
+	fullAt   time.Time
+	free     time.Time
+	spent    map[string]spent // by the group of models whose limit it is; see groups.go
 }
 
 // factsOf needs Head.mu.
@@ -93,17 +97,24 @@ func (h *Head) signed(who key, in bool, a *session.Account) {
 	}
 	if a != nil {
 		email, plan := accounts.Masked(a.Email), accounts.Masked(a.Plan)
-		if f.email != "" && f.email != email { // another account, with limits of its own
-			f.limits, f.full, f.spent = nil, false, nil
+		identity := sha256.Sum256([]byte(a.Email))
+		if f.email != "" && f.identity != identity { // another account, with limits of its own
+			f.forgetLimits()
 		}
-		f.email, f.plan = email, plan
+		f.identity, f.email, f.plan = identity, email, plan
 	}
 	if !in || was == SignedOut {
 		if !in {
 			f.email, f.plan = "", ""
 		}
-		f.limits, f.full, f.spent = nil, false, nil
+		f.forgetLimits()
 	}
+}
+
+func (f *facts) forgetLimits() {
+	f.limits, f.full, f.spent = nil, false, nil
+	f.limitsAt, f.changed = time.Time{}, time.Now()
+	f.silent = false
 }
 
 // usedUp keeps that an engine refused a message because of a limit of the account. That
@@ -113,7 +124,7 @@ func (h *Head) usedUp(who key, l session.Limit, model string) {
 		h.groupUsedUp(who, l)
 		return
 	}
-	if !l.Reached || !limits.Whole(l.Pool) {
+	if !l.Reached || !limits.Whole(l.Pool) || who.engine == "antigravity" && l.Pool == "" {
 		return
 	}
 	h.mu.Lock()
@@ -128,7 +139,14 @@ func (h *Head) answers(who key, model string) {
 	defer h.mu.Unlock()
 	f := h.factsOf(who)
 	f.full = false
-	delete(f.spent, session.Group(who.engine, model))
+	if group := session.Group(who.engine, model); group != "" {
+		// An answer clears a refusal and supersedes older saved figures for this group.
+		if f.spent == nil {
+			f.spent = map[string]spent{}
+		}
+		now := time.Now()
+		f.spent[group] = spent{now, now}
+	}
 }
 
 // whose finds the account of an order, and the variables with which the engine uses
@@ -218,6 +236,10 @@ func (f facts) refusedBy() int {
 
 func (a *Account) fill(f facts, now time.Time) {
 	a.SignIn, a.Email, a.Plan, a.Checked = f.signIn, f.email, f.plan, f.checked
+	if f.signIn == SignedOut {
+		a.NoLimits = a.Title + " is not signed in with this account."
+		return
+	}
 	past := func(at time.Time) bool { return !at.IsZero() && !at.After(now) }
 	// A refusal counts until its time has come, or until figures that are surely later
 	// say something else.
@@ -234,6 +256,12 @@ func (a *Account) fill(f facts, now time.Time) {
 		a.Limits = append(a.Limits, Limit{Engine: a.Engine, Title: a.Title, Name: "Usage limit", Used: 100, Resets: f.free, Source: when, Asked: f.fullAt})
 	}
 	for i, l := range f.limits {
+		if f.mute {
+			last := f.spent[l.Pool]
+			if now.Sub(f.limitsAt) >= limits.FreshFor || last.at.After(f.limitsAt) || !last.over(now) {
+				continue
+			}
+		}
 		if past(l.Resets) || l.Window > 0 && now.Sub(f.limitsAt) >= l.Window {
 			continue // the window that was told is over
 		}
@@ -242,6 +270,9 @@ func (a *Account) fill(f facts, now time.Time) {
 		}
 		one := Limit{Engine: a.Engine, Title: a.Title, Name: l.Name, Used: l.Used, Window: l.Window, Resets: l.Resets,
 			Pool: l.Pool, Source: "Told by " + a.Title, Asked: f.limitsAt}
+		if f.mute {
+			one.Source = "Saved Antigravity reading (account unverified)"
+		}
 		if i == by && l.Used < 100 {
 			one.Used, one.Source, one.Asked = 100, when, f.fullAt
 		}
@@ -253,9 +284,7 @@ func (a *Account) fill(f facts, now time.Time) {
 	switch {
 	case len(a.Limits) > 0:
 	case f.mute:
-		a.NoLimits, a.TellsNone = a.Title+" does not tell its limits.", true
-	case f.signIn == SignedOut:
-		a.NoLimits = a.Title + " is not signed in with this account."
+		a.NoLimits, a.TellsNone = a.Title+" does not report remaining limits over ACP.", true
 	case f.silent:
 		a.NoLimits = a.Title + " has not told its limits yet."
 	case len(f.limits) > 0:
@@ -423,6 +452,7 @@ func (h *Head) signInApart(ctx context.Context, who key) error {
 	// The models and modes of who was signed in before do not count any more.
 	h.mu.Lock()
 	book := h.book
+	h.factsOf(who).forgetLimits()
 	delete(h.modes, who)
 	h.mu.Unlock()
 	if book != nil {

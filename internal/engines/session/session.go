@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -42,7 +41,6 @@ type Order struct {
 	Folder   string // where the engine works; absolute
 
 	Model, Effort string // empty for the engine's own
-	Instructions  string // added to the engine's own instructions
 	Servers       []Server
 	Mode          string // the engine's permission mode; empty for its own start
 	// Resume is the engine's own ID of an earlier conversation to go on with. With
@@ -111,7 +109,6 @@ type kind struct {
 	swaps       func(mode, model string) string // nil, or a sentence about a mode that answers with another model than the chosen one
 	planTool    string                          // asks for the mode in which the engine goes on after a plan
 	meta        func(model, effort string) map[string]any
-	promptMeta  func(instructions string) map[string]any // fallback when sessionCapabilities.systemPrompt is absent
 	env         func(env []string, folder string) []string
 	member      func(meta json.RawMessage) bool // nil, or whether the reply to an opening shows a sign-in
 	own         func(server string, one *tool) bool
@@ -166,7 +163,7 @@ var kinds = map[string]kind{
 		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode, free: antigravity.Free, loose: antigravity.Loose,
 		member: antigravity.SignedIn, own: antigravityTool, uses: antigravityUse, ways: antigravity.SignInWays, limitWords: true, group: antigravity.Group, groups: antigravity.UsualGroups,
 		ownFile: func(_ []string, kind, path string) string { return antigravity.OwnFile(kind, path) }, wantsYes: antigravity.WantsYes, shownAnyway: antigravity.ShownAnyway,
-		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
+		env: antigravity.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 	},
 	// The engine for trials, see engines/played. Only its father can start it.
@@ -221,7 +218,6 @@ type abilities struct {
 	pictures, texts, closes, quota  bool
 	account, resumes, copies, lists bool
 	adds                            bool // a message to a running answer
-	prompt                          bool // it takes instructions in the protocol's own form
 	ways                            []string
 }
 
@@ -318,7 +314,6 @@ func (s *Session) greet(ctx context.Context) error {
 		Version int `json:"protocolVersion"`
 		Agent   struct {
 			Sessions struct {
-				Prompt json.RawMessage `json:"systemPrompt"`
 				Close  json.RawMessage `json:"close"`
 				Resume json.RawMessage `json:"resume"`
 				Fork   json.RawMessage `json:"fork"`
@@ -349,7 +344,7 @@ func (s *Session) greet(ctx context.Context) error {
 	agent := hello.Agent
 	can := abilities{pictures: agent.Prompt.Image, texts: agent.Prompt.Embedded, closes: offers(agent.Sessions.Close), quota: offers(agent.Quota),
 		account: offers(agent.Auth.Status), resumes: offers(agent.Sessions.Resume), copies: offers(agent.Sessions.Fork), lists: offers(agent.Sessions.List),
-		prompt: offers(agent.Sessions.Prompt), adds: hello.Meta.Steering.Supported}
+		adds: hello.Meta.Steering.Supported}
 	for _, way := range hello.Ways {
 		can.ways = append(can.ways, way.ID)
 	}
@@ -377,16 +372,6 @@ func (s *Session) begin(ctx context.Context) error {
 	}
 	if s.order.Advises && s.kind.advice != nil {
 		s.kind.advice(meta)
-	}
-	if s.order.Instructions != "" {
-		switch {
-		case can.prompt:
-			params["systemPrompt"] = map[string]any{"mode": "append", "content": []map[string]string{{"type": "text", "text": s.order.Instructions}}}
-		case s.kind.promptMeta != nil:
-			maps.Copy(meta, s.kind.promptMeta(s.order.Instructions))
-		default:
-			return &Problem{Text: "This version of the " + s.kind.title + " adapter does not take Marshal's instructions.", Adapter: true}
-		}
 	}
 	if len(meta) > 0 {
 		params["_meta"] = meta

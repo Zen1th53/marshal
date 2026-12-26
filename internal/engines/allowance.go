@@ -55,9 +55,20 @@ func (h *Head) Limits(ctx context.Context) (all []Limit) {
 // askLimits asks one open engine for its limits and keeps the answer. An answer
 // without any window, or none, says that the engine does not know them yet.
 func (h *Head) askLimits(ctx context.Context, one *open) {
+	began := time.Now()
 	if !one.talk.TellsLimits() {
+		var saved []limits.Limit
+		var at time.Time
+		if one.who.engine == "antigravity" {
+			saved, at = limits.SavedAntigravity(began)
+		}
 		h.mu.Lock()
-		h.factsOf(one.who).mute = true
+		f := h.factsOf(one.who)
+		f.mute = true
+		f.limits = nil
+		if f.signIn == SignedIn && at.After(f.changed) {
+			f.limits, f.limitsAt = saved, at
+		}
 		h.mu.Unlock()
 		return
 	}
@@ -72,6 +83,13 @@ func (h *Head) askLimits(ctx context.Context, one *open) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	f := h.factsOf(one.who)
+	if f.signIn == SignedOut || began.Before(f.changed) || began.Before(f.limitsAt) {
+		return
+	}
+	if f.mute {
+		f.limits, f.limitsAt = nil, time.Time{}
+	}
+	f.mute = false
 	f.silent = len(found) == 0
 	if len(found) > 0 {
 		f.limits, f.limitsAt = found, time.Now()

@@ -148,7 +148,7 @@ func TestTellsNoLimits(t *testing.T) {
 	h, _ := headWith(t, "antigravity", nil)
 	start(t, h, "antigravity")
 	h.Limits(context.Background())
-	if a := of(h, "antigravity")[0]; a.NoLimits != "Antigravity does not tell its limits." || !a.TellsNone {
+	if a := of(h, "antigravity")[0]; a.NoLimits != "Antigravity does not report remaining limits over ACP." || !a.TellsNone {
 		t.Errorf("%+v", a)
 	}
 }

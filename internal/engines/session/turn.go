@@ -47,6 +47,7 @@ type Event struct {
 	Declined bool
 	Reason   string // why the engine asks, in its own words; see tool.reason
 	Plan     string // the plan that the question is about, as Markdown
+	Form     bool   // a question asking for information
 	Choices  []Choice
 	Todos    []Step
 	Facts    Facts
