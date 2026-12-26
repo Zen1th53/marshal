@@ -28,6 +28,13 @@ when it begins: Divide this software project into the parts
     | {"id":"lists","name":"Lists","does":"Keeps the goods.","files":["lists/"]}],
     | "lines":[{"from":"start","to":"screens","label":"opens the shop"}]}
 
+when it begins: Connect the branch at
+  wait: 600ms
+  edit: main.js
+    | import './screens/shop.js'
+    | import './screens/counter.js'
+  say: The start calls the counter now.
+
 when it begins: You plan work.
   say
     | Task: Pay by card
@@ -77,6 +84,14 @@ when: greeting
   edit: screens/greeting.js
     | export const greeting = 'Welcome'
   say: The greeting is there.
+
+when: counter
+  edit: screens/counter.js
+    | export const counter = 0
+  say
+    | The counter is there.
+    |
+    | Join: main.js calls the counter
 
 when: puzzle
   edit: screens/puzzle.js

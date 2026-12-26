@@ -502,6 +502,8 @@ type listening struct {
 	mu     sync.Mutex
 	orders []engines.Order
 	texts  []string
+	plays  func(engines.Message) <-chan engines.Event // nil, or for some messages: instead of the engine
+	clicks map[string]chan string                     // to the questions of plays
 }
 
 func (l *listening) OpenTelling(ctx context.Context, o engines.Order, say func(string)) (engines.Session, *engines.Failure) {
@@ -514,7 +516,13 @@ func (l *listening) OpenTelling(ctx context.Context, o engines.Order, say func(s
 func (l *listening) Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event {
 	l.mu.Lock()
 	l.texts = append(l.texts, m.Text)
+	plays := l.plays
 	l.mu.Unlock()
+	if plays != nil {
+		if events := plays(m); events != nil {
+			return events
+		}
+	}
 	return l.engineBranch.Send(ctx, s, m)
 }
 
