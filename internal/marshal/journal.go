@@ -193,11 +193,12 @@ func (r *root) accept(ctx context.Context, run string) (work.Delivery, error) {
 	})
 }
 
-// acceptPast merges a run after the user's own changes were taken out of its way.
-func (r *root) acceptPast(ctx context.Context, run string, aside bool) (work.Delivery, string, error) {
+// acceptPast merges a run after the user's own changes were taken out of its way. files are
+// those that the window named beside the click; no others are touched.
+func (r *root) acceptPast(ctx context.Context, run string, files []string, aside bool) (work.Delivery, string, error) {
 	said := ""
 	d, err := delivers(r, func() (work.Delivery, error) {
-		d, words, err := r.pastOwn(ctx, run, aside)
+		d, words, err := r.pastOwn(ctx, run, files, aside)
 		said = words
 		r.noteMerge(run, d, err)
 		return d, err
@@ -208,9 +209,9 @@ func (r *root) acceptPast(ctx context.Context, run string, aside bool) (work.Del
 // settle is acceptPast for the page, which accepts the run by itself afterwards and then
 // tells how that ended. So this only says what the page does not hear there. After an error
 // the page does not accept it. The work branch touches no other files than those it has named.
-func (r *root) settle(ctx context.Context, run string, aside bool) (string, error) {
+func (r *root) settle(ctx context.Context, run string, files []string, aside bool) (string, error) {
 	return delivers(r, func() (string, error) {
-		d, said, err := r.pastOwn(ctx, run, aside)
+		d, said, err := r.pastOwn(ctx, run, files, aside)
 		if err == nil || d.Into != "" || len(r.runNamed(run).InTheWay) > 0 {
 			return said, nil
 		}
@@ -224,12 +225,12 @@ func (r *root) settle(ctx context.Context, run string, aside bool) (string, erro
 	})
 }
 
-func (r *root) pastOwn(ctx context.Context, run string, aside bool) (work.Delivery, string, error) {
+func (r *root) pastOwn(ctx context.Context, run string, files []string, aside bool) (work.Delivery, string, error) {
 	own := work.OwnCommit
 	if aside {
 		own = work.OwnAside
 	}
-	d, said, err := r.work.AcceptPast(ctx, run, own)
+	d, said, err := r.work.AcceptPast(ctx, run, own, files)
 	if said != "" {
 		r.noteOwn(said)
 	}
@@ -295,7 +296,20 @@ func endOfMap(ctx context.Context, finished, failed bool, why string) string {
 // chooseMemory carries out the click on a memory that waits, as the window saw it; without
 // a time as it is now.
 func (r *root) chooseMemory(id, choice string, seen time.Time) error {
-	err := r.noteMemory(id, map[string]string{"keep": "kept", "drop": "dropped"}[choice], func() error { return r.memory.ChooseSeen(id, choice, seen) })
+	return r.decideMemory(id, choice, func() error { return r.memory.ChooseSeen(id, choice, seen) })
+}
+
+// chooseMemoryBeside is chooseMemory for the page, which also names the memory that stood
+// beside the one that waits, and that a keep replaces.
+func (r *root) chooseMemoryBeside(id, choice string, seen time.Time, target string, changed time.Time) error {
+	if choice != "keep" {
+		return r.chooseMemory(id, choice, seen)
+	}
+	return r.decideMemory(id, choice, func() error { return r.memory.KeepSeen(id, seen, target, changed) })
+}
+
+func (r *root) decideMemory(id, choice string, do func() error) error {
+	err := r.noteMemory(id, map[string]string{"keep": "kept", "drop": "dropped"}[choice], do)
 	if err == nil { // the notice tells how many wait
 		r.before.say(notice{id: earlierMemories})
 	}

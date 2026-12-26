@@ -108,7 +108,12 @@ func (d *duo) EngineID(s engines.Session) string { return d.of(s).id }
 
 func (d *duo) Cancel(s engines.Session) { d.of(s).stop <- struct{}{} }
 
-func (d *duo) Answer(s engines.Session, _, choice string) *engines.Failure {
+// Answer takes only the question of its own session, as the real branch does: there each
+// question has a name of its own.
+func (d *duo) Answer(s engines.Session, question, choice string) *engines.Failure {
+	if question != "q-"+d.of(s).order.Engine {
+		return &engines.Failure{Text: "This question is no longer open."}
+	}
 	d.of(s).answers <- choice
 	return nil
 }
@@ -147,7 +152,7 @@ func (d *duo) Send(_ context.Context, to engines.Session, m engines.Message) <-c
 		case strings.HasSuffix(m.Text, s.order.Engine+" may not"):
 			step := engines.Activity{ID: "1", Title: "Change notes.txt", State: engines.Started}
 			out <- engines.Event{Kind: engines.KindActivity, Activity: step}
-			out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "q", Text: "Change it?",
+			out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "q-" + s.order.Engine, Text: "Change it?",
 				Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
 			if <-s.answers == "n" {
 				step.State = engines.Broken

@@ -34,12 +34,12 @@ func (r *root) workOfTerminal() terminal.Work {
 			return convert(all, func(p work.Planned) terminal.Task { return toTerminalTask(p.Task) }), err
 		},
 		TasksText: r.work.TasksText,
-		SaveTasks: func(text string) ([]terminal.Task, error) {
-			all, err := r.work.SaveTasksText(text)
+		SaveTasks: func(text, revision string) ([]terminal.Task, error) {
+			all, err := r.work.SaveTasksText(text, revision)
 			return convert(all, toTerminalTask), err
 		},
 		Build: func(ctx context.Context, t terminal.Task, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.build(r.untilClosed(ctx), work.BuildOrder{Task: work.Task(t), Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+			return r.ofTerminal(r.build(r.untilClosed(ctx), work.BuildOrder{Task: r.placed(work.Task{ID: t.ID, Title: t.Title, Do: t.Do, Done: t.Done}), Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Review: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
 			return r.ofTerminal(r.review(r.untilClosed(ctx), work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
@@ -63,14 +63,8 @@ func (r *root) workOfTerminal() terminal.Work {
 			d, err := r.accept(ctx, run)
 			return terminal.Delivery(d), err
 		},
-		// The work branch takes the files that it named last, which can be more than the window
-		// showed. Then none is taken, and the refusal of Accept names them all.
 		AcceptPast: func(ctx context.Context, run string, files []string, aside bool) (terminal.Delivery, string, error) {
-			if slices.ContainsFunc(r.runNamed(run).InTheWay, func(f string) bool { return !slices.Contains(files, f) }) {
-				d, err := r.accept(ctx, run)
-				return terminal.Delivery(d), "", err
-			}
-			d, said, err := r.acceptPast(ctx, run, aside)
+			d, said, err := r.acceptPast(ctx, run, files, aside)
 			return terminal.Delivery(d), said, err
 		},
 		Decline: func(ctx context.Context, run string) (terminal.Delivery, error) {
@@ -264,7 +258,9 @@ func (r *root) ofTerminal(in <-chan work.Event) <-chan terminal.Event {
 	})
 }
 
-func toTerminalTask(t work.Task) terminal.Task { return terminal.Task(t) }
+func toTerminalTask(t work.Task) terminal.Task {
+	return terminal.Task{ID: t.ID, Title: t.Title, Do: t.Do, Done: t.Done}
+}
 
 func toTerminalDiff(d work.Diff) terminal.Diff {
 	return terminal.Diff{Files: convert(d.Files, func(c work.Changed) terminal.Changed {
@@ -275,7 +271,7 @@ func toTerminalDiff(d work.Diff) terminal.Diff {
 
 func toTerminalRun(k work.Run) terminal.Run {
 	out := terminal.Run{
-		ID: k.ID, Task: terminal.Task(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
+		ID: k.ID, Task: toTerminalTask(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
 		Button: toTerminalWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
 		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, From: k.From, Settled: (k.Limit != nil || k.AccountGone) && k.Wants == "", CutOff: k.Wants == work.WantsCut, Warning: k.Waits,
@@ -324,7 +320,7 @@ func toTerminalWorkButton(b *work.Button) *terminal.Button {
 }
 
 func toTerminalWorkEvent(e work.Event) terminal.Event {
-	out := terminal.Event{Kind: toTerminalWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, Button: toTerminalWorkButton(e.Button), Limit: toTerminalLimit(e.Limit),
+	out := terminal.Event{Kind: toTerminalWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, AccountGone: e.AccountGone, Button: toTerminalWorkButton(e.Button), Limit: toTerminalLimit(e.Limit),
 		Facts: terminal.Facts{Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: int(e.Facts.TokensIn), TokensOut: int(e.Facts.TokensOut), Took: e.Facts.Duration}}
 	switch e.Kind {
 	case work.ModeIs:

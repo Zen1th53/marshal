@@ -34,7 +34,7 @@ type engineBranch interface {
 	Accounts() []engines.Account
 	EarlierAccount(name string) (id string)
 	ChangesFreely(engine, mode string) bool
-	Check(ctx context.Context, engine, account string, say func(line string)) (engines.Account, *engines.Failure)
+	Check(ctx context.Context, engine, account string) (engines.Account, *engines.Failure)
 	SignIn(ctx context.Context, engine, account string) (engines.Account, *engines.Failure)
 	OpenTelling(ctx context.Context, o engines.Order, say func(line string)) (engines.Session, *engines.Failure)
 	Alive(s engines.Session) bool

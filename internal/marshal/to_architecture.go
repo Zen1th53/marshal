@@ -106,7 +106,9 @@ func (r *root) converse(ctx context.Context, who architecture.Worker, text strin
 			out <- architecture.Event{Kind: architecture.KindProgress}
 		}
 		for e := range r.engines.Send(ctx, s, engines.Message{Text: text}) {
-			out <- toMapEvent(ofSession(s, e))
+			if !withdrawn(e) {
+				out <- toMapEvent(e)
+			}
 		}
 	}()
 	return out, func(question, choice string) error { return r.answer(s, question, choice) }

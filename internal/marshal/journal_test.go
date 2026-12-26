@@ -27,7 +27,7 @@ func TestBuildAndMergeAreLogged(t *testing.T) {
 
 	p := visit(t, r)
 	c := r.needsOfTerminal(nil).Work
-	if _, err := c.SaveTasks("Task: Make the file\nDo: Write made.txt\nDone: It is there\n"); err != nil {
+	if _, err := saveTasks(c, "Task: Make the file\nDo: Write made.txt\nDone: It is there\n"); err != nil {
 		t.Fatal(err)
 	}
 	tasks, err := c.Tasks()

@@ -24,6 +24,7 @@ func (r *root) needsOfConversation() conversation.Needs {
 			start := r.startOrLeading()
 			return conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort}
 		},
+		DefaultAccount: func(engine string) string { return r.accountOf(engine).ID },
 		StartMode:      r.startMode,
 		UsualEffort:    r.usualEffort,
 		TitlesFor:      r.titlesFor,
@@ -166,7 +167,11 @@ func (r *root) engineOfConversation() conversation.Engine {
 			return r.withModes(t, r.engines.Send(ctx, t.session, toEngineMessage(m)))
 		},
 		Add: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) error {
-			return failed(r.engines.Add(ctx, s.(*talk).session, toEngineMessage(m)))
+			failure := r.engines.Add(ctx, s.(*talk).session, toEngineMessage(m))
+			if failure != nil && failure.Uncertain {
+				return conversation.ErrUnconfirmed
+			}
+			return failed(failure)
 		},
 		Key:     func(s conversation.Session) string { return r.engines.EngineID(s.(*talk).session) },
 		Resumed: func(s conversation.Session) bool { return s.(*talk).resumed },

@@ -31,12 +31,12 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return convert(all, toWebPlanned), err
 		},
 		TasksText: r.work.TasksText,
-		SaveTasks: func(text string) ([]web.Task, error) {
-			all, err := r.work.SaveTasksText(text)
+		SaveTasks: func(text, revision string) ([]web.Task, error) {
+			all, err := r.work.SaveTasksText(text, revision)
 			return convert(all, toWebTask), err
 		},
 		Build: func(ctx context.Context, t web.Task, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.build(ctx, work.BuildOrder{Task: fromWebTask(t), Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
+			return relay(r.build(ctx, work.BuildOrder{Task: r.placed(fromWebTask(t)), Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
 		},
 		Review: func(ctx context.Context, run string, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
@@ -67,14 +67,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			}
 			return web.Delivery(d), err
 		},
-		// The work branch takes the files that it named last, which can be more than the page
-		// showed. Then none is taken, and the Accept that follows is refused and names them all.
-		Settle: func(ctx context.Context, run string, files []string, aside bool) (string, error) {
-			if slices.ContainsFunc(r.runNamed(run).InTheWay, func(f string) bool { return !slices.Contains(files, f) }) {
-				return "", nil
-			}
-			return r.settle(ctx, run, aside)
-		},
+		Settle: r.settle,
 		Decline: func(ctx context.Context, run string) (web.Delivery, error) {
 			d, err := r.decline(ctx, run)
 			return web.Delivery(d), err
@@ -146,7 +139,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			_, err := r.work.AddTask(fromWebTask(t))
 			return err
 		},
-		ChangeTask: func(t web.Task) error { return r.work.ChangeTask(fromWebTask(t)) },
+		ChangeTask: func(t web.Task) error { return r.work.ChangeTask(r.placed(fromWebTask(t))) },
 		Talk:       r.work.Talk,
 		Pause: func(run string, on bool) error {
 			if on {
@@ -201,6 +194,9 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		StopJob:   r.work.Stop,
 		AnswerJob: r.work.Answer,
+		AnswerJobWith: func(job, question, choice string, with web.WorkWith) error {
+			return r.work.AnswerWith(job, question, choice, fromWebWith(with), r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode))
+		},
 	}
 }
 

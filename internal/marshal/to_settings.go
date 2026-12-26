@@ -3,6 +3,7 @@ package marshal
 import (
 	"cmp"
 	"context"
+	"path/filepath"
 
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -17,6 +18,7 @@ const settingKind = "setting"
 // the engines branch.
 func (r *root) needsOfSettings() settings.Needs {
 	return settings.Needs{
+		LockEngines: func() (func(), error) { return lockFile(filepath.Join(r.place, "settings.lock")) },
 		User: settings.Store{
 			Get: func(name string) ([]byte, error) {
 				p, _, err := r.project.GetUser(settingKind, name)

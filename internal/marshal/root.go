@@ -44,6 +44,7 @@ type root struct {
 	begun    begunInTerminal
 	held     heldUp
 	moved    moved  // the terminal changed how an engine stands or what a limit has left
+	previous string // names the page session of the start before this one, or empty; see again.go
 	other    string // a link to the page of the Marshal that runs here already, or empty
 }
 
@@ -51,7 +52,13 @@ type root struct {
 // window. state is where everything is kept, or empty for the project branch's
 // own place.
 func open(h *heads, folder, state string, port int) (*root, error) {
-	r := &root{heads: h, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}}
+	return openAfter(h, folder, state, port, "")
+}
+
+// openAfter is open for a start that follows another one in the same program. previous is
+// what the page of that one was named by.
+func openAfter(h *heads, folder, state string, port int, previous string) (*root, error) {
+	r := &root{heads: h, previous: previous, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}}
 	r.life, r.end = context.WithCancel(context.Background())
 	if state != "" {
 		h.project.KeepIn(state)

@@ -57,8 +57,8 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 					return terminal.Queued{ID: w.ID, Text: w.Text, Files: convert(w.Files, toTerminalFile), Held: w.Held}
 				}), err
 			},
-			Change: func(_ context.Context, conversation, id, text string) error {
-				return r.conversation.EditWaiting(conversation, id, text)
+			Change: func(_ context.Context, conversation, id, original, text string) error {
+				return r.conversation.EditWaiting(conversation, id, original, text)
 			},
 			Move: func(_ context.Context, conversation, id, before string) error {
 				return r.conversation.MoveWaiting(conversation, id, before)

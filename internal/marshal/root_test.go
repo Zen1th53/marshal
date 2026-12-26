@@ -131,7 +131,7 @@ func (p *playedEngine) Accounts() []engines.Account {
 
 func (p *playedEngine) Limits(context.Context) []engines.Limit { return p.Accounts()[1].Limits }
 
-func (p *playedEngine) Check(_ context.Context, engine, _ string, _ func(string)) (engines.Account, *engines.Failure) {
+func (p *playedEngine) Check(_ context.Context, engine, _ string) (engines.Account, *engines.Failure) {
 	for _, a := range p.Accounts() {
 		if a.Engine == engine {
 			return a, nil
@@ -141,7 +141,7 @@ func (p *playedEngine) Check(_ context.Context, engine, _ string, _ func(string)
 }
 
 func (p *playedEngine) SignIn(ctx context.Context, engine, account string) (engines.Account, *engines.Failure) {
-	return p.Check(ctx, engine, account, nil)
+	return p.Check(ctx, engine, account)
 }
 
 func (p *playedEngine) Add(context.Context, engines.Session, engines.Message) *engines.Failure {

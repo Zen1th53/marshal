@@ -95,10 +95,11 @@ func (r *root) needsOfWork(state string) work.Needs {
 			Key: func(s work.Session) string { return r.engines.EngineID(s.(worker).session) },
 			Send: func(ctx context.Context, s work.Session, m work.Message) <-chan work.Event {
 				w := s.(worker)
-				return relay(r.engines.Send(ctx, w.session, engines.Message{
+				one := r.measured(w, toWorkEvent)
+				return some(context.Background(), r.engines.Send(ctx, w.session, engines.Message{
 					Text: m.Text, Steps: true,
 					Files: convert(m.Files, func(f work.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} }),
-				}), r.measured(w, toWorkEvent))
+				}), func(e engines.Event) (work.Event, bool) { return one(e), !withdrawn(e) })
 			},
 			Answer: func(s work.Session, question, choice string) error {
 				return r.answer(s.(worker).session, question, choice)
@@ -114,6 +115,26 @@ func (r *root) needsOfWork(state string) work.Needs {
 		needs.WorkersFolder = filepath.Join(state, "worktrees")
 	}
 	return needs
+}
+
+// placed gives a task back its place in the project's tree. The windows do not carry it: it
+// is nothing for a screen.
+func (r *root) placed(t work.Task) work.Task {
+	if t.ID == "" {
+		return t
+	}
+	all, _ := r.work.Tasks()
+	runs, _ := r.work.SavedRuns()
+	for _, k := range runs { // a task that is done anew after it left the list
+		all = append(all, k.Task)
+	}
+	for _, saved := range all {
+		if saved.ID == t.ID {
+			t.Head, t.Reference = saved.Head, saved.Reference
+			break
+		}
+	}
+	return t
 }
 
 // worker is an open session of the work branch.

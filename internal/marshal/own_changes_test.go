@@ -61,7 +61,11 @@ func beginInTheWay(t *testing.T, mine string) inTheWay {
 // press is a press under Tasks that may be refused.
 func (w inTheWay) press(action string, aside bool) (status, text string) {
 	w.t.Helper()
-	got := w.p.ask("/api/do", map[string]any{"section": "work", "action": action, "id": w.run, "on": aside})
+	what := map[string]any{"section": "work", "action": action, "id": w.run, "on": aside}
+	if action == "settle" { // it goes with the names that stand on the page
+		what["files"] = w.inWay()
+	}
+	got := w.p.ask("/api/do", what)
 	status, _ = got["status"].(string)
 	text, _ = got["text"].(string)
 	return status, text
@@ -78,13 +82,27 @@ func (w inTheWay) offers(want bool) {
 
 func (w inTheWay) shown() (buttons, there bool) {
 	w.t.Helper()
+	buttons, there, _ = w.stands()
+	return buttons, there
+}
+
+// inWay are the user's own files that the page names beside the two buttons.
+func (w inTheWay) inWay() []string {
+	w.t.Helper()
+	_, _, files := w.stands()
+	return files
+}
+
+func (w inTheWay) stands() (buttons, there bool, files []string) {
+	w.t.Helper()
 	var d struct {
 		Places struct {
 			Work struct {
 				Can  struct{ Settle bool }
 				Runs []struct {
-					ID    string
-					InWay bool
+					ID      string
+					InWay   bool
+					MyFiles []string
 				}
 			}
 		}
@@ -94,10 +112,10 @@ func (w inTheWay) shown() (buttons, there bool) {
 	}
 	for _, k := range d.Places.Work.Runs {
 		if k.ID == w.run {
-			buttons, there = k.InWay && d.Places.Work.Can.Settle, true
+			buttons, there, files = k.InWay && d.Places.Work.Can.Settle, true, k.MyFiles
 		}
 	}
-	return buttons, there
+	return buttons, there, files
 }
 
 func (w inTheWay) file(name string) string {

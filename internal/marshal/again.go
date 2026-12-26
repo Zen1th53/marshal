@@ -31,6 +31,9 @@ type opening struct {
 	back   string // the folder to go back to when this one cannot be opened; "" for none
 	again  bool
 	notes  []string // sentences for the windows
+	// previous names the page of the start before, so that a tab that slept meanwhile opens
+	// itself again.
+	previous string
 }
 
 // after is what is done between the end of one start and the next one.
@@ -52,12 +55,12 @@ func (p program) run(ctx context.Context) error {
 
 // once is one start until its end. It returns the next one, or nil.
 func (p program) once(ctx context.Context, o opening) (*opening, error) {
-	r, err := open(p.heads(), o.folder, p.state, p.port)
+	r, err := openAfter(p.heads(), o.folder, p.state, p.port, o.previous)
 	if err != nil {
 		if o.back == "" {
 			return nil, err
 		}
-		return &opening{folder: o.back, again: true, notes: []string{"Marshal could not open the folder " + o.folder + ": " + err.Error()}}, nil
+		return &opening{folder: o.back, again: true, previous: o.previous, notes: []string{"Marshal could not open the folder " + o.folder + ": " + err.Error()}}, nil
 	}
 	for _, sentence := range o.notes {
 		r.before.tell(sentence)
@@ -65,12 +68,13 @@ func (p program) once(ctx context.Context, o opening) (*opening, error) {
 	shown, end := context.WithCancel(ctx)
 	defer end()
 	var then *after
+	previous := ""
 	heard := make(chan struct{})
 	go func() {
 		defer close(heard)
 		select {
 		case a := <-r.again:
-			then = &a
+			then, previous = &a, r.window.Restarting()
 			r.answerFirst(shown)
 			end()
 		case <-r.quit:
@@ -92,10 +96,10 @@ func (p program) once(ctx context.Context, o opening) (*opening, error) {
 		return nil, err
 	}
 	if then.copy != "" {
-		return &opening{folder: r.opened.Folder, again: true, notes: []string{r.bringBack(then.copy)}}, nil
+		return &opening{folder: r.opened.Folder, again: true, previous: previous, notes: []string{r.bringBack(then.copy)}}, nil
 	}
 	r.keepBrowsers(then.folder)
-	return &opening{folder: then.folder, back: r.opened.Folder, again: true}, nil
+	return &opening{folder: then.folder, back: r.opened.Folder, again: true, previous: previous}, nil
 }
 
 // browserKind and browserKey name the record by which a page that is open finds Marshal again.
