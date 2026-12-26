@@ -89,7 +89,7 @@ func TestAccountStaysChosen(t *testing.T) {
 		f.play = func(*fake, <-chan struct{}) object { return object{"stopReason": "end_turn"} }
 	})
 	other := of(h, "codex")[1].ID
-	if _, failed := h.Check(context.Background(), "codex", other, nil); failed != nil {
+	if _, failed := h.Check(context.Background(), "codex", other); failed != nil {
 		t.Fatal(failed.Text)
 	}
 	send := func(s Session) (last Event) {

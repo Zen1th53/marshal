@@ -335,8 +335,8 @@ func (h *Head) account(who key) Account {
 // its limits. It sends no message. Where no session is open it starts the engine for
 // it, which can install the adapter as OpenTelling does, and ends it again. To be
 // signed out is an answer, not a failure. account is the ID of an Account, or empty for
-// the usual one; say can be nil.
-func (h *Head) Check(ctx context.Context, engine, account string, say func(line string)) (Account, *Failure) {
+// the usual one.
+func (h *Head) Check(ctx context.Context, engine, account string) (Account, *Failure) {
 	ctx, leave, ok := h.enter(ctx)
 	if !ok {
 		return Account{}, closing()
@@ -354,7 +354,7 @@ func (h *Head) Check(ctx context.Context, engine, account string, say func(line 
 	}
 	if one := h.openOf(who); one != nil {
 		h.learn(ctx, one)
-	} else if err := h.checkApart(ctx, who, say); err != nil {
+	} else if err := h.checkApart(ctx, who); err != nil {
 		if now := h.account(who); now.SignIn == SignedOut && wantsSignIn(err) {
 			at.over = time.Now()
 			return now, nil
@@ -373,13 +373,8 @@ func wantsSignIn(err error) bool {
 	return errors.As(err, &problem) && problem.SignIn
 }
 
-func (h *Head) checkApart(ctx context.Context, who key, say func(string)) error {
-	if say != nil {
-		calm := &pace{say: say}
-		defer calm.end()
-		say = calm.line
-	}
-	one, err := h.apart(ctx, who, session.Early(who.engine), say)
+func (h *Head) checkApart(ctx context.Context, who key) error {
+	one, err := h.apart(ctx, who, session.Early(who.engine))
 	if err != nil {
 		return err
 	}
@@ -441,7 +436,7 @@ func (h *Head) SignIn(ctx context.Context, engine, account string) (Account, *Fa
 }
 
 func (h *Head) signInApart(ctx context.Context, who key) error {
-	one, err := h.apart(ctx, who, true, nil)
+	one, err := h.apart(ctx, who, true)
 	if err != nil {
 		return err
 	}

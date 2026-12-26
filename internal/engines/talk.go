@@ -289,7 +289,8 @@ func failure(err error, who key) *Failure {
 	case errors.As(err, &setup):
 		return &Failure{Text: setup.Text, Button: button(setup.Label, setup.Page, false, who), Missing: setup.Missing}
 	case errors.As(err, &problem):
-		return &Failure{Text: problem.Text, Button: button(problem.Label, problem.Page, problem.SignIn, who), Gone: problem.Gone, AccountGone: problem == accountGone, Limit: reached(problem.Limit, who)}
+		return &Failure{Text: problem.Text, Uncertain: problem.Uncertain, Gone: problem.Gone,
+			Button: button(problem.Label, problem.Page, problem.SignIn, who), AccountGone: problem == accountGone, Limit: reached(problem.Limit, who)}
 	case errors.Is(err, context.Canceled):
 		return &Failure{Text: "You stopped the opening of the engine."}
 	}
@@ -382,8 +383,8 @@ func (h *Head) Send(ctx context.Context, s Session, m Message) <-chan Event {
 }
 
 // Add gives the engine a message while it answers another one; it takes it into account
-// at its next step, and what it says to it comes in the same reply. A failure means that
-// the engine surely did not get it. Antigravity does not take one.
+// at its next step, and what it says to it comes in the same reply. A failure means
+// the message was refused or unsent unless Uncertain is set. Antigravity does not take one.
 func (h *Head) Add(ctx context.Context, s Session, m Message) *Failure {
 	one := h.find(s)
 	if one == nil {
@@ -409,7 +410,7 @@ func event(e session.Event, who key) Event {
 		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Title: e.Text, State: State(e.State), Took: e.Took,
 			Output: e.Printed, Cut: e.Cut, Why: e.Why, Change: e.Change, Declined: e.Declined, Helper: e.Helper, Of: e.Of}}
 	case session.Question:
-		q := Question{ID: e.ID, Text: e.Text, Reason: e.Reason, Plan: e.Plan, Form: e.Form}
+		q := Question{ID: e.ID, Withdrawn: e.Withdrawn, Text: e.Text, Reason: e.Reason, Plan: e.Plan, Form: e.Form}
 		for _, c := range e.Choices {
 			q.Choices = append(q.Choices, Choice{ID: c.ID, Label: c.Name, No: c.No})
 		}

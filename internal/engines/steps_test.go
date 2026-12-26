@@ -189,11 +189,33 @@ func TestAdd(t *testing.T) {
 	f.mu.Lock()
 	f.steers = "promptRequired"
 	f.mu.Unlock()
-	if failed := h.Add(context.Background(), s, Message{Text: "And c."}); failed == nil {
+	if failed := h.Add(context.Background(), s, Message{Text: "And c."}); failed == nil || failed.Uncertain {
 		t.Error("it counts as taken although the engine had ended")
+	}
+	f.mu.Lock()
+	f.steers = ""
+	f.mu.Unlock()
+	if failed := h.Add(t.Context(), s, Message{Text: "And d."}); failed == nil || !failed.Uncertain {
+		t.Error("a missing outcome counts as a decision")
 	}
 	close(finish)
 	for range reply {
 	}
-	same(t, f.told, "Do a.", "added: Also b.", "added: And c.")
+	same(t, f.told, "Do a.", "added: Also b.", "added: And c.", "added: And d.")
+}
+
+func TestAddWithoutConfirmation(t *testing.T) {
+	h, f := headWith(t, "claude", func(f *fake, _ <-chan struct{}) object {
+		<-f.reached
+		_ = f.say.Close()
+		return nil
+	})
+	f.silent, f.reached = "_session/steering", make(chan struct{})
+	s := start(t, h, "claude")
+	reply := h.Send(t.Context(), s, Message{Text: "Do a."})
+	if failed := h.Add(t.Context(), s, Message{Text: "Also b."}); failed == nil || !failed.Uncertain || failed.Text == "" {
+		t.Errorf("lost confirmation: %+v", failed)
+	}
+	for range reply {
+	}
 }

@@ -140,8 +140,11 @@ type Session string
 // Failure is why something did not work: one sentence for the user, and a button
 // where one click helps. nil means that it worked.
 type Failure struct {
-	Text   string
-	Button *Button // nil when no click helps
+	// Uncertain means Add got no confirmation. Keep the message for the user
+	// to decide whether to send again.
+	Uncertain bool
+	Text      string
+	Button    *Button // nil when no click helps
 	// Gone says that the engine does not have the conversation of Order.Resume.
 	Gone bool
 	// Missing says that the engine's program is not on this computer, so to send the same
@@ -291,8 +294,10 @@ type Activity struct {
 // Question waits for one click. Its text can have several lines, such as the
 // change of a file that the user is asked to allow.
 type Question struct {
-	ID   string
-	Text string
+	// Withdrawn retires the earlier question with this ID. Only ID is set with it.
+	Withdrawn bool
+	ID        string
+	Text      string
 	// Reason is why the engine asks, or what it says that a command does: one line in
 	// the engine's own words, so not a fact. Text does not repeat it. Mostly it is empty.
 	Reason string
