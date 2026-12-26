@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"slices"
 	"strconv"
 	"time"
 )
@@ -19,7 +18,7 @@ type asking struct {
 	of     *question
 	text   string
 	sent   time.Time
-	answer string // "pending", "allow", "decline", "expired", or the pressed words
+	answer string // "pending", "decline", "expired", or the pressed words
 	took   time.Duration
 }
 
@@ -51,19 +50,16 @@ func (c *Chat) noteAnswer(q *question, choice Choice) {
 		if choice.Label == "" {
 			a.answer, a.took = "pending", 0
 		} else if a.answer == "pending" || a.answer == "expired" {
-			a.answer, a.took = verdict(q.Question, choice), time.Since(a.sent)
+			a.answer, a.took = verdict(choice), time.Since(a.sent)
 		}
 	}
 }
 
-// verdict is what a press means. Only a question that can be refused is allowed
-// or refused; any other one has its answer in words.
-func verdict(q Question, choice Choice) string {
+// A question can offer a refusal alongside several answers, including “No”.
+// Only the refusal has a known meaning. Keep the other answers in words.
+func verdict(choice Choice) string {
 	if choice.No {
 		return "decline"
-	}
-	if slices.ContainsFunc(q.Choices, func(c Choice) bool { return c.No }) {
-		return "allow"
 	}
 	return "You answered “" + choice.Label + "”"
 }

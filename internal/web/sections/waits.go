@@ -25,6 +25,9 @@ func (p *Pages) waits(frame, console fields) {
 		one := out[len(out)-1].(fields)
 		one["since"] = q.At
 		if p.work.Answers() && len(q.Choices) > 0 {
+			if q.Start {
+				one["start"], one["change"], one["no"] = true, q.Change, q.No
+			}
 			one["job"], one["question"], one["choices"], one["plan"], one["reason"] = q.ID, q.Card, q.Choices, q.Plan, q.Reason
 		}
 	}
@@ -45,7 +48,11 @@ func (p *Pages) waits(frame, console fields) {
 		add("tasks", r.Run, r.Title, "It is built and waits for your word.", false)
 	}
 	for _, r := range p.work.Held() {
-		add("tasks", r.Run, r.Title, "Its worker met a limit. Choose how this work goes on.", false)
+		why := "Its worker met a limit."
+		if r.AccountGone {
+			why = "The chosen account is no longer available."
+		}
+		add("tasks", r.Run, r.Title, why+" Choose how this work goes on.", false)
 	}
 	frame["waits"] = out
 	if attention, _ := console["attention"].(fields); attention != nil {

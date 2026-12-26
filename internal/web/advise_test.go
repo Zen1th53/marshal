@@ -38,7 +38,7 @@ func TestWhoOnlyAdvises(t *testing.T) {
 		feed()
 	}
 	b.run(`document.querySelector(".cp-pick-model").click()`)
-	b.says(`document.querySelector(".cp-adding").textContent`, "Add a second model: GPT", "Codex", "not")
+	b.says(`document.querySelector(".cp-adding").textContent`, "+ Add a model that advises", "Codex", "not")
 	b.calm()
 }
 

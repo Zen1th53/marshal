@@ -586,6 +586,13 @@ func (p *Page) failed(err error) any {
 	return fields{"status": "refused", "state": "changed", "text": ErrMapChanged.Error()}
 }
 
+// Running reports whether the map is being drawn or the code is being read.
+func (p *Page) Running() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.underway() || p.index != nil && !p.index.Finished && !p.index.Failed
+}
+
 func (p *Page) readCode() any {
 	p.mu.Lock()
 	if p.index != nil && !p.index.Finished && !p.index.Failed {

@@ -607,11 +607,6 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 	}
 	if t.second != nil && with.who == "" {
 		with.who = cmp.Or(t.who, Both)
-		defer func() {
-			if why == "" {
-				t.who = "" // it was for this message only
-			}
-		}()
 	}
 	if t.second != nil && with.who != OnlyLead {
 		if why := c.unfit(t.second.engine); why != "" {

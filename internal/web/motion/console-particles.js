@@ -198,6 +198,24 @@
   };
   const ORDER = Object.keys(MOTIONS);
 
+  // The bright core: a second, thin layer of points drawn by the same motion, so it goes
+  // wherever the model's own shape goes. Each function says which points of the shape it
+  // is, and is read twice like the motions: V across, C which ribbon, S the random number.
+  let V = 0, C = 0, S = 0;
+  const CORES = {
+    // The middle of every cloth.
+    silk(v, k, K, s) { V = v * 0.12; C = k; S = s; },
+    // The two middle strings, on both sides of the knots.
+    threads(v, k, K, s) { V = v * 2.0; C = floor(K * 0.5) - mod(k, 2.0); S = s; },
+    // The middle hair of every strand.
+    braid(v, k, K, s) { V = v * 2.0; C = mod(k, 3.0) + 3.0 * floor(ceil(K / 3.0) * 0.5); S = s; },
+    // The middle line of the net.
+    lattice(v, k, K, s) { V = v; C = floor(K * 0.5); S = s * 0.5; },
+    // No line here either: only the dust in the middle.
+    drift(v, k, K, s) { V = v * 0.3; C = k; S = s; },
+  };
+  const CORE = .09;   // points of the core for each point of the shape
+
   // ---------- strength ----------
   // The model's strength and the thinking level make one number; the look follows from it.
   function lookOf(options) {
@@ -215,10 +233,10 @@
       c, light, power,
       // Everything here is a number that moves softly to its new value.
       to: [
-        (.1 + .9 * pow(power, 1.5)) * act.points,      // 0 share of the points
+        (.22 + .78 * pow(power, 1.3)) * act.points,    // 0 share of the points
         (.7 + .42 * power) * act.bright,                   // 1 brightness
         c.speed * (.35 + .9 * power) * act.speed,         // 2 speed
-        (.66 + .34 * power) * act.reach,                  // 3 how far it spreads
+        WIDEN[c.kind] * (.66 + .34 * power) * act.reach,  // 3 how far it spreads
         act.gather, act.dust, act.breath,                 // 4 5 6
         ...colours[0], ...colours[1], ...colours[2],      // 7..15
         options.fill === undefined ? 2 : options.fill,    // 16 how much of the width is filled
@@ -259,6 +277,8 @@
 
   const AMOUNT = {silk: 1.6, threads: .95, braid: 1, lattice: .9, drift: .6};
   const SHINE = {silk: 1.2, threads: 1.65, braid: 1.65, lattice: 1.6, drift: 1.9};
+  // How much taller each shape stands in the bar than it is by itself.
+  const WIDEN = {silk: 1.25, threads: 1.25, braid: 1.2, lattice: 1.35, drift: 1.35};
   const TIGHT = {silk: .62, threads: .34, braid: 1.15, lattice: .5, drift: .62};   // how much of the shape a small square shows
 
   // How the drawing lies in its box, in units of the box's height.
@@ -270,10 +290,10 @@
     scale *= 1 + .25 * wide;
     if (small) { stretch = TIGHT[kind] || 1; scale *= 1.04; }
     let length = (w * abs(cos(angle)) + h * abs(sin(angle))) / (scale * stretch) + (small ? .1 : .5);
-    const area = w * h, count = min(MOST, 3.6 * pow(area, .86) * AMOUNT[kind] * (1 + 1.6 * exp(-area / 9000 / dpr)));
+    const area = w * h, count = min(MOST, 7.2 * pow(area, .86) * AMOUNT[kind] * (1 + 1.6 * exp(-area / 9000 / dpr)));
     // Few points on much room shine more, many on little room less.
     const gain = min(1.3, max(.62, 1.15 * sqrt(.27 * AMOUNT[kind] * area / count)));
-    return {stretch, angle, scale, length, count, gain: gain * SHINE[kind] * (small ? 2.1 : area < 60000 * dpr ? 1.25 : 1), side: min(small ? .16 * w : .12 * w, 46 * dpr), top: small ? .14 * h : .1 * h};
+    return {stretch, angle, scale, length, count, gain: gain * SHINE[kind] * (small ? 2.1 : area < 60000 * dpr ? 1.25 : 1), side: 5 * dpr, top: .04 * h};
   }
 
   // Lines closer than about three pixels would melt into a haze: a low box shows fewer.
@@ -285,10 +305,13 @@
   const VERTEX = `#version 300 es
 precision highp float; precision highp int;
 layout(location=0) in vec4 p; layout(location=1) in vec4 r;
-uniform vec2 box, rim; uniform float gain; uniform vec4 lay; uniform float K, N, T, F, q, dpr, second, light;
+uniform vec2 box, rim; uniform float gain; uniform vec4 lay; uniform float K, N, T, F, q, dpr, second, light, core;
 uniform float d[17];
 out vec4 ink; out float size;
-float X, Y, Z, B;
+float X, Y, Z, B, V, C, S;
+void heart(float v, float k, float K, float s) {
+HEART
+}
 void motion(float l, float v, float k, float K, float s, float T, float F, float q) {
 BODY
 }
@@ -299,7 +322,11 @@ void main() {
   if (seen <= 0.0) return;
   float k = floor(p.z * K * 0.99999), v = p.y * 2.0 - 1.0;
   float a = fract(p.x + F * 0.05 * (0.8 + 0.4 * r.w));
-  motion((a - 0.5) * lay.w, v * (1.0 - d[4] * 0.75), k, K, p.w, T, F, q);
+  V = v; C = k; S = p.w;
+  if (core > 0.5) heart(v, k, K, p.w);
+  k = C;
+  motion((a - 0.5) * lay.w, V * (1.0 - d[4] * 0.75), k, K, S, T, F, q);
+  B = mix(B, 1.1 + 0.3 * B, core);
   vec2 bell = (r.xy - 0.5) * 8.0;
   float far = pow(r.z, 9.0);
   Y *= d[3] * (1.0 + 0.05 * d[6] * sin(T * 1.4)) * (1.0 - 0.35 * d[4]);
@@ -308,7 +335,7 @@ void main() {
   vec2 at = vec2(X * lay.x, Y) + bell * (0.0022 + 0.05 * far * d[5] + 0.012 * max(0.0, d[5] - 1.0));
   float c = cos(lay.y), n = sin(lay.y);
   at = vec2(at.x * c - at.y * n, at.x * n + at.y * c) * lay.z;
-  float side = (at.x + box.x * 0.5) / box.x, soft = min(0.16, 26.0 * dpr / box.x);
+  float side = (at.x + box.x * 0.5) / box.x, soft = min(0.16, 5.0 * dpr / box.x);
   float front = d[16] - side;
   float rag = front / soft - r.z * r.z * 1.6;
   at.y += bell.y * lay.z * 0.05 * (1.0 - smoothstep(0.0, 2.2, front / soft));
@@ -321,11 +348,13 @@ void main() {
   float other = second > 0.5 ? step(second - 1.5, mod(k, second)) : 0.0;
   vec3 body = mix(vec3(d[7], d[8], d[9]), vec3(d[13], d[14], d[15]), other);
   vec3 tone = mix(body, mix(vec3(d[10], d[11], d[12]), body, other * 0.8), smoothstep(0.55, 1.35, b));
+  // The core is a lighter tone of the same colour, also on paper, where bright is dark ink.
+  if (core > 0.5) tone = light > 0.5 ? mix(body, vec3(1.0), 0.42) : mix(tone, vec3(1.0), 0.3);
   size = max(1.0, dpr * (0.56 + 0.26 * smoothstep(0.7, 1.4, b) + 0.4 * step(0.992, r.w)));
   // One point in fifty is a wide, faint one: together they are the light around a ribbon.
-  float halo = light < 0.5 ? step(0.98, fract(r.w * 61.0)) : 0.0;
+  float halo = light + core < 0.5 ? step(0.98, fract(r.w * 61.0)) : 0.0;
   alpha *= gain * d[1] * (0.2 + 0.62 * b) * (1.0 - 0.35 * far);
-  ink = light > 0.5 ? vec4(tone, 1.0) * min(1.0, alpha * 1.5) : vec4(tone, 0.7) * min(1.0, alpha) * mix(1.0, 0.05, halo);
+  ink = light > 0.5 ? vec4(tone, 1.0) * min(1.0, alpha * 1.5) : vec4(tone, mix(0.7, 1.0, core)) * min(1.0, alpha) * mix(1.0, 0.05, halo);
   size = mix(size, min(11.0 * dpr, box.y * 0.3), halo);
   gl_PointSize = size + 1.0;
   gl_Position = vec4(at.x / box.x * 2.0, -at.y / box.y * 2.0, 0.0, 1.0);
@@ -360,16 +389,19 @@ void main() {
     };
     const fragment = shader(gl.FRAGMENT_SHADER, FRAGMENT);
     programs = {};
+    const source = fn => {
+      const text = fn.toString();
+      return text.slice(text.indexOf("{") + 1, text.lastIndexOf("}")).replace(/\blet\b/g, "float");
+    };
     for (const kind of ORDER) {
-      const text = MOTIONS[kind].toString();
-      const body = text.slice(text.indexOf("{") + 1, text.lastIndexOf("}")).replace(/\blet\b/g, "float");
+      const text = VERTEX.replace("HEART", () => source(CORES[kind])).replace("BODY", () => source(MOTIONS[kind]));
       const program = gl.createProgram();
-      gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX.replace("BODY", () => body)));
+      gl.attachShader(program, shader(gl.VERTEX_SHADER, text));
       gl.attachShader(program, fragment);
       gl.linkProgram(program);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program) || "link");
       const at = {};
-      for (const name of ["rim", "gain", "box", "lay", "K", "N", "T", "F", "q", "dpr", "second", "light", "d"]) at[name] = gl.getUniformLocation(program, name);
+      for (const name of ["rim", "gain", "box", "lay", "K", "N", "T", "F", "q", "dpr", "second", "light", "core", "d"]) at[name] = gl.getUniformLocation(program, name);
       programs[kind] = {program, at};
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -421,12 +453,16 @@ void main() {
       gl.useProgram(program);
       gl.uniform2f(at.box, item.w, item.h); gl.uniform2f(at.rim, lay.side, lay.top); gl.uniform1f(at.gain, lay.gain / sqrt(quality));
       gl.uniform4f(at.lay, lay.stretch, lay.angle, lay.scale, lay.length);
-      gl.uniform1f(at.K, linesIn(item, layer.c)); gl.uniform1f(at.N, total);
+      gl.uniform1f(at.K, linesIn(item, layer.c));
       gl.uniform1f(at.T, layer.T); gl.uniform1f(at.F, layer.F);
       gl.uniform1f(at.q, layer.c.seed); gl.uniform1f(at.dpr, item.dpr);
       gl.uniform1f(at.second, layer.c.second); gl.uniform1f(at.light, layer.light ? 1 : 0);
       gl.uniform1fv(at.d, d);
-      gl.drawArrays(gl.POINTS, 0, Math.ceil(min(1, max(0, d[0])) * total));
+      for (const core of [0, 1]) {
+        const N = core ? total * CORE : total;
+        gl.uniform1f(at.core, core); gl.uniform1f(at.N, N);
+        gl.drawArrays(gl.POINTS, 0, Math.ceil(min(1, max(0, d[0])) * N));
+      }
     }
   }
 
@@ -438,12 +474,18 @@ void main() {
     out.fill(0);
     for (const layer of item.layers) {
       const d = layer.now, c = layer.c, move = MOTIONS[c.kind], K = linesIn(item, c), lay = item.lay[c.kind], full = lay.count;
-      const total = min(full, PLAIN_MOST), many = min(1, d[0]) * total, gain = lay.gain * sqrt(full / total) * (layer.light ? 1.9 : 1.3);
-      const co = cos(lay.angle), si = sin(lay.angle), soft = min(.16, 26 * dpr / w);
-      for (let i = 0; i < many; i++) {
-        const o = i * 8, U = 1 / 65535, k = floor(data[o + 2] * U * K * .99999), rz = data[o + 6] * U, far = pow(rz, 9);
+      const total = min(full, PLAIN_MOST), many = min(1, d[0]) * total, core = many * CORE, gain = lay.gain * sqrt(full / total) * (layer.light ? 1.9 : 1.3);
+      const co = cos(lay.angle), si = sin(lay.angle), soft = min(.16, 5 * dpr / w);
+      // First the shape, then its core over it.
+      for (let j = 0; j < many + core; j++) {
+        const heart = j >= many, i = heart ? j - ceil(many) : j;
+        const o = i * 8, U = 1 / 65535, rz = data[o + 6] * U, far = pow(rz, 9);
         const a = fract(data[o] * U + layer.F * .05 * (.8 + .4 * data[o + 7] * U));
-        move((a - .5) * lay.length, (data[o + 1] * U * 2 - 1) * (1 - d[4] * .75), k, K, data[o + 3] * U, layer.T, layer.F, c.seed);
+        V = data[o + 1] * U * 2 - 1; C = floor(data[o + 2] * U * K * .99999); S = data[o + 3] * U;
+        if (heart) CORES[c.kind](V, C, K, S);
+        const k = C;
+        move((a - .5) * lay.length, V * (1 - d[4] * .75), k, K, S, layer.T, layer.F, c.seed);
+        if (heart) B = 1.1 + .3 * B;
         const wide = .0022 + .05 * far * d[5] + .012 * max(0, d[5] - 1);
         const x = X * lay.stretch + (data[o + 4] * U - .5) * 8 * wide;
         const most = .44 * h / lay.scale, y = most * Math.tanh(Y * d[3] * (1 + .05 * d[6] * sin(layer.T * 1.4)) * (1 - .35 * d[4]) / most) + (data[o + 5] * U - .5) * 8 * wide;
@@ -456,7 +498,7 @@ void main() {
         const alpha = min(1, gain * d[1] * (.22 + .62 * b)), at = 4 * (py * w + px), base = other ? 13 : 7;
         const keep = layer.light ? out[at + 3] / 255 : 0;
         for (let n = 0; n < 3; n++) {
-          const tone = 255 * mix(d[base + n], d[10 + n], t * (other ? .35 : 1));
+          const own = mix(d[base + n], d[10 + n], heart && layer.light ? 0 : t * (other ? .35 : 1)), tone = 255 * (heart ? mix(own, 1, layer.light ? .42 : .3) : own);
           out[at + n] = layer.light ? tone : min(255, max(out[at + n], tone));
         }
         out[at + 3] = min(255, layer.light ? 255 * (keep + alpha * (1 - keep)) : out[at + 3] + 255 * alpha);

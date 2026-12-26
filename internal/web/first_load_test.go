@@ -53,8 +53,8 @@ func TestFirstLoad(t *testing.T) {
 					switch v.talk {
 					case "open":
 						b.says(theThread, "Old words", "Old reply")
-						// The provider's part of the box, with the list of files that it takes from an earlier script.
-						b.says(`["cp-pick-model", "cx-files"].map(c => document.querySelectorAll("#console-composer ." + c).length)`, "2,1") // the chip of a second model is there, unseen
+						// The provider's part of the box, with the engine functions that it takes from an earlier script.
+						b.says(`["cp-pick-model", "cx-functions"].map(c => document.querySelectorAll("#console-composer ." + c).length)`, "2,1") // the chip of a second model is there, unseen
 					case "asks":
 						b.says(theThread, "Look")
 						b.says(`document.querySelector("#console-attention").querySelectorAll(".ck-plan .rd-head").map(n => n.textContent).join()`, "Add a file")

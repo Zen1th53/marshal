@@ -3,28 +3,29 @@
 //
 //   const level = consoleLevel(() => list, option => ...);
 //   level.look({model, provider, activity})     whose particles they are
-//   level.update(list, currentIndex, usable)    options are {id, name}
+//   level.update(list, currentIndex, usable)    options are {id, name, isDefault}
 //   level.settle()                              sends what the keys chose last
 //
-// A round handle stands on the level that is chosen, at the end of the particles.
+// A pill names the chosen level at the end of the particles.
 // It follows the hand, with a soft pull to each step. A choice goes out when the
 // pointer lets go, or when the keys rest. Without the drawing it is a plain bar.
 globalThis.consoleLevel = function (options, choose) {
   "use strict";
   const make = (tag, cls) => { const el = document.createElement(tag); el.className = cls; return el; };
-  const first = 100, inset = 14;    // the end of the first step, and how far a dot stands before its step's end
+  const inset = 14;    // how far a dot stands before its step's end
   const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
-  const element = make("div", "cl-track"), clip = make("div", "cl-clip"), fill = make("div", "cl-fill"), dots = make("div", "cl-dots"), name = make("div", "cl-name"), knob = make("div", "cl-knob");
-  let count = 0, at = -1, held = null, usable = false, timer = null, word = null;
+  const element = make("div", "cl-track"), clip = make("div", "cl-clip"), fill = make("div", "cl-fill"), dots = make("div", "cl-dots"), pill = make("div", "cl-pill"), word = make("span", "cl-word");
+  let levels = [], count = 0, at = -1, held = null, usable = false, timer = null, first = 0;
   let model = {}, dust = null, width = 0, pos = 0, goal = 0, grab = 0, grip = false, frame = 0, last = 0, glide = null;
   element.setAttribute("role", "slider");
   element.setAttribute("aria-label", "Thinking level");
   element.setAttribute("aria-valuemin", "1");
   element.setAttribute("data-choice", "level");
   element.tabIndex = 0;
-  clip.append(fill, dots);
-  knob.setAttribute("aria-hidden", "true");
-  element.append(clip, name, knob);
+  clip.append(fill);
+  pill.setAttribute("aria-hidden", "true");
+  pill.append(word);
+  element.append(clip, pill, dots);
 
   const share = i => count > 1 ? Math.max(0, i) / (count - 1) : 1;
   const end = p => first + p * (width - first);
@@ -32,23 +33,18 @@ globalThis.consoleLevel = function (options, choose) {
 
   function paint() {
     const particles = globalThis.MarshalParticles, now = held ?? at;
-    if (!particles || !width || now < 0) return;
+    if (!particles || !width || now < 0) return follow();
     // A preview of the level, so the particles move as they do at work.
     const look = {...model, activity: "working", theme: theme(), level: {index: now, count}, parts: count, fill: end(pos) / width};
     if (dust) dust.set(look);
     else dust = particles.create(fill, look);
     follow();
   }
-  // The name steps aside where the handle would stand on it.
-  function handle() {
-    knob.hidden = !width || (held ?? at) < 0;
-    if (knob.hidden) return;
-    const x = end(pos) - inset, off = x - width / 2, room = (word?.offsetWidth || 0) / 2 + 18;
-    knob.style.transform = `translateX(${x}px)`;
-    name.style.transform = `translateX(${Math.abs(off) < room ? off - (off < 0 ? -room : room) : 0}px)`;
-  }
   function follow() {
-    handle();
+    pill.hidden = !width || (held ?? at) < 0;
+    pill.style.maxWidth = `${Math.max(0, end(pos) - 8)}px`;
+    pill.style.transform = `translateX(${end(pos) - 4}px) translateX(-100%)`;
+    [...dots.children].forEach((dot, i) => { dot.hidden = share(i) <= pos && !dot.hasAttribute("data-default"); });
     if (!dust) return;
     const part = end(pos) / width;
     dust.set({fill: part});
@@ -77,13 +73,9 @@ globalThis.consoleLevel = function (options, choose) {
     else if (!frame) { last = performance.now(); frame = requestAnimationFrame(tick); }
   }
   function say() {
-    const now = held ?? at, o = options()[now], text = o ? o.name || o.id : "not known";
-    if (word?.textContent !== text) {
-      const next = make("span", word && !document.hidden ? "cl-word cl-turn" : "cl-word");
-      next.textContent = text;
-      name.replaceChildren(next);
-      word = next;
-    }
+    const now = held ?? at, o = levels[now], text = o ? o.name || o.id : "not known";
+    const label = text.toLowerCase();
+    if (word.textContent !== label) word.textContent = label;
     element.setAttribute("aria-valuenow", String(now + 1));
     element.setAttribute("aria-valuetext", text);
   }
@@ -98,12 +90,16 @@ globalThis.consoleLevel = function (options, choose) {
   }
   function update(list, current, can) {
     usable = can;
+    levels = list;
     if (list.length !== count) {
       count = list.length;
       element.setAttribute("aria-valuemax", String(count));
       dots.replaceChildren(...list.map(() => make("i", "")));
       stand();
     }
+    [...dots.children].forEach((dot, i) => {
+      dot.toggleAttribute("data-default", !!list[i].isDefault);
+    });
     element.setAttribute("aria-disabled", String(!can));
     at = current;
     draw();
@@ -140,8 +136,8 @@ globalThis.consoleLevel = function (options, choose) {
     element.setPointerCapture?.(e.pointerId);
     element.setAttribute("data-held", "");
     grip = true;
-    const ends = end(pos), x = place(e);
-    grab = Math.abs(ends - inset - x) <= 18 ? ends - x : inset;    // took the end, or pressed elsewhere
+    const x = place(e);
+    grab = pill.contains(e.target) ? end(pos) - x : inset;
     drag(e);
   });
   element.addEventListener("pointermove", e => { if (grip) drag(e); });
@@ -168,6 +164,7 @@ globalThis.consoleLevel = function (options, choose) {
     if (!now || now === width) return;
     const fresh = !width;
     width = now;
+    first = Math.min(100, width * .55);
     if (fresh) pos = goal;
     stand();
     paint();

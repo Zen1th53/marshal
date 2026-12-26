@@ -11,7 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/web"
 )
 
-const startCard = "Start a worker for this: Page\nWho does it: Claude · Opus · Ask first\nIt works on a branch of its own."
+const startCard = "Start a worker for this: Page\nMake the heading short.\nKeep the links.\nCheck the result.\nWho does it: Claude · Opus · Ask first\nIt works on a branch of its own."
 
 // A worker that was ordered in the chat is allowed on the card in the chat. Until then
 // it has not begun, and nothing counts it as work. The same words asked by the next
@@ -19,6 +19,12 @@ const startCard = "Start a worker for this: Page\nWho does it: Claude · Opus ·
 func TestAWorkerIsAllowedInTheChat(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
+	engines := needs.Conversation.Engines
+	needs.Conversation.Engines = func(ctx context.Context) ([]web.Engine, error) {
+		all, err := engines(ctx)
+		all[1].Modes = []web.Mode{{ID: "default", Name: "Default", Start: true}, {ID: "ask", Name: "Ask first"}}
+		return all, err
+	}
 	asks := func(run string) *web.WorkQuestion {
 		return &web.WorkQuestion{ID: "start-" + run, Text: startCard, Choices: []web.WorkChoice{{ID: "yes", Label: "Yes, start it"}, {ID: "no", Label: "No", No: true}}}
 	}
@@ -58,6 +64,11 @@ func TestAWorkerIsAllowedInTheChat(t *testing.T) {
 			return nil
 		},
 	}
+	changed := make(chan web.WorkWith, 1)
+	needs.Work.AnswerJobWith = func(job, q, choice string, with web.WorkWith) error {
+		changed <- with
+		return needs.Work.AnswerJob(job, q, choice)
+	}
 	_, p := openWith(t, needs)
 	p.json("POST", "/api/conversation", fields{"action": "resume", "target": "kept-1"})
 	p.shows("thread.turns.0.prompt", "Old words")
@@ -78,8 +89,11 @@ func TestAWorkerIsAllowedInTheChat(t *testing.T) {
 	}
 	b.says(`document.querySelector("#console-lead").textContent`, "2 questions wait for your answer.")
 	host := `document.querySelector("#console-waits")`
-	b.says(host+`.textContent`, "Who does it: Claude", "Yes, start it", "No", "Open in Tasks")
-	b.run(`press(` + host + `, "Yes, start it: Page")`)
+	b.says(host+`.textContent`, "Who does it: Claude", "Start", "Not now", "Show all", "Open in Tasks")
+	b.run(`globalThis.card = ` + host + `.querySelector("li"); press(card, "Show all"); press(card, "Codex"); press(card, "GPT"); press(card, "high"); press(card, "Ask first")`)
+	b.turns(feed)
+	b.says(`card.textContent`, "Show less", "Who does it: Codex · GPT · high effort · Ask first")
+	b.run(`press(card, "Start: Page")`)
 	hear := func() string {
 		select {
 		case got := <-answered:
@@ -90,15 +104,23 @@ func TestAWorkerIsAllowedInTheChat(t *testing.T) {
 		}
 	}
 	first := hear()
+	select {
+	case with := <-changed:
+		if with.Engine != "codex" || with.Model != "gpt" || with.Effort != "high" || with.Mode != "ask" {
+			t.Fatalf("wrong worker: %+v", with)
+		}
+	default:
+		t.Fatal("the worker choice was lost")
+	}
 	b.turns(feed)
 	// The second click of a double-click on the first is no answer to the next one.
-	b.run(`{ const e = new Event("click", {bubbles: true}); e.detail = 2; ` + host + `.querySelectorAll("button").find(n => n.textContent === "Yes, start it").dispatchEvent(e); }`)
+	b.run(`{ const e = new Event("click", {bubbles: true}); e.detail = 2; ` + host + `.querySelectorAll("button").find(n => n.textContent === "Start").dispatchEvent(e); }`)
 	select {
 	case got := <-answered:
 		t.Errorf("a double-click answered %s", got)
 	default:
 	}
-	b.run(`press(` + host + `, "No: Page")`)
+	b.run(`press(` + host + `, "Not now: Page")`)
 	got := []string{first, hear()}
 	job, other := first[:2], "r1"
 	if job == "r1" {
@@ -225,6 +247,15 @@ func TestOwnFilesInTheWay(t *testing.T) {
 		t.Error("it says that an Accept was refused, and nobody pressed it")
 	}
 	p.says(p.do("work", "settle", fields{"id": "r"}), "refused", "b.md is open")
+	needs.Work.Settle = func(context.Context, string, []string, bool) (string, error) { return "", nil }
+	needs.Work.Accept = func(context.Context, string) (web.Delivery, error) {
+		return web.Delivery{}, errors.New("Nothing was merged.")
+	}
+	_, p = openWith(t, needs)
+	p.shows("places.work.loaded", true)
+	if got := p.do("work", "settle", fields{"id": "r"})["text"]; got != "Nothing was merged." {
+		t.Errorf("Accept says %q", got)
+	}
 
 	b := newBrowser(t)
 	b.section("tasks", "console-tasks.js")
@@ -265,5 +296,38 @@ func TestStopOfOneReplyIsDoneWithThePress(t *testing.T) {
 	if got := b.says(`sent.join()`); got != "second,second,second" {
 		t.Errorf("a key and a finger stopped %s", got)
 	}
+	b.calm()
+}
+
+// A run has the same decisions in the chat as on its Tasks row.
+func TestReviewedWorkInChat(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	var accepted kept[bool]
+	needs.Work = web.WorkNeeds{
+		Runs: func() ([]web.Run, error) {
+			run := web.Run{ID: "r", Task: web.Task{Title: "Page"}, Into: "main", State: web.RunFinished,
+				Review: &web.Review{Findings: []web.WorkFinding{{Wrong: "Missing heading"}}}, Conflict: []string{"page.html"}}
+			if accepted.get() {
+				run.State = web.RunAccepted
+			}
+			return []web.Run{run}, nil
+		},
+		Accept: func(_ context.Context, run string) (web.Delivery, error) {
+			accepted.set(run == "r")
+			return web.Delivery{Into: "main"}, nil
+		},
+		Decline: func(context.Context, string) (web.Delivery, error) { return web.Delivery{}, nil },
+		GoOn:    func(context.Context, string, string, web.WorkWith) <-chan web.WorkEvent { return nil },
+	}
+	_, p := openWith(t, needs)
+	p.shows("waits.0.id", "r")
+	b, draw := drawn(t, p)
+	b.says(`document.querySelector("#console-waits").textContent`, "Missing heading", "Let a worker repair it", "Send back with findings", "Accept into main", "Decline")
+	b.run(`press(document.querySelector("#console-waits"), "Accept into main: Page")`)
+	p.shows("places.work.runs.0.state", "accepted")
+	p.shows("waits.0", nil)
+	draw()
+	b.says(`document.querySelector("#console-waits").children.length`, "0")
 	b.calm()
 }

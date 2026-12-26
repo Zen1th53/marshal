@@ -23,7 +23,7 @@ function createConsoleBox(input, host) {
     return el;
   }
 
-  const files = button("cp-pick cx-files", "Name a file", () => toggle("files", files));
+  const files = button("cp-pick", "Name a file", () => toggle("files", files));
   const functions = button("cp-pick cx-functions", "Its functions", () => toggle("functions", functions));
   for (const el of [files, functions]) {
     el.setAttribute("aria-expanded", "false");

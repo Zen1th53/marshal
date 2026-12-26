@@ -10,6 +10,7 @@ globalThis.consolePair = (() => {
   "use strict";
   const names = () => globalThis.consoleNames;
   const nameOf = turn => [names()?.engineName(turn.engine) || turn.engine, names()?.modelName(turn.model) || turn.model].filter(Boolean).join(" / ");
+  const modelOf = turn => names()?.modelName(turn.model) || turn.model || names()?.engineName(turn.engine) || turn.engine;
   // The second click of a double-click is no second press.
   const once = f => event => { if (!(event?.detail > 1)) f(); };
 
@@ -32,9 +33,10 @@ globalThis.consolePair = (() => {
         if (!done) once(end)(event);
       });
       row.append(who, role, stop);
-      return {row, text: () => who.textContent + " " + role.textContent, render(text, state, grows, data) {
+      return {row, button: stop, text: () => who.textContent + " " + role.textContent, render(text, state, grows, data) {
         of = data;
-        label(who, text);
+        label(who, data.name || text);
+        who.title = text;
         label(role, data.role === "lead" ? "leads" : "advises");
         stop.hidden = !data.runs || !press();
         stop.setAttribute("aria-label", "Stop " + text);
@@ -61,10 +63,20 @@ globalThis.consolePair = (() => {
       return [
         ...(turn.alone ? [["Go on with " + turn.alone.name + " only", {action: "alone", value: turn.alone.who}]] : []),
         ...(turn.act ? [["Let the lead act on this", {action: "act-on", turn: turn.id}]] : []),
-        ...(turn.swap ? [["Swap", {action: "swap"}, turn.swapSays]] : [])
+        ...(turn.swap ? [["Swap", {action: "swap"}, turn.swapSays && "If you swap: " + turn.swapSays]] : [])
       ];
     }
-    return {name, presses, below, nameOf};
+    function columns() {
+      const pair = {row: node("li", "ct-pair")};
+      for (const role of ["lead", "second"]) {
+        const box = node("section", "ct-column ct-" + role + "-column"), list = node("ol", "ct-list");
+        box.append(list);
+        pair.row.append(box);
+        pair[role] = {box, list, pair};
+      }
+      return pair;
+    }
+    return {name, presses, below, nameOf, modelOf, columns};
   }
 
   function controls(make, button, act) {
@@ -77,46 +89,46 @@ globalThis.consolePair = (() => {
       chip.append(el);
       value[kind].pick = el;
     }
-    // Who should answer the message that is being written.
-    const who = make("span", "cp-who"), choices = {};
-    who.setAttribute("role", "group");
-    who.setAttribute("aria-label", "Who should answer?");
-    who.append(make("span", "cp-who-ask", "Who should answer?"));
+    const off = button("cp-two-off", "×", () => act.send({action: "second", value: "remove"}));
+    off.title = "Remove the model that advises";
+    off.setAttribute("aria-label", off.title);
+    chip.append(off);
+    const who = button("cp-who", "", () => act.openWho(who)), choices = {};
+    who.setAttribute("aria-haspopup", "dialog");
     for (const one of ["both", "lead", "second"]) {
       choices[one] = button("cp-who-one", "", () => act.who(one));
-      who.append(choices[one]);
     }
-    choices.both.textContent = "Both";
+    choices.both.textContent = "to both";
 
-    // In the model window: whose model is chosen there, and the way to one or two.
-    const tabs = make("div", "cp-seats"), seats = {};
-    for (const one of ["lead", "second"]) {
-      seats[one] = button("cp-seat", "", () => act.seat(one));
-      tabs.append(seats[one]);
-    }
+    const heading = make("div", "cp-adviser");
+    heading.append(button("cp-back", "← Back", () => act.seat(false)), make("strong", "", "Choose the model that advises"));
+    const more = make("div", "cp-adding");
+    const add = button("cp-add", "", () => act.seat(true));
     const swap = button("cp-seat-act", "Swap", () => act.send({action: "swap"}));
     swap.title = "The second leads from the next message on";
-    const remove = button("cp-seat-act", "Remove the second model", () => act.send({action: "second", value: "remove"}));
-    tabs.append(swap, remove);
-    const more = make("div", "cp-adding"), add = button("cp-add", "Add a second model", () => act.send({action: "second", value: "add"}));
-    add.title = "It answers beside the first one and only advises";
+    const remove = button("cp-seat-act", "remove", () => act.send({action: "second", value: "remove"}));
+    remove.setAttribute("aria-label", "Remove the model that advises");
     const says = make("p", "cp-hint");
-    more.append(add, says);
+    more.append(add, remove, swap, says);
+
+    function windowFor(facts, usable, seat) {
+      const s = facts?.second, adds = !s && facts?.adds;
+      heading.hidden = !seat;
+      more.hidden = !!seat || !usable || !(s || facts?.can?.two || adds?.says);
+      add.hidden = !s && !facts?.can?.two;
+      put(add, s ? "Advises: " + (value.model.textContent || s.name) + " · change" : "+ Add a model that advises");
+      swap.hidden = remove.hidden = !s;
+      put(says, adds?.says || "");
+      says.hidden = !adds?.says;
+    }
 
     function put(el, text) { if (el.textContent !== text) el.textContent = text; }
     const called = (list, id, name) => list?.find(o => o.id === id)?.name || name?.(id) || id || "";
 
-    // state: {facts, usable, online, picked, seat, setting}
-    function update({facts, usable, online, picked, seat, setting}) {
+    // state: {facts, usable, online, picked, setting}
+    function update({facts, usable, online, picked, setting}) {
       const s = facts?.second, model = s && called(s.model.options, s.model.current, id => s.model.name || names()?.modelName(id)), level = s && called(s.level.options, s.level.current, names()?.levelName);
-      chip.hidden = who.hidden = tabs.hidden = !s;
-      const adds = !s && facts?.adds;
-      // Where no engine can be the second, the reason stands there instead of the button.
-      more.hidden = !!s || !(facts?.can?.two || adds?.says) || !usable;
-      add.hidden = !facts?.can?.two;
-      put(add, "Add a second model" + (adds?.model ? ": " + adds.model : ""));
-      put(says, adds?.says || "");
-      says.hidden = !adds?.says;
+      chip.hidden = who.hidden = !s;
       if (!s) return;
       const engine = names()?.engineName(s.provider) || s.provider;
       for (const [kind, words] of [["model", model || engine], ["level", level]]) {
@@ -126,18 +138,20 @@ globalThis.consolePair = (() => {
         pick.disabled = !online;
         pick.setAttribute("aria-label", (kind === "model" ? "Second model: " + engine + " " : "Thinking level of the second model: ") + (words || "not known yet"));
       }
-      put(choices.lead, "Only " + facts.leads);
-      put(choices.second, "Only " + s.name);
+      off.disabled = !usable;
+      const lead = called(facts.model?.options, facts.model?.current, id => facts.model?.name || names()?.modelName(id));
+      put(choices.lead, "only " + (lead || "lead"));
+      put(choices.second, "only " + (model || "second"));
+      const selected = picked || facts.who || "both";
+      put(who, choices[selected].textContent);
+      who.title = who.textContent;
+      who.disabled = !usable;
       for (const one of Object.keys(choices)) {
-        choices[one].setAttribute("aria-pressed", String((picked || facts.who) === one));
+        choices[one].setAttribute("aria-pressed", String(selected === one));
         choices[one].disabled = !usable;
       }
-      put(seats.lead, "Lead: " + (called(facts.model?.options, facts.model?.current, id => facts.model.name || names()?.modelName(id)) || facts.leads));
-      put(seats.second, "Second: " + (model || engine));
-      for (const one of Object.keys(seats)) seats[one].setAttribute("aria-pressed", String((seat || "lead") === one));
-      swap.disabled = remove.disabled = !usable;
     }
-    return {chip, who, tabs, more, update};
+    return {chip, who, recipients: Object.values(choices), heading, more, windowFor, update};
   }
 
   return Object.freeze({thread, controls, nameOf});

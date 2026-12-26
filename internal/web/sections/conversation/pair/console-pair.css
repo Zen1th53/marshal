@@ -1,38 +1,72 @@
-/* Two models in one conversation. In the thread: a name over each reply, and the
-   buttons below it. The replies stand one under the other at every width. */
-.console-thread .ct-list > li.ct-time.ct-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 22px; }
+/* The conversation can be narrow even in a wide window. */
+.console-thread .ct-frame { container-type:inline-size; }
+.console-thread .ct-pair { display:grid; gap:22px; align-items:start; grid-template-columns:minmax(0,1fr); }
+@container (min-width:640px) {
+  .console-thread .ct-split .ct-lead-column:has(.ca-card) { align-self:stretch; display:flex; flex-direction:column; }
+  #console-shell #console-thread .ct-split .ct-lead-column #console-attention { margin-top:auto; }
+  .console-thread .ct-split { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+.console-thread .ct-column { --voice:var(--ct-accent); min-width:0; border-left:3px solid var(--voice); padding-left:12px; }
+.console-thread .ct-second-column { --voice:light-dark(#7045b8,#b69aff); }
+#console-shell #console-thread .ct-column #console-attention { margin:0; }
+#console-thread .ct-column .ct-list { width:100%; padding:0; }
+.console-thread .ct-column :is(.ct-tool,.ct-time) { padding-left:0; }
+.console-thread .ct-column .ct-toggle { width:100%; margin-left:0; padding-inline:0 4px; }
+/* The line with the clock says that it writes; the caret has the colour of the voice. */
+.console-thread .ct-split .ct-streaming .ct-state { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.console-thread .ct-column .ct-streaming .ct-body::after { background:var(--voice); }
+.console-thread .ct-column .ct-message { grid-template-columns:minmax(0,1fr); }
+.console-thread .ct-column .ct-about { grid-column:1; }
+.console-thread .ct-column .ct-text .ct-who { order:1; }
+.console-thread .ct-column .ct-list > li + .ct-text { margin-top:10px; }
+.console-thread .ct-column .ct-working { display:flex; align-items:center; gap:8px; }
+.console-thread .ct-column .ct-run { min-width:0; flex-wrap:wrap; gap:4px 8px; }
+.console-thread .ct-column .ct-spin { border-color:var(--voice); border-right-color:transparent; }
+.console-thread .ct-column .ct-voice-role { color:var(--voice); }
+.console-thread .ct-column .ca-head { flex-wrap:wrap; }
+.console-thread .ct-column .ca-face { padding:12px; }
+/* The question of the lead scrolls with its column, so its change may take some height.
+   Nothing lies over its answers, also when the reader has scrolled up to them. */
+#console-shell #console-thread .ct-column .ca-facts:not(.ca-open):has(.ck-change,.ck-plan) { max-height:clamp(150px,30dvh,340px); }
+@media (max-width:719px) { #console-shell #console-thread:has(.ct-column .ca-card) .ct-jump { margin-top:6px; } }
+.console-thread .ct-list > li.ct-time.ct-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 0; }
 .console-thread .ct-voice-name { color: var(--ct-text); font: 600 13px/1.5 var(--sans); }
 .console-thread .ct-voice-role { color: var(--ct-muted); }
 .console-thread .ct-voice-stop { min-height: 28px; }
-.console-thread .ct-voice [hidden] { display: none; }
-.console-thread .ct-list > li.ct-time.ct-presses { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+.console-thread .ct-voice-stop[hidden] { display: none; }
+.console-thread .ct-list > li.ct-time.ct-presses { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
 .console-thread .ct-says { flex: 1 1 240px; align-self: center; color: var(--ct-muted); font: 13px/1.5 var(--sans); }
 @media (pointer: coarse), (max-width: 640px) { .console-thread .ct-voice-stop { min-height: 44px; } }
 
 /* Beside the message box: the second as another chip, and who answers this message. */
-#console-shell .cp-bar:has(.cp-who:not([hidden])) { flex-wrap:wrap; }
 #console-shell .cp-two:not([hidden])::before { content:"+"; align-self:center; padding-inline-start:8px; color:var(--muted); font:12.5px var(--mono); }
-#console-shell .cp-who { flex:none; display:inline-flex; flex-wrap:wrap; align-items:center; gap:0 2px; max-width:100%; }
-#console-shell .cp-who-ask { padding-inline:8px 4px; color:var(--muted); font:12.5px var(--sans); }
-#console-shell .console-compose .cp-who-one[aria-pressed="true"] { color:var(--text); background:var(--hover); font-weight:500; }
+#console-shell .console-compose .cp-who {
+  max-width:min(39vw,240px); white-space:normal; overflow-wrap:anywhere;
+  border-inline-end:1px solid currentColor; border-radius:0; padding-inline-end:24px; position:relative;
+}
+#console-shell .cp-who::after { content:"⌄"; position:absolute; right:8px; }
+#console-shell .console-compose .cp-two-off { min-width:28px; padding:0 4px; font-size:16px; }
+#console-shell .cp-dialog[data-kind="recipients"] { --cp-wide:min(260px,calc(100vw - 24px)); }
+#console-shell .console-compose .cp-who-one { display:block; width:100%; text-align:start; overflow-wrap:anywhere; }
+#console-shell .console-compose .cp-who-one[aria-pressed="true"] { color:var(--text); font-weight:500; }
+#console-shell .cp-who-one[aria-pressed="true"]::after { content:"✓"; float:inline-end; color:var(--ok); }
+/* Two models fill the row. The functions of the lead's engine are behind the +, and
+   so are the permissions while a message can be sent after the reply. How full the
+   conversation is stands under the box too. */
+#console-shell .cp-bar:has(.cp-two:not([hidden])) > .cx-functions,
+#console-shell .cc-base:has(.cp-two:not([hidden])):has(.cc-later:not([hidden])) :is(.cp-pick-mode,.cc-context) { display:none; }
 
 /* In the model window. */
-#console-shell .cp-seats { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; padding:6px; border-bottom:1px solid var(--line); }
-#console-shell .console-compose :is(.cp-seat,.cp-seat-act,.cp-add) { font:13px var(--sans); }
-#console-shell .console-compose .cp-seat[aria-pressed="true"] { color:var(--text); background:color-mix(in oklab,var(--text) 8%,transparent); box-shadow:inset 0 -2px 0 var(--accent); }
-#console-shell .cp-seat + .cp-seat-act { margin-inline-start:auto; }
-#console-shell .cp-adding { grid-area:4 / 1 / auto / -1; padding:4px 6px; border-top:1px solid var(--line); }
-#console-shell .cp-dialog[data-kind="models"][data-two] { grid-template-rows:auto auto minmax(0,1fr) auto; }
-#console-shell .cp-dialog[data-two] > .cp-seats { grid-row:1; }
-#console-shell .cp-dialog[data-two] > .cp-seek { grid-row:2; }
-#console-shell .cp-dialog[data-two] > :is(.cp-makers,.cp-models) { grid-row:3; }
-#console-shell .cp-dialog[data-two] > .cp-foot { grid-row:4; }
+#console-shell .cp-adviser, #console-shell .cp-adding { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; padding:4px 8px; font:13px var(--sans); }
+#console-shell .cp-adding { border-top:1px solid var(--line); }
+/* On a phone the list keeps this room: the next step says the same before anything is chosen. */
+@media (max-width:719px) { #console-shell .cp-adding .cp-hint { display:none; } }
+#console-shell .console-compose :is(.cp-back,.cp-seat-act,.cp-add) { font:13px var(--sans); }
+#console-shell .console-compose .cp-add { color:var(--text); border:1px solid var(--control-edge); padding-inline:10px; overflow-wrap:anywhere; }
+#console-shell .console-compose .cp-add:hover { border-color:var(--accent); }
+#console-shell .cp-seat-act + .cp-seat-act { margin-inline-start:auto; }
 
 /* On a phone each of them has a line of its own, and none is behind the dots. */
 @media (max-width:640px) {
-  #console-shell .cp-bar:has(.cp-who:not([hidden])) { grid-area:2 / 1 / auto / 8; }
-  #console-shell .cp-bar:has(.cp-who:not([hidden])) > .cp-pair:not(.cp-two) { flex:0 0 100%; box-sizing:border-box; padding-inline-end:150px; }
   #console-shell .cp-bar > .cp-two:not([hidden]) { flex:0 0 100%; }
-  #console-shell .cp-bar:not([data-open="true"]) > .cp-who:not([hidden]), #console-shell .cp-bar > .cp-who:not([hidden]) { display:inline-flex; flex:0 0 100%; }
-  #console-shell .cp-who-ask { flex:0 0 100%; }
 }
