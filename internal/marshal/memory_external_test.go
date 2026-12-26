@@ -275,9 +275,13 @@ func TestKilledWhileACopyComesBack(t *testing.T) {
 		copies[side] = c.ID
 	}
 	now, changed, halves := "second", 0, 0
+	homes, err := filepath.Glob(filepath.Join(state, "projects", "*", "places"))
+	if err != nil || len(homes) != 1 {
+		t.Fatalf("%v %v", homes, err)
+	}
 	half := func() bool {
-		all, _ := filepath.Glob(filepath.Join(state, "projects", "*", ".restoring"))
-		return len(all) > 0
+		_, err := os.Lstat(filepath.Join(filepath.Dir(homes[0]), ".restoring"))
+		return err == nil
 	}
 	var whole time.Duration // how long the first one takes, which is not killed before its end
 	for round := range 30 {
@@ -310,10 +314,11 @@ func TestKilledWhileACopyComesBack(t *testing.T) {
 		} else if round%3 == 0 { // anywhere
 			time.Sleep(whole * time.Duration(round) / 28)
 		} else { // from the moment when the data are being changed
-			for !half() && !strings.Contains(said.String(), "whole") {
-				time.Sleep(20 * time.Microsecond)
+			for !half() && !strings.Contains(said.String(), "whole") { // without a pause: it can be over in less than a millisecond
 			}
-			time.Sleep(time.Duration(round%3-1) * time.Duration(round) * 100 * time.Microsecond)
+			if round%3 == 2 {
+				time.Sleep(whole * time.Duration(round) / 1000)
+			}
 		}
 		if err := cmd.Process.Signal(syscall.SIGKILL); err != nil {
 			t.Fatalf("it ended by itself: %v %s", err, said)
