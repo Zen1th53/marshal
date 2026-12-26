@@ -35,6 +35,7 @@ func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error
 			m.Effort = cmp.Or(m.Effort, base.Effort)
 		}
 	}
+	m.Account = h.account(m.Engine, m.Account)
 	m.Effort = h.effortOf(m.Engine, m.Model, m.Effort)
 	if m.PermissionMode == "" {
 		if goesOn && m.Engine == base.Engine {
@@ -60,6 +61,15 @@ func (h *Head) effortOf(engine, model, effort string) string {
 
 // whole is a voice with its effort named.
 func (h *Head) whole(v Voice) Voice {
+	v.Account = h.account(v.Engine, v.Account)
 	v.Effort = h.effortOf(v.Engine, v.Model, v.Effort)
 	return v
+}
+
+// Pin the account before matching a session or choosing a session to resume.
+func (h *Head) account(engine, account string) string {
+	if account == "" && engine != "" && h.needs.DefaultAccount != nil {
+		return h.needs.DefaultAccount(engine)
+	}
+	return account
 }

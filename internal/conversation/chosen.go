@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/conversation/pair"
+	"github.com/Zen1th53/marshal/internal/conversation/waiting"
 )
 
 // Who answers in a conversation: one model, or two of which one leads. What the user
@@ -186,7 +187,7 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 	if err != nil {
 		return err
 	}
-	h.leaveOpen(conversation, now, next.Lead)
+	h.leaveOpen(conversation, now, next.on(now))
 	h.leaves(conversation, now, next.on(now))
 	h.board.Chosen(conversation)
 	h.mu.Lock()
@@ -206,9 +207,26 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 // models with each message, and named those from before. With the same engine a message keeps
 // the permission mode that it was written with.
 func (h *Head) leaveOpen(conversation string, before, lead Settings) {
-	_ = h.line.EditAll(conversation, func(body json.RawMessage) json.RawMessage {
-		w := read(body)
-		w.Second = nil
+	leadVoice := lead.voice()
+	_ = h.line.EditAll(conversation, func(item *waiting.Item) {
+		w := read(item.Body)
+		if w.Who == SeatSecond {
+			if w.Second == nil {
+				w.Second = before.Second
+			}
+			switch {
+			case sameRecipient(w.Second, lead.Second):
+				// The adviser is still here.
+			case lead.Second == nil && sameRecipient(w.Second, before.Second) && sameRecipient(w.Second, &leadVoice):
+				// The user explicitly chose this adviser to continue alone.
+				w.Who = ""
+			default:
+				item.Held = true
+			}
+		}
+		if w.Who != SeatSecond {
+			w.Second = nil
+		}
 		if w.Engine == before.Engine && (w.Model == "" || w.Model == before.Model) {
 			w.Account, w.Model, w.Effort = "", "", ""
 			if lead.Engine != before.Engine {
@@ -217,9 +235,9 @@ func (h *Head) leaveOpen(conversation string, before, lead Settings) {
 		}
 		changed, err := json.Marshal(w)
 		if err != nil {
-			return body
+			return
 		}
-		return changed
+		item.Body = changed
 	})
 }
 
@@ -240,6 +258,10 @@ func (h *Head) closeSecond(conversation string) {
 	h.seconds.Drop(conversation)
 }
 
+func sameRecipient(a, b *Voice) bool {
+	return a != nil && b != nil && a.Engine == b.Engine && a.Account == b.Account && a.Model == b.Model
+}
+
 // seated settles who answers a message beside its lead.
 func (h *Head) seated(m Message, isNew bool) (Message, error) {
 	var before Settings
@@ -253,6 +275,9 @@ func (h *Head) seated(m Message, isNew bool) (Message, error) {
 		m.Second = before.Second
 	}
 	if m.Second != nil && m.Second.is(m) { // it leads now, so the one from before advises
+		if m.Who == SeatSecond {
+			return m, errors.New("The second model for this message is now the lead.")
+		}
 		m.Second = nil
 		if was := before.voice(); was.Engine != "" && !was.is(m) {
 			m.Second = &was
@@ -264,6 +289,9 @@ func (h *Head) seated(m Message, isNew bool) (Message, error) {
 		m.Second = &own
 	}
 	if m.Second == nil || m.Second.Engine == "" {
+		if m.Who == SeatSecond {
+			return m, errors.New("Choose a second model before sending this message.")
+		}
 		m.Second, m.Who = nil, ""
 	}
 	if m.Who != SeatLead && m.Who != SeatSecond {

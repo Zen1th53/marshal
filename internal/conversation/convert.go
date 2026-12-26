@@ -115,7 +115,7 @@ func steps(all []reply.Step) []Step {
 }
 
 func added(a reply.Addition) *Added {
-	return &Added{Text: a.Text, Files: convert(a.Files, func(f reply.File) File { return File(f) })}
+	return &Added{ID: a.ID, Text: a.Text, Files: convert(a.Files, func(f reply.File) File { return File(f) })}
 }
 
 func question(q reply.Question) Question {

@@ -59,10 +59,11 @@ func (live *running) passOn(question, choice string) error {
 }
 
 // replies says that the engine has got the message, so that something can be added.
-func (live *running) replies(handle Session) {
+func (live *running) replies(handle Session, m Message) {
 	live.adding.Lock()
 	defer live.adding.Unlock()
 	live.handle = handle
+	live.target = EngineChoice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, PermissionMode: m.PermissionMode}
 }
 
 // replied says that the reply is over. It returns what was added too late for

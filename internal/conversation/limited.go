@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/conversation/limit"
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
+	"github.com/Zen1th53/marshal/internal/conversation/waiting"
 )
 
 // replies gets the reply. When a usage limit is reached or the engine or account is gone, it
@@ -78,7 +79,7 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			if m, noMode, problem = h.settle(m, isNew); problem == nil {
 				problem = noMode
 			}
-			m.Account = other.Account // also when that is empty
+			m.Account = h.account(other.ID, other.Account) // an empty choice means the current default
 			turn.Engine, turn.Account, turn.Model, turn.Effort, turn.PermissionMode = m.Engine, m.Account, m.Model, m.Effort, m.PermissionMode
 			turn.ModeUnknown = noMode != nil
 			turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Account, m.Model)
@@ -179,10 +180,10 @@ func (h *Head) askLimit(stop context.Context, live *running, q Question, until t
 // moveWaiting gives what waits for the engine that has no limit left to the one
 // that the user chose. from is the message that was refused.
 func (h *Head) moveWaiting(from Message, to limit.Engine) {
-	_ = h.line.EditAll(from.Conversation, func(body json.RawMessage) json.RawMessage {
-		w := read(body)
+	_ = h.line.EditAll(from.Conversation, func(item *waiting.Item) {
+		w := read(item.Body)
 		if w.Engine != from.Engine || w.Account != "" && w.Account != from.Account {
-			return body
+			return
 		}
 		w.Engine, w.Account = to.ID, to.Account
 		if to.ID != from.Engine {
@@ -190,8 +191,8 @@ func (h *Head) moveWaiting(from Message, to limit.Engine) {
 		}
 		moved, err := json.Marshal(w)
 		if err != nil {
-			return body
+			return
 		}
-		return moved
+		item.Body = moved
 	})
 }

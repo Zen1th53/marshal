@@ -66,6 +66,7 @@ type Limit struct{ Until time.Time }
 
 // Addition is what the user added to the running turn.
 type Addition struct {
+	ID    string
 	Text  string
 	Files []File
 }

@@ -20,9 +20,11 @@ import (
 
 var (
 	errEmpty   = errors.New("A message needs text or a file.")
-	errNotAdds = errors.New("The engine takes no message while it works. This one goes out first when the reply ends.")
-	errUnsure  = errors.New("It is not known whether the engine got this message. It is held, and goes out only when you send it.")
-	errUnsaved = errors.New("Your answer was given, but what you wrote with it could not be saved.")
+	errNotAdds = errors.New("This message cannot join the current reply. It will go first when the reply ends.")
+	errPending = errors.New("The message could not be saved for delivery, so it is held.")
+	// ErrUnconfirmed is returned by Engine.Add when delivery is uncertain.
+	ErrUnconfirmed = errors.New("It is not known whether the engine got this message. It is held, and goes out only when you send it.")
+	errUnsaved     = errors.New("Your answer was given, but what you wrote with it could not be saved.")
 )
 
 // Waiting is a message that waits for its turn.
@@ -68,7 +70,24 @@ func (h *Head) newLine(store Store) *waiting.Line {
 			return byKey, err
 		},
 		Delete: store.Delete,
-	}, h.book.HasTurn, h.board.Waits)
+	}, h.sent, h.board.Waits)
+}
+
+// A waiting message can become a turn of its own or part of another turn.
+func (h *Head) sent(conversation string, item waiting.Item) bool {
+	if h.book.HasTurn(conversation, item.ID) {
+		return true
+	}
+	if item.Turn == "" {
+		return false
+	}
+	var turn Turn
+	if json.Unmarshal(h.book.Body(conversation, item.Turn), &turn) != nil {
+		return false
+	}
+	return slices.ContainsFunc(turn.Reply, func(p Part) bool {
+		return p.Added != nil && p.Added.ID == item.ID
+	})
 }
 
 // Queue takes a message that waits until the running turn and the messages
@@ -93,6 +112,17 @@ func (h *Head) Queue(m Message) (id string, err error) {
 	}
 	m.Text, m.Files = ready.Text, convert(ready.Files, fromComposeFile)
 	m = h.heard(m)
+	if m.Who == SeatSecond {
+		if now, err := h.GoesOn(m.Conversation); err == nil && now.Second != nil {
+			if m.Second == nil {
+				m.Second = now.Second
+			} else if m.Second.Account == "" && m.Second.Engine == now.Second.Engine && m.Second.Model == now.Second.Model {
+				second := *m.Second
+				second.Account = now.Second.Account
+				m.Second = &second
+			}
+		}
+	}
 	if id, err = h.wait(m, false, false); err != nil {
 		return "", err
 	}
@@ -128,10 +158,13 @@ func read(body json.RawMessage) (w written) {
 	return w
 }
 
-// EditWaiting gives a waiting message another text. Its files stay.
-func (h *Head) EditWaiting(conversation, id, text string) error {
+// EditWaiting changes the text only if it still matches what the editor opened.
+func (h *Head) EditWaiting(conversation, id, original, text string) error {
 	return h.line.Edit(conversation, id, func(body json.RawMessage) (json.RawMessage, error) {
 		w := read(body)
+		if w.Text != original {
+			return nil, errors.New("This message changed in another window. Your edit was not saved.")
+		}
 		if w.Text = strings.TrimSpace(text); w.Text == "" && len(w.Files) == 0 {
 			return nil, errEmpty
 		}
@@ -181,15 +214,14 @@ func (h *Head) SendNow(conversation, id string) error {
 	if !taken {
 		return waiting.ErrGone
 	}
-	switch err := h.add(live, read(item.Body)); err {
+	switch err := h.add(live, item.ID, read(item.Body)); err {
 	case nil:
-		h.line.Gone(conversation)
 		return nil
-	case errUnsure:
+	case ErrUnconfirmed, errPending:
 		h.line.Back(conversation, true)
 		return err
 	}
-	h.line.Back(conversation, false)
+	h.line.Back(conversation, live.byUser())
 	items, err := h.line.List(conversation)
 	if err != nil {
 		return err
@@ -203,25 +235,32 @@ func (h *Head) SendNow(conversation, id string) error {
 }
 
 // add adds a message to the running turn. The error is errNotAdds when the engine
-// does not have it, and errUnsure when that is not known.
-func (h *Head) add(live *running, w written) error {
+// does not have it, and ErrUnconfirmed when that is not known.
+func (h *Head) add(live *running, id string, w written) error {
 	live.adding.Lock()
 	defer live.adding.Unlock()
 	if h.needs.Engine.Add == nil || live.handle == nil || len(live.added) == cap(live.added) {
 		return errNotAdds
 	}
-	if live.paired && w.Who != SeatLead { // the second is to answer it too
+	if !h.matches(live, w) {
+		return errNotAdds
+	}
+	if h.line.Mark(live.conversation, live.turn) != nil {
+		return errPending
+	}
+	if live.byUser() {
 		return errNotAdds
 	}
 	ctx, end := context.WithTimeout(context.Background(), h.patience)
 	defer end()
-	if h.needs.Engine.Add(ctx, live.handle, EngineMessage{Text: voice.Say(w.About, w.Text), Files: w.Files}) != nil {
-		if ctx.Err() != nil {
-			return errUnsure
+	if err := h.needs.Engine.Add(ctx, live.handle, EngineMessage{Text: voice.Say(w.About, w.Text), Files: w.Files}); err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, ErrUnconfirmed) {
+			return ErrUnconfirmed
 		}
 		return errNotAdds
 	}
-	live.added <- reply.Addition{Text: w.Text, Files: convert(w.Files, func(f File) reply.File { return reply.File(f) })}
+	h.line.Added(live.conversation)
+	live.added <- reply.Addition{ID: id, Text: w.Text, Files: convert(w.Files, func(f File) reply.File { return reply.File(f) })}
 	return nil
 }
 
@@ -255,12 +294,51 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 		h.line.Back(conversation, item.Held)
 		return false, errors.New(refusal)
 	}
-	go h.run(stop, live, Message{
+	go h.run(stop, live, w.message(conversation), false)
+	return true, nil
+}
+
+func (w written) message(conversation string) Message {
+	return Message{
 		Conversation: conversation, Text: w.Text, Files: w.Files, Engine: w.Engine, Model: w.Model, Effort: w.Effort,
 		PermissionMode: w.PermissionMode, About: w.About, AboutName: w.AboutName, Account: w.Account,
 		Second: w.Second, Who: w.Who,
-	}, false)
-	return true, nil
+	}
+}
+
+// Only a message for this lead alone can join its reply. Resolve omitted
+// settings just as an independent turn would, including changes in another window.
+func (h *Head) matches(live *running, w written) bool {
+	if w.Who == SeatSecond || live.paired && w.Who != SeatLead {
+		return false
+	}
+	m, noMode, err := h.settle(w.message(live.conversation), false)
+	if err != nil || noMode != nil {
+		return false
+	}
+	m, err = h.seated(m, false)
+	if err != nil || m.Second != nil && m.Who != SeatLead {
+		return false
+	}
+	target := live.target
+	if m.Engine != target.Engine || m.Account != target.Account ||
+		m.Model == "" && target.Model != "" || m.Effort == "" && target.Effort != "" ||
+		m.PermissionMode == "" && target.PermissionMode != "" {
+		return false
+	}
+	if chosen := h.needs.Engine.Chosen; chosen != nil {
+		target.Model, target.Effort = chosen(live.handle)
+	} else if m.Model != "" || m.Effort != "" {
+		return false
+	}
+	if modes := h.needs.Engine.Modes; modes != nil {
+		target.PermissionMode = modes(live.handle).Now
+	} else if m.PermissionMode != "" {
+		return false
+	}
+	return (m.Model == "" || m.Model == target.Model) &&
+		(m.Effort == "" || m.Effort == target.Effort) &&
+		m.PermissionMode == target.PermissionMode
 }
 
 // holdAfter holds what waits when a turn did not end well: it would most likely
@@ -268,6 +346,9 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 func (h *Head) holdAfter(live *running, last Event) {
 	if live.queued && !live.kept {
 		h.line.Back(live.conversation, true)
+		if h.needs.Tell != nil && last.Kind == Failed {
+			h.needs.Tell(last.Text)
+		}
 	}
 	if last.Kind == Failed && !live.free && !live.holds || last.EndedByMarshal {
 		_ = h.line.Hold(live.conversation, true)
@@ -316,7 +397,7 @@ func (h *Head) AnswerWith(conversation, question, choice, words string) error {
 		return errUnsaved
 	}
 	if h.needs.Engine.Add != nil {
-		if err := h.SendNow(conversation, id); errors.Is(err, errUnsure) {
+		if err := h.SendNow(conversation, id); errors.Is(err, ErrUnconfirmed) || errors.Is(err, errPending) {
 			return err
 		} // after any other it waits, first in the line
 	}
