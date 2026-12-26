@@ -54,6 +54,7 @@ type Proposal struct {
 type Plan struct{ Text, Start, Change string }
 
 type Question struct {
+	Withdrawn              bool
 	ID, Text, Reason, Plan string
 	Choices                []Choice
 }
@@ -100,6 +101,9 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 					return
 				}
 				p.mu.Lock()
+				if s.Question != nil && s.Question.Withdrawn {
+					s.Question = nil
+				}
 				p.state = &s
 				p.mu.Unlock()
 				changed()
@@ -127,6 +131,9 @@ func (p *Page) Do(kind string, body json.RawMessage) any {
 	p.mu.Unlock()
 	a.Kind = kind
 	if s == nil || s.Version != a.Version || !s.offers(a) {
+		if kind == "answer" && (s == nil || s.Question == nil || s.Question.ID != a.Question) {
+			return refuse("This question is no longer open.")
+		}
 		return refuse("This choice is not offered.")
 	}
 	a.Engine, a.Model, a.Effort = p.leads()

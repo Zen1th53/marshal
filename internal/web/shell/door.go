@@ -40,7 +40,10 @@ type asking struct {
 // LinkOfRunning asks the Marshal whose door this is, and which runs already, for a
 // fresh link to its page.
 func LinkOfRunning(ctx context.Context, d Door) (string, error) {
-	now := d.read()
+	now, ok := d.read()
+	if !ok {
+		return "", errors.New("The saved browser record could not be read.")
+	}
 	if now.Port <= 0 || now.Port >= 1<<16 || d.Keep == nil {
 		return "", errors.New("the Marshal that runs already has no Web page")
 	}
@@ -50,12 +53,12 @@ func LinkOfRunning(ctx context.Context, d Door) (string, error) {
 	}
 	now.Ask = &asking{Key: hashed(key), Until: time.Now().Add(time.Minute)}
 	if err := d.keep(now); err != nil {
-		return "", err
+		return "", errors.New("Marshal could not save the request to open the page.")
 	}
 	defer func() {
-		if now := d.read(); now.Ask != nil { // that Marshal may have kept something since
-			now.Ask = nil
-			_ = d.keep(now)
+		if current, ok := d.read(); ok && current.Ask != nil && current.Ask.Key == now.Ask.Key { // that Marshal may have kept something since
+			current.Ask = nil
+			_ = d.keep(current)
 		}
 	}()
 	return fresh.Ask(ctx, now.Port, key)
@@ -63,7 +66,8 @@ func LinkOfRunning(ctx context.Context, d Door) (string, error) {
 
 // asks reports whether key is that of another Marshal which asks now.
 func (d Door) asks(key string) bool {
-	a := d.read().Ask
+	now, _ := d.read()
+	a := now.Ask
 	return key != "" && a != nil && equalSecret(a.Key, hashed(key)) && time.Now().Before(a.Until)
 }
 
@@ -75,28 +79,54 @@ func (d Door) keep(k kept) error {
 	return d.Keep(data)
 }
 
-func (d Door) read() kept {
+// A partial record cannot authorize a browser or safely be overwritten.
+func (d Door) read() (kept, bool) {
+	if d.Kept == nil {
+		return kept{}, true
+	}
+	data, err := d.Kept()
+	if err != nil {
+		return kept{}, false
+	}
+	if data == nil {
+		return kept{}, true
+	}
 	var k kept
-	if d.Kept != nil {
-		if data, err := d.Kept(); err == nil {
-			_ = json.Unmarshal(data, &k)
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil || fields["keys"] == nil || json.Unmarshal(data, &k) != nil || k.Port <= 0 || k.Port >= 1<<16 || len(k.Keys) > maxKeys {
+		return kept{}, false
+	}
+	if k.Ask != nil {
+		if raw, err := hex.DecodeString(k.Ask.Key); err != nil || len(raw) != sha256.Size || k.Ask.Until.IsZero() {
+			return kept{}, false
 		}
 	}
-	return k
+	for _, key := range k.Keys {
+		if raw, err := hex.DecodeString(key); err != nil || len(raw) != sha256.Size {
+			return kept{}, false
+		}
+	}
+	return k, true
 }
 
 // remember keeps the port and the keys. A browser that is forgotten opens the
 // page with a new link, so a failure stops nothing.
-func (s *Server) remember() {
+func (s *Server) remember() string {
 	if s.site.Door.Keep == nil {
-		return
+		return ""
 	}
 	s.keeping.Lock()
 	defer s.keeping.Unlock()
+	if _, ok := s.site.Door.read(); !ok {
+		return "The saved browser record could not be read. It was left unchanged."
+	}
 	s.mu.Lock()
 	now := kept{Port: s.number, Keys: slices.Clone(s.keys)}
 	s.mu.Unlock()
-	_ = s.site.Door.keep(now)
+	if s.site.Door.keep(now) != nil {
+		return "Marshal could not save browser access. You may need a new link after restarting."
+	}
+	return ""
 }
 
 func hashed(key string) string {

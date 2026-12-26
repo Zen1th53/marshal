@@ -112,7 +112,7 @@ function createConsoleProvider(composer, board, sent) {
   base.insertBefore(bar, composer.tools);
   row.after(line, said, dialog);
 
-  const store = createConsoleProvider.fileStore?.();
+  let store;
   let conversation = "", facts = null, quotas = [], engines = {}, workers = [], team = {}, dirty = 0, owner = false, online = false, disposed = false;
   let busy = false;            // a message would wait now
   let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "";
@@ -918,7 +918,10 @@ function createConsoleProvider(composer, board, sent) {
       }
       if (!chosen) close();
     }
-    if (now) filesOf(state.keeps || "");
+    if (now) {
+      if (store === undefined) store = createConsoleProvider.fileStore?.(state.project);
+      filesOf(state.keeps || "");
+    }
     facts = now?.facts || null;
     provider = (facts?.provider || frame.marshal?.provider || "").trim().toLowerCase();
     owner = !!frame.act;
@@ -999,7 +1002,7 @@ function createConsoleProvider(composer, board, sent) {
 
 // The files of the message box in this browser, for this tab. Without the
 // browser's database they last as long as the page.
-createConsoleProvider.fileStore = function () {
+createConsoleProvider.fileStore = function (project) {
   "use strict";
   const own = createConsoleProvider.fileStore;
   let tab;
@@ -1008,6 +1011,7 @@ createConsoleProvider.fileStore = function () {
     tab = sessionStorage.getItem("marshal-board-tab");
     if (!tab) sessionStorage.setItem("marshal-board-tab", tab = Date.now().toString(36) + Math.random().toString(36).slice(2));
   } catch { return null; }
+  tab = JSON.stringify([tab, project]);
   const day = 24 * 3600 * 1000;
   const done = request => new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);

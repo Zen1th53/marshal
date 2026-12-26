@@ -29,9 +29,12 @@ export function createConsoleDrafts(project, box) {
   // each time. Newest first.
   function read() {
     try {
-      const all = JSON.parse(localStorage.getItem(key) || "[]");
-      return Array.isArray(all) ? all.filter(d => d && typeof d.id === "string" && typeof d.text === "string") : [];
-    } catch { return []; }
+      const all = JSON.parse(localStorage.getItem(key) ?? "[]");
+      if (Array.isArray(all) && all.every(d => d && typeof d.id === "string" && d.id && typeof d.text === "string")
+          && new Set(all.map(d => d.id)).size === all.length) return all;
+    } catch {}
+    box.say("This browser could not read the drafts. They were left unchanged.");
+    return null;
   }
   function write(all) {
     try {
@@ -45,6 +48,7 @@ export function createConsoleDrafts(project, box) {
   }
   // Puts the message of the box in front of the others. False leaves it there.
   function put(text, others) {
+    if (!others) return false;
     if (others.length >= most) {
       box.say("There are " + most + " drafts already. Use or delete one first.");
       return false;
@@ -61,7 +65,7 @@ export function createConsoleDrafts(project, box) {
     const text = box.text();
     if (!text.trim() || !put(text, read())) return;
     box.fill("");
-    box.say("Set aside in this browser, until Marshal starts again.");
+    box.say("Set aside in this browser.");
     draw();
     box.focus();
   });
@@ -75,7 +79,9 @@ export function createConsoleDrafts(project, box) {
 
   // The message that is in the box changes places with the draft.
   function use(id) {
-    const all = read(), draft = all.find(d => d.id === id), rest = all.filter(d => d.id !== id), now = box.text();
+    const all = read();
+    if (!all) return;
+    const draft = all.find(d => d.id === id), rest = all.filter(d => d.id !== id), now = box.text();
     if (!draft) return draw();
     if (now.trim() ? !put(now, rest) : !write(rest)) return;
     open = false;
@@ -86,7 +92,8 @@ export function createConsoleDrafts(project, box) {
   }
   function drop(id) {
     removing = "";
-    write(read().filter(d => d.id !== id));
+    const all = read();
+    if (!all || !write(all.filter(d => d.id !== id))) return;
     draw();
     if (show.hidden) box.focus();
     else (list.querySelector("button") || show).focus();
@@ -114,7 +121,7 @@ export function createConsoleDrafts(project, box) {
   }
 
   function draw() {
-    const all = read();
+    const all = read() || [];
     if (!all.length) open = false;
     keep.hidden = !box.text().trim();
     show.hidden = !all.length;

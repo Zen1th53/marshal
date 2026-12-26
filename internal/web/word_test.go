@@ -24,7 +24,7 @@ func TestWhatWaitsIsCountedOnce(t *testing.T) {
 	needs.Work = web.WorkNeeds{Runs: func() ([]web.Run, error) {
 		return []web.Run{run("r1", "The page", web.RunFinished, web.Run{}), run("r2", "Nothing new", web.RunFinished, web.Run{Empty: true}),
 			run("r3", "An older try", web.RunFinished, web.Run{Next: "r1"}), run("r4", "Its repair failed", web.RunFinished, web.Run{Next: "r5"}), run("r5", "The repair", web.RunFailed, web.Run{})}, nil
-	}, Accept: func(context.Context, string) (web.Delivery, error) { return web.Delivery{}, nil }}
+	}, Accept: func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{}, nil }}
 	_, p := openWith(t, needs)
 	board := p.shows("waits.1.name", "The page")
 	if at(board, "waits.0.name") != "Its repair failed" || at(board, "waits.2") != nil {

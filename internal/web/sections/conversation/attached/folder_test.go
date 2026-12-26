@@ -32,7 +32,7 @@ func TestClear(t *testing.T) {
 	plain.lock.Close()
 	os.WriteFile(filepath.Join(mixed.Path, "notes.txt"), []byte("mine"), 0o600)
 	os.Remove(filepath.Join(plain.Path, held))
-	Clear(in, nil)
+	Inactive(in).Clear(nil)
 	for what, f := range map[string]*Folder{"lives": lives, "mixed": mixed, "plain": plain} {
 		if _, err := os.Stat(filepath.Join(f.Path, "file-1", "a.png")); err != nil {
 			t.Errorf("%s: %v", what, err)
@@ -43,11 +43,11 @@ func TestClear(t *testing.T) {
 	}
 	lives.Release()
 	file := filepath.Join(lives.Path, "file-1", "a.png")
-	Clear(in, []string{file})
+	Inactive(in).Clear([]string{file})
 	if data, err := os.ReadFile(file); err != nil || string(data) != "a" {
 		t.Fatal("lost a waiting file", err)
 	}
-	Clear(in, nil)
+	Inactive(in).Clear(nil)
 	if _, err := os.Stat(lives.Path); !os.IsNotExist(err) {
 		t.Errorf("it is still there: %v", err)
 	}

@@ -27,7 +27,7 @@ func TestReworkOfARun(t *testing.T) {
 			return []web.Run{{ID: "r1", Task: web.Task{Title: "Greeting"}, Engine: "claude", Model: "opus", State: web.RunFinished, Into: "main", Conflict: []string{"a.go"}, TokensIn: 1200, Added: 4,
 				Review: &web.Review{Findings: []web.WorkFinding{{Place: "a.go:3", Wrong: "It is not checked."}}}}}, nil
 		},
-		Accept: func(context.Context, string) (web.Delivery, error) {
+		Accept: func(context.Context, string, string) (web.Delivery, error) {
 			return web.Delivery{}, errors.New("a.go was changed in both.")
 		},
 		GoOn: func(_ context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {

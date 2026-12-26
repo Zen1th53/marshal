@@ -209,8 +209,9 @@ type Activity struct{ ID, Title, State string }
 
 // Question is answered with one press.
 type Question struct {
-	ID, Text string
-	Reason   string // why the engine asks, in its own words; mostly empty
+	Withdrawn bool // An Asked event with just the ID takes this question back.
+	ID, Text  string
+	Reason    string // why the engine asks, in its own words; mostly empty
 	// Plan is the plan that it wants approved, whole, as Markdown; Text is then only its
 	// first line. Empty: it is no plan, or it stands in Text.
 	Plan    string

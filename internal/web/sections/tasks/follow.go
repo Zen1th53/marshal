@@ -132,6 +132,10 @@ func (p *Page) jobsNow() {
 		}
 		j := p.jobs[at]
 		switch {
+		case now.Question != nil && now.Question.Withdrawn:
+			if j.question != nil && j.question.ID == now.Question.ID {
+				j.question, j.settled, fresh = nil, now.Question.ID, true
+			}
 		case now.Question == nil && j.question != nil && j.askedAt.Before(asked):
 			j.question, fresh = nil, true // it was answered in another window
 		case now.Question != nil && j.question == nil && now.Question.ID != j.settled:

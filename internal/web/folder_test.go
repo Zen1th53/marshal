@@ -94,3 +94,31 @@ func TestFolderButtons(t *testing.T) {
 	b.last(`"folder",{"id":"/w/shop"}`)
 	b.calm()
 }
+
+func TestGitFirstCommitCard(t *testing.T) {
+	n := newOutside().needs()
+	n.Work.Functions = func(context.Context) []web.Function {
+		return []web.Function{{ID: "build", Prepare: &web.Preparable{Button: "Prepare folder", Does: "Commit the project files.", NeedsIdentity: true}}}
+	}
+	saved := make(chan string, 4)
+	n.Work.PrepareAs = func(_ context.Context, name, email string) error {
+		saved <- name + " " + email
+		return nil
+	}
+	_, p := openWith(t, n)
+	p.shows("places.work.functions.0.prepare.needsIdentity", true)
+	p.says(p.do("work", "prepareAs", fields{"name": "Dev", "email": " "}), "refused", "both")
+	p.says(p.do("work", "prepareAs", fields{"name": "Dev", "email": "dev@example.org", "id": "Prepare folder", "text": "Older description"}), "refused", "changed")
+	b, _ := drawn(t, p)
+	b.run(`document.querySelector('[data-section="tasks"]').click(); globalThis.git=document.querySelector("#console-section")`)
+	b.says("git.textContent", "Commit the project files.", "this folder only", "Save here and make the first commit")
+	b.run(`press(git,"Not now"); press(git,"Set up Git here");
+	for (const [i, v] of [" Dev ", " dev@example.org "].entries()) {
+	  const input=git.querySelectorAll(".cv-input")[i]; input.value=v; input.oninput();
+	}
+	press(git,"Save here and make the first commit")`)
+	if len(saved) != 1 || <-saved != "Dev dev@example.org" {
+		t.Fatal("expected one first commit with the displayed identity")
+	}
+	b.calm()
+}

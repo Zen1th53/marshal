@@ -427,7 +427,7 @@ func (p *Page) Frame() any {
 		"ready": p.ready(), "loaded": p.loaded, "trouble": p.trouble, "version": p.version,
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
-			"accept": n.Accept != nil, "decline": n.Decline != nil, "settle": n.Settle != nil && n.Accept != nil, "prepare": n.Prepare != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
+			"accept": n.Accept != nil, "decline": n.Decline != nil, "settle": n.Settle != nil && n.Accept != nil, "prepare": n.Prepare != nil, "prepareAs": n.PrepareAs != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
 			"goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
 			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil, "pause": n.Pause != nil, "pauseall": n.PauseAll != nil, "reopen": n.Reopen != nil,
 			"notes": n.SaveNotes != nil, "forget": n.ForgetGoal != nil, "design": n.Design != nil, "reviewplan": n.ReviewPlan != nil,
@@ -509,18 +509,21 @@ func (p *Page) Read(ask func(string) string) any {
 }
 
 type request struct {
-	Revision string `json:"revision"`
-	ID       string `json:"id"` // of a run, a task or a job
-	Text     string `json:"text"`
-	Question string `json:"question"`
-	Choice   string `json:"choice"`
-	Engine   string `json:"engine"`
-	Model    string `json:"model"`
-	Effort   string `json:"effort"`
-	Mode     string `json:"mode"`
-	Account  string `json:"account"`  // one of Run.Accounts
-	Findings bool   `json:"findings"` // what the reviewer found goes with the words
-	Repair   bool   `json:"repair"`   // why the work could not be merged goes with them
+	Name         string `json:"name"`
+	Email        string `json:"email"`
+	Conversation string `json:"conversation"`
+	Revision     string `json:"revision"`
+	ID           string `json:"id"` // of a run, a task or a job
+	Text         string `json:"text"`
+	Question     string `json:"question"`
+	Choice       string `json:"choice"`
+	Engine       string `json:"engine"`
+	Model        string `json:"model"`
+	Effort       string `json:"effort"`
+	Mode         string `json:"mode"`
+	Account      string `json:"account"`  // one of Run.Accounts
+	Findings     bool   `json:"findings"` // what the reviewer found goes with the words
+	Repair       bool   `json:"repair"`   // why the work could not be merged goes with them
 
 	After []string `json:"after"`
 	Files []string `json:"files"`
@@ -564,6 +567,22 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		err := n.JoinBranch(p.ctx, q.ID, q.Question, q.On)
 		p.Again()
 		return outcome(err)
+	case action == "prepareAs" && n.PrepareAs != nil:
+		name, email := strings.TrimSpace(q.Name), strings.TrimSpace(q.Email)
+		if name == "" || email == "" {
+			return refused(errors.New("Git needs both a name and an email address."))
+		}
+		p.mu.Lock()
+		offered := slices.ContainsFunc(p.functions, func(f Function) bool {
+			return !f.Ready && f.Prepare != nil && f.Prepare.NeedsIdentity && f.Prepare.Button == q.ID && f.Prepare.Does == q.Text
+		})
+		p.mu.Unlock()
+		if !offered {
+			return refused(errors.New("The folder has changed. Look at Tasks again."))
+		}
+		err := n.PrepareAs(p.ctx, name, email)
+		p.Again()
+		return outcome(err)
 	case action == "prepare" && n.Prepare != nil:
 		err := n.Prepare(p.ctx)
 		p.Again()
@@ -593,11 +612,13 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	case action == "answer":
 		return p.answer(q)
 	case action == "accept" && n.Accept != nil:
-		return p.deliver(q.ID, n.Accept)
+		return p.deliver(q.ID, func(ctx context.Context, run string) (Delivery, error) {
+			return n.Accept(ctx, run, q.Conversation)
+		})
 	case action == "decline" && n.Decline != nil:
 		return p.deliver(q.ID, n.Decline)
 	case action == "settle" && n.Settle != nil && n.Accept != nil:
-		return p.settle(q.ID, q.Files, q.On)
+		return p.settle(q.ID, q.Conversation, q.Files, q.On)
 	}
 	if p.ctx.Err() != nil {
 		return refused(errors.New("Marshal is closing."))
@@ -753,7 +774,7 @@ func (p *Page) answer(q request) any {
 	j := p.find(q.ID)
 	if j == nil || j.question == nil || j.card != q.Question || j.answering || !p.Answers() {
 		p.mu.Unlock()
-		return refused(errors.New("This question is already settled."))
+		return refused(errors.New("This question is no longer open."))
 	}
 	asked, real := j.question, j.real
 	at := slices.IndexFunc(asked.Choices, func(c Choice) bool { return c.ID == q.Choice })
@@ -855,7 +876,7 @@ func (w *refusal) settled(r Run) bool {
 }
 
 // settle takes what the user has in no commit out of the way of a run, then accepts it.
-func (p *Page) settle(run string, files []string, aside bool) any {
+func (p *Page) settle(run, conversation string, files []string, aside bool) any {
 	kept, ok := p.run(run)
 	if !ok || len(files) == 0 || !slices.Equal(files, kept.InTheWay) {
 		return refused(errors.New("The files could not be verified. Check the list again."))
@@ -866,7 +887,7 @@ func (p *Page) settle(run string, files []string, aside bool) any {
 		if said, err = p.needs.Settle(ctx, run, files, aside); err != nil {
 			return Delivery{}, err // the run says what is in the way now
 		}
-		delivery, err := p.needs.Accept(ctx, run)
+		delivery, err := p.needs.Accept(ctx, run, conversation)
 		if err != nil && said != "" {
 			err = fmt.Errorf("%s %w", said, err)
 		}

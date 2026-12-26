@@ -111,7 +111,7 @@ func TestAWorkerThatWasCutOffWaits(t *testing.T) {
 	runs.set([]web.Run{built, cut, byHand, long})
 	needs := newOutside().needs()
 	needs.Work = web.WorkNeeds{Runs: func() ([]web.Run, error) { return runs.get(), nil },
-		Accept: func(context.Context, string) (web.Delivery, error) { return web.Delivery{}, nil }}
+		Accept: func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{}, nil }}
 	_, p := openWith(t, needs)
 	board := p.shows("waits.0.id", "r1")
 	if got, _ := at(board, "waits.0.text").(string); !strings.Contains(got, "Marshal was closed") || p.place("r4") != 1 || p.place("r2") != -1 || p.place("r3") != -1 {
@@ -257,7 +257,7 @@ func TestTheSecondThatChangedSomething(t *testing.T) {
 	}
 	needs.Work = web.WorkNeeds{Runs: func() ([]web.Run, error) {
 		return []web.Run{{ID: "r1", Task: web.Task{Title: "Page"}, State: web.RunFinished}}, nil
-	}, Accept: func(context.Context, string) (web.Delivery, error) { return web.Delivery{}, nil }}
+	}, Accept: func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{}, nil }}
 	_, p := openWith(t, needs)
 	p.shows("conversation.facts.can.two", true)
 	p.waitFor("what waits", func() bool { return p.place("m2") == 0 && p.place("m1") == 1 && p.place("r1") == 2 })

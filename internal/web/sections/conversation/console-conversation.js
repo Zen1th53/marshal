@@ -92,7 +92,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
   // another editor holds its text, which must not be sent a second time.
   function delivered(project, text, at = view?.project === project ? view.at : project) {
     if (board.draft(at).trim() === text) board.draft(at, "");
-    if (view?.project === project && view.composer.text().trim() === text) view.composer.clear();
+    if (view?.at === at && view.composer.text().trim() === text) view.composer.clear();
   }
 
   function update(frame) {

@@ -160,8 +160,8 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	if attention != nil {
 		console["attention"] = attention
 	}
-	if c.pointed != nil {
-		facts["about"] = c.pointed.name
+	if t.pointed != nil {
+		facts["about"] = t.pointed.name
 	}
 	// By kept the page keeps what is written and not sent; id is another one each time a
 	// conversation is opened.
@@ -170,6 +170,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		talking["last"] = fields{"id": c.last.ID, "title": strings.Join(strings.Fields(c.last.Title), " ")}
 	}
 	return fields{
+		"dismissed":    c.dismissed,
 		"notices":      append([]string{}, c.notices...),
 		"told":         c.drawTold(),
 		"act":          fields{"card": card, "tokens": tokens, "sayMax": sayMax},
@@ -419,6 +420,9 @@ func drawTurn(r *turn) map[string]any {
 		blocks = append(blocks, at)
 	}
 	t := fields{"id": r.id, "old": r.old, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
+	if len(r.after) > 0 {
+		t["after"] = r.after
+	}
 	if len(r.steps) > 0 {
 		t["steps"] = r.drawSteps()
 	}

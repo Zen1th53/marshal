@@ -98,7 +98,8 @@ func TestCloseMarshal(t *testing.T) {
 	if closed.Load() != 1 {
 		t.Fatal("the window did not ask Marshal to close")
 	}
-	b.calm()
+	b.run(`cut()`)
+	checkClosed(t, b)
 
 	var busy atomic.Bool
 	needs.Busy = busy.Load
@@ -112,4 +113,29 @@ func TestCloseMarshal(t *testing.T) {
 	if closed.Load() != 2 {
 		t.Fatal("idle Marshal did not close")
 	}
+}
+
+func checkClosed(t *testing.T, b *browser) {
+	t.Helper()
+	b.run(`timers(); timers()`)
+	b.says(`document.querySelector("#console-offline").textContent`, "Marshal is closed. Start it again in this folder to go on.")
+	b.says(`document.querySelector("#console-retry-now").hidden`, "true")
+	b.calm()
+}
+
+func TestClosingPages(t *testing.T) {
+	needs := newOutside().needs()
+	needs.Close = func() {}
+	w, p := openWith(t, needs)
+	first, other := newBrowser(t), newBrowser(t)
+	first.whole(p)
+	feed := other.whole(p)
+	first.run(`document.querySelector("#console-close").click()`)
+	first.run(`cut()`)
+	checkClosed(t, first)
+	w.Closing()
+	feed()
+	checkClosed(t, other)
+	w.Close()
+	p.until("shutdown", func(f frame) bool { return f.Closing })
 }

@@ -25,9 +25,13 @@ type Beside struct {
 
 // SayBeside sends a message about a place to the open conversation and keeps the
 // answer beside the place.
-func (c *Chat) SayBeside(place, name, about, text string) (why string) {
+func (c *Chat) SayBeside(conversation, place, name, about, text string) (why string) {
 	c.mu.Lock()
 	t := c.open
+	if conversation != "" && conversation != t.page {
+		c.mu.Unlock()
+		return "Another conversation is open now."
+	}
 	b := &beside{talk: t, place: place, text: text}
 	c.beside = append(c.beside, b)
 	if len(c.beside) > besideKept {

@@ -118,7 +118,7 @@ func TestWholePage(t *testing.T) {
 		Runs: func() ([]web.Run, error) {
 			return []web.Run{{ID: "r1", Task: web.Task{Title: "Greeting"}, Engine: "codex", State: web.RunFinished, Started: time.Now(), Into: "main"}}, nil
 		},
-		Accept: func(context.Context, string) (web.Delivery, error) { return web.Delivery{Into: "main"}, nil },
+		Accept: func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{Into: "main"}, nil },
 	}
 	needs.Map = web.MapNeeds{
 		Show: func(web.MapLook) (web.Drawing, error) {

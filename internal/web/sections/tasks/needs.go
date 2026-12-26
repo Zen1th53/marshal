@@ -15,6 +15,8 @@ type Needs struct {
 	Functions  func(ctx context.Context) []Function
 	// Prepare is the button of a function that cannot be pressed yet.
 	Prepare func(ctx context.Context) error
+	// PrepareAs saves an identity in this repository and makes its first commit.
+	PrepareAs func(ctx context.Context, name, email string) error
 
 	// Plan splits a text into tasks.
 	Plan  func(ctx context.Context, text string, files []File, with With) <-chan Event
@@ -33,7 +35,7 @@ type Needs struct {
 	Watch func(ctx context.Context, run string) (<-chan Event, bool)
 	Diff  func(ctx context.Context, run string) (Diff, error)
 	// Accept merges the work of a run, Decline leaves it on its own branch.
-	Accept  func(ctx context.Context, run string) (Delivery, error)
+	Accept  func(ctx context.Context, run, conversation string) (Delivery, error)
 	Decline func(ctx context.Context, run string) (Delivery, error)
 
 	// Settle takes files of the user that are in no commit, and only these, out of the way
@@ -277,8 +279,9 @@ type Function struct {
 
 // Preparable is a button, and what it does to the user's folder.
 type Preparable struct {
-	Button string `json:"button"`
-	Does   string `json:"does"`
+	NeedsIdentity bool   `json:"needsIdentity,omitempty"` // requires PrepareAs instead of Prepare
+	Button        string `json:"button"`
+	Does          string `json:"does"`
 }
 
 // Task is one piece of work.
@@ -375,12 +378,13 @@ type Activity struct {
 
 // Question is answered with one press.
 type Question struct {
-	ID      string
-	Text    string
-	Reason  string    // why the engine asks, in its own words; mostly empty
-	Plan    string    // the plan it wants approved, whole, as Markdown; or empty
-	At      time.Time // when it was asked. Zero: when the page heard of it
-	Choices []Choice
+	Withdrawn bool // An Asked event with just the ID takes this question back.
+	ID        string
+	Text      string
+	Reason    string    // why the engine asks, in its own words; mostly empty
+	Plan      string    // the plan it wants approved, whole, as Markdown; or empty
+	At        time.Time // when it was asked. Zero: when the page heard of it
+	Choices   []Choice
 }
 
 // Choice is one answer.

@@ -147,14 +147,17 @@ export function mountWaits(slot, open, choose) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
-    const folds = talking && !waits.some(w => w.run?.tree || w.run?.join) && (card || phone.matches && !asks), what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
+    const compact = phone.matches && talking && !card && asks > 0 && waits.length > 1;
+    const folds = talking && (phone.matches ? card || !asks : card && !waits.some(w => w.run?.tree || w.run?.join)), what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
     if (folds !== folded) [folded, shown] = [folds, false];
     if (folds) title.hidden = true; // the button says it
     fold.hidden = !folds;
     fold.textContent = (shown ? "Hide " : "Show ") + what;
     fold.setAttribute("aria-expanded", String(shown));
     list.hidden = folds && !shown;
-    rows(list, all || talking ? waits : waits.slice(0, Math.max(few, asks)), w => JSON.stringify(w), w => {
+    const limit = compact ? 1 : talking ? waits.length : Math.max(few, asks);
+    // Folding a worker must preserve the choices made on its start card.
+    rows(list, all || talking ? waits : waits.slice(0, limit), w => JSON.stringify(w), w => {
       const li = make("li"), words = make("div"), name = make("b", "", w.name || "Without a title");
       words.append(name);
       const asked = !w.start && make("span", "", consoleAsk.brief(w.text));
@@ -213,13 +216,18 @@ export function mountWaits(slot, open, choose) {
       const since = li.querySelector(".cw-since"), when = since && ago(w.since, now);
       if (since && since.textContent !== when) since.textContent = when && "Asked " + when;
     });
-    more.hidden = list.hidden || talking || waits.length <= Math.max(few, asks);
+    let index = 0;
+    for (const item of list.children) {
+      if (!item.dataset.leaving) item.hidden = !all && index++ >= limit;
+    }
+    more.hidden = list.hidden || waits.length <= limit;
     more.textContent = all ? "Show fewer" : "Show all " + waits.length;
   }
   // page tells what its heading says, whether a conversation stands over the box,
   // whether the card of a question does, and what time it is.
   return {update(next, page) {
     const work = page?.work;
+    if (!next?.length) all = shown = false;
     waits = (next || []).map(w => {
       if (w.place !== "tasks") return w;
       if (w.start) {
