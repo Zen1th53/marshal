@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -48,7 +47,7 @@ type Past struct {
 type Look struct {
 	Appearance string   `json:"appearance"` // "system", "dark" or "light"
 	Navigation string   `json:"navigation"` // "menu" or "icons"
-	StatusLine []string `json:"-"`          // what is on, in order: the IDs in line, below
+	StatusLine []string `json:"-"`          // terminal items in display order
 }
 
 // Group is a heading with its settings.
@@ -274,27 +273,4 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return map[string]any{"status": "refused", "text": err.Error()}
 	}
 	return map[string]any{"status": "done"}
-}
-
-// The items of the status line, and what the page calls them.
-var line = [][2]string{{"project", "path"}, {"engine", "engine"}, {"turn", "turn"}, {"context", "ctx"}, {"limits", "limits"}, {"clock", "time"},
-	{"branch", "branch"}, {"workers", "workers"}, {"resets", "resets"}, {"tokens", "tokens"}, {"speed", "rate"}}
-
-// StatusLine is what stands on the status line, in its order, by the names of the
-// page. It is nil where nothing tells how the page looks.
-func (p *Page) StatusLine() []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.look == nil {
-		return nil
-	}
-	out := []string{}
-	for _, id := range p.look.StatusLine {
-		for _, item := range line {
-			if item[0] == id && !slices.Contains(out, item[1]) {
-				out = append(out, item[1])
-			}
-		}
-	}
-	return out
 }

@@ -62,7 +62,7 @@ func TestSettingsPage(t *testing.T) {
 	b.run(`press(slot, "Bring everything back to default"); press(slot, "Yes, bring all back")`)
 	b.last(`"reset"`, `"id":""`)
 	b.run(`const find = slot.querySelector("input"); find.value = "status"; find.oninput(); page.open("s6")`)
-	if got := b.says(`slot.textContent`, "Status line"); strings.Contains(got, "Permissions") {
+	if got := b.says(`slot.textContent`, "Status line", "Terminal only"); strings.Contains(got, "Permissions") {
 		t.Errorf("the search shows everything: %s", got)
 	}
 	b.calm()
@@ -111,9 +111,9 @@ func TestWorkPage(t *testing.T) {
 	b.last(`"decline"`)
 	b.run(`press(slot, "Review")`)
 	b.last(`"review"`, `"id":"r1"`)
-	b.run(`answers["/api/places/work?what=text"] = {status: "done", text: "- one"}; press(slot, "Edit the plan as text")`)
+	b.run(`answers["/api/places/work?what=text"] = {status: "done", text: "- one", revision:"a"}; press(slot, "Edit the plan as text")`)
 	b.run(`slot.querySelector(".ct-text textarea").value = "- two"; show({work}); press(slot, "Save")`)
-	b.last(`"text",{"text":"- two"}`)
+	b.last(`"text",{"text":"- two","revision":"a"}`)
 	b.run(`page.open("function:deliver"); view.offline = true; show({work})`)
 	b.calm()
 
@@ -154,21 +154,21 @@ func TestReportPage(t *testing.T) {
 	b.says(`slot.textContent`, "Nothing here yet.")
 	b.run(`globalThis.install = {version: "1.2", checked: true, checking: false, checks: [{name: "Git", ready: true, sentence: ""}, {name: "Codex", ready: false, sentence: "It is not signed in."}],
 	  update: {newer: true, version: "1.3", page: "https://example.org/new", sentence: ""}, looking: false, installing: false, line: null, outcome: null,
-	  question: {id: "c1", sentence: "Marshal ended by itself.", fields: [{name: "Version", value: "1.2"}], choices: [{id: "send", label: "Send it"}, {id: "never", label: "Never"}]}, can: {look: true, install: true, report: true, answer: true}}; show({install})`)
+	  question: {id: "c1", sentence: "Marshal ended by itself.", fields: [{name: "Version", value: "1.2"}], choices: [{id: "send", label: "Send it"}, {id: "never", label: "Never"}]}, can: {look: true, install: true, report: true, contact: true, answer: true}}; show({install})`)
 	b.last(`"install","check"`)
 	b.says(`slot.textContent`, "Marshal 1.2", "It is not signed in.")
 	b.run(`press(slot, "Update to 1.3")`)
 	b.last(`"install","install"`)
 	b.run(`replies.prepare = {status: "done", report: {id: "p1", fields: [{name: "What went wrong", value: "It stopped"}], button: "Send it"}}; replies.send = {status: "done", outcome: {sentence: "It was sent.", sent: true}};
-	  slot.querySelector("textarea").value = "It stopped"; press(slot, "Show the report")`)
-	b.last(`"prepare",{"words":"It stopped"}`)
+	  slot.querySelector("textarea").value = "It stopped"; slot.querySelector('input[autocomplete="email"]').value="reach me"; press(slot, "Show the report")`)
+	b.last(`"prepare",{"words":"It stopped","contact":"reach me"}`)
 	b.says(`slot.textContent`, "This is all that is sent:", "What went wrong")
 	b.run(`press(slot, "Send it")`)
 	b.last(`"send",{"id":"p1"}`)
 	b.says(`slot.textContent`, "It was sent.")
 
 	// Where a report was written is said once.
-	b.run(`replies.send = {status: "done", outcome: {sentence: "It was written to /tmp/r.json.", sent: false, file: "/tmp/r.json"}}; slot.querySelector("textarea").value = "It stopped"; press(slot, "Show the report")`)
+	b.run(`replies.send = {status: "done", outcome: {sentence: "It was written to /tmp/r.json.", sent: false, file: "/tmp/r.json"}}; slot.querySelector("textarea").value = "It stopped"; slot.querySelector('input[autocomplete="email"]').value="reach me"; press(slot, "Show the report")`)
 	b.run(`press(slot, "Send it")`)
 	b.says(`String(slot.textContent.split("/tmp/r.json").length - 1) + " time"`, "1 time")
 

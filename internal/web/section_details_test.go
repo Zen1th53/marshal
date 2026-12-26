@@ -217,7 +217,7 @@ func TestAMemoryIsAnsweredAsSeen(t *testing.T) {
 		Waiting: func() ([]web.Candidate, error) {
 			return []web.Candidate{{Memory: web.Memory{ID: "m1", Title: "Tabs", Changed: changed}, Choices: []web.MemoryChoice{{ID: "keep", Label: "Keep"}}}}, nil
 		},
-		ChooseSeen: func(id, choice string, at time.Time) error { return seen(id+choice, at) },
+		ChooseSeen: func(id, choice string, at time.Time, _ string, _ time.Time) error { return seen(id+choice, at) },
 		EditSeen:   func(id, title, _, _ string, at time.Time) error { return seen(id+title, at) },
 		Forget:     func(id, why string, at time.Time) error { return seen(id+why, at) },
 		History: func(string) ([]web.MemoryStep, error) {
@@ -316,6 +316,7 @@ func TestReportsAndPrograms(t *testing.T) {
 	if at(p.json("GET", "/api/places/install?what=inventory", nil), "lines.0.value") != "2.50" {
 		t.Error("the programs are not listed")
 	}
+	p.shows("places.install.can.contact", true)
 	if at(p.do("install", "prepare", fields{"words": "a", "contact": "b"}), "report.id") != "ab" || at(p.do("install", "keep", fields{"id": "x"}), "outcome.file") != "/r/x" || at(p.do("install", "file", fields{"id": "x"}), "content") != "x" {
 		t.Error("a report is not prepared, kept or given as a file")
 	}

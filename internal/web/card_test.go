@@ -140,7 +140,7 @@ func TestTheCardShowsWhatIsAllowed(t *testing.T) {
 	b := newBrowser(t)
 	b.module("cards", "console-waits.js")
 	b.run(`globalThis.host = document.createElement("div"); document.body.append(host);
-	  globalThis.box = cards.mountWaits(host, () => {}, () => {});
+	  globalThis.box = cards.mountWaits(host, () => {}, (_,w,choice) => globalThis.answer = choice);
 	  globalThis.ask = {place: "tasks", id: "r", job: "job-1", question: "ask-1", name: "Page", text: ` + "`" + change + "`" + `, reason: "It is old.", blocks: true, choices: [{id: "y", label: "Yes"}, {id: "n", label: "No"}]};
 	  globalThis.word = {place: "tasks", id: "s", name: "Shop", text: "It is built."};
 	  box.update([ask, word, word, word, word], {lead: "", talking: true, card: false})`)
@@ -158,6 +158,9 @@ func TestTheCardShowsWhatIsAllowed(t *testing.T) {
 	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").hidden].join()`, "false,true")
 	b.run(`box.update([word, word], {lead: "", talking: true, card: true})`)
 	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").textContent].join()`, "true,Show the 2 things that wait for your word")
+	b.run(`box.update([word], {work:{can:{accept:true,settle:true},runs:[{id:"s",state:"finished",inWay:true,myFiles:["one.txt"]}]}});
+ press(host,"Commit my changes, then accept")`)
+	b.says(`JSON.stringify(answer.fields)`, `{"on":false,"files":["one.txt"]}`)
 	b.calm()
 }
 
@@ -226,13 +229,16 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	_, p := openWith(t, needs)
 	p.shows("places.work.loaded", true)
 	p.says(p.do("work", "accept", fields{"id": "r"}), "refused")
-	answer := p.do("work", "settle", fields{"id": "r", "on": true})
+	for _, files := range [][]string{nil, {"a.md", "b.md"}, {"b.md"}} {
+		p.says(p.do("work", "settle", fields{"id": "r", "files": files}), "refused", "could not be verified")
+	}
+	answer := p.do("work", "settle", fields{"id": "r", "on": true, "files": []string{"a.md"}})
 	p.says(answer, "done", "commit of their own")
 	if got := <-did; got != "r a.md aside" {
 		t.Errorf("settled %s", got)
 	}
 	p.shows("places.work.runs.0.myFiles.0", nil)
-	p.says(p.do("work", "settle", fields{"id": "r"}), "refused", "Nothing of yours")
+	p.says(p.do("work", "settle", fields{"id": "r", "files": []string{"b.md"}}), "refused", "could not be verified")
 
 	// After a start the run itself says it. What could not be settled says why, and what
 	// is in the way now is what the run names then.
@@ -246,14 +252,14 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	if board := p.shows("places.work.runs.0.myFiles.0", "b.md"); at(board, "places.work.runs.0.refused") != "" {
 		t.Error("it says that an Accept was refused, and nobody pressed it")
 	}
-	p.says(p.do("work", "settle", fields{"id": "r"}), "refused", "b.md is open")
+	p.says(p.do("work", "settle", fields{"id": "r", "files": []string{"b.md"}}), "refused", "b.md is open")
 	needs.Work.Settle = func(context.Context, string, []string, bool) (string, error) { return "", nil }
 	needs.Work.Accept = func(context.Context, string) (web.Delivery, error) {
 		return web.Delivery{}, errors.New("Nothing was merged.")
 	}
 	_, p = openWith(t, needs)
 	p.shows("places.work.loaded", true)
-	if got := p.do("work", "settle", fields{"id": "r"})["text"]; got != "Nothing was merged." {
+	if got := p.do("work", "settle", fields{"id": "r", "files": []string{"b.md"}})["text"]; got != "Nothing was merged." {
 		t.Errorf("Accept says %q", got)
 	}
 
@@ -266,7 +272,7 @@ func TestOwnFilesInTheWay(t *testing.T) {
 		t.Errorf("it is offered: %s", got)
 	}
 	b.run(`draw(true); replies.settle = {status: "done", delivery: {into: "main"}, text: "They are aside."}; press(slot, "Put my changes aside, then accept")`)
-	b.last(`"settle",{"id":"r","on":true}`)
+	b.last(`"settle",{"id":"r","on":true,"files":["b.md"]}`)
 	b.says(`slot.textContent`, "is in main now. They are aside.")
 	b.run(`show({work: {ready: true, loaded: true, version: 2, can: {accept: true, settle: true}, functions: [], tasks: [], own: [], jobs: [],
 	    runs: [{id: "r", title: "Page", state: "stopped", branch: "work/r", inWay: true, myFiles: ["b.md"], button: {}, started: "2026-01-02T09:00:00Z"}]}})`)

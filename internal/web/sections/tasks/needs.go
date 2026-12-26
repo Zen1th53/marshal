@@ -20,8 +20,9 @@ type Needs struct {
 	Plan  func(ctx context.Context, text string, files []File, with With) <-chan Event
 	Tasks func() ([]Task, error)
 	// TasksText and SaveTasks are for changing the tasks as one text.
-	TasksText func() (string, error)
-	SaveTasks func(text string) ([]Task, error)
+	TasksText func() (text, revision string, err error)
+	// SaveTasks compares the revision under the same lock as the write.
+	SaveTasks func(text, revision string) ([]Task, error)
 
 	// Build gives a task to a new worker. A task that nobody planned has only a Do.
 	Build  func(ctx context.Context, task Task, with With) <-chan Event

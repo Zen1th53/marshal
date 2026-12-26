@@ -53,7 +53,7 @@
       .catch(function () { button.disabled = false; disconnected("Marshal is not answering.", true); });
   }
 
-  function loseSession() {
+  function loseSession(restarted, revoked) {
     token = null;
     disposeConsoleAttention();
     disposeConsoleConversation();
@@ -61,7 +61,7 @@
     cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
     // Marshal said that it starts anew, and is back: that is no sign-out.
-    if (startsAnew() && againKey()) { openAgain(); return; }
+    if (!revoked && (restarted || startsAnew()) && againKey()) { openAgain(); return; }
     disconnected(startsAnew() ? "Marshal has started anew, so this page has to be opened again." : "This page is signed out.", false, true);
   }
 
@@ -69,7 +69,7 @@
   // then starts anew and does not know the open pages; each opens itself again.
   function startsAnew() {
     var places = frame?.places || {};
-    return !!(places.copies?.then || places.install?.then);
+    return !!(frame?.restarting || places.copies?.then || places.install?.then);
   }
 
   // Marshal's clock counts down to a reset, also on a device whose own clock
@@ -86,7 +86,7 @@
     var sent = options?.headers?.Authorization;
     return fetch(path, options).then(function (r) {
       if (r.status === 401 && token && sent === auth().Authorization) {
-        loseSession();
+        loseSession(r.headers?.get?.("X-Marshal-Restart") === "1", r.headers?.get?.("X-Marshal-Board-Link-Reused") === "1");
       }
       var at = Date.parse(r.headers?.get?.("Date"));
       if (at) clockOff = Math.abs(at - Date.now()) > 90000 ? at - Date.now() : 0;
@@ -559,7 +559,7 @@
     }
     if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.place === "tasks" ?
       pressPlace(b, "work", choice.action || "answer", choice.action ? {id: wait.id, ...choice.fields} : {id: wait.job, question: wait.question, choice: choice.id, ...choice.fields}) :
-      pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen}));
+      pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen, target: wait.target, targetSeen: wait.targetSeen}));
     waitsHost.update(waits, {...waitsPage, work: f?.places?.work, engines: f?.settings?.engines});
   }
   function openWait(wait, button) {

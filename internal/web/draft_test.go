@@ -84,7 +84,10 @@ func TestTheTextGoesOnWithItsBox(t *testing.T) {
 	// The answer to a message comes when another conversation is shown already.
 	b.run(`show("chat-3", "k1"); board.composer = {mount() {}, update: (f, state) => talkBox.update(state), dispose() {}}; globalThis.talkBox = null;
 		const making = createConsoleComposer; createConsoleComposer = () => talkBox = making();
-		let answer; board.say = () => new Promise(done => { answer = () => done({accepted: true, replies: true, message: ""}); });
+		let answer; board.provider.post = body => body.action === "send" ? new Promise(done => {
+          if (body.conversation !== "chat-4") throw Error("Wrong conversation");
+          answer = () => done({status: "done"});
+        }) : Promise.resolve({status:"done"});
 		show("chat-4", "k3"); type("Sent"); at.dock.querySelector(".cc-submit").click()`)
 	b.run(`show("chat-5", "k2")`)
 	b.run(`answer()`)

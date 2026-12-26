@@ -17,6 +17,7 @@ var own embed.FS
 // Site is what the shell serves. The shell knows the frame around the pages and
 // who may ask; what is on them comes from here.
 type Site struct {
+	PreviousSession string
 	// Files are the page files of the other nodes. All names are flat.
 	Files []fs.FS
 	// Frame is everything the page draws. sign makes the one-use token of a

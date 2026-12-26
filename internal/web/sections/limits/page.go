@@ -24,6 +24,8 @@ type Page struct {
 	running sync.WaitGroup
 
 	mu             sync.Mutex
+	selected       bool
+	engine, model  string
 	accounts       []Account
 	reading, again bool
 	trouble        string
@@ -38,7 +40,9 @@ func New(needs Needs) *Page {
 // Begin reads the limits once.
 func (p *Page) Begin(ctx context.Context, changed func()) {
 	p.ctx, p.changed = ctx, changed
-	p.Again()
+	if p.needs.LimitsFor == nil {
+		p.Again()
+	}
 }
 
 // Wait returns when nothing of the page runs any more.
@@ -65,11 +69,30 @@ func (p *Page) old(a Account, now time.Time) bool {
 	return there && used.Name == a.Name
 }
 
+// For refreshes the reading when a frame shows a different model.
+func (p *Page) For(engine, model string) {
+	if p.needs.LimitsFor == nil {
+		return
+	}
+	p.mu.Lock()
+	if p.selected && p.engine == engine && p.model == model {
+		p.mu.Unlock()
+		return
+	}
+	p.selected = true
+	p.engine, p.model = engine, model
+	p.accounts = nil
+	p.mu.Unlock()
+	p.Again()
+}
+
+func (p *Page) ready() bool { return p.needs.Limits != nil || p.needs.LimitsFor != nil }
+
 // Again reads the limits beside the page, once at a time.
 func (p *Page) Again() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.needs.Limits == nil || p.ctx.Err() != nil {
+	if !p.ready() || p.ctx.Err() != nil {
 		return
 	}
 	if p.reading {
@@ -81,9 +104,20 @@ func (p *Page) Again() {
 	go func() {
 		defer p.running.Done()
 		for more := true; more; {
-			accounts, err := p.needs.Limits(p.ctx)
 			p.mu.Lock()
-			p.take(accounts, err, time.Now())
+			engine, model := p.engine, p.model
+			p.mu.Unlock()
+			var accounts []Account
+			var err error
+			if read := p.needs.LimitsFor; read != nil {
+				accounts, err = read(p.ctx, engine, model)
+			} else {
+				accounts, err = p.needs.Limits(p.ctx)
+			}
+			p.mu.Lock()
+			if engine == p.engine && model == p.model {
+				p.take(accounts, err, time.Now())
+			}
 			more = p.again && p.ctx.Err() == nil
 			p.again, p.reading = false, more
 			p.mu.Unlock()
@@ -362,7 +396,7 @@ func (p *Page) Left(engine string, now time.Time) int {
 func (p *Page) Frame() any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return fields{"ready": p.needs.Limits != nil, "reading": p.reading, "trouble": p.trouble}
+	return fields{"ready": p.ready(), "reading": p.reading, "trouble": p.trouble}
 }
 
 // Read has nothing more to tell than the frame.
@@ -370,7 +404,7 @@ func (p *Page) Read(func(string) string) any { return nil }
 
 // Do carries out the one press of the page.
 func (p *Page) Do(action string, _ json.RawMessage) any {
-	if action != "refresh" || p.needs.Limits == nil {
+	if action != "refresh" || !p.ready() {
 		return fields{"status": "refused", "text": "This is not offered here."}
 	}
 	p.Again()

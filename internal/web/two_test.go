@@ -625,7 +625,9 @@ func TestMessageBoxFilesAndLimits(t *testing.T) {
 	b.says(`line.textContent`, "demo", "main", "ctx 4%", "Codex", "5h 92%", "Claude", "week 28%")
 	b.says(`line.querySelector(".cp-low").parentElement.title`, "resets")
 	b.says(`String(arrow.disabled)`, "true")
-	b.run(`press(menu.element, "Attach a file"); const picker = box.element.querySelector(".cp-bar input");
+	b.run(`provider.take("short")`)
+	b.says(`sent.find(body => body.action === "send" && body.text === "short").conversation`, "chat")
+	b.run(`sent.length = 0; press(menu.element, "Attach a file"); const picker = box.element.querySelector(".cp-bar input");
 	  picker.files = [{name: "note.txt", type: "text/plain", size: 12}]; picker.dispatchEvent(new Event("change"))`)
 	b.says(`String(arrow.disabled)`, "false")
 	b.run(`arrow.click()`)

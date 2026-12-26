@@ -105,7 +105,7 @@ func (c *Chat) queueShared(t *talk, q request) reply {
 		if strings.TrimSpace(q.Text) == "" {
 			return refused("Write a message first, or remove this one.")
 		}
-		err = c.needs.Queue.Edit(kept, q.Message, q.Text)
+		err = c.needs.Queue.Edit(kept, q.Message, all[at].Text, q.Text)
 		c.mu.Lock()
 		for _, a := range c.about {
 			if err == nil && a.turn == nil && a.in(t) && a.text == all[at].Text {

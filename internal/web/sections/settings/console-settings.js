@@ -115,6 +115,7 @@ export function mountConsoleView(slot, board) {
   function cell(one) {
     const row = make("div", "cs-cell", null, {"data-setting": one.id}), name = make("div", "cs-head");
     name.append(make("span", "cs-name", one.title));
+    if (one.kind === "items" || /^status line\b/i.test(one.title)) name.append(make("small", "cs-tail", "Terminal only"));
     if (from[one.from]) name.append(make("small", "cs-tail", from[one.from]));
     row.append(name, control(one));
     if (one.ownText && can("command")) row.append(written(one));

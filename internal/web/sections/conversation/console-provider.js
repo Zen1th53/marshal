@@ -114,7 +114,6 @@ function createConsoleProvider(composer, board, sent) {
 
   const store = createConsoleProvider.fileStore?.();
   let conversation = "", facts = null, quotas = [], engines = {}, workers = [], team = {}, dirty = 0, owner = false, online = false, disposed = false;
-  let most = 0;                // the limit for a message
   let busy = false;            // a message would wait now
   let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "";
   let setting = null;          // the pick that waits for the provider
@@ -245,10 +244,7 @@ function createConsoleProvider(composer, board, sent) {
       if (to !== conversation) return {message: "Another conversation is open now. The message was not sent."};
     }
     if (files.length) return sendFiles(draft);
-    // While the engine is busy a message waits. Only this way tells that it does.
-    if (owner && busy) return sendWhole(draft);
-    // The page's own way takes short messages only. This one takes them whole.
-    return owner && most && draft.length > most ? sendWhole(draft) : null;
+    return owner ? sendWhole(draft) : null;
   }
 
   async function sendWhole(draft) {
@@ -938,7 +934,6 @@ function createConsoleProvider(composer, board, sent) {
     tokens = frame.console?.status?.tokens || 0;
     const pct = frame.console?.status?.contextPct;
     statusPct = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;
-    most = frame.act?.sayMax || 0;
     line.hidden = above.hidden = bar.hidden = more.hidden = said.hidden = !conversation;
     if (!conversation) {
           return state;

@@ -442,11 +442,11 @@ func (p *Page) Read(ask func(string) string) any {
 		if p.needs.TasksText == nil {
 			return refused(errors.New("This is not offered here."))
 		}
-		text, err := p.needs.TasksText()
+		text, revision, err := p.needs.TasksText()
 		if err != nil {
 			return refused(err)
 		}
-		return map[string]any{"status": "done", "text": text}
+		return map[string]any{"status": "done", "text": text, "revision": revision}
 	}
 	if ask("what") == "files" {
 		if p.paths == nil {
@@ -509,6 +509,7 @@ func (p *Page) Read(ask func(string) string) any {
 }
 
 type request struct {
+	Revision string `json:"revision"`
 	ID       string `json:"id"` // of a run, a task or a job
 	Text     string `json:"text"`
 	Question string `json:"question"`
@@ -568,7 +569,10 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		p.Again()
 		return outcome(err)
 	case action == "text" && n.SaveTasks != nil:
-		_, err := n.SaveTasks(q.Text)
+		if q.Revision == "" {
+			return refused(errors.New("Open the plan again before saving."))
+		}
+		_, err := n.SaveTasks(q.Text, q.Revision)
 		p.Again()
 		return outcome(err)
 	case action == "stop":
@@ -593,7 +597,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	case action == "decline" && n.Decline != nil:
 		return p.deliver(q.ID, n.Decline)
 	case action == "settle" && n.Settle != nil && n.Accept != nil:
-		return p.settle(q.ID, q.On)
+		return p.settle(q.ID, q.Files, q.On)
 	}
 	if p.ctx.Err() != nil {
 		return refused(errors.New("Marshal is closing."))
@@ -851,11 +855,10 @@ func (w *refusal) settled(r Run) bool {
 }
 
 // settle takes what the user has in no commit out of the way of a run, then accepts it.
-func (p *Page) settle(run string, aside bool) any {
-	kept, _ := p.run(run)
-	files := slices.Clone(kept.InTheWay)
-	if len(files) == 0 {
-		return refused(errors.New("Nothing of yours is in the way any more. Accept the work again."))
+func (p *Page) settle(run string, files []string, aside bool) any {
+	kept, ok := p.run(run)
+	if !ok || len(files) == 0 || !slices.Equal(files, kept.InTheWay) {
+		return refused(errors.New("The files could not be verified. Check the list again."))
 	}
 	said := ""
 	answer := p.deliver(run, func(ctx context.Context, run string) (Delivery, error) {

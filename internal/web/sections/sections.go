@@ -127,6 +127,7 @@ const (
 // Needs is what the Web window needs from outside, by section. A section whose
 // needs are not set says that it has nothing yet.
 type Needs struct {
+	PreviousSession string // returned by Restarting, only for the next start
 	// Close asks Marshal to end its window lifetime. It must return without
 	// waiting for the Web server to stop. Busy includes work in other windows.
 	Close func()
@@ -312,7 +313,7 @@ func (p *Pages) Files() []fs.FS {
 func (p *Pages) Card() string { return p.chat.Card() }
 
 // Say sends a message, Decide answers a question. Both return why they did not.
-func (p *Pages) Say(text string) (why string) { return p.chat.Say(text) }
+func (p *Pages) Say(card, text string) (why string) { return p.chat.Say(card, text) }
 func (p *Pages) Decide(card, value, words string) (why string) {
 	return p.chat.Decide(card, value, words)
 }
@@ -353,8 +354,12 @@ func (p *Pages) Do(body []byte) any {
 type fields = map[string]any
 
 // Frame is everything the page draws at once.
-func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
+func (p *Pages) Frame(sign func(card, action string) string, sayMax int) map[string]any {
 	frame := p.chat.Draw(sign, sayMax)
+	voice := frame["marshal"].(fields)
+	engine, _ := voice["provider"].(string)
+	model, _ := voice["model"].(string)
+	p.limits.For(engine, model)
 	engines := frame["engines"]
 	delete(frame, "engines")
 	places := fields{}
@@ -375,7 +380,7 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	steps, asks := p.chat.Record()
 	rest := fields{
 		"canClose": p.quit != nil, "v": 1, "now": now.UTC().Format(time.RFC3339Nano),
-		"places": places, "look": p.settings.Look(), "statusLine": p.settings.StatusLine(),
+		"places": places, "look": p.settings.Look(),
 		"settings": fields{"engines": engines},
 		"lanes":    fields{"items": p.work.Lanes(now)},
 		"steps":    fields{"items": steps},

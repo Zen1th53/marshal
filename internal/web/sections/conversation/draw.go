@@ -24,7 +24,7 @@ func (c *Chat) card() string {
 	if asked := c.open.asked; asked != nil {
 		return asked.card
 	}
-	return "page"
+	return c.open.page
 }
 
 // Draw returns the parts of the frame that belong to the conversation.
@@ -77,7 +77,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
 		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": levelsOf(e, m)},
 		"mode":  c.drawMode(t, e),
-		"can":   fields{"stop": true, "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
+		"can":   fields{"stop": true, "files": c.uploads != "", "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
 	}
 	if name := c.lastName(t, e, m); name != "" {
 		facts["model"].(fields)["name"] = name

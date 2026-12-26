@@ -113,9 +113,9 @@ function result(words, w) {
   }
   if (can.accept && !tree?.Refused && !run.join && !run.empty && (finished || run.branch)) {
     if (run.myFiles?.length) words.append(make("span", "", "Your uncommitted changes are in " + run.myFiles.join(", ")));
-    if (run.inWay && can.settle) {
-      add("Commit my changes, then accept", "settle", {on: false});
-      add("Put my changes aside, then accept", "settle", {on: true});
+    if (run.inWay && run.myFiles?.length && can.settle) {
+      add("Commit my changes, then accept", "settle", {on: false, files: run.myFiles});
+      add("Put my changes aside, then accept", "settle", {on: true, files: run.myFiles});
     }
     add(!finished ? "Accept what is there" : run.into ? "Accept into " + run.into : "Accept", "accept");
   }
