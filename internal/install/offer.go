@@ -2,7 +2,6 @@ package install
 
 import (
 	"context"
-	"os"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/install/report"
@@ -112,7 +111,7 @@ type EarlierReport struct {
 func (h *Head) Connect(n Needs) {
 	v := h.Version()
 	h.engines, h.engine, h.identity = n.Engines, n.LookAtEngine, n.GitIdentity
-	h.updater = &update.Updater{Current: v.Number, API: repositoryAPI, Pages: repositoryPages, Program: os.Executable, Wanted: n.LookForUpdates}
+	h.updater = update.New(v.Number, repositoryAPI, repositoryPages, n.LookForUpdates)
 	h.reporter = &report.Reporter{
 		Version: v.Number, Commit: v.Commit, Date: v.Date,
 		Folder: n.Folder, Address: n.ReportAddress, Pages: repositoryPages, Lines: n.LastLines,
@@ -185,14 +184,8 @@ func (h *Head) InstallUpdate(ctx context.Context, version string) <-chan Progres
 	return out
 }
 
-// PrepareBugReport makes a report from the user's words, which may still be
-// empty, and shows what would be sent. It sends nothing.
-func (h *Head) PrepareBugReport(words string) (BugReport, error) {
-	return h.PrepareReportWithContact(words, "")
-}
-
-// PrepareReportWithContact is PrepareBugReport for a user who also tells how to
-// be reached, for example by an email address. contact may be empty.
+// PrepareReportWithContact previews a report without sending it. Both the
+// description and the contact details may be empty.
 func (h *Head) PrepareReportWithContact(words, contact string) (BugReport, error) {
 	d, err := h.reporter.Prepare(words, contact)
 	return BugReport{ID: d.ID, Fields: fields(d.Fields), Button: d.Button, Issue: d.Issue}, err

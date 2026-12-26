@@ -38,7 +38,7 @@ func TestEveryWindowHearsWhatOneHasSettled(t *testing.T) {
 	if again, _ := h.Crashed(ctx); again != nil {
 		t.Error("the question is still open")
 	}
-	d, _ := h.PrepareBugReport("It stopped")
+	d, _ := h.PrepareReportWithContact("It stopped", "")
 	h.KeepBugReport(d.ID)
 	h.SendBugReport(ctx, d.ID) // nobody has read the signal before
 	if !rang(page) || rang(page) || !rang(terminal) {
