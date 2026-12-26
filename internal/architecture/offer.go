@@ -79,8 +79,8 @@ type Map struct {
 }
 
 // DrawnBy is the engine and the model that drew a map, as the engine itself told it
-// afterwards, for the screen. It is empty for a map of an earlier Marshal, and for one
-// from before this was kept.
+// afterwards, for the screen. It is empty when that is not known, as for a map of an
+// earlier Marshal.
 type DrawnBy struct{ Engine, Model string }
 
 // Part is a piece of the project.
