@@ -35,20 +35,21 @@ type Part struct {
 
 // Result is the whole reply after the turn.
 type Result struct {
-	Parts   []Part
-	Facts   Facts
-	Context Context  // the last that was told; empty when none was
-	Notes   []string // plain sentences about the session
-	Mode    string   // the permission mode the engine went over to last; empty when it stayed
-	Steps   []Step   // the list that was told last; nil when none was, empty when it is gone
-	Stopped bool
-	Failure string  // a plain sentence when the turn failed
-	Button  *Button // with Failure; nil when no click helps
-	SignIn  *SignIn // with Failure; nil when a sign-in is not what helps
-	Limit   *Limit  // with Failure, when it is a usage limit
-	Missing bool    // with Failure; the engine is not on this computer
-	Useless bool    // with Failure; the same message would fail again
-	Broken  bool    // the engine did not end its turn; its session is of no use any more
+	Parts       []Part
+	Facts       Facts
+	Context     Context  // the last that was told; empty when none was
+	Notes       []string // plain sentences about the session
+	Mode        string   // the permission mode the engine went over to last; empty when it stayed
+	Steps       []Step   // the list that was told last; nil when none was, empty when it is gone
+	Stopped     bool
+	Failure     string  // a plain sentence when the turn failed
+	Button      *Button // with Failure; nil when no click helps
+	SignIn      *SignIn // with Failure; nil when a sign-in is not what helps
+	Limit       *Limit  // with Failure, when it is a usage limit
+	Missing     bool    // with Failure; the engine is not on this computer
+	AccountGone bool    // the chosen account is gone, but the engine may have others
+	Useless     bool    // with Failure; the same message would fail again
+	Broken      bool    // the engine did not end its turn; its session is of no use any more
 }
 
 type run struct {
@@ -72,7 +73,8 @@ func Run(stop context.Context, engine Engine, emit func(Event)) Result {
 	r.stopThinking()
 	r.Parts = keptThoughts(r.Parts)
 	if r.Stopped {
-		r.Failure, r.Button, r.SignIn, r.Limit, r.Missing, r.Useless = "", nil, nil, nil, false, false
+		r.Failure, r.Button, r.SignIn, r.Limit = "", nil, nil, nil
+		r.Missing, r.AccountGone, r.Useless = false, false, false
 	}
 	if r.Stopped || r.Failure != "" {
 		r.breakOpenActivities()
@@ -195,6 +197,7 @@ func (r *run) take(ev Event) bool {
 		return true
 	case Failed:
 		r.Failure, r.Button, r.SignIn, r.Limit, r.Missing = ev.Text, ev.Button, ev.SignIn, ev.Limit, ev.Missing
+		r.AccountGone = ev.AccountGone
 		if ev.Facts.Engine != "" {
 			r.Facts = ev.Facts
 		}

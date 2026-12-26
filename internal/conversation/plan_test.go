@@ -39,7 +39,7 @@ func TestAPlanAndItsAnswerAreToldToWhoComesLater(t *testing.T) {
 	contains(t, text, `chose "Approve"`, "Paint the door", "Painted.")
 	s.reply("Yes.")
 	rest(t, events)
-	if found, _ := h.Find("paint the door"); len(found) != 1 {
+	if found, _ := h.Find(context.Background(), "paint the door"); len(found) != 1 {
 		t.Fatalf("found: %+v", found)
 	}
 	h.Close()

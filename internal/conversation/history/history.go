@@ -1,6 +1,7 @@
 package history
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -154,12 +155,19 @@ func (b *Book) Empty(conversation string) (bool, error) {
 // List returns all conversations: the pinned ones, then the others, each the last
 // used first.
 func (b *Book) List() ([]Heading, error) {
+	return b.list(context.Background())
+}
+
+func (b *Book) list(ctx context.Context) ([]Heading, error) {
 	records, err := b.store.List(kindConversation)
 	if err != nil {
 		return nil, errRead
 	}
 	var all []Heading
 	for _, r := range records {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		var h Heading
 		if json.Unmarshal(r.Data, &h) == nil { // one damaged record does not hide the others
 			all = append(all, h)
@@ -207,21 +215,30 @@ func (b *Book) Last(conversation string) (Heading, []byte, error) {
 }
 
 // Find returns every title and turn that holds the text, in any letter case.
-func (b *Book) Find(text string) ([]Found, error) {
+func (b *Book) Find(ctx context.Context, text string) ([]Found, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, nil
 	}
-	all, err := b.List()
+	all, err := b.list(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var found []Found
 	for _, h := range all {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if excerpt, ok := search(h.Title, text); ok {
 			found = append(found, Found{Conversation: h.ID, Title: h.Title, Excerpt: excerpt, Last: h.Last, Pinned: h.Pinned})
 		}
 		for _, id := range h.Turns {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			r, ok, err := b.store.Load(kindTurn, turnKey(h.ID, id))
 			if err != nil {
 				return nil, errRead
@@ -229,10 +246,16 @@ func (b *Book) Find(text string) ([]Found, error) {
 			if !ok {
 				continue
 			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if excerpt, ok := search(b.words(r.Data), text); ok {
 				found = append(found, Found{Conversation: h.ID, Title: h.Title, Turn: id, Excerpt: excerpt, Last: h.Last, Pinned: h.Pinned})
 			}
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return found, nil
 }

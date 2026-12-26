@@ -24,21 +24,22 @@ const (
 
 // Event is one event of the engine's stream.
 type Event struct {
-	Kind     Kind
-	Text     string // Text: the piece; Thinking: its text; Failed: the sentence; Progress: the line; Note: the sentence; TriesAgain: why
-	On       bool   // Thinking
-	Activity Activity
-	Question Question
-	Facts    Facts   // Finished; Failed when the engine names itself
-	Context  Context // ContextFilled
-	Button   *Button // Failed; nil when no click helps
-	Mode     string  // ModeChanged: the id of the permission mode
-	Limit    *Limit  // Failed; set when a usage limit is reached
-	Addition Addition
-	SignIn   *SignIn // Failed; nil when a sign-in is not what helps
-	Missing  bool    // Failed; the engine is not on this computer
-	Steps    []Step  // StepsTold: the whole list
-	Quiet    Quiet   // CommandQuiet
+	Kind        Kind
+	Text        string // Text: the piece; Thinking: its text; Failed: the sentence; Progress: the line; Note: the sentence; TriesAgain: why
+	On          bool   // Thinking
+	Activity    Activity
+	Question    Question
+	Facts       Facts   // Finished; Failed when the engine names itself
+	Context     Context // ContextFilled
+	Button      *Button // Failed; nil when no click helps
+	Mode        string  // ModeChanged: the id of the permission mode
+	Limit       *Limit  // Failed; set when a usage limit is reached
+	Addition    Addition
+	SignIn      *SignIn // Failed; nil when a sign-in is not what helps
+	Missing     bool    // Failed; the engine is not on this computer
+	AccountGone bool    // the chosen account is gone, but the engine may have others
+	Steps       []Step  // StepsTold: the whole list
+	Quiet       Quiet   // CommandQuiet
 }
 
 // SignIn says where a sign-in helps after a failure.

@@ -96,7 +96,7 @@ func TestEngineIsToldWhatIsKnownAndWhatTheMessageIsAbout(t *testing.T) {
 	if err != nil || c.Title != "First" || c.Turns[0].Text != "First" || c.Turns[0].About != "Part: parser" {
 		t.Fatalf("saved: %+v %v", c, err)
 	}
-	if found, _ := h.Find("Mondays"); len(found) != 0 {
+	if found, _ := h.Find(context.Background(), "Mondays"); len(found) != 0 {
 		t.Fatalf("found what the user never saw: %+v", found)
 	}
 }
@@ -105,7 +105,6 @@ func TestEngineIsToldWhatIsKnownAndWhatTheMessageIsAbout(t *testing.T) {
 func TestGoesOnIsThatOfTheConversation(t *testing.T) {
 	store := memoryStore()
 	h := connected(Needs{Engine: scripted(Event{Kind: Finished}), Store: store,
-		Titles:    func(string, string) (string, string) { return "asked", "asked" },
 		TitlesFor: func(engine, account, model string) (string, string) { return "", account + "'s " + model }})
 	defer h.Close()
 	id := rest(t, h.Take(context.Background(), Message{Text: "one", Engine: "a", Account: "work", Model: "a1"}))[0].Conversation

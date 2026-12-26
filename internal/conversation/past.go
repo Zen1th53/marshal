@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/Zen1th53/marshal/internal/conversation/history"
@@ -36,7 +37,8 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 			t.State, t.CutOff, t.EndedByMarshal, t.Reply, t.Notes, t.Steps = TurnRunning, false, false, nil, nil, nil
 			if r := t.SecondReply; r != nil {
 				t.SecondReply = &SecondReply{State: TurnRunning, Facts: Facts{Engine: r.Facts.Engine, Model: r.Facts.Model, Sent: r.Facts.Sent}}
-				t.Failure, t.Button, t.SignIn, t.Missing, t.Useless, t.Limited = "", nil, nil, false, false, false
+				t.Failure, t.Button, t.SignIn = "", nil, nil
+				t.Missing, t.AccountGone, t.Useless, t.Limited = false, false, false, false
 			}
 		} else if t.CutOff || t.State == TurnStopped && t.Facts.Duration == 0 {
 			// Saved before EndedByMarshal was there. A reply that came to an end, also by the
@@ -121,8 +123,8 @@ func (c *carried) on(last Settings) Settings {
 }
 
 // Find looks for a text, in any letter case, in titles, messages and replies.
-func (h *Head) Find(text string) ([]Found, error) {
-	found, err := h.book.Find(text)
+func (h *Head) Find(ctx context.Context, text string) ([]Found, error) {
+	found, err := h.book.Find(ctx, text)
 	return convert(found, func(f history.Found) Found { return Found(f) }), err
 }
 
@@ -151,5 +153,5 @@ func (h *Head) Delete(conversation string) error {
 }
 
 func (h *Head) summary(of history.Heading) Summary {
-	return Summary{ID: of.ID, Title: of.Title, Last: of.Last, Pinned: of.Pinned, Cleared: of.Cleared, Waiting: h.line.Count(of.ID)}
+	return Summary{ID: of.ID, Title: of.Title, Last: of.Last, Pinned: of.Pinned, Waiting: h.line.Count(of.ID)}
 }

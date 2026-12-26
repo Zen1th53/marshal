@@ -27,13 +27,8 @@ type Needs struct {
 	// to another engine. After an error, a sentence the user can read, the message
 	// is saved but not sent, and the next one asks again. It may be nil: then it is the engine's own start mode.
 	StartMode func(engine string) (mode string, err error)
-	// Titles are the names of an engine and one of its models for the screen, by their
-	// ids. They stand in Facts until the engine names itself, also when it never does.
-	// It is asked in every turn, so it has to be quick; "" leaves the id. It may be
-	// nil: then it is the ids.
-	Titles func(engine, model string) (engineTitle, modelTitle string)
-	// TitlesFor is Titles for one account of the engine, as in EngineChoice.Account: accounts
-	// can have other models. Where it is set, Titles is not asked. It may be nil.
+	// TitlesFor names the engine and model for one account until the engine names
+	// itself. It is asked on every turn. A nil function or empty name leaves the id.
 	TitlesFor func(engine, account, model string) (engineTitle, modelTitle string)
 	// UsualEffort is the id of the effort that the windows show for a model when none was
 	// chosen, by the ids of the engine and the model; "" when the model has none or it is not
@@ -58,9 +53,8 @@ type Needs struct {
 	// "" is nothing. It is asked before every message, so it has to be quick, and
 	// it should hold no running clock. It may be nil.
 	Work func() string
-	// TakeOver are the engines that could go on when a limit of the given one is reached or
-	// it is not there, for one account of the engine, as in EngineChoice.Account. It can also
-	// offer other accounts of the same engine. It may be nil: then none is offered.
+	// TakeOver offers alternatives when a limit is reached or the engine or account
+	// is gone. It can include other accounts of the same engine. It may be nil.
 	TakeOver func(engine, account string) []OtherEngine
 	// Tell gets a plain sentence for the user that belongs to no turn, such as
 	// that old conversations were removed. It may be nil: then none are removed.
@@ -157,6 +151,8 @@ type Failure struct {
 	// Missing says that the engine is not on this computer. The user is then asked, inside
 	// the same turn, which other one of Needs.TakeOver is to answer.
 	Missing bool
+	// AccountGone asks for a replacement, including another account of this engine.
+	AccountGone bool
 }
 
 func (f *Failure) Error() string { return f.Text }
@@ -244,15 +240,11 @@ type Store struct {
 	Delete func(kind, key string) error        // no error when it is not there
 }
 
-// titles are Needs.TitlesFor or Needs.Titles, or the ids.
+// titles are Needs.TitlesFor, or the ids.
 func (h *Head) titles(engine, account, model string) (string, string) {
 	engineTitle, modelTitle := "", ""
-	switch {
-	case engine == "":
-	case h.needs.TitlesFor != nil:
+	if engine != "" && h.needs.TitlesFor != nil {
 		engineTitle, modelTitle = h.needs.TitlesFor(engine, account, model)
-	case h.needs.Titles != nil:
-		engineTitle, modelTitle = h.needs.Titles(engine, model)
 	}
 	return cmp.Or(engineTitle, engine), cmp.Or(modelTitle, model)
 }

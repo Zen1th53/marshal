@@ -84,12 +84,12 @@ func (live *running) inPair() bool {
 
 // onlySecond ends a turn in which only the second was asked.
 func (t *Turn) onlySecond(r SecondReply) Event {
-	t.State, t.CutOff, t.EndedByMarshal = r.State, false, r.EndedByMarshal
+	t.State, t.CutOff, t.EndedByMarshal = r.State, r.CutOff, r.EndedByMarshal
 	t.Failure, t.Button, t.SignIn, t.Missing = r.Failure, r.Button, r.SignIn, r.Missing
-	t.Useless, t.Limited = r.Useless, r.Limited
+	t.AccountGone, t.Useless, t.Limited = r.AccountGone, r.Useless, r.Limited
 	t.Facts.Duration = r.Facts.Duration
 	if r.State == TurnFailed {
-		return Event{Kind: Failed, Text: r.Failure, Button: r.Button, SignIn: r.SignIn, Missing: r.Missing, Useless: r.Useless, Limited: r.Limited}
+		return Event{Kind: Failed, Text: r.Failure, Button: r.Button, SignIn: r.SignIn, Missing: r.Missing, AccountGone: r.AccountGone, Useless: r.Useless, Limited: r.Limited}
 	}
 	return Event{Kind: Finished, Facts: r.Facts, Stopped: r.State == TurnStopped, EndedByMarshal: r.EndedByMarshal}
 }

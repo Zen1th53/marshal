@@ -12,7 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
 )
 
-// replies gets the reply. When a usage limit is reached or the engine is not there, it
+// replies gets the reply. When a usage limit is reached or the engine or account is gone, it
 // asks the user inside the turn what to do, and goes on as they choose. What came before
 // the last round is in turn; the last round is returned.
 func (h *Head) replies(stop context.Context, live *running, m Message, isNew bool, turn *Turn) reply.Result {
@@ -29,15 +29,16 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		}
 		in, out = in+result.Facts.TokensIn, out+result.Facts.TokensOut
 		result.Facts.TokensIn, result.Facts.TokensOut = in, out
-		if result.Limit == nil && !result.Missing || live.both { // the other one goes on, and nobody has to wait
+		unavailable := result.Missing || result.AccountGone
+		if result.Limit == nil && !unavailable || live.both { // the other one goes on, and nobody has to wait
 			return result
 		}
 		others, until := h.takeOver(m), time.Time{}
-		if result.Missing {
+		if result.Missing && !result.AccountGone {
 			others = slices.DeleteFunc(others, func(e limit.Engine) bool { return e.ID == m.Engine })
-			if len(others) == 0 {
-				return result
-			}
+		}
+		if unavailable && len(others) == 0 {
+			return result
 		}
 		arrived = append(arrived, withPlans(result.Parts, live.given)...)
 		live.arrived = reply.Limited(arrived)
@@ -46,8 +47,8 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 
 		id := fmt.Sprintf("limit-%s-%d", live.turn, round)
 		text, choices := "", []limit.Choice(nil)
-		if result.Missing {
-			text, choices = limit.Instead(result.Failure, others)
+		if unavailable {
+			text, choices = limit.Instead(result.Failure, others, result.AccountGone)
 		} else {
 			until = result.Limit.Until
 			text, choices = limit.Ask(result.Failure, until, time.Now(), others)
@@ -65,7 +66,7 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		goOn := false
 		if other, chosen := limit.Chosen(choice, others); chosen {
 			from := m
-			if !result.Missing { // one that is not there has done nothing to go on from
+			if !unavailable { // one that is not there has done nothing to go on from
 				live.from = left{name: cmp.Or(result.Facts.Engine, turn.Facts.Engine), account: other.ID == from.Engine}
 			}
 			m.Engine, m.Account = other.ID, other.Account
@@ -107,9 +108,6 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			live.tell(Event{Kind: Progress, Text: line})
 		}
 		if stop.Err() != nil {
-			// Only Head.Stop is surely the user's word. A context also ends when a
-			// window closes together with Marshal; then the message is offered again.
-			live.cutOff = !live.byUser()
 			return reply.Result{Stopped: true, Facts: result.Facts}
 		}
 		if !goOn {

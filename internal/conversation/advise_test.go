@@ -197,7 +197,7 @@ func TestOnlyTheSecondWasCutOff(t *testing.T) {
 		return save(r)
 	}
 	h := connected(d.Needs)
-	_, id, lead, second := d.begun(t, h, "How?")
+	events, id, lead, _ := d.begun(t, h, "How?")
 	lead.reply("Lead is done.")
 	eventually(t, "the lead's reply is saved", func() bool {
 		all, _ := d.Store.List("turn")
@@ -256,8 +256,13 @@ func TestOnlyTheSecondWasCutOff(t *testing.T) {
 		t.Fatal("it is offered without a second")
 	}
 	h3.Close()
-	second.reply("late")
 	h.Close()
+	rest(t, events)
+	after := connected(d.Needs)
+	defer after.Close()
+	if cuts, err := after.CutOffs(); err != nil || len(cuts) != 1 || cuts[0].Who != SeatSecond {
+		t.Fatalf("after closing: %+v %v", cuts, err)
+	}
 }
 
 // A change that the second's own mode refused, without a question, is told and saved as
@@ -340,4 +345,28 @@ func TestWhatDoesNotHelpAfterAFailure(t *testing.T) {
 		t.Fatalf("%+v %+v", end, turn)
 	}
 	h.Close()
+}
+
+func TestWaitingMessageChecksTheSecondAgain(t *testing.T) {
+	d := newDuo()
+	holds := true
+	d.Engine.Reads = func(string) Reading { return Reading{Holds: holds} }
+	h := connected(d.Needs)
+	defer h.Close()
+	events, id, lead, second := d.begun(t, h, "one")
+	next, err := h.Queue(Message{Conversation: id, Who: SeatSecond, Text: "two"})
+	must(t, err)
+	holds = false
+	lead.reply("done")
+	second.reply("done")
+	rest(t, events)
+	eventually(t, "the waiting message is refused", func() bool {
+		got := last(t, h, id)
+		return got.ID == next && got.State == TurnFailed && got.Useless
+	})
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.sent) != 2 {
+		t.Fatalf("sent %q", d.sent)
+	}
 }

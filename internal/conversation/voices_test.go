@@ -259,3 +259,43 @@ func TestAWindowThatHasNotHeardOfAChoice(t *testing.T) {
 		t.Errorf("what was chosen again: %+v", now)
 	}
 }
+
+func TestGoneAccountWaitsForAChoice(t *testing.T) {
+	engine := scripted(Event{Kind: Finished})
+	var opened []string
+	engine.OpenTelling = func(_ context.Context, c EngineChoice, _ func(string)) (Session, error) {
+		opened = append(opened, c.Account)
+		if c.Account == "gone" {
+			return nil, &Failure{Text: "That account is gone.", AccountGone: true}
+		}
+		return c.Account, nil
+	}
+	h := connected(Needs{Engine: engine, Store: memoryStore(), TakeOver: func(engine, account string) []OtherEngine {
+		if engine != "a" || account != "gone" {
+			return nil
+		}
+		return []OtherEngine{{ID: "a", Account: "work", Title: "Work"}}
+	}})
+	defer h.Close()
+	events := h.Take(context.Background(), Message{Engine: "a", Account: "gone", Model: "small", Text: "one"})
+	all := until(t, events, Asked)
+	id, q := all[0].Conversation, all[len(all)-1].Question
+	if len(opened) != 1 || q.Text != "That account is gone.\nWhich account or engine should answer your message instead?" ||
+		len(q.Choices) != 2 || q.Choices[0].Label != "Go on with Work" || !q.Choices[1].No {
+		t.Fatalf("opened %q, asked %+v", opened, q)
+	}
+	must(t, h.Answer(id, q.ID, q.Choices[0].ID))
+	rest(t, events)
+	if got := last(t, h, id); len(opened) != 2 || opened[1] != "work" || got.State != TurnFinished || got.Account != "work" || got.Model != "small" || got.AccountGone {
+		t.Fatalf("opened %q, saved %+v", opened, got)
+	}
+}
+
+func TestGoneAccountWithoutAnAlternative(t *testing.T) {
+	h := connected(Needs{Engine: scripted(Event{Kind: Failed, Text: "That account is gone.", AccountGone: true}), Store: memoryStore()})
+	defer h.Close()
+	all := rest(t, h.Take(context.Background(), Message{Text: "one", Engine: "a", Account: "gone"}))
+	if end := all[len(all)-1]; end.Kind != Failed || !end.AccountGone || !last(t, h, end.Conversation).AccountGone {
+		t.Fatalf("events: %+v", all)
+	}
+}

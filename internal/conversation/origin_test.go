@@ -26,7 +26,7 @@ func TestGoesOnFromWhatOnlyTheEngineKnows(t *testing.T) {
 	gone := true
 	s, opened := opening(&gone)
 	needs := Needs{Engine: s.Engine, Store: memoryStore(),
-		Titles: func(engine, _ string) (string, string) { return map[string]string{"a": "Engine A"}[engine], "" }}
+		TitlesFor: func(engine, _, _ string) (string, string) { return map[string]string{"a": "Engine A"}[engine], "" }}
 	h := connected(needs)
 	origin := &Origin{Engine: "a", Account: "2", Session: "theirs", Title: "The garden"}
 

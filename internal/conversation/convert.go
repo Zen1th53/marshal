@@ -76,14 +76,15 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 					Engine: ev.Facts.Engine, Model: ev.Facts.Model,
 					TokensIn: ev.Facts.TokensIn, TokensOut: ev.Facts.TokensOut,
 				},
-				Context: reply.Context(ev.Context),
-				Button:  (*reply.Button)(ev.Button),
-				SignIn:  (*reply.SignIn)(ev.SignIn),
-				Steps:   convert(ev.Steps, func(s Step) reply.Step { return reply.Step{Text: s.Text, State: toReplyState[s.State]} }),
-				Quiet:   reply.Quiet(ev.Quiet),
-				Mode:    ev.PermissionMode,
-				Limit:   (*reply.Limit)(ev.Limit),
-				Missing: ev.Missing,
+				Context:     reply.Context(ev.Context),
+				Button:      (*reply.Button)(ev.Button),
+				SignIn:      (*reply.SignIn)(ev.SignIn),
+				Steps:       convert(ev.Steps, func(s Step) reply.Step { return reply.Step{Text: s.Text, State: toReplyState[s.State]} }),
+				Quiet:       reply.Quiet(ev.Quiet),
+				Mode:        ev.PermissionMode,
+				Limit:       (*reply.Limit)(ev.Limit),
+				Missing:     ev.Missing,
+				AccountGone: ev.AccountGone,
 			}:
 			case <-ctx.Done():
 			}
