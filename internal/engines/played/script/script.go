@@ -144,8 +144,13 @@ func (s *Script) about(l *line) (err error) {
 		if m.ID == "" || m.Name == "" || slices.ContainsFunc(s.Models, func(other Model) bool { return other.ID == m.ID }) {
 			return l.wrong("a model has an ID of its own and a name")
 		}
+		marked := false
 		for _, level := range parts(p[3], ",") {
 			name, usual := strings.CutSuffix(level, "*")
+			if name == "" || slices.Contains(m.Levels, name) || usual && marked {
+				return l.wrong("each effort needs a distinct name and only one can be the usual effort")
+			}
+			marked = marked || usual
 			if m.Levels = append(m.Levels, name); usual || m.Usual == "" {
 				m.Usual = name
 			}
@@ -173,7 +178,7 @@ func (s *Script) about(l *line) (err error) {
 	case "allowance":
 		a := Allowance{Name: p[0]}
 		var bad error
-		if a.Used, bad = strconv.ParseFloat(strings.TrimSuffix(p[1], "%"), 64); bad != nil {
+		if a.Used, bad = strconv.ParseFloat(strings.TrimSuffix(p[1], "%"), 64); bad != nil || !(a.Used >= 0 && a.Used <= 100) {
 			return l.wrong("an allowance is \"name | 42%% | 5h | 2h10m\"")
 		}
 		if a.Window, bad = window(p[2]); bad != nil {

@@ -160,6 +160,9 @@ func step(l *line) (s Step, err error) {
 		if s.Times, err = strconv.Atoi(l.value); err != nil || s.Times < 1 {
 			return s, l.wrong("%q is not a number of times", l.value)
 		}
+		if len(l.below) == 0 {
+			return s, l.wrong("there is nothing to repeat")
+		}
 		s.Steps, err = steps(l.below)
 	case Limit:
 		p := append(parts(l.value, "|"), "")

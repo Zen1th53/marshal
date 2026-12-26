@@ -10,6 +10,10 @@ const pause = time.Second
 // called with Session.mu held, as every tell of a turn.
 func (s *Session) counted(t *turn, tell func(Event)) func(Event) {
 	return func(e Event) {
+		if t.silence != nil && e.Kind != Waits && e.Kind != Context {
+			t.silence.Stop()
+			t.silence = nil
+		}
 		switch e.Kind {
 		case Waits, Context: // they do not show what the engine does now
 			tell(e)
@@ -27,7 +31,7 @@ func (s *Session) counted(t *turn, tell func(Event)) func(Event) {
 			return
 		}
 		at := t.steps
-		time.AfterFunc(pause, func() {
+		t.silence = time.AfterFunc(pause, func() {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if t.steps == at {

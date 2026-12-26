@@ -37,6 +37,9 @@ func (s *Session) Add(ctx context.Context, text string, files []File) error {
 	case <-ctx.Done():
 		return &Problem{Text: "You stopped this message."}
 	}
+	if ctx.Err() != nil {
+		return &Problem{Text: "You stopped this message."}
+	}
 	s.mu.Lock()
 	over := t.over || t.stopped
 	s.mu.Unlock()
@@ -46,8 +49,12 @@ func (s *Session) Add(ctx context.Context, text string, files []File) error {
 	// A message cannot be taken back half written, so the end of ctx does not count now.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), addLimit)
 	defer cancel()
-	raw, err := s.client.Call(ctx, "_session/steering", map[string]any{"sessionId": id, "prompt": prompt,
-		"_meta": map[string]any{"steering": map[string]string{"idleBehavior": "promptRequired"}}})
+	raw, err := s.client.CallWhile(ctx, "_session/steering", map[string]any{"sessionId": id, "prompt": prompt,
+		"_meta": map[string]any{"steering": map[string]string{"idleBehavior": "promptRequired"}}}, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !t.stopped && !t.over && !t.idle && t.written == written
+	}, nil)
 	uncertain := &Problem{Text: s.kind.title + " did not confirm whether it took the message.", Uncertain: true}
 	var refused *wire.Error
 	switch {

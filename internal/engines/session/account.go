@@ -54,6 +54,12 @@ func (s *Session) accountIs(in accountStatus) {
 func (s *Session) AskAccount(ctx context.Context) {
 	s.mu.Lock()
 	can := s.can.account
+	s.accountRevision++
+	revision := s.accountRevision
+	select {
+	case <-s.news:
+	default:
+	}
 	s.mu.Unlock()
 	if !can {
 		return
@@ -64,6 +70,10 @@ func (s *Session) AskAccount(ctx context.Context) {
 		return
 	}
 	s.mu.Lock()
+	if revision != s.accountRevision {
+		s.mu.Unlock()
+		return
+	}
 	s.accountIs(in)
 	s.mu.Unlock()
 	if in.State != "unknown" {

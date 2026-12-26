@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/engines/played/script"
 	"github.com/Zen1th53/marshal/internal/engines/played/tools"
@@ -340,7 +342,8 @@ func (a *Agent) options() []object {
 	}
 	all := []object{option("model", "model", a.model, models)}
 	for _, level := range a.modelNow().Levels {
-		levels = append(levels, object{"value": level, "name": strings.ToUpper(level[:1]) + level[1:]})
+		first, size := utf8.DecodeRuneInString(level)
+		levels = append(levels, object{"value": level, "name": string(unicode.ToUpper(first)) + level[size:]})
 	}
 	if len(levels) > 0 {
 		all = append(all, option("effort", "thought_level", a.effort, levels))

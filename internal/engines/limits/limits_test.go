@@ -8,6 +8,9 @@ import (
 // The windows of the plan keep their names; those of a model and of extra usage say
 // whose they are.
 func TestRead(t *testing.T) {
+	if span("P9223372036854775807W") != 0 {
+		t.Error("overflowing window")
+	}
 	all := Read(json.RawMessage(`{"pools":[
 		{"poolId":"plan","label":"Plan usage","meters":[{"label":"5-hour limit","usedPercent":10,"window":"PT5H","resetsAt":"2026-10-06T18:00:00Z"},{"label":"Weekly limit","usedPercent":20,"window":"P7D","resetsAt":"soon"}]},
 		{"poolId":"seven_day_opus","label":"Opus weekly","meters":[{"label":"Weekly limit","usedPercent":30,"window":"P7D"}]},

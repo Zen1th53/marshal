@@ -90,7 +90,8 @@ var (
 	wantsTyping = regexp.MustCompile("(?i)\\b(run|execute)\\b.*`" +
 		`|\b(run|type|enter|execute|use|try)\b.*(\s['"]?/[a-z-]+(['"\s.,;:)]|$)|(?-i:\b(claude|codex|agy|npm|npx|brew|curl)\s+-?[a-z-]+))`)
 	sentenceEnd = regexp.MustCompile(`[.!?]\s+|\n`)
-	stackLine   = regexp.MustCompile(`(?m)^\s*at .+$`)
+	outdated    = regexp.MustCompile(`(?i)\b(version.{0,40}(?:too old|outdated|no longer supported)|(?:codex|claude|agy) (?:update|upgrade)|(?:codex|claude code|antigravity) is too old)\b`)
+	stackLine   = regexp.MustCompile(`(?m)^[ \t]*(?:at |Traceback \(most recent call last\)|File ".+", line |goroutine [0-9]+ |panic:|runtime error:)`)
 )
 
 // Limit says that a limit of the account is used up. Its zero value says that it is
@@ -104,9 +105,10 @@ type Limit struct {
 // reason is why the engine refused something: one sentence. signedOut means that it
 // wants a sign-in.
 type reason struct {
-	text      string
-	signedOut bool
-	limit     Limit
+	text        string
+	label, page string
+	signedOut   bool
+	limit       Limit
 }
 
 func (s *Session) limited(pool string, resets time.Time) reason {
@@ -156,7 +158,7 @@ func spokenLimit(said string, now time.Time) (resets time.Time, ok bool) {
 }
 
 // refusal says why the engine refused something.
-func (s *Session) refusal(e *wire.Error) reason {
+func (s *Session) refusal(e *wire.Error) (why reason) {
 	name := s.kind.title
 	var data struct {
 		Details  string    `json:"details"`
@@ -179,13 +181,19 @@ func (s *Session) refusal(e *wire.Error) reason {
 			return s.limited("", resets)
 		}
 	}
+	if outdated.MatchString(said) && s.order.Download != "" {
+		defer func() { why.label, why.page = "Get "+name, s.order.Download }()
+	}
 	if found := missingFolder.FindStringSubmatch(said); found != nil {
 		return reason{text: "The folder " + oneLine(found[2], 200) + ", which " + found[1] + " names, does not exist."}
 	}
 	if found := brokenSettings.FindStringSubmatch(said); found != nil {
 		return reason{text: name + " cannot read its settings file " + oneLine(found[1], 200) + "."}
 	}
-	said = plain(withoutTyping(stackLine.ReplaceAllString(said, "")), 300)
+	if at := stackLine.FindStringIndex(said); at != nil {
+		said = said[:at[0]]
+	}
+	said = plain(withoutTyping(said), 300)
 	said = strings.TrimRight(strings.TrimSpace(strings.TrimPrefix(said, "Internal error")), ".:; ")
 	if said = strings.TrimLeft(said, ":; "); said == "" {
 		return reason{text: name + " could not do this because of a problem of its own."}
@@ -199,7 +207,10 @@ func (s *Session) failure(err error) reason {
 	if errors.As(err, &refused) {
 		return s.refusal(refused)
 	}
-	return reason{text: s.kind.title + " did not take the message."}
+	if errors.Is(err, wire.ErrNotSent) {
+		return reason{text: s.kind.title + " did not take the message."}
+	}
+	return reason{text: s.kind.title + " did not confirm the result of the request."}
 }
 
 // spaced makes words of the name of a field, such as "file_path" or "filePath".
