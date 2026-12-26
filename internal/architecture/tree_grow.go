@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/architecture/create"
 	"github.com/Zen1th53/marshal/internal/architecture/files"
 	"github.com/Zen1th53/marshal/internal/architecture/revisions"
 	"github.com/Zen1th53/marshal/internal/architecture/tree"
@@ -228,6 +229,8 @@ func (p *Project) FollowTree(ctx context.Context) (Map, error) {
 }
 
 func (p *Project) follow(ctx context.Context, title string) (Map, error) {
+	p.following.Lock()
+	defer p.following.Unlock()
 	k, err := p.kept()
 	if err != nil {
 		return Map{}, err
@@ -272,13 +275,12 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 	owner, ids := map[string]string{}, map[string]string{} // a file to its part; the folder of a card to its part
 	m := was.Map
 	m.Parts, m.Lines, m.Areas = nil, slices.Clone(m.Lines), slices.Clone(m.Areas)
+	at := map[string]int{}
 	for _, x := range was.Map.Parts {
 		for _, f := range x.Files {
 			owner[f] = x.ID
-			if path.Base(f) == tree.CardName && cards[path.Dir(f)] != nil {
-				ids[path.Dir(f)] = x.ID
-			}
 		}
+		at[x.ID] = len(m.Parts)
 		x.Files = nil
 		m.Parts = append(m.Parts, x)
 	}
@@ -295,9 +297,6 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 		}
 	}
 	for _, dir := range folders {
-		if ids[dir] != "" {
-			continue
-		}
 		c := cards[dir]
 		x := revisions.Part{ID: partID(c.Address), Name: path.Base(dir), Does: c.Does}
 		if c.Address == "" {
@@ -305,30 +304,27 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 		} else {
 			x.Parent = ids[nearest(path.Dir(dir))]
 		}
-		if !slices.ContainsFunc(m.Parts, func(y revisions.Part) bool { return y.ID == x.ID }) {
+		if i, ok := at[x.ID]; ok {
+			m.Parts[i] = x
+		} else {
+			at[x.ID] = len(m.Parts)
 			m.Parts = append(m.Parts, x)
 		}
 		ids[dir] = x.ID
 	}
-	at := map[string]int{}
-	for i, x := range m.Parts {
-		at[x.ID] = i
-	}
 	for _, f := range list.Files {
 		dir, id := nearest(path.Dir(f.Path)), owner[f.Path]
-		if dir != "" && (dir != k.Folder || id == "") {
+		if dir != "" && (dir != k.Folder || id == "" || strings.HasPrefix(id, "node-") || path.Base(f.Path) == tree.CardName) {
 			id = ids[dir]
 		}
 		if id != "" {
 			m.Parts[at[id]].Files = append(m.Parts[at[id]].Files, f.Path)
 		}
 	}
-	for dir, c := range cards {
-		if strings.HasPrefix(ids[dir], "node-") || ids[dir] == partID("") {
-			m.Parts[at[ids[dir]]].Does = c.Does
-		}
-	}
 	prune(&m)
+	if err := p.followLinks(ctx, list, &m); err != nil {
+		return Map{}, err
+	}
 	if !first && revisions.Digest(m) == was.Digest {
 		return outward(was), nil
 	}
@@ -370,4 +366,38 @@ func partID(address string) string {
 		return "tree-root"
 	}
 	return "node-" + hex.EncodeToString([]byte(address))
+}
+
+// followLinks replaces code links and keeps stated connections that still
+// have both ends. Each import is resolved again after a move or deletion.
+func (p *Project) followLinks(ctx context.Context, list *files.Tree, m *revisions.Map) error {
+	paths := make([]string, len(list.Files))
+	for i, f := range list.Files {
+		paths[i] = f.Path
+	}
+	uses, _, err := p.scans.Read(ctx, paths, list.Each)
+	if err != nil {
+		return err
+	}
+	var parts []create.Part
+	for _, part := range m.Parts {
+		parts = append(parts, create.Part(part))
+	}
+	var edges []create.Use
+	for _, u := range uses {
+		edges = append(edges, create.Use{From: u.From, To: u.To, Name: u.Name})
+	}
+	old := m.Lines
+	m.Lines = nil
+	seen := map[[2]string]bool{}
+	for _, l := range create.Lines(parts, edges) {
+		seen[[2]string{l.From, l.To}] = true
+		m.Lines = append(m.Lines, revisions.Line(l))
+	}
+	for _, l := range old {
+		if l.Stated && !seen[[2]string{l.From, l.To}] {
+			m.Lines = append(m.Lines, l)
+		}
+	}
+	return ctx.Err()
 }

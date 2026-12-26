@@ -3,6 +3,7 @@ package create
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -75,7 +76,7 @@ func Draft(ctx context.Context, o Order, n Needs) (Map, error) {
 			return m, nil
 		}
 		if round == rounds {
-			return Map{}, fmt.Errorf("the engine could not divide the project exactly: %s", wrong[0])
+			return Map{}, errors.New("The engine could not match the parts and links to the project.")
 		}
 		n.Tell(fmt.Sprintf("The draft was not exact yet (%d things); the engine corrects it.", len(wrong)))
 		if len(wrong) > 60 {
@@ -154,7 +155,7 @@ func build(o Order, text string) (Map, []string) {
 	if len(wrong) > 0 {
 		return Map{}, wrong
 	}
-	owner := map[string]string{}
+
 	for _, f := range o.Files {
 		id, ok := claims[f]
 		for i := len(f) - 1; i >= 0 && !ok; i-- { // the nearest folder wins
@@ -166,23 +167,45 @@ func build(o Order, text string) (Map, []string) {
 			id, ok = claims[""]
 		}
 		if ok {
-			owner[f] = id
 			p := &m.Parts[at[id]]
 			p.Files = append(p.Files, f)
 		}
 	}
-	m.Lines = lines(o, a, m, owner)
+	m.Lines = Lines(m.Parts, o.Uses)
+	atLine := map[string]int{}
+	for i, l := range m.Lines {
+		atLine[l.ID] = i
+	}
+	for _, said := range a.Lines {
+		_, from := at[said.From]
+		_, to := at[said.To]
+		if !from || !to || said.From == said.To {
+			return Map{}, []string{"A line must join two different parts of the map."}
+		}
+		id := said.From + ">" + said.To
+		if i, ok := atLine[id]; ok {
+			if strings.TrimSpace(said.Label) != "" {
+				m.Lines[i].Label = said.Label
+			}
+		} else {
+			atLine[id] = len(m.Lines)
+			m.Lines = append(m.Lines, Line{ID: id, From: said.From, To: said.To, Label: said.Label, Stated: true})
+		}
+	}
 	for _, area := range a.Areas {
 		m.Areas = append(m.Areas, Area{ID: area.ID, Name: area.Name, Parts: area.Parts})
 	}
 	return m, nil
 }
 
-// lines draws a line for every use between two parts. The engine only words
-// them; a line that only the engine knows is marked as stated.
-func lines(o Order, a answered, m Map, owner map[string]string) []Line {
+// Lines draws uses between distinct parts, excluding their ancestors.
+func Lines(parts []Part, uses []Use) []Line {
+	owner := map[string]string{}
 	parent := map[string]string{}
-	for _, p := range m.Parts {
+	for _, p := range parts {
+		for _, file := range p.Files {
+			owner[file] = p.ID
+		}
 		parent[p.ID] = p.Parent
 	}
 	inside := func(id, other string) bool {
@@ -207,38 +230,20 @@ func lines(o Order, a answered, m Map, owner map[string]string) []Line {
 		return &out[at[id]]
 	}
 	names := map[string][]string{}
-	for _, u := range o.Uses {
-		from, to := owner[u.From], ""
+	for _, u := range uses {
+		from := owner[u.From]
+		seen := map[string]bool{}
 		for _, f := range u.To {
-			id := owner[f]
-			if id == "" || from == "" || inside(from, id) || inside(id, from) {
-				to = ""
-				break
+			to := owner[f]
+			if from == "" || to == "" || seen[to] || inside(from, to) || inside(to, from) {
+				continue
 			}
-			if to == "" {
-				to = id
+			seen[to] = true
+			l := add(from, to)
+			if len(names[l.ID]) < 3 {
+				names[l.ID] = append(names[l.ID], u.Name)
+				l.Label = "uses " + strings.Join(names[l.ID], ", ")
 			}
-		}
-		if to == "" {
-			continue
-		}
-		l := add(from, to)
-		if len(names[l.ID]) < 3 {
-			names[l.ID] = append(names[l.ID], u.Name)
-			l.Label = "uses " + strings.Join(names[l.ID], ", ")
-		}
-	}
-	for _, said := range a.Lines {
-		_, from := parent[said.From]
-		_, to := parent[said.To]
-		if !from || !to || inside(said.From, said.To) || inside(said.To, said.From) {
-			continue
-		}
-		_, known := at[said.From+">"+said.To]
-		l := add(said.From, said.To)
-		l.Stated = l.Stated || !known
-		if strings.TrimSpace(said.Label) != "" {
-			l.Label = said.Label
 		}
 	}
 	return out

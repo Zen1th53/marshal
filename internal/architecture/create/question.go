@@ -23,7 +23,7 @@ Rules:
 - "files" names folders (everything in them, with a closing slash) and files of the list below, exactly as written there. The nearest claim wins: a file named alone is taken out of its folder.
 - Every code file belongs to exactly one part. Every part has files, itself or in the parts inside it.
 - Between 4 and 12 parts on one level; use "parent" when there would be more.
-- "from" uses "to". Uses that the code shows are drawn without you; word them, and add only those that the code cannot show, such as calls over a network.
+- "from" uses "to". Uses that the code shows are drawn without you; word them, and add only labeled connections between different runtimes, such as calls over a network.
 - "areas" group parts that belong together, such as everything the user sees; leave them empty when there are none.
 - Write "name", "does" and "label" for a person who does not know the code.
 `

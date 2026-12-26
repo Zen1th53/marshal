@@ -106,3 +106,23 @@ func TestPython(t *testing.T) {
 		"tools/one/make.py:2 price.total > src/shop/price.py",
 	}, []string{"src/shop/deep/a.py:3", "src/shop/store.py:3", "src/shop/tax.py:4"})
 }
+
+func TestScanReuse(t *testing.T) {
+	var cache map[string]entry[string]
+	calls := 0
+	parse := func(file string, data []byte) string { calls++; return string(data) }
+	for _, project := range []map[string]string{
+		{"one": "a", "two": "b", "three": "c"},
+		{"one": "a", "two": "d", "four": "e"},
+	} {
+		scan := reuse(&cache, parse)
+		for f, data := range project {
+			if scan(f, []byte(data)) != data {
+				t.Fatal(f)
+			}
+		}
+	}
+	if calls != 5 || len(cache) != 3 {
+		t.Fatal(calls, len(cache))
+	}
+}

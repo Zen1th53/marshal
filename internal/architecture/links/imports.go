@@ -33,59 +33,17 @@ func Imports(data map[string]string, emit func(file string, line int, name, fold
 type binding struct{ prefix, folder string }
 
 func goImports(paths []string, data map[string]string, emit func(string, int, string, string, string)) {
-	var modules []binding
-	replacements := map[string][]binding{}
+	settings := map[string]string{}
 	packages := map[string]bool{}
 	for _, p := range paths {
-		dir := path.Dir(p)
 		if strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go") {
-			packages[dir] = true
+			packages[path.Dir(p)] = true
 		}
-		if path.Base(p) != "go.mod" && path.Base(p) != "go.work" {
-			continue
-		}
-		block := ""
-		for line := range strings.SplitSeq(data[p], "\n") {
-			line, _, _ = strings.Cut(line, "//")
-			fields := strings.Fields(line)
-			if len(fields) == 0 {
-				continue
-			}
-			if fields[0] == ")" {
-				block = ""
-				continue
-			}
-			if block != "" {
-				fields = append([]string{block}, fields...)
-			}
-			if len(fields) < 2 {
-				continue
-			}
-			if fields[1] == "(" {
-				block = fields[0]
-				continue
-			}
-			name := strings.Trim(fields[1], "`\"")
-			switch fields[0] {
-			case "module":
-				modules = append(modules, binding{name, dir})
-			case "replace":
-				i := slices.Index(fields, "=>")
-				if i < 2 || i+1 >= len(fields) {
-					emit(p, 0, "module replacements", "", "")
-					continue
-				}
-				target := strings.Trim(fields[i+1], "`\"")
-				if strings.HasPrefix(target, ".") || path.IsAbs(target) || strings.Contains(target, "\\") {
-					folder := path.Join(dir, target)
-					if path.IsAbs(target) || strings.Contains(target, "\\") || !fs.ValidPath(folder) {
-						folder = ""
-					}
-					replacements[dir] = append(replacements[dir], binding{name, folder})
-				}
-			}
+		if path.Base(p) == "go.mod" || path.Base(p) == "go.work" {
+			settings[p] = data[p]
 		}
 	}
+	resolve := goResolver(settings, emit)
 	for _, p := range paths {
 		if !strings.HasSuffix(p, ".go") {
 			continue
@@ -96,13 +54,6 @@ func goImports(paths []string, data map[string]string, emit func(string, int, st
 			emit(p, 0, "Go imports", "", "")
 			continue
 		}
-		var local []binding
-		for dir := path.Dir(p); ; dir = path.Dir(dir) {
-			local = append(local, replacements[dir]...)
-			if dir == "." {
-				break
-			}
-		}
 		for _, imp := range f.Imports {
 			spec, err := strconv.Unquote(imp.Path.Value)
 			line := set.PositionFor(imp.Pos(), false).Line
@@ -110,10 +61,7 @@ func goImports(paths []string, data map[string]string, emit func(string, int, st
 				emit(p, line, spec, "", "")
 				continue
 			}
-			targets := resolveGo(local, spec)
-			if len(targets) == 0 {
-				targets = resolveGo(modules, spec)
-			}
+			targets := resolve(p, spec)
 			if len(targets) == 0 {
 				first, _, _ := strings.Cut(spec, "/")
 				if !strings.Contains(first, ".") {
@@ -150,4 +98,78 @@ func resolveGo(list []binding, spec string) []string {
 		out = append(out, target)
 	}
 	return out
+}
+
+// goResolver applies local replacements before module names for both map and guard.
+func goResolver(settings map[string]string, emit func(string, int, string, string, string)) func(string, string) []string {
+	var modules []binding
+	replacements := map[string][]binding{}
+	for _, p := range slices.Sorted(maps.Keys(settings)) {
+		dir := path.Dir(p)
+		block := ""
+		for line := range strings.SplitSeq(settings[p], "\n") {
+			line, _, _ = strings.Cut(line, "//")
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			if fields[0] == ")" {
+				block = ""
+				continue
+			}
+			if block != "" {
+				fields = append([]string{block}, fields...)
+			}
+			if len(fields) < 2 {
+				continue
+			}
+			if fields[1] == "(" {
+				block = fields[0]
+				continue
+			}
+			name := strings.Trim(fields[1], "`\"")
+			switch fields[0] {
+			case "module":
+				modules = append(modules, binding{name, dir})
+			case "replace":
+				i := slices.Index(fields, "=>")
+				if i < 2 || i+1 >= len(fields) {
+					emit(p, 0, "module replacements", "", "")
+					continue
+				}
+				target := fields[i+1]
+				if strings.HasPrefix(target, "`") || strings.HasPrefix(target, "\"") {
+					_, rest, _ := strings.Cut(line, "=>")
+					quoted, err := strconv.Unquote(strings.TrimSpace(rest))
+					if err != nil {
+						emit(p, 0, "module replacements", "", "")
+						continue
+					}
+					target = quoted
+				}
+				if strings.HasPrefix(target, ".") || path.IsAbs(target) || strings.Contains(target, "\\") {
+					folder := path.Join(dir, target)
+					if path.IsAbs(target) || strings.Contains(target, "\\") || !fs.ValidPath(folder) {
+						folder = ""
+					}
+					replacements[dir] = append(replacements[dir], binding{name, folder})
+				}
+			}
+		}
+	}
+
+	return func(p, spec string) []string {
+		var local []binding
+		for dir := path.Dir(p); ; dir = path.Dir(dir) {
+			local = append(local, replacements[dir]...)
+			if dir == "." {
+				break
+			}
+		}
+
+		if targets := resolveGo(local, spec); len(targets) > 0 {
+			return targets
+		}
+		return resolveGo(modules, spec)
+	}
 }

@@ -38,7 +38,9 @@ type Project struct {
 	looked   *inside.Book   // what engines read in the parts
 	builders *builders.Book // whom the user chose for the parts
 
-	growing sync.Mutex // the tree is being written
+	following sync.Mutex
+	scans     links.Cache
+	growing   sync.Mutex // the tree is being written
 
 	mu    sync.Mutex
 	shown bool // the offer to study is on the screen

@@ -54,15 +54,26 @@ type goPackage struct {
 	defines map[string][]string // name to files
 }
 
+type goScan struct {
+	file    goFile
+	defined []string
+	failed  bool
+}
+
+func scanGo(p string, data []byte) goScan {
+	f, defined, err := readFile(p, data)
+	return goScan{f, defined, err != nil}
+}
+
 // readGo finds the uses between the Go files among paths.
-func readGo(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, error) {
+func readGo(ctx context.Context, paths []string, read Reader, parse func(string, []byte) goScan) ([]Use, []Problem, error) {
 	var asked []string
 	for _, p := range paths {
-		if (strings.HasSuffix(p, ".go") || path.Base(p) == "go.mod") && !ignored(p) {
+		if (strings.HasSuffix(p, ".go") || path.Base(p) == "go.mod" || path.Base(p) == "go.work") && !ignored(p) {
 			asked = append(asked, p)
 		}
 	}
-	modules := map[string]string{} // module path to folder
+	settings := map[string]string{}
 	packages := map[string]*goPackage{}
 	var files []goFile
 	var problems []Problem
@@ -71,17 +82,13 @@ func readGo(ctx context.Context, paths []string, read Reader) ([]Use, []Problem,
 			problems = append(problems, Problem{File: p, Text: problem})
 			return
 		}
-		if path.Base(p) == "go.mod" {
-			for line := range strings.SplitSeq(string(data), "\n") {
-				if f := strings.Fields(line); len(f) >= 2 && f[0] == "module" {
-					modules[strings.Trim(f[1], `"`)] = path.Dir(p)
-					break
-				}
-			}
+		if path.Base(p) == "go.mod" || path.Base(p) == "go.work" {
+			settings[p] = string(data)
 			return
 		}
-		f, defined, err := readFile(p, data)
-		if err != nil {
+		parsed := parse(p, data)
+		f, defined := parsed.file, parsed.defined
+		if parsed.failed {
 			problems = append(problems, Problem{File: p, Text: p + " has a syntax error, so what it uses is not known"})
 			return
 		}
@@ -106,6 +113,9 @@ func readGo(ctx context.Context, paths []string, read Reader) ([]Use, []Problem,
 	if err != nil {
 		return nil, nil, err
 	}
+	resolve := goResolver(settings, func(p string, line int, name, _, _ string) {
+		problems = append(problems, Problem{File: p, Line: line, Text: p + " has unreadable " + name})
+	})
 	var uses []Use
 	for _, f := range files {
 		seen := map[string]bool{}
@@ -123,24 +133,32 @@ func readGo(ctx context.Context, paths []string, read Reader) ([]Use, []Problem,
 			add(n.line, n.name, packages[own].defines[n.name])
 		}
 		for _, i := range f.imports {
-			folder, ok := folderOf(modules, i.spec)
-			k := packages[folder]
-			if !ok || k == nil {
-				continue
-			}
-			alias := i.alias
-			if alias == "" {
-				alias = k.name
-			}
-			known := false
-			for _, s := range f.selected[alias] {
-				if to := k.defines[s.name]; len(to) > 0 {
-					known = true
-					add(s.line, k.name+"."+s.name, to)
+			for _, folder := range resolve(f.path, i.spec) {
+				k := packages[folder]
+				if k == nil {
+					continue
 				}
-			}
-			if !known {
-				add(i.line, i.spec, k.files)
+				alias := i.alias
+				if alias == "" {
+					alias = k.name
+				}
+				known := false
+				selected := f.selected[alias]
+				if alias == "." {
+					selected = f.names
+				}
+				for _, s := range selected {
+					if !ast.IsExported(s.name) {
+						continue
+					}
+					if to := k.defines[s.name]; len(to) > 0 {
+						known = true
+						add(s.line, k.name+"."+s.name, to)
+					}
+				}
+				if !known {
+					add(i.line, i.spec, k.files)
+				}
 			}
 		}
 	}
@@ -162,16 +180,6 @@ func ignored(p string) bool {
 		}
 	}
 	return false
-}
-
-func folderOf(modules map[string]string, spec string) (string, bool) {
-	folder, longest := "", ""
-	for m, at := range modules {
-		if (spec == m || strings.HasPrefix(spec, m+"/")) && len(m) > len(longest) {
-			longest, folder = m, path.Join(at, spec[len(m):])
-		}
-	}
-	return folder, longest != ""
 }
 
 func readFile(p string, data []byte) (goFile, []string, error) {
