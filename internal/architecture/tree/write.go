@@ -1,0 +1,266 @@
+package tree
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"slices"
+	"strings"
+)
+
+// Card is the node.json of a folder.
+type Card struct {
+	Address  string    `json:"address"`
+	Does     string    `json:"does"`
+	Children []string  `json:"children"`
+	Imports  *[]string `json:"imports,omitempty"` // only of the root and the top of a branch
+}
+
+func (c Card) text() string {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", "  ")
+	_ = e.Encode(c) // plain values only
+	return b.String()
+}
+
+// CardName is the file name of a card.
+const CardName = "node.json"
+
+// Place is a folder of the tree with the card in it. Folder is relative to the
+// project, Address to the root.
+type Place struct {
+	Folder, Address string
+	Card            *Card // nil when it has none
+}
+
+const rules = `# Project tree
+
+The root is %s. Every folder below it is a node with a card, node.json: its
+address, one line on what it does, and the names of its children. The address is
+the way from the root to the folder.
+
+1. A folder uses only its own children. Nobody points sideways or up.
+2. What two branches need is written in each of them. Nothing is shared.
+3. Fix behavior where it lives. A new feature grows under the father that fits
+   best, or as a new branch at the root.
+4. Give every new folder a card and name it in the card of its father.
+5. The card at the top of a branch lists the packages of others that the branch
+   uses, in "imports". So does the card of the root.
+6. Whoever works on a branch changes only its folder and what lies below it.
+   Connections elsewhere are made when the work is joined.
+`
+
+func ruleText(root string) string {
+	if root == "." {
+		root = "this folder"
+	}
+	return fmt.Sprintf(rules, root)
+}
+
+type starter map[string]string
+
+func (s starter) add(dir, language, address, does string) {
+	name := path.Base(address)
+	first := address == ""
+	if first {
+		name = "main"
+	}
+	put := func(file, text string) { s[path.Join(dir, file)] = text }
+	switch strings.ToLower(language) {
+	case "go":
+		put("doc.go", "// "+does+"\n//\n// Address: "+address+"\npackage "+name+"\n")
+		if first {
+			put("main.go", "package main\n\nfunc main() {}\n")
+		}
+	case "python":
+		put("__init__.py", "# "+does+"\n")
+		if first {
+			put("__main__.py", "def main():\n    pass\n\n\nif __name__ == \"__main__\":\n    main()\n")
+		}
+	case "javascript", "typescript", "vue", "svelte":
+		ending := ".js"
+		if strings.EqualFold(language, "typescript") {
+			ending = ".ts"
+		}
+		if first {
+			put("main"+ending, "// "+does+"\nexport {}\n")
+		} else {
+			put("index"+ending, "// "+does+"\nexport {}\n")
+		}
+	} // in another language the card is enough to begin with
+}
+
+// Root is the folder in which a new project's tree begins.
+const Root = "src"
+
+// Start writes the first tree of a plan into a folder without code, and returns the
+// new files.
+func Start(ctx context.Context, folder string, p Plan) ([]string, error) {
+	s := starter{"TREE.md": ruleText(Root)}
+	root := Card{Does: p.Does, Children: []string{}}
+	s.add(Root, p.Language, "", p.Does)
+	for _, b := range p.Branches {
+		root.Children = append(root.Children, b.Name)
+		dir := path.Join(Root, b.Name)
+		s.add(dir, p.Language, b.Name, b.Does)
+		imports := append([]string{}, b.Imports...)
+		s[path.Join(dir, CardName)] = Card{Address: b.Name, Does: b.Does, Children: []string{}, Imports: &imports}.text()
+	}
+	s[path.Join(Root, CardName)] = root.text()
+	if strings.EqualFold(p.Language, "go") {
+		s["go.mod"] = "module project\n\ngo 1.22\n"
+	}
+	return s.write(ctx, folder, Root)
+}
+
+// Crown gives the folders that are there already one root: a card that names them,
+// and the rules. No file that was there is changed.
+func Crown(ctx context.Context, folder, root, does string, children []string) ([]string, error) {
+	return starter{
+		"TREE.md":                 ruleText(root),
+		path.Join(root, CardName): Card{Does: does, Children: append([]string{}, children...)}.text(),
+	}.write(ctx, folder, "")
+}
+
+// Grow makes a new folder under a father. Fathers go from the direct one up to the
+// root. The direct one names the child when it has a card, and the packages go into
+// the card at the top of the branch. made are new files, changed the cards.
+func Grow(ctx context.Context, folder string, fathers []Place, b Branch, language string) (made, changed []string, err error) {
+	if len(fathers) == 0 || !NameFits(b.Name) || !oneLine(b.Does) {
+		return nil, nil, errors.New("A new branch needs a father, a folder name and one line on what it does.")
+	}
+	father := fathers[0]
+	dir, address := path.Join(father.Folder, b.Name), path.Join(father.Address, b.Name)
+	mine := Card{Address: address, Does: b.Does, Children: []string{}}
+	cards := map[string]Card{}
+	if father.Card != nil {
+		c := *father.Card
+		if slices.Contains(c.Children, b.Name) {
+			return nil, nil, fmt.Errorf("The card of %s names a child %s already.", father.Folder, b.Name)
+		}
+		c.Children = append(slices.Clone(c.Children), b.Name)
+		cards[father.Folder] = c
+	}
+	top := -1 // the topmost card below the root
+	for i, f := range fathers {
+		if f.Card != nil && f.Address != "" {
+			top = i
+		}
+	}
+	if top < 0 {
+		imports := append([]string{}, b.Imports...)
+		mine.Imports = &imports
+	} else if len(b.Imports) > 0 {
+		f := fathers[top]
+		c, ok := cards[f.Folder]
+		if !ok {
+			c = *f.Card
+		}
+		var list []string
+		if c.Imports != nil {
+			list = slices.Clone(*c.Imports)
+		}
+		for _, name := range b.Imports {
+			if !slices.Contains(list, name) {
+				list = append(list, name)
+			}
+		}
+		c.Imports = &list
+		cards[f.Folder] = c
+	}
+	s := starter{path.Join(dir, CardName): mine.text()}
+	s.add(dir, language, address, b.Does)
+	if made, err = s.write(ctx, folder, dir); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			err = fmt.Errorf("There is a folder %s already.", dir)
+		}
+		return nil, nil, err
+	}
+	at, err := os.OpenRoot(folder)
+	if err != nil {
+		return made, nil, err
+	}
+	defer at.Close()
+	for _, where := range slices.Sorted(maps.Keys(cards)) {
+		file := path.Join(where, CardName)
+		if err := at.WriteFile(file, []byte(cards[where].text()), 0o644); err != nil {
+			return made, changed, err
+		}
+		changed = append(changed, file)
+	}
+	return made, changed, nil
+}
+
+// ReadCard reads a card whole. A field that is not known is an error, because
+// writing the card again would lose it.
+func ReadCard(data []byte) (*Card, error) {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	var c Card
+	if err := d.Decode(&c); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// write makes the files, and the folder head, which must be new. It never writes
+// over a file, and takes everything back when one cannot be made.
+func (s starter) write(ctx context.Context, folder, head string) (files []string, err error) {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	var made []string
+	defer func() {
+		if err != nil {
+			files = nil
+			for _, name := range slices.Backward(made) {
+				root.Remove(name)
+			}
+		}
+	}()
+	if head != "" {
+		if err := root.Mkdir(head, 0o755); err != nil {
+			return nil, err
+		}
+		made = append(made, head)
+	}
+	for _, name := range slices.Sorted(maps.Keys(s)) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if dir := path.Dir(name); dir != "." && dir != head {
+			if err := root.Mkdir(dir, 0o755); err == nil {
+				made = append(made, dir)
+			} else if !errors.Is(err, fs.ErrExist) {
+				return nil, err
+			}
+		}
+		f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			return nil, fmt.Errorf("There is a file %s already. Nothing was changed. (%w)", name, fs.ErrExist)
+		}
+		if err != nil {
+			return nil, err
+		}
+		made = append(made, name)
+		_, err = f.WriteString(s[name])
+		if closed := f.Close(); err == nil {
+			err = closed
+		}
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, name)
+	}
+	return files, nil
+}

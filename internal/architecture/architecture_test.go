@@ -252,7 +252,7 @@ The user's message is about exactly these places.
 	next := sample(t)
 	next.Parts[0].Name = "Command"
 	save(t, p, next, 1, "renamed")
-	if _, err := p.Point(t.Context(), area, ""); !errors.Is(err, ErrMapChanged) || err.Error() != "the map changed; choose again" {
+	if _, err := p.Point(t.Context(), area, ""); !errors.Is(err, ErrMapChanged) || err.Error() != "This place changed. Choose it again." {
 		t.Errorf("an old selection: %v", err)
 	}
 	if h, err := p.History(); err != nil || len(h) != 2 || h[0].Accepted || !h[1].Accepted {

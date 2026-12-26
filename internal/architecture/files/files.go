@@ -2,6 +2,8 @@ package files
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -102,6 +104,37 @@ func IsFile(folder, p string) bool {
 // Read returns one file of the folder. It never leaves the folder, follows no
 // link and opens no file that Hidden names.
 func Read(folder, p string) ([]byte, error) {
+	f, err := open(folder, p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxBytes {
+		return nil, fmt.Errorf("%s is larger than %d MB", p, MaxBytes>>20)
+	}
+	return data, nil
+}
+
+// Hash is the same for the same content. Like Read it never leaves the folder, but
+// it takes a file of any size.
+func Hash(folder, p string) (string, error) {
+	f, err := open(folder, p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+func open(folder, p string) (*os.File, error) {
 	if !fs.ValidPath(p) || p == "." {
 		return nil, fmt.Errorf("%q is not a path inside the project", p)
 	}
@@ -131,19 +164,7 @@ func Read(folder, p string) ([]byte, error) {
 			return nil, fmt.Errorf("%s is not a file", p)
 		}
 	}
-	f, err := root.Open(filepath.FromSlash(p))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > MaxBytes {
-		return nil, fmt.Errorf("%s is larger than %d MB", p, MaxBytes>>20)
-	}
-	return data, nil
+	return root.Open(filepath.FromSlash(p))
 }
 
 // list names candidates, sorted. Links and folders may still be among them.

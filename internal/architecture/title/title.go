@@ -31,6 +31,14 @@ func Of(tool string, arguments []byte) string {
 		return named("Read the code and its uses", with.Query)
 	case "code_expand":
 		return named("Read the code", with.Path)
+	case "tree_find":
+		return "Find the place in the tree"
+	case "tree_card":
+		return "Read the node card"
+	case "tree_branch":
+		return "Look through the branch"
+	case "tree_grow":
+		return "Find where to grow a branch"
 	case "project_map":
 		return named("Look at the map", with.Path)
 	case "project_map_history":
