@@ -24,6 +24,7 @@ const patience = 5 * time.Second
 // job is one plan, build or review that runs. It keeps its events, so it never
 // waits for a reader, and a run can be watched again from its start.
 type job struct {
+	scope TreeHead // set before opening a worker
 	about
 	id     string
 	ctx    context.Context // ended when it was stopped
@@ -405,7 +406,11 @@ func (h *Head) open(ctx context.Context, j *job, role Role, folder string, choic
 			j.tell(Event{Kind: Progress, Text: line})
 		}
 	}
-	return h.needs.Engine.OpenFor(ctx, Opening{Role: role, Folder: folder, Engine: choice, Account: j.account, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume})
+	opening := Opening{Role: role, Folder: folder, Engine: choice, Account: j.account, Mode: j.terms.Mode, Say: say, Env: env, Resume: resume}
+	if role == Worker {
+		return h.needs.OpenWorker(ctx, opening, j.scope)
+	}
+	return h.needs.Engine.OpenFor(ctx, opening)
 }
 
 // modeOf is the permission mode of a job's session, or the last one it was in. A
@@ -486,6 +491,9 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 	if old.key != "" {
 		m.Text = old.text
 	}
+	if role == Worker {
+		m.Text += "\n\n" + j.scope.instruction()
+	}
 	m.Text += "\n\n" + spoken.Remind()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -551,7 +559,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 			}
 			return text.String(), last
 		}
-		m = Message{Text: words}
+		m = Message{Text: words + "\n\n" + j.scope.instruction()}
 	}
 }
 

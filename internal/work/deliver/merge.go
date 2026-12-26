@@ -16,7 +16,7 @@ import (
 //
 // The merged commit is made beside every folder first. Only when it is whole
 // does the user's branch step forward to it, so nothing is ever half-merged.
-func Merge(ctx context.Context, git Git, top, branch, into, title string) (string, error) {
+func Merge(ctx context.Context, git Git, top, branch, into, title string, checked func(base, result string) (string, error)) (string, error) {
 	into, err := Into(ctx, git, top, into)
 	if err != nil {
 		return "", err
@@ -47,6 +47,10 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string) (strin
 		return "", refused(says)
 	}
 	made = strings.TrimSpace(made)
+	// Check the exact commit before either delivery path can advance the target.
+	if made, err = checked(ours, made); err != nil {
+		return "", err
+	}
 
 	folder, err := openIn(ctx, git, top, into)
 	if err != nil {

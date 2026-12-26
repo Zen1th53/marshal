@@ -103,7 +103,7 @@ func (h *Head) ToolTitle(tool string) string {
 }
 
 const guide = "With these tools you order work in this project for the user: other engines plan, build, review and test it, each beside the user's folder on a branch of its own. " +
-	"Use them when the user asks for such work, or asks how it is going. Do everything else yourself, also a small change or a command that the user asks you for: your own tools for files and commands are there beside these, and if you do not see them at once, look for them before you say that you have none. A worker is no way around a tool that you miss. " +
+	"Find the place before changing code. Send every change, even a small one, through the checked work path. Keep project files read-only yourself. Use tree_find and give work_build one head per task and the lookup reference. " +
 	"Before a worker starts, the user may be asked with a card; then nothing runs until the user has said Yes. When you have started something, name the engine, the model and the permission mode that the answer tells you. " +
 	"Do exactly what the user ordered and nothing beyond it: never merge, put aside, stop or drop anything that the user did not ask for. " +
 	"Work takes minutes or hours. Starting it returns at once; the user sees it in Marshal's own window. When the user orders several steps, such as build, review and then merge, give them all with the start by its arguments, and do not wait. " +
@@ -133,6 +133,8 @@ func (h *Head) toolsWith(engines []Named) []tools.Tool {
 		reviewer,
 		{Name: "then_merge", Kind: tools.Yes, About: "Merge the result by itself; after a review only when it found nothing. Only when the user ordered the merge too."},
 	}
+	head := tools.Argument{Name: "head", About: "One tree address from lookup, or . for the root."}
+	reference := tools.Argument{Name: "reference", About: "The pinned reference returned by lookup, unchanged."}
 	what := tools.Argument{Name: "order", Needed: true, About: "What is wanted, complete and in the user's language. Whoever gets it does not see this conversation."}
 	with := func(own []tools.Argument, more ...tools.Argument) []tools.Argument {
 		return append(append(own, engine, model, effort), more...)
@@ -147,25 +149,25 @@ func (h *Head) toolsWith(engines []Named) []tools.Tool {
 			About: "Says what became of one order: when it started, whether it has ended and how. It also knows plans, designs, reviews and tests."},
 		{Name: "work_result", Title: "Read the result", Reads: true, Run: h.toolResult, Arguments: []tools.Argument{run},
 			About: "Shows all that a finished piece of work has left: the whole report, the review, what the tests printed, its branch and commit."},
-		{Name: "work_plan", Title: "Plan the work", Run: h.toolPlan, Arguments: with([]tools.Argument{what,
+		{Name: "work_plan", Title: "Plan the work", Run: h.toolPlan, Arguments: with([]tools.Argument{what, reference,
 			{Name: "change", Kind: tools.Yes, About: "The order says how the open tasks of the plan are to be changed, instead of what is to be added."}}),
 			About: "Splits an order into tasks and adds them to the task list. It builds nothing."},
 		{Name: "work_design", Title: "Write a design", Run: h.toolDesign, Arguments: with([]tools.Argument{what}),
 			About: "Lets an engine write a design for the user to read before anything is built."},
 		{Name: "work_check_plan", Title: "Look at the plan with fresh eyes", Run: h.toolPlanReview, Arguments: with(nil),
 			About: "Lets another engine look for what is wrong in the plan before it is built."},
-		{Name: "work_task", Title: "Change the task list", Run: h.toolTask, Arguments: []tools.Argument{
-			{Name: "do", OneOf: []string{"add", "change", "drop", "claim", "release"}, Needed: true, About: "What to do with the task. Claim it when the user wants you to do it yourself in this conversation, and drop it when it is done: tasks that wait for it can start then. Release it when you do not do it after all."},
+		{Name: "work_task", Title: "Change the task list", Run: h.toolTask, Arguments: []tools.Argument{head, reference,
+			{Name: "do", OneOf: []string{"add", "change", "drop", "claim", "release"}, Needed: true, About: "What to do with the task. Release a claimed task before sending it to a worker."},
 			{Name: "task", About: "The id of the task, for all but add."},
 			{Name: "title", About: "Its short title."}, {Name: "what", About: "What is to be done."}, {Name: "done", About: "How one sees that it is done."},
 			{Name: "after", Kind: tools.Texts, About: "The ids of the tasks that have to be merged before this one starts; an empty list for none."},
 			{Name: "files", Kind: tools.Texts, About: "The files it keeps to, relative to the project; an empty list for no limit."}},
 			About: "Adds a task to the list, changes one, or takes one out. What is left out stays as it is."},
-		{Name: "work_build", Title: "Start a worker", Run: h.toolBuild, Arguments: with([]tools.Argument{
+		{Name: "work_build", Title: "Start a worker", Run: h.toolBuild, Arguments: with([]tools.Argument{head, reference,
 			{Name: "task", About: "The id of a task from the list."},
 			{Name: "order", About: "Or, for work that is not in the list: what is to be done, complete and in the user's language. The worker does not see this conversation."},
 			{Name: "after_run", About: "The id of a piece of work that has to be merged first; this one then starts by itself. Only when the user ordered it so."}}, then...),
-			About: "Starts a new worker for one piece of work that the user wants a worker for. For several pieces call it once for each. The user may be asked first."},
+			About: "Starts a checked worker for one head of the project. For several pieces call it once for each. The user may be asked first."},
 		{Name: "work_again", Title: "Send work back", Run: h.toolAgain, Arguments: with([]tools.Argument{run,
 			{Name: "note", About: "What the user wants changed or added, in the user's words."},
 			{Name: "findings", Kind: tools.Yes, About: "Also pass on what the review and the tests found."},
@@ -299,7 +301,7 @@ func (h *Head) toolPlan(ctx context.Context, c tools.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	j, err := h.newPlan(context.Background(), PlanOrder{Text: c.Text("order"), Engine: who, Terms: terms}, c.Yes("change"), true)
+	j, err := h.newPlan(context.Background(), PlanOrder{Text: c.Text("order"), Reference: c.Text("reference"), Engine: who, Terms: terms}, c.Yes("change"), true)
 	return begun(ctx, j, err, "The planning has started.")
 }
 
@@ -331,7 +333,7 @@ func (h *Head) toolTask(_ context.Context, c tools.Call) (string, error) {
 	var one Planned
 	switch do := c.Text("do"); {
 	case do == "add":
-		one.Task, err = h.AddTask(Task{Title: c.Text("title"), Do: c.Text("what"), Done: c.Text("done")})
+		one.Task, err = h.AddTask(Task{Head: c.Text("head"), Reference: c.Text("reference"), Title: c.Text("title"), Do: c.Text("what"), Done: c.Text("done")})
 	case at < 0:
 		return "", errors.New("There is no task with this id. Call work_status for the list.")
 	case do == "drop":
@@ -339,7 +341,7 @@ func (h *Head) toolTask(_ context.Context, c tools.Call) (string, error) {
 	case do == "claim" && list[at].State != TaskOpen:
 		return "", errors.New("A worker is at this task or has done it already, so it cannot be claimed.")
 	case do == "claim":
-		return "The task is yours. Drop it from the list when it is done.", h.claim(id, true)
+		return "The task is reserved in chat. Release it before sending it to a checked worker.", h.claim(id, true)
 	case do == "release":
 		return "The task is open for a worker again.", h.claim(id, false)
 	default:
@@ -347,7 +349,7 @@ func (h *Head) toolTask(_ context.Context, c tools.Call) (string, error) {
 		for _, part := range []struct {
 			name string
 			to   *string
-		}{{"title", &one.Task.Title}, {"what", &one.Task.Do}, {"done", &one.Task.Done}} {
+		}{{"head", &one.Task.Head}, {"reference", &one.Task.Reference}, {"title", &one.Task.Title}, {"what", &one.Task.Do}, {"done", &one.Task.Done}} {
 			if _, given := c[part.name]; given {
 				*part.to = c.Text(part.name)
 			}
@@ -401,6 +403,18 @@ func (h *Head) toolBuild(ctx context.Context, c tools.Call) (string, error) {
 			return "", errors.New("You have claimed this task yourself. Release it first with work_task when a worker shall do it.")
 		}
 		o.Task = list[at].Task
+	}
+	if head := c.Text("head"); head != "" {
+		if o.Task.Head != "" && head != o.Task.Head {
+			return "", placeChanged
+		}
+		o.Task.Head = head
+	}
+	if ref := c.Text("reference"); ref != "" {
+		if o.Task.Reference != "" && ref != o.Task.Reference {
+			return "", placeChanged
+		}
+		o.Task.Reference = ref
 	}
 	var err error
 	if o.Engine, o.Terms, err = h.termsOf(ctx, Worker, choiceOf(c), false); err != nil {

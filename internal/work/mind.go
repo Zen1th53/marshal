@@ -36,7 +36,7 @@ const again = 10 * time.Second
 
 // waitTurn waits until the worker may start, and takes a place for it. It is false when
 // the job was stopped before; never says why it will not start at all.
-func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string) (turn bool, never string) {
+func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string, k *kept) (turn bool, never string) {
 	said := ""
 	for {
 		h.mu.Lock()
@@ -57,13 +57,11 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 			return false, ""
 		}
 		if why == "" {
-			rules := h.rules()
-			h.mu.Lock()
-			why = pace.Full(slices.Collect(maps.Values(h.taken)), engine, rules.AtOnce, rules.PerEngine)
-			if why == "" {
-				h.taken[j.id] = engine
+			var err error
+			why, err = h.reserve(k, engine, h.rules())
+			if err != nil {
+				return false, err.Error()
 			}
-			h.mu.Unlock()
 		}
 		j.mu.Lock()
 		fresh := j.waits != why
@@ -86,6 +84,39 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 			return false, ""
 		}
 	}
+}
+
+// reserve takes capacity and the subtree together. Never hold an engine
+// slot while waiting for a different writer to finish.
+func (h *Head) reserve(k *kept, engine string, rules Rules) (string, error) {
+	unlock, err := h.projectLock()
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	owner, err := h.reservation(*k)
+	if err != nil {
+		return "", err
+	}
+	if owner == "" {
+		return "Waits until the work on this branch is merged or put aside.", nil
+	}
+	h.mu.Lock()
+	why := pace.Full(slices.Collect(maps.Values(h.taken)), engine, rules.AtOnce, rules.PerEngine)
+	if why == "" {
+		h.taken[k.ID] = engine
+	}
+	h.mu.Unlock()
+	if why != "" {
+		return why, nil
+	}
+	k.Owner = owner
+	if err := h.save(*k); err != nil {
+		k.Owner = ""
+		h.leave(k.ID)
+		return "", err
+	}
+	return "", nil
 }
 
 // beforeRun says what a worker waits for that comes after the work of a run, or why that

@@ -214,7 +214,7 @@ func (h *Head) openTasks() ([]Task, error) {
 func toPlan(tasks []Task) []plan.Task {
 	var list []plan.Task
 	for _, t := range tasks {
-		list = append(list, plan.Task{Title: t.Title, Do: t.Do, Done: t.Done})
+		list = append(list, plan.Task{Head: t.Head, Title: t.Title, Do: t.Do, Done: t.Done})
 	}
 	return list
 }

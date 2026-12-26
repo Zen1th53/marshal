@@ -85,8 +85,11 @@ func taskText(t Planned, runs []Run) string {
 		how = "a worker for it waits for the user's Yes"
 	}
 	fmt.Fprintf(&b, "- task %s: %s (%s)\n", t.Task.ID, t.Task.Title, how)
+	if t.Task.Head != "" {
+		fmt.Fprintf(&b, "  head: %s\n", t.Task.Head)
+	}
 	if t.Claimed && t.State == TaskOpen {
-		b.WriteString("  claimed: you do it yourself; drop it from the list when it is done, or release it\n")
+		b.WriteString("  claimed: release it before sending it to a checked worker\n")
 	}
 	if len(t.After) > 0 && t.State != TaskDone {
 		fmt.Fprintf(&b, "  waits for: %s\n", strings.Join(t.After, ", "))

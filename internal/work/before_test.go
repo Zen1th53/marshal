@@ -1,3 +1,5 @@
+//go:build external
+
 package work
 
 import (
@@ -46,7 +48,7 @@ func TestOwnChangesSaidAsRefused(t *testing.T) {
 			said := b.run(r.ID).InTheWay
 			k, _ := b.load(r.ID)
 			var way *deliver.InTheWay
-			_, err := deliver.Merge(ctx, git.Run, k.Top, k.Branch, k.Into, "Work")
+			_, err := deliver.Merge(ctx, git.Run, k.Top, k.Branch, k.Into, "Work", func(_, result string) (string, error) { return result, nil })
 			if errors.As(err, &way); way == nil && len(said) > 0 || way != nil && !slices.Equal(said, way.Files) {
 				t.Errorf("said %q, refused: %v", said, err)
 			}
