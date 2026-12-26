@@ -120,6 +120,9 @@ func TestPrepareAs(t *testing.T) {
 		if folder == "begun" {
 			b.git("init", "-q")
 		}
+		if offer := b.Functions(ctx)[1].Prepare; offer == nil || !offer.NeedsIdentity {
+			t.Fatalf("missing identity in %s: %+v", folder, offer)
+		}
 		if err := b.PrepareAs(ctx, "Somebody", "some@example.org"); err != nil {
 			t.Fatal(err)
 		}

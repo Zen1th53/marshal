@@ -130,6 +130,12 @@ func TestCaches(t *testing.T) {
 	if names := b.git("diff", "--name-only", "trunk", b.run(run.ID).Branch); names != "a.txt\nmore.txt" {
 		t.Errorf("the branch has %q", names)
 	}
+	if _, err := b.Accept(ctx, run.ID); err == nil || !strings.Contains(err.Error(), "Review the new changes") {
+		t.Fatalf("the recovered change needs a new review: %v", err)
+	}
+	if last := b.read(b.Review(ctx, ReviewOrder{Run: run.ID})); last.Kind != Finished || last.Review == nil {
+		t.Fatal(last)
+	}
 	if _, err := b.Accept(ctx, run.ID); err != nil || strings.Contains(b.git("worktree", "list"), "\n") {
 		t.Errorf("%v, or a folder was left", err)
 	}
