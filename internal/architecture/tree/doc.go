@@ -1,4 +1,4 @@
-// Starts a project tree or grows a branch beside existing code.
+// Plans the first tree of a project, and writes the cards when a branch grows.
 //
 // Address: architecture/tree
 package tree

@@ -1,0 +1,373 @@
+package architecture
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/architecture/files"
+	"github.com/Zen1th53/marshal/internal/architecture/revisions"
+	"github.com/Zen1th53/marshal/internal/architecture/tree"
+)
+
+// TreeBranch is one folder of the tree and its one-line job.
+type TreeBranch struct {
+	Address string // for example "orders/otp"
+	Does    string
+	Imports []string // packages of others that it needs
+}
+
+// TreePlan is the first tree of a new project, before anything is made.
+type TreePlan struct {
+	Name, Does, Language string
+	Branches             []TreeBranch
+	Text                 string // what is proposed, a line for each branch
+	Start, Change        string // the two buttons
+}
+
+// TreeStart is the tree that was made.
+type TreeStart struct {
+	Map  Map      // revision 1, accepted
+	Made []string // every new file, to be committed before a worker starts
+}
+
+// PlanTreeWith asks an engine for the first tree of a project without code. It comes
+// with the same events as CreateWith; the plan is TreePlan. After "Change the plan"
+// the user's next sentence comes here as the request, and the engine changes the plan.
+func (p *Project) PlanTreeWith(ctx context.Context, request string, who Worker) <-chan Event {
+	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) {
+		s, err := p.Tree()
+		if err != nil {
+			return Finished{}, "", err
+		}
+		if !s.Empty {
+			return Finished{}, "", errors.New("this project has code or a tree already")
+		}
+		who, ask := p.worker(who)
+		if ask == nil {
+			return Finished{}, "", errors.New("no engine is connected, so the tree cannot be planned")
+		}
+		say, pass := lines(tell)
+		say(named(who) + " plans the first branches.")
+		var before *tree.Plan
+		var old tree.Plan
+		if err := load(p.treeFile("plan.json"), &old); err == nil {
+			before = &old
+		}
+		var facts Finished
+		plan, err := tree.Draft(ctx, request, before, func(ctx context.Context, text string) (string, error) {
+			return p.reply(ctx, ask, text, &facts, pass)
+		})
+		if err != nil {
+			return Finished{}, "", err
+		}
+		return facts, "The first tree is planned.", store(p.treeFile("plan.json"), plan)
+	})
+}
+
+// ErrNoPlan says that no first tree was planned.
+var ErrNoPlan = errors.New("no first tree was planned yet")
+
+// TreePlan returns the plan that waits for the user's click.
+func (p *Project) TreePlan() (TreePlan, error) {
+	var x tree.Plan
+	if err := load(p.treeFile("plan.json"), &x); errors.Is(err, fs.ErrNotExist) {
+		return TreePlan{}, ErrNoPlan
+	} else if err != nil {
+		return TreePlan{}, err
+	}
+	out := TreePlan{Name: x.Name, Does: x.Does, Language: x.Language, Start: "Start this tree", Change: "Change the plan"}
+	out.Text = fmt.Sprintf("%s (%s): %s", x.Name, x.Language, x.Does)
+	for _, b := range x.Branches {
+		out.Branches = append(out.Branches, TreeBranch{Address: b.Name, Does: b.Does, Imports: b.Imports})
+		out.Text += "\n" + b.Name + ": " + b.Does
+	}
+	return out, nil
+}
+
+// StartTree is the click on "Start this tree". It writes the planned tree and draws
+// the first map from its cards.
+func (p *Project) StartTree(ctx context.Context) (TreeStart, error) {
+	p.growing.Lock()
+	defer p.growing.Unlock()
+	var plan tree.Plan
+	if err := load(p.treeFile("plan.json"), &plan); errors.Is(err, fs.ErrNotExist) {
+		return TreeStart{}, ErrNoPlan
+	} else if err != nil {
+		return TreeStart{}, err
+	}
+	s, err := p.Tree()
+	if err != nil {
+		return TreeStart{}, err
+	}
+	if !s.Empty {
+		return TreeStart{}, errors.New("this project has code or a tree already")
+	}
+	made, err := tree.Start(ctx, p.folder, plan)
+	if err != nil {
+		return TreeStart{}, err
+	}
+	out := TreeStart{Made: made}
+	if err := store(p.treeFile("tree.json"), treeKept{Folder: tree.Root, Choice: "Start this tree", Language: plan.Language, Held: true}); err != nil {
+		return out, err
+	}
+	if err := os.Remove(p.treeFile("plan.json")); err != nil {
+		return out, err
+	}
+	out.Map, err = p.follow(ctx, plan.Name)
+	return out, err
+}
+
+// TreeGrowth is a new branch: its head, and the files that have to be committed
+// before a worker starts. Changed are only cards.
+type TreeGrowth struct {
+	TreeHead
+	Made, Changed []string
+}
+
+// GrowBranch makes the folder and the card of a new branch, names it in the card of
+// its father and puts it on the map. Of the old files only cards change.
+func (p *Project) GrowBranch(ctx context.Context, b TreeBranch) (TreeGrowth, error) {
+	p.growing.Lock()
+	defer p.growing.Unlock()
+	k, err := p.kept()
+	if err != nil {
+		return TreeGrowth{}, err
+	}
+	if !k.Held {
+		return TreeGrowth{}, errors.New("this project is not kept as a tree")
+	}
+	if !fs.ValidPath(b.Address) || b.Address == "." {
+		return TreeGrowth{}, errors.New("a new branch needs an address")
+	}
+	root, err := os.OpenRoot(p.folder)
+	if err != nil {
+		return TreeGrowth{}, err
+	}
+	defer root.Close()
+	var fathers []tree.Place
+	for at := path.Dir(b.Address); ; at = path.Dir(at) {
+		place := tree.Place{Folder: path.Join(k.Folder, at), Address: at}
+		if at == "." {
+			place.Address = ""
+		}
+		if info, err := root.Lstat(place.Folder); err != nil || !info.IsDir() {
+			return TreeGrowth{}, fmt.Errorf("there is no branch %s to grow from", at)
+		}
+		card := path.Join(place.Folder, tree.CardName)
+		if _, err := root.Lstat(card); err == nil {
+			data, err := files.Read(p.folder, card)
+			if err == nil {
+				place.Card, err = tree.ReadCard(data)
+			}
+			if err != nil {
+				return TreeGrowth{}, fmt.Errorf("the card %s cannot be read", card)
+			}
+		}
+		if fathers = append(fathers, place); at == "." {
+			break
+		}
+	}
+	language := k.Language
+	if language == "" {
+		if language, err = p.language(ctx, fathers[0].Folder); err != nil {
+			return TreeGrowth{}, err
+		}
+	}
+	made, changed, err := tree.Grow(ctx, p.folder, fathers, tree.Branch{Name: path.Base(b.Address), Does: b.Does, Imports: b.Imports}, language)
+	out := TreeGrowth{Made: made, Changed: changed}
+	if err != nil {
+		return out, err
+	}
+	if _, err := p.FollowTree(ctx); err != nil {
+		return out, err
+	}
+	out.TreeHead, err = p.TreeHead(ctx, b.Address, "")
+	return out, err
+}
+
+// language is that of most code in the father's folder, or else in the project.
+func (p *Project) language(ctx context.Context, father string) (string, error) {
+	list, err := files.Folder(ctx, p.folder)
+	if err != nil {
+		return "", err
+	}
+	names := map[string]string{".go": "go", ".py": "python", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".ts": "typescript", ".tsx": "typescript", ".vue": "typescript", ".svelte": "javascript"}
+	for _, in := range []string{father, "."} {
+		count := map[string]int{}
+		best := ""
+		for _, f := range list.Files {
+			if (in == "." || strings.HasPrefix(f.Path, in+"/")) && !foreign(f.Path) && f.Source {
+				ending := path.Ext(f.Path)
+				if count[ending]++; best == "" || count[ending] > count[best] {
+					best = ending
+				}
+			}
+		}
+		if best != "" {
+			return names[best], nil // "" for a language without a starter
+		}
+	}
+	return "", nil
+}
+
+// FollowTree brings the map up to date with the cards, without an engine. Call it when
+// work was joined. A folder with a card becomes a part, with the files that lie in it;
+// what no card stands for stays as it was drawn. Without a change there is no new
+// revision, and the new one is accepted when the one before was.
+func (p *Project) FollowTree(ctx context.Context) (Map, error) {
+	return p.follow(ctx, "")
+}
+
+func (p *Project) follow(ctx context.Context, title string) (Map, error) {
+	k, err := p.kept()
+	if err != nil {
+		return Map{}, err
+	}
+	was, err := p.book.Newest(false)
+	first := errors.Is(err, ErrNoMap)
+	if err != nil && !first || !k.Held {
+		return outward(was), err
+	}
+	list, err := files.Folder(ctx, p.folder)
+	if err != nil {
+		return Map{}, err
+	}
+	cards := map[string]*tree.Card{} // by folder
+	for _, f := range list.Files {
+		dir := path.Dir(f.Path)
+		if path.Base(f.Path) != tree.CardName || foreign(f.Path) {
+			continue
+		}
+		if data, err := files.Read(p.folder, f.Path); err == nil {
+			if c, err := tree.ReadCard(data); err == nil && path.Join(k.Folder, c.Address) == dir {
+				cards[dir] = c
+			}
+		}
+	}
+	// nearest is the folder of the card that a folder belongs to; what lies above the
+	// root belongs to the root.
+	nearest := func(dir string) string {
+		for d := dir; ; d = path.Dir(d) {
+			if cards[d] != nil {
+				return d
+			}
+			if d == "." {
+				break
+			}
+		}
+		if cards[k.Folder] != nil && (dir == "." || strings.HasPrefix(k.Folder, dir+"/")) {
+			return k.Folder
+		}
+		return ""
+	}
+	owner, ids := map[string]string{}, map[string]string{} // a file to its part; the folder of a card to its part
+	m := was.Map
+	m.Parts, m.Lines, m.Areas = nil, slices.Clone(m.Lines), slices.Clone(m.Areas)
+	for _, x := range was.Map.Parts {
+		for _, f := range x.Files {
+			owner[f] = x.ID
+			if path.Base(f) == tree.CardName && cards[path.Dir(f)] != nil {
+				ids[path.Dir(f)] = x.ID
+			}
+		}
+		x.Files = nil
+		m.Parts = append(m.Parts, x)
+	}
+	if first {
+		if m.Title = title; title == "" {
+			m.Title = filepath.Base(p.folder)
+		}
+	}
+	folders := slices.Sorted(maps.Keys(cards)) // a father comes before its children
+	for _, dir := range folders {
+		if dir == k.Folder { // also when it is "."
+			folders = slices.Insert(slices.DeleteFunc(folders, func(d string) bool { return d == dir }), 0, dir)
+			break
+		}
+	}
+	for _, dir := range folders {
+		if ids[dir] != "" {
+			continue
+		}
+		c := cards[dir]
+		x := revisions.Part{ID: partID(c.Address), Name: path.Base(dir), Does: c.Does}
+		if c.Address == "" {
+			x.Name = m.Title
+		} else {
+			x.Parent = ids[nearest(path.Dir(dir))]
+		}
+		if !slices.ContainsFunc(m.Parts, func(y revisions.Part) bool { return y.ID == x.ID }) {
+			m.Parts = append(m.Parts, x)
+		}
+		ids[dir] = x.ID
+	}
+	at := map[string]int{}
+	for i, x := range m.Parts {
+		at[x.ID] = i
+	}
+	for _, f := range list.Files {
+		dir, id := nearest(path.Dir(f.Path)), owner[f.Path]
+		if dir != "" && (dir != k.Folder || id == "") {
+			id = ids[dir]
+		}
+		if id != "" {
+			m.Parts[at[id]].Files = append(m.Parts[at[id]].Files, f.Path)
+		}
+	}
+	for dir, c := range cards {
+		if strings.HasPrefix(ids[dir], "node-") || ids[dir] == partID("") {
+			m.Parts[at[ids[dir]]].Does = c.Does
+		}
+	}
+	prune(&m)
+	if !first && revisions.Digest(m) == was.Digest {
+		return outward(was), nil
+	}
+	saved, err := p.book.Save(m, was.Number, "Drawn from the cards of the tree", revisions.By{})
+	if err != nil {
+		return Map{}, err
+	}
+	if first || was.Accepted {
+		if err := p.Accept(saved.Number, saved.Digest); err != nil {
+			return Map{}, err
+		}
+		saved.Accepted = true
+	}
+	return outward(saved), nil
+}
+
+// prune takes away parts that have no file left, and what pointed at them.
+func prune(m *revisions.Map) {
+	full, parent := map[string]bool{}, map[string]string{}
+	for _, x := range m.Parts {
+		parent[x.ID] = x.Parent
+	}
+	for _, x := range m.Parts {
+		for id := x.ID; id != "" && len(x.Files) > 0 && !full[id]; id = parent[id] {
+			full[id] = true
+		}
+	}
+	m.Parts = slices.DeleteFunc(m.Parts, func(x revisions.Part) bool { return !full[x.ID] })
+	m.Lines = slices.DeleteFunc(m.Lines, func(l revisions.Line) bool { return !full[l.From] || !full[l.To] })
+	for i := range m.Areas {
+		m.Areas[i].Parts = slices.DeleteFunc(slices.Clone(m.Areas[i].Parts), func(id string) bool { return !full[id] })
+	}
+	m.Areas = slices.DeleteFunc(m.Areas, func(a revisions.Area) bool { return len(a.Parts) == 0 })
+}
+
+// partID is the id on the map for an address, which may have a slash.
+func partID(address string) string {
+	if address == "" {
+		return "tree-root"
+	}
+	return "node-" + hex.EncodeToString([]byte(address))
+}

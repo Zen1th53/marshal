@@ -1,4 +1,4 @@
-// Matches map parts to their tree addresses and orders children by their father's card.
+// Gives every part of the map its folder and its address in the tree.
 //
 // Address: architecture/point/cards
 package cards

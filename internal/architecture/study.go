@@ -2,139 +2,228 @@ package architecture
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
+	"strings"
 
+	"github.com/Zen1th53/marshal/internal/architecture/files"
+	"github.com/Zen1th53/marshal/internal/architecture/guard"
 	"github.com/Zen1th53/marshal/internal/architecture/tree"
+	"github.com/Zen1th53/marshal/internal/architecture/tree/proposal"
 )
 
+// StudyOffer is the one thing that Marshal offers in a project with code. Show says
+// that it belongs on the screen now; the button Study stays in the architecture
+// section also without it.
 type StudyOffer struct {
-	Study, Later   string
-	Show, Deferred bool
+	Text, Study, Later string
+	Show               bool
 }
 
-// OfferStudy is for projects already known to have code and no Marshal
-// tree. Only the first caller shows the invitation outside Architecture.
+// OfferStudy reads no code. The offer is shown in one session of a project, in every
+// window of it, until the user clicks; it does not come back by itself.
 func (p *Project) OfferStudy() (StudyOffer, error) {
+	s, err := p.Tree()
+	if err != nil || s.Empty || s.Held || s.Studied || s.Choice != "" {
+		return StudyOffer{}, err
+	}
+	o := StudyOffer{Text: "I can study this project: how its folders use each other, and how new work fits in best.", Study: "Study this project", Later: "Not now"}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if _, err := os.Stat(filepath.Join(p.keep, "study.json")); err == nil {
-		return StudyOffer{}, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return StudyOffer{}, err
+	if _, err := os.Stat(p.treeFile("offered")); errors.Is(err, fs.ErrNotExist) {
+		if err := replace(p.treeFile("offered"), nil); err != nil {
+			return StudyOffer{}, err
+		}
+		p.shown = true
 	}
-	offer := StudyOffer{Study: "Study this project", Later: "Not now"}
-	if err := os.MkdirAll(p.keep, 0700); err != nil {
-		return StudyOffer{}, err
-	}
-	name := filepath.Join(p.keep, "study-offer")
-	file, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if errors.Is(err, os.ErrExist) {
-		data, err := os.ReadFile(name)
-		offer.Deferred = string(data) == offer.Later
-		return offer, err
-	}
-	if err != nil {
-		return StudyOffer{}, err
-	}
-	offer.Show = true
-	return offer, file.Close()
+	o.Show = p.shown
+	return o, nil
 }
 
+// DeferStudy is the click on "Not now".
 func (p *Project) DeferStudy() error {
-	return replace(filepath.Join(p.keep, "study-offer"), []byte("Not now"))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shown = false
+	return replace(p.treeFile("offered"), nil)
 }
 
-type TreeProposal = tree.Proposal
-type TreePolicy = tree.Policy
+// TreeProposal is the one way that Marshal proposes after a study.
+type TreeProposal struct {
+	Shape           string   // "tree", "tangled" or "flat"
+	Root            string   // the folder below which the project divides, "." for its own
+	Folders         []string // the main folders there, each a branch if it were a tree
+	Alone           []string // those of them that no wrong link touches
+	Sources, Breaks int      // code files; links between folders that a tree would not have
+	Unknown         int      // places that could not be followed
+	Knots           []TreeKnot
+	Summary         string // what Marshal proposes
+	Choice, Leave   string // the two buttons, for ChooseTree
+	Ask, Why        string // the button that asks why, and what it opens; Why is never shown unasked
+}
 
+// TreeKnot is two main folders with wrong links between them, the worst first.
+type TreeKnot struct {
+	First, Second string // First uses Second
+	Places        int
+	BothWays      bool
+}
+
+// Study is what one study of the project found.
 type Study struct {
-	Revision int
-	Reading  TreeReading
-	Sources  []string
-	Proposal TreeProposal `json:"-"`
-	Policy   TreePolicy
+	Revision int           // the map that was drawn with it
+	Findings []TreeFinding // every wrong link with its line, then what could not be followed
+	Limits   []string      // what no reading of imports can tell
+	Proposal TreeProposal
 }
 
-// StudyWith uses the normal drawing stream. After success the map is
-// available through MapAt and the proposal through LastStudy.
+// StudyWith draws the map as CreateWith does and reads how the folders use each other.
+// It comes with the same events; cancelling ctx stops it and keeps no study. The
+// result is LastStudy. Another study replaces it; a choice made before stays until the
+// user makes another.
 func (p *Project) StudyWith(ctx context.Context, who Worker) <-chan Event {
 	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) {
-		if _, err := p.LastStudy(); err == nil {
-			return Finished{}, "The project study is ready.", nil
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return Finished{}, "", errors.New("The saved study could not be read.")
-		}
-		facts, note, err := p.create(ctx, "", who, tell, true)
+		p.mu.Lock()
+		p.shown = false
+		p.mu.Unlock()
+		say, _ := lines(tell)
+		say("Checking how the folders use each other.")
+		found, state, err := p.read(ctx)
 		if err != nil {
-			return Finished{}, "", errors.New("The project study could not be completed.")
+			return Finished{}, "", err
 		}
-		return facts, note, nil
+		facts, _, err := p.create(ctx, "", who, tell)
+		if err != nil {
+			return Finished{}, "", err
+		}
+		now, err := files.Folder(ctx, p.folder)
+		if err != nil {
+			return Finished{}, "", err
+		}
+		if stateOf(now.Files) != state {
+			return Finished{}, "", errors.New("the project's files changed while it was studied; study it again")
+		}
+		m, err := p.Map()
+		if err != nil {
+			return Finished{}, "", err
+		}
+		found.Revision = m.Revision
+		if err := store(p.treeFile("study.json"), found); err != nil {
+			return Finished{}, "", err
+		}
+		return facts, "The project is studied.", nil
 	})
 }
 
-func (p *Project) saveStudy(s Study) error {
-	if err := p.keepBaseline(s.Reading); err != nil {
-		return err
-	}
-	data, err := json.Marshal(s)
+// read is the part of a study that needs no engine.
+func (p *Project) read(ctx context.Context) (Study, string, error) {
+	list, err := files.Folder(ctx, p.folder)
 	if err != nil {
-		return err
+		return Study{}, "", err
 	}
-	return replace(filepath.Join(p.keep, "study.json"), data)
+	all, err := filesNow(ctx, list)
+	if err != nil {
+		return Study{}, "", err
+	}
+	var code []string
+	for _, f := range list.Files {
+		if f.Source && !foreign(f.Path) {
+			code = append(code, f.Path)
+		}
+	}
+	if len(code) == 0 {
+		return Study{}, "", errors.New("the project has no code yet")
+	}
+	root := proposal.Root(code)
+	found, links := guard.Directions(root, snapshot(all))
+	var breaks []proposal.Link
+	unknown := 0
+	for _, f := range found {
+		if f.Direction() {
+			breaks = append(breaks, proposal.Link{File: f.File, Line: f.Line, From: f.From, To: f.To})
+		} else {
+			unknown++
+		}
+	}
+	x := proposal.Build(root, code, breaks, links, unknown)
+	s := Study{Findings: treeFindings(found), Limits: limits(all, func(string) bool { return true })}
+	s.Proposal = TreeProposal{Shape: x.Shape, Root: x.Root, Folders: x.Folders, Alone: x.Alone, Sources: x.Sources, Breaks: x.Breaks, Unknown: x.Unknown,
+		Summary: x.Summary, Choice: x.Choice, Leave: x.Leave, Ask: x.Ask, Why: x.Why}
+	for _, k := range x.Knots {
+		s.Proposal.Knots = append(s.Proposal.Knots, TreeKnot(k))
+	}
+	return s, stateOf(list.Files), nil
 }
 
+// ErrNoStudy says that the project was not studied yet.
+var ErrNoStudy = errors.New("the project was not studied yet")
+
+// LastStudy returns the last study.
 func (p *Project) LastStudy() (Study, error) {
-	data, err := os.ReadFile(filepath.Join(p.keep, "study.json"))
-	if err != nil {
-		return Study{}, err
-	}
 	var s Study
-	if err := json.Unmarshal(data, &s); err != nil {
-		return Study{}, err
+	err := load(p.treeFile("study.json"), &s)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Study{}, ErrNoStudy
 	}
-	s.Proposal = tree.Recommend(s.Sources, s.Reading)
-	return s, nil
+	return s, err
 }
 
-// ChooseTree accepts only a decision from the saved proposal.
-func (p *Project) ChooseTree(choice string) (TreePolicy, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+// ChooseTree remembers the click on one of the two buttons of the proposal; another
+// click later replaces it. made are new files that have to be committed before a
+// worker starts: only "Start a root and the first branches" makes any, and it changes
+// no file that is there.
+func (p *Project) ChooseTree(ctx context.Context, choice string) (state TreeState, made []string, err error) {
+	p.growing.Lock()
+	defer p.growing.Unlock()
 	s, err := p.LastStudy()
 	if err != nil {
-		return TreePolicy{}, err
+		return TreeState{}, nil, err
 	}
-	policy := s.Proposal.Policy(choice)
-	if policy.Choice == "" || s.Policy.Choice != "" && s.Policy.Choice != choice {
-		return TreePolicy{}, errors.New("Choose a current proposal.")
+	if choice != s.Proposal.Choice && choice != s.Proposal.Leave {
+		return TreeState{}, nil, errors.New("this is not one of the choices of the proposal")
 	}
-	s.Policy = policy
-	if err := p.saveStudy(s); err != nil {
-		return TreePolicy{}, err
+	k := treeKept{Folder: s.Proposal.Root, Choice: choice, Held: choice != s.Proposal.Leave}
+	if choice == proposal.Start {
+		if _, err := files.Read(p.folder, path.Join(k.Folder, tree.CardName)); err != nil {
+			if made, err = p.crown(ctx, k.Folder); err != nil {
+				return TreeState{}, nil, err
+			}
+		}
 	}
-	return policy, nil
+	if err := store(p.treeFile("tree.json"), k); err != nil {
+		return TreeState{}, made, err
+	}
+	if len(made) > 0 {
+		if _, err := p.FollowTree(ctx); err != nil {
+			return TreeState{}, made, err
+		}
+	}
+	state, err = p.Tree()
+	return state, made, err
 }
 
-// GrowBranch is for an explicit feature after adoption. Lookup sees
-// current folders while the check keeps its original baseline.
-func (p *Project) GrowBranch(ctx context.Context, request string, n TreeNeeds) (TreeResult, error) {
-	s, err := p.LastStudy()
+func (p *Project) crown(ctx context.Context, root string) ([]string, error) {
+	list, err := files.Folder(ctx, p.folder)
 	if err != nil {
-		return TreeResult{}, err
+		return nil, err
 	}
-	if !s.Policy.CheckNewBranches {
-		return TreeResult{Choice: s.Policy.Choice}, nil
+	var children []string
+	for _, f := range list.Files {
+		if foreign(f.Path) {
+			continue
+		}
+		rel, err := filepath.Rel(root, f.Path)
+		if name, _, deep := strings.Cut(filepath.ToSlash(rel), "/"); err == nil && deep && name != ".." && !slices.Contains(children, name) {
+			children = append(children, name)
+		}
 	}
-	list, uses, unread, err := p.code(ctx, "")
-	if err != nil {
-		return TreeResult{}, err
+	name := filepath.Base(p.folder)
+	if m, err := p.Map(); err == nil {
+		name = m.Title
 	}
-	before, err := p.inspectTree(ctx, list, uses, unread)
-	if err != nil {
-		return TreeResult{}, err
-	}
-	return tree.Existing(ctx, p.folder, request, before, s.Policy, n)
+	return tree.Crown(ctx, p.folder, root, "Connects the branches of "+name+".", children)
 }

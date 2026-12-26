@@ -453,8 +453,8 @@ func (x *Index) Defined(ctx context.Context, names []string) ([]Place, error) {
 }
 
 // Symbols returns definition ranges from the same rows as find_symbol.
-func (x *Index) Symbols(ctx context.Context, hashes map[string]string) ([]Place, error) {
-	if err := x.Verify(ctx, hashes); err != nil {
+func (x *Index) Symbols(ctx context.Context) ([]Place, error) {
+	if err := x.Verify(ctx, nil); err != nil {
 		return nil, err
 	}
 	x.mu.Lock()

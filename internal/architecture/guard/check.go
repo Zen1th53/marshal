@@ -7,12 +7,17 @@ import (
 	"strings"
 )
 
+// File is one entry of a snapshot. ID changes with its bytes. Foreign files,
+// such as installed packages and the folders of tools, are no part of the
+// tree; only the reserved folder counts for them.
 type File struct {
-	Data   string
-	Mode   fs.FileMode
-	Source bool
+	ID, Data        string
+	Mode            fs.FileMode
+	Source, Foreign bool
 }
 
+// Use is one import as it is written. An empty Folder and External together
+// mean that its target was not found.
 type Use struct {
 	File                   string
 	Line                   int
@@ -24,11 +29,31 @@ type Snapshot struct {
 	Uses  []Use
 }
 
+// The kinds of finding. Only a direction has From and To.
+const (
+	Sideways = "sideways"
+	Upward   = "upward"
+	Skipped  = "skipped"
+	Boundary = "boundary" // to or from a place outside the tree
+	Card     = "card"
+	External = "external"
+	Outside  = "outside" // changed outside the reserved folder
+	Unknown  = "unknown"
+)
+
+// Finding is one break, or with Unknown one import that could not be followed.
+// From, To and Father are folders. Father is the only one that may use To.
 type Finding struct {
-	File              string
-	Line              int
-	Problem, Father   string
-	Existing, Unknown bool
+	Kind, File       string
+	Line             int
+	From, To, Father string
+	Text             string
+	Existing         bool
+}
+
+// Direction tells whether the finding is about who uses whom.
+func (f Finding) Direction() bool {
+	return f.Kind == Sideways || f.Kind == Upward || f.Kind == Skipped || f.Kind == Boundary
 }
 
 func Valid(p string) bool {
@@ -37,103 +62,190 @@ func Valid(p string) bool {
 
 func within(p, dir string) bool { return dir == "." || p == dir || strings.HasPrefix(p, dir+"/") }
 
-// Match occurrences, not line numbers. Moving a line keeps an old break,
-// adding another import of the same target introduces a new break.
-type identity struct{ file, problem, detail string }
-
-func Check(root, reserved string, before, after Snapshot) []Finding {
-	if !Valid(root) || !Valid(reserved) {
-		return []Finding{{Unknown: true, Problem: "Could not check the tree or reserved folder."}}
+// Name is how a folder is called in a sentence: by its address in the tree.
+func Name(root, dir string) string {
+	switch {
+	case dir == root:
+		return "the root"
+	case within(dir, root):
+		return address(root, dir)
 	}
+	return dir
+}
+
+// Matching counts occurrences instead of lines. Moving a line keeps an old break,
+// while a second import of the same target is a new one.
+type identity struct{ kind, file, detail string }
+
+// Check holds after against the rules and tells which breaks were there before.
+// worker is what the writer of reserved made of before; it differs from after only
+// when somebody else added agreed changes elsewhere.
+func Check(root, reserved string, before, worker, after Snapshot) []Finding {
 	var out []Finding
 	old := map[identity]int{}
-	if len(before.Files) > 0 {
-		before.inspect(root, func(f Finding, detail string) { old[identity{f.File, f.Problem, detail}]++ })
-	}
+	before.inspect(root, func(f Finding, detail string) { old[identity{f.Kind, f.File, detail}]++ })
 	after.inspect(root, func(f Finding, detail string) {
-		key := identity{f.File, f.Problem, detail}
+		key := identity{f.Kind, f.File, detail}
 		if old[key] > 0 {
 			old[key]--
 			f.Existing = true
 		}
 		out = append(out, f)
 	})
-	// The union covers both names of a rename and mode-only changes.
-	for p := range before.Files {
-		if _, ok := after.Files[p]; !ok && (!within(p, reserved) || p == reserved) {
-			out = append(out, Finding{File: p, Problem: "Deleted outside the reserved folder."})
+	// A folder keeps its card, also where no other card asks for one.
+	for p, f := range before.Files {
+		dir := path.Dir(p)
+		if _, ok := after.Files[p]; ok || f.Foreign || path.Base(p) != cardName || !within(dir, root) || after.carded(root, dir) {
+			continue
 		}
-	}
-	for p, f := range after.Files {
-		b, ok := before.Files[p]
-		if (!ok || b.Data != f.Data || b.Mode != f.Mode) && (!within(p, reserved) || p == reserved) {
-			out = append(out, Finding{File: p, Problem: "Changed outside the reserved folder."})
-		}
-	}
-	slices.SortFunc(out, func(a, b Finding) int {
-		if a.Existing != b.Existing {
-			if a.Existing {
-				return 1
+		for left := range after.Files {
+			if within(left, dir) {
+				out = append(out, Finding{Kind: Card, File: p, Text: "The card of " + Name(root, dir) + " is gone."})
+				break
 			}
-			return -1
 		}
-		if a.File != b.File {
-			return strings.Compare(a.File, b.File)
+	}
+	// Both names of a rename are seen: one is gone, the other is new.
+	outside := func(p, did string) {
+		if !within(p, reserved) || p == reserved {
+			out = append(out, Finding{Kind: Outside, File: p, Text: "This file was " + did + ", but it lies outside " + Name(root, reserved) + ", the branch of this work."})
+		}
+	}
+	for p := range before.Files {
+		if _, ok := worker.Files[p]; !ok {
+			outside(p, "deleted")
+		}
+	}
+	for p, f := range worker.Files {
+		b, ok := before.Files[p]
+		if !ok {
+			outside(p, "added")
+		} else if b.ID != f.ID || b.Mode != f.Mode {
+			outside(p, "changed")
+		}
+	}
+	order(out)
+	return out
+}
+
+// Directions reads who uses whom, without asking for cards. links counts the uses
+// from one folder to another, right ones too.
+func Directions(root string, s Snapshot) (found []Finding, links int) {
+	links = s.uses(root, nil, func(f Finding, _ string) { found = append(found, f) })
+	order(found)
+	return found, links
+}
+
+func order(all []Finding) {
+	rank := func(f Finding) int {
+		switch {
+		case f.Existing:
+			return 3
+		case f.Kind == Unknown:
+			return 2
+		case f.Kind == Card:
+			return 1 // the code first: that is what somebody has to rewrite
+		}
+		return 0
+	}
+	slices.SortStableFunc(all, func(a, b Finding) int {
+		if n := rank(a) - rank(b); n != 0 {
+			return n
+		}
+		if n := strings.Compare(a.File, b.File); n != 0 {
+			return n
 		}
 		if a.Line != b.Line {
 			return a.Line - b.Line
 		}
-		return strings.Compare(a.Problem, b.Problem)
+		return strings.Compare(a.Text, b.Text)
 	})
-	return out
 }
 
 func (s Snapshot) inspect(root string, report func(Finding, string)) {
-	cards := s.cards(root, report)
-	var lines []string
-	var last string
+	s.uses(root, s.cards(root, report), report)
+}
+
+func (s Snapshot) uses(root string, cards map[string]card, report func(Finding, string)) (links int) {
+	// What lies above the root folder, such as an entry file or the settings of a
+	// tool, belongs to the root.
+	place := func(dir string) string {
+		if within(root, dir) {
+			return root
+		}
+		return dir
+	}
 	for _, u := range s.Uses {
-		from, to := path.Dir(u.File), u.Folder
-		f := Finding{File: u.File, Line: u.Line}
-		detail := u.Name
-		switch {
-		case u.External != "":
-			head, _, _ := strings.Cut(address(root, from), "/")
-			if Valid(u.External) && within(from, root) && from != root && cards[path.Join(root, head)].allows(u.External) {
+		if s.Files[u.File].Foreign {
+			continue
+		}
+		from := place(path.Dir(u.File))
+		f := Finding{File: u.File, Line: u.Line, From: from}
+		if u.External != "" {
+			at, ok := head(cards, root, from)
+			if !ok || cards[at].bad || Valid(u.External) && cards[at].allows(u.External) {
 				continue
 			}
-			f.Problem = "External dependency is not listed by the branch head."
-		case to == "":
-			f.Unknown = true
-			f.Problem = "Could not check this import."
-			if u.Line > 0 {
-				if last != u.File {
-					last = u.File
-					lines = strings.Split(s.Files[u.File].Data, "\n")
-				}
-				if u.Line <= len(lines) {
-					detail += "\n" + strings.TrimSpace(lines[u.Line-1])
-				}
-			} else {
-				f.Problem = "Could not check " + u.Name + "."
-				detail += s.Files[u.File].Data
+			f.Kind, f.From = External, ""
+			f.Text = "The card of " + Name(root, at) + " does not list the package " + u.External + "."
+			report(f, u.Name)
+			continue
+		}
+		if u.Folder == "" {
+			f.Kind, f.From = Unknown, ""
+			f.Text = "Could not check what is loaded here."
+			detail := u.Name
+			if u.Line == 0 {
+				f.Text = "Could not check the " + u.Name + " of this file."
+			} else if lines := strings.Split(s.Files[u.File].Data, "\n"); u.Line <= len(lines) {
+				detail += "\n" + strings.TrimSpace(lines[u.Line-1])
 			}
-		case from == to:
+			report(f, detail)
 			continue
+		}
+		to := place(u.Folder)
+		if from == to {
+			continue
+		}
+		links++
+		if path.Dir(to) == from && within(from, root) {
+			continue
+		}
+		f.To = to
+		me, it := Name(root, from), Name(root, to)
+		switch {
 		case !within(to, root) || !within(from, root):
-			f.Problem = "Import crosses the tree boundary."
-		case path.Dir(to) == from && to != root:
-			continue
+			f.Kind = Boundary
+			f.Text = me + " uses " + it + ", and one of them lies outside the tree."
 		case within(from, to):
-			f.Problem = "Upward import of " + to + "."
-		case within(to, from):
-			f.Problem = "Import skips a level to " + to + "."
+			f.Kind = Upward
+			f.Text = me + " points up to " + it + ". A branch never uses what stands above it. Write what it needs in " + me + "."
 		default:
-			f.Problem = "Sideways import of " + to + "."
-		}
-		if to != "" && to != root && within(to, root) {
 			f.Father = path.Dir(to)
+			only := " Only " + Name(root, f.Father) + " may use " + it + "."
+			if f.Kind = Sideways; within(to, from) {
+				f.Kind = Skipped
+				f.Text = me + " reaches past its own children to " + it + "." + only
+			} else {
+				f.Text = me + " points sideways to " + it + "." + only + " Write what " + me + " needs in " + me + "."
+			}
 		}
-		report(f, detail)
+		report(f, u.Name+"\n"+to)
 	}
+	return links
+}
+
+// head is the card that lists the packages of a folder: that of the root for the
+// root, else the topmost card on the way down. Old folders without cards have none.
+func head(cards map[string]card, root, dir string) (string, bool) {
+	if _, ok := cards[root]; ok && dir == root {
+		return root, true
+	}
+	at, ok := "", false
+	for d := dir; d != root && d != "." && within(d, root); d = path.Dir(d) {
+		if _, has := cards[d]; has {
+			at, ok = d, true
+		}
+	}
+	return at, ok
 }

@@ -6,10 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"maps"
-	"os"
 	"path"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -120,16 +117,9 @@ func goImports(paths []string, data map[string]string, emit func(string, int, st
 			if len(targets) == 0 {
 				first, _, _ := strings.Cut(spec, "/")
 				if !strings.Contains(first, ".") {
-					if spec == "C" {
-						continue
-					}
-					if info, err := os.Stat(filepath.Join(runtime.GOROOT(), "src", spec)); err == nil && info.IsDir() {
-						continue
-					}
-					emit(p, line, spec, "", "")
-				} else {
-					emit(p, line, spec, "", spec)
+					continue // Go keeps such names for its own library
 				}
+				emit(p, line, spec, "", spec)
 				continue
 			}
 			for _, dir := range targets {

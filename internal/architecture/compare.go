@@ -4,12 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -18,7 +14,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/architecture/links"
 	"github.com/Zen1th53/marshal/internal/architecture/problems"
 	"github.com/Zen1th53/marshal/internal/architecture/revisions"
-	"github.com/Zen1th53/marshal/internal/architecture/tree"
 )
 
 // Conform holds the code at a commit against the newest accepted map; "" means
@@ -179,83 +174,4 @@ func report(revision int, made time.Time, found []problems.Finding) Report {
 
 func plainFinding(f problems.Finding) Finding {
 	return Finding{Part: f.Part, Line: f.Line, File: f.File, At: f.At, Text: f.Text, Unknown: f.Unknown}
-}
-
-// inspectTree keeps empty folders in the provisional tree even though
-// they have no entry in the code reader's list of files.
-func (p *Project) inspectTree(ctx context.Context, list []files.File, uses []links.Use, unread []links.Problem) (TreeReading, error) {
-	var unknown []tree.Finding
-	var folders, names []string
-	err := filepath.WalkDir(p.folder, func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if name == p.folder {
-				return err
-			}
-			rel, e := filepath.Rel(p.folder, name)
-			if e == nil && !files.Hidden(filepath.ToSlash(rel)) {
-				unknown = append(unknown, tree.Finding{File: filepath.ToSlash(rel), Reason: "This folder could not be read."})
-			}
-			return nil
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !d.IsDir() {
-			return nil
-		}
-		dir, err := filepath.Rel(p.folder, name)
-		if err != nil {
-			return err
-		}
-		dir = filepath.ToSlash(dir)
-		if files.Hidden(dir) {
-			return fs.SkipDir
-		}
-		if dir == "." {
-			dir = ""
-		}
-		folders = append(folders, dir)
-		return nil
-	})
-	if err != nil {
-		return TreeReading{}, err
-	}
-	for _, f := range list {
-		names = append(names, f.Path)
-		if f.Source && !links.Reads(f.Path) && !links.UsesNothing(f.Path) {
-			unknown = append(unknown, tree.Finding{File: f.Path, Reason: "This language is not covered."})
-		}
-	}
-	for _, x := range unread {
-		unknown = append(unknown, tree.Finding{File: x.File, Line: x.Line, Reason: x.Text})
-	}
-	var resolved []tree.Use
-	for _, u := range uses {
-		resolved = append(resolved, tree.Use(u))
-	}
-	return tree.Inspect(folders, names, resolved, unknown), ctx.Err()
-}
-
-func (p *Project) keepBaseline(reading TreeReading) error {
-	if _, err := p.TreeBaseline(); errors.Is(err, fs.ErrNotExist) {
-		data, err := json.Marshal(reading)
-		if err != nil {
-			return err
-		}
-		return replace(filepath.Join(p.keep, "tree-start.json"), data)
-	} else if err != nil {
-		return err
-	}
-	return nil
-}
-
-// TreeBaseline returns the first provisional reading, even after growth.
-func (p *Project) TreeBaseline() (TreeReading, error) {
-	data, err := os.ReadFile(filepath.Join(p.keep, "tree-start.json"))
-	if err != nil {
-		return TreeReading{}, err
-	}
-	var reading TreeReading
-	err = json.Unmarshal(data, &reading)
-	return reading, err
 }

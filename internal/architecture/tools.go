@@ -119,12 +119,6 @@ func (p *Project) tellHistory(_ context.Context, c lookup.Call) (string, error) 
 }
 
 func (p *Project) tellCheck(ctx context.Context, c lookup.Call) (string, error) {
-	if p.bound != nil {
-		accepted, err := p.accepted()
-		if err != nil || accepted.Number != p.bound.Revision || accepted.Digest != p.bound.Digest || c.Text("commit") != "" && c.Text("commit") != p.bound.Base {
-			return "", ErrPlaceChanged
-		}
-	}
 	now, _, err := p.check(ctx, c.Text("commit"))
 	if err != nil {
 		return "", err

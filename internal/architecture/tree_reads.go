@@ -5,28 +5,34 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 
-	"github.com/Zen1th53/marshal/internal/architecture/files"
 	"github.com/Zen1th53/marshal/internal/architecture/lookup"
 	"github.com/Zen1th53/marshal/internal/architecture/point"
+	"github.com/Zen1th53/marshal/internal/architecture/tree"
 )
 
 func (p *Project) treeTools() []lookup.Tool {
-	ref := lookup.Argument{Name: "reference", About: "JSON text of the Reference returned by the first lookup. Repeat it on every page."}
-	id := lookup.Argument{Name: "id", About: "Selected part ID", Needed: true}
-	selected := id
-	selected.Needed = false
-	feature := lookup.Argument{Name: "feature", About: "Words describing the feature"}
-	required := feature
-	required.Needed = true
+	ref := lookup.Argument{Name: "reference", About: "The Reference of an earlier answer or of the task, so that the next page is read from the same map"}
+	id := lookup.Argument{Name: "id", About: "The ID of a part"}
+	needed := id
+	needed.Needed = true
+	feature := lookup.Argument{Name: "feature", About: "What is wanted, in a few words"}
+	wanted := feature
+	wanted.Needed = true
 	tools := []lookup.Tool{
-		{Name: "tree_find", About: "Find a part by selection, project path or feature. Offer the user the Choices by name when tied.", Arguments: []lookup.Argument{ref, selected, {Name: "place", About: "Part or line ID, address or file path"}, feature}},
-		{Name: "tree_card", About: "Read a node, its family, files, ranges and links.", Arguments: []lookup.Argument{ref, id}},
-		{Name: "tree_branch", About: "Read descendants in card order. Use Next as the next offset.", Arguments: []lookup.Argument{ref, id, {Name: "offset", Number: true, About: "Descendants already read"}, {Name: "max_records", Number: true, About: "Page size, at most 200"}}},
-		{Name: "tree_grow", About: "Suggest a father and a free child address without reserving it. Ask the user about ties.", Arguments: []lookup.Argument{ref, required, selected}},
+		{Name: "tree_find", About: "Find the branch in which something lives, by the user's selection, a path, an address or words. When there are Choices, let the user choose one of them by its label.",
+			Arguments: []lookup.Argument{ref, id, {Name: "place", About: "The ID of a part or a line, an address or a file"}, feature}},
+		{Name: "tree_card", About: "Read one branch: its address, job, father, children, files with their lines, and links.", Arguments: []lookup.Argument{ref, needed}},
+		{Name: "tree_branch", About: "Read what lies below a branch, in the order of the cards. Next is the offset of the next page.",
+			Arguments: []lookup.Argument{ref, needed, {Name: "offset", Number: true, About: "Where the page begins"}, {Name: "max_records", Number: true, About: "Branches on a page, at most 200"}}},
+		{Name: "tree_grow", About: "Find the father that fits a new feature best, and a free address below it. Nothing is made or reserved. When there are Choices, let the user choose.",
+			Arguments: []lookup.Argument{ref, wanted, id}},
 	}
 	for i, t := range tools {
 		tools[i].Run = func(ctx context.Context, c lookup.Call) (string, error) { return p.treeRead(ctx, t.Name, c) }
@@ -34,117 +40,95 @@ func (p *Project) treeTools() []lookup.Tool {
 	return tools
 }
 
+// treeView is one map with the cards of its parts.
 type treeView struct {
 	drawing Map
 	cards   map[string]*point.Card
 }
 
-func (p *Project) view() (treeView, error) {
-	m, err := p.Map()
-	if err != nil {
+// view is that of a place, or the newest one.
+func (p *Project) view(of *place) (treeView, error) {
+	var m Map
+	var err error
+	if of != nil {
+		if m, err = p.MapAt(of.Revision); err != nil || m.Digest != of.Digest {
+			return treeView{}, ErrPlaceChanged
+		}
+	} else if m, err = p.Map(); err != nil {
 		return treeView{}, err
 	}
-	cards := pointMap(m).Cards(func(file string) ([]byte, error) { return files.Read(p.folder, file) })
-	return treeView{m, cards}, nil
+	cards, err := p.cardsIn(m, p.folder)
+	return treeView{m, cards}, err
 }
 
-// FindPlace starts a search on the newest drawing, including drafts.
-func (p *Project) FindPlace(ctx context.Context, query, base string) (Found, error) {
-	v, err := p.view()
+// FindPlace searches the newest map for a path, an address or a feature in words.
+func (p *Project) FindPlace(ctx context.Context, query string) (Found, error) {
+	v, err := p.view(nil)
 	if err != nil {
 		return Found{}, err
 	}
-	return p.findPlace(ctx, v, query, base, nil)
+	return p.find(ctx, v, query, nil)
 }
 
-func (p *Project) findPlace(ctx context.Context, v treeView, query, base string, ref *Reference) (Found, error) {
-	m := v.drawing
-	selection := Selection{Revision: m.Revision, Digest: m.Digest}
+func (p *Project) find(ctx context.Context, v treeView, query string, of *place) (Found, error) {
+	m := pointMap(v.drawing)
 	var found []point.Match
-	if query == "" && ref != nil {
-		ids, err := point.Scope(pointMap(m), point.Selection(ref.Selection))
+	ranked := false
+	switch {
+	case strings.TrimSpace(query) != "":
+		if found = point.Exact(m, v.cards, query); len(found) > 0 {
+			break
+		}
+		if i := slices.IndexFunc(m.Lines, func(l point.Line) bool { return l.ID == query }); i >= 0 {
+			found = []point.Match{{ID: m.Lines[i].From, Evidence: m.Lines[i].Label}, {ID: m.Lines[i].To, Evidence: m.Lines[i].Label}}
+			break
+		}
+		evidence, err := p.evidence(ctx, v.drawing)
+		if err != nil {
+			return Found{}, err
+		}
+		ranked, found = true, point.Find(m, v.cards, query, evidence)
+	case of != nil && of.Kind == kindBranch:
+		if found = point.Exact(m, v.cards, of.ID); len(found) == 0 {
+			return Found{}, ErrPlaceChanged
+		}
+	case of != nil:
+		ids, err := point.Scope(m, point.Selection(of.Selection))
 		if err != nil {
 			return Found{}, ErrPlaceChanged
 		}
 		for _, id := range ids {
-			found = append(found, point.Match{ID: id, Evidence: "selected place"})
+			found = append(found, point.Match{ID: id, Evidence: "selected by the user"})
 		}
-	} else if strings.TrimSpace(query) == "" {
-		return Found{}, errors.New("Choose a place or describe a feature.")
-	} else {
-		found = point.Exact(pointMap(m), v.cards, query)
-		if len(found) == 0 {
-			for _, l := range m.Lines {
-				if l.ID == query {
-					selection.Kind, selection.ID = "line", l.ID
-					found = []point.Match{{ID: l.From, Evidence: l.Label}, {ID: l.To, Evidence: l.Label}}
-					break
-				}
-			}
-		}
-		if len(found) == 0 {
-			for _, area := range m.Areas {
-				if area.ID == query {
-					selection.Kind, selection.ID, selection.Parts = "area", area.ID, area.Parts
-					for _, id := range area.Parts {
-						found = append(found, point.Match{ID: id, Evidence: area.Name})
-					}
-					break
-				}
-			}
-		}
-	}
-	ranked := len(found) == 0
-	if ranked {
-		evidence, err := p.evidence(ctx, m, ref)
-		if err != nil {
-			return Found{}, err
-		}
-		found = point.Find(pointMap(m), v.cards, query, evidence)
+	default:
+		return Found{}, errors.New("a place or a few words are needed")
 	}
 	var out Found
 	tied := point.Tied(found)
-	var ids []string
+	names := map[string]int{}
 	for i, x := range found {
 		card := v.cards[x.ID]
 		out.Matches = append(out.Matches, Candidate{x.ID, card.Name, card.Address, x.Evidence})
-		if i < tied {
-			ids = append(ids, x.ID)
-			if tied > 1 && ranked {
-				out.Choices = append(out.Choices, Choice{ID: x.ID, Label: card.Name})
-			}
+		if ranked && tied > 1 && i < tied {
+			names[card.Name]++
+			out.Choices = append(out.Choices, Choice{ID: x.ID, Label: card.Name})
 		}
 	}
-	if ref != nil {
-		out.Reference = *ref
-		return out, nil
-	}
-	if selection.Kind == "" {
-		if len(ids) == 1 {
-			selection.Kind, selection.ID = "part", ids[0]
-		} else {
-			selection.Kind, selection.Parts = "area", ids
-			if len(ids) == 0 {
-				for _, part := range m.Parts {
-					if part.Parent == "" {
-						selection.Parts = append(selection.Parts, part.ID)
-					}
-				}
-			}
+	for i, c := range out.Choices { // two buttons never say the same
+		if names[c.Label] > 1 {
+			out.Choices[i].Label = c.Label + " (" + v.cards[c.ID].Address + ")"
 		}
 	}
-	var err error
-	out.Reference, _, err = p.reference(ctx, m, selection, p.folder, base)
-	return out, err
+	return out, nil
 }
 
-func (p *Project) evidence(ctx context.Context, m Map, ref *Reference) (map[string][]string, error) {
+// evidence is what the code says about each part: its functions and its names.
+func (p *Project) evidence(ctx context.Context, m Map) (map[string][]string, error) {
 	functions, err := p.Functions()
 	if err != nil {
 		return nil, err
 	}
-	out := map[string][]string{}
-	owner := map[string]string{}
+	out, owner := map[string][]string{}, map[string]string{}
 	for _, part := range m.Parts {
 		for _, file := range part.Files {
 			owner[file] = part.ID
@@ -153,38 +137,39 @@ func (p *Project) evidence(ctx context.Context, m Map, ref *Reference) (map[stri
 			out[part.ID] = append(out[part.ID], f.Title)
 		}
 	}
-	var hashes map[string]string
-	if ref != nil {
-		hashes = ref.Hashes
-	}
-	symbols, err := p.index.Symbols(ctx, hashes)
+	symbols, err := p.index.Symbols(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, s := range symbols {
-		id := owner[s.File]
-		out[id] = append(out[id], fmt.Sprintf("%s %s %s:%d-%d", s.Kind, s.Name, s.File, s.From, s.To))
+		if id := owner[s.File]; id != "" {
+			out[id] = append(out[id], fmt.Sprintf("%s %s %s:%d-%d", s.Kind, s.Name, s.File, s.From, s.To))
+		}
 	}
 	return out, nil
 }
 
 func (p *Project) treeRead(ctx context.Context, tool string, c lookup.Call) (string, error) {
-	ref := p.bound
-	if raw := c.Text("reference"); raw != "" {
-		var r Reference
-		if json.Unmarshal([]byte(raw), &r) != nil || ref != nil && fingerprint(r) != fingerprint(ref) {
-			return "", ErrPlaceChanged
-		}
-		ref = &r
-	}
-	if ref != nil {
-		if err := p.CheckPlace(ctx, *ref, p.folder, ref.Base); err != nil {
+	of := p.bound
+	if key := c.Text("reference"); key != "" {
+		x, err := p.place(key)
+		if err != nil {
 			return "", err
 		}
-	} else if c.Number("offset") > 0 {
-		return "", ErrPlaceChanged
+		if of != nil && fingerprint(*of) != key {
+			return "", ErrPlaceChanged
+		}
+		if of == nil {
+			if err := p.CheckPlace(ctx, key); err != nil {
+				return "", err
+			}
+			of = &x
+		}
 	}
-	v, err := p.view()
+	if of == nil && c.Number("offset") > 0 {
+		return "", errors.New("the next page needs the Reference of the first one")
+	}
+	v, err := p.view(of)
 	if err != nil {
 		return "", err
 	}
@@ -192,134 +177,190 @@ func (p *Project) treeRead(ctx context.Context, tool string, c lookup.Call) (str
 	if id != "" && v.cards[id] == nil {
 		return "", ErrPlaceChanged
 	}
-	query := id
-	if query == "" {
-		query = c.Text("place")
-	}
-	if query == "" && ref != nil && ref.Kind == "part" {
-		query = ref.ID
-	}
-	if query == "" && (ref == nil || tool == "tree_grow") {
-		query = c.Text("feature")
-	}
-	found, err := p.findPlace(ctx, v, query, "", ref)
-	if err != nil {
-		return "", err
-	}
-	result := map[string]any{"Reference": found.Reference}
+	result := map[string]any{}
 	switch tool {
 	case "tree_find":
+		query := id
+		if query == "" {
+			query = c.Text("place")
+		}
+		if query == "" && of == nil {
+			query = c.Text("feature")
+		}
+		found, err := p.find(ctx, v, query, of)
+		if err != nil {
+			return "", err
+		}
 		result["Matches"], result["Choices"] = found.Matches, found.Choices
+		if len(found.Choices) == 0 && len(found.Matches) > 0 {
+			id = found.Matches[0].ID
+		}
 	case "tree_card":
-		card := v.cards[id]
-		result["Card"] = card
-		var incoming, outgoing []Line
-		for _, l := range v.drawing.Lines {
-			if l.To == id {
-				incoming = append(incoming, l)
-			}
-			if l.From == id {
-				outgoing = append(outgoing, l)
-			}
+		if err := p.card(v, id, result); err != nil {
+			return "", err
 		}
-		result["Incoming"], result["Outgoing"] = incoming, outgoing
-		var ranges []string
-		for _, file := range card.Files {
-			n, ok := p.lineCount(file)
-			if !ok {
-				return "", ErrPlaceChanged
-			}
-			ranges = append(ranges, fmt.Sprintf("%s:%d-%d", file, min(1, n), n))
-		}
-		result["Ranges"] = ranges
 	case "tree_branch":
 		v.branch(id, c, result)
 	case "tree_grow":
-		if len(found.Choices) > 0 {
-			result["Choices"] = found.Choices
-			break
-		}
-		if err := v.grow(p.folder, c.Text("feature"), found.Matches, result); err != nil {
+		s, err := p.suggest(ctx, v, c.Text("feature"), id, of)
+		if err != nil {
 			return "", err
 		}
+		result["Address"], result["Father"], result["FatherID"], result["Why"], result["Choices"] = s.Address, s.Father, s.fatherID, s.Why, s.Choices
 	}
-	if err := p.CheckPlace(ctx, found.Reference, p.folder, found.Reference.Base); err != nil {
-		return "", err
+	if of != nil {
+		result["Reference"] = fingerprint(*of)
+	} else if id != "" && tool != "tree_grow" {
+		address := v.cards[id].Address
+		if address == "" {
+			address = "."
+		}
+		// A part without a folder of its own has no reference; the user can still point at it.
+		if _, key, err := p.branchPlace(v.drawing, address); err == nil {
+			result["Reference"] = key
+		} else if !errors.Is(err, ErrPlaceChanged) {
+			return "", err
+		}
 	}
 	data, err := json.Marshal(result)
 	return string(data), err
 }
 
-func (v treeView) taken(root *os.Root, dir, address, name string) (bool, error) {
-	for _, card := range v.cards {
-		if card.Address == path.Join(address, name) {
-			return true, nil
+func (p *Project) card(v treeView, id string, result map[string]any) error {
+	card := v.cards[id]
+	result["Card"] = card
+	var incoming, outgoing []Line
+	for _, l := range v.drawing.Lines {
+		if l.To == id {
+			incoming = append(incoming, l)
+		}
+		if l.From == id {
+			outgoing = append(outgoing, l)
 		}
 	}
-	_, err := root.Lstat(path.Join(dir, name))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+	result["Incoming"], result["Outgoing"] = incoming, outgoing
+	var ranges []string
+	for _, file := range card.Files {
+		if n, ok := p.lineCount(file); ok {
+			ranges = append(ranges, fmt.Sprintf("%s:%d-%d", file, min(1, n), n))
+		} else {
+			ranges = append(ranges, file+" (no longer there)")
+		}
 	}
-	return true, err
+	result["Ranges"] = ranges
+	return nil
 }
 
 func (v treeView) branch(id string, c lookup.Call, result map[string]any) {
 	type descendant struct{ ID, Address, Does string }
-	descendants := []descendant{}
+	all := []descendant{}
 	var walk func(string)
 	walk = func(parent string) {
 		for _, child := range v.cards[parent].Children {
 			x := v.cards[child]
-			descendants = append(descendants, descendant{x.ID, x.Address, x.Does})
+			all = append(all, descendant{x.ID, x.Address, x.Does})
 			walk(child)
 		}
 	}
 	walk(id)
-	offset, limit := min(len(descendants), c.Number("offset")), min(200, c.Number("max_records"))
+	offset, limit := min(len(all), c.Number("offset")), min(200, c.Number("max_records"))
 	if limit == 0 {
 		limit = 20
 	}
-	end := min(len(descendants), offset+limit)
-	result["Descendants"] = descendants[offset:end]
-	if end < len(descendants) {
+	end := min(len(all), offset+limit)
+	result["Descendants"] = all[offset:end]
+	if end < len(all) {
 		result["Next"] = end
 	}
 }
 
-func (v treeView) grow(folder, feature string, matches []Candidate, result map[string]any) error {
-	father, why := "", "No branch matches. Grow from the root."
-	if len(matches) > 0 {
-		father, why = matches[0].ID, matches[0].Evidence
+// TreeSuggestion is where a feature would grow. With Choices the user has to click a
+// father first; its ID is then the part for SuggestBranch.
+type TreeSuggestion struct {
+	Address, Father string // the free address; the father's name on the map, "the root" for the root
+	Why             string
+	Question        string // what the card asks
+	Yes, No         string // its two buttons
+	Choices         []Choice
+	fatherID        string
+}
+
+// SuggestBranch finds the best father for a feature. part is the one that the user
+// chose, or "". Nothing is made; "Grow this branch" is GrowBranch with the address and
+// the feature.
+func (p *Project) SuggestBranch(ctx context.Context, feature, part string) (TreeSuggestion, error) {
+	v, err := p.view(nil)
+	if err != nil {
+		return TreeSuggestion{}, err
 	}
-	address, dir := "", ""
-	for _, card := range v.cards {
-		if card.ID == father || father == "" && card.Address == "" {
-			father, address = card.ID, card.Address
-			if card.File != "" {
-				dir = path.Dir(card.File)
-			} else {
-				dir = address
+	if part != "" && v.cards[part] == nil {
+		return TreeSuggestion{}, ErrPlaceChanged
+	}
+	return p.suggest(ctx, v, feature, part, nil)
+}
+
+func (p *Project) suggest(ctx context.Context, v treeView, feature, part string, of *place) (TreeSuggestion, error) {
+	root, err := p.treeRoot()
+	if err != nil {
+		return TreeSuggestion{}, err
+	}
+	why := "chosen by the user"
+	if part == "" && of != nil {
+		// What the user or the task points at is the father when it is one part.
+		if of.Kind == "part" {
+			part = of.ID
+		} else if of.Kind == kindBranch {
+			if at := point.Exact(pointMap(v.drawing), v.cards, of.ID); len(at) > 0 {
+				part, why = at[0].ID, "the branch of this task"
 			}
-			break
+		}
+	}
+	if part == "" {
+		found, err := p.find(ctx, v, feature, nil)
+		if err != nil {
+			return TreeSuggestion{}, err
+		}
+		if len(found.Choices) > 0 {
+			return TreeSuggestion{Question: "Where does this belong?", Choices: found.Choices}, nil
+		}
+		why = "No branch fits, so it is a new one at the root."
+		if len(found.Matches) > 0 {
+			part, why = found.Matches[0].ID, found.Matches[0].Evidence
+		}
+	}
+	s := TreeSuggestion{Father: "the root", Why: why, Yes: "Grow this branch", No: "Not now"}
+	folder := root
+	if c := v.cards[part]; c != nil {
+		s.fatherID = part
+		if addressOf(root, c.Folder) != "." && (root == "." || strings.HasPrefix(c.Folder, root+"/")) {
+			folder, s.Father = c.Folder, c.Name
 		}
 	}
 	name := point.ChildName(feature)
-	child := name
-	root, err := os.OpenRoot(folder)
-	if err != nil {
-		return err
+	if !tree.NameFits(name) {
+		name += "_branch" // a word that a language keeps for itself
 	}
-	defer root.Close()
+	child := name
 	for i := 2; ; i++ {
-		taken, err := v.taken(root, dir, address, child)
-		if err != nil {
-			return err
+		_, err := os.Lstat(filepath.Join(p.folder, filepath.FromSlash(path.Join(folder, child))))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return TreeSuggestion{}, err
 		}
-		if !taken {
+		if err != nil && !v.has(path.Join(folder, child)) {
 			break
 		}
-		child = fmt.Sprintf("%s-%d", name, i)
+		child = fmt.Sprintf("%s_%d", name, i)
 	}
-	result["Father"], result["Address"], result["Why"] = father, path.Join(address, child), why
-	return nil
+	s.Address = addressOf(root, path.Join(folder, child))
+	s.Question = fmt.Sprintf("Grow %s under %s?", s.Address, s.Father)
+	return s, nil
+}
+
+func (v treeView) has(folder string) bool {
+	for _, c := range v.cards {
+		if c.File != "" && c.Folder == folder {
+			return true
+		}
+	}
+	return false
 }

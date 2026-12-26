@@ -3,6 +3,8 @@ package cards
 import (
 	"encoding/json"
 	"path"
+	"slices"
+	"strings"
 )
 
 // Part has its own files, without those of the parts in it.
@@ -11,20 +13,26 @@ type Part struct {
 	Files                  []string
 }
 
-// Card ties a map identity to the address written in its own folder.
+// Card is a part with its place in the tree. Folder is where its code lies in the
+// project, Address the way there from the root. Without a node.json both come from
+// the files: the deepest folder that has them all.
 type Card struct {
 	Part
-	Address  string
-	Children []string
-	File     string
+	Address, Folder string
+	Children        []string // ids, in the order of the card
+	File            string   // its node.json, or ""
 }
 
-// Read uses the map hierarchy for drawings without node files.
-func Read(parts []Part, read func(string) ([]byte, error)) map[string]*Card {
+// Read matches the parts of a map with the cards in the project. root is the folder
+// in which the tree begins, "." for the project itself.
+func Read(parts []Part, root string, read func(string) ([]byte, error)) map[string]*Card {
 	cards := map[string]*Card{}
+	children := map[string][]string{}
+	order := map[string][]string{}
 	for _, p := range parts {
 		c := &Card{Part: p}
 		cards[p.ID] = c
+		children[p.Parent] = append(children[p.Parent], p.ID)
 		for _, file := range p.Files {
 			if path.Base(file) != "node.json" {
 				continue
@@ -36,7 +44,8 @@ func Read(parts []Part, read func(string) ([]byte, error)) map[string]*Card {
 				Children []string
 			}
 			if err == nil && json.Unmarshal(data, &disk) == nil && disk.Address != nil {
-				c.Address, c.Does, c.Children, c.File = *disk.Address, disk.Does, disk.Children, file
+				c.Address, c.Does, c.File, c.Folder = *disk.Address, disk.Does, file, path.Dir(file)
+				order[p.ID] = disk.Children
 				break
 			}
 		}
@@ -44,39 +53,54 @@ func Read(parts []Part, read func(string) ([]byte, error)) map[string]*Card {
 	for _, p := range parts {
 		c := cards[p.ID]
 		if c.File == "" {
-			c.Address = c.ID
-			for id := c.Parent; id != ""; id = cards[id].Parent {
-				parent := cards[id]
-				if parent.File != "" {
-					c.Address = path.Join(parent.Address, c.Address)
-					break
-				}
-				c.Address = path.Join(id, c.Address)
+			c.Folder = common(cards, children, p.ID, "")
+			c.Address = address(root, c.Folder)
+		}
+		c.Children = slices.Clone(children[p.ID])
+		rank := func(id string) int {
+			if i := slices.Index(order[p.ID], path.Base(cards[id].Folder)); i >= 0 {
+				return i
+			}
+			return len(order[p.ID])
+		}
+		for _, id := range c.Children { // the rank asks for the folder of each child
+			if x := cards[id]; x.File == "" {
+				x.Folder = common(cards, children, id, "")
 			}
 		}
-	}
-	children := map[string][]Part{}
-	for _, p := range parts {
-		children[p.Parent] = append(children[p.Parent], p)
-	}
-	for _, c := range cards {
-		order := c.Children
-		c.Children = nil
-		byName := map[string]string{}
-		for _, p := range children[c.ID] {
-			byName[path.Base(cards[p.ID].Address)] = p.ID
-		}
-		for _, name := range order {
-			if id := byName[name]; id != "" {
-				c.Children = append(c.Children, id)
-				delete(byName, name)
-			}
-		}
-		for _, p := range children[c.ID] {
-			if byName[path.Base(cards[p.ID].Address)] == p.ID {
-				c.Children = append(c.Children, p.ID)
-			}
-		}
+		slices.SortStableFunc(c.Children, func(a, b string) int { return rank(a) - rank(b) })
 	}
 	return cards
+}
+
+// address is "" for the root and for what lies above it. A folder beside the root
+// keeps its whole path.
+func address(root, folder string) string {
+	if root == "." && folder != "." {
+		return folder
+	}
+	if folder == "." || folder == root || strings.HasPrefix(root, folder+"/") {
+		return ""
+	}
+	return strings.TrimPrefix(folder, root+"/")
+}
+
+// common is the deepest folder that has all files of a part and of the parts in it.
+func common(cards map[string]*Card, children map[string][]string, id, until string) string {
+	for _, file := range cards[id].Files {
+		dir := path.Dir(file)
+		if until == "" {
+			until = dir
+		}
+		for until != "." && until != dir && !strings.HasPrefix(dir, until+"/") {
+			until = path.Dir(until)
+		}
+	}
+	for _, child := range children[id] {
+		until = common(cards, children, child, until)
+	}
+	if until == "" {
+		return "."
+	}
+	return until
 }

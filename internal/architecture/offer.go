@@ -12,8 +12,8 @@ type Needs struct {
 	// ConverseWith sends a text to the engine that has to do the work, in Folder; it
 	// gets no other one for the whole of one map or one part. It returns the reply
 	// and the way back for the user's answers to the questions in it, with the
-	// engine's own ids. Only CreateWith uses it, up to three times for one map, and
-	// ReadPartWith, up to twice; each text is complete in itself. Cancelling ctx stops
+	// engine's own ids. CreateWith and StudyWith use it up to three times for one map,
+	// ReadPartWith and PlanTreeWith up to twice; each text is complete in itself. Cancelling ctx stops
 	// the reply. What happens before the reply can come in it as KindProgress. It may
 	// be nil: then no map can be drawn and no part be read. A Worker without an engine
 	// leaves the choice to the root.
@@ -158,21 +158,15 @@ type Selection struct {
 	Digest   string
 }
 
-// Reference travels beside the words. Only names and the words go on screen.
-type Reference struct {
-	Selection
-	Project string            // identity of the shared map store
-	Base    string            // source revision, or a digest of the selected inputs
-	Hashes  map[string]string // project-relative file and card paths
-	Scope   string            // identities and meaning on the drawing
-}
-
 // Pointed is what a selection stands for.
 type Pointed struct {
-	Reference Reference
-	Heads     []string // top addresses touched, including both ends of lines
-	Gone      []string // files on the map that are no longer in the project
-	Text      string   // the exact places, to put in front of the user's message
+	Gone []string // files on the map that are no longer in the project
+	Text string   // the exact places, to put in front of the user's message
+	// Reference goes with the text, in the message, the task and the worker's session:
+	// a short key of the place as the user saw it. It is not for the screen. Only
+	// ResolvePlace gives it.
+	Reference string
+	Branches  []string // addresses in the tree that the place touches, both ends of a line too
 }
 
 // Report says whether the code matches the accepted map.
@@ -276,13 +270,13 @@ type Finished struct {
 	Took                time.Duration
 }
 
-// Found gives the root one button per equally good match.
+// Found is the answer to a search in the tree.
 type Found struct {
-	Reference Reference
-	Matches   []Candidate
-	Choices   []Choice
+	Matches []Candidate
+	Choices []Choice // when several fit equally well: a button for each; the ID is that of the part
 }
 
+// Candidate is a part that may be meant, and what speaks for it.
 type Candidate struct {
 	ID, Name, Address, Evidence string
 }

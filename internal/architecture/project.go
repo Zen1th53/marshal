@@ -27,8 +27,8 @@ import (
 // Project is one opened project. It is safe for several goroutines.
 type Project struct {
 	folder, keep string
-	identity     string
-	bound        *Reference
+	home         string                                                                                    // keep of the project itself, also when folder is a copy of it
+	bound        *place                                                                                    // set in the tools of a worker
 	converseWith func(context.Context, Worker, string) (<-chan Event, func(question, choice string) error) // or nil
 	who          func() Worker                                                                             // or nil
 	index        *lookup.Index
@@ -38,7 +38,10 @@ type Project struct {
 	looked   *inside.Book   // what engines read in the parts
 	builders *builders.Book // whom the user chose for the parts
 
+	growing sync.Mutex // the tree is being written
+
 	mu    sync.Mutex
+	shown bool // the offer to study is on the screen
 	busy  bool // a map is being drawn or a part is being read
 	asked map[string]*asked
 	count int // of the questions so far
@@ -68,7 +71,7 @@ func (h *Head) Open(n Needs) (*Project, error) {
 
 // project puts a project together. of is where the map is; keep has the rest.
 func project(folder, keep, of string, n Needs) *Project {
-	p := &Project{identity: fingerprint(of), folder: folder, keep: keep, converseWith: n.ConverseWith, who: n.Who, book: revisions.In(filepath.Join(of, "map")),
+	p := &Project{home: of, folder: folder, keep: keep, converseWith: n.ConverseWith, who: n.Who, book: revisions.In(filepath.Join(of, "map")),
 		compared: problems.In(keep, replace), looked: inside.In(filepath.Join(of, "inside"), replace), builders: builders.In(of, replace)}
 	p.index = lookup.At(filepath.Join(keep, "index"), lookup.Needs{
 		Files: func(ctx context.Context) ([]lookup.File, error) {
@@ -84,7 +87,7 @@ func project(folder, keep, of string, n Needs) *Project {
 		},
 		Read:  func(p string) ([]byte, error) { return files.Read(folder, p) },
 		Tools: p.mapTools(),
-		Guard: p.guard,
+		Guard: p.guarded,
 	})
 	return p
 }
