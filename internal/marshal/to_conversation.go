@@ -96,14 +96,14 @@ func (r *root) engineOfConversation() conversation.Engine {
 			if failure != nil {
 				return nil, toFailure(failure)
 			}
-			t.session, t.engine, t.account, t.resumed = s, c.Engine, c.Account, order.Resume != ""
+			t.session, t.engine, t.account, t.resumed = s, c.Engine, account, order.Resume != ""
 			t.gone = gone
 			t.conversation, t.introduced = c.Conversation, t.resumed && !order.Copy
 			modes := r.engines.Modes(s)
 			t.knows(cmp.Or(c.PermissionMode, modes.Now))
 			model, effort := r.engines.Chosen(s) // a message that names just these goes on in this session
 			t.choice, t.modes = work.EngineChoice{Engine: c.Engine, Model: cmp.Or(c.Model, model), Effort: cmp.Or(c.Effort, effort)}, modes.List
-			t.engineTitle, t.modelTitle = r.titlesFor(c.Engine, c.Account, t.choice.Model)
+			t.engineTitle, t.modelTitle = r.titlesFor(c.Engine, account, t.choice.Model)
 			if !c.Advises && ctx.Err() == nil { // the conversation's talk is the lead's, and so is its mode; one opened early may be unwanted by now
 				r.talks.opened(c.Conversation, c.Engine, t)
 			}
