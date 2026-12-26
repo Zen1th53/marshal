@@ -210,7 +210,7 @@ func (a *Agent) handle(r request) {
 			got <- r.Result
 		}
 	case "initialize":
-		sessions := object{"close": object{}, "systemPrompt": object{}}
+		sessions := object{"close": object{}}
 		if a.script.Remembers {
 			sessions["resume"] = object{}
 		}

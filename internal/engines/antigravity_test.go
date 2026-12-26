@@ -2,7 +2,6 @@ package engines
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -74,20 +73,16 @@ func TestAntigravity(t *testing.T) {
 		t.Errorf("close: %+v", failed)
 	}
 
-	// Models and efforts, plus legacy modes/models and _meta systemPrompt fallback.
+	// Models and efforts, plus legacy modes/models.
 	h, f = headWith(t, "antigravity", nil)
-	f.noPromptCap, f.legacyOpts = true, true
+	f.legacyOpts = true
 	list, failed := h.ModelsOf(context.Background(), "antigravity", "")
 	if failed != nil || len(list.List) != 2 || list.Usual != "gemini-pro" || len(list.List[0].Efforts) != 2 || len(list.List[1].Efforts) != 0 {
 		t.Fatalf("models: %+v, %+v", list, failed)
 	}
 	h, f = headWith(t, "antigravity", nil)
-	f.noPromptCap, f.legacyOpts = true, true
+	f.legacyOpts = true
 	s = start(t, h, "antigravity")
-	meta, _ := json.Marshal(f.opened["_meta"])
-	if f.opened["systemPrompt"] != nil || !strings.Contains(string(meta), `"append":"You are the Marshal."`) {
-		t.Errorf("fallback instructions: %s", meta)
-	}
 	if f.mode != "default" || len(f.chosen) != 0 {
 		t.Errorf("legacy mode: %s, chosen %q", f.mode, f.chosen)
 	}

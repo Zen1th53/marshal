@@ -32,20 +32,19 @@ type fake struct {
 	told   []string // the text of every message, in order
 	chosen []string // every option that Marshal set, as id=value
 
-	silent      string            // a method that gets no reply
-	reached     chan struct{}     // closed when silent was called
-	refuse      map[string]object // errors instead of replies, by method
-	noPromptCap bool              // omit sessionCapabilities.systemPrompt
-	instead     string            // the mode that it takes whatever is chosen
-	who         object            // the answer to auth/status; nil when it has none
-	steers      string            // what comes of a message to a running answer
-	pools       []object          // instead of the usual limits
-	methods     []string          // every method that Marshal called, in order
-	models      []object          // instead of the usual ones
-	level       string            // the effort, which it carries over to another model
-	byItself    bool              // it also has the effort "default", which is its own choice
-	manual      string            // a model that takes it out of the mode "auto"
-	legacyOpts  bool              // report modes/models instead of configOptions for mode/model
+	silent     string            // a method that gets no reply
+	reached    chan struct{}     // closed when silent was called
+	refuse     map[string]object // errors instead of replies, by method
+	instead    string            // the mode that it takes whatever is chosen
+	who        object            // the answer to auth/status; nil when it has none
+	steers     string            // what comes of a message to a running answer
+	pools      []object          // instead of the usual limits
+	methods    []string          // every method that Marshal called, in order
+	models     []object          // instead of the usual ones
+	level      string            // the effort, which it carries over to another model
+	byItself   bool              // it also has the effort "default", which is its own choice
+	manual     string            // a model that takes it out of the mode "auto"
+	legacyOpts bool              // report modes/models instead of configOptions for mode/model
 
 	mu      sync.Mutex
 	model   string
@@ -187,9 +186,6 @@ func (f *fake) serve() {
 			f.answers[id] <- m.Result
 		case "initialize":
 			caps := object{"close": object{}, "resume": object{}, "fork": object{}, "list": object{}}
-			if !f.noPromptCap {
-				caps["systemPrompt"] = object{}
-			}
 			can := object{"auth": object{"status": object{}}, "quota": object{}, "promptCapabilities": object{"image": true, "embeddedContext": true}, "sessionCapabilities": caps}
 			if f.engine == "antigravity" { // it has no limits to tell
 				delete(can, "quota")

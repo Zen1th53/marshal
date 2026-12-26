@@ -110,11 +110,11 @@ func TestEarlier(t *testing.T) {
 	anew(h, "claude", func(f *fake) { last, f.refuse = f, refuse })
 	folder := t.TempDir()
 	open := func(o Order) (Session, *Failure) {
-		o.Engine, o.Folder, o.Instructions = "claude", folder, "You are the Marshal."
+		o.Engine, o.Folder = "claude", folder
 		return h.OpenTelling(context.Background(), o, nil)
 	}
 	s, failed := open(Order{Resume: "e1", Services: true})
-	if failed != nil || h.EngineID(s) != "e1" || !slices.Contains(last.methods, "session/resume") || last.opened["sessionId"] != "e1" || last.opened["systemPrompt"] == nil {
+	if failed != nil || h.EngineID(s) != "e1" || !slices.Contains(last.methods, "session/resume") || last.opened["sessionId"] != "e1" {
 		t.Fatalf("%+v, %q, %v", failed, last.methods, last.opened)
 	}
 	values := map[string]string{}

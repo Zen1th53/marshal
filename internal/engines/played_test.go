@@ -153,7 +153,7 @@ func TestPlayedWalk(t *testing.T) {
 	tool := func(name string) ToolServer {
 		return ToolServer{Name: name, Command: os.Args[0], Args: []string{"tools"}, Env: []string{"PLACE=here"}}
 	}
-	s, failed := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: folder, Model: "middle", Effort: "low", Instructions: "Be brief.",
+	s, failed := h.OpenTelling(t.Context(), Order{Engine: "played", Folder: folder, Model: "middle", Effort: "low",
 		Tools:     []ToolServer{tool("marshal-memory"), tool("marshal-lookup")},
 		ToolTitle: func(server, tool string, _ []byte) string { return "Title of " + server + " " + tool }}, nil)
 
@@ -173,7 +173,7 @@ func TestPlayedWalk(t *testing.T) {
 
 	for choice, want := range map[string]string{"Yes — It needs a name in the settings": "Yes it is.", "No — The same words for everybody": "No it is.", "Skip this question": "Then I leave"} {
 		r = hear(t, h, s, spoken("Please ask me."), choice)
-		if has(t, "ask", r.text, want); len(r.asked) != 1 || len(r.asked[0].Choices) != 3 || r.last.Kind != KindFinished {
+		if has(t, "ask", r.text, want); len(r.asked) != 1 || !r.asked[0].Form || len(r.asked[0].Choices) != 3 || r.last.Kind != KindFinished {
 			t.Errorf("%+v", r)
 		}
 	}
@@ -188,7 +188,7 @@ func TestPlayedWalk(t *testing.T) {
 	r = hear(t, h, s, spoken("edit"), "Yes")
 	has(t, "edit", r.text, "The settings are changed")
 	has(t, "settings", settings(), "Version", "dark blue")
-	if len(r.asked) != 1 || !strings.HasPrefix(r.asked[0].Reason, "The page is hard to read") {
+	if len(r.asked) != 1 || r.asked[0].Form || !strings.HasPrefix(r.asked[0].Reason, "The page is hard to read") {
 		t.Errorf("%+v", r)
 	}
 	has(t, "the question about the file", r.asked[0].Text, "Played wants to change played/settings.md:", "- - colour: grey", "+ - colour: dark blue")
