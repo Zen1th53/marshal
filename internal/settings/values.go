@@ -12,8 +12,7 @@ import (
 
 // state is every value at one moment.
 type state struct {
-	line statusline.Line
-	of   map[string]entry // by the id of the setting
+	of map[string]entry // by the id of the setting
 }
 
 type entry struct {
@@ -25,7 +24,7 @@ type entry struct {
 
 func (h *Head) look() (state, error) {
 	var problem error
-	now := state{h.line, map[string]entry{}}
+	now := state{map[string]entry{}}
 	for _, id := range choices.IDs() {
 		data, from, note, err := h.box.Look(id)
 		if err != nil {
@@ -46,7 +45,7 @@ func (s state) values() Values {
 	v := Values{
 		Appearance:     word(choices.Appearance),
 		Navigation:     word(choices.Navigation),
-		StatusLine:     s.line.Shown(s.of[choices.StatusLine].data),
+		StatusLine:     statusline.Shown(s.of[choices.StatusLine].data),
 		OpenWeb:        word(choices.OpenWeb) == "on",
 		CrashReports:   word(choices.CrashReports),
 		Memory:         word(choices.Memory) == "on",

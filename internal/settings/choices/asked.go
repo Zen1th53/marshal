@@ -18,8 +18,7 @@ type Asked struct {
 
 	Known func() []Named // every engine, also those that are not installed; may be nil
 
-	Off   map[string]bool // the engines that are switched off
-	Shown map[string]bool // the settings that are on the page only when obeyed, and are obeyed
+	Off map[string]bool // the engines that are switched off
 }
 
 // Offered is what can be chosen now, for every setting of the page.
@@ -33,9 +32,9 @@ type Offered struct {
 	commands       []string
 	commandsNote   string
 	remembered     []string
-	degrees        bool
+	heat, degrees  bool
 
-	Off, Shown map[string]bool
+	Off map[string]bool
 }
 
 // on returns the same without the engines that are off.
@@ -61,7 +60,10 @@ func (a Asked) on() Asked {
 // conversation and for workers. It asks all at once and takes as long as the
 // slowest answer.
 func (a Asked) All(ctx context.Context, startEngine, workerEngine string) Offered {
-	o := Offered{Off: a.Off, Shown: a.Shown, degrees: a.Degrees != nil && a.Degrees()}
+	o := Offered{Off: a.Off}
+	if a.Degrees != nil {
+		o.heat, o.degrees = true, a.Degrees()
+	}
 	on := a.on()
 	var wait sync.WaitGroup
 	wait.Go(func() {
@@ -70,17 +72,13 @@ func (a Asked) All(ctx context.Context, startEngine, workerEngine string) Offere
 			o.workers = o.start // the models need not be asked for twice
 		}
 	})
-	if a.Shown[Workers] && workerEngine != startEngine {
+	if workerEngine != startEngine {
 		wait.Go(func() { o.workers = on.Ask(ctx, workerEngine) })
 	}
 	wait.Go(func() { o.menus = on.Menus(ctx) })
-	if a.Shown[Engines] || a.Shown[Accounts] || a.Shown[WorkersOfEngine] {
-		wait.Go(func() { o.engines, o.enginesNote = a.listed(ctx) })
-	}
-	if a.Shown[Accounts] {
-		wait.Go(func() { o.accounts, o.accountsNote = a.accounts(ctx) })
-	}
-	if a.Shown[TestCommand] && a.Commands != nil {
+	wait.Go(func() { o.engines, o.enginesNote = a.listed(ctx) })
+	wait.Go(func() { o.accounts, o.accountsNote = a.accounts(ctx) })
+	if a.Commands != nil {
 		wait.Go(func() {
 			var err error
 			if o.commands, err = a.Commands(ctx); err != nil {
@@ -88,7 +86,7 @@ func (a Asked) All(ctx context.Context, startEngine, workerEngine string) Offere
 			}
 		})
 	}
-	if a.Shown[Memory] && a.Remembered != nil {
+	if a.Remembered != nil {
 		wait.Go(func() { o.remembered, _ = a.Remembered(ctx) }) // only an explanation
 	}
 	wait.Wait()

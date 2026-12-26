@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Zen1th53/marshal/internal/settings/choices"
+	"github.com/Zen1th53/marshal/internal/settings/statusline"
 )
 
 // Hand changes settings for one place, so that the history can name it.
@@ -28,7 +29,7 @@ func (d Hand) do(f func(h *Head) error) error {
 // that engine's.
 func (d Hand) Set(ctx context.Context, id, optionID string) error {
 	if id == arrangement {
-		return d.changeLine(func(h *Head, _ []byte) ([]byte, bool) { return h.line.Arrange(optionID) },
+		return d.changeLine(func([]byte) ([]byte, bool) { return statusline.Arrange(optionID) },
 			"This arrangement is not there.")
 	}
 	d.h.mu.Lock()
@@ -53,20 +54,20 @@ func (d Hand) SetTestCommand(command string) error {
 
 // ShowInStatusLine turns an item of the status line on or off.
 func (d Hand) ShowInStatusLine(itemID string, on bool) error {
-	return d.changeLine(func(h *Head, data []byte) ([]byte, bool) { return h.line.Show(data, itemID, on) }, noItem)
+	return d.changeLine(func(data []byte) ([]byte, bool) { return statusline.Show(data, itemID, on) }, noItem)
 }
 
 // MoveInStatusLine moves an item of the status line one place.
 func (d Hand) MoveInStatusLine(itemID string, earlier bool) error {
-	return d.changeLine(func(h *Head, data []byte) ([]byte, bool) { return h.line.Move(data, itemID, earlier) }, noItem)
+	return d.changeLine(func(data []byte) ([]byte, bool) { return statusline.Move(data, itemID, earlier) }, noItem)
 }
 
 const noItem = "The status line does not have this item."
 
-func (d Hand) changeLine(f func(*Head, []byte) ([]byte, bool), otherwise string) error {
+func (d Hand) changeLine(f func([]byte) ([]byte, bool), otherwise string) error {
 	return d.do(func(h *Head) error {
 		data, _, _ := h.box.Value(choices.StatusLine) // Keep refuses when this failed
-		data, ok := f(h, data)
+		data, ok := f(data)
 		if !ok {
 			return &choices.Problem{Sentence: otherwise}
 		}

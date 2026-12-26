@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// page is a head whose optional settings are all obeyed, except heat.
 type page struct {
 	*testing.T
 	h             *Head
@@ -31,9 +30,6 @@ func newPage(t *testing.T) *page {
 		},
 		TestCommands: func(context.Context) ([]string, error) { return []string{"go test ./...", "make test"}, nil },
 		Remembered:   func(context.Context) ([]string, error) { return []string{"A", "B", "C", "D", "E", "F"}, nil },
-		Obeyed: []string{"memory", "claude-services", "workers", "workers-at-once", "workers-of-engine", "worker-minutes",
-			"worker-silence", "test-command", "movement", "notices", "engines", "accounts", "updates"},
-		LineItems: []string{"branch", "workers", "resets", "tokens", "speed"},
 	}
 	p.h.Connect(p.needs)
 	return p
@@ -81,16 +77,15 @@ func (p *page) values() Values {
 	return v
 }
 
-// Every setting of Needs.Obeyed is on the page, complete, and one click on any of
-// its options is kept.
-func TestObeyedSettings(t *testing.T) {
+func TestSettingsOptions(t *testing.T) {
 	p := newPage(t)
 	groups, err := p.h.List(t.Context())
 	p.must(err)
 	if len(groups) != 4 {
 		t.Fatalf("%d headings", len(groups))
 	}
-	for _, id := range p.needs.Obeyed {
+	for _, id := range []string{"memory", "claude-services", "workers", "workers-at-once", "workers-of-engine", "worker-minutes",
+		"worker-silence", "test-command", "movement", "notices", "engines", "accounts", "updates"} {
 		s, ok := p.find(id)
 		if !ok || s.Title == "" || s.Why == "" || s.Words == "" || !s.Default || s.Note != "" {
 			t.Fatalf("%s: %v %+v", id, ok, s)
@@ -243,6 +238,9 @@ func TestStatusArrangements(t *testing.T) {
 	p := newPage(t)
 	line := func() []string { return p.values().StatusLine }
 	usual := line()
+	if s, _ := p.find("status-arrangement"); s.Parts[0].About["little"] != "Engine and model, Branch and pull request, Context used" {
+		t.Fatalf("%+v", s)
+	}
 	if s, _ := p.find("status-arrangement"); s.Words != "Usual" || !s.Default {
 		t.Fatalf("%+v", s)
 	}
@@ -261,23 +259,6 @@ func TestStatusArrangements(t *testing.T) {
 	p.must(p.h.As("").Reset("status-arrangement"))
 	if !reflect.DeepEqual(line(), usual) {
 		t.Fatalf("%v", line())
-	}
-}
-
-// An arrangement names only what it will show here.
-func TestArrangementsNameTheirItems(t *testing.T) {
-	p := newPage(t)
-	shows := func() string {
-		s, _ := p.find("status-arrangement")
-		return s.Parts[0].About["little"]
-	}
-	if got := shows(); got != "Engine and model, Branch and pull request, Context used" {
-		t.Fatal(got)
-	}
-	p.needs.LineItems = nil
-	p.h.Connect(p.needs)
-	if got := shows(); got != "Engine and model, Context used" {
-		t.Fatal(got)
 	}
 }
 
