@@ -52,6 +52,9 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 	if task.Title == "" {
 		return nil, errors.New("This task has no text yet.")
 	}
+	if err := h.namelessWork(ctx); err != nil {
+		return nil, err
+	}
 	o.Task = task
 	o.Terms = o.Terms.in(o.Mode)
 	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, account: o.account, terms: o.Terms}, func(ctx context.Context, j *job) Event {
