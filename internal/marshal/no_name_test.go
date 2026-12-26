@@ -69,7 +69,7 @@ func TestOrderWithoutANameInGit(t *testing.T) {
 
 	settingsOfGit(t, hasName)
 	order()
-	p.until("the finished work", func(frame) bool {
+	soonTrue(t, "the finished work", func() bool {
 		runs, _ = r.work.Runs()
 		return len(runs) == 1 && runs[0].State == work.RunFinished
 	})

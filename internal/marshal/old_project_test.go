@@ -583,7 +583,7 @@ func TestBranchesOfAnOlderMarshalThatIsOpenedLater(t *testing.T) {
 	if !offered() {
 		t.Error("it is not offered again")
 	}
-	f = p.until("the way to it", func(f frame) bool {
+	f = p.shows("the way to it", func(f frame) bool {
 		_, button := f.notice("Make the hours")
 		return button == "Look at it tasks/branches"
 	})

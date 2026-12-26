@@ -66,7 +66,7 @@ func TestKilledIsNoStop(t *testing.T) {
 	}
 	p, f = startPage(t, r)
 	p.conversation(f, "resume", id)
-	f = p.until("the same after the decision", here)
+	f = p.shows("the same after the decision", here) // this page was opened after it
 	if turns, _ = r.turns(id); turns[0].CutOff || strings.Contains(f.raw, stopped) {
 		t.Fatalf("called stopped by the user, or not decided: %+v", turns)
 	}

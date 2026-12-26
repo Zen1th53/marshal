@@ -48,7 +48,7 @@ func TestNoToolIsNamedInTheUsersBranch(t *testing.T) {
 	p, _ := startPage(t, r)
 	p.do("work", "build", map[string]any{"text": "Make the list", "engine": "claude"})
 	var run work.Run
-	p.until("the finished work", func(frame) bool {
+	soonTrue(t, "the finished work", func() bool {
 		all, _ := r.work.Runs()
 		if len(all) != 1 || all[0].State == work.Running || len(r.work.Jobs()) > 0 {
 			return false

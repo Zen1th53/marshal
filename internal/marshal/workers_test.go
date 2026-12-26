@@ -98,7 +98,7 @@ func TestTerminalWorkIsOnThePage(t *testing.T) {
 		}
 	}
 	p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "y"})
-	p.until("the end of its own work", func(frame) bool { return len(r.work.Jobs()) == 0 })
+	soonTrue(t, "the end of its own work", func() bool { return len(r.work.Jobs()) == 0 })
 }
 
 // workAsks waits for the question of a job with that title on the page.

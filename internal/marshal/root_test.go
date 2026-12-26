@@ -225,9 +225,10 @@ func beginWith(t *testing.T, engine engineBranch, folder, state string) *root {
 type page struct {
 	t            *testing.T
 	base, bearer string
-	key          any // what the browser keeps to open the page again
-	browser      *http.Client
+	key          any          // what the browser keeps to open the page again
+	browser      *http.Client // nil: one of its own from its first request on
 	frames       chan frame
+	last         frame // the last one that was taken from frames
 }
 
 type frame struct {
@@ -310,6 +311,16 @@ type answer struct {
 	}
 }
 
+// client is the browser of the page. Each page has its own: a Marshal that starts again has the
+// address of the last one, and a connection that was kept from that one ends the first request.
+func (p *page) client() *http.Client {
+	if p.browser == nil {
+		p.browser = &http.Client{Transport: &http.Transport{}}
+		p.t.Cleanup(p.browser.CloseIdleConnections)
+	}
+	return p.browser
+}
+
 func (p *page) post(path string, body map[string]any) answer {
 	p.t.Helper()
 	data, _ := json.Marshal(body)
@@ -317,7 +328,7 @@ func (p *page) post(path string, body map[string]any) answer {
 	q.Header.Set("Authorization", "Bearer "+p.bearer)
 	q.Header.Set("Origin", p.base)
 	q.Header.Set("Content-Type", "application/json")
-	reply, err := cmp.Or(p.browser, http.DefaultClient).Do(q)
+	reply, err := p.client().Do(q)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -348,6 +359,18 @@ func (p *page) do(section, action string, body map[string]any) {
 	p.post("/api/do", body)
 }
 
+// shows waits for what the page may show already in the last frame. It is for what comes
+// from the same cause as what was waited for before: a frame comes only when something is new,
+// and one can bring both. After something new is done, use until.
+func (p *page) shows(what string, ok func(frame) bool) frame {
+	p.t.Helper()
+	if p.last.raw != "" && ok(p.last) {
+		return p.last
+	}
+	return p.until(what, ok)
+}
+
+// until waits for a frame that was not taken yet.
 func (p *page) until(what string, ok func(frame) bool) frame {
 	p.t.Helper()
 	end, last := time.After(10*time.Second), frame{}
@@ -357,7 +380,7 @@ func (p *page) until(what string, ok func(frame) bool) frame {
 			if !open {
 				p.t.Fatalf("the stream ended before: %s", what)
 			}
-			last = f
+			last, p.last = f, f
 			if ok(f) {
 				return f
 			}
@@ -383,7 +406,7 @@ func visitWindow(t *testing.T, w *web.Window) *page {
 
 func visitLink(t *testing.T, link string) *page {
 	t.Helper()
-	return visitWith(t, link, http.DefaultClient)
+	return visitWith(t, link, nil)
 }
 
 func visitWith(t *testing.T, link string, browser *http.Client) *page {
@@ -394,7 +417,7 @@ func visitWith(t *testing.T, link string, browser *http.Client) *page {
 	p.bearer, p.key = session.Session, session.Again
 	q, _ := http.NewRequest("GET", base+"/api/events", nil)
 	q.Header.Set("Authorization", "Bearer "+p.bearer)
-	stream, err := browser.Do(q)
+	stream, err := p.client().Do(q)
 	if err != nil || stream.StatusCode != 200 {
 		t.Fatalf("no stream: %v %v", stream, err)
 	}
@@ -584,7 +607,7 @@ func (p *page) ask(path string, body map[string]any) map[string]any {
 	q.Header.Set("Authorization", "Bearer "+p.bearer)
 	q.Header.Set("Origin", p.base)
 	q.Header.Set("Content-Type", "application/json")
-	reply, err := http.DefaultClient.Do(q)
+	reply, err := p.client().Do(q)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -666,7 +689,7 @@ func (p *page) get(path string) string {
 	p.t.Helper()
 	q, _ := http.NewRequest("GET", p.base+path, nil)
 	q.Header.Set("Authorization", "Bearer "+p.bearer)
-	reply, err := http.DefaultClient.Do(q)
+	reply, err := p.client().Do(q)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -711,7 +734,8 @@ func repository(t *testing.T, git, folder string) {
 	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"commit", "-q", "-m", "Begin"}} {
+	// Marshal tries with a file of a moment whether it can write in the folder.
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "--", ".", ":!.marshal-check-*"}, {"commit", "-q", "-m", "Begin"}} {
 		cmd := exec.Command(git, args...)
 		cmd.Dir = folder
 		if out, err := cmd.CombinedOutput(); err != nil {

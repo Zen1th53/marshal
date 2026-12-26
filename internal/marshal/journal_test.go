@@ -87,10 +87,25 @@ func TestGitNameIsAsked(t *testing.T) {
 	defer r.close()
 	repository(t, git, folder)
 	p := visit(t, r)
-	p.do("install", "check", map[string]any{})
-	p.until("the button for the name", rawHas(`"step":"git-identity"`))
+	const step = `"step":"git-identity"`
+	// No look is under way when it is asked: one that began before there was a repository, or
+	// before the name was kept, can still tell the old state.
+	looked := func() (page string, over bool) {
+		page = p.get("/api/board")
+		return page, strings.Contains(page, `"checking":false`)
+	}
+	soonTrue(t, "the button for the name", func() bool {
+		page, over := looked()
+		if over && !strings.Contains(page, step) {
+			p.do("install", "check", map[string]any{})
+		}
+		return over && strings.Contains(page, step)
+	})
 	p.do("install", "identity", map[string]any{"name": "Test Person", "email": "person@example.org"})
-	p.until("the page without it", func(f frame) bool { return !rawHas(`"step":"git-identity"`)(f) && rawHas(`"checking":false`)(f) })
+	soonTrue(t, "the page without it", func() bool {
+		page, over := looked()
+		return over && !strings.Contains(page, step)
+	})
 	cmd := exec.Command(git, "config", "--local", "user.name")
 	cmd.Dir = folder
 	if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != "Test Person" {

@@ -92,9 +92,9 @@ func TestCopyIsBroughtBack(t *testing.T) {
 	p.do("copies", "restore", map[string]any{"id": all[0].ID})
 	r = next(t, starts)
 	p, f = p.again()
-	if !strings.Contains(strings.Join(f.Notices, " "), "The saved copy was brought back.") {
-		t.Fatalf("not told: %q", f.Notices)
-	}
+	p.shows("that it was brought back", func(f frame) bool {
+		return strings.Contains(strings.Join(f.Notices, " "), "The saved copy was brought back.")
+	})
 	if list := p.conversation(f, "sessions", ""); len(list.Sessions) != 1 || list.Sessions[0].Title != "Before the copy" {
 		t.Fatalf("not as it was: %+v", list.Sessions)
 	}

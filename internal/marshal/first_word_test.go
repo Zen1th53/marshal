@@ -195,7 +195,7 @@ func TestAnotherModelWhileTheModelsAreRead(t *testing.T) {
 	if r.modelsRead() {
 		t.Fatal("the models were read before the message, so this shows nothing")
 	}
-	p.until("the levels of the models", func(frame) bool { return r.modelsRead() })
+	soonTrue(t, "the levels of the models", func() bool { return r.modelsRead() })
 }
 
 // The engine of an earlier conversation starts when it is opened on the page, in the engine's

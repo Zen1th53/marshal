@@ -163,7 +163,7 @@ when: builder
 		if all := e.workers(r.opened.Folder); len(all) != had+1 {
 			t.Fatalf("a worker was opened before the answer: %+v", all)
 		}
-		f = p.until("the reply", ended(2+i))
+		f = p.shows("the reply", ended(2+i))
 		names(f, "Played · Played Small · Ask first")
 		p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": c.choice})
 		if c.choice == "no" {
@@ -225,8 +225,9 @@ func TestOrderedBuildHasTheModeOfItsForm(t *testing.T) {
 		}
 		p.until("the run with its mode", func(f frame) bool {
 			runs := read(f).Places.Work.Runs
-			return len(runs) == i+1 && slices.ContainsFunc(runs, func(k struct{ ID, Mode string }) bool { return k.Mode == one.name }) && len(r.work.Jobs()) == 0
+			return len(runs) == i+1 && slices.ContainsFunc(runs, func(k struct{ ID, Mode string }) bool { return k.Mode == one.name })
 		})
+		soonTrue(t, "its end", func() bool { return len(r.work.Jobs()) == 0 })
 	}
 }
 
@@ -364,11 +365,11 @@ func TestWorkerIsAnsweredInTheConversation(t *testing.T) {
 		p.do("work", "answer", map[string]any{"id": card.Job, "question": card.Question, "choice": card.Choices[at].ID})
 		if c.opened > 0 {
 			soonTrue(t, "the worker", func() bool { return len(e.workers(r.opened.Folder)) == had+1 })
-		} else {
-			p.until("that it was not started", rawHas("You said No, so this worker was not started."))
 		}
-		f = p.until("the card is gone", func(f frame) bool {
-			return !slices.ContainsFunc(f.cards(), func(o cardShown) bool { return o.Question == card.Question && o.Job == card.Job })
+		// Both in one wait: a frame comes only when something is new, and one can bring both.
+		f = p.until("the card is gone, and after a No that nothing was started", func(f frame) bool {
+			return (c.opened > 0 || rawHas("You said No, so this worker was not started.")(f)) &&
+				!slices.ContainsFunc(f.cards(), func(o cardShown) bool { return o.Question == card.Question && o.Job == card.Job })
 		})
 		runs, _ = window.Work.Runs()
 		if slices.ContainsFunc(runs, func(k terminal.Run) bool { return k.ID == card.ID && k.Asks }) {
