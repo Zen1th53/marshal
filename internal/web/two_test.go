@@ -141,6 +141,7 @@ func TestTwoModels(t *testing.T) {
 		web.Event{Kind: web.ContextFigure, Second: true, Facts: web.Facts{ContextUsed: 9, ContextSize: 10}},
 		web.Event{Kind: web.Finished, Second: true, Facts: web.Facts{Engine: "codex", Model: "gpt", TokensOut: 7, Duration: time.Second}})
 	f := p.shows("thread.turns.0.second.state", "complete")
+	p.shows("thread.turns.0.second.rate", 7)
 	if at(f, "thread.turns.0.blocks.0.text") != "I will look." || at(f, "thread.turns.0.second.blocks.0.text") != "I would wait." || at(f, "thread.turns.0.second.outputTokens") != 7.0 {
 		t.Errorf("the replies are mixed up: %v", at(f, "thread.turns.0"))
 	}
@@ -481,18 +482,6 @@ func TestSecondOfAnotherWindowHasItsName(t *testing.T) {
 	follow <- finished(true)
 	close(follow)
 	p.shows("console.run", "ready")
-}
-
-func TestStatusLineWithTwoModels(t *testing.T) {
-	b := newBrowser(t)
-	b.module("line", "console-status.js")
-	b.run(`const slot = document.createElement("div"); document.body.append(slot);
-	  globalThis.show = second => { slot.replaceChildren(); line.renderStatus(slot, {snapshot: {now: "2026-01-01T00:00:00Z", marshal: {provider: "claude", model: "opus", effort: "high", second}}, layout: ["engine"], now: () => 0}); return slot.querySelector(".cs-line").textContent; }`)
-	b.says(`show({provider: "codex", model: "gpt-6-luna", effort: "low"})`, "Claude", "Opus · high", "+ Codex 6 Luna · low")
-	if got := b.says(`show()`); strings.Contains(got, "+") {
-		t.Errorf("one model: %s", got)
-	}
-	b.calm()
 }
 
 // With one model a press counts in every window at once, not only with the next message.

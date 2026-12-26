@@ -208,8 +208,8 @@ func TestNoticesAndNotes(t *testing.T) {
 	}
 }
 
-// The status line of the page shows what the settings say is on.
-func TestStatusLineShowsProjectAndEngine(t *testing.T) {
+// Saved choices for the old line must not bring it back.
+func TestThemeInSections(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	look := make(chan web.Look, 1)
@@ -223,7 +223,10 @@ func TestStatusLineShowsProjectAndEngine(t *testing.T) {
 		feed()
 		b.run(`timers()`)
 	}
-	b.says(`document.querySelector("#console-status").textContent`, "notes", "Opus")
+	b.says(`!document.querySelector("#console-status") && !document.querySelector(".console-status-row")`, "true")
+	b.run(`document.querySelector(".cn-opener").click(); document.querySelector("#console-nav #console-look").click()`)
+	b.says(`document.documentElement.dataset.theme`, "light")
+	b.says(`document.querySelector(".cn-opener").getAttribute("aria-expanded")`, "false")
 	b.calm()
 }
 

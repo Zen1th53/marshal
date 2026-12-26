@@ -210,13 +210,17 @@ func (t *talk) spent() (tokens, speed int) {
 	for _, r := range slices.Backward(t.turns) {
 		f := r.facts
 		if tokens = f.TokensIn + f.TokensOut; tokens > 0 {
-			if took := f.Duration.Seconds(); took >= 1 {
-				speed = int(float64(f.TokensOut)/took + .5)
-			}
-			return tokens, speed
+			return tokens, r.rate()
 		}
 	}
 	return 0, 0
+}
+
+func (r *turn) rate() int {
+	if took := r.facts.Duration.Seconds(); took >= 1 {
+		return int(float64(r.facts.TokensOut)/took + .5)
+	}
+	return 0
 }
 
 // percent is how full a conversation is, the one figure of every place: rounded
@@ -447,6 +451,9 @@ func drawTurn(r *turn) map[string]any {
 	}
 	if r.facts.TokensOut > 0 {
 		t["outputTokens"] = r.facts.TokensOut
+		if speed := r.rate(); speed > 0 {
+			t["rate"] = speed
+		}
 	}
 	if r.cut != "" {
 		t["cut"] = r.cut
