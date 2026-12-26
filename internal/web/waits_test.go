@@ -17,7 +17,7 @@ func TestWaitsElsewhere(t *testing.T) {
 	needs.Conversation.Waiting = func() ([]web.Waiting, error) {
 		return []web.Waiting{{Conversation: "kept-1", Title: "Older words", Question: "Older?"}, {Conversation: "kept-9", Title: "The other window", Question: "Which port?"}}, nil
 	}
-	needs.Work = web.WorkNeeds{Accept: func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{}, nil },
+	needs.Work = web.WorkNeeds{Accept: func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil },
 		Runs: func() ([]web.Run, error) {
 			return []web.Run{{ID: "r1", Task: web.Task{Title: "Greeting"}, State: web.RunFinished, Ended: ended},
 				{ID: "r2", Task: web.Task{Title: "Farewell"}, State: web.RunFailed, Ended: ended}}, nil

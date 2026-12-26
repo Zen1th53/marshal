@@ -369,7 +369,7 @@ func (p *Page) Frame() any {
 		jobs = append(jobs, row)
 	}
 	for _, r := range p.runs {
-		row := map[string]any{"id": r.ID, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
+		row := map[string]any{"id": r.ID, "decision": r.Decision, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID].words(), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
@@ -378,7 +378,9 @@ func (p *Page) Frame() any {
 		if r.Tree != nil {
 			row["tree"] = r.Tree
 		}
-		if r.Join != "" && p.needs.JoinBranch != nil {
+		if r.CanUndoJoin && p.needs.UndoJoin != nil {
+			row["canUndoJoin"], row["join"] = true, r.Join
+		} else if !r.CanUndoJoin && r.Join != "" && p.needs.JoinBranch != nil {
 			row["join"], row["joinID"] = r.Join, r.JoinID
 		}
 		if r.AccountGone {
@@ -509,6 +511,7 @@ func (p *Page) Read(ask func(string) string) any {
 }
 
 type request struct {
+	Decision     string `json:"decision"`
 	Name         string `json:"name"`
 	Email        string `json:"email"`
 	Conversation string `json:"conversation"`
@@ -563,8 +566,12 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	case action == "reload":
 		p.Again()
 		return done()
+	case action == "undojoin" && n.UndoJoin != nil:
+		err := n.UndoJoin(p.ctx, q.ID, q.Decision)
+		p.Again()
+		return outcome(err)
 	case action == "joinbranch" && n.JoinBranch != nil:
-		err := n.JoinBranch(p.ctx, q.ID, q.Question, q.On)
+		err := n.JoinBranch(p.ctx, q.ID, q.Question, q.Decision, q.On)
 		p.Again()
 		return outcome(err)
 	case action == "prepareAs" && n.PrepareAs != nil:
@@ -613,12 +620,14 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return p.answer(q)
 	case action == "accept" && n.Accept != nil:
 		return p.deliver(q.ID, func(ctx context.Context, run string) (Delivery, error) {
-			return n.Accept(ctx, run, q.Conversation)
+			return n.Accept(ctx, run, q.Conversation, q.Decision)
 		})
 	case action == "decline" && n.Decline != nil:
-		return p.deliver(q.ID, n.Decline)
+		return p.deliver(q.ID, func(ctx context.Context, run string) (Delivery, error) {
+			return n.Decline(ctx, run, q.Decision)
+		})
 	case action == "settle" && n.Settle != nil && n.Accept != nil:
-		return p.settle(q.ID, q.Conversation, q.Files, q.On)
+		return p.settle(q.ID, q.Conversation, q.Decision, q.Files, q.On)
 	}
 	if p.ctx.Err() != nil {
 		return refused(errors.New("Marshal is closing."))
@@ -876,18 +885,18 @@ func (w *refusal) settled(r Run) bool {
 }
 
 // settle takes what the user has in no commit out of the way of a run, then accepts it.
-func (p *Page) settle(run, conversation string, files []string, aside bool) any {
+func (p *Page) settle(run, conversation, decision string, files []string, aside bool) any {
 	kept, ok := p.run(run)
-	if !ok || len(files) == 0 || !slices.Equal(files, kept.InTheWay) {
+	if !ok || decision != kept.Decision || len(files) == 0 || !slices.Equal(files, kept.InTheWay) {
 		return refused(errors.New("The files could not be verified. Check the list again."))
 	}
 	said := ""
 	answer := p.deliver(run, func(ctx context.Context, run string) (Delivery, error) {
 		var err error
-		if said, err = p.needs.Settle(ctx, run, files, aside); err != nil {
+		if said, err = p.needs.Settle(ctx, run, decision, files, aside); err != nil {
 			return Delivery{}, err // the run says what is in the way now
 		}
-		delivery, err := p.needs.Accept(ctx, run, conversation)
+		delivery, err := p.needs.Accept(ctx, run, conversation, decision)
 		if err != nil && said != "" {
 			err = fmt.Errorf("%s %w", said, err)
 		}

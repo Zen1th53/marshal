@@ -118,7 +118,9 @@ func TestWholePage(t *testing.T) {
 		Runs: func() ([]web.Run, error) {
 			return []web.Run{{ID: "r1", Task: web.Task{Title: "Greeting"}, Engine: "codex", State: web.RunFinished, Started: time.Now(), Into: "main"}}, nil
 		},
-		Accept: func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{Into: "main"}, nil },
+		Accept: func(context.Context, string, string, string) (web.Delivery, error) {
+			return web.Delivery{Into: "main"}, nil
+		},
 	}
 	needs.Map = web.MapNeeds{
 		Show: func(web.MapLook) (web.Drawing, error) {
@@ -198,4 +200,38 @@ func TestWholePage(t *testing.T) {
 	feed()
 	b.says(`String(document.querySelector("#console-about").hidden)`, "true")
 	b.calm()
+}
+
+func TestRemoveMarshal(t *testing.T) {
+	n := newOutside().needs()
+	var attempts kept[int]
+	n.Install.Uninstall = func() error {
+		attempts.set(attempts.get() + 1)
+		if attempts.get() == 1 {
+			return errors.New("Marshal is still installed.")
+		}
+		return nil
+	}
+	_, p := openWith(t, n)
+	p.says(p.do("install", "uninstall", fields{}), "refused")
+	b, draw := drawn(t, p)
+	b.run(`document.querySelector('[data-section="settings"]').click()`)
+	draw()
+	b.run(`globalThis.settingsPane = document.querySelector("#console-section")
+	  globalThis.removeApp = () => press(settingsPane, "Remove Marshal from this computer")
+	  removeApp(); press(settingsPane, "Keep Marshal"); removeApp()`)
+	draw()
+	b.says("settingsPane.textContent", "Remove Marshal from this computer?", "local reports")
+	if attempts.get() != 0 {
+		t.Fatal("removed before confirmation")
+	}
+	b.run(`press(settingsPane, "Yes, remove Marshal")`)
+	b.says("settingsPane.textContent", "Remove Marshal from this computer")
+	b.run(`removeApp(); press(settingsPane, "Yes, remove Marshal")`)
+	draw()
+	b.says("settingsPane.textContent", "Marshal was removed.")
+	p.says(p.do("install", "uninstall", fields{"confirmed": true}), "refused")
+	if attempts.get() != 2 {
+		t.Fatal(attempts.get())
+	}
 }

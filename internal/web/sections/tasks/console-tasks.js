@@ -329,7 +329,7 @@ export function mountConsoleView(slot, board) {
       if (holds || (run.accountGone && goes)) acts.push(...alternatives(run, limit || {engine: run.engine, accounts: run.accounts}, until, busy));
       if (["stopped", "failed"].includes(run.state) && goes && !(run.cut && !run.branch) && !(holds && until) && !run.accountGone) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
       // The user's own files are in the way: either press settles that and accepts.
-      const eligible = !run.tree?.Refused && !run.join;
+      const eligible = !run.tree?.Refused && (!run.join || run.canUndoJoin);
       const settles = () => { if (eligible && run.inWay && run.myFiles?.length && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, files: run.myFiles, run: b => deliver(b, "settle", run, {on: aside, files: run.myFiles})}); };
       if (run.state === "finished" && !past) {
         if (eligible && can("accept") && !run.empty) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: !repairs && !run.inWay, off: busy, run: b => deliver(b, "accept", run)});
@@ -485,13 +485,13 @@ export function mountConsoleView(slot, board) {
       text(who.children[1], f.who);
     }
     // The buttons are only made anew when they changed: one may be pressed now.
-    const all = f.acts || [], key = JSON.stringify([all.map(a => [a.text, a.off, a.first, a.quiet]), f.link, item.job?.question?.id, item.run?.myFiles]);
+    const all = f.acts || [], key = JSON.stringify([all.map(a => [a.text, a.off, a.first, a.quiet]), f.link, item.job?.question?.id, item.run?.myFiles, item.run?.decision]);
     node.acts = all;
     if (acts.dataset.key !== key) {
       acts.dataset.key = key;
       const line = make("div", "ct-acts");
       all.forEach((a, i) => {
-        const b = press(a.text, x => a.files ? a.run(x) : node.acts[i]?.run(x), "cv-act" + (a.first ? " first" : a.quiet ? " quiet" : ""));
+        const b = press(a.text, x => a.files || acts.dataset.key !== key ? a.run(x) : node.acts[i]?.run(x), "cv-act" + (a.first ? " first" : a.quiet ? " quiet" : ""));
         b.disabled = !!a.off;
         line.append(b);
       });
@@ -677,7 +677,7 @@ export function mountConsoleView(slot, board) {
     paint();
   }
   function deliver(b, action, run, more) {
-    return send(b, action, {id: run.id, ...more}).then(d => {
+    return send(b, action, {id: run.id, decision: run.decision, ...more}).then(d => {
       if (!d) return;
       told = action !== "decline" ? "“" + run.title + "” is in " + (d.delivery?.into || run.into || "your branch") + " now." + (d.text ? " " + d.text : "") : "“" + run.title + "” was declined." + " Your own files stay as they were." + (d.delivery?.branch ? " What the worker made is kept: open it under “Built before”." : "");
       paint();

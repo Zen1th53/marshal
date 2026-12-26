@@ -278,7 +278,7 @@ func TestWork(t *testing.T) {
 		Diff: func(context.Context, string) (web.Diff, error) {
 			return web.Diff{Added: 2, Files: []web.Changed{{Path: "page.go", Change: "added"}}}, nil
 		},
-		Accept: func(_ context.Context, id, _ string) (web.Delivery, error) {
+		Accept: func(_ context.Context, id, _, _ string) (web.Delivery, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			run.State = web.RunAccepted

@@ -198,10 +198,10 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	did := make(chan string, 1)
 	needs.Work = web.WorkNeeds{
 		Runs: func() ([]web.Run, error) {
-			return []web.Run{{ID: "r", Task: web.Task{Title: "Page"}, State: web.RunFinished, Into: "main", InTheWay: stands(), Started: time.Now()}}, nil
+			return []web.Run{{ID: "r", Decision: "first", Task: web.Task{Title: "Page"}, State: web.RunFinished, Into: "main", InTheWay: stands(), Started: time.Now()}}, nil
 		},
-		Accept: func(_ context.Context, _, conversation string) (web.Delivery, error) {
-			if clean.get() && conversation != "kept-1" {
+		Accept: func(_ context.Context, _, conversation, decision string) (web.Delivery, error) {
+			if clean.get() && (conversation != "kept-1" || decision != "first") {
 				t.Error("lost the conversation while settling changes")
 			}
 			if !clean.get() {
@@ -224,7 +224,10 @@ func TestOwnFilesInTheWay(t *testing.T) {
 		t.Error("a file of the user still stands in the way")
 	}
 	clean.set(false)
-	needs.Work.Settle = func(_ context.Context, run string, files []string, aside bool) (string, error) {
+	needs.Work.Settle = func(_ context.Context, run, decision string, files []string, aside bool) (string, error) {
+		if decision != "first" {
+			t.Error("settled a different decision")
+		}
 		clean.set(true)
 		did <- run + " " + strings.Join(files, ",") + map[bool]string{true: " aside", false: " commit"}[aside]
 		return "Your changes are in a commit of their own.", nil
@@ -233,22 +236,23 @@ func TestOwnFilesInTheWay(t *testing.T) {
 	p.shows("places.work.loaded", true)
 	p.says(p.do("work", "accept", fields{"id": "r"}), "refused")
 	for _, files := range [][]string{nil, {"a.md", "b.md"}, {"b.md"}} {
-		p.says(p.do("work", "settle", fields{"id": "r", "files": files}), "refused", "could not be verified")
+		p.says(p.do("work", "settle", fields{"id": "r", "decision": "first", "files": files}), "refused", "could not be verified")
 	}
-	answer := p.do("work", "settle", fields{"id": "r", "on": true, "conversation": "kept-1", "files": []string{"a.md"}})
+	p.says(p.do("work", "settle", fields{"id": "r", "decision": "old", "files": []string{"a.md"}}), "refused")
+	answer := p.do("work", "settle", fields{"id": "r", "decision": "first", "on": true, "conversation": "kept-1", "files": []string{"a.md"}})
 	p.says(answer, "done", "commit of their own")
 	if got := <-did; got != "r a.md aside" {
 		t.Errorf("settled %s", got)
 	}
 	p.shows("places.work.runs.0.myFiles.0", nil)
-	p.says(p.do("work", "settle", fields{"id": "r", "files": []string{"b.md"}}), "refused", "could not be verified")
+	p.says(p.do("work", "settle", fields{"id": "r", "decision": "first", "files": []string{"b.md"}}), "refused", "could not be verified")
 
 	// After a start the run itself says it. What could not be settled says why, and what
 	// is in the way now is what the run names then.
 	needs.Work.Runs = func() ([]web.Run, error) {
 		return []web.Run{{ID: "r", Task: web.Task{Title: "Page"}, State: web.RunStopped, InTheWay: []string{"b.md"}, Started: time.Now()}}, nil
 	}
-	needs.Work.Settle = func(_ context.Context, _ string, files []string, _ bool) (string, error) {
+	needs.Work.Settle = func(_ context.Context, _, _ string, files []string, _ bool) (string, error) {
 		return "", errors.New("Nothing was moved: " + files[0] + " is open.")
 	}
 	_, p = openWith(t, needs)
@@ -256,8 +260,8 @@ func TestOwnFilesInTheWay(t *testing.T) {
 		t.Error("it says that an Accept was refused, and nobody pressed it")
 	}
 	p.says(p.do("work", "settle", fields{"id": "r", "files": []string{"b.md"}}), "refused", "b.md is open")
-	needs.Work.Settle = func(context.Context, string, []string, bool) (string, error) { return "", nil }
-	needs.Work.Accept = func(context.Context, string, string) (web.Delivery, error) {
+	needs.Work.Settle = func(context.Context, string, string, []string, bool) (string, error) { return "", nil }
+	needs.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) {
 		return web.Delivery{}, errors.New("Nothing was merged.")
 	}
 	_, p = openWith(t, needs)
@@ -330,11 +334,11 @@ func TestReviewedWorkInChat(t *testing.T) {
 			}
 			return []web.Run{run}, nil
 		},
-		Accept: func(_ context.Context, run, conversation string) (web.Delivery, error) {
+		Accept: func(_ context.Context, run, conversation, _ string) (web.Delivery, error) {
 			accepted.set(run == "r" && conversation == "kept-1")
 			return web.Delivery{Into: "main"}, nil
 		},
-		Decline: func(context.Context, string) (web.Delivery, error) { return web.Delivery{}, nil },
+		Decline: func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{}, nil },
 		GoOn:    func(context.Context, string, string, web.WorkWith) <-chan web.WorkEvent { return nil },
 	}
 	_, p := openWith(t, needs)
@@ -355,4 +359,83 @@ func TestReviewedWorkInChat(t *testing.T) {
 		b.says(`document.querySelectorAll("#console-thread .ct-note").map(n => n.textContent).join("|")`, "Page merged into main.|Checks passed.")
 	}
 	b.calm()
+}
+
+func TestRemarkFromAnotherWindow(t *testing.T) {
+	n := newOutside().needs()
+	updates := make(chan string, 3)
+	n.Conversation.Remarked = func(context.Context) <-chan string { return updates }
+	var saved kept[bool]
+	open := n.Conversation.Open
+	n.Conversation.Open = func(id string) ([]web.Turn, error) {
+		turns, err := open(id)
+		if id == "kept-1" && saved.get() {
+			turns[0].After = []string{"Merged elsewhere."}
+		}
+		return turns, err
+	}
+	_, p := openWith(t, n)
+	p.json("POST", "/api/conversation", fields{"action": "resume", "target": "kept-1"})
+	b, draw := drawn(t, p)
+	saved.set(true)
+	updates <- "another"
+	updates <- "kept-1"
+	updates <- "kept-1"
+	close(updates)
+	p.shows("thread.turns.0.after.0", "Merged elsewhere.")
+	draw()
+	notes := b.run(`document.querySelectorAll("#console-thread .ct-note").map(n => n.textContent).join("|")`).String()
+	if notes != "Merged elsewhere." {
+		t.Fatalf("merge notes %q", notes)
+	}
+}
+
+func TestDisplayedDecision(t *testing.T) {
+	n := newOutside().needs()
+	var current kept[string]
+	current.set("shown")
+	got := make(chan string, 3)
+	n.Work = web.WorkNeeds{
+		Runs: func() ([]web.Run, error) {
+			return []web.Run{{ID: "r", Decision: current.get(), Task: web.Task{Title: "Cart"}, State: web.RunFinished}}, nil
+		},
+		Accept: func(_ context.Context, run, conversation, decision string) (web.Delivery, error) {
+			got <- "accept " + decision
+			return web.Delivery{}, errors.New("The work changed.")
+		},
+		Decline: func(_ context.Context, run, decision string) (web.Delivery, error) {
+			got <- "decline " + decision
+			return web.Delivery{}, nil
+		},
+	}
+	_, p := openWith(t, n)
+	p.shows("waits.0.id", "r")
+	b, draw := drawn(t, p)
+	current.set("new")
+	p.do("work", "reload", fields{})
+	p.shows("places.work.runs.0.decision", "new")
+	b.run(`press(document.querySelector("#console-waits"), "Accept: Cart")`)
+	if len(got) != 1 || <-got != "accept shown" {
+		t.Fatal("accept lost the displayed decision")
+	}
+	draw()
+	b.says(`document.querySelector("#console-waits").textContent`, "The work changed.")
+	b.run(`press(document.querySelector("#console-waits"), "Decline: Cart")`)
+	if len(got) != 1 || <-got != "decline new" {
+		t.Fatal("decline lost the refreshed decision")
+	}
+}
+
+func TestTasksDecisionDuringRedraw(t *testing.T) {
+	b := newBrowser(t)
+	b.section("tasks", "console-tasks.js")
+	b.run(`globalThis.listRun = (version, decision) => show({work: {ready: true, loaded: true, version, can: {accept: true}, functions: [], tasks: [], own: [], jobs: [],
+	    runs: [{id: "r", decision, title: "Cart", state: "finished", yours: true, button: {}, started: "2026-01-02T09:00:00Z"}]}});
+	  listRun(1, "before");
+	  const first = slot.querySelectorAll("button").find(b => b.textContent === "Accept");
+	  listRun(2, "after");
+	  first.click()`)
+	b.last(`"decision":"before"`)
+	b.run(`press(slot, "Accept")`)
+	b.last(`"decision":"after"`)
 }

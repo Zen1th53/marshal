@@ -66,7 +66,7 @@ func (p *Page) Finished() []Item {
 	defer p.mu.Unlock()
 	var out []Item
 	for _, r := range p.runs {
-		pending := r.Tree != nil && (r.Tree.Refused || r.Tree.Unclear) || r.Join != "" && p.needs.JoinBranch != nil
+		pending := r.Tree != nil && (r.Tree.Refused || r.Tree.Unclear) || r.CanUndoJoin && p.needs.UndoJoin != nil || !r.CanUndoJoin && r.Join != "" && p.needs.JoinBranch != nil
 		result := pending && (r.State == RunFailed || r.State == RunFinished) && !p.cut(r) && !p.held(r) && !p.goesOn(r) && r.Next == ""
 		if result || p.waitsForWord(r) && (p.needs.Accept != nil || p.needs.Decline != nil) {
 			out = append(out, Item{ID: r.ID, Run: r.ID, Kind: "build", Title: name(r.Task)})

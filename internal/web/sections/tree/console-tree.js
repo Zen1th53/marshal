@@ -3,10 +3,14 @@
 import {make, press} from "./console-places.js";
 
 export function mountTree(slot, map, send, open, focus) {
-  let key, grow;
+  let key, grow, progress;
   function update(state, folder) {
-    const next = JSON.stringify([folder, state?.Version, !!state]);
-    if (next === key) return;
+    const next = JSON.stringify([folder, state?.Running ? {...state, Version: undefined, Progress: undefined} : state?.Version]);
+    if (next === key) {
+      if (progress && progress.textContent !== state.Progress) progress.textContent = state.Progress;
+      return;
+    }
+    progress = null;
     key = next;
     slot.replaceChildren();
     grow = null;
@@ -51,7 +55,8 @@ export function mountTree(slot, map, send, open, focus) {
       box.append(toggle);
     }
     if (state.Progress || state.Running) {
-      line(state.Progress, "tree-progress");
+      progress = make("p", "tree-progress", state.Progress);
+      card.append(progress);
       if (state.Running) action(row(), "Stop", "stop");
     }
     if (q) {
