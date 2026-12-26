@@ -110,9 +110,8 @@ func TestDeclinedLaterVersion(t *testing.T) {
 			check("the decline")
 			r.close()
 
-			r, _ = beginBuilder(t, folder, state)
+			r, _ = beginBuilderAgain(t, git, folder, state)
 			defer r.close()
-			t.Setenv("PATH", filepath.Dir(git))
 			check("the restart")
 			visit(t, r).until("both versions", func(f frame) bool {
 				runs := shownIn(f).Places.Work.Runs

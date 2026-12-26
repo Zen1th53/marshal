@@ -2,6 +2,7 @@ package work
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -24,7 +25,7 @@ func TestGoalAndReplan(t *testing.T) {
 		put(t, folder, "a.txt", "a\n")
 		return "Done."
 	})
-	b.needs.Known = func(role Role, _ string) string { return "remembered for " + string(role) }
+	b.needs.Known = func(task string) string { return fmt.Sprint("remembered for Alpha: ", strings.Contains(task, "Alpha")) }
 	b.SaveNotes("No new modules", "")
 	b.read(b.Design(ctx, PlanOrder{Text: "Make it"}))
 	b.read(b.Plan(ctx, PlanOrder{Text: "Make it"}))
@@ -35,7 +36,7 @@ func TestGoalAndReplan(t *testing.T) {
 	}
 	tasks, _ := b.Tasks()
 	b.read(b.Build(ctx, BuildOrder{Task: tasks[0]}))
-	if last := s.told[len(s.told)-1]; !strings.Contains(last, "No new modules") || !strings.Contains(last, "Use one file.") || !strings.Contains(last, "remembered for build") {
+	if last := s.told[len(s.told)-1]; !strings.Contains(last, "No new modules") || !strings.Contains(last, "Use one file.") || !strings.Contains(last, "remembered for Alpha: true") {
 		t.Errorf("%s", last)
 	}
 	b.read(b.Replan(ctx, PlanOrder{Text: "Split Beta"}))

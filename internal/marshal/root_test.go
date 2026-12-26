@@ -181,7 +181,7 @@ func begin(t *testing.T, folder, state string) (*root, *playedEngine) {
 }
 
 // alone sees to it that nothing outside is started, not even git, and nobody's own
-// history is read. It returns the only folder in which programs are looked for.
+// history, settings or name in Git are read. It returns the only folder in which programs are looked for.
 func alone(t *testing.T) (programs string) {
 	t.Helper()
 	programs = t.TempDir()
@@ -191,7 +191,22 @@ func alone(t *testing.T) (programs string) {
 	for _, home := range []string{"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME"} {
 		t.Setenv(home, t.TempDir())
 	}
+	for _, home := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(home, "") // the folder is below HOME then
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	settingsOfGit(t, "")
 	return programs
+}
+
+// settingsOfGit are all that Git finds of its settings outside of a repository. It may not
+// guess a name from the account, so that a test which needs one fails on every computer.
+func settingsOfGit(t *testing.T, more string) {
+	t.Helper()
+	if err := os.WriteFile(os.Getenv("GIT_CONFIG_GLOBAL"), []byte("[user]\n\tuseConfigOnly = true\n"+more), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func beginWith(t *testing.T, engine engineBranch, folder, state string) *root {
@@ -684,7 +699,8 @@ func next[A any](t *testing.T, from <-chan A) A {
 	}
 }
 
-// repository makes the folder a project with one commit.
+// repository makes the folder a project with one commit. From here on Git has a name for its
+// commits, which is not one of this computer.
 func repository(t *testing.T, git, folder string) {
 	t.Helper()
 	t.Setenv("PATH", filepath.Dir(git))

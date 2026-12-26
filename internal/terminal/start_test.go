@@ -58,6 +58,20 @@ func TestLastConversationComesLater(t *testing.T) {
 	s.sees("[ Go on with: Opening hours ]")
 }
 
+// It is also offered soon when nobody says that it is there now.
+func TestLastConversationIsLookedFor(t *testing.T) {
+	_, needs := joined()
+	var all kept[[]Conversation]
+	needs.Conversations = func(context.Context, string) ([]Conversation, error) { return all.get(), nil }
+	silent := make(chan struct{})
+	defer close(silent)
+	needs.Changed = func(context.Context) <-chan struct{} { return silent }
+	s := sit(t, needs)
+	s.sees("[ Model and effort ]")
+	all.set([]Conversation{{ID: "earlier/c", Title: "Opening hours", At: time.Date(2026, 1, 5, 8, 0, 0, 0, time.Local), ReadOnly: true}})
+	s.sees("[ Go on with: Opening hours ]")
+}
+
 // Finished work of an earlier Marshal stands before the other notices, whatever comes first,
 // and its notice goes when the work, or what went on from it, is accepted.
 func TestWaitingWorkIsToldFirst(t *testing.T) {

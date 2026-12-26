@@ -127,7 +127,7 @@ func TestTasksNameThingsAsTheUserKnowsThem(t *testing.T) {
 	b.section("tasks", "console-tasks.js")
 	b.run(`page.update({marshal: {provider: "codex"}, settings: {engines: {codex: {model: {options: [{id: "large-id", name: "Large"}, {id: "small-id", name: "Small"}]}, level: {options: []}}}},
 		places: {work: {ready: true, loaded: true, can: {goon: true, own: true}, functions: [], tasks: [], jobs: [],
-		own: [{id: "c1", name: "Merge marshal/write-the-page-dbb9ce3a: Write the page", about: "24 December"}],
+		own: [{id: "c1", name: "Merge marshal/write-the-page-dbb9ce3a: Write the page", about: "2 January"}],
 		runs: [{id: "r", title: "Page", engine: "codex", model: "Large", state: "failed", limit: {engine: "codex", model: true}, button: {}, started: "2026-01-02T09:00:00Z"}]}}}, view)`)
 	b.run(`for (const x of slot.querySelectorAll(".ct-toggle")) x.click()`)
 	if said := b.says(`slot.textContent`, "Go on now with Small", "Taken in: Write the page"); strings.Contains(said, "Go on now with Large") || strings.Contains(said, "dbb9ce3a") {

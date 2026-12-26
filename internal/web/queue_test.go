@@ -159,7 +159,7 @@ func TestWordsWithAnAnswer(t *testing.T) {
 	_, p := openWith(t, needs)
 	p.tell(map[string]any{"action": "send", "text": "hello"})
 	f := p.until("a question", func(f frame) bool { return f.Decision != nil })
-	p.act(f, "choice:card.choose/ask:1", map[string]any{"action": "decide", "choice": "card.choose", "value": "ask:1", "cardRevision": f.Decision.Revision, "text": "use the copy"})
+	p.act(f, "choice:card.choose/ask:1", map[string]any{"action": "decide", "choice": "card.choose", "value": "ask:1", "text": "use the copy"})
 	p.waitFor("the end", func() bool {
 		return at(p.json("GET", "/api/board", nil), "thread.turns.0.state") == "complete"
 	})

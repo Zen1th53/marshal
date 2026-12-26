@@ -35,7 +35,7 @@ const paths = {
 export const sections = [
   {id: "chat", name: "Conversation", says: "Talk with Marshal and answer what waits."},
   {id: "tasks", name: "Tasks", group: "Work", says: "What is being built, by whom, and what is finished."},
-  {id: "reviews", name: "Reviews", group: "Work", says: "What the reviewers found in every hand-in."},
+  {id: "reviews", name: "Reviews", group: "Work", says: "What the reviewers found in finished work."},
   {id: "architecture", name: "Architecture", group: "Work", says: "The map of this project and what is about to change in it."},
   {id: "memory", name: "Memory", group: "Work", says: "What Marshal remembers about this project."},
   {id: "security", name: "Security", group: "Work", says: "Soon"},

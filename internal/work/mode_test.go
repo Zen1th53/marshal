@@ -87,7 +87,7 @@ func TestModeOfAnOrder(t *testing.T) {
 	ran(w.Review(ctx, ReviewOrder{Run: one.ID, Engine: claude, Mode: plan}), plan)
 	w.AddTask(Task{Title: "Task"})
 	ran(w.ReviewPlan(ctx, claude, plan), plan)
-	ran(w.ReviewChanges(ctx, Source{Kind: "commit", Key: w.git("rev-parse", "trunk")}, "", claude, plan), plan)
+	ran(w.ReviewChanges(ctx, Source{Kind: "commit", Key: w.git("rev-parse", "trunk")}, claude, plan), plan)
 
 	// One that waits has its mode already, and keeps it when it is ordered again.
 	w.needs.Rules = func() Rules { return Rules{AtOnce: 1} }

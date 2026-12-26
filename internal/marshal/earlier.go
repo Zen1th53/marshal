@@ -86,6 +86,7 @@ const (
 	earlierWork     = "earlier-work"
 	earlierMemories = "earlier-memories"
 	earlierSettings = "earlier-settings"
+	earlierTasks    = "earlier-tasks"
 	earlierSaid     = "earlier-said/" // and the sentence, for one that stays true
 )
 
@@ -112,6 +113,7 @@ func (r *root) readEarlier() {
 	for _, n := range r.before.rest { // after the work, which waits for the user
 		r.before.say(n)
 	}
+	r.lookAtTasks()
 	held := r.settleEarlier(runs)
 	r.takeEarlierSettings() // the last thing, because it can ask an engine
 	close(r.before.over)
@@ -120,7 +122,10 @@ func (r *root) readEarlier() {
 		case _, more := <-works:
 			if !more {
 				works = nil
-			} else if !runs { // else its work is not among the branches
+				continue
+			}
+			r.lookAtTasks()
+			if !runs { // else its work is not among the branches
 				r.lookAgain(false)
 			}
 			continue
@@ -240,6 +245,17 @@ func (r *root) lookAgain(all bool) {
 	r.before.offered = still
 }
 
+// lookAtTasks puts right what is said of the tasks that came over, as long as it stands there.
+func (r *root) lookAtTasks() {
+	said := r.before.textOf(earlierTasks)
+	if said == "" {
+		return
+	}
+	if now, err := r.work.EarlierTasks(); err == nil && now != said {
+		r.before.say(notice{id: earlierTasks, text: now, keep: now != ""})
+	}
+}
+
 // settleEarlier settles the mode, the work and the memories with their branches, and reads
 // the conversations. Each branch tells what it has taken only once. held is what is true only
 // while the earlier Marshal has the folder open.
@@ -265,7 +281,12 @@ func (r *root) settleEarlier(runs bool) (held []notice) {
 		case a.Marks[i].Run != "":
 			n.id, n.keep = earlierRun+a.Marks[i].Run, true
 			r.before.runs = append(r.before.runs, n)
-		case strings.HasSuffix(sentence, "The next start tries it again."):
+		case a.Marks[i].Tasks:
+			if r.before.isAway(earlierTasks) { // more tasks are news
+				r.before.say(notice{id: earlierTasks})
+			}
+			n.id, n.keep = earlierTasks, true
+		case a.Marks[i].Again:
 			n.id = "" // that start knows how it went
 		default:
 			n.id, n.keep = earlierSaid+sentence, true
@@ -413,6 +434,18 @@ func (e *earlier) isAway(id string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.away[id]
+}
+
+// textOf is the text of a notice that stands there, empty when there is none.
+func (e *earlier) textOf(id string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, n := range slices.Backward(e.notes) {
+		if n.id == id {
+			return n.text
+		}
+	}
+	return ""
 }
 
 // linesOf are the lines of a notice that stands there, nil when there is none.

@@ -110,9 +110,7 @@ type IndexLine struct {
 
 // Look says which level is wanted.
 type Look struct {
-	Inside string   // the part whose inner parts are drawn; "" is the top
-	Layers []string // "lines", "areas", "problems"
-	Chosen string
+	Inside string // the part whose inner parts are drawn; "" is the top
 }
 
 // Drawing is one level of the map.
@@ -136,8 +134,7 @@ type Box struct {
 // Line is a line between two boxes of a level.
 type Line struct {
 	ID, From, To, Label string
-	FromPart, ToPart    string // the real ends, which may lie deeper
-	Stated              bool   // somebody said so; the code does not show it
+	Stated              bool // somebody said so; the code does not show it
 }
 
 // Area is a named group of parts on a level.

@@ -191,7 +191,7 @@ func (r *root) sendAgain(id, turn string) error {
 // is none.
 func (r *root) workNow() string {
 	tasks, err := r.work.Tasks()
-	runs, bad := r.work.Runs()
+	runs, bad := r.work.SavedRuns()
 	if err != nil || bad != nil || len(tasks) == 0 && len(runs) == 0 {
 		return ""
 	}

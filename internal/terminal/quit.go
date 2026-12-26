@@ -113,20 +113,9 @@ func (w *window) quitWith(workers int, known bool) {
 		if !known {
 			rows = append(rows, words("It could not be found out in time whether workers are at work.", screen.Normal, 0, width)...)
 		}
-		all := func() { w.leaving, w.ends = true, true }
-		if !w.needs.WorkGoesOn {
-			rows = append(rows, words("Quit ends all of it.", screen.Quiet, 0, width)...)
-			return append(rows, gap(), push("Stay", w.closePage), push("Stop everything and quit", all))
-		}
-		label := "Close this window"
 		if !known || workers+replies > 0 {
-			label += ", the work goes on"
-			rows = append(rows, words("The work goes on when you close this window. It is here again when you open Marshal in this folder.", screen.Quiet, 0, width)...)
+			rows = append(rows, words("Closing Marshal stops the work that is running.", screen.Normal, 0, width)...)
 		}
-		rows = append(rows, gap(), push("Stay", w.closePage), push(label, func() { w.leaving = true }))
-		if w.needs.End != nil {
-			rows = append(rows, push("Stop everything and quit", all))
-		}
-		return rows
+		return append(rows, gap(), push("Stay", w.closePage), push("Stop everything and quit", func() { w.leaving = true }))
 	}})
 }

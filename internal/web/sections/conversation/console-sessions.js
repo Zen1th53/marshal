@@ -51,14 +51,14 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
     if (busy || !dialog.open) return;
     const mine = ++generation;
     busy = true;
-    status.textContent = body.action === "take-up" ? "The engine is asked for it. This can take a minute." : "Waiting for Marshal…";
+    status.textContent = "Waiting for Marshal…";
     for (const el of list.querySelectorAll("button, input")) el.disabled = true;
     const own = body.action === "sessions" && body.text ? new AbortController() : null;
     search = own;
     let answer = await ask(body, own?.signal);
     if (generation !== mine) return;
     search = null;
-    if (answer.status === "done" && ["resume", "copy", "take-up"].includes(body.action)) {
+    if (answer.status === "done" && ["resume", "copy"].includes(body.action)) {
       close();
       return;
     }
@@ -109,12 +109,7 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
     if (entry.note) facts.push(make("span", "", entry.note));
     if (entry.excerpt) facts.push(make("span", "", entry.excerpt));
     box.append(words(title, ...facts));
-    if (!target) facts[0].textContent += entry.ask ? " · Only the engine can read it" : " · It opens only in that engine";
-    if (entry.ask) {
-      const take = button("Go on with " + engineName(entry.provider), () => request({action: "take-up", target: entry.ask}));
-      take.className = "cc-talk-open";
-      box.append(take);
-    }
+    if (!target) facts[0].textContent += " · It opens only in that engine";
     if (target && target !== current) {
       // The whole row opens it.
       // One of another engine makes that engine the Marshal in the same press.

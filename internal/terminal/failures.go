@@ -46,7 +46,8 @@ func (w *window) signInHere(key int) {
 // afterLimit is how much later than the end of a limit work goes on.
 const afterLimit = 5 * time.Second
 
-// limitRows say that a run met a limit, with the two ways on.
+// limitRows say that a run met a limit, with the ways on: to wait, another account of the same
+// engine, or another engine.
 func (w *window) limitRows(r Run, width int) []row {
 	n, l := w.needs.Work, r.Limit
 	if l == nil || r.State != RunFailed && r.State != RunStopped || r.GoneOn || r.takenUp {
@@ -89,6 +90,18 @@ func (w *window) limitRows(r Run, width int) []row {
 			j.worker(r)
 			w.beginJob(j, "Go on from what is done: "+r.name(), nil,
 				func(ctx context.Context) <-chan Event { return n.GoOnAt(ctx, r.ID, at) })
+		}))
+	}
+	for _, a := range r.accounts {
+		label := "Go on with " + cmp.Or(inWords(w.runWith(r)...), "the same engine") + ", account " + oneLine(a.Name)
+		if r.Mode.Name != "" {
+			label += between + r.Mode.Name
+		}
+		rows = append(rows, push(label, func() {
+			j := job{what: "build", id: r.ID, title: "Build: " + r.name()}
+			j.worker(r)
+			w.beginJob(j, "Go on from what is done: "+r.name(), nil,
+				func(ctx context.Context) <-chan Event { return n.GoOnWith(ctx, r.ID, a.ID) })
 		}))
 	}
 	if n.GoOn == nil {

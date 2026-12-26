@@ -1445,7 +1445,7 @@
     consoleStart(starting, f?.conversation?.last);
     drawDots(starting);
     if (starting) lead = "What should Marshal build?";
-    waitsPage = {lead: lead, talking: !!f?.thread?.turns?.length, card: !!f?.decision};
+    waitsPage = {lead: lead, talking: !!f?.thread?.turns?.length, card: !!f?.decision, now: boardNow()};
     updateWaits(f);
     if (!changed("console", [lead, project, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);

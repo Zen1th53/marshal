@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
+	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/web"
 	"github.com/Zen1th53/marshal/internal/work"
 )
@@ -42,7 +43,11 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		Runs: func() ([]web.Run, error) {
 			all, err := r.work.Runs()
-			return convert(all, toWebRun), err
+			return convert(all, func(k work.Run) web.Run {
+				out := toWebRun(k)
+				out.Accounts = r.accountsFor(k)
+				return out
+			}), err
 		},
 		Watch: func(ctx context.Context, run string) (<-chan web.WorkEvent, bool) {
 			events, runs := r.work.Watch(ctx, run)
@@ -75,7 +80,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return web.Delivery(d), err
 		},
 		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode), Solve: r.conflicts(run)}), toWebWorkEvent)
+			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode), Account: with.Account, Solve: r.conflicts(run)}), toWebWorkEvent)
 		},
 		GoOnAfter: func(ctx context.Context, run, note string, with web.WorkWith, at time.Time) <-chan web.WorkEvent {
 			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode), Solve: r.conflicts(run), NotBefore: at}), toWebWorkEvent)
@@ -202,7 +207,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 // drift compares the work of a run with the accepted map. It is false when there is
 // nothing to compare.
 func (r *root) drift(ctx context.Context, run string) ([]web.Departure, bool, error) {
-	all, err := r.work.Runs()
+	all, err := r.work.SavedRuns()
 	at := slices.IndexFunc(all, func(k work.Run) bool { return k.ID == run })
 	if err != nil || r.mapped == nil || at < 0 || all[at].Commit == "" {
 		return nil, false, err
@@ -272,7 +277,7 @@ func toWebDiff(d work.Diff) web.Diff {
 // conflicts says whether the last merge of a run was refused for other changes at the
 // same places. Then a worker that goes on brings them together.
 func (r *root) conflicts(run string) bool {
-	all, _ := r.work.Runs()
+	all, _ := r.work.SavedRuns()
 	return slices.ContainsFunc(all, func(k work.Run) bool { return k.ID == run && len(k.Conflict) > 0 })
 }
 
@@ -282,6 +287,17 @@ func ownNote(s work.Source) string {
 		return ""
 	}
 	return s.At.Local().Format("2 January, 15:04")
+}
+
+// accountsFor are the other accounts of its engine that a run at its limit can go on with.
+func (r *root) accountsFor(k work.Run) []web.WorkAccount {
+	engine := k.Ordered.Engine
+	if k.Limit == nil || r.off(engine) {
+		return nil
+	}
+	return convert(r.engines.WithRoom(engine, cmp.Or(k.Account, r.accountOf(engine).ID)), func(a engines.Account) web.WorkAccount {
+		return web.WorkAccount{ID: a.ID, Name: cmp.Or(a.Email, a.Name)}
+	})
 }
 
 func toWebRun(k work.Run) web.Run {
@@ -322,7 +338,7 @@ func toWebWorkEvent(e work.Event) web.WorkEvent {
 	return web.WorkEvent{
 		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, Review: toWebReview(e.Review), Button: toWebWorkButton(e.Button),
 		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: outputWith(e.Activity.Output, e.Activity.Why),
-			Cut: e.Activity.Cut, Took: e.Activity.Took},
+			Cut: e.Activity.Cut, Took: e.Activity.Took, Change: e.Activity.Change},
 		Steps:    convert(e.Steps, func(s work.Step) web.WorkStep { return web.WorkStep{Title: s.Title, State: string(s.State)} }),
 		Question: toWebWorkQuestion(e.Question), Mode: web.WorkMode(e.Mode), Design: e.Design,
 	}

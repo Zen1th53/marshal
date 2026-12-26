@@ -29,6 +29,14 @@ func (r *root) needsOfWeb() web.Needs {
 		Computer: web.ComputerNeeds{Read: func(ctx context.Context) (web.Reading, error) {
 			now, err := r.computer.now(ctx)
 			return toWebReading(now), err
+		}, Running: func() ([]web.ComputerRunning, error) {
+			all, err := r.opened.Running()
+			return convert(all, func(m project.Running) web.ComputerRunning {
+				return web.ComputerRunning{Folder: m.Folder, Name: m.Name, Started: m.Started, Self: m.Self, Same: m.Same}
+			}), err
+		}, Figures: func() ([]web.ComputerFigure, error) {
+			all, err := r.opened.Figures()
+			return convert(all, toWebFigure), err
 		}},
 		Browsers: web.Browsers{
 			Kept: func() ([]byte, error) {
@@ -44,6 +52,14 @@ func (r *root) needsOfWeb() web.Needs {
 			return convert(lines, func(l project.Line) web.LogLine { return web.LogLine{Time: l.Time, Text: lineShown(l), Kind: l.Kind} }), err
 		}},
 	}
+}
+
+func toWebFigure(f project.Figure) web.ComputerFigure {
+	out := web.ComputerFigure{Kind: string(f.Kind), About: f.About, Count: f.Count, Usual: int64(f.Usual), Most: int64(f.Longest)}
+	if f.Kind == project.FigureMemory {
+		out.Usual, out.Most = int64(f.UsualMemory), int64(f.LargestMemory)
+	}
+	return out
 }
 
 func (r *root) conversationOfWeb() web.ConversationNeeds {
@@ -139,7 +155,6 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			turns, err := r.turns(id)
 			return convert(turns, toWebTurn), err
 		},
-		Find:   func(text string) ([]web.Found, error) { return search(r.life, text) }, // the window wants it beside Search, and does not ask it
 		Search: search,
 		Rename: r.rename,
 		Delete: r.delete,

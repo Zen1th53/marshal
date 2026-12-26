@@ -20,7 +20,7 @@ func TestLanguageOfTheOrder(t *testing.T) {
 		put(t, folder, "a.txt", text[:200])
 		return "Готово."
 	})
-	b.needs.Known = func(Role, string) string { return "что-то" }
+	b.needs.Known = func(string) string { return "что-то" }
 	b.read(b.Plan(ctx, PlanOrder{Text: "Add a method that counts, with a test."}))
 	tasks, _ := b.Tasks()
 	if err := b.Arrange(tasks[0].ID, nil, []string{"a.txt"}); err != nil { // it keeps the language

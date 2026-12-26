@@ -448,6 +448,24 @@ func TestTwoAfterARestart(t *testing.T) {
 	}
 }
 
+// When neither of the two has answered, there is none to go on with alone.
+func TestNeitherHasAnswered(t *testing.T) {
+	_, needs, _, _ := two()
+	for _, both := range []bool{true, false} {
+		past := pastOfTwo()
+		if both {
+			past[1].Failure = "It broke, too."
+		}
+		text := frame(needs, 100, 40, func(w *window) {
+			w.engines, _, _ = needs.Engines(context.Background())
+			w.show("c2", past)
+		})
+		if !strings.Contains(text, "Engine One Large fell silent.") || strings.Contains(text, "[ Go on with") == both {
+			t.Errorf("both failed: %t\n%s", both, text)
+		}
+	}
+}
+
 // A reply of both that comes in another window, and a choice made there.
 func TestTwoInAnotherWindow(t *testing.T) {
 	w, needs, chosen, _ := two()

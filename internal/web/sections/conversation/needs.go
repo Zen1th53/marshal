@@ -24,10 +24,8 @@ type Needs struct {
 	Conversations func() ([]Summary, error)
 	// Open reads one conversation with its turns, oldest first.
 	Open func(conversation string) ([]Turn, error)
-	// Find lists the conversations a text stands in.
-	Find func(text string) ([]Found, error)
-	// Search is Find that gives up when ctx ends: the user has written other words, or
-	// has closed the list. Nil: Find is asked, and goes on until it is done.
+	// Search lists the conversations a text stands in. It gives up when ctx ends: the
+	// user has written other words, or has closed the list.
 	Search func(ctx context.Context, text string) ([]Found, error)
 	Rename func(conversation, title string) error
 	// Delete ends a running reply of the conversation as well.
@@ -111,12 +109,6 @@ type Needs struct {
 	// this folder, the newest first, with a sentence for each thing that is missing.
 	// It is asked only on a press and can take a while. Nil: it is not offered.
 	Elsewhere func(ctx context.Context) (talks []Talk, notes []string, err error)
-	// TakeUp makes a conversation here of a Talk that only its engine can read, by
-	// Talk.Ask, so that the next message goes on in it. Open then gives what the engine
-	// told of it, which may be nothing; note says that in one sentence, and may be
-	// empty. It is asked only on a press and can take a while, because the engine may
-	// have to start. Nil: such a talk is only listed.
-	TakeUp func(ctx context.Context, ask string) (conversation, note string, err error)
 	// GetReady tells what the next message of the open conversation will go out with, so
 	// that its engine can be opened before it is sent: when a conversation is opened or a
 	// new one begun, and as soon as another model, effort, permission mode or second model
@@ -218,7 +210,6 @@ type GoesOn struct {
 // Talk is a conversation with an engine outside Marshal.
 type Talk struct {
 	ID     string // for Open; empty when Marshal cannot show it by itself
-	Ask    string // for TakeUp, when ID is empty; empty when the engine cannot go on with it either
 	Title  string
 	Engine string // the ID of the engine
 	Last   time.Time

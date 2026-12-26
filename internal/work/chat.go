@@ -261,7 +261,7 @@ func (h *Head) toolStatus(_ context.Context, c tools.Call) (string, error) {
 		a, err := h.Advice()
 		return a.MinutesWhy + "\n" + a.EngineWhy, err
 	}
-	return h.Digest()
+	return h.digest(true) // somebody asks, so the user's own changes count too
 }
 
 func (h *Head) toolReceipt(_ context.Context, c tools.Call) (string, error) {
@@ -446,7 +446,7 @@ func (h *Head) toolReview(ctx context.Context, c tools.Call) (string, error) {
 		return "", err
 	}
 	if c.Yes("own") {
-		j, err := h.newLook(context.Background(), Source{Kind: "folder", Title: "Changes in no commit yet"}, "", who, terms, true)
+		j, err := h.newLook(context.Background(), Source{Kind: "folder", Title: "Changes in no commit yet"}, who, terms, true)
 		return begun(ctx, j, err, "The review of the user's own changes has started.")
 	}
 	r, err := h.pick(c, waitsForWord)

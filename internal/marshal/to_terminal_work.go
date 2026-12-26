@@ -1,12 +1,14 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/work"
 )
@@ -22,7 +24,7 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Prepare: r.work.Prepare,
 		Plan: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission),
+			return r.ofTerminal(r.plan(r.untilClosed(ctx), work.PlanOrder{Text: text, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission),
 				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
 		},
 		Tasks: func() ([]terminal.Task, error) {
@@ -37,10 +39,10 @@ func (r *root) workOfTerminal() terminal.Work {
 			return convert(all, toTerminalTask), err
 		},
 		Build: func(ctx context.Context, t terminal.Task, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.build(ctx, work.BuildOrder{Task: work.Task(t), Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+			return r.ofTerminal(r.build(r.untilClosed(ctx), work.BuildOrder{Task: work.Task(t), Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Review: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+			return r.ofTerminal(r.review(r.untilClosed(ctx), work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Runs: func() ([]terminal.Run, error) {
 			all, err := r.work.Runs()
@@ -61,7 +63,13 @@ func (r *root) workOfTerminal() terminal.Work {
 			d, err := r.accept(ctx, run)
 			return terminal.Delivery(d), err
 		},
-		AcceptPast: func(ctx context.Context, run string, aside bool) (terminal.Delivery, string, error) {
+		// The work branch takes the files that it named last, which can be more than the window
+		// showed. Then none is taken, and the refusal of Accept names them all.
+		AcceptPast: func(ctx context.Context, run string, files []string, aside bool) (terminal.Delivery, string, error) {
+			if slices.ContainsFunc(r.runNamed(run).InTheWay, func(f string) bool { return !slices.Contains(files, f) }) {
+				d, err := r.accept(ctx, run)
+				return terminal.Delivery(d), "", err
+			}
 			d, said, err := r.acceptPast(ctx, run, aside)
 			return terminal.Delivery(d), said, err
 		},
@@ -78,16 +86,29 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		// What a reviewer found stands in the words already.
 		Return: func(ctx context.Context, run, words string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Note: words, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+			return r.ofTerminal(r.rework(r.untilClosed(ctx), work.ReworkOrder{Run: run, Note: words, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		GoOn: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+			return r.ofTerminal(r.rework(r.untilClosed(ctx), work.ReworkOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		GoOnAt: func(ctx context.Context, run string, at time.Time) <-chan terminal.Event {
-			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, NotBefore: at}))
+			return r.ofTerminal(r.rework(r.untilClosed(ctx), work.ReworkOrder{Run: run, NotBefore: at}))
+		},
+		Accounts: func(run string) []terminal.Account {
+			k := r.runNamed(run)
+			engine := k.Ordered.Engine
+			if r.off(engine) {
+				return nil
+			}
+			return convert(r.engines.WithRoom(engine, cmp.Or(k.Account, r.accountOf(engine).ID)), func(a engines.Account) terminal.Account {
+				return terminal.Account{ID: a.ID, Name: cmp.Or(a.Email, a.Name)}
+			})
+		},
+		GoOnWith: func(ctx context.Context, run, account string) <-chan terminal.Event {
+			return r.ofTerminal(r.rework(r.untilClosed(ctx), work.ReworkOrder{Run: run, Account: account}))
 		},
 		Mend: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+			return r.ofTerminal(r.rework(r.untilClosed(ctx), work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Tell:      func(_ context.Context, run, words string) error { return r.work.Say(run, words, true) },
 		Pause:     r.work.Pause,
@@ -95,17 +116,17 @@ func (r *root) workOfTerminal() terminal.Work {
 		PauseAll:  r.work.PauseAll,
 		ResumeAll: r.work.ResumeAll,
 		Reopen: func(ctx context.Context, run, words string) <-chan terminal.Event {
-			return r.ofTerminal(r.reopen(ctx, run, words))
+			return r.ofTerminal(r.reopen(r.untilClosed(ctx), run, words))
 		},
 		LetFinish: func(run string) error { return r.work.Talk(run, false) },
 		Replan: func(ctx context.Context, words string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.replan(ctx, work.PlanOrder{Text: words, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+			return r.ofTerminal(r.replan(r.untilClosed(ctx), work.PlanOrder{Text: words, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		RemoveTask: r.work.DropTask,
 		Arranged: func() ([]terminal.Arrangement, error) {
 			all, err := r.work.TaskList()
 			return convert(all, func(p work.Planned) terminal.Arrangement {
-				return terminal.Arrangement{Task: p.Task.ID, After: p.After, Files: p.Files, Shares: p.Shares}
+				return terminal.Arrangement{Task: p.Task.ID, After: p.After, Files: p.Files, Shares: p.Shares, Claimed: p.Claimed}
 			}), err
 		},
 		Arrange: r.work.Arrange,
@@ -124,13 +145,17 @@ func (r *root) workOfTerminal() terminal.Work {
 			return toTerminalDiff(d), err
 		},
 		ReviewChanges: func(ctx context.Context, id string, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.reviewOwn(ctx, id, fromTerminalChoice(c), r.modeOfOrder(c.EngineID, c.Permission)))
+			return r.ofTerminal(r.reviewOwn(r.untilClosed(ctx), id, fromTerminalChoice(c), r.modeOfOrder(c.EngineID, c.Permission)))
 		},
 		OwnReviews: func() ([]terminal.OwnReview, error) {
 			all, err := r.work.ReviewsOfChanges()
 			return convert(all, func(v work.ReviewedChanges) terminal.OwnReview {
 				return terminal.OwnReview{ID: ownID(v.Source), Name: v.Source.Title, Review: *toTerminalReview(&v.Review)}
 			}), err
+		},
+		Advice: func() (terminal.Advice, error) {
+			a, err := r.work.Advice()
+			return terminal.Advice(a), err
 		},
 		Jobs: func() []terminal.WorkJob {
 			return convert(r.work.Jobs(), func(j work.Job) terminal.WorkJob {
@@ -144,7 +169,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			})
 		},
 		Check: func(ctx context.Context, run string) <-chan terminal.Event {
-			return r.ofTerminal(r.check(ctx, run))
+			return r.ofTerminal(r.check(r.untilClosed(ctx), run))
 		},
 		LastCheck: func() (*terminal.TestRun, error) {
 			c, err := r.work.LastCheck()
@@ -158,11 +183,11 @@ func (r *root) workOfTerminal() terminal.Work {
 		SaveNotes:  r.work.SaveNotes,
 		ForgetGoal: r.work.ForgetGoal,
 		Design: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.design(ctx, work.PlanOrder{Text: text, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission),
+			return r.ofTerminal(r.design(r.untilClosed(ctx), work.PlanOrder{Text: text, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission),
 				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
 		},
 		ReviewPlan: func(ctx context.Context, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.reviewPlan(ctx, fromTerminalChoice(c), r.modeOfOrder(c.EngineID, c.Permission)))
+			return r.ofTerminal(r.reviewPlan(r.untilClosed(ctx), fromTerminalChoice(c), r.modeOfOrder(c.EngineID, c.Permission)))
 		},
 		Leftovers: func(ctx context.Context) ([]terminal.Leftover, error) {
 			all, err := r.work.Leftovers(ctx)
@@ -177,14 +202,9 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Branches: func(ctx context.Context) ([]terminal.Branch, error) {
 			all, err := r.work.Branches(ctx)
-			if err == nil { // the terminal has no place of its own for it, and shows an error beside the list
-				var held string
-				if held, err = r.work.BranchesHeld(ctx); held != "" {
-					err = errors.New(held)
-				}
-			}
 			return convert(all, func(b work.Branch) terminal.Branch { return terminal.Branch(b) }), err
 		},
+		BranchesHeld: r.work.BranchesHeld,
 		BranchChanges: func(ctx context.Context, branch string) (terminal.Diff, error) {
 			d, err := r.work.BranchChanges(ctx, branch)
 			return toTerminalDiff(d), err
@@ -201,6 +221,8 @@ func (r *root) workOfTerminal() terminal.Work {
 // begunInTerminal are the IDs of the jobs that the terminal window began. Only the root
 // knows of both windows, and the page follows by itself only what no window has shown.
 type begunInTerminal struct {
+	window atomic.Pointer[context.Context] // the life of the window that is open, or nil
+
 	mu  sync.Mutex
 	ids map[string]bool
 }
@@ -218,6 +240,20 @@ func (b *begunInTerminal) has(id string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.ids[id]
+}
+
+// untilClosed is the life of a job that the terminal window begins. It ends with ctx, but when
+// the whole window is left, the work branch is told first that Marshal closes: the user did
+// not stop that job. The window's own life ends before those of its jobs do.
+func (r *root) untilClosed(ctx context.Context) context.Context {
+	job, end := context.WithCancel(context.WithoutCancel(ctx))
+	context.AfterFunc(ctx, func() {
+		if window := r.begun.window.Load(); window != nil && (*window).Err() != nil {
+			r.work.Closing()
+		}
+		end()
+	})
+	return job
 }
 
 // ofTerminal converts the events of a job that the terminal window begins.

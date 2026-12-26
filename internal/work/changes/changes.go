@@ -116,21 +116,15 @@ func Main(ctx context.Context, git Git, top, open string) (name, from string) {
 type One struct {
 	ID, Title string
 	At        time.Time
-	Merge     bool // it joins two branches
+	Merge     bool   // it joins two branches
+	first     string // the commit of the branch that it came after
 }
 
 // Recent are the last commits of what is open, the newest first, without those that
 // leave says to leave out. It looks no further back than looked commits.
 func Recent(ctx context.Context, git Git, top string, most, looked int, leave func(One) bool) []One {
-	out, _, _ := git(ctx, top, "log", "-z", "--first-parent", "--max-count="+strconv.Itoa(looked), "--format=%H%x09%ct%x09%P%x09%s")
 	var all []One
-	for _, line := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
-		parts := strings.SplitN(line, "\t", 4)
-		if len(parts) < 4 {
-			continue
-		}
-		seconds, _ := strconv.ParseInt(parts[1], 10, 64)
-		one := One{ID: parts[0], Title: parts[3], At: time.Unix(seconds, 0), Merge: strings.Contains(parts[2], " ")}
+	for _, one := range commits(ctx, git, top, looked, "HEAD") {
 		if leave(one) {
 			continue
 		}
@@ -139,6 +133,46 @@ func Recent(ctx context.Context, git Git, top string, most, looked int, leave fu
 		}
 	}
 	return all
+}
+
+// commits are those of a branch, the newest first.
+func commits(ctx context.Context, git Git, top string, most int, which string) []One {
+	out, _, _ := git(ctx, top, "log", "-z", "--first-parent", "--max-count="+strconv.Itoa(most), "--format=%H%x09%ct%x09%P%x09%s", which, "--")
+	var all []One
+	for _, line := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		parts := strings.SplitN(line, "\t", 4)
+		if len(parts) < 4 {
+			continue
+		}
+		seconds, _ := strconv.ParseInt(parts[1], 10, 64)
+		first, _, merge := strings.Cut(parts[2], " ")
+		all = append(all, One{ID: parts[0], Title: parts[3], At: time.Unix(seconds, 0), Merge: merge, first: first})
+	}
+	return all
+}
+
+// With is an earlier tree of the user's folder with what the merges after the commit base
+// have brought, those that own says are Marshal's. So what differs from it was changed
+// beside them. Merges that do not fit into the tree are left out.
+func With(ctx context.Context, git Git, top, tree, base string, looked int, own func(One) bool) string {
+	all := commits(ctx, git, top, looked, base+"..HEAD")
+	for i := len(all) - 1; i >= 0; i-- {
+		if !own(all[i]) {
+			continue
+		}
+		first := all[i].first
+		for i > 0 && own(all[i-1]) { // those in a row are one step
+			i--
+		}
+		before, err := Commit(ctx, git, top, tree, first)
+		if err != nil {
+			continue
+		}
+		if out, _, code := git(ctx, top, "merge-tree", "--write-tree", "--no-messages", before, all[i].ID); code == 0 {
+			tree = strings.TrimSpace(out)
+		}
+	}
+	return tree
 }
 
 // Before is what a commit started from: its first parent, or the empty tree.

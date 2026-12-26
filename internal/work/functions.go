@@ -22,7 +22,7 @@ func (h *Head) Functions(ctx context.Context) []Function {
 	}
 	why := "No worker has finished yet."
 	open, asks := false, false
-	runs, err := h.Runs()
+	runs, err := h.SavedRuns()
 	if err != nil {
 		why = err.Error()
 	}
@@ -60,6 +60,11 @@ func (h *Head) Prepare(ctx context.Context) error {
 	defer h.folders.Unlock()
 	if _, err := h.workers.Look(ctx, h.needs.Folder); err == nil {
 		return nil
+	}
+	if prepare.Look(ctx, git.Run, h.needs.Folder) != nil {
+		if err := h.nameless(ctx, "prepared"); err != nil {
+			return err
+		}
 	}
 	return prepare.Do(ctx, git.Run, h.needs.Folder)
 }

@@ -208,7 +208,7 @@ func TestOwnChangesArePutAside(t *testing.T) {
 			w.refusedFirst()
 			said := ""
 			if where == "terminal" {
-				d, text, err := w.window.Work.AcceptPast(t.Context(), w.run, true)
+				d, text, err := w.window.Work.AcceptPast(t.Context(), w.run, []string{"list.txt"}, true)
 				if err != nil || d.Into != "main" {
 					t.Fatalf("not merged: %+v %v", d, err)
 				}
@@ -249,6 +249,15 @@ func TestOnlyFilesThatThePageShowedAreSettled(t *testing.T) {
 		}
 		w.o.run("diff", "--cached", "--quiet")         // nothing is staged
 		w.o.run("diff", "--quiet", "main", "worked~1") // nothing is committed
+	}
+	// The same in the terminal, where the refusal names them all.
+	for _, aside := range []bool{false, true} {
+		if d, said, err := w.window.Work.AcceptPast(t.Context(), w.run, []string{"other.txt"}, aside); d.Into != "" || said != "" || err == nil || !strings.Contains(err.Error(), "list.txt") {
+			t.Fatalf("the terminal: %+v %q %v", d, said, err)
+		}
+		if w.file("list.txt") != "mine\n2\n3\n4\n5\n6\n7\n" {
+			t.Fatalf("the folder has %q", w.file("list.txt"))
+		}
 	}
 	if said, err := needs.Settle(t.Context(), w.run, []string{"list.txt"}, false); said == "" || err != nil {
 		t.Fatalf("not settled with the list of now: %q %v", said, err)

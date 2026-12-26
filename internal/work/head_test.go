@@ -108,14 +108,26 @@ type bench struct {
 	play *played
 }
 
+// settings are all that git finds of its settings outside of a repository.
+func settings(t *testing.T, folder, text string) {
+	put(t, folder, "settings", text)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(folder, "settings"))
+}
+
+// newBench is a project with one commit. Nothing in it depends on the settings of git on
+// this computer: git has a name for its commits, and may not guess one.
 func newBench(t *testing.T) *bench {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", base)
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	settings(t, base, "[user]\n\tuseConfigOnly = true\n")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, who := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+who+"_NAME", "Somebody")
+		t.Setenv("GIT_"+who+"_EMAIL", "some@example.org")
+	}
 	b := &bench{Head: New(), t: t, repo: filepath.Join(base, "repo")}
 	b.play = &played{write: func(folder string) { put(t, folder, "hello.txt", "hello\n") }}
 	os.Mkdir(b.repo, 0o700)

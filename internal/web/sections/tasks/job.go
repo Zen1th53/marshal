@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ const (
 	stepsShown = 12
 
 	outputShown = 4000
+	changeShown = 4000
 	jobsKept    = 12
 )
 
@@ -153,19 +155,27 @@ func (j *job) say(no bool) {
 // unsaid takes that back: the answer did not arrive.
 func (j *job) unsaid() { j.no, j.refused = false, nil }
 
+// after adds what an earlier sign of the same step has told and this one does not.
+func (a Activity) after(s Activity) Activity {
+	if a.Title == "" {
+		a.Title = s.Title
+	}
+	if a.Output == "" {
+		a.Output, a.Cut = s.Output, a.Cut || s.Cut
+	}
+	if a.Took == 0 {
+		a.Took = s.Took
+	}
+	if a.Change == "" {
+		a.Change = s.Change
+	}
+	return a
+}
+
 func (j *job) step(a Activity) {
 	for i, s := range j.steps {
 		if a.ID != "" && s.ID == a.ID || a.ID == "" && s.Title == a.Title && s.State == "started" {
-			if a.Title == "" {
-				a.Title = s.Title
-			}
-			if a.Output == "" {
-				a.Output, a.Cut = s.Output, a.Cut || s.Cut
-			}
-			if a.Took == 0 {
-				a.Took = s.Took
-			}
-			j.steps[i] = a
+			j.steps[i] = a.after(s)
 			return
 		}
 	}
@@ -175,13 +185,29 @@ func (j *job) step(a Activity) {
 	}
 }
 
-// draw gives as much of the output as the page shows, the end of it.
+// draw gives as much of the output as the page shows, the end of it, and the beginning of
+// what was changed. An output that only repeats the change is left out.
 func (a Activity) draw() map[string]any {
-	text, cut := a.Output, a.Cut
+	text, cut, change := a.Output, a.Cut, a.Change
+	if strings.TrimSpace(change) == "" {
+		change = ""
+	} else if strings.TrimSpace(text) == strings.TrimSpace(change) {
+		text, cut = "", false
+	}
 	if n := len(text) - outputShown; n > 0 {
 		text, cut = strings.ToValidUTF8(text[n:], ""), true
 	}
-	return map[string]any{"title": a.Title, "state": a.State, "output": text, "cut": cut, "tookMs": a.Took.Milliseconds()}
+	if len(change) > changeShown {
+		whole := strings.TrimRight(change, "\n")
+		change = strings.ToValidUTF8(change[:changeShown], "")
+		if at := strings.LastIndexByte(change, '\n'); at > 0 {
+			change = change[:at]
+		}
+		if left := strings.Count(whole, "\n") - strings.Count(change, "\n"); left > 0 {
+			change += fmt.Sprintf("\n… and %d more lines", left)
+		}
+	}
+	return map[string]any{"title": a.Title, "state": a.State, "output": text, "cut": cut, "tookMs": a.Took.Milliseconds(), "change": change}
 }
 
 func (j *job) end(state string) {

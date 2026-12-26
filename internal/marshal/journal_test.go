@@ -86,8 +86,6 @@ func TestGitNameIsAsked(t *testing.T) {
 	r, _ := begin(t, folder, t.TempDir())
 	defer r.close()
 	repository(t, git, folder)
-	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	p := visit(t, r)
 	p.do("install", "check", map[string]any{})
 	p.until("the button for the name", rawHas(`"step":"git-identity"`))

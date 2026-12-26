@@ -183,9 +183,8 @@ func TestReviewsOverARestart(t *testing.T) {
 	next(t, e.begun)
 	r.close()
 
-	r, e = beginBuilder(t, folder, state)
+	r, e = beginBuilderAgain(t, git, folder, state)
 	defer r.close()
-	t.Setenv("PATH", filepath.Dir(git))
 	next(t, e.begun) // nobody pressed anything
 	e.look <- struct{}{}
 	p, _ = startPage(t, r)

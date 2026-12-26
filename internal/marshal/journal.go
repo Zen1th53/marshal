@@ -127,11 +127,18 @@ func named(title string) string {
 	return " of “" + title + "”"
 }
 
-func (r *root) titleOf(run string) string { return r.runNamed(run).Task.Title }
+func (r *root) titleOf(run string) string {
+	all, _ := r.work.SavedRuns()
+	return runIn(all, run).Task.Title
+}
 
 // runNamed is the run with that ID, an empty one when it is not there.
 func (r *root) runNamed(id string) work.Run {
 	all, _ := r.work.Runs()
+	return runIn(all, id)
+}
+
+func runIn(all []work.Run, id string) work.Run {
 	for _, k := range all {
 		if k.ID == id {
 			return k

@@ -3,6 +3,7 @@ package marshal
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,6 +45,20 @@ func (b builder) Send(ctx context.Context, s engines.Session, m engines.Message)
 func beginBuilder(t *testing.T, folder, state string) (*root, builder) {
 	t.Helper()
 	alone(t)
+	return startBuilder(t, folder, state)
+}
+
+// beginBuilderAgain is the next start in a repository. It goes on with what the last one had
+// begun, so Git is there before it starts.
+func beginBuilderAgain(t *testing.T, git, folder, state string) (*root, builder) {
+	t.Helper()
+	alone(t)
+	t.Setenv("PATH", filepath.Dir(git))
+	return startBuilder(t, folder, state)
+}
+
+func startBuilder(t *testing.T, folder, state string) (*root, builder) {
+	t.Helper()
 	e := builder{planning{&playedEngine{Head: engines.New(), got: make(chan engines.Message, 99), opened: make(chan engines.Order, 99), answers: make(chan string)},
 		make(chan struct{}, 9), true, make(chan struct{}, 9)}, make(chan struct{}, 9)}
 	return beginWith(t, e, folder, state), e
@@ -109,4 +124,34 @@ func (p *page) workAsks(title string) (job, question string) {
 		return question != ""
 	})
 	return job, question
+}
+
+// The page shows under a worker's step which lines it changed.
+func TestWhatAStepChangedIsOnThePage(t *testing.T) {
+	git, folder := gitHere(t), t.TempDir()
+	r, p := playedIn(t, filepath.Join(t.TempDir(), "walk.play"), folder, t.TempDir())
+	defer r.close()
+	repository(t, git, folder)
+	p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "large" })
+	p.do("work", "build", map[string]any{"text": "Write one page", "mode": "worker"})
+	p.until("the changed lines", func(f frame) bool {
+		var d struct {
+			Places struct {
+				Work struct {
+					Jobs []struct {
+						Steps []struct{ Title, Change string }
+					}
+				}
+			}
+		}
+		_ = json.Unmarshal([]byte(f.raw), &d)
+		for _, j := range d.Places.Work.Jobs {
+			for _, s := range j.Steps {
+				if strings.Contains(s.Change, "It was written by the played engine.") {
+					return true
+				}
+			}
+		}
+		return false
+	})
 }

@@ -162,7 +162,6 @@ func TestPiecesArePaintedWhenTheyCome(t *testing.T) {
 // never that an engine thinks before it does.
 func TestTheWordsFromSendToTheEnd(t *testing.T) {
 	w, needs := joined()
-	needs.ProgressInReply = true
 	reached := make(chan struct{})
 	send := needs.Send
 	needs.Send = func(ctx context.Context, m Message) <-chan Event {

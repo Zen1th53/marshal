@@ -90,6 +90,9 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool) (_
 		if err := h.mergeable(ctx, k); err != nil {
 			return Delivery{}, "", err
 		}
+		if err := h.namelessMerge(ctx, k); err != nil {
+			return Delivery{}, "", err
+		}
 	}
 	h.folders.Lock()
 	defer h.folders.Unlock()

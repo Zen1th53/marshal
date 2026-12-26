@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
@@ -139,6 +140,33 @@ func (w *window) askLast() {
 			w.last = last
 		}
 	})
+}
+
+// awaitLast asks again every now and then for a while after the start, since the conversations
+// of an earlier Marshal are read only then. Later changes are heard by followChanges.
+func (w *window) awaitLast(each, long time.Duration) {
+	w.stream(func(ctx context.Context) {
+		every := time.NewTicker(each)
+		defer every.Stop()
+		end := time.After(long)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-end:
+				return
+			case <-every.C:
+			}
+			w.post(w.lookForLast)
+		}
+	})
+}
+
+// lookForLast asks for the last conversation while none is known and the page is empty.
+func (w *window) lookForLast() {
+	if w.last.ID == "" && w.main.conversation == "" && len(w.main.entries) == 0 {
+		w.askLast()
+	}
 }
 
 // lastButton leads from an empty new conversation back to the last one.

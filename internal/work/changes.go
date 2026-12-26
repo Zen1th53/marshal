@@ -32,14 +32,31 @@ const (
 
 type mark struct {
 	Tree string
+	Base string // the user's last commit then; empty in one of an earlier version
 	At   time.Time
+}
+
+// mostLooked is how many commits of the user's branch are looked at.
+const mostLooked = 200
+
+// marked is the user's folder as it was at a moment of Mark, with the work that was
+// accepted since: nobody has changed that beside the runs.
+func (h *Head) marked(ctx context.Context, top, name string) (tree string, at time.Time, known bool) {
+	var m mark
+	if found, err := h.loadJSON(markKind, name, &m); err != nil || !found || !changes.Known(ctx, git.Run, top, m.Tree) {
+		return "", time.Time{}, false
+	}
+	if m.Base != "" {
+		m.Tree = changes.With(ctx, git.Run, top, m.Tree, m.Base, mostLooked, h.ownMerge())
+	}
+	return m.Tree, m.At, true
 }
 
 // Mark remembers the user's folder as it is now, under a name of the caller, for
 // example a conversation when it begins or a turn when it starts. Changes with the
-// kind "since" and that name then shows what came after it. A second call with the
-// same name replaces the first. Without a Git repository it does nothing. It can take
-// a moment in a large project.
+// kind "since" and that name then shows what came after it, without the work that was
+// accepted. A second call with the same name replaces the first. Without a Git
+// repository it does nothing. It can take a moment in a large project.
 func (h *Head) Mark(ctx context.Context, name string) error {
 	place, err := h.workers.Look(ctx, h.needs.Folder)
 	if err != nil {
@@ -49,7 +66,7 @@ func (h *Head) Mark(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if h.saveJSON(markKind, name, mark{Tree: tree, At: time.Now()}) != nil {
+	if h.saveJSON(markKind, name, mark{Tree: tree, Base: place.Base, At: time.Now()}) != nil {
 		return errors.New("The state of your folder could not be remembered.")
 	}
 	return nil
@@ -71,16 +88,15 @@ func (h *Head) Sources(ctx context.Context, since ...Source) ([]Source, error) {
 	now, err := h.nowTree(ctx, place.Top)
 	known := err == nil // else the user learns why when looking at one
 	for _, s := range since {
-		var m mark
-		if found, err := h.loadJSON(markKind, s.Key, &m); err == nil && found && changes.Known(ctx, git.Run, place.Top, m.Tree) {
-			list = append(list, Source{Kind: "since", Key: s.Key, Title: s.Title, At: m.At, Empty: known && now == m.Tree})
+		if tree, at, there := h.marked(ctx, place.Top, s.Key); there {
+			list = append(list, Source{Kind: "since", Key: s.Key, Title: s.Title, At: at, Empty: known && now == tree})
 		}
 	}
 	list = append(list, Source{Kind: "folder", Title: "Changes in no commit yet", Empty: known && now == changes.Tree(ctx, git.Run, place.Top, place.Base)})
 	if name, from := changes.Main(ctx, git.Run, place.Top, place.Branch); name != "" {
 		list = append(list, Source{Kind: "branch", Title: "Your branch " + cmp.Or(place.Branch, "(none)") + ", beside " + name, Empty: from == place.Base})
 	}
-	for _, c := range changes.Recent(ctx, git.Run, place.Top, 15, 200, h.ownMerge()) {
+	for _, c := range changes.Recent(ctx, git.Run, place.Top, 15, mostLooked, h.ownMerge()) {
 		list = append(list, Source{Kind: "commit", Key: c.ID, Title: titleOf(c), At: c.At})
 	}
 	return list, nil
@@ -138,11 +154,10 @@ func (h *Head) between(ctx context.Context, s Source) (top, sub, from, to string
 		from = place.Base
 		to, err = h.nowTree(ctx, top)
 	case "since":
-		var m mark
-		if found, bad := h.loadJSON(markKind, s.Key, &m); bad != nil || !found || !changes.Known(ctx, git.Run, top, m.Tree) {
+		var there bool
+		if from, _, there = h.marked(ctx, top, s.Key); !there {
 			return "", "", "", "", errors.New("Nobody knows any more how your folder was at that time.")
 		}
-		from = m.Tree
 		to, err = h.nowTree(ctx, top)
 	case "branch":
 		if _, from = changes.Main(ctx, git.Run, top, place.Branch); from == "" {
@@ -167,17 +182,22 @@ type ReviewedChanges struct {
 }
 
 // ReviewChanges lets a fresh session look at the changes of one source, also at what
-// the Marshal itself has done. order says what was wanted; it may be empty. mode is as
-// PlanOrder.Mode. The result is the first of ReviewsOfChanges.
-func (h *Head) ReviewChanges(ctx context.Context, s Source, order string, engine EngineChoice, mode Mode) <-chan Event {
-	j, err := h.newLook(ctx, s, order, engine, Terms{Mode: mode}, false)
+// the Marshal itself has done. mode is as PlanOrder.Mode. The result is the first of
+// ReviewsOfChanges.
+func (h *Head) ReviewChanges(ctx context.Context, s Source, engine EngineChoice, mode Mode) <-chan Event {
+	j, err := h.newLook(ctx, s, engine, Terms{Mode: mode}, false)
 	if err != nil {
 		return refuse(err.Error())
 	}
 	return j.watch(ctx, true)
 }
 
-func (h *Head) newLook(ctx context.Context, s Source, order string, engine EngineChoice, terms Terms, chat bool) (*job, error) {
+func (h *Head) newLook(ctx context.Context, s Source, engine EngineChoice, terms Terms, chat bool) (*job, error) {
+	if s.Kind == "folder" || s.Kind == "since" { // the reviewer's folder is made of a commit
+		if err := h.namelessWork(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return h.begin(ctx, about{what: "review", title: s.Title, chat: chat, terms: terms}, func(ctx context.Context, j *job) Event {
 		fail := func(err error) Event { return Event{Kind: Failed, Text: err.Error()} }
 		top, sub, from, to, err := h.between(ctx, s)
@@ -193,8 +213,8 @@ func (h *Head) newLook(ctx context.Context, s Source, order string, engine Engin
 				return fail(err)
 			}
 		}
-		t := Task{Title: s.Title, Do: cmp.Or(order, "Nobody wrote it down. Judge by the changes themselves."), Done: "the changes are sound and break nothing"}
-		r, last := h.look(ctx, j, top, sub, from, to, t, language.Of(order), engine)
+		t := Task{Title: s.Title, Do: "Nobody wrote it down. Judge by the changes themselves.", Done: "the changes are sound and break nothing"}
+		r, last := h.look(ctx, j, top, sub, from, to, t, language.Language{}, engine)
 		if r == nil {
 			return last
 		}

@@ -20,7 +20,7 @@ const lately = 40
 
 // Advice looks at the last runs of this project.
 func (h *Head) Advice() (Advice, error) {
-	runs, err := h.Runs()
+	runs, err := h.SavedRuns()
 	if err != nil {
 		return Advice{}, err
 	}

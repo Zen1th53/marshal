@@ -37,7 +37,7 @@ type Needs struct {
 	Rules func() Rules
 	// Known is what an engine should know before it starts, for example the kept
 	// memories that fit the task. It is put into the message as it is.
-	Known func(role Role, task string) string
+	Known func(task string) string
 	// StartMode is the permission mode that the settings have for an engine, for a worker
 	// whose order names none, and for work that is ordered in a conversation with another
 	// engine than its own. It is empty when
@@ -111,8 +111,8 @@ type Happening struct {
 	// asked about first begins with "waits for your Yes or No.", and then "started" or
 	// "was not started, because you said No." follows.
 	Text string
-	// Chat says that nobody else can tell of it: it was ordered in the chat, goes on after its
-	// window was left (see ErrLeft) or by itself after a restart, or is a build or a review that an earlier Marshal could not
+	// Chat says that nobody else can tell of it: it was ordered in the chat, goes on by
+	// itself after a restart, or is a build or a review that an earlier Marshal could not
 	// end because it was killed.
 	Chat bool
 }

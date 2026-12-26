@@ -18,8 +18,8 @@ type Item struct {
 	Plan    string
 	Reason  string
 	Choices []Choice
-	State   string // "done" or "failed", when it has ended
-	At      time.Time
+	State   string    // "done" or "failed", when it has ended
+	At      time.Time // when it asked, or when it ended
 }
 
 // Questions are the jobs that wait for an answer.
@@ -29,7 +29,7 @@ func (p *Page) Questions() []Item {
 	var out []Item
 	for _, j := range p.jobs {
 		if j.state == "running" && j.question != nil {
-			out = append(out, Item{ID: j.id, Run: j.run, Kind: j.kind, Title: j.title, Text: j.question.Text, Card: j.card,
+			out = append(out, Item{ID: j.id, Run: j.run, Kind: j.kind, Title: j.title, Text: j.question.Text, Card: j.card, At: j.question.At,
 				Plan: strings.TrimSpace(j.question.Plan), Reason: strings.TrimSpace(j.question.Reason), Choices: j.question.Choices})
 		}
 	}

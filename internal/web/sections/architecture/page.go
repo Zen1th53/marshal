@@ -216,8 +216,7 @@ func (p *Page) beyond() (m beside) {
 }
 
 func levelsOf(show func(Look) (Drawing, error)) (map[string]Drawing, error) {
-	layers := []string{"lines", "areas", "problems"}
-	top, err := show(Look{Layers: layers})
+	top, err := show(Look{})
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +227,7 @@ func levelsOf(show func(Look) (Drawing, error)) (map[string]Drawing, error) {
 		if _, seen := levels[box.ID]; box.Inner == 0 || seen {
 			continue
 		}
-		in, err := show(Look{Inside: box.ID, Layers: layers})
+		in, err := show(Look{Inside: box.ID})
 		if err != nil {
 			return nil, err
 		}

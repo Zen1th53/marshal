@@ -26,7 +26,6 @@ func (b *both) set(events chan Event, past ...Past) {
 func together(t *testing.T) (*both, *world, *seat) {
 	w, needs := joined()
 	b := &both{news: make(chan News), past: []Past{{FromUser: true, Text: "Before"}, {Pieces: []PastPiece{{Text: "First words."}}}}}
-	needs.ProgressInReply = true
 	needs.StopReply = func(context.Context, string) error { return nil }
 	needs.News = func(context.Context) <-chan News { return b.news }
 	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
