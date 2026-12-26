@@ -288,7 +288,7 @@ func TestLimitsThatAreNotTold(t *testing.T) {
 	}
 }
 
-// A worker that met a limit can wait for its end or go on with another engine.
+// A worker that met a limit can wait for its end, or go on with another account or engine.
 func TestWorkerAtALimit(t *testing.T) {
 	_, needs := joined()
 	did := make(chan string, 4)
@@ -298,11 +298,16 @@ func TestWorkerAtALimit(t *testing.T) {
 		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
 		Build:     func(context.Context, Task, Choice) <-chan Event { return stream },
 		Runs: func() ([]Run, error) {
-			return []Run{{ID: "r1", Task: Task{Title: "Water"}, Engine: "one", State: RunFailed, Branch: "b1", Why: "The limit is reached.",
+			return []Run{{ID: "r1", Task: Task{Title: "Water"}, Engine: "one", State: RunFailed, Branch: "b1", Why: "The limit is reached.", Mode: Permission{ID: "ask", Name: "Ask first"},
 				Limit: &UsedUp{Until: until, Engine: "one"}}}, nil
 		},
 		GoOn: func(_ context.Context, run string, c Choice) <-chan Event {
 			did <- run + " with " + c.EngineID
+			return nil
+		},
+		Accounts: func(run string) []Account { return []Account{{ID: "a2", Name: "ann@example.org"}} },
+		GoOnWith: func(_ context.Context, run, account string) <-chan Event {
+			did <- run + " on " + account
 			return nil
 		},
 		GoOnAt: func(_ context.Context, run string, at time.Time) <-chan Event {
@@ -320,14 +325,17 @@ func TestWorkerAtALimit(t *testing.T) {
 	s.tap("[ Wait for the limit, or go on with another engine ]")
 	s.sees("A limit of Engine One is used up. It is free again at 16:30.")
 	s.show("LIMIT")
-	if strings.Contains(s.glass.text(), "Go on with Engine One") {
-		t.Fatal("the engine without room is offered")
+	if strings.Count(s.glass.text(), "Go on with Engine One") != 1 {
+		t.Fatal("the account without room is offered")
 	}
 	s.tap("[ Go on with Engine Two ]")
 	s.did(did, "r1 with two")
 	s.menu("Functions")
 	s.tap("  All workers", "  Water", "[ Wait until 16:30, then go on with Engine One ]")
 	s.did(did, "r1 at 16:30:05")
+	s.menu("Functions")
+	s.tap("  All workers", "  Water", "[ Go on with Engine One, account ann@example.org · Ask first ]")
+	s.did(did, "r1 on a2")
 }
 
 // A limit is never cut in the middle, and the one that runs out first goes last.

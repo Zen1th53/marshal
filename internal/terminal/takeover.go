@@ -26,7 +26,7 @@ func (w *window) openReopen(r Run, back func()) {
 	}
 	w.openSheet(&sheet{title: "Go on in its own session", wide: true, back: back, field: text, label: "What do you say to the worker?", enter: start,
 		rows: func(width int) []row {
-			rows := words("It still knows all that was said and done there. After each answer it waits for more of your words, until you let it finish.", screen.Quiet, 0, width)
+			rows := words("If the engine still has the session, it knows all that was said and done there. After each answer it waits for more of your words, until you let it finish.", screen.Quiet, 0, width)
 			return append(rows, gap(), push("Go on with it", start))
 		}})
 }

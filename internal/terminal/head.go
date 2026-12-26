@@ -68,10 +68,10 @@ func (h *Head) RunOn(ctx context.Context, in, out *os.File, getenv func(string) 
 	return nil
 }
 
-// Progress shows what is being done before a reply can begin, such as an
+// Progress shows what is being done before the engines are known, such as an
 // installation: one plain line, which takes the place of the one before. "" takes
-// it away; the reply does so too. It is shown only while the window waits for a
-// reply or for the engines. Any goroutine may call it at any time.
+// it away; a reply does so too, and carries such lines itself, as events. It is shown
+// only while the window waits for the engines. Any goroutine may call it at any time.
 func (h *Head) Progress(line string) {
 	if w := h.window.Load(); w != nil {
 		w.post(func() { w.progressed(line) })

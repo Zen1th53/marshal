@@ -50,6 +50,9 @@ func (a arrangements) names(ids []string) string {
 func (a arrangements) words(task string) string {
 	one := a.of[task]
 	var parts []string
+	if one.Claimed {
+		parts = append(parts, "Marshal does it itself")
+	}
 	if names := a.names(one.After); names != "" {
 		parts = append(parts, "after "+names)
 	}

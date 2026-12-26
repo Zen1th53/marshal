@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -228,8 +229,9 @@ func (l Leftover) about(w *window) string {
 func (w *window) openBranches() {
 	n := w.needs.Work
 	var all []Branch
-	read := false
+	read, held := false, ""
 	var p *page
+	var list func()
 	bring := func(b Branch) func() {
 		if n.Bring == nil {
 			return nil
@@ -257,23 +259,53 @@ func (w *window) openBranches() {
 		if !read {
 			return nil
 		}
+		rows := heldRows(held, list, width)
 		if len(all) == 0 {
-			return words("There is no other branch with work of its own.", screen.Quiet, 0, width)
+			if held == "" {
+				rows = words("There is no other branch with work of its own.", screen.Quiet, 0, width)
+			}
+			return rows
 		}
 		does, click := "A click puts a branch among the finished work, to be looked at, tested and merged. The branch itself stays as it is.", bring
 		if n.BranchChanges != nil {
 			does = "A click shows what a branch has changed. There it can be put among the finished work, to be tested and merged."
 			click = func(b Branch) func() { return func() { w.openBranch(b.Name, w.openBranches) } }
 		}
-		rows := append(words(does, screen.Quiet, 0, width), gap())
+		if held != "" {
+			rows = append(rows, gap())
+		}
+		rows = append(append(rows, words(does, screen.Quiet, 0, width)...), gap())
 		for _, b := range all {
 			rows = append(rows, item(b.Name, fmt.Sprintf("%s  %s", count(b.Ahead, "commit", "commits"), w.clock(b.At)), click(b)))
 			rows = append(rows, words(b.Title, screen.Quiet, 2, width)...)
 		}
 		return rows
 	}})
-	w.load(p, "", func() (func(), error) {
-		got, err := n.Branches(w.ctx)
-		return func() { all, read = got, err == nil || len(got) > 0 }, err
-	})
+	list = func() {
+		if p.waiting {
+			return
+		}
+		w.load(p, "", func() (func(), error) {
+			got, err := n.Branches(w.ctx)
+			why, err2 := w.branchesHeld()
+			return func() { all, held, read = got, why, err == nil || len(got) > 0 }, cmp.Or(err, err2)
+		})
+	}
+	list()
+}
+
+// branchesHeld is why some work is not among the branches now, "" when none is left out.
+func (w *window) branchesHeld() (string, error) {
+	if w.needs.Work.BranchesHeld == nil {
+		return "", nil
+	}
+	return w.needs.Work.BranchesHeld(w.ctx)
+}
+
+// heldRows say that, with the click that looks again.
+func heldRows(held string, again func(), width int) []row {
+	if held == "" {
+		return nil
+	}
+	return append(words(held, screen.Quiet, 0, width), push("Look again", again))
 }

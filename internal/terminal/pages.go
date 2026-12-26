@@ -328,6 +328,7 @@ func (w *window) put(conversation string, past []Past) {
 	*k = talk{conversation: conversation}
 	w.moved, w.offers, w.silent = w.now(), nil, nil
 	past = leadFirst(past)
+	silent := 0 // how many replies of the last turn have failed
 	for i, m := range past {
 		at := w.clock(m.At)
 		if m.FromUser {
@@ -382,6 +383,9 @@ func (w *window) put(conversation string, past []Past) {
 			w.fail(k, m.Failure, m.Button, at)
 			if !later {
 				w.fellSilent(k, t, w.silenceBefore(t, past))
+				if silent++; silent == 2 {
+					w.dropOffers() // neither of the two has answered
+				}
 			}
 		}
 		for _, n := range m.Notes {

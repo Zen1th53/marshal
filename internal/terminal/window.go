@@ -176,6 +176,7 @@ func (w *window) run(ctx context.Context) {
 	w.askCrashed()
 	w.askMemories()
 	w.askLast()
+	w.awaitLast(time.Second, seldom*changesEvery)
 	w.askCuts()
 	w.askResults()
 	w.askVersion()
@@ -634,14 +635,11 @@ func (w *window) openBrowser() {
 	})
 }
 
-// progressed takes a line of what is being done, from Head.Progress. When the
-// replies carry such lines themselves, this one is only for the list of engines.
+// progressed takes a line of what is being done, from Head.Progress. It is shown for the
+// list of engines only: a reply carries such lines itself.
 func (w *window) progressed(line string) {
-	waiting, t := w.listing > 0, w.main.turn
-	if t != nil {
-		waiting = !w.needs.ProgressInReply && !t.began && !t.ended && !t.stopped
-	}
-	if !waiting {
+	t := w.main.turn
+	if w.listing == 0 || t != nil {
 		line = ""
 	}
 	line = oneLine(line)

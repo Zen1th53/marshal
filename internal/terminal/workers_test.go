@@ -118,7 +118,7 @@ func TestArrange(t *testing.T) {
 	_, needs := joined()
 	did := make(chan string, 4)
 	now := make(chan Arrangement, 1)
-	now <- Arrangement{Task: "t2", Files: []string{"beds/"}, After: []string{"gone"}}
+	now <- Arrangement{Task: "t2", Files: []string{"beds/"}, After: []string{"gone"}, Claimed: true}
 	needs.Work = Work{
 		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
 		Tasks:     func() ([]Task, error) { return []Task{{ID: "t1", Title: "Weed"}, {ID: "t2", Title: "Sow"}}, nil },
@@ -133,7 +133,7 @@ func TestArrange(t *testing.T) {
 	}
 	s := sit(t, needs)
 	s.tap("[ Actions ]", "  Functions", "  Build")
-	s.sees("keeps to beds/")
+	s.sees("Marshal does it itself · keeps to beds/")
 	s.tap("[ Arrange the tasks ]", "  Sow", "  Weed")
 	s.did(did, "t2 after gone,t1 files beds/")
 	s.sees("● Weed")
@@ -146,6 +146,31 @@ func TestArrange(t *testing.T) {
 	s.sees("keeps to beds/, tool.go")
 	s.tap("● Weed")
 	s.did(did, "t2 after gone files beds/,tool.go")
+}
+
+// What earlier workers suggest stands under the tasks, and one click follows it.
+func TestAdviceForTheNextWorker(t *testing.T) {
+	_, needs := joined()
+	did := make(chan string, 1)
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
+		Build:     func(_ context.Context, _ Task, c Choice) <-chan Event { did <- c.EngineID; return nil },
+		Advice: func() (Advice, error) {
+			return Advice{Minutes: 40, MinutesWhy: "The longest took 26 minutes.", Engine: "two", EngineWhy: "Its work was merged more often."}, nil
+		},
+	}
+	needs.Settings.List = func(context.Context) ([]SettingGroup, error) { return nil, nil }
+	s := sit(t, needs)
+	s.tap("[ Actions ]", "  Functions", "  Build")
+	s.sees("Its work was merged more often.")
+	s.sees("The longest took 26 minutes.")
+	s.sees("[ Open the settings ]")
+	s.show("ADVICE")
+	s.tap("[ Choose Engine Two ]")
+	s.loses("[ Choose Engine Two ]")
+	s.press("water")
+	s.tap("[ Give it to a worker ]")
+	s.did(did, "two")
 }
 
 // ordered is a worker that was ordered in the chat.

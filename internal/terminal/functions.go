@@ -189,6 +189,20 @@ func (w *window) openBuild() {
 	w.askComputer()
 	var a arrangements
 	var p *page
+	var hint Advice
+	if n.Advice != nil {
+		w.later(func() func() {
+			got, err := n.Advice()
+			return func() {
+				if err != nil || got.Engine == "" && got.Minutes == 0 {
+					return // without it nothing is missing
+				}
+				if hint = got; w.page == p {
+					w.moved = w.now()
+				}
+			}
+		})
+	}
 	start := func() {
 		if do := strings.TrimSpace(text.String()); do != "" {
 			w.build(Task{Do: do}, with)
@@ -251,7 +265,7 @@ func (w *window) openBuild() {
 				rows = append(rows, r)
 				rows = append(rows, words(a.words(t.ID), screen.Quiet, 2, width)...)
 			}
-			return rows
+			return append(rows, w.adviceRows(hint, with, width)...) // it comes last, so that it moves no task
 		}})
 	if n.Tasks != nil {
 		w.load(p, "", func() (func(), error) {
@@ -265,6 +279,29 @@ func (w *window) openBuild() {
 			}
 		}
 	}
+}
+
+// adviceRows are what earlier workers suggest, each with the click that follows it.
+func (w *window) adviceRows(a Advice, with *pick, width int) []row {
+	var rows []row
+	if a.Engine != "" {
+		rows = append(rows, words(a.EngineWhy, screen.Quiet, 0, width)...)
+		if e := w.engine(a.Engine); e.ID != "" && with.now(w).EngineID != e.ID {
+			rows = append(rows, push("Choose "+e.Name, func() {
+				with.choice, with.touched, w.moved = Choice{EngineID: e.ID}, true, w.now()
+			}))
+		}
+	}
+	if a.Minutes > 0 {
+		rows = append(rows, words(a.MinutesWhy, screen.Quiet, 0, width)...)
+		if w.needs.Settings.List != nil {
+			rows = append(rows, push("Open the settings", w.openSettings))
+		}
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return append([]row{gap(), title("What earlier workers suggest")}, rows...)
 }
 
 // openTasks lets the user change the task list as plain text.
