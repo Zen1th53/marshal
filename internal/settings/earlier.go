@@ -145,7 +145,7 @@ func (t *taking) take(inProject bool, id string, data []byte, was string) (bool,
 		return false, nil
 	}
 	var is bool
-	err := t.h.As("Earlier Marshal").do(func(h *Head) (err error) {
+	err := t.h.As("Earlier Marshal").do(id, func(h *Head) (err error) {
 		if h.box != t.box {
 			return otherProject
 		}

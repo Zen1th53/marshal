@@ -90,7 +90,7 @@ func tells(titles []string) string {
 func Chosen(ctx context.Context, a Asked, id, option string) ([]byte, error) {
 	c, _ := find(id)
 	switch {
-	case c.own != nil:
+	case c.own != nil && c.own.pick != nil:
 		return c.own.pick(ctx, a, option)
 	case c.offers(option):
 		return write(option), nil

@@ -24,26 +24,34 @@ var enginesUsed = own{
 		return drawn(Engines, data, onOffRows(withSaved(o.engines, data))), usedWords(data), o.enginesNote
 	},
 	words: usedWords,
-	pick: func(ctx context.Context, a Asked, option string) ([]byte, error) {
-		engines, note := a.listed(ctx)
-		if note != "" {
-			return nil, refuse(note)
+}
+
+// EngineChange asks for the available engines before locking. The returned
+// function checks the click against the record it will replace under the lock.
+func (a Asked) EngineChange(ctx context.Context, option string) (func(*Box) error, error) {
+	engines, note := a.listed(ctx)
+	if note != "" {
+		return nil, refuse(note)
+	}
+	return func(b *Box) error {
+		saved, from, err := b.present(Engines)
+		if err != nil {
+			return err
 		}
-		for id := range a.Off { // one that is away can still be switched on
-			if _, there := name(engines, id); !there {
-				engines = append(engines, Named{ID: id})
+		// An absent engine may be switched back on, but cannot keep another off.
+		one, _, value, ok := each.Pick(Engines, option, onOffRows(withSaved(engines, saved)))
+		if !ok {
+			return refuse(notNow)
+		}
+		data := each.Merge(saved, one)
+		if value == "off" {
+			off := ReadOff(data)
+			if !slices.ContainsFunc(engines, func(e Named) bool { return !off[e.ID] }) {
+				return refuse("One engine must stay on.")
 			}
 		}
-		one, engine, value, ok := each.Pick(Engines, option, onOffRows(engines))
-		if !ok {
-			return nil, refuse(notNow)
-		}
-		if value == "off" && !slices.ContainsFunc(engines, func(e Named) bool { return e.ID != engine && !a.Off[e.ID] }) {
-			return nil, refuse("One engine must stay on.")
-		}
-		return one, nil
-	},
-	merge: each.Merge,
+		return b.put(from == FromProject, Engines, data)
+	}, nil
 }
 
 // workersOfEngine is how many workers of one engine run at the same time.

@@ -20,12 +20,13 @@ var nodes embed.FS
 
 // Head is the head of this branch. It is safe for several goroutines.
 type Head struct {
-	mu     sync.Mutex // held while the stores are used, never while an engine is asked
-	box    *choices.Box
-	asked  choices.Asked
-	stores map[bool]Store // the user's, and with true the project's
-	who    string         // who makes the change that is being made
-	news   changes.Board[Change]
+	mu          sync.Mutex // held while the stores are used, never while an engine is asked
+	lockEngines func() (func(), error)
+	box         *choices.Box
+	asked       choices.Asked
+	stores      map[bool]Store // the user's, and with true the project's
+	who         string         // who makes the change that is being made
+	news        changes.Board[Change]
 }
 
 // Info is what this branch tells its father about itself.
@@ -53,6 +54,7 @@ func (h *Head) Connect(n Needs) {
 }
 
 func (h *Head) join(n Needs) {
+	h.lockEngines = n.LockEngines
 	h.box = choices.NewBox(choices.Store(n.User), choices.Store(n.Project), choices.Line{
 		Default: statusline.Default(),
 		Fits:    func(data []byte) bool { _, ok := statusline.Read(data); return ok },
