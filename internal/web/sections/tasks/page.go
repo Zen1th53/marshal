@@ -375,6 +375,12 @@ func (p *Page) Frame() any {
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID].words(), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
+		if r.Tree != nil {
+			row["tree"] = r.Tree
+		}
+		if r.Join != "" && p.needs.JoinBranch != nil {
+			row["join"], row["joinID"] = r.Join, r.JoinID
+		}
 		if r.AccountGone {
 			row["accountGone"] = true
 			row["accounts"] = append([]Account{}, r.Accounts...)
@@ -553,6 +559,10 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	case action == "reload":
 		p.Again()
 		return done()
+	case action == "joinbranch" && n.JoinBranch != nil:
+		err := n.JoinBranch(p.ctx, q.ID, q.Question, q.On)
+		p.Again()
+		return outcome(err)
 	case action == "prepare" && n.Prepare != nil:
 		err := n.Prepare(p.ctx)
 		p.Again()

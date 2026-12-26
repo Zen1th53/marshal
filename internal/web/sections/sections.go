@@ -29,6 +29,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/settings"
 	"github.com/Zen1th53/marshal/internal/web/sections/tasks"
 	"github.com/Zen1th53/marshal/internal/web/sections/team"
+	"github.com/Zen1th53/marshal/internal/web/sections/tree"
 )
 
 // What the conversation needs and speaks, under the names the head passes up.
@@ -135,6 +136,7 @@ type Needs struct {
 	Settings     settings.Needs
 	Work         tasks.Needs
 	Map          architecture.Needs
+	Tree         tree.Needs
 	Memory       memory.Needs
 	Install      report.Needs
 	Logs         logs.Needs
@@ -241,6 +243,9 @@ func New(needs Needs) *Pages {
 	p.install.Busy(runs)
 	p.places = map[string]page{"settings": p.settings, "work": p.work, "map": p.plan, "memory": p.memory, "install": p.install, "logs": p.logs,
 		"limits": p.limits, "team": p.team, "computer": p.computer, "copies": p.copies}
+	if needs.Tree.Watch != nil && needs.Tree.Act != nil {
+		p.places["tree"] = tree.New(needs.Tree, p.chat.Leads)
+	}
 	p.ctx, p.end = context.WithCancel(context.Background())
 	return p
 }
@@ -298,7 +303,7 @@ func (p *Pages) Close() {
 // Files are the page files of all sections.
 func (p *Pages) Files() []fs.FS {
 	return []fs.FS{
-		conversation.Files(), conversation.PairFiles(), box.Files(), questions.Files(), tasks.Files(), architecture.Files(),
+		conversation.Files(), conversation.PairFiles(), box.Files(), questions.Files(), tasks.Files(), architecture.Files(), tree.Files(),
 		memory.Files(), team.Files(), activity.Files(), logs.Files(), limits.Files(), settings.Files(), copies.Files(), report.Files(), guide.Files(),
 	}
 }

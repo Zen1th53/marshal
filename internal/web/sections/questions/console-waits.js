@@ -64,7 +64,35 @@ function result(words, w) {
   if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
   const add = (label, action, fields) => actions.push({label, action, fields});
   const goes = can.goon && (!run.next || run.cut || run.held);
-  if (run.refused) words.append(make("span", "", run.refused));
+  const tree = run.tree;
+  if (tree) {
+    const first = tree.First;
+    if (tree.Unclear && !tree.Refused) words.append(make("b", "", "Not checked"));
+    if (first) words.append(make("span", "cw-body", first));
+    const more = make("div");
+    const rest = (tree.Findings || []).filter(f => f.Text !== first || f.Existing);
+    for (const [title, findings] of [
+      ["", rest.filter(f => !f.Existing && !f.Unknown)],
+      [tree.Unclear && !tree.Refused ? "" : "Not checked", rest.filter(f => !f.Existing && f.Unknown)],
+      ["They were there before", rest.filter(f => f.Existing)]
+    ]) {
+      if (title && findings.length) more.append(make("b", "", title));
+      for (const f of findings) more.append(make("p", "cw-body", f.Text));
+    }
+    if (more.children.length) words.append(press("Show all", b => {
+      if (more.isConnected) more.remove();
+      else b.after(more);
+      b.textContent = more.isConnected ? "Show less" : "Show all";
+      b.setAttribute("aria-expanded", String(more.isConnected));
+    }, "cv-act quiet", {"aria-expanded": "false"}));
+    for (const limit of tree.Limits || []) words.append(make("small", "tree-note", limit));
+  }
+  if (run.join) {
+    words.append(make("span", "cw-body", run.join));
+    add("Connect the branch", "joinbranch", {question: run.joinID, on: true});
+    add("Keep separate", "joinbranch", {question: run.joinID, on: false});
+  }
+  if (run.refused && run.refused !== tree?.First) words.append(make("span", "", run.refused));
   if (run.conflict?.length) words.append(make("span", "", "Conflicts in " + run.conflict.join(", ")));
   if (goes && (run.conflict?.length || /conflict marks/.test(run.refused))) add("Let a worker repair it", "goon", {repair: true});
   if (run.reviewWhy) words.append(make("span", "", "Review incomplete. " + run.reviewWhy));
@@ -83,7 +111,7 @@ function result(words, w) {
     }
     if (can.build) add("Build it anew", "again");
   }
-  if (can.accept && !run.empty && (finished || run.branch)) {
+  if (can.accept && !tree?.Refused && !run.join && !run.empty && (finished || run.branch)) {
     if (run.myFiles?.length) words.append(make("span", "", "Your uncommitted changes are in " + run.myFiles.join(", ")));
     if (run.inWay && can.settle) {
       add("Commit my changes, then accept", "settle", {on: false});
@@ -119,7 +147,7 @@ export function mountWaits(slot, open, choose) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
-    const folds = talking && (card || phone.matches && !asks), what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
+    const folds = talking && !waits.some(w => w.run?.tree || w.run?.join) && (card || phone.matches && !asks), what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
     if (folds !== folded) [folded, shown] = [folds, false];
     if (folds) title.hidden = true; // the button says it
     fold.hidden = !folds;
@@ -131,7 +159,7 @@ export function mountWaits(slot, open, choose) {
       words.append(name);
       const asked = !w.start && make("span", "", consoleAsk.brief(w.text));
       const selected = w.start && worker(words, w);
-      if (!w.start) words.append(asked);
+      if (!w.start && !w.run?.tree?.Refused && !w.run?.join) words.append(asked);
       const answers = w.choices || result(words, w);
       const called = ": " + (w.name || "Without a title"), here = choose && answers.length;
       if (w.choices?.length && !w.start) {
@@ -150,7 +178,15 @@ export function mountWaits(slot, open, choose) {
         const label = !w.start ? c.label : no ? "Not now" : "Start";
         const button = press(label, (b, event) => {
           if (event?.detail > 1) return;
-          choose(b, w, selected && !no ? {...c, fields: selected()} : c);
+          const result = choose(b, w, selected && !no ? {...c, fields: selected()} : c);
+          if (c.action === "joinbranch") result?.then(answer => {
+            if (answer?.status !== "done") {
+              const issue = words.querySelector(".tree-error") || make("p", "tree-error", "", {role: "alert"});
+              issue.textContent = answer?.text || "Marshal is not answering.";
+              words.append(issue);
+              issue.scrollIntoView?.({block: "nearest"});
+            }
+          });
         }, i ? "cv-act" : "cv-act first", {"aria-label": label + called});
         button.disabled = !!w.run?.busy;
         return button;
