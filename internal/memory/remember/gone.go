@@ -26,12 +26,18 @@ func (b *Book) Delete(id, why string, seen time.Time) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	r, there, err := b.Store.Get(recordKind, id)
-	if err != nil || !there {
-		return b.remove(id) // what cannot be read can still be removed
+	if err != nil {
+		return fmt.Errorf("the memory could not be read: %w", err)
+	}
+	if !there {
+		return nil
 	}
 	m, err := read(r)
 	if err != nil {
 		return b.remove(id)
+	}
+	if _, err := b.target(m); err != nil {
+		return err
 	}
 	if stale(m, seen) {
 		return errStale
@@ -42,6 +48,9 @@ func (b *Book) Delete(id, why string, seen time.Time) error {
 // forget writes down that a memory goes and removes it. Gone leaves out one that
 // is still there, so it does not matter when only the first half happens.
 func (b *Book) forget(m Memory, why string) error {
+	if err := b.cleanup(m); err != nil {
+		return err
+	}
 	g := past.Gone{ID: m.ID, Title: m.Title, Kind: m.Kind, By: m.By, Conversation: m.Conversation, Kept: m.Kept, Why: why, At: after(m.Changed)}
 	data, err := json.Marshal(g)
 	if err == nil {

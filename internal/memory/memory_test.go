@@ -329,3 +329,16 @@ func TestNewSessionKnowsTheTools(t *testing.T) {
 		t.Fatal("the notes go before the guide:", text)
 	}
 }
+
+func TestIntroductionNamesOnlyTheNotesThatFit(t *testing.T) {
+	h := connected()
+	kept(t, h, "Deploy", strings.Repeat("a", 1900))
+	m := must[Memory](t)(h.Propose(Text{"Deploy safely", strings.Repeat("b", 1900), Warning}, User, ""))
+	if err := h.ChooseSeen(m.ID, keep, m.Changed); err != nil {
+		t.Fatal(err)
+	}
+	text, titles, err := h.Introduction(3000)
+	if err != nil || len(titles) != 1 || titles[0] != m.Title || !strings.Contains(text, m.Body) || strings.Contains(text, "[fact]") || text != must[string](t)(h.ForNewSession(3000)) {
+		t.Fatal(titles, err)
+	}
+}

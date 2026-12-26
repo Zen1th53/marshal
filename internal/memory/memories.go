@@ -92,11 +92,20 @@ func (h *Head) ChooseSeen(id, choice string, seen time.Time) error {
 	}
 	switch choice {
 	case keep:
-		return h.book.Keep(id, seen)
+		return h.book.Keep(id, seen, nil)
 	case drop:
 		return h.book.Drop(id, seen)
 	}
 	return errors.New("this choice is not offered")
+}
+
+// KeepSeen keeps the proposal and checks the memory shown beside it.
+// Pass an empty target and zero changed if no memory was shown.
+func (h *Head) KeepSeen(id string, seen time.Time, target string, changed time.Time) error {
+	if h.book == nil {
+		return errNotConnected
+	}
+	return h.book.Keep(id, seen, &remember.Target{ID: target, Changed: changed})
 }
 
 // EditSeen changes a candidate, which then still waits, or a kept memory. The text
@@ -137,8 +146,19 @@ func (h *Head) Recall(task string, limit int) (Found, error) {
 // memories that matter most. It has at most limit characters. It is good also with
 // an error.
 func (h *Head) ForNewSession(limit int) (string, error) {
+	text, _, err := h.Introduction(limit)
+	return text, err
+}
+
+// Introduction returns the same text as ForNewSession and the titles of
+// exactly the notes in that text, in order.
+func (h *Head) Introduction(limit int) (text string, titles []string, err error) {
 	kept, _, err := h.kept()
-	return recall.Introduce(kept, err == nil, limit), err
+	found := recall.Introduce(kept, err == nil, limit)
+	for _, m := range found.Memories {
+		titles = append(titles, m.Title)
+	}
+	return found.Text, titles, err
 }
 
 // ForSecond is ForNewSession for the second of two models in a conversation, which only
