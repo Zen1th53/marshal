@@ -33,10 +33,10 @@ var later = []Item{
 	{ID: "speed", Name: "Speed"},
 }
 
-// Line knows which items there are. Give New the later ones that can be filled.
+// Line knows which items there are. Give New the optional ones that can be filled.
 type Line struct{ known []Item }
 
-// New returns the line with the first items and those of the later ones that are
+// New returns the line with the known items and those of the optional ones that are
 // named in filled.
 func New(filled []string) Line {
 	all := slices.Clone(known)

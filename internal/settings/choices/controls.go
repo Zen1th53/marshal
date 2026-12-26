@@ -15,7 +15,7 @@ const (
 	CrashReports = "crash-reports"
 	Permissions  = "permissions"
 
-	// The later ones are on the page only when somebody obeys them.
+	// These are on the page only when somebody obeys them.
 	Memory          = "memory"
 	ClaudeServices  = "claude-services"
 	Workers         = "workers"

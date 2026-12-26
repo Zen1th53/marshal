@@ -19,7 +19,7 @@ type Asked struct {
 	Known func() []Named // every engine, also those that are not installed; may be nil
 
 	Off   map[string]bool // the engines that are switched off
-	Shown map[string]bool // the later settings that are on the page
+	Shown map[string]bool // the settings that are on the page only when obeyed, and are obeyed
 }
 
 // Offered is what can be chosen now, for every setting of the page.
