@@ -20,7 +20,7 @@ A message that asks for nothing to be made, such as a question, is answered as u
 
 ## A project that is there already
 
-Opening a project reads none of its code. In a project with code Marshal shows an offer: **Study this project** or **Not now**. **Not now** is remembered; you can still start a study on the **Architecture** page.
+Opening a project reads none of its code. In a project with code Marshal shows an offer: **Study this project** or **Not now**. **Not now** is remembered; you can still start a study on the **Architecture** page. An offer that you did not answer is not shown again after a restart; it waits there too.
 
 A study reads your code with the engine and shows how far it is. **Stop** ends it. Your files are not changed. Then Marshal proposes one way:
 
@@ -47,7 +47,7 @@ When the model you talk with, or a plan, wants to put work into a branch that is
 - **One worker in a branch at a time.** A second order for the same branch waits until the first result is merged or put aside, and says so.
 - **A worker's result is checked.** If it changed files outside its branch, or its code reaches into a branch beside it, the work is refused with one sentence that names the file and the line, for example: “basket/index.js, line 1: basket points sideways to lists.” Breaks that were in your old code before are shown and do not stop the work.
 - **What Marshal could not follow** is shown as unclear, and you decide with the usual **Accept** or **Decline**.
-- **A place you chose on the map** goes to the worker with your words. If the files there change before the result is merged, Marshal says **This place changed. Choose it again.** Click the part on the **Architecture** page again and then accept the work.
+- **A place you chose on the map** goes to the worker with your words. If the files there change before the result is merged, Marshal says **This place changed. Choose it again.** On the **Architecture** page click the part and then **Ask the Marshal about this**. After that accept the work.
 
 The check looks at the result. It does not lock files while a worker runs: the worker has its own copy of the project, and only an accepted result reaches your branch.
 

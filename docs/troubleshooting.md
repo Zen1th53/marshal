@@ -41,7 +41,7 @@ If you chose an account under **Settings → Account of an engine** and it is go
 
 ## “This place changed. Choose it again.”
 
-In a project that is [built as a tree](tree.md), the files that you chose for a worker changed after you chose them. Open **Architecture** on the Web, click the part again and add it to your message. Then accept the work.
+In a project that is [built as a tree](tree.md), the files that you chose for a worker changed after you chose them. Open **Architecture** on the Web, click the part again and then **Ask the Marshal about this**. Then accept the work.
 
 ## The result of a worker was refused because of the tree
 
