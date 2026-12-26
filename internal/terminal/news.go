@@ -52,6 +52,13 @@ func (w *window) hear(n News) {
 	if n.Conversation == "" {
 		return
 	}
+	if n.Kind == Remarked {
+		if n.Conversation == w.main.conversation {
+			w.behind, w.stale = true, true
+			w.catchUp()
+		}
+		return
+	}
 	if n.Kind == QueueChanged {
 		if n.Conversation == w.main.conversation {
 			w.askQueue()

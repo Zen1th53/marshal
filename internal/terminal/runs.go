@@ -110,6 +110,10 @@ func (w *window) openRun(id string, back func()) {
 				return func() {
 					now()
 					merged = merged || d.Into != ""
+					if err != nil && err.Error() == stalePlace && w.page == p && w.needs.Tree.Map != nil && w.needs.Tree.ChoosePlace != nil {
+						w.placeMap(0, id)
+						w.notice = stalePlace
+					}
 					if err == nil {
 						w.notice = say(d)
 						list()
@@ -141,6 +145,9 @@ func (w *window) openRun(id string, back func()) {
 			}
 		} else if len(limited) == 0 { // they say the same as it is now, and it can be long ago
 			rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
+		}
+		if r.Why == stalePlace && w.needs.Tree.Map != nil && w.needs.Tree.ChoosePlace != nil {
+			rows = append(rows, push("Open the map", func() { w.placeMap(0, id) }))
 		}
 		rows = append(rows, words(r.Warning, screen.Wrong, 0, width)...)
 		rows = append(rows, words(moved, screen.Normal, 0, width)...)
@@ -224,6 +231,7 @@ func (w *window) openRun(id string, back func()) {
 			aside()
 		}
 		if ended && !merged && !r.Empty && !r.takenUp && r.State != RunAccepted && n.Accept != nil {
+			conversation := w.main.conversation
 			into := "your branch"
 			if r.Into != "" {
 				into = r.Into
@@ -232,7 +240,8 @@ func (w *window) openRun(id string, back func()) {
 			if r.GoneOn { // the newest one can have come to nothing
 				label = "Merge this earlier version into " + into
 			}
-			rows = append(rows, push(label, decide(n.Accept, func(d Delivery) string { return "The work is now in " + d.Into + "." })))
+			accept := func(ctx context.Context, id string) (Delivery, error) { return n.Accept(ctx, id, conversation) }
+			rows = append(rows, push(label, decide(accept, func(d Delivery) string { return "The work is now in " + d.Into + "." })))
 			if len(r.InTheWay) > 0 && n.AcceptPast != nil {
 				rows = append(rows, words("Changes of yours that are in no commit are in the way:", screen.Normal, 0, width)...)
 				for _, f := range r.InTheWay {
@@ -241,7 +250,7 @@ func (w *window) openRun(id string, back func()) {
 				past := func(aside bool) func() {
 					said := ""
 					return decide(func(ctx context.Context, id string) (d Delivery, err error) {
-						if d, said, err = n.AcceptPast(ctx, id, r.InTheWay, aside); err != nil && said != "" {
+						if d, said, err = n.AcceptPast(ctx, id, conversation, r.InTheWay, aside); err != nil && said != "" {
 							err = errors.New(said + " " + err.Error()) // where the files are matters more now
 						}
 						return d, err

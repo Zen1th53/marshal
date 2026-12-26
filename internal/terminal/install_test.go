@@ -19,7 +19,7 @@ func TestInstallPages(t *testing.T) {
 			return []InventoryLine{{Name: "Git", Value: "2.50", From: "git --version"},
 				{Name: "Node.js", Value: "18", Problem: "It is too old.", Button: &CheckButton{Label: "Get Node.js", Web: "https://example.org"}}}
 		},
-		PrepareReport: func(string) (Report, error) { return Report{ID: "r", Button: "Send it"}, nil },
+		PrepareReport: func(string, string) (Report, error) { return Report{ID: "r", Button: "Send it"}, nil },
 		KeepReport: func(id string) Outcome {
 			did <- "keep " + id
 			return Outcome{Sentence: "Nothing was sent.", File: "/tmp/r.txt"}
@@ -139,7 +139,13 @@ func TestFirstUseShowsEveryWay(t *testing.T) {
 func TestReportFromTheError(t *testing.T) {
 	w, needs := joined()
 	reported := make(chan string, 1)
-	needs.Install.PrepareReport = func(words string) (Report, error) { reported <- words; return Report{}, nil }
+	needs.Install.PrepareReport = func(words, contact string) (Report, error) {
+		if contact != "desk" {
+			t.Error("missing contact")
+		}
+		reported <- words
+		return Report{}, nil
+	}
 	needs.Install.SendReport = func(context.Context, string) Outcome { return Outcome{} }
 	s := sit(t, needs)
 	s.say(w, "hello")
@@ -147,6 +153,11 @@ func TestReportFromTheError(t *testing.T) {
 	close(w.stream)
 	s.tap("[ Report this ]")
 	s.sees("▌ The engine broke off.")
+	s.tap("How to reach you")
+	s.press("desk")
+	s.sees("desk")
+	s.tap("[ Done ]")
+	s.sees("desk")
 	s.tap("[ Next ]")
 	s.did(reported, "The engine broke off.")
 }

@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
@@ -154,20 +155,22 @@ func (w *window) openUpdate() {
 func (w *window) openReport(wrong string, back func()) {
 	text := &editor.Text{}
 	text.Set(wrong)
+	contact := &editor.Text{}
 	var p *page
 	var form func()
 	show := func() {
 		if p.waiting {
 			return
 		}
-		written := text.String() // it can still be written on
+		page := p
+		written, reach := text.String(), strings.TrimSpace(contact.String())
 		w.load(p, "", func() (func(), error) {
-			r, err := w.needs.Install.PrepareReport(written)
+			r, err := w.needs.Install.PrepareReport(written, reach)
 			if err != nil {
 				return nil, err
 			}
 			return func() {
-				if w.page == p {
+				if w.page == page && written == text.String() && reach == strings.TrimSpace(contact.String()) {
 					w.showReport(r, form)
 				}
 			}, nil
@@ -177,7 +180,10 @@ func (w *window) openReport(wrong string, back func()) {
 		p = w.openSheet(&sheet{title: "Report a problem", wide: true, back: back,
 			field: text, label: "What went wrong?", enter: func() { show() },
 			rows: func(width int) []row {
-				return append(words("Next you see exactly what would be sent.", screen.Quiet, 0, width), push("Next", show))
+				edit := func() {
+					w.openSheet(&sheet{title: "Report a problem", wide: true, back: form, field: contact, label: "How to reach you (optional)", enter: form, rows: func(int) []row { return []row{push("Done", form)} }})
+				}
+				return append(words("Next you see exactly what would be sent.", screen.Quiet, 0, width), item("How to reach you (optional)", oneLine(contact.String()), edit), push("Next", show))
 			}})
 	}
 	form()

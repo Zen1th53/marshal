@@ -164,7 +164,7 @@ func (d *Device) Paint(rows []string, cols, cursorX, cursorY int) {
 		fmt.Fprintf(&frame, "\x1b[%d;%dH\x1b[?25h", cursorY+1, cursorX+1)
 	}
 	frame.WriteString("\x1b[?2026l")
-	if _, err := io.WriteString(d.out, frame.String()); err != nil {
+	if n, err := io.WriteString(d.out, frame.String()); err != nil || n != frame.Len() {
 		d.painted = nil
 		return
 	}

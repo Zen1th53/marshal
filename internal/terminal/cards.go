@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,8 +101,12 @@ func (w *window) decideMemory(c Candidate, choice string) {
 	if n.ChooseSeen == nil {
 		return
 	}
+	var old Remembered
+	if c.Replaces != nil {
+		old = *c.Replaces
+	}
 	w.later(func() func() {
-		err := n.ChooseSeen(c.ID, choice, c.Changed)
+		err := n.ChooseSeen(c.ID, choice, c.Changed, old.ID, old.Changed)
 		return func() {
 			if err != nil {
 				delete(w.decided, c.ID)
@@ -117,21 +122,17 @@ func (w *window) askMemories() {
 	if w.needs.Memory.Waiting == nil {
 		return
 	}
+	w.memoryRead++
+	read := w.memoryRead
 	w.later(func() func() {
 		all, err := w.needs.Memory.Waiting()
 		return func() {
-			if err != nil && len(all) == 0 {
+			if read != w.memoryRead || err != nil && len(all) == 0 {
 				return // what is known already stays
 			}
 			// The answer may be older than the last click.
 			all = slices.DeleteFunc(slices.Clone(all), func(c Candidate) bool { return w.decided[c.ID] })
-			first := func(c []Candidate) string {
-				if len(c) == 0 {
-					return ""
-				}
-				return c[0].ID
-			}
-			if first(all) != first(w.waiting) { // another card, or none
+			if len(all) != len(w.waiting) || len(all) > 0 && !reflect.DeepEqual(all[0], w.waiting[0]) {
 				w.moved = w.now()
 			}
 			w.waiting = all
