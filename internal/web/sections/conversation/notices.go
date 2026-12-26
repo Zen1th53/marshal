@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"slices"
 )
 
@@ -76,10 +77,14 @@ func (c *Chat) closeTold(number string) {
 	}
 }
 
+// rank puts the work that waits above the other notices, whenever it was told, and what
+// became of the settings, which is long and asks for nothing, below them.
+var rank = map[NoticePlace]int{ToBranches: -1, ToSettings: 1}
+
 // drawTold needs mu.
 func (c *Chat) drawTold() []fields {
 	out := []fields{}
-	for _, n := range c.told {
+	for _, n := range slices.SortedStableFunc(slices.Values(c.told), func(a, b *told) int { return cmp.Compare(rank[a.Place], rank[b.Place]) }) {
 		if n.closed {
 			continue
 		}

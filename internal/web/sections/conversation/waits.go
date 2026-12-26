@@ -167,3 +167,50 @@ func (c *Chat) askWaits() {
 		}
 	}
 }
+
+// empty reports whether nothing was said in t. It needs mu.
+func (t *talk) empty() bool { return len(t.turns) == 0 && t.kept == "" }
+
+// keepLast keeps what an empty conversation offers to go on with: another window can use,
+// rename or delete one.
+func (c *Chat) keepLast() {
+	defer c.running.Done()
+	tick := time.NewTicker(waitsEvery)
+	defer tick.Stop()
+	for {
+		if c.askLast() {
+			c.changed()
+		}
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// askLast asks which conversation was used last, when the open one is empty, and reports
+// whether that is another one now. It asks outside, so it is called without mu.
+func (c *Chat) askLast() bool {
+	c.mu.Lock()
+	empty := c.open.empty()
+	c.mu.Unlock()
+	if !empty {
+		return false
+	}
+	all, err := c.needs.Conversations()
+	if err != nil {
+		return false // what was known stays: it is asked again soon
+	}
+	var last Summary
+	for _, s := range all {
+		if s.ID != "" && strings.TrimSpace(s.Title) != "" && s.Last.After(last.Last) {
+			last = s
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fresh := last.ID != c.last.ID || last.Title != c.last.Title
+	c.last = last
+	return fresh
+}

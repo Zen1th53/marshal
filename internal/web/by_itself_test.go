@@ -188,7 +188,7 @@ func TestWhyTheMapAsks(t *testing.T) {
 
 // What a job tells of itself: since when it waits, that Marshal ended it, who does it
 // and what a review found.
-func TestMoreOfAJob(t *testing.T) {
+func TestWhatAJobTells(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	since := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)

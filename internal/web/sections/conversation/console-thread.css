@@ -92,6 +92,7 @@
 .console-thread .ct-in1 { margin-left: 20px; }
 .console-thread .ct-in2 { margin-left: 40px; }
 .console-thread .ct-in3 { margin-left: 60px; }
+.console-thread .ct-quote { margin: 10px 0; padding: 0 0 0 14px; border-left: 2px solid var(--ct-line); color: var(--ct-muted); }
 .console-thread .ct-table { margin: 12px 0; overflow-x: auto; }
 .console-thread .ct-first { margin-top: 0; }
 .console-thread .ct-last { margin-bottom: 0; }

@@ -303,7 +303,7 @@ func TestNoEngineCanBeTheSecond(t *testing.T) {
 }
 
 // A limit is no fault to report, and what is told in public is written first.
-func TestSmallTruths(t *testing.T) {
+func TestALimitIsNoFaultAndWordsComeFirst(t *testing.T) {
 	t.Parallel()
 	events, p := replying(t, nil)
 	events <- web.Event{Kind: web.Failed, Text: "It is used up", Limited: true}

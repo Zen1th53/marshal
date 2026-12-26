@@ -23,7 +23,7 @@ var builtNames = map[string]string{
 
 // Names without a style, by which scripts find an element again or which only say what it is.
 var plainNames = strings.Fields(`ch-accounts cn-arriving-says cp-files cp-list-model cs-branch-name cs-dir ct-help ct-in ct-lanes
-	ct-plan ct-thought me-beside me-body rp-installed rp-more tv-body tv-root`)
+	ct-plan ct-thought me-beside me-body rp-more tv-body tv-root`)
 
 // TestNamesOfThePage compares the names in the scripts with the styles and the page,
 // without a browser: a class that a script gives has its style, an element that it

@@ -27,7 +27,12 @@ export function createConsoleSessions(parent, make, button, ask, begin) {
     search?.abort();
     search = null;
     clearTimeout(wait);
-    if (dialog.open) dialog.close();
+    if (dialog.open) {
+      dialog.close();
+      // The keys belong to the message box again, Esc for a running reply too. On a
+      // phone that would only bring up the keyboard.
+      if (!matchMedia("(pointer: coarse)").matches) document.querySelector("#console-composer .cc-input")?.focus({preventScroll: true});
+    }
     list.replaceChildren();
   }
   dialog.addEventListener("cancel", close);

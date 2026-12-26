@@ -30,8 +30,8 @@ function whoOf(event) {
 export function stream(frame) {
   const out = (frame.activity || []).map(e => ({key: e.id, at: Date.parse(e.at), group: Object.keys(kinds).find(k => kinds[k].of.includes(e.kind)) || "other",
     tone: e.tone, merged: came(e), text: plain(e.text), who: whoOf(e)}));
-  for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text, at: Date.parse(s.at), group: "marshal", tone: s.state === "failed" ? "warn" : "",
-    text: plain(consoleAsk.title(s.text)), who: {marshal: true, name: "Marshal", model: s.model || ""}});
+  for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text + (s.second ? " second" : ""), at: Date.parse(s.at), group: "marshal", tone: s.state === "failed" ? "warn" : "",
+    text: plain(consoleAsk.title(s.text)), said: s.state === "declined" ? "It was refused" : s.state === "failed" ? "It failed" : "", who: {marshal: true, name: "Marshal", model: s.model || ""}});
   for (const r of frame.requests || []) out.push({key: "r" + r.sent + r.what, at: Date.parse(r.sent), group: "request",
     tone: r.answer === "allow" ? "ok" : r.answer === "decline" || r.answer === "expired" || r.answer === "pending" ? "warn" : "",
     text: "Asked: " + plain(consoleAsk.brief(r.what)), said: (answers[r.answer] || capital(r.answer)) + (r.latencySec ? " after " + span(r.latencySec) : ""), who: {marshal: true, name: "Marshal"}});

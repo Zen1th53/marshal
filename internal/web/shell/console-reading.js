@@ -1,6 +1,6 @@
 // How the words of an engine are read, the same in every view: a tree of {text}
 // and {tag, cls, text | children, to, copy}, from the Markdown such words use:
-// code, bold, links, headings, lists and tables. Anything else stays as written. It is
+// code, bold, links, headings, lists, tables and quotations. Anything else stays as written. It is
 // loaded as console-marks.js is: as a plain script, and by import from modules.
 globalThis.consoleReading = (() => {
   "use strict";
@@ -60,7 +60,10 @@ globalThis.consoleReading = (() => {
   // The opening line of a code block: its indent and its marks.
   const fence = /^([ \t]*)(`{3,}(?!.*`)|~{3,})/;
 
-  function blocks(text) {
+  // A line of a quotation, without its mark.
+  const quoted = /^ {0,3}>[ \t]?(.*)$/, deepest = 4;
+
+  function blocks(text, deep = 0) {
     const lines = text.replace(/^(?:[ \t]*\n)+/, "").split("\n"), out = [];
     let prose = [];
     // The line breaks next to a list or a table are its own margins.
@@ -91,6 +94,16 @@ globalThis.consoleReading = (() => {
       if (head) {
         flush();
         out.push({tag: head[1].length < 3 ? "h3" : "h4", cls: "ct-head", children: inline(head[2])});
+        continue;
+      }
+      if (deep < deepest && quoted.test(line)) {
+        flush();
+        const words = [];
+        for (let next = quoted.exec(line); next; next = quoted.exec(lines[i + 1] ?? "")) {
+          if (words.push(next[1]) > 1) i++;
+        }
+        const children = blocks(words.join("\n").trimEnd(), deep + 1);
+        if (children.length) out.push({tag: "blockquote", cls: "ct-quote", children});
         continue;
       }
       const found = item.exec(line);
@@ -128,10 +141,10 @@ globalThis.consoleReading = (() => {
     flush(true);
     // CSS cannot see that text stands before or after a block.
     const first = out[0], last = out[out.length - 1];
-    if (/^ct-(items|table|block|head)/.test(first?.cls)) first.cls += " ct-first";
-    if (/^ct-(items|table|block|head)/.test(last?.cls)) last.cls += " ct-last";
+    if (/^ct-(items|table|block|head|quote)/.test(first?.cls)) first.cls += " ct-first";
+    if (/^ct-(items|table|block|head|quote)/.test(last?.cls)) last.cls += " ct-last";
     return out;
   }
 
-  return blocks;
+  return text => blocks(text);
 })();

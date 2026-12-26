@@ -59,6 +59,8 @@ func TestAWorkerIsAllowedInTheChat(t *testing.T) {
 		},
 	}
 	_, p := openWith(t, needs)
+	p.json("POST", "/api/conversation", fields{"action": "resume", "target": "kept-1"})
+	p.shows("thread.turns.0.prompt", "Old words")
 	p.shows("places.work.jobs.0.waits", "It starts when you say Yes.")
 	board := p.shows("places.work.jobs.1.waits", "It starts when you say Yes.")
 	if at(board, "waits.1.choices.0.label") != "Yes, start it" || at(board, "waits.0.id") == nil {
@@ -74,6 +76,7 @@ func TestAWorkerIsAllowedInTheChat(t *testing.T) {
 	if got := b.says(`document.querySelector("#console-open-runs").textContent`, "Runs"); got != "Runs" {
 		t.Errorf("the button counts them: %s", got)
 	}
+	b.says(`document.querySelector("#console-lead").textContent`, "2 questions wait for your answer.")
 	host := `document.querySelector("#console-waits")`
 	b.says(host+`.textContent`, "Who does it: Claude", "Yes, start it", "No", "Open in Tasks")
 	b.run(`press(` + host + `, "Yes, start it: Page")`)
@@ -128,7 +131,7 @@ func TestTheCardShowsWhatIsAllowed(t *testing.T) {
 	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").hidden, host.querySelectorAll("li").length].join()`, "false,true,5")
 	// The card of the open conversation comes first and needs the room.
 	b.run(`box.update([ask, word], {lead: "", talking: true, card: true})`)
-	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").textContent].join()`, "true,Show the 2 things that wait in another place")
+	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").textContent].join()`, "true,Show the 2 things that wait for you")
 	b.run(`box.update([ask, word], {lead: "", talking: true, card: false})`)
 	b.says(`[host.querySelector("ul").hidden, host.querySelector(".cw-fold").hidden].join()`, "false,true")
 	b.run(`box.update([word, word], {lead: "", talking: true, card: true})`)

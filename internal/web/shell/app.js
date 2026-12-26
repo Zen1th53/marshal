@@ -1310,6 +1310,7 @@
     if (c.run === "working") return (f.thread?.turns || []).at(-1)?.waits ? "Marshal is waiting." : "Marshal is working.";
     // The same that stands under it with its buttons, and in the memory.
     var elsewhere = f.waits || [], asks = elsewhere.filter(w => w.blocks).length, more = elsewhere.length;
+    if (asks && elsewhere.some(w => w.blocks && w.choices?.length)) return (asks === 1 ? "One question waits" : asks + " questions wait") + " for your answer.";
     if (asks) return asks === 1 ? "One question waits in another place." : asks + " questions wait in other places.";
     var proposed = Math.max(elsewhere.filter(w => w.place === "memory").length, (f.places?.memory?.waiting || []).length);
     if (proposed && proposed >= more) return (proposed === 1 ? "One memory waits" : proposed + " memories wait") + " for your word.";
@@ -1320,10 +1321,11 @@
   // message the box travels to its place at the foot.
   var beginnings = ["Read this project and explain it", "Find the weakest part and fix it", "Plan the next feature with me"];
   // Only the box moves when the page begins.
-  function consoleStart(on) {
+  function consoleStart(on, last) {
     var shell = $("console-shell"), box = $("console-composer"), starts = $("console-starts");
     if (!starts || !shell.toggleAttribute) return;
     if (on && !starts.firstChild) consoleBeginnings(starts, box);
+    if (on) offerLast(starts, last);
     show("console-starts", on);
     if (on === shell.hasAttribute("data-start")) return;
     var from = box.getBoundingClientRect().top;
@@ -1346,6 +1348,21 @@
       };
       starts.append(b);
     });
+  }
+
+  // One press goes on with the conversation that was used last.
+  function offerLast(starts, last) {
+    var b = starts.querySelector(".go-on");
+    if (!last) return b?.remove();
+    if (!b) {
+      b = el("button", "go-on");
+      b.type = "button";
+      starts.insertBefore(b, starts.firstChild);
+    }
+    var name = Array.from(last.title), words = "Go on with: " + (name.length > 40 ? name.slice(0, 39).join("") + "…" : last.title);
+    if (b.textContent !== words) b.textContent = words;
+    b.title = last.title;
+    b.onclick = function () { openWait({place: "chat", id: last.id}, b); };
   }
 
   // An order that Marshal carried out itself can stand below the answer that is
@@ -1425,7 +1442,7 @@
     drawNotices(f);
     drawTold(f);
     var starting = !!f && offline.hidden && !f.decision && !replying(f) && !f.thread?.turns?.length && consoleViewNow() === "chat";
-    consoleStart(starting);
+    consoleStart(starting, f?.conversation?.last);
     drawDots(starting);
     if (starting) lead = "What should Marshal build?";
     waitsPage = {lead: lead, talking: !!f?.thread?.turns?.length, card: !!f?.decision};

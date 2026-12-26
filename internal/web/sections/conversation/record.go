@@ -76,12 +76,13 @@ func (c *Chat) Record() (steps, asks []map[string]any) {
 	defer c.mu.Unlock()
 	seen := map[string]bool{}
 	add := func(r *turn, b *block) {
-		key := b.text + strconv.FormatInt(b.started.Unix(), 10)
+		// Both models can do the same in one second.
+		key := b.text + strconv.FormatInt(b.started.Unix(), 10) + strconv.FormatBool(r.advises)
 		if b.text == "" || b.started.IsZero() || seen[key] {
 			return
 		}
 		seen[key] = true
-		steps = append(steps, fields{"at": stamp(b.started), "kind": "", "text": b.text, "state": b.state, "engine": r.engine, "model": r.model})
+		steps = append(steps, fields{"at": stamp(b.started), "kind": "", "text": b.text, "state": b.state, "engine": r.engine, "model": r.model, "second": r.advises})
 	}
 	for _, d := range c.did {
 		add(d.turn, d.block)

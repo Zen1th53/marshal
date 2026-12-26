@@ -55,6 +55,7 @@
 #console-shell .pl-read .rd-items .rd-in1 { margin-left:20px; }
 #console-shell .pl-read .rd-items .rd-in2 { margin-left:40px; }
 #console-shell .pl-read .rd-items .rd-in3 { margin-left:60px; }
+#console-shell .pl-read .rd-quote { margin:10px 0; padding:0 0 0 14px; border-left:2px solid var(--line); color:var(--muted); }
 #console-shell .pl-read .rd-table { margin:12px 0; overflow-x:auto; }
 #console-shell .pl-read table { border-collapse:collapse; font-size:14px; line-height:1.5; }
 #console-shell .pl-read :is(th,td) { padding:7px 14px 7px 0; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }

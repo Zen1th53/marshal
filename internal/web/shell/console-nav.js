@@ -1,4 +1,4 @@
-// The Console's sections, in the form the owner chose: a sheet that opens from
+// The Console's sections: a sheet that opens from
 // the M, or a rail of icons that is always in sight. On a phone it is the
 // sheet. The shell owns the routes; this file only draws where the owner is
 // and asks for another place:
