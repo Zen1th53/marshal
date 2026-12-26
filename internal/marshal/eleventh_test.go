@@ -276,8 +276,9 @@ func TestSentBackWithoutAChoice(t *testing.T) {
 	} {
 		done := func(runs int) (first work.Run) {
 			p.until("finished work", func(frame) bool {
+				running := len(r.work.Jobs()) != 0 // before the runs: a worker can end in between
 				all, _ := r.work.Runs()
-				if len(all) != runs || len(r.work.Jobs()) != 0 {
+				if len(all) != runs || running {
 					return false
 				}
 				first = all[0]
