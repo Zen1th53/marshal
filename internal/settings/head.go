@@ -118,18 +118,21 @@ func (h *Head) join(n Needs) {
 
 // List returns all settings under their headings, for a window to draw. It asks
 // for the engines, for the permission modes of each, and for the models of the
-// chosen ones, so it takes as long as they do. The list is complete also when
-// there is an error.
+// chosen ones, so it takes as long as they do. A read failure leaves a complete list.
+// A project switch discards the old project's answers.
 func (h *Head) List(ctx context.Context) ([]Group, error) {
 	h.mu.Lock()
 	start, _, _ := h.box.Value(choices.Start)
 	workers, _, _ := h.box.Value(choices.Workers)
-	asked := h.askedNow()
+	asked, box := h.askedNow(), h.box
 	h.mu.Unlock()
 	offered := asked.All(ctx, choices.ReadStart(start).Engine, choices.ReadWorkers(workers).Engine)
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.box != box {
+		return nil, &choices.Problem{Sentence: "The project changed. Please open Settings again."}
+	}
 	found, err := h.box.List(offered)
 	outside := h.outside()
 	var groups []Group
@@ -140,8 +143,8 @@ func (h *Head) List(ctx context.Context) ([]Group, error) {
 				group.Settings = append(group.Settings, arrangements(s))
 			}
 			one := setting(s)
-			if outside[s.ID] {
-				one.Note = strings.TrimSpace(one.Note + " " + changedOutside)
+			if note := outside[s.ID]; note != "" {
+				one.Note = strings.TrimSpace(one.Note + " " + note)
 			}
 			group.Settings = append(group.Settings, one)
 		}
@@ -236,7 +239,7 @@ func (h *Head) change(f func() error) error {
 	err := f()
 	after, _ := h.look()
 	for _, id := range choices.IDs() {
-		if was, is := before.of[id], after.of[id]; was.from != is.from || !bytes.Equal(was.data, is.data) {
+		if was, is := before.of[id], after.of[id]; was.lost != is.lost || was.from != is.from || !bytes.Equal(was.data, is.data) {
 			h.news.Tell(id, Change{ID: id, Now: after.values()})
 		}
 	}

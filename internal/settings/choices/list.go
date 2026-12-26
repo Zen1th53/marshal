@@ -37,19 +37,19 @@ type Part struct {
 // when there is an error.
 func (b *Box) List(o Offered) (groups []Group, problem error) {
 	for _, c := range controls {
-		if c.id == Heat && !o.heat {
-			continue
-		}
-		data, from, err := b.Value(c.id)
+		data, from, note, err := b.Look(c.id)
 		if err != nil {
 			problem = err
+		}
+		if c.id == Heat && !o.heat {
+			continue
 		}
 		s := Setting{ID: c.id, Title: c.title, Why: c.why, Kind: c.kind, Value: data, From: from,
 			Default: bytes.Equal(data, b.first(c)), PerProject: c.perProject && b.project.Put != nil}
 		switch {
 		case c.own != nil:
 			s.Parts, s.Words, s.Note = c.own.draw(data, o)
-			if c.id == Accounts && len(s.Parts) == 0 && s.Note == "" {
+			if c.id == Accounts && len(s.Parts) == 0 && s.Note == "" && note == "" {
 				continue // nobody has two accounts, so there is nothing to choose
 			}
 		case c.id == StatusLine: // the father adds its items
@@ -66,6 +66,9 @@ func (b *Box) List(o Offered) (groups []Group, problem error) {
 			if c.id == Memory && len(o.remembered) > 0 {
 				s.Parts[0].About = map[string]string{"on": tells(o.remembered)}
 			}
+		}
+		if note != "" {
+			s.Note = strings.TrimSpace(note + " " + s.Note)
 		}
 		if len(groups) == 0 || groups[len(groups)-1].Heading != c.heading {
 			groups = append(groups, Group{Heading: c.heading})

@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"maps"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/settings/choices"
@@ -17,23 +18,21 @@ type Hand struct {
 // As returns the hand of a place, in words for the user, for example "Web window".
 func (h *Head) As(who string) Hand { return Hand{h, who} }
 
-var localEngines sync.Mutex
+var localWrites sync.Mutex
 
 // do makes one change and tells the watchers.
-func (d Hand) do(id string, f func(h *Head) error) error {
+func (d Hand) do(f func(h *Head) error) error {
 	d.h.mu.Lock()
 	defer d.h.mu.Unlock()
-	if id == choices.Engines {
-		if lock := d.h.lockEngines; lock != nil {
-			unlock, err := lock()
-			if err != nil {
-				return &choices.Problem{Sentence: "The engine settings could not be locked, so nothing was changed.", Cause: err}
-			}
-			defer unlock()
-		} else {
-			localEngines.Lock()
-			defer localEngines.Unlock()
+	if lock := d.h.lockEngines; lock != nil {
+		unlock, err := lock()
+		if err != nil {
+			return &choices.Problem{Sentence: "The settings could not be locked, so nothing was changed.", Cause: err}
 		}
+		defer unlock()
+	} else {
+		localWrites.Lock()
+		defer localWrites.Unlock()
 	}
 	d.h.who = d.who
 	return d.h.change(func() error { return f(d.h) })
@@ -55,20 +54,38 @@ func (d Hand) Set(ctx context.Context, id, optionID string) error {
 		if err != nil {
 			return err
 		}
-		return d.do(id, func(h *Head) error {
+		return d.do(func(h *Head) error {
 			if h.box != box {
 				return &choices.Problem{Sentence: "The project changed. Please choose again."}
 			}
 			return apply(h.box)
 		})
 	}
-	asked := d.h.askedNow()
+	asked, box := d.h.askedNow(), d.h.box
+	before, level, readErr := box.Value(id)
 	d.h.mu.Unlock()
+	if readErr != nil {
+		return readErr
+	}
 	data, err := choices.Chosen(ctx, asked, id, optionID)
 	if err != nil {
 		return err
 	}
-	return d.do(id, func(h *Head) error { return h.box.Keep(id, data) })
+	return d.do(func(h *Head) error {
+		if h.box != box {
+			return &choices.Problem{Sentence: "The project changed. Please choose again."}
+		}
+		if id == choices.Start || id == choices.Workers || id == choices.Permissions {
+			engines, _, err := box.Value(choices.Engines)
+			if err != nil {
+				return err
+			}
+			if !maps.Equal(asked.Off, choices.ReadOff(engines)) {
+				return &choices.Problem{Sentence: "The available engines changed. Please choose again."}
+			}
+		}
+		return box.KeepAfter(id, data, before, level)
+	})
 }
 
 // SetTestCommand keeps a test command that the user wrote, for this project. An
@@ -78,7 +95,7 @@ func (d Hand) SetTestCommand(command string) error {
 	if err != nil {
 		return err
 	}
-	return d.do(choices.TestCommand, func(h *Head) error { return h.box.Keep(choices.TestCommand, data) })
+	return d.do(func(h *Head) error { return h.box.Keep(choices.TestCommand, data) })
 }
 
 // ShowInStatusLine turns an item of the status line on or off.
@@ -94,8 +111,11 @@ func (d Hand) MoveInStatusLine(itemID string, earlier bool) error {
 const noItem = "The status line does not have this item."
 
 func (d Hand) changeLine(f func([]byte) ([]byte, bool), otherwise string) error {
-	return d.do(choices.StatusLine, func(h *Head) error {
-		data, _, _ := h.box.Value(choices.StatusLine) // Keep refuses when this failed
+	return d.do(func(h *Head) error {
+		data, _, err := h.box.Value(choices.StatusLine)
+		if err != nil {
+			return err
+		}
 		data, ok := f(data)
 		if !ok {
 			return &choices.Problem{Sentence: otherwise}
@@ -107,16 +127,16 @@ func (d Hand) changeLine(f func([]byte) ([]byte, bool), otherwise string) error 
 // OnlyHere gives this project its own value of a setting, at first the present
 // one; with own false the user's value counts here again.
 func (d Hand) OnlyHere(id string, own bool) error {
-	return d.do(id, func(h *Head) error { return h.box.Here(record(id), own) })
+	return d.do(func(h *Head) error { return h.box.Here(record(id), own) })
 }
 
 // Reset puts one setting back to its default. When this project has its own
 // value, only that one is changed.
 func (d Hand) Reset(id string) error {
-	return d.do(id, func(h *Head) error { return h.box.Back(record(id)) })
+	return d.do(func(h *Head) error { return h.box.Back(record(id)) })
 }
 
 // ResetAll puts every setting back to its default, the user's and this project's.
 func (d Hand) ResetAll() error {
-	return d.do(choices.Engines, func(h *Head) error { return h.box.BackAll() })
+	return d.do(func(h *Head) error { return h.box.BackAll() })
 }

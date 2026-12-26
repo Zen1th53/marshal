@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"unicode"
+	"unicode/utf8"
 )
 
 // testCommand is how the tests of a project are run; "" leaves it to Marshal.
@@ -43,7 +43,10 @@ var testCommand = own{
 			return write(""), nil
 		}
 		if a.Commands != nil {
-			commands, _ := a.Commands(ctx)
+			commands, err := a.Commands(ctx)
+			if err != nil {
+				return nil, refuse("The test commands of this project could not be listed just now.")
+			}
 			for _, c := range commands {
 				if option == commandID(c) && goodCommand(c) {
 					return write(c), nil
@@ -59,15 +62,15 @@ const foundCommand = "What Marshal finds"
 func commandID(command string) string { return TestCommand + "/" + url.PathEscape(command) }
 
 func goodCommand(s string) bool {
-	return s != "" && len(s) <= 500 && s == strings.TrimSpace(s) && !strings.ContainsFunc(s, unicode.IsControl)
+	return s != "" && clean(s) && utf8.RuneCountInString(s) <= 500 && s == strings.TrimSpace(s)
 }
 
 // Command turns the user's own test command into the value for Keep. An empty one
 // leaves it to Marshal again.
 func Command(command string) ([]byte, error) {
-	command = strings.TrimSpace(command)
+	command = strings.Trim(command, " ")
 	if command != "" && !goodCommand(command) {
-		return nil, refuse("A test command is one line of at most 500 letters.")
+		return nil, refuse("A test command is one line of at most 500 characters.")
 	}
 	return write(command), nil
 }

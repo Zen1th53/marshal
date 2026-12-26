@@ -186,6 +186,12 @@ func (b *Box) first(c control) []byte {
 
 // fits reports whether data is a value of this control.
 func (b *Box) fits(c control, data []byte) bool {
+	if !recognized(c.id, data) {
+		return false
+	}
+	if (c.id == Engines || c.id == WorkersOfEngine) && !validEach(c.id, data) {
+		return false
+	}
 	switch {
 	case c.id == StatusLine:
 		return b.line.Fits(data)
