@@ -158,13 +158,13 @@ func TestTwoModels(t *testing.T) {
 	o.end()
 	p.shows("console.run", "ready")
 
-	// For one message only the second answers; the lead stays the lead.
+	// The second keeps answering until the choice changes.
 	p.says(p.press(fields{"action": "who", "value": "second"}), "done")
 	p.shows("conversation.facts.who", "second")
 	if m := p.sendTo(o, "And you?"); m.Who != web.OnlySecond || m.Engine != "claude" {
 		t.Errorf("sent %+v", m)
 	}
-	p.shows("conversation.facts.who", "both")
+	p.shows("conversation.facts.who", "second")
 	o.say(words("Leave it.", true), finished(true))
 	o.end()
 	f = p.shows("thread.turns.1.second.state", "complete")
@@ -188,6 +188,9 @@ func TestTwoModels(t *testing.T) {
 	if at(f, "conversation.facts.second.provider") != "claude" || at(f, "conversation.facts.level.current") != "high" || o.lead.Engine != "codex" {
 		t.Errorf("not swapped: %v, kept %+v", at(f, "conversation.facts.second"), o.lead)
 	}
+
+	p.shows("conversation.facts.who", "lead")
+	p.says(p.press(fields{"action": "who", "value": "both"}), "done")
 
 	// The lead ends first. The other one still runs and can be stopped.
 	p.sendTo(o, "Once more")
@@ -353,6 +356,9 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	feed()
 	b.says(seen(".cp-seats"), "Lead: Opus", "Second: GPT", "Swap", "Remove the second model")
 	b.says(seen(".cp-two"), "GPT")
+	b.run(`document.querySelector(".cp-dialog").dispatchEvent(new Event("cancel")); document.querySelector(".cp-who").click()`)
+	b.says(seen(".cp-who-one"), "only Opus", "only GPT")
+	b.run(`press(document.querySelector(".cp-dialog"), "to both"); document.querySelector(".cp-two .cp-pick-model").click()`)
 	b.says(`document.querySelectorAll(".cp-seat").map(n => n.getAttribute("aria-pressed")).join()`, "false,true")
 	// The window shows the models of the second now. Another one is one press away.
 	b.run(`press(document.querySelector(".cp-makers"), "Claude"); document.querySelectorAll(".cp-models .cp-row").find(n => n.textContent.includes("Sonnet")).click()`)
@@ -365,11 +371,13 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	}
 	b.run(`press(document.querySelector(".cp-dialog"), "Lead: Opus")`)
 	b.says(`document.querySelector(".cp-models [aria-selected=true]").textContent`, "Opus")
-	b.says(seen(".cp-who"), "Who should answer?", "Both", "Only Opus", "Only Sonnet")
+	b.says(seen(".cp-who"), "to both")
+	b.run(`document.querySelector(".cp-dialog").dispatchEvent(new Event("cancel")); document.querySelector(".cp-who").click()`)
+	b.says(seen(".cp-who-one"), "to both", "only Opus", "only Sonnet")
 
 	// Who answers is told before the message goes.
 	b.run(`globalThis.write2 = text => { const box = document.querySelector(".cc-input"); box.value = text; box.dispatchEvent(new Event("input", {bubbles: true})); };
-	  press(document.querySelector(".cp-who"), "Only Sonnet"); write2("Hello"); press(document.getElementById("console-composer"), "Send")`)
+	  press(document.querySelector(".cp-dialog"), "only Sonnet"); write2("Hello"); press(document.getElementById("console-composer"), "Send")`)
 	p.waitFor("the message", func() bool { return o.last().Text == "Hello" })
 	if m := o.last(); m.Who != web.OnlySecond {
 		t.Errorf("sent %+v", m)
@@ -378,8 +386,11 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	o.end()
 	p.shows("console.run", "ready")
 	feed()
+	b.says(seen(".cp-who"), "only Sonnet")
 	b.says(`document.getElementById("console-thread").textContent`, "Hello", "Claude / Sonnet", "advises", "Advice.", "Let the lead act on this", "Swap")
 
+	b.run(`document.querySelector(".cp-who").click(); press(document.querySelector(".cp-dialog"), "to both")`)
+	p.shows("conversation.facts.who", "both")
 	p.sendTo(o, "Both now")
 	o.say(words("One.", false), words("Two.", true))
 	p.shows("thread.turns.1.second.state", "streaming")
@@ -535,4 +546,41 @@ func TestOneModelPickedInTheFirstReply(t *testing.T) {
 			p.shows("marshal.model", "gpt")
 		})
 	}
+}
+
+func TestMessageBoxFilesAndLimits(t *testing.T) {
+	t.Parallel()
+	b := newBrowser(t)
+	b.script("console-composer.js", "console-box.js", "console-provider.js", "console-functions.js", "console-level.js", "console-pair.js")
+	b.run(`
+	  const box = createConsoleComposer(), menu = createConsoleFunctions(box), sent = [];
+	  const provider = createConsoleProvider(box, {
+	    id: () => "1", attach: async () => ({status: "done", file: "attached"}),
+	    post: async body => { sent.push(body); return {status: "done", place: {folder: "/project/demo", branch: "main"}}; }
+	  }, () => () => {});
+	  document.body.append(box.element, menu.element);
+	  const state = {send: text => provider.take(text)};
+	  const voice = provider => ({provider, model: {current: "test"}, level: {}, can: {find: true}});
+	  const lead = voice("codex");
+	  lead.second = voice("claude");
+	  provider.update({act: {}, conversation: {id: "chat", facts: lead}, console: {status: {contextPct: 4}}, limits: [
+	    {provider: "codex", rows: [{label: "5h", percentLeft: 12}]},
+	    {provider: "codex", dispatch: true, rows: [{label: "5h", percentLeft: 92}]},
+	    {provider: "claude", rows: [{label: "weekly", percentLeft: 28, resetsAt: "2099-01-01T00:00:00Z"}]}
+	  ]}, state);
+	  menu.update(state, true);
+	  const arrow = box.element.querySelector(".cc-submit"), line = box.element.querySelector(".cp-facts");
+	  press(box.element, "+")`)
+	b.says(`menu.element.textContent`, "Attach a file", "Name a file")
+	b.says(`line.querySelector("[data-part=folder]").title`, "/project/demo")
+	b.says(`line.textContent`, "demo", "main", "ctx 4%", "Codex", "5h 92%", "Claude", "week 28%")
+	b.says(`line.querySelector(".cp-low").parentElement.title`, "resets")
+	b.says(`String(arrow.disabled)`, "true")
+	b.run(`press(menu.element, "Attach a file"); const picker = box.element.querySelector(".cp-bar input");
+	  picker.files = [{name: "note.txt", type: "text/plain", size: 12}]; picker.dispatchEvent(new Event("change"))`)
+	b.says(`String(arrow.disabled)`, "false")
+	b.run(`arrow.click()`)
+	b.says(`sent.find(body => body.action === "send").files.join()`, "attached")
+	b.says(`String(arrow.disabled)`, "true")
+	b.calm()
 }

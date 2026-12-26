@@ -10,10 +10,14 @@
 @media (pointer: coarse), (max-width: 640px) { .console-thread .ct-voice-stop { min-height: 44px; } }
 
 /* Beside the message box: the second as another chip, and who answers this message. */
-#console-shell .cp-bar:has(.cp-who:not([hidden])) { flex-wrap:wrap; }
 #console-shell .cp-two:not([hidden])::before { content:"+"; align-self:center; padding-inline-start:8px; color:var(--muted); font:12.5px var(--mono); }
-#console-shell .cp-who { flex:none; display:inline-flex; flex-wrap:wrap; align-items:center; gap:0 2px; max-width:100%; }
-#console-shell .cp-who-ask { padding-inline:8px 4px; color:var(--muted); font:12.5px var(--sans); }
+#console-shell .console-compose .cp-who {
+  max-width:min(39vw,240px); white-space:normal; overflow-wrap:anywhere;
+  border-inline-end:1px solid currentColor; border-radius:0; padding-inline-end:24px; position:relative;
+}
+#console-shell .cp-who::after { content:"⌄"; position:absolute; right:8px; }
+#console-shell .cp-dialog[data-kind="recipients"] { --cp-wide:min(260px,calc(100vw - 24px)); }
+#console-shell .console-compose .cp-who-one { display:block; width:100%; text-align:start; overflow-wrap:anywhere; }
 #console-shell .console-compose .cp-who-one[aria-pressed="true"] { color:var(--text); background:var(--hover); font-weight:500; }
 
 /* In the model window. */
@@ -30,9 +34,5 @@
 
 /* On a phone each of them has a line of its own, and none is behind the dots. */
 @media (max-width:640px) {
-  #console-shell .cp-bar:has(.cp-who:not([hidden])) { grid-area:2 / 1 / auto / 8; }
-  #console-shell .cp-bar:has(.cp-who:not([hidden])) > .cp-pair:not(.cp-two) { flex:0 0 100%; box-sizing:border-box; padding-inline-end:150px; }
   #console-shell .cp-bar > .cp-two:not([hidden]) { flex:0 0 100%; }
-  #console-shell .cp-bar:not([data-open="true"]) > .cp-who:not([hidden]), #console-shell .cp-bar > .cp-who:not([hidden]) { display:inline-flex; flex:0 0 100%; }
-  #console-shell .cp-who-ask { flex:0 0 100%; }
 }
