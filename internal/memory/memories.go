@@ -129,7 +129,7 @@ func (h *Head) Search(text string) ([]Memory, error) {
 func (h *Head) Recall(task string, limit int) (Found, error) {
 	kept, byID, err := h.kept()
 	f := recall.ForTask(kept, task, limit)
-	return Found{pick(f.Memories, byID), f.Text, f.Left}, err
+	return Found{Memories: pick(f.Memories, byID), Text: f.Text}, err
 }
 
 // ForNewSession returns the text for the first message of an engine session that
