@@ -3,12 +3,14 @@ package project
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"path/filepath"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/project/backup"
+	"github.com/Zen1th53/marshal/internal/project/logs"
+	"github.com/Zen1th53/marshal/internal/project/running"
+	"github.com/Zen1th53/marshal/internal/project/state"
 )
 
 // Copy is a saved copy of what Marshal keeps for a project: its records, its
@@ -26,7 +28,7 @@ var (
 	// ErrCopyDamaged refuses a copy that is not whole.
 	ErrCopyDamaged = backup.ErrDamaged
 	// ErrOpenElsewhere refuses to replace what another Marshal is using.
-	ErrOpenElsewhere = errors.New("another Marshal has this project open; close it first")
+	ErrOpenElsewhere = errors.New("Another Marshal already has this project open.")
 )
 
 // SaveCopy saves a copy. No place is in it by itself, because some are
@@ -35,6 +37,11 @@ var (
 // a dot is a single file: "architecture/map.json". All are written in small
 // letters. One that is not there is no error; the copy remembers that. A file that changes meanwhile can make the saving fail.
 func (p *Project) SaveCopy(places ...string) (Copy, error) {
+	release, err := p.access(true)
+	if err != nil {
+		return Copy{}, err
+	}
+	defer release()
 	c, err := p.copies.Save(p.home, backup.Manifest{Project: p.ID, Folder: p.Folder, Places: places})
 	if err != nil {
 		return Copy{}, err
@@ -74,27 +81,46 @@ func (p *Project) CheckCopy(id string) error { return p.copies.Check(id) }
 // what is there now is first saved as a copy, which is returned. The journal
 // stays; a missing one is brought back.
 //
-// Nothing may use the project meanwhile. Another Marshal that has entered is
-// seen and refuses it; this program must have no answer and no work running,
-// and must open everything of the project anew afterwards.
+// Stop work first and keep the Presence through restore and restart.
+// Reopen project data before accepting work again.
 func (p *Project) RestoreCopy(id string) (before Copy, err error) {
-	running, err := p.Running()
+	p.life.Lock()
+	defer p.life.Unlock()
+	if p.owner == nil {
+		release, err := p.claim()
+		if err != nil {
+			return Copy{}, err
+		}
+		defer release()
+		if p.closed {
+			return Copy{}, errors.New("Reopen this project before restoring a copy.")
+		}
+	}
+	unlock, err := running.Lock(filepath.Join(p.home, "data.lock"), false)
+	if err != nil {
+		return Copy{}, errors.New("Marshal could not lock the project data for restore.")
+	}
+	defer unlock()
+	if err := backup.Recover(p.home); err != nil {
+		return Copy{}, err
+	}
+	live, err := p.Running()
 	if err != nil {
 		return Copy{}, err
 	}
-	for _, r := range running {
+	for _, r := range live {
 		if r.Same && !r.Self {
 			return Copy{}, ErrOpenElsewhere
 		}
 	}
-	saved, err := p.copies.Restore(id, p.home, backup.Manifest{Project: p.ID, Folder: p.Folder})
+	saved, err := p.copies.Restore(id, p.home, backup.Manifest{Project: p.ID, Folder: p.Folder}, state.ValidRecord)
 	if saved.ID != "" {
 		before = p.outwardCopy(saved)
 	}
 	if err != nil {
 		return before, err
 	}
-	_ = p.Log(Line{Kind: "copy", Text: "A saved copy of the project's data was brought back."})
+	_ = p.journal.Append(logs.Line{Time: time.Now().UTC(), Kind: "copy", Text: "A saved copy of the project's data was brought back."})
 	return before, nil
 }
 
@@ -102,7 +128,7 @@ func (p *Project) RestoreCopy(id string) (before Copy, err error) {
 func (p *Project) OpenCopy(id string) (io.ReadCloser, error) {
 	f, err := p.copies.Open(id)
 	if err != nil {
-		return nil, fmt.Errorf("the copy cannot be opened: %w", err)
+		return nil, errors.New("Marshal could not open the copy.")
 	}
 	return f, nil
 }
@@ -120,7 +146,7 @@ func (p *Project) TakeCopy(from io.Reader) (Copy, error) {
 // RemoveCopy removes a copy. Removing one that is not there is no error.
 func (p *Project) RemoveCopy(id string) error {
 	if err := p.copies.Remove(id); err != nil {
-		return fmt.Errorf("the copy cannot be removed: %w", err)
+		return errors.New("Marshal could not remove the copy.")
 	}
 	return nil
 }

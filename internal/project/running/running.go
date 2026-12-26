@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -23,6 +22,8 @@ type Marshal struct {
 	File string `json:"-"` // tells one from another
 }
 
+var ErrBusy = errors.New("The project is in use.")
+
 const suffix = ".run"
 
 // Entry is the file of a running Marshal. It is locked as long as the program
@@ -37,7 +38,7 @@ type Entry struct {
 func Enter(dir string, m Marshal) (*Entry, error) {
 	e, err := enter(dir, m)
 	if err != nil {
-		return nil, fmt.Errorf("this Marshal cannot be listed as running: %w", err)
+		return nil, errors.New("Marshal could not register this launch.")
 	}
 	return e, nil
 }
@@ -82,7 +83,7 @@ func List(dir string, leftBy func(Marshal)) ([]Marshal, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the running Marshals cannot be listed: %w", err)
+		return nil, errors.New("Marshal could not list the running programs.")
 	}
 	var all []Marshal
 	for _, entry := range entries {
