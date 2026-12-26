@@ -80,7 +80,7 @@ func TestFailedStepSaysBoth(t *testing.T) {
 	} {
 		told := engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{State: engines.Broken, Output: one.printed, Why: one.why}}
 		reply, worker := fromEngine(told), toWorkEvent(told)
-		if a, b, c := reply.Activity.Output, toWebWorkEvent(worker).Activity.Output, toTerminalWorkEvent(worker).Output; a != one.want || b != one.want || c != one.want {
+		if a, b, c := reply.Activity.Output, toWebWorkEvent(worker).Activity.Output, (&root{}).toTerminalWorkEvent(worker).Output; a != one.want || b != one.want || c != one.want {
 			t.Errorf("%q and %q: %q, %q, %q", one.printed, one.why, a, b, c)
 		}
 	}

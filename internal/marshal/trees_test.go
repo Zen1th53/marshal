@@ -577,6 +577,7 @@ func TestChosenPlaceChanged(t *testing.T) {
 	w.write("screens/shop.js", "import '../lists/goods.js'\nexport const mine = 1\n")
 	w.commit()
 	w.restart()
+	k = w.run("the work after a restart", "greeting", finished)
 	const changed = "This place changed. Choose it again."
 	if why := w.accept(k); why != changed || w.has("screens/greeting.js") {
 		t.Fatalf("%q", why)
@@ -825,8 +826,10 @@ func TestPlanAsksForABranch(t *testing.T) {
 		grows  bool
 	}{{"no", false}, {"grow", true}} {
 		var last work.Event
+		said := ""
 		for e := range w.r.plan(t.Context(), work.PlanOrder{Text: "Let customers pay"}) {
 			last = e
+			said += e.Text
 			if e.Kind == work.Asked {
 				if e.Job == "" || !strings.Contains(e.Question.Text, "payments") {
 					t.Fatalf("%+v", e)
@@ -837,7 +840,7 @@ func TestPlanAsksForABranch(t *testing.T) {
 			}
 		}
 		all, err := w.r.work.Tasks()
-		if err != nil || w.has("payments/node.json") != c.grows || (len(all) == 1 && all[0].Head == "payments") != c.grows || (last.Kind == work.Finished) != c.grows {
+		if err != nil || w.has("payments/node.json") != c.grows || (len(all) == 1 && all[0].Head == "payments") != c.grows || last.Kind != work.Finished || strings.Contains(said, "postponed") == c.grows {
 			t.Fatalf("%s: %+v %+v %v", c.choice, last, all, err)
 		}
 	}

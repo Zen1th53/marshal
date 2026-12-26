@@ -47,19 +47,20 @@ func (r *root) needsOfWeb() web.Needs {
 			all, err := r.opened.Figures()
 			return convert(all, toWebFigure), err
 		}},
-		Browsers: web.Browsers{
-			Kept: func() ([]byte, error) {
-				p, _, err := r.opened.Get(browserKind, browserKey)
-				return p.Bytes, err
-			},
-			Keep: func(data []byte) error {
-				return r.opened.Put(project.Record{Kind: browserKind, Key: browserKey, Bytes: data})
-			},
-		},
+		Browsers: browsersOf(r.opened),
 		Logs: web.LogsNeeds{LastLines: func(n int) ([]web.LogLine, error) {
 			lines, err := r.opened.LastLines(n)
 			return convert(lines, func(l project.Line) web.LogLine { return web.LogLine{Time: l.Time, Text: lineShown(l), Kind: l.Kind} }), err
 		}},
+	}
+}
+
+func browsersOf(p *project.Project) web.Browsers {
+	return web.Browsers{
+		Kept: func() ([]byte, error) { return bytesOf(p.Get(browserKind, browserKey)) },
+		Keep: func(data []byte) error {
+			return p.Put(project.Record{Kind: browserKind, Key: browserKey, Bytes: data})
+		},
 	}
 }
 
@@ -336,6 +337,7 @@ var (
 		conversation.ActivityStep:  web.ActivityStep,
 		conversation.Asked:         web.Asked,
 		conversation.Answered:      web.Answered,
+		conversation.Withdrawn:     web.Answered,
 		conversation.ContextFilled: web.ContextFigure,
 		conversation.Note:          web.Note,
 		conversation.Finished:      web.Finished,
@@ -368,6 +370,8 @@ func toWebEvent(e conversation.Event) web.Event {
 		SignIn: toWebSignIn(e.SignIn), Missing: e.Missing || e.Useless || e.AccountGone, Limited: e.Limited, Second: e.Voice == conversation.SeatSecond,
 	}
 	switch {
+	case e.Kind == conversation.Withdrawn:
+		out.Question.Withdrawn = true
 	case e.Kind == conversation.AddedToTurn && e.Added != nil:
 		out.Added = toWebAdded(*e.Added)
 	case e.Kind == conversation.ContextFilled:
@@ -423,7 +427,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: toWebReply(t.Notes, t.Reply),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff, EndedByMarshal: t.EndedByMarshal,
-		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Steps: convert(t.Steps, toWebStep),
+		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Steps: convert(t.Steps, toWebStep), After: t.After,
 	}
 	if t.Second != nil {
 		out.Who = toWebWho[t.Who]

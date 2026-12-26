@@ -4,4 +4,6 @@
 # folder: names: reason        (* is every function; "/..." is also what lies below)
 
 internal/terminal/device: Attach: the made-up terminal of the window's tests, which only another package can use.
-internal/work: Head.PrepareAs: makes a folder without a repository ready with a name for Git; no window asks for that name yet.
+internal/work: Head.Accept, Head.AcceptPast, Head.Decline: a click without the version that the window showed; the windows use Head.Decide, and only the branch's own tests still use these.
+internal/install: Head.Uninstall: takes the program away from this computer; no window offers it yet.
+internal/install/uninstall: *: the same.

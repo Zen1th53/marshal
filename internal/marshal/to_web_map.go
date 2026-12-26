@@ -163,6 +163,9 @@ var toWebMapKind = map[architecture.Kind]string{
 }
 
 func toWebMapEvent(e architecture.Event) web.MapEvent {
+	if e.Kind == architecture.KindWithdrawn {
+		return web.MapEvent{Kind: web.MapAsked, Question: web.MapQuestion{ID: e.Question.ID, Withdrawn: true}}
+	}
 	return web.MapEvent{
 		Kind: toWebMapKind[e.Kind], Text: e.Text, On: e.Thinking.On, Activity: web.MapActivity(e.Activity),
 		Question: web.MapQuestion{ID: e.Question.ID, Text: e.Question.Text, Reason: e.Question.Reason, Plan: e.Question.Plan,

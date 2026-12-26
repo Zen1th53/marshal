@@ -29,6 +29,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case len(args) == 0:
 		if err := start(stdout); err != nil {
 			fmt.Fprintln(stderr, "marshal:", err)
+			if there := (*openedElsewhere)(nil); errors.As(err, &there) && there.link != "" {
+				fmt.Fprintf(stdout, "Its page is at %s\nThis link opens one page, within five minutes.\n", there.link)
+			}
 			return 1
 		}
 		return 0
@@ -104,7 +107,7 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	var browse func(string) error
 	if os.Getenv("MARSHAL_WEB_OPEN") != "0" {
 		browse = openBrowser
-		if now, _ := r.settings.Values(); now.OpenWeb && !again && r.other == "" { // the values are good also with an error; a page that is open opens again by itself
+		if now, _ := r.settings.Values(); now.OpenWeb && !again { // the values are good also with an error; a page that is open opens again by itself
 			if link, err := r.window.Link(); err == nil {
 				_ = browse(link) // without a browser Marshal works all the same
 			}
@@ -120,13 +123,6 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	link, err := r.window.Link()
 	if err != nil {
 		return err
-	}
-	if r.other != "" {
-		fmt.Fprintf(stdout, "%s\nIts page is at %s\nThis link opens one page, within five minutes.\n", isOpenElsewhere, r.other)
-		return nil
-	}
-	if is, _ := openElsewhere(r.opened); is {
-		fmt.Fprintln(stdout, isOpenElsewhere)
 	}
 	fmt.Fprintf(stdout, "Marshal is open at %s\nThis link opens one page, within five minutes.\nClosing Marshal stops the work that is running.\n", link)
 	<-ctx.Done()

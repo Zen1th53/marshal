@@ -91,9 +91,8 @@ type talk struct {
 	engineTitle string
 
 	conversation string
-	introduced   bool // its engine gets no introduction, because it knows this conversation
-	// Only Send uses these, and a session answers one message at a time.
-	sent bool        // a message went to it
+	held         bool // it was opened with the tools of a project that is kept as a tree
+	// Only Send uses it, and a session answers one message at a time.
 	told memory.Told // what it knows of the memory
 
 	mu   sync.Mutex
@@ -203,9 +202,6 @@ func (r *root) withModes(t *talk, in <-chan engines.Event) <-chan conversation.E
 					return
 				}
 				tell()
-				if withdrawn(e) {
-					continue
-				}
 				r.measureLimit(e, t.engine, t.account)
 				out <- fromEngine(e)
 				if e.Kind == engines.KindFinished || e.Kind == engines.KindFailed {

@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -211,7 +212,7 @@ func settingsOfGit(t *testing.T, more string) {
 
 // open is a first start.
 func open(h *heads, folder, state string, port int) (*root, error) {
-	return openAfter(h, folder, state, port, "")
+	return openAfter(h, opening{folder: folder}, state, port)
 }
 
 // beginWith opens a project that has code already: the first message in an empty folder is
@@ -358,9 +359,12 @@ func (p *page) post(path string, body map[string]any) answer {
 	return out
 }
 
+// presses gives every press a name of its own, as the page does.
+var presses atomic.Int64
+
 func (p *page) conversation(f frame, action, target string) answer {
 	p.t.Helper()
-	return p.post("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": action, "target": target, "request": action + target})
+	return p.post("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": action, "target": target, "request": fmt.Sprint(action, presses.Add(1))})
 }
 
 func (p *page) act(f frame, button string, body map[string]any) {
@@ -576,24 +580,26 @@ func TestTerminalGoesOnInItsConversation(t *testing.T) {
 		t.Fatalf("not the engines: %+v %v", list, err)
 	}
 	send(terminal.Message{Text: "Go on", Conversation: id, Engine: "claude", Model: "opus", Effort: list[0].Models[0].Levels[1].ID})
-	if o := <-engine.opened; o.Model != "opus" || o.Effort != "high" {
+	o := <-engine.opened
+	if o.Model != "opus" || o.Effort != "high" {
 		t.Fatalf("not the choice: %+v", o)
 	}
 	// A permission mode goes to the open session. What the engine changes between two
-	// messages is told with the next reply and stays with the conversation.
+	// messages is told at once and stays with the conversation.
 	send(terminal.Message{Text: "Go on", Conversation: id, Engine: "claude", Permission: "edits"})
 	if now := engine.mode.Load(); now != "edits" || len(engine.opened) != 0 {
 		t.Fatalf("the open session is in %v, %d were opened", now, len(engine.opened))
 	}
+	news := needs.News(ctx)
 	engine.mode.Store("plans")
-	var told []string
-	for e := range needs.Send(ctx, terminal.Message{Text: "Go on", Conversation: id}) {
-		if e.Kind == terminal.PermissionChanged {
-			told = append(told, e.Permission)
-		}
+	o.ModesChanged(playedModes("plans"))
+	told := next(t, news)
+	for told.Kind != terminal.PermissionMoved {
+		told = next(t, news)
 	}
-	if len(told) != 1 || told[0] != "plans" || len(list[0].Permissions) != 3 || list[0].UsualPermission != "asks" {
-		t.Fatalf("not the engine's modes: %q %+v", told, list[0])
+	send(terminal.Message{Text: "Go on", Conversation: id})
+	if now := engine.mode.Load(); now != "plans" || told.Permission != "plans" || len(list[0].Permissions) != 3 || list[0].UsualPermission != "asks" {
+		t.Fatalf("not the engine's modes: %v %+v %+v", now, told, list[0])
 	}
 	if past, err := needs.OpenConversation(ctx, id); err != nil || past[len(past)-2].Choice.Permission != "plans" {
 		t.Fatalf("the mode is not kept: %+v %v", past, err)

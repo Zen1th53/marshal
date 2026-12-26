@@ -9,6 +9,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/memory"
 )
 
 // How an engine is used as the settings say: which ones are switched off, and with
@@ -46,9 +47,7 @@ func (r *root) answer(s engines.Session, question, choice string) error {
 	return failed(r.engines.Answer(s, question, choice))
 }
 
-// withdrawn says that the engine takes a question back. No branch behind the root can take
-// that in, so it is left out there: the question goes with the end of its reply, and a click
-// on it is told that it is no longer open.
+// withdrawn says that the engine takes a question back. Only the ID comes with it.
 func withdrawn(e engines.Event) bool { return e.Kind == engines.KindQuestion && e.Question.Withdrawn }
 
 // openSession opens an engine as the settings say. chat is true only for a
@@ -109,10 +108,11 @@ type talks struct {
 	mu             sync.Mutex
 	ofConversation map[string]*talk
 	ofEngine       map[string]engines.Session
+	introduced     map[string]memory.Told // see introduces
 }
 
 func newTalks() talks {
-	return talks{look: make(chan struct{}, 1), ofConversation: map[string]*talk{}, ofEngine: map[string]engines.Session{}}
+	return talks{look: make(chan struct{}, 1), ofConversation: map[string]*talk{}, ofEngine: map[string]engines.Session{}, introduced: map[string]memory.Told{}}
 }
 
 func (t *talks) opened(conversation, engine string, one *talk) {

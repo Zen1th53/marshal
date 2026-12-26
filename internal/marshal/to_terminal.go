@@ -322,6 +322,7 @@ var (
 		conversation.ActivityStep:  terminal.Activity,
 		conversation.Asked:         terminal.Question,
 		conversation.Answered:      terminal.Answered,
+		conversation.Withdrawn:     terminal.Question,
 		conversation.ContextFilled: terminal.Context,
 		conversation.Note:          terminal.Note,
 		conversation.Progress:      terminal.Progress,
@@ -335,14 +336,16 @@ var (
 	}
 	toTerminalPlace = map[leads]terminal.SaidPage{toSettings: terminal.SaidSettings, toBranches: terminal.SaidBranch}
 	toTerminalNews  = map[conversation.NewsKind]terminal.NewsKind{
-		conversation.NewsStarted:  terminal.ReplyBegan,
-		conversation.NewsAsked:    terminal.ReplyAsks,
-		conversation.NewsAnswered: terminal.ReplyGoesOn,
-		conversation.NewsEnded:    terminal.ReplyEnded,
-		conversation.NewsWaiting:  terminal.QueueChanged,
-		conversation.NewsMode:     terminal.PermissionMoved,
-		conversation.NewsVoices:   terminal.PairChanged,
-		conversation.NewsSettled:  terminal.Settled,
+		conversation.NewsStarted:   terminal.ReplyBegan,
+		conversation.NewsAsked:     terminal.ReplyAsks,
+		conversation.NewsAnswered:  terminal.ReplyGoesOn,
+		conversation.NewsWithdrawn: terminal.ReplyGoesOn,
+		conversation.NewsEnded:     terminal.ReplyEnded,
+		conversation.NewsWaiting:   terminal.QueueChanged,
+		conversation.NewsMode:      terminal.PermissionMoved,
+		conversation.NewsVoices:    terminal.PairChanged,
+		conversation.NewsRemarked:  terminal.Remarked,
+		conversation.NewsSettled:   terminal.Settled,
 	}
 	toTerminalState = map[conversation.ActivityState]terminal.ActivityState{
 		conversation.ActivityStarted: terminal.ActivityStarted,
@@ -367,6 +370,8 @@ func toTerminalEvent(e conversation.Event) terminal.Event {
 		if e.Added != nil {
 			out.Text, out.Files = e.Added.Text, convert(e.Added.Files, toTerminalFile)
 		}
+	case conversation.Withdrawn:
+		out.QuestionID, out.Withdrawn = e.Question.ID, true
 	case conversation.Asked:
 		out.Text, out.Plan, out.Reason = e.Question.Text, e.Question.Plan, e.Question.Reason
 		out.At = e.Question.At

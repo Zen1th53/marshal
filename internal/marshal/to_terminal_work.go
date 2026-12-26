@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,10 +19,17 @@ func (r *root) workOfTerminal() terminal.Work {
 	return terminal.Work{
 		Functions: func(ctx context.Context) []terminal.Function {
 			return convert(r.work.Functions(ctx), func(f work.Function) terminal.Function {
-				return terminal.Function{ID: f.ID, Name: f.Name, Does: f.Does, Ready: f.Ready, Why: f.Why, Prepare: (*terminal.Preparation)(f.Prepare)}
+				out := terminal.Function{ID: f.ID, Name: f.Name, Does: f.Does, Ready: f.Ready, Why: f.Why, Prepare: (*terminal.Preparation)(f.Prepare)}
+				if f.Prepare != nil && r.nameless(ctx) {
+					out.GitNames = convert(r.namesForGit(), func(n nameForGit) terminal.QuestionChoice {
+						return terminal.QuestionChoice{ID: n.id, Label: n.label()}
+					})
+				}
+				return out
 			})
 		},
-		Prepare: r.work.Prepare,
+		Prepare:   r.work.Prepare,
+		PrepareAs: r.prepareAs,
 		Plan: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
 			return r.ofTerminal(r.plan(r.untilClosed(ctx), work.PlanOrder{Text: text, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission),
 				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
@@ -46,12 +52,12 @@ func (r *root) workOfTerminal() terminal.Work {
 			return r.ofTerminal(r.review(r.untilClosed(ctx), work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Runs: func() ([]terminal.Run, error) {
-			all, err := r.work.Runs()
+			all, err := r.runsShown(&r.onGlass)
 			return convert(all, func(k work.Run) terminal.Run {
 				out := toTerminalRun(k)
 				out.TreeCheck = toTerminalTreeCheck(r.checkOf(k))
-				if k.Connection != nil {
-					out.Connections = []terminal.TreeJoin{{ID: joinOnly, Text: strings.Join(k.Join, "\n")}}
+				if id, text := r.connectionOf(k); id != "" {
+					out.Connections = []terminal.TreeJoin{{ID: id, Text: text}}
 				}
 				return out
 			}), err
@@ -61,22 +67,22 @@ func (r *root) workOfTerminal() terminal.Work {
 			if !runs {
 				return nil, false
 			}
-			return relayUntil(ctx, events, toTerminalWorkEvent), true
+			return relayUntil(ctx, events, r.toTerminalWorkEvent), true
 		},
 		Diff: func(ctx context.Context, run string) (terminal.Diff, error) {
 			d, err := r.work.Diff(ctx, run)
 			return toTerminalDiff(d), err
 		},
-		Accept: func(ctx context.Context, run string) (terminal.Delivery, error) {
-			d, err := r.accept(ctx, run)
+		Accept: func(ctx context.Context, run, conversation string) (terminal.Delivery, error) {
+			d, err := r.accept(ctx, &r.onGlass, run, conversation)
 			return terminal.Delivery(d), err
 		},
-		AcceptPast: func(ctx context.Context, run string, files []string, aside bool) (terminal.Delivery, string, error) {
-			d, said, err := r.acceptPast(ctx, run, files, aside)
+		AcceptPast: func(ctx context.Context, run, conversation string, files []string, aside bool) (terminal.Delivery, string, error) {
+			d, said, err := r.acceptPast(ctx, &r.onGlass, run, conversation, files, aside)
 			return terminal.Delivery(d), said, err
 		},
 		Decline: func(ctx context.Context, run string) (terminal.Delivery, error) {
-			d, err := r.decline(ctx, run)
+			d, err := r.decline(ctx, &r.onGlass, run)
 			return terminal.Delivery(d), err
 		},
 		Usual: func(what string) terminal.Choice {
@@ -217,6 +223,9 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		StopJob:   r.stopJob,
 		AnswerJob: r.answerJob,
+		AnswerJobWith: func(job, question, choice string, with terminal.Choice) error {
+			return r.answerJobWith(job, question, choice, fromTerminalChoice(with), r.modeOfOrder(with.EngineID, with.Permission))
+		},
 	}
 }
 
@@ -262,7 +271,7 @@ func (r *root) untilClosed(ctx context.Context) context.Context {
 func (r *root) ofTerminal(in <-chan work.Event) <-chan terminal.Event {
 	return relay(in, func(e work.Event) terminal.Event {
 		r.begun.add(e.Job)
-		return toTerminalWorkEvent(e)
+		return r.toTerminalWorkEvent(e)
 	})
 }
 
@@ -327,7 +336,7 @@ func toTerminalWorkButton(b *work.Button) *terminal.Button {
 	return &terminal.Button{Title: b.Title, Does: b.Address}
 }
 
-func toTerminalWorkEvent(e work.Event) terminal.Event {
+func (r *root) toTerminalWorkEvent(e work.Event) terminal.Event {
 	out := terminal.Event{Kind: toTerminalWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, AccountGone: e.AccountGone, Button: toTerminalWorkButton(e.Button), Limit: toTerminalLimit(e.Limit),
 		Facts: terminal.Facts{Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: int(e.Facts.TokensIn), TokensOut: int(e.Facts.TokensOut), Took: e.Facts.Duration}}
 	switch e.Kind {
@@ -346,6 +355,17 @@ func toTerminalWorkEvent(e work.Event) terminal.Event {
 		out.Choices = convert(e.Question.Choices, func(c work.Choice) terminal.QuestionChoice {
 			return terminal.QuestionChoice(c)
 		})
+		if e.Question.ID == "start-"+e.Job { // whether a worker may start; its settings can be changed on the card
+			at := slices.IndexFunc(e.Question.Choices, func(c work.Choice) bool { return !c.No })
+			for _, j := range r.work.Jobs() {
+				if j.ID == e.Job && at >= 0 {
+					out.StartID = e.Question.Choices[at].ID
+					out.StartWith = terminal.Choice{EngineID: j.With.Engine, ModelID: j.With.Model, Effort: j.With.Effort, Permission: j.Mode.ID}
+				}
+			}
+		}
+	case work.Withdrawn:
+		out.QuestionID, out.Withdrawn = e.Question.ID, true
 	}
 	return out
 }
@@ -364,6 +384,7 @@ var (
 		work.Thinking:     terminal.Thinking,
 		work.ActivityStep: terminal.Activity,
 		work.Asked:        terminal.Question,
+		work.Withdrawn:    terminal.Question,
 		work.Progress:     terminal.Progress,
 		work.ModeIs:       terminal.PermissionChanged,
 		work.ToDo:         terminal.ToDo,

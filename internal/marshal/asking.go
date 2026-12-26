@@ -133,6 +133,14 @@ func (r *root) answerJob(job, question, choice string) error {
 	return r.work.Answer(job, question, choice)
 }
 
+// answerJobWith also says who is to do the work, for the question whether it may start.
+func (r *root) answerJobWith(job, question, choice string, with work.EngineChoice, mode work.Mode) error {
+	if r.branches.answered(question, choice) {
+		return nil
+	}
+	return r.work.AnswerWith(job, question, choice, with, mode)
+}
+
 func (r *root) stopJob(job string) {
 	if !r.branches.answered(job, "stop") {
 		r.work.Stop(job)
@@ -197,6 +205,12 @@ var errNoPlace = errors.New("This work has no branch in the project's tree yet, 
 
 const notNow = "The branch was not grown, so nothing was started."
 
+// leftForLater is the user's own "Not now": a plan goes on without the tasks of this branch.
+type leftForLater struct{}
+
+func (leftForLater) Error() string { return notNow }
+func (leftForLater) Unwrap() error { return work.ErrBranchDeferred }
+
 // resolve finds the one head for a task, and asks when there is none. The work branch keeps
 // the project locked while it merges, so for a run that is there already nobody is asked.
 func (r *root) resolve(ctx context.Context, t work.Task) (work.TreeHead, error) {
@@ -234,8 +248,11 @@ func (r *root) resolve(ctx context.Context, t work.Task) (work.TreeHead, error) 
 		return work.TreeHead{}, errNoPlace
 	}
 	yes, ok := ask(ctx, "Grow the branch "+address+" for “"+words+"”?", "", []work.Choice{{ID: "grow", Label: "Grow this branch"}, {ID: "no", Label: "Not now", No: true}})
-	if !ok || yes != "grow" {
+	if !ok {
 		return work.TreeHead{}, errors.New(notNow)
+	}
+	if yes != "grow" {
+		return work.TreeHead{}, leftForLater{}
 	}
 	head, err := delivers(r, func() (architecture.TreeHead, error) {
 		return r.grow(context.WithoutCancel(ctx), address, words)

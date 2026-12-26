@@ -90,9 +90,6 @@ const (
 	earlierSaid     = "earlier-said/" // and the sentence, for one that stays true
 )
 
-// isOpenElsewhere is said when another Marshal has the project open.
-const isOpenElsewhere = "Marshal is already open in this folder, in another window or terminal."
-
 // isOpenInOlder is said for as long as it is so.
 var isOpenInOlder = notice{id: "earlier-open", text: "An older Marshal has this folder open too."}
 
@@ -100,9 +97,6 @@ var isOpenInOlder = notice{id: "earlier-open", text: "An older Marshal has this 
 // Marshal starts or ends, and whether its work was taken in here, until life ends.
 func (r *root) readEarlier() {
 	defer close(r.before.left)
-	if is, _ := openElsewhere(r.opened); is {
-		r.before.tell(isOpenElsewhere)
-	}
 	changes, works := r.opened.EarlierRuns(r.life), r.work.Changed(r.life)
 	runs := <-changes // the first one comes at once
 	if runs {

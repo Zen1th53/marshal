@@ -15,6 +15,7 @@ func takeIn(t *testing.T, r *root, p *page, branch string) {
 	if err != nil || len(runs) == 0 || runs[0].Branch != branch {
 		t.Fatalf("not taken in: %+v %v", runs, err)
 	}
+	p.until("it on the page", rawHas(runs[0].ID))
 	p.do("work", "accept", map[string]any{"id": runs[0].ID})
 }
 

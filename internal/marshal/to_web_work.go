@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
@@ -19,10 +18,15 @@ func (r *root) workOfWeb() web.WorkNeeds {
 	return web.WorkNeeds{
 		Functions: func(ctx context.Context) []web.Function {
 			return convert(r.work.Functions(ctx), func(f work.Function) web.Function {
-				return web.Function{ID: f.ID, Name: f.Name, Does: f.Does, Ready: f.Ready, Why: f.Why, Prepare: (*web.Preparable)(f.Prepare)}
+				out := web.Function{ID: f.ID, Name: f.Name, Does: f.Does, Ready: f.Ready, Why: f.Why}
+				if p := f.Prepare; p != nil {
+					out.Prepare = &web.Preparable{NeedsIdentity: r.nameless(ctx), Button: p.Button, Does: p.Does}
+				}
+				return out
 			})
 		},
-		Prepare: r.work.Prepare,
+		Prepare:   r.work.Prepare,
+		PrepareAs: r.work.PrepareAs,
 		Plan: func(ctx context.Context, text string, files []web.WorkFile, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.plan(ctx, work.PlanOrder{Text: text, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode),
 				Files: convert(files, fromWebWorkFile)}), toWebWorkEvent)
@@ -43,13 +47,11 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
 		},
 		Runs: func() ([]web.Run, error) {
-			all, err := r.work.Runs()
+			all, err := r.runsShown(&r.onPage)
 			return convert(all, func(k work.Run) web.Run {
 				out := toWebRun(k)
 				out.Accounts, out.Tree = r.accountsFor(k), toWebTreeCheck(r.checkOf(k))
-				if k.Connection != nil {
-					out.JoinID, out.Join = joinOnly, strings.Join(k.Join, "\n")
-				}
+				out.JoinID, out.Join = r.connectionOf(k)
 				return out
 			}), err
 		},
@@ -64,16 +66,18 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			d, err := r.work.Diff(ctx, run)
 			return toWebDiff(d), err
 		},
-		Accept: func(ctx context.Context, run string) (web.Delivery, error) {
-			d, err := r.accept(ctx, run)
+		Accept: func(ctx context.Context, run, conversation string) (web.Delivery, error) {
+			d, err := r.accept(ctx, &r.onPage, run, conversation)
 			if files := r.runNamed(run).InTheWay; err != nil && d.Into == "" && len(files) > 0 {
 				err = &web.WorkInTheWay{Files: files, Text: err.Error()}
 			}
 			return web.Delivery(d), err
 		},
-		Settle: r.settle,
+		Settle: func(ctx context.Context, run string, files []string, aside bool) (string, error) {
+			return r.settle(ctx, &r.onPage, run, files, aside)
+		},
 		Decline: func(ctx context.Context, run string) (web.Delivery, error) {
-			d, err := r.decline(ctx, run)
+			d, err := r.decline(ctx, &r.onPage, run)
 			return web.Delivery(d), err
 		},
 		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
@@ -196,14 +200,11 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			_, err := r.work.Bring(ctx, branch)
 			return err
 		},
-		JoinBranch: func(_ context.Context, run, _ string, connect bool) error { return r.joinBranch(run, connect) },
+		JoinBranch: func(_ context.Context, run, join string, connect bool) error { return r.joinBranch(run, join, connect) },
 		StopJob:    r.stopJob,
 		AnswerJob:  r.answerJob,
 		AnswerJobWith: func(job, question, choice string, with web.WorkWith) error {
-			if r.branches.answered(question, choice) {
-				return nil
-			}
-			return r.work.AnswerWith(job, question, choice, fromWebWith(with), r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode))
+			return r.answerJobWith(job, question, choice, fromWebWith(with), r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode))
 		},
 	}
 }
@@ -334,6 +335,9 @@ func toWebWorkButton(b *work.Button) web.WorkButton {
 }
 
 func toWebWorkEvent(e work.Event) web.WorkEvent {
+	if e.Kind == work.Withdrawn {
+		return web.WorkEvent{Kind: web.WorkAsked, Job: e.Job, Question: web.WorkQuestion{ID: e.Question.ID, Withdrawn: true}}
+	}
 	if e.Found != nil { // the page shows findings by themselves, and reads them out of the reviewer's own lines
 		e.Text = ""
 		for _, f := range e.Found {

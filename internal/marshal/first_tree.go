@@ -69,6 +69,12 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 	go func() {
 		defer close(out)
 		defer cancel()
+		sent := false
+		defer func() {
+			if !sent { // the introduction did not reach this session, so the next message tells it all
+				r.introducedWith(t)
+			}
+		}()
 		planned := r.notedMap(ctx, "The first tree", r.mapped.PlanTreeWith(ctx, turn.Text+noProject, r.workerNamed(who)))
 		for e := range planned {
 			switch e.Kind {
@@ -87,6 +93,13 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 					Choices: convert(q.Choices, func(c architecture.Choice) conversation.Choice {
 						return conversation.Choice{ID: c.ID, Label: c.Label, No: c.No}
 					})}}
+			case architecture.KindWithdrawn:
+				t.mu.Lock()
+				if t.planAsks == e.Question.ID {
+					t.planAsks = ""
+				}
+				t.mu.Unlock()
+				out <- conversation.Event{Kind: conversation.Withdrawn, Question: conversation.Question{ID: e.Question.ID}}
 			case architecture.KindFinished:
 				facts := conversation.Facts{Engine: e.Finished.Engine, Model: e.Finished.Model, TokensIn: e.Finished.TokensIn, TokensOut: e.Finished.TokensOut}
 				if err := r.keepTree(treeFirst, first); err != nil {
@@ -110,6 +123,7 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 					return
 				}
 				r.notPlanned(t)
+				sent = true
 				for e := range ordinary() {
 					out <- e
 				}

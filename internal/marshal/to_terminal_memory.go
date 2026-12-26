@@ -26,7 +26,7 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 					})}
 			}), err
 		},
-		ChooseSeen: r.chooseMemory,
+		ChooseSeen: r.chooseMemoryBeside,
 		Search: func(text string) ([]terminal.Remembered, error) {
 			all, err := r.memory.Search(text)
 			return convert(all, toTerminalMemory), err

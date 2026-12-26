@@ -30,7 +30,7 @@ type root struct {
 	firsts   atomic.Int32      // how many replies to a first message run
 	heard    turnNews          // what the conversations tell without a window
 	computer computer          // the last reading of this computer
-	here     *project.Presence // tells other Marshals that this one runs; nil when it could not
+	here     *project.Presence // holds the project, so that no other Marshal opens it
 	life     context.Context   // ends when the root closes
 	end      context.CancelFunc
 	beside   sync.WaitGroup // what is done beside the turns, and ends with life
@@ -40,21 +40,21 @@ type root struct {
 	quit     chan struct{}  // closed when a window closes Marshal
 	ending   ending         // whether that, or the next start, was asked for
 	merges   deliveries
-	asked    asking // the question to all engines that is under way
+	onPage   shownRuns // which version of each run a window shows, for its next click
+	onGlass  shownRuns // the same of the terminal
+	asked    asking    // the question to all engines that is under way
 	begun    begunInTerminal
 	held     heldUp
 	moved    moved // the terminal changed how an engine stands or what a limit has left
 	branches branches
 	previous string // names the page session of the start before this one, or empty; see again.go
-	other    string // a link to the page of the Marshal that runs here already, or empty
 }
 
-// openAfter opens the project in folder, connects the branches and serves the Web
-// window. state is where everything is kept, or empty for the project branch's
-// own place. For a start that follows another one in the same program, previous is what the
-// page of that one was named by.
-func openAfter(h *heads, folder, state string, port int, previous string) (*root, error) {
-	r := &root{heads: h, previous: previous, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}}
+// openAfter opens the project of o, connects the branches and serves the Web window. state is
+// where everything is kept, or empty for the project branch's own place. Nothing is
+// connected before the project is held by this Marshal alone.
+func openAfter(h *heads, o opening, state string, port int) (*root, error) {
+	r := &root{heads: h, previous: o.previous, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}}
 	r.life, r.end = context.WithCancel(context.Background())
 	if state != "" {
 		h.project.KeepIn(state)
@@ -63,11 +63,16 @@ func openAfter(h *heads, folder, state string, port int, previous string) (*root
 	if r.place, err = h.project.Place(); err != nil {
 		return nil, err
 	}
-	if r.opened, err = h.project.Open(folder); err != nil {
-		return nil, err
+	if r.opened, r.here = o.held.project, o.held.presence; r.here == nil {
+		if r.opened, err = h.project.Open(o.folder); err == nil {
+			r.here, err = r.opened.Enter()
+		}
+		if err != nil {
+			defer r.end()
+			return nil, r.whyNotOpened(err)
+		}
 	}
 	r.before.records = r.opened
-	r.here, _ = r.opened.Enter() // without it only the others do not know of this one
 	h.engines.Connect(engines.Needs{
 		AdapterFolder: filepath.Join(r.place, "adapters"),
 		Progress:      func(_, line string) { h.terminal.Progress(line) },
@@ -82,26 +87,29 @@ func openAfter(h *heads, folder, state string, port int, previous string) (*root
 	h.work.Connect(r.needsOfWork(state))
 	h.install.Connect(r.needsOfInstall())
 	h.conversation.Connect(r.needsOfConversation())
+	r.branches.connected()
 	r.followTurns()
 	r.beside.Go(r.followModes)
 	r.before.over, r.before.left = make(chan struct{}), make(chan struct{})
 	r.tellKept()
-	go r.readEarlier()                        // it can take a while, and only the windows' notices wait for it
-	if is, _ := openElsewhere(r.opened); is { // before this window keeps its own port
-		r.other, _ = h.web.LinkOfRunning(r.life, r.needsOfWeb().Browsers)
-	}
+	go r.readEarlier() // it can take a while, and only the windows' notices wait for it
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {
 		r.close()
 		return nil, err
 	}
-	if r.other == "" { // else this one may leave at once, and each review goes on only once
-		r.beside.Go(func() { r.work.ResumeReviews() }) // those that the last end of Marshal cut off
-	}
+	r.beside.Go(func() { r.work.ResumeReviews() }) // those that the last end of Marshal cut off
 	return r, nil
 }
 
-// close stops the windows first, then the workers and the turns, then the engines.
+// close ends everything and lets another Marshal have the project.
 func (r *root) close() {
+	r.endAll()
+	r.here.Leave()
+}
+
+// endAll stops the windows first, then the workers and the turns, then the engines. The
+// project is still held afterwards.
+func (r *root) endAll() {
 	r.work.Closing() // what the windows had started is not stopped by the user
 	r.end()
 	r.merges.close() // a merge that began comes to its end, and says where the user's changes are
@@ -120,9 +128,6 @@ func (r *root) close() {
 	}
 	if r.mapped != nil {
 		_ = r.mapped.Close()
-	}
-	if r.here != nil {
-		r.here.Leave()
 	}
 }
 

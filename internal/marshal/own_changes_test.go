@@ -218,7 +218,7 @@ func TestOwnChangesInTwoVersionsStay(t *testing.T) {
 			needs := w.r.needsOfWeb().Work
 			_, err := needs.Settle(t.Context(), w.run, []string{"list.txt"}, false)
 			if err == nil {
-				_, err = needs.Accept(t.Context(), w.run)
+				_, err = needs.Accept(t.Context(), w.run, "")
 			}
 			if err == nil || strings.Count(err.Error(), "Nothing was merged") != 1 || !strings.Contains(err.Error(), "list.txt") {
 				t.Fatalf("it says %v", err)
@@ -248,7 +248,7 @@ func TestOwnChangesArePutAside(t *testing.T) {
 			w.refusedFirst()
 			said := ""
 			if where == "terminal" {
-				d, text, err := w.window.Work.AcceptPast(t.Context(), w.run, []string{"list.txt"}, true)
+				d, text, err := w.window.Work.AcceptPast(t.Context(), w.run, "", []string{"list.txt"}, true)
 				if err != nil || d.Into != "main" {
 					t.Fatalf("not merged: %+v %v", d, err)
 				}
@@ -291,8 +291,11 @@ func TestOnlyFilesThatThePageShowedAreSettled(t *testing.T) {
 		w.o.run("diff", "--quiet", "main", "worked~1") // nothing is committed
 	}
 	// The same in the terminal, where the refusal names them all.
+	if _, err := w.window.Work.Runs(); err != nil { // the refusals on the page are in the list of the terminal
+		t.Fatal(err)
+	}
 	for _, aside := range []bool{false, true} {
-		if d, said, err := w.window.Work.AcceptPast(t.Context(), w.run, []string{"other.txt"}, aside); d.Into != "" || said != "" || err == nil || !strings.Contains(err.Error(), "list.txt") {
+		if d, said, err := w.window.Work.AcceptPast(t.Context(), w.run, "", []string{"other.txt"}, aside); d.Into != "" || said != "" || err == nil || !strings.Contains(err.Error(), "list.txt") {
 			t.Fatalf("the terminal: %+v %q %v", d, said, err)
 		}
 		if w.file("list.txt") != "mine\n2\n3\n4\n5\n6\n7\n" {
