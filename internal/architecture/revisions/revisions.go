@@ -51,7 +51,7 @@ type Area struct {
 }
 
 // By is the engine and the model that drew a map, for the screen. It is empty when
-// no engine did, or when it was not kept yet.
+// no engine did, or when that is not known.
 type By struct {
 	Engine string `json:"engine,omitempty"`
 	Model  string `json:"model,omitempty"`
