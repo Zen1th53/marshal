@@ -78,3 +78,54 @@ func TestNobodyIsMadeUp(t *testing.T) {
 		t.Errorf("the merge is by %s", who)
 	}
 }
+
+func TestIdentityLostWhileWorking(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	b.says(func(folder string, _ EngineChoice) []Event {
+		put(t, folder, "draft", "kept")
+		for _, key := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
+			os.Unsetenv(key)
+		}
+		return []Event{{Kind: Finished}}
+	})
+	last := b.read(b.Build(ctx, BuildOrder{Task: Task{Title: "Write"}}))
+	k, err := b.load(last.Job)
+	if err != nil || last.Kind != Failed || k.Why != last.Text || !strings.HasPrefix(last.Text, "The worker's changes remain in its folder without a commit, because Git does not know") || strings.Contains(last.Text, k.Path) {
+		t.Fatalf("%+v %v", last, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(k.Path, "draft")); err != nil || string(data) != "kept" {
+		t.Fatalf("%q %v", data, err)
+	}
+}
+
+func TestPrepareAs(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	for _, key := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		os.Unsetenv(key)
+	}
+	for _, folder := range []string{"plain", "begun"} {
+		b.repo = filepath.Join(filepath.Dir(b.repo), folder)
+		b.needs.Folder = b.repo
+		if err := os.Mkdir(b.repo, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.PrepareAs(ctx, "Somebody", "bad"); err == nil {
+			t.Fatal("invalid address accepted")
+		}
+		if _, err := os.Stat(filepath.Join(b.repo, ".git")); !os.IsNotExist(err) {
+			t.Fatal("repository created")
+		}
+		if folder == "begun" {
+			b.git("init", "-q")
+		}
+		if err := b.PrepareAs(ctx, "Somebody", "some@example.org"); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.git("log", "-1", "--format=%an <%ae>"); got != "Somebody <some@example.org>" {
+			t.Error(got)
+		}
+		if err := b.PrepareAs(ctx, "Other", "other@example.org"); err != nil || b.Identity(ctx).Name != "Somebody" {
+			t.Fatal("changed a ready repository")
+		}
+	}
+}

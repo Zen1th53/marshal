@@ -99,3 +99,24 @@ func TestLimit(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+func TestMissingAccount(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	first := b.build("Start")
+	open := b.needs.Engine.OpenFor
+	b.needs.Engine.OpenFor = func(ctx context.Context, o Opening) (Session, error) {
+		if o.Account != "available" {
+			return nil, &Failure{Text: "The chosen account is gone.", AccountGone: true}
+		}
+		return open(ctx, o)
+	}
+	last := b.read(b.Rework(ctx, ReworkOrder{Run: first.ID, Note: "Continue", Account: "missing"}))
+	run := b.run(last.Job)
+	if last.Kind != Failed || !last.AccountGone || !run.AccountGone || run.Account != "missing" || run.Wants != WantsAccount || run.Limit != nil {
+		t.Fatalf("%+v %+v", last, run)
+	}
+	next := b.run(b.read(b.Rework(ctx, ReworkOrder{Run: run.ID, Account: "available"})).Job)
+	if next.State != RunFinished || next.AccountGone || next.Account != "available" || b.run(run.ID).Wants != "" {
+		t.Fatalf("%+v", next)
+	}
+}
