@@ -1,5 +1,0 @@
-{
-  "address": "project/background/start",
-  "does": "Starts a program that goes on when the terminal closes.",
-  "children": []
-}
