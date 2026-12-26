@@ -26,14 +26,17 @@ func (h *Head) SendAgain(conversation, turn string) error {
 		return err
 	}
 	m := Message{Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Who: t.unanswered()}
+	if m.Who == SeatSecond {
+		m.Second = t.Second
+	}
 	if m.Who != SeatSecond { // otherwise the lead stays who it is now
 		m.Engine, m.Account, m.Model, m.Effort, m.PermissionMode = t.Engine, t.Account, t.Model, t.Effort, t.PermissionMode
 	}
-	id, err := h.wait(m, true, true)
+	id, err := h.enqueue(m, true, written{Again: true, RetryOf: t.ID})
 	if err != nil {
 		return err
 	}
-	if err := h.settled(conversation, t); err != nil {
+	if err := h.settled(conversation, t, id); err != nil {
 		_ = h.line.Remove(conversation, id)
 		return err
 	}
@@ -55,7 +58,7 @@ func (h *Head) Leave(conversation, turn string) error {
 	if err != nil {
 		return err
 	}
-	return h.settled(conversation, t)
+	return h.settled(conversation, t, "")
 }
 
 func (h *Head) cutOff(conversation, turn string) (Turn, error) {
@@ -71,13 +74,14 @@ func (h *Head) cutOff(conversation, turn string) (Turn, error) {
 	return Turn{}, errNotCut
 }
 
-func (h *Head) settled(conversation string, cut Turn) error {
+func (h *Head) settled(conversation string, cut Turn, retry string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	err := h.changeLast(conversation, func(t *Turn) error {
 		if t.ID != cut.ID {
 			return errNotCut
 		}
+		t.Retry = retry
 		t.EndedByMarshal, t.CutOff = t.EndedByMarshal || t.CutOff, false
 		if t.SecondReply != nil {
 			t.SecondReply.CutOff = false
@@ -93,13 +97,16 @@ func (h *Head) settled(conversation string, cut Turn) error {
 // changeLast changes the last saved turn of a conversation. The caller holds h.mu,
 // so that two changes do not undo each other.
 func (h *Head) changeLast(conversation string, change func(*Turn) error) error {
-	_, body, err := h.book.Last(conversation)
+	heading, body, err := h.book.Last(conversation)
 	if err != nil {
 		return err
 	}
 	var t Turn
 	if json.Unmarshal(body, &t) != nil {
 		return errNotCut
+	}
+	if n := len(heading.Turns); n == 0 || t.ID != heading.Turns[n-1] {
+		return errDamagedTurn
 	}
 	if err := change(&t); err != nil {
 		return err
@@ -191,7 +198,8 @@ func (h *Head) makeRoom() {
 		h.mu.Lock()
 		runs := h.running[id] != nil
 		h.mu.Unlock()
-		return runs || h.line.Count(id) > 0
+		items, err := h.line.List(id)
+		return runs || err != nil || len(items) > 0
 	})
 	if len(cleared) > 0 {
 		h.needs.Tell(removed(cleared))

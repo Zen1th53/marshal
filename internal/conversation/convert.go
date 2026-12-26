@@ -15,7 +15,7 @@ import (
 var (
 	toReplyKind = map[EventKind]reply.Kind{
 		TextPiece: reply.Text, Thinking: reply.Thinking, ActivityStep: reply.ActivityStep,
-		Asked: reply.Asked, Finished: reply.Finished, Failed: reply.Failed,
+		Asked: reply.Asked, Withdrawn: reply.Withdrawn, Finished: reply.Finished, Failed: reply.Failed,
 		Progress: reply.Progress, ContextFilled: reply.ContextFilled, Note: reply.Note,
 		ModeChanged: reply.ModeChanged, AddedToTurn: reply.Added,
 		StepsTold: reply.StepsTold, TriesAgain: reply.TriesAgain, CommandQuiet: reply.CommandQuiet,

@@ -3,11 +3,12 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/Zen1th53/marshal/internal/conversation/history"
 )
 
-// The errors of these functions are sentences the user can read.
+var errDamagedTurn = errors.New("A saved message does not match this conversation.")
 
 // Conversations lists all conversations: the pinned ones, then the others, each
 // the last used first.
@@ -27,10 +28,16 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 		return Conversation{}, err
 	}
 	c := Conversation{Summary: h.summary(heading)}
-	for _, body := range bodies {
+	for n, body := range bodies {
 		var t Turn
 		if json.Unmarshal(body, &t) != nil {
-			continue // one damaged turn does not hide the others
+			if h.needs.Tell != nil {
+				h.needs.Tell("One saved message could not be read. The other messages are still available.")
+			}
+			continue
+		}
+		if t.ID != heading.Turns[n] {
+			return Conversation{}, errDamagedTurn
 		}
 		if live != nil && live.turn == t.ID && (t.CutOff || t.SecondReply != nil && t.SecondReply.CutOff) {
 			// Follow tells all that has come, so nothing of it stands here.
@@ -55,6 +62,9 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 		c.Before, c.Origin = c.Turns[0].Before, c.Turns[0].Origin
 	}
 	with := carriedBy(heading)
+	if len(heading.GoesOn) > 0 && with == nil {
+		return Conversation{}, errDamagedTurn
+	}
 	c.GoesOn = with.on(c.GoesOn)
 	if with != nil && with.Chosen == nil && len(c.Turns) == 0 {
 		c.Before, c.Origin = with.Before, with.Origin
@@ -79,7 +89,14 @@ func (h *Head) GoesOn(conversation string) (Settings, error) {
 		c, err := h.Open(conversation)
 		return c.GoesOn, err
 	}
-	return carriedBy(heading).on(t.settings()), nil
+	if n := len(heading.Turns); n != 0 && t.ID != heading.Turns[n-1] {
+		return Settings{}, errDamagedTurn
+	}
+	with := carriedBy(heading)
+	if len(heading.GoesOn) > 0 && with == nil {
+		return Settings{}, errDamagedTurn
+	}
+	return with.on(t.settings()), nil
 }
 
 // settings are what a turn was sent with.
@@ -105,7 +122,7 @@ type carried struct {
 // carriedBy reads it from a conversation; nil when there is none.
 func carriedBy(heading history.Heading) *carried {
 	var with carried
-	if len(heading.GoesOn) == 0 || json.Unmarshal(heading.GoesOn, &with) != nil {
+	if len(heading.GoesOn) == 0 || json.Unmarshal(heading.GoesOn, &with) != nil || string(heading.GoesOn) == "null" {
 		return nil
 	}
 	return &with
@@ -136,12 +153,21 @@ func (h *Head) Pin(conversation string, pinned bool) error { return h.book.Pin(c
 
 // Delete stops the conversation's running turn, closes its session and removes it.
 func (h *Head) Delete(conversation string) error {
-	if err := h.line.Drop(conversation); err != nil { // first, or the next one would go out
-		return err
-	}
 	h.mu.Lock()
+	if h.deleting[conversation] {
+		h.mu.Unlock()
+		return errors.New("This conversation is already being deleted.")
+	}
+	if h.deleting == nil {
+		h.deleting = map[string]bool{}
+	}
+	h.deleting[conversation] = true
 	live := h.running[conversation]
 	h.mu.Unlock()
+	defer func() { h.mu.Lock(); delete(h.deleting, conversation); h.mu.Unlock() }()
+	if err := h.line.Hold(conversation, true); err != nil {
+		return err
+	}
 	if live != nil {
 		live.stop()
 		<-live.done // it is saved once more before it ends
@@ -149,7 +175,13 @@ func (h *Head) Delete(conversation string) error {
 	h.sessions.Unprepare(conversation)
 	h.sessions.Drop(conversation)
 	h.closeSecond(conversation)
-	return h.book.Delete(conversation)
+	if err := h.book.Delete(conversation); err != nil {
+		return err
+	}
+	if err := h.line.Drop(conversation); err != nil {
+		return errors.New("The conversation was deleted, but its waiting messages could not be removed.")
+	}
+	return nil
 }
 
 func (h *Head) summary(of history.Heading) Summary {

@@ -60,3 +60,12 @@ func (s *Saver[T]) End() {
 		s.quiet.Wait()
 	}
 }
+
+// Wait lets the last offered checkpoint reach the store before a change of session.
+func (s *Saver[T]) Wait() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for s.busy {
+		s.quiet.Wait()
+	}
+}

@@ -25,7 +25,10 @@ func TestWatchTellsWhatTheOtherWindowStarted(t *testing.T) {
 		}()
 		return out
 	}
-	engine.Answer = func(_ Session, _, choice string) error {
+	engine.Answer = func(_ Session, question, choice string) error {
+		if question != asked.ID {
+			t.Errorf("wrong engine request: %q", question)
+		}
 		if tries++; tries == 1 {
 			return errors.New("not now")
 		}
@@ -73,6 +76,12 @@ func TestWatchTellsWhatTheOtherWindowStarted(t *testing.T) {
 			t.Fatal("the started turn cannot be followed")
 		}
 		waits := News{Kind: NewsAsked, Conversation: id, Turn: turn, Question: asked}
+		if round > 0 {
+			waits.Question.ID = turn + ".1"
+			if h.Answer(id, asked.ID, "y") == nil {
+				t.Fatal("old click was accepted")
+			}
+		}
 		n := news(window)
 		waits.Question.At = n.Question.At // the same from now on
 		if n.Question.At.IsZero() || !reflect.DeepEqual(n, waits) {
@@ -89,10 +98,10 @@ func TestWatchTellsWhatTheOtherWindowStarted(t *testing.T) {
 
 		answered := waits
 		answered.Kind, answered.Question.Answer = NewsAnswered, asked.Choices[round].ID
-		if h.Answer(id, "q", answered.Question.Answer) == nil {
+		if h.Answer(id, waits.Question.ID, answered.Question.Answer) == nil {
 			t.Fatal("an answer that did not arrive was taken")
 		}
-		if err := h.Answer(id, "q", answered.Question.Answer); err != nil {
+		if err := h.Answer(id, waits.Question.ID, answered.Question.Answer); err != nil {
 			t.Fatal(err)
 		}
 		for _, want := range []News{answered, waits, answered, {Kind: NewsEnded, Conversation: id, Turn: turn}} {

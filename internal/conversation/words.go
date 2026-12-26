@@ -115,7 +115,8 @@ const (
 	// Answered says that a question has got its answer, in this window or in
 	// another one: Question, with only ID and Answer. Without Answer the answer
 	// did not reach the engine and the question is open again.
-	Answered EventKind = "answered"
+	Answered  EventKind = "answered"
+	Withdrawn EventKind = "withdrawn" // Question.ID no longer accepts an answer
 	// ContextFilled tells how full the engine's context is: Context.
 	ContextFilled EventKind = "context"
 	// Note is a plain sentence, in Text, about the engine's session, such as a
@@ -359,7 +360,8 @@ type Turn struct {
 	// CutOff says the window or Marshal closed while the reply was coming or
 	// waiting for a limit. Reply keeps what arrived before the last save. While
 	// this is the last turn, a window offers Head.SendAgain and Head.Leave.
-	CutOff bool `json:"cutOff,omitempty"`
+	CutOff bool   `json:"cutOff,omitempty"`
+	Retry  string `json:"retry,omitempty"` // queued retry committed by SendAgain
 	// EndedByMarshal says of a turn with TurnStopped that the user did not stop it:
 	// Marshal ended, by accident or because it was closed, or the window that sent
 	// the message was closed. Unlike CutOff it stays after Head.SendAgain and

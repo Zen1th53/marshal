@@ -10,6 +10,7 @@ const (
 	Thinking
 	ActivityStep
 	Asked
+	Withdrawn
 	Finished
 	Failed
 	Progress

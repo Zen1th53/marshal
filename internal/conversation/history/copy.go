@@ -21,12 +21,9 @@ func (b *Book) Copy(from, to, before string, now time.Time, goesOn json.RawMessa
 		CopyOf: append([]string{from}, h.CopyOf...), GoesOn: goesOn}
 	bodies := map[string]Record{}
 	for _, id := range h.Turns {
-		r, found, err := b.store.Load(kindTurn, turnKey(from, id))
+		r, err := b.readTurn(h, id)
 		if err != nil {
 			return Heading{}, errRead
-		}
-		if !found {
-			continue
 		}
 		if r.Data = change(r.Data); r.Data != nil {
 			r.Key = turnKey(to, id)

@@ -176,7 +176,7 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 	err = h.book.ChangeGoesOn(conversation, func(kept json.RawMessage) (json.RawMessage, error) {
 		var with carried
 		if len(kept) > 0 && json.Unmarshal(kept, &with) != nil {
-			with = carried{}
+			return nil, errors.New("The saved model choices could not be read.")
 		}
 		if len(kept) > 0 && with.Chosen == nil { // a copy in which nothing was said yet
 			with.Settings = next.on(with.Settings)
@@ -187,7 +187,10 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 	if err != nil {
 		return err
 	}
-	h.leaveOpen(conversation, now, next.on(now))
+	queueErr := h.leaveOpen(conversation, now, next.on(now))
+	if queueErr != nil {
+		_ = h.line.Hold(conversation, true)
+	}
 	h.leaves(conversation, now, next.on(now))
 	h.board.Chosen(conversation)
 	h.mu.Lock()
@@ -200,16 +203,22 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 		h.dropSecond(conversation)
 		h.prepareOld(Message{Conversation: conversation})
 	}
+	if queueErr != nil {
+		return errors.New("The model choice was saved, but the waiting messages could not be updated. Check them before continuing.")
+	}
 	return nil
 }
 
 // leaveOpen lets the messages that wait go to who was chosen last: a window names the
 // models with each message, and named those from before. With the same engine a message keeps
 // the permission mode that it was written with.
-func (h *Head) leaveOpen(conversation string, before, lead Settings) {
+func (h *Head) leaveOpen(conversation string, before, lead Settings) error {
 	leadVoice := lead.voice()
-	_ = h.line.EditAll(conversation, func(item *waiting.Item) {
+	return h.line.EditAll(conversation, func(item *waiting.Item) {
 		w := read(item.Body)
+		if w.WithAnswer {
+			return
+		}
 		if w.Who == SeatSecond {
 			if w.Second == nil {
 				w.Second = before.Second
@@ -274,6 +283,10 @@ func (h *Head) seated(m Message, isNew bool) (Message, error) {
 	if m.Second == nil {
 		m.Second = before.Second
 	}
+	if m.Second != nil {
+		own := h.whole(*m.Second)
+		m.Second = &own
+	}
 	if m.Second != nil && m.Second.is(m) { // it leads now, so the one from before advises
 		if m.Who == SeatSecond {
 			return m, errors.New("The second model for this message is now the lead.")
@@ -284,9 +297,7 @@ func (h *Head) seated(m Message, isNew bool) (Message, error) {
 		}
 	}
 	if m.Second != nil {
-		own := h.whole(*m.Second)
-		own.keepMode(before.Second)
-		m.Second = &own
+		m.Second.keepMode(before.Second)
 	}
 	if m.Second == nil || m.Second.Engine == "" {
 		if m.Who == SeatSecond {

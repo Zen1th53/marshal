@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,7 +24,7 @@ import (
 const (
 	busySentence    = "The Marshal is still answering your last message."
 	closingSentence = "Marshal is closing."
-	unsavedSentence = "The reply could not be saved. It will not be here after a restart."
+	unsavedSentence = "The final reply could not be saved. Only an earlier version may be available after a restart."
 )
 
 // running is a turn that has not ended.
@@ -33,6 +34,7 @@ type running struct {
 	stop         context.CancelFunc
 	sent         time.Time // the moment the user sent the message
 	desk         *ask.Desk
+	ready        chan struct{}       // closed after the initial save succeeds or fails
 	done         chan struct{}       // closed when the turn is saved
 	told         *follow.Told[Event] // what the windows read, each at its own pace
 	thinking     bool                // what they were told last
@@ -50,13 +52,11 @@ type running struct {
 	key     string // see Engine.Key
 
 	mu     sync.Mutex
-	held   bool                                // Stop has held what waits
-	pass   func(question, choice string) error // to the engine
-	asking map[string]chan string              // the questions of Marshal itself
-	asked  map[string]Question                 // those of the engine
-	stops  map[Seat]context.CancelFunc         // the replies that run, where two models are chosen
-	halted map[Seat]bool                       // the user stopped only this one
-	words  map[string]string                   // what the user wrote with an answer
+	held   bool                        // Stop has held what waits
+	asked  map[string]request          // those of the engine
+	stops  map[Seat]context.CancelFunc // the replies that run, where two models are chosen
+	halted map[Seat]bool               // the user stopped only this one
+	words  map[string]string           // what the user wrote with an answer
 
 	adding sync.Mutex   // held while something is added, and while the reply begins and ends
 	target EngineChoice // what the lead is answering with, protected by adding
@@ -73,8 +73,8 @@ type running struct {
 func newRunning(turn, conversation string, stop context.CancelFunc) *running {
 	return &running{
 		turn: turn, conversation: conversation, sent: time.Now(), stop: stop,
-		desk: ask.New(), done: make(chan struct{}), told: follow.New[Event](),
-		asking: map[string]chan string{}, asked: map[string]Question{}, words: map[string]string{},
+		desk: ask.New(), ready: make(chan struct{}), done: make(chan struct{}), told: follow.New[Event](),
+		asked: map[string]request{}, words: map[string]string{},
 		stops: map[Seat]context.CancelFunc{}, halted: map[Seat]bool{},
 		added: make(chan reply.Addition, 64),
 	}
@@ -177,8 +177,7 @@ func (h *Head) answer(conversation, question, choice, words string) error {
 			live.wrote(question, words)
 			live.tell(Event{Kind: Answered, Question: Question{ID: question, Answer: answer, Words: words}})
 			h.board.Answer(live.turn, question, answer, words)
-		},
-		func() error { return live.passOn(question, choice) })
+		})
 }
 
 // Stop stops the running turn of a conversation, if there is one. Its stream
@@ -228,6 +227,9 @@ func (h *Head) begin(conversation string, live *running) (refusal string) {
 	if h.closed {
 		return closingSentence
 	}
+	if h.deleting[conversation] {
+		return "This conversation is being deleted."
+	}
 	if h.running[conversation] != nil {
 		return busySentence
 	}
@@ -249,7 +251,7 @@ func (h *Head) finish(conversation string, live *running) {
 // carry runs the turn, saves it and returns its last event.
 func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool) Event {
 	h.choosing.Lock() // until the turn is saved with who answers it
-	begun := sync.OnceFunc(h.choosing.Unlock)
+	begun := sync.OnceFunc(func() { h.choosing.Unlock(); close(live.ready) })
 	defer begun()
 	if isNew {
 		m = m.begins()
@@ -297,8 +299,12 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	}
 	turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Account, m.Model)
 	moved := h.voicesOf(m.Conversation, isNew, turn)
-	if h.keep(m.Conversation, turn) != nil {
-		return Event{Kind: Failed, Text: "Your message could not be saved, so it was not sent."}
+	write := h.book.Begin
+	if live.queued {
+		write = h.book.Keep
+	}
+	if saveTurn(m.Conversation, turn, write) != nil {
+		return Event{Kind: Failed, Text: "Your message could not be fully saved, so it was not sent."}
 	}
 	live.saved = h.saves(m.Conversation, turn, moved)
 	begun()
@@ -316,7 +322,11 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		last = h.answers(stop, live, m, isNew, noMode, &turn)
 	}
 	live.saved.saver.End()
-	saved := h.keep(m.Conversation, turn) == nil
+	err = saveTurn(m.Conversation, turn, h.book.Keep)
+	if err == history.ErrSize {
+		live.tell(Event{Kind: Note, Text: err.Error()})
+	}
+	saved := err == nil || err == history.ErrSize
 	h.line.Finish(m.Conversation, saved)
 	if !saved {
 		last.Kind = Failed
@@ -376,7 +386,12 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 	if err != nil {
 		return failed(err)
 	}
-	live.reach(func(question, choice string) error { return h.needs.Engine.Answer(s.Handle, question, choice) })
+	if modes := h.needs.Engine.Modes; m.PermissionMode != "" && modes != nil && modes(s.Handle).Now != m.PermissionMode {
+		if set := h.needs.Engine.SetMode; set == nil || set(stop, s.Handle, m.PermissionMode) != nil || modes(s.Handle).Now != m.PermissionMode {
+			h.sessions.Drop(m.Conversation)
+			return reply.Result{Failure: "The engine did not confirm the requested permission mode, so the message was not sent."}
+		}
+	}
 	if !s.Noted && h.needs.Engine.Resumed != nil && h.needs.Engine.Resumed(s.Handle) {
 		if s.From.Copy {
 			s.KnowsFirst = true // but nothing of this conversation
@@ -437,7 +452,23 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 	}
 	s.Noted = true
 	word := firstWord{tell: live.tell}
+	// A new session can start numbering questions from the beginning again.
+	requests := map[string]string{}
+	retire := func(id string, notify bool) {
+		if live.desk.Retire(id) && notify {
+			live.tell(Event{Kind: Withdrawn, Question: Question{ID: id}})
+			h.board.Withdraw(live.turn, id)
+		}
+	}
 	engine := reply.Engine{
+		QuestionID: func(raw string) string {
+			id := raw
+			if _, used := requests[id]; used || !isNew || len(turn.Reply) > 0 || id == "" || strings.HasPrefix(id, "limit-") || strings.HasPrefix(id, live.turn+".") {
+				id = live.turn + "." + strconv.Itoa(len(live.asked)+1)
+			}
+			requests[id] = raw
+			return id
+		},
 		Send: func(ctx context.Context) <-chan reply.Event {
 			text := voice.Say(front, m.Text)
 			if introducing {
@@ -456,9 +487,25 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 		Every:  h.every,
 	}
 	result := reply.Run(stop, engine, func(ev reply.Event) {
+		if ev.Kind == reply.Withdrawn {
+			for id, raw := range requests {
+				if raw == ev.Question.ID {
+					retire(id, true)
+				}
+			}
+			return
+		}
+		if ev.Kind == reply.ModeChanged {
+			live.adding.Lock()
+			live.target.PermissionMode = ev.Mode
+			live.adding.Unlock()
+		}
 		if ev.Kind == reply.Asked { // open before it is shown, so that no click is too early
-			live.noteAsked(question(ev.Question))
-			live.desk.Open(ev.Question.ID, convert(ev.Question.Choices, func(c reply.Choice) string { return c.ID }), func() {
+			live.noteAsked(question(ev.Question), live.target)
+			raw := requests[ev.Question.ID]
+			choices := convert(ev.Question.Choices, func(c reply.Choice) string { return c.ID })
+			pass := func(choice string) error { return h.needs.Engine.Answer(s.Handle, raw, choice) }
+			live.desk.Open(ev.Question.ID, choices, pass, func() {
 				word.pass(fromReply(ev))
 				h.board.Ask(live.turn, ev.Question.ID, question(ev.Question))
 			})
@@ -466,6 +513,9 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 		}
 		word.pass(fromReply(ev))
 	})
+	for id := range requests {
+		retire(id, live.both || result.Limit != nil || result.AccountGone || result.Missing)
+	}
 	result.Parts = append(result.Parts, live.replied()...)
 	result.Notes = append(notes, result.Notes...)
 	if result.Mode != "" {
@@ -516,6 +566,14 @@ func (h *Head) used(of *session.Keeper, conversation string, s *session.Session,
 }
 
 func (h *Head) keep(conversation string, t Turn) error {
+	err := saveTurn(conversation, t, h.book.Keep)
+	if err == history.ErrSize {
+		return nil
+	}
+	return err
+}
+
+func saveTurn(conversation string, t Turn, write func(string, history.Turn) error) error {
 	body, err := json.Marshal(t)
 	if err != nil {
 		return errors.New(unsavedSentence)
@@ -524,12 +582,12 @@ func (h *Head) keep(conversation string, t Turn) error {
 	if title == "" && len(t.Files) > 0 {
 		title = t.Files[0].Name
 	}
-	return h.book.Keep(conversation, history.Turn{ID: t.ID, Sent: t.Facts.Sent, Title: title, Body: body})
+	return write(conversation, history.Turn{ID: t.ID, Sent: t.Facts.Sent, Title: title, Body: body})
 }
 
 // newID returns an id that sorts by time and is safe as a file name.
 func newID() string {
-	random := make([]byte, 4)
+	random := make([]byte, 12)
 	_, _ = rand.Read(random) // never fails
 	return time.Now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(random)
 }

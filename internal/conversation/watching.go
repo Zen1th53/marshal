@@ -10,14 +10,15 @@ import (
 type NewsKind string
 
 const (
-	NewsStarted  NewsKind = "started"  // a turn runs: Open has the user's message, Follow the reply
-	NewsEnded    NewsKind = "ended"    // the turn is over and saved, and none of its questions waits any more
-	NewsAsked    NewsKind = "asked"    // Question waits for its answer; again when an answer did not reach the engine
-	NewsAnswered NewsKind = "answered" // Question has got its answer, Question.Answer, and Question.Words
-	NewsWaiting  NewsKind = "waiting"  // what Head.Waiting returns for Conversation has changed; Turn is empty
-	NewsVoices   NewsKind = "voices"   // Conversation.GoesOn names other models for the next message, because they were chosen, a message named them or another engine took over; Turn is empty
-	NewsMode     NewsKind = "mode"     // the engine is in another permission mode, PermissionMode; Turn is the last one, which is over; see Head.ModeMoved
-	NewsSettled  NewsKind = "settled"  // Turn has no CutOff any more: Head.SendAgain or Head.Leave was called, in whichever window
+	NewsStarted   NewsKind = "started"   // a turn runs: Open has the user's message, Follow the reply
+	NewsEnded     NewsKind = "ended"     // the turn is over and saved, and none of its questions waits any more
+	NewsAsked     NewsKind = "asked"     // Question waits for its answer; again when an answer did not reach the engine
+	NewsAnswered  NewsKind = "answered"  // Question has got its answer, Question.Answer, and Question.Words
+	NewsWithdrawn NewsKind = "withdrawn" // Question no longer accepts an answer
+	NewsWaiting   NewsKind = "waiting"   // what Head.Waiting returns for Conversation has changed; Turn is empty
+	NewsVoices    NewsKind = "voices"    // Conversation.GoesOn names other models for the next message, because they were chosen, a message named them or another engine took over; Turn is empty
+	NewsMode      NewsKind = "mode"      // the engine is in another permission mode, PermissionMode; Turn is the last one, which is over; see Head.ModeMoved
+	NewsSettled   NewsKind = "settled"   // Turn has no CutOff any more: Head.SendAgain or Head.Leave was called, in whichever window
 )
 
 // News is one thing that happened in a conversation, whichever window began it.
@@ -32,7 +33,7 @@ type News struct {
 
 var fromWatchKind = map[watch.Kind]NewsKind{
 	watch.Started: NewsStarted, watch.Ended: NewsEnded, watch.Asked: NewsAsked, watch.Answered: NewsAnswered,
-	watch.Waiting: NewsWaiting, watch.Moved: NewsMode, watch.Voices: NewsVoices, watch.Settled: NewsSettled,
+	watch.Withdrawn: NewsWithdrawn, watch.Waiting: NewsWaiting, watch.Moved: NewsMode, watch.Voices: NewsVoices, watch.Settled: NewsSettled,
 }
 
 // Watch tells a window what happens in all conversations: first the turns that

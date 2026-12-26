@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // The kinds of record this node keeps.
@@ -23,6 +24,7 @@ var (
 	ErrNoTitle = errors.New("A conversation needs a name.")
 	ErrNoTurn  = errors.New("This message is no longer here.")
 	errRead    = errors.New("The saved conversations could not be read.")
+	ErrSize    = errors.New("The reply was saved, but its size could not be updated.")
 	errWrite   = errors.New("The change could not be saved.")
 )
 
@@ -57,9 +59,10 @@ type Heading struct {
 	Last  time.Time `json:"last"`
 	Turns []string  `json:"turns"` // ids, in order
 
-	Pinned  bool           `json:"pinned,omitempty"`  // it stands before the others
-	Cleared bool           `json:"cleared,omitempty"` // all but its last turn was removed to make room
-	Sizes   map[string]int `json:"sizes,omitempty"`   // bytes of each turn
+	Pinned  bool                       `json:"pinned,omitempty"`  // it stands before the others
+	Cleared bool                       `json:"cleared,omitempty"` // all but its last turn was removed to make room
+	Pending map[string]json.RawMessage `json:"pending,omitempty"` // initial bodies until the separate turn is saved
+	Sizes   map[string]int             `json:"sizes,omitempty"`   // bytes of each turn
 
 	CopyOf []string `json:"copy_of,omitempty"` // the conversation it was copied from, then the one that was copied from, and so on
 
@@ -92,12 +95,9 @@ func New(store Store, words func(body []byte) string) *Book {
 	return &Book{store: store, words: words}
 }
 
-// Keep saves a turn, new or changed. A title given by Rename stays.
-func (b *Book) Keep(conversation string, t Turn) error {
-	turn := Record{Kind: kindTurn, Key: turnKey(conversation, t.ID), Time: t.Sent, Data: t.Body}
-	if b.store.Save(turn) != nil {
-		return errWrite
-	}
+// Begin publishes a direct message in one write. A queued message already
+// has a durable copy and uses Keep instead.
+func (b *Book) Begin(conversation string, t Turn) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	h, err := b.heading(conversation)
@@ -106,14 +106,68 @@ func (b *Book) Keep(conversation string, t Turn) error {
 	} else if err != nil {
 		return err
 	}
-	if !slices.Contains(h.Turns, t.ID) {
+	if slices.Contains(h.Turns, t.ID) {
+		return errWrite
+	}
+	h.Turns = append(h.Turns, t.ID)
+	h.Last, h.GoesOn = t.Sent, nil
+	if h.Pending == nil {
+		h.Pending = map[string]json.RawMessage{}
+	}
+	h.Pending[t.ID] = t.Body
+	h.measure(t.ID, len(t.Body))
+	if err := b.save(h); err != nil {
+		return err
+	}
+	return b.Renew(conversation, t)
+}
+
+// readTurn prefers a later checkpoint over the initial copy in the heading.
+func (b *Book) readTurn(h Heading, id string) (Record, error) {
+	key := turnKey(h.ID, id)
+	r, found, err := b.store.Load(kindTurn, key)
+	if err != nil {
+		return Record{}, errRead
+	}
+	if !found {
+		if data := h.Pending[id]; data != nil {
+			return Record{Kind: kindTurn, Key: key, Time: h.Last, Data: data}, nil
+		}
+		return Record{}, errRead
+	}
+	if !utf8.Valid(r.Data) {
+		return Record{}, errRead
+	}
+	return r, nil
+}
+
+// Keep saves a turn, new or changed. A title given by Rename stays.
+func (b *Book) Keep(conversation string, t Turn) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	h, err := b.heading(conversation)
+	if err != nil {
+		return err
+	}
+	if err = b.Renew(conversation, t); err != nil {
+		return err
+	}
+	existing := slices.Contains(h.Turns, t.ID)
+	if !existing {
 		h.Turns = append(h.Turns, t.ID)
 		h.Last, h.GoesOn = t.Sent, nil
-	} else if h.Sizes[t.ID] == len(t.Body) {
+	} else if h.Pending[t.ID] == nil && h.Sizes[t.ID] == len(t.Body) {
 		return nil
 	}
+	delete(h.Pending, t.ID)
 	h.measure(t.ID, len(t.Body))
-	return b.save(h)
+	if err := b.save(h); err != nil {
+		if !existing {
+			return err
+		}
+		return ErrSize
+	}
+	return nil
 }
 
 // Renew saves a turn once more that Keep has saved and that is not over yet. Nothing else of
@@ -164,14 +218,17 @@ func (b *Book) list(ctx context.Context) ([]Heading, error) {
 		return nil, errRead
 	}
 	var all []Heading
+	var damage error
 	for _, r := range records {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		var h Heading
-		if json.Unmarshal(r.Data, &h) == nil { // one damaged record does not hide the others
-			all = append(all, h)
+		if !decodeHeading(r.Data, r.Key, &h) {
+			damage = errRead
+			continue
 		}
+		all = append(all, h)
 	}
 	sort.SliceStable(all, func(i, j int) bool {
 		if all[i].Pinned != all[j].Pinned {
@@ -179,7 +236,7 @@ func (b *Book) list(ctx context.Context) ([]Heading, error) {
 		}
 		return all[i].Last.After(all[j].Last)
 	})
-	return all, nil
+	return all, damage
 }
 
 // Open returns a conversation and the bodies of its turns, in order.
@@ -190,13 +247,11 @@ func (b *Book) Open(conversation string) (Heading, [][]byte, error) {
 	}
 	var bodies [][]byte
 	for _, id := range h.Turns {
-		r, found, err := b.store.Load(kindTurn, turnKey(conversation, id))
+		r, err := b.readTurn(h, id)
 		if err != nil {
 			return Heading{}, nil, errRead
 		}
-		if found {
-			bodies = append(bodies, r.Data)
-		}
+		bodies = append(bodies, r.Data)
 	}
 	return h, bodies, nil
 }
@@ -207,7 +262,7 @@ func (b *Book) Last(conversation string) (Heading, []byte, error) {
 	if err != nil || len(h.Turns) == 0 {
 		return h, nil, err
 	}
-	r, _, err := b.store.Load(kindTurn, turnKey(conversation, h.Turns[len(h.Turns)-1]))
+	r, err := b.readTurn(h, h.Turns[len(h.Turns)-1])
 	if err != nil {
 		return Heading{}, nil, errRead
 	}
@@ -239,12 +294,9 @@ func (b *Book) Find(ctx context.Context, text string) ([]Found, error) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			r, ok, err := b.store.Load(kindTurn, turnKey(h.ID, id))
+			r, err := b.readTurn(h, id)
 			if err != nil {
 				return nil, errRead
-			}
-			if !ok {
-				continue
 			}
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -296,17 +348,17 @@ func (b *Book) Delete(conversation string) error {
 	if err != nil {
 		return err
 	}
-	// The turns go first: when one cannot be deleted, the conversation is still
-	// listed and Delete can be tried again.
-	for _, id := range h.Turns {
-		if b.store.Delete(kindTurn, turnKey(conversation, id)) != nil {
-			return errWrite
-		}
-	}
+	// A failed removal must never leave a visible heading pointing at missing turns.
 	if b.store.Delete(kindConversation, conversation) != nil {
 		return errWrite
 	}
-	return nil
+	var cleanup error
+	for _, id := range h.Turns {
+		if b.store.Delete(kindTurn, turnKey(conversation, id)) != nil {
+			cleanup = errors.New("The conversation was removed from the list, but some saved messages could not be deleted.")
+		}
+	}
+	return cleanup
 }
 
 func (b *Book) heading(conversation string) (Heading, error) {
@@ -318,10 +370,24 @@ func (b *Book) heading(conversation string) (Heading, error) {
 		return Heading{}, ErrUnknown
 	}
 	var h Heading
-	if json.Unmarshal(r.Data, &h) != nil {
+	if !decodeHeading(r.Data, conversation, &h) {
 		return Heading{}, errRead
 	}
 	return h, nil
+}
+
+func decodeHeading(data []byte, key string, h *Heading) bool {
+	if !utf8.Valid(data) || json.Unmarshal(data, h) != nil || h.ID == "" || h.ID != key {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, id := range h.Turns {
+		if id == "" || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
 }
 
 func (b *Book) save(h Heading) error {
@@ -344,13 +410,20 @@ func (b *Book) HasTurn(conversation, turn string) bool {
 }
 
 // Body reads a saved turn for reconciliation with a waiting message.
-func (b *Book) Body(conversation, turn string) []byte {
-	if !b.HasTurn(conversation, turn) {
-		return nil
+func (b *Book) Body(conversation, turn string) ([]byte, error) {
+	h, err := b.heading(conversation)
+	if errors.Is(err, ErrUnknown) {
+		return nil, nil
 	}
-	r, found, err := b.store.Load(kindTurn, turnKey(conversation, turn))
-	if !found || err != nil {
-		return nil
+	if err != nil {
+		return nil, err
 	}
-	return r.Data
+	if !slices.Contains(h.Turns, turn) {
+		return nil, nil
+	}
+	r, err := b.readTurn(h, turn)
+	if err != nil || len(r.Data) == 0 {
+		return nil, errRead
+	}
+	return r.Data, nil
 }

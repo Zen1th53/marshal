@@ -14,6 +14,7 @@ const (
 	Ended
 	Asked
 	Answered
+	Withdrawn
 	Waiting // what waits in a conversation has changed; there is no turn
 	Voices  // other models answer from the next message on; there is no turn
 	Moved   // the engine is in another permission mode; Turn is the last one, which is over
@@ -231,5 +232,20 @@ func (w *watcher[Q]) add(n News[Q]) {
 	select {
 	case w.news <- struct{}{}:
 	default: // the sign is already there
+	}
+}
+
+// Withdraw removes an unanswered card when its session ends.
+func (b *Board[Q]) Withdraw(id, questionID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if t := b.turn(id); t != nil {
+		for i, q := range t.questions {
+			if q.id == questionID {
+				t.questions = slices.Delete(t.questions, i, i+1)
+				b.tell(News[Q]{Kind: Withdrawn, Conversation: t.conversation, Turn: id, Question: q.question})
+				return
+			}
+		}
 	}
 }
