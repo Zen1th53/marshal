@@ -225,3 +225,34 @@ func TestAnotherEngineHearsWhatWasAddedAndGetsNoForeignKey(t *testing.T) {
 	}
 	h.Close()
 }
+
+// What the user writes with the Stop at a limit is told to every window and saved.
+func TestWordsAtALimitAreKept(t *testing.T) {
+	h := connected(Needs{Engine: scripted(Event{Kind: Failed, Text: "Limit.", Limit: &Limit{Until: time.Now().Add(time.Hour)}}), Store: memoryStore()})
+	news := h.Watch(context.Background())
+	events := h.Take(context.Background(), Message{Text: "one"})
+	all := until(t, events, Asked)
+	id := all[0].Conversation
+	must(t, h.AnswerWith(id, all[len(all)-1].Question.ID, "stop", " Enough for today "))
+	told := ""
+	all = rest(t, events)
+	for _, ev := range all {
+		if ev.Kind == Answered {
+			told = ev.Question.Words
+		}
+	}
+	for n := range news {
+		if n.Kind == NewsAnswered {
+			if n.Question.Words != "Enough for today" {
+				t.Errorf("the other window hears %+v", n.Question)
+			}
+			break
+		}
+	}
+	turn := last(t, h, id)
+	q := turn.Reply[len(turn.Reply)-1].Question
+	if told != "Enough for today" || q == nil || q.Answer != "stop" || q.Words != told || !turn.Limited || !all[len(all)-1].Limited {
+		t.Fatalf("told %q, saved %+v %+v", told, q, turn)
+	}
+	h.Close()
+}

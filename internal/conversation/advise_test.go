@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
 )
@@ -285,6 +286,58 @@ func TestAChangeThatItsModeRefusedIsDeclined(t *testing.T) {
 	mine, other := turn.SecondReply.Reply, turn.Reply
 	if len(told) != 4 || !told["s1"] || told["s2"] || told["s3"] || told["l1"] || !mine[0].Activity.Declined || mine[1].Activity.Declined || mine[2].Activity.Declined || other[0].Activity.Declined {
 		t.Fatalf("%v %+v %+v", told, mine, other)
+	}
+	h.Close()
+}
+
+// A message can name a second itself, and an old conversation can have one from before. When
+// nothing holds its engine it is not asked at all, the user is told why, and the lead answers.
+func TestAnEngineThatNothingHoldsIsNotAsked(t *testing.T) {
+	d := newDuo()
+	d.Engine.Reads = func(string) Reading { return Reading{Modes: d.modes} }
+	h := connected(d.Needs)
+	events := h.Take(context.Background(), Message{Text: "Go", Engine: "a", Second: &Voice{Engine: "b"}})
+	_, lead := d.got(t, "lead a", 1)
+	all := until(t, events, VoiceEnded)
+	end := all[len(all)-1]
+	if end.Voice != SeatSecond || !strings.Contains(end.Text, "B cannot be the second model") || !end.Useless {
+		t.Fatalf("%+v", end)
+	}
+	lead.reply("fine")
+	rest(t, events)
+	if turn := last(t, h, end.Conversation); turn.State != TurnFinished || turn.Useless || !turn.SecondReply.Useless || len(d.opened) != 1 {
+		t.Fatalf("%+v %+v, %d sessions", turn, turn.SecondReply, len(d.opened))
+	}
+	h.Close()
+}
+
+// After the second broke its rule nothing says that the message should be sent again, and
+// after a limit it is known that there is nothing to report.
+func TestWhatDoesNotHelpAfterAFailure(t *testing.T) {
+	d := newDuo()
+	h := connected(d.Needs)
+	ask := func(id string) (<-chan Event, *seat) {
+		n := 1
+		if id != "" {
+			n = 2
+		}
+		events := h.Take(context.Background(), Message{Conversation: id, Text: "Edit", Engine: "a", Model: "a1", Second: &Voice{Engine: "b", Model: "b1"}, Who: SeatSecond})
+		_, second := d.got(t, "second b", n)
+		return events, second
+	}
+	events, second := ask("")
+	second.says <- Event{Kind: ActivityStep, Activity: Activity{ID: "1", Title: "Change a.md", State: ActivityDone, Change: "+ x"}}
+	all := rest(t, events)
+	end := all[len(all)-1]
+	if turn := last(t, h, end.Conversation); end.Kind != Failed || !end.Useless || end.Limited || !turn.Useless || !turn.SecondReply.Useless {
+		t.Fatalf("%+v %+v", end, turn)
+	}
+	events, second = ask(end.Conversation)
+	second.says <- Event{Kind: Failed, Text: "The limit is reached.", Limit: &Limit{Until: time.Now().Add(time.Hour)}}
+	all = rest(t, events)
+	end = all[len(all)-1]
+	if turn := last(t, h, end.Conversation); end.Kind != Failed || end.Useless || !end.Limited || !turn.Limited || !turn.SecondReply.Limited {
+		t.Fatalf("%+v %+v", end, turn)
 	}
 	h.Close()
 }

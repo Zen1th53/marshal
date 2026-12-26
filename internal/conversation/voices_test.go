@@ -213,3 +213,49 @@ func TestAnEngineThatWasNeverThereIsNotGoneOnFrom(t *testing.T) {
 	}
 	h.Close()
 }
+
+// A window that has not heard of the choice in another one names the models from before; its
+// message goes to those that are chosen. What is chosen again counts.
+func TestAWindowThatHasNotHeardOfAChoice(t *testing.T) {
+	d := newDuo()
+	h := connected(d.Needs)
+	defer h.Close()
+	n := map[string]int{}
+	ends := func(place, words string) string {
+		n[place]++
+		text, s := d.got(t, place, n[place])
+		contains(t, text, words)
+		s.reply("Yes.")
+		return s.Model
+	}
+	old := Message{Text: "one", Engine: "a", Model: "a1", Effort: "low", PermissionMode: "ask"}
+	events := h.Take(context.Background(), old)
+	ends("lead a", "one")
+	id := rest(t, events)[0].Conversation
+	old.Conversation = id
+
+	must(t, h.SetVoices(id, Voice{Engine: "b", Model: "b1"}, nil))
+	old.Text = "two"
+	events = h.Take(context.Background(), old)
+	_, err := h.Queue(Message{Conversation: id, Text: "three", Engine: "a", Model: "a1"}) // the choice is used up when it goes out
+	must(t, err)
+	for _, words := range []string{"two", "three"} {
+		if model := ends("lead b", words); model != "b1" {
+			t.Errorf("%s went to %s", words, model)
+		}
+	}
+	rest(t, events)
+	eventually(t, "it is over", func() bool { _, runs := h.Follow(context.Background(), id); return !runs })
+	if now := last(t, h, id); now.PermissionMode != "auto" {
+		t.Errorf("another engine got the mode %q", now.PermissionMode)
+	}
+
+	must(t, h.SetVoices(id, Voice{Engine: "a", Model: "a1", Effort: "low"}, nil))
+	old.Text = "four"
+	events = h.Take(context.Background(), old)
+	ends("lead a", "four")
+	rest(t, events)
+	if now := last(t, h, id); now.Engine != "a" || now.Effort != "low" || now.PermissionMode != "ask" {
+		t.Errorf("what was chosen again: %+v", now)
+	}
+}
