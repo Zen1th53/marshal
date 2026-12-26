@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// page is a head whose later settings are all obeyed.
+// page is a head whose optional settings are all obeyed, except heat.
 type page struct {
 	*testing.T
 	h             *Head
@@ -81,9 +81,9 @@ func (p *page) values() Values {
 	return v
 }
 
-// Every later setting is there when it is obeyed, complete, and one click on any
-// of its options is kept.
-func TestLaterSettings(t *testing.T) {
+// Every setting of Needs.Obeyed is on the page, complete, and one click on any of
+// its options is kept.
+func TestObeyedSettings(t *testing.T) {
 	p := newPage(t)
 	groups, err := p.h.List(t.Context())
 	p.must(err)
@@ -483,8 +483,8 @@ func TestUnread(t *testing.T) {
 	}
 }
 
-// All that an earlier Marshal kept is taken over once somebody reads it, also where
-// the first settings were taken before that.
+// What Earlier.More holds is taken over once it is given, also where the other
+// settings were taken before that.
 func TestTakeOverMore(t *testing.T) {
 	p := newPage(t)
 	first := Earlier{Appearance: "light", Start: Start{"claude", "claude-big", "high"}}
@@ -540,8 +540,9 @@ func TestTakeOverMore(t *testing.T) {
 	}
 }
 
-// The fourteen choices of a real project of 1.0.8, on a computer without Codex.
-func TestTakeOverRealProject(t *testing.T) {
+// The choices of a project of 1.0.8 are taken over also for Codex, which is not
+// installed on this computer.
+func TestTakeOverWithoutCodexInstalled(t *testing.T) {
 	p := newPage(t)
 	p.needs.Engines = func(context.Context) ([]Named, error) { return []Named{{"claude", "Claude Code"}}, nil }
 	p.needs.Known = func() []Named {

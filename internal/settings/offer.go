@@ -25,13 +25,13 @@ type Needs struct {
 	// it should answer at once, with an error when it does not know yet.
 	Modes func(ctx context.Context, engineID string) ([]Mode, error)
 
-	// Obeyed names the later settings whose values somebody obeys: "memory",
+	// Obeyed names the optional settings whose values somebody obeys: "memory",
 	// "claude-services", "workers", "workers-at-once", "workers-of-engine",
 	// "worker-minutes", "worker-silence", "test-command", "movement", "notices",
 	// "engines", "accounts" and "updates". Those that are not here are not on the
 	// page, so that no click is without effect.
 	Obeyed []string
-	// LineItems names the later items of the status line that a window can fill:
+	// LineItems names the optional items of the status line that a window can fill:
 	// "branch", "workers", "resets", "tokens" and "speed". The others are not
 	// offered.
 	LineItems []string
@@ -161,7 +161,7 @@ type Values struct {
 	// none. What counts in its place is in the other fields.
 	Unread []Unread
 
-	// The rest are the later settings. They have their values also when they are
+	// The rest are the optional settings. They have their values also when they are
 	// not in Needs.Obeyed.
 
 	Memory         bool // tell a new conversation what the project remembers
@@ -243,7 +243,7 @@ type Past struct {
 type Earlier struct {
 	CrashReports, OpenWeb, Appearance string // for all projects
 	Start                             Start  // for this project
-	// More is nil while nobody reads it; it is then looked at once somebody does.
+	// More is nil when it was not read; it is then looked at the next time it is given.
 	More *EarlierMore
 	// Heat is for all projects; a usual value is as none. Give it once it is known what
 	// Needs.Degrees says, and nil until then: it is then looked at the next time.

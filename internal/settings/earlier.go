@@ -11,9 +11,9 @@ import (
 )
 
 // The names of the records that say that the settings of an earlier Marshal were
-// looked at. The user and each project have their own. Those of Earlier.More are
-// marked apart, because they were not always looked at, and so are the models for
-// workers, because an engine must answer for them, and the choice about heat.
+// looked at. The user and each project have their own. Earlier.More and Earlier.Heat
+// are marked apart, because they may be given only after the rest was taken, and so
+// are the models for workers, because an engine must answer for them.
 const (
 	taken        = "taken-from-earlier"
 	takenMore    = "taken-from-earlier-more"
