@@ -18,7 +18,8 @@
     "builders",
     "paths",
     "title",
-    "tree"
+    "tree",
+    "guard"
   ],
   "imports": [
     "modernc.org/sqlite",
