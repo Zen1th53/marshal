@@ -1,12 +1,13 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/work"
 )
@@ -61,7 +62,13 @@ func (r *root) workOfTerminal() terminal.Work {
 			d, err := r.accept(ctx, run)
 			return terminal.Delivery(d), err
 		},
-		AcceptPast: func(ctx context.Context, run string, aside bool) (terminal.Delivery, string, error) {
+		// The work branch takes the files that it named last, which can be more than the window
+		// showed. Then none is taken, and the refusal of Accept names them all.
+		AcceptPast: func(ctx context.Context, run string, files []string, aside bool) (terminal.Delivery, string, error) {
+			if slices.ContainsFunc(r.runNamed(run).InTheWay, func(f string) bool { return !slices.Contains(files, f) }) {
+				d, err := r.accept(ctx, run)
+				return terminal.Delivery(d), "", err
+			}
 			d, said, err := r.acceptPast(ctx, run, aside)
 			return terminal.Delivery(d), said, err
 		},
@@ -86,6 +93,19 @@ func (r *root) workOfTerminal() terminal.Work {
 		GoOnAt: func(ctx context.Context, run string, at time.Time) <-chan terminal.Event {
 			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, NotBefore: at}))
 		},
+		Accounts: func(run string) []terminal.Account {
+			k := r.runNamed(run)
+			engine := k.Ordered.Engine
+			if r.off(engine) {
+				return nil
+			}
+			return convert(r.engines.WithRoom(engine, cmp.Or(k.Account, r.accountOf(engine).ID)), func(a engines.Account) terminal.Account {
+				return terminal.Account{ID: a.ID, Name: cmp.Or(a.Email, a.Name)}
+			})
+		},
+		GoOnWith: func(ctx context.Context, run, account string) <-chan terminal.Event {
+			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Account: account}))
+		},
 		Mend: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
 			return r.ofTerminal(r.rework(ctx, work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
@@ -105,7 +125,7 @@ func (r *root) workOfTerminal() terminal.Work {
 		Arranged: func() ([]terminal.Arrangement, error) {
 			all, err := r.work.TaskList()
 			return convert(all, func(p work.Planned) terminal.Arrangement {
-				return terminal.Arrangement{Task: p.Task.ID, After: p.After, Files: p.Files, Shares: p.Shares}
+				return terminal.Arrangement{Task: p.Task.ID, After: p.After, Files: p.Files, Shares: p.Shares, Claimed: p.Claimed}
 			}), err
 		},
 		Arrange: r.work.Arrange,
@@ -131,6 +151,10 @@ func (r *root) workOfTerminal() terminal.Work {
 			return convert(all, func(v work.ReviewedChanges) terminal.OwnReview {
 				return terminal.OwnReview{ID: ownID(v.Source), Name: v.Source.Title, Review: *toTerminalReview(&v.Review)}
 			}), err
+		},
+		Advice: func() (terminal.Advice, error) {
+			a, err := r.work.Advice()
+			return terminal.Advice(a), err
 		},
 		Jobs: func() []terminal.WorkJob {
 			return convert(r.work.Jobs(), func(j work.Job) terminal.WorkJob {
@@ -177,14 +201,9 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Branches: func(ctx context.Context) ([]terminal.Branch, error) {
 			all, err := r.work.Branches(ctx)
-			if err == nil { // the terminal has no place of its own for it, and shows an error beside the list
-				var held string
-				if held, err = r.work.BranchesHeld(ctx); held != "" {
-					err = errors.New(held)
-				}
-			}
 			return convert(all, func(b work.Branch) terminal.Branch { return terminal.Branch(b) }), err
 		},
+		BranchesHeld: r.work.BranchesHeld,
 		BranchChanges: func(ctx context.Context, branch string) (terminal.Diff, error) {
 			d, err := r.work.BranchChanges(ctx, branch)
 			return toTerminalDiff(d), err

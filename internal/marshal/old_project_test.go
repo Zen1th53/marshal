@@ -420,18 +420,21 @@ func TestTerminalSaysWhyOlderWorkIsHeld(t *testing.T) {
 	end := o.opens()
 	r := o.opened(t.TempDir())
 	defer r.close()
-	list := r.needsOfTerminal(nil).Work.Branches
+	needs := r.needsOfTerminal(nil).Work
+	list := needs.Branches
 	names := func(all []terminal.Branch) []string {
 		return convert(all, func(b terminal.Branch) string { return b.Name })
 	}
 	all, err := list(t.Context())
-	if err == nil || !strings.Contains(err.Error(), "of the older Marshal waits") || !slices.Equal(names(all), []string{"mine"}) {
-		t.Errorf("held: %q %v", names(all), err)
+	held, err2 := needs.BranchesHeld(t.Context())
+	if err != nil || err2 != nil || !strings.Contains(held, "of the older Marshal waits") || !slices.Equal(names(all), []string{"mine"}) {
+		t.Errorf("held: %q %q %v %v", names(all), held, err, err2)
 	}
 	end()
 	soonTrue(t, "the list without a reason", func() bool {
 		all, err = list(t.Context())
-		return err == nil && slices.Contains(names(all), "marshal/RUN-1/hours")
+		held, _ = needs.BranchesHeld(t.Context())
+		return err == nil && held == "" && slices.Contains(names(all), "marshal/RUN-1/hours")
 	})
 }
 

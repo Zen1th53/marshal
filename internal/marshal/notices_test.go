@@ -317,3 +317,44 @@ func TestPutAwayOnThePageGoesFromTheTerminal(t *testing.T) {
 	}
 	p.until("the new one", func(f frame) bool { return len(f.Told) == 2 })
 }
+
+// The planned tasks that came over are told until none of them is left to build, over
+// restarts too, with how many there still are.
+func TestPlannedTasksAreToldUntilTheyAreGone(t *testing.T) {
+	o, state := newOldProject(t), t.TempDir()
+	o.base(`{"work_mode":"manual"}`, `{"State":"dispatching","Settings":{"work_mode":"manual"},"Tasks":[`+
+		`{"PlanTaskID":"a","State":"queued","Title":"Wash the car"},{"PlanTaskID":"b","State":"queued","Title":"Fill the tank"}]}`)
+	r := o.opened(state)
+	defer func() { r.close() }()
+	p := visit(t, r)
+	told := func(want string) {
+		t.Helper()
+		p.until(want, func(f frame) bool {
+			text, _ := f.notice("planned in the older Marshal")
+			return strings.HasPrefix(text, want)
+		})
+	}
+	told("2 tasks ")
+	<-r.before.over
+	tasks, err := r.work.Tasks()
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("%+v %v", tasks, err)
+	}
+	r.work.DropTask(tasks[0].ID)
+	told("One task ")
+	r.close()
+	r = o.opened(state)
+	p = visit(t, r)
+	told("One task ")
+	r.work.DropTask(tasks[1].ID)
+	p.until("none", func(f frame) bool {
+		text, _ := f.notice("planned in the older Marshal")
+		return text == "" && len(f.Told) > 0
+	})
+	r.close()
+	r = o.opened(state)
+	<-r.before.over
+	if all := r.before.said(); strings.Contains(all, "planned in the older Marshal") {
+		t.Errorf("told again: %q", all)
+	}
+}

@@ -53,6 +53,7 @@ func (r *root) installOfWeb() web.InstallNeeds {
 		KeepReport: func(id string) web.Outcome { return web.Outcome(r.install.KeepBugReport(id)) },
 		ReportFile: r.install.BugReportFile,
 		SendReport: func(ctx context.Context, id string) web.Outcome { return web.Outcome(r.install.SendBugReport(ctx, id)) },
+		Changed:    r.install.Changed,
 		Crashed: func(ctx context.Context) (*web.CrashQuestion, *web.Outcome) {
 			q, o := r.install.Crashed(ctx)
 			if q == nil {

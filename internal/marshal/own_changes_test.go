@@ -208,7 +208,7 @@ func TestOwnChangesArePutAside(t *testing.T) {
 			w.refusedFirst()
 			said := ""
 			if where == "terminal" {
-				d, text, err := w.window.Work.AcceptPast(t.Context(), w.run, true)
+				d, text, err := w.window.Work.AcceptPast(t.Context(), w.run, []string{"list.txt"}, true)
 				if err != nil || d.Into != "main" {
 					t.Fatalf("not merged: %+v %v", d, err)
 				}

@@ -34,7 +34,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 			return modeForWork(known.List, cmp.Or(mode, known.Usual))
 		},
 		Titles: r.titlesOf,
-		Known:  func(_ work.Role, task string) string { return r.knownFor(task) },
+		Known:  r.knownFor,
 		Engines: func() []work.Named {
 			var all []work.Named
 			for _, e := range r.usable() {
@@ -198,7 +198,7 @@ func (r *root) reviewOwn(ctx context.Context, id string, c work.EngineChoice, mo
 		close(out)
 		return out
 	}
-	return noted(r, "review", "Review", "Review of “"+s.Title+"”", r.work.ReviewChanges(ctx, s, "", c, mode), endOfWork)
+	return noted(r, "review", "Review", "Review of “"+s.Title+"”", r.work.ReviewChanges(ctx, s, c, mode), endOfWork)
 }
 
 func toWorkRecord(p project.Record) work.Record {
