@@ -16,7 +16,7 @@ Your branch changes when you accept the result or when a merge you ordered in th
 
 Workers need a Git repository with at least one commit and a name and email address Git can use. If either setting is missing, Marshal refuses the order immediately, before a start card or worktree appears. One sentence tells you which settings to supply. [Set the missing Git details](troubleshooting.md#git-does-not-know-your-name-or-email-address) and retry without restarting Marshal.
 
-For a new folder, set your identity in Git first. Check which files Git will ignore before clicking **Prepare** on **Tasks** or under **Functions**. That click creates a repository if needed and makes the first commit with every file Git includes.
+For a new folder, check which files Git will ignore, then click **Prepare** on **Tasks** or under **Functions**. That click creates a repository if needed and makes the first commit with every file Git includes. If Git does not know your name, the card on the Web has a field for the name and one for the email address, and the terminal offers a button for each name it can use. The name counts only for this folder.
 
 ## Three places to start
 
@@ -31,7 +31,7 @@ For a new folder, set your identity in Git first. Check which files Git will ign
 ### Which engine and permission mode a worker uses
 
 - **In a conversation**, Marshal takes the engine, model and effort from the order first, then **Settings → Workers use**, then the conversation. A worker on the same engine inherits the conversation’s permission mode. On another engine it uses that engine’s configured mode.
-- If the lead needs permission to make changes, a card offers **Yes, start it** and **No**. Once work starts, the worker’s own mode determines when it asks.
+- If the lead needs permission to make changes, a card offers **Yes, start it** and **No**. It names the engine, model, effort and permission mode, and you can change them on it, in either window. Once work starts, the worker’s own mode determines when it asks.
 - **On a form**, check the starting mode set in **Settings → Permissions for new conversations and workers**. On the Web, choose **Permissions** and click **Build it now**. In the terminal’s **Build** form, open **Permissions for this**, choose a mode and click **Give it to a worker**.
 
 ## While workers are running
@@ -57,7 +57,7 @@ On the Web, open the finished worker’s task on **Tasks**.
 - **Send it back:** tell a new worker what to change; it continues from the files the previous worker produced.
 - **Say something to this worker** lets you continue in the worker’s own session when it can be reopened.
 - **Decline:** puts the result aside. Your branch is not touched, and the worker's branch is kept.
-- **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept.
+- **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept. A line about the merge stays in the conversation that was open.
 
 If you have uncommitted changes in files that the worker changed too, Marshal says so and merges nothing. You then choose **Commit my changes, then accept**, or **Put my changes aside, then accept**, which moves your changes to a branch of their own.
 

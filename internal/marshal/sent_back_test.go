@@ -47,8 +47,8 @@ func TestLastVersionWaits(t *testing.T) {
 	p.do("work", "goon", map[string]any{"id": all[0].ID, "text": "Make it blue"})
 	soonTrue(t, "the second version", finished(2))
 	first, second := runs()
-	p.do("work", "reload", map[string]any{})
-	p.until("which one is the last", rawHas(`"next":"`+second.ID+`"`))
+	p.showsEnded(second.ID)
+	p.shows("which one is the last", rawHas(`"next":"`+second.ID+`"`))
 	p.do("work", "decline", map[string]any{"id": second.ID})
 	p.until("the first one again", func(f frame) bool { return !rawHas(`"next":"`+second.ID+`"`)(f) && rawHas(first.ID)(f) })
 
