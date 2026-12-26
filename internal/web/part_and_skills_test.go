@@ -12,7 +12,7 @@ import (
 
 // The page of a part: what an engine read in it, who builds it, and a problem that is
 // followed. Work on the part goes to the one who was chosen for it.
-func TestMoreOfTheMap(t *testing.T) {
+func TestThePageOfAPart(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	planned, asked := make(chan bool, 1), make(chan string, 1)

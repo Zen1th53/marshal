@@ -49,7 +49,7 @@ function label(value) {
 
 const day = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric"});
 
-// "21:40" today, "Dec 24, 09:00" on another day.
+// "21:40" today, "Jan 2, 09:00" on another day.
 function clock(at, now) {
   const date = new Date(at), time = date.toTimeString().slice(0, 5);
   return date.toDateString() === new Date(now).toDateString() ? time : day.format(date) + ", " + time;

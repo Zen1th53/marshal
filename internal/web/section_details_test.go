@@ -60,7 +60,7 @@ func TestWorkFromTheChatIsFollowed(t *testing.T) {
 }
 
 // Everything that work gives of a run stands in the frame, and each new press goes out.
-func TestMoreOfTheWork(t *testing.T) {
+func TestWhatIsToldOfARun(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	went := make(chan string, 4)
@@ -160,7 +160,7 @@ func TestMoreOfTheWork(t *testing.T) {
 	p.shows("places.work.own.0.name", "Since the last message of kept-7")
 }
 
-func TestMoreOfTheWorkOnThePage(t *testing.T) {
+func TestARunOnThePage(t *testing.T) {
 	t.Parallel()
 	b := newBrowser(t)
 	b.section("tasks", "console-tasks.js")
@@ -201,7 +201,7 @@ func TestMoreOfTheWorkOnThePage(t *testing.T) {
 }
 
 // A memory is answered as the user saw it, and what is there for all of them is offered.
-func TestMoreOfTheMemory(t *testing.T) {
+func TestAMemoryIsAnsweredAsSeen(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	changed := time.Date(2026, 1, 2, 9, 0, 0, 123456789, time.UTC)
@@ -258,7 +258,7 @@ func TestMoreOfTheMemory(t *testing.T) {
 	}
 }
 
-func TestMoreOfTheMemoryOnThePage(t *testing.T) {
+func TestTheHistoryOfAMemoryOnThePage(t *testing.T) {
 	t.Parallel()
 	b := newBrowser(t)
 	b.section("memory", "console-memory.js")

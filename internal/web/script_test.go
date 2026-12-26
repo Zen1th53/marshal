@@ -169,7 +169,8 @@ const talkPage = `
     settings: {}, thread: {turns}, conversation: {id: "chat-1", facts: {generation: 1, provider: "codex", model: {current: "gpt-6-luna", options: []}, level: {current: "", options: []}, can: {stop: true}}}});
 `
 
-// TestTalkSaysWhatHappened draws the conversation in the states a user met.
+// TestTalkSaysWhatHappened draws the conversation while a reply runs, after it was stopped,
+// and while Marshal is gone.
 func TestTalkSaysWhatHappened(t *testing.T) {
 	b := newBrowser(t)
 	b.module("consoleNames", "console-engines.js")
