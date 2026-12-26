@@ -69,6 +69,7 @@ func TestBesideAPart(t *testing.T) {
 	}
 
 	// A message that waits says so there, and is gone when it was taken back.
+	p.rests()
 	p.tell(map[string]any{"action": "send", "text": "wait"})
 	p.shows("thread.turns.1.thinking", true)
 	p.says(p.do("map", "talk", place("And now?", "")), "done")

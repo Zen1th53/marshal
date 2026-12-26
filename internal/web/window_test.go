@@ -412,6 +412,7 @@ func TestFirstPath(t *testing.T) {
 	if code != 200 || file.File == "" {
 		t.Fatalf("no file: %d %+v", code, file)
 	}
+	p.rests()
 	p.talk("/api/conversation/provider", map[string]any{"conversation": chat, "action": "send", "text": "wait", "files": []string{file.File}})
 	f = p.until("the second reply", func(f frame) bool { return len(f.Thread.Turns) == 2 && f.Conversation.Facts.Turn != nil })
 	p.talk("/api/conversation/provider", map[string]any{"conversation": chat, "action": "stop", "turn": f.Conversation.Facts.Turn.ID})
@@ -611,6 +612,7 @@ func TestProgressAndButton(t *testing.T) {
 	if turn.Advice != "Codex needs Node.js. Send your message again." || turn.Button == nil || turn.Button.Title != "Get Node.js" || turn.Button.Address != "https://nodejs.org/" {
 		t.Fatalf("not the failure with its button: %+v", turn)
 	}
+	p.rests()
 	send("bad button")
 	turn = p.until("the second failure", func(f frame) bool { return len(f.Thread.Turns) == 2 && f.Thread.Turns[1].State == "failed" }).Thread.Turns[1]
 	if turn.Advice != "It failed. Send your message again." || turn.Button != nil {

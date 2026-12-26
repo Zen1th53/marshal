@@ -30,17 +30,18 @@ func TestTasksTestsAndSinceTheLastMessage(t *testing.T) {
 	p.do("work", "add", map[string]any{"title": "Make the page", "text": "Write page.html", "done": "It opens"})
 	p.do("settings", "command", map[string]any{"text": "make proof"})
 	p.do("work", "reload", map[string]any{})
-	if got := p.ask("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "here", "request": "here"}); got["status"] != "done" {
+	got := p.ask("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "here", "request": "here"})
+	if place, _ := got["place"].(map[string]any); got["status"] != "done" || place["branch"] != "main" {
 		t.Fatalf("the place is not told: %v", got)
 	}
-	p.until("the task and the command", rawHas("Make the page", `"command":"make proof"`, `"branch":"main"`))
+	p.until("the task and the command", rawHas("Make the page", `"command":"make proof"`))
 
 	if got := p.ask("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "files", "text": "main", "request": "files"}); !strings.Contains(strings.Join(texts(got["files"]), " "), "main.go") {
 		t.Fatalf("the file is not found: %v", got)
 	}
 
 	p.say(f, "Begin")
-	f = p.until("the reply", ended(1))
+	f = p.until("the reply and the branch", func(f frame) bool { return ended(1)(f) && rawHas(`"branch":"main"`)(f) })
 	list, _ := r.conversation.Conversations()
 	marked := func() bool { // beside the reply the folder was looked at
 		all, err := r.ownSources(t.Context(), list[0].ID)

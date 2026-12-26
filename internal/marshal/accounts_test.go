@@ -115,7 +115,7 @@ func TestGoneAccountIsTold(t *testing.T) {
 		t.Error("not told in the conversation")
 	}
 	p, _ := startPage(t, r)
-	p.until("the line on the page", rawHas("goes on with the account of Settings"))
+	p.shows("the line on the page", rawHas("goes on with the account of Settings"))
 
 	window := r.needsOfTerminal(nil).Work
 	for range window.Build(t.Context(), terminal.Task{Title: "Make made.txt", Do: "Make made.txt"}, terminal.Choice{}) {

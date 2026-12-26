@@ -81,10 +81,14 @@ func TestOwnFilesAreNoticedWithoutAJob(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got := p.get("/api/places/work?what=own"); !strings.Contains(got, "done") {
-			t.Fatal(got)
-		}
-		p.until(what, func(f frame) bool { return strings.Contains(f.raw, theirs) == offered })
+		// The page asks again and again while it is in view: a look that comes while all is
+		// being read is left out.
+		soonTrue(t, what, func() bool {
+			if got := p.get("/api/places/work?what=own"); !strings.Contains(got, "done") {
+				t.Fatal(got)
+			}
+			return strings.Contains(p.get("/api/board"), theirs) == offered
+		})
 		all, err := r.needsOfTerminal(nil).Work.Sources(t.Context())
 		if err != nil || slices.ContainsFunc(all, func(s terminal.Source) bool { return strings.Contains(s.Name, theirs) }) != offered {
 			t.Errorf("%s: the terminal has %+v %v", what, all, err)
@@ -169,10 +173,10 @@ func TestReviewsOverARestart(t *testing.T) {
 	e.look <- struct{}{}
 	p.do("work", "reviewown", map[string]any{"id": ownID(own[0])})
 	next(t, e.begun)
-	p.until("the review", func(frame) bool { all, _ := r.work.ReviewsOfChanges(); return len(all) == 1 })
+	soonTrue(t, "the review", func() bool { all, _ := r.work.ReviewsOfChanges(); return len(all) == 1 })
 
 	p.do("work", "build", map[string]any{"text": "Make made.txt"})
-	p.until("the work", func(frame) bool {
+	soonTrue(t, "the work", func() bool {
 		all, _ := r.work.Runs()
 		return len(all) == 1 && all[0].State == work.RunFinished
 	})
@@ -188,7 +192,7 @@ func TestReviewsOverARestart(t *testing.T) {
 	next(t, e.begun) // nobody pressed anything
 	e.look <- struct{}{}
 	p, _ = startPage(t, r)
-	p.until("the end of the review", func(frame) bool { all, _ := r.work.Runs(); return all[0].Review != nil })
+	soonTrue(t, "the end of the review", func() bool { all, _ := r.work.Runs(); return all[0].Review != nil })
 	p.do("work", "reload", map[string]any{})
 	p.until("the review of the own changes", rawHas(`"`+ownID(own[0])+`"`, own[0].Title))
 	kept, err := r.needsOfWeb().Work.OwnReviews()

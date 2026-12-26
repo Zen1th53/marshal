@@ -197,9 +197,9 @@ func TestProjectOfTheOldMarshalComesOver(t *testing.T) {
 	if button != "Open Settings settings/" {
 		t.Errorf("the button is %q", button)
 	}
-	if !f.chosen("updates", "", "No") || !f.chosen("notices", "", "No") || !f.chosen("engines", "Codex", "Off") {
-		t.Errorf("not taken over: %+v", f.Places.Settings)
-	}
+	f = p.shows("the settings that were taken over", func(f frame) bool {
+		return len(f.Told) == 4 && f.chosen("updates", "", "No") && f.chosen("notices", "", "No") && f.chosen("engines", "Codex", "Off")
+	})
 	if r.needsOfInstall().LookForUpdates() {
 		t.Error("it would look for updates")
 	}
@@ -583,7 +583,7 @@ func TestBranchesOfAnOlderMarshalThatIsOpenedLater(t *testing.T) {
 	if !offered() {
 		t.Error("it is not offered again")
 	}
-	f = p.until("the way to it", func(f frame) bool {
+	f = p.shows("the way to it", func(f frame) bool {
 		_, button := f.notice("Make the hours")
 		return button == "Look at it tasks/branches"
 	})

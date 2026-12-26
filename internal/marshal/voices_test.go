@@ -689,7 +689,7 @@ func TestOnlyTheSecondIsAskedAgain(t *testing.T) {
 		t.Fatalf("not only the second is cut off in the terminal: %+v %v", past, err)
 	}
 	p.post("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": "send-again", "message": past[0].Turn, "request": "again"})
-	p.until("the second at work", func(frame) bool { return d.count("codex") == 1 })
+	soonTrue(t, "the second at work", func() bool { return d.count("codex") == 1 })
 	if n := d.count("claude"); n != 0 {
 		t.Fatalf("the lead was asked %d times", n)
 	}

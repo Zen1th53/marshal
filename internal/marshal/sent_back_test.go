@@ -34,18 +34,18 @@ func TestLastVersionWaits(t *testing.T) {
 		}
 		return all[1], all[0]
 	}
-	finished := func(n int) func(frame) bool {
-		return func(f frame) bool {
+	finished := func(n int) func() bool {
+		return func() bool {
 			all, _ := r.work.Runs()
 			return len(all) == n && !slices.ContainsFunc(all, func(k work.Run) bool { return k.State != work.RunFinished })
 		}
 	}
 	p.do("work", "build", map[string]any{"text": "Make made.txt"})
-	p.until("the first version", finished(1))
+	soonTrue(t, "the first version", finished(1))
 	all, _ := r.work.Runs()
 	p.showsEnded(all[0].ID)
 	p.do("work", "goon", map[string]any{"id": all[0].ID, "text": "Make it blue"})
-	p.until("the second version", finished(2))
+	soonTrue(t, "the second version", finished(2))
 	first, second := runs()
 	p.do("work", "reload", map[string]any{})
 	p.until("which one is the last", rawHas(`"next":"`+second.ID+`"`))
@@ -76,7 +76,7 @@ func TestDeclinedLaterVersion(t *testing.T) {
 			p, _ := startPage(t, r)
 			built := func(n int) string {
 				t.Helper()
-				p.until("the work", func(frame) bool {
+				soonTrue(t, "the work", func() bool {
 					all, _ := r.work.Runs()
 					return len(all) == n && all[0].State == work.RunFinished && len(r.work.Jobs()) == 0
 				})
@@ -106,7 +106,7 @@ func TestDeclinedLaterVersion(t *testing.T) {
 					t.Fatalf("%s in the terminal: %+v %v", when, all, err)
 				}
 			}
-			p.until("the decline", func(frame) bool { all, _ := r.work.Runs(); return all[0].State == work.RunDeclined })
+			soonTrue(t, "the decline", func() bool { all, _ := r.work.Runs(); return all[0].State == work.RunDeclined })
 			check("the decline")
 			r.close()
 
@@ -224,7 +224,7 @@ func TestSentBackToItsModel(t *testing.T) {
 			t.Fatalf("built with %q", o.Model)
 		}
 		var run string
-		p.until("the finished work", func(frame) bool {
+		soonTrue(t, "the finished work", func() bool {
 			all, _ := r.work.Runs()
 			run = all[0].ID
 			return len(r.work.Jobs()) == 0 && all[0].State != work.Running && all[0].Model == "Opus"
@@ -234,7 +234,7 @@ func TestSentBackToItsModel(t *testing.T) {
 		if o := order(); o.Model != with["model"] {
 			t.Fatalf("sent back to %q instead of %q", o.Model, with["model"])
 		}
-		p.until("the end", func(frame) bool { return len(r.work.Jobs()) == 0 })
+		soonTrue(t, "the end", func() bool { return len(r.work.Jobs()) == 0 })
 	}
 }
 
@@ -254,7 +254,7 @@ func TestSentBackWithoutAChoice(t *testing.T) {
 		func() { p.do("work", "build", map[string]any{"text": "Greet again"}) },
 	} {
 		done := func(runs int) (first work.Run) {
-			p.until("finished work", func(frame) bool {
+			soonTrue(t, "finished work", func() bool {
 				running := len(r.work.Jobs()) != 0 // before the runs: a worker can end in between
 				all, _ := r.work.Runs()
 				if len(all) != runs || running {
