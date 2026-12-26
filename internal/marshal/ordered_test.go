@@ -324,6 +324,22 @@ func (f frame) cards() []cardShown {
 	return slices.DeleteFunc(d.Waits, func(c cardShown) bool { return len(c.Choices) == 0 })
 }
 
+// On the card of a worker the user can choose who does the work: the click takes that with it.
+func TestStartCardTakesAnotherModel(t *testing.T) {
+	r, e := orders(t)
+	defer r.close()
+	p := visit(t, r)
+	f := p.until("the played engine", func(f frame) bool { return usesModel("large")(f) && f.Conversation.Facts.Mode.Current == "careful" })
+	had := len(e.workers(r.opened.Folder))
+	p.say(f, "builder")
+	job, question, _ := p.card()
+	p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "yes", "engine": "played", "model": "middle", "effort": "low", "mode": "free"})
+	soonTrue(t, "the worker", func() bool { return len(e.workers(r.opened.Folder)) > had })
+	if o := e.workers(r.opened.Folder)[had]; o.Engine != "played" || o.Model != "middle" || o.Effort != "low" || o.Mode != "free" {
+		t.Fatalf("not as it was chosen on the card: %+v", o)
+	}
+}
+
 // A worker that was ordered in the chat is allowed or refused there with one click: the card
 // has all that the click needs. Before it no window says that the worker builds.
 func TestWorkerIsAnsweredInTheConversation(t *testing.T) {

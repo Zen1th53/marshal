@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -40,6 +41,7 @@ type wood struct {
 	p             *page
 	git           string
 	folder, state string
+	heard         *listening
 }
 
 // plant opens Marshal in a project with these files, all of them in one commit.
@@ -70,7 +72,8 @@ func (w *wood) open() {
 	w.Helper()
 	head := engines.New()
 	head.StartWith(serveHere)
-	w.r = beginEmpty(w.T, head, w.folder, w.state)
+	w.heard = &listening{engineBranch: head}
+	w.r = beginEmpty(w.T, w.heard, w.folder, w.state)
 	w.p = visit(w.T, w.r)
 	w.p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "large" })
 }
@@ -413,8 +416,6 @@ func TestBuildsAsBefore(t *testing.T) {
 	build := func(t *testing.T, before func(*wood)) told {
 		w := plant(t, tangled)
 		before(w)
-		seen := &listening{engineBranch: w.r.heads.engines}
-		w.r.heads.engines = seen
 		w.p.do("work", "build", map[string]any{"text": "Add a greeting"})
 		k := w.run("the work", "greeting", finished)
 		if k.Tree != nil {
@@ -424,10 +425,12 @@ func TestBuildsAsBefore(t *testing.T) {
 		if saved.Task.Head != "" || saved.Task.Reference != "" {
 			t.Errorf("it has a place: %+v", saved.Task)
 		}
-		out := told{files: w.says("diff", "--name-only", "main", k.Branch), mode: seen.order.Mode, text: seen.text}
-		for _, s := range seen.order.Tools {
+		out := told{files: w.says("diff", "--name-only", "main", k.Branch), text: w.heard.message("Add a greeting")}
+		order := w.heard.worker(w.folder)
+		out.mode = order.Mode
+		for _, s := range order.Tools {
 			line := s.Name + " " + strings.Join(s.Args, " ")
-			for _, own := range []string{w.folder, w.state, seen.order.Folder} {
+			for _, own := range []string{w.folder, w.state, order.Folder} {
 				line = strings.ReplaceAll(line, own, "-")
 			}
 			out.tools = append(out.tools, wordsOnly(line))
@@ -437,12 +440,25 @@ func TestBuildsAsBefore(t *testing.T) {
 		}
 		return out
 	}
-	var all []told
+	all := map[string]told{}
 	for name, before := range map[string]func(*wood){
 		"without": func(w *wood) {
-			needs := w.r.needsOfWork(w.state) // the work branch as it is with nothing of the tree
-			needs.Tree, needs.Resolve, needs.OpenWorker, needs.CheckTree, needs.FollowTree = nil, nil, nil, nil, nil
-			w.r.work.Connect(needs)
+			// Marshal cannot open the map, and connects nothing of the tree.
+			place, err := w.r.opened.Place("architecture")
+			if err != nil {
+				w.Fatal(err)
+			}
+			w.r.close()
+			if err := os.RemoveAll(place); err != nil {
+				w.Fatal(err)
+			}
+			if err := os.WriteFile(place, nil, 0o600); err != nil {
+				w.Fatal(err)
+			}
+			w.open()
+			if w.r.mapped != nil {
+				w.Fatal("the map is there")
+			}
 		},
 		"never studied": func(*wood) {},
 		"left as it is": func(w *wood) {
@@ -454,18 +470,23 @@ func TestBuildsAsBefore(t *testing.T) {
 			}
 		},
 	} {
-		t.Run(name, func(t *testing.T) { all = append(all, build(t, before)) })
+		t.Run(name, func(t *testing.T) { all[name] = build(t, before) })
 	}
-	for _, one := range all[1:] {
-		if one.text != all[0].text || one.mode != all[0].mode || one.files != all[0].files || !slices.Equal(one.tools, all[0].tools) {
-			t.Errorf("not the same:\n%+v\n%+v", all[0], one)
+	never, left, without := all["never studied"], all["left as it is"], all["without"]
+	if !slices.Equal(left.tools, never.tools) {
+		t.Errorf("not the same tools:\n%q\n%q", never.tools, left.tools)
+	}
+	never.tools = slices.DeleteFunc(never.tools, func(s string) bool { return strings.HasPrefix(s, "marshal-lookup") }) // it reads the map
+	if !slices.Equal(never.tools, without.tools) || len(without.tools) == 0 {
+		t.Errorf("not the same tools:\n%q\n%q", without.tools, never.tools)
+	}
+	for _, one := range []told{never, left} {
+		if one.text != without.text || one.mode != without.mode || one.files != without.files {
+			t.Errorf("not the same:\n%+v\n%+v", without, one)
 		}
 	}
-	if strings.Contains(all[0].text, "tree") || all[0].files != "screens/greeting.js" {
-		t.Errorf("%+v", all[0])
-	}
-	if !strings.Contains(all[0].text, "Add a greeting") || len(all[0].tools) == 0 {
-		t.Errorf("nothing was heard: %+v", all[0])
+	if strings.Contains(without.text, "tree") || !strings.Contains(without.text, "Add a greeting") || without.files != "screens/greeting.js" {
+		t.Errorf("%+v", without)
 	}
 }
 
@@ -475,24 +496,53 @@ func wordsOnly(line string) string {
 	return strings.Join(slices.DeleteFunc(fields, func(f string) bool { return strings.ContainsAny(f, "0123456789") }), " ")
 }
 
-// listening notes the last session that was opened, and the first message to it.
+// listening notes the sessions that are opened, and the messages to them.
 type listening struct {
 	engineBranch
-	order engines.Order
-	text  string
+	mu     sync.Mutex
+	orders []engines.Order
+	texts  []string
 }
 
 func (l *listening) OpenTelling(ctx context.Context, o engines.Order, say func(string)) (engines.Session, *engines.Failure) {
-	l.order = o
+	l.mu.Lock()
+	l.orders = append(l.orders, o)
+	l.mu.Unlock()
 	return l.engineBranch.OpenTelling(ctx, o, say)
 }
 
 func (l *listening) Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event {
-	l.text = m.Text
+	l.mu.Lock()
+	l.texts = append(l.texts, m.Text)
+	l.mu.Unlock()
 	return l.engineBranch.Send(ctx, s, m)
 }
 
-// kept is a tangled project in which new work is held to its branches.
+// worker is the last session that was opened outside the user's folder.
+func (l *listening) worker(folder string) (last engines.Order) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, o := range l.orders {
+		if o.Folder != folder {
+			last = o
+		}
+	}
+	return last
+}
+
+// message is the last one with these words in it.
+func (l *listening) message(words string) (last string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, text := range l.texts {
+		if strings.Contains(text, words) {
+			last = text
+		}
+	}
+	return last
+}
+
+// keptAsTree is a tangled project in which new work is held to its branches.
 func keptAsTree(t *testing.T) *wood {
 	t.Helper()
 	w := plant(t, tangled)
@@ -615,15 +665,50 @@ func TestTwoInABranchOverARestart(t *testing.T) {
 	}
 }
 
+// A file that a message names is there after a restart; one that nobody sent is taken away.
+func TestAttachedFilesAfterARestart(t *testing.T) {
+	w := plant(t, grown)
+	f := w.p.shows("the conversation", func(f frame) bool { return f.Conversation.ID != "" })
+	attach := func(name string) string {
+		id, _ := w.p.ask("/api/conversation/file?conversation="+f.Conversation.ID+"&request="+name+"&name="+name, map[string]any{})["file"].(string)
+		if id == "" {
+			t.Fatal("not attached: " + name)
+		}
+		return id
+	}
+	sent := attach("sent.txt")
+	attach("left.txt")
+	if got := w.p.ask("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "send", "text": "Hello", "files": []string{sent}}); got["status"] == "refused" {
+		t.Fatalf("%v", got)
+	}
+	w.p.until("the reply", ended(1))
+	names := func() (all []string) {
+		folder, _, err := w.r.uploads()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = filepath.WalkDir(folder, func(path string, d os.DirEntry, err error) error {
+			if err == nil && strings.HasSuffix(path, ".txt") {
+				all = append(all, d.Name())
+			}
+			return nil
+		})
+		return all
+	}
+	if all := names(); len(all) != 2 {
+		t.Fatalf("%v", all)
+	}
+	w.restart()
+	soonTrue(t, "only the sent one", func() bool { return slices.Equal(names(), []string{"sent.txt"}) })
+}
+
 // The engine that leads is told the rule of a tree, and only in a project that is held to it.
 func TestTheLeadKnowsTheRule(t *testing.T) {
 	w := plant(t, tangled)
 	hears := func(words string, turn int) string {
-		seen := &listening{engineBranch: w.r.heads.engines}
-		w.r.heads.engines = seen
 		w.say(words)
 		w.p.until("the reply", ended(turn))
-		return seen.text
+		return w.heard.message(words)
 	}
 	if text := hears("Hello", 1); strings.Contains(text, "kept as a tree") || !strings.Contains(text, "Hello") {
 		t.Fatalf("told unasked: %s", text)
