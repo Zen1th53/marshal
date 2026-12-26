@@ -29,11 +29,14 @@ func (b *Book) MakeRoom(limit int64, keep func(conversation string) bool) ([]Hea
 			return nil, err
 		}
 		c := room.Conversation{ID: h.ID}
-		for _, bytes := range h.Sizes {
+		for id, bytes := range h.Sizes {
+			for _, line := range h.After[id] {
+				bytes += len(line)
+			}
 			c.Bytes += int64(bytes)
-		}
-		if len(h.Turns) > 1 && n < len(all)-1 && !h.Pinned {
-			c.Frees = c.Bytes - int64(h.Sizes[h.Turns[len(h.Turns)-1]])
+			if len(h.Turns) > 1 && n < len(all)-1 && !h.Pinned && id != h.Turns[len(h.Turns)-1] {
+				c.Frees += int64(bytes)
+			}
 		}
 		sizes = append(sizes, c)
 	}
@@ -88,6 +91,7 @@ func (b *Book) clear(conversation string) (Heading, error) {
 	// Publish the shorter list before removing any bodies.
 	removed := h.Turns[:last]
 	for _, id := range removed {
+		delete(h.After, id)
 		delete(h.Sizes, id)
 		delete(h.Pending, id)
 	}

@@ -1,0 +1,5 @@
+{
+  "address": "conversation/history/remarks",
+  "does": "Keeps the lines shown after each turn.",
+  "children": []
+}

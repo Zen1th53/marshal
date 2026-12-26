@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/conversation/history/remarks"
 )
 
 // The kinds of record this node keeps.
@@ -59,6 +61,7 @@ type Heading struct {
 	Last  time.Time `json:"last"`
 	Turns []string  `json:"turns"` // ids, in order
 
+	After   remarks.Lines              `json:"after,omitempty"`
 	Pinned  bool                       `json:"pinned,omitempty"`  // it stands before the others
 	Cleared bool                       `json:"cleared,omitempty"` // all but its last turn was removed to make room
 	Pending map[string]json.RawMessage `json:"pending,omitempty"` // initial bodies until the separate turn is saved
@@ -176,6 +179,37 @@ func (b *Book) Renew(conversation string, t Turn) error {
 	if b.store.Save(Record{Kind: kindTurn, Key: turnKey(conversation, t.ID), Time: t.Sent, Data: t.Body}) != nil {
 		return errWrite
 	}
+	return nil
+}
+
+// Remark saves a line and tells watchers in the same order as the writes.
+// tell must not call back into the book.
+func (b *Book) Remark(conversation, text string, tell func(string, string, string)) error {
+	text = strings.TrimSpace(text)
+	if text == "" || strings.ContainsAny(text, "\r\n") || !utf8.ValidString(text) {
+		return errors.New("A remark needs one line of text.")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	h, body, err := b.Last(conversation)
+	if err != nil {
+		return err
+	}
+	if len(h.Turns) == 0 {
+		return ErrNoTurn
+	}
+	id := h.Turns[len(h.Turns)-1]
+	var turn struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(body, &turn) != nil || turn.ID != id {
+		return errRead
+	}
+	h.After.Add(id, text)
+	if err := b.save(h); err != nil {
+		return err
+	}
+	tell(conversation, id, text)
 	return nil
 }
 
@@ -301,7 +335,7 @@ func (b *Book) Find(ctx context.Context, text string) ([]Found, error) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			if excerpt, ok := search(b.words(r.Data), text); ok {
+			if excerpt, ok := search(h.After.With(id, b.words(r.Data)), text); ok {
 				found = append(found, Found{Conversation: h.ID, Title: h.Title, Turn: id, Excerpt: excerpt, Last: h.Last, Pinned: h.Pinned})
 			}
 		}

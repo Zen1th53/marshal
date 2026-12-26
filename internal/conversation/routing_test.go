@@ -200,13 +200,28 @@ func TestWithdrawnPermissionDoesNotCloseTheOtherCard(t *testing.T) {
 	two := until(t, stream, Asked)
 	first := one[len(one)-1]
 	second := two[len(two)-1]
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	window := h.Watch(ctx)
+	for _, kind := range []NewsKind{NewsStarted, NewsAsked, NewsAsked} {
+		if n := watchNext(t, window); n.Kind != kind {
+			t.Fatal(n.Kind)
+		}
+	}
 	a.says <- Event{Kind: Withdrawn, Question: Question{ID: "p first"}}
 	a.says <- Event{Kind: TextPiece, Text: "after"}
 	events := until(t, stream, TextPiece)
 	if events[0].Kind != Withdrawn || events[0].Question.ID != first.Question.ID {
 		t.Error("withdrawal did not reach the window")
 	}
-	if h.Answer(first.Conversation, first.Question.ID, "y") == nil {
+	if n := watchNext(t, window); n.Kind != NewsWithdrawn || n.Question.ID != first.Question.ID || n.Turn != first.Turn || n.Conversation != first.Conversation {
+		t.Fatalf("wrong withdrawal: %+v", n)
+	}
+	late := h.Watch(ctx)
+	if start, card := watchNext(t, late), watchNext(t, late); start.Kind != NewsStarted || card.Kind != NewsAsked || card.Question.ID != second.Question.ID {
+		t.Fatalf("wrong card after withdrawal: %+v", card)
+	}
+	if err := h.Answer(first.Conversation, first.Question.ID, "y"); err == nil || err.Error() != "This question is no longer open." {
 		t.Error("withdrawn approval reached engine")
 	}
 	must(t, h.Answer(second.Conversation, second.Question.ID, "n"))

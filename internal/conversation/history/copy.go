@@ -41,6 +41,7 @@ func (b *Book) Copy(from, to, before string, now time.Time, goesOn json.RawMessa
 			}
 			return Heading{}, errWrite
 		}
+		made.After.Add(id, h.After[id]...)
 		made.measure(id, len(bodies[id].Data))
 	}
 	made.Turns = turns

@@ -15,10 +15,11 @@ const (
 	Asked
 	Answered
 	Withdrawn
-	Waiting // what waits in a conversation has changed; there is no turn
-	Voices  // other models answer from the next message on; there is no turn
-	Moved   // the engine is in another permission mode; Turn is the last one, which is over
-	Settled // the user decided about a turn that was cut off
+	Waiting  // what waits in a conversation has changed; there is no turn
+	Voices   // other models answer from the next message on; there is no turn
+	Moved    // the engine is in another permission mode; Turn is the last one, which is over
+	Remarked // a line was saved below the turn
+	Settled  // the user decided about a turn that was cut off
 )
 
 // News is one thing that happened to a turn. Q is a question.
@@ -29,6 +30,7 @@ type News[Q any] struct {
 	Question     Q      // Asked and Answered
 	Answer       string // Answered
 	Words        string // Answered: what the user wrote with it
+	Remark       string // Remarked
 	Mode         string // Moved
 }
 
@@ -131,6 +133,13 @@ func (b *Board[Q]) Chosen(conversation string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.tell(News[Q]{Kind: Voices, Conversation: conversation})
+}
+
+// Remark tells watchers about a saved line, even after the turn ends.
+func (b *Board[Q]) Remark(conversation, turn, text string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tell(News[Q]{Kind: Remarked, Conversation: conversation, Turn: turn, Remark: text})
 }
 
 // Settled tells that the user decided about a turn that was cut off.

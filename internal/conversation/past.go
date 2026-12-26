@@ -17,6 +17,11 @@ func (h *Head) Conversations() ([]Summary, error) {
 	return convert(all, h.summary), err
 }
 
+// Remark adds one line below the latest message and its reply.
+func (h *Head) Remark(conversation, text string) error {
+	return h.book.Remark(conversation, text, h.board.Remark)
+}
+
 // Open returns one conversation with all its turns. A turn that is still
 // running has the state TurnRunning and no reply yet.
 func (h *Head) Open(conversation string) (Conversation, error) {
@@ -55,6 +60,7 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 		if r := t.SecondReply; r != nil && r.CutOff && t.EndedByMarshal && !t.CutOff && t.State != TurnRunning {
 			r.CutOff = false // settled before that was noted here too
 		}
+		t.After = heading.After[t.ID]
 		c.Turns = append(c.Turns, t)
 		c.GoesOn = t.settings()
 	}

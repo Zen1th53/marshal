@@ -353,6 +353,7 @@ type Turn struct {
 	// ModeUnknown says that Needs.StartMode failed, so the message was not sent.
 	ModeUnknown bool `json:"modeUnknown,omitempty"`
 
+	After []string  `json:"after,omitempty"` // lines shown below the turn, in order
 	Notes []string  `json:"notes,omitempty"` // plain sentences about the engine's session
 	Steps []Step    `json:"steps,omitempty"` // the engine's list of what there is to do, as it was told last
 	Reply []Part    `json:"reply,omitempty"` // in the order it arrived
