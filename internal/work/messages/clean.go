@@ -8,7 +8,7 @@ import (
 // The names of tools that write code, each with the words that may follow it, such as
 // those of a model.
 const (
-	tool = `(?:claude|anthropic|chatgpt|openai|codex|gpt|gemini|antigravity|(?:github )?copilot|cursor|devin|aider|opencode|windsurf|(?:an? )?(?:ai|llm))`
+	tool = `(?:claude|anthropic|chatgpt|openai|codex|gpt|gemini|antigravity|(?:github )?copilot(?: chat)?|cursor|devin|aider|opencode|windsurf|(?:an? )?(?:ai|llm))`
 	who  = tool + `(?:[ \-]*(?:code|cli|ai|agent|assistant|assist|integration|connector|codex|chatgpt|haiku|sonnet|opus|fable|astra|pro|flash|mini|max|v?\d[\w.]*|\([^()]*\)))*(?:\[bot\])?`
 )
 

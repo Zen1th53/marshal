@@ -184,25 +184,26 @@ type Page struct {
 	changed func()
 	running sync.WaitGroup
 
-	asking            sync.Mutex // one question about crashes at a time, and none beside an answer
-	reading           sync.Mutex // one reading of the reports at a time, so that the last one counts
-	mu                sync.Mutex
-	version           string
-	checks            []Check
-	checked, checking bool
-	update            *Update
-	quiet             bool // update is an offer that nobody asked for here
-	looking           bool
-	installing        bool
-	line              *UpdateLine
-	question          *CrashQuestion
-	outcome           *Outcome // of a crash report
-	sent              []Sent
-	sentTrouble       string
-	offered           map[string]bool // the folders that the page has listed
-	busy              func() bool     // a reply or a job runs in this window
-	moving            bool
-	then              string // what the user has to do after another folder was chosen
+	asking                sync.Mutex // one question about crashes at a time, and none beside an answer
+	reading               sync.Mutex // one reading of the reports at a time, so that the last one counts
+	mu                    sync.Mutex
+	version               string
+	checks                []Check
+	checked, checking     bool
+	update                *Update
+	quiet                 bool // update is an offer that nobody asked for here
+	looking               bool
+	checkAgain, lookAgain bool
+	installing            bool
+	line                  *UpdateLine
+	question              *CrashQuestion
+	outcome               *Outcome // of a crash report
+	sent                  []Sent
+	sentTrouble           string
+	offered               map[string]bool // the folders that the page has listed
+	busy                  func() bool     // a reply or a job runs in this window
+	moving                bool
+	then                  string // what the user has to do after another folder was chosen
 }
 
 // New makes the page.
@@ -304,7 +305,7 @@ func (p *Page) watchSent() {
 
 func (p *Page) askSent() {
 	if p.needs.Sent != nil {
-		p.beside(nil, func() { p.readSent() })
+		p.beside(nil, nil, func() { p.readSent() })
 	}
 }
 
@@ -335,10 +336,16 @@ func (p *Page) Wait() { p.running.Wait() }
 
 // beside runs f beside the page and draws again when it has ended. on says
 // whether it runs already; two of a kind never do.
-func (p *Page) beside(on *bool, f func()) {
+func (p *Page) beside(on, repeat *bool, f func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if on != nil && *on || p.ctx.Err() != nil {
+	if p.ctx.Err() != nil {
+		return
+	}
+	if on != nil && *on {
+		if repeat != nil {
+			*repeat = true
+		}
 		return
 	}
 	if on != nil {
@@ -347,11 +354,21 @@ func (p *Page) beside(on *bool, f func()) {
 	p.running.Add(1)
 	go func() {
 		defer p.running.Done()
-		f()
-		if on != nil {
+		for {
+			f()
+			if on == nil {
+				break
+			}
 			p.mu.Lock()
-			*on = false
+			more := repeat != nil && *repeat && p.ctx.Err() == nil
+			if repeat != nil {
+				*repeat = false
+			}
+			*on = more
 			p.mu.Unlock()
+			if !more {
+				break
+			}
 		}
 		p.changed()
 	}()
@@ -361,7 +378,7 @@ func (p *Page) check() {
 	if p.needs.FirstUse == nil {
 		return
 	}
-	p.beside(&p.checking, func() {
+	p.beside(&p.checking, &p.checkAgain, func() {
 		checks := p.needs.FirstUse(p.ctx)
 		p.mu.Lock()
 		p.checks, p.checked = checks, true
@@ -373,7 +390,7 @@ func (p *Page) crashed() {
 	if p.needs.Crashed == nil {
 		return
 	}
-	p.beside(nil, func() { p.askCrashed() })
+	p.beside(nil, nil, func() { p.askCrashed() })
 }
 
 // askCrashed reports whether there is another answer than before.
@@ -392,7 +409,7 @@ func (p *Page) askCrashed() bool {
 }
 
 func (p *Page) lookForUpdate() {
-	p.beside(&p.looking, func() {
+	p.beside(&p.looking, &p.lookAgain, func() {
 		update := p.needs.LookForUpdate(p.ctx)
 		p.mu.Lock()
 		p.update, p.quiet = &update, false
@@ -401,7 +418,7 @@ func (p *Page) lookForUpdate() {
 }
 
 func (p *Page) install(version string) {
-	p.beside(&p.installing, func() {
+	p.beside(&p.installing, nil, func() {
 		for line := range p.needs.InstallUpdate(p.ctx, version) {
 			p.mu.Lock()
 			p.line = &line
@@ -425,8 +442,8 @@ func (p *Page) Frame() any {
 		"update": p.update, "looking": p.looking, "installing": p.installing, "line": p.line,
 		"question": p.question, "outcome": p.outcome, "sent": sent, "sentTrouble": p.sentTrouble, "then": p.then,
 		"can": map[string]bool{"look": n.LookForUpdate != nil, "install": n.InstallUpdate != nil,
-			"report": n.PrepareReportWith != nil && n.SendReport != nil,
-			"keep":   n.KeepReport != nil, "file": n.ReportFile != nil, "inventory": n.Inventory != nil, "answer": n.AnswerCrash != nil,
+			"contact": n.PrepareReportWith != nil, "report": n.PrepareReportWith != nil && n.SendReport != nil,
+			"keep": n.KeepReport != nil, "file": n.ReportFile != nil, "inventory": n.Inventory != nil, "answer": n.AnswerCrash != nil,
 			"folder": n.OpenFolder != nil && (n.Folders != nil || n.FoldersIn != nil), "browse": n.FoldersIn != nil, "identity": n.SaveIdentity != nil},
 	}
 }

@@ -21,6 +21,9 @@ type Needs struct {
 	// open. It is asked with each message. It may be nil: then only the message and the
 	// last turn count.
 	Start func() EngineChoice
+	// DefaultAccount resolves the settings choice to the account ID that OpenTelling
+	// must use. It may be nil for engines without account selection.
+	DefaultAccount func(engine string) string
 	// StartMode is the id of the permission mode a conversation starts in with an
 	// engine, where the message leaves it open; "" for the engine's own start
 	// mode. It is asked for a new conversation, and when a conversation goes over
@@ -201,11 +204,10 @@ type Engine struct {
 	// then closed, also after Cancel and when the context is cancelled.
 	Send func(context.Context, Session, EngineMessage) <-chan Event
 	// Add adds a message to the running turn, for engines that take one in between.
-	// It is called from another goroutine while Send runs. An error that comes
-	// before the context ends means that the engine surely did not get it; the
-	// message is then sent in its turn. After the end nobody knows, and it is sent
-	// only after a click. It may be nil: then every message waits for
-	// the end of the turn.
+	// It is called from another goroutine while Send runs. Return ErrUnconfirmed
+	// if delivery is uncertain. That, cancellation and a timeout hold the message
+	// for a click. Any other error means the engine did not get the message and
+	// it can go out next. Without Add every message waits for its own turn.
 	Add func(context.Context, Session, EngineMessage) error
 	// Key is the engine's own name of a session, by which it can open the session
 	// again after a restart, or "". It is asked after each turn. It may be nil.

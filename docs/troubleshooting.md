@@ -39,6 +39,14 @@ If you chose an account under **Settings → Account of an engine** and it is go
 - **In a conversation** it asks before anything is sent. Click **Go on with ...** for another account or engine.
 - **A worker** waits. On the Web, open it on **Tasks** and click the account to go on with. In the terminal, open **Actions → Functions → All workers**, click the worker, then **Go on with ...**.
 
+## “This place changed. Choose it again.”
+
+In a project that is [built as a tree](tree.md), the files that you chose for a worker changed after you chose them. Open **Architecture** on the Web, click the part again and then **Ask the Marshal about this**. Then accept the work.
+
+## The result of a worker was refused because of the tree
+
+The sentence names the file and the line that reaches into another branch, or the file outside the worker's own branch. On **Tasks**, **Go on** lets a worker go on from what is there, and **Build it anew** starts again. If you studied this project and do not want it held to a tree any more, choose **Leave it as it is** on **Architecture**.
+
 ## Another Marshal or an older 1.0.8 Marshal is still open
 
 - **Another 1.1.0 Marshal in the same folder:** the second one opens too and says **Marshal is already open in this folder, in another window or terminal.** Close one of them. Started without a terminal, the second one only prints a link to the page of the first and ends.
@@ -69,7 +77,7 @@ On the Web, open **Report a problem**.
 
 1. Check your version and click **Look for a newer version** if you want to check for updates.
 2. Click **Show the programs and versions** to see the system and engine versions Marshal detected.
-3. Describe what happened and click **Show the report**. The current Web form shows **How to reach you** but leaves that field out of the report.
+3. Describe what happened and click **Show the report**. If you want an answer, fill in **How to reach you**. It is optional, and what you write there is in the report that you see before it is sent.
 
 Marshal replaces your home folder path with `~` and removes secrets it recognises, names and passwords in `curl` commands, and keys in Web window links. Check the preview before sharing. You can choose **Keep it on this computer** or **Save it as a file**. Where offered, you can send the report or open a public issue with **Tell it in public**.
 

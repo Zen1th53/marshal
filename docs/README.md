@@ -17,6 +17,7 @@ Start Marshal in a project folder with `marshal`. Inside the windows, choose act
 - [Two models in one conversation](two-models.md) — one lead model that can make changes and a second model that reads and advises.
 - [Working with workers](workers.md) — planning, building on separate Git branches and worktrees, reviewing, running tests, and accepting into your branch.
 - [The map of your project](map.md) — drawing the architecture from code, accepting it, comparing it with the code, and asking about a part.
+- [Building a project as a tree](tree.md) — the plan of a new project, the study of an old one, growing branches, and how the results of workers are checked.
 - [Memory](memory.md) — proposing, keeping, editing, forgetting and sharing project memories across engines.
 - [Settings](settings.md) — every setting, its default, per-project overrides, saved copies, and environment variables.
 

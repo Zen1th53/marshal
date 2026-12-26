@@ -85,7 +85,8 @@ type Problem struct {
 	Text string
 	// Adapter says that the adapter itself did not work, so that another
 	// version of it could do better.
-	Adapter bool
+	Adapter   bool
+	Uncertain bool // an added message may have reached the engine
 	// Page is what one click opens to repair it, and Label says so. Both can be
 	// empty.
 	Label, Page string
@@ -204,7 +205,6 @@ type Session struct {
 	context  Room
 	ran      string // the model that answered last, when it is not certain that it is the chosen one
 	asks     map[string]*ask
-	asked    int
 	ready    bool // it is open, so another mode is a change
 	closing  bool
 	gone     bool

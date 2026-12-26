@@ -131,7 +131,15 @@ func (w *window) openRun(id string, back func()) {
 			func(s string) bool { return s == "" }), " · "), screen.Quiet, 0, width)...)
 		rows = append(rows, words(w.figures(r), screen.Quiet, 0, width)...)
 		limited := w.limitRows(r, width)
-		if len(limited) == 0 { // they say the same as it is now, and it can be long ago
+		if c := r.TreeCheck; c != nil {
+			rows = append(rows, words(c.Lines(w.tree.details[id]), screen.Wrong, 0, width)...)
+			if !w.tree.details[id] && (c.Refused || len(c.Findings) > 0) {
+				rows = append(rows, push("Show all", func() { w.tree.details[id] = true }))
+			}
+			for _, l := range c.Limits {
+				rows = append(rows, words(l, screen.Quiet, 0, width)...)
+			}
+		} else if len(limited) == 0 { // they say the same as it is now, and it can be long ago
 			rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
 		}
 		rows = append(rows, words(r.Warning, screen.Wrong, 0, width)...)

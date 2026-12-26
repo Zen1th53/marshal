@@ -710,3 +710,76 @@ func TestTakeOverHeat(t *testing.T) {
 		}
 	}
 }
+
+func TestLastEngineStaysOn(t *testing.T) {
+	for _, scope := range []string{"one project", "shared user"} {
+		t.Run(scope, func(t *testing.T) {
+			p := newPage(t)
+			other := p.h
+			if scope == "one project" {
+				p.must(p.h.As("").OnlyHere("engines", true))
+			} else {
+				other = New()
+				n := p.needs
+				n.Project = fakeStore{}.store()
+				other.Connect(n)
+			}
+
+			// The terminal saves its click while the Web window waits for the list.
+			list := p.needs.Engines
+			waiting, resume := make(chan struct{}), make(chan struct{})
+			p.needs.Engines = func(ctx context.Context) ([]Named, error) {
+				if ctx.Value(clickKey{}) != nil {
+					close(waiting)
+					<-resume
+				}
+				return list(ctx)
+			}
+			p.h.Connect(p.needs)
+			result := make(chan error, 1)
+			go func() {
+				ctx := context.WithValue(t.Context(), clickKey{}, true)
+				result <- p.h.As("Web window").Set(ctx, "engines", "engines/claude/off")
+			}()
+			<-waiting
+			err := other.As("Terminal").Set(t.Context(), "engines", "engines/codex/off")
+			close(resume)
+			late := <-result
+			p.must(err)
+			if off := p.values().EnginesOff; !slices.Equal(off, []string{"codex"}) || late == nil || late.Error() != "One engine must stay on." {
+				t.Fatalf("off %v, late click returned %v", off, late)
+			}
+		})
+	}
+}
+
+type clickKey struct{}
+
+func TestSharedEngineLock(t *testing.T) {
+	p := newPage(t)
+	busy := errors.New("busy")
+	locked := false
+	p.needs.LockEngines = func() (func(), error) {
+		if busy != nil {
+			return nil, busy
+		}
+		locked = true
+		return func() { locked = false }, nil
+	}
+	put := p.needs.User.Put
+	p.needs.User.Put = func(name string, data []byte) error {
+		if !locked {
+			t.Fatalf("wrote %s without the shared lock", name)
+		}
+		return put(name, data)
+	}
+	p.h.Connect(p.needs)
+	if err := p.h.Set(t.Context(), "engines", "engines/claude/off"); !errors.Is(err, busy) || len(p.user) != 0 {
+		t.Fatalf("lock failure returned %v with %d records", err, len(p.user))
+	}
+	busy = nil
+	p.must(p.h.Set(t.Context(), "engines", "engines/claude/off"))
+	if locked || !slices.Equal(p.values().EnginesOff, []string{"claude"}) {
+		t.Fatal("expected the change to be saved and the lock released")
+	}
+}

@@ -165,7 +165,7 @@ func TestSwitchedOff(t *testing.T) {
 
 	leaveCrash(t, n.Folder)
 	_, crash := h.Crashed(t.Context())
-	draft, err := h.PrepareBugReport("the window stays empty")
+	draft, err := h.PrepareReportWithContact("the window stays empty", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestBugReportIsSentAsShown(t *testing.T) {
 	choice := ""
 	h, _, got := connected(t, &choice)
 	words := "It stops at " + home(t) + "/project.\r\nAPI_KEY=0123456789abcdef"
-	draft, err := h.PrepareBugReport(words)
+	draft, err := h.PrepareReportWithContact(words, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestBugReportIsSentAsShown(t *testing.T) {
 	if want := "opened ~/project\na turn failed"; draft.Fields[3].Value != want || body["report"] != want {
 		t.Errorf("shown %q, sent %q", draft.Fields[3].Value, body["report"])
 	}
-	empty, _ := h.PrepareBugReport("")
+	empty, _ := h.PrepareReportWithContact("", "")
 	if o := h.SendBugReport(t.Context(), empty.ID); o.Sent || len(*got) != 1 {
 		t.Errorf("an empty report: %+v", o)
 	}

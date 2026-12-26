@@ -27,6 +27,7 @@
     "caches",
     "repository",
     "own",
+    "ownership",
     "events",
     "awake",
     "advice",

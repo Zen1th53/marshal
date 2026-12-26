@@ -171,6 +171,9 @@ func (s *Screen) conversation(v View) []line {
 		}
 	}
 	lines = append(lines, under...)
+	for _, card := range v.Cards {
+		lines = append(lines, entryLines(card, width)...)
+	}
 	if v.Card != nil {
 		card := *v.Card
 		card.fold = fold
@@ -640,11 +643,26 @@ func questionLines(e Entry, width int) []line {
 	for _, row := range body {
 		framed(row)
 	}
+	for _, text := range e.QuietLines {
+		for _, row := range canvas.Wrap(text, inner) {
+			framed(plain(row, canvas.Dim))
+		}
+	}
 	if folded > 0 {
 		framed(line{{fmt.Sprintf("[ Show %d more lines ]", folded), canvas.Press, e.All.ID}})
 	}
 	framed(nil)
-	for _, l := range buttonLines(e.Choices, nil, inner) {
+	choices := e.Choices
+	for _, name := range e.ChoiceLabels {
+		for _, row := range canvas.Wrap(name, inner) {
+			framed(plain(row, canvas.Strong))
+		}
+		for _, l := range buttonLines(choices[:1], nil, inner) {
+			framed(l)
+		}
+		choices = choices[1:]
+	}
+	for _, l := range buttonLines(choices, nil, inner) {
 		framed(l)
 	}
 	return append(lines, plain("└"+strings.Repeat("─", max(width-2, 0))+"┘", canvas.Accent))

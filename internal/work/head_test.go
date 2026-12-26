@@ -1,3 +1,5 @@
+//go:build external
+
 package work
 
 import (
@@ -47,7 +49,7 @@ func (p *played) engine() Engine {
 				case strings.HasPrefix(m.Text, "You plan"):
 					text("I read the project.")
 					out <- Event{Kind: ActivityStep, Activity: Activity{ID: "1", Title: "Read", State: ActivityDone}}
-					text("**Task 1:** Say hello\nDo: Write hello.txt\n- in English\nDo")
+					text("**Task 1:** Say hello\nHead: hello\nDo: Write hello.txt\n- in English\nDo")
 					text("ne: the file is there\n")
 				case strings.HasPrefix(m.Text, "You review"):
 					if !strings.Contains(m.Text, "+hello") || strings.Contains(m.Text, "secret talk") {
@@ -74,30 +76,6 @@ func (p *played) engine() Engine {
 		Answer: func(s Session, _, choice string) error { s.(*playedSession).click <- choice; return nil },
 		Cancel: func(s Session) error { close(s.(*playedSession).stop); return nil },
 		Close:  func(Session) { p.mu.Lock(); p.closed++; p.mu.Unlock() },
-	}
-}
-
-func memory() Store {
-	var mu sync.Mutex
-	records := map[string]Record{}
-	return Store{
-		Save: func(r Record) error { mu.Lock(); defer mu.Unlock(); records[r.Kind+"/"+r.Key] = r; return nil },
-		Load: func(kind, key string) (Record, bool, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			r, ok := records[kind+"/"+key]
-			return r, ok, nil
-		},
-		List: func(kind string) (list []Record, _ error) {
-			mu.Lock()
-			defer mu.Unlock()
-			for _, r := range records {
-				if r.Kind == kind {
-					list = append(list, r)
-				}
-			}
-			return list, nil
-		},
 	}
 }
 
@@ -131,7 +109,20 @@ func newBench(t *testing.T) *bench {
 	b := &bench{Head: New(), t: t, repo: filepath.Join(base, "repo")}
 	b.play = &played{write: func(folder string) { put(t, folder, "hello.txt", "hello\n") }}
 	os.Mkdir(b.repo, 0o700)
-	b.Connect(Needs{Engine: b.play.engine(), Store: memory(), Folder: b.repo, WorkersFolder: filepath.Join(base, "workers"),
+	b.Connect(Needs{
+		Tree: func() (bool, string, error) { return true, "Keep old code in place.", nil },
+		Resolve: func(_ context.Context, t Task) (TreeHead, error) {
+			head := t.Head
+			if head == "" {
+				head = newID()
+			}
+			return TreeHead{Head: head, Folder: head, Revision: 1, Digest: "shop", Reference: "first"}, nil
+		},
+		OpenWorker: func(ctx context.Context, o Opening, _ TreeHead) (Session, error) {
+			return b.needs.Engine.OpenFor(ctx, o)
+		},
+		CheckTree: func(context.Context, TreeChange) (string, error) { return "", nil },
+		Engine:    b.play.engine(), Store: memory(), Folder: b.repo, WorkersFolder: filepath.Join(base, "workers"),
 		Start: func() EngineChoice { return EngineChoice{Engine: "played", Model: "usual", Effort: "high"} },
 		Conversation: func(string) (Conversation, bool) {
 			return Conversation{Engine: EngineChoice{Engine: "played", Model: "usual", Effort: "high"}, Mode: byItself, Free: true}, true
@@ -145,12 +136,6 @@ func newBench(t *testing.T) *bench {
 	b.git("add", "-A")
 	b.git("commit", "-q", "-m", "first")
 	return b
-}
-
-func put(t *testing.T, folder, name, text string) {
-	if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600); err != nil {
-		t.Error(err)
-	}
 }
 
 func (b *bench) git(args ...string) string {
@@ -210,8 +195,8 @@ func TestFromPlanToDelivery(t *testing.T) {
 	if last := b.read(b.Plan(ctx, PlanOrder{Text: "Greet"})); last.Kind != Finished {
 		t.Fatalf("plan ended with %+v", last)
 	}
-	text, _ := b.TasksText()
-	tasks, err := b.SaveTasksText(text) // unchanged by the user
+	text, revision, _ := b.TasksText()
+	tasks, err := b.SaveTasksText(text, revision) // unchanged by the user
 	if err != nil || len(tasks) != 1 || tasks[0].Title != "Say hello" || tasks[0].Do != "Write hello.txt\n- in English" || tasks[0].Done != "the file is there" {
 		t.Fatalf("tasks %+v, %v", tasks, err)
 	}
@@ -443,15 +428,60 @@ func TestAnotherProject(t *testing.T) {
 	}
 }
 
-// The tests make their temporary folders in one of their own. Its path is short, because
-// that of a socket has to be.
-func TestMain(m *testing.M) {
-	folder, err := os.MkdirTemp("/tmp", "mw-")
-	if err != nil {
-		panic(err)
+func TestOrdinaryBuildAndMerge(t *testing.T) {
+	for _, choice := range []string{"never studied", "left as it is"} {
+		t.Run(choice, func(t *testing.T) {
+			b := newBench(t)
+			b.needs.Tree = nil
+			if choice == "left as it is" {
+				b.needs.Tree = func() (bool, string, error) { return false, "", nil }
+			}
+			b.needs.Resolve = nil
+			b.needs.OpenWorker = nil
+			b.needs.CheckTree = nil
+			run := b.build("Say hello")
+			k, err := b.load(run.ID)
+			if err != nil || k.Owner != "" || k.Scope.Folder != "" || k.Task.Head != "" {
+				t.Fatal(k, err)
+			}
+			if _, err := b.Accept(t.Context(), run.ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := b.git("show", "HEAD:hello.txt"); got != "hello" {
+				t.Fatal(got)
+			}
+		})
 	}
-	os.Setenv("TMPDIR", folder)
-	code := m.Run()
-	os.RemoveAll(folder)
-	os.Exit(code)
+}
+
+func TestDeliveryWithNewPlace(t *testing.T) {
+	b := newBench(t)
+	refreshed := false
+	b.needs.Resolve = func(_ context.Context, task Task) (TreeHead, error) {
+		ref := task.Reference
+		if ref == "" {
+			ref = "old"
+		}
+		return TreeHead{Head: "orders", Folder: "orders", Revision: 2, Digest: "shop", Reference: ref}, nil
+	}
+	b.needs.CheckTree = func(_ context.Context, c TreeChange) (string, error) {
+		if c.Joining && c.Scope.Reference != "fresh" {
+			return "", placeChanged
+		}
+		return "Could not check an import.", nil
+	}
+	b.needs.FollowTree = func(context.Context) error { refreshed = true; return nil }
+	r := b.build("Say hello")
+	if r.State != RunFinished || r.Unclear == "" {
+		t.Fatal(r)
+	}
+	if _, err := b.Accept(t.Context(), r.ID); err != placeChanged || refreshed {
+		t.Fatal(err, refreshed)
+	}
+	if err := b.ChoosePlace(t.Context(), r.ID, "fresh"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Accept(t.Context(), r.ID); err != nil || !refreshed || b.run(r.ID).State != RunAccepted {
+		t.Fatal(err, refreshed)
+	}
 }

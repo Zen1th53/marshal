@@ -53,7 +53,7 @@ func (r *root) signIn(ctx context.Context, engine string) (engines.Account, *eng
 
 // checkEngine looks at one engine anew, with the account that it works with.
 func (r *root) checkEngine(ctx context.Context, engine string) (engines.Engine, error) {
-	_, failure := r.engines.Check(ctx, engine, r.accounts()[engine], nil)
+	_, failure := r.engines.Check(ctx, engine, r.accounts()[engine])
 	r.asked.anew()
 	all := r.engines.Engines() // only now: Check can bring the adapter
 	at := slices.IndexFunc(all, func(e engines.Engine) bool { return e.Name == engine })
@@ -142,10 +142,10 @@ func (r *root) modelNow(engine string) string {
 	return r.engines.Known(engine, r.accounts()[engine]).Usual
 }
 
-func (r *root) toWebAccount(a engines.Account) web.Account {
+// toWebAccount tells an account with the limits that count for that model beside the box.
+func (r *root) toWebAccount(a engines.Account, model string) web.Account {
 	out := web.Account{Engine: toWebEngineID(a.Engine), Name: a.Name, Plan: a.Plan, Why: a.NoLimits,
 		InUse: r.accountOf(a.Engine).ID == a.ID}
-	model := r.modelNow(a.Engine)
 	out.Spans = convert(a.Limits, func(l engines.Limit) web.LimitSpan {
 		if countsNow(l, model) && l.Pool != "" { // it stands beside the box too, by its own name, which says the group
 			return web.LimitSpan{Name: l.Name, Used: l.Used, Resets: l.Resets}

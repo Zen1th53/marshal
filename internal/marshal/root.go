@@ -43,15 +43,18 @@ type root struct {
 	asked    asking // the question to all engines that is under way
 	begun    begunInTerminal
 	held     heldUp
-	moved    moved  // the terminal changed how an engine stands or what a limit has left
+	moved    moved // the terminal changed how an engine stands or what a limit has left
+	branches branches
+	previous string // names the page session of the start before this one, or empty; see again.go
 	other    string // a link to the page of the Marshal that runs here already, or empty
 }
 
-// open opens the project in folder, connects the branches and serves the Web
+// openAfter opens the project in folder, connects the branches and serves the Web
 // window. state is where everything is kept, or empty for the project branch's
-// own place.
-func open(h *heads, folder, state string, port int) (*root, error) {
-	r := &root{heads: h, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}}
+// own place. For a start that follows another one in the same program, previous is what the
+// page of that one was named by.
+func openAfter(h *heads, folder, state string, port int, previous string) (*root, error) {
+	r := &root{heads: h, previous: previous, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}}
 	r.life, r.end = context.WithCancel(context.Background())
 	if state != "" {
 		h.project.KeepIn(state)
@@ -74,6 +77,7 @@ func open(h *heads, folder, state string, port int) (*root, error) {
 	if r.mapped, err = r.openMap(); err != nil { // everything else works without a map
 		r.note("map", "The map of this project is not available: "+err.Error())
 	}
+	r.openTree()
 	h.work.ClearLeft() // before it makes folders of its own
 	h.work.Connect(r.needsOfWork(state))
 	h.install.Connect(r.needsOfInstall())

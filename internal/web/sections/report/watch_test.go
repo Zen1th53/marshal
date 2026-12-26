@@ -116,3 +116,26 @@ func TestASettledQuestionGoesAtOnce(t *testing.T) {
 		t.Errorf("open %v, asked %d times more, looked for a version %d times", open, asked.Load()-was, looked.Load())
 	}
 }
+
+func TestLookDuringLook(t *testing.T) {
+	started, finish := make(chan struct{}), make(chan struct{})
+	calls := 0
+	p := New(Needs{LookForUpdate: func(context.Context) Update {
+		calls++
+		if calls == 1 {
+			close(started)
+			<-finish
+		}
+		return Update{}
+	}})
+	p.Begin(context.Background(), func() {})
+	p.lookForUpdate()
+	<-started
+	p.lookForUpdate()
+	p.lookForUpdate()
+	close(finish)
+	p.Wait()
+	if calls != 2 {
+		t.Errorf("got %d looks", calls)
+	}
+}

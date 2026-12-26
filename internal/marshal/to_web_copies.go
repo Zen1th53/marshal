@@ -10,8 +10,10 @@ import (
 
 // inACopy are the places that go into a saved copy beside the records, which are the
 // conversations, the memory, the tasks and the runs. The index of the code is made anew
-// at any time and stays out. The last comparison and who builds a part are single files.
-var inACopy = []string{"architecture/map", "architecture/inside", "architecture/compared.json", "architecture/builders.json"}
+// at any time and stays out. The last comparison and who builds a part are single files. The
+// tree is what was found and chosen about the project's branches, and the places are what
+// tasks point at.
+var inACopy = []string{"architecture/map", "architecture/inside", "architecture/compared.json", "architecture/builders.json", "architecture/tree", "architecture/places"}
 
 // copiesOfWeb is what the saved copies need in the Web window, answered by the project
 // branch. Marshal starts anew to bring one back.

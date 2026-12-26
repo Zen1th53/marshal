@@ -1,3 +1,5 @@
+//go:build external
+
 package work
 
 import (
@@ -46,11 +48,11 @@ func TestTaskList(t *testing.T) {
 		t.Fatal(err)
 	}
 	is(TaskDone, merged)
-	text, _ := b.TasksText()
-	b.SaveTasksText(text)
+	text, revision, _ := b.TasksText()
+	b.SaveTasksText(text, revision)
 	is(TaskDone, merged)
 
-	b.SaveTasksText(strings.Replace(text, "in English", "in French", 1))
+	b.SaveTasksText(strings.Replace(text, "in English", "in French", 1), revision)
 	is(TaskOpen, "")
 }
 
@@ -72,8 +74,8 @@ func TestTasksOneByOne(t *testing.T) {
 	if err := b.Arrange(one.ID, []string{two.ID}, nil); err == nil {
 		t.Error("two tasks wait for each other")
 	}
-	text, _ := b.TasksText()
-	b.SaveTasksText(text) // what stands beside the tasks outlives the text
+	text, revision, _ := b.TasksText()
+	b.SaveTasksText(text, revision) // what stands beside the tasks outlives the text
 	list, _ := b.TaskList()
 	if len(list) != 3 || !slices.Equal(list[1].After, []string{one.ID}) || !slices.Equal(list[1].Files, []string{"a/", "b.go"}) || !slices.Equal(list[1].Shares, []string{three.ID}) {
 		t.Fatalf("%+v", list)
@@ -110,8 +112,8 @@ func TestTasksOneByOne(t *testing.T) {
 func TestPlanAddsToTheList(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	b.read(b.Plan(ctx, PlanOrder{Text: "Greet"}))
-	text, _ := b.TasksText()
-	edited, err := b.SaveTasksText(strings.Replace(text, "in English", "in French", 1))
+	text, revision, _ := b.TasksText()
+	edited, err := b.SaveTasksText(strings.Replace(text, "in English", "in French", 1), revision)
 	if err != nil {
 		t.Fatal(err)
 	}

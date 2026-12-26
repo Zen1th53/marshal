@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"sync"
 	"time"
@@ -16,16 +17,23 @@ import (
 
 // Updater looks for a newer release and puts it in place.
 type Updater struct {
-	Current string                 // the version that is running
-	API     string                 // the repository at the GitHub API
-	Pages   string                 // the repository on the website
-	Program func() (string, error) // the program file to replace
-	Wanted  func() bool            // whether Quiet may ask
+	Current string // the version that is running
+	API     string // the repository at the GitHub API
+	Pages   string // the repository on the website
+	program replace.Target
+	Wanted  func() bool // whether Quiet may ask
 
 	quiet  quiet.Looker
 	busy   sync.Mutex // held while an update is put in place
 	mu     sync.Mutex
 	placed string // the version already put in place, which runs after a restart
+}
+
+// Capture the program once, even if another project opens after an update.
+var launched = replace.Capture(os.Executable())
+
+func New(current, api, pages string, wanted func() bool) *Updater {
+	return &Updater{Current: current, API: api, Pages: pages, Wanted: wanted, program: launched}
 }
 
 // Found is the answer to "is there something newer".
@@ -107,20 +115,19 @@ func (u *Updater) install(ctx context.Context, version string, line func(string)
 	u.mu.Lock()
 	placed := u.placed
 	u.mu.Unlock()
-	if placed == version {
+	if placed != "" && placed == version {
+		if !u.program.Unchanged() {
+			return replace.Changed
+		}
 		return nil
 	}
-	if !find.Newer(u.Current, version) {
+	if !find.Newer(u.Current, version) || placed != "" && !find.Newer(placed, version) {
 		return errors.New("This version is not newer than the one you have, so nothing was changed.")
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" || runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return errors.New("There is no Marshal release for this computer.")
 	}
-	program, err := u.Program()
-	if err != nil {
-		return errors.New("Marshal could not find its own program file, so nothing was changed.")
-	}
-	place, err := replace.Prepare(program)
+	place, err := u.program.Prepare()
 	if err != nil {
 		return err
 	}

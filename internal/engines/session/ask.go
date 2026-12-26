@@ -1,6 +1,7 @@
 package session
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -192,8 +193,7 @@ func (s *Session) next(t *turn, a *ask) {
 
 func (s *Session) put(t *turn, a *ask, question string) {
 	s.thought(t, false, "")
-	s.asked++
-	id := "question-" + strconv.Itoa(s.asked)
+	id := "question-" + rand.Text()
 	s.asks[id] = a
 	t.apart = true
 	t.tell(Event{Kind: Question, ID: id, Text: question, Reason: a.reason, Plan: a.plan, Form: a.form != nil, Choices: slices.Clone(a.choices)})
@@ -204,6 +204,7 @@ func (s *Session) withdraw(match func(*ask) bool) {
 	for id, a := range s.asks {
 		if match(a) {
 			delete(s.asks, id)
+			s.turn.tell(Event{Kind: Question, ID: id, Withdrawn: true})
 			if !a.after {
 				s.client.Answer(a.id, a.withdrawn(), nil)
 			}

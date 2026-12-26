@@ -92,6 +92,7 @@ func (p *Pages) memories(add func(place, id, name, text string, blocks bool), ou
 			one := (*out)[len(*out)-1].(fields)
 			one["body"], one["choices"], one["seen"] = m.Body, m.Choices, m.Changed
 			if m.Replaces != nil {
+				one["target"], one["targetSeen"] = m.Replaces.ID, m.Replaces.Changed
 				one["replaces"] = cmp.Or(m.Replaces.Title, "a memory")
 			}
 		}

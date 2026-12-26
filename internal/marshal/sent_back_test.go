@@ -134,7 +134,7 @@ func TestWorkGoesBack(t *testing.T) {
 	repository(t, git, folder)
 	p, _ := startPage(t, r)
 	c := r.needsOfTerminal(nil).Work
-	if _, err := c.SaveTasks("Task: Make the file\nDo: Write made.txt\nDone: It is there\n"); err != nil {
+	if _, err := saveTasks(c, "Task: Make the file\nDo: Write made.txt\nDone: It is there\n"); err != nil {
 		t.Fatal(err)
 	}
 	tasks, _ := c.Tasks()

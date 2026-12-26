@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/url"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/web/motion"
 	"github.com/Zen1th53/marshal/internal/web/sections"
@@ -104,8 +105,9 @@ const (
 
 // Window is the Web window while it is served.
 type Window struct {
-	server *shell.Server
-	pages  *sections.Pages
+	restarting atomic.Bool
+	server     *shell.Server
+	pages      *sections.Pages
 }
 
 // Serve starts the Web window on 127.0.0.1. Port 0 takes the one it had before,
@@ -116,14 +118,22 @@ func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 		return nil, errors.New("the Web page is not connected to everything it needs")
 	}
 	pages := sections.New(needs)
+	w := &Window{pages: pages}
 	server, err := shell.Start(port, shell.Site{
-		Files: append(pages.Files(), motion.Files()),
-		Frame: func(sign func(card, action string) string) any { return pages.Frame(sign, shell.SayMax) },
-		Card:  pages.Card,
+		PreviousSession: needs.PreviousSession,
+		Files:           append(pages.Files(), motion.Files()),
+		Frame: func(sign func(card, action string) string) any {
+			frame := pages.Frame(sign, shell.SayMax)
+			if w.restarting.Load() {
+				frame["restarting"] = true
+			}
+			return frame
+		},
+		Card: pages.Card,
 		Act: func(action, card, value, text string) shell.Reply {
 			why := ""
 			if action == "say" {
-				why = pages.Say(text)
+				why = pages.Say(card, text)
 			} else {
 				why = pages.Decide(card, value, text)
 			}
@@ -150,7 +160,16 @@ func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 		return nil, err
 	}
 	pages.Begin(server.Wake)
-	return &Window{server: server, pages: pages}, nil
+	w.server = server
+	return w, nil
+}
+
+// Restarting announces an accepted restart. Pass the result in PreviousSession
+// so a suspended tab that missed the announcement can also reopen.
+func (w *Window) Restarting() string {
+	w.restarting.Store(true)
+	w.server.Wake()
+	return w.server.SessionDigest()
 }
 
 // Link is the address to open in a browser. It opens one tab, once, within five

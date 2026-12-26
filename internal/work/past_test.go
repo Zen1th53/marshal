@@ -1,3 +1,5 @@
+//go:build external
+
 package work
 
 import (
@@ -55,11 +57,11 @@ func (b *bench) refused(run string) {
 func TestOwnChangesPutAside(t *testing.T) {
 	b, r := blocked(t)
 	ctx := context.Background()
-	if _, _, err := b.AcceptPast(ctx, r.ID, OwnAside); err == nil || read(b.repo, "a.txt") != "mine\n" {
+	if _, _, err := b.AcceptPast(ctx, r.ID, OwnAside, nil); err == nil || read(b.repo, "a.txt") != "mine\n" {
 		t.Fatalf("done before the user saw which files: %v", err)
 	}
 	b.refused(r.ID)
-	d, said, err := b.AcceptPast(ctx, r.ID, OwnAside)
+	d, said, err := b.AcceptPast(ctx, r.ID, OwnAside, b.run(r.ID).InTheWay)
 	if err != nil || d.Into != "trunk" || read(b.repo, "a.txt") != "one\ntwo\n" || read(b.repo, "new.txt") != "worker\n" || read(b.repo, "gone.txt") != "two\n" {
 		t.Fatalf("%+v %v", d, err)
 	}
@@ -99,7 +101,7 @@ func TestOwnChangesComeBack(t *testing.T) {
 	if err == nil || err.Error() != "Refused." || read(b.repo, "a.txt") != "mine\n" || read(b.repo, "new.txt") != "mine\n" || read(b.repo, "gone.txt") != "" || b.git("for-each-ref") != refs {
 		t.Error(err)
 	}
-	if now := b.git("status", "--porcelain"); now != strings.Replace(before, "D  gone", " D gone", 1) {
+	if now := b.git("status", "--porcelain"); now != before {
 		t.Errorf("%s\n\n%s", before, now)
 	}
 }
@@ -109,7 +111,7 @@ func TestOwnChangesComeBack(t *testing.T) {
 func TestOwnChangesCommitted(t *testing.T) {
 	b, r := blocked(t)
 	b.refused(r.ID)
-	_, _, err := b.AcceptPast(context.Background(), r.ID, OwnCommit)
+	_, _, err := b.AcceptPast(context.Background(), r.ID, OwnCommit, b.run(r.ID).InTheWay)
 	if err == nil || !strings.Contains(err.Error(), "are in a commit on your branch trunk now. Nothing was merged") {
 		t.Fatal(err)
 	}
@@ -128,7 +130,7 @@ func TestOwnChangesCommitted(t *testing.T) {
 	next := b.build("More")
 	put(t, b.repo, "d.txt", "user\n2\n3\n4\n5\n6\n7\n")
 	b.Accept(context.Background(), next.ID)
-	d, said, err := b.AcceptPast(context.Background(), next.ID, OwnCommit)
+	d, said, err := b.AcceptPast(context.Background(), next.ID, OwnCommit, b.run(next.ID).InTheWay)
 	if err != nil || d.Into != "trunk" || said == "" || read(b.repo, "d.txt") != "user\n2\n3\n4\n5\n6\nworker\n" || b.git("status", "--porcelain") != others {
 		t.Errorf("%+v %q %v", d, said, err)
 	}
@@ -149,7 +151,7 @@ func TestOwnChangesNotOffered(t *testing.T) {
 		if _, err := b.Accept(ctx, r.ID); err == nil || len(b.run(r.ID).InTheWay) != 0 {
 			t.Errorf("%v %q", err, b.run(r.ID).InTheWay)
 		}
-		if _, _, err := b.AcceptPast(ctx, r.ID, OwnCommit); err == nil || b.git("rev-list", "--count", "HEAD") != "1" {
+		if _, _, err := b.AcceptPast(ctx, r.ID, OwnCommit, b.run(r.ID).InTheWay); err == nil || b.git("rev-list", "--count", "HEAD") != "1" {
 			t.Error(err)
 		}
 		os.Remove(filepath.Join(b.repo, "key.txt"))
@@ -173,5 +175,40 @@ func TestOwnChangesAreNothingToRepair(t *testing.T) {
 	b.git("checkout", "-q", "a.txt")
 	if _, err := b.Accept(ctx, run.ID); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestClickKeepsItsOriginalFiles(t *testing.T) {
+	for _, action := range []OwnWay{OwnAside, OwnCommit} {
+		b, r := blocked(t)
+		b.git("reset", "--quiet", "HEAD", "--", "gone.txt")
+		b.git("checkout", "--", "gone.txt")
+		if err := os.Remove(filepath.Join(b.repo, "new.txt")); err != nil {
+			t.Fatal(err)
+		}
+		clicked := b.run(r.ID).InTheWay
+		if !slices.Equal(clicked, []string{"a.txt"}) {
+			t.Fatal(clicked)
+		}
+		put(t, b.repo, "new.txt", "saved\n")
+		if now := b.run(r.ID); len(now.InTheWay) != 2 {
+			t.Fatal(now)
+		}
+		refs := b.git("for-each-ref")
+		if _, _, err := b.AcceptPast(t.Context(), r.ID, action, clicked); err == nil || b.git("for-each-ref") != refs || read(b.repo, "new.txt") != "saved\n" || read(b.repo, "a.txt") != "mine\n" {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestFailedRetryKeepsLaterSave(t *testing.T) {
+	b, _ := blocked(t)
+	way := &deliver.InTheWay{Folder: b.repo, Into: "trunk", Tip: b.git("rev-parse", "HEAD"), Files: []string{"a.txt", "gone.txt", "new.txt"}}
+	_, _, err := goPast(t.Context(), way, OwnAside, func() (string, error) {
+		put(t, b.repo, "a.txt", "later\n")
+		return "", errors.New("Refused.")
+	})
+	if err == nil || !strings.Contains(err.Error(), "put-aside-") || read(b.repo, "a.txt") != "later\n" || !strings.Contains(b.git("branch"), "put-aside-") {
+		t.Fatal(err)
 	}
 }

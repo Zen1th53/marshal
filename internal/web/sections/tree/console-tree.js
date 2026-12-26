@@ -1,0 +1,130 @@
+// Only the current project snapshot owns a card. Repeated frames leave the
+// reader's disclosure, focus and unfinished branch description alone.
+import {make, press} from "./console-places.js";
+
+export function mountTree(slot, map, send, open, focus) {
+  let key, grow;
+  function update(state, folder) {
+    const next = JSON.stringify([folder, state?.Version, !!state]);
+    if (next === key) return;
+    key = next;
+    slot.replaceChildren();
+    grow = null;
+    if (!state) return;
+    const {Offer: offer, Study: study, Plan: plan, Question: q, Suggestion: branch, Chosen: chosen} = state;
+    const card = make("section", "tree-card", null, {"aria-label": "Project tree"});
+    const error = make("p", "tree-error", "", {role: "alert"});
+    const line = (text, cls) => { if (text) card.append(make("p", cls, text)); };
+    function row() {
+      const box = make("div", "tree-actions");
+      card.append(box);
+      return box;
+    }
+    function action(box, label, kind, fields = {}, first = false) {
+      const button = press(label, async (b, event) => {
+        if (event?.detail > 1) return;
+        const data = typeof fields === "function" ? fields() : fields;
+        if (!data) return;
+        const answer = await send(b, kind, {version: state.Version, ...data});
+        if (answer?.status === "done") {
+          if (kind === "change") focus();
+        } else {
+          error.textContent = answer?.text || "Marshal is not answering.";
+          box.after(error);
+          error.scrollIntoView?.({block: "nearest"});
+        }
+      }, first ? "first" : "");
+      box.append(button);
+      return button;
+    }
+    function disclose(box, label, lines) {
+      const panel = make("div", "tree-details");
+      const toggle = press(label, b => {
+        if (panel.isConnected) panel.remove();
+        else {
+          panel.replaceChildren(...lines.map(text => make("p", "", text)));
+          box.after(panel);
+          if (panel.offsetTop + panel.offsetHeight > card.scrollTop + card.clientHeight) card.scrollTop = box.offsetTop;
+        }
+        b.setAttribute("aria-expanded", String(panel.isConnected));
+      }, "quiet", {"aria-expanded": "false"});
+      box.append(toggle);
+    }
+    if (state.Progress || state.Running) {
+      line(state.Progress, "tree-progress");
+      if (state.Running) action(row(), "Stop", "stop");
+    }
+    if (q) {
+      line(q.Text);
+      line(q.Plan);
+      line(q.Reason, "tree-note");
+      const answers = row();
+      for (const c of q.Choices || []) action(answers, c.Label, "answer", {question: q.ID, choice: c.ID});
+    }
+    if (!state.Running && (offer.Show || map && offer.Study && !study)) {
+      line(offer.Text);
+      const buttons = row();
+      action(buttons, offer.Study, "study", {}, true);
+      if (offer.Show) action(buttons, offer.Later, "later");
+    }
+    if (study && (map || !study.Saved && !state.Running && !branch)) {
+      const p = study.Proposal;
+      line(p.Summary);
+      const buttons = row();
+      if (chosen) buttons.append(make("strong", "tree-chosen", "✓ " + chosen));
+      if (!state.Running && (!chosen || map)) {
+        for (const choice of [p.Choice, p.Leave]) {
+          if (choice !== chosen) action(buttons, choice, "choose", {choice}, choice === p.Choice);
+        }
+      }
+      disclose(buttons, p.Ask, [p.Why]);
+      disclose(buttons, "Show tree breaks", [...study.Findings || [], ...study.Limits || []]);
+      if (map && !state.Running) {
+        action(buttons, "Study again", "study");
+        if (!state.Stale) buttons.append(press("Open the map", open, "quiet"));
+      }
+    }
+    if (!map && plan && !state.Running) {
+      line(plan.Text);
+      const buttons = row();
+      action(buttons, plan.Start, "start", {}, true);
+      action(buttons, plan.Change, "change");
+    }
+    if (branch) {
+      line(branch.Question);
+      const buttons = row();
+      if (branch.Choices?.length) {
+        for (const c of branch.Choices) action(buttons, c.Label, "father", {choice: c.ID});
+      } else {
+        action(buttons, branch.Yes, "grow", {}, true);
+        action(buttons, branch.No, "cancel");
+      }
+      if (branch.Why) disclose(buttons, "Why this way?", [branch.Why]);
+    } else if ((map || chosen && study && !study.Saved) && state.CanGrow && !state.Running) {
+      const buttons = row(), words = make("input", "", null, {placeholder: "What should the branch do?", "aria-label": "What should the branch do?"});
+      let part = "", revision = 0;
+      const target = make("strong");
+      buttons.append(target, words);
+      const submit = action(buttons, "Grow a branch", "suggest", () => {
+        if (!words.value.trim()) { words.focus(); return null; }
+        return {words: words.value.trim(), part, revision};
+      });
+      grow = (id, name, at) => {
+        revision = at;
+        part = id;
+        target.textContent = name;
+        words.placeholder = "What should grow under " + name + "?";
+        if (words.value.trim()) submit.click();
+        else words.focus();
+      };
+    }
+    line(state.Failure, "tree-error");
+    if (state.Stale || study && !study.Saved && !map && !branch && !state.Running) {
+      row().append(press("Open the map", open, "quiet"));
+    }
+    if (!card.children.length) return;
+    card.append(error);
+    slot.append(card);
+  }
+  return {update, grow: (...args) => grow?.(...args)};
+}

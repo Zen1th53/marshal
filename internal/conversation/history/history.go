@@ -342,3 +342,15 @@ func (b *Book) HasTurn(conversation, turn string) bool {
 	h, err := b.heading(conversation)
 	return err == nil && slices.Contains(h.Turns, turn)
 }
+
+// Body reads a saved turn for reconciliation with a waiting message.
+func (b *Book) Body(conversation, turn string) []byte {
+	if !b.HasTurn(conversation, turn) {
+		return nil
+	}
+	r, found, err := b.store.Load(kindTurn, turnKey(conversation, turn))
+	if !found || err != nil {
+		return nil
+	}
+	return r.Data
+}

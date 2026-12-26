@@ -58,8 +58,9 @@ type running struct {
 	halted map[Seat]bool                       // the user stopped only this one
 	words  map[string]string                   // what the user wrote with an answer
 
-	adding sync.Mutex // held while something is added, and while the reply begins and ends
-	handle Session    // while the engine replies
+	adding sync.Mutex   // held while something is added, and while the reply begins and ends
+	target EngineChoice // what the lead is answering with, protected by adding
+	handle Session      // while the engine replies
 	added  chan reply.Addition
 	paired bool // two models are chosen
 
@@ -190,7 +191,9 @@ func (h *Head) Stop(conversation string) {
 		live.mu.Lock()
 		live.held = true
 		live.mu.Unlock()
-		_ = h.line.Hold(conversation, true)
+		if err := h.line.Hold(conversation, true); err != nil {
+			live.told.Add(Event{Conversation: conversation, Turn: live.turn, Kind: Note, Text: "Waiting messages are held, but the change could not be saved."})
+		}
 		live.stop()
 	}
 }
@@ -263,12 +266,23 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 			m.Before, m.Origin = c.Before, c.Origin
 		}
 	}
+	if live.queued && m.Who == SeatSecond {
+		now, err := h.GoesOn(m.Conversation)
+		if err != nil || now.Second == nil || m.Second != nil && !sameRecipient(m.Second, now.Second) {
+			return Event{Kind: Failed, Text: "The second model for this message is no longer selected."}
+		}
+	}
 	m, noMode, err := h.settle(m, isNew)
 	if err == nil {
 		m, err = h.seated(m, isNew)
 	}
 	if err != nil {
 		return Event{Kind: Failed, Text: err.Error()}
+	}
+	if m.Origin != nil && m.Origin.Account == "" && m.Origin.Engine == m.Engine {
+		origin := *m.Origin
+		origin.Account = m.Account
+		m.Origin = &origin
 	}
 	turn := Turn{
 		ID: live.turn, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
@@ -283,9 +297,9 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	}
 	turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Account, m.Model)
 	moved := h.voicesOf(m.Conversation, isNew, turn)
-	// The message is saved before it is sent. If that fails, saving the whole
-	// turn below fails as well and the user is told there.
-	_ = h.keep(m.Conversation, turn)
+	if h.keep(m.Conversation, turn) != nil {
+		return Event{Kind: Failed, Text: "Your message could not be saved, so it was not sent."}
+	}
 	live.saved = h.saves(m.Conversation, turn, moved)
 	begun()
 	live.kept = true
@@ -302,8 +316,11 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		last = h.answers(stop, live, m, isNew, noMode, &turn)
 	}
 	live.saved.saver.End()
-	if h.keep(m.Conversation, turn) != nil && last.Kind == Finished {
-		last = Event{Kind: Failed, Text: unsavedSentence}
+	saved := h.keep(m.Conversation, turn) == nil
+	h.line.Finish(m.Conversation, saved)
+	if !saved {
+		last.Kind = Failed
+		last.Text = strings.TrimSpace(last.Text + " " + unsavedSentence)
 	}
 	moved(turn)
 	return last
@@ -428,7 +445,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 				s.Introduced = true
 			}
 			s.Told = work
-			live.replies(s.Handle)
+			live.replies(s.Handle, m)
 			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files})
 			word.sent()
 			return incoming(ctx, h.reading(s.Handle, events))

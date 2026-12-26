@@ -16,7 +16,7 @@ func (p *Project) mapTools() []lookup.Tool {
 	part := lookup.Argument{Name: "part", About: "A part's id or name"}
 	paged := []lookup.Argument{{Name: "offset", About: "Where the page begins", Number: true}, {Name: "max_records", About: "Lines on a page, at most 200", Number: true}}
 	with := func(own ...lookup.Argument) []lookup.Argument { return append(own, paged...) }
-	return []lookup.Tool{
+	return append([]lookup.Tool{
 		{Name: "project_map", About: "The project's architecture as the user accepted it: its parts, what they do and which uses which. With a part, everything about it; with a path, the part that a file belongs to.",
 			Arguments: with(part, lookup.Argument{Name: "path", About: "A file, relative to the project folder"},
 				lookup.Argument{Name: "revision", About: "Another revision of the map than the accepted one", Number: true}),
@@ -24,11 +24,17 @@ func (p *Project) mapTools() []lookup.Tool {
 		{Name: "project_map_history", About: "The revisions of the map, the newest first, with what changed in each.", Arguments: with(part), Run: p.tellHistory},
 		{Name: "project_map_check", About: "Where the code departs from the accepted map.",
 			Arguments: with(lookup.Argument{Name: "commit", About: "A commit; without it, the files as they are now"}), Run: p.tellCheck},
-	}
+	}, p.treeTools()...)
 }
 
 func (p *Project) tellMap(_ context.Context, c lookup.Call) (string, error) {
 	revision := c.Number("revision")
+	if p.bound != nil {
+		if revision != 0 && revision != p.bound.Revision {
+			return "", ErrPlaceChanged
+		}
+		revision = p.bound.Revision
+	}
 	if revision == 0 {
 		r, err := p.book.Newest(true)
 		if errors.Is(err, ErrNoMap) {

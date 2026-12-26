@@ -102,6 +102,9 @@ func (h *heads) toolTitle(server, tool string, arguments []byte) string {
 func (r *root) stepTitle(conversation string) func(server, tool string, arguments []byte) string {
 	return func(server, tool string, arguments []byte) string {
 		if server == "marshal-work" {
+			r.branches.mu.Lock()
+			r.branches.orderer = conversation
+			r.branches.mu.Unlock()
 			return r.work.StepTitle(conversation, tool, arguments)
 		}
 		return r.toolTitle(server, tool, arguments)

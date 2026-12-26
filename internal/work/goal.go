@@ -180,7 +180,7 @@ func (h *Head) Replan(ctx context.Context, o PlanOrder) <-chan Event {
 
 // replaceOpen puts new tasks in the place of the open ones, when these are still
 // as the engine has seen them. A task whose title stayed keeps its ID.
-func (h *Head) replaceOpen(seen []Task, list []plan.Task, spoken language.Language) error {
+func (h *Head) replaceOpen(seen []Task, list []Task, spoken language.Language) error {
 	open, err := h.openTasks()
 	if err != nil {
 		return err
@@ -200,7 +200,8 @@ func (h *Head) replaceOpen(seen []Task, list []plan.Task, spoken language.Langua
 			} else {
 				ids = append(ids, id)
 			}
-			fresh = append(fresh, Task{ID: id, Title: t.Title, Do: t.Do, Done: t.Done})
+			t.ID = id
+			fresh = append(fresh, t)
 		}
 		h.keepLanguage(ids, spoken)
 		var all []Task

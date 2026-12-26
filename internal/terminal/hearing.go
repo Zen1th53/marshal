@@ -126,16 +126,14 @@ func (t Task) same(o Task) bool {
 	return t == o
 }
 
-// earlierTry reports whether a run met a limit and was taken up again since: nothing is to be
-// decided about it any more.
+// earlierTry identifies a failed attempt superseded by a retry.
 func (r Run) earlierTry() bool {
-	return r.State == RunFailed && r.Limit != nil && r.Settled && r.triedAgain && !r.GoneOn && !r.takenUp
+	return r.State == RunFailed && (r.Limit != nil || r.AccountGone) && r.Settled && r.triedAgain && !r.GoneOn && !r.takenUp
 }
 
-// met reports whether a limit has ended a run, which waits for the user to say how it goes
-// on.
+// met reports whether a limit or missing account needs a decision.
 func (r Run) met() bool {
-	return r.Limit != nil && !r.Settled && (r.State == RunFailed || r.State == RunStopped) && r.Branch != "" && !r.GoneOn && !r.takenUp
+	return (r.Limit != nil || r.AccountGone) && !r.Settled && (r.State == RunFailed || r.State == RunStopped) && r.Branch != "" && !r.GoneOn && !r.takenUp
 }
 
 // word is how a run stands.
@@ -151,6 +149,10 @@ func (r Run) word() string {
 		return "being gone on with"
 	case r.Reviewing && r.State != RunRunning:
 		return "being reviewed"
+	case r.AccountGone && r.met():
+		return "needs another account"
+	case r.AccountGone && r.earlierTry():
+		return "earlier try, account unavailable"
 	case r.met():
 		return "met a limit"
 	case r.earlierTry():
@@ -163,16 +165,28 @@ func (r Run) word() string {
 
 // resultsButton is what waits for the user's word among the work.
 func (w *window) resultsButton() screen.Button {
-	met := w.limited()
+	blocked, gone := 0, 0
+	for _, r := range w.results {
+		if r.met() {
+			blocked++
+			if r.AccountGone {
+				gone++
+			}
+		}
+	}
 	b := screen.Button{ID: pressResult}
 	switch n := len(w.results); {
 	case n == 0:
 		return screen.Button{}
-	case met == 1 && n == 1:
+	case gone == 1 && n == 1:
+		b.Label = "A worker needs another account"
+	case gone == n:
+		b.Label = numbered("", n) + " workers need another account"
+	case blocked == 1 && n == 1:
 		b.Label = "A worker met a limit"
-	case met == n:
+	case blocked == n && gone == 0:
 		b.Label = numbered("", n) + " workers met a limit"
-	case met > 0:
+	case blocked > 0:
 		b.Label = numbered("", n) + " pieces of work wait for you"
 	case n == 1:
 		b.Label = "A result waits for you"
@@ -180,16 +194,6 @@ func (w *window) resultsButton() screen.Button {
 		b.Label = numbered("", n) + " results wait for you"
 	}
 	return b
-}
-
-func (w *window) limited() int {
-	n := 0
-	for _, r := range w.results {
-		if r.met() {
-			n++
-		}
-	}
-	return n
 }
 
 // usedUpNow reports whether the last line says that a limit is used up.

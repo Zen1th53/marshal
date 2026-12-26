@@ -4,7 +4,7 @@
 
 The **Architecture** page in the Web window draws a map of your project's parts and how they depend on each other, directly from your source code.
 
-*(The map is available in the Web window only; it is not shown in the terminal.)*
+*(The drawn map is in the Web window only.)*
 
 ![An accepted map of a small shop](img/map.png)
 
@@ -43,6 +43,8 @@ Click any **part**, **connection**, or **area** on the map to open its details p
 - On a draft, **Ask for a change of this** asks for that part to be drawn differently.
 
 In the toolbar above the map you can **Find a part**, zoom (**- / Fit / +**) and switch to full screen. In the row **Show** below the map you switch **Connections**, **Problems**, **Functions** and **Areas** on and off.
+
+If files of the place you gave to a worker change before its result is merged, a project that is [built as a tree](tree.md) asks you to choose the place again.
 
 ## Checking the code against the map
 

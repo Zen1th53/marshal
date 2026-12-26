@@ -1,0 +1,159 @@
+package marshal
+
+import (
+	"context"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/architecture"
+	"github.com/Zen1th53/marshal/internal/conversation"
+)
+
+// The first message in a project without code is planned as a tree. That happens inside the
+// reply of its conversation, so it is kept, stopped, asked and followed like any other.
+
+// noProject is what the engine says to a message that asks for nothing to be built.
+const noProject = "\n\n(If this message does not ask for software to be made, answer only with the two words: no project.)"
+
+// plansTree says whether the message that goes to this session now is for the plan of the
+// first tree: the first one in a project without code, and one that changes the plan.
+func (r *root) plansTree(t *talk) bool {
+	b := &r.branches
+	plans := false
+	if r.mapped != nil && !t.advises {
+		if state, err := r.mapped.Tree(); err == nil && state.Empty {
+			_, none := r.mapped.TreePlan()
+			b.mu.Lock()
+			plans = none != nil || b.changing
+			b.changing = b.changing && !plans
+			b.mu.Unlock()
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if plans {
+		b.planned = t.conversation
+	} else if b.planned == t.conversation {
+		b.planned = ""
+	}
+	return plans
+}
+
+// planFirst answers a message with the plan of the first tree. ordinary is the reply that
+// the message gets when it asks for nothing to be built.
+func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan conversation.Event) <-chan conversation.Event {
+	ctx, cancel := context.WithCancel(ctx)
+	t.mu.Lock()
+	t.plan = cancel
+	t.mu.Unlock()
+	out := make(chan conversation.Event)
+	c, err := r.conversation.Open(t.conversation)
+	if err != nil || len(c.Turns) == 0 {
+		cancel()
+		return ordinary()
+	}
+	turn := c.Turns[len(c.Turns)-1]
+	first := firstWork{Message: conversation.Message{Conversation: t.conversation, Text: turn.Text, Files: turn.Files,
+		Engine: turn.Engine, Model: turn.Model, Effort: turn.Effort, PermissionMode: turn.PermissionMode, Second: turn.Second, Who: turn.Who}}
+	var before firstWork
+	changed := false
+	if there, _ := r.keptTree(treeFirst, &before); there {
+		if _, err := r.mapped.TreePlan(); err == nil { // the request is still the first one, with what was said since
+			changed = true
+			first.Message.Text = before.Message.Text + "\n\n" + turn.Text
+			first.Message.Files = append(before.Message.Files, turn.Files...)
+		}
+	}
+	t.mu.Lock()
+	who := architecture.Worker{Engine: t.engine, Model: t.choice.Model, Effort: t.choice.Effort}
+	t.mu.Unlock()
+	go func() {
+		defer close(out)
+		defer cancel()
+		planned := r.notedMap(ctx, "The first tree", r.mapped.PlanTreeWith(ctx, turn.Text+noProject, r.workerNamed(who)))
+		for e := range planned {
+			switch e.Kind {
+			case architecture.KindProgress:
+				if e.Text != "" {
+					out <- conversation.Event{Kind: conversation.Progress, Text: e.Text}
+				}
+			case architecture.KindThinking:
+				out <- conversation.Event{Kind: conversation.Thinking, On: e.Thinking.On, Text: e.Thinking.Text}
+			case architecture.KindQuestion:
+				q := e.Question
+				t.mu.Lock()
+				t.planAsks = q.ID
+				t.mu.Unlock()
+				out <- conversation.Event{Kind: conversation.Asked, Question: conversation.Question{ID: q.ID, Text: q.Text, Reason: q.Reason, Plan: q.Plan,
+					Choices: convert(q.Choices, func(c architecture.Choice) conversation.Choice {
+						return conversation.Choice{ID: c.ID, Label: c.Label, No: c.No}
+					})}}
+			case architecture.KindFinished:
+				facts := conversation.Facts{Engine: e.Finished.Engine, Model: e.Finished.Model, TokensIn: e.Finished.TokensIn, TokensOut: e.Finished.TokensOut}
+				if err := r.keepTree(treeFirst, first); err != nil {
+					out <- conversation.Event{Kind: conversation.Failed, Text: "The first tree is planned, but Marshal could not remember your request. Send it again.", Facts: facts}
+					return
+				}
+				r.lookAtTree(func(s *standing) { s.Failure = "" })
+				out <- conversation.Event{Kind: conversation.TextPiece, Text: treePlanned}
+				out <- conversation.Event{Kind: conversation.Finished, Text: treePlanned, Facts: facts}
+				return
+			case architecture.KindFailed:
+				if changed || ctx.Err() != nil {
+					if changed {
+						r.expectChange()
+					}
+					out <- conversation.Event{Kind: conversation.Failed, Text: sentence(e.Text)}
+					return
+				}
+				if !strings.HasPrefix(e.Text, "the engine could not plan the tree") { // the engine itself failed
+					out <- conversation.Event{Kind: conversation.Failed, Text: sentence(e.Text)}
+					return
+				}
+				r.notPlanned(t)
+				for e := range ordinary() {
+					out <- e
+				}
+				return
+			}
+		}
+	}()
+	return out
+}
+
+const treePlanned = "The first tree is planned."
+
+// notPlanned says that the message of this conversation is answered as usual after all.
+func (r *root) notPlanned(t *talk) {
+	r.branches.mu.Lock()
+	defer r.branches.mu.Unlock()
+	if r.branches.planned == t.conversation {
+		r.branches.planned = ""
+	}
+}
+
+// planOf says whether the present message of a conversation goes to the plan of the first tree.
+func (r *root) planOf(conversation string) bool {
+	r.branches.mu.Lock()
+	defer r.branches.mu.Unlock()
+	return conversation != "" && r.branches.planned == conversation
+}
+
+// answerPlan passes a click on to the planning, when it was the planning that asked.
+func (r *root) answerPlan(t *talk, question, choice string) (asked bool, err error) {
+	t.mu.Lock()
+	asked = question != "" && t.planAsks == question
+	t.mu.Unlock()
+	if !asked {
+		return false, nil
+	}
+	return true, plainly(r.mapped.Answer(question, choice))
+}
+
+func (t *talk) stopPlan() {
+	t.mu.Lock()
+	stop := t.plan
+	t.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}

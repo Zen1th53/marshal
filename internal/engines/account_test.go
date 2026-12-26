@@ -51,14 +51,14 @@ func TestAccounts(t *testing.T) {
 	if len(all) != 2 || !all[0].Usual || all[1].Name != "~/.codex-2" || all[1].SignIn != SignInUnknown || all[1].NoLimits == "" {
 		t.Fatalf("%+v", all)
 	}
-	usual, failed := h.Check(context.Background(), "codex", "", nil)
+	usual, failed := h.Check(context.Background(), "codex", "")
 	if failed != nil || usual.Email != "fir…@example.org" || usual.Plan != "ChatGPT Plus" || !usual.Full || usual.Limits[0].Resets.Year() != 2099 || len(h.WithRoom("codex", "")) != 0 {
 		t.Fatalf("%+v, %+v", usual, failed)
 	}
 	if slices.Contains(last.methods, "session/new") || last.stops.Load() == 0 {
 		t.Errorf("the check left something behind: %q", last.methods)
 	}
-	other, failed := h.Check(context.Background(), "codex", all[1].ID, nil)
+	other, failed := h.Check(context.Background(), "codex", all[1].ID)
 	if failed != nil || other.Email != "sec…@example.org" || other.Full || len(other.Limits) != 2 || other.Limits[1].Name != "Spark: 5h limit" || other.Limits[1].Pool != "Spark" {
 		t.Fatalf("%+v, %+v", other, failed)
 	}
@@ -92,7 +92,7 @@ func TestAccountIsGone(t *testing.T) {
 	second := twoAccounts(t)
 	anew(h, "codex", func(*fake) {})
 	id := of(h, "codex")[1].ID
-	if _, failed := h.Check(t.Context(), "codex", "", nil); failed != nil {
+	if _, failed := h.Check(t.Context(), "codex", ""); failed != nil {
 		t.Fatal(failed.Text)
 	}
 	if err := os.RemoveAll(second); err != nil {
@@ -150,7 +150,7 @@ func TestSignIn(t *testing.T) {
 			f.who = object{"state": "unauthenticated"}
 		}
 	})
-	if now, failed := h.Check(context.Background(), "codex", "", nil); failed != nil || now.SignIn != SignedOut || now.Checked.IsZero() {
+	if now, failed := h.Check(context.Background(), "codex", ""); failed != nil || now.SignIn != SignedOut || now.Checked.IsZero() {
 		t.Fatalf("%+v, %+v", now, failed)
 	}
 	if _, failed := h.SignIn(context.Background(), "claude", ""); failed == nil || failed.Button == nil || failed.Button.SignIn != "" {

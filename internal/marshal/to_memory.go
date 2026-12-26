@@ -120,17 +120,6 @@ func (r *root) knownFor(task string) string {
 
 // remembered are the titles of the memories that a new conversation is told.
 func (r *root) remembered() ([]string, error) {
-	text, err := r.memory.ForNewSession(knownMost)
-	if err != nil {
-		return nil, err
-	}
-	all, err := r.memory.Search("")
-	var titles []string
-	for _, m := range all {
-		// Each stands there whole, on a line of its own, or it found no room and is not told.
-		if strings.Contains("\n"+text+"\n", "\n- ["+string(m.Kind)+"] "+m.Title+": "+strings.ReplaceAll(m.Body, "\n", "\n  ")+"\n") {
-			titles = append(titles, m.Title)
-		}
-	}
+	_, titles, err := r.memory.Introduction(knownMost)
 	return titles, err
 }

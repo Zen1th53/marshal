@@ -13,9 +13,7 @@ import (
 const addLimit = 15 * time.Second
 
 // Add gives the engine a message while it answers another one, so that it takes it into
-// account at its next step; what it says to it belongs to the same answer. An error is a
-// *Problem and means that the engine surely did not get the message. Where that is not
-// known there is no error, because the message must not go twice.
+// account at its next step. A *Problem with Uncertain set rules out an automatic retry.
 func (s *Session) Add(ctx context.Context, text string, files []File) error {
 	s.mu.Lock()
 	can, t, id := s.can, s.turn, s.id
@@ -50,6 +48,7 @@ func (s *Session) Add(ctx context.Context, text string, files []File) error {
 	defer cancel()
 	raw, err := s.client.Call(ctx, "_session/steering", map[string]any{"sessionId": id, "prompt": prompt,
 		"_meta": map[string]any{"steering": map[string]string{"idleBehavior": "promptRequired"}}})
+	uncertain := &Problem{Text: s.kind.title + " did not confirm whether it took the message.", Uncertain: true}
 	var refused *wire.Error
 	switch {
 	case errors.As(err, &refused):
@@ -57,17 +56,21 @@ func (s *Session) Add(ctx context.Context, text string, files []File) error {
 	case errors.Is(err, wire.ErrNotSent):
 		return idle
 	case err != nil:
-		return nil
+		return uncertain
 	}
 	var in struct {
 		Outcome string `json:"outcome"`
 	}
-	_ = json.Unmarshal(raw, &in)
+	if json.Unmarshal(raw, &in) != nil {
+		return uncertain
+	}
 	switch in.Outcome {
+	case "injected":
+		return nil
 	case "promptRequired":
 		return idle
 	case "failed":
 		return &Problem{Text: s.kind.title + " did not take the message."}
 	}
-	return nil
+	return uncertain
 }

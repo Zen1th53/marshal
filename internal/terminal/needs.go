@@ -13,9 +13,10 @@ import (
 
 // Needs is everything the window needs from outside. All of it is called away
 // from the painting, so it may take its time. What may be nil says so. An error
-// is never shown as it is: the window says in its own words what failed. Work and
-// Install are the exception, and say so.
+// is normally given in the window’s own words. Work, Install and Tree can
+// supply plain failures for display.
 type Needs struct {
+	Tree Tree
 	// Busy reports work in either window, including reading or drawing the map.
 	// Without it Quit counts only the replies and jobs it knows about.
 	Busy func() bool
@@ -272,9 +273,10 @@ type JournalLine struct {
 type Queue struct {
 	List func(ctx context.Context, conversation string) ([]Queued, error)
 	Add  func(ctx context.Context, m Message) error // at the end of m.Conversation, which is never ""
-	// Change gives one another text. Move puts one in front of another, or at the
-	// end when before is "". SendNow sends one at once, whatever is under way.
-	Change  func(ctx context.Context, conversation, id, text string) error
+	// Change replaces the text only if it still matches original.
+	// Move puts one in front of another, or at the end when before is "".
+	// SendNow sends one at once, whatever is under way.
+	Change  func(ctx context.Context, conversation, id, original, text string) error
 	Move    func(ctx context.Context, conversation, id, before string) error
 	Remove  func(ctx context.Context, conversation, id string) error
 	SendNow func(ctx context.Context, conversation, id string) error
@@ -329,8 +331,9 @@ type News struct {
 
 // Message is what the user sends and where it goes.
 type Message struct {
-	Text  string
-	Files []File
+	ChangePlan bool
+	Text       string
+	Files      []File
 
 	Conversation string // "" begins a new one
 	// IDs of what the window shows: chosen by the user, or what the conversation was held
@@ -393,6 +396,7 @@ const (
 // Event is one event of a reply; its kind says which fields count. An activity
 // is started and ended under the same title.
 type Event struct {
+	TreePlan     *TreePlan // non-nil on planning Progress and successful Finished
 	Kind         EventKind
 	Second       bool   // it belongs to the reply of the second model; see Two
 	Conversation string // the one it belongs to, on every event; the next message goes there
@@ -423,6 +427,7 @@ type Event struct {
 	Used, Size     int          // tokens
 	Button         *Button      // nil when no click helps
 	SignIn         *SignInPlace // with Failed: a sign-in helps there; nil when it does not
+	AccountGone    bool         // with Failed in the streams of Work: the chosen account is unavailable
 	Limit          *UsedUp      // with Failed in the streams of Work: a used-up limit is the reason
 	Limited        bool         // with Failed of a conversation: a used-up limit is the reason, so there is nothing to report
 	Permission     string       // ID of the permission mode the engine is in now
@@ -704,8 +709,10 @@ type Work struct {
 	Prepare   func(ctx context.Context) error // the click on Function.Prepare
 	Plan      func(ctx context.Context, text string, files []File, c Choice) <-chan Event
 	Tasks     func() ([]Task, error)
-	TasksText func() (string, error)
-	SaveTasks func(text string) ([]Task, error)
+	// TasksText reads the text and its revision together. SaveTasks must
+	// reject a changed revision under the same lock as the write.
+	TasksText func() (text, revision string, err error)
+	SaveTasks func(text, revision string) ([]Task, error)
 	Build     func(ctx context.Context, t Task, c Choice) <-chan Event
 	Review    func(ctx context.Context, run string, c Choice) <-chan Event
 	Runs      func() ([]Run, error)
@@ -952,6 +959,8 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
+	TreeCheck      *TreeCheck
+	Connections    []TreeJoin
 	ID             string
 	Task           Task
 	Engine, Model  string

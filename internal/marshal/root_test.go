@@ -131,7 +131,7 @@ func (p *playedEngine) Accounts() []engines.Account {
 
 func (p *playedEngine) Limits(context.Context) []engines.Limit { return p.Accounts()[1].Limits }
 
-func (p *playedEngine) Check(_ context.Context, engine, _ string, _ func(string)) (engines.Account, *engines.Failure) {
+func (p *playedEngine) Check(_ context.Context, engine, _ string) (engines.Account, *engines.Failure) {
 	for _, a := range p.Accounts() {
 		if a.Engine == engine {
 			return a, nil
@@ -141,7 +141,7 @@ func (p *playedEngine) Check(_ context.Context, engine, _ string, _ func(string)
 }
 
 func (p *playedEngine) SignIn(ctx context.Context, engine, account string) (engines.Account, *engines.Failure) {
-	return p.Check(ctx, engine, account, nil)
+	return p.Check(ctx, engine, account)
 }
 
 func (p *playedEngine) Add(context.Context, engines.Session, engines.Message) *engines.Failure {
@@ -209,7 +209,24 @@ func settingsOfGit(t *testing.T, more string) {
 	}
 }
 
+// open is a first start.
+func open(h *heads, folder, state string, port int) (*root, error) {
+	return openAfter(h, folder, state, port, "")
+}
+
+// beginWith opens a project that has code already: the first message in an empty folder is
+// planned as a tree, see first_tree_test.go.
 func beginWith(t *testing.T, engine engineBranch, folder, state string) *root {
+	t.Helper()
+	if all, err := os.ReadDir(folder); err == nil && len(all) == 0 {
+		if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return beginEmpty(t, engine, folder, state)
+}
+
+func beginEmpty(t *testing.T, engine engineBranch, folder, state string) *root {
 	t.Helper()
 	h := newHeads()
 	h.engines = engine

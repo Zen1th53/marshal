@@ -1,0 +1,65 @@
+package aside
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestRollbackPreservesEditsAndIndex(t *testing.T) {
+	for _, change := range []string{"file", "staged", "checkout", "reset", ""} {
+		t.Run(change, func(t *testing.T) {
+			restored, dropped, reset := false, false, false
+			f := Files{Folder: "project", Branch: "main", Base: "base", Names: []string{"a"}}
+			f.Git = func(_ context.Context, _ string, args ...string) (string, string, int) {
+				if args[0] == "--literal-pathspecs" {
+					args = args[1:]
+				}
+				switch args[0] {
+				case "symbolic-ref":
+					return "refs/heads/main", "", 0
+				case "rev-parse":
+					return "base", "", 0
+				case "status":
+					if change == "file" {
+						return " M a", "", 0
+					}
+				case "diff":
+					if change == "staged" {
+						return "", "", 1
+					}
+				case "read-tree":
+					if !slices.Equal(args, []string{"read-tree", "-m", "-u", "base", "backup"}) {
+						t.Fatal(args)
+					}
+					if change == "checkout" {
+						return "", "", 128
+					}
+					restored = true
+				case "reset":
+					if args[2] != "original" {
+						t.Fatal(args)
+					}
+					if change == "reset" {
+						return "", "", 128
+					}
+					reset = true
+				case "update-ref":
+					dropped = true
+				default:
+					t.Fatal(args)
+				}
+				return "", "", 0
+			}
+			err := f.Back(t.Context(), Kept{Commit: "backup", index: "original"}, "saved")
+			if change == "" {
+				if err != nil || !restored || !dropped || !reset {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "saved") || !strings.Contains(err.Error(), "project") || dropped || restored != (change == "reset") {
+				t.Fatal(change, err)
+			}
+		})
+	}
+}

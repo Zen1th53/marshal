@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/settings"
 	"github.com/Zen1th53/marshal/internal/web/sections/tasks"
 	"github.com/Zen1th53/marshal/internal/web/sections/team"
+	"github.com/Zen1th53/marshal/internal/web/sections/tree"
 )
 
 // What the sections beside the conversation need and speak, under the names the
@@ -60,6 +61,18 @@ type (
 	Leftover          = tasks.Leftover
 	LeftoversRemoved  = tasks.Removed
 	WorkBranch        = tasks.Branch
+	TreeNeeds         = tree.Needs
+	TreeState         = tree.State
+	TreeOffer         = tree.Offer
+	TreeStudy         = tree.Study
+	TreeProposal      = tree.Proposal
+	TreePlan          = tree.Plan
+	TreeQuestion      = tree.Question
+	TreeChoice        = tree.Choice
+	TreeSuggestion    = tree.Suggestion
+	TreeAction        = tree.Action
+	TreeCheck         = tasks.TreeCheck
+	TreeFinding       = tasks.TreeFinding
 	MapNeeds          = architecture.Needs
 	IndexLine         = architecture.IndexLine
 	MapLook           = architecture.Look

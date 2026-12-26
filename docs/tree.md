@@ -1,0 +1,56 @@
+# Building a project as a tree
+
+> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
+
+Marshal can keep the code it builds in the shape of a tree: one root and branches below it. A branch is a folder that does one thing. The root uses its branches; a branch never uses the one beside it. A small file, `node.json`, in each new branch says what the branch is for.
+
+You decide whether a project is built this way. **Until you say so, workers build exactly as in any other project.** Each choice is one click on a card, in the Web window or in the terminal.
+
+Marshal follows imports in Go, Python, JavaScript, TypeScript, Vue and Svelte. What it cannot follow it lists as unknown.
+
+## A new project
+
+1. Start Marshal in an empty folder and write what you want made.
+2. Marshal first plans the folders. The card shows the root, the first branches and what each is for. Nothing is written to your folder yet.
+3. Click **Start this tree**, or **Change the plan** and write what should be different.
+
+After **Start this tree** Marshal makes the folders with their cards and commits them. If the folder is not a Git repository yet, it becomes one. Then your request goes to the model you talk with, which hands the first work to a worker in one of the branches.
+
+A message that asks for nothing to be made, such as a question, is answered as usual.
+
+## A project that is there already
+
+Opening a project reads none of its code. In a project with code Marshal shows an offer: **Study this project** or **Not now**. **Not now** is remembered; you can still start a study on the **Architecture** page. An offer that you did not answer is not shown again after a restart; it waits there too.
+
+A study reads your code with the engine and shows how far it is. **Stop** ends it. Your files are not changed. Then Marshal proposes one way:
+
+| What the study found | What Marshal proposes |
+|---|---|
+| Folders that keep to a tree already, or nearly | **Keep it a tree** |
+| Folders that reach into each other | **Grow new features as new branches** |
+| Code that is not divided yet | **Start a root and the first branches** |
+
+- **Why this way?** shows what the proposal rests on.
+- **Show tree breaks** lists the places, with file and line.
+- **Leave it as it is** changes nothing: work goes on as before.
+
+Your old code stays where it is, whichever you choose.
+
+## Growing a branch
+
+Write what the new branch should do under **What should the branch do?** and click **Grow a branch**. Marshal proposes its name and its place. **Grow this branch** makes it, commits it and starts a worker in it. **Not now** makes nothing.
+
+When the model you talk with, or a plan, wants to put work into a branch that is not there, Marshal asks you first with the same two buttons.
+
+## Work in a tree
+
+- **One worker in a branch at a time.** A second order for the same branch waits until the first result is merged or put aside, and says so.
+- **A worker's result is checked.** If it changed files outside its branch, or its code reaches into a branch beside it, the work is refused with one sentence that names the file and the line, for example: “basket/index.js, line 1: basket points sideways to lists.” Breaks that were in your old code before are shown and do not stop the work.
+- **What Marshal could not follow** is shown as unclear, and you decide with the usual **Accept** or **Decline**.
+- **A place you chose on the map** goes to the worker with your words. If the files there change before the result is merged, Marshal says **This place changed. Choose it again.** On the **Architecture** page click the part and then **Ask the Marshal about this**. After that accept the work.
+
+The check looks at the result. It does not lock files while a worker runs: the worker has its own copy of the project, and only an accepted result reaches your branch.
+
+## After a restart
+
+The plan of a new tree, your choice, a proposed branch and the chosen place of a worker are still there when you open the project again. A study that was running has to be started again. Workers that were stopped are marked **Cut off** on **Tasks**, as in any project.

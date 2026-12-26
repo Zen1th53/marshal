@@ -22,10 +22,13 @@ type Folder struct {
 	lock *os.File // nil where no lock can be had
 }
 
-// Make makes a folder that only this user can open. It counts as used until Remove is
+// Make makes a folder that only this user can open. It counts as used until Release is
 // called or this process ends, in whatever way.
-func Make() (*Folder, error) {
-	path, err := os.MkdirTemp("", "marshal-files-")
+func Make(in string) (*Folder, error) {
+	if err := os.MkdirAll(in, 0700); err != nil {
+		return nil, err
+	}
+	path, err := os.MkdirTemp(in, "marshal-files-")
 	if err != nil {
 		return nil, err
 	}
@@ -42,32 +45,50 @@ func Make() (*Folder, error) {
 	return out, nil
 }
 
-// Remove takes the folder away with all its files.
-func (f *Folder) Remove() {
-	_ = os.RemoveAll(f.Path)
+// Release leaves the files available for waiting messages and retries.
+func (f *Folder) Release() {
 	if f.lock != nil {
 		f.lock.Close()
 	}
 }
 
-// Clear removes from the folder in those that Make has made for a process that does not
-// live any more. One without its lock, or with anything else in it, stays as it is.
-func Clear(in string) {
+// Clear removes unreferenced uploads from inactive folders of this project.
+// Leave folders with unknown contents or an unverifiable lock alone.
+func Clear(in string, referenced []string) {
+	keep := map[string]bool{}
+	for _, file := range referenced {
+		keep[filepath.Dir(file)] = true
+	}
 	all, _ := os.ReadDir(in)
 	for _, e := range all {
 		path := filepath.Join(in, e.Name())
-		if e.IsDir() && name.MatchString(e.Name()) && free(filepath.Join(path, held)) && ours(path) {
-			_ = os.RemoveAll(path)
+		if e.IsDir() && name.MatchString(e.Name()) && free(filepath.Join(path, held)) {
+			inside, err := os.ReadDir(path)
+			if err != nil || !ours(inside) {
+				continue
+			}
+			left := false
+			for _, item := range inside {
+				if !item.IsDir() {
+					continue
+				}
+				dir := filepath.Join(path, item.Name())
+				if keep[dir] || os.RemoveAll(dir) != nil {
+					left = true
+				}
+			}
+			if !left {
+				_ = os.RemoveAll(path)
+			}
 		}
 	}
 }
 
-func ours(path string) bool {
-	inside, err := os.ReadDir(path)
+func ours(inside []os.DirEntry) bool {
 	for _, e := range inside {
 		if !(e.Name() == held && e.Type().IsRegular() || e.IsDir() && each.MatchString(e.Name())) {
 			return false
 		}
 	}
-	return err == nil
+	return true
 }

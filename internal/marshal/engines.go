@@ -3,10 +3,8 @@ package marshal
 import (
 	"cmp"
 	"context"
-	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -42,24 +40,16 @@ func (r *root) accountOf(engine string) engines.Account {
 	return engines.Account{Engine: engine, ID: chosen, SignIn: engines.SignInUnknown}
 }
 
-// ofSession is an event whose question has a name of its own in the whole program. An engine
-// numbers the questions of each session anew, and a click can arrive when another session
-// asks already.
-func ofSession(s engines.Session, e engines.Event) engines.Event {
-	if e.Kind == engines.KindQuestion {
-		e.Question.ID = string(s) + "/" + e.Question.ID
-	}
-	return e
+// answer passes a click on to the session that asked. The questions have names of their own
+// in the whole program, so a late click reaches no other one.
+func (r *root) answer(s engines.Session, question, choice string) error {
+	return failed(r.engines.Answer(s, question, choice))
 }
 
-// answer passes a click on to the session that asked, and to no other one.
-func (r *root) answer(s engines.Session, question, choice string) error {
-	asked, its := strings.CutPrefix(question, string(s)+"/")
-	if !its {
-		return errors.New("This question is no longer open.")
-	}
-	return failed(r.engines.Answer(s, asked, choice))
-}
+// withdrawn says that the engine takes a question back. No branch behind the root can take
+// that in, so it is left out there: the question goes with the end of its reply, and a click
+// on it is told that it is no longer open.
+func withdrawn(e engines.Event) bool { return e.Kind == engines.KindQuestion && e.Question.Withdrawn }
 
 // openSession opens an engine as the settings say. chat is true only for a
 // conversation: no other session gets the services of the Claude account.

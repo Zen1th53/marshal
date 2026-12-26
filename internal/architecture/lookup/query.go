@@ -451,3 +451,18 @@ func (x *Index) Defined(ctx context.Context, names []string) ([]Place, error) {
 	}
 	return out, nil
 }
+
+// Symbols returns definition ranges from the same rows as find_symbol.
+func (x *Index) Symbols(ctx context.Context) ([]Place, error) {
+	if err := x.Verify(ctx, nil); err != nil {
+		return nil, err
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	db, err := x.open(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	return places(ctx, db, `SELECT path, line, end_line, name, kind, receiver, places FROM entries JOIN files ON files.id=file_id
+WHERE kind IN `+definitions+` ORDER BY path, line, name`)
+}

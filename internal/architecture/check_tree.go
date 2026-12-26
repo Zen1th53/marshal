@@ -1,0 +1,248 @@
+package architecture
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/architecture/files"
+	"github.com/Zen1th53/marshal/internal/architecture/guard"
+	"github.com/Zen1th53/marshal/internal/architecture/links"
+)
+
+// TreeChange is finished work: two commits, and the one folder that it may change.
+type TreeChange struct {
+	Folder       string // of the branch, in the project's folder; "." for all of it
+	Base, Result string // commits
+	// BeforeJoin is set when agreed changes elsewhere were added to the work: up to
+	// this commit only Folder may change, after it anything.
+	BeforeJoin string
+}
+
+// TreeCheck is what the check of a result found. Refused says that the work breaks
+// the tree in a new place. Unclear says that it does not, but that something new in
+// it could not be followed; such work must not be called checked. Neither is set
+// for clean work.
+type TreeCheck struct {
+	Refused, Unclear bool
+	First            string        // the first new finding, a sentence with its file and line
+	Findings         []TreeFinding // the new ones first, then the breaks that were there before
+	Limits           []string      // what no reading of imports can tell about the changed files
+}
+
+// TreeFinding is one break of the tree. From, To and Father are folders, set when it
+// is about who uses whom. Father is the only one that may use To.
+type TreeFinding struct {
+	File              string
+	Line              int    // or 0
+	Text              string // whole sentences
+	From, To, Father  string
+	Existing, Unknown bool // it was there before; it could not be followed
+}
+
+// String is the finding with its place.
+func (f TreeFinding) String() string {
+	if f.Line > 0 {
+		return fmt.Sprintf("%s, line %d: %s", f.File, f.Line, f.Text)
+	}
+	return f.File + ": " + f.Text
+}
+
+// CheckWork holds finished work against the rules of the project's tree. Breaks that
+// were there before are told and refuse nothing. It finds nothing in a project that
+// is not held to a tree. Nothing of the project is run.
+func (p *Project) CheckWork(ctx context.Context, c TreeChange) (TreeCheck, error) {
+	state, err := p.Tree()
+	if err != nil || !state.Held {
+		return TreeCheck{}, err
+	}
+	if !guard.Valid(c.Folder) {
+		return TreeCheck{}, errors.New("The folder of this work is not a folder of the project.")
+	}
+	worked := c.Result
+	if c.BeforeJoin != "" {
+		worked = c.BeforeJoin
+	}
+	var at [3]map[string]treeFile
+	for i, commit := range []string{c.Base, worked, c.Result} {
+		if i == 2 && c.Result == worked {
+			at[2] = at[1]
+		} else if at[i], err = p.filesAt(ctx, commit); err != nil {
+			return TreeCheck{}, err
+		}
+	}
+	out := checkTree(state.Folder, c.Folder, at[0], at[1], at[2])
+	beside, err := files.Beside(ctx, p.folder, c.Base, worked)
+	if err != nil {
+		return TreeCheck{}, err
+	}
+	for _, file := range beside {
+		f := TreeFinding{File: file, Text: "This file was changed, but it lies outside the project's folder."}
+		out.Refused = true
+		out.Findings = slices.Insert(out.Findings, 0, f)
+		out.First = f.String()
+	}
+	return out, nil
+}
+
+// treeFile is one entry of a snapshot. id changes with the bytes. data is there for
+// what has to be read; unread says that it should be but is not.
+type treeFile struct {
+	id, data string
+	mode     fs.FileMode
+	unread   bool
+}
+
+// readable tells whether the content of a file says something about the tree: code,
+// cards, and the settings with which imports are resolved.
+func readable(file string) bool {
+	switch path.Ext(file) {
+	case ".json", ".mod", ".work", ".toml", ".cfg":
+		return !files.Hidden(file)
+	}
+	return followed(file) && !files.Hidden(file)
+}
+
+func followed(file string) bool {
+	return links.Reads(file) || path.Ext(file) == ".pyi" || strings.HasSuffix(file, ".min.js")
+}
+
+func (p *Project) filesAt(ctx context.Context, commit string) (map[string]treeFile, error) {
+	list, err := files.Entries(ctx, p.folder, commit)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]treeFile{}
+	var asked []files.Entry
+	for _, e := range list {
+		out[e.Path] = treeFile{id: e.ID, mode: e.Mode}
+		if e.Mode.IsRegular() && readable(e.Path) {
+			asked = append(asked, e)
+		}
+	}
+	return out, files.ReadEntries(ctx, p.folder, asked, func(file string, data []byte, problem string) {
+		f := out[file]
+		f.data, f.unread = string(data), problem != ""
+		out[file] = f
+	})
+}
+
+// filesNow is filesAt for the files that the map is drawn from, as they are now.
+func filesNow(ctx context.Context, tree *files.Tree) (map[string]treeFile, error) {
+	out := map[string]treeFile{}
+	var asked []string
+	for _, f := range tree.Files {
+		out[f.Path] = treeFile{}
+		if readable(f.Path) {
+			asked = append(asked, f.Path)
+		}
+	}
+	return out, tree.Each(ctx, asked, func(file string, data []byte, problem string) {
+		out[file] = treeFile{id: string(data), data: string(data), unread: problem != ""}
+	})
+}
+
+// foreign is what is no part of the user's tree: installed packages, the folders of
+// tools, and data for tests.
+func foreign(file string) bool {
+	if files.Hidden(file) {
+		return true
+	}
+	for part := range strings.SplitSeq(path.Dir(file), "/") {
+		if part != "." && strings.HasPrefix(part, ".") || part == "testdata" {
+			return true
+		}
+	}
+	return false
+}
+
+func snapshot(all map[string]treeFile) guard.Snapshot {
+	s := guard.Snapshot{Files: map[string]guard.File{}}
+	data := map[string]string{}
+	for name, f := range all {
+		s.Files[name] = guard.File{ID: f.id, Data: f.data, Mode: f.mode, Source: files.Source(name), Foreign: foreign(name)}
+		if guard.Valid(name) && f.mode.IsRegular() {
+			data[name] = f.data
+		}
+		if f.unread && !foreign(name) {
+			s.Uses = append(s.Uses, guard.Use{File: name, Name: "content"})
+		}
+	}
+	links.Imports(data, func(file string, line int, name, folder, external string) {
+		s.Uses = append(s.Uses, guard.Use{File: file, Line: line, Name: name, Folder: folder, External: external})
+	})
+	return s
+}
+
+func checkTree(root, reserved string, before, worked, after map[string]treeFile) TreeCheck {
+	var out TreeCheck
+	was, is := snapshot(before), snapshot(after)
+	did := is
+	if c := after; len(worked) != len(c) || !sameFiles(worked, c) {
+		did = snapshot(worked)
+	}
+	out.Findings = treeFindings(guard.Check(root, reserved, was, did, is))
+	for _, f := range out.Findings {
+		if f.Existing {
+			break // the new ones come first
+		}
+		if out.First == "" {
+			out.First = f.String()
+		}
+		out.Refused = out.Refused || !f.Unknown
+		out.Unclear = out.Unclear || f.Unknown
+	}
+	out.Unclear = out.Unclear && !out.Refused
+	out.Limits = limits(after, func(file string) bool {
+		b, ok := before[file]
+		return !ok || b.id != after[file].id
+	})
+	return out
+}
+
+func sameFiles(a, b map[string]treeFile) bool {
+	for name, f := range a {
+		if g, ok := b[name]; !ok || f != g {
+			return false
+		}
+	}
+	return true
+}
+
+func treeFindings(all []guard.Finding) []TreeFinding {
+	var out []TreeFinding
+	for _, f := range all {
+		out = append(out, TreeFinding{File: f.File, Line: f.Line, Text: f.Text, From: f.From, To: f.To, Father: f.Father, Existing: f.Existing, Unknown: f.Kind == guard.Unknown})
+	}
+	return out
+}
+
+// limits says what the imports of these files cannot tell. It is said beside the
+// result and refuses nothing, because nobody could mend it.
+func limits(all map[string]treeFile, asked func(string) bool) []string {
+	var endings []string
+	components := false
+	for name := range all {
+		if foreign(name) || !asked(name) {
+			continue
+		}
+		ending := path.Ext(name)
+		components = components || ending == ".vue" || ending == ".svelte"
+		if files.Source(name) && !followed(name) && !links.UsesNothing(name) && !slices.Contains(endings, ending) {
+			endings = append(endings, ending)
+		}
+	}
+	slices.Sort(endings)
+	var out []string
+	if len(endings) > 0 {
+		out = append(out, "Could not check what these kinds of files use: "+strings.Join(endings, ", ")+".")
+	}
+	if components {
+		out = append(out, "In Vue and Svelte components only the scripts are checked, not what the build adds to them.")
+	}
+	return out
+}

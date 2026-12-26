@@ -1,3 +1,5 @@
+//go:build external
+
 package work
 
 import (
@@ -77,5 +79,31 @@ func TestPrepare(t *testing.T) {
 	put(t, open("broken"), ".git", "gitdir: /nowhere\n")
 	if offer() != nil || b.Prepare(ctx) == nil {
 		t.Error("offered for a broken repository")
+	}
+}
+
+func TestCommitTreeFiles(t *testing.T) {
+	b := newBench(t)
+	b.repo = t.TempDir()
+	b.needs.Folder = b.repo
+	put(t, b.repo, "node.json", "initial")
+	put(t, b.repo, "notes", "unrelated")
+	if err := b.CommitTree(t.Context(), []string{"node.json"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.git("ls-tree", "-r", "--name-only", "HEAD"); got != "node.json" {
+		t.Fatal(got)
+	}
+	b.git("add", "notes")
+	put(t, b.repo, "node.json", "grown")
+	put(t, b.repo, "orders", "new")
+	if err := b.CommitTree(t.Context(), []string{"orders"}, []string{"node.json"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.git("diff", "--name-only", "HEAD^", "HEAD"); got != "node.json\norders" {
+		t.Fatal(got)
+	}
+	if got := b.git("diff", "--cached", "--name-only"); got != "notes" {
+		t.Fatal(got)
 	}
 }

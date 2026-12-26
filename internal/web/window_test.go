@@ -150,7 +150,7 @@ func waitingList() *web.Queue {
 			return nil
 		},
 		List: func(string) ([]web.Queued, error) { mu.Lock(); defer mu.Unlock(); return slices.Clone(all), nil },
-		Edit: func(_, _, _ string) error { return nil },
+		Edit: func(_, _, _, _ string) error { return nil },
 		Move: func(_, id, before string) error {
 			mu.Lock()
 			defer mu.Unlock()
@@ -347,7 +347,10 @@ func openWith(t *testing.T, needs web.Needs) (*web.Window, *page) {
 func TestFirstPath(t *testing.T) {
 	t.Parallel()
 	o := &outside{answered: make(chan string), stopped: make(chan string, 1), kept: map[string]string{}}
-	_, p := open(t, o)
+	needs := o.needs()
+	dir := t.TempDir()
+	needs.Conversation.Uploads = func() (string, []string, error) { return dir, []string{}, nil }
+	_, p := openWith(t, needs)
 
 	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
 	if f.Top.Project != "notes" || f.Conversation.Facts.Model.Current != "opus" || len(f.Thread.Turns) != 0 {
@@ -431,6 +434,7 @@ func TestFirstPath(t *testing.T) {
 		t.Fatalf("not the kept conversation: %+v", f)
 	}
 	kept := f.Conversation.ID
+	p.says(p.json("POST", "/api/conversation/provider", fields{"conversation": chat, "action": "send", "text": "stale"}), "refused", "Another conversation")
 	p.talk("/api/conversation", map[string]any{"conversation": kept, "action": "delete", "target": kept})
 	f = p.until("an empty page", func(f frame) bool { return len(f.Thread.Turns) == 0 })
 

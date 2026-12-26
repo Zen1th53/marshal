@@ -5,6 +5,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -63,10 +64,11 @@ func homes() []string {
 	}
 	for _, home := range all {
 		if real, err := filepath.EvalSymlinks(home); err == nil {
-			// The longer one first: /private/home/x holds /home/x.
-			all = append([]string{real}, all...)
+			add(real)
 		}
 	}
+	// A shorter alias can hide only part of a longer path.
+	slices.SortFunc(all, func(a, b string) int { return len(b) - len(a) })
 	return all
 }
 

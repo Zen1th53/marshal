@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"math"
 	"strings"
 	"unicode/utf8"
 
@@ -40,46 +39,36 @@ const (
 // Introduce returns when to use the two tools, and after it the kept memories, at
 // most limit characters together. Without room for both the notes go alone. When
 // kept is known to be all, it also says when there is nothing to look up.
-func Introduce(kept []Memory, all bool, limit int) string {
+func Introduce(kept []Memory, all bool, limit int) Found {
 	return introduce(tools.Guide, kept, all, limit)
 }
 
 // IntroduceToSecond is Introduce for the second of two models, which can save nothing and
 // may have no tool to look with.
 func IntroduceToSecond(kept []Memory, all bool, limit int) string {
-	return introduce(tools.ReadingGuide, kept, all, limit)
+	return introduce(tools.ReadingGuide, kept, all, limit).Text
 }
 
-func introduce(guide string, kept []Memory, all bool, limit int) string {
-	text := guided(guide, kept, limit)
-	more := ""
-	switch {
-	case !all:
-	case len(kept) == 0 && text != "":
-		more = "\n\n" + nothingKept
-	case text == guide+"\n\n"+block(kept, math.MaxInt):
-		more = allGiven
-	}
-	if utf8.RuneCountInString(text+more) > limit {
-		return text
-	}
-	return text + more
-}
-
-// guided puts the notes that have room after the guide.
-func guided(guide string, kept []Memory, limit int) string {
+func introduce(guide string, kept []Memory, all bool, limit int) Found {
 	room := limit - utf8.RuneCountInString(guide+"\n\n")
 	if room < 0 {
 		return block(kept, limit)
 	}
 	notes := block(kept, room)
-	if notes == "" {
-		if alone := block(kept, limit); alone != "" {
+	more := allGiven
+	if len(notes.Memories) == 0 {
+		if alone := block(kept, limit); len(alone.Memories) > 0 {
 			return alone
 		}
-		return guide
+		notes.Text = guide
+		more = "\n\n" + nothingKept
+	} else {
+		notes.Text = guide + "\n\n" + notes.Text
 	}
-	return guide + "\n\n" + notes
+	if all && notes.Left == 0 && utf8.RuneCountInString(notes.Text+more) <= limit {
+		notes.Text += more
+	}
+	return notes
 }
 
 func (e Engine) recall(question string) (string, error) {
@@ -88,7 +77,7 @@ func (e Engine) recall(question string) (string, error) {
 		return "", err
 	}
 	if strings.TrimSpace(question) == "" { // some engines ask so; an error would only cost them another round
-		if notes := block(kept, toolLimit); notes != "" {
+		if notes := block(kept, toolLimit).Text; notes != "" {
 			return notes, nil
 		}
 		return nothingKept, nil

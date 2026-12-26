@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"time"
@@ -238,19 +239,26 @@ func (h *Head) askFirst(ctx context.Context, j *job, o BuildOrder, again bool, n
 	}
 	q := Question{ID: "start-" + j.id, Text: terms.Card(card), At: time.Now(),
 		Choices: []Choice{{ID: sayYes, Label: "Yes, start it"}, {ID: "no", Label: "No", No: true}}}
-	click := make(chan string, 1)
+	click := make(chan startAnswer, 1)
 	j.mu.Lock()
 	j.start, j.waits, j.asked = click, waitsForIt, []Question{q}
 	j.mu.Unlock()
 	j.tell(Event{Kind: Asked, Question: q})
 	h.changed()
-	said := ""
+	var answer startAnswer
 	select {
-	case said = <-click:
+	case answer = <-click:
 	case <-ctx.Done():
 	}
 	j.mu.Lock()
+	said := answer.choice
 	j.start, j.waits, j.agreed = nil, "", said == sayYes
+	if j.agreed && answer.engine.Engine != "" {
+		if answer.engine.Engine != j.with.Engine {
+			j.account = ""
+		}
+		j.with, j.terms.Mode = answer.engine, answer.mode
+	}
 	if ctx.Err() == nil { // else as with every question that a stop leaves behind
 		j.asked = nil
 	}
@@ -264,14 +272,36 @@ func (h *Head) askFirst(ctx context.Context, j *job, o BuildOrder, again bool, n
 	return true, false
 }
 
+type startAnswer struct {
+	choice string
+	engine EngineChoice
+	mode   Mode
+}
+
+// AnswerWith selects the worker and permission mode with the start click.
+// Only a pending start question accepts a replacement.
+func (h *Head) AnswerWith(jobID, question, choice string, engine EngineChoice, mode Mode) error {
+	if choice == sayYes && engine.Engine == "" {
+		return errors.New("Choose an engine for this worker.")
+	}
+	if choice == sayYes && mode.ID == "" && h.needs.StartMode != nil {
+		mode = h.needs.StartMode(engine.Engine)
+	}
+	j := h.job(jobID)
+	if j == nil || !j.clicked(question, startAnswer{choice, engine, mode}) {
+		return errors.New("This start question is no longer open.")
+	}
+	return nil
+}
+
 // clicked takes the answer to the question of askFirst. mine is false for another one.
-func (j *job) clicked(question, choice string) (mine bool) {
+func (j *job) clicked(question string, answer startAnswer) (mine bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if j.start == nil || question != "start-"+j.id {
+	if j.start == nil || question != "start-"+j.id || j.ended || j.ctx.Err() != nil || answer.choice != sayYes && answer.choice != "no" {
 		return false
 	}
-	j.start <- choice // it has room for the one
+	j.start <- answer // it has room for the one
 	j.start, j.asked = nil, nil
 	return true
 }

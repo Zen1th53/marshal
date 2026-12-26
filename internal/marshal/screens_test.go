@@ -103,6 +103,7 @@ func TestGoneAccountInTheTerminalWindow(t *testing.T) {
 func TestTwoVoicesInTheTerminalWindow(t *testing.T) {
 	g, _, _ := inTerminal(t, t.TempDir(), t.TempDir())
 	g.sees("Ready")
+	g.click("[ Not now ]") // the offer to study the project takes its place on the screen
 	g.click("[ Model and effort ]")
 	g.click("Add a second model")
 	g.click("Played Middle")

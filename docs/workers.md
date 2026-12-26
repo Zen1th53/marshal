@@ -45,6 +45,8 @@ While a worker is running you can:
 
 Closing Marshal stops running replies and workers. It asks once before, in either window. On restart, look for **Cut off** on **Tasks**. Click **Go on** when offered. **Accept what is there** requires a branch with changes. A reply that was interrupted is offered again in its conversation.
 
+In a project that is [built as a tree](tree.md), one worker works in a branch of the tree at a time; the next one waits and says so.
+
 ## Reviewing, testing and accepting
 
 On the Web, open the finished worker’s task on **Tasks**.
@@ -58,6 +60,8 @@ On the Web, open the finished worker’s task on **Tasks**.
 - **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept.
 
 If you have uncommitted changes in files that the worker changed too, Marshal says so and merges nothing. You then choose **Commit my changes, then accept**, or **Put my changes aside, then accept**, which moves your changes to a branch of their own.
+
+In a project that is [built as a tree](tree.md#work-in-a-tree), a result that breaks the tree is refused with the reason and cannot be accepted. Click **Go on** or **Build it anew**.
 
 There is no Undo button after you accept a merge; use Git if you want to revert a merged commit.
 

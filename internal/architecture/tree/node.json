@@ -1,0 +1,5 @@
+{
+  "address": "architecture/tree",
+  "does": "Plans the first tree of a project, and writes the cards when a branch grows.",
+  "children": ["proposal"]
+}

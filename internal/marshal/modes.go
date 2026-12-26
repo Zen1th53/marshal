@@ -83,6 +83,7 @@ type talk struct {
 	engine  string
 	account string        // the one it was opened with, or empty for the usual one
 	resumed bool          // it went on with what the engine had kept
+	advises bool          // the second of two models
 	moved   chan struct{} // the engine may be in another mode now, for the running reply
 	between atomic.Bool   // the same, for the time between two replies
 	check   func()        // lets followModes look
@@ -101,10 +102,15 @@ type talk struct {
 	choice     work.EngineChoice
 	modes      []engines.Mode
 	modelTitle string
+	over       chan struct{} // closed when the reply that runs is over
+	plan       func()        // stops the planning of the first tree
+	planAsks   string        // the question of that planning
+
+	asks chan conversation.Event // questions that Marshal puts into the running reply
 }
 
 func (r *root) newTalk() *talk {
-	return &talk{moved: make(chan struct{}, 1), check: r.talks.lookAgain}
+	return &talk{moved: make(chan struct{}, 1), asks: make(chan conversation.Event), check: r.talks.lookAgain}
 }
 
 // wake can be called at any time, also before the session is open.
@@ -173,7 +179,10 @@ func (r *root) startModeOfWork(engine string) (string, *engines.Failure) {
 // withModes puts the engine's changes of its mode into a reply. What changed since
 // the last reply comes first, and nothing comes after the end.
 func (r *root) withModes(t *talk, in <-chan engines.Event) <-chan conversation.Event {
-	out := make(chan conversation.Event)
+	out, over := make(chan conversation.Event), make(chan struct{})
+	t.mu.Lock()
+	t.over = over
+	t.mu.Unlock()
 	tell := func() {
 		if mode, is := r.news(t); is {
 			out <- conversation.Event{Kind: conversation.ModeChanged, PermissionMode: mode}
@@ -181,9 +190,12 @@ func (r *root) withModes(t *talk, in <-chan engines.Event) <-chan conversation.E
 	}
 	go func() {
 		defer close(out)
+		defer close(over)
 		tell()
 		for {
 			select {
+			case e := <-t.asks:
+				out <- e
 			case <-t.moved:
 				tell()
 			case e, more := <-in:
@@ -191,8 +203,11 @@ func (r *root) withModes(t *talk, in <-chan engines.Event) <-chan conversation.E
 					return
 				}
 				tell()
+				if withdrawn(e) {
+					continue
+				}
 				r.measureLimit(e, t.engine, t.account)
-				out <- fromEngine(ofSession(t.session, e))
+				out <- fromEngine(e)
 				if e.Kind == engines.KindFinished || e.Kind == engines.KindFailed {
 					for range in { // nobody listens any more, so a later change waits for the next reply
 					}

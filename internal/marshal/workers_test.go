@@ -155,3 +155,12 @@ func TestWhatAStepChangedIsOnThePage(t *testing.T) {
 		return false
 	})
 }
+
+// saveTasks writes the task list anew over the one that the window has just read.
+func saveTasks(c terminal.Work, text string) ([]terminal.Task, error) {
+	_, revision, err := c.TasksText()
+	if err != nil {
+		return nil, err
+	}
+	return c.SaveTasks(text, revision)
+}

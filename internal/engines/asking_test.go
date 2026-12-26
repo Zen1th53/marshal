@@ -268,3 +268,61 @@ func TestLimits(t *testing.T) {
 		t.Errorf("%+v", all)
 	}
 }
+
+func TestWithdrawnPermission(t *testing.T) {
+	h, f := headWith(t, "codex", func(f *fake, _ <-chan struct{}) object {
+		asks(f, "c1", "make")
+		f.text("agent_message_chunk", "m", "Continuing.")
+		return object{"stopReason": "end_turn"}
+	})
+	s := start(t, h, "codex")
+	var id string
+	var withdrawn bool
+	for e := range h.Send(t.Context(), s, Message{Text: "Go."}) {
+		switch {
+		case e.Kind == KindQuestion && e.Question.Withdrawn:
+			if withdrawn || id == "" || e.Question.ID != id || h.Answer(s, id, "1") == nil {
+				t.Errorf("unexpected withdrawal: %+v", e.Question)
+			}
+			withdrawn = true
+		case e.Kind == KindQuestion:
+			id = e.Question.ID
+			f.write(object{"method": "$/cancel_request", "params": object{"requestId": "ask-1"}})
+		case e.Kind == KindText && !withdrawn:
+			t.Error("the reply continued with the permission still open")
+		}
+	}
+	if !withdrawn {
+		t.Error("missing withdrawal")
+	}
+}
+
+func TestLatePermissionClick(t *testing.T) {
+	var first Question
+	for i := 0; i < 2; i++ {
+		h, _ := headWith(t, "codex", func(f *fake, _ <-chan struct{}) object {
+			asks(f, "c1", "make")
+			return object{"stopReason": "end_turn"}
+		})
+		s := start(t, h, "codex")
+		asked := false
+		for e := range h.Send(t.Context(), s, Message{Text: "Go."}) {
+			if e.Kind != KindQuestion {
+				continue
+			}
+			asked = true
+			if i == 0 {
+				first = e.Question
+			} else if h.Answer(s, first.ID, first.Choices[0].ID) == nil {
+				t.Error("an old click approved a new permission")
+				continue
+			}
+			if failed := h.Answer(s, e.Question.ID, e.Question.Choices[0].ID); failed != nil {
+				t.Fatal(failed.Text)
+			}
+		}
+		if !asked {
+			t.Fatal("missing permission request")
+		}
+	}
+}

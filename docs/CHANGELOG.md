@@ -14,6 +14,7 @@ New:
 - Messages wait in order while a reply streams. At a usage limit you can retry or stop, switch to another available engine or account, or wait if Marshal knows the next reset time.
 - Workers build in separate Git worktrees and branches; you inspect changes, run reviews and tests, send work back, or accept into your branch. Lines that name a coding tool are taken out of workers' commit messages.
 - The map of the project is drawn from real imports in Go, Python, JavaScript, TypeScript, Vue and Svelte, and a selected part can be sent straight into a conversation.
+- A project can be built as a tree of branches. In an empty folder the first request is planned as one; an old project is studied only after a click, and can be left as it is. The results of workers are then checked against the tree.
 - Marshal saves proposed memories as pending. Choose Keep to add one to project memory or Drop to discard it. You can edit, forget, export and import kept memories.
 - Dedicated pages for Limits, Activity, Logs, This computer, Settings (including Saved copies), and Report a problem.
 - `install.sh` supports `--dry-run` and no longer asks for tmux. Release archives include third-party licences.

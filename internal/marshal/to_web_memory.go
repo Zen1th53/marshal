@@ -23,7 +23,7 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 					Choices: convert(c.Choices, func(o memory.Choice) web.MemoryChoice { return web.MemoryChoice(o) })}
 			}), err
 		},
-		ChooseSeen: r.chooseMemory,
+		ChooseSeen: r.chooseMemoryBeside,
 		Search: func(text string) ([]web.Memory, error) {
 			all, err := r.memory.Search(text)
 			return convert(all, toWebMemory), err

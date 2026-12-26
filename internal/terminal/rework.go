@@ -268,21 +268,35 @@ func (r Run) waits() bool {
 
 const pressResult = "result.0"
 
-// askResults looks for work that waits for the user: a result, or a worker that met a limit.
+// askResults looks for work that waits for the user: a result, a limit or a missing account.
 func (w *window) askResults() {
 	if w.needs.Work.Runs == nil {
 		return
 	}
 	w.resultsAsked++
 	ask := w.resultsAsked
+	project := w.tree
 	w.later(func() func() {
 		all, err := w.runs()
 		waiting := slices.DeleteFunc(slices.Clone(all), func(r Run) bool { return !r.waits() && !r.met() })
 		return func() {
-			if err != nil && len(all) == 0 || ask < w.resultsShown {
+			if project != w.tree || err != nil && len(all) == 0 || ask < w.resultsShown {
 				return
 			}
 			w.resultsShown = ask
+			if project != nil {
+				project.work = nil
+				for id, connection := range project.joining {
+					if !slices.ContainsFunc(all, func(r Run) bool { return r.ID == id && len(r.Connections) > 0 && r.Connections[0].ID == connection }) {
+						delete(project.joining, id)
+					}
+				}
+				for _, r := range all {
+					if !r.GoneOn && !r.Settled && r.State != RunAccepted && r.State != RunDeclined && (r.TreeCheck != nil || len(r.Connections) > 0 || r.Why == stalePlace || r.Why == uncommittedPlace) {
+						project.work = append(project.work, r)
+					}
+				}
+			}
 			for _, r := range all { // first what worked: an older limit does not count then
 				if r.State == RunFinished || r.State == RunAccepted {
 					w.workedAt(r.Engine, r.Ended)

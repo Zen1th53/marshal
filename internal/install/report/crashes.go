@@ -40,7 +40,7 @@ func (r *Reporter) Watch() (stop func(), err error) {
 	if !filepath.IsAbs(r.Folder) {
 		return nil, errors.New("there is no folder for the traces of crashes")
 	}
-	return crash.Keep(r.Folder)
+	return crash.Keep(r.Folder, crash.Build{Version: r.Version, Commit: r.Commit, Date: r.Date, GoVersion: runtime.Version()})
 }
 
 // Crashed looks for crashes of earlier runs and does what the user has chosen.
@@ -50,63 +50,81 @@ func (r *Reporter) Crashed(ctx context.Context) (*Question, *Outcome) {
 	if !filepath.IsAbs(r.Folder) {
 		return nil, nil
 	}
-	traces := r.left()
+	r.looking.Lock()
+	traces := crash.Left(r.Folder)
 	if len(traces) == 0 {
+		r.looking.Unlock()
 		return nil, nil
 	}
 	choice, err := r.Choice()
 	if err != nil {
-		choice = "" // then the user is asked
+		choice = ""
 	}
-	if choice == Never {
-		for _, t := range traces {
-			os.Remove(t.File)
-		}
-		return nil, nil
+	if choice != Never && choice != Always && send.Address(r.Address) != "" {
+		q, o := r.ask(traces[0])
+		r.looking.Unlock()
+		return q, o
 	}
-	if choice != Always && send.Address(r.Address) != "" {
-		return r.ask(traces[0])
-	}
+	r.looking.Unlock()
 	var last *Outcome
 	for _, t := range traces {
-		_, body, err := r.body(t)
-		if err != nil || os.Remove(t.File) != nil {
-			continue // another Marshal has just taken it
+		file, err := t.Claim()
+		if err != nil {
+			continue
 		}
-		o := r.deliver(ctx, "/v1/crash-reports", body, crashed)
-		o.Sentence = "Marshal ended unexpectedly last time. " + o.Sentence
-		last = &o
+		o := Outcome{}
+		if choice == Never {
+			o.Sentence = retire(t)
+		} else if body, err := crash.Body(newID(), t); err == nil {
+			o = r.deliverCrash(ctx, t, body)
+			o.Sentence = "Marshal ended unexpectedly last time. " + o.Sentence
+		}
+		file.Close()
+		if o.Sentence != "" {
+			last = &o
+		}
 	}
 	return nil, last
 }
 
-// left returns the crashes of earlier runs, each kind once. A trace that is being
-// read counts as one in use, so two windows look one after the other.
-func (r *Reporter) left() []crash.Trace {
-	r.looking.Lock()
-	defer r.looking.Unlock()
-	var traces []crash.Trace
-	seen := map[string]bool{}
-	for _, t := range crash.Left(r.Folder) {
-		if seen[t.Signature()] {
-			os.Remove(t.File) // the same crash again; the newest one is enough
-			continue
-		}
-		seen[t.Signature()] = true
-		traces = append(traces, t)
+func retire(t crash.Trace) string {
+	if err := t.Retire(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "Marshal could not remove the crash trace."
 	}
-	return traces
+	return ""
 }
 
-func (r *Reporter) body(t crash.Trace) (id string, body []byte, err error) {
-	id = newID()
-	body, err = crash.Body(id, r.Version, r.Commit, r.Date, t)
-	return id, body, err
+// Keep a complete local report throughout delivery. A failed save leaves
+// the trace available for another attempt.
+func (r *Reporter) deliverCrash(ctx context.Context, t crash.Trace, body []byte) Outcome {
+	file, err := send.Write(r.Folder, body)
+	if err != nil {
+		return Outcome{Sentence: "Marshal could not save the report. The crash trace is still here."}
+	}
+	address := send.Address(r.Address)
+	o := Outcome{File: file}
+	switch {
+	case address == "":
+		o.Sentence = "Sending is switched off. The report is in " + file + "."
+	case send.Post(ctx, address, "/v1/crash-reports", body) != nil:
+		o.Sentence = "The report could not be sent. It is in " + file + "."
+	default:
+		o.Sent = true
+		o.Sentence = "The report was sent. Thank you."
+		if err := os.Remove(file); err == nil || errors.Is(err, os.ErrNotExist) {
+			o.File = ""
+		} else {
+			o.Sentence += " A copy remains in " + file + "."
+		}
+	}
+	if warning := retire(t); warning != "" {
+		o.Sentence += " " + warning
+	}
+	r.remember(crashed, o)
+	return o
 }
 
 func (r *Reporter) ask(t crash.Trace) (*Question, *Outcome) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	id := ""
 	for _, p := range r.crashes { // two windows get the same question
 		if p.trace.File == t.File {
@@ -114,14 +132,18 @@ func (r *Reporter) ask(t crash.Trace) (*Question, *Outcome) {
 		}
 	}
 	if id == "" {
-		var body []byte
-		var err error
-		if id, body, err = r.body(t); err != nil {
+		id = newID()
+		body, err := crash.Body(id, t)
+		if err != nil {
 			return nil, nil
 		}
 		r.crashes = append(r.crashes, pending{id: id, trace: t, body: body})
 	}
-	build := strings.TrimSpace(r.Version + " " + r.Commit + " " + r.Date)
+	build := strings.TrimSpace(t.Version + " " + t.Commit + " " + t.Date)
+	system := runtime.GOOS + "/" + runtime.GOARCH
+	if t.GoVersion != "" {
+		system += ", " + t.GoVersion
+	}
 	where := strings.Join(t.Stack, "\n")
 	if where == "" {
 		where = "not known"
@@ -130,7 +152,7 @@ func (r *Reporter) ask(t crash.Trace) (*Question, *Outcome) {
 		{"Kind of failure", t.Class},
 		{"Where in Marshal", where},
 		{"Marshal", build},
-		{"System", runtime.GOOS + "/" + runtime.GOARCH + ", " + runtime.Version()},
+		{"System", system},
 		{"Time", t.Time.UTC().Truncate(time.Minute).Format("2006-01-02 15:04 UTC")},
 	}}, nil
 }
@@ -140,7 +162,7 @@ func (r *Reporter) Answer(ctx context.Context, id, choice string) Outcome {
 	if choice != Once && choice != Always && choice != Never {
 		return Outcome{Sentence: "This answer is not one of the choices."}
 	}
-	r.mu.Lock()
+	r.looking.Lock()
 	var found *pending
 	for i, p := range r.crashes {
 		if p.id == id {
@@ -149,24 +171,32 @@ func (r *Reporter) Answer(ctx context.Context, id, choice string) Outcome {
 			break
 		}
 	}
-	r.mu.Unlock()
 	if found == nil {
+		r.looking.Unlock()
 		return Outcome{Sentence: "This question was already answered."}
 	}
+	file, err := found.trace.Claim()
+	r.looking.Unlock()
 	// The choice is kept first: it holds also when the crash itself is settled.
 	forgot := ""
 	if choice != Once && r.KeepChoice(choice) != nil {
 		forgot = " Your choice could not be saved, so Marshal will ask again."
 	}
-	// Whoever removes the trace sends it, also among several programs.
-	if os.Remove(found.trace.File) != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return Outcome{Sentence: "This crash was already dealt with." + forgot}
 	}
+	if err != nil {
+		return Outcome{Sentence: "Marshal could not take the crash trace for reporting." + forgot}
+	}
+	defer file.Close()
 	if choice == Never {
+		if warning := retire(found.trace); warning != "" {
+			forgot = " " + warning + forgot
+		}
 		return Outcome{Sentence: "Nothing was sent." + forgot}
 	}
-	r.Settled() // sending can take a while, and the question is gone already
-	o := r.deliver(ctx, "/v1/crash-reports", found.body, crashed)
+	r.Settled()
+	o := r.deliverCrash(ctx, found.trace, found.body)
 	o.Sentence += forgot
 	return o
 }

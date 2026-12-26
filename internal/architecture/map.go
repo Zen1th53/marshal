@@ -130,24 +130,34 @@ func draw(m Map, l Look) (Drawing, error) {
 	return out, nil
 }
 
-// Point turns a selection and the user's sentence into exact places. A selection
-// made on another revision is ErrMapChanged.
+// Point turns a selection and the user's sentence into exact places, to be looked at.
+// A selection made on another revision is ErrPlaceChanged. What goes to an engine or a
+// worker comes from ResolvePlace.
 func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Pointed, error) {
 	m, err := p.Map()
 	if err != nil {
 		return Pointed{}, err
 	}
+	return p.describe(ctx, m, s, sentence)
+}
+
+func pointMap(m Map) point.Map {
 	in := point.Map{Revision: m.Revision, Digest: m.Digest}
 	for _, x := range m.Parts {
-		in.Parts = append(in.Parts, point.Part{ID: x.ID, Name: x.Name, Parent: x.Parent, Files: x.Files})
+		in.Parts = append(in.Parts, point.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: x.Files})
 	}
 	for _, x := range m.Lines {
 		in.Lines = append(in.Lines, point.Line{ID: x.ID, From: x.From, To: x.To, Label: x.Label})
 	}
+	return in
+}
+
+func (p *Project) describe(ctx context.Context, m Map, s Selection, sentence string) (Pointed, error) {
+	in := pointMap(m)
 	chosen := point.Selection(s)
 	among, err := point.Files(in, chosen)
 	if errors.Is(err, point.ErrChanged) {
-		return Pointed{}, ErrMapChanged
+		return Pointed{}, ErrPlaceChanged
 	}
 	if err != nil {
 		return Pointed{}, err

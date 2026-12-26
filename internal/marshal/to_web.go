@@ -15,18 +15,25 @@ import (
 
 func (r *root) needsOfWeb() web.Needs {
 	return web.Needs{
-		Close:        r.leave,
-		Busy:         r.atWork,
-		Conversation: r.conversationOfWeb(),
-		Settings:     r.settingsOfWeb(),
-		Work:         r.workOfWeb(),
-		Map:          r.mapOfWeb(),
-		Memory:       r.memoryOfWeb(),
-		Copies:       r.copiesOfWeb(),
-		Install:      r.installOfWeb(),
-		Team:         r.teamOfWeb(),
-		Limits: web.LimitsNeeds{Limits: func(ctx context.Context) ([]web.Account, error) {
-			return convert(r.allLimits(ctx), r.toWebAccount), nil
+		PreviousSession: r.previous,
+		Close:           r.leave,
+		Busy:            r.atWork,
+		Conversation:    r.conversationOfWeb(),
+		Settings:        r.settingsOfWeb(),
+		Work:            r.workOfWeb(),
+		Map:             r.mapOfWeb(),
+		Tree:            r.treeOfWeb(),
+		Memory:          r.memoryOfWeb(),
+		Copies:          r.copiesOfWeb(),
+		Install:         r.installOfWeb(),
+		Team:            r.teamOfWeb(),
+		Limits: web.LimitsNeeds{LimitsFor: func(ctx context.Context, engine, model string) ([]web.Account, error) {
+			return convert(r.allLimits(ctx), func(a engines.Account) web.Account {
+				if engine == toWebEngineID(a.Engine) && model != "" { // the one that the page shows
+					return r.toWebAccount(a, model)
+				}
+				return r.toWebAccount(a, r.modelNow(a.Engine))
+			}), nil
 		}},
 		Computer: web.ComputerNeeds{Read: func(ctx context.Context) (web.Reading, error) {
 			now, err := r.computer.now(ctx)
@@ -83,6 +90,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			said := fromWebMessage(m)
 			return relay(r.withFunctions(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said))), one)
 		},
+		Uploads:    r.uploads,
 		GetReady:   func(m web.Message) { r.getReady(fromWebMessage(m)) },
 		Answer:     r.conversation.Answer,
 		AnswerWith: r.conversation.AnswerWith,

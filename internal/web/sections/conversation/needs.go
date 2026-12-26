@@ -38,6 +38,9 @@ type Needs struct {
 	// Project tells what the frame shows of the open project. It is asked again
 	// after every reply.
 	Project func() (Project, error)
+	// Uploads names a private project directory and all upload paths still in use.
+	// Called once on opening. A nil list skips cleanup. An error disables uploads.
+	Uploads func() (directory string, referenced []string, err error)
 
 	// Start tells what a new conversation starts with. An empty value leaves it
 	// to the first engine, or to the engine's own default. It is asked for every
@@ -228,7 +231,7 @@ type Queue struct {
 	Add func(Message) error
 	// List is asked once a second and answers at once.
 	List   func(conversation string) ([]Queued, error)
-	Edit   func(conversation, id, text string) error
+	Edit   func(conversation, id, original, text string) error
 	Move   func(conversation, id, before string) error // before is the ID of another one
 	Remove func(conversation, id string) error
 	GoOn   func(conversation string) error // lets the held ones go
@@ -419,9 +422,10 @@ type Activity struct {
 
 // Question is answered with one press on one of its choices.
 type Question struct {
-	ID     string
-	Text   string
-	Reason string // why the engine asks, in its own words; mostly empty
+	Withdrawn bool // Answered without a choice because the engine withdrew the question
+	ID        string
+	Text      string
+	Reason    string // why the engine asks, in its own words; mostly empty
 	// Plan is the plan that the question wants approved, whole and with its line
 	// breaks, as Markdown; Text is then only its first line. Empty: it is no plan, or
 	// it stands in Text.

@@ -24,10 +24,11 @@ type Reporter struct {
 	KeepChoice            func(string) error
 	Settled               func() // called when a crash is answered, before its report is sent
 
-	looking sync.Mutex // held while the folder is searched for traces
-	mu      sync.Mutex
-	drafts  []draft
+	looking sync.Mutex // protects scans, pending questions and claims
 	crashes []pending
+
+	mu     sync.Mutex
+	drafts []draft
 }
 
 // Field is one line of a report as the user sees it.

@@ -88,7 +88,7 @@ func TestLimitsOfTheModelThatWorks(t *testing.T) {
 	if all, err := window.LimitList(t.Context()); err != nil || !slices.ContainsFunc(all, func(l terminal.Limit) bool { return l.Name == "Claude and GPT wk" && l.Used == 100 }) {
 		t.Errorf("not all on its page: %+v %v", all, err)
 	}
-	all, err := r.needsOfWeb().Limits.Limits(t.Context())
+	all, err := r.needsOfWeb().Limits.LimitsFor(t.Context(), "", "")
 	at := slices.IndexFunc(all, func(a web.Account) bool { return a.Engine == "agy" })
 	if err != nil || at < 0 || len(all[at].Spans) != 2 || all[at].Spans[0].Model != "" || all[at].Spans[1].Model != "Claude and GPT" {
 		t.Fatalf("not on the page: %+v %v", all, err)
@@ -203,7 +203,7 @@ func TestComputerOfTheTerminalIsWhole(t *testing.T) {
 }
 
 // A click on a question of one engine says nothing to another one that asks in the same
-// conversation later, although both number their questions from the start.
+// conversation later.
 func TestLateClickReachesNoOtherQuestion(t *testing.T) {
 	r, d := beginDuo(t, t.TempDir(), t.TempDir())
 	defer r.close()

@@ -70,13 +70,29 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
-		_ = h.change(k.ID, func(k *kept) { // only the list would not show it
+		h.folders.Lock()
+		err = h.change(k.ID, func(k *kept) {
+			k.ReviewID = j.id
 			k.Reviewing, k.ReviewWhy, k.ReviewLock = true, "", lock
 			k.Reviewed, k.ReviewAgain, k.ReviewTries = o, false, tries
 			k.Reviewed.Run = k.ID
 		})
-		r, last := h.review(ctx, j, k, o.Engine)
+		h.folders.Unlock()
+		if err != nil {
+			return Event{Kind: Failed, Text: err.Error()}
+		}
+		tip, err := deliver.Tip(context.WithoutCancel(ctx), git.Run, k.Top, k.Branch)
+		var r *Review
+		var last Event
+		if err != nil {
+			last = Event{Kind: Failed, Text: err.Error()}
+		} else {
+			r, last = h.review(ctx, j, k, o.Engine, tip)
+		}
 		err = h.change(k.ID, func(k *kept) {
+			if k.ReviewID != j.id {
+				return
+			}
 			k.Reviewing = false
 			switch {
 			case r != nil:
@@ -92,18 +108,14 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		if o.Merge {
-			j.then = func() { h.mergeAfter(k.ID, r, j.chat) }
+			j.then = func() { h.mergeAfter(k.ID, r, j.chat, approval{j.id, tip}) }
 		}
 		last.Review = r
 		return last
 	})
 }
 
-func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice) (*Review, Event) {
-	tip, err := deliver.Tip(context.WithoutCancel(ctx), git.Run, k.Top, k.Branch)
-	if err != nil {
-		return nil, Event{Kind: Failed, Text: err.Error()}
-	}
+func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice, tip string) (*Review, Event) {
 	spoken := k.Language
 	if spoken == (language.Language{}) && !k.Brought { // a run of an earlier version
 		spoken = h.languageOf(k.Task)

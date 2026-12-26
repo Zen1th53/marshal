@@ -82,7 +82,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
         if (own.accepted) delivered(project, draft.trim(), session.at);
         return own;
       }
-      if (view === session && session.say) return say(draft);
+      if (!session.provider && view === session && session.say) return say(draft);
       return {message: "Not sent: your last action has no answer yet. Send it again in a moment."};
     }
     return session;

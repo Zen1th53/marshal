@@ -1,3 +1,5 @@
+//go:build external
+
 package work
 
 import (
@@ -203,7 +205,8 @@ func TestReworkSolvesAConflict(t *testing.T) {
 func TestEmptyWorkIsNotMerged(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	b.scripted(func(string, string, <-chan struct{}) string { return "Nothing to do." })
-	tasks, _ := b.SaveTasksText("Task: Look\nDo: look")
+	_, revision, _ := b.TasksText()
+	tasks, _ := b.SaveTasksText("Task: Look\nDo: look", revision)
 	_, run := b.last(b.Build(ctx, BuildOrder{Task: tasks[0]}))
 	if _, err := b.Accept(ctx, run.ID); !run.Empty || err == nil {
 		t.Errorf("%+v %v", run, err)
@@ -246,7 +249,7 @@ func TestSayAndTalk(t *testing.T) {
 	<-begun
 	b.Talk(id, false)
 	until(t, "the end", func() bool { return b.run(id).State != Running })
-	if !strings.Contains(s.told[1], "How far are you?") || !strings.Contains(s.told[1], "bring your task to its end") || s.told[2] != "Go on" {
+	if !strings.Contains(s.told[1], "How far are you?") || !strings.Contains(s.told[1], "bring your task to its end") || !strings.HasPrefix(s.told[2], "Go on\n\nYour branch starts at ") {
 		t.Errorf("told %q", s.told[1:])
 	}
 	run := b.run(id)
