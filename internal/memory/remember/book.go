@@ -28,8 +28,10 @@ type Memory struct {
 	Made         time.Time `json:"made"`
 	Changed      time.Time `json:"changed"` // the last time it was kept or edited
 
-	Replaces string      `json:"replaces,omitempty"` // the kept memory whose place a candidate takes
-	Past     []past.Step `json:"past,omitempty"`     // what happened to it, the oldest first
+	Replaces      string      `json:"replaces,omitempty"`     // the kept memory whose place a candidate takes
+	TargetChanged time.Time   `json:"targetChanged,omitzero"` // target version when proposed
+	Consumed      string      `json:"consumed,omitempty"`     // proposal accepted in the last replacement
+	Past          []past.Step `json:"past,omitempty"`         // what happened to it, the oldest first
 }
 
 // Record is a memory as the store has it.
@@ -79,6 +81,11 @@ func (b *Book) All(kept bool) ([]Memory, error) {
 	var list []Memory
 	for _, r := range records {
 		m, bad := read(r)
+		if !kept && bad == nil && !m.Kept {
+			if _, bad = b.target(m); errors.Is(bad, errAnswered) {
+				continue
+			}
+		}
 		switch {
 		case bad == nil && m.Kept == kept:
 			list = append(list, m)
@@ -99,35 +106,41 @@ func (b *Book) Propose(title, body, kind, by, conversation, replaces string) (Me
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	var targetChanged time.Time
 	for _, kept := range []bool{true, false} {
 		known, _ := b.All(kept) // one that cannot be read cannot be compared
 		for _, m := range known {
-			if !sameText(m, title, body) {
-				continue
+			if sameText(m, title, body, kind) {
+				return m, nil
 			}
-			if !m.Kept && replaces != "" && m.Replaces != replaces { // said only now
-				m.Replaces, m.Changed = replaces, after(m.Changed)
-				return m, b.save(m)
+			if kept && m.ID == replaces {
+				targetChanged = m.Changed
 			}
-			return m, nil
 		}
 	}
 	now := time.Now().UTC()
 	m := Memory{
 		ID: newID(), Title: title, Body: body, Kind: kind,
-		By: by, Conversation: conversation, Made: now, Changed: now, Replaces: replaces,
+		By: by, Conversation: conversation, Made: now, Changed: now,
+		Replaces: replaces, TargetChanged: targetChanged,
 		Past: []past.Step{{What: past.Proposed, At: now, By: by, Conversation: conversation}},
 	}
 	return m, b.save(m)
 }
 
-// Keep makes a candidate a memory. Keeping it twice is no error. One that takes
-// the place of a kept memory becomes the text of that one, so there is never a
-// moment with both. seen is the Changed that the user saw, or zero to not check.
-func (b *Book) Keep(id string, seen time.Time) error {
+// Target is the kept memory shown alongside a proposal. An empty ID means
+// the proposal was shown on its own.
+type Target struct {
+	ID      string
+	Changed time.Time
+}
+
+// Keep checks both records under the same lock. Without a displayed target,
+// a dated answer can only replace the version at the time of the proposal.
+func (b *Book) Keep(id string, seen time.Time, displayed *Target) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	m, err := b.get(id)
+	m, err := b.load(id)
 	if errors.Is(err, errGone) && !b.wasForgotten(id) {
 		return errAnswered
 	}
@@ -137,19 +150,29 @@ func (b *Book) Keep(id string, seen time.Time) error {
 	if stale(m, seen) {
 		return errStale
 	}
-	if m.Replaces != "" {
-		old, err := b.get(m.Replaces)
-		if err == nil && old.Kept {
-			if err := b.rewrite(old, m, past.Replaced); err != nil {
-				return err
-			}
-			return b.remove(id)
-		}
-		if err != nil && !errors.Is(err, errGone) {
+	old, err := b.target(m)
+	if err != nil {
+		return err
+	}
+	if displayed == nil && !seen.IsZero() {
+		displayed = &Target{m.Replaces, m.TargetChanged}
+	}
+	if displayed != nil && (displayed.ID != old.ID || !displayed.Changed.Equal(old.Changed)) {
+		return errStale
+	}
+	if old.ID != "" {
+		if err := b.cleanup(old); err != nil {
 			return err
 		}
-		m.Replaces = "" // the user forgot it in the meantime
+		old.Consumed = id
+		if err := b.rewrite(old, m, past.Replaced); err != nil {
+			return err
+		}
+		// The saved target is the answer even if the proposal file survives.
+		_ = b.remove(id)
+		return nil
 	}
+	m.Replaces, m.TargetChanged = "", time.Time{}
 	m.Kept, m.Changed = true, after(m.Changed)
 	m.Past = past.Add(m.Past, past.Step{What: past.Kept, At: m.Changed})
 	return b.save(m)
@@ -216,7 +239,7 @@ func (b *Book) BringBack(id string, before time.Time) error {
 
 // rewrite gives a memory another text and keeps the one it had, in one save.
 func (b *Book) rewrite(m, to Memory, what string) error {
-	if m.Title == to.Title && m.Body == to.Body && m.Kind == to.Kind {
+	if what != past.Replaced && sameText(m, to.Title, to.Body, to.Kind) {
 		return nil
 	}
 	now := after(m.Changed)
@@ -240,8 +263,8 @@ func after(last time.Time) time.Time {
 
 func stale(m Memory, seen time.Time) bool { return !seen.IsZero() && !seen.Equal(m.Changed) }
 
-func sameText(m Memory, title, body string) bool {
-	return strings.EqualFold(m.Title, title) && strings.EqualFold(m.Body, body)
+func sameText(m Memory, title, body, kind string) bool {
+	return m.Title == title && m.Body == body && m.Kind == kind
 }
 
 func newID() string {
@@ -251,6 +274,14 @@ func newID() string {
 }
 
 func (b *Book) get(id string) (Memory, error) {
+	m, err := b.load(id)
+	if err == nil {
+		_, err = b.target(m)
+	}
+	return m, err
+}
+
+func (b *Book) load(id string) (Memory, error) {
 	r, ok, err := b.Store.Get(recordKind, id)
 	if err != nil {
 		return Memory{}, fmt.Errorf("the memory could not be read: %w", err)
@@ -259,6 +290,45 @@ func (b *Book) get(id string) (Memory, error) {
 		return Memory{}, errGone
 	}
 	return read(r)
+}
+
+// target hides a proposal whose answer is durable but whose cleanup failed.
+func (b *Book) target(m Memory) (Memory, error) {
+	if m.Replaces == "" {
+		return Memory{}, nil
+	}
+	old, err := b.load(m.Replaces)
+	if errors.Is(err, errGone) {
+		return Memory{}, nil
+	}
+	if err != nil {
+		return Memory{}, err
+	}
+	if old.Consumed == m.ID {
+		return Memory{}, errAnswered
+	}
+	if !old.Kept {
+		return Memory{}, errStale
+	}
+	return old, nil
+}
+
+// cleanup retires the proposal before its target or the answer on it goes away.
+func (b *Book) cleanup(m Memory) error {
+	if m.Consumed == "" {
+		return nil
+	}
+	proposal, err := b.load(m.Consumed)
+	if errors.Is(err, errGone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if proposal.Kept || proposal.Replaces != m.ID {
+		return errStale
+	}
+	return b.remove(m.Consumed)
 }
 
 func (b *Book) save(m Memory) error {

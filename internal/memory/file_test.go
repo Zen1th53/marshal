@@ -11,16 +11,17 @@ func TestMemoriesTravelInAFile(t *testing.T) {
 	from, to := connected(), connected()
 	kept(t, from, "Port <1>", "It is 8080 & no other.")
 	kept(t, from, "Deploys", "On Mondays.")
+	kept(t, from, "deploys", "on mondays.")
 	file := must[[]byte](t)(from.WriteFile())
 
 	kept(t, to, "deploys", "on mondays.")
 	found := must[[]InFile](t)(to.LookInFile(file))
-	if len(found) != 2 || len(must[[]Memory](t)(to.Search(""))) != 1 {
+	if len(found) != 3 || len(must[[]Memory](t)(to.Search(""))) != 1 {
 		t.Fatalf("%+v", found)
 	}
 	var ids []string
 	for _, m := range found {
-		if m.Known != (m.Title == "Deploys") {
+		if m.Known != (m.Title == "deploys") {
 			t.Fatalf("%+v", m)
 		}
 		ids = append(ids, m.ID)
@@ -28,7 +29,7 @@ func TestMemoriesTravelInAFile(t *testing.T) {
 	if n := must[int](t)(to.TakeFromFile(file, nil)); n != 0 {
 		t.Fatal("taken without a choice")
 	}
-	if n := must[int](t)(to.TakeFromFile(file, ids)); n != 1 || len(must[[]Memory](t)(to.Search("no other"))) != 1 {
+	if n := must[int](t)(to.TakeFromFile(file, ids)); n != 2 || len(must[[]Memory](t)(to.Search("deploys"))) != 2 || len(must[[]Memory](t)(to.Search("no other"))) != 1 {
 		t.Fatal("taken:", n)
 	}
 

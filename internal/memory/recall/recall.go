@@ -56,19 +56,19 @@ const (
 // kindOrder is what matters most when there is no question yet.
 var kindOrder = []string{"warning", "decision", "preference", "fact"}
 
-// block returns the text to put in front of a new conversation, at most limit
-// characters, or "" when nothing is kept or fits. Warnings come first, then
+// block returns the notes and text to put in front of a new conversation, at most limit
+// characters, or an empty result when nothing is kept or fits. Warnings come first, then
 // decisions, preferences and facts, and the newest first in each.
-func block(kept []Memory, limit int) string {
+func block(kept []Memory, limit int) Found {
 	kept = newestFirst(kept)
 	slices.SortStableFunc(kept, func(a, b Memory) int {
 		return slices.Index(kindOrder, a.Kind) - slices.Index(kindOrder, b.Kind)
 	})
 	found := fillSaying(kept, limit-utf8.RuneCountInString(blockStart), blockMore)
-	if len(found.Memories) == 0 {
-		return ""
+	if len(found.Memories) > 0 {
+		found.Text = blockStart + found.Text
 	}
-	return blockStart + found.Text
+	return found
 }
 
 // fillSaying is fill with the words in left at the end when not every note fits. They

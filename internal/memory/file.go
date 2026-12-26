@@ -3,7 +3,6 @@ package memory
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/memory/carry"
@@ -59,7 +58,7 @@ func (h *Head) LookInFile(file []byte) ([]InFile, error) {
 		}
 		one := InFile{Text: Text{title, body, Kind(m.Kind)}, ID: id, Made: m.Made}
 		for _, k := range kept {
-			one.Known = one.Known || strings.EqualFold(k.Title, title) && strings.EqualFold(k.Body, body)
+			one.Known = one.Known || k.Title == title && k.Body == body && k.Kind == m.Kind
 		}
 		all = append(all, one)
 	}
