@@ -270,7 +270,7 @@ func TestShow(t *testing.T) {
 	if in := d.Parts[0]; in.ID != "inside" || in.Files != 4 || in.Inner != 2 {
 		t.Errorf("%+v", in)
 	}
-	if l := d.Lines[0]; l.To != "inside" || l.ToPart != "price" {
+	if l := d.Lines[0]; l.ID != "l1" || l.From != "program" || l.To != "inside" {
 		t.Errorf("%+v", l)
 	}
 	if d, err = p.Show(Look{Inside: "inside"}); err != nil || len(d.Parts) != 2 || len(d.Lines) != 0 || len(d.Areas) != 0 {
