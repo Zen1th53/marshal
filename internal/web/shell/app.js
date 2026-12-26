@@ -540,9 +540,10 @@
       if (!waitsLoading) waitsLoading = import("/console-waits.js").then(function (x) { waitsModule = x; updateWaits(frame); }).catch(function () { waitsLoading = null; });
       return;
     }
-    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.question ? pressPlace(b, "work", "answer", {id: wait.job, question: wait.question, choice: choice.id}) :
+    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.place === "tasks" ?
+      pressPlace(b, "work", choice.action || "answer", choice.action ? {id: wait.id, ...choice.fields} : {id: wait.job, question: wait.question, choice: choice.id, ...choice.fields}) :
       pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen}));
-    waitsHost.update(waits, waitsPage);
+    waitsHost.update(waits, {...waitsPage, work: f?.places?.work, engines: f?.settings?.engines});
   }
   function openWait(wait, button) {
     if (wait.place !== "chat") return goSection(wait.place, wait.id);
@@ -1331,7 +1332,7 @@
     if (c.run === "working") return (f.thread?.turns || []).at(-1)?.waits ? "Marshal is waiting." : "Marshal is working.";
     // The same that stands under it with its buttons, and in the memory.
     var elsewhere = f.waits || [], asks = elsewhere.filter(w => w.blocks).length, more = elsewhere.length;
-    if (asks && elsewhere.some(w => w.blocks && w.choices?.length)) return (asks === 1 ? "One question waits" : asks + " questions wait") + " for your answer.";
+    if (asks && elsewhere.some(w => w.blocks && (w.place === "tasks" || w.choices?.length))) return (asks === 1 ? "One question waits" : asks + " questions wait") + " for your answer.";
     if (asks) return asks === 1 ? "One question waits in another place." : asks + " questions wait in other places.";
     var proposed = Math.max(elsewhere.filter(w => w.place === "memory").length, (f.places?.memory?.waiting || []).length);
     if (proposed && proposed >= more) return (proposed === 1 ? "One memory waits" : proposed + " memories wait") + " for your word.";

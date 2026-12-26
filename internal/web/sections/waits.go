@@ -25,6 +25,9 @@ func (p *Pages) waits(frame, console fields) {
 		one := out[len(out)-1].(fields)
 		one["since"] = q.At
 		if p.work.Answers() && len(q.Choices) > 0 {
+			if q.Start {
+				one["start"], one["change"], one["no"] = true, q.Change, q.No
+			}
 			one["job"], one["question"], one["choices"], one["plan"], one["reason"] = q.ID, q.Card, q.Choices, q.Plan, q.Reason
 		}
 	}

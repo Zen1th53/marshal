@@ -134,6 +134,9 @@ type Needs struct {
 	// StopJob and AnswerJob take the Job of an Event.
 	StopJob   func(job string)
 	AnswerJob func(job, question, choice string) error
+	// AnswerJobWith answers the same question and applies a different worker
+	// in one operation. An empty With leaves the proposed worker unchanged.
+	AnswerJobWith func(job, question, choice string, with With) error
 }
 
 // InTheWay is the error of an Accept that would write over files of the user that are in
