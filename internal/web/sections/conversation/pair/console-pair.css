@@ -25,12 +25,16 @@
 .console-thread .ct-column .ct-voice-role { color:var(--voice); }
 .console-thread .ct-column .ca-head { flex-wrap:wrap; }
 .console-thread .ct-column .ca-face { padding:12px; }
+/* The question of the lead scrolls with its column, so its change may take some height.
+   Nothing lies over its answers, also when the reader has scrolled up to them. */
+#console-shell #console-thread .ct-column .ca-facts:not(.ca-open):has(.ck-change,.ck-plan) { max-height:clamp(150px,30dvh,340px); }
+@media (max-width:719px) { #console-shell #console-thread:has(.ct-column .ca-card) .ct-jump { margin-top:6px; } }
 .console-thread .ct-list > li.ct-time.ct-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 0; }
 .console-thread .ct-voice-name { color: var(--ct-text); font: 600 13px/1.5 var(--sans); }
 .console-thread .ct-voice-role { color: var(--ct-muted); }
 .console-thread .ct-voice-stop { min-height: 28px; }
 .console-thread .ct-voice-stop[hidden] { display: none; }
-.console-thread .ct-list > li.ct-time.ct-presses { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+.console-thread .ct-list > li.ct-time.ct-presses { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
 .console-thread .ct-says { flex: 1 1 240px; align-self: center; color: var(--ct-muted); font: 13px/1.5 var(--sans); }
 @media (pointer: coarse), (max-width: 640px) { .console-thread .ct-voice-stop { min-height: 44px; } }
 
