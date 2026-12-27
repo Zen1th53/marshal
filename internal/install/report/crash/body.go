@@ -39,15 +39,18 @@ var (
 	commitID  = regexp.MustCompile(`^[0-9a-f]{1,40}$`)
 )
 
-func (b Build) clean() Build {
+// Clean returns the build as a report names it: only what the server takes.
+func (b Build) Clean() Build {
 	if b.Version == "" || len(b.Version) > 32 || !plainWord.MatchString(b.Version) {
 		b.Version = "unknown"
 	}
 	if !commitID.MatchString(b.Commit) {
 		b.Commit = ""
 	}
-	if _, err := time.Parse(time.RFC3339, b.Date); err != nil {
+	if built, err := time.Parse(time.RFC3339, b.Date); err != nil {
 		b.Date = ""
+	} else {
+		b.Date = built.Format(time.RFC3339) // without parts of a second, of which there can be many
 	}
 	if len(b.GoVersion) > 16 || !plainWord.MatchString(b.GoVersion) {
 		b.GoVersion = ""
@@ -55,12 +58,19 @@ func (b Build) clean() Build {
 	return b
 }
 
+// Platform returns the system and the processor as a report names them: one that the
+// server does not know is "other".
+func Platform(system, processor string) (string, string) {
+	return known(system, "darwin", "linux", "windows"), known(processor, "amd64", "arm64")
+}
+
 // Body returns the report of a crash, ready to be sent.
 func Body(id string, t Trace) ([]byte, error) {
+	system, processor := Platform(runtime.GOOS, runtime.GOARCH)
 	return json.Marshal(body{
 		Schema: 1, ReportID: id, Signature: t.Signature(), Kind: "panic", ErrorClass: t.Class,
 		Version: t.Version, Commit: t.Commit, BuildDate: t.Date, Edition: "default",
-		OS: known(runtime.GOOS, "darwin", "linux", "windows"), Arch: known(runtime.GOARCH, "amd64", "arm64"),
+		OS: system, Arch: processor,
 		GoVersion: t.GoVersion, TermProgram: "other", Providers: []string{}, Stack: t.Stack,
 		OccurredAt: t.Time.UTC().Truncate(time.Minute).Format(time.RFC3339),
 	})

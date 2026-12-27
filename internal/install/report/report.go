@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"math"
+	"net/http"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -61,19 +64,59 @@ func (r *Reporter) sendOrWrite(ctx context.Context, preview string, body []byte)
 	if preview != address {
 		address = ""
 	}
-	if address != "" && send.Post(ctx, address, "/v1/problem-reports", body) == nil {
-		return Outcome{Sentence: "The report was sent. Thank you.", Sent: true}
-	}
-	why := "Marshal kept this report offline"
-	if address != "" {
-		why = "The report could not be sent"
+	sent, why := deliver(ctx, address, "/v1/problem-reports", body)
+	if sent {
+		return Outcome{Sentence: thanks, Sent: true}
 	}
 	if !filepath.IsAbs(r.Folder) {
-		return Outcome{Sentence: why + ", and there is no folder to write it to."}
+		return Outcome{Sentence: why + ", and there is no folder to write the report to."}
 	}
 	file, err := send.Write(r.Folder, body)
 	if err != nil {
-		return Outcome{Sentence: why + ", and it could not be written to a file in " + r.Folder + "."}
+		return Outcome{Sentence: why + ", and the report could not be written to a file in " + r.Folder + "."}
 	}
-	return Outcome{Sentence: why + ". The report is in the file " + file + ".", File: file}
+	return Outcome{Sentence: inFile(why, file), File: file}
+}
+
+const (
+	thanks  = "The report was sent. Thank you."
+	nothing = "Nothing was sent"
+)
+
+// deliver sends a report once, unless address is "". When the server has not taken it,
+// why is the beginning of the sentence that tells the user. The sentence is kept in the
+// list of earlier reports, so it says what was and not what to do now.
+func deliver(ctx context.Context, address, path string, body []byte) (sent bool, why string) {
+	if address == "" {
+		return false, nothing
+	}
+	answer, err := send.Post(ctx, address, path, body)
+	if err == nil && answer.Taken() {
+		return true, ""
+	}
+	wait := ""
+	if minutes := int(math.Ceil(answer.Wait.Minutes())); minutes == 1 {
+		wait = " and asked for a wait of 1 minute"
+	} else if minutes > 1 {
+		wait = " and asked for a wait of " + strconv.Itoa(minutes) + " minutes"
+	}
+	switch answer.Status {
+	case http.StatusBadRequest:
+		return false, "The server did not accept the report"
+	case http.StatusRequestEntityTooLarge:
+		return false, "The server found the report too large"
+	case http.StatusTooManyRequests:
+		return false, "The server had too many reports" + wait
+	case http.StatusServiceUnavailable:
+		return false, "The server was not taking reports" + wait
+	}
+	return false, "The report could not be sent"
+}
+
+// inFile ends the sentence about a report that is kept in a file.
+func inFile(why, file string) string {
+	if why == nothing {
+		return why + ", and Marshal kept the report in the file " + file + "."
+	}
+	return why + ", so Marshal kept the report in the file " + file + "."
 }
