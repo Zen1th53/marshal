@@ -32,6 +32,7 @@ type Part struct {
 type Line struct {
 	ID, From, To, Label string
 	Stated              bool // the engine says so; the code read does not show it
+	Package             bool // both parts are in one Go package, so it is no import
 }
 
 // Area is a named group of parts.
@@ -44,6 +45,7 @@ type Area struct {
 type Use struct {
 	From, Name string
 	To         []string
+	Package    bool // between files of one Go package
 }
 
 // Order says what to draw.
@@ -479,11 +481,14 @@ func Lines(parts []Part, uses []Use) []Line {
 	}
 	var out []Line
 	at := map[string]int{}
-	add := func(from, to string) *Line {
+	add := func(from, to string, inside bool) *Line {
 		id := from + ">" + to
+		if inside { // two parts can have an import between them as well
+			id += ">package"
+		}
 		if _, ok := at[id]; !ok {
 			at[id] = len(out)
-			out = append(out, Line{ID: id, From: from, To: to})
+			out = append(out, Line{ID: id, From: from, To: to, Package: inside})
 		}
 		return &out[at[id]]
 	}
@@ -497,10 +502,13 @@ func Lines(parts []Part, uses []Use) []Line {
 				continue
 			}
 			seen[to] = true
-			l := add(from, to)
-			if len(names[l.ID]) < 3 {
+			l := add(from, to, u.Package)
+			if len(names[l.ID]) < 3 && !(u.Package && slices.Contains(names[l.ID], u.Name)) {
 				names[l.ID] = append(names[l.ID], u.Name)
 				l.Label = "uses " + strings.Join(names[l.ID], ", ")
+				if u.Package {
+					l.Label += " inside the same package"
+				}
 			}
 		}
 	}

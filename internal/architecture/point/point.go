@@ -37,6 +37,7 @@ type Map struct {
 type Line struct {
 	ID, From, To, Label string
 	Stated              bool
+	Package             bool // both parts are in one Go package
 }
 
 // Use is one use between two files.
@@ -45,6 +46,8 @@ type Use struct {
 	Line int
 	Name string
 	To   []string
+
+	Package bool // between files of one Go package
 }
 
 // Place is an exact place.
@@ -220,7 +223,7 @@ func along(m Map, l Line, uses []Use, owner map[string]Part) []Place {
 	var out []Place
 	for _, u := range uses {
 		from, ok := owner[u.From]
-		if !ok || !within(parent, from.ID, []string{l.From}) {
+		if !ok || u.Package != l.Package || !within(parent, from.ID, []string{l.From}) {
 			continue
 		}
 		for _, to := range u.To {

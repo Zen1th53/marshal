@@ -96,6 +96,7 @@ type Part struct {
 type Line struct {
 	ID, From, To, Label string
 	Stated              bool // somebody said so; the code read does not show it
+	Package             bool // both parts are in one Go package, so it is a use inside it and no import
 }
 
 // Area is a named group of parts.
@@ -143,6 +144,7 @@ type Box struct {
 type Edge struct {
 	ID, From, To, Label string
 	Stated              bool
+	Package             bool // a use inside one Go package, no import
 }
 
 // Group is an area on this level, with the boxes that its parts are or lie in.

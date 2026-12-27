@@ -23,6 +23,7 @@ type Map struct {
 	Limit   string            `json:"limit,omitempty"`
 	Imports map[string]string `json:"imports,omitempty"` // code evidence for lines labeled by the engine
 	Exact   bool              `json:"exact,omitempty"`   // code lines join the actual file owners
+	Split   bool              `json:"split,omitempty"`   // a Go package has files in several parts, and their uses are drawn
 	Title   string            `json:"title"`
 	Parts   []Part            `json:"parts"`
 	Lines   []Line            `json:"lines"`
@@ -45,6 +46,8 @@ type Line struct {
 	To     string `json:"to"`
 	Label  string `json:"label,omitempty"`
 	Stated bool   `json:"stated,omitempty"` // somebody said so; the code read does not show it
+
+	Package bool `json:"package,omitempty"` // both parts are in one Go package, so it is no import
 }
 
 // Area is a named group of parts.

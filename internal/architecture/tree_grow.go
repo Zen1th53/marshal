@@ -462,5 +462,5 @@ func (p *Project) followLinks(ctx context.Context, list *files.Tree, m *revision
 			m.Lines = append(m.Lines, l)
 		}
 	}
-	return ctx.Err()
+	return drawSplit(ctx, list, m)
 }

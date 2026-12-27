@@ -158,7 +158,7 @@ func told(m Map) tell.Map {
 		out.Parts = append(out.Parts, tell.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: x.Files})
 	}
 	for _, x := range m.Lines {
-		out.Lines = append(out.Lines, tell.Line{From: x.From, To: x.To, Label: m.lineLabel(x), Stated: x.Stated})
+		out.Lines = append(out.Lines, tell.Line{From: x.From, To: x.To, Label: m.lineLabel(x), Stated: x.Stated, Package: x.Package})
 	}
 	return out
 }

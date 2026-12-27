@@ -85,7 +85,7 @@ func TestMixedGraph(t *testing.T) {
 func exact(t *testing.T, p *Project, files map[string]string, want []string) {
 	t.Helper()
 	start := time.Now()
-	list, uses, problems, err := p.code(t.Context(), "")
+	list, uses, problems, err := scanCode(t.Context(), must(p.files(t.Context(), "")))
 	elapsed := time.Since(start)
 	if err != nil || len(problems) > 0 {
 		t.Fatalf("read: %v %v", err, problems[:min(len(problems), 3)])

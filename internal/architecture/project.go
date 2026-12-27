@@ -341,21 +341,26 @@ func (p *Project) lineCount(file string) (int, bool) {
 	return n, true
 }
 
-// code reads the project's files, now or at a commit, and what they use.
-func (p *Project) code(ctx context.Context, commit string) ([]files.File, []links.Use, []links.Problem, error) {
-	var tree *files.Tree
-	var err error
+// files lists the project's files, now or at a commit.
+func (p *Project) files(ctx context.Context, commit string) (*files.Tree, error) {
 	if commit == "" {
-		tree, err = files.Folder(ctx, p.folder)
-	} else {
-		tree, err = files.Commit(ctx, p.folder, commit)
+		return files.Folder(ctx, p.folder)
 	}
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return scanCode(ctx, tree)
+	return files.Commit(ctx, p.folder, commit)
 }
 
+// scanSplit finds the uses inside the Go packages of which several parts have files.
+func scanSplit(ctx context.Context, tree *files.Tree, owner map[string]string) (uses []links.Use, split bool, err error) {
+	there := map[string]string{} // the map can still name files that went
+	for _, f := range tree.Files {
+		if part := owner[f.Path]; part != "" {
+			there[f.Path] = part
+		}
+	}
+	return links.Within(ctx, there, tree.Each)
+}
+
+// scanCode reads what files use of each other by imports.
 func scanCode(ctx context.Context, tree *files.Tree) ([]files.File, []links.Use, []links.Problem, error) {
 	paths := make([]string, len(tree.Files))
 	for i, f := range tree.Files {
