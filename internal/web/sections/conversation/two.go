@@ -48,8 +48,9 @@ func (c *Chat) voices(t *talk) (lead Voice, advises *Voice) {
 
 // nameOf is the short name of a model beside the other one.
 func (c *Chat) nameOf(engine, model, other string) string {
-	m := modelOf(c.engineNamed(engine), model)
-	return pair.Name(engine, cmp.Or(m.Name, m.ID), engine == other)
+	e := c.engineNamed(engine)
+	m := modelOf(e, model)
+	return pair.Name(engine, cmp.Or(realModel(e, m.ID), m.Name, m.ID), engine == other)
 }
 
 func (c *Chat) addTwo(t *talk, m *Message, with goods) {
@@ -357,10 +358,11 @@ func (c *Chat) noneFit() string {
 }
 
 // lastName is the name under which a model answered here last. It is all that is known of
-// one whose engine does not tell its models any more. It needs mu.
+// one whose engine does not tell its models any more. The entry for an engine's default is
+// called by the model that stands behind it. Empty: the model has its own name. It needs mu.
 func (c *Chat) lastName(t *talk, e Engine, m Model) string {
 	if m.Name != "" {
-		return ""
+		return realModel(e, m.ID)
 	}
 	for _, r := range slices.Backward(t.turns) {
 		for _, one := range []*turn{r, r.second} {
