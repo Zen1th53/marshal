@@ -198,6 +198,9 @@ type Engine struct {
 	// before a session is used again, and a dead one is closed and replaced.
 	// Without it every session counts as alive until two turns in a row failed.
 	Alive func(Session) bool
+	// ProcessAlive checks the engine process during a reply. It must be safe
+	// alongside Send and Close. Leave nil when process state is unavailable.
+	ProcessAlive func(Session) bool
 	// Notes are plain sentences about a session that has just been opened, such as
 	// a tool that is not available. They become Note events and stay with the
 	// turn. It may be nil.

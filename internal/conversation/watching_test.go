@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -69,7 +70,7 @@ func TestWatchTellsWhatTheOtherWindowStarted(t *testing.T) {
 			t.Fatalf("at the start: %+v %v", c, err)
 		}
 		turn := c.Turns[round].ID
-		if want := (News{Kind: NewsStarted, Conversation: id, Turn: turn}); !reflect.DeepEqual(started, want) {
+		if started.Kind != NewsStarted || started.Turn != turn || started.Conversation != id {
 			t.Fatalf("started: %+v", started)
 		}
 		if _, running := h.Follow(ctx, id); !running {
@@ -83,6 +84,9 @@ func TestWatchTellsWhatTheOtherWindowStarted(t *testing.T) {
 			}
 		}
 		n := news(window)
+		if since, _, known := started.EngineStatus(""); since.IsZero() || known {
+			t.Error("a running reply without a process probe should have only a timestamp")
+		}
 		waits.Question.At = n.Question.At // the same from now on
 		if n.Question.At.IsZero() || !reflect.DeepEqual(n, waits) {
 			t.Fatalf("asked: %+v", n)
@@ -159,5 +163,43 @@ func TestNewConversationGoesOnFromEarlierTurns(t *testing.T) {
 	c, err := h.Open(id)
 	if err != nil || c.Title != "First" || !reflect.DeepEqual(c.Turns[0].Before, before) || c.Turns[1].Before != nil {
 		t.Fatalf("saved: %+v %v", c, err)
+	}
+}
+
+func TestWatchEngineSilence(t *testing.T) {
+	d := newDuo()
+	var exited atomic.Bool
+	d.Engine.ProcessAlive = func(s Session) bool { return s.(*seat).Advises || !exited.Load() }
+	h := connected(d.Needs)
+	defer h.Close()
+	window := h.Watch(t.Context())
+	before := time.Now()
+	events := h.Take(t.Context(), Message{Engine: "a", Second: &Voice{Engine: "b"}, Text: "Check stock"})
+	start := watchNext(t, window)
+	_, lead := d.got(t, "lead a", 1)
+	_, second := d.got(t, "second b", 1)
+	first, alive, known := start.EngineStatus(SeatLead)
+	if first.Before(before) || first.After(time.Now()) || !known || !alive {
+		t.Errorf("before the first word: %v %v %v", first, alive, known)
+	}
+	other, _, _ := start.EngineStatus(SeatSecond)
+	sent := time.Now()
+	lead.says <- Event{Kind: TextPiece, Text: "Checking"}
+	until(t, events, TextPiece)
+	late := watchNext(t, h.Watch(t.Context()))
+	exited.Store(true)
+	for _, n := range []News{start, late} {
+		if since, alive, known := n.EngineStatus(SeatLead); since.Before(sent) || alive || !known {
+			t.Errorf("after the last word: %v %v %v", since, alive, known)
+		}
+		if since, alive, known := n.EngineStatus(SeatSecond); since.IsZero() || since != other || !alive || !known {
+			t.Errorf("adviser: %v %v %v", since, alive, known)
+		}
+	}
+	lead.says <- Event{Kind: Failed, Text: "The engine stopped."}
+	second.reply("Ready.")
+	rest(t, events)
+	if since, _, known := start.EngineStatus(SeatLead); !since.IsZero() || known {
+		t.Error("the window still sees a running engine")
 	}
 }
