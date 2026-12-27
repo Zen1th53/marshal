@@ -961,6 +961,11 @@ function createConsoleProvider(composer, board, sent) {
     state.key = owner ? key : null;
     state.streaming = !!running();
     state.later = busy ? facts?.turn || frame.decision?.kind === "ask" ? "Send after this reply" : "Send when it can go" : "";
+    const turn = running();
+    if (owner && turn && facts.turn.retryAt) {
+      state.retryAt = Date.parse(facts.turn.retryAt) + Date.now() - (board.now?.() ?? Date.now());
+      state.retry = () => request({action: "resend", turn}).then(result);
+    }
     state.stop = owner && running() && facts.can?.stop !== false ? stop : null;
     return state;
   }

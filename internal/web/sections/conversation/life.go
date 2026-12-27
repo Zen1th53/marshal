@@ -3,6 +3,7 @@ package conversation
 import (
 	"slices"
 	"strings"
+	"time"
 )
 
 const firstWord = "Waiting for the first word"
@@ -63,3 +64,54 @@ func inLine(b *block) bool {
 }
 
 func waitsForLimit(line string) bool { return strings.HasPrefix(line, "Waiting for the limit") }
+
+// silent returns the start of the current wait for the engine's first word.
+func (r *turn) silent() time.Time {
+	if !r.goes() || r.heard || r.stopping || !strings.HasPrefix(r.does(), firstWord) {
+		return time.Time{}
+	}
+	if !r.silentSince.IsZero() {
+		return r.silentSince
+	}
+	return r.started
+}
+
+// retryAt allows a repeat only while every model asked is still silent.
+func (r *turn) retryAt() time.Time {
+	if r.original == nil {
+		return time.Time{}
+	}
+	since := r.silent()
+	if r.second != nil {
+		other := r.second.silent()
+		if other.IsZero() || !r.absent && since.IsZero() {
+			return time.Time{}
+		}
+		if other.After(since) {
+			since = other
+		}
+	}
+	if since.IsZero() {
+		return since
+	}
+	return since.Add(20 * time.Second)
+}
+
+func (c *Chat) resend(t *talk, id string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := t.running()
+	if r == nil || r.id != id || t.asked != nil {
+		return "The reply has changed."
+	}
+	if at := r.retryAt(); at.IsZero() || time.Now().Before(at) {
+		return "This reply cannot be sent again now."
+	}
+	r.resend, r.stopping = true, true
+	if r.second != nil {
+		r.second.stopping = true
+	}
+	r.cancel()
+	c.changed()
+	return ""
+}

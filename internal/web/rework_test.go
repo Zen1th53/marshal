@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/web"
@@ -129,4 +130,33 @@ func TestReworkButtons(t *testing.T) {
 	  slot.querySelectorAll(".ct-toggle").find(n => n.textContent.includes("Greeting")).click()`)
 	b.says(`slot.textContent`, "Against the accepted map", "It uses the shop.")
 	b.calm()
+}
+
+func TestGoOnBeforeTheNextRefresh(t *testing.T) {
+	t.Parallel()
+	var finished atomic.Bool
+	sent := make(chan string, 1)
+	needs := newOutside().needs()
+	needs.Work = web.WorkNeeds{
+		Runs: func() ([]web.Run, error) {
+			if !finished.Load() {
+				return nil, nil
+			}
+			return []web.Run{{ID: "recent", Engine: "claude", State: web.RunFailed, Task: web.Task{Title: "Basket"}}}, nil
+		},
+		GoOn: func(_ context.Context, id, _ string, _ web.WorkWith) <-chan web.WorkEvent {
+			sent <- id
+			end := make(chan web.WorkEvent)
+			close(end)
+			return end
+		},
+	}
+	_, p := openWith(t, needs)
+	p.shows("places.work.loaded", true)
+	finished.Store(true)
+	p.says(p.do("work", "goon", fields{"id": "recent"}), "done")
+	p.waitFor("the finished run", func() bool { return len(sent) > 0 })
+	if id := <-sent; id != "recent" {
+		t.Fatal(id)
+	}
 }
