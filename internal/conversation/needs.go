@@ -3,19 +3,39 @@ package conversation
 import (
 	"cmp"
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/history"
 	"github.com/Zen1th53/marshal/internal/conversation/limit"
+	"github.com/Zen1th53/marshal/internal/conversation/replay"
 	"github.com/Zen1th53/marshal/internal/conversation/session"
 	"github.com/Zen1th53/marshal/internal/conversation/watch"
 )
 
+// Replay is the permission for one engine. Missing permission withholds history.
+type Replay = replay.Policy
+
+func (h *Head) replay(engine string) Replay {
+	if h.needs.ReplayFor != nil {
+		p := h.needs.ReplayFor(engine)
+		if p.Allow != nil && p.Revision != "" {
+			return p
+		}
+	}
+	return Replay{}
+}
+
 // Needs is what this branch needs from outside. Every function must be set,
 // except those that say what happens without them.
 type Needs struct {
-	Engine Engine
-	Store  Store
+	// ReplayFor returns fresh permission for each recipient, including the adviser.
+	ReplayFor func(engine string) Replay
+	// Previous optionally selects earlier project turns for either voice.
+	// Keep turn IDs and omit titles. Supply these separately from KnownFor.
+	Previous func(conversation, engine string) []Said
+	Engine   Engine
+	Store    Store
 
 	// Start is what a new conversation starts with, where the message leaves it
 	// open. It is asked with each message. It may be nil: then only the message and the
@@ -101,6 +121,9 @@ type EngineChoice struct {
 	// with another model; Resumed then says so. Needs.Start leaves it empty.
 	// Another account of the engine never gets it.
 	Resume string
+	// ReplayRevision accompanies Resume only. The root checks it against
+	// current permission at dispatch under the same lock as Forget.
+	ReplayRevision string
 	// ResumeCopy says that Resume is a session the user had with the engine itself, see
 	// Message.Origin. It has to stay as it is, so the engine goes on with a copy of it.
 	// Resumed then says whether the copy knows what was said there. When it does not, the
@@ -140,8 +163,11 @@ type Reading struct {
 
 // EngineMessage is what an engine receives.
 type EngineMessage struct {
-	Text  string
-	Files []File
+	// ReplayRevision is checked by the root at dispatch as for Resume.
+	// It is never included in text sent to an engine.
+	ReplayRevision string
+	Text           string
+	Files          []File
 }
 
 // Failure is an error of OpenTelling that one click can repair. Text is
@@ -279,6 +305,12 @@ func (h *Head) Connect(n Needs) {
 				choice := EngineChoice{
 					Engine: c.Engine, Account: c.Account, Model: c.Model, Effort: c.Effort,
 					PermissionMode: mode, Conversation: conversation, Resume: from.Session, ResumeCopy: from.Copy, Advises: advises,
+				}
+				if from.Session != "" {
+					if h.replay(c.Engine).Revision != c.Revision {
+						return nil, errors.New(withheld)
+					}
+					choice.ReplayRevision = c.Revision
 				}
 				return n.Engine.OpenTelling(ctx, choice, say)
 			},

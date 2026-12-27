@@ -55,7 +55,7 @@ func TestOtherWindowsFollowARunningTurn(t *testing.T) {
 		Close:  func(Session) {},
 	}
 	h := New()
-	h.Connect(Needs{Engine: engine, Store: memoryStore()})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: engine, Store: memoryStore()})
 
 	first := h.Take(context.Background(), Message{Text: "Go"})
 	seen := until(t, first, Asked) // from here on nobody reads the first window
@@ -125,7 +125,7 @@ func TestDeadSessionIsReplacedAtOnce(t *testing.T) {
 		Close: func(s Session) { closed = append(closed, s.(int)) },
 	}
 	h := New()
-	h.Connect(Needs{Engine: engine, Store: memoryStore()})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: engine, Store: memoryStore()})
 	id := ""
 	say := func(text string) {
 		t.Helper()
@@ -172,7 +172,7 @@ func TestProgressAndButtonReachTheWindow(t *testing.T) {
 		Close: func(Session) {},
 	}
 	h := New()
-	h.Connect(Needs{Engine: engine, Store: memoryStore()})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: engine, Store: memoryStore()})
 
 	// say sends a message and returns what this test looks at in its events.
 	id := ""

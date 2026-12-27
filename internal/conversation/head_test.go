@@ -84,7 +84,7 @@ func TestMessageQuestionReplySavedAndFound(t *testing.T) {
 		Close:  func(Session) { closed++ },
 	}
 	h := New()
-	h.Connect(Needs{Engine: engine, Store: memoryStore()})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: engine, Store: memoryStore()})
 
 	if _, open := next(t, h.Take(context.Background(), Message{Text: " \n"})); open {
 		t.Fatal("an empty message was sent")
@@ -193,7 +193,7 @@ func TestStopKeepsWhatArrived(t *testing.T) {
 		Close:  func(Session) {},
 	}
 	h := New()
-	h.Connect(Needs{Engine: engine, Store: memoryStore()})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: engine, Store: memoryStore()})
 
 	var id string
 	var last Event

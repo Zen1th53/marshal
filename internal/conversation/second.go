@@ -16,6 +16,7 @@ import (
 // adviser is the reply of the second model while it runs. It has nothing in common with
 // the lead's but the stream to the windows.
 type adviser struct {
+	policy   Replay
 	live     *running
 	facts    Facts
 	thinking bool
@@ -47,7 +48,7 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 	}
 
 	r := SecondReply{
-		State: TurnFinished, Notes: result.Notes, Steps: steps(result.Steps), EngineSession: key,
+		State: TurnFinished, Notes: result.Notes, Steps: steps(result.Steps), EngineSession: key, ReplayRevision: a.policy.Revision,
 		Reply: convertParts(result.Parts, func(string) (string, string) { return "", "" }), Facts: facts(result, a.facts, m.Second.Model),
 	}
 	ended := Event{Kind: VoiceEnded, Facts: r.Facts}
@@ -74,11 +75,21 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 
 // consult sends the message to the second model's own session and follows its reply.
 func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adviser, m Message, isNew bool, lead Facts) (result reply.Result, key string) {
+	attempts := 0
+prepare:
+	attempts++
 	earlier, err := h.earlier(m.Conversation, a.live.turn, isNew)
 	if err != nil {
 		return failed(err), ""
 	}
-	s, err := h.quietSession(stop, a, m, h.resumeSecond(earlier, *m.Second))
+	p := h.replay(m.Second.Engine)
+	if !maySend(p, a.live, m) {
+		return reply.Result{Failure: withheld}, ""
+	}
+	a.policy = p
+	origin := originFor(p, originOf(m, earlier))
+	s, err := h.quietSession(stop, a, m, h.resumeSecond(earlier, *m.Second, p))
+	earlier = historyFor(p, earlier)
 	if stop.Err() != nil {
 		return reply.Result{Stopped: true}, ""
 	}
@@ -99,7 +110,7 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 	}
 	work := ""
 	if h.needs.Work != nil {
-		work = h.needs.Work()
+		work = p.Text(h.needs.Work())
 	}
 	state, text := compose.State(s.Told, work), ""
 	again := ""
@@ -107,8 +118,8 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 		again = pair.Again
 	}
 	if introducing {
-		told := append(convert(m.Before, toReplySaid), said(earlier)...)
-		if origin := originOf(m, earlier); origin != nil {
+		told := append(convert(importsFor(p, m.Before), toReplySaid), said(earlier)...)
+		if origin != nil {
 			engine, _ := h.titles(origin.Engine, origin.Account, "")
 			told = origin.tell(engine, told)
 		}
@@ -118,16 +129,25 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 		}
 		known := ""
 		if h.needs.KnownForSecond != nil {
-			known = h.needs.KnownForSecond(m.Conversation, m.Second.Engine)
+			known = p.Text(h.needs.KnownForSecond(m.Conversation, m.Second.Engine))
 		}
-		text = voice.IntroduceAs(pair.Role(leads), known, before, inFront(state, again, m.About), m.Text)
+		known = inFront(known, h.previous(p, m.Conversation, m.Second.Engine))
+		text = voice.IntroduceAs(pair.Role(leads), known, before, inFront(state, again, p.Text(m.About)), m.Text)
 	} else {
-		text = voice.Say(inFront(state, h.missed(SeatSecond, earlier), again, m.About, pair.Reminder(leads)), m.Text)
+		text = voice.Say(inFront(state, h.missed(SeatSecond, earlier), again, p.Text(m.About), pair.Reminder(leads)), m.Text)
 	}
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
 			note(sentence)
 		}
+	}
+	// Opening a session or collecting project history can take time.
+	if h.replay(m.Second.Engine).Revision != p.Revision {
+		h.seconds.Drop(m.Conversation)
+		if attempts < 3 {
+			goto prepare
+		}
+		return reply.Result{Failure: withheld}, ""
 	}
 	s.Noted = true
 
@@ -135,7 +155,7 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 	result = reply.Run(stop, reply.Engine{
 		Send: func(ctx context.Context) <-chan reply.Event {
 			s.Introduced, s.Told = true, work
-			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files})
+			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: p.Revision, Text: text, Files: m.Files})
 			word.sent()
 			return incoming(ctx, h.guarded(a.mode, s.Handle, end, events))
 		},
@@ -161,7 +181,7 @@ func (h *Head) quietSession(stop context.Context, a *adviser, m Message, from se
 		return nil, errNoTwo
 	}
 	v := m.Second
-	choice := v.choice()
+	choice := v.choice(a.policy)
 	say := func(line string) {
 		if line != "" {
 			a.tell(Event{Kind: Progress, Text: line})
@@ -290,11 +310,14 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 }
 
 // resumeSecond is the session of the second model's last reply, when it is the same engine.
-func (h *Head) resumeSecond(earlier []Turn, v Voice) session.Resume {
+func (h *Head) resumeSecond(earlier []Turn, v Voice, p Replay) session.Resume {
 	for n := len(earlier) - 1; n >= 0; n-- {
 		t := earlier[n]
 		if t.SecondReply == nil || t.Second == nil {
 			continue
+		}
+		if p.Revision == "" || t.SecondReply.ReplayRevision != p.Revision {
+			return session.Resume{}
 		}
 		last := session.Talk{Engine: t.Second.Engine, Account: t.Second.Account, Session: t.SecondReply.EngineSession, Sent: t.Facts.Sent}
 		return session.Which(last, session.Talk{}, v.Engine, v.Account, h.broughtBack())

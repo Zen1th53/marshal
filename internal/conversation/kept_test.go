@@ -26,7 +26,14 @@ func scripted(events ...Event) Engine {
 	}
 }
 
+func allowHistory(string) Replay {
+	return Replay{Revision: "unchanged", Allow: func([]string, time.Time, ...string) bool { return true }}
+}
+
 func connected(n Needs) *Head {
+	if n.ReplayFor == nil {
+		n.ReplayFor = allowHistory
+	}
 	h := New()
 	h.Connect(n)
 	return h

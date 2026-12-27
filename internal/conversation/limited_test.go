@@ -17,7 +17,7 @@ func TestLimitAsksInsideTheTurn(t *testing.T) {
 	}
 	h := New()
 	h.spare, h.look = time.Millisecond, 5*time.Millisecond
-	h.Connect(Needs{Engine: s.Engine, Store: memoryStore(), TakeOver: func(from, _ string) []OtherEngine {
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: s.Engine, Store: memoryStore(), TakeOver: func(from, _ string) []OtherEngine {
 		if from != "a" {
 			return nil
 		}

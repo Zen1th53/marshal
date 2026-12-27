@@ -61,7 +61,7 @@ func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNe
 		if !asksLead {
 			live.desk.Close()
 			last = turn.onlySecond(r)
-			turn.EngineSession = h.keptSession(live, m, isNew)
+			turn.EngineSession, turn.ReplayRevision = h.keptSession(live, m, isNew)
 		}
 	}
 	return last
@@ -87,15 +87,16 @@ func (t *Turn) onlySecond(r SecondReply) Event {
 }
 
 // keptSession is the lead's session, which stays as it is while only the second answers.
-func (h *Head) keptSession(live *running, m Message, isNew bool) string {
+func (h *Head) keptSession(live *running, m Message, isNew bool) (string, string) {
 	earlier, err := h.earlier(m.Conversation, live.turn, isNew)
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	if from := h.resume(earlier, nil, m); !from.Copy {
-		return from.Session
+	p := h.replay(m.Engine)
+	if from := h.resume(earlier, nil, m, p); !from.Copy {
+		return from.Session, p.Revision
 	}
-	return ""
+	return "", ""
 }
 
 func (h *Head) factsOfSecond(v *Voice, live *running) Facts {

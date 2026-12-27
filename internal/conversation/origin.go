@@ -42,10 +42,13 @@ func (h *Head) broughtBack() time.Time {
 }
 
 // resume is the engine's session to open again for a message.
-func (h *Head) resume(earlier []Turn, origin *Origin, m Message) session.Resume {
+func (h *Head) resume(earlier []Turn, origin *Origin, m Message, p Replay) session.Resume {
 	var last, first session.Talk
 	if n := len(earlier); n > 0 {
 		t := earlier[n-1]
+		if p.Revision == "" || t.ReplayRevision != p.Revision {
+			return session.Resume{}
+		}
 		last = session.Talk{Engine: t.Engine, Account: t.Account, Session: t.EngineSession, Sent: t.Facts.Sent}
 	}
 	if origin != nil {

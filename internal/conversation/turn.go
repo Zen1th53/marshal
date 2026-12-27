@@ -39,17 +39,19 @@ type running struct {
 	told         *follow.Told[Event] // what the windows read, each at its own pace
 	thinking     bool                // what they were told last
 
-	queued bool // the message waited; see Head.Queue
-	kept   bool // the turn is saved, so the message waits no more
-	again  bool // the message was sent before; see Head.SendAgain
-	free   bool // the turn failed, and what waits goes on nevertheless
-	holds  bool // the turn failed, and what waited then is held already
-	chose  bool // another lead was chosen meanwhile; needs Head.mu
+	queuedAt time.Time // when the waiting message was written
+	queued   bool      // the message waited; see Head.Queue
+	kept     bool      // the turn is saved, so the message waits no more
+	again    bool      // the message was sent before; see Head.SendAgain
+	free     bool      // the turn failed, and what waits goes on nevertheless
+	holds    bool      // the turn failed, and what waited then is held already
+	chose    bool      // another lead was chosen meanwhile; needs Head.mu
 
-	arrived string // what a limit left of the reply, for the engine
-	from    left   // what a limit made the user leave
-	over    string // the sentence that was told where another engine took over
-	key     string // see Engine.Key
+	continuing bool   // the same request is going out after an interruption
+	arrived    string // what a limit left of the reply, for the engine
+	from       left   // what a limit made the user leave
+	over       string // the sentence that was told where another engine took over
+	key        string // see Engine.Key
 
 	mu     sync.Mutex
 	held   bool                        // Stop has held what waits
@@ -58,12 +60,13 @@ type running struct {
 	halted map[Seat]bool               // the user stopped only this one
 	words  map[string]string           // what the user wrote with an answer
 
-	adding sync.Mutex   // held while something is added, and while the reply begins and ends
-	target EngineChoice // what the lead is answering with, protected by adding
-	mode   string       // session mode, including the engine's default
-	handle Session      // while the engine replies
-	added  chan reply.Addition
-	paired bool // two models are chosen
+	adding   sync.Mutex   // held while something is added, and while the reply begins and ends
+	revision string       // permission when the lead received the message, protected by adding
+	target   EngineChoice // what the lead is answering with, protected by adding
+	mode     string       // session mode, including the engine's default
+	handle   Session      // while the engine replies
+	added    chan reply.Addition
+	paired   bool // two models are chosen
 
 	saved *meanwhile // what has come of the turn; set when it begins
 
@@ -290,13 +293,16 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	if err != nil {
 		return Event{Kind: Failed, Text: err.Error()}
 	}
+	if !isNew && h.linkSources(&m) != nil {
+		return Event{Kind: Failed, Text: withheld}
+	}
 	if m.Origin != nil && m.Origin.Account == "" && m.Origin.Engine == m.Engine {
 		origin := *m.Origin
 		origin.Account = m.Account
 		m.Origin = &origin
 	}
 	turn := Turn{
-		ID: live.turn, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
+		ID: live.turn, QueuedAt: live.queuedAt, Sources: m.Sources, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
 		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, CutOff: true, EndedByMarshal: true, // what it is if Marshal itself ends before the turn does
@@ -377,14 +383,23 @@ func (h *Head) answers(stop context.Context, live *running, m Message, isNew boo
 // reply gets the engine's reply over the conversation's session. turn has what came before it.
 func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool, turn *Turn) reply.Result {
 	live.key = "" // of the engine before, after a limit
-	choice := choiceOf(m)
+	attempts := 0
+prepare:
+	attempts++
+	policy := h.replay(m.Engine)
+	if !maySend(policy, live, m) || live.continuing && !policy.May(live.turn, toSaid(Turn{Text: m.Text, Files: m.Files}).User, "") {
+		return reply.Result{Failure: withheld}
+	}
+	turn.ReplayRevision = policy.Revision
+	choice := choiceOf(m, policy)
 	earlier, err := h.earlier(m.Conversation, live.turn, isNew)
 	if err != nil {
 		return reply.Result{Failure: err.Error()}
 	}
-	earlier = toldOnce(earlier, m)
-	origin := originOf(m, earlier)
-	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, h.resume(earlier, origin, m), func(line string) {
+	origin := originFor(policy, originOf(m, earlier))
+	from := h.resume(earlier, origin, m, policy)
+	earlier = toldOnce(historyFor(policy, earlier), m)
+	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, from, func(line string) {
 		if line != "" {
 			live.tell(Event{Kind: Progress, Text: line})
 		}
@@ -408,7 +423,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 			}
 		}
 	}
-	if !s.Noted && h.needs.Engine.Resumed != nil && h.needs.Engine.Resumed(s.Handle) {
+	if !s.Noted && s.From.Session != "" && h.needs.Engine.Resumed != nil && h.needs.Engine.Resumed(s.Handle) {
 		if s.From.Copy {
 			s.KnowsFirst = true // but nothing of this conversation
 		} else {
@@ -426,12 +441,13 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 	introducing := !s.Introduced
 	known, before := "", ""
 	if introducing && h.needs.KnownFor != nil {
-		known = h.needs.KnownFor(m.Conversation, m.Engine)
+		known = policy.Text(h.needs.KnownFor(m.Conversation, m.Engine))
 	}
 	var notes []string
 	if introducing {
+		known = inFront(known, h.previous(policy, m.Conversation, m.Engine))
 		whole := true
-		told := append(convert(m.Before, toReplySaid), said(earlier)...)
+		told := append(convert(importsFor(policy, m.Before), toReplySaid), said(earlier)...)
 		if origin != nil && !s.KnowsFirst {
 			told = origin.tell(first, told)
 		}
@@ -451,13 +467,13 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 	}
 	work := ""
 	if h.needs.Work != nil {
-		work = h.needs.Work()
+		work = policy.Text(h.needs.Work())
 	}
 	missed := ""
 	if !introducing {
 		missed = h.missed(SeatLead, earlier)
 	}
-	front := inFront(compose.State(s.Told, work), missed, live.repeats(), m.About)
+	front := inFront(compose.State(s.Told, work), missed, live.repeats(policy, *turn), policy.Text(m.About))
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
 			if sentence != "" {
@@ -465,6 +481,14 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 				live.tell(Event{Kind: Note, Text: sentence})
 			}
 		}
+	}
+	// Opening a session or collecting project history can take time.
+	if h.replay(m.Engine).Revision != policy.Revision {
+		h.sessions.Drop(m.Conversation)
+		if attempts < 3 {
+			goto prepare
+		}
+		return reply.Result{Failure: withheld}
 	}
 	s.Noted = true
 	word := firstWord{tell: live.tell}
@@ -492,8 +516,8 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 				s.Introduced = true
 			}
 			s.Told = work
-			live.replies(s.Handle, s.Mode, m)
-			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files})
+			live.replies(s.Handle, s.Mode, m, policy.Revision)
+			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: policy.Revision, Text: text, Files: m.Files})
 			word.sent()
 			return incoming(ctx, h.reading(s.Handle, events))
 		},
