@@ -13,12 +13,13 @@ import (
 
 // Map is a whole map.
 type Map struct {
-	Omissions []string
-	Imports   map[string]string
-	Title     string
-	Parts     []Part
-	Lines     []Line
-	Areas     []Area
+	NoConnections bool // the engine omitted connections from its answer
+	Omissions     []string
+	Imports       map[string]string
+	Title         string
+	Parts         []Part
+	Lines         []Line
+	Areas         []Area
 }
 
 // Part names its own files one by one.
@@ -154,7 +155,7 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 		}
 	}
 	a.Lines = append(a.Lines, a.Links...)
-	m := Map{Title: a.Title}
+	m := Map{Title: a.Title, NoConnections: o.Wish != "" && len(a.Lines) == 0}
 	at := map[string]int{}
 	claims := map[string]string{} // a file, or a folder with a closing slash, to a part
 	files, folders := map[string]bool{}, map[string]bool{"": true}
@@ -298,6 +299,12 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 	}
 	m.Parts = slices.DeleteFunc(m.Parts, func(p Part) bool { return !full[p.ID] })
 	m.Parts = addFolders(m.Parts, free, at)
+	// A refresh recomputes imports, but the code cannot recover stated links.
+	if o.Before != nil && (o.Wish == "" || a.Links == nil) {
+		for _, l := range o.Before.Lines {
+			a.Lines = append(a.Lines, connection{From: l.From, To: l.To, Label: l.Label})
+		}
+	}
 	m.connect(o.Uses, a, full)
 	areas := map[string]bool{}
 	for _, area := range a.Areas {

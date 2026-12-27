@@ -274,6 +274,11 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 		for _, x := range before.Areas {
 			b.Areas = append(b.Areas, create.Area(x))
 		}
+		for _, line := range before.Lines {
+			if line.Stated {
+				b.Lines = append(b.Lines, create.Line(line))
+			}
+		}
 		o.Before = b
 	}
 	say(fmt.Sprintf("Found %d files. %s divides them into parts.", len(list), named(who)))
@@ -324,6 +329,9 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 			}
 		}
 		say(fmt.Sprintf("Parts: %d. Connections from imports: %d. Other stated connections: %d.", len(r.Map.Parts), len(r.Map.Lines)-stated, stated))
+	}
+	if drawn.NoConnections {
+		say("The engine supplied no connections. I checked the imports in the code.")
 	}
 	if draft.Limit != "" {
 		say(draft.Limit)
