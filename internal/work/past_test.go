@@ -212,3 +212,34 @@ func TestFailedRetryKeepsLaterSave(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAsideOnlyStagedDeletion(t *testing.T) {
+	b := newBench(t)
+	b.git("rm", "a.txt")
+	way := &deliver.InTheWay{Folder: b.repo, Into: "trunk", Tip: b.git("rev-parse", "HEAD"), Files: []string{"a.txt"}}
+	_, _, err := goPast(t.Context(), way, OwnAside, func() (string, error) {
+		if read(b.repo, "a.txt") != "one\n" || b.git("status", "--porcelain") != "" {
+			t.Fatal("the original file was not restored")
+		}
+		return "trunk", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAsideFailedStagingDropsBranch(t *testing.T) {
+	b := newBench(t)
+	put(t, b.repo, "a.txt", "mine\n")
+	files := ownFiles(&deliver.InTheWay{Folder: b.repo, Into: "trunk", Tip: b.git("rev-parse", "HEAD"), Files: []string{"a.txt"}})
+	k, err := files.Keep(t.Context(), "Local edits")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := b.git("for-each-ref")
+	put(t, b.repo, ".git/index.lock", "")
+	err = files.Aside(t.Context(), k, "saved")
+	if err == nil || !strings.Contains(err.Error(), "Nothing was changed") || b.git("for-each-ref") != refs || read(b.repo, "a.txt") != "mine\n" || b.git("diff", "--cached") != "" {
+		t.Fatal(err)
+	}
+}

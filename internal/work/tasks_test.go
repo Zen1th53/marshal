@@ -38,7 +38,17 @@ func TestTaskList(t *testing.T) {
 	is(TaskOpen, stopped)
 
 	b.play.hang = false
-	declined := b.read(b.Build(ctx, BuildOrder{Task: task})).Job
+	// The stopped worker left changes on this branch. Release them
+	// before the next build can use it.
+	next := b.Build(ctx, BuildOrder{Task: task})
+	id := (<-next).Job
+	until(t, "the branch reservation", func() bool {
+		return strings.Contains(b.run(id).Waits, "merged or put aside")
+	})
+	if _, err := b.Decline(ctx, stopped); err != nil {
+		t.Fatal(err)
+	}
+	declined := b.read(next).Job
 	is(TaskWaits, declined)
 	b.Decline(ctx, declined)
 	is(TaskOpen, declined)

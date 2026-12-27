@@ -12,9 +12,24 @@ import (
 
 // JoinTree is the Connect click. It prepares a result for a later Accept.
 func (h *Head) JoinTree(ctx context.Context, run string) <-chan Event {
+	return h.joinTree(ctx, run, "")
+}
+
+// JoinTreeAt starts a connection only for the Run.Decision shown by the window.
+func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Event {
+	if decision == "" {
+		return refuse(staleDecision.Error())
+	}
+	return h.joinTree(ctx, run, decision)
+}
+
+func (h *Head) joinTree(ctx context.Context, run, decision string) <-chan Event {
 	k, err := h.ended(run)
 	if err != nil {
 		return refuse(err.Error())
+	}
+	if decision != "" && k.decision() != decision {
+		return refuse(staleDecision.Error())
 	}
 	if len(k.Join) == 0 || k.Commit == "" || k.Scope.Folder == "" || k.State == RunAccepted || k.State == RunDeclined || k.JoinJob != "" || k.ConnectBranch != nil && !*k.ConnectBranch {
 		return refuse("There is no branch waiting to be connected.")
@@ -65,6 +80,19 @@ func (h *Head) setJoin(k kept, jobID, result string) error {
 		return err
 	}
 	defer unlock()
+	// A replacement is recorded on another run. The original record
+	// alone cannot tell whether this result still represents the task.
+	if jobID != "" && k.JoinJob == "" {
+		all, err := h.everyRun()
+		if err != nil {
+			return err
+		}
+		for _, r := range all {
+			if r.ID == k.ID && r.Newer != "" {
+				return staleDecision
+			}
+		}
+	}
 	saved := false
 	err = h.change(k.ID, func(now *kept) {
 		if now.decision() != k.decision() || now.State == RunAccepted || now.State == RunDeclined || now.PendingSource != "" {

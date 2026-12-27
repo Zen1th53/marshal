@@ -553,13 +553,20 @@ func TestConnectBeforeDelivery(t *testing.T) {
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
 	}
-	run := func() Event {
+	view, err := h.SavedRuns()
+	if err != nil || len(view) != 1 {
+		t.Fatal(view, err)
+	}
+	click := func(decision string) Event {
 		var last Event
-		for last = range h.JoinTree(t.Context(), k.ID) {
+		for last = range h.JoinTreeAt(t.Context(), k.ID, decision) {
 		}
 		return last
 	}
-	if last := run(); last.Kind != Finished || last.Job == k.ID {
+	if last := click(""); last.Kind != Failed || last.Text != staleDecision.Error() {
+		t.Fatal(last)
+	}
+	if last := click(view[0].Decision); last.Kind != Finished || last.Job == k.ID {
 		t.Fatal(last)
 	}
 	saved, err := h.load(k.ID)
@@ -584,7 +591,14 @@ func TestConnectBeforeDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	file = "other.go"
-	if last := run(); last.Kind != Failed {
+	if last := click(view[0].Decision); last.Kind != Failed || last.Text != staleDecision.Error() {
+		t.Fatal(last)
+	}
+	view, err = h.SavedRuns()
+	if err != nil || len(view) != 1 {
+		t.Fatal(view, err)
+	}
+	if last := click(view[0].Decision); last.Kind != Failed || last.Text == staleDecision.Error() {
 		t.Fatal(last)
 	}
 	if err := h.AnswerJoin(k.ID, false); err != nil {
@@ -596,5 +610,29 @@ func TestConnectBeforeDelivery(t *testing.T) {
 	}
 	if got, err := h.checkedTree(t.Context(), &separate, "target", "combined", true); got != "combined" || err != nil {
 		t.Fatal(got, err)
+	}
+}
+
+func TestConnectAfterReplacement(t *testing.T) {
+	h := New()
+	h.Connect(Needs{Folder: t.TempDir(), WorkersFolder: t.TempDir(), Store: memory()})
+	defer h.Close()
+	original := Run{ID: "original", Branch: "first", State: RunFinished, Commit: "worker", Base: "base", Join: []string{"main.go calls orders"}}
+	if err := h.save(kept{Run: original, Scope: TreeHead{Folder: "orders"}}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := h.SavedRuns()
+	if err != nil || len(view) != 1 {
+		t.Fatal(view, err)
+	}
+	replacement := Run{ID: "replacement", From: original.ID, Branch: "second", Base: "base", State: RunFinished}
+	if err := h.save(kept{Run: replacement}); err != nil {
+		t.Fatal(err)
+	}
+	var last Event
+	for last = range h.JoinTreeAt(t.Context(), original.ID, view[0].Decision) {
+	}
+	if last.Kind != Failed || last.Text != staleDecision.Error() {
+		t.Fatal(last)
 	}
 }

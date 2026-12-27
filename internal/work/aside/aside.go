@@ -128,7 +128,19 @@ func (f Files) Aside(ctx context.Context, k Kept, branch string) error {
 	}
 	// Stage only the saved contents so a two-tree checkout can protect
 	// newer edits, including files which were untracked.
-	if _, _, code := f.on(ctx, f.Git, "add", "--all"); code != 0 || !f.matches(ctx, k.Commit) {
+	// A staged deletion has no path left for add. An unstaged deletion
+	// still has an index entry. Never run add with an empty path list.
+	list, _, code := f.on(ctx, f.Git, "ls-files", "-z", "--cached", "--others")
+	if code == 0 && list != "" {
+		stage := f
+		stage.Names = names(list)
+		_, _, code = stage.on(ctx, f.Git, "add", "--all")
+	}
+	if code != 0 && f.matches(ctx, k.index) {
+		f.drop(ctx, k, branch)
+		return errors.New("Nothing was changed, because Git could not stage your changes.")
+	}
+	if code != 0 || !f.matches(ctx, k.Commit) {
 		return f.kept(branch)
 	}
 	if _, _, code := f.Git(ctx, f.Folder, "read-tree", "-m", "-u", k.Commit, f.Base); code != 0 {
