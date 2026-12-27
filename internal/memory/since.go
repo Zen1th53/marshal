@@ -33,9 +33,9 @@ func (h *Head) Since(told Told, conversation string, limit int) (text string, no
 	}
 	// First what went, so that nothing is told as kept and as gone.
 	gone, badGone := h.book.Gone()
-	kept, _, err := h.kept()
+	kept, whole, err := h.kept()
 	now = Told{known: true, kept: map[string]toldNote{}, gone: map[string]bool{}}
-	news := recall.News{First: !told.known, All: err == nil}
+	news := recall.News{First: !told.known, All: whole && err == nil}
 	for _, m := range kept {
 		now.kept[m.ID] = toldNote{m.Title, m.Changed}
 		before, knew := told.kept[m.ID]

@@ -91,6 +91,9 @@ type Memory struct {
 	Conversation string // where it was proposed; may be empty
 	Made         time.Time
 	Changed      time.Time // the last time it was kept or edited; another one each time
+	// Withheld is true for a kept memory that engines are not told, because it may repeat
+	// one that the user forgot. TellAgain ends that with one click.
+	Withheld bool
 }
 
 // Candidate waits for one click of the user.
