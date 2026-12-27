@@ -389,17 +389,18 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 prepare:
 	attempts++
 	policy := h.replay(m.Engine)
-	if !maySend(policy, live, m) || live.continuing && !policy.May(live.turn, toSaid(Turn{Text: m.Text, Files: m.Files}).User, "") {
-		return reply.Result{Failure: withheld}
-	}
-	turn.ReplayRevision = policy.Revision
-	choice := choiceOf(m, policy)
 	earlier, err := h.earlier(m.Conversation, live.turn, isNew)
 	if err != nil {
 		return reply.Result{Failure: err.Error()}
 	}
+	if !maySend(policy, live, m, earlier, live.continuing) {
+		return reply.Result{Failure: withheld}
+	}
+	turn.ReplayRevision = policy.Revision
+	choice := choiceOf(m, policy)
 	origin := originFor(policy, originOf(m, earlier))
 	from := h.resume(earlier, origin, m, policy)
+	original := earlier
 	earlier = toldOnce(historyFor(policy, earlier), m)
 	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, from, func(line string) {
 		if line != "" {
@@ -443,7 +444,7 @@ prepare:
 	introducing := !s.Introduced
 	known, before := "", ""
 	if introducing && h.needs.KnownFor != nil {
-		known = policy.Text(h.needs.KnownFor(m.Conversation, m.Engine))
+		known = introduction(policy, h.needs.KnownFor(m.Conversation, m.Engine))
 	}
 	var notes []string
 	if introducing {
@@ -454,7 +455,7 @@ prepare:
 			told = origin.tell(first, told)
 		}
 		before, whole = reply.Before(told, contextSize(earlier, m))
-		sentence := tookOver(live.from, earlier, m, whole)
+		sentence := tookOver(live.from, original, m, whole)
 		switch {
 		case origin != nil && !s.KnowsFirst:
 			sentence = strings.TrimSpace(sentence + " " + origin.unknown(first))
@@ -475,7 +476,7 @@ prepare:
 	if !introducing {
 		missed = h.missed(SeatLead, earlier)
 	}
-	front := inFront(compose.State(s.Told, work), missed, live.repeats(policy, *turn), policy.Text(m.About))
+	front := inFront(compose.State(s.Told, work), missed, live.repeats(policy, *turn), m.aboutFor(policy))
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
 			if sentence != "" {
@@ -491,6 +492,11 @@ prepare:
 			goto prepare
 		}
 		return reply.Result{Failure: withheld}
+	}
+	if omitted := len(original) - len(earlier); introducing && omitted > 0 {
+		line := privacyNotice(omitted)
+		notes = append(notes, line)
+		live.tell(Event{Kind: Note, Text: line})
 	}
 	s.Noted = true
 	word := firstWord{tell: live.tell}

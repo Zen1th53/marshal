@@ -45,14 +45,25 @@ func sourceDates(turns []Turn) map[string]time.Time {
 		if !t.QueuedAt.IsZero() {
 			oldest = t.QueuedAt
 		}
-		for _, id := range t.sources() {
-			if at := dates[id]; at.Before(oldest) {
-				oldest = at
+		oldest = oldestSource(dates, t.Sources, oldest)
+		dates[t.ID] = oldest
+		// Additions are stored inside this turn, not as earlier turns.
+		for _, part := range t.Reply {
+			if part.Added != nil {
+				dates[part.Added.ID] = oldest
 			}
 		}
-		dates[t.ID] = oldest
 	}
 	return dates
+}
+
+func oldestSource(dates map[string]time.Time, ids []string, oldest time.Time) time.Time {
+	for _, id := range ids {
+		if at := dates[id]; at.Before(oldest) {
+			oldest = at
+		}
+	}
+	return oldest
 }
 
 func historyFor(p Replay, turns []Turn) []Turn {
@@ -69,26 +80,41 @@ func historyFor(p Replay, turns []Turn) []Turn {
 }
 
 func originFor(p Replay, o *Origin) *Origin {
-	if o != nil && p.May("", o.Title, "") {
+	if o == nil || p.May("", o.Title, "") {
 		return o
+	}
+	// A safe title does not make the native session safe to reopen.
+	if title := p.Text(o.Title); title != "" {
+		copy := *o
+		copy.Session = ""
+		return &copy
 	}
 	return nil
 }
 
+// Memory supplies its own filtered introduction. Older policies without
+// a separate wording check still require permission for unsourced text.
+func introduction(p Replay, known string) string {
+	if p.AllowText == nil {
+		return p.Text(known)
+	}
+	return known
+}
+
 const withheld = "This earlier message could not be shared with the engine, so Marshal did not send it."
 
-func maySend(p Replay, live *running, m Message) bool {
-	if !live.queued && len(m.Sources) == 0 {
+func maySend(p Replay, live *running, m Message, earlier []Turn, continuing bool) bool {
+	if !continuing && len(m.Sources) == 0 {
 		return true
 	}
 	words := toSaid(Turn{Text: m.Text, Files: m.Files})
 	ids := slices.Clone(m.Sources)
-	if live.queued {
+	if live.queued || continuing {
 		ids = append(ids, live.turn)
 	}
-	oldest := live.queuedAt
+	oldest := live.writtenAt()
 	if len(m.Sources) > 0 {
-		oldest = time.Time{}
+		oldest = oldestSource(sourceDates(earlier), m.Sources, oldest)
 	}
 	return p.Check(ids, oldest, words.User, "")
 }
@@ -164,4 +190,13 @@ func (h *Head) linkSources(m *Message) error {
 		}
 	}
 	return nil
+}
+
+// A named selection belongs to the user's current message. Unnamed
+// context can include an earlier question, and retries reuse stored text.
+func (m Message) aboutFor(p Replay) string {
+	if len(m.Sources) == 0 && m.AboutName != "" {
+		return m.About
+	}
+	return p.Text(m.About)
 }
