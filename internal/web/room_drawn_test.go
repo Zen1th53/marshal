@@ -29,6 +29,8 @@ type room struct {
 	Question int // the height of the question's card
 	Seen     int // how much of that can be seen
 	Answers  int // how many of its answers can be pressed where they stand
+	Choices  int // about work that waits, without the way to its page
+	InReach  int // of these, how many can be pressed where they stand
 	Tree     int // the height of the card of the tree
 	TreeSeen int
 	Column   int    // the height of what scrolls over the message box
@@ -37,6 +39,7 @@ type room struct {
 	Title string // the heading of the place that was opened
 	Clear bool   // nothing lies over it
 	Cut   int    // choices of the place that end outside the screen
+	Aside int    // how far the words of an accepted break stand from the edge of the title
 	Areas int    // the frames of areas on the map
 	Over  int    // of these, with a name that is wider
 }
@@ -59,9 +62,10 @@ const measureRoom = `(async () => {
     return Math.round(Math.min(free, Math.max(0, bottom - top)));
   };
   const read = () => {
+    const free = b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return at && b.contains(at); }, about = [...document.querySelectorAll("#console-waits .cw-work .cw-acts button:not(.quiet)")];
     const card = one("#console-attention .ca-card"), answers = [...document.querySelectorAll("#console-attention .ca-answers button")];
     return {Reply: seen(one("#console-thread .ct-viewport")), Question: Math.round(card?.getBoundingClientRect().height || 0), Seen: seen(card), Tree: Math.round(one("#console-tree .tree-card")?.getBoundingClientRect().height || 0), TreeSeen: seen(one("#console-tree .tree-card")), Column: one("#console-chat").clientHeight,
-      Answers: answers.filter(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return at && b.contains(at); }).length,
+      Answers: answers.filter(free).length, Choices: about.length, InReach: about.filter(free).length,
       Words: one(".console-column").innerText};
   };
   for (let i = 0; i < 60 && !one("#console-thread .ct-list > li"); i++) await wait(100);
@@ -77,7 +81,7 @@ const measureRoom = `(async () => {
     for (let x = r.left + 2; x < r.right - 2; x += 4) for (let y = r.top + 6; y < r.bottom - 6; y += 6) points.push(document.elementFromPoint(x, y));
     const choices = [...document.querySelectorAll(".pl-choices button")].map(b => b.getBoundingClientRect()).filter(b => b.width);
     const areas = [...document.querySelectorAll(".ca-group")], right = n => n.getBoundingClientRect().right;
-    await fetch("/measure", {method: "POST", body: JSON.stringify({Areas: areas.length, Over: areas.filter(g => right(g.querySelector("text")) > right(g.querySelector("rect"))).length, Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length})});
+    await fetch("/measure", {method: "POST", body: JSON.stringify({Aside: Math.round(Math.abs((() => { const w = document.querySelector(".tree-breaks:not(:empty)"); if (!w) return 0; const r = document.createRange(); r.selectNodeContents(w); return r.getBoundingClientRect().left - all.getBoundingClientRect().left; })())), Areas: areas.length, Over: areas.filter(g => right(g.querySelector("text")) > right(g.querySelector("rect"))).length, Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length})});
     return;
   }
   if (STEP) await fetch("/step");
@@ -204,17 +208,32 @@ func TestReplyHasRoom(t *testing.T) {
 				t.Errorf("the reply has %d of %d pixels", r.Reply, r.Column)
 			}
 		})
-		t.Run("repair/"+size, func(t *testing.T) { // work that Marshal sent back tells what became of it
-			needs := talkedWithBoth()
-			run := orderedImport
-			run.Why = "Marshal sent this work back once: src/basket/index.js, line 1 points sideways to goods. That is not in the work any more. If you ordered it, send the work back and say so."
-			needs.Work.Runs = func() ([]web.Run, error) { return []web.Run{run}, nil }
-			needs.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
-			needs.Work.GoOn = func(context.Context, string, string, web.WorkWith) <-chan web.WorkEvent { return nil }
-			if r := drawnIn(t, "repair-"+size, needs, "kept-1", phone, nil); r.Reply < r.Column/4 {
-				t.Errorf("the reply has %d of %d pixels", r.Reply, r.Column)
-			}
-		})
+		for _, stays := range []bool{false, true} { // work that was sent back, without a break and with one
+			name := map[bool]string{false: "repair-", true: "broken-"}[stays] + size
+			t.Run(name, func(t *testing.T) {
+				needs := talkedWithBoth()
+				run := orderedImport
+				run.Why = "Marshal sent this work back once: src/basket/index.js, line 1 points sideways to goods. That is not in the work any more. If you ordered it, send the work back and say so."
+				if stays {
+					const finding = "src/basket/index.js, line 2: basket points sideways to orders. Only the root may use orders. Write what basket needs in basket."
+					run.Tree = &web.TreeCheck{Refused: true, First: finding, Findings: []web.TreeFinding{{Text: finding}}}
+				}
+				events := func() <-chan web.WorkEvent { return nil }
+				needs.Work.Runs = func() ([]web.Run, error) { return []web.Run{run}, nil }
+				needs.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+				needs.Work.Decline = func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+				needs.Work.GoOn = func(context.Context, string, string, web.WorkWith) <-chan web.WorkEvent { return events() }
+				needs.Work.FixTree = func(context.Context, string, string, string) <-chan web.WorkEvent { return events() }
+				r := drawnIn(t, name, needs, "kept-1", phone, nil)
+				t.Logf("%d of %d choices about the work in reach", r.InReach, r.Choices)
+				if r.Reply < r.Column/4 {
+					t.Errorf("the reply has %d of %d pixels", r.Reply, r.Column)
+				}
+				if r.Choices != 3 || !phone && r.InReach != 3 {
+					t.Errorf("%d of %d choices can be pressed where they stand", r.InReach, r.Choices)
+				}
+			})
+		}
 		for _, comes := range []string{"stands", "comes"} {
 			t.Run("question "+comes+"/"+size, func(t *testing.T) {
 				needs, events, question := workerWanted()
@@ -276,5 +295,20 @@ func TestAreaNamesDrawn(t *testing.T) {
 	}}
 	if r := drawnAt(t, "areas-wide", needs, "kept-1", "architecture", false, nil); r.Areas != 4 || r.Over > 0 {
 		t.Errorf("%d of %d names leave their frame", r.Over, r.Areas)
+	}
+}
+
+// TestAcceptedBreakInLine: the words of an accepted break begin where the title of the page does.
+func TestAcceptedBreakInLine(t *testing.T) {
+	needs := talkedWithBoth()
+	const finding = "src/basket/index.js, line 2: basket points sideways to goods. Only the root may use goods. Write what basket needs in basket."
+	run := orderedImport
+	run.State, run.Tree = web.RunAccepted, &web.TreeCheck{Refused: true, First: finding}
+	needs.Work.Runs = func() ([]web.Run, error) { return []web.Run{run}, nil }
+	needs.Map = web.MapNeeds{Show: func(web.MapLook) (web.Drawing, error) {
+		return web.Drawing{Revision: 1, Digest: "d", Accepted: true, Parts: []web.MapBox{{ID: "a", Name: "Shop"}}}, nil
+	}}
+	if r := drawnAt(t, "break-wide", needs, "kept-1", "architecture", false, nil); r.Aside > 2 {
+		t.Errorf("they stand %d pixels aside", r.Aside)
 	}
 }

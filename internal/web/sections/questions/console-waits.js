@@ -65,9 +65,6 @@ function worker(words, w) {
 function result(words, w, repairNote) {
   const {run, can} = w, actions = [];
   if (!run) return actions;
-  // What is not in the work, or what it still needs, has to be known before it is accepted.
-  const told = [run.state === "finished" && run.why, run.sentBack].filter(Boolean).join("\n");
-  if (told) shortened(words, "cw-body cw-back", told, 10);
   if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
   const add = (label, action, fields) => actions.push({label, action, fields});
   const goes = can.goon && (!run.next || run.cut || run.held);
@@ -95,6 +92,9 @@ function result(words, w, repairNote) {
     }, "cv-act quiet", {"aria-expanded": "false"}));
     for (const limit of tree.Limits || []) words.append(make("small", "tree-note", limit));
   }
+  // What is not in the work, or what it still needs, has to be known before it is accepted.
+  const told = [run.state === "finished" && run.why, run.sentBack].filter(Boolean).join("\n");
+  if (told) shortened(words, "cw-body cw-back", told, 10);
   if (run.joining) words.append(make("span", "cw-body", "Connecting the branch…"));
   if (run.join) words.append(make("span", "cw-body", run.join));
   if (run.canUndoJoin) add("Choose again", "undojoin");
@@ -114,7 +114,7 @@ function result(words, w, repairNote) {
   if (goes && run.repaired && !broken) {
     const note = repairNote(run.id);
     words.append(note);
-    add("Send it back", "goon", {get text() { return note.value; }});
+    add("Send it back, I ordered it", "goon", {get text() { return ("I ordered what was taken out when this work was sent back. Put it back and leave it in. " + note.value).trim(); }});
   }
   if (goes && (run.conflict?.length || /conflict marks/.test(run.refused))) add("Let a worker repair it", "goon", {repair: true});
   if (run.reviewWhy) words.append(make("span", "", "Review incomplete. " + run.reviewWhy));

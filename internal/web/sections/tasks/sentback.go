@@ -16,7 +16,7 @@ func (r Run) sentBack() string {
 	if r.Unchanged {
 		out = append(out, "It was sent back, and nothing was changed.")
 	}
-	if says := r.afterRepair(); says != "" && r.Why == "" { // else Why tells what is not in it any more
+	if says := r.afterRepair(); says != "" && r.Why == "" && (r.Tree == nil || !r.Tree.Refused) { // else it is told already, or asked
 		out = append(out, "After it was sent back the worker says:", says)
 	}
 	return strings.Join(out, "\n")

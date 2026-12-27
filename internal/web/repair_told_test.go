@@ -22,11 +22,17 @@ func TestRepairIsToldInTheConversation(t *testing.T) {
 	const takenOut = "Marshal sent this work back once: shop.js, line 1 points sideways to store. That is not in the work any more. If you ordered it, send the work back and say so."
 	sent := make(chan string, 1)
 	needs := talkedWithBoth()
+	stays := orderedImport
+	const finding = "src/basket/orders.js, line 2: basket points sideways to orders."
+	stays.ID, stays.Task, stays.Why = "r5", web.Task{Do: "Leave the orders import"}, takenOut
+	stays.Tree = &web.TreeCheck{Refused: true, First: finding, Findings: []web.TreeFinding{{Text: finding}}}
+	needs.Work.FixTree = func(context.Context, string, string, string) <-chan web.WorkEvent { return nil }
+	needs.Work.Decline = func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
 	needs.Work.Runs = func() ([]web.Run, error) {
 		same := web.Run{ID: "r2", Task: web.Task{Do: "Add a reorder"}, State: web.RunFinished, Into: "main", Unchanged: true}
 		out := web.Run{ID: "r3", Task: web.Task{Do: "Use the store"}, State: web.RunFinished, Into: "main", Why: takenOut, Report: orderedImport.Report}
 		plain := web.Run{ID: "r4", Task: web.Task{Do: "Write the notes"}, State: web.RunFinished, Into: "main", Report: "Wrote the notes."}
-		return []web.Run{orderedImport, same, out, plain}, nil
+		return []web.Run{orderedImport, same, out, plain, stays}, nil
 	}
 	needs.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
 	needs.Work.GoOn = func(ctx context.Context, run, note string, _ web.WorkWith) <-chan web.WorkEvent {
@@ -56,11 +62,17 @@ func TestRepairIsToldInTheConversation(t *testing.T) {
 	if got := b.says(of("Write the notes")); strings.Contains(got, "sent") {
 		t.Errorf("work that nobody sent back says %s", got)
 	}
+	// What still breaks a rule is asked first and once: then the rest is short, and the worker's words stay in Tasks.
+	got = b.says(of("Leave the orders import"), finding, takenOut)
+	if strings.Count(got, finding) != 1 || strings.Index(got, finding) > strings.Index(got, takenOut) || strings.Contains(got, "the worker says") {
+		t.Errorf("the card with the choices says %s", got)
+	}
+	b.says(`[...document.querySelectorAll("#console-waits li")].find(n => n.textContent.includes("Leave the orders import")).textContent`, "Accept", "Fix again", "Decline")
 	b.run(`globalThis.card = [...document.querySelectorAll("#console-waits li")].find(n => n.textContent.includes("Import the goods"));
-	  card.querySelector("input").value = "I ordered that import. Keep it."; press(card, "Send it back")`)
+	  card.querySelector("input").value = "Keep it, also when a check complains."; press(card, "Send it back, I ordered it")`)
 	select {
 	case got := <-sent:
-		if got != "r1 I ordered that import. Keep it." {
+		if got != "r1 I ordered what was taken out when this work was sent back. Put it back and leave it in. Keep it, also when a check complains." {
 			t.Errorf("went back as %q", got)
 		}
 	case <-time.After(5 * time.Second):
