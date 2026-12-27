@@ -39,7 +39,7 @@ func (h *Head) Functions(ctx context.Context) []Function {
 	if open {
 		why = "The worker is still running."
 	} else if asks {
-		why = "A worker waits for your Yes."
+		why = "A worker waits for you to press Start."
 	}
 	if !review.Ready {
 		review.Why = why

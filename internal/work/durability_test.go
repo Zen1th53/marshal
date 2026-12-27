@@ -265,6 +265,9 @@ func TestRestartAtCheckoutBoundaries(t *testing.T) {
 				case "diff-tree":
 					return "Ўзбекча\n😀\x00", "", 0
 				case "--literal-pathspecs":
+					if a[1] == "status" {
+						return "", "", 0
+					}
 					if a[5] != index {
 						return "", "", 1
 					}
@@ -471,5 +474,83 @@ func TestEveryTruncatedRecordStaysIntact(t *testing.T) {
 			t.Log(whole.Key, len(whole.Data), "cuts")
 			n.Store.Save(whole)
 		}
+	}
+}
+
+func TestInterruptedFiles(t *testing.T) {
+	for _, content := range []string{"worker", "later edit", "added"} {
+		t.Run(content, func(t *testing.T) {
+			n := Needs{Store: memory(), Folder: t.TempDir(), WorkersFolder: t.TempDir()}
+			put(t, n.Folder, "file", content)
+			h := connected(n)
+			k := kept{Run: Run{ID: "run", State: RunFinished, Branch: "worker"}, PendingInto: "main", PendingSource: "source", Checkout: deliver.Checkout{Folder: n.Folder, Base: "base", Result: "result"}}
+			if err := h.save(k); err != nil {
+				t.Fatal(err)
+			}
+			h.workers.Git = func(_ context.Context, _ string, a ...string) (string, string, int) {
+				switch a[0] {
+				case "rev-parse":
+					return "base", "", 0
+				case "symbolic-ref":
+					return "refs/heads/main", "", 0
+				case "merge-base":
+					if a[3] == "base" {
+						return "", "", 1
+					}
+				case "diff-tree":
+					return "file\x00", "", 0
+				case "hash-object":
+					if content != "later edit" {
+						return "worker-id", "", 0
+					}
+					return "edit-id", "", 0
+				case "--literal-pathspecs":
+					switch a[1] {
+					case "status":
+						if content == "added" {
+							return "?? file\x00", "", 0
+						}
+						return " M file\x00", "", 0
+					case "diff":
+					case "ls-tree":
+						if a[3] == "base" {
+							if content == "added" {
+								return "", "", 0
+							}
+							return "100644 blob base-id\tfile\x00", "", 0
+						}
+						return "100644 blob worker-id\tfile\x00", "", 0
+					case "restore":
+						if content == "added" {
+							return "", "", 1
+						}
+						put(t, n.Folder, "file", "base")
+					default:
+						t.Fatal(a)
+					}
+				default:
+					t.Fatal(a)
+				}
+				return "", "", 0
+			}
+			runs, err := h.SavedRuns()
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(n.Folder + "/file")
+			if content == "added" {
+				if !os.IsNotExist(err) {
+					t.Fatal("added file remains")
+				}
+				return
+			}
+			if content == "worker" {
+				if err != nil || string(data) != "base" {
+					t.Fatal("interrupted files remain", string(data), err)
+				}
+			} else if err != nil || string(data) != content || !strings.Contains(runs[0].Why, "interrupted merge") {
+				t.Fatal("later edit lost or unexplained", string(data), runs[0].Why)
+			}
+		})
 	}
 }

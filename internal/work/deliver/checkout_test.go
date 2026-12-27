@@ -100,3 +100,10 @@ func TestDeliveryStopsAtEachRefusal(t *testing.T) {
 		})
 	}
 }
+
+func TestUncommittedFilesHaveNoAssumedAuthor(t *testing.T) {
+	message := (&InTheWay{Files: []string{"main.go"}}).Error()
+	if strings.Contains(message, "your own") || !strings.Contains(message, "main.go") {
+		t.Fatal(message)
+	}
+}

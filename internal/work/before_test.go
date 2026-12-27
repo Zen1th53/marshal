@@ -95,7 +95,7 @@ func TestOwnChangesSaidInWords(t *testing.T) {
 	put(t, b.repo, "a.txt", "staged\n")
 	b.git("add", "a.txt")
 	put(t, b.repo, "a.txt", "loose\n")
-	if now := b.run(r.ID); len(now.InTheWay) != 0 || !strings.Contains(now.Why, "also changes a.txt, and there you have changes of your own") {
+	if now := b.run(r.ID); len(now.InTheWay) != 0 || !strings.Contains(now.Why, "also changes a.txt. There are uncommitted changes there.") || strings.Contains(now.Why, "your own") {
 		t.Errorf("%+v", now)
 	}
 	b.git("reset", "-q", "--hard")

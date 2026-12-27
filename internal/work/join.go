@@ -38,6 +38,11 @@ func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Even
 		return refuse("There is no branch waiting to be connected.")
 	}
 	j, err := h.begin(ctx, about{what: "join", run: run, title: k.Task.Title, terms: k.Terms.in(k.Mode)}, func(ctx context.Context, j *job) Event {
+		lock, err := h.hold()
+		if err != nil {
+			return Event{Kind: Failed, Text: err.Error()}
+		}
+		k.JoinLock = lock
 		if err := h.setJoin(k, j.id, ""); err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
@@ -52,6 +57,13 @@ func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Even
 			id = ""
 		}
 		if err := h.setJoin(k, id, joined); err != nil {
+			withdrawn, clearErr := h.clearUnfinishedJoin(&k)
+			if clearErr != nil {
+				return Event{Kind: Failed, Text: clearErr.Error()}
+			}
+			if withdrawn && errors.Is(err, staleDecision) {
+				return Event{Kind: Finished, Stopped: true}
+			}
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		return last
@@ -79,7 +91,22 @@ func (h *Head) UndoJoin(run, decision string) error {
 	return err
 }
 
+func (h *Head) clearUnfinishedJoin(k *kept) (withdrawn bool, err error) {
+	err = h.change(k.ID, func(now *kept) {
+		withdrawn = now.JoinJob != k.JoinJob || now.State == RunDeclined || now.State == RunAccepted
+		if now.JoinJob == k.JoinJob && now.Joined == "" {
+			now.clearJoin()
+		}
+		*k = *now
+	})
+	return withdrawn, err
+}
+
 func (k *kept) clearJoin() {
+	if k.Joined != "" {
+		k.Check = nil
+	}
+	k.JoinLock = ""
 	k.JoinJob, k.Joined, k.JoinBase, k.ConnectBranch = "", "", "", nil
 	k.checkReview()
 }
@@ -123,8 +150,9 @@ func (h *Head) setJoin(k kept, jobID, result string) error {
 	}
 	return h.updateRun(k.ID, func(now *kept) error {
 		// The click checks the full decision. Publishing the same job can
-		// cross a review, but never an undo or a change of source or place.
+		// cross a review, test result or follow-up update, but never an undo or a change of source or place.
 		if k.JoinJob != "" {
+			k.Check, k.Next = now.Check, now.Next
 			k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin = now.ReviewID, now.Reviewing, now.ReviewTip, now.ReviewJoin
 		}
 		if now.decision() != k.decision() || now.State == RunAccepted || now.State == RunDeclined || now.PendingSource != "" {
@@ -133,6 +161,10 @@ func (h *Head) setJoin(k kept, jobID, result string) error {
 		if jobID == "" {
 			now.clearJoin()
 		} else {
+			if now.Joined != result {
+				now.Check = nil
+			}
+			now.JoinLock = k.JoinLock
 			now.JoinBase = k.JoinBase
 			now.JoinJob, now.Joined, now.ConnectBranch = jobID, result, new(true)
 			now.checkReview()
@@ -214,6 +246,17 @@ func (h *Head) checkJoin(ctx context.Context, k kept, before, after string) erro
 
 func (h *Head) applyJoin(ctx context.Context, k kept, combined string) (string, error) {
 	result, err := connect.Apply(ctx, connect.Git(h.workers.Git), k.Top, combined, k.Joined)
+	if errors.Is(err, connect.Conflict) {
+		if saveErr := h.updateRun(k.ID, func(now *kept) error {
+			if now.JoinJob != k.JoinJob || now.Joined != k.Joined {
+				return staleDecision
+			}
+			now.clearJoin()
+			return nil
+		}); saveErr != nil {
+			return "", saveErr
+		}
+	}
 	if err != nil {
 		return "", err
 	}

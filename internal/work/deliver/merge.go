@@ -20,8 +20,11 @@ var SourceChanged = errors.New("The source branch has changed. Review the new ch
 // Checkout records the exact transition before Git updates an open checkout.
 type Checkout struct{ Folder, Base, Result string }
 
+// LeftFiles marks an interrupted checkout with changes that cannot safely be undone.
+var LeftFiles = errors.New("An interrupted merge may have left files from this work in the folder. Check the changes before continuing.")
+
 // Finish advances only the named branch when a completed checkout was
-// interrupted before its ref update. Never rewrite files during recovery.
+// interrupted before its ref update. With the old index, undo only verified writes.
 func (c Checkout) Finish(ctx context.Context, git Git, branch string) (bool, error) {
 	failed := errors.New("Git could not verify the interrupted checkout. Check your staged files before continuing.")
 	if !onBranch(ctx, git, c.Folder, branch, c.Base) {
@@ -46,8 +49,20 @@ func (c Checkout) Finish(ctx context.Context, git Git, branch string) (bool, err
 		}
 		return true, nil
 	}
-	if before, err := matches(c.Base); before || err != nil {
+	if before, err := matches(c.Base); err != nil {
 		return false, err
+	} else if before {
+		files, known := Own(ctx, git, c.Folder, split(paths))
+		if !known {
+			return false, LeftFiles
+		}
+		var warning error
+		for _, file := range files {
+			if !c.restore(ctx, git, branch, file) {
+				warning = LeftFiles
+			}
+		}
+		return false, warning
 	}
 	if after, err := matches(c.Result); !after || err != nil {
 		return false, failed
@@ -59,6 +74,59 @@ func (c Checkout) Finish(ctx context.Context, git Git, branch string) (bool, err
 		return false, failed
 	}
 	return true, nil
+}
+
+// The index still holds Base. Compare raw bytes and permissions so a
+// filter or a later edit cannot make a different file look like Result.
+func (c Checkout) restore(ctx context.Context, git Git, branch, file string) bool {
+	entry, _, code := git(ctx, c.Folder, "--literal-pathspecs", "ls-tree", "-z", c.Result, "--", file)
+	if code != 0 || !filepath.IsLocal(file) {
+		return false
+	}
+	path := filepath.Join(c.Folder, file)
+	info, err := os.Lstat(path)
+	if entry == "" {
+		if !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	} else {
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+		mode := "100644"
+		if info.Mode()&0100 != 0 {
+			mode = "100755"
+		}
+		hash, _, code := git(ctx, c.Folder, "hash-object", "--no-filters", "--", file)
+		if code != 0 || entry != mode+" blob "+strings.TrimSpace(hash)+"\t"+file+"\x00" {
+			return false
+		}
+	}
+	base, _, code := git(ctx, c.Folder, "--literal-pathspecs", "ls-tree", "-z", c.Base, "--", file)
+	if code != 0 || !onBranch(ctx, git, c.Folder, branch, c.Base) {
+		return false
+	}
+	if info != nil {
+		root, err := os.OpenRoot(c.Folder)
+		if err != nil {
+			return false
+		}
+		defer root.Close()
+		current, err := root.Lstat(file)
+		if err != nil || !os.SameFile(info, current) || current.Size() != info.Size() || current.ModTime() != info.ModTime() || current.Mode() != info.Mode() {
+			return false
+		}
+		if base == "" {
+			return root.Remove(file) == nil
+		}
+	} else if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	if !strings.HasPrefix(base, "100644 blob ") && !strings.HasPrefix(base, "100755 blob ") {
+		return false
+	}
+	_, _, code = git(ctx, c.Folder, "--literal-pathspecs", "restore", "--worktree", "--source="+c.Base, "--", file)
+	return code == 0
 }
 
 // Merge joins the worker's branch into the user's branch and keeps the history
@@ -233,7 +301,7 @@ type InTheWay struct {
 }
 
 func (w *InTheWay) Error() string {
-	return fmt.Sprintf("Nothing was merged, because this work changes %s, and there you have changes of your own that are in no commit. No worker can repair that: commit your changes or put them aside, then accept this work again.", display(w.Files))
+	return fmt.Sprintf("Nothing was merged because there are uncommitted changes in %s. No worker can repair that. Check the changes and save them or put them aside before accepting this work.", display(w.Files))
 }
 
 // Has reports whether a commit is in the history of another one.

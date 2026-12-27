@@ -48,6 +48,16 @@ func (f Files) Fit(ctx context.Context) bool {
 	if _, _, code := f.Git(ctx, f.Folder, append([]string{"check-ignore", "--"}, f.Names...)...); code != 1 {
 		return false
 	}
+	// A staged deletion can leave an untracked copy invisible to diff.
+	deleted, _, code := f.on(ctx, f.Git, "diff", "--cached", "--no-renames", "--diff-filter=D", "--name-only", "-z")
+	if code != 0 {
+		return false
+	}
+	for _, name := range names(deleted) {
+		if _, err := os.Lstat(f.path(name)); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
 	staged, _, one := f.on(ctx, f.Git, "diff", "--cached", "--name-only", "-z")
 	loose, _, other := f.on(ctx, f.Git, "diff", "--name-only", "-z")
 	return one == 0 && other == 0 && !slices.ContainsFunc(names(loose), func(name string) bool { return slices.Contains(names(staged), name) })

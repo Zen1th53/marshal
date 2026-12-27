@@ -28,6 +28,7 @@ const runKind = "work-run"
 
 // kept is what the store has of a run.
 type kept struct {
+	JoinLock        string // held by the Marshal preparing this connection
 	JoinBase        string // destination used for the detached connection
 	JoinJob, Joined string // choice generation and detached commit
 	ConnectBranch   *bool  // nil while a connection is undecided
@@ -114,13 +115,20 @@ func (h *Head) reconcile(k kept) (kept, error) {
 	case 1:
 		if c := now.Checkout; c.Folder != "" {
 			if tip != c.Base {
-				return now, errors.New("The destination changed after an interrupted merge. Check the branch and staged files.")
+				now.clearPending()
+				now.Why = strings.TrimSpace(now.Why + " The destination changed after an interrupted merge. Check the branch and staged files.")
+				if err := h.save(now); err != nil {
+					return k, err
+				}
+				return now, nil
 			}
 			if !deliver.Has(ctx, git, now.Top, c.Base, c.Result) || !deliver.Has(ctx, git, now.Top, now.PendingSource, c.Result) {
 				return now, errors.New("Git could not verify the saved merge result.")
 			}
 			done, err := c.Finish(ctx, git, now.PendingInto)
-			if err != nil {
+			if errors.Is(err, deliver.LeftFiles) {
+				now.Why = strings.TrimSpace(now.Why + " " + err.Error())
+			} else if err != nil {
 				return now, err
 			}
 			if done {
@@ -159,6 +167,12 @@ func (h *Head) everyRun() ([]kept, error) {
 		}
 		if h.lost(k) {
 			k = h.settleLost(k)
+		}
+		if k.JoinJob != "" && k.Joined == "" && h.lostJoin(k) {
+			_, err = h.clearUnfinishedJoin(&k)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if k.Reviewing && h.lostReview(k) {
 			k = h.settleReview(k)
@@ -212,6 +226,7 @@ func (h *Head) runs(look bool) ([]Run, error) {
 			k.Why = refusal.Error()
 		}
 		k.CanUndoJoin = k.ConnectBranch != nil && k.State != RunAccepted && k.State != RunDeclined
+		k.connecting = k.CanUndoJoin && k.JoinJob != "" && k.Joined == ""
 		h.live(&k.Run)
 		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State != RunAccepted && k.State != RunDeclined && k.State != Running {
 			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}
@@ -290,6 +305,22 @@ func (h *Head) live(r *Run) {
 		q := j.asked[0]
 		r.Question = &q
 	}
+}
+
+func (h *Head) lostJoin(k kept) bool {
+	h.mu.Lock()
+	mine := k.JoinLock == h.lock
+	h.mu.Unlock()
+	if !mine {
+		return !alive.Held(k.JoinLock)
+	}
+	j := h.job(k.JoinJob)
+	if j == nil {
+		return true
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.ended
 }
 
 // lostReview reports whether a run is saved as being reviewed and nobody does it.

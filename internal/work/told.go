@@ -23,6 +23,7 @@ func (h *Head) waiting() (string, error) {
 		return "", err
 	}
 	var all []string
+	title := "This waits for the user:"
 	for _, j := range h.Jobs() {
 		if j.Question != nil {
 			all = append(all, fmt.Sprintf("the %s “%s” (%s) asks, and the user answers with a click: %s", j.What, j.Title, cmp.Or(j.Run, j.ID), oneLine(j.Question.Text, 300)))
@@ -34,6 +35,9 @@ func (h *Head) waiting() (string, error) {
 	for _, r := range runs {
 		if !waitsForWord(r) && r.Wants != WantsCut || r.State == RunFinished && r.Empty {
 			continue
+		}
+		if r.connecting {
+			title = "Pending work and connections in progress:"
 		}
 		line := fmt.Sprintf("“%s” (run %s): %s", r.Task.Title, r.ID, stateWords(r))
 		switch {
@@ -57,7 +61,7 @@ func (h *Head) waiting() (string, error) {
 	if len(all) == 0 {
 		return "Nothing waits for the user.", nil
 	}
-	return "This waits for the user:\n- " + strings.Join(all, "\n- "), nil
+	return title + "\n- " + strings.Join(all, "\n- "), nil
 }
 
 // The lists that can be read page by page, by their names for the engine.

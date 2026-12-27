@@ -70,11 +70,17 @@ func Save(ctx context.Context, git Git, path, worker string) (string, error) {
 	return commit(ctx, git, path, tree, worker)
 }
 
+// Conflict means Git could not combine the prepared connection with the destination.
+var Conflict = errors.New("The connection no longer fits. Connect the branch again or keep it separate.")
+
 // Apply keeps the combined worker and destination history as the first parent.
 func Apply(ctx context.Context, git Git, top, combined, prepared string) (string, error) {
 	tree, _, code := git(ctx, top, "merge-tree", "--write-tree", combined, prepared)
 	if code != 0 {
-		return "", errors.New("The connection no longer fits. Choose again before merging.")
+		if code == 1 {
+			return "", Conflict
+		}
+		return "", errors.New("Git could not apply the connection.")
 	}
 	return commit(ctx, git, top, tree, combined)
 }

@@ -154,12 +154,14 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 				return Delivery{}, "", err
 			}
 		}
-		owner, err := h.reservation(k)
-		if err != nil {
-			return Delivery{}, "", err
-		}
-		if owner == "" {
-			return Delivery{}, "", errors.New("Another worker has this branch. Merge or put aside its work first.")
+		if !k.Brought {
+			owner, err := h.reservation(k)
+			if err != nil {
+				return Delivery{}, "", err
+			}
+			if owner == "" {
+				return Delivery{}, "", errors.New("Another worker has this branch. Merge or put aside its work first.")
+			}
 		}
 	} else {
 		k.Scope = TreeHead{}
@@ -330,6 +332,9 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 	err = h.change(run, func(k *kept) { k.State = RunDeclined; k.clearPending() })
 	if err != nil {
 		return Delivery{}, errors.New("The decision could not be saved. The work was left in place.")
+	}
+	if k.JoinJob != "" && k.Joined == "" {
+		h.Stop(k.JoinJob)
 	}
 	h.clear(context.WithoutCancel(ctx), k)
 	for _, old := range all {
