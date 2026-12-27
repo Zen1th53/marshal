@@ -17,9 +17,9 @@ type Counter struct {
 }
 
 type state struct {
-	Answer, ID, PublicKey string
-	Registered            bool
-	Last                  time.Time
+	Answer, ID, PublicKey, Origin string
+	Registered                    bool
+	Last                          time.Time
 }
 
 var unavailable = errors.New("Marshal could not save the usage count choice.")

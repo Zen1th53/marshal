@@ -215,3 +215,24 @@ func TestDroppedCountRetriesWithoutRegisteringAgain(t *testing.T) {
 		t.Fatal("dropped count was not retried")
 	}
 }
+
+func TestCountIdentityStaysWithItsServer(t *testing.T) {
+	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "")
+	first := httptest.NewServer(&cloud{t: t})
+	defer first.Close()
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("sent identity to a different server") }))
+	defer other.Close()
+	now := time.Now()
+	c := count.Counter{Folder: t.TempDir(), Address: first.URL, Enabled: func() bool { return true }, Version: "1.1.1", Now: func() time.Time { return now }}
+	ctx := context.Background()
+	if err := c.Set(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	c.Start(ctx)
+	now = now.Add(25 * time.Hour)
+	c.Address = other.URL
+	c.Start(ctx)
+	if err := c.Set(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+}

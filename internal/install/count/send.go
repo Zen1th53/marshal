@@ -32,7 +32,14 @@ func (c Counter) bodies(s *state, save func() error, kind string) (string, strin
 	if !release.MatchString(version) {
 		return "", ""
 	}
+	// A different build may point to a different service. Never send an
+	// existing identifier there, even to withdraw permission.
+	origin := strings.TrimSuffix(c.Address, "/")
+	if s.ID != "" && s.Origin != origin {
+		return "", ""
+	}
 	if s.ID == "" {
+		s.Origin = origin
 		pub, _, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			return "", ""
