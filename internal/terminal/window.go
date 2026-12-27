@@ -738,7 +738,7 @@ func (w *window) paint() {
 		v.Beside, v.Second = b.entries, w.movingOf(b)
 		v.SecondArrives = w.writesOut(b)
 		v.SecondToDo = b.toDo()
-		v.Together = !w.at.turn.unasked && (!w.at.turn.ended || !b.turn.ended)
+		v.Together = !w.at.turn.unasked
 	}
 	v.Status.Parts = w.status()
 	// Its rows are there at once, so that nothing below them moves later.

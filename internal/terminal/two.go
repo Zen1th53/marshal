@@ -110,10 +110,35 @@ func (k *talk) holds(key int) *talk {
 
 // join puts the reply that came beside a talk at its end.
 func (k *talk) join(b *talk) {
+	middle := len(k.entries)
 	k.entries = append(k.entries, b.entries...)
+	if !k.turn.unasked {
+		k.markColumns(middle)
+	}
 	k.facts, k.buttons = merged(k.facts, b.facts), merged(k.buttons, b.buttons)
 	k.signIns, k.heads = merged(k.signIns, b.signIns), merged(k.heads, b.heads)
 	k.beside = nil
+}
+
+// markColumns keeps both replies together, including messages added during the turn.
+func (k *talk) markColumns(middle int) {
+	first := middle
+	for first > 0 {
+		e := k.entries[first-1]
+		if e.Kind == screen.You && e.Note == "" {
+			break
+		}
+		first--
+	}
+	if first == middle || k.entries[first].Kind != screen.Named || k.entries[first].Second {
+		return
+	}
+	for i := first; i < middle; i++ {
+		k.entries[i].Column = 1
+	}
+	for i := middle; i < len(k.entries); i++ {
+		k.entries[i].Column = 2
+	}
 }
 
 func merged[V any](a, b map[int]V) map[int]V {

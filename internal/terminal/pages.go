@@ -416,6 +416,9 @@ func (w *window) put(conversation string, past []Past) {
 		if first < len(k.entries) && !named { // only the first piece carries the time
 			k.entries[first].At = at
 		}
+		if m.BySecond {
+			k.markColumns(first - 1)
+		}
 		k.turn, k.trouble = nil, false
 	}
 	finish()

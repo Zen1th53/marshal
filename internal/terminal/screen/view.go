@@ -55,6 +55,7 @@ const (
 type Entry struct {
 	Key, Rev int
 	Kind     EntryKind
+	Column   int    // finished pair: 1 for the lead, 2 for the second, otherwise 0
 	Second   bool   // on Named, marks the second model
 	At       string // clock time at the beginning of a message or reply, else ""
 	Title    string // of a card; "" is "Question"
@@ -211,7 +212,7 @@ type View struct {
 	QuitWarning   string
 	Entries       []Entry
 	Beside        []Entry // of the second model, whose reply comes beside the last one of Entries
-	Together      bool    // both were asked and at least one is still working
+	Together      bool    // both were asked on the current turn
 	SecondToDo    []Entry
 	Second        Moving   // the moving line of that one
 	Greeting      []string // while there are no entries
