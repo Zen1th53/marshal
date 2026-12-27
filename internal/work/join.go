@@ -10,7 +10,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
-const repairFirst = "Open Tasks and choose Go on to fix the work before connecting it."
+const repairFirst = "In Tasks, choose Go on to send the work back for repair, or choose Decline."
+
+func (k kept) failedJoin() error {
+	if k.State == RunFailed && len(k.Join) > 0 {
+		return errors.New(strings.TrimSpace(k.Why + " " + repairFirst))
+	}
+	return nil
+}
 
 // JoinTreeAt starts a connection only for the Run.Decision shown by the window.
 func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Event {
@@ -180,7 +187,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept) (string, Event)
 		return fail(err)
 	}
 	message := "Connect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
-	_, last := h.converse(ctx, j, Worker, f.Work, choice, k.Language, Message{Text: message})
+	_, last := h.converse(ctx, j, Worker, f.Work, choice, h.replyLanguage(k.Language), Message{Text: message})
 	if last.Kind != Finished || last.Stopped || ctx.Err() != nil {
 		return "", last
 	}

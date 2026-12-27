@@ -117,6 +117,9 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 	}
 	c := TreeChange{Scope: k.Scope, Repository: k.Top, Sub: k.Sub, Base: base, Result: result, Joining: joining}
 	if joining && len(k.Join) > 0 {
+		if err := k.failedJoin(); err != nil {
+			return "", err
+		}
 		if k.ConnectBranch == nil {
 			return "", errors.New("Choose whether to connect the branch before merging.")
 		}

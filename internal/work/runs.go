@@ -46,6 +46,7 @@ type kept struct {
 
 	ComparisonFailed                bool
 	ReviewID, ReviewTip, ReviewJoin string
+	ReviewConversation              string // tool conversation for a merge after review
 	PendingInto, PendingSource      string
 	Checkout                        deliver.Checkout
 	LocalBranch                     string // where an interrupted delivery was saving local files
@@ -205,10 +206,10 @@ func (h *Head) runs(look bool) ([]Run, error) {
 			k.Why = strings.TrimSpace(k.Why + " Marshal started saving your local changes. Check the files, staging and branch " + k.LocalBranch + " before continuing.")
 		}
 		k.Decision = k.decision()
-		if k.State == RunFailed && len(k.Join) > 0 {
+		if refusal := k.failedJoin(); refusal != nil {
 			k.Join = nil
 			k.clearJoin()
-			k.Why = strings.TrimSpace(k.Why + " " + repairFirst)
+			k.Why = refusal.Error()
 		}
 		k.CanUndoJoin = k.ConnectBranch != nil && k.State != RunAccepted && k.State != RunDeclined
 		h.live(&k.Run)

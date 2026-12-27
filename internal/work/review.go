@@ -46,6 +46,7 @@ func (h *Head) ResumeReviews() (n int) {
 			mine = k.ReviewAgain && !k.Reviewing
 			k.ReviewAgain = false // so that no other Marshal takes it too
 			o, tries = k.Reviewed, k.ReviewTries+1
+			o.Terms.conversation = k.ReviewConversation
 		}) != nil || !mine {
 			continue
 		}
@@ -81,6 +82,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 			}
 			started = true
 			k.ReviewID = j.id
+			k.ReviewConversation = o.Terms.conversation
 			k.Reviewing, k.ReviewWhy, k.ReviewLock = true, "", lock
 			k.Reviewed, k.ReviewAgain, k.ReviewTries = o, false, tries
 			k.Reviewed.Run = k.ID
@@ -192,6 +194,7 @@ func (h *Head) look(ctx context.Context, j *job, top, sub, from, to string, t Ta
 	}()
 
 	j.named = h.named(folder.Path, sub)
+	spoken = h.replyLanguage(spoken)
 	text := review.Brief(spoken.Ask(), t.Title, t.Do, t.Done, patch, paths, "git diff "+from+" "+to)
 	answer, last := h.converse(ctx, j, Reviewer, folder.Work, choice, spoken, Message{Text: text})
 	if last.Kind == Failed || last.Stopped {

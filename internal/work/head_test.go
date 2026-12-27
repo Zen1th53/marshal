@@ -439,13 +439,31 @@ func TestOrdinaryBuildAndMerge(t *testing.T) {
 			b.needs.Resolve = nil
 			b.needs.OpenWorker = nil
 			b.needs.CheckTree = nil
-			run := b.build("Say hello")
+			b.needs.ReplyLanguage = func() string { return "Answer in Russian." }
+			var notice Happening
+			b.needs.Happened = func(e Happening) {
+				if e.What == "merge" {
+					notice = e
+				}
+			}
+			s := b.scripted(func(folder, text string, _ <-chan struct{}) string {
+				put(t, folder, "hello.txt", "hello\n")
+				return "Done."
+			})
+			last := b.read(b.Build(t.Context(), BuildOrder{Origin: "functions", Task: Task{Title: "Write the greeting with a newline"}, Engine: EngineChoice{Engine: "played"}}))
+			if last.Kind != Finished || strings.Count(s.texts(), "Answer in Russian.") != 2 || strings.Contains(s.texts(), "Write to the user in English") {
+				t.Fatal(last, s.texts())
+			}
+			run := b.run(last.Job)
 			k, err := b.load(run.ID)
 			if err != nil || k.Owner != "" || k.Scope.Folder != "" || k.Task.Head != "" {
 				t.Fatal(k, err)
 			}
-			if _, err := b.Accept(t.Context(), run.ID); err != nil {
+			if _, _, err := b.Decide(t.Context(), run.ID, run.Decision, true, "", nil); err != nil {
 				t.Fatal(err)
+			}
+			if run.Origin != "functions" || run.Conversation != "" || notice.Run != run.ID || notice.Text != "finished" {
+				t.Fatal(run, notice)
 			}
 			if got := b.git("show", "HEAD:hello.txt"); got != "hello" {
 				t.Fatal(got)

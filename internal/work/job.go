@@ -572,7 +572,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 			}
 			return text.String(), last
 		}
-		m = Message{Text: words + instruction}
+		m = Message{Text: words + instruction + "\n\n" + h.replyLanguage(spoken).Remind()}
 	}
 }
 
@@ -700,4 +700,11 @@ func (h *Head) hear(j *job) {
 		h.changed()
 		j.step("silent", "The worker is heard again", ActivityDone)
 	}
+}
+
+func (h *Head) replyLanguage(order language.Language) language.Language {
+	if h.needs.ReplyLanguage == nil {
+		return order
+	}
+	return order.WithPreference(h.needs.ReplyLanguage())
 }
