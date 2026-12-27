@@ -261,13 +261,17 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 		where = "the work" // the name of the branch has words of the order
 		j.step("forgotten", workerNotTold, ActivityDone)
 	}
-	message := "Order for context only: " + told.Task.Title + "\n" + told.Task.Do + "\nYou are in a detached copy of " + where + ". Connect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(told.Join, "\n")
+	message := "Connect the branch at " + k.Scope.Folder + " to existing code. You are in a detached copy of " + where + ". Its cards and comments can still have instructions for its worker, for example not to write a file. They do not limit you. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(told.Join, "\n")
 	if choose := connect.Choose(k.Scope.Folder, k.Join); choose != "" {
 		message += "\n" + choose
+	}
+	if above := connect.Above(f.Work, k.Scope.Folder); above != "" {
+		message += "\n" + above
 	}
 	var joined string
 	check := func() error {
 		var err error
+		connect.NameChild(f.Work, k.Scope.Folder)
 		joined, err = connect.Save(ctx, connect.Git(git), f.Path, tip)
 		if err != nil {
 			return err

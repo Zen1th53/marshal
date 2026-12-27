@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// Check for a new use in the parent, including passing a child function
-// to a registry. An import or a comment alone does not wire anything.
+// Check for a new use in the parent: a call, a child function passed to a registry, or data that
+// the parent hands on. An import or a comment alone does not wire anything.
 func usesChild(ctx context.Context, git Git, top, file, folder, before, after string) bool {
 	read := func(commit string) (map[string]int, bool) {
 		text, _, status := git(ctx, top, "show", commit+":"+file)
@@ -37,16 +37,46 @@ func usesChild(ctx context.Context, git Git, top, file, folder, before, after st
 			names[name] = true
 		}
 		uses := map[string]int{}
-		ast.Inspect(f, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
+		unused := map[ast.Expr]bool{} // a value given to nothing but "_", or only a type
+		onlyType := func(t ast.Expr) {
+			if t == nil {
+				return
 			}
-			for _, expr := range append(call.Args, call.Fun) {
-				if sel, ok := expr.(*ast.SelectorExpr); ok {
-					if id, ok := sel.X.(*ast.Ident); ok && names[id.Name] {
-						uses[sel.Sel.Name]++
-					}
+			ast.Inspect(t, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok {
+					unused[sel] = true
+				}
+				return true
+			})
+		}
+		blank := func(names, values []ast.Expr) {
+			for _, name := range names {
+				if id, ok := name.(*ast.Ident); !ok || id.Name != "_" {
+					return
+				}
+			}
+			for _, value := range values {
+				unused[value] = true
+			}
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.AssignStmt:
+				blank(n.Lhs, n.Rhs)
+			case *ast.Field:
+				onlyType(n.Type)
+			case *ast.TypeSpec:
+				onlyType(n.Type)
+			case *ast.ValueSpec:
+				onlyType(n.Type)
+				var names []ast.Expr
+				for _, name := range n.Names {
+					names = append(names, name)
+				}
+				blank(names, n.Values)
+			case *ast.SelectorExpr:
+				if id, ok := n.X.(*ast.Ident); ok && names[id.Name] && !unused[n] {
+					uses[n.Sel.Name]++
 				}
 			}
 			return true
@@ -66,7 +96,7 @@ func usesChild(ctx context.Context, git Git, top, file, folder, before, after st
 	return false
 }
 
-// Outside Go, require a new call or registration in the named parent file.
+// Outside Go, require a new call, registration or other use in the named parent file.
 // The tree check verifies the references in the combined result.
 var comments = regexp.MustCompile(`(?s)/\*.*?\*/|//[^\n]*|(?m:^\s*#[^\n]*)`)
 var pythonComments = regexp.MustCompile(`#[^\n]*`)
@@ -80,25 +110,27 @@ var pythonFrom = regexp.MustCompile(`(?m)^\s*from\s+([\w.]+)\s+import\s+(\([^)]*
 var pythonImport = regexp.MustCompile(`(?m)^\s*import\s+([\w.]+)\s+as\s+(\w+)`)
 var importedName = regexp.MustCompile(`([\w$]+)(?:\s*(?:\bas\b|:)\s*([\w$]+))?`)
 
-// takenFrom gives the names that this file imports from the branch, with the name of the branch itself.
-func takenFrom(text, folder string) *regexp.Regexp {
-	base := path.Base(folder)
-	names := []string{"(?i:" + regexp.QuoteMeta(base) + ")"}
+// fromBranch tells whether an import path leads into the branch.
+func fromBranch(from, folder string) bool {
+	if strings.HasPrefix(from, "./") || strings.HasPrefix(from, "../") {
+		// A relative path starts at the parent. A sibling can have a child of the same name.
+		target := path.Join(path.Dir(folder), from)
+		return target == folder || strings.HasPrefix(target, folder+"/")
+	}
+	return slices.Contains(strings.FieldsFunc(from, func(r rune) bool { return r == '/' || r == '.' }), path.Base(folder))
+}
+
+// imported gives the names that this file imports from the branch.
+func imported(text, folder string) (names []string) {
 	take := func(from, list string) {
-		if strings.HasPrefix(from, "./") || strings.HasPrefix(from, "../") {
-			// A relative path starts at the parent. A sibling can have a child of the same name.
-			target := path.Join(path.Dir(folder), from)
-			if target != folder && !strings.HasPrefix(target, folder+"/") {
-				return
-			}
-		} else if !slices.Contains(strings.FieldsFunc(from, func(r rune) bool { return r == '/' || r == '.' }), base) {
+		if !fromBranch(from, folder) {
 			return
 		}
 		for _, name := range importedName.FindAllStringSubmatch(list, -1) {
 			if name[2] != "" {
-				names = append(names, regexp.QuoteMeta(name[2]))
+				names = append(names, name[2])
 			} else if name[1] != "type" && name[1] != "as" {
-				names = append(names, regexp.QuoteMeta(name[1]))
+				names = append(names, name[1])
 			}
 		}
 	}
@@ -114,12 +146,60 @@ func takenFrom(text, folder string) *regexp.Regexp {
 	for _, found := range pythonImport.FindAllStringSubmatch(text, -1) {
 		take(found[1], found[2])
 	}
+	return names
+}
+
+// takenFrom matches a name that this file imports from the branch, or the name of the branch itself.
+func takenFrom(text, folder string) *regexp.Regexp {
+	names := []string{"(?i:" + regexp.QuoteMeta(path.Base(folder)) + ")"}
+	for _, name := range imported(text, folder) {
+		names = append(names, regexp.QuoteMeta(name))
+	}
 	return regexp.MustCompile(`(?:^|[^\w$])(?:` + strings.Join(names, "|") + `)(?:$|[^\w$])`)
+}
+
+// A branch can offer data, which nobody calls. Its parent uses it by handing it on.
+var scriptExport = regexp.MustCompile(`\bexport\s+([^;"'()]*?)\s*from\s*["']([^"'\n]+)["']`)
+var onlyTypes = regexp.MustCompile(`\bimport\s+type\s*[{*\w][^;"'()]*?\s+from\s*["'][^"'\n]+["']|\btype\s+[\w$]+(?:\s+as\s+[\w$]+)?`)
+var longText = regexp.MustCompile("(?s)\"\"\".*?\"\"\"|\x27\x27\x27.*?\x27\x27\x27")
+var shortText = regexp.MustCompile(`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'`)
+var template = regexp.MustCompile("(?s)`(?:\\\\.|[^`\\\\])*`")
+var inTemplate = regexp.MustCompile(`\$\{[^}]*\}`)
+var identifier = regexp.MustCompile(`[\w$]+`)
+
+// handedOn counts where the names that a file imports from the branch stand in its code. The
+// imports themselves, texts, fields and keys of the same name are left out.
+func handedOn(text, folder string) map[string]int {
+	uses := map[string]int{}
+	for _, found := range scriptExport.FindAllStringSubmatch(text, -1) {
+		if fromBranch(found[2], folder) && !strings.HasPrefix(found[1], "type ") {
+			uses["export from"]++
+		}
+	}
+	names := imported(onlyTypes.ReplaceAllString(text, ""), folder)
+	for _, re := range []*regexp.Regexp{scriptExport, scriptImport, scriptRequire, pythonFrom, pythonImport, longText, shortText} {
+		text = re.ReplaceAllString(text, ";")
+	}
+	text = template.ReplaceAllStringFunc(text, func(s string) string { return strings.Join(inTemplate.FindAllString(s, -1), ";") })
+	for _, at := range identifier.FindAllStringIndex(text, -1) {
+		name := text[at[0]:at[1]]
+		if !slices.Contains(names, name) {
+			continue
+		}
+		before, after := strings.TrimSpace(text[:at[0]]), strings.TrimSpace(text[at[1]:])
+		field := strings.HasSuffix(before, ".") && !strings.HasSuffix(before, "...")
+		key := strings.HasPrefix(after, ":") && (strings.HasSuffix(before, "{") || strings.HasSuffix(before, ","))
+		if !field && !key {
+			uses[name]++
+		}
+	}
+	return uses
 }
 
 func addedCall(ctx context.Context, git Git, top, file, folder, before, after string) bool {
 	counts := make(map[string]int)
-	for _, commit := range []string{before, after} {
+	var handed [2]map[string]int
+	for i, commit := range []string{before, after} {
 		text, _, code := git(ctx, top, "show", commit+":"+file)
 		if code != 0 {
 			return false
@@ -129,6 +209,7 @@ func addedCall(ctx context.Context, git Git, top, file, folder, before, after st
 		} else {
 			text = comments.ReplaceAllString(text, "")
 		}
+		handed[i] = handedOn(text, folder)
 		child := takenFrom(text, folder)
 		for _, re := range []*regexp.Regexp{scriptImport, scriptRequire, pythonFrom, pythonImport} {
 			text = re.ReplaceAllString(text, ";") // an import alone uses nothing
@@ -146,6 +227,11 @@ func addedCall(ctx context.Context, git Git, top, file, folder, before, after st
 					return true
 				}
 			}
+		}
+	}
+	for name, count := range handed[1] {
+		if count > handed[0][name] {
+			return true
 		}
 	}
 	return false

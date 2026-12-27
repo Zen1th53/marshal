@@ -11,7 +11,7 @@ import (
 type Git func(context.Context, string, ...string) (string, string, int)
 
 // Rule applies to both the worker's requests and the edits made for them.
-const Rule = "A connection may change only files named in the request. It may add or update node.json in the parent folder and edit existing source files in that parent. Connecting a new branch means listing it in its parent's card and adding the smallest call or registration the parent needs to use it. A card alone does not make the code run. Name each file that needs to change."
+const Rule = "A connection may change only files named in the request. It may add or update node.json in the parent folder and edit existing source files in that parent. Connecting a new branch means listing it in its parent's card and adding the smallest call or registration the parent needs to use it. A branch that only offers data, such as a list, is used by handing that data on, for example in an export. List a child by the name of its folder, without the path. A card alone does not make the code run. Name each file that needs to change."
 
 var refused = errors.New("Marshal could not verify the connection. Check that only the requested files changed and try again.")
 
@@ -77,6 +77,10 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 	chooses := choosesCaller(folder, requests)
 	var call, used bool
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	first := false // the parent gets its first card here, so the card above it can need its name
+	for i := 0; i+1 < len(fields); i += 2 {
+		first = first || fields[i] == "A" && fields[i+1] == sub+path.Join(parent, "node.json")
+	}
 	for len(fields) > 0 {
 		if len(fields) < 2 {
 			return refused
@@ -84,6 +88,11 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 		file, ok := strings.CutPrefix(fields[1], sub)
 		if ok && chooses && path.Dir(file) == parent && source(file) {
 			allowed[file], chooses = true, false // the one file that was left open
+		}
+		if ok && !allowed[file] && first && fields[0] == "M" && file == cardAbove(parent) &&
+			onlyAdds(ctx, git, top, fields[1], path.Base(parent), before, after) {
+			fields = fields[2:]
+			continue
 		}
 		if !ok || !allowed[file] || !permits(folder, file, fields[0]) {
 			return refused
@@ -109,7 +118,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 		}
 	}
 	if call && !used {
-		return errors.New("Marshal could not find a new call or registration for this branch in its parent. Try connecting again or send the work back.")
+		return errors.New("Marshal could not find a new call or registration for this branch in its parent, and nothing there hands its data on. Try connecting again or send the work back.")
 	}
 	if len(allowed) != 0 {
 		return errors.New("The connection left out a requested file. Send the work back or try connecting again.")

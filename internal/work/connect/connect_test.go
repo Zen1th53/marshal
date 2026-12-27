@@ -88,6 +88,16 @@ func TestOrderedParentEdit(t *testing.T) {
 	}
 }
 
+func TestQuotedWordsAreNotFiles(t *testing.T) {
+	const order = "A stock note in site: a TypeScript function that adds \"few left\" after a name when fewer than 3 pieces are left. The function label in site/label.ts must call it."
+	if files := OrderedFiles("site/stock_note_site", order); !slices.Equal(files, []string{"site/label.ts"}) {
+		t.Fatal(files)
+	}
+	if files := OrderedFiles("site/stock_note_site", `Change "money.ts" and "docs/my notes"`); !slices.Equal(files, []string{"site/money.ts", "money.ts", "docs/my notes"}) {
+		t.Fatal(files)
+	}
+}
+
 func TestNoParentSourceForCall(t *testing.T) {
 	if _, err := MissingEdit(t.TempDir(), "orders", []string{"node.json add orders"}); err == nil {
 		t.Fatal("a card alone cannot call orders")
@@ -216,6 +226,19 @@ func TestScriptConnectionUsesAnImportedName(t *testing.T) {
 		{"moved from another file", "site/discount", "site/label.js", "import {off} from './old.js'\noff(3)", "import {off} from './discount/index.js'\noff(3)", true},
 		{"over several lines", "site/discount", "site/label.ts", "f(3)", "import {\n  off,\n} from './discount/index.js'\nreturn off(\n  3,\n)", true},
 		{"element", "site/badge", "site/label.tsx", "f(3)", "import Mark from './badge/index.js'\nreturn <Mark cents={3} />", true},
+		{"handed on directly", "src/goods", "src/main.js", "export {}", "export { goods } from './goods/index.js'", true},
+		{"all handed on", "src/goods", "src/main.js", "export {}", "export * from './goods/index.js'", true},
+		{"spread", "src/goods", "src/main.js", "export {}", "import { goods } from './goods/index.js'\nexport const all = [...goods]", true},
+		{"list in python", "shop/goods", "shop/main.py", "a = 1", "from .goods import goods\n\nSHOP = {\"goods\": goods}", true},
+		{"in a template", "src/goods", "src/main.js", "f(3)", "import { goods } from './goods/index.js'\nexport const text = `we have ${goods}`", true},
+		{"only its name", "src/goods", "src/main.js", "export {}", "import { goods } from './goods/index.js'\nexport const text = 'goods'", false},
+		{"text of a template", "src/goods", "src/main.js", "export {}", "import { goods } from './goods/index.js'\nexport const text = `goods`", false},
+		{"a key", "src/goods", "src/main.js", "export {}", "import { goods as list } from './goods/index.js'\nexport const shop = { list: [] }", false},
+		{"a field", "src/goods", "src/main.js", "export {}", "import { list } from './goods/index.js'\nexport const all = [shop.list]", false},
+		{"only a type", "src/goods", "src/main.ts", "export {}", "import type { Good } from './goods/index.js'\nexport const all = [] as Good[]", false},
+		{"another list handed on", "src/goods", "src/main.js", "export {}", "export { goods } from './basket/index.js'", false},
+		{"handed on before", "src/goods", "src/main.js", "export { goods } from './goods/index.js'", "// more\nexport { goods } from './goods/index.js'", false},
+		{"a list of its own", "src/goods", "src/main.js", "export {}", "const goods = []\nexport { goods }", false},
 		{"import alone", "site/discount", "site/label.js", "f(3)", "import {off} from './discount/index.js'\nf(3)", false},
 		{"require alone", "site/discount", "site/label.js", "f(3)", "const { off } = require('./discount')\nf(3)", false},
 		{"python import alone", "shop/discount", "shop/total.py", "f(3)", "from .discount import off\nf(3)", false},
@@ -239,6 +262,37 @@ func TestScriptConnectionUsesAnImportedName(t *testing.T) {
 		err := Check(t.Context(), git, ".", "", c.folder, "before", "after", []string{c.file + " use the branch"})
 		if (err == nil) != c.connected {
 			t.Error(c.name, err)
+		}
+	}
+}
+
+// A list in Go has nothing to call either.
+func TestGoDataIsConnectedWithoutACall(t *testing.T) {
+	for code, connected := range map[string]bool{
+		"var Goods = goods.List":               true,
+		"var Shop = shop{Goods: goods.List}":   true,
+		"var _ = goods.List":                   false,
+		"func f() { _ = goods.List }":          false,
+		"// goods.List":                        false,
+		"var Goods = other.List":               false,
+		"var Goods []goods.Good":               false,
+		"type shop struct{ all []goods.Good }": false,
+		"func f(all map[string]goods.Good) {}": false,
+		"var Best = goods.Good{Name: \"tea\"}": true,
+	} {
+		git := func(_ context.Context, _ string, args ...string) (string, string, int) {
+			switch {
+			case args[0] == "diff-tree":
+				return "M\x00shop.go\x00", "", 0
+			case args[1] == "after:node.json":
+				return `{"children":["goods"]}`, "", 0
+			case args[1] == "after:shop.go":
+				return "package shop\n\nimport \"example.invalid/shop/goods\"\n\n" + code, "", 0
+			}
+			return "package shop", "", 0
+		}
+		if err := Check(t.Context(), git, ".", "", "goods", "before", "after", []string{"shop.go offer the list"}); (err == nil) != connected {
+			t.Error(code, err)
 		}
 	}
 }
