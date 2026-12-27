@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -259,4 +260,35 @@ func (r *root) sendWorker(ctx context.Context, w worker, m work.Message) <-chan 
 func sourceOfNote(string) (sources []string, oldest time.Time) {
 	now := time.Now()
 	return []string{"note/" + now.UTC().Format(time.RFC3339Nano)}, now
+}
+
+// staysForgotten is asked before a saved copy is brought back. What it returns forgets again
+// what the user has forgotten since that copy was made, and says so.
+func (r *root) staysForgotten() func() string {
+	since := r.lastForgotten()
+	gone, unread := r.memory.Gone()
+	kept, bad := r.memory.Search("")
+	return func() string {
+		if since.IsZero() {
+			return ""
+		}
+		const failed = " A memory that you have forgotten may be there again. Open Memory and forget it once more."
+		if unread != nil || bad != nil || r.keepForgetting(since) != nil {
+			return failed
+		}
+		again, err := r.memory.Search("")
+		if err != nil {
+			return failed
+		}
+		for _, m := range again {
+			if slices.ContainsFunc(kept, func(k memory.Memory) bool { return k.ID == m.ID }) ||
+				!slices.ContainsFunc(gone, func(g memory.Gone) bool { return g.Forgotten && g.Title == m.Title }) {
+				continue
+			}
+			if r.memory.Forget(m.ID, "", m.Changed) != nil {
+				return failed
+			}
+		}
+		return " What you have forgotten since stays forgotten."
+	}
 }

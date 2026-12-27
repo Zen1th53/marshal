@@ -252,3 +252,41 @@ func TestNothingGoesOutWithAnOldPermission(t *testing.T) {
 		t.Fatalf("the time of a turn is %v", at)
 	}
 }
+
+// A saved copy from before the click does not bring back what was forgotten, neither the memory
+// nor the conversations of before. What was only kept then comes back.
+func TestForgottenStaysSoAfterACopyIsBroughtBack(t *testing.T) {
+	starts := living(t, t.TempDir(), t.TempDir())
+	r := next(t, starts)
+	p, _ := startPage(t, r)
+	for title, body := range map[string]string{"Harbour": "Ships enter before noon.", "Gate": "KESTREL42 unlocks it."} {
+		p.do("memory", "propose", map[string]any{"title": title, "body": body, "kind": "fact"})
+		one := p.until("the proposal", func(f frame) bool { return len(f.Places.Memory.Waiting) == 1 }).Places.Memory.Waiting[0]
+		p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
+		p.until("the decision", func(f frame) bool { return len(f.Places.Memory.Waiting) == 0 })
+	}
+	p.do("copies", "save", map[string]any{})
+	all, _, err := r.opened.Copies()
+	if err != nil || len(all) != 1 {
+		t.Fatalf("not one copy: %+v %v", all, err)
+	}
+	gate, err := r.memory.Search("Gate")
+	if err != nil || len(gate) != 1 {
+		t.Fatal(gate, err)
+	}
+	p.do("memory", "delete", map[string]any{"id": gate[0].ID, "seen": gate[0].Changed})
+	since := r.lastForgotten()
+	p.do("copies", "restore", map[string]any{"id": all[0].ID})
+	r = next(t, starts)
+	p, _ = p.again()
+	p.shows("that it stays forgotten", func(f frame) bool {
+		return strings.Contains(strings.Join(f.Notices, " "), "What you have forgotten since stays forgotten.")
+	})
+	kept, err := r.memory.Search("")
+	if err != nil || len(kept) != 1 || kept[0].Title != "Harbour" || !r.lastForgotten().Equal(since) {
+		t.Fatalf("%+v %v, forgotten at %v and not %v", kept, err, r.lastForgotten(), since)
+	}
+	if text := r.known("", "claude"); strings.Contains(text, "KESTREL42") || !strings.Contains(text, "Harbour") {
+		t.Fatalf("an engine is told: %q", text)
+	}
+}
