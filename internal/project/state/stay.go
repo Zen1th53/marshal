@@ -12,7 +12,8 @@ import (
 // place of this one. One that is in both stays as the later of them. With removes, a
 // record of that kind is taken out there when it is gone here and one of the kind has
 // its key; while it is still here, that one is not taken along. Records are told apart
-// by their files, so one that cannot be read counts too, and stays unreadable.
+// by their files, so one that cannot be read counts too. It stays unreadable, unless it
+// removes something and the other store has it whole.
 func (s Store) Stay(into Store, kind, removes string) error {
 	entries, err := os.ReadDir(s.kindDir(kind))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -38,8 +39,9 @@ func (s Store) Stay(into Store, kind, removes string) error {
 			}
 		}
 		from, to := filepath.Join(s.kindDir(kind), e.Name()), filepath.Join(into.kindDir(kind), e.Name())
-		mine, err := read(from)
-		if other, bad := read(to); err == nil && bad == nil && other.Time.After(mine.Time) {
+		mine, damaged := read(from)
+		other, err := read(to)
+		if err == nil && (damaged == nil && other.Time.After(mine.Time) || damaged != nil && removes != "") {
 			continue
 		}
 		if err := carry(from, to); err != nil {

@@ -68,3 +68,26 @@ func TestForgottenStaysForgotten(t *testing.T) {
 		t.Error("the damage was hidden")
 	}
 }
+
+// A copy heals a trace that was damaged since. A record that only says when something
+// was forgotten last stays damaged, because the time in the copy may be too early.
+func TestCopyHealsADamagedTrace(t *testing.T) {
+	p := openIn(t, t.TempDir(), t.TempDir())
+	requireOK(t, p.Put(Record{Kind: "gone", Key: "a", Bytes: []byte("trace")}))
+	requireOK(t, p.Put(Record{Kind: "last", Key: "at", Bytes: []byte("early")}))
+	c, err := p.SaveCopy()
+	requireOK(t, err)
+	files, err := filepath.Glob(filepath.Join(p.records.Dir, "*", "*.record"))
+	requireOK(t, err)
+	for _, file := range files {
+		requireOK(t, os.WriteFile(file, []byte("{"), 0o600))
+	}
+	_, err = p.RestoreCopy(c.ID, Stay{Kind: "gone", Removes: "note"}, Stay{Kind: "last"})
+	requireOK(t, err)
+	if all, err := p.List("gone"); err != nil || len(all) != 1 || string(all[0].Bytes) != "trace" {
+		t.Errorf("the trace: %+v, %v", all, err)
+	}
+	if _, err := p.List("last"); err == nil {
+		t.Error("an earlier time took the place of one that cannot be read")
+	}
+}
