@@ -44,6 +44,20 @@ func (r *root) protocolOfLead() string {
 	return state.LeadProtocol()
 }
 
+// withOwnBranch puts before the rule of the tree in an order where the branch of its agent is. The
+// work branch says that itself to who builds, connects and reviews; who plans or designs has the
+// whole tree.
+func (r *root) withOwnBranch(text string) string {
+	if r.mapped == nil {
+		return text
+	}
+	state, err := r.mapped.Tree()
+	if err != nil || !state.Held || state.Rule == "" {
+		return text
+	}
+	return strings.Replace(text, state.Rule, state.BranchProtocol(state.Folder, path.Join(state.Folder, "node.json"), nil), 1)
+}
+
 // openInBranch opens a worker that has a branch of the tree. It works in a copy of its own,
 // its lookup tools answer from the map on which the place was chosen, and what it leaves
 // outside its branch is found by checkTree.
@@ -211,7 +225,7 @@ func (r *root) checkOf(k work.Run) *keptCheck {
 func (r *root) repairs(run string) string {
 	steps, _ := r.work.Steps(run) // none, when there is none yet
 	for _, e := range steps {
-		if e.Kind == work.ActivityStep && e.Activity.ID == "repair" {
+		if e.Kind == work.ActivityStep && e.Activity.ID == "marshal-repair" {
 			_, broken, _ := strings.Cut(e.Activity.Title, ": ")
 			return broken
 		}

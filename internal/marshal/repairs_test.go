@@ -573,7 +573,7 @@ func TestTreeToolsOnlyInATree(t *testing.T) {
 // is not held to any branch.
 func TestPlannedTreeIsLeftAsItIs(t *testing.T) {
 	w := plant(t, nil)
-	w.say("Make a shop")
+	w.say("Make a small shop")
 	w.click(w.tree("the plan", func(s web.TreeState) bool { return s.Plan != nil }), "start", nil)
 	if why := w.accept(w.run("the first work", "Keep customers", finished)); why != "" {
 		t.Fatal(why)

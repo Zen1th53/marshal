@@ -99,16 +99,24 @@ func TestMergeIsToldWhereItWasOrdered(t *testing.T) {
 	}
 }
 
-// Work that an engine merges with its tool, because the user ordered that, is told once in the
-// conversation that ordered it, without any click of a window, and also after a restart.
-func TestMergeWithoutAClickIsTold(t *testing.T) {
+// An engine that wants to merge with its tool merges nothing: the user is asked for the click, and
+// only what the user has accepted is told, once in the conversation that ordered it, also after a
+// restart.
+func TestEngineMergesOnlyWithAClick(t *testing.T) {
 	w := keptAsTree(t)
 	w.say("Please refund")
 	w.p.decide(w.p.until("the question", asks), "Grow this branch", "")
 	k := w.run("the work", "Give refunds", finished)
 	w.p.until("the reply", ended(1))
-	if got := w.askTools("marshal-work", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"work_merge","arguments":{"run":"`+k.ID+`"}}}`); !strings.Contains(got, "merged") {
+	if got := w.askTools("marshal-work", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"work_merge","arguments":{"run":"`+k.ID+`"}}}`); !strings.Contains(got, "Choose Accept in Tasks") {
 		t.Fatal(got)
+	}
+	k = w.run("the waiting work", "Give refunds", finished)
+	if strings.Contains(w.read("refunds/index.js"), "const refunds") {
+		t.Fatal("merged without a click")
+	}
+	if why := w.accept(k); why != "" {
+		t.Fatal(why)
 	}
 	w.run("the merged work", "Give refunds", func(k web.Run) bool { return k.State == web.RunAccepted })
 	line := "The work of “" + k.Task.Title + "” was merged into main."

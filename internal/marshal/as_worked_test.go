@@ -102,20 +102,13 @@ func TestSidewaysWorkIsNotConnected(t *testing.T) {
 	w.playing(there, "  say\n    | The basket is there.\n    |\n    | Join: main.js calls the basket\n")
 	w.click(w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow }), "suggest", map[string]any{"words": "basket"})
 	w.click(w.tree("the suggestion", func(s web.TreeState) bool { return s.Suggestion != nil }), "grow", nil)
-	const sideways = "basket points sideways to lists"
-	k := w.run("the refused work", "basket", func(k web.Run) bool { return k.State == web.RunFailed && strings.Contains(k.Why, sideways) })
+	k := w.broken()
 	if on := w.onGlass(k); k.JoinID != "" || k.Join != "" || len(on.Connections) != 0 {
 		t.Fatalf("connecting is offered: %+v %+v", k, on.Connections)
 	}
-	if why := w.accept(k); why == "" {
-		t.Fatal("merged all the same")
+	if why := w.accept(k); why != "" {
+		t.Fatalf("not merged: %s", why)
 	}
-	soonTrue(t, "the start of the other worker", func() bool { // the page hears of the end a little later
-		return w.p.ask("/api/do", map[string]any{"section": "work", "action": "goon", "id": k.ID, "treeRepair": true})["status"] == "done"
-	})
-	soonTrue(t, "the reason with the worker that goes on", func() bool {
-		return strings.Contains(w.heard.message("The previous work failed."), "basket/index.js, line 1: "+sideways)
-	})
 }
 
 // A feature is put where the code for it is, in a project with a Go part and a site in

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
@@ -72,6 +73,7 @@ func plant(t *testing.T, files map[string]string) *wood {
 
 func (w *wood) open() {
 	w.Helper()
+	w.Setenv(stateVariable, w.state) // the played engine starts the tool servers in this process
 	head := engines.New()
 	head.StartWith(serveHere)
 	w.heard = &listening{engineBranch: head}
@@ -219,11 +221,12 @@ func (w *wood) study() web.TreeState {
 	})
 }
 
-// An empty folder: the first message is planned as a tree, nothing is written before the
-// click, and then the first work is done in its own branch.
+// An empty folder: the lead asks for the plan of a first tree when something is to be built,
+// nothing is written before the click, and then the first work is done in its own branch by a
+// worker that is told the protocol.
 func TestNewProjectBeginsAsATree(t *testing.T) {
 	w := plant(t, nil)
-	w.say("Make a shop")
+	w.say("Make a small shop")
 	s := w.tree("the plan", func(s web.TreeState) bool { return s.Plan != nil })
 	if s.Plan.Start != "Start this tree" || s.Plan.Change != "Change the plan" || !strings.Contains(s.Plan.Text, "accounts: Keeps the customers.") || s.Offer.Show {
 		t.Fatalf("%+v %+v", s.Plan, s.Offer)
@@ -238,7 +241,7 @@ func TestNewProjectBeginsAsATree(t *testing.T) {
 	if w.r.lookAtTree(nil); w.r.treeNow().Plan == nil {
 		t.Fatal("the user cannot read what is to be changed")
 	}
-	w.say("Make it small")
+	w.say("Without a cellar")
 	w.p.shows("the end of the second reply", ended(2))
 	s = w.tree("the plan again", func(s web.TreeState) bool { return s.Plan != nil })
 	old := s.Version
@@ -264,12 +267,15 @@ func TestNewProjectBeginsAsATree(t *testing.T) {
 	if files := w.says("diff", "--name-only", k.Branch+"~1", k.Branch); files != "src/accounts/customers.go" {
 		t.Errorf("it changed %q", files)
 	}
+	if order := w.heard.message("Keep customers"); !strings.Contains(order, "This tree begins in the folder src") || !strings.Contains(order, "Your folder is src/accounts") {
+		t.Errorf("the worker was not told the protocol: %s", order)
+	}
 	all, err := w.r.conversation.Conversations()
 	if err != nil || len(all) != 1 {
 		t.Fatalf("%+v %v", all, err)
 	}
 	c, err := w.r.conversation.Open(all[0].ID)
-	if err != nil || len(c.Turns) != 3 || c.Turns[2].Text != "Start this tree.\n\nMake a shop\n\nMake it small" {
+	if err != nil || len(c.Turns) != 3 || c.Turns[2].Text != "Start this tree.\n\nMake a small shop\n\nWithout a cellar" {
 		t.Fatalf("the request went out so: %+v %v", c.Turns, err)
 	}
 	if why := w.accept(k); why != "" || !w.has("src/accounts/customers.go") {
@@ -277,53 +283,88 @@ func TestNewProjectBeginsAsATree(t *testing.T) {
 	}
 }
 
-// A message in an empty folder that asks for nothing to be made is answered as ever, after the
-// engine was asked only once whether it does. Meanwhile the page says that the engine is silent,
-// and another conversation gets its answer.
+// The first message in an empty folder is answered at once like any other, and nothing is planned.
+// Meanwhile another conversation gets its answer too.
 func TestWordsInAnEmptyFolder(t *testing.T) {
-	plain, err := os.ReadFile("trees.play")
-	if err != nil {
-		t.Fatal(err)
-	}
 	w := plant(t, nil)
-	const waits = "  wait: 300ms\n  say\n"
-	before, _, _ := strings.Cut(string(plain), "    | {\"name\":\"Shop\"")
-	_, after, _ := strings.Cut(string(plain[len(before):]), "\n\n")
-	if !strings.HasSuffix(before, waits) {
-		t.Fatal("no script")
-	}
-	script := filepath.Join(t.TempDir(), "words.play")
-	if err := os.WriteFile(script, []byte(strings.TrimSuffix(before, waits)+"  wait: 3s\n  say\n    | No project: a day has 1440 minutes.\n\n"+after), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("MARSHAL_PLAYED_ENGINE", script)
-	w.restart()
-	w.r.quiet = 300 * time.Millisecond
-	w.say("How are you")
-	w.p.until("that the engine is silent", func(f frame) bool {
-		return w.heard.message("Plan the first folders") != "" && strings.Contains(f.raw, `"silentSince"`) && strings.Contains(f.raw, `"processAlive":true`)
-	})
+	w.playing("when: small\n", "when: minutes\n  wait: 3s\n  say: A day has 1440 minutes.\n\nwhen: small\n")
+	w.say("How many minutes has a day")
+	w.p.until("that it is being answered", func(f frame) bool { return w.heard.message("How many minutes") != "" })
 	other := visit(t, w.r)
 	other.conversation(other.shows("the page", func(f frame) bool { return f.Conversation.ID != "" }), "new", "")
+	first := w.talks()["How many minutes has a day"]
 	other.say(other.shows("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 && f.Act.Tokens["say"] != "" }), "And how are you")
-	for _, p := range []*page{other, w.p} {
-		if f := p.until("the reply", ended(1)); !strings.Contains(said(f), "Hello to you too.") {
-			t.Fatalf("%+v", f.Thread)
-		}
+	if f := other.until("the reply", ended(1)); !strings.Contains(said(f), "Hello to you too.") {
+		t.Fatalf("%+v", f.Thread)
 	}
-	if s := w.r.treeNow(); s.Plan != nil || s.Failure != "" {
-		t.Fatalf("%+v", s)
+	if c, err := w.r.conversation.Open(first); err != nil || len(c.Turns) != 1 || c.Turns[0].State == conversation.TurnFinished {
+		t.Fatalf("the second conversation had to wait: %+v %v", c, err)
 	}
-	w.heard.mu.Lock()
-	defer w.heard.mu.Unlock()
-	if n := strings.Count(strings.Join(w.heard.texts, "\n"), "Plan the first folders of a new software project"); n != 1 {
-		t.Errorf("the engine was asked %d times for a plan", n)
+	soonTrue(t, "the first reply", func() bool {
+		c, err := w.r.conversation.Open(first)
+		return err == nil && len(c.Turns[0].Reply) > 0 && strings.Contains(c.Turns[0].Reply[0].Text, "1440 minutes")
+	})
+	s := w.tree("the click for a plan", func(s web.TreeState) bool { return s.CanPlan })
+	if s.Plan != nil || s.Running || s.Failure != "" || w.heard.message("Plan the first folders") != "" {
+		t.Fatalf("planned unasked: %+v", s)
+	}
+}
+
+// The user asks for the plan with one click; nobody has to be told of trees for that.
+func TestPlanIsAClick(t *testing.T) {
+	w := plant(t, nil)
+	if s := w.tree("the page", func(web.TreeState) bool { return true }); s.CanPlan {
+		t.Fatal("there is nothing yet that could be planned")
+	}
+	w.say("Something nice for my neighbours")
+	w.p.until("the reply", ended(1))
+	w.click(w.tree("the click for a plan", func(s web.TreeState) bool { return s.CanPlan }), "plan", nil)
+	s := w.tree("the plan", func(s web.TreeState) bool { return s.Plan != nil && !s.Running })
+	if all, _ := os.ReadDir(w.folder); len(all) != 0 || !strings.Contains(w.heard.message("Plan the first folders"), "Something nice for my neighbours") {
+		t.Fatalf("%v %+v", all, s)
+	}
+	w.click(s, "start", nil)
+	w.tree("the tree", func(s web.TreeState) bool { return s.CanGrow })
+	w.run("the first work", "Keep customers", finished)
+}
+
+// The lead writes files itself under its permission mode, in a project that is kept as a tree and
+// while a plan waits in an empty one.
+func TestTheLeadWritesItself(t *testing.T) {
+	for name, begin := range map[string]func(*wood){
+		"in a tree": func(*wood) {},
+		"beside a plan": func(w *wood) {
+			w.say("Make a small shop")
+			w.p.until("the reply", ended(1))
+			w.tree("the plan", func(s web.TreeState) bool { return s.Plan != nil })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			turn, w := 1, (*wood)(nil)
+			if name == "in a tree" {
+				w = keptAsTree(t)
+			} else {
+				w, turn = plant(t, nil), 2
+			}
+			begin(w)
+			w.say("Write it yourself")
+			w.p.until("the reply", ended(turn))
+			if !strings.Contains(w.read("lists/own.js"), "own = 1") {
+				t.Fatal("not written")
+			}
+			if all, _ := w.r.work.SavedRuns(); len(all) != 0 {
+				t.Fatalf("a worker was hired: %+v", all)
+			}
+			if name != "in a tree" && w.r.treeNow().Failure != "" {
+				t.Fatalf("%+v", w.r.treeNow())
+			}
+		})
 	}
 }
 
 // An old project whose folders reach into each other: nothing is read before the click, the
 // study can be stopped, and what it finds makes the proposal. New work grows beside the old
-// code, and what reaches sideways is refused.
+// code, and what reaches sideways is the user's to decide.
 func TestOldProjectGrowsBesideItself(t *testing.T) {
 	w := plant(t, tangled)
 	s := w.tree("the offer", func(s web.TreeState) bool { return s.Offer.Show })
@@ -374,13 +415,12 @@ func TestOldProjectGrowsBesideItself(t *testing.T) {
 	if !w.has("basket/node.json") {
 		t.Fatal("the branch has no card")
 	}
-	const sideways = "basket points sideways to lists"
-	k := w.run("the refused work", "basket", func(k web.Run) bool { return k.State == web.RunFailed && strings.Contains(k.Why, sideways) })
-	if k.Tree == nil || !k.Tree.Refused || !strings.Contains(k.Tree.First, "basket/index.js, line 1") || !slices.ContainsFunc(k.Tree.Findings, func(f web.TreeFinding) bool { return f.Existing }) {
-		t.Fatalf("%+v", k.Tree)
+	k := w.broken()
+	if !slices.ContainsFunc(k.Tree.Findings, func(f web.TreeFinding) bool { return f.Existing }) {
+		t.Fatalf("what was there before is not shown: %+v", k.Tree)
 	}
-	if why := w.accept(k); !strings.Contains(why, sideways) || w.has("basket/index.js") && strings.Contains(w.read("basket/index.js"), "lists") {
-		t.Fatalf("it went through: %q", why)
+	if why := w.decides(k, "decline", nil); why != "" || strings.Contains(w.read("basket/index.js"), "lists") {
+		t.Fatalf("not put aside: %q", why)
 	}
 
 	// The engine of a conversation orders work in a branch that is not there yet.
@@ -828,12 +868,12 @@ func TestTheLeadKnowsTheRule(t *testing.T) {
 		w.p.until("the reply", ended(turn))
 		return w.heard.message(words)
 	}
-	if text := hears("Hello", 1); strings.Contains(text, "kept as a tree") || !strings.Contains(text, "Hello") {
+	if text := hears("Hello", 1); strings.Contains(text, "This tree begins in") || !strings.Contains(text, "Hello") {
 		t.Fatalf("told unasked: %s", text)
 	}
 	w.click(w.study(), "choose", map[string]any{"choice": "Grow new features as new branches"})
 	w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow })
-	if text := hears("Hello again", 2); !strings.Contains(text, "This project is kept as a tree") {
+	if text := hears("Hello again", 2); !strings.Contains(text, "This tree begins in") {
 		t.Fatalf("not told: %s", text)
 	}
 }
@@ -888,15 +928,8 @@ func TestTreeInTheTerminal(t *testing.T) {
 	if err := tree().Grow(ctx, g.Address, "basket"); err != nil {
 		t.Fatal(err)
 	}
-	var k terminal.Run
-	soonTrue(t, "the refused work", func() bool {
-		all, _ := w.r.needsOfTerminal(nil).Work.Runs()
-		if len(all) == 1 {
-			k = all[0]
-		}
-		return k.State == terminal.RunFailed
-	})
-	if k.TreeCheck == nil || !k.TreeCheck.Refused || !strings.Contains(k.Why, "outside") && !strings.Contains(k.Why, "refund") {
+	k := w.onGlass(w.run("the work", "basket", finished))
+	if k.TreeCheck == nil || !k.TreeCheck.Refused || k.Decision == "" || !strings.Contains(k.TreeCheck.First, "refund") {
 		t.Fatalf("%+v %+v", k, k.TreeCheck)
 	}
 }
@@ -911,7 +944,7 @@ func TestNewTreeInTheTerminal(t *testing.T) {
 		}
 		return told
 	}
-	told := send(terminal.Message{Text: "Make a shop"})
+	told := send(terminal.Message{Text: "Make a shop", PlanTree: true})
 	last := told[len(told)-1]
 	if last.Kind != terminal.Finished || last.TreePlan == nil || last.TreePlan.Start != "Start this tree" ||
 		!slices.ContainsFunc(told, func(e terminal.Event) bool { return e.Kind == terminal.Progress && e.TreePlan != nil }) {

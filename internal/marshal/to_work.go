@@ -133,7 +133,7 @@ func (r *root) openWorker(ctx context.Context, o work.Opening, tools []engines.T
 	if failure != nil {
 		return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit), Gone: failure.Gone, AccountGone: failure.AccountGone}
 	}
-	return worker{s, o.Engine.Engine, account, revision}, nil
+	return worker{s, o.Engine.Engine, account, revision, o.Role}, nil
 }
 
 // placed gives a task back its place in the project's tree. The windows do not carry it: it
@@ -163,6 +163,7 @@ type worker struct {
 	account string // the one it was opened with, or empty for the usual one
 	// revision is what engines could be told when it was opened, see replayRevision.
 	revision string
+	role     work.Role
 }
 
 // conversationForWork is how a conversation goes on now, from its open session. It asks

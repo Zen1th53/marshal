@@ -165,6 +165,9 @@ func (r *root) mapOfTerminal(_ context.Context, revision int) (terminal.TreeMap,
 		}
 	}
 	below("", 1)
+	for _, b := range m.AcceptedBreaks {
+		lines = append(lines, b.String())
+	}
 	out.Text = strings.Join(lines, "\n") + linksInWords(m)
 	all, err := r.mapped.History()
 	if err != nil {

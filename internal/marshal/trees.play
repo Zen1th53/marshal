@@ -29,6 +29,10 @@ when it begins: Divide this software project into the parts
     | {"id":"lists","name":"Lists","does":"Keeps the goods.","files":["lists/"]}],
     | "lines":[{"from":"start","to":"screens","label":"opens the shop"}]}
 
+when it begins: Fix these tree violations
+  wait: 600ms
+  say: I leave it as it is.
+
 when it begins: Order for context only:
   wait: 600ms
   edit: main.js
@@ -59,6 +63,16 @@ when: start
     order: Keep customers by their name
   say: A worker keeps the customers now.
 
+when: small
+  call: marshal-plan plan_tree
+    order: Make a small shop
+  say: The card comes now.
+
+when: yourself
+  edit: lists/own.js
+    | export const own = 1
+  say: I wrote it myself.
+
 when: refund
   call: marshal-work work_build
     head: refunds
@@ -83,6 +97,14 @@ when: basket
     | import '../lists/goods.js'
     | export const basket = []
   say: The basket is there.
+
+when: goods
+  edit: lists/goods.js
+    | export const goods = ['apple']
+  wait: 200ms
+  edit: screens/goods.js
+    | export const goods = 1
+  say: The goods are there.
 
 when: refunds
   edit: refunds/index.js

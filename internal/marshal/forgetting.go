@@ -310,9 +310,13 @@ func (r *root) sessionOfWorker(key string) (session string, may bool) {
 // sendWorker is sendIfStill for a session of the work branch.
 func (r *root) sendWorker(ctx context.Context, w worker, m work.Message) <-chan work.Event {
 	var events <-chan engines.Event
+	text := m.Text
+	if w.role == work.Planner || w.role == work.Designer {
+		text = r.withOwnBranch(text)
+	}
 	if !r.ifStill(w.revision, func() {
 		events = r.engines.Send(ctx, w.session, engines.Message{
-			Text: m.Text, Steps: true,
+			Text: text, Steps: true,
 			Files: convert(m.Files, func(f work.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} }),
 		})
 	}) {
