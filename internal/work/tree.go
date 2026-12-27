@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -44,7 +45,7 @@ func (f TreeFindings) Error() string {
 
 func (j *job) repairOrder(findings TreeFindings) string {
 	j.step("repair", "Sent back to be fixed: "+findings[0].String(), ActivityDone)
-	return "Fix these tree violations in your work. Report only connections still needed.\n" + findings.Error()
+	return "Fix these tree violations in your work. Use Join: none needed to withdraw earlier requests.\n" + findings.Error()
 }
 
 // TreeChange compares two immutable snapshots in Repository. At delivery
@@ -56,7 +57,7 @@ type TreeChange struct {
 	// BeforeJoin is the combined commit before shared edits. Check the
 	// worker boundary up to this commit and approved edits after it.
 	BeforeJoin   string
-	OrderedFiles []string
+	OrderedFiles []string // project paths, with a trailing slash for named folders
 }
 
 var placeChanged = errors.New("This place changed. Choose it again.")
@@ -83,8 +84,15 @@ func (h *Head) resolve(ctx context.Context, t Task) (TreeHead, error) {
 	return b, nil
 }
 
-func (b TreeHead) instruction() string {
-	return fmt.Sprintf("Your branch starts at %s. Read its card, if it has one. Revision %d (%s). Change only its folder, its descendants and files explicitly named in the order. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Run the tree check and report what you could not verify.\nYour folder is %s. %s Request only connections still needed after your edits. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, omit these lines.", b.Head, b.Revision, b.Digest, b.Folder, connect.Rule)
+func (h *Head) workerInstruction(b TreeHead, files []string) string {
+	card := path.Join(b.Folder, "node.json")
+	scope := ""
+	if describe := h.needs.BranchProtocol; describe != nil {
+		scope = describe(b.Folder, card, files)
+	} else {
+		scope = fmt.Sprintf("Your branch starts at %s. Folder: %s. Card: %s. Ordered files: %s.", b.Head, b.Folder, card, strings.Join(files, ", "))
+	}
+	return scope + "\nRun the tree check and report what you could not verify. Request only connections still needed after your edits. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, write Join: none needed."
 }
 
 func joins(requests []string, report string) []string {
@@ -151,8 +159,8 @@ func (h *Head) reservation(k kept) (string, error) {
 
 func (k kept) orderedFiles() []string {
 	files := connect.OrderedFiles(k.Scope.Folder, strings.Join([]string{k.Task.Title, k.Task.Do, k.Task.Done, k.Note}, "\n"))
-	for _, file := range k.TaskFiles {
-		if !strings.HasSuffix(file, "/") && !slices.Contains(files, file) {
+	for _, file := range slices.Concat(k.TaskFiles, k.PriorFiles) {
+		if !slices.Contains(files, file) {
 			files = append(files, file)
 		}
 	}
@@ -164,7 +172,7 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 		return result, nil
 	}
 	c := TreeChange{OrderedFiles: k.orderedFiles(), Scope: k.Scope, Repository: k.Top, Sub: k.Sub, Base: base, Result: result, Joining: joining}
-	if joining && len(k.Join) > 0 && (len(k.Breaks) == 0 || k.Joined != "") && k.State != RunStopped {
+	if joining && len(k.Join) > 0 && k.State != RunStopped {
 		if err := k.failedJoin(); err != nil {
 			return "", err
 		}
@@ -195,7 +203,9 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 	}
 	changed := !slices.Equal(k.Breaks, findings) || unclear != k.Unclear
 	k.Breaks = findings
-	k.checked = c
+	if joining {
+		k.PendingTree = &c
+	}
 	if unclear != "" && unclear != k.Unclear {
 		k.Unclear = unclear
 		a := about{what: "build", run: k.ID, title: k.Task.Title}
@@ -254,6 +264,9 @@ func (h *Head) AnswerJoin(run, decision string, connect bool) error {
 			return errors.New("There is no connection waiting for a choice.")
 		}
 		k.ConnectBranch = &connect
+		if !connect {
+			k.Breaks, k.WorkerBreaks = k.WorkerBreaks, nil
+		}
 		return nil
 	})
 }

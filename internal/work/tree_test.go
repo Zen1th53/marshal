@@ -27,6 +27,9 @@ func shop(t *testing.T) Needs {
 	}
 	return Needs{Folder: folder, WorkersFolder: t.TempDir(), Store: memory(),
 		Tree: func() (bool, string, error) { return true, "Keep old code in place.", nil },
+		BranchProtocol: func(folder, card string, files []string) string {
+			return "Import only your direct children. For the smallest call or registration, add or update node.json. Branch " + folder + " with card " + card + " and files " + strings.Join(files, ", ")
+		},
 		Resolve: func(_ context.Context, task Task) (TreeHead, error) {
 			if _, err := os.Stat(filepath.Join(folder, "src", task.Head, "node.json")); err != nil {
 				return TreeHead{}, placeChanged
@@ -232,7 +235,7 @@ func TestShopWorkerMessages(t *testing.T) {
 	}
 	for _, m := range sent {
 		checkReplyLanguage(t, m)
-		if strings.Contains(m, "leave it alone") || !strings.Contains(m, "Git branch is work/orders") || !strings.Contains(m, "Keep old code in place.") || !strings.Contains(m, "smallest call or registration") || !strings.Contains(m, "Your branch starts at orders. Read its card, if it has one. Revision 4 (shop).") || !strings.Contains(m, "Import only your direct children") || !strings.Contains(m, "add or update node.json") {
+		if strings.Contains(m, "leave it alone") || !strings.Contains(m, "Git branch is work/orders") || !strings.Contains(m, "Keep old code in place.") || !strings.Contains(m, "smallest call or registration") || !strings.Contains(m, "Branch src/orders with card src/orders/node.json") || !strings.Contains(m, "Import only your direct children") || !strings.Contains(m, "add or update node.json") {
 			t.Error(m)
 		}
 	}

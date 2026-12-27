@@ -10,6 +10,8 @@ type Needs struct {
 	// Tree reads the current project choice and the complete architecture protocol. Without
 	// this connection, ordinary projects keep their original workflow.
 	Tree func() (held bool, rule string, err error)
+	// BranchProtocol describes the worker boundary using the project tree protocol.
+	BranchProtocol func(folder, card string, orderedFiles []string) string
 	// Resolve finds one pre-created head, preserving any pinned reference.
 	// Return ErrBranchDeferred only for an explicit choice to postpone growth.
 	Resolve func(context.Context, Task) (TreeHead, error)

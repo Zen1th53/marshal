@@ -273,6 +273,9 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	k.TaskFiles = beside[task.ID].Files
 	if from != nil && !told.Merged {
 		k.TaskFiles = from.TaskFiles
+		if k.Scope.Folder != "" {
+			k.PriorFiles = from.orderedFiles()
+		}
 	}
 	env := caches.Make(folder.Work, folder.Path)
 	k.Caches = len(env) > 0
@@ -320,6 +323,13 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 			}
 			return j.repairOrder(k.Breaks)
 		}
+	}
+	if k.Scope.Folder != "" {
+		words.TaskFiles = k.TaskFiles
+		if !left && h.mayTell(k.Said, k.PriorFiles...) {
+			words.PriorFiles = k.PriorFiles
+		}
+		j.orderedFiles = words.orderedFiles()
 	}
 	j.branch = k.Branch
 	ended := h.mind(j)
@@ -444,7 +454,7 @@ func (k *kept) keepReport(report string) {
 }
 
 func (k *kept) finishRequests(last Event) Event {
-	if len(k.Breaks) > 0 || k.Empty || last.Stopped {
+	if k.Empty || last.Stopped {
 		k.Join = nil
 		return last
 	}

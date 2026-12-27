@@ -79,7 +79,7 @@ func Total(n int) int { return discount.Apply(n) }`
 func TestOrderedParentEdit(t *testing.T) {
 	const order = "Work out the price for a member: five percent off a total in cents, and let price.go offer it as MemberTotal"
 	files := OrderedFiles("price/work_out_price", order+" Also update ./app/start.js and `docs/my file.md`.")
-	if !slices.Equal(files, []string{"price/price.go", "app/start.js", "docs/my file.md"}) {
+	if !slices.Equal(files, []string{"price/price.go", "price.go", "app/start.js", "docs/my file.md"}) {
 		t.Fatal(files)
 	}
 	if files := OrderedFiles("price/work_out_price", "Work on another/price.go and ../bad.go"); !slices.Equal(files, []string{"another/price.go"}) {

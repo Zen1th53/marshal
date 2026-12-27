@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/Zen1th53/marshal/internal/work/connect"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/rework"
@@ -145,6 +146,15 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		if err := k.failedJoin(); err != nil {
 			return Delivery{}, "", err
 		}
+		if decision != "" && k.State == RunFinished && len(k.Breaks) > 0 && len(k.Join) > 0 && k.ConnectBranch == nil {
+			if err := h.saveChoice(run, decision, func(now *kept) error {
+				now.WorkerBreaks, now.Breaks = now.Breaks, nil
+				return nil
+			}); err != nil {
+				return Delivery{}, "", err
+			}
+			return Delivery{}, "", errors.New("Choose whether to connect the branch before merging.")
+		}
 		if k.Owner == "" {
 			if k.Scope, err = h.resolve(ctx, k.Task); err != nil {
 				return Delivery{}, "", err
@@ -230,6 +240,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 				return err
 			}
 			now.PendingInto, now.PendingSource, now.Checkout = dest, source, c
+			now.PendingTree = k.PendingTree
 			return h.save(now)
 		})
 	}
@@ -241,6 +252,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		})
 	}
 	if err != nil {
+		joined := k.Joined
 		breaks := k.Breaks
 		unclear := k.Unclear
 		var files []string // none when it was refused for something that no worker can repair
@@ -253,38 +265,44 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 			mine = way.Files
 		}
 
-		_ = h.change(run, func(k *kept) {
+		var retry kept
+		saved := h.change(run, func(k *kept) {
 			if !errors.Is(err, deliver.Unverified) {
 				k.clearPending()
 			}
 			k.LocalBranch = ""
-			k.Breaks = breaks
-			k.Unclear = unclear
+			if k.Joined == joined {
+				k.Breaks = breaks
+				k.Unclear = unclear
+			}
 			k.Conflict, k.InTheWay, k.Refused = files, mine, true
-		}) // the sentence has them too
+			retry = *k
+		})
+		if saved == nil && errors.Is(err, connect.Conflict) && h.needs.Engine.OpenFor != nil && retry.ConnectBranch == nil {
+			// The new job checks this version again after delivery releases the project lock.
+			if _, startErr := h.beginJoin(ctx, retry, ""); startErr == nil {
+				err = errors.New("The connection no longer fits. Marshal is rebuilding it. Check the new result before choosing Accept.")
+			}
+		}
 		return Delivery{}, "", err
 	}
-	unclear := k.Unclear
-	err = h.change(run, func(k *kept) {
-		k.LocalBranch = ""
-		k.Unclear = unclear
-		k.Commit = source
-		k.accepted(into)
+	err = h.change(run, func(now *kept) {
+		now.LocalBranch = ""
+		// A reader may already have completed this delivery under the record lock.
+		if now.State == RunAccepted {
+			return
+		}
+		if held {
+			h.updateMap(ctx, notice, k)
+		}
+		now.Unclear = k.Unclear
+		now.Commit = source
+		now.accepted(into)
 	})
 	if err == nil {
 		h.clear(ctx, k)
 	}
 	h.acceptEarlier(ctx, k, into, source)
-	if held && len(k.Breaks) > 0 && k.checked.Result != "" && h.needs.AcceptedBreaks != nil {
-		if e := h.needs.AcceptedBreaks(ctx, k.checked, k.Breaks); e != nil {
-			h.happened(notice, "The work was merged, but the map could not record the accepted rule breaks.")
-		}
-	}
-	if held && h.needs.FollowTree != nil {
-		if refresh := h.needs.FollowTree(ctx); refresh != nil {
-			h.happened(notice, "The branch was merged, but the map could not be refreshed.")
-		}
-	}
 	h.wake() // work that waits for this one can start
 	h.happened(notice, "finished")
 	if err != nil {
@@ -399,5 +417,25 @@ func (h *Head) acceptEarlier(ctx context.Context, k kept, into, tip string) {
 		h.clear(ctx, old)
 		_ = h.change(old.ID, func(k *kept) { k.accepted(into) })
 		k = old
+	}
+}
+
+func (h *Head) finishPending(ctx context.Context, k *kept) {
+	if k.PendingTree != nil {
+		h.updateMap(ctx, about{what: "merge", run: k.ID, title: k.Task.Title}, *k)
+	}
+	k.accepted(k.PendingInto)
+}
+
+func (h *Head) updateMap(ctx context.Context, notice about, k kept) {
+	if len(k.Breaks) > 0 && k.PendingTree != nil && h.needs.AcceptedBreaks != nil {
+		if e := h.needs.AcceptedBreaks(ctx, *k.PendingTree, k.Breaks); e != nil {
+			h.happened(notice, "The work was merged, but the map could not record the accepted rule breaks.")
+		}
+	}
+	if h.needs.FollowTree != nil {
+		if refresh := h.needs.FollowTree(ctx); refresh != nil {
+			h.happened(notice, "The branch was merged, but the map could not be refreshed.")
+		}
 	}
 }

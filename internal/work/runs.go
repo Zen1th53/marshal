@@ -31,12 +31,14 @@ type kept struct {
 	joinFindings    TreeFindings
 	joinUnclear     string
 	WorkerUnclear   string
-	TaskFiles       []string   // exact file list given to this worker
-	checked         TreeChange // combined result for the map after delivery
-	JoinLock        string     // held by the Marshal preparing this connection
-	JoinBase        string     // destination used for the detached connection
-	JoinJob, Joined string     // choice generation and detached commit
-	ConnectBranch   *bool      // nil while a connection is undecided
+	WorkerBreaks    TreeFindings // findings already shown before choosing a connection
+	PriorFiles      []string     // paths named in earlier orders for this unmerged work
+	TaskFiles       []string     // exact file list given to this worker
+	PendingTree     *TreeChange  `json:",omitempty"` // combined result for the map after delivery
+	JoinLock        string       // held by the Marshal preparing this connection
+	JoinBase        string       // destination used for the detached connection
+	JoinJob, Joined string       // choice generation and detached commit
+	ConnectBranch   *bool        // nil while a connection is undecided
 	Scope           TreeHead
 	Owner           string // first run of the reservation, empty until admitted
 	Run
@@ -92,6 +94,7 @@ func (k *kept) accepted(into string) {
 func (k *kept) clearPending() {
 	k.PendingInto, k.PendingSource = "", ""
 	k.Checkout = deliver.Checkout{}
+	k.PendingTree = nil
 }
 
 // reconcile needs only the destination. Cleanup may have removed the source ref.
@@ -119,7 +122,7 @@ func (h *Head) reconcile(k kept) (kept, error) {
 	_, _, code := git(ctx, now.Top, "merge-base", "--is-ancestor", now.PendingSource, tip)
 	switch code {
 	case 0:
-		now.accepted(now.PendingInto)
+		h.finishPending(ctx, &now)
 		if err := h.save(now); err != nil {
 			return k, err
 		}
@@ -144,7 +147,7 @@ func (h *Head) reconcile(k kept) (kept, error) {
 				return now, err
 			}
 			if done {
-				now.accepted(now.PendingInto)
+				h.finishPending(ctx, &now)
 			} else {
 				now.clearPending()
 			}
@@ -201,7 +204,7 @@ func (h *Head) everyRun() ([]kept, error) {
 // decision includes the review and replacement the user saw, but not transient
 // progress or the local file list, which travels separately with the click.
 func (k kept) decision() string {
-	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Check, k.Breaks, k.Unclear, k.Join})
+	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Check, k.WorkerBreaks, k.Breaks, k.Unclear, k.Join})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 

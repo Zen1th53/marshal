@@ -3,6 +3,7 @@ package work
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/work/connect"
@@ -21,6 +22,11 @@ func (k kept) failedJoin() error {
 		return errors.New(strings.TrimSpace(k.Why + " " + repairFirst))
 	}
 	return nil
+}
+
+// A connection can only repair findings introduced by its own edits.
+func (k kept) connectionBreaks(all TreeFindings) TreeFindings {
+	return slices.DeleteFunc(slices.Clone(all), func(b TreeBreak) bool { return slices.Contains(k.WorkerBreaks, b) })
 }
 
 // JoinTreeAt starts a connection only for the Run.Decision shown by the window.
@@ -52,7 +58,15 @@ func (h *Head) joinAt(ctx context.Context, run, decision, repair string) <-chan 
 	if k.Empty || k.State != RunFinished || len(k.Join) == 0 || k.Commit == "" || k.Scope.Folder == "" {
 		return refuse("There is no branch waiting to be connected.")
 	}
-	j, err := h.begin(ctx, about{what: "join", run: run, title: k.Task.Title, terms: k.Terms.in(k.Mode)}, func(ctx context.Context, j *job) Event {
+	j, err := h.beginJoin(ctx, k, repair)
+	if err != nil {
+		return refuse(err.Error())
+	}
+	return j.watch(ctx, true)
+}
+
+func (h *Head) beginJoin(ctx context.Context, k kept, repair string) (*job, error) {
+	return h.begin(ctx, about{what: "join", run: k.ID, title: k.Task.Title, terms: k.Terms.in(k.Mode)}, func(ctx context.Context, j *job) Event {
 		lock, err := h.hold()
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
@@ -87,10 +101,6 @@ func (h *Head) joinAt(ctx context.Context, run, decision, repair string) <-chan 
 		}
 		return last
 	})
-	if err != nil {
-		return refuse(err.Error())
-	}
-	return j.watch(ctx, true)
 }
 
 // UndoJoin reopens either choice. An outstanding reply can no longer publish.
@@ -277,11 +287,12 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	} else {
 		j.repair = func() string {
 			err = check()
-			if err != nil || len(k.joinFindings) == 0 {
+			findings := k.connectionBreaks(k.joinFindings)
+			if err != nil || len(findings) == 0 {
 				return ""
 			}
 			joined = ""
-			return j.repairOrder(k.joinFindings) + "\n" + message
+			return j.repairOrder(findings) + "\n" + message
 		}
 	}
 	_, last := h.converse(ctx, j, Worker, f.Work, choice, h.replyLanguage(told.Language), Message{Text: message})
