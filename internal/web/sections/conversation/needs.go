@@ -515,7 +515,10 @@ type Turn struct {
 	Limited bool    // as in Event
 	Steps   []Step  // as they were told last
 	Facts   Facts
-	CutOff  bool // Marshal closed before the reply came, and nobody has decided about it yet
+	// Withheld: engines are no longer told this turn, because the user forgot something after
+	// it. The user still sees all of it. It counts for the replies of both models.
+	Withheld bool
+	CutOff   bool // Marshal closed before the reply came, and nobody has decided about it yet
 	// EndedByMarshal says that Marshal ended before the reply did. Unlike CutOff it stays so
 	// after the user has decided. Without it such a turn reads as stopped by the user.
 	EndedByMarshal bool

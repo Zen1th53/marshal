@@ -56,6 +56,7 @@ type drawing struct {
 	refused  []string // the steps that were under way then
 	failure  string
 	said     string // the last sentence of a drawing that ended well
+	last     string // the line of progress just before that end, such as what was left out
 	button   Button
 	started  time.Time
 	cancel   context.CancelFunc
@@ -244,6 +245,7 @@ func levelsOf(show func(Look) (Drawing, error)) (map[string]Drawing, error) {
 func assemble(levels map[string]Drawing, history []Revision, report *Report, problems []Problem) fields {
 	top := levels[""]
 	layouts, groups, parts, connections := fields{}, fields{}, map[string]fields{}, fields{}
+	own := fields{}
 	for inside, d := range levels {
 		view := "architecture"
 		if inside != "" {
@@ -253,6 +255,12 @@ func assemble(levels map[string]Drawing, history []Revision, report *Report, pro
 		for _, b := range d.Parts {
 			ids = append(ids, b.ID)
 			names[b.ID], here[b.ID] = b.Name, true
+			if b.ID == inside {
+				// It stands for the files that belong to no part in it. The part itself is
+				// told on the level around it.
+				own[b.ID] = fields{"name": b.Name, "file_count": b.Files}
+				continue
+			}
 			parts[b.ID] = fields{"name": b.Name, "purpose": b.Does, "kind": "", "parent": inside, "file_count": b.Files}
 		}
 		lines := []layoutConn{}
@@ -275,7 +283,7 @@ func assemble(levels map[string]Drawing, history []Revision, report *Report, pro
 		}
 		groups[view] = named
 	}
-	out := fields{"title": top.Title, "purpose": "", "notice": "", "layouts": layouts, "groups": groups, "parts": parts,
+	out := fields{"title": top.Title, "purpose": "", "notice": "", "layouts": layouts, "groups": groups, "parts": parts, "own": own,
 		"connections": connections, "revision": top.Revision, "digest": top.Digest, "accepted": top.Accepted,
 		"revisions": append([]Revision{}, history...)}
 	if !top.Accepted {
@@ -371,7 +379,7 @@ func (p *Page) Frame() any {
 		for _, s := range d.steps {
 			steps = append(steps, fields{"title": s.Title, "state": s.State})
 		}
-		one := fields{"part": d.part, "state": d.state, "progress": d.progress, "thinking": d.thinking, "steps": steps, "failure": d.failure, "said": d.said, "button": d.button, "started": d.started}
+		one := fields{"part": d.part, "state": d.state, "progress": d.progress, "thinking": d.thinking, "steps": steps, "failure": d.failure, "said": d.said, "last": d.last, "button": d.button, "started": d.started}
 		if d.who.Engine != "" {
 			one["who"] = d.who
 		}
@@ -513,10 +521,18 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 			p.drawing.cancel()
 		}
 		p.mu.Unlock()
+	case action == "saidseen":
+		p.closeSaid()
 	case action == "answer" && n.Answer != nil:
 		return p.answer(q.Question, q.Choice)
 	case action == "accept" && n.Accept != nil:
-		return p.once("accept", func() error { return n.Accept(q.Revision, q.Digest) })
+		return p.once("accept", func() error {
+			err := n.Accept(q.Revision, q.Digest)
+			if err == nil {
+				p.closeSaid()
+			}
+			return err
+		})
 	case action == "restore" && n.Restore != nil && q.Revision > 0:
 		p.mu.Lock()
 		underway := p.underway()
@@ -555,6 +571,16 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return refused(errors.New("This is not offered here."))
 	}
 	return fields{"status": "done"}
+}
+
+// closeSaid takes away what the last drawing said at its end.
+func (p *Page) closeSaid() {
+	p.mu.Lock()
+	if p.drawing != nil && (p.drawing.state == "finished" || p.drawing.state == "same") {
+		p.drawing = nil
+	}
+	p.mu.Unlock()
+	p.changed()
 }
 
 // once carries out what must not run twice, and reads the map again.
@@ -658,7 +684,7 @@ func (p *Page) draw(part string, who Builder, events func(context.Context) <-cha
 		case d.state == "finished" && part == "" && had && p.state == "map" && p.snapshot["revision"] == before:
 			// Nothing new came, and a map that only stays would not say so.
 			d.state, d.progress, d.thinking = "same", "", false
-		case d.state == "finished" && p.drawing == d:
+		case d.state == "finished" && p.drawing == d && (part != "" || d.said == "" && d.last == ""):
 			p.drawing = nil
 		case d.state == "running" && ctx.Err() == nil:
 			d.state, d.failure = "failed", "The drawing ended before the map was there."
@@ -681,6 +707,7 @@ func (d *drawing) take(e Event, card string) {
 		}
 		return
 	}
+	before := d.progress
 	if e.Kind != Progress {
 		d.progress = ""
 	}
@@ -712,7 +739,10 @@ func (d *drawing) take(e Event, card string) {
 		q := e.Question
 		d.question, d.card, d.no = &q, card, false
 	case Finished:
-		d.state, d.said = "finished", strings.TrimSpace(e.Text)
+		d.state, d.said, d.last = "finished", strings.TrimSpace(e.Text), strings.TrimSpace(before)
+		if d.last == d.said {
+			d.last = ""
+		}
 	case Failed:
 		d.state, d.failure = "failed", strings.TrimSpace(e.Text)
 		if at, err := url.Parse(e.Button.Address); err == nil && (at.Scheme == "https" || at.Scheme == "http") && at.Host != "" {

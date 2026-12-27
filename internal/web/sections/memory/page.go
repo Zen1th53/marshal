@@ -48,6 +48,8 @@ type Needs struct {
 	// message. Tell changes one of these, or for every reader when reader is "".
 	NotTold func() ([]Hidden, error)
 	Tell    func(reader, author string, told bool) error
+	// TellAgain lets engines be told a memory that is Withheld. seen is as in EditSeen.
+	TellAgain func(id string, seen time.Time) error
 }
 
 // The kinds of a memory.
@@ -68,6 +70,9 @@ type Memory struct {
 	Conversation string    `json:"conversation"` // where it was proposed; may be empty
 	Made         time.Time `json:"made"`
 	Changed      time.Time `json:"changed"`
+	// Withheld: it is kept, but engines are not told it, because it may repeat one that
+	// the user forgot.
+	Withheld bool `json:"withheld"`
 }
 
 // Candidate is a proposal with its answers.
@@ -133,21 +138,27 @@ type Page struct {
 	needs   Needs
 	ctx     context.Context
 	changed func()
+	forgot  func()
 	running sync.WaitGroup
 
 	asking  sync.Mutex // one question to the store at a time, so the last answer counts
 	mu      sync.Mutex
 	waiting []Candidate
 	trouble string
-	version int    // grows when the kept memories may have changed
-	read    string // what was read last, only to compare it
+	version int      // grows when the kept memories may have changed
+	read    string   // what was read last, only to compare it
+	kept    []string // the IDs of the kept memories, as they were read last
 }
 
 // every is how often the page looks for what another window has changed.
 const every = 2 * time.Second
 
 // New makes the page.
-func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}} }
+func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}, forgot: func() {}} }
+
+// AfterForget names what is called when a kept memory has gone, whichever window forgot it.
+// Call it before Begin.
+func (p *Page) AfterForget(f func()) { p.forgot = f }
 
 // Begin asks what waits.
 func (p *Page) Begin(ctx context.Context, changed func()) {
@@ -208,12 +219,22 @@ func (p *Page) ask(always bool) bool {
 	if p.needs.Waiting == nil {
 		return false
 	}
+	fresh, gone := p.readAll(always)
+	if gone {
+		p.forgot()
+	}
+	return fresh
+}
+
+// readAll does that, and reports as well whether a kept memory has gone.
+func (p *Page) readAll(always bool) (fresh, gone bool) {
 	p.asking.Lock()
 	defer p.asking.Unlock()
 	waiting, err := p.needs.Waiting()
 	var kept []Memory
+	var unread error
 	if p.needs.Search != nil {
-		kept, _ = p.needs.Search("")
+		kept, unread = p.needs.Search("")
 	}
 	trouble := ""
 	if err != nil {
@@ -222,13 +243,21 @@ func (p *Page) ask(always bool) bool {
 	seen, _ := json.Marshal([]any{waiting, kept, trouble})
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if unread == nil {
+		ids := make([]string, len(kept))
+		for i, m := range kept {
+			ids[i] = m.ID
+		}
+		gone = slices.ContainsFunc(p.kept, func(id string) bool { return !slices.Contains(ids, id) })
+		p.kept = ids
+	}
 	if !always && string(seen) == p.read {
-		return false
+		return false, gone
 	}
 	p.read, p.trouble = string(seen), trouble
 	p.waiting = waiting
 	p.version++
-	return true
+	return true, gone
 }
 
 // Frame is what the page draws.
@@ -240,7 +269,8 @@ func (p *Page) Frame() any {
 		"ready": n.Waiting != nil || n.Search != nil, "waiting": append([]Candidate{}, p.waiting...), "trouble": p.trouble, "version": p.version,
 		"can": map[string]bool{"choose": n.ChooseSeen != nil, "propose": n.Propose != nil, "edit": n.EditSeen != nil,
 			"delete": n.Forget != nil, "history": n.History != nil, "bringback": n.BringBack != nil, "gone": n.Gone != nil,
-			"write": n.WriteFile != nil, "take": n.LookInFile != nil && n.TakeFromFile != nil, "told": n.NotTold != nil && n.Tell != nil},
+			"write": n.WriteFile != nil, "take": n.LookInFile != nil && n.TakeFromFile != nil, "told": n.NotTold != nil && n.Tell != nil,
+			"tellagain": n.TellAgain != nil},
 	}
 }
 
@@ -321,6 +351,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		err = n.BringBack(q.ID, q.At)
 	case action == "tell" && n.Tell != nil:
 		err = n.Tell(q.Reader, q.Author, q.Told)
+	case action == "tellagain" && n.TellAgain != nil:
+		err = n.TellAgain(q.ID, q.Seen)
 	case action == "look" && n.LookInFile != nil:
 		var found []InFile
 		found, err = n.LookInFile([]byte(q.Content))

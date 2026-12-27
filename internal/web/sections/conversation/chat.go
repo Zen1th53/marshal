@@ -168,6 +168,7 @@ type turn struct {
 	thinking bool   // the engine thinks now
 	heard    bool   // something of the engine's own has come
 	real     string // the model behind the engine's entry for its default
+	withheld bool   // engines are no longer told it
 	untimed  bool   // nobody told how long it took
 	second   *turn  // the reply of the second model
 	advises  bool   // it is such a reply
@@ -1425,7 +1426,7 @@ func (r *turn) refuse() bool {
 }
 
 func (c *Chat) keptTurn(k Turn) *turn {
-	r := &turn{after: slices.Clone(k.After), id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
+	r := &turn{after: slices.Clone(k.After), withheld: k.Withheld, id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
 		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, limited: k.Limited, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0

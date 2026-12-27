@@ -881,6 +881,7 @@ function createConsoleThread() {
       const past = at < (snapshot.earlier || 0);
       // A turn with neither words nor a moment was not begun by the user here.
       if (turn.prompt || turn.about || turn.startedAt) add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
+      else if (turn.withheld && turnsUI) add(turn, "withheld", "note", turnsUI.noLongerTold, "complete", past, {kind: "note"});
       if (!turn.second || !two) {
         if (!turn.absent) reply(turn, past);
         if (turn.second) reply(turn.second, past);

@@ -427,6 +427,9 @@ func drawTurn(r *turn) map[string]any {
 	if len(r.after) > 0 {
 		t["after"] = r.after
 	}
+	if r.withheld {
+		t["withheld"] = true
+	}
 	if len(r.steps) > 0 {
 		t["steps"] = r.drawSteps()
 	}

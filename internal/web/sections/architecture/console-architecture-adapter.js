@@ -73,6 +73,7 @@ export function mountConsoleArchitecture(slot, component, controller) {
     }
     if (can.create || can.readpart) {
       out.stop = button => press(button, "stop");
+      out.saidSeen = button => press(button, "saidseen");
       out.answer = (question, choice, button) => press(button, "answer", {question, choice});
     }
     if (can.index) out.index = button => press(button, "index");

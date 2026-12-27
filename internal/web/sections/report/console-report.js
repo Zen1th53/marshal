@@ -125,6 +125,16 @@ function crash(state, act) {
   return box;
 }
 
+// Whether this is a project that was in a folder that is gone.
+function moved(from, act) {
+  const box = make("div", "rp-card rp-moved"), row = make("div", "ct-acts");
+  const answer = (label, choice, cls) => press(label, b => act(b, "moved", {id: from.folder, choice}), cls);
+  row.append(answer("Yes, it is this project", "yes", "cv-act first"), answer("No, it is another project", "no", "cv-act"));
+  box.append(make("p", "", "Is this the project that was at " + from.folder + "?"),
+    make("p", "rp-hint", "With Yes, its conversations and memories come here and Marshal starts anew. What was kept here until now is saved as a copy first. With No, everything stays as it is."), row);
+  return box;
+}
+
 const told = outcome => make("p", "rp-told", [outcome.sentence, !outcome.sent && outcome.file && !String(outcome.sentence).includes(outcome.file) ? "It was written to " + outcome.file + "." : ""].filter(Boolean).join(" "), {role: "status"});
 
 // Over the conversation: only what has to be known first.
@@ -135,11 +145,12 @@ export function mountFirst(host, board) {
   const act = (b, action, more) => board.press(b, "install", action, more), folder = chooser(board, act), who = identity(act);
   return {
     update(state, offline) {
-      const key = JSON.stringify([state?.checks, state?.checking, state?.question, state?.outcome, state?.then, offline, hidden]);
+      const key = JSON.stringify([state?.checks, state?.checking, state?.question, state?.outcome, state?.then, state?.moved, offline, hidden]);
       if (key === drawn) return;
       drawn = key;
       root.replaceChildren();
       if (!state || offline) return;
+      if (state.moved) root.append(moved(state.moved, act));
       // What can wait does not stand between the user and the first message.
       const rows = missing(state.checks.filter(c => !c.canWait), state.can, act, folder, who);
       if (rows.length) {

@@ -29,6 +29,14 @@ type Needs struct {
 	Folders    func() ([]Folder, error)
 	FoldersIn  func(folder string) (Inside, error)
 	OpenFolder func(ctx context.Context, folder string) (then string, err error)
+	// Moved tells the folder that is gone and that this project was perhaps in before, and
+	// whether the user is still to be asked about it. It is asked at the start, and every few
+	// seconds while the question is open, so that one that another window has settled goes.
+	// AnswerMoved passes on the click. After a yes Marshal starts anew with what the project
+	// had there; it is not called while a reply or a job of this window runs. After an error
+	// the question stays. Both are needed. Nil: nothing is asked.
+	Moved       func() (folder string, ask bool)
+	AnswerMoved func(yes bool) error
 	// SaveIdentity gives Git the user's name and email for this project.
 	SaveIdentity func(ctx context.Context, name, email string) error
 
@@ -188,6 +196,7 @@ type Page struct {
 	running sync.WaitGroup
 
 	asking                sync.Mutex // one question about crashes at a time, and none beside an answer
+	asksMoved             sync.Mutex // one question about the moved folder at a time, and none beside an answer
 	reading               sync.Mutex // one reading of the reports at a time, so that the last one counts
 	mu                    sync.Mutex
 	version               string
@@ -207,6 +216,7 @@ type Page struct {
 	offered               map[string]bool // the folders that the page has listed
 	busy                  func() bool     // a reply or a job runs in this window
 	moving                bool
+	moved                 *movedFrom
 	then                  string // what the user has to do after another folder was chosen
 }
 
@@ -230,6 +240,10 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 	if p.needs.NewVersion != nil || p.needs.Crashed != nil {
 		p.running.Add(1)
 		go p.watch(time.Minute)
+	}
+	if p.needs.Moved != nil && p.needs.AnswerMoved != nil {
+		p.running.Add(1)
+		go p.watchMoved()
 	}
 	if p.needs.Sent != nil {
 		p.running.Add(1)
@@ -444,7 +458,7 @@ func (p *Page) Frame() any {
 	return map[string]any{
 		"removed": p.removed, "version": p.version, "checks": append([]Check{}, p.checks...), "checked": p.checked, "checking": p.checking,
 		"update": p.update, "looking": p.looking, "installing": p.installing, "line": p.line,
-		"question": p.question, "outcome": p.outcome, "sent": sent, "sentTrouble": p.sentTrouble, "then": p.then,
+		"question": p.question, "outcome": p.outcome, "sent": sent, "sentTrouble": p.sentTrouble, "then": p.then, "moved": p.moved,
 		"can": map[string]bool{"look": n.LookForUpdate != nil, "install": n.InstallUpdate != nil && !p.removed && !p.removing,
 			"uninstall": n.Uninstall != nil && !p.removed && !p.removing && !p.installing,
 			"contact":   n.PrepareReportWith != nil, "report": n.PrepareReportWith != nil && n.SendReport != nil,
@@ -508,6 +522,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		p.check()
 	case action == "folder" && n.OpenFolder != nil:
 		return p.openFolder(q.ID)
+	case action == "moved" && n.Moved != nil && n.AnswerMoved != nil:
+		return p.answerMoved(q.ID, q.Choice)
 	case action == "identity" && n.SaveIdentity != nil:
 		name, email := strings.TrimSpace(q.Name), strings.TrimSpace(q.Email)
 		if name == "" || email == "" {
