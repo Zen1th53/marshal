@@ -85,6 +85,9 @@ func (r *root) makeTree(ctx context.Context, first *firstWork, held bool) error 
 // the rules, and the module of a Go project.
 const newRoot = "src"
 
+// startOfTree is the choice that the architecture branch keeps for a tree that Marshal made.
+const startOfTree = "Start this tree"
+
 func besideRoot() []string { return []string{"TREE.md", "go.mod"} }
 
 func (r *root) thereBefore() (names []string) {

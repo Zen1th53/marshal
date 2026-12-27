@@ -58,7 +58,7 @@ func (r *root) titlesFor(engine, account, model string) (engineTitle, modelTitle
 		engineTitle = e.Title
 		for _, m := range slices.Concat(e.Soon.List, e.Models.List, r.engines.Known(engine, cmp.Or(account, r.accounts()[engine])).List) {
 			if m.ID == model {
-				modelTitle = m.Name
+				modelTitle = cmp.Or(m.Runs, m.Name) // the usual one is called after what it stands for
 			}
 		}
 	}

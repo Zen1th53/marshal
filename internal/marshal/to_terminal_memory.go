@@ -41,7 +41,8 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 		EditSeen: func(id, title, body, kind string, seen time.Time) error {
 			return r.thenWithheld(r.memory.EditSeen(id, memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)}, seen))
 		},
-		Forget: r.forgetMemory,
+		TellAgain: func(id string, seen time.Time) error { return r.thenWithheld(r.memory.TellAgain(id, seen)) },
+		Forget:    r.forgetMemory,
 		History: func(id string) ([]terminal.MemoryStep, error) {
 			all, err := r.memory.History(id)
 			return convert(all, func(s memory.Step) terminal.MemoryStep {
@@ -85,5 +86,5 @@ var toTerminalProposer = map[memory.Proposer]string{memory.User: "you", memory.A
 
 func toTerminalMemory(m memory.Memory) terminal.Remembered {
 	return terminal.Remembered{ID: m.ID, Title: m.Title, Body: m.Body, Kind: string(m.Kind),
-		By: toTerminalProposer[m.By], Made: m.Made, Changed: m.Changed}
+		By: toTerminalProposer[m.By], Made: m.Made, Changed: m.Changed, Withheld: m.Withheld}
 }

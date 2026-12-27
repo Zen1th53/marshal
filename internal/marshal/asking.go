@@ -5,7 +5,10 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io/fs"
+	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
@@ -273,8 +276,15 @@ func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s arc
 	if err != nil {
 		return s, "", plainly(err)
 	}
+	named, fresh := r.placesNamed(ctx, title+"\n"+do)
+	if len(named) == 1 && len(fresh) == 0 { // the order says where
+		return s, named[0], nil
+	}
+	if len(named) == 0 && len(fresh) == 1 {
+		return architecture.TreeSuggestion{Address: fresh[0]}, "", nil
+	}
 	found, err := r.mapped.FindPlace(ctx, title)
-	if err == nil && len(found.Matches) == 0 && do != "" && do != title {
+	if err == nil && len(found.Matches) == 0 && do != "" && do != title && len(named)+len(fresh) == 0 {
 		found, err = r.mapped.FindPlace(ctx, do)
 	}
 	if err != nil {
@@ -287,6 +297,23 @@ func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s arc
 			}
 		}
 		return ""
+	}
+	if len(named)+len(fresh) > 0 {
+		if len(found.Choices) == 0 && len(found.Matches) > 0 && slices.Contains(named, at(found.Matches[0].ID)) {
+			return s, at(found.Matches[0].ID), nil
+		}
+		if ask == nil {
+			return s, "", errNoPlace
+		}
+		all := slices.Concat(named, fresh)
+		choice, ok := ask(ctx, "Where does “"+title+"” belong?", "", convert(all, func(a string) work.Choice { return work.Choice{ID: a, Label: a} }))
+		switch {
+		case ok && slices.Contains(named, choice):
+			return s, choice, nil
+		case ok && slices.Contains(fresh, choice):
+			return architecture.TreeSuggestion{Address: choice}, "", nil
+		}
+		return s, "", errors.New(notNow)
 	}
 	switch {
 	case len(found.Choices) > 0:
@@ -303,6 +330,54 @@ func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s arc
 	}
 	s, err = r.mapped.SuggestBranch(ctx, title, "")
 	return s, "", plainly(err)
+}
+
+// placesNamed are the branches in which the files and folders lie that an order names, and those
+// that are not there yet. A file at the root belongs to no branch.
+func (r *root) placesNamed(ctx context.Context, order string) (named, fresh []string) {
+	state, err := r.mapped.Tree()
+	if err != nil || !state.Held {
+		return nil, nil
+	}
+	add := func(to *[]string, address string) {
+		if !slices.Contains(*to, address) {
+			*to = append(*to, address)
+		}
+	}
+	for _, word := range strings.Fields(order) {
+		word = strings.TrimPrefix(strings.Trim(word, "`'\"“”‘’«»()[]{}<>,;:!?."), "./")
+		name := strings.TrimSuffix(word, "/")
+		if !strings.Contains(word, "/") || !fs.ValidPath(name) || strings.Contains(word, "://") {
+			continue
+		}
+		dir, inRoot := name, state.Folder == "."
+		if !inRoot {
+			if dir, inRoot = strings.CutPrefix(name, state.Folder+"/"); !inRoot {
+				continue
+			}
+		}
+		file := !strings.HasSuffix(word, "/") && path.Ext(name) != ""
+		if file {
+			dir = path.Dir(dir)
+		}
+		if dir == "." {
+			continue
+		}
+		near := dir
+		for near != "." {
+			if _, err := r.treeHead(ctx, near, ""); err == nil {
+				break
+			}
+			near = path.Dir(near)
+		}
+		switch _, missing := fs.Stat(r.files(), path.Join(state.Folder, dir)); {
+		case near != ".":
+			add(&named, near)
+		case errors.Is(missing, fs.ErrNotExist) && !strings.Contains(dir, "/") && (file || strings.HasSuffix(word, "/") || state.Folder != "."): // not just two words with a stroke between them
+			add(&fresh, dir)
+		}
+	}
+	return named, fresh
 }
 
 // unplaced says whether a run of this task was begun before the project was kept as a tree.

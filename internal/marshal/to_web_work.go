@@ -222,7 +222,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 func (r *root) drift(ctx context.Context, run string) ([]web.Departure, bool, error) {
 	all, err := r.work.SavedRuns()
 	at := slices.IndexFunc(all, func(k work.Run) bool { return k.ID == run })
-	if err != nil || r.mapped == nil || at < 0 || all[at].Commit == "" {
+	if err != nil || r.mapped == nil || at < 0 || all[at].Commit == "" || all[at].Empty { // no work to compare
 		return nil, false, err
 	}
 	maps, err := r.mapped.History()

@@ -287,7 +287,9 @@ func delivers[A any](r *root, do func() (A, error)) (out A, err error) {
 func (r *root) accept(ctx context.Context, run, shown, conversation string) (work.Delivery, error) {
 	return delivers(r, func() (work.Delivery, error) {
 		d, _, merged, err := r.decide(ctx, run, shown, true, "", nil)
-		r.noteMerge(run, conversation, merged, d, err)
+		if line := r.noteMerge(run, conversation, merged, d, err); line != "" {
+			r.before.tell(line) // the other window has heard nothing
+		}
 		return d, err
 	})
 }
@@ -299,7 +301,9 @@ func (r *root) acceptPast(ctx context.Context, run, shown, conversation string, 
 	d, err := delivers(r, func() (work.Delivery, error) {
 		d, words, merged, err := r.pastOwn(ctx, run, shown, files, aside)
 		said = words
-		r.noteMerge(run, conversation, merged, d, err)
+		if line := r.noteMerge(run, conversation, merged, d, err); line != "" {
+			r.before.tell(line)
+		}
 		return d, err
 	})
 	return d, said, err

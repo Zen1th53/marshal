@@ -3,6 +3,7 @@ package marshal
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +11,73 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
+	"github.com/Zen1th53/marshal/internal/work"
 )
+
+// The files that an order names say where it belongs, also when its title fits another branch and
+// when the branch is not there yet. With two of them the user chooses between just these.
+func TestOrderSaysWhereItBelongs(t *testing.T) {
+	w := keptAsTree(t)
+	window := w.r.needsOfTerminal(nil).Work
+	for _, c := range []struct {
+		title, do, question, choose string
+		choices                     []string
+		head                        string
+	}{
+		{"goods", "Say hello in screens/hello.js", "", "", nil, "screens"},
+		{"more goods", "Say hello in stock/index.js and/or nothing", "Grow the branch stock for “more goods”?", "Grow this branch", []string{"Grow this branch", "Not now"}, "stock"},
+		{"both", "Say hello in screens/hello.js, then read stock/ and lists/goods.js.", "Where does “both” belong?", "stock", []string{"screens", "stock", "lists"}, "stock"},
+	} {
+		question := ""
+		for e := range window.Build(t.Context(), terminal.Task{Title: c.title, Do: c.do}, terminal.Choice{}) {
+			if e.Kind != terminal.Question || e.Withdrawn {
+				continue
+			}
+			question = e.Text
+			var labels []string
+			id := ""
+			for _, o := range e.Choices {
+				if labels = append(labels, o.Label); o.Label == c.choose {
+					id = o.ID
+				}
+			}
+			if !slices.Equal(labels, c.choices) {
+				t.Errorf("%s: offered %q", c.title, labels)
+			}
+			if err := window.AnswerJob(e.Job, e.QuestionID, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		all, err := w.r.work.SavedRuns()
+		at := slices.IndexFunc(all, func(k work.Run) bool { return k.Task.Title == c.title })
+		if err != nil || at < 0 || all[at].Task.Head != c.head || question != c.question {
+			t.Errorf("%s: asked %q, in %q %v", c.title, question, convert(all, func(k work.Run) string { return k.Task.Title + ": " + k.Task.Head }), err)
+		}
+	}
+}
+
+// Marshal does not offer to study the tree that it has just made, and does not call it built when a
+// worker has changed nothing.
+func TestOwnTreeIsNotStudied(t *testing.T) {
+	w := plant(t, nil)
+	w.say("Something nice for my neighbours")
+	w.p.until("the reply", ended(1))
+	w.click(w.tree("the click for a plan", func(s web.TreeState) bool { return s.CanPlan }), "plan", w.lastSaid("Something nice for my neighbours"))
+	w.click(w.tree("the plan", waitsForClick), "start", nil)
+	s := w.tree("the tree", func(s web.TreeState) bool { return s.CanGrow && s.Plan == nil })
+	if s.Offer.Show || s.Offer.Study != "" {
+		t.Errorf("it is offered: %+v", s.Offer)
+	}
+	for range w.r.needsOfTerminal(nil).Work.Build(t.Context(), terminal.Task{Title: "nothing", Do: "Say hello, and look at src/accounts/"}, terminal.Choice{}) {
+	}
+	k := w.run("the work", "nothing", finished)
+	if !k.Empty {
+		t.Fatalf("it changed something: %+v", k)
+	}
+	if found, compared, err := w.r.needsOfWeb().Work.Drift(t.Context(), k.ID); compared || err != nil || len(found) != 0 {
+		t.Errorf("held against the map: %v %v %v", found, compared, err)
+	}
+}
 
 // lastSaid is what the page sends with "Plan this as a tree": the conversation on the screen,
 // and its last message.

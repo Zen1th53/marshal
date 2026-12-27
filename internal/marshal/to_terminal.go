@@ -404,7 +404,7 @@ func toTerminalFacts(f conversation.Facts) terminal.Facts {
 // toTerminalPast makes an entry of the message of a turn and one of each reply to it.
 func (r *root) toTerminalPast(t conversation.Turn) []terminal.Past {
 	running := t.State == conversation.TurnRunning
-	asked := terminal.Past{FromUser: true, Turn: t.ID, At: t.Facts.Sent, Text: t.Text, Running: running,
+	asked := terminal.Past{FromUser: true, Withheld: t.Withheld, Turn: t.ID, At: t.Facts.Sent, Text: t.Text, Running: running,
 		Files:  convert(t.Files, toTerminalFile),
 		Choice: terminal.Choice{EngineID: t.Engine, ModelID: t.Model, Effort: t.Effort, Permission: r.modeIn(t.Engine, t.PermissionMode, t.ModeUnknown)},
 		Second: toTerminalSecond(t.Second), To: toTerminalWho[t.Who]}

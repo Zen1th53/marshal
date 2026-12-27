@@ -100,7 +100,7 @@ func (r *root) tellWithheld() {
 	}
 	if len(n.lines) > 0 {
 		n.leads = toMemory
-		n.text = "Engines are not told these kept memories, because they may repeat something you forgot. To have one told again, press Tell engines again beside it in Memory on Marshal's page, or change its words and save it."
+		n.text = "Engines are not told these kept memories, because they may repeat something you forgot. To have one told again, press Tell engines again beside it in Memory, or change its words and save it."
 	} else if r.before.textOf(withheldNotes) == "" {
 		return
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/memory"
+	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
 )
 
@@ -304,6 +305,33 @@ func TestWithheldMemoryIsNamed(t *testing.T) {
 	if text := r.known("", "claude"); !strings.Contains(text, "HERONLAKE") {
 		t.Fatalf("engines are still not told: %q", text)
 	}
+
+	// The terminal window marks it too, and has the same button.
+	glass := r.needsOfTerminal(nil).Memory
+	p.do("memory", "delete", map[string]any{"id": named("Harbour").ID, "seen": named("Harbour").Changed})
+	left, err := glass.Search("Pier")
+	if err != nil || len(left) != 1 || left[0].Withheld {
+		t.Fatalf("%+v %v", left, err)
+	}
+	if err := glass.Add("Basin", "GANNET opens it.", "fact"); err != nil {
+		t.Fatal(err)
+	}
+	if err := glass.Add("Bridge", "GANNET opens it.", "fact"); err != nil {
+		t.Fatal(err)
+	}
+	if err := glass.Forget(named("Basin").ID, "", named("Basin").Changed); err != nil {
+		t.Fatal(err)
+	}
+	left, err = glass.Search("Bridge")
+	if err != nil || len(left) != 1 || !left[0].Withheld {
+		t.Fatalf("not marked in the terminal: %+v %v", left, err)
+	}
+	if err := glass.TellAgain(left[0].ID, left[0].Changed); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ = glass.Search("Bridge"); left[0].Withheld || !strings.Contains(r.known("", "claude"), "GANNET") {
+		t.Fatalf("still not told: %+v", left)
+	}
 }
 
 // After a Forget the page marks what engines are not told any more, and only that. The words of
@@ -320,6 +348,10 @@ func TestWhatIsNotToldAnyMoreIsMarked(t *testing.T) {
 	}
 	w.p.forgets(w.r, "Gate", "HERONLAKE opens it")
 	w.p.shows("the mark", rawHas(`"withheld":true`))
+	past, err := w.r.needsOfTerminal(nil).OpenConversation(t.Context(), w.talks()["Please refund"])
+	if err != nil || len(slices.DeleteFunc(slices.Clone(past), func(p terminal.Past) bool { return !p.Withheld })) != 1 {
+		t.Fatalf("not marked once in the terminal: %+v %v", past, err)
+	}
 	if said := status(); strings.Contains(said, "Give refunds") || !strings.Contains(said, k.ID) {
 		t.Fatalf("told after a Forget: %s", said)
 	}
