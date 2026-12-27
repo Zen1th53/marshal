@@ -676,3 +676,46 @@ func TestResendOnlyToTheSecond(t *testing.T) {
 		t.Fatal("also sent to the lead")
 	}
 }
+
+func TestFinishedColumns(t *testing.T) {
+	o := &pairs{}
+	n := o.needs()
+	_, p := openWith(t, n)
+	p.shows("conversation.facts.can.two", true)
+	p.says(p.press(fields{"action": "second", "value": "add"}), "done")
+	b, draw := drawn(t, p)
+	p.sendTo(o, "Compare")
+	o.say(words("Left", false), words("Right", true))
+	p.shows("thread.turns.0.second.state", "streaming")
+	draw()
+	o.say(finished(false), finished(true))
+	o.end()
+	p.shows("console.run", "ready")
+	draw()
+	style, err := fs.ReadFile(web.New().Describe().Nodes, "sections/conversation/pair/console-pair.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, wide, _ := strings.Cut(string(style), "@container (min-width:640px) {")
+	wide, _, _ = strings.Cut(wide, "\n}\n")
+	check := func(b *browser) {
+		t.Helper()
+		b.says(`document.querySelector(".ct-pair .ct-lead-column").textContent`, "Opus", "Left")
+		b.says(`document.querySelector(".ct-pair .ct-second-column").textContent`, "GPT", "Right")
+		b.says(`document.querySelectorAll(".ct-pair .ct-column").filter(c=>!c.hidden && c.querySelector(".ct-time")).length`, "2")
+		if b.says(`String(!!document.querySelector(".ct-split"))`) == "false" && !strings.Contains(wide, ".ct-pair:has(> .ct-lead-column:not([hidden])) { grid-template-columns:repeat(2,minmax(0,1fr)); }") {
+			t.Error("the finished replies stack in a wide conversation")
+		}
+	}
+	check(b)
+	reloaded, _ := drawn(t, p)
+	check(reloaded)
+	n.Conversation.Open = func(string) ([]web.Turn, error) {
+		return []web.Turn{{ID: "1", Text: "Compare", Engine: "claude", Model: "opus", Who: web.Both, State: web.TurnFinished, Reply: []web.Part{{Text: "Left"}}, Second: &web.Turn{Engine: "codex", Model: "gpt", State: web.TurnFinished, Reply: []web.Part{{Text: "Right"}}}}}, nil
+	}
+	_, again := openWith(t, n)
+	again.tell(fields{"action": "resume", "target": "kept-1"})
+	again.shows("thread.turns.0.second.blocks.0.text", "Right")
+	restarted, _ := drawn(t, again)
+	check(restarted)
+}

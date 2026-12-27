@@ -2,7 +2,7 @@
 // what they built. The two views read the same place of the frame ("work").
 // Everything a worker wrote is untrusted: textContent only.
 import "./console-ask.js";
-import {make, press, reading, heading, choices, rows, scene, waiting, drawing, plural, ago, moment, span} from "./console-places.js";
+import {sectionDraft, make, press, reading, heading, choices, rows, scene, waiting, drawing, plural, ago, moment, span} from "./console-places.js";
 import {engineName, modelName, levelName, engineMark} from "./console-engines.js";
 
 const place = "work";
@@ -117,9 +117,16 @@ export function mountConsoleView(slot, board) {
   const design = press("Design it first", b => begin(b, "design"), "cv-act quiet"), add = press("Add it as one task", b => begin(b, "add"), "cv-act quiet");
   askActs.append(plan, build, change, design, add);
   ask.append(field, who, askActs);
-  field.oninput = paintAsk;
+  let folder, request;
+  field.oninput = () => { request.keep(field.value || null); paintAsk(); };
   function begin(b, action) {
-    return send(b, action, {text: field.value.trim(), ...chosen()}).then(d => { if (d) { field.value = ""; paintAsk(); } });
+    const words = field.value, saved = request;
+    return send(b, action, {text: words.trim(), ...chosen()}).then(d => {
+      if (d && saved.read() === words) {
+        saved.keep(null);
+        if (request === saved) { field.value = ""; paintAsk(); }
+      }
+    });
   }
   function paintAsk() {
     // In Reviews only who reads is chosen here; the work itself stands below.
@@ -331,6 +338,7 @@ export function mountConsoleView(slot, board) {
       // Other changes at the same places a worker can bring together. Anything else that
       // stands in the way is the user's own, and then the work is accepted again.
       const repairs = clash || /conflict marks/.test(run.refused || "");
+      if (goes && run.tree?.Refused) acts.push({text: "Let the worker repair it" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, treeRepair: true, ...chosen()})});
       if (repairs && goes) acts.push({text: "Let a worker repair it" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, repair: true, ...chosen()})});
       const limit = run.state === "failed" && goes && run.limit, until = Date.parse(limit?.until), holds = limit && !(until <= at);
       if (holds || (run.accountGone && goes)) acts.push(...alternatives(run, limit || {engine: run.engine, accounts: run.accounts}, until, busy));
@@ -530,7 +538,8 @@ export function mountConsoleView(slot, board) {
 
   // Words for a worker, written under the row that they are for.
   function write(what) {
-    note = {text: "", ...what};
+    const saved = sectionDraft(folder, "tasks", what.action, what.id);
+    note = {text: saved.read() || "", saved, ...what};
     paint();
     body.querySelector(".ct-note :is(textarea,input)")?.focus();
   }
@@ -542,9 +551,9 @@ export function mountConsoleView(slot, board) {
     if (mine.order) return orderOf(box, mine);
     if (mine.form) return formOf(box, mine);
     const area = make("textarea", "ct-field", null, {rows: "3", "aria-label": mine.hint, placeholder: mine.hint}), acts = make("div", "ct-acts");
-    const go = press(mine.go, b => send(b, mine.action, {id: mine.id, ...(mine.fields?.() || {}), text: area.value.trim()}).then(d => { if (d) { note = null; paint(); } }), "cv-act first", {"aria-label": mine.go + " now"});
+    const go = press(mine.go, b => send(b, mine.action, {id: mine.id, ...(mine.fields?.() || {}), text: area.value.trim()}).then(d => { if (d) { mine.saved.keep(null); note = null; paint(); } }), "cv-act first", {"aria-label": mine.go + " now"});
     area.value = mine.text;
-    area.oninput = () => { mine.text = area.value; go.disabled = !mine.empty && !area.value.trim(); };
+    area.oninput = () => { mine.text = area.value; mine.saved.keep(mine.text || null); go.disabled = !mine.empty && !area.value.trim(); };
     area.oninput();
     // As in the message box: Enter sends, and with Shift it is a new line.
     area.onkeydown = e => {
@@ -552,7 +561,7 @@ export function mountConsoleView(slot, board) {
       e.preventDefault();
       if (!go.disabled) go.click();
     };
-    acts.append(go, press("Leave it", () => { note = null; paint(); }, "cv-act quiet"));
+    acts.append(go, press("Leave it", () => { mine.saved.keep(null); note = null; paint(); }, "cv-act quiet"));
     box.append(area, acts);
   }
 
@@ -708,13 +717,17 @@ export function mountConsoleView(slot, board) {
         b.disabled = false;
         if (!r.ok || r.d.status !== "done") return board.feedback("bad", r.d?.text || "The plan could not be read.");
         const area = make("textarea", "ct-field", null, {rows: "14", "aria-label": "The plan"}), acts = make("div", "ct-acts");
-        area.value = r.d.text;
-        acts.append(press("Save", x => send(x, "text", {text: area.value, revision: r.d.revision}).then(d => { if (d) close(); }), "cv-act first"), press("Leave it as it was", close, "cv-act"));
+        const saved = sectionDraft(folder, "tasks", "plan");
+        const draft = saved.read();
+        const revision = draft?.revision ?? r.d.revision;
+        area.value = draft?.text ?? r.d.text;
+        area.oninput = () => saved.keep({text: area.value, revision});
+        acts.append(press("Save", x => send(x, "text", {text: area.value, revision}).then(d => { if (d) close(); }), "cv-act first"), press("Leave it as it was", close, "cv-act"));
         box.replaceChildren(area, acts);
         area.focus();
       }, () => { b.disabled = false; board.feedback("bad", "Marshal is not answering."); });
     }, "cv-act quiet");
-    function close() { box.replaceChildren(start); start.focus(); }
+    function close() { sectionDraft(folder, "tasks", "plan").keep(null); box.replaceChildren(start); start.focus(); }
     box.append(start);
     li.append(box);
     return li;
@@ -857,6 +870,11 @@ export function mountConsoleView(slot, board) {
 
   return {
     update(frame, view) {
+      if (!request || folder !== frame.folder) {
+        folder = frame.folder;
+        request = sectionDraft(folder, "tasks", "request");
+        field.value = request.read() || "";
+      }
       state = frame.places?.work;
       engines = frame.settings?.engines || {};
       const usual = state?.usual?.[reviews ? "review" : "build"];

@@ -29,6 +29,7 @@ type Page struct {
 	paths   FindFiles
 	running sync.WaitGroup
 
+	buildStart     sync.Mutex // check and register a build in one press
 	mu             sync.Mutex
 	next           int
 	jobs           []*job // the newest first
@@ -552,7 +553,8 @@ type request struct {
 	Mode         string `json:"mode"`
 	Account      string `json:"account"`  // one of Run.Accounts
 	Findings     bool   `json:"findings"` // what the reviewer found goes with the words
-	Repair       bool   `json:"repair"`   // why the work could not be merged goes with them
+	TreeRepair   bool   `json:"treeRepair"`
+	Repair       bool   `json:"repair"` // why the work could not be merged goes with them
 
 	After []string `json:"after"`
 	Files []string `json:"files"`
@@ -676,6 +678,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		p.start(&job{kind: "plan", title: name(Task{Do: text}), with: with},
 			func(ctx context.Context) <-chan Event { return n.Plan(ctx, q.Text, nil, with) })
 	case action == "build" && n.Build != nil:
+		p.buildStart.Lock()
+		defer p.buildStart.Unlock()
 		task := Task{Do: q.Text}
 		if q.ID != "" {
 			if p.underway("build", q.ID) {
@@ -724,7 +728,12 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if !there {
 			return refused(errors.New("This work is not kept any more."))
 		}
-		p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, with: with},
+		p.buildStart.Lock()
+		defer p.buildStart.Unlock()
+		if p.underway("build", run.ID) || run.Task.ID != "" && p.underway("build", run.Task.ID) {
+			return refused(errors.New("A worker is building this already."))
+		}
+		p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, from: run.ID, with: with, mode: of.name(cmp.Or(with.Mode, of.Now))},
 			func(ctx context.Context) <-chan Event { return n.Build(ctx, run.Task, with) })
 	case action == "goon" && n.GoOn != nil:
 		return p.goOn(q)

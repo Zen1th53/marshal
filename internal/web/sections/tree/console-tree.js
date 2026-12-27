@@ -1,6 +1,6 @@
 // Only the current project snapshot owns a card. Repeated frames leave the
 // reader's disclosure, focus and unfinished branch description alone.
-import {make, press} from "./console-places.js";
+import {sectionDraft, make, press} from "./console-places.js";
 
 export function mountTree(slot, map, send, open, focus) {
   let key, grow, progress, changing;
@@ -11,6 +11,9 @@ export function mountTree(slot, map, send, open, focus) {
       if (progress && progress.textContent !== state.Progress) progress.textContent = state.Progress;
       return;
     }
+    const previous = slot.querySelector(".tree-card input");
+    const focused = previous && document.activeElement === previous;
+    const saved = sectionDraft(folder, "tree", "branch");
     progress = null;
     key = next;
     slot.replaceChildren();
@@ -33,6 +36,7 @@ export function mountTree(slot, map, send, open, focus) {
         if (!data) return;
         const answer = await send(b, kind, {version: state.Version, ...data});
         if (answer?.status === "done") {
+          if (kind === "suggest" && saved.read()?.text.trim() === data.words) saved.keep(null);
           if (kind === "change") {
             changing = plan.Text;
             error.remove();
@@ -118,8 +122,11 @@ export function mountTree(slot, map, send, open, focus) {
       if (branch.Why) disclose(buttons, "Why this way?", [branch.Why]);
     } else if ((map || chosen && study && !study.Saved) && state.CanGrow && !state.Running) {
       const buttons = row(), words = make("input", "", null, {placeholder: "What should the branch do?", "aria-label": "What should the branch do?"});
-      let part = "", revision = 0;
-      const target = make("strong");
+      const draft = saved.read();
+      let part = draft?.part || "", revision = draft?.revision || 0;
+      const target = make("strong", "", draft?.name || "");
+      words.value = draft?.text || "";
+      words.oninput = () => saved.keep(words.value ? {text: words.value, part, revision, name: target.textContent} : null);
       buttons.append(target, words);
       const submit = action(buttons, "Grow a branch", "suggest", () => {
         if (!words.value.trim()) { words.focus(); return null; }
@@ -130,6 +137,7 @@ export function mountTree(slot, map, send, open, focus) {
         part = id;
         target.textContent = name;
         words.placeholder = "What should grow under " + name + "?";
+        words.oninput();
         if (words.value.trim()) submit.click();
         else words.focus();
       };
@@ -141,6 +149,11 @@ export function mountTree(slot, map, send, open, focus) {
     if (!card.children.length) return;
     card.append(error);
     slot.append(card);
+    if (focused) {
+      const input = card.querySelector("input");
+      input?.focus({preventScroll: true});
+      input?.setSelectionRange?.(previous.selectionStart, previous.selectionEnd);
+    }
     if (changing) {
       card.append(hint);
       hint.scrollIntoView?.({block: "nearest"});

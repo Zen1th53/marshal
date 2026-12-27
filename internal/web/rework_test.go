@@ -160,3 +160,22 @@ func TestGoOnBeforeTheNextRefresh(t *testing.T) {
 		t.Fatal(id)
 	}
 }
+
+func TestOneRebuild(t *testing.T) {
+	needs := newOutside().needs()
+	hold := make(chan web.WorkEvent)
+	defer close(hold)
+	needs.Work = web.WorkNeeds{
+		DefaultFor: func(string) web.WorkWith { return web.WorkWith{Engine: "codex"} },
+		Runs: func() ([]web.Run, error) {
+			return []web.Run{{ID: "old", State: web.RunFailed, Task: web.Task{ID: "task", Title: "Shop"}}}, nil
+		},
+		Build: func(context.Context, web.Task, web.WorkWith) <-chan web.WorkEvent { return hold },
+	}
+	_, p := openWith(t, needs)
+	p.shows("places.work.runs.0.id", "old")
+	again := func() fields { return p.do("work", "again", fields{"id": "old"}) }
+	p.says(again(), "done")
+	p.says(again(), "refused", "already")
+	p.shows("places.work.jobs.0.from", "old")
+}

@@ -248,6 +248,14 @@ func (c *Chat) carryOut(ctx context.Context, part string, q request) reply {
 			attached = append(attached, f.File)
 		}
 		why, waits := c.send(t, q.Text, attached)
+		if why == "" && len(files) > 0 {
+			// The message keeps the paths, including while it waits in the queue.
+			c.mu.Lock()
+			for _, id := range q.Files {
+				delete(c.attached, id)
+			}
+			c.mu.Unlock()
+		}
 		out := outcome(why)
 		out.Waits = waits
 		return out
@@ -546,7 +554,14 @@ func (c *Chat) Attach(chat, request, kind, name string, body []byte) any {
 		}
 	}
 	if len(c.attached) >= keptFiles {
-		return refused("Too many files were sent since Marshal started. Start it again to send more.")
+		for id, f := range c.attached {
+			if f.chat != chat {
+				delete(c.attached, id)
+			}
+		}
+		if len(c.attached) >= keptFiles {
+			return refused("Too many files are waiting in this conversation. Send the waiting files or open another conversation.")
+		}
 	}
 	if c.folder == nil {
 		if c.uploads == "" {

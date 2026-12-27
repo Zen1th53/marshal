@@ -96,6 +96,7 @@ function result(words, w) {
   }
   if (run.refused && run.refused !== tree?.First) words.append(make("span", "", run.refused));
   if (run.conflict?.length) words.append(make("span", "", "Conflicts in " + run.conflict.join(", ")));
+  if (goes && tree?.Refused) add("Let the worker repair it", "goon", {treeRepair: true});
   if (goes && (run.conflict?.length || /conflict marks/.test(run.refused))) add("Let a worker repair it", "goon", {repair: true});
   if (run.reviewWhy) words.append(make("span", "", "Review incomplete. " + run.reviewWhy));
   if (run.reviewed) {

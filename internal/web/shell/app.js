@@ -66,7 +66,12 @@
     cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
     // Marshal said that it starts anew, and is back: that is no sign-out.
-    if (!revoked && (restarted || startsAnew()) && againKey()) { openAgain(); return; }
+    if (revoked) {
+      againKey(null);
+      disconnected("This link was used before, so the page it opened was signed out for safety.", true, true);
+      return;
+    }
+    if ((restarted || startsAnew()) && againKey()) { openAgain(); return; }
     disconnected(startsAnew() ? "Marshal has started anew, so this page has to be opened again." : "This page is signed out.", false, true);
   }
 
@@ -1374,9 +1379,10 @@
       b.onclick = function () {
         var input = box.querySelector(".cc-input");
         if (!input || input.readOnly) return;
-        input.value = words;
+        var empty = !input.value;
+        input.value = empty ? words : input.value + "\n" + words;
         input.dispatchEvent(new Event("input", {bubbles: true}));
-        box.querySelector(".cc-submit").click();
+        if (empty) box.querySelector(".cc-submit").click();
         input.focus({preventScroll: true});
       };
       starts.append(b);

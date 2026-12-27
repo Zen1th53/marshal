@@ -287,3 +287,33 @@ func TestTaskConnection(t *testing.T) {
 		b.says("tasks.textContent", step[2])
 	}
 }
+
+func TestTreeRepair(t *testing.T) {
+	n := newOutside().needs()
+	n.Work.Runs = func() ([]web.Run, error) {
+		return []web.Run{{ID: "r", State: web.RunFailed, Engine: "codex", Task: web.Task{Title: "Shop"}, Tree: &web.TreeCheck{Refused: true, First: "Sideways import", Findings: []web.TreeFinding{{Text: "Sideways import"}, {Text: "Missing parent"}}}}}, nil
+	}
+	notes := make(chan string, 1)
+	n.Work.GoOn = func(_ context.Context, id, note string, _ web.WorkWith) <-chan web.WorkEvent {
+		notes <- id + " " + note
+		out := make(chan web.WorkEvent)
+		close(out)
+		return out
+	}
+	_, p := openWith(t, n)
+	board := p.shows("waits.0.id", "r")
+	b, draw := drawn(t, p)
+	draw()
+	const label = "Let the worker repair it"
+	b.says(`document.querySelector("#console-waits").textContent`, label)
+	tasks := newBrowser(t)
+	tasks.section("tasks", "console-tasks.js")
+	tasks.js.Set("places", board["places"])
+	tasks.run(`show(places)`)
+	tasks.says("slot.textContent", label)
+	b.run(`press(document.querySelector("#console-waits"),"Let the worker repair it")`)
+	p.waitFor("repair", func() bool { return len(notes) > 0 })
+	if note := <-notes; note != "r Sideways import\nMissing parent" {
+		t.Error(note)
+	}
+}
