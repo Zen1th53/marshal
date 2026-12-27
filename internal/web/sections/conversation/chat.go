@@ -170,6 +170,7 @@ type turn struct {
 	real     string // the model behind the engine's entry for its default
 	withheld bool   // engines are no longer told it
 	marked   bool   // that was heard only after the turn had been read
+	forgot   bool   // something was forgotten while its reply ran
 	untimed  bool   // nobody told how long it took
 	second   *turn  // the reply of the second model
 	advises  bool   // it is such a reply
@@ -780,9 +781,13 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	}
 	r.original = nil
 	c.nudge()
+	id, forgot := t.kept, r.forgot
 	c.mu.Unlock()
 	c.askProject()
 	c.changed()
+	if forgot && c.ctx.Err() == nil {
+		c.RefreshRemarks(id)
+	}
 	if c.ended != nil {
 		c.ended()
 	}

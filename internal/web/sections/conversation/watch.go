@@ -105,6 +105,13 @@ func (c *Chat) RefreshRemarks(id string) {
 // Forgotten reads anew which turns engines are no longer told, after the user forgot
 // something in whatever window.
 func (c *Chat) Forgotten() {
+	c.mu.Lock()
+	for t := range c.here() {
+		if r := t.last(); r != nil && c.replying[t] {
+			r.forgot = true // whether engines are told it is known only at its end
+		}
+	}
+	c.mu.Unlock()
 	for _, id := range c.held() {
 		c.RefreshRemarks(id)
 	}
