@@ -2,11 +2,10 @@ package work
 
 import "slices"
 
-// newer finds for each run the last one that has its work in a later version. For a
-// result, a version that was stopped, failed, changed nothing or was declined stands for
-// none: then the result counts again. Work that is no result, because it did not come to
-// its end or was declined, is stood for by whatever went on from it, however that ended:
-// it began with all that was there. A merged run is only stood for by a merged one.
+// newer finds the latest version of each run. A result gives way to work in
+// progress or another result the user can accept, including one with tree
+// findings. Any continuation replaces unfinished or declined work. Only a
+// merged version replaces a merged run.
 func newer(all []kept) map[string]string {
 	next := map[string][]kept{}
 	at := map[string]kept{}
@@ -37,7 +36,7 @@ func newer(all []kept) map[string]string {
 			}
 			seen[one.ID] = true
 			look = append(look, next[one.ID]...)
-			stands := one.State == RunAccepted || k.State != RunAccepted && (unfinished || one.State == Running || one.State == RunFinished && !one.Empty)
+			stands := one.State == RunAccepted || k.State != RunAccepted && (unfinished || one.State == Running || one.canDecide())
 			if stands && (last.ID == "" || one.Started.After(last.Started)) {
 				last = one
 			}
