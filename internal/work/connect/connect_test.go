@@ -269,12 +269,16 @@ func TestScriptConnectionUsesAnImportedName(t *testing.T) {
 // A list in Go has nothing to call either.
 func TestGoDataIsConnectedWithoutACall(t *testing.T) {
 	for code, connected := range map[string]bool{
-		"var Goods = goods.List":             true,
-		"var Shop = shop{Goods: goods.List}": true,
-		"var _ = goods.List":                 false,
-		"func f() { _ = goods.List }":        false,
-		"// goods.List":                      false,
-		"var Goods = other.List":             false,
+		"var Goods = goods.List":               true,
+		"var Shop = shop{Goods: goods.List}":   true,
+		"var _ = goods.List":                   false,
+		"func f() { _ = goods.List }":          false,
+		"// goods.List":                        false,
+		"var Goods = other.List":               false,
+		"var Goods []goods.Good":               false,
+		"type shop struct{ all []goods.Good }": false,
+		"func f(all map[string]goods.Good) {}": false,
+		"var Best = goods.Good{Name: \"tea\"}": true,
 	} {
 		git := func(_ context.Context, _ string, args ...string) (string, string, int) {
 			switch {

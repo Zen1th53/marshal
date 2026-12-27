@@ -37,7 +37,18 @@ func usesChild(ctx context.Context, git Git, top, file, folder, before, after st
 			names[name] = true
 		}
 		uses := map[string]int{}
-		unused := map[ast.Expr]bool{} // a value given to nothing but "_"
+		unused := map[ast.Expr]bool{} // a value given to nothing but "_", or only a type
+		onlyType := func(t ast.Expr) {
+			if t == nil {
+				return
+			}
+			ast.Inspect(t, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok {
+					unused[sel] = true
+				}
+				return true
+			})
+		}
 		blank := func(names, values []ast.Expr) {
 			for _, name := range names {
 				if id, ok := name.(*ast.Ident); !ok || id.Name != "_" {
@@ -52,7 +63,12 @@ func usesChild(ctx context.Context, git Git, top, file, folder, before, after st
 			switch n := n.(type) {
 			case *ast.AssignStmt:
 				blank(n.Lhs, n.Rhs)
+			case *ast.Field:
+				onlyType(n.Type)
+			case *ast.TypeSpec:
+				onlyType(n.Type)
 			case *ast.ValueSpec:
+				onlyType(n.Type)
 				var names []ast.Expr
 				for _, name := range n.Names {
 					names = append(names, name)
