@@ -67,7 +67,7 @@ func waitsForLimit(line string) bool { return strings.HasPrefix(line, "Waiting f
 
 // silent returns the start of the current wait for the engine's first word.
 func (r *turn) silent() time.Time {
-	if !r.goes() || r.heard || r.stopping || !strings.HasPrefix(r.does(), firstWord) {
+	if !r.goes() || r.heard || r.stopping {
 		return time.Time{}
 	}
 	if !r.silentSince.IsZero() {

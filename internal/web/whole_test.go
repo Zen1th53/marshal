@@ -227,7 +227,7 @@ func TestRemoveMarshal(t *testing.T) {
 	  globalThis.removeApp = () => press(settingsPane, "Remove Marshal from this computer")
 	  removeApp(); press(settingsPane, "Keep Marshal"); removeApp()`)
 	draw()
-	b.says("settingsPane.textContent", "Remove Marshal from this computer?", "local reports")
+	b.says("settingsPane.textContent", "Remove Marshal from this computer?", "local reports", "Your project and conversations stay")
 	if attempts.get() != 0 {
 		t.Fatal("removed before confirmation")
 	}

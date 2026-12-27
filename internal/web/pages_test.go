@@ -141,8 +141,11 @@ func TestMemoryPage(t *testing.T) {
 	b.run(`press(slot, "Edit"); const area = slot.querySelector("textarea"); area.value = "Use spaces."; area.oninput(); show({memory: {...kept, version: 3}})`)
 	b.run(`press(slot, "Save")`)
 	b.last(`"edit"`, `"id":"m1"`, `"body":"Use spaces."`, `"kind":"preference"`)
-	b.run(`press(slot, "Forget it"); press(slot, "Yes, forget it")`)
+	b.run(`press(slot, "Forget it")`)
+	b.says(`slot.querySelector(".me-why").textContent`, "will not send this to any engine again", "even from earlier conversations", "Your conversation stays", "rest of the project", "cannot take back", "provider", "Yes, forget it", "Keep it")
+	b.run(`press(slot, "Yes, forget it")`)
 	b.last(`"delete"`, `"m1"`)
+	b.says(`slot.textContent`, "Memory forgotten.")
 	b.run(`press(slot, "Add a memory"); slot.querySelector(".me-edit input").value = "T"; const words = slot.querySelector(".me-edit textarea"); words.value = "B"; words.oninput(); slot.querySelector('.me-edit [data-id="warning"]').click(); press(slot, "Propose it")`)
 	b.last(`"propose"`, `"title":"T"`, `"kind":"warning"`)
 	b.calm()
@@ -333,4 +336,24 @@ func editReplacement(t *testing.T, early bool) {
 	b.says(`slot.querySelector("textarea").value`, "19:00")
 	b.run(`const area=slot.querySelector("textarea"); area.value="19:15"; area.oninput(); press(slot,"Save")`)
 	b.last(`"edit"`, `"id":"hours"`, `"body":"19:15"`, `"seen":"2026-01-02T06:24:00Z"`)
+}
+
+func TestWideMapOpensInFull(t *testing.T) {
+	nodes := []any{}
+	parts := fields{}
+	for _, part := range []struct {
+		name string
+		x    int
+	}{{"Hooks", 0}, {"Reports", 2250}} {
+		nodes = append(nodes, fields{"id": part.name, "x": part.x, "y": 0, "width": 150, "height": 60})
+		parts[part.name] = fields{"name": part.name}
+	}
+	layout := fields{"width": 2400, "height": 200, "nodes": nodes, "edges": []any{}}
+	m := fields{"layouts": fields{"architecture": layout}, "groups": fields{}, "connections": fields{}, "parts": parts, "revision": 1, "digest": "one"}
+	b := mountMap(t, m, fields{"places": fields{"map": fields{"ready": true, "state": "map"}}})
+	if !b.run(`const bounds = slot.querySelector(".ca-canvas").getAttribute("viewBox").split(" ").map(Number);
+		bounds[0] <= 0 && bounds[0] + bounds[2] >= 2400`).ToBoolean() {
+		t.Fatal("the opening view cuts off part of the map")
+	}
+	b.calm()
 }

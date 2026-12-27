@@ -688,9 +688,9 @@ function createConsoleThread() {
   function tick() {
     for (const {view, at, suffix, does, turn} of running) {
       const waited = (createConsoleThread.now?.() ?? Date.now()) - Date.parse(turn.silentSince);
-      if (!turn.waits && waited >= 20000) {
+      if (waited >= 20000 && (!turn.waits || turn.waits === "Waiting")) {
         const name = turn.engine === "claude" ? "Claude Code" : globalThis.consoleNames?.engineName(turn.engine) || "The engine";
-        const status = turn.processAlive === false ? "The engine has stopped." :
+        const status = turn.waits ? "Waiting for the usage limit to reset." : turn.processAlive === false ? "The engine has stopped." :
           (turn.processAlive ? "The engine is still running. " : "") + "The engine or the network may be slow.";
         const line = name + " has not answered for " + duration(waited) + ". " + status;
         view.render(line, "Running", false, {does: line});

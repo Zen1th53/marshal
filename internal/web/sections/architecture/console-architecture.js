@@ -31,9 +31,6 @@ function camera(canvas, layout, moved, how = {}) {
   const pad = 28;
   const width = layout.width + pad, height = layout.height + pad;
   let x, y, zoom, drag, pinch, frame, swallow = false, glide = 0;
-  // How the drawing came to stand as it does: "open", "fit" or, once the
-  // reader moved it, "".
-  let settled = "";
   const fingers = new Map();
   const bound = (n, extent) => Math.max(0, Math.min(extent, n));
   const clamp = z => Math.max(0.5, Math.min(16, z));
@@ -43,7 +40,6 @@ function camera(canvas, layout, moved, how = {}) {
     moved?.({ x: cx - w / 2, y: cy - h / 2, width: w, height: h, zoom: z, scale: Math.min(box.width / w, box.height / h) });
   }
   function move(cx, cy, z = zoom, soft = false) {
-    settled = "";
     const from = { x, y, zoom };
     x = bound(cx, layout.width);
     y = bound(cy, layout.height);
@@ -60,7 +56,6 @@ function camera(canvas, layout, moved, how = {}) {
   }
   function fit(soft) {
     move(layout.width / 2, layout.height / 2, 1, soft);
-    settled = "fit";
   }
   function actual(soft = false) {
     const box = canvas.getBoundingClientRect();
@@ -183,23 +178,10 @@ function camera(canvas, layout, moved, how = {}) {
     event.preventDefault();
     event.stopPropagation();
   };
-  // Opens a drawing no smaller than can be read: from its first part when
-  // the whole of it would not fit.
-  function open(least) {
-    const box = canvas.getBoundingClientRect(), all = Math.min(box.width / width, box.height / height);
-    if (all > 0 && all < least && layout.nodes.length) {
-      const z = Math.min(16, least / all), first = layout.nodes.reduce((a, b) => b.x < a.x ? b : a);
-      move(first.x - pad / 2 + box.width / least / 2, first.y + first.height / 2, z);
-    }
-    settled = "open";
-  }
   fit();
-  return { fit, actual, scale, layout, move, open, position: () => ({ x, y, zoom, settled }),
-    restore(position) { move(position.x, position.y, position.zoom); settled = position.settled || ""; },
-    // The room changed. What nobody moved is laid out anew, the rest keeps its place.
-    resized(least) {
-      if (settled === "open") { fit(); open(least); } else paint(x, y, zoom);
-    },
+  return { fit, actual, scale, layout, move, position: () => ({ x, y, zoom }),
+    restore(position) { move(position.x, position.y, position.zoom); },
+    resized() { paint(x, y, zoom); },
     // Where a box of the drawing stands, in pixels from the canvas' corner.
     place(at) {
       const box = canvas.getBoundingClientRect(), k = 1 / units(box);
@@ -1027,7 +1009,7 @@ export function architecture(root, actions = {}) {
         if (!svg.isConnected || svg !== canvas || now === size) return;
         size = now;
         hidePeek();
-        lens.resized(0.58);
+        lens.resized();
       });
       watcher.observe(svg);
     }
@@ -1169,8 +1151,6 @@ export function architecture(root, actions = {}) {
     choose(null, "", true);
     if (chosen || line) choose(chosen, line);
     frameMode();
-    // No name on the map is smaller than eleven pixels when it opens.
-    if (!position) lens.open?.(0.58);
     find();
   }
 
