@@ -67,6 +67,35 @@ func TestAcceptBeforeTheConnection(t *testing.T) {
 	}
 }
 
+// The call need not carry the name of the branch: a script takes a function out of it by its own
+// name, and that is a connection too. An import that nothing calls is none, and says so.
+func TestConnectedByAnImportedName(t *testing.T) {
+	const old = "    | import * as screens from './screens/counter.js'\n    | open(screens)\n"
+	for name, c := range map[string]struct{ call, says string }{
+		"a call":         {"    | tally()\n", ""},
+		"an import only": {"", "could not find a new call"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := withCounter(t)
+			w.playing(old, "    | import { count as tally } from './screens/counter.js'\n"+c.call)
+			k := w.run("the work after a restart", "counter", asksAgain)
+			if why := w.connects(k, true); why != "" {
+				t.Fatal(why)
+			}
+			if c.says != "" {
+				soonTrue(t, "why it is not connected", func() bool { return strings.Contains(w.r.before.textOf("run/"+k.ID), c.says) })
+				if w.connects(w.later("the buttons still", "counter", asksAgain), false) != "" {
+					t.Fatal("it cannot be kept separate")
+				}
+				return
+			}
+			if why := w.accept(w.isConnected("counter")); why != "" || !strings.HasSuffix(w.read("main.js"), "\ntally()\n") {
+				t.Fatalf("%q %q", why, w.read("main.js"))
+			}
+		})
+	}
+}
+
 func chosenOnce(k web.Run) bool { return finished(k) && k.CanUndoJoin }
 
 // errStaleChoice is what the work branch says to a click on an earlier version.
