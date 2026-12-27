@@ -261,3 +261,74 @@ func TestQueuedMessageWaitsForItsHeading(t *testing.T) {
 		t.Fatal("message lost before its heading was saved")
 	}
 }
+
+func TestSendNowWithEngineDefaultMode(t *testing.T) {
+	s := newStage()
+	s.Modes = func(Session) Modes { return Modes{Now: "read"} }
+	var added string
+	s.Add = func(_ context.Context, _ Session, m EngineMessage) error {
+		_, added, _ = strings.Cut(m.Text, "The user's message:\n\n")
+		return nil
+	}
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore()})
+	defer h.Close()
+	events := h.Take(context.Background(), Message{Engine: "a", Text: "one"})
+	id := until(t, events, Progress)[0].Conversation
+	eventually(t, "first send", func() bool { return len(s.received()) == 1 })
+	next, err := h.Queue(Message{Conversation: id, Text: "two"})
+	must(t, err)
+	must(t, h.SendNow(id, next))
+	if added != "two" || texts(t, h, id) != "" {
+		t.Fatalf("added %q, waiting %q", added, texts(t, h, id))
+	}
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+}
+
+func TestStopTurnRejectsAnEarlierTurn(t *testing.T) {
+	s := newStage()
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore()})
+	defer h.Close()
+	events := h.Take(context.Background(), Message{Text: "one"})
+	first := until(t, events, Progress)[0]
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	id := first.Conversation
+	events = h.Take(context.Background(), Message{Conversation: id, Text: "two"})
+	current := until(t, events, Progress)[0]
+	eventually(t, "second send", func() bool { return len(s.received()) == 2 })
+	_, err := h.Queue(Message{Conversation: id, Text: "three"})
+	must(t, err)
+	if h.StopTurn(id, first.Turn) || h.StopTurn(id, "") || texts(t, h, id) != "three" {
+		t.Fatal("an old or missing turn stopped the new reply or held its queue")
+	}
+	if !h.StopTurn(id, current.Turn) {
+		t.Fatal("current turn refused")
+	}
+	all := rest(t, events)
+	if !all[len(all)-1].Stopped || texts(t, h, id) != "three*" || h.StopTurn(id, current.Turn) {
+		t.Fatal("expected a stopped turn and a held message")
+	}
+}
+
+func TestSendNowWaitsAfterSilentModeChange(t *testing.T) {
+	d := newDuo()
+	d.StartMode = nil
+	d.Engine.Add = func(context.Context, Session, EngineMessage) error {
+		t.Error("added after permissions changed")
+		return nil
+	}
+	h := connected(d.Needs)
+	defer h.Close()
+	events := h.Take(context.Background(), Message{Engine: "a", Text: "one"})
+	id := until(t, events, Progress)[0].Conversation
+	_, lead := d.got(t, "lead a", 1)
+	d.mu.Lock()
+	lead.mode = "auto"
+	d.mu.Unlock()
+	next, err := h.Queue(Message{Conversation: id, Text: "two"})
+	must(t, err)
+	if err := h.SendNow(id, next); err != errNotAdds || texts(t, h, id) != "two" {
+		t.Fatalf("expected the message to wait, got %v", err)
+	}
+}

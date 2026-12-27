@@ -45,10 +45,10 @@ func (live *running) noteAsked(q Question, target EngineChoice) {
 }
 
 // replies says that the engine has got the message, so that something can be added.
-func (live *running) replies(handle Session, m Message) {
+func (live *running) replies(handle Session, mode string, m Message) {
 	live.adding.Lock()
 	defer live.adding.Unlock()
-	live.handle = handle
+	live.handle, live.mode = handle, mode
 	live.target = EngineChoice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, PermissionMode: m.PermissionMode}
 }
 
