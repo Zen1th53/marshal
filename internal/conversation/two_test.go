@@ -481,3 +481,46 @@ func TestModeStaysWhenTheSameEngineLeads(t *testing.T) {
 	leads(Message{}, "a2", "ask")
 	h.Close()
 }
+
+func TestStopOneTurn(t *testing.T) {
+	d := newDuo()
+	h := connected(d.Needs)
+	defer h.Close()
+	events := h.Take(context.Background(), Message{
+		Text: "one", Engine: "a", Model: "a1", Second: &Voice{Engine: "a", Model: "a2"},
+	})
+	first := until(t, events, VoiceStarted)[0]
+	id := first.Conversation
+	_, lead := d.got(t, "lead a", 1)
+	_, second := d.got(t, "second a", 1)
+	lead.reply("First lead.")
+	second.reply("First adviser.")
+	rest(t, events)
+
+	events = h.Take(context.Background(), Message{Conversation: id, Text: "two"})
+	turn := until(t, events, VoiceStarted)[0].Turn
+	d.got(t, "lead a", 2)
+	d.got(t, "second a", 2)
+	_, err := h.Queue(Message{Conversation: id, Text: "three"})
+	must(t, err)
+	if h.StopOneTurn(id, first.Turn, SeatLead) || h.StopOneTurn(id, "", SeatSecond) {
+		t.Fatal("accepted a Stop from another turn")
+	}
+	if !h.StopOneTurn(id, turn, SeatSecond) {
+		t.Fatal("could not stop the adviser")
+	}
+	all := until(t, events, VoiceEnded)
+	if end := all[len(all)-1]; end.Voice != SeatSecond || !end.Stopped || end.EndedByMarshal {
+		t.Fatalf("unexpected voice ending: %+v", end)
+	}
+	if h.StopOneTurn(id, turn, SeatSecond) || texts(t, h, id) != "three" {
+		t.Fatal("stopping the adviser affected the lead or held the queue")
+	}
+	if !h.StopOneTurn(id, turn, SeatLead) {
+		t.Fatal("could not stop the remaining lead")
+	}
+	all = rest(t, events)
+	if !all[len(all)-1].Stopped || texts(t, h, id) != "three*" || h.StopOneTurn(id, turn, SeatLead) {
+		t.Fatal("the last Stop must end the turn and hold the queue")
+	}
+}

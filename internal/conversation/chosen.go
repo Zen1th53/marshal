@@ -315,11 +315,26 @@ func (h *Head) seated(m Message, isNew bool) (Message, error) {
 // one that still runs it is Stop.
 func (h *Head) StopOne(conversation string, who Seat) {
 	h.mu.Lock()
-	live := h.running[conversation]
-	h.mu.Unlock()
-	if live == nil {
-		return
+	defer h.mu.Unlock()
+	if live := h.running[conversation]; live != nil {
+		h.stopOneLocked(live, who, true)
 	}
+}
+
+// StopOneTurn stops a model only in the displayed turn. It returns false if
+// the turn or the requested voice has ended. An empty seat stops the whole turn.
+func (h *Head) StopOneTurn(conversation, turn string, who Seat) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	live := h.running[conversation]
+	if live == nil || live.turn != turn {
+		return false
+	}
+	return h.stopOneLocked(live, who, false)
+}
+
+// StopOne also accepts a stop before any voice has started.
+func (h *Head) stopOneLocked(live *running, who Seat, allowUnstarted bool) bool {
 	live.mu.Lock()
 	stop, left := live.stops[who], len(live.stops)
 	if stop != nil && left > 1 {
@@ -327,13 +342,16 @@ func (h *Head) StopOne(conversation string, who Seat) {
 	}
 	live.mu.Unlock()
 	switch {
-	case who == "":
-		h.StopTurn(conversation, live.turn)
-	case left < 2 && (stop != nil || left == 0):
-		h.StopTurn(conversation, live.turn)
-	case stop != nil:
+	case who == "", allowUnstarted && left == 0:
+		h.stopLocked(live)
+	case stop == nil:
+		return false
+	case left == 1:
+		h.stopLocked(live)
+	default:
 		stop()
 	}
+	return true
 }
 
 // Advising is what the user should know before a model becomes the second.
