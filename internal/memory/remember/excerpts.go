@@ -67,8 +67,7 @@ type forgotten struct {
 
 // AllowsMemory reports whether engines are told a kept note. The user kept it, so it is
 // withheld only when it comes from a forgotten turn, says nothing but a forgotten wording,
-// or was proposed by an engine and nobody knows from which turn. A yes of the user after
-// the Forget counts more than all of this.
+// or has an untraced engine source. A later decision to keep it takes precedence.
 func (r Rules) AllowsMemory(m Memory) bool {
 	decided := m.decided()
 	for _, f := range r.forgets {
@@ -76,7 +75,7 @@ func (r Rules) AllowsMemory(m Memory) bool {
 			continue
 		}
 		if len(m.Sources) == 0 || slices.Contains(m.Sources, "unknown") {
-			if m.By != byUser {
+			if m.By != byUser && !m.confirmedImport() {
 				return false
 			}
 		}
@@ -85,6 +84,19 @@ func (r Rules) AllowsMemory(m Memory) bool {
 		}
 	}
 	return true
+}
+
+// An import has no source turn. Its missing source does not disqualify a
+// correction the user approved. History always keeps the first and last steps.
+func (m Memory) confirmedImport() bool {
+	if len(m.Past) == 0 || (m.Past[0].What != past.FromFile && m.Past[0].What != past.TakenOver) {
+		return false
+	}
+	switch m.Past[len(m.Past)-1].What {
+	case past.Kept, past.Replaced, past.Changed, past.BroughtBack:
+		return true
+	}
+	return false
 }
 
 // byUser is Memory.By of a note that the user wrote or brought along.

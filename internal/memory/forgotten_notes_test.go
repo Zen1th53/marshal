@@ -232,3 +232,51 @@ func TestNotesAreMarkedWhileTheForgottenOnesCannotBeRead(t *testing.T) {
 		t.Fatal("a click that changes nothing gives no sentence")
 	}
 }
+
+func TestImportedReplacementSurvivesUnrelatedForget(t *testing.T) {
+	from := connected()
+	kept(t, from, "Port", "8080")
+	file := must[[]byte](t)(from.WriteFile())
+	for _, origin := range []string{"file", "older Marshal"} {
+		t.Run(origin, func(t *testing.T) {
+			h := sourced()
+			if origin == "file" {
+				id := must[[]InFile](t)(h.LookInFile(file))[0].ID
+				must[int](t)(h.TakeFromFile(file, []string{id}))
+			} else {
+				must[OlderTaken](t)(h.TakeOlder([]Older{{ID: "MEM-1", Title: "Port", Body: "8080", Confirmed: true}}))
+			}
+			old := one(t, h)
+			asked(t, h, "tools/call", `{"name":"memory_remember","arguments":{"title":"Port","body":"9090","kind":"fact","replaces":"Port"}}`)
+			c := must[[]Candidate](t)(h.Waiting())[0]
+			if err := h.KeepSeen(c.ID, c.Changed, old.ID, old.Changed); err != nil {
+				t.Fatal(err)
+			}
+			forget(t, h, keptBy(t, h, Agent, "other", "Prices", "Whole sums only."))
+			if one(t, h).Withheld {
+				t.Error("the confirmed correction is marked as withheld")
+			}
+			for view, text := range engineViews(t, h, "Port") {
+				if !strings.Contains(text, "9090") || strings.Contains(text, "8080") {
+					t.Errorf("%s: %s", view, text)
+				}
+			}
+			// The correction can age out of the visible history.
+			for i := range 20 {
+				note := one(t, h)
+				body := []string{"9091", "9090"}[i%2]
+				if err := h.EditSeen(note.ID, Text{"Port", body, Fact}, note.Changed); err != nil {
+					t.Fatal(err)
+				}
+			}
+			forget(t, h, keptBy(t, h, Agent, "third", "Colour", "Blue"))
+			if one(t, h).Withheld {
+				t.Error("edits made the correction disappear")
+			}
+			forget(t, h, keptBy(t, h, Agent, "c1", "Hours", "Open at noon."))
+			if !one(t, h).Withheld {
+				t.Error("the correction shares a forgotten turn")
+			}
+		})
+	}
+}
