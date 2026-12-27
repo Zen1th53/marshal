@@ -68,7 +68,7 @@ func TestRepairKeepsTheUsersLines(t *testing.T) {
 		bad.State != RunFinished || !strings.Contains(bad.Why, "“my own line”") || !strings.Contains(last.Text, "a.txt") {
 		t.Fatalf("%+v %+v", last, bad)
 	}
-	until(t, "the refusal", func() bool { return strings.Contains(b.run(bad.ID).Follow, "not merged by itself") })
+	until(t, "the refusal", func() bool { return strings.Contains(b.run(bad.ID).Follow, "would remove lines from your branch") })
 	if !strings.Contains(s.text(3), "my own line") {
 		t.Error("the reviewer does not know")
 	}

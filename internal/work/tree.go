@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/work/connect"
@@ -19,6 +20,33 @@ type TreeHead struct {
 	Digest, Reference string
 }
 
+// TreeBreak describes one violation and how the worker can repair it.
+type TreeBreak struct {
+	File      string
+	Line      int
+	Rule, Fix string
+}
+
+func (b TreeBreak) String() string {
+	return fmt.Sprintf("%s, line %d %s", b.File, b.Line, b.Rule)
+}
+
+// TreeFindings is the complete set of rule breaks from CheckTree.
+type TreeFindings []TreeBreak
+
+func (f TreeFindings) Error() string {
+	var lines []string
+	for _, b := range f {
+		lines = append(lines, b.String()+" "+b.Fix)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (j *job) repairOrder(findings TreeFindings) string {
+	j.step("repair", "Sent back to be fixed: "+findings[0].String(), ActivityDone)
+	return "Fix these tree violations in your work. Report only connections still needed.\n" + findings.Error()
+}
+
 // TreeChange compares two immutable snapshots in Repository. At delivery
 // Base is the current target and Result is the proposed combined commit.
 type TreeChange struct {
@@ -27,7 +55,8 @@ type TreeChange struct {
 	Joining                       bool
 	// BeforeJoin is the combined commit before shared edits. Check the
 	// worker boundary up to this commit and approved edits after it.
-	BeforeJoin string
+	BeforeJoin   string
+	OrderedFiles []string
 }
 
 var placeChanged = errors.New("This place changed. Choose it again.")
@@ -55,14 +84,23 @@ func (h *Head) resolve(ctx context.Context, t Task) (TreeHead, error) {
 }
 
 func (b TreeHead) instruction() string {
-	return fmt.Sprintf("Your branch starts at %s. Read its card, if it has one. Revision %d (%s). Change only its folder and what lies below it. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Run the tree check and report what you could not verify.\nYour folder is %s. %s Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces in backticks.", b.Head, b.Revision, b.Digest, b.Folder, connect.Rule)
+	return fmt.Sprintf("Your branch starts at %s. Read its card, if it has one. Revision %d (%s). Change only its folder, its descendants and files explicitly named in the order. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Run the tree check and report what you could not verify.\nYour folder is %s. %s Request only connections still needed after your edits. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, omit these lines.", b.Head, b.Revision, b.Digest, b.Folder, connect.Rule)
 }
 
-func joins(report string) []string {
-	var requests []string
+func joins(requests []string, report string) []string {
 	for line := range strings.SplitSeq(report, "\n") {
-		if request, ok := strings.CutPrefix(strings.TrimSpace(line), "Join:"); ok && strings.TrimSpace(request) != "" {
-			requests = append(requests, strings.TrimSpace(request))
+		request, ok := strings.CutPrefix(strings.TrimSpace(line), "Join:")
+		if !ok {
+			continue
+		}
+		request = strings.TrimSpace(request)
+		switch strings.ToLower(strings.Trim(request, " .\t\x60")) {
+		case "none", "none needed", "n/a", "no changes needed":
+			requests = nil
+		default:
+			if connect.File(request) != "" && !slices.Contains(requests, request) {
+				requests = append(requests, request)
+			}
 		}
 	}
 	return requests
@@ -111,12 +149,22 @@ func (h *Head) reservation(k kept) (string, error) {
 	return k.Owner, nil
 }
 
+func (k kept) orderedFiles() []string {
+	files := connect.OrderedFiles(k.Scope.Folder, strings.Join([]string{k.Task.Title, k.Task.Do, k.Task.Done, k.Note}, "\n"))
+	for _, file := range k.TaskFiles {
+		if !strings.HasSuffix(file, "/") && !slices.Contains(files, file) {
+			files = append(files, file)
+		}
+	}
+	return files
+}
+
 func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, joining bool) (string, error) {
 	if k.Scope.Folder == "" {
 		return result, nil
 	}
-	c := TreeChange{Scope: k.Scope, Repository: k.Top, Sub: k.Sub, Base: base, Result: result, Joining: joining}
-	if joining && len(k.Join) > 0 {
+	c := TreeChange{OrderedFiles: k.orderedFiles(), Scope: k.Scope, Repository: k.Top, Sub: k.Sub, Base: base, Result: result, Joining: joining}
+	if joining && len(k.Join) > 0 && (len(k.Breaks) == 0 || k.Joined != "") && k.State != RunStopped {
 		if err := k.failedJoin(); err != nil {
 			return "", err
 		}
@@ -138,9 +186,16 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 		return "", errors.New("Marshal could not check the changes against the project tree.")
 	}
 	unclear, err := h.needs.CheckTree(ctx, c)
+	var findings TreeFindings
+	if errors.As(err, &findings) && len(findings) > 0 {
+		err = nil
+	}
 	if err != nil {
 		return "", err
 	}
+	changed := !slices.Equal(k.Breaks, findings) || unclear != k.Unclear
+	k.Breaks = findings
+	k.checked = c
 	if unclear != "" && unclear != k.Unclear {
 		k.Unclear = unclear
 		a := about{what: "build", run: k.ID, title: k.Task.Title}
@@ -148,6 +203,10 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 			a.what = "merge"
 		}
 		h.happened(a, unclear)
+	}
+	k.Unclear = unclear
+	if joining && changed {
+		return "", staleDecision
 	}
 	return c.Result, nil
 }
@@ -191,7 +250,7 @@ func (h *Head) AnswerJoin(run, decision string, connect bool) error {
 		if k.State == RunFailed {
 			return errors.New(repairFirst)
 		}
-		if len(k.Join) == 0 || k.ConnectBranch != nil {
+		if len(k.Breaks) > 0 || k.Empty || k.State != RunFinished || len(k.Join) == 0 || k.ConnectBranch != nil {
 			return errors.New("There is no connection waiting for a choice.")
 		}
 		k.ConnectBranch = &connect

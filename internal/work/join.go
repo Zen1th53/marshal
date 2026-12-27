@@ -12,8 +12,12 @@ import (
 
 const repairFirst = "In Tasks, choose Go on to send the work back for repair, or choose Decline."
 
+func (k kept) needsRepair() bool {
+	return k.State == RunFailed && (len(k.Join) > 0 || k.Scope.Folder != "" && strings.Contains(k.Why, "lies outside "+k.Scope.Folder+","))
+}
+
 func (k kept) failedJoin() error {
-	if k.State == RunFailed && len(k.Join) > 0 {
+	if k.needsRepair() {
 		return errors.New(strings.TrimSpace(k.Why + " " + repairFirst))
 	}
 	return nil
@@ -21,6 +25,10 @@ func (k kept) failedJoin() error {
 
 // JoinTreeAt starts a connection only for the Run.Decision shown by the window.
 func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Event {
+	return h.joinAt(ctx, run, decision, "")
+}
+
+func (h *Head) joinAt(ctx context.Context, run, decision, repair string) <-chan Event {
 	if decision == "" {
 		return refuse(staleDecision.Error())
 	}
@@ -34,7 +42,14 @@ func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Even
 	if k.State == RunFailed {
 		return refuse(repairFirst)
 	}
-	if len(k.Join) == 0 || k.Commit == "" || k.Scope.Folder == "" || k.State == RunAccepted || k.State == RunDeclined || k.JoinJob != "" || k.ConnectBranch != nil && !*k.ConnectBranch {
+	if repair != "" {
+		if k.Joined == "" || len(k.Breaks) == 0 {
+			return refuse(staleDecision.Error())
+		}
+	} else if len(k.Breaks) > 0 || k.JoinJob != "" || k.ConnectBranch != nil && !*k.ConnectBranch {
+		return refuse(staleDecision.Error())
+	}
+	if k.Empty || k.State != RunFinished || len(k.Join) == 0 || k.Commit == "" || k.Scope.Folder == "" {
 		return refuse("There is no branch waiting to be connected.")
 	}
 	j, err := h.begin(ctx, about{what: "join", run: run, title: k.Task.Title, terms: k.Terms.in(k.Mode)}, func(ctx context.Context, j *job) Event {
@@ -46,8 +61,12 @@ func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Even
 		if err := h.setJoin(k, j.id, ""); err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
+		if repair != "" {
+			k.clearJoin()
+			k.JoinLock = lock
+		}
 		k.JoinJob, k.ConnectBranch = j.id, new(true)
-		joined, last := h.prepareJoin(ctx, j, &k)
+		joined, last := h.prepareJoin(ctx, j, &k, repair)
 		if ctx.Err() != nil {
 			joined = ""
 			last = Event{Kind: Finished, Stopped: true}
@@ -104,6 +123,7 @@ func (h *Head) clearUnfinishedJoin(k *kept) (withdrawn bool, err error) {
 
 func (k *kept) clearJoin() {
 	if k.Joined != "" {
+		k.Breaks, k.Unclear, k.WorkerUnclear = nil, k.WorkerUnclear, ""
 		k.Check = nil
 	}
 	k.JoinLock = ""
@@ -111,7 +131,7 @@ func (k *kept) clearJoin() {
 	k.checkReview()
 }
 
-// A review of a different connection cannot authorize an automatic merge.
+// A review covers only the connection it examined.
 func (k *kept) checkReview() {
 	if k.Review == nil || k.ReviewJoin == k.Joined {
 		return
@@ -151,7 +171,7 @@ func (h *Head) setJoin(k kept, jobID, result string) error {
 	return h.updateRun(k.ID, func(now *kept) error {
 		// The click checks the full decision. Publishing the same job can
 		// cross a review, test result or follow-up update, but never an undo or a change of source or place.
-		if k.JoinJob != "" {
+		if k.JoinJob != "" && k.Joined == "" {
 			k.Check, k.Next = now.Check, now.Next
 			k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin = now.ReviewID, now.Reviewing, now.ReviewTip, now.ReviewJoin
 		}
@@ -161,8 +181,15 @@ func (h *Head) setJoin(k kept, jobID, result string) error {
 		if jobID == "" {
 			now.clearJoin()
 		} else {
+			if now.Joined != "" && result == "" {
+				now.clearJoin()
+			}
 			if now.Joined != result {
 				now.Check = nil
+			}
+			if result != "" {
+				now.WorkerUnclear = now.Unclear
+				now.Breaks, now.Unclear = k.joinFindings, k.joinUnclear
 			}
 			now.JoinLock = k.JoinLock
 			now.JoinBase = k.JoinBase
@@ -173,7 +200,7 @@ func (h *Head) setJoin(k kept, jobID, result string) error {
 	})
 }
 
-func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept) (string, Event) {
+func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) (string, Event) {
 	fail := func(err error) (string, Event) { return "", Event{Kind: Failed, Text: err.Error()} }
 	held, _, err := h.tree()
 	if err != nil {
@@ -218,24 +245,48 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept) (string, Event)
 	if err != nil {
 		return fail(err)
 	}
-	message := "Connect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
+	message := "Order for context only: " + k.Task.Title + "\n" + k.Task.Do + "\nYou are in a detached copy of Git branch " + k.Branch + ". Connect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
+	var joined string
+	check := func() error {
+		var err error
+		joined, err = connect.Save(ctx, connect.Git(git), f.Path, tip)
+		if err != nil {
+			return err
+		}
+		if err = h.checkJoin(ctx, *k, tip, joined); err != nil {
+			return err
+		}
+		k.joinFindings = nil
+		k.joinUnclear, err = h.needs.CheckTree(ctx, TreeChange{OrderedFiles: k.orderedFiles(), Scope: k.Scope, Repository: k.Top, Sub: k.Sub, Base: k.JoinBase, BeforeJoin: tip, Result: joined, Joining: true})
+		if errors.As(err, &k.joinFindings) && len(k.joinFindings) > 0 {
+			return nil
+		}
+		return err
+	}
+	if repair != "" {
+		message += "\n" + repair
+	} else {
+		j.repair = func() string {
+			err = check()
+			if err != nil || len(k.joinFindings) == 0 {
+				return ""
+			}
+			joined = ""
+			return j.repairOrder(k.joinFindings) + "\n" + message
+		}
+	}
 	_, last := h.converse(ctx, j, Worker, f.Work, choice, h.replyLanguage(k.Language), Message{Text: message})
 	if last.Kind != Finished || last.Stopped || ctx.Err() != nil {
 		return "", last
 	}
-	joined, err := connect.Save(ctx, connect.Git(git), f.Path, tip)
+	if err == nil && joined == "" {
+		err = check()
+	}
 	if err != nil {
 		return fail(err)
 	}
-	if err = h.checkJoin(ctx, *k, tip, joined); err != nil {
-		return fail(err)
-	}
-	unclear, err := h.needs.CheckTree(ctx, TreeChange{Scope: k.Scope, Repository: k.Top, Sub: k.Sub, Base: k.JoinBase, BeforeJoin: tip, Result: joined, Joining: true})
-	if err != nil {
-		return fail(err)
-	}
-	if unclear != "" {
-		j.tell(Event{Kind: TextPiece, Text: "\n" + unclear})
+	if k.joinUnclear != "" {
+		j.tell(Event{Kind: TextPiece, Text: "\n" + k.joinUnclear})
 	}
 	return joined, last
 }

@@ -184,10 +184,10 @@ func (h *Head) arranged(list []Planned) error {
 }
 
 // besideText is what a worker is told beside its task.
-func (h *Head) besideText(task string) string {
+func (h *Head) besideText(files []string) string {
 	text := ""
-	if all, _ := h.besides(); len(all[task].Files) > 0 {
-		text += "\nChange only these files, and say at the end when that was not enough: " + strings.Join(all[task].Files, ", ")
+	if len(files) > 0 {
+		text += "\nChange only these files, and say at the end when that was not enough: " + strings.Join(files, ", ")
 	}
 	if command := h.testCommand(); command != "" {
 		text += "\nThe project's tests are run with: " + command

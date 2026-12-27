@@ -17,7 +17,7 @@ func (h *Head) unsign(ctx context.Context, k kept) error {
 		return nil
 	}
 	others := []string{k.Base, k.Met}
-	if into, err := deliver.Into(ctx, git.Run, k.Top, k.Into); err == nil {
+	if into, err := deliver.Into(ctx, deliver.Git(h.workers.Git), k.Top, k.Into); err == nil {
 		others = append(others, "refs/heads/"+into)
 	}
 	seen := map[string]bool{k.ID: true}
@@ -33,18 +33,18 @@ func (h *Head) unsign(ctx context.Context, k kept) error {
 		from = old.From
 	}
 	feed := func(text string) messages.Git { return git.Fed(text) }
-	return messages.Rewrite(ctx, git.Run, feed, k.Top, k.Branch, titleFor(k), others)
+	return messages.Rewrite(ctx, messages.Git(h.workers.Git), feed, k.Top, k.Branch, titleFor(k), others)
 }
 
 // unsignEnded is unsign for a run that is saved already.
 func (h *Head) unsignEnded(ctx context.Context, k kept) error {
-	if _, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch); err != nil {
+	if _, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch); err != nil {
 		return nil // whoever needs the branch says that it is gone
 	}
 	if err := h.unsign(ctx, k); err != nil {
 		return err
 	}
-	tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
+	tip, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch)
 	if err != nil || k.Brought || k.Commit == "" || k.Commit == tip {
 		return err
 	}

@@ -395,3 +395,74 @@ func TestConnectionStatus(t *testing.T) {
 	check(h, "Connect the branch or Keep separate")
 	pendingConnection(t, func(h *Head) { check(h, "connecting the branch") })
 }
+
+func TestConnectionRepairKeepsTheChoice(t *testing.T) {
+	n := shop(t)
+	n.CheckTree = func(context.Context, TreeChange) (string, error) {
+		return "", TreeFindings{{File: "app.js", Line: 2, Rule: "points sideways.", Fix: "Use the parent registration."}}
+	}
+	var sent []string
+	n.Engine = Engine{
+		OpenFor: func(context.Context, Opening) (Session, error) { return "joiner", nil },
+		Close:   func(Session) {},
+		Send: func(_ context.Context, _ Session, m Message) <-chan Event {
+			sent = append(sent, m.Text)
+			ch := make(chan Event, 1)
+			ch <- Event{Kind: Finished}
+			close(ch)
+			return ch
+		}}
+	h := connected(n)
+	defer h.Close()
+	h.workers.Git = func(_ context.Context, _ string, a ...string) (string, string, int) {
+		switch a[0] {
+		case "rev-parse":
+			if strings.Contains(a[3], "main") {
+				return "base", "", 0
+			}
+			return "worker", "", 0
+		case "worktree", "add":
+			return "", "", 0
+		case "write-tree":
+			return "tree", "", 0
+		case "commit-tree":
+			return "joined", "", 0
+		case "diff-tree":
+			return "M\x00app.js\x00", "", 0
+		case "show":
+			if a[1] == "joined:node.json" {
+				return `{"children":["orders"]}`, "", 0
+			}
+			if a[1] == "joined:app.js" {
+				return "register(orders)", "", 0
+			}
+			return "start()", "", 0
+		}
+		t.Error(a)
+		return "", "", 1
+	}
+	k := kept{Run: Run{ID: "run", Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: []string{"app.js register orders"}}, Top: n.Folder, Owner: "run", Scope: TreeHead{Head: "orders", Folder: "orders"}, Choice: EngineChoice{Engine: "played"}}
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	var last Event
+	for last = range h.JoinTreeAt(t.Context(), k.ID, k.decision()) {
+	}
+	runs, err := h.SavedRuns()
+	if last.Kind != Finished || len(sent) != 2 || !strings.Contains(sent[1], "Use the parent registration.") || !strings.Contains(sent[1], "topic") || err != nil || runs[0].Repair == nil || runs[0].Connection != nil {
+		t.Fatal(last, len(sent), err)
+	}
+	for last = range h.FixAgain(t.Context(), k.ID, runs[0].Decision, "Keep the route") {
+	}
+	runs, _ = h.SavedRuns()
+	if last.Kind != Finished || len(sent) != 3 || !strings.Contains(sent[2], "Keep the route") || !strings.Contains(sent[2], "Use the parent registration.") || runs[0].Repair == nil {
+		t.Fatal(last, len(sent))
+	}
+	if err := h.UndoJoin(k.ID, runs[0].Decision); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ = h.SavedRuns()
+	if runs[0].Repair != nil || runs[0].Connection == nil {
+		t.Fatal(runs)
+	}
+}

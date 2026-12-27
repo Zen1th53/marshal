@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/caches"
+	"github.com/Zen1th53/marshal/internal/work/connect"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/language"
@@ -53,7 +54,7 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 	if task.Title == "" {
 		return nil, errors.New("This task has no text yet.")
 	}
-	held, rule, err := h.tree()
+	held, _, err := h.tree()
 	if err != nil {
 		return nil, err
 	}
@@ -75,9 +76,6 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 	o.Terms = o.Terms.in(o.Mode)
 	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, account: o.account, terms: o.Terms}, func(ctx context.Context, j *job) Event {
 		j.scope = scope
-		if held {
-			j.treeRule = rule
-		}
 		return h.build(ctx, j, o, from, told, solve)
 	})
 }
@@ -181,8 +179,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	k.Base = mine
 	if from != nil && !told.Merged {
 		_ = h.unsignEnded(whole, *from) // when it fails now, the end of this worker tries it again
-		if start, err = deliver.Tip(whole, git.Run, k.Top, from.Branch); err != nil {
+		if start, err = deliver.Tip(whole, deliver.Git(h.workers.Git), k.Top, from.Branch); err != nil {
 			return h.endRun(k, fail(err))
+		}
+		if from.Decision != "" && start != from.Commit {
+			return h.endRun(k, fail(deliver.SourceChanged))
 		}
 		k.Base = from.Base
 		k.Solve = from.Solve // marks that are left there are still to be solved
@@ -234,6 +235,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 		k.Solve = append(slices.Clone(k.Solve), told.Conflict...)
 	}
+	beside, _ := h.besides()
+	k.TaskFiles = beside[task.ID].Files
+	if from != nil && !told.Merged {
+		k.TaskFiles = from.TaskFiles
+	}
 	env := caches.Make(folder.Work, folder.Path)
 	k.Caches = len(env) > 0
 	if err := h.save(k); err != nil {
@@ -241,17 +247,51 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 
 	spoken := h.replyLanguage(k.Language)
-	text := brief(task, spoken) + h.besideText(task.ID)
+	text := brief(task, spoken) + h.besideText(k.TaskFiles)
 	if from != nil {
 		told.Own = k.Met != ""
 		text += rework.Brief(told)
 	}
+	checked := false
+	settle := func() {
+		checked = true
+		if k.Caches {
+			caches.Drop(folder.Work)
+		}
+		k.Commit, k.Breaks, k.Unclear = "", nil, ""
+		err = h.workers.Settle(whole, folder, task.Title)
+		if err != nil {
+			err = settleError(whole, folder.Path, err)
+		}
+		_ = h.unsign(whole, k) // when it fails, Accept tries it again and says so
+		h.measure(whole, &k)
+		if told.Met && k.Commit != "" && deliver.Has(whole, git.Run, k.Top, mine, k.Commit) {
+			k.Base = mine // what came in from the user is not this worker's change
+			h.measure(whole, &k)
+		}
+
+		if err == nil {
+			_, err = h.checkedTree(whole, &k, k.Base, k.Commit, false)
+		}
+	}
+	if k.Scope.Folder != "" && (from == nil || len(from.Breaks) == 0) {
+		j.repair = func() string {
+			settle()
+			if err != nil || len(k.Breaks) == 0 || ctx.Err() != nil {
+				return ""
+			}
+			checked = false
+			if k.Caches {
+				caches.Make(folder.Work, folder.Path)
+			}
+			return j.repairOrder(k.Breaks)
+		}
+	}
+	j.branch = k.Branch
 	ended := h.mind(j)
 	report, last := h.converseFrom(ctx, j, earlier{key, rework.Again(told)}, Worker, folder.Work, choice, spoken, Message{Text: text}, env...)
 	ended()
-	if k.Caches {
-		caches.Drop(folder.Work)
-	}
+	j.repair = nil
 	j.mu.Lock()
 	k.Mode, k.Key, k.CutAt = cmp.Or(j.mode, k.Mode), j.key, j.cutAt
 	j.mu.Unlock()
@@ -270,15 +310,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		k.Why = j.why()
 		last.Text = k.Why
 	}
-	err = h.workers.Settle(whole, folder, task.Title)
-	if err != nil {
-		last = fail(settleError(whole, folder.Path, err))
+	if !checked {
+		settle()
 	}
-	_ = h.unsign(whole, k) // when it fails, Accept tries it again and says so
-	h.measure(whole, &k)
-	if told.Met && k.Commit != "" && deliver.Has(whole, git.Run, k.Top, mine, k.Commit) {
-		k.Base = mine // what came in from the user is not this worker's change
-		h.measure(whole, &k)
+	if err != nil {
+		last = Event{Kind: Failed, Text: err.Error(), Facts: last.Facts}
 	}
 	k.Dropped, k.ComparisonFailed = h.missing(whole, k)
 	if marked, check := rework.Marked(whole, git.Run, k.Top, k.Commit, k.Solve); check != nil && last.Kind == Finished && !last.Stopped {
@@ -286,14 +322,10 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	} else if len(marked) > 0 && last.Kind == Finished && !last.Stopped {
 		last = Event{Kind: Failed, Text: marksLeft(marked), Facts: last.Facts}
 	}
-	if err == nil {
-		if _, check := h.checkedTree(whole, &k, k.Base, k.Commit, false); check != nil {
-			last = Event{Kind: Failed, Text: check.Error(), Facts: last.Facts}
-		}
-	}
 	if k.Unclear != "" {
 		j.step("tree", k.Unclear, ActivityDone)
 	}
+	last = k.finishRequests(last)
 	well := last.Kind == Finished && !last.Stopped
 	if well && last.Text == "" {
 		last.Text = droppedWords(k.Dropped, k.Into)
@@ -335,6 +367,9 @@ func (h *Head) register(k kept, from *kept) error {
 			return err
 		}
 		at := slices.IndexFunc(all, func(r kept) bool { return r.ID == from.ID })
+		if from.Decision != "" && (at < 0 || all[at].decision() != from.Decision || all[at].Newer != "") {
+			return staleDecision
+		}
 		if at < 0 || all[at].State != from.State {
 			return errors.New("This work changed. Check the latest version before sending it back.")
 		}
@@ -354,12 +389,12 @@ func (h *Head) tipOf(ctx context.Context, top, branch string) (string, error) {
 
 // measure notes what the worker's branch has now.
 func (h *Head) measure(ctx context.Context, k *kept) {
-	tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
+	tip, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch)
 	if err != nil {
 		return
 	}
 	k.Commit = tip
-	files, added, removed, err := deliver.Count(ctx, git.Run, k.Top, k.Base, tip)
+	files, added, removed, err := deliver.Count(ctx, deliver.Git(h.workers.Git), k.Top, k.Base, tip)
 	if err == nil {
 		k.Files, k.Added, k.Removed, k.Empty = files, added, removed, files == 0
 	}
@@ -371,11 +406,29 @@ func (k *kept) keepReport(report string) {
 	if k.Scope.Folder == "" {
 		return
 	}
-	for _, request := range joins(report) {
-		if !slices.Contains(k.Join, request) {
-			k.Join = append(k.Join, request)
-		}
+	k.Join = joins(k.Join, report)
+}
+
+func (k *kept) finishRequests(last Event) Event {
+	if len(k.Breaks) > 0 || k.Empty || last.Stopped {
+		k.Join = nil
+		return last
 	}
+	if last.Kind != Finished || len(k.Join) == 0 {
+		return last
+	}
+	k.Join = slices.DeleteFunc(k.Join, func(request string) bool { return !connect.ParentEdit(k.Scope.Folder, request) })
+	if len(k.Join) == 0 {
+		return last
+	}
+	edit, err := connect.MissingEdit(k.folder().In(k.Sub), k.Scope.Folder, k.Join)
+	if err != nil {
+		return Event{Kind: Failed, Text: "Marshal could not identify both the parent card and the file that should call the branch.", Facts: last.Facts}
+	}
+	if edit != "" {
+		k.Join = append(k.Join, edit)
+	}
+	return last
 }
 
 // mostReport is how much of a worker's report is kept, in bytes.

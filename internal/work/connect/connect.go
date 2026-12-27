@@ -11,9 +11,9 @@ import (
 type Git func(context.Context, string, ...string) (string, string, int)
 
 // Rule applies to both the worker's requests and the edits made for them.
-const Rule = "A connection may change only files named in the request. It may add or update node.json in the worker's folder or an ancestor folder within the project. Otherwise it may only edit existing files outside the worker's folder."
+const Rule = "A connection may change only files named in the request. It may add or update node.json in the parent folder and edit existing source files in that parent. Connecting a new branch means listing it in its parent's card and adding the smallest call or registration the parent needs to use it. A card alone does not make the code run. Name each file that needs to change."
 
-var refused = errors.New("Marshal could not verify the connection. " + Rule)
+var refused = errors.New("Marshal could not verify the connection. Check that only the requested files changed and try again.")
 
 func permits(folder, file, status string) bool {
 	if !fs.ValidPath(file) || file == "." || file == folder {
@@ -26,6 +26,37 @@ func permits(folder, file, status string) bool {
 	return status == "M" && folder != "." && !strings.HasPrefix(file, folder+"/")
 }
 
+// File reads the path and requires an edit after it. A sentence such as
+// "none needed" has neither a project path nor a file name.
+func File(request string) string {
+	name, edit, ok := strings.Cut(request, " ")
+	if strings.HasPrefix(request, "`") {
+		name, edit, ok = strings.Cut(request[1:], "`")
+		if !strings.HasPrefix(edit, " ") && !strings.HasPrefix(edit, ": ") {
+			return ""
+		}
+	} else {
+		name = strings.TrimSuffix(name, ":")
+		if strings.EqualFold(name, "n/a") || !strings.ContainsAny(name, "./") && name != "Makefile" && name != "Dockerfile" {
+			return ""
+		}
+	}
+	if !ok || strings.TrimSpace(strings.TrimPrefix(edit, ":")) == "" || !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "`\x00") {
+		return ""
+	}
+	description := strings.ToLower(strings.Trim(strings.TrimSpace(edit), ":- ."))
+	if strings.EqualFold(name, "none") || description == "none needed" || description == "none" || description == "no changes needed" {
+		return ""
+	}
+	return name
+}
+
+// ParentEdit is a request for the parent to list or use this branch.
+func ParentEdit(folder, request string) bool {
+	file := File(request)
+	return folder != "" && folder != "." && path.Dir(file) == path.Dir(folder) && (path.Base(file) == "node.json" || source(file))
+}
+
 // Check both the detached result and its application to the current destination.
 // A rename during the merge must not extend the approved set of paths.
 func Check(ctx context.Context, git Git, top, sub, folder, before, after string, requests []string) error {
@@ -35,12 +66,15 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 	}
 	allowed := make(map[string]bool)
 	for _, request := range requests {
-		name, _, _ := strings.Cut(request, " ")
-		if strings.HasPrefix(request, "`") {
-			name, _, _ = strings.Cut(request[1:], "`")
+		name := File(request)
+		if name == "" && !strings.Contains(request, " ") {
+			name = request // Older records can contain just the path.
 		}
-		allowed[strings.TrimSuffix(name, ":")] = true
+		allowed[name] = true
 	}
+	parent := path.Dir(folder)
+	card := allowed[path.Join(parent, "node.json")]
+	var call, used bool
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	for len(fields) > 0 {
 		if len(fields) < 2 {
@@ -50,7 +84,31 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 		if !ok || !allowed[file] || !permits(folder, file, fields[0]) {
 			return refused
 		}
+		if path.Dir(file) == parent && source(file) && !used {
+			call = true
+			if path.Ext(file) == ".go" {
+				used = usesChild(ctx, git, top, fields[1], folder, before, after)
+			} else {
+				used = addedCall(ctx, git, top, fields[1], folder, before, after)
+			}
+		}
+		delete(allowed, file)
 		fields = fields[2:]
+	}
+	if card && !call {
+		return errors.New("The parent still needs a call or registration. Send the work back or keep it separate.")
+	}
+	if card || call {
+		text, _, code := git(ctx, top, "show", after+":"+sub+path.Join(parent, "node.json"))
+		if code != 0 || !listsChild([]byte(text), folder) {
+			return errors.New("The parent card does not list the new branch. Try connecting again or send the work back.")
+		}
+	}
+	if call && !used {
+		return errors.New("Marshal could not find a new call or registration for this branch in its parent. Try connecting again or send the work back.")
+	}
+	if len(allowed) != 0 {
+		return errors.New("The connection left out a requested file. Send the work back or try connecting again.")
 	}
 	return nil
 }

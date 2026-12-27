@@ -1,0 +1,40 @@
+package connect
+
+import (
+	"io/fs"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var orderPath = regexp.MustCompile("\x60[^\x60\n]+\x60|\x22[^\x22\n]+\x22|[\\pL\\pN._/-]+")
+
+// OrderedFiles reads project paths and bare parent filenames from the order.
+// A named path never grants access to another file with the same basename.
+func OrderedFiles(folder, order string) []string {
+	var files []string
+	for _, word := range orderPath.FindAllString(order, -1) {
+		quoted := word[0] == '`' || word[0] == '"'
+		if quoted {
+			word = word[1 : len(word)-1]
+		} else {
+			word = strings.TrimSuffix(word, ".")
+		}
+		explicit := strings.Contains(word, "/")
+		word = strings.TrimPrefix(word, "./")
+		if !fs.ValidPath(word) || word == "." || strings.ContainsRune(word, 0) {
+			continue
+		}
+		if !explicit {
+			if path.Ext(word) == "" && word != "Makefile" && word != "Dockerfile" && !quoted {
+				continue
+			}
+			word = path.Join(path.Dir(folder), word)
+		}
+		if !slices.Contains(files, word) {
+			files = append(files, word)
+		}
+	}
+	return files
+}

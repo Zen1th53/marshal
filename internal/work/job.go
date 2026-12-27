@@ -24,8 +24,9 @@ const patience = 5 * time.Second
 // job is one plan, build or review that runs. It keeps its events, so it never
 // waits for a reader, and a run can be watched again from its start.
 type job struct {
-	treeRule string
-	scope    TreeHead // set before opening a worker
+	repair func() string // next order after checking the first result
+	branch string
+	scope  TreeHead // set before opening a worker
 	about
 	id     string
 	ctx    context.Context // ended when it was stopped
@@ -488,6 +489,10 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 			m.Text += "\n\nWhat Marshal remembers of this project:\n" + known
 		}
 	}
+	held, rule, err := h.tree()
+	if err != nil {
+		return "", Event{Kind: Failed, Text: err.Error()}
+	}
 	h.hear(j)
 	s, err := h.open(ctx, j, role, folder, choice, env, old.key)
 	if failure := (*Failure)(nil); old.key != "" && errors.As(err, &failure) && failure.Gone && !failure.AccountGone {
@@ -503,10 +508,16 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 		m.Text = old.text
 	}
 	instruction := ""
-	if role == Worker && j.scope.Folder != "" {
-		instruction = "\n\n" + strings.TrimSpace(j.treeRule+"\n"+j.scope.instruction())
-		m.Text += instruction
+	if held && rule != "" {
+		instruction = "\n\n" + rule
 	}
+	if role == Worker && j.scope.Folder != "" {
+		instruction += "\n\n" + j.scope.instruction()
+	}
+	if role == Worker && j.branch != "" {
+		instruction += "\nYour Git branch is " + j.branch + ". Stay on it."
+	}
+	m.Text += instruction
 	m.Text += "\n\n" + spoken.Remind()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -566,6 +577,17 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 			return text.String(), last
 		}
 		words, more := h.next(ctx, j, last, cutOff)
+		if !more && last.Kind == Finished && !last.Stopped && ctx.Err() == nil && j.repair != nil {
+			words = j.repair()
+			j.repair = nil
+			if words != "" && ctx.Err() == nil {
+				text.Reset()
+				j.mu.Lock()
+				j.shut = false
+				j.mu.Unlock()
+				more = true
+			}
+		}
 		if !more {
 			if ctx.Err() != nil {
 				last = Event{Kind: Finished, Stopped: true, Facts: last.Facts}

@@ -7,20 +7,22 @@ import (
 
 // Needs is what this branch needs from outside.
 type Needs struct {
-	// Tree reads the current project choice and its instruction. Without
+	// Tree reads the current project choice and the complete architecture protocol. Without
 	// this connection, ordinary projects keep their original workflow.
 	Tree func() (held bool, rule string, err error)
 	// Resolve finds one pre-created head, preserving any pinned reference.
 	// Return ErrBranchDeferred only for an explicit choice to postpone growth.
 	Resolve func(context.Context, Task) (TreeHead, error)
 	// OpenWorker rechecks the reference in the actual copy, binds lookup to it
-	// and confines all writes, including shell commands, to TreeHead.Folder.
-	// Refuse the session if these conditions cannot be met.
+	// and gives the worker the permissions selected for its isolated copy.
 	OpenWorker func(context.Context, Opening, TreeHead) (Session, error)
 	// CheckTree checks the entire diff against the folder and tree rules.
 	// At delivery also verify the reference against the current target.
-	// Return a sentence for an unclear result and an error for a refusal.
+	// Return a sentence for unclear results, TreeFindings for rule breaks,
+	// and other errors only when the check itself could not be completed.
 	CheckTree func(context.Context, TreeChange) (unclear string, err error)
+	// AcceptedBreaks records the violations present in an accepted merge.
+	AcceptedBreaks func(context.Context, TreeChange, TreeFindings) error
 	// FollowTree refreshes the map after delivery, including merges ordered in chat.
 	FollowTree func(context.Context) error
 	Engine     Engine
@@ -446,13 +448,14 @@ type BuildOrder struct {
 type Then struct {
 	Review   bool
 	Reviewer EngineChoice
-	Merge    bool  // after a review only when it found nothing
+	Merge    bool  // offer Accept after the work or a clean review
 	Terms    Terms // of the review; leave it empty
 }
 
 // ReworkOrder lets a new worker go on with the work of a run that has ended. It
 // starts from what is there. After a merge it starts from the user's branch.
 type ReworkOrder struct {
+	decision string
 	Run      string
 	Note     string // what the user wants changed; may be empty
 	Findings bool   // give it what the last review and the last check found
@@ -482,7 +485,7 @@ type ReviewOrder struct {
 	Run    string
 	Engine EngineChoice
 	Mode   Mode  // as PlanOrder.Mode
-	Merge  bool  // merge the work afterwards when nothing was found
+	Merge  bool  // offer Accept after a clean review
 	Terms  Terms // leave it empty
 }
 
@@ -498,17 +501,22 @@ const (
 	RunDeclined RunState = "declined" // its branch is kept
 )
 
+// RepairChoice labels the actions for a result with tree violations.
+type RepairChoice struct{ Accept, Fix, Decline string }
+
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
 	connecting   bool   // a connection is in progress in a live Marshal
 	Origin       string // ordering page or window, empty for older runs
 	Conversation string // ordering conversation for merge notices, empty for work started outside chat
 
-	Decision    string      `json:"-"` // opaque version returned by Runs and SavedRuns for Decide
-	Unclear     string      // what the tree check could not establish
-	CanUndoJoin bool        `json:"-"` // the window can offer to choose again
-	Connection  *Connection // pending choice for Join, nil once answered
-	Join        []string    // requests for the joiner, separate from the worker's changes
+	Decision    string        `json:"-"` // opaque version returned by Runs and SavedRuns for Decide
+	Repair      *RepairChoice `json:"-"`
+	Breaks      TreeFindings  // rule violations in the displayed result
+	Unclear     string        // what the tree check could not establish
+	CanUndoJoin bool          `json:"-"` // the window can offer to choose again
+	Connection  *Connection   // pending choice for Join, nil once answered
+	Join        []string      // requests for the joiner, separate from the worker's changes
 	ID          string
 	Task        Task
 	Engine      string       // for the screen once the engine has told its name, before that as in Ordered

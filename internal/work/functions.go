@@ -18,7 +18,7 @@ func (h *Head) Functions(ctx context.Context) []Function {
 	if _, err := h.workers.Look(ctx, h.needs.Folder); err != nil {
 		build.Ready, build.Why = false, err.Error()
 		if offer := prepare.Look(ctx, git.Run, h.needs.Folder); offer != nil {
-			build.Prepare = &Preparation{Button: offer.Button, Does: offer.Does, NeedsIdentity: git.Nameless(ctx, h.needs.Folder)}
+			build.Prepare = &Preparation{Button: offer.Button, Does: offer.Does, NeedsIdentity: git.Nameless(ctx, h.needs.Folder, h.workers.Git)}
 		}
 	}
 	why := "No worker has finished yet."
