@@ -57,6 +57,7 @@ type turn struct {
 	left     bool      // nobody follows it any more
 	began    bool      // something of the reply is on the screen
 	ended    bool      // Finished or Failed has come
+	resend   bool      // send the same message after the stream closes
 	stopped  bool      // by a click here
 	halted   bool      // somebody stopped it, says its end
 	thinking bool
@@ -148,9 +149,12 @@ func (w *window) withChoice(m Message) Message {
 
 // dispatch sends a message now.
 func (w *window) dispatch(m Message) {
-	k := w.main
 	w.hold()
-	m = w.withChoice(m)
+	w.startMessage(w.withChoice(m))
+}
+
+func (w *window) startMessage(m Message) {
+	k := w.main
 	w.unsent, w.next = false, nextOf(m)
 	begins := w.allowed.begins
 	if m.Conversation == "" {
@@ -232,7 +236,7 @@ func (w *window) stop(k *talk) {
 		err := tell()
 		return func() {
 			if err != nil && k.turn == t {
-				t.stopped, w.first = false, ""
+				t.stopped, t.resend, w.first = false, false, ""
 				if k.beside != nil {
 					k.beside.turn.stopped = false
 				}
@@ -273,6 +277,11 @@ func (w *window) addYou(k *talk, text string, files []File, at string) int {
 		entry.Files = append(entry.Files, f.Name)
 	}
 	return w.add(k, entry).Key
+}
+
+func (w *window) addDuringReply(k *talk, text string, files []File, at string) {
+	w.addYou(k, text, files, at)
+	k.entries[len(k.entries)-1].Note = "Sent while the reply was in progress."
 }
 
 // say adds an entry of the reply; the first one carries the time.
@@ -371,7 +380,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		return
 	case AddedMessage:
 		t.writing = false
-		w.addYou(k, e.Text, e.Files, w.clock(w.now()))
+		w.addDuringReply(k, e.Text, e.Files, w.clock(w.now()))
 		return
 	case ToDo:
 		if len(e.Steps) != len(t.todo) {
@@ -816,6 +825,12 @@ func (w *window) end(k *talk, t *turn) {
 	w.askQueue()
 	if lost && k == w.main { // the end was missed: it is saved by now
 		w.openAgain(k.conversation)
+	}
+	if t.resend && (!t.followed || t.halted) && w.ctx.Err() == nil {
+		m := k.last
+		m.Conversation = k.conversation
+		w.startMessage(m)
+		return
 	}
 	w.catchUp()
 	w.sendNext(!t.stopped && good && !lost)

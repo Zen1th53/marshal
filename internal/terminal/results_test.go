@@ -182,15 +182,21 @@ func TestRunTellsTestsReviewAndMode(t *testing.T) {
 // Changes of the user that are in the way of a merge are committed or put aside with one
 // click, and the page says where they are.
 func TestOwnChangesInTheWay(t *testing.T) {
+	t.Run("ordered in a conversation", func(t *testing.T) { checkMerge(t, "here", "another", "here") })
+	t.Run("ordered on the page", func(t *testing.T) { checkMerge(t, "", "another", "another") })
+	t.Run("no conversation", func(t *testing.T) { checkMerge(t, "", "", "") })
+}
+
+func checkMerge(t *testing.T, origin, open, want string) {
 	_, needs := joined()
 	var mu sync.Mutex
-	run := Run{Conversation: "here", Decision: "shown", ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "worker-1"}
+	run := Run{Conversation: origin, Decision: "shown", ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "worker-1"}
 	did := make(chan string, 2)
 	needs.Work = Work{
 		Functions: func(context.Context) []Function { return nil },
 		Runs:      func() ([]Run, error) { mu.Lock(); defer mu.Unlock(); return []Run{run}, nil },
 		Accept: func(_ context.Context, id, decision, conversation string) (Delivery, error) {
-			if decision != "shown" || id != "r1" || conversation != "here" {
+			if decision != "shown" || id != "r1" || conversation != want {
 				t.Error("wrong merge destination")
 			}
 			mu.Lock()
@@ -202,7 +208,7 @@ func TestOwnChangesInTheWay(t *testing.T) {
 		AcceptPast: func(_ context.Context, id, decision, conversation string, files []string, aside bool) (Delivery, string, error) {
 			mu.Lock()
 			defer mu.Unlock()
-			if decision != run.Decision || conversation != "here" {
+			if decision != run.Decision || conversation != want {
 				t.Error("wrong retry conversation")
 			}
 			if len(files) == 1 { // another one is in the way since
@@ -216,7 +222,7 @@ func TestOwnChangesInTheWay(t *testing.T) {
 		},
 	}
 	s := sit(t, needs)
-	s.post(func(w *window) { w.main.conversation = "another"; w.openRun("r1", w.closePage) })
+	s.post(func(w *window) { w.main.conversation = open; w.openRun("r1", w.closePage) })
 	s.tap("[ Merge it into your branch ]")
 	s.sees("Nothing was merged.")
 	s.sees("beds.txt")

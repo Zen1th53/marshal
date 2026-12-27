@@ -314,3 +314,19 @@ func TestSizesOfChanges(t *testing.T) {
 		})
 	}
 }
+
+func TestNarrowPageButton(t *testing.T) {
+	_, needs := joined()
+	needs.Elsewhere = func(context.Context) ([]Talk, []string, error) {
+		return nil, []string{"One folder could not be read."}, nil
+	}
+	s := sit(t, needs)
+	s.tap("[ Conversations ]")
+	s.sees("[ Conversations held outside Marshal ]")
+	s.device.Resize(34, 30)
+	s.gone("[ Conversations held outside Marshal ]")
+	s.sees("[ Conversations held")
+	s.tap("outside Marshal ]")
+	s.device.Resize(100, 30)
+	s.sees("One folder could not be read.")
+}

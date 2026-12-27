@@ -2,8 +2,10 @@ package terminal
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Held messages go out in their order by one click.
@@ -110,6 +112,7 @@ func TestQueueElsewhere(t *testing.T) {
 	w.stream <- Event{Kind: AddedMessage, Text: "early"}
 	w.stream <- Event{Kind: TextPiece, Text: "Seen."}
 	s.sees("▌ early")
+	s.sees("Sent while the reply was in progress.")
 	s.sees("Seen.")
 	s.tap("[ Stop ]") // it is said, and not only the context ended
 	s.did(did, "stop c5 first-turn")
@@ -150,4 +153,52 @@ func TestQueuedChangeChecksOriginal(t *testing.T) {
 	if w.page != p || p.failed == "" || p.sheet.field.String() != "original!" || w.queued[0].Text != "newer" {
 		t.Fatal("lost a conflicting edit")
 	}
+}
+
+func TestLongWait(t *testing.T) {
+	t.Run("one", func(t *testing.T) { checkLongWait(t, false) })
+	t.Run("both", func(t *testing.T) { checkLongWait(t, true) })
+}
+
+func checkLongWait(t *testing.T, pair bool) {
+	w, needs, _, _ := two()
+	stopped := make(chan string, 1)
+	needs.StopReply = func(_ context.Context, c, id string) error { stopped <- c + " " + id; return nil }
+	s := sit(t, needs)
+	if pair {
+		s.add()
+	}
+	original := s.say(w, "Check this folder")
+	w.stream <- Event{Kind: Thinking, On: true, Conversation: "c1", Turn: "one"}
+	s.pass(19 * time.Second)
+	s.sees("19 s")
+	s.gone("Stop and send again")
+	s.pass(time.Second)
+	s.sees("No answer text yet.")
+	s.tap("[ Stop and send again ]")
+	s.did(stopped, "c1 one")
+	old := w.stream
+	w.stream = make(chan Event)
+	if pair {
+		old <- Event{Kind: Finished, Stopped: true, Second: true}
+	}
+	old <- Event{Kind: Finished, Stopped: true}
+	close(old)
+	select {
+	case m := <-w.sent:
+		original.Conversation = "c1"
+		if !reflect.DeepEqual(m, original) {
+			t.Fatalf("resent %+v", m)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no retry")
+	}
+	<-w.turn
+	w.stream <- Event{Kind: TextPiece, Text: "Folder checked."}
+	s.sees("Folder checked.")
+	if pair {
+		w.stream <- Event{Kind: Finished, Second: true}
+	}
+	s.gone("Stop and send again")
+	s.ends(w, Event{Kind: Finished})
 }

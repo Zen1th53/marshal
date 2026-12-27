@@ -108,9 +108,9 @@ type Needs struct {
 
 	// Engines returns the engines to choose from and the choice to begin with,
 	// which can be empty: then it is the first engine with what is usual there.
-	// Once the user has chosen here, only that counts. It may answer before it knows all
-	// that there is to know: an engine then says so with Coming, and while one does, Engines
-	// is asked again, so that the user can choose from what is there already.
+	// A new conversation takes a saved choice unless a local pick is still unsent.
+	// While any engine reports Coming, the list refreshes and the user can
+	// choose from the models already available.
 	Engines func(ctx context.Context) ([]Engine, Choice, error)
 
 	// GetReady tells what the next message goes to, before it is written, so that the engine

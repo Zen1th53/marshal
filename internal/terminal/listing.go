@@ -53,6 +53,9 @@ func (w *window) askEngines(list int, p *page, pause time.Duration) {
 				} else {
 					w.complete = true
 				}
+				if list == w.freshList && choice.EngineID != "" && !w.unsent && w.main.conversation == "" && w.main.turn == nil {
+					w.picks = 0
+				}
 				w.takeEngines(engines, choice)
 			}
 		}
