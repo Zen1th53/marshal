@@ -324,7 +324,8 @@ func (r *root) noteOwn(said string) {
 }
 
 // noteMerge notes how a merge ended, once for each run. merged says that it was so already
-// before the click.
+// before the click. The conversation that ordered the work is told; the one of the click only when
+// that one is gone or the work has none.
 func (r *root) noteMerge(run, conversation string, merged bool, d work.Delivery, err error) {
 	if d.Into != "" { // also with an error: then only the list of runs is behind
 		if !r.merges.tells(run, merged) {
@@ -332,6 +333,11 @@ func (r *root) noteMerge(run, conversation string, merged bool, d work.Delivery,
 		}
 		here := "The work" + named(r.titleOf(run)) + " was merged into " + d.Into + "."
 		r.noteHere("merge", "The work of a build was merged.", here)
+		if at := r.savedRun(run).Conversation; at != "" {
+			if _, err := r.conversation.Open(at); err == nil {
+				conversation = at
+			}
+		}
 		if conversation != "" && !isEarlier(conversation) {
 			if err := r.conversation.Remark(conversation, here); err != nil { // the merge is there all the same
 				r.note("conversation", "The line about a merge could not be saved in its conversation.")
