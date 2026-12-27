@@ -432,7 +432,8 @@ type Run struct {
 	State   string    `json:"state"`
 	Why     string    `json:"why"` // one sentence for a run that failed or was cut off
 	Button  Button    `json:"button"`
-	Started time.Time `json:"started"`
+	Queued  time.Time `json:"queued,omitzero"` // when it entered the queue, if known
+	Started time.Time `json:"started"`         // when work began, or the request time while waiting
 	Ended   time.Time `json:"ended"`
 	Branch  string    `json:"branch"`
 	Into    string    `json:"into"`

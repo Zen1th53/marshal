@@ -341,6 +341,19 @@ func (p *Page) Working() (jobs int) {
 	return jobs
 }
 
+// A build job may have been registered long before the worker began.
+// The latest run supplies its clock, including for work ordered in chat.
+func (p *Page) started(j *job) time.Time {
+	if j.kind == "build" && j.run != "" {
+		for _, r := range p.runs {
+			if r.ID == j.run && !r.Started.IsZero() {
+				return r.Started
+			}
+		}
+	}
+	return j.started
+}
+
 // Lanes are the engines that build or review now, and what.
 func (p *Page) Lanes(now time.Time) []any {
 	p.mu.Lock()
@@ -349,7 +362,7 @@ func (p *Page) Lanes(now time.Time) []any {
 	for _, j := range p.jobs {
 		if j.state == "running" && (j.kind == "build" || j.kind == "review") && p.waits(j) == "" {
 			out = append(out, map[string]any{"name": j.id, "provider": j.with.Engine, "model": j.with.Model, "effort": j.with.Effort, "task": j.title,
-				"run": j.run, "reviewing": j.kind == "review", "elapsedSec": int(now.Sub(j.started).Seconds())})
+				"run": j.run, "reviewing": j.kind == "review", "elapsedSec": max(0, int(now.Sub(p.started(j)).Seconds()))})
 		}
 	}
 	return out
@@ -362,7 +375,7 @@ func (p *Page) Frame() any {
 	defer p.mu.Unlock()
 	jobs, runs := []any{}, []any{}
 	for _, j := range p.jobs {
-		row := j.draw()
+		row := j.draw(p.started(j))
 		if why := p.waits(j); why != "" {
 			row["waits"] = why
 		}
@@ -375,6 +388,9 @@ func (p *Page) Frame() any {
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID].words(), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
+		if !r.Queued.IsZero() {
+			row["queued"] = r.Queued
+		}
 		if r.Tree != nil {
 			row["tree"] = r.Tree
 		}

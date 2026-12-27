@@ -301,3 +301,36 @@ func TestEditImmediatelyAfterKeep(t *testing.T) {
 	b.run(`press(slot,"Open Warehouse"); press(slot,"Edit"); const area=slot.querySelector("textarea"); area.value="5528"; area.oninput(); press(slot,"Save")`)
 	b.last(`"edit"`, `"body":"5528"`, `"seen":"2026-01-01T09:00:01Z"`)
 }
+
+func TestEditFromReplacementCard(t *testing.T) {
+	t.Run("before refresh", func(t *testing.T) { editReplacement(t, true) })
+	t.Run("after refresh", func(t *testing.T) { editReplacement(t, false) })
+}
+
+func editReplacement(t *testing.T, early bool) {
+	b := newBrowser(t)
+	b.section("memory", "console-memory.js")
+	b.run(`const old = {id:"hours",kind:"decision",title:"Closing time",body:"18:20",changed:"2026-01-02T06:23:00Z"};
+	const proposal = {id:"proposal",kind:"decision",title:"New closing time",body:"19:00",changed:"2026-01-02T06:23:55Z",
+	  replaces:old,choices:[{id:"keep",label:"Keep instead"}]};
+	const memory = {ready:true,version:1,waiting:[proposal],can:{choose:true,edit:true}};
+	answers["/api/places/memory"]={entries:[old]}; show({memory})`)
+	b.run(`press(slot,"Keep instead: New closing time")`)
+	open := `press(slot.querySelector(".me-group"),"Open New closing time")`
+	if early {
+		b.run(open)
+		if strings.Contains(b.run(`slot.textContent`).String(), "Edit") {
+			t.Fatal("offered to edit the previous closing time before the kept words arrived")
+		}
+	}
+	b.run(`answers["/api/places/memory"]={entries:[{...old,title:proposal.title,body:proposal.body,changed:"2026-01-02T06:24:00Z"}]};
+	show({memory:{...memory,waiting:[],version:2}})`)
+	if !early {
+		b.run(open)
+	}
+	b.says(`slot.textContent`, "Edit")
+	b.run(`press(slot,"Edit")`)
+	b.says(`slot.querySelector("textarea").value`, "19:00")
+	b.run(`const area=slot.querySelector("textarea"); area.value="19:15"; area.oninput(); press(slot,"Save")`)
+	b.last(`"edit"`, `"id":"hours"`, `"body":"19:15"`, `"seen":"2026-01-02T06:24:00Z"`)
+}
