@@ -23,7 +23,8 @@ type Project struct {
 	Folder string    `json:"folder"` // absolute, symbolic links resolved
 	Opened time.Time `json:"opened"` // the last time
 	Marker marker    `json:"marker"`
-	Sign   string    `json:"sign,omitempty"` // of the folder, see signOf
+	Sign   string    `json:"sign,omitempty"`  // of the folder, see signOf
+	Maybe  string    `json:"maybe,omitempty"` // the ID of the project that this one may be, see MaybeMoved
 }
 
 const recordName = "project.json"
@@ -57,7 +58,7 @@ func Open(dir, folder string) (Project, error) {
 		return Project{}, errors.New("A saved project entry is damaged, so Marshal cannot identify this folder safely.")
 	}
 	if !found {
-		p = Project{ID: newID()}
+		p = Project{ID: newID(), Maybe: onlyGone(known)}
 	}
 	p.Folder = folder
 	p.Opened = time.Now().UTC()
