@@ -238,3 +238,18 @@ export function sectionDraft(folder, section, ...fields) {
     }
   };
 }
+
+// Keep the words for each run when a review or a changed decision replaces its row.
+export function repairNotes(host) {
+  const notes = new Map();
+  for (const input of host.querySelectorAll(".tree-note-input")) {
+    if (!input.closest("[data-leaving]")) notes.set(input.dataset.run, input.value);
+  }
+  return id => {
+    const label = "Optional note for the worker";
+    const input = make("input", "tree-note-input", null, {placeholder: label, "aria-label": label});
+    input.dataset.run = id;
+    input.value = notes.get(id) || "";
+    return input;
+  };
+}

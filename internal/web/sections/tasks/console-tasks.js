@@ -2,7 +2,7 @@
 // what they built. The two views read the same place of the frame ("work").
 // Everything a worker wrote is untrusted: textContent only.
 import "./console-ask.js";
-import {sectionDraft, make, press, reading, heading, choices, rows, scene, waiting, drawing, plural, ago, moment, span} from "./console-places.js";
+import {sectionDraft, make, press, repairNotes, reading, heading, choices, rows, scene, waiting, drawing, plural, ago, moment, span} from "./console-places.js";
 import {engineName, modelName, levelName, engineMark} from "./console-engines.js";
 
 const place = "work";
@@ -496,7 +496,7 @@ export function mountConsoleView(slot, board) {
   }
   const text = (node, words) => { if (node.textContent !== (words || "")) node.textContent = words || ""; };
 
-  function paintRow(node, item) {
+  function paintRow(node, item, repairNote) {
     if (item.kind === "text") return;
     const f = facts[item.kind](item), [toggle, acts, noteBox, fold] = node.children, [mark, name, result, why, live, who] = toggle.children;
     const folds = !!(f.run || f.more?.length);
@@ -530,7 +530,7 @@ export function mountConsoleView(slot, board) {
       all.forEach((a, i) => {
         const b = press(a.text, x => a.files || acts.dataset.key !== key ? a.run(x) : node.acts[i]?.run(x), "cv-act" + (a.first ? " first" : a.quiet ? " quiet" : ""));
         b.disabled = !!a.off;
-        if (a.note) line.append(make("input", "tree-note-input", null, {placeholder: "Optional note for the worker", "aria-label": "Optional note for the worker"}));
+        if (a.note) line.append(repairNote(item.run.id));
         line.append(b);
       });
       if (f.link) line.append(make("a", "cv-act", f.link.title, {href: f.link.address, target: "_blank", rel: "noreferrer noopener"}));
@@ -831,11 +831,12 @@ export function mountConsoleView(slot, board) {
       return;
     }
     if (body.dataset.state !== "list") { body.dataset.state = "list"; body.replaceChildren(); }
+    const repairNote = repairNotes(body);
     rows(body, only ? all.filter(l => l.id === only) : all, l => l.id + l.title, l => {
       const section = make("section", "ct-lane", null, {"aria-label": l.title});
       section.append(make("h2", "", l.title), make("ul"));
       return section;
-    }, (node, l) => rows(node.lastChild, l.items, i => i.id, row, paintRow));
+    }, (node, l) => rows(node.lastChild, l.items, i => i.id, row, (node, item) => paintRow(node, item, repairNote)));
     read();
     if (wish) goFunction(wish);
   }

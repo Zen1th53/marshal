@@ -67,7 +67,7 @@ func (p *Page) Finished() []Item {
 	var out []Item
 	for _, r := range p.runs {
 		pending := r.Tree != nil && (r.Tree.Refused || r.Tree.Unclear) || r.CanUndoJoin && p.needs.UndoJoin != nil || !r.CanUndoJoin && r.needsConnection() && p.needs.JoinBranch != nil
-		result := pending && (r.State == RunFailed || r.State == RunFinished) && !p.cut(r) && !p.held(r) && !p.goesOn(r) && r.Next == ""
+		result := pending && (r.State == RunFailed || r.State == RunFinished || r.treeChoice()) && !p.cut(r) && !p.held(r) && !p.goesOn(r) && r.Next == ""
 		if result || p.waitsForWord(r) && (p.needs.Accept != nil || p.needs.Decline != nil) {
 			out = append(out, Item{ID: r.ID, Run: r.ID, Kind: "build", State: r.State, Title: name(r.Task)})
 		}
@@ -229,7 +229,7 @@ func (t TreeCheck) breaks() []string {
 }
 
 func (r Run) treeChoice() bool {
-	return r.Tree != nil && r.Tree.Refused && !r.Joining && !r.Empty && (r.State == RunFailed || r.State == RunFinished) && r.Next == ""
+	return r.Tree != nil && r.Tree.Refused && !r.Joining && !r.Empty && (r.State == RunFailed || r.State == RunFinished || r.State == RunStopped) && r.Next == ""
 }
 
 func (r Run) needsConnection() bool {

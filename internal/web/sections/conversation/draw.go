@@ -433,7 +433,7 @@ func drawTurn(r *turn) map[string]any {
 		}
 		blocks = append(blocks, at)
 	}
-	t := fields{"id": r.id, "old": r.old, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
+	t := fields{"id": r.id, "kept": r.kept, "old": r.old, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
 	if len(r.after) > 0 {
 		t["after"] = r.after
 	}
