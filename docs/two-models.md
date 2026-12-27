@@ -34,7 +34,7 @@ Once there is a second model, a button beside **Send** says who gets your messag
 
 Each model is told what the other model said since its last reply, so they stay in sync even when you address only one for a turn.
 
-While both are writing, their replies stand side by side: the lead on the left, the second on the right. When both are done, they fold into one column, the lead first. In a narrow window they stand one below the other from the start.
+Their replies stand side by side: the lead on the left, the second on the right. They stay so when both are done, and also when you open the conversation again later. Only in a narrow window they stand one below the other, the lead first.
 
 While both are replying, each reply has its own **Stop** button so you can stop one while the other finishes, or stop both with **■** on the Web or **Stop** in the terminal. A Stop counts only for the reply it was shown with, never for the next one.
 

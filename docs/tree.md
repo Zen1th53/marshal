@@ -33,6 +33,8 @@ A study reads your code with the engine and shows how far it is. **Stop** ends i
 - **Why this way?** shows what the proposal rests on.
 - **Show tree breaks** lists the places, with file and line.
 - **Leave it as it is** changes nothing: work goes on as before.
+- When Marshal cannot read the imports of most of your code, such as Java or Rust, it says so and proposes nothing else.
+- When the study is read but the map could not be drawn, what was found stays, and Marshal offers to study again.
 
 Your old code stays where it is, whichever you choose.
 
@@ -44,11 +46,11 @@ When the model you talk with, or a plan, wants to put work into a branch that is
 
 ## Work in a tree
 
-- **One worker in a branch at a time.** A second order for the same branch waits until the first result is merged or put aside, and says so.
-- **A worker's result is checked.** If it changed files outside its branch, or its code reaches into a branch beside it, the work is refused with one sentence that names the file and the line, for example: “basket/index.js, line 1: basket points sideways to lists.” Breaks that were in your old code before are shown and do not stop the work. Refused work is not offered to be connected: click **Go on** on **Tasks**, and the worker is told why it was refused.
+- **One worker in a branch at a time.** A second order for the same branch waits until the first result is merged or put aside, and says so. It then begins with the files as they are.
+- **A worker's result is checked.** If it changed files outside its branch, or its code reaches into a branch beside it, the work is refused with one sentence that names the file and the line, for example: “basket/index.js, line 1: basket points sideways to lists.” Breaks that were in your old code before are shown and do not stop the work. Refused work is not offered to be connected: click **Let the worker repair it**, and the worker is told why it was refused.
 - **What Marshal could not follow** is shown as unclear, and you decide with the usual **Accept** or **Decline**.
 - **A place you chose on the map** goes to the worker with your words. If the files there change before the result is merged, Marshal says **This place changed. Choose it again.** On the **Architecture** page click the part and then **Ask the Marshal about this**. In the terminal click **Open the map** and then the part. After that accept the work. If the work changed since the refusal, for example by a review, Marshal says so instead: look at it and choose the place once more.
-- **New code that nothing uses yet.** When a worker's branch has to be used from a file outside it, the finished work asks: **Connect the branch** or **Keep separate**. After **Connect the branch** an engine edits only the named files, in the worker's copy; it may also add or change a `node.json` in the branch or in a folder above it. While it writes, neither window offers to merge the work. Look at the changes, then accept the work. The connection is written on your branch as it is at that moment, so a second worker can be connected after the first was merged. A review that ends meanwhile does not undo it. Until you accept it, **Choose again** brings the two buttons back; pressed while the engine still writes, it stops the engine. A button that you saw before the work changed is refused, and you look at the latest version first.
+- **New code that nothing uses yet.** When a worker's branch has to be used from a file outside it, the finished work asks: **Connect the branch** or **Keep separate**. After **Connect the branch** an engine edits only the named files, in the worker's copy; it may also add or change a `node.json` in the branch or in a folder above it. While it writes, neither window offers to merge the work. Look at the changes, then accept the work. The connection is written on your branch as it is at that moment, so a second worker can be connected after the first was merged. If you connected both before and the second connection does not fit any more, **Connect the branch** is offered again. A review that ends meanwhile does not undo it. Until you accept it, **Choose again** brings the two buttons back; pressed while the engine still writes, it stops the engine. A button that you saw before the work changed is refused, and you look at the latest version first.
 
 The check looks at the result. Nothing holds a worker inside its branch while it runs: the worker has its own copy of the project, and only an accepted result reaches your branch.
 

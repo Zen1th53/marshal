@@ -55,12 +55,16 @@ The [build described in Getting started](getting-started.md#build-110-from-main)
 
 **Remove Marshal from this computer** stands at the end of the page and asks once. It does nothing while work runs here or while Marshal is open in another project. From your confirmation on, no window takes new work; if the removal fails, both say why and take work again. At the end the page says that Marshal was removed. See [what it removes and what stays](install.md).
 
+## A setting that Marshal does not know
+
+When a saved choice comes from a newer Marshal or cannot be understood, Settings says so and offers **Replace with default** for it.
+
 ## Saved copies
 
 **Saved copies** backs up and restores conversations, memory and the map for this project. Your repository files stay as they are. On the Web, scroll to the bottom of **Settings**.
 
 - Click **Save a copy now** to make a snapshot.
-- On any saved copy, click **Bring it back** (Marshal saves a safety copy of your current state first), **Check it**, **Save it as a file**, or **Remove**.
+- On any saved copy, click **Bring it back** (Marshal saves a safety copy of your current state first), **Check it**, **Save it as a file**, or **Remove**. What you have [forgotten](memory.md) since the copy was made stays forgotten.
 - Click **Add a copy from a file** to import a snapshot file.
 
 In the terminal, open **Actions → Help and updates → Saved copies of what Marshal keeps**. Select a copy for **Bring it back**, **Is it whole?**, **Save it as a file, for another disk or computer** or **Remove it**.
