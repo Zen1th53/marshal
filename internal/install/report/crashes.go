@@ -162,8 +162,9 @@ func (r *Reporter) ask(t crash.Trace, address string) (*Question, *Outcome) {
 		r.question = &pending{address: address, id: newID(), trace: t, body: body}
 	}
 	id := r.question.id
-	build := strings.TrimSpace(t.Version + " " + t.Commit + " " + t.Date)
-	system := runtime.GOOS + "/" + runtime.GOARCH
+	build := strings.Join(strings.Fields(t.Version+" "+t.Commit+" "+t.Date), " ")
+	system, processor := crash.Platform(runtime.GOOS, runtime.GOARCH)
+	system += "/" + processor
 	if t.GoVersion != "" {
 		system += ", " + t.GoVersion
 	}

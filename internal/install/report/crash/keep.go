@@ -180,7 +180,7 @@ func read(name string, damaged *bool) (Trace, bool) {
 		os.Remove(name)
 		return Trace{}, false
 	}
-	return Trace{busy: busy, digest: sha256.Sum256(data), Build: build.clean(), info: info, File: name, Time: info.ModTime(), Class: class, Stack: stack}, true
+	return Trace{busy: busy, digest: sha256.Sum256(data), Build: build.Clean(), info: info, File: name, Time: info.ModTime(), Class: class, Stack: stack}, true
 }
 
 func (t Trace) Same(other Trace) bool {
