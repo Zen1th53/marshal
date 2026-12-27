@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"maps"
+	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/settings/choices"
@@ -42,6 +43,9 @@ func (d Hand) do(f func(h *Head) error) error {
 // that one is changed, else the user's. What is chosen for one engine changes only
 // that engine's.
 func (d Hand) Set(ctx context.Context, id, optionID string) error {
+	if strings.HasPrefix(optionID, choices.ReplacePrefix) {
+		return d.do(func(h *Head) error { return h.box.Replace(id, optionID) })
+	}
 	if id == arrangement {
 		return d.changeLine(func([]byte) ([]byte, bool) { return statusline.Arrange(optionID) },
 			"This arrangement is not there.")

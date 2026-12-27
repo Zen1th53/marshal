@@ -50,7 +50,7 @@ func TestUnrecognizedRecords(t *testing.T) {
 			if len(v.Unread) != 1 || v.Unread[0].ID != x.id || x.id == "memory" && v.Memory || x.id == "permissions" && !v.PermissionsUnknown {
 				t.Fatal(v)
 			}
-			_, err = p.h.List(t.Context())
+			groups, err := p.h.List(t.Context())
 			plainFailure(t, err)
 			hand := p.h.As("")
 			plainFailure(t, hand.Reset(x.id))
@@ -58,6 +58,10 @@ func TestUnrecognizedRecords(t *testing.T) {
 			if string(store[x.id]) != x.data || store[x.id] == nil {
 				t.Fatal("record replaced")
 			}
+			id, option := replacementOption(t, groups)
+			p.must(hand.Set(t.Context(), id, option))
+			p.restart()
+			p.values()
 		})
 	}
 }
@@ -396,5 +400,77 @@ func TestUnreadFallback(t *testing.T) {
 	plainFailure(t, p.h.Set(t.Context(), "start", "start/claude"))
 	if p.user["start"] != nil {
 		t.Fatal("accepted an engine whose availability was unknown")
+	}
+}
+
+func replacementOption(t *testing.T, groups []Group) (string, string) {
+	t.Helper()
+	for _, g := range groups {
+		for _, s := range g.Settings {
+			if s.Kind != KindChoice {
+				continue
+			}
+			for _, part := range s.Parts {
+				for _, o := range part.Options {
+					if o.Name == "Replace with default" {
+						return s.ID, o.ID
+					}
+				}
+			}
+		}
+	}
+	t.Fatal("no way to replace an unknown setting")
+	return "", ""
+}
+
+func TestReplaceUnknownSetting(t *testing.T) {
+	p := newPage(t)
+	want := p.values().StatusLine
+	p.user["status-line"] = []byte(`[{"id":"future","on":true}]`)
+	var down bool
+	get := p.needs.User.Get
+	p.needs.User.Get = func(id string) ([]byte, error) {
+		if down && id == "status-line" {
+			return nil, errors.New("private disk error")
+		}
+		return get(id)
+	}
+	p.restart()
+	groups, err := p.h.List(t.Context())
+	plainFailure(t, err)
+	id, option := replacementOption(t, groups)
+	if id != "status-line" {
+		t.Fatal(id)
+	}
+	down = true
+	plainFailure(t, p.h.Set(t.Context(), id, option))
+	down = false
+	p.user[id] = []byte(`[{"id":"newer","on":true}]`)
+	plainFailure(t, p.h.Set(t.Context(), id, option))
+	groups, err = p.h.List(t.Context())
+	plainFailure(t, err)
+	id, option = replacementOption(t, groups)
+	p.must(p.h.Set(t.Context(), id, option))
+	p.restart()
+	if got := p.values().StatusLine; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestReplaceUnknownUserSettingUnderProjectChoice(t *testing.T) {
+	p := newPage(t)
+	p.user["memory"] = []byte(`"future"`)
+	p.project["memory"] = []byte(`"off"`)
+	p.restart()
+	groups, err := p.h.List(t.Context())
+	p.must(err)
+	id, option := replacementOption(t, groups)
+	p.must(p.h.Set(t.Context(), id, option))
+	if p.values().Memory {
+		t.Fatal("lost the project choice")
+	}
+	p.must(p.h.As("").OnlyHere("memory", false))
+	if !p.values().Memory {
+		t.Fatal("did not restore the user default")
 	}
 }
