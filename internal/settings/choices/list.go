@@ -23,6 +23,7 @@ type Setting struct {
 	From           From
 	PerProject     bool   // this project may have its own value
 	Note           string // one plain sentence when something is missing
+	Recovery       bool   // only the replacement option is available
 	Value          []byte // as it is saved
 }
 
@@ -41,15 +42,21 @@ func (b *Box) List(o Offered) (groups []Group, problem error) {
 		if err != nil {
 			problem = err
 		}
-		if c.id == Heat && !o.heat {
+		var r replacement
+		if err != nil || from == FromProject && c.perProject {
+			r, _ = b.replacement(c)
+		}
+		if c.id == Heat && !o.heat && r.row == "" {
 			continue
 		}
 		s := Setting{ID: c.id, Title: c.title, Why: c.why, Kind: c.kind, Value: data, From: from,
 			Default: bytes.Equal(data, b.first(c)), PerProject: c.perProject && b.project.Put != nil}
 		switch {
+		case r.row == c.id:
+			s = b.recoverySetting(c, r)
 		case c.own != nil:
 			s.Parts, s.Words, s.Note = c.own.draw(data, o)
-			if c.id == Accounts && len(s.Parts) == 0 && s.Note == "" && note == "" {
+			if c.id == Accounts && r.row == "" && len(s.Parts) == 0 && s.Note == "" && note == "" {
 				continue // nobody has two accounts, so there is nothing to choose
 			}
 		case c.id == StatusLine: // the father adds its items
@@ -75,6 +82,9 @@ func (b *Box) List(o Offered) (groups []Group, problem error) {
 		}
 		g := &groups[len(groups)-1]
 		g.Settings = append(g.Settings, s)
+		if r.row != "" && r.row != c.id {
+			g.Settings = append(g.Settings, b.recoverySetting(c, r))
+		}
 	}
 	return groups, problem
 }
@@ -99,4 +109,15 @@ func Chosen(ctx context.Context, a Asked, id, option string) ([]byte, error) {
 		return write(option), nil
 	}
 	return nil, refuse("Marshal does not have this choice.")
+}
+
+func (b *Box) recoverySetting(c control, r replacement) Setting {
+	scope, from := "all projects", FromUser
+	if r.project {
+		scope, from = "this project", FromProject
+	}
+	return Setting{ID: r.row, Title: c.title, Kind: Choice, Recovery: true, From: from,
+		Words: "Unknown value for " + scope,
+		Why:   "Replacing this setting discards its saved value for " + scope + " and restores “" + b.Say(c.id, b.first(c)) + "”.",
+		Parts: []Part{{Options: []Option{{ID: r.option, Name: "Replace with default"}}}}}
 }

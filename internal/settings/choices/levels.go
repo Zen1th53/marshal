@@ -3,6 +3,9 @@ package choices
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"hash/maphash"
+	"strings"
 )
 
 // Store keeps the records of one level. Get returns nothing, and no error, when
@@ -34,6 +37,7 @@ const (
 type Box struct {
 	user, project Store
 	line          Line
+	seed          maphash.Seed
 	// Wrote is told of every record that was written: what it was before, nil for
 	// none, and what it is now. It may be nil.
 	Wrote func(inProject bool, id string, before, after []byte)
@@ -41,7 +45,7 @@ type Box struct {
 
 // NewBox returns the box over the two stores. The project's may be empty.
 func NewBox(user, project Store, line Line) *Box {
-	return &Box{user: user, project: project, line: line}
+	return &Box{user: user, project: project, line: line, seed: maphash.MakeSeed()}
 }
 
 // unset is the record of a value that was taken back.
@@ -242,6 +246,11 @@ func (b *Box) put(inProject bool, id string, data []byte) error {
 		return unkept(err)
 	}
 
+	return b.save(inProject, id, before, data)
+}
+
+func (b *Box) save(inProject bool, id string, before, data []byte) error {
+	s := b.level(inProject)
 	if err := s.Put(id, data); err != nil {
 		return &Problem{"Marshal could not confirm that this setting was saved.", err}
 	}
@@ -331,4 +340,68 @@ func (b *Box) KeepAfter(id string, data, before []byte, level From) error {
 		return stale
 	}
 	return b.keep(id, data, now, from)
+}
+
+// ReplacePrefix identifies a click that discards an unrecognized record.
+const ReplacePrefix = "replace/"
+
+// A project choice can hide an unknown user setting. Give that repair
+// its own row so the project choice remains available.
+const userRow = "user/"
+
+type replacement struct {
+	row, option string
+	project     bool
+	before      []byte
+}
+
+// Tie each offer to this connection, setting, level and saved bytes.
+func (b *Box) replacement(c control) (replacement, error) {
+	row := c.id
+	for _, project := range []bool{true, false} {
+		if (project && !c.perProject && !c.projectOnly) || (!project && c.projectOnly) {
+			continue
+		}
+		s := b.level(project)
+		if s.Get == nil {
+			continue
+		}
+		data, err := s.Get(c.id)
+		if err != nil {
+			return replacement{}, unkept(err)
+		}
+		if data == nil || bytes.Equal(bytes.TrimSpace(data), unset) {
+			continue
+		}
+		if b.fits(c, data) {
+			row = userRow + c.id
+			continue
+		}
+		if s.Put == nil {
+			break
+		}
+		option := fmt.Sprintf("%s%s/%t/%x", ReplacePrefix, row, project, maphash.Bytes(b.seed, data))
+		return replacement{row, option, project, data}, nil
+	}
+	return replacement{}, nil
+}
+
+// Replace restores the default only for the unknown value the user saw.
+func (b *Box) Replace(row, option string) error {
+	c, ok := find(strings.TrimPrefix(row, userRow))
+	if !ok {
+		return refuse("Marshal does not have this setting.")
+	}
+	r, err := b.replacement(c)
+	if err != nil {
+		return err
+	}
+	if r.row != row || r.option != option {
+		return refuse("This setting changed. Please choose again.")
+	}
+	data := unset
+	if r.project && c.perProject {
+		data = b.first(c)
+	}
+	return b.save(r.project, c.id, r.before, data)
 }
