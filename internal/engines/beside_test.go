@@ -387,3 +387,57 @@ func TestSetModelRefused(t *testing.T) {
 		t.Error("an adviser that left its reading mode")
 	}
 }
+
+func TestLateModeReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := playedHead(t, "slow.play")
+		h.reach.faster = 0
+		script := "changes in: 31s\nmodel: m | Model\nmode: ask | Ask | | only reads\nmode: free | Free | | asks nothing\notherwise\n  say: Done.\n"
+		if err := os.WriteFile(os.Getenv(playedVariable), []byte(script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		changed := make(chan Modes, 1)
+		s := opened(t, h, Order{ModesChanged: func(m Modes) { changed <- m }})
+		began := time.Now()
+		now, failed := h.SetMode(t.Context(), s, "free")
+		if failed == nil || time.Since(began) != 30*time.Second || now.Now != "ask" {
+			t.Fatalf("after %v: %q, %+v", time.Since(began), now.Now, failed)
+		}
+		if !strings.Contains(failed.Text, "did not confirm") {
+			t.Errorf("timeout: %s", failed.Text)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if now := h.Modes(s).Now; now != "free" {
+			t.Errorf("after the reply the mode is %q", now)
+		}
+		select {
+		case m := <-changed:
+			if m.Now != "free" {
+				t.Errorf("reported mode %q", m.Now)
+			}
+		default:
+			t.Error("no mode change reported")
+		}
+	})
+}
+
+func TestLateModelAndEffortReplies(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := slowly(t, 2)
+		for _, want := range []struct{ model, effort string }{{"m1", "medium"}, {"m0", "low"}} {
+			s := opened(t, h, Order{})
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second/2)
+			_, failed := h.SetModel(ctx, s, want.model, want.effort)
+			cancel()
+			if failed == nil || !strings.Contains(failed.Text, "did not confirm") {
+				t.Errorf("timeout: %+v", failed)
+			}
+			time.Sleep(time.Second)
+			if model, effort := h.Chosen(s); model != want.model || effort != want.effort {
+				t.Errorf("after the reply: %q, %q, want %+v", model, effort, want)
+			}
+			h.Close(s)
+		}
+	})
+}
