@@ -67,6 +67,7 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 	if r.State == TurnFailed && m.Who == SeatSecond {
 		h.holdWaiting(live)
 	}
+	live.ended(SeatSecond)
 	a.tell(ended)
 	return r
 }

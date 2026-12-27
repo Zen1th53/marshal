@@ -30,7 +30,6 @@ func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNe
 		lead := turn.Facts
 		go func() {
 			r := h.advise(stops[SeatSecond], live, m, isNew, lead)
-			live.ended(SeatSecond)
 			if asksLead { // it is not lost when Marshal ends before the lead does
 				live.saved.second(r)
 			}
