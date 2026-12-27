@@ -169,6 +169,21 @@ func (w *wood) ordersRefunds() web.Run {
 	return w.run("the refunds", "Give refunds", finished)
 }
 
+// A change that the worker needs in the files of another branch cannot be connected. The card says
+// so before the work is accepted, in both windows.
+func TestNeighbourChangeIsNamed(t *testing.T) {
+	w := keptAsTree(t)
+	w.playing("  say: Refunds are there.\n", "  say\n    | Refunds are there.\n    |\n    | Join: lists/old/kept.js exports the old goods\n")
+	k := w.ordersRefunds()
+	const want = "The worker also asks for a change in lists/old/kept.js, which belongs to another branch."
+	if on := w.onGlass(k); !strings.Contains(k.Why, want) || !strings.Contains(on.Why, want) {
+		t.Fatalf("%q, in the terminal %q", k.Why, on.Why)
+	}
+	if why := w.accept(k); why != "" {
+		t.Fatal(why)
+	}
+}
+
 // connected is true when no engine writes the connection any more.
 func connected(k web.Run) bool { return chosenOnce(k) && !k.Joining && k.JoinID != "" }
 
@@ -305,5 +320,35 @@ func TestBranchIsConnectedByACardAboveIt(t *testing.T) {
 	k = w.isConnected("Give refunds")
 	if why := w.accept(k); why != "" || !w.has("screens/refunds/index.js") || w.read(file) != card+"\n" || !strings.Contains(w.read("screens/shop.js"), "./refunds/index.js") {
 		t.Fatalf("%q %q", why, w.read(file))
+	}
+}
+
+// A connection that the user asked for stays on the map when the next wish says nothing of it.
+func TestAskedConnectionStaysOnTheMap(t *testing.T) {
+	w := plant(t, grown)
+	draw := func(words, name, link string) (stated []string) {
+		w.nextPlay(`"name":"Screens"`, `"name":"`+name+`"`, `"lines":[{"from":"start","to":"screens","label":"opens the shop"}]`, `"areas":[]`+link)
+		before, _ := w.r.mapped.Map()
+		w.p.do("map", "create", map[string]any{"words": words})
+		soonTrue(t, "the map after "+words, func() bool {
+			m, err := w.r.mapped.Map()
+			if err != nil || m.Revision == before.Revision {
+				return false
+			}
+			stated = nil
+			for _, l := range m.Lines {
+				if l.Stated {
+					stated = append(stated, l.From+" "+l.To)
+				}
+			}
+			return true
+		})
+		return stated
+	}
+	if got := draw("Show that the lists are printed by the screens", "Screens", `,"links":[{"from":"lists","to":"screens","label":"are printed by"}]`); len(got) != 1 {
+		t.Fatalf("%q", got)
+	}
+	if got := draw("Call the screens Front", "Front", ""); len(got) != 1 {
+		t.Fatalf("it is gone: %q", got)
 	}
 }

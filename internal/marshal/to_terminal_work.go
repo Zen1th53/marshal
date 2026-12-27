@@ -59,7 +59,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			connects := r.connects()
 			all, err := r.work.Runs()
 			return convert(all, func(k work.Run) terminal.Run {
-				out := toTerminalRun(k)
+				out := toTerminalRun(r.alsoNeeds(k))
 				out.TreeCheck = toTerminalTreeCheck(r.checkOf(k))
 				out.CanUndoJoin = k.CanUndoJoin
 				id, text, writes := connectionOf(k, connects)

@@ -50,7 +50,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			connects := r.connects()
 			all, err := r.work.Runs()
 			return convert(all, func(k work.Run) web.Run {
-				out := toWebRun(k)
+				out := toWebRun(r.alsoNeeds(k))
 				out.Accounts, out.Tree = r.accountsFor(k), toWebTreeCheck(r.checkOf(k))
 				out.JoinID, out.Join, out.Joining = connectionOf(k, connects)
 				out.CanUndoJoin = k.CanUndoJoin

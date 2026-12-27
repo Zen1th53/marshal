@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"os/user"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +29,33 @@ func connectionOf(k work.Run, connects map[string]bool) (id, text string, writes
 		return "", "", writes
 	}
 	return "join-" + k.Decision, strings.Join(k.Join, "\n"), false
+}
+
+// alsoNeeds adds to what is said of finished work the changes that its worker asks for in the files
+// of another branch. No connection makes them, so the user has to know before the work is accepted.
+func (r *root) alsoNeeds(k work.Run) work.Run {
+	if k.State != work.RunFinished || k.Task.Head == "" || k.Newer != "" || r.mapped == nil {
+		return k
+	}
+	state, err := r.mapped.Tree()
+	if err != nil || !state.Held {
+		return k
+	}
+	own := path.Join(state.Folder, k.Task.Head)
+	var files []string
+	for line := range strings.Lines(k.Report) {
+		request, ok := strings.CutPrefix(strings.TrimSpace(line), "Join:")
+		file, change, _ := strings.Cut(strings.TrimSpace(request), " ")
+		file = strings.Trim(file, "`:")
+		if ok && strings.TrimSpace(change) != "" && path.Ext(file) != "" && fs.ValidPath(file) && !slices.Contains(files, file) &&
+			path.Dir(file) != path.Dir(own) && !strings.HasPrefix(file, own+"/") {
+			files = append(files, file)
+		}
+	}
+	if len(files) > 0 {
+		k.Why = strings.TrimSpace(k.Why + " The worker also asks for a change in " + strings.Join(files, " and ") + ", which belongs to another branch. Marshal does not make it by itself: order it too, or a part of this work may do nothing. What is to change stands at the end of the report.")
+	}
+	return k
 }
 
 // connects are the runs whose connection is being written.

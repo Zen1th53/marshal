@@ -133,11 +133,15 @@ func TestRepairIsStopped(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 	k := w.run("the stopped work", "basket", func(k web.Run) bool { return k.State == web.RunStopped || k.State == web.RunFinished })
-	if k.Branch == "" {
-		t.Fatalf("nothing is left: %+v", k)
+	if k.Branch == "" || k.Tree == nil || !k.Tree.Refused || w.onGlass(k).TreeCheck == nil {
+		t.Fatalf("the break is not named: %+v", k)
 	}
-	if why := w.decides(k, "decline", nil); why != "" {
+	if why := w.accept(k); why != "" { // as the worker had left it
 		t.Fatalf("no way on: %s", why)
+	}
+	w.run("the merged work", "basket", func(k web.Run) bool { return k.State == web.RunAccepted })
+	if !strings.Contains(w.read("basket/index.js"), "../lists/goods.js") {
+		t.Fatal("it is not in the user's folder")
 	}
 }
 

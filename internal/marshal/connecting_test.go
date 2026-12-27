@@ -48,6 +48,25 @@ func (w *wood) onGlass(k web.Run) terminal.Run {
 	return all[at]
 }
 
+// Work whose branch waits to be connected is not merged by an Accept that says nothing of it. The
+// refusal says what is to be chosen, and the choice still stands in both windows.
+func TestAcceptBeforeTheConnection(t *testing.T) {
+	w, k := withCounter(t)
+	if why := w.accept(k); !strings.Contains(why, "Choose whether to connect the branch before merging.") {
+		t.Fatalf("%q", why)
+	}
+	k = w.later("the question again", "counter", asksAgain)
+	if on := w.onGlass(k); on.Decision != k.Decision || len(on.Connections) != 1 {
+		t.Fatalf("not in the terminal: %+v", on)
+	}
+	if why := w.connects(k, false); why != "" {
+		t.Fatal(why)
+	}
+	if why := w.accept(w.later("the choice", "counter", chosenOnce)); why != "" || !w.has("screens/counter.js") {
+		t.Fatalf("not merged: %q", why)
+	}
+}
+
 func chosenOnce(k web.Run) bool { return finished(k) && k.CanUndoJoin }
 
 // errStaleChoice is what the work branch says to a click on an earlier version.
