@@ -13,6 +13,9 @@ import (
 func quick(n Needs) *Head {
 	h := New()
 	h.every, h.look, h.spare = time.Millisecond, 5*time.Millisecond, time.Millisecond
+	if n.ReplayFor == nil {
+		n.ReplayFor = allowHistory
+	}
 	h.Connect(n)
 	return h
 }

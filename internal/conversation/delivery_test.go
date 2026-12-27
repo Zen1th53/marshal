@@ -158,6 +158,7 @@ func TestAdditionSurvivesBeforeAndAfterTurnSave(t *testing.T) {
 	needs := Needs{Engine: s.Engine, Store: store}
 	h := New()
 	h.every = time.Hour
+	needs.ReplayFor = allowHistory
 	h.Connect(needs)
 	events := h.Take(context.Background(), Message{Text: "one"})
 	id := until(t, events, Progress)[0].Conversation

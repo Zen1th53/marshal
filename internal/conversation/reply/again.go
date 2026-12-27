@@ -8,7 +8,10 @@ func Lost() string { return again.Lost() }
 
 // Limited is what the engine is told with a message whose reply a limit cut
 // off, or "" when nothing of the reply had arrived.
-func Limited(parts []Part) string {
+func Limited(arrived string) string { return again.Limited(arrived) }
+
+// Arrived collects the full reply for a permission check before shortening.
+func Arrived(parts []Part) string {
 	arrived := ""
 	for _, p := range parts {
 		switch {
@@ -27,5 +30,5 @@ func Limited(parts []Part) string {
 			arrived += "[" + p.Activity.Title + ": " + state + "]\n"
 		}
 	}
-	return again.Limited(arrived)
+	return arrived
 }

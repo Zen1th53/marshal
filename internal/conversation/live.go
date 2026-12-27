@@ -45,10 +45,10 @@ func (live *running) noteAsked(q Question, target EngineChoice) {
 }
 
 // replies says that the engine has got the message, so that something can be added.
-func (live *running) replies(handle Session, mode string, m Message) {
+func (live *running) replies(handle Session, mode string, m Message, revision string) {
 	live.adding.Lock()
 	defer live.adding.Unlock()
-	live.handle, live.mode = handle, mode
+	live.handle, live.mode, live.revision = handle, mode, revision
 	live.target = EngineChoice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, PermissionMode: m.PermissionMode}
 }
 
@@ -71,9 +71,9 @@ func (live *running) replied() []reply.Part {
 }
 
 // repeats is what the engine is told when it, or another one, had the message before.
-func (live *running) repeats() string {
-	if live.arrived != "" {
-		return live.arrived
+func (live *running) repeats(p Replay, t Turn) string {
+	if live.arrived != "" && p.All(t.sources(), t.Text, live.arrived) && p.May(live.turn, t.Text, live.arrived) {
+		return reply.Limited(live.arrived)
 	}
 	if live.again {
 		return reply.Lost()

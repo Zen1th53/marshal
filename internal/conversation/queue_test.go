@@ -286,7 +286,7 @@ func TestUnconfirmedAdditionIsNotSentAgainByItself(t *testing.T) {
 	s.Add = func(ctx context.Context, _ Session, _ EngineMessage) error { <-ctx.Done(); return ctx.Err() }
 	h := New()
 	h.patience = 10 * time.Millisecond
-	h.Connect(Needs{Engine: s.Engine, Store: memoryStore()})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: s.Engine, Store: memoryStore()})
 	events := h.Take(context.Background(), Message{Text: "one"})
 	first, _ := next(t, events)
 	eventually(t, "the engine has it", func() bool { return len(s.received()) == 1 })

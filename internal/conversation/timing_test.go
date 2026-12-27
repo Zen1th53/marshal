@@ -77,7 +77,7 @@ func (e *slowEngine) engine() Engine {
 func slow() (*Head, *slowEngine) {
 	e := &slowEngine{sent: map[string]time.Time{}, model: "usual", effort: "medium"}
 	h := New()
-	h.Connect(Needs{Engine: e.engine(), Store: memoryStore(), Start: func() EngineChoice { return EngineChoice{Engine: "fake"} }})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: e.engine(), Store: memoryStore(), Start: func() EngineChoice { return EngineChoice{Engine: "fake"} }})
 	return h, e
 }
 
@@ -285,7 +285,7 @@ func TestTheLinesOfAPreparedOpeningAreTold(t *testing.T) {
 		return "s", nil
 	}
 	h := New()
-	h.Connect(Needs{Engine: fake, Store: memoryStore(), TitlesFor: func(string, string, string) (string, string) { return "Fake Code", "" }})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: fake, Store: memoryStore(), TitlesFor: func(string, string, string) (string, string) { return "Fake Code", "" }})
 	defer h.Close()
 	h.Prepare(Message{Engine: "fake"})
 	<-said
@@ -326,7 +326,7 @@ func TestTrueWordsUntilTheFirstWord(t *testing.T) {
 		return out
 	}
 	h := New()
-	h.Connect(Needs{Engine: fake, Store: memoryStore()})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: fake, Store: memoryStore()})
 	defer h.Close()
 	began, told := time.Now(), []string{}
 	for ev := range h.Take(t.Context(), Message{Text: "One", Engine: "fake"}) {
@@ -415,7 +415,7 @@ func TestNothingIsHeldOrJoined(t *testing.T) {
 			}
 			h := New()
 			h.every = 20 * time.Millisecond
-			h.Connect(Needs{Engine: fake, Store: store})
+			h.Connect(Needs{ReplayFor: allowHistory, Engine: fake, Store: store})
 			defer h.Close()
 
 			// look reads a stream and complains of what comes late, joined or not at all.
@@ -476,7 +476,7 @@ func TestFailedPreparingIsNotTheLastWord(t *testing.T) {
 		return nil, errors.New("It is not signed in.")
 	}
 	h := New()
-	h.Connect(Needs{Engine: fake, Store: memoryStore()})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: fake, Store: memoryStore()})
 	defer h.Close()
 	h.Prepare(Message{Engine: "fake"})
 	h.tidying.Wait()

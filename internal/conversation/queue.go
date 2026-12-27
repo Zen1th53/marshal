@@ -42,20 +42,21 @@ type Waiting struct {
 
 // written is what is kept of a waiting message.
 type written struct {
-	Text           string `json:"text"`
-	Files          []File `json:"files,omitempty"`
-	Engine         string `json:"engine,omitempty"`
-	Model          string `json:"model,omitempty"`
-	Effort         string `json:"effort,omitempty"`
-	PermissionMode string `json:"permissionMode,omitempty"`
-	About          string `json:"about,omitempty"`
-	AboutName      string `json:"aboutName,omitempty"`
-	Account        string `json:"account,omitempty"`
-	WithAnswer     bool   `json:"withAnswer,omitempty"`
-	RetryOf        string `json:"retryOf,omitempty"`
-	Again          bool   `json:"again,omitempty"`
-	Second         *Voice `json:"second,omitempty"`
-	Who            Seat   `json:"who,omitempty"`
+	Sources        []string `json:"sources,omitempty"`
+	Text           string   `json:"text"`
+	Files          []File   `json:"files,omitempty"`
+	Engine         string   `json:"engine,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	Effort         string   `json:"effort,omitempty"`
+	PermissionMode string   `json:"permissionMode,omitempty"`
+	About          string   `json:"about,omitempty"`
+	AboutName      string   `json:"aboutName,omitempty"`
+	Account        string   `json:"account,omitempty"`
+	WithAnswer     bool     `json:"withAnswer,omitempty"`
+	RetryOf        string   `json:"retryOf,omitempty"`
+	Again          bool     `json:"again,omitempty"`
+	Second         *Voice   `json:"second,omitempty"`
+	Who            Seat     `json:"who,omitempty"`
 }
 
 func (h *Head) newLine(store Store) *waiting.Line {
@@ -169,7 +170,10 @@ func (h *Head) wait(m Message, first, again bool) (id string, err error) {
 }
 
 func (h *Head) enqueue(m Message, first bool, flags written) (string, error) {
-	body, err := json.Marshal(written{RetryOf: flags.RetryOf, WithAnswer: flags.WithAnswer,
+	if err := h.linkSources(&m); err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(written{Sources: m.Sources, RetryOf: flags.RetryOf, WithAnswer: flags.WithAnswer,
 		Text: m.Text, Files: m.Files, Engine: m.Engine, Model: m.Model, Effort: m.Effort,
 		PermissionMode: m.PermissionMode, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: flags.Again,
 		Second: m.Second, Who: m.Who,
@@ -286,6 +290,10 @@ func (h *Head) add(live *running, id string, w written) error {
 	if !h.matches(live, w) {
 		return errNotAdds
 	}
+	p := h.replay(live.target.Engine)
+	if p.Revision == "" || p.Revision != live.revision || !p.May(id, toSaid(Turn{Text: w.Text, Files: w.Files}).User, "") || len(w.Sources) != 0 {
+		return errNotAdds
+	}
 	if h.line.Mark(live.conversation, live.turn) != nil {
 		return errPending
 	}
@@ -294,7 +302,7 @@ func (h *Head) add(live *running, id string, w written) error {
 	}
 	ctx, end := context.WithTimeout(context.Background(), h.patience)
 	defer end()
-	if err := h.needs.Engine.Add(ctx, live.handle, EngineMessage{Text: voice.Say(w.About, w.Text), Files: w.Files}); err != nil {
+	if err := h.needs.Engine.Add(ctx, live.handle, EngineMessage{ReplayRevision: p.Revision, Text: voice.Say(p.Text(w.About), w.Text), Files: w.Files}); err != nil {
 		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, ErrUnconfirmed) {
 			return ErrUnconfirmed
 		}
@@ -329,6 +337,9 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 	stop, end := context.WithCancel(context.Background())
 	live := newRunning(item.ID, conversation, end)
 	live.queued, live.again = true, w.Again
+	if w.Again && len(w.Sources) == 0 {
+		w.Sources = []string{w.RetryOf}
+	}
 	live.tell(Event{Kind: Progress, Text: sendingLine})
 	if refusal := h.begin(conversation, live); refusal != "" {
 		end()
@@ -341,7 +352,7 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 
 func (w written) message(conversation string) Message {
 	return Message{
-		Conversation: conversation, Text: w.Text, Files: w.Files, Engine: w.Engine, Model: w.Model, Effort: w.Effort,
+		Conversation: conversation, Sources: w.Sources, Text: w.Text, Files: w.Files, Engine: w.Engine, Model: w.Model, Effort: w.Effort,
 		PermissionMode: w.PermissionMode, About: w.About, AboutName: w.AboutName, Account: w.Account,
 		Second: w.Second, Who: w.Who,
 	}

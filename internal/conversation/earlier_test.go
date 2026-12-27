@@ -29,7 +29,7 @@ func TestNewSessionIsToldTheEarlierTurns(t *testing.T) {
 	store := memoryStore()
 	start := func() *Head {
 		h := New()
-		h.Connect(Needs{Engine: engine, Store: store})
+		h.Connect(Needs{ReplayFor: allowHistory, Engine: engine, Store: store})
 		return h
 	}
 	h, id := start(), ""

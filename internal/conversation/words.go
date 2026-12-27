@@ -10,6 +10,8 @@ type File struct {
 
 // Message is what the user says to the Marshal.
 type Message struct {
+	// Sources lists the turn IDs behind a forwarded message, including its earlier sources.
+	Sources      []string
 	Conversation string // empty starts a new conversation
 	Text         string
 	Files        []File
@@ -89,8 +91,10 @@ type Origin struct {
 
 // Said is what both sides said in one turn. Either may be empty.
 type Said struct {
-	User  string `json:"user,omitempty"`
-	Reply string `json:"reply,omitempty"`
+	Sources []string `json:"sources,omitempty"`
+	Turn    string   `json:"turn,omitempty"` // stable source turn, empty when unknown
+	User    string   `json:"user,omitempty"`
+	Reply   string   `json:"reply,omitempty"`
 }
 
 // EventKind says what an Event is.
@@ -334,17 +338,18 @@ type Part struct {
 
 // Turn is one message of the user and the reply to it.
 type Turn struct {
-	ID        string  `json:"id"`
-	Text      string  `json:"text"`                // the user's message
-	About     string  `json:"about,omitempty"`     // as in Message: not typed by the user
-	AboutName string  `json:"aboutName,omitempty"` // as in Message
-	Before    []Said  `json:"before,omitempty"`    // as in Message: only in a first turn
-	Origin    *Origin `json:"origin,omitempty"`    // as in Message: only in a first turn
-	Files     []File  `json:"files,omitempty"`
-	Account   string  `json:"account,omitempty"` // as in Message
-	Engine    string  `json:"engine"`            // what this message was sent with, also when the user left it open
-	Model     string  `json:"model"`
-	Effort    string  `json:"effort"`
+	Sources   []string `json:"sources,omitempty"`
+	ID        string   `json:"id"`
+	Text      string   `json:"text"`                // the user's message
+	About     string   `json:"about,omitempty"`     // as in Message: not typed by the user
+	AboutName string   `json:"aboutName,omitempty"` // as in Message
+	Before    []Said   `json:"before,omitempty"`    // as in Message: only in a first turn
+	Origin    *Origin  `json:"origin,omitempty"`    // as in Message: only in a first turn
+	Files     []File   `json:"files,omitempty"`
+	Account   string   `json:"account,omitempty"` // as in Message
+	Engine    string   `json:"engine"`            // what this message was sent with, also when the user left it open
+	Model     string   `json:"model"`
+	Effort    string   `json:"effort"`
 
 	// PermissionMode is the id of the engine's permission mode that the message
 	// was sent with, or of the one the engine went over to during the turn. The
@@ -368,6 +373,8 @@ type Turn struct {
 	// the message was closed. Unlike CutOff it stays after Head.SendAgain and
 	// Head.Leave, and in a copy. Without a known end Facts.Duration is 0.
 	EndedByMarshal bool `json:"endedByMarshal,omitempty"`
+	// ReplayRevision is the permission under which the session received its context.
+	ReplayRevision string `json:"replayRevision,omitempty"`
 	// EngineSession is the engine's own name of the session, see Engine.Key.
 	EngineSession string `json:"engineSession,omitempty"`
 
@@ -401,6 +408,7 @@ type SecondReply struct {
 	// after one of them, and when another model or none is the second now.
 	CutOff         bool    `json:"cutOff,omitempty"`
 	EndedByMarshal bool    `json:"endedByMarshal,omitempty"`
+	ReplayRevision string  `json:"replayRevision,omitempty"`
 	EngineSession  string  `json:"engineSession,omitempty"`
 	Failure        string  `json:"failure,omitempty"`
 	Missing        bool    `json:"missing,omitempty"`

@@ -104,7 +104,7 @@ func (p *played) head() *Head {
 		}
 	}
 	h := New()
-	h.Connect(Needs{Engine: e, Store: p.store, Start: func() EngineChoice { return EngineChoice{Engine: "fake"} }})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: e, Store: p.store, Start: func() EngineChoice { return EngineChoice{Engine: "fake"} }})
 	return h
 }
 
