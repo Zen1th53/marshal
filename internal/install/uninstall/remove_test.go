@@ -35,7 +35,11 @@ func TestOtherProgramNameNeedsManualRemoval(t *testing.T) {
 }
 
 func TestRemovalCanResume(t *testing.T) {
-	home := t.TempDir()
+	// The installer writes the folder without links into the start file.
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	bin := filepath.Join(home, "bin")
 	reports := filepath.Join(home, "reports")
 	put := func(dir, name, text string) string {
@@ -275,5 +279,26 @@ func link(t *testing.T, to, path string) {
 	t.Helper()
 	if err := os.Symlink(to, path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// On macOS a program started through a link is told the path of the link.
+func TestRemovalWhenStartedThroughALink(t *testing.T) {
+	home, bin, _ := installed(t)
+	path := filepath.Join(home, "elsewhere", "marshal")
+	put(t, filepath.Join(home, "elsewhere", "other"), "other")
+	link(t, filepath.Join(bin, "marshal"), path)
+	err := capture(path, nil).remove(home, home, filepath.Join(home, "reports"), func(path string) bool {
+		data, _ := os.ReadFile(path)
+		return string(data) == "program"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(bin); err != nil || len(entries) != 0 {
+		t.Errorf("left in the program folder: %v, %v", entries, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".profile")); err != nil || string(data) != "before\n" {
+		t.Errorf("the start file says %q, %v", data, err)
 	}
 }

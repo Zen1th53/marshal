@@ -24,7 +24,12 @@ type installation struct {
 	info os.FileInfo
 }
 
+// capture remembers the program file itself, also when it was started through a
+// link. The installer's line in a start file names the folder without links.
 func capture(path string, err error) installation {
+	if err == nil {
+		path, err = filepath.EvalSymlinks(path)
+	}
 	if err != nil {
 		return installation{}
 	}
