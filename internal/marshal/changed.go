@@ -9,11 +9,12 @@ import (
 // news themselves.
 
 // changed signals that something of the work, the memory, the copies, the project's tree or a
-// report is different. It ends with ctx, and signals that nobody has taken become one.
+// report is different, and that a removal of Marshal begins or was refused. It ends with ctx, and
+// signals that nobody has taken become one.
 func (r *root) changed(ctx context.Context) <-chan struct{} {
 	out := make(chan struct{}, 1)
 	var all sync.WaitGroup
-	for _, in := range []<-chan struct{}{r.work.Changed(ctx), r.memory.Changed(ctx), r.opened.CopiesChanged(ctx), r.install.Changed(ctx), treeMoves(ctx, r)} {
+	for _, in := range []<-chan struct{}{r.work.Changed(ctx), r.memory.Changed(ctx), r.opened.CopiesChanged(ctx), r.install.Changed(ctx), r.removals.watch(ctx), treeMoves(ctx, r)} {
 		all.Go(func() {
 			for range in {
 				nudge(out)

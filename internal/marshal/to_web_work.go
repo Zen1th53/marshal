@@ -47,11 +47,12 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
 		},
 		Runs: func() ([]web.Run, error) {
-			all, err := r.runsShown()
+			all, err := r.work.Runs()
 			return convert(all, func(k work.Run) web.Run {
 				out := toWebRun(k)
 				out.Accounts, out.Tree = r.accountsFor(k), toWebTreeCheck(r.checkOf(k))
-				out.JoinID, out.Join, out.CanUndoJoin = r.connectionOf(k)
+				out.JoinID, out.Join, out.Joining = r.connectionOf(k)
+				out.CanUndoJoin = k.CanUndoJoin
 				return out
 			}), err
 		},
@@ -203,7 +204,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		JoinBranch: func(_ context.Context, run, join, decision string, connect bool) error {
 			return r.joinBranch(run, decision, join, connect)
 		},
-		UndoJoin:  func(_ context.Context, run, decision string) error { return r.undoJoin(run, decision) },
+		UndoJoin:  func(_ context.Context, run, decision string) error { return r.work.UndoJoin(run, decision) },
 		StopJob:   r.stopJob,
 		AnswerJob: r.answerJob,
 		AnswerJobWith: func(job, question, choice string, with web.WorkWith) error {

@@ -2,7 +2,6 @@ package marshal
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -96,12 +95,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		GetReady:   func(m web.Message) { r.getReady(fromWebMessage(m)) },
 		Answer:     r.conversation.Answer,
 		AnswerWith: r.conversation.AnswerWith,
-		StopTurn: func(id, turn string) error {
-			if !r.conversation.StopTurn(id, turn) {
-				return errors.New("The reply has already ended.")
-			}
-			return nil
-		},
+		StopTurn:   func(id, turn string) error { return r.stopReply(id, turn, "") },
 		Queue: &web.Queue{
 			Add: func(m web.Message) error { return r.queue(fromWebMessage(m)) },
 			List: func(id string) ([]web.Queued, error) {
@@ -113,8 +107,8 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			Edit:    r.conversation.EditWaiting,
 			Move:    r.conversation.MoveWaiting,
 			Remove:  r.conversation.RemoveWaiting,
-			GoOn:    r.conversation.GoOn,
-			SendNow: r.conversation.SendNow,
+			GoOn:    r.goOn,
+			SendNow: r.sendNow,
 		},
 		Two: &web.Two{
 			Advising: func(engine string) web.Advising { return web.Advising(r.advising(fromWebEngineID(engine))) },
@@ -125,10 +119,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 				now, known := r.goesOn(id)
 				return web.Voice{Engine: toWebEngineID(now.Engine), Model: now.Model, Effort: now.Effort}, toWebSecond(now.Second), known
 			},
-			Stop: func(id string, who web.Who) error {
-				r.conversation.StopOne(id, fromWebWho[who])
-				return nil
-			},
+			StopTurn: func(id, turn string, who web.Who) error { return r.stopReply(id, turn, fromWebWho[who]) },
 		},
 		SendAgain: r.sendAgain,
 		Leave:     r.conversation.Leave,

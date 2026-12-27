@@ -3,5 +3,5 @@
 #
 # folder: names: reason        (* is every function; "/..." is also what lies below)
 
+internal/conversation: Head.Stop, Head.StopOne: Stop without the reply that the window showed; the root uses Head.StopTurn and Head.StopOneTurn, and only the branch's own tests still use these.
 internal/terminal/device: Attach: the made-up terminal of the window's tests, which only another package can use.
-internal/work: Head.JoinTree: Connect without the version that the window showed; the root uses Head.JoinTreeAt, and only the branch's own tests still use this one.

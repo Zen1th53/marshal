@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -137,6 +138,21 @@ func (r *root) noteEnd(stopped, byMarshal bool, failure string, took time.Durati
 	}
 }
 
+// stopReply is a click on Stop: for one model of the reply that the window showed, or for the
+// whole reply when who is empty. A later reply is never stopped by it.
+func (r *root) stopReply(id, turn string, who conversation.Seat) error {
+	stopped := false
+	if who == "" {
+		stopped = r.conversation.StopTurn(id, turn)
+	} else {
+		stopped = r.conversation.StopOneTurn(id, turn, who)
+	}
+	if !stopped {
+		return errors.New("The reply has already ended.")
+	}
+	return nil
+}
+
 // questions are those that wait in any conversation, with the conversation's title.
 func (r *root) questions() ([]waitingQuestion, error) {
 	r.heard.mu.Lock()
@@ -162,6 +178,10 @@ func (r *root) queue(m conversation.Message) error {
 	if isEarlier(m.Conversation) {
 		return errEarlier
 	}
+	if err := r.gate.enter(); err != nil {
+		return err
+	}
+	defer r.gate.leave()
 	r.heard.mu.Lock()
 	defer r.heard.mu.Unlock()
 	id, err := r.conversation.Queue(m)
@@ -178,7 +198,28 @@ func (r *root) waitingIn(id string) ([]conversation.Waiting, error) {
 	return r.conversation.Waiting(id)
 }
 
+// sendNow and goOn let a message go out that waits.
+func (r *root) sendNow(id, message string) error {
+	if err := r.gate.enter(); err != nil {
+		return err
+	}
+	defer r.gate.leave()
+	return r.conversation.SendNow(id, message)
+}
+
+func (r *root) goOn(id string) error {
+	if err := r.gate.enter(); err != nil {
+		return err
+	}
+	defer r.gate.leave()
+	return r.conversation.GoOn(id)
+}
+
 func (r *root) sendAgain(id, turn string) error {
+	if err := r.gate.enter(); err != nil {
+		return err
+	}
+	defer r.gate.leave()
 	r.heard.mu.Lock()
 	defer r.heard.mu.Unlock()
 	err := r.conversation.SendAgain(id, turn)

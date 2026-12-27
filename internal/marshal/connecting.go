@@ -1,10 +1,12 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os/user"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
@@ -16,13 +18,14 @@ import (
 // name that Git puts on the first commit of a folder.
 
 // connectionOf is what a window shows about the connection that a worker asked for, with an ID
-// that is another one for each version of the work, and whether the user has chosen already and
-// can choose again. It is empty when nobody asked, and while an engine writes the connection.
-func (r *root) connectionOf(k work.Run) (id, text string, chosen bool) {
-	if k.Connection == nil && !k.CanUndoJoin || r.connects(k.ID) {
-		return "", "", false
+// that is another one for each version of the work, and whether an engine writes it now. The rest
+// is empty when nobody asked, and while it is being written.
+func (r *root) connectionOf(k work.Run) (id, text string, writes bool) {
+	writes = r.connects(k.ID)
+	if writes || k.Connection == nil && !k.CanUndoJoin {
+		return "", "", writes
 	}
-	return "join-" + k.Decision, strings.Join(k.Join, "\n"), k.CanUndoJoin
+	return "join-" + k.Decision, strings.Join(k.Join, "\n"), false
 }
 
 func (r *root) connects(run string) bool {
@@ -34,30 +37,17 @@ func (r *root) connects(run string) bool {
 	return false
 }
 
-// asShown is a run, when it is still the version that a window showed.
-func (r *root) asShown(run, decision string) (work.Run, error) {
-	k := r.savedRun(run)
-	if decision == "" || r.versions.of(k.Decision) != decision {
-		return work.Run{}, errors.New("This changed meanwhile. Look at it again.")
-	}
-	return k, nil
-}
-
 // joinBranch is the click on what a worker asks to have connected outside its branch. The
 // window sends back the version and the ID that it showed.
 func (r *root) joinBranch(run, decision, shown string, connect bool) error {
-	k, err := r.asShown(run, decision)
-	if err != nil {
-		return err
-	}
-	if k.Connection == nil || shown != "join-"+decision {
+	if shown != "join-"+decision {
 		return errors.New("This changed meanwhile. Look at it again.")
 	}
 	if !connect {
-		return r.work.AnswerJoin(run, false)
+		return r.work.AnswerJoin(run, decision, false)
 	}
 	first := make(chan work.Event, 1)
-	r.beside.Go(func() { r.connect(k, first) })
+	r.beside.Go(func() { r.connect(run, decision, first) })
 	select {
 	case e := <-first:
 		if e.Kind == work.Failed && e.Job == "" { // it did not begin
@@ -70,10 +60,12 @@ func (r *root) joinBranch(run, decision, shown string, connect bool) error {
 
 // connect lets an engine write the connection. It is a job of its own, which does not end with
 // a page, and both windows are told how it ended.
-func (r *root) connect(k work.Run, first chan<- work.Event) {
-	title := k.Task.Title
+func (r *root) connect(run, decision string, first chan<- work.Event) {
+	title := r.titleOf(run)
 	what := "The branch" + named(title)
-	for e := range noted(r, "build", "Connection", "Connection"+named(title), r.work.JoinTreeAt(ofRun(r.untilClosed(r.life), k.ID), k.ID, k.Decision), endOfWork) {
+	for e := range r.job("build", "Connection", "Connection"+named(title), func() <-chan work.Event {
+		return r.work.JoinTreeAt(ofRun(r.untilClosed(r.life), run, ""), run, decision)
+	}) {
 		if e.Job != "" {
 			r.begun.add(e.Job)
 		}
@@ -91,18 +83,6 @@ func (r *root) connect(k work.Run, first chan<- work.Event) {
 	}
 }
 
-// undoJoin takes the choice about the connection back, before the work is accepted.
-func (r *root) undoJoin(run, decision string) error {
-	k, err := r.asShown(run, decision)
-	if err != nil {
-		return err
-	}
-	if _, _, chosen := r.connectionOf(k); !chosen {
-		return errors.New("There is no choice to take back.")
-	}
-	return r.work.UndoJoin(run)
-}
-
 // choosePart is the click on a part of the map for a run whose place has changed.
 func (r *root) choosePart(ctx context.Context, run, part string) error {
 	m, err := r.mapped.Map()
@@ -116,22 +96,64 @@ func (r *root) choosePart(ctx context.Context, run, part string) error {
 	return r.placeAgain(ctx, run, at.Reference)
 }
 
-// placeAgain gives a run the place that was chosen for it.
+// placeAgain gives a run the place that was chosen for it. No window sends a version with that
+// click, so it counts for the version whose merge was refused for its place.
 func (r *root) placeAgain(ctx context.Context, run, reference string) error {
-	before := r.savedRun(run)
-	if err := r.work.ChoosePlace(asksNobody(ctx), run, reference); err != nil {
+	b := &r.branches
+	b.mu.Lock()
+	shown := ""
+	if b.stale.run == run {
+		shown = b.stale.shown
+		b.stale.shown = "" // the user is told when it is too old, and chooses for the one of now then
+	}
+	b.mu.Unlock()
+	if shown == "" { // refused before a restart, or by the connecting of the branch
+		shown = r.savedRun(run).Decision
+	}
+	now, err := r.work.ChoosePlace(asksNobody(ctx), run, shown, reference)
+	if err != nil {
 		return err
 	}
-	// The user has just chosen it, and both windows say that the work can be accepted now.
-	r.versions.keep(before, r.savedRun(run))
-	r.branches.mu.Lock()
-	if r.branches.stale == run {
-		r.branches.stale = ""
+	r.places.moved(shown, now)
+	b.mu.Lock()
+	if b.stale.run == run {
+		b.stale = refusedPlace{}
 	}
-	r.branches.mu.Unlock()
+	b.mu.Unlock()
 	r.lookAtTree(func(s *standing) { s.Failure, s.Stale = "", false })
 	r.before.tell("The place of" + named(r.titleOf(run)) + " is chosen again. Accept the work now.")
 	return nil
+}
+
+// refusedPlace is a run that waits for its place, in the version that was refused; "" when that
+// is not known.
+type refusedPlace struct{ run, shown string }
+
+// newPlaces are the versions of works that became other ones only because the user chose their
+// place again. An Accept that was on the screen then still counts.
+type newPlaces struct {
+	mu  sync.Mutex
+	now map[string]string // by the version that was on the screen
+}
+
+func (p *newPlaces) moved(shown, now string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.now == nil {
+		p.now = map[string]string{}
+	}
+	for before, to := range p.now {
+		if to == shown {
+			p.now[before] = now
+		}
+	}
+	p.now[shown] = now
+}
+
+func (p *newPlaces) of(shown string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return cmp.Or(p.now[shown], shown)
 }
 
 // nameForGit is one that the terminal window offers with a button, beside its two fields.

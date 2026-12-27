@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/install"
 	"github.com/Zen1th53/marshal/internal/project"
 )
@@ -212,12 +213,101 @@ func (c *crashWatch) stop() {
 	}
 }
 
+// gate counts what the windows have begun and what has not ended yet. Shut, it lets nothing
+// begin: between the look that nothing runs and the end of Marshal no order may come in, because
+// it would be cut off.
+type gate struct {
+	mu   sync.Mutex
+	shut bool
+	in   int
+}
+
+func (g *gate) enter() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.shut {
+		return errors.New("Marshal is being removed. No new work can start.")
+	}
+	g.in++
+	return nil
+}
+
+func (g *gate) leave() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.in--
+}
+
+func (g *gate) busy() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.in > 0
+}
+
+func (g *gate) closed() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.shut
+}
+
+// close is refused while anything is inside.
+func (g *gate) close() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.shut = g.in == 0
+	return g.shut
+}
+
+func (g *gate) open() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.shut = false
+}
+
+var errStillRuns = errors.New("Something still runs in this Marshal. Wait for its end or stop it, then press again.")
+
 // uninstall takes Marshal off this computer after the user's click, and then ends it. The
 // projects stay as they are. Nothing is removed while anything runs, here or in another
-// project: the program would go away under it.
+// project: the program would go away under it. From before that look on, both windows take no
+// new order, until the end or until the removal is refused.
 func (r *root) uninstall() error {
-	if r.atWork() {
-		return errors.New("Something still runs in this Marshal. Wait for its end or stop it, then press again.")
+	if err := r.ending.ask("Marshal is being removed."); err != nil {
+		return err
+	}
+	if err := r.removeAlone(); err != nil {
+		r.ending.takeBack()
+		return err
+	}
+	close(r.quit)
+	return nil
+}
+
+func (r *root) removeAlone() error {
+	if err := r.merges.begin(); err != nil { // the end of Marshal waits until this is done
+		return err
+	}
+	defer r.merges.run.Done()
+	if r.atWork() || !r.window.Removing() {
+		return errStillRuns
+	}
+	if !r.gate.close() {
+		r.window.RemovalFailed()
+		return errStillRuns
+	}
+	r.removals.tell()
+	if err := r.removeNow(); err != nil {
+		r.gate.open()
+		r.removals.tell()
+		r.window.RemovalFailed()
+		return err
+	}
+	r.window.Removed()
+	return nil
+}
+
+func (r *root) removeNow() error {
+	if r.atWork() || r.replies() {
+		return errStillRuns
 	}
 	all, err := r.opened.Running()
 	if err != nil {
@@ -228,17 +318,32 @@ func (r *root) uninstall() error {
 			return errors.New("Marshal is open in " + m.Name + " too. Close it there first.")
 		}
 	}
-	if err := r.ending.ask("Marshal is being removed."); err != nil {
-		return err
-	}
 	r.crashes.stop()
 	if err := r.remove(); err != nil {
 		r.crashes.watch(r.install)
-		r.ending.takeBack()
 		return err
 	}
-	close(r.quit)
 	return nil
+}
+
+// replies says whether a reply runs in any conversation, or a message waits that goes out by
+// itself. It asks the conversations: their news of a reply that has just begun comes later.
+func (r *root) replies() bool {
+	all, err := r.conversation.Conversations()
+	if err != nil {
+		return true
+	}
+	ctx, end := context.WithCancel(r.life)
+	defer end()
+	for _, c := range all {
+		if waits, err := r.conversation.Waiting(c.ID); err != nil || slices.ContainsFunc(waits, func(w conversation.Waiting) bool { return !w.Held }) {
+			return true
+		}
+		if _, runs := r.conversation.Follow(ctx, c.ID); runs {
+			return true
+		}
+	}
+	return false
 }
 
 // leave ends Marshal as Quit in the terminal window does. It returns at once. When the next
@@ -252,7 +357,7 @@ func (r *root) leave() {
 // startAgain asks for the next start. It returns at once.
 func (r *root) startAgain(a after) error {
 	if r.atWork() {
-		return errors.New("Something still runs in this Marshal. Wait for its end or stop it, then press again.")
+		return errStillRuns
 	}
 	if err := r.ending.ask("Marshal starts anew already."); err != nil {
 		return err
@@ -267,7 +372,7 @@ func (r *root) atWork() bool {
 	r.heard.mu.Lock()
 	replies := len(r.heard.running)
 	r.heard.mu.Unlock()
-	return replies > 0 || r.underWay.Load() > 0 || len(r.work.Jobs()) > 0
+	return replies > 0 || r.gate.busy() || len(r.work.Jobs()) > 0
 }
 
 func (r *root) openFolder(folder string) error {

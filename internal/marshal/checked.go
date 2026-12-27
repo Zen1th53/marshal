@@ -73,19 +73,21 @@ type checkFinding struct {
 
 type runKey struct{}
 
-// ofRun marks a delivery, so that what its check finds is kept with the run.
-func ofRun(ctx context.Context, run string) context.Context {
-	return context.WithValue(asksNobody(ctx), runKey{}, run)
+// ofRun marks a delivery, so that what its check finds is kept with the run. shown is the version
+// that is to be merged, or empty.
+func ofRun(ctx context.Context, run, shown string) context.Context {
+	return context.WithValue(asksNobody(ctx), runKey{}, refusedPlace{run, shown})
 }
 
 // checkTree holds finished work against the tree, and before it is joined also the place
 // that the user chose.
 func (r *root) checkTree(ctx context.Context, c work.TreeChange) (unclear string, err error) {
-	run, _ := ctx.Value(runKey{}).(string)
+	of, _ := ctx.Value(runKey{}).(refusedPlace)
+	run := of.run
 	if c.Joining {
 		if err := r.mapped.CheckPlace(ctx, c.Scope.Reference); err != nil {
 			if errors.Is(err, architecture.ErrPlaceChanged) && run != "" {
-				r.placeIsStale(run)
+				r.placeIsStale(of)
 			}
 			return "", plainly(err)
 		}
@@ -155,17 +157,19 @@ func (r *root) point(ctx context.Context, s architecture.Selection, words string
 		return at, errors.New("Marshal could not remember this place. Choose it again.")
 	}
 	r.branches.mu.Lock()
-	run := r.branches.stale
+	run := r.branches.stale.run
 	r.branches.mu.Unlock()
 	if run != "" {
-		_ = r.placeAgain(ctx, run, at.Reference) // else it is another branch, and only the next message is about it
+		if bad := r.placeAgain(ctx, run, at.Reference); bad != nil && slices.Contains(at.Branches, r.savedRun(run).Task.Head) { // else it is another branch, and only the next message is about it
+			r.before.tell("The place of" + named(r.titleOf(run)) + " was not chosen again. " + sentence(bad.Error()))
+		}
 	}
 	return at, nil
 }
 
-func (r *root) placeIsStale(run string) {
+func (r *root) placeIsStale(of refusedPlace) {
 	r.branches.mu.Lock()
-	r.branches.stale = run
+	r.branches.stale = of
 	r.branches.mu.Unlock()
 	r.lookAtTree(func(s *standing) { s.Failure, s.Stale = architecture.ErrPlaceChanged.Error(), true })
 }

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -27,15 +26,22 @@ func (r *root) noteHere(kind, text, here string) {
 	_ = r.opened.Log(project.Line{Kind: kind, Text: text, Here: here})
 }
 
-// noted notes that something starts, and how it ended: what end says of its last
-// event, "" for every other. named is what with the name of the task.
-func noted[E any](r *root, kind, what, named string, in <-chan E, end func(E) string) <-chan E {
+// noted begins something, unless Marshal is being removed, and notes that it starts and how it
+// ended: what end says of its last event, "" for every other. named is what with the name of the
+// task, and refused the last event of what did not begin.
+func noted[E any](r *root, kind, what, named string, begin func() <-chan E, end func(E) string, refused func(why string) E) <-chan E {
+	if err := r.gate.enter(); err != nil {
+		out := make(chan E, 1)
+		out <- refused(err.Error())
+		close(out)
+		return out
+	}
+	in := begin()
 	r.noteHere(kind, what+" started.", named+" started.")
-	r.underWay.Add(1)
 	out := make(chan E)
 	go func() {
 		defer close(out)
-		defer r.underWay.Add(-1)
+		defer r.gate.leave()
 		for e := range in {
 			if how := end(e); how != "" {
 				r.noteHere(kind, what+" "+how, named+" "+how)
@@ -44,6 +50,11 @@ func noted[E any](r *root, kind, what, named string, in <-chan E, end func(E) st
 		}
 	}()
 	return out
+}
+
+// job is noted for the work branch.
+func (r *root) job(kind, what, named string, begin func() <-chan work.Event) <-chan work.Event {
+	return noted(r, kind, what, named, begin, endOfWork, func(why string) work.Event { return work.Event{Kind: work.Failed, Text: why} })
 }
 
 func endOfWork(e work.Event) string {
@@ -62,20 +73,28 @@ func endOfWork(e work.Event) string {
 
 func (r *root) plan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
 	o.Reference = cmp.Or(o.Reference, r.placeIn(o.Text))
-	return noted(r, "plan", "Plan", "Plan", r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Plan(ctx, o) }), endOfWork)
+	return r.job("plan", "Plan", "Plan", func() <-chan work.Event {
+		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Plan(ctx, o) })
+	})
 }
 
 func (r *root) build(ctx context.Context, o work.BuildOrder) <-chan work.Event {
-	return noted(r, "build", "Build", "Build"+named(work.TitleOf(o.Task)), r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Build(ctx, o) }), endOfWork)
+	return r.job("build", "Build", "Build"+named(work.TitleOf(o.Task)), func() <-chan work.Event {
+		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Build(ctx, o) })
+	})
 }
 
 func (r *root) review(ctx context.Context, o work.ReviewOrder) <-chan work.Event {
-	return noted(r, "review", "Review", "Review"+named(r.titleOf(o.Run)), r.work.Review(ctx, o), endOfWork)
+	return r.job("review", "Review", "Review"+named(r.titleOf(o.Run)), func() <-chan work.Event {
+		return r.work.Review(ctx, o)
+	})
 }
 
 // rework lets a worker go on from what a run has.
 func (r *root) rework(ctx context.Context, o work.ReworkOrder) <-chan work.Event {
-	return noted(r, "build", "Build", "Build"+named(r.titleOf(o.Run)), r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Rework(ctx, o) }), endOfWork)
+	return r.job("build", "Build", "Build"+named(r.titleOf(o.Run)), func() <-chan work.Event {
+		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Rework(ctx, o) })
+	})
 }
 
 // reopen goes on in the own session of an ended worker, which then waits for the user's
@@ -85,15 +104,21 @@ func (r *root) reopen(ctx context.Context, run, words string) <-chan work.Event 
 }
 
 func (r *root) replan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
-	return noted(r, "plan", "Plan", "Plan", r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Replan(ctx, o) }), endOfWork)
+	return r.job("plan", "Plan", "Plan", func() <-chan work.Event {
+		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Replan(ctx, o) })
+	})
 }
 
 func (r *root) design(ctx context.Context, o work.PlanOrder) <-chan work.Event {
-	return noted(r, "plan", "Design", "Design", r.work.Design(ctx, o), endOfWork)
+	return r.job("plan", "Design", "Design", func() <-chan work.Event {
+		return r.work.Design(ctx, o)
+	})
 }
 
 func (r *root) reviewPlan(ctx context.Context, c work.EngineChoice, mode work.Mode) <-chan work.Event {
-	return noted(r, "review", "Review of the plan", "Review of the plan", r.work.ReviewPlan(ctx, c, mode), endOfWork)
+	return r.job("review", "Review of the plan", "Review of the plan", func() <-chan work.Event {
+		return r.work.ReviewPlan(ctx, c, mode)
+	})
 }
 
 // noteOrdered notes what the chat ordered. What a click began is noted where the click
@@ -120,7 +145,9 @@ func (r *root) noteOrdered(h work.Happening) {
 
 // check runs the tests of the project. That they finished does not say that they passed.
 func (r *root) check(ctx context.Context, run string) <-chan work.Event {
-	return noted(r, "check", "Test run", "Test run"+named(r.titleOf(run)), r.work.Check(ctx, work.CheckOrder{Run: run}), endOfWork)
+	return r.job("check", "Test run", "Test run"+named(r.titleOf(run)), func() <-chan work.Event {
+		return r.work.Check(ctx, work.CheckOrder{Run: run})
+	})
 }
 
 // named is a title behind the word for what is done with it.
@@ -185,63 +212,15 @@ func (d *deliveries) later(run string) {
 	d.unsaid[run] = true
 }
 
-// versions are the versions of runs as the windows know them. A window sends the one that it
-// showed back with a click, and the work branch refuses the click when the run is another one
-// by now. A refused merge, and a place that the user has chosen again, make another version too,
-// though the work is the same: they must not make the next click too old, however late a window
-// reads the runs again.
-type versions struct {
-	mu    sync.Mutex
-	shown map[string]string // what the windows are given for a version that was made so
-}
-
-func (v *versions) of(decision string) string {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return cmp.Or(v.shown[decision], decision)
-}
-
-// keep lets the version of before go on to count, when the work is still the same.
-func (v *versions) keep(before, now work.Run) {
-	if before.Decision == now.Decision || !sameWork(before, now) {
-		return
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.shown == nil {
-		v.shown = map[string]string{}
-	}
-	v.shown[now.Decision] = cmp.Or(v.shown[before.Decision], before.Decision)
-}
-
-// runsShown are the runs for a window.
-func (r *root) runsShown() ([]work.Run, error) {
-	all, err := r.work.Runs()
-	for i := range all {
-		all[i].Decision = r.versions.of(all[i].Decision)
-	}
-	return all, err
-}
-
-// sameWork says that nothing about a run changed for which a user would look again before a
-// click on its result.
-func sameWork(a, b work.Run) bool {
-	return a.State == b.State && a.Commit == b.Commit && a.Branch == b.Branch && a.Newer == b.Newer && a.Next == b.Next &&
-		a.Reviewing == b.Reviewing && a.CanUndoJoin == b.CanUndoJoin && reflect.DeepEqual(a.Review, b.Review) &&
-		reflect.DeepEqual(a.Check, b.Check) && reflect.DeepEqual(a.Connection, b.Connection)
-}
-
-// decide carries out a click on a result. shown is the version that the window showed.
+// decide carries out a click on a result. shown is the version that the window showed; the work
+// branch refuses the click when the run is another one by now.
 func (r *root) decide(ctx context.Context, run, shown string, accept bool, own work.OwnWay, files []string) (d work.Delivery, said string, merged bool, err error) {
-	before := r.savedRun(run)
-	if shown != "" && shown == r.versions.of(before.Decision) {
-		shown = before.Decision
+	if accept {
+		shown = r.places.of(shown)
 	}
-	d, said, err = r.work.Decide(ofRun(ctx, run), run, shown, accept, own, files)
-	if accept && err != nil && shown == before.Decision {
-		r.versions.keep(before, r.savedRun(run))
-	}
-	return d, said, before.State == work.RunAccepted, err
+	merged = r.savedRun(run).State == work.RunAccepted
+	d, said, err = r.work.Decide(ofRun(ctx, run, shown), run, shown, accept, own, files)
+	return d, said, merged, err
 }
 
 func (r *root) savedRun(id string) work.Run {
@@ -269,12 +248,14 @@ func (d *deliveries) close() {
 
 // delivers carries out a click on the work of a run. Until it is done, Marshal is at work.
 func delivers[A any](r *root, do func() (A, error)) (out A, err error) {
+	if err := r.gate.enter(); err != nil {
+		return out, err
+	}
+	defer r.gate.leave()
 	if err := r.merges.begin(); err != nil {
 		return out, err
 	}
 	defer r.merges.run.Done()
-	r.underWay.Add(1)
-	defer r.underWay.Add(-1)
 	return do()
 }
 
@@ -370,23 +351,25 @@ func (r *root) decline(ctx context.Context, run, shown string) (work.Delivery, e
 }
 
 func (r *root) drawMap(ctx context.Context, wish string, who architecture.Worker) <-chan architecture.Event {
-	return r.notedMap(ctx, "Map drawing", r.mapped.CreateWith(ctx, wish, r.workerNamed(who)))
+	return r.notedMap(ctx, "Map drawing", func() <-chan architecture.Event { return r.mapped.CreateWith(ctx, wish, r.workerNamed(who)) })
 }
 
 func (r *root) readPart(ctx context.Context, part string, who architecture.Worker) <-chan architecture.Event {
-	return r.notedMap(ctx, "Reading of a part", r.mapped.ReadPartWith(ctx, part, r.workerNamed(who)))
+	return r.notedMap(ctx, "Reading of a part", func() <-chan architecture.Event { return r.mapped.ReadPartWith(ctx, part, r.workerNamed(who)) })
 }
 
-func (r *root) notedMap(ctx context.Context, what string, events <-chan architecture.Event) <-chan architecture.Event {
-	return noted(r, "map", what, what, events, func(e architecture.Event) string {
+func (r *root) notedMap(ctx context.Context, what string, begin func() <-chan architecture.Event) <-chan architecture.Event {
+	return noted(r, "map", what, what, begin, func(e architecture.Event) string {
 		return endOfMap(ctx, e.Kind == architecture.KindFinished, e.Kind == architecture.KindFailed, e.Text)
+	}, func(why string) architecture.Event {
+		return architecture.Event{Kind: architecture.KindFailed, Text: why}
 	})
 }
 
 func (r *root) index(ctx context.Context) <-chan architecture.Progress {
-	return noted(r, "map", "Index", "Index", r.mapped.Index(ctx), func(p architecture.Progress) string {
+	return noted(r, "map", "Index", "Index", func() <-chan architecture.Progress { return r.mapped.Index(ctx) }, func(p architecture.Progress) string {
 		return endOfMap(ctx, p.Finished, p.Failed, p.Text)
-	})
+	}, func(why string) architecture.Progress { return architecture.Progress{Failed: true, Text: why} })
 }
 
 func endOfMap(ctx context.Context, finished, failed bool, why string) string {
