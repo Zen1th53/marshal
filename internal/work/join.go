@@ -271,6 +271,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	var joined string
 	check := func() error {
 		var err error
+		connect.NameChild(f.Work, k.Scope.Folder)
 		joined, err = connect.Save(ctx, connect.Git(git), f.Path, tip)
 		if err != nil {
 			return err

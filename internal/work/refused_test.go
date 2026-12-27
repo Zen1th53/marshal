@@ -341,3 +341,41 @@ func TestAListIsConnectedWithoutACall(t *testing.T) {
 		c.acceptedAfterConnect(t)
 	})
 }
+
+const stockOrder = `A stock note in site: a TypeScript function that adds "few left" after a name when fewer than 3 pieces are left. The function label in site/label.ts must call it; ask for that connection of your branch, do not write that file yourself.`
+
+var stockNote = attempt{
+	folder:  "site/stock_note_site",
+	order:   stockOrder,
+	project: map[string]string{"site/money.ts": badgeScript.project["site/money.ts"], "site/label.ts": badgeScript.project["site/label.ts"]},
+	worker: map[string]string{"site/stock_note_site/index.ts": "export function stockNote(name: string, n: number): string {\n  return n < 3 ? name + \" few left\" : name;\n}\n",
+		"site/stock_note_site/node.json": `{"address":"site/stock_note_site","does":"Adds few left.","children":[],"imports":[]}`},
+	join: []string{`site/label.ts import { stockNote } from "./stock_note_site"; and have label call stockNote(name, n) so the label shows the note`, "site/node.json list stock_note_site as a child"},
+	turns: []map[string]string{{
+		"site/node.json": "{\n  \"address\": \"site\",\n  \"does\": \"Labels for the goods.\",\n  \"children\": [\"site/stock_note_site\"]\n}\n",
+		"site/label.ts":  "import { cents } from \"./money\";\nimport { stockNote } from \"./stock_note_site\";\n\nexport function label(name: string, n: number): string {\n  return stockNote(name, n) + \": \" + cents(n);\n}\n"}},
+}
+
+// The engine wrote the address of the branch where a card has the name of the folder.
+func TestAnAddressInTheParentCardIsConnected(t *testing.T) {
+	for _, child := range []string{"site/stock_note_site", "./stock_note_site", "stock_note_site/"} {
+		c := stockNote
+		c.turns = []map[string]string{maps.Clone(c.turns[0])}
+		c.turns[0]["site/node.json"] = strings.Replace(c.turns[0]["site/node.json"], "site/stock_note_site", child, 1)
+		r := c.acceptedAfterConnect(t)
+		if card := r.files[r.refs["main"]]["site/node.json"]; card != "{\n  \"address\": \"site\",\n  \"does\": \"Labels for the goods.\",\n  \"children\": [\"stock_note_site\"]\n}\n" {
+			t.Error(child, card)
+		}
+	}
+}
+
+func TestAnotherAddressInTheParentCardIsRefused(t *testing.T) {
+	for _, child := range []string{"basket/stock_note_site", "stock_note", "../site/stock_note_site", "site"} {
+		c := stockNote
+		c.turns = []map[string]string{maps.Clone(c.turns[0])}
+		c.turns[0]["site/node.json"] = strings.Replace(c.turns[0]["site/node.json"], "site/stock_note_site", child, 1)
+		if _, _, _, last := c.connect(t); last.Kind != Failed || !strings.Contains(last.Text, "does not list the new branch") {
+			t.Error(child, last)
+		}
+	}
+}

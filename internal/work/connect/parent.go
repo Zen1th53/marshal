@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +15,36 @@ import (
 func listsChild(data []byte, folder string) bool {
 	var listing struct{ Children []string }
 	return json.Unmarshal(data, &listing) == nil && slices.Contains(listing.Children, path.Base(folder))
+}
+
+var childList = regexp.MustCompile(`"children"\s*:\s*\[[^\]]*\]`)
+
+// NameChild puts the name of the branch into its parent's card where its address was written, such
+// as "orders/tax" for "tax". Any other name stays as it is, for Check to refuse.
+func NameChild(project, folder string) {
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	name := path.Join(path.Dir(folder), "node.json")
+	data, err := root.ReadFile(name)
+	var listing struct{ Children []string }
+	if err != nil || json.Unmarshal(data, &listing) != nil || slices.Contains(listing.Children, path.Base(folder)) {
+		return
+	}
+	for _, child := range listing.Children {
+		if !strings.HasSuffix("/"+folder, "/"+strings.TrimSuffix(strings.TrimPrefix(child, "./"), "/")) {
+			continue
+		}
+		fixed := childList.ReplaceAllStringFunc(string(data), func(list string) string {
+			return strings.Replace(list, strconv.Quote(child), strconv.Quote(path.Base(folder)), 1)
+		})
+		if listsChild([]byte(fixed), folder) {
+			_ = root.WriteFile(name, []byte(fixed), 0o600) // else Check says what is wrong
+		}
+		return
+	}
 }
 
 // cardAbove is the card that names this folder, empty for the project's own.
