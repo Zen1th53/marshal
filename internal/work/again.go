@@ -187,6 +187,25 @@ func (h *Head) mergeAfter(run string, r *Review, chat bool, approved approval) {
 
 const acceptInTasks = "Choose Accept in Tasks to merge this work."
 
+// mergeOrderEnded is told with work whose review the end of Marshal cut off.
+const mergeOrderEnded = "Marshal was closed during the review, so your earlier order to merge no longer counts. Nothing is merged until you choose Accept in Tasks."
+
+// endMergeOrder ends an order to merge after a review that was cut off. The review can
+// run again, but only a new click merges the work.
+func (k *kept) endMergeOrder() {
+	if k.Reviewed.Merge {
+		k.Reviewed.Merge = false
+		k.Follow = mergeOrderEnded
+	}
+}
+
+// dropMergeWords takes away what is said of a merge once the user has decided.
+func (k *kept) dropMergeWords() {
+	if k.Follow == acceptInTasks || k.Follow == mergeOrderEnded {
+		k.Follow = ""
+	}
+}
+
 func (h *Head) requestMerge(r Run, conversation string, chat bool) error {
 	return h.updateRun(r.ID, func(k *kept) error {
 		if k.State != r.State || k.Commit != r.Commit {

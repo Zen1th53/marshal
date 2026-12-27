@@ -421,9 +421,16 @@ func (k *kept) finishRequests(last Event) Event {
 	if len(k.Join) == 0 {
 		return last
 	}
-	edit, err := connect.MissingEdit(k.folder().In(k.Sub), k.Scope.Folder, k.Join)
-	if err != nil {
-		return Event{Kind: Failed, Text: "Marshal could not identify both the parent card and the file that should call the branch.", Facts: last.Facts}
+	project, edit, err := k.folder().In(k.Sub), "", error(nil)
+	k.Join = slices.DeleteFunc(k.Join, func(request string) bool { return connect.Missing(project, request) })
+	if len(k.Join) > 0 {
+		edit, err = connect.MissingEdit(project, k.Scope.Folder, k.Join)
+	}
+	if err != nil || len(k.Join) == 0 {
+		// Connecting cannot help where no file can use the branch.
+		k.Join = nil
+		k.Why = strings.TrimSpace(k.Why + " Nothing uses this work yet, and Marshal found no code file directly above " + k.Scope.Folder + " that could be connected to it.")
+		return last
 	}
 	if edit != "" {
 		k.Join = append(k.Join, edit)

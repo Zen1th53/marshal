@@ -331,9 +331,7 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 	}
 	err = h.change(run, func(k *kept) {
 		k.State = RunDeclined
-		if k.Follow == acceptInTasks {
-			k.Follow = ""
-		}
+		k.dropMergeWords()
 		k.clearPending()
 	})
 	if err != nil {
@@ -347,9 +345,7 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 		if err == nil && old.State != RunAccepted && old.PendingSource == "" && old.Newer == run && (old.Refused || old.State == RunStopped || old.State == RunFailed) {
 			err = h.change(old.ID, func(k *kept) {
 				k.State = RunDeclined
-				if k.Follow == acceptInTasks {
-					k.Follow = ""
-				}
+				k.dropMergeWords()
 				k.clearPending()
 			})
 			if err == nil {

@@ -30,8 +30,8 @@ func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, e
 }
 
 // ResumeReviews starts the reviews of workers' work again that were cut off because
-// Marshal was closed or killed, with any requested merge choice, and says how
-// many. Call it once after Connect, when the engines can be used. Each goes on by itself
+// Marshal was closed or killed, and says how many. An order to merge after such a
+// review has ended; the user decides anew. Call it once after Connect, when the engines can be used. Each goes on by itself
 // only once; a review that the user stopped stays stopped, and so does one of work that
 // has been decided since. No window has its stream, so its Job has Chat set.
 func (h *Head) ResumeReviews() (n int) {
@@ -45,6 +45,7 @@ func (h *Head) ResumeReviews() (n int) {
 		if h.change(r.ID, func(k *kept) {
 			mine = k.ReviewAgain && !k.Reviewing
 			k.ReviewAgain = false // so that no other Marshal takes it too
+			k.endMergeOrder()
 			o, tries = k.Reviewed, k.ReviewTries+1
 			o.Terms.conversation = k.ReviewConversation
 		}) != nil || !mine {
@@ -110,7 +111,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 			}
 			r, last = h.review(ctx, j, k, o.Engine, reviewTip)
 		}
-		reviewJoin := k.Joined
+		reviewJoin, closed := k.Joined, false
 		err = h.change(k.ID, func(k *kept) {
 			if k.ReviewID != j.id {
 				return
@@ -122,7 +123,10 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 				k.checkReview()
 			case last.Stopped:
 				k.ReviewWhy = cmp.Or(j.why(), "The review was stopped.")
-				k.ReviewAgain = j.why() != "" && tries == 0 // only the end of Marshal gives a review a why
+				if closed = j.why() != ""; closed { // only the end of Marshal gives a review a why
+					k.ReviewAgain = tries == 0
+					k.endMergeOrder()
+				}
 			default:
 				k.ReviewWhy = last.Text
 			}
@@ -130,7 +134,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
-		if o.Merge {
+		if o.Merge && !closed {
 			j.then = func() { h.mergeAfter(k.ID, r, j.chat, approval{j.id, tip}) }
 		}
 		last.Review = r

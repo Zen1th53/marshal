@@ -77,9 +77,7 @@ type kept struct {
 }
 
 func (k *kept) accepted(into string) {
-	if k.Follow == acceptInTasks {
-		k.Follow = ""
-	}
+	k.dropMergeWords()
 	if k.PendingSource != "" {
 		k.Commit = k.PendingSource
 	}
@@ -358,6 +356,7 @@ func (h *Head) settleReview(k kept) kept {
 		if now.Reviewing && now.ReviewLock == k.ReviewLock && h.lostReview(*now) {
 			now.Reviewing, now.ReviewWhy = false, "Marshal was closed while the review was running."
 			now.ReviewAgain = now.ReviewTries == 0
+			now.endMergeOrder()
 			settled = true
 		}
 		k = *now

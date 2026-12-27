@@ -74,6 +74,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 	}
 	parent := path.Dir(folder)
 	card := allowed[path.Join(parent, "node.json")]
+	chooses := choosesCaller(folder, requests)
 	var call, used bool
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	for len(fields) > 0 {
@@ -81,6 +82,9 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 			return refused
 		}
 		file, ok := strings.CutPrefix(fields[1], sub)
+		if ok && chooses && path.Dir(file) == parent && source(file) {
+			allowed[file], chooses = true, false // the one file that was left open
+		}
 		if !ok || !allowed[file] || !permits(folder, file, fields[0]) {
 			return refused
 		}

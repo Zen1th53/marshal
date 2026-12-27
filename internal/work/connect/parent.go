@@ -13,8 +13,9 @@ func listsChild(data []byte, folder string) bool {
 	return json.Unmarshal(data, &listing) == nil && slices.Contains(listing.Children, path.Base(folder))
 }
 
-// MissingEdit pairs the parent card with the source file. Never guess
-// between unrelated entry files.
+// MissingEdit pairs the parent card with the source file. Among several files it
+// names none; the one who connects chooses then, see Choose. An error means that no
+// file in the parent can use the branch.
 func MissingEdit(project, folder string, requests []string) (string, error) {
 	if folder == "." || project == "" {
 		return "", nil
@@ -66,10 +67,55 @@ func MissingEdit(project, folder string, requests []string) (string, error) {
 			candidates = append(candidates, f.Name())
 		}
 	}
-	if len(candidates) != 1 {
+	if len(candidates) == 0 {
 		return "", os.ErrInvalid
 	}
+	if len(candidates) > 1 {
+		return "", nil
+	}
 	return request(path.Join(parent, candidates[0]), "add the smallest call or registration that uses "+path.Base(folder))
+}
+
+// Missing reports whether a request names a source file that the project does not have.
+func Missing(project, request string) bool {
+	name := File(request)
+	if project == "" || !source(name) {
+		return false
+	}
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	f, err := root.Lstat(name)
+	return err != nil || !f.Mode().IsRegular()
+}
+
+// choosesCaller reports whether the requests name the parent card and no source file beside it.
+func choosesCaller(folder string, requests []string) bool {
+	parent, card := path.Dir(folder), false
+	for _, request := range requests {
+		name := File(request)
+		if path.Dir(name) == parent && source(name) {
+			return false
+		}
+		card = card || name == path.Join(parent, "node.json")
+	}
+	return card
+}
+
+// Choose tells the one who connects to find the calling file, when the requests name
+// none. It is empty when they do.
+func Choose(folder string, requests []string) string {
+	if !choosesCaller(folder, requests) {
+		return ""
+	}
+	where := path.Dir(folder) + "/"
+	if where == "./" {
+		where = "the project's top folder"
+	}
+	return "No file is named that uses the branch. Choose the one existing source file directly in " + where + " that should use " + path.Base(folder) +
+		", and add the smallest call or registration there. That one file counts as named in the request."
 }
 
 func request(file, edit string) (string, error) {

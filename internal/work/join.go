@@ -246,6 +246,9 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 		return fail(err)
 	}
 	message := "Order for context only: " + k.Task.Title + "\n" + k.Task.Do + "\nYou are in a detached copy of Git branch " + k.Branch + ". Connect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
+	if choose := connect.Choose(k.Scope.Folder, k.Join); choose != "" {
+		message += "\n" + choose
+	}
 	var joined string
 	check := func() error {
 		var err error
