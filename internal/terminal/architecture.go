@@ -17,8 +17,8 @@ type Tree struct {
 	DeferStudy  func(context.Context) error
 	Study       func(context.Context) <-chan Event
 	Answer      func(ctx context.Context, question, choice string) error
-	Choose      func(ctx context.Context, choice string) error
-	Start       func(context.Context) error
+	Choose      func(ctx context.Context, version int, choice string) error
+	Start       func(ctx context.Context, version int) error
 	Suggest     func(ctx context.Context, feature, part string) (TreeSuggestion, error)
 	Grow        func(ctx context.Context, address, feature string) error
 	Map         func(ctx context.Context, revision int) (TreeMap, error)
@@ -41,11 +41,15 @@ type StudyOffer struct {
 }
 
 type Study struct {
+	Version                          int
 	Summary, Choice, Leave, Ask, Why string
 	Findings, Limits                 []string
 }
 
-type TreePlan struct{ Text, Start, Change string }
+type TreePlan struct {
+	Text, Start, Change string
+	Version             int
+}
 type TreeSuggestion struct {
 	Address, Question, Yes, No, Why string
 	Choices                         []QuestionChoice
@@ -329,13 +333,13 @@ func (w *window) studyAnswer(q *Event, id string) {
 	})
 }
 
-func (w *window) chooseTree(choice string) {
+func (w *window) chooseTree(version int, choice string) {
 	if w.needs.Tree.Choose == nil {
 		return
 	}
 	v := w.tree
 	w.treeChat()
-	w.treeCall(func() error { return w.needs.Tree.Choose(w.ctx, choice) }, func() { v.Choice, v.reconsider = choice, false })
+	w.treeCall(func() error { return w.needs.Tree.Choose(w.ctx, version, choice) }, func() { v.Choice, v.reconsider = choice, false })
 }
 
 func (w *window) openArchitecture() {
@@ -351,7 +355,7 @@ func (w *window) openArchitecture() {
 		if s := v.Study; s != nil {
 			rows = append(rows, words(s.Summary, screen.Normal, 0, width)...)
 			for _, choice := range []string{s.Choice, s.Leave} {
-				r := item(choice, "", func() { w.chooseTree(choice) })
+				r := item(choice, "", func() { w.chooseTree(s.Version, choice) })
 				r.Mark = v.Choice == choice
 				rows = append(rows, r)
 			}

@@ -498,6 +498,7 @@ type Conversation struct {
 
 // Past is one message of a conversation that was opened again.
 type Past struct {
+	Withheld bool // on the user message, engines are no longer told this turn
 	FromUser bool
 	At       time.Time
 	Text     string       // of the user; a reply has its Pieces
@@ -1100,8 +1101,9 @@ type Memory struct {
 	Add func(title, body, kind string) error
 
 	// All that follows may be nil. why may be "".
-	EditSeen func(id, title, body, kind string, seen time.Time) error
-	Forget   func(id, why string, seen time.Time) error
+	EditSeen  func(id, title, body, kind string, seen time.Time) error
+	Forget    func(id, why string, seen time.Time) error
+	TellAgain func(id string, seen time.Time) error
 	// History is what happened to a memory, the oldest first. BringBack gives it the
 	// Before of the step with this At again.
 	History   func(id string) ([]MemoryStep, error)
@@ -1183,6 +1185,7 @@ type SavedCopy struct {
 // Remembered is a memory that is kept. Its kind is "decision", "fact",
 // "preference" or "warning".
 type Remembered struct {
+	Withheld        bool
 	ID, Title, Body string
 	Kind            string
 	By              string // who proposed it, in a word for the user, or ""

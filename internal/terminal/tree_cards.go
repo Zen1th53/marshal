@@ -141,7 +141,7 @@ func (w *window) projectCard() *note {
 		if !v.editing {
 			if t.Start != nil {
 				button(p.Start, func() {
-					w.treeCall(func() error { return t.Start(w.ctx) }, func() {
+					w.treeCall(func() error { return t.Start(w.ctx, p.Version) }, func() {
 						v.progress, v.Plan, v.CanPlan = "✓ "+p.Start, nil, false
 					})
 				})
@@ -161,7 +161,7 @@ func (w *window) projectCard() *note {
 		}
 		if v.Choice == "" || v.reconsider {
 			for _, c := range []string{s.Choice, s.Leave} {
-				button(c, func() { w.chooseTree(c) })
+				button(c, func() { w.chooseTree(s.Version, c) })
 			}
 		}
 		button(s.Ask, func() { v.why = !v.why })
@@ -328,10 +328,10 @@ func (w *window) treeAction(r Run, call func() error) func() {
 				if w.tree != v {
 					return
 				}
+				if v.joining[r.ID] == choice {
+					delete(v.joining, r.ID)
+				}
 				if err != nil {
-					if v.joining[r.ID] == choice {
-						delete(v.joining, r.ID)
-					}
 					w.notice = sentence(err)
 				}
 				w.askResults()

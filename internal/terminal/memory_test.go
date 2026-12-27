@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -234,6 +235,10 @@ func TestMemoryKeptElsewhere(t *testing.T) {
 
 func TestForgetWithOlderNotices(t *testing.T) {
 	_, needs := joined()
+	var forgotten atomic.Bool
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
+		return []Past{{FromUser: true, Text: "When to water?", Withheld: forgotten.Load()}, {Pieces: inOne("In the evening.")}}, nil
+	}
 	notices := make(chan Said, 5)
 	defer close(notices)
 	for _, branch := range []string{"Catalog", "Shop", "Basket", "Discount"} {
@@ -244,11 +249,15 @@ func TestForgetWithOlderNotices(t *testing.T) {
 	needs.Memory.Search = func(string) ([]Remembered, error) { return kept, nil }
 	needs.Memory.Forget = func(string, string, time.Time) error {
 		kept = nil
+		forgotten.Store(true)
 		notices <- Said{Forgotten: true, Text: "Marshal will not send this fact again."}
 		return nil
 	}
 	s := sit(t, needs)
 	s.sees("Good to know · 1 of 4")
+	s.open("Fix the date")
+	s.sees("In the evening.")
+	s.gone("This part is no longer told to engines.")
 	s.menu("Memory")
 	s.tap("  Water at dusk", "[ Forget it ]")
 	s.sees("Marshal will stop sending")
@@ -261,9 +270,59 @@ func TestForgetWithOlderNotices(t *testing.T) {
 	s.sees("Earlier messages in this project")
 	s.tap("[ Close ]")
 	s.sees("Marshal will not send this fact again.")
+	s.sees("This part is no longer told to engines.")
+	s.sees("When to water?")
+	s.sees("In the evening.")
 	s.tap("[ All right ]")
 	s.sees("Catalog is connected.")
 	notices <- Said{ID: "Catalog", Gone: true}
 	s.sees("Shop is connected.")
 	s.loses("Catalog is connected.")
+}
+
+func TestTellKeptMemoryAgain(t *testing.T) {
+	_, n := joined()
+	seen := time.Unix(100, 0)
+	var told atomic.Bool
+	n.Memory.Search = func(string) ([]Remembered, error) {
+		return []Remembered{{ID: "one", Title: "Water at dusk", Changed: seen, Withheld: !told.Load()}}, nil
+	}
+	n.Memory.TellAgain = func(id string, changed time.Time) error {
+		if id != "one" || !changed.Equal(seen) {
+			return errors.New("This memory has changed.")
+		}
+		told.Store(true)
+		return nil
+	}
+	s := sit(t, n)
+	s.menu("Memory")
+	const warning = "Engines are not told this, because it may repeat something you forgot."
+	s.sees(warning)
+	s.tap("  Water at dusk")
+	s.sees(warning)
+	s.tap("[ Tell engines again ]")
+	s.until("tell engines the displayed memory", told.Load)
+	s.loses(warning)
+	s.tap("  Water at dusk")
+	s.gone("Tell engines again")
+}
+
+func TestForgetInAnotherWindow(t *testing.T) {
+	_, n := joined()
+	notices := make(chan Said)
+	defer close(notices)
+	n.Says = func(context.Context) <-chan Said { return notices }
+	var forgotten atomic.Bool
+	n.OpenConversation = func(context.Context, string) ([]Past, error) {
+		return []Past{{FromUser: true, Text: "Water at dusk", Withheld: forgotten.Load()}, {Pieces: inOne("All done.")}}, nil
+	}
+	s := sit(t, n)
+	s.open("Fix the date")
+	s.sees("All done.")
+	s.press("Keep this draft")
+	s.sees("Keep this draft")
+	forgotten.Store(true)
+	notices <- Said{Forgotten: true, Text: "Earlier messages will no longer go to engines."}
+	s.sees("This part is no longer told to engines.")
+	s.sees("Keep this draft")
 }

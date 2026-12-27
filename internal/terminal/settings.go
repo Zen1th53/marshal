@@ -261,7 +261,7 @@ func (w *window) confirmRemoval() {
 		if w.removing {
 			return words("Removing Marshal…", screen.Quiet, 0, width)
 		}
-		rows := words("This removes Marshal and its local reports from this computer. Your projects stay in place.", screen.Wrong, 0, width)
-		return append(rows, push("Cancel", w.openSettings), push("Yes, remove Marshal", remove))
+		rows := words("This removes the program and deletes its local reports.\nYour project and conversations stay on this computer.", screen.Wrong, 0, width)
+		return append(rows, push("Keep Marshal", w.openSettings), push("Yes, remove Marshal", remove))
 	}})
 }
