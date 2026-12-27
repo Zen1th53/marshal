@@ -14,7 +14,7 @@ This page describes **1.1.0**, the `main` branch, which is not released yet. The
 - **Put two models in one conversation.** One leads and the other reads and advises. You can ask the lead to act on the advice. After the lead finishes, you can swap roles if both models can advise.
 - **Plan, build, review and merge.** Workers run in their own Git worktrees and branches; you inspect the diff, have it reviewed, run tests, send it back, or accept it into your branch.
 - **Map your project and point to a place on it.** Marshal reads imports in Go, Python, JavaScript, TypeScript, Vue and Svelte, draws the parts and connections, and lets you select a part to talk about those exact files.
-- **Build a project as a tree, if you want to.** In an empty folder Marshal plans the first folders with your first request. An old project is studied only after your click, and you can leave it as it is. [How that works](docs/tree.md)
+- **Build a project as a tree, if you want to.** When you want something built in an empty folder, a card shows the first folders before anything is written. A worker's result that breaks the tree is sent back to be fixed, and then you decide. An old project is studied only after your click, and you can leave it as it is. [How that works](docs/tree.md)
 - **Keep one project memory across engines.** Marshal saves an engine’s proposal as pending. Click **Keep** to add it to project memory or **Drop** to discard it.
 - **Use each engine's own permission modes.** In a conversation, when the engine has to ask, a card shows the change or the command, and you answer with one click. A worker ordered on the Tasks page uses the mode shown in its form.
 

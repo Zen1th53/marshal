@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased (1.1.1)
+
+Changed:
+
+- The model you talk with may always change files itself, under its permission mode, also in a project that is built as a tree. It is told the rules of the tree there, and so is everyone it hires: workers, planners, reviewers and the engine that connects a branch.
+- A first message in an empty folder is answered like any other. The plan of a first tree comes only when something is to be built and the model asks for it, or when you click **Plan this as a tree**.
+- A worker's result that breaks a rule of the tree is no longer refused. Marshal sends it back once to be fixed, and you can stop that. If it still breaks a rule, you choose **Accept**, **Fix again** or **Decline**. The map keeps a note of what you accepted.
+- Files that you name in an order belong to that work, wherever they are in the project.
+- After a review was cut off by closing Marshal, an earlier order to merge does not go on by itself. Click **Accept**.
+
+Fixed:
+
+- **Connect the branch** writes the card of the folder above and the call that uses the new code, also in an old folder that has no card yet. It is not asked when nothing has to be connected.
+- After **Forget it** the page marks the parts of a conversation that engines are not told any more. Orders and reports of older work are not told to them either.
+- A kept memory that engines are not told since a **Forget it** has a button on the page, **Tell engines again**.
+- When a project was perhaps moved from another folder, the page asks with a button for each answer.
+
 ## Unreleased (1.1.0)
 
 This is what the `main` branch changes. It is not released yet. There is one conversation in the browser and in the terminal, and every choice is one mouse click.

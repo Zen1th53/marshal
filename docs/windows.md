@@ -57,7 +57,9 @@ When you start `marshal` in a terminal, the terminal window opens immediately. I
 
 ## What is only in one window
 
-Almost everything works in both windows. The main difference is **Architecture**, the drawn map of the project: it is in the Web window only. The cards of a project that is [built as a tree](tree.md) are in both windows; a choice made in one is shown in the other at once.
+Almost everything works in both windows. The main difference is **Architecture**, the drawn map of the project: it is in the Web window only. The cards of a project that is [built as a tree](tree.md) are in both windows; a choice made in one is shown in the other at once. That holds for the plan of a first tree, for the line **Sent back to be fixed**, and for **Accept**, **Fix again** and **Decline** on work that breaks the tree.
+
+Three things are asked or shown only in the Web window: whether a project was moved from another folder, which parts of a conversation engines are not told any more, and **Tell engines again** beside a kept memory. The terminal names them in a line.
 
 Some things have another name in the terminal. To look at your own changes and have them reviewed, use **Changed outside a task** on the **Tasks** page of the Web window, or **Actions → Functions → What has changed** in the terminal.
 

@@ -2,7 +2,7 @@
 
 > This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
 
-For larger changes you can hand work to **workers**. Each builds in a separate folder.
+The model you talk with can change your files itself. For larger changes, or several at once, you can hand work to **workers**. Each builds in a separate folder.
 
 Each worker gets:
 - Its own Git worktree under `~/.marshal-worktrees`
@@ -61,7 +61,7 @@ On the Web, open the finished worker’s task on **Tasks**.
 
 If you have uncommitted changes in files that the worker changed too, Marshal says so and merges nothing. You then choose **Commit my changes, then accept**, or **Put my changes aside, then accept**, which moves your changes to a branch of their own.
 
-In a project that is [built as a tree](tree.md#work-in-a-tree), a result that breaks the tree is refused with the reason and cannot be accepted. Click **Go on** or **Build it anew**.
+In a project that is [built as a tree](tree.md#work-in-a-tree), a result that breaks the tree is sent back once to be fixed. If it still breaks a rule, you see where, and choose **Accept**, **Fix again** or **Decline**.
 
 There is no Undo button after you accept a merge; use Git if you want to revert a merged commit.
 
