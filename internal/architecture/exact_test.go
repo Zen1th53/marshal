@@ -231,6 +231,9 @@ func TestPartialDrawing(t *testing.T) {
 				if strings.Contains(text, "add only labeled connections") || strings.Contains(text, `"lines":`) {
 					t.Error("asked the engine to supply links")
 				}
+				if !strings.Contains(text, "imports") || !strings.Contains(text, "one part is inside the other") {
+					t.Error("missing rule for imports between nested parts")
+				}
 				return reply(ctx, w, text)
 			}
 			finished(t, p.CreateWith(t.Context(), "", Worker{}))
@@ -301,5 +304,79 @@ func TestUsableGrouping(t *testing.T) {
 	m := must(p.Map())
 	if len(m.Lines) != 1 || m.Lines[0].ID != "app>lib" || m.Title == "" {
 		t.Fatal(m)
+	}
+}
+
+func TestNestedImports(t *testing.T) {
+	p := holding(t, map[string]string{
+		"go.mod":                          "module hooks\n",
+		"internal/run/run.go":             "package run\nimport _ \"hooks/internal/run/controller\"\nimport _ \"hooks/internal/run/result\"",
+		"internal/run/controller/jobs.go": "package controller",
+		"internal/run/result/result.go":   "package result",
+		"internal/git/repo.go":            "package git\nimport _ \"hooks/internal/git/wrapper\"",
+		"internal/git/wrapper/git.go":     "package wrapper",
+		"templates/install.go":            "package templates",
+		"cmd/main.go":                     "package main\nfunc main() {}",
+	})
+	p.converseWith = says(`{"title":"Hooks","parts":[
+		{"id":"runner","name":"Hook execution","files":["internal/run/"]},
+		{"id":"scheduler","name":"Scheduler","parent":"runner","files":["internal/run/controller/"]},
+		{"id":"results","name":"Results","parent":"runner","files":["internal/run/result/"]},
+		{"id":"repository","name":"Repository","files":["internal/git/"]},
+		{"id":"git-commands","name":"Git commands","parent":"repository","files":["internal/git/wrapper/"]},
+		{"id":"templates","name":"Templates","files":["templates/"]},
+		{"id":"cli","name":"Command line","files":["cmd/","go.mod"]}
+	],"lines":[
+		{"from":"templates","to":"cli","label":"launch hooks from Git"},
+		{"from":"repository","to":"git-commands","label":"perform Git operations"},
+		{"from":"runner","to":"scheduler","label":"coordinate hook jobs"},
+		{"from":"runner","to":"results","label":"return job outcomes"}
+	]}`)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	m := must(p.Map())
+	want := map[string]string{
+		"repository>git-commands": "perform Git operations",
+		"runner>scheduler":        "coordinate hook jobs",
+		"runner>results":          "return job outcomes",
+	}
+	for _, l := range m.Lines {
+		if label, ok := want[l.ID]; !ok || l.Stated || label != l.Label {
+			t.Fatalf("unexpected link: %+v", l)
+		}
+		delete(want, l.ID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing imports: %v", want)
+	}
+	if err := p.Accept(m.Revision, m.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if r := must(p.Conform(t.Context(), "")); !r.Matches {
+		t.Fatalf("unchanged imports: %+v", r.Findings)
+	}
+
+	// Moving the import to a sibling removes one link and adds another.
+	change(t, p, "internal/run/run.go", `import _ "hooks/internal/run/result"`, "")
+	change(t, p, "internal/run/controller/jobs.go", "package controller", "package controller\nimport _ \"hooks/internal/run/result\"")
+	r := must(p.Conform(t.Context(), ""))
+	if len(r.Findings) != 2 || r.Findings[0].File != "internal/run/controller/jobs.go" ||
+		r.Findings[0].At != 2 || r.Findings[1].Line != "runner>results" {
+		t.Fatalf("moved import: %+v", r.Findings)
+	}
+
+	// A new import in the opposite direction also crosses a part boundary.
+	change(t, p, "internal/git/repo.go", `import _ "hooks/internal/git/wrapper"`, "")
+	change(t, p, "internal/git/wrapper/git.go", "package wrapper", "package wrapper\nimport _ \"hooks/internal/git\"")
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	redrawn := must(p.Map())
+	var ids []string
+	for _, l := range redrawn.Lines {
+		if l.Stated {
+			t.Fatalf("unverified link: %+v", l)
+		}
+		ids = append(ids, l.ID)
+	}
+	if !slices.Equal(ids, []string{"git-commands>repository", "runner>scheduler", "scheduler>results"}) {
+		t.Fatalf("redrawn imports: %v", ids)
 	}
 }
