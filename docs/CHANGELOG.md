@@ -1,21 +1,21 @@
 # Changelog
 
-## Unreleased (1.1.0)
+## 1.1.0
 
-This is what the `main` branch changes. It is not released yet. There is one conversation in the browser and in the terminal, and every choice is one mouse click.
+Released 2026-12-27. A new Marshal: one conversation in the browser and in the terminal, and every choice one mouse click. Its known faults are listed under [Known issues in 1.1.0](releases/1.1.0.md#known-issues-in-110).
 
 New:
 
 - The Web window and the terminal window show the same conversations, waiting questions, workers, memories and settings.
 - Claude Code, Codex and Antigravity are reached only over ACP. Marshal installs and upgrades the ACP adapters for Claude Code and Codex itself; both require Node.js 22 or newer with npm.
 - Engine, model, effort and permission mode are chosen per conversation, under each engine's own permission mode names. A new conversation starts with the model you chose last in the project.
-- Two models can share one conversation: one leads and may change files, while the second reads and advises. A button beside Send says who gets the message. Their replies stand side by side while both write.
+- Two models can share one conversation: one leads and may change files, while the second reads and advises. A button beside Send says who gets the message. In a wide window their replies stand side by side while both write. Antigravity can lead, but cannot advise.
 - Permission cards show the change or the command, with the engine's reason if it gave one, and are answered with one click.
-- Messages wait in order while a reply streams. At a usage limit you can retry or stop, switch to another available engine or account, or wait if Marshal knows the next reset time.
+- Messages wait in order while a reply streams; **Send now** adds one to the reply that runs or puts it first. When an engine is silent, the page says for how long and offers **Stop and send again**. At a usage limit you can retry or stop, switch to another available engine or account, or wait if Marshal knows the next reset time.
 - Workers build in separate Git worktrees and branches; you inspect changes, run reviews and tests, send work back, or accept into your branch. Lines that name a coding tool are taken out of workers' commit messages.
-- The map of the project is drawn from real imports in Go, Python, JavaScript, TypeScript, Vue and Svelte, and a selected part can be sent straight into a conversation. A connection that only the engine named is shown as a kind of its own.
-- A project can be built as a tree of branches. In an empty folder the first request is planned as one; an old project is studied only after a click, and can be left as it is. The results of workers are then checked against the tree.
-- Marshal saves proposed memories as pending. Choose Keep to add one to project memory or Drop to discard it. You can edit, forget, export and import kept memories. What you forget is told to no engine again; earlier conversations are not passed on from then on either. What you drop is only not kept.
+- The map of the project takes its links from the imports in Go, Python, JavaScript, TypeScript, Vue and Svelte; an engine groups the files into parts. A selected part can be sent straight into a conversation. A link that an engine names and that is no import is marked as the engine's own.
+- A project can be built as a tree of branches. In a folder without code the first request is planned as one; an old project is studied only after a click, and can be left as it is. A worker's result that changes files outside its branch or reaches into a branch beside it is refused with the file named. Code outside a new branch can be connected to it or kept separate.
+- Marshal saves proposed memories as pending. Choose Keep to add one to project memory or Drop to discard it. You can edit, forget, export and import kept memories. After you forget one, no earlier conversation is passed to an engine; what was sent to a provider cannot be taken back. What you drop is only not kept.
 - Dedicated pages for Limits, Activity, Logs, This computer, Settings (including Saved copies), and Report a problem.
 - **Remove Marshal from this computer** at the end of Settings takes the program and its local reports away after one confirmation. No new work starts meanwhile.
 - `install.sh` supports `--dry-run` and no longer asks for tmux. Release archives include third-party licences.
@@ -23,9 +23,10 @@ New:
 Changed:
 
 - Projects from 1.0.x open in Manual, and 1.0.x's own files are not changed. Conversations with Claude Code, memories, planned tasks, the accepted map and some of the settings come over.
-- Closing Marshal stops running replies and workers. **Quit** in the terminal and **Close Marshal** on the Web ask once.
+- Closing Marshal stops running replies and workers. **Quit** in the terminal and **Close Marshal** on the Web ask once. There is no background Marshal in this version.
 - A project is open in one Marshal at a time. A second start in the same folder is refused with one sentence.
-- What an engine may do without asking is decided by its own permission mode.
+- What an engine may do without asking is decided by its own permission mode. Marshal has no sandbox of its own, and a worker is checked by its result.
+- Marshal keeps its records outside your project.
 
 Removed:
 
@@ -37,7 +38,7 @@ Removed:
 - The governed edition, OS sandbox, grants, secret redaction in memories, access tokens, and `sudo` blocking.
 - Gates, evidence packs, run checkpoints, and the final check.
 - External MCP server for programs outside Marshal.
-- Usage telemetry.
+- Usage telemetry. Crash reports and problem reports remain; Marshal asks before a crash report goes unless you chose “Always”.
 
 ## 1.0.8
 

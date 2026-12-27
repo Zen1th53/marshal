@@ -1,13 +1,9 @@
 # Settings
 
-> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
-
 Open **Settings** in either window. Most settings apply to all projects unless you choose
 **Only in this project** where offered. **Test command of this project** always applies
 only to the current project. You can enter your own test command.
 You can view the history of changes and restore the defaults for one setting or all of them.
-
-![The top of the Settings page](img/settings.png)
 
 ## Conversations
 
@@ -41,8 +37,6 @@ You can view the history of changes and restore the defaults for one setting or 
 
 ## Marshal
 
-The [build described in Getting started](getting-started.md#build-110-from-main) identifies itself as `dev`. It has no default destination for reports. If you check for updates, Marshal explains that this build cannot update itself.
-
 | Setting | What it does | At first |
 |---|---|---|
 | Engines Marshal may use | One that is off is neither offered nor used. | All |
@@ -53,9 +47,11 @@ The [build described in Getting started](getting-started.md#build-110-from-main)
 | Look for a newer Marshal | Whether it asks for one by itself. With No it does so only when you click. | Yes |
 | Send crash reports | Ask each time, always or never. When it asks, you see what is in the report before it goes. | Ask each time |
 
-**Remove Marshal from this computer** stands at the end of the page and asks once. It does nothing while work runs here or while Marshal is open in another project. From your confirmation on, no window takes new work; if the removal fails, both say why and take work again. At the end the page says that Marshal was removed. See [what it removes and what stays](install.md).
+**Remove Marshal from this computer** stands at the end of the page and asks once. It does nothing while work runs here or while Marshal is open in another project. From your confirmation on, no window takes new work; if the removal fails, both say why and take work again. At the end the page says that Marshal was removed. See [what it removes and what stays](install.md#removing-marshal).
 
 ## Saved copies
+
+![The end of the Settings page: updates, crash reports, saved copies, and the question before Marshal is removed](img/settings.png)
 
 **Saved copies** backs up and restores conversations, memory and the map for this project. Your repository files stay as they are. On the Web, scroll to the bottom of **Settings**.
 
@@ -64,6 +60,8 @@ The [build described in Getting started](getting-started.md#build-110-from-main)
 - Click **Add a copy from a file** to import a snapshot file.
 
 In the terminal, open **Actions → Help and updates → Saved copies of what Marshal keeps**. Select a copy for **Bring it back**, **Is it whole?**, **Save it as a file, for another disk or computer** or **Remove it**.
+
+A build that you made yourself has no address for reports and does not update itself.
 
 ## For one start
 

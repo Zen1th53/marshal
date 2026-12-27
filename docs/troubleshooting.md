@@ -1,7 +1,5 @@
 # Troubleshooting
 
-> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
-
 ## Node.js is missing or older than 22
 
 Claude Code and Codex need **Node.js 22 or newer with npm** for their ACP adapters. The first screen does not check Node.js. When Marshal first opens Claude Code or Codex, it offers **Get Node.js** if Node.js or npm is missing.
@@ -25,6 +23,18 @@ Marshal looks for `claude`, `codex`, and `agy` on your `PATH`.
 - If an engine says **Installed, but not signed in**, click **Sign in**, **Sign in to ...** or **How to sign in to ...**, whichever is shown, and sign in with your own account. Then click **Check it again** (in the terminal: **Look at ... now**).
 - Right after startup, Marshal asks installed engines for their model lists and may wait several seconds before every model appears.
 
+## The first answer in a new folder takes long
+
+In a folder without code, Marshal first asks the engine for the plan of a program, also when you ask a simple question. That took 29 to 69 seconds, and meanwhile a message in a second conversation fails with “A map of this project is being drawn already, or a part of it is being read. Send your message again.” Wait for the first answer, then send the second message again.
+
+## An engine is silent
+
+The page says how long the engine has not answered and whether it still runs. Click **Stop and send again** on the Web or in the terminal. The network or the provider can be slow too.
+
+## An engine does not know what I kept
+
+After **Forget it**, engines are told nothing that was said before, and some other kept memories are held back too. See [What forgetting does](memory.md#what-forgetting-does). What an engine has to know now, tell it in your message.
+
 ## A usage limit is reached
 
 - **In a conversation** you can **Try again now** or **Stop**. **Go on with** appears for available alternatives, such as another engine or account. If Marshal knows a future reset time, **Wait until** retries your message then.
@@ -45,7 +55,7 @@ In a project that is [built as a tree](tree.md), the files that you chose for a 
 
 ## The result of a worker was refused because of the tree
 
-The sentence names the file and the line that reaches into another branch, or the file outside the worker's own branch. On **Tasks**, **Go on** lets a worker go on from what is there, and **Build it anew** starts again. If you studied this project and do not want it held to a tree any more, choose **Leave it as it is** on **Architecture**.
+The sentence names the file and the line that reaches into another branch, or the file outside the worker's own branch. On **Tasks**, **Send it back** lets a worker go on from what is there, and **Decline** puts the work aside. If you studied this project and do not want it held to a tree any more, choose **Leave it as it is** on **Architecture**.
 
 ## Another Marshal or an older 1.0.8 Marshal is still open
 
@@ -71,7 +81,7 @@ To back up or restore Marshal’s project data, see [Saved copies](settings.md#s
 
 ## Sending a problem report or crash report
 
-The [build described in Getting started](getting-started.md#build-110-from-main) identifies itself as `dev`. It has no default destination for reports. If you check for updates, Marshal explains that this build cannot update itself.
+A build that you made yourself has no address for reports and does not update itself.
 
 On the Web, open **Report a problem**.
 
@@ -79,7 +89,7 @@ On the Web, open **Report a problem**.
 2. Click **Show the programs and versions** to see the system and engine versions Marshal detected.
 3. Describe what happened and click **Show the report**. If you want an answer, fill in **How to reach you**. It is optional, and what you write there is in the report that you see before it is sent.
 
-Marshal replaces your home folder path with `~` and removes secrets it recognises, names and passwords in `curl` commands, and keys in Web window links. Check the preview before sharing. You can choose **Keep it on this computer** or **Save it as a file**. Where offered, you can send the report or open a public issue with **Tell it in public**.
+Marshal replaces your home folder path with `~` and removes secrets it recognises, names and passwords in `curl` commands, and keys in Web window links. Check the preview before sharing. If a report cannot be delivered, Marshal writes it to a file and says where. You can choose **Keep it on this computer** or **Save it as a file**. Where offered, you can send the report or open a public issue with **Tell it in public**.
 
 In the terminal, open **Actions → Help and updates**. Choose **Look for a newer Marshal** for updates or **What Marshal uses here** for versions. Use **Report a problem → Next** to preview the report. You can choose **Keep it in a file and send nothing**.
 
