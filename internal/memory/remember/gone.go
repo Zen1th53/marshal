@@ -56,6 +56,9 @@ func (b *Book) forget(m Memory, why string) error {
 		return err
 	}
 	g := past.Gone{ID: m.ID, Title: m.Title, Kind: m.Kind, By: m.By, Conversation: m.Conversation, Kept: m.Kept, Why: why, At: after(m.Changed)}
+	m.include(nil, m.Past)
+	m.Earlier.add(m.Conversation, m.Title, m.Body)
+	g.Excluded = m.Earlier
 	data, err := json.Marshal(g)
 	if err == nil {
 		err = b.Store.Put(Record{Kind: goneKind, Key: m.ID, Bytes: data, Time: g.At})
@@ -68,7 +71,9 @@ func (b *Book) forget(m Memory, why string) error {
 	}
 	all, _ := b.traces()
 	for _, old := range past.TooMany(all) {
-		_ = b.Store.Delete(goneKind, old.ID) // the next one tries again
+		if b.archive(old) == nil { // retry at the next deletion on failure
+			_ = b.Store.Delete(goneKind, old.ID)
+		}
 	}
 	return nil
 }

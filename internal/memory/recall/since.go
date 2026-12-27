@@ -11,9 +11,9 @@ type News struct {
 	All     bool     // with First: Kept is known to be all
 	Kept    []Memory // new, or with another text
 	Renamed []Renamed
-	Gone    []string // titles of kept notes that the user forgot
-	Refused []string // titles of proposals of this conversation that the user dropped
-	Emptied bool     // with First: notes were kept once, and none is now
+	Gone    bool // the user forgot one or more notes
+	Refused bool // the user dropped a proposal in this conversation
+	Emptied bool // with First: notes were kept once, and none is now
 }
 
 // Renamed is a kept note that has another title now.
@@ -42,11 +42,11 @@ func (n News) Tell(limit int) (text string, left []Memory) {
 	for _, r := range n.Renamed {
 		went = append(went, "“"+r.Old+"” is now called “"+r.New+"”.\n")
 	}
-	for _, title := range n.Refused {
-		went = append(went, "The user decided not to keep the proposal “"+title+"”.\n")
+	if n.Refused {
+		went = append(went, "The user decided not to keep a proposal.\n")
 	}
-	for _, title := range n.Gone {
-		went = append(went, "No longer kept: “"+title+"”.\n")
+	if n.Gone {
+		went = append(went, "No longer kept: a note was forgotten. Use only currently confirmed notes.\n")
 	}
 	emptied := n.First && n.All && n.Emptied && len(n.Kept) == 0
 	if len(n.Kept) == 0 && len(went) == 0 && !emptied {

@@ -41,10 +41,23 @@ func (h *Head) LastConversations(conversation, engine string, limit int) (string
 	if unread != nil {
 		unread = errors.New("the last conversations could not all be read")
 	}
+	allow, err := h.ConversationFilter()
+	if err != nil {
+		return "", err
+	}
 	var talks []recall.Talk
 	for _, t := range found {
+		if !allow(t.ID, t.Title) {
+			continue
+		}
 		talk := recall.Talk{ID: t.ID, Title: t.Title, Last: t.Last}
-		for _, turn := range t.Turns {
+		for i, turn := range t.Turns {
+			if !allow("", turn.Asked) || !allow("", turn.Answered) {
+				if i == 0 {
+					talk.Title = ""
+				}
+				continue
+			}
 			talk.Turns = append(talk.Turns, recall.TalkTurn(turn))
 		}
 		talks = append(talks, talk)
@@ -117,4 +130,28 @@ func (h *Head) choice() (recall.Choice, error) {
 		return nil, errors.New("the choice of whose work is told could not be read")
 	}
 	return recall.Choice(r.Bytes), nil
+}
+
+// ConversationFilter checks past messages for dropped or forgotten notes.
+// Get a fresh filter for each send, before shortening any text. On error
+// omit all replay. Sharing choices still apply separately.
+func (h *Head) ConversationFilter() (allow func(conversation, text string) bool, err error) {
+	if h.book == nil {
+		return nil, errNotConnected
+	}
+	excluded, err := h.book.Excluded()
+	if err != nil {
+		return nil, err
+	}
+	return func(conversation, text string) bool {
+		if len(excluded) == 0 {
+			return true
+		}
+		for _, id := range h.ownLine(conversation) {
+			if excluded.Matches(id, "") {
+				return false
+			}
+		}
+		return !excluded.Matches("", text)
+	}, nil
 }

@@ -54,7 +54,7 @@ next:
 				// The user said yes to the text, not to the place of another memory.
 				k.Kept, k.Changed = true, after(k.Changed)
 				k.Replaces, k.TargetChanged = "", time.Time{}
-				k.Past = past.Add(k.Past, past.Step{What: past.Kept, At: k.Changed})
+				k.record(past.Step{What: past.Kept, At: k.Changed})
 				if err := b.save(k); err != nil {
 					return added, err
 				}

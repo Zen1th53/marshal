@@ -99,12 +99,23 @@ func sameStart(a, b string) bool {
 // them, also as a part of a longer word. An empty search finds all.
 func Contains(texts []Text, search string) []int {
 	parts := strings.Fields(strings.ToLower(search))
+	folded := make([]string, len(parts))
+	for i, p := range parts {
+		folded[i] = spelling(p)
+	}
 	var places []int
 next:
 	for i, t := range texts {
 		whole := strings.ToLower(t.Title + "\n" + t.Body)
-		for _, p := range parts {
-			if !strings.Contains(whole, p) {
+		var other string
+		for j, p := range parts {
+			if strings.Contains(whole, p) {
+				continue
+			}
+			if other == "" {
+				other = spelling(whole)
+			}
+			if folded[j] == "" || !strings.Contains(other, folded[j]) {
 				continue next
 			}
 		}
