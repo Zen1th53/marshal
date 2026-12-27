@@ -124,10 +124,15 @@ func Start(ctx context.Context, folder string, p Plan) ([]string, error) {
 // Crown gives the folders that are there already one root: a card that names them,
 // and the rules. No file that was there is changed.
 func Crown(ctx context.Context, folder, root, does string, children []string) ([]string, error) {
-	return starter{
-		"TREE.md":                 ruleText(root),
+	s := starter{
 		path.Join(root, CardName): Card{Does: does, Children: append([]string{}, children...)}.text(),
-	}.write(ctx, folder, "")
+	}
+	if _, err := os.Lstat(path.Join(folder, "TREE.md")); errors.Is(err, fs.ErrNotExist) {
+		s["TREE.md"] = ruleText(root)
+	} else if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, folder, "")
 }
 
 // Grow makes a new folder under a father. Fathers go from the direct one up to the

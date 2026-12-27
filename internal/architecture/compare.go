@@ -140,7 +140,7 @@ func (p *Project) compare(ctx context.Context, m revisions.Map, commit string) (
 	if err != nil {
 		return nil, "", err
 	}
-	var in conform.Input
+	in := conform.Input{Exact: m.Exact}
 	for _, x := range m.Parts {
 		in.Parts = append(in.Parts, conform.Part{ID: x.ID, Name: x.Name, Parent: x.Parent, Files: x.Files})
 	}

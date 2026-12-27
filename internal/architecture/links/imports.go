@@ -102,6 +102,7 @@ func resolveGo(list []binding, spec string) []string {
 
 // goResolver applies local replacements before module names for both map and guard.
 func goResolver(settings map[string]string, emit func(string, int, string, string, string)) func(string, string) []string {
+	byFolder := map[string]binding{}
 	var modules []binding
 	replacements := map[string][]binding{}
 	for _, p := range slices.Sorted(maps.Keys(settings)) {
@@ -130,7 +131,8 @@ func goResolver(settings map[string]string, emit func(string, int, string, strin
 			name := strings.Trim(fields[1], "`\"")
 			switch fields[0] {
 			case "module":
-				modules = append(modules, binding{name, dir})
+				byFolder[dir] = binding{name, dir}
+				modules = append(modules, byFolder[dir])
 			case "replace":
 				i := slices.Index(fields, "=>")
 				if i < 2 || i+1 >= len(fields) {
@@ -159,9 +161,13 @@ func goResolver(settings map[string]string, emit func(string, int, string, strin
 	}
 
 	return func(p, spec string) []string {
+		var nearest binding
 		var local []binding
 		for dir := path.Dir(p); ; dir = path.Dir(dir) {
 			local = append(local, replacements[dir]...)
+			if nearest.folder == "" {
+				nearest = byFolder[dir]
+			}
 			if dir == "." {
 				break
 			}
@@ -170,6 +176,12 @@ func goResolver(settings map[string]string, emit func(string, int, string, strin
 		if targets := resolveGo(local, spec); len(targets) > 0 {
 			return targets
 		}
-		return resolveGo(modules, spec)
+		targets := resolveGo(modules, spec)
+		if len(targets) > 1 && nearest.folder != "" {
+			if own := resolveGo([]binding{nearest}, spec); len(own) > 0 && slices.Contains(targets, own[0]) {
+				return own
+			}
+		}
+		return targets
 	}
 }

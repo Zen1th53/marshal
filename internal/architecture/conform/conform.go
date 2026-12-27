@@ -9,6 +9,7 @@ import (
 
 // Input is the accepted map and the code to hold against it.
 type Input struct {
+	Exact  bool
 	Parts  []Part
 	Lines  []Line
 	Files  []File
@@ -112,10 +113,10 @@ func Compare(in Input) []Finding {
 	}
 
 	drawn := map[[2]string]string{}
-	nested := map[string]bool{}
+	strict := map[string]bool{}
 	for _, l := range in.Lines {
 		drawn[[2]string{l.From, l.To}] = l.ID
-		nested[l.ID] = slices.Contains(within(l.From), l.To) || slices.Contains(within(l.To), l.From)
+		strict[l.ID] = !l.Stated && (in.Exact || slices.Contains(within(l.From), l.To) || slices.Contains(within(l.To), l.From))
 	}
 	// allowed names the lines that let one part use another: drawn between them or
 	// between parts that they lie in.
@@ -126,9 +127,8 @@ func Compare(in Input) []Finding {
 		var ids []string
 		for _, a := range within(from) {
 			for _, b := range within(to) {
-				// A link inside a part belongs to the two file owners only.
-				// It cannot stand for a link between siblings.
-				if id := drawn[[2]string{a, b}]; id != "" && (!nested[id] || (a == from && b == to)) {
+				// Only statements and older group links cover descendants.
+				if id := drawn[[2]string{a, b}]; id != "" && (!strict[id] || (a == from && b == to)) {
 					ids = append(ids, id)
 				}
 			}
