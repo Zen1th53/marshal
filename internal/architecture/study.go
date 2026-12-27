@@ -29,15 +29,24 @@ func (p *Project) OfferStudy() (StudyOffer, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s, err := p.Tree()
-	if err != nil || s.Empty || s.Studied || (!s.Held && s.Choice != "") {
+	if err != nil || s.Empty {
 		return StudyOffer{}, err
-	}
-	o := StudyOffer{Text: "I can study this project: how its folders use each other, and how new work fits in best.", Study: "Study this project", Later: "Not now"}
-	if s.Held && s.Choice == "" {
-		return o, nil
 	}
 	file := p.treeFile("offered")
 	reply, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return StudyOffer{}, err
+	}
+	if string(reply) == "stopped" {
+		return StudyOffer{Text: "The study stopped.", Study: "Study again", Later: "Not now", Show: true}, nil
+	}
+	if s.Studied || (!s.Held && s.Choice != "") {
+		return StudyOffer{}, nil
+	}
+	o := StudyOffer{Text: "I can study this project: how its folders use each other, and how new work fits in best.", Study: "Study this project", Later: "Not now"}
+	if s.Held {
+		return o, nil
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		err = replace(file, nil)
 	}
@@ -49,12 +58,12 @@ func (p *Project) OfferStudy() (StudyOffer, error) {
 }
 
 // DeferStudy is the click on "Not now".
-func (p *Project) DeferStudy() error { return p.dismissOffer() }
+func (p *Project) DeferStudy() error { return p.markOffer("answered") }
 
-func (p *Project) dismissOffer() error {
+func (p *Project) markOffer(state string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return replace(p.treeFile("offered"), []byte("answered"))
+	return replace(p.treeFile("offered"), []byte(state))
 }
 
 // TreeProposal is the one way that Marshal proposes after a study.
@@ -91,10 +100,15 @@ type Study struct {
 // result is LastStudy. Another study replaces it; a choice made before stays until the
 // user makes another.
 func (p *Project) StudyWith(ctx context.Context, who Worker) <-chan Event {
-	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) {
-		if err := p.dismissOffer(); err != nil {
+	return p.stream(ctx, func(tell func(Event)) (done Finished, note string, err error) {
+		if err := p.markOffer("answered"); err != nil {
 			return Finished{}, "", err
 		}
+		defer func() {
+			if err != nil && ctx.Err() != nil {
+				_ = p.markOffer("stopped")
+			}
+		}()
 		say, _ := lines(tell)
 		say("Checking how the folders use each other.")
 		found, state, err := p.read(ctx)
@@ -116,6 +130,9 @@ func (p *Project) StudyWith(ctx context.Context, who Worker) <-chan Event {
 		}
 		m, err := p.Map()
 		if err != nil {
+			return Finished{}, "", err
+		}
+		if err := ctx.Err(); err != nil {
 			return Finished{}, "", err
 		}
 		found.Revision = m.Revision
@@ -176,6 +193,13 @@ func (p *Project) LastStudy() (Study, error) {
 	err := load(p.treeFile("study.json"), &s)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Study{}, ErrNoStudy
+	}
+	if err != nil {
+		return Study{}, err
+	}
+	kept, err := p.kept()
+	if kept.Choice != "" && kept.Choice == s.Proposal.Leave {
+		s.Proposal.Summary = "I will leave the project as it is."
 	}
 	return s, err
 }

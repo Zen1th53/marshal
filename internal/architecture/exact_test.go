@@ -157,7 +157,15 @@ func TestDraftEvidence(t *testing.T) {
 			return says(parts+claim+"]}")(ctx, w, s)
 		}
 		last := lastOf(p.CreateWith(t.Context(), "", Worker{}))
-		if last.Kind != KindFailed || len(must(p.History())) != 0 || strings.ContainsAny(last.Text, "{}") {
+		if claim != "stale" {
+			if last.Kind != KindFinished || len(must(p.History())) != 1 || strings.ContainsAny(last.Text, "{}") {
+				t.Fatal(claim, last)
+			}
+			m := must(p.Map())
+			if len(m.Lines) != 1 || m.Lines[0].ID != "a>b" || m.Lines[0].Stated {
+				t.Fatal(claim, m.Lines)
+			}
+		} else if last.Kind != KindFailed || len(must(p.History())) != 0 || strings.ContainsAny(last.Text, "{}") {
 			t.Errorf("claim %s: %+v", claim, last)
 		}
 	}
@@ -202,5 +210,96 @@ func TestDraftWithRestoredTimestamp(t *testing.T) {
 	}
 	if last := lastOf(p.CreateWith(t.Context(), "", Worker{})); last.Kind != KindFailed || len(must(p.History())) != 0 {
 		t.Fatal(last)
+	}
+}
+
+func TestPartialDrawing(t *testing.T) {
+	files := map[string]string{"cli/main.js": "import '../lib/core'", "lib/core.js": "export const n=1", "tests/run.js": "import '../lib/core'"}
+	for i := 0; i < 297; i++ {
+		files[fmt.Sprintf("lib/item%d.js", i)] = "export {}"
+	}
+	for name, defect := range map[string]string{
+		"wrong line":   `],"lines":[{"from":"tests","to":"cli","label":"runs the built program as a separate process in tests"}]`,
+		"unknown part": `],"lines":[{"from":"packaging","to":"cli"}]`,
+		"missing file": `,{"id":"old","name":"Old","files":["gone.js"]}]`,
+		"duplicate":    `,{"id":"copy","name":"Copy","files":["cli/main.js"]}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := holding(t, files)
+			reply := says(`{"title":"Commands","parts":[{"id":"cli","name":"Commands","files":["cli/main.js"]},{"id":"lib","name":"Library","files":["lib/"]},{"id":"tests","name":"Tests","files":["tests/"]}` + defect + "}")
+			p.converseWith = func(ctx context.Context, w Worker, text string) (<-chan Event, func(string, string) error) {
+				if strings.Contains(text, "add only labeled connections") || strings.Contains(text, `"lines":`) {
+					t.Error("asked the engine to supply links")
+				}
+				return reply(ctx, w, text)
+			}
+			finished(t, p.CreateWith(t.Context(), "", Worker{}))
+			m := must(p.Map())
+			var got []string
+			for _, part := range m.Parts {
+				got = append(got, part.Files...)
+			}
+			slices.Sort(got)
+			if len(m.Parts) != 3 || !slices.Equal(got, slices.Sorted(maps.Keys(files))) || len(m.Lines) != 2 || m.Lines[0].ID != "cli>lib" || m.Lines[1].ID != "tests>lib" || m.Lines[0].Stated || m.Lines[1].Stated {
+				t.Fatal(len(got), m.Lines)
+			}
+			if err := p.Accept(m.Revision, m.Digest); err != nil {
+				t.Fatal(err)
+			}
+			finished(t, p.StudyWith(t.Context(), Worker{}))
+			if must(p.LastStudy()).Revision != m.Revision {
+				t.Fatal("study changed the map")
+			}
+		})
+	}
+}
+
+func TestForgottenFolders(t *testing.T) {
+	files := map[string]string{"cli/main.js": "import '../lib/core'", "lib/core.js": "import '../shared/value'", "shared/value.js": "export {}"}
+	for i := 0; i < 297; i++ {
+		files[fmt.Sprintf("lib/item%d.js", i)] = "export {}"
+	}
+	p := holding(t, files)
+	p.converseWith = says(`{"title":"Commands","parts":[{"id":"cli","name":"Commands","files":["cli/","lost.js"]},{"id":"old","name":"Old","files":["old/"]}],"areas":[{"id":"tools","name":"Tools","parts":["cli","old"]}]}`)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	m := must(p.Map())
+	names := map[string]string{}
+	for _, part := range m.Parts {
+		names[part.ID] = part.Name
+		if part.Name == "lib" && len(part.Files) != 298 {
+			t.Fatal(len(part.Files))
+		}
+	}
+	var links []string
+	for _, l := range m.Lines {
+		links = append(links, names[l.From]+">"+names[l.To])
+	}
+	slices.Sort(links)
+	if len(m.Parts) != 3 || len(m.Areas) != 1 || !slices.Equal(m.Areas[0].Parts, []string{"cli"}) || !slices.Equal(links, []string{"Commands>lib", "lib>shared"}) {
+		t.Fatal(names, links, m.Areas)
+	}
+}
+
+func TestUnusableDrawing(t *testing.T) {
+	p := holding(t, map[string]string{"main.js": "export {}"})
+	p.converseWith = says(`{"parts":[{"id":"private-id","files":["gone.js"]},{"id":"empty","name":"Empty"}],"lines":[{"from":"private-id","to":"unknown"}]}`)
+	last := lastOf(p.CreateWith(t.Context(), "", Worker{}))
+	if last.Kind != KindFailed || strings.ContainsAny(last.Text, "{}") || strings.Contains(last.Text, "private-id") {
+		t.Fatal(last)
+	}
+	for _, reason := range []string{"title", "name", "missing files", "no files", "unknown parts"} {
+		if !strings.Contains(last.Text, reason) {
+			t.Error(last.Text, reason)
+		}
+	}
+}
+
+func TestUsableGrouping(t *testing.T) {
+	p := holding(t, map[string]string{"main.js": "import './lib/run'", "lib/run.js": "export {}"})
+	p.converseWith = says(`{"parts":[{"id":"app","name":"App","files":["main.js"],"parent":"gone"},{"id":"lib","name":"Library","files":["lib/"]}],"lines":["app uses library"]}`)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	m := must(p.Map())
+	if len(m.Lines) != 1 || m.Lines[0].ID != "app>lib" || m.Title == "" {
+		t.Fatal(m)
 	}
 }
