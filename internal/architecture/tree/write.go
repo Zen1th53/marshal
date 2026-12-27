@@ -215,8 +215,8 @@ func Grow(ctx context.Context, folder string, fathers []Place, b Branch, languag
 	return made, changed, nil
 }
 
-// Sentence is the first sentence of an order. A card says what its branch does; what
-// the worker is told besides that is for the worker alone.
+// Sentence is the first sentence of an order that says something. A card says what its
+// branch does; what the worker is told besides that is for the worker alone.
 func Sentence(order string) string {
 	order = strings.TrimSpace(order)
 	for at, r := range order {
@@ -230,10 +230,10 @@ func Sentence(order string) string {
 				break
 			}
 		}
-		next := strings.TrimLeftFunc(order[end:], unicode.IsSpace)
-		first, _ := utf8.DecodeRuneInString(next)
-		if len(next) == len(order[end:]) || !unicode.IsLetter(first) || unicode.IsLower(first) {
-			continue // inside a name such as label.ts, or before a word that goes on
+		rest := order[end:]
+		next := strings.TrimLeftFunc(rest, unicode.IsSpace)
+		if len(next) == len(rest) || !begins(next) || !tells(order[:end]) {
+			continue
 		}
 		word := order[strings.LastIndexFunc(order[:at], unicode.IsSpace)+1 : at]
 		if r == '.' && len(word) < 6 && strings.Contains(word, ".") {
@@ -242,6 +242,27 @@ func Sentence(order string) string {
 		return order[:end]
 	}
 	return order
+}
+
+// begins reports whether a text starts like a sentence: with a capital, with something
+// quoted, or with the name of a file or of something in the code.
+func begins(text string) bool {
+	first, _ := utf8.DecodeRuneInString(text)
+	if unicode.IsLetter(first) && !unicode.IsLower(first) || strings.ContainsRune("`\"'“‘«([", first) {
+		return true
+	}
+	word := strings.Fields(text)[0]
+	if number := strings.TrimRight(word, ".)"); number != word && strings.Trim(number, "0123456789") == "" {
+		return true // the next one of a list
+	}
+	word = strings.TrimRight(word, ".,:;!?")
+	return unicode.IsLetter(first) && strings.ContainsAny(word, "/_.")
+}
+
+// tells reports whether a text has more than one word; a number or a greeting has not.
+func tells(text string) bool {
+	words := slices.DeleteFunc(strings.Fields(text), func(word string) bool { return !strings.ContainsFunc(word, unicode.IsLetter) })
+	return len(words) > 1
 }
 
 // ReadCard reads a card whole. A field that is not known is an error, because

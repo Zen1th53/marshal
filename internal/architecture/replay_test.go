@@ -370,12 +370,20 @@ func TestCardHoldsOneSentence(t *testing.T) {
 
 func TestFirstSentence(t *testing.T) {
 	for order, want := range map[string]string{
-		"Takes orders":                           "Takes orders",
-		"Takes orders. Do not touch the site.":   "Takes orders.",
-		"Reads site/label.ts and e.g. Markdown":  "Reads site/label.ts and e.g. Markdown",
-		"Speaks HTTP 1.1 only! Nothing else.":    "Speaks HTTP 1.1 only!",
-		"Says \"few left.\" The label calls it.": "Says \"few left.\"",
-		"Rounds to 0.5 cents. then stops":        "Rounds to 0.5 cents. then stops",
+		"Takes orders":                                                     "Takes orders",
+		"Takes orders. Do not touch the site.":                             "Takes orders.",
+		"Reads site/label.ts and e.g. Markdown":                            "Reads site/label.ts and e.g. Markdown",
+		"Speaks HTTP 1.1 only! Nothing else.":                              "Speaks HTTP 1.1 only!",
+		"Says \"few left.\" The label calls it.":                           "Says \"few left.\"",
+		"Rounds to 0.5 cents. then stops":                                  "Rounds to 0.5 cents. then stops",
+		"1. Add a stock note. 2. Call it from label.ts.":                   "1. Add a stock note.",
+		"Hi! Add a stock note. The label calls it.":                        "Hi! Add a stock note.",
+		"Adds a stock note. site/label.ts must call it; do not write it.":  "Adds a stock note.",
+		"Adds a stock note. label.ts must call it.":                        "Adds a stock note.",
+		"Adds a stock note. `label` must call it.":                         "Adds a stock note.",
+		"Adds a stock note. \"label\" must call it.":                       "Adds a stock note.",
+		"Adds a stock note. (The label calls it.)":                         "Adds a stock note.",
+		"Adds a stock note, e.g. (few left) or i.e. `none`. Nothing else.": "Adds a stock note, e.g. (few left) or i.e. `none`.",
 	} {
 		if got := tree.Sentence(order); got != want {
 			t.Errorf("%q: %q", order, got)
