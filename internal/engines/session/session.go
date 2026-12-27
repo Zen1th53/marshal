@@ -30,12 +30,13 @@ const (
 
 // Order says which engine to open and how.
 type Order struct {
-	Engine   string   // "claude", "codex" or "antigravity"
-	Download string   // page for an updated program
-	Program  string   // starts the adapter, with Args
-	Args     []string //
-	Env      []string // the environment that the adapter may see
-	Extra    []string // what the adapter needs besides
+	Life     context.Context // ends when Marshal shuts down, cutting short a graceful close
+	Engine   string          // "claude", "codex" or "antigravity"
+	Download string          // page for an updated program
+	Program  string          // starts the adapter, with Args
+	Args     []string        //
+	Env      []string        // the environment that the adapter may see
+	Extra    []string        // what the adapter needs besides
 	// Commands are more variables for what the engine runs, as NAME=value. They count
 	// before those of Env, and those of Extra before them.
 	Commands []string
@@ -248,7 +249,7 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 		return nil, &Problem{Text: k.title + " could not be started.", Adapter: true}
 	}
 	s := &Session{kind: k, order: o, proc: proc, over: make(chan struct{}), change: make(chan struct{}, 1), news: make(chan struct{}, 1), asks: map[string]*ask{}}
-	s.client = wire.New(proc.Input(), func() { _ = proc.Stop() })
+	s.client = wire.New(proc.Input(), func() { _ = s.stopProcess() })
 	go s.listen()
 	limited, cancel := context.WithTimeout(ctx, openLimit)
 	defer cancel()
@@ -479,7 +480,7 @@ func (s *Session) listen() {
 	s.lost()
 	s.mu.Unlock()
 	close(s.over)
-	_ = s.proc.Stop() // without its output there is no conversation left
+	_ = s.stopProcess() // without its output there is no conversation left
 }
 
 // lost ends the running turn because the adapter is gone.
@@ -521,12 +522,16 @@ func (s *Session) Close() error {
 			s.turn.stopped = true
 		}
 		s.mu.Unlock()
-		if ask {
-			ctx, cancel := context.WithTimeout(context.Background(), closeLimit)
+		life := s.order.Life
+		if life == nil {
+			life = context.Background()
+		}
+		if ask && life.Err() == nil {
+			ctx, cancel := context.WithTimeout(life, closeLimit)
 			_, _ = s.client.Call(ctx, "session/close", map[string]string{"sessionId": s.id})
 			cancel()
 		}
-		s.closeErr = s.proc.Stop()
+		s.closeErr = s.stopProcess()
 		select {
 		case <-s.over:
 		case <-time.After(closeLimit): // something else still holds its output
@@ -538,4 +543,14 @@ func (s *Session) Close() error {
 		s.mu.Unlock()
 	})
 	return s.closeErr
+}
+
+// stopProcess skips the wait for a voluntary exit when Marshal itself is ending.
+func (s *Session) stopProcess() error {
+	if s.order.Life != nil && s.order.Life.Err() != nil {
+		if p, ok := s.proc.(interface{ StopNow() error }); ok {
+			return p.StopNow()
+		}
+	}
+	return s.proc.Stop()
 }

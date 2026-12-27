@@ -38,6 +38,11 @@ var Free = []string{"workspace-write", "agent", "agent-full-access"}
 // Reads is the mode with a sandbox in which nothing can be written without a yes.
 const Reads = "read-only"
 
+// EditRequest explains how to ask for an allowed change in the read-only sandbox.
+const EditRequest = "Codex is in Read-only mode. If your task calls for a direct file change and your role allows it, " +
+	"request permission for that specific change using the command tool's approval option (sandbox_permissions=require_escalated). " +
+	"Wait for the user's decision. Respect refusals and all project restrictions. If you cannot ask, explain what remains undone."
+
 // SignInWays are the sign-ins that the adapter does by itself: it opens the user's
 // browser and waits.
 var SignInWays = []string{"chat-gpt"}

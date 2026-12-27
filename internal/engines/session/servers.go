@@ -53,5 +53,9 @@ func reachable(servers []Server) (found []mcpServer, notes []string) {
 func (s *Session) Notes() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Concat(s.absent, s.notes)
+	notes := slices.Concat(s.absent, s.notes)
+	if s.readOnlyCodex() {
+		notes = append(notes, "In Read-only, Codex needs your approval to edit files. It may decline a change without asking.")
+	}
+	return notes
 }
