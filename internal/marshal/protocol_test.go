@@ -334,6 +334,7 @@ func TestOneAcceptedBreakIsNamedOnce(t *testing.T) {
 	w := keptAsTree(t)
 	w.basket()
 	first := w.broken()
+	w.p.showsEnded(first.ID)
 	if why := w.decides(first, "fixtree", map[string]any{"text": "Once more"}); why != "" {
 		t.Fatal(why)
 	}
