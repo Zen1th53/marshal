@@ -262,8 +262,15 @@ func list(ctx context.Context, folder string) ([]string, error) {
 
 func inGit(folder string) bool {
 	for {
-		if _, err := os.Lstat(filepath.Join(folder, ".git")); err == nil {
-			return true
+		// A worktree can have a .git file. A .git directory needs HEAD.
+		at := filepath.Join(folder, ".git")
+		if info, err := os.Stat(at); err == nil {
+			if !info.IsDir() {
+				return true
+			}
+			if _, err := os.Lstat(filepath.Join(at, "HEAD")); err == nil {
+				return true
+			}
 		}
 		father := filepath.Dir(folder)
 		if father == folder {
